@@ -61,6 +61,33 @@ From [people and dashboard §5](people-and-dashboard.md#5-people-identities-and-
   never that the person was present. To raise it: MCP requests signed per act by the person's SSH
   key through `ssh-agent`, so a hardware key's touch reaches MCP as it reaches the CLI.
 
+## Joining a leg's session
+
+From [leg conversations](leg-conversations.md), constraint 5 and *Decisions left for the owner* 2,
+and [leg sessions over ACP](leg-sessions-acp.md) (one agent process per sandbox, several people
+attached to it through a multiplexer).
+
+- **Whoever may join may steer.** Joining is planned for anyone with access to the arena, through
+  the run's session link (R-BTN-113) from the dashboard or the CLI, and a joined session takes
+  prompts from everyone in it. Watching is reading. But a prompt directs an agent that acts with the
+  runner's grant, which can push, open PRs and post the leg's result, so every reader could steer
+  work their own role does not let them do. The agent stays the actor (human-intent §1, *An agent
+  leg a person joins stays agent-driven*), so Baton's record names the runner, not the person who
+  steered it. The owner, 2026-11-28: the two should be split eventually, and are deferred. To close
+  it:
+  - **view**: any reader of the arena may join and follow the session;
+  - **prompt**: owners, and members holding the leg's `asks` label (R-BTN-204), the people who may
+    already answer a person leg, may also send prompts, cancel a turn and answer the agent's
+    permission requests; whether review legs (R-BTN-183) may be steered at all is decided with it;
+  - on a runner whose model account is a person's subscription, **prompt** is that person's
+    alone: a prompt spends the account, and FIELDHOUSE_SPEC R-FH-23 lets a person's account
+    serve only that person's runners, so anyone else steering it would be sharing it. The owner,
+    2026-11-28: the direction is right, and its enforcement is deferred with the split. It needs
+    Baton to know each runner's credential owner, which runners do not declare yet;
+  - the per-person join Baton mints ([leg sessions over ACP](leg-sessions-acp.md), part 5) also
+    names one of the two modes, and the multiplexer refuses steering messages from a view-only
+    join.
+
 ## Interventions
 
 From [intervention sessions](intervention-sessions.md), *Who drives*.
