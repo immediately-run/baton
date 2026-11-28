@@ -35,8 +35,8 @@ closed, [BATON_SPEC §5](../BATON_SPEC/05-courses.md), *The agent command*).
 5. **A uniform interface is the aim** for sessions a vendor hosts too (part 4 says how far that
    goes).
 6. **Watching and steering are split eventually, not now** ([hardening](hardening.md)). Until then
-   everyone who may join may prompt, but on an autonomous leg, which is view only if the owner
-   confirms it (part 2, decision left 11).
+   everyone who may join may prompt, but on an autonomous leg, which is view only (part 2; the
+   owner, 2026-11-28).
 7. **Only a runner's credential owner should prompt its legs.** A prompt spends the model account
    behind the runner, and a person's subscription serves only that person's runners
    (FIELDHOUSE_SPEC R-FH-23); anyone else steering it would be sharing it. The direction is
@@ -146,7 +146,7 @@ to (part 6).
   binds only an uncompromised sandbox, so on a Fieldhouse host the multiplexer is reached only
   through the host's leg page, and that forward either gains an ACP-aware view-only filter on the
   join's WebSocket or view only waits for the multiplexer on the host (decision left 9). Settled 6
-  excepts autonomous legs once the owner confirms it (decision left 11).
+  excepts autonomous legs.
 - **The attribution log.** Every input is recorded with its author, the time and its kind, beside
   the run's transcript in the executor's archive (in Fieldhouse, the leg archive, R-FH-82), never
   in Baton. Three classes of author are kept apart: a person, by their join (part 5); the runner,
@@ -428,8 +428,8 @@ client, and the agent images; in Fieldhouse, whether this replaces the leg page 
     the heartbeat, its bound and its R-BTN-33 class, and an amendment to R-BTN-123 alongside the
     context refresh's ([checks and executors](checks-and-executors.md), part 3). Until then a
     child's transcripts stay out of the leg's spool (part 6).
-11. **Confirm that an autonomous leg is view only** (part 2), an exception to settled 6 that
-    FIELDHOUSE_SPEC R-FH-80 already makes on its hosts.
+11. *Settled as settled 6 (the owner, 2026-11-28): an autonomous leg is view only* (part 2), as
+    FIELDHOUSE_SPEC R-FH-80 already has it on its hosts.
 12. *Settled as settled 8 (the owner, 2026-11-28): the security properties are stated for a
     sandbox with no credentials; one that still holds them is a temporary state, with no guarantee
     claimed.*
