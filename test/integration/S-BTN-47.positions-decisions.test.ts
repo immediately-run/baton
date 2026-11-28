@@ -89,7 +89,7 @@ describe('S-BTN-47 positions, course changes and the dead-ticket queue', () => {
     expect(await rows(`SELECT seq FROM events WHERE json_extract(detail_json, '$.reason') = 'exhausted-retry'`)).toHaveLength(1);
   });
 
-  it.each(['failure', 'success'])('carries exhaustion through renumbering and a leg rename: %s', async (outcome) => {
+  it.each(['failure', 'success'])('carries exhaustion through renumbering and successive leg renames: %s', async (outcome) => {
     for (const id of ['A', 'M', 'J', 'S']) git.close(id, 'done');
     expect((await git.post()).status).toBe(200);
     expect((await keyCall(owner, '/v1/owner/docs/settings', { retry: { backoff_ms: [MIN], max_failed: 2 }, exhausted_retry_s: 120 }, 'PUT')).status).toBe(200);
@@ -120,7 +120,12 @@ describe('S-BTN-47 positions, course changes and the dead-ticket queue', () => {
     const renamed = await git.post();
     expect(renamed.status).toBe(200);
     expect(renamed).not.toHaveProperty('courses_refused');
-    const path = await start(w, 'R2', 'build', 'renamed-retry', false);
+    git.registry = [course(5, 3, { course: { ...roadmapPr, start_leg: 'deliver', legs: { ...legs, deliver: { ...implement, renamed_from: 'build' } } } })];
+    git.place('R2', placed('filed', [], [['deliver', 'ready']]));
+    const renamedAgain = await git.post();
+    expect(renamedAgain.status).toBe(200);
+    expect(renamedAgain).not.toHaveProperty('courses_refused');
+    const path = await start(w, 'R2', 'deliver', 'renamed-retry', false);
     if (outcome === 'failure') {
       expect((await w.call(`${path}/end`, { end_reason: 'released:cannot-finish:transient' })).status).toBe(200);
       expect(await rows(`SELECT hold_reason FROM ticket_overrides WHERE ticket_id = 'docs:R2'`)).toEqual([{ hold_reason: 'attempts-exhausted' }]);
@@ -181,6 +186,31 @@ describe('S-BTN-47 positions, course changes and the dead-ticket queue', () => {
     expect(await rows(`SELECT hold FROM ticket_overrides WHERE ticket_id = 'docs:R'`)).toEqual([{ hold: 0 }]);
     expect(await rows(`SELECT json_extract(detail_json, '$.sha') AS sha FROM events WHERE ticket_id = 'docs:R'
       AND json_extract(detail_json, '$.reason') = 'snapshot-closed'`)).toEqual([{ sha: git.head }]);
+  });
+
+  it.each(['new head', 'refresh'])('settles an automatic retry after a terminal fact arrival at %s', async (post) => {
+    git.registry = [course(4, 3, { course: { ...roadmapPr, legs: {
+      ...roadmapPr.legs, 'merged-by-hand': { from: ['filed'], to: 'merged', arrives: { fact: 'pr-merged' } },
+    } } })];
+    expect(await git.post()).toMatchObject({ status: 200 });
+    expect((await keyCall(owner, '/v1/owner/docs/settings', { retry: { backoff_ms: [MIN], max_failed: 1 }, exhausted_retry_s: 120 }, 'PUT')).status).toBe(200);
+    const w = await grantedRunner(owner, 'docs', 'w1', ['agent-venue']);
+    await fail(w, 'R', 'implement', 'fail-before-fact');
+    await setClock(T0 + 2 * MIN);
+    await tick();
+    expect(await decisions('R')).toHaveLength(1);
+    expect(await rows(`SELECT hold FROM ticket_overrides WHERE ticket_id = 'docs:R'`)).toEqual([{ hold: 0 }]);
+
+    const ref = 'a'.repeat(40);
+    git.place('R', placed('filed', [], [['implement', 'ready']]));
+    const fact = { type: 'std:arrival@1', ticket: 'R', ref, value: { leg: 'merged-by-hand', reached: 'merged' } };
+    expect(await git.refresh({ attestations: [{ ...fact, value: { ...fact.value, leg: 'not-a-leg' } }] })).toMatchObject({ status: 200 });
+    expect(await decisions('R')).toHaveLength(1);
+    const read = { attestations: [fact] };
+    expect(await (post === 'refresh' ? git.refresh(read) : git.post(read))).toMatchObject({ status: 200 });
+    expect(await rows(`SELECT station, next_leg FROM ticket_stations WHERE ticket_id = 'docs:R'`)).toEqual([{ station: 'merged', next_leg: null }]);
+    expect(await decisions('R')).toEqual([]);
+    expect(await rows(`SELECT exhausted_retry_position FROM ticket_overrides WHERE ticket_id = 'docs:R'`)).toEqual([{ exhausted_retry_position: null }]);
   });
 
   it('S-BTN-47: dry run lists the matching decisions and one owner request answers the batch', async () => {

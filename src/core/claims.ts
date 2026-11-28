@@ -2405,7 +2405,7 @@ export class Claims {
 
   /** R-BTN-12: settle holds against the accepted, materialized position, never against a
    *  claimed position or a refused snapshot. No continuation is started by this lift. */
-  settleClosedHolds(repo: string, p: BoardPayload) {
+  settleClosedHolds(repo: string, p: BoardPayload, terminalArrivals?: ReadonlyMap<string, string>) {
     const closed = new Set((p.closed ?? []).map((t) => t.id));
     for (const t of p.state?.items ?? []) {
       if (t.status === 'done' || t.status === 'withdrawn' || t.status === 'superseded') closed.add(t.id);
@@ -2417,7 +2417,7 @@ export class Claims {
        WHERE o.ticket_id >= ? || ':' AND o.ticket_id < ? || ';'
        AND ((o.hold = 1 AND o.hold_reason IS NOT 'owner') OR o.exhausted_retry_position IS NOT NULL)`, repo, repo)) {
       const local = t.id.slice(repo.length + 1);
-      const posted = p.stations?.[local]?.station;
+      const posted = terminalArrivals?.get(t.id) ?? p.stations?.[local]?.station;
       const g = posted && t.course ? this.stations.graph(repo, t.course) : null;
       const end = g && posted && t.station && g.ends.has(t.station) && resolveStation(g, posted) === t.station;
       if (!closed.has(local) && !end) continue;

@@ -47,7 +47,7 @@ export class OutsideWork {
       ticket, ref, kind, leg, this.c.now());
   }
 
-  posted(repo: string, list: PostedAttestation[]) {
+  posted(repo: string, list: PostedAttestation[], terminalArrivals?: Map<string, string>) {
     const seen = new Set<string>();
     for (const a of list) {
       const id = qualify(repo, a.ticket);
@@ -62,14 +62,14 @@ export class OutsideWork {
       } else if (a.type === ARRIVAL_TYPE && typeof v.leg === 'string' && COURSE_ID.test(v.leg)
         && typeof v.reached === 'string' && COURSE_ID.test(v.reached)
         && (v.next === undefined || v.next === null || (typeof v.next === 'string' && COURSE_ID.test(v.next)))) {
-        this.arrive(pos, { ref, leg: v.leg, reached: v.reached, next_leg: v.next ?? null });
+        this.arrive(pos, { ref, leg: v.leg, reached: v.reached, next_leg: v.next ?? null }, terminalArrivals);
         seen.add(id);
       }
     }
     for (const id of seen) this.queue(id);
   }
 
-  private arrive(pos: Position, a: Arrival) {
+  private arrive(pos: Position, a: Arrival, terminalArrivals?: Map<string, string>) {
     const id = pos.ticket_id;
     const sql = this.c.store;
     if (this.rows(`SELECT 1 FROM ticket_history WHERE ticket_id = ? AND kind = 'fact-arrival' AND json_extract(detail_json, '$.ref') = ?`, id, a.ref).length) return;
@@ -115,6 +115,7 @@ export class OutsideWork {
     const next = a.next_leg ?? [...g.legs].find(([leg, d]) => allows(leg, d))?.[0] ?? null;
     this.move(pos, g, { leg: a.leg, reached: a.reached }, next);
     this.c.record(id, { kind: 'fact-arrival', leg: a.leg, run: count + 1, reached: a.reached, next_leg: next, detail: { ref: a.ref, outside: true } });
+    if (g.ends.has(a.reached)) terminalArrivals?.set(id, a.reached);
   }
 
   private setNext(id: string, next: string | null) {
@@ -207,14 +208,14 @@ export class OutsideWork {
     }
   }
 
-  pending(repo?: string, ticket?: string) {
+  pending(repo?: string, ticket?: string, terminalArrivals?: Map<string, string>) {
     const only = ticket ? ' AND t.id = ?' : repo ? ' AND t.repository_id = ?' : '';
     const args = ticket ? [ticket] : repo ? [repo] : [];
     for (const a of this.rows<Arrival & { ticket_id: string }>(`SELECT p.* FROM pending_fact_arrivals p CROSS JOIN tickets t ON t.id = p.ticket_id WHERE 1${only} ORDER BY found_at, ref`, ...args)) {
       if (this.held(a.ticket_id)) continue;
       this.c.store.exec('DELETE FROM pending_fact_arrivals WHERE ticket_id = ? AND ref = ?', a.ticket_id, a.ref);
       const pos = this.position(a.ticket_id);
-      if (pos) this.arrive(pos, a);
+      if (pos) this.arrive(pos, a, terminalArrivals);
     }
     for (const { ticket_id } of this.rows<{ ticket_id: string }>(`SELECT DISTINCT e.ticket_id FROM ticket_evidence e CROSS JOIN tickets t ON t.id = e.ticket_id WHERE weighed_at IS NULL${only}`, ...args)) this.queue(ticket_id);
   }

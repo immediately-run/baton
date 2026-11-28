@@ -213,10 +213,11 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
         // withdraw-and-reopen with no commit is the tracker flow this ticket builds for.
         core.stations.reopened(r, refreshed.map(({ row }) => row.id));
       }
-      const seen = normative ? refreshStations(core, r, p, n, at, wrote) : new Map<string, Seen>();
+      const terminalArrivals = new Map<string, string>();
+      const seen = normative ? refreshStations(core, r, p, n, at, wrote, false, terminalArrivals) : new Map<string, Seen>();
       const confirmed = core.claims.confirm(confirmations, n);
       const judged = core.claims.judge(r, n, seen, core.claims.evidenceOf(r, p.attestations), readAtHead);
-      if (readAtHead) core.claims.settleClosedHolds(r, p);
+      if (readAtHead) core.claims.settleClosedHolds(r, p, terminalArrivals);
       remember();
       return {
         ok: true, unchanged: true,
@@ -276,7 +277,8 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
     // `answer:` — applied as the leg's arrival (R-BTN-39), which may move the ticket before
     // the blocks are re-evaluated below.
     core.questions.posted(r, p.tickets ?? [], new Set(stations.keys()));
-    applyBoardAttestations(core, r, p.attestations ?? []);
+    const terminalArrivals = new Map<string, string>();
+    applyBoardAttestations(core, r, p.attestations ?? [], terminalArrivals);
   core.conditions.missingNext(r, core.stations.missingNext(r), at);
   core.conditions.contractWaits(r, at);
     // B-129 (R-BTN-85, both values): a post whose ticket frontmatter says `available` while
@@ -319,7 +321,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
     const judged = core.claims.judge(r, n, seen, core.claims.evidenceOf(r, p.attestations), true);
     changed.confirmed = confirmed + judged.confirmed;
     changed.stale_released = judged.stale_released;
-    core.claims.settleClosedHolds(r, p);
+    core.claims.settleClosedHolds(r, p, terminalArrivals);
     remember();
   });
   return { ok: true, ...changed };
@@ -608,10 +610,10 @@ function settleSpawned(core: Pick<BatonCore, 'sql' | 'history' | 'store'>, r: st
 
 /** B-311 (R-BTN-203): a post's outside-work attestations go to their own module; the rest to
  *  the questions, as before. Fact arrivals a hold deferred are retried after either. */
-function applyBoardAttestations(core: Pick<BatonCore, 'questions' | 'outsideWork'>, repo: string, attestations: NonNullable<BoardPayload['attestations']>) {
+function applyBoardAttestations(core: Pick<BatonCore, 'questions' | 'outsideWork'>, repo: string, attestations: NonNullable<BoardPayload['attestations']>, terminalArrivals?: Map<string, string>) {
   core.questions.attestations(repo, attestations.filter((a) => !isOutsideWork(a)));
-  core.outsideWork.posted(repo, attestations.filter(isOutsideWork));
-  core.outsideWork.pending(repo);
+  core.outsideWork.posted(repo, attestations.filter(isOutsideWork), terminalArrivals);
+  core.outsideWork.pending(repo, undefined, terminalArrivals);
 }
 
 /** B-311: Baton's own record the outside-work reading judges git against — positions, and
@@ -656,7 +658,7 @@ export function outsideWorkRecord(core: Pick<BatonCore, 'sql' | 'now'>, repo: st
 /** A refresh's stations (§4.3, R-BTN-62): the head's tickets as the refresh materialized them,
  *  where each is replaced. `wrote` is the refresh's own materialization (B-183) — null on a
  *  held history's refresh, which changes no ticket. */
-function refreshStations(core: BoardPostCore, r: string, p: BoardPayload, n: number, at: number, wrote: { upserted: string[]; deleted: number; closingPositions: Map<string, ClosingPosition> } | null, held = false): Map<string, Seen> {
+function refreshStations(core: BoardPostCore, r: string, p: BoardPayload, n: number, at: number, wrote: { upserted: string[]; deleted: number; closingPositions: Map<string, ClosingPosition> } | null, held = false, terminalArrivals?: Map<string, string>): Map<string, Seen> {
   const live = new Set(core.sql<{ local_id: string }>('SELECT local_id FROM tickets WHERE repository_id = ?', r).map((t) => t.local_id));
   const stations = new Map(Object.entries(p.stations ?? {}).filter(([id]) => live.has(id)).map(([id, st]) => [id, stationOf(st)] as [string, PostedStation]));
   // As on a new head: a live ticket the refresh does not place is placed nowhere, never offered
@@ -679,7 +681,7 @@ function refreshStations(core: BoardPostCore, r: string, p: BoardPayload, n: num
   // R-BTN-116: a refresh carries the tickets' questions and the run's attestations like a new
   // head (§4.4) — each is idempotent, so a re-post of the same question or answer moves nothing.
   core.questions.posted(r, (p.tickets ?? []).filter((t) => live.has(t.id)), new Set(stations.keys()));
-  applyBoardAttestations(core, r, held ? (p.attestations ?? []).filter((a) => !isOutsideWork(a)) : p.attestations ?? []);
+  applyBoardAttestations(core, r, held ? (p.attestations ?? []).filter((a) => !isOutsideWork(a)) : p.attestations ?? [], terminalArrivals);
   core.conditions.missingNext(r, core.stations.missingNext(r), at);
   core.conditions.contractWaits(r, at);
   // A refresh's stations carry `needs` and `decisions` too (R-BTN-76); a refresh that
