@@ -64,8 +64,8 @@ From [people and dashboard §5](people-and-dashboard.md#5-people-identities-and-
 ## Joining a leg's session
 
 From [leg conversations](leg-conversations.md), constraint 5 and *Decisions left for the owner* 2,
-and the 2026-11-28 design of an ACP multiplexer in each leg's sandbox (one agent process per
-sandbox, several people attached through a mobile web client or a desktop ACP client).
+and [leg sessions over ACP](leg-sessions-acp.md) (one agent process per sandbox, several people
+attached to it through a multiplexer).
 
 - **Whoever may join may steer.** Joining is planned for anyone with access to the arena, through
   the run's session link (R-BTN-113) from the dashboard or the CLI, and a joined session takes
@@ -79,9 +79,9 @@ sandbox, several people attached through a mobile web client or a desktop ACP cl
   - **prompt**: owners, and members holding the leg's `asks` label (R-BTN-204), the people who may
     already answer a person leg, may also send prompts, cancel a turn and answer the agent's
     permission requests; whether review legs (R-BTN-183) may be steered at all is decided with it;
-  - Baton mints each join as a short-lived token signed for one person, one run and one of the two
-    modes, in place of one link per run shared by everyone who holds it. The multiplexer verifies it
-    and refuses steering messages from a view-only join.
+  - the per-person join Baton mints ([leg sessions over ACP](leg-sessions-acp.md), part 5) also
+    names one of the two modes, and the multiplexer refuses steering messages from a view-only
+    join.
 
 ## Interventions
 
