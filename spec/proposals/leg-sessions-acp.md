@@ -46,11 +46,10 @@ closed, [BATON_SPEC §5](../BATON_SPEC/05-courses.md), *The agent command*).
    the standard courses' leg instructions give the guidance. A child's questions go to the agent
    that delegated to it, and only the leg's agent asks for a person: a child does not raise
    `interact`, by its instructions. No protection specific to children is needed, because a
-   child's reach is the leg's agent's: whatever the sandbox holds, both can use. Today that is the
-   leg's forge and model credentials themselves in a Fieldhouse sandbox (stage 1's `gh` token,
-   R-FH-11's interim model credential); once the forge gate, the gateway and the pass-through serve
-   a host, neither credential is in the sandbox for either. The owner's ruling (2026-11-28) rests on
-   the second; whether it holds while the first lasts is decision left 12.
+   child's reach is the leg's agent's, and with the forge and model credentials outside the
+   sandbox that reach holds no credential (part 6). The security properties of this design are
+   stated for that state; a sandbox that still holds credentials is a temporary state, accepted as
+   such, for which no guarantee is claimed (the owner, 2026-11-28).
 
 ## Constraints this design keeps
 
@@ -314,17 +313,15 @@ subagent`.
   process, and use whatever credential the sandbox holds. It does not raise `interact` or any
   other condition, post an output or end the leg, by its preamble only. A child that has read
   hostile text can do what a misled leg's agent could, and no more; more agents, on cheaper models,
-  widen the chance that one is misled, not what it can reach. What it can reach depends on the
-  host, today and later:
-  - **today**, on every Fieldhouse host, stage 1's `gh` token of the limited user, which can write
-    the default branch (FIELDHOUSE_SPEC R-FH-90), R-FH-11's interim model credential, and, while it
-    lasts, R-FH-11's bootstrap exception, a pay-as-you-go key; outside Fieldhouse, whatever R-BTN-144
-    passes the leg from the runner's host, the forge's and model providers' credentials included;
-  - **once a host runs the forge gate (stage 2), the gateway and the pass-through**, no credential:
-    the forge-gate token and the leg's virtual key, neither of which the forge or a provider
-    accepts, each bounded to the leg (R-FH-11, R-FH-14, R-FH-91).
-
-  No protection specific to children is added in either case (settled 8; decision left 12).
+  widen the chance that one is misled, not what it can reach. The properties here are stated for
+  a sandbox that holds no credential: where the forge is reached through the host's forge gate and
+  the models through the host's gateway and pass-through, a child, like the leg's agent, holds only
+  the forge-gate token and the leg's virtual key, neither of which the forge or a provider accepts,
+  each bounded to the leg (FIELDHOUSE_SPEC R-FH-11, R-FH-14, R-FH-91), and no protection specific to
+  children is added (settled 8). A sandbox that still holds credentials — Fieldhouse's stage 1, with
+  the limited user's `gh` token and R-FH-11's interim model credential, or a runner whose R-BTN-144
+  environment passes them — is a temporary state, accepted as such: a child there can use them as
+  the leg's agent can, and no guarantee is claimed for it.
 - **A person may watch or steer a child** under the rules of the leg's own session: view only on
   an autonomous leg (part 2), and otherwise as settled 6 says until the split. A person who joins
   the leg picks its session or a delegated one (part 2, *Joining*). A person may prompt a child
@@ -433,9 +430,9 @@ client, and the agent images; in Fieldhouse, whether this replaces the leg page 
     child's transcripts stay out of the leg's spool (part 6).
 11. **Confirm that an autonomous leg is view only** (part 2), an exception to settled 6 that
     FIELDHOUSE_SPEC R-FH-80 already makes on its hosts.
-12. **Confirm "no protection specific to children" for today's hosts** (settled 8, part 6), where
-    a child can read stage 1's `gh` token and the interim model credential as the leg's agent can,
-    not only for hosts whose credentials all stay outside the sandbox.
+12. *Settled as settled 8 (the owner, 2026-11-28): the security properties are stated for a
+    sandbox with no credentials; one that still holds them is a temporary state, with no guarantee
+    claimed.*
 
 ## Open technical questions
 
