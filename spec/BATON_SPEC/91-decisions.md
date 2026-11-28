@@ -161,7 +161,7 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 - Chose `pusher` as the one word for a forge author whose words count, `trusted` being the leg property's (R-BTN-139, R-BTN-182, R-BTN-192).
 - Chose a Quint model checked on the author's machine and against every scenario's trace over hosted CI or tests alone (R-BTN-68).
 - Chose driven, fake-clock integration scenarios in every behaviour change over unit tests alone (R-BTN-29–R-BTN-31).
-- Chose capabilities matched by name, a runner deciding what its keys and tools amount to, over a capability ontology and route choices evaluated in core (R-BTN-174, R-BTN-98).
+- Chose capabilities matched by name, a leg requiring what it needs and a runner's host resolving its keys, tools and models to the needs it declares, over a capability ontology and route choices evaluated in core (R-BTN-174, R-BTN-98).
 - Chose a capacity on a capability, its seats stored when a leg starts, over seats on resource instances and a `host` resource scope (R-BTN-178, R-BTN-121).
 - Chose to drop the owner settings `required_independence`, `trigger_workflows` and `report_horizon_h` and to keep those that differ between deployments (R-BTN-66).
 - Chose `human-operator` as a runner's own statement, admitted by grants like any capability, over an administrator-only grant (R-BTN-121, R-BTN-58).
