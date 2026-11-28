@@ -2339,7 +2339,7 @@ export class Claims {
       const retryPolicy = this.c.admin.retry(repo);
       const next = afterFailure(failed.length, retryPolicy);
       if (leg && this.c.outsideWork?.restore(item, leg, !!next && 'hold' in next)) {
-        if (next && 'hold' in next) this.event('attempts-exhausted', 'baton', { claim_id: claimId, attempts: failed, reconcile: leg, course: c.course_id }, item, claimId);
+        if (next && 'hold' in next) this.event('attempts-exhausted', 'baton', { claim_id: claimId, attempts: failed, retry_policy: retryPolicy, reconcile: leg, course: c.course_id }, item, claimId);
         // The next claim is for the displaced leg, not another retry of reconciliation.
         this.exec('UPDATE ticket_overrides SET retry_after = NULL WHERE ticket_id = ?', item);
         this.event('override', 'baton', { retry_after: null }, item, claimId);
@@ -2347,6 +2347,8 @@ export class Claims {
       }
       if (next && 'hold' in next) {
         this.event('attempts-exhausted', 'baton', { claim_id: claimId, attempts: failed, retry_policy: retryPolicy }, item, claimId);
+        // An independent hold may have arrived while the claim was still running.
+        if (this.rows(`SELECT 1 FROM ticket_overrides WHERE ticket_id = ? AND hold = 1 AND hold_reason IS NOT 'attempts-exhausted'`, item).length) return;
         this.hold(item, next.hold, 'baton', { claim_id: claimId, attempts: failed });
         this.c.blocks.raise(item, 'baton:retries');
         return;

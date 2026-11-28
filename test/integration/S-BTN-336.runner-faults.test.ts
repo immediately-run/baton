@@ -1,7 +1,8 @@
 // S-BTN-336: runner-key fault attribution, ticket retries, admission and fleet notices.
 import { it, expect } from 'vitest';
-import { advance, beat, claimItem, cutover, endClaim, Git, grantRunnerConcurrency, keyCall, ORIGIN, ownerCall, register, rows, seedRetryPolicy, seedRunnerFaultPolicy, setAdminKeys, setClock, syncToken } from '../helpers';
+import { advance, beat, claimItem, course, cutover, endClaim, Git, grantRunnerConcurrency, keyCall, ORIGIN, ownerCall, register, rows, seedRetryPolicy, seedRunnerFaultPolicy, setAdminKeys, setClock, syncToken } from '../helpers';
 import { makeKey } from '../lib/sshKeys';
+import { CREATE_PR_COURSE } from '../../src/defaults/course-pr';
 
 const owner = (path: string, body: unknown) =>
   ownerCall(path, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: ORIGIN }, body: JSON.stringify(body) });
@@ -159,6 +160,54 @@ it('keeps an explicitly parked exhaustion while refunding its attempt', async ()
   expect(await rows("SELECT 1 FROM ticket_decisions WHERE decision_id = 'baton:retries'")).toEqual([]);
 });
 
+it('preserves an owner hold placed while the failing claim is active', async () => {
+  await faultBoard(3);
+  await seedRetryPolicy({ backoff_ms: [minute], max_failed: 1 });
+  const a = await runner('vm-a');
+  const [first, second, third] = await take(a, 0, 1, 2);
+  const hold = () => rows("SELECT hold, hold_reason FROM ticket_overrides WHERE ticket_id = 'docs:FAULT-0'");
+  expect((await owner('/v1/ui/overrides/docs:FAULT-0', { hold: true })).status).toBe(200);
+  await a.fail(first);
+  await a.fail(second);
+  await a.fail(third);
+  expect(await hold()).toEqual([{ hold: 1, hold_reason: 'owner' }]);
+  expect(await rows('SELECT 1 FROM claims WHERE failed_attempt = 1')).toEqual([]);
+  expect(await rows("SELECT 1 FROM ticket_decisions WHERE decision_id = 'baton:retries'")).toEqual([]);
+});
+
+it('reoffers reconcile when a refund leaves too few charges to exhaust it', async () => {
+  await setClock(start);
+  const git = new Git();
+  const graph = { ...CREATE_PR_COURSE, legs: { ...CREATE_PR_COURSE.legs,
+    reconcile: { ...CREATE_PR_COURSE.legs.reconcile, max_runs: 4 } } };
+  git.registry = [course(3, 2, { course: graph, step_kinds: Object.keys(graph.legs) })];
+  for (let n = 0; n < 3; n++) git.add(`FAULT-${n}`);
+  expect((await git.post()).status).toBe(200);
+  await cutover();
+  await seedRetryPolicy({ backoff_ms: [minute], max_failed: 2 });
+  expect((await git.post({ attestations: [{ type: 'std:evidence@1', ticket: 'FAULT-0',
+    value: { ref: 'a'.repeat(40), kind: 'mention' } }] })).status).toBe(200);
+  const a = await runner('vm-a');
+  const b = await runner('vm-b');
+  const [first, second, third] = await take(a, 0, 1, 2);
+  expect((await advance('vm-a', a.secret, first, { leg: 'reconcile' })).status).toBe(200);
+  await a.fail(first);
+  await setClock(start + minute);
+  expect((await git.refresh()).status).toBe(200);
+  const [later] = await take(b, 0);
+  expect((await advance('vm-b', b.secret, later, { leg: 'reconcile' })).status).toBe(200);
+  await b.fail(later);
+  const queued = () => rows("SELECT next_leg FROM ticket_stations WHERE ticket_id = 'docs:FAULT-0'");
+  expect(await queued()).toEqual([{ next_leg: 'implement' }]);
+  await a.fail(second);
+  await a.fail(third);
+  expect(await queued()).toEqual([{ next_leg: 'reconcile' }]);
+  expect(await rows('SELECT id FROM claims WHERE failed_attempt = 1')).toEqual([{ id: later }]);
+  await setClock(start + 2 * minute);
+  expect((await git.refresh()).status).toBe(200);
+  expect(await b.claim(0)).toMatchObject({ status: 200, json: { legs: ['reconcile'] } });
+});
+
 it.each([false, true])('attributes from qualifying ends, not admission or detection time (short window: %s)', async (short) => {
   await faultBoard(5);
   if (short) await seedRunnerFaultPolicy({ tickets: 3, window_s: 120 });
@@ -186,6 +235,23 @@ it('keeps pending failures across an unrelated leg outcome', async () => {
   await a.fail(third);
   expect(await notices()).toEqual([expect.objectContaining({ type: 'baton.runner-faulting' })]);
   expect(await rows('SELECT 1 FROM claims WHERE failed_attempt = 1')).toEqual([]);
+});
+
+it('keeps attributed failures eligible after an unrelated leg outcome', async () => {
+  await faultBoard(6);
+  const a = await runner('vm-a');
+  const [first, second, third, late, healthy] = await take(a, 0, 1, 2, 3, 4);
+  expect((await advance('vm-a', a.secret, healthy, { leg: 'implement' })).status).toBe(200);
+  for (const id of [first, second, third]) await a.fail(id);
+  expect(await notices()).toHaveLength(1);
+  await setClock(start + minute);
+  expect((await endClaim('vm-a', a.secret, healthy, { end_reason: 'suspended:pr-open' })).status).toBe(200);
+  expect(await notices()).toEqual([]);
+  await take(a, 5);
+  await a.fail(late);
+  expect(await rows('SELECT 1 FROM claims WHERE failed_attempt = 1')).toEqual([]);
+  expect(await a.claim()).toMatchObject({ status: 409, json: { code: 'runner-backing-off', until: start + 6 * minute } });
+  expect(await notices()).toEqual([expect.objectContaining({ type: 'baton.runner-faulting' })]);
 });
 
 it('does not resurrect a stale fleet cohort when the latest runner recovers', async () => {

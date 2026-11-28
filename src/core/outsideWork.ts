@@ -5,6 +5,7 @@ import { qualify } from './validate';
 import type { PostedAttestation } from './board';
 import type { Store } from './ports';
 import type { History } from './history';
+import { ATTEMPTS_HOLD_AT } from './attempts';
 
 export const ARRIVAL_TYPE = 'std:arrival@1';
 export const EVIDENCE_TYPE = 'std:evidence@1';
@@ -153,9 +154,16 @@ export class OutsideWork {
     const alreadyQueued = leg != null && pos.next_leg === leg && displaced?.station === pos.station;
     if (displaced && !alreadyQueued) sql.exec('DELETE FROM reconcile_displaced WHERE ticket_id = ?', id);
     if (!leg) return;
-    const exhausted = this.runCapReached(id, leg, max) || this.rows(`SELECT 1 FROM events e LEFT JOIN claims c ON c.id = e.claim_id
-      WHERE e.ticket_id = ? AND e.kind = 'attempts-exhausted' AND COALESCE(c.failed_attempt, 1) = 1
-        AND json_extract(e.detail_json, '$.reconcile') = ? AND json_extract(e.detail_json, '$.course') = ? LIMIT 1`, id, leg, pos.course_id).length > 0;
+    // The last charge can survive a refund while the original exhaustion no longer does.
+    // Decisions predating runner attribution have no recorded policy and cannot be refunded.
+    const exhausted = this.runCapReached(id, leg, max) || this.rows(`SELECT 1 FROM events e LEFT JOIN claims last ON last.id = e.claim_id
+      WHERE e.ticket_id = ? AND e.kind = 'attempts-exhausted'
+        AND json_extract(e.detail_json, '$.reconcile') = ? AND json_extract(e.detail_json, '$.course') = ?
+        AND COALESCE(last.failed_attempt, 1) = 1
+        AND (json_type(e.detail_json, '$.retry_policy') IS NULL OR (
+          SELECT COUNT(*) FROM json_each(e.detail_json, '$.attempts') a JOIN claims c ON c.id = a.value
+          WHERE c.failed_attempt = 1
+        ) >= COALESCE(json_extract(e.detail_json, '$.retry_policy.max_failed'), ?)) LIMIT 1`, id, leg, pos.course_id, ATTEMPTS_HOLD_AT).length > 0;
     if (alreadyQueued && exhausted && !this.c.held(id)) this.restore(id, leg, true);
     const displacedDef = pos.next_leg == null ? undefined : g.legs.get(pos.next_leg);
     if (alreadyQueued || exhausted || !pos.next_leg || !displacedDef || this.held(id) || pos.handoff_url

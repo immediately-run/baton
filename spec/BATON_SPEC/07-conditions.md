@@ -265,7 +265,7 @@ Not built either, each a design its rule below still states:
     setting uses 3 tickets in 900 seconds. Each retryable `released:cannot-finish:*` end
     uses its own repository's setting to test a rolling window ending now. The window counts
     distinct tickets across all repositories on the key, including already attributed ends
-    since its last leg outcome. If it qualifies, Baton keeps the ends in history but removes
+    that still fall in the window. If it qualifies, Baton keeps the ends in history but removes
     their charges, recomputes automatic retry state from surviving charges and lifts any
     exhaustion hold that no longer follows from them, recording the burst on the correction.
     Owner actions and non-retryable failures retain their normal handling.
@@ -274,9 +274,9 @@ Not built either, each a design its rule below still states:
     a new burst, as is one that meets the threshold on ends at or after the last admission
     deadline alone. Other qualifying ends are credited without extending the backoff. Until
     that deadline, new claims on the key are refused `runner-backing-off` with `until`;
-    existing claims may continue. An accepted leg outcome resets the delay and retires the
-    attributed ends from the window, but keeps unattributed ends eligible. The notices
-    follow R-BTN-163.
+    existing claims may continue. An accepted leg outcome clears admission backoff and
+    resets its delay: the next qualifying end starts at five minutes again. Neither pending
+    nor attributed ends leave the window on an outcome. The notices follow R-BTN-163.
   - **Owners' bounds.** The owners' `retry` setting, a Baton setting (R-BTN-66), bounds every
     policy: `{max_attempts, backoff_s}`, a ceiling on the first and a floor under the second,
     applied field by field as the stricter of the course's policy and the owners' bound. The

@@ -104,7 +104,7 @@ export class RunnerFaults {
   outcome(credential: string) {
     const sql = this.store;
     sql.exec('DELETE FROM runner_fault_backoff WHERE credential_id = ?', credential);
-    sql.exec('DELETE FROM runner_fault_samples WHERE credential_id = ? AND burst IS NOT NULL', credential);
+    // Recovery resets admission and notices, not the rolling evidence of failures.
     const episodes = sql.exec<{ repository_id: string }>('DELETE FROM runner_fault_episodes WHERE credential_id = ? RETURNING repository_id', credential).toArray();
     for (const { repository_id: repo } of episodes) {
       this.conditions.closeCore(repo, RUNNER_FAULT, credential);
