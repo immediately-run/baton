@@ -11,7 +11,7 @@
 // listed by `blocked?on=decision:baton:*`; a posted `baton:x` is dropped; and `baton owner resolve
 // … retry` clears one and unblocks the ticket.
 import { describe, it, expect, beforeEach } from 'vitest';
-import { Git, adminSession, course, cutover, keyCall, observe, placed, rows, setAdminKeys, setClock, tick } from '../helpers';
+import { Git, adminSession, course, cutover, keyCall, observe, placed, rows, seedPreUpgradeExhaustion, setAdminKeys, setClock, tick } from '../helpers';
 import { makeKey, type TestKey } from '../lib/sshKeys';
 import { grantedRunner, signed } from '../lib/fleet';
 import { postSession } from '../lib/needsYouFixture';
@@ -90,8 +90,9 @@ describe('S-BTN-47 positions, course changes and the dead-ticket queue', () => {
   });
 
   it.each([
-    ['failure', 'after'], ['success', 'after'], ['failure', 'before'],
-  ])('carries exhaustion through renumbering and successive leg renames: %s, renames %s alarm', async (outcome, timing) => {
+    ['failure', 'after', 'new hold'], ['success', 'after', 'new hold'],
+    ['failure', 'before', 'new hold'], ['failure', 'before', 'pre-upgrade hold'],
+  ])('carries exhaustion through renumbering and successive leg renames: %s, renames %s alarm, %s', async (outcome, timing, hold) => {
     for (const id of ['A', 'M', 'J', 'S']) git.close(id, 'done');
     expect((await git.post()).status).toBe(200);
     expect((await keyCall(owner, '/v1/owner/docs/settings', { retry: { backoff_ms: [MIN], max_failed: 2 }, exhausted_retry_s: 120 }, 'PUT')).status).toBe(200);
@@ -100,6 +101,7 @@ describe('S-BTN-47 positions, course changes and the dead-ticket queue', () => {
     await setClock(T0 + MIN);
     expect((await git.refresh()).status).toBe(200);
     await fail(w, 'R', 'implement', 'exhaustion');
+    if (hold === 'pre-upgrade hold') await seedPreUpgradeExhaustion('docs:R');
     await setClock(T0 + 2 * MIN);
     const oldPath = git.tickets.get('R')?.path;
     git.tickets.delete('R');

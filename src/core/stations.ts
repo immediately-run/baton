@@ -297,6 +297,24 @@ export class Stations {
                  WHERE ticket_id IN (SELECT id FROM tickets WHERE repository_id = ? AND course_id = ?)
                    AND json_extract(exhausted_retry_position, '$.leg') = ?`, leg, repo, course, oldLeg);
     }
+    // Pre-upgrade holds have no marker. Recover the failed leg from the hold's claim before
+    // a later course drops the old alias; the queued leg alone is not evidence of what failed.
+    if (g.legRenames.size) {
+      for (const t of this.rows<{ id: string; leg: string | null }>(
+        `SELECT t.id, COALESCE((SELECT l.leg FROM claim_legs l WHERE l.claim_id = h.claim_id ORDER BY l.seq DESC LIMIT 1), c.offered_leg) AS leg
+         FROM ticket_overrides o JOIN tickets t ON t.id = o.ticket_id
+         JOIN ticket_decisions d ON d.ticket_id = t.id AND d.decision_id = 'baton:retries' AND d.source = 'baton'
+         JOIN events h ON h.seq = (SELECT MAX(seq) FROM events WHERE ticket_id = t.id AND kind = 'held')
+         JOIN claims c ON c.id = h.claim_id
+         WHERE t.repository_id = ? AND t.course_id = ? AND o.hold = 1
+           AND o.hold_reason = 'attempts-exhausted' AND o.exhausted_retry_position IS NULL`, repo, course)) {
+        if (!t.leg) continue;
+        const prior = (previous && resolveLeg(previous, t.leg)) ?? t.leg;
+        const leg = resolveLeg(g, prior) ?? resolveLeg(g, t.leg);
+        if (leg) this.exec('UPDATE ticket_overrides SET exhausted_retry_position = ? WHERE ticket_id = ?',
+          JSON.stringify({ leg, awaiting_alarm: 1 }), t.id);
+      }
+    }
     // A previously terminal person answer still stands. If the new graph gives it a single
     // runner continuation, queue that leg from the recorded position, not from git's shorter path.
     const continued = [...(previous?.ends ?? [])].filter((s) => g.stations.has(s) && !g.ends.has(s));

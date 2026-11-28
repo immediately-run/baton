@@ -640,6 +640,14 @@ export function seedTicketOverride(fields: TicketOverrideSeed): Promise<void> {
   return withCore((core) => seedTicketOverrideIn(core.store, fields));
 }
 
+/** Reproduce a hold carried forward by migration 0146, which adds a NULL retry marker. */
+export function seedPreUpgradeExhaustion(ticket: string): Promise<void> {
+  return withCore((core) => {
+    core.store.exec(`UPDATE ticket_overrides SET exhausted_retry_position = NULL
+      WHERE ticket_id = ? AND hold = 1 AND hold_reason = 'attempts-exhausted'`, ticket);
+  });
+}
+
 type TicketRowSeed = {
   id: string; repository_id: string; local_id: string; path: string; title: string; status: string; node: string;
   queue: string; tags: string; requires_clause: string; depends_on: string; blocked_by: string; repos: string;
