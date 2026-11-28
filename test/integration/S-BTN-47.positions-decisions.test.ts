@@ -52,15 +52,23 @@ beforeEach(async () => {
 });
 
 describe('S-BTN-47 positions, course changes and the dead-ticket queue', () => {
-  async function fail(w: Awaited<ReturnType<typeof grantedRunner>>, id: string, leg: string, request: string, kind = 'transient') {
-    const c = await w.call('/v1/runner/claim', { request_id: request, ticket_id: `docs:${id}` });
+  async function start(w: Awaited<ReturnType<typeof grantedRunner>>, id: string, leg: string, request: string, targeted = true) {
+    const c = await w.call('/v1/runner/claim', { request_id: request, ...(targeted ? { ticket_id: `docs:${id}` } : {}) });
     expect(c.status, JSON.stringify(c.json)).toBe(200);
+    expect(c.json.ticket_id).toBe(`docs:${id}`);
     const path = `/v1/runner/claims/${c.json.claim_id}`;
     expect((await w.call(`${path}/advance`, { leg })).status).toBe(200);
+    return path;
+  }
+
+  async function fail(w: Awaited<ReturnType<typeof grantedRunner>>, id: string, leg: string, request: string, kind = 'transient') {
+    const path = await start(w, id, leg, request);
     expect((await w.call(`${path}/end`, { end_reason: `released:cannot-finish:${kind}` })).status).toBe(200);
   }
 
   it('an exhausted leg retries once at the configured age and holds on its next failure', async () => {
+    for (const id of ['A', 'M', 'J', 'S']) git.close(id, 'done');
+    expect((await git.post()).status).toBe(200);
     expect((await keyCall(owner, '/v1/owner/docs/settings', { retry: { backoff_ms: [MIN], max_failed: 1 }, exhausted_retry_s: 120 }, 'PUT')).status).toBe(200);
     const w = await grantedRunner(owner, 'docs', 'w1', ['agent-venue']);
     await fail(w, 'R', 'implement', 'initial-failure');
@@ -72,12 +80,70 @@ describe('S-BTN-47 positions, course changes and the dead-ticket queue', () => {
     await tick();
     expect(await rows(`SELECT hold FROM ticket_overrides WHERE ticket_id = 'docs:R'`)).toEqual([{ hold: 0 }]);
     expect(await decisions('R')).toHaveLength(1);
-    await fail(w, 'R', 'implement', 'automatic-retry');
+    const path = await start(w, 'R', 'implement', 'automatic-retry', false);
+    expect((await w.call(`${path}/end`, { end_reason: 'released:cannot-finish:transient' })).status).toBe(200);
     await setClock(T0 + 24 * H);
     await tick();
     expect(await rows(`SELECT hold, hold_reason FROM ticket_overrides WHERE ticket_id = 'docs:R'`)).toEqual([{ hold: 1, hold_reason: 'attempts-exhausted' }]);
     expect(await decisions('R')).toHaveLength(1);
     expect(await rows(`SELECT seq FROM events WHERE json_extract(detail_json, '$.reason') = 'exhausted-retry'`)).toHaveLength(1);
+  });
+
+  it.each(['failure', 'success'])('carries exhaustion through renumbering and a leg rename: %s', async (outcome) => {
+    for (const id of ['A', 'M', 'J', 'S']) git.close(id, 'done');
+    expect((await git.post()).status).toBe(200);
+    expect((await keyCall(owner, '/v1/owner/docs/settings', { retry: { backoff_ms: [MIN], max_failed: 2 }, exhausted_retry_s: 120 }, 'PUT')).status).toBe(200);
+    const w = await grantedRunner(owner, 'docs', 'w1', ['agent-venue']);
+    await fail(w, 'R', 'implement', 'first-failure');
+    await setClock(T0 + MIN);
+    expect((await git.refresh()).status).toBe(200);
+    await fail(w, 'R', 'implement', 'exhaustion');
+    await setClock(T0 + 2 * MIN);
+    const oldPath = git.tickets.get('R')?.path;
+    git.tickets.delete('R');
+    delete git.stations.R;
+    git.add('R2', { path: oldPath });
+    expect(await git.post()).toMatchObject({ status: 200, renumbered: [expect.objectContaining({ from: 'R', to: 'R2' })] });
+    expect(await decisions('R')).toEqual([]);
+    const preview = await keyCall(owner, '/v1/owner/docs/resolve', { decision: 'baton:retries', answer: 'retry', dry_run: true });
+    expect(preview.json.tickets).toEqual([{ ticket_id: 'docs:R2', station: 'filed', opened_at: T0 + MIN }]);
+    await setClock(T0 + 3 * MIN - 1);
+    await tick();
+    expect(await rows(`SELECT hold FROM ticket_overrides WHERE ticket_id = 'docs:R2'`)).toEqual([{ hold: 1 }]);
+    await setClock(T0 + 3 * MIN);
+    await tick();
+    expect(await rows(`SELECT hold FROM ticket_overrides WHERE ticket_id = 'docs:R2'`)).toEqual([{ hold: 0 }]);
+
+    const { implement, ...legs } = roadmapPr.legs;
+    git.registry = [course(4, 3, { course: { ...roadmapPr, start_leg: 'build', legs: { ...legs, build: { ...implement, renamed_from: 'implement' } } } })];
+    git.place('R2', placed('filed', [], [['build', 'ready']]));
+    const renamed = await git.post();
+    expect(renamed.status).toBe(200);
+    expect(renamed.courses_refused).toBeUndefined();
+    const path = await start(w, 'R2', 'build', 'renamed-retry', false);
+    if (outcome === 'failure') {
+      expect((await w.call(`${path}/end`, { end_reason: 'released:cannot-finish:transient' })).status).toBe(200);
+      expect(await rows(`SELECT hold_reason FROM ticket_overrides WHERE ticket_id = 'docs:R2'`)).toEqual([{ hold_reason: 'attempts-exhausted' }]);
+      expect(await decisions('R2')).toHaveLength(1);
+    } else {
+      expect((await w.call(`${path}/advance`, { reached: 'pr-open', leg: 'review' })).status).toBe(200);
+      expect(await decisions('R2')).toEqual([]);
+    }
+  });
+
+  it('bulk retry answers the retry decision without touching an open contract decision or hold', async () => {
+    expect((await keyCall(owner, '/v1/owner/docs/settings', { retry: { backoff_ms: [MIN], max_failed: 1 }, exhausted_retry_s: 120 }, 'PUT')).status).toBe(200);
+    const w = await grantedRunner(owner, 'docs', 'w1', ['agent-venue']);
+    await fail(w, 'R', 'implement', 'initial-failure');
+    expect((await git.refresh()).status).toBe(200);
+    await setClock(T0 + 2 * MIN);
+    await tick();
+    await fail(w, 'R', 'implement', 'contract-retry', 'contract-input');
+    expect(await decisions('R')).toHaveLength(2);
+    const batch = await keyCall(owner, '/v1/owner/docs/resolve', { decision: 'baton:retries', answer: 'retry' });
+    expect(batch.status).toBe(200);
+    expect(await decisions('R')).toEqual([{ decision_id: 'baton.contract', source: 'baton' }]);
+    expect(await rows(`SELECT hold, hold_reason FROM ticket_overrides WHERE ticket_id = 'docs:R'`)).toEqual([{ hold: 1, hold_reason: 'non-retryable:contract-input' }]);
   });
 
   it('S-BTN-47: a source closure or end station settles Baton holds but never an owner hold', async () => {
@@ -100,6 +166,23 @@ describe('S-BTN-47 positions, course changes and the dead-ticket queue', () => {
       AND json_extract(detail_json, '$.sha') IS NOT NULL AND json_extract(detail_json, '$.observation') > 0 ORDER BY ticket_id`)).toEqual([{ ticket_id: 'docs:A' }, { ticket_id: 'docs:R' }]);
   });
 
+  it('does not attribute a refused force post closure to a later accepted snapshot that omits the ticket', async () => {
+    const w = await grantedRunner(owner, 'docs', 'w1', ['agent-venue']);
+    await fail(w, 'R', 'implement', 'fail-omitted', 'spec');
+    git.tickets.delete('R');
+    delete git.stations.R;
+    expect((await git.post()).status).toBe(200);
+    const closure = [{ id: 'R', as: 'withdrawn' }];
+    expect(await git.post({ force: true, closed: closure })).toMatchObject({ status: 409, code: 'snapshot-rejected' });
+    expect(await rows(`SELECT closed_as FROM closed_tickets WHERE ticket_id = 'docs:R'`)).toEqual([{ closed_as: 'withdrawn' }]);
+    expect((await git.post()).status).toBe(200);
+    expect(await rows(`SELECT hold FROM ticket_overrides WHERE ticket_id = 'docs:R'`)).toEqual([{ hold: 1 }]);
+    expect((await git.post({ closed: closure })).status).toBe(200);
+    expect(await rows(`SELECT hold FROM ticket_overrides WHERE ticket_id = 'docs:R'`)).toEqual([{ hold: 0 }]);
+    expect(await rows(`SELECT json_extract(detail_json, '$.sha') AS sha FROM events WHERE ticket_id = 'docs:R'
+      AND json_extract(detail_json, '$.reason') = 'snapshot-closed'`)).toEqual([{ sha: git.head }]);
+  });
+
   it('S-BTN-47: dry run lists the matching decisions and one owner request answers the batch', async () => {
     const w = await grantedRunner(owner, 'docs', 'w1', ['agent-venue']);
     await fail(w, 'R', 'implement', 'fail-batch-r', 'spec');
@@ -108,6 +191,7 @@ describe('S-BTN-47 positions, course changes and the dead-ticket queue', () => {
     const path = '/v1/owner/docs/resolve';
     const body = { decision: 'baton:retries', answer: 'retry' };
     expect((await keyCall(cli, path, body)).status).toBeGreaterThanOrEqual(400);
+    expect((await keyCall(owner, path, { ...body, since: '2026-02-30T00:00:00Z' })).json.code).toBe('invalid-params');
     const preview = await keyCall(owner, path, { ...body, station: 'pr-open', since: new Date(T0 + MIN).toISOString(), dry_run: true });
     expect(preview.status).toBe(200);
     expect(preview.json.tickets).toEqual([{ ticket_id: 'docs:A', station: 'pr-open', opened_at: T0 + MIN }]);

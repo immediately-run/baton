@@ -150,7 +150,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
         settleSpawned(core, r, p, n, at);
         const confirmed = core.claims.confirm(confirmations, n);
         const judged = core.claims.judge(r, n, seen, core.claims.evidenceOf(r, p.attestations), p.read_sha === p.sha);
-        if (p.read_sha === p.sha) core.claims.settleClosedHolds(r, p.sha, n);
+        if (p.read_sha === p.sha) core.claims.settleClosedHolds(r, p);
         remember();
         return { ok: true, unchanged: true, ...(p.read_sha === p.sha ? { tickets_upserted: 0, tickets_deleted: 0 } : {}),
           confirmed: confirmed + judged.confirmed, stale_released: judged.stale_released };
@@ -216,7 +216,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
       const seen = normative ? refreshStations(core, r, p, n, at, wrote) : new Map<string, Seen>();
       const confirmed = core.claims.confirm(confirmations, n);
       const judged = core.claims.judge(r, n, seen, core.claims.evidenceOf(r, p.attestations), readAtHead);
-      if (readAtHead) core.claims.settleClosedHolds(r, p.sha, n);
+      if (readAtHead) core.claims.settleClosedHolds(r, p);
       remember();
       return {
         ok: true, unchanged: true,
@@ -319,7 +319,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
     const judged = core.claims.judge(r, n, seen, core.claims.evidenceOf(r, p.attestations), true);
     changed.confirmed = confirmed + judged.confirmed;
     changed.stale_released = judged.stale_released;
-    core.claims.settleClosedHolds(r, p.sha, n);
+    core.claims.settleClosedHolds(r, p);
     remember();
   });
   return { ok: true, ...changed };
@@ -503,12 +503,6 @@ function materialize(core: Pick<BatonCore, 'store' | 'sql' | 'claims' | 'history
       const position = core.sql<ClosingPosition>(`SELECT t.parent, t.course_id, s.station, s.path FROM tickets t LEFT JOIN ticket_stations s ON s.ticket_id = t.id WHERE t.id = ?`, id)[0];
       if (position) closingPositions.set(gone, position);
     }
-    core.stations.clear(id);
-    core.blocks.forget(id);
-    core.store.exec('DELETE FROM ticket_requires WHERE ticket_id = ?', id);
-    core.store.exec('DELETE FROM tickets WHERE id = ?', id);
-    core.queues.touch(id);
-    deleted++;
     // B-183 (R-BTN-147): the post drops one id and adds another at the same `key` — the source
     // renumbered its ticket. The new id takes the old one's hold and backoff (`ticket_overrides`),
     // and the move is logged as an event `renumbered`.
@@ -521,10 +515,17 @@ function materialize(core: Pick<BatonCore, 'store' | 'sql' | 'claims' | 'history
          ON CONFLICT (ticket_id) DO UPDATE SET hold = excluded.hold, hold_reason = excluded.hold_reason,
            retry_after = excluded.retry_after, runs_json = excluded.runs_json, exhausted_retry_position = excluded.exhausted_retry_position`,
         qualify(r, to), id);
+      core.claims.carryRetryDecision(id, qualify(r, to));
       core.store.exec('DELETE FROM ticket_overrides WHERE ticket_id = ?', id);
       event(core, r, 'renumbered', { from: gone, to, key }, at);
       renumbered.push({ from: gone, to, key });
     }
+    core.stations.clear(id);
+    core.blocks.forget(id);
+    core.store.exec('DELETE FROM ticket_requires WHERE ticket_id = ?', id);
+    core.store.exec('DELETE FROM tickets WHERE id = ?', id);
+    core.queues.touch(id);
+    deleted++;
   }
   // R3-1258: the maintained tickets count (R-BTN-87's figure) moves with what this post wrote
   // and dropped — never COUNTed, a growing table being what B-236 refuses to scan.
