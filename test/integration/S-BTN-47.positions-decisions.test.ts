@@ -119,7 +119,7 @@ describe('S-BTN-47 positions, course changes and the dead-ticket queue', () => {
     git.place('R2', placed('filed', [], [['build', 'ready']]));
     const renamed = await git.post();
     expect(renamed.status).toBe(200);
-    expect(renamed.courses_refused).toBeUndefined();
+    expect(renamed).not.toHaveProperty('courses_refused');
     const path = await start(w, 'R2', 'build', 'renamed-retry', false);
     if (outcome === 'failure') {
       expect((await w.call(`${path}/end`, { end_reason: 'released:cannot-finish:transient' })).status).toBe(200);
