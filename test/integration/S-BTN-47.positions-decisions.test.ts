@@ -66,13 +66,16 @@ describe('S-BTN-47 positions, course changes and the dead-ticket queue', () => {
     expect((await w.call(`${path}/end`, { end_reason: `released:cannot-finish:${kind}` })).status).toBe(200);
   }
 
-  it('an exhausted leg retries once at the configured age and holds on its next failure', async () => {
+  it.each(['new hold', 'pre-upgrade hold with pruned events'])('an exhausted leg retries once at the configured age: %s', async (hold) => {
     for (const id of ['A', 'M', 'J', 'S']) git.close(id, 'done');
     expect((await git.post()).status).toBe(200);
     expect((await keyCall(owner, '/v1/owner/docs/settings', { retry: { backoff_ms: [MIN], max_failed: 1 }, exhausted_retry_s: 120 }, 'PUT')).status).toBe(200);
     const w = await grantedRunner(owner, 'docs', 'w1', ['agent-venue']);
     await fail(w, 'R', 'implement', 'initial-failure');
+    if (hold !== 'new hold') await seedPreUpgradeExhaustion('docs:R', true);
     expect((await git.refresh()).status).toBe(200);
+    await setClock(T0 + MIN);
+    expect((await keyCall(owner, '/v1/owner/docs/overrides/R', { expedite: true })).status).toBe(200);
     await setClock(T0 + 2 * MIN - 1);
     await tick();
     expect(await rows(`SELECT hold FROM ticket_overrides WHERE ticket_id = 'docs:R'`)).toEqual([{ hold: 1 }]);
@@ -92,7 +95,9 @@ describe('S-BTN-47 positions, course changes and the dead-ticket queue', () => {
   it.each([
     ['failure', 'after', 'new hold'], ['success', 'after', 'new hold'],
     ['failure', 'before', 'new hold'], ['failure', 'before', 'pre-upgrade hold'],
-  ])('carries exhaustion through renumbering and successive leg renames: %s, renames %s alarm, %s', async (outcome, timing, hold) => {
+    ['failure', 'before', 'pre-upgrade hold with pruned events'],
+    ['failure', 'before', 'pre-upgrade hold with pruned events and unchanged ticket id'],
+  ])('carries exhaustion through successive leg renames: %s, renames %s alarm, %s', async (outcome, timing, hold) => {
     for (const id of ['A', 'M', 'J', 'S']) git.close(id, 'done');
     expect((await git.post()).status).toBe(200);
     expect((await keyCall(owner, '/v1/owner/docs/settings', { retry: { backoff_ms: [MIN], max_failed: 2 }, exhausted_retry_s: 120 }, 'PUT')).status).toBe(200);
@@ -101,46 +106,50 @@ describe('S-BTN-47 positions, course changes and the dead-ticket queue', () => {
     await setClock(T0 + MIN);
     expect((await git.refresh()).status).toBe(200);
     await fail(w, 'R', 'implement', 'exhaustion');
-    if (hold === 'pre-upgrade hold') await seedPreUpgradeExhaustion('docs:R');
+    if (hold !== 'new hold') await seedPreUpgradeExhaustion('docs:R', hold.includes('pruned events'));
     await setClock(T0 + 2 * MIN);
-    const oldPath = git.tickets.get('R')?.path;
-    git.tickets.delete('R');
-    delete git.stations.R;
-    git.add('R2', { path: oldPath });
-    expect(await git.post()).toMatchObject({ status: 200, renumbered: [expect.objectContaining({ from: 'R', to: 'R2' })] });
-    expect(await decisions('R')).toEqual([]);
+    const id = hold.includes('unchanged ticket id') ? 'R' : 'R2';
+    const ticket = `docs:${id}`;
+    if (id !== 'R') {
+      const oldPath = git.tickets.get('R')?.path;
+      git.tickets.delete('R');
+      delete git.stations.R;
+      git.add(id, { path: oldPath });
+      expect(await git.post()).toMatchObject({ status: 200, renumbered: [expect.objectContaining({ from: 'R', to: id })] });
+      expect(await decisions('R')).toEqual([]);
+    }
     const preview = await keyCall(owner, '/v1/owner/docs/resolve', { decision: 'baton:retries', answer: 'retry', dry_run: true });
-    expect(preview.json.tickets).toEqual([{ ticket_id: 'docs:R2', station: 'filed', opened_at: T0 + MIN }]);
+    expect(preview.json.tickets).toEqual([{ ticket_id: ticket, station: 'filed', opened_at: T0 + MIN }]);
     const alarm = async () => {
       await setClock(T0 + 3 * MIN - 1);
       await tick();
-      expect(await rows(`SELECT hold FROM ticket_overrides WHERE ticket_id = 'docs:R2'`)).toEqual([{ hold: 1 }]);
+      expect(await rows(`SELECT hold FROM ticket_overrides WHERE ticket_id = ?`, ticket)).toEqual([{ hold: 1 }]);
       await setClock(T0 + 3 * MIN);
       await tick();
-      expect(await rows(`SELECT hold FROM ticket_overrides WHERE ticket_id = 'docs:R2'`)).toEqual([{ hold: 0 }]);
+      expect(await rows(`SELECT hold FROM ticket_overrides WHERE ticket_id = ?`, ticket)).toEqual([{ hold: 0 }]);
     };
     if (timing === 'after') await alarm();
 
     const { implement, ...legs } = roadmapPr.legs;
     git.registry = [course(4, 3, { course: { ...roadmapPr, start_leg: 'build', legs: { ...legs, build: { ...implement, renamed_from: 'implement' } } } })];
-    git.place('R2', placed('filed', [], [['build', 'ready']]));
+    git.place(id, placed('filed', [], [['build', 'ready']]));
     const renamed = await git.post();
     expect(renamed.status).toBe(200);
     expect(renamed).not.toHaveProperty('courses_refused');
     git.registry = [course(5, 3, { course: { ...roadmapPr, start_leg: 'deliver', legs: { ...legs, deliver: { ...implement, renamed_from: 'build' } } } })];
-    git.place('R2', placed('filed', [], [['deliver', 'ready']]));
+    git.place(id, placed('filed', [], [['deliver', 'ready']]));
     const renamedAgain = await git.post();
     expect(renamedAgain.status).toBe(200);
     expect(renamedAgain).not.toHaveProperty('courses_refused');
     if (timing === 'before') await alarm();
-    const path = await start(w, 'R2', 'deliver', 'renamed-retry', false);
+    const path = await start(w, id, 'deliver', 'renamed-retry', false);
     if (outcome === 'failure') {
       expect((await w.call(`${path}/end`, { end_reason: 'released:cannot-finish:transient' })).status).toBe(200);
-      expect(await rows(`SELECT hold_reason FROM ticket_overrides WHERE ticket_id = 'docs:R2'`)).toEqual([{ hold_reason: 'attempts-exhausted' }]);
-      expect(await decisions('R2')).toHaveLength(1);
+      expect(await rows(`SELECT hold_reason FROM ticket_overrides WHERE ticket_id = ?`, ticket)).toEqual([{ hold_reason: 'attempts-exhausted' }]);
+      expect(await decisions(id)).toHaveLength(1);
     } else {
       expect((await w.call(`${path}/advance`, { reached: 'pr-open', leg: 'review' })).status).toBe(200);
-      expect(await decisions('R2')).toEqual([]);
+      expect(await decisions(id)).toEqual([]);
     }
   });
 

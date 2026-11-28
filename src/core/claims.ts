@@ -13,6 +13,7 @@ import { groupBy, isUniqueViolation, logEvent, mintRunId, randomHex, type Random
 import type { Deprecated } from './deprecated';
 import { capabilitiesOf } from '../shared/vocabulary.mjs';
 import { afterFailure, countsAsFailed, nonRetryableClass, resumeRecord, type ResumeActivity } from './attempts';
+import { legacyExhaustion } from './retryState';
 import { type ClaimPreference, checkAccept, checkAdvance, checkClaim, checkConfirm, checkDecisionAnswer, checkEnd, checkOutputs, checkOverride, checkResolve, checkRetryDecisions, isGrantedKey, type End, type Output } from './validate';
 import { declaredOutputFault, pointerReach, ticketInputs } from './contracts';
 import { pointerAllowed } from './contractPointers';
@@ -2197,7 +2198,7 @@ export class Claims {
     } else if (reason === 'released:cannot-finish:contract-input') {
       this.hold(ticketId, 'non-retryable:contract-input', 'baton', { claim_id: claimId, detail: opts.detail ?? null });
       this.c.blocks?.raise(ticketId, 'baton.contract', opts.detail ?? null);
-    } else this.applyRetryPolicy(claimId, ticketId, reason, run?.leg, opts.detail ?? opts.error?.message);
+    } else this.applyRetryPolicy(claimId, ticketId, reason, now, run?.leg, opts.detail ?? opts.error?.message);
     this.c.outsideWork?.pending(undefined, ticketId);
   }
 
@@ -2241,7 +2242,7 @@ export class Claims {
   /** §6.10, after a claim ends other than completed: mark the failed attempt, then back off, or
    *  hold — non-retryable at once, attempts-exhausted at the third. (`awaiting-review-capacity`
    *  is retired: a review with no capacity is simply not ready, §6.5.) */
-  private applyRetryPolicy(claimId: number, item: string, reason: string, leg?: string, detail?: string) {
+  private applyRetryPolicy(claimId: number, item: string, reason: string, now: number, leg?: string, detail?: string) {
     const ended = this.endedSince(item, this.lastLift(item));
     const c = this.rows<{ runner_id: number; course_id: string | null }>('SELECT runner_id, course_id FROM claims WHERE id = ?', claimId)[0];
     const repo = repositoryOf(item);
@@ -2276,12 +2277,13 @@ export class Claims {
       if (next && 'hold' in next) {
         this.event('attempts-exhausted', 'baton', { claim_id: claimId, attempts: failed }, item, claimId);
         this.hold(item, next.hold, 'baton', { claim_id: claimId, attempts: failed });
-        // Track the failed leg before the alarm, but leave an already spent retry spent.
-        if (leg) {
+        // Store the hold's clock and failed leg independently of the event log.
+        const failedLeg = leg ?? legacyExhaustion(this.c.store, item)?.leg;
+        if (failedLeg) {
           const g = c.course_id ? this.stations.graph(repo, c.course_id) : null;
           this.exec(`UPDATE ticket_overrides SET exhausted_retry_position = ?
             WHERE ticket_id = ? AND hold_reason = 'attempts-exhausted' AND exhausted_retry_position IS NULL`,
-          JSON.stringify({ leg: (g && resolveLeg(g, leg)) ?? leg, awaiting_alarm: 1 }), item);
+          JSON.stringify({ leg: (g && resolveLeg(g, failedLeg)) ?? failedLeg, held_at: now, awaiting_alarm: 1 }), item);
         }
         if (!this.c.blocks.raise(item, 'baton:retries')) this.c.blocks.write([item], ['decision']);
         return;
@@ -2438,7 +2440,7 @@ export class Claims {
   }
 
   /** Same ticket at a new source id: reissue the question and preserve the original hold time.
-   *  The override carries the canonical failed leg; retain the claim as evidence. */
+   *  The override moves, but the claims from before the renumbering stay under the old id. */
   carryRetryDecision(from: string, to: string) {
     const decision = this.rows<{ question: string | null; opened_at: number | null }>(
       `SELECT d.question, (SELECT MAX(h.at) FROM ticket_history h WHERE h.ticket_id = d.ticket_id
@@ -2446,32 +2448,37 @@ export class Claims {
        FROM ticket_decisions d WHERE d.ticket_id = ? AND d.decision_id = 'baton:retries' AND d.source = 'baton'`, from)[0];
     if (!decision) return;
     this.c.blocks.raise(to, 'baton:retries', decision.question, decision.opened_at ?? undefined);
-    const held = this.rows<{ at: number; claim_id: number | null }>(
-      `SELECT at, claim_id FROM events WHERE ticket_id = ? AND kind = 'held'
-       AND json_extract(detail_json, '$.hold_reason') = 'attempts-exhausted' ORDER BY seq DESC LIMIT 1`, from)[0];
-    if (held) logEvent(this.c.store, held.at, 'held', 'baton', { hold_reason: 'attempts-exhausted', renumbered_from: from }, to, held.claim_id);
+    if (this.rows(`SELECT 1 FROM ticket_overrides WHERE ticket_id = ? AND hold = 1
+      AND hold_reason = 'attempts-exhausted' AND exhausted_retry_position IS NULL`, to).length) {
+      const held = legacyExhaustion(this.c.store, from);
+      if (held) this.exec('UPDATE ticket_overrides SET exhausted_retry_position = ? WHERE ticket_id = ?',
+        JSON.stringify({ ...held, awaiting_alarm: 1 }), to);
+    }
   }
 
   /** Lift only an unanswered first exhaustion. The failed leg is still queued;
    *  normal gates (including any fence) continue to decide when it can run. */
   retryExhausted(now: number) {
-    for (const t of this.rows<{ id: string; course: string; repository: string; station: string; leg: string; failed_leg: string | null }>(
+    for (const t of this.rows<{ id: string; course: string; repository: string; station: string; leg: string;
+      failed_leg: string | null; held_at: number | null; exhausted_retry_s: number }>(
       `SELECT t.id, t.course_id AS course, t.repository_id AS repository, s.station, s.next_leg AS leg,
-        COALESCE(json_extract(o.exhausted_retry_position, '$.leg'),
-          (SELECT l.leg FROM claim_legs l WHERE l.claim_id = h.claim_id ORDER BY l.seq DESC LIMIT 1), c.offered_leg) AS failed_leg
+        json_extract(o.exhausted_retry_position, '$.leg') AS failed_leg,
+        json_extract(o.exhausted_retry_position, '$.held_at') AS held_at, r.exhausted_retry_s
        FROM ticket_overrides o JOIN tickets t ON t.id = o.ticket_id JOIN repositories r ON r.id = t.repository_id
        JOIN ticket_stations s ON s.ticket_id = t.id
        JOIN ticket_decisions d ON d.ticket_id = t.id AND d.decision_id = 'baton:retries' AND d.source = 'baton'
-       JOIN events h ON h.seq = (SELECT MAX(seq) FROM events WHERE ticket_id = t.id AND kind = 'held')
-       LEFT JOIN claims c ON c.id = h.claim_id
        WHERE o.hold = 1 AND o.hold_reason = 'attempts-exhausted'
          AND (o.exhausted_retry_position IS NULL OR json_extract(o.exhausted_retry_position, '$.awaiting_alarm') = 1)
-         AND r.retired_at IS NULL AND h.at + 1000 * r.exhausted_retry_s <= ? AND s.next_leg IS NOT NULL
+         AND r.retired_at IS NULL AND (held_at IS NULL OR held_at + 1000 * r.exhausted_retry_s <= ?) AND s.next_leg IS NOT NULL
          AND t.status NOT IN ('done', 'withdrawn', 'superseded')
          AND NOT EXISTS (SELECT 1 FROM closed_tickets x WHERE x.ticket_id = t.id)
          AND NOT EXISTS (SELECT 1 FROM claims a WHERE a.ticket_id = t.id AND a.status = 'active')`, now)) {
+      const legacy = t.held_at == null ? legacyExhaustion(this.c.store, t.id) : undefined;
+      const heldAt = t.held_at ?? legacy?.held_at;
+      const failedLeg = t.failed_leg ?? legacy?.leg;
+      if (heldAt == null || heldAt + 1000 * t.exhausted_retry_s > now || !failedLeg) continue;
       const g = this.stations.graph(t.repository, t.course);
-      if (!g || g.ends.has(t.station) || !leaves(g, t.leg, t.station) || (t.failed_leg && resolveLeg(g, t.failed_leg) !== t.leg)) continue;
+      if (!g || g.ends.has(t.station) || !leaves(g, t.leg, t.station) || resolveLeg(g, failedLeg) !== t.leg) continue;
       this.upsertOverride(t.id, 'baton', { hold: 0, hold_reason: null, retry_after: null });
       this.exec('UPDATE ticket_overrides SET exhausted_retry_position = ? WHERE ticket_id = ?', JSON.stringify({ station: t.station, leg: t.leg }), t.id);
       this.event('override', 'baton', { hold: 0, reason: 'exhausted-retry', station: t.station, leg: t.leg }, t.id);
