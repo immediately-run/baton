@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { LegError } from '../runner/legClient.mjs';
-import { newestWrite } from '../runner/log';
+import { newestWrite, treeCpuMs } from '../runner/log';
 import { builtinAgentActivityPaths, readOnlyHarness, readOnlyVersionSupported } from '../runner/harness';
 import { dibberWords } from './dibber';
 import { gitBuffer } from './git.mjs';
@@ -29,6 +29,10 @@ function homeSlug(checkout: string): string | null {
 const OUTPUT_MAX = 64 * 1024 * 1024;
 const AGENT_IDLE_MS = 900_000;
 const LEG_CEILING_MS = 18_000_000;
+/** B-407: the share of one core the agent's process tree must use between two samples of the
+ *  idle watch to count as working — a test suite uses many times it, a server waiting on a
+ *  socket a small fraction. */
+const CPU_ACTIVE_SHARE = 0.05;
 
 interface LegCtx extends CloseCtx {
   ticket: CloseCtx['ticket'] & { file?: string | null; version?: string };
@@ -312,6 +316,9 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       let so = '', se = '';
       // B-108: stdout is the one signal read off the pipe — timestamped as it drains.
       let lastOut = startedAt;
+      // B-407: the process tree's last sample and the last time it was seen working.
+      let lastCpu = startedAt;
+      let cpuSample: { at: number; used: number } | null = null;
       let watch: NodeJS.Timeout | undefined = undefined; // Set once below; the handlers above read it first.
       child.stdout.on('data', (c) => {
         lastOut = new Date().getTime();
@@ -343,10 +350,23 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       // forge verification, the checks judging the work as it stands. Idle concludes only when
       // EVERY signal is quiet past the bound; any live one vetoes it however long the rest stay
       // quiet, and the ceiling alone may catch an agent still working.
-      const signals = (): [string, number][] => [
+      // B-407: the fourth signal, the agent's process tree. A tool call running a silent test
+      // suite (its output sent to a file) leaves stdout, the wrapper's log and the store quiet
+      // for as long as it runs; on 2026-11-28 two fix legs were killed mid-suite at 15 minutes.
+      // The tree is live when, since the last sample, it used at least CPU_ACTIVE_SHARE of one
+      // core; an agent waiting on a hung model call uses next to none and is still concluded.
+      const processes = (now: number): [string, number][] => {
+        const used = treeCpuMs(child.pid);
+        if (used == null) return [];
+        if (cpuSample != null && used - cpuSample.used >= CPU_ACTIVE_SHARE * (now - cpuSample.at)) lastCpu = now;
+        cpuSample = { at: now, used };
+        return [['processes', lastCpu]];
+      };
+      const signals = (now: number): [string, number][] => [
         ['stdout', lastOut],
         ['wrapper-log', newestWrite(wrapperLog)],
         ...(storePaths.length > 0 ? [['harness-store', storePaths.reduce((best, p) => Math.max(best, newestWrite(p)), 0)] as [string, number]] : []),
+        ...processes(now),
       ];
       const finishWatch = (conclusion: Conclusion) => {
         if (watch != null) clearInterval(watch);
@@ -375,7 +395,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
           return;
         }
         if (canInteract) return; // A silent foreground question is not completion (S-BTN-222).
-        const all = signals();
+        const all = signals(now);
         if (all.every(([, at]) => now - at >= AGENT_IDLE_MS)) {
           conclusion = { cause: 'agent_concluded_idle', idle_ms: AGENT_IDLE_MS, quiet_signals: all.map(([name]) => name) };
           finishWatch(conclusion);

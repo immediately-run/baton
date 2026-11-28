@@ -689,6 +689,9 @@ Designs for this section that are not built are on the proposal page
     - The command's exit is the agent's completion. A stub may also conclude an agent that
       stays silent or outlives the leg's ceiling: it kills the agent and judges the output
       received as it would an exit's. The bounds are the course's.
+      Silence is every signal quiet: the agent's stdout, the wrapper's log, the harness's
+      store and, where the stub can read it, CPU used by the agent's process tree, since a
+      tool the agent runs may work for long minutes without a line or a write.
     - The answer is the last line of the agent's output that begins with one of the course's
       values as a whole word, with at most one PR URL after it. No such line fails the leg.
     - A stub whose leg claims a PR verifies it on the forge before it reports a position: an

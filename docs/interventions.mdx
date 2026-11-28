@@ -1094,3 +1094,35 @@ Entry shape: **When** · **Host** · **Tickets** · **Why it was needed** · **R
   - A `fix` leg that finds `main` itself red, with nothing to fix in its own ticket, could end
     with a distinct reason, so the runner stops spending attempts on every ticket. *No ticket
     yet.*
+
+## 2026-11-28 13:35–16:10 — fix legs killed mid-suite as idle; B-407 filed and built
+
+- **Host:** bering
+- **Tickets:** B-360 and B-362 (released), B-359 (fixed after one such loss); B-407 (the fix)
+- **Why it was needed:**
+  - Once #472 made `main` green, the next `fix` legs knew what to do. B-362's agent said "`main`
+    now contains the fix … before merging `main` into the PR branch". About 30 seconds in, each
+    agent started two full test runs at once (the PR branch and `main`), with output sent to
+    files under `/tmp/opencode/`.
+  - The stub's idle watch reads only stdout, the wrapper's log and the harness store. A silent
+    suite moves none of them. At 15 minutes the stub concluded each agent idle
+    (`agent_concluded_idle`, B-360 at 13:52) and killed it mid-suite. Both claims ended
+    `released:cannot-finish:transient`, each spending a retry.
+  - The runner's liveness line read "newest activity 21478m ago (harness-store)" for every leg
+    all day: the host's store, which the E2B sandbox never writes.
+  - This is likely the 2026-11-24 handover's open investigation 3. Those "stalls" ended on a
+    completed `shell` call, and they happen at concurrency 1.
+- **Resolution:**
+  - At the owner's word, B-407 was filed and built in one PR. The stub's idle watch gains a
+    fourth signal, `processes`: CPU used by the agent's process tree, read from `/proc`, live
+    at 5% of one core. The runner's line counts only activity since the leg began.
+  - The seven checked-in `create-pr` stubs took B-407's change alone. A full regeneration would
+    also have brought in everything since #447, unchecked against bering's CLI, which stays
+    held at `d78f5339`.
+  - Claims load their stubs from their snapshot (`src/runner/home.ts`), so the fix reaches
+    bering's next claim after the merge's sync, with no restart. The liveness-line half is CLI
+    code and waits for the CLI to move past `d78f5339`, which waits on the wrapper fix.
+- **Autonomous handling:**
+  - B-407 itself.
+  - The `fix` leg's instructions could tell the agent to merge `main` and push before running
+    the full suite, so a leg that is lost costs less. *No ticket yet.*

@@ -1419,7 +1419,7 @@ describe('S-BTN-41 the runner', () => {
   // B-108 — the runner's liveness line: while a leg runs, each beat says how long and how live,
   // so a wedge forms in the log instead of silence. The stub concludes the agent; this line
   // only makes the wait visible.
-  it('while a leg runs each beat logs its duration and the age of its newest activity signal (B-108)', async () => {
+  it('while a leg runs each beat logs its duration and the age of its newest activity signal since the leg began (B-108, S-BTN-337)', async () => {
     // A real clock (the ages are wall time) and a quiet XDG data home, so the harness-store
     // signal is exactly what the test writes there.
     const data = mkdtempSync(join(tmpdir(), 'baton-b108-xdg-'));
@@ -1437,6 +1437,12 @@ describe('S-BTN-41 the runner', () => {
       const runner = makeRunner({ log: (l: string) => lines.push(l), now: () => Date.now() });
       home.commit();
       await home.post({ 'T-1': placed('filed', [], [['build', 'ready']]) });
+      // B-407 (S-BTN-337): a signal last written before the leg began is not its activity — a
+      // day-old wrapper log must not read as "1440m ago (wrapper-log)".
+      const stale = join(home.dir, '.baton', 'logs', 'docs:T-1-build.log');
+      mkdirSync(dirname(stale), { recursive: true });
+      writeFileSync(stale, 'an earlier leg\n');
+      utimesSync(stale, new Date(Date.now() - 86_400_000), new Date(Date.now() - 86_400_000));
       // work() runs the heartbeat interval, so beats land while the leg runs — as `baton run`
       // does; runOnce alone beats only between claims. The runner is stopped only once the
       // claim has completed: a `stop()` while a leg still runs is a hard stop, which kills the
@@ -1455,7 +1461,8 @@ describe('S-BTN-41 the runner', () => {
       expect(outcome).toContain('docs:T-1 done at merged');
       const live = lines.filter((l) => l.includes("docs:T-1's build has run"));
       expect(live.length, 'a beat landed while the leg ran, and said how the leg was doing').toBeGreaterThan(0);
-      for (const l of live) expect(l).toMatch(/has run \d+s; newest activity (not seen|\d+s ago \((wrapper-log|harness-store)\))$/);
+      for (const l of live) expect(l).toMatch(/has run \d+s; newest activity (not seen since the leg began|\d+s ago \((wrapper-log|harness-store|drained-line)\))$/);
+      rmSync(stale, { force: true });
     } finally {
       if (wasHome == null) delete process.env.XDG_DATA_HOME;
       else process.env.XDG_DATA_HOME = wasHome;
