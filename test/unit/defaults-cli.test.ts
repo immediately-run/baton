@@ -15,6 +15,7 @@ import { pathToFileURL } from 'node:url';
 import { courseSchemas, githubFacts, initMain, parseSyncArgs, plainGitRemote, remoteSlug, syncMain, syncWorkflow } from '../../src/defaults/cli';
 import { BatonApi, type Transport } from '../../src/runner/api';
 import { Runner } from '../../src/runner/runner';
+import { treeCpuMs } from '../../src/runner/log';
 import { call as hostCall } from '#host';
 import { advance, claimItem, claimRow, cutover, endClaim, keyCall, ORIGIN, register, rows, setAdminKeys, setClock, syncToken, TOKENS } from '../helpers';
 import { makeKey } from '../lib/sshKeys';
@@ -1905,6 +1906,8 @@ exit 0
   // numbers (idle 15 minutes across every activity signal, ceiling 5 hours) are pinned below;
   // every test here shrinks them in the scaffold's own copy of the stub, exactly the way a
   // course raises or lowers them in its.
+  /** The signals a quiet agent is concluded on: B-407's process tree joins them where /proc is read. */
+  const QUIET = ['stdout', 'wrapper-log', ...(existsSync('/proc/self/stat') ? ['processes'] : [])];
   /** One stub file's bounds, shrunk; the returned closure restores the file's text. */
   const shrinkBounds = (file: string, idle: number, ceiling: number): (() => void) => {
     const before = readFileSync(file, 'utf8');
@@ -1949,7 +1952,7 @@ exit 0
       const started = Date.now();
       expect(await (await load(fix)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot })).toEqual({
         reached: 'fixed', next: 'run-tests',
-        conclusion: { cause: 'agent_concluded_idle', idle_ms: 1000, quiet_signals: ['stdout', 'wrapper-log'] },
+        conclusion: { cause: 'agent_concluded_idle', idle_ms: 1000, quiet_signals: QUIET },
       });
       // Minutes, not the five hours of the B-86 incident — and no server change anywhere.
       expect(Date.now() - started).toBeLessThan(15_000);
@@ -2013,6 +2016,59 @@ exit 0
       commitAll(root);
     }
   }, 60_000);
+
+  it.skipIf(!existsSync('/proc/self/stat'))('S-BTN-337: a tool the agent runs keeps the wait up while it works — silent on stdout, the store and the log, but burning CPU under the agent (B-407)', async () => {
+    // The 2026-11-28 shape: a fix agent's tool call ran the test suite with its output sent to a
+    // file, and the stub concluded it idle mid-suite. Here a grandchild of the stub spins, silent.
+    const agent = join(root, 'busy-tool.sh');
+    const spinner = join(root, 'spinner.pid');
+    writeFileSync(agent, `#!/bin/sh\n${JSON.stringify(process.execPath)} -e 'for (;;) {}' &\necho $! > ${JSON.stringify(spinner)}\nwait\n`);
+    chmodSync(agent, 0o755);
+    const settingsFile = join(root, '.baton', 'baton.json');
+    const before = readFileSync(settingsFile, 'utf8');
+    const fix = join(root, '.baton', 'courses', 'create-pr', 'legs', 'fix.mjs');
+    const restore = shrinkBounds(fix, 800, 60_000);
+    try {
+      writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(before), agent_command: agent }));
+      const snapshot = { sha: commitAll(root) };
+      const stop = new AbortController();
+      const started = Date.now();
+      const leg = (await load(fix)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot, signal: stop.signal });
+      // Three times the idle bound: without the process tree, every signal reads quiet at 0.8 s.
+      setTimeout(() => stop.abort('release'), 2_600);
+      await expect(leg, 'the working process tree vetoes the idle conclusion').rejects.toThrow('the agent was stopped: release');
+      expect(Date.now() - started).toBeGreaterThanOrEqual(2_400);
+    } finally {
+      try { process.kill(Number(readFileSync(spinner, 'utf8').trim()), 'SIGKILL'); } catch { /* gone */ }
+      restore();
+      writeFileSync(settingsFile, before);
+      for (const f of [agent, spinner]) rmSync(f, { force: true });
+      commitAll(root);
+    }
+  }, 60_000);
+
+  it('S-BTN-337: treeCpuMs sums a process and its descendants, own and reaped CPU, and is null with no /proc to read (B-407)', () => {
+    const proc = mkdtempSync(join(tmpdir(), 'baton-b407-proc-'));
+    try {
+      // pid 10 → 11 → 12, and 20 a stranger; the command names carry spaces and parentheses.
+      const stat = (pid: number, comm: string, ppid: number, ut: number, st: number, cut: number, cst: number) => {
+        mkdirSync(join(proc, String(pid)));
+        writeFileSync(join(proc, String(pid), 'stat'), `${pid} (${comm}) S ${ppid} 1 1 0 -1 0 0 0 0 0 ${ut} ${st} ${cut} ${cst} 20 0 1 0\n`);
+      };
+      stat(10, 'sh', 1, 1, 1, 0, 0);
+      stat(11, 'node (tests) x', 10, 300, 50, 40, 10);
+      stat(12, 'vitest', 11, 100, 0, 0, 0);
+      stat(20, 'other', 1, 9999, 0, 0, 0);
+      mkdirSync(join(proc, 'self'));
+      expect(treeCpuMs(10, proc)).toBe(5020);
+      expect(treeCpuMs(12, proc)).toBe(1000);
+      expect(treeCpuMs(99, proc), 'a pid not running is not a tree').toBeNull();
+      expect(treeCpuMs(undefined, proc)).toBeNull();
+      expect(treeCpuMs(10, join(proc, 'missing'))).toBeNull();
+    } finally {
+      rmSync(proc, { recursive: true, force: true });
+    }
+  });
 
   it('a wrapper’s log keeps the wait up when the stub cannot see the pipe — its mtime is streamed activity (B-108)', async () => {
     // The wrapper swallows the agent's stdout into .baton/logs/<ticket>-<leg>.log and keeps the
@@ -2132,7 +2188,7 @@ exit 0
       const snapshot = { sha: commitAll(root) };
       expect(await (await load(review)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot })).toEqual({
         reached: 'reviewed', next: 'merge', verdict: 'approve',
-        conclusion: { cause: 'agent_concluded_idle', idle_ms: 900, quiet_signals: ['stdout', 'wrapper-log'] },
+        conclusion: { cause: 'agent_concluded_idle', idle_ms: 900, quiet_signals: QUIET },
       });
       // No line the reader would take: the concluded leg fails as any failed attempt would,
       // naming the last line it received.
@@ -2179,7 +2235,7 @@ exit 0
       const started = Date.now();
       expect(await (await load(implement)).run({ ticket: { id: 'B-1' }, checkout: root, snapshot })).toEqual({
         reached: 'pr-open', next: 'run-tests',
-        conclusion: { cause: 'agent_concluded_idle', idle_ms: 1_000, quiet_signals: ['stdout', 'wrapper-log'] },
+        conclusion: { cause: 'agent_concluded_idle', idle_ms: 1_000, quiet_signals: QUIET },
       });
       expect(Date.now() - started).toBeLessThan(15_000);
       expect(await agentGone(join(root, 'agent.pid'))).toBe(true);

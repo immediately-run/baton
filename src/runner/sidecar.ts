@@ -427,9 +427,12 @@ export class Sidecar {
       // detector: the stub concludes its agent; this line only makes the wait visible.
       if (running.running && running.leg != null) {
         const leg = running.leg;
-        const signals = [...legActivity(x.checkout, running.ticket, leg, this.o.activityPaths), ...(x.legLineAt != null ? [{ name: 'drained-line', at: x.legLineAt }] : [])];
-        const newest = signals.reduce((a, b) => (b.at > a.at ? b : a));
-        this.o.log(`baton: ${running.ticket}'s ${leg} has run ${ageWords(this.o.now() - running.legAt)}; newest activity ${newest.at > 0 ? `${ageWords(this.o.now() - newest.at)} ago (${newest.name})` : 'not seen'}`);
+        // B-407: a signal last written before the leg began is not this leg's activity — a host
+        // store an executor's sandbox never writes read "21478m ago" all of 2026-11-28.
+        const signals = [...legActivity(x.checkout, running.ticket, leg, this.o.activityPaths), ...(x.legLineAt != null ? [{ name: 'drained-line', at: x.legLineAt }] : [])]
+          .filter((s) => s.at >= running.legAt);
+        const newest = signals.reduce((a, b) => (b.at > a.at ? b : a), { name: '', at: 0 });
+        this.o.log(`baton: ${running.ticket}'s ${leg} has run ${ageWords(this.o.now() - running.legAt)}; newest activity ${newest.at > 0 ? `${ageWords(this.o.now() - newest.at)} ago (${newest.name})` : 'not seen since the leg began'}`);
       }
     }
     this.deliverMessages(answer.messages ?? [], live);
