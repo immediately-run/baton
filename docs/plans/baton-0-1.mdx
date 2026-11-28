@@ -22,6 +22,13 @@ interventions for 3 days such that:
 
 That is in order of importance, most important first."
 
+The owner, 2026-11-28: "baton 0.1 only makes sense for stage 2 (stage 1 is temporary, 0.1 means
+'architecturally stable but unpolished')". Stage 2 is Fieldhouse's: Baton's `protected` policy with
+the forge gate holding the only forge credential, so no leg's sandbox holds one
+(FIELDHOUSE_SPEC R-FH-3, §6). Its security properties are the ones Baton's proposals state; a
+sandbox that still holds credentials is a temporary state for which none is claimed. So the release
+soak runs on stage-2 hosts, and Baton's half of the gate is 0.1 work (D9).
+
 What counts as an intervention is already written down: `AGENTS.md`, *The supervising agent* —
 "anything you or the owner, through you, had to do before the runners could make progress".
 Answering a question the course asks (a person leg, an `adjudicate`, an approval) is following the
@@ -125,6 +132,7 @@ owner ruled the same day that it is needed for Baton to be generally usable. Whe
 
 | Rank | Ticket | What it does |
 |---|---|---|
+| 145 | B-409 | A re-grant keeps what it does not name, and the owner and administrator CLI is checked against the release, so the grants the soak holds still can be set safely and with every flag, `--max-claims` among them (ranked by the owner, 2026-11-28) |
 | 150 | B-366 | [OP] The release soak: a fresh 72-hour window, `PASS`, then the 0.1 tag as B-135 says |
 
 ## Decisions for the owner
@@ -159,6 +167,17 @@ Each has a default that this plan assumes until answered.
   B-400) for the findings left open, and files B-374 for the cause. The other 33 were never
   delivered (a filing, spec or partial PR merged), yet Baton holds them at `merged`, so no runner is
   offered them: B-374 asks for them to be put back on the course.
+
+- **D9 — Stage 2 in 0.1** (the owner's 2026-11-28 ruling above). Fieldhouse's forge gate (FLDH-60,
+  FLDH-61) waits on Baton's B-265 to B-269, in this order: the executor brief carries the session's
+  course, scope and trusted and check declarations (B-265); the trusted runner pushes to a
+  host-configured remote (B-266); the merge method's selector (B-267); the done ticket's archive
+  change as a commit of its own (B-268); the fact adapter and standard stubs on REST, never GraphQL
+  (B-269), which also covers what the forge CLI did over GraphQL, the owner judging a few REST
+  calls enough (2026-11-28). None is ranked yet.
+  - (a) Rank them after phase A and before the release soak, B-269 first (ranks 140 to 144), and
+    run the soak on stage-2 hosts once FLDH-61 has deployed the gate. **Default.**
+  - (b) Another order.
 
 ## Housekeeping found on the way
 

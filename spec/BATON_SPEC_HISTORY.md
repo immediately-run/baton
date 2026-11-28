@@ -18,6 +18,29 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
+- **2026-11-28 — Where capability resolution went: a leg's capability needs, resolved on the runner's host (no rule changed).**
+  Rules changed: none.
+  The Decisions entry on capabilities matched by name said only what was rejected — "over a
+  capability ontology and route choices evaluated in core" — and the context pages said only that
+  Baton derives nothing and that "which model and key a leg uses is the course's choice". Read so,
+  agents took the ontology to be rejected outright, and courses to name models, where the owner's
+  intent of 2026-10-22 survives outside core: legs require high-level needs, and runners resolve
+  them. The entry now says where resolution went, and the vocabulary gains *Capability need*, a
+  general term the owner asked for: "this is not inference specific. requiring a certain amount of
+  RAM, access to a certain repository on github, etc may follow the same pattern" (2026-11-28); it
+  is named apart from R-BTN-76's resources and R-BTN-121's capability roles.
+  - **The owner**, 2026-11-28, in a Claude Code session, after an amendment had missed it: "This
+    is where the ontology comes in which can resolve an inference:codegen request to an
+    llm:gpt-sol-6.2 capability. … the idea is that the task requests a high-level
+    model-independent resource, which the runner resolves to a specific provider model. With
+    LiteLLM there is another mapping, because llm:deepseek-v4.1-flash may be routered to the best
+    provider depending on price and availability". And, asking why: "Note that this ontology issue
+    is frequently missed in our discussions - is it written in a way that makes is difficult to
+    discover for agents for some reason?" Then, on the session's diagnosis: "can you draft this?"
+  - The retired Decisions text: "Chose capabilities matched by name, a runner deciding what its
+    keys and tools amount to, over a capability ontology and route choices evaluated in core
+    (R-BTN-174, R-BTN-98)."
+
 - **2026-11-27 — A closed or dropped ticket releases its unconfirmed suspension (R-BTN-10; B-337).**
   Rules changed: R-BTN-10; §4.3's observation; G-BTN-44; S-BTN-18, S-BTN-262; S-BTN-326 added.
   The first accepted ticket-source snapshot observed after a suspension that shows its ticket

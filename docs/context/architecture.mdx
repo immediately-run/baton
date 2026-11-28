@@ -110,6 +110,11 @@ doorbell. Today Baton's only outbound act is a workflow dispatch, and runners wr
   claims, each running its ticket's legs one at a time in an executor session of its own and a
   checkout of its own, up to the lower of what it declares and what its grant allows (BATON_SPEC
   [R-BTN-4](../../spec/BATON_SPEC/09-claims.md#sec-9-1)); one ticket is never worked twice at once.
+  Proposed: inside one leg, its agent may run several children at once, each in a git worktree
+  beside that claim's checkout, merged by the leg's agent into the leg's branch before its result
+  ([leg sessions over ACP](../../spec/proposals/leg-sessions-acp.md), part 6) — parallelism within
+  one accountable leg and one claim's clone, unlike [R-BTN-4](../../spec/BATON_SPEC/09-claims.md#sec-9-1)'s clone per claim, not a second worker
+  on the ticket.
   Scale comes from many concurrent legs, wherever the deployment runs them. Where runners are placed, how they are packed onto machines and how a leg is kept
   apart from its runner are the deployment's (Fieldhouse's, FLDH-52): a runner hands each leg to
   the executor its host chose, and Baton records what the runner declares and prescribes no
@@ -127,11 +132,13 @@ doorbell. Today Baton's only outbound act is a workflow dispatch, and runners wr
   `S-BTN-n` scenario. The enforcement surface is `CLAUDE.md`'s rules — this page is why
   they are rules.
 - **Capabilities are names, matched; Baton derives none.** Core matches a leg's capabilities
-  against what a runner declares, by name (BATON_SPEC [R-BTN-174](../../spec/BATON_SPEC/05-courses.md#sec-5-9)). What the keys and tools a runner
-  holds amount to is the runner's own statement, and which model and key a leg uses is the
-  course's — its `rank.mjs` and its instructions read the readings ([§6.10](../../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-10)). The capability
-  ontology and route choices core once evaluated moved out (the owner, 2026-11-01, "Nothing; move
-  it out"): the core is small and knows no course.
+  against what a runner declares, by name (BATON_SPEC [R-BTN-174](../../spec/BATON_SPEC/05-courses.md#sec-5-9)). A leg requires what it needs —
+  a capability need: a model class, never a model or a key; memory, never a machine — and a runner
+  declares the needs its host can serve: resolving a need to what serves it, and a model to a
+  provider, is the runner's host's and its gateway's, never core's or the course's. The course chooses the needs and the order of legs —
+  its `rank.mjs` and its instructions read the readings ([§6.10](../../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-10)). The capability
+  ontology and route choices core once evaluated moved out of core to the runner's host (the
+  owner, 2026-11-01, "Nothing; move it out"): the core is small and knows no course.
 - **The formal model names the code.** `model/baton.qnt` and the implementation check
   each other (`model:links`, traces); a change to what the model checks carries a report.
 
