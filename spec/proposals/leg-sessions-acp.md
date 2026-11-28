@@ -1,6 +1,6 @@
 ---
 title: "Proposal — leg sessions over ACP: a multiplexer beside each leg's agent"
-description: "A design, not built: every leg's live agent session reachable the same way whatever the harness or host — one agent process speaking the Agent Client Protocol in each sandbox, a multiplexer that is its only client and serves several people, each prompt attributed, joined from a phone browser or a desktop ACP client. Written from the owner's design session of 2026-11-28."
+description: "A design, not built: every leg's live agent session reachable the same way whatever the harness or host — one agent process speaking the Agent Client Protocol in each sandbox, a multiplexer that is its only client and serves several people, each prompt attributed, joined from a phone browser or a desktop ACP client; and agents delegating to other agents inside a leg's sandbox the same way. Written from the owner's design session of 2026-11-28."
 ---
 # Proposal — leg sessions over ACP: a multiplexer beside each leg's agent
 
@@ -39,6 +39,9 @@ closed, [BATON_SPEC §5](../BATON_SPEC/05-courses.md), *The agent command*).
    behind the runner, and a person's subscription serves only that person's runners
    (FIELDHOUSE_SPEC R-FH-23); anyone else steering it would be sharing it. The direction is
    settled; its enforcement is deferred with the split ([hardening](hardening.md)).
+8. **A leg's agent may delegate inside its leg**, its children running in the leg's own sandbox
+   (part 6). Baton does not police where delegation ends and process begins: its default leg
+   prompts give the guidance, and a course author decides.
 
 ## Constraints this design keeps
 
@@ -91,8 +94,8 @@ the session, and the sandbox with it (R-BTN-107 `end`, R-BTN-195).
 
 ## 2. The multiplexer
 
-Toward the agent it is the single ACP client. Toward people it is an ACP agent that exposes exactly
-one session: the leg's.
+Toward the agent it is the single ACP client. Toward people it is an ACP agent that exposes the
+leg's session, and the sessions of the agents it delegates to (part 6).
 
 - **Joining.** It answers each client's `initialize` from the agent's, and treats both
   `session/new` and `session/load` as attaching to the live session (many clients call
@@ -188,13 +191,59 @@ designs needed; which way in ships first is decision 3.
   never a word said; today Baton "does not learn when the person joins". A join minted is not a
   connection made: the multiplexer's log says who connected.
 
-## 6. What Baton would change
+## 6. Delegation inside a leg
+
+A leg's agent may hand work to another agent and take the result back within its turn: a
+planner on a frontier model delegating the coding to a cheaper one. This is the second mechanism
+beside the leg, each the same for people, agents and deterministic programs. **A leg is the
+handoff across responsibility and time**, its state in git and its hand-off (R-BTN-8, R-BTN-190).
+**An ACP session is the interaction inside one leg**, live and sharing the leg's context. A person
+joining a leg's session and a planner driving its implementer are the same act: an ACP client
+attached to a session.
+
+- **Where the line goes is guidance, not a rule.** A handoff is a leg when it crosses a boundary
+  the process cares about: a different accountable actor, a gate or an independent check (a
+  review from a separate domain, a second test author on a different model: FIELDHOUSE_SPEC
+  R-FH-71, R-FH-73), a pause too long to keep state alive, or work to be fenced, retried or
+  measured on its own. It stays inside a leg when it is a tactic within one accountable unit: a
+  fast loop sharing context, in one trust domain, whose result the leg's own exit checks. Baton
+  enforces neither side: its default leg prompts say this, and a course author who wants
+  otherwise decides so, as they could by working around Baton.
+- **Children run in the leg's own sandbox**, as further agent processes beside the delegating
+  one. They share its checkout and installed dependencies, so they cost no second setup and no
+  second sandbox's memory and compute, and they see the work done so far; they are fenced with the
+  leg, since stopping the sandbox stops them (R-BTN-6); and they write through the leg's own forge
+  access. One child works in the leg's checkout at a time, or several each in a git worktree
+  inside the sandbox (decision 8).
+- **The delegate tool** is an MCP server in the sandbox that acts as an ACP client to the child's
+  agent process (opencode on GLM, say): it sends the piece of work as a prompt, streams the
+  child's updates back and returns its result. Fieldhouse's first variants do this without ACP —
+  opencode's own subagents (FLDH-54) and a `delegate` command running opencode beside Claude
+  Code (FLDH-67); the ACP tool makes the child any harness that speaks ACP.
+- **Children are visible.** Each child's session is exposed through the leg's multiplexer
+  (part 2), so a person can watch it, and every input it receives is attributed to the agent
+  that delegated it.
+- **Children use the runner's own accounts**, which have one owner (FIELDHOUSE_SPEC R-FH-23). On a
+  Fieldhouse host the sandbox's one virtual key serves the delegating agent's model and the
+  child's alike (R-FH-11, R-FH-21), so delegation adds no credential to the sandbox.
+- **A child holds the leg's authority, never more.** What the delegating agent sends it is data,
+  as a person's prompt is (constraints above); its output reaches the course only through the
+  leg's result, which the leg's stub checks like any other.
+- **Baton records children without driving them — R-BTN-123 (proposed).** A child's session has
+  an id under its leg run's, `<run_id>.r<n>.c<k>`, `k` counting the run's children from 1, which
+  the executor reports. Its spend comes from its own harness's records, joined to the leg's claim
+  and reported apart from the delegating agent's (FIELDHOUSE_SPEC R-FH-63), so whether delegating
+  pays is measured per work item (R-FH-62), as Fieldhouse's variants are.
+
+## 7. What Baton would change
 
 - R-BTN-113 (proposed): per-person joins minted by `leg.join`, beside the stored link; the
   dashboard's **Open leg page** mints one.
 - R-BTN-195 (proposed): the join record.
 - The CLI's `baton leg join` (prints the web client's URL) and `baton leg attach` (the stdio
   bridge).
+- R-BTN-123 (proposed): child session ids.
+- Baton's default leg prompts: the guidance on what stays inside a leg (part 6).
 - Nothing in Baton's core about ACP, and no change to the executor interface.
 
 Outside Baton, the deployment's work: an E2B executor bundle carrying the multiplexer and the web
@@ -211,6 +260,8 @@ client, and the agent images; in Fieldhouse, whether this replaces the leg page 
    leg's deadline, or fall back to the executor's default after a bound.
 6. The view and prompt split (deferred, [hardening](hardening.md)).
 7. In Fieldhouse: whether the multiplexer replaces the leg page.
+8. Children one at a time in the leg's checkout, or several in parallel, each in its own git
+   worktree inside the sandbox.
 
 ## Open technical questions
 
