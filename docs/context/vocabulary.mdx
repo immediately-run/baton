@@ -72,20 +72,23 @@ outcomes are the station it left and each station of its `reconciles.to` (R-BTN-
 tags and the courses it can run.
 
 **Capability.** A name a runner declares and a leg requires; Baton matches the two by name and
-derives nothing (R-BTN-174). A leg should require what it needs, not who serves it: a need such
-as an inference need below, not a model or a key, so that any runner able to serve the need
-qualifies. What the keys, tools and models a runner holds amount to — which needs it can serve —
+derives nothing (R-BTN-174). A leg should require what it needs, not who serves it: a
+capability need (below), not a model, a key or a machine, so that any runner able to serve the
+need qualifies. What the keys, tools and models a runner holds amount to — which needs it can serve —
 is the runner's own statement, resolved on its host; the course chooses the needs and the order
 of legs, in its course file, ranking code and instructions (§6.10).
 
-**Inference need.** A capability naming what a leg needs from a model — `inference:codegen-plan`,
-`inference:codegen-implement`, `inference:review` — never the model, the provider or the key. The
-course declares the type and its legs require needs; a runner declares the needs its host
-resolves to models it can run (in Fieldhouse, the host's resolution table, FIELDHOUSE_SPEC
-R-FH-14); a gateway, where the deployment has one, resolves a model to the provider that serves
-it. Two runners resolving one need to different models both qualify for the leg, which is how a
-course falls back between providers. Not a capability *role* (`capability_roles`, R-BTN-121),
-which names a bundle of capabilities.
+**Capability need.** A capability named for what a leg needs, never for what serves it: a model
+class (`inference:codegen-plan`, `inference:review`), not a model, a provider or a key; memory
+(`memory:16g`), not a machine; access to a repository (`repo:immediately-run/fieldhouse`), not a
+token. The course declares the type and its legs require needs; a runner declares the needs its
+host can serve, resolving each to what it holds — a need for a model class to a model it can run
+(in Fieldhouse, the host's resolution table, FIELDHOUSE_SPEC R-FH-14), a need for memory to a
+sandbox size. Where the deployment has one, a further layer resolves again, as a gateway resolves
+a model to the provider that serves it. Two runners resolving one need differently both qualify
+for the leg, which is how a course falls back between providers or machines. Not a capability
+*role* (`capability_roles`, R-BTN-121), which names a bundle of capabilities, and not a
+*resource* (R-BTN-76), which is outside state a course reads.
 
 **Executor, provides.** The module a CLI runner starts every leg and runs every call into
 repository code through — `builtin` (child processes, the default), the arena's own, or one pinned

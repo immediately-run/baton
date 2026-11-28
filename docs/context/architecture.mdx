@@ -133,9 +133,9 @@ doorbell. Today Baton's only outbound act is a workflow dispatch, and runners wr
   they are rules.
 - **Capabilities are names, matched; Baton derives none.** Core matches a leg's capabilities
   against what a runner declares, by name (BATON_SPEC [R-BTN-174](../../spec/BATON_SPEC/05-courses.md#sec-5-9)). A leg requires what it needs —
-  an inference need, say, never a model or a key — and a runner declares the needs its host can
-  serve: resolving a need to a model, and a model to a provider, is the runner's host's and its
-  gateway's, never core's or the course's. The course chooses the needs and the order of legs —
+  a capability need: a model class, never a model or a key; memory, never a machine — and a runner
+  declares the needs its host can serve: resolving a need to what serves it, and a model to a
+  provider, is the runner's host's and its gateway's, never core's or the course's. The course chooses the needs and the order of legs —
   its `rank.mjs` and its instructions read the readings ([§6.10](../../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-10)). The capability
   ontology and route choices core once evaluated moved out of core to the runner's host (the
   owner, 2026-11-01, "Nothing; move it out"): the core is small and knows no course.
