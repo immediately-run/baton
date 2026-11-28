@@ -35,8 +35,8 @@ closed, [BATON_SPEC §5](../BATON_SPEC/05-courses.md), *The agent command*).
 5. **A uniform interface is the aim** for sessions a vendor hosts too (part 4 says how far that
    goes).
 6. **Watching and steering are split eventually, not now** ([hardening](hardening.md)). Until then
-   everyone who may join may prompt, but on an autonomous leg, which is view only (part 2; for the
-   owner to confirm).
+   everyone who may join may prompt, but on an autonomous leg, which is view only if the owner
+   confirms it (part 2, decision left 11).
 7. **Only a runner's credential owner should prompt its legs.** A prompt spends the model account
    behind the runner, and a person's subscription serves only that person's runners
    (FIELDHOUSE_SPEC R-FH-23); anyone else steering it would be sharing it. The direction is
@@ -45,8 +45,12 @@ closed, [BATON_SPEC §5](../BATON_SPEC/05-courses.md), *The agent command*).
    (part 6), several at once. Baton does not police where delegation ends and process begins:
    the standard courses' leg instructions give the guidance. A child's questions go to the agent
    that delegated to it, and only the leg's agent asks for a person: a child does not raise
-   `interact`, by its instructions. No protection specific to children is needed: a child's reach
-   is the leg's agent's, and the forge and model credentials both stay outside the sandbox.
+   `interact`, by its instructions. No protection specific to children is needed, because a
+   child's reach is the leg's agent's: whatever the sandbox holds, both can use. Today that is the
+   leg's forge and model credentials themselves in a Fieldhouse sandbox (stage 1's `gh` token,
+   R-FH-11's interim model credential); once the forge gate, the gateway and the pass-through serve
+   a host, neither credential is in the sandbox for either. The owner's ruling (2026-11-28) rests on
+   the second; whether it holds while the first lasts is decision left 12.
 
 ## Constraints this design keeps
 
@@ -75,11 +79,12 @@ closed, [BATON_SPEC §5](../BATON_SPEC/05-courses.md), *The agent command*).
   Slack relay ─────┘                               │ │ (in the sandbox)          (or its adapter)
                                                    │ │◄── local socket ─── delegate tool (MCP)
                                                    │ └──── stdio, ACP ──► delegated agent processes (part 6)
-  runner ── executor (R-BTN-107) ─────────────────┘  starts the sandbox, the agent and the
-                                                      multiplexer; sends the brief; stops on the result
+  runner ── executor (R-BTN-107) ─────────────────┘  starts the sandbox and the multiplexer, which
+                                                      starts the agents; sends the brief; stops on the result
 ```
 
-The executor starts the sandbox, the agent and the multiplexer, reports the multiplexer's address
+The executor starts the sandbox and the multiplexer, which starts the leg's agent (and, in part 6,
+its children); the executor reports the multiplexer's address
 as the session's link (R-BTN-113), and holds its own connection to the multiplexer as the runner's
 client. People connect beside it. When the leg's result is posted on its channel, the runner stops
 the session, and the sandbox with it (R-BTN-107 `end`, R-BTN-195).
@@ -106,37 +111,43 @@ Toward every agent process in the sandbox it is the single ACP client. Toward pe
 agent that exposes the leg's session, and the sessions of the children the leg's agent delegates
 to (part 6).
 
-- **Joining.** It answers each client's `initialize` from the leg's agent's. `session/new` attaches
-  to the leg's session (many clients call `session/new` at start-up; ACP has no attach), and
-  `session/load` with a delegated session's id attaches to that one; the leg's session announces
-  each delegated session and its id as the delegate tool's call that started it. It replays the session so far as `session/update`
-  from its own buffer. It ignores a client's `mcpServers` (they would run on the person's machine)
+- **Joining.** It answers each client's `initialize` from the leg's agent's, always advertising
+  `loadSession`, and answers a delegated session's capabilities from that child's agent.
+  `session/new` attaches to the leg's session (many clients call `session/new` at start-up; ACP
+  has no attach), and `session/load` with a delegated session's id attaches to that one; the leg's
+  session announces each delegated session and its id as the delegate tool's call that started
+  it. It replays the session so far as `session/update` from its own buffer. It ignores a
+  client's `mcpServers` (they would run on the person's machine)
   and its `cwd`.
 - **Fan-out.** Every update from the agent goes to every connected client, masked first. Before
   fan-out, replay and the log, the multiplexer masks each session's text as one stream, as
   R-BTN-144 masks the leg's output: matches replaced with `***`, holding back the longest literal's
-  length less one byte so that a value split across updates is still caught, with the masking list
-  the executor gives it from the host (the leg environment's and `mask_env`).
+  length less one byte so that a value split across updates is still caught. Its list is R-BTN-144's
+  classes, `mask_env` and the bearer and PEM patterns included, computed from the environment the
+  leg is given, with the values of the harness's credential file (FIELDHOUSE_SPEC R-FH-82): never a
+  value the sandbox does not already hold.
 - **Prompts.** ACP allows one prompt turn in flight. A prompt sent during a turn is queued
-  (decision left 1). The multiplexer forwards a prompt to the agent without its author, and echoes it to
-  the other clients as a `user_message_chunk` whose `_meta` names the author, since an agent does
-  not echo the prompts it receives. It drops any `user_message_chunk` an agent emits outside the
+  (decision left 1). The multiplexer forwards a prompt to the agent without its author, and echoes
+  it to the other clients as a `user_message_chunk` whose `_meta` names the author, since an
+  agent does not echo the prompts it receives. It drops any `user_message_chunk` an agent emits outside the
   multiplexer's own replay, and any author an agent writes into `_meta`: an input's author comes
   only from the multiplexer's record of the connection it arrived on.
 - **Cancel and modes.** `session/cancel` and mode changes are forwarded and attributed like
   prompts.
-- **Permission requests** on the leg's session go to every connected client that may steer. The first answer wins, the
-  others see the request resolved, and the answer is attributed. This is the input that most needs
+- **Permission requests** on the leg's session go to every connected client that may steer. The
+  first answer wins, the others see the request resolved, and the answer is attributed. This is the input that most needs
   a name: approving a tool call is an act of authority. On any leg with nobody connected, the
   request waits (decision left 5).
 - **An autonomous leg is view only.** On a leg the brief marks `autonomous` (R-BTN-107's hint),
   which never waits on a person (R-BTN-195), the multiplexer refuses every person's prompt,
   cancel, mode change and permission answer, on the leg's session and on every delegated one, and
   answers the leg's agent's permission requests by the executor's configured default (a delegated
-  session's are part 6's). FIELDHOUSE_SPEC R-FH-79 and R-FH-80 hold the same for review and trusted
-  legs, enforced at the runner's leg page on the host; while the multiplexer runs in the sandbox, its
-  view only binds only an uncompromised sandbox (decision left 9), so a Fieldhouse host keeps
-  R-FH-80's host-side forward in front of it. Settled 6 is amended to except autonomous legs.
+  session's are part 6's). FIELDHOUSE_SPEC R-FH-80 holds the same for every autonomous leg, enforced
+  at the runner's leg page on the host. While the multiplexer runs in the sandbox, its view only
+  binds only an uncompromised sandbox, so on a Fieldhouse host the multiplexer is reached only
+  through the host's leg page, and that forward either gains an ACP-aware view-only filter on the
+  join's WebSocket or view only waits for the multiplexer on the host (decision left 9). Settled 6
+  excepts autonomous legs once the owner confirms it (decision left 11).
 - **The attribution log.** Every input is recorded with its author, the time and its kind, beside
   the run's transcript in the executor's archive (in Fieldhouse, the leg archive, R-FH-82), never
   in Baton. Three classes of author are kept apart: a person, by their join (part 5); the runner,
@@ -144,8 +155,8 @@ to (part 6).
   delegate tool's local socket (part 6), recorded as from inside the sandbox, unverified. While
   the multiplexer runs in the sandbox, beside agents that may turn hostile, it streams the log to
   the executor as it writes it, and a compromised sandbox can still stop the log, rewrite what has
-  not left, append entries naming anyone who joined, or serve another page on the multiplexer's
-  origin. Running the multiplexer on the host removes all four (decision left 9).
+  not left, append entries naming anyone who joined or the runner, or serve another page on the
+  multiplexer's origin. Running the multiplexer on the host removes all four (decision left 9).
 - **People come and go.** The session never depends on a person's connection. If the executor's
   own connection drops, the agent runs on and the executor reconnects (`reattach`, R-BTN-107).
 
@@ -256,44 +267,64 @@ subagent`.
   executor installs for the leg's agent, asks the multiplexer to start a child from the delegate
   configuration and drives it over a Unix socket the multiplexer serves inside the sandbox, which
   takes no join and no listening port, so nothing outside the sandbox can reach it. The
-  multiplexer itself enforces the configuration's bounds on every start, whoever asks, and starts
-  no child for a child. Any process in the sandbox can open the socket, so inputs on it are
+  multiplexer itself enforces the configuration's bounds on every start, whoever asks, and
+  installs no delegate tool in a child; a child that opens the socket gets only a sibling within
+  the same bounds, which the count limits. The delegate tool's calls are a start and an await, so
+  the leg's agent can run several children at once without its harness making parallel tool calls
+  or holding one call open for a child's whole turn. Any process in the sandbox can open the socket, so inputs on it are
   attributed to the leg's agent and recorded as unverified (part 2), and the rules below that name
   the delegate tool as a session's only driver hold by convention.
 - **The delegate configuration is the deployment's**: which harnesses and models a child may run,
   keyed by the brief's course and leg; its permission policy; and its bounds — at most a
-  configured number of children per leg run and at once, a turn timeout below the leg's
-  `deadline_s` where it has one (R-BTN-167) and a configured bound where it has none, and a token
-  ceiling per child. The executor bundle and the host fix it, pinned with them; it is never a tool
+  configured number of children per leg run and at once, a turn timeout below the time left
+  before the claim's `deadline_at` where the leg has a `deadline_s` (R-BTN-167) and a configured
+  bound where it has none, and a token ceiling per child; and a fixed preamble the multiplexer puts
+  before every child's first prompt, telling it to raise no condition, post nothing on the leg's
+  channel and push nothing, and to ask its questions by ending its turn. The executor bundle and the host fix it, pinned with them; it is never a tool
   argument and never read from the checkout, the ticket or the leg's instructions, which anyone
   who can push writes. Within it, the leg's agent chooses only the prompt and which allowed child.
   The multiplexer enforces the token ceiling from the usage a child's harness reports over ACP,
-  and the configuration admits only harnesses that report it. Children share the runner's rate
-  limits with the leg's agent: on a Fieldhouse host, one virtual key (R-FH-14), so a runaway child
-  spends the leg's own share.
+  and the configuration admits only harnesses that report it; like everything the multiplexer
+  enforces in the sandbox, that binds only an uncompromised sandbox. Children share the leg's
+  rate limits with its agent: on a Fieldhouse host one virtual key serves both, per leg once
+  FIELDHOUSE_SPEC R-FH-14's per-leg keys run (FLDH-70), so a runaway child spends its leg's share,
+  and until then the runner's, across every leg it holds.
 - **A `reads_only` leg has no delegate tool.** Its agent is launched read-only, with no MCP
   settings forwarded (R-BTN-183), and it gets no way to hand work to a child with more tools than
   it has.
 - **Children run in the leg's own sandbox, several at once**, as further agent processes beside the
   leg's agent. They share its installed dependencies, so they cost no second setup and no second
-  sandbox's memory and compute. Each child works in a git worktree of its own inside the leg's
-  checkout, on a local branch that is never pushed, starting from the work done so far; the leg's
-  agent merges a child's branch into the leg's before the leg's result, and only the leg's branches
-  reach the forge (R-BTN-107's brief, FIELDHOUSE_SPEC R-FH-91). One writer per worktree: a child
-  writes only its own, the leg's agent only the leg's checkout. This is parallelism inside one leg,
-  which the architecture page's *Parallelism is horizontal* now admits; R-BTN-4's separate clone per
-  claim is unchanged, since every worktree belongs to one claim's checkout. The worktrees share
-  the checkout's git directory, its hooks among them, so the `pre-push` fence is the leg's for
-  every child.
+  sandbox's memory and compute. Each child works in a git worktree of its own, beside the leg's
+  checkout and outside its working tree, on a local branch starting from the work done so far and
+  named under the ticket's `branch_pattern`, so that R-BTN-26's check counts a child's session as
+  working the ticket and the harness's fence runs for it. The leg's agent merges a child's branch
+  into the leg's before the leg's result, and the delegate tool removes the worktree and its
+  branch when it closes the child; the runner prunes what is left when the claim ends, as it does
+  leg trees ([checks and executors](checks-and-executors.md), part 8). That a child's branch is
+  never pushed and that each worktree has one writer — a child only its own, the leg's agent only
+  the leg's checkout — are the leg's agent's and the preamble's convention: worktrees share one git
+  directory and its refs, and a child's branch, named under the ticket's pattern, is one the forge
+  gate admits (FIELDHOUSE_SPEC R-FH-91), which is the price of keeping the fence. This is
+  parallelism inside one claim's checkout, which the architecture page's *Parallelism is
+  horizontal* admits as proposed; R-BTN-4's separate clone per claim is unchanged. The worktrees
+  share the checkout's hooks where those live in the common git directory or under an absolute
+  `core.hooksPath`, so the `pre-push` fence is then the leg's for every child.
 - **A child's reach is the leg's agent's.** A child runs with the leg's environment, so it can find
   the leg's channel (R-BTN-106), whose runner authenticates a call by the channel and not by the
-  process, and reach the forge as the leg can. It does not raise `interact` or any other condition,
-  post an output or end the leg, by its instructions only. Nothing specific to children is needed
-  beyond that: the forge is reached through the host's forge gate and the models through the
-  host's gateway and pass-through, so neither credential is in the sandbox (FIELDHOUSE_SPEC R-FH-11,
-  R-FH-90), and a child that has read hostile text can do what a misled leg's agent could and no
-  more. The exception is R-FH-11's interim, while a sandbox still holds the limited user's token or
-  a subscription credential.
+  process, and use whatever credential the sandbox holds. It does not raise `interact` or any
+  other condition, post an output or end the leg, by its preamble only. A child that has read
+  hostile text can do what a misled leg's agent could, and no more; more agents, on cheaper models,
+  widen the chance that one is misled, not what it can reach. What it can reach depends on the
+  host, today and later:
+  - **today**, on every Fieldhouse host, stage 1's `gh` token of the limited user, which can write
+    the default branch (FIELDHOUSE_SPEC R-FH-90), R-FH-11's interim model credential, and, while it
+    lasts, R-FH-11's bootstrap exception, a pay-as-you-go key; outside Fieldhouse, whatever R-BTN-144
+    passes the leg from the runner's host, the forge's and model providers' credentials included;
+  - **once a host runs the forge gate (stage 2), the gateway and the pass-through**, no credential:
+    the forge-gate token and the leg's virtual key, neither of which the forge or a provider
+    accepts, each bounded to the leg (R-FH-11, R-FH-14, R-FH-91).
+
+  No protection specific to children is added in either case (settled 8; decision left 12).
 - **A person may watch or steer a child** under the rules of the leg's own session: view only on
   an autonomous leg (part 2), and otherwise as settled 6 says until the split. A person who joins
   the leg picks its session or a delegated one (part 2, *Joining*). A person may prompt a child
@@ -302,14 +333,15 @@ subagent`.
   turn in flight for everything below. The multiplexer keeps the delegate tool and the person
   apart as it keeps any two clients: one turn in flight, the other queued; every input echoed to
   every client of that session, the delegate tool included; and each turn's answer returned to
-  whoever sent its prompt. The delegate tool passes the leg's agent what a person told its child as
-  quoted text without its author (settled 3), so the leg's agent's picture of its child's work does
-  not go stale, and a person's words reach it as data, never as its own instruction.
+  whoever sent its prompt. The delegate tool passes the leg's agent what a person told its child,
+  and the child's answer to them, as quoted text without the person's name (settled 3), so the leg's
+  agent's picture of its child's work does not go stale, and a person's words reach it as data,
+  never as its own instruction.
 - **A child's permission requests go to the delegate tool**, by convention (above), which answers
   them by the delegate configuration's policy; the multiplexer never offers them to people. That
-  policy approves only what the harness would allow without asking, and only what the leg's own
-  policy allows its agent: on a leg that is not autonomous, a request the leg's policy would leave
-  to a person is refused for a child, never approved.
+  policy approves only tool calls the leg's agent's own harness settings pre-approve, and refuses
+  every other request: a child never gets by asking what the leg's agent would have had to ask a
+  person for.
 - **A child's question goes to the agent that delegated to it.** A child asks by ending its turn
   with a question, which returns through the delegate tool to the leg's agent, who answers with its
   next prompt: it holds the plan and the context, so most such questions are settled in seconds,
@@ -334,9 +366,9 @@ subagent`.
   leg's agent and its children alike, and delegation adds no credential. Until then a leg delegates
   only to a model its one interim credential serves, so a Claude Code leg cannot delegate to another
   provider's model (FLDH-67). The delegate configuration admits only Claude Code to Anthropic's
-  models. The pass-through cannot tell clients apart by the key, so a misled child of another
-  harness pointed at it would spend the subscription through a client the terms forbid: a residual
-  risk under R-FH-22's verdict, or a refusal R-FH-21 would add.
+  models. The pass-through, from Fieldhouse's next edition (FLDH-69), cannot tell clients apart by
+  the key, so a misled child of another harness pointed at it would spend the subscription through
+  a client Anthropic's terms forbid: a residual risk FLDH-3's verdict accepts (R-FH-21, R-FH-22).
 - **Children end before the leg does, by convention; the stop binds.** Before the leg's agent posts
   the leg's result, the delegate tool cancels (`session/cancel`) and awaits every child, a turn a
   person started included; neither sees the channel, so this is the leg's agent's and the delegate
@@ -355,9 +387,9 @@ subagent`.
   the deployment's own, never in place of `BATON_SESSION_ID`, which stays the leg's. The deployment
   uses the name in its archive (R-FH-82) and its spend join, and reports a child's spend apart
   from the leg's agent's where its harness's records allow (FLDH-54 item 4, FLDH-67 item 5); those
-  records live in the sandbox, so a compromised sandbox can falsify them. Where a child's harness
-  archiver reports to the leg's spool, its transcripts reach Baton as R-BTN-20's `role: subagent`;
-  Baton stores nothing else of children (decision left 10).
+  records live in the sandbox, so a compromised sandbox can falsify them. The multiplexer starts a
+  child with no transcript archiver reporting to the leg's spool, so R-BTN-20's transcript link
+  stays the leg's agent's and Baton stores nothing of children (decision left 10).
 
 ## 7. What Baton would change
 
@@ -367,6 +399,7 @@ subagent`.
 - The CLI's `baton leg join` (prints the web client's URL) and `baton leg attach` (the stdio
   bridge).
 - The standard courses' leg instructions: the guidance on what stays inside a leg (part 6).
+- Deployment work, outside Baton: the delegate configuration and its children's preamble.
 - Nothing in Baton's core about ACP, and no change to the executor interface.
 
 Outside Baton, the deployment's work: an E2B executor bundle carrying the multiplexer and the web
@@ -383,19 +416,26 @@ client, and the agent images; in Fieldhouse, whether this replaces the leg page 
    leg's deadline, or fall back to the executor's default after a bound.
 6. The view and prompt split (deferred, [hardening](hardening.md)).
 7. In Fieldhouse: whether the multiplexer replaces the leg page.
-8. *Settled (the owner, 2026-11-28): parallel children are allowed* (part 6), amending the
-   architecture page's *Parallelism is horizontal*.
-9. **Where the multiplexer runs.** In the sandbox (parts 1–6), an agent that turns hostile can
+8. *Settled as settled 8 (the owner, 2026-11-28): parallel children are allowed* (part 6),
+   amending the architecture page's *Parallelism is horizontal*.
+9. **Where the multiplexer runs.** In the sandbox (parts 1–3, 5 and 6), an agent that turns hostile can
    reach it: lift its view only, rewrite or forge what its log has not yet sent, serve another page
    on its origin. On the runner's host it is out of reach, starting the sandbox's agent processes
    and holding their stdio through the sandbox's own process interface, as Fieldhouse's E2B
    executor already starts a session's process from the host and streams its stdin and stdout
    (`sandbox/e2b/executor/executor.mjs`); the delegate tool's socket then becomes a host port that
-   only sandboxes reach, as the gateway's is.
+   only sandboxes reach, each connection authenticated by a secret the executor puts in that
+   sandbox alone, as the gateway authenticates by a leg's virtual key.
 10. **Whether Baton records delegated sessions** beyond R-BTN-20's `role: subagent` transcripts: a
     nice-to-have (the owner, 2026-11-28), which would need a field on the executor's handle and
     the heartbeat, its bound and its R-BTN-33 class, and an amendment to R-BTN-123 alongside the
-    context refresh's ([checks and executors](checks-and-executors.md), part 3).
+    context refresh's ([checks and executors](checks-and-executors.md), part 3). Until then a
+    child's transcripts stay out of the leg's spool (part 6).
+11. **Confirm that an autonomous leg is view only** (part 2), an exception to settled 6 that
+    FIELDHOUSE_SPEC R-FH-80 already makes on its hosts.
+12. **Confirm "no protection specific to children" for today's hosts** (settled 8, part 6), where
+    a child can read stage 1's `gh` token and the interim model credential as the leg's agent can,
+    not only for hosts whose credentials all stay outside the sandbox.
 
 ## Open technical questions
 

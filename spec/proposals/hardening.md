@@ -79,8 +79,8 @@ delegates to, several people attached to them through a multiplexer).
   - **prompt**: owners, and members holding the leg's `asks` label (R-BTN-204), the people who may
     already answer a person leg, may also send prompts, cancel a turn and answer the agent's
     permission requests; whether review legs (R-BTN-183) that are not autonomous may be steered at
-    all is decided with it, an autonomous leg being view only already ([leg sessions over
-    ACP](leg-sessions-acp.md), part 2);
+    all is decided with it, an autonomous leg being view only as proposed in [leg sessions over
+    ACP](leg-sessions-acp.md), part 2, for the owner to confirm;
   - on a runner whose model account is a person's subscription, **prompt** is that person's
     alone: a prompt spends the account, and FIELDHOUSE_SPEC R-FH-23 lets a person's account
     serve only that person's runners, so anyone else steering it would be sharing it. The owner,
