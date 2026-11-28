@@ -1,0 +1,57 @@
+---
+title: B-407 — A leg's idle watch counts CPU used by the agent's process tree, so a silent test suite is not silence
+id: B-407
+project: baton
+status: in-review
+updated: 2026-11-28
+repos:
+  - baton
+tags:
+  - roadmap-item
+tier: judgement
+course: create-pr
+description: On 2026-11-28 two fix legs (B-360, B-362) were concluded idle at 15 minutes while their agents' tool calls ran the full test suite with output sent to files; the stub's idle watch should count CPU used by the agent's process tree as activity, and the runner's liveness line should stop reporting a host store last written weeks before the leg began.
+topics:
+  - baton
+owns: {}
+prs: []
+---
+
+**Brief:** the owner, 2026-11-28 (in a Claude Code session): "I like 'A Baton ticket to make the idle detector count a running tool's process or CPU as activity, and to fix the stale `harness-store` reading. The 15-minute budget should cover the suite.' Please file the ticket and then immediately implement + restart the runner to get the fixed version running."
+
+**Spec:** [BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8)), the agent command's bounds; scenario S-BTN-337 in [§15](../spec/BATON_SPEC/15-verification.md).
+
+**Depends on:** none.
+
+**Related:** B-108 (the idle and ceiling bounds); the 2026-11-24 handover's open investigation 3 (`implement` agents "stall"); [the interventions log](../docs/interventions.mdx), 2026-11-28.
+
+### What happened
+
+- B-360's and B-362's fix agents each started, about 30 seconds in, two `npm ci && npm run test` runs (the PR branch and `main`) with their output sent to files under `/tmp/opencode/`.
+- The suite runs longer than 15 minutes. Stdout, the wrapper's log and the harness store stayed quiet, so the stub concluded the agent idle and killed it mid-suite; the claim ended `released:cannot-finish:transient` and a retry was spent.
+- The runner's liveness line read "newest activity 21478m ago (harness-store)" for every leg: the host's store, which an executor's sandbox never writes.
+
+### What to do
+
+1. Add a fourth signal to the stub's idle watch, `processes`: the CPU time the agent's process and every live descendant have used (their own and their reaped children's), read from `/proc`. It is live when, between two samples, the tree used at least 5% of one core. Where `/proc` is not readable the signal is absent, as the harness store is for an unknown harness.
+2. In the runner's liveness line, count only signals written since the leg began; with none, say "not seen since the leg began".
+3. Carry the change into the standard course sources and this repository's `create-pr` stubs.
+
+### Exit criteria
+
+- S-BTN-337: an agent silent on every other signal is not concluded idle while a descendant burns CPU, and is concluded once the tree is quiet; `quiet_signals` names `processes` where it is read.
+- The liveness line never reports a signal older than the leg.
+- `npm test` and `npm run typecheck` green.
+
+### Trust
+
+A change to Baton's own stubs and runner, reviewed in its PR. Nothing here touches credentials, grants or deploys.
+
+### Invariants
+
+- The idle bound and the ceiling keep the owner's numbers (15 minutes, 5 hours, B-108).
+- A hung model call, which waits on a socket, is still concluded: the CPU share is a floor a waiting server stays far under.
+
+## Status
+
+_filed 2026-11-28; the `create-pr` course._
