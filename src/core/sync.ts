@@ -613,7 +613,7 @@ function settleSpawned(core: Pick<BatonCore, 'sql' | 'history' | 'store'>, r: st
 function applyBoardAttestations(core: Pick<BatonCore, 'questions' | 'outsideWork'>, repo: string, attestations: NonNullable<BoardPayload['attestations']>, terminalArrivals?: Map<string, string>) {
   core.questions.attestations(repo, attestations.filter((a) => !isOutsideWork(a)));
   core.outsideWork.posted(repo, attestations.filter(isOutsideWork), terminalArrivals);
-  core.outsideWork.pending(repo, undefined, terminalArrivals);
+  core.outsideWork.pending(repo);
 }
 
 /** B-311: Baton's own record the outside-work reading judges git against — positions, and

@@ -291,7 +291,7 @@ export class Stations {
   recheckCourse(repo: string, course: string, previous: Graph | null = null) {
     const g = this.graph(repo, course);
     if (!g) return;
-    // Keep the automatic retry's leg canonical even if the next course file drops this alias.
+    // Carry the failed leg through renames both during the hold and after the alarm lifts it.
     for (const [oldLeg, leg] of g.legRenames) {
       this.exec(`UPDATE ticket_overrides SET exhausted_retry_position = json_set(exhausted_retry_position, '$.leg', ?)
                  WHERE ticket_id IN (SELECT id FROM tickets WHERE repository_id = ? AND course_id = ?)

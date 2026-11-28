@@ -2276,6 +2276,13 @@ export class Claims {
       if (next && 'hold' in next) {
         this.event('attempts-exhausted', 'baton', { claim_id: claimId, attempts: failed }, item, claimId);
         this.hold(item, next.hold, 'baton', { claim_id: claimId, attempts: failed });
+        // Track the failed leg before the alarm, but leave an already spent retry spent.
+        if (leg) {
+          const g = c.course_id ? this.stations.graph(repo, c.course_id) : null;
+          this.exec(`UPDATE ticket_overrides SET exhausted_retry_position = ?
+            WHERE ticket_id = ? AND hold_reason = 'attempts-exhausted' AND exhausted_retry_position IS NULL`,
+          JSON.stringify({ leg: (g && resolveLeg(g, leg)) ?? leg, awaiting_alarm: 1 }), item);
+        }
         if (!this.c.blocks.raise(item, 'baton:retries')) this.c.blocks.write([item], ['decision']);
         return;
       }
@@ -2430,8 +2437,8 @@ export class Claims {
     }
   }
 
-  /** Same ticket at a new source id: reissue the question there without resetting its age or
-   *  forgetting which failed leg started the exhaustion backoff. Other history stays put. */
+  /** Same ticket at a new source id: reissue the question and preserve the original hold time.
+   *  The override carries the canonical failed leg; retain the claim as evidence. */
   carryRetryDecision(from: string, to: string) {
     const decision = this.rows<{ question: string | null; opened_at: number | null }>(
       `SELECT d.question, (SELECT MAX(h.at) FROM ticket_history h WHERE h.ticket_id = d.ticket_id
@@ -2450,13 +2457,15 @@ export class Claims {
   retryExhausted(now: number) {
     for (const t of this.rows<{ id: string; course: string; repository: string; station: string; leg: string; failed_leg: string | null }>(
       `SELECT t.id, t.course_id AS course, t.repository_id AS repository, s.station, s.next_leg AS leg,
-        COALESCE((SELECT l.leg FROM claim_legs l WHERE l.claim_id = h.claim_id ORDER BY l.seq DESC LIMIT 1), c.offered_leg) AS failed_leg
+        COALESCE(json_extract(o.exhausted_retry_position, '$.leg'),
+          (SELECT l.leg FROM claim_legs l WHERE l.claim_id = h.claim_id ORDER BY l.seq DESC LIMIT 1), c.offered_leg) AS failed_leg
        FROM ticket_overrides o JOIN tickets t ON t.id = o.ticket_id JOIN repositories r ON r.id = t.repository_id
        JOIN ticket_stations s ON s.ticket_id = t.id
        JOIN ticket_decisions d ON d.ticket_id = t.id AND d.decision_id = 'baton:retries' AND d.source = 'baton'
        JOIN events h ON h.seq = (SELECT MAX(seq) FROM events WHERE ticket_id = t.id AND kind = 'held')
        LEFT JOIN claims c ON c.id = h.claim_id
-       WHERE o.hold = 1 AND o.hold_reason = 'attempts-exhausted' AND o.exhausted_retry_position IS NULL
+       WHERE o.hold = 1 AND o.hold_reason = 'attempts-exhausted'
+         AND (o.exhausted_retry_position IS NULL OR json_extract(o.exhausted_retry_position, '$.awaiting_alarm') = 1)
          AND r.retired_at IS NULL AND h.at + 1000 * r.exhausted_retry_s <= ? AND s.next_leg IS NOT NULL
          AND t.status NOT IN ('done', 'withdrawn', 'superseded')
          AND NOT EXISTS (SELECT 1 FROM closed_tickets x WHERE x.ticket_id = t.id)
@@ -2471,7 +2480,8 @@ export class Claims {
   }
 
   private exhaustedRetryMatches(ticket: string, course: string | null, leg?: string) {
-    const retryLeg = this.rows<{ leg: string | null }>(`SELECT json_extract(exhausted_retry_position, '$.leg') AS leg FROM ticket_overrides WHERE ticket_id = ?`, ticket)[0]?.leg;
+    const retryLeg = this.rows<{ leg: string | null }>(`SELECT json_extract(exhausted_retry_position, '$.leg') AS leg
+      FROM ticket_overrides WHERE ticket_id = ? AND json_extract(exhausted_retry_position, '$.awaiting_alarm') IS NOT 1`, ticket)[0]?.leg;
     if (!retryLeg || !leg || retryLeg === leg) return !!retryLeg;
     const g = course ? this.stations.graph(repositoryOf(ticket), course) : null;
     const resolved = g ? resolveLeg(g, retryLeg) : null;
@@ -2480,8 +2490,15 @@ export class Claims {
 
   private finishExhaustedRetry(ticket: string, course: string | null, leg: string) {
     if (!this.exhaustedRetryMatches(ticket, course, leg)) return;
+    this.clearAutomaticRetry(ticket);
+  }
+
+  /** Clear the timed retry after success or a deferred fact actually reaches an end.
+   *  The fact's own arrival record identifies the evidence, not the current snapshot. */
+  clearAutomaticRetry(ticket: string) {
     const cleared = this.rows(`UPDATE ticket_overrides SET exhausted_retry_position = NULL
-      WHERE ticket_id = ? AND hold = 0 AND exhausted_retry_position IS NOT NULL RETURNING ticket_id`, ticket);
+      WHERE ticket_id = ? AND hold = 0 AND exhausted_retry_position IS NOT NULL
+        AND json_extract(exhausted_retry_position, '$.awaiting_alarm') IS NOT 1 RETURNING ticket_id`, ticket);
     if (cleared.length) this.c.blocks.answer(ticket, 'baton:retries');
   }
 

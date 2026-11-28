@@ -382,7 +382,8 @@ export class Blocks {
     return this.rows<{ decision_id: string; leg: string }>(`SELECT d.decision_id, d.leg FROM ticket_decisions d
       LEFT JOIN ticket_overrides o ON o.ticket_id = d.ticket_id WHERE d.ticket_id = ?
       AND NOT (d.source = 'baton' AND d.decision_id = 'baton:retries'
-        AND COALESCE(o.hold, 0) = 0 AND o.exhausted_retry_position IS NOT NULL)`, id)
+        AND COALESCE(o.hold, 0) = 0 AND o.exhausted_retry_position IS NOT NULL
+        AND json_extract(o.exhausted_retry_position, '$.awaiting_alarm') IS NOT 1)`, id)
       .map((d) => ({ kind, ref: d.decision_id, leg: d.leg, until: null }));
   }
 
