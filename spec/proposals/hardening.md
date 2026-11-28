@@ -79,6 +79,11 @@ attached to it through a multiplexer).
   - **prompt**: owners, and members holding the leg's `asks` label (R-BTN-204), the people who may
     already answer a person leg, may also send prompts, cancel a turn and answer the agent's
     permission requests; whether review legs (R-BTN-183) may be steered at all is decided with it;
+  - on a runner whose model account is a person's subscription, **prompt** is that person's
+    alone: a prompt spends the account, and FIELDHOUSE_SPEC R-FH-23 lets a person's account
+    serve only that person's runners, so anyone else steering it would be sharing it. The owner,
+    2026-11-28: the direction is right, and its enforcement is deferred with the split. It needs
+    Baton to know each runner's credential owner, which runners do not declare yet;
   - the per-person join Baton mints ([leg sessions over ACP](leg-sessions-acp.md), part 5) also
     names one of the two modes, and the multiplexer refuses steering messages from a view-only
     join.

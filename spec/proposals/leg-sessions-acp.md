@@ -35,6 +35,10 @@ closed, [BATON_SPEC §5](../BATON_SPEC/05-courses.md), *The agent command*).
    goes).
 6. **Watching and steering are split eventually, not now** ([hardening](hardening.md)). Until then
    everyone who may join may prompt.
+7. **Only a runner's credential owner should prompt its legs.** A prompt spends the model account
+   behind the runner, and a person's subscription serves only that person's runners
+   (FIELDHOUSE_SPEC R-FH-23); anyone else steering it would be sharing it. The direction is
+   settled; its enforcement is deferred with the split ([hardening](hardening.md)).
 
 ## Constraints this design keeps
 
