@@ -199,10 +199,15 @@ it('reoffers reconcile when a refund leaves too few charges to exhaust it', asyn
   await b.fail(later);
   const queued = () => rows("SELECT next_leg FROM ticket_stations WHERE ticket_id = 'docs:FAULT-0'");
   expect(await queued()).toEqual([{ next_leg: 'implement' }]);
+  // Neither a later settings change nor the time of the refund starts a new retry delay.
+  await seedRetryPolicy({ backoff_ms: [4 * minute], max_failed: 2 });
+  await setClock(start + minute + 10_000);
   await a.fail(second);
   await a.fail(third);
   expect(await queued()).toEqual([{ next_leg: 'reconcile' }]);
   expect(await rows('SELECT id FROM claims WHERE failed_attempt = 1')).toEqual([{ id: later }]);
+  expect((await git.refresh()).status).toBe(200);
+  expect(await b.claim(0)).toMatchObject({ status: 409, json: { code: 'backing-off' } });
   await setClock(start + 2 * minute);
   expect((await git.refresh()).status).toBe(200);
   expect(await b.claim(0)).toMatchObject({ status: 200, json: { legs: ['reconcile'] } });
@@ -238,20 +243,26 @@ it('keeps pending failures across an unrelated leg outcome', async () => {
 });
 
 it('keeps attributed failures eligible after an unrelated leg outcome', async () => {
-  await faultBoard(6);
+  await faultBoard(7);
   const a = await runner('vm-a');
-  const [first, second, third, late, healthy] = await take(a, 0, 1, 2, 3, 4);
+  // Acquire the two late failures first, so claim ID order disagrees with end order.
+  const [late, secondLate, first, second, third, healthy] = await take(a, 3, 4, 0, 1, 2, 5);
   expect((await advance('vm-a', a.secret, healthy, { leg: 'implement' })).status).toBe(200);
   for (const id of [first, second, third]) await a.fail(id);
   expect(await notices()).toHaveLength(1);
-  await setClock(start + minute);
   expect((await endClaim('vm-a', a.secret, healthy, { end_reason: 'suspended:pr-open' })).status).toBe(200);
   expect(await notices()).toEqual([]);
-  await take(a, 5);
-  await a.fail(late);
+  await take(a, 6);
+  await a.fail(late, transient, 'error.first-late');
+  await a.fail(secondLate, transient, 'error.second-late');
   expect(await rows('SELECT 1 FROM claims WHERE failed_attempt = 1')).toEqual([]);
-  expect(await a.claim()).toMatchObject({ status: 409, json: { code: 'runner-backing-off', until: start + 6 * minute } });
-  expect(await notices()).toEqual([expect.objectContaining({ type: 'baton.runner-faulting' })]);
+  expect(await a.claim()).toMatchObject({ status: 409, json: { code: 'runner-backing-off', until: start + 5 * minute } });
+  const open = await notices();
+  expect(open.map((n) => n.type)).toEqual(['baton.runner-faulting']);
+  expect(JSON.parse(open[0].detail_json)).toMatchObject({ burst: late, reasons: [
+    { end_reason: transient, error_type: 'error.first-late', count: 1 },
+    { end_reason: transient, error_type: 'error.second-late', count: 1 },
+  ] });
 });
 
 it('does not resurrect a stale fleet cohort when the latest runner recovers', async () => {

@@ -68,16 +68,21 @@ export class RunnerFaults {
     sql.exec(`INSERT INTO runner_fault_samples (claim_id, repository_id, credential_id, ticket_id, ended_at, reason, error_type)
       VALUES (?, ?, ?, ?, ?, ?, ?)`, claim, repository, credential, ticket, now, reason, errorType);
     const window = sql.exec<Sample>(`SELECT * FROM runner_fault_samples
-      WHERE credential_id = ? AND ended_at >= ? ORDER BY ended_at DESC, claim_id DESC`, credential, since).toArray();
+      WHERE credential_id = ? AND ended_at >= ?`, credential, since).toArray();
     if (new Set(window.map((s) => s.ticket_id)).size < policy.tickets) return false;
     const pending = window.filter((s) => s.burst == null);
-    const prior = window.find((s) => s.burst != null)?.burst;
+    // Samples can outlive their episode. Choose the active burst by end order,
+    // not claim acquisition order or timestamps that can tie.
+    const current = sql.exec<{ burst: number }>(`SELECT ep.burst FROM runner_fault_episodes ep
+      JOIN events e ON e.claim_id = ep.burst AND e.kind = 'released'
+      WHERE ep.credential_id = ? ORDER BY e.seq DESC LIMIT 1`, credential).toArray()[0];
     const backoff = sql.exec<{ until_at: number; delay_ms: number }>('SELECT until_at, delay_ms FROM runner_fault_backoff WHERE credential_id = ?', credential).toArray()[0];
     const admitted = backoff && backoff.until_at <= now
       ? window.filter((s) => s.ended_at >= backoff.until_at) : [];
     const repeats = new Set(admitted.map((s) => s.ticket_id)).size >= policy.tickets;
-    const fresh = prior == null || !backoff || repeats;
-    const burst = fresh ? claim : prior;
+    const existing = backoff && current && !repeats && window.some((s) => s.burst != null) ? current.burst : undefined;
+    const fresh = existing === undefined;
+    const burst = existing ?? claim;
     const until = fresh ? now + Math.min(HOUR, backoff ? backoff.delay_ms * 2 : FIRST_DELAY) : backoff.until_at;
     if (fresh) {
       sql.exec(`INSERT INTO runner_fault_backoff VALUES (?, ?, ?) ON CONFLICT (credential_id)
