@@ -64,8 +64,8 @@ From [people and dashboard §5](people-and-dashboard.md#5-people-identities-and-
 ## Joining a leg's session
 
 From [leg conversations](leg-conversations.md), constraint 5 and *Decisions left for the owner* 2,
-and [leg sessions over ACP](leg-sessions-acp.md) (one agent process per sandbox, several people
-attached to it through a multiplexer).
+and [leg sessions over ACP](leg-sessions-acp.md) (one leg agent process per sandbox and the children it
+delegates to, several people attached to them through a multiplexer).
 
 - **Whoever may join may steer.** Joining is planned for anyone with access to the arena, through
   the run's session link (R-BTN-113) from the dashboard or the CLI, and a joined session takes
