@@ -41,7 +41,9 @@ closed, [BATON_SPEC §5](../BATON_SPEC/05-courses.md), *The agent command*).
    settled; its enforcement is deferred with the split ([hardening](hardening.md)).
 8. **A leg's agent may delegate inside its leg**, its children running in the leg's own sandbox
    (part 6). Baton does not police where delegation ends and process begins: its default leg
-   prompts give the guidance, and a course author decides.
+   prompts give the guidance, and a course author decides. A child's questions go to the agent
+   that delegated to it, and only the leg's agent asks for a person: a child never raises
+   `interact`.
 
 ## Constraints this design keeps
 
@@ -220,9 +222,29 @@ attached to a session.
   child's updates back and returns its result. Fieldhouse's first variants do this without ACP —
   opencode's own subagents (FLDH-54) and a `delegate` command running opencode beside Claude
   Code (FLDH-67); the ACP tool makes the child any harness that speaks ACP.
-- **Children are visible.** Each child's session is exposed through the leg's multiplexer
-  (part 2), so a person can watch it, and every input it receives is attributed to the agent
-  that delegated it.
+- **Children are visible, and a person may steer one.** Each child's session is exposed through
+  the leg's multiplexer (part 2): a person who joins the leg picks the delegating agent or any
+  child, and watches or steers it under the same rules as the leg's own session (decision 6). The
+  child then has two clients, the delegate tool and the person, and the multiplexer keeps them
+  apart as it does any two: one prompt turn in flight, the other queued; every input echoed to
+  every client of that session with its author, the delegate tool included, so the delegating
+  agent sees what a person told its child and its picture of the child's work does not go stale;
+  and each turn's answer returned to whoever sent its prompt. Inputs from the delegate tool are
+  attributed to the agent that delegated.
+- **A child's question goes to the agent that delegated to it.** A child asks by ending its turn
+  with a question, which returns through the delegate tool to the delegating agent, who answers
+  with its next prompt: it holds the plan and the context, so most such questions are settled in
+  seconds, and a person's attention goes only to what it cannot settle. A child's tool
+  permissions follow the leg's settings, through the delegate's configuration, and wait on no
+  person. A person already watching the child may answer first; their answer is a prompt like any
+  other, which the delegating agent sees.
+- **Only the leg's agent asks for a person.** A child never raises `interact` or any other
+  condition on the leg's channel (R-BTN-106, R-BTN-195): the leg keeps one voice toward Baton, so
+  Needs you holds no question its reader has no context for, and the delegating agent never misses
+  a question its child asked. When the delegating agent cannot answer, the leg raises `interact`,
+  quoting the child's question where that is clearest; the person who joins may go straight to the
+  child's session. On an autonomous leg nothing reaches a person, and a question the delegating
+  agent cannot settle is the leg's own `error.needs-person` (R-BTN-195).
 - **Children use the runner's own accounts**, which have one owner (FIELDHOUSE_SPEC R-FH-23). On a
   Fieldhouse host the sandbox's one virtual key serves the delegating agent's model and the
   child's alike (R-FH-11, R-FH-21), so delegation adds no credential to the sandbox.
