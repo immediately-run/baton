@@ -175,7 +175,7 @@ it('preserves an owner hold placed while the failing claim is active', async () 
   expect(await rows("SELECT 1 FROM ticket_decisions WHERE decision_id = 'baton:retries'")).toEqual([]);
 });
 
-it('reoffers reconcile when a refund leaves too few charges to exhaust it', async () => {
+it.each([false, true])('reoffers reconcile with its surviving backoff (active displaced claim: %s)', async (activeDisplaced) => {
   await setClock(start);
   const git = new Git();
   const graph = { ...CREATE_PR_COURSE, legs: { ...CREATE_PR_COURSE.legs,
@@ -199,11 +199,26 @@ it('reoffers reconcile when a refund leaves too few charges to exhaust it', asyn
   await b.fail(later);
   const queued = () => rows("SELECT next_leg FROM ticket_stations WHERE ticket_id = 'docs:FAULT-0'");
   expect(await queued()).toEqual([{ next_leg: 'implement' }]);
+  let displaced: number | undefined;
+  if (activeDisplaced) {
+    expect((await git.refresh()).status).toBe(200);
+    const claim = await b.claim(0);
+    expect(claim).toMatchObject({ status: 200, json: { legs: ['implement'] } });
+    const id: number = claim.json.claim_id;
+    expect((await advance('vm-b', b.secret, id, { leg: 'implement' })).status).toBe(200);
+    displaced = id;
+  }
   // Neither a later settings change nor the time of the refund starts a new retry delay.
   await seedRetryPolicy({ backoff_ms: [4 * minute], max_failed: 2 });
   await setClock(start + minute + 10_000);
   await a.fail(second);
   await a.fail(third);
+  if (displaced !== undefined) {
+    expect(await queued()).toEqual([{ next_leg: 'implement' }]);
+    expect(await rows("SELECT retry_after FROM ticket_overrides WHERE ticket_id = 'docs:FAULT-0'"))
+      .toEqual([{ retry_after: null }]);
+    expect((await endClaim('vm-b', b.secret, displaced, { end_reason: 'released:requested' })).status).toBe(200);
+  }
   expect(await queued()).toEqual([{ next_leg: 'reconcile' }]);
   expect(await rows('SELECT id FROM claims WHERE failed_attempt = 1')).toEqual([{ id: later }]);
   expect((await git.refresh()).status).toBe(200);

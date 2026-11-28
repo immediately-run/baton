@@ -60,7 +60,7 @@ export interface Ctx {
   random: Random;
   /** Where each ticket is, and its course's graph (R-BTN-70). */
   stations: Stations;
-  outsideWork?: Pick<OutsideWork, 'displaced' | 'capture' | 'evidence' | 'finish' | 'queue' | 'pending' | 'restore'>;
+  outsideWork?: Pick<OutsideWork, 'displaced' | 'capture' | 'evidence' | 'finish' | 'queue' | 'pending' | 'restore' | 'refreshRetry'>;
   /** The owners' bars and settings (R-BTN-66, R-BTN-67). */
   admin: Admin;
   /** §12: ask for the ticket's repository's sync or mirror to be dispatched once this
@@ -2232,19 +2232,14 @@ export class Claims {
       // then. Re-evaluate against surviving charges, not a later writer's stale snapshot.
       // Owner unhold is a replay boundary; other holds and expedite are independent fields.
       type RetryDecision = { attempts?: number[]; retry_policy?: Parameters<typeof afterFailure>[1]; retry_after?: number | null };
-      type ReconcileDecision = RetryDecision & { reconcile: string; course: string };
-      const decisions = this.rows<{ claim_id: number; ended_at: number; detail_json: string; reconcile_json: string | null }>(`
-        SELECT e.claim_id, c.ended_at, e.detail_json, r.detail_json AS reconcile_json
+      const decisions = this.rows<{ claim_id: number; ended_at: number; detail_json: string }>(`
+        SELECT e.claim_id, c.ended_at, e.detail_json
         FROM events e JOIN claims c ON c.id = e.claim_id
-        LEFT JOIN events r ON r.claim_id = e.claim_id AND r.kind = 'attempts-exhausted'
-          AND json_type(r.detail_json, '$.reconcile') IS NOT NULL
-          AND e.kind = 'override' AND json_type(e.detail_json, '$.retry_after') = 'null'
         WHERE e.ticket_id = ? AND e.seq > ?
         AND ((e.kind = 'override' AND json_type(e.detail_json, '$.retry_after') IS NOT NULL)
           OR (e.kind = 'attempts-exhausted' AND json_type(e.detail_json, '$.reconcile') IS NULL))
         ORDER BY e.seq DESC`, ticket, since);
       let retryAfter: number | null = null;
-      let reoffer: { course: string; leg: string; until: number } | undefined;
       let exhausted = false;
       let latest = true;
       for (const decision of decisions) {
@@ -2253,13 +2248,6 @@ export class Claims {
         if (!detail.attempts || detail.retry_policy === undefined) {
           retryAfter = detail.retry_after ?? null;
           exhausted = latest && detail.retry_after === undefined;
-          if (latest && decision.reconcile_json) {
-            const original = JSON.parse(decision.reconcile_json) as ReconcileDecision;
-            if (original.attempts && original.retry_policy !== undefined) {
-              const next = afterFailure(original.attempts.filter((id) => surviving.has(id)).length, original.retry_policy);
-              if (next && 'retryAfterMs' in next) reoffer = { course: original.course, leg: original.reconcile, until: decision.ended_at + next.retryAfterMs };
-            }
-          }
           break;
         }
         const next = afterFailure(detail.attempts.filter((id) => surviving.has(id)).length, detail.retry_policy);
@@ -2283,14 +2271,8 @@ export class Claims {
         lifted = true;
         this.c.dispatch('mirror', ticket);
       }
+      this.c.outsideWork?.refreshRetry(ticket);
       this.c.outsideWork?.pending(undefined, ticket);
-      // The null override was for the displaced leg. If reconcile is offered again,
-      // use the surviving attempt's original deadline, not the refund time.
-      if (reoffer && this.rows(`SELECT 1 FROM ticket_stations s JOIN tickets t ON t.id = s.ticket_id
-        WHERE s.ticket_id = ? AND t.course_id = ? AND s.next_leg = ?`,
-      ticket, reoffer.course, reoffer.leg).length) {
-        this.exec('UPDATE ticket_overrides SET retry_after = ? WHERE ticket_id = ?', reoffer.until, ticket);
-      }
       this.c.blocks.held(ticket, false);
     }
     this.event('override', 'baton', { burst, attempt_restored: restored, hold_lifted: lifted }, ticket, claim);
