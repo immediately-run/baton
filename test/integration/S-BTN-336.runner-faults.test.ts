@@ -1,0 +1,224 @@
+// S-BTN-336: runner-key fault attribution, ticket retries, admission and fleet notices.
+import { it, expect } from 'vitest';
+import { advance, beat, claimItem, cutover, endClaim, Git, grantRunnerConcurrency, keyCall, ORIGIN, ownerCall, register, rows, seedRetryPolicy, seedRunnerFaultPolicy, setAdminKeys, setClock, syncToken } from '../helpers';
+import { makeKey } from '../lib/sshKeys';
+
+const owner = (path: string, body: unknown) =>
+  ownerCall(path, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: ORIGIN }, body: JSON.stringify(body) });
+const start = Date.parse('2026-11-27T12:00:00Z');
+const minute = 60_000;
+const transient = 'released:cannot-finish:transient';
+type Key = 'vm-a' | 'vm-b' | 'mac';
+
+async function faultBoard(size: number) {
+  await setClock(start);
+  const git = new Git();
+  for (let n = 0; n < size; n++) git.add(`FAULT-${n}`);
+  expect((await git.post()).status).toBe(200);
+  await cutover();
+  return git;
+}
+
+async function runner(key: Key, repositories = ['docs']) {
+  const { id, secret } = await register(key, { concurrency: 20, courses: repositories.map((repository) => ({ repository, course: 'roadmap-pr', version: 3 })) });
+  for (const repository of repositories) await grantRunnerConcurrency(id, 20, repository);
+  return {
+    secret,
+    claim: (n?: number, repo = 'docs') => claimItem(key, secret, n === undefined ? {} : { ticket_id: `${repo}:FAULT-${n}` }),
+    fail: async (claim: number, reason = transient, type = 'error.gateway') => {
+      expect(await endClaim(key, secret, claim, { end_reason: reason, error: { type, message: 'not condition detail' } })).toMatchObject({ status: 200 });
+    },
+  };
+}
+
+async function take(w: Awaited<ReturnType<typeof runner>>, ...tickets: number[]) {
+  const ids: number[] = [];
+  for (const n of tickets) {
+    const res = await w.claim(n);
+    expect(res, JSON.stringify(res.json)).toMatchObject({ status: 200 });
+    ids.push(res.json.claim_id);
+  }
+  return ids;
+}
+
+const notices = () => rows<{ id: number; type: string; detail_json: string }>(
+  `SELECT id, type, detail_json FROM conditions WHERE outcome = 'open' AND type LIKE 'baton.%faulting' ORDER BY id`);
+
+it('S-BTN-336 restores ten tickets, lifts only burst holds, and recovers on a leg outcome', async () => {
+  const git = await faultBoard(12);
+  // A one-attempt repository exercises the retroactive hold/decision removal.
+  await seedRetryPolicy({ backoff_ms: [minute], max_failed: 1 });
+  const a = await runner('vm-a');
+  const b = await runner('vm-b');
+  const ids = await take(a, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9);
+  // Already-held work can finish during the backoff, and can restore admission early.
+  const [healthy] = await take(a, 10);
+  expect((await advance('vm-a', a.secret, healthy, { leg: 'implement' })).status).toBe(200);
+  await a.fail(ids[0], transient, 'error.other');
+  expect(await rows(`SELECT hold FROM ticket_overrides WHERE ticket_id = 'docs:FAULT-0'`)).toEqual([{ hold: 1 }]);
+  for (const id of ids.slice(1)) await a.fail(id);
+  expect(await rows('SELECT id, end_reason FROM claims WHERE failed_attempt = 0 AND end_reason = ? ORDER BY id', transient))
+    .toEqual(ids.map((id) => ({ id, end_reason: transient })));
+  expect(await rows('SELECT 1 FROM ticket_overrides WHERE hold = 1 OR retry_after IS NOT NULL')).toEqual([]);
+  expect(await rows(`SELECT 1 FROM ticket_decisions WHERE decision_id = 'baton:retries'`)).toEqual([]);
+  expect(await rows(`SELECT claim_id FROM events WHERE json_extract(detail_json, '$.hold_lifted') = 1 ORDER BY claim_id`))
+    .toEqual(ids.slice(0, 2).map((claim_id) => ({ claim_id })));
+  expect(await a.claim()).toMatchObject({ status: 409, json: { code: 'runner-backing-off', until: start + 5 * minute } });
+  const [notice] = await notices();
+  expect(await notices()).toHaveLength(1);
+  expect(notice.type).toBe('baton.runner-faulting');
+  expect(JSON.parse(notice.detail_json).reasons).toEqual([
+    { end_reason: transient, error_type: 'error.gateway', count: 9 },
+    { end_reason: transient, error_type: 'error.other', count: 1 },
+  ]);
+  expect((await git.refresh()).status).toBe(200);
+  await take(b, 0);
+  expect(await endClaim('vm-a', a.secret, healthy, { end_reason: 'suspended:pr-open' })).toMatchObject({ status: 200 });
+  expect(await notices()).toEqual([]);
+  await take(a, 11);
+});
+
+it('S-BTN-336 deduplicates fleet and runner notices and doubles a repeated backoff', async () => {
+  await faultBoard(12);
+  const a = await runner('vm-a');
+  const b = await runner('vm-b');
+  const first = await take(a, 0, 1, 2);
+  const second = await take(b, 3, 4, 5, 6);
+  for (const id of first) await a.fail(id);
+  for (const id of second) await b.fail(id);
+  const open = await notices();
+  expect(open.map((c) => c.type)).toEqual(['baton.runner-faulting', 'baton.runner-faulting', 'baton.fleet-faulting']);
+  expect(JSON.parse(open[2].detail_json).reasons[0].count).toBe(7);
+  await setClock(start + 5 * minute);
+  expect((await beat('vm-a', a.secret, { concurrency: 20 })).status).toBe(200);
+  for (const id of await take(a, 7, 8, 9)) await a.fail(id);
+  expect(await a.claim(10)).toMatchObject({ status: 409, json: { code: 'runner-backing-off', until: start + 15 * minute } });
+  expect((await notices()).map((c) => c.id)).toEqual(open.map((c) => c.id));
+});
+
+it('S-BTN-336 keeps a solitary ticket exhausted and non-retryable ends out of a burst', async () => {
+  const git = await faultBoard(4);
+  await seedRetryPolicy({ backoff_ms: [minute], max_failed: 3 });
+  const a = await runner('vm-a');
+  for (let i = 0; i < 3; i++) {
+    await setClock(start + i * minute);
+    if (i) expect((await git.refresh()).status).toBe(200);
+    await a.fail((await take(a, 0))[0]);
+  }
+  for (const id of await take(a, 1, 2)) await a.fail(id, 'released:cannot-finish:spec', 'error.permanent');
+  expect(await rows('SELECT hold_reason FROM ticket_overrides WHERE hold = 1 ORDER BY ticket_id'))
+    .toEqual(['attempts-exhausted', 'non-retryable:spec', 'non-retryable:spec'].map((hold_reason) => ({ hold_reason })));
+  expect(await notices()).toEqual([]);
+  await take(a, 3);
+});
+
+it.each([false, true])('recomputes a later exhaustion hold and never restores a refunded backoff (second burst: %s)', async (secondBurst) => {
+  const git = await faultBoard(6);
+  await seedRetryPolicy({ backoff_ms: [minute], max_failed: 2 });
+  const a = await runner('vm-a');
+  const b = await runner('vm-b');
+  const [x, a1, a2] = await take(a, 0, 1, 2);
+  const [b1, b2] = await take(b, 3, 4);
+  await a.fail(x);
+  await setClock(start + minute);
+  expect((await git.refresh()).status).toBe(200);
+  const [later] = await take(b, 0);
+  await b.fail(later);
+  const override = () => rows("SELECT hold, retry_after FROM ticket_overrides WHERE ticket_id = 'docs:FAULT-0'");
+  expect(await override()).toEqual([{ hold: 1, retry_after: start + minute }]);
+  await a.fail(a1);
+  await a.fail(a2);
+  expect(await override()).toEqual([{ hold: 0, retry_after: start + 2 * minute }]);
+  expect(await rows("SELECT 1 FROM ticket_decisions WHERE decision_id = 'baton:retries'")).toEqual([]);
+  if (secondBurst) {
+    // An independent owner hold and expedite survive the second refund.
+    expect((await owner('/v1/ui/overrides/docs:FAULT-0', { hold: true, expedite: true })).status).toBe(200);
+    await b.fail(b1);
+    await b.fail(b2);
+    expect(await override()).toEqual([{ hold: 1, retry_after: null }]);
+    expect(await rows("SELECT hold_reason, expedite FROM ticket_overrides WHERE ticket_id = 'docs:FAULT-0'"))
+      .toEqual([{ hold_reason: 'owner', expedite: 1 }]);
+  }
+});
+
+it('keeps an explicitly parked exhaustion while refunding its attempt', async () => {
+  await faultBoard(4);
+  await seedRetryPolicy({ backoff_ms: [minute], max_failed: 1 });
+  const a = await runner('vm-a');
+  const [first, second, third] = await take(a, 0, 1, 2);
+  await a.fail(first);
+  const admin = await makeKey('ssh-ed25519', 'admin');
+  const repoOwner = await makeKey('ssh-ed25519', 'docs-owner');
+  await setAdminKeys(admin);
+  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [repoOwner.publicKey] })).status).toBe(200);
+  expect((await keyCall(repoOwner, '/v1/owner/docs/tickets/FAULT-0/resolve', { decision: 'baton:retries', answer: 'park' })).status).toBe(200);
+  await a.fail(second);
+  await a.fail(third);
+  expect(await rows('SELECT 1 FROM claims WHERE failed_attempt = 1')).toEqual([]);
+  expect(await rows('SELECT ticket_id FROM ticket_overrides WHERE hold = 1')).toEqual([{ ticket_id: 'docs:FAULT-0' }]);
+  expect(await rows("SELECT 1 FROM ticket_decisions WHERE decision_id = 'baton:retries'")).toEqual([]);
+});
+
+it.each([false, true])('attributes from qualifying ends, not admission or detection time (short window: %s)', async (short) => {
+  await faultBoard(5);
+  if (short) await seedRunnerFaultPolicy({ tickets: 3, window_s: 120 });
+  const a = await runner('vm-a');
+  const [first, second, third, late] = await take(a, 0, 1, 2, 3);
+  await a.fail(first);
+  await a.fail(second);
+  await setClock(start + (short ? 110_000 : 0));
+  await a.fail(third);
+  await setClock(start + (short ? 130_000 : 6 * minute));
+  await a.fail(late);
+  expect(await rows('SELECT failed_attempt FROM claims WHERE id = ?', late)).toEqual([{ failed_attempt: short ? 1 : 0 }]);
+  if (!short) await take(a, 4); // Attribution did not extend admission.
+  else expect(await a.claim()).toMatchObject({ status: 409, json: { code: 'runner-backing-off' } });
+});
+
+it('keeps pending failures across an unrelated leg outcome', async () => {
+  await faultBoard(5);
+  const a = await runner('vm-a');
+  const [first, second, third, healthy] = await take(a, 0, 1, 2, 3);
+  expect((await advance('vm-a', a.secret, healthy, { leg: 'implement' })).status).toBe(200);
+  await a.fail(first);
+  await a.fail(second);
+  expect((await endClaim('vm-a', a.secret, healthy, { end_reason: 'suspended:pr-open' })).status).toBe(200);
+  await a.fail(third);
+  expect(await notices()).toEqual([expect.objectContaining({ type: 'baton.runner-faulting' })]);
+  expect(await rows('SELECT 1 FROM claims WHERE failed_attempt = 1')).toEqual([]);
+});
+
+it('does not resurrect a stale fleet cohort when the latest runner recovers', async () => {
+  await faultBoard(11);
+  const a = await runner('vm-a');
+  const b = await runner('vm-b');
+  for (const id of await take(a, 0, 1, 2)) await a.fail(id);
+  for (const id of await take(b, 3, 4, 5)) await b.fail(id);
+  expect((await notices()).filter((n) => n.type === 'baton.fleet-faulting')).toHaveLength(1);
+  await setClock(start + 30 * minute);
+  const c = await runner('mac');
+  const [healthy, ...ids] = await take(c, 6, 7, 8, 9);
+  expect((await advance('mac', c.secret, healthy, { leg: 'implement' })).status).toBe(200);
+  for (const id of ids) await c.fail(id);
+  expect((await notices()).filter((n) => n.type === 'baton.fleet-faulting')).toEqual([]);
+  expect((await endClaim('mac', c.secret, healthy, { end_reason: 'suspended:pr-open' })).status).toBe(200);
+  expect((await notices()).filter((n) => n.type === 'baton.fleet-faulting')).toEqual([]);
+});
+
+it('uses the newest end repository policy over distinct tickets across the key', async () => {
+  await faultBoard(4);
+  const token = await syncToken({ repository: 'immediately-run/baton', job_workflow_ref: 'immediately-run/baton/.github/workflows/baton-sync.yml@refs/heads/main' });
+  const git = new Git(token).add('FAULT-0');
+  expect((await git.post()).status).toBe(200);
+  await seedRunnerFaultPolicy({ tickets: 4, window_s: 900 });
+  const a = await runner('vm-a', ['docs', 'baton']);
+  const [first, second] = await take(a, 0, 1);
+  const third = await a.claim(0, 'baton');
+  expect(third, JSON.stringify(third.json)).toMatchObject({ status: 200 });
+  await a.fail(first);
+  await a.fail(second);
+  await a.fail(third.json.claim_id);
+  expect(await rows('SELECT 1 FROM claims WHERE failed_attempt = 1')).toEqual([]);
+  expect((await notices()).map((n) => n.type)).toEqual(['baton.runner-faulting', 'baton.runner-faulting']);
+  expect(await a.claim(2)).toMatchObject({ status: 409, json: { code: 'runner-backing-off' } });
+});

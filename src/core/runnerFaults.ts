@@ -1,4 +1,4 @@
-// S-BTN-6: attribute correlated retryable ends to a runner key.
+// S-BTN-336: attribute correlated retryable ends to a runner key.
 import type { Store } from './ports';
 import type { Conditions } from './conditions';
 import { HOUR } from './attempts';
@@ -11,10 +11,12 @@ const FLEET_FAULT = 'baton.fleet-faulting';
 
 interface Sample {
   claim_id: number;
+  repository_id: string;
   ticket_id: string;
   reason: string;
   error_type: string | null;
-  undo_json: string | null;
+  ended_at: number;
+  burst: number | null;
 }
 
 interface Ending {
@@ -52,52 +54,57 @@ export class RunnerFaults {
     return setting ? JSON.parse(setting) as typeof DEFAULT_RUNNER_FAULTS : DEFAULT_RUNNER_FAULTS;
   }
 
-  /** Returns true if this end is already attributed. Earlier charges unwind newest first. */
+  /** Attribute only ends in a qualifying rolling window, independently of admission. */
   record(e: Ending, undo: (sample: Sample, burst: number) => void): boolean {
     const { claim, ticket, credential, repository, reason, errorType } = e;
     const now = this.now();
     const policy = this.policy(repository);
     const since = now - policy.window_s * 1000;
     const sql = this.store;
-    sql.exec('DELETE FROM runner_fault_samples WHERE burst IS NULL AND ended_at < ?', now - MAX_FAULT_WINDOW_S * 1000);
+    const oldest = now - MAX_FAULT_WINDOW_S * 1000;
+    sql.exec('DELETE FROM runner_fault_samples WHERE burst IS NULL AND ended_at < ?', oldest);
+    sql.exec(`DELETE FROM runner_fault_samples WHERE credential_id = ? AND ended_at < ? AND burst NOT IN
+      (SELECT burst FROM runner_fault_episodes WHERE credential_id = ?)`, credential, oldest, credential);
     sql.exec(`INSERT INTO runner_fault_samples (claim_id, repository_id, credential_id, ticket_id, ended_at, reason, error_type)
       VALUES (?, ?, ?, ?, ?, ?, ?)`, claim, repository, credential, ticket, now, reason, errorType);
-    const pending = sql.exec<Sample>(`SELECT s.claim_id, s.ticket_id, s.reason, s.error_type, s.undo_json FROM runner_fault_samples s
-      WHERE s.repository_id = ? AND s.credential_id = ? AND s.burst IS NULL AND s.ended_at >= ?
-      ORDER BY s.ended_at, (SELECT MAX(e.seq) FROM events e WHERE e.claim_id = s.claim_id AND e.kind = 'released')`, repository, credential, since).toArray();
-    const episode = sql.exec<{ burst: number; started_at: number }>(`SELECT burst, started_at FROM runner_fault_episodes
-      WHERE repository_id = ? AND credential_id = ?`, repository, credential).toArray()[0];
+    const window = sql.exec<Sample>(`SELECT * FROM runner_fault_samples
+      WHERE credential_id = ? AND ended_at >= ? ORDER BY ended_at DESC, claim_id DESC`, credential, since).toArray();
+    if (new Set(window.map((s) => s.ticket_id)).size < policy.tickets) return false;
+    const pending = window.filter((s) => s.burst == null);
+    const prior = window.find((s) => s.burst != null)?.burst;
     const backoff = sql.exec<{ until_at: number; delay_ms: number }>('SELECT until_at, delay_ms FROM runner_fault_backoff WHERE credential_id = ?', credential).toArray()[0];
-    const continuing = episode && episode.started_at >= since && backoff && backoff.until_at > now;
-    if (!continuing && new Set(pending.map((s) => s.ticket_id)).size < policy.tickets) return false;
-
-    const burst = continuing ? episode.burst : claim;
-    const until = continuing ? backoff.until_at : now + Math.min(HOUR, backoff ? backoff.delay_ms * 2 : FIRST_DELAY);
-    if (!continuing) {
-      sql.exec('DELETE FROM runner_fault_samples WHERE repository_id = ? AND credential_id = ? AND burst IS NOT NULL', repository, credential);
+    const admitted = backoff && backoff.until_at <= now
+      ? window.filter((s) => s.ended_at >= backoff.until_at) : [];
+    const repeats = new Set(admitted.map((s) => s.ticket_id)).size >= policy.tickets;
+    const fresh = prior == null || !backoff || repeats;
+    const burst = fresh ? claim : prior;
+    const until = fresh ? now + Math.min(HOUR, backoff ? backoff.delay_ms * 2 : FIRST_DELAY) : backoff.until_at;
+    if (fresh) {
       sql.exec(`INSERT INTO runner_fault_backoff VALUES (?, ?, ?) ON CONFLICT (credential_id)
         DO UPDATE SET until_at = excluded.until_at, delay_ms = excluded.delay_ms`, credential, until, until - now);
-      sql.exec(`INSERT INTO runner_fault_episodes VALUES (?, ?, ?, ?) ON CONFLICT (repository_id, credential_id)
-        DO UPDATE SET burst = excluded.burst, started_at = excluded.started_at`, repository, credential, burst, now);
     }
-    for (const sample of pending.reverse()) {
-      undo(sample, burst);
+    for (const sample of pending) {
       sql.exec('UPDATE runner_fault_samples SET burst = ?, undo_json = NULL WHERE claim_id = ?', burst, sample.claim_id);
+      undo(sample, burst);
     }
-    const reasons = summarize(this.samples(repository, [burst]));
-    this.conditions.notifyCore(repository, RUNNER_FAULT, credential, { runner: credential, burst, until, reasons });
-    this.fleet(repository);
+    if (repeats) {
+      for (const sample of admitted) sql.exec('UPDATE runner_fault_samples SET burst = ? WHERE claim_id = ?', burst, sample.claim_id);
+    }
+    for (const repo of new Set([...pending, ...(repeats ? admitted : [])].map((s) => s.repository_id))) {
+      sql.exec(`INSERT INTO runner_fault_episodes VALUES (?, ?, ?, ?) ON CONFLICT (repository_id, credential_id)
+        DO UPDATE SET burst = excluded.burst, started_at = excluded.started_at
+        WHERE runner_fault_episodes.burst != excluded.burst`, repo, credential, burst, now);
+      const reasons = summarize(this.samples(repo, [burst]));
+      this.conditions.notifyCore(repo, RUNNER_FAULT, credential, { runner: credential, burst, until, reasons });
+      this.fleet(repo);
+    }
     return true;
-  }
-
-  remember(claim: number, undo: object) {
-    this.store.exec('UPDATE runner_fault_samples SET undo_json = ? WHERE claim_id = ?', JSON.stringify(undo), claim);
   }
 
   outcome(credential: string) {
     const sql = this.store;
     sql.exec('DELETE FROM runner_fault_backoff WHERE credential_id = ?', credential);
-    sql.exec('DELETE FROM runner_fault_samples WHERE credential_id = ?', credential);
+    sql.exec('DELETE FROM runner_fault_samples WHERE credential_id = ? AND burst IS NOT NULL', credential);
     const episodes = sql.exec<{ repository_id: string }>('DELETE FROM runner_fault_episodes WHERE credential_id = ? RETURNING repository_id', credential).toArray();
     for (const { repository_id: repo } of episodes) {
       this.conditions.closeCore(repo, RUNNER_FAULT, credential);
@@ -106,15 +113,14 @@ export class RunnerFaults {
   }
 
   private samples(repository: string, bursts: number[]) {
-    return this.store.exec<Sample>(`SELECT claim_id, ticket_id, reason, error_type, undo_json FROM runner_fault_samples
+    return this.store.exec<Sample>(`SELECT * FROM runner_fault_samples
       WHERE repository_id = ? AND burst IN (SELECT value FROM json_each(?))`, repository, JSON.stringify(bursts)).toArray();
   }
 
   private fleet(repository: string) {
-    const episodes = this.store.exec<{ burst: number; started_at: number }>(`SELECT burst, started_at FROM runner_fault_episodes
-      WHERE repository_id = ? ORDER BY started_at DESC`, repository).toArray();
-    const since = (episodes[0]?.started_at ?? 0) - this.policy(repository).window_s * 1000;
-    const bursts = episodes.filter((e) => e.started_at >= since).map((e) => e.burst);
+    const since = this.now() - this.policy(repository).window_s * 1000;
+    const bursts = this.store.exec<{ burst: number }>(`SELECT burst FROM runner_fault_episodes
+      WHERE repository_id = ? AND started_at >= ?`, repository, since).toArray().map((e) => e.burst);
     if (bursts.length < 2) this.conditions.closeCore(repository, FLEET_FAULT, null);
     else this.conditions.notifyCore(repository, FLEET_FAULT, null, { runners: bursts.length, reasons: summarize(this.samples(repository, bursts)) });
   }

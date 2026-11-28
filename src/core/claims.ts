@@ -85,7 +85,7 @@ export interface Ctx {
   /** B-234 (R-BTN-160, R-BTN-195): the raised conditions — an open `interact` of a run closes
    *  in the transactions that end the run (the advance that finishes it, the claim's end). */
   conditions: Pick<Conditions, 'runEnded'>;
-  runnerFaults: Pick<RunnerFaults, 'until' | 'record' | 'remember' | 'outcome'>;
+  runnerFaults: Pick<RunnerFaults, 'until' | 'record' | 'outcome'>;
   /** B-4 (R-BTN-113): the instance's session-host allowlist, `instance_settings` first, else the
    *  deploy's BATON_SESSION_HOSTS. */
   sessionHosts: () => string[];
@@ -2208,11 +2208,7 @@ export class Claims {
       const attributed = retryable && this.c.runnerFaults.record({ claim: claimId, ticket: ticketId,
         credential: c.credential_id, repository: repositoryOf(ticketId), reason, errorType: opts.error?.type ?? null },
       (sample, burst) => this.undoBurstCharge(sample, burst));
-      if (!attributed) {
-        const before = retryable ? this.retryOverride(ticketId) : null;
-        this.applyRetryPolicy(claimId, ticketId, reason, run?.leg, opts.detail ?? opts.error?.message);
-        if (retryable) this.c.runnerFaults.remember(claimId, { before, after: this.retryOverride(ticketId) });
-      }
+      if (!attributed) this.applyRetryPolicy(claimId, ticketId, reason, run?.leg, opts.detail ?? opts.error?.message);
     }
     this.c.outsideWork?.pending(undefined, ticketId);
   }
@@ -2224,41 +2220,58 @@ export class Claims {
     if (until != null) throw new BatonError('runner-backing-off', `this runner is backing off until ${new Date(until).toISOString()}`, { until });
   }
 
-  private retryOverride(ticket: string) {
-    return this.rows<{ hold: number; hold_reason: string | null; retry_after: number | null }>(
-      'SELECT hold, hold_reason, retry_after FROM ticket_overrides WHERE ticket_id = ?', ticket)[0]
-      ?? { hold: 0, hold_reason: null, retry_after: null };
-  }
-
-  private undoBurstCharge(sample: { claim_id: number; ticket_id: string; undo_json: string | null }, burst: number) {
-    const { claim_id: claim, ticket_id: ticket, undo_json } = sample;
+  private undoBurstCharge(sample: { claim_id: number; ticket_id: string }, burst: number) {
+    const { claim_id: claim, ticket_id: ticket } = sample;
+    const since = this.lastLift(ticket);
+    const restored = this.rows(`UPDATE claims SET failed_attempt = 0 WHERE id = ? AND failed_attempt = 1 RETURNING id`, claim).length > 0;
     let lifted = false;
-    if (undo_json) {
-      const { before, after } = JSON.parse(undo_json) as Record<'before' | 'after', ReturnType<Claims['retryOverride']>>;
-      // An owner lift or later charge is not ours to undo. Ignore previous burst corrections;
-      // the original override and end events remain in the log.
-      const writer = (field: 'hold' | 'retry_after') => this.rows<{ claim_id: number | null }>(`SELECT e.claim_id FROM events e
-        WHERE e.ticket_id = ? AND e.kind = 'override' AND NOT EXISTS (SELECT 1 FROM events b
-          WHERE b.claim_id = e.claim_id AND b.kind = 'override' AND json_type(b.detail_json, '$.burst') IS NOT NULL)
-          AND (json_type(e.detail_json, ?) IS NOT NULL OR json_extract(e.detail_json, '$.hold') = 0)
-        ORDER BY e.seq DESC LIMIT 1`, ticket, `$.${field}`)[0]?.claim_id;
-      // record() tags the sample after the callback, so its writes still count here.
-      if (before.retry_after !== after.retry_after && writer('retry_after') === claim) {
-        this.exec('UPDATE ticket_overrides SET retry_after = ? WHERE ticket_id = ?', before.retry_after, ticket);
+    const ends = restored ? this.endedSince(ticket, since) : [];
+    if (ends.some((end) => end.id === claim)) {
+      const surviving = new Set(ends.filter((end) => end.failed_attempt === 1).map((end) => end.id));
+      // Original decisions name the attempts in their retry group and the policy in force
+      // then. Re-evaluate against surviving charges, not a later writer's stale snapshot.
+      // Owner unhold is a replay boundary; other holds and expedite are independent fields.
+      const decisions = this.rows<{ claim_id: number; ended_at: number; detail_json: string }>(`SELECT e.claim_id, c.ended_at, e.detail_json
+        FROM events e JOIN claims c ON c.id = e.claim_id WHERE e.ticket_id = ? AND e.seq > ?
+        AND ((e.kind = 'override' AND json_type(e.detail_json, '$.retry_after') IS NOT NULL)
+          OR (e.kind = 'attempts-exhausted' AND json_type(e.detail_json, '$.reconcile') IS NULL))
+        ORDER BY e.seq DESC`, ticket, since);
+      let retryAfter: number | null = null;
+      let exhausted = false;
+      let latest = true;
+      for (const decision of decisions) {
+        if (!surviving.has(decision.claim_id)) continue;
+        const detail = JSON.parse(decision.detail_json) as { attempts?: number[]; retry_policy?: Parameters<typeof afterFailure>[1]; retry_after?: number | null };
+        if (!detail.attempts || detail.retry_policy === undefined) {
+          retryAfter = detail.retry_after ?? null;
+          exhausted = latest && detail.retry_after === undefined;
+          break;
+        }
+        const next = afterFailure(detail.attempts.filter((id) => surviving.has(id)).length, detail.retry_policy);
+        if (latest) exhausted = !!next && 'hold' in next;
+        latest = false;
+        if (next && 'retryAfterMs' in next) {
+          retryAfter = decision.ended_at + next.retryAfterMs;
+          break;
+        }
       }
-      if (after.hold_reason === 'attempts-exhausted' && before.hold_reason !== after.hold_reason && writer('hold') === claim) {
-        this.exec('UPDATE ticket_overrides SET hold = ?, hold_reason = ? WHERE ticket_id = ?', before.hold, before.hold_reason, ticket);
-        if (!before.hold) this.c.blocks.answer(ticket, 'baton:retries');
-        lifted = !before.hold;
+      this.exec('UPDATE ticket_overrides SET retry_after = ? WHERE ticket_id = ?', retryAfter, ticket);
+      if (!exhausted && this.rows(`UPDATE ticket_overrides SET hold = 0, hold_reason = NULL
+        WHERE ticket_id = ? AND hold_reason = 'attempts-exhausted' AND NOT EXISTS (
+          SELECT 1 FROM events WHERE ticket_id = ? AND kind = 'admin'
+            AND json_extract(detail_json, '$.act') = 'resolve'
+            AND json_extract(detail_json, '$.decision') = 'baton:retries'
+            AND json_extract(detail_json, '$.answer') = 'park'
+            AND seq > (SELECT MAX(seq) FROM events WHERE ticket_id = ? AND kind = 'held')
+        ) RETURNING ticket_id`, ticket, ticket, ticket).length) {
+        this.c.blocks.answer(ticket, 'baton:retries');
+        lifted = true;
         this.c.dispatch('mirror', ticket);
       }
-    }
-    this.exec('UPDATE claims SET failed_attempt = 0 WHERE id = ?', claim);
-    this.event('override', 'baton', { burst, attempt_restored: !!undo_json, hold_lifted: lifted }, ticket, claim);
-    if (undo_json) {
       this.c.outsideWork?.pending(undefined, ticket);
       this.c.blocks.held(ticket, false);
     }
+    this.event('override', 'baton', { burst, attempt_restored: restored, hold_lifted: lifted }, ticket, claim);
   }
 
   /** The event-log position of the newest hold-lift on the item: the count of failed attempts
@@ -2323,15 +2336,17 @@ export class Claims {
         this.c.blocks.raise(item, 'baton:retries', detail ?? `Non-retryable failure: ${cls}`);
         return;
       }
-      const next = afterFailure(failed.length, this.c.admin.retry(repo));
+      const retryPolicy = this.c.admin.retry(repo);
+      const next = afterFailure(failed.length, retryPolicy);
       if (leg && this.c.outsideWork?.restore(item, leg, !!next && 'hold' in next)) {
         if (next && 'hold' in next) this.event('attempts-exhausted', 'baton', { claim_id: claimId, attempts: failed, reconcile: leg, course: c.course_id }, item, claimId);
         // The next claim is for the displaced leg, not another retry of reconciliation.
         this.exec('UPDATE ticket_overrides SET retry_after = NULL WHERE ticket_id = ?', item);
+        this.event('override', 'baton', { retry_after: null }, item, claimId);
         return;
       }
       if (next && 'hold' in next) {
-        this.event('attempts-exhausted', 'baton', { claim_id: claimId, attempts: failed }, item, claimId);
+        this.event('attempts-exhausted', 'baton', { claim_id: claimId, attempts: failed, retry_policy: retryPolicy }, item, claimId);
         this.hold(item, next.hold, 'baton', { claim_id: claimId, attempts: failed });
         this.c.blocks.raise(item, 'baton:retries');
         return;
@@ -2339,7 +2354,7 @@ export class Claims {
       if (next) {
         const until = this.c.now() + next.retryAfterMs;
         this.upsertOverride(item, 'baton', { retry_after: until });
-        this.event('override', 'baton', { retry_after: until, claim_id: claimId, attempts: failed }, item, claimId);
+        this.event('override', 'baton', { retry_after: until, claim_id: claimId, attempts: failed, retry_policy: retryPolicy }, item, claimId);
       }
       return;
     }
