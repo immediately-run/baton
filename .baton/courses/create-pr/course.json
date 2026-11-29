@@ -57,7 +57,8 @@
       ],
       "to": [
         "pr-open",
-        "fixed"
+        "fixed",
+        "merged"
       ],
       "max_runs": 30,
       "autonomous": true,
@@ -80,7 +81,7 @@
         "pr-open",
         "fixed"
       ],
-      "to": "fixed",
+      "to": ["fixed", "merged"],
       "max_runs": 30,
       "max_duration": 10800,
       "label": "Fix or answer the findings"

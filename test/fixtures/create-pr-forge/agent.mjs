@@ -7,7 +7,20 @@ const git = (...args) => execFileSync('git', args, { encoding: 'utf8' });
 if (leg === 'review') {
   console.log(`${verdict} ${pr}`);
 } else if (leg === 'fix') {
-  git('switch', '-c', 'claude/T-1-fixture', ref);
+  if (git('branch', '--show-current').trim() !== 'claude/T-1-fixture') throw new Error('fix did not start on the PR branch');
+  if (process.env.TEST_FIX_BASE) {
+    const pushed = git('ls-remote', 'origin', 'refs/heads/claude/T-1-fixture').split('\t')[0];
+    if (pushed !== git('rev-parse', 'HEAD').trim() || git('rev-parse', 'HEAD^2').trim() !== process.env.TEST_FIX_BASE) {
+      throw new Error('the default branch was not merged and pushed before the agent ran');
+    }
+  }
+  if (process.env.TEST_FIX_CONFLICT) {
+    if (!git('ls-files', '--unmerged').trim() || !readFileSync(process.env.BATON_INSTRUCTIONS, 'utf8').includes('resolve its conflicts first')) {
+      throw new Error('fix did not get the in-progress merge and conflict instructions');
+    }
+    writeFileSync('change.txt', 'Resolved change\n');
+    git('add', 'change.txt');
+  }
   git('commit', '--allow-empty', '-m', 'Address review');
   git('push', 'origin', 'HEAD');
 } else if (leg === 'merge') {

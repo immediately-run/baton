@@ -38,12 +38,15 @@ Two things in `create-pr` run without an agent (2026-10-24):
 
 - **`run-tests` — the gate before every review round.** After `implement` pushes, and after
   every `fix`, the stub itself finds the ticket's PR branch in the home repository, fetches its
-  head and runs the repository's test script there — `npm run <test_script>`, the course file's
-  `test_script` (default `test`) — in a scratch worktree, bounded and non-interactive; your
-  checkout is never touched. No model runs, so the outcome never depends on one: green advances
+  head and the current default branch, and merges them in a scratch worktree. It runs the
+  repository's test script on that candidate (`npm run <test_script>`, default `test`), bounded
+  and non-interactive; your checkout is never touched. If the candidate's npm lockfile differs
+  from the home checkout's, the gate runs `npm ci --ignore-scripts` there instead of linking the
+  home's `node_modules`. A merge conflict is red with “conflicts with the default branch” as
+  the reason; no test runs. No model runs, so the outcome never depends on one: green advances
   to the review round; red routes straight to `fix` — never back to `implement` — and the
-  marker it leaves on the branch, an empty commit on the head it tested, names the failing
-  script and its last lines. A run that never reached the tests is no verdict: dependencies
+  marker it leaves on the branch, an empty commit on the original PR head, records the default
+  branch commit and the reason for a red result. Setup failures are not verdicts: dependencies
   declared and none installed, a command the script names not found (exit 127) or not
   executable (126), a missing script, or a run longer than the gate's bound fails the leg with no
   marker, and the ticket goes back to the board as an environment failure rather than to `fix`
@@ -63,6 +66,12 @@ Two things in `create-pr` run without an agent (2026-10-24):
   `owner` (they take it over by hand; the ticket parks), or `round` (exactly one more review
   round — the answer itself grants its run). A fourth round still asking for changes asks
   again, as `review-rounds-4`.
+
+Before the `fix` agent starts, the stub merges the current default branch into the home PR
+branch and pushes a clean merge. If the merge conflicts, the agent resolves it first, regenerates
+lockfiles and generated files with the repository's tooling, then commits and pushes. The
+branch is never rebased. Both `run-tests` and `fix` check the forge first: when it confirms all
+the ticket's PRs are merged, the leg ends at `merged` without running tests or starting an agent.
 
 The gate's marker (`Baton-Tests: green|red`, `Baton-Tested`, `Baton-Claim`) is a record, not
 the authority: it counts only as the evidence Baton recorded for that claim's run, so a marker

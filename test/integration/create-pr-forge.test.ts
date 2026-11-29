@@ -1,8 +1,9 @@
 // Exercise S-BTN-12 completion confirmation through the shipped create-pr course (R-BTN-10).
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { call as hostCall } from '#host';
 import { gitText } from '../../src/defaults/git.mjs';
@@ -29,6 +30,37 @@ function identity(root: string) {
   gitText(root, 'config', 'user.name', 'Baton Fixture');
   gitText(root, 'config', 'user.email', 'fixture@example.test');
   gitText(root, 'config', 'commit.gpgsign', 'false');
+}
+
+function pushFiles(ref: string, files: Record<string, string>) {
+  const tree = mkdtempSync(join(dir, 'edit-'));
+  gitText(home, 'fetch', '-q', 'origin', ref);
+  gitText(home, 'worktree', 'add', '-q', '--detach', tree, 'FETCH_HEAD');
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(join(tree, path, '..'), { recursive: true });
+    writeFileSync(join(tree, path), text);
+  }
+  gitText(tree, 'add', '--', ...Object.keys(files));
+  gitText(tree, 'commit', '-qm', 'Fixture advance');
+  const sha = gitText(tree, 'rev-parse', 'HEAD');
+  gitText(tree, 'push', '-q', 'origin', `HEAD:refs/heads/${ref}`);
+  gitText(home, 'worktree', 'remove', tree);
+  return sha;
+}
+
+// Use the shipped standard stub in a child so fake gh can talk to the forge in this process.
+async function gate() {
+  const ctx = { checkout: home, leg: 'run-tests', ticket: { id: ticket, path: file }, claim: { station: 'pr-open' },
+    snapshot: { sha: gitText(home, 'rev-parse', 'HEAD') }, default_branch: 'main',
+    forge_home: { forge: 'git', path: 'acme/home', webBase: null },
+    forge_repositories: [{ path: CODE_REPO, forge: 'github', web_base: `https://github.com/${CODE_REPO}` }] };
+  const { stdout } = await promisify(execFile)(process.execPath, ['--input-type=module', '-e', `
+    import { run, close } from './${coursePath}/legs/run-tests.mjs';
+    const ctx = ${JSON.stringify(ctx)};
+    const result = await run(ctx);
+    console.log(JSON.stringify({ ...result, evidence: await close(ctx, result) }));
+  `], { cwd: home });
+  return JSON.parse(stdout);
 }
 
 beforeEach(async () => {
@@ -175,6 +207,69 @@ describe('shipped create-pr against a fake forge', () => {
     const evidence = gitText(remote, 'rev-parse', `refs/heads/${branch}`);
     expect(evidence).not.toBe(forge!.pr.head.sha);
     await confirmEvidence(evidence);
+  });
+
+  // S-BTN-230 (PR test routing), S-BTN-12 (completion from forge evidence).
+  it('pushes the clean default-branch merge before the fix agent starts', async () => {
+    await review('changes');
+    const base = pushFiles('main', { 'base.txt': 'New on main\n' });
+    vi.stubEnv('TEST_FIX_BASE', base);
+    const { outcome, log } = await run('fix');
+    expect(outcome, log.join('\n')).toMatchObject({ end_reason: 'suspended:fixed' });
+    expect(gitText(remote, 'rev-parse', `${branch}~1^2`)).toBe(base);
+  });
+
+  it('routes a conflicting candidate to fix without npm and leaves the conflict for the fix agent', async () => {
+    await review('changes');
+    const base = pushFiles('main', { 'change.txt': 'Conflicting change on main\n' });
+    const original = gitText(remote, 'rev-parse', branch);
+    const result = await gate();
+    expect(result).toMatchObject({ reached: 'pr-open', next: 'fix', tests: 'red', tested: original });
+    expect(result.tail).toContain('conflicts with the default branch');
+    expect(result.tail).toContain('no tests ran');
+    expect(gitText(remote, 'rev-parse', `${branch}^{tree}`)).toBe(gitText(remote, 'rev-parse', `${original}^{tree}`));
+    vi.stubEnv('TEST_FIX_CONFLICT', '1');
+    const { outcome, log } = await run('fix');
+    expect(outcome, log.join('\n')).toMatchObject({ end_reason: 'suspended:fixed' });
+    expect(gitText(remote, 'rev-parse', `${branch}^2`)).toBe(base);
+  });
+
+  it('tests the scratch merge with its own changed npm lockfile, without lifecycle scripts', async () => {
+    const dependencies = { 'fixture-dep': 'file:dep' };
+    const pkg = { name: 'merge-test', version: '1.0.0', dependencies, scripts: {
+      prepare: 'exit 42', test: `node -e "const fs = require('node:fs'); if (!fs.existsSync('base.txt') || fs.existsSync('node_modules/from-home') || require('fixture-dep') !== 42) process.exit(1)"`,
+    } };
+    mkdirSync(join(home, 'node_modules'));
+    writeFileSync(join(home, 'node_modules/from-home'), 'Only in the home install\n');
+    const original = pushFiles(branch, {
+      'dep/package.json': JSON.stringify({ name: 'fixture-dep', version: '1.0.0' }),
+      'dep/index.js': 'module.exports = 42;\n',
+      'package.json': JSON.stringify(pkg),
+      'package-lock.json': JSON.stringify({ name: pkg.name, version: pkg.version, lockfileVersion: 3, packages: {
+        '': { name: pkg.name, version: pkg.version, dependencies },
+        dep: { name: 'fixture-dep', version: '1.0.0' },
+        'node_modules/fixture-dep': { resolved: 'dep', link: true },
+      } }),
+    });
+    const base = pushFiles('main', { 'base.txt': 'Only added on main\n' });
+    const result = await gate();
+    expect(result).toMatchObject({ tests: 'green', next: 'review', tested: original });
+    expect(gitText(remote, 'show', '-s', '--format=%B', branch)).toContain(`Baton-Tested-Base: ${base}`);
+    expect(gitText(remote, 'rev-parse', `${branch}^`)).toBe(original);
+    expect(gitText(home, 'status', '--porcelain', '--untracked-files=no')).toBe('');
+  });
+
+  it('ends run-tests and fix at merged when the forge confirms the merge', async () => {
+    await review('changes');
+    forge!.pr.state = 'closed';
+    forge!.pr.merged_at = new Date(time).toISOString();
+    const head = gitText(remote, 'rev-parse', branch);
+    expect(await gate()).toMatchObject({ end: 'done', reached: 'merged', evidence: null, detail: expect.stringContaining(`${CODE_REPO}#7`) });
+    const { outcome, log } = await run('fix');
+    expect(outcome, log.join('\n')).toMatchObject({ end_reason: 'done' });
+    expect(await rows('SELECT end_detail FROM claims WHERE ticket_id = ? ORDER BY id DESC LIMIT 1', ticket))
+      .toEqual([{ end_detail: expect.stringContaining(`${CODE_REPO}#7`) }]);
+    expect(gitText(remote, 'rev-parse', branch)).toBe(head);
   });
 
   it.each(['still open', 'conflicting', 'red', 'pending'])('does not land when the PR is %s', async (state) => {

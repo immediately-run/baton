@@ -1,19 +1,22 @@
 # create-pr · run-tests — the deterministic gate before every review round
 
 No agent runs this leg — no model, no session, nothing to instruct. Baton's own stub finds the
-ticket's PR branch in the home repository (the course's branch pattern), fetches its head, and
-runs the repository's test script there (`npm run <test_script>`, the course file's
-`test_script`, default `test`) in a scratch worktree, bounded and non-interactive, once: the
-script's exit is the gate's whole verdict. Green advances to the review round; red routes to
+ticket's PR branch in the home repository, fetches its head and the current default branch,
+and merges them in a scratch worktree. It runs `npm run <test_script>` (`test` by default)
+on that candidate, bounded and non-interactive. A conflict is red with the reason
+“conflicts with the default branch”; no tests run. Green advances to the review round; red routes to
 `fix` — never back to `implement` — and the marker names the failing script and its last lines,
 so the log alone says what failed. The home checkout's own branch and working tree are never
-touched; its `node_modules` is linked into the worktree when it has one.
+touched. If the candidate's npm lockfile differs from the checkout's, the stub runs
+`npm ci --ignore-scripts` in the candidate; otherwise it links the home `node_modules` if present.
+Both `run-tests` and `fix` stop at `merged` without running tests or an agent if the forge
+confirms every PR has merged.
 
 What you will see of it:
 
-- **the marker** — an empty commit on the PR branch, on the head it tested:
-  `Baton-Tests: green` or `Baton-Tests: red`, `Baton-Tested: <the head>` and `Baton-Claim:
-  <the claim>`, the red marker's body holding the script's last lines. It is a record, not the
+- **the marker** — an empty commit on the original PR head, never the scratch merge:
+  `Baton-Tests: green` or `Baton-Tests: red`, `Baton-Tested` (PR head), `Baton-Tested-Base`
+  (default branch commit) and `Baton-Claim`, with the reason for a red outcome. It is a record, not the
   authority: the sync counts it only as the evidence Baton recorded for that claim's run, so a
   marker anyone else writes counts for nothing. A later push re-opens the gate, whatever the
   marker said.

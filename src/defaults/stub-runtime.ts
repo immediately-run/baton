@@ -1,6 +1,6 @@
 // Standard leg execution and verification (R-BTN-131, S-BTN-104, S-BTN-105).
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -20,6 +20,7 @@ import { positionOf, type AgentLeg, type StubConfig } from './stub-config';
 import { bareTicketId, closeTicket, execRaw, RUN_TESTS_TIMEOUT_MS, ticketsBranch } from './ticket-state';
 import type { BatonJson, CourseEntry } from './repo-source';
 import { remoteSlug } from './remote-slug';
+import { fetchDefault, mergeDefault, prepareFix } from './pr-merge-candidate';
 
 /** The checkout's own repository (`owner/name`), or null when its origin names none. */
 function homeSlug(checkout: string): string | null {
@@ -87,6 +88,22 @@ function ticketTextOf({ ticket, checkout }: LegCtx): string | null {
 
 function courseEntry(settings: BatonJson, course: string): Partial<CourseEntry> {
   return (Array.isArray(settings.courses) ? settings.courses : []).find((c) => c && c.id === course) ?? {};
+}
+
+async function alreadyMerged(ctx: LegCtx, entry: Partial<CourseEntry>, repositories: string[], ticketText: string | null) {
+  try {
+    const prs = await verifyPrsMerged({ ...ctx, repositories, prRefs: ticketPrRefs(ticketText),
+      branchPatterns: [entry.branch_pattern, entry.previous_branch_pattern].filter((p): p is string => !!p) }, legRun);
+    return { end: 'done' as const, reached: 'merged', next: null,
+      detail: `The forge verified ${prs.join(', ')} merged, none open.` };
+  } catch (e) {
+    // An unavailable forge is not evidence of a merge. Plain-git and legacy homes can still
+    // run their local gate, just as they can when the forge reports an open PR.
+    if (process.env.BATON_VERBOSE && !(e instanceof LegError && e.type === 'error.blocked')) {
+      process.stderr.write(`baton: ${ctx.ticket.id}: ${String(e)}\n`);
+    }
+    return null;
+  }
 }
 
 function matchingHeads(ctx: LegCtx, entry: Partial<CourseEntry>): { wanted: string[]; heads: string[] } {
@@ -182,6 +199,14 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
   // so an unsigned change to the settings never picks the agent every leg runs.
   const settingsSha = typeof ctx.signed_control?.agent_command === 'string' && ctx.signed_control.agent_command !== '' ? ctx.signed_control.agent_command : sha;
   const settings: BatonJson = JSON.parse(show(ctx.checkout, settingsSha, '.baton/baton.json'));
+  const entry = courseEntry(settings, course);
+  const ticketText = verify || pushes || reconcile ? ticketTextOf(ctx) : null;
+  const repositories = ticketRepositories(ticketText, settings.repos);
+  const fix = course === 'create-pr' && leg === 'fix';
+  if (fix) {
+    const merged = await alreadyMerged(ctx, entry, repositories, ticketText);
+    if (merged) return merged;
+  }
   // B-83: the snapshot's settings stay authoritative; BATON_AGENT_COMMAND — the harness command
   // `baton run --harness` chose — fills their absence, never overrides their choice.
   const settingsCommand = typeof settings.agent_command === 'string' && settings.agent_command !== '' ? settings.agent_command : process.env.BATON_AGENT_COMMAND ?? '';
@@ -196,10 +221,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
   // the version the snapshot's settings pin, else this release's; never a command a ticket or a
   // branch names. Handed to the agent as BATON_DIBBER.
   const dibberCommand = process.env.BATON_DIBBER?.trim() || dibberWords(settings).join(' ');
-  const entry = courseEntry(settings, course);
   const patterns = [entry.branch_pattern, entry.previous_branch_pattern].filter((p): p is string => typeof p === 'string' && p !== '');
-  // Read from the checkout (including a pathless ticket's materialized file), before the agent.
-  const ticketText = verify || pushes || reconcile ? ticketTextOf(ctx) : null;
   const redEdge = ctx.claim?.station === 'pr-open' || ctx.claim?.station === 'fixed';
   const prHeads = () => matchingHeads(ctx, entry).heads.sort().join('\n');
   // B-231, B-255: a fix of a red head must push, unless its PRs may be in other repositories.
@@ -208,8 +230,9 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
   // run-tests gate until the gate's 30 runs were spent (B-322, B-8, 2026-11-26).
   const homeRepos = new Set([homeSlug(ctx.checkout), ctx.ticket.home ? settings.repos?.[ctx.ticket.home] ?? null : null]
     .filter((r): r is string => typeof r === 'string' && r !== '').map((r) => r.toLowerCase()));
-  const otherRepos = ticketRepositories(ticketText, settings.repos).filter((r) => !homeRepos.has(r.toLowerCase()));
-  const headsBefore = pushes && redEdge && otherRepos.length === 0 ? prHeads() : '';
+  const otherRepos = repositories.filter((r) => !homeRepos.has(r.toLowerCase()));
+  const homeHeads = fix ? matchingHeads(ctx, entry).heads : [];
+  const headsBefore = pushes && redEdge && otherRepos.length === 0 ? (fix ? homeHeads.sort().join('\n') : prHeads()) : '';
   // B-127: instructions and settings use their respective owner-signed commits when required.
   const signedCourse = ctx.signed_control?.course;
   const courseSha = typeof signedCourse === 'string' && signedCourse !== '' ? signedCourse : sha;
@@ -232,6 +255,15 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
   // course with no instructions in the home falls back to the ones this release ships.
   let text = typeof ctx.instructions === 'string' && ctx.instructions !== '' ? readFileSync(ctx.instructions, 'utf8')
     : hasPath(ctx.checkout, courseSha, rel) ? show(ctx.checkout, courseSha, rel) : ctx.sourced_course === true ? shipped.instructions : null;
+  if (fix) {
+    if (homeHeads.length > 1) throw new LegError('error.blocked', 'fix cannot choose between several PR branches in the home repository');
+    if (homeHeads.length === 1) {
+      const branch = branchOf(homeHeads[0]);
+      if (prepareFix(ctx.checkout, branch, defaultBranch(ctx)) === 'conflict') {
+        text = `${text ?? ''}\n\nThe stub left an in-progress merge on ${branch}: resolve its conflicts first, regenerate lockfiles and generated files with the repository's own tooling, then commit and push the merge. Never rebase.\n`;
+      }
+    }
+  }
   // B-311: the reconcile agent reads the claim's context after its instructions, as references.
   if (reconcile) text = `${text ?? ''}\n\nClaim context (references only): ${JSON.stringify({ station: ctx.claim?.station, displaced: ctx.displaced, evidence: ctx.evidence })}\n`;
   const reviewStore = ctx.reads_only ? ctx.review_store : undefined;
@@ -499,7 +531,27 @@ function verdictOf(cwd: string, script: string): { tests: 'green' } | { tests: '
   }
 }
 /** The course's own run of this leg: what `run` does with no override, and what an override may call. */
-function runTests(ctx: LegCtx, course: string, leg: string, shipped: StubConfig['shipped']) {
+const branchOf = (line: string): string => line.split('\t')[1].slice('refs/heads/'.length);
+
+/** npm ci uses npm-shrinkwrap.json in preference to package-lock.json. Compare both inputs so a
+ * change in either cannot accidentally reuse the home's dependency install. */
+function lockfileChanged(home: string, tree: string, snapshot: string): boolean {
+  const names = ['package-lock.json', 'npm-shrinkwrap.json'];
+  // After fix, the checkout itself can be on the PR branch, but its installed modules
+  // may still be from the snapshot on which the claim started.
+  if (gitAt(tree, ['diff', '--name-only', snapshot, 'HEAD', '--', ...names]).trim()) return true;
+  const lock = (root: string, name: string) => {
+    const path = join(root, name);
+    return lstatSync(path, { throwIfNoEntry: false })?.isFile() ? readFileSync(path) : null;
+  };
+  return names.some((name) => {
+    const a = lock(home, name);
+    const b = lock(tree, name);
+    return a === null ? b !== null : b === null || !a.equals(b);
+  });
+}
+
+async function runTests(ctx: LegCtx, course: string, leg: string, shipped: StubConfig['shipped']) {
   const station = ctx.claim?.station;
   if (station !== 'pr-open' && station !== 'fixed') {
     throw new LegError('error.spec', 'the run-tests gate runs at pr-open or fixed, not ' + JSON.stringify(station ?? null));
@@ -523,14 +575,18 @@ function runTests(ctx: LegCtx, course: string, leg: string, shipped: StubConfig[
   let settings: BatonJson = {};
   try { settings = JSON.parse(readAt('.baton/baton.json')); } catch { /* none: the default pattern */ }
   const id = bareTicketId(ctx.ticket);
-  const { wanted, heads } = matchingHeads(ctx, courseEntry(settings, course));
-  const branches = heads.map((line) => line.split('\t')[1].slice('refs/heads/'.length));
+  const entry = courseEntry(settings, course);
+  const ticketText = ticketTextOf(ctx);
+  const siblings = ticketRepositories(ticketText, settings.repos);
+  const merged = await alreadyMerged(ctx, entry, siblings, ticketText);
+  if (merged) return merged;
+  const { wanted, heads } = matchingHeads(ctx, entry);
+  const branches = heads.map(branchOf);
   // B-255: no PR branch at home, and the ticket's repos: names other repositories — its PRs are
   // there, gated by their own CI, which the sync reads from the forge. Nothing runs here and no
   // marker is made: the claim suspends at its station, and the sync queues review once that CI
   // is green, fix on its red, and waits on ci while it runs.
   if (branches.length === 0) {
-    const siblings = ticketRepositories(ticketTextOf(ctx), settings.repos);
     if (siblings.length) {
       if (process.env.BATON_VERBOSE) process.stderr.write(heading + 'no PR branch at home; the gate is the CI of ' + siblings.join(', ') + '\n');
       return { reached: station, next: 'review', suspend: true, tests: 'ci', repositories: siblings };
@@ -542,37 +598,49 @@ function runTests(ctx: LegCtx, course: string, leg: string, shipped: StubConfig[
       : 'no branch matching ' + wanted.join(' or ') + ' in the home repository for ' + id + ' — the gate tests the PR branch it can reach');
   }
   const branch = branches[0];
+  const base = fetchDefault(ctx.checkout, defaultBranch(ctx));
   git('fetch', '-q', '--no-tags', 'origin', 'refs/heads/' + branch);
   const tested = git('rev-parse', 'FETCH_HEAD').trim();
-  if (process.env.BATON_VERBOSE) process.stderr.write(heading + 'npm run ' + script + ' on ' + branch + ' at ' + tested.slice(0, 10) + ' (' + station + ')\n');
-  // A scratch worktree at the tested head: the home checkout's branch and working tree are never
-  // touched, and the script runs on exactly what the PR holds.
+  if (process.env.BATON_VERBOSE) process.stderr.write(heading + `${branch} at ${tested.slice(0, 10)} with default ${base.slice(0, 10)} (${station})\n`);
+  // Merge only in the scratch tree. The marker still belongs to the original PR head.
   const dir = mkdtempSync(join(tmpdir(), 'baton-run-tests-'));
   const tree = join(dir, 'tree');
   let verdict;
   try {
     git('worktree', 'add', '-q', '--detach', tree, tested);
-    const modules = join(ctx.checkout, 'node_modules');
-    if (existsSync(modules) && !existsSync(join(tree, 'node_modules'))) symlinkSync(modules, join(tree, 'node_modules'), 'dir');
-    // B-230: a package that declares dependencies and has none installed cannot run its tests —
-    // no verdict, rather than a red that names whichever bin was missing first.
-    let pkg: Record<string, unknown> = {};
-    try { pkg = JSON.parse(readFileSync(join(tree, 'package.json'), 'utf8')); } catch { /* no package.json: npm says so */ }
-    const declared = [pkg?.dependencies, pkg?.devDependencies].some((deps) => deps !== null && typeof deps === 'object' && Object.keys(deps).length > 0);
-    if (declared && !existsSync(join(tree, 'node_modules'))) {
-      throw new LegError('error.spec', 'npm run ' + script + ' cannot run: ' + branch + ' declares dependencies and neither the tested tree nor the home checkout has node_modules — install them where the leg runs (npm ci); the tests never ran: no verdict, no marker');
+    if (mergeDefault(tree, base) === 'conflict') {
+      verdict = { tests: 'red' as const, tail: `${branch} conflicts with the default branch (${base.slice(0, 10)}); no tests ran` };
+    } else {
+      verdict = testCandidate(ctx.checkout, tree, sha, script, branch);
     }
-    verdict = verdictOf(tree, script);
   } finally {
-    try { unlinkSync(join(tree, 'node_modules')); } catch { /* no link made */ }
     try { git('worktree', 'remove', '--force', tree); } catch { /* never added */ }
-    try { git('worktree', 'prune'); } catch { /* nothing to prune */ }
     rmSync(dir, { recursive: true, force: true });
   }
-  // The marker: an empty-tree commit on the tested head, its trailers the gate's record —
-  // counted by the sync only as the evidence Baton records for this claim's advance.
-  const trailers = ['Baton-Tests: ' + verdict.tests, 'Baton-Tested: ' + tested, ...(ctx.claim?.nonce ? ['Baton-Claim: ' + ctx.claim.nonce] : [])].join('\n');
+  // The marker is an empty commit on the original PR head, not on the scratch merge.
+  const trailers = ['Baton-Tests: ' + verdict.tests, 'Baton-Tested: ' + tested, 'Baton-Tested-Base: ' + base, ...(ctx.claim?.nonce ? ['Baton-Claim: ' + ctx.claim.nonce] : [])].join('\n');
   const paragraphs = ['baton: tests ' + verdict.tests + ' for ' + id, ...(verdict.tests === 'red' ? [verdict.tail] : []), trailers];
   const marker = git('commit-tree', tested + '^{tree}', '-p', tested, ...paragraphs.flatMap((m) => ['-m', m])).trim();
   return { reached: station, next: verdict.tests === 'green' ? 'review' : 'fix', tests: verdict.tests, script, branch, tested, marker, ...(verdict.tests === 'red' ? { tail: verdict.tail } : {}) };
+}
+
+function testCandidate(home: string, tree: string, snapshot: string, script: string, branch: string) {
+  if (lockfileChanged(home, tree, snapshot)) {
+    try { execRaw('npm', ['ci', '--ignore-scripts'], tree, { timeoutMs: RUN_TESTS_TIMEOUT_MS, maxBuffer: OUTPUT_MAX }); }
+    catch (e) {
+      const tail = String((e as { stderr?: string })?.stderr || e).trim().split('\n').slice(-12).join('\n');
+      throw new LegError('error.spec', `npm ci --ignore-scripts failed in the merge candidate — no tests ran, no marker:\n${tail}`);
+    }
+  } else {
+    const modules = join(home, 'node_modules');
+    if (existsSync(modules) && !existsSync(join(tree, 'node_modules'))) symlinkSync(modules, join(tree, 'node_modules'), 'dir');
+  }
+  // B-230: missing dependencies are a setup failure, not a red test verdict.
+  let pkg: Record<string, unknown> = {};
+  try { pkg = JSON.parse(readFileSync(join(tree, 'package.json'), 'utf8')); } catch { /* no package.json: npm says so */ }
+  const declared = [pkg?.dependencies, pkg?.devDependencies].some((deps) => deps !== null && typeof deps === 'object' && Object.keys(deps).length > 0);
+  if (declared && !existsSync(join(tree, 'node_modules'))) {
+    throw new LegError('error.spec', 'npm run ' + script + ' cannot run: ' + branch + ' declares dependencies and neither the tested tree nor the home checkout has node_modules — install them where the leg runs (npm ci); the tests never ran: no verdict, no marker');
+  }
+  return verdictOf(tree, script);
 }
