@@ -63,6 +63,10 @@ describe('S-BTN-323 session writes have key equivalents', () => {
     await running();
     const { claim } = (await readSession(f.cookie, '/v1/repositories/docs/tickets/A')).json;
     const runner = claim.runner_id;
+    const incomplete = { to_runner_id: runner, kind: 'release' };
+    expect(await send(surface, 'messages', incomplete)).toMatchObject({ status: 428, json: { code: 'confirm-required' } });
+    expect(await send(surface, 'messages', { ...incomplete, confirm: true })).toMatchObject({ status: 400, json: { code: 'invalid-params' } });
+    expect((await keyCall(f.opsOwner, '/v1/owner/docs/messages', incomplete)).json.code).toBe('forbidden');
     expect((await send(surface, 'messages', { ...stop(runner), confirm: false })).json.code).toBe('confirm-required');
     expect((await send(surface, 'messages', stop(runner, 'docs:other'))).json.code).toBe('forbidden');
     expect((await send(surface, 'messages', stop(runner))).status).toBe(200);

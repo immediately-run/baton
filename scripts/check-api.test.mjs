@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -63,6 +63,20 @@ describe('check:api', () => {
       'POST /v1/ui/overrides/{}', 'POST /v1/admin/freeze', 'POST /v1/admin/messages', 'POST /v1/ui/messages', 'POST /v1/owner/{}/messages',
     ]));
     expect(() => registeredWriteRoutes(entries.slice(0, 2), ids)).toThrow(/admin\.freeze/);
+  });
+
+  it('does not inventory retry-batch aliases when the dispatch branch is removed', () => {
+    const source = readFileSync(new URL('../src/core/routes/operator.ts', import.meta.url), 'utf8');
+    const withoutDispatch = source.replace(/^  if \(action\.id === 'owner\.resolve-all'\) \{\n.*resolveRetryDecisions.*\n  \}\n/m, '');
+    expect(withoutDispatch).not.toBe(source);
+    const entries = [{ id: 'owner.resolve-all', http: { method: 'POST', path: '/v1/admin/repositories/{repository}/resolve' },
+      ownerHttp: { method: 'POST', path: '/v1/owner/{repository}/resolve' }, ui: { route: { method: 'POST', path: '/v1/ui/repositories/{repository}/resolve' } } }];
+    const routes = (code) => registeredWriteRoutes(entries, [...writeActionIds(code)].filter((id) => id === 'owner.resolve-all'));
+    expect(routes(source)).toEqual(expect.arrayContaining([
+      'POST /v1/admin/repositories/{}/resolve', 'POST /v1/owner/{}/resolve', 'POST /v1/ui/repositories/{}/resolve',
+    ]));
+    expect(withoutDispatch).toContain("const retryBatch = action.id === 'owner.resolve-all'");
+    expect(routes(withoutDispatch)).toEqual([]);
   });
 
   it('rejects matching new exceptions in both directions and validates ticket ids', () => {

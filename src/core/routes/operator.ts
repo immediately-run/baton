@@ -29,17 +29,20 @@ export async function operatorRoute(core: Pick<BatonCore, 'admin' | 'store' | 'r
   authorizeAction(role === 'session' ? { kind: 'session', role: 'administrator' }
     : { kind: 'key', role: role === 'administrator' ? 'admin' : 'owner' }, action);
   const tx = <T>(f: (repo?: string) => T): T => core.store.transaction(() => {
-    if (!scoped) return f();
-    const { id } = liveRepoParam(core.registry, pathSegment(params.repository));
-    const adminBatch = role !== 'owner' && retryBatch;
-    if (!adminBatch && !core.admin.owns(owner, id)) throw new BatonError('forbidden', `this key does not own ${id}`);
+    let id: string | undefined;
+    if (scoped) {
+      ({ id } = liveRepoParam(core.registry, pathSegment(params.repository)));
+      const adminBatch = role !== 'owner' && retryBatch;
+      if (!adminBatch && !core.admin.owns(owner, id)) throw new BatonError('forbidden', `this key does not own ${id}`);
+    }
+    if (action.effect === 'destructive') checkConfirm(body);
     return f(id);
   });
   const number = (raw: string) => {
     if (!/^\d+$/.test(raw) || !Number.isSafeInteger(Number(raw))) throw new BatonError('not-found', 'no such id');
     return Number(raw);
   };
-  if (retryBatch) {
+  if (action.id === 'owner.resolve-all') {
     return json(tx((repo) => core.claims.resolveRetryDecisions(`${role === 'owner' ? 'owner' : 'admin'}:${owner}`, repo!, body, role !== 'owner')));
   }
   // Messages and overrides share a path and their existing validators read the whole body.
@@ -57,8 +60,6 @@ export async function operatorRoute(core: Pick<BatonCore, 'admin' | 'store' | 'r
   // B-222 (R-BTN-10, §9.6): the completion's confirm and its release, each a route of its
   // own over `claims.resolve`. V1's one route taking `{action}` is retired (B-203).
   if (action.id === 'claim.confirm' || action.id === 'claim.release') {
-    // Do not synthesize the caller's confirmation (§12.2).
-    checkConfirm(body);
     return json(tx(() => core.claims.resolve(owner, number(params.claim), { action: action.id === 'claim.confirm' ? 'confirm' : 'release', confirm: true })));
   }
   if (action.id === 'repo.cutover') {

@@ -114,11 +114,8 @@ export function writeActionIds(source) {
     if ((router === 'adminRoute' || router === 'dashboardSessionRoute') && ts.isIfStatement(node)) {
       collect(node.expression, 'action?.id');
     }
-    if (router === 'operatorRoute') {
-      if (ts.isIfStatement(node)) collect(node.expression, 'action.id');
-      if (ts.isVariableDeclaration(node) && node.name.getText(file) === 'retryBatch' && node.initializer) {
-        collect(node.initializer, 'action.id');
-      }
+    if (router === 'operatorRoute' && ts.isIfStatement(node)) {
+      collect(node.expression, 'action.id');
     }
     ts.forEachChild(node, (child) => { visit(child, router); });
   }
