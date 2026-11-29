@@ -91,12 +91,33 @@ export function writeActionIds(source) {
         ids.add(clause.expression.text);
       }
     }
-    if (router === 'adminRoute' && ts.isIfStatement(node)) {
-      const test = unwrap(node.expression);
+    function collect(expr, subject) {
+      const test = unwrap(expr);
+      if (ts.isBinaryExpression(test) && test.operatorToken.kind === ts.SyntaxKind.BarBarToken) {
+        collect(test.left, subject);
+        collect(test.right, subject);
+      }
       if (ts.isBinaryExpression(test) && test.operatorToken.kind === ts.SyntaxKind.EqualsEqualsEqualsToken
-        && test.left.getText(file) === 'action?.id') {
-        if (!ts.isStringLiteral(test.right)) throw new Error('unsupported administrator write action id');
+        && test.left.getText(file) === subject) {
+        if (!ts.isStringLiteral(test.right)) throw new Error('unsupported write action id');
         ids.add(test.right.text);
+      }
+      if (ts.isCallExpression(test) && ts.isPropertyAccessExpression(test.expression)
+        && test.expression.name.text === 'includes' && test.arguments[0]?.getText(file) === subject
+        && ts.isArrayLiteralExpression(test.expression.expression)) {
+        for (const item of test.expression.expression.elements) {
+          if (!ts.isStringLiteral(item)) throw new Error('unsupported write action id');
+          ids.add(item.text);
+        }
+      }
+    }
+    if ((router === 'adminRoute' || router === 'dashboardSessionRoute') && ts.isIfStatement(node)) {
+      collect(node.expression, 'action?.id');
+    }
+    if (router === 'operatorRoute') {
+      if (ts.isIfStatement(node)) collect(node.expression, 'action.id');
+      if (ts.isVariableDeclaration(node) && node.name.getText(file) === 'retryBatch' && node.initializer) {
+        collect(node.initializer, 'action.id');
       }
     }
     ts.forEachChild(node, (child) => { visit(child, router); });

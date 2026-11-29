@@ -48,15 +48,20 @@ describe('check:api', () => {
         }
       }
       function adminRoute() { if (action?.id === 'admin.freeze') return freeze(); }
+      function operatorRoute() { if (['runner.wind-down'].includes(action.id)) return windDown(); }
     `;
     const entries = [
       { id: 'ticket.hold', http: { method: 'POST', path: '/v1/ui/overrides/{ticket}' } },
       { id: 'ticket.unhold', http: { method: 'POST', path: '/v1/ui/overrides/{ticket}' } },
       { id: 'admin.freeze', http: { method: 'POST', path: '/v1/admin/freeze' } },
+      { id: 'runner.wind-down', http: { method: 'POST', path: '/v1/admin/messages' },
+        ui: { route: { method: 'POST', path: '/v1/ui/messages' } }, ownerHttp: { method: 'POST', path: '/v1/owner/{repository}/messages' } },
       { id: 'ticket.cancel', http: { method: 'POST', path: '/v1/ui/cancel/{ticket}' } },
     ];
     const ids = writeActionIds(core);
-    expect(new Set(registeredWriteRoutes(entries, ids))).toEqual(new Set(['POST /v1/ui/overrides/{}', 'POST /v1/admin/freeze']));
+    expect(new Set(registeredWriteRoutes(entries, ids))).toEqual(new Set([
+      'POST /v1/ui/overrides/{}', 'POST /v1/admin/freeze', 'POST /v1/admin/messages', 'POST /v1/ui/messages', 'POST /v1/owner/{}/messages',
+    ]));
     expect(() => registeredWriteRoutes(entries.slice(0, 2), ids)).toThrow(/admin\.freeze/);
   });
 

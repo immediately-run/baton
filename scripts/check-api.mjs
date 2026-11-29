@@ -80,10 +80,10 @@ export function registeredReadRoutes(actions, reads, methods) {
 
 export function registeredWriteRoutes(actions, ids) {
   const byId = new Map(actions.map((action) => [action.id, action]));
-  return [...ids].map((id) => {
-    const http = byId.get(id)?.http;
-    if (http?.method !== 'POST') throw new Error(`no registered POST route for write handler ${id}`);
-    return routeKey(http.method, http.path);
+  return [...ids].flatMap((id) => {
+    const action = byId.get(id);
+    if (action?.http.method !== 'POST') throw new Error(`no registered POST route for write handler ${id}`);
+    return [action.http, action.ui?.route, action.ownerHttp].filter(Boolean).map((route) => routeKey(route.method, route.path));
   });
 }
 

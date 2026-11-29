@@ -1,0 +1,55 @@
+---
+id: B-409
+status: available
+topics: [baton]
+owns: {}
+prs: []
+title: B-409 — A re-grant keeps what it does not name, and owner commands never wait unseen for a release
+depends_on: []
+order: 145
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: Re-grants keep max_claims, deliver_interactions and label unless named, with --add-capabilities and --remove-capabilities; CI fails when the owner and administrator CLI surface differs from the published release while the version is unchanged.
+---
+
+**Brief:** the owner, 2026-11-28 (in a Claude Code session), adding `inference:*` to bering's grant on `baton`: `npx --yes @immediately-run/baton@0.1.4 owner -i ~/.ssh/baton_repo_owner grant baton --key … --capabilities '…,inference:*' --max-claims 2` answered "baton: --max-claims: not a flag of this command", and the owner asked for the gap to be filed.
+
+**Spec:** [BATON_SPEC §11.2](../spec/BATON_SPEC/11-people.md#sec-11-2) ([R-BTN-58](../spec/BATON_SPEC/11-people.md#sec-11-2): grants), [BATON_SPEC §11.3](../spec/BATON_SPEC/11-people.md#sec-11-3) ([R-BTN-127](../spec/BATON_SPEC/11-people.md#sec-11-3): the CLI's table); [R-BTN-4](../spec/BATON_SPEC/09-claims.md#sec-9-1) (`max_claims`).
+
+**Depends on:** none.
+
+**Related:** [B-157](B-157.mdx) owns the CLI's command names: R-BTN-127's table says `owner grant add`, while the CLI still answers to `owner grant`, `owner grants` and `owner revoke`; this ticket does not rename them. [B-135](B-135.mdx) makes a release a human act. [B-138](archive/B-138.mdx) is why an owner cannot run the working tree's CLI.
+
+### What is wrong today
+
+- **Owner and administrator commands added since a release cannot be used.** An owner or administrator key runs only a pinned released CLI (B-138). `main`'s `package.json` still says 0.1.4, but its CLI differs from the published 0.1.4: `--max-claims` on `owner grant` (B-188) is on `main` and not in the release. Nothing flags that the released CLI is behind `main` for a command an owner must run, so the owner finds out only when the command refuses.
+- **A re-grant silently resets what it does not name.** `owner grant` on a key that already holds a grant replaces the whole grant (`src/core/admin.ts`, the `runner_grants` upsert): its capabilities, `max_claims` (default 1 when omitted) and `deliver_interactions` (false when omitted). Adding one capability to bering's grant with the released CLI would have cut bering from two claims to one, and dropped interaction delivery from any runner that had it, with no warning.
+
+### What to build
+
+1. **A re-grant keeps what it does not name.** `owner grant` and `admin grant` on an existing grant leave `max_claims`, `deliver_interactions` and `label` as they are unless the command names them, and print the grant before and after. Capabilities keep replace semantics, plus `--add-capabilities` and `--remove-capabilities` that change the list without restating it. R-BTN-58 says so, under the babysit skill's *Spec PRs*.
+2. **A check that the release is not behind `main` for owner and administrator commands.** CI compares the CLI's owner and administrator command and flag surface on `main` with the published release named by `package.json`'s version, and fails while they differ and the version is unchanged, so a change to that surface lands with a version bump. Publishing stays the human act B-135 makes it.
+
+### Exit criteria
+
+- [ ] A test: re-granting a key that holds `max_claims: 2` and `deliver_interactions: true` with only `--capabilities` leaves both unchanged; `--add-capabilities inference:*` adds one capability and keeps the rest.
+- [ ] A test: the surface check fails on a fixture whose owner command gains a flag without a version change, and passes once the version changes.
+- [ ] `npm test` and `npm run typecheck` green; the spec PR's review rounds recorded in `spec/BATON_SPEC_HISTORY.md`.
+
+### Trust
+
+- **The re-grant's flags** are written by an owner or administrator key, signed (R-BTN-13), and checked as today by `requireMembersApprover` (R-BTN-188); keeping an omitted field widens nothing, since it keeps a value an approver already set.
+- **The surface check** reads the published package from npm, which anyone can read and only the release's publisher writes; it decides nothing at runtime.
+
+### Invariants
+
+- R-BTN-58: a grant still bounds which statements count, and only an approver changes it.
+- B-138's guard: owner and administrator keys still run only a released CLI.
+- B-135: the check never publishes or tags.
+
+## Status
+
+_filed 2026-11-28._
+
+_(2026-11-28: ranked 145 in [Baton 0.1](../docs/plans/baton-0-1.mdx), phase C, before the release soak (the owner, 2026-11-28).)_
