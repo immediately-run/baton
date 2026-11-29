@@ -340,20 +340,24 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   text, rationale, or event payloads.
   - **Interventions** include operator changes and outside moves the record attributes to a
     hand act, but not answers to person legs or ticket filing.
-  - **Order** records the runner's repository-scoped offer order at each new-ticket claim
-    (R-BTN-45); skipped offers are inversions unless Baton recorded an advice override.
+  - **Order** records the runner's merged default offer order at each new-ticket claim
+    (R-BTN-45); the requested repository's report counts skipped offers from other repositories
+    without naming them. Skipped offers are inversions unless Baton recorded an advice override.
     The read never refuses a claim. Before recording began, order is unmeasured.
   - **Course** lists hand moves, off-graph or reconcile arrivals, starts past `max_runs`, and
-    repeated ends of the same leg with the same observed head. Staleness is evaluated at the
-    window end for positions that still stand, excluding end stations, person legs and tickets
-    waiting on a declared ticket prerequisite.
+    repeated ends of the same leg with the same observed head. Staleness uses the most recent
+    alarm observation covering each UTC bucket's end, excluding end stations, person legs and
+    declared ticket prerequisite waits at that observation. Without a covering observation the
+    bucket is unmeasured. Totals count each stale ticket once.
   - **Capacity** samples the live runners' free slots and first refusal code for queued ready
     tickets at the one alarm. Sample time runs only until the next sample, the lease end or
-    one alarm interval, whichever comes first. Idle counts only if at least one ticket passed
-    the gates. Share is idle slot-minutes divided by sampled live slot-minutes. The report
+    one alarm interval plus five seconds of jitter allowance, whichever comes first. Idle counts
+    only if at least one ticket passed the gates. Share is idle slot-minutes divided by sampled
+    live slot-minutes. Per runner, time not represented in the samples is unknown. The report
     labels the claims-and-ready-queue fallback while refusal counters are unavailable.
   - **Verdict** fails on any intervention, inversion, course deviation, stale ticket, unmeasured
-    order, a day without capacity samples, or a runner above the idle threshold. The configurable
+    order or staleness, incomplete capacity coverage (no runner observed, or a sampled runner
+    with unknown time in the window), or a runner above the idle threshold. The configurable
     thresholds default to 5 percent idle and 24 hours stale. Text output ends with `PASS` or
     `FAIL` with the failing measures; JSON carries `verdict` and `failing` in the baton.soak/v1 format.
 

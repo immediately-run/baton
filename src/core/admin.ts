@@ -594,6 +594,12 @@ export class Admin {
     }
     return this.c.store.transaction(() => {
       const now = this.c.now();
+      const affected = this.rows<{ repository_id: string }>(`
+        SELECT repository_id FROM runner_grants WHERE credential_id = ? AND revoked_at IS NULL
+        UNION SELECT repository_id FROM sync_keys WHERE fingerprint = ? AND revoked_at IS NULL
+        UNION SELECT repository_id FROM repository_owners WHERE fingerprint = ? AND removed_at IS NULL
+        UNION SELECT repository_id FROM couriers WHERE credential_id = ? ORDER BY repository_id`,
+      fingerprint, fingerprint, fingerprint, fingerprint).map((r) => r.repository_id);
       // `revoked_by` keeps an administrator's revoke through a later CREDENTIALS/TOKEN_HASHES edit (round 2, 2-A-2).
       this.exec('UPDATE credentials SET revoked_at = ?, revoked_by = ? WHERE id = ? AND revoked_at IS NULL', now, actor, fingerprint);
       let changed = this.changed();
@@ -612,7 +618,7 @@ export class Admin {
       if (!changed && !this.rows('SELECT 1 FROM credentials WHERE id = ? UNION SELECT 1 FROM sync_keys WHERE fingerprint = ? UNION SELECT 1 FROM repository_owners WHERE fingerprint = ?', fingerprint, fingerprint, fingerprint).length) {
         throw new BatonError('not-found', 'no key with that fingerprint');
       }
-      this.event(actor, { act: 'key-revoked', key: fingerprint }, null);
+      this.event(actor, { act: 'key-revoked', key: fingerprint, affected_repositories: affected }, null);
       this.c.dependencyVisibilityChanged();
       this.c.fleetChanged();
       return { ok: true };

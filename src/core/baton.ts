@@ -485,9 +485,10 @@ export class BatonCore {
     // Sampling uses the committed scheduling version, so an unchanged board can reuse its gates.
     const at = this.now();
     if (at < this.soakSampledAt || at - this.soakSampledAt >= ALARM_EVERY_MS) {
-      const samples = this.claims.soakCapacity(at, live);
-      this.store.transaction(() => this.soak.record(at, ALARM_EVERY_MS, samples));
-      if (samples.length) this.soakSampledAt = at;
+      const version = this.store.schedulingVersion();
+      const samples = this.claims.soakCapacity(at, live, version);
+      this.store.transaction(() => this.soak.record(at, ALARM_EVERY_MS, samples, version));
+      this.soakSampledAt = at;
     }
     await this.armBy(lapse);
     const trailing = this.syncTrailingQueued ? this.webhooks.nextTrailing() : null;

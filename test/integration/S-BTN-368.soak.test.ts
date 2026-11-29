@@ -1,18 +1,22 @@
 import { beforeEach, expect, it } from 'vitest';
 import { answerPlan } from '../../cli/baton.mjs';
 import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
-import { advance, claimItem, course, cutover, endClaim, Git, keyCall, placed, register, rows, setAdminKeys, setClock, tick } from '../helpers';
-import { makeKey, type TestKey } from '../lib/sshKeys';
+import { advance, claimItem, course, cutover, endClaim, Git, keyCall, placed, recommended, register, rows, setAdminKeys, setClock, setHumanKeys, syncToken, tick, withCore } from '../helpers';
+import { claimAndStart, grantedRunner } from '../lib/runnerFleet';
+import { makeKey, sshsig, type TestKey } from '../lib/sshKeys';
 
 const T0 = Date.parse('2026-11-23T21:57:00Z');
 const MIN = 60_000;
+const DAY = 1440 * MIN;
 const endpoint = '/v1/repositories/docs/report/soak';
+const window = (from: number, to: number) => `from=${new Date(from).toISOString()}&to=${new Date(to).toISOString()}`;
+let admin: TestKey;
 let owner: TestKey;
 let git: Git;
 
 beforeEach(async () => {
   await setClock(T0 - MIN);
-  const admin = await makeKey('ssh-ed25519', 'admin');
+  admin = await makeKey('ssh-ed25519', 'admin');
   owner = await makeKey('ssh-ed25519', 'owner');
   await setAdminKeys(admin);
   expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
@@ -20,6 +24,14 @@ beforeEach(async () => {
   await setClock(T0);
   await cutover();
 });
+
+async function ops() {
+  const key = await makeKey('ssh-ed25519', 'ops-owner');
+  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'ops', github: 'immediately-run/ops', default_branch: 'main',
+    sync_workflow: '.github/workflows/baton-sync.yml', owner_keys: [key.publicKey] })).status).toBe(200);
+  await cutover(1, 'ops');
+  return key;
+}
 
 it('S-BTN-368 measures idle slot-minutes and refusal codes with one of 77 ready tickets claimable', async () => {
   git.add('T-1', { rank: 1 });
@@ -63,6 +75,61 @@ it('S-BTN-368 distinguishes an owner resolve, a course answer and an outside clo
   expect(json.total.course.deviations).toEqual([{ ticket_id: 'docs:B', at: T0 + MIN, code: 'closed-outside-course' }]);
 });
 
+it('S-BTN-368 fails sparse capacity coverage even with samples on every day', async () => {
+  const start = Math.ceil(T0 / DAY) * DAY;
+  const sample = (at: number) => withCore((core) => core.store.transaction(() => core.soak.record(at, MIN, [
+    { repository: 'docs', runner_id: 1, key: null, until: at + MIN, slots: 1, idle_slots: 0, refusals: {} },
+  ])));
+  for (let i = 0; i < 3; i++) {
+    await setClock(start + i * DAY);
+    await sample(start + i * DAY);
+  }
+  await setClock(start + 3 * DAY);
+  const { json } = await keyCall(owner, `${endpoint}?${window(start, start + 3 * DAY)}`);
+  expect(json.verdict).toBe('FAIL');
+  expect(json.failing).toContain('capacity-coverage');
+  expect(json.days.map((d: { capacity: unknown[] }) => d.capacity)).toMatchObject(Array.from({ length: 3 }, () => [{ live_minutes: 1, unknown_minutes: 1439 }]));
+  expect(json.total.capacity).toMatchObject([{ live_minutes: 3, unknown_minutes: 4317, idle_share: 0 }]);
+});
+
+it('S-BTN-368 tolerates small alarm jitter without double-counting overlapping samples', async () => {
+  await register();
+  for (const offset of [0, MIN + 2000, 2 * MIN + 4000]) {
+    await setClock(T0 + offset);
+    await tick();
+  }
+  await setClock(T0 + 3 * MIN);
+  const { json } = await keyCall(owner, `${endpoint}?${window(T0, T0 + 3 * MIN)}`);
+  expect(json.total.capacity).toMatchObject([{ live_minutes: 3, unknown_minutes: 0 }]);
+  expect(json.verdict).toBe('PASS');
+});
+
+it('S-BTN-368 counts floor edits, resyncs, and only key revocations that affect this repository', async () => {
+  const opsOwner = await ops();
+  const both = await grantedRunner('both', 'both-host', [{ repository: 'docs', owner }, { repository: 'ops', owner: opsOwner }]);
+  const other = await grantedRunner('other', 'other-host', [{ repository: 'ops', owner: opsOwner }],
+    { courses: [{ repository: 'ops', course: 'roadmap-pr', version: 3 }] });
+  await setHumanKeys(owner);
+  const human = await makeKey('ssh-ed25519', 'floor-approver');
+  const signature = await sshsig(owner, new TextEncoder().encode(human.publicKey.trim()), 'baton-human-keys@1');
+  expect((await keyCall(owner, '/v1/human-keys', { public_key: human.publicKey, signature: btoa(String.fromCharCode(...signature)) })).status).toBe(200);
+  expect((await keyCall(owner, '/v1/owner/docs/owners', { public_key: human.publicKey })).status).toBe(200);
+  expect((await keyCall(owner, '/v1/owner/docs/policy', { base_version: 1, preset: 'protected' }, 'PUT')).status).toBe(200);
+  await setClock(T0 + MIN);
+  const floors = '/v1/owner/docs/policy/floors';
+  expect((await keyCall(human, floors, { name: 'guard', guarantees: ['no-runner-lands'] })).status).toBe(200);
+  expect((await keyCall(human, floors, { name: 'guard', remove: true, confirm: true })).status).toBe(200);
+  expect((await keyCall(opsOwner, '/v1/owner/ops/resync', { repository: 'ops' })).status).toBe(200);
+  for (const w of [both, other]) {
+    expect((await keyCall(admin, `/v1/admin/keys/${encodeURIComponent(w.key.fingerprint)}/revoke`, { confirm: true })).status).toBe(200);
+  }
+  await setClock(T0 + 2 * MIN);
+  const read = async (key: TestKey, repo: string) => (await keyCall(key, `/v1/repositories/${repo}/report/soak?${window(T0 + MIN, T0 + 2 * MIN)}`)).json.total.interventions;
+  const act = (name: string, key: TestKey) => ({ act: name, at: T0 + MIN, key: key.fingerprint, ticket_id: null });
+  expect(await read(owner, 'docs')).toEqual([act('floor-added', human), act('floor-removed', human), act('key-revoked', admin)]);
+  expect(await read(opsOwner, 'ops')).toEqual([act('resync', opsOwner), act('key-revoked', admin), act('key-revoked', admin)]);
+});
+
 it('S-BTN-368 keeps claim-time positions and exempts recorded advice overrides', async () => {
   git.add('A', { rank: 1 }).add('B', { rank: 2 }).add('C', { rank: 3, expedite: true })
     .add('D', { rank: 4, expedite: true }).add('E', { rank: 5, expedite: true });
@@ -82,6 +149,23 @@ it('S-BTN-368 keeps claim-time positions and exempts recorded advice overrides',
   ] });
 });
 
+it('S-BTN-368 takes the merged default order without disclosing another repository’s skipped ticket', async () => {
+  const opsOwner = await ops();
+  const token = await syncToken({ repository: 'immediately-run/ops', job_workflow_ref: 'immediately-run/ops/.github/workflows/baton-sync.yml@refs/heads/main' });
+  expect((await new Git(token).add('O-1', { expedite: true }).post()).status).toBe(200);
+  expect((await git.add('A').post()).status).toBe(200);
+  const w = await grantedRunner('merged', 'merged-host', [{ repository: 'docs', owner }, { repository: 'ops', owner: opsOwner }],
+    { courses: ['docs', 'ops'].map((repository) => ({ repository, course: 'roadmap-pr', version: 3 })) });
+  expect(await recommended(w.id)).toEqual(['ops:O-1', 'docs:A']);
+  await claimAndStart(w, 'docs:A', 'implement');
+  await setClock(T0 + MIN);
+  const { json } = await keyCall(owner, `${endpoint}?${window(T0, T0 + MIN)}`);
+  expect(json.total.order).toMatchObject({ inversions: 1, unmeasured: 0, claims: [
+    { ticket_id: 'docs:A', position: 2, skipped: [], skipped_outside: 1, overridden: false, inversion: true },
+  ] });
+  expect(JSON.stringify(json)).not.toContain('ops:O-1');
+});
+
 it('S-BTN-368 reports repeated ends without a changed head and stale tickets, except prerequisites', async () => {
   git.add('A').add('B', { blocked_by: ['A'] });
   expect((await git.post()).status).toBe(200);
@@ -95,8 +179,54 @@ it('S-BTN-368 reports repeated ends without a changed head and stale tickets, ex
     expect((await git.refresh()).status).toBe(200);
   }
   await setClock(T0 + 2 * MIN);
+  await tick();
+  await setClock(T0 + 3 * MIN);
   const { json } = await keyCall(owner, `${endpoint}?from=${new Date(T0).toISOString()}&max-stale-hours=0`);
   expect(json.total.course.deviations).toContainEqual({ ticket_id: 'docs:A', at: T0 + MIN, leg: 'implement', code: 'loop' });
   expect(json.total.course.stale).toMatchObject([{ ticket_id: 'docs:A', code: 'stale' }]);
   expect(await rows('SELECT 1 FROM ticket_blocks WHERE ticket_id = ? AND kind = ?', 'docs:B', 'ticket')).toHaveLength(1);
+});
+
+it('S-BTN-368 detects two same-head completions without end pointers', async () => {
+  const path: [string, string][] = [['implement', 'pr-open']];
+  git.add('A', {}, placed('pr-open', path, [['review', 'ready']]));
+  expect((await git.post()).status).toBe(200);
+  const w = await register();
+  for (const [i, leg] of ['review', 'fix', 'review'].entries()) {
+    await setClock(T0 + i * MIN);
+    const c = await claimItem('vm-a', w.secret, { ticket_id: 'docs:A' });
+    expect(c.status, JSON.stringify(c.json)).toBe(200);
+    expect((await advance('vm-a', w.secret, c.json.claim_id, { leg })).status).toBe(200);
+    const reached = leg === 'review' ? 'reviewed' : 'fixed';
+    const next = leg === 'review' ? 'fix' : 'review';
+    const end = await endClaim('vm-a', w.secret, c.json.claim_id, { end_reason: `suspended:${reached}`, reached, next });
+    expect(end.status, JSON.stringify(end.json)).toBe(200);
+    path.push([leg, reached]);
+    git.place('A', placed(reached, path, [[next, 'ready']]));
+    expect((await git.refresh()).status).toBe(200);
+  }
+  expect(await rows('SELECT ended_at_sha FROM claims WHERE ticket_id = ? ORDER BY id', 'docs:A')).toEqual(Array.from({ length: 3 }, () => ({ ended_at_sha: '' })));
+  await setClock(T0 + 3 * MIN);
+  const { json } = await keyCall(owner, `${endpoint}?${window(T0, T0 + 3 * MIN)}`);
+  expect(json.total.course.deviations).toContainEqual({ ticket_id: 'docs:A', at: T0 + 2 * MIN, leg: 'review', code: 'loop' });
+});
+
+it('S-BTN-368 reports staleness in its UTC bucket and a later closure cannot erase it', async () => {
+  expect((await git.add('A').post()).status).toBe(200);
+  const midnight = Math.ceil(T0 / DAY) * DAY;
+  await setClock(midnight - MIN);
+  await tick();
+  const end = midnight + 2 * MIN;
+  await setClock(end);
+  const path = `${endpoint}?${window(T0, end)}&max-stale-hours=1`;
+  const { json } = await keyCall(owner, path);
+  expect(json.days.map((d: { course: unknown }) => d.course)).toMatchObject([
+    { stale_measured: true, stale: [{ ticket_id: 'docs:A', at: midnight - 1, code: 'stale' }] },
+    { stale_measured: false, stale: [] },
+  ]);
+  expect(json.failing).toContain('stale-coverage');
+  await setClock(end + MIN);
+  expect((await git.close('A', 'withdrawn').post()).status).toBe(200);
+  await tick();
+  expect((await keyCall(owner, path)).json).toEqual(json);
 });

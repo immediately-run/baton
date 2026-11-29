@@ -8,7 +8,8 @@ const measures: Record<string, string> = {
   interventions: 'operator or hand interventions', order: 'higher-ranked work skipped',
   'order-coverage': 'order not recorded for all claims', course: 'course deviations',
   stale: 'tickets without a recent arrival', capacity: 'idle capacity above the limit',
-  'capacity-coverage': 'at least one day has no live runner capacity sample',
+  'capacity-coverage': 'the window has time without live runner capacity observations',
+  'stale-coverage': 'at least one day ended without a recent ticket position observation',
 };
 const instant = (at: number) => new Date(at).toISOString();
 
@@ -48,20 +49,21 @@ function SoakRead({ base }: { base: string }) {
         <div className="table-wrap"><table className="table" aria-label="Soak measures by UTC day">
           <thead><tr><th>UTC day</th><th>Interventions</th><th>Inversions</th><th>Course deviations</th><th>Stale</th></tr></thead>
           <tbody>{[...report.days, { date: 'Total', ...report.total }].map((r) => <tr key={r.date}>
-            <th scope="row">{r.date}</th><td>{r.interventions.length}</td><td>{r.order.inversions}</td><td>{r.course.deviations.length}</td><td>{r.course.stale.length}</td>
+            <th scope="row">{r.date}</th><td>{r.interventions.length}</td><td>{r.order.inversions}</td><td>{r.course.deviations.length}</td><td>{r.course.stale.length}{!r.course.stale_measured && ' (incomplete observations)'}</td>
           </tr>)}</tbody>
         </table></div>
         <h3>Capacity by runner</h3>
         {[{ date: 'Total', ...report.total }, ...report.days].map((r) => <p key={r.date}>
           <strong>{r.date}</strong>{r.capacity.length ? r.capacity.map((c) => <span key={c.runner_id}>
             {' | '}Runner {c.runner_id}: {c.idle_slot_minutes.toFixed(2)} idle slot-minutes ({(c.idle_share * 100).toFixed(2)}%).{' '}
+            {c.live_minutes.toFixed(2)} observed, {c.unknown_minutes.toFixed(2)} unknown minutes.{' '}
             {Object.entries(c.refusals).map(([code, count]) => `${code}: ${count}`).join(', ')}
           </span>) : ' — No live runner sampled.'}
         </p>)}
         <details><summary>Interventions, claim order and course history</summary>
           <ul>
             {report.total.interventions.map((r, i) => <li key={`intervention-${i}`}>{instant(r.at)}: {r.act} — {r.key ?? 'key not recorded'} {r.ticket_id}</li>)}
-            {report.total.order.claims.map((r, i) => <li key={`order-${i}`}>{instant(r.at)}: {r.ticket_id} — {r.position == null ? 'not in recorded offer order' : `position ${r.position}`}{r.overridden ? ' (advice overridden)' : ''}{r.skipped.length ? `; skipped ${r.skipped.join(', ')}` : ''}</li>)}
+            {report.total.order.claims.map((r, i) => <li key={`order-${i}`}>{instant(r.at)}: {r.ticket_id} — {r.position == null ? 'not in recorded offer order' : `position ${r.position}`}{r.overridden ? ' (advice overridden)' : ''}{r.skipped.length ? `; skipped ${r.skipped.join(', ')}` : ''}{r.skipped_outside ? `; ${r.skipped_outside} skipped outside this repository` : ''}</li>)}
             {[...report.total.course.deviations, ...report.total.course.stale].map((r, i) => <li key={`course-${i}`}>{instant(r.at)}: {r.ticket_id} — {r.code} {r.leg}</li>)}
           </ul>
         </details>

@@ -2,9 +2,11 @@
 import type { Store } from './ports';
 import { graphOf, resolveLeg, type Graph } from './graph';
 import { BatonError } from './http';
+import { schedulingVersion } from './stateVersion';
 
 const DAY = 86_400_000;
 const KEEP = 30 * DAY;
+const SAMPLE_JITTER = 5_000;
 export const SOAK_CAPACITY_SOURCE = 'Alarm samples of claims and the ready queue; historical refusal counters are not available (B-361).';
 
 export interface CapacitySample {
@@ -51,21 +53,23 @@ export function soakWindow(query: URLSearchParams, now: number): Window {
 
 type Intervention = { ticket_id: string | null; at: number; act: string; key: string | null };
 type CourseIssue = { ticket_id: string; at: number; code: string; leg?: string };
-type OrderRow = { ticket_id: string; at: number; position: number | null; skipped: string[]; overridden: boolean; inversion: boolean; measured: boolean };
+type OrderRow = { ticket_id: string; at: number; position: number | null; skipped: string[]; skipped_outside: number; overridden: boolean; inversion: boolean; measured: boolean };
 type Sample = Omit<CapacitySample, 'repository' | 'refusals'> & { at: number; refusals_json: string };
+type Arrival = { ticket_id: string; arrived: number };
 
 const GOVERNANCE = new Set(['resolve', 'resolve-all', 'settings', 'instance-settings', 'policy-changed',
   'grant', 'grant-revoked', 'owner-added', 'owner-removed', 'courier-added', 'courier-revoked',
-  'key-revoked', 'bar-set', 'bar-lifted', 'repository-changed']);
+  'key-revoked', 'bar-set', 'bar-lifted', 'repository-changed', 'floor-added', 'floor-removed', 'resync']);
 
 function summarizeCapacity(samples: Sample[], from: number, to: number) {
-  const runners = new Map<number, { runner_id: number; key: string | null; live_minutes: number; slot_minutes: number; idle_slot_minutes: number; refusals: Record<string, number> }>();
+  const runners = new Map<number, { runner_id: number; key: string | null; observed: number; slot_minutes: number; idle_slot_minutes: number; refusals: Record<string, number> }>();
   for (const s of samples) {
-    const minutes = (Math.min(s.until, to) - Math.max(s.at, from)) / 60_000;
-    if (minutes <= 0) continue;
-    const r = runners.get(s.runner_id) ?? { runner_id: s.runner_id, key: s.key, live_minutes: 0, slot_minutes: 0, idle_slot_minutes: 0, refusals: {} };
+    const ms = Math.min(s.until, to) - Math.max(s.at, from);
+    if (ms <= 0) continue;
+    const minutes = ms / 60_000;
+    const r = runners.get(s.runner_id) ?? { runner_id: s.runner_id, key: s.key, observed: 0, slot_minutes: 0, idle_slot_minutes: 0, refusals: {} };
     runners.set(s.runner_id, r);
-    r.live_minutes += minutes;
+    r.observed += ms;
     r.slot_minutes += s.slots * minutes;
     r.idle_slot_minutes += s.idle_slots * minutes;
     for (const [code, count] of Object.entries(JSON.parse(s.refusals_json) as Record<string, number>)) {
@@ -73,11 +77,13 @@ function summarizeCapacity(samples: Sample[], from: number, to: number) {
     }
   }
   return [...runners.values()].sort((a, b) => a.runner_id - b.runner_id)
-    .map((r) => ({ ...r, idle_share: r.idle_slot_minutes / r.slot_minutes }));
+    .map(({ observed, ...r }) => ({ ...r, live_minutes: observed / 60_000,
+      unknown_minutes: (to - from - observed) / 60_000, idle_share: r.idle_slot_minutes / r.slot_minutes }));
 }
 
 export class Soak {
   private prunedDay = -Infinity;
+  private positionsMemo: { version: number; snapshots: Map<string, string> } | null = null;
 
   constructor(private readonly store: Store, private readonly stations: { graph(repository: string, course: string): Graph | null }) {}
 
@@ -85,28 +91,89 @@ export class Soak {
     return this.store.exec<T>(sql, ...args).toArray();
   }
 
-  record(at: number, interval: number, samples: CapacitySample[]) {
+  record(at: number, interval: number, samples: CapacitySample[], version = schedulingVersion(this.store)) {
+    const until = at + interval + SAMPLE_JITTER;
     const day = Math.floor(at / DAY);
     if (this.prunedDay !== day) {
-      this.store.exec('DELETE FROM soak_capacity WHERE at < ?', day * DAY - KEEP - interval);
+      this.store.exec('DELETE FROM soak_capacity WHERE at < ?', day * DAY - KEEP - interval - SAMPLE_JITTER);
+      const cutoff = day * DAY - KEEP - interval - SAMPLE_JITTER;
+      this.store.exec('DELETE FROM soak_position_observations WHERE at < ?', cutoff);
+      this.store.exec(`DELETE FROM soak_positions WHERE at < ? AND EXISTS (
+        SELECT 1 FROM soak_positions newer WHERE newer.repository_id = soak_positions.repository_id AND newer.at > soak_positions.at AND newer.at <= ?
+      )`, cutoff, cutoff);
       this.prunedDay = day;
     }
     for (const s of samples) {
       this.store.exec(`INSERT INTO soak_capacity VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT (repository_id, at, runner_id) DO NOTHING`,
-        s.repository, at, s.runner_id, s.key, Math.min(at + interval, s.until), s.slots, s.idle_slots, JSON.stringify(s.refusals));
+        s.repository, at, s.runner_id, s.key, Math.min(until, s.until), s.slots, s.idle_slots, JSON.stringify(s.refusals));
     }
+    this.recordPositions(at, until, version);
+  }
+
+  private recordPositions(at: number, until: number, version: number) {
+    const memo = this.positionsMemo;
+    if (!version || memo?.version !== version) {
+      const snapshots = this.positionSnapshots();
+      const previous = memo?.snapshots ?? new Map(this.rows<{ repository_id: string; arrivals_json: string }>(`
+        SELECT p.repository_id, p.arrivals_json FROM repositories r JOIN soak_positions p ON p.repository_id = r.id
+          AND p.at = (SELECT max(at) FROM soak_positions WHERE repository_id = r.id AND at < ?)
+        WHERE p.arrivals_json IS NOT NULL`, at).map((r) => [r.repository_id, r.arrivals_json]));
+      for (const [repo, snapshot] of snapshots) {
+        if (previous.get(repo) !== snapshot) this.store.exec(`INSERT INTO soak_positions VALUES (?, ?, ?) ON CONFLICT (repository_id, at) DO NOTHING`, repo, at, snapshot);
+      }
+      for (const repo of previous.keys()) {
+        if (!snapshots.has(repo)) this.store.exec(`INSERT INTO soak_positions VALUES (?, ?, NULL) ON CONFLICT (repository_id, at) DO NOTHING`, repo, at);
+      }
+      this.positionsMemo = { version, snapshots };
+    }
+    this.store.exec('INSERT INTO soak_position_observations VALUES (?, ?)', at, until);
+  }
+
+  private positionSnapshots() {
+    const arrivals = new Map(this.rows<{ id: string }>('SELECT id FROM repositories WHERE retired_at IS NULL AND cutover_at IS NOT NULL')
+      .map(({ id }) => [id, [] as Arrival[]]));
+    const graphs = new Map<string, Graph | null>();
+    for (const r of this.rows<Arrival & { repository_id: string; course_id: string; station: string; next_leg: string | null }>(`
+      SELECT t.id AS ticket_id, t.repository_id, t.course_id, s.station, s.next_leg, s.changed_at AS arrived
+      FROM tickets t CROSS JOIN ticket_stations s ON s.ticket_id = t.id
+      WHERE s.changed_at > 0
+        AND NOT EXISTS (SELECT 1 FROM closed_tickets c WHERE c.ticket_id = t.id)
+        AND NOT EXISTS (SELECT 1 FROM ticket_blocks b WHERE b.ticket_id = t.id AND b.kind = 'ticket' AND (b.leg = '' OR b.leg = s.next_leg))
+      ORDER BY t.id`)) {
+      const group = arrivals.get(r.repository_id);
+      if (!group) continue;
+      const key = `${r.repository_id}:${r.course_id}`;
+      if (!graphs.has(key)) graphs.set(key, this.stations.graph(r.repository_id, r.course_id));
+      const g = graphs.get(key);
+      if (!g || g.ends.has(r.station) || (r.next_leg && g.legs.get(r.next_leg)?.person)) continue;
+      group.push({ ticket_id: r.ticket_id, arrived: r.arrived });
+    }
+    return new Map([...arrivals].map(([repo, group]) => [repo, JSON.stringify(group)]));
+  }
+
+  private staleAt(repo: string, end: number, maxHours: number): CourseIssue[] | null {
+    const observation = this.rows<{ at: number; until: number }>(`
+      SELECT at, until FROM soak_position_observations WHERE at < ? ORDER BY at DESC LIMIT 1`, end)[0];
+    if (!observation || observation.until < end) return null;
+    const snapshot = this.rows<{ arrivals_json: string | null }>(`
+      SELECT arrivals_json FROM soak_positions WHERE repository_id = ? AND at <= ? ORDER BY at DESC LIMIT 1`, repo, observation.at)[0];
+    if (snapshot?.arrivals_json == null) return null;
+    return (JSON.parse(snapshot.arrivals_json) as Arrival[]).filter((r) => r.arrived < end - maxHours * 3_600_000)
+      .map((r) => ({ ticket_id: r.ticket_id, at: end - 1, code: 'stale' }));
   }
 
   private interventions(repo: string, from: number, to: number): Intervention[] {
     const rows = this.rows<{ ticket_id: string | null; at: number; kind: string; actor: string; act: string | null;
-      hold: number | null; expedite: number | null; unconfirmed: string | null; repository_id: string | null }>(`
-      SELECT ticket_id, at, kind, actor, repository_id, json_extract(detail_json, '$.act') AS act,
+      hold: number | null; expedite: number | null; unconfirmed: string | null }>(`
+      SELECT ticket_id, at, kind, actor, json_extract(detail_json, '$.act') AS act,
         json_extract(detail_json, '$.hold') AS hold, json_extract(detail_json, '$.expedite') AS expedite,
         json_extract(detail_json, '$.unconfirmed.end_reason') AS unconfirmed
-      FROM events WHERE at >= ? AND at < ? AND (repository_id = ? OR repository_id IS NULL)
+      FROM events WHERE at >= ? AND at < ? AND (repository_id = ? OR (repository_id IS NULL AND (
+        json_extract(detail_json, '$.act') = 'instance-settings' OR (json_extract(detail_json, '$.act') = 'key-revoked'
+          AND EXISTS (SELECT 1 FROM json_each(detail_json, '$.affected_repositories') WHERE value = ?)))))
         AND kind IN ('admin','override','reaped','fence-cleared','confirmed','released','scope-resolved')
-      ORDER BY at, seq`, from, to, repo);
+      ORDER BY at, seq`, from, to, repo, repo);
     return rows.flatMap((r) => {
       const key = /^(?:owner|admin|human):(SHA256:.+)$/.exec(r.actor)?.[1];
       if (!key) return [];
@@ -115,12 +182,12 @@ export class Soak {
         : r.kind === 'reaped' ? 'force-reap'
         : r.kind === 'released' ? (r.unconfirmed != null ? 'release-completion' : null)
         : r.kind;
-      if (!act || (r.repository_id == null && act !== 'instance-settings')) return [];
+      if (!act) return [];
       return [{ ticket_id: r.ticket_id, at: r.at, act, key }];
     });
   }
 
-  private course(repo: string, { from, to, max_stale_hours }: Window) {
+  private course(repo: string, { from, to }: Window) {
     const issues: CourseIssue[] = [];
     const hand: Intervention[] = [];
     for (const r of this.rows<{ ticket_id: string; at: number; kind: string; leg: string | null }>(`
@@ -165,22 +232,9 @@ export class Soak {
     ) SELECT a.ticket_id, a.leg, a.at, 'loop' AS code FROM ended a JOIN ended b
       ON a.ticket_id = b.ticket_id AND a.course_id = b.course_id AND a.leg = b.leg
       WHERE a.nth = 1 AND b.nth = 2 AND a.at >= ? AND a.outcome = b.outcome
-        AND COALESCE(a.head_sha,a.snapshot_sha) = COALESCE(b.ended_at_sha,b.head_sha,b.snapshot_sha)
+        AND COALESCE(NULLIF(a.head_sha,''),NULLIF(a.snapshot_sha,'')) = COALESCE(NULLIF(b.ended_at_sha,''),NULLIF(b.head_sha,''),NULLIF(b.snapshot_sha,''))
       ORDER BY a.at,a.ticket_id,a.leg`, `${repo}:`, `${repo};`, to, from));
 
-    // The live projection can verify waiting-person and declared prerequisites for positions
-    // that still stand; do not guess those exceptions for superseded positions.
-    for (const r of this.rows<{ ticket_id: string; course_id: string; station: string; next_leg: string | null; arrived: number }>(`
-      SELECT t.id AS ticket_id, t.course_id, s.station, s.next_leg, s.changed_at AS arrived
-      FROM tickets t JOIN ticket_stations s ON s.ticket_id = t.id
-      WHERE t.repository_id = ? AND s.changed_at > 0 AND s.changed_at < ?
-        AND NOT EXISTS (SELECT 1 FROM closed_tickets c WHERE c.ticket_id = t.id)
-        AND NOT EXISTS (SELECT 1 FROM ticket_blocks b WHERE b.ticket_id = t.id AND b.kind = 'ticket' AND (b.leg = '' OR b.leg = s.next_leg))
-      ORDER BY t.id`, repo, to - max_stale_hours * 3_600_000)) {
-      const g = this.stations.graph(repo, r.course_id);
-      if (!g || g.ends.has(r.station) || (r.next_leg && g.legs.get(r.next_leg)?.person)) continue;
-      issues.push({ ticket_id: r.ticket_id, at: to - 1, code: 'stale' });
-    }
     return { issues, hand };
   }
 
@@ -195,8 +249,10 @@ export class Soak {
       LEFT JOIN soak_claim_order o ON o.claim_id = c.id
       WHERE c.ticket_id >= ? AND c.ticket_id < ? AND c.claimed_at >= ? AND c.claimed_at < ? AND c.start_path = '[]'
       ORDER BY c.claimed_at,c.id`, `${repository}:`, `${repository};`, from, to).map(({ skipped_json, overridden, ...r }) => {
-      const skipped = JSON.parse(skipped_json ?? '[]') as string[];
-      return { ...r, skipped, overridden: !!overridden, measured: skipped_json != null, inversion: !overridden && skipped.length > 0 };
+      const prefix = JSON.parse(skipped_json ?? '[]') as (string | null)[];
+      const skipped = prefix.filter((id): id is string => id !== null);
+      return { ...r, skipped, skipped_outside: prefix.length - skipped.length, overridden: !!overridden,
+        measured: skipped_json != null, inversion: !overridden && prefix.length > 0 };
     });
     const samples = this.rows<Sample>(`WITH samples AS (
       SELECT *, LEAD(at) OVER (PARTITION BY runner_id ORDER BY at) AS next_at
@@ -206,9 +262,9 @@ export class Soak {
     const bucket = (start: number, end: number) => {
       const inside = ({ at }: { at: number }) => start <= at && at < end;
       const claims = order.filter(inside);
-      const course = issues.filter(inside);
+      const stale = this.staleAt(repository, end, window.max_stale_hours);
       return { interventions: interventions.filter(inside), order: { claims, inversions: claims.filter((r) => r.inversion).length,
-        unmeasured: claims.filter((r) => !r.measured).length }, course: { deviations: course.filter((r) => r.code !== 'stale'), stale: course.filter((r) => r.code === 'stale') },
+        unmeasured: claims.filter((r) => !r.measured).length }, course: { deviations: issues.filter(inside), stale: stale ?? [], stale_measured: stale !== null },
         capacity: summarizeCapacity(samples, start, end) };
     };
     const total = bucket(from, to);
@@ -216,14 +272,20 @@ export class Soak {
     for (let day = Math.floor(from / DAY) * DAY; day < to; day += DAY) {
       days.push({ date: new Date(day).toISOString().slice(0, 10), ...bucket(Math.max(day, from), Math.min(day + DAY, to)) });
     }
+    // Total staleness lists each ticket once, at its first stale bucket in the window.
+    const stale = new Map<string, CourseIssue>();
+    for (const day of days) for (const issue of day.course.stale) if (!stale.has(issue.ticket_id)) stale.set(issue.ticket_id, issue);
+    total.course.stale = [...stale.values()];
+    total.course.stale_measured = days.every((day) => day.course.stale_measured);
     const failing = [
       ...(total.interventions.length ? ['interventions'] : []),
       ...(total.order.inversions ? ['order'] : []),
       ...(total.order.unmeasured ? ['order-coverage'] : []),
       ...(total.course.deviations.length ? ['course'] : []),
       ...(total.course.stale.length ? ['stale'] : []),
+      ...(!total.course.stale_measured ? ['stale-coverage'] : []),
       ...(total.capacity.some((r) => r.idle_share > max_idle_share) ? ['capacity'] : []),
-      ...(days.some((day) => !day.capacity.length) ? ['capacity-coverage'] : []),
+      ...(!total.capacity.length || total.capacity.some((r) => r.unknown_minutes > 0) ? ['capacity-coverage'] : []),
     ];
     return { schema: 'baton.soak/v1', repository, ...window, capacity_source: SOAK_CAPACITY_SOURCE, total, days,
       verdict: failing.length ? 'FAIL' as const : 'PASS' as const, failing };

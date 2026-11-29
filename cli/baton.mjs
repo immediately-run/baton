@@ -1167,6 +1167,19 @@ async function homesContext(flag, explicitUrl = null) {
  *  caller (the CLI prints `baton: …` and exits 2). Exported for the tests of that contract. */
 /** @param {string[]} argv @returns {Promise<number>} */
 export async function main(argv) {
+  if ((argv[0] === 'help' && argv[1] === 'report' && argv[2] === 'soak') ||
+      (argv[0] === 'report' && argv[1] === 'soak' && argv.includes('--help'))) {
+    process.stdout.write(`Usage: baton report soak [<repository>] [--from T] [--to T] [--max-idle-share PERCENT] [--max-stale-hours HOURS] [--json]
+Measure interventions, claim order, course deviations and capacity for one repository (defaults to the home in force).
+  --from T                Inclusive ISO 8601 time with offset (default: three days before --to)
+  --to T                  Exclusive ISO 8601 time with offset (default: server time)
+  --max-idle-share PERCENT  Maximum idle capacity percentage (default: 5)
+  --max-stale-hours HOURS   Maximum time without a course arrival (default: 24)
+  --json                  Print the report as versioned JSON
+Example: baton report soak docs --max-idle-share 10 --json
+`);
+    return 0;
+  }
   // B-138: an owner or administrator key signs with the code that reads it, so the CLI that
   // takes one is a pinned release — never a git working tree, whose code a push (a branch a leg
   // checks out) changes. `--dev` is the override for this repository's own development; the
@@ -1449,11 +1462,11 @@ export function printSoak(report, json, write = (line) => process.stdout.write(`
     write(`${report.repository}: ${time(report.from)} to ${time(report.to)}`);
     write(report.capacity_source);
     for (const [label, bucket] of [...report.days.map((day) => [day.date, day]), ['Total', report.total]]) {
-      write(`${label}: ${bucket.interventions.length} intervention(s), ${bucket.order.inversions} inversion(s), ${bucket.course.deviations.length} deviation(s), ${bucket.course.stale.length} stale ticket(s)`);
-      for (const r of bucket.capacity) write(`  runner ${r.runner_id}: ${r.idle_slot_minutes.toFixed(2)} idle slot-minutes (${(100 * r.idle_share).toFixed(2)}%); refusals: ${Object.entries(r.refusals).map(([code, n]) => `${code}=${n}`).join(', ') || 'none'}`);
+      write(`${label}: ${bucket.interventions.length} intervention(s), ${bucket.order.inversions} inversion(s), ${bucket.course.deviations.length} deviation(s), ${bucket.course.stale.length} stale ticket(s)${bucket.course.stale_measured ? '' : ' (incomplete observations)'}`);
+      for (const r of bucket.capacity) write(`  runner ${r.runner_id}: ${r.idle_slot_minutes.toFixed(2)} idle slot-minutes (${(100 * r.idle_share).toFixed(2)}%); ${r.live_minutes.toFixed(2)} observed, ${r.unknown_minutes.toFixed(2)} unknown minutes; refusals: ${Object.entries(r.refusals).map(([code, n]) => `${code}=${n}`).join(', ') || 'none'}`);
     }
     for (const r of report.total.interventions) write(`  ${time(r.at)} ${r.act} ${r.key ?? 'key not recorded'} ${r.ticket_id ?? '-'}`);
-    for (const r of report.total.order.claims) write(`  ${time(r.at)} ${r.ticket_id} position ${r.position ?? '-'}${r.overridden ? ' (advice overridden)' : ''}${r.skipped.length ? `; skipped ${r.skipped.join(', ')}` : ''}`);
+    for (const r of report.total.order.claims) write(`  ${time(r.at)} ${r.ticket_id} position ${r.position ?? '-'}${r.overridden ? ' (advice overridden)' : ''}${r.skipped.length ? `; skipped ${r.skipped.join(', ')}` : ''}${r.skipped_outside ? `; ${r.skipped_outside} skipped outside this repository` : ''}`);
     for (const r of [...report.total.course.deviations, ...report.total.course.stale]) write(`  ${time(r.at)} ${r.ticket_id} ${r.code}${r.leg ? ` ${r.leg}` : ''}`);
     write(`${report.verdict}${report.failing.length ? ` ${report.failing.join(', ')}` : ''}`);
   }

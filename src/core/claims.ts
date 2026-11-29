@@ -1149,18 +1149,17 @@ export class Claims {
   private soakMemo: { version: number; runners: string; until: number; samples: CapacitySample[] } | null = null;
 
   /** Soak's alarm sample uses the real claim gates, not the recommendation's advice filters. */
-  soakCapacity(now: number, live: LiveClaimRunner[]): CapacitySample[] {
+  soakCapacity(now: number, live: LiveClaimRunner[], version: number): CapacitySample[] {
     if (!live.length) return [];
-    const version = schedulingVersion(this.c.store);
     const runners = live.map((r) => r.id).join(',');
     const memo = this.soakMemo;
     if (version && memo?.version === version && memo.runners === runners && now < memo.until) {
       const leases = new Map(live.map((r) => [r.id, r.lease_end]));
       return memo.samples.map((s) => ({ ...s, until: leases.get(s.runner_id)! }));
     }
-    const ready = this.rows<{ id: string; repository_id: string }>(`SELECT t.id, t.repository_id FROM tickets t
-      JOIN ticket_stations s ON s.ticket_id = t.id
-      JOIN ticket_next_legs n ON n.ticket_id = t.id AND n.leg = s.next_leg AND n.state = 'ready'
+    const ready = this.rows<{ id: string; repository_id: string }>(`SELECT t.id, t.repository_id FROM ticket_next_legs n
+      CROSS JOIN ticket_stations s ON s.ticket_id = n.ticket_id AND s.next_leg = n.leg
+      CROSS JOIN tickets t ON t.id = n.ticket_id WHERE n.state = 'ready'
       ORDER BY t.repository_id, t.id`);
     const byRepo = groupBy(ready, 'repository_id');
     const arenas = this.rows<{ id: string }>('SELECT id FROM repositories WHERE retired_at IS NULL AND cutover_at IS NOT NULL ORDER BY id');
@@ -1421,10 +1420,10 @@ export class Claims {
     const savedAdvice = rationale === undefined ? advice : { ...advice, rationale };
     const st = item.station!;
     // Historical order cannot be recovered after the queue or runner's grants change. Record
-    // the pre-claim order's prefix only, and never put other repositories' ids in this record.
+    // the pre-claim merged prefix, retaining only the positions of other repositories' offers.
     const isNew = st.path.length === 0;
     const explicit = !!(b.ticket_id || b.prefer || b.legs);
-    const ordered = isNew && explicit ? this.cached(() => this.recommend(w, Infinity, undefined, true, undefined, item.repository)) : [];
+    const ordered = isNew && explicit ? this.cached(() => this.recommend(w, Infinity, undefined, true)) : [];
     const position = !explicit ? 1 : ordered.findIndex((r) => r.ticket_id === item.id) + 1;
     let id: number;
     try {
@@ -1453,7 +1452,8 @@ export class Claims {
     if (st.next_leg && this.stations.graph(item.repository, item.course)?.legs.get(st.next_leg)?.reconciles) this.c.outsideWork?.capture(item.id, id);
     this.event('claimed', `runner:${runnerId}`, { request_id: b.request_id, station: st.station, leg: st.next_leg }, item.id, id);
     if (isNew) this.exec('INSERT INTO soak_claim_order (claim_id, position, skipped_json, overridden) VALUES (?, ?, ?, ?)',
-      id, position || null, JSON.stringify(ordered.slice(0, position ? position - 1 : undefined).map((r) => r.ticket_id)),
+      id, position || null, JSON.stringify(ordered.slice(0, position ? position - 1 : undefined)
+        .map((r) => repositoryOf(r.ticket_id) === item.repository ? r.ticket_id : null)),
       Number(!!advice?.overridden));
     if (b.rationale !== null) this.c.history.record(item.id, { kind: 'claimed', claim_id: id, runner_id: runnerId, leg: st.next_leg, rationale_json: b.rationale });
     // R-BTN-178: the claim's seats, for the leg it is for — the set as rule 4 matched it here,
