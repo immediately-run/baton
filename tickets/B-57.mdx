@@ -72,8 +72,8 @@ are rows a repository can bind (B-58), the outbox can deliver (B-64), and
    - `held_items` goes to the held list. Its retry holds are already on the floor as
      `baton.retries`.
    - Adoptions go to **Running**, with their confirm action (§16.1).
-   - `keys_notice`: B-8 retires `BATON_KEYS`, so nothing is raised. If B-8 has not landed, it
-     goes to **Runners**.
+   - `keys_notice`: ~~B-8~~ [B-410](B-410.mdx) retires `BATON_KEYS`, so nothing is raised. If B-410
+     has not landed, it goes to **Runners**.
    - `pool_unclaimed` and `no_owner_channel` are dropped: the floor already lists every open
      posted decision (B-56), and B-67 deletes the pool.
 3. **The dashboard.** `needs_you` is the debugger's list alone.
@@ -118,3 +118,5 @@ _(filed 2026-10-20 from the ticket plan for the current-state spec, PR #71)_
 _(2026-11-01: the spec restructure's part 1 (B-166, the PR `baton-spec-restructure-p1`): the floor Needs you lists is the open `hitl`, `baton.retries`, `baton.contract` and `baton.stalled` conditions and every queued person leg (R-BTN-163); `baton.head-unfounded` replaces `baton.held-history` and `baton.head-replaced`, and `baton.station-jump`, `baton.machine-loosened`, `baton.foreign-write`, `baton.open-world-stale`, `baton.misdeclared`, `baton.tainted-branch` and `baton.ready-late` are gone.)_
 
 _(2026-11-20: the spec simplification of 2026-11-19 (baton#299; `spec/BATON_SPEC_HISTORY.md`, that date) moved the unbuilt parts of the design this ticket builds out of the section files, with their rule ids, to proposal pages: what joins the debugger's rule is part 3 of [the conditions proposal](../spec/proposals/conditions.md). Each rule keeps its id and a line in its section, which links the page. The pull request that builds this ticket moves the rules it builds back into the section files, and the scenarios and gates it makes pass back into [the verification section](../spec/BATON_SPEC/15-verification.md#sec-15), in the same change. The plan above is unchanged.)_
+
+_(2026-11-29: B-8's retirement of `BATON_KEYS` moved to [B-410](B-410.mdx); item 2's `keys_notice` line now names it.)_
