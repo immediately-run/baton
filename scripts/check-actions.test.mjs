@@ -23,10 +23,10 @@ test('the source inventory preserves duplicate write handlers within and across 
   const source = readFileSync(new URL('../src/core/routes/admin.ts', import.meta.url), 'utf8');
   const branch = "  if (action?.id === 'admin.freeze') {";
   assert.ok(source.includes(branch));
-  const table = [{ id: 'admin.freeze', http: { method: 'POST' } }];
+  const table = ['admin.freeze', 'admin.key.revoke'].map((id) => ({ id, http: { method: 'POST' } }));
   assert.deepEqual(checkDispatchSources(table, [], [source]), []);
   const duplicate = source.replace(branch, `${branch.slice(0, -1)}return freeze();\n${branch}`);
   const expected = ['admin.freeze: multiple handlers'];
   assert.deepEqual(checkDispatchSources(table, [], [duplicate]), expected);
-  assert.deepEqual(checkDispatchSources(table, [], [source, source]), expected);
+  assert.deepEqual(checkDispatchSources(table, [], [source, source]), [...expected, 'admin.key.revoke: multiple handlers']);
 });

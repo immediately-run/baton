@@ -1,11 +1,11 @@
 ---
 title: B-25 review round 7
-description: Shared registry and the disposition of four carried findings.
+description: Administrator key revocation and the disposition of four carried findings.
 ---
 
 [Forge review](https://github.com/immediately-run/baton/pull/382#pullrequestreview-6102792818) on `fba303a0858d26fc57d4847dd34f9648c4288c71`. Verdict: **changes**. No new findings; unsigned pagination was verified fixed.
 
-- [Registry and surface parity](https://github.com/immediately-run/baton/pull/382#discussion_r4663310000): the existing entries now live in `src/shared/actions.mjs`. The core and both inventory checks consume that table. The administrator key revocation route now matches its registered action; S-BTN-255 checks discovery, caller scope and confirmation on both hosts. Full output schemas, remaining REST routes and generated CLI dispatch remain open. The checker does not certify G-BTN-120.
+- [Registry and surface parity](https://github.com/immediately-run/baton/pull/382#discussion_r4663310000): the administrator key revocation route now matches its registered action; S-BTN-255 checks discovery, caller scope and confirmation on both hosts. Moving the registry to `src/shared/actions.mjs` also changes the generated rule citation index, which the fix leg may not edit. The shared move, full output schemas, remaining REST routes and generated CLI dispatch remain open. The checker does not certify G-BTN-120.
 - [MCP](https://github.com/immediately-run/baton/pull/382#discussion_r4663310006): still open. CursorKey is wired, but there is no transport, tool dispatch or delegated-key lifecycle. S-BTN-101 through S-BTN-103 are unverified.
 - [Condition resolution](https://github.com/immediately-run/baton/pull/382#discussion_r4663310014): defer registration to whichever of B-56 and B-25 lands second, as specified by B-25. Neither the legacy decision handler nor retry-batch resolves a condition ID.
 - [Cancellation](https://github.com/immediately-run/baton/pull/382#discussion_r4663310021): do not advertise a cancellation action before B-65 supplies claim supersession and the cancel leg and B-64 supplies withdrawal delivery. Hold and expedite cannot provide those effects.
