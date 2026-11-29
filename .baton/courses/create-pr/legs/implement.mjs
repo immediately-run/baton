@@ -6,7 +6,7 @@ import { basename as basename3, join as join8 } from "node:path";
 import { pathToFileURL } from "node:url";
 
 // src/runner/log.ts
-import { readdirSync as readdirSync2, statSync } from "node:fs";
+import { readFileSync as readFileSyncCpu, readdirSync as readdirSync2, statSync } from "node:fs";
 import { join as join2 } from "node:path";
 
 // src/runner/harness.ts
@@ -273,6 +273,47 @@ function readOnlyVersionSupported(version) {
 }
 
 // src/runner/log.ts
+// B-407: src/runner/log.ts treeCpuMs, applied to this checked-in stub alone (see the commit).
+function treeCpuMs(root, proc = "/proc", ticksPerSecond = 100) {
+  if (root == null) return null;
+  let names;
+  try {
+    names = readdirSync2(proc);
+  } catch {
+    return null;
+  }
+  const children = /* @__PURE__ */ new Map();
+  const cpu = /* @__PURE__ */ new Map();
+  for (const name of names) {
+    if (!/^\d+$/.test(name)) continue;
+    let stat;
+    try {
+      stat = readFileSyncCpu(join2(proc, name, "stat"), "utf8");
+    } catch {
+      continue;
+    }
+    const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+    const pid = Number(name);
+    const ppid = Number(fields[1]);
+    cpu.set(pid, [11, 12, 13, 14].reduce((sum, i) => sum + (Number(fields[i]) || 0), 0));
+    const siblings = children.get(ppid);
+    if (siblings) siblings.push(pid);
+    else children.set(ppid, [pid]);
+  }
+  if (!cpu.has(root)) return null;
+  let ticks = 0;
+  const seen = /* @__PURE__ */ new Set();
+  const queue = [root];
+  while (queue.length > 0) {
+    const pid = queue.pop();
+    if (seen.has(pid)) continue;
+    seen.add(pid);
+    ticks += cpu.get(pid) ?? 0;
+    for (const child of children.get(pid) ?? []) queue.push(child);
+  }
+  return ticks * 1e3 / ticksPerSecond;
+}
+
 function newestWrite(path, depth = 0) {
   let st = null;
   try {
@@ -2095,6 +2136,7 @@ function homeSlug(checkout) {
 var OUTPUT_MAX = 64 * 1024 * 1024;
 var AGENT_IDLE_MS = 9e5;
 var LEG_CEILING_MS = 18e6;
+var CPU_ACTIVE_SHARE = 0.05;
 function defaultBranch(ctx) {
   return ctx.default_branch ?? (process.env.BATON_DEFAULT_BRANCH || void 0);
 }
@@ -2280,6 +2322,8 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
       });
       let so = "", se = "";
       let lastOut = startedAt;
+      let lastCpu = startedAt;
+      let cpuSample = null;
       let watch = void 0;
       child.stdout.on("data", (c) => {
         lastOut = (/* @__PURE__ */ new Date()).getTime();
@@ -2313,10 +2357,18 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
         if (ctx.signal.aborted) onAbort();
         else ctx.signal.addEventListener("abort", onAbort, { once: true });
       }
-      const signals = () => [
+      const processes = (now) => {
+        const used = treeCpuMs(child.pid);
+        if (used == null) return [];
+        if (cpuSample != null && used - cpuSample.used >= CPU_ACTIVE_SHARE * (now - cpuSample.at)) lastCpu = now;
+        cpuSample = { at: now, used };
+        return [["processes", lastCpu]];
+      };
+      const signals = (now) => [
         ["stdout", lastOut],
         ["wrapper-log", newestWrite(wrapperLog)],
-        ...storePaths.length > 0 ? [["harness-store", storePaths.reduce((best, p) => Math.max(best, newestWrite(p)), 0)]] : []
+        ...storePaths.length > 0 ? [["harness-store", storePaths.reduce((best, p) => Math.max(best, newestWrite(p)), 0)]] : [],
+        ...processes(now)
       ];
       const finishWatch = (conclusion3) => {
         if (watch != null) clearInterval(watch);
@@ -2343,7 +2395,7 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
           return;
         }
         if (canInteract) return;
-        const all = signals();
+        const all = signals(now);
         if (all.every(([, at]) => now - at >= AGENT_IDLE_MS)) {
           conclusion2 = { cause: "agent_concluded_idle", idle_ms: AGENT_IDLE_MS, quiet_signals: all.map(([name]) => name) };
           finishWatch(conclusion2);
