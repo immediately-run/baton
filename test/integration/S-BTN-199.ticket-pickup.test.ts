@@ -115,7 +115,7 @@ describe('S-BTN-199 the pickup asks Baton', () => {
     // would end, so `lease_ends_at` is null — and a claim through git is refused by it.
     const legacy = await legacyClaim('docs:T-2');
     expect((await read(reader, '/v1/repositories/docs/board')).json.holders).toEqual([
-      { ticket_id: 'docs:T-2', runner_id: legacy, hostname: 'legacy', session_name: 'item-T-2', lease_ends_at: null, session_url: null, session_link: false }]);
+      { ticket_id: 'docs:T-2', rank: 0, runner_id: legacy, hostname: 'legacy', session_name: 'item-T-2', lease_ends_at: null, session_url: null, session_link: false }]);
   });
 
   it('the history\'s resume keeps the PR when the newest ended claim is a review that pushed nothing (B-91\'s shape)', async () => {
