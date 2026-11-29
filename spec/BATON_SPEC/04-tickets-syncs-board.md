@@ -125,8 +125,10 @@ numbers.
 
     Other fields are ignored. Two files with one `id`, a `repos` name with no mapping, or an
     `order` that is not a number fail the sync: nothing is posted and the run names the file.
-    The default markdown sync names each live ticket with no order in its output. An accepted
-    markdown ticket reading with any missing ranks raises one repository `baton.unranked` notice
+    The default markdown sync names each live ticket with no order in its output. A custom
+    Markdown reader can opt into the same reporting with `reportUnranked: true` on its default
+    export (posted as the `report-unranked` sync feature), without changing its source identity.
+    An accepted reading that reports missing ranks raises one repository `baton.unranked` notice
     (R-BTN-163), with their count and up to 50 local ids; it closes when none remain. This never
     changes eligibility or order.
   - **`baton ticket check [--repo DIR] [--quiet]`** (R-BTN-127) reads the source as a sync does

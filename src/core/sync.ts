@@ -14,7 +14,7 @@ import { DispatchTransportError } from './dispatch';
 import { adjustCounts } from './capacity';
 import type { ClosingPosition, Seen } from './stations';
 import { isOutsideWork } from './outsideWork';
-import { SYNC_EVIDENCE } from '../shared/syncProtocol';
+import { SYNC_EVIDENCE, SYNC_UNRANKED } from '../shared/syncProtocol';
 
 const HELD_AUTO_ACCEPT_MS = 24 * 3_600_000; // R-BTN-11: measured from the first post of the held history.
 
@@ -120,7 +120,8 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
   // the same Git head. The scheduling version also invalidates this shortcut after any
   // server-side matching/position change. No incoming digest is trusted.
   const { observation: _observation, sync_features: _features, ...snapshotInputs } = p;
-  const fingerprint = sha256HexSync(JSON.stringify(snapshotInputs));
+  const fingerprint = sha256HexSync(JSON.stringify(p.source?.kind === 'custom' && _features?.includes(SYNC_UNRANKED)
+    ? { ...snapshotInputs, reportUnranked: true } : snapshotInputs));
   const remember = () => core.store.exec(`INSERT INTO sync_fingerprints (repository_id, digest, scheduling_v)
     VALUES (?, ?, ?) ON CONFLICT(repository_id) DO UPDATE SET digest = excluded.digest, scheduling_v = excluded.scheduling_v
     WHERE sync_fingerprints.digest IS NOT excluded.digest OR sync_fingerprints.scheduling_v IS NOT excluded.scheduling_v`,
@@ -568,7 +569,7 @@ function rememberSource(core: Pick<BatonCore, 'store' | 'conditions'>, r: string
   // Only a reading that replaces the ticket rows can change this notice.
   if (p.source && p.tickets) {
     const closed = new Set(p.closed?.map((c) => c.id));
-    core.conditions.unranked(r, p.source.kind === 'markdown'
+    core.conditions.unranked(r, p.source.kind === 'markdown' || p.sync_features?.includes(SYNC_UNRANKED)
       ? p.tickets.filter((t) => t.rank == null && !closed.has(t.id)).map((t) => t.id) : [], at);
   }
   if (p.course_data !== undefined) core.store.exec('UPDATE board_head SET course_data = ? WHERE repository_id = ?', JSON.stringify(p.course_data), r);

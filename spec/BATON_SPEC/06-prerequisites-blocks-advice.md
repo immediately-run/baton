@@ -391,8 +391,10 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
   (4) the queued leg's `ready_since`, oldest first; (5) ticket id. `baton tickets order --ready`
   prints the authenticated runner's `recommendations?all=1` in the served order, with each key and
   the R-BTN-61 weight and group place. The Board and Tickets reads show the rank and, for ready
-  tickets, the offered position when a runner session is proved; without one they show the
-  repository queue position, not an eligibility claim.
+  tickets, the offered position when a runner session is proved. A dashboard session may
+  select a live runner visible in its repository (`offer_runner`) to see the offer positions
+  computed within that repository only. Without a proved or selected runner the reads show
+  the repository queue position, not an eligibility claim.
 
 - **Recommendations.** `GET /v1/runner/recommendations[?limit=n]` returns the merged list
   without claiming; `GET /v1/runner/next` is its first entry. Each entry has the ticket, its

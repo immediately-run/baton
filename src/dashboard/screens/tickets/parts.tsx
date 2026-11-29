@@ -7,10 +7,20 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, pathOrNull } from '../../app/router';
 import { span } from '../../lib/format';
-import { useReads, type Read } from '../../lib/reads';
+import { useRead, useReads, type Read } from '../../lib/reads';
 import { Text } from '../../lib/Text';
 import { RelTime, StatusMark, useClock, type Tone } from '../../lib/ui';
 import type { RunnerName, TicketRow, TicketsAnswer } from './types';
+
+export function OfferRunnerPicker({ base, value, onChange }: { base: string; value: string; onChange: (value: string) => void }) {
+  const roster = useRead<{ runners: (RunnerName & { alive: boolean; kind: string })[] }>(`${base}/runners`);
+  const runners = (roster.data?.runners ?? []).filter((r) => r.alive && r.kind !== 'legacy');
+  return <label>Order for <select value={value} onChange={(e) => onChange(e.target.value)}>
+    <option value="">Repository queue</option>
+    {value && !runners.some((r) => String(r.runner_id) === value) ? <option value={value}>Selected runner (unavailable)</option> : null}
+    {runners.map((r) => <option key={r.runner_id} value={r.runner_id}>{r.hostname} · {r.session_name}</option>)}
+  </select>{roster.error ? ' Runner list unavailable.' : null}</label>;
+}
 
 /** Each state word's shape and tone: the state reads without its colour. A word this table
  *  does not hold is drawn as its text beside the plain mark. */

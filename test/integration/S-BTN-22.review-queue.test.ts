@@ -4,12 +4,14 @@
 // (R-BTN-79). Core's half: the default order applies — expedite, then resume before start
 // (`to_end`), rank, age, id — nothing is flagged, and a runner that claims against the order is
 // accepted without recording an override. Runs on both hosts.
-import { describe, it, expect, beforeEach } from 'vitest';
-import { claimItem, cutover, Git, placed, register, rows, setClock, runnerCall, keyCall, setAdminKeys } from '../helpers';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { adminSession, claimItem, cutover, Git, hbBody, HOST, ORIGIN, placed, register, rows, sessionCall, setClock, runnerCall, keyCall, setAdminKeys, sha256 } from '../helpers';
+import { call as hostCall } from '#host';
+import { send } from '../../src/client/send.mjs';
 
 import { grantedRunner } from '../lib/fleet';
 import { makeKey } from '../lib/sshKeys';
-import { plan, printTicketOrder } from '../../cli/baton.mjs';
+import { main, plan, printTicketOrder } from '../../cli/baton.mjs';
 
 const T0 = Date.parse('2026-10-16T12:00:00Z');
 let git: Git;
@@ -76,7 +78,80 @@ describe('S-BTN-22 review queue bound', () => {
     }
     expect(tickets.find((r: { ticket_id: string }) => r.ticket_id === 'docs:F-INELIGIBLE')).toBeUndefined();
     expect(board.find((r: { id: string }) => r.id === 'docs:F-INELIGIBLE')).toMatchObject({ ready_position: null });
+
+    // Another runner can take the rank-zero ticket, so the repository queue includes it.
+    await grantedRunner(owner, 'docs', 'other', ['agent-venue', 'never-declared']);
+    const cookie = await adminSession(admin);
+    const get = async (route: string) => (await (await sessionCall(cookie, `/v1/repositories/docs/${route}`)).json()) as Record<string, any>;
+    const queued = await get('tickets?state=ready');
+    expect(queued.tickets.find((r: { ticket_id: string }) => r.ticket_id === 'docs:F-1').ready_position).toBe(4);
+    const selected = await get(`tickets?state=ready&offer_runner=${runner.id}`);
+    expect(selected.tickets.filter((r: { ready_position: number | null }) => r.ready_position != null).map((r: { ticket_id: string }) => r.ticket_id)).toEqual(ids);
+    expect(selected.tickets.find((r: { ticket_id: string }) => r.ticket_id === 'docs:F-INELIGIBLE').ready_position).toBeNull();
+    const selectedBoard = await get(`board?offer_runner=${runner.id}`);
+    expect(selectedBoard.ready.slice(0, ids.length).map((r: { id: string }) => r.id)).toEqual(ids);
+    expect((await runner.call(`/v1/repositories/docs/board?offer_runner=${runner.id}`, undefined, 'GET')).status).toBe(403);
+    expect((await sessionCall(cookie, '/v1/repositories/docs/tickets?offer_runner=99999')).status).toBe(404);
+
+    const claimed = await runner.call('/v1/runner/claim', { ticket_id: 'docs:M-1', request_id: 'ranked-holder' });
+    expect(claimed.status).toBe(200);
+    const fallback = await get('board');
+    expect(fallback.holders).toContainEqual(expect.objectContaining({ ticket_id: 'docs:M-1', rank: 40 }));
+    expect(fallback.ready.find((r: { id: string }) => r.id === 'docs:X-1').ready_position).toBe(1);
+    expect((await get('tickets?state=ready')).tickets[0]).toMatchObject({ ticket_id: 'docs:X-1', ready_position: 1 });
   });
+
+  it.skipIf(HOST !== 'local')('runs the CLI with a signed credential and state file, refusing invalid proof', async () => {
+    const [{ execFileSync }, { mkdtempSync, readFileSync, rmSync, writeFileSync }, { join }, { tmpdir }] = await Promise.all([
+      import('node:child_process'), import('node:fs'), import('node:path'), import('node:os'),
+    ]);
+    const dir = mkdtempSync(join(tmpdir(), 'baton-order-cli-'));
+    // Only replace the transport: main still parses the state file, signs with ssh-keygen
+    // and sends the actual request to the local host under test.
+    vi.stubGlobal('fetch', (url: string, init: RequestInit) => hostCall(new Request(url, init)));
+    const url = ORIGIN;
+    try {
+      await setClock(Date.now());
+      const admin = await makeKey('ssh-ed25519', 'admin');
+      const owner = await makeKey('ssh-ed25519', 'owner');
+      await setAdminKeys(admin);
+      expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+      const key = join(dir, 'key');
+      execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', key]);
+      expect((await keyCall(owner, '/v1/owner/docs/grants', { public_key: readFileSync(`${key}.pub`, 'utf8').trim(), hostname: hbBody('vm-a').hostname, capabilities: ['agent-venue'] })).status).toBe(200);
+      const secret = 'test-order-cli-secret';
+      expect((await send(url, { method: 'POST', path: '/v1/runner/heartbeat', body: hbBody('vm-a', { secret_hash: await sha256(secret) }) }, key)).status).toBe(200);
+      const expected = await send(url, { method: 'GET', path: '/v1/runner/recommendations?all=1', runnerSecret: secret }, key);
+      expect(expected.status).toBe(200);
+      const recs = (expected.json as { recommendations: { ticket_id: string; order: { position: number; rank: number } }[] }).recommendations;
+      expect(recs.length).toBeGreaterThan(0);
+      const state = join(dir, 'runner.json');
+      writeFileSync(state, JSON.stringify({ secret }), { mode: 0o600 });
+      const run = () => main(['tickets', 'order', '--ready', '--runner-state', state, '--url', url, '-i', key]);
+      const out: string[] = [];
+      const err: string[] = [];
+      const stdout = vi.spyOn(process.stdout, 'write').mockImplementation((line) => { out.push(String(line)); return true; });
+      const stderr = vi.spyOn(process.stderr, 'write').mockImplementation((line) => { err.push(String(line)); return true; });
+      try {
+        expect(await run()).toBe(0);
+        expect(out.join('').trim().split('\n').slice(1).map((line) => {
+          const [id, position, , , rank] = line.split('\t');
+          return [id, Number(position), Number(rank)];
+        })).toEqual(recs.map((r) => [r.ticket_id, r.order.position, r.order.rank]));
+        out.length = 0;
+        writeFileSync(state, JSON.stringify({ secret: 'incorrect-test-secret' }));
+        expect(await run()).toBe(1);
+        expect(out).toEqual([]);
+        expect(err.join('')).toContain('secret');
+      } finally {
+        stdout.mockRestore();
+        stderr.mockRestore();
+      }
+    } finally {
+      vi.unstubAllGlobals();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
 
   it('age breaks a tie of station and rank: the leg ready longest first, then the id', async () => {
     git.add('A-2', { rank: 50 });

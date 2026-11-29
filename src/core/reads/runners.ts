@@ -125,6 +125,18 @@ function rawRows(cx: ReadCtx, repo: string, only: number | null): Raw[] {
      ORDER BY w.hostname, w.session_name, w.id`, repo, only, only, repo);
 }
 
+/** A dashboard reader may inspect only a live runner visible in this repository. */
+export function offerRunner(cx: ReadCtx, call: ReadCall): number | undefined {
+  const value = call.url.searchParams.get('offer_runner');
+  if (value === null) return call.runnerId;
+  if (call.principal.kind !== 'session') throw new BatonError('forbidden', 'selecting an offer runner requires a dashboard session');
+  const id = Number(value);
+  if (!/^[1-9]\d*$/.test(value) || !Number.isSafeInteger(id)) throw new BatonError('invalid-params', 'offer_runner must be a runner id');
+  const runner = rawRows(cx, call.repository!, id)[0];
+  if (!runner || !isLive(runner, cx.now())) throw new BatonError('not-found', 'no live runner with that id in this repository');
+  return id;
+}
+
 /** The rows as the reads serve them. */
 export function runnerRows(cx: ReadCtx, repo: string, sessionLink: SessionLinkView, only: number | null = null): { rows: RunnerRow[]; profiles: Map<number, unknown> } {
   const now = cx.now();

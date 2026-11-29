@@ -6,7 +6,7 @@
 // condition a leg waits on, as the read says them. Above Ready, `GET …/board`'s
 // The capabilities the read names as granted. No control
 // (a ticket's are on its page), no order and no state computed here. Rows are cards at 375 px.
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { ReadGate } from '../../app/Refusal';
 import { Link, pathOrNull } from '../../app/router';
 import { span } from '../../lib/format';
@@ -15,7 +15,7 @@ import { useRead } from '../../lib/reads';
 import { Text } from '../../lib/Text';
 import { Empty, ErrorNote, Loading, PageHeader, Section, StatusMark, useClock } from '../../lib/ui';
 import type { ScreenProps } from '../contract';
-import { Chips, LeaseBar, RunnerLink, TicketLink, useTicketPages, type Pages } from '../tickets/parts';
+import { Chips, LeaseBar, OfferRunnerPicker, RunnerLink, TicketLink, useTicketPages, type Pages } from '../tickets/parts';
 import type { BoardAnswer, TicketRow, TicketsAnswer } from '../tickets/types';
 import '../tickets/tickets.css';
 
@@ -30,12 +30,12 @@ function TicketCell({ row, repository }: { row: TicketRow; repository: string })
   );
 }
 
-function ReadyRow({ row, repository }: { row: TicketRow; repository: string }) {
+function ReadyRow({ row, repository, runner }: { row: TicketRow; repository: string; runner: string }) {
   const runners = Array.isArray(row.eligible_runners) ? row.eligible_runners : null;
   return (
     <tr className="tk-row">
       <th scope="row" className="tk-id"><TicketCell row={row} repository={repository} />{row.expedite ? <span className="chip tk-flag">expedite</span> : null}</th>
-      <td data-label="Rank"><Text value={row.rank ?? 'Unranked'} />{row.ready_position != null ? <> · ready #{row.ready_position}</> : null}</td>
+      <td data-label="Rank"><Text value={row.rank ?? 'Unranked'} />{row.ready_position != null ? <> · {runner ? 'offer' : 'queue'} #{row.ready_position}</> : runner ? ' · no offer position' : null}</td>
       <td data-label="Requires"><Chips names={row.requires ?? []} unmet={row.requires_unmet} empty="none" /></td>
       <td data-label="Who can take it">
         {runners === null ? <span className="mut">—</span>
@@ -80,21 +80,24 @@ function Gate({ pages, children }: { pages: Pages; children: (first: TicketsAnsw
 export function BoardScreen({ params }: ScreenProps) {
   const repo = params.repository;
   const base = `/v1/repositories/${encodeURIComponent(repo)}`;
+  const [selection, select] = useState({ repo, runner: '' });
+  const runner = selection.repo === repo ? selection.runner : '';
   const board = useRead<BoardAnswer>(`${base}/board`);
-  const ready = useTicketPages(`${base}/tickets?state=ready`, true);
+  const ready = useTicketPages(`${base}/tickets?state=ready${runner ? `&offer_runner=${encodeURIComponent(runner)}` : ''}`, true);
   const running = useTicketPages(`${base}/tickets?state=running`, true);
   const granted = board.data?.granted_capabilities;
   return (
     <>
       <PageHeader title="Board" sub="The repository as it stands: what is running, and what is ready, in Baton’s order." />
-      <Section title="Ready" count={ready.first.data ? ready.rows.length : undefined} hint="Repository queue; actual offers depend on the runner">
+      <Section title="Ready" count={ready.first.data ? ready.rows.length : undefined} hint={runner ? 'Selected runner’s offers within this repository (up to 500)' : 'Repository queue; actual offers depend on the runner'}>
+        <OfferRunnerPicker base={base} value={runner} onChange={(runner) => select({ repo, runner })} />
         {board.error && !board.data ? <ErrorNote error={board.error} what="The board read" /> : null}
         <Gate pages={ready}>
           {() => (ready.rows.length === 0 ? <Empty>No ticket is ready.</Empty> : (
             <div className="table-wrap tk-wrap">
               <table className="table tk-table bd-ready" aria-label="Ready tickets">
                 <thead><tr><th scope="col">Ticket</th><th scope="col">Rank</th><th scope="col">Requires</th><th scope="col">Who can take it</th></tr></thead>
-                <tbody>{ready.rows.map((row) => <ReadyRow key={row.ticket_id} row={row} repository={repo} />)}</tbody>
+                <tbody>{ready.rows.map((row) => <ReadyRow key={row.ticket_id} row={row} repository={repo} runner={runner} />)}</tbody>
               </table>
             </div>
           ))}

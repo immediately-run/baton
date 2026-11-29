@@ -8,6 +8,7 @@ import { BatonError, json } from '../http';
 import { STATS_WINDOW_MS } from '../stats';
 import { withCredentials } from './credentials';
 import { conditionsList } from './conditions';
+import { offerRunner } from './runners';
 import type { ReadRoute } from './kit';
 
 /** The eight reads `BatonCore.repositoryRead` serves, by the path. */
@@ -21,7 +22,10 @@ const legacy = (action: string, over: Partial<ReadRoute> = {}): ReadRoute => ({
 
 export const REPOSITORY_READS: ReadRoute[] = [
   // The board shows the holders' lease ends, and the policy read its own instant: the clock's.
-  legacy('repo.board'),
+  legacy('repo.board', {
+    etag: (call) => !call.url.searchParams.has('offer_runner'),
+    run: (cx, call) => repositoryRead(cx.core, call.req, call.url, call.repository!, call.principal, call.sessionLink, offerRunner(cx, call)),
+  }),
   legacy('repo.policy'),
   legacy('repo.blocked'),
   // `ticket.show` is served by ./tickets.ts (B-218): B-126's answer, extended.

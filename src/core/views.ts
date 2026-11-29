@@ -5,6 +5,7 @@ import { fileUrl, hiddenSessionLink } from './links';
 import { briefMark, writtenBy } from './provenance';
 import type { Repository } from './registry';
 import type { SqlValue } from './ports';
+import { ticketRows } from './tickets';
 
 type StateViewCore = Pick<BatonCore, 'sql' | 'now' | 'capacityFigures' | 'registry' | 'courses' | 'queues'
   | 'runners' | 'claims' | 'admin' | 'instance' | 'blocks' | 'notices' | 'stations' | 'cutover' | 'capacity'
@@ -86,15 +87,15 @@ export function grantsView(core: Pick<BatonCore, 'admin' | 'now'>, repo: string)
  *  for a key no grant binds and for an owner's or an administrator's key. `holders` (B-129) is
  *  the repository's live claims with each holder and its lease's end — the lock a session
  *  claiming through git reads with the same request (R-BTN-179's one-answer rule). */
-export function boardView(core: Pick<BatonCore, 'now' | 'registry' | 'sql' | 'courses' | 'queues' | 'runners' | 'claims'>, repo: string, granted: string[] | null = null, sessionLink = hiddenSessionLink, runnerId?: number) {
+export function boardView(core: BatonCore, repo: string, granted: string[] | null = null, sessionLink = hiddenSessionLink, runnerId?: number, scoped = false) {
   const now = core.now();
   const repository = uiRepo(core, core.registry.get(repo)!);
-  const offered = runnerId == null ? null : core.claims.offerOrder(runnerId);
+  const positions = runnerId == null
+    ? new Map(ticketRows({ core, sql: core.sql.bind(core), now: () => now }, repo).map((row) => [row.ticket_id, row.ready_position ?? null]))
+    : new Map([...core.claims.offerOrder(runnerId, scoped ? repo : undefined)].map(([id, order]) => [id, order.position]));
   const ready = readyRows(core, [repository], repo);
-  if (offered) {
-    for (const row of ready) row.ready_position = offered.get(String(row.id))?.position ?? null;
-    ready.sort((a, b) => (a.ready_position ?? Infinity) - (b.ready_position ?? Infinity));
-  }
+  for (const row of ready) row.ready_position = positions.get(String(row.id)) ?? null;
+  ready.sort((a, b) => (a.ready_position ?? Infinity) - (b.ready_position ?? Infinity));
   return {
     repository,
     ready,

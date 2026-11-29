@@ -168,8 +168,8 @@ describe('the Tickets table (B-209 item 2)', () => {
     expect(await screen.findByText('Showing 2 of 2')).toBeDefined();
     expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
     expect(calls.some((c) => c.path === `${LIST}?state=ready&q=x&cursor=c.1`)).toBe(true);
-    // No second read beyond the list (and the shell's two).
-    expect([...new Set(calls.map((c) => c.path.split('?')[0]))].sort()).toEqual(['/v1/actions', '/v1/repositories', LIST]);
+    // Apart from the shell, only the list and the runner picker read.
+    expect([...new Set(calls.map((c) => c.path.split('?')[0]))].sort()).toEqual(['/v1/actions', '/v1/repositories', '/v1/repositories/docs/runners', LIST]);
   });
 
   it('says so when the repository has no ticket, and draws the one refusal for a repository not the caller’s', async () => {

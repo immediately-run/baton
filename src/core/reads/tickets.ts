@@ -9,6 +9,7 @@ import { qualify, repositoryOf, TICKET_ID } from '../validate';
 import { sessionCaller, ACTIONS } from '../actions';
 import { countStates, statesOf, ticketDetail, ticketRows, withEligible, TICKET_STATES, TICKET_TABS, type TicketRow } from '../tickets';
 import { cursorOf, pageOf, queryOf, PAGE_DEFAULT, type ReadCall, type ReadCtx, type ReadPrincipal, type ReadRoute } from './kit';
+import { offerRunner } from './runners';
 
 /** `?q=` is matched, never interpreted: a bounded substring of an id or a title. */
 const Q_MAX = 200;
@@ -34,8 +35,9 @@ function ticketsAnswer(cx: ReadCtx, call: ReadCall): TicketsAnswer {
   if (after != null && !(typeof after === 'object' && typeof after.id === 'string' && Number.isInteger(after.n))) throw new BatonError('invalid-params', 'cursor: not a cursor of this read');
 
   const all = ticketRows(cx, repo, call.sessionLink);
-  if (call.runnerId != null) {
-    const offered = cx.core.claims.offerOrder(call.runnerId);
+  const runner = offerRunner(cx, call);
+  if (runner != null) {
+    const offered = cx.core.claims.offerOrder(runner, call.principal.kind === 'session' ? repo : undefined);
     for (const row of all) if (row.state === 'ready') {
       const order = offered.get(row.ticket_id);
       row.ready_position = order?.position ?? null;
@@ -114,6 +116,6 @@ export const TICKET_READS: ReadRoute[] = [
   // Stalled, the lease ends, a backoff's end and the 24-hour window are the clock's.
   // The list is built from the tickets, their positions, claims, holds and conditions; the one
   // activity read behind it — a backing-off row's failed attempts — moves only as a claim ends.
-  { action: 'repo.tickets', clock: true, quiet: true, run: ticketsAnswer },
+  { action: 'repo.tickets', clock: true, quiet: true, etag: (call) => !call.url.searchParams.has('offer_runner'), run: ticketsAnswer },
   { action: 'ticket.show', clock: true, run: ticketAnswer },
 ];
