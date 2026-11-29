@@ -6,7 +6,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
   Git, armedAt, cutover, keyCall, placed, register, beat, claimItem, endClaim, rows, seedClaim, setAdminKeys,
-  setClock, tick, withCore, runnerCall, adminSession, sessionCall, clearInstanceReadings, seedTicketOverride,
+  setClock, tick, withCore, runnerCall, adminSession, sessionCall, clearInstanceReadings, setResourceInstanceRepositories, seedTicketOverride,
   seedUnblockedDispatchIn,
 } from '../helpers';
 import { makeKey, type TestKey } from '../lib/sshKeys';
@@ -386,7 +386,7 @@ describe('R-BTN-76, R-BTN-77: an answer lost', () => {
     await w2.beat();
     await setClock(T0 + 15 * MIN);
     // Written without the route, whose own recount would lose R before the alarm clears R2.
-    await rows(`UPDATE resource_instances SET repositories = '[]' WHERE name = ?`, GO);
+    await setResourceInstanceRepositories(GO, []);
     await tick();
     expect(await blockRows('D')).toEqual([]);
     expect(await since('D')).toBeNull();
