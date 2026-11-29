@@ -250,6 +250,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `attestation add <repository> --type <type> --subject <json> --value <json> [--lapses <duration>]`, `attestation revoke <repository> <id>` | writes or revokes an attestation (proposed: [security](../proposals/security.md)) | R-BTN-181 |
   | `human-key add <pub>`, `human-key revoke <fingerprint>` | registers or revokes a human-only key: `POST /v1/human-keys` is built, the command is proposed | R-BTN-185 |
   | `repo board <repository>` | the board | R-BTN-179 |
+  | `report soak <repository> [--from T] [--to T] [--max-idle-share PERCENT] [--max-stale-hours HOURS] [--json]` | the release soak for one repository | R-BTN-368 |
   | `repo policy <repository>` | the policy | R-BTN-189 |
   | `repo protect --print <forge> \| --check <forge>` | `repo.policy`, then local (proposed: [security](../proposals/security.md)) | R-BTN-180 |
   | `repo init` | local: writes the repository's files | R-BTN-134 |
@@ -331,6 +332,30 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   cannot send a bearer is [BATON_MCP_OAUTH_SPEC](../BATON_MCP_OAUTH_SPEC.md) (B-73).
 
 ### 11.4 The dashboard
+
+- **R-BTN-368 (release soak).** `status: built` The repository's Board shows the same read as
+  `report soak` (R-BTN-127). The UTC window is inclusive at `from`, exclusive at `to`, defaults
+  to the three days ending at server time, and is limited to the last 30 days. The read gives
+  totals and UTC-day buckets. It names ticket ids and recorded key fingerprints, not ticket
+  text, rationale, or event payloads.
+  - **Interventions** include operator changes and outside moves the record attributes to a
+    hand act, but not answers to person legs or ticket filing.
+  - **Order** records the runner's repository-scoped offer order at each new-ticket claim
+    (R-BTN-45); skipped offers are inversions unless Baton recorded an advice override.
+    The read never refuses a claim. Before recording began, order is unmeasured.
+  - **Course** lists hand moves, off-graph or reconcile arrivals, starts past `max_runs`, and
+    repeated ends of the same leg with the same observed head. Staleness is evaluated at the
+    window end for positions that still stand, excluding end stations, person legs and tickets
+    waiting on a declared ticket prerequisite.
+  - **Capacity** samples the live runners' free slots and first refusal code for queued ready
+    tickets at the one alarm. Sample time runs only until the next sample, the lease end or
+    one alarm interval, whichever comes first. Idle counts only if at least one ticket passed
+    the gates. Share is idle slot-minutes divided by sampled live slot-minutes. The report
+    labels the claims-and-ready-queue fallback while refusal counters are unavailable.
+  - **Verdict** fails on any intervention, inversion, course deviation, stale ticket, unmeasured
+    order, a day without capacity samples, or a runner above the idle threshold. The configurable
+    thresholds default to 5 percent idle and 24 hours stale. Text output ends with `PASS` or
+    `FAIL` with the failing measures; JSON carries `verdict` and `failing` in the baton.soak/v1 format.
 
 - **R-BTN-155 (dashboard sign-in and sessions).** `status: partly B-46 B-204 B-252 B-310 B-76 B-338`
   - **Every person signs in, and a session is one key's.** An administrator (R-BTN-57), an owner

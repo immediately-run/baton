@@ -411,6 +411,14 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
     return { method: 'GET', path: `/v1/repositories/${encodeURIComponent(repoOrHome(positional[0], home))}/board`,
       ...(flags['runner-state'] ? { runnerState: flags['runner-state'] } : {}) };
   }
+  if (role === 'report' && cmd === 'soak') {
+    const { flags, positional } = parseArgs(rest, ['json'], ['from', 'to', 'max-idle-share', 'max-stale-hours'], 1);
+    const query = new URLSearchParams();
+    for (const key of ['from', 'to', 'max-idle-share', 'max-stale-hours']) {
+      if (typeof flags[key] === 'string') query.set(key, flags[key]);
+    }
+    return { method: 'GET', path: `/v1/repositories/${enc(repoOrHome(positional[0], home))}/report/soak${query.size ? `?${query}` : ''}` };
+  }
   if (role === 'admin') {
     if (cmd === 'repos') {
       // B-90: the registry, read-only.
@@ -708,7 +716,7 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
     }
     throw new Error('baton owner grants|grant|revoke|owners|bar|settings|courier|resolve');
   }
-  throw new Error('baton admin … | baton owner … | baton board REPO');
+  throw new Error('baton admin … | baton owner … | baton board REPO | baton report soak REPO');
 }
 
 const GRANT_FLAGS = ['key', 'hostname', 'label', 'capabilities', 'max-claims'];
@@ -1416,6 +1424,9 @@ export async function main(argv) {
     process.stdout.write(`baton: owner state written to ${p.file} (mode 0600) — events_seq ${json.events_seq}, ${Object.keys(json.sections).length} sections\n`);
     return 0;
   }
+  if (role === 'report' && args[0] === 'soak' && status >= 200 && status < 300) {
+    return printSoak(json, args.includes('--json'));
+  }
   if (role === 'admin' && args[0] === 'open' && json?.url) process.stdout.write(`${json.url}\n`);
   else if (role === 'ticket' && args[0] === 'show' && json && status >= 200 && status < 300) {
     // B-126 (R-BTN-194): the provenance first — a privileged session sees whose words steer the
@@ -1428,6 +1439,25 @@ export async function main(argv) {
   }
   else process.stdout.write(`${JSON.stringify(json)}\n`);
   return status >= 200 && status < 300 ? 0 : 1;
+}
+
+/** @param {import('../src/core/soak').SoakReport} report @param {boolean} json @param {(line: string) => void} write */
+export function printSoak(report, json, write = (line) => process.stdout.write(`${line}\n`)) {
+  if (json) write(JSON.stringify(report));
+  else {
+    const time = (at) => new Date(at).toISOString();
+    write(`${report.repository}: ${time(report.from)} to ${time(report.to)}`);
+    write(report.capacity_source);
+    for (const [label, bucket] of [...report.days.map((day) => [day.date, day]), ['Total', report.total]]) {
+      write(`${label}: ${bucket.interventions.length} intervention(s), ${bucket.order.inversions} inversion(s), ${bucket.course.deviations.length} deviation(s), ${bucket.course.stale.length} stale ticket(s)`);
+      for (const r of bucket.capacity) write(`  runner ${r.runner_id}: ${r.idle_slot_minutes.toFixed(2)} idle slot-minutes (${(100 * r.idle_share).toFixed(2)}%); refusals: ${Object.entries(r.refusals).map(([code, n]) => `${code}=${n}`).join(', ') || 'none'}`);
+    }
+    for (const r of report.total.interventions) write(`  ${time(r.at)} ${r.act} ${r.key ?? 'key not recorded'} ${r.ticket_id ?? '-'}`);
+    for (const r of report.total.order.claims) write(`  ${time(r.at)} ${r.ticket_id} position ${r.position ?? '-'}${r.overridden ? ' (advice overridden)' : ''}${r.skipped.length ? `; skipped ${r.skipped.join(', ')}` : ''}`);
+    for (const r of [...report.total.course.deviations, ...report.total.course.stale]) write(`  ${time(r.at)} ${r.ticket_id} ${r.code}${r.leg ? ` ${r.leg}` : ''}`);
+    write(`${report.verdict}${report.failing.length ? ` ${report.failing.join(', ')}` : ''}`);
+  }
+  return report.verdict === 'PASS' ? 0 : 1;
 }
 
 /** Print Baton's order as rows, not a second ranking algorithm. */

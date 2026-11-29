@@ -97,6 +97,8 @@ checked in the transaction that adds or first accepts a key (§12.1).
 | `runner_capabilities` | `(runner_id, capability)` | `declared`, `provided` | Declared capabilities, expanded, and the executor's (R-BTN-107, R-BTN-121) |
 | `runner_effective_caps` | `(runner_id, repository_id, capability)` | — | Each runner's capabilities as its grants admit them: per granted repository for an owner- or administrator-made key, under `''` for any other key; `runner:` names always. Derived from `runner_capabilities` and the grants by triggers; what candidate matching reads (§6.6, R-BTN-58, R-BTN-121) |
 | `runner_idle` | `runner_id` | `started_at`, `notified` | The runner's current idle episode, one per runner, kept across host restarts (§8, B-244) |
+| `soak_capacity` | `repository_id, at, runner_id` | `key_fingerprint`, `until`, `slots`, `idle_slots`, `refusals_json` | A sampled capacity interval for the release report (R-BTN-368) |
+| `soak_claim_order` | `claim_id` | `position`, `skipped_json`, `overridden` | The new-ticket claim's order evidence (R-BTN-368) |
 | `runner_tags` | `(runner_id, tag)` | — | R-BTN-60 |
 | `runner_courses` | `(runner_id, repository_id, course_id)` | `version` | What its checkouts can run (R-BTN-48) |
 | `fleet_capabilities` | `(repository_id, capability)` | `runners` | Live granted runners declaring each capability (R-BTN-75) |

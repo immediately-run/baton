@@ -6,7 +6,8 @@
 import { codeReposOf } from './codeRepos';
 import type { Forge } from './forges';
 import type { AdvanceAnswer, ClaimAnswer, CourseResolution, NextLegs } from '../shared/runner-wire';
-import { expiredLeaseSql, isClaimLeaseLive, liveDeclaringRunnerSql, liveRunnerSql, type Lease } from './runnerLiveness';
+import { expiredLeaseSql, isClaimLeaseLive, liveDeclaringRunnerSql, liveRunnerSql, type Lease, type LiveClaimRunner } from './runnerLiveness';
+import type { CapacitySample } from './soak';
 import { BatonError } from './http';
 import { sessionLinkWhy, transcriptUrl, type SessionLinkView } from './links';
 import { groupBy, isUniqueViolation, logEvent, mintRunId, randomHex, type Random } from './db';
@@ -1119,7 +1120,7 @@ export class Claims {
     return { repositories: [...groups].map(([repository, gates]) => ({ repository, gates: [...gates.values()].sort((a, b) => a.gate.localeCompare(b.gate)) })) };
   }
 
-  private idleGate(w: RunnerFacts, item: ItemFacts, leg: string): Omit<IdleGate, 'count' | 'tickets'> | null {
+  private idleGate(w: RunnerFacts, item: ItemFacts, leg: string, gatesOnly = false): Omit<IdleGate, 'count' | 'tickets'> | null {
     const repo = item.repository;
     if (this.unsignedControlBlocked().has(repo)) return { gate: 'unsigned-control' };
     if (w.held >= this.claimBound(w, repo)) return { gate: 'max-claims' };
@@ -1138,10 +1139,51 @@ export class Claims {
       }
       return { gate: verdict.code, ...(missing ? { capabilities: missing } : {}) };
     }
+    if (gatesOnly) return null;
     const resources = this.resourceAdvice(w.id, item.id, leg);
     if (resources.length) return { gate: 'resource', readings: this.c.blocks?.unavailableReadings(repo, resources, (instance) => this.c.resourceReadings?.stateReading(instance)) ?? [] };
     if (this.intakeClosed(item)) return { gate: 'intake' };
     return null;
+  }
+
+  private soakMemo: { version: number; runners: string; until: number; samples: CapacitySample[] } | null = null;
+
+  /** Soak's alarm sample uses the real claim gates, not the recommendation's advice filters. */
+  soakCapacity(now: number, live: LiveClaimRunner[]): CapacitySample[] {
+    if (!live.length) return [];
+    const version = schedulingVersion(this.c.store);
+    const runners = live.map((r) => r.id).join(',');
+    const memo = this.soakMemo;
+    if (version && memo?.version === version && memo.runners === runners && now < memo.until) {
+      const leases = new Map(live.map((r) => [r.id, r.lease_end]));
+      return memo.samples.map((s) => ({ ...s, until: leases.get(s.runner_id)! }));
+    }
+    const ready = this.rows<{ id: string; repository_id: string }>(`SELECT t.id, t.repository_id FROM tickets t
+      JOIN ticket_stations s ON s.ticket_id = t.id
+      JOIN ticket_next_legs n ON n.ticket_id = t.id AND n.leg = s.next_leg AND n.state = 'ready'
+      ORDER BY t.repository_id, t.id`);
+    const byRepo = groupBy(ready, 'repository_id');
+    const arenas = this.rows<{ id: string }>('SELECT id FROM repositories WHERE retired_at IS NULL AND cutover_at IS NOT NULL ORDER BY id');
+    const frozen = this.frozenAt() != null;
+    const samples = this.cached(() => live.flatMap(({ id, fingerprint, lease_end }) => {
+      const w = this.runner(id);
+      return arenas.filter((repo) => w.grants?.[repo.id] && w.courses.some((c) => c.repository === repo.id)).map(({ id: repository }) => {
+        const unused = Math.max(0, w.concurrency - w.held);
+        let claimable = false;
+        const refusals = new Map<string, number>();
+        if (unused) for (const { id } of byRepo.get(repository) ?? []) {
+          const item = this.item(id);
+          if (!item?.station?.next_leg) continue;
+          const code = frozen ? 'frozen' : !this.canOffer(id, w) ? 'floor-broken' : this.idleGate(w, item, item.station.next_leg, true)?.gate;
+          if (code) refusals.set(code, (refusals.get(code) ?? 0) + 1);
+          else claimable = true;
+        }
+        return { repository, runner_id: id, key: fingerprint, until: lease_end, slots: w.concurrency,
+          idle_slots: claimable ? unused : 0, refusals: Object.fromEntries([...refusals].sort(([a], [b]) => a.localeCompare(b))) };
+      });
+    }));
+    this.soakMemo = { version, runners, until: this.nextEligibleChange(now) ?? Infinity, samples };
+    return samples;
   }
 
   /** R-BTN-76: the resources that make `leg` of the ticket advice against, for this runner: the
@@ -1378,6 +1420,12 @@ export class Claims {
     const rationale = b.rationale === null ? undefined : JSON.parse(b.rationale) as unknown;
     const savedAdvice = rationale === undefined ? advice : { ...advice, rationale };
     const st = item.station!;
+    // Historical order cannot be recovered after the queue or runner's grants change. Record
+    // the pre-claim order's prefix only, and never put other repositories' ids in this record.
+    const isNew = st.path.length === 0;
+    const explicit = !!(b.ticket_id || b.prefer || b.legs);
+    const ordered = isNew && explicit ? this.cached(() => this.recommend(w, Infinity, undefined, true, undefined, item.repository)) : [];
+    const position = !explicit ? 1 : ordered.findIndex((r) => r.ticket_id === item.id) + 1;
     let id: number;
     try {
       // R-BTN-62: the counter's last handed-out number now; only a reading numbered above it can
@@ -1404,6 +1452,9 @@ export class Claims {
     item.repository, item.course, item.repository, item.course, id);
     if (st.next_leg && this.stations.graph(item.repository, item.course)?.legs.get(st.next_leg)?.reconciles) this.c.outsideWork?.capture(item.id, id);
     this.event('claimed', `runner:${runnerId}`, { request_id: b.request_id, station: st.station, leg: st.next_leg }, item.id, id);
+    if (isNew) this.exec('INSERT INTO soak_claim_order (claim_id, position, skipped_json, overridden) VALUES (?, ?, ?, ?)',
+      id, position || null, JSON.stringify(ordered.slice(0, position ? position - 1 : undefined).map((r) => r.ticket_id)),
+      Number(!!advice?.overridden));
     if (b.rationale !== null) this.c.history.record(item.id, { kind: 'claimed', claim_id: id, runner_id: runnerId, leg: st.next_leg, rationale_json: b.rationale });
     // R-BTN-178: the claim's seats, for the leg it is for — the set as rule 4 matched it here,
     // rewritten at each advance that starts a leg.
