@@ -1126,3 +1126,21 @@ Entry shape: **When** · **Host** · **Tickets** · **Why it was needed** · **R
   - B-407 itself.
   - The `fix` leg's instructions could tell the agent to merge `main` and push before running
     the full suite, so a leg that is lost costs less. *No ticket yet.*
+
+## 2026-11-29 01:01 — bering's runner restarted at concurrency 2
+
+- **Host:** bering
+- **Tickets:** B-359 (released by the stop at `fixed`), B-360 and B-362 (claimed at once after)
+- **Why it was needed:** the runner ran at concurrency 1 (`start-runner.sh` passes no
+  `--concurrency`), while the grant allows `max_claims: 2`. The owner asked for two legs at once.
+- **Resolution:**
+  - At the owner's word, a watcher waited for B-359's round-6 `fix` to finish (01:01:01),
+    then sent Ctrl-C to `runner-1`. The stop released claim 1055 at `fixed`, with its hand-off
+    and its fix already pushed; only seconds of `run-tests` were lost.
+  - The new runner was started at 01:01:15 in the same window: session
+    `run-20261129-020115-r1`, from a scratchpad copy of `start-runner.sh` that sets
+    `BATON_CLI_PIN=d78f5339` after `runner.env` (the 2026-11-26 hold) and adds `--concurrency 2`.
+    The home is at `d7a7fde3`. It claimed B-360 (review) and B-362 (fix) at once.
+- **Autonomous handling:**
+  - `start-runner.sh` could pass extra arguments through to `baton run`, so a concurrency change
+    needs no copied script (the 2026-11-24 handover proposed this). *No ticket yet.*
