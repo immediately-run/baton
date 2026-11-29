@@ -331,11 +331,16 @@ function translateStep(step, P, env, k) {
     }
     const m = env.ids[id];
     if (m == null) continue; // a claim from before the checked part (none: claims are made in it)
-    if (c.status === 'active' && c.apiLeaseCapAt == null && d.apiLeaseCapAt != null) {
-      if (origin !== `/v1/owner/${d.ticket.split(':')[0]}/settings` || step.body?.api_keys !== false ||
-          d.apiLeaseCapAt !== activeEnd(c) || d.fenceDeadline !== heartbeatEnd(c)) {
-        return { reject: `claim ${id} did not freeze its authorized lease and heartbeat deadlines at policy disable` };
-      }
+    if (d.apiLeaseCapAt != null && d.apiLeaseCapAt !== c.apiLeaseCapAt) {
+      // Only disabling API keys writes a cap, once. An active claim freezes its lease end and its
+      // last authorized heartbeat; a pending fence freezes the heartbeat and keeps its own deadline.
+      const atDisable = c.apiLeaseCapAt == null && step.body?.api_keys === false &&
+        origin === `/v1/owner/${d.ticket.split(':')[0]}/settings`;
+      const frozen = c.status === 'active' ? d.apiLeaseCapAt === activeEnd(c) && d.fenceDeadline === heartbeatEnd(c)
+        : c.status === 'reaped' && c.fencePending && d.apiLeaseCapAt === heartbeatEnd(c) && d.fenceDeadline === c.fenceDeadline;
+      if (!atDisable || !frozen) return { reject: `claim ${id} did not freeze its authorized lease and heartbeat deadlines at policy disable` };
+    } else if (c.fencePending && d.fencePending && d.fenceDeadline !== c.fenceDeadline) {
+      return { reject: `claim ${id}'s pending fence changed its deadline (${origin})` };
     }
     if (c.status === 'active' && d.status === 'active' && (d.leg !== c.leg || d.finished.length !== c.finished.length)) {
       if (!/\/advance$/.test(origin)) return { reject: `claim ${id}'s legs changed by ${origin}` };

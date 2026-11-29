@@ -34,6 +34,8 @@ export type ReadCtx = {
 export type ReadCall = {
   action: Action;
   sessionLink: SessionLinkView;
+  runnerId?: number;
+  offerView?: 'fleet' | 'repository' | 'unavailable';
   /** A dashboard session or the authorized R-BTN-195 delivery poll. */
   showInteractionLinks: boolean;
   principal: ReadPrincipal;
@@ -59,6 +61,8 @@ export type ReadRoute = {
    *  events, ticket history) that could change without another table changing with it: its
    *  ETag then stands through runners' reports (B-287, S-BTN-243). */
   quiet?: boolean;
+  /** Resolve the selected dashboard runner before deciding a conditional read. */
+  offers?: boolean;
   /** False — or a predicate answering false for this call — where the answer must not be
    *  conditional (a read that does a check of its own after authorization). */
   etag?: false | ((call: ReadCall) => boolean);

@@ -3,14 +3,14 @@ title: "B-8 — Baton registration tokens and API keys beside SSH keys"
 id: B-8
 project: baton
 status: available
-updated: 2026-11-23
+updated: 2026-11-29
 repos:
   - baton
 tags:
   - roadmap-item
 order: 1111
 tier: critical
-description: "Owners mint scoped, expiring, revocable registration tokens for runners; a session registers an SSH key or an API key with one; the owners' `api_keys: false` refuses API-key runners for their repository; today's bearer and seed keys become API-key runner credentials with explicit grants, each raised for its owners (BATON_SPEC R-BTN-117, R-BTN-159, R-BTN-146); S-BTN-69, G-BTN-94, G-BTN-144. Requires: none."
+description: "Owners mint scoped, expiring, revocable registration tokens for runners; a session registers an SSH key or an API key with one; the owners' `api_keys: false` refuses API-key runners for their repository (BATON_SPEC R-BTN-117, R-BTN-159, R-BTN-146); S-BTN-69, G-BTN-94, G-BTN-144. Requires: none."
 topics:
   - baton
 owns: {}
@@ -22,7 +22,7 @@ depends_on: []
 **Brief:** the owner, 2026-10-16 and 2026-10-17, as specified by B-1 (baton#43).
 **Spec:** [BATON_SPEC §8.2](../spec/BATON_SPEC/08-runners.md#sec-8-2) ([R-BTN-117](../spec/BATON_SPEC/08-runners.md#sec-8-2), [R-BTN-146](../spec/BATON_SPEC/08-runners.md#sec-8-2)), [§11.1](../spec/BATON_SPEC/11-people.md#sec-11-1) ([R-BTN-13](../spec/BATON_SPEC/11-people.md#sec-11-1), [R-BTN-159](../spec/BATON_SPEC/11-people.md#sec-11-1)), [§11.2](../spec/BATON_SPEC/11-people.md#sec-11-2)
 ([R-BTN-57](../spec/BATON_SPEC/11-people.md#sec-11-2), [R-BTN-58](../spec/BATON_SPEC/11-people.md#sec-11-2)), [§13.2](../spec/BATON_SPEC/13-data-model.md#sec-13-2)'s `registration_tokens`, [§14](../spec/BATON_SPEC/14-api.md#sec-14)'s token, register and settings rows;
-`spec/BATON_SPEC_HISTORY.md`, Migrations: the bearer-key migration.
+The bearer-key migration is [B-410](B-410.mdx)'s.
 
 ### Requires
 
@@ -55,29 +55,25 @@ Registration tokens let the owner scope what such a session may become; R-BTN-15
    90 days. Bearer support for the push upgrade belongs to the proposed
    [R-BTN-91 doorbell](../spec/proposals/checks-and-executors.md#3-the-push-doorbell); the stream
    upgrade was retired with R-BTN-118. Refusing MCP keys belongs to B-25, which builds those keys.
-4. **The migration** (history, "Bearer-key migration"): the bearer tokens and `BATON_KEYS` seed
-   keys the code accepts become API-key runner credentials, granted on each repository they
-   heartbeated or claimed on in the 30 days before, with the capabilities they declared there
-   and `accepted_at` set to the migration's time, so no migrated runner stops. A seed key so
-   granted on two or more repositories lands at span 2 with sync off, and the release notes say
-   so. Each migrated grant is raised for its owners to confirm or revoke (through today's
-   listing if B-57 has not landed). Bearer tokens and `BATON_KEYS` are refused once the
-   migration has run.
+4. **Not here: the migration.** Moving today's bearer tokens and `BATON_KEYS` seed keys onto
+   API-key credentials, and refusing the old ones, is [B-410](B-410.mdx)'s. This ticket leaves
+   both old sign-in paths working as they are; leaving them is in scope, not a defect of it.
 
 ### Do not
 
+- Migrate, refuse or retire the legacy bearer and `BATON_KEYS` paths: B-410.
 - Store a token or an API key in clear: keep a hash.
 - Add a `courier` role, flag or scope: forge couriers have their own credential kind.
 
 ### Tests
 
 - S-BTN-69; G-BTN-94, G-BTN-144's token clause.
-- Unit: the migration's grants, span and `accepted_at`, on fixture keys.
 - `npm test`, `npm run typecheck` and `npm run check:spec` green.
 
 ### Exit criteria
 
 - [ ] the scenarios above pass on both hosts, with their traces replayed through the model where they touch the core
+- [ ] `check-traces` refuses a replay that shortens a pending fence's cutoff when API keys are disabled (round 8's finding on PR #321), with a negative test
 - [ ] merged under the review gate
 
 ## Status
@@ -95,11 +91,6 @@ _(2026-11-20: the spec simplification of 2026-11-19 (baton#299; `spec/BATON_SPEC
 
 _(2026-11-20: rules re-read: R-BTN-117, R-BTN-146)_
 
-_(2026-11-21: PR #321 remains partial. Item 3's push upgrade belongs to the proposed
-[R-BTN-91 doorbell](../spec/proposals/checks-and-executors.md#3-the-push-doorbell); the runner
-stream was retired with R-BTN-118. Neither has an endpoint to extend here. The MCP half of
-`api_keys: false` belongs with the MCP key implementation (B-25). Item 4 remains open: the
-seed stores SSH public keys, so retiring seed authentication without a separate holder cutover
-would strand existing runners. This PR does not perform or verify that migration.)_
-
 _2026-11-23 — tiers retired (spec/retire-tiers: [BATON_SPEC §6.6](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6) gate 5, [R-BTN-66](../spec/BATON_SPEC/01-what-baton-is.md#sec-1)): the struck tier clauses are gone from the spec — no ticket tier, runner ceiling, grant `max_tier`, ladder, `ready_by_tier` or `?tier=`. Build the rest without them._
+
+_(2026-11-29: **narrowed** at the owner's word. PR #321's eight review rounds each held the legacy credential cutover (old item 4) open. The PR's authors answered that the seed store holds only SSH public keys, so no database migration can hand a running runner a bearer secret, and retiring the old paths would strand it. Item 4 moves to [B-410](B-410.mdx); item 3 drops push, stream and MCP keys, as the PR's copy of this ticket already did. Of round 8's two blocking findings, the cutover is now out of scope and the `scripts/check-traces.mjs` one is left to fix. The owner, in a Claude Code session on bering, quoting the supervisor's recommendation to "narrow B-8 to the work that's done and move the blocked part into a new ticket": "please do this".)_
