@@ -231,7 +231,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
   const homeRepos = new Set([homeSlug(ctx.checkout), ctx.ticket.home ? settings.repos?.[ctx.ticket.home] ?? null : null]
     .filter((r): r is string => typeof r === 'string' && r !== '').map((r) => r.toLowerCase()));
   const otherRepos = repositories.filter((r) => !homeRepos.has(r.toLowerCase()));
-  const homeHeads = fix ? matchingHeads(ctx, entry).heads : [];
+  const homeHeads = fix && gitAt(ctx.checkout, ['remote']).split('\n').includes('origin') ? matchingHeads(ctx, entry).heads : [];
   const headsBefore = pushes && redEdge && otherRepos.length === 0 ? (fix ? homeHeads.sort().join('\n') : prHeads()) : '';
   // B-127: instructions and settings use their respective owner-signed commits when required.
   const signedCourse = ctx.signed_control?.course;

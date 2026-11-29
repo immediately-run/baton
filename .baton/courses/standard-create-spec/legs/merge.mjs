@@ -2341,7 +2341,7 @@ async function runAgent(ctx, { course, leg, names, spec, readsOnly: readsOnly2, 
   const prHeads = () => matchingHeads(ctx, entry).heads.sort().join("\n");
   const homeRepos = new Set([homeSlug(ctx.checkout), ctx.ticket.home ? settings.repos?.[ctx.ticket.home] ?? null : null].filter((r) => typeof r === "string" && r !== "").map((r) => r.toLowerCase()));
   const otherRepos = repositories.filter((r) => !homeRepos.has(r.toLowerCase()));
-  const homeHeads = fix ? matchingHeads(ctx, entry).heads : [];
+  const homeHeads = fix && gitAt(ctx.checkout, ["remote"]).split("\n").includes("origin") ? matchingHeads(ctx, entry).heads : [];
   const headsBefore = pushes && redEdge && otherRepos.length === 0 ? fix ? homeHeads.sort().join("\n") : prHeads() : "";
   const signedCourse = ctx.signed_control?.course;
   const courseSha = typeof signedCourse === "string" && signedCourse !== "" ? signedCourse : sha2;

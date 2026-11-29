@@ -2,7 +2,7 @@
 import { execRaw, ticketsBranch } from './ticket-state';
 import { pushFailure } from './push-failure';
 
-export const checkoutGit = (cwd: string, ...args: string[]): string => execRaw('git', args, cwd).trim();
+const checkoutGit = (cwd: string, ...args: string[]): string => execRaw('git', args, cwd).trim();
 
 export function fetchDefault(checkout: string, named: string | null | undefined): string {
   const branch = ticketsBranch(checkout, named);

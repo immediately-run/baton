@@ -1475,7 +1475,7 @@ exit 0
       const message = g('show', '-s', '--format=%B', red.marker);
       expect(message).toContain('npm run test exited 1');
       expect(message).not.toContain('<the course');
-      expect(message.trim().split('\n').slice(-3)).toEqual(['Baton-Tests: red', `Baton-Tested: ${tested}`, 'Baton-Claim: n1']);
+      expect(message.trim().split('\n').slice(-4)).toEqual(['Baton-Tests: red', `Baton-Tested: ${tested}`, `Baton-Tested-Base: ${main}`, 'Baton-Claim: n1']);
       // The close pushes it to the branch it tested; its sha is the leg's evidence.
       expect(stub.close(ctx('pr-open'), red)).toBe(red.marker);
       expect(execFileSync('git', ['-C', origin, 'rev-parse', 'refs/heads/claude/A-1-gate'], { encoding: 'utf8' }).trim()).toBe(red.marker);
@@ -1585,6 +1585,7 @@ exit 0
       expect(await stub.run({ ...ctx('fixed', quiet), ticket: { id: 'A-1', file: ticketFile } })).toEqual({ reached: 'fixed', next: 'run-tests' });
       // …but `repos:` naming the home itself is no other repository (2026-11-26: nearly every Baton
       // ticket names `baton`, and a fix that pushed nothing looped with its gate for 30 runs).
+      g('switch', '-q', 'main');
       writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(scaffolded), agent_command: 'true', repos: { home: 'acme/home' } }));
       const homeNamed = { sha: commitAll(root) };
       writeFileSync(ticketFile, '---\nid: A-1\ntitle: Names its home\nrepos: [home]\n---\n');
@@ -1592,8 +1593,10 @@ exit 0
       writeFileSync(ticketFile, '---\nid: A-1\ntitle: Names its home and another\nrepos: [home, acme/monorepo]\n---\n');
       expect(await stub.run({ ...ctx('fixed', homeNamed), ticket: { id: 'A-1', home: 'home', file: ticketFile } })).toEqual({ reached: 'fixed', next: 'run-tests' });
     } finally {
+      g('switch', '-q', 'main');
       g('reset', '-q', '--hard', main);
       g('remote', 'remove', 'origin');
+      if (g('branch', '--list', 'claude/A-1-fix')) g('branch', '-D', 'claude/A-1-fix');
       rmSync(origin, { recursive: true, force: true });
       rmSync(scratch, { recursive: true, force: true });
       rmSync(join(root, 'push.sh'), { force: true });
