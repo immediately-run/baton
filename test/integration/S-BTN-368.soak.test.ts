@@ -279,10 +279,17 @@ it('S-BTN-368 reports staleness in its UTC bucket and a later closure cannot era
 });
 
 it.each([
-  { label: 'keeps stale evidence before a normal arrival', start: T0 + 25 * 60 * MIN, stale: true },
-  { label: 'does not extend the old position past an arrival before the stale cutoff', start: T0 + DAY - 30_000, stale: false },
-])('S-BTN-368 $label', async ({ start, stale: wasStale }) => {
-  expect((await git.add('A').post()).status).toBe(200);
+  { label: 'keeps stale evidence before a normal arrival', start: T0 + 25 * 60 * MIN, stale: true, person: false },
+  { label: 'does not extend the old position past a normal arrival before the stale cutoff', start: T0 + DAY - 30_000, stale: false, person: false },
+  { label: 'does not extend the old position past a person-leg arrival before the stale cutoff', start: T0 + DAY - 30_000, stale: false, person: true },
+])('S-BTN-368 $label', async ({ start, stale: wasStale, person }) => {
+  const next = person ? 'decide' : 'review';
+  if (person) git.registry = [course(3, 3, { course: { ...roadmapPr, legs: { ...roadmapPr.legs,
+    decide: { kind: 'person', asks: 'owner', from: ['pr-open'], to: 'merged' },
+  } } })];
+  expect((await git.add('A', person ? {
+    question: { id: 'q-1', severity: 'high', options: [{ id: 'ship', reached: 'merged' }] },
+  } : {}).post()).status).toBe(200);
   await setClock(start);
   const w = await register();
   const c = await claimItem('vm-a', w.secret, { ticket_id: 'docs:A' });
@@ -291,18 +298,16 @@ it.each([
   await tick();
   const arrived = start + 20_000;
   await setClock(arrived);
-  expect((await endClaim('vm-a', w.secret, c.json.claim_id, { end_reason: 'suspended:pr-open', reached: 'pr-open', next: 'review' })).status).toBe(200);
-  git.place('A', placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]));
+  expect((await endClaim('vm-a', w.secret, c.json.claim_id, { end_reason: 'suspended:pr-open', reached: 'pr-open', next })).status).toBe(200);
+  git.place('A', placed('pr-open', [['implement', 'pr-open']], [[next, 'ready']]));
   expect((await git.refresh()).status).toBe(200);
+  expect(await rows('SELECT next_leg, changed_at FROM ticket_stations WHERE ticket_id = ?', 'docs:A')).toEqual([
+    { next_leg: next, changed_at: arrived },
+  ]);
   await setClock(start + MIN);
   await tick();
-  const samples = await rows<{ at: number; arrivals_json: string }>('SELECT at, arrivals_json FROM soak_positions WHERE repository_id = ? ORDER BY at', 'docs');
-  expect(samples.map((s) => ({ at: s.at, arrivals: JSON.parse(s.arrivals_json) }))).toEqual([
-    { at: start, arrivals: [{ ticket_id: 'docs:A', arrived: T0 }] },
-    { at: start + MIN, arrivals: [{ ticket_id: 'docs:A', arrived }] },
-  ]);
   await setClock(start + 2 * MIN);
-  // The second sample sees a ready review and a free slot; isolate the course verdict.
+  // With a runner review next, the second sample sees a ready review and a free slot.
   const { json } = await keyCall(owner, `${endpoint}?${window(start, start + 2 * MIN)}&max-idle-share=100`);
   const stale = wasStale ? [{ ticket_id: 'docs:A', at: start, code: 'stale' }] : [];
   expect(json.total.course).toEqual({ stale, stale_measured: true, deviations: [] });
@@ -313,4 +318,14 @@ it.each([
     expect(partial.json.total.course).toEqual({ stale: [], stale_measured: true, deviations: [] });
     expect(partial.json.verdict).toBe('PASS');
   }
+  if (person) {
+    const waiting = await keyCall(owner, `${endpoint}?${window(start + MIN, start + 2 * MIN)}&max-stale-hours=0`);
+    expect(waiting.json.total.course).toEqual({ stale: [], stale_measured: true, deviations: [] });
+    expect(waiting.json.verdict).toBe('PASS');
+  }
+  const samples = await rows<{ at: number; arrivals_json: string }>('SELECT at, arrivals_json FROM soak_positions WHERE repository_id = ? ORDER BY at', 'docs');
+  expect(samples.map((s) => ({ at: s.at, arrivals: JSON.parse(s.arrivals_json) }))).toEqual([
+    { at: start, arrivals: [{ ticket_id: 'docs:A', arrived: T0 }] },
+    { at: start + MIN, arrivals: [{ ticket_id: 'docs:A', arrived, ...(person ? { exempt: true } : {}) }] },
+  ]);
 });

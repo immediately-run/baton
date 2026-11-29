@@ -55,7 +55,7 @@ type Intervention = { ticket_id: string | null; at: number; act: string; key: st
 type CourseIssue = { ticket_id: string; at: number; code: string; leg?: string };
 type OrderRow = { ticket_id: string; at: number; position: number | null; skipped: string[]; skipped_outside: number; overridden: boolean; inversion: boolean; measured: boolean };
 type Sample = Omit<CapacitySample, 'repository' | 'refusals'> & { at: number; refusals_json: string };
-type Arrival = { ticket_id: string; arrived: number };
+type Arrival = { ticket_id: string; arrived: number; exempt?: true };
 
 const GOVERNANCE = new Set(['resolve', 'resolve-all', 'settings', 'instance-settings', 'policy-changed',
   'grant', 'grant-revoked', 'owner-added', 'owner-removed', 'courier-added', 'courier-revoked',
@@ -134,20 +134,21 @@ export class Soak {
     const arrivals = new Map(this.rows<{ id: string }>('SELECT id FROM repositories WHERE retired_at IS NULL AND cutover_at IS NOT NULL')
       .map(({ id }) => [id, [] as Arrival[]]));
     const graphs = new Map<string, Graph | null>();
-    for (const r of this.rows<Arrival & { repository_id: string; course_id: string; station: string; next_leg: string | null }>(`
-      SELECT t.id AS ticket_id, t.repository_id, t.course_id, s.station, s.next_leg, s.changed_at AS arrived
+    for (const r of this.rows<Omit<Arrival, 'exempt'> & { repository_id: string; course_id: string; station: string; next_leg: string | null; exempt: number }>(`
+      SELECT t.id AS ticket_id, t.repository_id, t.course_id, s.station, s.next_leg, s.changed_at AS arrived,
+        (EXISTS (SELECT 1 FROM closed_tickets c WHERE c.ticket_id = t.id)
+          OR EXISTS (SELECT 1 FROM ticket_blocks b WHERE b.ticket_id = t.id AND b.kind = 'ticket' AND (b.leg = '' OR b.leg = s.next_leg))) AS exempt
       FROM tickets t CROSS JOIN ticket_stations s ON s.ticket_id = t.id
       WHERE s.changed_at > 0
-        AND NOT EXISTS (SELECT 1 FROM closed_tickets c WHERE c.ticket_id = t.id)
-        AND NOT EXISTS (SELECT 1 FROM ticket_blocks b WHERE b.ticket_id = t.id AND b.kind = 'ticket' AND (b.leg = '' OR b.leg = s.next_leg))
       ORDER BY t.id`)) {
       const group = arrivals.get(r.repository_id);
       if (!group) continue;
       const key = `${r.repository_id}:${r.course_id}`;
       if (!graphs.has(key)) graphs.set(key, this.stations.graph(r.repository_id, r.course_id));
       const g = graphs.get(key);
-      if (!g || g.ends.has(r.station) || (r.next_leg && g.legs.get(r.next_leg)?.person)) continue;
-      group.push({ ticket_id: r.ticket_id, arrived: r.arrived });
+      // Even an exempt position can end a preceding position at its arrival time.
+      const exempt = r.exempt || !g || g.ends.has(r.station) || (r.next_leg && g.legs.get(r.next_leg)?.person);
+      group.push({ ticket_id: r.ticket_id, arrived: r.arrived, ...(exempt ? { exempt: true } : {}) });
     }
     return new Map([...arrivals].map(([repo, group]) => [repo, JSON.stringify(group)]));
   }
@@ -188,6 +189,7 @@ export class Soak {
       if (!arrivals) continue;
       if (span.end === end) stale_measured = true;
       for (const r of arrivals) {
+        if (r.exempt) continue;
         // A later sample can confirm an arrival inside this interval, even after the report ends.
         const nextArrival = nextArrivals.get(r.ticket_id);
         const until = nextArrival != null && nextArrival > r.arrived ? Math.min(span.end, nextArrival) : span.end;
