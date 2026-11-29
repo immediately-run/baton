@@ -38,9 +38,9 @@ export class QueueHealth {
             WHERE outcome = 'open' AND type = 'baton.unclaimable' AND ticket_id IN (SELECT value FROM json_each(?))`, now, ids);
         }
         const failures = diagnoses.filter((d) => d.code !== null);
-        if (failures.length) this.store.exec(`INSERT INTO queue_refusals (repository_id, ticket_id, leg, queued_since, code, count)
-          SELECT value->>'repository_id', value->>'ticket_id', value->>'leg', value->>'queued_since', value->>'code', ? FROM json_each(?) WHERE true
-          ON CONFLICT (ticket_id, leg, queued_since, code) DO UPDATE SET count = count + excluded.count`, count, JSON.stringify(failures));
+        if (failures.length) this.store.exec(`INSERT INTO queue_refusals (repository_id, ticket_id, leg, queued_since, runner_id, code, count)
+          SELECT value->>'repository_id', value->>'ticket_id', value->>'leg', value->>'queued_since', ?, value->>'code', ? FROM json_each(?) WHERE true
+          ON CONFLICT (ticket_id, leg, queued_since, runner_id, code) DO UPDATE SET count = count + excluded.count`, runner, count, JSON.stringify(failures));
       }
       if (refusal !== null) {
         const byRepo = new Map<string, Set<string>>();
@@ -99,7 +99,8 @@ export class QueueHealth {
     nonScheduling(this.store, () => {
       this.flushObservations();
       this.store.exec(`DELETE FROM queue_refusals AS r WHERE NOT EXISTS (
-        SELECT 1 FROM observed_queue q WHERE q.ticket_id = r.ticket_id AND q.leg = r.leg AND q.queued_since = r.queued_since)`);
+        SELECT 1 FROM observed_queue q JOIN runners w ON w.id = r.runner_id JOIN credentials c ON c.id = w.credential_id
+        WHERE q.ticket_id = r.ticket_id AND q.leg = r.leg AND q.queued_since = r.queued_since AND ${claimFleetSql()} AND ${granted})`, now);
       this.store.exec(`DELETE FROM runner_starvation AS s WHERE NOT EXISTS (
         SELECT 1 FROM observed_queue q JOIN runners w ON w.id = s.runner_id JOIN credentials c ON c.id = w.credential_id
         WHERE q.repository_id = s.repository_id AND ${claimFleetSql()} AND ${granted})`, now);
@@ -128,8 +129,8 @@ export class QueueHealth {
         }
         notices.push(...grouped.values());
       };
-      collect(this.rows<Notice & Count>(`SELECT repository_id, ticket_id, leg, 'baton.unclaimable' AS type, code, count
-        FROM queue_refusals WHERE queued_since <= ? ORDER BY count DESC, code`, due));
+      collect(this.rows<Notice & Count>(`SELECT repository_id, ticket_id, leg, 'baton.unclaimable' AS type, code, SUM(count) AS count
+        FROM queue_refusals WHERE queued_since <= ? GROUP BY repository_id, ticket_id, leg, code ORDER BY count DESC, code`, due));
       collect(this.rows<Notice & Count>(`SELECT repository_id, CAST(runner_id AS TEXT) AS ref, 'baton.runner-starved' AS type, code, count
         FROM runner_starvation s WHERE EXISTS (SELECT 1 FROM runner_starvation first
           WHERE first.runner_id = s.runner_id AND first.repository_id = s.repository_id AND first.since <= ?) ORDER BY count DESC, code`, due));

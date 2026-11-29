@@ -136,15 +136,16 @@ function listingsOf(cx: ReadCtx, repository: string, now: number, administrator:
   const syncWait = cx.sql<{ waiting_tickets: number }>(`SELECT COUNT(*) AS waiting_tickets FROM observed_queue q
     WHERE q.repository_id = ? AND ${awaitingSnapshotSql('q.ticket_id', 'q.repository_id')}
     AND NOT EXISTS (SELECT 1 FROM claims c WHERE c.ticket_id = q.ticket_id AND c.status = 'completed' AND c.confirmed_at IS NULL)`, repository)[0].waiting_tickets;
-  const lastSync = syncWait ? cx.sql<{ at: number; kind: string }>(`SELECT at, kind FROM (
-    SELECT at, kind, seq FROM events WHERE repository_id = ? AND actor = 'sync' AND kind IN ('snapshot-accepted', 'snapshot-rejected')
-    UNION ALL SELECT f.at, 'sync-read-failed', 0 FROM sync_read_failures f JOIN board_head h USING (repository_id)
-      WHERE f.repository_id = ? AND f.observation > h.observation) ORDER BY at DESC, seq DESC LIMIT 1`, repository, repository)[0] : null;
+  const lastSync = syncWait ? cx.sql<{ at: number; failure: string | null }>(
+    'SELECT at, failure FROM sync_results WHERE repository_id = ?', repository)[0] ??
+    cx.sql<{ at: number; failure: string | null }>(`SELECT at, NULLIF(kind, 'snapshot-accepted') AS failure FROM events
+      WHERE repository_id = ? AND actor = 'sync' AND kind IN ('snapshot-accepted', 'snapshot-rejected')
+      ORDER BY at DESC, seq DESC LIMIT 1`, repository)[0] : null;
   return {
     ...cx.core.syncNeedsYou(now, repository),
     awaiting_sync: syncWait ? [{ waiting_tickets: syncWait, last_sync_at: lastSync?.at ?? null,
-      failure: lastSync?.kind === 'sync-read-failed' ? 'The sync failed before it could post. Check its job log.'
-        : lastSync?.kind === 'snapshot-rejected' ? 'Baton held a rewritten history for the owner.' : null }] : [],
+      failure: lastSync?.failure === 'read-failed' ? 'The sync failed before it could post. Check its job log.'
+        : lastSync?.failure === 'snapshot-rejected' ? 'Baton held a rewritten history for the owner.' : null }] : [],
     unconfirmed: (claims.unconfirmed as Row[]).filter(byTicket),
     unacknowledged_releases: (claims.unacknowledged_releases as Row[])
       .map(({ payload_json, ...m }) => ({ ...m, payload: parsed(payload_json) }))

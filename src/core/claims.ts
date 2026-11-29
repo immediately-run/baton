@@ -7,7 +7,7 @@ import { codeReposOf } from './codeRepos';
 import type { Forge } from './forges';
 import type { AdvanceAnswer, ClaimAnswer, CourseResolution, NextLegs } from '../shared/runner-wire';
 import { expiredLeaseSql, isClaimLeaseLive, liveDeclaringRunnerSql, liveRunnerSql, type Lease } from './runnerLiveness';
-import { BatonError } from './http';
+import { BatonError, type ErrorCode } from './http';
 import { sessionLinkWhy, transcriptUrl, type SessionLinkView } from './links';
 import { groupBy, isUniqueViolation, logEvent, mintRunId, randomHex, type Random } from './db';
 import type { Deprecated } from './deprecated';
@@ -251,6 +251,15 @@ export type PostedEvidence = Map<number, { ticket: string; evidence: string; fou
 const SYNC_RECORD_MAX = 2000;
 /** R-BTN-10: the most unconfirmed ends the observation lists — one post's attestations (§4.4). */
 const EVIDENCE_LIST_MAX = 100;
+
+const GATE_REFUSAL_CODES: Readonly<Partial<Record<number | string, ErrorCode>>> = {
+  8: 'barred-tag', 9: 'stale-skills', 10: 'backing-off', 11: 'capacity-full',
+};
+const gateRefusalCode = (rule: number | string): ErrorCode => GATE_REFUSAL_CODES[rule] ?? 'not-eligible';
+const SCHEDULING_REFUSALS = new Set<ErrorCode>([
+  'no-eligible-ticket', 'not-eligible', 'blocked', 'frozen', 'not-cut-over',
+  ...Object.values(GATE_REFUSAL_CODES).filter((code): code is ErrorCode => code !== undefined),
+]);
 
 export class Claims {
   constructor(private readonly c: Ctx) {}
@@ -980,7 +989,7 @@ export class Claims {
    *  — `chain` and `isolation` by name (R-BTN-106, R-BTN-107). A rule-11 refusal names the
    *  capability and the holders the caller's key may see (R-BTN-178, R-BTN-99). */
   private refusal(ticketId: string, v: Exclude<GateVerdict, { ok: true }>, phase: Phase, w?: RunnerFacts, except: number | null = null): BatonError {
-    const code = v.code === 'blocked' ? 'blocked' : v.rule === 8 ? 'barred-tag' : v.rule === 9 ? 'stale-skills' : v.rule === 10 ? 'backing-off' : v.rule === 11 ? 'capacity-full' : 'not-eligible';
+    const code = v.code === 'blocked' ? 'blocked' : gateRefusalCode(v.rule);
     if (v.rule === 11 && v.capability) {
       const holders = this.seatHolders(v.capability, except, w);
       return new BatonError(code, `${ticketId}: ${v.capability}'s seats are full at ${phase === 'claim' ? 'a claim' : 'an advance'}${holders.length ? ` (held by ${holders.join(', ')})` : ''}`,
@@ -1057,10 +1066,12 @@ export class Claims {
     });
   }
 
-  observeQueue(health: QueueHealth, runner: number, b: ReturnType<typeof checkClaim>, error: BatonError) {
+  observeQueue(health: QueueHealth, runner: number, body: unknown, error: BatonError) {
+    if (!SCHEDULING_REFUSALS.has(error.code)) return;
+    const b = checkClaim(body);
     const untargeted = !b.ticket_id && !b.prefer;
     const now = this.c.now();
-    const code = String(error.extra.rule_code ?? error.extra.rule ?? error.code);
+    const code = String(error.extra.rule_code ?? (error.code === 'stale-skills' ? error.code : error.extra.rule) ?? error.code);
     const repeat = this.idleDiagnoses.get(error);
     if (repeat != null && health.repeat(repeat)) return;
     const evidence = untargeted && !b.legs ? this.idleEvidence.get(error.extra.detail as IdleDetail) : undefined;

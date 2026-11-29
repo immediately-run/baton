@@ -746,7 +746,7 @@ async function syncWithSources(args: SyncArgs & { sourceCache: string }): Promis
   const once = async () => {
     try {
       const r = await syncOnceRun();
-      await giveBack();
+      await giveBack(r.outcome.startsWith('failed:') ? 'read-failed' : undefined);
       return r;
     } catch (e) {
       await giveBack('read-failed');

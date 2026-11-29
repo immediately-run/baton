@@ -69,6 +69,35 @@ it('waits fifteen minutes with no live runner and closes on registration', async
   expect(await notices()).toEqual([]); // the lease just expired, not fifteen minutes ago
 });
 
+it('requires a live asker even when a different live runner has a grant', async () => {
+  await setup(new Git().add('T-1', { requires: ['agent-venue'] }));
+  const a = await register('vm-a', { capabilities: [] });
+  expect((await claimItem('vm-a', a.secret)).status).not.toBe(200);
+  await setClock(start + 14 * minute);
+  await register('vm-b');
+  expect((await beat('vm-a', a.secret)).status).toBe(200);
+  await setClock(start + 15 * minute);
+  await tick();
+  expect((await notices()).map((n) => n.type)).toEqual(expect.arrayContaining(['baton.unclaimable', 'baton.runner-starved']));
+  await setClock(start + 28 * minute);
+  await register('mac');
+  await setClock(start + 29 * minute);
+  await tick();
+  expect(await notices()).toEqual([]);
+});
+
+it('counts a named barred-tag refusal for starvation, not ticket unclaimability', async () => {
+  const git = new Git().add('T-1').place('T-1', { ...placed('filed', [], [['implement', 'ready']]), bars: { implement: ['worker:test'] } });
+  await setup(git);
+  const a = await register('vm-a', { tags: ['worker:test'] });
+  expect((await claimItem('vm-a', a.secret, { ticket_id: 'docs:T-1' })).json.code).toBe('barred-tag');
+  await setClock(start + 14 * minute);
+  expect((await beat('vm-a', a.secret)).status).toBe(200);
+  await setClock(start + 15 * minute);
+  await tick();
+  expect(await notices()).toMatchObject([{ type: 'baton.runner-starved', runner_id: a.id, detail: { codes: [{ code: 'barred-tag', count: 1 }] } }]);
+});
+
 it('ranks awaiting-sync above missing-capability, exposes the failed sync and clears on a fresh post', async () => {
   const git = new Git().add('T-1', { requires: ['agent-venue'] });
   await setup(git);
@@ -88,6 +117,14 @@ it('ranks awaiting-sync above missing-capability, exposes the failed sync and cl
   const { json: { observation } } = await observe();
   expect((await syncCall('/v1/sync/observation', { release: observation, failure: 'read-failed' })).status).toBe(200);
   expect(await read('needs-you')).toMatchObject({ listings: { awaiting_sync: [{ waiting_tickets: 1, last_sync_at: start + minute, failure: expect.stringContaining('failed') }] } });
+  await setClock(start + 2 * minute);
   expect((await git.refresh()).status).toBe(200);
   expect(await read('tickets?state=ready')).toMatchObject({ tickets: [{ state: 'ready' }] });
+  await setClock(start + 3 * minute);
+  expect(await git.refresh()).toMatchObject({ status: 200, unchanged: true });
+  await setClock(start + 4 * minute);
+  const next = await claimItem('vm-a', a.secret);
+  expect(next.status).toBe(200);
+  expect((await endClaim('vm-a', a.secret, next.json.claim_id, { end_reason: 'released:requested' })).status).toBe(200);
+  expect(await read('needs-you')).toMatchObject({ listings: { awaiting_sync: [{ waiting_tickets: 1, last_sync_at: start + 3 * minute, failure: null }] } });
 });

@@ -293,8 +293,8 @@ function claimWithIdle<T>(core: Pick<BatonCore, 'store' | 'config' | 'now' | 'bl
       return answer;
     });
   } catch (e) {
-    if (e instanceof BatonError && ['no-eligible-ticket', 'not-eligible', 'stale-skills', 'already-holding', 'frozen'].includes(e.code)) {
-      core.store.transaction(() => core.claims.observeQueue(core.queueHealth, runnerId, checkClaim(body), e));
+    if (e instanceof BatonError) {
+      core.store.transaction(() => core.claims.observeQueue(core.queueHealth, runnerId, body, e));
     }
     if (e instanceof BatonError && (e.code === 'no-eligible-ticket' || e.code === 'not-eligible' || e.code === 'stale-skills')) {
       const seconds = Number(core.config.BATON_IDLE_NOTIFY_AFTER_S);

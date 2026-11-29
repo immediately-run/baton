@@ -641,6 +641,21 @@ describe('syncMain’s busy retry (B-89, R-BTN-62)', () => {
     expect(none.seen).toEqual(['POST /v1/sync/observation']);
   });
 
+  it('reports a returned pre-post failure when releasing the observation', async () => {
+    dir = await scaffold();
+    const calls: unknown[] = [];
+    const transport = async (req: Request) => {
+      const path = new URL(req.url).pathname;
+      if (path === '/v1/sync/head') return Response.json({ code: 'forbidden', message: 'head read refused' }, { status: 403 });
+      expect(path).toBe('/v1/sync/observation');
+      const body = await req.json();
+      calls.push(body);
+      return Response.json(calls.length === 1 ? { sha: null, observation: 7 } : { released: 7 });
+    };
+    expect(await syncMain({ root: dir, url: 'https://baton.test', factsFile: join(dir, '.baton', 'facts.json'), token: 't', transport, log: () => {} })).toBe(1);
+    expect(calls).toEqual([{ outside_work: true }, { release: 7, failure: 'read-failed' }]);
+  });
+
   it('a ticket source that declares versions without read is refused at load, pinned or current (B-183, review round 1)', async () => {
     // A `current` declaration is the one whose claims would silently skip re-verification
     // without a `read` — the read-now comparison is that source's whole staleness protection

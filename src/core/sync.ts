@@ -63,10 +63,10 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
   // than the last accepted one, or a void or used number, is refused whole here.
   const n = p.observation;
   const { expectsEvidence } = core.observations.use(r, n, issuer);
-  const acceptObservation = () => core.observations.accept(r, n, {
+  const acceptObservation = (failure: 'snapshot-rejected' | null = null) => core.observations.accept(r, n, {
     version: p.source?.cli || null,
     missingEvidence: expectsEvidence && !p.sync_features?.includes(SYNC_EVIDENCE),
-  });
+  }, failure);
   // B-183 (§4.4, R-BTN-184): the `tickets-approved` guarantee is defined over a ticket file's
   // approval — a source that reads only as it is now has no file to approve, so its post to a
   // repository whose policy's floors include the guarantee is refused, naming it. What approval
@@ -93,7 +93,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
     // staleness do not stall for the hold's 24 hours. Its interim confirmations likewise.
     core.store.transaction(() => {
       requireBranchRegistryInForce(core, r, p);
-      acceptObservation();
+      acceptObservation('snapshot-rejected');
       core.syncWants.posted(r, n, p.sha);
       const seen = normative ? refreshStations(core, r, p, n, at, null, true) : new Map<string, Seen>();
       core.claims.confirm(confirmations, n);
