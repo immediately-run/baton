@@ -53,6 +53,8 @@ interface ConditionRow {
   raised_at: number;
   outcome: string;
   reraised: number;
+  detail_json: string | null;
+  ref: string | null;
 }
 
 /** An entry of the Needs-you list and the conditions route. */
@@ -69,7 +71,16 @@ export interface ConditionEntry {
   session_link?: boolean;
   restarts: Record<string, string> | null;
   default: string | null;
-  detail?: { reraised: number };
+  detail?: { reraised?: number; codes?: { code: string; count: number }[] };
+  runner_id?: number;
+}
+
+export function conditionDiagnosis(r: Pick<ConditionRow, 'type' | 'ref' | 'detail_json' | 'reraised'>) {
+  const queue = r.type === 'baton.unclaimable' || r.type === 'baton.runner-starved';
+  const detail = { ...(queue && r.detail_json ? JSON.parse(r.detail_json) as ConditionEntry['detail'] : {}),
+    ...(r.reraised ? { reraised: r.reraised } : {}) };
+  return { ...(Object.keys(detail).length ? { detail } : {}),
+    ...(r.type === 'baton.runner-starved' && r.ref != null ? { runner_id: Number(r.ref) } : {}) };
 }
 
 export function isInteraction(type: string): boolean {
@@ -276,7 +287,7 @@ export class Conditions {
       condition_id: r.id, ticket_id: r.ticket_id, leg: r.leg, run_id: r.run_id, type: r.type,
       disposition: r.disposition, severity: r.severity, raised_at: r.raised_at, ...conditionLink(r.type, r.url, disclose),
       restarts, default: r.default_restart,
-      ...(r.reraised ? { detail: { reraised: r.reraised } } : {}),
+      ...conditionDiagnosis(r),
     };
   }
 
@@ -287,7 +298,7 @@ export class Conditions {
    */
   needsYou(): ConditionEntry[] {
     return this.rows<ConditionRow>(
-      `SELECT id, repository_id, ticket_id, run_id, leg, type, disposition, severity, url, restarts_json, default_restart, raised_at, reraised
+      `SELECT id, repository_id, ticket_id, run_id, leg, type, disposition, severity, url, restarts_json, default_restart, raised_at, reraised, detail_json, ref
        FROM conditions WHERE outcome = 'open'
        ORDER BY CASE severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 ELSE 2 END, raised_at, id`,
     ).map((r) => this.entry(r, false));
@@ -321,7 +332,7 @@ export class Conditions {
     where.push('id > ?');
     params.push(after);
     const rows = this.rows<ConditionRow & { id: number }>(
-      `SELECT id, repository_id, ticket_id, run_id, leg, type, disposition, severity, url, restarts_json, default_restart, raised_at, reraised
+      `SELECT id, repository_id, ticket_id, run_id, leg, type, disposition, severity, url, restarts_json, default_restart, raised_at, reraised, detail_json, ref
        FROM conditions WHERE ${where.join(' AND ')} ORDER BY id LIMIT ${CONDITIONS_PAGE_MAX + 1}`, ...params);
     const page = rows.slice(0, CONDITIONS_PAGE_MAX).map((r) => this.entry(r, disclose));
     return { conditions: page, cursor: rows.length > CONDITIONS_PAGE_MAX ? String(page[page.length - 1].condition_id) : null };

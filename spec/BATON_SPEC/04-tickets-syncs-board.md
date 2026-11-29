@@ -319,7 +319,8 @@ numbers.
   - **Release.** A sync run that will not post gives its number back with
     `POST /v1/sync/observation {release: <number>}`. Only the issuer of the outstanding number
     may release or post it; revoking a sync key voids its number without resetting the counter.
-    See R-BTN-187 for quotas and owner alerts.
+    The release may include `failure: read-failed` to report that the sync failed before posting;
+    Baton records the time and code, never the error text. See R-BTN-187 for quotas and owner alerts.
   - Renewal and the bar on a credential that lets numbers lapse are
     proposed in [tickets and sources](../proposals/tickets-and-sources.md).
 

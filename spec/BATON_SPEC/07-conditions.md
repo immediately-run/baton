@@ -186,7 +186,7 @@ Not built either, each a design its rule below still states:
       reason the rule that raises it names. Every rule that raises one names it; nothing else
       lists them.
       - It carries a `detail` of identifiers and numbers only (§12.3).
-      - It closes when its cause ends. One raised within an hour of an earlier one of the same
+      - It closes when its cause ends, including the queue-health reports (R-BTN-75, R-BTN-72). One raised within an hour of an earlier one of the same
         `(type, ticket, ref)` closing is the same entry, its `detail` counting the raises
         (`reraised`).
   - **Resolving.** A `baton.*` condition is answered only through Baton's own authenticated

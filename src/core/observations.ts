@@ -71,11 +71,16 @@ export class Observations {
   }
 
   /** A refused post's number, used without judging it: it is no longer outstanding. */
-  release(repo: string, n: number, issuer: string | null = null): void {
+  release(repo: string, n: number, issuer: string | null = null, failed = false): void {
     this.c.store.transaction(() => {
       const h = this.row(repo);
       if (h.last_handed_out !== n || h.observation_issuer !== issuer || h.handed_out_at === null) return;
-      if (!this.expire(repo, h, this.c.now())) this.clear(repo);
+      const now = this.c.now();
+      if (!this.expire(repo, h, now)) {
+        this.clear(repo);
+        if (failed) nonScheduling(this.c.store, () => this.c.store.exec(`INSERT INTO sync_read_failures (repository_id, observation, at) VALUES (?, ?, ?)
+          ON CONFLICT (repository_id) DO UPDATE SET observation = excluded.observation, at = excluded.at`, repo, n, now));
+      }
     });
   }
 

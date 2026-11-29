@@ -77,7 +77,7 @@ export function versionedStore(inner: Store): VersionedStore {
     if (!tracking || quiet || rows <= 0) return;
     written += rows;
     // The owner's dispatch queue and idle timer are accounting writes, not scheduling changes.
-    if (table === 'runner_idle' || table === 'unblocked_dispatch') return;
+    if (table === 'runner_idle' || table === 'unblocked_dispatch' || table === 'queue_refusals' || table === 'runner_starvation' || table === 'queue_claim_observations') return;
     const activity = table != null && activityTables.has(table);
     activityDirty ||= activity;
     boardDirty ||= !activity;

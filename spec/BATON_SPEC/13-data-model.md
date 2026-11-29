@@ -97,6 +97,9 @@ checked in the transaction that adds or first accepts a key (§12.1).
 | `runner_capabilities` | `(runner_id, capability)` | `declared`, `provided` | Declared capabilities, expanded, and the executor's (R-BTN-107, R-BTN-121) |
 | `runner_effective_caps` | `(runner_id, repository_id, capability)` | — | Each runner's capabilities as its grants admit them: per granted repository for an owner- or administrator-made key, under `''` for any other key; `runner:` names always. Derived from `runner_capabilities` and the grants by triggers; what candidate matching reads (§6.6, R-BTN-58, R-BTN-121) |
 | `runner_idle` | `runner_id` | `started_at`, `notified` | The runner's current idle episode, one per runner, kept across host restarts (§8, B-244) |
+| `runner_starvation` | `(runner_id, repository_id, code)` | `since`, `count` | Refusal streak evidence for `baton.runner-starved` (§8.3) |
+| `queue_refusals` | `(ticket_id, leg, queued_since, code)` | `repository_id`, `count` | Exclusion counts for the current queue episode (R-BTN-75) |
+| `queue_claim_observations` | `id` | `payload_json`, `count` | Pending claim outcomes, containing subjects and codes only, folded in claim order by the alarm (R-BTN-75) |
 | `runner_tags` | `(runner_id, tag)` | — | R-BTN-60 |
 | `runner_courses` | `(runner_id, repository_id, course_id)` | `version` | What its checkouts can run (R-BTN-48) |
 | `fleet_capabilities` | `(repository_id, capability)` | `runners` | Live granted runners declaring each capability (R-BTN-75) |
@@ -109,6 +112,7 @@ checked in the transaction that adds or first accepts a key (§12.1).
 | `board_head` | `repository_id` | `fleet_version`, `course_data` (opaque JSON by course), `sha`, `observation`, `last_handed_out`, `observation_issued_at`, `stations_observation` (the latest accepted snapshot to post stations), `source_kind`, `source_versions` (the last accepted post's ticket-source declaration) | The head and the observation counter (R-BTN-11, R-BTN-62, R-BTN-70, R-BTN-74, R-BTN-150) |
 | `sync_quota` | `(issuer, kind)` | `hour`, `used` | Each sync issuer's posts this hour, by kind; a refused post uses the quota too (R-BTN-62, R-BTN-187) |
 | `sync_lapses` | `(repository_id, issuer)` | `day`, `lapses`, `at` | Observations an issuer let expire, counted per day, for Needs you; a revoked sync key's row goes (R-BTN-62, R-BTN-187) |
+| `sync_read_failures` | `repository_id` | `observation`, `at` | The latest reported read failure, with no error text (§4.4) |
 | `sync_control_changes` | `(repository_id, sha)` | `detail_json`, `at` | Control-path changes a post moved the head onto, read from the push deliveries, for Needs you (R-BTN-187, R-BTN-194) |
 | `held_snapshots` | (`repository_id`, `sha`) | `parent_sha`, `head_sha`, `ticket_count`, `received_at`, `auto_accept_at`, `observation`, `accepted_at` | A `force` post held for the owner (R-BTN-11) |
 | `sync_fingerprints` | `repository_id` | `digest`, `scheduling_v` | The last accepted snapshot's fingerprint and the scheduling version it was materialized at (§4.3, R-BTN-196); derived, and moves no version |

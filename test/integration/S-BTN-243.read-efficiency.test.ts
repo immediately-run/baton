@@ -206,6 +206,11 @@ describe('S-BTN-243 bounded reads without changing matching', { timeout: 120_000
       const holder = await register(cred);
       expect(await claimItem(cred, holder.secret, { ticket_id: `docs:${id}` })).toMatchObject({ status: 200 });
     }
+    // Measure the requests, not an alarm the host may run beside them because T0 is in the past.
+    await withCore(async (c) => {
+      const { scheduler } = (c as unknown as { ports: { scheduler: { set(at: number): Promise<void> } } }).ports;
+      await scheduler.set(Date.now() + 3_600_000);
+    });
     const recommendation = () => runnerCall('/v1/runner/recommendations', { secret: idle.secret });
     const read = await measure(recommendation);
     expect(read.value.status).toBe(200);

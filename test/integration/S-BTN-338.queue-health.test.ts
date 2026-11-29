@@ -1,0 +1,93 @@
+// S-BTN-338 (B-361): queue notices and a post-end snapshot wait, on both hosts.
+import { expect, it } from 'vitest';
+import roadmap from '../fixtures/courses/roadmap-pr/course.json';
+import { adminSession, advance, beat, claimItem, course, cutover, endClaim, Git, observe, placed, register,
+  sessionCall, setAdminKeys, setClock, syncCall, tick, withCore } from '../helpers';
+import { makeKey } from '../lib/sshKeys';
+
+const start = Date.parse('2026-11-25T12:00:00Z');
+const minute = 60_000;
+const repo = '/v1/repositories/docs';
+const notices = () => withCore((c) => c.conditions.list('docs', { open: true, type: 'baton' }).conditions);
+
+async function setup(git: Git) {
+  await setClock(start);
+  expect((await git.post()).status).toBe(200);
+  await cutover(start);
+}
+
+it('names chain on the ticket and the starved runner, then closes each on a successful claim', async () => {
+  const git = new Git().add('T-1');
+  git.registry = [course(3, 3, { course: { ...roadmap, legs: { ...roadmap.legs,
+    review: { ...roadmap.legs.review, no_chain_from: ['implement', 'fix'] } } } })];
+  await setup(git);
+  const a = await register('vm-a');
+  const claim = await claimItem('vm-a', a.secret);
+  expect(claim.status).toBe(200);
+  expect((await advance('vm-a', a.secret, claim.json.claim_id, { leg: 'implement' })).status).toBe(200);
+  expect((await endClaim('vm-a', a.secret, claim.json.claim_id,
+    { end_reason: 'suspended:pr-open', reached: 'pr-open', next: 'review' })).status).toBe(200);
+  git.place('T-1', placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]));
+  expect(await git.post()).toMatchObject({ status: 200, confirmed: 1 });
+  expect((await claimItem('vm-a', a.secret)).json.code).toBe('no-eligible-ticket');
+  expect((await claimItem('vm-a', a.secret)).json.code).toBe('no-eligible-ticket');
+  await setClock(start + 14 * minute);
+  expect((await beat('vm-a', a.secret)).status).toBe(200);
+  await tick();
+  expect(await notices()).toEqual([]);
+  await setClock(start + 15 * minute);
+  await tick();
+  expect(await notices()).toEqual(expect.arrayContaining([
+    expect.objectContaining({ type: 'baton.unclaimable', ticket_id: 'docs:T-1', leg: 'review', detail: { codes: [{ code: 'chain', count: 2 }] } }),
+    expect.objectContaining({ type: 'baton.runner-starved', runner_id: a.id, detail: { codes: [{ code: 'chain', count: 2 }] } }),
+  ]));
+  git.add('T-2');
+  expect((await git.post()).status).toBe(200);
+  expect((await claimItem('vm-a', a.secret)).json.ticket_id).toBe('docs:T-2');
+  await tick();
+  expect(await notices()).toMatchObject([
+    { type: 'baton.unclaimable', ticket_id: 'docs:T-1', detail: { codes: [{ code: 'chain', count: 3 }] } },
+  ]);
+  const b = await register('vm-b');
+  expect((await claimItem('vm-b', b.secret)).status).toBe(200);
+  expect(await notices()).toEqual([]);
+});
+
+it('waits fifteen minutes with no live runner and closes on registration', async () => {
+  await setup(new Git().add('T-1'));
+  await setClock(start + 14 * minute);
+  await tick();
+  expect(await notices()).toEqual([]);
+  await setClock(start + 15 * minute);
+  await tick();
+  expect((await notices()).map((n) => n.type)).toEqual(['baton.no-runner']);
+  await register('vm-a');
+  await tick();
+  expect(await notices()).toEqual([]);
+  await setClock(start + 30 * minute);
+  await tick();
+  expect(await notices()).toEqual([]); // the lease just expired, not fifteen minutes ago
+});
+
+it('ranks awaiting-sync above missing-capability, exposes the failed sync and clears on a fresh post', async () => {
+  const git = new Git().add('T-1', { requires: ['agent-venue'] });
+  await setup(git);
+  const admin = await makeKey('ssh-ed25519', 'admin');
+  await setAdminKeys(admin);
+  const cookie = await adminSession(admin);
+  const a = await register('vm-a');
+  const b = await register('vm-b', { capabilities: [] });
+  const claim = await claimItem('vm-a', a.secret);
+  expect(claim.status).toBe(200);
+  expect((await endClaim('vm-a', a.secret, claim.json.claim_id, { end_reason: 'released:requested' })).status).toBe(200);
+  expect(await withCore((c) => c.claims.eligibility(['docs:T-1'], [a.id, b.id]).get('docs:T-1')))
+    .toEqual({ eligible: [], failed_rule: 'awaiting-sync' });
+  const read = async (suffix: string) => (await sessionCall(cookie, `${repo}/${suffix}`)).json();
+  expect(await read('tickets?state=awaiting-sync')).toMatchObject({ tickets: [{ state: 'awaiting-sync' }] });
+  await setClock(start + minute);
+  const { json: { observation } } = await observe();
+  expect((await syncCall('/v1/sync/observation', { release: observation, failure: 'read-failed' })).status).toBe(200);
+  expect(await read('needs-you')).toMatchObject({ listings: { awaiting_sync: [{ waiting_tickets: 1, last_sync_at: start + minute, failure: expect.stringContaining('failed') }] } });
+  expect((await git.refresh()).status).toBe(200);
+  expect(await read('tickets?state=ready')).toMatchObject({ tickets: [{ state: 'ready' }] });
+});

@@ -737,11 +737,11 @@ async function syncWithSources(args: SyncArgs & { sourceCache: string }): Promis
   // so the next run is not held `sync-busy` for ten minutes. A post uses the number, accepted or
   // refused, so only an unposted one is given back. Kept here, not in the vendored syncOnce.
   let held: number | null = null;
-  const giveBack = async (): Promise<void> => {
+  const giveBack = async (failure?: 'read-failed'): Promise<void> => {
     if (held == null) return;
     const n = held;
     held = null;
-    await api.releaseObservation(n).catch(() => {}); // best effort: it lapses in ten minutes anyway
+    await api.releaseObservation(n, failure).catch(() => {}); // best effort: it lapses in ten minutes anyway
   };
   const once = async () => {
     try {
@@ -749,7 +749,7 @@ async function syncWithSources(args: SyncArgs & { sourceCache: string }): Promis
       await giveBack();
       return r;
     } catch (e) {
-      await giveBack();
+      await giveBack('read-failed');
       throw e;
     }
   };

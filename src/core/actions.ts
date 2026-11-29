@@ -372,7 +372,7 @@ export const ACTIONS: Action[] = [
     effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/tickets' },
     callers: REPOSITORY_READERS,
     input: { type: 'object', properties: {
-      state: { type: 'string', enum: ['unconfirmed', 'running', 'waiting-person', 'held', 'blocked', 'backing-off', 'suspended', 'ready', 'closed', 'closed-today'], description: 'One state word, or a tab: blocked groups held, blocked, waiting-person, backing-off and suspended; closed-today is closed.' },
+      state: { type: 'string', enum: ['unconfirmed', 'running', 'waiting-person', 'held', 'blocked', 'backing-off', 'awaiting-sync', 'suspended', 'ready', 'closed', 'closed-today'], description: 'One state word, or a tab: blocked groups held, blocked, waiting-person, backing-off, awaiting-sync and suspended; closed-today is closed.' },
       q: { type: 'string', description: 'A case-insensitive substring of the id or the title.' },
       cursor: { type: 'string', description: 'The next_cursor a page gave.' },
     } },

@@ -88,7 +88,8 @@ export type Phase = 'claim' | 'advance';
 /** A numbered rule of §7.2, or one §2m names: `chain` (R-BTN-106), `isolation` (R-BTN-107). */
 export type GateRule = keyof typeof GATE_CODES | 'chain' | 'isolation' | 'person';
 
-export type GateVerdict = { ok: true } | { ok: false; rule: GateRule; code: string; capability?: string };
+export type GateCode = (typeof GATE_CODES)[keyof typeof GATE_CODES] | (typeof EXTRA_GATE_CODES)[number];
+export type GateVerdict = { ok: true } | { ok: false; rule: GateRule; code: GateCode; capability?: string };
 
 /** The refusal code of each rule (§7.2, §11). Rule 6 is retired (R-BTN-121 as amended, B-104)
  * and never refuses; its number stays unused, like 12's. */
@@ -103,7 +104,13 @@ export const GATE_CODES = {
   11: 'capacity-full',
 } as const;
 
-const refuse = (rule: GateRule, code: string = typeof rule === 'number' ? GATE_CODES[rule] : rule): GateVerdict => ({ ok: false, rule, code });
+export const EXTRA_GATE_CODES = ['blocked', 'held', 'chain', 'isolation', 'person', 'awaiting-sync'] as const;
+
+// The furthest gate reached wins. The snapshot clause is checked last by gatesFor.
+export const GATE_ORDER: readonly GateCode[] = [GATE_CODES[1], 'blocked', GATE_CODES[3], 'held', GATE_CODES[7],
+  GATE_CODES[4], GATE_CODES[8], 'chain', 'isolation', 'person', GATE_CODES[9], GATE_CODES[10], GATE_CODES[11], 'awaiting-sync'];
+
+const refuse = (rule: GateRule, code: GateCode = typeof rule === 'number' ? GATE_CODES[rule] : rule): GateVerdict => ({ ok: false, rule, code });
 
 /** Whether a claim row still holds its ticket (rule 3): active, completed but unconfirmed (§6.7),
  *  or reaped while its runner was alive and not yet fenced (R-BTN-19). */

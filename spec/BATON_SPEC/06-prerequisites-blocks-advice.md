@@ -119,6 +119,14 @@ Not built, each a design its rule below still states:
     `ticket_requires` writes its rows in the same transaction. A ticket blocked 24 hours on a
     capability no live runner has raises `baton.capability-missing`. One runner's answer is
     rule 4, computed on the spot.
+  - **Queue health.** A leg posted `ready` and queued for 15 minutes raises ticket condition
+    `baton.unclaimable` if at least one live runner granted on the repository has asked and all
+    asking runners were refused it. For each untargeted claim, Baton counts the exclusion code
+    for each queued leg in scope. The condition's `detail.codes` lists codes and counts, most
+    frequent first. A claim, a departure from the queue, or an ask that passes for the leg clears
+    that evidence and closes the condition. Queued work with no live granted runner for 15 minutes
+    raises repository condition `baton.no-runner`; it closes when the queue empties or a granted
+    runner is live. Both are reports (R-BTN-163), not prerequisites.
   - **`found`.** A row a `blocked` end writes is `during-run`; every other row, including one
     present at the claim's start, is `before-start`.
   - Rows and the messages they cause count against the write budget (§2).
@@ -372,6 +380,12 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
   | 13 | No repository of the ticket (home, or a `repos:` entry with reach, R-BTN-140) has a held rename (R-BTN-138) | claim | `rename-held` |
   | `person` | The leg is not a person's (R-BTN-116) | claim, advance | `person` |
   | `floor` | Every guarantee a floor names holds on every repository the ticket reaches: its home and each `repos:` entry with reach (R-BTN-140, R-BTN-189) | claim, advance | `floor-broken` |
+  - **Ready list.** The read names the refusal of the runner that reached furthest in the
+    claim gates, including rule 1's final `awaiting-sync` check. The list of eligible runners
+    also applies the offer filters (including resource advice, closed intake and stopped repositories).
+    A ready leg waiting on the snapshot clause is shown as `awaiting-sync` rather than `ready`,
+    below the other ticket-local impediments. Needs you shows the last sync time and its failure
+    when reported (R-BTN-62).
 
   Rules `chain` (R-BTN-106), `isolation` (R-BTN-107), `entry` (R-BTN-109), `not-selected`
   (R-BTN-63) and `selection-pending` (R-BTN-205) are gates too; `trusted` is proposed (R-BTN-182). `isEligible`, in the shared decision

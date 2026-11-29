@@ -146,6 +146,11 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   attempt, and when a heartbeat answer's `selection_wants` count is above zero, it asks `POST
   /v1/runner/selections` for a selection want (R-BTN-205) and answers one before it claims. A claim that waits (R-BTN-40, R-BTN-195) holds only
   its own place, never the runner's other claims.
+  - **Starved runner.** A live runner whose claims receive only refusals for 15 minutes while
+    granted repositories have queued legs raises `baton.runner-starved` (R-BTN-163), visible
+    in the affected repositories. Its `detail.codes` lists the refusal codes and counts.
+    A successful claim, loss of liveness or the end of the work in scope clears the streak and
+    closes the condition. This does not gate claims.
   - **Restart requested.** With `--restart-when-behind`, at a claim boundary with no claims
     held, the runner compares its loaded CLI checkout commit with its branch's local tracking ref.
     If strictly behind, it logs why and takes the graceful drain path, exiting `75` instead

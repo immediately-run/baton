@@ -19,7 +19,7 @@ import { declaredOutputFault, pointerReach, ticketInputs } from './contracts';
 import { pointerAllowed } from './contractPointers';
 import { GIT_EVIDENCE_TYPE, type BoardPayload, type PostedAttestation } from './board';
 import { forgeCoordinates, repositoryOf, transcriptReposOf } from './registry';
-import { GATE_CODES, gatesFor, type GateContext, type GateLeg, type GateTicket, type GateVerdict, type Phase } from './gates';
+import { GATE_CODES, GATE_ORDER, gatesFor, type GateContext, type GateLeg, type GateTicket, type GateVerdict, type Phase } from './gates';
 import { extendsPath, graphOf, leaves, modelsOutsideWork, resolveLeg, resolveStation, runsOf, type Graph, type Step } from './graph';
 import type { OutsideWork } from './outsideWork';
 import { baseChain, PATTERN_STEPS_MAX, unboundedAt, validate, type Schema } from '../shared/schema.mjs';
@@ -36,6 +36,7 @@ import type { Blocks } from './blocks';
 import type { Conditions } from './conditions';
 import type { History } from './history';
 import type { IdleDetail, IdleGate } from './idleReasons';
+import type { Diagnosis, QueueHealth, Queued } from './queueHealth';
 const EXPEDITE_BOUND = 2; // §7.2 rule 2, advice
 /** §2e: a claim regressed this long is listed under Needs you. */
 export const REGRESSED_FLAG_MS = 30 * 60_000;
@@ -265,6 +266,8 @@ export class Claims {
   /** B-237 (R-BTN-196): each idle runner's memoised "nothing eligible", in memory only — an
    *  evicted object recomputes once. */
   private readonly idle = new Map<number, IdleMemo>();
+  private readonly idleEvidence = new WeakMap<IdleDetail, Diagnosis[]>();
+  private readonly idleDiagnoses = new WeakMap<BatonError, number>();
   /** B-237's test seam: true reads as before it — every candidate gated, nothing cached, no
    *  memo, the refusal's second candidate query — so a test can compare the answers. */
   reference = false;
@@ -830,7 +833,7 @@ export class Claims {
    * `limit`; the answer is the one gating every candidate gives. `page0` is the first reading,
    * every group's, rule 9's included, for a refusal's `stale-skills` check.
    */
-  private recommend(w: RunnerFacts, limit: number, out?: { page0?: Candidate[]; needsFullPrefix?: boolean }, all = false, only?: readonly string[]): Recommendation[] {
+  private recommend(w: RunnerFacts, limit: number, out?: { page0?: Candidate[]; needsFullPrefix?: boolean; excluded?: Map<string, string> }, all = false, only?: readonly string[]): Recommendation[] {
     const groups = new Map<string, { rows: (Candidate & { item: ItemFacts })[]; done: boolean; passed: [number, number]; cut: boolean }>();
     // B-127 (fail closed, unpenalised): no ticket of a repository whose required control has no
     // signed version is recommended — see unsignedControlBlocked.
@@ -880,9 +883,9 @@ export class Claims {
       for (const c of read) {
         const key = `${c.repository_id}\u0000${c.course_id}`;
         if (wanted && !wanted.includes(key)) continue;
-        if (unsignedBlocked.has(c.repository_id)) continue;
+        if (unsignedBlocked.has(c.repository_id)) { out?.excluded?.set(c.id, 'unsigned-control'); continue; }
         // R-BTN-4 (B-188): a repository where the runner already holds its bound offers nothing more.
-        if (w.held >= this.claimBound(w, c.repository_id)) continue;
+        if (w.held >= this.claimBound(w, c.repository_id)) { out?.excluded?.set(c.id, 'max-claims'); continue; }
         counts.set(key, (counts.get(key) ?? 0) + 1);
         const g = groups.get(key) ?? { rows: [], done: false, passed: [0, 0], cut: false };
         groups.set(key, g);
@@ -896,9 +899,12 @@ export class Claims {
         // R-BTN-76: a leg blocked on a resource — for the fleet, or for this runner by its own
         // instances — is left out after the gate query: advice, never a refusal.
         // R-BTN-79: so is a new ticket of a course whose intake is closed, so its queues drain.
-        if (c.r9 && item?.station?.next_leg && this.gate(w, item, item.station.next_leg, 'claim').ok && !this.resourceAdvice(w.id, item.id, item.station.next_leg).length
-          && (out || this.canOffer(item.id, w))
-          && !this.intakeClosed(item)) {
+        if (c.r9 && item?.station?.next_leg) {
+          const leg = item.station.next_leg;
+          const v = this.gate(w, item, leg, 'claim');
+          const code = !v.ok ? v.code : this.resourceAdvice(w.id, item.id, leg).length ? 'resource'
+            : !out && !this.canOffer(item.id, w) ? 'floor-broken' : this.intakeClosed(item) ? 'intake' : null;
+          if (code !== null) { out?.excluded?.set(c.id, code); continue; }
           g.rows.push({ ...c, item });
           g.passed[run]++;
           if (sortedPage) pagePassed.set(key, (pagePassed.get(key) ?? 0) + 1);
@@ -1029,8 +1035,44 @@ export class Claims {
     catch (error) { if (!(error instanceof BatonError)) throw error; return false; }
   }
 
+  private offerExclusion(w: RunnerFacts, item: ItemFacts, leg: string): string | null {
+    if (this.unsignedControlBlocked().has(item.repository)) return 'unsigned-control';
+    if (w.held >= this.claimBound(w, item.repository)) return 'max-claims';
+    const v = this.gate(w, item, leg, 'claim');
+    if (!v.ok) return v.code;
+    if (this.resourceAdvice(w.id, item.id, leg).length) return 'resource';
+    if (this.intakeClosed(item)) return 'intake';
+    if (!this.canOffer(item.id, w)) return 'floor-broken';
+    return null;
+  }
+
+  /** Diagnose candidates the recommendation query may not have visited (including cache hits). */
+  private queueExclusions(runnerId: number, tickets: ReturnType<QueueHealth['queuedFor']>, refusal: string | null, untargeted: boolean, only?: readonly string[]) {
+    return this.cached(() => {
+      const w = this.runner(runnerId);
+      return tickets.filter((q) => !only || only.includes(q.leg)).map((q) => {
+        const item = untargeted ? this.item(q.ticket_id) : null;
+        return { ...q, code: item ? (refusal === 'frozen' ? refusal : this.offerExclusion(w, item, q.leg)) : refusal };
+      });
+    });
+  }
+
+  observeQueue(health: QueueHealth, runner: number, b: ReturnType<typeof checkClaim>, error: BatonError) {
+    const untargeted = !b.ticket_id && !b.prefer;
+    const now = this.c.now();
+    const code = String(error.extra.rule_code ?? error.extra.rule ?? error.code);
+    const repeat = this.idleDiagnoses.get(error);
+    if (repeat != null && health.repeat(repeat)) return;
+    const evidence = untargeted && !b.legs ? this.idleEvidence.get(error.extra.detail as IdleDetail) : undefined;
+    const diagnoses = evidence ?? this.queueExclusions(runner, health.queuedFor(runner, now), code, untargeted, b.legs);
+    if (diagnoses.length) {
+      const id = health.remember(runner, now, diagnoses, code, untargeted);
+      if (evidence && diagnoses.every((d) => d.code !== null)) this.idleDiagnoses.set(error, id);
+    }
+  }
+
   /** A named or preferred ticket goes through the same gate as the default offer. */
-  private decide(w: RunnerFacts, wanted: string | null, prefer: ClaimPreference[] | null = null, only?: readonly string[]): { item: ItemFacts; advice: Record<string, unknown> | null } {
+  private decide(w: RunnerFacts, wanted: string | null, prefer: ClaimPreference[] | null = null, only?: readonly string[], excluded?: Map<string, string>): { item: ItemFacts; advice: Record<string, unknown> | null } {
     if (prefer) {
       for (const { ticket_id } of prefer) {
         if ((!w.grants || w.grants[repositoryOf(ticket_id)]) && !this.item(ticket_id)) {
@@ -1049,15 +1091,19 @@ export class Claims {
       throw new BatonError('no-eligible-ticket', 'none of the preferred tickets can be claimed', { refusals });
     }
     if (wanted) return this.decideNamed(w, wanted);
-    const read: { page0?: Candidate[]; needsFullPrefix?: boolean } = {};
+    const read: { page0?: Candidate[]; needsFullPrefix?: boolean; excluded?: Map<string, string> } = { excluded };
+    const canOffer = (r: Recommendation) => {
+      if (this.canOffer(r.ticket_id, w)) return true;
+      excluded?.set(r.ticket_id, 'floor-broken');
+      return false;
+    };
     // Don't gate 50 tickets to claim the first where the prefix is conclusive.
     const prefix = this.reference ? null : this.recommend(w, 1, read, false, only);
-    const recs = prefix && !read.needsFullPrefix && (!prefix.length || this.canOffer(prefix[0].ticket_id, w))
+    const recs = prefix && !read.needsFullPrefix && (!prefix.length || canOffer(prefix[0]))
       ? prefix : this.recommend(w, 50, read, false, only);
     // §12.8 (B-145): a recommended ticket is offered only where the floor rule lets it be — the
     // first one that is not on a stopped repository.
-    const first = recs.find((r) => this.canOffer(r.ticket_id, w))
-      ?? recs[0];
+    const first = recs.find(canOffer) ?? recs[0];
     if (first) {
       this.refuseStopped(first.ticket_id, w);
       return { item: this.item(first.ticket_id)!, advice: { recommendation: first } };
@@ -1088,16 +1134,22 @@ export class Claims {
    *  Start with the key's visible repositories, never with other workers' grants or holdings. */
   private idleDetail(w: RunnerFacts): IdleDetail {
     const groups = new Map<string, Map<string, IdleGate>>();
-    for (const { id } of this.rows<{ id: string }>(`SELECT t.id FROM tickets t
-      JOIN repositories p ON p.id = t.repository_id AND p.retired_at IS NULL AND p.cutover_at IS NOT NULL
+    const evidence: Diagnosis[] = [];
+    for (const q of this.rows<Queued & { active: number }>(`SELECT t.id AS ticket_id, t.repository_id, n.leg,
+      MAX(n.ready_since, COALESCE((SELECT MAX(c.ended_at) FROM claims c WHERE c.ticket_id = t.id AND c.ended_at IS NOT NULL), 0)) AS queued_since,
+      EXISTS (SELECT 1 FROM claims c WHERE c.ticket_id = t.id AND c.status = 'active') AS active
+      FROM tickets t JOIN repositories p ON p.id = t.repository_id AND p.retired_at IS NULL AND p.cutover_at IS NOT NULL
       JOIN ticket_stations s ON s.ticket_id = t.id
       JOIN ticket_next_legs n ON n.ticket_id = t.id AND n.leg = s.next_leg AND n.state = 'ready'
       WHERE (? IS NULL OR t.repository_id IN (SELECT value FROM json_each(?))) ORDER BY t.id`,
     w.grants ? 1 : null, JSON.stringify(Object.keys(w.grants ?? {})))) {
-      const item = this.item(id);
-      const leg = item?.station?.next_leg;
-      if (!item || !leg) continue;
-      const why = this.idleGate(w, item, leg);
+      const item = this.item(q.ticket_id);
+      if (!item) continue;
+      const why = this.idleGate(w, item, q.leg);
+      if (!q.active && q.queued_since != null) {
+        const code = why?.gate === 'attempts-exhausted' ? 'held' : why?.gate === 'unconfirmed-end' ? 'claimed' : why?.gate ?? null;
+        evidence.push({ repository_id: q.repository_id, ticket_id: q.ticket_id, leg: q.leg, queued_since: q.queued_since, code });
+      }
       if (!why) continue;
       const gates = groups.get(item.repository) ?? new Map<string, IdleGate>();
       groups.set(item.repository, gates);
@@ -1111,7 +1163,9 @@ export class Claims {
         entry.readings = [...new Map(readings.map((r) => [JSON.stringify(r), r])).values()].slice(0, 5);
       }
     }
-    return { repositories: [...groups].map(([repository, gates]) => ({ repository, gates: [...gates.values()].sort((a, b) => a.gate.localeCompare(b.gate)) })) };
+    const detail = { repositories: [...groups].map(([repository, gates]) => ({ repository, gates: [...gates.values()].sort((a, b) => a.gate.localeCompare(b.gate)) })) };
+    this.idleEvidence.set(detail, evidence);
+    return detail;
   }
 
   private idleGate(w: RunnerFacts, item: ItemFacts, leg: string): Omit<IdleGate, 'count' | 'tickets'> | null {
@@ -1136,6 +1190,7 @@ export class Claims {
     const resources = this.resourceAdvice(w.id, item.id, leg);
     if (resources.length) return { gate: 'resource', readings: this.c.blocks?.unavailableReadings(repo, resources, (instance) => this.c.resourceReadings?.stateReading(instance)) ?? [] };
     if (this.intakeClosed(item)) return { gate: 'intake' };
+    if (!this.canOffer(item.id, w)) return { gate: 'floor-broken' };
     return null;
   }
 
@@ -1162,8 +1217,9 @@ export class Claims {
    *  runner that came closest (the gates' own order; `no-runner` with no runner to ask). A
    *  read: it decides nothing and writes nothing. */
   eligibility(ticketIds: readonly string[], runnerIds: readonly number[]): Map<string, { eligible: number[]; failed_rule: string | null }> {
-    const order = ['not-ready', 'claimed', 'not-granted', 'missing-capability', 'barred-tag', 'chain', 'isolation', 'stale-skills', 'backing-off', 'capacity-full'];
+    const order: readonly string[] = ['frozen', 'not-cut-over', 'unsigned-control', 'max-claims', ...GATE_ORDER, 'resource', 'intake', 'floor-broken'];
     return this.cached(() => {
+      const frozen = this.frozenAt() != null;
       const runners = runnerIds.map((id) => this.runner(id));
       const out = new Map<string, { eligible: number[]; failed_rule: string | null }>();
       for (const id of ticketIds) {
@@ -1173,11 +1229,11 @@ export class Claims {
         let failed: string | null = runners.length && item && leg ? null : item && leg ? 'no-runner' : 'not-ready';
         let reach = -1;
         if (item && leg) for (const w of runners) {
-          const v = this.gate(w, item, leg, 'claim');
-          if (v.ok) eligible.push(w.id);
-          else if (order.indexOf(v.code) >= reach) {
-            reach = order.indexOf(v.code);
-            failed = v.code;
+          const code = frozen ? 'frozen' : !this.cutOver(id) ? 'not-cut-over' : this.offerExclusion(w, item, leg);
+          if (code === null) eligible.push(w.id);
+          else if (order.indexOf(code) >= reach) {
+            reach = order.indexOf(code);
+            failed = code;
           }
         }
         out.set(id, { eligible, failed_rule: eligible.length ? null : failed });
@@ -1315,9 +1371,9 @@ export class Claims {
 
   /** `decide` with the per-request reads cached, and a claim with no ticket named that finds
    *  nothing noted as idle (B-237). */
-  private decideNoting(w: RunnerFacts, wanted: string | null, version: number, prefer: ClaimPreference[] | null = null, only?: readonly string[]): { item: ItemFacts; advice: Record<string, unknown> | null } {
+  private decideNoting(w: RunnerFacts, wanted: string | null, version: number, prefer: ClaimPreference[] | null = null, only?: readonly string[], excluded?: Map<string, string>): { item: ItemFacts; advice: Record<string, unknown> | null } {
     try {
-      return this.cached(() => this.decide(w, wanted, prefer, only));
+      return this.cached(() => this.decide(w, wanted, prefer, only, excluded));
     } catch (e) {
       if (!wanted && !prefer && !only && e instanceof BatonError && (e.code === 'no-eligible-ticket' || e.code === 'stale-skills')) this.idleNote(w.id, version, e);
       throw e;
@@ -1337,7 +1393,7 @@ export class Claims {
   /** `POST /v1/runner/claim` (§6.2): idempotent by `request_id`; the lock is the index. The claim
    *  is at the ticket's posted station, running nothing, its path recorded (R-BTN-63). */
   // @model claim sha256:e1abff2cbb15
-  claim(runnerId: number, body: unknown) {
+  claim(runnerId: number, body: unknown, beforeClaim?: (ticket: string, excluded: ReadonlyMap<string, string>) => void) {
     const b = checkClaim(body);
     // R-BTN-47 (B-173): a wanted ticket of a repository not registered — retired, or never
     // there — is not-found before the cutover gate, which reads the live repositories alone.
@@ -1362,7 +1418,9 @@ export class Claims {
     const idle = b.ticket_id || b.prefer || b.legs ? null : this.idleHit(runnerId);
     if (idle?.refusal) throw idle.refusal;
     const version = schedulingVersion(this.c.store);
-    const { item, advice } = this.decideNoting(w, b.ticket_id, version, b.prefer, b.legs);
+    const excluded = new Map<string, string>();
+    const { item, advice } = this.decideNoting(w, b.ticket_id, version, b.prefer, b.legs, beforeClaim && !b.ticket_id && !b.prefer ? excluded : undefined);
+    beforeClaim?.(item.id, excluded);
     const rationale = b.rationale === null ? undefined : JSON.parse(b.rationale) as unknown;
     const savedAdvice = rationale === undefined ? advice : { ...advice, rationale };
     const st = item.station!;
