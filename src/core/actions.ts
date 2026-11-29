@@ -133,7 +133,9 @@ export const ACTIONS: Action[] = [
   {
     id: 'repo.board', summary: 'One repository as the dashboard lists it: its ready tickets and the live claims’ holders.',
     effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/board' },
-    callers: REPOSITORY_READERS, input: NONE,
+    callers: REPOSITORY_READERS, input: { type: 'object', properties: {
+      offer_runner: { type: 'string', description: 'Dashboard session only: a live runner visible here, for its fleet positions (administrators) or repository positions (scoped sessions).' },
+    } },
   },
   {
     id: 'repo.blocked', summary: 'The repository’s blocked tickets with their blocks, or the tickets blocked on one thing.',
@@ -374,6 +376,7 @@ export const ACTIONS: Action[] = [
     input: { type: 'object', properties: {
       state: { type: 'string', enum: ['unconfirmed', 'running', 'waiting-person', 'held', 'blocked', 'backing-off', 'suspended', 'ready', 'closed', 'closed-today'], description: 'One state word, or a tab: blocked groups held, blocked, waiting-person, backing-off and suspended; closed-today is closed.' },
       q: { type: 'string', description: 'A case-insensitive substring of the id or the title.' },
+      offer_runner: { type: 'string', description: 'Dashboard session only: a live runner visible here, for its fleet positions (administrators) or repository positions (scoped sessions).' },
       cursor: { type: 'string', description: 'The next_cursor a page gave.' },
     } },
   },

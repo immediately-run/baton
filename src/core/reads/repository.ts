@@ -14,14 +14,14 @@ import type { ReadRoute } from './kit';
 const legacy = (action: string, over: Partial<ReadRoute> = {}): ReadRoute => ({
   action,
   clock: true,
-  run: async (cx, call) => (await repositoryRead(cx.core, call.req, call.url, call.repository!, call.principal, call.sessionLink))
+  run: async (cx, call) => (await repositoryRead(cx.core, call.req, call.url, call.repository!, call.principal, call.sessionLink, call.runnerId, call.offerView))
     ?? (() => { throw new BatonError('not-found', `no route GET ${call.url.pathname}`); })(),
   ...over,
 });
 
 export const REPOSITORY_READS: ReadRoute[] = [
   // The board shows the holders' lease ends, and the policy read its own instant: the clock's.
-  legacy('repo.board'),
+  legacy('repo.board', { offers: true }),
   legacy('repo.policy'),
   legacy('repo.blocked'),
   // `ticket.show` is served by ./tickets.ts (B-218): B-126's answer, extended.
