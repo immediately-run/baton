@@ -5,7 +5,7 @@
 // order is the read's, the failed rule is drawn for a ticket nobody can take, Running draws the
 // lease bar, `stalled` and the condition a leg waits on.
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { actionsFor } from '../../src/core/actions';
 import { STATE_MARKS } from '../../src/dashboard/screens/tickets/parts';
 import { tabCount, TICKET_TABS } from '../../src/dashboard/screens/tickets/TicketsScreen';
@@ -41,6 +41,7 @@ const ROWS: TicketRow[] = [
 ];
 const COUNTS = { unconfirmed: 1, running: 2, 'waiting-person': 1, held: 1, blocked: 6, 'backing-off': 1, suspended: 1, ready: 5, closed: 1, total: 19 };
 const LIST = '/v1/repositories/docs/tickets';
+const RUNNERS = '/v1/repositories/docs/runners';
 
 function serve(routes: Record<string, Route> = {}) {
   return mockFetch({
@@ -52,6 +53,32 @@ function serve(routes: Record<string, Route> = {}) {
 }
 const rowOf = (local: string) => [...document.querySelectorAll('tr.tk-row')].find((tr) => tr.querySelector('th .mono')?.textContent === `docs:${local}`) as HTMLElement;
 const bandOf = (local: string) => rowOf(local).nextElementSibling as HTMLElement;
+
+it.each(['board', 'tickets'])('S-BTN-22: %s shows a selected runner’s offers and falls back after it expires', async (page) => {
+  const query = page === 'board' ? '?state=ready' : '';
+  const answer = (ready_position: number) => ({ tickets: [{ ...ROWS[0], rank: 20, ready_position }], counts: COUNTS, matched: 1 });
+  let expired = false;
+  serve({
+    '/v1/repositories/docs/board': { granted_capabilities: null },
+    [RUNNERS]: { runners: [{ runner_id: 4, hostname: 'host-four', session_name: 'sess-four', alive: true, kind: 'vm' }] },
+    [`${LIST}${query}`]: answer(3),
+    [`${LIST}${query}${query ? '&' : '?'}offer_runner=4`]: () => ({ body: expired
+      ? { ...answer(3), offer_view: 'unavailable' }
+      : { ...answer(2), offer_view: 'fleet' } }),
+    [`${LIST}?state=running`]: { tickets: [], counts: COUNTS, matched: 0 },
+  });
+  const { store } = renderApp(`/repositories/docs/${page}`);
+  expect(await screen.findByText(/queue #3/)).toBeDefined();
+  await screen.findByRole('option', { name: 'host-four · sess-four' });
+  fireEvent.change(screen.getByRole('combobox', { name: 'Order for' }), { target: { value: '4' } });
+  expect(await screen.findByText(/offer #2/)).toBeDefined();
+  expect(screen.getByText(/full offer order/)).toBeDefined();
+  expired = true;
+  await act(() => store.refresh());
+  expect(await screen.findByText(/Selected runner unavailable; showing the repository queue/)).toBeDefined();
+  expect(screen.getByText(/queue #3/)).toBeDefined();
+  expect(screen.queryByText(/offer #2/)).toBeNull();
+});
 
 describe('the Tickets table (B-209 item 2)', () => {
   it('sums a tab’s count from the read’s counts, and draws none where the read has none', () => {
@@ -66,7 +93,7 @@ describe('the Tickets table (B-209 item 2)', () => {
     serve();
     renderApp('/repositories/docs/tickets');
     const table = await screen.findByRole('table', { name: 'Tickets' });
-    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Ticket', 'State', 'Position', 'Requires']);
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Ticket', 'State', 'Rank', 'Position', 'Requires']);
     // The order is the read's: no row is moved.
     expect([...table.querySelectorAll('tr.tk-row th')].map((th) => th.textContent!.split(' ')[0])).toEqual(ROWS.map((r) => r.ticket_id));
     for (const r of ROWS) {
@@ -168,8 +195,8 @@ describe('the Tickets table (B-209 item 2)', () => {
     expect(await screen.findByText('Showing 2 of 2')).toBeDefined();
     expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
     expect(calls.some((c) => c.path === `${LIST}?state=ready&q=x&cursor=c.1`)).toBe(true);
-    // No second read beyond the list (and the shell's two).
-    expect([...new Set(calls.map((c) => c.path.split('?')[0]))].sort()).toEqual(['/v1/actions', '/v1/repositories', LIST]);
+    // Apart from the shell, only the list and the runner picker read.
+    expect([...new Set(calls.map((c) => c.path.split('?')[0]))].sort()).toEqual(['/v1/actions', '/v1/repositories', RUNNERS, LIST]);
   });
 
   it('says so when the repository has no ticket, and draws the one refusal for a repository not the caller’s', async () => {
@@ -259,4 +286,98 @@ describe('the Board (B-209 item 1)', () => {
     expect(chips).toEqual(['cap-a', HOSTILE]);
     expect(document.querySelector('img')).toBeNull();
   });
+});
+
+it.each(['board', 'tickets'])('S-BTN-22: %s restarts pagination when the selected runner expires', async (page) => {
+  const board = page === 'board';
+  const base = `${LIST}${board ? '?state=ready' : ''}`;
+  const selected = `${base}${board ? '&' : '?'}offer_runner=4`;
+  const queue = Array.from({ length: 101 }, (_, i) => row(`T-${i + 1}`, 'ready', { ready_position: i + 1 }));
+  // T-1 is not offered, so the selected first page ends one row later than the queue's.
+  const offered = [...queue.slice(1).map((r, i) => ({ ...r, ready_position: i + 1 })), { ...queue[0], ready_position: null }];
+  const answer = (tickets: TicketRow[], next_cursor?: string) => ({ tickets, next_cursor, counts: { ready: 101, total: 101 }, matched: 101 });
+  let expired = false;
+  const { calls } = serve({
+    '/v1/repositories/docs/board': { granted_capabilities: null },
+    [RUNNERS]: { runners: [{ runner_id: 4, hostname: 'host-four', session_name: 'sess-four', alive: true, kind: 'vm' }] },
+    [base]: answer(queue.slice(0, 100), 'queue'),
+    [`${LIST}?state=ready&cursor=queue`]: answer(queue.slice(100)),
+    [`${LIST}?state=running`]: answer([]),
+    [selected]: () => ({ body: expired
+      ? { ...answer(queue.slice(0, 100), 'queue'), offer_view: 'unavailable' }
+      : { ...answer(offered.slice(0, 100), 'offers'), offer_view: 'fleet' } }),
+    [`${selected}&cursor=offers`]: () => ({ body: expired
+      ? { ...answer([]), offer_view: 'unavailable' }
+      : { ...answer(offered.slice(100)), offer_view: 'fleet' } }),
+    [`${selected}&cursor=queue`]: () => ({ body: { ...answer(queue.slice(100)), offer_view: 'unavailable' } }),
+  });
+  const { store } = renderApp(`/repositories/docs/${page}`);
+  await screen.findByRole('option', { name: 'host-four · sess-four' });
+  fireEvent.change(screen.getByRole('combobox', { name: 'Order for' }), { target: { value: '4' } });
+  await screen.findByText(/full offer order/);
+  if (!board) fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+  if (board) await waitFor(() => expect(rowOf('T-1')).toBeDefined());
+  else await screen.findByText('Showing 101 of 101');
+
+  expired = true;
+  await act(() => store.refresh());
+  await screen.findByText(/Selected runner unavailable/);
+  if (!board) {
+    expect(screen.getByText('Showing 100 of 101')).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    await screen.findByText('Showing 101 of 101');
+  }
+  await waitFor(() => expect(rowOf('T-101')).toBeDefined());
+  expect(calls.some((c) => c.path === `${selected}&cursor=queue`)).toBe(true);
+});
+
+it.each([
+  ['board', 100], ['tickets', 100], ['board', 200], ['tickets', 200],
+] as const)('S-BTN-22: %s follows a live runner reorder at boundary %i', async (page, boundary) => {
+  const board = page === 'board';
+  const base = `${LIST}${board ? '?state=ready' : ''}`;
+  const selected = `${base}${board ? '&' : '?'}offer_runner=4`;
+  const total = boundary + 1;
+  const queue = Array.from({ length: total }, (_, i) => row(`T-${i + 1}`, 'ready'));
+  const reordered = [...queue.slice(0, boundary - 1), queue[boundary], queue[boundary - 1]];
+  let swapped = false;
+  const answer = (cursor?: string) => {
+    const order = swapped ? reordered : queue;
+    // The server resumes after the cursor ticket at its current position.
+    const start = cursor ? order.findIndex((r) => r.ticket_id === cursor) + 1 : 0;
+    const tickets = order.slice(start, start + 100).map((r, i) => ({ ...r, ready_position: start + i + 1 }));
+    return { body: { tickets, next_cursor: start + 100 < total ? tickets.at(-1)!.ticket_id : undefined,
+      counts: { ready: total, total }, matched: total, offer_view: 'fleet' } };
+  };
+  serve({
+    '/v1/repositories/docs/board': { granted_capabilities: null },
+    [RUNNERS]: { runners: [{ runner_id: 4, hostname: 'host-four', session_name: 'sess-four', alive: true, kind: 'vm' }] },
+    [`${LIST}?state=running`]: { tickets: [], counts: { total }, matched: 0 },
+    [selected]: () => answer(),
+    ...Object.fromEntries([100, boundary, total].map((n) => [
+      `${selected}&cursor=docs%3AT-${n}`, () => answer(`docs:T-${n}`),
+    ])),
+  });
+  const { store } = renderApp(`/repositories/docs/${page}`);
+  await screen.findByRole('option', { name: 'host-four · sess-four' });
+  fireEvent.change(screen.getByRole('combobox', { name: 'Order for' }), { target: { value: '4' } });
+  await screen.findByText(/full offer order/);
+  if (!board) {
+    for (let shown = 100; shown <= boundary; shown += 100) {
+      await screen.findByText(`Showing ${shown} of ${total}`);
+      fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    }
+  }
+  await waitFor(() => expect(rowOf(`T-${total}`).textContent).toContain(`offer #${total}`));
+
+  swapped = true;
+  await act(() => store.refresh());
+  if (!board) {
+    await screen.findByText(`Showing ${boundary} of ${total}`);
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    await screen.findByText(`Showing ${total} of ${total}`);
+  }
+  await waitFor(() => expect(rowOf(`T-${boundary}`).textContent).toContain(`offer #${total}`));
+  expect(rowOf(`T-${total}`).textContent).toContain(`offer #${boundary}`);
+  expect(document.querySelectorAll('tr.tk-row')).toHaveLength(total);
 });

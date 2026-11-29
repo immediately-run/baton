@@ -61,7 +61,7 @@ export interface Ctx {
   fits: (runnerId: number, ticketId: string) => boolean;
   /** R-BTN-80: a ticket's decisions were first stored, or closed — their notices follow, in the
    *  same transaction. */
-  decisions: { opened: (ticket: string, ids: string[]) => void; closed: (ticket: string, ids: string[]) => void };
+  decisions: { opened: (ticket: string, ids: string[], at?: number) => void; closed: (ticket: string, ids: string[]) => void };
   /** R-BTN-81: a logged `blocked` or `unblocked` is a history row too. */
   history: Pick<History, 'record'>;
   /** R-BTN-79: whatever is re-evaluated here — the queued leg, the course, the hold — is what
@@ -378,7 +378,12 @@ export class Blocks {
          WHERE l.ticket_id = ? AND f.live_runner = 1 AND f.usable_instances > 0 AND f.open_instances = 0`, id)
         .map((n) => ({ kind, ref: n.resource, leg: n.leg, until: this.expectedBack(n.resource) }));
     }
-    return this.rows<{ decision_id: string; leg: string }>('SELECT decision_id, leg FROM ticket_decisions WHERE ticket_id = ?', id)
+    // The automatic retry leaves the question and its notices open, not the scheduling block.
+    return this.rows<{ decision_id: string; leg: string }>(`SELECT d.decision_id, d.leg FROM ticket_decisions d
+      LEFT JOIN ticket_overrides o ON o.ticket_id = d.ticket_id WHERE d.ticket_id = ?
+      AND NOT (d.source = 'baton' AND d.decision_id = 'baton:retries'
+        AND COALESCE(o.hold, 0) = 0 AND o.exhausted_retry_position IS NOT NULL
+        AND json_extract(o.exhausted_retry_position, '$.awaiting_alarm') IS NOT 1)`, id)
       .map((d) => ({ kind, ref: d.decision_id, leg: d.leg, until: null }));
   }
 
@@ -442,8 +447,15 @@ export class Blocks {
     this.exec('DELETE FROM ticket_blocks WHERE ticket_id = ?', id);
     this.exec('DELETE FROM leg_needs WHERE ticket_id = ?', id);
     // Its decisions close with it, and so do their notices (R-BTN-80).
-    this.c.decisions.closed(id, this.rows<{ decision_id: string }>('SELECT decision_id FROM ticket_decisions WHERE ticket_id = ?', id).map((d) => d.decision_id));
+    this.closeDecisions(id, false);
+  }
+
+  closeDecisions(id: string, refresh = true) {
+    const ids = this.rows<{ decision_id: string }>('SELECT decision_id FROM ticket_decisions WHERE ticket_id = ?', id).map((d) => d.decision_id);
+    if (!ids.length) return;
+    this.c.decisions.closed(id, ids);
     this.exec('DELETE FROM ticket_decisions WHERE ticket_id = ?', id);
+    if (refresh) this.write([id], ['decision']);
   }
 
   // ── Baton's own decisions (R-BTN-78) ─────────────────────────────────────────────────────
@@ -455,10 +467,10 @@ export class Blocks {
 
   /** Raise Baton's decision `id` on the whole ticket, `asks: owner`, in the caller's transaction:
    *  a `decision` block with its notices (R-BTN-78, R-BTN-80). A decision already open is left. */
-  raise(ticket: string, id: BatonDecision, detail: string | null = null): boolean {
+  raise(ticket: string, id: BatonDecision, detail: string | null = null, openedAt?: number): boolean {
     if (this.hasDecision(ticket, id)) return false;
     this.exec(`INSERT INTO ticket_decisions (ticket_id, decision_id, leg, asks, url, source, question) VALUES (?, ?, '', 'owner', NULL, 'baton', ?)`, ticket, id, detail);
-    this.c.decisions.opened(ticket, [id]);
+    this.c.decisions.opened(ticket, [id], openedAt);
     this.write([ticket], ['decision']);
     return true;
   }

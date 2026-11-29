@@ -20,6 +20,7 @@ export interface Condition {
   closed_how?: string | null;
   resolve_url?: string;
   allowed?: string[];
+  detail?: { count?: number; ids?: string[] };
 }
 
 /** `condition.show`: the condition with its ticket's position and what waits on its ticket. */
@@ -55,6 +56,7 @@ export interface NeedsYou {
   repository: string;
   conditions: Condition[];
   questions: Question[];
+  retry_decisions?: { ticket_id: string; station: string | null; opened_at: number | null }[];
   listings: Record<string, ListingRow[]>;
   held_posts: number;
   elsewhere: string[];

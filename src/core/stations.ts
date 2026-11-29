@@ -15,6 +15,7 @@ import { repositoryOf } from './registry';
 import type { History } from './history';
 import { BATON_WAITS } from './blocks';
 import { ticketInputs } from './contracts';
+import { legacyExhaustion } from './retryState';
 
 /** What one snapshot showed of one ticket, against the previous accepted one. */
 export interface Seen {
@@ -291,6 +292,29 @@ export class Stations {
   recheckCourse(repo: string, course: string, previous: Graph | null = null) {
     const g = this.graph(repo, course);
     if (!g) return;
+    // Carry the failed leg through renames both during the hold and after the alarm lifts it.
+    for (const [oldLeg, leg] of g.legRenames) {
+      this.exec(`UPDATE ticket_overrides SET exhausted_retry_position = json_set(exhausted_retry_position, '$.leg', ?)
+                 WHERE ticket_id IN (SELECT id FROM tickets WHERE repository_id = ? AND course_id = ?)
+                   AND json_extract(exhausted_retry_position, '$.leg') = ?`, leg, repo, course, oldLeg);
+    }
+    // Pre-upgrade holds have no marker. Recover the failed leg from the final counted claim before
+    // a later course drops the old alias; the queued leg alone is not evidence of what failed.
+    if (g.legRenames.size) {
+      for (const t of this.rows<{ id: string }>(
+        `SELECT t.id
+         FROM ticket_overrides o JOIN tickets t ON t.id = o.ticket_id
+         JOIN ticket_decisions d ON d.ticket_id = t.id AND d.decision_id = 'baton:retries' AND d.source = 'baton'
+         WHERE t.repository_id = ? AND t.course_id = ? AND o.hold = 1
+           AND o.hold_reason = 'attempts-exhausted' AND o.exhausted_retry_position IS NULL`, repo, course)) {
+        const held = legacyExhaustion(this.c.store, t.id);
+        if (!held?.leg) continue;
+        const prior = (previous && resolveLeg(previous, held.leg)) ?? held.leg;
+        const leg = resolveLeg(g, prior) ?? resolveLeg(g, held.leg) ?? prior;
+        this.exec('UPDATE ticket_overrides SET exhausted_retry_position = ? WHERE ticket_id = ?',
+          JSON.stringify({ ...held, leg, awaiting_alarm: 1 }), t.id);
+      }
+    }
     // A previously terminal person answer still stands. If the new graph gives it a single
     // runner continuation, queue that leg from the recorded position, not from git's shorter path.
     const continued = [...(previous?.ends ?? [])].filter((s) => g.stations.has(s) && !g.ends.has(s));

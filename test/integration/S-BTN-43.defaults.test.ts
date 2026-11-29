@@ -31,8 +31,9 @@ import { initMain, parseSyncArgs, syncMain } from '../../src/defaults/cli';
 const init = (root: string, ...argv: string[]) => initMain(argv, { root, log: () => {} });
 import type { PrFact } from '../../src/defaults/course-pr';
 import type { BranchCommit } from '../../src/defaults/pr-markers';
-import { ORIGIN, keyCall, register, rows, setAdminKeys, setClock, syncToken, seedClaim, seedClaimLeg } from '../helpers';
+import { ORIGIN, keyCall, register, restorePreUnrankedIn, rows, setAdminKeys, setClock, syncToken, seedClaim, seedClaimLeg, withCore } from '../helpers';
 import { makeKey } from '../lib/sshKeys';
+import { dibberWords } from '../../src/defaults/dibber';
 
 const T0 = Date.parse('2026-10-16T12:00:00Z');
 
@@ -55,12 +56,13 @@ class DefaultsBoard extends GitRepo {
 
   commit(message = 'wiki'): string { return super.commit(message); }
   /** One sync: recorded facts, the harness's sync credential, the local host's transport. */
+  logs: string[] = [];
   async sync(...extra: string[]): Promise<void> {
     const facts = join(this.dir, '.baton', 'facts.json');
     writeFileSync(facts, JSON.stringify(this.facts));
     const token = await syncToken();
     const args = parseSyncArgs(['--root', this.dir, '--url', ORIGIN, '--facts', facts, ...extra], {});
-    await syncMain({ ...args, auth: () => ({ Authorization: `Bearer ${token}` }), transport: (req) => hostCall(req), log: () => {} });
+    await syncMain({ ...args, auth: () => ({ Authorization: `Bearer ${token}` }), transport: (req) => hostCall(req), log: (line) => this.logs.push(line) });
   }
 }
 
@@ -133,6 +135,91 @@ async function recorded(...gates: Gate[]): Promise<void> {
 }
 
 describe('S-BTN-43 a repository with no course code', () => {
+  it('names unranked open tickets, updates one advisory condition and closes it when ranked', async () => {
+    await init(repo.dir, '--own');
+    for (let i = 10; i < 61; i++) repo.write(`tickets/extra-${i}.md`, `---\nid: T-${i}\n---\n`);
+    repo.commit();
+    await repo.sync();
+    const list = async () => (await rows<{ id: number; outcome: string; unranked_json: string }>(
+      "SELECT id, outcome, unranked_json FROM conditions WHERE repository_id = 'docs' AND type = 'baton.unranked'",
+    )).map(({ unranked_json, ...r }) => ({ ...r, detail: JSON.parse(unranked_json) }));
+    const first = await list();
+    expect(first).toEqual([{ id: expect.any(Number), outcome: 'open', detail: { count: 54, ids: expect.arrayContaining(['T-1']) } }]);
+    expect(first[0].detail.ids).toHaveLength(50);
+    const warnings = repo.logs.filter((line) => line.includes('baton.unranked:'));
+    expect(warnings).toHaveLength(54);
+    expect(warnings).toContain('baton.unranked: T-1 (tickets/first.md) has no order');
+    expect(await recommendable('T-1')).not.toEqual([]);
+
+    repo.write('tickets/first.md', '---\nid: T-1\norder: 0\n---\n');
+    repo.commit();
+    await repo.sync();
+    expect(await list()).toEqual([{ id: first[0].id, outcome: 'open', detail: { count: 53, ids: expect.not.arrayContaining(['T-1']) } }]);
+    repo.write('tickets/second.md', '---\nid: T-2\norder: 2\n---\n');
+    repo.write('tickets/third.md', '---\nid: T-3\norder: 3\n---\n');
+    for (let i = 10; i < 61; i++) repo.write(`tickets/extra-${i}.md`, `---\nid: T-${i}\norder: ${i}\n---\n`);
+    repo.commit();
+    await repo.sync();
+    expect(await list()).toEqual([expect.objectContaining({ id: first[0].id, outcome: 'closed' })]);
+  });
+
+  it('reconciles an identical Markdown reading after upgrading a stored fingerprint', async () => {
+    await init(repo.dir, '--own');
+    repo.commit();
+    await repo.sync();
+    expect(await rows('SELECT digest FROM sync_fingerprints WHERE repository_id = ?', 'docs')).toHaveLength(1);
+    await withCore((c) => {
+      restorePreUnrankedIn(c.store);
+      c.migrate();
+    });
+    expect(await rows('SELECT digest FROM sync_fingerprints WHERE repository_id = ?', 'docs')).toEqual([]);
+    await repo.sync();
+    expect(await rows("SELECT unranked_json FROM conditions WHERE type = 'baton.unranked' AND outcome = 'open'"))
+      .toEqual([{ unranked_json: JSON.stringify({ count: 3, ids: ['T-1', 'T-2', 'T-3'] }) }]);
+  });
+
+  it('round-trips Dibber orders through both readers and reports missing orders with the repository reader', async () => {
+    await init(repo.dir, '--own');
+    repo.write('tickets/first.md', '---\nid: T-1\norder: 0.00000001\n---\n');
+    repo.write('tickets/third.md', '---\nid: T-3\norder: 3\n---\n');
+    const cli = join(process.cwd(), 'cli', 'baton.mjs');
+    const inherited = execFileSync(process.execPath, [cli, 'tickets', 'filing-order', 'T-1'], { cwd: repo.dir, encoding: 'utf8' }).trim();
+    expect(inherited).toBe('1e-8');
+    const [command, ...args] = dibberWords({}, {});
+    const file = (id: string, order: string) => execFileSync(command, [...args, 'new', '--root', repo.dir, '--id', id,
+      '--parent', 'T-1', '--title', id, '--order', order, '--mdx'], {
+      env: { ...process.env, npm_config_ignore_scripts: 'true' }, timeout: 60_000,
+    });
+    // Filing a checked pair uses the drafts' distinct orders, not the request's order.
+    const instructions = readFileSync('.baton/courses/standard-spec-to-tickets/legs/file.md', 'utf8');
+    expect(instructions).toContain('the draft\'s order');
+    expect(instructions).not.toContain('filing-order');
+    file('B-10', inherited);
+    file('B-11', '17');
+    expect(readFileSync(join(repo.dir, 'tickets/B-10.mdx'), 'utf8')).toContain('order: 1e-8');
+    repo.commit();
+    await repo.sync();
+    const ranks = () => rows("SELECT local_id, rank FROM tickets WHERE local_id IN ('B-10', 'B-11') ORDER BY local_id");
+    const expected = [{ local_id: 'B-10', rank: 0 }, { local_id: 'B-11', rank: 17 }];
+    expect(await ranks()).toEqual(expected);
+
+    repo.write('.baton/tickets.mjs', readFileSync('.baton/tickets.mjs', 'utf8'));
+    // The repository reader's layout intentionally reads only MDX in these directories.
+    repo.write('tickets/unranked.mdx', '---\nid: B-12\n---\n');
+    repo.commit();
+    await repo.sync();
+    expect(await ranks()).toEqual(expected);
+    expect(await rows('SELECT source_kind, source_versions FROM board_head WHERE repository_id = ?', 'docs'))
+      .toEqual([{ source_kind: 'custom', source_versions: 'pinned' }]);
+    expect(repo.logs).toContain('baton.unranked: B-12 (tickets/unranked.mdx) has no order');
+    expect(await rows("SELECT unranked_json FROM conditions WHERE type = 'baton.unranked' AND outcome = 'open'"))
+      .toEqual([{ unranked_json: JSON.stringify({ count: 1, ids: ['B-12'] }) }]);
+    repo.write('tickets/unranked.mdx', '---\nid: B-12\norder: 22\n---\n');
+    repo.commit();
+    await repo.sync();
+    expect(await rows("SELECT outcome FROM conditions WHERE type = 'baton.unranked'")).toEqual([{ outcome: 'closed' }]);
+  }, 90_000);
+
   it('init then sync: four tickets on the pr course, the dependent not ready, the timeline to merged', async () => {
     expect(await init(repo.dir, '--own')).toBe(0);
     keepLegacyPrPlacement(repo.dir);

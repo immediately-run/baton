@@ -1,0 +1,13 @@
+---
+title: B-362 review round 3
+description: Findings and dispositions for runner expiry during pagination and the Dibber dependency.
+---
+
+Reviewed [Baton #474](https://github.com/immediately-run/baton/pull/474) at
+`6f4009a420e1d74daef595cbf17f8b92286efdff` ([review](https://github.com/immediately-run/baton/pull/474#pullrequestreview-6102656214)).
+The [verdict was changes](https://github.com/immediately-run/baton/pull/474#issuecomment-7255103768).
+
+| Finding | Disposition |
+|---|---|
+| [Runner expiry reused a cursor from a different order](https://github.com/immediately-run/baton/pull/474#discussion_r4731179159) | Fixed: the dashboard discards later pages when page one's offer view changes. S-BTN-22 UI coverage exercises both Board's automatic pagination and Tickets' Load more with 101 tickets. |
+| [Upstream Dibber ticket link missing](https://github.com/immediately-run/baton/pull/474#discussion_r4731038711) | Carried over from round 2. The owner must supply the upstream link or explicitly defer the requirement; see the PR body. This leg did not write upstream or change the pin. |

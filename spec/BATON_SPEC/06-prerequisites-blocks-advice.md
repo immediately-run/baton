@@ -388,7 +388,18 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
 
 - **The default order** within a group: (1) expedite — `EXPEDITE` tag or override (R-BTN-12),
   within the lane's bound; (2) fewer legs to an end (`to_end`, R-BTN-69); (3) the sync's `rank`;
-  (4) the queued leg's `ready_since`, oldest first; (5) ticket id.
+  (4) the queued leg's `ready_since`, oldest first; (5) ticket id. `baton tickets order --ready`
+  prints the authenticated runner's `recommendations?all=1` in the served order, with each key and
+  the R-BTN-61 weight and group place. The Board and Tickets reads show the rank and, for ready
+  tickets, the offered position when a runner session is proved. A dashboard session may
+  select a live runner visible in its repository (`offer_runner`): administrators see the
+  actual merged positions of this repository's tickets, while scoped sessions see a separate
+  repository-only order that does not reveal gaps from other repositories. If the selected
+  runner is unavailable, the read identifies that and falls back to its repository view.
+  Without a proved or selected runner, Tickets and
+  the dashboard Board label the repository queue position after ticket-state precedence;
+  `baton board` and the raw Board read instead expose `posted_position` in the posted-ready
+  set, which can include a held or claimed ticket. Neither ordinal is an eligibility claim.
 
 - **Recommendations.** `GET /v1/runner/recommendations[?limit=n]` returns the merged list
   without claiming; `GET /v1/runner/next` is its first entry. Each entry has the ticket, its
@@ -458,13 +469,16 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
     sets a hold and lifts only its own (R-BTN-186). Lifting a hold resets the leg's attempt
     (R-BTN-122) and blocked-end counts.
   - Each change is logged `override`; each hold also `held` with its `hold_reason`.
+  - An accepted snapshot that shows a source closure or places the ticket at an end station
+    lifts a non-owner hold and closes its decisions. The lift records the snapshot's SHA and
+    observation and queues no work. An `owner` hold stays until an owner or operator lifts it.
   - `ticket_overrides` also holds the queued leg Baton or the owner chose, until the station
     changes: an owner's route, a retry policy's `exhausted` leg, a person leg's expiry
     (R-BTN-83).
   - **Owner state outlives the board.** When a ticket leaves the board, closed or dropped
     (R-BTN-147), its `ticket_overrides` row (a hold with its reason, expedite, a re-route) and
     its `leg_attempts` are kept in its `closed_tickets` row, and restored when a post returns the
-    same id: the hold stands, no attempt is refunded, and a backoff not yet over blocks again.
+    same id: an unsettled hold stands and a backoff not yet over blocks again.
     Baton's traversal record (R-BTN-63) stays with the claims. A ticket re-filed under a new id
     is a new ticket and carries no hold (only a renumbering at the same path does, R-BTN-147).
     The dashboard's course screens (§11.4) list every closed or dropped ticket that keeps a

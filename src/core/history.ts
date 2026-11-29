@@ -72,10 +72,10 @@ export class History {
   /** Append one row to `ticket`'s history, in the caller's transaction. R3-1258: the row moves
    *  the maintained history count (R-BTN-87's figure — a scan of a growing table is B-236's
    *  to refuse, so the count is kept, not counted). */
-  record(ticket: string, r: HistoryRow) {
+  record(ticket: string, r: HistoryRow, at = this.c.now()) {
     this.c.store.exec(`INSERT INTO ticket_history (repository_id, ticket_id, at, kind, claim_id, runner_id, leg, reached, next_leg, run, run_id, snapshot_sha,
                          head_sha, course_version, leg_version, detail_json, rationale_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      repositoryOf(ticket), ticket, this.c.now(), r.kind, r.claim_id ?? null, r.runner_id ?? null, r.leg ?? null, r.reached ?? null, r.next_leg ?? null,
+      repositoryOf(ticket), ticket, at, r.kind, r.claim_id ?? null, r.runner_id ?? null, r.leg ?? null, r.reached ?? null, r.next_leg ?? null,
       r.run ?? null, r.run_id ?? null, r.snapshot_sha ?? null, r.head_sha ?? null, r.course_version ?? null, r.leg_version ?? null, detailJson(r.detail), r.rationale_json ?? null);
     adjustCounts(this.c.store, { history: 1 });
   }
