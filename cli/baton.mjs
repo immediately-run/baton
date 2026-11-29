@@ -1162,24 +1162,28 @@ async function homesContext(flag, explicitUrl = null) {
   return resolveHomes({ flag, env: process.env, explicitUrl });
 }
 
+const connectionOptions = ['-i', '--url', '--home'];
+const isConnectionArg = (_, i, args) => connectionOptions.includes(args[i]) || connectionOptions.includes(args[i - 1]);
+
 /** The one management path's exit: 0 when Baton answered its JSON, 1 when the answer was not
  *  Baton's — a refusal, or a 2xx body that is not JSON (B-80) — and any error thrown up to the
  *  caller (the CLI prints `baton: …` and exits 2). Exported for the tests of that contract. */
 /** @param {string[]} argv @returns {Promise<number>} */
 export async function main(argv) {
   // Help recognizes connection options without resolving a home or opening a key.
-  const connectionOptions = ['-i', '--url', '--home'];
   let start = 0;
   while (start < argv.length) {
     if (argv[start] === '--dev') start++;
     else if (connectionOptions.includes(argv[start]) && argv[start + 1] && !argv[start + 1].startsWith('-')) start += 2;
     else break;
   }
-  const [first, second, third] = argv.slice(start);
+  const delimiter = argv.indexOf('--', start);
+  const helpArgs = argv.slice(start, delimiter === -1 ? undefined : delimiter).filter((x, i, args) => !isConnectionArg(x, i, args));
+  const [first, second, third] = helpArgs;
   const wantsSoakHelp = () => {
-    for (let i = start + 2; i < argv.length && argv[i] !== '--'; i++) {
-      if (argv[i] === '--help') return true;
-      if (connectionOptions.includes(argv[i]) || ['--from', '--to', '--max-idle-share', '--max-stale-hours'].includes(argv[i])) i++;
+    for (let i = 2; i < helpArgs.length; i++) {
+      if (helpArgs[i] === '--help') return true;
+      if (['--from', '--to', '--max-idle-share', '--max-stale-hours'].includes(helpArgs[i])) i++;
     }
     return false;
   };
@@ -1377,9 +1381,8 @@ Example: baton report soak docs --max-idle-share 10 --json
   // positional REPO or a qualified ticket id always wins over all three sources; --url and
   // BATON_URL win for the origin, and a home whose origin differs from the one they name
   // refuses, both named (R-BTN-56: never guess across origins).
-  const isHomeOrUrl = (_, i, a) => a[i] === '-i' || a[i - 1] === '-i' || a[i] === '--url' || a[i - 1] === '--url' || a[i] === '--home' || a[i - 1] === '--home';
-  const { flags } = parseArgs(rest.filter(isHomeOrUrl));
-  const args = rest.filter((x, i, a) => !isHomeOrUrl(x, i, a));
+  const { flags } = parseArgs(rest.filter(isConnectionArg));
+  const args = rest.filter((x, i, a) => !isConnectionArg(x, i, a));
   for (let i = 0; i < rest.length; i++) {
     if (rest[i] === '--home' && rest[i + 1] === undefined) throw new Error('--home needs a value');
   }

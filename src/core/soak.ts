@@ -174,18 +174,25 @@ export class Soak {
     let stale_measured = false;
     let position: number | undefined;
     let arrivals: Arrival[] | null = null;
+    let nextArrivals = new Map<string, number>();
+    const decode = (snapshot: { arrivals_json: string | null } | undefined) =>
+      snapshot?.arrivals_json == null ? null : JSON.parse(snapshot.arrivals_json) as Arrival[];
     for (const span of spans) {
       if (span.position !== position) {
         position = span.position;
-        const snapshot = this.rows<{ arrivals_json: string | null }>(`
-          SELECT arrivals_json FROM soak_positions WHERE repository_id = ? AND at = ?`, repo, position)[0];
-        arrivals = snapshot?.arrivals_json == null ? null : JSON.parse(snapshot.arrivals_json) as Arrival[];
+        const [snapshot, next] = this.rows<{ arrivals_json: string | null }>(`
+          SELECT arrivals_json FROM soak_positions WHERE repository_id = ? AND at >= ? ORDER BY at LIMIT 2`, repo, position);
+        arrivals = decode(snapshot);
+        nextArrivals = new Map(decode(next)?.map((r) => [r.ticket_id, r.arrived]));
       }
       if (!arrivals) continue;
       if (span.end === end) stale_measured = true;
       for (const r of arrivals) {
+        // A later sample can confirm an arrival inside this interval, even after the report ends.
+        const nextArrival = nextArrivals.get(r.ticket_id);
+        const until = nextArrival != null && nextArrival > r.arrived ? Math.min(span.end, nextArrival) : span.end;
         const at = Math.max(span.start, Math.floor(r.arrived + maxHours * 3_600_000) + 1);
-        if (at < span.end && !stale.has(r.ticket_id)) stale.set(r.ticket_id, { ticket_id: r.ticket_id, at, code: 'stale' });
+        if (at < until && !stale.has(r.ticket_id)) stale.set(r.ticket_id, { ticket_id: r.ticket_id, at, code: 'stale' });
       }
     }
     return { stale: [...stale.values()].sort((a, b) => a.at - b.at), stale_measured };

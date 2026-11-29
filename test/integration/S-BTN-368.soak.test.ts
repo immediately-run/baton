@@ -104,20 +104,20 @@ it('S-BTN-368 tolerates small alarm jitter without double-counting overlapping s
   expect(json.verdict).toBe('PASS');
 });
 
-it('S-BTN-368 keeps the capacity sample deadline across an early alarm', async () => {
+it.each([5_000, MIN / 2])('S-BTN-368 keeps the sample deadline across an alarm after %i ms and tolerates late delivery', async (offset) => {
   // Keep workerd's actual scheduler from firing the test's alarms in the background.
   const start = Math.ceil(Date.now() / 1000) * 1000 + 10 * MIN;
   await setClock(start);
   await register();
   await tick();
-  await withCore((core) => core.armBy(start + MIN / 2));
+  await withCore((core) => core.armBy(start + offset));
   const early = await armedAt();
-  expect(early).toBe(start + MIN / 2);
+  expect(early).toBe(start + offset);
   await setClock(early!);
   await tick();
   const next = await armedAt();
   expect(next).toBe(start + MIN);
-  await setClock(next!);
+  await setClock(next! + 1_000);
   await tick();
   await setClock(start + 2 * MIN);
   const { json } = await keyCall(owner, `${endpoint}?${window(start, start + 2 * MIN)}`);
@@ -278,22 +278,39 @@ it('S-BTN-368 reports staleness in its UTC bucket and a later closure cannot era
   expect((await keyCall(owner, path)).json).toEqual(json);
 });
 
-it('S-BTN-368 keeps stale evidence after a normal arrival in the same UTC bucket', async () => {
+it.each([
+  { label: 'keeps stale evidence before a normal arrival', start: T0 + 25 * 60 * MIN, stale: true },
+  { label: 'does not extend the old position past an arrival before the stale cutoff', start: T0 + DAY - 30_000, stale: false },
+])('S-BTN-368 $label', async ({ start, stale: wasStale }) => {
   expect((await git.add('A').post()).status).toBe(200);
-  const start = T0 + 25 * 60 * MIN;
   await setClock(start);
   const w = await register();
   const c = await claimItem('vm-a', w.secret, { ticket_id: 'docs:A' });
   expect(c.status).toBe(200);
   expect((await advance('vm-a', w.secret, c.json.claim_id, { leg: 'implement' })).status).toBe(200);
   await tick();
-  await setClock(start + MIN);
+  const arrived = start + 20_000;
+  await setClock(arrived);
   expect((await endClaim('vm-a', w.secret, c.json.claim_id, { end_reason: 'suspended:pr-open', reached: 'pr-open', next: 'review' })).status).toBe(200);
+  git.place('A', placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]));
+  expect((await git.refresh()).status).toBe(200);
+  await setClock(start + MIN);
   await tick();
+  const samples = await rows<{ at: number; arrivals_json: string }>('SELECT at, arrivals_json FROM soak_positions WHERE repository_id = ? ORDER BY at', 'docs');
+  expect(samples.map((s) => ({ at: s.at, arrivals: JSON.parse(s.arrivals_json) }))).toEqual([
+    { at: start, arrivals: [{ ticket_id: 'docs:A', arrived: T0 }] },
+    { at: start + MIN, arrivals: [{ ticket_id: 'docs:A', arrived }] },
+  ]);
   await setClock(start + 2 * MIN);
-  const { json } = await keyCall(owner, `${endpoint}?${window(start, start + 2 * MIN)}`);
-  const stale = [{ ticket_id: 'docs:A', at: start, code: 'stale' }];
+  // The second sample sees a ready review and a free slot; isolate the course verdict.
+  const { json } = await keyCall(owner, `${endpoint}?${window(start, start + 2 * MIN)}&max-idle-share=100`);
+  const stale = wasStale ? [{ ticket_id: 'docs:A', at: start, code: 'stale' }] : [];
   expect(json.total.course).toEqual({ stale, stale_measured: true, deviations: [] });
   expect(json.days).toMatchObject([{ course: { stale, stale_measured: true } }]);
-  expect(json.failing).toEqual(['stale']);
+  expect(json.failing).toEqual(wasStale ? ['stale'] : []);
+  if (!wasStale) {
+    const partial = await keyCall(owner, `${endpoint}?${window(start, T0 + DAY + 2)}`);
+    expect(partial.json.total.course).toEqual({ stale: [], stale_measured: true, deviations: [] });
+    expect(partial.json.verdict).toBe('PASS');
+  }
 });

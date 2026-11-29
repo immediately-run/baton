@@ -349,10 +349,12 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     repeated ends of the same leg with the same observed head. Staleness uses all recorded
     position observations in each UTC bucket, including one carried in from before its start
     if it still covers time in the bucket. Each observation applies until the next observation
-    or its recorded expiry, whichever comes first. It excludes end stations, person legs and
-    declared ticket prerequisite waits. A bucket without a repository observation covering
-    its end is unmeasured, but still lists stale tickets found earlier. Each bucket and the
-    total count a stale ticket once, at its first observed stale time in that span.
+    or its recorded expiry, whichever comes first. A newer recorded arrival for the same ticket
+    also ends the old position at the arrival time, not the time it was sampled. Staleness
+    excludes end stations, person legs and declared ticket prerequisite waits. A bucket without
+    a repository observation covering its end is unmeasured, but still lists stale tickets found
+    earlier. Each bucket and the total count a stale ticket once, at its first observed stale
+    time in that span.
   - **Capacity** samples the live runners' free slots and first refusal code for queued ready
     tickets at the one alarm. Sample time runs only until the next sample, the lease end or
     one alarm interval plus five seconds of jitter allowance, whichever comes first. Idle counts

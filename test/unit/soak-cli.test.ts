@@ -23,8 +23,9 @@ it('S-BTN-368 prints soak command help without a key or network request', async 
     expect(await main(['help', 'report', 'soak'])).toBe(0);
     expect(await main(['--home', 'docs', 'report', 'soak', '--help'])).toBe(0);
     expect(await main(['--dev', 'help', 'report', 'soak'])).toBe(0);
+    expect(await main(['report', '--url', 'http://127.0.0.1:1', 'soak', '--help'])).toBe(0);
     const [command, ...variants] = stdout.mock.calls.map(([text]) => String(text));
-    expect(variants).toEqual([command, command, command]);
+    expect(variants).toEqual([command, command, command, command]);
     for (const text of ['<repository>', '--from', '--to', '--max-idle-share', '--max-stale-hours', '--json', 'Example: baton report soak docs']) {
       expect(command).toContain(text);
     }

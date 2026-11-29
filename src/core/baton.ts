@@ -24,7 +24,7 @@ import { Webhooks } from './webhook';
 import { dispatchToken, forgeSecrets } from './forgeSecrets';
 import { SyncWants } from './syncWants';
 import { Stats } from './stats';
-import { Soak, SOAK_SAMPLE_JITTER_MS } from './soak';
+import { Soak } from './soak';
 import { liveClaimRunners, type LiveClaimRunner } from './runnerLiveness';
 import { Blocks } from './blocks';
 import { Resources } from './resources';
@@ -393,11 +393,9 @@ export class BatonCore {
     this.syncTrailingQueued = false;
     // Re-armed first, so one failing tick never ends the cycle.
     const now = this.now();
-    const periodic = now + ALARM_EVERY_MS;
     const sampleDue = this.soakSampledAt + ALARM_EVERY_MS;
-    // An early wakeup does not sample. Keep the pending deadline if moving the periodic
-    // alarm would leave a gap beyond the sample's jitter allowance.
-    await this.ports.scheduler.set(sampleDue > now && periodic > sampleDue + SOAK_SAMPLE_JITTER_MS ? sampleDue : periodic);
+    // An early wakeup does not sample. Preserve the deadline so delivery jitter has its full allowance.
+    await this.ports.scheduler.set(sampleDue > now ? sampleDue : now + ALARM_EVERY_MS);
     // B-89: the webhook path's own backstop, beside R-BTN-73's trailing dispatches — the App's
     // delivery reached Baton, and a merge's sync never went. Armed at the instant the earliest
     // stamp goes stale, so a tick that lands late does not make the send up to a minute later.
