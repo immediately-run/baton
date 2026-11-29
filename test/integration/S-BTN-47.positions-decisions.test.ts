@@ -97,6 +97,7 @@ describe('S-BTN-47 positions, course changes and the dead-ticket queue', () => {
     ['failure', 'before', 'new hold'], ['failure', 'before', 'pre-upgrade hold'],
     ['failure', 'before', 'pre-upgrade hold with pruned events'],
     ['failure', 'before', 'pre-upgrade hold with pruned events and unchanged ticket id'],
+    ['failure', 'before', 'pre-upgrade hold with pruned events and first rename before upgrade'],
   ])('carries exhaustion through successive leg renames: %s, renames %s alarm, %s', async (outcome, timing, hold) => {
     for (const id of ['A', 'M', 'J', 'S']) git.close(id, 'done');
     expect((await git.post()).status).toBe(200);
@@ -106,6 +107,16 @@ describe('S-BTN-47 positions, course changes and the dead-ticket queue', () => {
     await setClock(T0 + MIN);
     expect((await git.refresh()).status).toBe(200);
     await fail(w, 'R', 'implement', 'exhaustion');
+    const { implement, ...legs } = roadmapPr.legs;
+    const renameToBuild = async (id: string) => {
+      git.registry = [course(4, 3, { course: { ...roadmapPr, start_leg: 'build', legs: { ...legs, build: { ...implement, renamed_from: 'implement' } } } })];
+      git.place(id, placed('filed', [], [['build', 'ready']]));
+      const renamed = await git.post();
+      expect(renamed.status).toBe(200);
+      expect(renamed).not.toHaveProperty('courses_refused');
+    };
+    const renamedBeforeUpgrade = hold.includes('first rename before upgrade');
+    if (renamedBeforeUpgrade) await renameToBuild('R');
     if (hold !== 'new hold') await seedPreUpgradeExhaustion('docs:R', hold.includes('pruned events'));
     await setClock(T0 + 2 * MIN);
     const id = hold.includes('unchanged ticket id') ? 'R' : 'R2';
@@ -114,8 +125,9 @@ describe('S-BTN-47 positions, course changes and the dead-ticket queue', () => {
       const oldPath = git.tickets.get('R')?.path;
       git.tickets.delete('R');
       delete git.stations.R;
-      git.add(id, { path: oldPath });
-      expect(await git.post()).toMatchObject({ status: 200, renumbered: [expect.objectContaining({ from: 'R', to: id })] });
+      git.add(id, { path: oldPath }, placed('filed', [], [[renamedBeforeUpgrade ? 'build' : 'implement', 'ready']]));
+      const renumbered = renamedBeforeUpgrade ? await git.refresh() : await git.post();
+      expect(renumbered).toMatchObject({ status: 200, renumbered: [expect.objectContaining({ from: 'R', to: id })] });
       expect(await decisions('R')).toEqual([]);
     }
     const preview = await keyCall(owner, '/v1/owner/docs/resolve', { decision: 'baton:retries', answer: 'retry', dry_run: true });
@@ -130,12 +142,7 @@ describe('S-BTN-47 positions, course changes and the dead-ticket queue', () => {
     };
     if (timing === 'after') await alarm();
 
-    const { implement, ...legs } = roadmapPr.legs;
-    git.registry = [course(4, 3, { course: { ...roadmapPr, start_leg: 'build', legs: { ...legs, build: { ...implement, renamed_from: 'implement' } } } })];
-    git.place(id, placed('filed', [], [['build', 'ready']]));
-    const renamed = await git.post();
-    expect(renamed.status).toBe(200);
-    expect(renamed).not.toHaveProperty('courses_refused');
+    if (!renamedBeforeUpgrade) await renameToBuild(id);
     git.registry = [course(5, 3, { course: { ...roadmapPr, start_leg: 'deliver', legs: { ...legs, deliver: { ...implement, renamed_from: 'build' } } } })];
     git.place(id, placed('filed', [], [['deliver', 'ready']]));
     const renamedAgain = await git.post();

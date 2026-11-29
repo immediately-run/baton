@@ -2451,8 +2451,14 @@ export class Claims {
     if (this.rows(`SELECT 1 FROM ticket_overrides WHERE ticket_id = ? AND hold = 1
       AND hold_reason = 'attempts-exhausted' AND exhausted_retry_position IS NULL`, to).length) {
       const held = legacyExhaustion(this.c.store, from);
-      if (held) this.exec('UPDATE ticket_overrides SET exhausted_retry_position = ? WHERE ticket_id = ?',
-        JSON.stringify({ ...held, awaiting_alarm: 1 }), to);
+      if (held) {
+        const course = this.rows<{ course_id: string }>('SELECT course_id FROM tickets WHERE id = ?', from)[0]?.course_id;
+        const g = course ? this.stations.graph(repositoryOf(from), course) : null;
+        // Store the current name so the next rename can carry the marker even if it drops the old alias.
+        const leg = g && held.leg ? resolveLeg(g, held.leg) ?? held.leg : held.leg;
+        this.exec('UPDATE ticket_overrides SET exhausted_retry_position = ? WHERE ticket_id = ?',
+          JSON.stringify({ ...held, leg, awaiting_alarm: 1 }), to);
+      }
     }
   }
 
