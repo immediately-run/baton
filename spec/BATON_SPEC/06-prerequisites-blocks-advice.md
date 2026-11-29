@@ -26,6 +26,7 @@ Not built, each a design its rule below still states:
   |---|---|---|---|---|
   | station | the leg's `from` (R-BTN-69) | the ticket is at one of them | no block: only legs leaving the ticket's station are offered | `not-at`, with where the ticket is |
   | `ticket` | the leg's `requires.tickets`; the ticket's posted `depends_at` | the selected tickets are where the entry says | `<ticket>@at:<station>,…`, `@reached:…`, `@done`, `@withdrawn` or `@closed` | `not-at`, `not-reached`, `not-done`, `not-closed` (with where the other ticket is), `withdrawn`, `no-parent`, `unknown-ticket` |
+  | `need` | the ticket source posts `outside_needs` (R-BTN-74) | the sync observed the exact release, or an owner acknowledged the person need | one-based index, kind and text | the unmet need text |
   | `capability` | the leg's `requires.capabilities`; the ticket's posted `requires` clause (every leg) | the runner declares each and is granted it (rule 4, R-BTN-174) | the capability | `no-live-runner`; with `runner=me`, `not-declared` or `not-granted`; `full`, with the claims holding the seats where the asker may see them (R-BTN-178) |
   | `resource` | R-BTN-76 | a usable instance is not `unavailable` | the resource; `until` the first instance back | `unavailable`, with `until` |
   | `retry` | the leg's `retry` policy (R-BTN-122) | `retry_after` has passed | the leg; `until` = `retry_after` | `backing-off`, with `until` and `attempt: <n> of <max>` |
@@ -55,6 +56,13 @@ Not built, each a design its rule below still states:
     no second dependency store. The default markdown source translates `depends_on: [<id>]` to
     `{ticket: <id>, done: true, leg: <start_leg>}`, a qualified id as written, resolved by the
     sync's dependencies read (§4.4). `parent` is a link, never a block.
+  - **Outside needs.** A ticket posts at most 32 ordered entries, each with `kind` and at most
+    128 characters of nonempty plain `text`. For a `release` the text is an exact npm package
+    and version, and the sync posts the boolean `met`. A `person` entry cannot post `met`.
+    `baton owner need met <repository> <ticket> <index>` acknowledges the current `person`
+    entry at a one-based index, using an owner credential of that repository. The command logs
+    the act and refreshes the block immediately. An accepted post which removes, moves or
+    changes the entry clears the acknowledgement; a repeated identical post does not.
   - **Unmeetable entries fail closed.** A `parent` entry with no parent, a `posted` id Baton
     has not seen, or an entry a withdrawn ticket leaves unmet keeps its block and raises
     `baton.prerequisite-unmet`. When an accepted snapshot's ticket prerequisites form a cycle
@@ -85,7 +93,7 @@ Not built, each a design its rule below still states:
   `until`, `found`, `provisional`, `binds`) written in the transaction that causes it, so asking
   reads one repository-scoped index. The kinds and their `ref` are R-BTN-120's table.
   - **Where a row sits.** On its leg; on the whole ticket for a `depends_at` entry without `leg`
-    and for the ticket's `requires` clause.
+    and for the ticket's `requires` clause and outside needs.
   - **What a row refuses.** Every row refuses a claim and an advance into its leg, and a
     whole-ticket row every leg (rule 1), with three differences: a `capability` row refuses only
     each runner lacking the capability (rule 4); a `retry` row refuses as `backing-off` (rule

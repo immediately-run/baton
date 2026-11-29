@@ -1,5 +1,6 @@
 import { FORGES } from '../core/forges';
 import { isForgePath } from '../core/links';
+import { checkOutsideNeed, OUTSIDE_NEEDS_MAX } from '../core/validate';
 // tickets-markdown.ts — the CLI's default ticket source (BATON_SPEC §2f R-BTN-74): every
 // `*.md`/`*.mdx` file under the `items` setting whose frontmatter carries an `id` and no other page kind is a ticket.
 // Pure over injected file texts, so the sync command reads the tree and this decides; the same
@@ -138,6 +139,18 @@ export function ticketsMarkdown(files: MarkdownFile[], settings: MarkdownSetting
       throw new Error(`${f.path}: repos names ${unknown}, which the baton.json repos map does not resolve`);
     }
     const dep = strList(fm.depends_on);
+    const rawNeeds = fm.needs ?? [];
+    if (!Array.isArray(rawNeeds) || rawNeeds.length > OUTSIDE_NEEDS_MAX) {
+      throw new Error(`${f.path}: needs must be a list of at most ${OUTSIDE_NEEDS_MAX}`);
+    }
+    const needs = rawNeeds.map((raw, i) => {
+      const colon = raw.indexOf(':');
+      const kind = colon < 0 ? '' : raw.slice(0, colon);
+      const text = raw.slice(colon + 1).trim();
+      const need = kind === 'release' ? { kind, text, met: false } : { kind, text };
+      if (!checkOutsideNeed(need)) throw new Error(`${f.path}: needs entry ${i + 1} must be release:package@version or person:text (at most 128 characters of plain text)`);
+      return need;
+    });
     const parent = fm.parent != null ? String(fm.parent) : null;
     if (parent != null) openChildren.set(parent, [...(openChildren.get(parent) ?? []), id]);
     tickets.push({
@@ -149,6 +162,7 @@ export function ticketsMarkdown(files: MarkdownFile[], settings: MarkdownSetting
       operator_only: tags.includes('OP'),
       expedite: tags.includes('EXPEDITE'),
       depends_on: dep,
+      ...(needs.length ? { outside_needs: needs } : {}),
       blocked_by: [],
       repos: resolved as string[],
       rank: order != null ? Math.max(0, Math.round(order)) : null,

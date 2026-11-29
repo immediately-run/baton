@@ -472,8 +472,8 @@ function materialize(core: Pick<BatonCore, 'store' | 'sql' | 'claims' | 'history
     }
     core.store.exec(
       `INSERT INTO tickets (id, repository_id, local_id, path, title, project, status, node, queue, tags, requires_clause, operator_only,
-         depends_on, blocked_by, repos, ord, rank, snapshot_sha, row_hash, since, holder, course_id, expedite, display, version, key, brief, parent, course_fields_json, depends_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         depends_on, blocked_by, repos, ord, rank, snapshot_sha, row_hash, since, holder, course_id, expedite, display, version, key, brief, parent, course_fields_json, depends_at, outside_needs)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (id) DO UPDATE SET path = excluded.path, title = excluded.title, project = excluded.project,
          status = excluded.status, node = excluded.node, queue = excluded.queue, tags = excluded.tags,
          requires_clause = excluded.requires_clause, operator_only = excluded.operator_only,
@@ -481,10 +481,13 @@ function materialize(core: Pick<BatonCore, 'store' | 'sql' | 'claims' | 'history
          ord = excluded.ord, rank = excluded.rank, snapshot_sha = excluded.snapshot_sha, row_hash = excluded.row_hash,
          since = excluded.since, holder = excluded.holder, course_id = excluded.course_id,
          expedite = excluded.expedite, display = excluded.display, version = excluded.version, key = excluded.key, brief = excluded.brief,
-         parent = excluded.parent, course_fields_json = excluded.course_fields_json, depends_at = excluded.depends_at`,
+         parent = excluded.parent, course_fields_json = excluded.course_fields_json, depends_at = excluded.depends_at, outside_needs = excluded.outside_needs`,
       id, r, row.id, row.path, row.title, row.project, row.status, row.node, row.queue, row.tags,
       row.requires_clause, row.operator_only, row.depends_on, row.blocked_by, row.repos, row.ord, row.rank, sha, hash, row.since, row.holder, row.course_id,
-      row.expedite, row.display, row.version, row.key, row.brief ?? null, parent, row.course_fields ?? null, row.depends_at ?? '[]');
+      row.expedite, row.display, row.version, row.key, row.brief ?? null, parent, row.course_fields ?? null, row.depends_at ?? '[]', row.outside_needs ?? '[]');
+    if (before) core.store.exec(`DELETE FROM person_needs_met AS m WHERE m.ticket_id = ? AND NOT EXISTS (
+      SELECT 1 FROM json_each(?) n WHERE CAST(n.key AS INTEGER) + 1 = m.idx
+        AND json_extract(n.value, '$.kind') = 'person' AND json_extract(n.value, '$.text') = m.text)`, id, row.outside_needs ?? '[]');
     core.store.exec('DELETE FROM ticket_requires WHERE ticket_id = ?', id);
     for (const name of row.requires) core.store.exec('INSERT INTO ticket_requires (ticket_id, name) VALUES (?, ?)', id, name);
     upserted.push(id);

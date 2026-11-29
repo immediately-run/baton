@@ -7,6 +7,134 @@ function readItems(root, items = "tickets") {
   return readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => relative(dir, join(e.parentPath, e.name)).split(sep).join("/")).sort().map((path) => ({ path, text: readFileSync(join(dir, path), "utf8") }));
 }
 
+// src/core/forges.ts
+var FORGE_SHAPES = {
+  github: { depth: [2, 2], pr: "/pull/", blob: "/blob/", commit: "/commit/", dispatch: "github-app", dispatchOrigin: "https://api.github.com", dispatchInput: "workflow-path", defaultOrigin: "https://github.com", ci: "github-actions" },
+  gitlab: { depth: [2, 4], pr: "/-/merge_requests/", blob: "/-/blob/", commit: "/-/commit/", dispatch: "gitlab-trigger", dispatchInput: "project-ref", defaultOrigin: null, ci: "gitlab-ci" },
+  gitea: { depth: [2, 2], pr: "/pulls/", blob: "/src/branch/", commit: "/commit/", dispatch: "gitea", dispatchInput: "workflow-ref", defaultOrigin: null, ci: null },
+  git: { depth: [2, 2], pr: null, blob: null, commit: null, dispatch: null, dispatchInput: null, defaultOrigin: null, ci: null }
+};
+var FORGES = Object.keys(FORGE_SHAPES);
+var DEFAULT_FORGE = FORGES.find((f) => FORGE_SHAPES[f].defaultOrigin !== null);
+var PR_FORGES = FORGES.filter((f) => FORGE_SHAPES[f].pr !== null);
+var number = "(\\d{1,9})";
+var suffix = (forge) => `${FORGE_SHAPES[forge].pr}${number}`;
+var PR_URL = new RegExp(`^https?://[^/\\s?#]+(?:${PR_FORGES.map((forge) => {
+  const [min, max] = FORGE_SHAPES[forge].depth;
+  return `((?:/[A-Za-z0-9_.-]{1,100}){${min},${max}})${suffix(forge)}`;
+}).join("|")})$`);
+
+// src/core/links.ts
+var SEGMENT = /^[A-Za-z0-9_.-]{1,100}$/;
+function isForgePath(forge, path) {
+  const segs = path.split("/");
+  const [min, max] = FORGE_SHAPES[forge].depth;
+  if (segs.length < min || segs.length > max) return false;
+  return segs.every((s) => SEGMENT.test(s) && s !== "." && s !== ".." && !s.toLowerCase().endsWith(".git"));
+}
+
+// src/core/text.ts
+var FREE_TEXT_MAX = 500;
+function isFreeText(v, max = FREE_TEXT_MAX) {
+  return typeof v === "string" && v.length > 0 && v.length <= max && !/[\u0000-\u001f\u007f-\u009f<>{}]/.test(v);
+}
+
+// src/shared/schema.mjs
+var SCHEMA_MAX_BYTES = 32 * 1024;
+
+// src/shared/vocabulary.mjs
+var CAPABILITIES = [
+  "authentication",
+  // a signed-in product session (the OAuth round-trip is done)
+  "llm-call",
+  // a working provider round (key + transport, relayed or browser-direct)
+  "create-pr",
+  // a GitHub write identity (fork/branch/PR)
+  "drivable-browser"
+  // an agent-driven Chromium with network/console observation
+];
+var ROLES = {
+  "agent-venue": ["authentication", "llm-call", "create-pr", "drivable-browser"]
+};
+var RESOURCES = [
+  "none",
+  "terraform",
+  "npm-publish",
+  // A NEW package's first publish: the trusted-publisher binding on npmjs.com is set by a
+  // scope admin by hand. A version bump of an existing package is `npm-publish`, which the
+  // agent line holds (bump + merge; CI publishes through OIDC after the release approval).
+  "npm-scope-admin",
+  "mcp-chrome",
+  "local-host",
+  "real-iphone",
+  "gcloud-admin",
+  "github-admin",
+  // BATON_SPEC (2026-10-13): authority on the Cloudflare account behind
+  // baton.immediately.run — Workers, Durable Objects, DNS routes, Access, the plan.
+  "cloudflare-admin",
+  // BATON_SPEC: a session registered with Baton — a runner token for its host and a
+  // running sidecar. Agent-held once the fleet is provisioned (AGENT_HOLDS).
+  "baton-worker",
+  "human-operator",
+  // R3-671/672: the standing venue — a ROLE per the 2026-09-22 model; clause-valid
+  // during the sweep (items still naming it translate to capabilities).
+  "agent-venue"
+];
+var CLAUSE_NAMES = [.../* @__PURE__ */ new Set([...CAPABILITIES, ...Object.keys(ROLES), ...RESOURCES])];
+var AGENT_HOLDS = /* @__PURE__ */ new Set([...CAPABILITIES, "agent-venue", "mcp-chrome", "local-host", "npm-publish", "baton-worker", "none"]);
+
+// src/core/course.ts
+var VOCABULARY = /* @__PURE__ */ new Set([...Object.keys(ROLES), ...Object.values(ROLES).flat(), "human-operator", "none"]);
+var EXPIRES_AFTER_MAX = 30 * 86400;
+
+// src/core/validate.ts
+var REPOSITORY_SRC = "[a-z][a-z0-9-]{0,39}";
+var LOCAL_SRC = "[A-Za-z0-9][A-Za-z0-9._-]{0,63}";
+var REPOSITORY_ID = new RegExp(`^${REPOSITORY_SRC}$`);
+var LOCAL_ID = new RegExp(`^${LOCAL_SRC}$`);
+var TICKET_ID = new RegExp(`^(${REPOSITORY_SRC}):(${LOCAL_SRC})$`);
+var DEPENDENCY_ID = new RegExp(`^(?:${REPOSITORY_SRC}:${LOCAL_SRC}|${LOCAL_SRC})$`);
+var NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
+var HOLDING_TYPE = "[a-z][a-z0-9-]{0,31}";
+var HOLDING_VALUE = "[A-Za-z0-9:._/@-]{1,128}";
+var HOLDING = new RegExp(`^${HOLDING_TYPE}:${HOLDING_VALUE}$`);
+var OUTSIDE_NEEDS_MAX = 32;
+function npmRelease(text) {
+  return /^((?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*)@((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?(?:\+[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?)$/.exec(text);
+}
+function checkOutsideNeed(v) {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return false;
+  const n = v;
+  if (!isFreeText(n.text, 128) || !n.text.trim()) return false;
+  if (n.kind === "person") return Object.keys(n).every((k) => k === "kind" || k === "text");
+  return n.kind === "release" && typeof n.met === "boolean" && npmRelease(n.text) !== null && Object.keys(n).every((k) => k === "kind" || k === "text" || k === "met");
+}
+var REPORT_HORIZON_MS = 6 * 36e5;
+var NUM = "number";
+var BOOL = "boolean";
+var PR = "pr";
+var TEXT = "text";
+var COMMON = { pr: PR, exit_code: NUM, note: TEXT };
+var DETAIL_SCHEMAS = {
+  orient: { ...COMMON },
+  implement: { ...COMMON },
+  "local-verify": { ...COMMON, passed: BOOL },
+  "open-pr": { ...COMMON },
+  push: { ...COMMON, branch: TEXT, sha: TEXT },
+  "ci-wait": { ...COMMON, conclusion: TEXT },
+  "review-round": { ...COMMON, findings: NUM, blocking: NUM, should_fix: NUM, nit: NUM },
+  reviewer: { ...COMMON, agent: TEXT, model: TEXT, substituted_for: TEXT, findings: NUM, blocking: NUM },
+  "fix-findings": { ...COMMON, fixed: NUM, argued: NUM },
+  adjudicate: { ...COMMON, reproduced: BOOL },
+  merge: { ...COMMON, sha: TEXT },
+  reconcile: { ...COMMON, archived: NUM },
+  "status-write": { ...COMMON, status: TEXT, item: TEXT },
+  "decision-packet": { ...COMMON, item: TEXT },
+  other: { ...COMMON }
+};
+var CAPABILITY_NAME = new RegExp(`^(?:${NAME.source}|${HOLDING.source.slice(1, -1)})$`);
+var VALID_FOR = { default_s: 3600, state_s: 24 * 3600, measure_s: 31 * 24 * 3600 };
+
 // src/defaults/tickets-markdown.ts
 function parseFrontmatter(text) {
   const m = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
@@ -39,6 +167,11 @@ var unquote = (v) => {
 };
 var str = (v) => typeof v === "string" && v !== "" ? v : null;
 var strList = (v) => (Array.isArray(v) ? v : v == null || v === "" ? [] : [v]).map(str).filter((x) => x != null);
+function resolveTicketRepo(name, aliases) {
+  const valid = (path2) => FORGES.some((f) => isForgePath(f, path2));
+  const path = valid(name) ? name : aliases && Object.hasOwn(aliases, name) ? aliases[name] : void 0;
+  return typeof path === "string" && valid(path) ? path : null;
+}
 var CLOSED = { done: "done", withdrawn: "withdrawn", superseded: "withdrawn", deferred: "withdrawn" };
 function ticketsMarkdown(files, settings = {}) {
   const itemsDir = settings.items ?? "tickets";
@@ -51,7 +184,7 @@ function ticketsMarkdown(files, settings = {}) {
     if (!/\.mdx?$/i.test(f.path)) continue;
     const fm = parseFrontmatter(f.text);
     const id = str(fm?.id);
-    if (fm == null || id == null) continue;
+    if (fm == null || id == null || fm.kind !== void 0 && fm.kind !== "ticket") continue;
     const order = fm.order == null || fm.order === "" ? null : typeof fm.order === "string" && /^-?\d+(\.\d+)?$/.test(fm.order) ? Number(fm.order) : Number.NaN;
     if (order != null && !Number.isFinite(order)) throw new Error(`${f.path}: order ${JSON.stringify(fm.order)} is not a number`);
     if (byId.has(id)) throw new Error(`${f.path}: id ${id} already appears in ${byId.get(id)}`);
@@ -63,12 +196,24 @@ function ticketsMarkdown(files, settings = {}) {
     }
     const tags = strList(fm.tags);
     const names = strList(fm.repos);
-    const resolved = names.map((r) => /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(r) ? r : settings.repos?.[r] ?? null);
+    const resolved = names.map((r) => resolveTicketRepo(r, settings.repos));
     const unknown = names[resolved.indexOf(null)];
     if (unknown != null || resolved.some((r) => r == null)) {
       throw new Error(`${f.path}: repos names ${unknown}, which the baton.json repos map does not resolve`);
     }
     const dep = strList(fm.depends_on);
+    const rawNeeds = fm.needs ?? [];
+    if (!Array.isArray(rawNeeds) || rawNeeds.length > OUTSIDE_NEEDS_MAX) {
+      throw new Error(`${f.path}: needs must be a list of at most ${OUTSIDE_NEEDS_MAX}`);
+    }
+    const needs = rawNeeds.map((raw, i) => {
+      const colon = raw.indexOf(":");
+      const kind = colon < 0 ? "" : raw.slice(0, colon);
+      const text = raw.slice(colon + 1).trim();
+      const need = kind === "release" ? { kind, text, met: false } : { kind, text };
+      if (!checkOutsideNeed(need)) throw new Error(`${f.path}: needs entry ${i + 1} must be release:package@version or person:text (at most 128 characters of plain text)`);
+      return need;
+    });
     const parent = fm.parent != null ? String(fm.parent) : null;
     if (parent != null) openChildren.set(parent, [...openChildren.get(parent) ?? [], id]);
     tickets.push({
@@ -80,12 +225,13 @@ function ticketsMarkdown(files, settings = {}) {
       operator_only: tags.includes("OP"),
       expedite: tags.includes("EXPEDITE"),
       depends_on: dep,
+      ...needs.length ? { outside_needs: needs } : {},
       blocked_by: [],
       repos: resolved,
       rank: order != null ? Math.max(0, Math.round(order)) : null,
       // Opaque to Baton, read by the course's own code (§2b): the PR list the PR courses read,
-      // the ticket's project (B-112: `baton tickets new --project` writes it, and the generated
-      // page groups by it), and the owner's `answer:` the decision course waits on (R-BTN-131).
+      // the ticket's project (`dibber new --project` writes it, and the generated page groups by
+      // it), and the owner's `answer:` the decision course waits on (R-BTN-131).
       course: { ...strList(fm.prs).length ? { prs: strList(fm.prs) } : {}, ...str(fm.project) != null ? { project: str(fm.project) } : {}, ...str(fm.answer) != null ? { answer: str(fm.answer) } : {} },
       ...parent != null ? { parent } : {},
       ...fm.not_before != null ? { not_before: fm.not_before } : {},
@@ -97,17 +243,56 @@ function ticketsMarkdown(files, settings = {}) {
   return { tickets, closed };
 }
 
-// src/defaults/ticket-versions.ts
-import { execFileSync } from "node:child_process";
+// src/defaults/git.mjs
+import { execFile, execFileSync } from "node:child_process";
 
-// src/defaults/ticket-state.ts
+// src/client/git-env.mjs
 var GIT_NONINTERACTIVE_ENV = {
   GIT_TERMINAL_PROMPT: "0",
+  GIT_ASKPASS: "",
+  SSH_ASKPASS: "",
   GIT_SSH_COMMAND: "ssh -o BatchMode=yes -o ConnectTimeout=20"
 };
 
+// src/defaults/git.mjs
+var GIT_TIMEOUT_MS = 3e4;
+var argv = (root, args) => root == null ? args : ["-C", root, ...args];
+var { GIT_SSH_COMMAND: defaultSsh, ...noPrompts } = GIT_NONINTERACTIVE_ENV;
+var limits = ({ timeoutMs = GIT_TIMEOUT_MS, cwd, env, maxBuffer = 16 << 20 }) => ({
+  cwd,
+  timeout: timeoutMs,
+  killSignal: "SIGKILL",
+  maxBuffer,
+  env: { ...process.env, LC_ALL: "C", ...noPrompts, ...env }
+});
+function sshProbe(root, args) {
+  let i = 0;
+  while (args[i] === "-c" || args[i] === "--config-env" || args[i] === "-C" || args[i]?.startsWith("--config-env=")) {
+    i += args[i].startsWith("--config-env=") ? 1 : 2;
+  }
+  return argv(root, [...args.slice(0, i), "config", "--get", "core.sshCommand"]);
+}
+function gitSync(root, args, limitsOpts, output) {
+  const opts = limits(limitsOpts);
+  const start = performance.now();
+  if (opts.env.GIT_SSH_COMMAND == null && opts.env.GIT_SSH == null) {
+    try {
+      execFileSync("git", sshProbe(root, args), { ...opts, stdio: ["ignore", "ignore", "pipe"] });
+    } catch (e) {
+      if (e.status !== 1) throw e;
+      opts.env.GIT_SSH_COMMAND = defaultSsh;
+    }
+  }
+  opts.timeout -= Math.ceil(performance.now() - start);
+  if (opts.timeout <= 0) throw Object.assign(new Error("git timed out before dispatch"), { code: "ETIMEDOUT" });
+  return execFileSync("git", argv(root, args), { ...opts, ...output });
+}
+function git(root, args, options = {}) {
+  const { input, stdio = [input == null ? "ignore" : "pipe", "pipe", "pipe"] } = options;
+  return gitSync(root, args, options, { encoding: "utf8", stdio, input });
+}
+
 // src/defaults/ticket-versions.ts
-var git = (root, args, timeoutMs = 3e4) => execFileSync("git", ["-C", root, ...args], { encoding: "utf8", timeout: timeoutMs, killSignal: "SIGKILL", maxBuffer: 16 << 20, env: { ...process.env, ...GIT_NONINTERACTIVE_ENV }, stdio: ["ignore", "pipe", "pipe"] });
 function blobIds(root, dir, rev = "HEAD", run = git) {
   let out;
   try {
@@ -140,8 +325,8 @@ function readTicketBlob(checkout, version, run = git) {
   }
 }
 
-// ../../../../../tmp/opencode/baton-b183-fix-entry/entry.mjs
-var entry_default = {
+// baton-ticket-source.mjs
+var baton_ticket_source_default = {
   // The same signature the sync calls a repository's own source with: edit freely.
   // This repository's tickets wiki holds more than tickets: `projects/` (Grove project
   // pages) and `home.mdx` are pages, not work items — every file under them with an
@@ -174,5 +359,5 @@ var entry_default = {
   }
 };
 export {
-  entry_default as default
+  baton_ticket_source_default as default
 };
