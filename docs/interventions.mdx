@@ -1144,3 +1144,21 @@ Entry shape: **When** · **Host** · **Tickets** · **Why it was needed** · **R
 - **Autonomous handling:**
   - `start-runner.sh` could pass extra arguments through to `baton run`, so a concurrency change
     needs no copied script (the 2026-11-24 handover proposed this). *No ticket yet.*
+
+## 2026-11-29 12:50 — B-8 narrowed after eight review rounds
+
+- **Host:** bering
+- **Tickets:** B-8 (PR #321), B-410 (filed), B-57 (reference moved)
+- **Why it was needed:**
+  - All eight review rounds held one blocker open: B-8's legacy credential cutover has no
+    design. The PR's authors kept answering that retiring the old paths would strand running runners and that
+    a holder cutover design was needed, so no `fix` run could close it.
+  - The course had no way to say so. A `fix` leg ends at `fixed` or fails; a review answers
+    `approve` or `changes`; `adjudicate` came only after round 8 and offers `merge`, `owner` or
+    `round`, none of which changes the ticket's scope.
+- **Resolution:**
+  - At the owner's word, a PR narrows B-8 to what is built and files B-410 for the cutover,
+    design first.
+- **Autonomous handling:**
+  - A finding that survives a round with the author agreeing it cannot be met in this ticket
+    could go to the owner at once, with a drafted split as an answer. *No ticket yet.*
