@@ -46,6 +46,8 @@ export interface TicketSource {
   /** Whether a ticket's `version` pins its content (`pinned`: read at the version) or only
    *  marks a moment (`current`: read now, compared). Absent: the source declares nothing. */
   versions?: 'pinned' | 'current' | null;
+  /** Report live tickets with no rank as missing orders, without changing source identity. */
+  reportUnranked?: boolean;
   /** One ticket as the leg reads it, at `version` for a pinned source. Required of a source
    *  that declares `versions`. */
   read?(id: string, o?: { version?: string | null; checkout?: string }): Promise<{ version?: string; ticket: unknown }>;
@@ -112,7 +114,7 @@ function* markdownEntries(files: MarkdownFile[]) {
     // than silently unranking the ticket.
     // Every value stays text; `order` alone is parsed, being the one field that is a number.
     const order = fm.order == null || fm.order === '' ? null
-      : typeof fm.order === 'string' && /^-?\d+(\.\d+)?$/.test(fm.order) ? Number(fm.order) : Number.NaN;
+      : typeof fm.order === 'string' && /^-?\d+(\.\d+)?(e[+-]?\d+)?$/i.test(fm.order) ? Number(fm.order) : Number.NaN;
     if (order != null && !Number.isFinite(order)) throw new Error(`${f.path}: order ${JSON.stringify(fm.order)} is not a number`);
     const status = str(fm.status) ?? '';
     yield { f, fm, id, order, as: Object.hasOwn(CLOSED, status) ? CLOSED[status] : undefined };

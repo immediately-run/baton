@@ -47,6 +47,3 @@ Your work lands under the ticket's own `## file` heading — write it if it is n
 ## Do not
 
 - Re-plan the set, edit the spec, or leave a draft unfiled.
-
-Before filing, compute `N` in the ticket store checkout with `baton tickets filing-order`,
-passing the parent ticket id if the new ticket is a child.
