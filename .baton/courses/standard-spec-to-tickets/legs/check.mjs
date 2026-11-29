@@ -1372,13 +1372,14 @@ function parseFrontmatter(text) {
     const line = lines[i];
     const kv = /^([A-Za-z][A-Za-z0-9_-]*):\s*(.*)$/.exec(line);
     if (!kv) continue;
-    const [, key, rest2] = kv;
+    const [, key, raw] = kv;
+    const rest2 = key === "needs" ? stripNeedComment(raw, raw.startsWith("[")) : raw;
     if (rest2.trim() === "") {
       const items = [];
       while (i + 1 < lines.length) {
         const next = lines[i + 1];
         const item = /^\s*-\s+(.*)$/.exec(next);
-        if (item) items.push(unquote(item[1]));
+        if (item) items.push(unquote(key === "needs" ? stripNeedComment(item[1]) : item[1]));
         else if (!/^\s*(?:#.*)?$/.test(next)) break;
         i++;
       }
@@ -1390,6 +1391,26 @@ function parseFrontmatter(text) {
     }
   }
   return out;
+}
+function stripNeedComment(text, inline = false) {
+  let quote = "";
+  let atEntryStart = true;
+  for (let i = inline ? 1 : 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quote) {
+      if (quote === '"' && ch === "\\") i++;
+      else if (quote === "'" && ch === "'" && text[i + 1] === "'") i++;
+      else if (ch === quote) quote = "";
+    } else if (ch === "#" && (i === 0 || /\s/.test(text[i - 1]))) {
+      return text.slice(0, i);
+    } else if (inline && ch === ",") {
+      atEntryStart = true;
+    } else if (!/\s/.test(ch)) {
+      if (atEntryStart && (ch === '"' || ch === "'")) quote = ch;
+      atEntryStart = false;
+    }
+  }
+  return text;
 }
 var unquote = (v) => {
   const t = v.trim();

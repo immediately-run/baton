@@ -65,14 +65,15 @@ export function parseFrontmatter(text: string): Record<string, unknown> | null {
     const line = lines[i];
     const kv = /^([A-Za-z][A-Za-z0-9_-]*):\s*(.*)$/.exec(line);
     if (!kv) continue; // prose or malformed lines are not fields
-    const [, key, rest] = kv;
+    const [, key, raw] = kv;
+    const rest = key === 'needs' ? stripNeedComment(raw, raw.startsWith('[')) : raw;
     if (rest.trim() === '') {
       // Comments and blank lines do not end a block list; the next field does.
       const items: string[] = [];
       while (i + 1 < lines.length) {
         const next = lines[i + 1];
         const item = /^\s*-\s+(.*)$/.exec(next);
-        if (item) items.push(unquote(item[1]));
+        if (item) items.push(unquote(key === 'needs' ? stripNeedComment(item[1]) : item[1]));
         else if (!/^\s*(?:#.*)?$/.test(next)) break;
         i++;
       }
@@ -84,6 +85,28 @@ export function parseFrontmatter(text: string): Record<string, unknown> | null {
     }
   }
   return out;
+}
+
+/** A YAML comment starts at a separated hash outside a quoted list entry. */
+function stripNeedComment(text: string, inline = false): string {
+  let quote = '';
+  let atEntryStart = true;
+  for (let i = inline ? 1 : 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quote) {
+      if (quote === '"' && ch === '\\') i++;
+      else if (quote === "'" && ch === "'" && text[i + 1] === "'") i++;
+      else if (ch === quote) quote = '';
+    } else if (ch === '#' && (i === 0 || /\s/.test(text[i - 1]))) {
+      return text.slice(0, i);
+    } else if (inline && ch === ',') {
+      atEntryStart = true;
+    } else if (!/\s/.test(ch)) {
+      if (atEntryStart && (ch === '"' || ch === "'")) quote = ch;
+      atEntryStart = false;
+    }
+  }
+  return text;
 }
 
 /** A value without its surrounding quotes, `"a"` or `'a'`. */

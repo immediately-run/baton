@@ -351,8 +351,14 @@ describe('syncMain’s sync key (B-88, R-BTN-93)', () => {
     const factsFile = join(keyDir, 'facts.json');
     writeFileSync(factsFile, '[]');
     writeFileSync(join(dir, 'tickets', 'one.mdx'), [
-      '---', 'id: T-1', 'needs:', '  # External prerequisites', '  - release:@immediately-run/dibber@9.9.9',
-      '', '  - person:Sign the form', 'title: One', '---', '',
+      '---', 'id: T-1', 'needs: # External prerequisites', '  # Release and signature',
+      '  - release:@immediately-run/dibber@9.9.9 # release needed',
+      '', '  - person:Sign the form # signature needed',
+      "  - 'person:File form #4' # filing needed", 'title: One', '---', '',
+    ].join('\n'));
+    writeFileSync(join(dir, 'tickets', 'two.mdx'), [
+      '---', 'id: T-2', 'needs: [person:Check issue#12, "person:Sign form #3, then submit"] # prerequisites',
+      'title: Two', '---', '',
     ].join('\n'));
     copyFileSync(join(ROOT, '.baton', 'tickets.mjs'), join(dir, '.baton', 'tickets.mjs'));
     const sha = commitAll(dir);
@@ -364,12 +370,18 @@ describe('syncMain’s sync key (B-88, R-BTN-93)', () => {
     try {
       for (const met of [false, true]) {
         expect(await syncMain({ root: dir, url: 'https://baton.test', factsFile, token: 'test', transport, log: () => {} })).toBe(0);
-        expect(await seen.at(-1)!.json()).toMatchObject({ sha, tickets: [expect.objectContaining({
+        expect(await seen.at(-1)!.json()).toMatchObject({ sha, tickets: expect.arrayContaining([expect.objectContaining({
           id: 'T-1', title: 'One', outside_needs: [
             { kind: 'release', text: '@immediately-run/dibber@9.9.9', met },
             { kind: 'person', text: 'Sign the form' },
+            { kind: 'person', text: 'File form #4' },
           ],
-        })] });
+        }), expect.objectContaining({
+          id: 'T-2', title: 'Two', outside_needs: [
+            { kind: 'person', text: 'Check issue#12' },
+            { kind: 'person', text: 'Sign form #3, then submit' },
+          ],
+        })]) });
       }
       expect(registry).toHaveBeenCalledTimes(2);
       expect(registry.mock.calls[0][0]).toBe('https://registry.npmjs.org/%40immediately-run%2Fdibber/9.9.9');
