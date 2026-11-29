@@ -132,6 +132,11 @@ owner ruled the same day that it is needed for Baton to be generally usable. Whe
 
 | Rank | Ticket | What it does |
 |---|---|---|
+| 140 | B-269 | The fact adapter and the standard stubs use REST, never GraphQL, which the forge gate refuses (D9) |
+| 141 | B-265 | The executor brief carries the session's course, the claim's scope and the leg's trusted and check declarations, which a gate grant needs (D9) |
+| 142 | B-266 | The trusted runner pushes to a host-configured remote, the landing gate, and may hold no forge credential (D9) |
+| 143 | B-267 | A selector for the merge method: merge commit or squash (D9) |
+| 144 | B-268 | The done ticket's archive change as a commit of its own after the merge (D9) |
 | 145 | B-409 | A re-grant keeps what it does not name, and the owner and administrator CLI is checked against the release, so the grants the soak holds still can be set safely and with every flag, `--max-claims` among them (ranked by the owner, 2026-11-28) |
 | 150 | B-366 | [OP] The release soak: a fresh 72-hour window, `PASS`, then the 0.1 tag as B-135 says |
 
@@ -175,9 +180,8 @@ Each has a default that this plan assumes until answered.
   change as a commit of its own (B-268); the fact adapter and standard stubs on REST, never GraphQL
   (B-269), which also covers what the forge CLI did over GraphQL, the owner judging a few REST
   calls enough (2026-11-28). None is ranked yet.
-  - (a) Rank them after phase A and before the release soak, B-269 first (ranks 140 to 144), and
-    run the soak on stage-2 hosts once FLDH-61 has deployed the gate. **Default.**
-  - (b) Another order.
+  **Answered**, the owner, 2026-11-29: "rank B-265 to B-269 as D9's default says". Ranked 140 to
+  144 in phase C, B-269 first; the soak runs on stage-2 hosts once FLDH-61 has deployed the gate.
 
 ## Housekeeping found on the way
 
