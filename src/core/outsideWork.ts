@@ -134,10 +134,9 @@ export class OutsideWork {
     if (nextLeg?.person && (pos.station !== step.reached || pos.next_leg !== next)) {
       this.c.store.exec('DELETE FROM ticket_questions WHERE ticket_id = ? AND leg = ? AND answered_at IS NOT NULL', id, next);
     }
-    const displaced = this.displaced(id);
-    if (displaced) {
-      if (displaced.station === step.reached && displaced.leg === next) this.projectRetry(pos);
-      else this.c.store.exec('UPDATE ticket_overrides SET retry_after = NULL WHERE ticket_id = ?', id);
+    const retryAfter = this.retryAfterArrival(id, step.reached, next);
+    if (retryAfter !== undefined) {
+      this.c.store.exec('UPDATE ticket_overrides SET retry_after = ? WHERE ticket_id = ?', retryAfter, id);
       this.c.store.exec('DELETE FROM reconcile_displaced WHERE ticket_id = ?', id);
     }
     this.c.store.exec(`UPDATE ticket_stations SET station = ?, path = ?, path_len = ?, to_end = ?, next_leg = ?, next_source = 'baton',
@@ -192,11 +191,24 @@ export class OutsideWork {
     return true;
   }
 
-  private projectRetry(pos: Position, leg?: string) {
+  /** Preview the same retry projection that finishing the arrival will write. Undefined
+   *  means there is no displacement to unwind; null clears the reconcile deadline. */
+  retryAfterArrival(id: string, reached: string, next: string | null): number | null | undefined {
+    const displaced = this.displaced(id);
+    if (!displaced) return undefined;
+    if (displaced.station !== reached || displaced.leg !== next) return null;
+    const pos = this.position(id);
+    return pos ? this.retryAfter(pos) : null;
+  }
+
+  private retryAfter(pos: Position, leg?: string) {
     const { retryAfter } = replayRetry(this.c.store, pos.ticket_id, (course) => this.c.graph(pos.repository_id, course),
       leg ? { course: pos.course_id, station: pos.station, leg } : undefined);
-    const until = retryAfter != null && retryAfter > this.c.now() ? retryAfter : null;
-    this.c.store.exec('UPDATE ticket_overrides SET retry_after = ? WHERE ticket_id = ?', until, pos.ticket_id);
+    return retryAfter != null && retryAfter > this.c.now() ? retryAfter : null;
+  }
+
+  private projectRetry(pos: Position, leg?: string) {
+    this.c.store.exec('UPDATE ticket_overrides SET retry_after = ? WHERE ticket_id = ?', this.retryAfter(pos, leg), pos.ticket_id);
   }
 
   private runCapReached(id: string, leg: string, max: number) {

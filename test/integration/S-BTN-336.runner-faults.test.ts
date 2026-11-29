@@ -175,7 +175,8 @@ it('preserves an owner hold placed while the failing claim is active', async () 
   expect(await rows("SELECT 1 FROM ticket_decisions WHERE decision_id = 'baton:retries'")).toEqual([]);
 });
 
-it.each(['idle', 'requested', 'failed'] as const)('reoffers reconcile with its surviving backoff (displaced leg: %s)', async (displacedEnd) => {
+it.each(['idle', 'requested', 'failed', 'failed-advance'] as const)('reoffers reconcile with its surviving backoff (displaced leg: %s)', async (displacedEnd) => {
+  const failed = displacedEnd === 'failed' || displacedEnd === 'failed-advance';
   await setClock(start);
   const git = new Git();
   const graph = { ...CREATE_PR_COURSE, legs: { ...CREATE_PR_COURSE.legs,
@@ -217,21 +218,31 @@ it.each(['idle', 'requested', 'failed'] as const)('reoffers reconcile with its s
     expect(await queued()).toEqual([{ next_leg: 'implement' }]);
     expect(await rows("SELECT retry_after FROM ticket_overrides WHERE ticket_id = 'docs:FAULT-0'"))
       .toEqual([{ retry_after: null }]);
-    if (displacedEnd === 'failed') await b.fail(displaced);
+    if (failed) await b.fail(displaced);
     else expect((await endClaim('vm-b', b.secret, displaced, { end_reason: 'released:requested' })).status).toBe(200);
   }
   expect(await queued()).toEqual([{ next_leg: 'reconcile' }]);
   expect(await rows('SELECT id FROM claims WHERE failed_attempt = 1 ORDER BY id'))
-    .toEqual(displacedEnd === 'failed' ? [{ id: later }, { id: displaced }] : [{ id: later }]);
+    .toEqual(failed ? [{ id: later }, { id: displaced }] : [{ id: later }]);
   expect((await git.refresh()).status).toBe(200);
   expect(await b.claim(0)).toMatchObject({ status: 409, json: { code: 'backing-off' } });
   await setClock(start + 2 * minute);
   expect((await git.refresh()).status).toBe(200);
   const reconciled = await b.claim(0);
   expect(reconciled).toMatchObject({ status: 200, json: { legs: ['reconcile'] } });
-  if (displacedEnd === 'failed') {
+  if (failed) {
     const id = reconciled.json.claim_id;
     expect((await advance('vm-b', b.secret, id, { leg: 'reconcile' })).status).toBe(200);
+    if (displacedEnd === 'failed-advance') {
+      const chain = () => advance('vm-b', b.secret, id, { reached: 'filed', leg: 'implement' });
+      expect(await chain()).toMatchObject({ status: 409, json: { code: 'backing-off' } });
+      expect(await queued()).toEqual([{ next_leg: 'reconcile' }]);
+      await setClock(start + 5 * minute + 10_000);
+      expect((await beat('vm-b', b.secret, { concurrency: 20 })).status).toBe(200);
+      expect(await chain()).toMatchObject({ status: 200 });
+      expect(await queued()).toEqual([{ next_leg: 'implement' }]);
+      return;
+    }
     expect((await endClaim('vm-b', b.secret, id, { end_reason: 'done', reached: 'filed', next: 'implement' })).status).toBe(200);
     expect((await git.refresh()).status).toBe(200);
     expect(await b.claim(0)).toMatchObject({ status: 409, json: { code: 'backing-off' } });
