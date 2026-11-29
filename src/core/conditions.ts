@@ -24,6 +24,7 @@ export const DAILY_CONDITIONS_MAX = 200;
 /** R-BTN-163: the list route pages 100 at a time. */
 export const CONDITIONS_PAGE_MAX = 100;
 const MISSING_NEXT = 'baton.missing-next';
+const UNRANKED = 'baton.unranked';
 const HOUR = 3_600_000;
 
 export interface Ctx {
@@ -55,6 +56,7 @@ interface ConditionRow {
   reraised: number;
   detail_json: string | null;
   ref: string | null;
+  unranked_json: string | null;
 }
 
 /** An entry of the Needs-you list and the conditions route. */
@@ -71,13 +73,14 @@ export interface ConditionEntry {
   session_link?: boolean;
   restarts: Record<string, string> | null;
   default: string | null;
-  detail?: { reraised?: number; codes?: { code: string; count: number }[] };
+  detail?: { reraised?: number; count?: number; ids?: string[]; codes?: { code: string; count: number }[] };
   runner_id?: number;
 }
 
-export function conditionDiagnosis(r: Pick<ConditionRow, 'type' | 'ref' | 'detail_json' | 'reraised'>) {
+export function conditionDiagnosis(r: Pick<ConditionRow, 'type' | 'ref' | 'detail_json' | 'reraised' | 'unranked_json'>) {
   const queue = r.type === 'baton.unclaimable' || r.type === 'baton.runner-starved';
   const detail = { ...(queue && r.detail_json ? JSON.parse(r.detail_json) as ConditionEntry['detail'] : {}),
+    ...(r.unranked_json != null ? JSON.parse(r.unranked_json) as { count: number; ids: string[] } : {}),
     ...(r.reraised ? { reraised: r.reraised } : {}) };
   return { ...(Object.keys(detail).length ? { detail } : {}),
     ...(r.type === 'baton.runner-starved' && r.ref != null ? { runner_id: Number(r.ref) } : {}) };
@@ -100,6 +103,28 @@ export class Conditions {
   }
   private exec(q: string, ...p: unknown[]) {
     return this.c.store.exec(q, ...p);
+  }
+
+  /** R-BTN-74: reconcile one advisory notice from the accepted markdown snapshot. */
+  unranked(repo: string, ids: string[], at: number): void {
+    const open = this.rows<{ id: number }>(`SELECT id FROM conditions WHERE repository_id = ? AND type = ? AND outcome = 'open'`, repo, UNRANKED)[0];
+    if (!ids.length) {
+      if (open) this.exec(`UPDATE conditions SET outcome = 'closed', closed_at = ?, closed_how = 'cause-ended' WHERE id = ?`, at, open.id);
+      return;
+    }
+    const detail = { count: ids.length, ids: ids.sort().slice(0, 50) };
+    const data = JSON.stringify(detail);
+    if (open) {
+      this.exec(`UPDATE conditions SET unranked_json = ? WHERE id = ? AND unranked_json IS NOT ?`, data, open.id, data);
+    } else {
+      const recent = this.rows<{ id: number }>(
+        `SELECT id FROM conditions WHERE repository_id = ? AND type = ? AND outcome = 'closed' AND closed_at >= ?
+         ORDER BY closed_at DESC, id DESC LIMIT 1`, repo, UNRANKED, at - HOUR)[0];
+      if (recent) this.exec(`UPDATE conditions SET outcome = 'open', raised_at = ?, closed_at = NULL, closed_how = NULL,
+         reraised = reraised + 1, unranked_json = ? WHERE id = ?`, at, data, recent.id);
+      else this.exec(`INSERT INTO conditions (repository_id, type, disposition, raised_at, unranked_json) VALUES (?, ?, 'notify', ?, ?)`, repo, UNRANKED, at, data);
+      logEvent(this.c.store, at, 'condition', 'baton', { type: UNRANKED, disposition: 'notify', ...detail }, null, null, repo);
+    }
   }
 
   /** R-BTN-83/R-BTN-163: settle the repository's missing-next notices in the snapshot transaction. */
@@ -298,7 +323,7 @@ export class Conditions {
    */
   needsYou(): ConditionEntry[] {
     return this.rows<ConditionRow>(
-      `SELECT id, repository_id, ticket_id, run_id, leg, type, disposition, severity, url, restarts_json, default_restart, raised_at, reraised, detail_json, ref
+      `SELECT id, repository_id, ticket_id, run_id, leg, type, disposition, severity, url, restarts_json, default_restart, raised_at, reraised, detail_json, ref, unranked_json
        FROM conditions WHERE outcome = 'open'
        ORDER BY CASE severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 ELSE 2 END, raised_at, id`,
     ).map((r) => this.entry(r, false));
@@ -332,7 +357,7 @@ export class Conditions {
     where.push('id > ?');
     params.push(after);
     const rows = this.rows<ConditionRow & { id: number }>(
-      `SELECT id, repository_id, ticket_id, run_id, leg, type, disposition, severity, url, restarts_json, default_restart, raised_at, reraised, detail_json, ref
+      `SELECT id, repository_id, ticket_id, run_id, leg, type, disposition, severity, url, restarts_json, default_restart, raised_at, reraised, detail_json, ref, unranked_json
        FROM conditions WHERE ${where.join(' AND ')} ORDER BY id LIMIT ${CONDITIONS_PAGE_MAX + 1}`, ...params);
     const page = rows.slice(0, CONDITIONS_PAGE_MAX).map((r) => this.entry(r, disclose));
     return { conditions: page, cursor: rows.length > CONDITIONS_PAGE_MAX ? String(page[page.length - 1].condition_id) : null };

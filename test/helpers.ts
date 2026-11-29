@@ -924,6 +924,13 @@ export function restorePrePostedHeadBackfillIn(store: Pick<Store, 'exec'>, repos
   store.exec('UPDATE board_head SET posted_sha = NULL WHERE repository_id = ?', repository).toArray();
   store.exec('DELETE FROM _baton_migrations WHERE id = 84').toArray();
 }
+
+/** Restore the schema and absence of notices from before the unranked migration, keeping the fingerprint. */
+export function restorePreUnrankedIn(store: Pick<Store, 'exec'>): void {
+  store.exec("DELETE FROM conditions WHERE type = 'baton.unranked'");
+  store.exec('ALTER TABLE conditions DROP COLUMN unranked_json');
+  store.exec('DELETE FROM _baton_migrations WHERE id = 147');
+}
 export function setWebhookTrailingTimeIn(store: Pick<Store, 'exec'>, repository: string, at: number): void {
   store.exec("UPDATE webhook_dispatch SET trailing_at = ? WHERE repository_id = ?", at, repository).toArray();
 }

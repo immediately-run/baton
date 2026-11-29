@@ -1,0 +1,67 @@
+---
+title: "B-410 — Move today's bearer and seed runner keys onto API-key credentials, starting with a design for handing running runners their secret"
+id: B-410
+project: baton
+status: available
+updated: 2026-11-29
+repos:
+  - baton
+tags:
+  - roadmap-item
+  - OP
+order: 1112
+description: "The legacy credential cutover split from B-8: first a design, ruled on by the owner, for how a runner that holds only an SSH signer gets an API key; then the migration of bearer tokens and BATON_KEYS seed keys to API-key credentials with activity-derived grants, owner confirmation, and refusal of the old paths. Requires: human-operator (the design is the owner's to rule on)."
+topics:
+  - baton
+owns: {}
+prs: []
+depends_on:
+  - B-8
+---
+
+**Brief:** the owner, 2026-11-29 (in a Claude Code session on bering), quoting the supervisor's recommendation: "My recommendation is to narrow B-8 to the work that's done and move the blocked part into a new ticket." — "please do this".
+
+**Spec:** [BATON_SPEC §11.1](../spec/BATON_SPEC/11-people.md#sec-11-1) ([R-BTN-159](../spec/BATON_SPEC/11-people.md#sec-11-1)), [§8.2](../spec/BATON_SPEC/08-runners.md#sec-8-2) ([R-BTN-117](../spec/BATON_SPEC/08-runners.md#sec-8-2), [R-BTN-146](../spec/BATON_SPEC/08-runners.md#sec-8-2)); `spec/BATON_SPEC_HISTORY.md`, Migrations: "Bearer-key migration".
+
+**Depends on:** B-8.
+
+**Waits on:** the owner's ruling on the design (item 1). The `OP` tag keeps runners off this ticket until then.
+
+**Related:** [B-57](B-57.mdx) (the listing the migrated grants are raised through), [B-25](B-25.mdx) (MCP keys).
+
+### Why
+
+B-8 asked one PR to build registration tokens and to retire the old credentials. The second half has no design. `RunnerApi.seedKeys` reads OpenSSH public lines from `BATON_KEYS`, and the holder has an SSH signer. A server-generated API key stored as a hash never reaches that holder, so converting rows in the database and refusing the old path would cut off every running runner. PR #321's reviewers and authors agreed on this through eight rounds.
+
+### What to do
+
+1. **Design, ruled on before any code.** A spec PR that answers:
+   - How does a running runner get its API key: it registers with an owner's token (B-8), it fetches one over its existing signed session, or an operator replaces it by hand?
+   - Why a seed key, which already signs its requests, becomes an API key and not an ordinary granted SSH key (R-BTN-159 allows both). The history's text assumes an API key.
+   - How long old and new paths overlap, who is told, and how an owner sees which runners have not moved.
+   - What `api_keys: false` does to a legacy bearer during the overlap.
+   - Whether "span 2 with sync off" still means anything: span is in the proposal pages, not the built spec.
+2. **The migration.** Each bearer token and seed key gets a grant on each repository it heartbeated or claimed on in the 30 days before, with the capabilities it declared there and `accepted_at` set to the migration's time, so no migrated runner stops.
+3. **Owners confirm.** Each migrated grant is raised for its owners to confirm or revoke, through today's listing if B-57 has not landed.
+4. **Retire the old paths.** Bearer tokens and `BATON_KEYS` are refused once the cutover the design describes has finished. The release notes say what a multi-repository key lands with.
+
+### Exit criteria
+
+- [ ] The design is merged by the owner, and the `OP` tag is removed in that change.
+- [ ] A fixture test covers the migration's grants, capabilities and `accepted_at`.
+- [ ] A test: a runner on an old credential keeps working through the cutover by the design's path, and the old credential is refused after it.
+- [ ] The release notes describe the cutover; `npm test`, `npm run typecheck` and `npm run check:spec` green.
+
+### Trust
+
+This changes who can authenticate as a runner. Inputs are `BATON_KEYS` and stored bearer policies, which administrators write, and activity rows Baton wrote itself; no pusher's text decides a grant. Running the migration on a live Baton, and changing its secrets, is the owner's act, never a leg's.
+
+### Invariants
+
+- No migrated grant is wider than what the credential used in the 30 days before.
+- No secret is stored in clear, and none is logged or written to a ticket or a PR.
+- A runner is not refused before it has had a path to its new credential.
+
+## Status
+
+_filed 2026-11-29, split from [B-8](B-8.mdx) (PR #321's round 8). The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._
