@@ -11,7 +11,7 @@ import { isLive, liveRunnerSql, type Lease } from './runnerLiveness';
 import { runnerLatest } from './runnerLatest';
 import { BatonError } from './http';
 import { groupBy, logEvent } from './db';
-import { requireRunnerKeyPolicy, runnerKeyAllowed } from './runnerKeyPolicy';
+import { requireRunnerKeyPolicy, runnerKeyAllowed, RUNNER_KEY_IDLE_MS } from './runnerKeyPolicy';
 import type { Deprecated } from './deprecated';
 import { NONCE_TTL_MS, parseSshKey } from './auth';
 import { isPullRequestUrl, sessionLinkWhy, transcriptUrl } from './links';
@@ -22,7 +22,7 @@ export { DEFAULT_TRANSCRIPT_REPOS };
 import { capabilitiesOf } from '../shared/vocabulary.mjs';
 import { compareVersions } from '../shared/versions.mjs';
 import {
-  REPORT_HORIZON_MS, REPORT_KEYS_MAX, checkAck, checkActivity, checkHeartbeat, checkMessage, checkShadowReport, bad, DAY_MS, HOSTNAME, isGrantedKey,
+  REPORT_HORIZON_MS, REPORT_KEYS_MAX, checkAck, checkActivity, checkHeartbeat, checkMessage, checkShadowReport, bad, HOSTNAME, isGrantedKey,
   type ActivityReport, type Heartbeat, HOLDING } from './validate';
 import type { Policies } from './policy';
 
@@ -115,7 +115,7 @@ export class RunnerApi {
     if (this.setting('credentials_marker') !== marker) this.mirrorCredentials(policy, hashes, marker, now);
     const row = this.rows<{ id: string; hostname: string; allowed_capabilities: string; kind: string; created_by: string | null }>(
       `SELECT id, hostname, allowed_capabilities, kind, created_by FROM credentials WHERE id = ? AND revoked_at IS NULL
-       AND (expires_at IS NULL OR expires_at > ?) AND (last_used_at IS NULL OR last_used_at > ?)`, id, now, now - 7 * DAY_MS)[0];
+       AND (expires_at IS NULL OR expires_at > ?) AND (last_used_at IS NULL OR last_used_at > ?)`, id, now, now - RUNNER_KEY_IDLE_MS)[0];
     if (!row) throw new BatonError('forbidden', 'this credential is not registered or is revoked or expired');
     // R-BTN-58: a key an owner or administrator granted may declare what its grants together give
     // it — expanded capabilities, `human-operator` only from an administrator's grant.
@@ -214,7 +214,7 @@ export class RunnerApi {
     return this.rows<{ public_key: string }>(
       `SELECT public_key FROM credentials WHERE id = ? AND revoked_at IS NULL
        AND (expires_at IS NULL OR expires_at > ?) AND (last_used_at IS NULL OR last_used_at > ?)`,
-      fingerprint, this.c.now(), this.c.now() - 7 * DAY_MS)[0]?.public_key ?? null;
+      fingerprint, this.c.now(), this.c.now() - RUNNER_KEY_IDLE_MS)[0]?.public_key ?? null;
   }
 
   /** Authenticated calls renew the idle window, never the absolute one. */
@@ -222,7 +222,7 @@ export class RunnerApi {
     const now = this.c.now();
     if (this.rows('SELECT 1 FROM credentials WHERE id = ? AND last_used_at IS NOT NULL', id).length) {
       nonScheduling(this.c.store, () => this.exec(`UPDATE credentials SET last_used_at = ? WHERE id = ?
-        AND revoked_at IS NULL AND last_used_at > ? AND last_used_at < ? AND expires_at > ?`, now, id, now - 7 * DAY_MS, now, now));
+        AND revoked_at IS NULL AND last_used_at > ? AND last_used_at < ? AND expires_at > ?`, now, id, now - RUNNER_KEY_IDLE_MS, now, now));
     }
   }
 

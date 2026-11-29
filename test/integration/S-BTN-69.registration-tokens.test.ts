@@ -148,7 +148,13 @@ describe('S-BTN-69 registration and API keys', () => {
     const { claim_id, ticket_id, legs: [leg] } = await claim.json() as { claim_id: number; ticket_id: string; legs: string[] };
     expect(ticket_id).toMatch(/^docs:/);
     const fenced = scenario.startsWith('fence');
-    if (fenced) await withCore((c) => c.claims.forceReap('admin:test', claim_id, { confirm: true }));
+    if (fenced) {
+      // A fence on a formerly recovered claim still uses the heartbeat deadline.
+      await withCore((c) => {
+        c.store.exec('UPDATE claims SET lease_recovered_at = ? WHERE id = ?', T0 + 1, claim_id);
+        c.claims.forceReap('admin:test', claim_id, { confirm: true });
+      });
+    }
     const allowKeys = (allow: boolean) => apiKeyCall(owner.key, '/v1/owner/docs/settings', { api_keys: allow }, 'PUT');
     expect((await allowKeys(false)).status).toBe(200);
     await setClock(T0 + 899_999);
@@ -195,6 +201,42 @@ describe('S-BTN-69 registration and API keys', () => {
       expect(await withCore((c) => c.store.exec('SELECT reaped_at FROM runners WHERE hostname = ?', 'shared-runner').toArray()[0].reaped_at)).toBeNull();
     }
     expect(await claimRow(claim_id)).toMatchObject({ status: 'reaped', fence_pending: 0 });
+  });
+
+  it('preserves an active API runner claim already in recovery grace when access is disabled', async () => {
+    const start = Date.now() + 3_600_000; // Drive recovery and reaping with explicit ticks.
+    const recovery = start + 3_600_000;
+    await setClock(start);
+    expect((await apiKeyCall(admin.key, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.line] })).status).toBe(200);
+    expect((await syncCall('/v1/sync/board', payload('f'.repeat(40), null, board.states.A))).status).toBe(200);
+    await cutover();
+    const runner = await makeApiKey();
+    expect((await apiKeyCall(owner.key, '/v1/owner/docs/grants', {
+      hostname: 'recovering-runner', public_key: runner.line, capabilities: ['agent-venue'],
+    })).status).toBe(200);
+    const secret = 'recovering-secret';
+    expect((await apiKeyCall(runner.key, '/v1/runner/heartbeat', hbBody('vm-a', {
+      hostname: 'recovering-runner', secret_hash: await sha256(secret),
+    }))).status).toBe(200);
+    const claim = await hostCall(new Request(ORIGIN + '/v1/runner/claim', { method: 'POST',
+      headers: { Authorization: `Bearer ${runner.key}`, 'X-Runner-Secret': secret, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ request_id: 'recovering-1', ticket_id: 'docs:R3-9001' }),
+    }));
+    expect(claim.status).toBe(200);
+    const { claim_id } = await claim.json() as { claim_id: number };
+    await tick();
+    await setClock(recovery);
+    await tick();
+    const lease = () => withCore((c) => c.store.exec('SELECT status, lease_recovered_at, api_lease_cap_at FROM claims WHERE id = ?', claim_id).one());
+    expect(await lease()).toMatchObject({ status: 'active', lease_recovered_at: recovery });
+    expect((await apiKeyCall(owner.key, '/v1/owner/docs/settings', { api_keys: false }, 'PUT')).status).toBe(200);
+    const expiry = recovery + 900_000;
+    await setClock(expiry - 1);
+    await tick();
+    expect(await lease()).toMatchObject({ status: 'active', api_lease_cap_at: expiry });
+    await setClock(expiry);
+    await tick();
+    expect(await claimRow(claim_id)).toMatchObject({ status: 'reaped', end_reason: 'reaped:silent' });
   });
 
   it('honors token and key lifetimes and rejects API runners at the next call', async () => {

@@ -20,6 +20,7 @@ import { humanOnlyList, type ApproverEntry, type ApproverFacts, type Policies } 
 import type { Deprecated } from './deprecated';
 import type { Config, Row, Store } from './ports';
 import { sha256Hex } from './runnerApi';
+import { CLAIM_LEASE_END_SQL } from './claims';
 
 /** A one-time link lives 5 minutes; a session 12 hours (R-BTN-57). */
 export const LOGIN_LINK_MS = 5 * 60_000;
@@ -1182,8 +1183,9 @@ export class Admin {
         }
       }
       if (b.api_keys === false) {
-        // Capture the last authorized lease before heartbeats on other repositories move it.
-        this.exec(`UPDATE claims AS c SET api_lease_cap_at = w.last_seen_at + w.lease_timeout_ms
+        // Freeze the effective active lease, but don't give an existing fence recovery grace.
+        this.exec(`UPDATE claims AS c SET api_lease_cap_at = CASE WHEN c.status = 'active'
+            THEN ${CLAIM_LEASE_END_SQL} ELSE w.last_seen_at + w.lease_timeout_ms END
           FROM runners w WHERE w.id = c.runner_id AND w.credential_id GLOB 'bak_*'
           AND substr(c.ticket_id, 1, length(?) + 1) = ? || ':' AND c.api_lease_cap_at IS NULL
           AND (c.status = 'active' OR (c.status = 'reaped' AND c.fence_pending = 1))`, repository, repository);
