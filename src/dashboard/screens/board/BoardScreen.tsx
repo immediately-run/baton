@@ -15,7 +15,7 @@ import { useRead } from '../../lib/reads';
 import { Text } from '../../lib/Text';
 import { Empty, ErrorNote, Loading, PageHeader, Section, StatusMark, useClock } from '../../lib/ui';
 import type { ScreenProps } from '../contract';
-import { Chips, LeaseBar, OfferRunnerPicker, RunnerLink, TicketLink, useTicketPages, type Pages } from '../tickets/parts';
+import { Chips, LeaseBar, OfferRunnerPicker, RunnerLink, TicketLink, offerViewLabel, useTicketPages, type Pages } from '../tickets/parts';
 import type { BoardAnswer, TicketRow, TicketsAnswer } from '../tickets/types';
 import '../tickets/tickets.css';
 
@@ -89,7 +89,7 @@ export function BoardScreen({ params }: ScreenProps) {
   return (
     <>
       <PageHeader title="Board" sub="The repository as it stands: what is running, and what is ready, in Baton’s order." />
-      <Section title="Ready" count={ready.first.data ? ready.rows.length : undefined} hint={runner ? 'Selected runner’s offers within this repository (up to 500)' : 'Repository queue; actual offers depend on the runner'}>
+      <Section title="Ready" count={ready.first.data ? ready.rows.length : undefined} hint={offerViewLabel(ready.first.data?.offer_view) ?? 'Repository queue; actual offers depend on the runner'}>
         <OfferRunnerPicker base={base} value={runner} onChange={(runner) => select({ repo, runner })} />
         {board.error && !board.data ? <ErrorNote error={board.error} what="The board read" /> : null}
         <Gate pages={ready}>
@@ -97,7 +97,7 @@ export function BoardScreen({ params }: ScreenProps) {
             <div className="table-wrap tk-wrap">
               <table className="table tk-table bd-ready" aria-label="Ready tickets">
                 <thead><tr><th scope="col">Ticket</th><th scope="col">Rank</th><th scope="col">Requires</th><th scope="col">Who can take it</th></tr></thead>
-                <tbody>{ready.rows.map((row) => <ReadyRow key={row.ticket_id} row={row} repository={repo} runner={runner} />)}</tbody>
+                <tbody>{ready.rows.map((row) => <ReadyRow key={row.ticket_id} row={row} repository={repo} runner={ready.first.data?.offer_view === 'unavailable' ? '' : runner} />)}</tbody>
               </table>
             </div>
           ))}

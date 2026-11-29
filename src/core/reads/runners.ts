@@ -126,15 +126,21 @@ function rawRows(cx: ReadCtx, repo: string, only: number | null): Raw[] {
 }
 
 /** A dashboard reader may inspect only a live runner visible in this repository. */
-export function offerRunner(cx: ReadCtx, call: ReadCall): number | undefined {
+export function selectOfferRunner(cx: ReadCtx, call: ReadCall): void {
   const value = call.url.searchParams.get('offer_runner');
-  if (value === null) return call.runnerId;
+  if (value === null) return;
   if (call.principal.kind !== 'session') throw new BatonError('forbidden', 'selecting an offer runner requires a dashboard session');
+  queryOf(call);
   const id = Number(value);
   if (!/^[1-9]\d*$/.test(value) || !Number.isSafeInteger(id)) throw new BatonError('invalid-params', 'offer_runner must be a runner id');
   const runner = rawRows(cx, call.repository!, id)[0];
-  if (!runner || runner.kind === 'legacy' || !isLive(runner, cx.now())) throw new BatonError('not-found', 'no live runner with that id in this repository');
-  return id;
+  if (!runner || runner.kind === 'legacy' || !isLive(runner, cx.now())) {
+    call.offerView = 'unavailable';
+    return;
+  }
+  call.runnerId = id;
+  // A gap in a fleet-wide ordinal reveals work in other repositories.
+  call.offerView = call.principal.role === 'administrator' ? 'fleet' : 'repository';
 }
 
 /** The rows as the reads serve them. */

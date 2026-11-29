@@ -35,6 +35,7 @@ export interface TicketsAnswer {
   next_cursor?: string;
   counts: Record<string, number>;
   matched?: number;
+  offer_view?: 'fleet' | 'repository' | 'unavailable';
 }
 
 export interface Claim {

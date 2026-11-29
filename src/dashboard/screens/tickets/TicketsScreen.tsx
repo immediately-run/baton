@@ -13,7 +13,7 @@ import { span } from '../../lib/format';
 import { Text } from '../../lib/Text';
 import { Band, Empty, FilterInput, PageHeader, Tabs, useClock, type Tab } from '../../lib/ui';
 import type { ScreenProps } from '../contract';
-import { Chips, OfferRunnerPicker, RunnerLink, StateMark, TicketLink, reasonOf, reasonTone, useTicketPages } from './parts';
+import { Chips, OfferRunnerPicker, RunnerLink, StateMark, TicketLink, offerViewLabel, reasonOf, reasonTone, useTicketPages } from './parts';
 import { CompletionControls } from './TicketControls';
 import type { TicketRow, TicketsAnswer } from './types';
 import './tickets.css';
@@ -128,6 +128,7 @@ export function TicketsScreen({ params }: ScreenProps) {
   const repositoryBase = `/v1/repositories/${encodeURIComponent(repo)}`;
   const base = `${repositoryBase}/tickets${qs.toString() ? `?${qs.toString()}` : ''}`;
   const pages = useTicketPages(base);
+  const offerLabel = offerViewLabel(pages.first.data?.offer_view);
   // The tabs' counts are the whole repository's, whatever the filter: the last answer's stand
   // while the next view loads, so the bar — and the box being typed in — never unmounts.
   const counts = useRef<Record<string, number> | undefined>(undefined);
@@ -143,7 +144,7 @@ export function TicketsScreen({ params }: ScreenProps) {
           <FilterInput label="Filter by id or title" placeholder="Filter by id or title" value={typed} onChange={(v) => { setTyped(v); query.set({ q: v }); }} />
         </div>
       </div>
-      {runner ? <Band>Showing the selected runner's offer positions within this repository (up to 500).</Band> : null}
+      {offerLabel ? <Band>{offerLabel}</Band> : null}
       {query.state && !TICKET_TABS.some((t) => t.id === query.state) ? <Band>Showing the state <Text mono value={query.state} />.</Band> : null}
       <ReadGate<TicketsAnswer> read={pages.first} entity="ticket list">
         {(first) => {
@@ -165,7 +166,7 @@ export function TicketsScreen({ params }: ScreenProps) {
                         <th scope="col">Requires</th>
                       </tr>
                     </thead>
-                    <tbody>{pages.rows.map((row) => <Row key={row.ticket_id} row={row} repository={repo} runner={runner} />)}</tbody>
+                    <tbody>{pages.rows.map((row) => <Row key={row.ticket_id} row={row} repository={repo} runner={first.offer_view === 'unavailable' ? '' : runner} />)}</tbody>
                   </table>
                 </div>
               )}

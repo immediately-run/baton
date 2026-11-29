@@ -5,7 +5,7 @@
 // order is the read's, the failed rule is drawn for a ticket nobody can take, Running draws the
 // lease bar, `stalled` and the condition a leg waits on.
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { actionsFor } from '../../src/core/actions';
 import { STATE_MARKS } from '../../src/dashboard/screens/tickets/parts';
 import { tabCount, TICKET_TABS } from '../../src/dashboard/screens/tickets/TicketsScreen';
@@ -54,21 +54,30 @@ function serve(routes: Record<string, Route> = {}) {
 const rowOf = (local: string) => [...document.querySelectorAll('tr.tk-row')].find((tr) => tr.querySelector('th .mono')?.textContent === `docs:${local}`) as HTMLElement;
 const bandOf = (local: string) => rowOf(local).nextElementSibling as HTMLElement;
 
-it.each(['board', 'tickets'])('S-BTN-22: %s switches from the queue to a selected runner’s offers', async (page) => {
+it.each(['board', 'tickets'])('S-BTN-22: %s shows a selected runner’s offers and falls back after it expires', async (page) => {
   const query = page === 'board' ? '?state=ready' : '';
   const answer = (ready_position: number) => ({ tickets: [{ ...ROWS[0], rank: 20, ready_position }], counts: COUNTS, matched: 1 });
+  let expired = false;
   serve({
     '/v1/repositories/docs/board': { granted_capabilities: null },
     [RUNNERS]: { runners: [{ runner_id: 4, hostname: 'host-four', session_name: 'sess-four', alive: true, kind: 'vm' }] },
     [`${LIST}${query}`]: answer(3),
-    [`${LIST}${query}${query ? '&' : '?'}offer_runner=4`]: answer(1),
+    [`${LIST}${query}${query ? '&' : '?'}offer_runner=4`]: () => ({ body: expired
+      ? { ...answer(3), offer_view: 'unavailable' }
+      : { ...answer(2), offer_view: 'fleet' } }),
     [`${LIST}?state=running`]: { tickets: [], counts: COUNTS, matched: 0 },
   });
-  renderApp(`/repositories/docs/${page}`);
+  const { store } = renderApp(`/repositories/docs/${page}`);
   expect(await screen.findByText(/queue #3/)).toBeDefined();
   await screen.findByRole('option', { name: 'host-four · sess-four' });
   fireEvent.change(screen.getByRole('combobox', { name: 'Order for' }), { target: { value: '4' } });
-  expect(await screen.findByText(/offer #1/)).toBeDefined();
+  expect(await screen.findByText(/offer #2/)).toBeDefined();
+  expect(screen.getByText(/full offer order/)).toBeDefined();
+  expired = true;
+  await act(() => store.refresh());
+  expect(await screen.findByText(/Selected runner unavailable; showing the repository queue/)).toBeDefined();
+  expect(screen.getByText(/queue #3/)).toBeDefined();
+  expect(screen.queryByText(/offer #2/)).toBeNull();
 });
 
 describe('the Tickets table (B-209 item 2)', () => {

@@ -5,11 +5,12 @@
 // (`to_end`), rank, age, id — nothing is flagged, and a runner that claims against the order is
 // accepted without recording an override. Runs on both hosts.
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { adminSession, claimItem, cutover, Git, hbBody, HOST, ORIGIN, placed, register, rows, sessionCall, setClock, runnerCall, keyCall, setAdminKeys, sha256 } from '../helpers';
+import { adminSession, claimItem, cutover, Git, hbBody, HOST, ORIGIN, placed, register, rows, sessionCall, setClock, runnerCall, keyCall, setAdminKeys, sha256, syncToken } from '../helpers';
 import { call as hostCall } from '#host';
 import { send } from '../../src/client/send.mjs';
 
 import { grantedRunner } from '../lib/fleet';
+import { grantedRunner as multiRepoRunner, signed } from '../lib/runnerFleet';
 import { makeKey } from '../lib/sshKeys';
 import { main, plan, printTicketOrder } from '../../cli/baton.mjs';
 
@@ -95,7 +96,7 @@ describe('S-BTN-22 review queue bound', () => {
     const selectedBoard = await get(`board?offer_runner=${runner.id}`);
     expect(selectedBoard.ready.slice(0, ids.length).map((r: { id: string }) => r.id)).toEqual(ids);
     expect((await runner.call(`/v1/repositories/docs/board?offer_runner=${runner.id}`, undefined, 'GET')).status).toBe(403);
-    expect((await sessionCall(cookie, '/v1/repositories/docs/tickets?offer_runner=99999')).status).toBe(404);
+    expect(await (await sessionCall(cookie, '/v1/repositories/docs/tickets?offer_runner=99999')).json()).toMatchObject({ offer_view: 'unavailable' });
 
     const claimed = await runner.call('/v1/runner/claim', { ticket_id: 'docs:M-1', request_id: 'ranked-holder' });
     expect(claimed.status).toBe(200);
@@ -104,6 +105,50 @@ describe('S-BTN-22 review queue bound', () => {
     expect(fallback.ready[0]).toMatchObject({ id: 'docs:M-1', posted_position: 1 });
     expect(fallback.ready.find((r) => r.id === 'docs:X-1')).toMatchObject({ posted_position: 2 });
     expect((await get('tickets?state=ready')).tickets[0]).toMatchObject({ ticket_id: 'docs:X-1', ready_position: 1 });
+  });
+
+  it('keeps fleet-wide positions for administrators and revalidates polling on reorder and expiry', async () => {
+    await setClock(T0 + 1_000);
+    const admin = await makeKey('ssh-ed25519', 'admin');
+    const owner = await makeKey('ssh-ed25519', 'owner');
+    await setAdminKeys(admin);
+    expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+    const workflow = '.github/workflows/baton-sync.yml';
+    expect((await keyCall(admin, '/v1/admin/repositories', { id: 'ops', github: 'immediately-run/ops', default_branch: 'main', sync_workflow: workflow, owner_keys: [owner.publicKey], weight: 200 })).status).toBe(200);
+    const ops = new Git(await syncToken({ repository: 'immediately-run/ops', job_workflow_ref: `immediately-run/ops/${workflow}@refs/heads/main` }));
+    expect((await ops.add('O-1', { rank: 1 }).post()).status).toBe(200);
+    await cutover(T0, 'ops');
+    const runner = await multiRepoRunner('fleet-order', 'fleet-host', [
+      { repository: 'docs', owner }, { repository: 'ops', owner },
+    ], { courses: ['docs', 'ops'].map((repository) => ({ repository, course: 'roadmap-pr', version: 3 })) });
+    const cookie = await adminSession(admin);
+    const expected = (await signed(runner.key, '/v1/runner/recommendations?all=1', undefined, runner.secret)).json.recommendations;
+    expect(expected.slice(0, 2).map((r: { ticket_id: string }) => r.ticket_id)).toEqual(['ops:O-1', 'docs:M-1']);
+    const poll = (route: string, tag?: string) => sessionCall(cookie, `/v1/repositories/docs/${route}`, { headers: tag ? { 'If-None-Match': tag } : {} });
+    const routes = [`board?offer_runner=${runner.id}`, `tickets?state=ready&offer_runner=${runner.id}`];
+    for (const route of routes) {
+      const res = await poll(route);
+      const tag = res.headers.get('ETag');
+      expect(tag).toBeTruthy();
+      const answer = await res.json() as { offer_view: string; ready?: unknown[]; tickets?: unknown[] };
+      expect(answer.offer_view).toBe('fleet');
+      expect((answer.ready ?? answer.tickets)?.[0]).toMatchObject({ [answer.ready ? 'id' : 'ticket_id']: 'docs:M-1', ready_position: 2 });
+      expect((await poll(route, tag!)).status).toBe(304);
+    }
+    const beforeReorder = (await poll(routes[1])).headers.get('ETag')!;
+    expect((await ops.close('O-1', 'withdrawn').post()).status).toBe(200);
+    const reordered = await poll(routes[1], beforeReorder);
+    expect(reordered.status).toBe(200);
+    expect(((await reordered.json()) as { tickets: unknown[] }).tickets[0]).toMatchObject({ ticket_id: 'docs:M-1', ready_position: 1 });
+
+    // Stay in the same coarse ETag bucket across the expiry, with no scheduling write.
+    await setClock(T0 + 900_999);
+    const beforeExpiry = (await poll(routes[1])).headers.get('ETag')!;
+    await setClock(T0 + 901_000);
+    const expired = await poll(routes[1], beforeExpiry);
+    expect(expired.status).toBe(200);
+    const fallback = await poll('tickets?state=ready');
+    expect(await expired.json()).toMatchObject({ ...await fallback.json() as object, offer_view: 'unavailable' });
   });
 
   it.skipIf(HOST !== 'local')('runs the CLI with a signed credential and state file, refusing invalid proof', async () => {

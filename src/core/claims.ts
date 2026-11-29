@@ -1276,7 +1276,7 @@ export class Claims {
     return { recommendations };
   }
 
-  /** Positions as offered to the authenticated runner, before any repository filter. */
+  /** The merged offer positions, or a separate repository-only projection for scoped viewers. */
   offerOrder(runnerId: number, repository?: string) {
     const entries = repository == null ? this.recommendations(runnerId, undefined, true).recommendations
       : this.cached(() => this.recommend(this.runner(runnerId), 500, undefined, true, undefined, repository));

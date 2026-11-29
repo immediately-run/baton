@@ -8,27 +8,20 @@ import { BatonError, json } from '../http';
 import { STATS_WINDOW_MS } from '../stats';
 import { withCredentials } from './credentials';
 import { conditionsList } from './conditions';
-import { offerRunner } from './runners';
-import { queryOf, type ReadRoute } from './kit';
+import type { ReadRoute } from './kit';
 
 /** The eight reads `BatonCore.repositoryRead` serves, by the path. */
 const legacy = (action: string, over: Partial<ReadRoute> = {}): ReadRoute => ({
   action,
   clock: true,
-  run: async (cx, call) => (await repositoryRead(cx.core, call.req, call.url, call.repository!, call.principal, call.sessionLink, call.runnerId))
+  run: async (cx, call) => (await repositoryRead(cx.core, call.req, call.url, call.repository!, call.principal, call.sessionLink, call.runnerId, call.offerView))
     ?? (() => { throw new BatonError('not-found', `no route GET ${call.url.pathname}`); })(),
   ...over,
 });
 
 export const REPOSITORY_READS: ReadRoute[] = [
   // The board shows the holders' lease ends, and the policy read its own instant: the clock's.
-  legacy('repo.board', {
-    etag: (call) => !call.url.searchParams.has('offer_runner'),
-    run(cx, call) {
-      if (call.url.searchParams.has('offer_runner')) queryOf(call);
-      return repositoryRead(cx.core, call.req, call.url, call.repository!, call.principal, call.sessionLink, offerRunner(cx, call));
-    },
-  }),
+  legacy('repo.board', { offers: true }),
   legacy('repo.policy'),
   legacy('repo.blocked'),
   // `ticket.show` is served by ./tickets.ts (B-218): B-126's answer, extended.
