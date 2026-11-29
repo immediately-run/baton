@@ -199,6 +199,9 @@ describe('S-BTN-243 bounded reads without changing matching', { timeout: 120_000
   });
 
   it('records chain exclusions within the cold claim read budget on a history-populated queue', async () => {
+    // workerd's scheduler uses real time; keep fixture alarms out of the request measurement.
+    const now = Date.now() + 3_600_000;
+    await setClock(now);
     const { git, idle } = await busyBoard();
     git.registry = [course(4, 3, { course: { ...roadmap, legs: { ...roadmap.legs,
       implement: { ...roadmap.legs.implement, no_chain_from: ['fix'] },
@@ -210,18 +213,13 @@ describe('S-BTN-243 bounded reads without changing matching', { timeout: 120_000
     // in a different session and under the leg's old name.
     const past = await register('vm-a', { session_name: 'previous' });
     await seedHistoricalChainRuns(past.id, 'docs:T-180', 'old-179');
-    // An alarm for the historical test clock must not run during the measurement.
-    await withCore(async (c) => {
-      const { scheduler } = (c as unknown as { ports: { scheduler: { set(at: number): Promise<void> } } }).ports;
-      await scheduler.set(Date.now() + 3_600_000);
-    });
     const claim = await measure(() => claimItem('vm-a', idle.secret));
     expect(claim.value).toMatchObject({ status: 200, json: { ticket_id: 'docs:T-1' } });
     if (HOST === 'cloudflare') expect(claim.read, 'history-populated claim rows_read').toBeLessThanOrEqual(300);
 
-    await setClock(T0 + 14 * 60_000);
+    await setClock(now + 14 * 60_000);
     expect((await beat('vm-a', idle.secret)).status).toBe(200);
-    await setClock(T0 + 15 * 60_000);
+    await setClock(now + 15 * 60_000);
     await tick();
     const reports = await withCore((c) => c.conditions.list('docs', { open: true, type: 'baton' }).conditions);
     expect(reports.filter((n) => n.type === 'baton.unclaimable')).toMatchObject([
@@ -230,6 +228,8 @@ describe('S-BTN-243 bounded reads without changing matching', { timeout: 120_000
   });
 
   it('S-BTN-243: the saturated expedite lane keeps the two runs in default rank order', async () => {
+    // Keep alarms scheduled by fixture setup in the future too, not just the last one armed.
+    await setClock(Date.now() + 3_600_000);
     const { git, idle } = await busyBoard();
     for (let i = 1; i <= 180; i++) git.add(`T-${i}`, { rank: i, expedite: i <= 6 && i % 2 === 0 });
     git.add('HOLD-1', { expedite: true }).add('HOLD-2', { expedite: true });
@@ -238,11 +238,6 @@ describe('S-BTN-243 bounded reads without changing matching', { timeout: 120_000
       const holder = await register(cred);
       expect(await claimItem(cred, holder.secret, { ticket_id: `docs:${id}` })).toMatchObject({ status: 200 });
     }
-    // Measure the requests, not an alarm the host may run beside them because T0 is in the past.
-    await withCore(async (c) => {
-      const { scheduler } = (c as unknown as { ports: { scheduler: { set(at: number): Promise<void> } } }).ports;
-      await scheduler.set(Date.now() + 3_600_000);
-    });
     const recommendation = () => runnerCall('/v1/runner/recommendations', { secret: idle.secret });
     const read = await measure(recommendation);
     expect(read.value.status).toBe(200);
