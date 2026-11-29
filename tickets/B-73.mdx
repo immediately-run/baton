@@ -16,7 +16,7 @@ topics:
 owns: {}
 prs: []
 depends_on:
-  - B-25
+  - B-423
   - B-45
   - B-76
 ---
@@ -29,7 +29,7 @@ and [R-BTN-129](../spec/BATON_SPEC/11-people.md#sec-11-3) ([§11.3](../spec/BATO
 [R-BTN-16](../spec/BATON_SPEC/12-security.md#sec-12-4) (cookies, same-origin writes, the Access bypass list) and [§12.1](../spec/BATON_SPEC/12-security.md#sec-12-1)'s bearer rule ([§12](../spec/BATON_SPEC/12-security.md#sec-12)),
 [R-BTN-135](../spec/BATON_SPEC/02-deployments.md#sec-2-2) and [R-BTN-137](../spec/BATON_SPEC/02-deployments.md#sec-2-2) ([§2.2](../spec/BATON_SPEC/02-deployments.md#sec-2-2)), [§2.3](../spec/BATON_SPEC/02-deployments.md#sec-2-3)'s admission and failure buckets, [R-BTN-149](../spec/BATON_SPEC/02-deployments.md#sec-2-3)'s write budgets,
 [R-BTN-158](../spec/BATON_SPEC/12-security.md#sec-12-5) (bearers over `http`), [§2.1](../spec/BATON_SPEC/02-deployments.md#sec-2-1)'s alarm, [§13.2](../spec/BATON_SPEC/13-data-model.md#sec-13-2) `mcp_keys`, [§13.8](../spec/BATON_SPEC/13-data-model.md#sec-13-8) `events.kind`, [§14](../spec/BATON_SPEC/14-api.md#sec-14).
-**Depends on:** B-25 (the registry, `authorize`, `POST /v1/mcp` and `mcp_keys`, which this ticket
+**Depends on:** B-423 (with B-422 under it: the registry, `authorize`, `POST /v1/mcp` and `mcp_keys`, which this ticket
 extends), B-45 (served only at the origin, per-tenant objects and refusal handling, which the
 issuer, resource and tenant binding rest on) and B-76 (owners' dashboard sessions, the `owner-session`
 principal consent runs on, and their confirmation codes, confirmed by the minting owner key
@@ -98,7 +98,7 @@ device-code phishing kit, so consent is now the standard OAuth shape: spec Decis
 6. **The grant** (R-BTN-172 §7): approval writes only the request row and the code; the first
    successful exchange writes the `mcp_keys` row (immutable `id`, `key_hash` NULL, `client_id`,
    `client_addr`, approving session and time) and the first tokens in one transaction;
-   `authorize` treats an access token exactly as the row's MCP key — reuse B-25's `mcp`
+   `authorize` treats an access token exactly as the row's MCP key — reuse B-423's `mcp`
    principal, do not add a principal.
 7. **Tokens** (R-BTN-172 §8): `POST /v1/oauth/token` parsing `application/x-www-form-urlencoded`;
    the code consumed only by success, three wrong verifiers killing it, reuse with the right
@@ -192,3 +192,5 @@ with a security-key touch per act under `hardware` (B-340). The struck clauses a
 session; R-BTN-188's entries now say which a session matches, `human` included.)_
 
 _(2026-11-23: rules re-read: R-BTN-185, R-BTN-188)_
+
+_(2026-11-29: B-25 is split at the owner's word; this ticket depends on B-423 now, which holds the part it needs.)_

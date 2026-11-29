@@ -188,6 +188,17 @@ describe('the standard courses (R-BTN-131)', () => {
     }
   });
 
+  it("create-pr's implement and fix instructions allow the shared-file edits the repository's checks require, in both copies (B-411)", () => {
+    for (const leg of ['implement', 'fix']) {
+      for (const dir of [instructionsDir('create-pr'), join(__dirname, '..', '..', '.baton', 'courses', 'create-pr', 'legs')]) {
+        const text = readFileSync(join(dir, `${leg}.md`), 'utf8').replace(/\s+/g, ' ');
+        expect(text, `${dir}/${leg}.md`).toContain('regenerate a generated file by running the repository\'s command for it');
+        expect(text, `${dir}/${leg}.md`).toContain('remove from a list the entries this PR\'s own tests or code retire, changing nothing else in it');
+        expect(text, `${dir}/${leg}.md`).toContain('Do not stop or hand off because the file is shared.');
+      }
+    }
+  });
+
   // B-132 (dependency hygiene, OWASP ASI04): the instruction, not a scanner, is the instrument —
   // the words are where the agents read them, and this repository's own legs run its own copies.
   it("create-pr's implement and fix instructions carry the dependency-hygiene rules, and this repository's own .baton copies with them (B-132)", () => {

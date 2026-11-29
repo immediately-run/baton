@@ -1,6 +1,6 @@
 ---
 id: B-362
-status: available
+status: done
 topics: [baton]
 owns: {}
 prs: [https://github.com/immediately-run/baton/pull/474]
@@ -13,9 +13,9 @@ description: An unranked open ticket raises baton.unranked; the board and baton 
 repos: [baton]
 ---
 
-**Brief:** the owner, 2026-11-27 (in a Claude Code session): Baton's 0.1 release criterion is that "the runner can execute tasks without interventions for 3 days such that: 1. It is working on the correct issues (most important first) 2. It follow the course as expected 3. It operates at full capacity". This ticket is part of criterion 1, the most important; the plan is [Baton 0.1](../docs/plans/baton-0-1.mdx).
+**Brief:** the owner, 2026-11-27 (in a Claude Code session): Baton's 0.1 release criterion is that "the runner can execute tasks without interventions for 3 days such that: 1. It is working on the correct issues (most important first) 2. It follow the course as expected 3. It operates at full capacity". This ticket is part of criterion 1, the most important; the plan is [Baton 0.1](../../docs/plans/baton-0-1.mdx).
 
-**Spec:** [BATON_SPEC §6.6](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6) (*The default order*: expedite, then `to_end`, then the sync's `rank`, then `ready_since`, then ticket id), [BATON_SPEC §4.2](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2) ([R-BTN-74](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2): the markdown source ranks by `order`, then id; unranked tickets follow ranked ones).
+**Spec:** [BATON_SPEC §6.6](../../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6) (*The default order*: expedite, then `to_end`, then the sync's `rank`, then `ready_since`, then ticket id), [BATON_SPEC §4.2](../../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2) ([R-BTN-74](../../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2): the markdown source ranks by `order`, then id; unranked tickets follow ranked ones).
 
 **Depends on:** none.
 
@@ -58,3 +58,5 @@ repos: [baton]
 _filed 2026-11-27._
 
 _2026-11-28: available, https://github.com/immediately-run/baton/pull/474._
+
+_2026-11-29: done, https://github.com/immediately-run/baton/pull/474, merged by the owner._
