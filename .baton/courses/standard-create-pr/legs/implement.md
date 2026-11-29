@@ -168,6 +168,11 @@ child. The command inherits the parent's order or uses the median of ranked open
 
 - A leg never edits a file another ticket's leg may edit — no CHANGELOG, no index, no
   aggregate; a release note belongs in the PR body.
+  Two edits are allowed, and only where one of the repository's own checks requires them of this
+  PR: regenerate a generated file by running the repository's command for it, never by hand; and
+  remove from a list the entries this PR's own tests or code retire, changing nothing else in it.
+  If such a file conflicts when you merge the default branch, take the default branch's copy,
+  then make those edits again. Do not stop or hand off because the file is shared.
 - Merge, approve or review your own PR; later legs do that.
 - Leave the PR without a pushed head: the review reads what is pushed.
 - Hold back a push because a check fails on the base too: the run-tests leg is the gate, and

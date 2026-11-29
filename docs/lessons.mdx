@@ -570,3 +570,15 @@ reaches nobody, and `cannot-finish:transient` says "try again" about a state no 
 What changed: nothing in the code yet. A supervisor seeing a `fix` leg fail with "pushed
 nothing" should read the agent's last text in the archive, and the runs before it: the same
 reason twice is a wedge. *Status: still true.*
+
+## 2026-11-29 — a round that is counted by pushes cannot run out when nothing is pushed
+
+Evidence: [interventions, 2026-11-29 10:49–16:19](interventions.mdx); Fieldhouse #50 (20
+verdicts, head unchanged since 2026-11-27); `timelineOf` in `src/defaults/course-pr.ts`.
+
+**A bound that counts progress does not bound a ticket that makes none: the sync merges verdicts
+with no push between them into one round, so a ticket no leg can move is reviewed without end and
+its owner is never asked.** The runner's "run N of 8" is a different count and looked like the
+bound. A supervisor should not read `suspended:reviewed` as "waiting for the owner": read the
+ticket's queued leg, or wait for the next claim and see what it queues. What changed: nothing in
+the code yet. *Status: still true.*

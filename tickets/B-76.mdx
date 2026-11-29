@@ -16,7 +16,7 @@ topics:
 owns: {}
 prs: []
 depends_on:
-  - B-25
+  - B-422
 ---
 
 **Brief:** the owner, 2026-10-20, closing the open question "Watching for owners' dashboard
@@ -26,7 +26,7 @@ sessions": "Sounds useful."
 (cookies, origin checks), [R-BTN-129](../spec/BATON_SPEC/11-people.md#sec-11-3) (the registry decides each action's callers); [§11.2](../spec/BATON_SPEC/11-people.md#sec-11-2) [R-BTN-57](../spec/BATON_SPEC/11-people.md#sec-11-2)
 (`admin.key.revoke`: an owner key from every repository, never an administrator's); [§12.1](../spec/BATON_SPEC/12-security.md#sec-12-1) (one
 role per key: `baton admin keys set` and `baton.admin-key-conflict`).
-**Depends on:** B-25 (the registry, which scopes a session's actions).
+**Depends on:** B-422 (the registry, which scopes a session's actions).
 **Used by:** B-206 (the V2 shell signs in per role).
 
 ### Requires
@@ -148,3 +148,5 @@ need to pick one during the sign-in process (post authentication)". Item 8 and i
 R-BTN-155 rewritten in the same spec PR. Members are B-338's.)_
 
 _(2026-11-23: rules re-read: R-BTN-155, R-BTN-186, R-BTN-129)_
+
+_(2026-11-29: B-25 is split at the owner's word; this ticket depends on B-422 now, which holds the part it needs.)_
