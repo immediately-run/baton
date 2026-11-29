@@ -13,6 +13,7 @@ export const COURSE_SHOW_READS: ReadRoute[] = [
     // The window, the queues' and the runners' liveness are the clock's.
     action: 'course.show',
     clock: true,
+    signedCursor: (call) => call.url.searchParams.get('summary') !== '1',
     run(cx, call) {
       const q = queryOf(call);
       const since = sinceOf(q.since, cx.now());

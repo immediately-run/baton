@@ -9,8 +9,10 @@
 // both hosts' cores. The pure half is test/unit/cursor.test.ts.
 import { describe, it, expect, beforeEach } from 'vitest';
 import { ACTIONS } from '../../src/core/actions';
+import { mintCursor } from '../../src/core/cursor';
 import { cursorKey, cursorOf, pageOf, queryOf, type ReadCall, type ReadCtx, type ReadPrincipal } from '../../src/core/reads/kit';
-import { setClock, withCore } from '../helpers';
+import { sessionCall, setClock, withCore } from '../helpers';
+import { fleet } from '../lib/runnerFleet';
 import type { BatonCore } from '../../src/core/baton';
 
 const T0 = Date.parse('2026-11-20T12:00:00Z');
@@ -100,6 +102,27 @@ describe('S-BTN-253 the list reads’ cursor (B-205)', () => {
     expect(out.moved).toBe(0);
   });
 
+  it('prefers a configured key without replacing the stored REST fallback', async () => {
+    const out = await withCore((c) => {
+      const ctx = ctxOf(c);
+      const fallback = cursorKey(ctx);
+      const binding = { caller: 'session:administrator:SHA256:alice', action: 'condition.list', query: { '': '/v1/repositories/docs/conditions' } };
+      const key = 'ab'.repeat(32);
+      const deployed = { ...ctx, config: { ...ctx.config, BATON_CURSOR_KEY: `${key}\n` } };
+      const first = callOf(alice, binding.action, binding.query['']);
+      const token = pageOf(deployed, first, [1, 2], (n) => n, 1).next_cursor!;
+      const next = callOf(alice, binding.action, `${binding.query['']}?cursor=${token}`);
+      return {
+        matches: token === mintCursor(key, binding, 1),
+        fallbackUnchanged: cursorKey(ctx) === fallback,
+        oldKeyRefuses: code(() => cursorOf(ctx, next)),
+        position: cursorOf(deployed, next),
+        malformed: code(() => cursorKey({ ...ctx, config: { ...ctx.config, BATON_CURSOR_KEY: '' } })),
+      };
+    });
+    expect(out).toEqual({ matches: true, fallbackUnchanged: true, oldKeyRefuses: 'invalid-params', position: 1, malformed: 'threw' });
+  });
+
   it('a read takes only the parameters its entry names', async () => {
     const out = await withCore(() => ({
       known: queryOf(callOf(alice, 'ticket.history', '/v1/repositories/docs/tickets/T-1/history?limit=5&cursor=x')),
@@ -109,5 +132,67 @@ describe('S-BTN-253 the list reads’ cursor (B-205)', () => {
     expect(out.known).toEqual({ limit: '5', cursor: 'x' });
     expect(out.unknown).toBe('invalid-params');
     expect(out.twice).toBe('invalid-params');
+  });
+
+  it('revalidates a first page after the configured signing key rotates', async () => {
+    const { git, cookie } = await fleet(T0);
+    for (let n = 5; n <= 101; n++) git.add(`T-${n}`);
+    expect((await git.refresh()).status).toBe(200);
+    const path = '/v1/repositories/docs/tickets';
+    const keyA = 'ab'.repeat(32);
+    const keyB = 'cd'.repeat(32);
+    const setKey = (key: string | undefined) => withCore((core) => { core.config.BATON_CURSOR_KEY = key; });
+    await setKey(keyA);
+    try {
+      const first = await sessionCall(cookie, path);
+      expect(first.status).toBe(200);
+      const oldCursor = (await first.json() as { next_cursor: string }).next_cursor;
+      expect(oldCursor).toEqual(expect.any(String));
+      const etag = first.headers.get('ETag')!;
+      expect(etag).toBeTruthy();
+      expect(etag).not.toContain(keyA);
+      const revalidate = () => sessionCall(cookie, path, { headers: { 'If-None-Match': etag } });
+      expect((await revalidate()).status).toBe(304);
+      await setKey(keyB);
+      const updated = await revalidate();
+      expect(updated.status).toBe(200);
+      expect(updated.headers.get('ETag')).not.toBe(etag);
+      expect(updated.headers.get('ETag')).not.toContain(keyB);
+      const newCursor = (await updated.json() as { next_cursor: string }).next_cursor;
+      expect(newCursor).toEqual(expect.any(String));
+      expect(newCursor).not.toBe(oldCursor);
+      const next = (cursor: string) => sessionCall(cookie, `${path}?cursor=${encodeURIComponent(cursor)}`);
+      expect((await next(oldCursor)).status).toBe(400);
+      expect((await next(newCursor)).status).toBe(200);
+    } finally {
+      await setKey(undefined);
+    }
+  });
+
+  it('revalidates unsigned condition pages independently of CursorKey', async () => {
+    const { cookie } = await fleet(T0);
+    const path = '/v1/repositories/docs/conditions?cursor=0';
+    const setKey = (key: string | undefined) => withCore((core) => { core.config.BATON_CURSOR_KEY = key; });
+    await setKey('ab'.repeat(32));
+    try {
+      const first = await sessionCall(cookie, path);
+      expect(first.status).toBe(200);
+      const body = await first.json();
+      const etag = first.headers.get('ETag')!;
+      expect(etag).toBeTruthy();
+      const revalidate = () => sessionCall(cookie, path, { headers: { 'If-None-Match': etag } });
+      expect((await revalidate()).status).toBe(304);
+
+      await setKey('cd'.repeat(32));
+      expect((await revalidate()).status).toBe(304);
+
+      await setKey('malformed');
+      const fresh = await sessionCall(cookie, path);
+      expect(fresh.status).toBe(200);
+      expect(fresh.headers.get('ETag')).toBe(etag);
+      expect(await fresh.json()).toEqual(body);
+    } finally {
+      await setKey(undefined);
+    }
   });
 });

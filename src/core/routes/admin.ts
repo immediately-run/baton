@@ -1,4 +1,6 @@
 import type { BatonCore } from '../baton';
+import { matchAction } from '../actions';
+import { authorize } from '../reads/kit';
 import { BatonError, json, readJson } from '../http';
 import { checkRepositoryId } from '../validate';
 import { stateView } from '../views';
@@ -42,7 +44,12 @@ export async function adminRoute(core: AdminCore, req: Request, url: URL, princi
   // R-BTN-88 (§4.8, R3-1258): the move — freeze, unfreeze, seal, export, import. An
   // administrator's alone, and the writes a freeze refuses do not touch them: the
   // administrator drives the move through it.
-  if (m === 'POST' && p === '/v1/admin/freeze') return json(core.store.transaction(() => core.ownerState.freeze(actor)));
+  const hit = matchAction(m, p);
+  const action = hit?.action;
+  if (action?.id === 'admin.freeze') {
+    authorize({ kind: 'key', role: 'admin' }, action, 'instance');
+    return json(core.store.transaction(() => core.ownerState.freeze(actor)));
+  }
   if (m === 'POST' && p === '/v1/admin/unfreeze') return json(core.store.transaction(() => core.ownerState.unfreeze(actor)));
   if (m === 'POST' && p === '/v1/admin/seal') {
     // §4.8: a refused seal still dispatches the lagging mirrors' workflows (R-BTN-94) — the
@@ -65,8 +72,10 @@ export async function adminRoute(core: AdminCore, req: Request, url: URL, princi
     const repo = checkRepositoryId((b as { repository?: unknown } | null)?.repository);
     return json(await core.admin.grant(actor, repo, b, 'admin'));
   }
-  const revoke = /^\/v1\/admin\/keys\/([^/]+)\/revoke$/.exec(p);
-  if (m === 'POST' && revoke) return json(await core.admin.revokeKey(actor, seg(revoke[1]), await optionalBody()));
+  if (action?.id === 'admin.key.revoke') {
+    authorize({ kind: 'key', role: 'admin' }, action, 'instance');
+    return json(await core.admin.revokeKey(actor, seg(hit!.params.fingerprint), await optionalBody()));
+  }
   if (m === 'POST' && p === '/v1/admin/login-links') return json(await core.admin.loginLink(fp));
   return null;
 }

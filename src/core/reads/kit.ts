@@ -4,8 +4,8 @@
 import { hasGrant } from '../grants';
 import type { SessionLinkView } from '../links';
 import { BatonError } from '../http';
-import { keyCaller, sessionCaller, type Action, type Caller, type SessionRole } from '../actions';
-import { checkCursor, mintCursor, page, PAGE_DEFAULT, type CursorBinding } from '../cursor';
+import { callerFor, type Action, type ActionPrincipal, type Caller, type SessionRole } from '../actions';
+import { checkCursor, configuredCursorKey, mintCursor, page, PAGE_DEFAULT, type CursorBinding } from '../cursor';
 import { liveness } from '../stateVersion';
 import type { BatonCore } from '../baton';
 import type { Config, Row, Store } from '../ports';
@@ -61,6 +61,9 @@ export type ReadRoute = {
   /** False — or a predicate answering false for this call — where the answer must not be
    *  conditional (a read that does a check of its own after authorization). */
   etag?: false | ((call: ReadCall) => boolean);
+  /** Set for reads using cursorOf/pageOf so ETags track signing key rotation, even on the
+   *  first page. A predicate can exclude unpaged variants of the same read. */
+  signedCursor?: true | ((call: ReadCall) => boolean);
   /** The read. Runs after the principal is resolved, the caller authorized and — where the
    *  request named a matching `If-None-Match` — not at all. Returns the JSON body, or a
    *  `Response` when it builds its own. */
@@ -70,12 +73,10 @@ export type ReadRoute = {
 /** The principal as an ETag's and a cursor's caller: one caller's are never another's. */
 export const callerKey = (p: ReadPrincipal): string => (p.kind === 'session' ? `session:${p.role}:${p.id}` : `key:${p.role}:${p.cred}`);
 
-/** The entry's caller `principal` matches — R-BTN-129's first half of `authorize` — or
- *  `forbidden`: a known caller the action does not list (§12.1). */
-export function authorizeAction(principal: ReadPrincipal, action: Action): Caller {
-  const caller = principal.kind === 'session'
-    ? sessionCaller(action, principal.role)
-    : keyCaller(action, principal.role === 'admin' ? 'administrator' : principal.role);
+/** R-BTN-129: check the caller and, for a repository-scoped action, the resolved live target. */
+export function authorize(principal: ActionPrincipal, action: Action, target: 'instance' | 'repository' | 'inaccessible'): Caller {
+  if (target === 'inaccessible') throw notYours();
+  const caller = callerFor(action, principal, target === 'repository');
   if (!caller) throw new BatonError('forbidden', `${action.id} is not this caller's to call`);
   return caller;
 }
@@ -98,11 +99,6 @@ export function canRead(cx: ReadCtx, principal: ReadPrincipal, repository: strin
   return hasGrant(cx.store, principal.cred, repository);
 }
 
-/** `canRead`, or the one refusal. */
-export function authorizeRepository(cx: ReadCtx, principal: ReadPrincipal, repository: string): void {
-  if (!canRead(cx, principal, repository)) throw notYours();
-}
-
 /** The live repositories `principal` reads, by id — what an instance-scoped list answers. */
 export function readableRepositories(cx: ReadCtx, principal: ReadPrincipal): string[] {
   return cx.core.registry.all().map((r) => r.id).filter((id) => canRead(cx, principal, id));
@@ -121,12 +117,11 @@ export function queryOf(call: ReadCall): Record<string, string> {
   return out;
 }
 
-/** The instance's `CursorKey` (R-BTN-55, R-BTN-130). No host binds a `BATON_CURSOR_KEY` yet
- *  (§2's table marks it not built), so the key is 32 random bytes the core makes once and keeps
- *  in `baton_settings` — the store both hosts already provide — written quietly: it is no
- *  state a reader keys on. A cursor is a paging convenience, never authority: every page is
- *  authorized again, so a key that changes (a moved tenant) costs a reader one restart. */
+/** CursorKey (R-BTN-55, R-BTN-130): prefer the deployment key; otherwise keep the existing
+ *  per-instance key for REST cursors. */
 export function cursorKey(cx: ReadCtx): string {
+  const configured = configuredCursorKey(cx.config.BATON_CURSOR_KEY);
+  if (configured !== undefined) return configured;
   const held = cx.sql<{ value: string }>(`SELECT value FROM baton_settings WHERE key = 'cursor_key'`)[0]?.value;
   if (held) return held;
   const key = [...cx.core.random(32)].map((b) => b.toString(16).padStart(2, '0')).join('');

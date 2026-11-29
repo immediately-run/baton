@@ -1,6 +1,8 @@
 import type { BatonCore } from '../baton';
 import { BatonError, json, readJson } from '../http';
 import { SESSION_COOKIE } from '../admin';
+import { matchAction } from '../actions';
+import { authorize } from '../reads/kit';
 import { checkAttestation } from '../validate';
 import { consentRoute } from '../dependencies';
 import { logEvent } from '../db';
@@ -84,17 +86,17 @@ export async function ownerRoute(core: OwnerCore, req: Request, url: URL, princi
 
 export async function dashboardSessionRoute(core: Pick<BatonCore, 'admin'>, req: Request, url: URL, _principal: string): Promise<Response | null> {
   if (req.method === 'GET' && url.pathname === '/v1/ui/session') return json({ ok: true });
-  // B-206 (R-BTN-155, `ui.logout`): a session's own end — its row is revoked and the
-  // cookie cleared, with the attributes it was set with (R-BTN-16). The caller is the
-  // principal just resolved; nothing but its own session is named or ended.
-  if (req.method === 'POST' && url.pathname === '/v1/ui/logout') {
-    await readJson(req); // R-BTN-16's JSON body, read whole; it names nothing
+  const action = matchAction(req.method, url.pathname)?.action;
+  // R-BTN-155: revoke only the caller's session and clear its cookie with the original
+  // attributes (R-BTN-16). The body names no other session.
+  if (action?.id === 'ui.logout') {
+    authorize({ kind: 'session', role: 'administrator' }, action, 'instance');
+    await readJson(req);
     await core.admin.endSession(req.headers.get('X-Baton-Session'));
     const res = json({ ok: true });
     res.headers.set('Set-Cookie', `${SESSION_COOKIE}=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0`);
     return res;
   }
-
   return null;
 }
 

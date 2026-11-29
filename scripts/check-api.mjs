@@ -12,7 +12,7 @@ import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 import { LOCAL_LOADERS } from './bundle.mjs';
 import { exceptionProblems, openTickets, priorExceptions } from './lib/check-exceptions.mjs';
-import { legacyRoutes, readMethods, routeKey } from './lib/core-routes.mjs';
+import { legacyRoutes, readMethods, routeKey, writeActionIds } from './lib/core-routes.mjs';
 
 const ROOT = resolve(import.meta.dirname, '..');
 const read = (path) => readFileSync(resolve(ROOT, path), 'utf8');
@@ -78,6 +78,15 @@ export function registeredReadRoutes(actions, reads, methods) {
     .flatMap(({ http: { path } }) => methods.map((method) => routeKey(method, path)));
 }
 
+export function registeredWriteRoutes(actions, ids) {
+  const byId = new Map(actions.map((action) => [action.id, action]));
+  return [...ids].flatMap((id) => {
+    const action = byId.get(id);
+    if (action?.http.method !== 'POST') throw new Error(`no registered POST route for write handler ${id}`);
+    return [action.http, action.ui?.route, action.ownerHttp].filter(Boolean).map((route) => routeKey(route.method, route.path));
+  });
+}
+
 async function run() {
   const [{ ACTIONS }, { READS }, { MIGRATIONS }] = await Promise.all([
     load('src/core/actions.ts'), load('src/core/reads/index.ts'), load('src/migrations/index.ts'),
@@ -86,10 +95,7 @@ async function run() {
   const routeFiles = ['src/core/baton.ts', ...readdirSync(resolve(ROOT, 'src/core/routes')).filter((f) => f.endsWith('.ts')).sort().map((f) => `src/core/routes/${f}`)];
   const routes = new Set(routeFiles.flatMap((path) => [...legacyRoutes(read(path))]));
   for (const route of registeredReadRoutes(ACTIONS, READS, readMethods(read('src/core/reads/index.ts')))) routes.add(route);
-  // operatorRoute takes its paths from matchActions, including the session and owner aliases.
-  for (const action of ACTIONS.filter((a) => a.http.method === 'POST' && a.ui?.route)) {
-    for (const route of [action.http, action.ui.route, action.ownerHttp].filter(Boolean)) routes.add(routeKey(route.method, route.path));
-  }
+  for (const route of registeredWriteRoutes(ACTIONS, routeFiles.flatMap((path) => [...writeActionIds(read(path))]))) routes.add(route);
   const tables = migratedTables(MIGRATIONS);
   const specRoutes = specifiedRoutes(read('spec/BATON_SPEC/14-api.md'));
   const specTables = specifiedTables(read('spec/BATON_SPEC/13-data-model.md'));
