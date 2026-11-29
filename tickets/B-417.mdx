@@ -1,0 +1,48 @@
+---
+title: "B-417 — Provenance tells the human owner from the owner’s agent"
+id: B-417
+project: baton
+status: available
+updated: 2026-11-29
+repos:
+  - baton
+tags:
+  - roadmap-item
+order: 1159
+description: "From B-136 item 5: ticket provenance records the forge login and id only; map the human-only identity and the owner's-agent identity through protected settings and leave every other actor unclassified."
+topics:
+  - baton
+owns: {}
+prs: []
+depends_on: []
+---
+
+**Brief:** the owner, 2026-11-29 (in a Claude Code session on bering): "follow-up tickets, and close B-136 once #50 is merged", on the findings left open on Baton #331 after it merged.
+
+**Spec:** [BATON_SPEC §12.8](../spec/BATON_SPEC/12-security.md#sec-12-8) ([R-BTN-185](../spec/BATON_SPEC/12-security.md#sec-12-8)), and [R-BTN-194](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-4) (provenance), in its section.
+
+**Depends on:** none.
+
+**Related:** [B-136](B-136.mdx) item 5; B-126 (provenance).
+
+### What to build
+
+From [the finding](https://github.com/immediately-run/baton/pull/331#discussion_r4699897848): `src/core/provenance.ts` does not distinguish the human owner from the owner's agent. Add an explicit, protected mapping for both identities, by forge id. A login, an id that does not match, or a policy value an ordinary owner may edit does not establish either label; any other actor is unclassified.
+
+### Exit criteria
+
+- [ ] Tests for the human, the agent, an unmapped actor and a login that matches with another id.
+- [ ] What a session may claim from the label is stated with it; `npm test` and `npm run typecheck` green.
+
+### Trust
+
+The mapping decides which quotes of the owner an agent may treat as the owner's (R-BTN-194), so who may set it is the design: not a pusher, not a delegated key.
+
+### Invariants
+
+- Provenance stays information, not a gate.
+- Forge attribution alone is never evidence of who drove a session.
+
+## Status
+
+_filed 2026-11-29. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._

@@ -1,0 +1,53 @@
+---
+title: "B-416 — A working hardware approval: attested enrollment, guarded suspension and the CLI signing confirmation"
+id: B-416
+project: baton
+status: available
+updated: 2026-11-29
+repos:
+  - baton
+tags:
+  - roadmap-item
+order: 1159
+description: "From B-136: #331 shipped only the refusals, so src/core/policy.ts has no path by which a hardware key passes; build attested, allowlisted enrollment, guarded suspension, the CLI's signing confirmation and the evidence WebAuthn needs, with a test of an approval that succeeds."
+topics:
+  - baton
+owns: {}
+prs: []
+depends_on: []
+---
+
+**Brief:** the owner, 2026-11-29 (in a Claude Code session on bering): "follow-up tickets, and close B-136 once #50 is merged", on the findings left open on Baton #331 after it merged.
+
+**Spec:** [BATON_SPEC §12.8](../spec/BATON_SPEC/12-security.md#sec-12-8) ([R-BTN-185](../spec/BATON_SPEC/12-security.md#sec-12-8), [R-BTN-188](../spec/BATON_SPEC/12-security.md#sec-12-8)); part 10 of [the security proposal](../spec/proposals/security.md).
+
+**Depends on:** none.
+
+**Related:** [B-136](B-136.mdx) item 2, [B-341](B-341.mdx), [B-340](B-340.mdx) (the dashboard's WebAuthn assertion, which needs this evidence), [B-415](B-415.mdx).
+
+### What to build
+
+From [the finding](https://github.com/immediately-run/baton/pull/331#discussion_r4699897584):
+
+1. Enrollment of a touch- and PIN-requiring key whose FIDO attestation verifies and matches an allowlist.
+2. Suspension, on the switch to `hardware`, of every `human_only` key that does not meet it, refused where it would leave an approver list unsatisfiable.
+3. The CLI printing the canonical fields and the computed view before signing, and asking under `hardware` for the short code derived from them.
+4. The verified hardware evidence B-340's assertion reads.
+
+### Exit criteria
+
+- [ ] A test approves with a qualifying authenticator (a test authenticator and its own allowlist entry), beside the refusals.
+- [ ] The rules built move from the proposal into their sections; `npm test`, `npm run typecheck` and `npm run check:spec` green.
+
+### Trust
+
+Attestations are sent by whoever enrolls and are verified against the allowlist, which the host sets. No live key is enrolled by a leg.
+
+### Invariants
+
+- Test allowlist entries exist only under the test bindings.
+- Enrollment is approved by an existing qualifying key or the host.
+
+## Status
+
+_filed 2026-11-29. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._

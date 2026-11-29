@@ -1,0 +1,49 @@
+---
+title: "B-415 — Recover a persisted hardware policy that no existing key satisfies, and reorder the mixed-floor upgrade"
+id: B-415
+project: baton
+status: available
+updated: 2026-11-29
+repos:
+  - baton
+tags:
+  - roadmap-item
+order: 1159
+description: "From B-136: a persisted hardware human-key policy with a human-only list rejects every existing key, break-glass included, so no approver can change it; provide tested recovery that keeps the stored minimum, and write the replacement floor before removing the mixed one."
+topics:
+  - baton
+owns: {}
+prs: []
+depends_on: []
+---
+
+**Brief:** the owner, 2026-11-29 (in a Claude Code session on bering): "follow-up tickets, and close B-136 once #50 is merged", on the findings left open on Baton #331 after it merged.
+
+**Spec:** [BATON_SPEC §12.8](../spec/BATON_SPEC/12-security.md#sec-12-8) ([R-BTN-185](../spec/BATON_SPEC/12-security.md#sec-12-8), [R-BTN-188](../spec/BATON_SPEC/12-security.md#sec-12-8)); part 10 of [the security proposal](../spec/proposals/security.md).
+
+**Depends on:** none.
+
+**Related:** [B-136](B-136.mdx), [B-341](B-341.mdx) (the instance floor and break-glass checks), [B-416](B-416.mdx) (the hardware path itself).
+
+### What to build
+
+1. **Recovery** ([finding](https://github.com/immediately-run/baton/pull/331#discussion_r4699897288)). Policy edits need an approver under the policy in force (`src/core/policy.ts`), and under `hardware` with a human-only list no existing key qualifies. Give a way to restore a qualifying approver without lowering the stored minimum, and without treating an unattested break-glass key as one.
+2. **The upgrade page** ([finding](https://github.com/immediately-run/baton/pull/331#discussion_r4699898581)). `docs/hardware-policy-upgrade.mdx` removes the mixed floor before its replacement exists. Register a differently named replacement with the same `remove_by`, read it back, check it covers every unrelated guarantee, and only then remove the original; stop if it cannot be verified.
+
+### Exit criteria
+
+- [ ] A test from a persisted `hardware` policy with no satisfiable approver to a working one, the minimum unchanged throughout.
+- [ ] The upgrade page follows item 2; `npm test` and `npm run typecheck` green.
+
+### Trust
+
+This decides who may approve. The recovery's authority must be one the host already holds; name it. Running it on a live Baton is the owner's act.
+
+### Invariants
+
+- The stored minimum is never lowered by recovery.
+- No unattested key satisfies `hardware`.
+
+## Status
+
+_filed 2026-11-29. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._
