@@ -5,7 +5,6 @@ import { fileUrl, hiddenSessionLink } from './links';
 import { briefMark, writtenBy } from './provenance';
 import type { Repository } from './registry';
 import type { SqlValue } from './ports';
-import { ticketRows } from './tickets';
 
 type StateViewCore = Pick<BatonCore, 'sql' | 'now' | 'capacityFigures' | 'registry' | 'courses' | 'queues'
   | 'runners' | 'claims' | 'admin' | 'instance' | 'blocks' | 'notices' | 'stations' | 'cutover' | 'capacity'
@@ -90,12 +89,10 @@ export function grantsView(core: Pick<BatonCore, 'admin' | 'now'>, repo: string)
 export function boardView(core: BatonCore, repo: string, granted: string[] | null = null, sessionLink = hiddenSessionLink, runnerId?: number, scoped = false) {
   const now = core.now();
   const repository = uiRepo(core, core.registry.get(repo)!);
-  const positions = runnerId == null
-    ? new Map(ticketRows({ core, sql: core.sql.bind(core), now: () => now }, repo).map((row) => [row.ticket_id, row.ready_position ?? null]))
-    : new Map([...core.claims.offerOrder(runnerId, scoped ? repo : undefined)].map(([id, order]) => [id, order.position]));
-  const ready = readyRows(core, [repository], repo);
-  for (const row of ready) row.ready_position = positions.get(String(row.id)) ?? null;
-  ready.sort((a, b) => (a.ready_position ?? Infinity) - (b.ready_position ?? Infinity));
+  const posted = readyRows(core, [repository], repo);
+  const offers = runnerId == null ? null : core.claims.offerOrder(runnerId, scoped ? repo : undefined);
+  const ready = offers ? posted.map((row) => ({ ...row, ready_position: offers.get(String(row.id))?.position ?? null }))
+    .sort((a, b) => (a.ready_position ?? Infinity) - (b.ready_position ?? Infinity)) : posted;
   return {
     repository,
     ready,
@@ -146,7 +143,8 @@ function readyRows(core: Pick<BatonCore, 'sql'>, repositories: ReturnType<typeof
     queue: r.queue,
     node: r.node,
     rank: r.rank,
-    ready_position: repositoryPosition(r.repository_id),
+    // This section is the posted-ready set, not the Tickets state projection.
+    posted_position: repositoryPosition(r.repository_id),
     station: r.station,
     leg: r.next_leg,
     rank_reason: r.node ? (r.node === 'ready-expedite' ? 'expedite lane' : `${r.queue} queue · order ${r.ord ?? '—'}`)

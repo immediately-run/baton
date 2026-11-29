@@ -92,7 +92,7 @@ describe('S-BTN-199 the pickup asks Baton', () => {
     const board = await read(reader, '/v1/repositories/docs/board');
     expect(board.status).toBe(200);
     expect(board.json.ready.find((t: Record<string, unknown>) => t.local_id === 'T-2')).toMatchObject({ station: 'pr-open', leg: 'review' });
-    expect(board.json.holders).toEqual([{ ticket_id: 'docs:T-2', runner_id: w2.id, hostname: 'vm-b', session_name: 'claude-review', lease_ends_at: T0 + 3_600_000, session_url: null, session_link: false }]);
+    expect(board.json.holders).toEqual([{ ticket_id: 'docs:T-2', rank: 0, runner_id: w2.id, hostname: 'vm-b', session_name: 'claude-review', lease_ends_at: T0 + 3_600_000, session_url: null, session_link: false }]);
 
     // The history's `resume` is the PR a false `prs: []` lost, and the branch to continue on.
     const history = await read(reader, '/v1/repositories/docs/tickets/docs:T-1/history');

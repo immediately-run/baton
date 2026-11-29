@@ -31,7 +31,7 @@ import { initMain, parseSyncArgs, syncMain } from '../../src/defaults/cli';
 const init = (root: string, ...argv: string[]) => initMain(argv, { root, log: () => {} });
 import type { PrFact } from '../../src/defaults/course-pr';
 import type { BranchCommit } from '../../src/defaults/pr-markers';
-import { ORIGIN, keyCall, register, rows, setAdminKeys, setClock, syncToken, seedClaim, seedClaimLeg, withCore } from '../helpers';
+import { ORIGIN, keyCall, register, restorePreUnrankedIn, rows, setAdminKeys, setClock, syncToken, seedClaim, seedClaimLeg, withCore } from '../helpers';
 import { makeKey } from '../lib/sshKeys';
 import { dibberWords } from '../../src/defaults/dibber';
 
@@ -169,9 +169,7 @@ describe('S-BTN-43 a repository with no course code', () => {
     await repo.sync();
     expect(await rows('SELECT digest FROM sync_fingerprints WHERE repository_id = ?', 'docs')).toHaveLength(1);
     await withCore((c) => {
-      c.store.exec("DELETE FROM conditions WHERE type = 'baton.unranked'");
-      c.store.exec('ALTER TABLE conditions DROP COLUMN unranked_json');
-      c.store.exec('DELETE FROM _baton_migrations WHERE id = 147');
+      restorePreUnrankedIn(c.store);
       c.migrate();
     });
     expect(await rows('SELECT digest FROM sync_fingerprints WHERE repository_id = ?', 'docs')).toEqual([]);

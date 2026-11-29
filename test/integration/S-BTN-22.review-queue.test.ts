@@ -84,7 +84,7 @@ describe('S-BTN-22 review queue bound', () => {
     const cookie = await adminSession(admin);
     const get = async (route: string) => (await (await sessionCall(cookie, `/v1/repositories/docs/${route}`)).json()) as {
       tickets: { ticket_id: string; ready_position: number | null }[];
-      ready: { id: string; ready_position: number | null }[];
+      ready: { id: string; posted_position: number; ready_position?: number | null }[];
       holders: { ticket_id: string; rank: number | null }[];
     };
     const queued = await get('tickets?state=ready');
@@ -101,7 +101,8 @@ describe('S-BTN-22 review queue bound', () => {
     expect(claimed.status).toBe(200);
     const fallback = await get('board');
     expect(fallback.holders).toContainEqual(expect.objectContaining({ ticket_id: 'docs:M-1', rank: 40 }));
-    expect(fallback.ready.find((r) => r.id === 'docs:X-1')?.ready_position).toBe(1);
+    expect(fallback.ready[0]).toMatchObject({ id: 'docs:M-1', posted_position: 1 });
+    expect(fallback.ready.find((r) => r.id === 'docs:X-1')).toMatchObject({ posted_position: 2 });
     expect((await get('tickets?state=ready')).tickets[0]).toMatchObject({ ticket_id: 'docs:X-1', ready_position: 1 });
   });
 
