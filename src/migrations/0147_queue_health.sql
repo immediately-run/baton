@@ -2,7 +2,7 @@ CREATE INDEX claims_queue_end ON claims(ticket_id, ended_at) WHERE ended_at IS N
 
 CREATE VIEW observed_queue AS
 SELECT t.repository_id, t.id AS ticket_id, n.leg,
-       MAX(n.ready_since, COALESCE((SELECT MAX(c.ended_at) FROM claims c WHERE c.ticket_id = t.id AND c.ended_at IS NOT NULL), 0)) AS queued_since
+       COALESCE((SELECT MAX(c.ended_at) FROM claims c WHERE c.ticket_id = t.id AND c.ended_at > n.ready_since), n.ready_since) AS queued_since
 FROM tickets t
 JOIN repositories p ON p.id = t.repository_id AND p.retired_at IS NULL AND p.cutover_at IS NOT NULL
 JOIN ticket_stations s ON s.ticket_id = t.id

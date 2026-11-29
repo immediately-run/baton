@@ -152,7 +152,8 @@ export class QueueHealth {
     for (const n of pending.values()) {
       const args = [n.repository_id, n.type, n.ticket_id ?? null, n.leg ?? null, n.ref ?? null];
       const detail = n.codes ? JSON.stringify({ codes: n.codes }) : null;
-      const recent = this.rows<{ id: number }>(`SELECT id FROM conditions WHERE repository_id = ? AND type = ? AND ticket_id IS ? AND leg IS ? AND ref IS ?
+      const recent = this.rows<{ id: number }>(`SELECT id FROM conditions WHERE repository_id = ? AND type = ?
+        AND COALESCE(ticket_id, '') = COALESCE(?, '') AND COALESCE(leg, '') = COALESCE(?, '') AND COALESCE(ref, '') = COALESCE(?, '')
         AND outcome = 'closed' AND closed_at >= ? ORDER BY closed_at DESC, id DESC LIMIT 1`, ...args, now - 3_600_000)[0];
       if (recent) this.store.exec(`UPDATE conditions SET outcome = 'open', raised_at = ?, closed_at = NULL, closed_how = NULL,
         detail_json = ?, reraised = reraised + 1 WHERE id = ?`, now, detail, recent.id);
