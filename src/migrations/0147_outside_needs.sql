@@ -10,7 +10,7 @@ CREATE TABLE person_needs_met (
 CREATE TABLE ticket_blocks_copy AS SELECT * FROM ticket_blocks;
 DROP VIEW ready_ticket_source;
 DROP TABLE ticket_blocks;
-CREATE TABLE ticket_blocks (                     -- R-BTN-75: why a ticket cannot move; maintained, never recomputed on read
+CREATE TABLE ticket_blocks (
   repository_id TEXT NOT NULL REFERENCES repositories(id),
   ticket_id    TEXT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
   leg          TEXT NOT NULL DEFAULT '',          -- '' for whole-ticket blocks: ticket, capability, a ticket's decision

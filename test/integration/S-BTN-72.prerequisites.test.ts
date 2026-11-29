@@ -189,10 +189,12 @@ it('S-BTN-72: a registry observation blocks and later offers a ticket at the sam
   expect((await why('T')).json).toMatchObject({ ready: false, prerequisites: expect.arrayContaining([
     expect.objectContaining({ kind: 'need', why: '@immediately-run/dibber@9.9.9', met: false }),
   ]) });
+  expect((await signed(owner, '/v1/repositories/docs/tickets?state=blocked')).json).toMatchObject({ matched: 1 });
   expect((await offer()).json.recommendations).toEqual([]);
   expect((await claim('release-need-blocked')).json).toMatchObject({ code: 'blocked' });
   await observeReleaseNeeds(needs, read);
   expect(await git.refresh()).toMatchObject({ status: 200 });
+  expect((await signed(owner, '/v1/repositories/docs/tickets?state=blocked')).json).toMatchObject({ matched: 0 });
   expect((await offer()).json.recommendations).toContainEqual(expect.objectContaining({ ticket_id: 'docs:T' }));
   expect((await claim('release-need-met')).status).toBe(200);
   expect(read).toHaveBeenCalledWith('https://registry.npmjs.org/%40immediately-run%2Fdibber/9.9.9', expect.objectContaining({ redirect: 'error' }));
@@ -209,6 +211,7 @@ it('S-BTN-72: only an owner can acknowledge the current person need; a changed e
   const route = '/v1/owner/docs/tickets/T/needs/met';
   expect((await runner.call(route, { index: 1 })).status).not.toBe(200);
   expect((await why('T')).json.ready).toBe(false);
+  expect((await runner.call('/v1/runner/claim', { request_id: 'person-need-blocked', ticket_id: 'docs:T' })).json).toMatchObject({ code: 'blocked' });
   expect((await keyCall(owner, route, { index: 0 })).status).toBe(400);
   expect((await keyCall(owner, route, { index: 1 })).status).toBe(200);
   expect((await git.refresh()).status).toBe(200);

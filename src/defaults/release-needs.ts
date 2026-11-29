@@ -1,6 +1,6 @@
 import { npmRelease, type OutsideNeed } from '../core/validate';
 
-/** R-BTN-74: read the same exact-version metadata as npm view, without inheriting npmrc,
+/** Read the same exact-version metadata as npm view, without inheriting npmrc,
  * credentials or a registry host from the checkout. Errors leave the need unmet. */
 async function available(text: string, read: typeof fetch): Promise<boolean> {
   const spec = npmRelease(text);
