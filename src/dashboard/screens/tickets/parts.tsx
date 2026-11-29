@@ -177,20 +177,28 @@ const AUTO_PAGES = 50;
 
 /** `base` (a `repo.tickets` path with its filters) page by page: each page's `next_cursor`
  *  names the next. With `auto` every page is followed to the end (the Board's two sections);
- *  without it `loadMore` takes one more. A changed `base` starts again from its first page. */
+ *  without it `loadMore` takes one more. A changed path or offer view starts from page one. */
 export function useTicketPages(base: string, auto = false): Pages {
-  const [held, setHeld] = useState<{ base: string; cursors: string[] }>({ base, cursors: [] });
-  const cursors = held.base === base ? held.cursors : [];
-  const reads = useReads([base, ...cursors.map((c) => withCursor(base, c))]) as Read<TicketsAnswer>[];
-  const last = reads[reads.length - 1];
+  const first = useRead<TicketsAnswer>(base);
+  const view = first.data?.offer_view;
+  const [held, setHeld] = useState<{ base: string; view: typeof view; cursors: string[] }>({ base, view, cursors: [] });
+  const sameOrder = held.base === base && held.view === view;
+  const cursors = sameOrder ? held.cursors : [];
+  // The URL stays the same on expiry, but a cursor from the offer order cannot page the queue.
+  if (!sameOrder) setHeld({ base, view, cursors });
+  const later = useReads(cursors.map((c) => withCursor(base, c))) as Read<TicketsAnswer>[];
+  // Poll responses can arrive in either order; don't draw a new view through an old cursor.
+  const mismatch = later.findIndex((r) => r.data && r.data.offer_view !== view);
+  const reads = [first, ...(mismatch < 0 ? later : later.slice(0, mismatch))];
+  const last = mismatch < 0 ? reads[reads.length - 1] : undefined;
   const next = typeof last?.data?.next_cursor === 'string' && last.data.next_cursor !== '' ? last.data.next_cursor : null;
   const loadMore = () => {
-    if (next !== null && !cursors.includes(next)) setHeld({ base, cursors: [...cursors, next] });
+    if (next !== null && !cursors.includes(next)) setHeld({ base, view, cursors: [...cursors, next] });
   };
   useEffect(() => {
-    if (auto && next !== null && cursors.length < AUTO_PAGES && !cursors.includes(next)) setHeld({ base, cursors: [...cursors, next] });
+    if (auto && next !== null && cursors.length < AUTO_PAGES && !cursors.includes(next)) setHeld({ base, view, cursors: [...cursors, next] });
     // `cursors.join` stands for the list: a new array with the same cursors is the same.
-  }, [auto, next, base, cursors.join('\n')]);
+  }, [auto, next, base, view, cursors.join('\n')]);
   const seen = new Set<string>();
   const rows: TicketRow[] = [];
   for (const r of reads) {
@@ -200,5 +208,5 @@ export function useTicketPages(base: string, auto = false): Pages {
       rows.push(t);
     }
   }
-  return { first: reads[0], rows, more: next !== null, loadMore, loading: reads.slice(1).some((r) => r.data === undefined && !r.error) };
+  return { first, rows, more: next !== null, loadMore, loading: later.some((r) => r.data === undefined && !r.error) };
 }

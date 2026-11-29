@@ -287,3 +287,46 @@ describe('the Board (B-209 item 1)', () => {
     expect(document.querySelector('img')).toBeNull();
   });
 });
+
+it.each(['board', 'tickets'])('S-BTN-22: %s restarts pagination when the selected runner expires', async (page) => {
+  const board = page === 'board';
+  const base = `${LIST}${board ? '?state=ready' : ''}`;
+  const selected = `${base}${board ? '&' : '?'}offer_runner=4`;
+  const queue = Array.from({ length: 101 }, (_, i) => row(`T-${i + 1}`, 'ready', { ready_position: i + 1 }));
+  // T-1 is not offered, so the selected first page ends one row later than the queue's.
+  const offered = [...queue.slice(1).map((r, i) => ({ ...r, ready_position: i + 1 })), { ...queue[0], ready_position: null }];
+  const answer = (tickets: TicketRow[], next_cursor?: string) => ({ tickets, next_cursor, counts: { ready: 101, total: 101 }, matched: 101 });
+  let expired = false;
+  const { calls } = serve({
+    '/v1/repositories/docs/board': { granted_capabilities: null },
+    [RUNNERS]: { runners: [{ runner_id: 4, hostname: 'host-four', session_name: 'sess-four', alive: true, kind: 'vm' }] },
+    [base]: answer(queue.slice(0, 100), 'queue'),
+    [`${LIST}?state=ready&cursor=queue`]: answer(queue.slice(100)),
+    [`${LIST}?state=running`]: answer([]),
+    [selected]: () => ({ body: expired
+      ? { ...answer(queue.slice(0, 100), 'queue'), offer_view: 'unavailable' }
+      : { ...answer(offered.slice(0, 100), 'offers'), offer_view: 'fleet' } }),
+    [`${selected}&cursor=offers`]: () => ({ body: expired
+      ? { ...answer([]), offer_view: 'unavailable' }
+      : { ...answer(offered.slice(100)), offer_view: 'fleet' } }),
+    [`${selected}&cursor=queue`]: () => ({ body: { ...answer(queue.slice(100)), offer_view: 'unavailable' } }),
+  });
+  const { store } = renderApp(`/repositories/docs/${page}`);
+  await screen.findByRole('option', { name: 'host-four · sess-four' });
+  fireEvent.change(screen.getByRole('combobox', { name: 'Order for' }), { target: { value: '4' } });
+  await screen.findByText(/full offer order/);
+  if (!board) fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+  if (board) await waitFor(() => expect(rowOf('T-1')).toBeDefined());
+  else await screen.findByText('Showing 101 of 101');
+
+  expired = true;
+  await act(() => store.refresh());
+  await screen.findByText(/Selected runner unavailable/);
+  if (!board) {
+    expect(screen.getByText('Showing 100 of 101')).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    await screen.findByText('Showing 101 of 101');
+  }
+  await waitFor(() => expect(rowOf('T-101')).toBeDefined());
+  expect(calls.some((c) => c.path === `${selected}&cursor=queue`)).toBe(true);
+});
