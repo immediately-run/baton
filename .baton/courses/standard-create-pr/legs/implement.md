@@ -63,6 +63,11 @@ when present). Work only in the home and the code repositories the ticket names.
   harness question tool where this leg permits `interact`, or the course's person leg if it
   has one for this purpose. Give the exact entry and wait in the foreground for the owner;
   do not produce a fake PR or verdict. A ticket dependency still belongs in `depends_on:`.
+- If the owner lands the declaration on the default branch, wait for the owner to confirm
+  that the ticket has synced. Then exit 0 with `need-declared kind:text` as the last line,
+  using the exact entry that landed (without YAML quotes). The stub verifies the new entry
+  on the default branch and suspends at `filed`, without a PR. Don't print that answer for a
+  promise to edit the ticket, an unmerged edit, or a leg that cannot raise `interact`.
 - If neither channel is available, leave the exact proposed entry and the reason in the
   hand-off or final report. Do not claim to have declared or satisfied the need yourself.
 
@@ -165,6 +170,14 @@ same name, in its own checkout. This repository may get none. The body, in this 
 
 Then add every PR's URL to the ticket's `prs:` list if the ticket keeps one. Baton reads the PRs
 of every repository the ticket names, and reads them together, as one change.
+
+## Filing follow-ups
+
+If the work calls for filing a new ticket, in the ticket store checkout run
+`baton tickets filing-order <parent id>` for a child or `baton tickets filing-order` otherwise.
+Pass the number it prints as `--order N` to `$BATON_DIBBER new`; also pass `--parent` for a
+child. The command inherits the parent's order or uses the median of ranked open tickets
+(`0` if none are ranked).
 
 ## Do not
 

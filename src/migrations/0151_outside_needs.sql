@@ -66,3 +66,16 @@ WHEN OLD.ticket_id IS NOT NEW.ticket_id OR OLD.kind IS NOT NEW.kind OR OLD.leg I
     ON CONFLICT(ticket_id) DO UPDATE SET repository_id = excluded.repository_id, course_id = excluded.course_id, leg = excluded.leg, expedite = excluded.expedite, to_end = excluded.to_end, rank = excluded.rank, ready_since = excluded.ready_since, retry_after = excluded.retry_after, last_end_observation = excluded.last_end_observation
     WHERE ready_tickets.repository_id IS NOT excluded.repository_id OR ready_tickets.course_id IS NOT excluded.course_id OR ready_tickets.leg IS NOT excluded.leg OR ready_tickets.expedite IS NOT excluded.expedite OR ready_tickets.to_end IS NOT excluded.to_end OR ready_tickets.rank IS NOT excluded.rank OR ready_tickets.ready_since IS NOT excluded.ready_since OR ready_tickets.retry_after IS NOT excluded.retry_after OR ready_tickets.last_end_observation IS NOT excluded.last_end_observation;
 END;
+
+-- Imported acknowledgements wait for the first ticket post, like imported positions.
+ALTER TABLE pending_owner_state RENAME TO pending_owner_state_previous;
+CREATE TABLE pending_owner_state (
+  repository_id TEXT NOT NULL,
+  ticket_id TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('override','condition','timer','outbox','station','history','run','need')),
+  key TEXT NOT NULL,
+  row_json TEXT NOT NULL,
+  PRIMARY KEY (repository_id, ticket_id, kind, key)
+);
+INSERT INTO pending_owner_state SELECT * FROM pending_owner_state_previous;
+DROP TABLE pending_owner_state_previous;

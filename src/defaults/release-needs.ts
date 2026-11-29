@@ -1,4 +1,11 @@
 import { npmRelease, type OutsideNeed } from '../core/validate';
+import type { TicketsResult } from './tickets-markdown';
+
+export async function observeMarkdownNeeds(result: TicketsResult): Promise<TicketsResult> {
+  const closed = new Set(result.closed.map((t) => t.id));
+  await observeReleaseNeeds(result.tickets.filter((t) => !closed.has(t.id)).flatMap((t) => t.outside_needs ?? []));
+  return result;
+}
 
 /** Read the same exact-version metadata as npm view, without inheriting npmrc,
  * credentials or a registry host from the checkout. Errors leave the need unmet. */

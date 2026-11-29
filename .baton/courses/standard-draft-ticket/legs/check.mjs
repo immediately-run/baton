@@ -748,6 +748,12 @@ function gitPointer(uri) {
   return { repository: m[1], commit: m[2], path: m[3], blob: m[4] };
 }
 
+// src/core/text.ts
+var FREE_TEXT_MAX = 500;
+function isFreeText(v, max = FREE_TEXT_MAX) {
+  return typeof v === "string" && v.length > 0 && v.length <= max && !/[\u0000-\u001f\u007f-\u009f<>{}]/.test(v);
+}
+
 // src/shared/schema.mjs
 var SCHEMA_ID = /^(std|[a-z][a-z0-9-]{0,39}):([A-Za-z][A-Za-z0-9._-]{0,63})@(0|[1-9][0-9]{0,5})$/;
 var SCHEMA_MAX_BYTES = 32 * 1024;
@@ -817,6 +823,16 @@ var bad = (field2, why) => {
   throw new BatonError("invalid-params", `${field2}: ${why}`);
 };
 var isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+function npmRelease(text) {
+  return /^((?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*)@((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?(?:\+[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?)$/.exec(text);
+}
+function checkOutsideNeed(v) {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return false;
+  const n = v;
+  if (!isFreeText(n.text, 128) || !n.text.trim()) return false;
+  if (n.kind === "person") return Object.keys(n).every((k) => k === "kind" || k === "text");
+  return n.kind === "release" && typeof n.met === "boolean" && npmRelease(n.text) !== null && Object.keys(n).every((k) => k === "kind" || k === "text" || k === "met");
+}
 var optional = (v, check) => v === void 0 || v === null ? void 0 : check(v);
 var matches = (re, field2) => (v) => typeof v === "string" && re.test(v) ? v : bad(field2, `must match ${re}`);
 var REPORT_HORIZON_MS = 6 * 36e5;
@@ -1359,13 +1375,13 @@ function parseFrontmatter(text) {
     const [, key, rest2] = kv;
     if (rest2.trim() === "") {
       const items = [];
-      while (i + 1 < lines.length && /^\s+-\s+/.test(lines[i + 1])) {
+      while (i + 1 < lines.length && /^\s*-\s+/.test(lines[i + 1])) {
         i++;
-        items.push(unquote(lines[i].replace(/^\s+-\s+/, "")));
+        items.push(unquote(lines[i].replace(/^\s*-\s+/, "")));
       }
       out[key] = items;
     } else if (/^\[.*\]$/.test(rest2.trim())) {
-      out[key] = rest2.trim().slice(1, -1).split(",").map(unquote).filter(Boolean);
+      out[key] = inlineList(rest2.trim().slice(1, -1));
     } else {
       out[key] = unquote(rest2);
     }
@@ -1376,6 +1392,25 @@ var unquote = (v) => {
   const t = v.trim();
   return /^(["']).*\1$/.test(t) && t.length >= 2 ? t.slice(1, -1) : t;
 };
+function inlineList(text) {
+  const items = [];
+  let start = 0;
+  let quote = "";
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === "\\" && quote === '"') i++;
+      else if (ch === quote) quote = "";
+    } else if (ch === ",") {
+      items.push(unquote(text.slice(start, i)));
+      start = i + 1;
+    } else if ((ch === '"' || ch === "'") && !text.slice(start, i).trim()) {
+      quote = ch;
+    }
+  }
+  items.push(unquote(text.slice(start)));
+  return items.filter(Boolean);
+}
 var str = (v) => typeof v === "string" && v !== "" ? v : null;
 var strList = (v) => (Array.isArray(v) ? v : v == null || v === "" ? [] : [v]).map(str).filter((x) => x != null);
 function resolveTicketRepo(name, aliases) {
@@ -2177,6 +2212,22 @@ function ticketTextOf({ ticket, checkout }) {
     throw new LegError("error.spec", `the leg cannot read its ticket file: ${e.message}`);
   }
 }
+function verifyNeedDeclaration(ctx, previous, entry, run2) {
+  const { path } = ctx.ticket;
+  const colon = entry.indexOf(":");
+  const kind = entry.slice(0, colon);
+  if (ctx.claim?.station !== "filed" || !path || previous == null || colon < 0 || !checkOutsideNeed({ kind, text: entry.slice(colon + 1), ...kind === "release" ? { met: false } : {} })) {
+    throw new LegError("error.contract-output", "need-declared requires a filed Markdown ticket and a valid needs entry");
+  }
+  const branch = ticketsBranch(ctx.checkout, defaultBranch(ctx));
+  const ref = `refs/remotes/origin/${branch}`;
+  run2("git", ["fetch", "-q", "origin", `+refs/heads/${branch}:${ref}`], ctx.checkout);
+  const before = parseFrontmatter(previous)?.needs;
+  const current = parseFrontmatter(run2("git", ["show", `${ref}:${path}`], ctx.checkout));
+  if (current?.id !== bareTicketId(ctx.ticket) || !Array.isArray(current.needs) || !current.needs.includes(entry) || Array.isArray(before) && before.includes(entry)) {
+    throw new LegError("error.contract-output", "need-declared requires a new declaration on the default branch");
+  }
+}
 function courseEntry(settings, course) {
   return (Array.isArray(settings.courses) ? settings.courses : []).find((c) => c && c.id === course) ?? {};
 }
@@ -2243,7 +2294,7 @@ function makeLeg({ course, leg, reads, spec, overridePath, shipped }) {
       }
     },
     close(ctx, result) {
-      if (spec.reconcile) return null;
+      if (spec.reconcile || course === "create-pr" && leg === "implement" && result?.reached === "filed") return null;
       return closeLeg({ ...ctx, default_branch: defaultBranch(ctx) }, result);
     },
     async handoff() {
@@ -2490,6 +2541,11 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
         if (process.env.BATON_VERBOSE) process.stderr.write(`${heading}the forge verified ${merged.join(", ")} merged, none open, on a branch matching ${patterns.join(" or ")}
 `);
       } else if (verify === "pr") {
+        const need = /^need-declared (.+)$/.exec(lastLine(out));
+        if (canInteract && leg === "implement" && !conclusion && need) {
+          verifyNeedDeclaration(ctx, ticketText, need[1], legRun);
+          return { suspend: true, reached: "filed", next: "implement", detail: "Outside need declared on the default branch." };
+        }
         const claimed = delivered && !names ? findDelivered(out) : null;
         if (claimed) {
           const shas = verifyDelivered({ checkout: ctx.checkout, shas: claimed.shas, branch: ticketsBranch(ctx.checkout, defaultBranch(ctx)) }, legRun);
@@ -2606,7 +2662,7 @@ function runTests(ctx, course, leg, shipped) {
 }
 
 // baton-default-entry.ts
-var { run, close, handoff, readsOnly, standard } = makeLeg({ "course": "draft-ticket", "leg": "check", "reads": "markers", "spec": { "position": { "reached": "filed", "next": null } }, "overridePath": ".baton/courses/draft-ticket/legs/check.run.mjs", "shipped": { "instructions": "# draft-ticket \xB7 check \u2014 check the draft, split it, file it\n\nYou are running the `check` leg of the `draft-ticket` course. The ticket's file,\n`$BATON_TICKET_FILE`, is a request with `## Research` and `## Draft`. When you finish, the drafted\nticket(s) are files on the board and the request is closed.\n\n> **How the stub runs you** \u2014 Baton's contract for the `agent_command` author: your command\n> line splits into words as `sh` would (quotes honoured, no substitutions) and executes\n> **without a shell**, with the ticket id, the leg and the checkout appended as arguments.\n> Stdin is never an open pipe: nothing to read, and a read ends at once. Stdout and stderr are\n> captured pipes, and the course reads stdout's last line. Your process's exit **is** your\n> completion: a harness that is a client of a background service must keep its session in\n> process (`opencode run --standalone`, or the equivalent) \u2014 a client that can exit before its\n> work ends leaves truncated output and an orphaned session posting to a claim that no longer\n> exists (B-84). Your completion is your exit **or your silence** (B-108): the stub stops waiting at the earliest of your exit, fifteen minutes of quiet on every activity signal it can see \u2014 your stdout, the wrapper\u2019s log, the harness\u2019s own store \u2014 and five hours of the leg, its ceiling; the stdout you left is judged as any exit\u2019s is. A repository's `agent_wrapper` in `.baton/baton.json`, or the host's\n> `BATON_AGENT_WRAPPER`, which wins, puts a command in front of yours, split the same way, so\n> your command's words, the arguments and 0/1/2 are the wrapper's to pass on (B-95).\n\n## Check, from a fresh read\n\nRead the draft as the agent who will build it, with nothing but the ticket and the code, and\nfix what fails:\n\n- Can every section be acted on without asking? An architecture that says \"as appropriate\", or a\n  test that says \"add tests\", is not done.\n- Is every exit criterion a command, a test or a grep?\n- Does **Requires** name everything an exit criterion needs?\n- Is any live check or any person-only step still inside the build ticket? Split it out into a\n  \"Verify: \u2026\" ticket, or a person's ticket, that depends on the build.\n- Is any decision still open? If only the owner can settle it, file a `decision` ticket and make\n  the build ticket depend on it.\n- Is it still one PR per repository? If not, split it and chain the parts with `depends_on`.\n\n## File\n\n- File each ticket with `$BATON_DIBBER` (the `dibber` your stub pins: run it exactly as that variable says, never another): `$BATON_DIBBER new --title \"\u2026\" --body-file <the\n  draft's body, in a file outside the checkout>`, `--depends-on` for the chain, and\n  `--field course=<id>` only when the ticket names a course other than the repository's default.\n  Dibber takes the id from Baton's sequence through `.dibber/config.json`'s coordinator, never a\n  scan (R-BTN-131); if it refuses because Baton gave no number, stop and say so \u2014 never\n  `--offline`, never an id of your own. Each body ends in `## Status` with\n  `_filed <today, YYYY-MM-DD>.` and carries the draft's Trust and Invariants as `###` sections.\n  Never write a ticket file by hand.\n- Add `## check` to the request, naming each ticket you filed, and set the request's\n  `status:` to `done` with `$BATON_DIBBER done <its id>`.\n- Commit the new files and the request together to the default branch.\n\nYour work lands under the ticket's own `## check` heading \u2014 write it if it is not there; the close checks it is.\n" } });
+var { run, close, handoff, readsOnly, standard } = makeLeg({ "course": "draft-ticket", "leg": "check", "reads": "markers", "spec": { "position": { "reached": "filed", "next": null } }, "overridePath": ".baton/courses/draft-ticket/legs/check.run.mjs", "shipped": { "instructions": "# draft-ticket \xB7 check \u2014 check the draft, split it, file it\n\nYou are running the `check` leg of the `draft-ticket` course. The ticket's file,\n`$BATON_TICKET_FILE`, is a request with `## Research` and `## Draft`. When you finish, the drafted\nticket(s) are files on the board and the request is closed.\n\n> **How the stub runs you** \u2014 Baton's contract for the `agent_command` author: your command\n> line splits into words as `sh` would (quotes honoured, no substitutions) and executes\n> **without a shell**, with the ticket id, the leg and the checkout appended as arguments.\n> Stdin is never an open pipe: nothing to read, and a read ends at once. Stdout and stderr are\n> captured pipes, and the course reads stdout's last line. Your process's exit **is** your\n> completion: a harness that is a client of a background service must keep its session in\n> process (`opencode run --standalone`, or the equivalent) \u2014 a client that can exit before its\n> work ends leaves truncated output and an orphaned session posting to a claim that no longer\n> exists (B-84). Your completion is your exit **or your silence** (B-108): the stub stops waiting at the earliest of your exit, fifteen minutes of quiet on every activity signal it can see \u2014 your stdout, the wrapper\u2019s log, the harness\u2019s own store \u2014 and five hours of the leg, its ceiling; the stdout you left is judged as any exit\u2019s is. A repository's `agent_wrapper` in `.baton/baton.json`, or the host's\n> `BATON_AGENT_WRAPPER`, which wins, puts a command in front of yours, split the same way, so\n> your command's words, the arguments and 0/1/2 are the wrapper's to pass on (B-95).\n\n## Check, from a fresh read\n\nRead the draft as the agent who will build it, with nothing but the ticket and the code, and\nfix what fails:\n\n- Can every section be acted on without asking? An architecture that says \"as appropriate\", or a\n  test that says \"add tests\", is not done.\n- Is every exit criterion a command, a test or a grep?\n- Does **Requires** name everything an exit criterion needs?\n- Is any live check or any person-only step still inside the build ticket? Split it out into a\n  \"Verify: \u2026\" ticket, or a person's ticket, that depends on the build.\n- Is any decision still open? If only the owner can settle it, file a `decision` ticket and make\n  the build ticket depend on it.\n- Is it still one PR per repository? If not, split it and chain the parts with `depends_on`.\n\n## File\n\n- File each ticket with `$BATON_DIBBER` (the `dibber` your stub pins: run it exactly as that variable says, never another): `$BATON_DIBBER new --title \"\u2026\" --body-file <the\n  draft's body, in a file outside the checkout> --order N`, `--depends-on` for the chain, and\n  `--field course=<id>` only when the ticket names a course other than the repository's default.\n  Dibber takes the id from Baton's sequence through `.dibber/config.json`'s coordinator, never a\n  scan (R-BTN-131); if it refuses because Baton gave no number, stop and say so \u2014 never\n  `--offline`, never an id of your own. Each body ends in `## Status` with\n  `_filed <today, YYYY-MM-DD>.` and carries the draft's Trust and Invariants as `###` sections.\n  Never write a ticket file by hand.\n- Add `## check` to the request, naming each ticket you filed, and set the request's\n  `status:` to `done` with `$BATON_DIBBER done <its id>`.\n- Commit the new files and the request together to the default branch.\n\nYour work lands under the ticket's own `## check` heading \u2014 write it if it is not there; the close checks it is.\n\nBefore filing, compute `N` in the ticket store checkout with `baton tickets filing-order`,\npassing the parent ticket id if the new ticket is a child.\n" } });
 export {
   close,
   handoff,

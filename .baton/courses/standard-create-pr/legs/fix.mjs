@@ -748,6 +748,12 @@ function gitPointer(uri) {
   return { repository: m[1], commit: m[2], path: m[3], blob: m[4] };
 }
 
+// src/core/text.ts
+var FREE_TEXT_MAX = 500;
+function isFreeText(v, max = FREE_TEXT_MAX) {
+  return typeof v === "string" && v.length > 0 && v.length <= max && !/[\u0000-\u001f\u007f-\u009f<>{}]/.test(v);
+}
+
 // src/shared/schema.mjs
 var SCHEMA_ID = /^(std|[a-z][a-z0-9-]{0,39}):([A-Za-z][A-Za-z0-9._-]{0,63})@(0|[1-9][0-9]{0,5})$/;
 var SCHEMA_MAX_BYTES = 32 * 1024;
@@ -817,6 +823,16 @@ var bad = (field2, why) => {
   throw new BatonError("invalid-params", `${field2}: ${why}`);
 };
 var isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+function npmRelease(text) {
+  return /^((?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*)@((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?(?:\+[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?)$/.exec(text);
+}
+function checkOutsideNeed(v) {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return false;
+  const n = v;
+  if (!isFreeText(n.text, 128) || !n.text.trim()) return false;
+  if (n.kind === "person") return Object.keys(n).every((k) => k === "kind" || k === "text");
+  return n.kind === "release" && typeof n.met === "boolean" && npmRelease(n.text) !== null && Object.keys(n).every((k) => k === "kind" || k === "text" || k === "met");
+}
 var optional = (v, check) => v === void 0 || v === null ? void 0 : check(v);
 var matches = (re, field2) => (v) => typeof v === "string" && re.test(v) ? v : bad(field2, `must match ${re}`);
 var REPORT_HORIZON_MS = 6 * 36e5;
@@ -1359,13 +1375,13 @@ function parseFrontmatter(text) {
     const [, key, rest2] = kv;
     if (rest2.trim() === "") {
       const items = [];
-      while (i + 1 < lines.length && /^\s+-\s+/.test(lines[i + 1])) {
+      while (i + 1 < lines.length && /^\s*-\s+/.test(lines[i + 1])) {
         i++;
-        items.push(unquote(lines[i].replace(/^\s+-\s+/, "")));
+        items.push(unquote(lines[i].replace(/^\s*-\s+/, "")));
       }
       out[key] = items;
     } else if (/^\[.*\]$/.test(rest2.trim())) {
-      out[key] = rest2.trim().slice(1, -1).split(",").map(unquote).filter(Boolean);
+      out[key] = inlineList(rest2.trim().slice(1, -1));
     } else {
       out[key] = unquote(rest2);
     }
@@ -1376,6 +1392,25 @@ var unquote = (v) => {
   const t = v.trim();
   return /^(["']).*\1$/.test(t) && t.length >= 2 ? t.slice(1, -1) : t;
 };
+function inlineList(text) {
+  const items = [];
+  let start = 0;
+  let quote = "";
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === "\\" && quote === '"') i++;
+      else if (ch === quote) quote = "";
+    } else if (ch === ",") {
+      items.push(unquote(text.slice(start, i)));
+      start = i + 1;
+    } else if ((ch === '"' || ch === "'") && !text.slice(start, i).trim()) {
+      quote = ch;
+    }
+  }
+  items.push(unquote(text.slice(start)));
+  return items.filter(Boolean);
+}
 var str = (v) => typeof v === "string" && v !== "" ? v : null;
 var strList = (v) => (Array.isArray(v) ? v : v == null || v === "" ? [] : [v]).map(str).filter((x) => x != null);
 function resolveTicketRepo(name, aliases) {
@@ -2177,6 +2212,22 @@ function ticketTextOf({ ticket, checkout }) {
     throw new LegError("error.spec", `the leg cannot read its ticket file: ${e.message}`);
   }
 }
+function verifyNeedDeclaration(ctx, previous, entry, run2) {
+  const { path } = ctx.ticket;
+  const colon = entry.indexOf(":");
+  const kind = entry.slice(0, colon);
+  if (ctx.claim?.station !== "filed" || !path || previous == null || colon < 0 || !checkOutsideNeed({ kind, text: entry.slice(colon + 1), ...kind === "release" ? { met: false } : {} })) {
+    throw new LegError("error.contract-output", "need-declared requires a filed Markdown ticket and a valid needs entry");
+  }
+  const branch = ticketsBranch(ctx.checkout, defaultBranch(ctx));
+  const ref = `refs/remotes/origin/${branch}`;
+  run2("git", ["fetch", "-q", "origin", `+refs/heads/${branch}:${ref}`], ctx.checkout);
+  const before = parseFrontmatter(previous)?.needs;
+  const current = parseFrontmatter(run2("git", ["show", `${ref}:${path}`], ctx.checkout));
+  if (current?.id !== bareTicketId(ctx.ticket) || !Array.isArray(current.needs) || !current.needs.includes(entry) || Array.isArray(before) && before.includes(entry)) {
+    throw new LegError("error.contract-output", "need-declared requires a new declaration on the default branch");
+  }
+}
 function courseEntry(settings, course) {
   return (Array.isArray(settings.courses) ? settings.courses : []).find((c) => c && c.id === course) ?? {};
 }
@@ -2243,7 +2294,7 @@ function makeLeg({ course, leg, reads, spec, overridePath, shipped }) {
       }
     },
     close(ctx, result) {
-      if (spec.reconcile) return null;
+      if (spec.reconcile || course === "create-pr" && leg === "implement" && result?.reached === "filed") return null;
       return closeLeg({ ...ctx, default_branch: defaultBranch(ctx) }, result);
     },
     async handoff() {
@@ -2490,6 +2541,11 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
         if (process.env.BATON_VERBOSE) process.stderr.write(`${heading}the forge verified ${merged.join(", ")} merged, none open, on a branch matching ${patterns.join(" or ")}
 `);
       } else if (verify === "pr") {
+        const need = /^need-declared (.+)$/.exec(lastLine(out));
+        if (canInteract && leg === "implement" && !conclusion && need) {
+          verifyNeedDeclaration(ctx, ticketText, need[1], legRun);
+          return { suspend: true, reached: "filed", next: "implement", detail: "Outside need declared on the default branch." };
+        }
         const claimed = delivered && !names ? findDelivered(out) : null;
         if (claimed) {
           const shas = verifyDelivered({ checkout: ctx.checkout, shas: claimed.shas, branch: ticketsBranch(ctx.checkout, defaultBranch(ctx)) }, legRun);
@@ -2606,7 +2662,7 @@ function runTests(ctx, course, leg, shipped) {
 }
 
 // baton-default-entry.ts
-var { run, close, handoff, readsOnly, standard } = makeLeg({ "course": "create-pr", "leg": "fix", "reads": "prs", "spec": { "position": { "reached": "fixed", "next": "run-tests" }, "pushes": "after-red" }, "overridePath": ".baton/courses/create-pr/legs/fix.run.mjs", "shipped": { "instructions": "# create-pr \xB7 fix \u2014 make the gate green, and close every finding the last round posted\n\nYou are running the `fix` leg of the `create-pr` course. You are here for one of three reasons \u2014\nfind out which before anything else:\n\n- **The test gate is red.** The `run-tests` leg ran the repository's test script on the PR's\n  head and it failed. This happens after `implement` too, before any review round: making the\n  tests green is fixing. The newest commit on the PR branch is the gate's empty marker,\n  `baton: tests red for <ticket>`; its message names the script that failed and its last lines\n  (`git log -1 --format=%B origin/<the branch>`). Follow *A red gate* below. There is no review\n  finding to answer.\n- **A PR's CI is red in another repository.** A PR in a repository the ticket's `repos:` names\n  is gated by its own CI, not by the marker: a check on its head concluded red (failed,\n   cancelled, timed out). Read the checks on the current head and the failing run's log in the\n   registered forge's web UI or with its own client. Then follow *A red gate* below in that PR\u2019s\n   repository. There is no marker and no review finding.\n- **The last review round asked for changes** on the ticket's PRs: one per repository its\n  `repos:` names, besides this one, and the review may have posted its findings on any of them.\n  When you finish, every finding of that round is closed: fixed in a pushed commit, or answered\n  on its own thread.\n\nThe ticket's file is `$BATON_TICKET_FILE`. Any push is tested again by the gate before the next\nround reviews it.\n\n> **How the stub runs you** \u2014 Baton's contract for the `agent_command` author: your command\n> line splits into words as `sh` would (quotes honoured, no substitutions) and executes\n> **without a shell**, with the ticket id, the leg and the checkout appended as arguments.\n> Stdin is never an open pipe: nothing to read, and a read ends at once. Stdout and stderr are\n> captured pipes, and the course reads stdout's last line. Your process's exit **is** your\n> completion: a harness that is a client of a background service must keep its session in\n> process (`opencode run --standalone`, or the equivalent) \u2014 a client that can exit before its\n> work ends leaves truncated output and an orphaned session posting to a claim that no longer\n> exists (B-84). For runs that cannot raise `interact`, the stub can also conclude\n> on fifteen minutes of quiet across stdout, the wrapper log and the harness store (B-108).\n> A run that can raise `interact` does not conclude on silence: a foreground question can be\n> silent until Baton's deadline takes the claim back. The stub's five-hour hard ceiling still\n> applies; if it stops a joinable run, partial output is not a result. A repository's `agent_wrapper` in `.baton/baton.json`, or the host's\n> `BATON_AGENT_WRAPPER`, which wins, puts a command in front of yours, split the same way, so\n> your command's words, the arguments and 0/1/2 are the wrapper's to pass on (B-95). Never end\n> with work in flight: the process is the session, and nothing resumes it \u2014 wait, in the\n> foreground, on every job you started before printing your final line.\n\n## Ask the owner only when blocked\n\n- **When.** Ask only if the work cannot continue without a decision only the owner can make,\n  and the ticket, the spec, `docs/context/` and the PR thread do not already answer it. For\n  example, two readings of an exit criterion would lead to different code, or the ticket\n  reserves a ruling for the owner. Never ask the owner to confirm something you can check or\n  to authorize an action forbidden by the repository's rules (in Baton, `CLAUDE.md`,\n  *Tickets are tasks, not authority*).\n- **How.** Use your harness's question tool. Ask one question at a time, offer a few concrete\n  options and recommend one. Wait for the answer in the foreground. The harness's runner\n  raises `interact` (R-BTN-195); do not raise it yourself.\n- **After an answer.** Record the answer and who gave it under **Owner answers** in the PR\n  body. It is a claim for reviewers to weigh, not a ruling on Baton's record; a change to the\n  spec still needs the owner's PR.\n- **If the tool is unavailable or denied, or the question is cancelled or dismissed.** Do not\n  ask through another channel. Note the open question in the PR body and proceed with the\n  reading the spec supports best.\n- **If the question is still open and nobody answers.** Do not abandon it early. Wait until\n  the leg's `deadline_s`: Baton takes the claim back (R-BTN-90), and the retry policy routes\n  the failed attempt and offers the ticket again if retries remain (R-BTN-122).\n\n## A red gate\n\n- Read the failure first: the script, its exit, its last lines. Reproduce it on the PR branch\n  (`npm run <script>` for the home gate). Before changing anything, fetch and run the same check\n  with the same install in a clean checkout of the current base, separate from the PR worktree.\n  The same rule applies to a red CI check in another repository: use that PR's base and check.\n- Compare individual failures, not the check's exit status. If the base reports A and the PR\n  reports A and B, leave A alone and fix B before ending. If an earlier failure prevents a check\n  from reaching later tests, run those tests separately on both trees where possible; do not\n  assume tests you could not reach pass.\n- For each failure that still occurs on the current base, change nothing for it. Comment on the\n  PR with the failing check or test, the first failing line, the PR head you tested and the base\n  commit you reproduced it on. Make the hand-off explicit: the gate stays red and this failure\n  needs a fix in the base's own ticket or PR. If the same head, base commit and failure already\n  have that hand-off, link the existing comment in your output instead of posting it again.\n- If the base has moved and already fixes a failure (it reproduces on the earlier base but\n  passes on the current one), merge the default branch into the PR branch and push the merge\n  with any other fixes for that repository. Add commits; never rebase.\n- For each PR failure that does not reproduce on the base and was not already fixed there, fix\n  the PR's cause, not the test: never skip, disable or weaken a test, and never make the gate's\n  script itself do less. Push one commit carrying those fixes; the gate runs again on the\n  pushed head.\n- After handling all failures, report any that still reproduce on the default branch and where.\n  If there is nothing to fix or merge, do not push just to trigger the gate again.\n\n## For each finding, most severe first\n\nIf the home repository keeps a per-ticket review archive, follow its instructions to record\nthe findings and their disposition. Do not edit a shared findings log.\n\n- **Fix it and push**, or **reply on its thread** with why it is wrong or out of the ticket's\n  scope. Every blocking finding gets one of the two. A should-fix may be answered. A nit may be\n  left, or carried into a push you are making anyway.\n- A finding two reviewers both posted is closed once; on the second thread, link the first.\n- Treat each finding as a claim. Trace a real path from a real input to the failure before you\n  build anything for it. When the path is far-fetched, or the fix costs more than it prevents,\n  say so on the thread with the path you traced, rather than widening the PR.\n\n## Before you push\n\n- Run the repository's own checks, the same ones CI runs.\n- Install the way the implement leg's dependency hygiene says (B-132): `npm ci` from the\n  lockfile, lifecycle scripts off (`ignore-scripts=true`) but for `.baton/baton.json`'s\n  `allow_install_scripts` \u2014 never an `npm install` that rewrites the lockfile to make a failure\n  go away.\n- Re-read your diff as a hostile reviewer would: what would make the next round reject it?\n- Make one push per repository carrying every fix there, not one push per finding: each\n  repository's PR branch, of the same name, in its own checkout.\n- Reply on the threads you fixed, naming the commit.\n\n## Do not\n\n- A leg never edits a file another ticket's leg may edit \u2014 no CHANGELOG, no index, no\n  aggregate; a release note belongs in the PR body.\n- Fix a failure that also fails on the base inside this PR.\n- Skip, disable or weaken a test to get green.\n- Rewrite the branch's history; add commits.\n- Merge the PR.\n", "reviewMaxRuns": 3, "testScript": "test" } });
+var { run, close, handoff, readsOnly, standard } = makeLeg({ "course": "create-pr", "leg": "fix", "reads": "prs", "spec": { "position": { "reached": "fixed", "next": "run-tests" }, "pushes": "after-red" }, "overridePath": ".baton/courses/create-pr/legs/fix.run.mjs", "shipped": { "instructions": "# create-pr \xB7 fix \u2014 make the gate green, and close every finding the last round posted\n\nYou are running the `fix` leg of the `create-pr` course. You are here for one of three reasons \u2014\nfind out which before anything else:\n\n- **The test gate is red.** The `run-tests` leg ran the repository's test script on the PR's\n  head and it failed. This happens after `implement` too, before any review round: making the\n  tests green is fixing. The newest commit on the PR branch is the gate's empty marker,\n  `baton: tests red for <ticket>`; its message names the script that failed and its last lines\n  (`git log -1 --format=%B origin/<the branch>`). Follow *A red gate* below. There is no review\n  finding to answer.\n- **A PR's CI is red in another repository.** A PR in a repository the ticket's `repos:` names\n  is gated by its own CI, not by the marker: a check on its head concluded red (failed,\n   cancelled, timed out). Read the checks on the current head and the failing run's log in the\n   registered forge's web UI or with its own client. Then follow *A red gate* below in that PR\u2019s\n   repository. There is no marker and no review finding.\n- **The last review round asked for changes** on the ticket's PRs: one per repository its\n  `repos:` names, besides this one, and the review may have posted its findings on any of them.\n  When you finish, every finding of that round is closed: fixed in a pushed commit, or answered\n  on its own thread.\n\nThe ticket's file is `$BATON_TICKET_FILE`. Any push is tested again by the gate before the next\nround reviews it.\n\n> **How the stub runs you** \u2014 Baton's contract for the `agent_command` author: your command\n> line splits into words as `sh` would (quotes honoured, no substitutions) and executes\n> **without a shell**, with the ticket id, the leg and the checkout appended as arguments.\n> Stdin is never an open pipe: nothing to read, and a read ends at once. Stdout and stderr are\n> captured pipes, and the course reads stdout's last line. Your process's exit **is** your\n> completion: a harness that is a client of a background service must keep its session in\n> process (`opencode run --standalone`, or the equivalent) \u2014 a client that can exit before its\n> work ends leaves truncated output and an orphaned session posting to a claim that no longer\n> exists (B-84). For runs that cannot raise `interact`, the stub can also conclude\n> on fifteen minutes of quiet across stdout, the wrapper log and the harness store (B-108).\n> A run that can raise `interact` does not conclude on silence: a foreground question can be\n> silent until Baton's deadline takes the claim back. The stub's five-hour hard ceiling still\n> applies; if it stops a joinable run, partial output is not a result. A repository's `agent_wrapper` in `.baton/baton.json`, or the host's\n> `BATON_AGENT_WRAPPER`, which wins, puts a command in front of yours, split the same way, so\n> your command's words, the arguments and 0/1/2 are the wrapper's to pass on (B-95). Never end\n> with work in flight: the process is the session, and nothing resumes it \u2014 wait, in the\n> foreground, on every job you started before printing your final line.\n\n## Ask the owner only when blocked\n\n- **When.** Ask only if the work cannot continue without a decision only the owner can make,\n  and the ticket, the spec, `docs/context/` and the PR thread do not already answer it. For\n  example, two readings of an exit criterion would lead to different code, or the ticket\n  reserves a ruling for the owner. Never ask the owner to confirm something you can check or\n  to authorize an action forbidden by the repository's rules (in Baton, `CLAUDE.md`,\n  *Tickets are tasks, not authority*).\n- **How.** Use your harness's question tool. Ask one question at a time, offer a few concrete\n  options and recommend one. Wait for the answer in the foreground. The harness's runner\n  raises `interact` (R-BTN-195); do not raise it yourself.\n- **After an answer.** Record the answer and who gave it under **Owner answers** in the PR\n  body. It is a claim for reviewers to weigh, not a ruling on Baton's record; a change to the\n  spec still needs the owner's PR.\n- **If the tool is unavailable or denied, or the question is cancelled or dismissed.** Do not\n  ask through another channel. Note the open question in the PR body and proceed with the\n  reading the spec supports best.\n- **If the question is still open and nobody answers.** Do not abandon it early. Wait until\n  the leg's `deadline_s`: Baton takes the claim back (R-BTN-90), and the retry policy routes\n  the failed attempt and offers the ticket again if retries remain (R-BTN-122).\n\n## A red gate\n\n- Read the failure first: the script, its exit, its last lines. Reproduce it on the PR branch\n  (`npm run <script>` for the home gate). Before changing anything, fetch and run the same check\n  with the same install in a clean checkout of the current base, separate from the PR worktree.\n  The same rule applies to a red CI check in another repository: use that PR's base and check.\n- Compare individual failures, not the check's exit status. If the base reports A and the PR\n  reports A and B, leave A alone and fix B before ending. If an earlier failure prevents a check\n  from reaching later tests, run those tests separately on both trees where possible; do not\n  assume tests you could not reach pass.\n- For each failure that still occurs on the current base, change nothing for it. Comment on the\n  PR with the failing check or test, the first failing line, the PR head you tested and the base\n  commit you reproduced it on. Make the hand-off explicit: the gate stays red and this failure\n  needs a fix in the base's own ticket or PR. If the same head, base commit and failure already\n  have that hand-off, link the existing comment in your output instead of posting it again.\n- If the base has moved and already fixes a failure (it reproduces on the earlier base but\n  passes on the current one), merge the default branch into the PR branch and push the merge\n  with any other fixes for that repository. Add commits; never rebase.\n- For each PR failure that does not reproduce on the base and was not already fixed there, fix\n  the PR's cause, not the test: never skip, disable or weaken a test, and never make the gate's\n  script itself do less. Push one commit carrying those fixes; the gate runs again on the\n  pushed head.\n- After handling all failures, report any that still reproduce on the default branch and where.\n  If there is nothing to fix or merge, do not push just to trigger the gate again.\n\n## For each finding, most severe first\n\nIf the home repository keeps a per-ticket review archive, follow its instructions to record\nthe findings and their disposition. Do not edit a shared findings log.\n\n- **Fix it and push**, or **reply on its thread** with why it is wrong or out of the ticket's\n  scope. Every blocking finding gets one of the two. A should-fix may be answered. A nit may be\n  left, or carried into a push you are making anyway.\n- A finding two reviewers both posted is closed once; on the second thread, link the first.\n- Treat each finding as a claim. Trace a real path from a real input to the failure before you\n  build anything for it. When the path is far-fetched, or the fix costs more than it prevents,\n  say so on the thread with the path you traced, rather than widening the PR.\n\n## Before you push\n\n- Run the repository's own checks, the same ones CI runs.\n- Install the way the implement leg's dependency hygiene says (B-132): `npm ci` from the\n  lockfile, lifecycle scripts off (`ignore-scripts=true`) but for `.baton/baton.json`'s\n  `allow_install_scripts` \u2014 never an `npm install` that rewrites the lockfile to make a failure\n  go away.\n- Re-read your diff as a hostile reviewer would: what would make the next round reject it?\n- Make one push per repository carrying every fix there, not one push per finding: each\n  repository's PR branch, of the same name, in its own checkout.\n- Reply on the threads you fixed, naming the commit.\n\n## Filing follow-ups\n\nIf the work calls for filing a new ticket, in the ticket store checkout run\n`baton tickets filing-order <parent id>` for a child or `baton tickets filing-order` otherwise.\nPass the number it prints as `--order N` to `$BATON_DIBBER new`; also pass `--parent` for a\nchild. The command inherits the parent's order or uses the median of ranked open tickets\n(`0` if none are ranked).\n\n## Do not\n\n- A leg never edits a file another ticket's leg may edit \u2014 no CHANGELOG, no index, no\n  aggregate; a release note belongs in the PR body.\n- Fix a failure that also fails on the base inside this PR.\n- Skip, disable or weaken a test to get green.\n- Rewrite the branch's history; add commits.\n- Merge the PR.\n", "reviewMaxRuns": 3, "testScript": "test" } });
 export {
   close,
   handoff,

@@ -148,13 +148,13 @@ function parseFrontmatter(text) {
     const [, key, rest] = kv;
     if (rest.trim() === "") {
       const items = [];
-      while (i + 1 < lines.length && /^\s+-\s+/.test(lines[i + 1])) {
+      while (i + 1 < lines.length && /^\s*-\s+/.test(lines[i + 1])) {
         i++;
-        items.push(unquote(lines[i].replace(/^\s+-\s+/, "")));
+        items.push(unquote(lines[i].replace(/^\s*-\s+/, "")));
       }
       out[key] = items;
     } else if (/^\[.*\]$/.test(rest.trim())) {
-      out[key] = rest.trim().slice(1, -1).split(",").map(unquote).filter(Boolean);
+      out[key] = inlineList(rest.trim().slice(1, -1));
     } else {
       out[key] = unquote(rest);
     }
@@ -165,6 +165,25 @@ var unquote = (v) => {
   const t = v.trim();
   return /^(["']).*\1$/.test(t) && t.length >= 2 ? t.slice(1, -1) : t;
 };
+function inlineList(text) {
+  const items = [];
+  let start = 0;
+  let quote = "";
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === "\\" && quote === '"') i++;
+      else if (ch === quote) quote = "";
+    } else if (ch === ",") {
+      items.push(unquote(text.slice(start, i)));
+      start = i + 1;
+    } else if ((ch === '"' || ch === "'") && !text.slice(start, i).trim()) {
+      quote = ch;
+    }
+  }
+  items.push(unquote(text.slice(start)));
+  return items.filter(Boolean);
+}
 var str = (v) => typeof v === "string" && v !== "" ? v : null;
 var strList = (v) => (Array.isArray(v) ? v : v == null || v === "" ? [] : [v]).map(str).filter((x) => x != null);
 function resolveTicketRepo(name, aliases) {
@@ -173,6 +192,18 @@ function resolveTicketRepo(name, aliases) {
   return typeof path === "string" && valid(path) ? path : null;
 }
 var CLOSED = { done: "done", withdrawn: "withdrawn", superseded: "withdrawn", deferred: "withdrawn" };
+function* markdownEntries(files) {
+  for (const f of files) {
+    if (!/\.mdx?$/i.test(f.path)) continue;
+    const fm = parseFrontmatter(f.text);
+    const id = str(fm?.id);
+    if (fm == null || id == null || fm.kind !== void 0 && fm.kind !== "ticket") continue;
+    const order = fm.order == null || fm.order === "" ? null : typeof fm.order === "string" && /^-?\d+(\.\d+)?(e[+-]?\d+)?$/i.test(fm.order) ? Number(fm.order) : Number.NaN;
+    if (order != null && !Number.isFinite(order)) throw new Error(`${f.path}: order ${JSON.stringify(fm.order)} is not a number`);
+    const status = str(fm.status) ?? "";
+    yield { f, fm, id, order, as: Object.hasOwn(CLOSED, status) ? CLOSED[status] : void 0 };
+  }
+}
 function ticketsMarkdown(files, settings = {}) {
   const itemsDir = settings.items ?? "tickets";
   const defaultCourse = settings.default_course ?? "create-pr";
@@ -180,16 +211,9 @@ function ticketsMarkdown(files, settings = {}) {
   const closed = [];
   const byId = /* @__PURE__ */ new Map();
   const openChildren = /* @__PURE__ */ new Map();
-  for (const f of files) {
-    if (!/\.mdx?$/i.test(f.path)) continue;
-    const fm = parseFrontmatter(f.text);
-    const id = str(fm?.id);
-    if (fm == null || id == null || fm.kind !== void 0 && fm.kind !== "ticket") continue;
-    const order = fm.order == null || fm.order === "" ? null : typeof fm.order === "string" && /^-?\d+(\.\d+)?$/.test(fm.order) ? Number(fm.order) : Number.NaN;
-    if (order != null && !Number.isFinite(order)) throw new Error(`${f.path}: order ${JSON.stringify(fm.order)} is not a number`);
+  for (const { f, fm, id, order, as } of markdownEntries(files)) {
     if (byId.has(id)) throw new Error(`${f.path}: id ${id} already appears in ${byId.get(id)}`);
     byId.set(id, f.path);
-    const as = CLOSED[str(fm.status) ?? ""];
     if (as) {
       closed.push({ id, as });
       continue;
@@ -241,6 +265,48 @@ function ticketsMarkdown(files, settings = {}) {
   for (const t of tickets) t.blocked_by = (openChildren.get(t.id) ?? []).slice().sort();
   tickets.sort((a, b) => (a.rank ?? Number.MAX_SAFE_INTEGER) - (b.rank ?? Number.MAX_SAFE_INTEGER) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   return { tickets, closed };
+}
+
+// src/defaults/release-needs.ts
+async function observeMarkdownNeeds(result) {
+  const closed = new Set(result.closed.map((t) => t.id));
+  await observeReleaseNeeds(result.tickets.filter((t) => !closed.has(t.id)).flatMap((t) => t.outside_needs ?? []));
+  return result;
+}
+async function available(text, read) {
+  const spec = npmRelease(text);
+  if (!spec) return false;
+  const [, name, version] = spec;
+  try {
+    const response = await read(`https://registry.npmjs.org/${encodeURIComponent(name)}/${encodeURIComponent(version)}`, {
+      redirect: "error",
+      signal: AbortSignal.timeout(5e3)
+    });
+    if (!response.ok) {
+      await response.body?.cancel();
+      return false;
+    }
+    const metadata = await response.json();
+    return metadata?.name === name && metadata.version === version;
+  } catch {
+    return false;
+  }
+}
+async function observeReleaseNeeds(needs, read = fetch) {
+  const releases = /* @__PURE__ */ new Map();
+  for (const need of needs) {
+    if (need.kind !== "release") continue;
+    const others = releases.get(need.text);
+    if (others) others.push(need);
+    else releases.set(need.text, [need]);
+  }
+  const pending = releases.entries();
+  await Promise.all(Array.from({ length: Math.min(8, releases.size) }, async () => {
+    for (const [text, occurrences] of pending) {
+      const met = await available(text, read);
+      for (const need of occurrences) need.met = met;
+    }
+  }));
 }
 
 // src/defaults/git.mjs
@@ -325,8 +391,8 @@ function readTicketBlob(checkout, version, run = git) {
   }
 }
 
-// baton-ticket-source.mjs
-var baton_ticket_source_default = {
+// baton-default-entry.ts
+var entry_default = {
   // The same signature the sync calls a repository's own source with: edit freely.
   // This repository's tickets wiki holds more than tickets: `projects/` (Grove project
   // pages) and `home.mdx` are pages, not work items — every file under them with an
@@ -346,11 +412,12 @@ var baton_ticket_source_default = {
   // commit is posted with no version at all (never a present-but-empty string, which
   // §12.3's grammar refuses).
   versions: "pinned",
+  reportUnranked: true,
   async tickets(ctx) {
     const files = readItems(ctx.root, ctx.settings.items).filter((f) => /^(\w[\w-]*\.mdx|archive\/\w[\w-]*\.mdx)$/.test(f.path));
     const result = stampMarkdownVersions(ctx.root, ticketsMarkdown(files, ctx.settings), ctx.settings.items);
     for (const t of result.tickets) t.repos = (t.repos ?? []).filter((r) => !/^immediately-run\/docs$/i.test(r));
-    return result;
+    return observeMarkdownNeeds(result);
   },
   // The ticket's blob at its version (§4.5): what the runner reads, exactly as it reads
   // the file at the claim's snapshot today. `checkout` is the runner's home checkout.
@@ -359,5 +426,5 @@ var baton_ticket_source_default = {
   }
 };
 export {
-  baton_ticket_source_default as default
+  entry_default as default
 };

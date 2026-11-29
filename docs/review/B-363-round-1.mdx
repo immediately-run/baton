@@ -1,0 +1,16 @@
+---
+title: B-363 review round 1
+description: Findings and disposition for outside prerequisites.
+---
+
+[Round 1](https://github.com/immediately-run/baton/pull/482#pullrequestreview-6103310338)
+reviewed `1548834c` against `c05721e8`. Verdict: changes.
+
+| Finding | Disposition |
+|---|---|
+| [Migration collision](https://github.com/immediately-run/baton/pull/482#discussion_r4731789553) | Merge main, retain migration 147, and move outside needs to 151 with an upgrade regression. |
+| [Markdown list forms](https://github.com/immediately-run/baton/pull/482#discussion_r4731789558) | Preserve unindented block entries and commas in quoted inline entries; regenerate the shipped source. |
+| [No-PR handoff](https://github.com/immediately-run/baton/pull/482#discussion_r4731789563) | An interactive implement can suspend at `filed` after verifying the new declaration on the remote default branch. No PR or closing marker is required. A noninteractive run still cannot ask for an interaction. |
+| [Scheduled sync](https://github.com/immediately-run/baton/pull/482#discussion_r4731789566) | Observe releases in the shipped source read by the pinned CLI; test the sync command twice at one head. No workflow edit. |
+| [Dibber template](https://github.com/immediately-run/baton/pull/482#discussion_r4731789569) | Not changed: Dibber is outside this leg's repository scope. The owner must arrange a companion change or amend scope. |
+| [Owner-state export](https://github.com/immediately-run/baton/pull/482#discussion_r4731789571) | Export acknowledgements and restore matching ticket, index, kind and text only. |

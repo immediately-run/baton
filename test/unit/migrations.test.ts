@@ -117,6 +117,22 @@ describe('migration 0142: retire tiers (B-322)', () => {
   });
 });
 
+it('S-BTN-72: the migrator upgrades a database that already recorded migration 147', async () => {
+  const stub = env.BATON.get(env.BATON.idFromName('migrations-0151'));
+  await runInDurableObject(stub, (o: Baton, state: DurableObjectState) => {
+    const sql = state.storage.sql;
+    sql.exec('DELETE FROM _baton_migrations WHERE id > 147');
+    sql.exec('DROP TABLE person_needs_met');
+    sql.exec('ALTER TABLE tickets DROP COLUMN outside_needs');
+    expect(sql.exec('SELECT id FROM _baton_migrations WHERE id = 147').toArray()).toEqual([{ id: 147 }]);
+    o.core.migrate();
+    expect(sql.exec('SELECT id FROM _baton_migrations WHERE id >= 147 ORDER BY id').toArray()).toEqual([{ id: 147 }, { id: 151 }]);
+    expect(sql.exec("SELECT name FROM pragma_table_info('conditions') WHERE name = 'unranked_json'").toArray()).toEqual([{ name: 'unranked_json' }]);
+    expect(sql.exec("SELECT name FROM pragma_table_info('tickets') WHERE name = 'outside_needs'").toArray()).toEqual([{ name: 'outside_needs' }]);
+    expect(sql.exec('SELECT * FROM ready_ticket_source').toArray()).toEqual([]);
+  });
+});
+
 describe('migration 0076: retire reviewer settings (B-285, S-BTN-26)', () => {
   it('drops the old reviewer data without changing other instance settings', async () => {
     const stub = env.BATON.get(env.BATON.idFromName('migrations-0076'));
