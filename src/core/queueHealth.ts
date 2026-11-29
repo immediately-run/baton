@@ -99,8 +99,8 @@ export class QueueHealth {
     nonScheduling(this.store, () => {
       this.flushObservations();
       this.store.exec(`DELETE FROM queue_refusals AS r WHERE NOT EXISTS (
-        SELECT 1 FROM observed_queue q JOIN runners w ON w.id = r.runner_id JOIN credentials c ON c.id = w.credential_id
-        WHERE q.ticket_id = r.ticket_id AND q.leg = r.leg AND q.queued_since = r.queued_since AND ${claimFleetSql()} AND ${granted})`, now);
+        SELECT 1 FROM observed_queue q
+        WHERE q.ticket_id = r.ticket_id AND q.leg = r.leg AND q.queued_since = r.queued_since)`);
       this.store.exec(`DELETE FROM runner_starvation AS s WHERE NOT EXISTS (
         SELECT 1 FROM observed_queue q JOIN runners w ON w.id = s.runner_id JOIN credentials c ON c.id = w.credential_id
         WHERE q.repository_id = s.repository_id AND ${claimFleetSql()} AND ${granted})`, now);
@@ -133,8 +133,15 @@ export class QueueHealth {
           notices.push({ ...subject, codes });
         }
       };
-      collect(this.rows<Notice & Count>(`SELECT repository_id, ticket_id, leg, 'baton.unclaimable' AS type, code, count
-        FROM queue_refusals WHERE queued_since <= ?`, due));
+      // Liveness qualifies the episode for reporting, not the historical counts in its detail.
+      collect(this.rows<Notice & Count>(`WITH live_episodes AS MATERIALIZED (
+          SELECT DISTINCT q.ticket_id, q.leg, q.queued_since
+          FROM queue_refusals q JOIN runners w ON w.id = q.runner_id JOIN credentials c ON c.id = w.credential_id
+          WHERE q.queued_since <= ? AND ${claimFleetSql()} AND ${granted}
+        )
+        SELECT r.repository_id, r.ticket_id, r.leg, 'baton.unclaimable' AS type, r.code, r.count
+        FROM live_episodes q CROSS JOIN queue_refusals r
+        WHERE r.ticket_id = q.ticket_id AND r.leg = q.leg AND r.queued_since = q.queued_since`, due, now));
       collect(this.rows<Notice & Count>(`SELECT repository_id, CAST(runner_id AS TEXT) AS ref, 'baton.runner-starved' AS type, code, count
         FROM runner_starvation s WHERE EXISTS (SELECT 1 FROM runner_starvation first
           WHERE first.runner_id = s.runner_id AND first.repository_id = s.repository_id AND first.since <= ?) ORDER BY count DESC, code`, due));

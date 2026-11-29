@@ -86,6 +86,26 @@ it('requires a live asker even when a different live runner has a grant', async 
   expect(await notices()).toEqual([]);
 });
 
+it('keeps both refusal totals after one asker expires in the same queue episode', async () => {
+  await setup(new Git().add('T-1', { requires: ['agent-venue'] }));
+  const a = await register('vm-a', { capabilities: [] });
+  expect((await claimItem('vm-a', a.secret)).json.code).toBe('no-eligible-ticket');
+  expect((await claimItem('vm-a', a.secret)).json.code).toBe('no-eligible-ticket');
+  await setClock(start + minute);
+  expect((await beat('vm-a', a.secret)).status).toBe(200);
+  await setClock(start + 14 * minute);
+  const b = await register('vm-b', { capabilities: [] });
+  expect((await claimItem('vm-b', b.secret)).json.code).toBe('no-eligible-ticket');
+  const ticketNotice = async () => (await notices()).find((n) => n.type === 'baton.unclaimable');
+  await setClock(start + 15 * minute);
+  await tick();
+  const opened = await ticketNotice();
+  expect(opened).toMatchObject({ detail: { codes: [{ code: 'missing-capability', count: 3 }] } });
+  await setClock(start + 16 * minute);
+  await tick();
+  expect(await ticketNotice()).toEqual(opened);
+});
+
 it('counts a named barred-tag refusal for starvation, not ticket unclaimability', async () => {
   const git = new Git().add('T-1').place('T-1', { ...placed('filed', [], [['implement', 'ready']]), bars: { implement: ['worker:test'] } });
   await setup(git);
