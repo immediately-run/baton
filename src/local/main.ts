@@ -1,7 +1,7 @@
 // main.ts — `npm run start:local -- --db <path> --port <n>` (BATON_SPEC §3a R-BTN-55, R-BTN-57).
 // Options, never a `.dev.vars` file: `--origin` (default `http://127.0.0.1:<port>`), `--admin-keys
 // <file>` (one OpenSSH public key per line), `--access-identities <file>` (R-BTN-155),
-// `--github-webhook-secret <file>` (R-BTN-73),
+// `--github-webhook-secret <file>` (R-BTN-73), `--cursor-key <file>` (R-BTN-55),
 // and `--config <file>`, a JSON object of the
 // Runner's other variables and secrets (OIDC_ISSUER, OIDC_JWKS_URL, BATON_REPOSITORIES — the
 // repositories to register, as a JSON string —, ACCESS_*, OWNER_EMAILS, TOKEN_HASHES,
@@ -14,6 +14,7 @@ import { dirname, resolve } from 'node:path';
 import { isIP } from 'node:net';
 import { parseArgs } from 'node:util';
 import { parseAdminKeys } from '../core/auth';
+import { configuredCursorKey } from '../core/cursor';
 import { BatonError } from '../core/http';
 import type { AccessIdentities, Config } from '../core/ports';
 import { LocalHost } from './host';
@@ -103,6 +104,7 @@ export async function main(argv: string[]) {
       'github-app-key': { type: 'string' },
       'access-identities': { type: 'string' },
       'github-webhook-secret': { type: 'string' },
+      'cursor-key': { type: 'string' },
       'event-archive': { type: 'string' },
       'signing-key': { type: 'string' }, // Retired; accept old launch commands without reading the file.
       config: { type: 'string' },
@@ -140,6 +142,9 @@ export async function main(argv: string[]) {
   if (values['github-app-id']) config.BATON_GITHUB_APP_ID = values['github-app-id'];
   if (values['github-app-key']) config.BATON_GITHUB_APP_KEY = readSecret(values['github-app-key'], '--github-app-key');
   if (values['github-webhook-secret']) config.BATON_GITHUB_WEBHOOK_SECRET = readSecret(values['github-webhook-secret'], '--github-webhook-secret').trim();
+  if (values['cursor-key'] !== undefined) {
+    config.BATON_CURSOR_KEY = configuredCursorKey(readSecret(values['cursor-key'], '--cursor-key'));
+  }
   const { store } = openStore(values.db);
   const host = new LocalHost({ store, config, adminKeys: adminKeysFrom(values['admin-keys']), accessIdentities: accessIdentitiesFrom(values['access-identities']),
     archiveEvents: archive ? fileEventArchive(archive, values.db === ':memory:' ? null : resolve(values.db)) : undefined });

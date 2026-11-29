@@ -2,7 +2,7 @@ import type { BatonCore } from '../baton';
 import { bodyMatches, matchActions } from '../actions';
 import { logEvent } from '../db';
 import { BatonError, json, readJson } from '../http';
-import { authorizeAction } from '../reads/kit';
+import { authorize } from '../reads/kit';
 import { checkAccept, checkConfirm, checkResync } from '../validate';
 import { liveRepoParam, pathSegment, qualifiedTicket, ticketOf } from './kit';
 
@@ -26,15 +26,19 @@ export async function operatorRoute(core: Pick<BatonCore, 'admin' | 'store' | 'r
   if (role !== 'session' && !retryBatch && scoped !== (role === 'owner')) {
     throw new BatonError('forbidden', 'this key cannot call this action on this route');
   }
-  authorizeAction(role === 'session' ? { kind: 'session', role: 'administrator' }
-    : { kind: 'key', role: role === 'administrator' ? 'admin' : 'owner' }, action);
   const tx = <T>(f: (repo?: string) => T): T => core.store.transaction(() => {
     let id: string | undefined;
+    let accessible = true;
     if (scoped) {
       ({ id } = liveRepoParam(core.registry, pathSegment(params.repository)));
-      const adminBatch = role !== 'owner' && retryBatch;
-      if (!adminBatch && !core.admin.owns(owner, id)) throw new BatonError('forbidden', `this key does not own ${id}`);
+      accessible = (role !== 'owner' && retryBatch) || core.admin.owns(owner, id);
     }
+    const principal = role === 'session' ? { kind: 'session', role: 'administrator' } as const
+      : { kind: 'key', role: role === 'administrator' ? 'admin' : 'owner' } as const;
+    // Today's administrator sessions reach all live repositories. The handlers still
+    // resolve and validate targets that come from the body or a qualified ticket id.
+    const target = !accessible ? 'inaccessible' : scoped || role === 'session' ? 'repository' : 'instance';
+    authorize(principal, action, target);
     if (action.effect === 'destructive') checkConfirm(body);
     return f(id);
   });

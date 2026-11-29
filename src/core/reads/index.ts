@@ -31,7 +31,7 @@ import { BatonError, json, noStore } from '../http';
 import { matchActions } from '../actions';
 import { clockBucket, ifNoneMatch, stateEtag } from '../stateVersion';
 import { checkRepositoryId } from '../validate';
-import { authorizeAction, authorizeRepository, callerKey, type ReadCall, type ReadCtx, type ReadRoute } from './kit';
+import { authorize, canRead, callerKey, type ReadCall, type ReadCtx, type ReadRoute } from './kit';
 import { REPOSITORY_READS } from './repository';
 import { SHELL_READS } from './repositories';
 import { TENANT_READS } from './tenant';
@@ -100,16 +100,16 @@ export async function dispatchRead(cx: ReadCtx, req: Request, url: URL): Promise
   // One principal, then the one check (R-BTN-129): the caller against the entry, then the
   // repository the path names.
   const who = await readPrincipal(cx.core, req);
-  const caller = authorizeAction(who.principal, hit.action);
   const params = Object.fromEntries(Object.entries(hit.params).map(([k, v]) => [k, pathSegment(v)]));
   let repository: string | null = null;
   if ('repository' in params) {
     repository = checkRepositoryId(params.repository);
   }
   const principal = who.principal;
+  const target = repository === null ? 'instance' : canRead(cx, principal, repository) ? 'repository' : 'inaccessible';
+  const caller = authorize(principal, hit.action, target);
   const runner = principal.kind === 'key' && principal.role === 'runner'
     ? await reportingRunner(cx, principal.cred, who.req) : null;
-  if (repository !== null) authorizeRepository(cx, principal, repository);
   const sessionLink: SessionLinkView = (link, holder, incarnation) =>
     link !== null && (principal.kind === 'session' || (runner?.id === holder && runner.incarnation === incarnation))
       ? { session_url: link, session_link: true } : hiddenSessionLink(link, holder, incarnation);

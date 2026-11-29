@@ -2,7 +2,7 @@ import type { BatonCore } from '../baton';
 import { BatonError, json, readJson } from '../http';
 import { SESSION_COOKIE } from '../admin';
 import { matchAction } from '../actions';
-import { authorizeAction } from '../reads/kit';
+import { authorize } from '../reads/kit';
 import { checkAttestation } from '../validate';
 import { consentRoute } from '../dependencies';
 import { logEvent } from '../db';
@@ -90,7 +90,7 @@ export async function dashboardSessionRoute(core: Pick<BatonCore, 'admin'>, req:
   // R-BTN-155: revoke only the caller's session and clear its cookie with the original
   // attributes (R-BTN-16). The body names no other session.
   if (action?.id === 'ui.logout') {
-    authorizeAction({ kind: 'session', role: 'administrator' }, action);
+    authorize({ kind: 'session', role: 'administrator' }, action, 'instance');
     await readJson(req);
     await core.admin.endSession(req.headers.get('X-Baton-Session'));
     const res = json({ ok: true });

@@ -22,7 +22,7 @@ export type SessionRole = 'administrator' | 'owner';
 
 /** R-BTN-129's principals. */
 export type Principal =
-  | 'administrator' | 'owner' | 'session' | 'runner' | 'check-runner' | 'probe' | 'sync' | 'mirror'
+  | 'administrator' | 'owner' | 'member' | 'session' | 'runner' | 'check-runner' | 'probe' | 'sync' | 'mirror'
   | 'token' | 'webhook' | 'forge' | 'human' | 'public';
 
 /** R-BTN-129's scopes: `instance` (this tenant), `repository` (one the key owns or is granted
@@ -575,7 +575,7 @@ export type ActionPrincipal =
 
 /** The caller the action admits. A repository-scoped caller must also pass the target check
  *  when invoking a route; discovery uses whether any eligible target exists. */
-export function callerFor(action: Action, principal: ActionPrincipal, repositoryAllowed = true): Caller | null {
+export function callerFor(action: Action, principal: ActionPrincipal, repositoryAllowed: boolean): Caller | null {
   const caller = principal.kind === 'session' ? sessionCaller(action, principal.role)
     : keyCaller(action, principal.role === 'admin' ? 'administrator' : principal.role);
   return caller && (caller.scope !== 'repository' || repositoryAllowed) ? caller : null;

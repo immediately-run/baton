@@ -15,6 +15,14 @@ export type CursorBinding = { caller: string; action: string; query: Record<stri
 /** The instance's `CursorKey` as this module takes it: 64 lowercase hex characters. */
 export const CURSOR_KEY = /^[0-9a-f]{64}$/;
 
+export function configuredCursorKey(raw: string | undefined): string | undefined {
+  const key = raw?.trim();
+  if (key !== undefined && !CURSOR_KEY.test(key)) {
+    throw new Error('CursorKey must be 64 lowercase hex characters');
+  }
+  return key;
+}
+
 /** 100 items a page unless a read's row says otherwise (§14). */
 export const PAGE_DEFAULT = 100;
 

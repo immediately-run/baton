@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { ACTIONS, actionsFor, admitsSession, bodyMatches, checkActions, keyReadable, listsSession, matchAction, matchActions, sessionReadable, type Action } from '../../src/core/actions';
 import { SCREENS } from '../../src/core/screens';
+import { authorize } from '../../src/core/reads/kit';
 
 const SCREEN_IDS = SCREENS.map((s) => s.id);
 const byId = (id: string) => ACTIONS.find((a) => a.id === id)!;
@@ -91,6 +92,15 @@ describe('matching a request', () => {
 });
 
 describe('what a session may call', () => {
+  it('S-BTN-100: an action listing a caller still refuses an inaccessible target', () => {
+    const owner = { kind: 'key', role: 'owner' } as const;
+    const admin = { kind: 'key', role: 'admin' } as const;
+    expect(authorize(owner, byId('repo.board'), 'repository')).toMatchObject({ scope: 'repository' });
+    expect(() => authorize(owner, byId('repo.board'), 'instance')).toThrow();
+    expect(() => authorize(admin, byId('repo.board'), 'inaccessible')).toThrow(/not yours or does not exist/);
+    expect(() => authorize(owner, byId('admin.freeze'), 'repository')).toThrow(/not this caller's/);
+  });
+
   it('an administrator’s session: every entry listing its role; an owner’s: its own, never an administrator’s', () => {
     const admin = actionsFor('administrator').map((a) => a.id);
     const owner = actionsFor('owner', { ownsRepository: true }).map((a) => a.id);

@@ -9,6 +9,7 @@
 // both hosts' cores. The pure half is test/unit/cursor.test.ts.
 import { describe, it, expect, beforeEach } from 'vitest';
 import { ACTIONS } from '../../src/core/actions';
+import { mintCursor } from '../../src/core/cursor';
 import { cursorKey, cursorOf, pageOf, queryOf, type ReadCall, type ReadCtx, type ReadPrincipal } from '../../src/core/reads/kit';
 import { setClock, withCore } from '../helpers';
 import type { BatonCore } from '../../src/core/baton';
@@ -98,6 +99,27 @@ describe('S-BTN-253 the list reads’ cursor (B-205)', () => {
     expect(out.b).toBe(out.a);
     expect(out.held).toBe(out.a);
     expect(out.moved).toBe(0);
+  });
+
+  it('prefers a configured key without replacing the stored REST fallback', async () => {
+    const out = await withCore((c) => {
+      const ctx = ctxOf(c);
+      const fallback = cursorKey(ctx);
+      const binding = { caller: 'session:administrator:SHA256:alice', action: 'condition.list', query: { '': '/v1/repositories/docs/conditions' } };
+      const key = 'ab'.repeat(32);
+      const deployed = { ...ctx, config: { ...ctx.config, BATON_CURSOR_KEY: `${key}\n` } };
+      const first = callOf(alice, binding.action, binding.query['']);
+      const token = pageOf(deployed, first, [1, 2], (n) => n, 1).next_cursor!;
+      const next = callOf(alice, binding.action, `${binding.query['']}?cursor=${token}`);
+      return {
+        matches: token === mintCursor(key, binding, 1),
+        fallbackUnchanged: cursorKey(ctx) === fallback,
+        oldKeyRefuses: code(() => cursorOf(ctx, next)),
+        position: cursorOf(deployed, next),
+        malformed: code(() => cursorKey({ ...ctx, config: { ...ctx.config, BATON_CURSOR_KEY: '' } })),
+      };
+    });
+    expect(out).toEqual({ matches: true, fallbackUnchanged: true, oldKeyRefuses: 'invalid-params', position: 1, malformed: 'threw' });
   });
 
   it('a read takes only the parameters its entry names', async () => {

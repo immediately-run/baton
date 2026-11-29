@@ -1,6 +1,6 @@
 import type { BatonCore } from '../baton';
 import { matchAction } from '../actions';
-import { authorizeAction } from '../reads/kit';
+import { authorize } from '../reads/kit';
 import { BatonError, json, readJson } from '../http';
 import { checkRepositoryId } from '../validate';
 import { stateView } from '../views';
@@ -46,7 +46,7 @@ export async function adminRoute(core: AdminCore, req: Request, url: URL, princi
   // administrator drives the move through it.
   const action = matchAction(m, p)?.action;
   if (action?.id === 'admin.freeze') {
-    authorizeAction({ kind: 'key', role: 'admin' }, action);
+    authorize({ kind: 'key', role: 'admin' }, action, 'instance');
     return json(core.store.transaction(() => core.ownerState.freeze(actor)));
   }
   if (m === 'POST' && p === '/v1/admin/unfreeze') return json(core.store.transaction(() => core.ownerState.unfreeze(actor)));

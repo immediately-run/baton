@@ -240,6 +240,19 @@ describe('a local start', () => {
     }
   });
 
+  it('rejects a malformed --cursor-key before opening the database', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-cursor-fixture-'));
+    const secret = join(dir, 'cursor');
+    const db = join(dir, 'database');
+    try {
+      writeFileSync(secret, 'invalid-key-fixture\n', { mode: 0o600 });
+      await expect(main(['--db', db, '--cursor-key', secret])).rejects.toThrow(/^CursorKey must be 64 lowercase hex characters$/);
+      expect(existsSync(db)).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('accepts the retired --signing-key option at argument parsing (B-160, S-BTN-31)', async () => {
     await expect(main(['--db', ':memory:', '--signing-key', '/unused/key.jwk', '--port', '0']))
       .rejects.toThrow(/--origin is required/);
