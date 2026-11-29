@@ -92,7 +92,8 @@ export class Soak {
       this.prunedDay = day;
     }
     for (const s of samples) {
-      this.store.exec('INSERT OR IGNORE INTO soak_capacity VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      this.store.exec(`INSERT INTO soak_capacity VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT (repository_id, at, runner_id) DO NOTHING`,
         s.repository, at, s.runner_id, s.key, Math.min(at + interval, s.until), s.slots, s.idle_slots, JSON.stringify(s.refusals));
     }
   }
