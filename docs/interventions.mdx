@@ -1162,3 +1162,34 @@ Entry shape: **When** · **Host** · **Tickets** · **Why it was needed** · **R
 - **Autonomous handling:**
   - A finding that survives a round with the author agreeing it cannot be met in this ticket
     could go to the owner at once, with a drafted split as an answer. *No ticket yet.*
+
+## 2026-11-29 13:14 — B-42 wedged: its fix legs may not write the files its gate makes them write
+
+- **Host:** bering
+- **Tickets:** B-42 (PR #349)
+- **Why it was needed:**
+  - The gate went red on `5386cad2` (2026-11-26) at `check:api`. Current `main` fixes that failure, so
+    the `fix` instructions say to merge `main`.
+  - Four `fix` runs (two on 2026-11-26, one on 2026-11-27, one on 2026-11-29) pushed nothing. The
+    last three give the same reason: after the merge, `check:spec` requires S-BTN-109 and S-BTN-118 removed from
+    `spec/scenarios-pending.json` (B-42's tests now cover them) and `spec/BATON_SPEC.md`
+    regenerated. The agents read `fix.md`'s "never edits a file another ticket's leg may edit —
+    no CHANGELOG, no index, no aggregate" as forbidding both. Each handed off to "the owner or a
+    separately coordinated change". Nothing carried that to the owner.
+  - Other legs read the same rule the other way: PR #321 changes both files.
+  - The wait made it worse. The branch is now 680 commits behind `main` with 14 conflicting
+    files, mostly in `src/runner/`. Neither ledger file is among the 14.
+  - The claims end `released:cannot-finish:transient`, so each is offered again as if a retry
+    could help.
+- **Resolution:**
+  - None yet. The cause was investigated at the owner's word and logged here; unwedging B-42
+    needs the merge done, by a person or by a leg told it may write the two files.
+- **Autonomous handling:** *no ticket yet* for any of these.
+  - The `fix` and `implement` rule could except what the gate itself requires of the PR:
+    a generated file, and a list entry the PR's own tests retire.
+  - The two files could stop being shared: one file per pending scenario, and the spec index
+    checked without being committed.
+  - A second `fix` run that pushes nothing on the same head could ask the owner, instead of
+    ending `transient`.
+  - The gate could test the head merged with current `main`, so a branch is brought up to date
+    while that is cheap.

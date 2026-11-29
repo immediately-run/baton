@@ -554,3 +554,19 @@ moved ticket. What changed: bering's CLI rolled back to `d78f5339`; the fix make
 self-contained and adds a test that runs it from an otherwise empty directory. Before moving a
 runner's CLI, run one source check by hand against it (`echo '[]' | node <wrapper> describe
 <home>/.baton/tickets.mjs` from a directory holding only the wrapper).
+
+## 2026-11-29 — a rule and a gate that contradict each other wedge a ticket without a sound
+
+Evidence: [interventions, 2026-11-29 13:14](interventions.mdx); PR #349's hand-offs of
+2026-11-26 and
+[2026-11-29](https://github.com/immediately-run/baton/pull/349#issuecomment-7256392127).
+
+**Before a gate demands that a PR change a file, check that the legs' rules let a leg change it:
+`check:spec` requires a PR to retire its scenarios from a shared list and regenerate a shared
+index (B-276), while `fix.md` and `implement.md` forbid editing an index or an aggregate.** Each
+rule is sound alone. Together they leave an agent that obeys both with no move, and one that
+reads them loosely passes, so the wedge looks like one agent's fault. A hand-off comment on a PR
+reaches nobody, and `cannot-finish:transient` says "try again" about a state no retry changes.
+What changed: nothing in the code yet. A supervisor seeing a `fix` leg fail with "pushed
+nothing" should read the agent's last text in the archive, and the runs before it: the same
+reason twice is a wedge. *Status: still true.*
