@@ -4,7 +4,7 @@
 // hostile title and hold reason stay text; load-more follows the cursor. The Board's Ready
 // order is the read's, the failed rule is drawn for a ticket nobody can take, Running draws the
 // lease bar, `stalled` and the condition a leg waits on.
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { actionsFor } from '../../src/core/actions';
 import { STATE_MARKS } from '../../src/dashboard/screens/tickets/parts';
@@ -16,7 +16,14 @@ const HOSTILE = '<img src=x onerror=alert(1)>';
 const NOW = Date.now();
 const HOUR = 3_600_000;
 
+// Only Date is frozen: the rows are written relative to NOW, and a slow run must not turn "1 h" into
+// "60 min". The timers stay real, so waitFor still works.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: NOW });
+});
+
 afterEach(() => {
+  vi.useRealTimers();
   cleanup();
   resetShell();
 });
