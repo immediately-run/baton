@@ -1,0 +1,62 @@
+---
+title: "B-412 — A fix that pushes nothing twice on the same head asks the owner, and a red gate is rerun once on the same head first"
+id: B-412
+project: baton
+status: available
+updated: 2026-11-29
+repos:
+  - baton
+tags:
+  - roadmap-item
+order: 1111
+description: "B-42's and B-45's fix legs each pushed nothing again and again for a reason no retry changes, ending released:cannot-finish:transient; the second such run on one head should post a decision to the owner with the agent's reason; after the first, run-tests runs once more on that head, so a flaky red marker does not stay."
+topics:
+  - baton
+owns: {}
+prs: []
+depends_on: []
+---
+
+**Brief:** the owner, 2026-11-29 (in a Claude Code session on bering): "Stop retrying a wedge. When fix pushes nothing twice on the same head, ask me instead of ending transient." And, the same day, asked whether to add one rerun of a red gate on the same head to this ticket: "yes please do this".
+
+**Spec:** [BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8)), and `docs/standard-courses.mdx` ("`create-pr`’s test gate and its owner round"). Decisions: R-BTN-78.
+
+**Depends on:** none.
+
+**Related:** [B-231](B-231.mdx) (a fix of a red head must push), B-411; [the interventions log](../docs/interventions.mdx), 2026-11-29, 13:14 and 14:47, and 10:49–16:19 for B-136.
+
+### What is wrong today
+
+- A `fix` on a red head that pushes nothing fails, and its claim ends `released:cannot-finish:transient` (B-231). The retry policy offers the ticket again. B-42 repeated this four times.
+- The agent's hand-off is a PR comment. Nothing carries it to Needs you.
+- A red marker from a flaky test stays until something is pushed, and an agent that cannot reproduce it has nothing to push. B-364's `fix` failed this way on 2026-11-29: `npm test` passed on its PR and on the base, GitHub's CI was green, and the marker stayed red (PR #486).
+- B-231's check is off when the ticket's PRs may be in another repository, so B-136's `fix` reached `fixed` with nothing pushed and its review ran again on the same head.
+
+### What to build
+
+1. When a `fix` ends with nothing pushed on a head an earlier `fix` of this ticket already left unchanged, the ticket waits on the owner with a decision naming the head and the PR, carrying the question and answers through Baton as `review-rounds-<n>` does. Count from Baton's own record of the runs, never from a comment, a commit message or a trailer.
+2. The answers include retrying and parking. The wider set, a split among them, is not settled here.
+3. Cover the ticket whose open PR is in another repository: compare every open PR's head, the forge's reading included.
+4. A changed head, or a base that now fixes the failure, clears the count.
+5. **One rerun of a red gate.** After the first `fix` that pushes nothing on a head `run-tests` found red, `run-tests` runs once more on that head. Green goes on to `review`; red goes back to `fix`, and a second `fix` that pushes nothing is item 1's. One rerun per head, counted from Baton's record. Both results stay on the record, the failing tests of the first named, so a flaky test is visible.
+
+### Exit criteria
+
+- [ ] A scenario: one no-push `fix` behaves as today; the second on the same head posts the decision and no further `fix` is offered until it is answered or the head changes.
+- [ ] A scenario: red, a `fix` that pushes nothing, a green rerun on the same head: the ticket goes on to `review`. A second red on that head is not rerun a third time.
+- [ ] A scenario for a ticket whose only open PR is in another repository.
+- [ ] `docs/standard-courses.mdx` says so; `npm test` and `npm run typecheck` green.
+
+### Trust
+
+The head comes from the forge and the runs from Baton's record. The agent's reason is text a leg wrote: it is shown, never acted on. Only the owner's key answers.
+
+### Invariants
+
+- A red head is never reported `fixed` without a push (B-231); item 5's rerun reaches `review` by a green run, never by the `fix`.
+- A runner cannot rerun a head until it is green: one rerun per head.
+- No pusher can post or answer the decision.
+
+## Status
+
+_filed 2026-11-29. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._
