@@ -5,7 +5,7 @@ import { env, reset as resetStorage, runInDurableObject } from 'cloudflare:test'
 import { exports } from 'cloudflare:workers';
 import { durableStore, type Baton } from '../../src/cloudflare/baton';
 import type { BatonCore } from '../../src/core/baton';
-import type { Config, Store } from '../../src/core/ports';
+import type { Config, Scheduler, Store } from '../../src/core/ports';
 import type { AssertHost } from './contract';
 import { RECOMMENDED_CLIENT } from '../../src/core/http';
 
@@ -39,9 +39,29 @@ export function raw(req: Request): Promise<Response> {
   return (exports as unknown as { default: { fetch: (r: Request) => Promise<Response> } }).default.fetch(req);
 }
 
+const held = new WeakSet<BatonCore>();
+
+/** A test's fixed clock sits behind the real one, so a real alarm it arms is overdue and workerd runs
+ *  it at once: between a test's calls, inside one whose reads are counted, or while the storage is
+ *  being emptied for the next test. The core's scheduler keeps the time it was given instead, and
+ *  `tick` runs the alarm. Done when a test first reaches the core, which setting a clock does. */
+async function holdAlarm(core: BatonCore, storage: DurableObjectStorage): Promise<void> {
+  if (held.has(core)) return;
+  held.add(core);
+  let at = await storage.getAlarm();
+  await storage.deleteAlarm();
+  (core as unknown as { ports: { scheduler: Scheduler } }).ports.scheduler = {
+    get: async () => at,
+    set: async (ms) => { at = ms; },
+  };
+}
+
 /** Run `fn` with the object's core, inside the object. */
 export function withCore<T>(fn: (core: BatonCore) => T | Promise<T>): Promise<T> {
-  return runInDurableObject(stub(), (o: Baton) => fn(o.core));
+  return runInDurableObject(stub(), async (o: Baton, state) => {
+    await holdAlarm(o.core, state.storage);
+    return fn(o.core);
+  });
 }
 
 /** The host adapter without core's versioning or the trace recorder. */
@@ -54,9 +74,7 @@ export function withStore<T>(fn: (store: Store) => T): Promise<T> {
   });
 }
 
-/** One alarm tick, run directly. Not `runDurableObjectAlarm`: the fake clock sits behind the
- * real one, so every alarm the object arms is already overdue and workerd may be running it in
- * the background — when it is, nothing is scheduled and `runDurableObjectAlarm` runs nothing. */
+/** One alarm tick, run directly: the scheduler above only remembers when it was armed. */
 export function tick(): Promise<void> {
   return withCore((c) => c.alarm());
 }
