@@ -1,0 +1,12 @@
+---
+title: B-360 review round 4
+description: Finding and fix for pre-upgrade exhaustion holds across successive course renames.
+---
+
+Reviewed [Baton #473](https://github.com/immediately-run/baton/pull/473) at `732559b1`
+([review](https://github.com/immediately-run/baton/pull/473#pullrequestreview-6100140247)). The
+verdict was changes. The previous round's deferred terminal-fact finding was closed.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: a pre-upgrade exhaustion hold has no marker to carry through renames](https://github.com/immediately-run/baton/pull/473#discussion_r4728857395) | Fixed: recover the failed leg from the claim attached to the hold event when accepting a rename, preserving the original hold time. S-BTN-47 starts with the post-migration NULL marker, renumbers the ticket, renames the leg twice before the alarm, and takes the retry with an untargeted claim on both hosts. |
