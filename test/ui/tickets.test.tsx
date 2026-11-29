@@ -330,3 +330,54 @@ it.each(['board', 'tickets'])('S-BTN-22: %s restarts pagination when the selecte
   await waitFor(() => expect(rowOf('T-101')).toBeDefined());
   expect(calls.some((c) => c.path === `${selected}&cursor=queue`)).toBe(true);
 });
+
+it.each([
+  ['board', 100], ['tickets', 100], ['board', 200], ['tickets', 200],
+] as const)('S-BTN-22: %s follows a live runner reorder at boundary %i', async (page, boundary) => {
+  const board = page === 'board';
+  const base = `${LIST}${board ? '?state=ready' : ''}`;
+  const selected = `${base}${board ? '&' : '?'}offer_runner=4`;
+  const total = boundary + 1;
+  const queue = Array.from({ length: total }, (_, i) => row(`T-${i + 1}`, 'ready'));
+  const reordered = [...queue.slice(0, boundary - 1), queue[boundary], queue[boundary - 1]];
+  let swapped = false;
+  const answer = (cursor?: string) => {
+    const order = swapped ? reordered : queue;
+    // The server resumes after the cursor ticket at its current position.
+    const start = cursor ? order.findIndex((r) => r.ticket_id === cursor) + 1 : 0;
+    const tickets = order.slice(start, start + 100).map((r, i) => ({ ...r, ready_position: start + i + 1 }));
+    return { body: { tickets, next_cursor: start + 100 < total ? tickets.at(-1)!.ticket_id : undefined,
+      counts: { ready: total, total }, matched: total, offer_view: 'fleet' } };
+  };
+  serve({
+    '/v1/repositories/docs/board': { granted_capabilities: null },
+    [RUNNERS]: { runners: [{ runner_id: 4, hostname: 'host-four', session_name: 'sess-four', alive: true, kind: 'vm' }] },
+    [`${LIST}?state=running`]: { tickets: [], counts: { total }, matched: 0 },
+    [selected]: () => answer(),
+    ...Object.fromEntries([100, boundary, total].map((n) => [
+      `${selected}&cursor=docs%3AT-${n}`, () => answer(`docs:T-${n}`),
+    ])),
+  });
+  const { store } = renderApp(`/repositories/docs/${page}`);
+  await screen.findByRole('option', { name: 'host-four · sess-four' });
+  fireEvent.change(screen.getByRole('combobox', { name: 'Order for' }), { target: { value: '4' } });
+  await screen.findByText(/full offer order/);
+  if (!board) {
+    for (let shown = 100; shown <= boundary; shown += 100) {
+      await screen.findByText(`Showing ${shown} of ${total}`);
+      fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    }
+  }
+  await waitFor(() => expect(rowOf(`T-${total}`).textContent).toContain(`offer #${total}`));
+
+  swapped = true;
+  await act(() => store.refresh());
+  if (!board) {
+    await screen.findByText(`Showing ${boundary} of ${total}`);
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    await screen.findByText(`Showing ${total} of ${total}`);
+  }
+  await waitFor(() => expect(rowOf(`T-${boundary}`).textContent).toContain(`offer #${total}`));
+  expect(rowOf(`T-${total}`).textContent).toContain(`offer #${boundary}`);
+  expect(document.querySelectorAll('tr.tk-row')).toHaveLength(total);
+});

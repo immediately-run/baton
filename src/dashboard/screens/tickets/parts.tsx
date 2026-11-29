@@ -171,27 +171,42 @@ export interface Pages {
 }
 
 const withCursor = (base: string, cursor: string) => `${base}${base.includes('?') ? '&' : '?'}cursor=${encodeURIComponent(cursor)}`;
+const nextCursor = (data?: TicketsAnswer) => typeof data?.next_cursor === 'string' && data.next_cursor !== '' ? data.next_cursor : null;
 
 /** At most this many pages are followed without a click (the envelope's 5,000 tickets). */
 const AUTO_PAGES = 50;
 
 /** `base` (a `repo.tickets` path with its filters) page by page: each page's `next_cursor`
  *  names the next. With `auto` every page is followed to the end (the Board's two sections);
- *  without it `loadMore` takes one more. A changed path or offer view starts from page one. */
+ *  without it `loadMore` takes one more. A changed path or view starts from page one;
+ *  a changed cursor drops only the pages beyond that boundary. */
 export function useTicketPages(base: string, auto = false): Pages {
   const first = useRead<TicketsAnswer>(base);
   const view = first.data?.offer_view;
   const [held, setHeld] = useState<{ base: string; view: typeof view; cursors: string[] }>({ base, view, cursors: [] });
   const sameOrder = held.base === base && held.view === view;
-  const cursors = sameOrder ? held.cursors : [];
+  let cursors = sameOrder ? held.cursors : [];
   // The URL stays the same on expiry, but a cursor from the offer order cannot page the queue.
   if (!sameOrder) setHeld({ base, view, cursors });
   const later = useReads(cursors.map((c) => withCursor(base, c))) as Read<TicketsAnswer>[];
-  // Poll responses can arrive in either order; don't draw a new view through an old cursor.
-  const mismatch = later.findIndex((r) => r.data && r.data.offer_view !== view);
-  const reads = [first, ...(mismatch < 0 ? later : later.slice(0, mismatch))];
-  const last = mismatch < 0 ? reads[reads.length - 1] : undefined;
-  const next = typeof last?.data?.next_cursor === 'string' && last.data.next_cursor !== '' ? last.data.next_cursor : null;
+  const reads = [first];
+  let next = nextCursor(first.data);
+  for (const [i, page] of later.entries()) {
+    // Polls can finish out of order. Only an answered page in this view can
+    // confirm (or invalidate) the cursor for the following page.
+    if (!reads[i]?.data) break;
+    if (next !== cursors[i]) {
+      cursors = cursors.slice(0, i);
+      setHeld({ base, view, cursors });
+      break;
+    }
+    if (page.data && page.data.offer_view !== view) {
+      next = null;
+      break;
+    }
+    reads.push(page);
+    next = nextCursor(page.data);
+  }
   const loadMore = () => {
     if (next !== null && !cursors.includes(next)) setHeld({ base, view, cursors: [...cursors, next] });
   };
