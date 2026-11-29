@@ -68,7 +68,7 @@ export interface Ctx {
    *  request's transaction has committed. */
   dispatch: (kind: 'mirror' | 'sync', ticketId: string) => void;
   /** R-BTN-75: whether a claim holds a ticket moves its blocked state; each change says so. */
-  blocks: Pick<Blocks, 'held' | 'forRunner' | 'raise' | 'answer' | 'answerPosted' | 'hasDecision' | 'postedDecision' | 'unavailableReadings' | 'closeDecisions' | 'write'>;
+  blocks: Pick<Blocks, 'held' | 'forRunner' | 'raise' | 'answer' | 'answerPosted' | 'hasDecision' | 'postedDecision' | 'unavailableReadings' | 'resourceUnavailability' | 'closeDecisions' | 'write'>;
   resourceReadings?: Pick<Resources, 'stateReading'>;
   /** R-BTN-81, R-BTN-85: the ticket's history and Baton's disagreements with git. */
   history: Pick<History, 'record' | 'discrepancy'>;
@@ -137,7 +137,8 @@ interface ItemFacts {
 type QueueFact = Queued & {
   course_id: string; station: string; at_start: number; expedite: number; hold: number; retry_after: number | null;
   last_end_observation: number; unconfirmed: number; unfenced: number; blocked: number;
-  requires: string[] | null; bars: string[]; resource_needs: number;
+  requires: string[] | null; bars: string[]; resource_needs: string[]; resource_blocked: number;
+  repos: string[];
   history: [credential: string, leg: string][] | string;
 };
 
@@ -1079,13 +1080,35 @@ export class Claims {
     return null;
   }
 
+  /** The floor gate for projected queue facts. Only floored repositories can stop a ticket;
+   * resolve its posted paths against those repositories, with SQLite NOCASE's ASCII folding. */
+  private queueFloorCheck(w: RunnerFacts): (q: QueueFact) => boolean {
+    const floored = this.rows<{ id: string; path: string; retired_at: number | null }>(`SELECT r.id, lower(r.github) AS path, r.retired_at
+      FROM repositories r WHERE r.id IN (SELECT repository_id FROM policy_floors)`);
+    if (!floored.length) return () => false;
+    const homes = new Set(floored.map((r) => r.id));
+    const paths = new Map(floored.filter((r) => r.retired_at === null).map((r) => [r.path, r.id]));
+    const broken = new Map<string, boolean>();
+    const checker = new Map<string, boolean>();
+    const policies = this.c.policies;
+    const isBroken = (repo: string) => this.memo(broken, repo, () => policies.brokenUnderFloors(repo).length > 0);
+    return (q) => {
+      const home = q.repository_id;
+      const reached = q.repos.map((p) => paths.get(p.replace(/[A-Z]/g, (c) => c.toLowerCase())));
+      if (!homes.has(home) && !reached.some((r) => r !== undefined)) return false;
+      if (this.memo(checker, home, () => policies.isProtectionChecker(w.credential_id, home))) return false;
+      return (homes.has(home) && isBroken(home)) || reached.some((r) => r !== undefined && isBroken(r));
+    };
+  }
+
   /** Sample the entire in-scope queue before inserting the holder. The matcher may stop at
    * its first passing prefix; the narrow projection avoids reloading every ticket and its
    * children just to learn which gate it reached. The alarm only aggregates these verdicts. */
   private successfulClaimEvidence(w: RunnerFacts, taken: string, now: number, only?: readonly string[]): Diagnosis[] {
     return this.cached(() => {
       const unsigned = this.unsignedControlBlocked();
-      const floors = this.rows('SELECT 1 FROM policy_floors LIMIT 1').length > 0;
+      const floorBroken = this.queueFloorCheck(w);
+      let resourceUnavailable: ReturnType<Blocks['resourceUnavailability']> | undefined;
       const pages = this.rows<{ payload: string }>(`SELECT q.payload FROM repositories p
         CROSS JOIN queue_observation_pages q ON q.repository_id = p.id
         WHERE p.cutover_at IS NOT NULL AND p.retired_at IS NULL
@@ -1120,9 +1143,10 @@ export class Claims {
             get seats() { return core.seatFacts(item, leg, null); },
           });
           if (!verdict.ok) return verdict.code;
-          if (q.resource_needs && this.resourceAdvice(w.id, ticket_id, leg).length) return 'resource';
+          if (q.resource_needs.length && (q.resource_blocked || q.resource_needs.some((resource) =>
+            (resourceUnavailable ??= this.c.blocks.resourceUnavailability())(repository_id, resource)))) return 'resource';
           if (!q.expedite && q.at_start && this.isIntakeClosed(item, q.station)) return 'intake';
-          if (floors && !this.canOffer(ticket_id, w)) return 'floor-broken';
+          if (floorBroken(q)) return 'floor-broken';
           return null;
         })();
         diagnoses.push({ repository_id, ticket_id, leg, queued_since, code });

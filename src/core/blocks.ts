@@ -802,6 +802,24 @@ export class Blocks {
     return [...info.instances].filter(([, repos]) => repos.includes(repo)).map(([name]) => name);
   }
 
+  /** Claim-time resource advice, shared by all legs needing the same resource in a repository. */
+  resourceUnavailability(): (repo: string, resource: string) => boolean {
+    const info = this.resources();
+    const states = this.states();
+    const checked = new Map<string, boolean>();
+    return (repo, resource) => {
+      const key = `${repo}\0${resource}`;
+      let unavailable = checked.get(key);
+      if (unavailable === undefined) {
+        const r = info.get(resource);
+        const instances = r ? this.usable(repo, resource, r) : [];
+        unavailable = instances.length > 0 && instances.every((i) => states.get(i) === 'unavailable');
+        checked.set(key, unavailable);
+      }
+      return unavailable;
+    };
+  }
+
   unavailableReadings(repo: string, resources: string[], read: (instance: string) => { available: number; source: string; until: number | null } | undefined) {
     const info = this.resources();
     return resources.flatMap((resource) => {

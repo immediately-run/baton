@@ -3,11 +3,11 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { schedulingVersion } from '../../src/core/stateVersion';
 import roadmap from '../fixtures/courses/roadmap-pr/course.json';
 import {
-  Git, HOST, adminSession, beat, call, captureDispatches, claimItem, course, cutover, endClaim, register, rows, runnerCall, sessionCall,
+  Git, HOST, adminSession, beat, call, captureDispatches, claimItem, course, cutover, endClaim, placed, register, rows, runnerCall, sessionCall,
   setAdminKeys, setClock, tick, ticket, webhookCall, withCore, clearTicketRequirements, setTicketRankIn, seedClaim, seedMessage,
   seedTicketOverride, seedTicketOverrideIn, setCourseLegCapabilities, setCredentialAllowedCapabilities, putRunnerGrant,
   setCoursePersonLegs, setCredentialCreatedBy, revokeRunnerGrants, removeRunnerCapability, revokeCredentialIn, seedHistoricalChainRuns,
-  seedCapabilityCapacity,
+  seedCapabilityCapacity, seedInstanceState, seedPolicyFloor, seedResource, seedTicketBlock,
 } from '../helpers';
 import { makeKey } from '../lib/sshKeys';
 
@@ -32,6 +32,8 @@ async function measure<T>(fn: () => Promise<T>) {
   } finally { restore(); }
 }
 const version = () => withCore((c) => schedulingVersion(c.store));
+const observedCode = (ticketId: string) => rows(`SELECT d.value->>'code' AS code FROM queue_claim_observations o,
+  json_each(o.payload_json, '$.diagnoses') d WHERE d.value->>'ticket_id' = ?`, ticketId);
 const sameProjection = async () => {
   expect(await rows('SELECT * FROM ready_ticket_source EXCEPT SELECT * FROM ready_tickets')).toEqual([]);
   expect(await rows('SELECT * FROM ready_tickets EXCEPT SELECT * FROM ready_ticket_source')).toEqual([]);
@@ -245,11 +247,52 @@ describe('S-BTN-243 bounded reads without changing matching', { timeout: 120_000
     if (HOST === 'cloudflare') expect(claim.read, 'seat-limited claim rows_read').toBeLessThanOrEqual(300);
 
     // The later leg passed at claim time, before T-1 took the last free seat.
-    expect(await rows(`SELECT d.value->>'code' AS code FROM queue_claim_observations o,
-      json_each(o.payload_json, '$.diagnoses') d WHERE d.value->>'ticket_id' = 'docs:T-180'`)).toEqual([{ code: null }]);
+    expect(await observedCode('docs:T-180')).toEqual([{ code: null }]);
     const other = await register('test');
     expect(await claimItem('test', other.secret, { ticket_id: 'docs:T-180' }))
       .toMatchObject({ json: { code: 'capacity-full', capability: 'authentication' } });
+  });
+
+  it('samples a resource-dependent queue within the cold claim read budget', async () => {
+    const now = Date.now() + 3_600_000;
+    await setClock(now);
+    const { git, idle } = await busyBoard();
+    for (const name of ['llm:any', 'llm:limited']) await seedResource({ name, scope: 'service', detail_schema: '{}' });
+    for (let i = 1; i <= 180; i++) {
+      git.add(`T-${i}`, { rank: i }, placed('filed', [], [['implement', 'ready']], {
+        next: [{ leg: 'implement', state: 'ready', needs: [i === 180 ? 'llm:limited' : 'llm:any'] }],
+      }));
+    }
+    expect((await git.post()).status).toBe(200);
+    // Both sources of advice count: a stored fleet block, and current instance state
+    // even when the fleet has not written a block for that leg.
+    await seedTicketBlock({ repository_id: 'docs', ticket_id: 'docs:T-178', leg: 'implement', kind: 'resource', ref: 'llm:any', since: now });
+    await seedInstanceState({ instance: 'llm:limited', state: 'unavailable', changed_at: now });
+    const claim = await measure(() => claimItem('vm-a', idle.secret));
+    expect(claim.value).toMatchObject({ status: 200, json: { ticket_id: 'docs:T-1' } });
+    if (HOST === 'cloudflare') expect(claim.read, 'resource-dependent claim rows_read').toBeLessThanOrEqual(300);
+    expect(await observedCode('docs:T-178')).toEqual([{ code: 'resource' }]);
+    expect(await observedCode('docs:T-179')).toEqual([{ code: null }]);
+    expect(await observedCode('docs:T-180')).toEqual([{ code: 'resource' }]);
+  });
+
+  it.each([false, true])('samples a floored tenant within budget (ticket reaches the floor: %s)', async (reachesFloor) => {
+    const now = Date.now() + 3_600_000;
+    await setClock(now);
+    const { git, idle } = await busyBoard();
+    for (let i = 1; i <= 180; i++) git.add(`T-${i}`, { rank: i });
+    expect((await git.post()).status).toBe(200);
+    if (reachesFloor) {
+      for (let i = 2; i <= 180; i++) git.add(`T-${i}`, { rank: i, repos: ['immediately-run/BATON'] });
+      expect((await git.post()).status).toBe(200);
+    }
+    // An existing floor whose guarantee is no longer held. No alarm or policy write runs
+    // between setting up this state and sampling the queue.
+    await seedPolicyFloor({ repository_id: 'baton', name: 'floor', guarantees: '["human-gates-hardware"]', remove_by: 'human', added_by: 'test', added_at: now });
+    const claim = await measure(() => claimItem('vm-a', idle.secret));
+    expect(claim.value).toMatchObject({ status: 200, json: { ticket_id: 'docs:T-1' } });
+    if (HOST === 'cloudflare') expect(claim.read, 'floored tenant claim rows_read').toBeLessThanOrEqual(300);
+    expect(await observedCode('docs:T-180')).toEqual([{ code: reachesFloor ? 'floor-broken' : null }]);
   });
 
   it('S-BTN-243: the saturated expedite lane keeps the two runs in default rank order', async () => {
