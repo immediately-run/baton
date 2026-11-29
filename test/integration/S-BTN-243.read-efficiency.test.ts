@@ -276,7 +276,7 @@ describe('S-BTN-243 bounded reads without changing matching', { timeout: 120_000
     expect(await observedCode('docs:T-180')).toEqual([{ code: 'resource' }]);
   });
 
-  it('samples only needed resource inventory within the cold claim read budget', async () => {
+  it.each(['llm:other', 'llm:limited'])('samples only the repository’s own inventory within the cold claim read budget (40 foreign accounts serving %s)', async (foreign) => {
     const now = Date.now() + 3_600_000;
     await setClock(now);
     const { git, idle } = await busyBoard();
@@ -288,7 +288,7 @@ describe('S-BTN-243 bounded reads without changing matching', { timeout: 120_000
       await seedInstanceServes({ instance: name, resource });
       if (state) await seedInstanceState({ instance: name, state, changed_at: now });
     };
-    for (let i = 0; i < 40; i++) await account(`other-${i}`, 'baton', 'llm:other', 'available');
+    for (let i = 0; i < 40; i++) await account(`other-${i}`, 'baton', foreign, 'available');
     await account('down', 'docs', 'llm:limited');
     await account('foreign', 'baton', 'llm:limited', 'available');
     await seedInstanceServes({ instance: 'down', resource: 'llm:shared' });

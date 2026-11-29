@@ -63,6 +63,7 @@ import queueHealth from './0151_queue_health.sql';
 import queueObservationFacts from './0152_queue_observation_facts.sql';
 import queueChainFacts from './0153_queue_chain_facts.sql';
 import queueOfferFacts from './0154_queue_offer_facts.sql';
+import usableInstances from './0155_usable_instances.sql';
 import eventLookups from './0049_event_lookups.sql';
 import alarmIndexes from './0052_alarm_indexes.sql';
 import retention from './0053_retention.sql';
@@ -279,4 +280,5 @@ export const MIGRATIONS: Migration[] = [
   { id: 152, sql: queueObservationFacts },
   { id: 153, sql: queueChainFacts },
   { id: 154, sql: queueOfferFacts },
+  { id: 155, sql: usableInstances },
 ];

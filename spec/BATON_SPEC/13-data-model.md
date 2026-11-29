@@ -183,6 +183,7 @@ Timers are not built: `ticket_timers` is in
 | `capability_capacity` | `capability` | `capacity`, `set_by`, `set_at` | The tenant's capacities (R-BTN-178) |
 | `claim_seats` | `(claim_id, capability)` | — | The seats a claim holds for the leg it started (R-BTN-178) |
 | `instance_serves` | `(instance, resource)` | — | What each instance serves, many to many (R-BTN-76) |
+| `usable_instances` | `(resource, repository_id, instance)` | — | The account instances each repository may use, by resource. Derived from `resource_instances` and `instance_serves` by triggers (R-BTN-76) |
 | `instance_readings` | `(instance, source, kind)`; `source` is `admin`, `runner:<id>` or `probe:<fp>` | `kind` (`state`\|`measure`), `available` (set exactly for `state`), `until`, `observed_at`, `lapses_at`, `detail`, `posted_by`, `writer` | Every instrument's latest reading, an administrator's among them (R-BTN-101, R-BTN-151, R-BTN-181) |
 | `instance_states` | `instance` | `state` (`available`\|`unavailable`\|`unknown`), `until`, `changed_at` | Last evaluated state (R-BTN-76) |
 | `resource_fleet` | `(repository_id, resource)` | `usable_instances`, `open_instances` (not `unavailable`), `live_runner` (0/1) | The counts R-BTN-76's block reads |

@@ -803,16 +803,14 @@ export class Blocks {
   }
 
   /** R-BTN-76: no usable instances means no advice; a missing state counts as unknown.
-   * Start at the needed resource and only look up states after checking repository access. */
+   * Reads only the accounts this repository may use for this resource (`usable_instances`). */
   resourceUnavailable(repo: string, resource: string): boolean {
     return this.named(`WITH usable(instance) AS (
       SELECT name FROM external_resources WHERE name = :resource AND scope = 'service'
       UNION ALL
-      SELECT s.instance FROM external_resources e
-      CROSS JOIN instance_serves s ON s.resource = e.name
-      CROSS JOIN resource_instances i ON i.name = s.instance
+      SELECT u.instance FROM external_resources e
+      CROSS JOIN usable_instances u ON u.resource = e.name AND u.repository_id = :repo
       WHERE e.name = :resource AND e.scope = 'account'
-        AND EXISTS (SELECT 1 FROM json_each(i.repositories) WHERE value = :repo)
     )
     SELECT COUNT(*) FROM usable u LEFT JOIN instance_states t ON t.instance = u.instance
     HAVING COUNT(*) > 0 AND COUNT(*) FILTER (WHERE t.state = 'unavailable') = COUNT(*)`, { repo, resource }).length > 0;
