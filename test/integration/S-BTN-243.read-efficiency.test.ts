@@ -289,7 +289,7 @@ describe('S-BTN-243 bounded reads without changing matching', { timeout: 120_000
       if (state) await seedInstanceState({ instance: name, state, changed_at: now });
     };
     for (let i = 0; i < 40; i++) await account(`other-${i}`, 'baton', 'llm:other', 'available');
-    await account('down', 'docs', 'llm:limited', 'unavailable');
+    await account('down', 'docs', 'llm:limited');
     await account('foreign', 'baton', 'llm:limited', 'available');
     await seedInstanceServes({ instance: 'down', resource: 'llm:shared' });
     await account('unknown', 'docs', 'llm:shared');
@@ -301,7 +301,7 @@ describe('S-BTN-243 bounded reads without changing matching', { timeout: 120_000
     }
     expect((await git.post()).status).toBe(200);
     // Isolate the instance-state advice from the stored fleet advice.
-    await rows("DELETE FROM ticket_blocks WHERE ticket_id = 'docs:T-180' AND kind = 'resource'");
+    await seedInstanceState({ instance: 'down', state: 'unavailable', changed_at: now });
 
     const claim = await measure(() => claimItem('vm-a', idle.secret));
     expect(claim.value).toMatchObject({ status: 200, json: { ticket_id: 'docs:T-1' } });
