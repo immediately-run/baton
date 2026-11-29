@@ -1193,3 +1193,38 @@ Entry shape: **When** · **Host** · **Tickets** · **Why it was needed** · **R
     ending `transient`.
   - The gate could test the head merged with current `main`, so a branch is brought up to date
     while that is cheap.
+
+## 2026-11-29 14:47 — B-45 stopped at the generated spec index, as B-42 did
+
+- **Host:** bering
+- **Tickets:** B-45 (PR #350)
+- **Why it was needed:**
+  - Its `fix` merged `main` cleanly (`76dbc155`, 13:25), then stopped at a stale
+    `spec/BATON_SPEC.md`, "which this leg cannot edit". The gate came back red and the next
+    `fix` pushed nothing for the same reason; the claim ended
+    `released:cannot-finish:transient` (B-231).
+  - The same rule as B-42's entry (2026-11-29 13:14), here with no merge conflict in the way.
+- **Resolution:** none yet; waits for the owner's word on the rule change.
+- **Autonomous handling:** as B-42's entry. *No ticket yet.*
+
+## 2026-11-29 10:49–16:19 — B-136 reviewed again and again on a head nobody can move
+
+- **Host:** bering
+- **Tickets:** B-136 (Fieldhouse #50; Baton #331, merged 2026-11-24)
+- **Why it was needed:**
+  - The `fix` agent says the open findings all concern Baton #331, already merged, and that the
+    routing is the owner's: a replacement Baton PR or follow-up tickets. "The harness could not
+    collect an owner answer."
+  - Two claims on 2026-11-29 each ran `fix`, `run-tests` and `review` rounds. Fieldhouse #50's head
+    stayed at `545a0fe0` (2026-11-27) and its verdicts reached 20, every one seen today `changes`.
+  - The likely reason the owner is never asked: `timelineOf` (`src/defaults/course-pr.ts`)
+    counts verdicts with no content push between them as one round, so a ticket whose `fix`
+    pushes nothing never spends its rounds. B-361 shows a milder case: by that rule its 8
+    verdicts made 7 rounds, and it was offered `fix` again instead of `adjudicate`.
+  - The supervisor reported both tickets as waiting at `adjudicate`, read from
+    `suspended:reviewed` alone. That was wrong for both.
+- **Resolution:** none yet; waits for the owner's ruling on B-136.
+- **Autonomous handling:** *no ticket yet* for any of these.
+  - Count a review round when its review ran, or ask the owner when a `fix` after `changes`
+    pushes nothing.
+  - Guard B-231 for a ticket whose open PR is in another repository.
