@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { test } from 'vitest';
 import { checkDispatch } from './check-actions.mjs';
 
 test('checks registered handlers and entries in both directions', () => {
