@@ -476,7 +476,7 @@ export class RunnerApi {
       const cap = claim.api_lease_cap_at;
       if (cap == null) return true;
       if (cap <= now) return false; // Re-enabling access must not resurrect an expired lease.
-      this.exec('UPDATE claims SET api_lease_cap_at = NULL WHERE id = ?', claim.id);
+      this.exec('UPDATE claims SET api_lease_cap_at = NULL, fence_deadline = NULL WHERE id = ?', claim.id);
       return true;
     });
     const mine = new Map(claims.map((c) => [c.id, c]));

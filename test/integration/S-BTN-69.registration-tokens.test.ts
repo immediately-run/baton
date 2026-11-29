@@ -127,7 +127,7 @@ describe('S-BTN-69 registration and API keys', () => {
     }
   });
 
-  it.each(['fence acknowledgment', 'fence expiry', 'lease expiry', 'late re-enable', 'early re-enable'])('scopes %s to API-key policy', async (scenario) => {
+  it.each(['fence acknowledgment', 'fence expiry', 'fence after disable', 'lease expiry', 'late re-enable', 'early re-enable'])('scopes %s to API-key policy', async (scenario) => {
     // Keep the host alarm out of the interval between advancing the fake clock and calling tick.
     await withCore((c) => (c as unknown as { ports: { scheduler: { set(at: number): Promise<void> } } })
       .ports.scheduler.set(Math.max(Date.now(), T0) + 3_600_000));
@@ -152,10 +152,14 @@ describe('S-BTN-69 registration and API keys', () => {
     if (fenced) {
       // A fence on a formerly recovered claim still uses the heartbeat deadline.
       await stampClaimRecovery(claim_id, T0 + 1);
-      await withCore((c) => c.claims.forceReap('admin:test', claim_id, { confirm: true }));
+      if (scenario !== 'fence after disable') await withCore((c) => c.claims.forceReap('admin:test', claim_id, { confirm: true }));
     }
     const allowKeys = (allow: boolean) => apiKeyCall(owner.key, '/v1/owner/docs/settings', { api_keys: allow }, 'PUT');
     expect((await allowKeys(false)).status).toBe(200);
+    if (scenario === 'fence after disable') {
+      const result = await withCore((c) => c.claims.forceReap('admin:test', claim_id, { confirm: true }));
+      expect(result.fence_pending).toBe(true);
+    }
     await setClock(T0 + 899_999);
     const ack = { ...beat, courses: [{ repository: 'other', course: 'roadmap-pr', version: 3 }],
       fenced: fenced ? [{ claim_id, terminated: true }] : [] };
@@ -170,7 +174,8 @@ describe('S-BTN-69 registration and API keys', () => {
       expect(view.claim).toMatchObject({ id: claim_id });
       expect(view.claim).not.toHaveProperty('api_lease_cap_at');
       expect(view.claims).toEqual([view.claim]);
-      expect(await withCore((c) => c.store.exec('SELECT api_lease_cap_at FROM claims WHERE id = ?', claim_id).toArray()[0].api_lease_cap_at)).toBeNull();
+      expect(await withCore((c) => c.store.exec('SELECT api_lease_cap_at, fence_deadline FROM claims WHERE id = ?', claim_id).one()))
+        .toMatchObject({ api_lease_cap_at: null, fence_deadline: null });
       return;
     }
     if (scenario === 'late re-enable') {
@@ -202,7 +207,7 @@ describe('S-BTN-69 registration and API keys', () => {
     expect(await claimRow(claim_id)).toMatchObject({ status: 'reaped', fence_pending: 0 });
   });
 
-  it('preserves an active API runner claim already in recovery grace when access is disabled', async () => {
+  it.each(['wait for expiry', 'force-reap'])('disables API keys during recovery grace: %s', async (action) => {
     const start = Date.now() + 3_600_000; // Drive recovery and reaping with explicit ticks.
     const recovery = start + 3_600_000;
     await setClock(start);
@@ -229,6 +234,12 @@ describe('S-BTN-69 registration and API keys', () => {
     const lease = () => withCore((c) => c.store.exec('SELECT status, lease_recovered_at, api_lease_cap_at FROM claims WHERE id = ?', claim_id).one());
     expect(await lease()).toMatchObject({ status: 'active', lease_recovered_at: recovery });
     expect((await apiKeyCall(owner.key, '/v1/owner/docs/settings', { api_keys: false }, 'PUT')).status).toBe(200);
+    if (action === 'force-reap') {
+      const result = await withCore((c) => c.claims.forceReap('admin:test', claim_id, { confirm: true }));
+      expect(result.fence_pending).toBe(false);
+      expect(await claimRow(claim_id)).toMatchObject({ status: 'reaped', fence_pending: 0 });
+      return;
+    }
     const expiry = recovery + 900_000;
     await setClock(expiry - 1);
     await tick();

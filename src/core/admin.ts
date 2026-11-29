@@ -1183,9 +1183,11 @@ export class Admin {
         }
       }
       if (b.api_keys === false) {
-        // Freeze the effective active lease, but don't give an existing fence recovery grace.
+        // Freeze active recovery grace separately from the last authorized heartbeat. If
+        // the active claim is later reaped, only the latter can keep a fence pending.
         this.exec(`UPDATE claims AS c SET api_lease_cap_at = CASE WHEN c.status = 'active'
-            THEN ${CLAIM_LEASE_END_SQL} ELSE w.last_seen_at + w.lease_timeout_ms END
+            THEN ${CLAIM_LEASE_END_SQL} ELSE w.last_seen_at + w.lease_timeout_ms END,
+          fence_deadline = CASE WHEN c.status = 'active' THEN w.last_seen_at + w.lease_timeout_ms ELSE c.fence_deadline END
           FROM runners w WHERE w.id = c.runner_id AND w.credential_id GLOB 'bak_*'
           AND substr(c.ticket_id, 1, length(?) + 1) = ? || ':' AND c.api_lease_cap_at IS NULL
           AND (c.status = 'active' OR (c.status = 'reaped' AND c.fence_pending = 1))`, repository, repository);

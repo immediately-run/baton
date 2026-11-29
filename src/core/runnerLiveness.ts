@@ -20,6 +20,11 @@ export function isClaimLeaseLive(runner: ClaimRunner, now: number): boolean {
   return runner.kind !== 'legacy' && now < claimLeaseEndsAt(runner);
 }
 
+/** R-BTN-19: recovery gives an active claim time to reconnect, not authority to fence. */
+export function isClaimFenceLive(runner: Lease & { kind: string }, frozenHeartbeatDeadline: number | null, now: number): boolean {
+  return runner.kind !== 'legacy' && now < (frozenHeartbeatDeadline ?? leaseEndsAt(runner));
+}
+
 export function claimLeaseEndsAt(claim: ClaimRunner): number {
   return claim.api_lease_cap_at ?? leaseEndsAt(claim);
 }
