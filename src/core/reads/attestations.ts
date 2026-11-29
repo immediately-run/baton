@@ -25,6 +25,7 @@ function writerOf(by: string): { credential: string | null; class: string } {
 export const ATTESTATION_READS: ReadRoute[] = [
   {
     action: 'attestation.list',
+    signedCursor: true,
     run(cx, call) {
       const q = queryOf(call);
       const repository = call.repository!;

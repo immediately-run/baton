@@ -1,0 +1,17 @@
+---
+title: B-25 review round 6
+description: Disposition of the unsigned pagination regression and carried findings.
+---
+
+[Forge review](https://github.com/immediately-run/baton/pull/382#pullrequestreview-6102641977) on `c1890f4cd3347b140c39a81fb921854391b761ca`. Verdict: **changes**.
+
+- [Unsigned pagination](https://github.com/immediately-run/baton/pull/382#discussion_r4731165988): a numeric `condition.list` cursor went through the signed cursor ETag path because its input included a field named `cursor`. The read handlers that sign or verify cursors now opt in explicitly; `course.show` opts in only for its paginated view. S-BTN-253 checks that rotation leaves an unsigned condition page's ETag valid and that malformed key configuration does not stop that read. The signed-ticket rotation case still checks that rotation returns a fresh cursor.
+
+Carried findings:
+
+- [Registry and surface parity](https://github.com/immediately-run/baton/pull/382#discussion_r4663310000): open. The existing checker covers the registered subset, not full REST and CLI dispatch, output schemas or target-aware authorization across surfaces. G-BTN-120 is not verified.
+- [MCP](https://github.com/immediately-run/baton/pull/382#discussion_r4663310006): open. CursorKey is wired on both hosts, but neither the transport nor delegated keys and tool dispatch are built. S-BTN-101 through S-BTN-103 are not verified.
+- [Condition resolution](https://github.com/immediately-run/baton/pull/382#discussion_r4663310014): the one-step condition-ID route depends on B-56's restart operation. The ticket assigns registration to whichever lands second; retry-batch and legacy decision answers are not that operation.
+- [Cancellation](https://github.com/immediately-run/baton/pull/382#discussion_r4663310021): confirmed cancellation requires B-65's supersession and cancel leg, and B-64's withdrawal delivery. Registering the discriminator against the hold or expedite handler would report success without cancelling anything.
+
+The PR is not merge-ready.

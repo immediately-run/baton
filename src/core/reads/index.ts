@@ -75,8 +75,8 @@ export function etagOf(cx: ReadCtx, call: ReadCall, route: ReadRoute, runner: Re
   query.sort();
   const caller = callerKey(call.principal) + (runner === null ? '' : `:runner:${runner.id}:${runner.incarnation}`);
   const projection = call.showInteractionLinks ? 'interaction-links' : 'redacted';
-  // A page can carry a signed cursor even when no cursor appeared in the request.
-  const generation = Object.hasOwn(call.action.input.properties, 'cursor')
+  const signedCursor = typeof route.signedCursor === 'function' ? route.signedCursor(call) : route.signedCursor;
+  const generation = signedCursor
     ? `\n${cursorKeyGeneration(cx.config.BATON_CURSOR_KEY)}` : '';
   return stateEtag(cx.store, caller, `${call.action.id}\n${call.url.pathname}\n${query}\n${projection}${generation}`, route.clock ? clockBucket(cx.now()) : null, !route.quiet);
 }

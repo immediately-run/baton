@@ -61,6 +61,9 @@ export type ReadRoute = {
   /** False — or a predicate answering false for this call — where the answer must not be
    *  conditional (a read that does a check of its own after authorization). */
   etag?: false | ((call: ReadCall) => boolean);
+  /** Set for reads using cursorOf/pageOf so ETags track signing key rotation, even on the
+   *  first page. A predicate can exclude unpaged variants of the same read. */
+  signedCursor?: true | ((call: ReadCall) => boolean);
   /** The read. Runs after the principal is resolved, the caller authorized and — where the
    *  request named a matching `If-None-Match` — not at all. Returns the JSON body, or a
    *  `Response` when it builds its own. */

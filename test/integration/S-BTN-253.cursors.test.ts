@@ -168,4 +168,31 @@ describe('S-BTN-253 the list reads’ cursor (B-205)', () => {
       await setKey(undefined);
     }
   });
+
+  it('revalidates unsigned condition pages independently of CursorKey', async () => {
+    const { cookie } = await fleet(T0);
+    const path = '/v1/repositories/docs/conditions?cursor=0';
+    const setKey = (key: string | undefined) => withCore((core) => { core.config.BATON_CURSOR_KEY = key; });
+    await setKey('ab'.repeat(32));
+    try {
+      const first = await sessionCall(cookie, path);
+      expect(first.status).toBe(200);
+      const body = await first.json();
+      const etag = first.headers.get('ETag')!;
+      expect(etag).toBeTruthy();
+      const revalidate = () => sessionCall(cookie, path, { headers: { 'If-None-Match': etag } });
+      expect((await revalidate()).status).toBe(304);
+
+      await setKey('cd'.repeat(32));
+      expect((await revalidate()).status).toBe(304);
+
+      await setKey('malformed');
+      const fresh = await sessionCall(cookie, path);
+      expect(fresh.status).toBe(200);
+      expect(fresh.headers.get('ETag')).toBe(etag);
+      expect(await fresh.json()).toEqual(body);
+    } finally {
+      await setKey(undefined);
+    }
+  });
 });
