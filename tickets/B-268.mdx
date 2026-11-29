@@ -15,6 +15,7 @@ topics:
 owns: {}
 prs: []
 depends_on: []
+order: 144
 ---
 
 **Brief:** R-BTN-184 says "A done ticket's move to the archive, setting `status: done`, is a templated change the merge runner makes", and does not say where: inside the merge commit, or as a commit of its own. immediately-run/fieldhouse `spec/FIELDHOUSE_SPEC.md` §6 (the forge gate, fieldhouse#37)'s landing gate requires a merge commit's tree to be the clean merge and nothing more, and accepts a separate single-parent commit that changes ticket paths only — so it must be the second. The owner, 2026-11-19: "file these and push to main".
@@ -49,3 +50,5 @@ No new input: the change is the CLI's own template, written by the trusted runne
 _filed 2026-11-19._
 
 _(2026-11-20: the spec simplification of 2026-11-19 (baton#299; `spec/BATON_SPEC_HISTORY.md`, that date) moved the unbuilt parts of the design this ticket builds out of the section files, with their rule ids, to proposal pages: the sentence item 1 amends ("a templated change the merge runner makes") is in part 9 of [the security proposal](../spec/proposals/security.md), the merge leg's end in part 8 and the `out-of-course` finding in part 12: until B-140 builds them, the amendment of item 1 is made on that page. Each rule keeps its id and a line in its section, which links the page. The pull request that builds this ticket moves the rules it builds back into the section files, and the scenarios and gates it makes pass back into [the verification section](../spec/BATON_SPEC/15-verification.md#sec-15), in the same change. The plan above is unchanged.)_
+
+_(2026-11-29: ranked 144 in [Baton 0.1](../docs/plans/baton-0-1.mdx), phase C, by D9's default (the owner, 2026-11-29): Baton's half of Fieldhouse's forge gate, before the release soak, which runs on stage-2 hosts.)_
