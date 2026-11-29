@@ -120,17 +120,21 @@ export class QueueHealth {
           ELSE EXISTS (SELECT 1 FROM observed_queue o WHERE o.repository_id = q.id AND o.queued_since <= :due) END`;
       const notices = this.rows<Notice>(sql.replace(/:(due|now)/g, (_, name) => { times.push(name === 'due' ? due : now); return '?'; }), ...times);
       const collect = (rows: (Notice & Count)[]) => {
-        const grouped = new Map<string, Notice>();
+        const grouped = new Map<string, { subject: Notice; counts: Map<string, number> }>();
         for (const { code, count, ...subject } of rows) {
-          const key = JSON.stringify(subject);
-          const entry = grouped.get(key) ?? { ...subject, codes: [] };
-          entry.codes!.push({ code, count });
+          const key = this.key(subject);
+          const entry = grouped.get(key) ?? { subject, counts: new Map<string, number>() };
+          entry.counts.set(code, (entry.counts.get(code) ?? 0) + count);
           grouped.set(key, entry);
         }
-        notices.push(...grouped.values());
+        for (const { subject, counts } of grouped.values()) {
+          const codes = [...counts].map(([code, count]) => ({ code, count }))
+            .sort((a, b) => b.count - a.count || a.code.localeCompare(b.code));
+          notices.push({ ...subject, codes });
+        }
       };
-      collect(this.rows<Notice & Count>(`SELECT repository_id, ticket_id, leg, 'baton.unclaimable' AS type, code, SUM(count) AS count
-        FROM queue_refusals WHERE queued_since <= ? GROUP BY repository_id, ticket_id, leg, code ORDER BY count DESC, code`, due));
+      collect(this.rows<Notice & Count>(`SELECT repository_id, ticket_id, leg, 'baton.unclaimable' AS type, code, count
+        FROM queue_refusals WHERE queued_since <= ?`, due));
       collect(this.rows<Notice & Count>(`SELECT repository_id, CAST(runner_id AS TEXT) AS ref, 'baton.runner-starved' AS type, code, count
         FROM runner_starvation s WHERE EXISTS (SELECT 1 FROM runner_starvation first
           WHERE first.runner_id = s.runner_id AND first.repository_id = s.repository_id AND first.since <= ?) ORDER BY count DESC, code`, due));
