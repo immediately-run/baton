@@ -802,22 +802,20 @@ export class Blocks {
     return [...info.instances].filter(([, repos]) => repos.includes(repo)).map(([name]) => name);
   }
 
-  /** Claim-time resource advice, shared by all legs needing the same resource in a repository. */
-  resourceUnavailability(): (repo: string, resource: string) => boolean {
-    const info = this.resources();
-    const states = this.states();
-    const checked = new Map<string, boolean>();
-    return (repo, resource) => {
-      const key = `${repo}\0${resource}`;
-      let unavailable = checked.get(key);
-      if (unavailable === undefined) {
-        const r = info.get(resource);
-        const instances = r ? this.usable(repo, resource, r) : [];
-        unavailable = instances.length > 0 && instances.every((i) => states.get(i) === 'unavailable');
-        checked.set(key, unavailable);
-      }
-      return unavailable;
-    };
+  /** R-BTN-76: no usable instances means no advice; a missing state counts as unknown.
+   * Start at the needed resource and only look up states after checking repository access. */
+  resourceUnavailable(repo: string, resource: string): boolean {
+    return this.named(`WITH usable(instance) AS (
+      SELECT name FROM external_resources WHERE name = :resource AND scope = 'service'
+      UNION ALL
+      SELECT s.instance FROM external_resources e
+      CROSS JOIN instance_serves s ON s.resource = e.name
+      CROSS JOIN resource_instances i ON i.name = s.instance
+      WHERE e.name = :resource AND e.scope = 'account'
+        AND EXISTS (SELECT 1 FROM json_each(i.repositories) WHERE value = :repo)
+    )
+    SELECT COUNT(*) FROM usable u LEFT JOIN instance_states t ON t.instance = u.instance
+    HAVING COUNT(*) > 0 AND COUNT(*) FILTER (WHERE t.state = 'unavailable') = COUNT(*)`, { repo, resource }).length > 0;
   }
 
   unavailableReadings(repo: string, resources: string[], read: (instance: string) => { available: number; source: string; until: number | null } | undefined) {

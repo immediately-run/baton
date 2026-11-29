@@ -7,7 +7,7 @@ import {
   setAdminKeys, setClock, tick, ticket, webhookCall, withCore, clearTicketRequirements, setTicketRankIn, seedClaim, seedMessage,
   seedTicketOverride, seedTicketOverrideIn, setCourseLegCapabilities, setCredentialAllowedCapabilities, putRunnerGrant,
   setCoursePersonLegs, setCredentialCreatedBy, revokeRunnerGrants, removeRunnerCapability, revokeCredentialIn, seedHistoricalChainRuns,
-  seedCapabilityCapacity, seedInstanceState, seedPolicyFloor, seedResource, seedTicketBlock,
+  seedCapabilityCapacity, seedInstanceServes, seedInstanceState, seedPolicyFloor, seedResource, seedResourceInstance, seedTicketBlock,
 } from '../helpers';
 import { makeKey } from '../lib/sshKeys';
 
@@ -272,6 +272,40 @@ describe('S-BTN-243 bounded reads without changing matching', { timeout: 120_000
     expect(claim.value).toMatchObject({ status: 200, json: { ticket_id: 'docs:T-1' } });
     if (HOST === 'cloudflare') expect(claim.read, 'resource-dependent claim rows_read').toBeLessThanOrEqual(300);
     expect(await observedCode('docs:T-178')).toEqual([{ code: 'resource' }]);
+    expect(await observedCode('docs:T-179')).toEqual([{ code: null }]);
+    expect(await observedCode('docs:T-180')).toEqual([{ code: 'resource' }]);
+  });
+
+  it('samples only needed resource inventory within the cold claim read budget', async () => {
+    const now = Date.now() + 3_600_000;
+    await setClock(now);
+    const { git, idle } = await busyBoard();
+    for (const name of ['llm:limited', 'llm:shared', 'llm:other']) {
+      await seedResource({ name, scope: 'account', detail_schema: '{}' });
+    }
+    const account = async (name: string, repo: string, resource: string, state?: string) => {
+      await seedResourceInstance({ name, repositories: JSON.stringify([repo]) });
+      await seedInstanceServes({ instance: name, resource });
+      if (state) await seedInstanceState({ instance: name, state, changed_at: now });
+    };
+    for (let i = 0; i < 40; i++) await account(`other-${i}`, 'baton', 'llm:other', 'available');
+    await account('down', 'docs', 'llm:limited', 'unavailable');
+    await account('foreign', 'baton', 'llm:limited', 'available');
+    await seedInstanceServes({ instance: 'down', resource: 'llm:shared' });
+    await account('unknown', 'docs', 'llm:shared');
+    for (let i = 1; i <= 180; i++) {
+      const needs = i === 180 ? ['llm:limited'] : i === 179 ? ['llm:shared'] : [];
+      git.add(`T-${i}`, { rank: i }, placed('filed', [], [['implement', 'ready']], {
+        next: [{ leg: 'implement', state: 'ready', needs }],
+      }));
+    }
+    expect((await git.post()).status).toBe(200);
+    // Isolate the instance-state advice from the stored fleet advice.
+    await rows("DELETE FROM ticket_blocks WHERE ticket_id = 'docs:T-180' AND kind = 'resource'");
+
+    const claim = await measure(() => claimItem('vm-a', idle.secret));
+    expect(claim.value).toMatchObject({ status: 200, json: { ticket_id: 'docs:T-1' } });
+    if (HOST === 'cloudflare') expect(claim.read, 'populated resource inventory claim rows_read').toBeLessThanOrEqual(300);
     expect(await observedCode('docs:T-179')).toEqual([{ code: null }]);
     expect(await observedCode('docs:T-180')).toEqual([{ code: 'resource' }]);
   });

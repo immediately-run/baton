@@ -68,7 +68,7 @@ export interface Ctx {
    *  request's transaction has committed. */
   dispatch: (kind: 'mirror' | 'sync', ticketId: string) => void;
   /** R-BTN-75: whether a claim holds a ticket moves its blocked state; each change says so. */
-  blocks: Pick<Blocks, 'held' | 'forRunner' | 'raise' | 'answer' | 'answerPosted' | 'hasDecision' | 'postedDecision' | 'unavailableReadings' | 'resourceUnavailability' | 'closeDecisions' | 'write'>;
+  blocks: Pick<Blocks, 'held' | 'raise' | 'answer' | 'answerPosted' | 'hasDecision' | 'postedDecision' | 'unavailableReadings' | 'resourceUnavailable' | 'closeDecisions' | 'write'>;
   resourceReadings?: Pick<Resources, 'stateReading'>;
   /** R-BTN-81, R-BTN-85: the ticket's history and Baton's disagreements with git. */
   history: Pick<History, 'record' | 'discrepancy'>;
@@ -170,6 +170,7 @@ interface RequestCache {
   bars: Map<string, ReturnType<Admin['bars']>>;
   capacity: { capability: string; capacity: number }[] | null;
   occupiedSeats: Map<string, number>;
+  unavailableResources: Map<string, boolean>;
   head: Map<string, number>;
   minVersion: Map<string, number>;
   unsigned: Set<string> | null;
@@ -293,7 +294,7 @@ export class Claims {
 
   private cached<T>(fn: () => T): T {
     if (this.cache || this.reference) return fn();
-    this.cache = { bars: new Map(), capacity: null, occupiedSeats: new Map(), head: new Map(), minVersion: new Map(), unsigned: null, intake: new Map(), item: new Map(), override: new Map(), candidatePages: new Map() };
+    this.cache = { bars: new Map(), capacity: null, occupiedSeats: new Map(), unavailableResources: new Map(), head: new Map(), minVersion: new Map(), unsigned: null, intake: new Map(), item: new Map(), override: new Map(), candidatePages: new Map() };
     try {
       return fn();
     } finally {
@@ -935,7 +936,7 @@ export class Claims {
         if (c.r9 && item?.station?.next_leg) {
           const leg = item.station.next_leg;
           const v = this.gate(w, item, leg, 'claim');
-          const code = !v.ok ? v.code : this.resourceAdvice(w.id, item.id, leg).length ? 'resource'
+          const code = !v.ok ? v.code : this.resourceAdvice(item.id, leg).length ? 'resource'
             : !out && !this.canOffer(item.id, w) ? 'floor-broken' : this.intakeClosed(item) ? 'intake' : null;
           if (code !== null) continue;
           g.rows.push({ ...c, item });
@@ -1060,7 +1061,7 @@ export class Claims {
     const v = this.gate(w, item, leg, 'claim');
     if (!v.ok) throw this.refusal(wanted, v, 'claim', w);
     // R-BTN-45: advice never refuses; a claim against it is accepted and recorded.
-    const resources = this.resourceAdvice(w.id, item.id, item.station.next_leg);
+    const resources = this.resourceAdvice(item.id, item.station.next_leg);
     const overridden = [
       ...(item.expedite && this.expediteActive() >= EXPEDITE_BOUND ? [{ advice: 'expedite-bound', bound: EXPEDITE_BOUND }] : []),
       ...(resources.length ? [{ advice: 'resource', leg: item.station.next_leg, resources }] : []),
@@ -1079,7 +1080,7 @@ export class Claims {
     if (w.held >= this.claimBound(w, item.repository)) return 'max-claims';
     const v = this.gate(w, item, leg, 'claim');
     if (!v.ok) return v.code;
-    if (this.resourceAdvice(w.id, item.id, leg).length) return 'resource';
+    if (this.resourceAdvice(item.id, leg).length) return 'resource';
     if (this.intakeClosed(item)) return 'intake';
     if (!this.canOffer(item.id, w)) return 'floor-broken';
     return null;
@@ -1113,7 +1114,6 @@ export class Claims {
     return this.cached(() => {
       const unsigned = this.unsignedControlBlocked();
       const floorBroken = this.queueFloorCheck(w);
-      let resourceUnavailable: ReturnType<Blocks['resourceUnavailability']> | undefined;
       const pages = this.rows<{ payload: string }>(`SELECT q.payload FROM repositories p
         CROSS JOIN queue_observation_pages q ON q.repository_id = p.id
         WHERE p.cutover_at IS NOT NULL AND p.retired_at IS NULL
@@ -1149,7 +1149,7 @@ export class Claims {
           });
           if (!verdict.ok) return verdict.code;
           if (q.resource_needs.length && (q.resource_blocked || q.resource_needs.some((resource) =>
-            (resourceUnavailable ??= this.c.blocks.resourceUnavailability())(repository_id, resource)))) return 'resource';
+            this.resourceUnavailable(repository_id, resource)))) return 'resource';
           if (!q.expedite && q.at_start && this.isIntakeClosed(item, q.station)) return 'intake';
           if (floorBroken(q)) return 'floor-broken';
           return null;
@@ -1299,20 +1299,27 @@ export class Claims {
       }
       return { gate: verdict.code, ...(missing ? { capabilities: missing } : {}) };
     }
-    const resources = this.resourceAdvice(w.id, item.id, leg);
+    const resources = this.resourceAdvice(item.id, leg);
     if (resources.length) return { gate: 'resource', readings: this.c.blocks?.unavailableReadings(repo, resources, (instance) => this.c.resourceReadings?.stateReading(instance)) ?? [] };
     if (this.intakeClosed(item)) return { gate: 'intake' };
     if (!this.canOffer(item.id, w)) return { gate: 'floor-broken' };
     return null;
   }
 
-  /** R-BTN-76: the resources that make `leg` of the ticket advice against, for this runner: the
-   *  fleet's stored `resource` rows on it, and those its own usable instances are all down for. */
-  private resourceAdvice(runnerId: number, ticketId: string, leg: string): string[] {
-    if (!this.rows('SELECT 1 FROM leg_needs WHERE ticket_id = ? AND leg = ? LIMIT 1', ticketId, leg).length) return [];
+  private resourceUnavailable(repo: string, resource: string): boolean {
+    return this.memo(this.cache?.unavailableResources, `${repo}\0${resource}`, () => this.c.blocks.resourceUnavailable(repo, resource));
+  }
+
+  /** R-BTN-76: stored fleet advice and resources whose usable instances are all unavailable. */
+  private resourceAdvice(ticketId: string, leg: string): string[] {
+    const needs = this.rows<{ resource: string }>('SELECT resource FROM leg_needs WHERE ticket_id = ? AND leg = ?', ticketId, leg);
+    if (!needs.length) return [];
     const fleet = this.rows<{ ref: string }>(`SELECT ref FROM ticket_blocks WHERE ticket_id = ? AND kind = 'resource' AND leg = ?`, ticketId, leg).map((r) => r.ref);
-    const mine = this.c.blocks.forRunner(runnerId, ticketId).blocks.filter((b) => b.kind === 'resource' && b.leg === leg).map((b) => b.ref);
-    return [...new Set([...fleet, ...mine])].sort();
+    const advised = new Set(fleet);
+    for (const { resource } of needs) {
+      if (!advised.has(resource) && this.resourceUnavailable(repositoryOf(ticketId), resource)) advised.add(resource);
+    }
+    return [...advised].sort();
   }
 
   /** R-BTN-77: whether `runnerId` would pass the claim gates for the ticket's queued leg now — who
@@ -1877,7 +1884,7 @@ export class Claims {
       throw new BatonError('not-eligible', 'the requested leg start deadline has passed', { rule_code: 'run-deadline' });
     }
     // R-BTN-76: an advance into a leg blocked on a resource is accepted — the holder may know better.
-    const resources = this.resourceAdvice(runnerId, c.ticket_id, leg);
+    const resources = this.resourceAdvice(c.ticket_id, leg);
     if (resources.length) this.event('advice-overridden', `runner:${runnerId}`, { overridden: [{ advice: 'resource', leg, resources }] }, c.ticket_id, claimId);
 
     const n = this.handedOut(repo);
