@@ -82,12 +82,16 @@ describe('S-BTN-22 review queue bound', () => {
     // Another runner can take the rank-zero ticket, so the repository queue includes it.
     await grantedRunner(owner, 'docs', 'other', ['agent-venue', 'never-declared']);
     const cookie = await adminSession(admin);
-    const get = async (route: string) => (await (await sessionCall(cookie, `/v1/repositories/docs/${route}`)).json()) as Record<string, any>;
+    const get = async (route: string) => (await (await sessionCall(cookie, `/v1/repositories/docs/${route}`)).json()) as {
+      tickets: { ticket_id: string; ready_position: number | null }[];
+      ready: { id: string; ready_position: number | null }[];
+      holders: { ticket_id: string; rank: number | null }[];
+    };
     const queued = await get('tickets?state=ready');
-    expect(queued.tickets.find((r: { ticket_id: string }) => r.ticket_id === 'docs:F-1').ready_position).toBe(4);
+    expect(queued.tickets.find((r) => r.ticket_id === 'docs:F-1')?.ready_position).toBe(4);
     const selected = await get(`tickets?state=ready&offer_runner=${runner.id}`);
     expect(selected.tickets.filter((r: { ready_position: number | null }) => r.ready_position != null).map((r: { ticket_id: string }) => r.ticket_id)).toEqual(ids);
-    expect(selected.tickets.find((r: { ticket_id: string }) => r.ticket_id === 'docs:F-INELIGIBLE').ready_position).toBeNull();
+    expect(selected.tickets.find((r) => r.ticket_id === 'docs:F-INELIGIBLE')?.ready_position).toBeNull();
     const selectedBoard = await get(`board?offer_runner=${runner.id}`);
     expect(selectedBoard.ready.slice(0, ids.length).map((r: { id: string }) => r.id)).toEqual(ids);
     expect((await runner.call(`/v1/repositories/docs/board?offer_runner=${runner.id}`, undefined, 'GET')).status).toBe(403);
@@ -97,7 +101,7 @@ describe('S-BTN-22 review queue bound', () => {
     expect(claimed.status).toBe(200);
     const fallback = await get('board');
     expect(fallback.holders).toContainEqual(expect.objectContaining({ ticket_id: 'docs:M-1', rank: 40 }));
-    expect(fallback.ready.find((r: { id: string }) => r.id === 'docs:X-1').ready_position).toBe(1);
+    expect(fallback.ready.find((r) => r.id === 'docs:X-1')?.ready_position).toBe(1);
     expect((await get('tickets?state=ready')).tickets[0]).toMatchObject({ ticket_id: 'docs:X-1', ready_position: 1 });
   });
 
