@@ -54,7 +54,7 @@ describe('S-BTN-310 session-link capabilities', () => {
       let revoked = false;
       const spy = vi.spyOn(crypto.subtle, 'digest').mockImplementationOnce(async (algorithm, data) => {
         const hash = await digest(algorithm, data);
-        core.store.exec('UPDATE runner_grants SET revoked_at = ? WHERE repository_id = ? AND credential_id = ?', core.now(), 'docs', cred);
+        await core.admin.revokeGrant(`owner:${f.docsOwner.fingerprint}`, 'docs', cred, { confirm: true });
         revoked = true;
         return hash;
       });
