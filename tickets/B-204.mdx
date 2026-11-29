@@ -18,7 +18,7 @@ prs: []
 depends_on:
   - B-191
   - B-193
-  - B-25
+  - B-422
   - B-55
 ---
 
@@ -36,7 +36,7 @@ strip and the screen-id grammar as B-191 amends them), [§12.1](../spec/BATON_SP
 mode), [§7.3](../spec/BATON_SPEC/07-conditions.md#sec-7-3) ([R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3):
 what needs a person), [§14](../spec/BATON_SPEC/14-api.md#sec-14) (`GET /v1/admin/repositories`).
 
-**Depends on:** B-191 (the grammar and the screens), B-193 (`src/core/screens.ts`), B-25 (the
+**Depends on:** B-191 (the grammar and the screens), B-193 (`src/core/screens.ts`), B-422 (the
 registry the entries and `GET /v1/actions` live in), B-55 (the conditions table `needs_you`
 counts).
 
@@ -71,7 +71,7 @@ The §14 rows first, then the code.
    `unauthenticated` (R-BTN-130).
 4. **`ui.view` on every session-callable entry**, by B-191's defaults, each placed by the
    ticket that builds or already has the route: here, on the entries whose routes exist today
-   or are B-25's — `ticket.hold`, `ticket.unhold`, `ticket.expedite`, `ticket.cancel`,
+   or are B-422's — `ticket.hold`, `ticket.unhold`, `ticket.expedite`, `ticket.cancel`,
    `claim.force-reap`, `scope.resolve` (`POST /v1/ui/scope/{id}/resolve`) on
    `repository/tickets/{ticket}`; `leg.stop` (`POST /v1/ui/messages` with `kind: release`, by
    `match`) on `repository/tickets/{ticket}` and `repository/runners/{runner}`;
@@ -147,3 +147,5 @@ _(2026-11-20: the spec simplification of 2026-11-19 (baton#299; `spec/BATON_SPEC
 _(2026-11-20: rules re-read: R-BTN-129, R-BTN-130, R-BTN-155)_
 
 _2026-11-23 — tiers retired (spec/retire-tiers: [BATON_SPEC §6.6](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6) gate 5, [R-BTN-66](../spec/BATON_SPEC/01-what-baton-is.md#sec-1)): the struck tier clauses are gone from the spec — no ticket tier, runner ceiling, grant `max_tier`, ladder, `ready_by_tier` or `?tier=`. Build the rest without them._
+
+_(2026-11-29: B-25 is split at the owner's word; this ticket depends on B-422 now, which holds the part it needs.)_
