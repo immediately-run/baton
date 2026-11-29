@@ -100,7 +100,7 @@ export async function runnerRoute(core: RunnerCore, req: Request, url: URL, prin
       // `cannot-finish:spec`, a counted, non-retryable attempt, where the stale board's
       // release is unpenalised.
       const answer = claimWithIdle(core, runnerId, body, () => {
-        const a = core.claims.claim(runnerId, body, (ticket, excluded) => core.queueHealth.claimed(runnerId, ticket, core.now(), excluded));
+        const a = core.claims.claim(runnerId, body, (ticket, evidence) => core.queueHealth.claimed(runnerId, ticket, core.now(), evidence));
         const ticket = String(a.ticket_id ?? '');
         if (ticket.includes(':')) {
           const standing = core.sql<{ control_json: string }>('SELECT control_json FROM signed_control WHERE repository_id = ?', repositoryOf(ticket))[0];

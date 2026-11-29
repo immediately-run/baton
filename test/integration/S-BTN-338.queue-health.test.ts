@@ -2,7 +2,7 @@
 import { expect, it } from 'vitest';
 import roadmap from '../fixtures/courses/roadmap-pr/course.json';
 import { adminSession, advance, beat, claimItem, course, cutover, endClaim, Git, observe, placed, register,
-  sessionCall, setAdminKeys, setClock, syncCall, tick, withCore } from '../helpers';
+  seedTicketOverride, sessionCall, setAdminKeys, setClock, syncCall, tick, withCore } from '../helpers';
 import { makeKey } from '../lib/sshKeys';
 
 const start = Date.parse('2026-11-25T12:00:00Z');
@@ -104,6 +104,33 @@ it('keeps both refusal totals after one asker expires in the same queue episode'
   await setClock(start + 16 * minute);
   await tick();
   expect(await ticketNotice()).toEqual(opened);
+});
+
+it('counts exclusions outside the matcher on a successful claim, using the facts at the ask', async () => {
+  const git = new Git().add('MISSES', { rank: 0, requires: ['agent-venue'] }).add('FITS', { rank: 1 }).add('LATE-HOLD', { rank: 101 });
+  for (let i = 0; i < 17; i++) git.add(`PLAIN-${i}`, { rank: i + 2 });
+  git.add('LATE-BAR', { rank: 100 }).place('LATE-BAR', {
+    ...placed('filed', [], [['implement', 'ready']]), bars: { implement: ['test:barred'] },
+  });
+  git.add('LATE-ISOLATION', { rank: 102 }).place('LATE-ISOLATION', placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]));
+  git.registry = [course(3, 3, { course: { ...roadmap, legs: { ...roadmap.legs,
+    review: { ...roadmap.legs.review, isolation: 'session' } } } })];
+  await setup(git);
+  await seedTicketOverride({ ticket_id: 'docs:LATE-HOLD', hold: 1, set_by: 'test', set_at: start });
+  const a = await register('vm-a', { capabilities: [], tags: ['test:barred'] });
+  expect(await claimItem('vm-a', a.secret)).toMatchObject({ status: 200, json: { ticket_id: 'docs:FITS' } });
+  // Both legs would pass now. The alarm must not use these declarations to infer their old verdicts.
+  await setClock(start + 14 * minute);
+  expect((await beat('vm-a', a.secret, { capabilities: ['agent-venue'], tags: [] })).status).toBe(200);
+  await setClock(start + 15 * minute);
+  await tick();
+  expect(await notices()).toEqual(expect.arrayContaining([
+    expect.objectContaining({ type: 'baton.unclaimable', ticket_id: 'docs:MISSES', detail: { codes: [{ code: 'missing-capability', count: 1 }] } }),
+    expect.objectContaining({ type: 'baton.unclaimable', ticket_id: 'docs:LATE-BAR', detail: { codes: [{ code: 'barred-tag', count: 1 }] } }),
+    expect.objectContaining({ type: 'baton.unclaimable', ticket_id: 'docs:LATE-HOLD', detail: { codes: [{ code: 'held', count: 1 }] } }),
+    expect.objectContaining({ type: 'baton.unclaimable', ticket_id: 'docs:LATE-ISOLATION', detail: { codes: [{ code: 'isolation', count: 1 }] } }),
+  ]));
+  expect(await notices()).toHaveLength(4);
 });
 
 it('counts a named barred-tag refusal for starvation, not ticket unclaimability', async () => {

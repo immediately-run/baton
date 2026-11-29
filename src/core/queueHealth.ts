@@ -82,12 +82,9 @@ export class QueueHealth {
     }
   }
 
-  claimed(runner: number, ticket: string, now: number, excluded: ReadonlyMap<string, string>) {
-    if (excluded.size) {
-      const candidates = this.rows<Queued>(`SELECT q.* FROM json_each(?) ids CROSS JOIN observed_queue q ON q.ticket_id = ids.value`,
-        JSON.stringify([...excluded.keys()].filter((id) => id !== ticket)));
-      if (candidates.length) this.remember(runner, now, candidates.map((q) => ({ ...q, code: excluded.get(q.ticket_id)! })), null);
-    }
+  claimed(runner: number, ticket: string, now: number, evidence: readonly Diagnosis[]) {
+    // A claim can span many queue pages; keep each persisted payload below the SQL row limit.
+    for (let i = 0; i < evidence.length; i += 256) this.remember(runner, now, evidence.slice(i, i + 256), null);
     // Order the reset after older batches without expanding them on the claim path.
     this.store.exec('INSERT INTO queue_claim_observations (payload_json) VALUES (?)', JSON.stringify({ runner, claimed: ticket }));
     this.store.exec(`UPDATE conditions SET outcome = 'closed', closed_at = ?, closed_how = 'cause-ended'
