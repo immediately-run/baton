@@ -1167,8 +1167,24 @@ async function homesContext(flag, explicitUrl = null) {
  *  caller (the CLI prints `baton: …` and exits 2). Exported for the tests of that contract. */
 /** @param {string[]} argv @returns {Promise<number>} */
 export async function main(argv) {
-  if ((argv[0] === 'help' && argv[1] === 'report' && argv[2] === 'soak') ||
-      (argv[0] === 'report' && argv[1] === 'soak' && argv.includes('--help'))) {
+  // Help recognizes connection options without resolving a home or opening a key.
+  const connectionOptions = ['-i', '--url', '--home'];
+  let start = 0;
+  while (start < argv.length) {
+    if (argv[start] === '--dev') start++;
+    else if (connectionOptions.includes(argv[start]) && argv[start + 1] && !argv[start + 1].startsWith('-')) start += 2;
+    else break;
+  }
+  const [first, second, third] = argv.slice(start);
+  const wantsSoakHelp = () => {
+    for (let i = start + 2; i < argv.length && argv[i] !== '--'; i++) {
+      if (argv[i] === '--help') return true;
+      if (connectionOptions.includes(argv[i]) || ['--from', '--to', '--max-idle-share', '--max-stale-hours'].includes(argv[i])) i++;
+    }
+    return false;
+  };
+  if ((first === 'help' && second === 'report' && third === 'soak') ||
+      (first === 'report' && second === 'soak' && wantsSoakHelp())) {
     process.stdout.write(`Usage: baton report soak [<repository>] [--from T] [--to T] [--max-idle-share PERCENT] [--max-stale-hours HOURS] [--json]
 Measure interventions, claim order, course deviations and capacity for one repository (defaults to the home in force).
   --from T                Inclusive ISO 8601 time with offset (default: three days before --to)

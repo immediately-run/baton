@@ -338,17 +338,21 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   to the three days ending at server time, and is limited to the last 30 days. The read gives
   totals and UTC-day buckets. It names ticket ids and recorded key fingerprints, not ticket
   text, rationale, or event payloads.
-  - **Interventions** include operator changes and outside moves the record attributes to a
-    hand act, but not answers to person legs or ticket filing.
+  - **Interventions** include operator changes (including explicit acceptance of a held post)
+    and outside moves the record attributes to a hand act, but not automatic snapshot acceptance,
+    answers to person legs or ticket filing.
   - **Order** records the runner's merged default offer order at each new-ticket claim
     (R-BTN-45); the requested repository's report counts skipped offers from other repositories
     without naming them. Skipped offers are inversions unless Baton recorded an advice override.
     The read never refuses a claim. Before recording began, order is unmeasured.
   - **Course** lists hand moves, off-graph or reconcile arrivals, starts past `max_runs`, and
-    repeated ends of the same leg with the same observed head. Staleness uses the most recent
-    alarm observation covering each UTC bucket's end, excluding end stations, person legs and
-    declared ticket prerequisite waits at that observation. Without a covering observation the
-    bucket is unmeasured. Totals count each stale ticket once.
+    repeated ends of the same leg with the same observed head. Staleness uses all recorded
+    position observations in each UTC bucket, including one carried in from before its start
+    if it still covers time in the bucket. Each observation applies until the next observation
+    or its recorded expiry, whichever comes first. It excludes end stations, person legs and
+    declared ticket prerequisite waits. A bucket without a repository observation covering
+    its end is unmeasured, but still lists stale tickets found earlier. Each bucket and the
+    total count a stale ticket once, at its first observed stale time in that span.
   - **Capacity** samples the live runners' free slots and first refusal code for queued ready
     tickets at the one alarm. Sample time runs only until the next sample, the lease end or
     one alarm interval plus five seconds of jitter allowance, whichever comes first. Idle counts

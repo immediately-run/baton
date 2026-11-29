@@ -1,7 +1,7 @@
 import { beforeEach, expect, it } from 'vitest';
 import { answerPlan } from '../../cli/baton.mjs';
 import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
-import { advance, claimItem, course, cutover, endClaim, Git, keyCall, placed, recommended, register, rows, setAdminKeys, setClock, setHumanKeys, syncToken, tick, withCore } from '../helpers';
+import { advance, armedAt, claimItem, course, cutover, endClaim, Git, keyCall, placed, recommended, register, rows, setAdminKeys, setClock, setHumanKeys, syncToken, tick, withCore } from '../helpers';
 import { claimAndStart, grantedRunner } from '../lib/runnerFleet';
 import { makeKey, sshsig, type TestKey } from '../lib/sshKeys';
 
@@ -104,6 +104,27 @@ it('S-BTN-368 tolerates small alarm jitter without double-counting overlapping s
   expect(json.verdict).toBe('PASS');
 });
 
+it('S-BTN-368 keeps the capacity sample deadline across an early alarm', async () => {
+  // Keep workerd's actual scheduler from firing the test's alarms in the background.
+  const start = Math.ceil(Date.now() / 1000) * 1000 + 10 * MIN;
+  await setClock(start);
+  await register();
+  await tick();
+  await withCore((core) => core.armBy(start + MIN / 2));
+  const early = await armedAt();
+  expect(early).toBe(start + MIN / 2);
+  await setClock(early!);
+  await tick();
+  const next = await armedAt();
+  expect(next).toBe(start + MIN);
+  await setClock(next!);
+  await tick();
+  await setClock(start + 2 * MIN);
+  const { json } = await keyCall(owner, `${endpoint}?${window(start, start + 2 * MIN)}`);
+  expect(json.total.capacity).toMatchObject([{ live_minutes: 2, unknown_minutes: 0 }]);
+  expect(json.verdict).toBe('PASS');
+});
+
 it('S-BTN-368 counts floor edits, resyncs, and only key revocations that affect this repository', async () => {
   const opsOwner = await ops();
   const both = await grantedRunner('both', 'both-host', [{ repository: 'docs', owner }, { repository: 'ops', owner: opsOwner }]);
@@ -128,6 +149,31 @@ it('S-BTN-368 counts floor edits, resyncs, and only key revocations that affect 
   const act = (name: string, key: TestKey) => ({ act: name, at: T0 + MIN, key: key.fingerprint, ticket_id: null });
   expect(await read(owner, 'docs')).toEqual([act('floor-added', human), act('floor-removed', human), act('key-revoked', admin)]);
   expect(await read(opsOwner, 'ops')).toEqual([act('resync', opsOwner), act('key-revoked', admin), act('key-revoked', admin)]);
+});
+
+it('S-BTN-368 counts explicit held-post acceptance only in its repository, not alarm acceptance', async () => {
+  const opsOwner = await ops();
+  const token = await syncToken({ repository: 'immediately-run/ops', job_workflow_ref: 'immediately-run/ops/.github/workflows/baton-sync.yml@refs/heads/main' });
+  const opsGit = new Git(token);
+  for (const board of [git, opsGit]) expect((await board.add('A').post()).status).toBe(200);
+  await setClock(T0 + MIN);
+  for (const board of [git, opsGit]) expect(await board.post({ force: true })).toMatchObject({ status: 409, code: 'snapshot-rejected' });
+  const held = await rows<{ sha: string }>('SELECT sha FROM held_snapshots WHERE repository_id = ?', 'docs');
+  expect((await keyCall(admin, '/v1/admin/board/accept', { repository: 'docs', sha: held[0].sha })).status).toBe(200);
+  await setClock(T0 + MIN + DAY);
+  await tick();
+  expect(await rows(`SELECT actor, repository_id FROM events WHERE kind = 'snapshot-accepted' ORDER BY seq`)).toEqual([
+    { actor: 'sync', repository_id: 'docs' },
+    { actor: 'sync', repository_id: 'ops' },
+    { actor: `owner:${admin.fingerprint}`, repository_id: 'docs' },
+    { actor: 'alarm', repository_id: 'ops' },
+  ]);
+  await setClock(T0 + 2 * MIN + DAY);
+  const query = window(T0, T0 + 2 * MIN + DAY);
+  expect((await keyCall(owner, `${endpoint}?${query}`)).json.total.interventions).toEqual([
+    { ticket_id: null, at: T0 + MIN, act: 'snapshot-accepted', key: admin.fingerprint },
+  ]);
+  expect((await keyCall(opsOwner, `/v1/repositories/ops/report/soak?${query}`)).json.total.interventions).toEqual([]);
 });
 
 it('S-BTN-368 keeps claim-time positions and exempts recorded advice overrides', async () => {
@@ -221,12 +267,33 @@ it('S-BTN-368 reports staleness in its UTC bucket and a later closure cannot era
   const path = `${endpoint}?${window(T0, end)}&max-stale-hours=1`;
   const { json } = await keyCall(owner, path);
   expect(json.days.map((d: { course: unknown }) => d.course)).toMatchObject([
-    { stale_measured: true, stale: [{ ticket_id: 'docs:A', at: midnight - 1, code: 'stale' }] },
-    { stale_measured: false, stale: [] },
+    { stale_measured: true, stale: [{ ticket_id: 'docs:A', at: midnight - MIN, code: 'stale' }] },
+    { stale_measured: false, stale: [{ ticket_id: 'docs:A', at: midnight, code: 'stale' }] },
   ]);
+  expect(json.total.course.stale).toEqual([{ ticket_id: 'docs:A', at: midnight - MIN, code: 'stale' }]);
   expect(json.failing).toContain('stale-coverage');
   await setClock(end + MIN);
   expect((await git.close('A', 'withdrawn').post()).status).toBe(200);
   await tick();
   expect((await keyCall(owner, path)).json).toEqual(json);
+});
+
+it('S-BTN-368 keeps stale evidence after a normal arrival in the same UTC bucket', async () => {
+  expect((await git.add('A').post()).status).toBe(200);
+  const start = T0 + 25 * 60 * MIN;
+  await setClock(start);
+  const w = await register();
+  const c = await claimItem('vm-a', w.secret, { ticket_id: 'docs:A' });
+  expect(c.status).toBe(200);
+  expect((await advance('vm-a', w.secret, c.json.claim_id, { leg: 'implement' })).status).toBe(200);
+  await tick();
+  await setClock(start + MIN);
+  expect((await endClaim('vm-a', w.secret, c.json.claim_id, { end_reason: 'suspended:pr-open', reached: 'pr-open', next: 'review' })).status).toBe(200);
+  await tick();
+  await setClock(start + 2 * MIN);
+  const { json } = await keyCall(owner, `${endpoint}?${window(start, start + 2 * MIN)}`);
+  const stale = [{ ticket_id: 'docs:A', at: start, code: 'stale' }];
+  expect(json.total.course).toEqual({ stale, stale_measured: true, deviations: [] });
+  expect(json.days).toMatchObject([{ course: { stale, stale_measured: true } }]);
+  expect(json.failing).toEqual(['stale']);
 });

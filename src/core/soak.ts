@@ -6,7 +6,7 @@ import { schedulingVersion } from './stateVersion';
 
 const DAY = 86_400_000;
 const KEEP = 30 * DAY;
-const SAMPLE_JITTER = 5_000;
+export const SOAK_SAMPLE_JITTER_MS = 5_000;
 export const SOAK_CAPACITY_SOURCE = 'Alarm samples of claims and the ready queue; historical refusal counters are not available (B-361).';
 
 export interface CapacitySample {
@@ -92,11 +92,11 @@ export class Soak {
   }
 
   record(at: number, interval: number, samples: CapacitySample[], version = schedulingVersion(this.store)) {
-    const until = at + interval + SAMPLE_JITTER;
+    const until = at + interval + SOAK_SAMPLE_JITTER_MS;
     const day = Math.floor(at / DAY);
     if (this.prunedDay !== day) {
-      this.store.exec('DELETE FROM soak_capacity WHERE at < ?', day * DAY - KEEP - interval - SAMPLE_JITTER);
-      const cutoff = day * DAY - KEEP - interval - SAMPLE_JITTER;
+      const cutoff = day * DAY - KEEP - interval - SOAK_SAMPLE_JITTER_MS;
+      this.store.exec('DELETE FROM soak_capacity WHERE at < ?', cutoff);
       this.store.exec('DELETE FROM soak_position_observations WHERE at < ?', cutoff);
       this.store.exec(`DELETE FROM soak_positions WHERE at < ? AND EXISTS (
         SELECT 1 FROM soak_positions newer WHERE newer.repository_id = soak_positions.repository_id AND newer.at > soak_positions.at AND newer.at <= ?
@@ -152,15 +152,43 @@ export class Soak {
     return new Map([...arrivals].map(([repo, group]) => [repo, JSON.stringify(group)]));
   }
 
-  private staleAt(repo: string, end: number, maxHours: number): CourseIssue[] | null {
-    const observation = this.rows<{ at: number; until: number }>(`
-      SELECT at, until FROM soak_position_observations WHERE at < ? ORDER BY at DESC LIMIT 1`, end)[0];
-    if (!observation || observation.until < end) return null;
-    const snapshot = this.rows<{ arrivals_json: string | null }>(`
-      SELECT arrivals_json FROM soak_positions WHERE repository_id = ? AND at <= ? ORDER BY at DESC LIMIT 1`, repo, observation.at)[0];
-    if (snapshot?.arrivals_json == null) return null;
-    return (JSON.parse(snapshot.arrivals_json) as Arrival[]).filter((r) => r.arrived < end - maxHours * 3_600_000)
-      .map((r) => ({ ticket_id: r.ticket_id, at: end - 1, code: 'stale' }));
+  private staleness(repo: string, start: number, end: number, maxHours: number) {
+    const observations = this.rows<{ at: number; until: number; position_at: number | null }>(`
+      SELECT o.at, o.until, (SELECT p.at FROM soak_positions p WHERE p.repository_id = ? AND p.at <= o.at
+        ORDER BY p.at DESC LIMIT 1) AS position_at
+      FROM soak_position_observations o
+      WHERE o.at >= COALESCE((SELECT max(at) FROM soak_position_observations WHERE at <= ?), ?) AND o.at < ?
+      ORDER BY o.at`, repo, start, start, end);
+    // Join adjacent observations of the same position before scanning the ticket list. A later
+    // observation supersedes the previous one even where their jitter allowances overlap.
+    const spans: { start: number; end: number; position: number }[] = [];
+    for (const [i, o] of observations.entries()) {
+      const until = Math.min(o.until, observations[i + 1]?.at ?? end);
+      const since = Math.max(start, o.at);
+      if (o.position_at == null || since >= until) continue;
+      const previous = spans.at(-1);
+      if (previous?.position === o.position_at && previous.end === since) previous.end = until;
+      else spans.push({ start: since, end: until, position: o.position_at });
+    }
+    const stale = new Map<string, CourseIssue>();
+    let stale_measured = false;
+    let position: number | undefined;
+    let arrivals: Arrival[] | null = null;
+    for (const span of spans) {
+      if (span.position !== position) {
+        position = span.position;
+        const snapshot = this.rows<{ arrivals_json: string | null }>(`
+          SELECT arrivals_json FROM soak_positions WHERE repository_id = ? AND at = ?`, repo, position)[0];
+        arrivals = snapshot?.arrivals_json == null ? null : JSON.parse(snapshot.arrivals_json) as Arrival[];
+      }
+      if (!arrivals) continue;
+      if (span.end === end) stale_measured = true;
+      for (const r of arrivals) {
+        const at = Math.max(span.start, Math.floor(r.arrived + maxHours * 3_600_000) + 1);
+        if (at < span.end && !stale.has(r.ticket_id)) stale.set(r.ticket_id, { ticket_id: r.ticket_id, at, code: 'stale' });
+      }
+    }
+    return { stale: [...stale.values()].sort((a, b) => a.at - b.at), stale_measured };
   }
 
   private interventions(repo: string, from: number, to: number): Intervention[] {
@@ -172,7 +200,7 @@ export class Soak {
       FROM events WHERE at >= ? AND at < ? AND (repository_id = ? OR (repository_id IS NULL AND (
         json_extract(detail_json, '$.act') = 'instance-settings' OR (json_extract(detail_json, '$.act') = 'key-revoked'
           AND EXISTS (SELECT 1 FROM json_each(detail_json, '$.affected_repositories') WHERE value = ?)))))
-        AND kind IN ('admin','override','reaped','fence-cleared','confirmed','released','scope-resolved')
+        AND kind IN ('admin','override','reaped','fence-cleared','confirmed','released','scope-resolved','snapshot-accepted')
       ORDER BY at, seq`, from, to, repo, repo);
     return rows.flatMap((r) => {
       const key = /^(?:owner|admin|human):(SHA256:.+)$/.exec(r.actor)?.[1];
@@ -262,32 +290,34 @@ export class Soak {
     const bucket = (start: number, end: number) => {
       const inside = ({ at }: { at: number }) => start <= at && at < end;
       const claims = order.filter(inside);
-      const stale = this.staleAt(repository, end, window.max_stale_hours);
       return { interventions: interventions.filter(inside), order: { claims, inversions: claims.filter((r) => r.inversion).length,
-        unmeasured: claims.filter((r) => !r.measured).length }, course: { deviations: issues.filter(inside), stale: stale ?? [], stale_measured: stale !== null },
+        unmeasured: claims.filter((r) => !r.measured).length }, course: { deviations: issues.filter(inside) },
         capacity: summarizeCapacity(samples, start, end) };
     };
     const total = bucket(from, to);
     const days = [];
     for (let day = Math.floor(from / DAY) * DAY; day < to; day += DAY) {
-      days.push({ date: new Date(day).toISOString().slice(0, 10), ...bucket(Math.max(day, from), Math.min(day + DAY, to)) });
+      const start = Math.max(day, from);
+      const end = Math.min(day + DAY, to);
+      const b = bucket(start, end);
+      days.push({ date: new Date(day).toISOString().slice(0, 10), ...b,
+        course: { ...b.course, ...this.staleness(repository, start, end, window.max_stale_hours) } });
     }
     // Total staleness lists each ticket once, at its first stale bucket in the window.
     const stale = new Map<string, CourseIssue>();
     for (const day of days) for (const issue of day.course.stale) if (!stale.has(issue.ticket_id)) stale.set(issue.ticket_id, issue);
-    total.course.stale = [...stale.values()];
-    total.course.stale_measured = days.every((day) => day.course.stale_measured);
+    const course = { ...total.course, stale: [...stale.values()], stale_measured: days.every((day) => day.course.stale_measured) };
     const failing = [
       ...(total.interventions.length ? ['interventions'] : []),
       ...(total.order.inversions ? ['order'] : []),
       ...(total.order.unmeasured ? ['order-coverage'] : []),
       ...(total.course.deviations.length ? ['course'] : []),
-      ...(total.course.stale.length ? ['stale'] : []),
-      ...(!total.course.stale_measured ? ['stale-coverage'] : []),
+      ...(course.stale.length ? ['stale'] : []),
+      ...(!course.stale_measured ? ['stale-coverage'] : []),
       ...(total.capacity.some((r) => r.idle_share > max_idle_share) ? ['capacity'] : []),
       ...(!total.capacity.length || total.capacity.some((r) => r.unknown_minutes > 0) ? ['capacity-coverage'] : []),
     ];
-    return { schema: 'baton.soak/v1', repository, ...window, capacity_source: SOAK_CAPACITY_SOURCE, total, days,
+    return { schema: 'baton.soak/v1', repository, ...window, capacity_source: SOAK_CAPACITY_SOURCE, total: { ...total, course }, days,
       verdict: failing.length ? 'FAIL' as const : 'PASS' as const, failing };
   }
 }
