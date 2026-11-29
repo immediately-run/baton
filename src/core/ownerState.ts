@@ -535,10 +535,10 @@ export class OwnerState {
             value.to_end, value.next_leg, value.handoff_url, value.snapshot_sha, value.person_expires_at);
           this.c.restoreNext(repository, row.ticket_id, String(value.station), value.next_leg as string | null, at);
         } else if (row.kind === 'need') {
-          this.c.store.exec(`INSERT OR IGNORE INTO person_needs_met (ticket_id, idx, text)
+          this.c.store.exec(`INSERT INTO person_needs_met (ticket_id, idx, text)
             SELECT t.id, CAST(n.key AS INTEGER) + 1, json_extract(n.value, '$.text') FROM tickets t, json_each(t.outside_needs) n
             WHERE t.id = ? AND CAST(n.key AS INTEGER) + 1 = ? AND json_extract(n.value, '$.kind') = 'person'
-              AND json_extract(n.value, '$.text') = ?`, row.ticket_id, value.idx, value.text);
+              AND json_extract(n.value, '$.text') = ? ON CONFLICT (ticket_id, idx) DO NOTHING`, row.ticket_id, value.idx, value.text);
         }
         this.c.store.exec('DELETE FROM pending_owner_state WHERE repository_id = ? AND ticket_id = ? AND kind = ? AND key = ?', repository, row.ticket_id, row.kind, row.key);
       } else if (dropAbsent) {

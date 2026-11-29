@@ -16,7 +16,8 @@ describe('parseFrontmatter', () => {
 });
 
 describe('ticketsMarkdown', () => {
-  it('S-BTN-72: preserves unindented block needs and commas in quoted inline needs', () => {
+  // Parser coverage for the declarations exercised end to end in S-BTN-72.
+  it('preserves unindented block needs and commas in quoted inline needs', () => {
     const { tickets } = ticketsMarkdown([
       file('a.md', 'id: A\nneeds:\n- person:Sign the form\n- release:pkg@1.2.3'),
       file('b.md', 'id: B\nneeds: ["person:Review, then sign", person:Check the signer\'s name]'),

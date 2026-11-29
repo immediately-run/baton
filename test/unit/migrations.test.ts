@@ -13,7 +13,7 @@ import type { Baton } from '../../src/cloudflare/baton';
 import { Git, hbBody, ORIGIN, sha256, syncToken } from '../helpers';
 import { makeKey, signedRequest } from '../lib/sshKeys';
 
-import { dropDerivedSchema, seedPreTierDropBoard, setTierDropReady, setTierDropRank, TIER_DROP_FORGE_REPO } from '../lib/migrationRewind';
+import { dropDerivedSchema, rewindOutsideNeeds, seedPreTierDropBoard, setTierDropReady, setTierDropRank, TIER_DROP_FORGE_REPO } from '../lib/migrationRewind';
 import { seedAdminRunnerSql, seedLegacyReviewerSql, seedSettingsSql } from '../helpers';
 
 describe('migration 0142: retire tiers (B-322)', () => {
@@ -121,9 +121,7 @@ it('S-BTN-72: the migrator upgrades a database that already recorded migration 1
   const stub = env.BATON.get(env.BATON.idFromName('migrations-0151'));
   await runInDurableObject(stub, (o: Baton, state: DurableObjectState) => {
     const sql = state.storage.sql;
-    sql.exec('DELETE FROM _baton_migrations WHERE id > 147');
-    sql.exec('DROP TABLE person_needs_met');
-    sql.exec('ALTER TABLE tickets DROP COLUMN outside_needs');
+    rewindOutsideNeeds(sql);
     expect(sql.exec('SELECT id FROM _baton_migrations WHERE id = 147').toArray()).toEqual([{ id: 147 }]);
     o.core.migrate();
     expect(sql.exec('SELECT id FROM _baton_migrations WHERE id >= 147 ORDER BY id').toArray()).toEqual([{ id: 147 }, { id: 151 }]);

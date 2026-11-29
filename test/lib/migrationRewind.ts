@@ -7,6 +7,13 @@ export function dropDerivedSchema(sql: SqlStorage): void {
 
 export const TIER_DROP_FORGE_REPO = 'fixture/tier-drop';
 
+/** Remove the outside-needs columns and ledger entry so the migrator sees 0147 as its head. */
+export function rewindOutsideNeeds(sql: SqlStorage): void {
+  sql.exec('DELETE FROM _baton_migrations WHERE id > 147');
+  sql.exec('DROP TABLE person_needs_met');
+  sql.exec('ALTER TABLE tickets DROP COLUMN outside_needs');
+}
+
 /** A deployed, capped runner and a board whose raw parents form a cycle, before 0142. */
 export function seedPreTierDropBoard(sql: SqlStorage, { fingerprint, publicKey, secretHash, at, oldHead, aHash, bHash, author }: {
   fingerprint: string; publicKey: string; secretHash: string; at: number; oldHead: string; aHash: string; bHash: string; author: string;

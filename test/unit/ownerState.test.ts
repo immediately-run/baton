@@ -154,7 +154,8 @@ describe('R-BTN-88: the export', () => {
 });
 
 describe('R-BTN-88: the import', () => {
-  it('S-BTN-50: restores only the unchanged person need at its original index', async () => {
+  // The person-need round trip extends the owner-state move in S-BTN-50.
+  it('restores only the unchanged person need at its original index', async () => {
     const needs = ['Sign the form', 'Verify the release', 'Review the records'].map((text) => ({ kind: 'person' as const, text }));
     git.add('A', { outside_needs: needs });
     expect((await git.post()).status).toBe(200);
