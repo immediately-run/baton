@@ -1,6 +1,6 @@
 // src/defaults/stub-runtime.ts
 import { execFileSync as execFileSync4, spawn } from "node:child_process";
-import { existsSync as existsSync3, mkdtempSync as mkdtempSync3, readFileSync as readFileSync5, rmSync as rmSync4, symlinkSync, unlinkSync, writeFileSync as writeFileSync2 } from "node:fs";
+import { existsSync as existsSync3, mkdtempSync as mkdtempSync3, readFileSync as readFileSync6, rmSync as rmSync4, symlinkSync, unlinkSync, writeFileSync as writeFileSync2 } from "node:fs";
 import { tmpdir as tmpdir3 } from "node:os";
 import { basename as basename3, join as join8 } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -17,7 +17,7 @@ var LegError = class extends Error {
 };
 
 // src/runner/log.ts
-import { readdirSync as readdirSync2, statSync } from "node:fs";
+import { readFileSync, readdirSync as readdirSync2, statSync } from "node:fs";
 import { join as join2 } from "node:path";
 
 // src/runner/harness.ts
@@ -302,6 +302,45 @@ function newestWrite(path, depth = 0) {
   for (let i = 0; i < names.length && i < 512; i++) best = Math.max(best, newestWrite(join2(path, names[i]), depth + 1));
   return best;
 }
+function treeCpuMs(root, proc = "/proc", ticksPerSecond = 100) {
+  if (root == null) return null;
+  let names;
+  try {
+    names = readdirSync2(proc);
+  } catch {
+    return null;
+  }
+  const children = /* @__PURE__ */ new Map();
+  const cpu = /* @__PURE__ */ new Map();
+  for (const name of names) {
+    if (!/^\d+$/.test(name)) continue;
+    let stat;
+    try {
+      stat = readFileSync(join2(proc, name, "stat"), "utf8");
+    } catch {
+      continue;
+    }
+    const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+    const pid = Number(name);
+    const ppid = Number(fields[1]);
+    cpu.set(pid, [11, 12, 13, 14].reduce((sum, i) => sum + (Number(fields[i]) || 0), 0));
+    const siblings = children.get(ppid);
+    if (siblings) siblings.push(pid);
+    else children.set(ppid, [pid]);
+  }
+  if (!cpu.has(root)) return null;
+  let ticks = 0;
+  const seen = /* @__PURE__ */ new Set();
+  const queue = [root];
+  while (queue.length > 0) {
+    const pid = queue.pop();
+    if (seen.has(pid)) continue;
+    seen.add(pid);
+    ticks += cpu.get(pid) ?? 0;
+    for (const child of children.get(pid) ?? []) queue.push(child);
+  }
+  return ticks * 1e3 / ticksPerSecond;
+}
 
 // src/defaults/dibber.ts
 var DIBBER_VERSION = "0.4.0";
@@ -373,7 +412,7 @@ function gitBuffer(root, args, options = {}) {
 }
 
 // src/defaults/read-only-workspace.ts
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync as readFileSync2, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join as join3, relative, sep } from "node:path";
 var OBJECT_ID = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
@@ -438,7 +477,7 @@ function readOnlyWorkspace(ctx, instructions, git2, byteLimit) {
       const stat = lstatSync(ctx.ticket.file);
       if (!stat.isFile() || stat.size > byteLimit - bytes) throw new Error("invalid reads_only ticket file");
       ticket = join3(cwd, "ticket.md");
-      save(ticket, readFileSync(ctx.ticket.file));
+      save(ticket, readFileSync2(ctx.ticket.file));
     } else if (ctx.ticket.version) {
       throw new Error("reads_only needs verified ticket text from the ticket source");
     } else if (ctx.ticket.path && git2(["--literal-pathspecs", "ls-tree", "-z", sha2, "--", ctx.ticket.path]).length) {
@@ -622,7 +661,7 @@ function ticketOwns(t, pr, patterns, repository) {
 
 // src/defaults/pr-archive.ts
 import { execFileSync as execFileSync3 } from "node:child_process";
-import { lstatSync as lstatSync2, mkdirSync as mkdirSync2, mkdtempSync as mkdtempSync2, readFileSync as readFileSync4, rmSync as rmSync3 } from "node:fs";
+import { lstatSync as lstatSync2, mkdirSync as mkdirSync2, mkdtempSync as mkdtempSync2, readFileSync as readFileSync5, rmSync as rmSync3 } from "node:fs";
 import { tmpdir as tmpdir2 } from "node:os";
 import { basename as basename2, dirname as dirname2, join as join7 } from "node:path";
 
@@ -1618,12 +1657,12 @@ function deliveredDetail(shas, evidence) {
 }
 
 // src/defaults/read-items.ts
-import { existsSync, readdirSync as readdirSync3, readFileSync as readFileSync2 } from "node:fs";
+import { existsSync, readdirSync as readdirSync3, readFileSync as readFileSync3 } from "node:fs";
 import { join as join4, relative as relative2, sep as sep2 } from "node:path";
 function readItems(root, items = "tickets") {
   const dir = join4(root, items);
   if (!existsSync(dir)) return [];
-  return readdirSync3(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => relative2(dir, join4(e.parentPath, e.name)).split(sep2).join("/")).sort().map((path) => ({ path, text: readFileSync2(join4(dir, path), "utf8") }));
+  return readdirSync3(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => relative2(dir, join4(e.parentPath, e.name)).split(sep2).join("/")).sort().map((path) => ({ path, text: readFileSync3(join4(dir, path), "utf8") }));
 }
 
 // src/defaults/ticket-state.ts
@@ -1823,7 +1862,7 @@ async function closeTicket(ctx, result, run2 = exec) {
 }
 
 // src/defaults/tickets-config.ts
-import { existsSync as existsSync2, readFileSync as readFileSync3 } from "node:fs";
+import { existsSync as existsSync2, readFileSync as readFileSync4 } from "node:fs";
 import { join as join6 } from "node:path";
 var NUMBER = "\\d+";
 function readTicketSettings(root, where = root) {
@@ -1831,7 +1870,7 @@ function readTicketSettings(root, where = root) {
   if (!existsSync2(path)) throw new Error(`${where} has no .baton/baton.json \u2014 the ticket commands write the tickets a sync reads; run \`baton repo init\` there first`);
   let json;
   try {
-    json = JSON.parse(readFileSync3(path, "utf8"));
+    json = JSON.parse(readFileSync4(path, "utf8"));
   } catch (e) {
     throw new Error(`.baton/baton.json is not JSON: ${e.message.split("\n")[0]}`);
   }
@@ -1996,7 +2035,7 @@ function archiveIn(dir, branch, id, delivered) {
     if (e.code === "ENOENT") throw new LegError("error.spec", message);
     throw new Error(message);
   }
-  if (said?.id !== id || said.file !== from || said.status !== "done" || parseFrontmatter(readFileSync4(join7(dir, from), "utf8"))?.status !== "done") {
+  if (said?.id !== id || said.file !== from || said.status !== "done" || parseFrontmatter(readFileSync5(join7(dir, from), "utf8"))?.status !== "done") {
     throw new LegError("error.spec", `${id}: Dibber did not mark ${from} done`);
   }
   mkdirSync2(dirname2(join7(dir, to)), { recursive: true });
@@ -2117,6 +2156,7 @@ function homeSlug(checkout) {
 var OUTPUT_MAX = 64 * 1024 * 1024;
 var AGENT_IDLE_MS = 9e5;
 var LEG_CEILING_MS = 18e6;
+var CPU_ACTIVE_SHARE = 0.05;
 function defaultBranch(ctx) {
   return ctx.default_branch ?? (process.env.BATON_DEFAULT_BRANCH || void 0);
 }
@@ -2131,7 +2171,7 @@ function hasPath(checkout, sha2, rel) {
 }
 function ticketTextOf({ ticket, checkout }) {
   try {
-    return ticket.file ? readFileSync5(ticket.file, "utf8") : ticket.path ? readFileSync5(join8(checkout, ticket.path), "utf8") : null;
+    return ticket.file ? readFileSync6(ticket.file, "utf8") : ticket.path ? readFileSync6(join8(checkout, ticket.path), "utf8") : null;
   } catch (e) {
     if (e.code !== "ENOENT") throw e;
     throw new LegError("error.spec", `the leg cannot read its ticket file: ${e.message}`);
@@ -2243,7 +2283,7 @@ async function runAgent(ctx, { course, leg, names, spec, readsOnly: readsOnly2, 
     reviewLimit = (limits2 instanceof Map ? limits2.get("review")?.maxRuns : limits2?.review?.max_runs) ?? (ctx.sourced_course === true ? void 0 : readReviewDefault(show(ctx.checkout, graphSha, REVIEW_DEFAULTS_PATH)));
   }
   const rel = `.baton/courses/${course}/legs/${leg}.md`;
-  let text = typeof ctx.instructions === "string" && ctx.instructions !== "" ? readFileSync5(ctx.instructions, "utf8") : hasPath(ctx.checkout, courseSha, rel) ? show(ctx.checkout, courseSha, rel) : ctx.sourced_course === true ? shipped.instructions : null;
+  let text = typeof ctx.instructions === "string" && ctx.instructions !== "" ? readFileSync6(ctx.instructions, "utf8") : hasPath(ctx.checkout, courseSha, rel) ? show(ctx.checkout, courseSha, rel) : ctx.sourced_course === true ? shipped.instructions : null;
   if (reconcile) text = `${text ?? ""}
 
 Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station, displaced: ctx.displaced, evidence: ctx.evidence })}
@@ -2306,6 +2346,8 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
       });
       let so = "", se = "";
       let lastOut = startedAt;
+      let lastCpu = startedAt;
+      let cpuSample = null;
       let watch = void 0;
       child.stdout.on("data", (c) => {
         lastOut = (/* @__PURE__ */ new Date()).getTime();
@@ -2339,10 +2381,18 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
         if (ctx.signal.aborted) onAbort();
         else ctx.signal.addEventListener("abort", onAbort, { once: true });
       }
-      const signals = () => [
+      const processes = (now) => {
+        const used = treeCpuMs(child.pid);
+        if (used == null) return [];
+        if (cpuSample != null && used - cpuSample.used >= CPU_ACTIVE_SHARE * (now - cpuSample.at)) lastCpu = now;
+        cpuSample = { at: now, used };
+        return [["processes", lastCpu]];
+      };
+      const signals = (now) => [
         ["stdout", lastOut],
         ["wrapper-log", newestWrite(wrapperLog)],
-        ...storePaths.length > 0 ? [["harness-store", storePaths.reduce((best, p) => Math.max(best, newestWrite(p)), 0)]] : []
+        ...storePaths.length > 0 ? [["harness-store", storePaths.reduce((best, p) => Math.max(best, newestWrite(p)), 0)]] : [],
+        ...processes(now)
       ];
       const finishWatch = (conclusion3) => {
         if (watch != null) clearInterval(watch);
@@ -2369,7 +2419,7 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
           return;
         }
         if (canInteract) return;
-        const all = signals();
+        const all = signals(now);
         if (all.every(([, at]) => now - at >= AGENT_IDLE_MS)) {
           conclusion2 = { cause: "agent_concluded_idle", idle_ms: AGENT_IDLE_MS, quiet_signals: all.map(([name]) => name) };
           finishWatch(conclusion2);
@@ -2526,7 +2576,7 @@ function runTests(ctx, course, leg, shipped) {
     if (existsSync3(modules) && !existsSync3(join8(tree, "node_modules"))) symlinkSync(modules, join8(tree, "node_modules"), "dir");
     let pkg = {};
     try {
-      pkg = JSON.parse(readFileSync5(join8(tree, "package.json"), "utf8"));
+      pkg = JSON.parse(readFileSync6(join8(tree, "package.json"), "utf8"));
     } catch {
     }
     const declared = [pkg?.dependencies, pkg?.devDependencies].some((deps) => deps !== null && typeof deps === "object" && Object.keys(deps).length > 0);
