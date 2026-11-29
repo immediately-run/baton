@@ -61,8 +61,7 @@ describe('S-BTN-255 the session’s actions (B-204)', () => {
       expect(typeof a.summary).toBe('string');
       expect(a.input.type).toBe('object');
     }
-    // Every entry of the table lists a session of some role: an administrator is shown all
-    // that list its own.
+    // An administrator's session is shown all entries that list its role.
     expect(body.actions.length).toBe(ACTIONS.filter((a) => a.callers.some((c) => c.principal === 'session' && c.roles?.includes('administrator'))).length);
   });
 
@@ -107,6 +106,23 @@ describe('S-BTN-255 the session’s actions (B-204)', () => {
     expect(await apiKeyCall(api.key, '/v1/actions')).toEqual(bearer);
     expect((await keyCall(owner, '/v1/owner/docs/owners', { ...remove, confirm: true })).status).toBe(200);
     expect(await apiKeyCall(api.key, '/v1/actions')).toMatchObject({ status: 401, json: { code: 'unauthenticated' } });
+  });
+
+  it('S-BTN-100: only the administrator key discovers and can call the registered key revocation', async () => {
+    const find = (body: { actions: ListedAction[] }) => body.actions.find(({ id }) => id === 'admin.key.revoke');
+    const action = find((await read(admin, '/v1/actions')).json as { actions: ListedAction[] });
+    expect(action).toMatchObject({ effect: 'destructive', input: { required: ['confirm'], properties: { confirm: { const: true } } } });
+    expect(find((await read(owner, '/v1/actions')).json as { actions: ListedAction[] })).toBeUndefined();
+    expect(find(await (await sessionCall(cookie, '/v1/actions')).json())).toBeUndefined();
+
+    const api = await makeApiKey();
+    expect((await keyCall(owner, '/v1/owner/docs/owners', { public_key: api.line })).status).toBe(200);
+    const path = action!.http.path.replace('{fingerprint}', encodeURIComponent(api.fingerprint));
+    expect(await keyCall(owner, path, { confirm: true })).toMatchObject({ status: 403, json: { code: 'forbidden' } });
+    expect(await keyCall(admin, path, { confirm: 'true' })).toMatchObject({ status: 428, json: { code: 'confirm-required' } });
+    expect((await apiKeyCall(api.key, '/v1/actions')).status).toBe(200);
+    expect(await keyCall(admin, path, { confirm: true })).toMatchObject({ status: 200, json: { ok: true } });
+    expect((await apiKeyCall(api.key, '/v1/actions')).status).toBe(401);
   });
 
   it('rejects legacy runner tokens and unauthenticated requests', async () => {

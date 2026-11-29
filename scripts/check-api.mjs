@@ -10,6 +10,7 @@ import { resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
+import { ACTIONS } from '../src/shared/actions.mjs';
 import { LOCAL_LOADERS } from './bundle.mjs';
 import { exceptionProblems, openTickets, priorExceptions } from './lib/check-exceptions.mjs';
 import { legacyRoutes, readMethods, routeKey, writeActionIds } from './lib/core-routes.mjs';
@@ -88,8 +89,8 @@ export function registeredWriteRoutes(actions, ids) {
 }
 
 async function run() {
-  const [{ ACTIONS }, { READS }, { MIGRATIONS }] = await Promise.all([
-    load('src/core/actions.ts'), load('src/core/reads/index.ts'), load('src/migrations/index.ts'),
+  const [{ READS }, { MIGRATIONS }] = await Promise.all([
+    load('src/core/reads/index.ts'), load('src/migrations/index.ts'),
   ]);
   // B-272: the dispatchers moved out of baton.ts into src/core/routes/; each file is read alone.
   const routeFiles = ['src/core/baton.ts', ...readdirSync(resolve(ROOT, 'src/core/routes')).filter((f) => f.endsWith('.ts')).sort().map((f) => `src/core/routes/${f}`)];
