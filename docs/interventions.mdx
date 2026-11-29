@@ -1126,3 +1126,70 @@ Entry shape: **When** · **Host** · **Tickets** · **Why it was needed** · **R
   - B-407 itself.
   - The `fix` leg's instructions could tell the agent to merge `main` and push before running
     the full suite, so a leg that is lost costs less. *No ticket yet.*
+
+## 2026-11-29 01:01 — bering's runner restarted at concurrency 2
+
+- **Host:** bering
+- **Tickets:** B-359 (released by the stop at `fixed`), B-360 and B-362 (claimed at once after)
+- **Why it was needed:** the runner ran at concurrency 1 (`start-runner.sh` passes no
+  `--concurrency`), while the grant allows `max_claims: 2`. The owner asked for two legs at once.
+- **Resolution:**
+  - At the owner's word, a watcher waited for B-359's round-6 `fix` to finish (01:01:01),
+    then sent Ctrl-C to `runner-1`. The stop released claim 1055 at `fixed`, with its hand-off
+    and its fix already pushed; only seconds of `run-tests` were lost.
+  - The new runner was started at 01:01:15 in the same window: session
+    `run-20261129-020115-r1`, from a scratchpad copy of `start-runner.sh` that sets
+    `BATON_CLI_PIN=d78f5339` after `runner.env` (the 2026-11-26 hold) and adds `--concurrency 2`.
+    The home is at `d7a7fde3`. It claimed B-360 (review) and B-362 (fix) at once.
+- **Autonomous handling:**
+  - `start-runner.sh` could pass extra arguments through to `baton run`, so a concurrency change
+    needs no copied script (the 2026-11-24 handover proposed this). *No ticket yet.*
+
+## 2026-11-29 12:50 — B-8 narrowed after eight review rounds
+
+- **Host:** bering
+- **Tickets:** B-8 (PR #321), B-410 (filed), B-57 (reference moved)
+- **Why it was needed:**
+  - All eight review rounds held one blocker open: B-8's legacy credential cutover has no
+    design. The PR's authors kept answering that retiring the old paths would strand running runners and that
+    a holder cutover design was needed, so no `fix` run could close it.
+  - The course had no way to say so. A `fix` leg ends at `fixed` or fails; a review answers
+    `approve` or `changes`; `adjudicate` came only after round 8 and offers `merge`, `owner` or
+    `round`, none of which changes the ticket's scope.
+- **Resolution:**
+  - At the owner's word, a PR narrows B-8 to what is built and files B-410 for the cutover,
+    design first.
+- **Autonomous handling:**
+  - A finding that survives a round with the author agreeing it cannot be met in this ticket
+    could go to the owner at once, with a drafted split as an answer. *No ticket yet.*
+
+## 2026-11-29 13:14 — B-42 wedged: its fix legs may not write the files its gate makes them write
+
+- **Host:** bering
+- **Tickets:** B-42 (PR #349)
+- **Why it was needed:**
+  - The gate went red on `5386cad2` (2026-11-26) at `check:api`. Current `main` fixes that failure, so
+    the `fix` instructions say to merge `main`.
+  - Four `fix` runs (two on 2026-11-26, one on 2026-11-27, one on 2026-11-29) pushed nothing. The
+    last three give the same reason: after the merge, `check:spec` requires S-BTN-109 and S-BTN-118 removed from
+    `spec/scenarios-pending.json` (B-42's tests now cover them) and `spec/BATON_SPEC.md`
+    regenerated. The agents read `fix.md`'s "never edits a file another ticket's leg may edit —
+    no CHANGELOG, no index, no aggregate" as forbidding both. Each handed off to "the owner or a
+    separately coordinated change". Nothing carried that to the owner.
+  - Other legs read the same rule the other way: PR #321 changes both files.
+  - The wait made it worse. The branch is now 680 commits behind `main` with 14 conflicting
+    files, mostly in `src/runner/`. Neither ledger file is among the 14.
+  - The claims end `released:cannot-finish:transient`, so each is offered again as if a retry
+    could help.
+- **Resolution:**
+  - None yet. The cause was investigated at the owner's word and logged here; unwedging B-42
+    needs the merge done, by a person or by a leg told it may write the two files.
+- **Autonomous handling:** *no ticket yet* for any of these.
+  - The `fix` and `implement` rule could except what the gate itself requires of the PR:
+    a generated file, and a list entry the PR's own tests retire.
+  - The two files could stop being shared: one file per pending scenario, and the spec index
+    checked without being committed.
+  - A second `fix` run that pushes nothing on the same head could ask the owner, instead of
+    ending `transient`.
+  - The gate could test the head merged with current `main`, so a branch is brought up to date
+    while that is cheap.
