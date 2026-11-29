@@ -443,6 +443,12 @@ export function seedClaimSeat(fields: ClaimSeatSeed): Promise<void> {
   return withCore((core) => insertFixture(core.store, 'claim_seats', fields));
 }
 
+export function seedCapabilityCapacity(capability: string, capacity: number): Promise<void> {
+  return withCore((core) => insertFixture(core.store, 'capability_capacity', {
+    capability, capacity, set_by: 'test', set_at: core.now(),
+  }));
+}
+
 type ClaimSeed = {
   ticket_id: string; runner_id: number; request_id: string; nonce: string; snapshot_sha: string | null;
   claimed_at: number; status: string; ended_at?: number | null; end_reason?: string | null; station?: string;

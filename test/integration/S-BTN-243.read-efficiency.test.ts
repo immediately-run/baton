@@ -7,6 +7,7 @@ import {
   setAdminKeys, setClock, tick, ticket, webhookCall, withCore, clearTicketRequirements, setTicketRankIn, seedClaim, seedMessage,
   seedTicketOverride, seedTicketOverrideIn, setCourseLegCapabilities, setCredentialAllowedCapabilities, putRunnerGrant,
   setCoursePersonLegs, setCredentialCreatedBy, revokeRunnerGrants, removeRunnerCapability, revokeCredentialIn, seedHistoricalChainRuns,
+  seedCapabilityCapacity,
 } from '../helpers';
 import { makeKey } from '../lib/sshKeys';
 
@@ -235,7 +236,7 @@ describe('S-BTN-243 bounded reads without changing matching', { timeout: 120_000
     for (let i = 1; i <= 180; i++) git.add(`T-${i}`, { rank: i, requires: ['authentication'] });
     git.add('SEATED', { requires: ['authentication'] });
     expect((await git.post()).status).toBe(200);
-    await rows(`INSERT INTO capability_capacity VALUES ('authentication', 2, 'test', ?)`, now);
+    await seedCapabilityCapacity('authentication', 2);
     const holder = await register('mac');
     expect(await claimItem('mac', holder.secret, { ticket_id: 'docs:SEATED' })).toMatchObject({ status: 200 });
 

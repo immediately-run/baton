@@ -138,7 +138,7 @@ type QueueFact = Queued & {
   course_id: string; station: string; at_start: number; expedite: number; hold: number; retry_after: number | null;
   last_end_observation: number; unconfirmed: number; unfenced: number; blocked: number;
   requires: string[] | null; bars: string[]; resource_needs: number;
-  history: [credential: string, leg: string][];
+  history: [credential: string, leg: string][] | string;
 };
 
 /** A row of the candidate query (§7.2). */
@@ -1111,7 +1111,10 @@ export class Claims {
             get ranByKey() {
               if (!posted.noChainFrom?.length) return [];
               const g = core.stations.graph(item.repository, item.course);
-              return q.history.filter(([key]) => key === w.credential_id)
+              // SQLite versions differ in whether the projection's scalar subquery preserves
+              // the JSON subtype. Already persisted pages can contain either representation.
+              const history = typeof q.history === 'string' ? JSON.parse(q.history) as [string, string][] : q.history;
+              return history.filter(([key]) => key === w.credential_id)
                 .map(([, name]) => (g ? resolveLeg(g, name) ?? name : name));
             },
             get seats() { return core.seatFacts(item, leg, null); },
