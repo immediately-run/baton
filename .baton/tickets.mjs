@@ -148,9 +148,12 @@ function parseFrontmatter(text) {
     const [, key, rest] = kv;
     if (rest.trim() === "") {
       const items = [];
-      while (i + 1 < lines.length && /^\s*-\s+/.test(lines[i + 1])) {
+      while (i + 1 < lines.length) {
+        const next = lines[i + 1];
+        const item = /^\s*-\s+(.*)$/.exec(next);
+        if (item) items.push(unquote(item[1]));
+        else if (!/^\s*(?:#.*)?$/.test(next)) break;
         i++;
-        items.push(unquote(lines[i].replace(/^\s*-\s+/, "")));
       }
       out[key] = items;
     } else if (/^\[.*\]$/.test(rest.trim())) {

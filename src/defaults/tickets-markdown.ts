@@ -67,11 +67,14 @@ export function parseFrontmatter(text: string): Record<string, unknown> | null {
     if (!kv) continue; // prose or malformed lines are not fields
     const [, key, rest] = kv;
     if (rest.trim() === '') {
-      // A block list: every following `- item` line.
+      // Comments and blank lines do not end a block list; the next field does.
       const items: string[] = [];
-      while (i + 1 < lines.length && /^\s*-\s+/.test(lines[i + 1])) {
+      while (i + 1 < lines.length) {
+        const next = lines[i + 1];
+        const item = /^\s*-\s+(.*)$/.exec(next);
+        if (item) items.push(unquote(item[1]));
+        else if (!/^\s*(?:#.*)?$/.test(next)) break;
         i++;
-        items.push(unquote(lines[i].replace(/^\s*-\s+/, '')));
       }
       out[key] = items;
     } else if (/^\[.*\]$/.test(rest.trim())) {

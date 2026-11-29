@@ -350,7 +350,10 @@ describe('syncMain’s sync key (B-88, R-BTN-93)', () => {
     keyDir = mkdtempSync(join(tmpdir(), 'baton-needs-facts-'));
     const factsFile = join(keyDir, 'facts.json');
     writeFileSync(factsFile, '[]');
-    writeFileSync(join(dir, 'tickets', 'one.mdx'), '---\nid: T-1\ntitle: One\nneeds: [release:@immediately-run/dibber@9.9.9]\n---\n');
+    writeFileSync(join(dir, 'tickets', 'one.mdx'), [
+      '---', 'id: T-1', 'needs:', '  # External prerequisites', '  - release:@immediately-run/dibber@9.9.9',
+      '', '  - person:Sign the form', 'title: One', '---', '',
+    ].join('\n'));
     copyFileSync(join(ROOT, '.baton', 'tickets.mjs'), join(dir, '.baton', 'tickets.mjs'));
     const sha = commitAll(dir);
     const { transport, seen } = recording();
@@ -362,7 +365,10 @@ describe('syncMain’s sync key (B-88, R-BTN-93)', () => {
       for (const met of [false, true]) {
         expect(await syncMain({ root: dir, url: 'https://baton.test', factsFile, token: 'test', transport, log: () => {} })).toBe(0);
         expect(await seen.at(-1)!.json()).toMatchObject({ sha, tickets: [expect.objectContaining({
-          id: 'T-1', outside_needs: [{ kind: 'release', text: '@immediately-run/dibber@9.9.9', met }],
+          id: 'T-1', title: 'One', outside_needs: [
+            { kind: 'release', text: '@immediately-run/dibber@9.9.9', met },
+            { kind: 'person', text: 'Sign the form' },
+          ],
         })] });
       }
       expect(registry).toHaveBeenCalledTimes(2);
