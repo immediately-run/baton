@@ -161,7 +161,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
 
 ### 11.3 The actions, the CLI and MCP
 
-- **R-BTN-129 (principals, scopes and effects).** `status: partly B-25` Every route and command is an action: an id,
+- **R-BTN-129 (principals, scopes and effects).** `status: partly B-25 B-422 B-424` Every route and command is an action: an id,
   the principals that may call it with their scopes, and an effect.
   - **Principals.** `administrator`, `owner`, `member` (a member key, R-BTN-204), `session` (a
     dashboard session carrying its key's role, R-BTN-155),
@@ -179,7 +179,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     request matching no action is `404 not-found`.
   - **The registry.** One file of actions from which the router, the CLI's help, the
     dashboard's controls, MCP's tools and `GET /v1/actions` are generated, under one
-    `authorize`, is not built (B-25):
+    `authorize`, is not built (B-422):
     [the proposal, §1](../proposals/people-and-dashboard.md#1-the-action-registry). Until it
     is, §14 lists each route with its callers and R-BTN-127's table each command.
 
@@ -325,8 +325,8 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     ends as its lease lapses (R-BTN-9). No client installs, fetches or switches its version on
     Baton's answer, and the header carries version numbers only (R-BTN-107).
 
-- **R-BTN-130 (MCP and delegated keys).** `status: specified B-25` Baton serves no MCP endpoint and registers no
-  delegated key (B-25, B-124). What a delegated key may do is R-BTN-186's. The design of
+- **R-BTN-130 (MCP and delegated keys).** `status: specified B-423` Baton serves no MCP endpoint and registers no
+  delegated key (B-423, B-124). What a delegated key may do is R-BTN-186's. The design of
   `POST /v1/mcp` and the MCP key is
   [the proposal, §2](../proposals/people-and-dashboard.md#2-mcp); OAuth for MCP clients that
   cannot send a bearer is [BATON_MCP_OAUTH_SPEC](../BATON_MCP_OAUTH_SPEC.md) (B-73).

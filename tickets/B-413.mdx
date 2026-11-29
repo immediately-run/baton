@@ -1,0 +1,52 @@
+---
+title: "B-413 — Separate tickets stop sharing the pending-scenario list and the spec index"
+id: B-413
+project: baton
+status: available
+updated: 2026-11-29
+repos:
+  - baton
+tags:
+  - roadmap-item
+order: 1111
+description: "One file per pending scenario in place of spec/scenarios-pending.json, and spec/BATON_SPEC.md generated where it is read and no longer committed, so two tickets' branches never write the same file for them."
+topics:
+  - baton
+owns: {}
+prs: []
+depends_on: []
+---
+
+**Brief:** the owner, 2026-11-29 (in a Claude Code session on bering): "Stop sharing the files. Use one file per pending scenario, and stop committing the spec index. That follows the 'separate tickets never share a write target' decision."
+
+**Spec:** [BATON_SPEC §15](../spec/BATON_SPEC/15-verification.md#sec-15) ([R-BTN-30](../spec/BATON_SPEC/15-verification.md#sec-15): the pending list and its check).
+
+**Depends on:** none.
+
+**Related:** B-276 (the ledger), B-179 (the index), B-411 (the rule this makes unnecessary for these files); [the interventions log](../docs/interventions.mdx), 2026-11-29, 13:14.
+
+### What to build
+
+1. **One file per pending scenario**, named by its id, replacing `spec/scenarios-pending.json`. `check:spec` reads the directory and keeps its shrink-only rule against the base.
+2. **The index is not committed.** `npm run spec:index` still writes `spec/BATON_SPEC.md`, ignored by git. Every reader is served: agents told by `CLAUDE.md` and `AGENTS.md` to open it, the Grove bundle `check:wiki` compiles, links to it, and a leg's fresh checkout. Say for each how it gets one.
+3. `check:spec` stops comparing a committed index, and keeps every other check it makes.
+4. Branches open at the merge: say what they do about their copy.
+
+### Exit criteria
+
+- [ ] Two branches that each retire a different pending scenario merge with no conflict, in a test.
+- [ ] A fresh clone can read the index by one documented command, and the wiki builds.
+- [ ] `CLAUDE.md`, the babysit skill and the context pages name the new way; `npm test` and `npm run check:wiki` green.
+
+### Trust
+
+Checked-in text and generated text; no key, grant or deploy is touched. A CI change the wiki may need is the owner's (`.github/`): name it, do not make it.
+
+### Invariants
+
+- The pending list only shrinks (R-BTN-30).
+- Every rule, scenario and gate id still resolves to one home.
+
+## Status
+
+_filed 2026-11-29. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._

@@ -1,0 +1,55 @@
+---
+title: "B-424 — Confirmed cancellation through the registry: ticket.cancel on the overrides route"
+id: B-424
+project: baton
+status: available
+updated: 2026-11-29
+repos:
+  - baton
+tags:
+  - roadmap-item
+order: 1130
+tier: critical
+description: "The cancellation part of B-25: a cancel-only request on the overrides route selects ticket.cancel, requires confirm, and runs B-65's supersession and cancel leg with B-64's withdrawal, never a hold or an expedite."
+topics:
+  - baton
+owns: {}
+prs: []
+depends_on:
+  - B-422
+  - B-64
+  - B-65
+---
+
+**Brief:** the owner, 2026-11-29 (in a Claude Code session on bering): "Split B-25 as proposed. yes". The proposal narrowed B-25 to what PR #382 delivers and moved the rest to B-422, B-423 and this ticket.
+
+**Spec:** [BATON_SPEC §11.3](../spec/BATON_SPEC/11-people.md#sec-11-3) ([R-BTN-129](../spec/BATON_SPEC/11-people.md#sec-11-3)), [§12.2](../spec/BATON_SPEC/12-security.md#sec-12-2) (destructive actions), [§7.8](../spec/BATON_SPEC/07-conditions.md#sec-7-8) ([R-BTN-171](../spec/BATON_SPEC/07-conditions.md#sec-7-8)); [R-BTN-168](../spec/BATON_SPEC/07-conditions.md#sec-7-7).
+
+**Depends on:** B-422 (the registry), B-64 (withdrawal delivery) and B-65 (supersession and the cancel leg). B-25 named neither, so #382 could not meet this part.
+
+### What is wrong today
+
+The overrides route selects hold, unhold or expedite. A cancel-only request selects nothing and answers `invalid-params` (#382's review thread 4663310021).
+
+### What to build
+
+1. Register `ticket.cancel`, told apart on the overrides route by field and value, destructive, refused `confirm-required` without `confirm: true`.
+2. Dispatch it to B-65's claim supersession and cancel leg and B-64's withdrawal.
+3. A request that carries two override acts is refused, not half-applied.
+
+### Exit criteria
+
+- [ ] Scenarios on both hosts: refused unconfirmed; confirmed over a running claim; confirmed with nothing running; a caller not listed is refused before confirmation is looked at.
+- [ ] `npm test`, `npm run typecheck`, `npm run check:spec` and `npm run check:actions` green; merged under the review gate.
+
+### Trust
+
+The cancel request is an input an owner or a session makes, judged by `authorize` at its route and confirmed. It names no ticket text, and no pusher can write it.
+
+### Invariants
+
+- No cancel takes effect without `confirm: true` from a caller the registry lists.
+
+## Status
+
+_filed 2026-11-29. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._
