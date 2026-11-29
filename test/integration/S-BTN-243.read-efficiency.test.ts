@@ -227,6 +227,30 @@ describe('S-BTN-243 bounded reads without changing matching', { timeout: 120_000
     ]);
   });
 
+  it('samples a seat-limited queue within the cold claim read budget', async () => {
+    // As in the chain regression, keep workerd alarms out of the request measurement.
+    const now = Date.now() + 3_600_000;
+    await setClock(now);
+    const { git, idle } = await busyBoard();
+    for (let i = 1; i <= 180; i++) git.add(`T-${i}`, { rank: i, requires: ['authentication'] });
+    git.add('SEATED', { requires: ['authentication'] });
+    expect((await git.post()).status).toBe(200);
+    await rows(`INSERT INTO capability_capacity VALUES ('authentication', 2, 'test', ?)`, now);
+    const holder = await register('mac');
+    expect(await claimItem('mac', holder.secret, { ticket_id: 'docs:SEATED' })).toMatchObject({ status: 200 });
+
+    const claim = await measure(() => claimItem('vm-a', idle.secret));
+    expect(claim.value).toMatchObject({ status: 200, json: { ticket_id: 'docs:T-1' } });
+    if (HOST === 'cloudflare') expect(claim.read, 'seat-limited claim rows_read').toBeLessThanOrEqual(300);
+
+    // The later leg passed at claim time, before T-1 took the last free seat.
+    expect(await rows(`SELECT d.value->>'code' AS code FROM queue_claim_observations o,
+      json_each(o.payload_json, '$.diagnoses') d WHERE d.value->>'ticket_id' = 'docs:T-180'`)).toEqual([{ code: null }]);
+    const other = await register('test');
+    expect(await claimItem('test', other.secret, { ticket_id: 'docs:T-180' }))
+      .toMatchObject({ json: { code: 'capacity-full', capability: 'authentication' } });
+  });
+
   it('S-BTN-243: the saturated expedite lane keeps the two runs in default rank order', async () => {
     // Keep alarms scheduled by fixture setup in the future too, not just the last one armed.
     await setClock(Date.now() + 3_600_000);

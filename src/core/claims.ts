@@ -168,6 +168,7 @@ function ordinaryOrder(a: Candidate, b: Candidate): number {
 interface RequestCache {
   bars: Map<string, ReturnType<Admin['bars']>>;
   capacity: { capability: string; capacity: number }[] | null;
+  occupiedSeats: Map<string, number>;
   head: Map<string, number>;
   minVersion: Map<string, number>;
   unsigned: Set<string> | null;
@@ -290,7 +291,7 @@ export class Claims {
 
   private cached<T>(fn: () => T): T {
     if (this.cache || this.reference) return fn();
-    this.cache = { bars: new Map(), capacity: null, head: new Map(), minVersion: new Map(), unsigned: null, intake: new Map(), item: new Map(), override: new Map(), candidatePages: new Map() };
+    this.cache = { bars: new Map(), capacity: null, occupiedSeats: new Map(), head: new Map(), minVersion: new Map(), unsigned: null, intake: new Map(), item: new Map(), override: new Map(), candidatePages: new Map() };
     try {
       return fn();
     } finally {
@@ -630,10 +631,12 @@ export class Claims {
     const needs = this.rule4Set(item, leg);
     for (const c of caps) {
       if (!needs.has(c.capability)) continue;
-      const held = this.rows<{ n: number }>(
+      // All claim candidates see the same occupancy before the holder is inserted.
+      // An advance excludes its own claim, so it cannot reuse that count.
+      const held = this.memo(except === null ? this.cache?.occupiedSeats : undefined, c.capability, () => this.rows<{ n: number }>(
         `SELECT count(*) AS n FROM claim_seats s JOIN claims k ON k.id = s.claim_id
           WHERE s.capability = ? AND k.id IS NOT ?
-            AND (k.status = 'active' OR (k.status = 'reaped' AND k.fence_pending = 1))`, c.capability, except)[0].n;
+            AND (k.status = 'active' OR (k.status = 'reaped' AND k.fence_pending = 1))`, c.capability, except)[0].n);
       out[c.capability] = { capacity: c.capacity, held };
     }
     return out;

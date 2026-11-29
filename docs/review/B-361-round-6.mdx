@@ -1,0 +1,14 @@
+---
+title: B-361 review round 6
+description: Disposition of the seat-occupancy read-budget blocker.
+---
+
+Reviewed `ac87c319728ee861f8bf112c6bb4c94d3d19c828`. Verdict: **changes required**.
+See the [forge review](https://github.com/immediately-run/baton/pull/479#pullrequestreview-6101921791)
+and its [blocking finding](https://github.com/immediately-run/baton/pull/479#discussion_r4730492679).
+
+**Fixed:** Read-only scheduling passes now reuse the occupancy count for each capped capability.
+The count is discarded before the claim inserts its holder, and checks that exclude a specific
+claim still read occupancy directly. The S-BTN-243 regression measured 570 reads before the fix
+on Cloudflare and passes under the unchanged 300-row cap. It verifies that `docs:T-1` still wins,
+that a later leg passes in the claim-time evidence, and that the next request sees the seat as full.
