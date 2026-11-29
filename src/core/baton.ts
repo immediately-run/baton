@@ -160,12 +160,12 @@ export class BatonCore {
     this.instance = new InstanceSettings({ store, now: () => this.now(), config: ports.config });
     // B-126 (R-BTN-194): ticket provenance, read from the push deliveries the webhooks record.
     this.provenance = new Provenance({ store });
-    const decisionRows = (ticket: string, ids: string[], kind: 'decision-opened' | 'decision-answered') => {
-      for (const id of ids) this.history.record(ticket, { kind, detail: { decision: id } });
+    const decisionRows = (ticket: string, ids: string[], kind: 'decision-opened' | 'decision-answered', at?: number) => {
+      for (const id of ids) this.history.record(ticket, { kind, detail: { decision: id } }, at);
     };
     this.blocks = new Blocks({ store, now: () => this.now(), fits: (runner, ticket) => this.claims.fits(runner, ticket), history: this.history,
       decisions: {
-        opened: (ticket, ids) => { this.notices.opened(ticket, ids); decisionRows(ticket, ids, 'decision-opened'); },
+        opened: (ticket, ids, at) => { this.notices.opened(ticket, ids); decisionRows(ticket, ids, 'decision-opened', at); },
         closed: (ticket, ids) => { this.notices.closed(ticket, ids); decisionRows(ticket, ids, 'decision-answered'); },
       },
       queued: (ticket) => this.queues.touch(ticket), syncWanted: (repository) => this.syncWants.request(repository) });
@@ -191,6 +191,7 @@ export class BatonCore {
       dispatch: (kind, ticketId) => want({ repository: repositoryOf(ticketId), kind }) });
     this.outsideWork = new OutsideWork({ store, now: () => this.now(), graph: (repo, course) => this.stations.graph(repo, course),
       record: (id, row) => this.history.record(id, row), held: (id) => this.blocks.isHeld(id), changed: (id) => this.blocks.write([id]),
+      settleDeferredTerminal: (id) => this.claims.clearAutomaticRetry(id),
       admits: (repo, type) => this.policies.current(repo)?.policy.attestations[type]?.includes('sync') ?? (type === EVIDENCE_TYPE) });
     // B-234 (R-BTN-160, R-BTN-195): the raised conditions — a course's own vocabulary decides a
     // disposition (never the runner's word), a `suspend` url keeps only under R-BTN-92's link
@@ -433,6 +434,7 @@ export class BatonCore {
         lapse = this.blocks.batch(() => {
           const next = this.resources.alarm();
           if (this.blocks.liveChanged()) this.blocks.recount();
+          if (this.ownerState.frozenAt() == null) this.claims.retryExhausted(this.now());
           this.blocks.raiseStalled(this.now());
           return next;
         });

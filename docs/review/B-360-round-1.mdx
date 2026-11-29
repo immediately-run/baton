@@ -1,0 +1,17 @@
+---
+title: B-360 review round 1
+description: Findings and fixes for the first review of automatic hold settlement and bulk retry decisions.
+---
+
+Reviewed [Baton #473](https://github.com/immediately-run/baton/pull/473) at `0854b5f3`
+([review](https://github.com/immediately-run/baton/pull/473#pullrequestreview-6099725246)). The
+verdict was changes. S-BTN-47 covers the fixes on both hosts.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: the ready queue never offers the timed retry](https://github.com/immediately-run/baton/pull/473#discussion_r4728466543) | Fixed: remove only the retry's scheduling block while keeping its decision open; a claim without a ticket id takes the retry. |
+| [Blocking: renumbering strands an unanswered exhaustion](https://github.com/immediately-run/baton/pull/473#discussion_r4728466550) | Fixed: carry the retry question, original cutoff and failed-leg evidence to the new id. |
+| [Blocking: a leg rename defeats the one-retry limit](https://github.com/immediately-run/baton/pull/473#discussion_r4728466555) | Fixed: compare canonical leg names for failure and successful completion; the test uses a normal budget of two failures. |
+| [Blocking: bulk retry clears an unrelated contract decision](https://github.com/immediately-run/baton/pull/473#discussion_r4728466562) | Fixed: answer only the retry when a contract decision or hold remains. |
+| [Should-fix: a refused post can get credited as an accepted closure](https://github.com/immediately-run/baton/pull/473#discussion_r4728466566) | Fixed: require closure evidence from the accepted payload; the regression covers a refused force post followed by an accepted omission. |
+| [Should-fix: impossible cutoff dates normalize silently](https://github.com/immediately-run/baton/pull/473#discussion_r4728466571) | Fixed: reject dates that change when parsed and formatted back to UTC. |

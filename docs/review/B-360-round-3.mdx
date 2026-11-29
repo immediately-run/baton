@@ -1,0 +1,13 @@
+---
+title: B-360 review round 3
+description: Findings and fixes for the third review of automatic hold settlement and bulk retry decisions.
+---
+
+Reviewed [Baton #473](https://github.com/immediately-run/baton/pull/473) at `9d8e9f0f`
+([review](https://github.com/immediately-run/baton/pull/473#pullrequestreview-6100004687)). The
+verdict was changes. S-BTN-47 reproduces both findings and covers the fixes on both hosts.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: successive leg renames during backoff strand an exhaustion](https://github.com/immediately-run/baton/pull/473#discussion_r4728728830) | Fixed: store the failed leg when the hold starts, carry its canonical name through each rename, and mark the automatic retry spent only when the alarm lifts the hold. The regression renumbers the ticket, renames the leg twice before the alarm, and takes the retry with an untargeted claim. |
+| [Blocking: a deferred terminal fact leaves a retry decision open](https://github.com/immediately-run/baton/pull/473#discussion_r4728728832) | Fixed: applying a deferred fact that reaches an end station clears the automatic retry marker and decision. The fact arrival is recorded without crediting an unrelated snapshot. The regression posts the fact during the hold and checks settlement after the alarm. |
