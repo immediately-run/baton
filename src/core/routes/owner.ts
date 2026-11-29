@@ -87,6 +87,8 @@ export async function ownerRoute(core: OwnerCore, req: Request, url: URL, princi
 export async function dashboardSessionRoute(core: Pick<BatonCore, 'admin'>, req: Request, url: URL, _principal: string): Promise<Response | null> {
   if (req.method === 'GET' && url.pathname === '/v1/ui/session') return json({ ok: true });
   const action = matchAction(req.method, url.pathname)?.action;
+  // R-BTN-155: revoke only the caller's session and clear its cookie with the original
+  // attributes (R-BTN-16). The body names no other session.
   if (action?.id === 'ui.logout') {
     authorizeAction({ kind: 'session', role: 'administrator' }, action);
     await readJson(req);
