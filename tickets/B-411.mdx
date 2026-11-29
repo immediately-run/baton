@@ -1,0 +1,49 @@
+---
+title: "B-411 — fix and implement may make the shared-file edits the repository's checks require of their PR"
+id: B-411
+project: baton
+status: in-review
+updated: 2026-11-29
+repos:
+  - baton
+tags:
+  - roadmap-item
+order: 1111
+course: create-pr
+description: "The create-pr instructions forbid editing an index or aggregate, while check:spec requires a PR to regenerate the spec index and retire its scenarios from the pending list; B-42 and B-45 wedged between the two. Allow exactly those edits."
+topics:
+  - baton
+owns: {}
+depends_on: []
+prs: []
+---
+
+**Brief:** the owner, 2026-11-29 (in a Claude Code session on bering): "Let fix and implement regenerate generated files and remove list entries their own tests retire." — "Go-ahead for the `fix.md` rule change".
+
+**Spec:** none changed: the standard courses' instructions are their own files ([R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8)).
+
+**Depends on:** none.
+
+**Related:** B-102 (the rule), B-276 (the ledger check), [the interventions log](../docs/interventions.mdx), 2026-11-29 13:14.
+
+### What to do
+
+In `create-pr`'s `fix` and `implement` instructions, the shipped ones and this repository's, allow two edits where one of the repository's own checks requires them of the PR: regenerating a generated file with the repository's command, and removing from a list the entries the PR's own tests or code retire. The rest of the shared-file rule stands.
+
+### Exit criteria
+
+- [ ] Both copies of both instructions carry the exception and the rule (`test/unit/standard-courses.test.ts`).
+- [ ] The standard course sources are regenerated; `npm test` and `npm run typecheck` green.
+
+### Trust
+
+Instruction text in a control path, landed by a human. It widens what a leg writes by two named edits, which the review round reads in the diff.
+
+### Invariants
+
+- A CHANGELOG or another ticket's file is still never a leg's to edit.
+- No check, list entry or test is weakened to get green.
+
+## Status
+
+_filed 2026-11-29; built in the PR that files it. The id is the next free number by the scan._
