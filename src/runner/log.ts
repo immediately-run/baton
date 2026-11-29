@@ -1,4 +1,4 @@
-import { readdirSync, statSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { harnessActivityPaths } from './harness';
 
@@ -28,6 +28,52 @@ export function newestWrite(path: string, depth = 0): number {
   }
   for (let i = 0; i < names.length && i < 512; i++) best = Math.max(best, newestWrite(join(path, names[i]), depth + 1));
   return best;
+}
+
+/** B-407: the CPU time, in milliseconds, a process and every live descendant have used — their
+ *  own and their reaped children's — read from Linux's `/proc`. A tool the agent runs (a test
+ *  suite writing to a file, a build) prints nothing and writes no store, but burns CPU under the
+ *  agent's process; a hung model call waits on a socket and burns next to none. Null where
+ *  `/proc` is not there to read (macOS): the signal is then absent, never quiet. */
+export function treeCpuMs(root: number | undefined, proc = '/proc', ticksPerSecond = 100): number | null {
+  if (root == null) return null;
+  let names: string[];
+  try {
+    names = readdirSync(proc);
+  } catch {
+    return null;
+  }
+  const children = new Map<number, number[]>();
+  const cpu = new Map<number, number>();
+  for (const name of names) {
+    if (!/^\d+$/.test(name)) continue;
+    let stat: string;
+    try {
+      stat = readFileSync(join(proc, name, 'stat'), 'utf8');
+    } catch {
+      continue; // exited between the listing and the read
+    }
+    // The command name sits in parentheses and may itself hold spaces or parentheses: the
+    // fields that follow begin after the last ')' — state, ppid, …, utime (14), stime, cutime, cstime.
+    const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+    const pid = Number(name);
+    const ppid = Number(fields[1]);
+    cpu.set(pid, [11, 12, 13, 14].reduce((sum, i) => sum + (Number(fields[i]) || 0), 0));
+    const siblings = children.get(ppid);
+    if (siblings) siblings.push(pid); else children.set(ppid, [pid]);
+  }
+  if (!cpu.has(root)) return null;
+  let ticks = 0;
+  const seen = new Set<number>();
+  const queue = [root];
+  while (queue.length > 0) {
+    const pid = queue.pop() as number;
+    if (seen.has(pid)) continue;
+    seen.add(pid);
+    ticks += cpu.get(pid) ?? 0;
+    for (const child of children.get(pid) ?? []) queue.push(child);
+  }
+  return (ticks * 1000) / ticksPerSecond;
 }
 
 /** B-108: the leg in flight's disk activity signals — the wrapper's log (B-95's example path

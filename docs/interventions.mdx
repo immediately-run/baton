@@ -964,3 +964,165 @@ Entry shape: **When** · **Host** · **Tickets** · **Why it was needed** · **R
   or check placement before the claim — and resume when placement succeeds; a placement failure
   should be named as one, not as a moved ticket, and should not cost the ticket a retry.
   *No ticket yet.*
+
+## 2026-11-25 17:28 – 2026-11-26 04:24 — review refused after every fix: B-30's independent-review rule with one runner
+
+- **Host:** bering (one runner, one key)
+- **Tickets:** B-139, B-147, B-8, B-25, B-294, B-42, B-45, B-258, B-273, B-281, B-136, B-146, B-55,
+  R3-1263 — each suspended at `fixed` on green tests, some several times
+- **Why it was needed:**
+  - #347 (B-30, merged 2026-11-25 17:28) set `no_chain_from: [implement, fix]` on create-pr's
+    `review`, in both the shipped course and this repository's `.baton/` course: the key that
+    implemented or fixed a ticket may not run its review (R-BTN-106).
+  - bering's runner has one key. After any fix it could not advance into review, so the claim
+    ended `suspended:fixed`; no other runner existed to take the review, and Baton offered the
+    ticket back to the same runner, which ran run-tests again and suspended again.
+  - The runner's log said only "next the end"; the refusal (`chain`) was found by reading a
+    ticket's history and its stub's result (green, `next: review`).
+- **Resolution:**
+  - The owner, 2026-11-25: "i don't think this makes sense now that legs are sandboxed and
+    isolated." #432 drops the rule from both create-pr graphs, moves the course to version 4,
+    keeps the review instructions' different-model rule and the gate itself (R-BTN-106) for
+    courses that opt in; the standard course sources were regenerated and the spec index
+    refreshed. Merged at the owner's word 2026-11-26 04:24 after CI.
+  - Around 05:55 B-322's green tests went straight to review in the same claim: the server checks
+    `chain` against the course in force, so version 4 applied from the next sync.
+- **Autonomous handling:** a course rule that no registered runner can satisfy should be refused
+  when the course is posted, or at least named in the runner's log, not found by reading
+  histories. *No ticket yet.*
+
+## 2026-11-26 — run-tests ↔ fix loops on B-322 and B-8: B-231's check was off for nearly every ticket
+
+- **Host:** bering
+- **Tickets:** B-322 (17 run-tests rounds on a branch whose PR #407 had merged at 06:11), B-8 (15)
+- **Why it was needed:**
+  - Each round: run-tests failed, the fix leg's agent pushed nothing, the fix still reached
+    `fixed`, run-tests added an empty `tests red` marker and tested the same code again — up to
+    the gate's 30 runs. B-322's fix agents said every round that #407 was merged and there was
+    nothing to push; its branch, 62 commits behind `main`, failed `main`'s newer type-coverage
+    allowlist.
+  - B-231 should end such a round ("the fix leg pushed nothing … no fix, no position"), but the
+    stub made the check only when `ticketRepositories(...)` was empty (B-255's exemption for
+    tickets whose PRs may live in another repository). `repos: [baton]`, the ticket's own home,
+    resolved to `immediately-run/baton` and counted as another repository — so for nearly every
+    Baton ticket the check was off.
+  - B-8's branch merges `main` each round; its agent reports the remaining failures (S-BTN-48's
+    replay answering 422, B-337's unlinked spec citations) reproduce on clean `main` in the
+    runner's sandbox, though `main`'s CI is green. Not resolved.
+- **Resolution:**
+  - #446 marks B-322 done (#407) and archives it, so the next sync ends its claim (R-BTN-35);
+    #407's docs-side follow-ups are noted there.
+  - #447: the fix stub drops the home repository (the checkout's origin, and `ctx.ticket.home`
+    through `baton.json`'s `repos` map) before deciding the PRs may live elsewhere; tested in
+    `defaults-cli`'s B-231 case. The standard sources are regenerated in it; this repository's
+    own `.baton/courses/create-pr/legs/*.mjs` are not — regenerating them brings ~4,000 lines of
+    other runtime changes merged since they were last built, so that is the owner's separate
+    decision, and until then bering's runner keeps the old check.
+- **Autonomous handling:**
+  - B-231 with #447, once this repository's stubs are regenerated.
+  - run-tests should ask whether the ticket's PRs have merged before testing a branch again; a
+    gate that fails on what a fix cannot change (the sandbox's own failures) should not cost 30
+    rounds. *No ticket yet.*
+  - Generated stubs that lag their source by thousands of lines should fail a check. *No ticket
+    yet.*
+
+## 2026-11-26 14:20–15:18 — two runner restarts: #450's stubs, then a CLI that failed every claim
+
+- **Host:** bering
+- **Tickets:** B-8 and B-25 (drained), then 14 tickets released by the new CLI (B-131, B-136,
+  B-146, B-42, B-318, B-336 to B-347 among them)
+- **Why it was needed:**
+  - **The first restart.** #450 regenerated this repository's create-pr stubs, so that a fix
+    that pushes nothing fails again (#447). A claim runs its own snapshot's stubs, so B-8 and
+    B-25 (run-tests 21 and 12 of 30) kept the old ones. At the owner's word the runner was
+    drained (SIGTERM to its process, found by its command line; both claims ended
+    `released:requested`, no retry spent) and restarted at 14:45 on CLI `f938afdc`, the tip
+    `start-runner.sh` requires.
+  - **The second.** From then on every claim failed its ticket-source check: "the ticket source
+    at the snapshot would not load (the ticket source's describe wrote no outcome)", reported
+    as "ticket moved under the claim" and released `stale-board` — 14 in half an hour, each then
+    waiting for a sync.
+  - **The cause.** B-55 (#316, merged 2026-11-25 23:04) made `src/runner/legProcess.mjs`, the
+    wrapper every source, leg and close call runs through, import `./legClient.mjs` beside it.
+    The runner's bundle step copies both into `.local/`, but the fieldhouse E2B executor writes
+    only the one wrapper file into the sandbox (`sbx.files.write(brief.wrapper, …)`). In the
+    sandbox the import fails before the wrapper prints anything. Run locally, beside its client,
+    the same wrapper answers `describe` correctly — so no test saw it, and CLI `d78f5339` (before
+    B-55) still works with `main`'s ticket source.
+- **Resolution:**
+  - At the owner's word the runner was drained again (15:17, no claims held) and restarted at
+    15:18 on CLI `d78f5339`, pinned by a scratchpad copy of `start-runner.sh` that sets
+    `BATON_CLI_PIN` after `runner.env` (which sets `branch:main`). The home, and so #450's stubs,
+    stay at `main`.
+  - The fix (the wrapper self-contained, with a test that runs it alone) follows in its own PR;
+    until it lands, bering's CLI must not move past `d78f5339`.
+- **Autonomous handling:**
+  - A test that runs the built wrapper from a directory holding nothing else, as the executor
+    does — the contract between the CLI and any executor is "one wrapper file". *In the fix's
+    PR.*
+  - A runner that fails the same check on every claim should stop claiming and say so, not
+    release ticket after ticket (B-336 covers sandbox placement; this is the same shape).
+  - A source-check failure is not "ticket moved under the claim"; it should not be released
+    `stale-board`. *No ticket yet.*
+
+## 2026-11-28 10:15–11:50 — restart after a reboot; `main` red on two tickets without Invariants
+
+- **Host:** bering
+- **Tickets:** B-359 (#471, released), B-360 (in `implement`); B-366 and B-371 (the cause)
+- **Why it was needed:**
+  - **The restart.** bering rebooted about 10:12 local. The gateway, Embed and the flag stand-in
+    came back on their own. At the owner's word the runner was started at 10:15 in tmux window
+    `1`, session `run-20261128-101533-r1`, concurrency 1, from a scratchpad copy of
+    `start-runner.sh` that sets `BATON_CLI_PIN=d78f5339` after `runner.env`. `main`'s
+    `src/runner/legProcess.mjs` still imports `./legClient.mjs`, so the 2026-11-26 hold on the CLI
+    stands.
+  - **`main` is red.** `f560737f` filed B-359 to B-371, and B-366 and B-371 have no
+    `### Invariants` section, which `check.sections_from_id` (B-176) requires. `baton tickets
+    check` exits 1, so S-BTN-189 ("this repository's tickets pass the check") fails `npm test` on
+    `main` (`b630e6b8`) and on every branch from it.
+  - **What it cost.** B-359's `run-tests` came back red on that test alone. Its `fix` agent found
+    the cause, rightly changed nothing outside its ticket, and the claim ended
+    `released:cannot-finish:transient` at `pr-open`. Every create-pr ticket meets the same wall
+    until `main` is green.
+- **Resolution:**
+  - At the owner's word, this PR adds an Invariants section to B-366 and B-371, drawn from their
+    own text. `baton tickets check` reports no findings, and S-BTN-189 passes (it fails without
+    the change). The runner kept running.
+- **Autonomous handling:**
+  - A filing commit that leaves `baton tickets check` failing should not reach `main`: the
+    filing path could run the check before it pushes. *No ticket yet.*
+  - A `fix` leg that finds `main` itself red, with nothing to fix in its own ticket, could end
+    with a distinct reason, so the runner stops spending attempts on every ticket. *No ticket
+    yet.*
+
+## 2026-11-28 13:35–16:10 — fix legs killed mid-suite as idle; B-407 filed and built
+
+- **Host:** bering
+- **Tickets:** B-360 and B-362 (released), B-359 (fixed after one such loss); B-407 (the fix)
+- **Why it was needed:**
+  - Once #472 made `main` green, the next `fix` legs knew what to do. B-362's agent said "`main`
+    now contains the fix … before merging `main` into the PR branch". About 30 seconds in, each
+    agent started two full test runs at once (the PR branch and `main`), with output sent to
+    files under `/tmp/opencode/`.
+  - The stub's idle watch reads only stdout, the wrapper's log and the harness store. A silent
+    suite moves none of them. At 15 minutes the stub concluded each agent idle
+    (`agent_concluded_idle`, B-360 at 13:52) and killed it mid-suite. Both claims ended
+    `released:cannot-finish:transient`, each spending a retry.
+  - The runner's liveness line read "newest activity 21478m ago (harness-store)" for every leg
+    all day: the host's store, which the E2B sandbox never writes.
+  - This is likely the 2026-11-24 handover's open investigation 3. Those "stalls" ended on a
+    completed `shell` call, and they happen at concurrency 1.
+- **Resolution:**
+  - At the owner's word, B-407 was filed and built in one PR. The stub's idle watch gains a
+    fourth signal, `processes`: CPU used by the agent's process tree, read from `/proc`, live
+    at 5% of one core. The runner's line counts only activity since the leg began.
+  - The seven checked-in `create-pr` stubs took B-407's change alone. A full regeneration would
+    also have brought in everything since #447, unchecked against bering's CLI, which stays
+    held at `d78f5339`.
+  - Claims load their stubs from their snapshot (`src/runner/home.ts`), so the fix reaches
+    bering's next claim after the merge's sync, with no restart. The liveness-line half is CLI
+    code and waits for the CLI to move past `d78f5339`, which waits on the wrapper fix.
+- **Autonomous handling:**
+  - B-407 itself.
+  - The `fix` leg's instructions could tell the agent to merge `main` and push before running
+    the full suite, so a leg that is lost costs less. *No ticket yet.*
