@@ -41,6 +41,7 @@ const ROWS: TicketRow[] = [
 ];
 const COUNTS = { unconfirmed: 1, running: 2, 'waiting-person': 1, held: 1, blocked: 6, 'backing-off': 1, suspended: 1, ready: 5, closed: 1, total: 19 };
 const LIST = '/v1/repositories/docs/tickets';
+const RUNNERS = '/v1/repositories/docs/runners';
 
 function serve(routes: Record<string, Route> = {}) {
   return mockFetch({
@@ -52,6 +53,23 @@ function serve(routes: Record<string, Route> = {}) {
 }
 const rowOf = (local: string) => [...document.querySelectorAll('tr.tk-row')].find((tr) => tr.querySelector('th .mono')?.textContent === `docs:${local}`) as HTMLElement;
 const bandOf = (local: string) => rowOf(local).nextElementSibling as HTMLElement;
+
+it.each(['board', 'tickets'])('S-BTN-22: %s switches from the queue to a selected runner’s offers', async (page) => {
+  const query = page === 'board' ? '?state=ready' : '';
+  const answer = (ready_position: number) => ({ tickets: [{ ...ROWS[0], rank: 20, ready_position }], counts: COUNTS, matched: 1 });
+  serve({
+    '/v1/repositories/docs/board': { granted_capabilities: null },
+    [RUNNERS]: { runners: [{ runner_id: 4, hostname: 'host-four', session_name: 'sess-four', alive: true, kind: 'vm' }] },
+    [`${LIST}${query}`]: answer(3),
+    [`${LIST}${query}${query ? '&' : '?'}offer_runner=4`]: answer(1),
+    [`${LIST}?state=running`]: { tickets: [], counts: COUNTS, matched: 0 },
+  });
+  renderApp(`/repositories/docs/${page}`);
+  expect(await screen.findByText(/queue #3/)).toBeDefined();
+  await screen.findByRole('option', { name: 'host-four · sess-four' });
+  fireEvent.change(screen.getByRole('combobox', { name: 'Order for' }), { target: { value: '4' } });
+  expect(await screen.findByText(/offer #1/)).toBeDefined();
+});
 
 describe('the Tickets table (B-209 item 2)', () => {
   it('sums a tab’s count from the read’s counts, and draws none where the read has none', () => {
@@ -169,7 +187,7 @@ describe('the Tickets table (B-209 item 2)', () => {
     expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
     expect(calls.some((c) => c.path === `${LIST}?state=ready&q=x&cursor=c.1`)).toBe(true);
     // Apart from the shell, only the list and the runner picker read.
-    expect([...new Set(calls.map((c) => c.path.split('?')[0]))].sort()).toEqual(['/v1/actions', '/v1/repositories', '/v1/repositories/docs/runners', LIST]);
+    expect([...new Set(calls.map((c) => c.path.split('?')[0]))].sort()).toEqual(['/v1/actions', '/v1/repositories', RUNNERS, LIST]);
   });
 
   it('says so when the repository has no ticket, and draws the one refusal for a repository not the caller’s', async () => {

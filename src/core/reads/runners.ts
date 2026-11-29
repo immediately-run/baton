@@ -133,7 +133,7 @@ export function offerRunner(cx: ReadCtx, call: ReadCall): number | undefined {
   const id = Number(value);
   if (!/^[1-9]\d*$/.test(value) || !Number.isSafeInteger(id)) throw new BatonError('invalid-params', 'offer_runner must be a runner id');
   const runner = rawRows(cx, call.repository!, id)[0];
-  if (!runner || !isLive(runner, cx.now())) throw new BatonError('not-found', 'no live runner with that id in this repository');
+  if (!runner || runner.kind === 'legacy' || !isLive(runner, cx.now())) throw new BatonError('not-found', 'no live runner with that id in this repository');
   return id;
 }
 

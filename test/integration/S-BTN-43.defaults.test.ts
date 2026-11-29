@@ -185,7 +185,7 @@ describe('S-BTN-43 a repository with no course code', () => {
     repo.write('tickets/first.md', '---\nid: T-1\norder: 0.00000001\n---\n');
     repo.write('tickets/third.md', '---\nid: T-3\norder: 3\n---\n');
     const cli = join(process.cwd(), 'cli', 'baton.mjs');
-    const inherited = execFileSync(process.execPath, [cli, 'tickets', 'filing-order', '--repo', repo.dir, '--parent', 'T-1'], { encoding: 'utf8' }).trim();
+    const inherited = execFileSync(process.execPath, [cli, 'tickets', 'filing-order', 'T-1'], { cwd: repo.dir, encoding: 'utf8' }).trim();
     expect(inherited).toBe('1e-8');
     const [command, ...args] = dibberWords({}, {});
     const file = (id: string, order: string) => execFileSync(command, [...args, 'new', '--root', repo.dir, '--id', id,
