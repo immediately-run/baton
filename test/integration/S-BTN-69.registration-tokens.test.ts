@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, inject, it } from 'vitest';
 import { call as hostCall } from '#host';
-import { apiKeyCall, claimRow, cutover, hbBody, makeApiKey, ORIGIN, payload, setAdminKeys, setClock, sha256, syncCall, tick, withCore } from '../helpers';
+import { apiKeyCall, claimRow, course, cutover, Git, hbBody, makeApiKey, ORIGIN, payload, setAdminKeys, setClock, sha256, syncCall, tick, withCore } from '../helpers';
 import { makeKey, signedRequest } from '../lib/sshKeys';
-import { stampClaimRecovery } from '../lib/b8-fixtures';
+import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
 
 const T0 = Date.parse('2026-10-19T12:00:00Z');
 const DAY = 86_400_000;
@@ -12,6 +12,7 @@ let owner: Awaited<ReturnType<typeof makeApiKey>>;
 let admin: Awaited<ReturnType<typeof makeApiKey>>;
 
 const mint = (scope = {}) => apiKeyCall(owner.key, `${base}/tokens`, { role: 'runner', ...scope });
+const forceReap = (claimId: number) => apiKeyCall(admin.key, `/v1/admin/claims/${claimId}/reap`, { confirm: true });
 async function register(token: string, body: unknown, bearer?: string) {
   const headers = { 'Content-Type': 'application/json', Authorization: bearer ? `Bearer ${bearer}` : `Baton-Token ${token}`,
     ...(bearer ? { 'Baton-Registration-Token': token } : {}) };
@@ -149,16 +150,17 @@ describe('S-BTN-69 registration and API keys', () => {
     const { claim_id, ticket_id, legs: [leg] } = await claim.json() as { claim_id: number; ticket_id: string; legs: string[] };
     expect(ticket_id).toMatch(/^docs:/);
     const fenced = scenario.startsWith('fence');
-    if (fenced) {
-      // A fence on a formerly recovered claim still uses the heartbeat deadline.
-      await stampClaimRecovery(claim_id, T0 + 1);
-      if (scenario !== 'fence after disable') await withCore((c) => c.claims.forceReap('admin:test', claim_id, { confirm: true }));
+    if (fenced && scenario !== 'fence after disable') {
+      const result = await forceReap(claim_id);
+      expect(result.status).toBe(200);
+      expect(result.json.fence_pending).toBe(true);
     }
     const allowKeys = (allow: boolean) => apiKeyCall(owner.key, '/v1/owner/docs/settings', { api_keys: allow }, 'PUT');
     expect((await allowKeys(false)).status).toBe(200);
     if (scenario === 'fence after disable') {
-      const result = await withCore((c) => c.claims.forceReap('admin:test', claim_id, { confirm: true }));
-      expect(result.fence_pending).toBe(true);
+      const result = await forceReap(claim_id);
+      expect(result.status).toBe(200);
+      expect(result.json.fence_pending).toBe(true);
     }
     await setClock(T0 + 899_999);
     const ack = { ...beat, courses: [{ repository: 'other', course: 'roadmap-pr', version: 3 }],
@@ -235,8 +237,9 @@ describe('S-BTN-69 registration and API keys', () => {
     expect(await lease()).toMatchObject({ status: 'active', lease_recovered_at: recovery });
     expect((await apiKeyCall(owner.key, '/v1/owner/docs/settings', { api_keys: false }, 'PUT')).status).toBe(200);
     if (action === 'force-reap') {
-      const result = await withCore((c) => c.claims.forceReap('admin:test', claim_id, { confirm: true }));
-      expect(result.fence_pending).toBe(false);
+      const result = await forceReap(claim_id);
+      expect(result.status).toBe(200);
+      expect(result.json.fence_pending).toBe(false);
       expect(await claimRow(claim_id)).toMatchObject({ status: 'reaped', fence_pending: 0 });
       return;
     }
@@ -247,6 +250,50 @@ describe('S-BTN-69 registration and API keys', () => {
     await setClock(expiry);
     await tick();
     expect(await claimRow(claim_id)).toMatchObject({ status: 'reaped', end_reason: 'reaped:silent' });
+  });
+
+  it('a leg-timeout fence outlives the frozen API-key heartbeat', async () => {
+    const minute = 60_000;
+    const due = T0 + 30 * minute;
+    const reap = due + 15 * minute;
+    const fenceDeadline = reap + 60 * minute;
+    expect((await apiKeyCall(admin.key, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.line] })).status).toBe(200);
+    const git = new Git().add('A');
+    git.registry = [course(3, 3, { course: {
+      ...roadmapPr, legs: { ...roadmapPr.legs, implement: { ...roadmapPr.legs.implement, max_duration: 1800 } },
+    } })];
+    expect((await git.post()).status).toBe(200);
+    await cutover();
+    const runner = await makeApiKey();
+    const hostname = 'deadline-runner';
+    expect((await apiKeyCall(owner.key, '/v1/owner/docs/grants', {
+      hostname, public_key: runner.line, capabilities: ['agent-venue'],
+    })).status).toBe(200);
+    const secret = 'deadline-secret';
+    const beat = hbBody('vm-a', { hostname, lease_timeout_s: 3600, secret_hash: await sha256(secret) });
+    const post = (path: string, body: unknown) => hostCall(new Request(ORIGIN + path, { method: 'POST',
+      headers: { Authorization: `Bearer ${runner.key}`, 'X-Runner-Secret': secret, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }));
+    expect((await post('/v1/runner/heartbeat', beat)).status).toBe(200);
+    const claimed = await post('/v1/runner/claim', { ticket_id: 'docs:A', request_id: 'deadline-1' });
+    expect(claimed.status).toBe(200);
+    const { claim_id } = await claimed.json() as { claim_id: number };
+    expect((await post(`/v1/runner/claims/${claim_id}/advance`, { leg: 'implement' })).status).toBe(200);
+    const alarmAt = async (at: number) => { await setClock(at); await tick(); };
+    await alarmAt(due);
+    const delivery = await post('/v1/runner/heartbeat', beat);
+    expect(delivery.status).toBe(200);
+    expect(await delivery.json()).toMatchObject({ messages: [{ payload: { reason: 'leg-timeout' } }] });
+    expect((await apiKeyCall(owner.key, '/v1/owner/docs/settings', { api_keys: false }, 'PUT')).status).toBe(200);
+    await alarmAt(reap);
+    expect(await claimRow(claim_id)).toMatchObject({ status: 'reaped', end_reason: 'reaped:leg-timeout', fence_pending: 1 });
+    await alarmAt(due + 60 * minute); // The last authorized heartbeat expires here.
+    expect(await claimRow(claim_id)).toMatchObject({ fence_pending: 1 });
+    await alarmAt(fenceDeadline - 1);
+    expect(await claimRow(claim_id)).toMatchObject({ fence_pending: 1 });
+    await alarmAt(fenceDeadline);
+    expect(await claimRow(claim_id)).toMatchObject({ fence_pending: 0 });
   });
 
   it('honors token and key lifetimes and rejects API runners at the next call', async () => {

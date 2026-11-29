@@ -2152,10 +2152,10 @@ export class Claims {
     const now = this.c.now();
     const c = this.rows<{ station: string; runner_id: number; regressed_since: number | null; course_id: string | null; fence_deadline: number | null }>(
       'SELECT station, runner_id, regressed_since, course_id, fence_deadline FROM claims WHERE id = ?', claimId)[0];
-    // An API-key policy freeze can set the fence deadline before the reap (S-BTN-69).
-    const fenceDeadline = c.fence_deadline == null ? opts.fence?.deadline ?? null
-      : Math.min(c.fence_deadline, opts.fence?.deadline ?? c.fence_deadline);
-    const fence = c.fence_deadline != null && c.fence_deadline <= now ? null : opts.fence;
+    // S-BTN-52: a leg-timeout reap starts its own fixed fence. Only a heartbeat-based
+    // fence inherits the last authorized heartbeat deadline frozen by API-key policy.
+    const fenceDeadline = opts.fence?.deadline ?? c.fence_deadline;
+    const fence = fenceDeadline != null && fenceDeadline <= now ? null : opts.fence;
     const run = this.runningLeg(claimId);
     const reached = opts.reached ?? c.station;
     if (run && opts.finished) {
