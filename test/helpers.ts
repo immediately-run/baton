@@ -429,6 +429,13 @@ export function seedClaimLeg(fields: ClaimLegSeed): Promise<void> {
   return withCore((core) => insertFixture(core.store, 'claim_legs', fields));
 }
 
+/** S-BTN-243: give the bulk-seeded historical claims recorded runs, then reassign one holder. */
+export async function seedHistoricalChainRuns(runner: number, ticketId: string, requestId: string): Promise<void> {
+  await rows(`INSERT INTO claim_legs (claim_id, seq, leg, from_station, started_at, started_observation)
+    SELECT id, 1, 'old-fix', 'reviewed', claimed_at, 0 FROM claims WHERE request_id LIKE 'old-%'`);
+  await rows('UPDATE claims SET runner_id = ? WHERE ticket_id = ? AND request_id = ?', runner, ticketId, requestId);
+}
+
 type ClaimSeatSeed = {
   claim_id: number; capability: string;
 };

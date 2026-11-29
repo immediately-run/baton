@@ -138,6 +138,7 @@ type QueueFact = Queued & {
   course_id: string; station: string; at_start: number; expedite: number; hold: number; retry_after: number | null;
   last_end_observation: number; unconfirmed: number; unfenced: number; blocked: number;
   requires: string[] | null; bars: string[]; resource_needs: number;
+  history: [credential: string, leg: string][];
 };
 
 /** A row of the candidate query (§7.2). */
@@ -1104,7 +1105,12 @@ export class Claims {
               : q.unfenced ? [{ status: 'reaped', confirmed_at: null, fence_pending: 1 }] : [],
             override: q,
             blocks: q.blocked ? [{ kind: 'ticket', leg }] : [],
-            get ranByKey() { return posted.noChainFrom?.length ? core.ranByKey(item, w.credential_id) : []; },
+            get ranByKey() {
+              if (!posted.noChainFrom?.length) return [];
+              const g = core.stations.graph(item.repository, item.course);
+              return q.history.filter(([key]) => key === w.credential_id)
+                .map(([, name]) => (g ? resolveLeg(g, name) ?? name : name));
+            },
             get seats() { return core.seatFacts(item, leg, null); },
           });
           if (!verdict.ok) return verdict.code;

@@ -60,6 +60,7 @@ import syncProtocol from './0145_sync_protocol.sql';
 import exhaustedRetry from './0146_exhausted_retry.sql';
 import queueHealth from './0147_queue_health.sql';
 import queueObservationFacts from './0148_queue_observation_facts.sql';
+import queueChainFacts from './0149_queue_chain_facts.sql';
 import eventLookups from './0049_event_lookups.sql';
 import alarmIndexes from './0052_alarm_indexes.sql';
 import retention from './0053_retention.sql';
@@ -273,4 +274,5 @@ export const MIGRATIONS: Migration[] = [
   { id: 146, sql: exhaustedRetry },
   { id: 147, sql: queueHealth },
   { id: 148, sql: queueObservationFacts },
+  { id: 149, sql: queueChainFacts },
 ];

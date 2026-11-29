@@ -1,11 +1,12 @@
 // B-287: mixed busy/idle polling, a cold indexed decision, unchanged snapshots and paged UI.
 import { beforeEach, describe, expect, it } from 'vitest';
 import { schedulingVersion } from '../../src/core/stateVersion';
+import roadmap from '../fixtures/courses/roadmap-pr/course.json';
 import {
-  Git, HOST, adminSession, beat, call, captureDispatches, claimItem, cutover, endClaim, register, rows, runnerCall, sessionCall,
+  Git, HOST, adminSession, beat, call, captureDispatches, claimItem, course, cutover, endClaim, register, rows, runnerCall, sessionCall,
   setAdminKeys, setClock, tick, ticket, webhookCall, withCore, clearTicketRequirements, setTicketRankIn, seedClaim, seedMessage,
   seedTicketOverride, seedTicketOverrideIn, setCourseLegCapabilities, setCredentialAllowedCapabilities, putRunnerGrant,
-  setCoursePersonLegs, setCredentialCreatedBy, revokeRunnerGrants, removeRunnerCapability, revokeCredentialIn,
+  setCoursePersonLegs, setCredentialCreatedBy, revokeRunnerGrants, removeRunnerCapability, revokeCredentialIn, seedHistoricalChainRuns,
 } from '../helpers';
 import { makeKey } from '../lib/sshKeys';
 
@@ -195,6 +196,37 @@ describe('S-BTN-243 bounded reads without changing matching', { timeout: 120_000
     expect(await claimItem('vm-a', w.secret)).toMatchObject({ status: 200, json: { ticket_id: 'docs:LLM' } });
     expect((await beat('vm-a', w.secret, { capabilities: ['agent-venue'] })).status).toBe(200);
     expect(await rows("SELECT capability FROM runner_effective_caps WHERE runner_id = ? AND capability = 'authentication'", w.id)).toEqual([{ capability: 'authentication' }]);
+  });
+
+  it('records chain exclusions within the cold claim read budget on a history-populated queue', async () => {
+    const { git, idle } = await busyBoard();
+    git.registry = [course(4, 3, { course: { ...roadmap, legs: { ...roadmap.legs,
+      implement: { ...roadmap.legs.implement, no_chain_from: ['fix'] },
+      fix: { ...roadmap.legs.fix, renamed_from: 'old-fix' },
+    } } })];
+    for (let i = 1; i <= 180; i++) git.add(`T-${i}`, { rank: i });
+    expect((await git.post()).status).toBe(200);
+    // Most legs were run by a different key. Only T-180 has also run under the asking key,
+    // in a different session and under the leg's old name.
+    const past = await register('vm-a', { session_name: 'previous' });
+    await seedHistoricalChainRuns(past.id, 'docs:T-180', 'old-179');
+    // An alarm for the historical test clock must not run during the measurement.
+    await withCore(async (c) => {
+      const { scheduler } = (c as unknown as { ports: { scheduler: { set(at: number): Promise<void> } } }).ports;
+      await scheduler.set(Date.now() + 3_600_000);
+    });
+    const claim = await measure(() => claimItem('vm-a', idle.secret));
+    expect(claim.value).toMatchObject({ status: 200, json: { ticket_id: 'docs:T-1' } });
+    if (HOST === 'cloudflare') expect(claim.read, 'history-populated claim rows_read').toBeLessThanOrEqual(300);
+
+    await setClock(T0 + 14 * 60_000);
+    expect((await beat('vm-a', idle.secret)).status).toBe(200);
+    await setClock(T0 + 15 * 60_000);
+    await tick();
+    const reports = await withCore((c) => c.conditions.list('docs', { open: true, type: 'baton' }).conditions);
+    expect(reports.filter((n) => n.type === 'baton.unclaimable')).toMatchObject([
+      { ticket_id: 'docs:T-180', detail: { codes: [{ code: 'chain', count: 1 }] } },
+    ]);
   });
 
   it('S-BTN-243: the saturated expedite lane keeps the two runs in default rank order', async () => {
