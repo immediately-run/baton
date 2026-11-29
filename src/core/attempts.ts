@@ -1,5 +1,6 @@
-// attempts.ts — the retry policy (BATON_SPEC §6.10 R-BTN-23; R3-1217). Pure: Claims reads the rows
-// and applies the answer.
+// attempts.ts — retry policy and replay (BATON_SPEC §6.10 R-BTN-23; R3-1217).
+import { resolveLeg, type Graph } from './graph';
+import type { Store } from './ports';
 
 export const HOUR = 3_600_000;
 /** R-BTN-23: the backoff after the first and the second failed attempt. */
@@ -44,6 +45,48 @@ export function afterFailure(count: number, policy: { backoff_ms: number[]; max_
   // The last backoff repeats; a policy always has one (checkRetry), as the default does.
   if (count >= 1) return { retryAfterMs: backoff[Math.min(count, backoff.length) - 1] };
   return null;
+}
+
+/** Project the original decisions for just the queued retry group. Displacement switches
+ *  the gate's deadline, not the underlying decisions; a refund changes their surviving charges. */
+export function replayRetry(store: Store, ticket: string, graph: (course: string) => Graph | null,
+  reconcile?: { course: string; leg: string; station: string }) {
+  type Decision = { attempts?: number[]; retry_policy?: Parameters<typeof afterFailure>[1]; retry_after?: number };
+  const decisions = store.exec<{ ended_at: number; detail_json: string; course_id: string | null; station: string; leg: string | null; surviving: number }>(`
+    SELECT c.ended_at, e.detail_json, c.course_id, c.station,
+      (SELECT l.leg FROM claim_legs l WHERE l.claim_id = c.id ORDER BY l.seq DESC LIMIT 1) AS leg,
+      (SELECT COUNT(*) FROM json_each(e.detail_json, '$.attempts') a
+        JOIN claims attempt ON attempt.id = a.value WHERE attempt.failed_attempt = 1) AS surviving
+    FROM events e JOIN claims c ON c.id = e.claim_id
+    WHERE e.ticket_id = ? AND c.failed_attempt = 1
+      AND e.seq > COALESCE((SELECT MAX(seq) FROM events WHERE ticket_id = e.ticket_id
+        AND kind = 'override' AND json_extract(detail_json, '$.hold') = 0), 0)
+      AND (e.kind = 'attempts-exhausted'
+        OR (e.kind = 'override' AND json_type(e.detail_json, '$.retry_after') = 'integer'))
+    ORDER BY e.seq DESC`, ticket).toArray();
+  let retryAfter: number | null = null;
+  let exhausted = false;
+  let latest = true;
+  for (const row of decisions) {
+    const g = row.course_id ? graph(row.course_id) : null;
+    const leg = g && row.leg ? resolveLeg(g, row.leg) : null;
+    const isReconcile = !!leg && !!g?.legs.get(leg)?.reconciles;
+    if (reconcile ? (!isReconcile || row.course_id !== reconcile.course || row.station !== reconcile.station || leg !== reconcile.leg) : isReconcile) continue;
+    const detail = JSON.parse(row.detail_json) as Decision;
+    if (!detail.attempts || detail.retry_policy === undefined) {
+      retryAfter = detail.retry_after ?? null;
+      exhausted = latest && detail.retry_after === undefined;
+      break;
+    }
+    const next = afterFailure(row.surviving, detail.retry_policy);
+    if (latest) exhausted = !!next && 'hold' in next;
+    latest = false;
+    if (next && 'retryAfterMs' in next) {
+      retryAfter = row.ended_at + next.retryAfterMs;
+      break;
+    }
+  }
+  return { retryAfter, exhausted };
 }
 
 export interface ResumeActivity {

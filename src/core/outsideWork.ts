@@ -5,7 +5,7 @@ import { qualify } from './validate';
 import type { PostedAttestation } from './board';
 import type { Store } from './ports';
 import type { History } from './history';
-import { afterFailure, ATTEMPTS_HOLD_AT } from './attempts';
+import { replayRetry, ATTEMPTS_HOLD_AT } from './attempts';
 
 export const ARRIVAL_TYPE = 'std:arrival@1';
 export const EVIDENCE_TYPE = 'std:evidence@1';
@@ -134,7 +134,12 @@ export class OutsideWork {
     if (nextLeg?.person && (pos.station !== step.reached || pos.next_leg !== next)) {
       this.c.store.exec('DELETE FROM ticket_questions WHERE ticket_id = ? AND leg = ? AND answered_at IS NOT NULL', id, next);
     }
-    this.c.store.exec('DELETE FROM reconcile_displaced WHERE ticket_id = ?', id);
+    const displaced = this.displaced(id);
+    if (displaced) {
+      if (displaced.station === step.reached && displaced.leg === next) this.projectRetry(pos);
+      else this.c.store.exec('UPDATE ticket_overrides SET retry_after = NULL WHERE ticket_id = ?', id);
+      this.c.store.exec('DELETE FROM reconcile_displaced WHERE ticket_id = ?', id);
+    }
     this.c.store.exec(`UPDATE ticket_stations SET station = ?, path = ?, path_len = ?, to_end = ?, next_leg = ?, next_source = 'baton',
       handoff_url = NULL, person_expires_at = ?, changed_at = ? WHERE ticket_id = ?`, step.reached, JSON.stringify(path), path.length, g.toEnd.get(step.reached) ?? 0, next,
       person ? this.c.now() + person.afterS * 1000 : null, this.c.now(), id);
@@ -173,44 +178,25 @@ export class OutsideWork {
       || !this.rows('SELECT 1 FROM ticket_evidence WHERE ticket_id = ? AND weighed_at IS NULL LIMIT 1', id).length) return;
     sql.exec('INSERT INTO reconcile_displaced VALUES (?, ?, ?, ?)', id, pos.next_leg, pos.station, this.c.now());
     sql.exec("UPDATE ticket_stations SET next_leg = ?, next_source = 'baton' WHERE ticket_id = ?", leg, id);
-    this.restoreRetry(pos, leg);
+    this.projectRetry(pos, leg);
     this.setNext(id, leg);
     this.c.record(id, { kind: 'reconcile-queued', leg, next_leg: leg, detail: { displaced: pos.next_leg, station: pos.station } });
   }
 
   /** A subsequent refund can change the deadline of an already requeued reconcile leg. */
-  refreshRetry(id: string) {
+  refreshRetry(id: string): boolean {
     const pos = this.position(id);
-    if (!pos?.next_leg || this.displaced(id)?.station !== pos.station) return;
-    if (this.c.graph(pos.repository_id, pos.course_id)?.legs.get(pos.next_leg)?.reconciles) this.restoreRetry(pos, pos.next_leg);
+    if (!pos?.next_leg || this.displaced(id)?.station !== pos.station
+      || !this.c.graph(pos.repository_id, pos.course_id)?.legs.get(pos.next_leg)?.reconciles) return false;
+    this.projectRetry(pos, pos.next_leg);
+    return true;
   }
 
-  private restoreRetry(pos: Position, leg: string) {
-    // A refund can make an exhaustion decision into a retry while the displaced leg is
-    // still running. Replay only on requeue, so the deadline applies to reconcile alone.
-    const id = pos.ticket_id;
-    const original = this.rows<{ ended_at: number; detail_json: string; surviving: number }>(`
-      SELECT c.ended_at, e.detail_json, (
-        SELECT COUNT(*) FROM json_each(e.detail_json, '$.attempts') a
-        JOIN claims attempt ON attempt.id = a.value WHERE attempt.failed_attempt = 1
-      ) AS surviving
-      FROM events e JOIN claims c ON c.id = e.claim_id
-      WHERE e.ticket_id = ? AND e.kind = 'attempts-exhausted'
-        AND json_extract(e.detail_json, '$.reconcile') = ? AND json_extract(e.detail_json, '$.course') = ?
-        AND c.station = ? AND c.failed_attempt = 1
-        AND json_type(e.detail_json, '$.retry_policy') IS NOT NULL
-        AND e.claim_id = (SELECT claim_id FROM ticket_history WHERE ticket_id = e.ticket_id
-          AND kind = 'leg-started' AND leg = ? ORDER BY id DESC LIMIT 1)
-        AND e.seq > COALESCE((SELECT MAX(seq) FROM events WHERE ticket_id = e.ticket_id
-          AND kind = 'override' AND json_extract(detail_json, '$.hold') = 0), 0)
-      ORDER BY e.seq DESC LIMIT 1`, id, leg, pos.course_id, pos.station, leg)[0];
-    if (!original) return;
-    const { retry_policy } = JSON.parse(original.detail_json) as { retry_policy: Parameters<typeof afterFailure>[1] };
-    const next = afterFailure(original.surviving, retry_policy);
-    if (next && 'retryAfterMs' in next) {
-      const until = original.ended_at + next.retryAfterMs;
-      if (until > this.c.now()) this.c.store.exec('UPDATE ticket_overrides SET retry_after = ? WHERE ticket_id = ?', until, id);
-    }
+  private projectRetry(pos: Position, leg?: string) {
+    const { retryAfter } = replayRetry(this.c.store, pos.ticket_id, (course) => this.c.graph(pos.repository_id, course),
+      leg ? { course: pos.course_id, station: pos.station, leg } : undefined);
+    const until = retryAfter != null && retryAfter > this.c.now() ? retryAfter : null;
+    this.c.store.exec('UPDATE ticket_overrides SET retry_after = ? WHERE ticket_id = ?', until, pos.ticket_id);
   }
 
   private runCapReached(id: string, leg: string, max: number) {
@@ -223,6 +209,7 @@ export class OutsideWork {
     if (!pos || pos.next_leg !== leg || displaced?.station !== pos.station) return false;
     const def = this.c.graph(pos.repository_id, pos.course_id)?.legs.get(leg);
     if (!def?.reconciles || (!retriesExhausted && !this.runCapReached(id, leg, def.maxRuns ?? 0))) return false;
+    this.projectRetry(pos);
     this.c.store.exec('DELETE FROM reconcile_displaced WHERE ticket_id = ?', id);
     this.c.store.exec("UPDATE ticket_stations SET next_leg = ?, next_source = 'baton' WHERE ticket_id = ?", displaced.leg, id);
     this.setNext(id, displaced.leg);

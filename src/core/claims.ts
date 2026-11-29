@@ -12,7 +12,7 @@ import { sessionLinkWhy, transcriptUrl, type SessionLinkView } from './links';
 import { groupBy, isUniqueViolation, logEvent, mintRunId, randomHex, type Random } from './db';
 import type { Deprecated } from './deprecated';
 import { capabilitiesOf } from '../shared/vocabulary.mjs';
-import { afterFailure, countsAsFailed, nonRetryableClass, resumeRecord, type ResumeActivity } from './attempts';
+import { afterFailure, countsAsFailed, nonRetryableClass, replayRetry, resumeRecord, type ResumeActivity } from './attempts';
 import { type ClaimPreference, checkAccept, checkAdvance, checkClaim, checkConfirm, checkDecisionAnswer, checkEnd, checkOutputs, checkOverride, checkResolve, isGrantedKey, type End, type Output } from './validate';
 import { declaredOutputFault, pointerReach, ticketInputs } from './contracts';
 import { pointerAllowed } from './contractPointers';
@@ -2227,38 +2227,11 @@ export class Claims {
     let lifted = false;
     const ends = restored ? this.endedSince(ticket, since) : [];
     if (ends.some((end) => end.id === claim)) {
-      const surviving = new Set(ends.filter((end) => end.failed_attempt === 1).map((end) => end.id));
-      // Original decisions name the attempts in their retry group and the policy in force
-      // then. Re-evaluate against surviving charges, not a later writer's stale snapshot.
-      // Owner unhold is a replay boundary; other holds and expedite are independent fields.
-      type RetryDecision = { attempts?: number[]; retry_policy?: Parameters<typeof afterFailure>[1]; retry_after?: number | null };
-      const decisions = this.rows<{ claim_id: number; ended_at: number; detail_json: string }>(`
-        SELECT e.claim_id, c.ended_at, e.detail_json
-        FROM events e JOIN claims c ON c.id = e.claim_id
-        WHERE e.ticket_id = ? AND e.seq > ?
-        AND ((e.kind = 'override' AND json_type(e.detail_json, '$.retry_after') IS NOT NULL)
-          OR (e.kind = 'attempts-exhausted' AND json_type(e.detail_json, '$.reconcile') IS NULL))
-        ORDER BY e.seq DESC`, ticket, since);
-      let retryAfter: number | null = null;
-      let exhausted = false;
-      let latest = true;
-      for (const decision of decisions) {
-        if (!surviving.has(decision.claim_id)) continue;
-        const detail = JSON.parse(decision.detail_json) as RetryDecision;
-        if (!detail.attempts || detail.retry_policy === undefined) {
-          retryAfter = detail.retry_after ?? null;
-          exhausted = latest && detail.retry_after === undefined;
-          break;
-        }
-        const next = afterFailure(detail.attempts.filter((id) => surviving.has(id)).length, detail.retry_policy);
-        if (latest) exhausted = !!next && 'hold' in next;
-        latest = false;
-        if (next && 'retryAfterMs' in next) {
-          retryAfter = decision.ended_at + next.retryAfterMs;
-          break;
-        }
+      const { retryAfter, exhausted } = replayRetry(this.c.store, ticket,
+        (course) => this.stations.graph(repositoryOf(ticket), course));
+      if (!this.c.outsideWork?.refreshRetry(ticket)) {
+        this.exec('UPDATE ticket_overrides SET retry_after = ? WHERE ticket_id = ?', retryAfter, ticket);
       }
-      this.exec('UPDATE ticket_overrides SET retry_after = ? WHERE ticket_id = ?', retryAfter, ticket);
       if (!exhausted && this.rows(`UPDATE ticket_overrides SET hold = 0, hold_reason = NULL
         WHERE ticket_id = ? AND hold_reason = 'attempts-exhausted' AND NOT EXISTS (
           SELECT 1 FROM events WHERE ticket_id = ? AND kind = 'admin'
@@ -2271,7 +2244,6 @@ export class Claims {
         lifted = true;
         this.c.dispatch('mirror', ticket);
       }
-      this.c.outsideWork?.refreshRetry(ticket);
       this.c.outsideWork?.pending(undefined, ticket);
       this.c.blocks.held(ticket, false);
     }
@@ -2344,9 +2316,6 @@ export class Claims {
       const next = afterFailure(failed.length, retryPolicy);
       if (leg && this.c.outsideWork?.restore(item, leg, !!next && 'hold' in next)) {
         if (next && 'hold' in next) this.event('attempts-exhausted', 'baton', { claim_id: claimId, attempts: failed, retry_policy: retryPolicy, reconcile: leg, course: c.course_id }, item, claimId);
-        // The next claim is for the displaced leg, not another retry of reconciliation.
-        this.exec('UPDATE ticket_overrides SET retry_after = NULL WHERE ticket_id = ?', item);
-        this.event('override', 'baton', { retry_after: null }, item, claimId);
         return;
       }
       if (next && 'hold' in next) {
