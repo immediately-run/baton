@@ -1243,3 +1243,25 @@ Entry shape: **When** · **Host** · **Tickets** · **Why it was needed** · **R
   (`4d92161e`). Full suite: one failure, `test/ui/tickets.test.tsx:119`, a clock read at load
   that also failed #474's deploy.
 - **Autonomous handling:** `round` could run `fix` first when findings are open. *No ticket yet.*
+
+## 2026-11-29 20:00 — B-25 split by the supervisor at the owner's word
+
+- **Host:** bering
+- **Tickets:** B-25 (PR #382)
+- **Why it was needed:** eight reviews asked for changes; three blockers had been open since at
+  least 2026-11-23 and the eighth raised nothing new. Its cancellation needs B-64 and B-65, which
+  its `depends_on` never named.
+- **Resolution:** the owner ruled "Split B-25 as proposed. yes". B-25 is narrowed to what #382
+  delivers; the registry is B-422, MCP B-423, cancellation B-424, and its dependants move to them.
+- **Autonomous handling:** B-420 (`split` as an answer, the draft first) and B-421 (a missing
+  prerequisite found before `implement`).
+
+## 2026-11-29 20:15 — B-361's last finding fixed by the supervisor
+
+- **Host:** bering
+- **Tickets:** B-361 (PR #479)
+- **Why it was needed:** nine reviews; the last had one concrete finding, and the owner's answers
+  would merge it or review the same head.
+- **Resolution:** at the owner's word, `b2c6b08a` was pushed between claims: the lookup reads a
+  derived table (migration 155), where the supervisor had told the owner it was a small query fix.
+- **Autonomous handling:** B-419 (`round` runs `fix` first when findings are open).

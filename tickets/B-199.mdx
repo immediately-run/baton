@@ -17,6 +17,7 @@ owns: {}
 prs: []
 depends_on:
   - B-208
+  - B-423
 ---
 
 **Brief:** the owner, 2026-11-09 (B-191): "**Credentials** — `/grants`, `/owners`, `/tokens`,
@@ -42,7 +43,7 @@ check-runners), [§12.8](../spec/BATON_SPEC/12-security.md#sec-12-8) ([R-BTN-180
 ~~role, domain, checker~~ ; [R-BTN-185](../spec/BATON_SPEC/12-security.md#sec-12-8): human-only),
 [§14](../spec/BATON_SPEC/14-api.md#sec-14) (`GET /v1/owner/{repository}/grants`).
 
-**Depends on:** B-208 (the shell; a session reads the grants read since B-192; no control from
+**Depends on:** B-423 (the MCP keys it lists) and B-208 (the shell; a session reads the grants read since B-192; no control from
 B-207 is needed).
 
 **Used by:** B-200 (the `consents` field), B-203.
@@ -54,7 +55,7 @@ The §14 row first, then the code (`admin.ts`'s `grantsView`).
 1. **Extend `GET /v1/owner/{repository}/grants`** (`owner.grant.list`): beside `owners`,
    `grants`, `settings` and `bars` (what `grantsView` answers today), answer `mcp_keys: [{id,
    name, minter, actions, expires_at, last_used_at, client_host, client_addr}]` (§14 names the
-   field and the code lacks it; the keys exist from B-25, in this ticket's closure), `tokens:
+   field and the code lacks it; the keys exist from B-423), `tokens:
    [{id, role, capabilities,
    ~~max_tier,~~ expires_at, uses_left, registered: [credential_id]}]` (R-BTN-117), `sync_keys:
    [{fingerprint, role: sync | mirror, added_by, added_at}]` (R-BTN-93), ~~`check_runners:
@@ -137,3 +138,5 @@ _2026-11-23 — tiers retired (spec/retire-tiers: [BATON_SPEC §6.6](../spec/BAT
 _(2026-11-24: grant role, domain, checker mark and `sync` flag are struck: B-189's spec PR (`spec/BATON_SPEC_HISTORY.md`, the entry of 2026-11-24) retires them; the grants read no longer answers them.)_
 
 _(2026-11-24: rules re-read: R-BTN-180, R-BTN-146)_
+
+_(2026-11-29: B-25 is split at the owner's word; the MCP keys this ticket lists are B-423's, which its closure no longer held, so it is named.)_

@@ -1,0 +1,70 @@
+---
+title: "B-420 — create-pr splits a ticket: an agreed unmeetable finding goes to the owner with a drafted split, and split is an answer"
+id: B-420
+project: baton
+status: available
+updated: 2026-11-29
+repos:
+  - baton
+tags:
+  - roadmap-item
+order: 1113
+tier: judgement
+description: "When fix says a finding cannot be met in this ticket and the next review agrees, the ticket goes to adjudicate at once; a leg drafts the narrowed ticket and the follow-ups as a PR, and the owner's merge of it is the ruling."
+topics:
+  - baton
+owns: {}
+prs: []
+depends_on:
+  - B-419
+---
+
+**Brief:** the owner, 2026-11-29 (in a Claude Code session on bering), answering the supervisor's proposal to file the `create-pr` split tickets, and its two questions: "`split`: one agreed round as the trigger, and draft the PR first? yes".
+
+**Spec:** [BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8)), and `docs/standard-courses.mdx` ("`create-pr`’s test gate and its owner round").
+
+**Depends on:** B-419 (what a round is, and what a granted round runs).
+
+### What is wrong today
+
+B-8 went eight rounds over a legacy cutover no design existed for, and B-25 over parts that depend on unbuilt tickets. Both were settled by a supervisor outside Baton, who narrowed the ticket by hand ([the interventions log](../docs/interventions.mdx), 2026-11-29).
+
+| Ticket | Cause | What it needed |
+|---|---|---|
+| B-8 | no design exists | a split |
+| B-25 | too big, and a missing dependency | a split, with its dependants moved |
+| B-136 | findings on an already merged PR | follow-up tickets, then closing |
+
+### What to build
+
+1. **Asking early.** `fix` may mark a finding "cannot be met in this ticket", with a reason. The next review of that ticket says, for each, whether it agrees. **One agreed round** sends the ticket to `adjudicate` at once; the rounds left are not spent. A finding the review does not agree on stays open and the rounds go on as today.
+2. **The draft comes first.** Before the owner is asked, a leg opens a PR that:
+   - narrows the ticket to what its PR delivers, exit criteria included;
+   - files each remaining part as a ticket, with the unmet exit criteria it takes over;
+   - moves every ticket that depends on the narrowed one to the part it needs, so closing it unblocks nothing early;
+   - moves the spec's `status:` ids with them.
+
+   It touches tickets and spec status lines only. The decision links this PR.
+3. **`split` is an answer** beside `merge`, `owner` and `round`. The owner's merge of the PR is the ruling; the answer alone changes no ticket. After both, the ticket runs `fix`, then `run-tests`, then `review` with a small round budget of its own (two unless the course says otherwise). `merge`, `owner` or `round` instead leaves the draft PR to be closed.
+4. A ticket with no PR of its own left to finish (B-136's case) may be closed by the split PR.
+
+### Exit criteria
+
+- [ ] A scenario: marked, agreed, drafted, `split` answered and the PR merged: the ticket goes on to `fix` with the new budget.
+- [ ] A scenario: the review disagrees, and nothing is asked.
+- [ ] A scenario: the draft PR is closed unmerged; `split` does not take effect and the question stays open.
+- [ ] A fixture split of a ticket with dependants moves each of them; `baton tickets check` is clean after it.
+- [ ] `docs/standard-courses.mdx` amended; `npm test` and `npm run typecheck` green.
+
+### Trust
+
+The mark, the agreement and the draft are text agents write: they bring a question to the owner sooner and decide nothing. Narrowing a ticket lowers what its merge must meet, so the change takes effect only by a PR a human merged (R-BTN-194); the split PR is never merged by a leg or a bar an agent can meet.
+
+### Invariants
+
+- No exit criterion disappears: each is met, or is in a ticket the same PR files.
+- No pusher can answer the decision.
+
+## Status
+
+_filed 2026-11-29. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._

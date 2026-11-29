@@ -176,7 +176,7 @@ Tickets: B-5, B-46.
 
 ## The action registry and MCP
 
-The design: [people-and-dashboard](people-and-dashboard.md). Tickets: B-25.
+The design: [people-and-dashboard](people-and-dashboard.md). Tickets: B-25, B-422, B-423.
 
 | Scenario | Sets up | Expects |
 |---|---|---|
