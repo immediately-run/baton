@@ -81,14 +81,14 @@ export function routeKey(method, path) {
  *  declaration alone is not evidence of a handler. */
 export function writeActionIds(source) {
   const file = ts.createSourceFile('baton.ts', source, ts.ScriptTarget.Latest, true);
-  const ids = new Set();
+  const ids = [];
   function visit(node, router) {
     if (ts.isMethodDeclaration(node) || ts.isFunctionDeclaration(node)) router = node.name?.getText(file);
     if (router === 'dashboardWriteRoute' && ts.isSwitchStatement(node) && node.expression.getText(file) === 'hit.action.id') {
       for (const clause of node.caseBlock.clauses) {
         if (!ts.isCaseClause(clause)) continue;
         if (!ts.isStringLiteral(clause.expression)) throw new Error('unsupported dashboard write action id');
-        ids.add(clause.expression.text);
+        ids.push(clause.expression.text);
       }
     }
     function collect(expr, subject) {
@@ -100,14 +100,14 @@ export function writeActionIds(source) {
       if (ts.isBinaryExpression(test) && test.operatorToken.kind === ts.SyntaxKind.EqualsEqualsEqualsToken
         && test.left.getText(file) === subject) {
         if (!ts.isStringLiteral(test.right)) throw new Error('unsupported write action id');
-        ids.add(test.right.text);
+        ids.push(test.right.text);
       }
       if (ts.isCallExpression(test) && ts.isPropertyAccessExpression(test.expression)
         && test.expression.name.text === 'includes' && test.arguments[0]?.getText(file) === subject
         && ts.isArrayLiteralExpression(test.expression.expression)) {
         for (const item of test.expression.expression.elements) {
           if (!ts.isStringLiteral(item)) throw new Error('unsupported write action id');
-          ids.add(item.text);
+          ids.push(item.text);
         }
       }
     }

@@ -43,6 +43,12 @@ function mac(key: string, text: string): string {
   return sha256HexSync(opad + sha256HexSync(ipad + text));
 }
 
+/** An opaque validator salt, domain-separated from cursor signatures. */
+export function cursorKeyGeneration(configured: string | undefined): string {
+  const key = configuredCursorKey(configured);
+  return key === undefined ? 'stored' : mac(key, 'baton:read-etag');
+}
+
 const b64 = (text: string): string => btoa(String.fromCharCode(...new TextEncoder().encode(text))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 function unb64(text: string): string | null {
   if (!/^[A-Za-z0-9_-]*$/.test(text)) return null;

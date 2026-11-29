@@ -36,6 +36,10 @@ export function checkDispatch(table, readIds, writeIds) {
   return errors;
 }
 
+export function checkDispatchSources(table, readIds, sources) {
+  return checkDispatch(table, readIds, sources.flatMap(writeActionIds));
+}
+
 export async function run(argv = process.argv.slice(2), log = console.log) {
   const actions = await load('src/core/actions.ts');
   const { SCREENS } = await load('src/core/screens.ts');
@@ -46,12 +50,11 @@ export async function run(argv = process.argv.slice(2), log = console.log) {
     const { READS } = await load('src/core/reads/index.ts');
     const sources = readdirSync(resolve(root, 'src/core/routes')).filter((f) => f.endsWith('.ts'))
       .map((f) => readFileSync(resolve(root, 'src/core/routes', f), 'utf8'));
-    const writeIds = new Set(sources.flatMap((source) => [...writeActionIds(source)]));
     const readIds = READS.map((r) => r.action);
     // The Access-only bootstrap probe still has a legacy GET guard, not a read-table handler.
     const probe = table.find((a) => a.id === 'ui.session');
     if (probe && sources.some((source) => legacyRoutes(source).has(routeKey(probe.http.method, probe.http.path)))) readIds.push(probe.id);
-    errors.push(...checkDispatch(table, readIds, writeIds));
+    errors.push(...checkDispatchSources(table, readIds, sources));
   }
   for (const e of errors) log(`check:actions: ${e}`);
   log(`check:actions: ${table.length} actions, ${table.filter((a) => a.ui).length} with a view; ${errors.length} error${errors.length === 1 ? '' : 's'}`);

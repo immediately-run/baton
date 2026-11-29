@@ -11,7 +11,8 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { ACTIONS } from '../../src/core/actions';
 import { mintCursor } from '../../src/core/cursor';
 import { cursorKey, cursorOf, pageOf, queryOf, type ReadCall, type ReadCtx, type ReadPrincipal } from '../../src/core/reads/kit';
-import { setClock, withCore } from '../helpers';
+import { sessionCall, setClock, withCore } from '../helpers';
+import { fleet } from '../lib/runnerFleet';
 import type { BatonCore } from '../../src/core/baton';
 
 const T0 = Date.parse('2026-11-20T12:00:00Z');
@@ -131,5 +132,40 @@ describe('S-BTN-253 the list reads’ cursor (B-205)', () => {
     expect(out.known).toEqual({ limit: '5', cursor: 'x' });
     expect(out.unknown).toBe('invalid-params');
     expect(out.twice).toBe('invalid-params');
+  });
+
+  it('revalidates a first page after the configured signing key rotates', async () => {
+    const { git, cookie } = await fleet(T0);
+    for (let n = 5; n <= 101; n++) git.add(`T-${n}`);
+    expect((await git.refresh()).status).toBe(200);
+    const path = '/v1/repositories/docs/tickets';
+    const keyA = 'ab'.repeat(32);
+    const keyB = 'cd'.repeat(32);
+    const setKey = (key: string | undefined) => withCore((core) => { core.config.BATON_CURSOR_KEY = key; });
+    await setKey(keyA);
+    try {
+      const first = await sessionCall(cookie, path);
+      expect(first.status).toBe(200);
+      const oldCursor = (await first.json() as { next_cursor: string }).next_cursor;
+      expect(oldCursor).toEqual(expect.any(String));
+      const etag = first.headers.get('ETag')!;
+      expect(etag).toBeTruthy();
+      expect(etag).not.toContain(keyA);
+      const revalidate = () => sessionCall(cookie, path, { headers: { 'If-None-Match': etag } });
+      expect((await revalidate()).status).toBe(304);
+      await setKey(keyB);
+      const updated = await revalidate();
+      expect(updated.status).toBe(200);
+      expect(updated.headers.get('ETag')).not.toBe(etag);
+      expect(updated.headers.get('ETag')).not.toContain(keyB);
+      const newCursor = (await updated.json() as { next_cursor: string }).next_cursor;
+      expect(newCursor).toEqual(expect.any(String));
+      expect(newCursor).not.toBe(oldCursor);
+      const next = (cursor: string) => sessionCall(cookie, `${path}?cursor=${encodeURIComponent(cursor)}`);
+      expect((await next(oldCursor)).status).toBe(400);
+      expect((await next(newCursor)).status).toBe(200);
+    } finally {
+      await setKey(undefined);
+    }
   });
 });
