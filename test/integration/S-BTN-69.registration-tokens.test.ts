@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, inject, it } from 'vitest';
 import { call as hostCall } from '#host';
 import { apiKeyCall, claimRow, cutover, hbBody, makeApiKey, ORIGIN, payload, setAdminKeys, setClock, sha256, syncCall, tick, withCore } from '../helpers';
 import { makeKey, signedRequest } from '../lib/sshKeys';
+import { stampClaimRecovery } from '../lib/b8-fixtures';
 
 const T0 = Date.parse('2026-10-19T12:00:00Z');
 const DAY = 86_400_000;
@@ -150,10 +151,8 @@ describe('S-BTN-69 registration and API keys', () => {
     const fenced = scenario.startsWith('fence');
     if (fenced) {
       // A fence on a formerly recovered claim still uses the heartbeat deadline.
-      await withCore((c) => {
-        c.store.exec('UPDATE claims SET lease_recovered_at = ? WHERE id = ?', T0 + 1, claim_id);
-        c.claims.forceReap('admin:test', claim_id, { confirm: true });
-      });
+      await stampClaimRecovery(claim_id, T0 + 1);
+      await withCore((c) => c.claims.forceReap('admin:test', claim_id, { confirm: true }));
     }
     const allowKeys = (allow: boolean) => apiKeyCall(owner.key, '/v1/owner/docs/settings', { api_keys: allow }, 'PUT');
     expect((await allowKeys(false)).status).toBe(200);

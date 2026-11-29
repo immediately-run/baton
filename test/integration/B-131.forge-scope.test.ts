@@ -1,6 +1,7 @@
 import { expect, inject, it } from 'vitest';
-import { apiKeyCall, claimRow, hbBody, keyCall, makeApiKey, adminSession, sessionCall, ORIGIN, payload, course, cutover, setAdminKeys, setClock, sha256, syncCall, tick, withCore } from '../helpers';
+import { claimRow, hbBody, keyCall, makeApiKey, adminSession, sessionCall, ORIGIN, payload, course, cutover, setAdminKeys, setClock, sha256, syncCall, tick, withCore } from '../helpers';
 import { makeKey, signedRequest, type TestKey } from '../lib/sshKeys';
+import { setCredentialLifetime } from '../lib/b8-fixtures';
 import { call } from '#host';
 import type { Config } from '../../src/core/ports';
 import { forgeScope } from '../../src/core/forgeScope';
@@ -114,7 +115,7 @@ async function checkScope(armed: boolean) {
 it('S-BTN-310: only the holder can prove a run; only the broker can read its live, owner-listed scope', () => checkScope(false));
 it('B-131: the timeout tick does not restore broker scope or runner proof', () => checkScope(true));
 
-it('S-BTN-69: broker scope honors repository policy and the claim and credential deadlines', async () => {
+it('S-BTN-310: broker scope honors API-key repository policy and claim and credential deadlines', async () => {
   const start = Date.now() + 3_600_000;
   await setClock(start);
   const [admin, owner, broker] = await Promise.all(['admin', 'owner', 'broker'].map((name) => makeKey('ssh-ed25519', name)));
@@ -153,14 +154,9 @@ it('S-BTN-69: broker scope honors repository policy and the claim and credential
     expect((await keyCall(owner, '/v1/owner/docs/settings', { api_keys: true }, 'PUT')).status).toBe(200);
     expect(await read()).toMatchObject({ status: 200, json: { valid_until: cap } });
 
-    // Bring the credential deadlines inside the live lease without waiting days or reaping.
-    const limits = (absolute: number, idle: number) => withCore((core) => {
-      core.store.exec('UPDATE credentials SET expires_at = ?, last_used_at = ? WHERE id = ?',
-        absolute, idle - 7 * 86_400_000, runner.key.slice(0, 20));
-    });
     for (const [absolute, idle] of [[cap - 120_000, cap], [cap + 60_000, cap - 60_000], [cap + 60_000, cap + 60_000]]) {
       const deadline = Math.min(absolute, idle, cap);
-      await limits(absolute, idle);
+      await setCredentialLifetime(runner.key.slice(0, 20), absolute, idle - 7 * 86_400_000);
       await setClock(deadline - 1);
       expect(await read()).toMatchObject({ status: 200, json: { valid_until: deadline } });
       await setClock(deadline);
