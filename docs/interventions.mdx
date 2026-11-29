@@ -1193,3 +1193,53 @@ Entry shape: **When** · **Host** · **Tickets** · **Why it was needed** · **R
     ending `transient`.
   - The gate could test the head merged with current `main`, so a branch is brought up to date
     while that is cheap.
+
+## 2026-11-29 14:47 — B-45 stopped at the generated spec index, as B-42 did
+
+- **Host:** bering
+- **Tickets:** B-45 (PR #350)
+- **Why it was needed:**
+  - Its `fix` merged `main` cleanly (`76dbc155`, 13:25), then stopped at a stale
+    `spec/BATON_SPEC.md`, "which this leg cannot edit". The gate came back red and the next
+    `fix` pushed nothing for the same reason; the claim ended
+    `released:cannot-finish:transient` (B-231).
+  - The same rule as B-42's entry (2026-11-29 13:14), here with no merge conflict in the way.
+- **Resolution:** at the owner's word, the supervisor regenerated the index on B-45's branch between
+  claims (`81a81855`, about 17:07), and B-411 (#485) changes the rule.
+- **Autonomous handling:** B-411 (the rule), B-412 (ask the owner), B-413 (unshare the files),
+  B-414 (test the merge with `main`).
+
+## 2026-11-29 10:49–16:19 — B-136 reviewed again and again on a head nobody can move
+
+- **Host:** bering
+- **Tickets:** B-136 (Fieldhouse #50; Baton #331, merged 2026-11-24)
+- **Why it was needed:**
+  - The `fix` agent says the open findings all concern Baton #331, already merged, and that the
+    routing is the owner's: a replacement Baton PR or follow-up tickets. "The harness could not
+    collect an owner answer."
+  - Two claims on 2026-11-29 each ran `fix`, `run-tests` and `review` rounds. Fieldhouse #50's head
+    stayed at `545a0fe0` (2026-11-27) and its verdicts reached 20, every one seen today `changes`.
+  - The likely reason the owner is never asked: `timelineOf` (`src/defaults/course-pr.ts`)
+    counts verdicts with no content push between them as one round, so a ticket whose `fix`
+    pushes nothing never spends its rounds. B-361 shows a milder case: by that rule its 8
+    verdicts made 7 rounds, and it was offered `fix` again instead of `adjudicate`.
+  - The supervisor reported both tickets as waiting at `adjudicate`, read from
+    `suspended:reviewed` alone. That was wrong for both.
+- **Resolution:** the owner merged Fieldhouse #50 and ruled: follow-up tickets, and close B-136.
+  #484 files B-415 to B-418 and closes it.
+- **Autonomous handling:** *no ticket yet* for any of these.
+  - Count a review round when its review ran, or ask the owner when a `fix` after `changes`
+    pushes nothing.
+  - Guard B-231 for a ticket whose open PR is in another repository.
+
+## 2026-11-29 17:20 — B-8's last finding fixed and `main` merged by the supervisor
+
+- **Host:** bering
+- **Tickets:** B-8 (PR #321)
+- **Why it was needed:** after B-8 was narrowed (#481), one blocking finding was left, in
+  `scripts/check-traces.mjs`. The rounds were spent, and none of the owner's answers runs a `fix`:
+  `round` reviews the same head.
+- **Resolution:** at the owner's word, the fix and a merge of `main` were pushed between claims
+  (`4d92161e`). Full suite: one failure, `test/ui/tickets.test.tsx:119`, a clock read at load
+  that also failed #474's deploy.
+- **Autonomous handling:** `round` could run `fix` first when findings are open. *No ticket yet.*
