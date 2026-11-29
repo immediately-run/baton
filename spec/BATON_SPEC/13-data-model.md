@@ -100,6 +100,9 @@ checked in the transaction that adds or first accepts a key (§12.1).
 | `runner_starvation` | `(runner_id, repository_id, code)` | `since`, `count` | Refusal streak evidence for `baton.runner-starved` (§8.3) |
 | `queue_refusals` | `(ticket_id, leg, queued_since, runner_id, code)` | `repository_id`, `count` | Exclusion counts by asker for the current queue episode (R-BTN-75) |
 | `queue_claim_observations` | `id` | `payload_json`, `count` | Pending claim outcomes, containing subjects and codes only, folded in claim order by the alarm (R-BTN-75) |
+| `queue_observation_facts` | `ticket_id` | `repository_id`, `payload`, `page_id` | Runner-independent queue filter fields and gate inputs, refreshed by source writes for claim-time accounting (R-BTN-75) |
+| `queue_observation_pages` | `id` | `repository_id`, `used`, `payload` | Packed queue facts for the claim-time evidence read, independent of the matching prefix (R-BTN-75) |
+| `refresh_queue_observation` | — | `ticket_id` | Transient input to the queue fact refresh trigger; holds no committed rows (R-BTN-75) |
 | `runner_tags` | `(runner_id, tag)` | — | R-BTN-60 |
 | `runner_courses` | `(runner_id, repository_id, course_id)` | `version` | What its checkouts can run (R-BTN-48) |
 | `fleet_capabilities` | `(repository_id, capability)` | `runners` | Live granted runners declaring each capability (R-BTN-75) |
