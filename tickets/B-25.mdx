@@ -1,20 +1,21 @@
 ---
-title: "B-25 — Baton action registry and MCP endpoint: one authorize behind every surface, generated router, CLI and tools, and POST /v1/mcp with MCP keys"
+title: "B-25 — Keyed action discovery: GET /v1/actions and baton help for a key, registry-driven dashboard writes, confirmed destructive actions, signed cursors"
 id: B-25
 project: baton
 status: available
-updated: 2026-11-23
+updated: 2026-11-29
 repos:
   - baton
 tags:
   - roadmap-item
 order: 1128
 tier: critical
-description: "Build R-BTN-129 and R-BTN-130: the action registry in src/shared/actions.mjs with one authorize for every surface and the scopes instance, repository, claim-holder and own; the router, CLI tree and MCP tools generated from it and kept equal by check:actions; GET /v1/actions, reached by an SSH-key signature or an API key (R-BTN-159); confirm on destructive routes; the stateless MCP endpoint with its closed allowlist; owner-minted MCP keys in mcp_keys, and CursorKey; owner.resolve (one step on the dashboard's Resolve page, `POST /v1/ui/conditions/{condition}/resolve`), condition.list and owner.route registered. S-BTN-100–103, G-BTN-120–122. Requires: none."
+description: "The first part of the action registry (R-BTN-129): GET /v1/actions and baton help answered to an SSH-key signature or an API key, dashboard writes dispatched by registry id, confirm on the registered destructive routes, and CursorKey-signed cursors on both hosts. The complete registry is B-422, MCP B-423, cancellation B-424."
 topics:
   - baton
 owns: {}
-prs: []
+prs:
+  - https://github.com/immediately-run/baton/pull/382
 depends_on:
   - B-24
 ---
@@ -24,13 +25,63 @@ depends_on:
 (Baton's MCP endpoint; R-BTN-154, the second id on that heading, is retired); [§12.1](../spec/BATON_SPEC/12-security.md#sec-12-1) (principals), [§12.2](../spec/BATON_SPEC/12-security.md#sec-12-2) (destructive actions), [§11.4](../spec/BATON_SPEC/11-people.md#sec-11-4) ([R-BTN-155](../spec/BATON_SPEC/11-people.md#sec-11-4):
 confirmed dashboard actions; the Resolve page), [§7.3](../spec/BATON_SPEC/07-conditions.md#sec-7-3) ([R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3): `owner.resolve`,
 `condition.list`), [§11.1](../spec/BATON_SPEC/11-people.md#sec-11-1) [R-BTN-159](../spec/BATON_SPEC/11-people.md#sec-11-1) (API keys reach `GET /v1/actions`), [§14](../spec/BATON_SPEC/14-api.md#sec-14).
-**Used by:** B-204 (`GET /v1/actions` for a session, `ui.view` on every entry); B-192 (session callers are registry entries judged by `authorize`).
+**Used by:** B-422, which completes the registry.
 
 ### Why
 
 R-BTN-129 and R-BTN-130 are specified. This ticket builds them.
 
 ### What to build
+
+Narrowed 2026-11-29 to what PR #382 builds. The plan as filed is kept under *The plan before the split*.
+
+1. **Keyed discovery.** `GET /v1/actions` shows a caller only their own actions, by an SSH-key signature or an API key (R-BTN-159). `baton help` with a key lists them; without one it stays local; privileged keyed help keeps the release check (B-138).
+2. **Dashboard writes** are dispatched by registry id, from the entries the dashboard renders; a Stop without confirmation is `confirm-required` before its payload is judged.
+3. **Destructive actions** that are registered require `confirm: true`, administrator key revocation among them.
+4. **Signed cursors.** `CursorKey` on both hosts (`BATON_CURSOR_KEY`, or `--cursor-key <file>`), only on reads that use signed cursors, their validators changing when the key does.
+5. **`check:actions`** covers the registered subset: every registered write has one real dispatch, and a removed branch fails it.
+
+### Not this ticket's
+
+- The complete registry, output schemas, one target-aware `authorize`, generated surfaces and full parity (G-BTN-120): [B-422](B-422.mdx). `ticket.resolve` and `ticket.route` are there too.
+- `POST /v1/mcp` and MCP keys, S-BTN-101 to S-BTN-103: [B-423](B-423.mdx).
+- `ticket.cancel`: [B-424](B-424.mdx), after B-64 and B-65.
+
+### Exit criteria
+
+- [ ] S-BTN-255, S-BTN-253 and S-BTN-100's keyed-discovery cases pass on both hosts: an owner's API key lists that owner's actions, a revoked one is `unauthenticated`
+- [ ] no finding of #382's reviews is open but those the three tickets above take over
+- [ ] `npm test`, `npm run typecheck`, `npm run check:spec` and `npm run check:actions` green
+- [ ] merged under the review gate
+
+## Status
+
+_(2026-10-20: rescoped to the current-state spec, PR #71 — no `courier` grant flag and no
+`asks`/`instances` scopes; `owner.resolve`, `condition.list` and `owner.route` registered.)_
+
+_(2026-10-20: extended for the adversarial review's fixes — API keys reach `GET /v1/actions` (m13), and a dashboard resolve is one step, `POST /v1/ui/conditions/{condition}/resolve`, not confirmed by code (adv-2 B1, adv-4 B1).)_
+
+_(2026-11-02: the spec restructure's part 3 (B-166, the PR `spec-restructure-handoff`, [#163](https://github.com/immediately-run/baton/pull/163)): the registry entry is `{id, summary, callers, effect, input, output, http, ui?, delegated}`: the `mcp` flag and the closed allowlist are gone, `delegated` (`true` | `own` | `false`) derives from R-BTN-186 and `check:actions` keeps them equal; the principals `dashboard` and `owner-session` are one `session` carrying its key's role; `owner.resolve` is `ticket.resolve`, `owner.grants.flags` is `owner.grant.flags`; `owner.mcp-key.create` is an `approvers.members` action, not `[owner]`. Items 3, 6 and 7 read R-BTN-129 and R-BTN-130 as they now stand.)_
+
+_(2026-11-02, part 3's review round one: the owner actions are `owner.owner.add | remove`; `admin repo resync` calls a new destructive key route `POST /v1/admin/repositories/{repository}/resync` (R-BTN-11, §12.2); `human-key.add | revoke` back `baton human-key add | revoke` (R-BTN-185); a caller entry is `{principal, scope, roles?}`; `ticket.resolve` is `delegated: false`.)_
+
+_(2026-11-03: R-BTN-47's *Retirement* (B-173's spec half) reaches the store this ticket builds — MCP keys: retirement revokes every MCP key on the repository. Whichever of this ticket and B-173 lands second builds that step and adds its S-BTN-198 case.)_
+
+_(2026-11-20: the spec simplification of 2026-11-19 (baton#299; `spec/BATON_SPEC_HISTORY.md`, that date) retired R-BTN-154, the second id on R-BTN-130's heading; what a delegated key reaches is R-BTN-186's. The three citations of it are rewritten to R-BTN-130.)_
+
+_(2026-11-20: the spec simplification of 2026-11-19 (baton#299; `spec/BATON_SPEC_HISTORY.md`, that date) moved the unbuilt parts of the design this ticket builds out of the section files, with their rule ids, to proposal pages: the registry file and what is generated from it, and the MCP endpoint with its delegated keys, are parts 1 and 2 of [the people-and-dashboard proposal](../spec/proposals/people-and-dashboard.md); their tables and routes are under "The action registry and MCP" in [the tables-and-routes proposal](../spec/proposals/data-model-and-api.md), and a grant's acceptance and `sync` flag, whose actions item "Hardening" registers, under "Grant acceptance and the sync flag" there and in part 5 of [the checks-and-executors proposal](../spec/proposals/checks-and-executors.md). S-BTN-100, S-BTN-103, G-BTN-120 and G-BTN-122 are no longer rows of the verification section: they are in [the proposals' scenarios](../spec/proposals/scenarios.md), under "The action registry and MCP". Each rule keeps its id and a line in its section, which links the page. The pull request that builds this ticket moves the rules it builds back into the section files, and the scenarios and gates it makes pass back into [the verification section](../spec/BATON_SPEC/15-verification.md#sec-15), in the same change. The plan above is otherwise as the earlier note of this day leaves it.)_
+
+_(2026-11-20: rules re-read: R-BTN-154, R-BTN-130, R-BTN-146)_
+
+_(2026-11-23: no longer depends on B-23. B-23 is rewritten to leg logs; the CLI tree generated from this registry is B-157's, which now depends on this ticket.)_
+
+_(2026-11-29: narrowed at the owner's word ("Split B-25 as proposed. yes") after #382's eighth review raised nothing new: the complete registry is B-422, MCP B-423 and cancellation B-424. B-76, B-157, B-192 and B-204 now depend on B-422 and B-73 on B-423, so closing this ticket unblocks none of them early.)_
+
+## The plan before the split
+
+Read by B-422, B-423 and B-424, with the status notes above. It is no longer this ticket's work.
+
+#### What to build
 
 1. **The registry.** `src/shared/actions.mjs`:
    - every action is one entry: a `<noun>.<verb>` id, `callers` with scopes, effect, schemas, an optional route, a dashboard control and an `mcp` flag;
@@ -60,42 +111,15 @@ R-BTN-129 and R-BTN-130 are specified. This ticket builds them.
 - **Hardening** *(added 2026-10-18, R-BTN-140 to R-BTN-155)*: the overrides route serves `ticket.hold`, `ticket.unhold`, `ticket.expedite` and `ticket.cancel` told apart by field and value (R-BTN-129, R-BTN-130); register `ui.logout`, `admin.sessions.revoke` (destructive), `admin.confirm`, `owner.grants.list`, `owner.grants.flags` (a grant's `sync` flag only, R-BTN-146; there is no `courier` flag), `owner.code-repo.consent`, `owner.bars.follow`, `runner.grant.accept` and `runner.grant.decline`.
 - **Conditions and routes** *(2026-10-20)*: register `owner.resolve` (`POST /v1/owner/{repository}/tickets/{ticket}/resolve`; on the dashboard one step, `POST /v1/ui/conditions/{condition}/resolve` from the Resolve page `/conditions/<condition_id>`, never confirmed by code, §11.4, R-BTN-163), `condition.list` (`GET /v1/repositories/{repository}/conditions`) and `owner.route` (`POST /v1/owner/{repository}/tickets/{ticket}/route`); whichever of B-25 and B-56 lands second registers the first two, and whichever of B-25 and B-38 lands second the third. `owner.courier.revoke` stays, for forge couriers.
 
-### Do not
+#### Do not
 
 - Let an MCP key reach administrator actions, machine protocols, credential or owner changes, or R-BTN-66 writes.
 - Check authority anywhere but `authorize`.
 
-### Tests
+#### Tests
 
 - S-BTN-100 to S-BTN-103 as integration scenarios on both hosts; G-BTN-120 to G-BTN-122.
 - Integration: `GET /v1/actions` with an owner's API key lists that owner's actions, and with a
   revoked one is `unauthenticated`; the dashboard's resolve is one `POST
   /v1/ui/conditions/{condition}/resolve` with no confirmation step.
 - `npm test`, `npm run typecheck`, `npm run check:spec` and `npm run check:actions` green.
-
-### Exit criteria
-
-- [ ] the scenarios above pass on both hosts
-- [ ] every route, command and MCP tool comes from the registry, checked by `check:actions`
-- [ ] merged under the review gate
-
-## Status
-
-_(2026-10-20: rescoped to the current-state spec, PR #71 — no `courier` grant flag and no
-`asks`/`instances` scopes; `owner.resolve`, `condition.list` and `owner.route` registered.)_
-
-_(2026-10-20: extended for the adversarial review's fixes — API keys reach `GET /v1/actions` (m13), and a dashboard resolve is one step, `POST /v1/ui/conditions/{condition}/resolve`, not confirmed by code (adv-2 B1, adv-4 B1).)_
-
-_(2026-11-02: the spec restructure's part 3 (B-166, the PR `spec-restructure-handoff`, [#163](https://github.com/immediately-run/baton/pull/163)): the registry entry is `{id, summary, callers, effect, input, output, http, ui?, delegated}`: the `mcp` flag and the closed allowlist are gone, `delegated` (`true` | `own` | `false`) derives from R-BTN-186 and `check:actions` keeps them equal; the principals `dashboard` and `owner-session` are one `session` carrying its key's role; `owner.resolve` is `ticket.resolve`, `owner.grants.flags` is `owner.grant.flags`; `owner.mcp-key.create` is an `approvers.members` action, not `[owner]`. Items 3, 6 and 7 read R-BTN-129 and R-BTN-130 as they now stand.)_
-
-_(2026-11-02, part 3's review round one: the owner actions are `owner.owner.add | remove`; `admin repo resync` calls a new destructive key route `POST /v1/admin/repositories/{repository}/resync` (R-BTN-11, §12.2); `human-key.add | revoke` back `baton human-key add | revoke` (R-BTN-185); a caller entry is `{principal, scope, roles?}`; `ticket.resolve` is `delegated: false`.)_
-
-_(2026-11-03: R-BTN-47's *Retirement* (B-173's spec half) reaches the store this ticket builds — MCP keys: retirement revokes every MCP key on the repository. Whichever of this ticket and B-173 lands second builds that step and adds its S-BTN-198 case.)_
-
-_(2026-11-20: the spec simplification of 2026-11-19 (baton#299; `spec/BATON_SPEC_HISTORY.md`, that date) retired R-BTN-154, the second id on R-BTN-130's heading; what a delegated key reaches is R-BTN-186's. The three citations of it are rewritten to R-BTN-130.)_
-
-_(2026-11-20: the spec simplification of 2026-11-19 (baton#299; `spec/BATON_SPEC_HISTORY.md`, that date) moved the unbuilt parts of the design this ticket builds out of the section files, with their rule ids, to proposal pages: the registry file and what is generated from it, and the MCP endpoint with its delegated keys, are parts 1 and 2 of [the people-and-dashboard proposal](../spec/proposals/people-and-dashboard.md); their tables and routes are under "The action registry and MCP" in [the tables-and-routes proposal](../spec/proposals/data-model-and-api.md), and a grant's acceptance and `sync` flag, whose actions item "Hardening" registers, under "Grant acceptance and the sync flag" there and in part 5 of [the checks-and-executors proposal](../spec/proposals/checks-and-executors.md). S-BTN-100, S-BTN-103, G-BTN-120 and G-BTN-122 are no longer rows of the verification section: they are in [the proposals' scenarios](../spec/proposals/scenarios.md), under "The action registry and MCP". Each rule keeps its id and a line in its section, which links the page. The pull request that builds this ticket moves the rules it builds back into the section files, and the scenarios and gates it makes pass back into [the verification section](../spec/BATON_SPEC/15-verification.md#sec-15), in the same change. The plan above is otherwise as the earlier note of this day leaves it.)_
-
-_(2026-11-20: rules re-read: R-BTN-154, R-BTN-130, R-BTN-146)_
-
-_(2026-11-23: no longer depends on B-23. B-23 is rewritten to leg logs; the CLI tree generated from this registry is B-157's, which now depends on this ticket.)_

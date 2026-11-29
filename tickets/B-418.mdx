@@ -1,0 +1,53 @@
+---
+title: "B-418 — Live acceptance of the human-only identity: the owner separates identities, enrolls a key and records the fixture refusals"
+id: B-418
+project: baton
+status: available
+updated: 2026-11-29
+repos:
+  - baton
+  - fieldhouse
+tags:
+  - roadmap-item
+  - OP
+order: 1159
+description: "B-136's exit criteria that only the owner can meet: identity separation, hardware enrollment, and the disposable-fixture refusals with human positive controls. Requires: human-operator."
+topics:
+  - baton
+owns: {}
+prs: []
+depends_on:
+  - B-416
+---
+
+**Brief:** the owner, 2026-11-29 (in a Claude Code session on bering): "follow-up tickets, and close B-136 once #50 is merged", on the findings left open on Baton #331 after it merged.
+
+**Spec:** [BATON_SPEC §12.8](../spec/BATON_SPEC/12-security.md#sec-12-8) ([R-BTN-185](../spec/BATON_SPEC/12-security.md#sec-12-8), [R-BTN-188](../spec/BATON_SPEC/12-security.md#sec-12-8)); part 10 of [the security proposal](../spec/proposals/security.md).
+
+**Depends on:** B-416.
+
+**Related:** [B-136](archive/B-136.mdx), whose exit criteria these were; Fieldhouse #50 (the identity check and the gate probe), merged 2026-11-29; Fieldhouse `docs/human-approval-identity.mdx`.
+
+### What to do
+
+The owner, on live systems; no leg does any of it.
+
+1. Confirm the approval identity is in no agent session, and sessions run on their own identity.
+2. Enroll the hardware key by B-416's path.
+3. Run Fieldhouse's probe on a disposable repository: the session's attempts to approve, deploy and bypass are refused, and a human's own attempts succeed.
+
+### Exit criteria
+
+- [ ] The three results are recorded, without key material, and `docs/security-model.mdx` (*The decision*) states the separation as live.
+
+### Trust
+
+Uses real credentials and settings: the owner's acts only. The `OP` tag keeps runners off it.
+
+### Invariants
+
+- The probe runs only on a repository made for it.
+
+## Status
+
+_filed 2026-11-29. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._
