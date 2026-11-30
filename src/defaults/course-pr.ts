@@ -111,6 +111,10 @@ export const CREATE_PR_COURSE = {
   start_leg: 'implement',
   end: ['merged', 'archived'],
   short_waits: ['ci'],
+  // B-429 (R-BTN-121): a leg needs a class of model; the runner's executor resolves it.
+  capability_types: {
+    inference: { description: "a class of model a leg's agent needs; the runner's executor resolves it to a model", values: '^[a-z][a-z0-9-]{0,31}$', from: 'executor' },
+  },
   // B-110: the deterministic gate's script — `npm run <test_script>` in the checkout.
   test_script: 'test',
   stations: {
@@ -120,7 +124,7 @@ export const CREATE_PR_COURSE = {
     archived: { label: 'Confirmed ticket archived' },
   },
   legs: {
-    implement: { from: ['filed'], to: ['pr-open', 'delivered'], max_duration: CREATE_PR_ASK_DEADLINE_S, label: 'Implement it and open the PR, or find it delivered' },
+    implement: { from: ['filed'], to: ['pr-open', 'delivered'], max_duration: CREATE_PR_ASK_DEADLINE_S, requires: { capabilities: ['inference:codegen-implement'] }, label: 'Implement it and open the PR, or find it delivered' },
     'run-tests': { from: ['pr-open', 'fixed', 'reviewed', 'adjudicated'], to: ['pr-open', 'fixed', 'reviewed', 'adjudicated', 'merged'], max_runs: 30, autonomous: true, label: 'Run the deterministic tests' },
     // B-110: review also leaves `reviewed` — the owner's `round` answer grants exactly one more
     // round on the same head (the answer itself carries the run, §6.8; the round's verdict is
@@ -128,10 +132,10 @@ export const CREATE_PR_COURSE = {
     // B-30's `no_chain_from: [implement, fix]` was lifted on 2026-11-25 (the owner: it does not
     // make sense now that legs are sandboxed and isolated); a deployment with one runner could
     // review nothing. The review instructions still ask for a different model when one is offered.
-    review: { from: ['pr-open', 'fixed', 'reviewed'], to: 'reviewed', max_runs: DEFAULT_CREATE_PR_REVIEW_ROUNDS, autonomous: true, label: 'Review round' },
-    fix: { from: ['reviewed', 'pr-open', 'fixed', 'adjudicated'], to: ['fixed', 'merged'], max_runs: 30, max_duration: CREATE_PR_ASK_DEADLINE_S, label: 'Fix or answer the findings' },
+    review: { from: ['pr-open', 'fixed', 'reviewed'], to: 'reviewed', max_runs: DEFAULT_CREATE_PR_REVIEW_ROUNDS, autonomous: true, requires: { capabilities: ['inference:review'] }, passes: { count: 2, on: 'first-run' }, label: 'Review round' },
+    fix: { from: ['reviewed', 'pr-open', 'fixed', 'adjudicated'], to: ['fixed', 'merged'], max_runs: 30, max_duration: CREATE_PR_ASK_DEADLINE_S, requires: { capabilities: ['inference:codegen-implement'] }, label: 'Fix or answer the findings' },
     adjudicate: { from: ['reviewed'], to: 'adjudicated', autonomous: true, label: 'The owner answers the third round' },
-    merge: { from: ['reviewed', 'adjudicated'], to: 'merged', autonomous: true, label: 'Merge and close the ticket' },
+    merge: { from: ['reviewed', 'adjudicated'], to: 'merged', autonomous: true, requires: { capabilities: ['inference:codegen-implement'] }, label: 'Merge and close the ticket' },
     // B-257: the person's confirmation — no runner is offered it (R-BTN-116); its options are
     // its outcomes, `confirmed` and `filed`.
     confirm: { from: ['delivered'], to: ['confirmed', 'filed'], kind: 'person', asks: 'owner', answer_source: 'person', max_runs: 3, label: 'A person confirms it was already delivered' },

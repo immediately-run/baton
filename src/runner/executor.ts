@@ -27,6 +27,10 @@ export const LEG_PROCESS = fileURLToPath(new URL('./legProcess.mjs', import.meta
 
 export type PlacementHealth = { ready: false } | { ready: true; freeSlots?: number };
 
+/** A provides name's shape, as the heartbeat validates it (`isCapabilityName`, core/validate.ts);
+ *  stated here because Node loads this module alone, where core's extensionless imports do not resolve. */
+const PROVIDES_NAME = /^(?:[a-z0-9][a-z0-9-]{0,63}|[a-z][a-z0-9-]{0,31}:[A-Za-z0-9:._/@-]{1,128})$/;
+
 /** The kinds of session a runner starts (R-BTN-107): a leg's, and the calls with no leg. */
 export type SessionKind = 'leg' | 'rank' | 'source' | 'sync' | 'install';
 
@@ -50,6 +54,13 @@ export interface Brief {
   wrapper: string;
   /** The leg's environment as R-BTN-144 lists it — the executor decides what reaches the session. */
   env: Record<string, string>;
+  /** R-BTN-107 (B-429): the leg's `inference:*` capabilities after role expansion — classes of model
+   *  the executor resolves. Empty for a leg that needs none; absent outside a leg's own session. */
+  needs?: string[];
+  /** B-433: the blind passes this leg run makes in parallel inside its one session (2 to 4), the
+   *  agent command started once per pass with BATON_PASS set; absent for one. The executor provides
+   *  each pass's model (the host resolves pass n's need to entry n). */
+  passes?: number;
   /** R-BTN-183 (B-141): a hint for the executor; the agent stub applies the restriction. */
   reads_only?: boolean;
   /** R-BTN-195 (B-234): the leg never asks for a person — a hint for the executor's brief, as
@@ -324,7 +335,7 @@ export async function loadExecutor(source: string, host: ExecutorHost): Promise<
   const ex = await factory(host);
   if (!ex || ex.api !== EXECUTOR_API) throw new Error(`the executor bundle speaks executor_api ${String(ex?.api)}, not ${EXECUTOR_API}`);
   for (const p of ex.provides ?? []) {
-    if (typeof p !== 'string' || p.startsWith('runner:')) throw new Error(`the executor provides ${JSON.stringify(p)}: a provides name is a capability name and never starts runner: (R-BTN-107)`);
+    if (typeof p !== 'string' || p.startsWith('runner:') || !PROVIDES_NAME.test(p)) throw new Error(`the executor provides ${JSON.stringify(p)}: a provides name is a capability name and never starts runner: (R-BTN-107)`);
   }
   return { ...ex, source: 'pinned', digest, provides: [...(ex.provides ?? [])], start: ex.start.bind(ex), exec: ex.exec.bind(ex), stop: ex.stop.bind(ex), end: ex.end.bind(ex), salvage: (ex.salvage ?? (async () => null)).bind(ex),
     ...(typeof ex.placementHealth === 'function' ? { placementHealth: ex.placementHealth.bind(ex) } : {}),

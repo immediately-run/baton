@@ -1,6 +1,6 @@
 // Exercise S-BTN-12 completion confirmation through the shipped create-pr course (R-BTN-10).
 import { execFile, execFileSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -209,6 +209,30 @@ describe('shipped create-pr against a fake forge', () => {
   it('confirms the review comment URL through the forge evidence read', async () => {
     await review('approve');
     expect(forge!.calls).toContain(`/repos/${CODE_REPO}/issues/comments/${forge!.comments[0].id}`);
+  });
+
+  it('S-BTN-370 the first review round makes two blind passes in parallel, then one merge pass answers', async () => {
+    const log = join(dir, 'passes.log');
+    vi.stubEnv('TEST_PASS_LOG', log);
+    await review('approve');
+    const starts = readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    expect(starts).toHaveLength(3);
+    expect(starts.slice(0, 2).map((x) => [x.pass, x.mode, x.outputs]).sort()).toEqual([['0', 'pass', null], ['1', 'pass', null]]);
+    expect(starts[2]).toEqual({ pass: '0', mode: 'merge', outputs: [[{ severity: 'nit', title: 'finding of pass 0' }], [{ severity: 'nit', title: 'finding of pass 1' }]] });
+    expect(forge!.comments).toHaveLength(1);
+  });
+
+  it('S-BTN-370 a pass that leaves no findings fails the run, and no merge runs', async () => {
+    const log = join(dir, 'passes.log');
+    vi.stubEnv('TEST_PASS_LOG', log);
+    vi.stubEnv('TEST_PASS_SILENT', '1');
+    vi.stubEnv('TEST_VERDICT', 'approve');
+    await sync();
+    const { outcome, log: lines } = await run('review');
+    expect(outcome, lines.join('\n')).toMatchObject({ end_reason: 'released:cannot-finish:contract-output' });
+    expect(lines.join('\n')).toContain('pass 1 of 2 left no findings list');
+    expect(readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l).mode)).not.toContain('merge');
+    expect(forge!.comments).toHaveLength(0);
   });
 
   it('confirms the fix commit pushed by the agent even after switching to main', async () => {

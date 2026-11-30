@@ -9,6 +9,7 @@
 // serve it and list the repository — one set for every runner granted there (R-BTN-76, B-168).
 // Asking reads the rows: one index per question (G-BTN-70). No name a course gives a resource, an
 // capability or a decision means anything here: they are compared, never read.
+import { executorTypes, uncounted } from './executorCaps';
 import { claimFleetSql } from './runnerLiveness';
 import { BatonError } from './http';
 import { logEvent } from './db';
@@ -119,6 +120,8 @@ interface FleetRunner {
   id: number;
   repos: Map<string, Set<string> | null>;
   caps: Set<string>;
+  /** R-BTN-107: those its executor provides. */
+  provided: Set<string>;
 }
 
 /** A registered resource as the counts need it: its scope and who serves it, with each instance's
@@ -800,9 +803,14 @@ export class Blocks {
         return {
           id: w.id,
           repos,
-          caps: new Set(this.rows<{ capability: string }>('SELECT capability FROM runner_capabilities WHERE runner_id = ?', w.id).map((r) => r.capability)),
+          ...this.heldBy(w.id),
         };
       });
+  }
+
+  private heldBy(runner: number) {
+    const held = this.rows<{ capability: string; provided: number }>('SELECT capability, provided FROM runner_capabilities WHERE runner_id = ?', runner);
+    return { caps: new Set(held.map((r) => r.capability)), provided: new Set(held.filter((r) => r.provided).map((r) => r.capability)) };
   }
 
   private resources(): Map<string, ResourceInfo> {
@@ -823,6 +831,20 @@ export class Blocks {
   private usable(repo: string, resource: string, info: ResourceInfo): string[] {
     if (info.scope === 'service') return [resource];
     return [...info.instances].filter(([, repos]) => repos.includes(repo)).map(([name]) => name);
+  }
+
+  /** R-BTN-76: no usable instances means no advice; a missing state counts as unknown.
+   * Reads only the accounts this repository may use for this resource (`usable_instances`). */
+  resourceUnavailable(repo: string, resource: string): boolean {
+    return this.named(`WITH usable(instance) AS (
+      SELECT name FROM external_resources WHERE name = :resource AND scope = 'service'
+      UNION ALL
+      SELECT u.instance FROM external_resources e
+      CROSS JOIN usable_instances u ON u.resource = e.name AND u.repository_id = :repo
+      WHERE e.name = :resource AND e.scope = 'account'
+    )
+    SELECT COUNT(*) FROM usable u LEFT JOIN instance_states t ON t.instance = u.instance
+    HAVING COUNT(*) > 0 AND COUNT(*) FILTER (WHERE t.state = 'unavailable') = COUNT(*)`, { repo, resource }).length > 0;
   }
 
   unavailableReadings(repo: string, resources: string[], read: (instance: string) => { available: number; source: string; until: number | null } | undefined) {
@@ -853,12 +875,21 @@ export class Blocks {
   private recountRows() {
     const fleet = this.fleet();
     this.exec(`INSERT INTO baton_settings (key, value) VALUES ('fleet_live', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, JSON.stringify(fleet.map((w) => w.id)));
+    const types = new Map<string, Set<string>>();
+    const typesIn = (repo: string) => {
+      let t = types.get(repo);
+      if (!t) types.set(repo, t = executorTypes(this.c.store, repo));
+      return t;
+    };
     const capsOf = (w: FleetRunner, repo: string) => {
       const g = w.repos.get(repo);
       if (g === undefined) return null;
       // R-BTN-174: declarations alone — the grant bounds holdings (wildcards served expanded by
       // fleet(), an interim credential bounded by its allow-list), its `runner:` capabilities
-      // beside them (R-BTN-133), and nothing derived.
+      // beside them (R-BTN-133), and nothing derived. R-BTN-121 (B-429): a type a course there
+      // leaves to the executor counts only from what the executor provides.
+      const skip = uncounted(w.caps, w.provided, typesIn(repo));
+      if (skip.size) return new Set([...w.caps].filter((c) => !skip.has(c) && (!g || c.startsWith('runner:') || g.has(c))));
       return g ? new Set([...w.caps].filter((c) => c.startsWith('runner:') || g.has(c))) : w.caps;
     };
     // Capabilities.
@@ -961,7 +992,7 @@ export class Blocks {
   /** One runner's `capability` and `resource` answer for a ticket, computed on the spot: rule 4's
    *  comparison against what it declares and is granted, and its own usable instances. */
   forRunner(runnerId: number, ticketId: string): RunnerAnswer {
-    const w = this.fleet(runnerId)[0] ?? { id: runnerId, repos: new Map<string, Set<string> | null>(), caps: new Set<string>() };
+    const w = this.fleet(runnerId)[0] ?? { id: runnerId, repos: new Map<string, Set<string> | null>(), caps: new Set<string>(), provided: new Set<string>() };
     const repo = repositoryOf(ticketId);
     const now = this.c.now();
     const g = w.repos.get(repo);
@@ -1065,16 +1096,17 @@ export class Blocks {
       add('ticket', r.ref, r.leg, r.why, { station: r.station });
       indexedTicketRefs.add(rowKey({ kind: 'ticket', ref: r.ref, leg: r.leg }));
     }
+    const typed = runner == null ? new Set<string>() : executorTypes(this.c.store, repo);
     for (const r of this.rows<{ name: string; leg: string }>(`SELECT name, leg FROM (${CAPABILITY_NEEDS}) WHERE ticket_id = ? AND leg IN ('', ?) ORDER BY leg, name`, id, leg)) {
       const key = rowKey({ kind: 'capability', ref: r.name, leg: r.leg });
       const personal = runner == null ? null : this.named<{ declared: number; granted: number }>(`SELECT
-        EXISTS (SELECT 1 FROM runner_capabilities WHERE runner_id = w.id AND capability = :cap) AS declared,
+        EXISTS (SELECT 1 FROM runner_capabilities WHERE runner_id = w.id AND capability = :cap AND (provided = 1 OR :executor = 0)) AS declared,
         CASE WHEN :builtin THEN 1 WHEN COALESCE(${grantedKeySql('c.created_by')}, 0) THEN EXISTS (
           SELECT 1 FROM runner_grants g JOIN grant_capabilities p USING (credential_id, repository_id)
           WHERE g.credential_id = c.id AND g.repository_id = :repo AND g.revoked_at IS NULL AND p.capability_pattern IN (:cap, :wildcard))
         ELSE EXISTS (SELECT 1 FROM json_each(c.allowed_capabilities) WHERE value = :cap) END AS granted
         FROM runners w JOIN credentials c ON c.id = w.credential_id WHERE w.id = :runner`, {
-          runner, repo, cap: r.name, builtin: r.name.startsWith('runner:') ? 1 : 0,
+          runner, repo, cap: r.name, builtin: r.name.startsWith('runner:') ? 1 : 0, executor: typed.has(r.name.split(':')[0]) ? 1 : 0,
           wildcard: r.name.includes(':') ? `${r.name.split(':')[0]}:*` : r.name,
         })[0];
       let why = runner == null ? (blocks.has(key) ? 'no-live-runner' : null)

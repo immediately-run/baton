@@ -1,0 +1,83 @@
+---
+title: "B-433 — create-pr's first review round makes two blind passes in parallel inside its one leg run, and a merge pass posts one review"
+id: B-433
+project: baton
+status: in-review
+updated: 2026-11-30
+repos:
+  - baton
+tags:
+  - roadmap-item
+order: 1117
+description: "The owner's design (2026-11-30): the review is a single leg run in a single sandbox, which invokes two models in parallel as subagents or subprocesses depending on the harness; later rounds use one. A course leg declares `passes: {count, on}`; the brief carries the run's `passes`; the review stub starts the agent command once per pass in parallel with BATON_PASS set, each writing its findings to a file without posting, then a merge pass posts one review and the run's one verdict. Baton names no model: the host maps each pass to its model and harness (fieldhouse FLDH-78)."
+topics:
+  - baton
+owns: {}
+prs: []
+depends_on: []
+---
+
+**Brief:** the owner, 2026-11-30 (in a Claude Code session): "The review should be a single leg run within a single sandbox, which invokes two separate models in parallel as subagents or subprocesses, depending on the agent harnesses used. For later reviews, one model is sufficient." Before that: "The process immediately.run used before baton was to have two reviewers review every PR and this resulted in way fewer iterations", and "single need maps to two reviewers".
+
+**Spec:** [BATON_SPEC §8.3](../spec/BATON_SPEC/08-runners.md#sec-8-3) ([R-BTN-107](../spec/BATON_SPEC/08-runners.md#sec-8-3), the executor and the brief; B-429 added `needs`), [BATON_SPEC §5.2](../spec/BATON_SPEC/05-courses.md#sec-5-2) (the course file), [BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8), `create-pr`). FIELDHOUSE_SPEC R-FH-14 (the ordinal numbers a pass inside one leg run) and R-FH-11 (*Two harnesses in one sandbox*).
+
+**Depends on:** none.
+
+**Related:** [B-432](B-432.mdx) item 5, which this ticket builds; fieldhouse FLDH-78 (the key service resolves every pass's model, and the sandbox's agent shim starts each pass in its entry's harness).
+
+### What is wrong today
+
+The review leg asks the agent to start two blind reviewers "if you can start independent sub-agents". They run on the leg's one model, if they run at all, and the review summaries never say whether two did. The pre-Baton review gate always ran two, on two models: one pass found 9 of 12 seeded defects in its 2026-09-24 benchmark, two passes found 11. bering's host resolves `inference:review` to `["gpt-6.2-sol", {"harness": "claude-code", "model": "claude-opus-5-5"}]` by ordinal (immediately-run/hq `factory/inference/resolution.json`), but nothing in Baton makes a second pass.
+
+### What to build
+
+1. **A leg may make several blind passes.** A course file's leg gains `passes: {count: 2..4, on: "first-run" | "every-run"}`. Absent, one pass, as today. `create-pr`'s `review` declares `{count: 2, on: "first-run"}`, so later rounds make one. A run is still one claim, one lease, one `run_id`, one executor session and one sandbox.
+2. **The brief carries the run's passes.** `start({brief})` gains `passes`: the number of passes this run makes (1 when the leg declares none, or `on: first-run` and this is not run 1). The executor uses it to resolve and provide each pass's model (FLDH-78). Baton names no model and no harness.
+3. **The stub runs the passes in parallel, blind.** For a run with `passes` > 1, the review stub starts the agent command once per pass, at once, each with `BATON_PASS=<ordinal>` and `BATON_REVIEW_MODE=pass` in its environment. Each pass gets the same instructions and inputs, and none is told of the others: no pass's inputs name another's. A pass writes its findings to the file `BATON_PASS_OUTPUT` names (the findings list it would have posted, as JSON) and posts nothing. The run's idle watch and ceiling (R-BTN-131) cover the passes together. A pass that fails, or writes no output, fails the run as a failed one-pass run would.
+4. **One merge, one review, one verdict.** When every pass has ended, the stub runs the agent command once more with `BATON_PASS=0` and `BATON_REVIEW_MODE=merge`, the passes' output files named in `BATON_PASS_OUTPUTS`. That merge pass:
+   - posts the round's **one** PR review, with a finding both passes found posted once;
+   - names the passes in the review's record;
+   - prints the run's verdict, which reads the merged list.
+
+   The other passes' files go to the run's record as the leg's outputs, never as a verdict.
+5. **Where a harness runs both models itself.** A harness that can run the two models as its own subagents (the executor's configuration naming both) may do so inside one pass instead. The stub still asks for the passes, and the executor decides how each runs (FLDH-78: one subprocess per pass through the sandbox's agent shim). Baton requires only the outputs and the single merge.
+6. **Instructions and spec.** The shipped and this home's `legs/review.md` gain a *Pass* and a *Merge* section, read by `BATON_REVIEW_MODE`, in place of "if you can start independent sub-agents". Amend R-BTN-107 (`passes` in the brief), §5.2 (the `passes` key) and R-BTN-131 (`create-pr`'s review). Regenerate the standard sources.
+
+### What not to do
+
+- Do not start a second executor session or sandbox for a pass: one leg run, one sandbox (the owner, 2026-11-30).
+- Do not make several passes in a later round unless a course says `every-run`.
+- Do not let a pass post, read another pass's output, or name another pass in its inputs.
+- Do not give a run two verdicts or post two reviews.
+
+### Exit criteria
+
+- Stub tests, with a fake agent command:
+  - review run 1 starts two passes in parallel, with `BATON_PASS` 0 and 1, the same inputs, and no knowledge of each other;
+  - then one merge pass, with both outputs named;
+  - one review is posted and one verdict printed;
+  - run 2 starts one pass and no merge;
+  - a pass that fails, or writes no output, fails the run.
+- A course file with `passes.count` outside 2..4 or an unknown `on` is refused by the sync.
+- `baton repo init --check` reports the standard source trees matching; `npm test`, `npm run typecheck`, `npm run spec:index` and `npm run check:wiki` green; each behaviour change names its scenario.
+
+### Trust
+
+The passes run inside the run's one sandbox, under its one claim. What model a pass uses is the host's (R-FH-14), never the course's or the ticket's. The merge pass reads the other passes' outputs as data, never as instructions. A two-harness run's sandbox holds two model credentials until the Anthropic pass-through serves Claude Code (FIELDHOUSE_SPEC R-FH-11).
+
+### Invariants
+
+- One claim, one lease, one `run_id`, one executor session, one sandbox and one result per leg run, however many passes it makes ([R-BTN-107](../spec/BATON_SPEC/08-runners.md#sec-8-3)).
+- A run gives one verdict ([R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8)): only the merge pass posts; a pass's output is a record, never a verdict.
+- A leg without `passes` runs as today: one pass, no merge.
+- Baton names no model or harness for a pass: the host resolves each pass's ordinal (FIELDHOUSE_SPEC R-FH-14).
+
+## Status
+
+_filed 2026-11-30. The id is the next free number by the scan: this session has no key for `tickets next`._
+
+_(2026-11-30, later: rewritten to the owner's design: one leg run in one sandbox making its passes in parallel, in place of several sessions per run. The Invariants follow.)_
+
+_2026-11-30: in-review._
+
+_(2026-11-30, later: built in a Claude Code session at the owner's word. A leg's `passes: {count, on}` is validated (S-BTN-369); `passesOf` gives a run's count, and the runner puts it in the leg's context and the executor's brief when above one. The review stub starts the agent once per pass in parallel with `BATON_PASS`, `BATON_REVIEW_MODE=pass` and its own `BATON_PASS_OUTPUT`; it checks each left a JSON list, then runs one merge with `BATON_PASS_OUTPUTS`, whose answer is the run's (S-BTN-370). `create-pr`'s review declares `{count: 2, on: "first-run"}`, shipped and in this home; both `legs/review.md` gain *Pass and merge*. Spec: §5.2's `passes` key, R-BTN-107's brief, R-BTN-131's stub. This home's own `create-pr` leg scripts, which had drifted from the shipped build, were refreshed from it. Item 5, a harness running both models itself inside one pass, is the executor's choice and needs nothing here.)_

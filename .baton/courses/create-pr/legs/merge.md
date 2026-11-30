@@ -56,6 +56,14 @@ repository closes tickets another way. If an exit criterion turned out to need s
 ticket cannot do, such as a live check or a step only a person can take, file it as its own
 ticket rather than leaving this one open.
 
+**Open should-fix findings become one follow-up ticket.** A PR may merge with should-fix findings
+still open: only blocking ones stop it. Before you close the ticket, list every should-fix finding
+on the ticket's PRs that no reply closed and no commit fixed, and file them as **one** new ticket
+with `$BATON_DIBBER new` (the order from `baton tickets filing-order`, as the fix leg files
+follow-ups), its body naming this ticket, each finding's link and its one-line mechanism, and
+`depends_on` empty. Nits are not filed. With no open should-fix finding, file nothing. Name the
+new ticket's id in your last output before the answer line.
+
 ## When you do not merge
 
 If a check is red, a blocking finding is open or the merge is refused, do not merge: end with

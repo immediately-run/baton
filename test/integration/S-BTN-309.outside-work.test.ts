@@ -1,6 +1,6 @@
 // S-BTN-309 work done outside Baton (BATON_SPEC §15): the sync finds, and core places.
 import { expect, it } from 'vitest';
-import { course, Git, cutover, rows, claimItem, claimRow, register, advance, endClaim, withCore, seedRepositoryPolicyIn, setRepositoryRetry } from '../helpers';
+import { INFERS, course, Git, cutover, rows, claimItem, claimRow, register, advance, endClaim, withCore, seedRepositoryPolicyIn, setRepositoryRetry } from '../helpers';
 import { CREATE_PR_COURSE, CREATE_SPEC_COURSE, REVIEW_PR_COURSE, stationsReviewPr, type PrFact } from '../../src/defaults/course-pr';
 import { graphOf } from '../../src/core/graph';
 import { validateCourse } from '../../src/core/course';
@@ -59,7 +59,7 @@ it.each(['unchanged verified no change', 'delivered abcdef0 tests passed'])('que
   const attestations = classify(facts166);
   expect(await git.post({ attestations: [...attestations, attestations[0]] })).toMatchObject({ status: 200 });
   expect(await placement()).toEqual([{ station: 'filed', next_leg: 'reconcile' }]);
-  const runner = await register('vm-a', { courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] });
+  const runner = await register('vm-a', { ...INFERS, courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] });
   const claim = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:B-166' });
   expect(claim.json).toMatchObject({ displaced: 'implement', evidence: attestations.map((a) => a.value) });
   const id = claim.json.claim_id;
@@ -108,7 +108,7 @@ it('defers a fact under an owner hold and applies it on lift', async () => {
 
 it('drops an arrival under a claim, then applies a fresh attestation after release', async () => {
   const git = await setup();
-  const runner = await register('vm-a', { courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] });
+  const runner = await register('vm-a', { ...INFERS, courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] });
   const claim = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:B-166' });
   expect(claim.status).toBe(200);
   const attestations = classify([pr(1, { head: 'work/B-166' })]);
@@ -159,7 +159,7 @@ it.each([[3, 1], [1, 3]])('restores the displaced leg at the first exhausted lim
   await setRepositoryRetry('docs', { backoff_ms: [60_000], max_failed });
   const attestations = classify(facts166);
   expect(await git.post({ attestations })).toMatchObject({ status: 200 });
-  const runner = await register('vm-a', { courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] });
+  const runner = await register('vm-a', { ...INFERS, courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] });
   const claim = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:B-166' });
   expect(claim.json).toMatchObject({ displaced: 'implement' });
   expect((await advance('vm-a', runner.secret, claim.json.claim_id, { leg: 'reconcile' })).status).toBe(200);
@@ -209,7 +209,7 @@ it('leaves outside evidence waiting behind a person leg', async () => {
   // Queue a person leg via the real reconcile end; additional evidence cannot displace it.
   const attestations = classify(facts166);
   expect(await git.post({ attestations })).toMatchObject({ status: 200 });
-  const runner = await register('vm-a', { courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] });
+  const runner = await register('vm-a', { ...INFERS, courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] });
   const { json: { claim_id: id } } = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:B-166' });
   expect((await advance('vm-a', runner.secret, id, { leg: 'reconcile' })).status).toBe(200);
   expect((await endClaim('vm-a', runner.secret, id, { reached: 'delivered', next: 'confirm', end_reason: 'done' })).status).toBe(200);
@@ -220,7 +220,7 @@ it('leaves outside evidence waiting behind a person leg', async () => {
 
 it('leaves outside evidence waiting behind a suspended leg', async () => {
   const git = await setup();
-  const runner = await register('vm-a', { courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] });
+  const runner = await register('vm-a', { ...INFERS, courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] });
   const { json: { claim_id: id } } = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:B-166' });
   expect((await advance('vm-a', runner.secret, id, { leg: 'implement' })).status).toBe(200);
   expect((await endClaim('vm-a', runner.secret, id, { reached: 'filed', next: 'implement', end_reason: 'suspended:filed' })).status).toBe(200);

@@ -100,6 +100,8 @@ export const HOLDING_TYPE = '[a-z][a-z0-9-]{0,31}';
 export const HOLDING_VALUE = '[A-Za-z0-9:._/@-]{1,128}';
 const HOLDING = new RegExp(`^${HOLDING_TYPE}:${HOLDING_VALUE}$`);
 export { HOLDING };
+/** A declared or provided capability's shape (R-BTN-121). */
+export const isCapabilityName = (c: string) => NAME.test(c) || HOLDING.test(c);
 const ACTIVITY_ID = /^[A-Za-z0-9._:-]{1,64}$/;
 /** §6.8: a transcript path — no `..` segment is checked separately. */
 const TRANSCRIPT_PATH = /^[A-Za-z0-9._/-]{1,256}$/;
@@ -218,6 +220,8 @@ export interface Heartbeat {
   tags: string[];
   /** R-BTN-107: how the runner isolates a leg — `process` (the default), `attached` or `session`. */
   isolation: 'attached' | 'process' | 'session';
+  /** R-BTN-107 (B-429): the capabilities the runner's executor provides; none from a sidecar. */
+  provides: string[];
   lease_timeout_s: number;
   /** The courses the runner's checkouts run, at their versions (R-BTN-22, R-BTN-48): rule 9. */
   courses: { repository: string; course: string; version: number }[];
@@ -329,6 +333,13 @@ export function checkHeartbeat(body: unknown, transcriptRepos: string[]): Heartb
   if (b.last_activity_at !== undefined && !isTime(b.last_activity_at)) bad('last_activity_at', 'must be epoch ms');
   if (b.test_harness !== undefined && typeof b.test_harness !== 'boolean') bad('test_harness', 'must be a boolean');
   if (b.isolation !== undefined && !ISOLATIONS.includes(b.isolation as Heartbeat['isolation'])) bad('isolation', `must be one of ${ISOLATIONS.join(', ')}`);
+  // R-BTN-107: the executor's own statement, matched by name like a declared capability. A
+  // `runner:` name comes only from the runner's own code (R-BTN-133).
+  if (b.executor !== undefined && !isObj(b.executor)) bad('executor', 'must be an object');
+  const provides = (b.executor as Record<string, unknown> | undefined)?.provides ?? [];
+  if (!Array.isArray(provides) || provides.length > 64 || !provides.every((c) => typeof c === 'string' && isCapabilityName(c) && !c.startsWith('runner:'))) {
+    bad('executor.provides', 'must be a list of at most 64 capability names, none of them runner: names');
+  }
   const transcripts = (b.transcripts ?? []) as unknown[];
   if (!Array.isArray(transcripts) || transcripts.length > 50) bad('transcripts', 'must be a list of at most 50');
   // R-BTN-113: the link itself is judged at the heartbeat, which drops and logs one that fails
@@ -362,6 +373,7 @@ export function checkHeartbeat(body: unknown, transcriptRepos: string[]): Heartb
     model_id,
     capabilities,
     tags,
+    provides: [...new Set(provides as string[])].sort(),
     isolation: (b.isolation ?? 'process') as Heartbeat['isolation'],
     lease_timeout_s: clampLease(b.lease_timeout_s),
     courses,
@@ -1327,6 +1339,42 @@ export const VALID_FOR = { default_s: 3600, state_s: 24 * 3600, measure_s: 31 * 
  *  (a bearer token, a BATON_KEYS seed key) keeps its interim reach on every repository. The one
  *  test of `credentials.created_by`, in TypeScript and as SQL over a column. */
 export const isGrantedKey = (createdBy: string | null | undefined): boolean => !!createdBy && /^(owner|admin):/.test(createdBy);
+
+const TOKEN_KEY = /^brt_([0-9a-f]{16})_[0-9a-f]{64}$/;
+export const registrationTokenId = (token: string) => TOKEN_KEY.exec(token)?.[1] ?? null;
+export const checkRegistrationTokenId = (id: string) => /^[0-9a-f]{16}$/.test(id) ? id : bad('id', 'must be a registration token id');
+export const DAY_MS = 86_400_000;
+
+export function registrationBody(value: unknown) {
+  const b = registrationObject(value, ['name', 'public_key', 'api_key']);
+  const name = typeof b.name === 'string' && HOSTNAME.test(b.name) ? b.name : bad('name', 'must be a hostname');
+  if (b.api_key === true && b.public_key === undefined) return { name, publicKey: null };
+  if (b.api_key === undefined && typeof b.public_key === 'string') return { name, publicKey: b.public_key };
+  return bad('body', 'supply a public_key or api_key: true, not both');
+}
+
+export function registrationObject(value: unknown, fields: string[]) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return bad('body', 'must be a JSON object');
+  const b = value as Record<string, unknown>;
+  for (const field of Object.keys(b)) if (!fields.includes(field)) bad(field, 'unknown field');
+  return b;
+}
+
+export function tokenScope(value: unknown) {
+  const b = registrationObject(value, ['role', 'capabilities', 'ttl_s', 'uses', 'grant_ttl_s']);
+  if (b.role !== 'runner') bad('role', 'must be runner');
+  const capabilities = b.capabilities === undefined ? [] : b.capabilities;
+  if (!Array.isArray(capabilities) || capabilities.length > 64 || capabilities.some((c) =>
+    typeof c !== 'string' || !CAPABILITY_NAME.test(c) || c === 'human-operator' || c === 'capability:human-operator')) {
+    return bad('capabilities', 'must be at most 64 capability names, without human-operator');
+  }
+  const bounded = (field: string, fallback: number, max: number) => {
+    const v = b[field] === undefined ? fallback : b[field];
+    return typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= max ? v : bad(field, `must be an integer from 1 to ${max}`);
+  };
+  const ttl = bounded('ttl_s', 7 * DAY_MS / 1000, 30 * DAY_MS / 1000);
+  return { capabilities: capabilities as string[], ttl, uses: bounded('uses', 1, 100), grantTtl: bounded('grant_ttl_s', ttl, 90 * DAY_MS / 1000) };
+}
 export const grantedKeySql = (column: string) => `(${column} LIKE 'owner:%' OR ${column} LIKE 'admin:%')`;
 
 export const isInstanceName = (v: unknown): v is string => typeof v === 'string' && INSTANCE_NAME.test(v);

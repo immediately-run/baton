@@ -24,10 +24,8 @@ import { replayMain } from '../../src/runner/replay';
 import { closeTicket, exec } from '../../src/defaults/ticket-state';
 import { TICKET_OUTPUT_WITNESS } from '../../src/defaults/output-evidence';
 import { githubFake } from '../githubFake';
-import {
-  call, ORIGIN, TOKENS, advance, claimItem, cutover, endClaim, makeApiKey, register, rows, setAdminKeys, setClock,
-  syncToken, replaceClaimSnapshot, replaceRecordedInputDigest,
-} from '../helpers';
+import { INFERS, call, ORIGIN, TOKENS, advance, claimItem, cutover, endClaim, makeApiKey, register, rows, setAdminKeys, setClock,
+  syncToken, replaceClaimSnapshot, replaceRecordedInputDigest, } from '../helpers';
 
 // Replay uses real git checkouts and starts leg processes, even under a loaded CI run.
 vi.setConfig({ testTimeout: 30_000 });
@@ -208,7 +206,7 @@ describe('S-BTN-48 replay: a recorded run re-run without a claim', () => {
     writeFileSync(join(dir, 'course.json'), JSON.stringify(graph('implement')));
     const pinned = repo.commit('original leg');
     await repo.sync();
-    const { secret } = await register('vm-a', { courses: [{ repository: 'docs', course: 'create-pr', version: 1 }] });
+    const { secret } = await register('vm-a', { ...INFERS, courses: [{ repository: 'docs', course: 'create-pr', version: 1 }] });
     const offered = await claimItem('vm-a', secret, { ticket_id: 'docs:T-1' });
     expect(offered.status).toBe(200);
     config.courses[0].version = 2;
@@ -248,7 +246,7 @@ describe('S-BTN-48 replay: a recorded run re-run without a claim', () => {
     writeFileSync(join(repo.dir, 'tickets', 'one.mdx'), '---\nid: T-1\ntitle: One\ntier: routine\n---\n## implement\nThe plan.\n');
     repo.commit('output contract');
     await repo.sync();
-    const { secret } = await register('vm-a', { courses: [{ repository: 'docs', course: 'create-pr', version: 1 }] });
+    const { secret } = await register('vm-a', { ...INFERS, courses: [{ repository: 'docs', course: 'create-pr', version: 1 }] });
     const offer = await claimItem('vm-a', secret, { ticket_id: 'docs:T-1' });
     expect(offer.status).toBe(200);
     const offered = offer.json;
@@ -419,6 +417,45 @@ export function handoff() { return null; }
     expect(readFileSync(join(work.at(-1)!), 'utf8')).not.toContain('tok-secret-value-0123456789');
   });
 
+  it.each([
+    { kind: 'CR-terminated secret', diagnostic: 'replay-cr-example\r\n', secret: 'replay-cr-example\r' },
+    { kind: 'CR-terminated secret in an error', diagnostic: 'replay-cr-example\r\n', secret: 'replay-cr-example\r', errorTail: '***)' },
+    { kind: 'LF-terminated secret', diagnostic: 'replay-lf-example\n', secret: 'replay-lf-example\n' },
+    { kind: 'CRLF-terminated secret', diagnostic: 'replay-crlf-example\r\n', secret: 'replay-crlf-example\r\n' },
+    { kind: 'secret in the assembled error', diagnostic: 'replay\texample\n', secret: 'replay\texample)', errorTail: '***', maskLine: false },
+  ])('S-BTN-119: replay masks a $kind', async ({ kind, diagnostic, secret, errorTail, maskLine = true }) => {
+    repo = new ReplayCheckout(false);
+    repos.push(repo);
+    await repo.setup();
+    writeFileSync(join(repo.dir, '.baton', 'courses', 'create-pr', 'legs', 'implement.mjs'), `
+export async function run(ctx) {
+  if (ctx.replay) {
+    await new Promise((resolve) => process.stderr.write('normal diagnostic\\r\\nreplay diagnostic: ' + ${JSON.stringify(diagnostic)}, resolve));
+    if (${errorTail !== undefined}) process.exit(1);
+  }
+  return { end: 'done', reached: 'filed' };
+}
+export async function close() { return 'https://example.test/close'; }
+`);
+    repo.commit();
+    await repo.sync();
+    const runner = repo.runner(`s48-mask-${kind.replaceAll(' ', '-')}-${process.pid}`);
+    await runner.runOnce();
+
+    const out = await replay(['--env', 'MY_PROVIDER_TOKEN'], { MY_PROVIDER_TOKEN: secret });
+    expect(out.code).toBe(errorTail === undefined ? 0 : 1);
+    expect(out.lines).toContain('baton: normal diagnostic');
+    if (errorTail !== undefined) {
+      // The tab in the assembled-error case is escaped in JSON; check the decoded error.
+      expect(out.report.ran.error).toBe(`the leg wrote no result (exit 1: replay diagnostic: ${errorTail}`);
+    }
+    if (maskLine) {
+      expect(out.lines).toContain('baton: replay diagnostic: ***');
+      expect(out.lines.join('\n')).not.toContain(secret.trimEnd());
+      expect(JSON.stringify(out.report)).not.toContain(secret.trimEnd());
+    }
+  });
+
   it('a leg marked replay_safe: false is refused', async () => {
     repo = new ReplayCheckout(false);
     repos.push(repo);
@@ -504,7 +541,7 @@ export function handoff() { return null; }
     writeFileSync(join(repo.dir, 'plan.txt'), 'the plan as the run read it\n');
     const planSha = repo.commit('the plan');
     const uri = `git:immediately-run/docs@${planSha}:plan.txt`;
-    const { secret } = await register('vm-a', { courses: [{ repository: 'docs', course: 'create-pr', version: 3 }] });
+    const { secret } = await register('vm-a', { ...INFERS, courses: [{ repository: 'docs', course: 'create-pr', version: 3 }] });
     const claim = await claimItem('vm-a', secret, { ticket_id: 'docs:T-1' });
     const started = await advance('vm-a', secret, claim.json.claim_id, {
       leg: 'implement',

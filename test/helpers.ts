@@ -173,6 +173,10 @@ export async function signedCall(name: string, path: string, o: Omit<SignOptions
   return { res, replay };
 }
 
+/** What the shipped create-pr's agent legs need (B-429): a test that runs one registers with `INFERS`. */
+export const INFERENCE = ['inference:codegen-implement', 'inference:review'];
+export const INFERS = { executor: { provides: INFERENCE } };
+
 /** A heartbeat body with sensible defaults for `cred`'s host. B-142: the model tables' fields
  *  (`model_provider_id`, `billing`) are gone from the shape; the window test posts them. */
 export function hbBody(cred: keyof typeof TOKENS, over: Record<string, unknown> = {}) {
@@ -429,11 +433,24 @@ export function seedClaimLeg(fields: ClaimLegSeed): Promise<void> {
   return withCore((core) => insertFixture(core.store, 'claim_legs', fields));
 }
 
+/** S-BTN-243: give the bulk-seeded historical claims recorded runs, then reassign one holder. */
+export async function seedHistoricalChainRuns(runner: number, ticketId: string, requestId: string): Promise<void> {
+  await rows(`INSERT INTO claim_legs (claim_id, seq, leg, from_station, started_at, started_observation)
+    SELECT id, 1, 'old-fix', 'reviewed', claimed_at, 0 FROM claims WHERE request_id LIKE 'old-%'`);
+  await rows('UPDATE claims SET runner_id = ? WHERE ticket_id = ? AND request_id = ?', runner, ticketId, requestId);
+}
+
 type ClaimSeatSeed = {
   claim_id: number; capability: string;
 };
 export function seedClaimSeat(fields: ClaimSeatSeed): Promise<void> {
   return withCore((core) => insertFixture(core.store, 'claim_seats', fields));
+}
+
+export function seedCapabilityCapacity(capability: string, capacity: number): Promise<void> {
+  return withCore((core) => insertFixture(core.store, 'capability_capacity', {
+    capability, capacity, set_by: 'test', set_at: core.now(),
+  }));
 }
 
 type ClaimSeed = {

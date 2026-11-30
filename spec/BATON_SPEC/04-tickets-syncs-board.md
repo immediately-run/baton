@@ -331,7 +331,10 @@ numbers.
   - **Release.** A sync run that will not post gives its number back with
     `POST /v1/sync/observation {release: <number>}`. Only the issuer of the outstanding number
     may release or post it; revoking a sync key voids its number without resetting the counter.
-    See R-BTN-187 for quotas and owner alerts.
+    The release may include `failure: read-failed` to report that the sync failed before posting;
+    Baton records the latest result by observation number, with its time and any failure code,
+    never the error text. A successful same-head refresh is a result too. See R-BTN-187 for quotas
+    and owner alerts.
   - Renewal and the bar on a credential that lets numbers lapse are
     proposed in [tickets and sources](../proposals/tickets-and-sources.md).
 
@@ -607,7 +610,8 @@ The fingerprint stores no ticket content and is an optimization, never authority
   - **Format** `baton.owner-state/v1`: `{format, schema_version (highest applied migration),
     exported_at, origin, events_seq, sections, digest}`; `digest` is SHA-256 over the RFC 8785
     canonical JSON of the rest. **Default sections** (each table's stored columns):
-    `repositories`, `repository_owners`, `credentials`, `sync_keys`, `runner_grants`,
+    `repositories`, `repository_owners`, `registration_tokens`, `token_registrations`,
+    `credentials`, `sync_keys`, `runner_grants`,
     `runners`, `owner_bars`, `ticket_overrides`, `closed_tickets`, `external_resources`,
     `resource_instances`, `instance_serves`, `couriers`, `instance_readings`,
     `repository_policies`, `policy_floors`, `human_keys`, `capability_capacity`,

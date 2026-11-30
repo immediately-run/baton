@@ -1,0 +1,18 @@
+---
+title: B-361 review round 7
+description: Disposition of the resource and policy floor read-budget blockers.
+---
+
+Reviewed `fa1b6bbeed376e4412a59caa4dc5ac26b5376a5d`. Verdict: **changes required**.
+See the [forge review](https://github.com/immediately-run/baton/pull/479#pullrequestreview-6102159117).
+
+- [Resource advice](https://github.com/immediately-run/baton/pull/479#discussion_r4730716827)
+  **fixed**: Queue pages carry each leg's needs and whether it has a stored resource block.
+  The evidence pass reads resource state once and shares the unavailability check per
+  repository and resource. S-BTN-243 checks both sources of resource advice, the unchanged
+  winning ticket, and the existing 300-row Cloudflare cap.
+- [Policy floors](https://github.com/immediately-run/baton/pull/479#discussion_r4730716830)
+  **fixed**: Queue pages carry posted repository paths. The evidence pass resolves reach
+  against floored repositories and shares the checker exemption and the floor verdict
+  per repository. S-BTN-243 checks both an unrelated floor and a broken floor reached by
+  later tickets, with the same winner and the same read cap.

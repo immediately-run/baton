@@ -37,11 +37,12 @@ export async function syncRoute(core: SyncCore, req: Request, url: URL, principa
       const { repo: { id: repo }, req: signed, issuer } = await principal('sync');
       // R-BTN-62 (Release): a run that will not post gives its number back; only the
       // outstanding number is voided, so a stale release voids nothing.
-      const request = (await readJson(signed).catch(() => null)) as { release?: unknown; outside_work?: unknown } | null;
+      const request = (await readJson(signed).catch(() => null)) as { release?: unknown; outside_work?: unknown; failure?: unknown } | null;
       const release = request?.release;
       if (release !== undefined) {
         if (!Number.isSafeInteger(release)) throw new BatonError('invalid-params', 'release must be the number this credential was handed (R-BTN-62)');
-        core.observations.release(repo, release as number, issuer);
+        if (request?.failure !== undefined && request.failure !== 'read-failed') throw new BatonError('invalid-params', 'failure: expected read-failed');
+        core.observations.release(repo, release as number, issuer, request?.failure === 'read-failed');
         return json({ released: release });
       }
       // R-BTN-67: with the owner bars in force or scheduled for the repository, each with its course.

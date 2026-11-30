@@ -408,7 +408,8 @@ function git(root, args, options = {}) {
 }
 var gitText = (root, ...args) => git(root, args).trim();
 function gitBuffer(root, args, options = {}) {
-  return gitSync(root, args, options, { stdio: ["ignore", "pipe", "pipe"] });
+  const { input } = options;
+  return gitSync(root, args, options, { stdio: [input == null ? "ignore" : "pipe", "pipe", "pipe"], input });
 }
 
 // src/defaults/read-only-workspace.ts
@@ -2657,7 +2658,7 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
     const storePaths = typeof activity?.command === "string" && activity.command.trim() === settingsCommand.trim() && Array.isArray(activity.paths) && activity.paths.every((path) => typeof path === "string") ? activity.paths : builtinAgentActivityPaths(command, cwd);
     const lastOutput = (so, se) => (so + "\n" + se).split("\n").map((l) => l.trimEnd()).filter((l) => l.trim() !== "").slice(-20).join("\n  ");
     const answerRule = ask && `print ${ask.values.join(" or ")} as your last line${names ? ", then the URL of the PR to write it on when it is not the checkout branch's" : ""}`;
-    const received = await new Promise((resolve, reject) => {
+    const runOnce = (extra) => new Promise((resolve, reject) => {
       const echo = process.env.BATON_VERBOSE === "1";
       const child = spawn(argv2[0], argv2.slice(1), {
         cwd,
@@ -2670,7 +2671,8 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
           BATON_INSTRUCTIONS: instructions,
           BATON_TICKET_FILE: workspace?.ticket ?? ctx.ticket.file ?? ctx.ticket.path ?? "",
           BATON_DIBBER: dibberCommand,
-          ...answerRule ? { BATON_ANSWER: answerRule, ...ask?.name === "verdict" ? { BATON_VERDICT: answerRule } : {} } : {}
+          ...answerRule ? { BATON_ANSWER: answerRule, ...ask?.name === "verdict" ? { BATON_VERDICT: answerRule } : {} } : {},
+          ...extra
         }
       });
       let so = "", se = "";
@@ -2774,6 +2776,31 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
         reject(code === 126 || code === 127 ? new LegError("error.spec", message) : new Error(message));
       });
     });
+    const passCount = Number.isInteger(ctx.passes) && ctx.passes > 1 ? Math.min(ctx.passes, 4) : 1;
+    const runPasses = async () => {
+      const outDir = mkdtempSync3(join8(tmpdir3(), "baton-passes-"));
+      try {
+        const files = Array.from({ length: passCount }, (_, n) => join8(outDir, `pass-${n}.json`));
+        if (process.env.BATON_VERBOSE) process.stderr.write(heading + `${passCount} blind passes in parallel, then a merge (B-433)
+`);
+        await Promise.all(files.map((file, n) => runOnce({ BATON_PASS: String(n), BATON_REVIEW_MODE: "pass", BATON_PASS_OUTPUT: file }).catch((e) => {
+          throw new Error(`pass ${n} of ${passCount}: ${e.message}`);
+        })));
+        for (const [n, file] of files.entries()) {
+          let ok = false;
+          try {
+            ok = Array.isArray(JSON.parse(readFileSync6(file, "utf8")));
+          } catch {
+            ok = false;
+          }
+          if (!ok) throw new LegError("error.contract-output", `pass ${n} of ${passCount} left no findings list at BATON_PASS_OUTPUT (B-433)`);
+        }
+        return await runOnce({ BATON_PASS: "0", BATON_REVIEW_MODE: "merge", BATON_PASS_OUTPUTS: files.join(":") });
+      } finally {
+        rmSync4(outDir, { recursive: true, force: true });
+      }
+    };
+    const received = passCount > 1 ? await runPasses() : await runOnce({});
     const { text: out, stderr, conclusion } = received;
     const said = lastOutput(out, stderr);
     const failed = (e) => {

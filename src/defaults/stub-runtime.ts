@@ -47,6 +47,9 @@ interface LegCtx extends CloseCtx {
   signed_control?: { overrides?: string; agent_command?: string; course?: string };
   signal?: AbortSignal;
   run?: number;
+  /** B-433: the blind passes this run makes in parallel inside its one session (2 to 4), then
+   *  merged; absent for one. */
+  passes?: number;
   can_interact?: boolean;
   reads_only?: boolean;
   review_store?: string;
@@ -250,10 +253,10 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
   // `baton run --harness` chose — fills their absence, never overrides their choice.
   const settingsCommand = typeof settings.agent_command === 'string' && settings.agent_command !== '' ? settings.agent_command : process.env.BATON_AGENT_COMMAND ?? '';
   if (settingsCommand === '') throw new LegError('error.spec', '.baton/baton.json names no agent_command — run `baton repo init --agent opencode` (or --agent claude-code, or --agent-command <cmd>); baton run --harness <harness> runs its command when the settings name none');
-  // R-BTN-131 (B-167): the course's choice of model is the repository's own — the
-  // words `agent_command` carries, run exactly as written. Baton delivers no advice and core
-  // resolves no route; a repository that picks its model at run time writes a leg override
-  // (R-BTN-131) that reads its own configuration or the instance views (R-BTN-99).
+  // R-BTN-131 (B-429): `agent_command` names the harness and its arguments, run exactly as
+  // written; a leg's model is its course's inference need, which the runner's executor resolves
+  // (R-BTN-107). A `--model` here is a fallback, used only under an executor that resolves no
+  // needs, as `builtin`. Baton resolves no route.
   const agentWords = splitWords(settingsCommand);
   const agentCommand = agentWords.join(' ');
   // B-326: the `dibber` a leg that files or marks a ticket runs — the host's BATON_DIBBER, else
@@ -400,7 +403,8 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
     // exited non-zero or exited 0 and the checks after it failed.
     const lastOutput = (so: string, se: string) => (so + '\n' + se).split('\n').map((l) => l.trimEnd()).filter((l) => l.trim() !== '').slice(-20).join('\n  ');
     const answerRule = ask && `print ${ask.values.join(' or ')} as your last line${names ? ", then the URL of the PR to write it on when it is not the checkout branch's" : ''}`;
-    const received = await new Promise<{ text: string; stderr: string; conclusion: Conclusion | null }>((resolve, reject) => {
+    type Received = { text: string; stderr: string; conclusion: Conclusion | null };
+    const runOnce = (extra: Record<string, string>) => new Promise<Received>((resolve, reject) => {
       const echo = process.env.BATON_VERBOSE === '1';
       const child = spawn(argv[0], argv.slice(1), {
         cwd, stdio: ['ignore', 'pipe', 'pipe'],
@@ -408,6 +412,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
           ...(restricted ? restricted.env : process.env), ...(workspace ? { PWD: cwd } : {}), BATON_COURSE: course, BATON_LEG: leg,
           BATON_INSTRUCTIONS: instructions, BATON_TICKET_FILE: workspace?.ticket ?? ctx.ticket.file ?? ctx.ticket.path ?? '', BATON_DIBBER: dibberCommand,
           ...(answerRule ? { BATON_ANSWER: answerRule, ...(ask?.name === 'verdict' ? { BATON_VERDICT: answerRule } : {}) } : {}),
+          ...extra,
         },
       });
       let so = '', se = '';
@@ -513,6 +518,30 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
         reject(code === 126 || code === 127 ? new LegError('error.spec', message) : new Error(message));
       });
     });
+    // B-433: a run of several blind passes starts the agent once per pass, at once, each with its
+    // ordinal (BATON_PASS) and a file for its findings, none told of the others; then, once every
+    // pass has ended, one merge pass (BATON_PASS=0) reads their files, posts the one result and
+    // gives the run's answer. A pass that fails, or leaves no output, fails the run. The host
+    // decides each pass's model (the brief's `passes`, R-BTN-107); Baton names none.
+    const passCount = Number.isInteger(ctx.passes) && (ctx.passes as number) > 1 ? Math.min(ctx.passes as number, 4) : 1;
+    const runPasses = async (): Promise<Received> => {
+      const outDir = mkdtempSync(join(tmpdir(), 'baton-passes-'));
+      try {
+        const files = Array.from({ length: passCount }, (_, n) => join(outDir, `pass-${n}.json`));
+        if (process.env.BATON_VERBOSE) process.stderr.write(heading + `${passCount} blind passes in parallel, then a merge (B-433)\n`);
+        await Promise.all(files.map((file, n) => runOnce({ BATON_PASS: String(n), BATON_REVIEW_MODE: 'pass', BATON_PASS_OUTPUT: file })
+          .catch((e) => { throw new Error(`pass ${n} of ${passCount}: ${(e as Error).message}`); })));
+        for (const [n, file] of files.entries()) {
+          let ok = false;
+          try { ok = Array.isArray(JSON.parse(readFileSync(file, 'utf8'))); } catch { ok = false; }
+          if (!ok) throw new LegError('error.contract-output', `pass ${n} of ${passCount} left no findings list at BATON_PASS_OUTPUT (B-433)`);
+        }
+        return await runOnce({ BATON_PASS: '0', BATON_REVIEW_MODE: 'merge', BATON_PASS_OUTPUTS: files.join(':') });
+      } finally {
+        rmSync(outDir, { recursive: true, force: true });
+      }
+    };
+    const received = passCount > 1 ? await runPasses() : await runOnce({});
     const { text: out, stderr, conclusion } = received;
     const said = lastOutput(out, stderr);
     const failed = (e: unknown) => {

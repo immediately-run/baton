@@ -42,6 +42,9 @@ const CORE_KINDS: [type: string, kind: Kind][] = [
   ['baton.contract', { name: 'Contract refused', glyph: '■', tone: 'bad' }],
   ['baton.unranked', { name: 'Tickets missing a rank', glyph: '▲', tone: 'warn' }],
   ['baton.stalled', { name: 'Stalled', glyph: '▲', tone: 'warn' }],
+  ['baton.unclaimable', { name: 'No asking runner could take this leg', glyph: '▲', tone: 'warn' }],
+  ['baton.runner-starved', { name: 'Runner unable to claim queued work', glyph: '▲', tone: 'warn' }],
+  ['baton.no-runner', { name: 'Queued work has no live runner', glyph: '▲', tone: 'warn' }],
   ['error', { name: 'Error', glyph: '■', tone: 'bad' }],
   ['warning', { name: 'Warning', glyph: '▲', tone: 'warn' }],
 ];

@@ -6,6 +6,8 @@
 import { describe, it, expect } from 'vitest';
 import { CREATE_PR_COURSE, REVIEW_PR_COURSE, branchMatches, matchPatterns, prRefs, stationsPr, stationsReviewPr, ticketOwns, type BatonRecord, type PrFact } from '../../src/defaults/course-pr';
 import type { BranchCommit, RecordedLeg } from '../../src/defaults/pr-markers';
+import { validateCourse } from '../../src/core/course';
+import { legNeedsOf } from '../../src/core/graph';
 import { deliveredDetail, findDelivered, ticketRepositories, verifyDelivered, verifyPrOpen, verifyPrsMerged, type PrExec } from '../../src/defaults/pr-verify';
 import type { SourceTicket as PostedTicket } from '../../src/defaults/tickets-markdown';
 
@@ -14,6 +16,16 @@ const ticket = (id: string, over: Partial<PostedTicket> = {}): PostedTicket => (
 const pr = (over: Partial<PrFact> & { number: number }): PrFact => ({ head: `claude/A-${over.number}`, state: 'open', pushedAt: T0 - 1000, checks: ['success'], reviews: [], ...over });
 const run = (tickets: PostedTicket[], facts: PrFact[], closed = new Set<string>(), more: { done?: Set<string>; branchPatterns?: string[]; repository?: string } = {}) =>
   stationsPr({ tickets, facts, closed, ...more }).stations;
+
+it('S-BTN-64: the shipped course leaves models to the executor, and its agent legs need a class of one', () => {
+  expect(validateCourse(CREATE_PR_COURSE)).toEqual([]);
+  expect(CREATE_PR_COURSE.capability_types.inference).toMatchObject({ values: '^[a-z][a-z0-9-]{0,31}$', from: 'executor' });
+  const needs = legNeedsOf(CREATE_PR_COURSE);
+  expect(Object.fromEntries(Object.entries(needs).filter(([, n]) => n.length))).toEqual({
+    implement: ['inference:codegen-implement'], fix: ['inference:codegen-implement'], merge: ['inference:codegen-implement'],
+    review: ['inference:review'], archive: ['runner:claim-evidence'],
+  });
+});
 
 describe('no PR, or a closed unmerged one', () => {
   it('no PR is filed; implement waits while a dependency is not closed done, ready after', () => {
