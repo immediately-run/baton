@@ -3,7 +3,7 @@
 // candidate query (`legNeedsOf` / `expandedCourse`) — capabilities only, never a role name, and
 // `human-operator` literal.
 import { describe, it, expect } from 'vitest';
-import { expandedCourse, graphOf, legCapabilities, legNeedsOf } from '../../src/core/graph';
+import { expandedCourse, graphOf, legCapabilities, legNeedsOf, passesOf } from '../../src/core/graph';
 
 const file = (legs: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
   start: 'a', start_leg: 'work', end: ['b'],
@@ -78,5 +78,18 @@ describe('expandedCourse: the review-round-6 view of a file (R-BTN-121, §12.5)'
     expect((src as Record<string, unknown>).capability_roles).toEqual({ deployer: ['vpn:corp'] });
     // And the stored file reads back as the same graph.
     expect(graphOf(stored).legs.get('work')!.requires).toEqual(['vpn:corp']);
+  });
+});
+
+describe('passesOf: how many blind passes a run makes (B-433)', () => {
+  it('S-BTN-370 first-run makes its count on run 1 only, every-run on each run, and no passes means one', () => {
+    const g = graphOf(file({
+      work: { from: ['a'], to: 'b', passes: { count: 2, on: 'first-run' } },
+      again: { from: ['a'], to: 'b', passes: { count: 3, on: 'every-run' } },
+      once: { from: ['a'], to: 'b' },
+    }));
+    expect([1, 2, 5].map((run) => passesOf(g.legs.get('work')!, run))).toEqual([2, 1, 1]);
+    expect([1, 2, 5].map((run) => passesOf(g.legs.get('again')!, run))).toEqual([3, 3, 3]);
+    expect(passesOf(g.legs.get('once')!, 1)).toBe(1);
   });
 });

@@ -2,7 +2,7 @@
 title: "B-433 — create-pr's first review round makes two blind passes in parallel inside its one leg run, and a merge pass posts one review"
 id: B-433
 project: baton
-status: available
+status: in-review
 updated: 2026-11-30
 repos:
   - baton
@@ -77,3 +77,7 @@ The passes run inside the run's one sandbox, under its one claim. What model a p
 _filed 2026-11-30. The id is the next free number by the scan: this session has no key for `tickets next`._
 
 _(2026-11-30, later: rewritten to the owner's design: one leg run in one sandbox making its passes in parallel, in place of several sessions per run. The Invariants follow.)_
+
+_2026-11-30: in-review._
+
+_(2026-11-30, later: built in a Claude Code session at the owner's word. A leg's `passes: {count, on}` is validated (S-BTN-369); `passesOf` gives a run's count, and the runner puts it in the leg's context and the executor's brief when above one. The review stub starts the agent once per pass in parallel with `BATON_PASS`, `BATON_REVIEW_MODE=pass` and its own `BATON_PASS_OUTPUT`; it checks each left a JSON list, then runs one merge with `BATON_PASS_OUTPUTS`, whose answer is the run's (S-BTN-370). `create-pr`'s review declares `{count: 2, on: "first-run"}`, shipped and in this home; both `legs/review.md` gain *Pass and merge*. Spec: §5.2's `passes` key, R-BTN-107's brief, R-BTN-131's stub. This home's own `create-pr` leg scripts, which had drifted from the shipped build, were refreshed from it. Item 5, a harness running both models itself inside one pass, is the executor's choice and needs nothing here.)_
