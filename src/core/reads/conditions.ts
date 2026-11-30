@@ -19,7 +19,7 @@
 //     `repo.needs-you` serves the repository-scoped ones under `listings`, each as the module
 //     that owns it answers it, narrowed to the one repository. The instance-wide ones are named
 //     under `elsewhere` and are `admin.tenant`'s (`needs_you`, ./tenant.ts), drawn on State.
-import { conditionLink, coreConditionDetail } from '../conditions';
+import { conditionDetail, conditionLink } from '../conditions';
 import { BatonError } from '../http';
 import { canRead, queryOf, type ReadCall, type ReadCtx, type ReadPrincipal, type ReadRoute } from './kit';
 import type { Row } from '../ports';
@@ -55,9 +55,10 @@ interface ConditionRow {
   closed_how: string | null;
   reraised: number;
   detail_json: string | null;
+  unranked_json: string | null;
 }
 
-const CONDITION_COLUMNS = 'id, repository_id, ticket_id, claim_id, run_id, leg, type, disposition, severity, url, restarts_json, default_restart, raised_at, outcome, closed_at, closed_how, reraised, detail_json';
+const CONDITION_COLUMNS = 'id, repository_id, ticket_id, claim_id, run_id, leg, type, disposition, severity, url, restarts_json, default_restart, raised_at, outcome, closed_at, closed_how, reraised, unranked_json, detail_json';
 
 /** A condition as these reads answer it: the list's fields (`Conditions.entry`), and its
  *  outcome, close and Resolve path. `allowed` is the registry ids the caller may call on it —
@@ -68,11 +69,12 @@ function conditionOf(r: ConditionRow, disclose: boolean) {
     const parsed = JSON.parse(r.restarts_json) as Record<string, string>;
     if (parsed && typeof parsed === 'object' && Object.keys(parsed).length) restarts = parsed;
   } catch { /* an unreadable list is no list */ }
+  const detail = conditionDetail(r);
   return {
     condition_id: r.id, ticket_id: r.ticket_id, leg: r.leg, run_id: r.run_id, type: r.type,
     disposition: r.disposition, severity: r.severity, raised_at: r.raised_at, ...conditionLink(r.type, r.url, disclose),
     restarts, default: r.default_restart,
-    ...coreConditionDetail(r),
+    ...(detail ? { detail } : {}),
     outcome: r.outcome, closed_at: r.closed_at, closed_how: r.closed_how,
     resolve_url: resolvePath(r.repository_id, r.id),
     allowed: [] as string[],
@@ -244,6 +246,7 @@ export const CONDITION_READS: ReadRoute[] = [
         repository,
         conditions,
         questions: questionsOf(cx, call.principal, repository),
+        retry_decisions: cx.core.claims.retryDecisions(repository),
         listings: listingsOf(cx, repository, now, isAdministrator(call.principal)),
         held_posts: cx.sql<{ n: number }>('SELECT COUNT(*) AS n FROM held_snapshots WHERE repository_id = ? AND accepted_at IS NULL', repository)[0].n,
         elsewhere: INSTANCE_LISTINGS,

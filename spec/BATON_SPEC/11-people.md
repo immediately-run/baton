@@ -161,7 +161,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
 
 ### 11.3 The actions, the CLI and MCP
 
-- **R-BTN-129 (principals, scopes and effects).** `status: partly B-25` Every route and command is an action: an id,
+- **R-BTN-129 (principals, scopes and effects).** `status: partly B-25 B-422 B-424` Every route and command is an action: an id,
   the principals that may call it with their scopes, and an effect.
   - **Principals.** `administrator`, `owner`, `member` (a member key, R-BTN-204), `session` (a
     dashboard session carrying its key's role, R-BTN-155),
@@ -179,7 +179,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     request matching no action is `404 not-found`.
   - **The registry.** One file of actions from which the router, the CLI's help, the
     dashboard's controls, MCP's tools and `GET /v1/actions` are generated, under one
-    `authorize`, is not built (B-25):
+    `authorize`, is not built (B-422):
     [the proposal, §1](../proposals/people-and-dashboard.md#1-the-action-registry). Until it
     is, §14 lists each route with its callers and R-BTN-127's table each command.
 
@@ -250,6 +250,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `attestation add <repository> --type <type> --subject <json> --value <json> [--lapses <duration>]`, `attestation revoke <repository> <id>` | writes or revokes an attestation (proposed: [security](../proposals/security.md)) | R-BTN-181 |
   | `human-key add <pub>`, `human-key revoke <fingerprint>` | registers or revokes a human-only key: `POST /v1/human-keys` is built, the command is proposed | R-BTN-185 |
   | `repo board <repository>` | the board | R-BTN-179 |
+  | `report soak <repository> [--from T] [--to T] [--max-idle-share PERCENT] [--max-stale-hours HOURS] [--json]` | the release soak for one repository | R-BTN-368 |
   | `repo policy <repository>` | the policy | R-BTN-189 |
   | `repo protect --print <forge> \| --check <forge>` | `repo.policy`, then local (proposed: [security](../proposals/security.md)) | R-BTN-180 |
   | `repo init` | local: writes the repository's files | R-BTN-134 |
@@ -269,6 +270,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `owner member add <repository> <pub> --answers <label,…>`, `owner member answers <repository> <fingerprint> <label,…>`, `owner member remove <repository> <fingerprint>` | adds, changes or removes a member (proposed: B-338) | R-BTN-204 |
   | `owner bar add <repository> --course <c> --tag <t>`, `owner bar lift <repository> <id>`, `owner bar follow <repository> <course>` | the owner's bars | R-BTN-67, R-BTN-142 |
   | `owner settings show <repository>`, `owner settings set <repository>` | reads (`owner.grant.list`) or sets the owner settings | R-BTN-66, R-BTN-140 |
+  | `owner resolve <repository> --decision baton:retries --all [--station S] [--since T] [--dry-run] retry or park` | previews or answers the matching open retry decisions in one request (`owner.resolve-all`) | R-BTN-122 |
   | `owner policy show <repository>`, `owner policy diff <repository> [<version>]`, `owner policy log <repository>`, `owner policy set <repository> <file>`, `owner policy apply <repository> <preset>` | reads (`repo.policy`, `owner.policy.log`) or sets the policy | R-BTN-188 |
   | `owner consent add <repository> <home>`, `owner consent withdraw <repository> <home>` | a `code_repos` consent (proposed: [data model and API](../proposals/data-model-and-api.md)) | R-BTN-140 |
   | `owner sync-key add <repository> <pub> --role sync\|mirror`, `owner sync-key revoke <repository> <fingerprint>` | sync and mirror keys | R-BTN-93 |
@@ -323,13 +325,47 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     ends as its lease lapses (R-BTN-9). No client installs, fetches or switches its version on
     Baton's answer, and the header carries version numbers only (R-BTN-107).
 
-- **R-BTN-130 (MCP and delegated keys).** `status: specified B-25` Baton serves no MCP endpoint and registers no
-  delegated key (B-25, B-124). What a delegated key may do is R-BTN-186's. The design of
+- **R-BTN-130 (MCP and delegated keys).** `status: specified B-423` Baton serves no MCP endpoint and registers no
+  delegated key (B-423, B-124). What a delegated key may do is R-BTN-186's. The design of
   `POST /v1/mcp` and the MCP key is
   [the proposal, §2](../proposals/people-and-dashboard.md#2-mcp); OAuth for MCP clients that
   cannot send a bearer is [BATON_MCP_OAUTH_SPEC](../BATON_MCP_OAUTH_SPEC.md) (B-73).
 
 ### 11.4 The dashboard
+
+- **R-BTN-368 (release soak).** `status: built` The repository's Board shows the same read as
+  `report soak` (R-BTN-127). The UTC window is inclusive at `from`, exclusive at `to`, defaults
+  to the three days ending at server time, and is limited to the last 30 days. The read gives
+  totals and UTC-day buckets. It names ticket ids and recorded key fingerprints, not ticket
+  text, rationale, or event payloads.
+  - **Interventions** include operator changes (including explicit acceptance of a held post)
+    and outside moves the record attributes to a hand act, but not automatic snapshot acceptance,
+    answers to person legs or ticket filing.
+  - **Order** records the runner's merged default offer order at each new-ticket claim
+    (R-BTN-45); the requested repository's report counts skipped offers from other repositories
+    without naming them. Skipped offers are inversions unless Baton recorded an advice override.
+    The read never refuses a claim. Before recording began, order is unmeasured.
+  - **Course** lists hand moves, off-graph or reconcile arrivals, starts past `max_runs`, and
+    repeated ends of the same leg with the same observed head. Staleness uses all recorded
+    position observations in each UTC bucket, including one carried in from before its start
+    if it still covers time in the bucket. Each observation applies until the next observation
+    or its recorded expiry, whichever comes first. A newer recorded arrival for the same ticket
+    also ends the old position at the arrival time, not the time it was sampled. Staleness
+    excludes end stations, person legs and declared ticket prerequisite waits. A bucket without
+    a repository observation covering its end is unmeasured, but still lists stale tickets found
+    earlier. Each bucket and the total count a stale ticket once, at its first observed stale
+    time in that span.
+  - **Capacity** samples the live runners' free slots and first refusal code for queued ready
+    tickets at the one alarm. Sample time runs only until the next sample, the lease end or
+    one alarm interval plus five seconds of jitter allowance, whichever comes first. Idle counts
+    only if at least one ticket passed the gates. Share is idle slot-minutes divided by sampled
+    live slot-minutes. Per runner, time not represented in the samples is unknown. The report
+    labels the claims-and-ready-queue fallback while refusal counters are unavailable.
+  - **Verdict** fails on any intervention, inversion, course deviation, stale ticket, unmeasured
+    order or staleness, incomplete capacity coverage (no runner observed, or a sampled runner
+    with unknown time in the window), or a runner above the idle threshold. The configurable
+    thresholds default to 5 percent idle and 24 hours stale. Text output ends with `PASS` or
+    `FAIL` with the failing measures; JSON carries `verdict` and `failing` in the baton.soak/v1 format.
 
 - **R-BTN-155 (dashboard sign-in and sessions).** `status: partly B-46 B-204 B-252 B-310 B-76 B-338`
   - **Every person signs in, and a session is one key's.** An administrator (R-BTN-57), an owner

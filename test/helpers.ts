@@ -649,6 +649,15 @@ export function seedTicketOverride(fields: TicketOverrideSeed): Promise<void> {
   return withCore((core) => seedTicketOverrideIn(core.store, fields));
 }
 
+/** Reproduce a hold carried forward by migration 0146, optionally after event retention. */
+export function seedPreUpgradeExhaustion(ticket: string, pruneEvents = false): Promise<void> {
+  return withCore((core) => {
+    core.store.exec(`UPDATE ticket_overrides SET exhausted_retry_position = NULL
+      WHERE ticket_id = ? AND hold = 1 AND hold_reason = 'attempts-exhausted'`, ticket);
+    if (pruneEvents) core.store.exec('DELETE FROM events WHERE ticket_id = ?', ticket);
+  });
+}
+
 type TicketRowSeed = {
   id: string; repository_id: string; local_id: string; path: string; title: string; status: string; node: string;
   queue: string; tags: string; requires_clause: string; depends_on: string; blocked_by: string; repos: string;
@@ -910,6 +919,13 @@ export function clearRepositoryDispatch(repository: string): Promise<void> {
 export function restorePrePostedHeadBackfillIn(store: Pick<Store, 'exec'>, repository: string): void {
   store.exec('UPDATE board_head SET posted_sha = NULL WHERE repository_id = ?', repository).toArray();
   store.exec('DELETE FROM _baton_migrations WHERE id = 84').toArray();
+}
+
+/** Restore the schema and absence of notices from before the unranked migration, keeping the fingerprint. */
+export function restorePreUnrankedIn(store: Pick<Store, 'exec'>): void {
+  store.exec("DELETE FROM conditions WHERE type = 'baton.unranked'");
+  store.exec('ALTER TABLE conditions DROP COLUMN unranked_json');
+  store.exec('DELETE FROM _baton_migrations WHERE id = 147');
 }
 export function setWebhookTrailingTimeIn(store: Pick<Store, 'exec'>, repository: string, at: number): void {
   store.exec("UPDATE webhook_dispatch SET trailing_at = ? WHERE repository_id = ?", at, repository).toArray();

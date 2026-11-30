@@ -1,0 +1,12 @@
+---
+title: B-360 review round 5
+description: Finding and fix for exhaustion holds whose audit events have been archived.
+---
+
+Reviewed [Baton #473](https://github.com/immediately-run/baton/pull/473) at `bb8bf626`
+([review](https://github.com/immediately-run/baton/pull/473#pullrequestreview-6100264085)). The
+verdict was changes.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: archived hold events strand unanswered exhaustions](https://github.com/immediately-run/baton/pull/473#discussion_r4728974368) | Fixed: store the start time and failed leg with the hold. For pre-upgrade holds, recover both from the final counted claim, not the event log or the mutable override timestamp. S-BTN-47 prunes the original events and verifies the original deadline and an untargeted retry on both hosts, including across successive course renames with and without renumbering. |

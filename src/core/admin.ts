@@ -594,6 +594,12 @@ export class Admin {
     }
     return this.c.store.transaction(() => {
       const now = this.c.now();
+      const affected = this.rows<{ repository_id: string }>(`
+        SELECT repository_id FROM runner_grants WHERE credential_id = ? AND revoked_at IS NULL
+        UNION SELECT repository_id FROM sync_keys WHERE fingerprint = ? AND revoked_at IS NULL
+        UNION SELECT repository_id FROM repository_owners WHERE fingerprint = ? AND removed_at IS NULL
+        UNION SELECT repository_id FROM couriers WHERE credential_id = ? ORDER BY repository_id`,
+      fingerprint, fingerprint, fingerprint, fingerprint).map((r) => r.repository_id);
       // `revoked_by` keeps an administrator's revoke through a later CREDENTIALS/TOKEN_HASHES edit (round 2, 2-A-2).
       this.exec('UPDATE credentials SET revoked_at = ?, revoked_by = ? WHERE id = ? AND revoked_at IS NULL', now, actor, fingerprint);
       let changed = this.changed();
@@ -612,7 +618,7 @@ export class Admin {
       if (!changed && !this.rows('SELECT 1 FROM credentials WHERE id = ? UNION SELECT 1 FROM sync_keys WHERE fingerprint = ? UNION SELECT 1 FROM repository_owners WHERE fingerprint = ?', fingerprint, fingerprint, fingerprint).length) {
         throw new BatonError('not-found', 'no key with that fingerprint');
       }
-      this.event(actor, { act: 'key-revoked', key: fingerprint }, null);
+      this.event(actor, { act: 'key-revoked', key: fingerprint, affected_repositories: affected }, null);
       this.c.dependencyVisibilityChanged();
       this.c.fleetChanged();
       return { ok: true };
@@ -1054,7 +1060,7 @@ export class Admin {
   async setSettings(actor: string, repository: string, body: unknown) {
     if (!isObj(body)) bad('body', 'must be a JSON object');
     const b = body as Record<string, unknown>;
-    only(b, ['required_bars', 'retry', 'runner_faults', 'transcript_repos', 'artifact_buckets', 'unblocked_trigger', 'remind_after', 'scope_policy', 'runner_pushers', 'code_repos', 'pushers', 'require_signed_control', 'checks'], 'body');
+    only(b, ['required_bars', 'retry', 'runner_faults', 'exhausted_retry_s', 'transcript_repos', 'artifact_buckets', 'unblocked_trigger', 'remind_after', 'scope_policy', 'runner_pushers', 'code_repos', 'pushers', 'require_signed_control', 'checks'], 'body');
     if (!Object.keys(b).length) bad('body', 'names at least one setting');
     // R-BTN-114: a check's conclusion decides what branch protection sees, so the map is the
     // owners', not an agent's — refused here, before the approver question, whichever it changes.
@@ -1101,6 +1107,11 @@ export class Admin {
     if (b.runner_faults !== undefined) {
       if (delegated) throw new BatonError('forbidden', 'a delegated key does not change runner fault attribution');
       sets.push(['runner_faults', b.runner_faults === null ? null : JSON.stringify(checkRunnerFaults(b.runner_faults))]);
+    }
+    if (b.exhausted_retry_s !== undefined) {
+      const s = b.exhausted_retry_s;
+      if (typeof s !== 'number' || !Number.isInteger(s) || s < 1 || s > 30 * 86400) bad('exhausted_retry_s', 'must be whole seconds from 1 to 2592000');
+      sets.push(['exhausted_retry_s', String(s)]);
     }
     // B-127 (R-BTN-66 as amended): whether the repository's control inputs count only at
     // owner-signed commits. Turning it on tightens (any owner may); off is a loosening below.
@@ -1196,6 +1207,7 @@ export class Admin {
     }
     const flat = ['retry', 'runner_faults', 'transcript_repos', 'artifact_buckets'];
     for (const [k, v] of sets) {
+      if (k === 'exhausted_retry_s' && Number(v) < this.rows<{ s: number }>('SELECT exhausted_retry_s AS s FROM repositories WHERE id = ?', repository)[0].s) return true;
       if (flat.includes(k)) {
         const before = JSON.parse(this.rows<{ v: string | null }>(`SELECT ${k} AS v FROM repositories WHERE id = ?`, repository)[0]?.v ?? 'null');
         if (JSON.stringify(before ?? null) !== (v ?? 'null')) return true;
@@ -1376,7 +1388,7 @@ export class Admin {
       // §14: probes too, with the instances each may report on (round 3, 3-A-3).
       probes: this.rows(`SELECT id AS fingerprint, label, allowed_instances, created_by FROM credentials WHERE kind = 'probe' AND revoked_at IS NULL ORDER BY label`),
       bars: this.bars(null, now, true),
-      settings: this.rows<Record<string, unknown>>('SELECT id AS repository_id, forge, web_base, required_bars, retry, runner_faults, transcript_repos, unblocked_trigger, remind_after_s AS remind_after, scope_policy, runner_pushers, pushers, require_signed_control FROM repositories WHERE retired_at IS NULL ORDER BY id').map((s) => ({
+      settings: this.rows<Record<string, unknown>>('SELECT id AS repository_id, forge, web_base, required_bars, retry, runner_faults, exhausted_retry_s, transcript_repos, unblocked_trigger, remind_after_s AS remind_after, scope_policy, runner_pushers, pushers, require_signed_control FROM repositories WHERE retired_at IS NULL ORDER BY id').map((s) => ({
         ...s,
         // B-182: the home's code repositories beside the column settings — its own table's rows,
         // as the observation hands them to the sync, so the CLI and the dashboard read one shape.

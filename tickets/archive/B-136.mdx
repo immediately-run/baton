@@ -2,8 +2,8 @@
 title: "B-136 — A human-only identity for owner gates: a hardware signing key, an approval account no agent session holds, and sessions on an identity of their own"
 id: B-136
 project: baton
-status: available
-updated: 2026-10-31
+status: done
+updated: 2026-11-29
 repos:
   - baton
   - fieldhouse
@@ -30,8 +30,8 @@ prompt-injected session (reach 3) passes all of them, and B-127 would mark an in
 signed. Owner gates are not human gates until the human holds something their agents do not.
 
 **Spec:** Fieldhouse Axiom 6 (trust levels) and its Decisions (local sessions hold the owner's
-credentials); BATON_SPEC [R-BTN-185](../spec/BATON_SPEC/12-security.md#sec-12-8) (human-only credentials), [R-BTN-188](../spec/BATON_SPEC/12-security.md#sec-12-8) (approver lists,
-`human_key`), [§11.1](../spec/BATON_SPEC/11-people.md#sec-11-1) (keys) and [R-BTN-58](../spec/BATON_SPEC/11-people.md#sec-11-2); `docs/security-model.mdx` (*The decision*).
+credentials); BATON_SPEC [R-BTN-185](../../spec/BATON_SPEC/12-security.md#sec-12-8) (human-only credentials), [R-BTN-188](../../spec/BATON_SPEC/12-security.md#sec-12-8) (approver lists,
+`human_key`), [§11.1](../../spec/BATON_SPEC/11-people.md#sec-11-1) (keys) and [R-BTN-58](../../spec/BATON_SPEC/11-people.md#sec-11-2); `docs/security-model.mdx` (*The decision*).
 **Depends on:** B-145 (approver lists, `/v1/human-keys`, the refusals).
 
 ### What to build
@@ -79,4 +79,6 @@ _(2026-10-31: aligned with the repository policy (baton#145): the key is registe
 
 _(2026-11-19: rules re-read: R-BTN-66, R-BTN-185. Signed control is retired — BATON_SPEC verifies no commit signature (`spec/BATON_SPEC_HISTORY.md`, that date). The scripted check's signed-commit half is struck; the human-only identity and key (R-BTN-185) stand, and B-127 no longer depends on them.)_
 
-_(2026-11-20: the spec simplification of 2026-11-19 (baton#299; `spec/BATON_SPEC_HISTORY.md`, that date) moved the unbuilt parts of the design this ticket builds out of the section files, with their rule ids, to proposal pages: hardware human-only keys are part 10 of [the security proposal](../spec/proposals/security.md), with their tables under "Attestations, roles and fact legs" in [the tables-and-routes proposal](../spec/proposals/data-model-and-api.md). Each rule keeps its id and a line in its section, which links the page. The pull request that builds this ticket moves the rules it builds back into the section files, and the scenarios and gates it makes pass back into [the verification section](../spec/BATON_SPEC/15-verification.md#sec-15), in the same change. The plan above is unchanged.)_
+_(2026-11-20: the spec simplification of 2026-11-19 (baton#299; `spec/BATON_SPEC_HISTORY.md`, that date) moved the unbuilt parts of the design this ticket builds out of the section files, with their rule ids, to proposal pages: hardware human-only keys are part 10 of [the security proposal](../../spec/proposals/security.md), with their tables under "Attestations, roles and fact legs" in [the tables-and-routes proposal](../../spec/proposals/data-model-and-api.md). Each rule keeps its id and a line in its section, which links the page. The pull request that builds this ticket moves the rules it builds back into the section files, and the scenarios and gates it makes pass back into [the verification section](../../spec/BATON_SPEC/15-verification.md#sec-15), in the same change. The plan above is unchanged.)_
+
+_(2026-11-29: **closed** at the owner's word: "follow-up tickets, and close B-136 once #50 is merged". Baton #331 merged 2026-11-24 and Fieldhouse #50 on 2026-11-29. The exit criteria above are not met by those two PRs; they and the open findings move to [B-415](../B-415.mdx) (recovery and the upgrade page), [B-416](../B-416.mdx) (a working hardware approval), [B-417](../B-417.mdx) (provenance) and [B-418](../B-418.mdx) (the owner's live acceptance). Rounds: [docs/review/B-136.mdx](../../docs/review/B-136.mdx).)_

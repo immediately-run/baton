@@ -111,10 +111,23 @@ the findings and their disposition. Do not edit a shared findings log.
   repository's PR branch, of the same name, in its own checkout.
 - Reply on the threads you fixed, naming the commit.
 
+## Filing follow-ups
+
+If the work calls for filing a new ticket, in the ticket store checkout run
+`baton tickets filing-order <parent id>` for a child or `baton tickets filing-order` otherwise.
+Pass the number it prints as `--order N` to `$BATON_DIBBER new`; also pass `--parent` for a
+child. The command inherits the parent's order or uses the median of ranked open tickets
+(`0` if none are ranked).
+
 ## Do not
 
 - A leg never edits a file another ticket's leg may edit — no CHANGELOG, no index, no
   aggregate; a release note belongs in the PR body.
+  Two edits are allowed, and only where one of the repository's own checks requires them of this
+  PR: regenerate a generated file by running the repository's command for it, never by hand; and
+  remove from a list the entries this PR's own tests or code retire, changing nothing else in it.
+  If such a file conflicts when you merge the default branch, take the default branch's copy,
+  then make those edits again. Do not stop or hand off because the file is shared.
 - Fix a failure that also fails on the base inside this PR.
 - Skip, disable or weaken a test to get green.
 - Rewrite the branch's history; add commits.

@@ -1,6 +1,8 @@
 // S-BTN-336: runner-key fault attribution, ticket retries, admission and fleet notices.
 import { it, expect } from 'vitest';
-import { advance, beat, claimItem, course, cutover, endClaim, Git, grantRunnerConcurrency, keyCall, ORIGIN, ownerCall, register, rows, seedRetryPolicy, seedRunnerFaultPolicy, setAdminKeys, setClock, syncToken } from '../helpers';
+import { advance, beat, claimItem, course, cutover, endClaim, Git, grantRunnerConcurrency, keyCall, ORIGIN, ownerCall, register, rows, seedRetryPolicy, seedRunnerFaultPolicy, setAdminKeys, setClock, syncToken, tick, withCore } from '../helpers';
+import { MIGRATIONS } from '../../src/migrations';
+import { rewindRunnerFaultMigration, RUNNER_FAULT_TABLES } from '../lib/migrationRewind';
 import { makeKey } from '../lib/sshKeys';
 import { CREATE_PR_COURSE } from '../../src/defaults/course-pr';
 
@@ -44,6 +46,22 @@ async function take(w: Awaited<ReturnType<typeof runner>>, ...tickets: number[])
 
 const notices = () => rows<{ id: number; type: string; detail_json: string }>(
   `SELECT id, type, detail_json FROM conditions WHERE outcome = 'open' AND type LIKE 'baton.%faulting' ORDER BY id`);
+
+it('S-BTN-336 installs the runner-fault schema on a database already migrated through 0155', async () => {
+  await withCore((c) => {
+    const ids = MIGRATIONS.map(({ id }) => id);
+    expect(new Set(ids).size).toBe(ids.length);
+    rewindRunnerFaultMigration(c.store, 157);
+    expect(c.sql('SELECT id FROM _baton_migrations WHERE id IN (146, 155) ORDER BY id')).toEqual([{ id: 146 }, { id: 155 }]);
+    expect(c.sql("SELECT name FROM pragma_table_info('repositories') WHERE name = 'exhausted_retry_s'")).toEqual([{ name: 'exhausted_retry_s' }]);
+
+    c.migrate();
+    expect(c.sql('SELECT id FROM _baton_migrations WHERE id IN (146, 155, 157) ORDER BY id')).toEqual([{ id: 146 }, { id: 155 }, { id: 157 }]);
+    for (const table of RUNNER_FAULT_TABLES) expect(c.sql(`SELECT * FROM ${table}`)).toEqual([]);
+    expect(c.sql("SELECT name FROM pragma_table_info('repositories') WHERE name IN ('exhausted_retry_s', 'runner_faults') ORDER BY name"))
+      .toEqual([{ name: 'exhausted_retry_s' }, { name: 'runner_faults' }]);
+  });
+});
 
 it('S-BTN-336 restores ten tickets, lifts only burst holds, and recovers on a leg outcome', async () => {
   const git = await faultBoard(12);
@@ -95,6 +113,31 @@ it('S-BTN-336 deduplicates fleet and runner notices and doubles a repeated backo
   for (const id of await take(a, 7, 8, 9)) await a.fail(id);
   expect(await a.claim(10)).toMatchObject({ status: 409, json: { code: 'runner-backing-off', until: start + 15 * minute } });
   expect((await notices()).map((c) => c.id)).toEqual(open.map((c) => c.id));
+});
+
+it('S-BTN-336 refunds an attributed failure of the timed retry without granting a second one', async () => {
+  const git = await faultBoard(3);
+  await seedRetryPolicy({ backoff_ms: [minute], max_failed: 1 });
+  const admin = await makeKey();
+  await setAdminKeys([admin]);
+  expect((await keyCall(admin, '/v1/owner/docs/settings', { exhausted_retry_s: 120 }, 'PUT')).status).toBe(200);
+  const a = await runner('vm-a');
+  const b = await runner('vm-b');
+  await b.fail((await take(b, 0))[0]);
+  await setClock(start + 2 * minute);
+  expect((await git.refresh()).status).toBe(200);
+  await tick();
+  for (const id of await take(a, 0, 1, 2)) await a.fail(id);
+  const state = () => rows("SELECT hold, exhausted_retry_position IS NOT NULL AS timed FROM ticket_overrides WHERE ticket_id = 'docs:FAULT-0'");
+  const decisions = () => rows("SELECT 1 FROM ticket_decisions WHERE ticket_id = 'docs:FAULT-0' AND decision_id = 'baton:retries'");
+  expect(await state()).toEqual([{ hold: 0, timed: 1 }]);
+  expect(await decisions()).toHaveLength(1);
+  expect((await git.refresh()).status).toBe(200);
+  await b.fail((await take(b, 0))[0]);
+  await setClock(start + 4 * minute);
+  await tick();
+  expect(await state()).toEqual([{ hold: 1, timed: 1 }]);
+  expect(await decisions()).toHaveLength(1);
 });
 
 it('S-BTN-336 keeps a solitary ticket exhausted and non-retryable ends out of a burst', async () => {

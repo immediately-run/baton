@@ -28,6 +28,7 @@ export class OutsideWork {
     held: (ticket: string) => boolean;
     changed: (ticket: string) => void;
     admits: (repo: string, type: string) => boolean;
+    settleDeferredTerminal: (ticket: string) => void;
   }) {}
 
   private rows<T>(q: string, ...p: unknown[]): T[] {
@@ -48,7 +49,7 @@ export class OutsideWork {
       ticket, ref, kind, leg, this.c.now());
   }
 
-  posted(repo: string, list: PostedAttestation[]) {
+  posted(repo: string, list: PostedAttestation[], terminalArrivals?: Map<string, string>) {
     const seen = new Set<string>();
     for (const a of list) {
       const id = qualify(repo, a.ticket);
@@ -63,7 +64,8 @@ export class OutsideWork {
       } else if (a.type === ARRIVAL_TYPE && typeof v.leg === 'string' && COURSE_ID.test(v.leg)
         && typeof v.reached === 'string' && COURSE_ID.test(v.reached)
         && (v.next === undefined || v.next === null || (typeof v.next === 'string' && COURSE_ID.test(v.next)))) {
-        this.arrive(pos, { ref, leg: v.leg, reached: v.reached, next_leg: v.next ?? null });
+        const end = this.arrive(pos, { ref, leg: v.leg, reached: v.reached, next_leg: v.next ?? null });
+        if (end) terminalArrivals?.set(id, end);
         seen.add(id);
       }
     }
@@ -116,6 +118,7 @@ export class OutsideWork {
     const next = a.next_leg ?? [...g.legs].find(([leg, d]) => allows(leg, d))?.[0] ?? null;
     this.move(pos, g, { leg: a.leg, reached: a.reached }, next);
     this.c.record(id, { kind: 'fact-arrival', leg: a.leg, run: count + 1, reached: a.reached, next_leg: next, detail: { ref: a.ref, outside: true } });
+    if (g.ends.has(a.reached)) return a.reached;
   }
 
   private setNext(id: string, next: string | null) {
@@ -258,7 +261,7 @@ export class OutsideWork {
       if (this.held(a.ticket_id)) continue;
       this.c.store.exec('DELETE FROM pending_fact_arrivals WHERE ticket_id = ? AND ref = ?', a.ticket_id, a.ref);
       const pos = this.position(a.ticket_id);
-      if (pos) this.arrive(pos, a);
+      if (pos && this.arrive(pos, a)) this.c.settleDeferredTerminal(a.ticket_id);
     }
     for (const { ticket_id } of this.rows<{ ticket_id: string }>(`SELECT DISTINCT e.ticket_id FROM ticket_evidence e CROSS JOIN tickets t ON t.id = e.ticket_id WHERE weighed_at IS NULL${only}`, ...args)) this.queue(ticket_id);
   }

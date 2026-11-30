@@ -43,9 +43,10 @@ function summarize(samples: Sample[]) {
 export class RunnerFaults {
   constructor(private store: Store, private now: () => number, private conditions: Pick<Conditions, 'notifyCore' | 'closeCore'>) {}
 
-  until(runner: number): number | null {
+  until(runner: number | string): number | null {
+    const key = typeof runner === 'number' ? '(SELECT credential_id FROM runners WHERE id = ?)' : '?';
     return this.store.exec<{ until_at: number }>(`SELECT until_at FROM runner_fault_backoff
-      WHERE credential_id = (SELECT credential_id FROM runners WHERE id = ?) AND until_at > ?`,
+      WHERE credential_id = ${key} AND until_at > ?`,
     runner, this.now()).toArray()[0]?.until_at ?? null;
   }
 

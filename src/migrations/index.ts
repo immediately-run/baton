@@ -57,7 +57,11 @@ import legTimeoutFence from './0082_leg_timeout_fence.sql';
 import courseSourceResolutions from './0143_course_source_resolutions.sql';
 import forgeScopeDeadline from './0144_forge_scope_deadline.sql';
 import syncProtocol from './0145_sync_protocol.sql';
-import runnerFaults from './0146_runner_faults.sql';
+import exhaustedRetry from './0146_exhausted_retry.sql';
+import unranked from './0147_unranked.sql';
+import soak from './0148_soak.sql';
+import soakPositions from './0155_soak_positions.sql';
+import runnerFaults from './0157_runner_faults.sql';
 import eventLookups from './0049_event_lookups.sql';
 import alarmIndexes from './0052_alarm_indexes.sql';
 import retention from './0053_retention.sql';
@@ -268,5 +272,9 @@ export const MIGRATIONS: Migration[] = [
   { id: 143, sql: courseSourceResolutions },
   { id: 144, sql: forgeScopeDeadline },
   { id: 145, sql: syncProtocol },
-  { id: 146, sql: runnerFaults },
+  { id: 146, sql: exhaustedRetry },
+  { id: 147, sql: unranked },
+  { id: 148, sql: soak },
+  { id: 155, sql: soakPositions },
+  { id: 157, sql: runnerFaults },
 ];

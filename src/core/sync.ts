@@ -14,7 +14,7 @@ import { DispatchTransportError } from './dispatch';
 import { adjustCounts } from './capacity';
 import type { ClosingPosition, Seen } from './stations';
 import { isOutsideWork } from './outsideWork';
-import { SYNC_EVIDENCE } from '../shared/syncProtocol';
+import { SYNC_EVIDENCE, SYNC_UNRANKED } from '../shared/syncProtocol';
 
 const HELD_AUTO_ACCEPT_MS = 24 * 3_600_000; // R-BTN-11: measured from the first post of the held history.
 
@@ -120,7 +120,8 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
   // the same Git head. The scheduling version also invalidates this shortcut after any
   // server-side matching/position change. No incoming digest is trusted.
   const { observation: _observation, sync_features: _features, ...snapshotInputs } = p;
-  const fingerprint = sha256HexSync(JSON.stringify(snapshotInputs));
+  const fingerprint = sha256HexSync(JSON.stringify(p.source?.kind === 'custom' && _features?.includes(SYNC_UNRANKED)
+    ? { ...snapshotInputs, reportUnranked: true } : snapshotInputs));
   const remember = () => core.store.exec(`INSERT INTO sync_fingerprints (repository_id, digest, scheduling_v)
     VALUES (?, ?, ?) ON CONFLICT(repository_id) DO UPDATE SET digest = excluded.digest, scheduling_v = excluded.scheduling_v
     WHERE sync_fingerprints.digest IS NOT excluded.digest OR sync_fingerprints.scheduling_v IS NOT excluded.scheduling_v`,
@@ -150,6 +151,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
         settleSpawned(core, r, p, n, at);
         const confirmed = core.claims.confirm(confirmations, n);
         const judged = core.claims.judge(r, n, seen, core.claims.evidenceOf(r, p.attestations), p.read_sha === p.sha);
+        if (p.read_sha === p.sha) core.claims.settleClosedHolds(r, p);
         remember();
         return { ok: true, unchanged: true, ...(p.read_sha === p.sha ? { tickets_upserted: 0, tickets_deleted: 0 } : {}),
           confirmed: confirmed + judged.confirmed, stale_released: judged.stale_released };
@@ -187,7 +189,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
       acceptObservation();
       core.syncWants.posted(r, n, p.sha);
       if (readAtHead) {
-        rememberSource(core, r, p);
+        rememberSource(core, r, p, at);
         if (p.course_sources) core.store.exec(`UPDATE board_snapshots SET course_sources_json = ?
           WHERE repository_id = ? AND sha = ? AND course_sources_json IS NOT ?`,
           JSON.stringify(p.course_sources), r, p.sha, JSON.stringify(p.course_sources));
@@ -212,9 +214,11 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
         // withdraw-and-reopen with no commit is the tracker flow this ticket builds for.
         core.stations.reopened(r, refreshed.map(({ row }) => row.id));
       }
-      const seen = normative ? refreshStations(core, r, p, n, at, wrote) : new Map<string, Seen>();
+      const terminalArrivals = new Map<string, string>();
+      const seen = normative ? refreshStations(core, r, p, n, at, wrote, false, terminalArrivals) : new Map<string, Seen>();
       const confirmed = core.claims.confirm(confirmations, n);
       const judged = core.claims.judge(r, n, seen, core.claims.evidenceOf(r, p.attestations), readAtHead);
+      if (readAtHead) core.claims.settleClosedHolds(r, p, terminalArrivals);
       remember();
       return {
         ok: true, unchanged: true,
@@ -274,7 +278,8 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
     // `answer:` — applied as the leg's arrival (R-BTN-39), which may move the ticket before
     // the blocks are re-evaluated below.
     core.questions.posted(r, p.tickets ?? [], new Set(stations.keys()));
-    applyBoardAttestations(core, r, p.attestations ?? []);
+    const terminalArrivals = new Map<string, string>();
+    applyBoardAttestations(core, r, p.attestations ?? [], terminalArrivals);
   core.conditions.missingNext(r, core.stations.missingNext(r), at);
   core.conditions.contractWaits(r, at);
     // B-129 (R-BTN-85, both values): a post whose ticket frontmatter says `available` while
@@ -297,7 +302,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
     // Needs you, naming the paths and the commits. A refresh carries the record again and
     // raises nothing new: the head it would name has not moved.
     applyControl(core, r, p, at, head);
-    rememberSource(core, r, p);
+    rememberSource(core, r, p, at);
     // A hold is against one head (R3-1223): when the head moves — an accepted rewrite or a
     // plain fast-forward — every row held against the head it leaves is retired, answered or
     // not. Left in place, an accepted row would accept a NEW rewrite silently whenever the
@@ -317,6 +322,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
     const judged = core.claims.judge(r, n, seen, core.claims.evidenceOf(r, p.attestations), true);
     changed.confirmed = confirmed + judged.confirmed;
     changed.stale_released = judged.stale_released;
+    core.claims.settleClosedHolds(r, p, terminalArrivals);
     remember();
   });
   return { ok: true, ...changed };
@@ -500,12 +506,6 @@ function materialize(core: Pick<BatonCore, 'store' | 'sql' | 'claims' | 'history
       const position = core.sql<ClosingPosition>(`SELECT t.parent, t.course_id, s.station, s.path FROM tickets t LEFT JOIN ticket_stations s ON s.ticket_id = t.id WHERE t.id = ?`, id)[0];
       if (position) closingPositions.set(gone, position);
     }
-    core.stations.clear(id);
-    core.blocks.forget(id);
-    core.store.exec('DELETE FROM ticket_requires WHERE ticket_id = ?', id);
-    core.store.exec('DELETE FROM tickets WHERE id = ?', id);
-    core.queues.touch(id);
-    deleted++;
     // B-183 (R-BTN-147): the post drops one id and adds another at the same `key` — the source
     // renumbered its ticket. The new id takes the old one's hold and backoff (`ticket_overrides`),
     // and the move is logged as an event `renumbered`.
@@ -513,15 +513,22 @@ function materialize(core: Pick<BatonCore, 'store' | 'sql' | 'claims' | 'history
     const to = key != null ? byKey.get(key) : undefined;
     if (key != null && to != null && to !== gone) {
       core.store.exec(
-        `INSERT INTO ticket_overrides (ticket_id, expedite, hold, hold_reason, retry_after, set_by, set_at, runs_json)
-         SELECT ?, expedite, hold, hold_reason, retry_after, set_by, set_at, runs_json FROM ticket_overrides WHERE ticket_id = ?
+        `INSERT INTO ticket_overrides (ticket_id, expedite, hold, hold_reason, retry_after, set_by, set_at, runs_json, exhausted_retry_position)
+         SELECT ?, expedite, hold, hold_reason, retry_after, set_by, set_at, runs_json, exhausted_retry_position FROM ticket_overrides WHERE ticket_id = ?
          ON CONFLICT (ticket_id) DO UPDATE SET hold = excluded.hold, hold_reason = excluded.hold_reason,
-           retry_after = excluded.retry_after, runs_json = excluded.runs_json`,
+           retry_after = excluded.retry_after, runs_json = excluded.runs_json, exhausted_retry_position = excluded.exhausted_retry_position`,
         qualify(r, to), id);
+      core.claims.carryRetryDecision(id, qualify(r, to));
       core.store.exec('DELETE FROM ticket_overrides WHERE ticket_id = ?', id);
       event(core, r, 'renumbered', { from: gone, to, key }, at);
       renumbered.push({ from: gone, to, key });
     }
+    core.stations.clear(id);
+    core.blocks.forget(id);
+    core.store.exec('DELETE FROM ticket_requires WHERE ticket_id = ?', id);
+    core.store.exec('DELETE FROM tickets WHERE id = ?', id);
+    core.queues.touch(id);
+    deleted++;
   }
   // R3-1258: the maintained tickets count (R-BTN-87's figure) moves with what this post wrote
   // and dropped — never COUNTed, a growing table being what B-236 refuses to scan.
@@ -558,7 +565,13 @@ function requireBranchRegistryInForce(core: BoardPostCore, r: string, p: BoardPa
 /** B-183: the last accepted post's ticket-source declaration, kept on the head for the claim
  *  answer (§4.5: the runner re-verifies by the source's own way of reading). A post that
  *  declares none keeps what stood — an older CLI's post undeclares nothing. */
-function rememberSource(core: Pick<BatonCore, 'store'>, r: string, p: BoardPayload): void {
+function rememberSource(core: Pick<BatonCore, 'store' | 'conditions'>, r: string, p: BoardPayload, at: number): void {
+  // Only a reading that replaces the ticket rows can change this notice.
+  if (p.source && p.tickets) {
+    const closed = new Set(p.closed?.map((c) => c.id));
+    core.conditions.unranked(r, p.source.kind === 'markdown' || p.sync_features?.includes(SYNC_UNRANKED)
+      ? p.tickets.filter((t) => t.rank == null && !closed.has(t.id)).map((t) => t.id) : [], at);
+  }
   if (p.course_data !== undefined) core.store.exec('UPDATE board_head SET course_data = ? WHERE repository_id = ?', JSON.stringify(p.course_data), r);
   if (!p.source) return;
   core.store.exec('UPDATE board_head SET source_kind = ?, source_versions = ? WHERE repository_id = ?', p.source.kind, p.source.versions ?? null, r);
@@ -604,9 +617,9 @@ function settleSpawned(core: Pick<BatonCore, 'sql' | 'history' | 'store'>, r: st
 
 /** B-311 (R-BTN-203): a post's outside-work attestations go to their own module; the rest to
  *  the questions, as before. Fact arrivals a hold deferred are retried after either. */
-function applyBoardAttestations(core: Pick<BatonCore, 'questions' | 'outsideWork'>, repo: string, attestations: NonNullable<BoardPayload['attestations']>) {
+function applyBoardAttestations(core: Pick<BatonCore, 'questions' | 'outsideWork'>, repo: string, attestations: NonNullable<BoardPayload['attestations']>, terminalArrivals?: Map<string, string>) {
   core.questions.attestations(repo, attestations.filter((a) => !isOutsideWork(a)));
-  core.outsideWork.posted(repo, attestations.filter(isOutsideWork));
+  core.outsideWork.posted(repo, attestations.filter(isOutsideWork), terminalArrivals);
   core.outsideWork.pending(repo);
 }
 
@@ -652,7 +665,7 @@ export function outsideWorkRecord(core: Pick<BatonCore, 'sql' | 'now'>, repo: st
 /** A refresh's stations (§4.3, R-BTN-62): the head's tickets as the refresh materialized them,
  *  where each is replaced. `wrote` is the refresh's own materialization (B-183) — null on a
  *  held history's refresh, which changes no ticket. */
-function refreshStations(core: BoardPostCore, r: string, p: BoardPayload, n: number, at: number, wrote: { upserted: string[]; deleted: number; closingPositions: Map<string, ClosingPosition> } | null, held = false): Map<string, Seen> {
+function refreshStations(core: BoardPostCore, r: string, p: BoardPayload, n: number, at: number, wrote: { upserted: string[]; deleted: number; closingPositions: Map<string, ClosingPosition> } | null, held = false, terminalArrivals?: Map<string, string>): Map<string, Seen> {
   const live = new Set(core.sql<{ local_id: string }>('SELECT local_id FROM tickets WHERE repository_id = ?', r).map((t) => t.local_id));
   const stations = new Map(Object.entries(p.stations ?? {}).filter(([id]) => live.has(id)).map(([id, st]) => [id, stationOf(st)] as [string, PostedStation]));
   // As on a new head: a live ticket the refresh does not place is placed nowhere, never offered
@@ -675,7 +688,7 @@ function refreshStations(core: BoardPostCore, r: string, p: BoardPayload, n: num
   // R-BTN-116: a refresh carries the tickets' questions and the run's attestations like a new
   // head (§4.4) — each is idempotent, so a re-post of the same question or answer moves nothing.
   core.questions.posted(r, (p.tickets ?? []).filter((t) => live.has(t.id)), new Set(stations.keys()));
-  applyBoardAttestations(core, r, held ? (p.attestations ?? []).filter((a) => !isOutsideWork(a)) : p.attestations ?? []);
+  applyBoardAttestations(core, r, held ? (p.attestations ?? []).filter((a) => !isOutsideWork(a)) : p.attestations ?? [], terminalArrivals);
   core.conditions.missingNext(r, core.stations.missingNext(r), at);
   core.conditions.contractWaits(r, at);
   // A refresh's stations carry `needs` and `decisions` too (R-BTN-76); a refresh that

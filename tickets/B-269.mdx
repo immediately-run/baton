@@ -15,6 +15,7 @@ topics:
 owns: {}
 prs: []
 depends_on: []
+order: 140
 ---
 
 **Brief:** immediately-run/fieldhouse `spec/FIELDHOUSE_SPEC.md` §6 (the forge gate, fieldhouse#37) puts a host-side gate between every runner and the forge, and the gate refuses the forge's GraphQL endpoint whole: the owner, 2026-11-19, "I realize the additional complexity of having to parse graphql versus just filtering REST API actions based on HTTP method and path. Let's cut graphql." Baton's GitHub fact adapter reads pull-request facts over GraphQL (`src/defaults/cli.ts`, `conn.graphql` in `repoFacts` and `byAuthor`), and its standard courses' stubs call `gh pr create`, `gh pr comment`, `gh pr checks` and `gh pr list`, which the forge CLI sends over GraphQL (`src/defaults/tickets.ts`, `src/defaults/pr-close.ts`). Behind the gate none of these works. Of the Baton changes Fieldhouse's §6 needs, the owner said: "file these and push to main".
@@ -54,3 +55,5 @@ No new input. The adapter reads the same forge facts through other routes; they 
 ## Status
 
 _filed 2026-11-19._
+
+_(2026-11-29: ranked 140 in [Baton 0.1](../docs/plans/baton-0-1.mdx), phase C, by D9's default (the owner, 2026-11-29): Baton's half of Fieldhouse's forge gate, before the release soak, which runs on stage-2 hosts.)_

@@ -82,6 +82,7 @@ export default {
   // commit changes no ticket's version. A ticket whose file is not at the commit is posted
   // with no version.
   versions: 'pinned',
+  reportUnranked: true,
   async tickets(ctx) {
     const files = readItems(ctx.root, ctx.settings.items);
     return stampMarkdownVersions(ctx.root, ticketsMarkdown(files, ctx.settings), ctx.settings.items);

@@ -1,0 +1,20 @@
+---
+title: B-362 review round 1
+description: Findings and fixes for the ticket ordering and missing-rank warning.
+---
+
+Reviewed [Baton #474](https://github.com/immediately-run/baton/pull/474) at
+`9b4a51368a62fc0292e6d3da2f49266457c116a8` ([review](https://github.com/immediately-run/baton/pull/474#pullrequestreview-6101022932)).
+The [verdict was changes](https://github.com/immediately-run/baton/pull/474#issuecomment-7249251458).
+
+| Finding | Disposition |
+|---|---|
+| [Own Markdown reader omitted the warning](https://github.com/immediately-run/baton/pull/474#discussion_r4729677747) | Fixed: opt in without changing claim-source identity; S-BTN-43 syncs Baton's own reader. |
+| [Existing fingerprints skipped the notice](https://github.com/immediately-run/baton/pull/474#discussion_r4729677748) | Fixed: migration invalidates the default Markdown fingerprints; custom opt-in changes the fingerprint. S-BTN-43 posts the unchanged read after upgrade. |
+| [Dashboard could not inspect a runner's order](https://github.com/immediately-run/baton/pull/474#discussion_r4729677749) | Fixed: Board and Tickets can select a visible live runner and label the repository-scoped offer order separately. S-BTN-22 distinguishes it from the repository queue. |
+| [Dibber writes exponents](https://github.com/immediately-run/baton/pull/474#discussion_r4729677752) | Fixed: both readers accept finite decimal scientific notation. S-BTN-43 files through pinned Dibber and syncs with both readers. |
+| [Spec-to-tickets overrode checked orders](https://github.com/immediately-run/baton/pull/474#discussion_r4729677754) | Fixed: keep each draft's explicit order; regenerated the launcher and covered distinct orders in S-BTN-43. |
+| [CLI test bypassed runner-state handling](https://github.com/immediately-run/baton/pull/474#discussion_r4729677756) | Fixed: S-BTN-22 invokes the CLI entry with a state file and signed key against the local host; incorrect proof is refused. |
+| [No Dibber re-rank ticket linked](https://github.com/immediately-run/baton/pull/474#discussion_r4729677758) | Owner hand-off: filing in `immediately-run/dibber` is outside this leg's repository scope. No upstream write or release pin was made. |
+| [Different repository positions](https://github.com/immediately-run/baton/pull/474#discussion_r4729677763) | Fixed: the dashboard Board and Tickets share repository queue positions. The raw Board labels its posted-ready ordinal `posted_position`, which can count a running predecessor, as S-BTN-22 verifies. |
+| [Board holders omitted rank](https://github.com/immediately-run/baton/pull/474#discussion_r4729677766) | Fixed: holders include the ticket's stored rank; S-BTN-22 checks an active ranked ticket. |

@@ -260,6 +260,13 @@ Not built either, each a design its rule below still states:
       holds.
     - `contract-input` holds at once, is not an attempt and raises `baton.contract`.
     - `lease-lost` counts once per distinct runner.
+    - An unanswered `attempts-exhausted` hold on a live ticket becomes eligible for one
+      automatic retry when its age reaches the owner setting `exhausted_retry_s` (whole seconds,
+      1–2592000, default 86400, R-BTN-66). The alarm lifts the hold, records the retry, resets the
+      attempts and makes the failed, still-queued leg available through the usual gates. The
+      retry decision stays open until the leg succeeds, the ticket closes (R-BTN-12), or an owner
+      answers it. A counted failure of that retry holds immediately and cannot time out again.
+      An owner's `park` ends the decision and keeps or sets a hold; `retry` restarts the normal policy.
   - **Runner faults (S-BTN-336).** The repository's `runner_faults` owner setting (R-BTN-66)
     is `{tickets, window_s}` (2 to 100 distinct tickets, 1 to 86400 seconds); `null` or no
     setting uses 3 tickets in 900 seconds. Each retryable `released:cannot-finish:*` end
