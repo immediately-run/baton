@@ -24,6 +24,8 @@ import { Webhooks } from './webhook';
 import { dispatchToken, forgeSecrets } from './forgeSecrets';
 import { SyncWants } from './syncWants';
 import { Stats } from './stats';
+import { Soak } from './soak';
+import { liveClaimRunners, type LiveClaimRunner } from './runnerLiveness';
 import { Blocks } from './blocks';
 import { Resources } from './resources';
 import { Notices } from './notices';
@@ -68,6 +70,7 @@ export class BatonCore {
   readonly stations: Stations;
   readonly admin: Admin;
   readonly stats: Stats;
+  readonly soak: Soak;
   readonly blocks: Blocks;
   readonly resources: Resources;
   readonly notices: Notices;
@@ -205,6 +208,7 @@ export class BatonCore {
       conditions: this.conditions, sessionHosts: () => this.instance.sessionHosts(), outsideWork: this.outsideWork });
     this.cutover = new Cutover({ store, now: () => this.now(), held: (ticket) => this.blocks.held(ticket, true) });
     this.stats = new Stats(store, this.queues);
+    this.soak = new Soak(store, this.stations);
     this.mirror = new Mirror({ store, now: () => this.now(), held: (ticket) => this.blocks.held(ticket, true) });
     this.runners = new RunnerApi({ store, config: ports.config, now: () => this.now(), fenced: (w, inc, id) => this.claims.fenced(w, inc, id),
       legFinished: (w, id, seq) => this.claims.legFinished(w, id, seq),
@@ -341,6 +345,7 @@ export class BatonCore {
    *  A request checks at most once a period (the read is the object's cached storage, but most
    *  requests need not make it at all); a start always checks. */
   private alarmCheckedAt = -Infinity;
+  private soakSampledAt = -Infinity;
   private async keepAlarm(fromRequest = false) {
     const now = this.now();
     if (fromRequest && now - this.alarmCheckedAt < ALARM_EVERY_MS) return;
@@ -387,7 +392,10 @@ export class BatonCore {
     }
     this.syncTrailingQueued = false;
     // Re-armed first, so one failing tick never ends the cycle.
-    await this.ports.scheduler.set(this.now() + ALARM_EVERY_MS);
+    const now = this.now();
+    const sampleDue = this.soakSampledAt + ALARM_EVERY_MS;
+    // An early wakeup does not sample. Preserve the deadline so delivery jitter has its full allowance.
+    await this.ports.scheduler.set(sampleDue > now ? sampleDue : now + ALARM_EVERY_MS);
     // B-89: the webhook path's own backstop, beside R-BTN-73's trailing dispatches — the App's
     // delivery reached Baton, and a merge's sync never went. Armed at the instant the earliest
     // stamp goes stale, so a tick that lands late does not make the send up to a minute later.
@@ -419,6 +427,7 @@ export class BatonCore {
     if (nextBackstop !== null) await this.armBy(nextBackstop);
     this.flushPollUsage();
     let lapse: number | null = null;
+    let live: LiveClaimRunner[] = [];
     let stage = 'runners';
     try {
       this.store.transaction(() => {
@@ -433,7 +442,8 @@ export class BatonCore {
         stage = 'resources and blocks';
         lapse = this.blocks.batch(() => {
           const next = this.resources.alarm();
-          if (this.blocks.liveChanged()) this.blocks.recount();
+          live = liveClaimRunners(this.store, this.now());
+          if (this.blocks.liveChanged(live.map((r) => r.id))) this.blocks.recount();
           if (this.ownerState.frozenAt() == null) this.claims.retryExhausted(this.now());
           this.blocks.raiseStalled(this.now());
           return next;
@@ -475,6 +485,14 @@ export class BatonCore {
       throw new Error(`the alarm's tick failed at ${stage} (its reaps committed): ${e instanceof Error ? e.message : String(e)}`, { cause: e });
     }
     this.flushDispatch();
+    // Sampling uses the committed scheduling version, so an unchanged board can reuse its gates.
+    const at = this.now();
+    if (at < this.soakSampledAt || at - this.soakSampledAt >= ALARM_EVERY_MS) {
+      const version = this.store.schedulingVersion();
+      const samples = this.claims.soakCapacity(at, live, version);
+      this.store.transaction(() => this.soak.record(at, ALARM_EVERY_MS, samples, version));
+      this.soakSampledAt = at;
+    }
     await this.armBy(lapse);
     const trailing = this.syncTrailingQueued ? this.webhooks.nextTrailing() : null;
     if (trailing !== null) await this.armBy(trailing);

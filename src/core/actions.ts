@@ -154,6 +154,16 @@ export const ACTIONS: Action[] = [
     input: { type: 'object', properties: { since: { type: 'string', description: 'An ISO time not in the future; the default window otherwise.' } } },
   },
   {
+    id: 'report.soak', summary: 'Measure interventions, order, course deviations and idle capacity over a UTC window.',
+    effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/report/soak' },
+    callers: REPOSITORY_READERS, input: { type: 'object', properties: {
+      from: { type: 'string', description: 'Inclusive ISO time; defaults to three days before `to`.' },
+      to: { type: 'string', description: 'Exclusive ISO time; defaults to server time.' },
+      'max-idle-share': { type: 'number', description: 'Maximum idle percentage, 0 to 100; defaults to 5.' },
+      'max-stale-hours': { type: 'number', description: 'Maximum hours without an arrival; defaults to 24.' },
+    } },
+  },
+  {
     id: 'repo.policy', summary: 'The repository’s policy, its guarantees and floors.',
     effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/policy' },
     callers: REPOSITORY_READERS, input: NONE,

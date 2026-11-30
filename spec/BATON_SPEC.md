@@ -93,7 +93,7 @@ is stale. Never edit it by hand.
 | | 11.1 Keys | R-BTN-13, R-BTN-159 |
 | | 11.2 Administrators, owners and members | R-BTN-57, R-BTN-58, R-BTN-204 |
 | | 11.3 The actions, the CLI and MCP | R-BTN-129, R-BTN-127, R-BTN-197, R-BTN-130 |
-| | 11.4 The dashboard | R-BTN-155 |
+| | 11.4 The dashboard | R-BTN-368, R-BTN-155 |
 | [`12-security.md`](BATON_SPEC/12-security.md) | **12. Security** | — |
 | | 12.1 Principals | R-BTN-179 |
 | | 12.2 Destructive actions | — |
@@ -308,6 +308,7 @@ is stale. Never edit it by hand.
 | R-BTN-203 | work done outside Baton | [`04-tickets-syncs-board.md`](BATON_SPEC/04-tickets-syncs-board.md) | specified | B-311 | `src/core/outsideWork.ts`, `src/core/sync.ts` | `test/integration/S-BTN-309.outside-work.test.ts`, `test/unit/defaults-cli.test.ts`, `test/unit/tickets-check.test.ts` |
 | R-BTN-204 | repository members | [`11-people.md`](BATON_SPEC/11-people.md) | specified | B-338 | — | — |
 | R-BTN-205 | the selector chooses the next leg | [`05-courses.md`](BATON_SPEC/05-courses.md) | specified | B-352, B-353, B-354, B-355, B-356 | — | `test/integration/S-BTN-312.missing-next.test.ts` |
+| R-BTN-368 | release soak | [`11-people.md`](BATON_SPEC/11-people.md) | built | — | `src/core/soak.ts` | `test/integration/S-BTN-368.soak.test.ts`, `test/unit/soak-cli.test.ts` |
 
 ## Scenarios
 
@@ -521,6 +522,7 @@ is stale. Never edit it by hand.
 | S-BTN-334 | the core keeps its safety through random interleavings | [`15-verification.md`](BATON_SPEC/15-verification.md) |
 | S-BTN-335 | executor placement | [`15-verification.md`](BATON_SPEC/15-verification.md) |
 | S-BTN-337 | a working tool is not silence | [`15-verification.md`](BATON_SPEC/15-verification.md) |
+| S-BTN-368 | release soak | [`15-verification.md`](BATON_SPEC/15-verification.md) |
 
 ## Gates
 

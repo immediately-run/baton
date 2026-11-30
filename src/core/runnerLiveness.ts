@@ -1,4 +1,6 @@
 // Server-side liveness only: the sidecar's earlier, local fence is R-BTN-6's last_ok rule.
+import type { Store } from './ports';
+
 export type Lease = { last_seen_at: number; lease_timeout_ms: number };
 type Runner = Lease & { reaped_at: number | null };
 type ClaimRunner = Lease & { kind: string };
@@ -33,6 +35,16 @@ export function liveRunnerSql(prefix: Prefix = '', now: '?' | ':now' = '?'): str
  *  placeholders and no revoked keys (R-BTN-28/58). The caller joins credentials as c. */
 export function claimFleetSql(now: '?' | ':now' = '?'): string {
   return `${liveRunnerSql('w.', now)} AND w.kind != 'legacy' AND c.revoked_at IS NULL`;
+}
+
+export type LiveClaimRunner = { id: number; fingerprint: string | null; lease_end: number };
+
+export function liveClaimRunners(store: Store, now: number): LiveClaimRunner[] {
+  return store.exec<LiveClaimRunner>(`
+    SELECT w.id, CASE WHEN c.public_key IS NOT NULL THEN c.id END AS fingerprint,
+      w.last_seen_at + w.lease_timeout_ms AS lease_end
+    FROM runners w INDEXED BY runners_live JOIN credentials c ON c.id = w.credential_id
+    WHERE ${claimFleetSql()} ORDER BY +w.id`, now).toArray();
 }
 
 /** R-BTN-22: stale skills apply only to live runners that can declare a course. */
