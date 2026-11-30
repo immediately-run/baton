@@ -19,6 +19,7 @@ import { makeKey } from '../lib/sshKeys';
 import config from '../../.baton/baton.json';
 
 const coursePath = '.baton/courses/create-pr';
+const standardCoursePath = '.baton/courses/standard-create-pr';
 const source = join(import.meta.dirname, '../..');
 const fixture = join(import.meta.dirname, '../fixtures/create-pr-forge');
 const ticket = 'home:T-1';
@@ -96,7 +97,7 @@ beforeEach(async () => {
   gitText(dir, 'init', '-q', '--bare', '-b', 'main', remote);
   gitText(dir, 'clone', '-q', remote, home);
   identity(home);
-  cpSync(join(source, coursePath), join(home, coursePath), { recursive: true });
+  cpSync(join(source, standardCoursePath), join(home, coursePath), { recursive: true });
   writeFileSync(join(home, '.baton/baton.json'), JSON.stringify({
     items: 'tickets', ticket_prefix: 'T', default_course: 'create-pr', courses: config.courses,
     agent_command: `node '${join(fixture, 'agent.mjs')}'`, repos: { code: CODE_REPO },
