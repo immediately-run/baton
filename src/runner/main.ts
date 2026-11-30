@@ -182,13 +182,18 @@ export const RUN_USAGE = [
 export const asksHelp = (argv: string[]): boolean => argv.includes('--help') || argv.includes('-h');
 
 const COURSE_SETTINGS = '.baton/baton.json';
+const INTERIM_SETTINGS = 'scripts/data/baton.json';
+
+function parseSettings(text: string): Record<string, unknown> {
+  const value = JSON.parse(text);
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('expected a JSON object');
+  return value;
+}
 
 /** A missing settings file is not the same as an unreadable or malformed declaration. */
 function settingsOf(home: string, path: string): Record<string, unknown> | null {
   try {
-    const value = JSON.parse(readFileSync(join(home, path), 'utf8'));
-    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('expected a JSON object');
-    return value;
+    return parseSettings(readFileSync(join(home, path), 'utf8'));
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
     throw new Error(`${path}: ${e instanceof Error ? e.message : String(e)}`);
@@ -197,11 +202,33 @@ function settingsOf(home: string, path: string): Record<string, unknown> | null 
 
 /** The version the home checkout names for every course it declares: `.baton/baton.json`'s
  *  `skills_version` first, then docs' interim `scripts/data/baton.json`; null when neither does. */
-const homeVersion = (home: string, batonJson: Record<string, unknown> | null): number | null => {
+const settingsVersion = (batonJson: Record<string, unknown> | null, readInterim: () => Record<string, unknown> | null): number | null => {
   if (typeof batonJson?.skills_version === 'number') return batonJson.skills_version;
-  const data = settingsOf(home, 'scripts/data/baton.json');
+  const data = readInterim();
   return typeof data?.skills_version === 'number' ? data.skills_version : null;
 };
+
+function explicitCourses(batonJson: Record<string, unknown> | null, versionOf: () => number | null): RunnerOptions['courses'] | null {
+  if (batonJson?.courses !== undefined) {
+    if (!Array.isArray(batonJson.courses)) throw new Error('.baton/baton.json courses must be an array');
+    const named: { course: string; version: number | null }[] = [];
+    let fallback: number | null | undefined;
+    for (const c of batonJson.courses as Record<string, unknown>[]) {
+      if (!c || typeof c.id !== 'string' || (c.version !== undefined && typeof c.version !== 'number')) throw new Error('.baton/baton.json courses[] entries must be {id, version?, ...}');
+      if (c.version === undefined && fallback === undefined) fallback = versionOf();
+      named.push({ course: c.id, version: typeof c.version === 'number' ? c.version : fallback ?? null });
+    }
+    const missing = named.filter((c) => c.version == null).map((c) => c.course);
+    if (missing.length) throw new Error(`the home checkout names no course version for ${missing.join(', ')} (.baton/baton.json courses[] or skills_version, or scripts/data/baton.json)`);
+    return named.map((c) => ({ course: c.course, version: c.version as number }));
+  }
+  if (typeof batonJson?.course === 'string') {
+    const version = versionOf();
+    if (version == null) throw new Error('the home checkout names no course version (.baton/baton.json courses[] or skills_version, or scripts/data/baton.json)');
+    return [{ course: batonJson.course, version }];
+  }
+  return null;
+}
 
 /** A repository's course declarations for the heartbeat (rule 9): the spec's
  * `.baton/baton.json` `courses: [{id, version}]` (§2c/R-BTN-51) first; docs' interim is the
@@ -210,30 +237,15 @@ const homeVersion = (home: string, batonJson: Record<string, unknown> | null): n
  * B-103: an entry that names no version (`{"courses": [{"id": "create-spec"}]}`) is served at
  * the version the home names — skills_version is every course's version — never at a guess. */
 export function declareCourses(home: string, batonJson = settingsOf(home, COURSE_SETTINGS), inferLegacy = true): RunnerOptions['courses'] {
-  if (batonJson?.courses !== undefined) {
-    if (!Array.isArray(batonJson.courses)) throw new Error('.baton/baton.json courses must be an array');
-    const named: { course: string; version: number | null }[] = [];
-    let fallback: number | null | undefined;
-    for (const c of batonJson.courses as Record<string, unknown>[]) {
-      if (!c || typeof c.id !== 'string' || (c.version !== undefined && typeof c.version !== 'number')) throw new Error('.baton/baton.json courses[] entries must be {id, version?, ...}');
-      if (c.version === undefined && fallback === undefined) fallback = homeVersion(home, batonJson);
-      named.push({ course: c.id, version: typeof c.version === 'number' ? c.version : fallback ?? null });
-    }
-    const missing = named.filter((c) => c.version == null).map((c) => c.course);
-    if (missing.length) throw new Error(`the home checkout names no course version for ${missing.join(', ')} (.baton/baton.json courses[] or skills_version, or scripts/data/baton.json)`);
-    return named.map((c) => ({ course: c.course, version: c.version as number }));
-  }
-  if (typeof batonJson?.course === 'string') {
-    const version = homeVersion(home, batonJson);
-    if (version == null) throw new Error('the home checkout names no course version (.baton/baton.json courses[] or skills_version, or scripts/data/baton.json)');
-    return [{ course: batonJson.course, version }];
-  }
+  const versionOf = () => settingsVersion(batonJson, () => settingsOf(home, INTERIM_SETTINGS));
+  const explicit = explicitCourses(batonJson, versionOf);
+  if (explicit !== null) return explicit;
   if (!inferLegacy) return [];
   const coursesDir = join(home, '.baton', 'courses');
   if (!existsSync(coursesDir)) throw new Error(`${home} has no .baton/courses`);
   const listed = readdirSync(coursesDir).filter((d) => existsSync(join(coursesDir, d, 'course.json')));
   if (listed.length !== 1) throw new Error(`the home checkout runs ${listed.length} courses and .baton/baton.json names none: ${listed.join(', ')}`);
-  const version = homeVersion(home, batonJson);
+  const version = versionOf();
   if (version == null) throw new Error('the home checkout names no course version (.baton/baton.json courses[] or skills_version, or scripts/data/baton.json)');
   return [{ course: listed[0], version }];
 }
@@ -260,20 +272,36 @@ function selectCourses(declared: RunnerOptions['courses'], chosen: string | unde
 
 /** Older CLIs left no marker. Recover explicit mode from settings on the checked-out lineage,
  * not from unmerged branches or a leftover course directory. */
-function hadExplicitCourses(home: string): boolean {
+function hadExplicitCourses(home: string, repository: string): boolean {
   const deadline = performance.now() + FETCH_TIMEOUT_MS;
   const read = (args: string[]) => {
     const timeoutMs = Math.floor(deadline - performance.now());
     if (timeoutMs <= 0) throw new Error('timed out reading course declaration history');
     return git(home, args, { timeoutMs });
   };
-  const revisions = read(['log', '--first-parent', '--diff-merges=first-parent', '--diff-filter=AMT',
-    '--no-patch', '--no-show-signature', '--format=%H', 'HEAD', '--', COURSE_SETTINGS]);
+  // A fast-forward can start on either side of a merge. Include changes to the interim
+  // version file: they can make an unchanged explicit declaration valid at that revision.
+  const revisions = read(['log', '--full-history', '--diff-merges=first-parent', '--no-renames', '--diff-filter=AMT',
+    '--no-patch', '--no-show-signature', '--format=%H', 'HEAD', '--', COURSE_SETTINGS, INTERIM_SETTINGS]);
+  const readBlob = (revision: string, path: string) => {
+    const [type, oid] = read(['ls-tree', '--format=%(objecttype) %(objectname)', revision, '--', path]).trim().split(' ');
+    return type === 'blob' ? read(['cat-file', 'blob', oid]) : null;
+  };
   for (const revision of revisions.trim().split('\n').filter(Boolean)) {
-    const text = read(['show', `${revision}:${COURSE_SETTINGS}`]);
-    let config: Record<string, unknown> | null;
-    try { config = JSON.parse(text); } catch { continue; }
-    if (Array.isArray(config?.courses) || (config?.courses === undefined && typeof config?.course === 'string')) return true;
+    const text = readBlob(revision, COURSE_SETTINGS);
+    if (text === null) continue;
+    let config: Record<string, unknown>;
+    try { config = parseSettings(text); } catch { continue; }
+    if (config.courses === undefined && typeof config.course !== 'string') continue;
+    // Keep Git errors outside the catch for invalid settings, so an incomplete read does
+    // not authorize legacy discovery. Read both files from the same historical revision.
+    const interim = typeof config.skills_version === 'number' ? null : readBlob(revision, INTERIM_SETTINGS);
+    try {
+      const declared = explicitCourses(config, () => settingsVersion(config, () => interim === null ? null : parseSettings(interim)));
+      if (declared === null) continue;
+      checkDeclaredCourses(declared.map((course) => ({ ...course, repository })));
+      return true;
+    } catch { /* this revision did not declare valid courses */ }
   }
   return false;
 }
@@ -288,7 +316,7 @@ export function courseReader(home: string, repository: string, chosen?: string):
   return () => {
     const config = settingsOf(home, COURSE_SETTINGS);
     const explicit = config?.courses !== undefined || typeof config?.course === 'string';
-    const fromHistory = !explicit && !sawExplicit && !refreshing && hadExplicitCourses(home);
+    const fromHistory = !explicit && !sawExplicit && !refreshing && hadExplicitCourses(home, repository);
     const declared = declareCourses(home, config, !sawExplicit && !fromHistory);
     const next = selectCourses(declared, chosen, refreshing);
     checkDeclaredCourses(next.map((course) => ({ ...course, repository })));

@@ -156,6 +156,55 @@ describe('S-BTN-313 refresh course versions and request a restart', () => {
     },
   );
 
+  it('recovers an explicit declaration that was versioned by the interim settings at the time', () => {
+    git(source, ['switch', '--orphan', 'interim']);
+    mkdirSync(join(source, '.baton/courses/relay'), { recursive: true });
+    writeFileSync(join(source, '.baton/courses/relay/course.json'), JSON.stringify(graph));
+    writeFileSync(join(source, settings), '{"courses":[{"id":"relay"}]}');
+    commit(source);
+    // Only the interim file changes here. It makes the existing declaration valid.
+    mkdirSync(join(source, 'scripts/data'), { recursive: true });
+    writeFileSync(join(source, 'scripts/data/baton.json'), '{"skills_version":1}');
+    git(source, ['add', 'scripts/data/baton.json']);
+    commit(source);
+    writeFileSync(join(source, settings), '{"skills_version":2}');
+    git(source, ['rm', 'scripts/data/baton.json']);
+    commit(source);
+    expect(courseReader(source, 'docs')()).toEqual([]);
+  });
+
+  it('preserves removal when the old default tip is the second parent of the new tip', () => {
+    git(source, ['switch', '--orphan', 'trunk']);
+    mkdirSync(join(source, '.baton/courses/relay'), { recursive: true });
+    writeFileSync(join(source, '.baton/courses/relay/course.json'), JSON.stringify(graph));
+    writeFileSync(join(source, settings), '{"skills_version":2}');
+    commit(source);
+    // Keep the new default's legacy-looking settings, but allow an old checkout to fast-forward.
+    git(source, ['-c', 'user.name=Test', '-c', 'user.email=test@example.test', 'merge',
+      '--no-gpg-sign', '--allow-unrelated-histories', '-s', 'ours', '-m', 'retire relay', 'main']);
+    git(source, ['branch', '-f', 'main', 'HEAD']);
+    git(source, ['switch', 'main']);
+    expect(git(source, ['rev-parse', 'HEAD^2']).trim()).toBe(start);
+    expect(refreshHome(home, log)).toBe(true);
+    expect(existsSync(join(home, '.git/baton-explicit-courses'))).toBe(false);
+    expect(courseReader(home, 'docs')()).toEqual([]);
+  });
+
+  it.each([{ courses: [{}] }, { courses: [{ id: 'relay', version: -1 }] }, { course: 'relay' }])(
+    'still discovers a legacy course after correcting an invalid declaration (%j)', (invalid) => {
+      git(source, ['switch', '--orphan', 'legacy']);
+      mkdirSync(join(source, '.baton/courses/relay'), { recursive: true });
+      writeFileSync(join(source, '.baton/courses/relay/course.json'), JSON.stringify(graph));
+      writeFileSync(join(source, settings), JSON.stringify(invalid));
+      commit(source);
+      expect(() => courseReader(source, 'docs')()).toThrow();
+      writeFileSync(join(source, settings), '{"skills_version":2}');
+      commit(source);
+      expect(courseReader(source, 'docs')()).toEqual([{ course: 'relay', version: 2 }]);
+      expect(existsSync(join(source, '.git/baton-explicit-courses'))).toBe(false);
+    },
+  );
+
   it('still discovers the single course in a legacy home that has never read an explicit declaration', () => {
     const legacy = join(dir, 'legacy');
     mkdirSync(join(legacy, '.baton/courses/relay'), { recursive: true });
