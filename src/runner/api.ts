@@ -175,8 +175,8 @@ export class BatonApi {
     return this.call('POST', '/v1/sync/observation', outsideWork ? { outside_work: true } : {}) as Promise<Observation & Record<string, unknown>>;
   }
   /** R-BTN-62: give back a number this run will not post under. */
-  releaseObservation(n: number): Promise<Record<string, any>> {
-    return this.call('POST', '/v1/sync/observation', { release: n });
+  releaseObservation(n: number, failure?: 'read-failed'): Promise<Record<string, any>> {
+    return this.call('POST', '/v1/sync/observation', { release: n, ...(failure ? { failure } : {}) });
   }
   head(): Promise<Head> {
     return this.call('GET', '/v1/sync/head') as Promise<Head>;

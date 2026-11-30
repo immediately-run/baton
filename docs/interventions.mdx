@@ -1307,3 +1307,22 @@ Entry shape: **When** · **Host** · **Tickets** · **Why it was needed** · **R
   B-359 to `fixed`, where it may loop as B-8 does. The citation's fix is #499.
 - **Autonomous handling:** filing a ticket should run `check:spec` on it first (offered, no ticket
   yet); B-419 for a head pushed after the rounds are spent.
+
+## 2026-11-30 17:00 — owner questions with no way to reach the owner, and four PRs finished by the supervisor
+
+- **Host:** bering
+- **Tickets:** B-361 (PR #479), B-8 (#321), B-359 (#471), B-373 (#494), B-372 (#492, #502), B-266 (#504)
+- **Why it was needed:** B-373 and B-372 each waited on a question only the owner could answer, and
+  spent review rounds on it; B-373's `fix` asked through a harness that cancels every question.
+  B-266's reviews kept asking for its spec change to land apart from its delivery. B-361 and B-8
+  had their rounds spent, so nothing would merge them. B-359's last review left one finding (a
+  renumbered ticket's failures were not counted after a timed retry) and no round to fix it in,
+  and `main` had moved under it. B-372's gate was also red once for the citation in B-430 (the
+  entry above).
+- **Resolution:** at the owner's word: #479 and #321 merged by hand (`35ab2067`, `74dd0cb0`), the
+  latter after `main` was merged into it; B-373's ruling recorded in #494 (`8650b723`); B-359's
+  finding fixed with `main` merged in (`0c803668`); B-266's spec change split out as #507; B-372's
+  scope ruling recorded in #502. B-419 moved up and B-435 to B-437 filed (#508).
+- **Autonomous handling:** fieldhouse FLDH-68 (a leg's question waits and reaches the owner; built,
+  fieldhouse#73), FLDH-77 (the daily packet, filed), B-437 (a review that asks the owner), B-419
+  (spent rounds).
