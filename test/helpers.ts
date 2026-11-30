@@ -582,6 +582,10 @@ type ResourceInstanceSeed = {
 export function seedResourceInstance(fields: ResourceInstanceSeed): Promise<void> {
   return withCore((core) => insertFixture(core.store, 'resource_instances', fields));
 }
+/** The listing changed with no recount, as the route would run. */
+export async function setResourceInstanceRepositories(name: string, repositories: string[]): Promise<void> {
+  await withCore((core) => { core.store.exec('UPDATE resource_instances SET repositories = ? WHERE name = ?', JSON.stringify(repositories), name); });
+}
 
 type RunnerCapabilitySeed = {
   runner_id: number; capability: string; declared: string;
