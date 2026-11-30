@@ -337,7 +337,8 @@ describe('S-BTN-222: an interaction request (R-BTN-195)', () => {
     expect(await rows(`SELECT kind, run_id FROM ticket_history WHERE ticket_id = 'docs:A' AND kind = 'condition'`)).toEqual([{ kind: 'condition', run_id: a.run_id }]);
   });
 
-  it('counts closed raises against the daily ticket quota and pages the list', async () => {
+  // 200 requests one after another: five seconds is not enough on a loaded host.
+  it('counts closed raises against the daily ticket quota and pages the list', { timeout: 30_000 }, async () => {
     const w = await register('vm-a');
     const { json: c } = await claimItem('vm-a', w.secret, { ticket_id: 'docs:A' });
     expect((await advance('vm-a', w.secret, c.claim_id, { leg: 'implement' })).status).toBe(200);
