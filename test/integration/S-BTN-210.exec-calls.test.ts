@@ -17,17 +17,19 @@ import { BatonApi } from '../../src/runner/api';
 import { builtinExecutor, bundleDigest, loadExecutor, type Brief, type Executor } from '../../src/runner/executor';
 import { homeScope } from '../../src/runner/home';
 import { Placement } from '../../src/runner/placement';
+import { COOPERATIVE } from '../../src/core/policy';
 import type { ClaimAnswer } from '../../src/shared/runner-wire';
 import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
 import { call as hostCall } from '#host';
 
 const board = inject('board');
 const T0 = Date.parse('2026-11-09T12:00:00Z');
+let admin: Awaited<ReturnType<typeof makeKey>>;
 let owner: Awaited<ReturnType<typeof makeKey>>;
 
 beforeEach(async () => {
   await setClock(T0);
-  const admin = await makeKey('ssh-ed25519', 'admin');
+  admin = await makeKey('ssh-ed25519', 'admin');
   owner = await makeKey('ssh-ed25519', 'docs-owner');
   await setAdminKeys(admin);
   expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
@@ -72,11 +74,16 @@ export function createExecutor() {
 }
 
 describe('S-BTN-210: repository code runs only through the executor (R-BTN-107)', () => {
-  it('an unclaimed placement probe gives the pinned executor only the home forge path', async () => {
+  it.each([
+    { origin: 'git@gitlab.example.test:group/sub/home.git', scope: ['group/sub/home'] },
+    { origin: 'file://localhost/srv/bare/project.git', scope: [] },
+    { origin: 'proxy:org/project.git', rewrite: 'https://proxy.example.test/git/', scope: ['org/project'] },
+  ])('an unclaimed pinned placement probe resolves the home scope for $origin', async ({ origin, rewrite, scope }) => {
     const dir = mkdtempSync(join(tmpdir(), 'baton-210-probe-'));
     try {
       execFileSync('git', ['-C', dir, 'init', '-q']);
-      execFileSync('git', ['-C', dir, 'remote', 'add', 'origin', 'git@gitlab.example.test:group/sub/home.git']);
+      if (rewrite) execFileSync('git', ['-C', dir, 'config', `url.${rewrite}.insteadOf`, 'proxy:']);
+      execFileSync('git', ['-C', dir, 'remote', 'add', 'origin', origin]);
       const { executor, briefs } = await recording(dir);
       let now = 0;
       const placement = new Placement(executor, () => now, () => {});
@@ -84,7 +91,7 @@ describe('S-BTN-210: repository code runs only through the executor (R-BTN-107)'
       now = placement.nextProbe;
       expect(await placement.canClaim(dir, homeScope(dir))).toBe(true);
       const [brief] = briefs();
-      expect(brief).toMatchObject({ kind: 'source', scope: ['group/sub/home'] });
+      expect(brief).toMatchObject({ kind: 'source', scope });
       for (const field of ['course', 'trusted', 'reads_only', 'check', 'claim_id']) expect(brief).not.toHaveProperty(field);
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -115,6 +122,16 @@ describe('S-BTN-210: repository code runs only through the executor (R-BTN-107)'
   });
 
   it.each([false, true])('starts each pinned leg with authoritative brief metadata (check course: %s)', async (check) => {
+    const sync = await makeKey('ssh-ed25519', 'optout-sync');
+    const registered = await keyCall(admin, '/v1/admin/repositories', {
+      id: 'optout', github: 'immediately-run/optout', forge: 'github', web_base: 'https://github.com:443/immediately-run/optout',
+      remote: 'ssh://git@github.com/immediately-run/optout', default_branch: 'main', sync_keys: [{ public_key: sync.publicKey, role: 'sync' }],
+      owner_keys: [owner.publicKey],
+    });
+    expect(registered.status, JSON.stringify(registered.json)).toBe(200);
+    expect(await rows('SELECT web_base FROM repositories WHERE id = ?', 'optout'))
+      .toEqual([{ web_base: 'https://github.com:443/immediately-run/optout' }]);
+    expect((await keyCall(owner, '/v1/owner/optout/policy', { base_version: 1, policy: { ...COOPERATIVE, repos: { unlisted: 'none' } } }, 'PUT')).status).toBe(200);
     const dir = mkdtempSync(join(tmpdir(), 'baton-210-'));
     const bundleHome = mkdtempSync(join(tmpdir(), 'baton-210-bundle-'));
     const stateFile = join(tmpdir(), `baton-210-${process.pid}.json`);
@@ -148,7 +165,7 @@ export async function handoff(ctx) { note(ctx, 'handoff'); return 'https://examp
       const sha = g('rev-parse', 'HEAD').trim();
       const base = structuredClone((board.states.A.state.items as Record<string, unknown>[]).find((i) => i.id === 'R3-9001')) as Record<string, unknown>;
       const posted = await syncCall('/v1/sync/board', payload(sha, null, board.states.A, {
-        registry: [course(3, 3, { course: graph })], state: { items: [{ ...base, id: 'R3-9910', path: 'tickets/R3-9910.mdx', repos: ['immediately-run/companion', 'unlisted/not-in-scope'], requires: ['none'] }] }, ready: ['R3-9910'],
+        registry: [course(3, 3, { course: graph })], state: { items: [{ ...base, id: 'R3-9910', path: 'tickets/R3-9910.mdx', repos: ['immediately-run/companion', 'optout', 'unlisted/not-in-scope'], requires: ['none'] }] }, ready: ['R3-9910'],
       }));
       expect(posted.status, await posted.text()).toBe(200);
       if (check) expect((await keyCall(owner, '/v1/owner/docs/settings', {

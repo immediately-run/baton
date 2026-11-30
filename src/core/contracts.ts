@@ -62,18 +62,7 @@ export function ticketRepositoryReach(store: Store, repo: string, repos: string)
   const paths = JSON.parse(repos) as string[];
   const home = homeForgeOf(store, repo);
   const entries = codeReposOf(store, repo);
-  const owner = home?.github.split('/').slice(0, -1).join('/').toLowerCase();
-  const unlisted = (id: string) => store.exec<{ mode: string | null }>(
-    `SELECT json_extract(policy_json, '$.repos.unlisted') AS mode FROM repository_policies
-      WHERE repository_id = ? ORDER BY version DESC LIMIT 1`, id).toArray()[0]?.mode ?? 'by-name';
-  const listed = entries.length || !home ? paths : unlisted(repo) !== 'by-name' ? [] : paths.filter((name) => {
-    const path = (name.includes('/') ? name : `${owner}/${name}`).toLowerCase();
-    if (path.slice(0, path.lastIndexOf('/')) !== owner || !home.host) return false;
-    const registered = store.exec<{ id: string }>(
-      'SELECT id FROM repositories WHERE lower(web_base) = ?', `https://${home.host}/${path}`).toArray();
-    return registered.every(({ id }) => unlisted(id) === 'by-name');
-  });
-  const web = ticketRepositories(store, repo, listed).map((r) => r.webBase);
+  const web = ticketRepositories(store, repo, paths, { enforceReach: true }).map((r) => r.webBase);
   const git = [...new Set([...(home ? [home.github.toLowerCase()] : []), ...web.map((base) => new URL(base).pathname.slice(1).toLowerCase())])];
   const repositories: PointerRepository[] = entries.filter((e) => web.includes(e.web_base));
   return { git, web, repositories };
