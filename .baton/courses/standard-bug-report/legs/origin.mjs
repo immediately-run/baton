@@ -749,6 +749,12 @@ function gitPointer(uri) {
   return { repository: m[1], commit: m[2], path: m[3], blob: m[4] };
 }
 
+// src/core/text.ts
+var FREE_TEXT_MAX = 500;
+function isFreeText(v, max = FREE_TEXT_MAX) {
+  return typeof v === "string" && v.length > 0 && v.length <= max && !/[\u0000-\u001f\u007f-\u009f<>{}]/.test(v);
+}
+
 // src/shared/schema.mjs
 var SCHEMA_ID = /^(std|[a-z][a-z0-9-]{0,39}):([A-Za-z][A-Za-z0-9._-]{0,63})@(0|[1-9][0-9]{0,5})$/;
 var SCHEMA_MAX_BYTES = 32 * 1024;
@@ -818,6 +824,16 @@ var bad = (field2, why) => {
   throw new BatonError("invalid-params", `${field2}: ${why}`);
 };
 var isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+function npmRelease(text) {
+  return /^((?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*)@((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?(?:\+[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?)$/.exec(text);
+}
+function checkOutsideNeed(v) {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return false;
+  const n = v;
+  if (!isFreeText(n.text, 128) || !n.text.trim()) return false;
+  if (n.kind === "person") return Object.keys(n).every((k) => k === "kind" || k === "text");
+  return n.kind === "release" && typeof n.met === "boolean" && npmRelease(n.text) !== null && Object.keys(n).every((k) => k === "kind" || k === "text" || k === "met");
+}
 var optional = (v, check) => v === void 0 || v === null ? void 0 : check(v);
 var matches = (re, field2) => (v) => typeof v === "string" && re.test(v) ? v : bad(field2, `must match ${re}`);
 var REPORT_HORIZON_MS = 6 * 36e5;
@@ -1357,26 +1373,69 @@ function parseFrontmatter(text) {
     const line = lines[i];
     const kv = /^([A-Za-z][A-Za-z0-9_-]*):\s*(.*)$/.exec(line);
     if (!kv) continue;
-    const [, key, rest2] = kv;
+    const [, key, raw] = kv;
+    const rest2 = key === "needs" ? stripNeedComment(raw, raw.startsWith("[")) : raw;
     if (rest2.trim() === "") {
       const items = [];
-      while (i + 1 < lines.length && /^\s+-\s+/.test(lines[i + 1])) {
+      while (i + 1 < lines.length) {
+        const next = lines[i + 1];
+        const item = /^\s*-\s+(.*)$/.exec(next);
+        if (item) items.push(unquote(key === "needs" ? stripNeedComment(item[1]) : item[1]));
+        else if (!/^\s*(?:#.*)?$/.test(next)) break;
         i++;
-        items.push(unquote(lines[i].replace(/^\s+-\s+/, "")));
       }
       out[key] = items;
     } else if (/^\[.*\]$/.test(rest2.trim())) {
-      out[key] = rest2.trim().slice(1, -1).split(",").map(unquote).filter(Boolean);
+      out[key] = inlineList(rest2.trim().slice(1, -1));
     } else {
       out[key] = unquote(rest2);
     }
   }
   return out;
 }
+function stripNeedComment(text, inline = false) {
+  let quote = "";
+  let atEntryStart = true;
+  for (let i = inline ? 1 : 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quote) {
+      if (quote === '"' && ch === "\\") i++;
+      else if (quote === "'" && ch === "'" && text[i + 1] === "'") i++;
+      else if (ch === quote) quote = "";
+    } else if (ch === "#" && (i === 0 || /\s/.test(text[i - 1]))) {
+      return text.slice(0, i);
+    } else if (inline && ch === ",") {
+      atEntryStart = true;
+    } else if (!/\s/.test(ch)) {
+      if (atEntryStart && (ch === '"' || ch === "'")) quote = ch;
+      atEntryStart = false;
+    }
+  }
+  return text;
+}
 var unquote = (v) => {
   const t = v.trim();
   return /^(["']).*\1$/.test(t) && t.length >= 2 ? t.slice(1, -1) : t;
 };
+function inlineList(text) {
+  const items = [];
+  let start = 0;
+  let quote = "";
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === "\\" && quote === '"') i++;
+      else if (ch === quote) quote = "";
+    } else if (ch === ",") {
+      items.push(unquote(text.slice(start, i)));
+      start = i + 1;
+    } else if ((ch === '"' || ch === "'") && !text.slice(start, i).trim()) {
+      quote = ch;
+    }
+  }
+  items.push(unquote(text.slice(start)));
+  return items.filter(Boolean);
+}
 var str = (v) => typeof v === "string" && v !== "" ? v : null;
 var strList = (v) => (Array.isArray(v) ? v : v == null || v === "" ? [] : [v]).map(str).filter((x) => x != null);
 function resolveTicketRepo(name, aliases) {
@@ -2178,6 +2237,22 @@ function ticketTextOf({ ticket, checkout }) {
     throw new LegError("error.spec", `the leg cannot read its ticket file: ${e.message}`);
   }
 }
+function verifyNeedDeclaration(ctx, previous, entry, run2) {
+  const { path } = ctx.ticket;
+  const colon = entry.indexOf(":");
+  const kind = entry.slice(0, colon);
+  if (ctx.claim?.station !== "filed" || !path || previous == null || colon < 0 || !checkOutsideNeed({ kind, text: entry.slice(colon + 1), ...kind === "release" ? { met: false } : {} })) {
+    throw new LegError("error.contract-output", "need-declared requires a filed Markdown ticket and a valid needs entry");
+  }
+  const branch = ticketsBranch(ctx.checkout, defaultBranch(ctx));
+  const ref = `refs/remotes/origin/${branch}`;
+  run2("git", ["fetch", "-q", "origin", `+refs/heads/${branch}:${ref}`], ctx.checkout);
+  const before = parseFrontmatter(previous)?.needs;
+  const current = parseFrontmatter(run2("git", ["show", `${ref}:${path}`], ctx.checkout));
+  if (current?.id !== bareTicketId(ctx.ticket) || !Array.isArray(current.needs) || !current.needs.includes(entry) || Array.isArray(before) && before.includes(entry)) {
+    throw new LegError("error.contract-output", "need-declared requires a new declaration on the default branch");
+  }
+}
 function courseEntry(settings, course) {
   return (Array.isArray(settings.courses) ? settings.courses : []).find((c) => c && c.id === course) ?? {};
 }
@@ -2244,7 +2319,7 @@ function makeLeg({ course, leg, reads, spec, overridePath, shipped }) {
       }
     },
     close(ctx, result) {
-      if (spec.reconcile) return null;
+      if (spec.reconcile || course === "create-pr" && leg === "implement" && result?.reached === "filed") return null;
       return closeLeg({ ...ctx, default_branch: defaultBranch(ctx) }, result);
     },
     async handoff() {
@@ -2491,6 +2566,11 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
         if (process.env.BATON_VERBOSE) process.stderr.write(`${heading}the forge verified ${merged.join(", ")} merged, none open, on a branch matching ${patterns.join(" or ")}
 `);
       } else if (verify === "pr") {
+        const need = /^need-declared (.+)$/.exec(lastLine(out));
+        if (canInteract && leg === "implement" && !conclusion && need) {
+          verifyNeedDeclaration(ctx, ticketText, need[1], legRun);
+          return { suspend: true, reached: "filed", next: "implement", detail: "Outside need declared on the default branch." };
+        }
         const claimed = delivered && !names ? findDelivered(out) : null;
         if (claimed) {
           const shas = verifyDelivered({ checkout: ctx.checkout, shas: claimed.shas, branch: ticketsBranch(ctx.checkout, defaultBranch(ctx)) }, legRun);

@@ -202,6 +202,7 @@ here; every other cause is its rule's.
 | `POST /v1/ui/overrides/{ticket}` | session (administrator, owner) | `{expedite}` or `{hold}` | `{ok: true}` | §6 |
 | `POST /v1/admin/overrides/{ticket}` | administrator | `{expedite}` or `{hold}` | `{ok: true}` | §6 |
 | `POST /v1/owner/{repository}/overrides/{ticket}` | owner | `{expedite}` or `{hold}` | `{ok: true}` The ticket must be in this repository. | §6 |
+| `POST /v1/owner/{repository}/tickets/{ticket}/needs/met` | owner key | `{index}` | `{ok: true}` Acknowledges a current person need. | R-BTN-120 |
 | `POST /v1/ui/board/accept` | session (administrator) | `{repository, sha}` | `{ok: true}` (`repo.accept-post`); `not-found` for no such held history | R-BTN-11 |
 | `POST /v1/admin/board/accept` | administrator | `{repository, sha}` | `{ok: true}` (`repo.accept-post`); `not-found` for no such held history | R-BTN-11 |
 | `POST /v1/ui/resync` | session (administrator, owner) | `{repository}` | `{ok: true}` (`repo.resync`): the repository's sync workflow is dispatched, as a delivery dispatches it; `conflict` within 30 seconds of the last one or with no sync workflow registered; `invalid-params` for `force` or `sha` | R-BTN-73, R-BTN-94 |
