@@ -49,7 +49,8 @@ export function git(root, args, options = {}) {
 export const gitText = (root, ...args) => git(root, args).trim();
 
 export function gitBuffer(root, args, options = {}) {
-  return gitSync(root, args, options, { stdio: ['ignore', 'pipe', 'pipe'] });
+  const { input } = options;
+  return gitSync(root, args, options, { stdio: [input == null ? 'ignore' : 'pipe', 'pipe', 'pipe'], input });
 }
 
 /** Clone/fetch in a runner slot must not block the heartbeat. */
