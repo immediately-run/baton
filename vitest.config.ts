@@ -21,7 +21,8 @@ export const TEST_TOKENS = { 'vm-a': 'tok-vm-a', mac: 'tok-mac', test: 'tok-test
 // B-104: the holdings the runner tests declare too — a seed credential's allow-list is its
 // grant, so rule 4's H = declared ∩ allow-list needs them listed here.
 const VENUE = ['agent-venue', 'authentication', 'llm-call', 'create-pr', 'drivable-browser', 'mcp-chrome', 'none',
-  'key:anthropic', 'key:zai', 'key:opencode-go', 'key:deepinfra', 'dependency:claude-code', 'dependency:opencode-v2', 'capability:code-generation-llm', 'capability:review-llm'];
+  'key:anthropic', 'key:zai', 'key:opencode-go', 'key:deepinfra', 'dependency:claude-code', 'dependency:opencode-v2', 'capability:code-generation-llm', 'capability:review-llm',
+  'inference:codegen-implement', 'inference:review'];
 const CREDENTIALS = {
   'vm-a': { hostname: 'vm-a', allowed_capabilities: VENUE },
   'vm-b': { hostname: 'vm-b', allowed_capabilities: VENUE },

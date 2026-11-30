@@ -151,6 +151,8 @@ export function validateCourse(json: unknown): CourseViolation[] {
       if (!isObject(def) || typeof def.description !== 'string' || def.description.length < 1 || def.description.length > 200
         || typeof def.values !== 'string' || def.values.length > 256 || !VALUES_PATTERN.test(def.values)) {
         add('shape', `capability_types.${type}`, 'a type is {description: 1-200 chars, values: a pattern of at most 256 chars} (R-BTN-121)');
+      } else if (own(def, 'from') && def.from !== 'executor') {
+        add('shape', `capability_types.${type}.from`, 'from, when given, is "executor" (R-BTN-121)');
       } else {
         try { valueMatches.set(type, compilePattern(def.values)); }
         catch { add('shape', `capability_types.${type}.values`, 'must be a valid capability value pattern'); }

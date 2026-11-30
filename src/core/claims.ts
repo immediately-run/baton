@@ -14,6 +14,7 @@ import { groupBy, isUniqueViolation, logEvent, mintRunId, randomHex, type Random
 import type { Deprecated } from './deprecated';
 import { capabilitiesOf } from '../shared/vocabulary.mjs';
 import { afterFailure, countsAsFailed, nonRetryableClass, resumeRecord, type ResumeActivity } from './attempts';
+import { executorTypes, uncounted } from './executorCaps';
 import { legacyExhaustion } from './retryState';
 import { type ClaimPreference, checkAccept, checkAdvance, checkClaim, checkConfirm, checkDecisionAnswer, checkEnd, checkOutputs, checkOverride, checkResolve, checkRetryDecisions, isGrantedKey, type End, type Output } from './validate';
 import { declaredOutputFault, pointerReach, ticketInputs } from './contracts';
@@ -101,6 +102,8 @@ interface RunnerFacts {
   last_seen_at: number;
   last_activity_at: number | null;
   holdings: Set<string>;
+  /** R-BTN-107 (B-429): those its executor provides. */
+  provided: Set<string>;
   /** The courses its checkouts run (R-BTN-48): rule 9. */
   courses: { repository: string; course: string; version: number }[];
   /** R-BTN-60: what rule 8 matches. */
@@ -163,6 +166,7 @@ interface RequestCache {
   capacity: { capability: string; capacity: number }[] | null;
   head: Map<string, number>;
   minVersion: Map<string, number>;
+  executorTypes: Map<string, Set<string>>;
   unsigned: Set<string> | null;
   intake: Map<string, 'open' | 'closed'>;
   item: Map<string, ItemFacts | null>;
@@ -273,7 +277,7 @@ export class Claims {
 
   private cached<T>(fn: () => T): T {
     if (this.cache || this.reference) return fn();
-    this.cache = { bars: new Map(), capacity: null, head: new Map(), minVersion: new Map(), unsigned: null, intake: new Map(), item: new Map(), override: new Map(), candidatePages: new Map() };
+    this.cache = { bars: new Map(), capacity: null, head: new Map(), minVersion: new Map(), executorTypes: new Map(), unsigned: null, intake: new Map(), item: new Map(), override: new Map(), candidatePages: new Map() };
     try {
       return fn();
     } finally {
@@ -378,17 +382,32 @@ export class Claims {
   // ── what matching reads ─────────────────────────────────────────────────────────────────
 
   private runner(id: number): RunnerFacts {
-    const w = this.rows<Omit<RunnerFacts, 'holdings' | 'courses' | 'tags' | 'grants'> & { created_by: string | null }>(
+    const w = this.rows<Omit<RunnerFacts, 'holdings' | 'provided' | 'courses' | 'tags' | 'grants'> & { created_by: string | null }>(
       `SELECT w.id, w.kind, w.incarnation, w.lease_timeout_ms, w.last_seen_at, w.last_activity_at, w.credential_id, w.isolation, w.concurrency,
               (SELECT COUNT(*) FROM claims k WHERE k.runner_id = w.id AND k.status = 'active') AS held, c.created_by
        FROM runners w JOIN credentials c ON c.id = w.credential_id WHERE w.id = ?`, id)[0];
     if (!w) throw new BatonError('unauthenticated', 'no such runner');
-    const holdings = new Set(this.rows<{ capability: string }>('SELECT capability FROM runner_capabilities WHERE runner_id = ?', id).map((r) => r.capability));
+    const held = this.rows<{ capability: string; provided: number }>('SELECT capability, provided FROM runner_capabilities WHERE runner_id = ?', id);
+    const holdings = new Set(held.map((r) => r.capability));
+    const provided = new Set(held.filter((r) => r.provided).map((r) => r.capability));
     const courses = this.rows<{ repository: string; course: string; version: number }>(
       'SELECT repository_id AS repository, course_id AS course, version FROM runner_courses WHERE runner_id = ? ORDER BY repository_id, course_id', id);
     const tags = this.rows<{ tag: string }>('SELECT tag FROM runner_tags WHERE runner_id = ? ORDER BY tag', id).map((r) => r.tag);
     const { created_by, ...facts } = w;
-    return { ...facts, holdings, courses, tags, grants: this.grantsOf(w.credential_id, created_by) };
+    return { ...facts, holdings, provided, courses, tags, grants: this.grantsOf(w.credential_id, created_by) };
+  }
+
+  /** R-BTN-121 (B-429): the runner's holdings that do not count in `repository` — declared, but of
+   *  a type a course there leaves to the executor. */
+  private uncounted(w: RunnerFacts, repository: string): Set<string> {
+    if ([...w.holdings].every((c) => !c.includes(':') || w.provided.has(c))) return new Set();
+    return uncounted(w.holdings, w.provided, this.memo(this.cache?.executorTypes, repository, () => executorTypes(this.c.store, repository)));
+  }
+
+  /** Rule 4's H before the grant: what the runner declares or its executor provides there. */
+  private holdingsIn(w: RunnerFacts, repository: string): Set<string> {
+    const out = this.uncounted(w, repository);
+    return out.size ? new Set([...w.holdings].filter((c) => !out.has(c))) : w.holdings;
   }
 
   /** R-BTN-58: a granted key's grants in force by repository. A key an owner or administrator
@@ -578,7 +597,7 @@ export class Claims {
       get seats() { return core.seatFacts(item, leg, opts.except ?? null); },
       missingCapabilities: opts.missingCapabilities,
     };
-    const verdict = gatesFor(w && { holdings: w.holdings, tags: w.tags, courses: w.courses, grants: w.grants, isolation: w.isolation }, ticket, this.postedLeg(item, leg, phase, !!w), phase, facts);
+    const verdict = gatesFor(w && { holdings: this.holdingsIn(w, item.repository), tags: w.tags, courses: w.courses, grants: w.grants, isolation: w.isolation }, ticket, this.postedLeg(item, leg, phase, !!w), phase, facts);
     opts.removed?.(verdict, facts);
     return verdict;
   }
@@ -708,6 +727,7 @@ export class Claims {
                            AND r.name NOT IN (SELECT h.capability FROM (
                                 SELECT c.capability FROM runner_capabilities c                                 -- rule 4 (R-BTN-174): the runner's declared holdings,
                                  WHERE c.runner_id = :runner                                                    -- matched by name — its grant there admits them
+                                   AND c.capability NOT IN (SELECT u.value FROM json_each(COALESCE(json_extract(:uncounted, '$."' || w.repository_id || '"'), '[]')) u) -- (R-BTN-121's executor types, B-429)
                                    AND (c.capability LIKE 'runner:%'                                        -- 'runner:' capabilities beside them (R-BTN-133)
                                         OR c.capability IN (SELECT j.value FROM runner_grants g, json_each(g.capabilities) j
                                                             WHERE g.credential_id = :credential AND g.repository_id = w.repository_id
@@ -727,6 +747,7 @@ export class Claims {
                                          WHERE q.value NOT IN (SELECT h.capability FROM (                        -- as amended): declared by that name, granted by that name.
                                               SELECT c.capability FROM runner_capabilities c
                                                WHERE c.runner_id = :runner
+                                                 AND c.capability NOT IN (SELECT u.value FROM json_each(COALESCE(json_extract(:uncounted, '$."' || w.repository_id || '"'), '[]')) u)
                                                  AND (c.capability LIKE 'runner:%'
                                                       OR c.capability IN (SELECT j.value FROM runner_grants g, json_each(g.capabilities) j
                                                                           WHERE g.credential_id = :credential AND g.repository_id = w.repository_id
@@ -744,6 +765,7 @@ export class Claims {
       { runner: w.id, now: this.c.now(), page, repository: repository ?? null,
         heads: JSON.stringify(Object.fromEntries(this.rows<{ r: string; n: number }>('SELECT repository_id AS r, observation AS n FROM board_head').map((h) => [h.r, h.n]))),
         person: JSON.stringify(this.unofferedLegs(only)),
+        uncounted: JSON.stringify(Object.fromEntries(this.rows<{ id: string }>('SELECT id FROM repositories').map((r) => [r.id, [...this.uncounted(w, r.id)]]))),
         // A leg's `requires` is compared as `graphOf` expanded it: the registry writes that view to
         // `leg_capabilities_json` from `legNeedsOf` when it accepts a file (§12.5), so the query reads
         // capabilities only. Rule 4 matches them by name against the declared holdings the grant
@@ -773,7 +795,8 @@ export class Claims {
        WHERE p.cutover_at IS NOT NULL AND p.retired_at IS NULL${repository ? " AND k.repository_id = ?" : ""}
        ORDER BY k.repository_id, k.id`, ...(repository ? [repository] : []));
     const out: Candidate[] = [];
-    const effectiveCaps = `SELECT capability FROM runner_effective_caps WHERE runner_id = ? AND repository_id IN ('', ?)`;
+    const effectiveCaps = `SELECT capability FROM runner_effective_caps WHERE runner_id = ? AND repository_id IN ('', ?)
+      AND capability NOT IN (SELECT value FROM json_each(?))`;
     for (const g of groups) {
       const key = `${g.repository_id}\u0000${g.course_id}`;
       if (wanted && !wanted.includes(key)) continue;
@@ -781,20 +804,21 @@ export class Claims {
       if (w.grants && !grant) continue;
       const r9 = w.courses.some((k) => k.repository === g.repository_id && k.course === g.course_id && k.version >= g.min_runner_version) ? 1 : 0;
       if (rule9 && !r9) continue;
+      const skipped = JSON.stringify([...this.uncounted(w, g.repository_id)]);
       // The first read still supplies the full stale-skills probe for an old course.
       const size = r9 ? batch : 50;
       const legs = this.rows<{ leg: string }>(`SELECT l.leg FROM course_legs l
         WHERE l.repository_id = ? AND l.course_id = ? AND l.person = 0
         AND NOT EXISTS (SELECT 1 FROM course_leg_capabilities c
           WHERE c.repository_id = l.repository_id AND c.course_id = l.course_id AND c.leg = l.leg
-          AND c.capability NOT IN (${effectiveCaps}))`, g.repository_id, g.course_id, w.id, g.repository_id).map((l) => l.leg);
+          AND c.capability NOT IN (${effectiveCaps}))`, g.repository_id, g.course_id, w.id, g.repository_id, skipped).map((l) => l.leg);
       const allowed = only ? legs.filter((leg) => only.includes(leg)) : legs;
       if (!allowed.length) continue;
       const prior = page > 0 ? this.cache?.candidatePages.get(key) : undefined;
       if (prior && prior.count < page * size) continue;
       // One read of the repo's effective set. A scalar lookup in that object avoids
       // building or probing a SQLite temp index for every requirement in the queue.
-      const { caps } = this.rows<{ caps: string }>(`SELECT json_group_object(capability, 1) AS caps FROM (${effectiveCaps})`, w.id, g.repository_id)[0];
+      const { caps } = this.rows<{ caps: string }>(`SELECT json_group_object(capability, 1) AS caps FROM (${effectiveCaps})`, w.id, g.repository_id, skipped)[0];
       const after = prior ? `AND (-q.expedite, q.to_end, q.rank IS NULL, COALESCE(q.rank, 0), COALESCE(q.ready_since, -1), q.ticket_id) > (?, ?, ?, ?, ?, ?)` : '';
       const found = this.rows<Omit<Candidate, 'n' | 'r9' | 'weight'>>(
         `SELECT q.ticket_id AS id, q.repository_id, q.course_id, q.expedite, q.to_end, q.rank, q.ready_since
@@ -1260,7 +1284,7 @@ export class Claims {
         const runner = this.runner(runner_id);
         const grant = runner.grants?.[repo];
         const allowed = new Set(grant?.capabilities);
-        const capabilities = [...runner.holdings].filter((c) => runner.grants == null || (grant &&
+        const capabilities = [...this.holdingsIn(runner, repo)].filter((c) => runner.grants == null || (grant &&
           (c.startsWith('runner:') || allowed.has(c) || allowed.has(`${c.split(':')[0]}:*`)))).sort();
         return { ...claim, course: opaque(course_fields_json), advance_course: opaque(course_advance_json),
           runner: { hostname, tags: runner.tags, profile: opaque(profile_json), capabilities }, reports: byClaim.get(claim.claim_id) ?? [] };

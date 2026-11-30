@@ -250,10 +250,10 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
   // `baton run --harness` chose — fills their absence, never overrides their choice.
   const settingsCommand = typeof settings.agent_command === 'string' && settings.agent_command !== '' ? settings.agent_command : process.env.BATON_AGENT_COMMAND ?? '';
   if (settingsCommand === '') throw new LegError('error.spec', '.baton/baton.json names no agent_command — run `baton repo init --agent opencode` (or --agent claude-code, or --agent-command <cmd>); baton run --harness <harness> runs its command when the settings name none');
-  // R-BTN-131 (B-167): the course's choice of model is the repository's own — the
-  // words `agent_command` carries, run exactly as written. Baton delivers no advice and core
-  // resolves no route; a repository that picks its model at run time writes a leg override
-  // (R-BTN-131) that reads its own configuration or the instance views (R-BTN-99).
+  // R-BTN-131 (B-429): `agent_command` names the harness and its arguments, run exactly as
+  // written; a leg's model is its course's inference need, which the runner's executor resolves
+  // (R-BTN-107). A `--model` here is a fallback, used only under an executor that resolves no
+  // needs, as `builtin`. Baton resolves no route.
   const agentWords = splitWords(settingsCommand);
   const agentCommand = agentWords.join(' ');
   // B-326: the `dibber` a leg that files or marks a ticket runs — the host's BATON_DIBBER, else
