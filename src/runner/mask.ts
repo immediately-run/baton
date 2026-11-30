@@ -108,12 +108,16 @@ const maskLiterals = (text: string, literals: readonly string[]): string => {
 export function maskLegOutput(text: string, secrets: readonly string[]): string {
   // B-311: key blocks first, on the raw text — a literal masked inside a banner must not hide
   // the block from its own pattern — then the literals, then class 5.
-  return maskLiterals(maskKeys(text), secrets).replace(new RegExp(BEARER_TOKEN.source, 'g'), '***');
+  return maskLiteralsAndBearers(maskKeys(text), secrets);
 }
+
+const maskLiteralsAndBearers = (text: string, secrets: readonly string[]): string =>
+  maskLiterals(text, secrets).replace(new RegExp(BEARER_TOKEN.source, 'g'), '***');
 
 /** Match against the whole stderr frame, then remove only the framing that survived masking. */
 export function maskStderrLine(line: string, frame: '\n' | '\r\n' | undefined, secrets: readonly string[]): string {
-  const masked = maskLegOutput(line + (frame ?? ''), secrets);
+  // To the key-block masker, the delimiter is not a second line of key material.
+  const masked = maskLiteralsAndBearers(maskKeys(line) + (frame ?? ''), secrets);
   if (frame === undefined || !masked.endsWith('\n')) return masked;
   return frame === '\r\n' && masked.endsWith('\r\n') ? masked.slice(0, -2) : masked.slice(0, -1);
 }
