@@ -207,14 +207,20 @@ describe('S-BTN-313 refresh course versions and request a restart', () => {
     const fallback = join(dir, 'fallback');
     git(dir, ['clone', '-q', source, fallback]);
     expect(servedCourses(fallback)).toEqual([{ course: 'relay', version: 1 }]);
+    expect(refreshHome(home, log)).toBe(true);
+    expect(servedCourses(home)).toEqual([{ course: 'relay', version: 1 }]);
 
     writeFileSync(join(source, settings), '{"skills_version":2}');
     git(source, ['rm', interimPath]);
     commit(source);
     expect(refreshHome(inline, log)).toBe(true);
     expect(refreshHome(fallback, log)).toBe(true);
+    expect(refreshHome(home, log)).toBe(true);
     expect(courseReader(inline, 'docs')()).toEqual([]);
     expect(() => courseReader(fallback, 'docs')()).toThrow(expect.objectContaining({ code: 'ENOBUFS' }));
+    // This checkout saw both declarations. The inline one alone proves explicit mode.
+    expect(existsSync(join(home, '.git/baton-explicit-courses'))).toBe(false);
+    expect(courseReader(home, 'docs')()).toEqual([]);
   });
 
   it('validates a recent interim-versioned declaration before reading older oversized primary settings', () => {

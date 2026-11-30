@@ -417,14 +417,10 @@ function hadExplicitCourses(home: string, repository: string): boolean {
   const checkedPairs = new Set<string>();
   for (const batch of settingsBatches(resolveBlobs(revisions, COURSE_SETTINGS))) {
     const pending: { tip: string; oid: string; config: Record<string, unknown> }[] = [];
-    let inlineValid = false;
     for (const { blob, index, config } of batch) {
       if (blob === null || config === null) continue;
       const result = results.get(blob.oid) ?? validExplicit(config, () => { throw needsInterim; });
-      if (result === true) {
-        inlineValid = true;
-        break;
-      }
+      if (result === true) return true;
       results.set(blob.oid, result);
       if (result === needsInterim) pending.push({ tip: revisions[index], oid: blob.oid, config });
     }
@@ -440,7 +436,6 @@ function hadExplicitCourses(home: string, repository: string): boolean {
         checkedPairs.add(pair);
       }
     }
-    if (inlineValid) return true;
   }
   return false;
 }
