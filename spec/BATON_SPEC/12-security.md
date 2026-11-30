@@ -330,7 +330,8 @@ told about everything else and verifies none of it:
 - how a leg is kept apart and what confines its credentials (R-BTN-107): what a leg ran and
   could reach, a review leg and a trusted leg's override included;
 - where runners and their credentials live, and how their CLI is installed; whether a grant that
-  names a trusted leg's capability belongs to a runner whose host holds that leg's credential;
+  names a trusted leg's capability belongs to a runner that can perform the action under R-BTN-182,
+  and whether its deployment gate admits only that runner and enforces the allowed push shapes;
 - custody of a human-only key, of a break-glass line and of the human identity's forge
   credential: an agent session that can use one is, to Baton and to the forge, the human;
 - custody of the dashboard's sign-in — the Cloudflare Access configuration, a browser holding a
@@ -549,7 +550,7 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
   - **No runner role and no domain.** Every grant is a runner's. Which runner may take a trusted
     leg is rule `trusted`'s (R-BTN-182, [proposed](../proposals/security.md)), by the
     capability the leg requires; the `approvers.members` approver names it only on the grants of
-    runners whose host holds that leg's credential, which Baton cannot check (§12.8). Baton
+    runners that can perform that leg's action under R-BTN-182, which Baton cannot check (§12.8). Baton
     labels no grant with a domain and compares no two runs by where they ran: review is
     independent because each review is its own `reads_only` run of the exact head (R-BTN-183).
   - **Nothing requires a leg to write the default branch or a tag.** Claims, status and course
@@ -622,10 +623,21 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
 - **R-BTN-192 (the fact reader).** `status: partly B-146 B-311` Where the policy admits no `sync` writer for `std:arrival@1`,
   a fact leg's arrival comes from the fact reader: a trusted runner whose `service:` key the
   policy names. [Proposed](../proposals/security.md) (B-140).
-- **R-BTN-182 (trusted runners).** `status: specified B-140 B-189` A runner whose grant names the capability a trusted leg
-  requires exactly (rule `trusted`), for the legs a course marks `trusted: true`; its host holds the leg's
-  credential, which, where the deployment keeps §12.8's duty, no leg's environment holds. What a trusted runner claims, runs and re-checks before it acts is
-  [proposed](../proposals/security.md) (B-140).
+- **R-BTN-182 (trusted runners).** `status: specified B-140 B-189 B-266` A trusted runner's grant
+  names the capability a leg marked `trusted: true` requires exactly (rule `trusted`). The only
+  non-human credential able to perform that leg's action is held by the runner's host or by a
+  deployment gate that serves only that runner. Both are inside the same trust boundary. No leg's
+  environment holds the credential. What a trusted runner claims, runs and re-checks before it acts
+  is [proposed](../proposals/security.md) (B-140).
+  - **Gate-backed Git writes.** The runner's host environment or startup flags may provide a push
+    URL per registered repository, including local endpoints. The CLI never takes this URL from
+    repository content, a ticket or a leg. With a URL configured, the trusted runner holds no forge
+    credential and sends none to the gate. Reads may use a separate URL.
+  - All trusted Git writes to that repository use the configured URL: the merge, a proposal branch
+    and its merge, a foreign-commit reset, a branch deletion, and a done ticket's archive change.
+    The CLI performs the same checks before pushing and uses the same ref updates, including the
+    base-pinned compare-and-swap in R-BTN-183. A remote refusal fails the leg with the remote's
+    message; the CLI neither retries with a different push shape nor falls back to another remote.
 - **R-BTN-183 (review input and what the merge runner merges).** `status: partly B-140 B-189` A domain that runs the
   branch's code is one of its writers. Baton records what the deployment declares; the
   deployment makes it true. The writer attestations and what the merge runner requires at a
