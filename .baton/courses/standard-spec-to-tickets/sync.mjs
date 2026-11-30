@@ -58,7 +58,7 @@ function gateOfBranch(commits, counted, base, preparations = unchangedPreparatio
   const last = [...counted].reverse().find((m) => {
     let tested = m.tested;
     for (let i = 0; i < markers.size && markers.has(tested); i++) tested = markers.get(tested);
-    return tested === content.sha;
+    return tested === content.sha && (base === void 0 || m.base === base);
   });
   const result = last ?? preparations.get(content.sha);
   return result && (base === void 0 || result.base === base) ? result.tests : "open";
@@ -103,15 +103,14 @@ var CREATE_PR_COURSE = {
   legs: {
     implement: { from: ["filed"], to: ["pr-open", "delivered"], max_duration: CREATE_PR_ASK_DEADLINE_S, requires: { capabilities: ["inference:codegen-implement"] }, label: "Implement it and open the PR, or find it delivered" },
     "run-tests": { from: ["pr-open", "fixed", "reviewed", "adjudicated"], to: ["pr-open", "fixed", "reviewed", "adjudicated", "merged"], max_runs: 30, autonomous: true, label: "Run the deterministic tests" },
-    // B-110: review also leaves `reviewed` — the owner's `round` answer grants exactly one more
-    // round on the same head (the answer itself carries the run, §6.8; the round's verdict is
-    // its marker, and a round still asking for changes comes straight back to the owner).
+    // B-419: review can leave `reviewed` when no fix is needed. A granted round with open
+    // findings goes through fix and the gate first; the answer itself grants its one review.
     // B-30's `no_chain_from: [implement, fix]` was lifted on 2026-11-25 (the owner: it does not
     // make sense now that legs are sandboxed and isolated); a deployment with one runner could
     // review nothing. The review instructions still ask for a different model when one is offered.
     review: { from: ["pr-open", "fixed", "reviewed"], to: "reviewed", max_runs: DEFAULT_CREATE_PR_REVIEW_ROUNDS, autonomous: true, requires: { capabilities: ["inference:review"] }, passes: { count: 2, on: "first-run" }, label: "Review round" },
     fix: { from: ["reviewed", "pr-open", "fixed", "adjudicated"], to: ["fixed", "merged"], max_runs: 30, max_duration: CREATE_PR_ASK_DEADLINE_S, requires: { capabilities: ["inference:codegen-implement"] }, label: "Fix or answer the findings" },
-    adjudicate: { from: ["reviewed"], to: "adjudicated", autonomous: true, label: "The owner answers the third round" },
+    adjudicate: { from: ["reviewed", "fixed"], to: "adjudicated", autonomous: true, label: "The owner answers the last round" },
     merge: { from: ["reviewed", "adjudicated"], to: "merged", autonomous: true, requires: { capabilities: ["inference:codegen-implement"] }, label: "Merge and close the ticket" },
     // B-257: the person's confirmation — no runner is offered it (R-BTN-116); its options are
     // its outcomes, `confirmed` and `filed`.
@@ -209,11 +208,11 @@ function commitEvents(f, counted, answers, preparations) {
   }
   return events;
 }
-function timelineOf(f, legs = CREATE_PR_LEGS, gate = false, commits = [], answers = []) {
+function timelineOf(f, legs = CREATE_PR_LEGS, input) {
   const path = [{ leg: legs.open, reached: legs.opened }];
   const pushes = f.pushes?.length ? f.pushes : [f.pushedAt];
   const verdicts = verdictsOf(f);
-  if (!gate) {
+  if (!input) {
     verdicts.forEach((v, i) => {
       if (path.at(-1).reached !== "reviewed") path.push({ leg: "review", reached: "reviewed" });
       const until = verdicts[i + 1]?.submittedAt ?? Number.POSITIVE_INFINITY;
@@ -223,8 +222,9 @@ function timelineOf(f, legs = CREATE_PR_LEGS, gate = false, commits = [], answer
   }
   const events = [
     ...verdicts.map((v) => ({ t: v.submittedAt, kind: "verdict" })),
-    ...answers.map((a) => ({ t: a.at, kind: "answer", a })),
-    ...commits
+    ...input.roundAnswers.map((a) => ({ t: a.at, kind: "answer", a })),
+    ...input.reviewFixes.map((t) => ({ t, kind: "fixed" })),
+    ...input.commits
   ].sort((a, b) => a.t - b.t);
   let granted = false;
   let red = false;
@@ -232,15 +232,17 @@ function timelineOf(f, legs = CREATE_PR_LEGS, gate = false, commits = [], answer
   for (const ev of events) {
     const rest2 = path.at(-1).reached;
     if (ev.kind === "answer") {
-      if (rest2 !== "reviewed" || path.filter((s) => s.leg === "review").length !== ev.a.rounds) continue;
+      if (rest2 !== "reviewed" && rest2 !== "fixed" || path.filter((s) => s.leg === "review").length !== ev.a.rounds) continue;
       if (ev.a.answer === "round") granted = true;
       else path.push({ leg: "adjudicate", reached: "adjudicated" });
     } else if (ev.kind === "verdict") {
       if (rest2 === "adjudicated") continue;
-      if (rest2 !== "reviewed" || granted) path.push({ leg: "review", reached: "reviewed" });
+      path.push({ leg: "review", reached: "reviewed" });
       granted = false;
       red = false;
       run = false;
+    } else if (ev.kind === "fixed") {
+      if (granted && rest2 === "reviewed" && !red) path.push({ leg: legs.back, reached: legs.backTo });
     } else if (ev.kind === "push") {
       if (run) continue;
       if (rest2 === "reviewed" || rest2 === "adjudicated" || (rest2 === legs.backTo || rest2 === legs.opened) && red) {
@@ -248,7 +250,7 @@ function timelineOf(f, legs = CREATE_PR_LEGS, gate = false, commits = [], answer
         red = false;
         run = true;
       }
-    } else if (rest2 === legs.opened || rest2 === legs.backTo || rest2 === "reviewed" || rest2 === "adjudicated") {
+    } else if (ev.kind === "tests") {
       red = ev.m.tests === "red";
       run = false;
       path.push({ leg: "run-tests", reached: rest2 });
@@ -292,7 +294,7 @@ function adjudicationOf(fact) {
   const m = marks.length ? markerOf2(marks.at(-1), ADJUDICATED) : null;
   return m ? m[1] === "merge" ? "merge" : "owner" : null;
 }
-var NO_GATE = { gate: "green", commits: [], answers: /* @__PURE__ */ new Map(), roundAnswers: [], url: null, unreachable: [] };
+var NO_GATE = { gate: "green", commits: [], answers: /* @__PURE__ */ new Map(), roundAnswers: [], reviewFixes: [], url: null, unreachable: [] };
 var ordinal = (n) => {
   const tens = n % 100;
   const suffix2 = tens >= 11 && tens <= 13 ? "th" : { 1: "st", 2: "nd", 3: "rd" }[n % 10] ?? "th";
@@ -316,23 +318,32 @@ var unreachableDecision = (prs, url) => ({
   options: [{ id: "skip" }]
 });
 function placeOf(fact, graph, bounds = boundsOf(graph), pending = false, input = NO_GATE) {
-  const path = timelineOf(fact, bounds.legs, bounds.gate, input.commits, input.roundAnswers);
-  const last = path.at(-1).reached;
-  const rounds = path.filter((s) => s.leg === "review").length;
+  const { position } = input;
+  const walked = timelineOf(fact, bounds.legs, bounds.gate ? input : void 0);
+  const rounds = bounds.gate ? fact.reviews.length : walked.filter((s) => s.leg === "review").length;
+  const path = position ? [...position.path] : walked;
+  const last = position?.station ?? path.at(-1).reached;
   const spent = rounds >= bounds.rounds;
   const answer = bounds.gate ? input.answers.get(`review-rounds-${rounds}`) : void 0;
-  const adjudication = !bounds.adjudicates || last !== "reviewed" && last !== "adjudicated" ? null : bounds.gate ? spent && (answer === "merge" || answer === "owner" || answer === "round") ? answer : null : adjudicationOf(fact);
+  const adjudication = !bounds.adjudicates || last !== "reviewed" && last !== "adjudicated" && !(bounds.gate && last === "fixed" && input.gate === "green") ? null : bounds.gate ? spent && (answer === "merge" || answer === "owner" || answer === "round") ? answer : null : adjudicationOf(fact);
+  const verdict = verdictsOf(fact).at(-1);
+  const question = () => ({ ...at(last, path, [{ leg: "adjudicate", state: "waiting", waiting_on: "owner" }]), decisions: [roundsDecision(rounds, input.url ?? fact.url ?? null)] });
   if (fact.state === "merged") {
-    if (last === "reviewed" && adjudication && adjudication !== "round") path.push({ leg: "adjudicate", reached: "adjudicated" });
+    if ((last === "reviewed" || last === "fixed") && adjudication && adjudication !== "round") path.push({ leg: "adjudicate", reached: "adjudicated" });
     const end = path.at(-1).reached;
     if (end !== "reviewed" && end !== "adjudicated") path.push({ leg: "review", reached: "reviewed" });
     return at("merged", [...path, { leg: "merge", reached: "merged" }], []);
   }
   if (adjudication === "round") {
-    return at("reviewed", path, [{ leg: "review", state: "ready", waiting_on: null }]);
+    const leg = last === "reviewed" && verdict && verdictOf(verdict) === "changes" ? bounds.back : "review";
+    const wait2 = leg === "review" && !checksDone(fact) ? "ci" : null;
+    return at(last, path, [{ leg, state: wait2 ? "waiting" : "ready", waiting_on: wait2 }]);
   }
-  if (last === "reviewed" && adjudication) path.push({ leg: "adjudicate", reached: "adjudicated" });
-  const approved = last === "reviewed" && verdictOf(verdictsOf(fact).at(-1)) === "approve";
+  if (position && last !== "adjudicated" && adjudication) {
+    return at(last, path, [{ leg: "adjudicate", state: adjudication === "merge" ? "ready" : "waiting", waiting_on: adjudication === "merge" ? null : "owner" }]);
+  }
+  if ((last === "reviewed" || last === "fixed") && adjudication) path.push({ leg: "adjudicate", reached: "adjudicated" });
+  const approved = last === "reviewed" && verdict && verdictOf(verdict) === "approve";
   if (bounds.gate && (adjudication === "merge" || adjudication === null && approved)) {
     const rest2 = adjudication ? "adjudicated" : "reviewed";
     if (input.gate === "open") return at(rest2, path, [{ leg: "run-tests", state: "ready", waiting_on: null }]);
@@ -352,14 +363,15 @@ function placeOf(fact, graph, bounds = boundsOf(graph), pending = false, input =
       if (input.gate === "open") return at(last, path, [{ leg: "run-tests", state: "ready", waiting_on: null }]);
       if (input.gate === "red") return at(last, path, [{ leg: bounds.back, state: "ready", waiting_on: null }]);
       if (input.gate === "ci") return at(last, path, [{ leg: "review", state: "waiting", waiting_on: "ci" }]);
+      if (last === "fixed" && spent && bounds.adjudicates) return question();
     }
     return at(last, path, [{ leg: "review", state: wait ? "waiting" : "ready", waiting_on: wait }]);
   }
-  if (verdictOf(verdictsOf(fact).at(-1)) === "approve") return at("reviewed", path, [{ leg: "merge", state: "ready", waiting_on: null }]);
+  if (approved) return at("reviewed", path, [{ leg: "merge", state: "ready", waiting_on: null }]);
   if (spent) {
     if (!bounds.adjudicates) return at("reviewed", path, [{ leg: "merge", state: "waiting", waiting_on: "owner" }]);
     if (!bounds.gate) return at("reviewed", path, [{ leg: "adjudicate", state: "ready", waiting_on: null }]);
-    return { ...at("reviewed", path, [{ leg: "adjudicate", state: "waiting", waiting_on: "owner" }]), decisions: [roundsDecision(rounds, input.url ?? fact.url ?? null)] };
+    return question();
   }
   if (pending) return at("reviewed", path, [{ leg: bounds.back, state: "waiting", waiting_on: "owner" }]);
   return at("reviewed", path, [{ leg: bounds.back, state: "ready", waiting_on: null }]);
@@ -476,7 +488,8 @@ function stationsPr(ctx) {
       continue;
     }
     const counted = new Map(mine.map((f) => [f, f.commits ? verifiedMarkers(f.commits, t.id, record) : []]));
-    const fixed = new Set(record.filter((r) => r.ticket === t.id && r.leg === "fix" && r.reached === "fixed").map((r) => r.evidence));
+    const fixes = record.filter((r) => r.ticket === t.id && r.leg === "fix" && r.reached === "fixed");
+    const fixed = new Set(fixes.map((r) => r.evidence));
     const preparations = new Map(mine.map((f) => [f, unchangedPreparations(f.commits ?? [], counted.get(f), fixed)]));
     const mineAnswers = (ctx.baton?.answers ?? []).filter((a) => a.ticket === t.id);
     const answers = new Map(mineAnswers.map((a) => [a.decision, a.answer]));
@@ -495,14 +508,26 @@ function stationsPr(ctx) {
     const gate = answers.get(UNREACHABLE) === "skip" ? "green" : unreachable.length ? "unreachable" : homeGate === "red" || ci === "red" ? "red" : homeGate === "open" ? "open" : ci === "running" ? "ci" : "green";
     const withChanges = open.filter((f) => f.reviews.some((r) => verdictOf(r) === "changes"));
     const url = (withChanges.at(-1) ?? open[0] ?? mine[0]).url ?? null;
-    stations[t.id] = placeOf(together(mine), graph, bounds, false, {
+    const fact = together(mine);
+    const refs = new Set(record.filter((r) => r.ticket === t.id && r.leg === "review").map((r) => r.evidence));
+    const reviews = verdictsOf(fact).filter((v) => v.url != null && refs.delete(v.url));
+    const recorded = ctx.baton?.outside?.positions[t.id];
+    const position = graph.legs?.reconcile && recorded?.path && ["pr-open", "reviewed", "fixed", "adjudicated"].includes(recorded.station) ? { station: recorded.station, path: recorded.path } : void 0;
+    const placed = placeOf({ ...fact, reviews }, graph, bounds, false, {
       gate,
       commits,
       answers,
       roundAnswers,
       url,
-      unreachable
+      unreachable,
+      reviewFixes: fixes.flatMap((f) => f.from === "reviewed" && f.finished_at != null ? [f.finished_at] : []),
+      position
     });
+    const queued = position && recorded?.next_leg;
+    if (queued && placed.station === position.station && placed.next_leg && placed.next_leg !== queued && (position.station === "fixed" || queued === "adjudicate" || placed.next_leg === "adjudicate")) {
+      placed.next.push({ leg: queued, state: "waiting", waiting_on: "exhausted" });
+    }
+    stations[t.id] = placed;
     for (const m of [...counted.values()].flat()) markers.push({ ticket: t.id, leg: "run-tests", ref: m.sha, claim_nonce: m.claim });
   }
   for (const [id, loops] of prefixes) stations[id] = { ...stations[id], path: [...loops, ...stations[id].path] };

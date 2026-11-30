@@ -21,7 +21,7 @@ import { RECOMMENDED_CLIENT } from '../../src/core/http';
 import { initMain, parseSyncArgs, syncMain } from '../../src/defaults/cli';
 import { serve } from '../../src/local/server';
 import { githubFake } from '../githubFake';
-import { INFERS, claimItem, endClaim, keyCall, makeApiKey, ORIGIN, register, rows, setAdminKeys, setClock } from '../helpers';
+import { INFERS, claimItem, endClaim, keyCall, makeApiKey, ORIGIN, register, rows, seedClaim, seedClaimLeg, setAdminKeys, setClock } from '../helpers';
 import { current } from '../hosts/local';
 import { makeKey } from '../lib/sshKeys';
 
@@ -77,7 +77,7 @@ const detail = (comments: unknown[] = []) => ({
   [`/repos/acme/monorepo/pulls/7/reviews`]: [],
   [`/repos/acme/monorepo/issues/7/comments`]: comments,
 });
-const verdict = (login: string, at = '2026-11-12T12:30:00Z') => ({ user: { login }, author_association: 'CONTRIBUTOR', body: '<!-- baton:verdict approve -->\nbaton: home:LIN-1 review', created_at: at });
+const verdict = (login: string, at = '2026-11-12T12:30:00Z') => ({ user: { login }, author_association: 'CONTRIBUTOR', body: '<!-- baton:verdict approve -->\nbaton: home:LIN-1 review', created_at: at, html_url: 'https://github.com/acme/monorepo/pull/7#issuecomment-1' });
 const permission = (login: string, p: string, id: number) => ({ [`/repos/acme/monorepo/collaborators/${login}/permission`]: { permission: p, user: { id } } });
 
 /** A recorded GitHub for the code repository, and the requests the adapter made. */
@@ -174,8 +174,15 @@ describe('S-BTN-214 a plain-git home on a GitHub code repository', () => {
     expect(await sync()).toBe(0);
     expect(await nextOf('LIN-1')).toEqual([{ leg: 'review', state: 'ready', waiting_on: null }]);
 
-    // A verdict by someone who can push to the code repository (R-BTN-139) reviews the change.
-    github = { ...github, ...detail([verdict('baton')]), ...permission('baton', 'write', 99) };
+    // The review Baton recorded has a verdict by someone who can push (R-BTN-139).
+    const comment = verdict('baton');
+    const at = Date.parse(comment.created_at);
+    const runner = await register('vm-a');
+    const claimId = await seedClaim({ ticket_id: 'home:LIN-1', runner_id: runner.id, request_id: 'review', nonce: 'review', snapshot_sha: '',
+      claimed_at: at - 1, status: 'released', ended_at: at, end_reason: 'released:requested' });
+    await seedClaimLeg({ claim_id: claimId, seq: 1, leg: 'review', from_station: 'pr-open', to_station: 'reviewed', started_at: at - 1,
+      started_observation: 0, finished_at: at, evidence: comment.html_url });
+    github = { ...github, ...detail([comment]), ...permission('baton', 'write', 99) };
     expect(await sync()).toBe(0);
     expect(await stationOf('LIN-1')).toMatchObject({ station: 'reviewed', next_leg: 'merge' });
     // The PR merges on GitHub: the change is merged and the ticket ends.

@@ -204,7 +204,7 @@ it('waits at recorded fixed when the gate passed but the review budget is spent 
       { sha: sha(3), at: 40, parent: sha(2), empty: true, message: `tests\n\nBaton-Tests: green\nBaton-Tested: ${sha(2)}\nBaton-Claim: ${nonce}` },
     ] })];
   const sync = async () => {
-    const baton = await withCore((core) => ({ ...core.claims.syncRecord('docs'), outside: outsideWorkRecord(core, 'docs', null) }));
+    const baton = await withCore((core) => ({ ...core.claims.syncRecord('docs'), outside: { ...outsideWorkRecord(core, 'docs', null), sha: null } }));
     const placed = stationsPr({ tickets: [{ id: 'B-166', repos: [], depends_on: [], blocked_by: [] } as unknown as SourceTicket],
       branchPatterns: ['work/{ticket}'], facts, closed: new Set(), repository: 'org/repo', graph, baton }).stations['B-166'];
     expect(await git.place('B-166', placed).refresh()).toMatchObject({ status: 200 });
