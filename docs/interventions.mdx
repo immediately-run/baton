@@ -1291,3 +1291,19 @@ Entry shape: **When** · **Host** · **Tickets** · **Why it was needed** · **R
 - **Resolution:** none yet; reported to the owner.
 - **Autonomous handling:** a head pushed after the rounds are spent must get a review or ask the owner.
   Proposed for B-419.
+
+## 2026-11-30 11:25 — `main` merged into B-364, B-359's findings resolved by the supervisor, and `main`'s spec check broken by a ticket
+
+- **Host:** bering
+- **Tickets:** B-364 (PR #486), B-359 (PR #471), B-430 (filed in PR #496)
+- **Why it was needed:** B-364's head predated #482, which the owner had merged and asked to have
+  carried in. B-359's last review left three findings and no round was left to fix them in.
+  `check:spec` failed on `main` after #496: B-430, which the supervisor filed there, cites R-BTN-78,
+  a retired rule. #496 merged with its `test` check failing, and every later pull request failed the
+  same check.
+- **Resolution:** at the owner's word, `main` merged into B-364 (`b272fdfd`), and B-359's findings
+  fixed with `main` merged in (`e8d21201`). The suite without Quint passed but for one migration test,
+  which read past its own migration; it is fixed and passes. The owner accepted that a push moves
+  B-359 to `fixed`, where it may loop as B-8 does. The citation's fix is #499.
+- **Autonomous handling:** filing a ticket should run `check:spec` on it first (offered, no ticket
+  yet); B-419 for a head pushed after the rounds are spent.

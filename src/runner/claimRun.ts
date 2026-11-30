@@ -11,7 +11,7 @@ import type { ScopeAction } from '../core/scope';
 import { BatonRefusal, batonUnreachable } from './api';
 import { outsideScope, pushesBetween, readRefState, type RefState } from './audit';
 import { CourseSourceUnavailable } from '../defaults/cli';
-import { sourceContext, advanceHome, claimScratch, courseOf, dropCourse, ensureSha, extractTicketSource, loadCourse, prepareClone, readHead, type CourseLoad } from './home';
+import { sourceContext, advanceHome, claimScratch, courseOf, dropCourse, ensureSha, extractTicketSource, isInferenceNeed, loadCourse, prepareClone, readHead, type CourseLoad } from './home';
 import { LEG_PROCESS, type ExecOptions, type Executor, type Handle, type Running, type SessionKind } from './executor';
 import { HOST_PLACEMENT_END, isPlacementFailure } from './placement';
 import { LegChannel, channelPath, type ChannelAnswer, type ChannelRequest } from './channel';
@@ -349,7 +349,7 @@ export class ClaimRun {
   }
 
   /** Start a session of `kind` on the executor the host chose. */
-  private async startSession(kind: SessionKind, o: { session_id: string; run_id?: string; ticket?: string; leg?: string; snapshot_sha?: string; paths: string[]; env: Record<string, string>; channel?: string | null; autonomous?: boolean; reads_only?: boolean }): Promise<Handle> {
+  private async startSession(kind: SessionKind, o: { session_id: string; run_id?: string; ticket?: string; leg?: string; snapshot_sha?: string; paths: string[]; env: Record<string, string>; channel?: string | null; autonomous?: boolean; needs?: string[]; reads_only?: boolean }): Promise<Handle> {
     const run = kind === 'leg' ? o.run_id : undefined;
     try {
       const handle = await this.executor.start({
@@ -1352,6 +1352,7 @@ export class ClaimRun {
         // R-BTN-107: the brief carries the leg's autonomy as a hint — the raise check below is
         // what enforces it, whatever the executor does with the hint.
         autonomous: course.graph?.legs.get(leg)?.autonomous === true,
+        needs: (course.graph?.legs.get(leg)?.requires ?? []).filter(isInferenceNeed),
         ...(ctx.reads_only === true ? { reads_only: true } : {}),
       });
     } catch (e) {

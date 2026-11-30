@@ -24,10 +24,8 @@ import { replayMain } from '../../src/runner/replay';
 import { closeTicket, exec } from '../../src/defaults/ticket-state';
 import { TICKET_OUTPUT_WITNESS } from '../../src/defaults/output-evidence';
 import { githubFake } from '../githubFake';
-import {
-  call, ORIGIN, TOKENS, advance, claimItem, cutover, endClaim, makeApiKey, register, rows, setAdminKeys, setClock,
-  syncToken, replaceClaimSnapshot, replaceRecordedInputDigest,
-} from '../helpers';
+import { INFERS, call, ORIGIN, TOKENS, advance, claimItem, cutover, endClaim, makeApiKey, register, rows, setAdminKeys, setClock,
+  syncToken, replaceClaimSnapshot, replaceRecordedInputDigest, } from '../helpers';
 
 // Replay uses real git checkouts and starts leg processes, even under a loaded CI run.
 vi.setConfig({ testTimeout: 30_000 });
@@ -208,7 +206,7 @@ describe('S-BTN-48 replay: a recorded run re-run without a claim', () => {
     writeFileSync(join(dir, 'course.json'), JSON.stringify(graph('implement')));
     const pinned = repo.commit('original leg');
     await repo.sync();
-    const { secret } = await register('vm-a', { courses: [{ repository: 'docs', course: 'create-pr', version: 1 }] });
+    const { secret } = await register('vm-a', { ...INFERS, courses: [{ repository: 'docs', course: 'create-pr', version: 1 }] });
     const offered = await claimItem('vm-a', secret, { ticket_id: 'docs:T-1' });
     expect(offered.status).toBe(200);
     config.courses[0].version = 2;
@@ -248,7 +246,7 @@ describe('S-BTN-48 replay: a recorded run re-run without a claim', () => {
     writeFileSync(join(repo.dir, 'tickets', 'one.mdx'), '---\nid: T-1\ntitle: One\ntier: routine\n---\n## implement\nThe plan.\n');
     repo.commit('output contract');
     await repo.sync();
-    const { secret } = await register('vm-a', { courses: [{ repository: 'docs', course: 'create-pr', version: 1 }] });
+    const { secret } = await register('vm-a', { ...INFERS, courses: [{ repository: 'docs', course: 'create-pr', version: 1 }] });
     const offer = await claimItem('vm-a', secret, { ticket_id: 'docs:T-1' });
     expect(offer.status).toBe(200);
     const offered = offer.json;
@@ -504,7 +502,7 @@ export function handoff() { return null; }
     writeFileSync(join(repo.dir, 'plan.txt'), 'the plan as the run read it\n');
     const planSha = repo.commit('the plan');
     const uri = `git:immediately-run/docs@${planSha}:plan.txt`;
-    const { secret } = await register('vm-a', { courses: [{ repository: 'docs', course: 'create-pr', version: 3 }] });
+    const { secret } = await register('vm-a', { ...INFERS, courses: [{ repository: 'docs', course: 'create-pr', version: 3 }] });
     const claim = await claimItem('vm-a', secret, { ticket_id: 'docs:T-1' });
     const started = await advance('vm-a', secret, claim.json.claim_id, {
       leg: 'implement',

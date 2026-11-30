@@ -13,7 +13,7 @@ description: "The course chooses a leg's inference need (inference:codegen-imple
 topics:
   - baton
 owns: {}
-prs: []
+prs: [https://github.com/immediately-run/baton/pull/501]
 depends_on: []
 ---
 
@@ -37,7 +37,7 @@ The vocabulary and Fieldhouse's spec agree: a leg requires a *need* for a model 
 
 1. **The type.** `create-pr`'s course file declares `"capability_types": {"inference": {"description": "a class of model a leg's agent needs; the runner's executor resolves it to a model", "values": "^[a-z][a-z0-9-]{0,31}$", "from": "executor"}}`. Because the type comes `from: executor`, a runner counts a need only when its heartbeat's `executor.provides` names it (R-BTN-121), never from its own declaration or its grant.
 2. **The needs.** In `src/defaults/course-pr.ts`'s shipped course, `implement`, `fix` and `merge` require `inference:codegen-implement`, and `review` requires `inference:review`. `run-tests`, `adjudicate`, `confirm` and `archive` run no agent and require none. Other standard courses keep requiring nothing until a ticket of their own.
-3. **The brief carries the needs.** `start({brief})` gains `needs`: the `inference:*` capabilities the leg requires, after role expansion (R-BTN-107). The executor resolves them; Baton resolves no route (R-FH-61).
+3. **The brief carries the needs and the ordinal.** `start({brief})` gains `needs`: the `inference:*` capabilities the leg requires, after role expansion. It also gains `ordinal`: 0, or the session's number when a leg starts several sessions for the same needs, as B-432's two round-one reviewers do (R-BTN-107). The host resolves a need to one model or an ordered list, and the ordinal picks the entry (FIELDHOUSE_SPEC R-FH-14). The executor resolves them; Baton resolves no route (R-FH-61).
 4. **The agent command names the harness.** Amend R-BTN-131: the course chooses a leg's inference needs, and a runner's executor resolves them to a model. `agent_command` names the harness and its arguments. A `--model` in it is a fallback, used only by an executor that resolves no needs. Correct the B-167 comment in `stub-runtime.ts` to match. Record the reversal in BATON_SPEC's Decisions section, citing this brief.
 5. **This home switches last, in its own PR.** Change `.baton/courses/create-pr/course.json` to require the needs, and take `--model` out of `.baton/baton.json`'s `agent_command`. Do this only after a runner serving `baton` has an executor that provides `inference:codegen-implement` and `inference:review` (FLDH-70), and record its heartbeat's `executor.provides` in the PR. Before then no runner could claim `create-pr`'s agent legs, and the factory would stop.
 
@@ -52,7 +52,7 @@ The vocabulary and Fieldhouse's spec agree: a leg requires a *need* for a model 
 - Tests:
   - a `create-pr` course file whose legs require `inference:*` is accepted with the type declared and refused without it;
   - a runner whose `executor.provides` lacks `inference:review` is not offered `review`, while one that provides it is;
-  - the brief of an `implement` leg names `needs: ["inference:codegen-implement"]`;
+  - the brief of an `implement` leg names `needs: ["inference:codegen-implement"]` and `ordinal: 0`;
   - the shipped `create-pr` course file carries the type and the needs.
 - `baton repo init --check` reports the shipped course's change for a home that has not adopted it.
 - `npm test`, `npm run typecheck`, `npm run spec:index` and `npm run check:wiki` green; each behaviour change names its scenario.
@@ -70,3 +70,5 @@ The course file is landed by a human, and the needs name model classes only. Wha
 ## Status
 
 _filed 2026-11-30. The id is the next free number by the scan: this session has no key for `tickets next`._
+
+_2026-11-30: available, https://github.com/immediately-run/baton/pull/501._
