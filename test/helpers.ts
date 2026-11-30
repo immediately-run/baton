@@ -214,6 +214,10 @@ export function seedRetryPolicy(policy: { backoff_ms: number[]; max_failed: numb
   return rows('UPDATE repositories SET retry = ? WHERE id = ?', JSON.stringify(policy), repository);
 }
 
+export function seedExhaustedRetryDelay(seconds: number, repository = 'docs') {
+  return rows('UPDATE repositories SET exhausted_retry_s = ? WHERE id = ?', seconds, repository);
+}
+
 export function seedRunnerFaultPolicy(policy: { tickets: number; window_s: number }, repository = 'docs') {
   return rows('UPDATE repositories SET runner_faults = ? WHERE id = ?', JSON.stringify(policy), repository);
 }

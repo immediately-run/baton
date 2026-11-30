@@ -1,6 +1,6 @@
 // S-BTN-336: runner-key fault attribution, ticket retries, admission and fleet notices.
 import { it, expect } from 'vitest';
-import { advance, beat, claimItem, course, cutover, endClaim, Git, grantRunnerConcurrency, keyCall, ORIGIN, ownerCall, register, rows, seedRetryPolicy, seedRunnerFaultPolicy, setAdminKeys, setClock, syncToken, tick, withCore } from '../helpers';
+import { advance, beat, claimItem, course, cutover, endClaim, Git, grantRunnerConcurrency, keyCall, ORIGIN, ownerCall, register, rows, seedExhaustedRetryDelay, seedRetryPolicy, seedRunnerFaultPolicy, setAdminKeys, setClock, syncToken, tick, withCore } from '../helpers';
 import { MIGRATIONS } from '../../src/migrations';
 import { rewindRunnerFaultMigration, RUNNER_FAULT_TABLES } from '../lib/migrationRewind';
 import { makeKey } from '../lib/sshKeys';
@@ -118,9 +118,7 @@ it('S-BTN-336 deduplicates fleet and runner notices and doubles a repeated backo
 it('S-BTN-336 refunds an attributed failure of the timed retry without granting a second one', async () => {
   const git = await faultBoard(3);
   await seedRetryPolicy({ backoff_ms: [minute], max_failed: 1 });
-  const admin = await makeKey();
-  await setAdminKeys([admin]);
-  expect((await keyCall(admin, '/v1/owner/docs/settings', { exhausted_retry_s: 120 }, 'PUT')).status).toBe(200);
+  await seedExhaustedRetryDelay(120);
   const a = await runner('vm-a');
   const b = await runner('vm-b');
   await b.fail((await take(b, 0))[0]);
