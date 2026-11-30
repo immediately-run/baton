@@ -1,0 +1,54 @@
+---
+title: "B-425 — An unattended implement that meets an outside need hands it to a person instead of failing"
+id: B-425
+project: baton
+status: available
+updated: 2026-11-29
+repos:
+  - baton
+tags:
+  - roadmap-item
+order: 46
+description: "With can_interact: false, an implement that proposes a needs: entry and opens no PR fails error.contract-output and spends an attempt. Give create-pr a person hand-off from filed that carries the proposed entry to the owner."
+topics:
+  - baton
+owns: {}
+prs: []
+depends_on:
+  - B-363
+---
+
+**Brief:** the owner, 2026-11-29 (in a Claude Code session on bering), asked whether to split B-363 or keep it: "split". The proposal narrowed B-363 to what PR #482 does and filed its two open findings as follow-ups; this is the first. The second, Dibber's filing template, belongs in Dibber and was not filed there when this was written.
+
+**Spec:** [BATON_SPEC §6.1](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-1) ([R-BTN-120](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-1)), [BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8)), [R-BTN-195](../spec/BATON_SPEC/07-conditions.md#sec-7-1).
+
+**Depends on:** B-363 (`needs:` and its prerequisites, which the hand-off proposes).
+
+### What is wrong today
+
+With `can_interact: false`, an `implement` agent that proposes a need and opens no PR reaches forge verification with neither a PR nor delivery evidence, and fails `error.contract-output` (#482's review thread 4732831075). The ticket is offered again and spends another attempt. The course's person leg, `confirm`, starts at `delivered`, not `filed`.
+
+### What to build
+
+1. A person hand-off reachable from `filed` in `create-pr`: the `implement` stub, told the exact proposed entry, ends the run waiting on the owner, listed under Needs you with the entry and the agent's reason, and no attempt spent.
+2. Answers: the owner lands the `needs:` entry and the ticket blocks on it; or refuses, and the ticket returns to `implement` with the refusal in its instructions.
+3. The course and its pin change together; verified delivery (`delivered`, `confirm`) is unchanged and stays unreachable from this hand-off.
+
+### Exit criteria
+
+- [ ] A scenario with `can_interact: false`: proposed, waiting on the owner, declared and synced, then blocked; and refused, back to `implement`. Neither spends an attempt or opens a PR.
+- [ ] A run that proposes nothing and opens no PR fails as today.
+- [ ] R-BTN-195 amended if the hand-off needs it; `docs/standard-courses.mdx` says so; `npm test` and `npm run typecheck` green.
+
+### Trust
+
+The proposed entry and reason are text an agent wrote: shown to the owner, never applied. Only a `needs:` entry on the default branch, read by the sync, blocks a ticket, and only an owner marks a `person:` need met.
+
+### Invariants
+
+- No hand-off reaches `delivered` or `merged` (R-BTN-195).
+- Baton stores no more of the entry than B-363 allows (R-BTN-33).
+
+## Status
+
+_filed 2026-11-29. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._

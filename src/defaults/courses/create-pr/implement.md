@@ -56,6 +56,21 @@ when present). Work only in the home and the code repositories the ticket names.
 - Find the code you will touch by name: the helpers, the tests next to it, the repository's own
   checks (lint, typecheck, tests — whatever a contributor runs).
 
+### Declare an outside prerequisite instead of failing
+
+- If work cannot proceed until a release or a person's outside act, ask the owner to declare
+  `needs: [release:package@version]` or `needs: [person:plain text]` on the ticket. Use the
+  harness question tool where this leg permits `interact`, or the course's person leg if it
+  has one for this purpose. Give the exact entry and wait in the foreground for the owner;
+  do not produce a fake PR or verdict. A ticket dependency still belongs in `depends_on:`.
+- If the owner lands the declaration on the default branch, wait for the owner to confirm
+  that the ticket has synced. Then exit 0 with `need-declared kind:text` as the last line,
+  using the exact entry that landed (without YAML quotes). The stub verifies the new entry
+  on the default branch and suspends at `filed`, without a PR. Don't print that answer for a
+  promise to edit the ticket, an unmerged edit, or a leg that cannot raise `interact`.
+- If neither channel is available, leave the exact proposed entry and the reason in the
+  hand-off or final report. Do not claim to have declared or satisfied the need yourself.
+
 ### Ask the owner only when blocked
 
 - **When.** Ask only if the work cannot continue without a decision only the owner can make,

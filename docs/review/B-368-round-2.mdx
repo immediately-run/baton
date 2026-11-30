@@ -1,0 +1,13 @@
+---
+title: B-368 review round 2
+description: Findings and fixes for the release soak report's second review.
+---
+
+Reviewed head: `d88df7294ea682fb073a64eef7ffc631d862b39b`. [Forge review](https://github.com/immediately-run/baton/pull/487#pullrequestreview-6104710585). Verdict: **changes**.
+
+| Finding | Severity | Disposition |
+|---|---|---|
+| [Early alarms left an unknown capacity gap](https://github.com/immediately-run/baton/pull/487#discussion_r4733091348) | Blocking | Fixed: keep the pending sample deadline armed and verify coverage when the scheduler wakes early. |
+| [A fresh arrival erased stale evidence](https://github.com/immediately-run/baton/pull/487#discussion_r4733091351) | Blocking | Fixed: check observation intervals throughout the bucket, deduplicate, and test a normal arrival after a stale observation in the same bucket. |
+| [Held-post acceptance was omitted](https://github.com/immediately-run/baton/pull/487#discussion_r4733091353) | Blocking | Fixed: count explicit acceptance only in its repository; exercise both the signed acceptance and alarm paths. |
+| [Leading options hid command help](https://github.com/immediately-run/baton/pull/487#discussion_r4733091358) | Should-fix | Fixed: recognize leading connection and development options before matching both help forms, without resolving a home or requiring a key. |

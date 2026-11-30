@@ -3,13 +3,14 @@ id: B-363
 status: available
 topics: [baton]
 owns: {}
-prs: []
+prs:
+  - https://github.com/immediately-run/baton/pull/482
 title: "B-363 — A ticket waiting on something outside the repository is blocked, not offered: needs as prerequisites"
 depends_on: []
 order: 45
 tags: [roadmap-item]
 project: baton
-description: "The markdown source reads needs: (a package release, or a person's act an owner marks met) and posts each as an R-BTN-120 prerequisite, so a ticket that cannot move is not claimed; the implement leg asks for a need instead of failing; open tickets with a Needs line or [OP] get needs: in the PR."
+description: "The markdown source reads needs: (a package release, or a person's act an owner marks met) and posts each as an R-BTN-120 prerequisite, so a ticket that cannot move is not claimed; an implement leg that can interact asks for a need instead of failing; open tickets with a Needs line or [OP] get needs: in the PR."
 repos: [baton]
 ---
 
@@ -36,7 +37,7 @@ These are working on the wrong issue (criterion 1): a runner spends a claim on a
    - `person:<text>`, at most 128 characters, met only when an owner marks it met (`baton owner need met <repository> <ticket> <index>`).
    Another ticket stays a `depends_on` entry, as today. The sync posts each need as a prerequisite R-BTN-120 already knows how to block on, with the unmet ones' text as the block's reason.
 2. **A blocked ticket is not offered.** It is drawn `blocked` with its needs, like a dependency, and no runner claims it.
-3. **The filing legs write it.** `create-pr`'s implement leg instructions say: when a ticket cannot proceed because of something outside the repository, end the leg asking for the need to be declared (an `interact` or a person leg, as the course allows), rather than failing it. The ticket template in Dibber's skill names `needs:`.
+3. **The filing legs write it.** `create-pr`'s implement leg instructions say: when a ticket cannot proceed because of something outside the repository, end the leg asking for the need to be declared (an `interact`, where the leg may raise one), rather than failing it. *(Narrowed 2026-11-29: a run that cannot interact is [B-425](B-425.mdx)'s and fails as before until then; the ticket template in Dibber's skill is Dibber's work, not filed there yet.)*
 4. **Migrate the prose.** A one-off script, run in this ticket's PR, lists open tickets whose body has a **Needs:** line or `[OP]` in the title, so the PR can add `needs:` to each (the list goes in the PR, not into Baton).
 
 ### Exit criteria
@@ -58,3 +59,5 @@ These are working on the wrong issue (criterion 1): a runner spends a claim on a
 ## Status
 
 _filed 2026-11-27._
+
+_(2026-11-29: narrowed at the owner's word ("split") after #482's eighth review raised nothing new. Its two open findings move to B-425 and to Dibber, where the ticket is not filed yet; every other part stays. B-366 names B-425 too, so the 0.1 gate is no looser.)_

@@ -99,6 +99,10 @@ checked in the transaction that adds or first accepts a key (§12.1).
 | `runner_capabilities` | `(runner_id, capability)` | `declared`, `provided` | Declared capabilities, expanded, and the executor's (R-BTN-107, R-BTN-121) |
 | `runner_effective_caps` | `(runner_id, repository_id, capability)` | — | Each runner's capabilities as its grants admit them: per granted repository for an owner- or administrator-made key, under `''` for any other key; `runner:` names always. Derived from `runner_capabilities` and the grants by triggers; what candidate matching reads (§6.6, R-BTN-58, R-BTN-121) |
 | `runner_idle` | `runner_id` | `started_at`, `notified` | The runner's current idle episode, one per runner, kept across host restarts (§8, B-244) |
+| `soak_capacity` | `repository_id, at, runner_id` | `key_fingerprint`, `until`, `slots`, `idle_slots`, `refusals_json` | A sampled capacity interval for the release report (R-BTN-368) |
+| `soak_claim_order` | `claim_id` | `position`, `skipped_json`, `overridden` | The new-ticket claim's order evidence (R-BTN-368) |
+| `soak_positions` | `repository_id, at` | `arrivals_json` (ticket ids and arrival times; NULL when the repository stops being observed) | Changes to the alarm's snapshot of positions eligible for the staleness measure (R-BTN-368) |
+| `soak_position_observations` | Index on `at` | `until` | Alarm observation intervals used to tell measured staleness from missing coverage, even when no position changed (R-BTN-368) |
 | `runner_tags` | `(runner_id, tag)` | — | R-BTN-60 |
 | `runner_courses` | `(runner_id, repository_id, course_id)` | `version` | What its checkouts can run (R-BTN-48) |
 | `fleet_capabilities` | `(repository_id, capability)` | `runners` | Live granted runners declaring each capability (R-BTN-75) |
@@ -115,7 +119,7 @@ checked in the transaction that adds or first accepts a key (§12.1).
 | `held_snapshots` | (`repository_id`, `sha`) | `parent_sha`, `head_sha`, `ticket_count`, `received_at`, `auto_accept_at`, `observation`, `accepted_at` | A `force` post held for the owner (R-BTN-11) |
 | `sync_fingerprints` | `repository_id` | `digest`, `scheduling_v` | The last accepted snapshot's fingerprint and the scheduling version it was materialized at (§4.3, R-BTN-196); derived, and moves no version |
 | `sequences` | `(repository_id, kind)` | `last_number` | The identifier sequences; `kind` is opaque to core (R-BTN-199) |
-| `tickets` | `id` | `repository_id` (home), `local_id`, `course_id`, `course_fields_json` (opaque posted fields), `path`, `title`, `display_json`, `expedite`, `parent`, `repos` JSON, `rank`, `snapshot_sha`, `row_hash`, `blocked_since`, `answer_lost` JSON, `version` (`''` when the source posts none), `key` (default the `path`), `last_written_by` JSON `{pusher, pusher_id?, commit, at, human}` | Filter fields of each live ticket; an accepted snapshot rewrites only rows whose `row_hash` changed. `version` and `key` are inputs of `row_hash`; `last_written_by` is Baton's own record and is not (R-BTN-33, R-BTN-77, R-BTN-86, R-BTN-194) |
+| `tickets` | `id` | `repository_id` (home), `local_id`, `course_id`, `course_fields_json` (opaque posted fields), `path`, `title`, `display_json`, `expedite`, `parent`, `repos` JSON, `rank`, `snapshot_sha`, `row_hash`, `blocked_since`, `answer_lost` JSON, `outside_needs` JSON (R-BTN-120), `version` (`''` when the source posts none), `key` (default the `path`), `last_written_by` JSON `{pusher, pusher_id?, commit, at, human}` | Filter fields of each live ticket; an accepted snapshot rewrites only rows whose `row_hash` changed. `version` and `key` are inputs of `row_hash`; `last_written_by` is Baton's own record and is not (R-BTN-33, R-BTN-77, R-BTN-86, R-BTN-194) |
 | `ticket_requires` | `(ticket_id, name)` | — | The ticket's `requires` clause, expanded (R-BTN-120) |
 | `ticket_depends` | `(ticket_id, leg, ref)`; `leg` `''` for every leg | `on_ticket`, `ref` | Posted `depends_at` entries (R-BTN-120, R-BTN-132) |
 | `ticket_repositories` | `(ticket_id, repository_key)` | `repository_key` (lowercase) | The repositories a ticket names, derived from `tickets.repos` in the statement that writes it |
@@ -156,6 +160,7 @@ or one of the event kinds §13.8 marks as history rows.
 | Table | Key | Columns | Purpose |
 |---|---|---|---|
 | `ticket_blocks` | `(ticket_id, kind, ref, leg)`; `leg` `''` for the whole ticket | `repository_id`, `kind`, `ref`, `since`, `until`, `provisional` (the commit a runner-written row waits for), `found` (`before-start`\|`during-run`), `binds` (`gate`\|`advice`) | Each unmet prerequisite, maintained, never recomputed on read (R-BTN-75, R-BTN-120, R-BTN-126) |
+| `person_needs_met` | `(ticket_id, idx)` | `text` | Owner acknowledgements of the current person needs (R-BTN-120) |
 | `ticket_dependents` | `(ticket_id, leg, ref, selector)` | `on_ticket`, `predicate`, `target_course`, `skip_withdrawn`, `allow_empty`, `why` (null when met), `station`, `cycle` | Each indexed `ticket` prerequisite of a leg or the whole ticket (`leg` `''`), by the ticket it waits on, and its last verdict; what the prerequisites read reports (R-BTN-120, R-BTN-75) |
 | `leg_needs` | `(ticket_id, leg, resource)` | `repository_id`, `source` (`posted`\|`end`), `added_at`, `found_at` | Resources a next leg needs (R-BTN-76, R-BTN-126) |
 | `leg_attempts` | `(ticket_id, leg)` | `repository_id`, `attempts`, `retry_after`, `last_error_type` | Retry state per ticket and leg (R-BTN-122) |

@@ -1,9 +1,9 @@
 ---
 id: B-368
-status: available
+status: done
 topics: [baton]
 owns: {}
-prs: []
+prs: [https://github.com/immediately-run/baton/pull/487]
 title: "B-368 — The release gate measures itself: baton report soak reports interventions, order inversions, course deviations and idle capacity over a window"
 depends_on: []
 order: 75
@@ -11,11 +11,12 @@ tags: [roadmap-item]
 project: baton
 description: "A read in the registry and on the dashboard: owner and administrator acts and hand moves counted as interventions, claims that skipped a higher-ranked claimable ticket, tickets moved off their course or looping or stale, and runner slot-minutes idle while work passed every gate; PASS or FAIL against thresholds the owner sets."
 repos: [baton]
+updated: 2026-11-29
 ---
 
-**Brief:** the owner, 2026-11-27 (in a Claude Code session): Baton's 0.1 release criterion is that "the runner can execute tasks without interventions for 3 days such that: 1. It is working on the correct issues (most important first) 2. It follow the course as expected 3. It operates at full capacity". This ticket builds the instrument that decides it; the plan is [Baton 0.1](../docs/plans/baton-0-1.mdx).
+**Brief:** the owner, 2026-11-27 (in a Claude Code session): Baton's 0.1 release criterion is that "the runner can execute tasks without interventions for 3 days such that: 1. It is working on the correct issues (most important first) 2. It follow the course as expected 3. It operates at full capacity". This ticket builds the instrument that decides it; the plan is [Baton 0.1](../../docs/plans/baton-0-1.mdx).
 
-**Spec:** [BATON_SPEC §11.3](../spec/BATON_SPEC/11-people.md#sec-11-3) ([R-BTN-127](../spec/BATON_SPEC/11-people.md#sec-11-3): the action registry and CLI), [BATON_SPEC §11.4](../spec/BATON_SPEC/11-people.md#sec-11-4) (the dashboard), [BATON_SPEC §6.6](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6) (the default order; `advice-overridden`), [BATON_SPEC §9.4](../spec/BATON_SPEC/09-claims.md#sec-9-4) (end reasons).
+**Spec:** [BATON_SPEC §11.3](../../spec/BATON_SPEC/11-people.md#sec-11-3) ([R-BTN-127](../../spec/BATON_SPEC/11-people.md#sec-11-3): the action registry and CLI), [BATON_SPEC §11.4](../../spec/BATON_SPEC/11-people.md#sec-11-4) (the dashboard), [BATON_SPEC §6.6](../../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6) (the default order; `advice-overridden`), [BATON_SPEC §9.4](../../spec/BATON_SPEC/09-claims.md#sec-9-4) (end reasons).
 
 **Depends on:** none.
 
@@ -55,3 +56,7 @@ A read over Baton's own record, served to keys that may read the repository. It 
 ## Status
 
 _filed 2026-11-27._
+
+_2026-11-29: available, https://github.com/immediately-run/baton/pull/487._
+
+_2026-11-29: done, https://github.com/immediately-run/baton/pull/487._

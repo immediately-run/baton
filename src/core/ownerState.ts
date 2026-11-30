@@ -14,7 +14,7 @@ import { canonicalJson, checkFloorGuarantees, checkFloorName, guaranteesOf, PRES
 import { parseSshKey } from './auth';
 import { checkInstanceSettings } from './instanceSettings';
 import { logEvent } from './db';
-import { checkCapacity, checkOwnerStateStation, REPOSITORY_ID, TICKET_ID, checkUnblockedTrigger } from './validate';
+import { checkCapacity, checkOutsideNeed, checkOwnerStateStation, OUTSIDE_NEEDS_MAX, REPOSITORY_ID, TICKET_ID, checkUnblockedTrigger } from './validate';
 import { checkRegisteredDispatch } from './registry';
 import type { Forge } from './links';
 import type { Store } from './ports';
@@ -28,7 +28,7 @@ export interface Section {
   /** The column list of the ORDER BY, the table's key in order. */
   order: string;
   /** §4.8: ticket-scoped rows an import holds back until their ticket is posted or placed. */
-  ticketScoped?: { kind: 'override' | 'station' };
+  ticketScoped?: { kind: 'override' | 'station' | 'need' };
 }
 
 /** The default export sections (R-BTN-88, S-BTN-50). */
@@ -56,6 +56,7 @@ export const SECTIONS: readonly Section[] = [
   { table: 'capability_capacity', order: 'capability' },
   { table: 'instance_settings', order: 'id' },
   { table: 'ticket_stations', order: 'ticket_id', ticketScoped: { kind: 'station' } },
+  { table: 'person_needs_met', order: 'ticket_id, idx', ticketScoped: { kind: 'need' } },
 ];
 
 /** The tables `--with-history` adds (§4.8): the history and the outputs and inputs replay reads.
@@ -246,6 +247,7 @@ export class OwnerState {
     const cols = this.columns(table).filter((c) => table !== 'repositories' || !SYNC_WANT_COLUMNS.has(c));
     if (!cols.length) throw new BatonError('internal', `the export finds no table ${table}`);
     const where = table === 'ticket_stations' ? `WHERE next_source = 'baton' AND substr(ticket_id, 1, instr(ticket_id, ':') - 1) IN (SELECT id FROM repositories WHERE retired_at IS NULL)`
+      : table === 'person_needs_met' ? `WHERE substr(ticket_id, 1, instr(ticket_id, ':') - 1) IN (SELECT id FROM repositories WHERE retired_at IS NULL)`
       : table === 'repository_policies' || table === 'policy_floors' ? 'WHERE repository_id IN (SELECT id FROM repositories WHERE retired_at IS NULL)' : '';
     return this.rows<Record<string, unknown>>(`SELECT ${cols.map((c) => `"${c}"`).join(', ')} FROM ${table} ${where} ORDER BY ${order}`);
   }
@@ -264,13 +266,17 @@ export class OwnerState {
         continue;
       }
       // A target can move again before its first post materializes these rows.
-      const byTicket = new Map(rows.map((row) => [String(row.ticket_id), row]));
-      for (const { ticket_id, row_json } of this.rows<{ ticket_id: string; row_json: string }>(
-        `SELECT ticket_id, row_json FROM pending_owner_state WHERE kind = ?
+      const byTicket = new Map(rows.map((row) => [`${row.ticket_id}/${row.idx ?? ''}`, row]));
+      for (const { ticket_id, key, row_json } of this.rows<{ ticket_id: string; key: string; row_json: string }>(
+        `SELECT ticket_id, key, row_json FROM pending_owner_state WHERE kind = ?
          AND repository_id IN (SELECT id FROM repositories WHERE retired_at IS NULL)`, s.ticketScoped.kind)) {
-        if (!byTicket.has(ticket_id)) byTicket.set(ticket_id, JSON.parse(row_json));
+        const id = `${ticket_id}/${key}`;
+        if (!byTicket.has(id)) byTicket.set(id, JSON.parse(row_json));
       }
-      sections[s.table] = [...byTicket.keys()].sort().map((id) => byTicket.get(id)!);
+      sections[s.table] = [...byTicket.values()].sort((a, b) => {
+        const left = String(a.ticket_id), right = String(b.ticket_id);
+        return left === right ? Number(a.idx ?? 0) - Number(b.idx ?? 0) : left < right ? -1 : 1;
+      });
     }
     const out: OwnerStateExport = {
       format: OWNER_STATE_FORMAT,
@@ -370,6 +376,16 @@ export class OwnerState {
       }
     }
     const liveRepos = new Set((sections.repositories ?? []).filter((r) => r.retired_at == null).map((r) => r.id));
+    const needs = new Set<string>();
+    for (const { ticket_id, idx, text } of sections.person_needs_met ?? []) {
+      const key = `${ticket_id}/${idx}`;
+      if (!str(ticket_id) || !TICKET_ID.test(ticket_id) || !liveRepos.has(ticket_id.split(':', 1)[0])
+        || typeof idx !== 'number' || !Number.isInteger(idx) || idx < 1 || idx > OUTSIDE_NEEDS_MAX
+        || !checkOutsideNeed({ kind: 'person', text }) || needs.has(key)) {
+        bad('person_needs_met row', 'must name a unique person need on a ticket in an imported live repository');
+      }
+      needs.add(key);
+    }
     const stationIds = new Set<unknown>();
     for (const row of sections.ticket_stations ?? []) {
       checkOwnerStateStation(row, storedJson(row.path, 'ticket_stations.path'));
@@ -446,7 +462,7 @@ export class OwnerState {
         const ticket = String(row.ticket_id);
         const repo = ticket.slice(0, ticket.indexOf(':'));
         this.c.store.exec('INSERT INTO pending_owner_state (repository_id, ticket_id, kind, key, row_json) VALUES (?, ?, ?, ?, ?) ON CONFLICT (repository_id, ticket_id, kind, key) DO UPDATE SET row_json = excluded.row_json',
-          repo, ticket, s.ticketScoped.kind, '', canonical(row));
+          repo, ticket, s.ticketScoped.kind, s.ticketScoped.kind === 'need' ? String(row.idx) : '', canonical(row));
       }
     }
     for (const s of SECTIONS) {
@@ -520,6 +536,11 @@ export class OwnerState {
                              VALUES (?, ?, ?, ?, ?, ?, 'baton', ?, ?, 0, ?)`, row.ticket_id, value.station, value.path, value.path_len,
             value.to_end, value.next_leg, value.handoff_url, value.snapshot_sha, value.person_expires_at);
           this.c.restoreNext(repository, row.ticket_id, String(value.station), value.next_leg as string | null, at);
+        } else if (row.kind === 'need') {
+          this.c.store.exec(`INSERT INTO person_needs_met (ticket_id, idx, text)
+            SELECT t.id, CAST(n.key AS INTEGER) + 1, json_extract(n.value, '$.text') FROM tickets t, json_each(t.outside_needs) n
+            WHERE t.id = ? AND CAST(n.key AS INTEGER) + 1 = ? AND json_extract(n.value, '$.kind') = 'person'
+              AND json_extract(n.value, '$.text') = ? ON CONFLICT (ticket_id, idx) DO NOTHING`, row.ticket_id, value.idx, value.text);
         }
         this.c.store.exec('DELETE FROM pending_owner_state WHERE repository_id = ? AND ticket_id = ? AND kind = ? AND key = ?', repository, row.ticket_id, row.kind, row.key);
       } else if (dropAbsent) {

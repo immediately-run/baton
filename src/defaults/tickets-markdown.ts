@@ -1,5 +1,6 @@
 import { FORGES } from '../core/forges';
 import { isForgePath } from '../core/links';
+import { checkOutsideNeed, OUTSIDE_NEEDS_MAX } from '../core/validate';
 // tickets-markdown.ts — the CLI's default ticket source (BATON_SPEC §2f R-BTN-74): every
 // `*.md`/`*.mdx` file under the `items` setting whose frontmatter carries an `id` and no other page kind is a ticket.
 // Pure over injected file texts, so the sync command reads the tree and this decides; the same
@@ -64,17 +65,21 @@ export function parseFrontmatter(text: string): Record<string, unknown> | null {
     const line = lines[i];
     const kv = /^([A-Za-z][A-Za-z0-9_-]*):\s*(.*)$/.exec(line);
     if (!kv) continue; // prose or malformed lines are not fields
-    const [, key, rest] = kv;
+    const [, key, raw] = kv;
+    const rest = key === 'needs' ? stripNeedComment(raw, raw.startsWith('[')) : raw;
     if (rest.trim() === '') {
-      // A block list: every following `- item` line.
+      // Comments and blank lines do not end a block list; the next field does.
       const items: string[] = [];
-      while (i + 1 < lines.length && /^\s+-\s+/.test(lines[i + 1])) {
+      while (i + 1 < lines.length) {
+        const next = lines[i + 1];
+        const item = /^\s*-\s+(.*)$/.exec(next);
+        if (item) items.push(unquote(key === 'needs' ? stripNeedComment(item[1]) : item[1]));
+        else if (!/^\s*(?:#.*)?$/.test(next)) break;
         i++;
-        items.push(unquote(lines[i].replace(/^\s+-\s+/, '')));
       }
       out[key] = items;
     } else if (/^\[.*\]$/.test(rest.trim())) {
-      out[key] = rest.trim().slice(1, -1).split(',').map(unquote).filter(Boolean);
+      out[key] = inlineList(rest.trim().slice(1, -1));
     } else {
       out[key] = unquote(rest);
     }
@@ -82,11 +87,54 @@ export function parseFrontmatter(text: string): Record<string, unknown> | null {
   return out;
 }
 
+/** A YAML comment starts at a separated hash outside a quoted list entry. */
+function stripNeedComment(text: string, inline = false): string {
+  let quote = '';
+  let atEntryStart = true;
+  for (let i = inline ? 1 : 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quote) {
+      if (quote === '"' && ch === '\\') i++;
+      else if (quote === "'" && ch === "'" && text[i + 1] === "'") i++;
+      else if (ch === quote) quote = '';
+    } else if (ch === '#' && (i === 0 || /\s/.test(text[i - 1]))) {
+      return text.slice(0, i);
+    } else if (inline && ch === ',') {
+      atEntryStart = true;
+    } else if (!/\s/.test(ch)) {
+      if (atEntryStart && (ch === '"' || ch === "'")) quote = ch;
+      atEntryStart = false;
+    }
+  }
+  return text;
+}
+
 /** A value without its surrounding quotes, `"a"` or `'a'`. */
 const unquote = (v: string): string => {
   const t = v.trim();
   return /^(["']).*\1$/.test(t) && t.length >= 2 ? t.slice(1, -1) : t;
 };
+
+/** A quote opens only at the start of an entry: an apostrophe in plain text is literal. */
+function inlineList(text: string): string[] {
+  const items: string[] = [];
+  let start = 0;
+  let quote = '';
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === '\\' && quote === '"') i++;
+      else if (ch === quote) quote = '';
+    } else if (ch === ',') {
+      items.push(unquote(text.slice(start, i)));
+      start = i + 1;
+    } else if ((ch === '"' || ch === "'") && !text.slice(start, i).trim()) {
+      quote = ch;
+    }
+  }
+  items.push(unquote(text.slice(start)));
+  return items.filter(Boolean);
+}
 /** A scalar field, as the text the file wrote (`id: 0042` is the id `0042`, never `42`). */
 const str = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
 /** A list field: a list, or one scalar standing for a list of one (`depends_on: S0`). */
@@ -160,6 +208,18 @@ export function ticketsMarkdown(files: MarkdownFile[], settings: MarkdownSetting
       throw new Error(`${f.path}: repos names ${unknown}, which the baton.json repos map does not resolve`);
     }
     const dep = strList(fm.depends_on);
+    const rawNeeds = fm.needs ?? [];
+    if (!Array.isArray(rawNeeds) || rawNeeds.length > OUTSIDE_NEEDS_MAX) {
+      throw new Error(`${f.path}: needs must be a list of at most ${OUTSIDE_NEEDS_MAX}`);
+    }
+    const needs = rawNeeds.map((raw, i) => {
+      const colon = raw.indexOf(':');
+      const kind = colon < 0 ? '' : raw.slice(0, colon);
+      const text = raw.slice(colon + 1).trim();
+      const need = kind === 'release' ? { kind, text, met: false } : { kind, text };
+      if (!checkOutsideNeed(need)) throw new Error(`${f.path}: needs entry ${i + 1} must be release:package@version or person:text (at most 128 characters of plain text)`);
+      return need;
+    });
     const parent = fm.parent != null ? String(fm.parent) : null;
     if (parent != null) openChildren.set(parent, [...(openChildren.get(parent) ?? []), id]);
     tickets.push({
@@ -171,6 +231,7 @@ export function ticketsMarkdown(files: MarkdownFile[], settings: MarkdownSetting
       operator_only: tags.includes('OP'),
       expedite: tags.includes('EXPEDITE'),
       depends_on: dep,
+      ...(needs.length ? { outside_needs: needs } : {}),
       blocked_by: [],
       repos: resolved as string[],
       rank: order != null ? Math.max(0, Math.round(order)) : null,

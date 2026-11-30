@@ -1,0 +1,60 @@
+---
+title: Baton and Fieldhouse compared with a self-hosted software factory
+description: Dmitry Kudryavtsev's Forgejo and Claude homelab compared with the Baton and Fieldhouse design for handing off work, isolating agents, and deciding what lands.
+tags: [concepts]
+order: 23
+---
+
+Dmitry Kudryavtsev's [Self-hosted software development factory](https://kudmitry.com/articles/self-hosted-software-development-factory/)
+(November 29, 2026) describes a working homelab for remote agentic development. The equivalent
+scope here is **Baton and [Fieldhouse](https://github.com/immediately-run/fieldhouse) together**.
+Baton coordinates tickets and holds the record; Fieldhouse supplies the execution environment
+and defines the factory's quality process. This comparison distinguishes what the article
+reports running from what the two specifications propose.
+
+## The one-line difference
+
+Kudryavtsev's factory lets one operator steer persistent agent sessions from Forgejo. Baton and
+Fieldhouse make the **ticket and its evidence** durable so that different agents, tools, and
+people can take turns working it. The biggest consequence is who decides a change can land.
+
+## How the concepts map
+
+| The article's factory | Baton and Fieldhouse |
+|---|---|
+| **Intake and steering.** `tipoca` reacts to Forgejo events. A `status/ready` issue starts Claude; `stage/*` labels, comments, and `tmux` let the operator steer it. | A ticket source feeds a versioned [course](../spec/BATON_SPEC/05-courses.md). Baton records the ticket's position and the transitions between steps. A person can answer a course decision or join an agent leg in its own harness ([R-BTN-116](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md), [R-BTN-195](../spec/BATON_SPEC/07-conditions.md)). |
+| **Recovery.** The issue's stable ID lets `tipoca` resume the same Claude conversation after a reboot. | Baton gives one runner a heartbeat-backed lease per ticket. A later claimant can use the handoff and continue the existing branch or PR; it need not recover the same conversation ([R-BTN-4, R-BTN-24, R-BTN-25](../spec/BATON_SPEC/09-claims.md)). |
+| **Isolation.** `kamino` provisions a reusable Proxmox VM per project. Development, services, and CI sit on separate networks. Scheduled jobs run with fewer privileges and request bounded Forgejo writes through `tipoca`. | Fieldhouse's [self-hosted E2B executor](https://github.com/immediately-run/fieldhouse/blob/main/docs/e2b-sandboxes.mdx) creates a fresh Firecracker microVM per leg. The runner and its Baton key stay on the KVM host. Implementation and review can work the same ticket without sharing a guest environment. |
+| **Credentials.** `agent-vault` keeps the secrets it proxies outside the dev VMs. Semaphore keeps deployment keys out of Forgejo Actions. Issue agents still have bot credentials. | Fieldhouse keeps Baton keys out of the guest. Its design allows limited forge and model credentials inside, including the Claude subscription credential for direct Anthropic access; the inference gateway is deferred ([FIELDHOUSE_SPEC §2](https://github.com/immediately-run/fieldhouse/blob/main/spec/FIELDHOUSE_SPEC.md)). For the secrets it proxies, the homelab has the stronger separation. |
+| **Recurring and operational work.** Markdown jobs, systemd timers, Sentry polling, Semaphore deploys, and phone alerts form a working loop. | The [Fieldhouse product scope](https://github.com/immediately-run/fieldhouse/blob/main/docs/context/product.mdx#the-scope) includes intake through deployment, telemetry, and response. Baton specifies waits until a course-supplied time; modeling recurring runs as child tickets is proposed ([R-BTN-89](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md)). |
+
+## What decides a change can land
+
+In the article, CI checks the change and the owner reviews it. Protected `main` makes that
+approval the release gate; a successful run on `main` triggers deployment through Semaphore.
+The operator has direct control, and every release still needs their attention.
+
+Fieldhouse proposes making routine merges depend on evidence a trusted merge runner can check.
+Baton's [repository policy](../spec/BATON_SPEC/12-security.md) specifies whose attestations count,
+including reviews of the exact PR head. [Fieldhouse's quality rules](https://github.com/immediately-run/fieldhouse/blob/main/spec/FIELDHOUSE_SPEC.md#4-quality-assurance--proposal)
+add executable acceptance criteria, a separate test author for critical work, and two
+independent reviews. Humans retain control over changes to courses and other protected
+configuration. The design measures whether this saves time: owner minutes per merged ticket
+are the primary cost measure, with review rounds, model spend, and defects found after merge
+among the measures used to explain changes.
+
+## What is running, and where each fits
+
+The article shows the daily operating loop in use, including deployment and incident intake.
+Fieldhouse documents working per-leg sandboxes; its full lifecycle is the product scope, and
+trusted merge enforcement and much of the quality process are still proposed.
+
+The specs also differ on what counts as independent review. Fieldhouse's host rules
+([R-FH-3](https://github.com/immediately-run/fieldhouse/blob/main/spec/FIELDHOUSE_SPEC.md#1-hosts-and-what-runs-on-them--proposal))
+require reviewers in trust domains separate from the writer and each other. Baton's current
+`independent-review` guarantee ([R-BTN-189](../spec/BATON_SPEC/12-security.md)) requires separate
+read-only runs of the exact head. Separate runs do not establish separate trust domains.
+
+The homelab is a concrete design for a solo developer who wants to automate the daily loop while
+keeping direct control from the forge. Baton and Fieldhouse target a different bottleneck: how a
+small number of humans can govern many concurrent changes without personally reviewing each one.

@@ -1,13 +1,19 @@
 # create-pr · fix — make the gate green, and close every finding the last round posted
 
-You are running the `fix` leg of the `create-pr` course. You are here for one of three reasons —
+You are running the `fix` leg of the `create-pr` course. Before starting you, the stub switches
+to the home PR branch, merges the current default branch into it, and pushes a clean merge.
+If it left conflicts, resolve them first: regenerate lockfiles and generated files with the
+repository's tooling, commit and push the merge, and never rebase. If the test gate reported
+“conflicts with the default branch”, no tests ran: the merge resolution is the fix for that verdict.
+
+Otherwise, you are here for one of three reasons —
 find out which before anything else:
 
-- **The test gate is red.** The `run-tests` leg ran the repository's test script on the PR's
-  head and it failed. This happens after `implement` too, before any review round: making the
-  tests green is fixing. The newest commit on the PR branch is the gate's empty marker,
-  `baton: tests red for <ticket>`; its message names the script that failed and its last lines
-  (`git log -1 --format=%B origin/<the branch>`). Follow *A red gate* below. There is no review
+- **The test gate is red.** The `run-tests` leg tested the PR merged with the default branch
+  and it failed. This happens after `implement` too, before any review round. Find the gate's
+  empty marker, `baton: tests red for <ticket>`, in the PR branch's history (it may be behind
+  the stub's new merge). Its message names the script and its last lines. Follow *A red gate*
+  below. There is no review
   finding to answer.
 - **A PR's CI is red in another repository.** A PR in a repository the ticket's `repos:` names
   is gated by its own CI, not by the marker: a check on its head concluded red (failed,
