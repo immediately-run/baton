@@ -183,7 +183,7 @@ it.each([false, true])('recomputes a later exhaustion hold and never restores a 
   }
 });
 
-it('keeps an explicitly parked exhaustion while refunding its attempt', async () => {
+it.each(['ticket', 'batch'] as const)('keeps an explicitly parked exhaustion while refunding its attempt (%s answer)', async (endpoint) => {
   await faultBoard(4);
   await seedRetryPolicy({ backoff_ms: [minute], max_failed: 1 });
   const a = await runner('vm-a');
@@ -193,12 +193,73 @@ it('keeps an explicitly parked exhaustion while refunding its attempt', async ()
   const repoOwner = await makeKey('ssh-ed25519', 'docs-owner');
   await setAdminKeys(admin);
   expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [repoOwner.publicKey] })).status).toBe(200);
-  expect((await keyCall(repoOwner, '/v1/owner/docs/tickets/FAULT-0/resolve', { decision: 'baton:retries', answer: 'park' })).status).toBe(200);
+  const path = endpoint === 'ticket' ? '/v1/owner/docs/tickets/FAULT-0/resolve' : '/v1/owner/docs/resolve';
+  expect((await keyCall(repoOwner, path, { decision: 'baton:retries', answer: 'park' })).status).toBe(200);
   await a.fail(second);
   await a.fail(third);
   expect(await rows('SELECT 1 FROM claims WHERE failed_attempt = 1')).toEqual([]);
   expect(await rows('SELECT ticket_id FROM ticket_overrides WHERE hold = 1')).toEqual([{ ticket_id: 'docs:FAULT-0' }]);
   expect(await rows("SELECT 1 FROM ticket_decisions WHERE decision_id = 'baton:retries'")).toEqual([]);
+});
+
+it.each([false, true])('refunds a renumbered ticket at its present id (owner parked it: %s)', async (parked) => {
+  const git = await faultBoard(3);
+  await seedRetryPolicy({ backoff_ms: [minute], max_failed: 1 });
+  const a = await runner('vm-a');
+  const [first, second, third] = await take(a, 0, 1, 2);
+  await a.fail(first);
+  const path = git.tickets.get('FAULT-0')?.path;
+  git.tickets.delete('FAULT-0');
+  delete git.stations['FAULT-0'];
+  git.add('FAULT-9', { path });
+  expect(await git.post()).toMatchObject({ status: 200, renumbered: [expect.objectContaining({ from: 'FAULT-0', to: 'FAULT-9' })] });
+  const state = () => rows("SELECT ticket_id, hold FROM ticket_overrides WHERE ticket_id IN ('docs:FAULT-0', 'docs:FAULT-9')");
+  expect(await state()).toEqual([{ ticket_id: 'docs:FAULT-9', hold: 1 }]);
+  if (parked) {
+    const admin = await makeKey('ssh-ed25519', 'admin');
+    const repoOwner = await makeKey('ssh-ed25519', 'docs-owner');
+    await setAdminKeys(admin);
+    expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [repoOwner.publicKey] })).status).toBe(200);
+    expect((await keyCall(repoOwner, '/v1/owner/docs/tickets/FAULT-9/resolve', { decision: 'baton:retries', answer: 'park' })).status).toBe(200);
+  }
+  await a.fail(second);
+  await a.fail(third);
+  expect(await state()).toEqual([{ ticket_id: 'docs:FAULT-9', hold: parked ? 1 : 0 }]);
+  expect(await rows("SELECT 1 FROM ticket_decisions WHERE decision_id = 'baton:retries'")).toEqual([]);
+  // History keeps the id the claim ran under.
+  expect(await rows('SELECT ticket_id, failed_attempt FROM claims WHERE id = ?', first)).toEqual([{ ticket_id: 'docs:FAULT-0', failed_attempt: 0 }]);
+  if (!parked) await take(await runner('vm-b'), 9);
+});
+
+it.each([false, true])('a refund that undoes the first exhaustion makes the timed retry an ordinary attempt (retry failed: %s)', async (retryFailed) => {
+  const git = await faultBoard(3);
+  await seedRetryPolicy({ backoff_ms: [minute], max_failed: 2 });
+  await seedExhaustedRetryDelay(60);
+  const a = await runner('vm-a');
+  const b = await runner('vm-b');
+  const [, a1, a2] = await take(a, 0, 1, 2).then(async (ids) => { await a.fail(ids[0]); return ids; });
+  await setClock(start + minute);
+  expect((await git.refresh()).status).toBe(200);
+  await a.fail((await take(a, 0))[0]);
+  const state = () => rows("SELECT hold, retry_after, exhausted_retry_position IS NOT NULL AS timed FROM ticket_overrides WHERE ticket_id = 'docs:FAULT-0'");
+  expect(await state()).toMatchObject([{ hold: 1, timed: 1 }]);
+  await setClock(start + 2 * minute);
+  await tick();
+  expect(await state()).toEqual([{ hold: 0, retry_after: null, timed: 1 }]);
+  expect((await git.refresh()).status).toBe(200);
+  if (retryFailed) {
+    await b.fail((await take(b, 0))[0]);
+    expect(await state()).toMatchObject([{ hold: 1, timed: 1 }]);
+  }
+  await a.fail(a1);
+  await a.fail(a2);
+  // No exhaustion stands: B's lone failure backs off as a first one, and nothing is left to ask.
+  expect(await state()).toEqual([{ hold: 0, retry_after: retryFailed ? start + 3 * minute : null, timed: 0 }]);
+  expect(await rows("SELECT 1 FROM ticket_decisions WHERE decision_id = 'baton:retries'")).toEqual([]);
+  await setClock(start + 3 * minute);
+  expect((await git.refresh()).status).toBe(200);
+  await b.fail((await take(b, 0))[0]);
+  expect(await state()).toMatchObject([{ hold: retryFailed ? 1 : 0 }]);
 });
 
 it('preserves an owner hold placed while the failing claim is active', async () => {

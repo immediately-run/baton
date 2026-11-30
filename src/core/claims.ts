@@ -13,7 +13,7 @@ import { sessionLinkWhy, transcriptUrl, type SessionLinkView } from './links';
 import { groupBy, isUniqueViolation, logEvent, mintRunId, randomHex, type Random } from './db';
 import type { Deprecated } from './deprecated';
 import { capabilitiesOf } from '../shared/vocabulary.mjs';
-import { afterFailure, countsAsFailed, nonRetryableClass, replayRetry, resumeRecord, type ResumeActivity } from './attempts';
+import { afterFailure, countsAsFailed, lineageFrom, nonRetryableClass, replayRetry, resumeRecord, retryHistory, type ResumeActivity } from './attempts';
 import { legacyExhaustion } from './retryState';
 import { type ClaimPreference, checkAccept, checkAdvance, checkClaim, checkConfirm, checkDecisionAnswer, checkEnd, checkOutputs, checkOverride, checkResolve, checkRetryDecisions, isGrantedKey, type End, type Output } from './validate';
 import { declaredOutputFault, pointerReach, ticketInputs } from './contracts';
@@ -2292,34 +2292,41 @@ export class Claims {
   }
 
   private undoBurstCharge(sample: { claim_id: number; ticket_id: string }, burst: number) {
-    const { claim_id: claim, ticket_id: ticket } = sample;
-    const since = this.lastLift(ticket);
+    const claim = sample.claim_id;
+    const ended = this.rows<{ seq: number | null }>(`SELECT MAX(seq) AS seq FROM events WHERE claim_id = ? AND kind IN ('completed', 'released', 'reaped')`, claim)[0]?.seq ?? 0;
+    // The ticket may have been renumbered since: its hold and decision are at its present id,
+    // its claims and decisions at the id they were made under (R-BTN-147).
+    const lineage = lineageFrom(this.c.store, sample.ticket_id, ended);
+    const ticket = lineage[lineage.length - 1].id;
     const restored = this.rows(`UPDATE claims SET failed_attempt = 0 WHERE id = ? AND failed_attempt = 1 RETURNING id`, claim).length > 0;
     let lifted = false;
-    const ends = restored ? this.endedSince(ticket, since) : [];
-    if (ends.some((end) => end.id === claim)) {
-      const { retryAfter, exhausted } = replayRetry(this.c.store, ticket,
-        (course) => this.stations.graph(repositoryOf(ticket), course));
+    const replay = restored ? replayRetry(this.c.store, lineage, (course) => this.stations.graph(repositoryOf(ticket), course)) : null;
+    if (replay && ended > replay.since) {
+      const { retryAfter, exhausted, exhaustedAt, unwarranted } = replay;
       if (!this.c.outsideWork?.refreshRetry(ticket)) {
         this.exec('UPDATE ticket_overrides SET retry_after = ? WHERE ticket_id = ?', retryAfter, ticket);
       }
-      const released = exhausted ? undefined : this.rows<{ exhausted_retry_position: string | null }>(`UPDATE ticket_overrides SET hold = 0, hold_reason = NULL
-        WHERE ticket_id = ? AND hold_reason = 'attempts-exhausted' AND NOT EXISTS (
-          SELECT 1 FROM events WHERE ticket_id = ? AND kind = 'admin'
-            AND json_extract(detail_json, '$.act') = 'resolve'
-            AND json_extract(detail_json, '$.decision') = 'baton:retries'
-            AND json_extract(detail_json, '$.answer') = 'park'
-            AND seq > (SELECT MAX(seq) FROM events WHERE ticket_id = ? AND kind = 'held')
-        ) RETURNING exhausted_retry_position`, ticket, ticket, ticket)[0];
+      const position = this.rows<{ exhausted_retry_position: string | null }>('SELECT exhausted_retry_position FROM ticket_overrides WHERE ticket_id = ?', ticket)[0]?.exhausted_retry_position;
+      const timed = position != null && JSON.parse(position).awaiting_alarm !== 1;
+      // An answered decision keeps its hold: `park`, one ticket's or a batch's, closes it and
+      // keeps the ticket parked; `retry` would have lifted the hold.
+      const released = exhausted ? undefined : this.rows<{ ticket_id: string }>(`UPDATE ticket_overrides SET hold = 0, hold_reason = NULL
+        WHERE ticket_id = ? AND hold = 1 AND hold_reason = 'attempts-exhausted' AND EXISTS (
+          SELECT 1 FROM ticket_decisions d WHERE d.ticket_id = ticket_overrides.ticket_id AND d.decision_id = 'baton:retries' AND d.source = 'baton')
+        RETURNING ticket_id`, ticket)[0];
       if (released) {
-        // Refunding the timed retry's failure reopens that same retry, not a new allowance.
-        const position = released.exhausted_retry_position;
-        if (position == null || JSON.parse(position).awaiting_alarm === 1) {
-          this.exec('UPDATE ticket_overrides SET exhausted_retry_position = NULL WHERE ticket_id = ?', ticket);
-          this.c.blocks.answer(ticket, 'baton:retries');
-        }
         lifted = true;
         this.c.dispatch('mirror', ticket);
+      }
+      if (timed && unwarranted && exhausted) {
+        // What its timed retry answered was no exhaustion; the one that stands now has its own.
+        this.exec('UPDATE ticket_overrides SET exhausted_retry_position = ? WHERE ticket_id = ?',
+          JSON.stringify({ leg: JSON.parse(position!).leg, held_at: exhaustedAt ?? this.c.now(), awaiting_alarm: 1 }), ticket);
+      } else if (timed ? unwarranted : released) {
+        // Refunding the timed retry's failure reopens that same retry, not a new allowance; with
+        // the exhaustion behind it refunded too, nothing is left to retry or to ask.
+        this.exec('UPDATE ticket_overrides SET exhausted_retry_position = NULL WHERE ticket_id = ?', ticket);
+        this.c.blocks.answer(ticket, 'baton:retries');
       }
       this.c.outsideWork?.pending(undefined, ticket);
       this.c.blocks.held(ticket, false);
@@ -2331,8 +2338,7 @@ export class Claims {
    *  starts after it (§6.10). Ordered by the log, never by time — a lift and an end can share a
    *  millisecond. */
   private lastLift(item: string): number {
-    return this.rows<{ seq: number | null }>(
-      `SELECT max(seq) AS seq FROM events WHERE kind = 'override' AND ticket_id = ? AND json_extract(detail_json, '$.hold') = 0`, item)[0]?.seq ?? 0;
+    return retryHistory(this.c.store, [{ id: item, from: 0, to: Number.MAX_SAFE_INTEGER }]).since;
   }
 
   /** The claims of an item whose end was logged after event `since`, newest end first. */

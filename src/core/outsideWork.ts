@@ -205,7 +205,7 @@ export class OutsideWork {
   }
 
   private retryAfter(pos: Position, leg?: string) {
-    const { retryAfter } = replayRetry(this.c.store, pos.ticket_id, (course) => this.c.graph(pos.repository_id, course),
+    const { retryAfter } = replayRetry(this.c.store, [{ id: pos.ticket_id, from: 0, to: Number.MAX_SAFE_INTEGER }], (course) => this.c.graph(pos.repository_id, course),
       leg ? { course: pos.course_id, station: pos.station, leg } : undefined);
     return retryAfter != null && retryAfter > this.c.now() ? retryAfter : null;
   }
