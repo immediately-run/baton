@@ -300,14 +300,14 @@ it is configured (R-BTN-182).
 ### S-BTN-183 variant: merge method
 
 Create divergent base and PR branches with non-conflicting edits on both. Starting from the
-same pinned base and reviewed `H`, run the trusted merge with each policy value, using a course
-default that differs from the policy value. Inspect the result's ordered parents and tree:
+same pinned base and reviewed `H`, run the trusted merge with each policy value. Inspect the
+result's ordered parents and tree:
 `merge` has `[base, H]`, `squash` has `[base]`, and both trees equal the expected merged tree,
 including the edits from both sides and no extra changes. The message is the runner's under
 both methods, and `ended_at_sha` and the `pr-merged` arrival's `ref` name the new commit. Repeat
-with the knob absent to exercise the course default, with a fast-forwardable head to verify
-that `merge` still has two parents, and with conflicting edits to verify that neither method
-updates the default ref.
+with the knob absent and a contributing guide recommending squash: the CLI still uses
+R-BTN-183's built-in default. Repeat with a fast-forwardable head to verify that `merge` still
+has two parents, and with conflicting edits to verify that neither method updates the default ref.
 
 ## 9. Protected paths (R-BTN-184, proposed)
 

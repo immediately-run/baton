@@ -1,0 +1,13 @@
+---
+title: B-267 review round 1
+description: Findings and dispositions for the trusted merge method amendment.
+---
+
+Reviewed [Baton #516](https://github.com/immediately-run/baton/pull/516) at `180bb3a61a654e699288e4e81e1a9300e8204123`
+([review](https://github.com/immediately-run/baton/pull/516#pullrequestreview-6121919367)). Verdict: changes.
+
+| Finding | Disposition |
+|---|---|
+| [Merging the spec draft would close unfinished implementation](https://github.com/immediately-run/baton/pull/516#discussion_r4746579391) | #516 is a draft. Owner handoff: land the amendment in a separate spec PR, detach #516 from B-267, and keep B-267 open for policy validation, the trusted CLI, and the executable S-BTN-183 variant, with B-140 as a dependency. No change to the cooperative merge leg. |
+| [Canonical history is missing](https://github.com/immediately-run/baton/pull/516#discussion_r4746579405) | Owner handoff: include the prepared B-267 entry in `spec/BATON_SPEC_HISTORY.md` before landing the amendment. This leg does not edit the shared history. |
+| [Unset method is ambiguous](https://github.com/immediately-run/baton/pull/516#discussion_r4746579418) | R-BTN-183 now chooses the trusted CLI's built-in `merge` default; the proposed scenario checks that repository guidance favoring squash cannot override it. |
