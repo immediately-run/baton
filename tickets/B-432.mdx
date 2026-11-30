@@ -17,7 +17,7 @@ prs: []
 depends_on: []
 ---
 
-**Brief:** the owner, 2026-11-30 (in a Claude Code session, after the analysis below): "file the review-cap ticket next". This is the ticket offered in that session to "let reviews pass on non-blocking findings", the largest wait in the analysis after setup failures.
+**Brief:** the owner, 2026-11-30 (in a Claude Code session, after the analysis below): "file the review-cap ticket next". This is the ticket offered in that session to "let reviews pass on non-blocking findings", the largest wait in the analysis after setup failures. And, on the findings below: "The process immediately.run used before baton was to have two reviewers review every PR and this resulted in way fewer iterations. … This is vital to fix soon."
 
 **Spec:** [BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8), the standard courses), and `docs/standard-courses.mdx`, *`create-pr`'s test gate and its owner round*.
 
@@ -47,6 +47,7 @@ Of the 182 blocking findings posted after round one, only 51 say an earlier find
 
 ### What to build
 
+0. **Already done, in this ticket's own PR:** this home's `.baton/courses/create-pr/legs/review.md` no longer tells a later round to read the whole change. Round one reads the whole change. A later round reads the open findings and `git diff <last reviewed head>..HEAD`, taking the last reviewed head from the previous review's commit on the forge, and item 2's blocking rule applies. The items below make Baton supply that scope itself, and carry the fix to every home.
 1. **A later round is given its scope.** For run 2 and later, the review stub hands the reviewer three things, so it does not have to reconstruct them:
    - the head it last reviewed (`BATON_REVIEW_SINCE`, from Baton's record of the previous review run's head on the ticket);
    - the delta since that head, for every PR of the ticket (`git diff <since>..<head>`), as a file;
@@ -59,7 +60,8 @@ Of the 182 blocking findings posted after round one, only 51 say an earlier find
    Anything else a later reviewer notices outside the delta is posted as **should-fix**, with the severity rule cited. `legs/review.md` says this, and its "read the whole change" line applies to round one only. Round one is unchanged: two blind reviewers, the whole change, the current severities.
 3. **Should-fix findings are not lost on approve.** When a ticket's PR merges with should-fix findings open, the merge leg files one follow-up ticket (`dibber new`, `depends_on: []`, the ticket and the round linked) that lists them. Nits are not filed. A reviewer can then leave a real but non-blocking finding open without it being forgotten.
 4. **The effect is measured.** `scripts/review-stats.mjs <from> <to>` reads the inline review comments on the repository's merged ticket PRs in a window from the forge. It reports, per round: blocking, should-fix and nit counts, how many blocking findings carry an earlier one over, the approvals, and the rounds per ticket. It reproduces the table above for 2026-10-26..2026-11-29, give or take how comments were classified, and a later run shows whether rounds now converge.
-5. **The docs.** `docs/standard-courses.mdx` describes the later rounds' scope and the follow-up ticket. Regenerate the stubs (`baton repo init --check` clean).
+5. **Round one's two blind reviewers are Baton's, not the agent's choice.** Today `legs/review.md` asks for two blind reviewers in round one only "if you can start independent sub-agents", and the review summaries never say whether two ran. The old review gate (docs `.claude/skills/review-gate`) always started two, on two different models: one pass found 9 of 12 seeded defects in its 2026-09-24 benchmark, two found 11. For round one, the review stub starts two reviewer sessions from fresh contexts, gives each the same inputs, and tells neither about the other. It merges their findings into the round's one posted review (a finding both found is posted once), and the verdict reads the merged list. Each session's model is the runner's resolution of `inference:review` ([B-429](B-429.mdx)). Where the host can resolve it to two different models, the two sessions get different ones, and the review says which models ran. Later rounds start one session.
+6. **The shipped instructions and the docs.** Make item 0's change in the shipped `src/defaults/courses/create-pr/review.md` (and `create-spec/review.md`, which carries the same contradiction), and describe the later rounds' scope, the two round-one sessions and the follow-up ticket in `docs/standard-courses.mdx`. Regenerate and vendor the stubs (`npm run vendor`; `baton repo init --check` clean).
 
 ### What not to do
 
@@ -73,6 +75,7 @@ Of the 182 blocking findings posted after round one, only 51 say an earlier find
   - review run 2 gets `BATON_REVIEW_SINCE` set to run 1's reviewed head, and a delta file holding exactly the commits since it;
   - run 1 gets neither;
   - a ticket with two PRs gets a delta for each.
+- A stub test: review run 1 starts two reviewer sessions with the same inputs, and the posted review holds their merged findings, each once; run 2 starts one.
 - A merge-leg test: a merge with two open should-fix findings and one nit files one ticket naming the two; with none open, it files nothing.
 - `node scripts/review-stats.mjs 2026-10-26 2026-11-29` prints the per-round table, and a test runs it against a recorded fixture of comments.
 - `npm test`, `npm run typecheck` and `npm run check:wiki` green; each behaviour change names its scenario.
@@ -84,7 +87,7 @@ The last reviewed head comes from Baton's record, and the delta is computed by t
 ### Invariants
 
 - The verdict is `approve` exactly when no blocking finding is open (as today).
-- Round one's scope and severities are unchanged.
+- Round one's scope and severities are unchanged; round one has two reviewers.
 
 ## Status
 
