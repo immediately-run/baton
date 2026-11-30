@@ -1587,19 +1587,22 @@ esac
       const stub = await load(join(scratch, 'fix.mjs'));
       const ctx = (station: string, snapshot: { sha: string }) => ({ ticket: { id: 'A-1' }, checkout: root, snapshot, claim: { station, nonce: 'n1' } });
       const head = g('rev-parse', 'HEAD');
+      const remoteHead = () => execFileSync('git', ['-C', origin, 'rev-parse', 'refs/heads/claude/A-1-fix'], { encoding: 'utf8' }).trim();
       // From the gate's red, at fixed or pr-open: the agent exited 0 and pushed nothing — no fix.
       await expect(stub.run(ctx('fixed', quiet))).rejects.toThrow(`the fix leg pushed nothing: claude/A-1-fix at ${head.slice(0, 10)} has no fix beyond preparation`);
       await expect(stub.run(ctx('pr-open', quiet))).rejects.toThrow('the fix leg pushed nothing');
       // From a review's changes, a fix may answer the findings without a push: unchanged (B-110).
-      expect(await stub.run(ctx('reviewed', quiet))).toEqual({ reached: 'fixed', next: 'run-tests' });
+      expect(await stub.run(ctx('reviewed', quiet))).toEqual({ reached: 'fixed', next: 'run-tests', fixHead: head });
       // A fix that pushed reaches fixed.
-      expect(await stub.run(ctx('fixed', pushing))).toEqual({ reached: 'fixed', next: 'run-tests' });
-      expect(execFileSync('git', ['-C', origin, 'rev-parse', 'refs/heads/claude/A-1-fix'], { encoding: 'utf8' }).trim()).not.toBe(head);
+      const fixed = await stub.run(ctx('fixed', pushing));
+      const pushed = remoteHead();
+      expect(fixed).toEqual({ reached: 'fixed', next: 'run-tests', fixHead: pushed });
+      expect(pushed).not.toBe(head);
       // B-255: a ticket whose repos: names another repository may be red on that repository's
       // CI, and its fix may push there alone — where this check cannot see — so it is not made.
       const ticketFile = join(scratch, 'A-1.md');
       writeFileSync(ticketFile, '---\nid: A-1\ntitle: Also in the monorepo\nrepos: [acme/monorepo]\n---\n');
-      expect(await stub.run({ ...ctx('fixed', quiet), ticket: { id: 'A-1', file: ticketFile } })).toEqual({ reached: 'fixed', next: 'run-tests' });
+      expect(await stub.run({ ...ctx('fixed', quiet), ticket: { id: 'A-1', file: ticketFile } })).toEqual({ reached: 'fixed', next: 'run-tests', fixHead: pushed });
       // …but `repos:` naming the home itself is no other repository (2026-11-26: nearly every Baton
       // ticket names `baton`, and a fix that pushed nothing looped with its gate for 30 runs).
       g('switch', '-q', 'main');
@@ -1608,7 +1611,7 @@ esac
       writeFileSync(ticketFile, '---\nid: A-1\ntitle: Names its home\nrepos: [home]\n---\n');
       await expect(stub.run({ ...ctx('fixed', homeNamed), ticket: { id: 'A-1', home: 'home', file: ticketFile } })).rejects.toThrow('the fix leg pushed nothing');
       writeFileSync(ticketFile, '---\nid: A-1\ntitle: Names its home and another\nrepos: [home, acme/monorepo]\n---\n');
-      expect(await stub.run({ ...ctx('fixed', homeNamed), ticket: { id: 'A-1', home: 'home', file: ticketFile } })).toEqual({ reached: 'fixed', next: 'run-tests' });
+      expect(await stub.run({ ...ctx('fixed', homeNamed), ticket: { id: 'A-1', home: 'home', file: ticketFile } })).toEqual({ reached: 'fixed', next: 'run-tests', fixHead: pushed });
     } finally {
       g('switch', '-q', 'main');
       g('reset', '-q', '--hard', main);
