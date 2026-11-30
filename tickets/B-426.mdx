@@ -1,0 +1,84 @@
+---
+title: "B-426 — The executor reports a session's lifecycle, and a failure before the session is ready is the host's, not the ticket's"
+id: B-426
+project: baton
+status: available
+updated: 2026-11-30
+repos:
+  - baton
+tags:
+  - roadmap-item
+order: 1112
+description: "executor_api 2 adds lifecycle events (placing, placed, workspace, ready, started, exited, stopped, lost) that the executor's host-side code emits to the runner. A failure before `ready` ends the claim as the host's (no retry spent, the runner stops claiming and probes, as B-336 does for placement); a failure after `ready` is the ticket's. Replaces B-336's error-message matching for executors that report events, and records each run's `ready_at` so Baton can show setup time."
+topics:
+  - baton
+owns: {}
+prs: []
+depends_on: []
+---
+
+**Brief:** the owner, 2026-11-30 (in a Claude Code session, after the analysis below): "I like the idea of identifying infrastructure failure, but I think the 60-second rule is a bit too simple. Instead, I would like the sandbox to send lifecycle events to the runner, including infrastructure is ready."
+
+**Spec:** [BATON_SPEC §8.3](../spec/BATON_SPEC/08-runners.md#sec-8-3) ([R-BTN-107](../spec/BATON_SPEC/08-runners.md#sec-8-3), the executor interface), [BATON_SPEC §9.4](../spec/BATON_SPEC/09-claims.md#sec-9-4) (the end reasons table), [BATON_SPEC §7.4](../spec/BATON_SPEC/07-conditions.md#sec-7-4) ([R-BTN-122](../spec/BATON_SPEC/07-conditions.md#sec-7-4), retries), [BATON_SPEC §9.1](../spec/BATON_SPEC/09-claims.md#sec-9-1) ([R-BTN-4](../spec/BATON_SPEC/09-claims.md#sec-9-1), [R-BTN-45](../spec/BATON_SPEC/01-what-baton-is.md#sec-1): the runner decides whether to claim).
+
+**Depends on:** none.
+
+**Related:** builds on [B-336](B-336.mdx) (merged: `released:host-placement`, the runner's placement pause and probe, `placementHealth`). The E2B executor's side is fieldhouse FLDH-73.
+
+### What is wrong today
+
+The 58 tickets that ran the whole `create-pr` course between 2026-10-26 and 2026-11-29 spent 7,329 ticket-hours from first leg to merge. Legs were running for 174 h of them (2.4%). **4,107 h (56%)** were waits after a failed leg: 175 runs ended `released:cannot-finish:transient`, and 119 of those failed within three minutes (median 11 s), before any agent work. 84 of the fast failures fell on two days (11-18, 11-21) across many tickets. Each one spent a retry of the ticket's (R-BTN-122). After three, `baton:retries` blocked the ticket on the owner: 43 such decisions, answered after a median 18 h (mean 118 h). 19 tickets needed three failed `implement` attempts before one ran.
+
+B-336 stops this for one cause, placement, by matching the executor's error text (`isPlacementFailure` in `src/runner/placement.ts`). Every other setup failure (the clone, the model gateway, a credential, the sandbox's boot) still ends `transient`, costs the ticket a retry, and lets the runner claim the next ticket and fail it the same way. A rule on elapsed time (a failure within N seconds is the host's) would be wrong both ways: a slow placement looks like the ticket's, and a ticket that breaks in its first seconds looks like the host's.
+
+Baton also cannot say how long a leg's setup takes. A leg's start is recorded at the advance, before the session exists, and its finish when the script returns. The executor's own timings (`sandbox … up in N ms`, `npm ci in N ms`) exist only in the runner host's log.
+
+### What to build
+
+1. **`executor_api: 2`: lifecycle events.** `start` takes `onEvent(event)`, and the executor calls it as the session moves through its phases. The events are named by what they mean, never by an isolation technology (R-BTN-107 names no sandbox):
+   - `placing`, then `placed`: the session's host resources are allocated.
+   - `workspace`: the checkout is in place at the claim's snapshot, with the brief's paths and the wrapper.
+   - `ready`: **infrastructure ready**. Everything the session needs that is not repository code is in place, and no repository code has run yet. Credentials and the model gateway count, as does anything else the executor checks before a leg.
+   - `started`, `exited` (with status), `stopped` (with the stop's reason): the calls and the session's end, as `exec`, `end` and `stop` already report them.
+   - `lost`, after `ready`, optional: the session ended for a cause outside it (the node failed, the orchestrator killed it), with that cause.
+
+   An event carries its time and, optionally, a short `step` label for the log (for example `gateway`). `ready` is emitted once per session, and no event before it can follow it. An `executor_api: 1` executor emits none, and the runner treats it as today, B-336's matching included.
+2. **Who emits them.** The events come from the executor's own code on the runner's host, which drives the session's setup, never from inside the session. A process in the session runs repository code once the leg starts, and an event it could send would let a ticket's code name its own failure the host's and retry for free. The executor reports what it observed: its call to place returned, its clone finished, its check of the gateway answered.
+3. **The runner classifies a failure by the last event, not by the error's text.**
+   - **Before `ready`:** the host's. The claim ends `released:host-placement` when no `placed` was seen, else `released:host-setup` (new, beside it in the end reasons table), naming the last event and the step. It spends no retry. The runner stops claiming and probes as B-336's pause does, generalised from placement to "a session reaches `ready`". The probe is the executor's `placementHealth` where it covers the failed phase, else one session started to `ready` and stopped, as B-336's fallback probe is.
+   - **After `ready`:** the ticket's, as today (`released:cannot-finish:*` by R-BTN-122's rules). `lost` is the one exception: it ends `released:host-setup` with the cause.
+   - **A ticket cannot make its own failures the host's.** When a claim of a ticket ended host-side, and the runner's next probe or another ticket's session then reached `ready`, a second host-side end of that same ticket on that leg counts as the ticket's (`released:cannot-finish:transient`, one retry). So a ticket whose setup itself breaks (its checkout cannot be put in place, for one) is not retried free forever.
+4. **Baton records setup time.** The runner reports `ready_at` with the run (on the heartbeat that follows `ready`). Baton keeps it on the run's `claim_legs` row and returns it in the run's history row and in `GET …/legs/{leg}/runs`. A host-side end records the last event and step in the history row's detail. Then the time from a leg's start to `ready` (VM launch, clone, installs, checks) can be read for every run without the host's log. It is a time and a phase name: no body or note (R-BTN-33).
+5. **The spec.** Amend R-BTN-107 (`executor_api: 2`, the events, who emits them, `ready`'s meaning), the end reasons table (`released:host-setup`, `released:host-placement` restated by event), R-BTN-122 (no retry for either, the second-time rule) and §13's data model (`ready_at`). Run `npm run spec:index`.
+
+### What not to do
+
+- No rule on elapsed time: the classification reads the events only.
+- No event from inside the session, and no event after `ready` that makes an earlier failure the host's.
+- Do not drop B-336's matching for `executor_api: 1` executors: it stays their fallback until they move to 2.
+
+### Exit criteria
+
+- Tests with a fake `executor_api: 2` executor:
+  - one failing after `placed` and before `ready` ends the claim `released:host-setup` with that phase, spends no retry, and the runner takes no claim until a probe reaches `ready`;
+  - one failing after `ready` ends `released:cannot-finish:transient` and spends one;
+  - `lost` after `ready` ends `released:host-setup`;
+  - the same ticket's second host-side end, after another session reached `ready`, spends a retry;
+  - an `executor_api: 1` executor behaves as before (B-336's placement tests unchanged and green).
+- A test: a run that reached `ready` has `ready_at` in its history row and in `GET …/legs/{leg}/runs`; a host-side end has its last event and step in the row's detail.
+- `npm test` and `npm run typecheck` green; each behaviour change names its scenario (take numbers with `baton tickets next scenario`); `npm run spec:index` and `npm run check:wiki` green.
+
+### Trust
+
+The events are the executor's, in the runner's process: the runner host's own code (R-BTN-107), reach 3 only through a compromised host. They can make the runner claim less and spare a ticket's retry. They grant nothing, and a ticket's code cannot send one. The second-time rule bounds what a ticket gains if a host is wrong.
+
+### Invariants
+
+- R-BTN-107: Baton names no isolation technology; the events name phases.
+- R-BTN-122: a host's failure spends no retry; a ticket's failure still does.
+- R-BTN-4: Baton counts claims, not resources; the runner alone decides to stop claiming.
+- R-BTN-33: `ready_at` and a phase name are filter fields, not bodies.
+
+## Status
+
+_filed 2026-11-30. The id is the next free number by the scan: this session has no key for `tickets next`._

@@ -16,6 +16,17 @@ describe('parseFrontmatter', () => {
 });
 
 describe('ticketsMarkdown', () => {
+  // Parser coverage for the declarations exercised end to end in S-BTN-72.
+  it('preserves unindented block needs and commas in quoted inline needs', () => {
+    const { tickets } = ticketsMarkdown([
+      file('a.md', 'id: A\nneeds:\n- person:Sign the form\n- release:pkg@1.2.3'),
+      file('b.md', 'id: B\nneeds: ["person:Review, then sign", person:Check the signer\'s name]'),
+    ]);
+    expect(tickets.map((t) => t.outside_needs)).toEqual([
+      [{ kind: 'person', text: 'Sign the form' }, { kind: 'release', text: 'pkg@1.2.3', met: false }],
+      [{ kind: 'person', text: 'Review, then sign' }, { kind: 'person', text: "Check the signer's name" }],
+    ]);
+  });
   it('reads every field: course default and override, requires, tags, order, prs, parent, not_before', () => {
     const { tickets, closed } = ticketsMarkdown([
       file('one.md', 'id: T-1\ntitle: One\nrequires: [agent-venue]\norder: 2\ntags: [EXPEDITE]\nprs: [7]\nparent: T-0\nnot_before: 1792152000000\nmystery: ignored'),

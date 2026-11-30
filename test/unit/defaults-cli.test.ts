@@ -345,6 +345,51 @@ describe('syncMain’s sync key (B-88, R-BTN-93)', () => {
     rmSync(keyDir, { recursive: true, force: true });
   });
 
+  it('S-BTN-72: repo sync posts a fresh release observation from the shipped source at the same git head', async () => {
+    dir = await scaffold();
+    keyDir = mkdtempSync(join(tmpdir(), 'baton-needs-facts-'));
+    const factsFile = join(keyDir, 'facts.json');
+    writeFileSync(factsFile, '[]');
+    writeFileSync(join(dir, 'tickets', 'one.mdx'), [
+      '---', 'id: T-1', 'needs: # External prerequisites', '  # Release and signature',
+      '  - release:@immediately-run/dibber@9.9.9 # release needed',
+      '', '  - person:Sign the form # signature needed',
+      "  - 'person:File form #4' # filing needed", 'title: One', '---', '',
+    ].join('\n'));
+    writeFileSync(join(dir, 'tickets', 'two.mdx'), [
+      '---', 'id: T-2', 'needs: [person:Check issue#12, "person:Sign form #3, then submit"] # prerequisites',
+      'title: Two', '---', '',
+    ].join('\n'));
+    copyFileSync(join(ROOT, '.baton', 'tickets.mjs'), join(dir, '.baton', 'tickets.mjs'));
+    const sha = commitAll(dir);
+    const { transport, seen } = recording();
+    const registry = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockResolvedValueOnce(Response.json({ name: '@immediately-run/dibber', version: '9.9.9' }));
+    vi.stubGlobal('fetch', registry);
+    try {
+      for (const met of [false, true]) {
+        expect(await syncMain({ root: dir, url: 'https://baton.test', factsFile, token: 'test', transport, log: () => {} })).toBe(0);
+        expect(await seen.at(-1)!.json()).toMatchObject({ sha, tickets: expect.arrayContaining([expect.objectContaining({
+          id: 'T-1', title: 'One', outside_needs: [
+            { kind: 'release', text: '@immediately-run/dibber@9.9.9', met },
+            { kind: 'person', text: 'Sign the form' },
+            { kind: 'person', text: 'File form #4' },
+          ],
+        }), expect.objectContaining({
+          id: 'T-2', title: 'Two', outside_needs: [
+            { kind: 'person', text: 'Check issue#12' },
+            { kind: 'person', text: 'Sign form #3, then submit' },
+          ],
+        })]) });
+      }
+      expect(registry).toHaveBeenCalledTimes(2);
+      expect(registry.mock.calls[0][0]).toBe('https://registry.npmjs.org/%40immediately-run%2Fdibber/9.9.9');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('signs the observation, head and board calls with the flag’s key — no bearer, no CI at all', async () => {
     dir = await scaffold();
     keyDir = mkdtempSync(join(tmpdir(), 'baton-b88-key-'));
@@ -1451,6 +1496,39 @@ esac
       g('branch', '-q', '-D', 'claude/A-1-side');
       g('remote', 'remove', 'origin');
       rmSync(origin, { recursive: true, force: true });
+    }
+  });
+
+  it('S-BTN-72: an interactive implement hands back a newly declared need, with no PR', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-need-handoff-'));
+    const checkout = join(dir, 'checkout');
+    const remote = join(dir, 'remote');
+    const g = (...args: string[]) => execFileSync('git', ['-C', checkout, ...args], { stdio: 'ignore' });
+    try {
+      gitInit(checkout);
+      execFileSync('git', ['init', '-q', '--bare', '-b', 'main', remote]);
+      g('remote', 'add', 'origin', remote);
+      mkdirSync(join(checkout, '.baton'));
+      const agent = join(dir, 'agent.mjs');
+      writeFileSync(agent, 'console.log("need-declared person:Sign the form")\n');
+      writeFileSync(join(checkout, '.baton', 'baton.json'), JSON.stringify({ agent_command: `node ${JSON.stringify(agent)}` }));
+      const path = 'A-1.md';
+      const initial = '---\nid: A-1\n---\n';
+      writeFileSync(join(checkout, path), initial);
+      const sha = commitAll(checkout);
+      g('push', '-q', 'origin', 'main');
+      const stub = await load(join(ROOT, '.baton/courses/create-pr/legs/implement.mjs'));
+      const ctx = { checkout, ticket: { id: 'A-1', path }, leg: 'implement', snapshot: { sha }, claim: { station: 'filed' }, default_branch: 'main', can_interact: true };
+      await expect(stub.run(ctx)).rejects.toThrow('requires a new declaration on the default branch');
+      writeFileSync(join(checkout, path), '---\nid: A-1\nneeds: [person:Sign the form]\n---\n');
+      commitAll(checkout);
+      g('push', '-q', 'origin', 'main');
+      g('switch', '-q', '--detach', sha);
+      const result = await stub.run(ctx);
+      expect(decide(result, graphOf(CREATE_PR_COURSE), 'implement', 'filed')).toMatchObject({ kind: 'suspend', reached: 'filed', next: 'implement' });
+      expect(await stub.close(ctx, result)).toBeNull();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 

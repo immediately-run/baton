@@ -154,6 +154,26 @@ describe('R-BTN-88: the export', () => {
 });
 
 describe('R-BTN-88: the import', () => {
+  // The person-need round trip extends the owner-state move in S-BTN-50.
+  it('restores only the unchanged person need at its original index', async () => {
+    const needs = ['Sign the form', 'Verify the release', 'Review the records'].map((text) => ({ kind: 'person' as const, text }));
+    git.add('A', { outside_needs: needs });
+    expect((await git.post()).status).toBe(200);
+    for (const index of [1, 2, 3]) {
+      expect((await keyCall(owner, '/v1/owner/docs/tickets/A/needs/met', { index })).status).toBe(200);
+    }
+    await mirrorCall('/v1/sync/events?after=1000000');
+    expect((await call('/v1/admin/seal', {})).status).toBe(200);
+    const ex = (await call('/v1/admin/export')).json;
+    expect(ex.sections.person_needs_met).toEqual(needs.map(({ text }, idx) => ({ ticket_id: 'docs:A', idx: idx + 1, text })));
+    await wipe();
+    expect((await call('/v1/admin/import', ex)).status).toBe(200);
+    expect(await rows('SELECT * FROM person_needs_met')).toEqual([]);
+    git = new Git().add('A', { outside_needs: [needs[0], { kind: 'person', text: 'Different text' }, { kind: 'release', text: 'pkg@1.2.3', met: false }] });
+    expect((await git.post()).status).toBe(200);
+    expect(await rows('SELECT * FROM person_needs_met')).toEqual([{ ticket_id: 'docs:A', idx: 1, text: needs[0].text }]);
+    expect(await rows('SELECT 1 FROM pending_owner_state')).toEqual([]);
+  });
   it('restores the owner state into an empty Baton, continues the event sequence, unkeys the runners, and refuses a second import', async () => {
     const h = await import('../helpers');
     // A runner to carry: its row exports and resumes unkeyed (§4.8).

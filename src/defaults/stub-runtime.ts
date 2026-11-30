@@ -23,6 +23,8 @@ import { remoteSlug } from './remote-slug';
 import { fetchDefault, fetchPrHead, mergeDefault, prepareFix } from './pr-merge-candidate';
 import { commitsOf, markerOf, unchangedPreparations, trailersOf } from './pr-markers';
 import { UNREACHABLE } from './course-pr';
+import { parseFrontmatter } from './tickets-markdown';
+import { checkOutsideNeed } from '../core/validate';
 
 /** The checkout's own repository (`owner/name`), or null when its origin names none. */
 function homeSlug(checkout: string): string | null {
@@ -86,6 +88,27 @@ function ticketTextOf({ ticket, checkout }: LegCtx): string | null {
   catch (e) {
     if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
     throw new LegError('error.spec', `the leg cannot read its ticket file: ${(e as Error).message}`);
+  }
+}
+
+/** An interaction can hand back the filed ticket only once the declaration is in the source.
+ * Neither the agent's answer alone nor a declaration in its worktree changes the position. */
+function verifyNeedDeclaration(ctx: LegCtx, previous: string | null, entry: string, run: PrExec): void {
+  const { path } = ctx.ticket;
+  const colon = entry.indexOf(':');
+  const kind = entry.slice(0, colon);
+  if (ctx.claim?.station !== 'filed' || !path || previous == null || colon < 0
+    || !checkOutsideNeed({ kind, text: entry.slice(colon + 1), ...(kind === 'release' ? { met: false } : {}) })) {
+    throw new LegError('error.contract-output', 'need-declared requires a filed Markdown ticket and a valid needs entry');
+  }
+  const branch = ticketsBranch(ctx.checkout, defaultBranch(ctx));
+  const ref = `refs/remotes/origin/${branch}`;
+  run('git', ['fetch', '-q', 'origin', `+refs/heads/${branch}:${ref}`], ctx.checkout);
+  const before = parseFrontmatter(previous)?.needs;
+  const current = parseFrontmatter(run('git', ['show', `${ref}:${path}`], ctx.checkout));
+  if (current?.id !== bareTicketId(ctx.ticket) || !Array.isArray(current.needs) || !current.needs.includes(entry)
+    || (Array.isArray(before) && before.includes(entry))) {
+    throw new LegError('error.contract-output', 'need-declared requires a new declaration on the default branch');
   }
 }
 
@@ -188,7 +211,10 @@ export function makeLeg({ course, leg, reads, spec, overridePath, shipped }: Stu
     },
     close(ctx: CloseCtx, result: Parameters<typeof closeLeg>[1]) {
       // B-311: the reconcile leg's answer is its position; it writes no closing marker.
+      // B-364: a fix that found every PR merged, and B-363: an implement that declared a need and
+      // went back to filed, have no closing marker either.
       if (spec.reconcile || (course === 'create-pr' && leg === 'fix' && result.reached === 'merged')) return null;
+      if (course === 'create-pr' && leg === 'implement' && result?.reached === 'filed') return null;
       return closeLeg({ ...ctx, default_branch: defaultBranch(ctx) }, result);
     },
     async handoff() { return null; },
@@ -521,6 +547,11 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
         const merged = await verifyPrsMerged({ checkout: ctx.checkout, ticket: ctx.ticket, forge_home: ctx.forge_home, forge_repositories: ctx.forge_repositories, branchPatterns: patterns, repositories: ticketRepositories(ticketText, settings.repos), prRefs: ticketPrRefs(ticketText) }, legRun);
         if (process.env.BATON_VERBOSE) process.stderr.write(`${heading}the forge verified ${merged.join(', ')} merged, none open, on a branch matching ${patterns.join(' or ')}\n`);
       } else if (verify === 'pr') {
+        const need = /^need-declared (.+)$/.exec(lastLine(out));
+        if (canInteract && leg === 'implement' && !conclusion && need) {
+          verifyNeedDeclaration(ctx, ticketText, need[1], legRun);
+          return { suspend: true, reached: 'filed', next: 'implement', detail: 'Outside need declared on the default branch.' };
+        }
         const claimed = delivered && !names ? findDelivered(out) : null;
         if (claimed) {
           const shas = verifyDelivered({ checkout: ctx.checkout, shas: claimed.shas, branch: ticketsBranch(ctx.checkout, defaultBranch(ctx)) }, legRun);

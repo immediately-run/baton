@@ -303,6 +303,12 @@ export const ACTIONS: Action[] = [
     ui: { route: { method: 'POST', path: '/v1/ui/overrides/{ticket}' }, view: ['repository/tickets/{ticket}'] },
   },
   {
+    id: 'owner.need-met', summary: 'Mark one declared person need met (one-based index).',
+    effect: 'write', http: { method: 'POST', path: '/v1/owner/{repository}/tickets/{ticket}/needs/met' },
+    callers: [OWNER],
+    input: { type: 'object', required: ['index'], properties: { index: { type: 'integer' } } },
+  },
+  {
     id: 'owner.resolve-all', summary: 'Answer retry decisions: retry or park the matching tickets together.',
     effect: 'write', http: { method: 'POST', path: '/v1/admin/repositories/{repository}/resolve' },
     ownerHttp: { method: 'POST', path: '/v1/owner/{repository}/resolve' },
