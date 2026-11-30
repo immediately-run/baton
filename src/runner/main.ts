@@ -317,11 +317,12 @@ function hadExplicitCourses(home: string, repository: string): boolean {
   };
   const read: HistoryGit = (args) => git(home, args, { timeoutMs: budget() });
   const revisions = checkoutTips(read);
-  const resolveBlobs = (tips: string[], path: string): (string | null)[] => {
+  type SettingsBlob = { oid: string; size: number };
+  const resolveBlobs = (tips: string[], path: string): (SettingsBlob | null)[] => {
     if (!tips.length) return [];
     // Resolve tracked links inside each tree without loading the blobs themselves.
     const requests = tips.map((tip) => `${tip}:${path}`);
-    const output: Buffer = gitBuffer(home, ['cat-file', '--batch-check=%(objectname) %(objecttype)', '--follow-symlinks'], {
+    const output: Buffer = gitBuffer(home, ['cat-file', '--batch-check=%(objectname) %(objecttype) %(objectsize)', '--follow-symlinks'], {
       timeoutMs: budget(), input: `${requests.join('\n')}\n`,
     });
     let offset = 0;
@@ -330,8 +331,8 @@ function hadExplicitCourses(home: string, repository: string): boolean {
       if (end < 0) throw new Error('incomplete historical settings lookup');
       const line = output.toString('utf8', offset, end);
       offset = end + 1;
-      const object = /^([0-9a-f]+) (blob|tree|commit|tag)$/.exec(line);
-      if (object) return object[2] === 'blob' ? object[1] : null;
+      const object = /^([0-9a-f]+) (blob|tree|commit|tag) (\d+)$/.exec(line);
+      if (object) return object[2] === 'blob' ? { oid: object[1], size: Number(object[3]) } : null;
       if (line === `${request} missing`) return null;
       const link = /^(?:symlink|dangling|loop|notdir) (\d+)$/.exec(line);
       if (!link) throw new Error('unexpected historical settings lookup result');
@@ -344,14 +345,53 @@ function hadExplicitCourses(home: string, repository: string): boolean {
     return blobs;
   };
   const configs = new Map<string, Record<string, unknown> | null>();
+  const remember = (oid: string, text: string) => {
+    try { configs.set(oid, parseSettings(text)); } catch { configs.set(oid, null); }
+  };
   const configAt = (oid: string) => {
     if (!configs.has(oid)) {
       // Keep Git read errors separate from invalid historical JSON.
-      const text = read(['cat-file', 'blob', oid]);
-      try { configs.set(oid, parseSettings(text)); } catch { configs.set(oid, null); }
+      remember(oid, read(['cat-file', 'blob', oid]));
     }
     return configs.get(oid)!;
   };
+  const loadBatch = (batch: Map<string, number>) => {
+    const output = gitBuffer(home, ['cat-file', '--batch'], { timeoutMs: budget(), input: `${[...batch.keys()].join('\n')}\n` });
+    let offset = 0;
+    for (const [oid, size] of batch) {
+      const end = output.indexOf(10, offset);
+      if (end < 0 || output.toString('utf8', offset, end) !== `${oid} blob ${size}` || output[end + 1 + size] !== 10) {
+        throw new Error('unexpected historical settings blob');
+      }
+      remember(oid, output.toString('utf8', end + 1, end + 1 + size));
+      offset = end + 2 + size;
+    }
+    if (offset !== output.length) throw new Error('unexpected data after historical settings blobs');
+  };
+  function* settingsBatches(blobs: (SettingsBlob | null)[]) {
+    // Keep each prefetched batch well under Git's output cap. A large blob is read
+    // alone, and only if validation has not already succeeded in a newer batch.
+    const limit = 1 << 20;
+    for (let i = 0; i < blobs.length;) {
+      const batch = new Map<string, number>();
+      let bytes = 0;
+      let end = i;
+      for (; end < blobs.length; end++) {
+        const blob = blobs[end];
+        if (blob === null || configs.has(blob.oid) || batch.has(blob.oid)) continue;
+        const cost = blob.size + 128; // Allow for Git's header and delimiters.
+        if (bytes + cost > limit) break;
+        batch.set(blob.oid, blob.size);
+        bytes += cost;
+      }
+      if (batch.size) loadBatch(batch);
+      if (end === i) end++; // configAt reads this large blob with the usual per-read cap.
+      yield blobs.slice(i, end).map((blob, index) => ({
+        blob, index: i + index, config: blob === null ? null : configAt(blob.oid),
+      }));
+      i = end;
+    }
+  }
   const needsInterim = Symbol('needs interim settings');
   const validExplicit = (config: Record<string, unknown>, fallback: () => Record<string, unknown> | null) => {
     let declared: RunnerOptions['courses'] | null;
@@ -373,25 +413,34 @@ function hadExplicitCourses(home: string, repository: string): boolean {
     }
     return false;
   };
-  const pending: { tip: string; oid: string; config: Record<string, unknown> }[] = [];
   const results = new Map<string, boolean | typeof needsInterim>();
-  for (const [i, oid] of resolveBlobs(revisions, COURSE_SETTINGS).entries()) {
-    if (oid === null) continue;
-    const config = configAt(oid);
-    if (config === null) continue;
-    const result = results.get(oid) ?? validExplicit(config, () => { throw needsInterim; });
-    if (result === true) return true;
-    results.set(oid, result);
-    if (result === needsInterim) pending.push({ tip: revisions[i], oid, config });
-  }
-  const checked = new Set<string>();
-  for (const [i, oid] of resolveBlobs(pending.map(({ tip }) => tip), INTERIM_SETTINGS).entries()) {
-    const entry = pending[i];
-    const pair = `${entry.oid}:${oid}`;
-    if (checked.has(pair) || oid === null) continue;
-    checked.add(pair);
-    const interim = configAt(oid);
-    if (interim !== null && validExplicit(entry.config, () => interim) === true) return true;
+  const checkedPairs = new Set<string>();
+  for (const batch of settingsBatches(resolveBlobs(revisions, COURSE_SETTINGS))) {
+    const pending: { tip: string; oid: string; config: Record<string, unknown> }[] = [];
+    let inlineValid = false;
+    for (const { blob, index, config } of batch) {
+      if (blob === null || config === null) continue;
+      const result = results.get(blob.oid) ?? validExplicit(config, () => { throw needsInterim; });
+      if (result === true) {
+        inlineValid = true;
+        break;
+      }
+      results.set(blob.oid, result);
+      if (result === needsInterim) pending.push({ tip: revisions[index], oid: blob.oid, config });
+    }
+    // Finish these declarations before reading the next batch of older primary
+    // blobs. Only resolve interim paths that the live parser actually needs.
+    for (const fallbacks of settingsBatches(resolveBlobs(pending.map(({ tip }) => tip), INTERIM_SETTINGS))) {
+      for (const { blob, index, config } of fallbacks) {
+        if (blob === null || config === null) continue;
+        const entry = pending[index];
+        const pair = `${entry.oid}:${blob.oid}`;
+        if (checkedPairs.has(pair)) continue;
+        if (validExplicit(entry.config, () => config) === true) return true;
+        checkedPairs.add(pair);
+      }
+    }
+    if (inlineValid) return true;
   }
   return false;
 }

@@ -217,6 +217,30 @@ describe('S-BTN-313 refresh course versions and request a restart', () => {
     expect(() => courseReader(fallback, 'docs')()).toThrow(expect.objectContaining({ code: 'ENOBUFS' }));
   });
 
+  it('validates a recent interim-versioned declaration before reading older oversized primary settings', () => {
+    const legacy = join(dir, 'legacy');
+    writeFileSync(join(source, settings), '{"skills_version":2}' + ' '.repeat(17 << 20));
+    commit(source);
+    git(dir, ['clone', '-q', source, legacy]);
+    expect(servedCourses(legacy)).toEqual([{ course: 'relay', version: 2 }]);
+
+    const interimPath = 'scripts/data/baton.json';
+    mkdirSync(join(source, 'scripts/data'), { recursive: true });
+    writeFileSync(join(source, interimPath), '{"skills_version":1}');
+    git(source, ['add', interimPath]);
+    writeFileSync(join(source, settings), '{"courses":[{"id":"relay"}]}');
+    commit(source);
+    expect(refreshHome(legacy, log)).toBe(true);
+    expect(servedCourses(legacy)).toEqual([{ course: 'relay', version: 1 }]);
+
+    writeFileSync(join(source, settings), '{"skills_version":2}');
+    git(source, ['rm', interimPath]);
+    commit(source);
+    expect(refreshHome(legacy, log)).toBe(true);
+    expect(existsSync(join(legacy, '.git/baton-explicit-courses'))).toBe(false);
+    expect(courseReader(legacy, 'docs')()).toEqual([]);
+  });
+
   it('preserves removal when the old default tip is the second parent of the new tip', () => {
     expect(servedCourses(home)).toEqual([{ course: 'relay', version: 1 }]);
     git(source, ['switch', '--orphan', 'trunk']);
@@ -322,7 +346,7 @@ describe('S-BTN-313 refresh course versions and request a restart', () => {
     expect(courseReader(legacy, 'docs', 'relay')()).toEqual([{ course: 'relay', version: 2 }]);
   });
 
-  it('starts a legacy home with 6000 retained tips sharing the same settings', () => {
+  it.each([false, true])('starts a legacy home with 6000 retained tips (distinct settings: %s)', (distinct) => {
     const legacy = join(dir, 'long-legacy');
     mkdirSync(join(legacy, '.baton/courses/relay'), { recursive: true });
     git(legacy, ['init', '-q', '-b', 'main']);
@@ -332,9 +356,13 @@ describe('S-BTN-313 refresh course versions and request a restart', () => {
     // Populate real commit trees in one Git invocation, then record those tips in the
     // fixture's HEAD log without paying for 6000 separate worktree updates.
     const identity = 'Test <test@example.test> 1795000000 +0000';
-    const input = Array.from({ length: 5999 }, (_, i) =>
-      `commit refs/heads/main\ncommitter ${identity}\ndata 1\nx\n${i === 0 ? `from ${first}\n` : ''}\n`).join('');
+    const input = Array.from({ length: 5999 }, (_, i) => {
+      const contents = JSON.stringify({ skills_version: 2, unrelated: `\u00e9${i}` }, null, 2);
+      const modify = distinct ? `M 100644 inline ${settings}\ndata ${Buffer.byteLength(contents)}\n${contents}\n` : '';
+      return `commit refs/heads/main\ncommitter ${identity}\ndata 1\nx\n${i === 0 ? `from ${first}\n` : ''}${modify}\n`;
+    }).join('');
     git(legacy, ['fast-import', '--quiet'], { input });
+    git(legacy, ['restore', '--source=HEAD', '--', settings]);
     const tips = git(legacy, ['rev-list', '--reverse', 'HEAD']).trim().split('\n');
     expect(tips).toHaveLength(6000);
     writeFileSync(join(legacy, '.git/logs/HEAD'), tips.map((tip, i) =>
