@@ -155,9 +155,10 @@ print its way to `success`.
 
 Built, and stated in §8.3: the interface (`start`, `exec`, `stop`, `end`, and a `salvage` that
 returns null), the `builtin` and `pinned` sources, and every call into repository code going
-through `exec`. A runner started with `--executor home` refuses to start. Baton's server records
-nothing about an executor: a heartbeat carries no `executor` and an `advance` no
-`executor_digest`, `environment` or `instance`. As designed, `brief` also holds the leg's input
+through `exec`. A runner started with `--executor home` refuses to start. Of an executor, Baton's
+server records what it `provides` (the heartbeat's `executor: {provides}`, §8.3) and nothing else:
+a heartbeat carries no `source`, `digest` or `api`, and an `advance` no `executor_digest`,
+`environment` or `instance`. As designed, `brief` also holds the leg's input
 URIs, the hand-off document, the leg's instructions and its agent command (R-BTN-131), and how the
 session reads its leg events (R-BTN-198); and `end`'s `result` is the session's
 `baton-leg-result` block or the agent's last line, which the runner checks as R-BTN-106 checks a

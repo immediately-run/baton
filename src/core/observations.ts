@@ -71,11 +71,15 @@ export class Observations {
   }
 
   /** A refused post's number, used without judging it: it is no longer outstanding. */
-  release(repo: string, n: number, issuer: string | null = null): void {
+  release(repo: string, n: number, issuer: string | null = null, failed = false): void {
     this.c.store.transaction(() => {
       const h = this.row(repo);
       if (h.last_handed_out !== n || h.observation_issuer !== issuer || h.handed_out_at === null) return;
-      if (!this.expire(repo, h, this.c.now())) this.clear(repo);
+      const now = this.c.now();
+      if (!this.expire(repo, h, now)) {
+        this.clear(repo);
+        if (failed) this.result(repo, n, 'read-failed');
+      }
     });
   }
 
@@ -133,7 +137,7 @@ export class Observations {
   }
 
   /** Record an accepted reading's number (the post's own transaction). */
-  accept(repo: string, n: number, sync: { version: string | null; missingEvidence: boolean }): void {
+  accept(repo: string, n: number, sync: { version: string | null; missingEvidence: boolean }, failure: 'snapshot-rejected' | null = null): void {
     const prior = this.row(repo).observation;
     // Only a crossing of an ended claim's observation can change the freshness gate. Check
     // all ends, including tickets currently held/blocked: those may be reoffered in this sync.
@@ -142,5 +146,13 @@ export class Observations {
     const write = () => this.c.store.exec('UPDATE board_head SET observation = ?, sync_cli_version = ?, sync_missing_evidence = ? WHERE repository_id = ? AND observation < ?',
       n, sync.version, Number(sync.missingEvidence), repo, n);
     if (changed) write(); else nonScheduling(this.c.store, write);
+    this.result(repo, n, failure);
+  }
+
+  /** One outcome per repository, ordered by the observation rather than wall clock ties. */
+  private result(repo: string, n: number, failure: 'snapshot-rejected' | 'read-failed' | null) {
+    nonScheduling(this.c.store, () => this.c.store.exec(`INSERT INTO sync_results (repository_id, observation, at, failure) VALUES (?, ?, ?, ?)
+      ON CONFLICT (repository_id) DO UPDATE SET observation = excluded.observation, at = excluded.at, failure = excluded.failure
+      WHERE excluded.observation > sync_results.observation`, repo, n, this.c.now(), failure));
   }
 }

@@ -186,7 +186,7 @@ Not built either, each a design its rule below still states:
       reason the rule that raises it names. Every rule that raises one names it; nothing else
       lists them.
       - It carries a `detail` of identifiers and numbers only (§12.3).
-      - It closes when its cause ends. One raised within an hour of an earlier one of the same
+      - It closes when its cause ends, including the queue-health reports (R-BTN-75, R-BTN-72). One raised within an hour of an earlier one of the same
         `(type, ticket, ref)` closing is the same entry, its `detail` counting the raises
         (`reraised`).
       - `baton.runner-faulting` is one notice per runner key in each repository with an
@@ -276,8 +276,8 @@ Not built either, each a design its rule below still states:
     their charges, recomputes automatic retry state from surviving charges and lifts any
     exhaustion hold that no longer follows from them, recording the burst on the correction.
     Where the surviving charges no longer support an exhaustion, the timed retry it was given is
-    an ordinary attempt. A renumbered ticket (R-BTN-147) is corrected at its present id; its
-    claims keep theirs. Owner actions, an answered retry decision among them, and non-retryable
+    an ordinary attempt. A renumbered ticket (R-BTN-147) is counted, and corrected at its
+    present id, over the claims of every id it has had; its claims keep theirs. Owner actions, an answered retry decision among them, and non-retryable
     failures retain their normal handling.
   - **Runner admission.** A first burst backs off the key for five minutes; a new burst
     doubles that delay up to one hour. A qualifying window with no already attributed ends is

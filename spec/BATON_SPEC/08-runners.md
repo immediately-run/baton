@@ -39,6 +39,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   | `harness` | a name the runner declares, `^[a-z0-9][a-z0-9-]{0,63}$`; Baton records it as a label and derives no capabilities or behavior from it |
   | `kind` | `vm`, `local` or `cloud`: a label no rule reads |
   | `model_id` | optional; a label no rule reads |
+  | `executor` | optional, a CLI runner's: `{provides: [<capability>…]}` (R-BTN-107) |
   | `capabilities` | the declared capabilities, roles and holdings (R-BTN-121, R-BTN-174) |
   | `host` | optional: `{memory_mb?}`, the numeric dimensions the runner declares for a verdict's `host` (R-BTN-174); a dimension left out meets no requirement on it |
   | `tags` | optional (R-BTN-60) |
@@ -146,6 +147,11 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   attempt, and when a heartbeat answer's `selection_wants` count is above zero, it asks `POST
   /v1/runner/selections` for a selection want (R-BTN-205) and answers one before it claims. A claim that waits (R-BTN-40, R-BTN-195) holds only
   its own place, never the runner's other claims.
+  - **Starved runner.** A live runner whose claims receive only refusals for 15 minutes while
+    granted repositories have queued legs raises `baton.runner-starved` (R-BTN-163), visible
+    in the affected repositories. Its `detail.codes` lists the refusal codes and counts.
+    A successful claim, loss of liveness or the end of the work in scope clears the streak and
+    closes the condition. This does not gate claims.
   - **Restart requested.** With `--restart-when-behind`, at a claim boundary with no claims
     held, the runner compares its loaded CLI checkout commit with its branch's local tracking ref.
     If strictly behind, it logs why and takes the graceful drain path, exiting `75` instead
@@ -294,7 +300,8 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
       leg environment (R-BTN-144), the claim's scope (§12.9), the ticket's branches — its
       course's `branch_pattern` with the ticket's id in place, and its leg-state branch
       (R-BTN-190) — and, as hints, whether the leg is `autonomous` (R-BTN-195)
-      and `reads_only` (R-BTN-183). The claim id and runner secret are not brief fields;
+      and `reads_only` (R-BTN-183). For a leg it also holds `needs`: the `inference:*`
+      capabilities the leg requires, after role expansion, which the executor resolves. The claim id and runner secret are not brief fields;
       credential inheritance is governed by R-BTN-144. `channel` is the address of the leg's
       channel (R-BTN-106). A handle may name
       the session's link, which the runner reports as R-BTN-113 says.
@@ -329,12 +336,20 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     The runner logs the pause once, declares zero concurrency (R-BTN-4), and probes on backoff
     until placement recovers. Without the optional hook, the recovery probe starts and stops a
     source session without running repository code. Other held claims are not stopped.
+  - **What an executor provides.** An executor states `provides`, the capability names it can
+    honour; the heartbeat carries them as `executor: {provides}`, at most 64, and Baton stores them
+    and matches them by name as it does declared capabilities (R-BTN-174). A name beginning
+    `runner:` is refused `invalid-params`, and the runner refuses a bundle stating one. A pinned
+    executor that provides an inference need resolves it itself; one that does not is offered no
+    leg requiring it.
   - **The source is the runner host's choice**: `runner.json` `executor`, or `baton runner start
     --executor <source>`, never a repository file.
     - **`builtin`** (the default, no configuration): every call is a detached child of the
       runner in its own process group, as the runner's OS user, stopped by signals to the group;
       the channel is a Unix socket in the runner's state directory, mode 0600; it offers no
-      `reattach`. `builtin` keeps nothing apart. A leg can read the runner's state and key
+      `reattach`. It resolves no inference need: it runs `agent_command` as written, `--model`
+      included, so it provides every inference need the legs of the courses it serves require.
+      `builtin` keeps nothing apart. A leg can read the runner's state and key
       files, use its ssh-agent, act for any claim its runner holds and write wherever the
       runner's user can, and a process that leaves its group outlives its leg's stop. So under
       `builtin` every separation this spec gives a leg — the fence, the leg environment and

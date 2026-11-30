@@ -126,11 +126,13 @@ it('S-BTN-72: outside needs upgrades main with migrations 147, 148 and 155 alrea
   await runInDurableObject(stub, (o: Baton, state: DurableObjectState) => {
     const sql = state.storage.sql;
     sql.exec('PRAGMA foreign_keys = ON');
-    const ledger = () => sql.exec('SELECT id, applied_at FROM _baton_migrations WHERE id BETWEEN 147 AND 156 ORDER BY id').toArray();
+    const ledger = () => sql.exec('SELECT id, applied_at FROM _baton_migrations WHERE id BETWEEN 147 AND 163 ORDER BY id').toArray();
     expect(ledger()).toEqual(baseLedger);
     seedSoakPosition(sql);
     o.core.migrate();
-    expect(ledger()).toEqual([...baseLedger, { id: 156, applied_at: expect.any(Number) }]);
+    expect(ledger()).toEqual([147, 148, 155, 156, 157, 158, 159, 160, 161, 162, 163].map((id) => ({
+      id, applied_at: id <= 155 ? 1 : expect.any(Number),
+    })));
     expect(sql.exec('SELECT repository_id, at FROM soak_positions').toArray()).toEqual([{ repository_id: 'docs', at: 10 }]);
     expect(sql.exec("SELECT name FROM pragma_table_info('conditions') WHERE name = 'unranked_json'").toArray()).toEqual([{ name: 'unranked_json' }]);
     expect(sql.exec("SELECT name FROM pragma_table_info('tickets') WHERE name = 'outside_needs'").toArray()).toEqual([{ name: 'outside_needs' }]);

@@ -54,6 +54,9 @@ export interface RunnerOptions {
    *  each time it is asked, so a runner whose declaration lacks one says so at startup. Injected by
    *  `baton run`; absent, no such line. B-103: every served course's legs, not one course's. */
   legNeeds?: (courses: RunnerOptions['courses']) => Promise<string[]> | string[];
+  /** R-BTN-107 (B-429): the `inference:*` needs those legs require, of a type their course leaves to
+   *  the executor — what `builtin`, which runs `agent_command` as written, provides. */
+  inferenceNeeds?: (courses: RunnerOptions['courses']) => string[];
   /** The courses this runner serves and declares (B-103, rule 9): every course its home checkout
    *  declares, or the one `--course` narrowed it to. The claim it takes names the ticket's course
    *  (`course_id`), which `runClaim` loads from the claim's snapshot — so one runner, one checkout,
@@ -192,7 +195,10 @@ export class Runner {
       this.legacy.add(was.claim.id);
     }
     this.startedInLease = was.last_ok != null && !leaseLostFrom(was, this.now());
-    this.sidecar = new Sidecar({ ...this.o, readCourses: () => this.o.courses, concurrency: k, now: this.now, log: this.log }, this.state, this.locks,
+    this.sidecar = new Sidecar({ ...this.o, readCourses: () => this.o.courses, concurrency: k, now: this.now, log: this.log,
+      // R-BTN-107 (B-429): `builtin` resolves no need — the agent command is the host's whole answer —
+      // so it provides each one asked of it; any other executor provides what it says it resolves.
+      provides: (courses) => this.executor.source === 'builtin' ? this.o.inferenceNeeds?.(courses) ?? [] : this.executor.provides }, this.state, this.locks,
       () => ({ live: [...this.slots], persisted: this.persisted, epoch: this.epoch, pendingRequests: this.claimsOut, placementPaused: this.placement.paused }),
       (why) => this.drain(why));
   }

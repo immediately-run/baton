@@ -48,23 +48,41 @@ export function afterFailure(count: number, policy: { backoff_ms: number[]; max_
 }
 
 /** The ids one ticket has had, oldest first, with the stretch of the event log each was its name.
- *  A refund follows a renumbered ticket (R-BTN-147) to its present id; claims and events keep theirs. */
+ *  Counting and refunds follow a renumbered ticket (R-BTN-147); its claims and events keep their ids. */
 export type Lineage = { id: string; from: number; to: number }[];
 
 const MAX_SEQ = Number.MAX_SAFE_INTEGER;
 
-/** The lineage from `ticket`, whose claim's end is event `seq`, forward over the source's renumberings. */
-export function lineageFrom(store: Store, ticket: string, seq: number): Lineage {
+/** The lineage of the ticket that is `ticket` now: back over the source's renumberings to its first id.
+ *  An id handed on and taken again by another ticket is that other ticket's only since. */
+export function lineageOf(store: Store, ticket: string): Lineage {
   const repository = ticket.slice(0, ticket.indexOf(':'));
-  const out: Lineage = [{ id: ticket, from: 0, to: MAX_SEQ }];
-  for (let at = seq; ;) {
-    const last = out[out.length - 1];
+  const local = (id: string) => id.slice(repository.length + 1);
+  const move = (end: 'from' | 'to', id: string, before: number) => store.exec<{ seq: number; was: string }>(
+    `SELECT seq, json_extract(detail_json, '$.from') AS was FROM events
+     WHERE kind = 'renumbered' AND +repository_id = ? AND seq < ? AND json_extract(detail_json, '$.${end}') = ?
+     ORDER BY seq DESC LIMIT 1`, repository, before, local(id)).toArray()[0];
+  const out: Lineage = [];
+  for (let id = ticket, to = MAX_SEQ; ;) {
+    const taken = move('to', id, to);
+    const left = move('from', id, to);
+    const from = Math.max(taken?.seq ?? 0, left?.seq ?? 0);
+    out.unshift({ id, from, to });
+    if (!taken || taken.seq !== from) return out;
+    id = `${repository}:${taken.was}`;
+    to = taken.seq;
+  }
+}
+
+/** The present id of the ticket whose claim under `ticket` ended at event `seq`. */
+export function presentId(store: Store, ticket: string, seq: number): string {
+  const repository = ticket.slice(0, ticket.indexOf(':'));
+  for (let id = ticket, at = seq; ;) {
     const moved = store.exec<{ seq: number; next: string }>(`SELECT seq, json_extract(detail_json, '$.to') AS next FROM events
-      WHERE repository_id = ? AND seq > ? AND kind = 'renumbered' AND json_extract(detail_json, '$.from') = ?
-      ORDER BY seq LIMIT 1`, repository, at, last.id.slice(repository.length + 1)).toArray()[0];
-    if (!moved) return out;
-    last.to = moved.seq;
-    out.push({ id: `${repository}:${moved.next}`, from: moved.seq, to: MAX_SEQ });
+      WHERE kind = 'renumbered' AND +repository_id = ? AND seq > ? AND json_extract(detail_json, '$.from') = ?
+      ORDER BY seq LIMIT 1`, repository, at, id.slice(repository.length + 1)).toArray()[0];
+    if (!moved) return id;
+    id = `${repository}:${moved.next}`;
     at = moved.seq;
   }
 }

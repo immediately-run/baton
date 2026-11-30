@@ -262,6 +262,68 @@ it.each([false, true])('a refund that undoes the first exhaustion makes the time
   expect(await state()).toMatchObject([{ hold: retryFailed ? 1 : 0 }]);
 });
 
+it.each(['before', 'after'] as const)('counts a failure after a renumber and an undone exhaustion together (renumbered %s the timed retry)', async (when) => {
+  const git = await faultBoard(3);
+  await seedRetryPolicy({ backoff_ms: [minute], max_failed: 3 });
+  await seedExhaustedRetryDelay(60);
+  const a = await runner('vm-a');
+  const b = await runner('vm-b');
+  const c = await runner('mac');
+  const [x, a1, a2] = await take(a, 0, 1, 2);
+  await a.fail(x);
+  for (const [n, w] of [[1, b], [2, a]] as const) {
+    await setClock(start + n * minute);
+    expect((await git.refresh()).status).toBe(200);
+    await w.fail((await take(w, 0))[0]);
+  }
+  const renumber = async () => {
+    const path = git.tickets.get('FAULT-0')?.path;
+    git.tickets.delete('FAULT-0');
+    delete git.stations['FAULT-0'];
+    git.add('FAULT-9', { path });
+    expect(await git.post()).toMatchObject({ status: 200, renumbered: [expect.objectContaining({ from: 'FAULT-0', to: 'FAULT-9' })] });
+  };
+  const hold = (n: number) => rows(`SELECT hold, hold_reason FROM ticket_overrides WHERE ticket_id = 'docs:FAULT-${n}'`);
+  expect(await hold(0)).toEqual([{ hold: 1, hold_reason: 'attempts-exhausted' }]);
+  if (when === 'before') await renumber();
+  await setClock(start + 3 * minute);
+  await tick();
+  expect((await git.refresh()).status).toBe(200);
+  if (when === 'after') await renumber();
+  await b.fail((await take(b, 9))[0]);
+  expect(await hold(9)).toEqual([{ hold: 1, hold_reason: 'attempts-exhausted' }]);
+  // A's burst refunds two of the three failures behind the exhaustion: B's two survive, one under each id.
+  await a.fail(a1);
+  await a.fail(a2);
+  expect(await hold(9)).toMatchObject([{ hold: 0 }]);
+  expect(await rows('SELECT ticket_id FROM claims WHERE failed_attempt = 1 ORDER BY id'))
+    .toEqual([{ ticket_id: 'docs:FAULT-0' }, { ticket_id: 'docs:FAULT-9' }]);
+  await setClock(start + 5 * minute);
+  expect((await git.refresh()).status).toBe(200);
+  await c.fail((await take(c, 9))[0]);
+  expect(await hold(9)).toEqual([{ hold: 1, hold_reason: 'attempts-exhausted' }]);
+});
+
+it('does not count the failures of a renumbered ticket against another that takes its old id', async () => {
+  const git = await faultBoard(1);
+  await seedRetryPolicy({ backoff_ms: [minute], max_failed: 2 });
+  const a = await runner('vm-a');
+  await a.fail((await take(a, 0))[0]);
+  const path = git.tickets.get('FAULT-0')?.path;
+  git.tickets.delete('FAULT-0');
+  delete git.stations['FAULT-0'];
+  git.add('FAULT-9', { path });
+  expect((await git.post()).status).toBe(200);
+  git.add('FAULT-0', { path: 'tickets/another.mdx' });
+  expect((await git.post()).status).toBe(200);
+  await a.fail((await take(a, 0))[0]);
+  expect(await rows("SELECT hold FROM ticket_overrides WHERE ticket_id = 'docs:FAULT-0'")).toEqual([{ hold: 0 }]);
+  await setClock(start + minute);
+  expect((await git.refresh()).status).toBe(200);
+  await a.fail((await take(a, 9))[0]);
+  expect(await rows("SELECT hold FROM ticket_overrides WHERE ticket_id = 'docs:FAULT-9'")).toEqual([{ hold: 1 }]);
+});
+
 it('preserves an owner hold placed while the failing claim is active', async () => {
   await faultBoard(3);
   await seedRetryPolicy({ backoff_ms: [minute], max_failed: 1 });

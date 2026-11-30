@@ -37,6 +37,7 @@ export const STATE_MARKS: Record<string, { glyph: string; tone: Tone }> = {
   held: { glyph: '‖', tone: 'mut' },
   blocked: { glyph: '▲', tone: 'warn' },
   'backing-off': { glyph: '↻', tone: 'mut' },
+  'awaiting-sync': { glyph: '↻', tone: 'warn' },
   suspended: { glyph: '◇', tone: 'mut' },
   ready: { glyph: '○', tone: 'mut' },
   closed: { glyph: '✓', tone: 'ok' },
@@ -124,6 +125,8 @@ export function reasonOf(row: Pick<TicketRow, 'state' | 'detail' | 'eligible_run
     }
     case 'backing-off':
       return <>Backing off — <Text value={d.attempt ?? '—'} /> of <Text value={d.max_runs ?? '—'} /> failed attempts{num(d.until) !== null ? <>; offered again <RelTime at={d.until} /></> : null}</>;
+    case 'awaiting-sync':
+      return <>Waiting for a sync after the last claim ended.</>;
     case 'waiting-person':
       return <>Decision open — a person answers <Text mono value={d.leg ?? '—'} />{str(d.question_id) ? <> (question <Text mono value={d.question_id} />)</> : null}</>;
     case 'unconfirmed':

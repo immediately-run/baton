@@ -111,6 +111,8 @@ export const HOLDING_TYPE = '[a-z][a-z0-9-]{0,31}';
 export const HOLDING_VALUE = '[A-Za-z0-9:._/@-]{1,128}';
 const HOLDING = new RegExp(`^${HOLDING_TYPE}:${HOLDING_VALUE}$`);
 export { HOLDING };
+/** A declared or provided capability's shape (R-BTN-121). */
+export const isCapabilityName = (c: string) => NAME.test(c) || HOLDING.test(c);
 const ACTIVITY_ID = /^[A-Za-z0-9._:-]{1,64}$/;
 /** §6.8: a transcript path — no `..` segment is checked separately. */
 const TRANSCRIPT_PATH = /^[A-Za-z0-9._/-]{1,256}$/;
@@ -229,6 +231,8 @@ export interface Heartbeat {
   tags: string[];
   /** R-BTN-107: how the runner isolates a leg — `process` (the default), `attached` or `session`. */
   isolation: 'attached' | 'process' | 'session';
+  /** R-BTN-107 (B-429): the capabilities the runner's executor provides; none from a sidecar. */
+  provides: string[];
   lease_timeout_s: number;
   /** The courses the runner's checkouts run, at their versions (R-BTN-22, R-BTN-48): rule 9. */
   courses: { repository: string; course: string; version: number }[];
@@ -340,6 +344,13 @@ export function checkHeartbeat(body: unknown, transcriptRepos: string[]): Heartb
   if (b.last_activity_at !== undefined && !isTime(b.last_activity_at)) bad('last_activity_at', 'must be epoch ms');
   if (b.test_harness !== undefined && typeof b.test_harness !== 'boolean') bad('test_harness', 'must be a boolean');
   if (b.isolation !== undefined && !ISOLATIONS.includes(b.isolation as Heartbeat['isolation'])) bad('isolation', `must be one of ${ISOLATIONS.join(', ')}`);
+  // R-BTN-107: the executor's own statement, matched by name like a declared capability. A
+  // `runner:` name comes only from the runner's own code (R-BTN-133).
+  if (b.executor !== undefined && !isObj(b.executor)) bad('executor', 'must be an object');
+  const provides = (b.executor as Record<string, unknown> | undefined)?.provides ?? [];
+  if (!Array.isArray(provides) || provides.length > 64 || !provides.every((c) => typeof c === 'string' && isCapabilityName(c) && !c.startsWith('runner:'))) {
+    bad('executor.provides', 'must be a list of at most 64 capability names, none of them runner: names');
+  }
   const transcripts = (b.transcripts ?? []) as unknown[];
   if (!Array.isArray(transcripts) || transcripts.length > 50) bad('transcripts', 'must be a list of at most 50');
   // R-BTN-113: the link itself is judged at the heartbeat, which drops and logs one that fails
@@ -373,6 +384,7 @@ export function checkHeartbeat(body: unknown, transcriptRepos: string[]): Heartb
     model_id,
     capabilities,
     tags,
+    provides: [...new Set(provides as string[])].sort(),
     isolation: (b.isolation ?? 'process') as Heartbeat['isolation'],
     lease_timeout_s: clampLease(b.lease_timeout_s),
     courses,
