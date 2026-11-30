@@ -1,0 +1,15 @@
+---
+title: B-361 review round 1
+description: Queue-health and sync-result findings and their disposition.
+---
+
+Reviewed `b7735e9866bdf1f00f236ed00fd04b975c9a98d3`. Verdict: **changes required**.
+See the [forge review](https://github.com/immediately-run/baton/pull/479#pullrequestreview-6101245925).
+
+| Finding | Disposition |
+|---|---|
+| Successful untargeted claims miss exclusions outside the bounded matcher. | Open. A queue-wide claim-time pass exceeds the existing read budget; rechecking at the alarm would substitute newer state for the claim-time verdict. The draft still lacks a bounded, exact observation path. |
+| Unclaimable may outlive the last live, granted asker. | Fixed: retain the asker for each counter, prune evidence for expired or out-of-scope askers, and aggregate the remaining counts. S-BTN-338 covers the last asker expiring while a different runner remains live. |
+| Named claim refusals with dedicated codes do not count toward starvation. | Fixed: share the classification with the gate-to-error mapping. S-BTN-338 covers a named `barred-tag` refusal. |
+| A successful same-head refresh does not update the last sync result. | Fixed: record the latest result by observation number independently of head-change events. S-BTN-338 covers a refresh superseding a failure, followed by a claim, end and Needs-you read. |
+| A head-read failure returned rather than thrown does not get reported. | Fixed: the default sync client releases its outstanding number with `read-failed` on the returned pre-post failure path. Its transport test covers the release request. |

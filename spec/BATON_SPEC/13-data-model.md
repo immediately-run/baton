@@ -97,6 +97,12 @@ checked in the transaction that adds or first accepts a key (§12.1).
 | `runner_capabilities` | `(runner_id, capability)` | `declared`, `provided` | Declared capabilities, expanded, and the executor's (R-BTN-107, R-BTN-121) |
 | `runner_effective_caps` | `(runner_id, repository_id, capability)` | — | Each runner's capabilities as its grants admit them: per granted repository for an owner- or administrator-made key, under `''` for any other key; `runner:` names always. Derived from `runner_capabilities` and the grants by triggers; what candidate matching reads (§6.6, R-BTN-58, R-BTN-121) |
 | `runner_idle` | `runner_id` | `started_at`, `notified` | The runner's current idle episode, one per runner, kept across host restarts (§8, B-244) |
+| `runner_starvation` | `(runner_id, repository_id, code)` | `since`, `count` | Refusal streak evidence for `baton.runner-starved` (§8.3) |
+| `queue_refusals` | `(ticket_id, leg, queued_since, runner_id, code)` | `repository_id`, `count` | Exclusion counts by asker for the current queue episode (R-BTN-75) |
+| `queue_claim_observations` | `id` | `payload_json`, `count` | Pending claim outcomes, containing subjects and codes only, folded in claim order by the alarm (R-BTN-75) |
+| `queue_observation_facts` | `ticket_id` | `repository_id`, `payload`, `page_id` | Runner-independent queue filter fields and gate inputs, refreshed by source writes for claim-time accounting (R-BTN-75) |
+| `queue_observation_pages` | `id` | `repository_id`, `used`, `payload` | Packed queue facts for the claim-time evidence read, independent of the matching prefix (R-BTN-75) |
+| `refresh_queue_observation` | — | `ticket_id` | Transient input to the queue fact refresh trigger; holds no committed rows (R-BTN-75) |
 | `soak_capacity` | `repository_id, at, runner_id` | `key_fingerprint`, `until`, `slots`, `idle_slots`, `refusals_json` | A sampled capacity interval for the release report (R-BTN-368) |
 | `soak_claim_order` | `claim_id` | `position`, `skipped_json`, `overridden` | The new-ticket claim's order evidence (R-BTN-368) |
 | `soak_positions` | `repository_id, at` | `arrivals_json` (ticket ids and arrival times; NULL when the repository stops being observed) | Changes to the alarm's snapshot of positions eligible for the staleness measure (R-BTN-368) |
@@ -113,6 +119,7 @@ checked in the transaction that adds or first accepts a key (§12.1).
 | `board_head` | `repository_id` | `fleet_version`, `course_data` (opaque JSON by course), `sha`, `observation`, `last_handed_out`, `observation_issued_at`, `stations_observation` (the latest accepted snapshot to post stations), `source_kind`, `source_versions` (the last accepted post's ticket-source declaration) | The head and the observation counter (R-BTN-11, R-BTN-62, R-BTN-70, R-BTN-74, R-BTN-150) |
 | `sync_quota` | `(issuer, kind)` | `hour`, `used` | Each sync issuer's posts this hour, by kind; a refused post uses the quota too (R-BTN-62, R-BTN-187) |
 | `sync_lapses` | `(repository_id, issuer)` | `day`, `lapses`, `at` | Observations an issuer let expire, counted per day, for Needs you; a revoked sync key's row goes (R-BTN-62, R-BTN-187) |
+| `sync_results` | `repository_id` | `observation`, `at`, `failure` | The latest recorded sync result, with a code rather than error text (R-BTN-62) |
 | `sync_control_changes` | `(repository_id, sha)` | `detail_json`, `at` | Control-path changes a post moved the head onto, read from the push deliveries, for Needs you (R-BTN-187, R-BTN-194) |
 | `held_snapshots` | (`repository_id`, `sha`) | `parent_sha`, `head_sha`, `ticket_count`, `received_at`, `auto_accept_at`, `observation`, `accepted_at` | A `force` post held for the owner (R-BTN-11) |
 | `sync_fingerprints` | `repository_id` | `digest`, `scheduling_v` | The last accepted snapshot's fingerprint and the scheduling version it was materialized at (§4.3, R-BTN-196); derived, and moves no version |
@@ -181,6 +188,7 @@ Timers are not built: `ticket_timers` is in
 | `capability_capacity` | `capability` | `capacity`, `set_by`, `set_at` | The tenant's capacities (R-BTN-178) |
 | `claim_seats` | `(claim_id, capability)` | — | The seats a claim holds for the leg it started (R-BTN-178) |
 | `instance_serves` | `(instance, resource)` | — | What each instance serves, many to many (R-BTN-76) |
+| `usable_instances` | `(resource, repository_id, instance)` | — | The account instances each repository may use, by resource. Derived from `resource_instances` and `instance_serves` by triggers (R-BTN-76) |
 | `instance_readings` | `(instance, source, kind)`; `source` is `admin`, `runner:<id>` or `probe:<fp>` | `kind` (`state`\|`measure`), `available` (set exactly for `state`), `until`, `observed_at`, `lapses_at`, `detail`, `posted_by`, `writer` | Every instrument's latest reading, an administrator's among them (R-BTN-101, R-BTN-151, R-BTN-181) |
 | `instance_states` | `instance` | `state` (`available`\|`unavailable`\|`unknown`), `until`, `changed_at` | Last evaluated state (R-BTN-76) |
 | `resource_fleet` | `(repository_id, resource)` | `usable_instances`, `open_instances` (not `unavailable`), `live_runner` (0/1) | The counts R-BTN-76's block reads |

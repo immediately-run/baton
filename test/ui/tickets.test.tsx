@@ -46,7 +46,7 @@ const ROWS: TicketRow[] = [
   row('REST', 'suspended', { detail: { station: 'station-b', waits_for: 'label-w' } }),
   row('DONE', 'closed', { title: null, position: null, detail: { at: NOW - HOUR, end: 'done' } }),
 ];
-const COUNTS = { unconfirmed: 1, running: 2, 'waiting-person': 1, held: 1, blocked: 6, 'backing-off': 1, suspended: 1, ready: 5, closed: 1, total: 19 };
+const COUNTS = { unconfirmed: 1, running: 2, 'waiting-person': 1, held: 1, blocked: 6, 'backing-off': 1, 'awaiting-sync': 0, suspended: 1, ready: 5, closed: 1, total: 19 };
 const LIST = '/v1/repositories/docs/tickets';
 const RUNNERS = '/v1/repositories/docs/runners';
 

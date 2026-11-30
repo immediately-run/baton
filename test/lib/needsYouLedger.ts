@@ -24,6 +24,9 @@ export type Home = {
 const listing = (key: string): Home => ({ action: 'repo.needs-you', field: `listings.${key}`, screen: 'repository/conditions', holds: 'repository' });
 const tenant = (key: string): Home => ({ action: 'admin.tenant', field: `needs_you.${key}`, screen: 'tenant/state', holds: 'instance' });
 
+/** New listings, not part of the V1 state whose rows the served ledger compares. */
+export const V2_LISTINGS = { awaiting_sync: [listing('awaiting_sync')] };
+
 export const LEDGER: Record<string, Home[]> = {
   // The claims' (src/core/claims.ts `needsYou`).
   unconfirmed: [listing('unconfirmed')],

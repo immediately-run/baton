@@ -121,36 +121,6 @@ Settled 2026-11-21; not reopened by a review.
   `session_url: null` with `session_link: true`. This proposal's session-link rule depends on it
   landing.
 
-### The owner's three examples, against today's conditions
-
-- **"A ticket times out at a station because no leg is available."** This is not
-  `baton.stalled`: [R-BTN-167](../BATON_SPEC/07-conditions.md#sec-7-5)'s stalled time counts only
-  while the sync attests the leg `waiting`. A leg posted `ready` that no runner can take raises at
-  most `baton.capability-missing` (R-BTN-75, a capability no live runner declares) or
-  `baton.queue-over` (R-BTN-79), and often nothing — a barred tag or
-  `awaiting-sync` raise no condition. It needs a new ticket condition, **`baton.unclaimable`**,
-  owned by R-BTN-75 beside `baton.capability-missing`
-  ([§6.2](../BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2), with §6.6's gates): a leg
-  posted `ready` for a threshold during which at least one live runner granted on the repository
-  asked and every one that asked was refused it, its `detail` the rule codes, most frequent
-  first. To know that, Baton records, per ready leg, the gate that excluded it from each
-  untargeted claim (a claim naming no ticket, R-BTN-100) — a counter per rule code, reset when
-  the leg is claimed or leaves `ready`. With **no** asker it does not raise: that is the repository condition below.
-- **"A ticket runs out of retries for a leg"** is `baton.retries`'s hold (R-BTN-122, R-BTN-163).
-- **"All work is blocked from a runner."** The nearest condition today is `baton.blocked-ends`
-  (R-BTN-126): more than 20 `released:blocked` ends across tickets in 24 hours. It does not see a
-  runner whose claims are refused, nor one whose legs fail fast: the 2026-11-21 churn ended
-  `cannot-finish:transient`, not blocked. It needs a new runner condition,
-  **`baton.runner-starved`**, owned by the runner's rules ([§8.3](../BATON_SPEC/08-runners.md#sec-8-3)):
-  a live runner whose claims received only refusals for a threshold while its granted
-  repositories had legs posted `ready`, its `detail` the rule codes those claims received. The
-  2026-11-21 case was `awaiting-sync` — claim rule 1's snapshot clause
-  ([§6.6](../BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6),
-  [R-BTN-10](../BATON_SPEC/09-claims.md#sec-9-6)), which no runner can clear.
-- **And a repository with nobody to ask:** legs posted `ready` while no runner granted on the
-  repository is live raises nothing today. A repository condition, **`baton.no-runner`** (owned
-  with `baton.unclaimable` by R-BTN-75), would.
-
 ## The design
 
 ### Who drives: two kinds of intervention
@@ -607,12 +577,12 @@ PR #327 (open) are named by their exact titles.
 | Entry | What an intervention does |
 |---|---|
 | [06:36 — bering's legs cannot reach the Fieldhouse gateway; the runners stopped](../../docs/interventions.mdx#2026-11-21-0636--berings-legs-cannot-reach-the-fieldhouse-gateway-the-runners-stopped): the churn | Runner subject: request a `wind-down` of each runner; the cause, the host's firewall rule, is diagnosed and reported with the exact fix for a person |
-| the same entry: after the restart, 39 tickets refused `awaiting-sync` | `baton.runner-starved` would name it; the session requests a sync want (R-BTN-105) |
+| the same entry: after the restart, 39 tickets refused `awaiting-sync` | `baton.runner-starved` names it; the session requests a sync want (R-BTN-105) |
 | PR #327, "08:00 — 31 `attempts-exhausted` holds lifted by a console script" | The batch case: one batch over the 31 `baton.retries` with the same cause, diagnose once, request `retry` for each, one confirmation over the reviewed list (decision 4) |
 | [07:45 — implement agents stop on CLAUDE.md's credential rule: legs fail with no PR](../../docs/interventions.mdx#2026-11-21-0745--implement-agents-stop-on-claudemds-credential-rule-legs-fail-with-no-pr) | Diagnose and report; the rule is the owner's to change |
 | PR #327, "12:45 — this repository's `create-pr` course and sync CLI were pinned before B-257" | A CI workflow: diagnose, put the diff in a report; a person lands it (the gate refuses `.github/`, R-FH-92) |
 | PR #327, "13:58 and 18:35 — bering's executor re-pinned twice (fieldhouse #45, #44)" | Host and deployment: diagnose, report |
-| PR #327, "16:56–18:35 — runners idle after a drain; the live check's sandboxes left running" | No runner was live, so neither `baton.unclaimable` (it needs an asker) nor `baton.runner-starved` raises; `baton.no-runner` would, and a repository-subject intervention on it reads, diagnoses and requests (a sync want; the runners' restart is the host's). The sandboxes are host state: diagnose, report |
+| PR #327, "16:56–18:35 — runners idle after a drain; the live check's sandboxes left running" | No runner was live, so neither `baton.unclaimable` (it needs an asker) nor `baton.runner-starved` raises; `baton.no-runner` does, and a repository-subject intervention on it reads, diagnoses and requests (a sync want; the runners' restart is the host's). The sandboxes are host state: diagnose, report |
 
 Two gaps the day shows: **31 holds wanted one act** — decision 4's batch; and **the gateway
 churn and the credential stops raised no Needs-you entry** — each was a run of failed attempts,
@@ -630,7 +600,6 @@ What building this changes, each in its owning place:
   the intervention key among them, and not a person's interactive grant.
 - **A new R-BTN-n (interventions), §7.3**: the whole of [The design](#the-design), with
   `baton.intervention-emergency` and `baton.intervention-mismatch`.
-- **R-BTN-75 (§6.2)**: `baton.unclaimable` and `baton.no-runner`. **§8.3**: `baton.runner-starved`.
 - **R-BTN-186 (§12.8)**: its definition "a delegated key (an MCP key, R-BTN-130)" names the
   intervention key too; its powers do not change. **People and dashboard §1**: "a delegated key is
   no principal of its own" gains the `intervention` principal; the `delegated: "intervention"`
@@ -666,9 +635,7 @@ What building this changes, each in its owning place:
   ended" as a supersession cause.
 - **R-BTN-160's close table (§7.1)**: rows for `baton.intervention-emergency` (closes at an
   owner's acknowledgement), `baton.intervention-mismatch` (when the posted file matches again, or
-  the intervention ends), `baton.unclaimable` (when the leg is claimed or leaves `ready`),
-  `baton.no-runner` (when a runner granted on the repository is live, or no leg is `ready`) and
-  `baton.runner-starved` (at the runner's next granted claim, or when it is no longer live).
+  the intervention ends).
 - **The snapshot (R-BTN-74)**: the intervention ticket's `extra` flag.
 - **R-BTN-12 (§6.8)**: `hold_reason` `intervention:<id>`. **§6.6**: the gate rule `intervention`.
   **R-BTN-174**: the capability `intervener`, which a grant admits. **R-BTN-66**: the setting
@@ -732,16 +699,11 @@ G-BTN-149 (Baton files the intervention ticket through the outbox); S-BTN-275 an
   the token response's scope `intervention:<id>`, and no secret in the request, the requests
   answer or the token response; one grant per intervention; tokens dead with it; a CLI start
   offering only the bearer key.
-- **Conditions**: `baton.unclaimable` raised only with an asker, and closed when the leg is
-  claimed or no longer `ready`; `baton.no-runner` raised with no live runner and closed when one
-  is live; `baton.runner-starved` raised from its claims' refusals and closed at its next granted
-  claim.
 - **Records**: actor `intervention:<id>`, with the relaying runner and claim, on every act;
   `agent_kind` bounded; reports stored as pointers only; no intervention row holds prose.
 
 ## Open decisions
 
-1. The thresholds of `baton.unclaimable`, `baton.runner-starved` and `baton.no-runner`.
 2. Whether the key is accepted only on `POST /v1/mcp`, making `intervention.context`, `request`
    and `report` MCP-only registry entries (a further R-BTN-129 amendment), or also on HTTP routes
    the leg form's runner calls.
