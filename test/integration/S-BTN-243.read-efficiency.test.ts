@@ -1,11 +1,13 @@
 // B-287: mixed busy/idle polling, a cold indexed decision, unchanged snapshots and paged UI.
 import { beforeEach, describe, expect, it } from 'vitest';
 import { schedulingVersion } from '../../src/core/stateVersion';
+import roadmap from '../fixtures/courses/roadmap-pr/course.json';
 import {
-  Git, HOST, adminSession, beat, call, captureDispatches, claimItem, cutover, endClaim, register, rows, runnerCall, sessionCall,
+  Git, HOST, adminSession, beat, call, captureDispatches, claimItem, course, cutover, endClaim, placed, register, rows, runnerCall, sessionCall,
   setAdminKeys, setClock, tick, ticket, webhookCall, withCore, clearTicketRequirements, setTicketRankIn, seedClaim, seedMessage,
   seedTicketOverride, seedTicketOverrideIn, setCourseLegCapabilities, setCredentialAllowedCapabilities, putRunnerGrant,
-  setCoursePersonLegs, setCredentialCreatedBy, revokeRunnerGrants, removeRunnerCapability, revokeCredentialIn,
+  setCoursePersonLegs, setCredentialCreatedBy, revokeRunnerGrants, removeRunnerCapability, revokeCredentialIn, seedHistoricalChainRuns,
+  seedCapabilityCapacity, seedInstanceServes, seedInstanceState, seedPolicyFloor, seedResource, seedResourceInstance, seedTicketBlock,
 } from '../helpers';
 import { makeKey } from '../lib/sshKeys';
 
@@ -30,6 +32,8 @@ async function measure<T>(fn: () => Promise<T>) {
   } finally { restore(); }
 }
 const version = () => withCore((c) => schedulingVersion(c.store));
+const observedCode = (ticketId: string) => rows(`SELECT d.value->>'code' AS code FROM queue_claim_observations o,
+  json_each(o.payload_json, '$.diagnoses') d WHERE d.value->>'ticket_id' = ?`, ticketId);
 const sameProjection = async () => {
   expect(await rows('SELECT * FROM ready_ticket_source EXCEPT SELECT * FROM ready_tickets')).toEqual([]);
   expect(await rows('SELECT * FROM ready_tickets EXCEPT SELECT * FROM ready_ticket_source')).toEqual([]);
@@ -197,7 +201,137 @@ describe('S-BTN-243 bounded reads without changing matching', { timeout: 120_000
     expect(await rows("SELECT capability FROM runner_effective_caps WHERE runner_id = ? AND capability = 'authentication'", w.id)).toEqual([{ capability: 'authentication' }]);
   });
 
+  it('records chain exclusions within the cold claim read budget on a history-populated queue', async () => {
+    // workerd's scheduler uses real time; keep fixture alarms out of the request measurement.
+    const now = Date.now() + 3_600_000;
+    await setClock(now);
+    const { git, idle } = await busyBoard();
+    git.registry = [course(4, 3, { course: { ...roadmap, legs: { ...roadmap.legs,
+      implement: { ...roadmap.legs.implement, no_chain_from: ['fix'] },
+      fix: { ...roadmap.legs.fix, renamed_from: 'old-fix' },
+    } } })];
+    for (let i = 1; i <= 180; i++) git.add(`T-${i}`, { rank: i });
+    expect((await git.post()).status).toBe(200);
+    // Most legs were run by a different key. Only T-180 has also run under the asking key,
+    // in a different session and under the leg's old name.
+    const past = await register('vm-a', { session_name: 'previous' });
+    await seedHistoricalChainRuns(past.id, 'docs:T-180', 'old-179');
+    const claim = await measure(() => claimItem('vm-a', idle.secret));
+    expect(claim.value).toMatchObject({ status: 200, json: { ticket_id: 'docs:T-1' } });
+    if (HOST === 'cloudflare') expect(claim.read, 'history-populated claim rows_read').toBeLessThanOrEqual(300);
+
+    await setClock(now + 14 * 60_000);
+    expect((await beat('vm-a', idle.secret)).status).toBe(200);
+    await setClock(now + 15 * 60_000);
+    await tick();
+    const reports = await withCore((c) => c.conditions.list('docs', { open: true, type: 'baton' }).conditions);
+    expect(reports.filter((n) => n.type === 'baton.unclaimable')).toMatchObject([
+      { ticket_id: 'docs:T-180', detail: { codes: [{ code: 'chain', count: 1 }] } },
+    ]);
+  });
+
+  it('samples a seat-limited queue within the cold claim read budget', async () => {
+    // As in the chain regression, keep workerd alarms out of the request measurement.
+    const now = Date.now() + 3_600_000;
+    await setClock(now);
+    const { git, idle } = await busyBoard();
+    for (let i = 1; i <= 180; i++) git.add(`T-${i}`, { rank: i, requires: ['authentication'] });
+    git.add('SEATED', { requires: ['authentication'] });
+    expect((await git.post()).status).toBe(200);
+    await seedCapabilityCapacity('authentication', 2);
+    const holder = await register('mac');
+    expect(await claimItem('mac', holder.secret, { ticket_id: 'docs:SEATED' })).toMatchObject({ status: 200 });
+
+    const claim = await measure(() => claimItem('vm-a', idle.secret));
+    expect(claim.value).toMatchObject({ status: 200, json: { ticket_id: 'docs:T-1' } });
+    if (HOST === 'cloudflare') expect(claim.read, 'seat-limited claim rows_read').toBeLessThanOrEqual(300);
+
+    // The later leg passed at claim time, before T-1 took the last free seat.
+    expect(await observedCode('docs:T-180')).toEqual([{ code: null }]);
+    const other = await register('test');
+    expect(await claimItem('test', other.secret, { ticket_id: 'docs:T-180' }))
+      .toMatchObject({ json: { code: 'capacity-full', capability: 'authentication' } });
+  });
+
+  it('samples a resource-dependent queue within the cold claim read budget', async () => {
+    const now = Date.now() + 3_600_000;
+    await setClock(now);
+    const { git, idle } = await busyBoard();
+    for (const name of ['llm:any', 'llm:limited']) await seedResource({ name, scope: 'service', detail_schema: '{}' });
+    for (let i = 1; i <= 180; i++) {
+      git.add(`T-${i}`, { rank: i }, placed('filed', [], [['implement', 'ready']], {
+        next: [{ leg: 'implement', state: 'ready', needs: [i === 180 ? 'llm:limited' : 'llm:any'] }],
+      }));
+    }
+    expect((await git.post()).status).toBe(200);
+    // Both sources of advice count: a stored fleet block, and current instance state
+    // even when the fleet has not written a block for that leg.
+    await seedTicketBlock({ repository_id: 'docs', ticket_id: 'docs:T-178', leg: 'implement', kind: 'resource', ref: 'llm:any', since: now });
+    await seedInstanceState({ instance: 'llm:limited', state: 'unavailable', changed_at: now });
+    const claim = await measure(() => claimItem('vm-a', idle.secret));
+    expect(claim.value).toMatchObject({ status: 200, json: { ticket_id: 'docs:T-1' } });
+    if (HOST === 'cloudflare') expect(claim.read, 'resource-dependent claim rows_read').toBeLessThanOrEqual(300);
+    expect(await observedCode('docs:T-178')).toEqual([{ code: 'resource' }]);
+    expect(await observedCode('docs:T-179')).toEqual([{ code: null }]);
+    expect(await observedCode('docs:T-180')).toEqual([{ code: 'resource' }]);
+  });
+
+  it.each(['llm:other', 'llm:limited'])('samples only the repository’s own inventory within the cold claim read budget (40 foreign accounts serving %s)', async (foreign) => {
+    const now = Date.now() + 3_600_000;
+    await setClock(now);
+    const { git, idle } = await busyBoard();
+    for (const name of ['llm:limited', 'llm:shared', 'llm:other']) {
+      await seedResource({ name, scope: 'account', detail_schema: '{}' });
+    }
+    const account = async (name: string, repo: string, resource: string, state?: string) => {
+      await seedResourceInstance({ name, repositories: JSON.stringify([repo]) });
+      await seedInstanceServes({ instance: name, resource });
+      if (state) await seedInstanceState({ instance: name, state, changed_at: now });
+    };
+    for (let i = 0; i < 40; i++) await account(`other-${i}`, 'baton', foreign, 'available');
+    await account('down', 'docs', 'llm:limited');
+    await account('foreign', 'baton', 'llm:limited', 'available');
+    await seedInstanceServes({ instance: 'down', resource: 'llm:shared' });
+    await account('unknown', 'docs', 'llm:shared');
+    for (let i = 1; i <= 180; i++) {
+      const needs = i === 180 ? ['llm:limited'] : i === 179 ? ['llm:shared'] : [];
+      git.add(`T-${i}`, { rank: i }, placed('filed', [], [['implement', 'ready']], {
+        next: [{ leg: 'implement', state: 'ready', needs }],
+      }));
+    }
+    expect((await git.post()).status).toBe(200);
+    // Isolate the instance-state advice from the stored fleet advice.
+    await seedInstanceState({ instance: 'down', state: 'unavailable', changed_at: now });
+
+    const claim = await measure(() => claimItem('vm-a', idle.secret));
+    expect(claim.value).toMatchObject({ status: 200, json: { ticket_id: 'docs:T-1' } });
+    if (HOST === 'cloudflare') expect(claim.read, 'populated resource inventory claim rows_read').toBeLessThanOrEqual(300);
+    expect(await observedCode('docs:T-179')).toEqual([{ code: null }]);
+    expect(await observedCode('docs:T-180')).toEqual([{ code: 'resource' }]);
+  });
+
+  it.each([false, true])('samples a floored tenant within budget (ticket reaches the floor: %s)', async (reachesFloor) => {
+    const now = Date.now() + 3_600_000;
+    await setClock(now);
+    const { git, idle } = await busyBoard();
+    for (let i = 1; i <= 180; i++) git.add(`T-${i}`, { rank: i });
+    expect((await git.post()).status).toBe(200);
+    if (reachesFloor) {
+      for (let i = 2; i <= 180; i++) git.add(`T-${i}`, { rank: i, repos: ['immediately-run/BATON'] });
+      expect((await git.post()).status).toBe(200);
+    }
+    // An existing floor whose guarantee is no longer held. No alarm or policy write runs
+    // between setting up this state and sampling the queue.
+    await seedPolicyFloor({ repository_id: 'baton', name: 'floor', guarantees: '["human-gates-hardware"]', remove_by: 'human', added_by: 'test', added_at: now });
+    const claim = await measure(() => claimItem('vm-a', idle.secret));
+    expect(claim.value).toMatchObject({ status: 200, json: { ticket_id: 'docs:T-1' } });
+    if (HOST === 'cloudflare') expect(claim.read, 'floored tenant claim rows_read').toBeLessThanOrEqual(300);
+    expect(await observedCode('docs:T-180')).toEqual([{ code: reachesFloor ? 'floor-broken' : null }]);
+  });
+
   it('S-BTN-243: the saturated expedite lane keeps the two runs in default rank order', async () => {
+    // Keep alarms scheduled by fixture setup in the future too, not just the last one armed.
+    await setClock(Date.now() + 3_600_000);
     const { git, idle } = await busyBoard();
     for (let i = 1; i <= 180; i++) git.add(`T-${i}`, { rank: i, expedite: i <= 6 && i % 2 === 0 });
     git.add('HOLD-1', { expedite: true }).add('HOLD-2', { expedite: true });

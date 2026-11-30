@@ -833,6 +833,20 @@ export class Blocks {
     return [...info.instances].filter(([, repos]) => repos.includes(repo)).map(([name]) => name);
   }
 
+  /** R-BTN-76: no usable instances means no advice; a missing state counts as unknown.
+   * Reads only the accounts this repository may use for this resource (`usable_instances`). */
+  resourceUnavailable(repo: string, resource: string): boolean {
+    return this.named(`WITH usable(instance) AS (
+      SELECT name FROM external_resources WHERE name = :resource AND scope = 'service'
+      UNION ALL
+      SELECT u.instance FROM external_resources e
+      CROSS JOIN usable_instances u ON u.resource = e.name AND u.repository_id = :repo
+      WHERE e.name = :resource AND e.scope = 'account'
+    )
+    SELECT COUNT(*) FROM usable u LEFT JOIN instance_states t ON t.instance = u.instance
+    HAVING COUNT(*) > 0 AND COUNT(*) FILTER (WHERE t.state = 'unavailable') = COUNT(*)`, { repo, resource }).length > 0;
+  }
+
   unavailableReadings(repo: string, resources: string[], read: (instance: string) => { available: number; source: string; until: number | null } | undefined) {
     const info = this.resources();
     return resources.flatMap((resource) => {

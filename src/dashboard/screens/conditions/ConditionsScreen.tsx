@@ -39,6 +39,7 @@ export const LISTINGS: { key: string; label: string; hint: string; when?: string
   { key: 'scope', label: 'Scope finding', hint: 'A leg reported outside its ticket’s scope, or a push no open claim covers. Acknowledge it on the ticket’s page.', when: 'updated_at' },
   { key: 'unsigned_control', label: 'Unsigned control change', hint: 'A post moved the head onto control changes no owner key signed.', when: 'at', tone: 'bad', glyph: '■' },
   { key: 'sync_late', label: 'Sync late', hint: 'No sync has answered this want for over 30 minutes.', when: 'wanted_at', tone: 'warn', glyph: '▲' },
+  { key: 'awaiting_sync', label: 'Waiting for a sync', hint: 'These tickets need a snapshot after their last claim ended. Open Sync to request one.', glyph: '↻' },
   { key: 'mirror_late', label: 'Mirror late', hint: 'The mirror has not acknowledged its oldest pending event for over 30 minutes.', when: 'wanted_at', tone: 'warn', glyph: '▲' },
   { key: 'forge_secret_missing', label: 'Forge secret missing', hint: 'A configured dispatch or webhook has no matching host secret.', tone: 'warn', glyph: '▲' },
   { key: 'sync_lapses', label: 'Sync repeatedly timed out', hint: 'This credential held up other syncs. Check its job logs; an administrator can revoke a compromised SSH key.', when: 'at' },
@@ -70,7 +71,7 @@ function ListingRowItem({ listing, row, repository }: { listing: (typeof LISTING
   const ticket = ticketOf(row);
   const kind: Kind = { name: listing.label, glyph: listing.glyph ?? '▲', tone: listing.tone ?? 'warn' };
   const fields = Object.entries(row).filter(([k, v]) => k !== 'ticket_id' && k !== listing.when && k !== 'repository_id' && v !== null && v !== undefined && v !== '');
-  const sync = listing.key === 'adoptions' ? pathOrNull('repository/sync', { repository }) : null;
+  const sync = listing.key === 'adoptions' || listing.key === 'awaiting_sync' ? pathOrNull('repository/sync', { repository }) : null;
   return (
     <li className="needs-row">
       <KindMark kind={kind} />
@@ -123,7 +124,8 @@ function ConditionRow({ condition, repository }: { condition: Condition; reposit
       <div className="needs-main">
         <div className="needs-title">
           <TicketLink id={condition.ticket_id} repository={repository} />
-          <span>leg <Text mono value={condition.leg} /></span>
+          {condition.leg ? <span>leg <Text mono value={condition.leg} /></span> : null}
+          {condition.runner_id != null ? <span>Runner <Text value={condition.runner_id} /></span> : null}
         </div>
         <div className="needs-detail">
           {kind.name !== null ? <Text mono value={condition.type} /> : null}
@@ -133,6 +135,8 @@ function ConditionRow({ condition, repository }: { condition: Condition; reposit
         </div>
         <UnrankedDetail condition={condition} repository={repository} />
         <Restarts condition={condition} />
+        {condition.detail?.codes?.length ? <ul>{condition.detail.codes.map(({ code, count }) =>
+          <li key={code}><Text value={code} />: <Text value={count} /></li>)}</ul> : null}
       </div>
       <div className="needs-act">
         {/* R-BTN-195: the session link Baton holds for the run, a link only on an allowed host. */}
