@@ -417,8 +417,9 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   write it. It holds the **orders** the host's user gives with `baton queue add <repository>:<id>[@leg]` (`baton queue list`,
   `baton queue remove`). Baton is **unreachable** when a call does not reach it or it answers 5xx.
   - **While Baton answers, an order is a claim attempt.** The runner claims its oldest order
-    by name before an unnamed claim (R-BTN-72), through every gate; a refused claim drops
-    the order.
+     by name before an unnamed claim (R-BTN-72), through every gate. A refusal of the ticket
+     drops the order. `runner-backing-off` (R-BTN-122) is about the key, so the order or saved
+     offline result stays queued for another try.
   - **While Baton is unreachable, an order's leg starts without a claim.** The leg is the
     order's `@leg` and the station the leg's only `from`; an order naming no leg, or a leg leaving
     several stations, waits for Baton. Such a leg runs only at one claim (R-BTN-4's
@@ -432,8 +433,8 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     station, the first `advance` starts it and the runner finishes it from the kept result
     without running it again; the call that finishes it carries `local_order: {by, ran_at}`,
     recorded on its event and deciding nothing, and the course goes on. A claim offered another
-    leg runs that leg and reports nothing of the offline one; a refused claim drops the kept
-    result. Whatever the offline leg pushed stays in git.
+     leg runs that leg and reports nothing of the offline one; a refusal of the ticket drops
+     the kept result. Whatever the offline leg pushed stays in git.
 
 ### 8.4 Where and how a leg runs
 

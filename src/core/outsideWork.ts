@@ -5,6 +5,7 @@ import { qualify } from './validate';
 import type { PostedAttestation } from './board';
 import type { Store } from './ports';
 import type { History } from './history';
+import { ATTEMPTS_HOLD_AT, LINEAGE, lineageOf, replayRetry } from './attempts';
 
 export const ARRIVAL_TYPE = 'std:arrival@1';
 export const EVIDENCE_TYPE = 'std:evidence@1';
@@ -136,7 +137,11 @@ export class OutsideWork {
     if (nextLeg?.person && (pos.station !== step.reached || pos.next_leg !== next)) {
       this.c.store.exec('DELETE FROM ticket_questions WHERE ticket_id = ? AND leg = ? AND answered_at IS NOT NULL', id, next);
     }
-    this.c.store.exec('DELETE FROM reconcile_displaced WHERE ticket_id = ?', id);
+    const retryAfter = this.retryAfterArrival(id, step.reached, next);
+    if (retryAfter !== undefined) {
+      this.c.store.exec('UPDATE ticket_overrides SET retry_after = ? WHERE ticket_id = ?', retryAfter, id);
+      this.c.store.exec('DELETE FROM reconcile_displaced WHERE ticket_id = ?', id);
+    }
     this.c.store.exec(`UPDATE ticket_stations SET station = ?, path = ?, path_len = ?, to_end = ?, next_leg = ?, next_source = 'baton',
       handoff_url = NULL, person_expires_at = ?, changed_at = ? WHERE ticket_id = ?`, step.reached, JSON.stringify(path), path.length, g.toEnd.get(step.reached) ?? 0, next,
       person ? this.c.now() + person.afterS * 1000 : null, this.c.now(), id);
@@ -156,8 +161,16 @@ export class OutsideWork {
     const alreadyQueued = leg != null && pos.next_leg === leg && displaced?.station === pos.station;
     if (displaced && !alreadyQueued) sql.exec('DELETE FROM reconcile_displaced WHERE ticket_id = ?', id);
     if (!leg) return;
-    const exhausted = this.runCapReached(id, leg, max) || this.rows(`SELECT 1 FROM events WHERE ticket_id = ? AND kind = 'attempts-exhausted'
-      AND json_extract(detail_json, '$.reconcile') = ? AND json_extract(detail_json, '$.course') = ? LIMIT 1`, id, leg, pos.course_id).length > 0;
+    // The last charge can survive a refund while the original exhaustion no longer does.
+    // Decisions predating runner attribution have no recorded policy and cannot be refunded.
+    const exhausted = this.runCapReached(id, leg, max) || this.rows(`SELECT 1 FROM events e ${LINEAGE} LEFT JOIN claims last ON last.id = e.claim_id
+      WHERE e.kind = 'attempts-exhausted'
+        AND json_extract(e.detail_json, '$.reconcile') = ? AND json_extract(e.detail_json, '$.course') = ?
+        AND COALESCE(last.failed_attempt, 1) = 1
+        AND (json_type(e.detail_json, '$.retry_policy') IS NULL OR (
+          SELECT COUNT(*) FROM json_each(e.detail_json, '$.attempts') a JOIN claims c ON c.id = a.value
+          WHERE c.failed_attempt = 1
+        ) >= COALESCE(json_extract(e.detail_json, '$.retry_policy.max_failed'), ?)) LIMIT 1`, JSON.stringify(lineageOf(sql, id)), leg, pos.course_id, ATTEMPTS_HOLD_AT).length > 0;
     if (alreadyQueued && exhausted && !this.c.held(id)) this.restore(id, leg, true);
     const displacedDef = pos.next_leg == null ? undefined : g.legs.get(pos.next_leg);
     if (alreadyQueued || exhausted || !pos.next_leg || !displacedDef || this.held(id) || pos.handoff_url
@@ -167,8 +180,38 @@ export class OutsideWork {
       || !this.rows('SELECT 1 FROM ticket_evidence WHERE ticket_id = ? AND weighed_at IS NULL LIMIT 1', id).length) return;
     sql.exec('INSERT INTO reconcile_displaced VALUES (?, ?, ?, ?)', id, pos.next_leg, pos.station, this.c.now());
     sql.exec("UPDATE ticket_stations SET next_leg = ?, next_source = 'baton' WHERE ticket_id = ?", leg, id);
+    this.projectRetry(pos, leg);
     this.setNext(id, leg);
     this.c.record(id, { kind: 'reconcile-queued', leg, next_leg: leg, detail: { displaced: pos.next_leg, station: pos.station } });
+  }
+
+  /** A subsequent refund can change the deadline of an already requeued reconcile leg. */
+  refreshRetry(id: string): boolean {
+    const pos = this.position(id);
+    if (!pos?.next_leg || this.displaced(id)?.station !== pos.station
+      || !this.c.graph(pos.repository_id, pos.course_id)?.legs.get(pos.next_leg)?.reconciles) return false;
+    this.projectRetry(pos, pos.next_leg);
+    return true;
+  }
+
+  /** Preview the same retry projection that finishing the arrival will write. Undefined
+   *  means there is no displacement to unwind; null clears the reconcile deadline. */
+  retryAfterArrival(id: string, reached: string, next: string | null): number | null | undefined {
+    const displaced = this.displaced(id);
+    if (!displaced) return undefined;
+    if (displaced.station !== reached || displaced.leg !== next) return null;
+    const pos = this.position(id);
+    return pos ? this.retryAfter(pos) : null;
+  }
+
+  private retryAfter(pos: Position, leg?: string) {
+    const { retryAfter } = replayRetry(this.c.store, lineageOf(this.c.store, pos.ticket_id), (course) => this.c.graph(pos.repository_id, course),
+      leg ? { course: pos.course_id, station: pos.station, leg } : undefined);
+    return retryAfter != null && retryAfter > this.c.now() ? retryAfter : null;
+  }
+
+  private projectRetry(pos: Position, leg?: string) {
+    this.c.store.exec('UPDATE ticket_overrides SET retry_after = ? WHERE ticket_id = ?', this.retryAfter(pos, leg), pos.ticket_id);
   }
 
   private runCapReached(id: string, leg: string, max: number) {
@@ -181,6 +224,7 @@ export class OutsideWork {
     if (!pos || pos.next_leg !== leg || displaced?.station !== pos.station) return false;
     const def = this.c.graph(pos.repository_id, pos.course_id)?.legs.get(leg);
     if (!def?.reconciles || (!retriesExhausted && !this.runCapReached(id, leg, def.maxRuns ?? 0))) return false;
+    this.projectRetry(pos);
     this.c.store.exec('DELETE FROM reconcile_displaced WHERE ticket_id = ?', id);
     this.c.store.exec("UPDATE ticket_stations SET next_leg = ?, next_source = 'baton' WHERE ticket_id = ?", displaced.leg, id);
     this.setNext(id, displaced.leg);
