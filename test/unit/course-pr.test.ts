@@ -405,9 +405,9 @@ describe('create-pr: three rounds, then the owner', () => {
     expect(place(three.slice(0, 2), { pushes: [T0 - 1000, T0 + 10], pushedAt: T0 + 10 })).toMatchObject({ station: 'reviewed', next_leg: 'fix' });
   });
 
-  it('the owner answers through Baton: merge → merge ready; owner → parked; round → a fourth review round', () => {
+  it('the owner answers through Baton: merge → gate pending; owner → parked; round → a fourth review round', () => {
     expect(place(three, {}, answer('review-rounds-3', 'merge'))).toMatchObject({
-      station: 'adjudicated', next_leg: 'merge', next: [{ leg: 'merge', state: 'ready', waiting_on: null }],
+      station: 'adjudicated', next_leg: 'run-tests', next: [{ leg: 'run-tests', state: 'ready', waiting_on: null }],
     });
     expect(place(three, {}, answer('review-rounds-3', 'owner'))).toMatchObject({
       station: 'adjudicated', next: [{ leg: 'merge', state: 'waiting', waiting_on: 'owner' }],
