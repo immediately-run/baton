@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, inject, it } from 'vitest';
 import { call as hostCall } from '#host';
-import { apiKeyCall, claimRow, course, cutover, Git, hbBody, makeApiKey, ORIGIN, payload, setAdminKeys, setClock, sha256, syncCall, tick, withCore } from '../helpers';
+import { apiKeyCall, claimRow, course, cutover, Git, hbBody, makeApiKey, ORIGIN, payload, seedRunnerFault, setAdminKeys, setClock, sha256, syncCall, tick, withCore } from '../helpers';
 import type { BatonCore } from '../../src/core/baton';
 import { RunnerFaults } from '../../src/core/runnerFaults';
 import { makeKey, signedRequest } from '../lib/sshKeys';
@@ -64,11 +64,7 @@ describe('S-BTN-69 registration and API keys', () => {
     const initial = await register(token, { name: 'api', api_key: true });
     const was = initial.json.credential_id;
     const faults = (c: BatonCore) => new RunnerFaults(c.store, () => T0, c.conditions);
-    await withCore((c) => {
-      c.store.exec('INSERT INTO runner_fault_backoff VALUES (?, ?, ?)', was, T0 + 300_000, 300_000);
-      c.store.exec("INSERT INTO runner_fault_episodes VALUES ('ops', ?, 1, ?)", was, T0);
-      c.conditions.notifyCore('ops', 'baton.runner-faulting', was, { runner: was, burst: 1, until: T0 + 300_000, reasons: [] });
-    });
+    await seedRunnerFault(was, 'ops', T0, T0 + 300_000);
     const now = (await register(token, { name: 'api', api_key: true }, initial.json.api_key)).json.credential_id;
     const open = () => withCore((c) => c.store.exec("SELECT ref, json_extract(detail_json, '$.runner') AS runner FROM conditions WHERE outcome = 'open'").toArray());
     expect(await open()).toEqual([{ ref: now, runner: now }]);

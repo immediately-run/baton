@@ -222,6 +222,15 @@ export function seedExhaustedRetryDelay(seconds: number, repository = 'docs') {
   return rows('UPDATE repositories SET exhausted_retry_s = ? WHERE id = ?', seconds, repository);
 }
 
+/** A runner key already backing off in `repository`, its notice open. */
+export function seedRunnerFault(credential: string, repository: string, at: number, until: number) {
+  return withCore((c) => {
+    c.store.exec('INSERT INTO runner_fault_backoff VALUES (?, ?, ?)', credential, until, until - at);
+    c.store.exec('INSERT INTO runner_fault_episodes VALUES (?, ?, 1, ?)', repository, credential, at);
+    c.conditions.notifyCore(repository, 'baton.runner-faulting', credential, { runner: credential, burst: 1, until, reasons: [] });
+  });
+}
+
 export function seedRunnerFaultPolicy(policy: { tickets: number; window_s: number }, repository = 'docs') {
   return rows('UPDATE repositories SET runner_faults = ? WHERE id = ?', JSON.stringify(policy), repository);
 }
