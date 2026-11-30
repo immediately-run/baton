@@ -44,8 +44,12 @@ function markerOf(c) {
   return { sha: c.sha, at: c.at, tests, tested, claim, ...SHA.test(base ?? "") ? { base } : {}, ...SHA.test(tree ?? "") ? { tree } : {} };
 }
 function verifiedMarkers(commits, ticket, record, leg = "run-tests") {
-  const ok = new Set(record.filter((r) => r.ticket === ticket && r.leg === leg).map((r) => `${r.claim_nonce}\0${r.evidence}`));
-  return commits.map(markerOf).filter((m) => m != null && ok.has(`${m.claim}\0${m.sha}`));
+  const ok = new Map(record.filter((r) => r.ticket === ticket && r.leg === leg).map((r) => [`${r.claim_nonce}\0${r.evidence}`, r]));
+  return commits.flatMap((commit) => {
+    const m = markerOf(commit);
+    const r = m && ok.get(`${m.claim}\0${m.sha}`);
+    return m && r ? [{ ...m, ...r.reached ? { reached: r.reached } : {} }] : [];
+  });
 }
 function gateOfBranch(commits, counted, base) {
   const markers = new Map(counted.map((m) => [m.sha, m.tested]));
@@ -176,7 +180,11 @@ function siblingCiOf(facts) {
 }
 var verdictsOf = (f) => [...f.reviews].filter((r) => verdictOf(r) != null).sort((a, b) => a.submittedAt - b.submittedAt);
 var CREATE_PR_LEGS = { open: "implement", opened: "pr-open", back: "fix", backTo: "fixed" };
-function timelineOf(f, legs = CREATE_PR_LEGS, gate = false, markers = [], rounds = []) {
+function markerTime(m, answers) {
+  if (m.reached !== "adjudicated") return m.at;
+  return Math.max(m.at, ...answers.filter((a) => a.answer !== "round" && a.at - m.at < 1e3).map((a) => a.at));
+}
+function timelineOf(f, legs = CREATE_PR_LEGS, gate = false, markers = [], answers = []) {
   const path = [{ leg: legs.open, reached: legs.opened }];
   const pushes = f.pushes?.length ? f.pushes : [f.pushedAt];
   const verdicts = verdictsOf(f);
@@ -191,29 +199,32 @@ function timelineOf(f, legs = CREATE_PR_LEGS, gate = false, markers = [], rounds
   const events = [
     ...verdicts.map((v) => ({ t: v.submittedAt, kind: "verdict" })),
     ...pushes.map((p) => ({ t: p, kind: "push" })),
-    ...markers.map((m) => ({ t: m.at, kind: "tests", m })),
-    ...rounds.map((t) => ({ t, kind: "round" }))
+    ...answers.map((a) => ({ t: a.at, kind: "answer", a })),
+    ...markers.map((m) => ({ kind: "tests", m, t: markerTime(m, answers) }))
   ].sort((a, b) => a.t - b.t);
   let granted = false;
   let red = false;
   let run = false;
   for (const ev of events) {
     const rest2 = path.at(-1).reached;
-    if (ev.kind === "round") {
-      granted = true;
+    if (ev.kind === "answer") {
+      if (rest2 !== "reviewed" || path.filter((s) => s.leg === "review").length !== ev.a.rounds) continue;
+      if (ev.a.answer === "round") granted = true;
+      else path.push({ leg: "adjudicate", reached: "adjudicated" });
     } else if (ev.kind === "verdict") {
+      if (rest2 === "adjudicated") continue;
       if (rest2 !== "reviewed" || granted) path.push({ leg: "review", reached: "reviewed" });
       granted = false;
       red = false;
       run = false;
     } else if (ev.kind === "push") {
       if (run) continue;
-      if (rest2 === "reviewed" || (rest2 === legs.backTo || rest2 === legs.opened) && red) {
+      if (rest2 === "reviewed" || rest2 === "adjudicated" || (rest2 === legs.backTo || rest2 === legs.opened) && red) {
         path.push({ leg: legs.back, reached: legs.backTo });
         red = false;
         run = true;
       }
-    } else if (rest2 === legs.opened || rest2 === legs.backTo || rest2 === "reviewed") {
+    } else if (rest2 === legs.opened || rest2 === legs.backTo || rest2 === "reviewed" || rest2 === "adjudicated") {
       red = ev.m.tests === "red";
       run = false;
       path.push({ leg: "run-tests", reached: rest2 });
@@ -257,7 +268,7 @@ function adjudicationOf(fact) {
   const m = marks.length ? markerOf2(marks.at(-1), ADJUDICATED) : null;
   return m ? m[1] === "merge" ? "merge" : "owner" : null;
 }
-var NO_GATE = { gate: "green", markers: [], answers: /* @__PURE__ */ new Map(), rounds: [], url: null, unreachable: [] };
+var NO_GATE = { gate: "green", markers: [], answers: /* @__PURE__ */ new Map(), roundAnswers: [], url: null, unreachable: [] };
 var ordinal = (n) => {
   const tens = n % 100;
   const suffix2 = tens >= 11 && tens <= 13 ? "th" : { 1: "st", 2: "nd", 3: "rd" }[n % 10] ?? "th";
@@ -281,14 +292,14 @@ var unreachableDecision = (prs, url) => ({
   options: [{ id: "skip" }]
 });
 function placeOf(fact, graph, bounds = boundsOf(graph), pending = false, input = NO_GATE) {
-  const path = timelineOf(fact, bounds.legs, bounds.gate, input.markers, input.rounds);
+  const path = timelineOf(fact, bounds.legs, bounds.gate, input.markers, input.roundAnswers);
   const last = path.at(-1).reached;
   const rounds = path.filter((s) => s.leg === "review").length;
   const spent = rounds >= bounds.rounds;
   const answer = bounds.gate ? input.answers.get(`review-rounds-${rounds}`) : void 0;
-  const adjudication = !bounds.adjudicates || last !== "reviewed" ? null : bounds.gate ? spent && (answer === "merge" || answer === "owner" || answer === "round") ? answer : null : adjudicationOf(fact);
+  const adjudication = !bounds.adjudicates || last !== "reviewed" && last !== "adjudicated" ? null : bounds.gate ? spent && (answer === "merge" || answer === "owner" || answer === "round") ? answer : null : adjudicationOf(fact);
   if (fact.state === "merged") {
-    if (adjudication && adjudication !== "round") path.push({ leg: "adjudicate", reached: "adjudicated" });
+    if (last === "reviewed" && adjudication && adjudication !== "round") path.push({ leg: "adjudicate", reached: "adjudicated" });
     const end = path.at(-1).reached;
     if (end !== "reviewed" && end !== "adjudicated") path.push({ leg: "review", reached: "reviewed" });
     return at("merged", [...path, { leg: "merge", reached: "merged" }], []);
@@ -296,7 +307,7 @@ function placeOf(fact, graph, bounds = boundsOf(graph), pending = false, input =
   if (adjudication === "round") {
     return at("reviewed", path, [{ leg: "review", state: "ready", waiting_on: null }]);
   }
-  if (adjudication) path.push({ leg: "adjudicate", reached: "adjudicated" });
+  if (last === "reviewed" && adjudication) path.push({ leg: "adjudicate", reached: "adjudicated" });
   const approved = last === "reviewed" && verdictOf(verdictsOf(fact).at(-1)) === "approve";
   if (bounds.gate && (adjudication === "merge" || adjudication === null && approved)) {
     const rest2 = adjudication ? "adjudicated" : "reviewed";
@@ -441,19 +452,23 @@ function stationsPr(ctx) {
       continue;
     }
     const counted = new Map(mine.map((f) => [f, f.commits ? verifiedMarkers(f.commits, t.id, record) : []]));
+    const mineAnswers = (ctx.baton?.answers ?? []).filter((a) => a.ticket === t.id);
+    const answers = new Map(mineAnswers.map((a) => [a.decision, a.answer]));
+    const roundAnswers = mineAnswers.flatMap((a) => {
+      const m = /^review-rounds-(\d+)$/.exec(a.decision);
+      if (!m || !bounds.adjudicates || Number(m[1]) < bounds.rounds || typeof a.answered_at !== "number" || a.answer !== "round" && a.answer !== "merge" && a.answer !== "owner") return [];
+      return [{ at: a.answered_at, rounds: Number(m[1]), answer: a.answer }];
+    });
     const facts = mine.map((f) => {
       if (!f.commits) return f;
       const markers2 = new Map(counted.get(f).map((m) => [m.sha, m]));
       const pushes = f.commits.flatMap((c) => {
         const parent = c.parent ? markers2.get(c.parent) : void 0;
         if (markers2.has(c.sha) || parent && unchangedPreparation(c, parent)) return [];
-        return [parent?.tests === "red" ? Math.max(c.at, parent.at + 1) : c.at];
+        return [parent?.tests === "red" ? Math.max(c.at, markerTime(parent, roundAnswers) + 1) : c.at];
       });
       return { ...f, pushes, pushedAt: Math.max(0, ...pushes) };
     });
-    const mineAnswers = (ctx.baton?.answers ?? []).filter((a) => a.ticket === t.id);
-    const answers = new Map(mineAnswers.map((a) => [a.decision, a.answer]));
-    const rounds = mineAnswers.filter((a) => /^review-rounds-\d+$/.test(a.decision) && a.answer === "round" && typeof a.answered_at === "number").map((a) => a.answered_at);
     const open = mine.filter((f) => f.state === "open");
     const isHome = (f) => f.repository == null || ctx.repository == null || sameRepo(f.repository, ctx.repository);
     const home = open.filter(isHome);
@@ -467,7 +482,7 @@ function stationsPr(ctx) {
       gate,
       markers: [...counted.values()].flat().sort((a, b) => a.at - b.at),
       answers,
-      rounds,
+      roundAnswers,
       url,
       unreachable
     });

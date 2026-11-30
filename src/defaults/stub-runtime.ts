@@ -21,7 +21,8 @@ import { bareTicketId, closeTicket, execRaw, RUN_TESTS_TIMEOUT_MS, ticketsBranch
 import type { BatonJson, CourseEntry } from './repo-source';
 import { remoteSlug } from './remote-slug';
 import { fetchDefault, fetchPrHead, mergeDefault, prepareFix } from './pr-merge-candidate';
-import { trailersOf } from './pr-markers';
+import { commitsOf, markerOf, unchangedPreparation, trailersOf } from './pr-markers';
+import { UNREACHABLE } from './course-pr';
 
 /** The checkout's own repository (`owner/name`), or null when its origin names none. */
 function homeSlug(checkout: string): string | null {
@@ -39,6 +40,7 @@ const CPU_ACTIVE_SHARE = 0.05;
 interface LegCtx extends CloseCtx {
   ticket: CloseCtx['ticket'] & { file?: string | null; version?: string };
   claim?: CloseCtx['claim'] & { station?: string };
+  decision_answers?: { decision: string; answer: string }[];
   snapshot?: { sha?: string };
   signed_control?: { overrides?: string; agent_command?: string; course?: string };
   signal?: AbortSignal;
@@ -274,16 +276,20 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       }
       const red = trailersOf(gitAt(ctx.checkout, ['show', '-s', '--format=%B', head]));
       const failedGate = red['Baton-Tests'] === 'red';
-      const failedTree = red['Baton-Tested-Tree'];
-      const changedCandidate = merged !== head && failedGate && (failedTree && failedTree !== 'conflict'
+      const [parent, tip] = commitsOf((args) => gitAt(ctx.checkout, args), ['--first-parent', '-2', head]);
+      const parentMarker = parent && markerOf(parent);
+      const preparation = parentMarker && tip && unchangedPreparation(tip, parentMarker) ? parentMarker : null;
+      const failedTree = preparation?.tree ?? red['Baton-Tested-Tree'];
+      const changedCandidate = merged !== head && (failedGate || preparation) && (failedTree && failedTree !== 'conflict'
         ? gitAt(ctx.checkout, ['rev-parse', `${merged}^{tree}`]).trim() !== failedTree
         : !!red['Baton-Tested-Base'] && red['Baton-Tested-Base'] !== base && failedTree === 'conflict');
-      if (pushes && (failedGate || (redEdge && otherRepos.length === 0)) && !changedCandidate) {
+      if (pushes && (failedGate || preparation || (redEdge && otherRepos.length === 0)) && !changedCandidate) {
         mustPushAfterPrep = { branch, oid: merged };
       }
     }
   }
-  if (merge && (ctx.claim?.station === 'reviewed' || ctx.claim?.station === 'adjudicated')) {
+  const waived = ctx.decision_answers?.some((a) => a.decision === UNREACHABLE && a.answer === 'skip');
+  if (merge && !waived && (ctx.claim?.station === 'reviewed' || ctx.claim?.station === 'adjudicated')) {
     const selected = await gateBranch(ctx, entry, repositories, ticketText);
     if (selected) {
       // A claim can outlive a sync observation. Test the live pair rather than trusting a

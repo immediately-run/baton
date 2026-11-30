@@ -52,9 +52,9 @@ function pushFiles(ref: string, files: Record<string, string>) {
 }
 
 // Use the shipped standard stub in a child so fake gh can talk to the forge in this process.
-async function stub(leg: 'run-tests' | 'fix' | 'merge', station = 'pr-open', forgeAtHome = false) {
+async function stub(leg: 'run-tests' | 'fix' | 'merge', station = 'pr-open', forgeAtHome = false, decision_answers?: { decision: string; answer: string }[]) {
   const ctx = { checkout: home, leg, ticket: { id: ticket, path: file }, claim: { station, nonce: 'fixture-claim' },
-    snapshot: { sha: gitText(home, 'rev-parse', 'HEAD') }, default_branch: 'main',
+    snapshot: { sha: gitText(home, 'rev-parse', 'HEAD') }, default_branch: 'main', decision_answers,
     forge_home: forgeAtHome ? { forge: 'github', path: CODE_REPO, webBase: `https://github.com/${CODE_REPO}` }
       : { forge: 'git', path: 'acme/home', webBase: null },
     forge_repositories: [{ path: CODE_REPO, forge: 'github', web_base: `https://github.com/${CODE_REPO}` }] };
@@ -305,6 +305,21 @@ describe('shipped create-pr against a fake forge', () => {
     expect(placed).toMatchObject(changed ? { station: 'fixed', next_leg: 'run-tests' } : { station: 'pr-open', next_leg: 'fix' });
   });
 
+  it('still requires a push on a second fix of an approved, unchanged red candidate', async () => {
+    const head = pushFiles(branch, { 'package.json': '{"scripts":{"test":"exit 1"}}' });
+    pushFiles('main', { 'base.txt': 'Tested on main\n' });
+    forge!.pr.head.sha = head;
+    const red = await stub('run-tests', 'reviewed', true);
+    forge!.pr.head.sha = red.marker;
+    vi.stubEnv('TEST_FIX_NOOP', '1');
+    await expect(stub('fix', 'reviewed', true)).rejects.toThrow('the fix leg pushed nothing');
+    const prepared = gitText(remote, 'rev-parse', branch);
+    expect(gitText(remote, 'rev-parse', `${branch}^`)).toBe(red.marker);
+    forge!.pr.head.sha = prepared;
+    await expect(stub('fix', 'reviewed', true)).rejects.toThrow('the fix leg pushed nothing');
+    expect(gitText(remote, 'rev-parse', branch)).toBe(prepared);
+  });
+
   it('ends run-tests and fix at merged when the forge confirms the merge', async () => {
     await review('changes');
     forge!.pr.state = 'closed';
@@ -335,6 +350,16 @@ describe('shipped create-pr against a fake forge', () => {
     await expect(stub('merge', 'reviewed', true)).rejects.toThrow('refusing to merge: npm run test exited 1');
     expect(forge!.merge.attempts).toBe(0);
     expect(await stub('run-tests', 'reviewed', true)).toMatchObject({ reached: 'reviewed', next: 'fix', tests: 'red' });
+  });
+
+  it('S-BTN-230: a recorded skip lets the merge agent run with two mapped home PRs', async () => {
+    const f = forge!;
+    f.prs.push({ ...f.pr, number: 8, html_url: PR_URL.replace(/7$/, '8'), head: { ...f.pr.head, ref: 'claude/T-1-second' } });
+    f.merge.refusal = 'fixture refusal';
+    await expect(stub('merge', 'reviewed', true)).rejects.toThrow('several mapped open PRs');
+    expect(f.merge.attempts).toBe(0);
+    await expect(stub('merge', 'reviewed', true, [{ decision: 'run-tests-unreachable', answer: 'skip' }])).rejects.toThrow('is still open');
+    expect(f.merge.attempts).toBe(1); // Waiving the test gate does not waive merge verification.
   });
 
   it.each(['still open', 'conflicting', 'red', 'pending'])('does not land when the PR is %s', async (state) => {

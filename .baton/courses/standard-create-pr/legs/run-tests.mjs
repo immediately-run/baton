@@ -577,6 +577,28 @@ function markerOf(c) {
   const tree = t["Baton-Tested-Tree"];
   return { sha: c.sha, at: c.at, tests, tested, claim, ...SHA.test(base ?? "") ? { base } : {}, ...SHA.test(tree ?? "") ? { tree } : {} };
 }
+function unchangedPreparation(commit, marker) {
+  return marker.tests === "red" && !!marker.tree && commit.parent === marker.sha && commit.tree === marker.tree;
+}
+function commitsOf(run2, range = ["HEAD"]) {
+  const log = run2(["log", "--format=%H%x1f%P%x1f%T%x1f%ct%x1f%B%x1e", ...range]);
+  const rows = log.split("").map((entry) => entry.replace(/^\s+/, "").trimEnd()).filter((entry) => entry !== "").reverse().map((entry) => {
+    const [sha2, parents, tree, at, ...message] = entry.split("");
+    return { sha: sha2.trim(), parent: parents.trim().split(/\s+/)[0] || null, tree: tree.trim(), at: Number(at) * 1e3, message: message.join("") };
+  });
+  const trees = new Map(rows.map((r) => [r.sha, r.tree]));
+  const treeOf = (sha2) => {
+    if (trees.has(sha2)) return trees.get(sha2);
+    try {
+      const t = run2(["rev-parse", `${sha2}^{tree}`]).trim();
+      trees.set(sha2, t);
+      return t;
+    } catch {
+      return null;
+    }
+  };
+  return rows.map((r) => ({ sha: r.sha, at: r.at, parent: r.parent, tree: r.tree, empty: r.parent != null && treeOf(r.parent) === r.tree, message: r.message }));
+}
 
 // src/defaults/course-pr.ts
 var DEFAULT_BRANCH_PATTERN = "claude/{ticket}-*";
@@ -602,6 +624,7 @@ function verdictOf(r) {
 function latestHeadVerdict(f, pushedAt) {
   return f.reviews.filter((v) => verdictOf(v) && (v.headSha != null ? v.headSha === f.headSha : v.submittedAt > pushedAt)).sort((a, b) => b.submittedAt - a.submittedAt || Number(verdictOf(b) === "changes") - Number(verdictOf(a) === "changes"))[0];
 }
+var UNREACHABLE = "run-tests-unreachable";
 function branchMatches(pattern, branch) {
   const p = pattern.toLowerCase();
   const b = branch.toLowerCase();
@@ -2471,14 +2494,18 @@ The stub left an in-progress merge on ${branch}: resolve its conflicts first, re
       }
       const red = trailersOf(gitAt(ctx.checkout, ["show", "-s", "--format=%B", head]));
       const failedGate = red["Baton-Tests"] === "red";
-      const failedTree = red["Baton-Tested-Tree"];
-      const changedCandidate = merged !== head && failedGate && (failedTree && failedTree !== "conflict" ? gitAt(ctx.checkout, ["rev-parse", `${merged}^{tree}`]).trim() !== failedTree : !!red["Baton-Tested-Base"] && red["Baton-Tested-Base"] !== base && failedTree === "conflict");
-      if (pushes && (failedGate || redEdge && otherRepos.length === 0) && !changedCandidate) {
+      const [parent, tip] = commitsOf((args) => gitAt(ctx.checkout, args), ["--first-parent", "-2", head]);
+      const parentMarker = parent && markerOf(parent);
+      const preparation = parentMarker && tip && unchangedPreparation(tip, parentMarker) ? parentMarker : null;
+      const failedTree = preparation?.tree ?? red["Baton-Tested-Tree"];
+      const changedCandidate = merged !== head && (failedGate || preparation) && (failedTree && failedTree !== "conflict" ? gitAt(ctx.checkout, ["rev-parse", `${merged}^{tree}`]).trim() !== failedTree : !!red["Baton-Tested-Base"] && red["Baton-Tested-Base"] !== base && failedTree === "conflict");
+      if (pushes && (failedGate || preparation || redEdge && otherRepos.length === 0) && !changedCandidate) {
         mustPushAfterPrep = { branch, oid: merged };
       }
     }
   }
-  if (merge && (ctx.claim?.station === "reviewed" || ctx.claim?.station === "adjudicated")) {
+  const waived = ctx.decision_answers?.some((a) => a.decision === UNREACHABLE && a.answer === "skip");
+  if (merge && !waived && (ctx.claim?.station === "reviewed" || ctx.claim?.station === "adjudicated")) {
     const selected = await gateBranch(ctx, entry, repositories, ticketText);
     if (selected) {
       const script = gateScript(ctx, course, shipped, sha2);

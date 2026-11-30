@@ -33,6 +33,7 @@ export interface BranchCommit {
 export interface GateMarker {
   sha: string;
   at: number;
+  reached?: string;
   tests: 'green' | 'red';
   /** The head the script ran on (`Baton-Tested`). */
   tested: string;
@@ -97,8 +98,12 @@ export interface RecordedLeg {
  *  `leg` (`run-tests`) of `ticket` finished by the claim the marker names — a nonce copied onto a
  *  forged commit names a record whose evidence is another sha. */
 export function verifiedMarkers(commits: BranchCommit[], ticket: string, record: RecordedLeg[], leg = 'run-tests'): GateMarker[] {
-  const ok = new Set(record.filter((r) => r.ticket === ticket && r.leg === leg).map((r) => `${r.claim_nonce}\u0000${r.evidence}`));
-  return commits.map(markerOf).filter((m): m is GateMarker => m != null && ok.has(`${m.claim}\u0000${m.sha}`));
+  const ok = new Map(record.filter((r) => r.ticket === ticket && r.leg === leg).map((r) => [`${r.claim_nonce}\u0000${r.evidence}`, r] as const));
+  return commits.flatMap((commit) => {
+    const m = markerOf(commit);
+    const r = m && ok.get(`${m.claim}\u0000${m.sha}`);
+    return m && r ? [{ ...m, ...(r.reached ? { reached: r.reached } : {}) }] : [];
+  });
 }
 
 /** The gate's state on a branch (B-110), read by commit ORDER, never dates (finding 17): the

@@ -249,6 +249,25 @@ describe('create-pr: the run-tests gate (B-110)', () => {
     expect(place(commits, [recorded(2)]).next).toEqual([{ leg: 'review', state: 'ready', waiting_on: null }]);
   });
 
+  it.each(['green', 'red'] as const)('appends a %s retest from adjudicated without rewriting the path', (tests) => {
+    const commits = [...head, work(2, T0 + 2000, 1), work(3, T0 + 4000, 2)];
+    const reviews = [1000, 3000, 4500].map((offset) => ({ author: 'r', state: 'CHANGES_REQUESTED' as const, submittedAt: T0 + offset }));
+    const answers = [{ ticket: 'A', decision: 'review-rounds-3', answer: 'merge', answered_at: T0 + 5500 }];
+    const before = place(commits, [], { reviews }, answers);
+    expect(before).toMatchObject({ station: 'adjudicated', next_leg: 'run-tests' });
+    expect(before.path.at(-1)).toEqual({ leg: 'adjudicate', reached: 'adjudicated' });
+    // Git's commit date truncates the retest to the same second as the answer.
+    const retested = [...commits, marker(4, T0 + 5000, 3, tests)];
+    const record = [{ ...recorded(4), reached: 'adjudicated' }];
+    const after = place(retested, record, { reviews }, answers);
+    expect(after).toMatchObject({ station: 'adjudicated', next_leg: tests === 'green' ? 'merge' : 'fix',
+      path: [...before.path, { leg: 'run-tests', reached: 'adjudicated' }] });
+    if (tests === 'red') {
+      const fixed = place([...retested, work(5, T0 + 5000, 4)], record, { reviews }, answers);
+      expect(fixed).toMatchObject({ station: 'fixed', next_leg: 'run-tests', path: [...after.path, { leg: 'fix', reached: 'fixed' }] });
+    }
+  });
+
   it('red routes to fix from either edge of the loop, never back to implement', () => {
     // At pr-open: the implement → run-tests → fix edge — making the tests green is fixing.
     expect(place([...head, marker(2, T0, 1, 'red')], [recorded(2)])).toMatchObject({

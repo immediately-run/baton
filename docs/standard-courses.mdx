@@ -80,9 +80,11 @@ The gate's marker (`Baton-Tests: green|red`, `Baton-Tested`, `Baton-Tested-Base`
 the authority: it counts only as the evidence Baton recorded for that claim's run, so a marker
 anyone else pushes is a push like any other and re-opens the gate. A change to the default-branch
 commit invalidates the previous verdict even without a PR push or after approval. A refreshed
-green verdict resumes the merge path without a new review; red routes to `fix`. Before starting
-the merge agent, the stub also tests the live home candidate so a move since sync cannot carry
-an old green result into merge. Nothing in git answers the
+green verdict resumes the merge path without a new review; red routes to `fix`. A retest at
+`adjudicated` adds a step there, after the owner's answer. Before starting the merge agent, the
+stub also tests the live home candidate unless Baton recorded the owner's `skip` waiver. A move
+since sync cannot carry an old green result into merge, and a waiver does not waive the forge's
+required checks or verification that the PRs merged. Nothing in git answers the
 owner's question either — no trailer, no comment line. The sync reads the branch's commits from
 the forge, or from the checkout's own git on a plain git repository. A PR in another repository
 (the ticket's `repos:` — every PR of a plain-git home's ticket) is gated by its own CI instead:

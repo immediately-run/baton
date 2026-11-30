@@ -20,9 +20,10 @@ export async function createPrForge(sha: string, now: () => number) {
   const checks: { conclusion: string | null }[] = [{ conclusion: 'success' }];
   const merge = { refusal: null as string | null, attempts: 0 };
   const calls: string[] = [];
+  const prs = [pr];
   const routes: Record<string, unknown> = {
     [api]: ids,
-    [`${api}/pulls?state=all`]: [pr],
+    [`${api}/pulls?state=all`]: prs,
     [`${api}/pulls/7/commits`]: [{ sha, commit: { committer: { date: new Date(now() - 1000).toISOString() }, message: 'fixture work' } }],
     [`${api}/pulls/7/reviews`]: reviews,
     [`${api}/issues/7/comments`]: comments,
@@ -69,7 +70,7 @@ export async function createPrForge(sha: string, now: () => number) {
   const address = server.address();
   if (address == null || typeof address === 'string') throw new Error('expected a TCP address');
   return {
-    url: `http://127.0.0.1:${address.port}`, calls, pr, comments, reviews, checks, merge,
+    url: `http://127.0.0.1:${address.port}`, calls, pr, prs, comments, reviews, checks, merge,
     close: () => new Promise<void>((resolve, reject) => server.close((err) => err ? reject(err) : resolve())),
   };
 }
