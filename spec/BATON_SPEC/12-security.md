@@ -411,6 +411,7 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     | `merge.trusted` — merge legs are trusted legs, and no course commits to the default branch | `false` | `true` | | Baton, the forge | R-BTN-182 |
     | `merge.reviews` — `{count}`: the `std:review@1` a merge needs at its exact head, each from its own run of a `reads_only` review leg | `{count: 0}` | `{count: 2}` | | trusted runners | R-BTN-183 |
     | `merge.checks` — `optional` or `required` | `optional` | `required` | | trusted runners, the forge | R-BTN-183 |
+    | `merge.method` (proposed, B-267) — `merge` or `squash`; an absent value uses the course default, including in a stored policy predating this knob | no value | no value | | trusted runners | R-BTN-183 |
     | `tickets.created` — how a ticket a runner's action creates, and a withdrawal, reach git: `filed` or `proposed` | `filed` | `proposed` | | Baton, trusted runners | R-BTN-161, R-BTN-165, R-BTN-171, R-BTN-180 |
     | `outbox.source` — `{deliverers}`: whether runners deliver the source kinds, `[runner]` or `[]` | `{deliverers: [runner]}` | `{deliverers: []}` | | Baton | R-BTN-171 |
     | `repos.unlisted` — whether a home that lists no `code_repos` reaches its tickets' `repos:` entries by name: `by-name` or `none`; a stored version naming none reads as `by-name` | `by-name` | `none` | | Baton, the sync | R-BTN-140 |
@@ -420,8 +421,8 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
 
     Owner settings outside the policy stay R-BTN-66 settings, whose loosening `approvers.policy`
     governs (R-BTN-186).
-  - **Applying a preset** writes every knob the preset has a value for, which `floors` and
-    `human_identity` never are, so an apply neither sets nor clears a floor. In `attestations` it
+  - **Applying a preset** writes every knob the preset has a value for, so an apply neither sets
+    nor clears a floor. In `attestations` it
     keeps every `service:<fingerprint>` entry the document already names for a type the preset
     admits a `service:` key for (`std:arrival@1`, `std:checks@1`). The stored document never
     names a preset, and no rule reads one.
@@ -644,6 +645,11 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
   branch's code is one of its writers. Baton records what the deployment declares; the
   deployment makes it true. The writer attestations and what the merge runner requires at a
   PR's exact head are [proposed](../proposals/security.md) (B-140).
+  - **Merge method (B-267, proposed).** The trusted runner's CLI uses `merge.method` from the
+    policy (R-BTN-188) in preference to the course's default. The standard courses follow the
+    repository's merge convention, using a merge commit when none is specified. The method
+    changes the commit's parents only; it is not a condition of any guarantee (R-BTN-189). See
+    [what the merge runner merges](../proposals/security.md#8-what-the-merge-runner-merges-r-btn-183-proposed).
   - **Read-only agents (B-141).** A deployment can mark a runner leg `reads_only: true`.
     The runner passes that declaration to the stub and as a hint to the executor (R-BTN-107).
     A deployment installs compatible stubs when opting in. The runner rejects older stubs
