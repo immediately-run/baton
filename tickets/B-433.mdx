@@ -57,6 +57,13 @@ A leg run is one executor session: the runner starts it, the stub runs in it and
 
 Each session is the runner's own, under its claim. No session gains a credential another holds (R-FH-11 per sandbox). The merge reads the other sessions' files as data from the runner's scratch, never as instructions.
 
+### Invariants
+
+- One claim, one lease, one `run_id` and one result per leg run, however many sessions it has ([R-BTN-107](../spec/BATON_SPEC/08-runners.md#sec-8-3)): the sessions start and end inside the run, and only the one with ordinal 0 posts.
+- A run gives one verdict ([R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8)): the other sessions write findings files, kept as attestations of their sessions and never counted as a verdict.
+- A leg without `sessions` runs as today: one session, ordinal 0.
+- Credentials stay per sandbox (FIELDHOUSE_SPEC R-FH-11): each session gets its own harness's and no other's.
+
 ## Status
 
 _filed 2026-11-30, for the owner's approval of the design. The id is the next free number by the scan: this session has no key for `tickets next`._

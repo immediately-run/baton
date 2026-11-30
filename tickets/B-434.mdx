@@ -49,6 +49,13 @@ A later review round reads `git diff <last reviewed head>..HEAD`. The agent find
 
 The head comes from the forge facts Baton already reads, and counts only for a review Baton counts as a verdict (R-BTN-139). The delta is the stub's own `git diff`. The findings are forge comments, which the agent reads as data.
 
+### Invariants
+
+- The verdict stays the review's own, and what counts as one is unchanged ([R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8)): the stub hands over a scope, never a finding's outcome.
+- A review that is not a counted verdict never sets the scope, so a comment cannot hide a change from review.
+- No scope means the whole change: an unreachable head, or no counted review, falls back to a full read, as today.
+- The leg's environment carries only file paths and commit ids ([R-BTN-144](../spec/BATON_SPEC/08-runners.md#sec-8-4)): no forge text is in a variable.
+
 ## Status
 
 _filed 2026-11-30. The id is the next free number by the scan: this session has no key for `tickets next`._
