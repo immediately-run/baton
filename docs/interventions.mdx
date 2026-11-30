@@ -1265,3 +1265,29 @@ Entry shape: **When** · **Host** · **Tickets** · **Why it was needed** · **R
 - **Resolution:** at the owner's word, `b2c6b08a` was pushed between claims: the lookup reads a
   derived table (migration 155), where the supervisor had told the owner it was a small query fix.
 - **Autonomous handling:** B-419 (`round` runs `fix` first when findings are open).
+
+## 2026-11-29 22:10 — B-363 split, `main` merged into three branches, and the suite's stray alarms found
+
+- **Host:** bering
+- **Tickets:** B-363 (PR #482), B-8 (#321), B-361 (#479), B-364 (#486)
+- **Why it was needed:** B-363's eight reviews left two findings no agent could meet in the ticket.
+  B-8's and B-364's gates were red on tests that pass alone, and their `fix` had nothing to push.
+- **Resolution:** at the owner's word, B-363 is narrowed (B-425; its Dibber part is not filed yet), and `main` with
+  #488 was merged into the three branches between claims (`97549513`, `a3bd1aa3`, `cee1d101`), B-364's
+  generated leg copy rewritten. The cause of the S-BTN-243 failure: fixed test clocks now in the past,
+  so real alarms run inside tests.
+- **Autonomous handling:** B-412's one rerun of a red gate; B-420's `split`.
+
+## 2026-11-30 04:20 — the supervisor's pushes left B-8 and B-361 with no leg to run
+
+- **Host:** bering
+- **Tickets:** B-8 (PR #321), B-361 (PR #479); B-131 looks the same without a push
+- **Why it was needed:** none was: the supervisor told the owner that a push after the rounds are spent
+  leads to tests and another review. A push moves the ticket to `fixed`, where a green gate queues
+  `review` whatever the rounds (`placeOf`, `src/defaults/course-pr.ts`); `review` allows 8 runs, and
+  the question `review-rounds-<n>` is asked only at `reviewed`. Both gates were green (`344da23f`,
+  `5daa3a2d`), then `next the end` and `suspended:fixed`. That the review was refused for its runs is
+  inferred from the code and those lines: the supervisor cannot read Baton's record.
+- **Resolution:** none yet; reported to the owner.
+- **Autonomous handling:** a head pushed after the rounds are spent must get a review or ask the owner.
+  Proposed for B-419.

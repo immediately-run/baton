@@ -582,3 +582,16 @@ its owner is never asked.** The runner's "run N of 8" is a different count and l
 bound. A supervisor should not read `suspended:reviewed` as "waiting for the owner": read the
 ticket's queued leg, or wait for the next claim and see what it queues. What changed: nothing in
 the code yet. *Status: still true.*
+
+## 2026-11-29 — fixed test clocks went past, and real alarms ran inside the tests
+
+Evidence: B-364's red gate on #486 (`396` rows against `300` in S-BTN-243), B-8's on #321 (S-BTN-277),
+and `fix` legs that could reproduce neither and pushed nothing. A test that sets a fixed clock arms
+alarms at that date; once the date is past, workerd runs each at once, and re-arms it: 222 runs in one
+second. The same read-budget failure was reproduced under load with an alarm inside the measured call.
+S-BTN-277's was not reproduced.
+
+**A test's fake clock must reach everything that reads time, the host's alarm included; a test that
+passes today can start failing when its date does.** Changed: the Cloudflare test host remembers an
+alarm instead of firing it, and `test/unit/host-alarm.test.ts` holds it to that. One B-49 case had
+passed only because of a stray alarm.

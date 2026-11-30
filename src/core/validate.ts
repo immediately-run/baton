@@ -170,6 +170,29 @@ export function freeText(v: unknown, field: string, max = FREE_TEXT_MAX): string
   return v as string;
 }
 
+export const OUTSIDE_NEEDS_MAX = 32;
+export type OutsideNeed = { kind: 'person'; text: string } | { kind: 'release'; text: string; met: boolean };
+
+export function npmRelease(text: string) {
+  return /^((?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*)@((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?(?:\+[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?)$/.exec(text);
+}
+
+export function checkOutsideNeed(v: unknown): v is OutsideNeed {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
+  const n = v as Record<string, unknown>;
+  if (!isFreeText(n.text, 128) || !n.text.trim()) return false;
+  if (n.kind === 'person') return Object.keys(n).every((k) => k === 'kind' || k === 'text');
+  return n.kind === 'release' && typeof n.met === 'boolean' && npmRelease(n.text) !== null
+    && Object.keys(n).every((k) => k === 'kind' || k === 'text' || k === 'met');
+}
+
+export function checkNeedIndex(v: unknown): number {
+  if (!Number.isInteger(v) || (v as number) < 1 || (v as number) > OUTSIDE_NEEDS_MAX) {
+    bad('index', `must be an integer from 1 to ${OUTSIDE_NEEDS_MAX}`);
+  }
+  return v as number;
+}
+
 const optional = <T>(v: unknown, check: (v: unknown) => T): T | undefined => (v === undefined || v === null ? undefined : check(v));
 const matches = (re: RegExp, field: string) => (v: unknown) => (typeof v === 'string' && re.test(v) ? v : bad(field, `must match ${re}`));
 
