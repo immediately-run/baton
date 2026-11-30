@@ -66,7 +66,7 @@ const STARTS_FROM = new Set(['request']);
 const STATION_KEYS = new Set(['label', 'renamed_from', 'entry']);
 const ENTRY_KEYS = new Set(['output', 'schema']);
 const LEG_KEYS = new Set(['from', 'to', 'label', 'max_runs', 'max_duration', 'max_queue', 'version', 'inputs', 'outputs', 'replay_safe', 'renamed_from',
-  'no_chain_from', 'isolation', 'requires', 'kind', 'asks', 'answer_source', 'expires', 'conditions', 'autonomous', 'spawns', 'reads_only', 'trusted', 'arrives', 'reconciles']);
+  'no_chain_from', 'isolation', 'requires', 'kind', 'asks', 'answer_source', 'expires', 'conditions', 'autonomous', 'spawns', 'reads_only', 'trusted', 'arrives', 'reconciles', 'passes']);
 export const FACT_KINDS = ['pr-opened', 'pr-verdict', 'pr-pushed', 'pr-merged'] as const;
 export type Verdict = 'approve' | 'changes';
 export interface FactArrival {
@@ -474,6 +474,17 @@ export function validateCourse(json: unknown): CourseViolation[] {
       add('shape', `${at}.trusted`, 'trusted is a boolean on a runner leg (R-BTN-107)');
     }
     if ('autonomous' in l && typeof l.autonomous !== 'boolean') add('bound', `${at}.autonomous`, 'autonomous is true or false (R-BTN-195)');
+    // B-433 (R-BTN-131): a leg's blind passes, made in parallel inside its one run and session,
+    // then merged — `{count: 2..4, on: first-run | every-run}`. A person's leg runs no agent.
+    if ('passes' in l) {
+      const p = l.passes;
+      if (!isObject(p) || !isInt(p.count) || p.count < 2 || p.count > 4 || (p.on !== 'first-run' && p.on !== 'every-run')
+        || Object.keys(p).some((k) => k !== 'count' && k !== 'on')) {
+        add('bound', `${at}.passes`, 'passes is {count: 2 to 4, on: "first-run" or "every-run"} (B-433)');
+      } else if (l.kind === 'person') {
+        add('bound', `${at}.passes`, 'a person leg makes no passes: no agent runs it (B-433)');
+      }
+    }
     if ('autonomous' in l) {
       if (person) {
         add('autonomous', `${at}.autonomous`, 'a person leg is answered by a person: autonomous sits on no kind: person leg (R-BTN-195, R-BTN-116)');

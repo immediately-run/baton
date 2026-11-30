@@ -314,6 +314,9 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
       (R-BTN-190) — and, as hints, whether the leg is `autonomous` (R-BTN-195)
       and `reads_only` (R-BTN-183). For a leg it also holds `needs`: the `inference:*`
       capabilities the leg requires, after role expansion, which the executor resolves.
+      When the leg declares `passes` (§5.2) and this run makes more than one, it also holds
+      `passes`, the number of passes this run makes, so the executor can resolve and provide
+      each pass's model by its ordinal (B-433); Baton names no model or harness for a pass.
       A claimed session's `course` is the id of the loaded course, and its `scope` is the list
       of forge paths from the claim answer, unchanged. For a claimed leg, `trusted` and
       `reads_only` are booleans from the loaded course's leg declaration (R-BTN-182, R-BTN-183),

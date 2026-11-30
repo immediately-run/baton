@@ -125,6 +125,7 @@ Designs for this section that are not built are on the proposal page
   | `autonomous` | leg | `true`: the leg never asks for a person | R-BTN-195 |
   | `reads_only` | runner leg | Boolean; `true` starts the agent in a read-only review workspace | R-BTN-183 |
   | `trusted` | runner leg | Boolean; carried to the executor as a declaration | R-BTN-107, R-BTN-182 |
+  | `passes` | runner leg | `{count: 2..4, on: "first-run" \| "every-run"}`: the run makes `count` blind passes in parallel inside its one session, then one merge pass; `first-run` makes them on run 1 only, later runs making one. Absent: one pass (B-433) | R-BTN-131, R-BTN-107 |
   | `spawns` | leg | the courses of the children it files, and what it provides them | R-BTN-111 |
   | `no_chain_from` | leg | legs whose credential may not take this one on the same ticket | R-BTN-106 |
 
@@ -703,6 +704,15 @@ Designs for this section that are not built are on the proposal page
     - A stub whose leg claims a PR verifies it on the forge before it reports a position: an
       opened PR open, a merged change every PR of the ticket merged and none open. A stub
       reports failure and never retries.
+    - A run of a leg with `passes` (§5.2) that makes more than one (B-433) starts the command
+      once per pass, in parallel, in the run's one session: each pass has `BATON_PASS` (its
+      ordinal, from 0), `BATON_REVIEW_MODE=pass` and `BATON_PASS_OUTPUT`, the file it writes its
+      findings to, as a JSON list, posting nothing. No pass's inputs name another's. When every
+      pass has ended, the stub runs the command once more with `BATON_PASS=0`,
+      `BATON_REVIEW_MODE=merge` and `BATON_PASS_OUTPUTS` naming every pass's file. The merge
+      alone posts, and its answer is the run's one answer. A pass that fails, or leaves no
+      list, fails the run and no merge runs. The idle watch and the ceiling cover every pass.
+      Which model a pass uses is the executor's, by its ordinal (R-BTN-107).
   - **Overrides replace `run`, never `close`.** A home's `legs/<leg>.run.<ext>` exports
     `run(ctx, standard)`; the leg script loads it at the claim's snapshot and calls it instead
     of its own `run`, keeping its own `close`. Its position must be an edge. An override keeps

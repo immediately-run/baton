@@ -431,6 +431,21 @@ describe('validateCourse (R-BTN-69)', () => {
 // one of its own outcomes. `asks` is required on a person's leg and refused on any other; a
 // `call` leg (R-BTN-165) is not built, so the kind is refused rather than kept unread; and a
 // person's leg carries no deadline (R-BTN-167) — its clock is its `expires`.
+describe('a leg\'s passes (B-433)', () => {
+  it('S-BTN-369 takes {count: 2..4, on: first-run | every-run}, and refuses any other count, on or key', () => {
+    for (const passes of [{ count: 2, on: 'first-run' }, { count: 4, on: 'every-run' }]) {
+      const c = copy();
+      c.legs.review = { ...c.legs.review, passes };
+      expect(validateCourse(c)).toEqual([]);
+    }
+    for (const passes of [{ count: 1, on: 'first-run' }, { count: 5, on: 'first-run' }, { count: 2.5, on: 'first-run' }, { count: 2, on: 'later' }, { count: 2 }, { count: 2, on: 'first-run', model: 'x' }, 2, null]) {
+      const c = copy();
+      c.legs.review = { ...c.legs.review, passes };
+      expect([passes, rules(c)]).toEqual([passes, ['bound legs.review.passes']]);
+    }
+  });
+});
+
 describe('person legs (R-BTN-116)', () => {
   const personCourse = (): Course => {
     const c = copy();

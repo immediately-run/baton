@@ -18,6 +18,7 @@ import { LegChannel, channelPath, type ChannelAnswer, type ChannelRequest } from
 import { MIN_SECRET_BYTES, createLegMasker, failureDetail, maskLegOutput, maskStderrLine, namesASecret, secretValues } from './mask';
 import { checkEnd, type Output } from '../core/validate';
 import { checkedOutputs, checkMoveOutputs, decide, refusalKind, runNumber, shortWaitSpent, waitState } from './protocol';
+import { passesOf } from '../core/graph';
 import { leaseLostFrom, type PersistedClaim, type StateFile } from './state';
 import { bareTicketId } from '../defaults/ticket-state';
 import { digestOfRead, MARKDOWN_SOURCE } from '../defaults/ticket-versions';
@@ -352,7 +353,7 @@ export class ClaimRun {
   }
 
   /** Start a session of `kind` on the executor the host chose. */
-  private async startSession(kind: SessionKind, o: Pick<Brief, 'session_id' | 'run_id' | 'ticket' | 'leg' | 'snapshot_sha' | 'paths' | 'env' | 'autonomous' | 'needs' | 'reads_only'> & { channel?: string | null }): Promise<Handle> {
+  private async startSession(kind: SessionKind, o: Pick<Brief, 'session_id' | 'run_id' | 'ticket' | 'leg' | 'snapshot_sha' | 'paths' | 'env' | 'autonomous' | 'needs' | 'passes' | 'reads_only'> & { channel?: string | null }): Promise<Handle> {
     const run = kind === 'leg' ? o.run_id : undefined;
     const { channel, ...session } = o;
     const claim = this.claimBrief;
@@ -954,6 +955,8 @@ export class ClaimRun {
       // B-311: a reconcile leg's displaced leg and the evidence Baton captured for it.
       ...(typeof claim.displaced === 'string' ? { displaced: claim.displaced, evidence: claim.evidence ?? [] } : {}),
       leg: legName, run, ...(runId ? { run_id: runId } : {}),
+      // B-433: the blind passes this run makes in parallel inside its one session, when several.
+      ...(passesOf(course.graph.legs.get(legName), run) > 1 ? { passes: passesOf(course.graph.legs.get(legName), run) } : {}),
       snapshot: { sha: claim.snapshot_sha, path: gitPath, next: nextLegs },
       ...sourceContext(course),
       // B-127: the owner-signed commits a verified board post named — where the repository
@@ -1369,6 +1372,8 @@ export class ClaimRun {
         // what enforces it, whatever the executor does with the hint.
         autonomous: course.graph?.legs.get(leg)?.autonomous === true,
         needs: (course.graph?.legs.get(leg)?.requires ?? []).filter(isInferenceNeed),
+        // B-433: the run's blind passes, for the executor to provide each pass's model (R-BTN-107).
+        ...(typeof ctx.passes === 'number' && ctx.passes > 1 ? { passes: ctx.passes } : {}),
         ...(ctx.reads_only === true ? { reads_only: true } : {}),
       });
     } catch (e) {

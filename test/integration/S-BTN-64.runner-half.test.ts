@@ -47,7 +47,7 @@ const SCRIPTS: Record<string, string> = {
 };
 
 /** A scratch home checkout: the course, its leg scripts, the settings naming them. */
-function writeHome(): { home: string; sha: string } {
+function writeHome(course: unknown = COURSE): { home: string; sha: string } {
   const home = mkdtempSync(join(tmpdir(), 'baton-64-'));
   const g = (...a: string[]) => execFileSync('git', ['-C', home, ...a], { encoding: 'utf8' });
   g('init', '-q', '-b', 'main');
@@ -55,7 +55,7 @@ function writeHome(): { home: string; sha: string } {
     mkdirSync(dirname(join(home, path)), { recursive: true });
     writeFileSync(join(home, path), text);
   };
-  write('.baton/courses/roadmap-pr/course.json', `${JSON.stringify(COURSE, null, 2)}\n`);
+  write('.baton/courses/roadmap-pr/course.json', `${JSON.stringify(course, null, 2)}\n`);
   write('.baton/baton.json', `${JSON.stringify({ courses: [{ id: 'roadmap-pr', version: 3 }] }, null, 2)}\n`);
   for (const [name, text] of Object.entries(SCRIPTS)) write(`.baton/courses/roadmap-pr/legs/${name}.mjs`, text);
   g('add', '-A');
@@ -132,6 +132,22 @@ describe('S-BTN-64 (the runner half): the executor\'s needs (R-BTN-107)', () => 
       expect(outcome).toMatchObject({ ticket: 'docs:A', end_reason: 'done', reached: 'reviewed' });
       expect(beats[0].executor).toEqual({ provides: ['inference:codegen-implement', 'inference:review'] });
       expect(briefs.map((b) => [b.leg, b.needs])).toEqual([['implement', ['inference:codegen-implement']], ['review', ['inference:review']]]);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  }, 240_000);
+
+  it('S-BTN-370 the brief of a run making several blind passes names how many; one making one names none (B-433)', async () => {
+    const course = { ...COURSE, legs: { ...COURSE.legs, review: { ...COURSE.legs.review, passes: { count: 2, on: 'first-run' } } } };
+    git.registry = [courseEntry(3, 3, { course })];
+    const { home, sha } = writeHome(course);
+    boardSha = sha;
+    await postBoard();
+    const briefs: Brief[] = [];
+    try {
+      const { outcome } = await run(recording(briefs), home);
+      expect(outcome).toMatchObject({ ticket: 'docs:A', end_reason: 'done', reached: 'reviewed' });
+      expect(briefs.map((b) => [b.leg, b.passes])).toEqual([['implement', undefined], ['review', 2]]);
     } finally {
       rmSync(home, { recursive: true, force: true });
     }

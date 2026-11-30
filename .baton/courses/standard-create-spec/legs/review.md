@@ -36,8 +36,15 @@ The ticket's PRs are one change: review them together, and post your review once
 - **Later rounds get one fresh reviewer**, who reads the earlier reviews and their replies and
   re-checks only what is still open plus what the author pushed since. A finding a reply closed is
   not posted again, unless the reply is wrong; then say why, once.
-- Read the ticket's sections first: they are the contract the specification answers. Then read
-  the specification whole, and the corpus it joins.
+- Read the ticket's sections first: they are the contract the specification answers. In round
+  one, read the specification whole, and the corpus it joins.
+- **A later round reads the open findings and the delta, not the whole specification.** The
+  previous round's review names the head it reviewed; read the findings still open, their
+  replies, and `git diff <that head>..HEAD`, and the text around the delta only as far as you
+  need to judge it. In a later round, a finding blocks only if it is an open finding whose answer
+  is missing or wrong, a defect in the delta, or, outside the delta, a security hole or a
+  contradiction with the corpus. Anything else you notice outside the delta is should-fix: say
+  that this rule set it there. Rounds must converge.
 
 ## What a specification must survive
 
