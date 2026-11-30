@@ -74,6 +74,7 @@ export const { run, close, handoff, readsOnly, standard } = makeLeg(${JSON.strin
 const WRAPPERS: Record<'tickets' | 'stations', (course: string) => string> = {
   tickets: () => `import { readItems } from './src/defaults/read-items.ts';
 import { ticketsMarkdown } from './src/defaults/tickets-markdown.ts';
+import { observeMarkdownNeeds } from './src/defaults/release-needs.ts';
 import { stampMarkdownVersions, readTicketBlob } from './src/defaults/ticket-versions.ts';
 export default {
   // The same signature the sync calls a repository's own source with: edit freely.
@@ -85,7 +86,7 @@ export default {
   reportUnranked: true,
   async tickets(ctx) {
     const files = readItems(ctx.root, ctx.settings.items);
-    return stampMarkdownVersions(ctx.root, ticketsMarkdown(files, ctx.settings), ctx.settings.items);
+    return observeMarkdownNeeds(stampMarkdownVersions(ctx.root, ticketsMarkdown(files, ctx.settings), ctx.settings.items));
   },
   // The ticket's blob at its version (§4.5): what the runner reads, exactly as it reads the
   // file at the claim's snapshot today. \`checkout\` is the runner's home checkout.
@@ -122,7 +123,7 @@ export function overrideSource(b: BuiltIn, leg: string): string {
     ? 'for this leg (B-110), the deterministic test script itself on the PR branch\u2019s head: no agent runs, the script\u2019s exit is the verdict, and the close pushes the branch\u2019s Baton-Tests marker'
     : 'the repository\u2019s agent_command with the leg\u2019s instructions'}.
 // Return a position that is an edge of the course, the shape \`standard\` returns:
-//   ${tests ? "{ reached: <'pr-open' | 'fixed', the claim's station>, next: 'review' | 'fix', tests: 'green' | 'red', branch, tested, marker } — the close pushes \`marker\`, an empty-tree commit on \`tested\` (call \`standard\` for it)" : spec.ask ? 'the position for the checked answer' : JSON.stringify(spec.position)}${ask ? `
+//   ${tests ? "{ reached: <the claim's station>, next: 'review' | 'fix' | 'merge', tests: 'green' | 'red', branch, tested, marker } — the close pushes \`marker\`, an empty-tree commit on \`tested\` (call \`standard\` for it)" : spec.ask ? 'the position for the checked answer' : JSON.stringify(spec.position)}${ask ? `
 // where \`answer\` is the ${ask.name}: ${ask.values.join(' or ')}.` : ''}
 // This file is loaded alone, from the snapshot: import only node: built-ins.
 export async function run(ctx, standard) {

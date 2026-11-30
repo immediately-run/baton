@@ -207,25 +207,24 @@ describe('S-BTN-167 a merge dispatches the sync', () => {
       await c.alarm();
       expect(sent).toEqual([]);
       expect(await armedAt()).toBe(B + 1);
-      // The alarm at that instant sends it, and its stamp is one millisecond old at the next
-      // tick — a late tick does not make every following tick a send. The tick's own minute is
-      // the re-arm while `now + ALARM_EVERY_MS` is yet before the stale instant.
+      // The alarm at that instant sends it without moving the pending minute tick. Following
+      // ticks do not send again until the new stamp goes stale.
       c.now = () => B + 1;
       await c.alarm();
       expect(sent).toEqual(['baton:sync']);
-      expect(await armedAt()).toBe(B + 60_001);
+      expect(await armedAt()).toBe(B + 60_000);
       sent.length = 0;
-      c.now = () => B + 60_001;
+      c.now = () => B + 60_000;
       await c.alarm();
       expect(sent).toEqual([]);
-      expect(await armedAt()).toBe(B + 120_001);
+      expect(await armedAt()).toBe(B + 120_000);
       sent.length = 0;
-      c.now = () => B + 120_001;
+      c.now = () => B + 120_000;
       await c.alarm();
       expect(sent).toEqual([]);
       // The row is stale at 10 minutes + 1 ms, where the second alarm sent it; its own `now + 60 s`
       // re-arm then stands until this tick, one minute short of ten from the send's stamp.
-      expect(await armedAt()).toBe(B + 180_001);
+      expect(await armedAt()).toBe(B + 180_000);
       // At ten from the send's stamp minus a minute, the re-arm still stands; the tick at ten
       // exactly stands a minute too — the row was stamped at ten + 1 ms — and the next tick, past
       // it, is armed for the exact instant.

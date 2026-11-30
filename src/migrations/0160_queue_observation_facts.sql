@@ -11,7 +11,7 @@ SELECT t.id AS ticket_id, t.repository_id, t.course_id, n.leg, s.station,
   EXISTS (SELECT 1 FROM claims c WHERE c.ticket_id = t.id AND c.status = 'completed' AND c.confirmed_at IS NULL) AS unconfirmed,
   EXISTS (SELECT 1 FROM claims c WHERE c.ticket_id = t.id AND c.status = 'reaped' AND c.fence_pending = 1) AS unfenced,
   EXISTS (SELECT 1 FROM ticket_blocks b WHERE b.ticket_id = t.id AND b.leg IN ('', n.leg)
-    AND (b.kind = 'ticket' OR (b.kind = 'decision' AND NOT EXISTS (
+    AND (b.kind IN ('ticket', 'need') OR (b.kind = 'decision' AND NOT EXISTS (
       SELECT 1 FROM ticket_decisions d WHERE d.ticket_id = t.id AND d.decision_id = b.ref AND d.source = 'baton')))) AS blocked,
   CASE WHEN t.requires_clause = 'listed' THEN
     (SELECT json_group_array(r.name) FROM ticket_requires r WHERE r.ticket_id = t.id) END AS requires,
@@ -152,17 +152,17 @@ WHEN OLD.ticket_id IS NOT NEW.ticket_id OR OLD.status IS NOT NEW.status OR OLD.e
 END;
 
 CREATE TRIGGER observe_ticket_blocks_insert AFTER INSERT ON ticket_blocks
-WHEN NEW.kind IN ('ticket', 'decision') BEGIN
+WHEN NEW.kind IN ('ticket', 'decision', 'need') BEGIN
   INSERT INTO refresh_queue_observation VALUES (NEW.ticket_id);
 END;
 
 CREATE TRIGGER observe_ticket_blocks_delete AFTER DELETE ON ticket_blocks
-WHEN OLD.kind IN ('ticket', 'decision') BEGIN
+WHEN OLD.kind IN ('ticket', 'decision', 'need') BEGIN
   INSERT INTO refresh_queue_observation VALUES (OLD.ticket_id);
 END;
 
 CREATE TRIGGER observe_ticket_blocks_update AFTER UPDATE OF ticket_id, kind, ref, leg ON ticket_blocks
-WHEN (NEW.kind IN ('ticket', 'decision') OR OLD.kind IN ('ticket', 'decision')) AND (OLD.ticket_id IS NOT NEW.ticket_id OR OLD.kind IS NOT NEW.kind OR OLD.ref IS NOT NEW.ref OR OLD.leg IS NOT NEW.leg) BEGIN
+WHEN (NEW.kind IN ('ticket', 'decision', 'need') OR OLD.kind IN ('ticket', 'decision', 'need')) AND (OLD.ticket_id IS NOT NEW.ticket_id OR OLD.kind IS NOT NEW.kind OR OLD.ref IS NOT NEW.ref OR OLD.leg IS NOT NEW.leg) BEGIN
   INSERT INTO refresh_queue_observation VALUES (NEW.ticket_id);
   INSERT INTO refresh_queue_observation SELECT OLD.ticket_id WHERE OLD.ticket_id IS NOT NEW.ticket_id;
 END;

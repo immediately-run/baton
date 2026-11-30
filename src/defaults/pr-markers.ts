@@ -12,7 +12,7 @@
 
 /** The trailer keys the gate's marker carries (B-110) — the `branch` course's `Baton-Verdict`
  *  family (R-BTN-96) is its own. */
-export const MARKER_KEYS = ['Baton-Tests', 'Baton-Tested', 'Baton-Claim'] as const;
+export const MARKER_KEYS = ['Baton-Tests', 'Baton-Tested', 'Baton-Tested-Base', 'Baton-Claim'] as const;
 
 /** One commit of a PR's branch as a fact adapter reads it, oldest first: its sha, its date, its
  *  first parent, whether it changes no tree (its tree is its first parent's — `empty`), and its
@@ -23,6 +23,7 @@ export interface BranchCommit {
   at: number;
   /** Its first parent's sha; null for a root, or a parent the adapter did not read. */
   parent: string | null;
+  tree?: string;
   /** Its tree is its first parent's: it changes nothing — a marker's shape. */
   empty: boolean;
   message: string;
@@ -32,9 +33,13 @@ export interface BranchCommit {
 export interface GateMarker {
   sha: string;
   at: number;
+  reached?: string;
   tests: 'green' | 'red';
   /** The head the script ran on (`Baton-Tested`). */
   tested: string;
+  /** The default-branch commit merged into the scratch tree (B-364). */
+  base?: string;
+  tree?: string;
   /** The claim whose close wrote it (`Baton-Claim`). */
   claim: string;
 }
@@ -70,7 +75,9 @@ export function markerOf(c: BranchCommit): GateMarker | null {
   if ((tests !== 'green' && tests !== 'red') || tested == null || !SHA.test(tested) || claim == null || claim === '') return null;
   // The marker sits on the head it tested: its first parent IS the tested head.
   if (c.parent !== tested) return null;
-  return { sha: c.sha, at: c.at, tests, tested, claim };
+  const base = t['Baton-Tested-Base'];
+  const tree = t['Baton-Tested-Tree'];
+  return { sha: c.sha, at: c.at, tests, tested, claim, ...(SHA.test(base ?? '') ? { base } : {}), ...(SHA.test(tree ?? '') ? { tree } : {}) };
 }
 
 /** Baton's record a marker is judged against (B-110): the legs claims finished with an evidence
@@ -91,20 +98,44 @@ export interface RecordedLeg {
  *  `leg` (`run-tests`) of `ticket` finished by the claim the marker names — a nonce copied onto a
  *  forged commit names a record whose evidence is another sha. */
 export function verifiedMarkers(commits: BranchCommit[], ticket: string, record: RecordedLeg[], leg = 'run-tests'): GateMarker[] {
-  const ok = new Set(record.filter((r) => r.ticket === ticket && r.leg === leg).map((r) => `${r.claim_nonce}\u0000${r.evidence}`));
-  return commits.map(markerOf).filter((m): m is GateMarker => m != null && ok.has(`${m.claim}\u0000${m.sha}`));
+  const ok = new Map(record.filter((r) => r.ticket === ticket && r.leg === leg).map((r) => [`${r.claim_nonce}\u0000${r.evidence}`, r] as const));
+  return commits.flatMap((commit) => {
+    const m = markerOf(commit);
+    const r = m && ok.get(`${m.claim}\u0000${m.sha}`);
+    return m && r ? [{ ...m, ...(r.reached ? { reached: r.reached } : {}) }] : [];
+  });
 }
 
 /** The gate's state on a branch (B-110), read by commit ORDER, never dates (finding 17): the
  *  branch's content head is its newest commit that is not a counted marker; the gate is the
- *  newest counted marker that tested exactly that head — green or red — and open when none did
+ *  newest counted marker that tested that content and the observed default branch, and open when none did
  *  (no marker yet, or a push after the last one, a forged marker included). */
-export function gateOfBranch(commits: BranchCommit[], counted: GateMarker[]): 'open' | 'green' | 'red' {
-  const markers = new Set(counted.map((m) => m.sha));
+export function gateOfBranch(commits: BranchCommit[], counted: GateMarker[], base?: string, preparations = unchangedPreparations(commits, counted)): 'open' | 'green' | 'red' {
+  const markers = new Map(counted.map((m) => [m.sha, m.tested]));
   const content = [...commits].reverse().find((c) => !markers.has(c.sha));
   if (!content) return 'open';
-  const last = [...counted].reverse().find((m) => m.tested === content.sha);
-  return last ? last.tests : 'open';
+  const last = [...counted].reverse().find((m) => {
+    // A base-only advance permits another marker on top of the old one, with no content push.
+    let tested = m.tested;
+    for (let i = 0; i < markers.size && markers.has(tested); i++) tested = markers.get(tested)!;
+    return tested === content.sha;
+  });
+  const result = last ?? preparations.get(content.sha);
+  return result && (base === undefined || result.base === base) ? result.tests : 'open';
+}
+
+/** B-364: materializing the same red candidate is not a fix, even across successive merges.
+ * A changed tree or a fix that Baton recorded at this commit ends the chain: a real conflict
+ * resolution can keep the old tree while bringing a conflicting base into the PR's history. */
+export function unchangedPreparations(commits: BranchCommit[], markers: GateMarker[], fixed?: ReadonlySet<string>): Map<string, GateMarker> {
+  const bySha = new Map(markers.map((m) => [m.sha, m]));
+  const preparations = new Map<string, GateMarker>();
+  for (const commit of commits) {
+    if (!commit.parent || bySha.has(commit.sha) || fixed?.has(commit.sha)) continue;
+    const failed = bySha.get(commit.parent) ?? preparations.get(commit.parent);
+    if (failed?.tests === 'red' && failed.tree && commit.tree === failed.tree) preparations.set(commit.sha, failed);
+  }
+  return preparations;
 }
 
 /** A branch's commits from a checkout's own git — the plain-git half of the fact reading
@@ -114,7 +145,7 @@ export function gateOfBranch(commits: BranchCommit[], counted: GateMarker[]): 'o
  *  message, so a trailer block with blank lines survives intact; a first parent outside the
  *  range has its tree read on its own. */
 export function commitsOf(run: (args: string[]) => string, range: string[] = ['HEAD']): BranchCommit[] {
-  const log = run(['log', '--format=%H%x1f%P%x1f%T%x1f%ct%x1f%B%x1e', ...range]);
+  const log = run(['log', '--topo-order', '--format=%H%x1f%P%x1f%T%x1f%ct%x1f%B%x1e', ...range]);
   const rows = log.split('\x1e').map((entry) => entry.replace(/^\s+/, '').trimEnd()).filter((entry) => entry !== '').reverse().map((entry) => {
     const [sha, parents, tree, at, ...message] = entry.split('\x1f');
     return { sha: sha.trim(), parent: parents.trim().split(/\s+/)[0] || null, tree: tree.trim(), at: Number(at) * 1000, message: message.join('\x1f') };
@@ -130,7 +161,7 @@ export function commitsOf(run: (args: string[]) => string, range: string[] = ['H
       return null;
     }
   };
-  return rows.map((r) => ({ sha: r.sha, at: r.at, parent: r.parent, empty: r.parent != null && treeOf(r.parent) === r.tree, message: r.message }));
+  return rows.map((r) => ({ sha: r.sha, at: r.at, parent: r.parent, tree: r.tree, empty: r.parent != null && treeOf(r.parent) === r.tree, message: r.message }));
 }
 
 /** GitLab lists commit messages and parents, but not tree IDs. Read the home branch from git

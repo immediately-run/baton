@@ -79,6 +79,7 @@
 //   baton owner -i KEY courier revoke REPO FINGERPRINT
 //   baton owner -i KEY resolve REPO TICKET baton:retries|baton:stalled retry|park   (R-BTN-78)
 //   baton owner -i KEY resolve REPO TICKET DECISION OPTION   — a sync-posted decision's answer (B-110: review-rounds-3 round)
+//   baton owner -i KEY need met REPO TICKET INDEX             — acknowledge a person need (one-based)
 //   baton owner -i KEY resolve REPO --decision baton:retries --all [--station S] [--since ISO-UTC] [--dry-run] retry|park
 //   baton admin -i KEY repos                                         (B-90: the registry — one signed request, one JSON answer)
 //   baton owner -i KEY grants REPO                    (B-90: the repository's owners, grants and settings, and the bars in force)
@@ -338,6 +339,12 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
       body: { to_runner_id: numericId(positional[0], 'runner id'), kind: cmd === 'status' ? 'status_request' : 'wind-down' } };
   }
   const [verb, ...targets] = rest;
+  if (role === 'owner' && cmd === 'need' && verb === 'met') {
+    const { positional } = parseArgs(targets, ['json'], [], 3);
+    const [repo, ticket, index] = positional;
+    return { method: 'POST', path: `${owner(need(repo, 'the repository'))}/tickets/${enc(need(ticket, 'the ticket'))}/needs/met`,
+      body: { index: numericId(index, 'need index') } };
+  }
   if (role === 'admin' && cmd === 'claim' && ['reap', 'fence-clear', 'confirm', 'release'].includes(verb)) {
     const { flags, positional } = parseArgs(targets, ['json', 'yes'], [], 1);
     const id = numericId(positional[0], 'claim id');
@@ -410,6 +417,14 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
     const { flags, positional } = parseArgs(argv, [], ['runner-state'], 1);
     return { method: 'GET', path: `/v1/repositories/${encodeURIComponent(repoOrHome(positional[0], home))}/board`,
       ...(flags['runner-state'] ? { runnerState: flags['runner-state'] } : {}) };
+  }
+  if (role === 'report' && cmd === 'soak') {
+    const { flags, positional } = parseArgs(rest, ['json'], ['from', 'to', 'max-idle-share', 'max-stale-hours'], 1);
+    const query = new URLSearchParams();
+    for (const key of ['from', 'to', 'max-idle-share', 'max-stale-hours']) {
+      if (typeof flags[key] === 'string') query.set(key, flags[key]);
+    }
+    return { method: 'GET', path: `/v1/repositories/${enc(repoOrHome(positional[0], home))}/report/soak${query.size ? `?${query}` : ''}` };
   }
   if (role === 'admin') {
     if (cmd === 'repos') {
@@ -706,9 +721,9 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
       return { method: 'POST', path: `/v1/owner/${encodeURIComponent(repository)}/tickets/${encodeURIComponent(local.includes(':') ? local : `${repository}:${local}`)}/resolve`,
         body: { decision: need(decision, "the decision (baton:retries, baton:stalled or one the ticket's sync posted)"), answer: need(answer, "the answer (retry or park, or one of the posted decision's options)") } };
     }
-    throw new Error('baton owner grants|grant|revoke|owners|bar|settings|courier|resolve');
+    throw new Error('baton owner grants|grant|revoke|owners|bar|settings|courier|resolve|need met');
   }
-  throw new Error('baton admin … | baton owner … | baton board REPO');
+  throw new Error('baton admin … | baton owner … | baton board REPO | baton report soak REPO');
 }
 
 const GRANT_FLAGS = ['key', 'hostname', 'label', 'capabilities', 'max-claims'];
@@ -1154,11 +1169,44 @@ async function homesContext(flag, explicitUrl = null) {
   return resolveHomes({ flag, env: process.env, explicitUrl });
 }
 
+const connectionOptions = ['-i', '--url', '--home'];
+const isConnectionArg = (_, i, args) => connectionOptions.includes(args[i]) || connectionOptions.includes(args[i - 1]);
+
 /** The one management path's exit: 0 when Baton answered its JSON, 1 when the answer was not
  *  Baton's — a refusal, or a 2xx body that is not JSON (B-80) — and any error thrown up to the
  *  caller (the CLI prints `baton: …` and exits 2). Exported for the tests of that contract. */
 /** @param {string[]} argv @returns {Promise<number>} */
 export async function main(argv) {
+  // Help recognizes connection options without resolving a home or opening a key.
+  let start = 0;
+  while (start < argv.length) {
+    if (argv[start] === '--dev') start++;
+    else if (connectionOptions.includes(argv[start]) && argv[start + 1] && !argv[start + 1].startsWith('-')) start += 2;
+    else break;
+  }
+  const delimiter = argv.indexOf('--', start);
+  const helpArgs = argv.slice(start, delimiter === -1 ? undefined : delimiter).filter((x, i, args) => !isConnectionArg(x, i, args));
+  const [first, second, third] = helpArgs;
+  const wantsSoakHelp = () => {
+    for (let i = 2; i < helpArgs.length; i++) {
+      if (helpArgs[i] === '--help') return true;
+      if (['--from', '--to', '--max-idle-share', '--max-stale-hours'].includes(helpArgs[i])) i++;
+    }
+    return false;
+  };
+  if ((first === 'help' && second === 'report' && third === 'soak') ||
+      (first === 'report' && second === 'soak' && wantsSoakHelp())) {
+    process.stdout.write(`Usage: baton report soak [<repository>] [--from T] [--to T] [--max-idle-share PERCENT] [--max-stale-hours HOURS] [--json]
+Measure interventions, claim order, course deviations and capacity for one repository (defaults to the home in force).
+  --from T                Inclusive ISO 8601 time with offset (default: three days before --to)
+  --to T                  Exclusive ISO 8601 time with offset (default: server time)
+  --max-idle-share PERCENT  Maximum idle capacity percentage (default: 5)
+  --max-stale-hours HOURS   Maximum time without a course arrival (default: 24)
+  --json                  Print the report as versioned JSON
+Example: baton report soak docs --max-idle-share 10 --json
+`);
+    return 0;
+  }
   // B-138: an owner or administrator key signs with the code that reads it, so the CLI that
   // takes one is a pinned release — never a git working tree, whose code a push (a branch a leg
   // checks out) changes. `--dev` is the override for this repository's own development; the
@@ -1340,9 +1388,8 @@ export async function main(argv) {
   // positional REPO or a qualified ticket id always wins over all three sources; --url and
   // BATON_URL win for the origin, and a home whose origin differs from the one they name
   // refuses, both named (R-BTN-56: never guess across origins).
-  const isHomeOrUrl = (_, i, a) => a[i] === '-i' || a[i - 1] === '-i' || a[i] === '--url' || a[i - 1] === '--url' || a[i] === '--home' || a[i - 1] === '--home';
-  const { flags } = parseArgs(rest.filter(isHomeOrUrl));
-  const args = rest.filter((x, i, a) => !isHomeOrUrl(x, i, a));
+  const { flags } = parseArgs(rest.filter(isConnectionArg));
+  const args = rest.filter((x, i, a) => !isConnectionArg(x, i, a));
   for (let i = 0; i < rest.length; i++) {
     if (rest[i] === '--home' && rest[i + 1] === undefined) throw new Error('--home needs a value');
   }
@@ -1416,6 +1463,9 @@ export async function main(argv) {
     process.stdout.write(`baton: owner state written to ${p.file} (mode 0600) — events_seq ${json.events_seq}, ${Object.keys(json.sections).length} sections\n`);
     return 0;
   }
+  if (role === 'report' && args[0] === 'soak' && status >= 200 && status < 300) {
+    return printSoak(json, args.includes('--json'));
+  }
   if (role === 'admin' && args[0] === 'open' && json?.url) process.stdout.write(`${json.url}\n`);
   else if (role === 'ticket' && args[0] === 'show' && json && status >= 200 && status < 300) {
     // B-126 (R-BTN-194): the provenance first — a privileged session sees whose words steer the
@@ -1428,6 +1478,25 @@ export async function main(argv) {
   }
   else process.stdout.write(`${JSON.stringify(json)}\n`);
   return status >= 200 && status < 300 ? 0 : 1;
+}
+
+/** @param {import('../src/core/soak').SoakReport} report @param {boolean} json @param {(line: string) => void} write */
+export function printSoak(report, json, write = (line) => process.stdout.write(`${line}\n`)) {
+  if (json) write(JSON.stringify(report));
+  else {
+    const time = (at) => new Date(at).toISOString();
+    write(`${report.repository}: ${time(report.from)} to ${time(report.to)}`);
+    write(report.capacity_source);
+    for (const [label, bucket] of [...report.days.map((day) => [day.date, day]), ['Total', report.total]]) {
+      write(`${label}: ${bucket.interventions.length} intervention(s), ${bucket.order.inversions} inversion(s), ${bucket.course.deviations.length} deviation(s), ${bucket.course.stale.length} stale ticket(s)${bucket.course.stale_measured ? '' : ' (incomplete observations)'}`);
+      for (const r of bucket.capacity) write(`  runner ${r.runner_id}: ${r.idle_slot_minutes.toFixed(2)} idle slot-minutes (${(100 * r.idle_share).toFixed(2)}%); ${r.live_minutes.toFixed(2)} observed, ${r.unknown_minutes.toFixed(2)} unknown minutes; refusals: ${Object.entries(r.refusals).map(([code, n]) => `${code}=${n}`).join(', ') || 'none'}`);
+    }
+    for (const r of report.total.interventions) write(`  ${time(r.at)} ${r.act} ${r.key ?? 'key not recorded'} ${r.ticket_id ?? '-'}`);
+    for (const r of report.total.order.claims) write(`  ${time(r.at)} ${r.ticket_id} position ${r.position ?? '-'}${r.overridden ? ' (advice overridden)' : ''}${r.skipped.length ? `; skipped ${r.skipped.join(', ')}` : ''}${r.skipped_outside ? `; ${r.skipped_outside} skipped outside this repository` : ''}`);
+    for (const r of [...report.total.course.deviations, ...report.total.course.stale]) write(`  ${time(r.at)} ${r.ticket_id} ${r.code}${r.leg ? ` ${r.leg}` : ''}`);
+    write(`${report.verdict}${report.failing.length ? ` ${report.failing.join(', ')}` : ''}`);
+  }
+  return report.verdict === 'PASS' ? 0 : 1;
 }
 
 /** Print Baton's order as rows, not a second ranking algorithm. */

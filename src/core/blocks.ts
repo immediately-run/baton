@@ -12,7 +12,7 @@
 import { claimFleetSql } from './runnerLiveness';
 import { BatonError } from './http';
 import { logEvent } from './db';
-import { grantedKeySql, isGrantedKey, qualify, repositoryOf, RESOURCE_NAME, TICKET_ID } from './validate';
+import { grantedKeySql, isGrantedKey, qualify, repositoryOf, RESOURCE_NAME, TICKET_ID, type OutsideNeed } from './validate';
 import { DISPATCH_WINDOW_MS } from './webhook';
 import { ticketRepositories } from './codeRepos';
 import type { Forge } from './links';
@@ -22,7 +22,7 @@ import type { Store } from './ports';
 import type { History } from './history';
 import { TicketPrerequisites } from './ticketPrerequisites';
 
-export const BLOCK_KINDS = ['ticket', 'capability', 'resource', 'decision'] as const;
+export const BLOCK_KINDS = ['ticket', 'capability', 'resource', 'decision', 'need'] as const;
 export type BlockKind = (typeof BLOCK_KINDS)[number];
 export interface Block {
   kind: BlockKind; leg?: string; ref: string; since: number; until?: number;
@@ -356,6 +356,8 @@ export class Blocks {
 
   /** The rows one kind of cause asks for, from what is stored. */
   private desired(id: string, repo: string, blockedBy: string, kind: BlockKind): BlockRow[] {
+    if (kind === 'need') return this.outsideNeeds(id).filter((n) => !n.met)
+      .map((n) => ({ kind, ref: n.ref, leg: '', until: null }));
     if (kind === 'ticket') {
       // The posted list taken as given: the course's sync knows what is still open (R-BTN-75).
       return [
@@ -385,6 +387,27 @@ export class Blocks {
         AND COALESCE(o.hold, 0) = 0 AND o.exhausted_retry_position IS NOT NULL
         AND json_extract(o.exhausted_retry_position, '$.awaiting_alarm') IS NOT 1)`, id)
       .map((d) => ({ kind, ref: d.decision_id, leg: d.leg, until: null }));
+  }
+
+  private outsideNeeds(id: string) {
+    return this.rows<{ idx: number; need: string; acknowledged: number }>(`SELECT CAST(n.key AS INTEGER) + 1 AS idx, n.value AS need,
+      m.idx IS NOT NULL AS acknowledged FROM tickets t, json_each(t.outside_needs) n
+      LEFT JOIN person_needs_met m ON m.ticket_id = t.id AND m.idx = CAST(n.key AS INTEGER) + 1
+        AND m.text = json_extract(n.value, '$.text') WHERE t.id = ? ORDER BY idx`, id).map((row) => {
+      const need = JSON.parse(row.need) as OutsideNeed;
+      return { ...need, index: row.idx, ref: `${row.idx}: ${need.kind}:${need.text}`, met: need.kind === 'release' ? need.met : !!row.acknowledged };
+    });
+  }
+
+  markNeedMet(id: string, index: number, actor: string) {
+    const need = this.outsideNeeds(id).find((n) => n.index === index);
+    if (need?.kind !== 'person') throw new BatonError('not-found', `no person need ${index} on ${id}`);
+    if (!need.met) {
+      this.exec('INSERT INTO person_needs_met (ticket_id, idx, text) VALUES (?, ?, ?)', id, index, need.text);
+      logEvent(this.c.store, this.c.now(), 'admin', actor, { act: 'need-met', index, text: need.text }, id);
+      this.write([id], ['need']);
+    }
+    return { ok: true };
   }
 
   /** When the first instance of `resource` is expected back: the earliest `until` of its
@@ -920,9 +943,7 @@ export class Blocks {
   /** Whether the set of live runners changed since the counts were last taken — time alone moves
    *  liveness, so the alarm asks this every tick and recounts only on a change (one read of the
    *  runners, never of the board). */
-  liveChanged(): boolean {
-    const now = this.c.now();
-    const ids = this.named<{ id: number }>(`SELECT w.id FROM runners w JOIN credentials c ON c.id = w.credential_id WHERE ${claimFleetSql(':now')} ORDER BY +w.id`, { now }).map((w) => w.id);
+  liveChanged(ids: number[]): boolean {
     return this.rows<{ value: string }>(`SELECT value FROM baton_settings WHERE key = 'fleet_live'`)[0]?.value !== JSON.stringify(ids);
   }
 
@@ -1052,6 +1073,7 @@ export class Blocks {
       if (why != null) blocks.delete(key);
     };
     const indexedTicketRefs = new Set<string>();
+    for (const n of this.outsideNeeds(id)) add('need', n.ref, '', n.met ? null : n.text);
     for (const r of this.rows<{ ref: string; leg: string; why: string | null; station: string | null }>(
       'SELECT ref, leg, why, station FROM ticket_dependents WHERE ticket_id = ? AND leg IN (\'\', ?) ORDER BY leg, ref, selector', id, leg)) {
       add('ticket', r.ref, r.leg, r.why, { station: r.station });

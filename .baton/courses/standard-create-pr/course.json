@@ -53,11 +53,16 @@
     "run-tests": {
       "from": [
         "pr-open",
-        "fixed"
+        "fixed",
+        "reviewed",
+        "adjudicated"
       ],
       "to": [
         "pr-open",
-        "fixed"
+        "fixed",
+        "reviewed",
+        "adjudicated",
+        "merged"
       ],
       "max_runs": 30,
       "autonomous": true,
@@ -78,9 +83,13 @@
       "from": [
         "reviewed",
         "pr-open",
-        "fixed"
+        "fixed",
+        "adjudicated"
       ],
-      "to": "fixed",
+      "to": [
+        "fixed",
+        "merged"
+      ],
       "max_runs": 30,
       "max_duration": 10800,
       "label": "Fix or answer the findings"

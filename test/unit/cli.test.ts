@@ -27,6 +27,12 @@ const fakeIn = (line?: string) => {
 };
 
 describe('plan: one request per command', () => {
+  it('S-BTN-72: acknowledges a person need through the scoped owner route', () => {
+    const p = plan('owner', ['need', 'met', 'docs', 'B-1', '2']);
+    expect(p).toEqual({ method: 'POST', path: '/v1/owner/docs/tickets/B-1/needs/met', body: { index: 2 } });
+    expect(matchAction(p.method, p.path, p.body)?.action.id).toBe('owner.need-met');
+    expect(() => plan('owner', ['need', 'met', 'docs', 'B-1', '0'])).toThrow('positive integer');
+  });
   it('S-BTN-323: every operator CLI write selects its key route and body', () => {
     const commands = [
       ...['reap', 'fence-clear', 'confirm', 'release'].map((verb, i) => [

@@ -69,6 +69,27 @@ it('waits fifteen minutes with no live runner and closes on registration', async
   expect(await notices()).toEqual([]); // the lease just expired, not fifteen minutes ago
 });
 
+it('counts a newly posted outside need as a blocked claim, not a passing ask', async () => {
+  const git = new Git().add('T-1');
+  await setup(git);
+  const a = await register('vm-a');
+  git.add('T-1', { outside_needs: [{ kind: 'person', text: 'Approve the release' }] });
+  expect((await git.post()).status).toBe(200);
+  expect((await claimItem('vm-a', a.secret)).json.code).toBe('no-eligible-ticket');
+  await setClock(start + 14 * minute);
+  expect((await beat('vm-a', a.secret)).status).toBe(200);
+  await setClock(start + 15 * minute);
+  await tick();
+  expect(await notices()).toContainEqual(expect.objectContaining({
+    type: 'baton.unclaimable', ticket_id: 'docs:T-1', detail: { codes: [{ code: 'blocked', count: 1 }] },
+  }));
+  git.add('T-1', { outside_needs: [] });
+  expect((await git.post()).status).toBe(200);
+  expect((await claimItem('vm-a', a.secret)).json.ticket_id).toBe('docs:T-1');
+  await tick();
+  expect(await notices()).toEqual([]);
+});
+
 it('requires a live asker even when a different live runner has a grant', async () => {
   await setup(new Git().add('T-1', { requires: ['agent-venue'] }));
   const a = await register('vm-a', { capabilities: [] });

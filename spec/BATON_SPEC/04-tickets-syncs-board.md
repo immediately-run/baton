@@ -119,9 +119,15 @@ numbers.
     | `requires` | capability names, expanded |
     | `tags` | `EXPEDITE` → `expedite`; `OP` → `human-operator` in `requires` |
     | `depends_on` | `depends_at: {ticket, done: true, leg: <the course's start_leg>}` per id (R-BTN-120); a qualified id (§3.1) is posted as written |
+    | `needs` | `outside_needs` (R-BTN-120); one entry per `release:package@version` or `person:text` in the frontmatter list |
     | `repos` | forge paths, short names resolved through the `repos` setting (`owner/name` stands) |
     | `order` | `rank` (by `order`, then id) |
     | `prs`, `answer` | never posted: the ticket's sync-local `fields` (R-BTN-33); its `course` is `{}` |
+
+    The sync reads exact release versions from the public npm registry, anonymously and without
+    following redirects. A lookup that cannot confirm the exact version posts it unmet. The sync
+    checks again even at the same git revision; a registry observation does not change the ticket
+    version. The sync does not read or post whether a person need was met.
 
     Other fields are ignored. Two files with one `id`, a `repos` name with no mapping, or an
     `order` that is not a number fail the sync: nothing is posted and the run names the file.
@@ -408,6 +414,7 @@ The fingerprint stores no ticket content and is an optimization, never authority
                requires[], expedite, repos[], rank?,             -- requires expanded; repos are forge paths
                parent?, not_before?,                             -- R-BTN-86, R-BTN-89
                depends_at?: [{ ticket, at | reached | done, leg? }],   -- R-BTN-120
+               outside_needs?: [{ kind: person, text } | { kind: release, text, met }], -- R-BTN-120
                check?: { sha, head_repo_id, head_ref },          -- check tickets, R-BTN-153
                display: { status?, group?, project? },           -- shown; core reads project and status only (R-BTN-33)
                handoff_url?,                                     -- R-BTN-24
@@ -607,7 +614,7 @@ The fingerprint stores no ticket content and is an optimization, never authority
     `runners`, `owner_bars`, `ticket_overrides`, `closed_tickets`, `external_resources`,
     `resource_instances`, `instance_serves`, `couriers`, `instance_readings`,
     `repository_policies`, `policy_floors`, `human_keys`, `capability_capacity`,
-    `instance_settings`, `ticket_stations`.
+    `instance_settings`, `ticket_stations`, `person_needs_met`.
     Policy versions and floors are for live repositories (R-BTN-188, R-BTN-189); the human key
     register is tenant-wide (R-BTN-185), and host-configured keys do not travel with it.
     `policy_floors` also holds the backing rows for live legacy floor projections (R-BTN-189); a
@@ -637,7 +644,9 @@ The fingerprint stores no ticket content and is an optimization, never authority
     keys (R-BTN-57). A digest checks integrity,
     not the authority of the source. Signed requests with `created` at or before the source's
     `sealed_at` are refused `unauthenticated`. Ticket-scoped rows wait in `pending_owner_state`
-    until the ticket is posted for an override, or placed for a Baton-owned position. A pending
+    until the ticket is posted for an override or person-need acknowledgement, or placed for
+    a Baton-owned position. An acknowledgement is restored only if the posted ticket still
+    declares the same person need at the same index (R-BTN-120). A pending
     row whose ticket is absent from a snapshot that materializes the ticket set is dropped and
     logged. A further move exports rows that are still pending. Before the first accepted
     placement on the current or new head is judged (R-BTN-39), Baton restores the pending
