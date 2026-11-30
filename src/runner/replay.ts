@@ -44,7 +44,7 @@ import type { PointerReach } from '../core/contractPointers';
 import { resolveLeg } from '../core/graph';
 import { stdSchema } from '../shared/std.mjs';
 import { LEG_PROCESS, loadExecutor, type Executor, type Handle } from './executor';
-import { maskLegOutput, readMaskEnv, runnerConfigPath, secretValues } from './mask';
+import { maskLegOutput, maskStderrLine, readMaskEnv, runnerConfigPath, secretValues } from './mask';
 
 /** The wrapper (R-BTN-133) every call into repository code runs, as the runner passes it. */
 
@@ -545,11 +545,13 @@ async function runOnce(executor: Executor, env: Record<string, string>, o: {
   try {
     const exit = await executor.exec(handle, ['node', LEG_PROCESS, 'run', o.script], {
       cwd: o.worktree, stdin: `${JSON.stringify([ctx])}\n`, timeout_s: o.timeoutS, env,
-      onStderr: (line) => o.say(maskLegOutput(line, o.secrets)),
+      onStderr: (line, frame) => o.say(maskStderrLine(line, frame, o.secrets)),
     }).result;
     const out = wrapperOutcome(exit.stdout);
+    // Trim only after masking raw stderr, then mask again if generated text completes a match.
+    const last = out == null ? maskLegOutput(exit.stderr, o.secrets).trim().split('\n').at(-1) : undefined;
     const outcome = out == null
-      ? { ok: false, error: maskLegOutput(`the leg wrote no result (exit ${exit.status ?? '?'}${exit.stderr ? `: ${exit.stderr.trim().split('\n').at(-1) ?? ''}` : ''})`, o.secrets) }
+      ? { ok: false, error: maskLegOutput(`the leg wrote no result (exit ${exit.status ?? '?'}${last ? `: ${last}` : ''})`, o.secrets) }
       : out.ok
         ? { ok: true, result: out.result }
         : { ok: false, error: maskLegOutput(out.error ?? 'the leg script failed', o.secrets) };

@@ -15,7 +15,7 @@ import { sourceContext, advanceHome, claimScratch, courseOf, dropCourse, ensureS
 import { LEG_PROCESS, type Brief, type ExecOptions, type Executor, type Handle, type Running, type SessionKind } from './executor';
 import { HOST_PLACEMENT_END, isPlacementFailure } from './placement';
 import { LegChannel, channelPath, type ChannelAnswer, type ChannelRequest } from './channel';
-import { MIN_SECRET_BYTES, createLegMasker, failureDetail, maskLegOutput, namesASecret, secretValues } from './mask';
+import { MIN_SECRET_BYTES, createLegMasker, failureDetail, maskLegOutput, maskStderrLine, namesASecret, secretValues } from './mask';
 import { checkEnd, type Output } from '../core/validate';
 import { checkedOutputs, checkMoveOutputs, decide, refusalKind, runNumber, shortWaitSpent, waitState } from './protocol';
 import { leaseLostFrom, type PersistedClaim, type StateFile } from './state';
@@ -448,7 +448,10 @@ export class ClaimRun {
       // R-BTN-144: what a leg's stderr carries leaves masked — class 5 and class 6 by the shared
       // pattern, the leg's own class 7 set with it while its run streams, and by the drain after.
       // B-108: a drained line is leg activity either way — the beat's liveness line counts it.
-      onStderr: leg ? (l, frame) => { this.legLineAt = this.o.now(); leg.onStderr(l, frame); } : this.o.verbose ? (l: string) => { this.legLineAt = this.o.now(); this.o.log(maskLegOutput(`baton: ${call}: ${l}`, secrets)); } : undefined,
+      onStderr: leg ? (l, frame) => { this.legLineAt = this.o.now(); leg.onStderr(l, frame); } : this.o.verbose ? (l, frame) => {
+        this.legLineAt = this.o.now();
+        this.o.log(maskStderrLine(`baton: ${call}: ${l}`, frame, secrets));
+      } : undefined,
     });
   }
 

@@ -3,7 +3,7 @@ id: B-372
 status: available
 topics: [baton]
 owns: {}
-prs: []
+prs: [https://github.com/immediately-run/baton/pull/492]
 title: "B-372 — B-314's open review findings: a stale origin/HEAD is trusted, removing the last course declaration does not survive a restart, and the heartbeat row says courses are read at start"
 depends_on: []
 order: 85
@@ -39,6 +39,10 @@ B-314 made a running runner refresh its declared courses without a restart (#394
 - §8.1's row cites rule 9, with `npm run spec:index` run.
 - `npm test` and `npm run typecheck` green.
 
+### Out of scope
+
+A settings file over 16 MiB in the repository's history, which stops recovery from reading it (PR #492, review round 8). The owner, 2026-11-30 (in a Claude Code session on bering): "out of scope is fine". It is no finding against this ticket.
+
 ### Trust
 
 No new input. The runner reads its own checkout and its remote.
@@ -50,3 +54,5 @@ No new input. The runner reads its own checkout and its remote.
 ## Status
 
 _filed 2026-11-27._
+
+_2026-11-30: available, https://github.com/immediately-run/baton/pull/492._

@@ -14,7 +14,7 @@ import { PassThrough } from 'node:stream';
 import { builtinExecutor, type ExecOptions } from '../../src/runner/executor';
 import {
   FAILURE_DETAIL_MAX, MIN_SECRET_BYTES, SECRET_NAME_EXACT, SECRET_NAME_SUFFIXES, createLegMasker, failureDetail, holdLiteralTail,
-  maskLegOutput, namesASecret, readMaskEnv, runnerConfigPath, secretValues, underBatonDirectory,
+  maskLegOutput, maskStderrLine, namesASecret, readMaskEnv, runnerConfigPath, secretValues, underBatonDirectory,
 } from '../../src/runner/mask';
 
 const KEY = 'sk-ant-api03-AbCdEfGhIjKlMn';
@@ -53,6 +53,12 @@ describe('class 7 by name (R-BTN-144; S-BTN-98, redaction slice)', () => {
     expect(maskLegOutput(`key is ${KEY}, twice ${KEY}`, secrets)).toBe('key is ***, twice ***');
     expect(maskLegOutput('Authorization: Bearer bmr_abc123DEF and bps_xyz-1', secrets)).toBe('Authorization: Bearer *** and ***');
     expect(maskLegOutput('-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n-----END OPENSSH PRIVATE KEY-----', secrets)).toBe('***\n***\n***');
+  });
+
+  it.each(['\n', '\r\n'] as const)('S-BTN-119: a key banner with frame %j displays as one redaction', (frame) => {
+    const label = 'key source: ';
+    const line = `${label}-----BEGIN OPENSSH PRIVATE KEY-----`;
+    expect(maskStderrLine(line, frame, [])).toBe(`${label}***`);
   });
 
   it('a secret holding a replacement pattern\'s own characters (`$&`) is masked as it stands', () => {
