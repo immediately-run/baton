@@ -344,7 +344,7 @@ it.each(['idle', 'requested', 'failed', 'failed-advance'] as const)('reoffers re
   await setClock(start);
   const git = new Git();
   // Any runner may take these legs: what they require of an executor is S-BTN-64's.
-  const legs = Object.fromEntries(Object.entries<{ requires?: unknown }>(CREATE_PR_COURSE.legs).map(([name, leg]) => [name, { ...leg, requires: undefined }]));
+  const legs = Object.fromEntries(Object.entries(CREATE_PR_COURSE.legs as Record<string, object>).map(([name, leg]) => [name, { ...leg, requires: undefined }]));
   const graph = { ...CREATE_PR_COURSE, legs: { ...legs,
     reconcile: { ...CREATE_PR_COURSE.legs.reconcile, max_runs: 4 } } };
   git.registry = [course(3, 2, { course: graph, step_kinds: Object.keys(graph.legs) })];
