@@ -60,11 +60,18 @@ function gateOfBranch(commits, counted, base) {
     for (let i = 0; i < markers.size && markers.has(tested); i++) tested = markers.get(tested);
     return tested === content.sha;
   });
-  const result = last ?? counted.find((m) => unchangedPreparation(content, m));
+  const result = last ?? unchangedPreparations(commits, counted).get(content.sha);
   return result && (base === void 0 || result.base === base) ? result.tests : "open";
 }
-function unchangedPreparation(commit, marker) {
-  return marker.tests === "red" && !!marker.tree && commit.parent === marker.sha && commit.tree === marker.tree;
+function unchangedPreparations(commits, markers) {
+  const bySha = new Map(markers.map((m) => [m.sha, m]));
+  const preparations = /* @__PURE__ */ new Map();
+  for (const commit of commits) {
+    if (!commit.parent || bySha.has(commit.sha)) continue;
+    const failed = bySha.get(commit.parent) ?? preparations.get(commit.parent);
+    if (failed?.tests === "red" && failed.tree && commit.tree === failed.tree) preparations.set(commit.sha, failed);
+  }
+  return preparations;
 }
 
 // src/defaults/course-pr.ts
@@ -184,7 +191,22 @@ function markerTime(m, answers) {
   if (m.reached !== "adjudicated") return m.at;
   return Math.max(m.at, ...answers.filter((a) => a.answer !== "round" && a.at - m.at < 1e3).map((a) => a.at));
 }
-function timelineOf(f, legs = CREATE_PR_LEGS, gate = false, markers = [], answers = []) {
+function commitEvents(f, counted, answers) {
+  if (!f.commits?.length) return (f.pushes?.length ? f.pushes : [f.pushedAt]).map((t) => ({ t, kind: "push" }));
+  const markers = new Map(counted.map((m) => [m.sha, m]));
+  const preparations = unchangedPreparations(f.commits, counted);
+  const times = /* @__PURE__ */ new Map();
+  const events = [];
+  for (const c of f.commits) {
+    const m = markers.get(c.sha);
+    const t = Math.max(m ? markerTime(m, answers) : c.at, times.get(c.parent ?? "") ?? -Infinity);
+    times.set(c.sha, t);
+    if (m) events.push({ t, kind: "tests", m });
+    else if (!preparations.has(c.sha)) events.push({ t, kind: "push" });
+  }
+  return events;
+}
+function timelineOf(f, legs = CREATE_PR_LEGS, gate = false, commits = [], answers = []) {
   const path = [{ leg: legs.open, reached: legs.opened }];
   const pushes = f.pushes?.length ? f.pushes : [f.pushedAt];
   const verdicts = verdictsOf(f);
@@ -198,9 +220,8 @@ function timelineOf(f, legs = CREATE_PR_LEGS, gate = false, markers = [], answer
   }
   const events = [
     ...verdicts.map((v) => ({ t: v.submittedAt, kind: "verdict" })),
-    ...pushes.map((p) => ({ t: p, kind: "push" })),
     ...answers.map((a) => ({ t: a.at, kind: "answer", a })),
-    ...markers.map((m) => ({ kind: "tests", m, t: markerTime(m, answers) }))
+    ...commits
   ].sort((a, b) => a.t - b.t);
   let granted = false;
   let red = false;
@@ -268,7 +289,7 @@ function adjudicationOf(fact) {
   const m = marks.length ? markerOf2(marks.at(-1), ADJUDICATED) : null;
   return m ? m[1] === "merge" ? "merge" : "owner" : null;
 }
-var NO_GATE = { gate: "green", markers: [], answers: /* @__PURE__ */ new Map(), roundAnswers: [], url: null, unreachable: [] };
+var NO_GATE = { gate: "green", commits: [], answers: /* @__PURE__ */ new Map(), roundAnswers: [], url: null, unreachable: [] };
 var ordinal = (n) => {
   const tens = n % 100;
   const suffix2 = tens >= 11 && tens <= 13 ? "th" : { 1: "st", 2: "nd", 3: "rd" }[n % 10] ?? "th";
@@ -292,7 +313,7 @@ var unreachableDecision = (prs, url) => ({
   options: [{ id: "skip" }]
 });
 function placeOf(fact, graph, bounds = boundsOf(graph), pending = false, input = NO_GATE) {
-  const path = timelineOf(fact, bounds.legs, bounds.gate, input.markers, input.roundAnswers);
+  const path = timelineOf(fact, bounds.legs, bounds.gate, input.commits, input.roundAnswers);
   const last = path.at(-1).reached;
   const rounds = path.filter((s) => s.leg === "review").length;
   const spent = rounds >= bounds.rounds;
@@ -459,16 +480,7 @@ function stationsPr(ctx) {
       if (!m || !bounds.adjudicates || Number(m[1]) < bounds.rounds || typeof a.answered_at !== "number" || a.answer !== "round" && a.answer !== "merge" && a.answer !== "owner") return [];
       return [{ at: a.answered_at, rounds: Number(m[1]), answer: a.answer }];
     });
-    const facts = mine.map((f) => {
-      if (!f.commits) return f;
-      const markers2 = new Map(counted.get(f).map((m) => [m.sha, m]));
-      const pushes = f.commits.flatMap((c) => {
-        const parent = c.parent ? markers2.get(c.parent) : void 0;
-        if (markers2.has(c.sha) || parent && unchangedPreparation(c, parent)) return [];
-        return [parent?.tests === "red" ? Math.max(c.at, markerTime(parent, roundAnswers) + 1) : c.at];
-      });
-      return { ...f, pushes, pushedAt: Math.max(0, ...pushes) };
-    });
+    const commits = mine.flatMap((f) => commitEvents(f, counted.get(f), roundAnswers));
     const open = mine.filter((f) => f.state === "open");
     const isHome = (f) => f.repository == null || ctx.repository == null || sameRepo(f.repository, ctx.repository);
     const home = open.filter(isHome);
@@ -478,9 +490,9 @@ function stationsPr(ctx) {
     const gate = answers.get(UNREACHABLE) === "skip" ? "green" : unreachable.length ? "unreachable" : homeGate === "red" || ci === "red" ? "red" : homeGate === "open" ? "open" : ci === "running" ? "ci" : "green";
     const withChanges = open.filter((f) => f.reviews.some((r) => verdictOf(r) === "changes"));
     const url = (withChanges.at(-1) ?? open[0] ?? mine[0]).url ?? null;
-    stations[t.id] = placeOf(together(facts), graph, bounds, false, {
+    stations[t.id] = placeOf(together(mine), graph, bounds, false, {
       gate,
-      markers: [...counted.values()].flat().sort((a, b) => a.at - b.at),
+      commits,
       answers,
       roundAnswers,
       url,

@@ -577,11 +577,18 @@ function markerOf(c) {
   const tree = t["Baton-Tested-Tree"];
   return { sha: c.sha, at: c.at, tests, tested, claim, ...SHA.test(base ?? "") ? { base } : {}, ...SHA.test(tree ?? "") ? { tree } : {} };
 }
-function unchangedPreparation(commit, marker) {
-  return marker.tests === "red" && !!marker.tree && commit.parent === marker.sha && commit.tree === marker.tree;
+function unchangedPreparations(commits, markers) {
+  const bySha = new Map(markers.map((m) => [m.sha, m]));
+  const preparations = /* @__PURE__ */ new Map();
+  for (const commit of commits) {
+    if (!commit.parent || bySha.has(commit.sha)) continue;
+    const failed = bySha.get(commit.parent) ?? preparations.get(commit.parent);
+    if (failed?.tests === "red" && failed.tree && commit.tree === failed.tree) preparations.set(commit.sha, failed);
+  }
+  return preparations;
 }
 function commitsOf(run2, range = ["HEAD"]) {
-  const log = run2(["log", "--format=%H%x1f%P%x1f%T%x1f%ct%x1f%B%x1e", ...range]);
+  const log = run2(["log", "--topo-order", "--format=%H%x1f%P%x1f%T%x1f%ct%x1f%B%x1e", ...range]);
   const rows = log.split("").map((entry) => entry.replace(/^\s+/, "").trimEnd()).filter((entry) => entry !== "").reverse().map((entry) => {
     const [sha2, parents, tree, at, ...message] = entry.split("");
     return { sha: sha2.trim(), parent: parents.trim().split(/\s+/)[0] || null, tree: tree.trim(), at: Number(at) * 1e3, message: message.join("") };
@@ -2494,9 +2501,9 @@ The stub left an in-progress merge on ${branch}: resolve its conflicts first, re
       }
       const red = trailersOf(gitAt(ctx.checkout, ["show", "-s", "--format=%B", head]));
       const failedGate = red["Baton-Tests"] === "red";
-      const [parent, tip] = commitsOf((args) => gitAt(ctx.checkout, args), ["--first-parent", "-2", head]);
-      const parentMarker = parent && markerOf(parent);
-      const preparation = parentMarker && tip && unchangedPreparation(tip, parentMarker) ? parentMarker : null;
+      const commits = failedGate ? [] : commitsOf((args) => gitAt(ctx.checkout, args), ["--first-parent", head, "--not", base]);
+      const markers = commits.flatMap((c) => markerOf(c) ?? []);
+      const preparation = unchangedPreparations(commits, markers).get(head);
       const failedTree = preparation?.tree ?? red["Baton-Tested-Tree"];
       const changedCandidate = merged !== head && (failedGate || preparation) && (failedTree && failedTree !== "conflict" ? gitAt(ctx.checkout, ["rev-parse", `${merged}^{tree}`]).trim() !== failedTree : !!red["Baton-Tested-Base"] && red["Baton-Tested-Base"] !== base && failedTree === "conflict");
       if (pushes && (failedGate || preparation || redEdge && otherRepos.length === 0) && !changedCandidate) {

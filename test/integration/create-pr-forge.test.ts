@@ -306,10 +306,11 @@ describe('shipped create-pr against a fake forge', () => {
   });
 
   it('S-BTN-230: repeated preparations of an approved, unchanged red candidate do not count as fixes', async () => {
-    vi.stubEnv('GIT_COMMITTER_DATE', '2026-11-29T00:00:00Z');
+    const openedAt = Number(gitText(remote, 'show', '-s', '--format=%ct', branch)) * 1000;
+    vi.stubEnv('GIT_COMMITTER_DATE', new Date(openedAt + 1000).toISOString());
     const head = pushFiles(branch, { 'package.json': '{"scripts":{"test":"exit 1"}}' });
     const testedBase = pushFiles('main', { 'base.txt': 'Tested on main\n' });
-    vi.stubEnv('GIT_COMMITTER_DATE', '2026-11-29T00:00:02Z');
+    vi.stubEnv('GIT_COMMITTER_DATE', new Date(openedAt + 3000).toISOString());
     forge!.pr.head.sha = head;
     const red = await stub('run-tests', 'reviewed', true);
     forge!.pr.head.sha = red.marker;
@@ -325,7 +326,7 @@ describe('shipped create-pr against a fake forge', () => {
       tickets: [{ id: 'T-1', depends_on: [], blocked_by: [] } as unknown as SourceTicket],
       closed: new Set(), graph: CREATE_PR_COURSE, defaultHead,
       facts: [{ number: 1, state: 'open', head: branch, checks: [], pushedAt: 0,
-        reviews: [{ author: 'reviewer', state: 'APPROVED', submittedAt: Date.parse('2026-11-29T00:00:01Z') }],
+        reviews: [{ author: 'reviewer', state: 'APPROVED', submittedAt: openedAt + 2000 }],
         commits: commitsOf((args) => gitText(remote, ...args), ['--first-parent', branch, '--not', 'main']),
       }],
       baton: { legs: [{ leg: 'run-tests', ticket: 'T-1', evidence: red.marker, claim_nonce: 'fixture-claim', reached: 'reviewed' }] },
