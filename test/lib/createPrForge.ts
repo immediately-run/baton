@@ -11,7 +11,7 @@ const ids = { id: 7001, owner: { id: 31 }, default_branch: 'main' };
 /** One in-memory forge. gh and the sync see the same comments, PR and merge state. */
 export async function createPrForge(sha: string, now: () => number) {
   const pr = {
-    number: 7, html_url: PR_URL, state: 'open', merged_at: null as string | null,
+    number: 7, html_url: PR_URL, state: 'open', merged_at: null as string | null, merge_commit_sha: null as string | null,
     head: { ref: 'claude/T-1-fixture', sha, repo: { id: ids.id } },
     base: { ref: 'main', repo: { id: ids.id } },
   };
@@ -50,6 +50,7 @@ export async function createPrForge(sha: string, now: () => number) {
         else {
           pr.state = 'closed';
           pr.merged_at = new Date(now()).toISOString();
+          pr.merge_commit_sha = pr.head.sha;
           answer = Response.json({ merged: true });
         }
       } else if (req.method === 'GET' || (req.method === 'POST' && path === '/graphql')) {

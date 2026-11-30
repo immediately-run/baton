@@ -39,18 +39,23 @@ function markerOf(c) {
   const claim = t["Baton-Claim"];
   if (tests !== "green" && tests !== "red" || tested == null || !SHA.test(tested) || claim == null || claim === "") return null;
   if (c.parent !== tested) return null;
-  return { sha: c.sha, at: c.at, tests, tested, claim };
+  const base = t["Baton-Tested-Base"];
+  return { sha: c.sha, at: c.at, tests, tested, claim, ...SHA.test(base ?? "") ? { base } : {} };
 }
 function verifiedMarkers(commits, ticket, record, leg = "run-tests") {
   const ok = new Set(record.filter((r) => r.ticket === ticket && r.leg === leg).map((r) => `${r.claim_nonce}\0${r.evidence}`));
   return commits.map(markerOf).filter((m) => m != null && ok.has(`${m.claim}\0${m.sha}`));
 }
-function gateOfBranch(commits, counted) {
-  const markers = new Set(counted.map((m) => m.sha));
+function gateOfBranch(commits, counted, base) {
+  const markers = new Map(counted.map((m) => [m.sha, m.tested]));
   const content = [...commits].reverse().find((c) => !markers.has(c.sha));
   if (!content) return "open";
-  const last = [...counted].reverse().find((m) => m.tested === content.sha);
-  return last ? last.tests : "open";
+  const last = [...counted].reverse().find((m) => {
+    let tested = m.tested;
+    for (let i = 0; i < markers.size && markers.has(tested); i++) tested = markers.get(tested);
+    return tested === content.sha;
+  });
+  return last && (base === void 0 || last.base === base) ? last.tests : "open";
 }
 
 // src/defaults/course-pr.ts
@@ -434,7 +439,7 @@ function stationsPr(ctx) {
     const isHome = (f) => f.repository == null || ctx.repository == null || sameRepo(f.repository, ctx.repository);
     const home = open.filter(isHome);
     const unreachable = home.length <= 1 ? [] : open.map((f) => `${f.repository ?? ctx.repository ?? "the home repository"}#${f.number}`);
-    const homeGate = home.length === 0 ? "green" : home[0].commits ? gateOfBranch(home[0].commits, counted.get(home[0])) : "open";
+    const homeGate = home.length === 0 ? "green" : home[0].commits ? gateOfBranch(home[0].commits, counted.get(home[0]), ctx.defaultHead) : "open";
     const ci = siblingCiOf(open.filter((f) => !isHome(f)));
     const gate = answers.get(UNREACHABLE) === "skip" ? "green" : unreachable.length ? "unreachable" : homeGate === "red" || ci === "red" ? "red" : homeGate === "open" ? "open" : ci === "running" ? "ci" : "green";
     const withChanges = open.filter((f) => f.reviews.some((r) => verdictOf(r) === "changes"));
@@ -967,7 +972,7 @@ var CREATE_PR = {
   summary: "implement a ticket in a PR, gate every review round behind its tests, review it in up to three blind rounds, fix, hand the third round's blockers to the owner, merge",
   course: CREATE_PR_COURSE,
   reads: "prs",
-  stations: (ctx) => stationsPr({ tickets: ctx.tickets, facts: ctx.facts, closed: ctx.closed, done: ctx.done, branchPatterns: ctx.branchPatterns, repository: ctx.repository, graph: ctx.graph, ...ctx.baton ? { baton: ctx.baton } : {} }),
+  stations: (ctx) => stationsPr({ tickets: ctx.tickets, facts: ctx.facts, closed: ctx.closed, done: ctx.done, branchPatterns: ctx.branchPatterns, repository: ctx.repository, graph: ctx.graph, baton: ctx.baton, defaultHead: ctx.defaultHead }),
   legs: {
     // B-81: the stub verifies its PR on the forge (open, on a branch the patterns map to this
     // ticket, its head pushed) before returning pr-open — never the agent's exit code alone.

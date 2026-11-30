@@ -1,4 +1,5 @@
 // B-364: prepare the same PR + default branch tree for the test gate and for fix (S-BTN-230).
+import { LegError } from '../runner/legClient.mjs';
 import { execRaw, ticketsBranch } from './ticket-state';
 import { pushFailure } from './push-failure';
 
@@ -21,10 +22,17 @@ export function mergeDefault(checkout: string, base: string): 'clean' | 'conflic
   }
 }
 
-export function prepareFix(checkout: string, branch: string, defaultBranch: string | null | undefined) {
-  const base = fetchDefault(checkout, defaultBranch);
+export function fetchPrHead(checkout: string, branch: string, oid?: string): string {
+  checkoutGit(checkout, 'check-ref-format', `refs/heads/${branch}`);
   checkoutGit(checkout, 'fetch', '-q', '--no-tags', 'origin', `refs/heads/${branch}`);
   const head = checkoutGit(checkout, 'rev-parse', 'FETCH_HEAD');
+  if (oid && head !== oid) throw new LegError('error.blocked', `the mapped PR branch ${branch} moved during the forge read; retry on its current head`);
+  return head;
+}
+
+export function prepareFix(checkout: string, branch: string, defaultBranch: string | null | undefined, oid?: string) {
+  const base = fetchDefault(checkout, defaultBranch);
+  const head = fetchPrHead(checkout, branch, oid);
   if (checkoutGit(checkout, 'branch', '--show-current') !== branch) {
     if (checkoutGit(checkout, 'branch', '--list', branch)) checkoutGit(checkout, 'switch', branch);
     else checkoutGit(checkout, 'switch', '-c', branch, head);
@@ -39,5 +47,5 @@ export function prepareFix(checkout: string, branch: string, defaultBranch: stri
     try { checkoutGit(checkout, 'push', 'origin', `${merged}:refs/heads/${branch}`); }
     catch (e) { throw pushFailure(e); }
   }
-  return outcome;
+  return { outcome, head, base, merged };
 }

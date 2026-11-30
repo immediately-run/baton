@@ -702,7 +702,7 @@ function together(facts: PrFact[]): PrFact {
  * pattern, in its home or a repository its `repos:` names; several are read together as one
  * change (`together`, B-29) — and every PR merged is `merged`, the end station. No PR is
  * `filed`, with `implement` waiting while a dependency or an open child is not done. `graph` is the course file; absent, the `pr` course's bounds. */
-export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; branchPatterns?: string[]; closed: Set<string>; done?: Set<string>; repository?: string | null; graph?: PrGraph; baton?: BatonRecord }): StationsResult {
+export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; branchPatterns?: string[]; closed: Set<string>; done?: Set<string>; repository?: string | null; graph?: PrGraph; baton?: BatonRecord; defaultHead?: string }): StationsResult {
   const graph = ctx.graph ?? {};
   const stations: Record<string, PostedStation> = {};
   const patterns = matchPatterns(ctx.branchPatterns);
@@ -772,7 +772,7 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
     // by the owner. Both halves must pass: the home PR's marker (exactly as before) and every
     // sibling's CI. Red on either routes to the back leg; an open home gate runs the tests first;
     // a sibling's CI still running (or not reported yet) waits on `ci`.
-    const homeGate = home.length === 0 ? 'green' : home[0].commits ? gateOfBranch(home[0].commits, counted.get(home[0])!) : 'open';
+    const homeGate = home.length === 0 ? 'green' : home[0].commits ? gateOfBranch(home[0].commits, counted.get(home[0])!, ctx.defaultHead) : 'open';
     const ci = siblingCiOf(open.filter((f) => !isHome(f)));
     const gate: PlaceInput['gate'] = answers.get(UNREACHABLE) === 'skip' ? 'green'
       : unreachable.length ? 'unreachable'

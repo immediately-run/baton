@@ -12,7 +12,7 @@
 
 /** The trailer keys the gate's marker carries (B-110) — the `branch` course's `Baton-Verdict`
  *  family (R-BTN-96) is its own. */
-export const MARKER_KEYS = ['Baton-Tests', 'Baton-Tested', 'Baton-Claim'] as const;
+export const MARKER_KEYS = ['Baton-Tests', 'Baton-Tested', 'Baton-Tested-Base', 'Baton-Claim'] as const;
 
 /** One commit of a PR's branch as a fact adapter reads it, oldest first: its sha, its date, its
  *  first parent, whether it changes no tree (its tree is its first parent's — `empty`), and its
@@ -35,6 +35,8 @@ export interface GateMarker {
   tests: 'green' | 'red';
   /** The head the script ran on (`Baton-Tested`). */
   tested: string;
+  /** The default-branch commit merged into the scratch tree (B-364). */
+  base?: string;
   /** The claim whose close wrote it (`Baton-Claim`). */
   claim: string;
 }
@@ -70,7 +72,8 @@ export function markerOf(c: BranchCommit): GateMarker | null {
   if ((tests !== 'green' && tests !== 'red') || tested == null || !SHA.test(tested) || claim == null || claim === '') return null;
   // The marker sits on the head it tested: its first parent IS the tested head.
   if (c.parent !== tested) return null;
-  return { sha: c.sha, at: c.at, tests, tested, claim };
+  const base = t['Baton-Tested-Base'];
+  return { sha: c.sha, at: c.at, tests, tested, claim, ...(SHA.test(base ?? '') ? { base } : {}) };
 }
 
 /** Baton's record a marker is judged against (B-110): the legs claims finished with an evidence
@@ -97,14 +100,19 @@ export function verifiedMarkers(commits: BranchCommit[], ticket: string, record:
 
 /** The gate's state on a branch (B-110), read by commit ORDER, never dates (finding 17): the
  *  branch's content head is its newest commit that is not a counted marker; the gate is the
- *  newest counted marker that tested exactly that head — green or red — and open when none did
+ *  newest counted marker that tested that content and the observed default branch, and open when none did
  *  (no marker yet, or a push after the last one, a forged marker included). */
-export function gateOfBranch(commits: BranchCommit[], counted: GateMarker[]): 'open' | 'green' | 'red' {
-  const markers = new Set(counted.map((m) => m.sha));
+export function gateOfBranch(commits: BranchCommit[], counted: GateMarker[], base?: string): 'open' | 'green' | 'red' {
+  const markers = new Map(counted.map((m) => [m.sha, m.tested]));
   const content = [...commits].reverse().find((c) => !markers.has(c.sha));
   if (!content) return 'open';
-  const last = [...counted].reverse().find((m) => m.tested === content.sha);
-  return last ? last.tests : 'open';
+  const last = [...counted].reverse().find((m) => {
+    // A base-only advance permits another marker on top of the old one, with no content push.
+    let tested = m.tested;
+    for (let i = 0; i < markers.size && markers.has(tested); i++) tested = markers.get(tested)!;
+    return tested === content.sha;
+  });
+  return last && (base === undefined || last.base === base) ? last.tests : 'open';
 }
 
 /** A branch's commits from a checkout's own git — the plain-git half of the fact reading

@@ -630,11 +630,13 @@ describe('the merge stub\'s merged verification (R-BTN-131)', async () => {
     }
     const at = args.indexOf('--repo');
     const a = answers[at < 0 ? '' : args[at + 1]];
+    if (args[0] === 'repo') return JSON.stringify({ defaultBranchRef: { name: 'main' } });
     if (a === undefined) throw new Error(`gh: cannot read ${at < 0 ? 'home' : args[at + 1]}`);
     return JSON.stringify(args[args.indexOf('--state') + 1] === 'open' ? a.open : a.merged);
   };
   const ask = (over: Partial<Parameters<typeof verifyPrsMerged>[0]> = {}) => ({ checkout, ticket: { id: 'baton:B-259', home: 'baton' }, ...over });
-  const pr = (number: number, headRefName = 'claude/B-259-export') => ({ number, headRefName, headRefOid: 'a'.repeat(40), isCrossRepository: false });
+  const pr = (number: number, headRefName = 'claude/B-259-export') => ({ number, headRefName, headRefOid: 'a'.repeat(40), isCrossRepository: false,
+    baseRefName: 'main', mergeCommit: { oid: 'b'.repeat(40) } });
 
   it('every matching PR merged and none open passes, naming the merged PRs', async () => {
     await expect(verifyPrsMerged(ask(), forge({ '': { open: [pr(400, 'claude/B-2590-other')], merged: [pr(357), pr(12, 'claude/B-25-x')] } }))).resolves.toEqual(['#357']);

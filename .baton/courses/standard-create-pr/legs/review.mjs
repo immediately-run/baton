@@ -573,7 +573,8 @@ function markerOf(c) {
   const claim = t["Baton-Claim"];
   if (tests !== "green" && tests !== "red" || tested == null || !SHA.test(tested) || claim == null || claim === "") return null;
   if (c.parent !== tested) return null;
-  return { sha: c.sha, at: c.at, tests, tested, claim };
+  const base = t["Baton-Tested-Base"];
+  return { sha: c.sha, at: c.at, tests, tested, claim, ...SHA.test(base ?? "") ? { base } : {} };
 }
 
 // src/defaults/course-pr.ts
@@ -1203,7 +1204,20 @@ function forgeClient(repo, opts = {}, reader) {
     async listPrs() {
       if (cli) return listCli(cli, repoFlag, "all");
       const query = adapter.allQuery ?? (adapter.cli ? "state=all" : "");
-      return (await all(`${pulls2}${query ? `?${query}` : ""}`)).map((p) => ({ ...adapter.head(p), state: adapter.restFacts?.state(p) ?? (field(p, "merged_at") ? "merged" : prState(field(p, "state"))) }));
+      return (await all(`${pulls2}${query ? `?${query}` : ""}`)).map((p) => ({
+        ...adapter.head(p),
+        state: adapter.restFacts?.state(p) ?? (field(p, "merged_at") ? "merged" : prState(field(p, "state"))),
+        ...mergeRefs(
+          repo.forge === "gitlab" ? field(p, "target_branch") : field(p, "base", "ref"),
+          field(p, "merge_commit_sha") ?? field(p, "squash_commit_sha")
+        )
+      }));
+    },
+    async defaultBranch() {
+      if (cli) return cliDefaultBranch(cli, repoFlag);
+      const branch = field(await api.request(adapter.restFacts?.identity(path) ?? `/repos/${path}`), "default_branch");
+      if (typeof branch !== "string" || !branch) throw new Error("forge answered no default branch");
+      return branch;
     },
     async comment(number2, body) {
       if (!prNumber(number2)) throw new Error("invalid PR number");
@@ -1277,14 +1291,27 @@ function forgeClient(repo, opts = {}, reader) {
 }
 var SHA2 = /^[0-9a-f]{40}$/;
 function listCli(run2, repository, state = "open") {
-  const text = run2(["pr", "list", "--state", state, "--limit", "300", "--json", "number,headRefName,headRefOid,isCrossRepository,state", ...repository ? ["--repo", repository] : []]);
+  const text = run2(["pr", "list", "--state", state, "--limit", "300", "--json", "number,headRefName,headRefOid,isCrossRepository,state,baseRefName,mergeCommit", ...repository ? ["--repo", repository] : []]);
   let items;
   try {
     items = JSON.parse(text);
   } catch {
   }
   if (!Array.isArray(items) || items.length > 300) throw new Error(`gh pr list answered no PR list: ${text.slice(0, 200)}`);
-  return items.map((p) => ({ ...openRef(p?.number, p?.headRefName, p?.headRefOid), sameRepository: p?.isCrossRepository === false, state: p?.state?.toLowerCase() }));
+  return items.map((p) => ({
+    ...openRef(p?.number, p?.headRefName, p?.headRefOid),
+    sameRepository: p?.isCrossRepository === false,
+    state: prState(p?.state?.toLowerCase()),
+    ...mergeRefs(p?.baseRefName, p?.mergeCommit?.oid)
+  }));
+}
+function mergeRefs(base, oid) {
+  return { ...typeof base === "string" && base ? { baseRefName: base } : {}, ...sha(oid) ? { mergeSha: oid } : {} };
+}
+function cliDefaultBranch(run2, repository) {
+  const branch = JSON.parse(run2(["repo", "view", ...repository ? [repository] : [], "--json", "defaultBranchRef"]))?.defaultBranchRef?.name;
+  if (typeof branch !== "string" || !branch) throw new Error("forge answered no default branch");
+  return branch;
 }
 function commentUrl(prUrl, url) {
   if (url.length > 1e3 || url.split("#")[0] !== prUrl || !/^#[A-Za-z0-9_-]+$/.test(new URL(url).hash)) throw new Error("forge answered no comment URL on the requested PR");
@@ -1569,6 +1596,24 @@ async function verifyPrOpen(ask, run2) {
   }
   throw new LegError("error.contract-output", `the implement agent exited 0, but no open PR on a branch matching ${patterns.join(" or ")} for ticket ${id} exists in ${read.join(" or ")} \u2014 open one from a matching branch with its head pushed, or the leg fails here`);
 }
+async function mappedHomePr(ask, run2) {
+  let target = targetOf(ask);
+  if (!ask.forge_home) {
+    let remote;
+    try {
+      remote = run2("git", ["remote", "get-url", "origin"], ask.checkout);
+    } catch {
+      return void 0;
+    }
+    target = fromRemote(remote, true);
+  }
+  if (!target) return void 0;
+  const prs = (await forgeClient(target, { run: run2, checkout: ask.checkout }).listOpenPrs()).filter((pr) => owns(ask, target.path, null, pr));
+  if (prs.length > 1) throw new LegError("error.blocked", "cannot choose between several mapped open PRs in the home repository");
+  if (!prs.length) return null;
+  if (prs[0].sameRepository !== true) throw new LegError("error.blocked", `mapped PR #${prs[0].number} does not have its head in the home repository`);
+  return { branch: prs[0].headRefName, oid: prs[0].headRefOid };
+}
 async function verifyPrsMerged(ask, run2) {
   const id = bareId(ask.ticket);
   const patterns = matchPatterns(ask.branchPatterns).map((p) => p.replace(/\{ticket\}/g, id));
@@ -1581,11 +1626,19 @@ async function verifyPrsMerged(ask, run2) {
       const target = targetOf(ask, repo ?? void 0);
       const eligible = (prs) => prs.filter((pr) => owns(ask, slug, repo, pr));
       if (target || ask.forge_home) {
-        const prs = eligible(target ? await forgeClient(target, { run: run2, checkout: ask.checkout }).listPrs() : []);
-        found.push({ repo, open: prs.filter((p) => p.state === "open"), merged: prs.filter((p) => p.state === "merged"), error: null });
+        const client = target ? forgeClient(target, { run: run2, checkout: ask.checkout }) : null;
+        const prs = eligible(client ? await client.listPrs() : []);
+        found.push({
+          repo,
+          open: prs.filter((p) => p.state === "open"),
+          merged: prs.filter((p) => p.state === "merged"),
+          error: null,
+          defaultBranch: client?.defaultBranch
+        });
       } else {
-        const list = (state) => eligible(listCli((args) => run2("gh", args, ask.checkout), repo ?? void 0, state));
-        found.push({ repo, open: list("open"), merged: list("merged"), error: null });
+        const cli = (args) => run2("gh", args, ask.checkout);
+        const list = (state) => eligible(listCli(cli, repo ?? void 0, state));
+        found.push({ repo, open: list("open"), merged: list("merged"), error: null, defaultBranch: async () => cliDefaultBranch(cli, repo ?? void 0) });
       }
     } catch (e) {
       if (e instanceof LegError) throw e;
@@ -1601,11 +1654,26 @@ async function verifyPrsMerged(ask, run2) {
   if (open.length > 0) {
     throw new LegError("error.blocked", `the merge agent exited 0, but ${id}\u2019s PR ${open.join(", ")} is still open \u2014 not merged; the leg reports merged only when every PR of the ticket is`);
   }
-  const merged = found.flatMap((f) => (f.merged ?? []).map((p) => `${f.repo ? f.repo : ""}#${String(p.number)}`));
-  if (merged.length === 0) {
+  const claimed = found.filter((f) => f.merged?.length);
+  if (claimed.length === 0) {
     throw new LegError("error.blocked", `the merge agent exited 0, but no merged PR on a branch matching ${patterns.join(" or ")} for ticket ${id} exists in ${found.map((f) => label(f.repo)).join(" or ")} \u2014 the leg reports merged only when the forge shows one`);
   }
-  return merged;
+  const facts = (await Promise.all(claimed.map(async (f) => {
+    const defaultBranch2 = await f.defaultBranch();
+    return f.merged.map((p) => ({
+      state: "merged",
+      repository: f.repo ?? slug ?? void 0,
+      base: p.baseRefName,
+      defaultBranch: defaultBranch2,
+      mergeSha: p.mergeSha,
+      label: `${f.repo ?? ""}#${p.number}`
+    }));
+  }))).flat();
+  const { merged, complete } = mappedMerges(facts, ask.repositories ?? [], slug);
+  if (!complete || merged.length !== facts.length) {
+    throw new LegError("error.blocked", `the forge did not verify every mapped PR of ${id} merged into its repository's default branch`);
+  }
+  return merged.map((p) => p.label);
 }
 var DELIVERED_LINE = /^delivered\s+([0-9a-f]{7,40}(?:,[0-9a-f]{7,40})*)(?:\s+(.*))?$/;
 function findDelivered(out) {
@@ -2162,10 +2230,16 @@ function mergeDefault(checkout, base) {
     throw e;
   }
 }
-function prepareFix(checkout, branch, defaultBranch2) {
-  const base = fetchDefault(checkout, defaultBranch2);
+function fetchPrHead(checkout, branch, oid) {
+  checkoutGit(checkout, "check-ref-format", `refs/heads/${branch}`);
   checkoutGit(checkout, "fetch", "-q", "--no-tags", "origin", `refs/heads/${branch}`);
   const head = checkoutGit(checkout, "rev-parse", "FETCH_HEAD");
+  if (oid && head !== oid) throw new LegError("error.blocked", `the mapped PR branch ${branch} moved during the forge read; retry on its current head`);
+  return head;
+}
+function prepareFix(checkout, branch, defaultBranch2, oid) {
+  const base = fetchDefault(checkout, defaultBranch2);
+  const head = fetchPrHead(checkout, branch, oid);
   if (checkoutGit(checkout, "branch", "--show-current") !== branch) {
     if (checkoutGit(checkout, "branch", "--list", branch)) checkoutGit(checkout, "switch", branch);
     else checkoutGit(checkout, "switch", "-c", branch, head);
@@ -2183,7 +2257,7 @@ function prepareFix(checkout, branch, defaultBranch2) {
       throw pushFailure(e);
     }
   }
-  return outcome;
+  return { outcome, head, base, merged };
 }
 
 // src/defaults/stub-runtime.ts
@@ -2246,11 +2320,23 @@ async function alreadyMerged(ctx, entry, repositories, ticketText) {
 function matchingHeads(ctx, entry) {
   const id = bareTicketId(ctx.ticket);
   const wanted = matchPatterns([entry.branch_pattern ?? DEFAULT_BRANCH_PATTERN, entry.previous_branch_pattern].filter((p) => typeof p === "string" && p !== "")).map((p) => p.replace(/\{ticket\}/g, id));
-  const heads = gitAt(ctx.checkout, ["ls-remote", "--heads", "origin"]).split("\n").filter((line) => {
+  return gitAt(ctx.checkout, ["ls-remote", "--heads", "origin"]).split("\n").filter((line) => {
     const ref = line.split("	")[1] ?? "";
     return ref.startsWith("refs/heads/") && wanted.some((p) => branchMatches(p, ref.slice("refs/heads/".length)));
   });
-  return { wanted, heads };
+}
+async function gateBranch(ctx, entry, repositories, ticketText) {
+  const mapped = await mappedHomePr({
+    ...ctx,
+    repositories,
+    prRefs: ticketPrRefs(ticketText),
+    branchPatterns: [entry.branch_pattern ?? DEFAULT_BRANCH_PATTERN, entry.previous_branch_pattern].filter((p) => !!p)
+  }, legRun);
+  if (mapped !== void 0) return mapped;
+  if (!gitAt(ctx.checkout, ["remote"]).split("\n").includes("origin")) return null;
+  const heads = matchingHeads(ctx, entry);
+  if (heads.length > 1) throw new LegError("error.blocked", "cannot choose between several PR branches in the home repository");
+  return heads.length ? { branch: branchOf(heads[0]) } : null;
 }
 var legRun = (cmd, args, cwd) => {
   try {
@@ -2306,7 +2392,7 @@ function makeLeg({ course, leg, reads, spec, overridePath, shipped }) {
       }
     },
     close(ctx, result) {
-      if (spec.reconcile) return null;
+      if (spec.reconcile || course === "create-pr" && leg === "fix" && result.reached === "merged") return null;
       return closeLeg({ ...ctx, default_branch: defaultBranch(ctx) }, result);
     },
     async handoff() {
@@ -2338,11 +2424,9 @@ async function runAgent(ctx, { course, leg, names, spec, readsOnly: readsOnly2, 
   const dibberCommand = process.env.BATON_DIBBER?.trim() || dibberWords(settings).join(" ");
   const patterns = [entry.branch_pattern, entry.previous_branch_pattern].filter((p) => typeof p === "string" && p !== "");
   const redEdge = ctx.claim?.station === "pr-open" || ctx.claim?.station === "fixed";
-  const prHeads = () => matchingHeads(ctx, entry).heads.sort().join("\n");
-  const homeRepos = new Set([homeSlug(ctx.checkout), ctx.ticket.home ? settings.repos?.[ctx.ticket.home] ?? null : null].filter((r) => typeof r === "string" && r !== "").map((r) => r.toLowerCase()));
+  const homeRepos = new Set([ctx.forge_home?.path, homeSlug(ctx.checkout), ctx.ticket.home ? settings.repos?.[ctx.ticket.home] ?? null : null].filter((r) => typeof r === "string" && r !== "").map((r) => r.toLowerCase()));
   const otherRepos = repositories.filter((r) => !homeRepos.has(r.toLowerCase()));
-  const homeHeads = fix && gitAt(ctx.checkout, ["remote"]).split("\n").includes("origin") ? matchingHeads(ctx, entry).heads : [];
-  const headsBefore = pushes && redEdge && otherRepos.length === 0 ? fix ? homeHeads.sort().join("\n") : prHeads() : "";
+  let mustPushAfterPrep;
   const signedCourse = ctx.signed_control?.course;
   const courseSha = typeof signedCourse === "string" && signedCourse !== "" ? signedCourse : sha2;
   let reviewLimit;
@@ -2355,14 +2439,22 @@ async function runAgent(ctx, { course, leg, names, spec, readsOnly: readsOnly2, 
   const rel = `.baton/courses/${course}/legs/${leg}.md`;
   let text = typeof ctx.instructions === "string" && ctx.instructions !== "" ? readFileSync6(ctx.instructions, "utf8") : hasPath(ctx.checkout, courseSha, rel) ? show(ctx.checkout, courseSha, rel) : ctx.sourced_course === true ? shipped.instructions : null;
   if (fix) {
-    if (homeHeads.length > 1) throw new LegError("error.blocked", "fix cannot choose between several PR branches in the home repository");
-    if (homeHeads.length === 1) {
-      const branch = branchOf(homeHeads[0]);
-      if (prepareFix(ctx.checkout, branch, defaultBranch(ctx)) === "conflict") {
+    const selected = await gateBranch(ctx, entry, repositories, ticketText);
+    if (selected) {
+      const { branch, oid } = selected;
+      const { outcome, head, base, merged } = prepareFix(ctx.checkout, branch, defaultBranch(ctx), oid);
+      if (outcome === "conflict") {
         text = `${text ?? ""}
 
 The stub left an in-progress merge on ${branch}: resolve its conflicts first, regenerate lockfiles and generated files with the repository's own tooling, then commit and push the merge. Never rebase.
 `;
+      }
+      const red = trailersOf(gitAt(ctx.checkout, ["show", "-s", "--format=%B", head]));
+      const failedGate = red["Baton-Tests"] === "red";
+      const failedTree = red["Baton-Tested-Tree"];
+      const changedCandidate = merged !== head && failedGate && (failedTree && failedTree !== "conflict" ? gitAt(ctx.checkout, ["rev-parse", `${merged}^{tree}`]).trim() !== failedTree : !!red["Baton-Tested-Base"] && red["Baton-Tested-Base"] !== base && failedTree === "conflict");
+      if (pushes && redEdge && (failedGate || otherRepos.length === 0) && !changedCandidate) {
+        mustPushAfterPrep = { branch, oid: merged };
       }
     }
   }
@@ -2553,9 +2645,10 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
         throw failed(e);
       }
     }
-    if (headsBefore !== "" && prHeads() === headsBefore) {
-      const heads = headsBefore.split("\n").map((line) => line.split("	")[1].slice("refs/heads/".length) + " at " + line.slice(0, 10));
-      throw failed(new LegError("error.blocked", `the ${leg} leg pushed nothing: ${heads.join(", ")} is the head the run-tests gate tested red, unchanged \u2014 no fix, no position (B-231)`));
+    if (mustPushAfterPrep) {
+      const { branch, oid } = mustPushAfterPrep;
+      const remote = gitAt(ctx.checkout, ["ls-remote", "--heads", "origin", `refs/heads/${branch}`]).trim().split("	")[0];
+      if (!remote || remote === oid) throw failed(new LegError("error.blocked", `the ${leg} leg pushed nothing: ${branch} at ${oid.slice(0, 10)} has no fix beyond preparation \u2014 no position (B-231)`));
     }
     try {
       let answer;
@@ -2652,31 +2745,31 @@ async function runTests(ctx, course, leg, shipped) {
   const siblings = ticketRepositories(ticketText, settings.repos);
   const merged = await alreadyMerged(ctx, entry, siblings, ticketText);
   if (merged) return merged;
-  const { wanted, heads } = matchingHeads(ctx, entry);
-  const branches = heads.map(branchOf);
-  if (branches.length === 0) {
-    if (siblings.length) {
-      if (process.env.BATON_VERBOSE) process.stderr.write(heading + "no PR branch at home; the gate is the CI of " + siblings.join(", ") + "\n");
-      return { reached: station, next: "review", suspend: true, tests: "ci", repositories: siblings };
+  const selected = await gateBranch(ctx, entry, siblings, ticketText);
+  if (!selected) {
+    const home = (ctx.forge_home?.path ?? homeSlug(ctx.checkout))?.toLowerCase();
+    const others = siblings.filter((repo) => repo.toLowerCase() !== home);
+    if (others.length) {
+      if (process.env.BATON_VERBOSE) process.stderr.write(heading + "no PR branch at home; the gate is the CI of " + others.join(", ") + "\n");
+      return { reached: station, next: "review", suspend: true, tests: "ci", repositories: others };
     }
+    throw new LegError("error.blocked", `no mapped PR branch in the home repository for ${id} \u2014 the gate tests the PR branch it can reach`);
   }
-  if (branches.length !== 1) {
-    throw new LegError("error.blocked", branches.length ? "the run-tests gate tests one PR branch; " + id + " has " + branches.join(", ") + " in the home repository" : "no branch matching " + wanted.join(" or ") + " in the home repository for " + id + " \u2014 the gate tests the PR branch it can reach");
-  }
-  const branch = branches[0];
+  const { branch, oid } = selected;
   const base = fetchDefault(ctx.checkout, defaultBranch(ctx));
-  git2("fetch", "-q", "--no-tags", "origin", "refs/heads/" + branch);
-  const tested = git2("rev-parse", "FETCH_HEAD").trim();
+  const tested = fetchPrHead(ctx.checkout, branch, oid);
   if (process.env.BATON_VERBOSE) process.stderr.write(heading + `${branch} at ${tested.slice(0, 10)} with default ${base.slice(0, 10)} (${station})
 `);
   const dir = mkdtempSync3(join8(tmpdir3(), "baton-run-tests-"));
   const tree = join8(dir, "tree");
   let verdict;
+  let candidateTree = "conflict";
   try {
     git2("worktree", "add", "-q", "--detach", tree, tested);
     if (mergeDefault(tree, base) === "conflict") {
       verdict = { tests: "red", tail: `${branch} conflicts with the default branch (${base.slice(0, 10)}); no tests ran` };
     } else {
+      candidateTree = gitAt(tree, ["rev-parse", "HEAD^{tree}"]).trim();
       verdict = testCandidate(ctx.checkout, tree, sha2, script, branch);
     }
   } finally {
@@ -2686,7 +2779,13 @@ async function runTests(ctx, course, leg, shipped) {
     }
     rmSync4(dir, { recursive: true, force: true });
   }
-  const trailers = ["Baton-Tests: " + verdict.tests, "Baton-Tested: " + tested, "Baton-Tested-Base: " + base, ...ctx.claim?.nonce ? ["Baton-Claim: " + ctx.claim.nonce] : []].join("\n");
+  const trailers = [
+    "Baton-Tests: " + verdict.tests,
+    "Baton-Tested: " + tested,
+    "Baton-Tested-Base: " + base,
+    "Baton-Tested-Tree: " + candidateTree,
+    ...ctx.claim?.nonce ? ["Baton-Claim: " + ctx.claim.nonce] : []
+  ].join("\n");
   const paragraphs = ["baton: tests " + verdict.tests + " for " + id, ...verdict.tests === "red" ? [verdict.tail] : [], trailers];
   const marker = git2("commit-tree", tested + "^{tree}", "-p", tested, ...paragraphs.flatMap((m) => ["-m", m])).trim();
   return { reached: station, next: verdict.tests === "green" ? "review" : "fix", tests: verdict.tests, script, branch, tested, marker, ...verdict.tests === "red" ? { tail: verdict.tail } : {} };

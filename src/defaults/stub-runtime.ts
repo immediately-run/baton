@@ -15,12 +15,13 @@ import { lastLine, requireAnswer } from './answer';
 import { DEFAULT_BRANCH_PATTERN, REVIEW_DEFAULTS_PATH, branchMatches, matchPatterns, readReviewDefault } from './course-pr';
 import { archiveClose } from './pr-archive';
 import { COMMENTING_LEGS, PR_URL, prClose, testsClose, type CloseCtx } from './pr-close';
-import { deliveredDetail, findDelivered, reconcileAnswer, ticketPrRefs, ticketRepositories, verifyDelivered, verifyPrOpen, verifyPrsMerged, type PrExec } from './pr-verify';
+import { deliveredDetail, findDelivered, mappedHomePr, reconcileAnswer, ticketPrRefs, ticketRepositories, verifyDelivered, verifyPrOpen, verifyPrsMerged, type PrExec } from './pr-verify';
 import { positionOf, type AgentLeg, type StubConfig } from './stub-config';
 import { bareTicketId, closeTicket, execRaw, RUN_TESTS_TIMEOUT_MS, ticketsBranch } from './ticket-state';
 import type { BatonJson, CourseEntry } from './repo-source';
 import { remoteSlug } from './remote-slug';
-import { fetchDefault, mergeDefault, prepareFix } from './pr-merge-candidate';
+import { fetchDefault, fetchPrHead, mergeDefault, prepareFix } from './pr-merge-candidate';
+import { trailersOf } from './pr-markers';
 
 /** The checkout's own repository (`owner/name`), or null when its origin names none. */
 function homeSlug(checkout: string): string | null {
@@ -106,15 +107,24 @@ async function alreadyMerged(ctx: LegCtx, entry: Partial<CourseEntry>, repositor
   }
 }
 
-function matchingHeads(ctx: LegCtx, entry: Partial<CourseEntry>): { wanted: string[]; heads: string[] } {
+function matchingHeads(ctx: LegCtx, entry: Partial<CourseEntry>): string[] {
   const id = bareTicketId(ctx.ticket);
   const wanted = matchPatterns([entry.branch_pattern ?? DEFAULT_BRANCH_PATTERN, entry.previous_branch_pattern]
     .filter((p): p is string => typeof p === 'string' && p !== '')).map((p) => p.replace(/\{ticket\}/g, id));
-  const heads = gitAt(ctx.checkout, ['ls-remote', '--heads', 'origin']).split('\n').filter((line) => {
+  return gitAt(ctx.checkout, ['ls-remote', '--heads', 'origin']).split('\n').filter((line) => {
     const ref = line.split('\t')[1] ?? '';
     return ref.startsWith('refs/heads/') && wanted.some((p) => branchMatches(p, ref.slice('refs/heads/'.length)));
   });
-  return { wanted, heads };
+}
+
+async function gateBranch(ctx: LegCtx, entry: Partial<CourseEntry>, repositories: string[], ticketText: string | null) {
+  const mapped = await mappedHomePr({ ...ctx, repositories, prRefs: ticketPrRefs(ticketText),
+    branchPatterns: [entry.branch_pattern ?? DEFAULT_BRANCH_PATTERN, entry.previous_branch_pattern].filter((p): p is string => !!p) }, legRun);
+  if (mapped !== undefined) return mapped;
+  if (!gitAt(ctx.checkout, ['remote']).split('\n').includes('origin')) return null;
+  const heads = matchingHeads(ctx, entry);
+  if (heads.length > 1) throw new LegError('error.blocked', 'cannot choose between several PR branches in the home repository');
+  return heads.length ? { branch: branchOf(heads[0]) } : null;
 }
 
 const legRun: PrExec = (cmd, args, cwd) => {
@@ -176,7 +186,7 @@ export function makeLeg({ course, leg, reads, spec, overridePath, shipped }: Stu
     },
     close(ctx: CloseCtx, result: Parameters<typeof closeLeg>[1]) {
       // B-311: the reconcile leg's answer is its position; it writes no closing marker.
-      if (spec.reconcile) return null;
+      if (spec.reconcile || (course === 'create-pr' && leg === 'fix' && result.reached === 'merged')) return null;
       return closeLeg({ ...ctx, default_branch: defaultBranch(ctx) }, result);
     },
     async handoff() { return null; },
@@ -223,16 +233,14 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
   const dibberCommand = process.env.BATON_DIBBER?.trim() || dibberWords(settings).join(' ');
   const patterns = [entry.branch_pattern, entry.previous_branch_pattern].filter((p): p is string => typeof p === 'string' && p !== '');
   const redEdge = ctx.claim?.station === 'pr-open' || ctx.claim?.station === 'fixed';
-  const prHeads = () => matchingHeads(ctx, entry).heads.sort().join('\n');
   // B-231, B-255: a fix of a red head must push, unless its PRs may be in other repositories.
   // `repos:` naming the home itself is not another repository: nearly every Baton ticket names
   // `baton`, which once switched the check off, so a fix that pushed nothing looped with its
   // run-tests gate until the gate's 30 runs were spent (B-322, B-8, 2026-11-26).
-  const homeRepos = new Set([homeSlug(ctx.checkout), ctx.ticket.home ? settings.repos?.[ctx.ticket.home] ?? null : null]
+  const homeRepos = new Set([ctx.forge_home?.path, homeSlug(ctx.checkout), ctx.ticket.home ? settings.repos?.[ctx.ticket.home] ?? null : null]
     .filter((r): r is string => typeof r === 'string' && r !== '').map((r) => r.toLowerCase()));
   const otherRepos = repositories.filter((r) => !homeRepos.has(r.toLowerCase()));
-  const homeHeads = fix && gitAt(ctx.checkout, ['remote']).split('\n').includes('origin') ? matchingHeads(ctx, entry).heads : [];
-  const headsBefore = pushes && redEdge && otherRepos.length === 0 ? (fix ? homeHeads.sort().join('\n') : prHeads()) : '';
+  let mustPushAfterPrep: { branch: string; oid: string } | undefined;
   // B-127: instructions and settings use their respective owner-signed commits when required.
   const signedCourse = ctx.signed_control?.course;
   const courseSha = typeof signedCourse === 'string' && signedCourse !== '' ? signedCourse : sha;
@@ -256,11 +264,21 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
   let text = typeof ctx.instructions === 'string' && ctx.instructions !== '' ? readFileSync(ctx.instructions, 'utf8')
     : hasPath(ctx.checkout, courseSha, rel) ? show(ctx.checkout, courseSha, rel) : ctx.sourced_course === true ? shipped.instructions : null;
   if (fix) {
-    if (homeHeads.length > 1) throw new LegError('error.blocked', 'fix cannot choose between several PR branches in the home repository');
-    if (homeHeads.length === 1) {
-      const branch = branchOf(homeHeads[0]);
-      if (prepareFix(ctx.checkout, branch, defaultBranch(ctx)) === 'conflict') {
+    const selected = await gateBranch(ctx, entry, repositories, ticketText);
+    if (selected) {
+      const { branch, oid } = selected;
+      const { outcome, head, base, merged } = prepareFix(ctx.checkout, branch, defaultBranch(ctx), oid);
+      if (outcome === 'conflict') {
         text = `${text ?? ''}\n\nThe stub left an in-progress merge on ${branch}: resolve its conflicts first, regenerate lockfiles and generated files with the repository's own tooling, then commit and push the merge. Never rebase.\n`;
+      }
+      const red = trailersOf(gitAt(ctx.checkout, ['show', '-s', '--format=%B', head]));
+      const failedGate = red['Baton-Tests'] === 'red';
+      const failedTree = red['Baton-Tested-Tree'];
+      const changedCandidate = merged !== head && failedGate && (failedTree && failedTree !== 'conflict'
+        ? gitAt(ctx.checkout, ['rev-parse', `${merged}^{tree}`]).trim() !== failedTree
+        : !!red['Baton-Tested-Base'] && red['Baton-Tested-Base'] !== base && failedTree === 'conflict');
+      if (pushes && redEdge && (failedGate || otherRepos.length === 0) && !changedCandidate) {
+        mustPushAfterPrep = { branch, oid: merged };
       }
     }
   }
@@ -462,9 +480,10 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
           branch: ticketsBranch(ctx.checkout, ctx.default_branch ?? null), from: ctx.claim?.station ?? '', displaced: ctx.displaced ?? '', to: graph.legs.reconcile.reconciles.to }, legRun);
       } catch (e) { throw failed(e); }
     }
-    if (headsBefore !== '' && prHeads() === headsBefore) {
-      const heads = headsBefore.split('\n').map((line) => line.split('\t')[1].slice('refs/heads/'.length) + ' at ' + line.slice(0, 10));
-      throw failed(new LegError('error.blocked', `the ${leg} leg pushed nothing: ${heads.join(', ')} is the head the run-tests gate tested red, unchanged — no fix, no position (B-231)`));
+    if (mustPushAfterPrep) {
+      const { branch, oid } = mustPushAfterPrep;
+      const remote = gitAt(ctx.checkout, ['ls-remote', '--heads', 'origin', `refs/heads/${branch}`]).trim().split('\t')[0];
+      if (!remote || remote === oid) throw failed(new LegError('error.blocked', `the ${leg} leg pushed nothing: ${branch} at ${oid.slice(0, 10)} has no fix beyond preparation — no position (B-231)`));
     }
     try {
       let answer;
@@ -569,9 +588,7 @@ async function runTests(ctx: LegCtx, course: string, leg: string, shipped: StubC
     const file = ctx.sourced_course === true ? { test_script: shipped.testScript } : JSON.parse(readAt(`.baton/courses/${course}/course.json`));
     if (file && typeof file.test_script === 'string' && /^[\w:.+-]{1,64}$/.test(file.test_script)) script = file.test_script;
   } catch { /* no course file at the snapshot, or one that is not JSON: the default script */ }
-  // The ticket's PR branch in the home repository, by the course's branch patterns as the
-  // snapshot's settings carry them: exactly one, or no verdict (the sync asks the owner about a
-  // ticket whose PRs the gate cannot reach, rather than offering this leg — finding 2).
+  // The mapped open PR in the home repository, or the branch pattern for a plain-git home.
   let settings: BatonJson = {};
   try { settings = JSON.parse(readAt('.baton/baton.json')); } catch { /* none: the default pattern */ }
   const id = bareTicketId(ctx.ticket);
@@ -580,37 +597,35 @@ async function runTests(ctx: LegCtx, course: string, leg: string, shipped: StubC
   const siblings = ticketRepositories(ticketText, settings.repos);
   const merged = await alreadyMerged(ctx, entry, siblings, ticketText);
   if (merged) return merged;
-  const { wanted, heads } = matchingHeads(ctx, entry);
-  const branches = heads.map(branchOf);
+  const selected = await gateBranch(ctx, entry, siblings, ticketText);
   // B-255: no PR branch at home, and the ticket's repos: names other repositories — its PRs are
   // there, gated by their own CI, which the sync reads from the forge. Nothing runs here and no
   // marker is made: the claim suspends at its station, and the sync queues review once that CI
   // is green, fix on its red, and waits on ci while it runs.
-  if (branches.length === 0) {
-    if (siblings.length) {
-      if (process.env.BATON_VERBOSE) process.stderr.write(heading + 'no PR branch at home; the gate is the CI of ' + siblings.join(', ') + '\n');
-      return { reached: station, next: 'review', suspend: true, tests: 'ci', repositories: siblings };
+  if (!selected) {
+    const home = (ctx.forge_home?.path ?? homeSlug(ctx.checkout))?.toLowerCase();
+    const others = siblings.filter((repo) => repo.toLowerCase() !== home);
+    if (others.length) {
+      if (process.env.BATON_VERBOSE) process.stderr.write(heading + 'no PR branch at home; the gate is the CI of ' + others.join(', ') + '\n');
+      return { reached: station, next: 'review', suspend: true, tests: 'ci', repositories: others };
     }
+    throw new LegError('error.blocked', `no mapped PR branch in the home repository for ${id} — the gate tests the PR branch it can reach`);
   }
-  if (branches.length !== 1) {
-    throw new LegError('error.blocked', branches.length
-      ? 'the run-tests gate tests one PR branch; ' + id + ' has ' + branches.join(', ') + ' in the home repository'
-      : 'no branch matching ' + wanted.join(' or ') + ' in the home repository for ' + id + ' — the gate tests the PR branch it can reach');
-  }
-  const branch = branches[0];
+  const { branch, oid } = selected;
   const base = fetchDefault(ctx.checkout, defaultBranch(ctx));
-  git('fetch', '-q', '--no-tags', 'origin', 'refs/heads/' + branch);
-  const tested = git('rev-parse', 'FETCH_HEAD').trim();
+  const tested = fetchPrHead(ctx.checkout, branch, oid);
   if (process.env.BATON_VERBOSE) process.stderr.write(heading + `${branch} at ${tested.slice(0, 10)} with default ${base.slice(0, 10)} (${station})\n`);
   // Merge only in the scratch tree. The marker still belongs to the original PR head.
   const dir = mkdtempSync(join(tmpdir(), 'baton-run-tests-'));
   const tree = join(dir, 'tree');
   let verdict;
+  let candidateTree = 'conflict';
   try {
     git('worktree', 'add', '-q', '--detach', tree, tested);
     if (mergeDefault(tree, base) === 'conflict') {
       verdict = { tests: 'red' as const, tail: `${branch} conflicts with the default branch (${base.slice(0, 10)}); no tests ran` };
     } else {
+      candidateTree = gitAt(tree, ['rev-parse', 'HEAD^{tree}']).trim();
       verdict = testCandidate(ctx.checkout, tree, sha, script, branch);
     }
   } finally {
@@ -618,7 +633,8 @@ async function runTests(ctx: LegCtx, course: string, leg: string, shipped: StubC
     rmSync(dir, { recursive: true, force: true });
   }
   // The marker is an empty commit on the original PR head, not on the scratch merge.
-  const trailers = ['Baton-Tests: ' + verdict.tests, 'Baton-Tested: ' + tested, 'Baton-Tested-Base: ' + base, ...(ctx.claim?.nonce ? ['Baton-Claim: ' + ctx.claim.nonce] : [])].join('\n');
+  const trailers = ['Baton-Tests: ' + verdict.tests, 'Baton-Tested: ' + tested, 'Baton-Tested-Base: ' + base, 'Baton-Tested-Tree: ' + candidateTree,
+    ...(ctx.claim?.nonce ? ['Baton-Claim: ' + ctx.claim.nonce] : [])].join('\n');
   const paragraphs = ['baton: tests ' + verdict.tests + ' for ' + id, ...(verdict.tests === 'red' ? [verdict.tail] : []), trailers];
   const marker = git('commit-tree', tested + '^{tree}', '-p', tested, ...paragraphs.flatMap((m) => ['-m', m])).trim();
   return { reached: station, next: verdict.tests === 'green' ? 'review' : 'fix', tests: verdict.tests, script, branch, tested, marker, ...(verdict.tests === 'red' ? { tail: verdict.tail } : {}) };

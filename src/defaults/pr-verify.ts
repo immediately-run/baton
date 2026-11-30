@@ -10,8 +10,8 @@
 // reports, never retries (R-BTN-131). Pure over injected commands, so tests drive it with no
 // forge; the stub binds `gh` and `git`. Course code in the CLI, never core (§2b).
 import { LegError } from '../runner/legClient.mjs';
-import { forgeClient, listCli } from './forges';
-import { targetOf, type RegisteredTargets } from './forges/targets';
+import { cliDefaultBranch, forgeClient, listCli } from './forges';
+import { fromRemote, targetOf, type RegisteredTargets } from './forges/targets';
 import { latestHeadVerdict, matchPatterns, ticketOwns, verdictOf, type PrFact } from './course-pr';
 import { mappedMerges } from './outside-work';
 import type { OpenPrRef } from './forges/types';
@@ -270,6 +270,24 @@ interface MergedRead {
   open: PrListItem[] | null;
   merged: PrListItem[] | null;
   error: string | null;
+  defaultBranch?: () => Promise<string>;
+}
+
+export async function mappedHomePr(ask: PrOpenAsk, run: PrExec): Promise<{ branch: string; oid?: string } | null | undefined> {
+  let target = targetOf(ask);
+  if (!ask.forge_home) {
+    let remote: string;
+    try { remote = run('git', ['remote', 'get-url', 'origin'], ask.checkout); }
+    catch { return undefined; }
+    target = fromRemote(remote, true);
+  }
+  if (!target) return undefined; // Plain git: the course's branch patterns are the only mapping.
+  const prs = (await forgeClient(target, { run, checkout: ask.checkout }).listOpenPrs())
+    .filter((pr) => owns(ask, target.path, null, pr));
+  if (prs.length > 1) throw new LegError('error.blocked', 'cannot choose between several mapped open PRs in the home repository');
+  if (!prs.length) return null; // Forge answered: do not fall back to stale matching refs.
+  if (prs[0].sameRepository !== true) throw new LegError('error.blocked', `mapped PR #${prs[0].number} does not have its head in the home repository`);
+  return { branch: prs[0].headRefName, oid: prs[0].headRefOid };
 }
 
 /** Verify what the merge leg is about to claim (R-BTN-131: a stub whose leg claims a PR verifies
@@ -293,11 +311,14 @@ export async function verifyPrsMerged(ask: PrOpenAsk, run: PrExec): Promise<stri
       const target = targetOf(ask, repo ?? undefined);
       const eligible = (prs: PrListItem[]) => prs.filter((pr) => owns(ask, slug, repo, pr));
       if (target || ask.forge_home) {
-        const prs = eligible(target ? await forgeClient(target, { run, checkout: ask.checkout }).listPrs() : []);
-        found.push({ repo, open: prs.filter((p) => p.state === 'open'), merged: prs.filter((p) => p.state === 'merged'), error: null });
+        const client = target ? forgeClient(target, { run, checkout: ask.checkout }) : null;
+        const prs = eligible(client ? await client.listPrs() : []);
+        found.push({ repo, open: prs.filter((p) => p.state === 'open'), merged: prs.filter((p) => p.state === 'merged'),
+          error: null, defaultBranch: client?.defaultBranch });
       } else {
-        const list = (state: string) => eligible(listCli((args) => run('gh', args, ask.checkout), repo ?? undefined, state));
-        found.push({ repo, open: list('open'), merged: list('merged'), error: null });
+        const cli = (args: string[]) => run('gh', args, ask.checkout);
+        const list = (state: string) => eligible(listCli(cli, repo ?? undefined, state));
+        found.push({ repo, open: list('open'), merged: list('merged'), error: null, defaultBranch: async () => cliDefaultBranch(cli, repo ?? undefined) });
       }
     } catch (e) {
       if (e instanceof LegError) throw e;
@@ -313,11 +334,20 @@ export async function verifyPrsMerged(ask: PrOpenAsk, run: PrExec): Promise<stri
   if (open.length > 0) {
     throw new LegError('error.blocked', `the merge agent exited 0, but ${id}’s PR ${open.join(', ')} is still open — not merged; the leg reports merged only when every PR of the ticket is`);
   }
-  const merged = found.flatMap((f) => (f.merged ?? []).map((p) => `${f.repo ? f.repo : ''}#${String(p.number)}`));
-  if (merged.length === 0) {
+  const claimed = found.filter((f) => f.merged?.length);
+  if (claimed.length === 0) {
     throw new LegError('error.blocked', `the merge agent exited 0, but no merged PR on a branch matching ${patterns.join(' or ')} for ticket ${id} exists in ${found.map((f) => label(f.repo)).join(' or ')} — the leg reports merged only when the forge shows one`);
   }
-  return merged;
+  const facts = (await Promise.all(claimed.map(async (f) => {
+    const defaultBranch = await f.defaultBranch!();
+    return f.merged!.map((p) => ({ state: 'merged' as const, repository: f.repo ?? slug ?? undefined, base: p.baseRefName,
+      defaultBranch, mergeSha: p.mergeSha, label: `${f.repo ?? ''}#${p.number}` }));
+  }))).flat();
+  const { merged, complete } = mappedMerges(facts, ask.repositories ?? [], slug);
+  if (!complete || merged.length !== facts.length) {
+    throw new LegError('error.blocked', `the forge did not verify every mapped PR of ${id} merged into its repository's default branch`);
+  }
+  return merged.map((p) => p.label);
 }
 
 /** B-257: an implement agent's answer that the ticket is already delivered — the commits it

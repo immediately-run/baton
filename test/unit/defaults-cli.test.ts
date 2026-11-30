@@ -1475,7 +1475,8 @@ exit 0
       const message = g('show', '-s', '--format=%B', red.marker);
       expect(message).toContain('npm run test exited 1');
       expect(message).not.toContain('<the course');
-      expect(message.trim().split('\n').slice(-4)).toEqual(['Baton-Tests: red', `Baton-Tested: ${tested}`, `Baton-Tested-Base: ${main}`, 'Baton-Claim: n1']);
+      expect(message.trim().split('\n').slice(-5)).toEqual(['Baton-Tests: red', `Baton-Tested: ${tested}`, `Baton-Tested-Base: ${main}`,
+        `Baton-Tested-Tree: ${g('rev-parse', `${tested}^{tree}`)}`, 'Baton-Claim: n1']);
       // The close pushes it to the branch it tested; its sha is the leg's evidence.
       expect(stub.close(ctx('pr-open'), red)).toBe(red.marker);
       expect(execFileSync('git', ['-C', origin, 'rev-parse', 'refs/heads/claude/A-1-gate'], { encoding: 'utf8' }).trim()).toBe(red.marker);
@@ -1524,7 +1525,7 @@ exit 0
       // The gate runs only at its two stations, and only on a branch it can reach.
       await expect(stub.run(ctx('reviewed'))).rejects.toThrow('the run-tests gate runs at pr-open or fixed, not "reviewed"');
       await expect(stub.run({ ticket: { id: 'A-1' }, checkout: root, snapshot: { sha: main } })).rejects.toThrow('the run-tests gate runs at pr-open or fixed, not null');
-      await expect(stub.run({ ...ctx('pr-open'), ticket: { id: 'A-2' } })).rejects.toThrow('no branch matching claude/A-2-* in the home repository');
+      await expect(stub.run({ ...ctx('pr-open'), ticket: { id: 'A-2' } })).rejects.toThrow('no mapped PR branch in the home repository for A-2');
       // B-255 (S-BTN-230): no PR branch at home and a ticket whose repos: names another
       // repository — its PRs are there, gated by their own CI: nothing runs, no marker, the claim
       // suspends at its station with the round queued, and the close pushes nothing.
@@ -1571,7 +1572,7 @@ exit 0
       const ctx = (station: string, snapshot: { sha: string }) => ({ ticket: { id: 'A-1' }, checkout: root, snapshot, claim: { station, nonce: 'n1' } });
       const head = g('rev-parse', 'HEAD');
       // From the gate's red, at fixed or pr-open: the agent exited 0 and pushed nothing — no fix.
-      await expect(stub.run(ctx('fixed', quiet))).rejects.toThrow(`the fix leg pushed nothing: claude/A-1-fix at ${head.slice(0, 10)} is the head the run-tests gate tested red, unchanged — no fix, no position (B-231)`);
+      await expect(stub.run(ctx('fixed', quiet))).rejects.toThrow(`the fix leg pushed nothing: claude/A-1-fix at ${head.slice(0, 10)} has no fix beyond preparation`);
       await expect(stub.run(ctx('pr-open', quiet))).rejects.toThrow('the fix leg pushed nothing');
       // From a review's changes, a fix may answer the findings without a push: unchanged (B-110).
       expect(await stub.run(ctx('reviewed', quiet))).toEqual({ reached: 'fixed', next: 'run-tests' });

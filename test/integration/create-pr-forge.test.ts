@@ -21,7 +21,7 @@ const fixture = join(import.meta.dirname, '../fixtures/create-pr-forge');
 const ticket = 'home:T-1';
 const file = 'tickets/T-1.md';
 const branch = 'claude/T-1-fixture';
-const refused = 'released:cannot-finish:transient';
+const refused = 'released:cannot-finish:blocked';
 let dir: string, home: string, mirror: string, remote: string, syncKey: string, time: number;
 let forge: Awaited<ReturnType<typeof createPrForge>> | undefined;
 let board: { attestations?: unknown[]; closed?: unknown[] };
@@ -49,19 +49,21 @@ function pushFiles(ref: string, files: Record<string, string>) {
 }
 
 // Use the shipped standard stub in a child so fake gh can talk to the forge in this process.
-async function gate() {
-  const ctx = { checkout: home, leg: 'run-tests', ticket: { id: ticket, path: file }, claim: { station: 'pr-open' },
+async function stub(leg: 'run-tests' | 'fix', station = 'pr-open', forgeAtHome = false) {
+  const ctx = { checkout: home, leg, ticket: { id: ticket, path: file }, claim: { station, nonce: 'fixture-claim' },
     snapshot: { sha: gitText(home, 'rev-parse', 'HEAD') }, default_branch: 'main',
-    forge_home: { forge: 'git', path: 'acme/home', webBase: null },
+    forge_home: forgeAtHome ? { forge: 'github', path: CODE_REPO, webBase: `https://github.com/${CODE_REPO}` }
+      : { forge: 'git', path: 'acme/home', webBase: null },
     forge_repositories: [{ path: CODE_REPO, forge: 'github', web_base: `https://github.com/${CODE_REPO}` }] };
   const { stdout } = await promisify(execFile)(process.execPath, ['--input-type=module', '-e', `
-    import { run, close } from './${coursePath}/legs/run-tests.mjs';
+    import { run, close } from './${coursePath}/legs/${leg}.mjs';
     const ctx = ${JSON.stringify(ctx)};
     const result = await run(ctx);
     console.log(JSON.stringify({ ...result, evidence: await close(ctx, result) }));
   `], { cwd: home });
   return JSON.parse(stdout);
 }
+const gate = () => stub('run-tests');
 
 beforeEach(async () => {
   time = Date.now();
@@ -259,10 +261,42 @@ describe('shipped create-pr against a fake forge', () => {
     expect(gitText(home, 'status', '--porcelain', '--untracked-files=no')).toBe('');
   });
 
+  it('tests and prepares the explicitly mapped PR, never the stale patterned ref', async () => {
+    const stale = pushFiles(branch, { 'package.json': '{"scripts":{"test":"exit 0"}}' });
+    const real = 'real-pr';
+    gitText(remote, 'branch', real, branch);
+    forge!.pr.head.ref = real;
+    forge!.pr.head.sha = pushFiles(real, { 'package.json': '{"scripts":{"test":"exit 1"}}' });
+    writeFileSync(join(home, file), `---\nid: T-1\nprs: [${PR_URL}]\n---\n`);
+    const base = pushFiles('main', { 'base.txt': 'New on main\n' });
+    const result = await stub('run-tests', 'pr-open', true);
+    expect(result).toMatchObject({ branch: real, tested: forge!.pr.head.sha, tests: 'red', next: 'fix' });
+    forge!.pr.head.sha = result.marker;
+    vi.stubEnv('TEST_FIX_BRANCH', real);
+    vi.stubEnv('TEST_FIX_BASE', base);
+    expect(await stub('fix', 'pr-open', true)).toMatchObject({ reached: 'fixed' });
+    expect(gitText(remote, 'rev-parse', `${real}~1^2`)).toBe(base);
+    expect(gitText(remote, 'rev-parse', branch)).toBe(stale);
+  });
+
+  it.each([false, true])('credits preparation only if the tested candidate changed (changed: %s)', async (changed) => {
+    pushFiles(branch, { 'package.json': '{"scripts":{"test":"exit 1"}}' });
+    pushFiles('main', { 'base.txt': 'Tested on main\n' });
+    const red = await gate();
+    expect(red).toMatchObject({ tests: 'red', next: 'fix' });
+    if (changed) pushFiles('main', { 'base.txt': 'Changed since the test\n' });
+    vi.stubEnv('TEST_FIX_NOOP', '1');
+    const fix = stub('fix');
+    if (changed) expect(await fix).toMatchObject({ reached: 'fixed' });
+    else await expect(fix).rejects.toThrow('the fix leg pushed nothing');
+    expect(gitText(remote, 'rev-parse', `${branch}^`)).toBe(red.marker);
+  });
+
   it('ends run-tests and fix at merged when the forge confirms the merge', async () => {
     await review('changes');
     forge!.pr.state = 'closed';
     forge!.pr.merged_at = new Date(time).toISOString();
+    forge!.pr.merge_commit_sha = forge!.pr.head.sha;
     const head = gitText(remote, 'rev-parse', branch);
     expect(await gate()).toMatchObject({ end: 'done', reached: 'merged', evidence: null, detail: expect.stringContaining(`${CODE_REPO}#7`) });
     const { outcome, log } = await run('fix');
@@ -303,8 +337,6 @@ describe('shipped create-pr against a fake forge', () => {
     expect(await rows(`SELECT actor FROM events WHERE kind = 'confirmed' AND claim_id = ?`, claim.id)).toEqual([{ actor: 'sync' }]);
   });
 
-  // The shipped verifier reads `state` but not the base ref. Keep the desired assertion
-  // executable without changing the production leg in this test-only ticket.
   describe('when GitHub merged into staging, not main', () => {
     let result: Awaited<ReturnType<typeof run>>;
     beforeEach(async () => {
@@ -316,8 +348,11 @@ describe('shipped create-pr against a fake forge', () => {
       expect(gitText(remote, 'rev-parse', 'staging')).toBe(forge!.pr.head.sha);
       expect(gitText(remote, 'branch', '--contains', forge!.pr.head.sha)).not.toContain('main');
     });
-    it.fails('does not report merged', () => {
+    it('does not report merged', async () => {
       expect(result.outcome, result.log.join('\n')).toMatchObject({ end_reason: refused });
+      pushFiles(branch, { 'package.json': '{"scripts":{"test":"exit 0"}}' });
+      expect(await gate()).toMatchObject({ reached: 'pr-open', tests: 'green' });
+      expect(await stub('fix', 'reviewed')).toMatchObject({ reached: 'fixed' });
     });
   });
 });
