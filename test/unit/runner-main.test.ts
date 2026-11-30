@@ -1187,10 +1187,10 @@ export async function handoff() {
     }
   }, 60_000);
 
-  it('a crashed leg\'s own error text, the close\'s and the handoff\'s failures, and every other call\'s drain leave masked', async () => {
+  it('S-BTN-119: failures and the verbose wrapper drain leave masked, even with CRLF framing', async () => {
     const saved = ENV_NAMES.map((n) => [n, process.env[n]] as const);
     process.env.BATON170_TEST_API_KEY = KEY;
-    process.env.BATON170_TEST_VENDOR = VENDOR;
+    process.env.BATON170_TEST_VENDOR = `${VENDOR}\r`;
     const lines: string[] = [];
     const state: Record<string, unknown> = { runner_id: 1, claim: null };
     const { r, home } = maskRunner(lines, state);
@@ -1213,14 +1213,15 @@ export async function handoff() { return 'https://example.test/handoff'; }
       // The handoff's drain, under --verbose, for a call whose stderr is not the leg's sink.
       const handoff = (r as unknown as { callHandoff(script: string, ctx: Record<string, unknown>): Promise<string | null> });
       const noisy = join(home, 'noisy.mjs');
-      writeFileSync(noisy, `export async function handoff() { process.stderr.write('handoff drain: ' + process.env.BATON170_TEST_VENDOR + '\\n'); return 'https://example.test/noisy'; }
+      writeFileSync(noisy, `export async function handoff() { process.stderr.write('normal diagnostic\\r\\nhandoff drain: ' + process.env.BATON170_TEST_VENDOR + '\\n'); return 'https://example.test/noisy'; }
 `);
       expect(await handoff.callHandoff(noisy, { leg: 'implement' })).toBe('https://example.test/noisy');
       const said = lines.join('\n');
       expect(said).not.toContain(KEY);
       expect(said).not.toContain(VENDOR);
       expect(said.match(/the leg's close failed/g)?.length).toBe(3);
-      expect(said).toContain('handoff drain: ***');
+      expect(lines.some((l) => l.endsWith('baton: handoff: normal diagnostic'))).toBe(true);
+      expect(lines.some((l) => l.endsWith('baton: handoff: handoff drain: ***'))).toBe(true);
     } finally {
       for (const [n, v] of saved) {
         if (v === undefined) delete process.env[n];

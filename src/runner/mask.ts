@@ -111,6 +111,13 @@ export function maskLegOutput(text: string, secrets: readonly string[]): string 
   return maskLiterals(maskKeys(text), secrets).replace(new RegExp(BEARER_TOKEN.source, 'g'), '***');
 }
 
+/** Mask a drained stderr line with its framing CR restored: that CR may also be literal data. */
+export function maskStderrLine(line: string, frame: '\n' | '\r\n' | undefined, secrets: readonly string[]): string {
+  if (frame !== '\r\n') return maskLegOutput(line, secrets);
+  const masked = maskLegOutput(`${line}\r`, secrets);
+  return masked.endsWith('\r') ? masked.slice(0, -1) : masked;
+}
+
 /** The end `detail` a failed leg's claim carries (§9.4, B-256): the last line of the leg's error —
  *  for an agent stub, the agent's own last line of output — masked as the log line is, then made
  *  §10.4 free text (no control characters, none of `< > { }`) of at most 200 characters, its
