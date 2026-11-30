@@ -408,7 +408,8 @@ function git(root, args, options = {}) {
 }
 var gitText = (root, ...args) => git(root, args).trim();
 function gitBuffer(root, args, options = {}) {
-  return gitSync(root, args, options, { stdio: ["ignore", "pipe", "pipe"] });
+  const { input } = options;
+  return gitSync(root, args, options, { stdio: [input == null ? "ignore" : "pipe", "pipe", "pipe"], input });
 }
 
 // src/defaults/read-only-workspace.ts
