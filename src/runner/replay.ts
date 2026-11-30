@@ -547,10 +547,10 @@ async function runOnce(executor: Executor, env: Record<string, string>, o: {
       onStderr: (line, frame) => o.say(maskStderrLine(line, frame, o.secrets)),
     }).result;
     const out = wrapperOutcome(exit.stdout);
-    // Trim only after masking: trailing whitespace can be part of a secret.
+    // Trim only after masking raw stderr, then mask again if generated text completes a match.
     const last = out == null ? maskLegOutput(exit.stderr, o.secrets).trim().split('\n').at(-1) : undefined;
     const outcome = out == null
-      ? { ok: false, error: `the leg wrote no result (exit ${exit.status ?? '?'}${last ? `: ${last}` : ''})` }
+      ? { ok: false, error: maskLegOutput(`the leg wrote no result (exit ${exit.status ?? '?'}${last ? `: ${last}` : ''})`, o.secrets) }
       : out.ok
         ? { ok: true, result: out.result }
         : { ok: false, error: maskLegOutput(out.error ?? 'the leg script failed', o.secrets) };

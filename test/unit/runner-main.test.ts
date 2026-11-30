@@ -1188,9 +1188,14 @@ export async function handoff() {
   }, 60_000);
 
   it('S-BTN-119: failures and the verbose wrapper drain leave masked, even with CRLF framing', async () => {
-    const saved = ENV_NAMES.map((n) => [n, process.env[n]] as const);
+    const names = [...ENV_NAMES, 'BATON170_TEST_LF_TOKEN', 'BATON170_TEST_CRLF_TOKEN'];
+    const saved = names.map((n) => [n, process.env[n]] as const);
+    const lf = 'wrapper-lf-example';
+    const crlf = 'wrapper-crlf-example';
     process.env.BATON170_TEST_API_KEY = KEY;
     process.env.BATON170_TEST_VENDOR = `${VENDOR}\r`;
+    process.env.BATON170_TEST_LF_TOKEN = `${lf}\n`;
+    process.env.BATON170_TEST_CRLF_TOKEN = `${crlf}\r\n`;
     const lines: string[] = [];
     const state: Record<string, unknown> = { runner_id: 1, claim: null };
     const { r, home } = maskRunner(lines, state);
@@ -1213,15 +1218,23 @@ export async function handoff() { return 'https://example.test/handoff'; }
       // The handoff's drain, under --verbose, for a call whose stderr is not the leg's sink.
       const handoff = (r as unknown as { callHandoff(script: string, ctx: Record<string, unknown>): Promise<string | null> });
       const noisy = join(home, 'noisy.mjs');
-      writeFileSync(noisy, `export async function handoff() { process.stderr.write('normal diagnostic\\r\\nhandoff drain: ' + process.env.BATON170_TEST_VENDOR + '\\n'); return 'https://example.test/noisy'; }
+      writeFileSync(noisy, `export async function handoff() {
+  process.stderr.write('normal diagnostic\\r\\nhandoff drain: ' + process.env.BATON170_TEST_VENDOR + '\\n' +
+    'LF drain: ' + process.env.BATON170_TEST_LF_TOKEN + 'CRLF drain: ' + process.env.BATON170_TEST_CRLF_TOKEN);
+  return 'https://example.test/noisy';
+}
 `);
       expect(await handoff.callHandoff(noisy, { leg: 'implement' })).toBe('https://example.test/noisy');
       const said = lines.join('\n');
       expect(said).not.toContain(KEY);
       expect(said).not.toContain(VENDOR);
+      expect(said).not.toContain(lf);
+      expect(said).not.toContain(crlf);
       expect(said.match(/the leg's close failed/g)?.length).toBe(3);
       expect(lines.some((l) => l.endsWith('baton: handoff: normal diagnostic'))).toBe(true);
       expect(lines.some((l) => l.endsWith('baton: handoff: handoff drain: ***'))).toBe(true);
+      expect(lines.some((l) => l.endsWith('baton: handoff: LF drain: ***'))).toBe(true);
+      expect(lines.some((l) => l.endsWith('baton: handoff: CRLF drain: ***'))).toBe(true);
     } finally {
       for (const [n, v] of saved) {
         if (v === undefined) delete process.env[n];

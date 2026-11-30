@@ -111,11 +111,11 @@ export function maskLegOutput(text: string, secrets: readonly string[]): string 
   return maskLiterals(maskKeys(text), secrets).replace(new RegExp(BEARER_TOKEN.source, 'g'), '***');
 }
 
-/** Mask a drained stderr line with its framing CR restored: that CR may also be literal data. */
+/** Match against the whole stderr frame, then remove only the framing that survived masking. */
 export function maskStderrLine(line: string, frame: '\n' | '\r\n' | undefined, secrets: readonly string[]): string {
-  if (frame !== '\r\n') return maskLegOutput(line, secrets);
-  const masked = maskLegOutput(`${line}\r`, secrets);
-  return masked.endsWith('\r') ? masked.slice(0, -1) : masked;
+  const masked = maskLegOutput(line + (frame ?? ''), secrets);
+  if (frame === undefined || !masked.endsWith('\n')) return masked;
+  return frame === '\r\n' && masked.endsWith('\r\n') ? masked.slice(0, -2) : masked.slice(0, -1);
 }
 
 /** The end `detail` a failed leg's claim carries (§9.4, B-256): the last line of the leg's error —
