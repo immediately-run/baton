@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { call as hostCall } from '#host';
 import { initMain, parseSyncArgs, syncMain } from '../../src/defaults/cli';
-import { keyCall, ORIGIN, rows, setAdminKeys, setClock } from '../helpers';
+import { keyCall, ORIGIN, rows, seedRecordedReview, setAdminKeys, setClock } from '../helpers';
 import { makeKey, type TestKey } from '../lib/sshKeys';
 import { githubFake } from '../githubFake';
 
@@ -41,7 +41,7 @@ const detail = (comments: unknown[] = []) => ({
   [`/repos/acme/monorepo/issues/7/comments`]: comments,
 });
 /** A verdict line by `login` — a drive-by contributor as far as the association says. */
-const verdict = (login: string) => ({ user: { login }, author_association: 'CONTRIBUTOR', body: '<!-- baton:verdict approve -->\nbaton: home:LIN-1 review', created_at: '2026-11-12T12:30:00Z' });
+const verdict = (login: string) => ({ user: { login }, author_association: 'CONTRIBUTOR', body: '<!-- baton:verdict approve -->\nbaton: home:LIN-1 review', created_at: '2026-11-12T12:30:00Z', html_url: 'https://github.com/acme/monorepo/pull/7#issuecomment-1' });
 /** The collaborator permission the fake forge reports for `login`, with the id it carries. */
 const permission = (login: string, p: string, id: number) => ({ [`/repos/acme/monorepo/collaborators/${login}/permission`]: { permission: p, user: { id } } });
 
@@ -103,9 +103,12 @@ afterEach(() => {
 
 describe('S-BTN-217 pushers across hosts', () => {
   it('a verdict by an author who can neither push nor is listed is not read; a listed pusher\'s is', async () => {
+    expect(await sync()).toBe(0);
+    const comment = verdict('dan');
+    await seedRecordedReview('home:LIN-1', comment.html_url, Date.parse(comment.created_at));
     // dan can read but not push, and no listed pusher holds dan's id: the verdict does not
     // count, and the change is not reviewed.
-    github = { ...github, ...detail([verdict('dan')]), ...permission('dan', 'read', 999) };
+    github = { ...github, ...detail([comment]), ...permission('dan', 'read', 999) };
     expect(await sync()).toBe(0);
     expect(await stationOf()).toMatchObject({ station: 'pr-open' });
     // pat's permission is read too, but the owners listed pat's immutable id for this host:
@@ -122,7 +125,9 @@ describe('S-BTN-217 pushers across hosts', () => {
     expect((await keyCall(owner, '/v1/owner/home/settings', {
       pushers: [{ host: 'github.com', id: '78' }],
     }, 'PUT')).status).toBe(200);
-    const driveBy = { user: { login: 'quinn' }, author_association: 'NONE', body: '<!-- baton:verdict approve -->\nbaton: home:LIN-1 review', created_at: '2026-11-12T12:30:00Z' };
+    expect(await sync()).toBe(0);
+    const driveBy = { ...verdict('quinn'), author_association: 'NONE' };
+    await seedRecordedReview('home:LIN-1', driveBy.html_url, Date.parse(driveBy.created_at));
     // The user read answers an id that is not listed: neither way makes quinn a pusher, and
     // the NONE association keeps the collaborator read from being asked at all.
     github = { ...github, ...detail([driveBy]), '/users/quinn': { id: 999 } };

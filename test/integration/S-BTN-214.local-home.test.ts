@@ -21,7 +21,7 @@ import { RECOMMENDED_CLIENT } from '../../src/core/http';
 import { initMain, parseSyncArgs, syncMain } from '../../src/defaults/cli';
 import { serve } from '../../src/local/server';
 import { githubFake } from '../githubFake';
-import { INFERS, claimItem, endClaim, keyCall, makeApiKey, ORIGIN, register, rows, seedClaim, seedClaimLeg, setAdminKeys, setClock } from '../helpers';
+import { INFERS, claimItem, endClaim, keyCall, makeApiKey, ORIGIN, register, rows, seedRecordedReview, setAdminKeys, setClock } from '../helpers';
 import { current } from '../hosts/local';
 import { makeKey } from '../lib/sshKeys';
 
@@ -176,12 +176,7 @@ describe('S-BTN-214 a plain-git home on a GitHub code repository', () => {
 
     // The review Baton recorded has a verdict by someone who can push (R-BTN-139).
     const comment = verdict('baton');
-    const at = Date.parse(comment.created_at);
-    const runner = await register('vm-a');
-    const claimId = await seedClaim({ ticket_id: 'home:LIN-1', runner_id: runner.id, request_id: 'review', nonce: 'review', snapshot_sha: '',
-      claimed_at: at - 1, status: 'released', ended_at: at, end_reason: 'released:requested' });
-    await seedClaimLeg({ claim_id: claimId, seq: 1, leg: 'review', from_station: 'pr-open', to_station: 'reviewed', started_at: at - 1,
-      started_observation: 0, finished_at: at, evidence: comment.html_url });
+    await seedRecordedReview('home:LIN-1', comment.html_url, Date.parse(comment.created_at));
     github = { ...github, ...detail([comment]), ...permission('baton', 'write', 99) };
     expect(await sync()).toBe(0);
     expect(await stationOf('LIN-1')).toMatchObject({ station: 'reviewed', next_leg: 'merge' });
