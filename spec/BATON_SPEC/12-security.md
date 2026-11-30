@@ -630,9 +630,11 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
   environment holds the credential. What a trusted runner claims, runs and re-checks before it acts
   is [proposed](../proposals/security.md) (B-140).
   - **Gate-backed Git writes.** The runner's host environment or startup flags may provide a push
-    URL per registered repository, including local endpoints. The CLI never takes this URL from
-    repository content, a ticket or a leg. With a URL configured, the trusted runner holds no forge
-    credential and sends none to the gate. Reads may use a separate URL.
+    URL per registered repository, including local endpoints. The CLI consults the setting only
+    when performing a trusted leg routed to the runner by rule `trusted`. Ordinary legs and
+    other runner operations do not use it. The CLI never takes this URL from repository content,
+    a ticket or a leg. With a URL configured, the trusted runner holds no forge credential and
+    sends none to the gate. Reads may use a separate URL.
   - All trusted Git writes to that repository use the configured URL: the merge, a proposal branch
     and its merge, a foreign-commit reset, a branch deletion, and a done ticket's archive change.
     The CLI performs the same checks before pushing and uses the same ref updates, including the

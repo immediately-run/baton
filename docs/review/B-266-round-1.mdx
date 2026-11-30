@@ -1,0 +1,26 @@
+---
+title: B-266 review round 1
+description: Findings and dispositions for the gate-backed trusted Git writes specification.
+---
+
+# B-266 review round 1
+
+Reviewed head: `93a12e4870a355f05311407617aafe7d6256a772`.
+[Forge review](https://github.com/immediately-run/baton/pull/504#pullrequestreview-6115286399).
+Verdict: changes requested.
+
+- [Blocking: ticket closure](https://github.com/immediately-run/baton/pull/504#discussion_r4741548657).
+  The course closes the ticket on merge, but this draft PR has no CLI changes or executable
+  gate test. Owner handoff: keep the PR out of the automated merge path and preserve B-266 as
+  the implementation ticket, with B-140 as a prerequisite. The fix leg cannot change Baton's
+  recorded course position.
+- [Blocking: amendment history](https://github.com/immediately-run/baton/pull/504#discussion_r4741548669).
+  The re-read guard ignores the separate history page. The owner handoff includes an entry in
+  the parser's format; it must go into the canonical history before landing. The fix leg does
+  not edit that shared changelog.
+- [Should fix: scenario coverage](https://github.com/immediately-run/baton/pull/504#discussion_r4741548679).
+  The gate-backed variant of S-BTN-183 now lives next to the proposed merge rule. It specifies
+  success without a forge credential, a moved base, and a refusal by the gate.
+- [Should fix: capability routing](https://github.com/immediately-run/baton/pull/504#discussion_r4741548698).
+  R-BTN-182 now explicitly excludes ordinary legs and other runner operations from using the
+  host-configured URL.

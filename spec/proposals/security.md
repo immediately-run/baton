@@ -280,6 +280,19 @@ R-BTN-183 (proposed) — what the merge runner merges. At the PR's exact head `H
 - **Source pins** (R-BTN-134) are accepted only at a commit on the source's first-parent history or
   a release tag.
 
+### S-BTN-183 variant: gate-backed push
+
+Use separate bare repositories for reads and for the gate endpoint. Seed both at the checked
+base and configure the gate URL only on the host. The trusted runner has no forge credential.
+Run the trusted merge at the attested head `H`: it updates only the gate's default branch with
+the result computed from `H` and the checked base. The read repository is unchanged.
+
+Repeat with the gate's default branch moved after the runner checks the base, and separately
+with the gate's receive hook refusing the push. In both cases the leg fails with the remote
+diagnostic. Neither push changes a ref; the runner does not retry with a different ref update or
+fall back to the read repository. An ordinary leg does not use the gate URL even on a host where
+it is configured (R-BTN-182).
+
 ## 9. Protected paths (R-BTN-184, proposed)
 
 R-BTN-184 (proposed) — protected paths. The policy's `paths.protected` (R-BTN-188), with a floor no
