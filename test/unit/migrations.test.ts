@@ -126,7 +126,7 @@ it('S-BTN-72: outside needs upgrades main with migrations 147, 148 and 155 alrea
   await runInDurableObject(stub, (o: Baton, state: DurableObjectState) => {
     const sql = state.storage.sql;
     sql.exec('PRAGMA foreign_keys = ON');
-    const ledger = () => sql.exec('SELECT id, applied_at FROM _baton_migrations WHERE id >= 147 ORDER BY id').toArray();
+    const ledger = () => sql.exec('SELECT id, applied_at FROM _baton_migrations WHERE id BETWEEN 147 AND 156 ORDER BY id').toArray();
     expect(ledger()).toEqual(baseLedger);
     seedSoakPosition(sql);
     o.core.migrate();

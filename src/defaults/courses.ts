@@ -186,8 +186,9 @@ const ADJUDICATE: AgentLeg = { ask: { name: 'adjudication', values: ['merge', 'o
 
 const CREATE_PR: BuiltIn = {
   id: 'create-pr',
-  // 5: B-311's reconcile leg (min_runner_version 3).
-  version: 5,
+  // 6: B-429's inference needs. A runner without `executor.provides` is refused rule 4 by them, so
+  // min_runner_version stays 3 (B-311's reconcile leg).
+  version: 6,
   summary: 'implement a ticket in a PR, gate every review round behind its tests, review it in up to three blind rounds, fix, hand the third round\'s blockers to the owner, merge',
   course: CREATE_PR_COURSE,
   reads: 'prs',
