@@ -322,7 +322,10 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
       `reads_only` are booleans from the loaded course's leg declaration (R-BTN-182, R-BTN-183),
       and `check` is the claim answer's boolean for whether the owners' `checks` map names
       that course (R-BTN-114). A session without a claim carries only the home's forge path
-      in `scope` (an empty list if the home has no forge path). No field is derived from the
+      in `scope` (an empty list if the home has no forge path). For offline orders, the runner
+      keeps the last heartbeat's registered home identity, including an explicit plain-git home,
+      across sessions on the same checkout and uses it only for the same Baton instance and
+      repository. No field is derived from the
       checkout's ticket file. These additions are optional in API 1: older runners may omit them.
       `builtin` and `home` ignore them; a `pinned` executor may read them but supplies none of
       them back to the runner. The claim id, runner secret and Baton credentials are not brief fields;

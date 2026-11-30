@@ -31,7 +31,7 @@ export function declarationFrom(held: string[]): string[] {
 }
 
 type SidecarOptions = Pick<RunnerOptions, 'api' | 'apiFor' | 'stateFile' | 'hostname' | 'session' |
-  'harness' | 'activityPaths' | 'capabilities' | 'capabilityChecks' | 'profile' | 'testHarness' | 'courses' | 'readCourses' | 'repository' | 'legNeeds'> & {
+  'harness' | 'activityPaths' | 'capabilities' | 'capabilityChecks' | 'profile' | 'testHarness' | 'courses' | 'readCourses' | 'repository' | 'legNeeds' | 'queue'> & {
   /** R-BTN-107 (B-429): what the runner's executor provides for the courses it serves. */
   provides?: (courses: RunnerOptions['courses']) => string[];
   beatEvery: number;
@@ -126,6 +126,7 @@ export class Sidecar {
     private readonly drain: (why: string) => void,
   ) {
     this.sentCourses = o.courses;
+    this.homePath = o.queue?.registeredHome(o.api.origin, o.repository);
     // B-86: a restart keeps the declaration the last process settled — a granted runner does not
     // ask again, and `runOnce` has no stale `[]` to force a beat for. `--capabilities` still
     // narrows what was read: a flag is the operator's word, the state file's a past answer.
@@ -303,6 +304,11 @@ export class Sidecar {
       runner_id: answer.runner_id, incarnation: answer.incarnation, last_ok: sentAt,
       lease_timeout_s: answer.lease_timeout_s ?? s.lease_timeout_s,
     });
+    try {
+      this.o.queue?.setRegisteredHome(this.o.api.origin, this.o.repository, this.homePath);
+    } catch (e) {
+      this.o.log(`baton: could not cache the registered home identity (${msg(e)})`);
+    }
     // R-BTN-19: the fences this beat carried cleared with it.
     this.fences = this.fences.filter((id) => !fences.includes(id));
     await this.applyClaimViews(answer, live, epoch, claimingAtStart);

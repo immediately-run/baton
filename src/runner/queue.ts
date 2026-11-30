@@ -6,6 +6,7 @@
 //     a claim only while Baton is unreachable;
 //   - `control_required`: whether the last claim answer said the repository requires
 //     owner-signed control (B-127) — an offline order runs only where it said not;
+//   - `registered_home`: the last heartbeat's home identity, bound to its Baton and repository;
 //   - `worked`: legs run under an order while Baton was unreachable, whose results wait to be
 //     reported through an ordinary claim when Baton answers again.
 // A leg never reaches this file: it lives on the runner's host, outside every leg session.
@@ -44,6 +45,7 @@ export interface QueueData {
   orders: LocalOrder[];
   control_required: boolean | null;
   worked: WorkedLeg[];
+  registered_home?: { origin: string; repository: string; path: string | null };
 }
 
 const empty = (): QueueData => ({ orders: [], control_required: null, worked: [] });
@@ -70,10 +72,13 @@ export class LocalQueue {
     if (!existsSync(this.path)) return empty();
     try {
       const raw = JSON.parse(readFileSync(this.path, 'utf8')) as Partial<QueueData>;
+      const home = raw.registered_home;
       return {
         orders: Array.isArray(raw.orders) ? raw.orders : [],
         control_required: typeof raw.control_required === 'boolean' ? raw.control_required : null,
         worked: Array.isArray(raw.worked) ? raw.worked : [],
+        ...(home && typeof home.origin === 'string' && typeof home.repository === 'string'
+          && (typeof home.path === 'string' || home.path === null) ? { registered_home: home } : {}),
       };
     } catch {
       return empty();
@@ -120,6 +125,19 @@ export class LocalQueue {
   setControlRequired(required: boolean): void {
     if (this.read().control_required === required) return;
     this.update((q) => { q.control_required = required; });
+  }
+
+  registeredHome(origin: string, repository: string): string | null | undefined {
+    const home = this.read().registered_home;
+    return home?.origin === origin && home.repository === repository ? home.path : undefined;
+  }
+
+  setRegisteredHome(origin: string, repository: string, path: string | null | undefined): void {
+    if (this.registeredHome(origin, repository) === path) return;
+    this.update((q) => {
+      if (path !== undefined) q.registered_home = { origin, repository, path };
+      else if (q.registered_home?.origin === origin && q.registered_home.repository === repository) delete q.registered_home;
+    });
   }
 
   /** An order run offline: the order goes, its result waits for Baton. */

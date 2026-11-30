@@ -16,7 +16,8 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { Runner } from '../../src/runner/runner';
+import { Runner, type RunnerOptions } from '../../src/runner/runner';
+import { builtinExecutor, bundleDigest, loadExecutor } from '../../src/runner/executor';
 import { LocalQueue, queueMain, queuePath } from '../../src/runner/queue';
 import { checkAdvance, checkEnd } from '../../src/core/validate';
 import { call as hostCall } from '#host';
@@ -91,7 +92,7 @@ let down = false;
 const lines: string[] = [];
 const runners: Runner[] = [];
 
-function makeRunner(bounds?: { legs: string[] }): Runner {
+function makeRunner(bounds?: { legs: string[] }, options?: Partial<RunnerOptions>): Runner {
   const api = runnerApi({ url: 'https://baton.test', transport: (req) => down
       ? Promise.resolve(new Response(JSON.stringify({ code: 'internal', message: 'internal error' }), { status: 500, headers: { 'Content-Type': 'application/json' } }))
       : hostCall(req) });
@@ -99,7 +100,7 @@ function makeRunner(bounds?: { legs: string[] }): Runner {
     api, home: home.dir, session: `runner-242-${++n}`, courses: [{ course: 'relay', version: 3 }],
     stateFile: join(scratch, `state-${n}.json`), beatEvery: 40,
     // The runner's own wall clock: its idle wait counts beats on it.
-    now: () => Date.now(), log: (l) => lines.push(l), queue, bounds,
+    now: () => Date.now(), log: (l) => lines.push(l), queue, bounds, ...options,
   });
   runners.push(runner);
   return runner;
@@ -129,6 +130,56 @@ afterEach(async () => {
 });
 
 describe('S-BTN-242 a runner\'s local queue', () => {
+  it.each([
+    { path: 'group/sub/home', url: 'https://baton.test', repository: 'docs', scope: ['group/sub/home'] },
+    { path: null, url: 'https://baton.test', repository: 'docs', scope: [] },
+    { path: 'group/sub/home', url: 'https://other-baton.test', repository: 'docs', scope: [] },
+    { path: 'group/sub/home', url: 'https://baton.test', repository: 'other', scope: [] },
+  ])('scopes a fresh pinned offline session to $scope (registered $path, $url, $repository)', async ({ path, url, repository, scope }) => {
+    legs();
+    execFileSync('git', ['-C', home.dir, 'remote', 'add', 'origin', path === null
+      ? 'https://github.com/group/home.git' : 'ssh://git@gitlab.test/group/sub/home.git']);
+    await home.post({ 'T-1': placed('filed', [], [['build', 'ready']]) });
+    const online = makeRunner(undefined, { api: runnerApi({ url: 'https://baton.test', transport: async (req) => {
+      const res = await hostCall(req);
+      // Serve the same registration shape as S-BTN-210 while retaining this fixture's board.
+      return res.ok && new URL(req.url).pathname.endsWith('/heartbeat')
+        ? Response.json({ ...await res.json() as object, home_paths: { docs: path } }) : res;
+    } }) });
+    await online.tick();
+    online.stop();
+    queue.setControlRequired(false);
+
+    const bundle = join(scratch, 'bundle');
+    const log = join(scratch, 'briefs.jsonl');
+    mkdirSync(bundle);
+    writeFileSync(join(bundle, 'executor.mjs'), `import { appendFileSync } from 'node:fs';
+export function createExecutor() {
+  return { api: 1, async start({ brief }) {
+    if (brief.kind === 'leg') appendFileSync(${JSON.stringify(log)}, JSON.stringify(brief.scope) + '\\n');
+    return { session_id: brief.session_id };
+  }, exec() {}, async stop() {}, async end() {} };
+}`);
+    const pinned = await loadExecutor(`pinned:${bundle}@sha256:${bundleDigest(bundle)}`, { log: () => {}, wrapper: '', node: process.execPath });
+    const inner = builtinExecutor();
+    const freshQueue = new LocalQueue(queue.path);
+    freshQueue.add(`${repository}:T-1`, 'build', 'tester@host', T0);
+    const runner = makeRunner(undefined, {
+      repository, queue: freshQueue,
+      api: runnerApi({ url, transport: () => Promise.reject(new Error('Baton is unreachable')) }),
+      executor: { ...inner, source: pinned.source, digest: pinned.digest,
+        async start(o) { await pinned.start(o); return inner.start(o); } },
+    });
+    const working = runner.work();
+    try {
+      await until(() => freshQueue.read().worked.length === 1);
+    } finally {
+      runner.stop();
+      await working;
+    }
+    expect(readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line))).toEqual([scope]);
+  });
+
   it.each([false, true])('runs an offline order once and reports it on recovery (leg filter: %s)', async (filtered) => {
     legs();
     await home.post({ 'T-1': placed('filed', [], [['build', 'ready']]) });
