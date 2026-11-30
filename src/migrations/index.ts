@@ -62,6 +62,7 @@ import unranked from './0147_unranked.sql';
 import soak from './0148_soak.sql';
 import soakPositions from './0155_soak_positions.sql';
 import outsideNeeds from './0156_outside_needs.sql';
+import executorProvides from './0158_executor_provides.sql';
 import queueHealth from './0159_queue_health.sql';
 import queueObservationFacts from './0160_queue_observation_facts.sql';
 import queueChainFacts from './0161_queue_chain_facts.sql';
@@ -282,6 +283,7 @@ export const MIGRATIONS: Migration[] = [
   { id: 148, sql: soak },
   { id: 155, sql: soakPositions },
   { id: 156, sql: outsideNeeds },
+  { id: 158, sql: executorProvides },
   // Install the queue triggers after 0156 rebuilds ticket_blocks.
   { id: 159, sql: queueHealth },
   { id: 160, sql: queueObservationFacts },

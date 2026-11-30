@@ -15,7 +15,7 @@ import { DEFAULT_URL } from '../client/config.mjs';
 import { checkDeclaredCourses } from '../core/validate';
 import { BatonApi, envAuth } from './api';
 import { HARNESS_ADAPTERS, harnessActivityPaths, selectHarness, type HarnessAdapter } from './harness';
-import { advanceHome, holdHome, legNeeds, readHead } from './home';
+import { advanceHome, holdHome, inferenceNeeds, legNeeds, readHead } from './home';
 import { cliBehind, cliPinLines, cliProfile, readCliPin } from './cliPin';
 import { Runner, stampLine, withTimestamps, type RunnerOptions } from './runner';
 import { LEG_PROCESS as LEG_WRAPPER, loadExecutor } from './executor';
@@ -568,6 +568,7 @@ export async function runMain(argv: string[], io: { log?: (l: string) => void; f
     // B-86: the legs the runner's courses require, from the home checkout's working tree — what
     // a never-eligible runner says it lacks at startup. B-103: every served course's legs, as each
     // of them must declare by its own version (rule 9 per course).
+    inferenceNeeds: (served) => [...new Set(served.flatMap((c) => inferenceNeeds(home, readHead(home), c.course)))],
     legNeeds: (served) => served.flatMap((c) => legNeeds(home, readHead(home), c.course)),
     stateFile: join(cacheDir(), `${a.session}.json`),
     // R-BTN-202 (B-248): the home's local work queue, shared with `baton queue` and its other runners.

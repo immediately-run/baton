@@ -12,7 +12,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { CREATE_PR_COURSE, stationsPr, type PrGraph } from '../../src/defaults/course-pr';
 import type { RecordedLeg } from '../../src/defaults/pr-markers';
 import type { SourceTicket } from '../../src/defaults/tickets-markdown';
-import { advance, claimItem, claimRow, course, cutover, endClaim, evidenceFound, Git, keyCall, observe, placed, register, rows, setAdminKeys, setClock, withCore } from '../helpers';
+import { INFERS, advance, claimItem, claimRow, course, cutover, endClaim, evidenceFound, Git, keyCall, observe, placed, register, rows, setAdminKeys, setClock, withCore } from '../helpers';
 import { makeKey, type TestKey } from '../lib/sshKeys';
 
 const T0 = Date.parse('2026-11-17T09:00:00Z');
@@ -39,11 +39,11 @@ async function synced(id: string) {
 const station = (local: string) => rows<{ station: string; next_leg: string | null }>('SELECT station, next_leg FROM ticket_stations WHERE ticket_id = ?', `docs:${local}`);
 const answer = (local: string, option: string) =>
   keyCall(owner, '/v1/repositories/docs/attestations', { type: 'std:decision@1', subject: { ticket: local }, value: { option } });
-const archiveRunner = () => register('vm-b', { capabilities: [CAP], session_name: 's-archive' });
+const archiveRunner = () => register('vm-b', { ...INFERS, capabilities: [CAP], session_name: 's-archive' });
 
 /** A runner claims `local`'s implement and ends it as the stub's delivered answer does. */
 async function delivered(local: string, cred: 'vm-a' | 'vm-b' = 'vm-a', sha = SHA, detail = DETAIL) {
-  const w = await register(cred);
+  const w = await register(cred, INFERS);
   const { json: c } = await claimItem(cred, w.secret, { ticket_id: `docs:${local}` });
   expect(c).toMatchObject({ station: 'filed', legs: ['implement'] });
   expect((await advance(cred, w.secret, c.claim_id, { leg: 'implement' })).status).toBe(200);
@@ -88,7 +88,7 @@ describe('S-BTN-232 a ticket already delivered', () => {
     const finished = await rows<{ detail_json: string }>(`SELECT detail_json FROM ticket_history WHERE ticket_id = ? AND kind = 'leg-finished'`, 'docs:D-1');
     expect(JSON.parse(finished[0].detail_json)).toMatchObject({ end_reason: 'suspended:delivered', end_detail: DETAIL, evidence: SHA });
     // No runner may take the person's leg (rule person): the leg's word never closes the ticket.
-    const w = await register('vm-b');
+    const w = await register('vm-b', INFERS);
     expect((await claimItem('vm-b', w.secret, { ticket_id: 'docs:D-1' })).json).toMatchObject({ code: 'not-eligible', rule: 'person' });
     expect((await git.post({ attestations: [{ ticket: 'D-1', type: 'std:decision@1', ref: SHA,
       value: { id: 'confirm-1', leg: 'confirm', option: 'confirmed', reached: 'confirmed' } }] })).status).toBe(200);

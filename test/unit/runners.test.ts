@@ -74,7 +74,7 @@ describe('G-BTN-5: identity — the secret, the hostname and the capability allo
     // within (R-BTN-58), `none` left out.
     const { first } = await register('vm-a');
     const held = (first as { grant: { capabilities: string[] } }).grant.capabilities;
-    expect(held).toEqual(['agent-venue', 'authentication', 'capability:code-generation-llm', 'capability:review-llm', 'create-pr', 'dependency:claude-code', 'dependency:opencode-v2', 'drivable-browser', 'key:anthropic', 'key:deepinfra', 'key:opencode-go', 'key:zai', 'llm-call', 'mcp-chrome']);
+    expect(held).toEqual(['agent-venue', 'authentication', 'capability:code-generation-llm', 'capability:review-llm', 'create-pr', 'dependency:claude-code', 'dependency:opencode-v2', 'drivable-browser', 'inference:codegen-implement', 'inference:review', 'key:anthropic', 'key:deepinfra', 'key:opencode-go', 'key:zai', 'llm-call', 'mcp-chrome']);
     expect(held).not.toContain('none');
   });
 

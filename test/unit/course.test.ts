@@ -116,6 +116,17 @@ describe('validateCourse (R-BTN-69)', () => {
     expect(rules(c)).toEqual(['shape capability_roles.deployer.0', 'shape capability_roles.deployer.1']);
   });
 
+  it('S-BTN-64 a need of an executor type is accepted with the type declared and refused without it', () => {
+    const c = copy();
+    c.capability_types = { vpn: { description: 'Network', values: '^corp$' } };
+    c.legs.review.requires = { capabilities: ['inference:review'] };
+    expect(rules(c)).toEqual(['shape legs.review.requires.capabilities.0']);
+    c.capability_types = { inference: { description: 'A class of model', values: '^[a-z][a-z0-9-]{0,31}$', from: 'executor' } };
+    expect(rules(c)).toEqual([]);
+    c.capability_types.inference.from = 'grant';
+    expect(rules(c)).toContain('shape capability_types.inference.from');
+  });
+
   it('S-BTN-73 enforces an explicit credential value pattern over the built-in type', () => {
     const c = copy();
     c.capability_types = { credential: { description: 'Deployment credential', values: '^DEPLOY_TOKEN$' } };
