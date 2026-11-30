@@ -1,0 +1,60 @@
+---
+title: "B-428 — create-pr's review cap is set in one place: course.json's review.max_runs, with review-defaults.json retired"
+id: B-428
+project: baton
+status: available
+updated: 2026-11-30
+repos:
+  - baton
+tags:
+  - roadmap-item
+order: 1114
+description: "`baton repo init` writes the review cap twice: course.json's review.max_runs and .baton/courses/create-pr/review-defaults.json, which the sync and every generated stub read when course.json names none. Retire the second file: init stops writing it, the sync and stubs read course.json only, and `baton repo init --check` tells a home whose course.json lacks review.max_runs to move the number there."
+topics:
+  - baton
+owns: {}
+prs: []
+depends_on: []
+---
+
+**Brief:** the owner, 2026-11-30 (in a Claude Code session, after finding the cap stated in three places in this repository): "could you consolidate this to be set in a single place?"
+
+**Spec:** [BATON_SPEC §5.3](../spec/BATON_SPEC/05-courses.md#sec-5-3) ([R-BTN-63](../spec/BATON_SPEC/05-courses.md#sec-5-3), `max_runs`), [BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8), the standard courses).
+
+**Depends on:** none.
+
+**Related:** [B-324](B-324.mdx), which made the review stub read the bound from the course in force rather than a literal, and added `review-defaults.json` as its fallback.
+
+### What is wrong today
+
+The number of review rounds before the owner adjudicates is written twice by `baton repo init --course create-pr`:
+- `course.json`'s `review.max_runs`, from `CREATE_PR_COURSE` in `src/defaults/course-pr.ts`;
+- `.baton/courses/create-pr/review-defaults.json`'s `rounds`, from `DEFAULT_CREATE_PR_REVIEW_ROUNDS` in `src/defaults/init.ts`.
+
+The sync (`src/defaults/sync.ts`) and the review stub (`src/defaults/stub-runtime.ts`) read the second only when the first is absent. Every course file `init` writes has the first, so a home that raises its cap edits one file and leaves a stale number in the other. That happened here: `course.json` said 8 while `review-defaults.json` said 3, and the 3 was taken for the cap in force (2026-11-30). The fallback is bundled into every generated stub of every standard course, so its code is in every home.
+
+### What to build
+
+1. **`course.json` is the one place.** The sync and the review stub read `review.max_runs` from the course in force, as they do first today, and nothing else. A `create-pr` course file with no `review.max_runs` is a course error the sync reports by path, not a silent default.
+2. **Retire `review-defaults.json`.** `init` stops writing it. Remove `REVIEW_DEFAULTS_PATH`, `readReviewDefault` and the fallback branches. Keep `DEFAULT_CREATE_PR_REVIEW_ROUNDS` only as the value `CREATE_PR_COURSE` ships. Regenerate the repository's stubs and run `npm run vendor`.
+3. **Moving existing homes.** `baton repo init --check --course create-pr` reports a home that still has `review-defaults.json`: when `course.json` has `review.max_runs`, it says the file can be deleted; when it does not, it says to copy `rounds` into `course.json` first. It never deletes or edits the file itself.
+4. **The docs say where the number lives.** `docs/standard-courses.mdx` names `review.max_runs` in `course.json` as the setting, and leg instructions refer to it rather than restating a number.
+
+### Exit criteria
+
+- A test: a `create-pr` course file with `review.max_runs: 8` makes round 3's `changes` verdict queue `fix` and round 8's queue `adjudicate`, with no `review-defaults.json` present.
+- A test: a course file with no `review.max_runs` fails the sync with the course file's path in the message.
+- A test: `init` writes no `review-defaults.json`; `--check` reports one left behind, in both cases above.
+- `grep -r review-defaults src .baton` finds nothing; `baton repo init --check` is clean here; `npm test`, `npm run typecheck` and `npm run check:wiki` green; each behaviour change names its scenario.
+
+### Trust
+
+No new input. The bound is still read from the course file in force, from git.
+
+### Invariants
+
+- R-BTN-63: `max_runs` bounds the runs made without a person; the stub and Baton read the same number from the same file.
+
+## Status
+
+_filed 2026-11-30. The id is the next free number by the scan: this session has no key for `tickets next`._

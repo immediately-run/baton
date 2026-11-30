@@ -1,0 +1,15 @@
+---
+title: B-364 review round 3
+description: Blocking findings on repeat fixes, owner waivers, and post-adjudication retests.
+---
+
+Reviewed [Baton #486](https://github.com/immediately-run/baton/pull/486) at
+`7b8a17c7e70b3e6ce74721ceb4c79e2aa1db69d8`
+([review](https://github.com/immediately-run/baton/pull/486#pullrequestreview-6106338324)).
+The verdict was changes.
+
+| Finding | Disposition |
+|---|---|
+| [A second no-op fix could pass](https://github.com/immediately-run/baton/pull/486#discussion_r4734523007) | The stub recognizes an unchanged preparation commit by its tree and direct red-marker parent. The fake forge checks that two consecutive no-op fixes are both rejected. |
+| [Merge preflight ignored the owner's waiver](https://github.com/immediately-run/baton/pull/486#discussion_r4734523012) | Baton passes its recorded answers to the leg. The merge stub honors `skip`, while still verifying merge completion. The fake forge checks the waived and unwaived paths for two home PRs. |
+| [A post-adjudication retest rewrote the path](https://github.com/immediately-run/baton/pull/486#discussion_r4734523017) | The timeline places the owner's adjudication before later test markers. Regression tests check that green and red retests extend the prior path at `adjudicated`. |

@@ -362,7 +362,7 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
     const treeOf = new Map(commitNodes.map((c) => [c.oid, c.tree]));
     const commits: BranchCommit[] = commitNodes.map((c) => {
       const parentTree = c.parentTree ?? (c.parent ? treeOf.get(c.parent) ?? null : null);
-      return { sha: c.oid, at: Date.parse(c.at), parent: c.parent, empty: c.tree != null && parentTree != null && c.tree === parentTree, message: c.message ?? '' };
+      return { sha: c.oid, at: Date.parse(c.at), parent: c.parent, tree: c.tree ?? undefined, empty: c.tree != null && parentTree != null && c.tree === parentTree, message: c.message ?? '' };
     });
     const pushes = commits.map((c) => c.at);
     // A verdict counts only from someone who can push to the repository (R-BTN-139) — never a

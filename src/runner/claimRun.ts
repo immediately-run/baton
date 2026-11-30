@@ -956,6 +956,7 @@ export class ClaimRun {
       handoff: handoffUrl, resume, advice,
       ...(claim.previous_attempts?.length ? { previous_attempts: claim.previous_attempts } : {}),
       ...(claim.person_answer ? { person_answer: claim.person_answer } : {}),
+      ...(claim.decision_answers?.length ? { decision_answers: claim.decision_answers } : {}),
       checkout: this.checkout, session: state.session,
       state: this.state.view, runner: this.state.get().runner_id,
     };
