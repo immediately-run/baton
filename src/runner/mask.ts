@@ -244,6 +244,9 @@ function completeLiterals(text: string, literals: readonly string[]) {
  *  still extends is held back, unlogged, until the next line completes the literal (masked as
  *  one) or shows it will never complete — and a hold that never completes leaves as `***`,
  *  never verbatim, for its bytes may be the literal's own.
+ *  That includes a disproved hold shorter than `MIN_SECRET_BYTES`: it stays masked (B-373, the
+ *  owner's answer of 2026-11-30 to B-316's criterion (c)). The bound is on a literal's length,
+ *  never on a hold's.
  *
  *  Three rules keep every byte of a literal out of the log (S-BTN-119):
  *  - the hold never cuts a literal the text holds whole: the run of literals the cut crosses
