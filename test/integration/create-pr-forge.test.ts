@@ -44,7 +44,7 @@ function pushFiles(ref: string, files: Record<string, string>) {
     writeFileSync(join(tree, path), text);
   }
   gitText(tree, 'add', '--', ...Object.keys(files));
-  gitText(tree, 'commit', '-qm', 'Fixture advance');
+  gitText(tree, 'commit', '--allow-empty', '-qm', 'Fixture advance');
   const sha = gitText(tree, 'rev-parse', 'HEAD');
   gitText(tree, 'push', '-q', 'origin', `HEAD:refs/heads/${ref}`);
   gitText(home, 'worktree', 'remove', tree);
@@ -305,9 +305,11 @@ describe('shipped create-pr against a fake forge', () => {
     expect(placed).toMatchObject(changed ? { station: 'fixed', next_leg: 'run-tests' } : { station: 'pr-open', next_leg: 'fix' });
   });
 
-  it('still requires a push on a second fix of an approved, unchanged red candidate', async () => {
+  it('S-BTN-230: repeated preparations of an approved, unchanged red candidate do not count as fixes', async () => {
+    vi.stubEnv('GIT_COMMITTER_DATE', '2026-11-29T00:00:00Z');
     const head = pushFiles(branch, { 'package.json': '{"scripts":{"test":"exit 1"}}' });
-    pushFiles('main', { 'base.txt': 'Tested on main\n' });
+    const testedBase = pushFiles('main', { 'base.txt': 'Tested on main\n' });
+    vi.stubEnv('GIT_COMMITTER_DATE', '2026-11-29T00:00:02Z');
     forge!.pr.head.sha = head;
     const red = await stub('run-tests', 'reviewed', true);
     forge!.pr.head.sha = red.marker;
@@ -318,6 +320,30 @@ describe('shipped create-pr against a fake forge', () => {
     forge!.pr.head.sha = prepared;
     await expect(stub('fix', 'reviewed', true)).rejects.toThrow('the fix leg pushed nothing');
     expect(gitText(remote, 'rev-parse', branch)).toBe(prepared);
+
+    const place = (defaultHead: string) => stationsPr({
+      tickets: [{ id: 'T-1', depends_on: [], blocked_by: [] } as unknown as SourceTicket],
+      closed: new Set(), graph: CREATE_PR_COURSE, defaultHead,
+      facts: [{ number: 1, state: 'open', head: branch, checks: [], pushedAt: 0,
+        reviews: [{ author: 'reviewer', state: 'APPROVED', submittedAt: Date.parse('2026-11-29T00:00:01Z') }],
+        commits: commitsOf((args) => gitText(remote, ...args), ['--first-parent', branch, '--not', 'main']),
+      }],
+      baton: { legs: [{ leg: 'run-tests', ticket: 'T-1', evidence: red.marker, claim_nonce: 'fixture-claim', reached: 'reviewed' }] },
+    }).stations['T-1'];
+    const before = place(testedBase);
+    expect(before).toMatchObject({ station: 'reviewed', next_leg: 'fix' });
+
+    const advanced = pushFiles('main', {});
+    await expect(stub('fix', 'reviewed', true)).rejects.toThrow('the fix leg pushed nothing');
+    const preparedAgain = gitText(remote, 'rev-parse', branch);
+    expect(gitText(remote, 'rev-parse', `${branch}^1`, `${branch}^2`).split('\n')).toEqual([prepared, advanced]);
+    expect(gitText(remote, 'rev-parse', `${branch}^{tree}`)).toBe(gitText(remote, 'rev-parse', `${prepared}^{tree}`));
+    expect(place(testedBase)).toMatchObject({ station: 'reviewed', next_leg: 'fix', path: before.path });
+    expect(place(advanced)).toMatchObject({ station: 'reviewed', next_leg: 'run-tests', path: before.path });
+
+    forge!.pr.head.sha = preparedAgain;
+    await expect(stub('fix', 'reviewed', true)).rejects.toThrow('the fix leg pushed nothing');
+    expect(gitText(remote, 'rev-parse', branch)).toBe(preparedAgain);
   });
 
   it('ends run-tests and fix at merged when the forge confirms the merge', async () => {

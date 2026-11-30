@@ -263,8 +263,12 @@ describe('create-pr: the run-tests gate (B-110)', () => {
     expect(after).toMatchObject({ station: 'adjudicated', next_leg: tests === 'green' ? 'merge' : 'fix',
       path: [...before.path, { leg: 'run-tests', reached: 'adjudicated' }] });
     if (tests === 'red') {
-      const fixed = place([...retested, work(5, T0 + 5000, 4)], record, { reviews }, answers);
+      const fixedCommits = [...retested, work(5, T0 + 5000, 4)];
+      const fixed = place(fixedCommits, record, { reviews }, answers);
       expect(fixed).toMatchObject({ station: 'fixed', next_leg: 'run-tests', path: [...after.path, { leg: 'fix', reached: 'fixed' }] });
+      const green = place([...fixedCommits, marker(6, T0 + 5000, 5, 'green')],
+        [...record, { ...recorded(6), reached: 'fixed' }], { reviews }, answers);
+      expect(green).toMatchObject({ station: 'fixed', next_leg: 'review', path: [...fixed.path, { leg: 'run-tests', reached: 'fixed' }] });
     }
   });
 

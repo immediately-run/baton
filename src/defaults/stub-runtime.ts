@@ -21,7 +21,7 @@ import { bareTicketId, closeTicket, execRaw, RUN_TESTS_TIMEOUT_MS, ticketsBranch
 import type { BatonJson, CourseEntry } from './repo-source';
 import { remoteSlug } from './remote-slug';
 import { fetchDefault, fetchPrHead, mergeDefault, prepareFix } from './pr-merge-candidate';
-import { commitsOf, markerOf, unchangedPreparation, trailersOf } from './pr-markers';
+import { commitsOf, markerOf, unchangedPreparations, trailersOf } from './pr-markers';
 import { UNREACHABLE } from './course-pr';
 
 /** The checkout's own repository (`owner/name`), or null when its origin names none. */
@@ -276,9 +276,9 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       }
       const red = trailersOf(gitAt(ctx.checkout, ['show', '-s', '--format=%B', head]));
       const failedGate = red['Baton-Tests'] === 'red';
-      const [parent, tip] = commitsOf((args) => gitAt(ctx.checkout, args), ['--first-parent', '-2', head]);
-      const parentMarker = parent && markerOf(parent);
-      const preparation = parentMarker && tip && unchangedPreparation(tip, parentMarker) ? parentMarker : null;
+      const commits = failedGate ? [] : commitsOf((args) => gitAt(ctx.checkout, args), ['--first-parent', head, '--not', base]);
+      const markers = commits.flatMap((c) => markerOf(c) ?? []);
+      const preparation = unchangedPreparations(commits, markers).get(head);
       const failedTree = preparation?.tree ?? red['Baton-Tested-Tree'];
       const changedCandidate = merged !== head && (failedGate || preparation) && (failedTree && failedTree !== 'conflict'
         ? gitAt(ctx.checkout, ['rev-parse', `${merged}^{tree}`]).trim() !== failedTree

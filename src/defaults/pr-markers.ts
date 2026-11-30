@@ -120,14 +120,21 @@ export function gateOfBranch(commits: BranchCommit[], counted: GateMarker[], bas
     for (let i = 0; i < markers.size && markers.has(tested); i++) tested = markers.get(tested)!;
     return tested === content.sha;
   });
-  const result = last ?? counted.find((m) => unchangedPreparation(content, m));
+  const result = last ?? unchangedPreparations(commits, counted).get(content.sha);
   return result && (base === undefined || result.base === base) ? result.tests : 'open';
 }
 
-/** B-364: a direct child that only materializes the counted red candidate is not a fix.
- * Use the actual tree and parent, never a commit's claim to be a preparation. */
-export function unchangedPreparation(commit: BranchCommit, marker: GateMarker): boolean {
-  return marker.tests === 'red' && !!marker.tree && commit.parent === marker.sha && commit.tree === marker.tree;
+/** B-364: materializing the same red candidate is not a fix, even across successive merges.
+ * Follow first parents and compare actual trees; the first changed tree ends the chain. */
+export function unchangedPreparations(commits: BranchCommit[], markers: GateMarker[]): Map<string, GateMarker> {
+  const bySha = new Map(markers.map((m) => [m.sha, m]));
+  const preparations = new Map<string, GateMarker>();
+  for (const commit of commits) {
+    if (!commit.parent || bySha.has(commit.sha)) continue;
+    const failed = bySha.get(commit.parent) ?? preparations.get(commit.parent);
+    if (failed?.tests === 'red' && failed.tree && commit.tree === failed.tree) preparations.set(commit.sha, failed);
+  }
+  return preparations;
 }
 
 /** A branch's commits from a checkout's own git — the plain-git half of the fact reading
@@ -137,7 +144,7 @@ export function unchangedPreparation(commit: BranchCommit, marker: GateMarker): 
  *  message, so a trailer block with blank lines survives intact; a first parent outside the
  *  range has its tree read on its own. */
 export function commitsOf(run: (args: string[]) => string, range: string[] = ['HEAD']): BranchCommit[] {
-  const log = run(['log', '--format=%H%x1f%P%x1f%T%x1f%ct%x1f%B%x1e', ...range]);
+  const log = run(['log', '--topo-order', '--format=%H%x1f%P%x1f%T%x1f%ct%x1f%B%x1e', ...range]);
   const rows = log.split('\x1e').map((entry) => entry.replace(/^\s+/, '').trimEnd()).filter((entry) => entry !== '').reverse().map((entry) => {
     const [sha, parents, tree, at, ...message] = entry.split('\x1f');
     return { sha: sha.trim(), parent: parents.trim().split(/\s+/)[0] || null, tree: tree.trim(), at: Number(at) * 1000, message: message.join('\x1f') };
