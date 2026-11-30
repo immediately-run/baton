@@ -79,6 +79,7 @@
 //   baton owner -i KEY courier revoke REPO FINGERPRINT
 //   baton owner -i KEY resolve REPO TICKET baton:retries|baton:stalled retry|park   (R-BTN-78)
 //   baton owner -i KEY resolve REPO TICKET DECISION OPTION   — a sync-posted decision's answer (B-110: review-rounds-3 round)
+//   baton owner -i KEY need met REPO TICKET INDEX             — acknowledge a person need (one-based)
 //   baton owner -i KEY resolve REPO --decision baton:retries --all [--station S] [--since ISO-UTC] [--dry-run] retry|park
 //   baton admin -i KEY repos                                         (B-90: the registry — one signed request, one JSON answer)
 //   baton owner -i KEY grants REPO                    (B-90: the repository's owners, grants and settings, and the bars in force)
@@ -338,6 +339,12 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
       body: { to_runner_id: numericId(positional[0], 'runner id'), kind: cmd === 'status' ? 'status_request' : 'wind-down' } };
   }
   const [verb, ...targets] = rest;
+  if (role === 'owner' && cmd === 'need' && verb === 'met') {
+    const { positional } = parseArgs(targets, ['json'], [], 3);
+    const [repo, ticket, index] = positional;
+    return { method: 'POST', path: `${owner(need(repo, 'the repository'))}/tickets/${enc(need(ticket, 'the ticket'))}/needs/met`,
+      body: { index: numericId(index, 'need index') } };
+  }
   if (role === 'admin' && cmd === 'claim' && ['reap', 'fence-clear', 'confirm', 'release'].includes(verb)) {
     const { flags, positional } = parseArgs(targets, ['json', 'yes'], [], 1);
     const id = numericId(positional[0], 'claim id');
@@ -714,7 +721,7 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
       return { method: 'POST', path: `/v1/owner/${encodeURIComponent(repository)}/tickets/${encodeURIComponent(local.includes(':') ? local : `${repository}:${local}`)}/resolve`,
         body: { decision: need(decision, "the decision (baton:retries, baton:stalled or one the ticket's sync posted)"), answer: need(answer, "the answer (retry or park, or one of the posted decision's options)") } };
     }
-    throw new Error('baton owner grants|grant|revoke|owners|bar|settings|courier|resolve');
+    throw new Error('baton owner grants|grant|revoke|owners|bar|settings|courier|resolve|need met');
   }
   throw new Error('baton admin … | baton owner … | baton board REPO | baton report soak REPO');
 }
