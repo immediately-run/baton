@@ -181,6 +181,8 @@ export const RUN_USAGE = [
 /** B-86: whether the arguments ask for the usage — `--help` or `-h`, anywhere in them. */
 export const asksHelp = (argv: string[]): boolean => argv.includes('--help') || argv.includes('-h');
 
+const COURSE_SETTINGS = '.baton/baton.json';
+
 /** A missing settings file is not the same as an unreadable or malformed declaration. */
 function settingsOf(home: string, path: string): Record<string, unknown> | null {
   try {
@@ -207,7 +209,7 @@ const homeVersion = (home: string, batonJson: Record<string, unknown> | null): n
  * runner refuses to guess a version it cannot find — a wrong declaration silences rule 9.
  * B-103: an entry that names no version (`{"courses": [{"id": "create-spec"}]}`) is served at
  * the version the home names — skills_version is every course's version — never at a guess. */
-export function declareCourses(home: string, batonJson = settingsOf(home, '.baton/baton.json'), inferLegacy = true): RunnerOptions['courses'] {
+export function declareCourses(home: string, batonJson = settingsOf(home, COURSE_SETTINGS), inferLegacy = true): RunnerOptions['courses'] {
   if (batonJson?.courses !== undefined) {
     if (!Array.isArray(batonJson.courses)) throw new Error('.baton/baton.json courses must be an array');
     const named: { course: string; version: number | null }[] = [];
@@ -256,6 +258,26 @@ function selectCourses(declared: RunnerOptions['courses'], chosen: string | unde
   return [one];
 }
 
+/** Older CLIs left no marker. Recover explicit mode from settings on the checked-out lineage,
+ * not from unmerged branches or a leftover course directory. */
+function hadExplicitCourses(home: string): boolean {
+  const deadline = performance.now() + FETCH_TIMEOUT_MS;
+  const read = (args: string[]) => {
+    const timeoutMs = Math.floor(deadline - performance.now());
+    if (timeoutMs <= 0) throw new Error('timed out reading course declaration history');
+    return git(home, args, { timeoutMs });
+  };
+  const revisions = read(['log', '--first-parent', '--diff-merges=first-parent', '--diff-filter=AMT',
+    '--no-patch', '--no-show-signature', '--format=%H', 'HEAD', '--', COURSE_SETTINGS]);
+  for (const revision of revisions.trim().split('\n').filter(Boolean)) {
+    const text = read(['show', `${revision}:${COURSE_SETTINGS}`]);
+    let config: Record<string, unknown> | null;
+    try { config = JSON.parse(text); } catch { continue; }
+    if (Array.isArray(config?.courses) || (config?.courses === undefined && typeof config?.course === 'string')) return true;
+  }
+  return false;
+}
+
 /** Once the home uses explicit declarations, removing them must not revive leftover directories. */
 export function courseReader(home: string, repository: string, chosen?: string): () => RunnerOptions['courses'] {
   // Like the runner lock, keep this per checkout and outside the working tree. Record it
@@ -264,12 +286,13 @@ export function courseReader(home: string, repository: string, chosen?: string):
   let sawExplicit = existsSync(marker);
   let refreshing = false;
   return () => {
-    const config = settingsOf(home, '.baton/baton.json');
+    const config = settingsOf(home, COURSE_SETTINGS);
     const explicit = config?.courses !== undefined || typeof config?.course === 'string';
-    const declared = declareCourses(home, config, !sawExplicit);
-    const next = selectCourses(declared, chosen, refreshing || (sawExplicit && declared.length === 0));
+    const fromHistory = !explicit && !sawExplicit && !refreshing && hadExplicitCourses(home);
+    const declared = declareCourses(home, config, !sawExplicit && !fromHistory);
+    const next = selectCourses(declared, chosen, refreshing);
     checkDeclaredCourses(next.map((course) => ({ ...course, repository })));
-    if (explicit && !sawExplicit) {
+    if ((explicit || fromHistory) && !sawExplicit) {
       writeFileSync(marker, '');
       sawExplicit = true;
     }

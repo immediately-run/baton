@@ -132,12 +132,38 @@ describe('S-BTN-313 refresh course versions and request a restart', () => {
     expect(await r.runOnce()).toBeNull();
     expect(await rows('SELECT version FROM runner_courses')).toEqual([]);
     expect(courseReader(home, 'docs')()).toEqual([]);
-    expect(courseReader(home, 'docs', 'relay')()).toEqual([]);
+    expect(() => courseReader(home, 'docs', 'relay')()).toThrow('--course relay: the home checkout declares');
+    expect(() => courseReader(home, 'docs', 'realy')()).toThrow('--course realy: the home checkout declares');
   }, 30_000);
 
+  it.each([{ courses: [{ id: 'relay', version: 1 }] }, { course: 'relay', skills_version: 1 }])(
+    'does not rediscover a removed course on the first restart from an older CLI (%j)', (explicit) => {
+      // Use a separate lineage so each declaration form is the only explicit one in history.
+      git(source, ['switch', '--orphan', 'upgrade']);
+      mkdirSync(join(source, '.baton/courses/relay'), { recursive: true });
+      writeFileSync(join(source, '.baton/courses/relay/course.json'), JSON.stringify(graph));
+      writeFileSync(join(source, settings), JSON.stringify(explicit));
+      commit(source);
+      git(home, ['fetch', 'origin', 'upgrade']);
+      git(home, ['switch', '--track', 'origin/upgrade']);
+      // The old reader left no marker. Only the committed history survives exit 75.
+      writeFileSync(join(source, settings), '{"skills_version":2}');
+      commit(source);
+      expect(refreshHome(home, log)).toBe(true);
+      expect(existsSync(join(home, '.git/baton-explicit-courses'))).toBe(false);
+      expect(() => courseReader(home, 'docs', 'relay')()).toThrow('--course relay: the home checkout declares');
+      expect(courseReader(home, 'docs')()).toEqual([]);
+    },
+  );
+
   it('still discovers the single course in a legacy home that has never read an explicit declaration', () => {
-    writeFileSync(join(home, settings), '{"skills_version":2}');
-    expect(courseReader(home, 'docs', 'relay')()).toEqual([{ course: 'relay', version: 2 }]);
+    const legacy = join(dir, 'legacy');
+    mkdirSync(join(legacy, '.baton/courses/relay'), { recursive: true });
+    git(legacy, ['init', '-q', '-b', 'main']);
+    writeFileSync(join(legacy, '.baton/courses/relay/course.json'), JSON.stringify(graph));
+    writeFileSync(join(legacy, settings), '{"skills_version":2}');
+    commit(legacy);
+    expect(courseReader(legacy, 'docs', 'relay')()).toEqual([{ course: 'relay', version: 2 }]);
   });
 
   it.each(['missing', 'stale'])('refreshes a renamed default branch with a %s origin/HEAD before applying Rule 9', async (symref) => {
@@ -181,7 +207,8 @@ describe('S-BTN-313 refresh course versions and request a restart', () => {
     expect(git(home, ['rev-parse', 'HEAD']).trim()).toBe(sha);
     expect(await rows('SELECT id FROM claims')).toEqual([]);
     expect(await r.work()).toBe(75);
-    expect(courseReader(home, 'docs', 'relay')()).toEqual([]);
+    expect(courseReader(home, 'docs')()).toEqual([]);
+    expect(() => courseReader(home, 'docs', 'relay')()).toThrow('--course relay: the home checkout declares');
   });
 
   it.each(['ahead', 'diverged', 'edited'] as const)('keeps the last declaration when the home is %s', async (kind) => {
