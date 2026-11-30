@@ -1156,7 +1156,7 @@ describe('baton repo init, through the built CLI', () => {
       await expect(stub.run(explained)).rejects.toThrow(/no open PR on a branch matching claude\/A-1-\*[^\n]*; the agent's last output:\n {2}working\n {2}A-1 is already delivered on main, so no PR\n {2}provider said: insufficient balance$/);
       // A forge that cannot be read fails the leg naming that, too.
       writeFileSync(join(fakeBin, 'gh'), '#!/bin/sh\necho "no git remotes found" >&2\nexit 1\n');
-      await expect(stub.run(ctx)).rejects.toThrow('cannot verify A-1’s PR — no repository the ticket reads could be read: the checkout’s repository (gh pr list --state open --limit 300 --json number,headRefName,headRefOid,isCrossRepository,state failed: no git remotes found)');
+      await expect(stub.run(ctx)).rejects.toThrow('cannot verify A-1’s PR — no repository the ticket reads could be read: the checkout’s repository (gh pr list --state open --limit 300 --json number,headRefName,headRefOid,isCrossRepository,state,baseRefName,mergeCommit failed: no git remotes found)');
     } finally {
       process.env.PATH = path;
       rmSync(scratch, { recursive: true, force: true });
@@ -1190,6 +1190,7 @@ exit 0
     fetchFake.mockImplementation(async (url, init) => {
       expect(new Headers(init?.headers).get('Authorization')).toBe('token fake');
       const u = new URL(String(url));
+      if (u.pathname === '/api/v1/repos/o/home/pulls') return Response.json([]);
       if (u.pathname.endsWith('/issues/9/comments')) {
         expect(u.search).toBe(''); // Gitea 1.24 returns the entire discussion.
         if (init?.method === 'POST') {
@@ -1237,7 +1238,9 @@ exit 0
       const fix = await load(join(root, '.baton', 'courses', 'create-pr', 'legs', 'fix.mjs'));
       const ticketFile = join(bin, 'A-1.md');
       writeFileSync(ticketFile, '---\nid: A-1\nrepos: o/r\n---\n');
-      expect(await fix.run({ ...ctx, ticket: { ...ctx.ticket, file: ticketFile }, claim: { station: 'pr-open' } })).toEqual({ reached: 'fixed', next: 'run-tests' });
+      expect(await fix.run({ ...ctx, forge_home: { forge: 'gitea', path: 'o/home', webBase: 'https://tea.example/o/home' },
+        forge_repositories: [{ forge: 'gitea', path: 'o/r', web_base: 'https://tea.example/o/r' }],
+        ticket: { ...ctx.ticket, file: ticketFile }, claim: { station: 'pr-open' } })).toEqual({ reached: 'fixed', next: 'run-tests' });
       green = true;
       expect(await place()).toMatchObject({ next_leg: 'review' });
       const review = await load(join(root, '.baton', 'courses', 'create-pr', 'legs', 'review.mjs'));
@@ -1359,9 +1362,16 @@ exit 0
   it('the merge stub reports merged only when the forge shows the ticket\'s PR merged: an agent that exits 0 with the PR open fails the leg (R-BTN-131, S-BTN-231)', async () => {
     const settingsFile = join(root, '.baton', 'baton.json');
     const scaffolded = readFileSync(settingsFile, 'utf8');
-    // A gh answering `--state open` and `--state merged` from the files beside it.
+    // A gh answering PR lists from the files beside it and repo metadata for delivery.
     const fakeBin = mkdtempSync(join(tmpdir(), 'baton-fakegh-'));
-    writeFileSync(join(fakeBin, 'gh'), '#!/bin/sh\ncase "$*" in *"--state open"*) cat "$(dirname "$0")/open" ;; *) cat "$(dirname "$0")/merged" ;; esac\n');
+    writeFileSync(join(fakeBin, 'gh'), `#!/bin/sh
+case "$*" in
+  "repo view --json defaultBranchRef") echo '{"defaultBranchRef":{"name":"main"}}' ;;
+  *"--state open"*) cat "$(dirname "$0")/open" ;;
+  *"--state merged"*) cat "$(dirname "$0")/merged" ;;
+  *) exit 1 ;;
+esac
+`);
     chmodSync(join(fakeBin, 'gh'), 0o755);
     const path = process.env.PATH;
     process.env.PATH = `${fakeBin}:${path}`;
@@ -1379,7 +1389,8 @@ exit 0
       await expect(stub.run(ctx)).rejects.toMatchObject({ name: 'Error', message: expect.stringContaining('could not be read') });
       // Merged, none open: the position.
       writeFileSync(join(fakeBin, 'open'), '[]');
-      writeFileSync(join(fakeBin, 'merged'), JSON.stringify([{ number: 9, headRefName: 'claude/A-1-kit', headRefOid: '0123456789abcdef0123456789abcdef01234567', isCrossRepository: false }]));
+      writeFileSync(join(fakeBin, 'merged'), JSON.stringify([{ number: 9, headRefName: 'claude/A-1-kit', headRefOid: '0123456789abcdef0123456789abcdef01234567',
+        isCrossRepository: false, state: 'MERGED', baseRefName: 'main', mergeCommit: { oid: snapshot.sha } }]));
       expect(await stub.run(ctx)).toEqual({ reached: 'merged', next: null });
       // Nothing merged and nothing open: no merge to report.
       writeFileSync(join(fakeBin, 'merged'), '[]');
