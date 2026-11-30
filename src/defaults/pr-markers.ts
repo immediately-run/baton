@@ -92,6 +92,8 @@ export interface RecordedLeg {
    *  function can tell `create-pr`'s `implement` that opened a PR from one that answered
    *  `delivered`. Absent from an older Baton's record. */
   reached?: string;
+  from?: string;
+  finished_at?: number;
 }
 
 /** The markers that count on one branch: each one's sha is the evidence Baton recorded for a
@@ -118,7 +120,7 @@ export function gateOfBranch(commits: BranchCommit[], counted: GateMarker[], bas
     // A base-only advance permits another marker on top of the old one, with no content push.
     let tested = m.tested;
     for (let i = 0; i < markers.size && markers.has(tested); i++) tested = markers.get(tested)!;
-    return tested === content.sha;
+    return tested === content.sha && (base === undefined || m.base === base);
   });
   const result = last ?? preparations.get(content.sha);
   return result && (base === undefined || result.base === base) ? result.tests : 'open';

@@ -59,14 +59,21 @@ Two things in `create-pr` run without an agent (2026-10-24):
   nothing the way a wasted review round does. A repository whose suite runs longer than the
   gate's bound raises it in its own copy of the leg script (`baton repo init --course create-pr
   --override run-tests`).
-- **The third round's blockers are the owner's.** When the third review round still asks for
-  changes, `adjudicate` waits on the owner — listed under Needs you as `review-rounds-3`, asking
+- **The spent rounds are the owner's.** Each review that Baton recorded with a verdict spends
+  one round, even if the head did not move. Duplicate deliveries, standalone forge verdicts,
+  and runs without a verdict do not spend a round. At the course's limit (three by default),
+  `adjudicate` waits on the owner at `reviewed` if changes remain, or at `fixed` once the pushed
+  head passes its gate. The gate reuses a recorded verdict for that head and default-branch
+  commit. No runner is offered the ticket while it waits. The question is listed under Needs you
+  as `review-rounds-3`, asking
   *"3 failed reviews — manual review or start a 4th round?"* and linking the PR — and no agent
   reproduces anything. The owner answers through Baton, with their owner key:
   `baton owner -i <key> resolve <repository> <ticket> review-rounds-3 merge` (it merges),
   `owner` (they take it over by hand; the ticket parks), or `round` (exactly one more review
-  round — the answer itself grants its run). A fourth round still asking for changes asks
-  again, as `review-rounds-4`.
+  round — the answer itself grants its run). When findings are open at `reviewed`, that round
+  starts with `fix`, then `run-tests`, then one `review`. At `fixed` the push already did the
+  fix, so the granted review reads that head directly. A fourth round still asking for changes
+  asks again, as `review-rounds-4`.
 
 Before the `fix` agent starts, the stub merges the current default branch into the home PR
 branch and pushes a clean merge. If the merge conflicts, the agent resolves it first, regenerates
