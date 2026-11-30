@@ -1,0 +1,56 @@
+---
+title: "B-435 — A ticket that suspends where nothing changed is not offered again: it asks its owner"
+id: B-435
+project: baton
+status: available
+updated: 2026-11-30
+repos:
+  - baton
+tags:
+  - roadmap-item
+order: 1118
+description: "A claim that ends where it began, for a reason only an owner can end, is offered again about every two hours and spends a full run-tests each time. Baton stops offering a leg whose run limit is used, and a ticket that suspends twice at one station with nothing changed, and asks instead."
+topics:
+  - baton
+owns: {}
+prs: []
+depends_on: []
+---
+
+**Brief:** the owner, 2026-11-30 (in a Claude Code session on bering), of B-8, B-361 and B-131 being claimed and suspended over and over: "This shouldn't happen." and "How can we prevent these in the future?" Asked on 2026-11-30 (in a Claude Code session on bering) whether to "Move B-419 up, file the loop and question tickets, and build FLDH-68", the owner answered "Yes".
+
+**Spec:** [BATON_SPEC §5.3](../spec/BATON_SPEC/05-courses.md#sec-5-3) ([R-BTN-63](../spec/BATON_SPEC/05-courses.md#sec-5-3): `max_runs`; [R-BTN-71](../spec/BATON_SPEC/05-courses.md#sec-5-3): "with its `max_runs` used, it makes a selection want instead"), [§7.3](../spec/BATON_SPEC/07-conditions.md#sec-7-3) ([R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3)).
+
+**Depends on:** none. **Related:** B-419 (`create-pr`'s own question at `fixed`; this ticket is the net beneath every course), B-412 (a `fix` that pushes nothing), B-430 (how a question is shown).
+
+### What is wrong today
+
+- `max_runs` is checked when a leg starts (`src/core/claims.ts`, the `max-runs` refusal), never when a ticket is offered. A runner finds out only by claiming. The end is `suspended:<station>`, the same leg is queued, and the ticket is offered again.
+- B-8 and B-361 spent a full `run-tests` (10 to 15 minutes) each time, and their `review` was then refused. B-131 suspends at `fixed` within seconds of its claim, with no leg started. Its cause is not established; the first step is to find it in Baton's record.
+
+### What to build
+
+1. **Find B-131's cause** and say it in the PR. If it is neither item below, add what stops it.
+2. **A leg with no runs left is not offered.** A ready leg whose runs reach its `max_runs` plus the owner's grants makes the selection want R-BTN-71 gives it, and is not a claim candidate meanwhile. A leg that would only lead to such a leg stays the course's question (B-419).
+3. **The net.** When a ticket's last two ended claims both suspended at the same station, and nothing the sync posts for the ticket moved between them (head, base, verdicts, answers, `next_leg`), Baton holds the ticket with a decision of its own, `baton:no-progress`, naming the station, the leg and both claims, with the answers `retry` (one more claim) and `park`. A suspension that waits on a check or a fact (R-BTN-72, R-BTN-205) is not one of them.
+4. Any change the sync posts for the ticket closes the decision and lifts the hold.
+
+### Exit criteria
+
+- [ ] A scenario: a ticket whose queued leg has used its `max_runs` is offered to nobody; a grant makes it claimable once.
+- [ ] A scenario: two suspensions at one station with nothing changed hold the ticket and ask; a push between them does not; a wait on a check does not.
+- [ ] A scenario: a push, and separately `retry`, end the hold; `retry` allows one claim, and a third unchanged suspension asks again.
+- [ ] The rule and its scenario are in the spec with `npm run spec:index`; `npm test` and `npm run typecheck` green.
+
+### Trust
+
+Counted from Baton's own record of claims and from accepted posts, never from a runner's text. The hold only stops work; a runner that forces it gains nothing but a question to the owner.
+
+### Invariants
+
+- No run, round or grant is spent by the question.
+- An owner's hold is never lifted by item 4.
+
+## Status
+
+_filed 2026-11-30. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._
