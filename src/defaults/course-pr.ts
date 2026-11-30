@@ -132,7 +132,7 @@ export const CREATE_PR_COURSE = {
     // B-30's `no_chain_from: [implement, fix]` was lifted on 2026-11-25 (the owner: it does not
     // make sense now that legs are sandboxed and isolated); a deployment with one runner could
     // review nothing. The review instructions still ask for a different model when one is offered.
-    review: { from: ['pr-open', 'fixed', 'reviewed'], to: 'reviewed', max_runs: DEFAULT_CREATE_PR_REVIEW_ROUNDS, autonomous: true, requires: { capabilities: ['inference:review'] }, label: 'Review round' },
+    review: { from: ['pr-open', 'fixed', 'reviewed'], to: 'reviewed', max_runs: DEFAULT_CREATE_PR_REVIEW_ROUNDS, autonomous: true, requires: { capabilities: ['inference:review'] }, passes: { count: 2, on: 'first-run' }, label: 'Review round' },
     fix: { from: ['reviewed', 'pr-open', 'fixed', 'adjudicated'], to: ['fixed', 'merged'], max_runs: 30, max_duration: CREATE_PR_ASK_DEADLINE_S, requires: { capabilities: ['inference:codegen-implement'] }, label: 'Fix or answer the findings' },
     adjudicate: { from: ['reviewed'], to: 'adjudicated', autonomous: true, label: 'The owner answers the third round' },
     merge: { from: ['reviewed', 'adjudicated'], to: 'merged', autonomous: true, requires: { capabilities: ['inference:codegen-implement'] }, label: 'Merge and close the ticket' },

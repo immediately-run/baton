@@ -76,6 +76,25 @@ the ticket's PRs are merged, the leg checks that each merge commit is an ancesto
 repository's freshly fetched default branch. Only then does it end at `merged` without running
 tests or starting an agent.
 
+**Later review rounds converge (B-432).** Round one reads the whole change. A later round reads
+the findings still open, their replies and the delta since the head the previous round reviewed
+(that review's commit on the forge), and outside the delta only a security hole, data loss or an
+exit criterion not met blocks: anything else it notices there is should-fix. Before 2026-11-30 the
+instructions told every reviewer to read the whole change, and most blocking findings after round
+one were new rather than carried over (`node scripts/review-stats.mjs --repo <owner/name> --from
+<date> --to <date>` measures it). A PR merges with should-fix findings open; the `merge` leg files
+them as one follow-up ticket, nits excepted, so a reviewer can leave a real but minor finding open
+without it being lost.
+
+**Round one makes two blind passes (B-433).** `review` declares `passes: {count: 2, on: "first-run"}`.
+Its first run makes two passes in parallel, in one session and one sandbox. Each pass reads the
+same change under its own `BATON_PASS` ordinal and writes its findings to a file, posting nothing.
+A merge pass then reads both lists, posts the round's one review with a shared finding posted
+once, and gives the run's one verdict. Later rounds make one pass. Which model each pass uses is
+the runner host's choice, by ordinal (fieldhouse R-FH-14): two models listed for
+`inference:review` give the two passes two models. Before Baton, immediately.run's review gate
+always ran two reviewers on two models, and needed fewer rounds.
+
 The gate's marker (`Baton-Tests: green|red`, `Baton-Tested`, `Baton-Tested-Base`, `Baton-Claim`) is a record, not
 the authority: it counts only as the evidence Baton recorded for that claim's run, so a marker
 anyone else pushes is a push like any other and re-opens the gate. A change to the default-branch

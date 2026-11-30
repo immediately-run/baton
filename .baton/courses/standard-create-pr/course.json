@@ -94,6 +94,10 @@
           "inference:review"
         ]
       },
+      "passes": {
+        "count": 2,
+        "on": "first-run"
+      },
       "label": "Review round"
     },
     "fix": {

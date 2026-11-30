@@ -57,6 +57,10 @@ export interface Brief {
   /** R-BTN-107 (B-429): the leg's `inference:*` capabilities after role expansion — classes of model
    *  the executor resolves. Empty for a leg that needs none; absent outside a leg's own session. */
   needs?: string[];
+  /** B-433: the blind passes this leg run makes in parallel inside its one session (2 to 4), the
+   *  agent command started once per pass with BATON_PASS set; absent for one. The executor provides
+   *  each pass's model (the host resolves pass n's need to entry n). */
+  passes?: number;
   /** R-BTN-183 (B-141): a hint for the executor; the agent stub applies the restriction. */
   reads_only?: boolean;
   /** R-BTN-195 (B-234): the leg never asks for a person — a hint for the executor's brief, as
