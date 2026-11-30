@@ -296,7 +296,16 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
       course's `branch_pattern` with the ticket's id in place, and its leg-state branch
       (R-BTN-190) — and, as hints, whether the leg is `autonomous` (R-BTN-195)
       and `reads_only` (R-BTN-183). For a leg it also holds `needs`: the `inference:*`
-      capabilities the leg requires, after role expansion, which the executor resolves. The claim id and runner secret are not brief fields;
+      capabilities the leg requires, after role expansion, which the executor resolves.
+      A claimed session's `course` is the id of the loaded course, and its `scope` is the list
+      of forge paths from the claim answer, unchanged. For a claimed leg, `trusted` and
+      `reads_only` are booleans from the loaded course's leg declaration (R-BTN-182, R-BTN-183),
+      and `check` is the claim answer's boolean for whether the owners' `checks` map names
+      that course (R-BTN-114). A session without a claim carries only the home's forge path
+      in `scope` (an empty list if the home has no forge path). No field is derived from the
+      checkout's ticket file. These additions are optional in API 1: older runners may omit them.
+      `builtin` and `home` ignore them; a `pinned` executor may read them but supplies none of
+      them back to the runner. The claim id, runner secret and Baton credentials are not brief fields;
       credential inheritance is governed by R-BTN-144. `channel` is the address of the leg's
       channel (R-BTN-106). A handle may name
       the session's link, which the runner reports as R-BTN-113 says.

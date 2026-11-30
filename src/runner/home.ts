@@ -18,6 +18,17 @@ import { dropCourseTree, writeCourseTree } from '../defaults/course-tree';
 import { git, gitAsync } from '../defaults/git.mjs';
 import { parseSchemaId, type Resolve } from '../shared/schema.mjs';
 import { stdSchema } from '../shared/std.mjs';
+import { repoOfUrl } from './audit';
+
+/** The forge path a session without a claim can name, never a URL or local path. */
+export function homeScope(home: string): string[] {
+  try {
+    const path = repoOfUrl(git(home, ['config', '--get', 'remote.origin.url']).trim());
+    return path === null ? [] : [path];
+  } catch {
+    return [];
+  }
+}
 
 export interface CourseLoad {
   course: string;

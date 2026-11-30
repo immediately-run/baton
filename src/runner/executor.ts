@@ -44,6 +44,12 @@ export interface Brief {
   run_id?: string;
   ticket?: string;
   leg?: string;
+  /** B-265: the loaded course and its leg's trust and check classification. */
+  course?: string;
+  trusted?: boolean;
+  check?: boolean;
+  /** The claim answer's forge paths, or just the home's for an unclaimed session. */
+  scope?: string[];
   /** The home checkout the session works in, at the claim's snapshot. */
   checkout: string;
   snapshot_sha?: string;

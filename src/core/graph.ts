@@ -61,6 +61,8 @@ export interface Leg {
   autonomous: boolean;
   /** R-BTN-183: the leg's agent receives review data, not a checkout. */
   readsOnly: boolean;
+  /** R-BTN-107: the trust declaration passed to the executor, not a grant. */
+  trusted: boolean;
 }
 
 export interface Graph {
@@ -123,7 +125,7 @@ export function graphOf(json: unknown): Graph {
     stations: Record<string, { renamed_from?: string | string[]; entry?: { output: string; schema: string }[] }>;
     legs: Record<string, { from: string[]; to: string | string[]; max_runs?: number; max_queue?: number; renamed_from?: string | string[]; no_chain_from?: string[]; isolation?: 'session'; requires?: { capabilities?: string[] };
       kind?: 'person'; asks?: string; answer_source?: 'person'; expires?: { after_s: number; reached: string }; replay_safe?: boolean; max_duration?: number; conditions?: string[]; autonomous?: boolean; reads_only?: boolean;
-      arrives?: FactArrival; reconciles?: { to: Record<string, string | null> } } & ContractFields>;
+      trusted?: boolean; arrives?: FactArrival; reconciles?: { to: Record<string, string | null> } } & ContractFields>;
   };
   const legs = new Map<string, Leg>();
   const legRenames = new Map<string, string>();
@@ -136,7 +138,7 @@ export function graphOf(json: unknown): Graph {
       person: l.kind === 'person', asks: l.kind === 'person' ? l.asks ?? null : null, expires: l.kind === 'person' && l.expires ? { afterS: l.expires.after_s, reached: l.expires.reached } : null,
       ...(l.answer_source === 'person' ? { answerSource: 'person' as const } : {}),
       replaySafe: l.replay_safe !== false, maxDuration: l.max_duration ?? null,
-      conditionTypes: Array.isArray(l.conditions) ? [...new Set(l.conditions)] : null, autonomous: l.autonomous === true, readsOnly: l.reads_only === true });
+      conditionTypes: Array.isArray(l.conditions) ? [...new Set(l.conditions)] : null, autonomous: l.autonomous === true, readsOnly: l.reads_only === true, trusted: l.trusted === true });
     for (const old of names(l.renamed_from)) legRenames.set(old, id);
   }
   const entry = new Map<string, { output: string; schema: string }[]>();

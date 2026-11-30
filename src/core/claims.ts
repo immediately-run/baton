@@ -1572,6 +1572,7 @@ export class Claims {
       // B-134: the ticket's scope — its home and its `repos:` — as lowercased forge paths. The
       // runner audits each leg's pushes against this and reports what falls outside.
       scope: this.c.scope.scopeOf(c.ticket_id),
+      check: c.course_id != null && Object.hasOwn(this.c.admin.checkMap(repo), c.course_id),
       ...(graph && (graph.entry.size || [...graph.legs.values()].some((l) => l.inputs || l.outputs))
         ? { pointer_reach: pointerReach(this.c.store, repo, c.ticket_id) } : {}),
       ...(handoff ? { handoff_url: handoff } : {}), path, nonce: c.nonce, snapshot_sha: c.snapshot_sha,

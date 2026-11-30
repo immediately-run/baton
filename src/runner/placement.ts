@@ -36,7 +36,7 @@ export class Placement {
     this.log(`baton: ${reason}; not taking claims until executor placement recovers`);
   }
 
-  async canClaim(checkout: string): Promise<boolean> {
+  async canClaim(checkout: string, homeScope: readonly string[]): Promise<boolean> {
     const outage = this.outage;
     if (outage && this.now() < outage.next) return false;
     const generation = this.generation;
@@ -52,7 +52,7 @@ export class Placement {
         // or sending a leg environment, channel or forge proof.
         const handle = await this.executor.start({ brief: {
           kind: 'source', session_id: `source-probe-${randomBytes(6).toString('hex')}`,
-          checkout, paths: [], wrapper: LEG_PROCESS, env: {},
+          checkout, paths: [], wrapper: LEG_PROCESS, env: {}, scope: [...homeScope],
         } });
         await this.executor.stop(handle, 'placement-probe');
       }

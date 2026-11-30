@@ -7,7 +7,7 @@ import { batonNow } from '../shared/baton.mjs';
 import type { LocalQueue } from './queue';
 import type { RefState } from './audit';
 import { BatonApi, BatonRefusal, batonUnreachable } from './api';
-import { courseOf, dropCourse, freshSecret, loadCourse, readHead, type CourseLoad } from './home';
+import { courseOf, dropCourse, freshSecret, homeScope, loadCourse, readHead, type CourseLoad } from './home';
 import { builtinExecutor, type Executor, type Handle } from './executor';
 import { StateFile, leaseLostFrom, type PersistedClaim } from './state';
 import { ClaimRun, type ClaimOutcome, type Resume } from './claimRun';
@@ -124,6 +124,7 @@ export class Runner {
   private readonly verbose: boolean;
   /** R-BTN-107 (B-184): every leg and every call into repository code runs through it. */
   private readonly executor: Executor;
+  private readonly homeScope: string[];
   private readonly now: () => number;
   private stopped = false;
   /** 2026-10-24: draining — SIGTERM's path (complete the current leg, then stop). Set once;
@@ -173,6 +174,7 @@ export class Runner {
     this.o = { beatEvery: BEAT_MS, ...options };
     this.verbose = options.verbose ?? false;
     this.executor = options.executor ?? builtinExecutor();
+    this.homeScope = homeScope(options.home);
     this.log = this.verbose ? withTimestamps(options.log ?? (() => {})) : (options.log ?? (() => {}));
     this.now = options.now ?? batonNow;
     this.placement = new Placement(this.executor, this.now, this.log);
@@ -475,7 +477,7 @@ export class Runner {
     const placing = sandboxed && [...this.slots].some((slot) => !slot.ended && !slot.placedLeg);
     if (placing && !this.placement.paused) return null;
     if (sandboxed) {
-      if (!await this.placement.canClaim(this.o.home)) {
+      if (!await this.placement.canClaim(this.o.home, this.homeScope)) {
         if (!this.sidecar.placementSettled) await this.tick();
         return null;
       }
@@ -857,7 +859,7 @@ export class Runner {
   }
 
   private makeRun(checkout: string): ClaimRun {
-    return new ClaimRun(checkout, { ...this.o, now: this.now, verbose: this.verbose, log: this.log },
+    return new ClaimRun(checkout, { ...this.o, homeScope: this.homeScope, now: this.now, verbose: this.verbose, log: this.log },
       this.state, this.executor, this.sidecar, {
         homeAdvanced: () => this.refreshCourses(),
         placementFailed: () => {

@@ -14,31 +14,49 @@ import { keyCall, payload, course, rows, setAdminKeys, setClock, syncCall, cutov
 import { makeKey } from '../lib/sshKeys';
 import { Runner } from '../../src/runner/runner';
 import { BatonApi } from '../../src/runner/api';
-import { builtinExecutor, type Executor } from '../../src/runner/executor';
+import { builtinExecutor, bundleDigest, loadExecutor, type Brief, type Executor } from '../../src/runner/executor';
+import { homeScope } from '../../src/runner/home';
+import { Placement } from '../../src/runner/placement';
+import type { ClaimAnswer } from '../../src/shared/runner-wire';
 import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
 import { call as hostCall } from '#host';
 
 const board = inject('board');
 const T0 = Date.parse('2026-11-09T12:00:00Z');
+let owner: Awaited<ReturnType<typeof makeKey>>;
 
 beforeEach(async () => {
   await setClock(T0);
   const admin = await makeKey('ssh-ed25519', 'admin');
-  const owner = await makeKey('ssh-ed25519', 'docs-owner');
+  owner = await makeKey('ssh-ed25519', 'docs-owner');
   await setAdminKeys(admin);
   expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
   await cutover(T0);
 });
 
 /** `builtin`, with every start, exec and stop recorded. */
-function recording(): { executor: Executor; log: { op: string; session: string; kind?: string; argv?: string[] }[] } {
+async function recording(dir: string) {
   const inner = builtinExecutor();
+  const bundle = join(dir, 'bundle');
+  const records = join(dir, 'briefs.jsonl');
+  mkdirSync(bundle);
+  writeFileSync(join(bundle, 'executor.mjs'), `import { appendFileSync } from 'node:fs';
+export function createExecutor() {
+  return { api: 1, async start({ brief }) {
+    const { env, ...metadata } = brief;
+    appendFileSync(${JSON.stringify(records)}, JSON.stringify(metadata) + '\\n');
+    brief.scope?.push('unlisted/added-by-executor');
+    return { session_id: brief.session_id };
+  }, exec() {}, async stop() {}, async end() {} };
+}`);
+  const pinned = await loadExecutor(`pinned:${bundle}@sha256:${bundleDigest(bundle)}`, { log: () => {}, wrapper: '', node: process.execPath });
   const log: { op: string; session: string; kind?: string; argv?: string[] }[] = [];
   const executor: Executor = {
     ...inner,
-    source: 'pinned', digest: 'test',
+    source: pinned.source, digest: pinned.digest,
     async start(o) {
       log.push({ op: 'start', session: o.brief.session_id, kind: o.brief.kind });
+      await pinned.start(o);
       return await inner.start(o);
     },
     exec(h, argv, o) {
@@ -50,10 +68,29 @@ function recording(): { executor: Executor; log: { op: string; session: string; 
       await inner.stop(h, reason);
     },
   };
-  return { executor, log };
+  return { executor, log, briefs: () => readFileSync(records, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as Brief) };
 }
 
 describe('S-BTN-210: repository code runs only through the executor (R-BTN-107)', () => {
+  it('an unclaimed placement probe gives the pinned executor only the home forge path', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-210-probe-'));
+    try {
+      execFileSync('git', ['-C', dir, 'init', '-q']);
+      execFileSync('git', ['-C', dir, 'remote', 'add', 'origin', 'git@gitlab.example.test:group/sub/home.git']);
+      const { executor, briefs } = await recording(dir);
+      let now = 0;
+      const placement = new Placement(executor, () => now, () => {});
+      placement.unavailable('test');
+      now = placement.nextProbe;
+      expect(await placement.canClaim(dir, homeScope(dir))).toBe(true);
+      const [brief] = briefs();
+      expect(brief).toMatchObject({ kind: 'source', scope: ['group/sub/home'] });
+      for (const field of ['course', 'trusted', 'reads_only', 'check', 'claim_id']) expect(brief).not.toHaveProperty(field);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('collects the full output of short calls even when they exit together', async () => {
     const executor = builtinExecutor();
     const handle = await executor.start({ brief: {
@@ -77,8 +114,9 @@ describe('S-BTN-210: repository code runs only through the executor (R-BTN-107)'
     }
   });
 
-  it('each leg starts a session keyed by its run id; run and close are wrapper calls in it, never in the runner\'s process', async () => {
+  it.each([false, true])('starts each pinned leg with authoritative brief metadata (check course: %s)', async (check) => {
     const dir = mkdtempSync(join(tmpdir(), 'baton-210-'));
+    const bundleHome = mkdtempSync(join(tmpdir(), 'baton-210-bundle-'));
     const stateFile = join(tmpdir(), `baton-210-${process.pid}.json`);
     try {
       const g = (...a: string[]) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
@@ -87,10 +125,16 @@ describe('S-BTN-210: repository code runs only through the executor (R-BTN-107)'
         mkdirSync(dirname(join(dir, path)), { recursive: true });
         writeFileSync(join(dir, path), text);
       };
-      write('.baton/courses/roadmap-pr/course.json', `${JSON.stringify(roadmapPr, null, 2)}\n`);
+      const graph = {
+        ...roadmapPr, end: ['reviewed', 'merged'], short_waits: [],
+        stations: { filed: {}, 'pr-open': {}, reviewed: {}, merged: {} },
+        legs: { implement: { ...roadmapPr.legs.implement, trusted: true }, review: { from: ['pr-open'], to: ['reviewed', 'merged'], reads_only: true } },
+      };
+      write('.baton/courses/roadmap-pr/course.json', `${JSON.stringify(graph, null, 2)}\n`);
       write('.baton/baton.json', `${JSON.stringify({ courses: [{ id: 'roadmap-pr', version: 3 }] }, null, 2)}\n`);
       // Every call notes its pid and what it was handed.
       const leg = (name: string, result: string) => write(`.baton/courses/roadmap-pr/legs/${name}.mjs`, `import { appendFileSync } from 'node:fs';
+export const readsOnly = ${name === 'review'};
 const note = (ctx, call) => appendFileSync([ctx.checkout, '.baton', 'calls.jsonl'].join('/'), JSON.stringify({ leg: ${JSON.stringify(name)}, call, pid: process.pid, run_id: ctx.run_id ?? null }) + '\\n');
 export async function run(ctx) { note(ctx, 'run'); return ${result}; }
 export async function close(ctx, result) { note(ctx, 'close'); return 'https://example.test/close/' + ${JSON.stringify(name)} + '/' + (result && result.reached); }
@@ -98,20 +142,31 @@ export async function handoff(ctx) { note(ctx, 'handoff'); return 'https://examp
 `);
       leg('implement', `{ reached: 'pr-open', next: 'review' }`);
       leg('review', `{ end: 'done', reached: 'reviewed' }`);
+      write('tickets/R3-9910.mdx', '---\nrepos: [unlisted/from-ticket]\n---\n');
       g('add', '-A');
       g('-c', 'user.email=b184@test', '-c', 'user.name=b184 test', 'commit', '--no-gpg-sign', '-qm', 'courses');
       const sha = g('rev-parse', 'HEAD').trim();
       const base = structuredClone((board.states.A.state.items as Record<string, unknown>[]).find((i) => i.id === 'R3-9001')) as Record<string, unknown>;
-      expect((await syncCall('/v1/sync/board', payload(sha, null, board.states.A, {
-        registry: [course(3, 3)], state: { items: [{ ...base, id: 'R3-9910', requires: ['none'] }] }, ready: ['R3-9910'],
-      }))).status).toBe(200);
+      const posted = await syncCall('/v1/sync/board', payload(sha, null, board.states.A, {
+        registry: [course(3, 3, { course: graph })], state: { items: [{ ...base, id: 'R3-9910', path: 'tickets/R3-9910.mdx', repos: ['immediately-run/companion', 'unlisted/not-in-scope'], requires: ['none'] }] }, ready: ['R3-9910'],
+      }));
+      expect(posted.status, await posted.text()).toBe(200);
+      if (check) expect((await keyCall(owner, '/v1/owner/docs/settings', {
+        checks: { 'roadmap-pr': { conclusions: { merged: 'success', reviewed: 'failure' } } },
+      }, 'PUT')).status).toBe(200);
 
+      const claims: ClaimAnswer[] = [];
       const api = new BatonApi({
         url: 'https://baton.test',
-        transport: (req) => hostCall(req),
+        transport: async (req) => {
+          const res = await hostCall(req);
+          if (new URL(req.url).pathname === '/v1/runner/claim' && res.ok) claims.push(await res.clone().json() as ClaimAnswer);
+          return res;
+        },
         auth: (_m, _u, _b, secret) => ({ Authorization: `Bearer ${TOKENS['vm-a']}`, ...(secret ? { 'X-Runner-Secret': secret } : {}) }),
       });
-      const { executor, log } = recording();
+      // The bundle lives outside the checkout, as it would on a runner host.
+      const { executor, log, briefs } = await recording(bundleHome);
       const runner = new Runner({
         api, home: dir, repository: 'docs', hostname: 'vm-a', harness: 'opencode', capabilities: ['key:zai'], executor,
         session: 'b184-exec', courses: [{ course: 'roadmap-pr', version: 3 }], stateFile, beatEvery: 60_000, log: () => {},
@@ -124,6 +179,19 @@ export async function handoff(ctx) { note(ctx, 'handoff'); return 'https://examp
       // Each leg's session starts keyed by its run id's first session, of kind `leg`…
       const starts = log.filter((e) => e.op === 'start');
       expect(starts).toEqual(runIds.map((r) => ({ op: 'start', session: `${r.run_id}.r0`, kind: 'leg' })));
+      expect(claims).toHaveLength(1);
+      const [claim] = claims;
+      expect(claim).toMatchObject({ check, scope: ['immediately-run/companion', 'immediately-run/docs'] });
+      const received = briefs();
+      expect(received).toMatchObject([
+        { leg: 'implement', course: claim.course_id, scope: claim.scope, check: claim.check, trusted: true, reads_only: false },
+        { leg: 'review', course: claim.course_id, scope: claim.scope, check: claim.check, trusted: false, reads_only: true },
+      ]);
+      for (const brief of received) {
+        expect(brief).not.toHaveProperty('claim_id');
+        expect(brief).not.toHaveProperty('nonce');
+        expect(brief).not.toHaveProperty('forgeProof');
+      }
       // …and its run and close are wrapper calls in that session: `node <wrapper> <call> <script>`.
       for (const r of runIds) {
         const calls = log.filter((e) => e.op === 'exec' && e.session === `${r.run_id}.r0` && e.argv?.[0] === 'node').map((e) => [e.argv![2], e.argv![3].split('/').at(-1)]);
@@ -137,6 +205,7 @@ export async function handoff(ctx) { note(ctx, 'handoff'); return 'https://examp
       for (const c of calls) expect(c.pid).not.toBe(process.pid);
       expect(calls.map((c) => c.run_id)).toEqual([runIds[0].run_id, runIds[0].run_id, runIds[1].run_id, runIds[1].run_id]);
     } finally {
+      rmSync(bundleHome, { recursive: true, force: true });
       rmSync(dir, { recursive: true, force: true });
       rmSync(stateFile, { force: true });
       rmSync(`${stateFile}.spool.jsonl`, { force: true });

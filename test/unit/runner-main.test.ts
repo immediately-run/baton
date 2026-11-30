@@ -1492,7 +1492,7 @@ it('S-BTN-229: a finishing heartbeat fences only the omitted claim and skips its
     const end = vi.fn(async (_id: number, _body: unknown) => {});
     const api = { heartbeat, end } as unknown as BatonApi;
     const options = {
-      api, home, repository: 'docs', courses: [], stateFile, beatEvery: 50,
+      api, home, repository: 'docs', courses: [], stateFile, beatEvery: 50, homeScope: [],
       verbose: false, now: () => 1_000, log: () => {},
     };
     const live: ClaimRun[] = [];

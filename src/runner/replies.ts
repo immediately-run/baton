@@ -24,7 +24,7 @@ const claim = shape({
   course_id: optional(nullable(text)), course_version: optional(nullable(number)),
   course_source: optional(shape({ branch: isSourceBranch, sha: (v) => typeof v === 'string' && GIT_SHA.test(v) })),
   path: optional(nullable(text)), version: optional(text), default_branch: optional(text), handoff_url: optional(text),
-  leg_state: optional((v) => v === 'forge' || v === 'branch'), scope: optional(strings),
+  leg_state: optional((v) => v === 'forge' || v === 'branch'), scope: optional(strings), check: optional(bool),
   ticket_source: optional(nullable(shape({ kind: text, versions: nullable(text) }))),
   brief: optional(shape({ signed: bool, signer: optional(text), commit: text })),
   displaced: optional(text), evidence: optional(array(shape({ ref: text, kind: text }))),

@@ -29,6 +29,8 @@ export interface ClaimAnswer {
   forge_home?: { forge: Forge; path: string; webBase: string | null };
   forge_repositories?: CodeRepo[];
   scope?: string[];
+  /** R-BTN-114: whether the owners' checks map names the claimed course. */
+  check?: boolean;
   /** B-39: where the leg's declared pointers may reach (R-BTN-109). */
   pointer_reach?: PointerReach;
   brief?: { signed: boolean; signer?: string; commit: string };
