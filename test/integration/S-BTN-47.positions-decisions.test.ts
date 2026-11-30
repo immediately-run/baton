@@ -473,4 +473,16 @@ describe('S-BTN-47 positions, course changes and the dead-ticket queue', () => {
     ]));
     expect((o.json as unknown as { legs: unknown[] }).legs).toEqual([]); // no leg here passed an evidence pointer
   });
+
+  it('grants one new review when the corrected path already exceeds max_runs (B-419)', async () => {
+    const path: [string, string][] = [['implement', 'pr-open'], ...Array.from({ length: 4 }, () => ['review', 'reviewed'] as [string, string])];
+    const decision = { id: 'review-rounds-4', leg: 'adjudicate', asks: 'owner', options: [{ id: 'round', grants: { leg: 'review', runs: 1 } }] };
+    expect((await git.place('A', placed('reviewed', path, [['adjudicate', 'waiting', 'owner']], { decisions: [decision] })).post()).status).toBe(200);
+    expect((await keyCall(owner, '/v1/owner/docs/tickets/A/resolve', { decision: decision.id, answer: 'round' })).status).toBe(200);
+    expect(await rows(`SELECT runs_json FROM ticket_overrides WHERE ticket_id = 'docs:A'`)).toEqual([{ runs_json: '{"review":2}' }]);
+    expect((await git.place('A', placed('reviewed', path, [['review', 'ready']])).post()).status).toBe(200);
+    const w = await grantedRunner(owner, 'docs', 'w1', ['agent-venue']);
+    const claim = await start(w, 'A', 'review', 'req-granted-fifth-review');
+    expect((await w.call(`${claim}/advance`, { reached: 'reviewed', leg: 'review' })).json).toMatchObject({ rule_code: 'max-runs' });
+  });
 });

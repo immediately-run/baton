@@ -113,7 +113,7 @@ function fact(number: number, state: PrFact['state'], checks: (string | null)[],
   return { number, head: `claude/T-1-${number}`, state, pushedAt: at, pushes: commits.map((c) => c.at), checks, reviews, commits };
 }
 function rev(author: string, state: 'APPROVED' | 'CHANGES_REQUESTED' | 'COMMENTED', ago: number, body = ''): PrFact['reviews'][number] {
-  return { author, state, submittedAt: T0 - ago, body, url: `https://github.com/immediately-run/docs/pull/7#issuecomment-${T0 - ago}` };
+  return { author, state, submittedAt: T0 - ago, body, url: `https://github.com/org/docs/pull/7#issuecomment-${T0 - ago}` };
 }
 let gateRunner: number | null = null;
 /** Baton's record of each gate's run: a finished claim on T-1 whose run-tests leg passed the

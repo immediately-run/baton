@@ -299,8 +299,8 @@ function commitEvents(f: PrFact, counted: GateMarker[], answers: RoundAnswer[], 
 /** The path a change's timeline implies (R-BTN-74: "the change's timeline in order" — one PR,
  * or `together`'s several): the `open` leg opened it; each verdict is a `review`; a push after a verdict, before the next
  * one, was a `back` leg (the graph's only way back to `review`), whatever that verdict said, since a
- * verdict is on the head it was given on. Verdicts with no push between them — two reviewers of
- * one head — are one review.
+ * verdict is on the head it was given on. On the ungated course, verdicts with no push between
+ * them are one review; create-pr counts every recorded verdict instead.
  *
  * Under the gate (B-110), the walk reads one order of recorded verdicts, content pushes and the
  * branch's counted `Baton-Tests` markers (`markers`, verified against Baton's record): each marker is the `run-tests` leg's own step, at the station
@@ -561,8 +561,8 @@ function placeOf(fact: PrFact, graph: PrGraph, bounds: PrBounds = boundsOf(graph
   const rounds = bounds.gate ? fact.reviews.length : walked.filter((s) => s.leg === 'review').length;
   const path = position ? [...position.path] : walked;
   const last = position?.station ?? path.at(-1)!.reached;
-  // The rounds are the review steps the timeline walked. Under the gate (B-110) the owner's
-  // answer is read once they are spent, from Baton's record of the decision they posted — never
+  // Under the gate (B-110) the owner's answer is read once the recorded rounds are spent,
+  // from Baton's record of the decision they posted — never
   // a line in git or on the forge, which any pusher can write (the owner, 2026-11-03); its id
   // names the rounds spent, so an answer buys the round it was asked about. create-spec keeps
   // its own adjudicate, read from the line its close writes whenever the change rests at

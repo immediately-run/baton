@@ -2729,7 +2729,14 @@ export class Claims {
   /** B-110 (§6.8): an answer's grant — `runs` more of `leg` for this ticket, beside every other
    *  leg's grant (each leg its own key: granting one never resets another). */
   private grantRuns(item: string, actor: string, leg: string, runs: number): void {
-    const all = { ...this.grants(item), [leg]: this.grantedRuns(item, leg) + runs };
+    const ticket = this.item(item);
+    const graph = ticket?.course ? this.stations.graph(repositoryOf(item), ticket.course) : null;
+    const max = graph?.legs.get(leg)?.maxRuns;
+    const used = graph && max != null ? runsOf(graph, leg, ticket?.station?.path.map((s) => s.leg) ?? []) : 0;
+    // A corrected or imported history may already exceed the limit. The answer still buys
+    // one new run without discarding any of that history.
+    const grants = this.grants(item);
+    const all = { ...grants, [leg]: Math.max(grants[leg] ?? 0, used - (max ?? 0)) + runs };
     this.upsertOverride(item, actor, {});
     this.exec('UPDATE ticket_overrides SET runs_json = ? WHERE ticket_id = ?', JSON.stringify(all), item);
     this.event('override', actor, { runs: { [leg]: all[leg] } }, item);
