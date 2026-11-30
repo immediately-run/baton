@@ -270,24 +270,24 @@ function selectCourses(declared: RunnerOptions['courses'], chosen: string | unde
   return [one];
 }
 
-/** Older CLIs left no marker. Recover explicit mode from settings on the checked-out lineage,
- * not from unmerged branches or a leftover course directory. */
+/** Older CLIs left no marker. Use this checkout's recorded HEADs as evidence of what the
+ * runner could have served, not ancestry: a merge can include settings this home never saw.
+ * An expired or disabled reflog cannot recover a declaration the old CLI never recorded. */
 function hadExplicitCourses(home: string, repository: string): boolean {
   const deadline = performance.now() + FETCH_TIMEOUT_MS;
-  const read = (args: string[]) => {
+  const read = (args: string[], input?: string) => {
     const timeoutMs = Math.floor(deadline - performance.now());
     if (timeoutMs <= 0) throw new Error('timed out reading course declaration history');
-    return git(home, args, { timeoutMs });
+    return git(home, args, { timeoutMs, input });
   };
-  // A fast-forward can start on either side of a merge. Include changes to the interim
-  // version file: they can make an unchanged explicit declaration valid at that revision.
-  const revisions = read(['log', '--full-history', '--diff-merges=first-parent', '--no-renames', '--diff-filter=AMT',
-    '--no-patch', '--no-show-signature', '--format=%H', 'HEAD', '--', COURSE_SETTINGS, INTERIM_SETTINGS]);
+  const revisions = read(['reflog', 'show', '--no-show-signature', '--format=%H', 'HEAD']);
   const readBlob = (revision: string, path: string) => {
-    const [type, oid] = read(['ls-tree', '--format=%(objecttype) %(objectname)', revision, '--', path]).trim().split(' ');
-    return type === 'blob' ? read(['cat-file', 'blob', oid]) : null;
+    // Resolve tracked links in this tree, never against the current filesystem or outside it.
+    const result = read(['cat-file', '--batch-check=%(objectname) %(objecttype)', '--follow-symlinks'], `${revision}:${path}\n`);
+    const oid = /^([0-9a-f]+) blob\n$/.exec(result)?.[1];
+    return oid ? read(['cat-file', 'blob', oid]) : null;
   };
-  for (const revision of revisions.trim().split('\n').filter(Boolean)) {
+  for (const revision of new Set(revisions.trim().split('\n').filter(Boolean))) {
     const text = readBlob(revision, COURSE_SETTINGS);
     if (text === null) continue;
     let config: Record<string, unknown>;
@@ -296,12 +296,20 @@ function hadExplicitCourses(home: string, repository: string): boolean {
     // Keep Git errors outside the catch for invalid settings, so an incomplete read does
     // not authorize legacy discovery. Read both files from the same historical revision.
     const interim = typeof config.skills_version === 'number' ? null : readBlob(revision, INTERIM_SETTINGS);
-    try {
-      const declared = explicitCourses(config, () => settingsVersion(config, () => interim === null ? null : parseSettings(interim)));
-      if (declared === null) continue;
-      checkDeclaredCourses(declared.map((course) => ({ ...course, repository })));
-      return true;
-    } catch { /* this revision did not declare valid courses */ }
+    let declared: RunnerOptions['courses'] | null;
+    try { declared = explicitCourses(config, () => settingsVersion(config, () => interim === null ? null : parseSettings(interim))); }
+    catch { continue; }
+    if (declared === null) continue;
+    if (declared.length === 0) return true;
+    // The old CLI validated the heartbeat after --course selected the first matching entry.
+    // Any such valid selection is evidence, even if other entries would fail validation.
+    const names = new Set<string>();
+    for (const course of declared) {
+      if (names.has(course.course)) continue;
+      names.add(course.course);
+      try { checkDeclaredCourses([{ ...course, repository }]); return true; }
+      catch { /* try the next selectable course */ }
+    }
   }
   return false;
 }
