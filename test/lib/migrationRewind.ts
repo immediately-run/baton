@@ -26,6 +26,19 @@ export function seedSoakPosition(sql: SqlStorage): void {
   sql.exec('INSERT INTO soak_positions (repository_id, at) VALUES (?, ?)', 'docs', 10);
 }
 
+/** Clear the repository and credentials seeded by historical migrations. */
+export function clearImportTarget(sql: SqlStorage): void {
+  sql.exec("DELETE FROM repository_owners; DELETE FROM repositories; DELETE FROM credentials WHERE kind != 'legacy'");
+}
+
+/** An imported acknowledgement still waiting for the first ticket sync. */
+export function seedPendingPersonNeed(sql: SqlStorage, text: string) {
+  const row = { ticket_id: 'needs:A', idx: 1, text };
+  sql.exec(`INSERT INTO repositories (id, github, default_branch, sync_workflow) VALUES ('needs', 'o/needs', 'main', 'sync.yml')`);
+  sql.exec(`INSERT INTO pending_owner_state (repository_id, ticket_id, kind, key, row_json) VALUES ('needs', ?, 'need', '1', ?)`, row.ticket_id, JSON.stringify(row));
+  return row;
+}
+
 /** A deployed, capped runner and a board whose raw parents form a cycle, before 0142. */
 export function seedPreTierDropBoard(sql: SqlStorage, { fingerprint, publicKey, secretHash, at, oldHead, aHash, bHash, author }: {
   fingerprint: string; publicKey: string; secretHash: string; at: number; oldHead: string; aHash: string; bHash: string; author: string;

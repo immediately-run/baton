@@ -13,7 +13,7 @@ import type { Baton } from '../../src/cloudflare/baton';
 import { Git, hbBody, ORIGIN, sha256, syncToken } from '../helpers';
 import { makeKey, signedRequest } from '../lib/sshKeys';
 
-import { dropDerivedSchema, rewindOutsideNeeds, seedSoakPosition, seedPreTierDropBoard, setTierDropReady, setTierDropRank, TIER_DROP_FORGE_REPO } from '../lib/migrationRewind';
+import { clearImportTarget, dropDerivedSchema, rewindOutsideNeeds, seedPendingPersonNeed, seedSoakPosition, seedPreTierDropBoard, setTierDropReady, setTierDropRank, TIER_DROP_FORGE_REPO } from '../lib/migrationRewind';
 import { seedAdminRunnerSql, seedLegacyReviewerSql, seedSettingsSql } from '../helpers';
 
 describe('migration 0142: retire tiers (B-322)', () => {
@@ -143,10 +143,7 @@ it('S-BTN-50: a pre-outside-needs schema refuses an export containing a person-n
   const target = env.BATON.get(env.BATON.idFromName('outside-needs-pre-upgrade-import'));
   const bundle = await runInDurableObject(source, (o: Baton, state: DurableObjectState) => {
     const sql = state.storage.sql;
-    sql.exec(`INSERT INTO repositories (id, github, default_branch, sync_workflow) VALUES ('needs', 'o/needs', 'main', 'sync.yml')`);
-    // Pending imported acknowledgements must travel again even before the first sync.
-    const acknowledgement = { ticket_id: 'needs:A', idx: 1, text: 'Sign the form' };
-    sql.exec(`INSERT INTO pending_owner_state (repository_id, ticket_id, kind, key, row_json) VALUES ('needs', 'needs:A', 'need', '1', ?)`, JSON.stringify(acknowledgement));
+    const acknowledgement = seedPendingPersonNeed(sql, 'Sign the form');
     seedSettingsSql(sql, [['sealed_at', '100']]);
     const exported = o.core.ownerState.export(false);
     expect(exported.sections.person_needs_met).toEqual([acknowledgement]);
@@ -155,8 +152,7 @@ it('S-BTN-50: a pre-outside-needs schema refuses an export containing a person-n
   await runInDurableObject(target, (_o: Baton, state: DurableObjectState) => {
     const sql = state.storage.sql;
     rewindOutsideNeeds(sql);
-    // Historical migrations seed the old instance's repository and credentials.
-    sql.exec("DELETE FROM repository_owners; DELETE FROM repositories; DELETE FROM credentials WHERE kind != 'legacy'");
+    clearImportTarget(sql);
   });
   await runInDurableObject(target, async (o: Baton, state: DurableObjectState) => {
     // R-BTN-88: the importer's version guard must refuse this before inspecting sections.
