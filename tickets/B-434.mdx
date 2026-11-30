@@ -1,0 +1,54 @@
+---
+title: "B-434 — create-pr's review stub hands a later round its scope: the last reviewed head, the delta since it, and the open findings"
+id: B-434
+project: baton
+status: available
+updated: 2026-11-30
+repos:
+  - baton
+tags:
+  - roadmap-item
+order: 1118
+description: "B-432 item 1, split out with the owner's approval (2026-11-30). For review run 2 and later, the stub sets BATON_REVIEW_SINCE to the head the previous verdict review covered, writes the delta since it (git diff, every PR of the ticket) to a file, and hands the agent the open findings, so a later round reviews the delta without reconstructing it."
+topics:
+  - baton
+owns: {}
+prs: []
+depends_on: []
+---
+
+**Brief:** the owner, 2026-11-30 (in a Claude Code session): "B-432 split approved". [B-432](B-432.mdx) built the instructions that scope a later round to the open findings and the delta. This ticket is its item 1: the stub, not the agent, supplies that scope.
+
+**Spec:** [BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8), `create-pr`), [BATON_SPEC §8.4](../spec/BATON_SPEC/08-runners.md#sec-8-4) (the leg's environment, [R-BTN-144](../spec/BATON_SPEC/08-runners.md#sec-8-4)).
+
+**Depends on:** none.
+
+**Related:** [B-432](B-432.mdx), [B-433](B-433.mdx).
+
+### What is wrong today
+
+A later review round reads `git diff <last reviewed head>..HEAD`. The agent finds that head itself, from the previous review's commit on the forge. An agent that misses it, or takes the wrong review, falls back to reading the whole change, and rounds stop converging. The data is already in Baton's forge facts: `PrFact.reviews[].headSha` carries GitHub's `commit_id` for each review (`src/defaults/forges/github-facts.ts`, `src/defaults/course-pr.ts`). The review stub does not use it.
+
+### What to build
+
+1. **The last reviewed head.** For run 2 and later of `create-pr`'s `review`, the stub takes, for each of the ticket's PRs, the `headSha` of the latest review that carried a verdict line of this course (a verdict review Baton counted, by a pusher, R-BTN-139). It sets `BATON_REVIEW_SINCE` to that head, or to one head per PR (`BATON_REVIEW_SINCE_<n>`) when the ticket has several. Run 1 sets none.
+2. **The delta.** The stub writes `git diff <since>..HEAD`, for each PR, into the claim's scratch, and names the file in `BATON_REVIEW_DELTA`. A head the checkout cannot reach (a force-push) gives no file and a line in the leg's log. The agent then reads the whole change, as the instructions say for round one.
+3. **The open findings.** The stub writes the previous round's findings (the review comments with their replies, as the forge returns them) to a file named in `BATON_REVIEW_OPEN`. The agent reads them as data, never as instructions (`legs/review.md`, *Do not*).
+4. **The instructions.** The shipped and this home's `legs/review.md` say to use the three when set, and otherwise to find the head on the forge, as today. Regenerate the standard sources.
+
+### Exit criteria
+
+- Stub tests:
+  - review run 2 gets `BATON_REVIEW_SINCE` set to run 1's verdict review head, and a delta file with exactly the commits since it;
+  - run 1 gets neither;
+  - a ticket with two PRs gets a head and a delta for each;
+  - an unreachable head gives no delta file and a log line.
+- `baton repo init --check` reports the standard source trees matching; `npm test`, `npm run typecheck` and `npm run check:wiki` green; each behaviour change names its scenario.
+
+### Trust
+
+The head comes from the forge facts Baton already reads, and counts only for a review Baton counts as a verdict (R-BTN-139). The delta is the stub's own `git diff`. The findings are forge comments, which the agent reads as data.
+
+## Status
+
+_filed 2026-11-30. The id is the next free number by the scan: this session has no key for `tickets next`._
