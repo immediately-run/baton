@@ -381,7 +381,7 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
         .map((ticket) => ({ ticket, done: true, leg: start }));
     }
     const branchPatterns = [c.branch_pattern ?? DEFAULT_BRANCH_PATTERN, ...(c.previous_branch_pattern ? [c.previous_branch_pattern] : [])];
-    const fnCtx = { ...ctx, course: c.id, repository, tickets, closed: closedIds, done: doneIds, facts, branchPatterns, graph: course, ...(record ? { baton: record } : {}), positions: outside?.positions };
+    const fnCtx = { ...ctx, course: c.id, repository, defaultHead: at, tickets, closed: closedIds, done: doneIds, facts, branchPatterns, graph: course, ...(record ? { baton: record } : {}), positions: outside?.positions };
     const syncMjs = syncMjsOf(c.id);
     const standard = src ? src.standard : builtIn(c.id);
     let fn: StationFn;

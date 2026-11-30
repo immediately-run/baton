@@ -83,9 +83,9 @@ const recommendable = (id: string) => rows('SELECT 1 FROM ready_ticket_source WH
 /** One run-tests gate run (B-110): its marker on the branch, and the claim whose run-tests leg
  *  Baton recorded with that marker as its evidence — the only way a marker counts (round 1,
  *  finding 3: a marker in git is a record, never the authority). */
-interface Gate { at: number; tests: 'green' | 'red'; nonce: string; sha: string }
+interface Gate { at: number; tests: 'green' | 'red'; nonce: string; sha: string; base: string }
 function gate(ago: number, tests: 'green' | 'red' = 'green'): Gate {
-  return { at: T0 - ago, tests, nonce: `g${ago}`, sha: `9${ago.toString(16).padStart(39, '0')}` };
+  return { at: T0 - ago, tests, nonce: `g${ago}`, sha: `9${ago.toString(16).padStart(39, '0')}`, base: repo.sha() };
 }
 const contentSha = (at: number) => `c${at.toString(16).padStart(39, '0')}`;
 /** The PR branch's commits as the adapter records them: a content commit at each push, and each
@@ -100,7 +100,7 @@ function branch(pushes: number[], gates: Gate[]): BranchCommit[] {
       content = contentSha(e.at);
       out.push({ sha: content, at: e.at, parent, empty: false, message: 'work' });
     } else {
-      out.push({ sha: e.gate.sha, at: e.at, parent, empty: true, message: `baton: tests ${e.gate.tests} for T-1\n\nBaton-Tests: ${e.gate.tests}\nBaton-Tested: ${parent}\nBaton-Claim: ${e.gate.nonce}` });
+      out.push({ sha: e.gate.sha, at: e.at, parent, empty: true, message: `baton: tests ${e.gate.tests} for T-1\n\nBaton-Tests: ${e.gate.tests}\nBaton-Tested: ${parent}\nBaton-Tested-Base: ${e.gate.base}\nBaton-Claim: ${e.gate.nonce}` });
     }
   }
   return out;
