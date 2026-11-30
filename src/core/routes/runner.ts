@@ -2,7 +2,7 @@ import type { ClaimAnswer } from '../../shared/runner-wire';
 import type { BatonCore } from '../baton';
 import { BatonError, CLIENT_HEADER, json, readJson } from '../http';
 import { clientVersionOf } from '../../shared/versions.mjs';
-import { CAPABILITY_NAME, checkNoticeClaim, checkRepositoryId, GIT_BRANCH, GIT_REPO } from '../validate';
+import { CAPABILITY_NAME, checkClaim, checkNoticeClaim, checkRepositoryId, GIT_BRANCH, GIT_REPO } from '../validate';
 import { repositoryOf } from '../registry';
 import { requireFleetScope, runnerViewResponse } from '../runnerViews';
 import type { Courier } from '../notices';
@@ -15,7 +15,7 @@ import { requireRunnerKeyPolicy, runnerKeyAllowed } from '../runnerKeyPolicy';
 import { sha256Hex } from '../runnerApi';
 
 type RunnerAuthCore = Parameters<typeof authenticated>[0] & Pick<BatonCore, 'admin'>;
-type RunnerCore = Pick<BatonCore, 'store' | 'registry' | 'runners' | 'claims' | 'sql' | 'admin' | 'now' | 'queues' | 'resources' | 'cutover' | 'conditions' | 'blocks' | 'config'>;
+type RunnerCore = Pick<BatonCore, 'store' | 'registry' | 'runners' | 'claims' | 'sql' | 'admin' | 'now' | 'queues' | 'resources' | 'cutover' | 'conditions' | 'blocks' | 'config' | 'queueHealth'>;
 
 export async function runnerPrincipal(core: RunnerAuthCore, req: Request) {
   let cred = req.headers.get('X-Baton-Credential');
@@ -104,8 +104,8 @@ export async function runnerRoute(core: RunnerCore, req: Request, url: URL, prin
       // snapshot itself; a signed read must be its ancestor) burned the honest claim as
       // `cannot-finish:spec`, a counted, non-retryable attempt, where the stale board's
       // release is unpenalised.
-      const answer = claimWithIdle(core, runnerId, () => {
-        const a = core.claims.claim(runnerId, body);
+      const answer = claimWithIdle(core, runnerId, body, () => {
+        const a = core.claims.claim(runnerId, body, (ticket, evidence) => core.queueHealth.claimed(runnerId, ticket, core.now(), evidence));
         const ticket = String(a.ticket_id ?? '');
         if (ticket.includes(':')) {
           requireClaimKeyPolicy(core, cred, runnerId, Number(a.claim_id));
@@ -315,7 +315,7 @@ export async function probeRoute(core: Parameters<typeof verifySigned>[0] & Pick
 
 /** B-244: an idle refusal may queue a notification, but never commits the refused claim's
  *  transaction. The existing unblocked alarm sends the committed queue. */
-function claimWithIdle<T>(core: Pick<BatonCore, 'store' | 'config' | 'now' | 'blocks'>, runnerId: number, claim: () => T): T {
+function claimWithIdle<T>(core: Pick<BatonCore, 'store' | 'config' | 'now' | 'blocks' | 'claims' | 'queueHealth'>, runnerId: number, body: unknown, claim: () => T): T {
   try {
     return core.store.transaction(() => {
       const answer = claim();
@@ -323,6 +323,9 @@ function claimWithIdle<T>(core: Pick<BatonCore, 'store' | 'config' | 'now' | 'bl
       return answer;
     });
   } catch (e) {
+    if (e instanceof BatonError) {
+      core.store.transaction(() => core.claims.observeQueue(core.queueHealth, runnerId, body, e));
+    }
     if (e instanceof BatonError && (e.code === 'no-eligible-ticket' || e.code === 'not-eligible' || e.code === 'stale-skills')) {
       const seconds = Number(core.config.BATON_IDLE_NOTIFY_AFTER_S);
       const threshold = (Number.isSafeInteger(seconds) && seconds > 0 ? seconds : 1800) * 1000;

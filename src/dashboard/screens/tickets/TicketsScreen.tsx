@@ -24,7 +24,7 @@ export const TICKET_TABS: readonly { id: string; label: string; states: readonly
   { id: '', label: 'All', states: null },
   { id: 'ready', label: 'Ready', states: ['ready'] },
   { id: 'running', label: 'Running', states: ['running'] },
-  { id: 'blocked', label: 'Blocked', states: ['held', 'blocked', 'waiting-person', 'backing-off', 'suspended'] },
+  { id: 'blocked', label: 'Blocked', states: ['held', 'blocked', 'waiting-person', 'backing-off', 'awaiting-sync', 'suspended'] },
   { id: 'unconfirmed', label: 'Unconfirmed', states: ['unconfirmed'] },
   { id: 'closed-today', label: 'Closed today', states: ['closed'] },
 ];
