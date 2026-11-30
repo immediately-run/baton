@@ -13,7 +13,7 @@ import type { Baton } from '../../src/cloudflare/baton';
 import { Git, hbBody, ORIGIN, sha256, syncToken } from '../helpers';
 import { makeKey, signedRequest } from '../lib/sshKeys';
 
-import { dropDerivedSchema, rewindOutsideNeeds, seedPreTierDropBoard, setTierDropReady, setTierDropRank, TIER_DROP_FORGE_REPO } from '../lib/migrationRewind';
+import { dropDerivedSchema, rewindOutsideNeeds, seedSoakPosition, seedPreTierDropBoard, setTierDropReady, setTierDropRank, TIER_DROP_FORGE_REPO } from '../lib/migrationRewind';
 import { seedAdminRunnerSql, seedLegacyReviewerSql, seedSettingsSql } from '../helpers';
 
 describe('migration 0142: retire tiers (B-322)', () => {
@@ -117,14 +117,21 @@ describe('migration 0142: retire tiers (B-322)', () => {
   });
 });
 
-it('S-BTN-72: the migrator upgrades a database that already recorded migration 147', async () => {
+it('S-BTN-72: outside needs upgrades main with migrations 147, 148 and 155 already applied', async () => {
   const stub = env.BATON.get(env.BATON.idFromName('migrations-0151'));
+  const baseLedger = [147, 148, 155].map((id) => ({ id, applied_at: 1 }));
+  await runInDurableObject(stub, (_o: unknown, state: DurableObjectState) => {
+    rewindOutsideNeeds(state.storage.sql);
+  });
   await runInDurableObject(stub, (o: Baton, state: DurableObjectState) => {
     const sql = state.storage.sql;
-    rewindOutsideNeeds(sql);
-    expect(sql.exec('SELECT id FROM _baton_migrations WHERE id = 147').toArray()).toEqual([{ id: 147 }]);
+    sql.exec('PRAGMA foreign_keys = ON');
+    const ledger = () => sql.exec('SELECT id, applied_at FROM _baton_migrations WHERE id >= 147 ORDER BY id').toArray();
+    expect(ledger()).toEqual(baseLedger);
+    seedSoakPosition(sql);
     o.core.migrate();
-    expect(sql.exec('SELECT id FROM _baton_migrations WHERE id >= 147 ORDER BY id').toArray()).toEqual([{ id: 147 }, { id: 151 }]);
+    expect(ledger()).toEqual([...baseLedger.slice(0, 2), { id: 151, applied_at: expect.any(Number) }, baseLedger[2]]);
+    expect(sql.exec('SELECT repository_id, at FROM soak_positions').toArray()).toEqual([{ repository_id: 'docs', at: 10 }]);
     expect(sql.exec("SELECT name FROM pragma_table_info('conditions') WHERE name = 'unranked_json'").toArray()).toEqual([{ name: 'unranked_json' }]);
     expect(sql.exec("SELECT name FROM pragma_table_info('tickets') WHERE name = 'outside_needs'").toArray()).toEqual([{ name: 'outside_needs' }]);
     expect(sql.exec('SELECT * FROM ready_ticket_source').toArray()).toEqual([]);

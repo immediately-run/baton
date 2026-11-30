@@ -291,6 +291,10 @@ type gets a channel refusal before any report. S-BTN-134: a course file with `er
 refused, naming the field. For S-BTN-131, a leg's `baton.*` raise is refused both on the channel
 and at the report route. The remaining binding and timer cases are in the proposals.
 
+| Scenario | Must hold | Rule |
+|---|---|---|
+| S-BTN-368 release soak | With one claimable ticket among 77 ready, report idle slot-minutes and the remaining refusal codes. An owner resolve and an outside closure count; an answer to a person leg does not. A claim taking the second offer is an inversion, but a recorded advice override is not. Repeated ends without a changed head and stale tickets are reported, not declared prerequisite waits. Fixed bounds give stable JSON and the CLI's text ends with its verdict. | R-BTN-368 |
+
 ### Gates
 
 Each gate is an invariant, the rule that owns it, and the scenarios or tests that prove it.

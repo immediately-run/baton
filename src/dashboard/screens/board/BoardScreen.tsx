@@ -17,6 +17,7 @@ import { Empty, ErrorNote, Loading, PageHeader, Section, StatusMark, useClock } 
 import type { ScreenProps } from '../contract';
 import { Chips, LeaseBar, OfferRunnerPicker, RunnerLink, TicketLink, offerViewLabel, useTicketPages, type Pages } from '../tickets/parts';
 import type { BoardAnswer, TicketRow, TicketsAnswer } from '../tickets/types';
+import { SoakPanel } from './SoakReport';
 import '../tickets/tickets.css';
 
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
@@ -89,6 +90,7 @@ export function BoardScreen({ params }: ScreenProps) {
   return (
     <>
       <PageHeader title="Board" sub="The repository as it stands: what is running, and what is ready, in Baton’s order." />
+      <SoakPanel key={repo} base={base} />
       <Section title="Ready" count={ready.first.data ? ready.rows.length : undefined} hint={offerViewLabel(ready.first.data?.offer_view) ?? 'Repository queue; actual offers depend on the runner'}>
         <OfferRunnerPicker base={base} value={runner} onChange={(runner) => select({ repo, runner })} />
         {board.error && !board.data ? <ErrorNote error={board.error} what="The board read" /> : null}

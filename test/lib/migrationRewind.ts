@@ -1,3 +1,5 @@
+import { MIGRATIONS } from '../../src/migrations';
+
 // Rewinding a migrated database must remove views and cross-table triggers before their
 // source tables. SQLite otherwise keeps an invalid view while older ALTER TABLEs run.
 export function dropDerivedSchema(sql: SqlStorage): void {
@@ -7,11 +9,21 @@ export function dropDerivedSchema(sql: SqlStorage): void {
 
 export const TIER_DROP_FORGE_REPO = 'fixture/tier-drop';
 
-/** Remove the outside-needs columns and ledger entry so the migrator sees 0147 as its head. */
+/** Rebuild the pre-outside-needs schema, including the soak migrations already on main. */
 export function rewindOutsideNeeds(sql: SqlStorage): void {
-  sql.exec('DELETE FROM _baton_migrations WHERE id > 147');
-  sql.exec('DROP TABLE person_needs_met');
-  sql.exec('ALTER TABLE tickets DROP COLUMN outside_needs');
+  sql.exec('PRAGMA foreign_keys = OFF');
+  dropDerivedSchema(sql);
+  for (const o of sql.exec("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'").toArray()) sql.exec(`DROP TABLE "${o.name}"`);
+  sql.exec('CREATE TABLE _baton_migrations (id INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL)');
+  // Replay the base schema in registry order, even though 155's ID is higher than 151.
+  for (const m of MIGRATIONS.filter(({ id }) => id <= 148 || id === 155)) {
+    sql.exec(m.sql);
+    sql.exec('INSERT INTO _baton_migrations VALUES (?, 1)', m.id);
+  }
+}
+
+export function seedSoakPosition(sql: SqlStorage): void {
+  sql.exec('INSERT INTO soak_positions (repository_id, at) VALUES (?, ?)', 'docs', 10);
 }
 
 /** A deployed, capped runner and a board whose raw parents form a cycle, before 0142. */

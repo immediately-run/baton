@@ -929,9 +929,7 @@ export class Blocks {
   /** Whether the set of live runners changed since the counts were last taken — time alone moves
    *  liveness, so the alarm asks this every tick and recounts only on a change (one read of the
    *  runners, never of the board). */
-  liveChanged(): boolean {
-    const now = this.c.now();
-    const ids = this.named<{ id: number }>(`SELECT w.id FROM runners w JOIN credentials c ON c.id = w.credential_id WHERE ${claimFleetSql(':now')} ORDER BY +w.id`, { now }).map((w) => w.id);
+  liveChanged(ids: number[]): boolean {
     return this.rows<{ value: string }>(`SELECT value FROM baton_settings WHERE key = 'fleet_live'`)[0]?.value !== JSON.stringify(ids);
   }
 

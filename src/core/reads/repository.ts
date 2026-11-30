@@ -6,6 +6,7 @@
 import { repositoryRead } from '../routes/public';
 import { BatonError, json } from '../http';
 import { STATS_WINDOW_MS } from '../stats';
+import { soakWindow } from '../soak';
 import { withCredentials } from './credentials';
 import { conditionsList } from './conditions';
 import type { ReadRoute } from './kit';
@@ -29,6 +30,11 @@ export const REPOSITORY_READS: ReadRoute[] = [
   legacy('ticket.history', { clock: false }),
   legacy('leg.runs'),
   legacy('leg.why', { etag: false }),
+  {
+    action: 'report.soak',
+    etag: false,
+    run: (cx, call) => ({ ok: true, ...cx.core.soak.of(call.repository!, soakWindow(call.url.searchParams, cx.now())) }),
+  },
   // `?runner=me` is a runner session's own answer, decided by its secret after authorization:
   // never conditional, so a `304` is never answered where the secret would have been refused.
   legacy('ticket.blocks', { etag: (call) => !call.url.searchParams.has('runner') && !call.url.searchParams.has('worker') }),
