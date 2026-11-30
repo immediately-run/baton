@@ -3,6 +3,7 @@
 // file by `ssh-keygen -Y sign` that Baton's verifier accepts. Node only: it runs ssh-keygen.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import * as http from 'node:http';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -17,6 +18,63 @@ import { call as hostCall } from '#host';
 const PUB = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOwner';
 const key = (p: string) => p;
 
+it('S-BTN-69: durably prepares private registration output before sending and never clobbers it', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'baton-register-cli-'));
+  const out = join(root, 'key');
+  let requests = 0;
+  let reserved = 0;
+  let prepared = '';
+  let body = '';
+  const server = http.createServer(async (req, res) => {
+    requests++;
+    reserved = statSync(out).mode & 0o777;
+    prepared = readFileSync(out, 'utf8');
+    for await (const chunk of req) body += chunk;
+    res.end(JSON.stringify({ credential_id: prepared.slice(0, 20) }));
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const url = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const args = (file: string) => ['runner', 'register', '--key', 'api', '--name', 'runner', '--url', url,
+    '--token', `brt_${'a'.repeat(16)}_${'b'.repeat(64)}`, '--out', file];
+  const register = (file: string) => main(args(file));
+  try {
+    await expect(register(join(root, 'missing', 'key'))).rejects.toThrow('ENOENT');
+    expect(requests).toBe(0);
+    const inject = `import fs from 'node:fs'; import {syncBuiltinESMExports} from 'node:module';
+      const write = fs.writeFileSync;
+      fs.writeFileSync = (fd, data, ...rest) => {
+        if (typeof fd === 'number' && typeof data === 'string' && data.startsWith('bak_')) throw new Error('ENOSPC: injected key write failure');
+        return write(fd, data, ...rest);
+      };
+      syncBuiltinESMExports();`;
+    const current = join(root, 'current');
+    const currentKey = `bak_${'1'.repeat(16)}_${'2'.repeat(64)}`;
+    writeFileSync(current, currentKey, { mode: 0o600 });
+    const child = spawn(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(inject)}`,
+      'cli/baton.mjs', ...args(out), '--identity', current], { stdio: ['ignore', 'ignore', 'pipe'] });
+    let stderr = '';
+    child.stderr.on('data', (chunk) => { stderr += chunk; });
+    const code = await new Promise((resolve, reject) => { child.once('error', reject); child.once('close', resolve); });
+    expect(stderr).toContain('ENOSPC: injected key write failure');
+    expect(code).toBe(2);
+    expect(requests).toBe(0);
+    expect(() => statSync(out)).toThrow('ENOENT');
+    expect(readFileSync(current, 'utf8')).toBe(currentKey);
+    expect(await register(out)).toBe(0);
+    expect(requests).toBe(1);
+    expect(reserved).toBe(0o600);
+    expect(prepared).toMatch(/^bak_[0-9a-f]{16}_[0-9a-f]{64}$/);
+    expect(JSON.parse(body)).toEqual({ name: 'runner', public_key: `${prepared.slice(0, 20)} sha256:${createHash('sha256').update(prepared).digest('hex')}` });
+    expect(readFileSync(out, 'utf8')).toBe(prepared);
+    await expect(register(out)).rejects.toThrow('EEXIST');
+    expect(requests).toBe(1);
+    expect(readFileSync(out, 'utf8')).toBe(prepared);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 /** A stdin for the confirm prompts' tests: a TTY that answers `line` once asked. */
 import { EventEmitter } from 'node:events';
 const fakeIn = (line?: string) => {
@@ -27,6 +85,12 @@ const fakeIn = (line?: string) => {
 };
 
 describe('plan: one request per command', () => {
+  it('S-BTN-72: acknowledges a person need through the scoped owner route', () => {
+    const p = plan('owner', ['need', 'met', 'docs', 'B-1', '2']);
+    expect(p).toEqual({ method: 'POST', path: '/v1/owner/docs/tickets/B-1/needs/met', body: { index: 2 } });
+    expect(matchAction(p.method, p.path, p.body)?.action.id).toBe('owner.need-met');
+    expect(() => plan('owner', ['need', 'met', 'docs', 'B-1', '0'])).toThrow('positive integer');
+  });
   it('S-BTN-323: every operator CLI write selects its key route and body', () => {
     const commands = [
       ...['reap', 'fence-clear', 'confirm', 'release'].map((verb, i) => [
@@ -39,6 +103,7 @@ describe('plan: one request per command', () => {
       ['repo.accept-post', 'admin', 'repo', 'accept-post', 'docs', 'a'.repeat(40)],
       ['repo.resync', 'admin', 'repo', 'resync', 'docs'],
       ['repo.resync', 'owner', 'repo', 'resync', 'docs'],
+      ['owner.resolve-all', 'owner', 'resolve', 'docs', '--decision', 'baton:retries', '--all', 'retry'],
       ['runner.status-request', 'runner', 'status', '7'],
       ['runner.wind-down', 'runner', 'wind-down', '7', '--repository', 'docs'],
       ['leg.stop', 'leg', 'stop', 'docs:A', '--yes'],
@@ -252,6 +317,8 @@ describe('plan: one request per command', () => {
   it('owner resolve and ticket history (R-BTN-78, R-BTN-81)', () => {
     expect(plan('owner', ['resolve', 'docs', 'R3-1', 'baton:retries', 'retry'], key))
       .toEqual({ method: 'POST', path: '/v1/owner/docs/tickets/docs%3AR3-1/resolve', body: { decision: 'baton:retries', answer: 'retry' } });
+    expect(plan('owner', ['resolve', 'docs', '--decision', 'baton:retries', '--all', '--station', 'filed', '--since', '2026-11-27T00:00:00Z', '--dry-run', 'park'], key))
+      .toEqual({ method: 'POST', path: '/v1/owner/docs/resolve', body: { decision: 'baton:retries', answer: 'park', station: 'filed', since: '2026-11-27T00:00:00Z', dry_run: true } });
     expect(plan('owner', ['resolve', 'docs', 'docs:R3-1', 'baton:stalled', 'park'], key).path).toBe('/v1/owner/docs/tickets/docs%3AR3-1/resolve');
     expect(() => plan('owner', ['resolve', 'docs', 'R3-1', 'baton:retries'], key)).toThrow("the answer (retry or park, or one of the posted decision's options) is required");
     expect(() => plan('owner', ['resolve', 'docs', 'R3-1', 'baton:retries', 'retry', 'extra'], key)).toThrow('no further argument');
@@ -553,6 +620,14 @@ describe('an owner or administrator key never runs a working-tree CLI (B-138)', 
     const dev = spawnSync('node', [cli, 'owner', 'grants', 'baton', '--dev', '-i', file, '--url', 'http://127.0.0.1:1'], { encoding: 'utf8' });
     expect(dev.status).toBe(2);
     expect(dev.stderr).not.toContain('working tree');
+    for (const [command, flag] of [
+      [['token', 'revoke', 'baton', 'a'.repeat(16)], '--confirm'],
+      [['settings', 'baton'], '--api-keys'],
+      [['settings', 'baton'], '--no-api-keys'],
+    ] as const) {
+      const afterBoolean = spawnSync('node', [cli, 'owner', ...command, flag, '--dev', '-i', file, '--url', 'http://127.0.0.1:1'], { encoding: 'utf8' });
+      expect(afterBoolean.stderr).not.toContain('working tree');
+    }
     // Round 1: a --dev that sits in a *value* position is that value, not the override —
     // `--capabilities --dev` names the capability string "--dev", and the guard still refuses.
     const asValue = spawnSync('node', [cli, 'owner', 'grant', 'baton', '--capabilities', '--dev', '-i', file, '--url', 'http://127.0.0.1:1'], { encoding: 'utf8' });

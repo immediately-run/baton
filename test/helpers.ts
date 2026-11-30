@@ -173,6 +173,10 @@ export async function signedCall(name: string, path: string, o: Omit<SignOptions
   return { res, replay };
 }
 
+/** What the shipped create-pr's agent legs need (B-429): a test that runs one registers with `INFERS`. */
+export const INFERENCE = ['inference:codegen-implement', 'inference:review'];
+export const INFERS = { executor: { provides: INFERENCE } };
+
 /** A heartbeat body with sensible defaults for `cred`'s host. B-142: the model tables' fields
  *  (`model_provider_id`, `billing`) are gone from the shape; the window test posts them. */
 export function hbBody(cred: keyof typeof TOKENS, over: Record<string, unknown> = {}) {
@@ -429,11 +433,24 @@ export function seedClaimLeg(fields: ClaimLegSeed): Promise<void> {
   return withCore((core) => insertFixture(core.store, 'claim_legs', fields));
 }
 
+/** S-BTN-243: give the bulk-seeded historical claims recorded runs, then reassign one holder. */
+export async function seedHistoricalChainRuns(runner: number, ticketId: string, requestId: string): Promise<void> {
+  await rows(`INSERT INTO claim_legs (claim_id, seq, leg, from_station, started_at, started_observation)
+    SELECT id, 1, 'old-fix', 'reviewed', claimed_at, 0 FROM claims WHERE request_id LIKE 'old-%'`);
+  await rows('UPDATE claims SET runner_id = ? WHERE ticket_id = ? AND request_id = ?', runner, ticketId, requestId);
+}
+
 type ClaimSeatSeed = {
   claim_id: number; capability: string;
 };
 export function seedClaimSeat(fields: ClaimSeatSeed): Promise<void> {
   return withCore((core) => insertFixture(core.store, 'claim_seats', fields));
+}
+
+export function seedCapabilityCapacity(capability: string, capacity: number): Promise<void> {
+  return withCore((core) => insertFixture(core.store, 'capability_capacity', {
+    capability, capacity, set_by: 'test', set_at: core.now(),
+  }));
 }
 
 type ClaimSeed = {
@@ -582,6 +599,10 @@ type ResourceInstanceSeed = {
 export function seedResourceInstance(fields: ResourceInstanceSeed): Promise<void> {
   return withCore((core) => insertFixture(core.store, 'resource_instances', fields));
 }
+/** The listing changed with no recount, as the route would run. */
+export async function setResourceInstanceRepositories(name: string, repositories: string[]): Promise<void> {
+  await withCore((core) => { core.store.exec('UPDATE resource_instances SET repositories = ? WHERE name = ?', JSON.stringify(repositories), name); });
+}
 
 type RunnerCapabilitySeed = {
   runner_id: number; capability: string; declared: string;
@@ -638,6 +659,15 @@ export function seedTicketOverrideIn(store: Pick<Store, 'exec'>, fields: TicketO
 }
 export function seedTicketOverride(fields: TicketOverrideSeed): Promise<void> {
   return withCore((core) => seedTicketOverrideIn(core.store, fields));
+}
+
+/** Reproduce a hold carried forward by migration 0146, optionally after event retention. */
+export function seedPreUpgradeExhaustion(ticket: string, pruneEvents = false): Promise<void> {
+  return withCore((core) => {
+    core.store.exec(`UPDATE ticket_overrides SET exhausted_retry_position = NULL
+      WHERE ticket_id = ? AND hold = 1 AND hold_reason = 'attempts-exhausted'`, ticket);
+    if (pruneEvents) core.store.exec('DELETE FROM events WHERE ticket_id = ?', ticket);
+  });
 }
 
 type TicketRowSeed = {
@@ -901,6 +931,13 @@ export function clearRepositoryDispatch(repository: string): Promise<void> {
 export function restorePrePostedHeadBackfillIn(store: Pick<Store, 'exec'>, repository: string): void {
   store.exec('UPDATE board_head SET posted_sha = NULL WHERE repository_id = ?', repository).toArray();
   store.exec('DELETE FROM _baton_migrations WHERE id = 84').toArray();
+}
+
+/** Restore the schema and absence of notices from before the unranked migration, keeping the fingerprint. */
+export function restorePreUnrankedIn(store: Pick<Store, 'exec'>): void {
+  store.exec("DELETE FROM conditions WHERE type = 'baton.unranked'");
+  store.exec('ALTER TABLE conditions DROP COLUMN unranked_json');
+  store.exec('DELETE FROM _baton_migrations WHERE id = 147');
 }
 export function setWebhookTrailingTimeIn(store: Pick<Store, 'exec'>, repository: string, at: number): void {
   store.exec("UPDATE webhook_dispatch SET trailing_at = ? WHERE repository_id = ?", at, repository).toArray();

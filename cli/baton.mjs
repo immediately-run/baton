@@ -79,9 +79,12 @@
 //   baton owner -i KEY courier revoke REPO FINGERPRINT
 //   baton owner -i KEY resolve REPO TICKET baton:retries|baton:stalled retry|park   (R-BTN-78)
 //   baton owner -i KEY resolve REPO TICKET DECISION OPTION   — a sync-posted decision's answer (B-110: review-rounds-3 round)
+//   baton owner -i KEY need met REPO TICKET INDEX             — acknowledge a person need (one-based)
+//   baton owner -i KEY resolve REPO --decision baton:retries --all [--station S] [--since ISO-UTC] [--dry-run] retry|park
 //   baton admin -i KEY repos                                         (B-90: the registry — one signed request, one JSON answer)
 //   baton owner -i KEY grants REPO                    (B-90: the repository's owners, grants and settings, and the bars in force)
-//   baton board -i KEY REPO                    (B-90: the dashboard's view of one repository — its courses, head, mode, ready tickets)
+//   baton tickets order [REPO | --ready] [-i KEY] [--runner-state FILE]
+//   baton board -i KEY REPO [--runner-state FILE]                    (B-90: the dashboard's view of one repository — its courses, head, mode, ready tickets)
 //   baton run [--home <checkout|home name>] [--repository ID] [--course ID] [--capabilities a,b] [--beat-every MS]
 //             [--harness opencode|claude-code] [--verbose]   (R-BTN-72: the runner loop; a home
 //             name resolves to its checkout, B-121)
@@ -166,7 +169,9 @@
 // https://baton.immediately.run.
 import { git } from '../src/defaults/git.mjs';
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { closeSync, existsSync, fsyncSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { signingKey } from '../src/client/sign.mjs';
@@ -279,7 +284,7 @@ function workingTreeRefusal(argv) {
  *  the owner and administrator commands' value-less flags (parseArgs booleans) are named here so
  *  `--yes --dev` still counts. An unknown boolean is read as value-taking, which refuses rather
  *  than bypasses — the safe direction. */
-const NO_VALUE_FLAGS = new Set(['transitive', 'cut-over', 'available', 'unavailable', 'clear', 'yes', 'json', 'admin', 'release-holders', 'no-required-bars', 'require-signed-control', 'no-require-signed-control', 'watch', 'all', 'dry-run']);
+const NO_VALUE_FLAGS = new Set(['transitive', 'cut-over', 'available', 'unavailable', 'clear', 'yes', 'json', 'admin', 'release-holders', 'no-required-bars', 'require-signed-control', 'no-require-signed-control', 'watch', 'all', 'confirm', 'api-keys', 'no-api-keys', 'dry-run']);
 function devFlagPositions(argv) {
   const at = [];
   for (let i = 1; i < argv.length; i++) {
@@ -336,6 +341,12 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
       body: { to_runner_id: numericId(positional[0], 'runner id'), kind: cmd === 'status' ? 'status_request' : 'wind-down' } };
   }
   const [verb, ...targets] = rest;
+  if (role === 'owner' && cmd === 'need' && verb === 'met') {
+    const { positional } = parseArgs(targets, ['json'], [], 3);
+    const [repo, ticket, index] = positional;
+    return { method: 'POST', path: `${owner(need(repo, 'the repository'))}/tickets/${enc(need(ticket, 'the ticket'))}/needs/met`,
+      body: { index: numericId(index, 'need index') } };
+  }
   if (role === 'admin' && cmd === 'claim' && ['reap', 'fence-clear', 'confirm', 'release'].includes(verb)) {
     const { flags, positional } = parseArgs(targets, ['json', 'yes'], [], 1);
     const id = numericId(positional[0], 'claim id');
@@ -394,12 +405,28 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
     }
     throw new Error('baton ticket history TICKET [--before ID] [--limit N] | baton ticket show TICKET');
   }
+  if (role === 'tickets' && cmd === 'order') {
+    const { flags, positional } = parseArgs(rest, ['ready'], ['runner-state'], 1);
+    if (flags.ready && positional.length) throw new Error('--ready lists the runner’s offers across all its repositories');
+    return { method: 'GET', path: flags.ready ? '/v1/runner/recommendations?all=1'
+      : `/v1/repositories/${encodeURIComponent(repoOrHome(positional[0], home))}/tickets`,
+      runnerState: flags['runner-state'], ticketOrder: flags.ready ? 'ready' : 'repository' };
+  }
   if (role === 'board') {
     // B-90: the board of one repository, as the dashboard reads it — a GET any key granted on the
     // repository, an owner of it or an administrator signs. B-121: the repository may come from
     // the home in force.
-    parseArgs(argv, [], [], 1);
-    return { method: 'GET', path: `/v1/repositories/${encodeURIComponent(repoOrHome(cmd, home))}/board` };
+    const { flags, positional } = parseArgs(argv, [], ['runner-state'], 1);
+    return { method: 'GET', path: `/v1/repositories/${encodeURIComponent(repoOrHome(positional[0], home))}/board`,
+      ...(flags['runner-state'] ? { runnerState: flags['runner-state'] } : {}) };
+  }
+  if (role === 'report' && cmd === 'soak') {
+    const { flags, positional } = parseArgs(rest, ['json'], ['from', 'to', 'max-idle-share', 'max-stale-hours'], 1);
+    const query = new URLSearchParams();
+    for (const key of ['from', 'to', 'max-idle-share', 'max-stale-hours']) {
+      if (typeof flags[key] === 'string') query.set(key, flags[key]);
+    }
+    return { method: 'GET', path: `/v1/repositories/${enc(repoOrHome(positional[0], home))}/report/soak${query.size ? `?${query}` : ''}` };
   }
   if (role === 'admin') {
     if (cmd === 'repos') {
@@ -564,6 +591,25 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
     throw new Error('baton admin repos|repo|grant|probe|resource|instance|capacity|settings|revoke|open');
   }
   if (role === 'owner') {
+    if (cmd === 'token' && rest[0] === 'create') {
+      const { flags, positional } = parseArgs(rest.slice(1), [], ['repo', 'role', 'capabilities', 'ttl', 'uses', 'grant-ttl'], 1);
+      if (flags.repo && positional.length) throw new Error('name the repository once');
+      const repo = repoOrHome(flags.repo ?? positional[0], home);
+      if (flags.role !== 'runner') throw new Error('--role must be runner');
+      return { method: 'POST', path: `/v1/owner/${encodeURIComponent(repo)}/tokens`, body: {
+        role: flags.role, capabilities: list(flags.capabilities) ?? [],
+        ...(flags.ttl ? { ttl_s: duration(flags.ttl) / 1000 } : {}),
+        ...(flags.uses ? { uses: Number(flags.uses) } : {}),
+        ...(flags['grant-ttl'] ? { grant_ttl_s: duration(flags['grant-ttl']) / 1000 } : {}),
+      } };
+    }
+    if (cmd === 'token' && rest[0] === 'revoke') {
+      const { flags, positional } = parseArgs(rest.slice(1), ['confirm'], ['repo'], 2);
+      if (!flags.confirm) throw new Error('pass --confirm to revoke the token and all credentials it registered');
+      const repo = repoOrHome(flags.repo ?? (positional.length === 2 ? positional[0] : undefined), home);
+      const id = need(positional.at(-1), 'the token id');
+      return { method: 'POST', path: `/v1/owner/${encodeURIComponent(repo)}/tokens/${encodeURIComponent(id)}/revoke`, body: { confirm: true } };
+    }
     if (cmd === 'grants') {
       // B-90: the repository's owners, grants, settings and bars in force, read-only.
       const { positional } = parseArgs(rest, [], [], 1);
@@ -615,8 +661,10 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
       } };
     }
     if (cmd === 'settings') {
-      const { flags, positional, groups } = parseArgs(rest, ['no-required-bars', 'require-signed-control', 'no-require-signed-control'], ['required-bar', 'course', 'except', 'tag-prefix', 'retry', 'max-failed', 'transcript-repos', 'unblocked-workflow', 'remind-after', 'code-repos', 'forge-ids', 'pushers'], 1);
+      const { flags, positional, groups } = parseArgs(rest, ['no-required-bars', 'require-signed-control', 'no-require-signed-control', 'api-keys', 'no-api-keys'], ['required-bar', 'course', 'except', 'tag-prefix', 'retry', 'max-failed', 'exhausted-retry', 'transcript-repos', 'unblocked-workflow', 'remind-after', 'code-repos', 'forge-ids', 'pushers'], 1);
       const body = {};
+      if (flags['api-keys'] && flags['no-api-keys']) throw new Error('choose --api-keys or --no-api-keys');
+      if (flags['api-keys'] || flags['no-api-keys']) body.api_keys = !!flags['api-keys'];
       if (flags['no-required-bars']) {
         if (groups.length) throw new Error('--no-required-bars clears them: name no --required-bar beside it');
         body.required_bars = [];
@@ -633,6 +681,7 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
       else if (flags['unblocked-workflow']) body.unblocked_trigger = { kind: 'github-app', workflow: flags['unblocked-workflow'] };
       // R-BTN-80: how long a sent notice waits for its decision before it is queued again, in seconds.
       if (flags['remind-after']) body.remind_after = Math.round(duration(flags['remind-after']) / 1000);
+      if (flags['exhausted-retry']) body.exhausted_retry_s = duration(flags['exhausted-retry']) / 1000;
       // B-127 (R-BTN-66 as amended): control inputs count only at owner-signed commits. On
       // tightens — any owner may; off is a loosening an `approvers.policy` approver signs for.
       if (flags['require-signed-control'] && flags['no-require-signed-control']) throw new Error('--require-signed-control and --no-require-signed-control name one state, not both');
@@ -677,7 +726,17 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
     if (cmd === 'resolve') {
       // R-BTN-78: an owner's answer to one of Baton's own decisions on a ticket. B-121: with a
       // home in force the repository position may be omitted, three positionals remaining.
-      const { positional } = parseArgs(rest, [], [], 4);
+      const { flags, positional } = parseArgs(rest, ['all', 'dry-run', 'json'], ['decision', 'station', 'since'], rest.includes('--all') ? 2 : 4);
+      if (flags.all) {
+        const [repo, answer] = home?.repository != null && positional.length === 1 ? [home.repository, ...positional] : positional;
+        if (flags.decision !== 'baton:retries') throw new Error('--all requires --decision baton:retries');
+        if (answer !== 'retry' && answer !== 'park') throw new Error('the answer must be retry or park');
+        return { method: 'POST', path: `/v1/owner/${encodeURIComponent(repoOrHome(repo, home))}/resolve`, body: {
+          decision: flags.decision, answer, ...(flags.station !== undefined ? { station: flags.station } : {}),
+          ...(flags.since !== undefined ? { since: flags.since } : {}), ...(flags['dry-run'] ? { dry_run: true } : {}),
+        } };
+      }
+      if (flags.decision !== undefined || flags.station !== undefined || flags.since !== undefined || flags['dry-run']) throw new Error('--decision, --station, --since and --dry-run require --all');
       const fromHome = home?.repository != null && positional.length === 3;
       const [repo, ticket, decision, answer] = fromHome ? [home.repository, ...positional] : positional;
       const local = need(ticket, 'the ticket');
@@ -685,9 +744,9 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
       return { method: 'POST', path: `/v1/owner/${encodeURIComponent(repository)}/tickets/${encodeURIComponent(local.includes(':') ? local : `${repository}:${local}`)}/resolve`,
         body: { decision: need(decision, "the decision (baton:retries, baton:stalled or one the ticket's sync posted)"), answer: need(answer, "the answer (retry or park, or one of the posted decision's options)") } };
     }
-    throw new Error('baton owner grants|grant|revoke|owners|bar|settings|courier|resolve');
+    throw new Error('baton owner grants|grant|revoke|owners|bar|settings|courier|resolve|need met');
   }
-  throw new Error('baton admin … | baton owner … | baton board REPO');
+  throw new Error('baton admin … | baton owner … | baton board REPO | baton report soak REPO');
 }
 
 const GRANT_FLAGS = ['key', 'hostname', 'label', 'capabilities', 'max-claims'];
@@ -884,11 +943,79 @@ function grantBody(flags, readKey, extra) {
 /** @param {string} file */
 export function createApiKey(file, comment = '') {
   if (existsSync(file) || existsSync(`${file}.pub`)) throw new Error(`${file} or ${file}.pub already exists`);
-  const key = `bak_${randomBytes(8).toString('hex')}_${randomBytes(32).toString('hex')}`;
-  const line = `${key.slice(0, 20)} sha256:${createHash('sha256').update(key).digest('hex')}${comment ? ` ${comment}` : ''}`;
+  const { key, line } = newApiKey(comment);
   writeFileSync(file, `${key}\n`, { mode: 0o600 });
   writeFileSync(`${file}.pub`, `${line}\n`);
   return line;
+}
+
+function newApiKey(comment = '') {
+  const key = `bak_${randomBytes(8).toString('hex')}_${randomBytes(32).toString('hex')}`;
+  const line = `${key.slice(0, 20)} sha256:${createHash('sha256').update(key).digest('hex')}${comment ? ` ${comment}` : ''}`;
+  return { key, line };
+}
+
+async function registerRunner(args) {
+  const { flags } = parseArgs(args, [], ['token', 'name', 'key', 'out', 'url', 'home', 'identity'], 0);
+  const token = need(flags.token, '--token');
+  if (!/^brt_[0-9a-f]{16}_[0-9a-f]{64}$/.test(token)) throw new Error('--token must be a registration token');
+  const name = need(flags.name, '--name');
+  if (!/^[A-Za-z0-9.-]{1,253}$/.test(name)) throw new Error('--name must be a hostname');
+  const key = flags.key ?? 'ssh';
+  if (key !== 'ssh' && key !== 'api') throw new Error('--key must be ssh or api');
+  const homes = await homesContext(flags.home, flags.url ?? process.env.BATON_URL ?? null);
+  const url = registrationUrl(flags.url ?? process.env.BATON_URL ?? homes.inForce?.home.origin ?? DEFAULT_URL);
+  const out = resolve(flags.out ?? `baton-${name}`);
+  const dir = mkdtempSync(join(tmpdir(), 'baton-register-'));
+  const file = join(dir, 'key');
+  let output;
+  let publicOutput;
+  let keep = false;
+  try {
+    if (key === 'ssh') execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', file]);
+    const api = key === 'api' ? newApiKey() : null;
+    const publicKey = api?.line ?? readFileSync(`${file}.pub`, 'utf8').trim();
+    output = openSync(out, 'wx', 0o600);
+    writeFileSync(output, api?.key ?? readFileSync(file));
+    fsyncSync(output);
+    if (!api) {
+      publicOutput = openSync(`${out}.pub`, 'wx', 0o644);
+      writeFileSync(publicOutput, `${publicKey}\n`);
+      fsyncSync(publicOutput);
+    }
+    // Make the directory entry durable too, before a successful re-key can retire the old key.
+    const parent = openSync(dirname(out), 'r');
+    try { fsyncSync(parent); } finally { closeSync(parent); }
+    // If delivery of the reply is uncertain, keep the key that may already be registered.
+    keep = true;
+    const headers = flags.identity ? { 'Baton-Registration-Token': token } : { Authorization: `Baton-Token ${token}` };
+    const res = await send(url, { method: 'POST', path: '/v1/register', headers,
+      body: { name, public_key: publicKey } }, flags.identity);
+    if (res.status !== 200 || !res.json?.credential_id) {
+      if (res.status >= 400 && res.status < 500) keep = false;
+      throw new Error(`registration refused (HTTP ${res.status}${res.json?.code ? `, ${res.json.code}` : ''})`);
+    }
+    process.stdout.write(`${res.json.credential_id} ${out}\n`);
+    return 0;
+  } finally {
+    if (output !== undefined) {
+      closeSync(output);
+      if (!keep) rmSync(out, { force: true });
+    }
+    if (publicOutput !== undefined) {
+      closeSync(publicOutput);
+      if (!keep) rmSync(`${out}.pub`, { force: true });
+    }
+    rmSync(dir, { recursive: true });
+  }
+}
+
+function registrationUrl(value) {
+  const url = new URL(value);
+  if (!(url.protocol === 'https:' || (url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)))) {
+    throw new Error('registration tokens require HTTPS or a loopback HTTP server');
+  }
+  return url;
 }
 
 /** The base a course change is judged against: `--base`, else the remote's default branch. */
@@ -1133,11 +1260,45 @@ async function homesContext(flag, explicitUrl = null) {
   return resolveHomes({ flag, env: process.env, explicitUrl });
 }
 
+const connectionOptions = ['-i', '--url', '--home'];
+const isConnectionArg = (_, i, args) => connectionOptions.includes(args[i]) || connectionOptions.includes(args[i - 1]);
+
 /** The one management path's exit: 0 when Baton answered its JSON, 1 when the answer was not
  *  Baton's — a refusal, or a 2xx body that is not JSON (B-80) — and any error thrown up to the
  *  caller (the CLI prints `baton: …` and exits 2). Exported for the tests of that contract. */
 /** @param {string[]} argv @returns {Promise<number>} */
 export async function main(argv) {
+  if (argv[0] === 'runner' && argv[1] === 'register') return registerRunner(argv.slice(2));
+  // Help recognizes connection options without resolving a home or opening a key.
+  let start = 0;
+  while (start < argv.length) {
+    if (argv[start] === '--dev') start++;
+    else if (connectionOptions.includes(argv[start]) && argv[start + 1] && !argv[start + 1].startsWith('-')) start += 2;
+    else break;
+  }
+  const delimiter = argv.indexOf('--', start);
+  const helpArgs = argv.slice(start, delimiter === -1 ? undefined : delimiter).filter((x, i, args) => !isConnectionArg(x, i, args));
+  const [first, second, third] = helpArgs;
+  const wantsSoakHelp = () => {
+    for (let i = 2; i < helpArgs.length; i++) {
+      if (helpArgs[i] === '--help') return true;
+      if (['--from', '--to', '--max-idle-share', '--max-stale-hours'].includes(helpArgs[i])) i++;
+    }
+    return false;
+  };
+  if ((first === 'help' && second === 'report' && third === 'soak') ||
+      (first === 'report' && second === 'soak' && wantsSoakHelp())) {
+    process.stdout.write(`Usage: baton report soak [<repository>] [--from T] [--to T] [--max-idle-share PERCENT] [--max-stale-hours HOURS] [--json]
+Measure interventions, claim order, course deviations and capacity for one repository (defaults to the home in force).
+  --from T                Inclusive ISO 8601 time with offset (default: three days before --to)
+  --to T                  Exclusive ISO 8601 time with offset (default: server time)
+  --max-idle-share PERCENT  Maximum idle capacity percentage (default: 5)
+  --max-stale-hours HOURS   Maximum time without a course arrival (default: 24)
+  --json                  Print the report as versioned JSON
+Example: baton report soak docs --max-idle-share 10 --json
+`);
+    return 0;
+  }
   // B-138: an owner or administrator key signs with the code that reads it, so the CLI that
   // takes one is a pinned release — never a git working tree, whose code a push (a branch a leg
   // checks out) changes. `--dev` is the override for this repository's own development; the
@@ -1300,7 +1461,7 @@ export async function main(argv) {
     if (argv[1] === 'migrate-markers') return migrateMarkersMain(argv.slice(2));
     return initMain(argv.slice(2));
   }
-  if (argv[0] === 'tickets') {
+  if (argv[0] === 'tickets' && argv[1] !== 'order') {
     // B-111's check, and B-112's ticket commands: repository commands in the defaults beside
     // `repo sync` (src/defaults/tickets.ts), each writing one commit pushed to the default branch.
     const { ticketsMain } = (await import('../scripts/baton-cli.mjs')).default;
@@ -1319,9 +1480,8 @@ export async function main(argv) {
   // positional REPO or a qualified ticket id always wins over all three sources; --url and
   // BATON_URL win for the origin, and a home whose origin differs from the one they name
   // refuses, both named (R-BTN-56: never guess across origins).
-  const isHomeOrUrl = (_, i, a) => a[i] === '-i' || a[i - 1] === '-i' || a[i] === '--url' || a[i - 1] === '--url' || a[i] === '--home' || a[i - 1] === '--home';
-  const { flags } = parseArgs(rest.filter(isHomeOrUrl));
-  const args = rest.filter((x, i, a) => !isHomeOrUrl(x, i, a));
+  const { flags } = parseArgs(rest.filter(isConnectionArg));
+  const args = rest.filter((x, i, a) => !isConnectionArg(x, i, a));
   for (let i = 0; i < rest.length; i++) {
     if (rest[i] === '--home' && rest[i + 1] === undefined) throw new Error('--home needs a value');
   }
@@ -1330,6 +1490,7 @@ export async function main(argv) {
   const p = plan(role, args, undefined, undefined, home);
   const url = flags.url ?? process.env.BATON_URL ?? homes.inForce?.home.origin ?? DEFAULT_URL;
   const keyFile = need(flags.identity, '-i KEY (an administrator, owner or runner key file)');
+  if (role === 'owner' && args[0] === 'token') registrationUrl(url);
   // B-182 (R-BTN-140): `--code-repos` entries whose ids the operator did not supply offline are
   // read from their forge here, before the settings PUT goes out — Baton never fetches.
   if (p.resolveCodeRepos) {
@@ -1372,6 +1533,15 @@ export async function main(argv) {
       throw new Error(`${p.readFile} is not JSON: the import posts a baton.owner-state/v1 export`);
     }
   }
+  if (p.runnerState || p.ticketOrder === 'ready') {
+    if (!p.runnerState) throw new Error('tickets order --ready requires --runner-state FILE (the runner’s private state file)');
+    let state;
+    try { state = JSON.parse(readFileSync(p.runnerState, 'utf8')); }
+    catch { throw new Error('could not read the runner state file'); }
+    if (typeof state?.secret !== 'string' || !state.secret) throw new Error('the runner state has no secret; use the private file of a running runner');
+    p.runnerSecret = state.secret;
+  }
+  if (p.ticketOrder) return printTicketOrder(p, (request) => send(url, request, keyFile));
   const { status, json, text } = await send(url, p, keyFile);
   // A 2xx whose body is not JSON — an intermediary's login page, an HTML error, an empty body —
   // is a refusal, never success (B-80): the command fails, showing what arrived.
@@ -1386,6 +1556,9 @@ export async function main(argv) {
     process.stdout.write(`baton: owner state written to ${p.file} (mode 0600) — events_seq ${json.events_seq}, ${Object.keys(json.sections).length} sections\n`);
     return 0;
   }
+  if (role === 'report' && args[0] === 'soak' && status >= 200 && status < 300) {
+    return printSoak(json, args.includes('--json'));
+  }
   if (role === 'admin' && args[0] === 'open' && json?.url) process.stdout.write(`${json.url}\n`);
   else if (role === 'ticket' && args[0] === 'show' && json && status >= 200 && status < 300) {
     // B-126 (R-BTN-194): the provenance first — a privileged session sees whose words steer the
@@ -1398,6 +1571,61 @@ export async function main(argv) {
   }
   else process.stdout.write(`${JSON.stringify(json)}\n`);
   return status >= 200 && status < 300 ? 0 : 1;
+}
+
+/** @param {import('../src/core/soak').SoakReport} report @param {boolean} json @param {(line: string) => void} write */
+export function printSoak(report, json, write = (line) => process.stdout.write(`${line}\n`)) {
+  if (json) write(JSON.stringify(report));
+  else {
+    const time = (at) => new Date(at).toISOString();
+    write(`${report.repository}: ${time(report.from)} to ${time(report.to)}`);
+    write(report.capacity_source);
+    for (const [label, bucket] of [...report.days.map((day) => [day.date, day]), ['Total', report.total]]) {
+      write(`${label}: ${bucket.interventions.length} intervention(s), ${bucket.order.inversions} inversion(s), ${bucket.course.deviations.length} deviation(s), ${bucket.course.stale.length} stale ticket(s)${bucket.course.stale_measured ? '' : ' (incomplete observations)'}`);
+      for (const r of bucket.capacity) write(`  runner ${r.runner_id}: ${r.idle_slot_minutes.toFixed(2)} idle slot-minutes (${(100 * r.idle_share).toFixed(2)}%); ${r.live_minutes.toFixed(2)} observed, ${r.unknown_minutes.toFixed(2)} unknown minutes; refusals: ${Object.entries(r.refusals).map(([code, n]) => `${code}=${n}`).join(', ') || 'none'}`);
+    }
+    for (const r of report.total.interventions) write(`  ${time(r.at)} ${r.act} ${r.key ?? 'key not recorded'} ${r.ticket_id ?? '-'}`);
+    for (const r of report.total.order.claims) write(`  ${time(r.at)} ${r.ticket_id} position ${r.position ?? '-'}${r.overridden ? ' (advice overridden)' : ''}${r.skipped.length ? `; skipped ${r.skipped.join(', ')}` : ''}${r.skipped_outside ? `; ${r.skipped_outside} skipped outside this repository` : ''}`);
+    for (const r of [...report.total.course.deviations, ...report.total.course.stale]) write(`  ${time(r.at)} ${r.ticket_id} ${r.code}${r.leg ? ` ${r.leg}` : ''}`);
+    write(`${report.verdict}${report.failing.length ? ` ${report.failing.join(', ')}` : ''}`);
+  }
+  return report.verdict === 'PASS' ? 0 : 1;
+}
+
+/** Print Baton's order as rows, not a second ranking algorithm. */
+export async function printTicketOrder(p, request, write = (line) => process.stdout.write(`${line}\n`), warn = (line) => process.stderr.write(`${line}\n`)) {
+  const show = (id, o, course, state) => write([id, o.position, o.expedite, o.to_end, o.rank, o.ready_since, course, o.weight, o.group_position, state]
+    .map((v) => v ?? '-').join('\t'));
+  let cursor;
+  let header = false;
+  do {
+    const result = await request({ ...p, path: cursor ? `${p.path}?cursor=${encodeURIComponent(cursor)}` : p.path });
+    if (result.status < 200 || result.status >= 300 || !result.json) {
+      warn(JSON.stringify(result.json ?? { status: result.status, message: 'Baton answered no JSON' }));
+      return 1;
+    }
+    const body = result.json;
+    if (!header) {
+      write('ticket\tposition\texpedite\tto_end\trank\tready_since\tcourse\tweight\tgroup_position\tstate');
+      header = true;
+    }
+    if (p.ticketOrder === 'ready') {
+      if (!Array.isArray(body.recommendations) || body.recommendations.some((r) => r.order == null)) {
+        warn('Baton did not return offer-order keys; update the server');
+        return 1;
+      }
+      for (const r of body.recommendations) show(r.ticket_id, r.order, r.course.id, 'ready');
+      if (body.truncated) warn('Baton returned only its first 500 offers');
+      return 0;
+    }
+    if (!Array.isArray(body.tickets)) {
+      warn('Baton did not return a ticket list');
+      return 1;
+    }
+    for (const r of body.tickets) show(r.ticket_id, r.offer_order ?? { ...r, position: r.ready_position }, r.course, r.state);
+    cursor = body.next_cursor;
+  } while (cursor);
+  return 0;
 }
 
 // A pipe's write is asynchronous and `process.exit()` flushes nothing, so the command's final

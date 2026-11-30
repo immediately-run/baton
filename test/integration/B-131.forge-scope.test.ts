@@ -1,6 +1,7 @@
 import { expect, inject, it } from 'vitest';
-import { hbBody, keyCall, adminSession, sessionCall, ORIGIN, payload, course, cutover, setAdminKeys, setClock, sha256, syncCall, tick, withCore } from '../helpers';
+import { claimRow, hbBody, keyCall, makeApiKey, adminSession, sessionCall, ORIGIN, payload, course, cutover, setAdminKeys, setClock, sha256, syncCall, tick, withCore } from '../helpers';
 import { makeKey, signedRequest, type TestKey } from '../lib/sshKeys';
+import { setCredentialLifetime } from '../lib/b8-fixtures';
 import { call } from '#host';
 import type { Config } from '../../src/core/ports';
 import { forgeScope } from '../../src/core/forgeScope';
@@ -112,3 +113,56 @@ async function checkScope(armed: boolean) {
 
 it('B-131: only the holder can prove a run; only the broker can read its live, owner-listed scope', () => checkScope(false));
 it('B-131: the timeout tick does not restore broker scope or runner proof', () => checkScope(true));
+
+it('S-BTN-310: broker scope honors API-key repository policy and claim and credential deadlines', async () => {
+  const start = Date.now() + 3_600_000;
+  await setClock(start);
+  const [admin, owner, broker] = await Promise.all(['admin', 'owner', 'broker'].map((name) => makeKey('ssh-ed25519', name)));
+  const runner = await makeApiKey();
+  const setBroker = (line?: string) => withCore((core) => {
+    (core as unknown as { ports: { config: Config } }).ports.config.BATON_FORGE_BROKER_KEYS = line;
+  });
+  await setBroker(broker.publicKey);
+  try {
+    await setAdminKeys(admin);
+    for (const repo of ['docs', 'baton']) {
+      const added = await keyCall(admin, '/v1/admin/repositories', { id: repo, owner_keys_add: [owner.publicKey] });
+      expect(added.status, JSON.stringify(added.json)).toBe(200);
+      expect((await keyCall(owner, `/v1/owner/${repo}/grants`, { public_key: runner.line, hostname: 'broker-api', capabilities: ['agent-venue'] })).status).toBe(200);
+    }
+    expect((await syncCall('/v1/sync/board', payload(board.shas.A, null, board.states.A))).status).toBe(200);
+    await cutover(1, 'docs');
+    const secret = 'broker-api-secret';
+    const post = (path: string, body: unknown) => call(new Request(ORIGIN + path, { method: 'POST',
+      headers: { Authorization: `Bearer ${runner.key}`, 'X-Runner-Secret': secret, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }));
+    const beat = hbBody('vm-a', { hostname: 'broker-api', secret_hash: await sha256(secret) });
+    expect((await post('/v1/runner/heartbeat', beat)).status).toBe(200);
+    const claim = await post('/v1/runner/claim', { request_id: 'broker-api-1', ticket_id: 'docs:R3-9001' });
+    expect(claim.status).toBe(200);
+    const { claim_id } = await claim.json() as { claim_id: number };
+    const advance = await post(`/v1/runner/claims/${claim_id}/advance`, { leg: 'implement' });
+    expect(advance.status).toBe(200);
+    const { run_id } = await advance.json() as { run_id: string };
+    const read = () => keyCall(broker, `/v1/forge-scope/broker/${run_id}`);
+    const cap = start + 900_000;
+    expect(await read()).toMatchObject({ status: 200, json: { valid_until: cap } });
+    expect((await keyCall(owner, '/v1/owner/docs/settings', { api_keys: false }, 'PUT')).status).toBe(200);
+    expect((await read()).status).toBe(404);
+    await setClock(start + 60_000);
+    expect((await post('/v1/runner/heartbeat', { ...beat, courses: [{ repository: 'baton', course: 'roadmap-pr', version: 3 }] })).status).toBe(200);
+    expect((await keyCall(owner, '/v1/owner/docs/settings', { api_keys: true }, 'PUT')).status).toBe(200);
+    expect(await read()).toMatchObject({ status: 200, json: { valid_until: cap } });
+
+    for (const [absolute, idle] of [[cap - 120_000, cap], [cap + 60_000, cap - 60_000], [cap + 60_000, cap + 60_000]]) {
+      const deadline = Math.min(absolute, idle, cap);
+      await setCredentialLifetime(runner.key.slice(0, 20), absolute, idle - 7 * 86_400_000);
+      await setClock(deadline - 1);
+      expect(await read()).toMatchObject({ status: 200, json: { valid_until: deadline } });
+      await setClock(deadline);
+      expect((await read()).status).toBe(404);
+      expect(await claimRow(claim_id)).toMatchObject({ status: 'active' });
+    }
+  } finally {
+    await setBroker();
+  }
+});

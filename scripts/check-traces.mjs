@@ -228,10 +228,14 @@ function translateStep(step, P, env, k) {
   const sameTags = (runner) => JSON.stringify(Q.runners[String(runner)] ?? []) === JSON.stringify(k.tags[String(runner)] ?? []);
   for (const b of Q.ownerBars) if (b.legs.length) return { end: 'an owner bar on named legs (the model’s owner bars bar every leg)' };
   if (step.kind === 'harness' && JSON.stringify(P.claims) !== JSON.stringify(Q.claims)) return { end: 'the harness wrote a claim (a state Baton did not reach)' };
-  const silent = (runner) => {
-    const l = Q.liveness?.[String(runner)];
-    return !!l && step.now - l.lastSeen >= l.lease;
+  // Validate the wall-clock boundary before translating to the model's abstract ticks.
+  const heartbeatEnd = (c) => {
+    const l = Q.liveness?.[String(c.runner)];
+    return l ? l.lastSeen + l.lease : Infinity;
   };
+  const activeEnd = (c, recoveredAt = c.leaseRecoveredAt) => c.apiLeaseCapAt ??
+    Math.max(heartbeatEnd(c), (recoveredAt ?? -Infinity) + (Q.liveness?.[String(c.runner)]?.lease ?? 0));
+  const fenceEnd = (c) => c.fenceDeadline ?? c.apiLeaseCapAt ?? heartbeatEnd(c);
   for (const [id, d] of Object.entries(Q.claims)) {
     const c = P.claims[id];
     // R-BTN-35's other "taken away": docs' interim status at one
@@ -327,6 +331,17 @@ function translateStep(step, P, env, k) {
     }
     const m = env.ids[id];
     if (m == null) continue; // a claim from before the checked part (none: claims are made in it)
+    if (d.apiLeaseCapAt != null && d.apiLeaseCapAt !== c.apiLeaseCapAt) {
+      // Only disabling API keys writes a cap, once. An active claim freezes its lease end and its
+      // last authorized heartbeat; a pending fence freezes the heartbeat and keeps its own deadline.
+      const atDisable = c.apiLeaseCapAt == null && step.body?.api_keys === false &&
+        origin === `/v1/owner/${d.ticket.split(':')[0]}/settings`;
+      const frozen = c.status === 'active' ? d.apiLeaseCapAt === activeEnd(c) && d.fenceDeadline === heartbeatEnd(c)
+        : c.status === 'reaped' && c.fencePending && d.apiLeaseCapAt === heartbeatEnd(c) && d.fenceDeadline === c.fenceDeadline;
+      if (!atDisable || !frozen) return { reject: `claim ${id} did not freeze its authorized lease and heartbeat deadlines at policy disable` };
+    } else if (c.fencePending && d.fencePending && d.fenceDeadline !== c.fenceDeadline) {
+      return { reject: `claim ${id}'s pending fence changed its deadline (${origin})` };
+    }
     if (c.status === 'active' && d.status === 'active' && (d.leg !== c.leg || d.finished.length !== c.finished.length)) {
       if (!/\/advance$/.test(origin)) return { reject: `claim ${id}'s legs changed by ${origin}` };
       if (!sameTags(d.runner)) return { end: `runner ${d.runner} advances with other tags than at its first claim (the model’s TAGS are constant)` };
@@ -348,19 +363,19 @@ function translateStep(step, P, env, k) {
       if (origin === 'alarm' && d.endReason === 'reaped:release-unacknowledged') return { end: `claim ${id} reaped on an unacknowledged release (§9; messages are not modelled)` };
       if (origin === 'alarm' && d.endReason === 'reaped:leg-timeout') {
         const deliveredAt = c.timeoutRelease?.deliveredAt;
-        if (deliveredAt == null || step.now < deliveredAt + 900_000 || silent(d.runner)) return { reject: `claim ${id} reaped before the leg-timeout grace elapsed or after lease loss` };
+        if (deliveredAt == null || step.now < deliveredAt + 900_000 || step.now >= activeEnd(c, d.leaseRecoveredAt)) return { reject: `claim ${id} reaped before the leg-timeout grace elapsed or after lease loss` };
         if (!d.fencePending || d.fenceDeadline !== step.now + Q.liveness?.[d.runner]?.lease) return { reject: `claim ${id} reaped for leg-timeout without its fixed fence (R-BTN-90)` };
         acts.push(`heartbeat(${w})`, 'tick', 'tick', `timeoutReap(${m})`);
       } else if (origin === 'alarm') {
         // the lease ran out by Baton's clock (round 1, 1-A-0)
-        if (!silent(d.runner)) return { reject: `claim ${id} reaped by the alarm before runner ${d.runner}'s lease ran out` };
+        if (step.now < activeEnd(c, d.leaseRecoveredAt)) return { reject: `claim ${id} reaped by the alarm before runner ${d.runner}'s lease ran out` };
         tick();
         acts.push(`alarmReap(${m})`);
       } else if (/\/reap$/.test(origin)) {
-        if (d.fencePending) acts.push(`forceReap(${w})`);
+        if (d.fencePending && step.now < fenceEnd(c) && d.fenceDeadline === c.fenceDeadline) acts.push(`forceReap(${w})`);
         // R-BTN-19: a runner already silent past its lease is not fenced — the fence, timed out
-        else if (silent(d.runner)) { acts.push(`forceReap(${w})`); tick(); acts.push(`fenceTimeout(${m})`); }
-        else return { reject: `claim ${id} force-reaped without a fence while runner ${d.runner} was alive (R-BTN-19)` };
+        else if (!d.fencePending && step.now >= fenceEnd(c)) { acts.push(`forceReap(${w})`); tick(); acts.push(`fenceTimeout(${m})`); }
+        else return { reject: `claim ${id} force-reaped with the wrong fence for its heartbeat deadline (R-BTN-19)` };
       } else return { reject: `claim ${id} reaped by ${origin}` };
     } else if (c.status === 'active' && d.status === 'released' && d.endReason === 'released:stale-board') {
       if (origin !== '/v1/sync/board') return { reject: `claim ${id} released stale by ${origin}` };
@@ -392,7 +407,7 @@ function translateStep(step, P, env, k) {
     if (c.fencePending && !d.fencePending) {
       if (origin === '/v1/runner/heartbeat') acts.push(`fenceCleared(${w})`);
       else if (origin === 'alarm') {
-        if (d.fenceDeadline != null ? step.now < d.fenceDeadline : !silent(d.runner)) return { reject: `claim ${id}'s fence timed out before its expiry` };
+        if (step.now < fenceEnd(c)) return { reject: `claim ${id}'s fence timed out before its expiry` };
         tick();
         acts.push(`fenceTimeout(${m})`);
       } else if (/\/fence-clear$/.test(origin)) acts.push(`adminFenceClear(${m})`);

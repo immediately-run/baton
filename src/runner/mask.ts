@@ -108,7 +108,18 @@ const maskLiterals = (text: string, literals: readonly string[]): string => {
 export function maskLegOutput(text: string, secrets: readonly string[]): string {
   // B-311: key blocks first, on the raw text — a literal masked inside a banner must not hide
   // the block from its own pattern — then the literals, then class 5.
-  return maskLiterals(maskKeys(text), secrets).replace(new RegExp(BEARER_TOKEN.source, 'g'), '***');
+  return maskLiteralsAndBearers(maskKeys(text), secrets);
+}
+
+const maskLiteralsAndBearers = (text: string, secrets: readonly string[]): string =>
+  maskLiterals(text, secrets).replace(new RegExp(BEARER_TOKEN.source, 'g'), '***');
+
+/** Match against the whole stderr frame, then remove only the framing that survived masking. */
+export function maskStderrLine(line: string, frame: '\n' | '\r\n' | undefined, secrets: readonly string[]): string {
+  // To the key-block masker, the delimiter is not a second line of key material.
+  const masked = maskLiteralsAndBearers(maskKeys(line) + (frame ?? ''), secrets);
+  if (frame === undefined || !masked.endsWith('\n')) return masked;
+  return frame === '\r\n' && masked.endsWith('\r\n') ? masked.slice(0, -2) : masked.slice(0, -1);
 }
 
 /** The end `detail` a failed leg's claim carries (§9.4, B-256): the last line of the leg's error —
@@ -233,6 +244,9 @@ function completeLiterals(text: string, literals: readonly string[]) {
  *  still extends is held back, unlogged, until the next line completes the literal (masked as
  *  one) or shows it will never complete — and a hold that never completes leaves as `***`,
  *  never verbatim, for its bytes may be the literal's own.
+ *  That includes a disproved hold shorter than `MIN_SECRET_BYTES`: it stays masked (B-373, the
+ *  owner's answer of 2026-11-30 to B-316's criterion (c)). The bound is on a literal's length,
+ *  never on a hold's.
  *
  *  Three rules keep every byte of a literal out of the log (S-BTN-119):
  *  - the hold never cuts a literal the text holds whole: the run of literals the cut crosses

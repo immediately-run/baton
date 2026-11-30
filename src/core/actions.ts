@@ -133,7 +133,9 @@ export const ACTIONS: Action[] = [
   {
     id: 'repo.board', summary: 'One repository as the dashboard lists it: its ready tickets and the live claims’ holders.',
     effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/board' },
-    callers: REPOSITORY_READERS, input: NONE,
+    callers: REPOSITORY_READERS, input: { type: 'object', properties: {
+      offer_runner: { type: 'string', description: 'Dashboard session only: a live runner visible here, for its fleet positions (administrators) or repository positions (scoped sessions).' },
+    } },
   },
   {
     id: 'repo.blocked', summary: 'The repository’s blocked tickets with their blocks, or the tickets blocked on one thing.',
@@ -150,6 +152,16 @@ export const ACTIONS: Action[] = [
     effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/stats' },
     callers: REPOSITORY_READERS,
     input: { type: 'object', properties: { since: { type: 'string', description: 'An ISO time not in the future; the default window otherwise.' } } },
+  },
+  {
+    id: 'report.soak', summary: 'Measure interventions, order, course deviations and idle capacity over a UTC window.',
+    effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/report/soak' },
+    callers: REPOSITORY_READERS, input: { type: 'object', properties: {
+      from: { type: 'string', description: 'Inclusive ISO time; defaults to three days before `to`.' },
+      to: { type: 'string', description: 'Exclusive ISO time; defaults to server time.' },
+      'max-idle-share': { type: 'number', description: 'Maximum idle percentage, 0 to 100; defaults to 5.' },
+      'max-stale-hours': { type: 'number', description: 'Maximum hours without an arrival; defaults to 24.' },
+    } },
   },
   {
     id: 'repo.policy', summary: 'The repository’s policy, its guarantees and floors.',
@@ -291,6 +303,25 @@ export const ACTIONS: Action[] = [
     ui: { route: { method: 'POST', path: '/v1/ui/overrides/{ticket}' }, view: ['repository/tickets/{ticket}'] },
   },
   {
+    id: 'owner.need-met', summary: 'Mark one declared person need met (one-based index).',
+    effect: 'write', http: { method: 'POST', path: '/v1/owner/{repository}/tickets/{ticket}/needs/met' },
+    callers: [OWNER],
+    input: { type: 'object', required: ['index'], properties: { index: { type: 'integer' } } },
+  },
+  {
+    id: 'owner.resolve-all', summary: 'Answer retry decisions: retry or park the matching tickets together.',
+    effect: 'write', http: { method: 'POST', path: '/v1/admin/repositories/{repository}/resolve' },
+    ownerHttp: { method: 'POST', path: '/v1/owner/{repository}/resolve' },
+    callers: [ADMIN, OWNER, SESSION_ADMIN],
+    input: { type: 'object', required: ['decision', 'answer'], properties: {
+      decision: { type: 'string', const: 'baton:retries' }, answer: { type: 'string', enum: ['retry', 'park'] },
+      station: { type: 'string', description: 'Only tickets at this station.' },
+      since: { type: 'string', description: 'Only decisions opened at or after this ISO 8601 UTC time.' },
+      dry_run: { type: 'boolean', description: 'List matching tickets without answering.' }, confirm: CONFIRM,
+    } },
+    ui: { route: { method: 'POST', path: '/v1/ui/repositories/{repository}/resolve' }, view: ['repository/conditions'] },
+  },
+  {
     id: 'claim.force-reap', summary: 'Force-reap a live claim: its lease ends now.',
     effect: 'destructive', http: { method: 'POST', path: '/v1/admin/claims/{claim}/reap' },
     callers: [ADMIN, SESSION_ADMIN],
@@ -359,8 +390,9 @@ export const ACTIONS: Action[] = [
     effect: 'read', http: { method: 'GET', path: '/v1/repositories/{repository}/tickets' },
     callers: REPOSITORY_READERS,
     input: { type: 'object', properties: {
-      state: { type: 'string', enum: ['unconfirmed', 'running', 'waiting-person', 'held', 'blocked', 'backing-off', 'suspended', 'ready', 'closed', 'closed-today'], description: 'One state word, or a tab: blocked groups held, blocked, waiting-person, backing-off and suspended; closed-today is closed.' },
+      state: { type: 'string', enum: ['unconfirmed', 'running', 'waiting-person', 'held', 'blocked', 'backing-off', 'awaiting-sync', 'suspended', 'ready', 'closed', 'closed-today'], description: 'One state word, or a tab: blocked groups held, blocked, waiting-person, backing-off, awaiting-sync and suspended; closed-today is closed.' },
       q: { type: 'string', description: 'A case-insensitive substring of the id or the title.' },
+      offer_runner: { type: 'string', description: 'Dashboard session only: a live runner visible here, for its fleet positions (administrators) or repository positions (scoped sessions).' },
       cursor: { type: 'string', description: 'The next_cursor a page gave.' },
     } },
   },

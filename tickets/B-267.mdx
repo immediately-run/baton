@@ -15,6 +15,7 @@ topics:
 owns: {}
 prs: []
 depends_on: []
+order: 143
 ---
 
 **Brief:** immediately-run/fieldhouse `spec/FIELDHOUSE_SPEC.md` §6 (the forge gate, fieldhouse#37)'s landing gate forwards a push to a default branch only as a merge commit whose tree is the clean merge of the pull request's head onto the tip, so it can check what lands without trusting the runner. R-BTN-183 says "Squash or merge" and names nothing that selects. The owner, 2026-11-19: "file these and push to main".
@@ -46,3 +47,5 @@ The new input is a policy knob, written only through `approvers.policy` like eve
 ## Status
 
 _filed 2026-11-19._
+
+_(2026-11-29: ranked 143 in [Baton 0.1](../docs/plans/baton-0-1.mdx), phase C, by D9's default (the owner, 2026-11-29): Baton's half of Fieldhouse's forge gate, before the release soak, which runs on stage-2 hosts.)_

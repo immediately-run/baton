@@ -557,7 +557,9 @@ Designs for this section that are not built are on the proposal page
     A type id matches `^[a-z][a-z0-9-]{0,31}$`; `values` is a pattern in R-BTN-108's engine. A
     type declared `"from": "executor"` stands for what a runner's executor does: a capability of
     it counts for a runner only when its heartbeat's `executor.provides` names it (R-BTN-107),
-    never from what the runner or its grant declares. A role expands to its list once; roles do
+    never from what the runner or its grant declares, though the grant still has to admit it
+    (R-BTN-58). The rule holds for the type throughout a repository any of whose courses declares
+    it so. A role expands to its list once; roles do
     not nest. Baton accepts the file only if every capability a leg lists, after expansion, is
     of a declared type with a matching value, or is built-in. A role naming `human-operator` or
     another role holds the file (R-BTN-157); so does a role named a vocabulary name — a
@@ -676,7 +678,10 @@ Designs for this section that are not built are on the proposal page
     own words and exits non-zero. It refuses a course `.baton/baton.json` does not list.
   - **The agent command.** A leg's stub runs the home's `.baton/baton.json` `agent_command`,
     else the command of the harness `baton runner start --harness` names. The runner passes it
-    to every executor in `brief` (R-BTN-107). A repository's `agent_wrapper` — or
+    to every executor in `brief` (R-BTN-107). The command names the harness and its arguments,
+    not a model: the course chooses a leg's inference needs (R-BTN-121), and the runner's
+    executor resolves them to a model. A `--model` in the command is a fallback, used only by an
+    executor that resolves no needs. A repository's `agent_wrapper` — or
     `BATON_AGENT_WRAPPER` in the leg's environment, which wins — is one more command whose
     words precede the agent's; Baton builds nothing in its place.
     A `reads_only` leg instead uses the restricted invocation in R-BTN-183.
@@ -689,6 +694,9 @@ Designs for this section that are not built are on the proposal page
     - The command's exit is the agent's completion. A stub may also conclude an agent that
       stays silent or outlives the leg's ceiling: it kills the agent and judges the output
       received as it would an exit's. The bounds are the course's.
+      Silence is every signal quiet: the agent's stdout, the wrapper's log, the harness's
+      store and, where the stub can read it, CPU used by the agent's process tree, since a
+      tool the agent runs may work for long minutes without a line or a write.
     - The answer is the last line of the agent's output that begins with one of the course's
       values as a whole word, with at most one PR URL after it. No such line fails the leg.
     - A stub whose leg claims a PR verifies it on the forge before it reports a position: an

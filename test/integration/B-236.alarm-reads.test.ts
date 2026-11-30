@@ -153,9 +153,13 @@ describe('B-236 the alarm reads through indexes', () => {
   it.runIf(HOST === 'cloudflare')("a tick's rows_read is at most 100 on a production-sized state", async () => {
     await setClock(T0 + 180_000);
     const log = await capture(() => tick());
-    const read = log.reduce((n, l) => n + (l.cursor.rowsRead ?? 0), 0);
+    const queue = (sql: string) => /queue_claim_observations|queue_refusals|runner_starvation|baton\.no-runner|baton\.unclaimable/.test(sql);
+    const read = log.filter((l) => !queue(l.sql)).reduce((n, l) => n + (l.cursor.rowsRead ?? 0), 0);
+    const queueReads = log.filter((l) => queue(l.sql)).reduce((n, l) => n + (l.cursor.rowsRead ?? 0), 0);
     const top = log.filter((l) => (l.cursor.rowsRead ?? 0) > 0).map((l) => `${l.cursor.rowsRead} ${l.sql.replace(/\s+/g, ' ').slice(0, 220)}`);
     expect(read, top.join('\n')).toBeLessThanOrEqual(100);
+    // Queue-health reconciliation has a separate steady-state budget: no evidence and a live fleet.
+    expect(queueReads, top.join('\n')).toBeLessThanOrEqual(15);
   });
 
   it('the live set is the lease to the millisecond (R-BTN-9): live while last_seen_at + lease > now', async () => {

@@ -1,0 +1,65 @@
+---
+title: "B-419 — create-pr counts every review it ran, and a granted round fixes before it reviews"
+id: B-419
+project: baton
+status: available
+updated: 2026-11-30
+repos:
+  - baton
+tags:
+  - roadmap-item
+order: 1
+description: "A review whose fix pushed nothing never spends a round, so B-136 was reviewed 22 times; and the answer round reviews the same head again. Count each review that ran, send round through fix when findings are open, and ask the owner wherever the rounds are spent, at `fixed` as at `reviewed`."
+topics:
+  - baton
+owns: {}
+prs: []
+depends_on: []
+---
+
+**Brief:** the owner, 2026-11-29 (in a Claude Code session on bering), answering the supervisor's proposal to file the `create-pr` split tickets: "yes". The proposal, items 1 and 2: "Count review runs, not pushes", and "`round` becomes `fix` then review when findings are open".
+
+On 2026-11-30 the owner answered "yes, your proposed order is good" to item 4 below and B-430 and B-431: "Spent rounds at `fixed` ask you too", first among them with item 2.
+
+**Spec:** [BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8)), and `docs/standard-courses.mdx` ("`create-pr`’s test gate and its owner round").
+
+**Depends on:** none. **Related:** B-412 (a `fix` that pushes nothing twice asks the owner), B-420 (the split), B-427 (which moves the gate: settle the two together, since item 3's gate is the one it moves), B-430 and B-431 (how the question is shown and answered).
+
+### What is wrong today
+
+- `placeOf` and `timelineOf` (`src/defaults/course-pr.ts`) merge verdicts with no content push between them into one round. B-136's findings sat on a merged change and its open PR was in another repository, so `fix` pushed nothing: 22 reviews on Fieldhouse #50, 19 of them on head `545a0fe0`, and never an owner question ([the interventions log](../docs/interventions.mdx), 2026-11-29).
+- `round` reviews the head the last review refused. B-8's and B-361's last findings needed one more `fix`, which no answer gives.
+
+- **The rounds are spent but the ticket rests at `fixed`.** A push moves it there; a green gate queues `review` whatever the rounds (`placeOf`), `review` has run its 8 times, and the advance is refused `max-runs`. The question is asked only at `reviewed`, so nobody is asked. The runner claims it again about every two hours, spends a full `run-tests`, and ends `suspended:fixed` (B-361 and B-8 on 2026-11-30; B-131 ends the same way without a gate run). That the refusal is `max-runs` is read from the code; no log line names it.
+
+### What to build
+
+1. A round is a review that ran and gave a verdict, whether or not its head moved. Count Baton's recorded runs; a verdict with no recorded run, or a run that gave none (an environment failure), is no round. Redelivering one run's verdict counts once.
+2. `round`, with findings open, runs `fix`, then `run-tests`, then exactly one `review`. With none open it reviews, as today. A `fix` run granted this way that pushes nothing is B-412's case.
+3. With the rounds spent (item 1's count), a ticket at `fixed` whose gate is green asks `review-rounds-<n>` there too, with the same three options; `round` grants one `review` of the pushed head (no `fix` first: a push is the fix). `adjudicate` and the answers `merge` and `owner` take `fixed` as they take `reviewed`. No leg is ready meanwhile, so no runner is offered the ticket.
+4. The gate runs at most once on a head at `fixed` whose rounds are spent. A verdict already recorded for that head and merge base is read, not repeated.
+5. A ticket already past its rounds under the new count asks the owner once, at its next review's end; nothing that ran is undone.
+
+### Exit criteria
+
+- [ ] A scenario: reviews asking for changes with nothing pushed between them reach `adjudicate` at the course's limit.
+- [ ] A scenario: `round` with open findings runs `fix`, `run-tests` and one `review`, and a further `changes` asks again.
+- [ ] A scenario: at the course's limit, a push after a refused review, with a green gate, asks `review-rounds-<n>` at `fixed`, with no leg ready; the ticket is not offered again before the answer; `round` runs one `review` of that head.
+- [ ] Every existing round scenario stays, or the PR says why it changes. `docs/standard-courses.mdx` amended; `npm test` and `npm run typecheck` green.
+
+### Trust
+
+Rounds are counted from Baton's record, never from a comment, a commit message or a trailer, so a pusher can neither spend nor add a round. Only the owner's key answers.
+
+### Invariants
+
+- Only a run Baton recorded counts as a round; the owner's answer alone grants one past the limit (R-BTN-131).
+- A red head is never reported `fixed` without a push (B-231).
+
+## Status
+
+_2026-11-30: `order` 1112 to 1, at the owner's word (in a Claude Code session on bering: "Yes" to "Move B-419 up"): B-8, B-361 and B-131 were claimed and suspended again and again._
+
+_2026-11-30: items 3 and 4 and their scenario added after B-8's and B-361's loop._
+
+_filed 2026-11-29. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._

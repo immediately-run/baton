@@ -1,0 +1,13 @@
+---
+title: B-360 review round 2
+description: Findings and fixes for the second review of automatic hold settlement and bulk retry decisions.
+---
+
+Reviewed [Baton #473](https://github.com/immediately-run/baton/pull/473) at `46e21e6c`
+([review](https://github.com/immediately-run/baton/pull/473#pullrequestreview-6099876372)). The
+verdict was changes. S-BTN-47 covers both fixes on both hosts.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: successive course renames lose the automatic retry marker](https://github.com/immediately-run/baton/pull/473#discussion_r4728607852) | Fixed: canonicalize the stored marker on each accepted course rename. The regression checks both success and failure after two renames with a normal failure budget of two. |
+| [Blocking: an accepted snapshot can reach an end station through a fact arrival](https://github.com/immediately-run/baton/pull/473#discussion_r4728607860) | Fixed: settlement uses the terminal fact arrivals actually applied during the accepted snapshot. The regression covers a new head and a same-head refresh, alongside the refused-force closure test. |

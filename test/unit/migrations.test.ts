@@ -13,7 +13,7 @@ import type { Baton } from '../../src/cloudflare/baton';
 import { Git, hbBody, ORIGIN, sha256, syncToken } from '../helpers';
 import { makeKey, signedRequest } from '../lib/sshKeys';
 
-import { dropDerivedSchema, seedPreTierDropBoard, setTierDropReady, setTierDropRank, TIER_DROP_FORGE_REPO } from '../lib/migrationRewind';
+import { clearImportTarget, dropDerivedSchema, rewindOutsideNeeds, seedPendingPersonNeed, seedSoakPosition, seedPreTierDropBoard, setTierDropReady, setTierDropRank, TIER_DROP_FORGE_REPO } from '../lib/migrationRewind';
 import { seedAdminRunnerSql, seedLegacyReviewerSql, seedSettingsSql } from '../helpers';
 
 describe('migration 0142: retire tiers (B-322)', () => {
@@ -114,6 +114,55 @@ describe('migration 0142: retire tiers (B-322)', () => {
     expect(await beat.json()).toMatchObject({ runner_id: 7 });
     const claimed = await runner('/v1/runner/claim', { request_id: 'migration-test', ticket_id: 'docs:A' });
     expect(await claimed.json()).toMatchObject({ ticket_id: 'docs:A', claim_id: expect.any(Number) });
+  });
+});
+
+it('S-BTN-72: outside needs upgrades main with migrations 147, 148 and 155 already applied', async () => {
+  const stub = env.BATON.get(env.BATON.idFromName('migrations-0156'));
+  const baseLedger = [147, 148, 155].map((id) => ({ id, applied_at: 1 }));
+  await runInDurableObject(stub, (_o: unknown, state: DurableObjectState) => {
+    rewindOutsideNeeds(state.storage.sql);
+  });
+  await runInDurableObject(stub, (o: Baton, state: DurableObjectState) => {
+    const sql = state.storage.sql;
+    sql.exec('PRAGMA foreign_keys = ON');
+    const ledger = () => sql.exec('SELECT id, applied_at FROM _baton_migrations WHERE id BETWEEN 147 AND 163 ORDER BY id').toArray();
+    expect(ledger()).toEqual(baseLedger);
+    seedSoakPosition(sql);
+    o.core.migrate();
+    expect(ledger()).toEqual([147, 148, 155, 156, 158, 159, 160, 161, 162, 163].map((id) => ({
+      id, applied_at: id <= 155 ? 1 : expect.any(Number),
+    })));
+    expect(sql.exec('SELECT repository_id, at FROM soak_positions').toArray()).toEqual([{ repository_id: 'docs', at: 10 }]);
+    expect(sql.exec("SELECT name FROM pragma_table_info('conditions') WHERE name = 'unranked_json'").toArray()).toEqual([{ name: 'unranked_json' }]);
+    expect(sql.exec("SELECT name FROM pragma_table_info('tickets') WHERE name = 'outside_needs'").toArray()).toEqual([{ name: 'outside_needs' }]);
+    expect(sql.exec('SELECT * FROM ready_ticket_source').toArray()).toEqual([]);
+  });
+});
+
+it('S-BTN-50: a pre-outside-needs schema refuses an export containing a person-need acknowledgement', async () => {
+  const source = env.BATON.get(env.BATON.idFromName('outside-needs-export'));
+  const target = env.BATON.get(env.BATON.idFromName('outside-needs-pre-upgrade-import'));
+  const bundle = await runInDurableObject(source, (o: Baton, state: DurableObjectState) => {
+    const sql = state.storage.sql;
+    const acknowledgement = seedPendingPersonNeed(sql, 'Sign the form');
+    seedSettingsSql(sql, [['sealed_at', '100']]);
+    const exported = o.core.ownerState.export(false);
+    expect(exported.sections.person_needs_met).toEqual([acknowledgement]);
+    return exported;
+  });
+  await runInDurableObject(target, (_o: Baton, state: DurableObjectState) => {
+    const sql = state.storage.sql;
+    rewindOutsideNeeds(sql);
+    clearImportTarget(sql);
+  });
+  await runInDurableObject(target, async (o: Baton, state: DurableObjectState) => {
+    // R-BTN-88: the importer's version guard must refuse this before inspecting sections.
+    const sql = state.storage.sql;
+    expect(sql.exec('SELECT MAX(id) AS version FROM _baton_migrations').toArray()).toEqual([{ version: 155 }]);
+    expect(o.core.ownerState.isEmpty()).toBe(true);
+    await expect(o.core.ownerState.import('admin:test', bundle, new Set())).rejects.toThrow(/schema_version \d+ is not this Baton's 155/);
+    expect(o.core.ownerState.isEmpty()).toBe(true);
   });
 });
 

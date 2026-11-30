@@ -30,25 +30,31 @@ rely on it.
 `create-pr` is the default. It replaced the `pr` course, which a repository scaffolded before
 keeps until it switches.
 
+The default order within a course and repository is expedite, then fewer legs to an end (`to_end`) before rank, then oldest ready time, then ticket id.
+
 ## `create-pr`'s test gate and its owner round
 
 Two things in `create-pr` run without an agent (2026-10-24):
 
 - **`run-tests` — the gate before every review round.** After `implement` pushes, and after
-  every `fix`, the stub itself finds the ticket's PR branch in the home repository, fetches its
-  head and runs the repository's test script there — `npm run <test_script>`, the course file's
-  `test_script` (default `test`) — in a scratch worktree, bounded and non-interactive; your
-  checkout is never touched. No model runs, so the outcome never depends on one: green advances
+  every `fix`, the stub uses the forge's mapped open PR (including an explicit `prs:` link), not
+  a matching stale branch. A plain-git home falls back to its branch pattern. The stub fetches the
+  head and the current default branch, and merges them in a scratch worktree. It runs the
+  repository's test script on that candidate (`npm run <test_script>`, default `test`), bounded
+  and non-interactive; your checkout is never touched. If the candidate's npm lockfile differs
+  from the home checkout's, the gate runs `npm ci --ignore-scripts` there instead of linking the
+  home's `node_modules`. A merge conflict is red with “conflicts with the default branch” as
+  the reason; no test runs. No model runs, so the outcome never depends on one: green advances
   to the review round; red routes straight to `fix` — never back to `implement` — and the
-  marker it leaves on the branch, an empty commit on the head it tested, names the failing
-  script and its last lines. A run that never reached the tests is no verdict: dependencies
+  marker it leaves on the branch, an empty commit on the original PR head, records the default
+  branch commit and the reason for a red result. Setup failures are not verdicts: dependencies
   declared and none installed, a command the script names not found (exit 127) or not
   executable (126), a missing script, or a run longer than the gate's bound fails the leg with no
   marker, and the ticket goes back to the board as an environment failure rather than to `fix`
-  (B-230). A `fix` after a red gate must push: one that leaves the PR branch where it was fails
-  its leg instead of sending the same tree back to the gate (B-231) — unless the ticket's `repos:`
-  names another repository, whose PRs the stub cannot see. A `fix` run from `reviewed` may answer
-  the findings without a push. The gate may run 30 times (and `fix` 30 with it) while the review
+  (B-230). A `fix` after a red home gate must push: the stub's clean preparatory merge counts only
+  if it changes the candidate that failed. Otherwise a no-op agent fails its leg and sync
+  does not count the preparation-only push as a fix (B-231). A `fix` run to address review
+  findings may answer them without a push. The gate may run 30 times (and `fix` 30 with it) while the review
   rounds stay at 3: the gate is deterministic and cheap, and spending retries there harms
   nothing the way a wasted review round does. A repository whose suite runs longer than the
   gate's bound raises it in its own copy of the leg script (`baton repo init --course create-pr
@@ -62,9 +68,23 @@ Two things in `create-pr` run without an agent (2026-10-24):
   round — the answer itself grants its run). A fourth round still asking for changes asks
   again, as `review-rounds-4`.
 
-The gate's marker (`Baton-Tests: green|red`, `Baton-Tested`, `Baton-Claim`) is a record, not
+Before the `fix` agent starts, the stub merges the current default branch into the home PR
+branch and pushes a clean merge. If the merge conflicts, the agent resolves it first, regenerates
+lockfiles and generated files with the repository's tooling, then commits and pushes. The
+branch is never rebased. Both `run-tests` and `fix` check the forge first: when it confirms all
+the ticket's PRs are merged, the leg checks that each merge commit is an ancestor of its
+repository's freshly fetched default branch. Only then does it end at `merged` without running
+tests or starting an agent.
+
+The gate's marker (`Baton-Tests: green|red`, `Baton-Tested`, `Baton-Tested-Base`, `Baton-Claim`) is a record, not
 the authority: it counts only as the evidence Baton recorded for that claim's run, so a marker
-anyone else pushes is a push like any other and re-opens the gate. Nothing in git answers the
+anyone else pushes is a push like any other and re-opens the gate. A change to the default-branch
+commit invalidates the previous verdict even without a PR push or after approval. A refreshed
+green verdict resumes the merge path without a new review; red routes to `fix`. A retest at
+`adjudicated` adds a step there, after the owner's answer. Before starting the merge agent, the
+stub also tests the live home candidate unless Baton recorded the owner's `skip` waiver. A move
+since sync cannot carry an old green result into merge, and a waiver does not waive the forge's
+required checks or verification that the PRs merged. Nothing in git answers the
 owner's question either — no trailer, no comment line. The sync reads the branch's commits from
 the forge, or from the checkout's own git on a plain git repository. A PR in another repository
 (the ticket's `repos:` — every PR of a plain-git home's ticket) is gated by its own CI instead:
@@ -468,11 +488,13 @@ belongs in the leg's `.md` instead.
 
 The instructions are yours once scaffolded. Edit `.baton/courses/<course>/legs/<leg>.md` to
 match how your repository works: its checks, its review rubric, where its tickets live. A
-release of the CLI never touches them. Which model a leg runs on is the repository's choice
-too (§6.10, R-BTN-131): the stub runs `agent_command`'s `--model` exactly as written, and Baton
-delivers no advice about a model, a key or a route. A leg that should pick its model at run
-time, from the machine's configuration or the instance views, replaces its run with a leg
-override (`baton repo init --override <leg>`) that decides it there. Each leg's stub runs the command `.baton/baton.json`
+release of the CLI never touches them. Which model a leg runs on is
+the runner host's: a leg's course requires an inference need (`inference:review`, R-BTN-121), and
+the runner's executor resolves it to a model (R-BTN-107). The stub runs `agent_command` exactly as
+written (R-BTN-131); a `--model` in it is a fallback, used under an executor that resolves no
+needs, as `builtin`. A leg that should pick its model at run time, from the machine's configuration
+or the instance views, replaces its run with a leg override (`baton repo init --override <leg>`)
+that decides it there. Each leg's stub runs the command `.baton/baton.json`
 names in `agent_command` — [the two shipped ones are above](#the-agent-that-runs-the-legs) —
 with the ticket, the leg and the checkout as its arguments. It hands
 the agent the instructions, read at the claim's snapshot, through `BATON_INSTRUCTIONS`, so a

@@ -48,6 +48,20 @@ describe('B-168 the resources: two scopes, no runner uses, one reading per instr
     expect(await rows('SELECT scope, name FROM external_resources ORDER BY name')).toEqual([{ scope: 'service', name: 'disk:fs-1' }, { scope: 'account', name: 'llm:cap' }]);
   });
 
+  it('S-BTN-243: the usable-instance lookup follows an instance\'s repositories and what it serves (R-BTN-76)', async () => {
+    for (const name of ['llm:cap', 'llm:other']) await keyCall(admin, '/v1/admin/resources', { name, scope: 'account', detail_schema: SCHEMA });
+    const usable = () => rows('SELECT resource, repository_id, instance FROM usable_instances ORDER BY resource, repository_id, instance');
+    const put = async (serves: string[], repositories: string[]) =>
+      expect((await keyCall(admin, '/v1/admin/instances', { name: 'acct:cap', serves, repositories })).status).toBe(200);
+    await put(['llm:cap'], ['docs']);
+    expect(await usable()).toEqual([{ resource: 'llm:cap', repository_id: 'docs', instance: 'acct:cap' }]);
+    await put(['llm:cap', 'llm:other'], ['docs', 'baton']);
+    expect(await usable()).toEqual(['llm:cap', 'llm:other'].flatMap((resource) =>
+      ['baton', 'docs'].map((repository_id) => ({ resource, repository_id, instance: 'acct:cap' }))));
+    await put(['llm:other'], ['baton']);
+    expect(await usable()).toEqual([{ resource: 'llm:other', repository_id: 'baton', instance: 'acct:cap' }]);
+  });
+
   it('a runner\'s heartbeat `uses` and a claim\'s `bills` are read as absent, logged once a day, and refuse nothing', async () => {
     await keyCall(admin, '/v1/admin/resources', { name: R, scope: 'account', detail_schema: SCHEMA });
     await keyCall(admin, '/v1/admin/instances', { name: GO, serves: [R], repositories: ['docs'] });
@@ -154,7 +168,8 @@ describe('B-168 the settings: the unblocked trigger is a loosening, and the dash
     const settings = state.limits.settings.find((s) => s.repository_id === 'docs')!;
     // B-182's forge, web_base, code_repos and pushers and B-127's require_signed_control beside
     // them; required_independence is not among them.
-    expect(Object.keys(settings).sort()).toEqual(['code_repos', 'forge', 'pushers', 'remind_after', 'repository_id', 'require_signed_control', 'required_bars', 'retry', 'runner_pushers', 'scope_policy',
+    expect(Object.keys(settings).sort()).toEqual(['api_keys', 'code_repos', 'exhausted_retry_s', 'forge', 'pushers', 'remind_after', 'repository_id', 'require_signed_control', 'required_bars', 'retry', 'runner_pushers', 'scope_policy',
       'transcript_repos', 'unblocked_trigger', 'web_base']);
+    expect(settings.exhausted_retry_s).toBe(86400);
   });
 });
