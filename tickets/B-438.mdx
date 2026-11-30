@@ -1,0 +1,57 @@
+---
+title: "B-438 — The suite takes as long as it needs to, and no longer: find what grew, and split it across two CI jobs"
+id: B-438
+project: baton
+status: available
+updated: 2026-11-30
+repos:
+  - baton
+tags:
+  - roadmap-item
+order: 1117
+description: "Full CI runs took 15 to 24 minutes on 2026-11-30, against a comment that says about nine, and one was cancelled at the 25-minute limit. Find the cause, fix what is cheap, and shard the rest."
+topics:
+  - baton
+owns: {}
+prs: []
+depends_on: []
+---
+
+**Brief:** the owner, 2026-11-30 (in a Claude Code session on bering), of CI's job limit: "I'd consider not relying on github actions to run tests but baton instead, wdyt?". To the supervisor's proposal, and to "Should I raise the CI limit to 40 minutes and file the two CI tickets?", the owner answered "yes".
+
+**Spec:** none changes. The suite's shape is `vitest.config.ts` and `package.json`; the CI split is `.github/workflows/`.
+
+**Depends on:** none. **Related:** B-279 (shared test fixtures), B-412 (one rerun of a red gate), B-439 (which CI runs the suite).
+
+### What is wrong today
+
+- `ci.yml` said the suite takes about nine minutes. On 2026-11-30 full runs on pull requests took 15 to 24 minutes, and #506's was cancelled at 25 with no failing test found. The limit is 40 now.
+- The same suite runs in every `run-tests` leg on the runner's host, beside another claim's sandbox. Tests failed there on vitest's 5 s default (#510 raised it to 30 s).
+
+### What to build
+
+1. **A measurement first.** Per-file times on CI, on both projects, and what grew since the nine-minute runs. The PR states it.
+2. **What is cheap to fix** in the slowest files, without dropping a scenario.
+3. **A split across two parallel CI jobs** (`vitest --shard`), with one result the merge leg and a person read. `check:*`, typecheck and the package check run once.
+
+`.github/` is the owner's to change (`CLAUDE.md`): a leg writes the workflow change in the PR's description or a patch file and says what is left. The rest of the ticket is a leg's.
+
+### Exit criteria
+
+- [ ] The measurement is in the PR, with the slowest files named.
+- [ ] A full local suite is faster than before by a figure the PR states, or the PR says why not.
+- [ ] The workflow split is written out for the owner, with its Actions minutes compared to today's.
+- [ ] `npm test` and `npm run typecheck` green; the set of scenarios and gates the suite runs is the same.
+
+### Trust
+
+No new input. The workflow change is the owner's to apply.
+
+### Invariants
+
+- No scenario is dropped, skipped or given a weaker assertion to save time.
+- A red shard is a red check.
+
+## Status
+
+_filed 2026-11-30. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._
