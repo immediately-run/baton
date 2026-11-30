@@ -1,0 +1,12 @@
+---
+title: B-372 review round 7
+description: Finding and fix for an unreadable historical settings blob before valid proof in a later batch.
+---
+
+Reviewed [Baton #492](https://github.com/immediately-run/baton/pull/492) at `532780c6`
+([review](https://github.com/immediately-run/baton/pull/492#pullrequestreview-6110028067)).
+Verdict: changes, with one blocker.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: an unreadable fallback aborts recovery before the next primary batch](https://github.com/immediately-run/baton/pull/492#discussion_r4737459950) | Fixed. Recovery continues past unreadable blobs within the same deadline and reports the read failure if no valid declaration is found. S-BTN-313 covers inline proof in a later batch and retains the fallback-only error check. |
