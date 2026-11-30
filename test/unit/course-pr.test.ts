@@ -472,6 +472,15 @@ describe('create-pr: three rounds, then the owner', () => {
     expect(place([...three, other], over).decisions?.map((q) => q.id)).toEqual(['review-rounds-4']);
   });
 
+  it('S-BTN-43: a replacement PR does not reset spent rounds', () => {
+    const graph = { ...CREATE_PR_COURSE, legs: { ...CREATE_PR_COURSE.legs, review: { ...CREATE_PR_COURSE.legs.review, max_runs: 1 } } };
+    const refused = pr({ number: 1, head: 'unmapped-old-branch', state: 'closed', pushedAt: T0 - 20, reviews: [three[0]] });
+    const replacement = pr({ number: 2, pushedAt: T0 + 10, repository: 'o/code', checks: ['success'] });
+    const placed = stationsPr({ tickets: [{ ...ticket('A'), repos: ['o/code'] }], facts: [refused, replacement],
+      repository: 'o/home', closed: new Set(), graph, baton: { legs: [reviewRun(three[0])] } }).stations.A;
+    expect(placed).toMatchObject({ station: 'fixed', next_leg: 'adjudicate', decisions: [{ id: 'review-rounds-1' }] });
+  });
+
   it('a line in git or on the forge is no answer: the comment spelling and an early answer count for nothing (finding 3)', () => {
     // The comment line any pusher can write: still waiting on the owner.
     expect(place([...three, note(T0 + 50, '<!-- baton:adjudicated merge -->\nnothing reproduced')])).toMatchObject({

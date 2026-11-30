@@ -185,7 +185,7 @@ it.each(['closed', 'rounds spent'] as const)('queues conclude from the new revie
   expect(await placement()).toEqual([{ station: 'requested', next_leg: 'conclude' }]);
 });
 
-it('waits at recorded fixed when the gate passed but the review budget is spent (B-419)', async () => {
+it.each([false, true])('waits at recorded fixed when the gate passed but the review budget is spent (B-419, replacement: %s)', async (replacement) => {
   const graph = { ...CREATE_PR_COURSE, legs: { ...CREATE_PR_COURSE.legs, review: { ...CREATE_PR_COURSE.legs.review, max_runs: 1 } } };
   const git = await setup(graph);
   const runner = await register('vm-a', { ...INFERS, courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] });
@@ -198,11 +198,16 @@ it('waits at recorded fixed when the gate passed but the review budget is spent 
   expect((await endClaim('vm-a', runner.secret, id, { reached: 'fixed', end_reason: 'suspended:fixed', next: 'review',
     ended_at_sha: sha(3), finished_self_loop: true })).status).toBe(200);
   const facts = [pr(1, { state: 'open', head: 'work/B-166', checks: ['success'],
-    reviews: [{ author: 'runner', state: 'CHANGES_REQUESTED', submittedAt: 20, url }], commits: [
+    reviews: replacement ? [] : [{ author: 'runner', state: 'CHANGES_REQUESTED', submittedAt: 20, url }], commits: [
       { sha: sha(1), at: 10, parent: null, empty: false, message: 'implementation' },
       { sha: sha(2), at: 30, parent: sha(1), empty: false, message: 'fix' },
       { sha: sha(3), at: 40, parent: sha(2), empty: true, message: `tests\n\nBaton-Tests: green\nBaton-Tested: ${sha(2)}\nBaton-Claim: ${nonce}` },
     ] })];
+  if (replacement) {
+    facts[0].number = 2;
+    facts.push(pr(1, { state: 'closed', head: 'work/B-166', pushedAt: 10,
+      reviews: [{ author: 'runner', state: 'CHANGES_REQUESTED', submittedAt: 20, url }] }));
+  }
   const sync = async () => {
     const baton = await withCore((core) => ({ ...core.claims.syncRecord('docs'), outside: { ...outsideWorkRecord(core, 'docs', null), sha: null } }));
     const placed = stationsPr({ tickets: [{ id: 'B-166', repos: [], depends_on: [], blocked_by: [] } as unknown as SourceTicket],

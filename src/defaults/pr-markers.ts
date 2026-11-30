@@ -112,7 +112,8 @@ export function verifiedMarkers(commits: BranchCommit[], ticket: string, record:
  *  branch's content head is its newest commit that is not a counted marker; the gate is the
  *  newest counted marker that tested that content and the observed default branch, and open when none did
  *  (no marker yet, or a push after the last one, a forged marker included). */
-export function gateOfBranch(commits: BranchCommit[], counted: GateMarker[], base?: string, preparations = unchangedPreparations(commits, counted)): 'open' | 'green' | 'red' {
+export function gateOfBranch(commits: BranchCommit[], counted: GateMarker[], base?: string, preparations = unchangedPreparations(commits, counted),
+  usable: (m: GateMarker) => boolean = () => true): 'open' | 'green' | 'red' {
   const markers = new Map(counted.map((m) => [m.sha, m.tested]));
   const content = [...commits].reverse().find((c) => !markers.has(c.sha));
   if (!content) return 'open';
@@ -123,7 +124,7 @@ export function gateOfBranch(commits: BranchCommit[], counted: GateMarker[], bas
     return tested === content.sha && (base === undefined || m.base === base);
   });
   const result = last ?? preparations.get(content.sha);
-  return result && (base === undefined || result.base === base) ? result.tests : 'open';
+  return result && usable(result) && (base === undefined || result.base === base) ? result.tests : 'open';
 }
 
 /** B-364: materializing the same red candidate is not a fix, even across successive merges.

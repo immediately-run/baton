@@ -505,6 +505,7 @@ interface PlaceInput {
   answers: Map<string, string>;
   roundAnswers: RoundAnswer[];
   reviewFixes: number[];
+  activeReviewRefs?: ReadonlySet<string | undefined>;
   position?: { station: string; path: Step[] };
   /** The PR whose last round asked for changes, when the forge gives its page. */
   url: string | null;
@@ -572,7 +573,8 @@ function placeOf(fact: PrFact, graph: PrGraph, bounds: PrBounds = boundsOf(graph
   const adjudication: 'merge' | 'owner' | 'round' | null = !bounds.adjudicates || (last !== 'reviewed' && last !== 'adjudicated' && !(bounds.gate && last === 'fixed' && input.gate === 'green')) ? null
     : bounds.gate ? (spent && (answer === 'merge' || answer === 'owner' || answer === 'round') ? answer : null)
       : adjudicationOf(fact);
-  const verdict = verdictsOf(fact).at(-1);
+  const latest = verdictsOf(fact).at(-1);
+  const verdict = latest && (!input.activeReviewRefs || input.activeReviewRefs.has(latest.url)) ? latest : undefined;
   const question = () => ({ ...at(last, path, [{ leg: 'adjudicate', state: 'waiting', waiting_on: 'owner' }]), decisions: [roundsDecision(rounds, input.url ?? fact.url ?? null)] });
   if (fact.state === 'merged') {
     // Every PR merged is `merged` — the end station: done for Baton (R-BTN-70) whether or not
@@ -758,6 +760,10 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
   const markers: StationsResult['markers'] = [];
   const bounds = boundsOf(graph);
   const record = ctx.baton?.legs ?? [];
+  const verdictByUrl = new Map<string, PrFact['reviews'][number]>();
+  if (bounds.gate) for (const f of ctx.facts) for (const v of f.reviews) {
+    if (v.url && verdictOf(v) != null) verdictByUrl.set(v.url, v);
+  }
   // A dependency counts once it is closed `done` (R-BTN-74); `done` absent, every closed id.
   const done = ctx.done ?? ctx.closed;
   // B-257: a course with the person leg `confirm` places a ticket whose implement answered
@@ -768,7 +774,7 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
   const prefixes = new Map<string, Step[]>();
   for (const t of ctx.tickets) {
     if (ctx.closed.has(t.id)) continue; // closed tickets are the `closed` list, not stations
-    // A closed unmerged PR counts as none, listed or matched alike.
+    // Closed unmerged PRs do not drive placement or gate decisions.
     const mine = ctx.facts.filter((f) => f.state !== 'closed' && ticketOwns(t, f, patterns, ctx.repository));
     const ran = delivers ? deliveredRuns(record, t.id) : { count: 0, pending: false };
     if (!mine.length && ran.pending) {
@@ -811,7 +817,26 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
         || (a.answer !== 'round' && a.answer !== 'merge' && a.answer !== 'owner')) return [];
       return [{ at: a.answered_at, rounds: Number(m[1]), answer: a.answer }];
     });
+    const fact = together(mine);
+    // Join ticket-wide review history, including verdicts on closed or replaced PRs. Exact
+    // evidence links, not current PR membership, determine which runs belong to this ticket.
+    const refs = new Set(record.filter((r) => r.ticket === t.id && r.leg === 'review').map((r) => r.evidence));
+    const activeReviewRefs = new Set(fact.reviews.map((v) => v.url));
+    const reviews = [...refs].flatMap((ref) => verdictByUrl.get(ref) ?? []);
+    const grant = roundAnswers.find((a) => a.answer === 'round' && a.rounds === reviews.length);
+    const reviewFixes = fixes.flatMap((f) => f.from === 'reviewed' && f.finished_at != null ? [f.finished_at] : []);
+    const grantFix = grant && fixes.find((f) => f.from === 'reviewed' && f.finished_at != null && f.finished_at >= grant.at);
+    // A grant at green fixed needs no retest. A grant followed by a reviewed -> fixed run
+    // needs a new gate run even on the same head and base. Keep all verified markers in the
+    // branch walk, but don't let an earlier green marker satisfy this gate.
+    const postFixGates = grantFix?.finished_at != null ? new Set(record.slice(0, record.indexOf(grantFix))
+      .filter((r) => r.ticket === t.id && r.leg === 'run-tests').map((r) => r.evidence)) : null;
     const commits = mine.flatMap((f) => commitEvents(f, counted.get(f)!, roundAnswers, preparations.get(f)!));
+    for (const ev of commits) {
+      // Git dates are only second-resolution; use Baton's run order to place a fresh
+      // marker after the fix when both finished in the same second.
+      if (ev.kind === 'tests' && grantFix?.finished_at != null && postFixGates?.has(ev.m.sha)) ev.t = Math.max(ev.t, grantFix.finished_at);
+    }
     const open = mine.filter((f) => f.state === 'open');
     // The stub tests the home repository's one PR branch; several at home is a change it cannot
     // test — the owner is asked (`skip` waives the gate) rather than the gate looping to its
@@ -825,7 +850,8 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
     // sibling's CI. Red on either routes to the back leg; an open home gate runs the tests first;
     // a sibling's CI still running (or not reported yet) waits on `ci`.
     const homeGate = home.length === 0 ? 'green' : home[0].commits
-      ? gateOfBranch(home[0].commits, counted.get(home[0])!, ctx.defaultHead, preparations.get(home[0])!) : 'open';
+      ? gateOfBranch(home[0].commits, counted.get(home[0])!, ctx.defaultHead, preparations.get(home[0])!,
+        (m) => !postFixGates || m.tests === 'red' || postFixGates.has(m.sha)) : 'open';
     const ci = siblingCiOf(open.filter((f) => !isHome(f)));
     const gate: PlaceInput['gate'] = answers.get(UNREACHABLE) === 'skip' ? 'green'
       : unreachable.length ? 'unreachable'
@@ -837,18 +863,11 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
     // first open one.
     const withChanges = open.filter((f) => f.reviews.some((r) => verdictOf(r) === 'changes'));
     const url = (withChanges.at(-1) ?? open[0] ?? mine[0]).url ?? null;
-    const fact = together(mine);
-    // Both sides must exist: Baton recorded this review finishing, and the forge returned its
-    // verdict at the very same URL. Consume each evidence pointer at most once.
-    const refs = new Set(record.filter((r) => r.ticket === t.id && r.leg === 'review').map((r) => r.evidence));
-    const reviews = verdictsOf(fact).filter((v) => v.url != null && refs.delete(v.url));
     const recorded = ctx.baton?.outside?.positions[t.id];
     const position = graph.legs?.reconcile && recorded?.path && ['pr-open', 'reviewed', 'fixed', 'adjudicated'].includes(recorded.station)
       ? { station: recorded.station, path: recorded.path } : undefined;
     const placed = placeOf({ ...fact, reviews }, graph, bounds, false, {
-      gate, commits, answers, roundAnswers, url, unreachable,
-      reviewFixes: fixes.flatMap((f) => f.from === 'reviewed' && f.finished_at != null ? [f.finished_at] : []),
-      position,
+      gate, commits, answers, roundAnswers, url, unreachable, reviewFixes, activeReviewRefs, position,
     });
     const queued = position && recorded?.next_leg;
     if (queued && placed.station === position.station && placed.next_leg && placed.next_leg !== queued

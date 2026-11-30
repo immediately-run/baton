@@ -129,7 +129,7 @@ async function recorded(...gates: Gate[]): Promise<void> {
     const [{ id }] = await rows<{ id: number }>('SELECT id FROM claims WHERE request_id = ?', `gate:${g.nonce}`);
     await seedClaimLeg({
       claim_id: id, seq: 1, leg: 'run-tests', from_station: 'pr-open', to_station: 'pr-open', started_at: 0,
-      started_observation: 0, finished_at: 1, evidence: g.sha,
+      started_observation: 0, finished_at: g.at, evidence: g.sha,
     });
   }
 }
@@ -350,7 +350,7 @@ describe('S-BTN-43 a repository with no course code', () => {
     expect((await nextOf('T-1'))[0]).toMatchObject({ leg: 'merge', state: 'ready' });
   }, 60_000);
 
-  it.each(['reviewed', 'fixed'] as const)('spent rounds at %s ask once, and the owner grants one review (B-419)', async (station) => {
+  it.each(['reviewed with push', 'reviewed without push', 'fixed'] as const)('spent rounds at %s ask once, and the owner grants one review (B-419)', async (route) => {
     await init(repo.dir, '--own');
     keepLegacyPrPlacement(repo.dir);
     repo.commit();
@@ -362,6 +362,7 @@ describe('S-BTN-43 a repository with no course code', () => {
     await setAdminKeys(admin);
     expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
     const resolve = (decision: string, answer: string) => keyCall(owner, '/v1/owner/docs/tickets/T-1/resolve', { decision, answer });
+    const station = route === 'fixed' ? 'fixed' : 'reviewed';
     // Three reviews on the same head spend three rounds. In the fixed case a push lands
     // after the third verdict; the gate must run on it once before we ask.
     const rounds = (n: number): PrFact['reviews'] => Array.from({ length: n }, (_, i) => rev(`r${i + 1}`, 'CHANGES_REQUESTED', 200 - i * 60));
@@ -399,9 +400,17 @@ describe('S-BTN-43 a repository with no course code', () => {
     await repo.sync();
     if (station === 'reviewed') {
       expect(await nextOf('T-1')).toEqual([{ leg: 'fix', state: 'ready', waiting_on: null }]);
-      pushes.push(T0 + 2);
+      if (route === 'reviewed with push') pushes.push(T0 + 2);
+      else {
+        await seedClaim({ ticket_id: 'docs:T-1', runner_id: gateRunner!, request_id: 'no-push-fix', nonce: 'no-push-fix', snapshot_sha: '',
+          claimed_at: T0 + 1, status: 'released', ended_at: T0 + 2, end_reason: 'released:requested' });
+        const [{ id }] = await rows<{ id: number }>('SELECT id FROM claims WHERE request_id = ?', 'no-push-fix');
+        await seedClaimLeg({ claim_id: id, seq: 1, leg: 'fix', from_station: 'reviewed', to_station: 'fixed', started_at: T0 + 1,
+          started_observation: 0, finished_at: T0 + 2, evidence: gates[0].sha });
+      }
       at(rounds(3));
       await repo.sync();
+      expect((await stationOf('T-1'))[0]).toMatchObject({ station: 'fixed' });
       expect(await nextOf('T-1')).toEqual([{ leg: 'run-tests', state: 'ready', waiting_on: null }]);
       gates.push(gate(-3));
       await recorded(gates.at(-1)!);
