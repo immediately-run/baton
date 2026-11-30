@@ -15,8 +15,8 @@ export function rewindOutsideNeeds(sql: SqlStorage): void {
   dropDerivedSchema(sql);
   for (const o of sql.exec("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'").toArray()) sql.exec(`DROP TABLE "${o.name}"`);
   sql.exec('CREATE TABLE _baton_migrations (id INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL)');
-  // Replay the base schema in registry order, even though 155's ID is higher than 151.
-  for (const m of MIGRATIONS.filter(({ id }) => id <= 148 || id === 155)) {
+  // Replay the base schema in registry order, not numerical order.
+  for (const m of MIGRATIONS.filter(({ id }) => id <= 155)) {
     sql.exec(m.sql);
     sql.exec('INSERT INTO _baton_migrations VALUES (?, 1)', m.id);
   }

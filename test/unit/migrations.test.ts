@@ -118,7 +118,7 @@ describe('migration 0142: retire tiers (B-322)', () => {
 });
 
 it('S-BTN-72: outside needs upgrades main with migrations 147, 148 and 155 already applied', async () => {
-  const stub = env.BATON.get(env.BATON.idFromName('migrations-0151'));
+  const stub = env.BATON.get(env.BATON.idFromName('migrations-0156'));
   const baseLedger = [147, 148, 155].map((id) => ({ id, applied_at: 1 }));
   await runInDurableObject(stub, (_o: unknown, state: DurableObjectState) => {
     rewindOutsideNeeds(state.storage.sql);
@@ -130,11 +130,41 @@ it('S-BTN-72: outside needs upgrades main with migrations 147, 148 and 155 alrea
     expect(ledger()).toEqual(baseLedger);
     seedSoakPosition(sql);
     o.core.migrate();
-    expect(ledger()).toEqual([...baseLedger.slice(0, 2), { id: 151, applied_at: expect.any(Number) }, baseLedger[2]]);
+    expect(ledger()).toEqual([...baseLedger, { id: 156, applied_at: expect.any(Number) }]);
     expect(sql.exec('SELECT repository_id, at FROM soak_positions').toArray()).toEqual([{ repository_id: 'docs', at: 10 }]);
     expect(sql.exec("SELECT name FROM pragma_table_info('conditions') WHERE name = 'unranked_json'").toArray()).toEqual([{ name: 'unranked_json' }]);
     expect(sql.exec("SELECT name FROM pragma_table_info('tickets') WHERE name = 'outside_needs'").toArray()).toEqual([{ name: 'outside_needs' }]);
     expect(sql.exec('SELECT * FROM ready_ticket_source').toArray()).toEqual([]);
+  });
+});
+
+it('S-BTN-50: a pre-outside-needs schema refuses an export containing a person-need acknowledgement', async () => {
+  const source = env.BATON.get(env.BATON.idFromName('outside-needs-export'));
+  const target = env.BATON.get(env.BATON.idFromName('outside-needs-pre-upgrade-import'));
+  const bundle = await runInDurableObject(source, (o: Baton, state: DurableObjectState) => {
+    const sql = state.storage.sql;
+    sql.exec(`INSERT INTO repositories (id, github, default_branch, sync_workflow) VALUES ('needs', 'o/needs', 'main', 'sync.yml')`);
+    // Pending imported acknowledgements must travel again even before the first sync.
+    const acknowledgement = { ticket_id: 'needs:A', idx: 1, text: 'Sign the form' };
+    sql.exec(`INSERT INTO pending_owner_state (repository_id, ticket_id, kind, key, row_json) VALUES ('needs', 'needs:A', 'need', '1', ?)`, JSON.stringify(acknowledgement));
+    seedSettingsSql(sql, [['sealed_at', '100']]);
+    const exported = o.core.ownerState.export(false);
+    expect(exported.sections.person_needs_met).toEqual([acknowledgement]);
+    return exported;
+  });
+  await runInDurableObject(target, (_o: Baton, state: DurableObjectState) => {
+    const sql = state.storage.sql;
+    rewindOutsideNeeds(sql);
+    // Historical migrations seed the old instance's repository and credentials.
+    sql.exec("DELETE FROM repository_owners; DELETE FROM repositories; DELETE FROM credentials WHERE kind != 'legacy'");
+  });
+  await runInDurableObject(target, async (o: Baton, state: DurableObjectState) => {
+    // R-BTN-88: the importer's version guard must refuse this before inspecting sections.
+    const sql = state.storage.sql;
+    expect(sql.exec('SELECT MAX(id) AS version FROM _baton_migrations').toArray()).toEqual([{ version: 155 }]);
+    expect(o.core.ownerState.isEmpty()).toBe(true);
+    await expect(o.core.ownerState.import('admin:test', bundle, new Set())).rejects.toThrow(/schema_version \d+ is not this Baton's 155/);
+    expect(o.core.ownerState.isEmpty()).toBe(true);
   });
 });
 
