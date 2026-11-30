@@ -1,0 +1,14 @@
+---
+title: B-372 review round 4
+description: Findings and fixes for retained checkout transitions and historical settings reads.
+---
+
+Reviewed [Baton #492](https://github.com/immediately-run/baton/pull/492) at `8bf8a489`
+([review](https://github.com/immediately-run/baton/pull/492#pullrequestreview-6108168465)).
+Verdict: changes, with two blockers and one should-fix.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: reflog expiry can hide the old side of a retained transition](https://github.com/immediately-run/baton/pull/492#discussion_r4735995813) | Fixed. Recovery considers both sides of retained checkout-local HEAD transitions, including across expiry gaps. S-BTN-313 expires the clone entry and leaves the removal transition as the only evidence. |
+| [Blocking: per-tip Git reads can time out in a long legacy history](https://github.com/immediately-run/baton/pull/492#discussion_r4735995818) | Fixed. Path resolution is batched and settings are read once per distinct blob. S-BTN-313 starts a legacy home with 6,000 retained tips sharing one settings blob. |
+| [Should-fix: an unused interim blob can block recovery](https://github.com/immediately-run/baton/pull/492#discussion_r4735995824) | Fixed. Historical validation only loads the interim version when the live declaration parser requests it. S-BTN-313 covers the same oversized blob both as unused and as a required read that fails. |
