@@ -59,7 +59,7 @@ beforeEach(async () => {
   commit();
   process.env.GITHUB_TOKEN = 't';
   asked.length = 0;
-  // REST lists, and the owned PRs' detail over GraphQL answered from the same routes (B-35).
+  // REST lists and owned PR details.
   vi.stubGlobal('fetch', (url: string, init?: { body?: string }) => githubFake(github, asked)(url, init));
 });
 afterEach(() => {
@@ -73,11 +73,9 @@ describe('S-BTN-106 a ticket\'s PRs in other repositories', () => {
     github = { [ `/repos/${SYNC_REPO_PATH}/pulls?state=all` ]: [], '/repos/o/site/pulls?state=all': [pull(3)], '/repos/o/sdk/pulls?state=all': [pull(3)], ...detail('o/site', 3), ...detail('o/sdk', 3) };
     await sync();
     // The home and the two repositories A-1 names — never the closed ticket's o/old.
-    const repoOf = (k: string) => (k.startsWith('graphql ') ? k.split(' ')[1] : k.split('/').slice(2, 4).join('/'));
+    const repoOf = (k: string) => k.split('/').slice(2, 4).join('/');
     expect([...new Set(asked.map(repoOf))].sort()).toEqual([SYNC_REPO_PATH, 'o/sdk', 'o/site']);
-    // Each owned PR's detail is one GraphQL query for its repository, never four REST reads (B-35).
-    expect(asked.filter((k) => k.startsWith('graphql ')).sort()).toEqual(['graphql o/sdk 3', 'graphql o/site 3']);
-    expect(asked.filter((k) => /\/(pulls|issues)\/3\/|\/check-runs/.test(k))).toEqual([]);
+    expect(asked.filter((k) => /\/(pulls|issues)\/3\/|\/check-runs/.test(k))).toHaveLength(8);
     // B-255 (S-BTN-230): the run-tests gate tests the home repository's PR branch, and A-1's PRs
     // are all elsewhere — so their own CI is the gate: every check green on both heads, the round
     // queues, and the owner is asked nothing.

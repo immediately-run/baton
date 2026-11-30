@@ -605,7 +605,7 @@ describe('S-BTN-222 (the runner half): the channel checks a raise (R-BTN-160, R-
     writeFileSync(join(home, 'content', 'roadmap', 'A-1.mdx'), '---\nid: A-1\n---\n');
     writeFileSync(join(home, 'gh'), `#!/bin/sh
 case "$*" in
-  *"--state open"*) echo '[{"number":364,"headRefName":"claude/A-1-conflict","headRefOid":"0123456789abcdef0123456789abcdef01234567","isCrossRepository":false}]' ;;
+  *"state=open"*) echo '[{"number":364,"head":{"ref":"claude/A-1-conflict","sha":"0123456789abcdef0123456789abcdef01234567","repo":{"id":1}},"base":{"repo":{"id":1}}}]' ;;
   *) echo '[]' ;;
 esac
 `, { mode: 0o755 });

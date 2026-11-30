@@ -29,9 +29,9 @@
 //   marker is git's, so a plain-git repository reads the same gate with no forge at all.
 // `baton repo init` bundles this into each leg stub, so a stub imports nothing at run time.
 import { LegError } from '../runner/legClient.mjs';
-import { PR_URL } from '../core/forges';
+import { PR_URL, parsePrUrl } from '../core/forges';
 import { forgeClient } from './forges';
-import { targetOf, targetPr, type RegisteredTargets } from './forges/targets';
+import { fromRemote, targetOf, targetPr, type RegisteredTargets } from './forges/targets';
 import { outputLine } from './output-evidence';
 export { PR_URL };
 import { closeTicket, exec } from './ticket-state';
@@ -92,26 +92,24 @@ export async function prClose(ctx: CloseCtx, result: { reached?: string; next?: 
   const comment = commentLine(ctx.leg, result);
   if (comment != null || (marker && !MARKER_LEGS.has(ctx.leg))) {
     const body = [comment, `baton: ${ctx.ticket.id} ${ctx.leg}, claim ${ctx.claim?.nonce ?? '?'}`, marker].filter(Boolean).join('\n');
-    // On the PR the agent named (B-29: a ticket's PRs may be in other repositories, and its home
-    // may have none); else `gh pr comment` with no number, on the checkout branch's PR.
+    // On the named PR, or the checkout branch's one eligible PR (B-29).
     if (result?.pr != null && !(typeof result.pr === 'string' && PR_URL.test(result.pr))) throw new LegError('error.contract-output', `the ${ctx.leg} leg named no PR URL to write on, got ${JSON.stringify(result.pr)}`);
-    if (ctx.forge_home) {
-      const opts = { run, checkout: ctx.checkout };
-      if (typeof result.pr === 'string') {
-        const named = targetPr(ctx, result.pr);
-        if (!named) throw new LegError('error.contract-output', 'the named PR does not belong to a registered forge repository');
-        return forgeClient(named.repo, opts).comment(named.number, body);
-      }
-      const repo = targetOf(ctx);
-      if (!repo) throw new LegError('error.contract-output', 'the checkout’s repository has no PR conversation');
-      const client = forgeClient(repo, opts);
-      const branch = run('git', ['branch', '--show-current'], ctx.checkout);
-      const prs = ctx.leg === 'conclude' ? await client.listPrs() : await client.listOpenPrs();
-      const matches = prs.filter((p) => p.sameRepository !== false && branch !== '' && p.headRefName === branch);
-      if (matches.length !== 1) throw new LegError('error.contract-output', 'the checkout branch does not name exactly one eligible PR; name its URL explicitly');
-      return client.comment(matches[0].number, body);
+    const opts = { run, checkout: ctx.checkout, ...(!ctx.forge_home ? { env: {} } : {}) };
+    if (typeof result.pr === 'string') {
+      const ref = parsePrUrl(result.pr);
+      const legacy = !ctx.forge_home && ref ? fromRemote(result.pr.split('/pull/')[0], true) : null;
+      const named = legacy && ref ? { repo: legacy, number: Number(ref.number) } : targetPr(ctx, result.pr);
+      if (!named) throw new LegError('error.contract-output', 'the named PR does not belong to a registered forge repository');
+      return forgeClient(named.repo, opts).comment(named.number, body);
     }
-    return run('gh', ['pr', 'comment', ...(typeof result?.pr === 'string' ? [result.pr] : []), '--body', body], ctx.checkout);
+    const repo = ctx.forge_home ? targetOf(ctx) : fromRemote(run('git', ['remote', 'get-url', 'origin'], ctx.checkout), true);
+    if (!repo) throw new LegError('error.contract-output', 'the checkout’s repository has no PR conversation');
+    const client = forgeClient(repo, opts);
+    const branch = run('git', ['branch', '--show-current'], ctx.checkout);
+    const prs = branch ? (ctx.leg === 'conclude' ? await client.listPrs(branch) : await client.listOpenPrs(branch)) : [];
+    const matches = prs.filter((p) => p.sameRepository !== false);
+    if (matches.length !== 1) throw new LegError('error.contract-output', 'the checkout branch does not name exactly one eligible PR; name its URL explicitly');
+    return client.comment(matches[0].number, body);
   }
   if (typeof result?.reached !== 'string' || result.reached === '') throw new LegError('error.contract-output', `the ${ctx.leg} leg returned no station reached`);
   // B-257: `implement` found the ticket already delivered — no branch, no PR, nothing to push.

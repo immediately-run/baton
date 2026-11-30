@@ -10,7 +10,7 @@
 // reports, never retries (R-BTN-131). Pure over injected commands, so tests drive it with no
 // forge; the stub binds `gh` and `git`. Course code in the CLI, never core (§2b).
 import { LegError } from '../runner/legClient.mjs';
-import { cliDefaultBranch, forgeClient, listCli } from './forges';
+import { cliDefaultBranch, forgeClient, githubPrState, listCli } from './forges';
 import { fromRemote, targetOf, type RegisteredTargets } from './forges/targets';
 import { latestHeadVerdict, matchPatterns, ticketOwns, verdictOf, type PrFact } from './course-pr';
 import { mappedMerges } from './outside-work';
@@ -19,7 +19,7 @@ import { parseFrontmatter, resolveTicketRepo, strList } from './tickets-markdown
 import { hostOf } from './forges/remote';
 
 type ReconcilePr = {
-  number: number; head: { ref: string }; base: { ref: string }; state: string;
+  number: number; head: { ref: string; sha: string }; base: { ref: string }; state: string;
   merged_at: string | null; merge_commit_sha?: string;
 };
 type ReconcileReview = {
@@ -49,9 +49,10 @@ export function reconcileAnswer(out: string, ask: PrOpenAsk & {
     const remote = run('git', ['remote', 'get-url', 'origin'], ask.checkout);
     const host = /^(?:https?:\/\/|ssh:\/\/(?:[^@/]+@)?|[^@/]+@)([\w.-]+)[/:]/.exec(remote)?.[1];
     if (m[1] !== host) throw new LegError('error.contract-output', 'PR is not on the checkout forge');
-    const repo = `${m[1]}/${m[2]}`;
     const api = (path: string) => JSON.parse(apiRun(m[1], m[2], path));
-    const pr = JSON.parse(run('gh', ['pr', 'view', m[3], '--repo', repo, '--json', 'state,headRefName,headRefOid,baseRefName,mergeCommit,updatedAt'], ask.checkout));
+    const raw: ReconcilePr = api(`pulls/${m[3]}`);
+    const pr = { state: githubPrState(raw)?.toUpperCase(), headRefName: raw.head.ref, headRefOid: raw.head.sha,
+      baseRefName: raw.base.ref, mergeCommit: { oid: raw.merge_commit_sha } };
     if (pr.baseRefName !== api('').default_branch) throw new LegError('error.contract-output', 'PR does not target the default branch');
     if (owned && !owns(Number(m[3]), pr.headRefName, m[2])) throw new LegError('error.contract-output', 'PR is not mapped to this ticket');
     return { pr, m, api };
@@ -173,7 +174,6 @@ function originSlug(run: PrExec, checkout: string): string | null {
   }
 }
 
-/** One PR as `gh pr list --json` answers it. */
 type PrListItem = OpenPrRef;
 
 /** Whether git knows `oid` in the checkout (`cat-file -e`): a comparison over an object the
@@ -215,7 +215,7 @@ export async function verifyPrOpen(ask: PrOpenAsk, run: PrExec): Promise<void> {
   const siblings = (ask.repositories ?? []).filter((r, i, all) => all.indexOf(r) === i && (slug == null || r.toLowerCase() !== slug.toLowerCase()));
   const label = (repo: string | null): string => repo ?? slug ?? 'the checkout’s repository';
   /** One repository's matching open PRs, or the error that says it could not be read (the
-   * command's own message: `gh pr list …` is the only call this makes). */
+   * command's own message). */
   const of = async (repo: string | null): Promise<PrListItem[]> => {
     const target = targetOf(ask, repo ?? undefined);
     const prs = target

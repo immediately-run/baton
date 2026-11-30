@@ -149,9 +149,9 @@ describe('S-BTN-214 a plain-git home on a GitHub code repository', () => {
     github = { '/repos/acme/monorepo': MONO_IDS, '/repos/acme/monorepo/pulls?state=all': [pull()], ...detail() };
     expect(await sync()).toBe(0);
     // The adapter read the code repository alone — the home is plain git — verifying its ids
-    // first (R-BTN-138) and the owned PR's detail over GraphQL, never the home's.
+    // first (R-BTN-138) and the owned PR's detail over REST, never the home's.
     expect(asked).toContain('/repos/acme/monorepo');
-    expect(asked.filter((k) => k.startsWith('graphql '))).toEqual(['graphql acme/monorepo 7']);
+    expect(asked).toContain('/repos/acme/monorepo/pulls/7/reviews');
     expect(asked.filter((k) => k.startsWith('/repos/') && !k.startsWith('/repos/acme/monorepo'))).toEqual([]);
     expect(await stationOf('LIN-1')).toMatchObject({ station: 'pr-open' });
     // B-255 (S-BTN-230): the run-tests gate cannot test a PR outside the home itself, so the

@@ -229,7 +229,7 @@ describe('S-BTN-48 replay: a recorded run re-run without a claim', () => {
     expect(compared.report.refused).toMatch(/deliver at --against is marked/);
   });
 
-  it('recovers a GitHub ticket close after claim loss only with an unedited pusher witness', async () => {
+  it('does not recover a GitHub ticket close from REST comments without editor provenance', async () => {
     repo = new ReplayCheckout(false);
     repos.push(repo);
     await repo.setup();
@@ -284,11 +284,11 @@ describe('S-BTN-48 replay: a recorded run re-run without a claim', () => {
       }));
       expect(await syncMain({ root: repo.dir, url: ORIGIN, auth: () => ({ Authorization: `Bearer ${token}` }), transport: hostCall, log: () => {} })).toBe(0);
     };
-    const witness = { body: TICKET_OUTPUT_WITNESS, user: { login: 'writer' }, author_association: 'MEMBER' };
-    await sync([{ ...witness, user: { login: 'reader' } }, { ...witness, includes_created_edit: true }]);
+    const witness = { body: TICKET_OUTPUT_WITNESS, user: { login: 'writer' }, author_association: 'MEMBER', created_at: '2026-11-01T00:00:00Z', updated_at: '2026-11-01T00:00:00Z' };
+    await sync([{ ...witness, user: { login: 'reader' } }, { ...witness, updated_at: '2026-11-02T00:00:00Z' }]);
     expect(await rows('SELECT name FROM leg_outputs')).toEqual([]);
     await sync([witness]);
-    expect(await rows('SELECT name, source, confirmed FROM leg_outputs')).toEqual([{ name: 'plan', source: 'sync', confirmed: 1 }]);
+    expect(await rows('SELECT name, source, confirmed FROM leg_outputs')).toEqual([]);
   });
 
   it.each(['valid', 'bad-output', 'bad-input'])('checks envelopes before run or close (%s)', async (mode) => {

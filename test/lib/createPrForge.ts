@@ -54,8 +54,11 @@ export async function createPrForge(sha: string, now: () => number) {
           pr.merge_commit_sha = pr.head.sha;
           answer = Response.json({ merged: true });
         }
-      } else if (req.method === 'GET' || (req.method === 'POST' && path === '/graphql')) {
-        answer = await read(`https://api.github.com${path}`, { method: req.method, body });
+      } else if (req.method === 'GET') {
+        const url = new URL(`https://api.github.com${path}`);
+        if (url.pathname === `${api}/pulls` && url.searchParams.get('state') === 'open') {
+          answer = Response.json(prs.filter((p) => p.state === 'open' && (!url.searchParams.has('head') || url.searchParams.get('head') === `acme:${p.head.ref}`)));
+        } else answer = await read(url.href, { method: req.method, body });
       } else {
         answer = Response.json({ message: `unexpected ${req.method} ${path}` }, { status: 404 });
       }

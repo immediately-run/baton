@@ -268,7 +268,7 @@ it('checks all mapped repositories before accepting at merged', () => {
   let sibling: unknown[] = [mapped('open', false)];
   const run: PrExec = (cmd, args) => {
     if (cmd === 'git') return 'https://github.com/org/repo.git';
-    if (args[0] === 'pr') return JSON.stringify({ state: 'MERGED', headRefName: 'work/B-166', baseRefName: 'main' });
+    if (args[3]?.endsWith('/pulls/1')) return JSON.stringify(mapped('closed', true));
     if (args.at(-1)?.includes('?state=all')) return JSON.stringify([args.at(-1)?.includes('/sibling/') ? sibling : [mapped('closed', true)]]);
     return JSON.stringify({ default_branch: 'main' });
   };
@@ -288,7 +288,7 @@ it('rejects a superseded reconcile verdict even when it names the current head',
   const reviews = [review(20, 'APPROVED')];
   const run: PrExec = (cmd, args) => {
     if (cmd === 'git') return 'https://github.com/org/repo.git';
-    if (args[0] === 'pr') return JSON.stringify({ state: 'OPEN', headRefName: 'work/B-166', headRefOid: sha(1), baseRefName: 'main' });
+    if (args[3]?.endsWith('/pulls/1')) return JSON.stringify({ state: 'open', head: { ref: 'work/B-166', sha: sha(1) }, base: { ref: 'main' } });
     const path = args.at(-1)!;
     if (path.includes('/reviews?')) return JSON.stringify([reviews]);
     if (path.includes('/comments?')) return '[[]]';
