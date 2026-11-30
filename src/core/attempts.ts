@@ -89,7 +89,8 @@ export function presentId(store: Store, ticket: string, seq: number): string {
 
 type RetryPolicy = Parameters<typeof afterFailure>[1];
 type Decision = { attempts?: number[]; retry_policy?: RetryPolicy; retry_after?: number };
-const LINEAGE = `JOIN json_each(?) s ON e.ticket_id = json_extract(s.value, '$.id')
+/** Joins events `e` to a lineage (JSON): the events one ticket has had under each of its ids. */
+export const LINEAGE = `JOIN json_each(?) s ON e.ticket_id = json_extract(s.value, '$.id')
   AND e.seq > json_extract(s.value, '$.from') AND e.seq <= json_extract(s.value, '$.to')`;
 
 /** The retry history of a ticket as its surviving charges now read it. A lift of a hold starts a

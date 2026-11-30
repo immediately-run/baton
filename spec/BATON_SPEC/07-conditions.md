@@ -277,9 +277,10 @@ Not built either, each a design its rule below still states:
     exhaustion hold that no longer follows from them, recording the burst on the correction.
     Where the surviving charges no longer support an exhaustion, the timed retry it was given is
     an ordinary attempt. A renumbered ticket (R-BTN-147) is counted, and corrected at its
-    present id, over the claims of every id it has had; its claims keep theirs. Owner actions, an answered retry decision among them, and non-retryable
+    present id, over the claims of every id it has had, as is its displaced leg's delay; its claims keep theirs. Owner actions, an answered retry decision among them, and non-retryable
     failures retain their normal handling.
-  - **Runner admission.** A first burst backs off the key for five minutes; a new burst
+  - **Runner admission.** A re-key (R-BTN-117) carries the key's fault state and open notice to
+    the new key. A first burst backs off the key for five minutes; a new burst
     doubles that delay up to one hour. A qualifying window with no already attributed ends is
     a new burst, as is one that meets the threshold on ends at or after the last admission
     deadline alone. Other qualifying ends are credited without extending the backoff. Until

@@ -5,7 +5,7 @@ import { qualify } from './validate';
 import type { PostedAttestation } from './board';
 import type { Store } from './ports';
 import type { History } from './history';
-import { replayRetry, ATTEMPTS_HOLD_AT } from './attempts';
+import { ATTEMPTS_HOLD_AT, LINEAGE, lineageOf, replayRetry } from './attempts';
 
 export const ARRIVAL_TYPE = 'std:arrival@1';
 export const EVIDENCE_TYPE = 'std:evidence@1';
@@ -163,14 +163,14 @@ export class OutsideWork {
     if (!leg) return;
     // The last charge can survive a refund while the original exhaustion no longer does.
     // Decisions predating runner attribution have no recorded policy and cannot be refunded.
-    const exhausted = this.runCapReached(id, leg, max) || this.rows(`SELECT 1 FROM events e LEFT JOIN claims last ON last.id = e.claim_id
-      WHERE e.ticket_id = ? AND e.kind = 'attempts-exhausted'
+    const exhausted = this.runCapReached(id, leg, max) || this.rows(`SELECT 1 FROM events e ${LINEAGE} LEFT JOIN claims last ON last.id = e.claim_id
+      WHERE e.kind = 'attempts-exhausted'
         AND json_extract(e.detail_json, '$.reconcile') = ? AND json_extract(e.detail_json, '$.course') = ?
         AND COALESCE(last.failed_attempt, 1) = 1
         AND (json_type(e.detail_json, '$.retry_policy') IS NULL OR (
           SELECT COUNT(*) FROM json_each(e.detail_json, '$.attempts') a JOIN claims c ON c.id = a.value
           WHERE c.failed_attempt = 1
-        ) >= COALESCE(json_extract(e.detail_json, '$.retry_policy.max_failed'), ?)) LIMIT 1`, id, leg, pos.course_id, ATTEMPTS_HOLD_AT).length > 0;
+        ) >= COALESCE(json_extract(e.detail_json, '$.retry_policy.max_failed'), ?)) LIMIT 1`, JSON.stringify(lineageOf(sql, id)), leg, pos.course_id, ATTEMPTS_HOLD_AT).length > 0;
     if (alreadyQueued && exhausted && !this.c.held(id)) this.restore(id, leg, true);
     const displacedDef = pos.next_leg == null ? undefined : g.legs.get(pos.next_leg);
     if (alreadyQueued || exhausted || !pos.next_leg || !displacedDef || this.held(id) || pos.handoff_url
@@ -205,7 +205,7 @@ export class OutsideWork {
   }
 
   private retryAfter(pos: Position, leg?: string) {
-    const { retryAfter } = replayRetry(this.c.store, [{ id: pos.ticket_id, from: 0, to: Number.MAX_SAFE_INTEGER }], (course) => this.c.graph(pos.repository_id, course),
+    const { retryAfter } = replayRetry(this.c.store, lineageOf(this.c.store, pos.ticket_id), (course) => this.c.graph(pos.repository_id, course),
       leg ? { course: pos.course_id, station: pos.station, leg } : undefined);
     return retryAfter != null && retryAfter > this.c.now() ? retryAfter : null;
   }

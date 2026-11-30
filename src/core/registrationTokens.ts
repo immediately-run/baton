@@ -4,6 +4,7 @@ import { logEvent, randomHex } from './db';
 import { BatonError } from './http';
 import type { Store } from './ports';
 import { sha256Hex } from './runnerApi';
+import { rekeyRunnerFaults } from './runnerFaults';
 import { bad, checkRegistrationTokenId, DAY_MS, registrationBody, registrationObject, registrationTokenId, tokenScope } from './validate';
 import { capabilitiesOf } from '../shared/vocabulary.mjs';
 
@@ -98,6 +99,7 @@ export class RegistrationTokens {
       if (rekey) {
         this.store.exec('UPDATE runner_grants SET revoked_at = ? WHERE credential_id = ? AND revoked_at IS NULL', now, current);
         this.store.exec('UPDATE runners SET credential_id = ? WHERE credential_id = ?', id, current);
+        rekeyRunnerFaults(this.store, current, id);
       } else {
         this.store.exec('UPDATE registration_tokens SET uses_left = uses_left - 1 WHERE id = ?', tokenId);
       }

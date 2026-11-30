@@ -40,6 +40,16 @@ function summarize(samples: Sample[]) {
     || (a.error_type ?? '').localeCompare(b.error_type ?? ''));
 }
 
+/** R-BTN-117: a re-key keeps the runner's faults, so a new key is not a way out of the backoff
+ *  and the notice still closes on its next outcome. */
+export function rekeyRunnerFaults(store: Store, from: string, to: string) {
+  for (const table of ['runner_fault_backoff', 'runner_fault_episodes', 'runner_fault_samples']) {
+    store.exec(`UPDATE ${table} SET credential_id = ? WHERE credential_id = ?`, to, from);
+  }
+  store.exec(`UPDATE conditions SET ref = ?, detail_json = json_set(detail_json, '$.runner', ?)
+    WHERE type = ? AND ticket_id IS NULL AND ref = ? AND outcome = 'open'`, to, to, RUNNER_FAULT, from);
+}
+
 export class RunnerFaults {
   constructor(private store: Store, private now: () => number, private conditions: Pick<Conditions, 'notifyCore' | 'closeCore'>) {}
 

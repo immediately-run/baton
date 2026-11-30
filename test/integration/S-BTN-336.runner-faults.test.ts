@@ -304,6 +304,36 @@ it.each(['before', 'after'] as const)('counts a failure after a renumber and an 
   expect(await hold(9)).toEqual([{ hold: 1, hold_reason: 'attempts-exhausted' }]);
 });
 
+it('keeps a renumbered ticket backing off after reconcile is queued in front of its failed leg', async () => {
+  await setClock(start);
+  const git = new Git();
+  const legs = Object.fromEntries(Object.entries(CREATE_PR_COURSE.legs as Record<string, object>).map(([name, leg]) => [name, { ...leg, requires: undefined }]));
+  git.registry = [course(3, 2, { course: { ...CREATE_PR_COURSE, legs }, step_kinds: Object.keys(legs) })];
+  git.add('FAULT-0');
+  expect((await git.post()).status).toBe(200);
+  await cutover();
+  await seedRetryPolicy({ backoff_ms: [60 * minute], max_failed: 3 });
+  const a = await runner('vm-a');
+  const [first] = await take(a, 0);
+  expect((await advance('vm-a', a.secret, first, { leg: 'implement' })).status).toBe(200);
+  await a.fail(first);
+  const path = git.tickets.get('FAULT-0')?.path;
+  git.tickets.delete('FAULT-0');
+  delete git.stations['FAULT-0'];
+  git.add('FAULT-9', { path });
+  expect(await git.post()).toMatchObject({ status: 200, renumbered: [expect.objectContaining({ from: 'FAULT-0', to: 'FAULT-9' })] });
+  expect((await git.post({ attestations: [{ type: 'std:evidence@1', ticket: 'FAULT-9',
+    value: { ref: 'a'.repeat(40), kind: 'mention' } }] })).status).toBe(200);
+  const reconciled = await a.claim(9);
+  expect(reconciled, JSON.stringify(reconciled.json)).toMatchObject({ status: 200, json: { legs: ['reconcile'] } });
+  const id = reconciled.json.claim_id;
+  expect((await advance('vm-a', a.secret, id, { leg: 'reconcile' })).status).toBe(200);
+  expect((await endClaim('vm-a', a.secret, id, { end_reason: 'done', reached: 'filed', next: 'implement' })).status).toBe(200);
+  expect(await rows("SELECT retry_after FROM ticket_overrides WHERE ticket_id = 'docs:FAULT-9'")).toEqual([{ retry_after: start + 60 * minute }]);
+  expect((await git.refresh()).status).toBe(200);
+  expect(await a.claim(9)).toMatchObject({ status: 409, json: { code: 'backing-off' } });
+});
+
 it('does not count the failures of a renumbered ticket against another that takes its old id', async () => {
   const git = await faultBoard(1);
   await seedRetryPolicy({ backoff_ms: [minute], max_failed: 2 });
