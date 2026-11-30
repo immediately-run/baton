@@ -577,11 +577,11 @@ function markerOf(c) {
   const tree = t["Baton-Tested-Tree"];
   return { sha: c.sha, at: c.at, tests, tested, claim, ...SHA.test(base ?? "") ? { base } : {}, ...SHA.test(tree ?? "") ? { tree } : {} };
 }
-function unchangedPreparations(commits, markers) {
+function unchangedPreparations(commits, markers, fixed) {
   const bySha = new Map(markers.map((m) => [m.sha, m]));
   const preparations = /* @__PURE__ */ new Map();
   for (const commit of commits) {
-    if (!commit.parent || bySha.has(commit.sha)) continue;
+    if (!commit.parent || bySha.has(commit.sha) || fixed?.has(commit.sha)) continue;
     const failed = bySha.get(commit.parent) ?? preparations.get(commit.parent);
     if (failed?.tests === "red" && failed.tree && commit.tree === failed.tree) preparations.set(commit.sha, failed);
   }

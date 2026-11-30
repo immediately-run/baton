@@ -110,7 +110,7 @@ export function verifiedMarkers(commits: BranchCommit[], ticket: string, record:
  *  branch's content head is its newest commit that is not a counted marker; the gate is the
  *  newest counted marker that tested that content and the observed default branch, and open when none did
  *  (no marker yet, or a push after the last one, a forged marker included). */
-export function gateOfBranch(commits: BranchCommit[], counted: GateMarker[], base?: string): 'open' | 'green' | 'red' {
+export function gateOfBranch(commits: BranchCommit[], counted: GateMarker[], base?: string, preparations = unchangedPreparations(commits, counted)): 'open' | 'green' | 'red' {
   const markers = new Map(counted.map((m) => [m.sha, m.tested]));
   const content = [...commits].reverse().find((c) => !markers.has(c.sha));
   if (!content) return 'open';
@@ -120,17 +120,18 @@ export function gateOfBranch(commits: BranchCommit[], counted: GateMarker[], bas
     for (let i = 0; i < markers.size && markers.has(tested); i++) tested = markers.get(tested)!;
     return tested === content.sha;
   });
-  const result = last ?? unchangedPreparations(commits, counted).get(content.sha);
+  const result = last ?? preparations.get(content.sha);
   return result && (base === undefined || result.base === base) ? result.tests : 'open';
 }
 
 /** B-364: materializing the same red candidate is not a fix, even across successive merges.
- * Follow first parents and compare actual trees; the first changed tree ends the chain. */
-export function unchangedPreparations(commits: BranchCommit[], markers: GateMarker[]): Map<string, GateMarker> {
+ * A changed tree or a fix that Baton recorded at this commit ends the chain: a real conflict
+ * resolution can keep the old tree while bringing a conflicting base into the PR's history. */
+export function unchangedPreparations(commits: BranchCommit[], markers: GateMarker[], fixed?: ReadonlySet<string>): Map<string, GateMarker> {
   const bySha = new Map(markers.map((m) => [m.sha, m]));
   const preparations = new Map<string, GateMarker>();
   for (const commit of commits) {
-    if (!commit.parent || bySha.has(commit.sha)) continue;
+    if (!commit.parent || bySha.has(commit.sha) || fixed?.has(commit.sha)) continue;
     const failed = bySha.get(commit.parent) ?? preparations.get(commit.parent);
     if (failed?.tests === 'red' && failed.tree && commit.tree === failed.tree) preparations.set(commit.sha, failed);
   }

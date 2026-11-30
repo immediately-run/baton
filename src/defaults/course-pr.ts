@@ -276,10 +276,9 @@ function markerTime(m: GateMarker, answers: RoundAnswer[]): number {
   return Math.max(m.at, ...answers.filter((a) => a.answer !== 'round' && a.at - m.at < 1000).map((a) => a.at));
 }
 
-function commitEvents(f: PrFact, counted: GateMarker[], answers: RoundAnswer[]): CommitEvent[] {
+function commitEvents(f: PrFact, counted: GateMarker[], answers: RoundAnswer[], preparations: ReadonlyMap<string, GateMarker>): CommitEvent[] {
   if (!f.commits?.length) return (f.pushes?.length ? f.pushes : [f.pushedAt]).map((t) => ({ t, kind: 'push' }));
   const markers = new Map(counted.map((m) => [m.sha, m]));
-  const preparations = unchangedPreparations(f.commits, counted);
   const times = new Map<string, number>();
   const events: CommitEvent[] = [];
   for (const c of f.commits) {
@@ -785,6 +784,8 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
     // marker changes no tree, so it is no push. A preparation that only materializes the
     // failed tree isn't a fix either. The gate's state is read in commit order.
     const counted = new Map(mine.map((f) => [f, f.commits ? verifiedMarkers(f.commits, t.id, record) : []] as const));
+    const fixed = new Set(record.filter((r) => r.ticket === t.id && r.leg === 'fix' && r.reached === 'fixed').map((r) => r.evidence));
+    const preparations = new Map(mine.map((f) => [f, unchangedPreparations(f.commits ?? [], counted.get(f)!, fixed)] as const));
     const mineAnswers = (ctx.baton?.answers ?? []).filter((a) => a.ticket === t.id);
     const answers = new Map(mineAnswers.map((a) => [a.decision, a.answer] as const));
     const roundAnswers = mineAnswers.flatMap((a): RoundAnswer[] => {
@@ -793,7 +794,7 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
         || (a.answer !== 'round' && a.answer !== 'merge' && a.answer !== 'owner')) return [];
       return [{ at: a.answered_at, rounds: Number(m[1]), answer: a.answer }];
     });
-    const commits = mine.flatMap((f) => commitEvents(f, counted.get(f)!, roundAnswers));
+    const commits = mine.flatMap((f) => commitEvents(f, counted.get(f)!, roundAnswers, preparations.get(f)!));
     const open = mine.filter((f) => f.state === 'open');
     // The stub tests the home repository's one PR branch; several at home is a change it cannot
     // test — the owner is asked (`skip` waives the gate) rather than the gate looping to its
@@ -806,7 +807,8 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
     // by the owner. Both halves must pass: the home PR's marker (exactly as before) and every
     // sibling's CI. Red on either routes to the back leg; an open home gate runs the tests first;
     // a sibling's CI still running (or not reported yet) waits on `ci`.
-    const homeGate = home.length === 0 ? 'green' : home[0].commits ? gateOfBranch(home[0].commits, counted.get(home[0])!, ctx.defaultHead) : 'open';
+    const homeGate = home.length === 0 ? 'green' : home[0].commits
+      ? gateOfBranch(home[0].commits, counted.get(home[0])!, ctx.defaultHead, preparations.get(home[0])!) : 'open';
     const ci = siblingCiOf(open.filter((f) => !isHome(f)));
     const gate: PlaceInput['gate'] = answers.get(UNREACHABLE) === 'skip' ? 'green'
       : unreachable.length ? 'unreachable'

@@ -51,7 +51,7 @@ function verifiedMarkers(commits, ticket, record, leg = "run-tests") {
     return m && r ? [{ ...m, ...r.reached ? { reached: r.reached } : {} }] : [];
   });
 }
-function gateOfBranch(commits, counted, base) {
+function gateOfBranch(commits, counted, base, preparations = unchangedPreparations(commits, counted)) {
   const markers = new Map(counted.map((m) => [m.sha, m.tested]));
   const content = [...commits].reverse().find((c) => !markers.has(c.sha));
   if (!content) return "open";
@@ -60,14 +60,14 @@ function gateOfBranch(commits, counted, base) {
     for (let i = 0; i < markers.size && markers.has(tested); i++) tested = markers.get(tested);
     return tested === content.sha;
   });
-  const result = last ?? unchangedPreparations(commits, counted).get(content.sha);
+  const result = last ?? preparations.get(content.sha);
   return result && (base === void 0 || result.base === base) ? result.tests : "open";
 }
-function unchangedPreparations(commits, markers) {
+function unchangedPreparations(commits, markers, fixed) {
   const bySha = new Map(markers.map((m) => [m.sha, m]));
   const preparations = /* @__PURE__ */ new Map();
   for (const commit of commits) {
-    if (!commit.parent || bySha.has(commit.sha)) continue;
+    if (!commit.parent || bySha.has(commit.sha) || fixed?.has(commit.sha)) continue;
     const failed = bySha.get(commit.parent) ?? preparations.get(commit.parent);
     if (failed?.tests === "red" && failed.tree && commit.tree === failed.tree) preparations.set(commit.sha, failed);
   }
@@ -191,10 +191,9 @@ function markerTime(m, answers) {
   if (m.reached !== "adjudicated") return m.at;
   return Math.max(m.at, ...answers.filter((a) => a.answer !== "round" && a.at - m.at < 1e3).map((a) => a.at));
 }
-function commitEvents(f, counted, answers) {
+function commitEvents(f, counted, answers, preparations) {
   if (!f.commits?.length) return (f.pushes?.length ? f.pushes : [f.pushedAt]).map((t) => ({ t, kind: "push" }));
   const markers = new Map(counted.map((m) => [m.sha, m]));
-  const preparations = unchangedPreparations(f.commits, counted);
   const times = /* @__PURE__ */ new Map();
   const events = [];
   for (const c of f.commits) {
@@ -473,6 +472,8 @@ function stationsPr(ctx) {
       continue;
     }
     const counted = new Map(mine.map((f) => [f, f.commits ? verifiedMarkers(f.commits, t.id, record) : []]));
+    const fixed = new Set(record.filter((r) => r.ticket === t.id && r.leg === "fix" && r.reached === "fixed").map((r) => r.evidence));
+    const preparations = new Map(mine.map((f) => [f, unchangedPreparations(f.commits ?? [], counted.get(f), fixed)]));
     const mineAnswers = (ctx.baton?.answers ?? []).filter((a) => a.ticket === t.id);
     const answers = new Map(mineAnswers.map((a) => [a.decision, a.answer]));
     const roundAnswers = mineAnswers.flatMap((a) => {
@@ -480,12 +481,12 @@ function stationsPr(ctx) {
       if (!m || !bounds.adjudicates || Number(m[1]) < bounds.rounds || typeof a.answered_at !== "number" || a.answer !== "round" && a.answer !== "merge" && a.answer !== "owner") return [];
       return [{ at: a.answered_at, rounds: Number(m[1]), answer: a.answer }];
     });
-    const commits = mine.flatMap((f) => commitEvents(f, counted.get(f), roundAnswers));
+    const commits = mine.flatMap((f) => commitEvents(f, counted.get(f), roundAnswers, preparations.get(f)));
     const open = mine.filter((f) => f.state === "open");
     const isHome = (f) => f.repository == null || ctx.repository == null || sameRepo(f.repository, ctx.repository);
     const home = open.filter(isHome);
     const unreachable = home.length <= 1 ? [] : open.map((f) => `${f.repository ?? ctx.repository ?? "the home repository"}#${f.number}`);
-    const homeGate = home.length === 0 ? "green" : home[0].commits ? gateOfBranch(home[0].commits, counted.get(home[0]), ctx.defaultHead) : "open";
+    const homeGate = home.length === 0 ? "green" : home[0].commits ? gateOfBranch(home[0].commits, counted.get(home[0]), ctx.defaultHead, preparations.get(home[0])) : "open";
     const ci = siblingCiOf(open.filter((f) => !isHome(f)));
     const gate = answers.get(UNREACHABLE) === "skip" ? "green" : unreachable.length ? "unreachable" : homeGate === "red" || ci === "red" ? "red" : homeGate === "open" ? "open" : ci === "running" ? "ci" : "green";
     const withChanges = open.filter((f) => f.reviews.some((r) => verdictOf(r) === "changes"));

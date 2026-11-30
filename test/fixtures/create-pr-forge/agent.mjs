@@ -20,7 +20,8 @@ if (leg === 'review') {
     if (!git('ls-files', '--unmerged').trim() || !readFileSync(process.env.BATON_INSTRUCTIONS, 'utf8').includes('resolve its conflicts first')) {
       throw new Error('fix did not get the in-progress merge and conflict instructions');
     }
-    writeFileSync('change.txt', 'Resolved change\n');
+    if (process.env.TEST_FIX_CONFLICT === 'ours') git('restore', '--ours', '--', 'change.txt');
+    else writeFileSync('change.txt', 'Resolved change\n');
     git('add', 'change.txt');
   }
   git('commit', '--allow-empty', '-m', 'Address review');

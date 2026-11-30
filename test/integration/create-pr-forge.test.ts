@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { call as hostCall } from '#host';
 import { gitText } from '../../src/defaults/git.mjs';
 import { CREATE_PR_COURSE, stationsPr } from '../../src/defaults/course-pr';
-import { commitsOf } from '../../src/defaults/pr-markers';
+import { commitsOf, type RecordedLeg } from '../../src/defaults/pr-markers';
 import type { SourceTicket } from '../../src/defaults/tickets-markdown';
 import { syncMain } from '../../src/defaults/sync';
 import { courseReader } from '../../src/runner/main';
@@ -305,7 +305,7 @@ describe('shipped create-pr against a fake forge', () => {
     expect(placed).toMatchObject(changed ? { station: 'fixed', next_leg: 'run-tests' } : { station: 'pr-open', next_leg: 'fix' });
   });
 
-  it('S-BTN-230: repeated preparations of an approved, unchanged red candidate do not count as fixes', async () => {
+  it('S-BTN-230: ignores repeated no-op preparations but counts a recorded same-tree conflict resolution', async () => {
     const openedAt = Number(gitText(remote, 'show', '-s', '--format=%ct', branch)) * 1000;
     vi.stubEnv('GIT_COMMITTER_DATE', new Date(openedAt + 1000).toISOString());
     const head = pushFiles(branch, { 'package.json': '{"scripts":{"test":"exit 1"}}' });
@@ -322,14 +322,14 @@ describe('shipped create-pr against a fake forge', () => {
     await expect(stub('fix', 'reviewed', true)).rejects.toThrow('the fix leg pushed nothing');
     expect(gitText(remote, 'rev-parse', branch)).toBe(prepared);
 
-    const place = (defaultHead: string) => stationsPr({
+    const place = (defaultHead: string, fixes: RecordedLeg[] = []) => stationsPr({
       tickets: [{ id: 'T-1', depends_on: [], blocked_by: [] } as unknown as SourceTicket],
       closed: new Set(), graph: CREATE_PR_COURSE, defaultHead,
       facts: [{ number: 1, state: 'open', head: branch, checks: [], pushedAt: 0,
         reviews: [{ author: 'reviewer', state: 'APPROVED', submittedAt: openedAt + 2000 }],
         commits: commitsOf((args) => gitText(remote, ...args), ['--first-parent', branch, '--not', 'main']),
       }],
-      baton: { legs: [{ leg: 'run-tests', ticket: 'T-1', evidence: red.marker, claim_nonce: 'fixture-claim', reached: 'reviewed' }] },
+      baton: { legs: [...fixes, { leg: 'run-tests', ticket: 'T-1', evidence: red.marker, claim_nonce: 'fixture-claim', reached: 'reviewed' }] },
     }).stations['T-1'];
     const before = place(testedBase);
     expect(before).toMatchObject({ station: 'reviewed', next_leg: 'fix' });
@@ -345,6 +345,21 @@ describe('shipped create-pr against a fake forge', () => {
     forge!.pr.head.sha = preparedAgain;
     await expect(stub('fix', 'reviewed', true)).rejects.toThrow('the fix leg pushed nothing');
     expect(gitText(remote, 'rev-parse', branch)).toBe(preparedAgain);
+
+    const conflicting = pushFiles('main', { 'change.txt': 'Conflicting change on main\n' });
+    vi.stubEnv('TEST_FIX_NOOP', '');
+    vi.stubEnv('GIT_COMMITTER_DATE', new Date(openedAt + 4000).toISOString());
+    vi.stubEnv('TEST_FIX_CONFLICT', 'ours');
+    const resolved = await stub('fix', 'reviewed', true);
+    expect(resolved).toMatchObject({ reached: 'fixed' });
+    expect(resolved.evidence).toBe(gitText(remote, 'rev-parse', branch));
+    expect(gitText(remote, 'rev-parse', `${branch}^1`, `${branch}^2`).split('\n')).toEqual([preparedAgain, conflicting]);
+    expect(gitText(remote, 'rev-parse', `${branch}^{tree}`)).toBe(gitText(remote, 'rev-parse', `${preparedAgain}^{tree}`));
+    const fix = { leg: 'fix', ticket: 'T-1', evidence: resolved.evidence, claim_nonce: 'fixture-claim', reached: 'fixed' };
+    expect(place(conflicting, [{ ...fix, ticket: 'OTHER' }])).toMatchObject({ station: 'reviewed', next_leg: 'run-tests', path: before.path });
+    expect(place(conflicting, [fix])).toMatchObject({ station: 'fixed', next_leg: 'run-tests',
+      path: [...before.path, { leg: 'fix', reached: 'fixed' }],
+    });
   });
 
   it('ends run-tests and fix at merged when the forge confirms the merge', async () => {

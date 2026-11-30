@@ -1,0 +1,13 @@
+---
+title: B-364 review round 5
+description: Blocking finding on replaying a same-tree conflict resolution after a no-op preparation.
+---
+
+Reviewed [Baton #486](https://github.com/immediately-run/baton/pull/486) at
+`e3bb4b832e4c919f40d2d50c0c0803a52ee068ac`
+([review](https://github.com/immediately-run/baton/pull/486#pullrequestreview-6106887122)).
+The verdict was changes.
+
+| Finding | Disposition |
+|---|---|
+| [Same-tree conflict resolution dropped as preparation](https://github.com/immediately-run/baton/pull/486#discussion_r4734976842) | Sync matches the resolution commit to Baton's completed fix record for this ticket before excluding unchanged preparations. The fake-forge regression verifies that unrecorded no-op preparations still do not advance the path, while the recorded resolution appends `fix` and queues `run-tests`. |
