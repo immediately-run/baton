@@ -16,6 +16,7 @@ import { checkRegistry, COURSE_ID, type RegistryEntry } from './courses';
 import { requirementKeys, requirementOf, type PostedDependency } from './ticketRequirement';
 import { ASKS, COURSE_ID as LEG_ID, DECISION_GRANT_MAX, DECISION_ID, DECISION_OPTION, DECISION_OPTIONS_MAX, DECISION_QUESTION, DECISIONS_MAX, DEPENDENCY_ID, isHttpsPointer, LOCAL_ID, NEEDS_MAX, SESSION_NAME, TAG, HOLDING_TYPE, HOLDING_VALUE, repositoryOf } from './validate';
 import type { Step } from './graph';
+import { checkOutsideNeed, OUTSIDE_NEEDS_MAX, type OutsideNeed } from './validate';
 
 /** R-BTN-83: a placed ticket at a known non-end station needs a queued leg, not just readiness. */
 export function missingQueuedLeg(st: Pick<PostedStation, 'station' | 'next_leg'>, ends: ReadonlySet<string>): boolean {
@@ -75,6 +76,7 @@ export interface PostedTicket {
   depends_on: string[];
   blocked_by: string[];
   depends_at?: PostedDependency[];
+  outside_needs?: OutsideNeed[];
   repos: string[];
   rank?: number | null;
   /** R-BTN-86 (§4.6): the ticket's parent, a LOCAL id of the same repository as the sync reads
@@ -244,6 +246,7 @@ export interface TicketRow {
   depends_on: string;
   blocked_by: string;
   depends_at?: string;
+  outside_needs?: string;
   repos: string;
   ord: string | null;
   rank: number | null;
@@ -577,6 +580,9 @@ function checkNormative(p: BoardPayload, repo?: string) {
         }
       }
     }
+    if (t.outside_needs !== undefined && (!isObjArr(t.outside_needs, OUTSIDE_NEEDS_MAX) || !t.outside_needs.every(checkOutsideNeed))) {
+      fail(`${t.id}.outside_needs`, `must be a list of at most ${OUTSIDE_NEEDS_MAX} release or person needs`);
+    }
     if (!isObjArr(t.repos, 64)) fail(`${t.id}.repos`, 'must be a list of at most 64');
     list(t.repos, REPO, `${t.id}: repos`);
     if (t.rank != null && !(Number.isSafeInteger(t.rank) && t.rank >= 0)) fail(`${t.id}.rank`, 'must be a non-negative integer');
@@ -875,6 +881,7 @@ export function rowForTicket(t: PostedTicket): TicketRow {
     depends_on: JSON.stringify(t.depends_on),
     blocked_by: JSON.stringify(t.blocked_by),
     ...(t.depends_at?.length ? { depends_at: JSON.stringify(t.depends_at) } : {}),
+    ...(t.outside_needs?.length ? { outside_needs: JSON.stringify(t.outside_needs) } : {}),
     repos: JSON.stringify(t.repos),
     ord: null,
     rank: t.rank ?? null,

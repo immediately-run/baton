@@ -1,0 +1,56 @@
+---
+title: "B-431 — Needs you answers many decisions at once: select the tickets out of review rounds and grant them all"
+id: B-431
+project: baton
+status: available
+updated: 2026-11-30
+repos:
+  - baton
+tags:
+  - roadmap-item
+order: 1117
+description: "owner.resolve-all covers baton:retries only. Extend the batch to posted decisions, with a filter by reason, a multi-select, one confirmation and a result that names each ticket that did not change."
+topics:
+  - baton
+owns: {}
+prs: []
+depends_on:
+  - B-430
+---
+
+**Brief:** the owner, 2026-11-30 (in a Claude Code session on bering): "There is no batching, so I can't just 'retry all' for tickets which have run out of fix-review iterations". Asked whether to file this, the owner answered "yes, your proposed order is good".
+
+**Spec:** [BATON_SPEC §7.3](../spec/BATON_SPEC/07-conditions.md#sec-7-3) ([R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3)), [§11.3](../spec/BATON_SPEC/11-people.md#sec-11-3) ([R-BTN-129](../spec/BATON_SPEC/11-people.md#sec-11-3)); [the UX rules](../docs/context/ux.mdx) 2.
+
+**Depends on:** B-430 (the decisions on Needs you, and each option's effect). **Related:** B-360 (archived: the `baton:retries` batch this extends), B-419.
+
+### What is wrong today
+
+`owner.resolve-all` (`src/core/actions.ts`, `resolveRetryDecisions` in `src/core/claims.ts`) takes `decision: baton:retries` alone. A ticket out of review rounds has its own decision id, `review-rounds-<n>`, so each is one CLI command with an exact id.
+
+### What to build
+
+1. **The batch.** `owner.resolve-all` also takes `decision: 'review-rounds'` (a family, every open `review-rounds-<n>` of the repository) with `answer` one of the options all of them offer, or `tickets: [...]`, at most 100, to narrow it. `dry_run`, `station` and `since` work as they do for retries, and a session must `confirm`.
+2. **Each ticket is answered on its own**, in its own transaction, through the code a single answer runs, so a grant and its history row are the same. A ticket whose decision was answered, changed or is not offered the answer is skipped with its reason; the others go through. One `resolve-all` event records the counts.
+3. **The result** names each ticket answered and each that was not, with why.
+4. **The screen.** Needs you filters by reason ("Out of review rounds", "Retries exhausted"), selects one, many or all, and shows the options common to the selection, each with B-430's effect text, then one confirmation that names the count. `round` on a selection says how many runs it costs.
+
+### Exit criteria
+
+- [ ] A scenario: three tickets with `review-rounds-3`, `-4` and `-8` open answer `round` in one call; each gets its own grant and history; a fourth answered meanwhile is skipped and named; `dry_run` writes nothing.
+- [ ] A scenario: an answer not offered by one selected ticket skips that ticket alone; more than 100 tickets is `invalid-params`.
+- [ ] A dashboard test of the filter, the multi-select, the confirmation and the result.
+- [ ] `npm test`, `npm run typecheck`, `npm run spec:index` and `npm run check:wiki` green.
+
+### Trust
+
+The caller needs the role the single answer needs, on the same repository. A batch answers only open decisions of the family named, never another repository's ticket, and never one the family does not match.
+
+### Invariants
+
+- A batch is as many single answers, with their checks, never a wider power.
+- No answer is given without `confirm` from a session.
+
+## Status
+
+_filed 2026-11-30. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._
