@@ -356,7 +356,7 @@ export class ClaimRun {
     const run = kind === 'leg' ? o.run_id : undefined;
     const { channel, ...session } = o;
     const claim = this.claimBrief;
-    const leg = o.leg == null ? undefined : this.inflight?.course.graph.legs.get(o.leg);
+    const leg = claim && o.leg != null ? this.inflight?.course.graph.legs.get(o.leg) : undefined;
     const scope = claim ? claim.scope : this.o.homeScope;
     try {
       const handle = await this.executor.start({
