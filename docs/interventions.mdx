@@ -1346,3 +1346,14 @@ Entry shape: **When** · **Host** · **Tickets** · **Why it was needed** · **R
   pushed when the claim ends. The suite's `testTimeout` is 30 s.
 - **Autonomous handling:** B-412 item 5 (one rerun of a red gate), B-419 (spent rounds), B-437 (a review
   that asks the owner). A leg that may regenerate an index file: no ticket yet.
+
+## 2026-11-30 19:10 — a PR merged and a cancelled CI run started again
+
+- **Host:** bering
+- **Tickets:** B-359, B-265 and B-364 (#510), B-432 and B-433 (#506)
+- **Why it was needed:** `run-tests` gates were red on the suite's 5 s test timeouts (the entry above).
+  #506's `test` check was cancelled at `ci.yml`'s 25-minute job limit, with no failing test found.
+- **Resolution:** under the owner's standing approval, #510 merged (`1fe1a940`) with its `test` check
+  green, and #506's job run again, which passed. #506 is not merged: its description says a live run
+  needs fieldhouse#75 on bering, so when to land it is the owner's to say.
+- **Autonomous handling:** no ticket yet for the time the suite takes.

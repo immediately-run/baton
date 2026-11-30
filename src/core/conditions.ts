@@ -78,8 +78,8 @@ export interface ConditionEntry {
 }
 
 export function conditionDiagnosis(r: Pick<ConditionRow, 'type' | 'ref' | 'detail_json' | 'reraised' | 'unranked_json'>) {
-  const queue = r.type === 'baton.unclaimable' || r.type === 'baton.runner-starved';
-  const detail = { ...(queue && r.detail_json ? JSON.parse(r.detail_json) as ConditionEntry['detail'] : {}),
+  const served = r.type === 'baton.unclaimable' || r.type === 'baton.runner-starved' || r.type === 'baton.runner-faulting' || r.type === 'baton.fleet-faulting';
+  const detail = { ...(served && r.detail_json ? JSON.parse(r.detail_json) as ConditionEntry['detail'] : {}),
     ...(r.unranked_json != null ? JSON.parse(r.unranked_json) as { count: number; ids: string[] } : {}),
     ...(r.reraised ? { reraised: r.reraised } : {}) };
   return { ...(Object.keys(detail).length ? { detail } : {}),
@@ -298,6 +298,30 @@ export class Conditions {
     for (const o of open) {
       logEvent(this.c.store, now, 'condition', 'baton', { ticket: o.ticket_id, condition: o.id, type: o.type, closed: 'retired' }, o.ticket_id, o.claim_id, repository);
     }
+  }
+
+  /** R-BTN-163: refresh an open repository/runner notice or reopen its recent entry. */
+  notifyCore(repo: string, type: string, ref: string | null, detail: Record<string, unknown>) {
+    const now = this.c.now();
+    const prior = this.rows<{ id: number; outcome: string }>(`SELECT id, outcome FROM conditions
+      WHERE repository_id = ? AND type = ? AND ticket_id IS NULL AND COALESCE(ref, '') = ?
+        AND (outcome = 'open' OR closed_at >= ?) ORDER BY outcome = 'open' DESC, closed_at DESC, id DESC LIMIT 1`,
+    repo, type, ref ?? '', now - HOUR)[0];
+    const json = JSON.stringify(detail);
+    if (prior?.outcome === 'open') {
+      this.exec('UPDATE conditions SET detail_json = ? WHERE id = ?', json, prior.id);
+      return;
+    }
+    if (prior) this.exec(`UPDATE conditions SET outcome = 'open', raised_at = ?, closed_at = NULL, closed_how = NULL,
+      detail_json = ?, reraised = reraised + 1 WHERE id = ?`, now, json, prior.id);
+    else this.exec(`INSERT INTO conditions (repository_id, type, ref, disposition, raised_at, detail_json)
+      VALUES (?, ?, ?, 'notify', ?, ?)`, repo, type, ref, now, json);
+    logEvent(this.c.store, now, 'condition', 'baton', { type, ref, disposition: 'notify' }, null, null, repo);
+  }
+
+  closeCore(repo: string, type: string, ref: string | null) {
+    this.exec(`UPDATE conditions SET outcome = 'closed', closed_at = ?, closed_how = 'cause-ended'
+      WHERE repository_id = ? AND type = ? AND ticket_id IS NULL AND COALESCE(ref, '') = ? AND outcome = 'open'`, this.c.now(), repo, type, ref ?? '');
   }
 
   // ── the reads (R-BTN-163: Needs you, and the list a delivery runner polls) ───────────────

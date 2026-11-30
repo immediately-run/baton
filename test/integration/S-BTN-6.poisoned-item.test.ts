@@ -2,7 +2,7 @@
 // lease-lost, cannot-finish:transient. Must hold: held attempts-exhausted (the mirror's note and
 // the owner-inbox report are R3-1218's and the witness's); lifting the hold resets the count.
 import { describe, it, expect, inject, beforeEach } from 'vitest';
-import { beat, claimItem, cutover, endClaim, ORIGIN, ownerCall, payload, refresh, register, rows, setClock, syncCall, tick, stateView } from '../helpers';
+import { advance, beat, claimItem, cutover, endClaim, Git, grantRunnerConcurrency, ORIGIN, ownerCall, payload, refresh, register, rows, seedRetryPolicy, setClock, syncCall, tick, stateView } from '../helpers';
 
 const board = inject('board');
 const T0 = Date.parse('2026-10-13T12:00:00Z');
@@ -10,13 +10,12 @@ const H = 3_600_000;
 const owner = (path: string, body: unknown) =>
   ownerCall(path, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: ORIGIN }, body: JSON.stringify(body) });
 
-beforeEach(async () => {
-  await setClock(T0);
-  await syncCall('/v1/sync/board', payload(board.shas.A, null, board.states.A));
-  await cutover();
-});
-
 describe('S-BTN-6 poisoned item', () => {
+  beforeEach(async () => {
+    await setClock(T0);
+    await syncCall('/v1/sync/board', payload(board.shas.A, null, board.states.A));
+    await cutover();
+  });
   it('three different failures hold it attempts-exhausted; Needs you lists it with its attempts; a lift resets the count', async () => {
     // 1. Reaped for silence.
     const a = await register('vm-a');

@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, inject, it } from 'vitest';
 import { call as hostCall } from '#host';
-import { apiKeyCall, claimRow, course, cutover, Git, hbBody, makeApiKey, ORIGIN, payload, setAdminKeys, setClock, sha256, syncCall, tick, withCore } from '../helpers';
+import { apiKeyCall, claimRow, course, cutover, Git, hbBody, makeApiKey, ORIGIN, payload, seedRunnerFault, setAdminKeys, setClock, sha256, syncCall, tick, withCore } from '../helpers';
+import type { BatonCore } from '../../src/core/baton';
+import { RunnerFaults } from '../../src/core/runnerFaults';
 import { makeKey, signedRequest } from '../lib/sshKeys';
 import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
 
@@ -55,6 +57,20 @@ describe('S-BTN-69 registration and API keys', () => {
     expect((await apiKeyCall(owner.key, `${base}/tokens/${id}/revoke`, { confirm: true })).status).toBe(200);
     expect((await apiKeyCall(api.json.api_key, check)).status).toBe(401);
     expect((await signed()).status).toBe(401);
+  });
+
+  it('S-BTN-336 a re-key keeps the runner backing off, and its notice with it', async () => {
+    const { json: { token } } = await mint({ uses: 1 });
+    const initial = await register(token, { name: 'api', api_key: true });
+    const was = initial.json.credential_id;
+    const faults = (c: BatonCore) => new RunnerFaults(c.store, () => T0, c.conditions);
+    await seedRunnerFault(was, 'ops', T0, T0 + 300_000);
+    const now = (await register(token, { name: 'api', api_key: true }, initial.json.api_key)).json.credential_id;
+    const open = () => withCore((c) => c.store.exec("SELECT ref, json_extract(detail_json, '$.runner') AS runner FROM conditions WHERE outcome = 'open'").toArray());
+    expect(await open()).toEqual([{ ref: now, runner: now }]);
+    expect(await withCore((c) => [faults(c).until(was), faults(c).until(now)])).toEqual([null, T0 + 300_000]);
+    await withCore((c) => faults(c).outcome(now));
+    expect(await open()).toEqual([]);
   });
 
   it('renews only with the current key and does not spend a use', async () => {
