@@ -258,13 +258,21 @@ function selectCourses(declared: RunnerOptions['courses'], chosen: string | unde
 
 /** Once the home uses explicit declarations, removing them must not revive leftover directories. */
 export function courseReader(home: string, repository: string, chosen?: string): () => RunnerOptions['courses'] {
-  let inferLegacy = true;
+  // Like the runner lock, keep this per checkout and outside the working tree. Record it
+  // before a fast-forward can trigger exit 75, even if no empty heartbeat has been sent.
+  const marker = join(gitText(home, 'rev-parse', '--absolute-git-dir'), 'baton-explicit-courses');
+  let sawExplicit = existsSync(marker);
   let refreshing = false;
   return () => {
     const config = settingsOf(home, '.baton/baton.json');
-    const next = selectCourses(declareCourses(home, config, inferLegacy), chosen, refreshing);
+    const explicit = config?.courses !== undefined || typeof config?.course === 'string';
+    const declared = declareCourses(home, config, !sawExplicit);
+    const next = selectCourses(declared, chosen, refreshing || (sawExplicit && declared.length === 0));
     checkDeclaredCourses(next.map((course) => ({ ...course, repository })));
-    if (config?.courses !== undefined || typeof config?.course === 'string') inferLegacy = false;
+    if (explicit && !sawExplicit) {
+      writeFileSync(marker, '');
+      sawExplicit = true;
+    }
     refreshing = true;
     return next;
   };
@@ -318,17 +326,13 @@ export function fetchMain(home: string, log: (l: string) => void = () => {}, bra
 export function refreshHome(home: string, log: (l: string) => void): boolean {
   let branch: string | undefined;
   try {
-    branch = git(home, ['symbolic-ref', '-q', 'refs/remotes/origin/HEAD']).trim().match(/^refs\/remotes\/origin\/(.+)$/)?.[1];
-  } catch { /* fetch-only checkouts need not have origin/HEAD */ }
+    // The local origin/HEAD can still point to the old default after a rename.
+    branch = git(home, ['ls-remote', '--symref', 'origin', 'HEAD'], { timeoutMs: FETCH_TIMEOUT_MS })
+      .match(/^ref: refs\/heads\/(.+)\tHEAD$/m)?.[1];
+  } catch { /* log below and keep the last declaration */ }
   if (!branch) {
-    try {
-      branch = git(home, ['ls-remote', '--symref', 'origin', 'HEAD'], { timeoutMs: FETCH_TIMEOUT_MS })
-        .match(/^ref: refs\/heads\/(.+)\tHEAD$/m)?.[1];
-    } catch { /* log below and keep the last declaration */ }
-    if (!branch) {
-      log('baton: keeping the last course declaration: cannot resolve the default branch of origin');
-      return false;
-    }
+    log('baton: keeping the last course declaration: cannot resolve the default branch of origin');
+    return false;
   }
   if (!fetchMain(home, log, branch)) return false;
   let stays: string | null;

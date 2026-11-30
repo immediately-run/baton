@@ -131,13 +131,21 @@ describe('S-BTN-313 refresh course versions and request a restart', () => {
     refreshBetweenClaims = true;
     expect(await r.runOnce()).toBeNull();
     expect(await rows('SELECT version FROM runner_courses')).toEqual([]);
+    expect(courseReader(home, 'docs')()).toEqual([]);
+    expect(courseReader(home, 'docs', 'relay')()).toEqual([]);
   }, 30_000);
 
-  it('refreshes a non-main default branch without a local origin/HEAD before applying Rule 9', async () => {
+  it('still discovers the single course in a legacy home that has never read an explicit declaration', () => {
+    writeFileSync(join(home, settings), '{"skills_version":2}');
+    expect(courseReader(home, 'docs', 'relay')()).toEqual([{ course: 'relay', version: 2 }]);
+  });
+
+  it.each(['missing', 'stale'])('refreshes a renamed default branch with a %s origin/HEAD before applying Rule 9', async (symref) => {
     git(source, ['branch', '-m', 'trunk']);
     git(home, ['fetch', '-q', 'origin', 'trunk']);
     git(home, ['switch', '-q', '--track', 'origin/trunk']);
-    git(home, ['symbolic-ref', '--delete', 'refs/remotes/origin/HEAD']);
+    if (symref === 'missing') git(home, ['symbolic-ref', '--delete', 'refs/remotes/origin/HEAD']);
+    else git(home, ['symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main']);
     await setRepositoryDefaultBranch('docs', 'trunk');
     const token = await syncToken({ ref: 'refs/heads/trunk', job_workflow_ref: 'immediately-run/docs/.github/workflows/baton-sync.yml@refs/heads/trunk' });
     const r = makeRunner();
@@ -163,7 +171,8 @@ describe('S-BTN-313 refresh course versions and request a restart', () => {
     // A tag of the same name must not hide the branch's configured upstream.
     git(home, ['tag', 'main']);
     const pin = readCliPin(cliFile);
-    const r = makeRunner({ restartReason: () => cliBehind(cliFile, pin) });
+    const r = makeRunner({ restartReason: () => cliBehind(cliFile, pin), readCourses: courseReader(home, 'docs', 'relay') });
+    writeFileSync(join(source, settings), '{"skills_version":2}');
     writeFileSync(path(source, 'build'), built);
     const sha = commit(source);
     await post(sha, null, 1, ['T-1']);
@@ -172,6 +181,7 @@ describe('S-BTN-313 refresh course versions and request a restart', () => {
     expect(git(home, ['rev-parse', 'HEAD']).trim()).toBe(sha);
     expect(await rows('SELECT id FROM claims')).toEqual([]);
     expect(await r.work()).toBe(75);
+    expect(courseReader(home, 'docs', 'relay')()).toEqual([]);
   });
 
   it.each(['ahead', 'diverged', 'edited'] as const)('keeps the last declaration when the home is %s', async (kind) => {
