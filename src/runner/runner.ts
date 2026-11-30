@@ -124,7 +124,6 @@ export class Runner {
   private readonly verbose: boolean;
   /** R-BTN-107 (B-184): every leg and every call into repository code runs through it. */
   private readonly executor: Executor;
-  private readonly homeScope: string[];
   private readonly now: () => number;
   private stopped = false;
   /** 2026-10-24: draining — SIGTERM's path (complete the current leg, then stop). Set once;
@@ -139,6 +138,7 @@ export class Runner {
   private saidEmpty = false;
   private readonly locks: MachineLocks | null;
   private readonly sidecar: Sidecar;
+  private inferredHomeScope?: string[];
   private readonly slots = new Set<ClaimRun>();
   private readonly concurrency: number;
   private readonly placement: Placement;
@@ -174,7 +174,6 @@ export class Runner {
     this.o = { beatEvery: BEAT_MS, ...options };
     this.verbose = options.verbose ?? false;
     this.executor = options.executor ?? builtinExecutor();
-    this.homeScope = homeScope(options.home);
     this.log = this.verbose ? withTimestamps(options.log ?? (() => {})) : (options.log ?? (() => {}));
     this.now = options.now ?? batonNow;
     this.placement = new Placement(this.executor, this.now, this.log);
@@ -207,6 +206,11 @@ export class Runner {
 
   start(): void { this.sidecar.start(); }
   tick(): Promise<void> { return this.sidecar.tick(); }
+
+  private homeScope(): string[] {
+    const path = this.sidecar.homePath;
+    return path === undefined ? (this.inferredHomeScope ??= homeScope(this.o.home)) : homeScope(this.o.home, path);
+  }
 
   stop(): void {
     this.stopped = true;
@@ -477,7 +481,7 @@ export class Runner {
     const placing = sandboxed && [...this.slots].some((slot) => !slot.ended && !slot.placedLeg);
     if (placing && !this.placement.paused) return null;
     if (sandboxed) {
-      if (!await this.placement.canClaim(this.o.home, this.homeScope)) {
+      if (!await this.placement.canClaim(this.o.home, this.homeScope())) {
         if (!this.sidecar.placementSettled) await this.tick();
         return null;
       }
@@ -859,7 +863,7 @@ export class Runner {
   }
 
   private makeRun(checkout: string): ClaimRun {
-    return new ClaimRun(checkout, { ...this.o, homeScope: this.homeScope, now: this.now, verbose: this.verbose, log: this.log },
+    return new ClaimRun(checkout, { ...this.o, homeScope: this.homeScope(), now: this.now, verbose: this.verbose, log: this.log },
       this.state, this.executor, this.sidecar, {
         homeAdvanced: () => this.refreshCourses(),
         placementFailed: () => {

@@ -16,7 +16,8 @@ import type { Deprecated } from './deprecated';
 import { NONCE_TTL_MS, parseSshKey } from './auth';
 import { isPullRequestUrl, sessionLinkWhy, transcriptUrl } from './links';
 import { ticketRepositories } from './codeRepos';
-import { DEFAULT_TRANSCRIPT_REPOS, repositoryOf, transcriptReposOf } from './registry';
+import { DEFAULT_TRANSCRIPT_REPOS, homeForgePath, repositoryOf, transcriptReposOf } from './registry';
+import type { Forge } from './forges';
 
 export { DEFAULT_TRANSCRIPT_REPOS };
 import { capabilitiesOf } from '../shared/vocabulary.mjs';
@@ -363,7 +364,8 @@ export class RunnerApi {
       const foreign = [...new Set(hb.courses.map((c) => c.repository).filter((r) => !granted.has(r)))];
       if (foreign.length) throw new BatonError('forbidden', `this credential is granted no access to ${foreign.join(', ')}; it may not declare their courses`);
     }
-    for (const repository of new Set(hb.courses.map((c) => c.repository))) requireRunnerKeyPolicy(this.c.store, cred.id, repository);
+    const declaredRepos = new Set(hb.courses.map((c) => c.repository));
+    for (const repository of declaredRepos) requireRunnerKeyPolicy(this.c.store, cred.id, repository);
     // R-BTN-32: only the test credential may run a test-harness sidecar.
     if (hb.test_harness && cred.id !== 'test') throw new BatonError('forbidden', 'test_harness is refused from any credential but the test one');
 
@@ -517,6 +519,9 @@ export class RunnerApi {
     for (const f of finished) if (mine.has(f.claim_id)) this.c.legFinished(w.id, f.claim_id, f.seq);
     // B-86: the capabilities a runner with no `--capabilities` declares (see `grantCapabilities`).
     const grantCapabilities = this.grantCapabilities(cred, w.id);
+    const repositories = this.rows<{ id: string; cutover_at: number | null; forge: Forge; github: string }>(
+      'SELECT id, cutover_at, forge, github FROM repositories WHERE retired_at IS NULL ORDER BY id',
+    );
     return {
       runner_id: w.id,
       ...(refusedReports.length ? { reports_refused: refusedReports } : {}),
@@ -526,6 +531,7 @@ export class RunnerApi {
       incarnation: fresh.incarnation,
       lease_timeout_s: fresh.lease_timeout_ms / 1000,
       grant: { capabilities: grantCapabilities },
+      home_paths: Object.fromEntries(repositories.filter((r) => declaredRepos.has(r.id)).map((r) => [r.id, homeForgePath(r)])),
       // R-BTN-4 (B-188): every active claim; `claim`, the oldest, stays for runners before B-188.
       ...(() => {
         const views = claims.map(({ id, ticket_id, nonce, claimed_at }) => ({
@@ -539,8 +545,7 @@ export class RunnerApi {
       // R-BTN-22: the declared courses below their min_runner_version — no new claim on them.
       stale_courses: this.staleCourses(w.id),
       // §11: each repository's mode (R-BTN-28, per repository).
-      mode: Object.fromEntries(this.rows<{ id: string; cutover_at: number | null }>('SELECT id, cutover_at FROM repositories WHERE retired_at IS NULL ORDER BY id')
-        .map((r) => [r.id, r.cutover_at == null ? 'shadow' : 'cut-over'])),
+      mode: Object.fromEntries(repositories.map((r) => [r.id, r.cutover_at == null ? 'shadow' : 'cut-over'])),
       server_time: now,
       ...(protectionRefused.length ? { protection_refused: protectionRefused } : {}),
       ...(sessionUrlDropped != null ? { session_url_dropped: sessionUrlDropped } : {}),

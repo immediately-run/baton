@@ -53,6 +53,7 @@ const beat = shape({
   runner_id: id, worker_id: optional(id), incarnation: id, lease_timeout_s: optional(positive),
   claims: optional(array(beatClaim)), claim: optional(nullable(beatClaim)), messages: array(message),
   grant: optional(shape({ capabilities: strings })), bars: Array.isArray,
+  home_paths: optional((v) => record(v) && Object.values(v).every(nullable(text))),
   stale_courses: array(shape({ repository: text, course: text, version: nullable(number), min_runner_version: nullable(number) })),
   mode: (v) => record(v) && Object.values(v).every((m) => m === 'shadow' || m === 'cut-over'), server_time: number,
   reports_refused: optional(array(number)), tier_ceilings_unregistered: optional(strings), courses_retired: optional(strings),

@@ -115,6 +115,8 @@ export class Sidecar {
   private booting: Promise<void> | null = null;
   private answerClaims: Set<number> | null = null;
   private sentPlacementPaused = false;
+  /** null is an explicit plain-git home; undefined is an older reply or no registration. */
+  homePath: string | null | undefined;
 
   constructor(
     private readonly o: SidecarOptions,
@@ -279,6 +281,8 @@ export class Sidecar {
     this.sentCourses = courses;
     this.sentPlacementPaused = placementPaused;
     const { answer, sentAt } = result;
+    this.homePath = answer.home_paths && Object.hasOwn(answer.home_paths, this.o.repository)
+      ? answer.home_paths[this.o.repository] : undefined;
     // R-BTN-113 (B-234): the answer's word on each link — Baton holds a run's session link when
     // the beat carried it and the answer kept it (not dropped: a dropped link failed the rule
     // and was stored nowhere). This is what each claim's raise check reads (R-BTN-195).

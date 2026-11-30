@@ -345,7 +345,7 @@ export async function replayMain(argv: string[], io: ReplayIo = {}): Promise<num
   const scratchHome = mkdtempSync(join(tmpdir(), 'baton-replay-home-'));
   const replayEnv = replayEnvironment(env, { home: scratchHome, envNames: a.envNames, replayEnv: config?.replay_env ?? [] });
   const secrets = secretValues(replayEnv, maskEnv);
-  const scope = homeScope(a.home);
+  const scope = homeScope(a.home, read.home_path);
   try {
     // 4. The version check: the ticket read the way the run read it — the source at the RECORDED
     //    snapshot, through the executor like any repository code (R-BTN-107).
@@ -444,10 +444,10 @@ async function readRuns(a: ReplayArgs, io: ReplayIo): Promise<RunsRead> {
   const res = await transport(new Request(target, { method: 'GET', headers, signal: AbortSignal.timeout(30_000) }));
   const json = await res.json().catch(() => null) as (Partial<RunsRead> & { message?: string }) | null;
   if (!res.ok) throw new Error(`reading the leg's runs failed (${res.status}: ${json?.message ?? 'no message'}) — the key must be an owner's or an administrator's (§14)`);
-  return { runs: json?.runs ?? [], default_branch: json?.default_branch, pointer_reach: json?.pointer_reach };
+  return { runs: json?.runs ?? [], default_branch: json?.default_branch, pointer_reach: json?.pointer_reach, home_path: json?.home_path };
 }
 
-interface RunsRead { runs: RecordedRun[]; default_branch?: string; pointer_reach?: PointerReach }
+interface RunsRead { runs: RecordedRun[]; default_branch?: string; pointer_reach?: PointerReach; home_path?: string | null }
 
 /** The course id the snapshot's own settings name (§2c): one, else the refusal — the recorded
  *  run names which course it ran, and a replay never guesses. */

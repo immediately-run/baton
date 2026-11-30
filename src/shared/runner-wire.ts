@@ -85,6 +85,8 @@ export interface BeatAnswer {
   incarnation: number;
   lease_timeout_s?: number;
   grant?: { capabilities: string[] };
+  /** R-BTN-107: registered forge paths of the declared arenas, null for plain git. */
+  home_paths?: Record<string, string | null>;
   claims?: BeatClaim[]; // Older servers return only `claim`.
   claim?: BeatClaim | null;
   messages: BeatMessage[];

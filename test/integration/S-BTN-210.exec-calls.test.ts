@@ -75,21 +75,45 @@ export function createExecutor() {
 
 describe('S-BTN-210: repository code runs only through the executor (R-BTN-107)', () => {
   it.each([
+    { origin: 'ssh://git@gitlab.test/group/sub/home.git', forge: 'gitlab', scope: ['group/sub/home'] },
+    { origin: 'ssh://git@gitlab.test/group/sub/home.git', forge: 'git', scope: [] },
     { origin: 'git@gitlab.example.test:group/sub/home.git', scope: ['group/sub/home'] },
     { origin: 'file://localhost/srv/bare/project.git', scope: [] },
     { origin: 'proxy:org/project.git', rewrite: 'https://proxy.example.test/git/', scope: ['org/project'] },
-  ])('an unclaimed pinned placement probe resolves the home scope for $origin', async ({ origin, rewrite, scope }) => {
+  ])('an unclaimed pinned placement probe resolves $origin ($forge)', async ({ origin, rewrite, forge, scope }) => {
     const dir = mkdtempSync(join(tmpdir(), 'baton-210-probe-'));
     try {
       execFileSync('git', ['-C', dir, 'init', '-q']);
       if (rewrite) execFileSync('git', ['-C', dir, 'config', `url.${rewrite}.insteadOf`, 'proxy:']);
       execFileSync('git', ['-C', dir, 'remote', 'add', 'origin', origin]);
+      let registeredPath: string | null | undefined;
+      if (forge) {
+        const sync = await makeKey('ssh-ed25519', 'probe-sync');
+        const registered = await keyCall(admin, '/v1/admin/repositories', {
+          id: 'probe', github: forge === 'gitlab' ? 'group/sub/home' : 'sub/home', forge,
+          ...(forge === 'gitlab' ? { web_base: 'https://gitlab.test/group/sub/home' } : {}),
+          remote: origin, default_branch: 'main', sync_keys: [{ public_key: sync.publicKey, role: 'sync' }],
+          owner_keys: [owner.publicKey],
+        });
+        expect(registered.status, JSON.stringify(registered.json)).toBe(200);
+        const api = new BatonApi({
+          url: 'https://baton.test', transport: hostCall,
+          auth: () => ({ Authorization: `Bearer ${TOKENS['vm-a']}` }),
+        });
+        const beat = await api.heartbeat({
+          hostname: 'vm-a', session_name: 'probe', harness: 'opencode', kind: 'vm',
+          capabilities: [],
+          secret_hash: 'a'.repeat(64), courses: [{ repository: 'probe', course: 'roadmap-pr', version: 3 }],
+        });
+        expect(beat.home_paths).toEqual({ probe: scope[0] ?? null });
+        registeredPath = beat.home_paths?.probe;
+      }
       const { executor, briefs } = await recording(dir);
       let now = 0;
       const placement = new Placement(executor, () => now, () => {});
       placement.unavailable('test');
       now = placement.nextProbe;
-      expect(await placement.canClaim(dir, homeScope(dir))).toBe(true);
+      expect(await placement.canClaim(dir, homeScope(dir, registeredPath))).toBe(true);
       const [brief] = briefs();
       expect(brief).toMatchObject({ kind: 'source', scope });
       for (const field of ['course', 'trusted', 'reads_only', 'check', 'claim_id']) expect(brief).not.toHaveProperty(field);

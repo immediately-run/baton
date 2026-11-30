@@ -24,7 +24,11 @@ import { parseSchemaId, type Resolve } from '../shared/schema.mjs';
 import { stdSchema } from '../shared/std.mjs';
 
 /** The forge path a session without a claim can name, never a URL or local path. */
-export function homeScope(home: string): string[] {
+export function homeScope(home: string, registeredPath?: unknown): string[] {
+  if (registeredPath !== undefined) {
+    return typeof registeredPath === 'string' && PR_FORGES.some((f) => isForgePath(f, registeredPath))
+      ? [registeredPath.toLowerCase()] : [];
+  }
   try {
     const remote = git(home, ['remote', 'get-url', 'origin']).trim();
     const host = hostOf(remote);
