@@ -17,6 +17,7 @@ it('matches the forge gate route manifest to the GitHub fact reader and standard
   const date = '2026-11-01T00:00:00Z';
   const pull = { number: 7, state: 'open', html_url: `${repo.webBase}/pull/7`, user: { id: 8, login: 'author' },
     head: { ref: branch, repo: { id: 1 }, sha: oid }, base: { ref: 'main', repo: { id: 1 } } };
+  const merged = { ...pull, state: 'closed', merged_at: date, merge_commit_sha: tree };
   const comment = { user: { login: 'reviewer' }, author_association: 'MEMBER', body: '<!-- baton:verdict approve -->', created_at: date,
     html_url: `${pull.html_url}#issuecomment-41` };
   const observe = (method: string, path: string) => {
@@ -69,12 +70,16 @@ it('matches the forge gate route manifest to the GitHub fact reader and standard
   // command that it cannot answer, so a newly added route cannot silently pass this test.
   const checkout = mkdtempSync(join(tmpdir(), 'baton-rest-routes-'));
   try {
-    const graph = '.baton/courses/review-pr/course.json';
-    mkdirSync(join(checkout, graph, '..'), { recursive: true });
-    writeFileSync(join(checkout, graph), JSON.stringify({ legs: { reconcile: { reconciles: { to: { approved: null } } } } }));
+    for (const [course, station] of [['review-pr', 'approved'], ['create-pr', 'merged']]) {
+      const graph = `.baton/courses/${course}/course.json`;
+      mkdirSync(join(checkout, graph, '..'), { recursive: true });
+      writeFileSync(join(checkout, graph), JSON.stringify({ legs: { reconcile: { reconciles: { to: { [station]: null } } } } }));
+    }
     const reviewUrl = `${pull.html_url}#pullrequestreview-43`;
-    writeFileSync(join(checkout, '.baton/baton.json'), JSON.stringify({ courses: [{ id: 'review-pr', branch_pattern: 'work/{ticket}' }],
-      agent_command: `node -e 'console.log("at approved ${reviewUrl}")'` }));
+    writeFileSync(join(checkout, '.baton/baton.json'), JSON.stringify({
+      courses: ['review-pr', 'create-pr'].map((id) => ({ id, branch_pattern: 'work/{ticket}' })),
+      agent_command: `node -e 'console.log(process.env.ROUTE_FIXTURE_MERGED === "1" ? "at merged ${pull.html_url}" : "at approved ${reviewUrl}")'`,
+    }));
     const git = (...args: string[]) => execFileSync('git', args, { cwd: checkout, encoding: 'utf8' }).trim();
     git('init', '-q', '-b', branch);
     git('remote', 'add', 'origin', `${repo.webBase}.git`);
@@ -87,7 +92,8 @@ const args = process.argv.slice(2);
 const endpoint = args.find(arg => arg.startsWith('repos/'));
 const path = endpoint && new URL('https://api.github.com/' + endpoint).pathname;
 const method = args[args.indexOf('-X') + 1];
-fs.appendFileSync(${JSON.stringify(journal)}, JSON.stringify([args[0], args.includes('-X') ? method : 'GET', path]) + '\\n');
+const merge = process.env.ROUTE_FIXTURE_MERGED === '1';
+fs.appendFileSync(${JSON.stringify(journal)}, JSON.stringify([args[0], args.includes('-X') ? method : 'GET', path, merge, args]) + '\\n');
 const responses = ${JSON.stringify({
       [base]: { default_branch: 'main' }, [`${base}/pulls`]: [pull], [`${base}/pulls/7`]: pull,
       [`${base}/pulls/7/reviews`]: [[{ user: { login: 'reviewer' }, html_url: reviewUrl, commit_id: oid, state: 'APPROVED', submitted_at: date }]],
@@ -95,23 +101,38 @@ const responses = ${JSON.stringify({
       '/repos/pull/project/issues/7/comments': { html_url: 'https://github.com/pull/project/pull/7#issuecomment-41' },
     })};
 if (args[0] !== 'api' || !Object.hasOwn(responses, path)) process.exit(1);
+if (merge && path === '${base}/pulls/7') {
+  console.log(JSON.stringify(${JSON.stringify(merged)}));
+  process.exit(0);
+}
+if (merge && path === '${base}/pulls') {
+  if (!args.includes('--paginate') || !args.includes('--slurp')) process.exit(1);
+  console.log(JSON.stringify(${JSON.stringify([[{ ...pull, number: 8, head: { ...pull.head, ref: 'other' } }], [merged]])}));
+  process.exit(0);
+}
 console.log(JSON.stringify(method === 'POST' && path === '${base}/issues/7/comments' ? ${JSON.stringify(comment)} : responses[path]));
 `, { mode: 0o755 });
     execFileSync(process.execPath, ['--input-type=module', '-e', `
 import assert from 'node:assert/strict';
 import { close } from ${JSON.stringify(resolve('.baton/courses/create-pr/legs/review.mjs'))};
-import { run } from ${JSON.stringify(resolve('.baton/courses/standard-review-pr/legs/reconcile.mjs'))};
+import { run as reconcileReview } from ${JSON.stringify(resolve('.baton/courses/standard-review-pr/legs/reconcile.mjs'))};
+import { run as reconcileMerge } from ${JSON.stringify(resolve('.baton/courses/standard-create-pr/legs/reconcile.mjs'))};
 const ctx = ${JSON.stringify({ checkout, ticket: { id: 'A-1' }, leg: 'review', snapshot: { sha: git('rev-parse', 'HEAD') },
       claim: { station: 'requested' }, sourced_course: true, default_branch: 'main' })};
 assert.equal(await close(ctx, { verdict: 'approve' }), ${JSON.stringify(comment.html_url)});
 assert.equal(await close(ctx, { verdict: 'approve', pr: 'https://github.com/pull/project/pull/7' }), 'https://github.com/pull/project/pull/7#issuecomment-41');
-assert.equal((await run({ ...ctx, leg: 'reconcile' })).reached, 'approved');
-`], { cwd: checkout, env: { ...process.env, PATH: `${checkout}:${process.env.PATH}`, BATON_AGENT_WRAPPER: '' } });
+assert.equal((await reconcileReview({ ...ctx, leg: 'reconcile' })).reached, 'approved');
+process.env.ROUTE_FIXTURE_MERGED = '1';
+assert.equal((await reconcileMerge({ ...ctx, leg: 'reconcile' })).reached, 'merged');
+`], { cwd: checkout, env: { ...process.env, PATH: `${checkout}:${process.env.PATH}`, BATON_AGENT_WRAPPER: '', ROUTE_FIXTURE_MERGED: '0' } });
+    const mergeLists: string[][] = [];
     for (const line of readFileSync(journal, 'utf8').trim().split('\n')) {
-      const [cmd, method, path] = JSON.parse(line);
+      const [cmd, method, path, merge, args] = JSON.parse(line);
       expect(cmd).toBe('api');
       observe(method, path);
+      if (merge && path === `${base}/pulls`) mergeLists.push(args);
     }
+    expect(mergeLists).toEqual([['api', '--hostname', 'github.com', '--paginate', '--slurp', 'repos/unit/project/pulls?state=all&per_page=100']]);
   } finally {
     rmSync(checkout, { recursive: true, force: true });
   }
