@@ -325,6 +325,8 @@ export class RunnerApi {
       courses: hb.courses.map((c) => `${c.repository}:${c.course}@${c.version}`).sort(),
       tags: [...hb.tags].sort(),
       profile: hb.profile ?? null,
+      // Added only when stated, so a runner with no executor keeps the hash it had.
+      ...(hb.provides.length ? { provides: hb.provides } : {}),
     }));
     const answer = this.c.store.transaction(() => this.heartbeatTx(credentialId, presented, settingsHash, hb, clientVersion, legacyName));
     return {
@@ -599,6 +601,11 @@ export class RunnerApi {
         seen.add('human-operator');
         this.exec('INSERT INTO runner_capabilities (runner_id, capability, declared) VALUES (?, ?, ?)', runnerId, 'human-operator', declared);
       }
+    }
+    // R-BTN-107 (B-429): what its executor provides, matched by name beside the declaration.
+    for (const cap of hb.provides) {
+      this.exec(`INSERT INTO runner_capabilities (runner_id, capability, declared, provided) VALUES (?, ?, ?, 1)
+                 ON CONFLICT (runner_id, capability) DO UPDATE SET provided = 1`, runnerId, cap, cap);
     }
     // R-BTN-60: the tags rule 8 matches, as declared.
     this.exec('DELETE FROM runner_tags WHERE runner_id = ?', runnerId);

@@ -1,6 +1,6 @@
 {
   "id": "create-pr",
-  "version": 5,
+  "version": 6,
   "min_runner_version": 3,
   "skill": "baton-create-pr",
   "step_kinds": [
