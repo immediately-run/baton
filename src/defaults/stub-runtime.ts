@@ -243,7 +243,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
   const homeRepos = new Set([ctx.forge_home?.path, homeSlug(ctx.checkout), ctx.ticket.home ? settings.repos?.[ctx.ticket.home] ?? null : null]
     .filter((r): r is string => typeof r === 'string' && r !== '').map((r) => r.toLowerCase()));
   const otherRepos = repositories.filter((r) => !homeRepos.has(r.toLowerCase()));
-  let mustPushAfterPrep: { branch: string; oid: string } | undefined;
+  let preparedFix: { branch: string; oid: string; mustPush: boolean } | undefined;
   // B-127: instructions and settings use their respective owner-signed commits when required.
   const signedCourse = ctx.signed_control?.course;
   const courseSha = typeof signedCourse === 'string' && signedCourse !== '' ? signedCourse : sha;
@@ -283,9 +283,8 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       const changedCandidate = merged !== head && (failedGate || preparation) && (failedTree && failedTree !== 'conflict'
         ? gitAt(ctx.checkout, ['rev-parse', `${merged}^{tree}`]).trim() !== failedTree
         : !!red['Baton-Tested-Base'] && red['Baton-Tested-Base'] !== base && failedTree === 'conflict');
-      if (pushes && (failedGate || preparation || (redEdge && otherRepos.length === 0)) && !changedCandidate) {
-        mustPushAfterPrep = { branch, oid: merged };
-      }
+      preparedFix = { branch, oid: merged,
+        mustPush: !!pushes && !!(failedGate || preparation || (redEdge && otherRepos.length === 0)) && !changedCandidate };
     }
   }
   const waived = ctx.decision_answers?.some((a) => a.decision === UNREACHABLE && a.answer === 'skip');
@@ -502,12 +501,14 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
           branch: ticketsBranch(ctx.checkout, ctx.default_branch ?? null), from: ctx.claim?.station ?? '', displaced: ctx.displaced ?? '', to: graph.legs.reconcile.reconciles.to }, legRun);
       } catch (e) { throw failed(e); }
     }
-    if (mustPushAfterPrep) {
-      const { branch, oid } = mustPushAfterPrep;
-      const remote = gitAt(ctx.checkout, ['ls-remote', '--heads', 'origin', `refs/heads/${branch}`]).trim().split('\t')[0];
-      if (!remote || remote === oid) throw failed(new LegError('error.blocked', `the ${leg} leg pushed nothing: ${branch} at ${oid.slice(0, 10)} has no fix beyond preparation — no position (B-231)`));
-    }
     try {
+      let fixHead: string | undefined;
+      if (preparedFix) {
+        const { branch, oid, mustPush } = preparedFix;
+        fixHead = gitAt(ctx.checkout, ['ls-remote', '--heads', 'origin', `refs/heads/${branch}`]).trim().split('\t')[0];
+        if (mustPush && (!fixHead || fixHead === oid)) throw new LegError('error.blocked', `the ${leg} leg pushed nothing: ${branch} at ${oid.slice(0, 10)} has no fix beyond preparation — no position (B-231)`);
+        if (!fixHead) throw new LegError('error.blocked', `the fix leg cannot record evidence: ${branch} no longer exists on origin`);
+      }
       let answer;
       try { answer = ask ? requireAnswer(out, ask, leg) : null; }
       catch (e) { throw new LegError('error.contract-output', (e as Error).message); }
@@ -529,7 +530,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
         await verifyPrOpen({ checkout: ctx.checkout, ticket: ctx.ticket, forge_home: ctx.forge_home, forge_repositories: ctx.forge_repositories, branchPatterns: patterns, repositories: ticketRepositories(ticketText, settings.repos), prRefs: ticketPrRefs(ticketText) }, legRun);
         if (process.env.BATON_VERBOSE) process.stderr.write(`${heading}the forge verified an open PR on a branch matching ${patterns.join(' or ')}\n`);
       }
-      return { ...positionOf(spec, answer?.answer, ctx.run ?? 1, reviewLimit), ...(on ? { pr: on } : {}), ...concluded };
+      return { ...positionOf(spec, answer?.answer, ctx.run ?? 1, reviewLimit), ...(on ? { pr: on } : {}), ...(fixHead ? { fixHead } : {}), ...concluded };
     } catch (e) {
       throw failed(e);
     }

@@ -17,7 +17,8 @@
 //   and a line committed on `HEAD` landed in a PR, or nowhere.)
 // - every other leg — `create-pr`'s `implement`, `fix` and `merge` — writes nothing: no comment,
 //   no marker. Its evidence is the PR itself, which its `verify: 'pr'` checked, or nothing at all
-//   (a merge is read from the forge's own PR state); an `implement` that answered `delivered`
+//   (a merge is read from the forge's own PR state). A home `fix` records the observed remote
+//   PR head; an `implement` that answered `delivered`
 //   (B-257) names the default branch's commit it found the work in. A pushed `baton:` commit on a PR branch, or
 //   an unpushed one carried by the next push, would move the head past the one the leg verified —
 //   a change no course asked for.
@@ -86,7 +87,7 @@ const MARKER_LEGS = new Set(['converse', 'address']);
  *  forge is the record the sync reads. A ticket write does: the sync reads the ticket's own
  *  git history from the default branch, and a write left in an un-pushed checkout is one no
  *  reading sees (B-96's review round 1) — so it is committed on that branch itself (round 2). */
-export async function prClose(ctx: CloseCtx, result: { reached?: string; next?: string | null; verdict?: unknown; adjudication?: unknown; pr?: unknown; delivered?: unknown; outputs?: unknown }, run: Exec = exec): Promise<string> {
+export async function prClose(ctx: CloseCtx, result: { reached?: string; next?: string | null; verdict?: unknown; adjudication?: unknown; pr?: unknown; delivered?: unknown; fixHead?: unknown; outputs?: unknown }, run: Exec = exec): Promise<string> {
   const marker = outputLine(ctx, result?.outputs);
   const comment = commentLine(ctx.leg, result);
   if (comment != null || (marker && !MARKER_LEGS.has(ctx.leg))) {
@@ -118,6 +119,11 @@ export async function prClose(ctx: CloseCtx, result: { reached?: string; next?: 
   if (ctx.leg === 'implement' && result.reached === 'delivered') {
     if (typeof result.delivered !== 'string' || !/^[0-9a-f]{40}$/.test(result.delivered)) throw new LegError('error.contract-output', `the implement leg reached delivered naming no verified commit, got ${JSON.stringify(result.delivered)}`);
     return result.delivered;
+  }
+  // The agent can leave a different commit checked out after pushing the home PR branch.
+  if (ctx.leg === 'fix' && result.reached === 'fixed' && result.fixHead !== undefined) {
+    if (typeof result.fixHead !== 'string' || !/^[0-9a-f]{40}$/.test(result.fixHead)) throw new LegError('error.contract-output', 'the fix leg returned no valid remote PR head');
+    return result.fixHead;
   }
   // Only the legs whose station function READS a marker (B-96): create-spec's interactive
   // converse and address. Every other PR-course leg (implement, fix, merge) writes no marker —

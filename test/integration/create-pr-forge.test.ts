@@ -207,8 +207,9 @@ describe('shipped create-pr against a fake forge', () => {
     expect(forge!.calls).toContain(`/repos/${CODE_REPO}/issues/comments/${forge!.comments[0].id}`);
   });
 
-  it('confirms the fix commit pushed by the agent', async () => {
+  it('confirms the fix commit pushed by the agent even after switching to main', async () => {
     await review('changes');
+    vi.stubEnv('TEST_FIX_SWITCH_BACK', '1');
     const { outcome, log } = await run('fix');
     expect(outcome, log.join('\n')).toMatchObject({ end_reason: 'suspended:fixed' });
     const evidence = gitText(remote, 'rev-parse', `refs/heads/${branch}`);
@@ -350,8 +351,10 @@ describe('shipped create-pr against a fake forge', () => {
     vi.stubEnv('TEST_FIX_NOOP', '');
     vi.stubEnv('GIT_COMMITTER_DATE', new Date(openedAt + 4000).toISOString());
     vi.stubEnv('TEST_FIX_CONFLICT', 'ours');
+    vi.stubEnv('TEST_FIX_SWITCH_BACK', '1');
     const resolved = await stub('fix', 'reviewed', true);
     expect(resolved).toMatchObject({ reached: 'fixed' });
+    expect(gitText(home, 'branch', '--show-current')).toBe('main');
     expect(resolved.evidence).toBe(gitText(remote, 'rev-parse', branch));
     expect(gitText(remote, 'rev-parse', `${branch}^1`, `${branch}^2`).split('\n')).toEqual([preparedAgain, conflicting]);
     expect(gitText(remote, 'rev-parse', `${branch}^{tree}`)).toBe(gitText(remote, 'rev-parse', `${preparedAgain}^{tree}`));
