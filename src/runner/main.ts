@@ -310,9 +310,13 @@ function checkoutTips(read: HistoryGit): string[] {
  * not ancestry: a merge can include settings this home never saw. */
 function hadExplicitCourses(home: string, repository: string): boolean {
   const deadline = performance.now() + FETCH_TIMEOUT_MS;
+  let firstBlobError: { error: unknown } | undefined;
   const budget = () => {
     const timeoutMs = Math.floor(deadline - performance.now());
-    if (timeoutMs <= 0) throw new Error('timed out reading course declaration history');
+    if (timeoutMs <= 0) {
+      if (firstBlobError) throw firstBlobError.error;
+      throw new Error('timed out reading course declaration history');
+    }
     return timeoutMs;
   };
   const read: HistoryGit = (args) => git(home, args, { timeoutMs: budget() });
@@ -350,13 +354,19 @@ function hadExplicitCourses(home: string, repository: string): boolean {
   };
   const configAt = (oid: string) => {
     if (!configs.has(oid)) {
-      // Keep Git read errors separate from invalid historical JSON.
-      remember(oid, read(['cat-file', 'blob', oid]));
+      const timeoutMs = budget();
+      try {
+        remember(oid, git(home, ['cat-file', 'blob', oid], { timeoutMs }));
+      } catch (error) {
+        // This blob cannot prove explicit mode, but another checkout tip still can.
+        firstBlobError ??= { error };
+        configs.set(oid, null);
+      }
     }
     return configs.get(oid)!;
   };
-  const loadBatch = (batch: Map<string, number>) => {
-    const output = gitBuffer(home, ['cat-file', '--batch'], { timeoutMs: budget(), input: `${[...batch.keys()].join('\n')}\n` });
+  const loadBatch = (batch: Map<string, number>, timeoutMs: number) => {
+    const output = gitBuffer(home, ['cat-file', '--batch'], { timeoutMs, input: `${[...batch.keys()].join('\n')}\n` });
     let offset = 0;
     for (const [oid, size] of batch) {
       const end = output.indexOf(10, offset);
@@ -384,7 +394,15 @@ function hadExplicitCourses(home: string, repository: string): boolean {
         batch.set(blob.oid, blob.size);
         bytes += cost;
       }
-      if (batch.size) loadBatch(batch);
+      if (batch.size) {
+        const timeoutMs = budget();
+        try {
+          loadBatch(batch, timeoutMs);
+        } catch {
+          // Retry a failed batch blob by blob to isolate the unreadable entries.
+          for (const oid of batch.keys()) configs.delete(oid);
+        }
+      }
       if (end === i) end++; // configAt reads this large blob with the usual per-read cap.
       yield blobs.slice(i, end).map((blob, index) => ({
         blob, index: i + index, config: blob === null ? null : configAt(blob.oid),
@@ -437,6 +455,8 @@ function hadExplicitCourses(home: string, repository: string): boolean {
       }
     }
   }
+  // Incomplete history cannot justify falling back to directory discovery.
+  if (firstBlobError) throw firstBlobError.error;
   return false;
 }
 

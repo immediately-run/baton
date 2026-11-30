@@ -192,35 +192,38 @@ describe('S-BTN-313 refresh course versions and request a restart', () => {
     expect(courseReader(aged, 'docs')()).toEqual([]);
   });
 
-  it('does not read oversized interim settings unless the historical declaration needs them', () => {
+  it.each([0, 1 << 20])('recovers inline proof despite an unreadable newer fallback (inline padding: %i)', (padding) => {
     const inline = join(dir, 'inline');
     const interimPath = 'scripts/data/baton.json';
+    writeFileSync(join(source, settings), '{"courses":[{"id":"relay","version":1}]}' + ' '.repeat(padding));
     mkdirSync(join(source, 'scripts/data'), { recursive: true });
     writeFileSync(join(source, interimPath), '{"skills_version":1}' + ' '.repeat(17 << 20));
     git(source, ['add', interimPath]);
     commit(source);
     git(dir, ['clone', '-q', source, inline]);
     expect(servedCourses(inline)).toEqual([{ course: 'relay', version: 1 }]);
+    const both = join(dir, 'both');
+    git(dir, ['clone', '-q', source, both]);
 
     writeFileSync(join(source, settings), '{"courses":[{"id":"relay"}]}');
     commit(source);
     const fallback = join(dir, 'fallback');
     git(dir, ['clone', '-q', source, fallback]);
     expect(servedCourses(fallback)).toEqual([{ course: 'relay', version: 1 }]);
-    expect(refreshHome(home, log)).toBe(true);
-    expect(servedCourses(home)).toEqual([{ course: 'relay', version: 1 }]);
+    expect(refreshHome(both, log)).toBe(true);
+    expect(servedCourses(both)).toEqual([{ course: 'relay', version: 1 }]);
 
     writeFileSync(join(source, settings), '{"skills_version":2}');
     git(source, ['rm', interimPath]);
     commit(source);
     expect(refreshHome(inline, log)).toBe(true);
     expect(refreshHome(fallback, log)).toBe(true);
-    expect(refreshHome(home, log)).toBe(true);
+    expect(refreshHome(both, log)).toBe(true);
     expect(courseReader(inline, 'docs')()).toEqual([]);
     expect(() => courseReader(fallback, 'docs')()).toThrow(expect.objectContaining({ code: 'ENOBUFS' }));
     // This checkout saw both declarations. The inline one alone proves explicit mode.
-    expect(existsSync(join(home, '.git/baton-explicit-courses'))).toBe(false);
-    expect(courseReader(home, 'docs')()).toEqual([]);
+    expect(existsSync(join(both, '.git/baton-explicit-courses'))).toBe(false);
+    expect(courseReader(both, 'docs')()).toEqual([]);
   });
 
   it('validates a recent interim-versioned declaration before reading older oversized primary settings', () => {
