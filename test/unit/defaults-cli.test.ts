@@ -3154,7 +3154,7 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
     const many = Array.from({ length: 150 }, (_, i) => who('MEMBER', `c${i}`, '2026-10-05T00:00:00Z'));
     serve({
       '/repos/o/r/pulls?state=all': [pr(1, 'claude/A-1-x', 'open')],
-      '/repos/o/r/issues/1/comments': [many.slice(0, 100), '/repos/o/r/issues/1/comments?page=2'],
+      '/repos/o/r/issues/1/comments': [many.slice(0, 100), '/repositories/123/issues/1/comments?per_page=100&page=2'],
       '/repos/o/r/issues/1/comments?page=2': many.slice(100),
       '/repos/o/r/commits/s1/check-runs': { check_runs: [{ conclusion: 'failure' }] },
       ...may('o/r', 'x', 'write'),
@@ -3165,7 +3165,7 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
     expect(fact.checks).toEqual(['failure']);
   });
 
-  it('fails closed rather than overrun the REST budget on a large board (S-BTN-106)', async () => {
+  it('reads the large board with a higher-quota token and refuses it with an Actions token (S-BTN-106)', async () => {
     // docs' board as measured on 2026-10-18 (B-35): list pages per repository, and the owned PRs.
     const pages = [8, 5, 4, 4, 3, 3, 3, 2, 2, 2, ...Array(25).fill(1)]; // 35 repositories, 61 pages
     const ownedIn = [10, 6, 5, 4, 3, 3, 3, 2, 2, 2, 2, 2, 2, 1, 1, 1]; // 49 owned PRs in 16 repositories
@@ -3181,10 +3181,22 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
         routes[key] = p + 1 < pages[k] ? [prs, `/repos/${repo}/pulls?state=all&page=${p + 2}`] : prs;
       }
     });
+    const readBoard = () => githubFacts(dir, () => {}, (p) => p.head.startsWith('claude/'), repos.slice(1).map((repository) => ({ repository, tickets: ['R3-1'] })));
     serve(routes);
-    await expect(githubFacts(dir, () => {}, (p) => p.head.startsWith('claude/'), repos.slice(1).map((repository) => ({ repository, tickets: ['R3-1'] }))))
-      .rejects.toThrow('more than 200 requests');
+    await expect(readBoard()).rejects.toThrow('more than 200 requests');
     expect(calls).toHaveLength(200);
+    calls.length = 0;
+    const fake = githubFake(routes, calls);
+    vi.stubGlobal('fetch', async (url: string) => {
+      const res = await fake(url);
+      res.headers.set('x-ratelimit-resource', 'core');
+      res.headers.set('x-ratelimit-limit', '5000');
+      return res;
+    });
+    const facts = await readBoard();
+    expect(facts).toHaveLength(pages.reduce((total, count) => total + (count - 1) * 100 + 40, 0));
+    expect(facts.filter((f) => f.commits != null)).toHaveLength(49);
+    expect(calls).toHaveLength(61 + 49 * 4);
   });
 
   it('reads over REST in full each connection that overflows: commits, reviews and the head\'s check runs (B-35)', async () => {
@@ -3269,6 +3281,17 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
     expect(await githubFacts(dir, () => {}, () => false)).toEqual([{
       number: 7, head: 'claude/A-1-x', state: 'merged', pushedAt: 0, checks: [], reviews: [], sameRepository: true, repository: 'o/r', url: pull.html_url,
     }]);
+    const pulls = Array.from({ length: 200 }, (_, i) => pr(i + 1, `old/${i + 1}`, 'closed', true));
+    const search = (items: typeof pulls) => ({ total_count: 200, incomplete_results: false, items: items.map(({ number }) => ({ number })) });
+    calls.length = 0;
+    serve({
+      [endpoint]: [search(pulls.slice(0, 100)), `${endpoint}&page=2`],
+      [`${endpoint}&page=2`]: search(pulls.slice(100)),
+      '/repos/o/r/pulls?state=all': [pulls.slice(0, 100), '/repositories/123/pulls?state=all&page=2'],
+      '/repos/o/r/pulls?state=all&page=2': pulls.slice(100),
+    });
+    expect((await githubFacts(dir, () => {}, () => false)).map(({ number }) => number)).toEqual(pulls.map(({ number }) => number));
+    expect(calls).toHaveLength(4);
     serve({ [endpoint]: { total_count: 1001, incomplete_results: false, items: [] } });
     await expect(githubFacts(dir, () => {}, () => false)).rejects.toThrow('refusing a truncated reading');
   });

@@ -12,6 +12,9 @@ const MAX_PAGES = 50;
  * hour and the workflow runs at least four times an hour, so a run stays well inside a quarter;
  * one that would need more fails before it is spent rather than starve the next runs. */
 const MAX_REQUESTS = 200;
+/** GitHub user and installation tokens with a verified 5,000/hour quota can afford
+ *  a larger REST scan. Do not spend more on Actions tokens or on an unknown quota. */
+const MAX_HIGH_QUOTA_REQUESTS = 500;
 class BudgetError extends Error {}
 /** R-BTN-139's pre-filter: the `author_association` values that cannot push, dropped without a
  * read. Every other author is asked of the forge — a private org member reads as `CONTRIBUTOR` to
@@ -48,11 +51,13 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
   // B-182: the request budget is per host (R-BTN-96) — a second forge's reading never spends the
   // first's token down, and one host's overflow refuses before its budget is spent.
   const requests = new Map<string, number>();
+  const highQuota = new Map<string, boolean>();
   /** One request of its host's budget, past it the sync refuses. */
   const spend = (host: string): void => {
     const n = (requests.get(host) ?? 0) + 1;
     requests.set(host, n);
-    if (n > MAX_REQUESTS) throw new BudgetError(`GitHub (${host}): this sync would need more than ${MAX_REQUESTS} requests — refusing before the token's hourly budget is spent`);
+    const cap = highQuota.get(host) ? MAX_HIGH_QUOTA_REQUESTS : MAX_REQUESTS;
+    if (n > cap) throw new BudgetError(`GitHub (${host}): this sync would need more than ${cap} requests — refusing before the token's hourly budget is spent`);
   };
   /** `res`, or the error a failed one is: its status, and whether it is a rate limit — GitHub's
    *  403 or 429 with no requests left, or a secondary limit's retry-after — which `list` reads. */
@@ -63,7 +68,12 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
   };
   const get = async (conn: Connection, url: string): Promise<Response> => {
     spend(conn.host);
-    return checked(await fetch(url, { headers: { Authorization: `Bearer ${conn.token}`, Accept: 'application/vnd.github+json', 'User-Agent': 'baton-sync' }, redirect: 'error', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) }), url);
+    const res = await fetch(url, { headers: { Authorization: `Bearer ${conn.token}`, Accept: 'application/vnd.github+json', 'User-Agent': 'baton-sync' }, redirect: 'error', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+    if (res.ok && res.headers.get('x-ratelimit-resource') === 'core') {
+      const current = Number(res.headers.get('x-ratelimit-limit')) >= 5000;
+      highQuota.set(conn.host, current && highQuota.get(conn.host) !== false);
+    }
+    return checked(res, url);
   };
   /** B-226: the repositories whose check runs this token may not read — a fine-grained token on a
    *  private repository, which GitHub offers no Checks permission. Their heads' checks are the
@@ -85,18 +95,21 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
   /** Every item of a paged list; `pick` takes a page's items from its body. */
   const all = async <T>(conn: Connection, path: string, pick: (body: unknown) => T[] = (b) => b as T[]): Promise<T[]> => {
     const out: T[] = [];
-    let url: string | null = `${conn.rest}${path}${path.includes('?') ? '&' : '?'}per_page=100`;
-    for (let page = 0; url != null; page++) {
-      if (page === MAX_PAGES) throw new Error(`GitHub ${path}: more than ${MAX_PAGES * 100} items — the sync will not post a truncated reading`);
-      const res = await get(conn, url);
-      const items = pick(await res.json());
-      if (!Array.isArray(items) || items.length > 100) throw new Error(`GitHub ${path}: malformed page`);
+    for (let page = 1; page <= MAX_PAGES; page++) {
+      const { items, more } = await listPage(conn, path, pick, page);
       out.push(...items);
-      url = /<([^>]+)>;\s*rel="next"/.exec(res.headers.get('link') ?? '')?.[1] ?? null;
-      if (url && url.split('?')[0] !== `${conn.rest}${path.split('?')[0]}`) throw new Error('GitHub pagination left its endpoint');
+      if (!more) return out;
     }
-    return out;
+    throw new Error(`GitHub ${path}: more than ${MAX_PAGES * 100} items — the sync will not post a truncated reading`);
   };
+  async function listPage<T>(conn: Connection, path: string, pick: (body: unknown) => T[], page: number) {
+    const url = `${conn.rest}${path}${path.includes('?') ? '&' : '?'}per_page=100`;
+    const res = await get(conn, page === 1 ? url : `${url}&page=${page}`);
+    const items = pick(await res.json());
+    if (!Array.isArray(items) || items.length > 100) throw new Error(`GitHub ${path}: malformed page`);
+    // GitHub may link to its numeric repository alias. Keep the original route and query.
+    return { items, more: /<[^>]+>;\s*rel="next"/.test(res.headers.get('link') ?? '') };
+  }
   /** R-BTN-139, B-182: whether `login` counts on `conn`'s host — one of two independent ways.
    *  An immutable forge user id in the owners' `pushers` for that host counts on its own
    *  (`idOf` below reads it), whatever `author_association` says and without a collaborator
@@ -320,11 +333,24 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
       return result.items;
     });
     if (new Set(hits.map((hit) => hit.number)).size !== total || hits.length !== total) throw new Error(`GitHub search (${repo}): inconsistent PR count`);
-    const out: GithubPr[] = [];
-    for (const { number } of hits) {
+    const remaining = new Set(hits.map(({ number }) => number));
+    for (const number of remaining) {
       if (!Number.isSafeInteger(number) || number < 1) throw new Error('GitHub search returned an invalid PR number');
-      out.push((await (await get(conn, `${conn.rest}/repos/${repo}/pulls/${number}`)).json()) as GithubPr);
     }
-    return out;
+    const found = new Map<number, GithubPr>();
+    // Search does not carry a head branch. Join larger result sets against list pages before
+    // paying for individual PRs. The probe is capped independently of repository history.
+    const probePages = Math.min(MAX_PAGES, Math.floor(hits.length / 10));
+    for (let page = 1; remaining.size > 1 && page <= probePages; page++) {
+      const { items, more } = await listPage(conn, `/repos/${repo}/pulls?state=all`, (b) => b as GithubPr[], page);
+      for (const pr of items) if (remaining.delete(pr.number)) found.set(pr.number, pr);
+      if (!more) break;
+    }
+    for (const number of remaining) {
+      const pr = (await (await get(conn, `${conn.rest}/repos/${repo}/pulls/${number}`)).json()) as GithubPr;
+      if (pr.number !== number) throw new Error('GitHub search result did not match the returned PR');
+      found.set(number, pr);
+    }
+    return hits.map(({ number }) => found.get(number)!);
   }
 }

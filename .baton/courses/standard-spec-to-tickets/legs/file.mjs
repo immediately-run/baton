@@ -2257,7 +2257,7 @@ async function prClose(ctx, result, run2 = exec) {
     const opts = { run: run2, checkout: ctx.checkout, ...!ctx.forge_home ? { env: {} } : {} };
     if (typeof result.pr === "string") {
       const ref = parsePrUrl(result.pr);
-      const legacy = !ctx.forge_home && ref ? fromRemote(result.pr.split("/pull/")[0], true) : null;
+      const legacy = !ctx.forge_home && ref ? fromRemote(`${new URL(result.pr).origin}/${ref.path}`, true) : null;
       const named = legacy && ref ? { repo: legacy, number: Number(ref.number) } : targetPr(ctx, result.pr);
       if (!named) throw new LegError("error.contract-output", "the named PR does not belong to a registered forge repository");
       return forgeClient(named.repo, opts).comment(named.number, body);

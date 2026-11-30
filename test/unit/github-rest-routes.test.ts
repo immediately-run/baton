@@ -1,3 +1,7 @@
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { forgeClient, forgeReader } from '../../src/defaults/forges';
 import routes from '../../src/defaults/forges/github-rest-routes.json';
@@ -18,7 +22,7 @@ it('matches the forge gate route manifest to the GitHub fact reader and standard
   const observe = (method: string, path: string) => {
     const wire = `${method} ${path}`;
     const match = routes.filter((route) => {
-      const specific = route.replace('{owner}/{repo}', 'unit/project').replace('{login}', '(author|reviewer)')
+      const specific = route.replace('{owner}/{repo}', '(unit|pull)/project').replace('{login}', '(author|reviewer)')
         .replace('{sha}', '[a-f0-9]{40}').replace(/\{id\}|\{number\}/g, '\\d+');
       return new RegExp(`^${specific}$`).test(wire);
     });
@@ -61,6 +65,56 @@ it('matches the forge gate route manifest to the GitHub fact reader and standard
   expect(await client.comment(7, comment.body)).toBe(comment.html_url);
   expect(await client.witness(oid, 'output')).toBe(true);
   expect(await client.defaultBranch()).toBe('main');
+  // Exercise the standalone entry points as a runner would. The fake gh records even a
+  // command that it cannot answer, so a newly added route cannot silently pass this test.
+  const checkout = mkdtempSync(join(tmpdir(), 'baton-rest-routes-'));
+  try {
+    const graph = '.baton/courses/review-pr/course.json';
+    mkdirSync(join(checkout, graph, '..'), { recursive: true });
+    writeFileSync(join(checkout, graph), JSON.stringify({ legs: { reconcile: { reconciles: { to: { approved: null } } } } }));
+    const reviewUrl = `${pull.html_url}#pullrequestreview-43`;
+    writeFileSync(join(checkout, '.baton/baton.json'), JSON.stringify({ courses: [{ id: 'review-pr', branch_pattern: 'work/{ticket}' }],
+      agent_command: `node -e 'console.log("at approved ${reviewUrl}")'` }));
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: checkout, encoding: 'utf8' }).trim();
+    git('init', '-q', '-b', branch);
+    git('remote', 'add', 'origin', `${repo.webBase}.git`);
+    git('add', '.baton');
+    git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'Fixture');
+    const journal = join(checkout, 'requests');
+    writeFileSync(join(checkout, 'gh'), `#!/usr/bin/env node
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+const endpoint = args.find(arg => arg.startsWith('repos/'));
+const path = endpoint && new URL('https://api.github.com/' + endpoint).pathname;
+const method = args[args.indexOf('-X') + 1];
+fs.appendFileSync(${JSON.stringify(journal)}, JSON.stringify([args[0], args.includes('-X') ? method : 'GET', path]) + '\\n');
+const responses = ${JSON.stringify({
+      [base]: { default_branch: 'main' }, [`${base}/pulls`]: [pull], [`${base}/pulls/7`]: pull,
+      [`${base}/pulls/7/reviews`]: [[{ user: { login: 'reviewer' }, html_url: reviewUrl, commit_id: oid, state: 'APPROVED', submitted_at: date }]],
+      [`${base}/issues/7/comments`]: [[]], [`${base}/collaborators/reviewer/permission`]: { permission: 'write' },
+      '/repos/pull/project/issues/7/comments': { html_url: 'https://github.com/pull/project/pull/7#issuecomment-41' },
+    })};
+if (args[0] !== 'api' || !Object.hasOwn(responses, path)) process.exit(1);
+console.log(JSON.stringify(method === 'POST' && path === '${base}/issues/7/comments' ? ${JSON.stringify(comment)} : responses[path]));
+`, { mode: 0o755 });
+    execFileSync(process.execPath, ['--input-type=module', '-e', `
+import assert from 'node:assert/strict';
+import { close } from ${JSON.stringify(resolve('.baton/courses/create-pr/legs/review.mjs'))};
+import { run } from ${JSON.stringify(resolve('.baton/courses/standard-review-pr/legs/reconcile.mjs'))};
+const ctx = ${JSON.stringify({ checkout, ticket: { id: 'A-1' }, leg: 'review', snapshot: { sha: git('rev-parse', 'HEAD') },
+      claim: { station: 'requested' }, sourced_course: true, default_branch: 'main' })};
+assert.equal(await close(ctx, { verdict: 'approve' }), ${JSON.stringify(comment.html_url)});
+assert.equal(await close(ctx, { verdict: 'approve', pr: 'https://github.com/pull/project/pull/7' }), 'https://github.com/pull/project/pull/7#issuecomment-41');
+assert.equal((await run({ ...ctx, leg: 'reconcile' })).reached, 'approved');
+`], { cwd: checkout, env: { ...process.env, PATH: `${checkout}:${process.env.PATH}`, BATON_AGENT_WRAPPER: '' } });
+    for (const line of readFileSync(journal, 'utf8').trim().split('\n')) {
+      const [cmd, method, path] = JSON.parse(line);
+      expect(cmd).toBe('api');
+      observe(method, path);
+    }
+  } finally {
+    rmSync(checkout, { recursive: true, force: true });
+  }
   const evidence = forgeClient(repo, { env, fetchImpl });
   for (const ref of [oid, pull.html_url, `${repo.webBase}/issues/7`, comment.html_url, `${pull.html_url}#discussion_r42`, `${pull.html_url}#pullrequestreview-43`]) {
     expect(await evidence.evidence(ref)?.()).toBe(200);
