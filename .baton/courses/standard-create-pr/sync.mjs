@@ -103,9 +103,8 @@ var CREATE_PR_COURSE = {
   legs: {
     implement: { from: ["filed"], to: ["pr-open", "delivered"], max_duration: CREATE_PR_ASK_DEADLINE_S, requires: { capabilities: ["inference:codegen-implement"] }, label: "Implement it and open the PR, or find it delivered" },
     "run-tests": { from: ["pr-open", "fixed", "reviewed", "adjudicated"], to: ["pr-open", "fixed", "reviewed", "adjudicated", "merged"], max_runs: 30, autonomous: true, label: "Run the deterministic tests" },
-    // B-110: review also leaves `reviewed` — the owner's `round` answer grants exactly one more
-    // round on the same head (the answer itself carries the run, §6.8; the round's verdict is
-    // its marker, and a round still asking for changes comes straight back to the owner).
+    // B-419: review can leave `reviewed` when no fix is needed. A granted round with open
+    // findings goes through fix and the gate first; the answer itself grants its one review.
     // B-30's `no_chain_from: [implement, fix]` was lifted on 2026-11-25 (the owner: it does not
     // make sense now that legs are sandboxed and isolated); a deployment with one runner could
     // review nothing. The review instructions still ask for a different model when one is offered.

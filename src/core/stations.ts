@@ -127,12 +127,12 @@ export class Stations {
         // A station function can retire a queued runner leg and offer an alternative at
         // the same station. It still cannot supply a new station or amend Baton's path.
         const switchExhausted = waiting && !waiting.arrives && !waiting.reconciles && !waiting.person
-          && given.station === station
           && replacement?.from.includes(station)
           && !replacement.arrives && !replacement.reconciles && !replacement.person && !prevRow?.handoff_url
           && !t.next.some((n) => n.leg === queued && ['routed', 'expired'].includes(n.waiting_on ?? ''))
           && given.next.some((n) => n.leg === queued && n.state === 'waiting' && n.waiting_on === 'exhausted')
-          && given.next.some((n) => n.leg === given.next_leg && (n.state === 'ready' || n.waiting_on === 'owner' || n.waiting_on === 'ci'))
+          && given.next.some((n) => n.leg === given.next_leg && (n.state === 'ready'
+            || (given.station === station && (n.waiting_on === 'owner' || n.waiting_on === 'ci'))))
           && !this.rows("SELECT 1 FROM claims WHERE ticket_id = ? AND status = 'active'", id).length;
         const next_leg = switchExhausted ? given.next_leg : queued;
         const old = t.next.find((n) => n.leg === next_leg);
