@@ -42,8 +42,17 @@ ends on anything else loses the round. Baton writes the verdict line on the PR f
   re-checks only what is still open plus the new diff. A finding a reply closed is not posted
   again, unless the reply is wrong; then say why, once.
 - Check out each of the ticket's PRs' branches (one per repository its `repos:` names, besides
-  this one), and read the ticket's sections first: they are the contract. Then read the whole
-  change, every PR's diff against its default branch.
+  this one), and read the ticket's sections first: they are the contract.
+- **Round one reads the whole change**: every PR's diff against its default branch.
+- **A later round reads the open findings and the delta, not the whole change.** The previous
+  round's review on each PR names the head it reviewed (the review's commit on the forge). Read
+  the findings still open, their replies, and `git diff <that head>..HEAD` on each branch; read
+  the code around the delta only as far as you need to judge it. In a later round, a finding
+  blocks only if it is (a) an open finding whose fix is missing or wrong, (b) a defect in the
+  delta, or (c) outside the delta, a security hole, data loss, or a ticket exit criterion not
+  met. Anything else you notice outside the delta is **should-fix**, however it would be rated in
+  round one: say that this rule set it there. Rounds must converge; a later round that re-reviews
+  the whole change finds the next edge case every time.
 
 ## Finding defects
 
@@ -71,7 +80,7 @@ ends on anything else loses the round. Baton writes the verdict line on the PR f
 
 Severity: **blocking** (wrong behaviour, a security hole, a broken exit criterion, a missing test
 for a behaviour change), **should-fix** (a real defect of smaller consequence), **nit** (style,
-wording).
+wording). In a later round, the scope rule above decides what may block outside the delta.
 
 ## Posting
 
