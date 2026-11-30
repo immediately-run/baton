@@ -1375,10 +1375,14 @@ esac
     chmodSync(join(fakeBin, 'gh'), 0o755);
     const path = process.env.PATH;
     process.env.PATH = `${fakeBin}:${path}`;
+    const origin = join(fakeBin, 'origin.git');
+    execFileSync('git', ['init', '-q', '--bare', '-b', 'main', origin]);
+    execFileSync('git', ['-C', root, 'remote', 'add', 'origin', origin]);
     try {
       // The B-259 shape (2026-11-23): the agent refuses to merge over red CI, says so, exits 0.
       writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(scaffolded), agent_command: 'sh -c "echo CI is red twice on S-BTN-41, not merging PR 9"' }));
       const snapshot = { sha: commitAll(root) };
+      execFileSync('git', ['-C', root, 'push', '-q', 'origin', 'HEAD:refs/heads/main']);
       const stub = await load(join(root, '.baton', 'courses', 'create-pr', 'legs', 'merge.mjs'));
       const ctx = { ticket: { id: 'A-1' }, leg: 'merge', checkout: root, snapshot };
       writeFileSync(join(fakeBin, 'open'), JSON.stringify([{ number: 9, headRefName: 'claude/A-1-kit', headRefOid: '0123456789abcdef0123456789abcdef01234567', isCrossRepository: false }]));
@@ -1397,6 +1401,7 @@ esac
       await expect(stub.run(ctx)).rejects.toThrow(/no merged PR on a branch matching claude\/A-1-\* for ticket A-1/);
     } finally {
       process.env.PATH = path;
+      execFileSync('git', ['-C', root, 'remote', 'remove', 'origin']);
       rmSync(fakeBin, { recursive: true, force: true });
       writeFileSync(settingsFile, scaffolded);
       commitAll(root);
@@ -1533,9 +1538,9 @@ esac
       g('checkout', '-q', 'main');
       expect(existsSync(join(root, 'node_modules'))).toBe(false);
       await expect(stub.run(ctx('fixed'))).rejects.toThrow('npm run test cannot run: claude/A-1-gate declares dependencies and neither the tested tree nor the home checkout has node_modules');
-      // The gate runs only at its two stations, and only on a branch it can reach.
-      await expect(stub.run(ctx('reviewed'))).rejects.toThrow('the run-tests gate runs at pr-open or fixed, not "reviewed"');
-      await expect(stub.run({ ticket: { id: 'A-1' }, checkout: root, snapshot: { sha: main } })).rejects.toThrow('the run-tests gate runs at pr-open or fixed, not null');
+      // The gate runs only from its graph's stations, and only on a branch it can reach.
+      await expect(stub.run(ctx('filed'))).rejects.toThrow('the run-tests gate runs at pr-open, fixed, reviewed or adjudicated, not "filed"');
+      await expect(stub.run({ ticket: { id: 'A-1' }, checkout: root, snapshot: { sha: main } })).rejects.toThrow('the run-tests gate runs at pr-open, fixed, reviewed or adjudicated, not null');
       await expect(stub.run({ ...ctx('pr-open'), ticket: { id: 'A-2' } })).rejects.toThrow('no mapped PR branch in the home repository for A-2');
       // B-255 (S-BTN-230): no PR branch at home and a ticket whose repos: names another
       // repository — its PRs are there, gated by their own CI: nothing runs, no marker, the claim

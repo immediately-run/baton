@@ -626,6 +626,8 @@ describe('the merge stub\'s merged verification (R-BTN-131)', async () => {
   const forge = (answers: Record<string, { open: unknown[]; merged: unknown[] }>): PrExec => (cmd, args) => {
     if (cmd === 'git') {
       if (args.join(' ') === 'remote get-url origin') return 'https://github.com/immediately-run/baton.git';
+      if (args[0] === 'check-ref-format' || args[0] === 'fetch' || args[0] === 'merge-base') return '';
+      if (args[0] === 'rev-parse') return 'c'.repeat(40);
       throw new Error(`git ${args.join(' ')}: not scripted`);
     }
     const at = args.indexOf('--repo');

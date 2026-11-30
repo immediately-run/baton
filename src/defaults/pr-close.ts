@@ -159,7 +159,8 @@ export function testsClose(
   // home): nothing was tested here, so there is no marker to push and no evidence — the claim
   // suspends at its station and the sync reads that CI.
   if (result?.tests === 'ci') {
-    if (result.next !== 'review' || typeof result.reached !== 'string' || result.reached === '') throw new LegError('error.contract-output', 'the run-tests gate deferred to CI without suspending at its station');
+    const next = result.reached === 'reviewed' || result.reached === 'adjudicated' ? 'merge' : 'review';
+    if (result.next !== next || typeof result.reached !== 'string' || result.reached === '') throw new LegError('error.contract-output', 'the run-tests gate deferred to CI without suspending at its station');
     return null;
   }
   if (result?.tests !== 'green' && result?.tests !== 'red') {

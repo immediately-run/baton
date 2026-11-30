@@ -16,6 +16,7 @@ import { latestHeadVerdict, matchPatterns, ticketOwns, verdictOf, type PrFact } 
 import { mappedMerges } from './outside-work';
 import type { OpenPrRef } from './forges/types';
 import { parseFrontmatter, resolveTicketRepo, strList } from './tickets-markdown';
+import { hostOf } from './forges/remote';
 
 type ReconcilePr = {
   number: number; head: { ref: string }; base: { ref: string }; state: string;
@@ -271,6 +272,7 @@ interface MergedRead {
   merged: PrListItem[] | null;
   error: string | null;
   defaultBranch?: () => Promise<string>;
+  remote?: string;
 }
 
 export async function mappedHomePr(ask: PrOpenAsk, run: PrExec): Promise<{ branch: string; oid?: string } | null | undefined> {
@@ -314,11 +316,12 @@ export async function verifyPrsMerged(ask: PrOpenAsk, run: PrExec): Promise<stri
         const client = target ? forgeClient(target, { run, checkout: ask.checkout }) : null;
         const prs = eligible(client ? await client.listPrs() : []);
         found.push({ repo, open: prs.filter((p) => p.state === 'open'), merged: prs.filter((p) => p.state === 'merged'),
-          error: null, defaultBranch: client?.defaultBranch });
+          error: null, defaultBranch: client?.defaultBranch, remote: repo && target ? `${target.webBase}.git` : 'origin' });
       } else {
         const cli = (args: string[]) => run('gh', args, ask.checkout);
         const list = (state: string) => eligible(listCli(cli, repo ?? undefined, state));
-        found.push({ repo, open: list('open'), merged: list('merged'), error: null, defaultBranch: async () => cliDefaultBranch(cli, repo ?? undefined) });
+        const remote = repo ? `https://${hostOf(run('git', ['remote', 'get-url', 'origin'], ask.checkout)) ?? 'github.com'}/${repo}.git` : 'origin';
+        found.push({ repo, open: list('open'), merged: list('merged'), error: null, remote, defaultBranch: async () => cliDefaultBranch(cli, repo ?? undefined) });
       }
     } catch (e) {
       if (e instanceof LegError) throw e;
@@ -341,11 +344,25 @@ export async function verifyPrsMerged(ask: PrOpenAsk, run: PrExec): Promise<stri
   const facts = (await Promise.all(claimed.map(async (f) => {
     const defaultBranch = await f.defaultBranch!();
     return f.merged!.map((p) => ({ state: 'merged' as const, repository: f.repo ?? slug ?? undefined, base: p.baseRefName,
-      defaultBranch, mergeSha: p.mergeSha, label: `${f.repo ?? ''}#${p.number}` }));
+      defaultBranch, mergeSha: p.mergeSha, label: `${f.repo ?? ''}#${p.number}`, remote: f.remote! }));
   }))).flat();
   const { merged, complete } = mappedMerges(facts, ask.repositories ?? [], slug);
   if (!complete || merged.length !== facts.length) {
     throw new LegError('error.blocked', `the forge did not verify every mapped PR of ${id} merged into its repository's default branch`);
+  }
+  const checked = new Map<string, string>();
+  for (const pr of merged) {
+    const ref = `refs/heads/${pr.defaultBranch}`;
+    const key = `${pr.remote}\0${ref}`;
+    if (!checked.has(key)) {
+      run('git', ['check-ref-format', ref], ask.checkout);
+      run('git', ['fetch', '-q', '--no-tags', '--', pr.remote, ref], ask.checkout);
+      checked.set(key, run('git', ['rev-parse', '--verify', 'FETCH_HEAD^{commit}'], ask.checkout).trim());
+    }
+    const tip = checked.get(key)!;
+    if (!/^[0-9a-f]{40}$/.test(tip) || !/^[0-9a-f]{40}$/.test(pr.mergeSha ?? '') || !ancestor(pr.mergeSha!, tip, run, ask.checkout)) {
+      throw new LegError('error.blocked', `the merge commit of ${pr.label} is not on ${pr.repository ?? 'the checkout repository'}'s default branch ${pr.defaultBranch}`);
+    }
   }
   return merged.map((p) => p.label);
 }

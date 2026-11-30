@@ -7,6 +7,9 @@ import { promisify } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { call as hostCall } from '#host';
 import { gitText } from '../../src/defaults/git.mjs';
+import { CREATE_PR_COURSE, stationsPr } from '../../src/defaults/course-pr';
+import { commitsOf } from '../../src/defaults/pr-markers';
+import type { SourceTicket } from '../../src/defaults/tickets-markdown';
 import { syncMain } from '../../src/defaults/sync';
 import { courseReader } from '../../src/runner/main';
 import { keyCall, ORIGIN, putRunnerGrant, register, rows, setAdminKeys, setClock } from '../helpers';
@@ -49,7 +52,7 @@ function pushFiles(ref: string, files: Record<string, string>) {
 }
 
 // Use the shipped standard stub in a child so fake gh can talk to the forge in this process.
-async function stub(leg: 'run-tests' | 'fix', station = 'pr-open', forgeAtHome = false) {
+async function stub(leg: 'run-tests' | 'fix' | 'merge', station = 'pr-open', forgeAtHome = false) {
   const ctx = { checkout: home, leg, ticket: { id: ticket, path: file }, claim: { station, nonce: 'fixture-claim' },
     snapshot: { sha: gitText(home, 'rev-parse', 'HEAD') }, default_branch: 'main',
     forge_home: forgeAtHome ? { forge: 'github', path: CODE_REPO, webBase: `https://github.com/${CODE_REPO}` }
@@ -100,7 +103,8 @@ beforeEach(async () => {
   }));
   mkdirSync(join(home, 'tickets'));
   writeFileSync(join(home, file), '---\nid: T-1\ntitle: Fixture change\nstatus: available\nrepos: [code]\n---\n\nFixture work.\n');
-  gitText(home, 'add', '.baton', 'tickets');
+  writeFileSync(join(home, 'package.json'), '{"name":"fixture-home","scripts":{"test":"exit 0"}}');
+  gitText(home, 'add', '.baton', 'tickets', 'package.json');
   gitText(home, 'commit', '-qm', 'Fixture home');
   gitText(home, 'push', '-q', 'origin', 'main');
   gitText(home, 'switch', '-qc', branch);
@@ -109,6 +113,7 @@ beforeEach(async () => {
   gitText(home, 'commit', '-qm', 'Fixture change');
   const head = gitText(home, 'rev-parse', 'HEAD');
   gitText(home, 'push', '-q', 'origin', branch);
+  gitText(home, 'config', `url.${remote}.insteadOf`, `https://github.com/${CODE_REPO}.git`);
   gitText(home, 'switch', '-q', 'main');
   gitText(home, 'branch', '-D', branch);
   gitText(dir, 'clone', '-q', remote, mirror);
@@ -290,6 +295,14 @@ describe('shipped create-pr against a fake forge', () => {
     if (changed) expect(await fix).toMatchObject({ reached: 'fixed' });
     else await expect(fix).rejects.toThrow('the fix leg pushed nothing');
     expect(gitText(remote, 'rev-parse', `${branch}^`)).toBe(red.marker);
+    const base = gitText(remote, 'rev-parse', 'main');
+    const commits = commitsOf((args) => gitText(remote, ...args), [branch, '--not', 'main']);
+    const posted = { id: 'T-1', depends_on: [], blocked_by: [] } as unknown as SourceTicket;
+    const placed = stationsPr({ tickets: [posted], closed: new Set(), graph: CREATE_PR_COURSE, defaultHead: base,
+      facts: [{ number: 1, state: 'open', head: branch, checks: [], reviews: [], pushedAt: 0, commits }],
+      baton: { legs: [{ leg: 'run-tests', ticket: 'T-1', evidence: red.marker, claim_nonce: 'fixture-claim' }] },
+    }).stations['T-1'];
+    expect(placed).toMatchObject(changed ? { station: 'fixed', next_leg: 'run-tests' } : { station: 'pr-open', next_leg: 'fix' });
   });
 
   it('ends run-tests and fix at merged when the forge confirms the merge', async () => {
@@ -298,12 +311,30 @@ describe('shipped create-pr against a fake forge', () => {
     forge!.pr.merged_at = new Date(time).toISOString();
     forge!.pr.merge_commit_sha = forge!.pr.head.sha;
     const head = gitText(remote, 'rev-parse', branch);
+    gitText(home, 'push', 'origin', `${head}:refs/heads/main`);
     expect(await gate()).toMatchObject({ end: 'done', reached: 'merged', evidence: null, detail: expect.stringContaining(`${CODE_REPO}#7`) });
     const { outcome, log } = await run('fix');
     expect(outcome, log.join('\n')).toMatchObject({ end_reason: 'done' });
     expect(await rows('SELECT end_detail FROM claims WHERE ticket_id = ? ORDER BY id DESC LIMIT 1', ticket))
       .toEqual([{ end_detail: expect.stringContaining(`${CODE_REPO}#7`) }]);
     expect(gitText(remote, 'rev-parse', branch)).toBe(head);
+  });
+
+  it('does not skip testing or fixing for a main merge whose SHA is not on main', async () => {
+    forge!.pr.state = 'closed';
+    forge!.pr.merged_at = new Date(time).toISOString();
+    forge!.pr.merge_commit_sha = forge!.pr.head.sha;
+    expect(await gate()).toMatchObject({ reached: 'pr-open', tests: 'green' });
+    expect(await stub('fix', 'reviewed')).toMatchObject({ reached: 'fixed' });
+  });
+
+  it('does not start the merge agent if a base-only advance made its candidate red', async () => {
+    expect(await stub('run-tests', 'pr-open', true)).toMatchObject({ tests: 'green' });
+    forge!.pr.head.sha = gitText(remote, 'rev-parse', branch);
+    pushFiles('main', { 'package.json': '{"scripts":{"test":"exit 1"}}' });
+    await expect(stub('merge', 'reviewed', true)).rejects.toThrow('refusing to merge: npm run test exited 1');
+    expect(forge!.merge.attempts).toBe(0);
+    expect(await stub('run-tests', 'reviewed', true)).toMatchObject({ reached: 'reviewed', next: 'fix', tests: 'red' });
   });
 
   it.each(['still open', 'conflicting', 'red', 'pending'])('does not land when the PR is %s', async (state) => {

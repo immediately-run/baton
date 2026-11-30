@@ -23,6 +23,7 @@ export interface BranchCommit {
   at: number;
   /** Its first parent's sha; null for a root, or a parent the adapter did not read. */
   parent: string | null;
+  tree?: string;
   /** Its tree is its first parent's: it changes nothing — a marker's shape. */
   empty: boolean;
   message: string;
@@ -37,6 +38,7 @@ export interface GateMarker {
   tested: string;
   /** The default-branch commit merged into the scratch tree (B-364). */
   base?: string;
+  tree?: string;
   /** The claim whose close wrote it (`Baton-Claim`). */
   claim: string;
 }
@@ -73,7 +75,8 @@ export function markerOf(c: BranchCommit): GateMarker | null {
   // The marker sits on the head it tested: its first parent IS the tested head.
   if (c.parent !== tested) return null;
   const base = t['Baton-Tested-Base'];
-  return { sha: c.sha, at: c.at, tests, tested, claim, ...(SHA.test(base ?? '') ? { base } : {}) };
+  const tree = t['Baton-Tested-Tree'];
+  return { sha: c.sha, at: c.at, tests, tested, claim, ...(SHA.test(base ?? '') ? { base } : {}), ...(SHA.test(tree ?? '') ? { tree } : {}) };
 }
 
 /** Baton's record a marker is judged against (B-110): the legs claims finished with an evidence
@@ -112,7 +115,14 @@ export function gateOfBranch(commits: BranchCommit[], counted: GateMarker[], bas
     for (let i = 0; i < markers.size && markers.has(tested); i++) tested = markers.get(tested)!;
     return tested === content.sha;
   });
-  return last && (base === undefined || last.base === base) ? last.tests : 'open';
+  const result = last ?? counted.find((m) => unchangedPreparation(content, m));
+  return result && (base === undefined || result.base === base) ? result.tests : 'open';
+}
+
+/** B-364: a direct child that only materializes the counted red candidate is not a fix.
+ * Use the actual tree and parent, never a commit's claim to be a preparation. */
+export function unchangedPreparation(commit: BranchCommit, marker: GateMarker): boolean {
+  return marker.tests === 'red' && !!marker.tree && commit.parent === marker.sha && commit.tree === marker.tree;
 }
 
 /** A branch's commits from a checkout's own git — the plain-git half of the fact reading
@@ -138,7 +148,7 @@ export function commitsOf(run: (args: string[]) => string, range: string[] = ['H
       return null;
     }
   };
-  return rows.map((r) => ({ sha: r.sha, at: r.at, parent: r.parent, empty: r.parent != null && treeOf(r.parent) === r.tree, message: r.message }));
+  return rows.map((r) => ({ sha: r.sha, at: r.at, parent: r.parent, tree: r.tree, empty: r.parent != null && treeOf(r.parent) === r.tree, message: r.message }));
 }
 
 /** GitLab lists commit messages and parents, but not tree IDs. Read the home branch from git

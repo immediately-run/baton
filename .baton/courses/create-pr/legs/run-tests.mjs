@@ -574,7 +574,8 @@ function markerOf(c) {
   if (tests !== "green" && tests !== "red" || tested == null || !SHA.test(tested) || claim == null || claim === "") return null;
   if (c.parent !== tested) return null;
   const base = t["Baton-Tested-Base"];
-  return { sha: c.sha, at: c.at, tests, tested, claim, ...SHA.test(base ?? "") ? { base } : {} };
+  const tree = t["Baton-Tested-Tree"];
+  return { sha: c.sha, at: c.at, tests, tested, claim, ...SHA.test(base ?? "") ? { base } : {}, ...SHA.test(tree ?? "") ? { tree } : {} };
 }
 
 // src/defaults/course-pr.ts
@@ -999,7 +1000,7 @@ async function readRestFacts(repo, read, ctx, adapter, api, pageSizeKey, canPush
       const commits = raw.map((c) => {
         const at = time(c.date);
         if (!sha(c.oid) || !Number.isFinite(at)) throw new Error(`${path} #${number2}: invalid commit facts`);
-        return { sha: c.oid, at, parent: sha(c.parent) ? c.parent : null, empty: sha(c.tree) && c.tree === trees.get(c.parent), message: typeof c.message === "string" ? c.message.slice(0, 16384) : "" };
+        return { sha: c.oid, at, parent: sha(c.parent) ? c.parent : null, tree: sha(c.tree) ? c.tree : void 0, empty: sha(c.tree) && c.tree === trees.get(c.parent), message: typeof c.message === "string" ? c.message.slice(0, 16384) : "" };
       });
       if (shape.newestCommitFirst) commits.reverse();
       if (!shape.gitTrees) {
@@ -1633,12 +1634,14 @@ async function verifyPrsMerged(ask, run2) {
           open: prs.filter((p) => p.state === "open"),
           merged: prs.filter((p) => p.state === "merged"),
           error: null,
-          defaultBranch: client?.defaultBranch
+          defaultBranch: client?.defaultBranch,
+          remote: repo && target ? `${target.webBase}.git` : "origin"
         });
       } else {
         const cli = (args) => run2("gh", args, ask.checkout);
         const list = (state) => eligible(listCli(cli, repo ?? void 0, state));
-        found.push({ repo, open: list("open"), merged: list("merged"), error: null, defaultBranch: async () => cliDefaultBranch(cli, repo ?? void 0) });
+        const remote = repo ? `https://${hostOf(run2("git", ["remote", "get-url", "origin"], ask.checkout)) ?? "github.com"}/${repo}.git` : "origin";
+        found.push({ repo, open: list("open"), merged: list("merged"), error: null, remote, defaultBranch: async () => cliDefaultBranch(cli, repo ?? void 0) });
       }
     } catch (e) {
       if (e instanceof LegError) throw e;
@@ -1666,12 +1669,27 @@ async function verifyPrsMerged(ask, run2) {
       base: p.baseRefName,
       defaultBranch: defaultBranch2,
       mergeSha: p.mergeSha,
-      label: `${f.repo ?? ""}#${p.number}`
+      label: `${f.repo ?? ""}#${p.number}`,
+      remote: f.remote
     }));
   }))).flat();
   const { merged, complete } = mappedMerges(facts, ask.repositories ?? [], slug);
   if (!complete || merged.length !== facts.length) {
     throw new LegError("error.blocked", `the forge did not verify every mapped PR of ${id} merged into its repository's default branch`);
+  }
+  const checked = /* @__PURE__ */ new Map();
+  for (const pr of merged) {
+    const ref = `refs/heads/${pr.defaultBranch}`;
+    const key = `${pr.remote}\0${ref}`;
+    if (!checked.has(key)) {
+      run2("git", ["check-ref-format", ref], ask.checkout);
+      run2("git", ["fetch", "-q", "--no-tags", "--", pr.remote, ref], ask.checkout);
+      checked.set(key, run2("git", ["rev-parse", "--verify", "FETCH_HEAD^{commit}"], ask.checkout).trim());
+    }
+    const tip = checked.get(key);
+    if (!/^[0-9a-f]{40}$/.test(tip) || !/^[0-9a-f]{40}$/.test(pr.mergeSha ?? "") || !ancestor(pr.mergeSha, tip, run2, ask.checkout)) {
+      throw new LegError("error.blocked", `the merge commit of ${pr.label} is not on ${pr.repository ?? "the checkout repository"}'s default branch ${pr.defaultBranch}`);
+    }
   }
   return merged.map((p) => p.label);
 }
@@ -2171,7 +2189,8 @@ async function prClose(ctx, result, run2 = exec) {
 function testsClose(ctx, result, run2 = exec) {
   if (result?.reached === "merged" && result.next === null && result.tests === void 0) return null;
   if (result?.tests === "ci") {
-    if (result.next !== "review" || typeof result.reached !== "string" || result.reached === "") throw new LegError("error.contract-output", "the run-tests gate deferred to CI without suspending at its station");
+    const next = result.reached === "reviewed" || result.reached === "adjudicated" ? "merge" : "review";
+    if (result.next !== next || typeof result.reached !== "string" || result.reached === "") throw new LegError("error.contract-output", "the run-tests gate deferred to CI without suspending at its station");
     return null;
   }
   if (result?.tests !== "green" && result?.tests !== "red") {
@@ -2307,7 +2326,7 @@ async function alreadyMerged(ctx, entry, repositories, ticketText) {
       end: "done",
       reached: "merged",
       next: null,
-      detail: `The forge verified ${prs.join(", ")} merged, none open.`
+      detail: `The forge verified ${prs.join(", ")} merged, none open; Git verified delivery to the default branch.`
     };
   } catch (e) {
     if (process.env.BATON_VERBOSE && !(e instanceof LegError && e.type === "error.blocked")) {
@@ -2413,6 +2432,7 @@ async function runAgent(ctx, { course, leg, names, spec, readsOnly: readsOnly2, 
   const ticketText = verify || pushes || reconcile ? ticketTextOf(ctx) : null;
   const repositories = ticketRepositories(ticketText, settings.repos);
   const fix = course === "create-pr" && leg === "fix";
+  const merge = course === "create-pr" && leg === "merge";
   if (fix) {
     const merged = await alreadyMerged(ctx, entry, repositories, ticketText);
     if (merged) return merged;
@@ -2453,9 +2473,25 @@ The stub left an in-progress merge on ${branch}: resolve its conflicts first, re
       const failedGate = red["Baton-Tests"] === "red";
       const failedTree = red["Baton-Tested-Tree"];
       const changedCandidate = merged !== head && failedGate && (failedTree && failedTree !== "conflict" ? gitAt(ctx.checkout, ["rev-parse", `${merged}^{tree}`]).trim() !== failedTree : !!red["Baton-Tested-Base"] && red["Baton-Tested-Base"] !== base && failedTree === "conflict");
-      if (pushes && redEdge && (failedGate || otherRepos.length === 0) && !changedCandidate) {
+      if (pushes && (failedGate || redEdge && otherRepos.length === 0) && !changedCandidate) {
         mustPushAfterPrep = { branch, oid: merged };
       }
+    }
+  }
+  if (merge && (ctx.claim?.station === "reviewed" || ctx.claim?.station === "adjudicated")) {
+    const selected = await gateBranch(ctx, entry, repositories, ticketText);
+    if (selected) {
+      const script = gateScript(ctx, course, shipped, sha2);
+      const { base, tested, verdict } = checkCandidate(ctx, selected, sha2, script);
+      if (verdict.tests === "red") throw new LegError("error.blocked", `refusing to merge: ${verdict.tail}`);
+      fetchPrHead(ctx.checkout, selected.branch, tested);
+      if (fetchDefault(ctx.checkout, defaultBranch(ctx)) !== base) {
+        throw new LegError("error.blocked", "refusing to merge: the default branch moved while testing; retest the current candidate");
+      }
+      text = `${text ?? ""}
+
+The stub tested PR head ${tested} with default branch ${base}. If either ref has moved before merging, stop; the new candidate has not passed. Use the forge's expected head check when merging.
+`;
     }
   }
   if (reconcile) text = `${text ?? ""}
@@ -2718,25 +2754,28 @@ function lockfileChanged(home, tree, snapshot) {
     return a === null ? b !== null : b === null || !a.equals(b);
   });
 }
-async function runTests(ctx, course, leg, shipped) {
-  const station = ctx.claim?.station;
-  if (station !== "pr-open" && station !== "fixed") {
-    throw new LegError("error.spec", "the run-tests gate runs at pr-open or fixed, not " + JSON.stringify(station ?? null));
-  }
-  const sha2 = ctx.snapshot?.sha;
-  if (typeof sha2 !== "string" || sha2 === "") throw new LegError("error.spec", "the leg has no snapshot to read the course file at");
-  const readAt = (rel) => show(ctx.checkout, sha2, rel, 1024 * 1024);
-  const git2 = (...args) => gitAt(ctx.checkout, args);
-  const heading = `baton: ${course}/${leg} ticket ${ctx.ticket.id}: `;
+function gateScript(ctx, course, shipped, sha2) {
   let script = "test";
   try {
-    const file = ctx.sourced_course === true ? { test_script: shipped.testScript } : JSON.parse(readAt(`.baton/courses/${course}/course.json`));
+    const file = ctx.sourced_course === true ? { test_script: shipped.testScript } : JSON.parse(show(ctx.checkout, sha2, `.baton/courses/${course}/course.json`, 1024 * 1024));
     if (file && typeof file.test_script === "string" && /^[\w:.+-]{1,64}$/.test(file.test_script)) script = file.test_script;
   } catch {
   }
+  return script;
+}
+async function runTests(ctx, course, leg, shipped) {
+  const station = ctx.claim?.station;
+  const reviewed = station === "reviewed" || station === "adjudicated";
+  if (station !== "pr-open" && station !== "fixed" && !reviewed) {
+    throw new LegError("error.spec", "the run-tests gate runs at pr-open, fixed, reviewed or adjudicated, not " + JSON.stringify(station ?? null));
+  }
+  const sha2 = ctx.snapshot?.sha;
+  if (typeof sha2 !== "string" || sha2 === "") throw new LegError("error.spec", "the leg has no snapshot to read the course file at");
+  const script = gateScript(ctx, course, shipped, sha2);
+  const heading = `baton: ${course}/${leg} ticket ${ctx.ticket.id}: `;
   let settings = {};
   try {
-    settings = JSON.parse(readAt(".baton/baton.json"));
+    settings = JSON.parse(show(ctx.checkout, sha2, ".baton/baton.json", 1024 * 1024));
   } catch {
   }
   const id = bareTicketId(ctx.ticket);
@@ -2751,15 +2790,39 @@ async function runTests(ctx, course, leg, shipped) {
     const others = siblings.filter((repo) => repo.toLowerCase() !== home);
     if (others.length) {
       if (process.env.BATON_VERBOSE) process.stderr.write(heading + "no PR branch at home; the gate is the CI of " + others.join(", ") + "\n");
-      return { reached: station, next: "review", suspend: true, tests: "ci", repositories: others };
+      return { reached: station, next: reviewed ? "merge" : "review", suspend: true, tests: "ci", repositories: others };
     }
     throw new LegError("error.blocked", `no mapped PR branch in the home repository for ${id} \u2014 the gate tests the PR branch it can reach`);
   }
-  const { branch, oid } = selected;
-  const base = fetchDefault(ctx.checkout, defaultBranch(ctx));
-  const tested = fetchPrHead(ctx.checkout, branch, oid);
+  const { branch } = selected;
+  const { base, tested, verdict, candidateTree } = checkCandidate(ctx, selected, sha2, script);
   if (process.env.BATON_VERBOSE) process.stderr.write(heading + `${branch} at ${tested.slice(0, 10)} with default ${base.slice(0, 10)} (${station})
 `);
+  const trailers = [
+    "Baton-Tests: " + verdict.tests,
+    "Baton-Tested: " + tested,
+    "Baton-Tested-Base: " + base,
+    "Baton-Tested-Tree: " + candidateTree,
+    ...ctx.claim?.nonce ? ["Baton-Claim: " + ctx.claim.nonce] : []
+  ].join("\n");
+  const paragraphs = ["baton: tests " + verdict.tests + " for " + id, ...verdict.tests === "red" ? [verdict.tail] : [], trailers];
+  const marker = gitAt(ctx.checkout, ["commit-tree", tested + "^{tree}", "-p", tested, ...paragraphs.flatMap((m) => ["-m", m])]).trim();
+  return {
+    reached: station,
+    next: verdict.tests === "red" ? "fix" : reviewed ? "merge" : "review",
+    ...reviewed && verdict.tests === "green" ? { suspend: true } : {},
+    tests: verdict.tests,
+    script,
+    branch,
+    tested,
+    marker,
+    ...verdict.tests === "red" ? { tail: verdict.tail } : {}
+  };
+}
+function checkCandidate(ctx, { branch, oid }, sha2, script) {
+  const base = fetchDefault(ctx.checkout, defaultBranch(ctx));
+  const tested = fetchPrHead(ctx.checkout, branch, oid);
+  const git2 = (...args) => gitAt(ctx.checkout, args);
   const dir = mkdtempSync3(join8(tmpdir3(), "baton-run-tests-"));
   const tree = join8(dir, "tree");
   let verdict;
@@ -2779,16 +2842,7 @@ async function runTests(ctx, course, leg, shipped) {
     }
     rmSync4(dir, { recursive: true, force: true });
   }
-  const trailers = [
-    "Baton-Tests: " + verdict.tests,
-    "Baton-Tested: " + tested,
-    "Baton-Tested-Base: " + base,
-    "Baton-Tested-Tree: " + candidateTree,
-    ...ctx.claim?.nonce ? ["Baton-Claim: " + ctx.claim.nonce] : []
-  ].join("\n");
-  const paragraphs = ["baton: tests " + verdict.tests + " for " + id, ...verdict.tests === "red" ? [verdict.tail] : [], trailers];
-  const marker = git2("commit-tree", tested + "^{tree}", "-p", tested, ...paragraphs.flatMap((m) => ["-m", m])).trim();
-  return { reached: station, next: verdict.tests === "green" ? "review" : "fix", tests: verdict.tests, script, branch, tested, marker, ...verdict.tests === "red" ? { tail: verdict.tail } : {} };
+  return { base, tested, verdict, candidateTree };
 }
 function testCandidate(home, tree, snapshot, script, branch) {
   if (lockfileChanged(home, tree, snapshot)) {
@@ -2816,7 +2870,7 @@ ${tail}`);
 }
 
 // baton-default-entry.ts
-var { run, close, handoff, readsOnly, standard } = makeLeg({ "course": "create-pr", "leg": "run-tests", "reads": "prs", "spec": { "tests": true }, "overridePath": ".baton/courses/create-pr/legs/run-tests.run.mjs", "shipped": { "instructions": "# create-pr \xB7 run-tests \u2014 the deterministic gate before every review round\n\nNo agent runs this leg \u2014 no model, no session, nothing to instruct. Baton's own stub finds the\nticket's PR branch in the home repository, fetches its head and the current default branch,\nand merges them in a scratch worktree. It runs `npm run <test_script>` (`test` by default)\non that candidate, bounded and non-interactive. A conflict is red with the reason\n\u201Cconflicts with the default branch\u201D; no tests run. Green advances to the review round; red routes to\n`fix` \u2014 never back to `implement` \u2014 and the marker names the failing script and its last lines,\nso the log alone says what failed. The home checkout's own branch and working tree are never\ntouched. If the candidate's npm lockfile differs from the checkout's, the stub runs\n`npm ci --ignore-scripts` in the candidate; otherwise it links the home `node_modules` if present.\nBoth `run-tests` and `fix` stop at `merged` without running tests or an agent if the forge\nconfirms every PR has merged.\n\nWhat you will see of it:\n\n- **the marker** \u2014 an empty commit on the original PR head, never the scratch merge:\n  `Baton-Tests: green` or `Baton-Tests: red`, `Baton-Tested` (PR head), `Baton-Tested-Base`\n  (default branch commit) and `Baton-Claim`, with the reason for a red outcome. It is a record, not the\n  authority: the sync counts it only as the evidence Baton recorded for that claim's run, so a\n  marker anyone else writes counts for nothing. A later push re-opens the gate, whatever the\n  marker said.\n- **the budget** \u2014 the gate may run 30 times (and `fix` 30 with it) while the review rounds\n  stay at 3: the gate is deterministic and cheap, and spending retries there harms nothing the\n  way a wasted review round does.\n- **a PR in another repository** \u2014 the gate tests the home repository's one PR branch. A PR\n  in a repository the ticket's `repos:` names is gated by that PR's own CI instead: every check\n  on its head green passes, a red one routes to `fix`, and while they run the round waits on\n  `ci`. With no PR branch at home, this leg runs nothing and makes no marker: it suspends, and\n  the sync reads that CI. A ticket with PRs at home and elsewhere needs both green.\n- **several PRs at home** \u2014 the gate cannot choose one: the ticket is listed under Needs you\n  (`run-tests-unreachable`) instead of looping; the owner answers `skip` through Baton to waive\n  the gate for that ticket.\n- **no verdict** \u2014 npm that cannot start, or a kill the gate's own bound did not send, fails the\n  leg without a marker; a timeout or output past the bound is red, named.\n\nA repository that runs its tests differently replaces this leg's run, never its close:\n`npx baton repo init --course create-pr --override run-tests`.\n", "reviewMaxRuns": 3, "testScript": "test" } });
+var { run, close, handoff, readsOnly, standard } = makeLeg({ "course": "create-pr", "leg": "run-tests", "reads": "prs", "spec": { "tests": true }, "overridePath": ".baton/courses/create-pr/legs/run-tests.run.mjs", "shipped": { "instructions": "# create-pr \xB7 run-tests \u2014 the deterministic gate before every review round\n\nNo agent runs this leg \u2014 no model, no session, nothing to instruct. Baton's own stub finds the\nticket's PR branch in the home repository, fetches its head and the current default branch,\nand merges them in a scratch worktree. It runs `npm run <test_script>` (`test` by default)\non that candidate, bounded and non-interactive. A conflict is red with the reason\n\u201Cconflicts with the default branch\u201D; no tests run. Green advances to the review round, or back to\nthe merge path when rechecking an approved change; red routes to\n`fix` \u2014 never back to `implement` \u2014 and the marker names the failing script and its last lines,\nso the log alone says what failed. The home checkout's own branch and working tree are never\ntouched. If the candidate's npm lockfile differs from the checkout's, the stub runs\n`npm ci --ignore-scripts` in the candidate; otherwise it links the home `node_modules` if present.\nBoth `run-tests` and `fix` stop at `merged` without running tests or an agent if the forge\nreports every PR merged and Git confirms each merge commit is on its default branch.\n\nWhat you will see of it:\n\n- **the marker** \u2014 an empty commit on the original PR head, never the scratch merge:\n  `Baton-Tests: green` or `Baton-Tests: red`, `Baton-Tested` (PR head), `Baton-Tested-Base`\n  (default branch commit) and `Baton-Claim`, with the reason for a red outcome. It is a record, not the\n  authority: the sync counts it only as the evidence Baton recorded for that claim's run, so a\n  marker anyone else writes counts for nothing. A later content push or default-branch advance\n  re-opens the gate, even after approval.\n- **the budget** \u2014 the gate may run 30 times (and `fix` 30 with it) while the review rounds\n  stay at 3: the gate is deterministic and cheap, and spending retries there harms nothing the\n  way a wasted review round does.\n- **a PR in another repository** \u2014 the gate tests the home repository's one PR branch. A PR\n  in a repository the ticket's `repos:` names is gated by that PR's own CI instead: every check\n  on its head green passes, a red one routes to `fix`, and while they run the round waits on\n  `ci`. With no PR branch at home, this leg runs nothing and makes no marker: it suspends, and\n  the sync reads that CI. A ticket with PRs at home and elsewhere needs both green.\n- **several PRs at home** \u2014 the gate cannot choose one: the ticket is listed under Needs you\n  (`run-tests-unreachable`) instead of looping; the owner answers `skip` through Baton to waive\n  the gate for that ticket.\n- **no verdict** \u2014 npm that cannot start, or a kill the gate's own bound did not send, fails the\n  leg without a marker; a timeout or output past the bound is red, named.\n\nA repository that runs its tests differently replaces this leg's run, never its close:\n`npx baton repo init --course create-pr --override run-tests`.\n", "reviewMaxRuns": 3, "testScript": "test" } });
 export {
   close,
   handoff,

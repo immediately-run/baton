@@ -122,7 +122,7 @@ export function overrideSource(b: BuiltIn, leg: string): string {
     ? 'for this leg (B-110), the deterministic test script itself on the PR branch\u2019s head: no agent runs, the script\u2019s exit is the verdict, and the close pushes the branch\u2019s Baton-Tests marker'
     : 'the repository\u2019s agent_command with the leg\u2019s instructions'}.
 // Return a position that is an edge of the course, the shape \`standard\` returns:
-//   ${tests ? "{ reached: <'pr-open' | 'fixed', the claim's station>, next: 'review' | 'fix', tests: 'green' | 'red', branch, tested, marker } — the close pushes \`marker\`, an empty-tree commit on \`tested\` (call \`standard\` for it)" : spec.ask ? 'the position for the checked answer' : JSON.stringify(spec.position)}${ask ? `
+//   ${tests ? "{ reached: <the claim's station>, next: 'review' | 'fix' | 'merge', tests: 'green' | 'red', branch, tested, marker } — the close pushes \`marker\`, an empty-tree commit on \`tested\` (call \`standard\` for it)" : spec.ask ? 'the position for the checked answer' : JSON.stringify(spec.position)}${ask ? `
 // where \`answer\` is the ${ask.name}: ${ask.values.join(' or ')}.` : ''}
 // This file is loaded alone, from the snapshot: import only node: built-ins.
 export async function run(ctx, standard) {

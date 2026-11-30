@@ -52,9 +52,9 @@ Two things in `create-pr` run without an agent (2026-10-24):
   executable (126), a missing script, or a run longer than the gate's bound fails the leg with no
   marker, and the ticket goes back to the board as an environment failure rather than to `fix`
   (B-230). A `fix` after a red home gate must push: the stub's clean preparatory merge counts only
-  if it changes the candidate that failed. Otherwise a no-op agent fails its leg rather than
-  sending the same tree back to the gate (B-231). A `fix` run from `reviewed` may answer
-  the findings without a push. The gate may run 30 times (and `fix` 30 with it) while the review
+  if it changes the candidate that failed. Otherwise a no-op agent fails its leg and sync
+  does not count the preparation-only push as a fix (B-231). A `fix` run to address review
+  findings may answer them without a push. The gate may run 30 times (and `fix` 30 with it) while the review
   rounds stay at 3: the gate is deterministic and cheap, and spending retries there harms
   nothing the way a wasted review round does. A repository whose suite runs longer than the
   gate's bound raises it in its own copy of the leg script (`baton repo init --course create-pr
@@ -72,13 +72,17 @@ Before the `fix` agent starts, the stub merges the current default branch into t
 branch and pushes a clean merge. If the merge conflicts, the agent resolves it first, regenerates
 lockfiles and generated files with the repository's tooling, then commits and pushes. The
 branch is never rebased. Both `run-tests` and `fix` check the forge first: when it confirms all
-the ticket's PRs are merged into their repositories' default branches, the leg ends at `merged`
-without running tests or starting an agent.
+the ticket's PRs are merged, the leg checks that each merge commit is an ancestor of its
+repository's freshly fetched default branch. Only then does it end at `merged` without running
+tests or starting an agent.
 
 The gate's marker (`Baton-Tests: green|red`, `Baton-Tested`, `Baton-Tested-Base`, `Baton-Claim`) is a record, not
 the authority: it counts only as the evidence Baton recorded for that claim's run, so a marker
 anyone else pushes is a push like any other and re-opens the gate. A change to the default-branch
-commit invalidates the previous verdict even without a PR push. Nothing in git answers the
+commit invalidates the previous verdict even without a PR push or after approval. A refreshed
+green verdict resumes the merge path without a new review; red routes to `fix`. Before starting
+the merge agent, the stub also tests the live home candidate so a move since sync cannot carry
+an old green result into merge. Nothing in git answers the
 owner's question either — no trailer, no comment line. The sync reads the branch's commits from
 the forge, or from the checkout's own git on a plain git repository. A PR in another repository
 (the ticket's `repos:` — every PR of a plain-git home's ticket) is gated by its own CI instead:

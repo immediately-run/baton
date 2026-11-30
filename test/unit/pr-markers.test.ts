@@ -68,6 +68,20 @@ describe('markerOf, verifiedMarkers and gateOfBranch', () => {
     expect(route([head, first], sha('f'))).toBe('run-tests');
     expect(route([head, first, red], sha('f'))).toBe('fix');
   });
+
+  it('requires a current gate result even after approval (S-BTN-230)', () => {
+    const first = { ...green, message: `${green.message}\nBaton-Tested-Base: ${sha('e')}` };
+    const fresh = { ...green, sha: sha('d'), at: 4, parent: first.sha, message: `${msg('green', first.sha, 'n2')}\nBaton-Tested-Base: ${sha('f')}` };
+    const ticket = { id: 'B-1', depends_on: [], blocked_by: [] } as unknown as PostedTicket;
+    const baton = { legs: [first, fresh].map((m, i) => ({ ticket: ticket.id, leg: 'run-tests', claim_nonce: `n${i + 1}`, evidence: m.sha })) };
+    const place = (defaultHead: string, commits: BranchCommit[]) => stationsPr({ tickets: [ticket],
+      facts: [{ number: 1, state: 'open', head: 'claude/B-1-work', pushedAt: 1, checks: [], commits,
+        reviews: [{ author: 'reviewer', state: 'APPROVED', submittedAt: 3 }] }],
+      closed: new Set(), baton, graph: CREATE_PR_COURSE, defaultHead }).stations[ticket.id];
+    expect(place(sha('e'), [head, first])).toMatchObject({ station: 'reviewed', next_leg: 'merge' });
+    expect(place(sha('f'), [head, first])).toMatchObject({ station: 'reviewed', next_leg: 'run-tests' });
+    expect(place(sha('f'), [head, first, fresh])).toMatchObject({ station: 'reviewed', next_leg: 'merge' });
+  });
 });
 
 /** One fixture repository: a bare origin and a clone whose PR branch the gate marks. */

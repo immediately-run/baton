@@ -40,7 +40,8 @@ function markerOf(c) {
   if (tests !== "green" && tests !== "red" || tested == null || !SHA.test(tested) || claim == null || claim === "") return null;
   if (c.parent !== tested) return null;
   const base = t["Baton-Tested-Base"];
-  return { sha: c.sha, at: c.at, tests, tested, claim, ...SHA.test(base ?? "") ? { base } : {} };
+  const tree = t["Baton-Tested-Tree"];
+  return { sha: c.sha, at: c.at, tests, tested, claim, ...SHA.test(base ?? "") ? { base } : {}, ...SHA.test(tree ?? "") ? { tree } : {} };
 }
 function verifiedMarkers(commits, ticket, record, leg = "run-tests") {
   const ok = new Set(record.filter((r) => r.ticket === ticket && r.leg === leg).map((r) => `${r.claim_nonce}\0${r.evidence}`));
@@ -55,7 +56,11 @@ function gateOfBranch(commits, counted, base) {
     for (let i = 0; i < markers.size && markers.has(tested); i++) tested = markers.get(tested);
     return tested === content.sha;
   });
-  return last && (base === void 0 || last.base === base) ? last.tests : "open";
+  const result = last ?? counted.find((m) => unchangedPreparation(content, m));
+  return result && (base === void 0 || result.base === base) ? result.tests : "open";
+}
+function unchangedPreparation(commit, marker) {
+  return marker.tests === "red" && !!marker.tree && commit.parent === marker.sha && commit.tree === marker.tree;
 }
 
 // src/defaults/course-pr.ts
@@ -82,7 +87,7 @@ var CREATE_PR_COURSE = {
   },
   legs: {
     implement: { from: ["filed"], to: ["pr-open", "delivered"], max_duration: CREATE_PR_ASK_DEADLINE_S, label: "Implement it and open the PR, or find it delivered" },
-    "run-tests": { from: ["pr-open", "fixed"], to: ["pr-open", "fixed", "merged"], max_runs: 30, autonomous: true, label: "Run the deterministic tests" },
+    "run-tests": { from: ["pr-open", "fixed", "reviewed", "adjudicated"], to: ["pr-open", "fixed", "reviewed", "adjudicated", "merged"], max_runs: 30, autonomous: true, label: "Run the deterministic tests" },
     // B-110: review also leaves `reviewed` — the owner's `round` answer grants exactly one more
     // round on the same head (the answer itself carries the run, §6.8; the round's verdict is
     // its marker, and a round still asking for changes comes straight back to the owner).
@@ -90,7 +95,7 @@ var CREATE_PR_COURSE = {
     // make sense now that legs are sandboxed and isolated); a deployment with one runner could
     // review nothing. The review instructions still ask for a different model when one is offered.
     review: { from: ["pr-open", "fixed", "reviewed"], to: "reviewed", max_runs: DEFAULT_CREATE_PR_REVIEW_ROUNDS, autonomous: true, label: "Review round" },
-    fix: { from: ["reviewed", "pr-open", "fixed"], to: ["fixed", "merged"], max_runs: 30, max_duration: CREATE_PR_ASK_DEADLINE_S, label: "Fix or answer the findings" },
+    fix: { from: ["reviewed", "pr-open", "fixed", "adjudicated"], to: ["fixed", "merged"], max_runs: 30, max_duration: CREATE_PR_ASK_DEADLINE_S, label: "Fix or answer the findings" },
     adjudicate: { from: ["reviewed"], to: "adjudicated", autonomous: true, label: "The owner answers the third round" },
     merge: { from: ["reviewed", "adjudicated"], to: "merged", autonomous: true, label: "Merge and close the ticket" },
     // B-257: the person's confirmation — no runner is offered it (R-BTN-116); its options are
@@ -208,7 +213,7 @@ function timelineOf(f, legs = CREATE_PR_LEGS, gate = false, markers = [], rounds
         red = false;
         run = true;
       }
-    } else if (rest2 === legs.opened || rest2 === legs.backTo) {
+    } else if (rest2 === legs.opened || rest2 === legs.backTo || rest2 === "reviewed") {
       red = ev.m.tests === "red";
       run = false;
       path.push({ leg: "run-tests", reached: rest2 });
@@ -292,6 +297,16 @@ function placeOf(fact, graph, bounds = boundsOf(graph), pending = false, input =
     return at("reviewed", path, [{ leg: "review", state: "ready", waiting_on: null }]);
   }
   if (adjudication) path.push({ leg: "adjudicate", reached: "adjudicated" });
+  const approved = last === "reviewed" && verdictOf(verdictsOf(fact).at(-1)) === "approve";
+  if (bounds.gate && (adjudication === "merge" || adjudication === null && approved)) {
+    const rest2 = adjudication ? "adjudicated" : "reviewed";
+    if (input.gate === "open") return at(rest2, path, [{ leg: "run-tests", state: "ready", waiting_on: null }]);
+    if (input.gate === "red") return at(rest2, path, [{ leg: bounds.back, state: "ready", waiting_on: null }]);
+    if (input.gate === "ci") return at(rest2, path, [{ leg: "merge", state: "waiting", waiting_on: "ci" }]);
+    if (input.gate === "unreachable") {
+      return { ...at(rest2, path, [{ leg: "run-tests", state: "waiting", waiting_on: "owner" }]), decisions: [unreachableDecision(input.unreachable, input.url ?? fact.url ?? null)] };
+    }
+  }
   if (adjudication) return at("adjudicated", path, [{ leg: "merge", state: adjudication === "merge" ? "ready" : "waiting", waiting_on: adjudication === "merge" ? null : "owner" }]);
   const wait = checksDone(fact) ? null : "ci";
   if (last === bounds.legs.opened || last === bounds.legs.backTo) {
@@ -428,8 +443,12 @@ function stationsPr(ctx) {
     const counted = new Map(mine.map((f) => [f, f.commits ? verifiedMarkers(f.commits, t.id, record) : []]));
     const facts = mine.map((f) => {
       if (!f.commits) return f;
-      const skip = new Set(counted.get(f).map((m) => m.sha));
-      const pushes = f.commits.filter((c) => !skip.has(c.sha)).map((c) => c.at);
+      const markers2 = new Map(counted.get(f).map((m) => [m.sha, m]));
+      const pushes = f.commits.flatMap((c) => {
+        const parent = c.parent ? markers2.get(c.parent) : void 0;
+        if (markers2.has(c.sha) || parent && unchangedPreparation(c, parent)) return [];
+        return [parent?.tests === "red" ? Math.max(c.at, parent.at + 1) : c.at];
+      });
       return { ...f, pushes, pushedAt: Math.max(0, ...pushes) };
     });
     const mineAnswers = (ctx.baton?.answers ?? []).filter((a) => a.ticket === t.id);

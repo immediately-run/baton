@@ -4,13 +4,14 @@ No agent runs this leg — no model, no session, nothing to instruct. Baton's ow
 ticket's PR branch in the home repository, fetches its head and the current default branch,
 and merges them in a scratch worktree. It runs `npm run <test_script>` (`test` by default)
 on that candidate, bounded and non-interactive. A conflict is red with the reason
-“conflicts with the default branch”; no tests run. Green advances to the review round; red routes to
+“conflicts with the default branch”; no tests run. Green advances to the review round, or back to
+the merge path when rechecking an approved change; red routes to
 `fix` — never back to `implement` — and the marker names the failing script and its last lines,
 so the log alone says what failed. The home checkout's own branch and working tree are never
 touched. If the candidate's npm lockfile differs from the checkout's, the stub runs
 `npm ci --ignore-scripts` in the candidate; otherwise it links the home `node_modules` if present.
 Both `run-tests` and `fix` stop at `merged` without running tests or an agent if the forge
-confirms every PR has merged.
+reports every PR merged and Git confirms each merge commit is on its default branch.
 
 What you will see of it:
 
@@ -18,8 +19,8 @@ What you will see of it:
   `Baton-Tests: green` or `Baton-Tests: red`, `Baton-Tested` (PR head), `Baton-Tested-Base`
   (default branch commit) and `Baton-Claim`, with the reason for a red outcome. It is a record, not the
   authority: the sync counts it only as the evidence Baton recorded for that claim's run, so a
-  marker anyone else writes counts for nothing. A later push re-opens the gate, whatever the
-  marker said.
+  marker anyone else writes counts for nothing. A later content push or default-branch advance
+  re-opens the gate, even after approval.
 - **the budget** — the gate may run 30 times (and `fix` 30 with it) while the review rounds
   stay at 3: the gate is deterministic and cheap, and spending retries there harms nothing the
   way a wasted review round does.

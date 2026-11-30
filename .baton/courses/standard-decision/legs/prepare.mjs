@@ -574,7 +574,8 @@ function markerOf(c) {
   if (tests !== "green" && tests !== "red" || tested == null || !SHA.test(tested) || claim == null || claim === "") return null;
   if (c.parent !== tested) return null;
   const base = t["Baton-Tested-Base"];
-  return { sha: c.sha, at: c.at, tests, tested, claim, ...SHA.test(base ?? "") ? { base } : {} };
+  const tree = t["Baton-Tested-Tree"];
+  return { sha: c.sha, at: c.at, tests, tested, claim, ...SHA.test(base ?? "") ? { base } : {}, ...SHA.test(tree ?? "") ? { tree } : {} };
 }
 
 // src/defaults/course-pr.ts
@@ -999,7 +1000,7 @@ async function readRestFacts(repo, read, ctx, adapter, api, pageSizeKey, canPush
       const commits = raw.map((c) => {
         const at = time(c.date);
         if (!sha(c.oid) || !Number.isFinite(at)) throw new Error(`${path} #${number2}: invalid commit facts`);
-        return { sha: c.oid, at, parent: sha(c.parent) ? c.parent : null, empty: sha(c.tree) && c.tree === trees.get(c.parent), message: typeof c.message === "string" ? c.message.slice(0, 16384) : "" };
+        return { sha: c.oid, at, parent: sha(c.parent) ? c.parent : null, tree: sha(c.tree) ? c.tree : void 0, empty: sha(c.tree) && c.tree === trees.get(c.parent), message: typeof c.message === "string" ? c.message.slice(0, 16384) : "" };
       });
       if (shape.newestCommitFirst) commits.reverse();
       if (!shape.gitTrees) {
@@ -1633,12 +1634,14 @@ async function verifyPrsMerged(ask, run2) {
           open: prs.filter((p) => p.state === "open"),
           merged: prs.filter((p) => p.state === "merged"),
           error: null,
-          defaultBranch: client?.defaultBranch
+          defaultBranch: client?.defaultBranch,
+          remote: repo && target ? `${target.webBase}.git` : "origin"
         });
       } else {
         const cli = (args) => run2("gh", args, ask.checkout);
         const list = (state) => eligible(listCli(cli, repo ?? void 0, state));
-        found.push({ repo, open: list("open"), merged: list("merged"), error: null, defaultBranch: async () => cliDefaultBranch(cli, repo ?? void 0) });
+        const remote = repo ? `https://${hostOf(run2("git", ["remote", "get-url", "origin"], ask.checkout)) ?? "github.com"}/${repo}.git` : "origin";
+        found.push({ repo, open: list("open"), merged: list("merged"), error: null, remote, defaultBranch: async () => cliDefaultBranch(cli, repo ?? void 0) });
       }
     } catch (e) {
       if (e instanceof LegError) throw e;
@@ -1666,12 +1669,27 @@ async function verifyPrsMerged(ask, run2) {
       base: p.baseRefName,
       defaultBranch: defaultBranch2,
       mergeSha: p.mergeSha,
-      label: `${f.repo ?? ""}#${p.number}`
+      label: `${f.repo ?? ""}#${p.number}`,
+      remote: f.remote
     }));
   }))).flat();
   const { merged, complete } = mappedMerges(facts, ask.repositories ?? [], slug);
   if (!complete || merged.length !== facts.length) {
     throw new LegError("error.blocked", `the forge did not verify every mapped PR of ${id} merged into its repository's default branch`);
+  }
+  const checked = /* @__PURE__ */ new Map();
+  for (const pr of merged) {
+    const ref = `refs/heads/${pr.defaultBranch}`;
+    const key = `${pr.remote}\0${ref}`;
+    if (!checked.has(key)) {
+      run2("git", ["check-ref-format", ref], ask.checkout);
+      run2("git", ["fetch", "-q", "--no-tags", "--", pr.remote, ref], ask.checkout);
+      checked.set(key, run2("git", ["rev-parse", "--verify", "FETCH_HEAD^{commit}"], ask.checkout).trim());
+    }
+    const tip = checked.get(key);
+    if (!/^[0-9a-f]{40}$/.test(tip) || !/^[0-9a-f]{40}$/.test(pr.mergeSha ?? "") || !ancestor(pr.mergeSha, tip, run2, ask.checkout)) {
+      throw new LegError("error.blocked", `the merge commit of ${pr.label} is not on ${pr.repository ?? "the checkout repository"}'s default branch ${pr.defaultBranch}`);
+    }
   }
   return merged.map((p) => p.label);
 }
@@ -2171,7 +2189,8 @@ async function prClose(ctx, result, run2 = exec) {
 function testsClose(ctx, result, run2 = exec) {
   if (result?.reached === "merged" && result.next === null && result.tests === void 0) return null;
   if (result?.tests === "ci") {
-    if (result.next !== "review" || typeof result.reached !== "string" || result.reached === "") throw new LegError("error.contract-output", "the run-tests gate deferred to CI without suspending at its station");
+    const next = result.reached === "reviewed" || result.reached === "adjudicated" ? "merge" : "review";
+    if (result.next !== next || typeof result.reached !== "string" || result.reached === "") throw new LegError("error.contract-output", "the run-tests gate deferred to CI without suspending at its station");
     return null;
   }
   if (result?.tests !== "green" && result?.tests !== "red") {
@@ -2307,7 +2326,7 @@ async function alreadyMerged(ctx, entry, repositories, ticketText) {
       end: "done",
       reached: "merged",
       next: null,
-      detail: `The forge verified ${prs.join(", ")} merged, none open.`
+      detail: `The forge verified ${prs.join(", ")} merged, none open; Git verified delivery to the default branch.`
     };
   } catch (e) {
     if (process.env.BATON_VERBOSE && !(e instanceof LegError && e.type === "error.blocked")) {
@@ -2413,6 +2432,7 @@ async function runAgent(ctx, { course, leg, names, spec, readsOnly: readsOnly2, 
   const ticketText = verify || pushes || reconcile ? ticketTextOf(ctx) : null;
   const repositories = ticketRepositories(ticketText, settings.repos);
   const fix = course === "create-pr" && leg === "fix";
+  const merge = course === "create-pr" && leg === "merge";
   if (fix) {
     const merged = await alreadyMerged(ctx, entry, repositories, ticketText);
     if (merged) return merged;
@@ -2453,9 +2473,25 @@ The stub left an in-progress merge on ${branch}: resolve its conflicts first, re
       const failedGate = red["Baton-Tests"] === "red";
       const failedTree = red["Baton-Tested-Tree"];
       const changedCandidate = merged !== head && failedGate && (failedTree && failedTree !== "conflict" ? gitAt(ctx.checkout, ["rev-parse", `${merged}^{tree}`]).trim() !== failedTree : !!red["Baton-Tested-Base"] && red["Baton-Tested-Base"] !== base && failedTree === "conflict");
-      if (pushes && redEdge && (failedGate || otherRepos.length === 0) && !changedCandidate) {
+      if (pushes && (failedGate || redEdge && otherRepos.length === 0) && !changedCandidate) {
         mustPushAfterPrep = { branch, oid: merged };
       }
+    }
+  }
+  if (merge && (ctx.claim?.station === "reviewed" || ctx.claim?.station === "adjudicated")) {
+    const selected = await gateBranch(ctx, entry, repositories, ticketText);
+    if (selected) {
+      const script = gateScript(ctx, course, shipped, sha2);
+      const { base, tested, verdict } = checkCandidate(ctx, selected, sha2, script);
+      if (verdict.tests === "red") throw new LegError("error.blocked", `refusing to merge: ${verdict.tail}`);
+      fetchPrHead(ctx.checkout, selected.branch, tested);
+      if (fetchDefault(ctx.checkout, defaultBranch(ctx)) !== base) {
+        throw new LegError("error.blocked", "refusing to merge: the default branch moved while testing; retest the current candidate");
+      }
+      text = `${text ?? ""}
+
+The stub tested PR head ${tested} with default branch ${base}. If either ref has moved before merging, stop; the new candidate has not passed. Use the forge's expected head check when merging.
+`;
     }
   }
   if (reconcile) text = `${text ?? ""}
@@ -2718,25 +2754,28 @@ function lockfileChanged(home, tree, snapshot) {
     return a === null ? b !== null : b === null || !a.equals(b);
   });
 }
-async function runTests(ctx, course, leg, shipped) {
-  const station = ctx.claim?.station;
-  if (station !== "pr-open" && station !== "fixed") {
-    throw new LegError("error.spec", "the run-tests gate runs at pr-open or fixed, not " + JSON.stringify(station ?? null));
-  }
-  const sha2 = ctx.snapshot?.sha;
-  if (typeof sha2 !== "string" || sha2 === "") throw new LegError("error.spec", "the leg has no snapshot to read the course file at");
-  const readAt = (rel) => show(ctx.checkout, sha2, rel, 1024 * 1024);
-  const git2 = (...args) => gitAt(ctx.checkout, args);
-  const heading = `baton: ${course}/${leg} ticket ${ctx.ticket.id}: `;
+function gateScript(ctx, course, shipped, sha2) {
   let script = "test";
   try {
-    const file = ctx.sourced_course === true ? { test_script: shipped.testScript } : JSON.parse(readAt(`.baton/courses/${course}/course.json`));
+    const file = ctx.sourced_course === true ? { test_script: shipped.testScript } : JSON.parse(show(ctx.checkout, sha2, `.baton/courses/${course}/course.json`, 1024 * 1024));
     if (file && typeof file.test_script === "string" && /^[\w:.+-]{1,64}$/.test(file.test_script)) script = file.test_script;
   } catch {
   }
+  return script;
+}
+async function runTests(ctx, course, leg, shipped) {
+  const station = ctx.claim?.station;
+  const reviewed = station === "reviewed" || station === "adjudicated";
+  if (station !== "pr-open" && station !== "fixed" && !reviewed) {
+    throw new LegError("error.spec", "the run-tests gate runs at pr-open, fixed, reviewed or adjudicated, not " + JSON.stringify(station ?? null));
+  }
+  const sha2 = ctx.snapshot?.sha;
+  if (typeof sha2 !== "string" || sha2 === "") throw new LegError("error.spec", "the leg has no snapshot to read the course file at");
+  const script = gateScript(ctx, course, shipped, sha2);
+  const heading = `baton: ${course}/${leg} ticket ${ctx.ticket.id}: `;
   let settings = {};
   try {
-    settings = JSON.parse(readAt(".baton/baton.json"));
+    settings = JSON.parse(show(ctx.checkout, sha2, ".baton/baton.json", 1024 * 1024));
   } catch {
   }
   const id = bareTicketId(ctx.ticket);
@@ -2751,15 +2790,39 @@ async function runTests(ctx, course, leg, shipped) {
     const others = siblings.filter((repo) => repo.toLowerCase() !== home);
     if (others.length) {
       if (process.env.BATON_VERBOSE) process.stderr.write(heading + "no PR branch at home; the gate is the CI of " + others.join(", ") + "\n");
-      return { reached: station, next: "review", suspend: true, tests: "ci", repositories: others };
+      return { reached: station, next: reviewed ? "merge" : "review", suspend: true, tests: "ci", repositories: others };
     }
     throw new LegError("error.blocked", `no mapped PR branch in the home repository for ${id} \u2014 the gate tests the PR branch it can reach`);
   }
-  const { branch, oid } = selected;
-  const base = fetchDefault(ctx.checkout, defaultBranch(ctx));
-  const tested = fetchPrHead(ctx.checkout, branch, oid);
+  const { branch } = selected;
+  const { base, tested, verdict, candidateTree } = checkCandidate(ctx, selected, sha2, script);
   if (process.env.BATON_VERBOSE) process.stderr.write(heading + `${branch} at ${tested.slice(0, 10)} with default ${base.slice(0, 10)} (${station})
 `);
+  const trailers = [
+    "Baton-Tests: " + verdict.tests,
+    "Baton-Tested: " + tested,
+    "Baton-Tested-Base: " + base,
+    "Baton-Tested-Tree: " + candidateTree,
+    ...ctx.claim?.nonce ? ["Baton-Claim: " + ctx.claim.nonce] : []
+  ].join("\n");
+  const paragraphs = ["baton: tests " + verdict.tests + " for " + id, ...verdict.tests === "red" ? [verdict.tail] : [], trailers];
+  const marker = gitAt(ctx.checkout, ["commit-tree", tested + "^{tree}", "-p", tested, ...paragraphs.flatMap((m) => ["-m", m])]).trim();
+  return {
+    reached: station,
+    next: verdict.tests === "red" ? "fix" : reviewed ? "merge" : "review",
+    ...reviewed && verdict.tests === "green" ? { suspend: true } : {},
+    tests: verdict.tests,
+    script,
+    branch,
+    tested,
+    marker,
+    ...verdict.tests === "red" ? { tail: verdict.tail } : {}
+  };
+}
+function checkCandidate(ctx, { branch, oid }, sha2, script) {
+  const base = fetchDefault(ctx.checkout, defaultBranch(ctx));
+  const tested = fetchPrHead(ctx.checkout, branch, oid);
+  const git2 = (...args) => gitAt(ctx.checkout, args);
   const dir = mkdtempSync3(join8(tmpdir3(), "baton-run-tests-"));
   const tree = join8(dir, "tree");
   let verdict;
@@ -2779,16 +2842,7 @@ async function runTests(ctx, course, leg, shipped) {
     }
     rmSync4(dir, { recursive: true, force: true });
   }
-  const trailers = [
-    "Baton-Tests: " + verdict.tests,
-    "Baton-Tested: " + tested,
-    "Baton-Tested-Base: " + base,
-    "Baton-Tested-Tree: " + candidateTree,
-    ...ctx.claim?.nonce ? ["Baton-Claim: " + ctx.claim.nonce] : []
-  ].join("\n");
-  const paragraphs = ["baton: tests " + verdict.tests + " for " + id, ...verdict.tests === "red" ? [verdict.tail] : [], trailers];
-  const marker = git2("commit-tree", tested + "^{tree}", "-p", tested, ...paragraphs.flatMap((m) => ["-m", m])).trim();
-  return { reached: station, next: verdict.tests === "green" ? "review" : "fix", tests: verdict.tests, script, branch, tested, marker, ...verdict.tests === "red" ? { tail: verdict.tail } : {} };
+  return { base, tested, verdict, candidateTree };
 }
 function testCandidate(home, tree, snapshot, script, branch) {
   if (lockfileChanged(home, tree, snapshot)) {

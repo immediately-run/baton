@@ -53,11 +53,15 @@
     "run-tests": {
       "from": [
         "pr-open",
-        "fixed"
+        "fixed",
+        "reviewed",
+        "adjudicated"
       ],
       "to": [
         "pr-open",
         "fixed",
+        "reviewed",
+        "adjudicated",
         "merged"
       ],
       "max_runs": 30,
@@ -79,7 +83,8 @@
       "from": [
         "reviewed",
         "pr-open",
-        "fixed"
+        "fixed",
+        "adjudicated"
       ],
       "to": ["fixed", "merged"],
       "max_runs": 30,
