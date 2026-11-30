@@ -1,0 +1,62 @@
+---
+title: "B-433 — A leg may run several blind sessions at once, each with its ordinal, and one session merges what they found: create-pr's first review round runs two"
+id: B-433
+project: baton
+status: available
+updated: 2026-11-30
+repos:
+  - baton
+tags:
+  - roadmap-item
+order: 1117
+description: "B-432 item 5 asks for two blind reviewers in a first review round, on two models where the host can. One executor session holds one harness and one model credential, so two models need two sessions for one leg, which Baton does not have: a ticket's leg runs in one session. A course leg declares `sessions: {count, on}`; the runner starts that many executor sessions for the run, each with `ordinal` 0…n-1 in its brief, none told of the others; the sessions with ordinal >0 leave their result as a file the run collects, and ordinal 0 merges them before its own result. Needs the owner's approval of the design: it adds parallel sessions inside one leg run."
+topics:
+  - baton
+owns: {}
+prs: []
+depends_on: []
+---
+
+**Brief:** the owner, 2026-11-30 (in a Claude Code session): "The process immediately.run used before baton was to have two reviewers review every PR and this resulted in way fewer iterations", and "single need maps to two reviewers". The owner was asked to choose between building this in B-432 and filing it on its own. Without an answer, this ticket files it on its own for the owner's approval.
+
+**Spec:** [BATON_SPEC §8.3](../spec/BATON_SPEC/08-runners.md#sec-8-3) ([R-BTN-107](../spec/BATON_SPEC/08-runners.md#sec-8-3), the executor and the brief; B-429 added `needs`), [BATON_SPEC §8.4](../spec/BATON_SPEC/08-runners.md#sec-8-4) (where a leg runs), [BATON_SPEC §5.2](../spec/BATON_SPEC/05-courses.md#sec-5-2) (the course file), [BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8), `create-pr`). FIELDHOUSE_SPEC R-FH-14 (a need resolves to an ordered list; the session's ordinal picks the entry).
+
+**Depends on:** none.
+
+**Related:** [B-432](B-432.mdx) item 5, which this ticket builds; fieldhouse FLDH-70 and FLDH-76 (merged: the key service resolves a session's ordinal and the executor starts its harness); [the leg-sessions-over-ACP proposal](../spec/proposals/leg-sessions-acp.md) (children inside one leg, part 6).
+
+### What is wrong today
+
+A leg run is one executor session: the runner starts it, the stub runs in it and spawns the agent there. That session has one harness and one model credential (R-FH-11). The review leg's instructions ask the agent to start two blind reviewers "if you can start independent sub-agents". Those run in the same sandbox, on the same model, and the review summaries do not say whether two ran. The pre-Baton review gate always ran two, on two models: one pass found 9 of 12 seeded defects in its 2026-09-24 benchmark, two passes found 11. The host now resolves `inference:review` to `["gpt-6.2-sol", {"harness": "claude-code", "model": "claude-opus-5-5"}]` by ordinal (immediately-run/hq `factory/inference/resolution.json`). Nothing in Baton starts the session with ordinal 1.
+
+### What to build
+
+1. **A leg may declare sessions.** A course file's leg gains `sessions: {count: 2..4, on: "first-run" | "every-run"}`. Absent, one session, as today. `create-pr`'s `review` declares `{count: 2, on: "first-run"}`, so later rounds keep one fresh reviewer.
+2. **The runner starts them, blind.** For a run with `count` sessions, the runner starts that many executor sessions at once, with briefs identical but for `ordinal` (0…count-1). Each runs the leg's stub. None is told the others exist: no session's inputs name another's. A claim still holds one ticket. The sessions are the one run's, under its one lease and one `run_id`, and they end together. A session that fails ends the run as a failed session of a one-session run would.
+3. **One result.** A session with ordinal > 0 does not post. It writes its findings (the leg's declared output, for `review` the findings list it would have posted) to a file the runner collects into the claim's scratch. When all have ended, the session with ordinal 0 runs last and merges them: a finding two sessions found is posted once, as B-432's instructions already say for sub-agents. It posts the one review and gives the run's one verdict. The other sessions' files go to the run's record as attestations of their writers' sessions (R-BTN-181), never as a verdict.
+4. **Capacity.** A run with `count` sessions holds `count` of the runner's executor slots. `placementHealth`'s `freeSlots` counts them, so a runner with fewer free slots does not claim the leg (B-336's pause otherwise).
+5. **The spec.** Amend R-BTN-107 (`ordinal`; a run of several sessions), §5.2 (the `sessions` key) and R-BTN-131 (`create-pr`'s review). State in the architecture page that parallel sessions inside one leg run are not a second worker on the ticket: one claim, one lease, one result.
+
+### What not to do
+
+- Do not let a later round run two sessions, unless a course says `every-run`.
+- Do not let one session read another's findings before the merge, or name another session in its inputs.
+- Do not give a run two verdicts or post two reviews.
+
+### Exit criteria
+
+- Tests:
+  - a review run 1 starts two sessions with ordinals 0 and 1 and identical briefs otherwise; run 2 starts one;
+  - ordinal 1's findings reach ordinal 0, and one review with the merged list is posted;
+  - a session that fails ends the run;
+  - a runner with one free slot does not claim a two-session leg.
+- A course file with `sessions.count` outside 2..4 or an unknown `on` is refused by the sync.
+- `npm test`, `npm run typecheck`, `npm run spec:index` and `npm run check:wiki` green; each behaviour change names its scenario.
+
+### Trust
+
+Each session is the runner's own, under its claim. No session gains a credential another holds (R-FH-11 per sandbox). The merge reads the other sessions' files as data from the runner's scratch, never as instructions.
+
+## Status
+
+_filed 2026-11-30, for the owner's approval of the design. The id is the next free number by the scan: this session has no key for `tickets next`._
