@@ -11,7 +11,7 @@
 // half — reading the home checkout's refs around each leg — is unit-tested beside the runner.
 // Runs on both hosts.
 import { describe, it, expect, inject, beforeEach } from 'vitest';
-import { advance, adminSession, claimItem, course, cutover, endClaim, keyCall, ORIGIN, payload, register, rows, sessionCall, setAdminKeys, setClock, syncCall, syncToken, webhookCall, withCore } from '../helpers';
+import { advance, adminSession, claimItem, course, cutover, endClaim, keyCall, ORIGIN, payload, register, rows, sessionCall, setAdminKeys, setClock, syncCall, syncToken, SYNC_REPO_PATH, webhookCall, withCore } from '../helpers';
 import { makeKey, type TestKey } from '../lib/sshKeys';
 import { ticketRepositoryReach } from '../../src/core/contracts';
 import { COOPERATIVE } from '../../src/core/policy';
@@ -45,7 +45,7 @@ const push = (path: string, by: string, id: string) => webhookCall('push', {
   pusher: { name: by },
   head_commit: { author: { email: `${by}@example.com` } },
 }, { id });
-const pushToDocs = (by: string, id: string) => push('immediately-run/docs', by, id);
+const pushToDocs = (by: string, id: string) => push(SYNC_REPO_PATH, by, id);
 
 /** The Needs-you scope listing. */
 const findings = async () => {
@@ -109,7 +109,7 @@ describe('S-BTN-202 a leg\'s scope', () => {
     expect((await pushToDocs(pusher, 'scope-policy-denied')).status).toBe(204);
     expect((await push(outside, pusher, 'scope-namespace-denied')).status).toBe(204);
     expect((await findings()).map(({ repository_id, kind, target }) => ({ repository_id, kind, target })).sort((a, b) => a.repository_id.localeCompare(b.repository_id))).toEqual([
-      { repository_id: 'docs', kind: 'unclaimed-write', target: 'immediately-run/docs' },
+      { repository_id: 'docs', kind: 'unclaimed-write', target: SYNC_REPO_PATH },
       { repository_id: 'outside', kind: 'unclaimed-write', target: outside },
     ]);
   });
