@@ -7,7 +7,7 @@
 // half (`parseRunArgs`, `declareCourses`, `servedCourses`, `envAuth`) is unit-tested in
 // test/unit/runner-main.test.ts; the wiring is exercised end-to-end by S-BTN-41 against the
 // local host.
-import { git, gitText } from '../defaults/git.mjs';
+import { git, gitBuffer, gitText } from '../defaults/git.mjs';
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync, writeSync } from 'node:fs';
 import { homedir, hostname } from 'node:os';
 import { dirname, isAbsolute, join, relative } from 'node:path';
@@ -270,36 +270,97 @@ function selectCourses(declared: RunnerOptions['courses'], chosen: string | unde
   return [one];
 }
 
-/** Older CLIs left no marker. Use this checkout's recorded HEADs as evidence of what the
- * runner could have served, not ancestry: a merge can include settings this home never saw.
- * An expired or disabled reflog cannot recover a declaration the old CLI never recorded. */
+type HistoryGit = (args: string[]) => string;
+
+function checkoutTips(read: HistoryGit): string[] {
+  // A reflog entry retains both sides even across expiry gaps. Read the files backend's
+  // HEAD log once, using Git's per-worktree path, rather than looking up N selectors.
+  const path = read(['rev-parse', '--path-format=absolute', '--git-path', 'logs/HEAD']).trimEnd();
+  try {
+    const tips = new Set<string>();
+    for (const line of readFileSync(path, 'utf8').split('\n').reverse()) {
+      const entry = /^([0-9a-f]{40}|[0-9a-f]{64}) ([0-9a-f]{40}|[0-9a-f]{64}) /.exec(line);
+      if (entry) {
+        tips.add(entry[2]);
+        if (/[1-9a-f]/.test(entry[1])) tips.add(entry[1]);
+      }
+    }
+    return [...tips];
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
+  }
+  // Other ref backends (e.g. reftable) expose the old side via the numeric selector.
+  const tips = read(['reflog', 'show', '--no-show-signature', '--format=%H', 'HEAD']).trim().split('\n').filter(Boolean);
+  const count = tips.length;
+  if (!count) return [];
+  for (let n = 1; n < count; n += 1000) {
+    const selectors = Array.from({ length: Math.min(1000, count - n) }, (_, i) => `HEAD@{${n + i}}`);
+    tips.push(...read(['rev-parse', ...selectors]).trim().split('\n'));
+  }
+  try {
+    tips.push(read(['rev-parse', '--verify', `HEAD@{${count}}`]).trim());
+  } catch (e) {
+    // A creation entry has a zero old OID, so there is no older tip to resolve.
+    if (!(e as { stderr?: string }).stderr?.includes(`log for 'HEAD' only has ${count} entries`)) throw e;
+  }
+  return [...new Set(tips)];
+}
+
+/** Older CLIs left no marker. Use this checkout's retained HEAD transitions as evidence,
+ * not ancestry: a merge can include settings this home never saw. */
 function hadExplicitCourses(home: string, repository: string): boolean {
   const deadline = performance.now() + FETCH_TIMEOUT_MS;
-  const read = (args: string[], input?: string) => {
+  const budget = () => {
     const timeoutMs = Math.floor(deadline - performance.now());
     if (timeoutMs <= 0) throw new Error('timed out reading course declaration history');
-    return git(home, args, { timeoutMs, input });
+    return timeoutMs;
   };
-  const revisions = read(['reflog', 'show', '--no-show-signature', '--format=%H', 'HEAD']);
-  const readBlob = (revision: string, path: string) => {
-    // Resolve tracked links in this tree, never against the current filesystem or outside it.
-    const result = read(['cat-file', '--batch-check=%(objectname) %(objecttype)', '--follow-symlinks'], `${revision}:${path}\n`);
-    const oid = /^([0-9a-f]+) blob\n$/.exec(result)?.[1];
-    return oid ? read(['cat-file', 'blob', oid]) : null;
+  const read: HistoryGit = (args) => git(home, args, { timeoutMs: budget() });
+  const revisions = checkoutTips(read);
+  const resolveBlobs = (tips: string[], path: string): (string | null)[] => {
+    if (!tips.length) return [];
+    // Resolve tracked links inside each tree without loading the blobs themselves.
+    const requests = tips.map((tip) => `${tip}:${path}`);
+    const output: Buffer = gitBuffer(home, ['cat-file', '--batch-check=%(objectname) %(objecttype)', '--follow-symlinks'], {
+      timeoutMs: budget(), input: `${requests.join('\n')}\n`,
+    });
+    let offset = 0;
+    const blobs = requests.map((request) => {
+      const end = output.indexOf(10, offset);
+      if (end < 0) throw new Error('incomplete historical settings lookup');
+      const line = output.toString('utf8', offset, end);
+      offset = end + 1;
+      const object = /^([0-9a-f]+) (blob|tree|commit|tag)$/.exec(line);
+      if (object) return object[2] === 'blob' ? object[1] : null;
+      if (line === `${request} missing`) return null;
+      const link = /^(?:symlink|dangling|loop|notdir) (\d+)$/.exec(line);
+      if (!link) throw new Error('unexpected historical settings lookup result');
+      // Git reports a byte count: link targets can contain newlines or non-UTF-8 bytes.
+      offset += Number(link[1]);
+      if (output[offset++] !== 10) throw new Error('incomplete historical settings link lookup');
+      return null;
+    });
+    if (offset !== output.length) throw new Error('unexpected data after historical settings lookup');
+    return blobs;
   };
-  for (const revision of new Set(revisions.trim().split('\n').filter(Boolean))) {
-    const text = readBlob(revision, COURSE_SETTINGS);
-    if (text === null) continue;
-    let config: Record<string, unknown>;
-    try { config = parseSettings(text); } catch { continue; }
-    if (config.courses === undefined && typeof config.course !== 'string') continue;
-    // Keep Git errors outside the catch for invalid settings, so an incomplete read does
-    // not authorize legacy discovery. Read both files from the same historical revision.
-    const interim = typeof config.skills_version === 'number' ? null : readBlob(revision, INTERIM_SETTINGS);
+  const configs = new Map<string, Record<string, unknown> | null>();
+  const configAt = (oid: string) => {
+    if (!configs.has(oid)) {
+      // Keep Git read errors separate from invalid historical JSON.
+      const text = read(['cat-file', 'blob', oid]);
+      try { configs.set(oid, parseSettings(text)); } catch { configs.set(oid, null); }
+    }
+    return configs.get(oid)!;
+  };
+  const needsInterim = Symbol('needs interim settings');
+  const validExplicit = (config: Record<string, unknown>, fallback: () => Record<string, unknown> | null) => {
     let declared: RunnerOptions['courses'] | null;
-    try { declared = explicitCourses(config, () => settingsVersion(config, () => interim === null ? null : parseSettings(interim))); }
-    catch { continue; }
-    if (declared === null) continue;
+    try { declared = explicitCourses(config, () => settingsVersion(config, fallback)); }
+    catch (e) {
+      if (e === needsInterim) return needsInterim;
+      return false;
+    }
+    if (declared === null) return false;
     if (declared.length === 0) return true;
     // The old CLI validated the heartbeat after --course selected the first matching entry.
     // Any such valid selection is evidence, even if other entries would fail validation.
@@ -310,6 +371,27 @@ function hadExplicitCourses(home: string, repository: string): boolean {
       try { checkDeclaredCourses([{ ...course, repository }]); return true; }
       catch { /* try the next selectable course */ }
     }
+    return false;
+  };
+  const pending: { tip: string; oid: string; config: Record<string, unknown> }[] = [];
+  const results = new Map<string, boolean | typeof needsInterim>();
+  for (const [i, oid] of resolveBlobs(revisions, COURSE_SETTINGS).entries()) {
+    if (oid === null) continue;
+    const config = configAt(oid);
+    if (config === null) continue;
+    const result = results.get(oid) ?? validExplicit(config, () => { throw needsInterim; });
+    if (result === true) return true;
+    results.set(oid, result);
+    if (result === needsInterim) pending.push({ tip: revisions[i], oid, config });
+  }
+  const checked = new Set<string>();
+  for (const [i, oid] of resolveBlobs(pending.map(({ tip }) => tip), INTERIM_SETTINGS).entries()) {
+    const entry = pending[i];
+    const pair = `${entry.oid}:${oid}`;
+    if (checked.has(pair) || oid === null) continue;
+    checked.add(pair);
+    const interim = configAt(oid);
+    if (interim !== null && validExplicit(entry.config, () => interim) === true) return true;
   }
   return false;
 }

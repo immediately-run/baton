@@ -179,6 +179,44 @@ describe('S-BTN-313 refresh course versions and request a restart', () => {
     expect(courseReader(interim, 'docs')()).toEqual([]);
   });
 
+  it('recovers the old side of the oldest retained HEAD transition after expiry', () => {
+    const aged = join(dir, 'aged');
+    git(dir, ['clone', '-q', source, aged], { env: { GIT_COMMITTER_DATE: '2024-01-01T00:00:00Z' } });
+    expect(servedCourses(aged)).toEqual([{ course: 'relay', version: 1 }]);
+    writeFileSync(join(source, settings), '{"skills_version":2}');
+    const removed = commit(source);
+    expect(refreshHome(aged, log)).toBe(true);
+    git(aged, ['reflog', 'expire', '--expire=2025-01-01T00:00:00Z', '--expire-unreachable=never', 'HEAD']);
+    expect(git(aged, ['reflog', 'show', '--format=%H', 'HEAD']).trim()).toBe(removed);
+    expect(git(aged, ['rev-parse', 'HEAD@{1}']).trim()).toBe(start);
+    expect(courseReader(aged, 'docs')()).toEqual([]);
+  });
+
+  it('does not read oversized interim settings unless the historical declaration needs them', () => {
+    const inline = join(dir, 'inline');
+    const interimPath = 'scripts/data/baton.json';
+    mkdirSync(join(source, 'scripts/data'), { recursive: true });
+    writeFileSync(join(source, interimPath), '{"skills_version":1}' + ' '.repeat(17 << 20));
+    git(source, ['add', interimPath]);
+    commit(source);
+    git(dir, ['clone', '-q', source, inline]);
+    expect(servedCourses(inline)).toEqual([{ course: 'relay', version: 1 }]);
+
+    writeFileSync(join(source, settings), '{"courses":[{"id":"relay"}]}');
+    commit(source);
+    const fallback = join(dir, 'fallback');
+    git(dir, ['clone', '-q', source, fallback]);
+    expect(servedCourses(fallback)).toEqual([{ course: 'relay', version: 1 }]);
+
+    writeFileSync(join(source, settings), '{"skills_version":2}');
+    git(source, ['rm', interimPath]);
+    commit(source);
+    expect(refreshHome(inline, log)).toBe(true);
+    expect(refreshHome(fallback, log)).toBe(true);
+    expect(courseReader(inline, 'docs')()).toEqual([]);
+    expect(() => courseReader(fallback, 'docs')()).toThrow(expect.objectContaining({ code: 'ENOBUFS' }));
+  });
+
   it('preserves removal when the old default tip is the second parent of the new tip', () => {
     expect(servedCourses(home)).toEqual([{ course: 'relay', version: 1 }]);
     git(source, ['switch', '--orphan', 'trunk']);
@@ -283,6 +321,27 @@ describe('S-BTN-313 refresh course versions and request a restart', () => {
     commit(legacy);
     expect(courseReader(legacy, 'docs', 'relay')()).toEqual([{ course: 'relay', version: 2 }]);
   });
+
+  it('starts a legacy home with 6000 retained tips sharing the same settings', () => {
+    const legacy = join(dir, 'long-legacy');
+    mkdirSync(join(legacy, '.baton/courses/relay'), { recursive: true });
+    git(legacy, ['init', '-q', '-b', 'main']);
+    writeFileSync(join(legacy, '.baton/courses/relay/course.json'), JSON.stringify(graph));
+    writeFileSync(join(legacy, settings), '{"skills_version":2}');
+    const first = commit(legacy);
+    // Populate real commit trees in one Git invocation, then record those tips in the
+    // fixture's HEAD log without paying for 6000 separate worktree updates.
+    const identity = 'Test <test@example.test> 1795000000 +0000';
+    const input = Array.from({ length: 5999 }, (_, i) =>
+      `commit refs/heads/main\ncommitter ${identity}\ndata 1\nx\n${i === 0 ? `from ${first}\n` : ''}\n`).join('');
+    git(legacy, ['fast-import', '--quiet'], { input });
+    const tips = git(legacy, ['rev-list', '--reverse', 'HEAD']).trim().split('\n');
+    expect(tips).toHaveLength(6000);
+    writeFileSync(join(legacy, '.git/logs/HEAD'), tips.map((tip, i) =>
+      `${tips[i - 1] ?? '0'.repeat(first.length)} ${tip} ${identity}\tcommit: fixture\n`).join(''));
+    expect(courseReader(legacy, 'docs')()).toEqual([{ course: 'relay', version: 2 }]);
+    expect(existsSync(join(legacy, '.git/baton-explicit-courses'))).toBe(false);
+  }, 30_000);
 
   it.each(['missing', 'stale'])('refreshes a renamed default branch with a %s origin/HEAD before applying Rule 9', async (symref) => {
     git(source, ['branch', '-m', 'trunk']);
