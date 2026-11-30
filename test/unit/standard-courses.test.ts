@@ -48,11 +48,12 @@ describe('the standard courses (R-BTN-131)', () => {
           if (leg === 'reconcile') continue; // S-BTN-309 exercises its evidence-dependent results.
           // B-110's test gate is not a static expression over an answer: the stub reads the
           // claim's station and the script's exit at run time (no agent), so the kit checks its
-          // two outcomes at both stations it may run from — each an edge of the course.
+          // two outcomes at every station it may run from — each an edge of the course.
           if (stub.tests) {
             for (const station of tosOf(b.course.legs[leg].from.flat())) {
               for (const answer of ['green', 'red'] as const) {
-                const pos = { reached: station, next: answer === 'green' ? 'review' : 'fix', tests: answer };
+                const afterReview = station === 'reviewed' || station === 'adjudicated';
+                const pos = { reached: station, next: answer === 'red' ? 'fix' : afterReview ? 'merge' : 'review', tests: answer };
                 expect(tosOf(b.course.legs[leg].to), `${leg} → ${pos.reached}`).toContain(pos.reached);
                 expect(b.course.legs[pos.next].from, `${leg} queues ${pos.next}`).toContain(pos.reached);
               }

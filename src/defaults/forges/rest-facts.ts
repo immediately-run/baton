@@ -63,7 +63,7 @@ export async function readRestFacts(repo: ForgeRepo, read: FactRead, ctx: FactCo
       const commits = raw.map((c): BranchCommit => {
         const at = time(c.date);
         if (!sha(c.oid) || !Number.isFinite(at)) throw new Error(`${path} #${number}: invalid commit facts`);
-        return { sha: c.oid, at, parent: sha(c.parent) ? c.parent : null, empty: sha(c.tree) && c.tree === trees.get(c.parent), message: typeof c.message === 'string' ? c.message.slice(0, 16_384) : '' };
+        return { sha: c.oid, at, parent: sha(c.parent) ? c.parent : null, tree: sha(c.tree) ? c.tree : undefined, empty: sha(c.tree) && c.tree === trees.get(c.parent), message: typeof c.message === 'string' ? c.message.slice(0, 16_384) : '' };
       });
       // The branch gate reads Git history order, not committer timestamps.
       if (shape.newestCommitFirst) commits.reverse();
