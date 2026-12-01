@@ -1789,3 +1789,13 @@ Written at the owner's word, so that no detail is kept only in a session's conte
   showed that the eight latest dispatched syncs (since 2026-11-10) were all by `immediately-run-worker`, none by Baton
   (earlier ones not checked), and that B-40 was pushed to `main` on 2026-10-19 with only its trial run left.
 - **Autonomous handling:** an adversarial read before a ticket is offered.
+
+## 2026-12-01 12:28 — #537 merged; Dibber 0.5.0 prepared
+
+- **Host:** bering
+- **Tickets:** the ones #537 names; B-406 (DIB-35)
+- **Why it was needed:** #537 was green. The owner merged dibber#41 and asked for a pre-filled release URL; Dibber's
+  `main` still said 0.4.0, so a `v0.5.0` release would have failed its version check.
+- **Resolution:** #537 merged at `035483ab` as `c0427a1c`. A Dibber PR sets 0.5.0; no tag, no release and no merge by the
+  supervisor. The owner publishes.
+- **Autonomous handling:** none.
