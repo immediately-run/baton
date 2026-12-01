@@ -74,6 +74,9 @@ function unchangedPreparations(commits, markers, fixed) {
   return preparations;
 }
 
+// src/shared/syncProtocol.ts
+var DEFAULT_BRANCH_RED = "default-branch-red";
+
 // src/defaults/course-pr.ts
 var DEFAULT_BRANCH_PATTERN = "claude/{ticket}-*";
 var DEFAULT_CREATE_PR_REVIEW_ROUNDS = 3;
@@ -490,6 +493,14 @@ function stationsPr(ctx) {
   const done = ctx.done ?? ctx.closed;
   const delivers = graph.legs?.[CONFIRM_LEG]?.kind === "person";
   const prefixes = /* @__PURE__ */ new Map();
+  const place = (station, prs) => {
+    const merge = station.next.find((n) => n.leg === "merge" && n.state === "ready");
+    if (merge && prs.some((f) => f.state === "open" && f.baseIncident?.state === "waiting")) {
+      merge.state = "waiting";
+      merge.waiting_on = DEFAULT_BRANCH_RED;
+    }
+    return station;
+  };
   for (const t of ctx.tickets) {
     if (ctx.closed.has(t.id)) continue;
     const mine = ctx.facts.filter((f) => f.state !== "closed" && ticketOwns(t, f, patterns, ctx.repository));
@@ -515,7 +526,7 @@ function stationsPr(ctx) {
     }
     if (ran.count > 0) prefixes.set(t.id, deliveredLoops(ran.count));
     if (!bounds.gate) {
-      stations[t.id] = placeOf(together(mine), graph, bounds);
+      stations[t.id] = place(placeOf(together(mine), graph, bounds), mine);
       continue;
     }
     const counted = new Map(mine.map((f) => [f, f.commits ? verifiedMarkers(f.commits, t.id, record) : []]));
@@ -572,7 +583,7 @@ function stationsPr(ctx) {
     if (queued && placed.station === position.station && placed.next_leg && placed.next_leg !== queued && (position.station === "fixed" || isReplacementAtReviewed(position.station, reviews) || queued === "adjudicate" || placed.next_leg === "adjudicate")) {
       placed.next.push({ leg: queued, state: "waiting", waiting_on: "exhausted" });
     }
-    stations[t.id] = placed;
+    stations[t.id] = place(placed, open);
     for (const m of [...counted.values()].flat()) markers.push({ ticket: t.id, leg: "run-tests", ref: m.sha, claim_nonce: m.claim });
   }
   for (const [id, loops] of prefixes) stations[id] = { ...stations[id], path: [...loops, ...stations[id].path] };
