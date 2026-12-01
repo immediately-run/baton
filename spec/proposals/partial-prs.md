@@ -4,7 +4,7 @@ description: "Land part of a ticket, keep the ticket open, and start the next pa
 ---
 # Proposal: partial PRs in `create-pr`
 
-**Status:** proposed in [B-443](../../tickets/B-443.mdx), not built. File the build ticket after
+**Status:** proposed in [B-443](../../tickets/archive/B-443.mdx), not built. File the build ticket after
 owner approval. Amend [R-BTN-131](../BATON_SPEC/05-courses.md#sec-5-8) and the standard course
 contract for PR verification, [R-BTN-203](../BATON_SPEC/04-tickets-syncs-board.md#sec-4-2) for
 merge facts, and [R-BTN-63](../BATON_SPEC/05-courses.md#sec-5-3) for run counts when built.
