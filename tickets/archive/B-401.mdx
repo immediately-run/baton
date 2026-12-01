@@ -1,6 +1,6 @@
 ---
 id: B-401
-status: available
+status: done
 topics: [baton]
 owns: {}
 prs: [https://github.com/immediately-run/baton/pull/554]
@@ -11,13 +11,14 @@ tags: [roadmap-item]
 project: baton
 description: "A spec PR: Baton's fact reader walks each default branch from a cursor and attests pr-merged once the forge confirms the PR, without a relay of its own. The sync's forge half retires after the walk works. The relay is Fieldhouse's forge gate in 0.1."
 repos: [baton]
+updated: 2026-12-01
 ---
 
-**Brief:** the owner, 2026-11-28 (in a Claude Code session): "The plan is to drop git forge sync which become unnecessary once we have the git proxy in place. This should be included in 0.1." Asked which part, the owner chose the forge half only (a thin ticket-store reader stays); asked who ships the proxy, "Baton ships it"; on moves that bypass the proxy: "By design, this should be infrequent, but it does happen even when the whole team uses baton eg: to merge PRs changing course leg logic. I would prefer a forge specific webhook if possible, but a sync action (like today) run infrequently is also a solution, or inspecting git tree state - post merge, the changes are on main after all."; and then: "If even squashed merges refer to their PRs in the merge commit message (a reference baton / fieldhouse can verify with the forge), then do we need all 3 layers?" The design below is the one-layer answer the owner accepted ("yes, rewrite the plan, goal and B-374"). The plan is [Baton 0.1](../docs/plans/baton-0-1.mdx), phase A2.
+**Brief:** the owner, 2026-11-28 (in a Claude Code session): "The plan is to drop git forge sync which become unnecessary once we have the git proxy in place. This should be included in 0.1." Asked which part, the owner chose the forge half only (a thin ticket-store reader stays); asked who ships the proxy, "Baton ships it"; on moves that bypass the proxy: "By design, this should be infrequent, but it does happen even when the whole team uses baton eg: to merge PRs changing course leg logic. I would prefer a forge specific webhook if possible, but a sync action (like today) run infrequently is also a solution, or inspecting git tree state - post merge, the changes are on main after all."; and then: "If even squashed merges refer to their PRs in the merge commit message (a reference baton / fieldhouse can verify with the forge), then do we need all 3 layers?" The design below is the one-layer answer the owner accepted ("yes, rewrite the plan, goal and B-374"). The plan is [Baton 0.1](../../docs/plans/baton-0-1.mdx), phase A2.
 
 **Amended** (the owner, 2026-12-01, in a Claude Code session on bering: "Your recommendations for all 3", to the questions on [#470](https://github.com/immediately-run/baton/pull/470)): the relay and its per-claim tokens are Fieldhouse's forge gate in 0.1 (FLDH-60, FLDH-61); Baton ships no proxy, which steps back from "Baton ships it"; B-402 (the relay) is not filed. What is left of this ticket is the reader.
 
-**Spec:** [R-BTN-139](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4), [R-BTN-94](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-3) and [R-BTN-73](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-3); [R-BTN-74](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2) and [R-BTN-203](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2); [R-BTN-192](../spec/BATON_SPEC/12-security.md#sec-12-8) (proposed, part 6 of [the security proposal](../spec/proposals/security.md)).
+**Spec:** [R-BTN-139](../../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4), [R-BTN-94](../../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-3) and [R-BTN-73](../../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-3); [R-BTN-74](../../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2) and [R-BTN-203](../../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2); [R-BTN-192](../../spec/BATON_SPEC/12-security.md#sec-12-8) (proposed, part 6 of [the security proposal](../../spec/proposals/security.md)).
 
 **Depends on:** none. **Related:** B-120, B-140 (whose fact-reader mode this replaces for `pr-merged`), B-443 (a partial PR), FLDH-60 and FLDH-61.
 
@@ -52,4 +53,6 @@ _filed 2026-11-28 in #470, numbered by Baton's coordinator. Rewritten 2026-12-01
 
 _2026-12-01: the "stop" answer of item 1 had no criterion it could meet, item 3 left out the hand-opened and several-PR cases the built rule covers, and nobody posted item 6's evidence. The corrections are the supervisor's, from an adversarial read against the code, written at the owner's word: the owner, 2026-12-01 (in a Claude Code session on bering): "A,b,c: yes you may."_
 
-_2026-12-01: Specification: [A default-branch cursor for merge facts](../spec/proposals/merge-cursor.md), https://github.com/immediately-run/baton/pull/554._
+_2026-12-01: Specification: [A default-branch cursor for merge facts](../../spec/proposals/merge-cursor.md), https://github.com/immediately-run/baton/pull/554._
+
+_2026-12-01: Closed on the gap-only exit: the current records cannot verify a claim pushed the PR head. The reader and forge sync retirement still need an owner decision on the verification criterion, https://github.com/immediately-run/baton/pull/554._
