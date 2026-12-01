@@ -137,6 +137,7 @@ export class Admin {
     origin: string;
     /** R-BTN-67: a bar change dispatches the repository's sync, after commit. */
     dispatchSync: (repository: string) => void;
+    barsChanged?: (repository: string) => void;
     /** R-BTN-75, R-BTN-76: a grant made, changed or revoked moves the fleet's counts. */
     fleetChanged: () => void;
     dependencyVisibilityChanged: () => void;
@@ -1066,6 +1067,7 @@ export class Admin {
       const { id } = this.exec<{ id: number }>(`INSERT INTO owner_bars (repository_id, course, tag, legs, applies, starts_at, ends_at, release_holders, reason, set_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
         repository, course, tag, JSON.stringify(legs), applies, startsAt, endsAt, b.release_holders === true ? 1 : 0, reason, actor).one();
       this.event(actor, { act: 'bar-set', id, repository, course, tag, legs, applies, starts_at: startsAt, ends_at: endsAt, release_holders: b.release_holders === true, reason }, repository);
+      this.c.barsChanged?.(repository);
       this.c.dispatchSync(repository);
       return { id };
     });
@@ -1078,6 +1080,7 @@ export class Admin {
       this.exec('UPDATE owner_bars SET lifted_at = ? WHERE id = ? AND repository_id = ? AND lifted_at IS NULL', this.c.now(), id, repository);
       if (!this.changed()) throw new BatonError('not-found', `no bar ${id} in force on ${repository}`);
       this.event(actor, { act: 'bar-lifted', id, repository }, repository);
+      this.c.barsChanged?.(repository);
       this.c.dispatchSync(repository);
       return { ok: true };
     });
@@ -1224,7 +1227,10 @@ export class Admin {
       this.event(actor, { act: 'settings', repository, ...Object.fromEntries(sets.map(([k, v]) => [k === 'remind_after_s' ? 'remind_after' : k, v == null ? null : settingValue(v)])), ...(codeRepos != null ? { code_repos: codeRepos } : {}) }, repository);
       // Required bars are applied as a snapshot's legs are stored: the next sync re-stores them
       // now rather than at the schedule (round 1, 1-A-8).
-      if (b.required_bars !== undefined) this.c.dispatchSync(repository);
+      if (b.required_bars !== undefined) {
+        this.c.barsChanged?.(repository);
+        this.c.dispatchSync(repository);
+      }
       return { ok: true };
     });
   }
@@ -1400,13 +1406,13 @@ export class Admin {
   /** The owner bars of `repositories` in force at `now` — and, with `scheduled`, those not yet
    *  started — for the heartbeat, the observation and the gates (R-BTN-67). R-BTN-47 (B-173): a
    *  retired repository's bars reach no one, so they are not in force at all. */
-  bars(repositories: string[] | null, now: number, scheduled = false): OwnerBar[] {
+  bars(repositories: string[] | null, now: number, scheduled = false, endedSince = now): OwnerBar[] {
     return this.rows<Omit<OwnerBar, 'legs' | 'release_holders'> & { legs: string; release_holders: number }>(
       `SELECT b.id, b.repository_id, b.course, b.tag, b.legs, b.applies, b.starts_at, b.ends_at, b.release_holders, b.reason FROM owner_bars b
        JOIN repositories r ON r.id = b.repository_id AND r.retired_at IS NULL
        WHERE b.lifted_at IS NULL AND (b.ends_at IS NULL OR b.ends_at > ?) AND (? OR b.starts_at <= ?)
          AND (? IS NULL OR b.repository_id IN (SELECT value FROM json_each(?))) ORDER BY b.id`,
-      now, scheduled ? 1 : 0, now, repositories ? 1 : null, JSON.stringify(repositories ?? []))
+      endedSince, scheduled ? 1 : 0, now, repositories ? 1 : null, JSON.stringify(repositories ?? []))
       .map((b) => ({ ...b, legs: JSON.parse(b.legs) as string[], release_holders: !!b.release_holders }));
   }
 

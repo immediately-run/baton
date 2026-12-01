@@ -22,6 +22,7 @@ import type { PostedStation } from './board';
 import type { Store } from './ports';
 import type { History } from './history';
 import { TicketPrerequisites } from './ticketPrerequisites';
+import { BATON_DECISIONS, NO_PROGRESS, type BatonDecision } from './decisionTypes';
 
 export const BLOCK_KINDS = ['ticket', 'capability', 'resource', 'decision', 'need'] as const;
 export type BlockKind = (typeof BLOCK_KINDS)[number];
@@ -73,8 +74,7 @@ export interface Ctx {
 
 /** R-BTN-78: the decisions Baton raises itself, each `asks: owner` on the whole ticket, answered in
  *  Baton (`resolve`). `baton:contract` arrives with B-39. */
-export const BATON_DECISIONS = ['baton:retries', 'baton:stalled', 'baton.contract'] as const;
-export type BatonDecision = (typeof BATON_DECISIONS)[number];
+type DecisionOption = { id: string; grants?: { leg: string; runs: number } };
 
 /** B-133 (OWASP ASI09): the exact action each option of a decision takes, computed — what
  *  `Claims.resolveDecision` does when the owner answers with that option — beside the packet's
@@ -83,7 +83,12 @@ export type BatonDecision = (typeof BATON_DECISIONS)[number];
  *  posted decision's option (B-110) records the answer and carries its grant — a grant is runs
  *  of a leg on this ticket, never a credential. Pure, so every surface prints the same action
  *  for the same answer. */
-export function decisionOptionActions(decision: string, options: readonly { id: string; grants?: { leg: string; runs: number } }[] | null): { id: string; action: string }[] {
+export function decisionOptionActions(decision: string, options: readonly DecisionOption[] | null): { id: string; action: string }[] {
+  if (decision === NO_PROGRESS) return (options ?? []).map(({ id, grants }) => ({ id,
+    action: grants ? `grants one more run of ${grants.leg} and closes this decision`
+      : id === 'retry' ? 'closes this decision and allows one more claim if the other gates pass'
+        : 'sets a parked hold and closes this decision',
+  }));
   if ((BATON_DECISIONS as readonly string[]).includes(decision)) {
     return [
       { id: 'retry', action: decision !== 'baton:stalled'
@@ -493,12 +498,17 @@ export class Blocks {
 
   /** Raise Baton's decision `id` on the whole ticket, `asks: owner`, in the caller's transaction:
    *  a `decision` block with its notices (R-BTN-78, R-BTN-80). A decision already open is left. */
-  raise(ticket: string, id: BatonDecision, detail: string | null = null, openedAt?: number): boolean {
+  raise(ticket: string, id: BatonDecision, detail: string | null = null, openedAt?: number, options?: DecisionOption[]): boolean {
     if (this.hasDecision(ticket, id)) return false;
-    this.exec(`INSERT INTO ticket_decisions (ticket_id, decision_id, leg, asks, url, source, question) VALUES (?, ?, '', 'owner', NULL, 'baton', ?)`, ticket, id, detail);
+    this.exec(`INSERT INTO ticket_decisions (ticket_id, decision_id, leg, asks, url, source, question, options_json) VALUES (?, ?, '', 'owner', NULL, 'baton', ?, ?)`, ticket, id, detail, options ? JSON.stringify(options) : null);
     this.c.decisions.opened(ticket, [id], openedAt);
     this.write([ticket], ['decision']);
     return true;
+  }
+
+  batonOptions(ticket: string, id: BatonDecision): DecisionOption[] | null {
+    const row = this.rows<{ options_json: string | null }>(`SELECT options_json FROM ticket_decisions WHERE ticket_id = ? AND decision_id = ? AND source = 'baton'`, ticket, id)[0];
+    return row?.options_json ? JSON.parse(row.options_json) as DecisionOption[] : null;
   }
 
   /** Close Baton's decision `id` — answered, or its cause gone — and its notices, with the
@@ -748,11 +758,10 @@ export class Blocks {
     const out: { repository: string; tickets: unknown[] }[] = [];
     for (const r of this.rows<{ repository_id: string; pending_json: string }>(`SELECT repository_id, pending_json FROM unblocked_dispatch WHERE due_at IS NOT NULL AND due_at <= ?`, now)) {
       const all = JSON.parse(r.pending_json) as unknown[];
-      // An idle alert is its own dispatch with `tickets: []`. Never count it as a truncated
-      // unblock, or let later unblocks push it back. Leave the tail for the next window.
-      const idle = all.indexOf('runner-idle');
-      const unblocks = idle < 0 ? all : all.slice(0, idle);
-      const rest = idle < 0 ? [] : all.slice(idle === 0 ? 1 : idle);
+      // Send every pending unblock in this window. Coalesce idle alerts into one empty
+      // dispatch, deferred until a window without unblocks.
+      const unblocks = all.filter((entry) => entry !== 'runner-idle');
+      const rest = unblocks.length > 0 && unblocks.length < all.length ? ['runner-idle'] : [];
       const tickets = unblocks.length > UNBLOCKED_DISPATCH_MAX
         ? [...unblocks.slice(0, UNBLOCKED_DISPATCH_MAX), { truncated: unblocks.length - UNBLOCKED_DISPATCH_MAX }]
         : unblocks;
