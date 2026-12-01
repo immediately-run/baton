@@ -2141,3 +2141,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** its implement's push was rejected twice by GitHub's own server (fatal error in commit_refs_rules), so no PR existed and the leg ended cannot-finish:contract-output, which holds the ticket.
 - **Resolution:** owner resolve baton B-443 baton:retries retry at 15:48 by the owner key and the released CLI; the hold is gone and B-443 is awaiting-sync at filed. The proposal it had committed (4ca96382, spec/proposals/partial-prs.md) was never pushed; the next implement writes it again.
 - **Autonomous handling:** no ticket yet: a push the forge's server fails is a transient end, not contract-output (the leg's own error names it as missing a PR).
+
+## 2026-12-01 15:53 — #547 merged; the merges of B-437 and B-269 failed on main's red check
+
+- **Host:** bering
+- **Tickets:** B-437 (#529), B-269 (#503), B-40, #547
+- **Why it was needed:** both merge legs ended released:cannot-finish:blocked at reviewed (refusing to merge: npm run test exited 1).
+- **Resolution:** No merge leg was running and #547's test read SUCCESS on f35b29ac31edb46f72a6cb8019f97b5aa55b4f14: MERGED dda1769833b383a7f4a3ecd15ddefca4264b1bf4. Whether the failures are the wiki fault alone is read next; each costs its ticket an attempt.
+- **Autonomous handling:** an archive leg that fixes links or is refused (no ticket yet).
