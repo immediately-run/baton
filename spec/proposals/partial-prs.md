@@ -133,6 +133,17 @@ application. The usual fact-writer, lease and hold checks apply. The forge sync 
 fact; if its forge reading is retired, open-PR discovery must replace it for this fact. A
 default-branch merge cursor cannot discover an open PR.
 
+After a pass boundary, bind every verdict or other transition based on the work set to the
+pass ID and work-set revision it was checked against. Admission changes that revision atomically
+with recording the sibling and queuing `run-tests`. Within one observation (including a fresh
+reading after a hold), process admissions before work-set-dependent transitions for that ticket,
+regardless of posting order. Baton checks the expected pass and revision in the transaction that
+would apply the transition, including on deferred fact application and holder close. A mismatch
+leaves the position and queue unchanged:
+discard the stale transition and evaluate the whole current work set again, rather than relabeling
+the old verdict. Core compares opaque revisions; it does not interpret PRs. Ticket-wide delivery
+verification remains separate.
+
 Before work advances or an in-course merge starts, refresh discovery and wait for any verified
 late candidate not yet admitted. A live holder that must wait yields its claim so the fact can
 apply; it cannot report a verdict for the expanded set. Once admitted, the candidate's head must
@@ -167,6 +178,11 @@ the sibling. None of this changes the ticket-wide delivery check.
    pass, include its CI and review in the gates, and leave the reopened consumed PR out. Repeat
    with the sibling opened after approval: the old approval cannot send the expanded work set to
    merge. Redeliver the fact and verify it neither adds the PR again nor refills any budget.
+7. **Admission and approval in one observation:** at `pr-open`, read a verified late sibling
+   and a fresh hand approval covering only the recorded home PR. Submit both arrivals in both
+   posting orders: only admission applies, `run-tests` stays queued, and the sibling needs its
+   own review. Replay the old verdict after admission, including a verdict deferred under a hold:
+   the unchanged station does not make the old revision valid again.
 
 Run the merge scenarios through both the sync and cursor reader against the same fake forge
 facts, including a cursor that has already seen the merge when the mark is read.
