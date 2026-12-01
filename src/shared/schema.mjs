@@ -629,7 +629,8 @@ export function baseChain(id, resolve) {
 /**
  * R-BTN-108: whether an inline value of `id` may be stored — its whole chain bounds it: every
  * object schema sets `additionalProperties: false` and every string schema a `maxLength` of at
- * most 256. Returns the first unbounded place, or null when bounded.
+ * most 256 (300 for the standard owner question and its finding). Returns the first unbounded
+ * place, or null when bounded.
  */
 export function unboundedAt(id, resolve) {
   // Whether a schema bounds its value does not depend on where it is referenced from, so each
@@ -650,7 +651,8 @@ export function unboundedAt(id, resolve) {
       }
       const ts = own(x, 'type') ? (Array.isArray(x.type) ? x.type : [x.type]) : [];
       if ((ts.includes('object') || own(x, 'properties')) && x.additionalProperties !== false) { found = `${cid}${path}: an object without additionalProperties: false`; return; }
-      if (ts.includes('string') && !own(x, 'enum') && !own(x, 'const') && !(isCount(x.maxLength) && x.maxLength <= INLINE_STRING_MAX)) { found = `${cid}${path}: a string without maxLength ≤ ${INLINE_STRING_MAX}`; return; }
+      const stringMax = cid === 'std:review-question@1' && depth === 1 && (path === '/finding' || path === '/question') ? 300 : INLINE_STRING_MAX;
+      if (ts.includes('string') && !own(x, 'enum') && !own(x, 'const') && !(isCount(x.maxLength) && x.maxLength <= stringMax)) { found = `${cid}${path}: a string without maxLength ≤ ${stringMax}`; return; }
       // The root too: a schema that leaves its value's type open bounds nothing (1-A-1).
       if (!ts.length && !own(x, 'const') && !own(x, 'enum') && !own(x, '$ref')) { found = `${cid}${path}: a value of any type`; return; }
       if (isObj(x.properties)) for (const [k, v] of Object.entries(x.properties)) walk(v, `${path}/${k}`, depth + 1);

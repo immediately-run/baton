@@ -823,7 +823,7 @@ export function stationOf(st: PostedStation): PostedStation {
       id: d.id, leg: d.leg ?? null, asks: d.asks, url: d.url ?? null,
       // B-110: the question and the options, when posted — the owner's answer is one of these.
       ...(d.question != null ? { question: d.question } : {}),
-      ...(d.options?.length ? { options: d.options.map((o) => ({ id: o.id, ...(o.grants ? { grants: { leg: o.grants.leg, runs: o.grants.runs } } : {}) })) } : {}),
+      ...(d.options?.length ? { options: d.options.map((o) => ({ id: o.id, ...(o.label !== undefined ? { label: o.label } : {}), ...(o.recommended ? { recommended: true } : {}), ...(o.grants ? { grants: { leg: o.grants.leg, runs: o.grants.runs } } : {}) })) } : {}),
     })),
     bars: Object.fromEntries(Object.entries(st.bars).map(([leg, tags]) => [leg, [...new Set(tags)].sort()])),
   };

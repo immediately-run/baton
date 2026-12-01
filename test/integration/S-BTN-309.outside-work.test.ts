@@ -40,15 +40,17 @@ it('B-437: waits for an owner answer without another run, then carries the answe
   const question = { finding: 'The ticket leaves the scope open', question: 'Include the optional input?', options: ['Keep the current scope', 'Include the input'], recommended: 0 };
   const output = reviewQuestionOutput(`Owner-Question: ${JSON.stringify({ ...question, ordinary_blockers: 0 })}\nowner`, []);
   expect(output?.value).toEqual(question);
-  expect((await endClaim('vm-a', runner.secret, id, { reached: 'reviewed', end_reason: 'suspended:reviewed', next: 'fix',
-    ended_at_sha: url, outputs: [output] })).status).toBe(200);
+  const ended = await endClaim('vm-a', runner.secret, id, { reached: 'reviewed', end_reason: 'suspended:reviewed', next: 'fix',
+    ended_at_sha: url, outputs: [output] });
+  expect(ended.status, JSON.stringify(ended.json)).toBe(200);
 
-  const sync = async () => {
+  const commits: NonNullable<PrFact['commits']> = [{ sha: sha(1), at: 10, parent: null, empty: false, message: 'implementation' }];
+  const sync = async (evidence = evidenceFound(id, url, 'B-166')) => {
     const baton = await withCore((core) => ({ ...core.claims.syncRecord('docs'), outside: { ...outsideWorkRecord(core, 'docs', null), sha: null } }));
     const placed = stationsPr({ tickets: [{ id: 'B-166', repos: [], depends_on: [], blocked_by: [] } as unknown as SourceTicket],
-      branchPatterns: ['work/{ticket}'], facts: [pr(1, { state: 'open', head: 'work/B-166', reviews: [], checks: ['success'] })],
+      branchPatterns: ['work/{ticket}'], facts: [pr(1, { state: 'open', head: 'work/B-166', reviews: [], checks: ['success'], commits })],
       closed: new Set(), repository: 'org/repo', graph, baton }).stations['B-166'];
-    expect(await git.place('B-166', placed).refresh(evidenceFound(id, url, 'B-166'))).toMatchObject({ status: 200 });
+    expect(await git.place('B-166', placed).refresh(evidence)).toMatchObject({ status: 200 });
     return placed;
   };
   const placed = await sync();
@@ -62,8 +64,17 @@ it('B-437: waits for an owner answer without another run, then carries the answe
   expect(await sync()).toMatchObject({ station: 'reviewed', next: [{ leg: 'fix', state: 'ready' }] });
   const fix = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:B-166' });
   expect(fix.json.legs).toEqual(['fix']);
-  expect(reviewFixAnswer(fix.json.decision_answers, fix.json.previous_attempts)).toEqual({ decision: decision.id, option: question.options[0], answered_by: 'owner' });
+  expect(reviewFixAnswer(fix.json.decision_answers, fix.json.previous_attempts), JSON.stringify({ answers: fix.json.decision_answers, attempts: fix.json.previous_attempts })).toEqual({ decision: decision.id, option: question.options[0], answered_by: 'owner' });
   expect(await rows('SELECT 1 FROM ticket_decisions WHERE ticket_id = ?', 'docs:B-166')).toEqual([]);
+
+  const fixId = fix.json.claim_id;
+  expect(await advance('vm-a', runner.secret, fixId, { leg: 'fix' })).toMatchObject({ status: 200 });
+  // The chosen option leaves the branch unchanged; the completed fix still requires a new test gate.
+  expect(await advance('vm-a', runner.secret, fixId, { reached: 'fixed', leg: 'run-tests', evidence: sha(1) })).toMatchObject({ status: 200 });
+  expect(await endClaim('vm-a', runner.secret, fixId, { reached: 'fixed', end_reason: 'suspended:fixed', next: 'review',
+    ended_at_sha: sha(2), finished_self_loop: true })).toMatchObject({ status: 200 });
+  commits.push({ sha: sha(2), at: 40, parent: sha(1), empty: true, message: `tests\n\nBaton-Tests: green\nBaton-Tested: ${sha(1)}\nBaton-Claim: ${fix.json.nonce}` });
+  expect(await sync(evidenceFound(fixId, sha(2), 'B-166'))).toMatchObject({ station: 'fixed', next: [{ leg: 'review', state: 'ready' }] });
 });
 
 it('validates the standard graphs and rejects a fact or reconcile as start or next', () => {
