@@ -1,5 +1,5 @@
 ---
-title: "B-120 — Baton owns a ticket's course history, and every statement it receives is an attestation: no snapshot places a ticket, git facts settle only declared legs, baton owner ticket adopt sets a position (R-BTN-39, R-BTN-191)"
+title: "B-120 — Baton owns a ticket's course history: no snapshot places a ticket, and git facts settle only declared legs (R-BTN-39)"
 id: B-120
 project: baton
 status: available
@@ -10,7 +10,7 @@ tags:
   - roadmap-item
 order: 78
 tier: judgement
-description: "Build Baton as the one authority on a ticket's course history and position, as the spec now states it (R-BTN-35, R-BTN-39, R-BTN-10, R-BTN-63, R-BTN-70, R-BTN-71, R-BTN-81, R-BTN-83, R-BTN-85; S-BTN-18, S-BTN-34, S-BTN-47, S-BTN-195; R-BTN-191 and the one inbound path, folded in from B-151): no snapshot places a ticket; fact arrivals only on person legs and legs declaring arrives (under protected, attested by the fact reader, R-BTN-192, B-140); the sync reads positions in its observation; regression detection retired; confirmation by evidence; and baton owner ticket adopt for legs done outside Baton. Requires: none."
+description: "Every course behaves as one whose graph models outside work: the posted station moves nothing, regression detection is retired, an end is confirmed by evidence, and live tickets migrate. The owner's adopt is B-447 and the one inbound path B-448."
 topics:
   - baton
 owns: {}
@@ -68,67 +68,30 @@ write is a way around them (reset a path to escape `max_runs` or a retry hold).
 
 ### What to build
 
-1. **Core.** Positions written only by advances and ends, Baton's settlements and overrides,
-   fact arrivals and adopt (R-BTN-39); a new ticket at `start` on its first snapshot. A
-   snapshot updates bars and the sync's facts only. `position-disagrees` replaces the retired discrepancy subs, raised under Needs you.
-   Retire the regression machinery listed above, in core, the runner and the heartbeat.
-2. **The observation's `positions`**, read by the station functions (their arrivals and implied station are the sync's attestations, built below);
-   `StationCtx.positions` in `src/defaults/courses.ts`.
-3. **The standard courses' station functions** compute facts at the given station from
-   git (B-356 removes their readiness). `create-spec`'s `converse` and `address`, and the marker courses' closes, write
-   no machine state; the fact legs part 4 of [the courses proposal](../spec/proposals/courses.md) names — `create-pr`'s `reviewed-by-hand` and
-   `merged-by-hand`, `create-spec`'s `converse` and `address` — declare `arrives: {fact: …}`, and
-   under `protected` the fact reader attests their arrivals (R-BTN-192, built by B-140).
-4. **Adopt:** the route (an `approvers.policy` approver, never a delegated key, so no MCP
-   action), `baton owner ticket adopt` with `--at`, `--next` and `--ran`, the `nothing-implied`
-   refusal, release and fence first, the `adopted` path entry, `claim_legs` runs with a null
-   claim (`claim_legs` keyed by its own `id` with `repository_id` and `ticket_id`, a new
-   migration), superseding an unconfirmed end, `history-adopted`, the attempt-window reset.
-5. **Confirmation** by evidence (R-BTN-10), and `baton.unconfirmed` for evidence never shown.
-6. **Migration.** At the release that ships this, each live ticket's course history starts from
-   the newest of: its `ticket_stations` row, the last arrival in its `claim_legs`, and an
-   unconfirmed end's pair; no git read. The queued leg is kept, `next_source: baton` (the migration's, R-BTN-83), until the ticket's station changes; every `regressed_since` is cleared. A ticket whose position is still wrong is the
-   owner's to adopt.
-7. **The model** (`model/baton.qnt`): snapshots no longer move positions; adopt as an action;
-   disagreement as a no-op plus a discrepancy; `model:pr`'s report.
+Rewritten on 2026-12-01 as what is left; the notes below are history. B-447 is the owner's `adopt` (it was part 4) and B-448 the inbound path (it was folded in from B-151).
 
-### What to build: the inbound path (folded in from B-151 in review round one)
-
-1. **Writers.** `sync` for the board post's credential (sync key, CI identity, machine key) and
-   `courier` for a courier key, in the attestation writer enum and the policy's `attestations`
-   entries.
-2. **The board post.** `attestations: [{type, ticket, ref?, value}]` validated per type and
-   stored in the post's transaction, superseding the previous run's of the same type and
-   subject; refused with the post. `stations` and `markers` are retired from the post; bars and
-   decisions move into `tickets[]` (R-BTN-89: a time is a selector's `wait`).
-3. **The holder's arrival.** An `advance`, end or suspension records its arrival (`reached`, no `next`, R-BTN-83) as the holder's
-   `std:arrival@1` (writer `runner`, signed by the request), the same type as the sync's fact
-   arrival; every preset admits `runner` for it on the claim's own leg (R-BTN-83, R-BTN-191).
-4. **Readers.** Fact arrivals and implied stations (R-BTN-39), outputs
-   (R-BTN-82), markers (R-BTN-46) and evidence (R-BTN-10) read from the newest accepted run's
-   attestations; a person leg settles from a `std:decision@1` by an admitted writer (R-BTN-116).
-5. **Couriers.** `POST /v1/courier/entries/{repository}/{id}` with `delivered` records a
-   `std:effect@1` by `courier`; confirmation stays the sync's later attestation of the effect.
-6. **The CLI's sync** emits the attestations from each station function's result.
-7. **The model:** one inbound path, and no judgement over two runs' attestations.
-
+1. **Core.** Every course behaves as one whose graph models outside work does today (`modelsOutsideWork`, `src/core/stations.ts`): its posted station moves nothing. Positions are written only by advances and ends, Baton's settlements and overrides, and fact arrivals (R-BTN-39); a new ticket is placed at `start` on its first snapshot, in the post's transaction.
+2. **Readiness stays.** The posted `ready`/`waiting`/`ci`/`exhausted` state of a queued leg, and what `stations.apply` takes from it, stay until B-356 removes them; only the station and the path are no longer taken.
+3. **Regression detection is retired**, in core, the runner and the heartbeat, as choice 3 lists. A station function's implied station is a hint on the ticket's view.
+4. **Confirmation** by evidence (R-BTN-10), and `baton.unconfirmed` for evidence never shown.
+5. **Migration.** At the release that ships this, each live ticket's course history starts from the newest of its `ticket_stations` row, the last arrival in its `claim_legs`, and an unconfirmed end's pair; no git read. The queued leg is kept, `next_source: baton` (R-BTN-83), until the station changes; every `regressed_since` is cleared. A ticket whose position is still wrong is the owner's to adopt (B-447).
+6. **The Quint model** is not extended here; B-271 decides its future.
 
 ### Tests
 
-- S-BTN-195 and S-BTN-187 as amended, both hosts.
-
-- S-BTN-18, S-BTN-34 and S-BTN-47 as amended, on both hosts.
-- A push that rewrites a held ticket's frontmatter changes nothing in Baton (position or counts)
-  and raises `position-disagrees`.
-- `adopt` by a granted runner's key is `forbidden`; during an active claim it releases and
-  fences the claim first.
+- S-BTN-18 as the verification section has it, S-BTN-34 and S-BTN-47, on both hosts. S-BTN-195 is B-448's and S-BTN-187 B-140's.
+- A push that rewrites a held ticket's frontmatter changes nothing in Baton (position or counts).
 
 ### Exit criteria
 
 - [ ] `npm test` green with the amended scenarios
 - [ ] `npm run typecheck` green
-- [ ] no snapshot path in `src/core/` writes a ticket's station, path or queued leg
-- [ ] a leg finished outside the runner is brought into Baton by one owner command
+- [ ] no snapshot path in `src/core/` writes a ticket's station or path, except a new ticket's placement at `start` and a fact arrival, both in the post's own transaction (R-BTN-39)
+
+### Invariants
+
+- Where a ticket is, is Baton's record alone (R-BTN-39).
+- A migrated ticket's queued leg is the one it had.
 
 _(2026-11-01: the spec restructure's part 1 (B-166, the PR `baton-spec-restructure-p1`): an arrival Baton does not apply is an `arrival-unapplied` history row on the ticket and raises nothing; `position-disagrees` and the implied-station comparison are retired (R-BTN-39, R-BTN-85), and the implied station is a hint on the ticket's view and adopt's default only.)_
 
@@ -141,3 +104,5 @@ _(2026-11-20: the spec simplification of 2026-11-19 (baton#299; `spec/BATON_SPEC
 _(2026-11-27: rules re-read: R-BTN-70, R-BTN-74, R-BTN-83, R-BTN-89. R-BTN-205 (B-351) moves the choice of the next leg to the course's selector: the clauses that built readiness, the holder's `next` and posted `not_before`, which it retires, are rewritten in place; a migrated queued leg is `next_source: baton`; B-356 removes the old code.)_
 
 _2026-12-01: in 0.1 at rank 78, and no longer waiting on B-140 (the owner, 2026-12-01, in a Claude Code session on bering: "Your recommendations for all 3", to the questions on [#470](https://github.com/immediately-run/baton/pull/470)); set by hand._
+
+_2026-12-01: split, as at least four tickets: adopt is B-447, the inbound path B-448. The split is the supervisor's, from an adversarial read against the code, at the owner's word: the owner, 2026-12-01 (in a Claude Code session on bering): "A,b,c: yes you may."_

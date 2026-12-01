@@ -26,13 +26,14 @@ repos: [baton]
 
 ### What to build
 
-1. Keep the verified ticket text in the runner's resume state for every claim whose course has a `reads_only` leg, without changing what an ordinary leg's context carries, so a reattached claim still hands it to the read-only leg.
-2. Merge supported agent and provider fields field by field across the four snapshot files, in OpenCode's precedence order, before applying the mandatory read-only policy.
+1. Keep the verified ticket text in the runner's own resume state (`PersistedClaim`, `src/runner/state.ts`; never a path under the claim's scratch, which a leg can write), and write a fresh file from it on reattach, for every claim whose course has a `reads_only` leg, without changing what an ordinary leg's context carries, so a reattached claim still hands it to the read-only leg.
+2. Merge the agent and provider entries across the four snapshot files: plain objects recursively, scalars and arrays replaced by the later file, in the order `src/runner/harness.ts` already reads them. The agent field list stays as it is and providers stay unfiltered. This is done before applying the mandatory read-only policy.
 
 ### Exit criteria
 
 - A test restarts the runner during an ordinary leg of a path-bearing versioned ticket, reattaches, and the following `reads_only` leg receives the verified text.
 - A test with layered agent and provider entries across `opencode.json` and `.opencode/opencode.jsonc` shows the launch keeps non-conflicting fields (the model and mode survive a description-only override).
+- S-BTN-320 and S-BTN-229 are extended, not new rows.
 - `npm test` and `npm run typecheck` green.
 
 ### Trust
@@ -47,3 +48,5 @@ No new input: the verified ticket text and the snapshot's configuration are alre
 ## Status
 
 _filed 2026-11-27._
+
+_2026-12-01: the merge depth and where the text is kept were open. The corrections are the supervisor's, from an adversarial read against the code, written at the owner's word: the owner, 2026-12-01 (in a Claude Code session on bering): "A,b,c: yes you may."_

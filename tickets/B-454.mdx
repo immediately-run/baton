@@ -1,0 +1,59 @@
+---
+title: "B-454 — A recovered placement is proved on the kind of session that failed, the checks are bounded, and the spec agrees"
+id: B-454
+project: baton
+status: available
+updated: 2026-12-01
+repos:
+  - baton
+tags:
+  - roadmap-item
+order: 50
+tier: judgement
+description: "What B-336 (#464) left in Baton: its probe starts a source session whatever failed, its checks have no timeout, a structured 503 is missed, and R-BTN-107 and S-BTN-212 contradict the host-placement end. The executor's own report is Fieldhouse's."
+topics:
+  - baton
+owns: {}
+prs: []
+depends_on: []
+---
+
+**Brief:** the owner, 2026-12-01 (in a Claude Code session on bering), asked "B-146, B-336 and B-244: may I file new tickets for what's left of each, so 0.1 isn't deadlocked?": "Yes". These are the blocking findings [#464](https://github.com/immediately-run/baton/pull/464)'s one review left open, read against `main` on 2026-12-01.
+
+**Spec:** [BATON_SPEC §8.3](../spec/BATON_SPEC/08-runners.md#sec-8-3) ([R-BTN-107](../spec/BATON_SPEC/08-runners.md#sec-8-3)), [BATON_SPEC §9.1](../spec/BATON_SPEC/09-claims.md#sec-9-1) ([R-BTN-4](../spec/BATON_SPEC/09-claims.md#sec-9-1)).
+
+**Depends on:** none.
+
+**Related:** [B-336](B-336.mdx), superseded by this ticket; B-365 builds on it. The E2B executor's own placement report is Fieldhouse's work, not this ticket's: no leg here may change that repository.
+
+### What is wrong (`src/runner/placement.ts`)
+
+1. The fallback probe always starts a `source` session. An executor that places sources and refuses legs is called recovered, and the next claim fails.
+2. `isPlacementFailure` reads an `Error`'s message, and `msg()` turns any other object into `[object Object]`: `{status: 503, message: "placement failed"}` is missed, and so is an `Error` with status 503 and "No available nodes for placement". A missed source failure ends `released:stale-board`, a missed leg failure spends a retry.
+3. `canClaim` awaits the health hook, the probe's start and its stop with no bound, and a stop does not interrupt it: a hook that never resolves left `Runner.work()` pending after `stop()`.
+4. R-BTN-107 ("A leg whose session cannot start ends `released:cannot-finish:transient`") and S-BTN-212 ("any other refusal `cannot-finish:transient`") contradict §9's end table for `host-placement`.
+
+### What to build
+
+1. The probe starts a session of the kind that failed, with no leg code, environment, channel or forge proof, and stops it. After both kinds failed, both must place.
+2. The message of a structured error is read at the executor's boundary (`message` where it is a string), and the missed phrase is a placement failure with a 5xx status. Nothing a leg or a source prints is read.
+3. Each await is bounded, and a drain, a stop or a signal ends the wait at once. A session that comes up late is stopped.
+4. R-BTN-107 and S-BTN-212 defer to the end table.
+
+### Exit criteria
+
+- [ ] S-BTN-335 gains: an executor that places sources and refuses legs stays paused until a leg session places; both error shapes pause and spend no retry; a hung hook and a hung start do not hold a stop, and a late session is stopped.
+- [ ] `npm run spec:index`; `npm test` and `npm run typecheck` green.
+
+### Trust
+
+The signal is the executor's, in the runner's own process. It only makes the runner claim less.
+
+### Invariants
+
+- A host failure spends no ticket's retry (R-BTN-122), and `stale-board` keeps meaning git took the ticket away (R-BTN-35).
+- A probe runs no repository code.
+
+## Status
+
+_filed 2026-12-01. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._

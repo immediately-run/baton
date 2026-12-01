@@ -27,13 +27,13 @@ repos: [baton]
 
 ### What to build
 
-1. In `docs/runbooks/compromised-runner.mdx`, either write only the `.policy` object back to a second file and `diff`/`set` that (as the drill does), or, if `inputs.board` no longer governs a machine key's post on `main`, remove the block and say why; make the drill run exactly what the page prints.
-2. Make `worker.mjs` exit non-zero on a status of 400 or more, and have the drill check the ack, end and final claim the way it already checks the initial claims; make the bar probe match `barred-tag` specifically.
-3. Point the graceful stop at the control the current dashboard has for R-BTN-119's release (or the CLI's `leg stop`), and keep force-reap named as the fencing fallback.
+1. In `docs/runbooks/compromised-runner.mdx`, remove the step-1 policy block and say why (B-125's status note of 2026-11-24 strikes it), and remove its half of the drill.
+2. Make `worker.mjs` exit non-zero on a status of 400 or more, and have the drill check the ack, end and final claim the way it already checks the initial claims; make the bar probe match `barred-tag` by `worker.mjs`'s status and error code.
+3. Point the graceful stop at the ticket page's Stop (`leg.stop`, `src/core/actions.ts`), and keep force-reap named as the fencing fallback.
 
 ### Exit criteria
 
-- `scripts/drill-compromise.sh` runs every command block of the runbook verbatim and exits non-zero when any worker call is refused (checked with a forced refusal).
+- `scripts/drill-compromise.sh` runs every local command block of the runbook, after a list of substitutions the script and the page both state (the CLI, key paths, repository, tag and ids), and not the blocks marked for a person or for GitHub, which run only with `--repo`; its local half, run with `--local-only`, exits non-zero when any worker call is refused (checked with a forced refusal).
 - `npm run check:wiki`, `npm test` and `npm run typecheck` green.
 
 ### Trust
@@ -42,9 +42,11 @@ The runbook is followed by a person during an incident and the drill uses throwa
 
 ### Invariants
 
-- Every command the runbook prints is one the drill executes as printed.
+- Every local command the runbook prints is one the drill executes, changed only by a stated substitution.
 - A refused call in the drill fails the drill.
 
 ## Status
 
 _filed 2026-11-27._
+
+_2026-12-01: "verbatim" could not be met: the blocks hold placeholders, real key paths, a released CLI and a person's acts. The Stop control exists. The released-package line is B-392's and `GITHUB_DISPATCH_TOKEN` is B-400's; this ticket touches neither. The corrections are the supervisor's, from an adversarial read against the code, written at the owner's word: the owner, 2026-12-01 (in a Claude Code session on bering): "A,b,c: yes you may."_

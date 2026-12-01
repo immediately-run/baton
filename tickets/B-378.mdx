@@ -26,13 +26,13 @@ repos: [baton]
 
 ### What to build
 
-1. Start the run active when the paragraph is a `**Spec:**` line (`specAt != null`); another spec's name, plain or in a code span, still ends it, so other specs' citations stay unlinked. Re-run the script over the live tickets and docs.
+1. Start the run active when the paragraph is a `**Spec:**` line (`specAt != null`); another spec's name, plain or in a code span, still ends it, so other specs' citations stay unlinked. A `.md` or `.mdx` document path in a code span followed by `§` also ends it (`tickets/R3-1235.mdx`'s `BATON_ROADMAP_PR_COURSE.mdx`). Re-run the script over the live tickets and docs: this ticket's PR may edit other tickets' files, for citations only, and on a conflict takes `main`'s file and runs the script again.
 2. Let an id directly after `/` that follows another id match, so both members of a pair are linked or reported. Re-run the script.
 
 ### Exit criteria
 
-- `scripts/link-spec-refs.test.mjs` covers a `**Spec:**` line with no spec name (B-101's line as it stands) and a slash-joined pair (R3-1272's), and a second run is a no-op.
-- `node scripts/link-spec-refs.mjs --check` reports nothing to link, and every citation it leaves plain is reported as unmapped.
+- `scripts/link-spec-refs.test.mjs` covers a `**Spec:**` line with no spec name (B-101's line as it stands) a slash-joined pair (R3-1272's) and R3-1235's document path, and a second run is a no-op.
+- `node scripts/link-spec-refs.mjs --check` reports nothing to link, and every full id or `§n` it leaves plain in an active BATON_SPEC run is reported as unmapped. Shorthand (`-20, -21`) is out of scope.
 - `npm run check:wiki`, `npm test` and `npm run typecheck` green.
 
 ### Trust
@@ -47,3 +47,5 @@ The script rewrites ticket and docs prose; it must change only citations into li
 ## Status
 
 _filed 2026-11-27._
+
+_2026-12-01: `implement.md` forbids editing other tickets' files, and `npm test` runs `--check`, so the rewrite is allowed here and bounded. The corrections are the supervisor's, from an adversarial read against the code, written at the owner's word: the owner, 2026-12-01 (in a Claude Code session on bering): "A,b,c: yes you may."_

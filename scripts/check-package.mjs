@@ -10,6 +10,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { assertOperatorSurface } from './check-operator-surface.mjs';
 
 const ROOT = resolve(import.meta.dirname, '..');
 const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
@@ -32,6 +33,8 @@ try {
   if (stray.length) fail(`the tarball carries files outside its allowlist: ${stray.join(', ')}`);
   const missing = REQUIRED.filter((f) => !files.includes(f));
   if (missing.length) fail(`the tarball misses ${missing.join(', ')}`);
+  const operatorSource = (path) => ({ version: pkg.version, source: readFileSync(join(ROOT, path), 'utf8'), label: path });
+  assertOperatorSurface(operatorSource('dist/baton.mjs'), operatorSource('cli/baton.mjs'));
 
   const app = join(dir, 'app');
   execFileSync('mkdir', [app]);

@@ -1,0 +1,48 @@
+---
+title: "B-457 — A ready ticket whose runners are all full says it waits for a slot, not that nobody can take it"
+id: B-457
+project: baton
+status: available
+updated: 2026-12-01
+repos:
+  - baton
+tags:
+  - roadmap-item
+order: 1162
+tier: routine
+description: "The board and the ticket list say 'nobody can take it — max-claims' for a ticket that only waits for a runner's free slot. Say it waits for a slot, and keep the other wording for a gate no runner passes."
+topics:
+  - baton
+owns: {}
+prs: []
+depends_on: []
+---
+
+**Brief:** the owner, 2026-12-01 (in a Claude Code session on bering), read B-318's page as "nobody can take the ticket because of criticality"; its rule was `max-claims`, every slot full. Asked whether to file a ticket for the wording: "yes".
+
+**Spec:** [BATON_SPEC §9.1](../spec/BATON_SPEC/09-claims.md#sec-9-1) ([R-BTN-4](../spec/BATON_SPEC/09-claims.md#sec-9-1)).
+
+**Depends on:** none.
+
+### What to build
+
+1. Where `failed_rule` is `max-claims`, `BoardScreen.tsx` and `tickets/parts.tsx` say "Waiting for a free slot", in the neutral tone.
+2. Every other rule keeps "Nobody can take it", with the rule in words a reader knows (the vocabulary's where it has one) and its code beside it.
+3. One helper holds the words, so the two screens cannot differ.
+
+### Exit criteria
+
+- [ ] A dashboard scenario covers `max-claims` and one other rule on both screens; [the UX rules](../docs/context/ux.mdx) are checked against.
+- [ ] `npm test` and `npm run typecheck` green.
+
+### Trust
+
+No new input: a rule code Baton already serves, shown as text.
+
+### Invariants
+
+- Text, never markup (§10.4).
+
+## Status
+
+_filed 2026-12-01. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._

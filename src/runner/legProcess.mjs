@@ -150,7 +150,11 @@ try {
   if (call === 'run' || call === 'close' || call === 'handoff') {
     // Extracted scripts have no node_modules. Bind only Baton's public leg API to this wrapper's
     // client, without changing how any other import resolves. `register` also works on Node 22.13.
-    const client = new URL('./legClient.mjs', import.meta.url).href;
+    // Built (scripts/build-leg-process.mjs), the wrapper is one file and carries the client's text;
+    // run from source, the client is the module beside it.
+    const client = typeof __LEG_CLIENT__ === 'string'
+      ? `data:text/javascript,${encodeURIComponent(__LEG_CLIENT__)}`
+      : new URL('./legClient.mjs', import.meta.url).href;
     const hook = `export function resolve(name, context, next) {
       if (name === '@immediately-run/baton/leg') return { url: ${JSON.stringify(client)}, shortCircuit: true };
       return next(name, context);
