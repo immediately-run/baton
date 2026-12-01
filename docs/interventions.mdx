@@ -2029,3 +2029,11 @@ Written at the owner's word, so that no detail is kept only in a session's conte
 - **Why it was needed:** asked: 1 resume FLDH-60's build, 2 does --dev cover one more owner repo resync baton after #544's deploy.
 - **Resolution:** The owner: "1,2: yes". The build is resumed where it stopped; the resync waits for #544 to merge and deploy.
 - **Autonomous handling:** none.
+
+## 2026-12-01 14:30 — FLDH-60's build continued by a new agent
+
+- **Host:** bering
+- **Tickets:** FLDH-60
+- **Why it was needed:** the stopped agent cannot be resumed (the tool refuses it); the owner had said yes to resuming.
+- **Resolution:** Its work was committed in the scratchpad clone as a29cf30 (unfinished, unreviewed; not pushed) and a new subagent continues from it under the same limits. Seven of 138 mutations had survived; they are its first task.
+- **Autonomous handling:** none.
