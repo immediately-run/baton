@@ -1724,3 +1724,18 @@ Written at the owner's word, so that no detail is kept only in a session's conte
 - **Why it was needed:** the owner's "Do 1-4", steps 1 and 3.
 - **Resolution:** ranks set by hand and B-412's item 6 added, by PR. Not merged yet. The `accept` answer is the supervisor's.
 - **Autonomous handling:** these tickets are it.
+
+## 2026-12-01 12:16 — the read of ten tickets and B-412; B-412 taken out of #535
+
+- **Host:** bering
+- **Tickets:** B-412, B-435, B-374, B-318, B-401, B-120, B-404, B-375 to B-378, B-438 (#535)
+- **Why it was needed:** the owner's "Do 1-4", step 2. Rated likely to stall: B-318 99%, B-374 and B-120 95%, B-412 85%
+  (with the supervisor's own new item 6), B-435 and B-376 75%, B-404 55%, B-401 and B-378 50%; B-375 35%, B-377 25%.
+  Checked in the code: a no-push `fix` on a red head ends `blocked` and holds the ticket, so B-412's red half starts
+  from behaviour that is gone; a posted decision carries one question and option ids, so item 6 needs B-437; B-318
+  and B-374 leave the design to the owner; B-404's `arrives` key is refused and the legs are already in
+  `standard-create-pr`; B-120's inbound path needs B-146. The rest of the findings were not checked.
+- **Resolution:** #535 keeps B-438's rank alone; B-412 stays at 1111 until the owner answers. The ten tickets are
+  unchanged, as the owner asked to see the corrections first. The runner's ten ranks ahead are therefore mostly
+  tickets that would stall.
+- **Autonomous handling:** an adversarial read before a ticket is offered.
