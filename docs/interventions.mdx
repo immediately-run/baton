@@ -2437,3 +2437,19 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** test SUCCESS on 72764706, docs only, contained in #559; claims baton:B-443:review baton:B-438:review baton:B-454:run-tests, no merge leg; three tickets waited on a sync.
 - **Resolution:** Merged by full head sha: MERGED 9199b8e9b161722ad46214038da1811519a622bb.
 - **Autonomous handling:** B-318: Baton's alarm starts a sync when work waits.
+
+## 2026-12-02 00:32 — #559 merged (records), for its sync
+
+- **Host:** bering
+- **Tickets:** #559, B-438
+- **Why it was needed:** test SUCCESS on 741bfc07, docs only; claims baton:B-462:implement baton:B-454:run-tests baton:B-463:implement, no merge leg; B-438's claim end waited on a sync.
+- **Resolution:** Merged by full head sha: 11d09be02f5d4db466eb7de12058e72126556205.
+- **Autonomous handling:** B-318 (#555, merged 00:22): Baton's alarm starts a sync when work waits; to be seen working.
+
+## 2026-12-02 00:32 — main merged into #529; hand merge deferred
+
+- **Host:** bering
+- **Tickets:** B-437, #529
+- **Why it was needed:** its merge leg at about 23:25 left the merge to the owner: #529 changes Baton's course control paths under .baton/courses/ (CI was pending then). Round 4 approved e1aa8b27 with no open findings and its check is SUCCESS. B-318 (#555) landed at 00:22 and conflicted in src/migrations/index.ts (0165 and 0166 added at the same place).
+- **Resolution:** Merged main, kept both lines in id order (the migrator tracks by id), bundles match their source, typecheck and the checks pass, 24 affected test files (500 tests) pass. Pushed de139b24 while B-437 was held and unclaimed. B-437 is retried after a sync reads the head, so that it is gated and reviewed again; the merge itself then follows by hand under the owner's 2026-11-30 approval. A known gap: the new 'owner' review verdict needs a newer runner CLI.
+- **Autonomous handling:** B-456 (a merge leg left to the owner reaches nobody); B-463 (a conflict at reviewed goes to fix).
