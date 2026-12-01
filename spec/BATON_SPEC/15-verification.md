@@ -318,6 +318,7 @@ S-BTN-130, S-BTN-131 and S-BTN-222; the handler case remains proposed.
 | **§2** | | |
 | G-BTN-56 | `src/core/` imports no `cloudflare:*` module (R-BTN-55) | S-BTN-31 |
 | G-BTN-77 | At R-BTN-87's envelope no request errs and every route is within its latency budget; the capacity warning is logged and raised at R-BTN-87's threshold | load test |
+| G-BTN-131 | Core takes no tenant id; the shell uses one object naming helper and replaces the inbound tenant header (R-BTN-135) | `test/unit/boundary-host.test.ts`, `test/unit/tenant.test.ts`, `test/integration/B-440.tenant-boundary.test.ts` (both hosts) |
 | G-BTN-142 | Caps refuse oversize items, never lease upkeep (R-BTN-149) | S-BTN-122 |
 | **§3** | | |
 | G-BTN-11 | A sync's CI token from a branch or another workflow is refused (R-BTN-156) | tests |
