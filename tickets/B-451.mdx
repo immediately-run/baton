@@ -1,0 +1,57 @@
+---
+title: "B-451 — [OP] The 33 undelivered tickets Baton holds at merged go back on the course"
+id: B-451
+project: baton
+status: available
+updated: 2026-12-01
+repos:
+  - baton
+tags:
+  - roadmap-item
+order: 80
+description: "On 2026-11-27, 33 tickets stood at merged with their work undelivered. An operator re-reads each against main and adopts it to the station its work reached, before B-374 makes merged a resting station."
+topics:
+  - baton
+owns: {}
+prs: []
+depends_on:
+  - B-447
+---
+
+**Brief:** the owner, 2026-12-01 (in a Claude Code session on bering): "Decisions 1, 2, 4, 5 and 6: I'll go with your recommendations"
+The recommendation on B-374 was: `merged` becomes a resting step, "but not until the 33 wrongly `merged` tickets are moved, or they would close undelivered".
+
+**Spec:** [the ticket-adopt proposal](../spec/proposals/ticket-adopt.md), [R-BTN-39](../spec/BATON_SPEC/01-what-baton-is.md#sec-1).
+
+**Depends on:** B-447 (`baton ticket adopt`).
+
+### The list
+
+As found on 2026-11-27 in [#469](https://github.com/immediately-run/baton/pull/469). Several have moved since: each is read again against `main` and against Baton's board before anything is done.
+
+- **Partial or one slice:** B-10, B-47, B-110, B-135, B-137, B-139, B-155, B-184, B-185, B-237, B-240, B-241, B-244, B-336, B-39, B-48, B-115, B-326, R3-1210, R3-1258, R3-1266
+- **Spec, ruling or filing PR only:** B-122, B-123, B-124, B-146, B-260, B-293, B-299, B-343, B-351, B-358
+- **Not built at all:** B-232
+- **Superseded:** R3-1254, by B-271 (a supersede close, the owner's)
+
+### What to do
+
+1. For each still at `merged`: the station its work reached (for most, `filed`), or a note that it was delivered since.
+2. The owner sees the list and says yes to it.
+3. An operator runs `baton ticket adopt` for each, with the owner's key.
+
+### Exit criteria
+
+- [ ] Each of the 33 is at the station its work reached, or listed here as delivered or superseded with its evidence.
+
+### Trust
+
+Each adopt is an owner's act, seen before it is done; no leg runs one.
+
+### Invariants
+
+- No ticket is adopted without a fresh reading of its work on `main`.
+
+## Status
+
+_filed 2026-12-01. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._
