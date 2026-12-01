@@ -27,7 +27,7 @@ depends_on: []
 
 ### What is wrong today
 
-- A `fix` on a red head that pushes nothing fails, and its claim ends `released:cannot-finish:transient` (B-231). The retry policy offers the ticket again. B-42 repeated this four times.
+- When B-42 did this four times, a `fix` on a red head that pushed nothing ended `released:cannot-finish:transient` and was offered again (B-231). Now the stub throws `error.blocked` (`src/defaults/stub-runtime.ts`), which is not retried: the first such `fix` holds the ticket and raises `baton:retries`. So the criteria below cannot be met as written (a second `fix` is never offered), and the abandoned run is in no record the sync reads.
 - The agent's hand-off is a PR comment. Nothing carries it to Needs you.
 - A red marker from a flaky test stays until something is pushed, and an agent that cannot reproduce it has nothing to push. B-364's `fix` failed this way on 2026-11-29: `npm test` passed on its PR and on the base, GitHub's CI was green, and the marker stayed red (PR #486).
 - B-231's check is off when the ticket's PRs may be in another repository, so B-136's `fix` reached `fixed` with nothing pushed and its review ran again on the same head.
@@ -60,3 +60,5 @@ The head comes from the forge and the runs from Baton's record. The agent's reas
 ## Status
 
 _filed 2026-11-29. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._
+
+_2026-12-01: (a `fix` on a green head is B-449) the description corrected, nothing else. Before this ticket is ranked it needs restating: the first no-push `fix` on a red head as a recorded outcome with no hold, the record the sync reads for it, and which head counts as the same one. The corrections are the supervisor's, from an adversarial read against the code, written at the owner's word: the owner, 2026-12-01 (in a Claude Code session on bering): "A,b,c: yes you may."_

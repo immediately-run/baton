@@ -31,15 +31,15 @@ depends_on: []
 ### What to build
 
 1. **The runner logs a refused advance**: the rule code and Baton's message, masked, on the line that says the claim suspended. Today the reason is dropped, for every refusal it settles as a suspension. _(B-131's cause, once this item, is item 2.)_
-2. **A leg with no runs left is not offered.** A ready leg whose runs reach its `max_runs` plus the owner's grants makes the selection want R-BTN-71 gives it, and is not a claim candidate meanwhile. A leg that would only lead to such a leg stays the course's question (B-419).
-3. **The net.** When a ticket's last two ended claims both suspended at the same station, and nothing the sync posts for the ticket moved between them (head, base, verdicts, answers, `next_leg`), Baton holds the ticket with a decision of its own, `baton:no-progress`, naming the station, the leg and both claims, with the answers `retry` (one more claim) and `park`. A suspension that waits on a check or a fact (R-BTN-72, R-BTN-205) is not one of them.
-4. Any change the sync posts for the ticket closes the decision and lifts the hold.
+2. **A leg with no runs left is not offered.** A ready leg whose runs reach its `max_runs` plus the owner's grants is not a claim candidate, and Baton raises `baton:no-progress` (item 3) for it at once, whose answers are `grant` (one run of that leg) and `park`. The selection want R-BTN-71 gives it is B-352's; this ticket makes none. A leg that would only lead to such a leg stays the course's question (B-419).
+3. **The net.** When a ticket's last two ended claims both suspended at the same station, and nothing Baton itself holds for the ticket changed between the two suspensions (its station, path, queued leg, wait, open decisions and answers, bars and grants), Baton holds the ticket with a decision of its own, `baton:no-progress`, naming the station, the leg and both claims, with the answers `retry` (one more claim) and `park`. A suspension that waits on a check or a fact (R-BTN-72, R-BTN-205) is not one of them.
+4. Any change to what item 3 compares closes the decision and lifts the hold.
 
 ### Exit criteria
 
 - [ ] A scenario: a ticket whose queued leg has used its `max_runs` is offered to nobody; a grant makes it claimable once.
-- [ ] A scenario: two suspensions at one station with nothing changed hold the ticket and ask; a push between them does not; a wait on a check does not.
-- [ ] A scenario: a push, and separately `retry`, end the hold; `retry` allows one claim, and a third unchanged suspension asks again.
+- [ ] A scenario: two suspensions at one station with nothing changed hold the ticket and ask; a changed wait or an answer between them does not; a wait on a check does not.
+- [ ] A scenario: a change to what item 3 compares, and separately `retry`, end the hold; `retry` allows one claim, and a third unchanged suspension asks again.
 - [ ] A test: a claim whose first advance is refused logs the rule code.
 - [ ] The rule and its scenario are in the spec with `npm run spec:index`; `npm test` and `npm run typecheck` green.
 
@@ -57,3 +57,5 @@ Counted from Baton's own record of claims and from accepted posts, never from a 
 _filed 2026-11-30. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._
 
 _2026-12-01: `order` 1118 to 4, at the owner's word (in a Claude Code session on bering): "Yes" to moving it up beside B-437. B-131's cause was found the same day (item 1)._
+
+_2026-12-01: items 2 to 4 narrowed to what Baton holds: a posted station carries no PR head, base or verdict (`src/core/board.ts`), so a push to the PR is not seen and does not by itself end the hold, and there is no selection want until B-352. Baton's own decision carries no options today (`src/core/blocks.ts`), so this ticket adds those it names. Item 1 stands alone and may ship first. The corrections are the supervisor's, from an adversarial read against the code, written at the owner's word: the owner, 2026-12-01 (in a Claude Code session on bering): "A,b,c: yes you may."_

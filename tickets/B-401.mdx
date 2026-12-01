@@ -25,16 +25,16 @@ repos: [baton]
 
 A spec PR, building nothing. Each rule is marked `specified` with its build ticket.
 
-1. **First, the check the owner asked for.** The walk once relied on the proxy's record of the branch heads it relayed. Say whether Baton's own record can replace it: the branches and shas its claims report (R-BTN-8, R-BTN-139), and what a merge commit's ancestry, a squash message's `(#N)` and the forge's commit-to-PR lookup add. If it cannot, say what is missing and stop there: the owner decides.
+1. **First, the check the owner asked for.** The walk once relied on the proxy's record of the branch heads it relayed. Say whether Baton's own record can replace it: the branches and shas its claims report (R-BTN-8, R-BTN-139), and what a merge commit's ancestry, a squash message's `(#N)` and the forge's commit-to-PR lookup add. If it cannot, say what is missing and stop there: the PR states the gap, items 2 to 6 are not written, and the owner decides.
 2. **The reader.** Where it runs, with what read credential (R-BTN-192 has it as a mode of the merge runner; say whether it can run without B-140), its stored cursor per registered repository, and its `service:` key.
-3. **Verification.** Before it attests `std:arrival@1` (`pr-merged`) it confirms with the forge that the PR merged, that its merge commit is this commit, that the base is the default branch, and that the head is a branch a claim pushed. Anything else attests nothing. On plain git only ancestry applies.
+3. **Verification.** Before it attests `std:arrival@1` (`pr-merged`) it confirms with the forge that the PR merged, that its merge commit is this commit, that the base is the default branch, and that the head is a branch a claim pushed. Say what becomes of a PR a person opened by hand, which R-BTN-203 counts today (a PR in `prs:` or matching the pattern), and keep its rule for a ticket in several repositories (`mappedMerges`: each repository has a merged PR and none is open). A partial PR is B-443's. Anything else attests nothing. On plain git only ancestry applies.
 4. **No backstop.** The walk resumes from its cursor; a history rewrite of the default branch raises a condition and attests nothing until an owner resets it.
 5. **The sync's forge half** (R-BTN-74, R-BTN-139, R-BTN-94's forge dispatches, R-BTN-73's notifications) retires with B-405, only after the walk has run for a while on a live repository. Say what "works" means.
-6. **Outside moves** stay modelled by the course (B-404): the `merged-by-hand` fact leg, or evidence for the reconcile leg.
+6. **Outside moves** stay modelled by the course (B-404): the `merged-by-hand` fact leg, or evidence for the reconcile leg. Say who posts that evidence once item 5 and B-405 retire the sync's `std:evidence@1`, since the reader attests `pr-merged` alone.
 
 ### Exit criteria
 
-- BATON_SPEC states items 1 to 6 in their owning rules or on the proposal page, with `npm run spec:index` run, and the history entry quotes the rulings above.
+- Either item 1 finds a gap, and the PR states it and ends there; or BATON_SPEC states items 1 to 6 in their owning rules or on the proposal page, with `npm run spec:index` run, and the history entry quotes the rulings above.
 - `npm run check:spec`, `npm run check:wiki` and `node scripts/link-spec-refs.mjs --check` green.
 
 ### Trust
@@ -49,3 +49,5 @@ A spec change. The forge's answer, read with the reader's credential, is the fac
 ## Status
 
 _filed 2026-11-28 in #470, numbered by Baton's coordinator. Rewritten 2026-12-01._
+
+_2026-12-01: the "stop" answer of item 1 had no criterion it could meet, item 3 left out the hand-opened and several-PR cases the built rule covers, and nobody posted item 6's evidence. The corrections are the supervisor's, from an adversarial read against the code, written at the owner's word: the owner, 2026-12-01 (in a Claude Code session on bering): "A,b,c: yes you may."_
