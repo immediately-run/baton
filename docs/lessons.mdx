@@ -668,3 +668,11 @@ large `gh pr view --json reviews,comments` answer. That the size is the cause is
 
 **An agent's exit code says nothing about the merge; read the PR.** What changed: nothing yet, and no
 ticket is filed. *Status: still true.*
+
+## 2026-12-01 — `needs:` is read by the ticket source and refused by the wiki check
+
+Evidence: #526's first push (`check:wiki`: "ticket has an unknown key needs"); `src/defaults/tickets-markdown.ts`
+reads `needs:`, and `implement.md` tells legs to ask for it.
+
+**In this repository no ticket can declare an outside prerequisite, so one that waits for a person is
+offered anyway.** What changed: nothing yet, and no ticket is filed. *Status: still true.*
