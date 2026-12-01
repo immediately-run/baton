@@ -12,15 +12,15 @@ description: "Owner, 2026-10-18: build Baton single-tenant now so that one deplo
 topics:
   - baton
 owns: {}
-prs:
-  - https://github.com/immediately-run/baton/pull/350
-depends_on: []
+prs: []
+depends_on:
+  - B-440
 ---
 
 **Spec:** [BATON_SPEC §2.2](../spec/BATON_SPEC/02-deployments.md#sec-2-2) [R-BTN-135](../spec/BATON_SPEC/02-deployments.md#sec-2-2), [R-BTN-136](../spec/BATON_SPEC/02-deployments.md#sec-2-2) and [R-BTN-137](../spec/BATON_SPEC/02-deployments.md#sec-2-2), [§3.1](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-1) [R-BTN-138](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-1), [§2.3](../spec/BATON_SPEC/02-deployments.md#sec-2-3) (rate
 limits), [§6.6](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6) rule 13, and the rules they amend; history, "Migrations the implementation still
 carries" (forge ids for older rows); [§15](../spec/BATON_SPEC/15-verification.md#sec-15) [S-BTN-111](../spec/BATON_SPEC/15-verification.md#scenarios) to [S-BTN-114](../spec/BATON_SPEC/15-verification.md#scenarios), [G-BTN-130](../spec/BATON_SPEC/15-verification.md#gates) to [G-BTN-134](../spec/BATON_SPEC/15-verification.md#gates).
-**Depends on:** nothing. *(Amended 2026-10-18, the tenancy review gate's round 2: a stream's object name
+**Depends on:** B-440 (the shell slice, items 1 and 2). *(Amended 2026-10-18, the tenancy review gate's round 2: a stream's object name
 and the `forge-check` notice's signed `origin` and `forge_repo_id` are B-9's and B-5's to build,
 through this item's naming helper; both tickets say so.)*
 
@@ -38,11 +38,11 @@ today and an interface change or a broken promise later.
 
 ### What to build
 
-1. **Served only at its origin** (R-BTN-135). The Worker answers `404` to a URL host that is
+1. _(moved to B-440)_ **Served only at its origin** (R-BTN-135). The Worker answers `404` to a URL host that is
    not `BATON_ORIGIN`'s authority (lowercased, default port elided), before any object.
    `wrangler.toml` sets `workers_dev = false` and `preview_urls = false`, for both
    environments.
-2. **Object names and the handshake** (R-BTN-135).
+2. _(moved to B-440)_ **Object names and the handshake** (R-BTN-135).
    - One helper in `src/shell/` names every object: the tenant's `idFromName('baton')`, any
      other `idFromName('baton/<kind>/<key>')`.
    - The shell strips an inbound `x-baton-tenant`, then sets it.
@@ -164,10 +164,10 @@ today and an interface change or a broken promise later.
 ### Exit criteria
 
 - `npm test` and `npm run typecheck` green, with S-BTN-111 to S-BTN-114 and G-BTN-130 to
-  G-BTN-134 passing.
+  G-BTN-134 passing (G-BTN-131 is B-440's).
 - One real GitHub Actions OIDC token, from a workflow in a scratch repository, verified by id
   against a local Baton.
-- `wrangler.toml` serves no `workers.dev` or preview URL.
+- _(B-440's)_ `wrangler.toml` serves no `workers.dev` or preview URL.
 
 ## Status
 
@@ -178,3 +178,5 @@ _(2026-10-20: extended for the adversarial review's fixes — `bmcp_` keys count
 _(2026-11-20: the spec simplification of 2026-11-19 (baton#299; `spec/BATON_SPEC_HISTORY.md`, that date) moved the unbuilt parts of the design this ticket builds out of the section files, with their rule ids, to proposal pages: the router in front of single-tenant Batons, its handshake and object names are [the multi-tenancy proposal](../spec/proposals/multi-tenancy.md). S-BTN-111, S-BTN-114, G-BTN-130, G-BTN-134 and G-BTN-131 are no longer rows of the verification section: they are in [the proposals' scenarios](../spec/proposals/scenarios.md), under "Multi-tenant deployment and admission limits". Each rule keeps its id and a line in its section, which links the page. The pull request that builds this ticket moves the rules it builds back into the section files, and the scenarios and gates it makes pass back into [the verification section](../spec/BATON_SPEC/15-verification.md#sec-15), in the same change. The plan above is unchanged.)_
 
 _(2026-11-20: rules re-read: R-BTN-135)_
+
+_(2026-12-01: items 1 and 2 were split out as B-440, at the owner's word (in a Claude Code session on bering), "yes to all", to "split the shell slice from the rest". What is left is items 3 to 8 and their exit criteria, the real OIDC token included. #350 carried the shell slice and is replaced by B-440's pull request.)_

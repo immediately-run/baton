@@ -66,7 +66,7 @@ const STARTS_FROM = new Set(['request']);
 const STATION_KEYS = new Set(['label', 'renamed_from', 'entry']);
 const ENTRY_KEYS = new Set(['output', 'schema']);
 const LEG_KEYS = new Set(['from', 'to', 'label', 'max_runs', 'max_duration', 'max_queue', 'version', 'inputs', 'outputs', 'replay_safe', 'renamed_from',
-  'no_chain_from', 'isolation', 'requires', 'kind', 'asks', 'answer_source', 'expires', 'conditions', 'autonomous', 'spawns', 'reads_only', 'arrives', 'reconciles', 'passes']);
+  'no_chain_from', 'isolation', 'requires', 'kind', 'asks', 'answer_source', 'expires', 'conditions', 'autonomous', 'spawns', 'reads_only', 'trusted', 'arrives', 'reconciles', 'passes']);
 export const FACT_KINDS = ['pr-opened', 'pr-verdict', 'pr-pushed', 'pr-merged'] as const;
 export type Verdict = 'approve' | 'changes';
 export interface FactArrival {
@@ -469,6 +469,9 @@ export function validateCourse(json: unknown): CourseViolation[] {
     // person leg is the same broken promise, refused as such.
     if ('reads_only' in l && (typeof l.reads_only !== 'boolean' || l.kind === 'person' || 'arrives' in l)) {
       add('shape', `${at}.reads_only`, 'reads_only is a boolean on a runner leg (R-BTN-183)');
+    }
+    if ('trusted' in l && (typeof l.trusted !== 'boolean' || l.kind === 'person' || 'arrives' in l)) {
+      add('shape', `${at}.trusted`, 'trusted is a boolean on a runner leg (R-BTN-107)');
     }
     if ('autonomous' in l && typeof l.autonomous !== 'boolean') add('bound', `${at}.autonomous`, 'autonomous is true or false (R-BTN-195)');
     // B-433 (R-BTN-131): a leg's blind passes, made in parallel inside its one run and session,

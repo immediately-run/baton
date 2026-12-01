@@ -88,7 +88,7 @@ process for development and CI. Nothing crosses a tenant.
 
 ### 2.2 Tenants
 
-- **R-BTN-135 (a tenant is a Baton, named by its origin).** `status: partly B-45`
+- **R-BTN-135 (a tenant is a Baton, named by its origin).** `status: partly B-440 B-45`
   - **What it is.** Everything one Baton holds and its administrators. It is Baton's own
     partition, not the platform's tenant.
   - **Its origin.** `https://<host>[:<port>]`, no path; a local host's is
