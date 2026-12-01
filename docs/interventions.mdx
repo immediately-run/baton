@@ -2189,3 +2189,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** the owner, 17:48: "Approved" to removing the passes block; B-438's first review failed the same way at 17:38.
 - **Resolution:** Opened https://github.com/immediately-run/baton/pull/553; merge when green and no merge leg runs, then retry the three. Claims already running hold the old course snapshot, so their first review may still fail once.
 - **Autonomous handling:** none: a change of course.
+
+## 2026-12-01 17:56 — #503 and #529 closed and reopened for a fresh check
+
+- **Host:** bering
+- **Tickets:** B-269, B-437
+- **Why it was needed:** their merge legs (17:22, 17:24) declined because CI was red on a merge with main from before #547; a rerun tests that same merge commit, and a push would cost B-269 its approval (8 of 8 reviews spent).
+- **Resolution:** Closed and reopened each within seconds, with no sync, no merge leg and no claim on either; heads unchanged. CI runs on the current main.
+- **Autonomous handling:** a hold caused by a red default branch lifts, and the check is run again, when the branch recovers.
