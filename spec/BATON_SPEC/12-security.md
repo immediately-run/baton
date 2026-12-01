@@ -640,7 +640,9 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     and its merge, a foreign-commit reset, a branch deletion, and a done ticket's archive change.
     The CLI performs the same checks before pushing and uses the same ref updates, including the
     base-pinned compare-and-swap in R-BTN-183. A remote refusal fails the leg with the remote's
-    message; the CLI neither retries with a different push shape nor falls back to another remote.
+    message, except that a refused [archive push](../proposals/security.md#9-protected-paths-r-btn-184-proposed)
+    is retried (R-BTN-184). The CLI neither retries with a different push shape nor falls back to
+    another remote.
 - **R-BTN-183 (review input and what the merge runner merges).** `status: partly B-140 B-189` A domain that runs the
   branch's code is one of its writers. Baton records what the deployment declares; the
   deployment makes it true. The writer attestations and what the merge runner requires at a
