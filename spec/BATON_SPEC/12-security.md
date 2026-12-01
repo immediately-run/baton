@@ -411,6 +411,7 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     | `merge.trusted` — merge legs are trusted legs, and no course commits to the default branch | `false` | `true` | | Baton, the forge | R-BTN-182 |
     | `merge.reviews` — `{count}`: the `std:review@1` a merge needs at its exact head, each from its own run of a `reads_only` review leg | `{count: 0}` | `{count: 2}` | | trusted runners | R-BTN-183 |
     | `merge.checks` — `optional` or `required` | `optional` | `required` | | trusted runners, the forge | R-BTN-183 |
+    | `merge.method` (proposed, B-267) — `merge` or `squash`; when absent, including in a stored policy predating the knob, the trusted CLI uses R-BTN-183's default | no value | no value | | trusted runners | R-BTN-183 |
     | `tickets.created` — how a ticket a runner's action creates, and a withdrawal, reach git: `filed` or `proposed` | `filed` | `proposed` | | Baton, trusted runners | R-BTN-161, R-BTN-165, R-BTN-171, R-BTN-180 |
     | `outbox.source` — `{deliverers}`: whether runners deliver the source kinds, `[runner]` or `[]` | `{deliverers: [runner]}` | `{deliverers: []}` | | Baton | R-BTN-171 |
     | `repos.unlisted` — whether a home that lists no `code_repos` reaches its tickets' `repos:` entries by name: `by-name` or `none`; a stored version naming none reads as `by-name` | `by-name` | `none` | | Baton, the sync | R-BTN-140 |
@@ -420,8 +421,8 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
 
     Owner settings outside the policy stay R-BTN-66 settings, whose loosening `approvers.policy`
     governs (R-BTN-186).
-  - **Applying a preset** writes every knob the preset has a value for, which `floors` and
-    `human_identity` never are, so an apply neither sets nor clears a floor. In `attestations` it
+  - **Applying a preset** writes every knob the preset has a value for, so an apply neither sets
+    nor clears a floor. In `attestations` it
     keeps every `service:<fingerprint>` entry the document already names for a type the preset
     admits a `service:` key for (`std:arrival@1`, `std:checks@1`). The stored document never
     names a preset, and no rule reads one.
@@ -639,11 +640,19 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     and its merge, a foreign-commit reset, a branch deletion, and a done ticket's archive change.
     The CLI performs the same checks before pushing and uses the same ref updates, including the
     base-pinned compare-and-swap in R-BTN-183. A remote refusal fails the leg with the remote's
-    message; the CLI neither retries with a different push shape nor falls back to another remote.
+    message, except that a refused [archive push](../proposals/security.md#9-protected-paths-r-btn-184-proposed)
+    is retried (R-BTN-184). The CLI neither retries with a different push shape nor falls back to
+    another remote.
 - **R-BTN-183 (review input and what the merge runner merges).** `status: partly B-140 B-189` A domain that runs the
   branch's code is one of its writers. Baton records what the deployment declares; the
   deployment makes it true. The writer attestations and what the merge runner requires at a
   PR's exact head are [proposed](../proposals/security.md) (B-140).
+  - **Merge method (B-267, proposed).** The trusted runner's CLI uses `merge.method` from the
+    policy (R-BTN-188) when set. Otherwise it uses its built-in default, `merge`. It does not
+    infer a method from forge settings, contributing guides, the course, a ticket or a leg.
+    This does not change the cooperative merge leg. The method changes the commit's parents
+    only; it is not a condition of any guarantee (R-BTN-189). See
+    [what the merge runner merges](../proposals/security.md#8-what-the-merge-runner-merges-r-btn-183-proposed).
   - **Read-only agents (B-141).** A deployment can mark a runner leg `reads_only: true`.
     The runner passes that declaration to the stub and as a hint to the executor (R-BTN-107).
     A deployment installs compatible stubs when opting in. The runner rejects older stubs
