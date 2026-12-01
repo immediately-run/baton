@@ -1,7 +1,7 @@
 // R-BTN-135: the origin and handshake parts of S-BTN-111 and G-BTN-131 on both hosts.
 import { expect, inject, it, vi } from 'vitest';
 import { config, restartForTenantAlarm, tickHost, withTenantReceiver } from '#host';
-import { call, claimItem, cutover, ORIGIN, payload, rawCall, register, rows, setClock, syncCall, syncToken } from '../helpers';
+import { call, claimItem, clearRepositoryDispatch, cutover, ORIGIN, payload, rawCall, register, rows, setClock, syncCall, syncToken } from '../helpers';
 import { seedPreHandshakeStore } from '../lib/tenant-upgrade';
 import { RECOMMENDED_CLIENT, servedClientVersions, VERSIONS_HEADER } from '../../src/core/http';
 import { clientVersionsValue } from '../../src/shared/versions.mjs';
@@ -30,6 +30,8 @@ it('reaps on the first post-upgrade alarm, before traffic binds the store (S-BTN
   const board = inject('board');
   const pending = Date.now() + 120_000;
   await setClock(pending - 900_000);
+  // Isolate the persisted claim deadline from an earlier sync backstop alarm (S-BTN-56).
+  await clearRepositoryDispatch('docs');
   await syncCall('/v1/sync/board', payload(board.shas.A, null, board.states.A));
   await cutover();
   const runner = await register();

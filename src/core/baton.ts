@@ -265,7 +265,8 @@ export class BatonCore {
     // A trailing webhook dispatch owed from before a restart keeps its time (round 1, 1-A-4);
     // so do a trailing unblocked dispatch and the next reading to lapse (R-BTN-76, R-BTN-77).
     await this.armBy(this.webhooks.nextTrailing());
-    await this.armBy(this.webhooks.nextDue());
+    const syncDue = this.webhooks.nextDue();
+    if (syncDue !== null) await this.armBy(Math.max(syncDue, this.now()));
     await this.armBy(this.blocks.nextDue());
     await this.armBy(this.resources.nextLapse());
     // R-BTN-90 (B-234): a claim deadline armed before a restart still wakes the alarm.
@@ -342,12 +343,8 @@ export class BatonCore {
     return { ...this.syncWants.needsYou(now, repository), forge_secret_missing: missing };
   }
 
-  /** Dispatch these repositories' syncs after the response; a failure waits for the webhook
-   *  path's own backstop or the schedule (R-BTN-73: never retried more than once). B-89: a
-   *  dispatch from this path — a merge, the alarm after one, another repository's delivery — is
-   *  sent whatever the repository's mode (`own`). A failure is not silently dropped: the stamp
-   *  `receive`/`dueSync` wrote stands, and the alarm's `nextDue()` sends it again at
-   *  `last_dispatch_at + SYNC_STALE_MS` (§7.1, round 4 finding 3). */
+  /** R-BTN-94: send webhook and alarm hints after commit, in every repository mode (`own`).
+   *  A failed dispatch keeps its stamp and does not reset the window. */
   syncNow(repositories: string[]) {
     if (repositories.length) this.ports.dispatch.defer(Promise.all(repositories.map((repository) => this.dispatcher({ repository, kind: 'sync', own: true }).catch(() => false))));
   }
@@ -410,13 +407,9 @@ export class BatonCore {
     const sampleDue = this.soakSampledAt + ALARM_EVERY_MS;
     // An early wakeup does not sample. Preserve the deadline so delivery jitter has its full allowance.
     await this.ports.scheduler.set(sampleDue > now ? sampleDue : now + ALARM_EVERY_MS);
-    // B-89: the webhook path's own backstop, beside R-BTN-73's trailing dispatches — the App's
-    // delivery reached Baton, and a merge's sync never went. Armed at the instant the earliest
-    // stamp goes stale, so a tick that lands late does not make the send up to a minute later.
-    const stale = this.store.transaction(() => this.webhooks.dueSync());
-    this.syncNow(stale);
-    this.syncNow(this.store.transaction(() => this.webhooks.dueTrailing())
-      .filter((repository) => this.syncWants.wanted(repository, 'sync').wanted));
+    // R-BTN-94: the sync backstop, independent of forge deliveries and scheduled workflows.
+    const { dispatches, next } = this.store.transaction(() => this.webhooks.dueSync(sampleDue > now ? sampleDue : now + ALARM_EVERY_MS));
+    this.syncNow(this.store.transaction(() => this.webhooks.dueTrailing()));
     // B-229 (R-BTN-9): the reaper's share commits on its own, before the rest of the tick — a
     // later step that throws rolls back only itself, never the reaps (found live: twelve claims
     // held for days past their leases). A reap that could not be written is reported after
@@ -430,15 +423,16 @@ export class BatonCore {
       this.serviceStamp = reaper.stamp;
       unreaped = reaper.unreaped;
     } catch (e) {
+      this.syncNow(dispatches);
       this.pendingDispatch.clear();
       throw new Error(`the alarm's reaper failed: ${e instanceof Error ? e.message : String(e)}`, { cause: e });
     }
     this.flushDispatch();
+    this.syncNow(dispatches);
     // Arm the next webhook checks after reaping. In the idle case there is no work to arm.
     const nextTrailing = this.webhooks.nextTrailing();
-    const nextBackstop = this.webhooks.nextDue();
     if (nextTrailing !== null) await this.armBy(nextTrailing);
-    if (nextBackstop !== null) await this.armBy(nextBackstop);
+    await this.armBy(next);
     this.flushPollUsage();
     let lapse: number | null = null;
     let live: LiveClaimRunner[] = [];
