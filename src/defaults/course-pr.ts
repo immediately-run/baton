@@ -255,8 +255,8 @@ export function siblingCiOf(facts: PrFact[]): 'green' | 'red' | 'running' {
 const verdictsOf = (f: PrFact) => [...f.reviews].filter((r) => verdictOf(r) != null).sort((a, b) => a.submittedAt - b.submittedAt);
 
 /** A completed standard review's close posts a validated verdict before returning a comment
- *  URL (pr-close.ts). When the ticket drops that repository, the completion still supplies
- *  a round, but no approval or finding. In-scope verdicts still need forge trust. */
+ *  URL (pr-close.ts). A retired verdict still spends a round, but its retirement does not
+ *  make an even older verdict current again. In-scope verdicts still need forge trust. */
 function recordedReviews(record: RecordedLeg[], ticket: SourceTicket, home: string | null | undefined, verdicts: Map<string, PrFact['reviews'][number]>, active: ReadonlySet<string | undefined>) {
   const seen = new Set<string>();
   const current: PrFact['reviews'] = [];
@@ -264,7 +264,9 @@ function recordedReviews(record: RecordedLeg[], ticket: SourceTicket, home: stri
   for (const r of record) {
     if (r.ticket !== ticket.id || r.leg !== 'review' || seen.has(r.evidence)) continue;
     const verdict = verdicts.get(r.evidence);
-    if (verdict && active.has(r.evidence)) current.push(verdict);
+    // The record is newest first. Only the reviews after the last retired round can
+    // describe the active change; in particular, an earlier approval cannot revive.
+    if (verdict && active.has(r.evidence) && historical === 0) current.push(verdict);
     else {
       if (!verdict) {
         const [page, fragment, extra] = r.evidence.split('#');
@@ -594,9 +596,9 @@ function placeOf(fact: PrFact, graph: PrGraph, bounds: PrBounds = boundsOf(graph
   const path = position ? [...position.path] : walked;
   const last = position?.station ?? path.at(-1)!.reached;
   const verdict = bounds.gate ? input.reviews.current.at(-1) : verdictsOf(fact).at(-1);
-  // A recorded position can still be reviewed while a replacement has no current
-  // verdict. Check its gate before using a grant or asking for one there.
-  const replacementPending = bounds.gate && last === 'reviewed' && !verdict && input.reviews.historical > 0 && input.gate !== 'green';
+  // A recorded position can still be reviewed while the replacement has no verdict.
+  // Route it like fixed without rewriting Baton's recorded station or path.
+  const replacementAtReviewed = bounds.gate && last === 'reviewed' && !verdict && input.reviews.historical > 0;
   // Under the gate (B-110) the owner's answer is read once the recorded rounds are spent,
   // from Baton's record of the decision they posted — never
   // a line in git or on the forge, which any pusher can write (the owner, 2026-11-03); its id
@@ -605,7 +607,9 @@ function placeOf(fact: PrFact, graph: PrGraph, bounds: PrBounds = boundsOf(graph
   // `reviewed`, as before.
   const spent = rounds >= bounds.rounds;
   const answer = bounds.gate ? input.answers.get(`review-rounds-${rounds}`) : undefined;
-  const adjudication: 'merge' | 'owner' | 'round' | null = !bounds.adjudicates || replacementPending || (last !== 'reviewed' && last !== 'adjudicated' && !(bounds.gate && last === 'fixed' && input.gate === 'green')) ? null
+  const fixed = last === 'fixed' || replacementAtReviewed;
+  const canAdjudicate = last === 'adjudicated' || (fixed ? bounds.gate && input.gate === 'green' : last === 'reviewed');
+  const adjudication: 'merge' | 'owner' | 'round' | null = !bounds.adjudicates || !canAdjudicate ? null
     : bounds.gate ? (spent && (answer === 'merge' || answer === 'owner' || answer === 'round') ? answer : null)
       : adjudicationOf(fact);
   const question = () => ({ ...at(last, path, [{ leg: 'adjudicate', state: 'waiting', waiting_on: 'owner' }]), decisions: [roundsDecision(rounds, input.url ?? fact.url ?? null)] });
@@ -644,7 +648,7 @@ function placeOf(fact: PrFact, graph: PrGraph, bounds: PrBounds = boundsOf(graph
   if (adjudication) return at('adjudicated', path, [{ leg: 'merge', state: adjudication === 'merge' ? 'ready' : 'waiting', waiting_on: adjudication === 'merge' ? null : 'owner' }]);
   // `review` waits on ci while the head's checks run, and is ready once they finish.
   const wait = checksDone(fact) ? null : 'ci';
-  if (last === bounds.legs.opened || last === bounds.legs.backTo || replacementPending) {
+  if (last === bounds.legs.opened || last === bounds.legs.backTo || replacementAtReviewed) {
     if (bounds.gate) {
       // The gate before every review round (B-110): open — no counted marker tested this head —
       // is `run-tests` ready; green queues `review`, ci-waited as today; red queues the back leg,
@@ -658,7 +662,7 @@ function placeOf(fact: PrFact, graph: PrGraph, bounds: PrBounds = boundsOf(graph
       if (input.gate === 'open') return at(last, path, [{ leg: 'run-tests', state: 'ready', waiting_on: null }]);
       if (input.gate === 'red') return at(last, path, [{ leg: bounds.back, state: 'ready', waiting_on: null }]);
       if (input.gate === 'ci') return at(last, path, [{ leg: 'review', state: 'waiting', waiting_on: 'ci' }]);
-      if (last === 'fixed' && spent && bounds.adjudicates) return question();
+      if (fixed && spent && bounds.adjudicates) return question();
     }
     return at(last, path, [{ leg: 'review', state: wait ? 'waiting' : 'ready', waiting_on: wait }]);
   }

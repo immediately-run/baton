@@ -535,6 +535,33 @@ describe('create-pr: three rounds, then the owner', () => {
     }
   });
 
+  it.each([true, false])('S-BTN-43: a replaced refusal does not revive an older approval (old verdict readable: %s)', (readable) => {
+    const graph = { ...CREATE_PR_COURSE, legs: { ...CREATE_PR_COURSE.legs, review: { ...CREATE_PR_COURSE.legs.review, max_runs: 2 } } };
+    const approve = { ...v(T0, 'approve'), url: 'https://github.com/o/retained/pull/1#issuecomment-1' };
+    const changes = { ...v(T0 + 1000, 'changes'), url: 'https://github.com/o/old/pull/2#issuecomment-2' };
+    const retained = pr({ number: 1, repository: 'o/retained', checks: ['success'], reviews: [approve] });
+    const refused = pr({ number: 2, repository: 'o/old', state: 'closed', reviews: [changes] });
+    const replacement = pr({ number: 3, repository: 'o/new', pushedAt: T0 + 1000 });
+    const legs = [changes, approve].map((r) => ({ ...reviewRun(r), evidence: r.url, reached: 'reviewed', finished_at: r.submittedAt + 500 }));
+    const outside: BatonRecord['outside'] = { sha: null, observed_at: T0 + 3000, head_accepted_at: null, runner_pushers: null,
+      claim_prs: {}, claim_shas: {}, merge_refs: {}, verdict_refs: {}, positions: { A: {
+        station: 'reviewed', changed_at: T0 + 1500, path: [{ leg: 'implement', reached: 'pr-open' },
+          { leg: 'review', reached: 'reviewed' }, { leg: 'review', reached: 'reviewed' }],
+      } } };
+    const place = (checks: string[], answers: BatonRecord['answers'] = [], position = true) => stationsPr({
+      tickets: [ticket('A', { repos: ['o/retained', 'o/new'] })], facts: [retained, { ...replacement, checks }, ...(readable ? [refused] : [])],
+      repository: 'o/home', closed: new Set(), graph, baton: { legs, answers, outside: position ? outside : undefined },
+    }).stations.A;
+    expect(place(['success'])).toMatchObject({ station: 'reviewed', next: [{ leg: 'adjudicate', state: 'waiting' }], decisions: [{ id: 'review-rounds-2' }] });
+    expect(place(['success'], [], false)).toMatchObject({ station: 'fixed', decisions: [{ id: 'review-rounds-2' }] });
+    const grant = answer('review-rounds-2', 'round', T0 + 3000);
+    const red = place(['failure'], grant);
+    expect(red).toMatchObject({ station: 'reviewed', next: [{ leg: 'fix', state: 'ready' }] });
+    expect(red.decisions).toBeUndefined();
+    expect(place([], grant)).toMatchObject({ next: [{ leg: 'review', state: 'waiting', waiting_on: 'ci' }] });
+    expect(place(['success'], grant)).toMatchObject({ next: [{ leg: 'review', state: 'ready' }] });
+  });
+
   it('S-BTN-43: the later recorded verdict wins when forge timestamps tie', () => {
     const approve = v(T0, 'approve');
     const changes = { ...v(T0, 'changes'), url: 'https://github.com/o/code/pull/1#issuecomment-2' };
