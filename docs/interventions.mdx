@@ -1933,3 +1933,11 @@ Written at the owner's word, so that no detail is kept only in a session's conte
 - **Why it was needed:** asked: 1 install fieldhouse#78 (re-pin, restart), 2 file a ticket for "nobody can take it" over max-claims. The owner: "1,2: yes".
 - **Resolution:** Read as approval to re-pin the executor and restart the runner; it is done by drain, so no running leg is cut off.
 - **Autonomous handling:** none.
+
+## 2026-12-01 13:38 — fieldhouse#78 not installed: bering's CLI pin cannot use it
+
+- **Host:** bering
+- **Tickets:** fieldhouse#78, B-336
+- **Why it was needed:** the owner's "1: yes" rested on a question that left two facts out.
+- **Resolution:** Nothing was changed on the host. bering's CLI is pinned at d78f5339 (2026-11-24), which predates B-336 (c641f98b) and never calls placementHealth; the executor checkout is at fieldhouse 09f1015 (2026-11-22), so moving it also brings FLDH-69, 70, 76 and 78, never run live. Put back to the owner with those facts.
+- **Autonomous handling:** none.
