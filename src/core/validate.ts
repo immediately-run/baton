@@ -1272,7 +1272,7 @@ export function checkDeliverInteractions(value: unknown): boolean {
 }
 
 export const GRANT_CAPABILITIES_MAX = 64;
-const GRANT_HOLDING = new RegExp(`^${HOLDING_TYPE}:[A-Za-z0-9:.*_/@-]{1,128}$`);
+const GRANT_HOLDING = /* @__PURE__ */ new RegExp(`^${HOLDING_TYPE}:[A-Za-z0-9:.*_/@-]{1,128}$`);
 
 export function checkGrantCapabilities(field: string, value: unknown): string[] | undefined {
   if (value === undefined) return undefined;

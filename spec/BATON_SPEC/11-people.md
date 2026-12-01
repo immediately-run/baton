@@ -206,8 +206,8 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     row names another, and signs as the first of that action's callers it has a key for. A
     row or a verb marked *proposed* is a command of a design that is not built; the page it
     links holds the design.
-  - **Released operator commands.** CI checks the owner and administrator command and flag
-    surface against the npm artifact at the version in `package.json`. If the surface differs,
+  - **Released operator commands.** CI checks the command and flag surface under the `owner`
+    and `admin` nouns against the npm artifact at the version in `package.json`. If it differs,
     the change requires a new version. While that version is unpublished, a PR cannot change
     the surface again without bumping the version against its base. This check does not publish.
   - **Keys.** The key is the one `-i <file>` names, else the one `keys.json` (R-BTN-137) maps

@@ -58,7 +58,7 @@ export function operatorSurface(source) {
       const text = scan.getTokenText();
       // esbuild disambiguates local names that collide with names in bundled modules.
       out.push(k === ts.SyntaxKind.StringLiteral ? JSON.stringify(scan.getTokenValue()) :
-        k === ts.SyntaxKind.Identifier ? text.replace(/^(argv|rest|clean|cmd|sub|verb|role)\d+$/, '$1') : text);
+        k === ts.SyntaxKind.Identifier ? text.replace(/^(argv|args|rest|clean|cmd|sub|verb|role)\d+$/, '$1') : text);
     }
     return out.join(' ');
   }
@@ -103,7 +103,7 @@ export function operatorSurface(source) {
           /^(clean|rest|argv) \[/.test(tokens(child.left)) && !child.right.text.startsWith('-')) {
         rows.add(`${role} entry selector: ${child.right.text}`);
       }
-      if (ts.isStringLiteral(child) && /^--?[a-z][a-z-]*$/.test(child.text)) {
+      if (ts.isStringLiteral(child) && /^(--|--?[a-z][a-z-]*)$/.test(child.text)) {
         const parent = child.parent;
         // Read actual option selectors, not the strings in diagnostics or git arguments.
         if (ts.isBinaryExpression(parent) && parent.right === child && /^(args|a|rest) \[/.test(tokens(parent.left))) {
