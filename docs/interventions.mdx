@@ -2197,3 +2197,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** their merge legs (17:22, 17:24) declined because CI was red on a merge with main from before #547; a rerun tests that same merge commit, and a push would cost B-269 its approval (8 of 8 reviews spent).
 - **Resolution:** Closed and reopened each within seconds, with no sync, no merge leg and no claim on either; heads unchanged. CI runs on the current main.
 - **Autonomous handling:** a hold caused by a red default branch lifts, and the check is run again, when the branch recovers.
+
+## 2026-12-01 17:56 — sync of 67aae634 rerun again
+
+- **Host:** bering
+- **Tickets:** baton-sync run 46695059985
+- **Why it was needed:** its first rerun also ended GitHub GraphQL 502 (16:48Z).
+- **Resolution:** Reran the failed job a second time.
+- **Autonomous handling:** as the entry before: retry a transient GitHub 5xx.
