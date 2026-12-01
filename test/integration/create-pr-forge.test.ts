@@ -347,14 +347,18 @@ describe('shipped create-pr against a fake forge', () => {
     await expect(stub('fix', 'reviewed', true)).rejects.toThrow('the fix leg pushed nothing');
     expect(gitText(remote, 'rev-parse', branch)).toBe(prepared);
 
+    const verdictUrl = `https://github.com/${CODE_REPO}/pull/1#issuecomment-1`;
     const place = (defaultHead: string, fixes: RecordedLeg[] = []) => stationsPr({
       tickets: [{ id: 'T-1', depends_on: [], blocked_by: [] } as unknown as SourceTicket],
       closed: new Set(), graph: CREATE_PR_COURSE, defaultHead,
       facts: [{ number: 1, state: 'open', head: branch, checks: [], pushedAt: 0,
-        reviews: [{ author: 'reviewer', state: 'APPROVED', submittedAt: openedAt + 2000 }],
+        reviews: [{ author: 'reviewer', state: 'APPROVED', submittedAt: openedAt + 2000, url: verdictUrl }],
         commits: commitsOf((args) => gitText(remote, ...args), ['--first-parent', branch, '--not', 'main']),
       }],
-      baton: { legs: [...fixes, { leg: 'run-tests', ticket: 'T-1', evidence: red.marker, claim_nonce: 'fixture-claim', reached: 'reviewed' }] },
+      baton: { legs: [...fixes,
+        { leg: 'review', ticket: 'T-1', evidence: verdictUrl, claim_nonce: 'fixture-claim', reached: 'reviewed' },
+        { leg: 'run-tests', ticket: 'T-1', evidence: red.marker, claim_nonce: 'fixture-claim', reached: 'reviewed' },
+      ] },
     }).stations['T-1'];
     const before = place(testedBase);
     expect(before).toMatchObject({ station: 'reviewed', next_leg: 'fix' });
