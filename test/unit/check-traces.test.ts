@@ -218,6 +218,33 @@ describe('check-traces rejects each step round 1 found accepted (round 2, 2-r2-1
   it('the board changed outside a board post', async () => {
     await rejected('board-outside-post', [[req('POST', '/v1/runner/heartbeat'), (p) => ({ ...p, tickets: { [T]: { ...p.tickets[T], path: ['implement'] } } })]], 'outside a board post');
   });
+  // S-BTN-69: disabling API keys with a fence already pending freezes the last authorized
+  // heartbeat cutoff (here 0 + 900 s) and leaves a fixed fence deadline alone.
+  const disable = req('POST', '/v1/owner/docs/settings', { api_keys: false });
+  const fenced = (over: Partial<ClaimView> = {}) => claimed({ status: 'reaped', endReason: 'reaped:forced', fencePending: true, ...over });
+  const reapReq = req('POST', '/v1/admin/claims/1/reap', { confirm: true });
+  const translated = (rest: [Step['origin'], (p: Projection) => Projection][]) => translate(readTrace(writeTrace('fence-cap', trace(rest))));
+  it('accepts a pending fence frozen at the last authorized heartbeat (S-BTN-69)', () => {
+    expect(translated([[claimReq, claimed()], [reapReq, fenced()], [disable, fenced({ apiLeaseCapAt: 900_000 })]])).not.toHaveProperty('reject');
+  });
+  it.each([
+    ['a shortened cutoff', disable, {}, { apiLeaseCapAt: 1 }],
+    ['a lengthened cutoff', disable, {}, { apiLeaseCapAt: 900_001 }],
+    ['a cutoff written by another route', req('POST', '/v1/runner/heartbeat'), {}, { apiLeaseCapAt: 900_000 }],
+    ['a cutoff written while API keys stay enabled', req('POST', '/v1/owner/docs/settings', { api_keys: true }), {}, { apiLeaseCapAt: 900_000 }],
+  ])('a pending fence with %s (S-BTN-69)', async (name, origin, before, after) => {
+    await rejected('fence-cap', [[claimReq, claimed()], [reapReq, fenced(before)], [origin as Step['origin'], fenced({ ...before, ...after })]], 'did not freeze its authorized lease');
+  });
+  it('a pending fence whose deadline moved at policy disable (S-BTN-69)', async () => {
+    await rejected('fence-deadline-cap', [[claimReq, claimed()], [reapReq, fenced()], [disable, fenced({ apiLeaseCapAt: 900_000, fenceDeadline: 1 })]], 'did not freeze its authorized lease');
+  });
+  it('a frozen cutoff shortened later (S-BTN-69)', async () => {
+    await rejected('fence-cap-later', [[claimReq, claimed()], [reapReq, fenced()], [disable, fenced({ apiLeaseCapAt: 900_000 })],
+      [req('POST', '/v1/runner/heartbeat'), fenced({ apiLeaseCapAt: 1 })]], 'did not freeze its authorized lease');
+  });
+  it('a pending fence whose deadline moved outside policy disable (S-BTN-69)', async () => {
+    await rejected('fence-deadline', [[claimReq, claimed()], [reapReq, fenced()], [req('POST', '/v1/runner/heartbeat'), fenced({ fenceDeadline: 1 })]], 'pending fence changed its deadline');
+  });
   it('a claim that vanished', async () => {
     await rejected('vanished', [[claimReq, claimed()], [req('POST', '/v1/runner/heartbeat'), (p) => ({ ...p, claims: {} })]], 'claim 1 vanished');
   });

@@ -132,6 +132,7 @@ describe('S-BTN-198 retirement', () => {
       expect(await rows(`SELECT 1 FROM ${table} WHERE repository_id = 'ops'`)).toEqual([]);
     }
     expect(await rows(`SELECT repositories FROM resource_instances WHERE name = 'acme'`)).toEqual([{ repositories: '["docs"]' }]);
+    expect(await rows(`SELECT 1 FROM usable_instances WHERE repository_id = 'ops'`)).toEqual([]);
     // The alarm's backstop sends it nothing.
     await tick();
     expect(sent.filter((s) => s.startsWith('ops:'))).toEqual([]);

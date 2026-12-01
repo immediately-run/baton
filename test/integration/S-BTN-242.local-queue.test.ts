@@ -88,13 +88,16 @@ let n = 0;
 /** Whether this test's Baton answers: while down, every call is answered 500 — the 2026-11-19
  *  outage's shape (a Durable Object over its daily write quota). */
 let down = false;
+let backingOff = false;
 const lines: string[] = [];
 const runners: Runner[] = [];
 
 function makeRunner(bounds?: { legs: string[] }): Runner {
   const api = runnerApi({ transport: (req) => down
       ? Promise.resolve(new Response(JSON.stringify({ code: 'internal', message: 'internal error' }), { status: 500, headers: { 'Content-Type': 'application/json' } }))
-      : hostCall(req) });
+      : backingOff && new URL(req.url).pathname === '/v1/runner/claim'
+        ? Promise.resolve(Response.json({ code: 'runner-backing-off', message: 'runner admission paused', until: T0 + 300_000 }, { status: 409 }))
+        : hostCall(req) });
   const runner = testRunner({
     api, home: home.dir, session: `runner-242-${++n}`, courses: [{ course: 'relay', version: 3 }],
     stateFile: join(scratch, `state-${n}.json`), beatEvery: 40,
@@ -118,6 +121,7 @@ beforeEach(async () => {
   scratch = mkdtempSync(join(tmpdir(), 'baton-242-'));
   queue = new LocalQueue(queuePath(scratch, home.dir));
   down = false;
+  backingOff = false;
   lines.length = 0;
   await cutover();
 });
@@ -129,6 +133,22 @@ afterEach(async () => {
 });
 
 describe('S-BTN-242 a runner\'s local queue', () => {
+  it.each([false, true])('keeps a queued entry through runner backoff (offline result: %s)', async (worked) => {
+    legs();
+    await home.post({ 'T-1': placed('filed', [], [['build', 'ready']]) });
+    if (worked) queue.update((q) => { q.worked = [{ ticket_id: 'docs:T-1', leg: 'build', at: 'filed', result: { reached: 'built', next: 'check' }, closed: null, by: 'tester@host', ran_at: '2026-11-19T11:00:00.000Z' }]; });
+    else queue.add('docs:T-1', null, 'tester@host', T0);
+    const queued = queue.read();
+    backingOff = true;
+    expect(await makeRunner().runOnce()).toBeNull();
+    expect(queue.read()).toEqual(queued);
+    expect(home.evidence()).toEqual([]);
+    backingOff = false;
+    expect(await makeRunner().runOnce()).toMatchObject({ ticket: 'docs:T-1', end_reason: 'done' });
+    expect(queue.read()).toMatchObject({ orders: [], worked: [] });
+    expect(home.evidence().some((l) => l.startsWith('run build '))).toBe(!worked);
+  }, 60_000);
+
   it.each([false, true])('runs an offline order once and reports it on recovery (leg filter: %s)', async (filtered) => {
     legs();
     await home.post({ 'T-1': placed('filed', [], [['build', 'ready']]) });

@@ -37,7 +37,7 @@ import { SHELL_READS } from './repositories';
 import { INSTANCE_READS } from './tenant';
 import { COURSE_READS } from './courses';
 import { TICKET_READS } from './tickets';
-import { RUNNER_READS } from './runners';
+import { RUNNER_READS, selectOfferRunner } from './runners';
 import { COURSE_SHOW_READS } from './course';
 import { CONDITION_READS } from './conditions';
 import { SYNC_READS } from './sync';
@@ -73,7 +73,9 @@ export function etagOf(cx: ReadCtx, call: ReadCall, route: ReadRoute, runner: Re
   // Sort by name only: readers using get() care about the order of repeated values.
   query.sort();
   const caller = callerKey(call.principal) + (runner === null ? '' : `:runner:${runner.id}:${runner.incarnation}`);
-  const projection = call.showInteractionLinks ? 'interaction-links' : 'redacted';
+  // Lease expiry is unversioned and can fall inside a clock bucket. Bind the tag to the
+  // current selection state as well as the store version so an expired runner cannot get 304.
+  const projection = (call.showInteractionLinks ? 'interaction-links' : 'redacted') + (call.offerView ? `:${call.offerView}` : '');
   return stateEtag(cx.store, caller, `${call.action.id}\n${call.url.pathname}\n${query}\n${projection}`, route.clock ? clockBucket(cx.now()) : null, !route.quiet);
 }
 
@@ -125,7 +127,8 @@ export async function dispatchRead(cx: ReadCtx, req: Request, url: URL): Promise
     && repository !== null && (open === '1' || open === 'true') && url.searchParams.get('type') === 'interact'
     && cx.sql(`SELECT 1 FROM runner_grants WHERE credential_id = ? AND repository_id = ?
                AND revoked_at IS NULL AND deliver_interactions = 1`, principal.cred, repository).length > 0;
-  const call: ReadCall = { action: hit.action, principal, caller, repository, params, url, req: who.req, sessionLink, showInteractionLinks: principal.kind === 'session' || deliverInteractions };
+  const call: ReadCall = { action: hit.action, principal, caller, repository, params, url, req: who.req, sessionLink, runnerId: runner?.id, showInteractionLinks: principal.kind === 'session' || deliverInteractions };
+  if (route.offers) selectOfferRunner(cx, call);
   const conditional = route.etag === undefined ? true : route.etag === false ? false : route.etag(call);
   const etag = conditional ? etagOf(cx, call, route, runner) : null;
   if (etag && ifNoneMatch(req, etag)) return noStore(new Response(null, { status: 304, headers: { ETag: etag } }));

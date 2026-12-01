@@ -19,7 +19,8 @@
 //     `repo.needs-you` serves the repository-scoped ones under `listings`, each as the module
 //     that owns it answers it, narrowed to the one repository. The instance-wide ones are named
 //     under `elsewhere` and are `admin.tenant`'s (`needs_you`, ./tenant.ts), drawn on State.
-import { conditionLink } from '../conditions';
+import { conditionDiagnosis, conditionLink } from '../conditions';
+import { awaitingSnapshotSql } from '../tickets';
 import { BatonError } from '../http';
 import { canRead, queryOf, type ReadCall, type ReadCtx, type ReadPrincipal, type ReadRoute } from './kit';
 import type { Row } from '../ports';
@@ -54,9 +55,12 @@ interface ConditionRow {
   closed_at: number | null;
   closed_how: string | null;
   reraised: number;
+  detail_json: string | null;
+  ref: string | null;
+  unranked_json: string | null;
 }
 
-const CONDITION_COLUMNS = 'id, repository_id, ticket_id, claim_id, run_id, leg, type, disposition, severity, url, restarts_json, default_restart, raised_at, outcome, closed_at, closed_how, reraised';
+const CONDITION_COLUMNS = 'id, repository_id, ticket_id, claim_id, run_id, leg, type, disposition, severity, url, restarts_json, default_restart, raised_at, outcome, closed_at, closed_how, reraised, detail_json, ref, unranked_json';
 
 /** A condition as these reads answer it: the list's fields (`Conditions.entry`), and its
  *  outcome, close and Resolve path. `allowed` is the registry ids the caller may call on it —
@@ -71,7 +75,7 @@ function conditionOf(r: ConditionRow, disclose: boolean) {
     condition_id: r.id, ticket_id: r.ticket_id, leg: r.leg, run_id: r.run_id, type: r.type,
     disposition: r.disposition, severity: r.severity, raised_at: r.raised_at, ...conditionLink(r.type, r.url, disclose),
     restarts, default: r.default_restart,
-    ...(r.reraised ? { detail: { reraised: r.reraised } } : {}),
+    ...conditionDiagnosis(r),
     outcome: r.outcome, closed_at: r.closed_at, closed_how: r.closed_how,
     resolve_url: resolvePath(r.repository_id, r.id),
     allowed: [] as string[],
@@ -130,8 +134,19 @@ function listingsOf(cx: ReadCtx, repository: string, now: number, administrator:
   const blocks = cx.core.blocks.needsYou(now);
   const notices = cx.core.notices.needsYou(now);
   const stations = cx.core.stations.needsYou();
+  const syncWait = cx.sql<{ waiting_tickets: number }>(`SELECT COUNT(*) AS waiting_tickets FROM observed_queue q
+    WHERE q.repository_id = ? AND ${awaitingSnapshotSql('q.ticket_id', 'q.repository_id')}
+    AND NOT EXISTS (SELECT 1 FROM claims c WHERE c.ticket_id = q.ticket_id AND c.status = 'completed' AND c.confirmed_at IS NULL)`, repository)[0].waiting_tickets;
+  const lastSync = syncWait ? cx.sql<{ at: number; failure: string | null }>(
+    'SELECT at, failure FROM sync_results WHERE repository_id = ?', repository)[0] ??
+    cx.sql<{ at: number; failure: string | null }>(`SELECT at, NULLIF(kind, 'snapshot-accepted') AS failure FROM events
+      WHERE repository_id = ? AND actor = 'sync' AND kind IN ('snapshot-accepted', 'snapshot-rejected')
+      ORDER BY at DESC, seq DESC LIMIT 1`, repository)[0] : null;
   return {
     ...cx.core.syncNeedsYou(now, repository),
+    awaiting_sync: syncWait ? [{ waiting_tickets: syncWait, last_sync_at: lastSync?.at ?? null,
+      failure: lastSync?.failure === 'read-failed' ? 'The sync failed before it could post. Check its job log.'
+        : lastSync?.failure === 'snapshot-rejected' ? 'Baton held a rewritten history for the owner.' : null }] : [],
     unconfirmed: (claims.unconfirmed as Row[]).filter(byTicket),
     unacknowledged_releases: (claims.unacknowledged_releases as Row[])
       .map(({ payload_json, ...m }) => ({ ...m, payload: parsed(payload_json) }))

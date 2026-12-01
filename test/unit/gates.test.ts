@@ -2,7 +2,7 @@
 // one pure function (`gatesFor`) the candidate query mirrors (G-BTN-40), and every advice input
 // accepted without an override, never refused (R-BTN-45, S-BTN-24).
 import { describe, it, expect, beforeEach } from 'vitest';
-import { gatesFor, type GateContext, type GateLeg, type GateTicket, type GateRunner } from '../../src/core/gates';
+import { EXTRA_GATE_CODES, GATE_CODES, GATE_ORDER, gatesFor, type GateContext, type GateLeg, type GateTicket, type GateRunner } from '../../src/core/gates';
 import { claimItem, cutover, payload, recommended, register, rows, setClock, syncCall, seedClaim, seedTicketOverride } from '../helpers';
 import { inject } from 'vitest';
 
@@ -48,6 +48,9 @@ describe('gatesFor: every gate of the table', () => {
     ['rule 11 (R-BTN-178): every seat of a required capability is held', () => [runner({ declared: ['agent-venue', 'capability:rdp-lab'] }), ticket({ requires: ['agent-venue', 'capability:rdp-lab'] }), leg(), 'claim', facts({ seats: { 'capability:rdp-lab': { capacity: 1, held: 1 } } })], { rule: 11, code: 'capacity-full', capability: 'capability:rdp-lab' }, { rule: 11, code: 'capacity-full', capability: 'capability:rdp-lab' }],
     ['rule 11: the leg\'s own requires seats it too', () => [runner({ declared: ['agent-venue', 'capability:rdp-lab'] }), ticket({ requires: [] }), leg({ requires: ['capability:rdp-lab'] }), 'claim', facts({ seats: { 'capability:rdp-lab': { capacity: 2, held: 2 } } })], { rule: 11, code: 'capacity-full', capability: 'capability:rdp-lab' }, { rule: 11, code: 'capacity-full', capability: 'capability:rdp-lab' }],
   ];
+  it('S-BTN-338 ranks every gate refusal code exactly once', () => {
+    expect([...GATE_ORDER].sort()).toEqual([...Object.values(GATE_CODES), ...EXTRA_GATE_CODES].sort());
+  });
   it.each(cases)('%s', (_name, args, atClaim, atAdvance) => {
     const [w, t, l, , f] = args();
     expect(gatesFor(w, t, l, 'claim', f)).toEqual({ ok: false, ...atClaim });

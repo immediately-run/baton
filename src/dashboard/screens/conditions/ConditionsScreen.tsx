@@ -18,7 +18,7 @@ import { useRead } from '../../lib/reads';
 import { Text, textOf } from '../../lib/Text';
 import { Band, Empty, NotBuiltNote, PageHeader, Pager, RelTime, Section, usePager, type Tone } from '../../lib/ui';
 import type { ScreenProps } from '../contract';
-import { CardTable, KindMark, kindOf, Options, QUESTION_KIND, QuestionLink, queryOf, Restarts, Severity, TicketLink, withQuery, type Kind } from './kit';
+import { CardTable, KindMark, kindOf, Options, QUESTION_KIND, QuestionLink, queryOf, Restarts, Severity, TicketLink, withQuery, type Kind, UnrankedDetail } from './kit';
 import type { Condition, ConditionsPage, ListingRow, NeedsYou, Question } from './types';
 
 /** V1's Needs-you listings (B-57 makes each a condition), by the name the read serves them
@@ -39,6 +39,7 @@ export const LISTINGS: { key: string; label: string; hint: string; when?: string
   { key: 'scope', label: 'Scope finding', hint: 'A leg reported outside its ticket’s scope, or a push no open claim covers. Acknowledge it on the ticket’s page.', when: 'updated_at' },
   { key: 'unsigned_control', label: 'Unsigned control change', hint: 'A post moved the head onto control changes no owner key signed.', when: 'at', tone: 'bad', glyph: '■' },
   { key: 'sync_late', label: 'Sync late', hint: 'No sync has answered this want for over 30 minutes.', when: 'wanted_at', tone: 'warn', glyph: '▲' },
+  { key: 'awaiting_sync', label: 'Waiting for a sync', hint: 'These tickets need a snapshot after their last claim ended. Open Sync to request one.', glyph: '↻' },
   { key: 'mirror_late', label: 'Mirror late', hint: 'The mirror has not acknowledged its oldest pending event for over 30 minutes.', when: 'wanted_at', tone: 'warn', glyph: '▲' },
   { key: 'forge_secret_missing', label: 'Forge secret missing', hint: 'A configured dispatch or webhook has no matching host secret.', tone: 'warn', glyph: '▲' },
   { key: 'sync_lapses', label: 'Sync repeatedly timed out', hint: 'This credential held up other syncs. Check its job logs; an administrator can revoke a compromised SSH key.', when: 'at' },
@@ -70,7 +71,7 @@ function ListingRowItem({ listing, row, repository }: { listing: (typeof LISTING
   const ticket = ticketOf(row);
   const kind: Kind = { name: listing.label, glyph: listing.glyph ?? '▲', tone: listing.tone ?? 'warn' };
   const fields = Object.entries(row).filter(([k, v]) => k !== 'ticket_id' && k !== listing.when && k !== 'repository_id' && v !== null && v !== undefined && v !== '');
-  const sync = listing.key === 'adoptions' ? pathOrNull('repository/sync', { repository }) : null;
+  const sync = listing.key === 'adoptions' || listing.key === 'awaiting_sync' ? pathOrNull('repository/sync', { repository }) : null;
   return (
     <li className="needs-row">
       <KindMark kind={kind} />
@@ -122,16 +123,25 @@ function ConditionRow({ condition, repository }: { condition: Condition; reposit
       <KindMark kind={kind} type={condition.type} />
       <div className="needs-main">
         <div className="needs-title">
-          <TicketLink id={condition.ticket_id} repository={repository} />
-          <span>leg <Text mono value={condition.leg} /></span>
+          {condition.detail?.runner ? <span>Runner <Text mono value={condition.detail.runner} /></span>
+            : condition.detail?.runners ? <span><Text value={condition.detail.runners} /> runners</span>
+              : <TicketLink id={condition.ticket_id} repository={repository} />}
+          {condition.leg ? <span>leg <Text mono value={condition.leg} /></span> : null}
+          {condition.runner_id != null ? <span>Runner <Text value={condition.runner_id} /></span> : null}
         </div>
         <div className="needs-detail">
           {kind.name !== null ? <Text mono value={condition.type} /> : null}
           <Severity value={condition.severity} />
           <span>raised <RelTime at={condition.raised_at} /></span>
           {!interact && condition.url ? <ExtLink href={condition.url} showHost>where it is asked</ExtLink> : null}
+          {Array.isArray(condition.detail?.reasons) ? condition.detail.reasons.map((reason, index) => (
+            <span key={index}><Text value={reason.count} /> × <Text mono value={reason.end_reason} />{reason.error_type ? <> (<Text value={reason.error_type} />)</> : null}</span>
+          )) : null}
         </div>
+        <UnrankedDetail condition={condition} repository={repository} />
         <Restarts condition={condition} />
+        {condition.detail?.codes?.length ? <ul>{condition.detail.codes.map(({ code, count }) =>
+          <li key={code}><Text value={code} />: <Text value={count} /></li>)}</ul> : null}
       </div>
       <div className="needs-act">
         {/* R-BTN-195: the session link Baton holds for the run, a link only on an allowed host. */}

@@ -56,6 +56,21 @@ when present). Work only in the home and the code repositories the ticket names.
 - Find the code you will touch by name: the helpers, the tests next to it, the repository's own
   checks (lint, typecheck, tests — whatever a contributor runs).
 
+### Declare an outside prerequisite instead of failing
+
+- If work cannot proceed until a release or a person's outside act, ask the owner to declare
+  `needs: [release:package@version]` or `needs: [person:plain text]` on the ticket. Use the
+  harness question tool where this leg permits `interact`, or the course's person leg if it
+  has one for this purpose. Give the exact entry and wait in the foreground for the owner;
+  do not produce a fake PR or verdict. A ticket dependency still belongs in `depends_on:`.
+- If the owner lands the declaration on the default branch, wait for the owner to confirm
+  that the ticket has synced. Then exit 0 with `need-declared kind:text` as the last line,
+  using the exact entry that landed (without YAML quotes). The stub verifies the new entry
+  on the default branch and suspends at `filed`, without a PR. Don't print that answer for a
+  promise to edit the ticket, an unmerged edit, or a leg that cannot raise `interact`.
+- If neither channel is available, leave the exact proposed entry and the reason in the
+  hand-off or final report. Do not claim to have declared or satisfied the need yourself.
+
 ### Ask the owner only when blocked
 
 - **When.** Ask only if the work cannot continue without a decision only the owner can make,
@@ -156,10 +171,23 @@ same name, in its own checkout. This repository may get none. The body, in this 
 Then add every PR's URL to the ticket's `prs:` list if the ticket keeps one. Baton reads the PRs
 of every repository the ticket names, and reads them together, as one change.
 
+## Filing follow-ups
+
+If the work calls for filing a new ticket, in the ticket store checkout run
+`baton tickets filing-order <parent id>` for a child or `baton tickets filing-order` otherwise.
+Pass the number it prints as `--order N` to `$BATON_DIBBER new`; also pass `--parent` for a
+child. The command inherits the parent's order or uses the median of ranked open tickets
+(`0` if none are ranked).
+
 ## Do not
 
 - A leg never edits a file another ticket's leg may edit — no CHANGELOG, no index, no
   aggregate; a release note belongs in the PR body.
+  Two edits are allowed, and only where one of the repository's own checks requires them of this
+  PR: regenerate a generated file by running the repository's command for it, never by hand; and
+  remove from a list the entries this PR's own tests or code retire, changing nothing else in it.
+  If such a file conflicts when you merge the default branch, take the default branch's copy,
+  then make those edits again. Do not stop or hand off because the file is shared.
 - Merge, approve or review your own PR; later legs do that.
 - Leave the PR without a pushed head: the review reads what is pushed.
 - Hold back a push because a check fails on the base too: the run-tests leg is the gate, and

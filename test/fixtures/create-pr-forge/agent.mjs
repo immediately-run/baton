@@ -1,15 +1,40 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 
 const { BATON_LEG: leg, BATON_TICKET_FILE: ticket, TEST_PR_URL: pr, TEST_VERDICT: verdict, TEST_MERGE_BASE: base } = process.env;
 const ref = 'origin/claude/T-1-fixture';
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' });
 if (leg === 'review') {
+  // B-433: record each start, then a blind pass writes its findings; the merge pass answers.
+  const { BATON_PASS: pass, BATON_REVIEW_MODE: mode, BATON_PASS_OUTPUT: output, BATON_PASS_OUTPUTS: outputs } = process.env;
+  if (process.env.TEST_PASS_LOG) appendFileSync(process.env.TEST_PASS_LOG, `${JSON.stringify({ pass: pass ?? null, mode: mode ?? null, outputs: outputs ? outputs.split(':').map((f) => JSON.parse(readFileSync(f, 'utf8'))) : null })}\n`);
+  if (mode === 'pass') {
+    if (process.env.TEST_PASS_SILENT === pass) process.exit(0);
+    writeFileSync(output, JSON.stringify([{ severity: 'nit', title: `finding of pass ${pass}` }]));
+    process.exit(0);
+  }
   console.log(`${verdict} ${pr}`);
 } else if (leg === 'fix') {
-  git('switch', '-c', 'claude/T-1-fixture', ref);
+  if (process.env.TEST_FIX_NOOP) process.exit(0);
+  const branch = process.env.TEST_FIX_BRANCH ?? 'claude/T-1-fixture';
+  if (git('branch', '--show-current').trim() !== branch) throw new Error('fix did not start on the PR branch');
+  if (process.env.TEST_FIX_BASE) {
+    const pushed = git('ls-remote', 'origin', `refs/heads/${branch}`).split('\t')[0];
+    if (pushed !== git('rev-parse', 'HEAD').trim() || git('rev-parse', 'HEAD^2').trim() !== process.env.TEST_FIX_BASE) {
+      throw new Error('the default branch was not merged and pushed before the agent ran');
+    }
+  }
+  if (process.env.TEST_FIX_CONFLICT) {
+    if (!git('ls-files', '--unmerged').trim() || !readFileSync(process.env.BATON_INSTRUCTIONS, 'utf8').includes('resolve its conflicts first')) {
+      throw new Error('fix did not get the in-progress merge and conflict instructions');
+    }
+    if (process.env.TEST_FIX_CONFLICT === 'ours') git('restore', '--ours', '--', 'change.txt');
+    else writeFileSync('change.txt', 'Resolved change\n');
+    git('add', 'change.txt');
+  }
   git('commit', '--allow-empty', '-m', 'Address review');
   git('push', 'origin', 'HEAD');
+  if (process.env.TEST_FIX_SWITCH_BACK) git('switch', 'main');
 } else if (leg === 'merge') {
   const attempt = spawnSync('gh', ['pr', 'merge', pr], { encoding: 'utf8' });
   if (attempt.error) throw attempt.error;

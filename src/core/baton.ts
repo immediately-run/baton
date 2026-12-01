@@ -9,6 +9,8 @@ import { Stations } from './stations';
 import { Questions } from './questions';
 import { OutsideWork, EVIDENCE_TYPE } from './outsideWork';
 import { Conditions } from './conditions';
+import { RunnerFaults } from './runnerFaults';
+import { QueueHealth } from './queueHealth';
 import { Admin } from './admin';
 import { batonNow } from '../shared/baton.mjs';
 import { RunnerApi } from './runnerApi';
@@ -24,6 +26,8 @@ import { Webhooks } from './webhook';
 import { dispatchToken, forgeSecrets } from './forgeSecrets';
 import { SyncWants } from './syncWants';
 import { Stats } from './stats';
+import { Soak } from './soak';
+import { liveClaimRunners, type LiveClaimRunner } from './runnerLiveness';
 import { Blocks } from './blocks';
 import { Resources } from './resources';
 import { Notices } from './notices';
@@ -68,6 +72,7 @@ export class BatonCore {
   readonly stations: Stations;
   readonly admin: Admin;
   readonly stats: Stats;
+  readonly soak: Soak;
   readonly blocks: Blocks;
   readonly resources: Resources;
   readonly notices: Notices;
@@ -86,6 +91,7 @@ export class BatonCore {
   /** §7.1 (R-BTN-160, R-BTN-195; B-234): the raised conditions — the report route, the
    *  Needs-you list, and the run's end closing its open `interact`. */
   readonly conditions: Conditions;
+  readonly queueHealth: QueueHealth;
   /** §12.8 (B-145): the repository policies, their floors, their guarantees. */
   readonly policies: Policies;
   /** §2.3 (R-BTN-87; R3-1258): the envelope's figures, its crossings and the day's usage
@@ -198,13 +204,16 @@ export class BatonCore {
     // bases (as a question's), and the Needs-you and list reads a delivery runner polls.
     this.conditions = new Conditions({ store, now: () => this.now(), graph: (repo, course) => this.stations.graph(repo, course), history: this.history,
       linkBases: (ticket) => this.blocks.linkBases(ticket) });
+    this.queueHealth = new QueueHealth(store);
     this.claims = new Claims({ store, now: () => this.now(), random: (n) => this.random(n), stations: this.stations, admin: this.admin, blocks: this.blocks, history: this.history, resourceReadings: this.resources,
       schema: (repo, id) => this.courses.schema(repo, id), intake: (repo, course) => this.queues.intake(repo, course),
       dispatch: (kind, ticketId) => want({ repository: repositoryOf(ticketId), kind }) ,
       policies: this.policies, forgeOf: (repo) => this.registry.get(repo)?.forge ?? DEFAULT_FORGE, scope: this.scope, deprecated: this.deprecated,
-      conditions: this.conditions, sessionHosts: () => this.instance.sessionHosts(), outsideWork: this.outsideWork });
+      conditions: this.conditions, runnerFaults: new RunnerFaults(store, () => this.now(), this.conditions),
+      sessionHosts: () => this.instance.sessionHosts(), outsideWork: this.outsideWork });
     this.cutover = new Cutover({ store, now: () => this.now(), held: (ticket) => this.blocks.held(ticket, true) });
     this.stats = new Stats(store, this.queues);
+    this.soak = new Soak(store, this.stations);
     this.mirror = new Mirror({ store, now: () => this.now(), held: (ticket) => this.blocks.held(ticket, true) });
     this.runners = new RunnerApi({ store, config: ports.config, now: () => this.now(), fenced: (w, inc, id) => this.claims.fenced(w, inc, id),
       legFinished: (w, id, seq) => this.claims.legFinished(w, id, seq),
@@ -341,6 +350,7 @@ export class BatonCore {
    *  A request checks at most once a period (the read is the object's cached storage, but most
    *  requests need not make it at all); a start always checks. */
   private alarmCheckedAt = -Infinity;
+  private soakSampledAt = -Infinity;
   private async keepAlarm(fromRequest = false) {
     const now = this.now();
     if (fromRequest && now - this.alarmCheckedAt < ALARM_EVERY_MS) return;
@@ -387,7 +397,10 @@ export class BatonCore {
     }
     this.syncTrailingQueued = false;
     // Re-armed first, so one failing tick never ends the cycle.
-    await this.ports.scheduler.set(this.now() + ALARM_EVERY_MS);
+    const now = this.now();
+    const sampleDue = this.soakSampledAt + ALARM_EVERY_MS;
+    // An early wakeup does not sample. Preserve the deadline so delivery jitter has its full allowance.
+    await this.ports.scheduler.set(sampleDue > now ? sampleDue : now + ALARM_EVERY_MS);
     // B-89: the webhook path's own backstop, beside R-BTN-73's trailing dispatches — the App's
     // delivery reached Baton, and a merge's sync never went. Armed at the instant the earliest
     // stamp goes stale, so a tick that lands late does not make the send up to a minute later.
@@ -419,6 +432,7 @@ export class BatonCore {
     if (nextBackstop !== null) await this.armBy(nextBackstop);
     this.flushPollUsage();
     let lapse: number | null = null;
+    let live: LiveClaimRunner[] = [];
     let stage = 'runners';
     try {
       this.store.transaction(() => {
@@ -433,7 +447,8 @@ export class BatonCore {
         stage = 'resources and blocks';
         lapse = this.blocks.batch(() => {
           const next = this.resources.alarm();
-          if (this.blocks.liveChanged()) this.blocks.recount();
+          live = liveClaimRunners(this.store, this.now());
+          if (this.blocks.liveChanged(live.map((r) => r.id))) this.blocks.recount();
           if (this.ownerState.frozenAt() == null) this.claims.retryExhausted(this.now());
           this.blocks.raiseStalled(this.now());
           return next;
@@ -454,6 +469,8 @@ export class BatonCore {
         stage = 'notices';
         this.notices.alarm();
         this.observations.alarm();
+        stage = 'queue health';
+        this.queueHealth.alarm(this.now());
         this.provenance.prune(this.now());
         // R-BTN-81: the history of tickets closed 90 days ago goes.
         stage = 'history.purge';
@@ -475,6 +492,14 @@ export class BatonCore {
       throw new Error(`the alarm's tick failed at ${stage} (its reaps committed): ${e instanceof Error ? e.message : String(e)}`, { cause: e });
     }
     this.flushDispatch();
+    // Sampling uses the committed scheduling version, so an unchanged board can reuse its gates.
+    const at = this.now();
+    if (at < this.soakSampledAt || at - this.soakSampledAt >= ALARM_EVERY_MS) {
+      const version = this.store.schedulingVersion();
+      const samples = this.claims.soakCapacity(at, live, version);
+      this.store.transaction(() => this.soak.record(at, ALARM_EVERY_MS, samples, version));
+      this.soakSampledAt = at;
+    }
     await this.armBy(lapse);
     const trailing = this.syncTrailingQueued ? this.webhooks.nextTrailing() : null;
     if (trailing !== null) await this.armBy(trailing);

@@ -54,6 +54,9 @@ export interface RunnerOptions {
    *  each time it is asked, so a runner whose declaration lacks one says so at startup. Injected by
    *  `baton run`; absent, no such line. B-103: every served course's legs, not one course's. */
   legNeeds?: (courses: RunnerOptions['courses']) => Promise<string[]> | string[];
+  /** R-BTN-107 (B-429): the `inference:*` needs those legs require, of a type their course leaves to
+   *  the executor — what `builtin`, which runs `agent_command` as written, provides. */
+  inferenceNeeds?: (courses: RunnerOptions['courses']) => string[];
   /** The courses this runner serves and declares (B-103, rule 9): every course its home checkout
    *  declares, or the one `--course` narrowed it to. The claim it takes names the ticket's course
    *  (`course_id`), which `runClaim` loads from the claim's snapshot — so one runner, one checkout,
@@ -192,7 +195,10 @@ export class Runner {
       this.legacy.add(was.claim.id);
     }
     this.startedInLease = was.last_ok != null && !leaseLostFrom(was, this.now());
-    this.sidecar = new Sidecar({ ...this.o, readCourses: () => this.o.courses, concurrency: k, now: this.now, log: this.log }, this.state, this.locks,
+    this.sidecar = new Sidecar({ ...this.o, readCourses: () => this.o.courses, concurrency: k, now: this.now, log: this.log,
+      // R-BTN-107 (B-429): `builtin` resolves no need — the agent command is the host's whole answer —
+      // so it provides each one asked of it; any other executor provides what it says it resolves.
+      provides: (courses) => this.executor.source === 'builtin' ? this.o.inferenceNeeds?.(courses) ?? [] : this.executor.provides }, this.state, this.locks,
       () => ({ live: [...this.slots], persisted: this.persisted, epoch: this.epoch, pendingRequests: this.claimsOut, placementPaused: this.placement.paused }),
       (why) => this.drain(why));
   }
@@ -530,7 +536,7 @@ export class Runner {
       // R-BTN-202 (B-248): Baton refused the order's ticket (or the offline result's) — a gate,
       // another holder, a ticket no longer on the board. The order goes; an offline result is
       // not reported, and what its leg pushed stays in git. An unreachable Baton keeps both.
-      if (q && (order || preworked) && e instanceof BatonRefusal && !batonUnreachable(e)) {
+      if (q && (order || preworked) && e instanceof BatonRefusal && e.code !== 'runner-backing-off' && !batonUnreachable(e)) {
         if (preworked) {
           q.takeWorked(preworked.ticket_id);
           this.log(`baton: Baton refused the claim on ${preworked.ticket_id} (${e.message}) — the ${preworked.leg} run offline under ${preworked.by}'s order is not reported; what it pushed stays in git (R-BTN-202)`);
@@ -561,7 +567,7 @@ export class Runner {
       }
       // R-BTN-4 (B-188): `max-claims` among them — the runner is at its bound for now.
       // B-244: the idle reason, said once on entry and again only when it changes.
-      if (e instanceof BatonRefusal && (e.code === 'not-eligible' || e.code === 'no-eligible-ticket' || (e.code === 'stale-skills' && e.detail != null))) {
+      if (e instanceof BatonRefusal && (e.code === 'not-eligible' || e.code === 'no-eligible-ticket' || e.code === 'runner-backing-off' || (e.code === 'stale-skills' && e.detail != null))) {
         if (!this.slots.size) {
           const line = maskLegOutput(`baton: idle — ${e.code}: ${idleReason(e)}`, []);
           if (line !== this.idle?.line) {

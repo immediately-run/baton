@@ -1,0 +1,46 @@
+import { npmRelease, type OutsideNeed } from '../core/validate';
+import type { TicketsResult } from './tickets-markdown';
+
+export async function observeMarkdownNeeds(result: TicketsResult): Promise<TicketsResult> {
+  const closed = new Set(result.closed.map((t) => t.id));
+  await observeReleaseNeeds(result.tickets.filter((t) => !closed.has(t.id)).flatMap((t) => t.outside_needs ?? []));
+  return result;
+}
+
+/** Read the same exact-version metadata as npm view, without inheriting npmrc,
+ * credentials or a registry host from the checkout. Errors leave the need unmet. */
+async function available(text: string, read: typeof fetch): Promise<boolean> {
+  const spec = npmRelease(text);
+  if (!spec) return false;
+  const [, name, version] = spec;
+  try {
+    const response = await read(`https://registry.npmjs.org/${encodeURIComponent(name)}/${encodeURIComponent(version)}`, {
+      redirect: 'error', signal: AbortSignal.timeout(5000),
+    });
+    if (!response.ok) {
+      await response.body?.cancel();
+      return false;
+    }
+    const metadata = await response.json() as { name?: string; version?: string } | null;
+    return metadata?.name === name && metadata.version === version;
+  } catch {
+    return false;
+  }
+}
+
+export async function observeReleaseNeeds(needs: readonly OutsideNeed[], read = fetch): Promise<void> {
+  const releases = new Map<string, Extract<OutsideNeed, { kind: 'release' }>[]>();
+  for (const need of needs) {
+    if (need.kind !== 'release') continue;
+    const others = releases.get(need.text);
+    if (others) others.push(need);
+    else releases.set(need.text, [need]);
+  }
+  const pending = releases.entries();
+  await Promise.all(Array.from({ length: Math.min(8, releases.size) }, async () => {
+    for (const [text, occurrences] of pending) {
+      const met = await available(text, read);
+      for (const need of occurrences) need.met = met;
+    }
+  }));
+}

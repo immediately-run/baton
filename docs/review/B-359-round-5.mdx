@@ -1,0 +1,11 @@
+---
+title: B-359 review round 5
+description: Finding and disposition for the fifth review of runner fault attribution.
+---
+
+Reviewed [Baton #471](https://github.com/immediately-run/baton/pull/471) at `df17c6c61ac0ac2233b7c15d7a3c2dc66ad0de41`
+([review](https://github.com/immediately-run/baton/pull/471#pullrequestreview-6100619947)). Verdict: changes.
+
+| Finding | Disposition |
+|---|---|
+| [Requeueing reconcile can erase the displaced leg's own backoff](https://github.com/immediately-run/baton/pull/471#discussion_r4729312931) | Fixed: project the queued group's deadline from its original retry decisions. On an unchanged reconcile outcome or exhaustion, restore the displaced group's deadline, not reconcile's. S-BTN-336 checks refusal before each deadline and acceptance at each deadline. |

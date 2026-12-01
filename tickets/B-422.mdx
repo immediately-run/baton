@@ -1,0 +1,63 @@
+---
+title: "B-422 — The complete action registry: one authorize behind every surface, the router and CLI generated from it, full parity"
+id: B-422
+project: baton
+status: available
+updated: 2026-11-29
+repos:
+  - baton
+tags:
+  - roadmap-item
+order: 1128
+tier: critical
+description: "The part of B-25 that PR #382 does not deliver: every action in one registry with output schemas, one target-aware authorize, the router and CLI tree generated from it, and check:actions failing on anything outside it (G-BTN-120)."
+topics:
+  - baton
+owns: {}
+prs: []
+depends_on:
+  - B-25
+---
+
+**Brief:** the owner, 2026-11-29 (in a Claude Code session on bering): "Split B-25 as proposed. yes". The proposal narrowed B-25 to what PR #382 delivers and moved the rest to this ticket, B-423 and B-424.
+
+**Spec:** [BATON_SPEC §11.3](../spec/BATON_SPEC/11-people.md#sec-11-3) ([R-BTN-129](../spec/BATON_SPEC/11-people.md#sec-11-3)), [§12.1](../spec/BATON_SPEC/12-security.md#sec-12-1), [§12.2](../spec/BATON_SPEC/12-security.md#sec-12-2), [§14](../spec/BATON_SPEC/14-api.md#sec-14); the design is part 1 of [the people-and-dashboard proposal](../spec/proposals/people-and-dashboard.md).
+
+**Depends on:** B-25 (keyed discovery and the registry entries this completes).
+
+**Used by:** B-76, B-157, B-192, B-204, B-423, B-424.
+
+### What to build
+
+From [B-25](B-25.mdx)'s plan, read with its dated status notes:
+
+1. **The registry.** `src/shared/actions.mjs`: every action one entry `{id, summary, callers, effect, input, output, http, ui?, delegated}`; a caller entry is `{principal, scope, roles?}`; the scopes are exactly `instance`, `repository`, `claim-holder` and `own`. CLI commands live in a second table.
+2. **One `authorize`**, target-aware, called by every surface.
+3. **Generated surfaces.** The router and the CLI's dispatch come from the registry (the command tree itself is B-157's).
+4. **Parity.** `npm run check:actions` fails when a route, command or tool is outside the registry, and when `delegated` and R-BTN-186 disagree.
+5. **The remaining entries**: B-25's *Hardening* and *Conditions and routes* lists that #382 does not register, but `ticket.cancel` (B-424). `ticket.resolve` (one step from the Resolve page, not confirmed by code) is registered by whichever of this ticket and B-56 lands second, `ticket.route` by whichever of this ticket and B-38 does.
+6. The check that replaces B-297's route-literal check.
+
+### Do not
+
+- Check authority anywhere but `authorize`.
+- Keep a second list of routes, commands or callers.
+
+### Exit criteria
+
+- [ ] S-BTN-100 in full and G-BTN-120 pass on both hosts, and move from [the proposals' scenarios](../spec/proposals/scenarios.md) into [the verification section](../spec/BATON_SPEC/15-verification.md#sec-15), the rules with them.
+- [ ] every route and command comes from the registry, checked by `check:actions`; removing any one dispatch branch fails it.
+- [ ] `npm test`, `npm run typecheck`, `npm run check:spec` and `npm run check:actions` green; merged under the review gate.
+
+### Trust
+
+No new input: requests keep the credentials and proofs they carry today. What changes is where authority is judged: one `authorize` from the registry, which is code reviewed in a PR. A route that moves must refuse every caller it refuses today.
+
+### Invariants
+
+- No caller gains an action: the registry's callers equal §12.1 and §14's for each route (R-BTN-129), shown by a test over both lists.
+- Destructive actions stay confirmed (§12.2); what a delegated key reaches stays R-BTN-186's.
+
+## Status
+
+_filed 2026-11-29. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._

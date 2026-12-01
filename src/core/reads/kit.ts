@@ -7,6 +7,7 @@ import { BatonError } from '../http';
 import { keyCaller, sessionCaller, type Action, type Caller, type SessionRole } from '../actions';
 import { checkCursor, mintCursor, page, PAGE_DEFAULT, type CursorBinding } from '../cursor';
 import { liveness } from '../stateVersion';
+import { runnerKeyAllowed } from '../runnerKeyPolicy';
 import type { BatonCore } from '../baton';
 import type { Config, Row, Store } from '../ports';
 
@@ -33,6 +34,8 @@ export type ReadCtx = {
 export type ReadCall = {
   action: Action;
   sessionLink: SessionLinkView;
+  runnerId?: number;
+  offerView?: 'fleet' | 'repository' | 'unavailable';
   /** A dashboard session or the authorized R-BTN-195 delivery poll. */
   showInteractionLinks: boolean;
   principal: ReadPrincipal;
@@ -58,6 +61,8 @@ export type ReadRoute = {
    *  events, ticket history) that could change without another table changing with it: its
    *  ETag then stands through runners' reports (B-287, S-BTN-243). */
   quiet?: boolean;
+  /** Resolve the selected dashboard runner before deciding a conditional read. */
+  offers?: boolean;
   /** False — or a predicate answering false for this call — where the answer must not be
    *  conditional (a read that does a check of its own after authorization). */
   etag?: false | ((call: ReadCall) => boolean);
@@ -95,7 +100,7 @@ export function canRead(cx: ReadCtx, principal: ReadPrincipal, repository: strin
   }
   if (principal.role === 'admin') return true;
   if (principal.role === 'owner') return cx.core.admin.owns(principal.cred, repository);
-  return hasGrant(cx.store, principal.cred, repository);
+  return runnerKeyAllowed(cx.store, principal.cred, repository) && hasGrant(cx.store, principal.cred, repository);
 }
 
 /** `canRead`, or the one refusal. */

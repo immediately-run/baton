@@ -22,7 +22,7 @@ import { RECOMMENDED_CLIENT } from '../../src/core/http';
 import { initMain, parseSyncArgs, syncMain } from '../../src/defaults/cli';
 import { serve } from '../../src/local/server';
 import { githubFake } from '../githubFake';
-import { claimItem, endClaim, keyCall, makeApiKey, ORIGIN, register, rows, setAdminKeys, setClock } from '../helpers';
+import { INFERS, claimItem, endClaim, keyCall, makeApiKey, ORIGIN, register, rows, setAdminKeys, setClock } from '../helpers';
 import { current } from '../hosts/local';
 import { makeKey } from '../lib/sshKeys';
 
@@ -206,7 +206,7 @@ describe('S-BTN-214 a plain-git home on a GitHub code repository', () => {
     expect(await rows<{ facts: string }>('SELECT facts FROM courses WHERE repository_id = ? AND id = ?', 'home', 'bug-report')).toEqual([{ facts: '[]' }]);
     expect(await rows<{ policy_json: string }>('SELECT policy_json FROM repository_policies WHERE repository_id = ?', 'home')).toMatchObject([{ policy_json: expect.not.stringContaining('"leg_state"') }]);
     const courses = [{ repository: 'home', course: 'create-pr', version: 3 }, { repository: 'home', course: 'bug-report', version: 1 }];
-    const a = await register('vm-a', { courses, capabilities: ['agent-venue', 'runner:leg-trees'] });
+    const a = await register('vm-a', { ...INFERS, courses, capabilities: ['agent-venue', 'runner:leg-trees'] });
     const claim = await claimItem('vm-a', a.secret, { ticket_id: 'home:LIN-1' });
     if (claim.status !== 200) throw new Error(`claim: ${JSON.stringify(claim.json)}`);
     expect(claim.json.leg_state).toBe('forge');
@@ -214,7 +214,7 @@ describe('S-BTN-214 a plain-git home on a GitHub code repository', () => {
     // path is in, and nothing else is.
     expect(claim.json.scope).toEqual(['acme/monorepo', 'you/home']);
     await endClaim('vm-a', a.secret, claim.json.claim_id, { end_reason: 'completed', status: 'completed', legs: [] });
-    const b = await register('vm-b', { courses, capabilities: ['agent-venue', 'runner:leg-trees'] });
+    const b = await register('vm-b', { ...INFERS, courses, capabilities: ['agent-venue', 'runner:leg-trees'] });
     const marker = await claimItem('vm-b', b.secret, { ticket_id: 'home:LIN-2' });
     if (marker.status !== 200) throw new Error(`claim: ${JSON.stringify(marker.json)}`);
     expect(marker.json.leg_state).toBe('branch');

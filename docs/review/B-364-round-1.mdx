@@ -1,0 +1,16 @@
+---
+title: B-364 review round 1
+description: Four blocking findings on PR head selection, delivery, and merge-candidate testing.
+---
+
+Reviewed [Baton #486](https://github.com/immediately-run/baton/pull/486) at
+`865f0a7d9a8e0f22d9f9bb6b16786fed4952178b`
+([review](https://github.com/immediately-run/baton/pull/486#pullrequestreview-6105605005)).
+The verdict was changes.
+
+| Finding | Disposition |
+|---|---|
+| [The stub guessed the PR branch from stale refs](https://github.com/immediately-run/baton/pull/486#discussion_r4733895155) | Both legs use the forge's mapped open PR and check its fetched head. The fake forge exercises an explicit PR link alongside a stale patterned branch. |
+| [A staging merge counted as delivery](https://github.com/immediately-run/baton/pull/486#discussion_r4733895160) | The merge verifier checks delivery to every repository's default branch. The staging regression covers `merge`, `run-tests`, and `fix`. |
+| [The preparatory push bypassed the red gate's no-op guard](https://github.com/immediately-run/baton/pull/486#discussion_r4733895165) | Preparation alone counts only if it changes the candidate. Regressions compare an unchanged candidate, an advanced base that changes the candidate, and a pushed conflict resolution. |
+| [Old gate verdicts survived a base-only advance](https://github.com/immediately-run/baton/pull/486#discussion_r4733895168) | Sync compares the marker's tested base against the observed default head. The regression checks routing without a PR push and then with a fresh marker on the same content. |

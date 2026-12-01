@@ -7,10 +7,26 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, pathOrNull } from '../../app/router';
 import { span } from '../../lib/format';
-import { useReads, type Read } from '../../lib/reads';
+import { useRead, useReads, type Read } from '../../lib/reads';
 import { Text } from '../../lib/Text';
 import { RelTime, StatusMark, useClock, type Tone } from '../../lib/ui';
 import type { RunnerName, TicketRow, TicketsAnswer } from './types';
+
+export function offerViewLabel(view: TicketsAnswer['offer_view']): string | undefined {
+  if (view === 'unavailable') return 'Selected runner unavailable; showing the repository queue.';
+  if (view === 'fleet') return 'Positions in the selected runner’s full offer order (first 500 offers).';
+  if (view === 'repository') return 'Positions in the selected runner’s offers within this repository (up to 500).';
+}
+
+export function OfferRunnerPicker({ base, value, onChange }: { base: string; value: string; onChange: (value: string) => void }) {
+  const roster = useRead<{ runners: (RunnerName & { alive: boolean; kind: string })[] }>(`${base}/runners`);
+  const runners = (roster.data?.runners ?? []).filter((r) => r.alive && r.kind !== 'legacy');
+  return <label>Order for <select value={value} onChange={(e) => onChange(e.target.value)}>
+    <option value="">Repository queue</option>
+    {value && !runners.some((r) => String(r.runner_id) === value) ? <option value={value}>Selected runner (unavailable)</option> : null}
+    {runners.map((r) => <option key={r.runner_id} value={r.runner_id}>{r.hostname} · {r.session_name}</option>)}
+  </select>{roster.error ? ' Runner list unavailable.' : null}</label>;
+}
 
 /** Each state word's shape and tone: the state reads without its colour. A word this table
  *  does not hold is drawn as its text beside the plain mark. */
@@ -21,6 +37,7 @@ export const STATE_MARKS: Record<string, { glyph: string; tone: Tone }> = {
   held: { glyph: '‖', tone: 'mut' },
   blocked: { glyph: '▲', tone: 'warn' },
   'backing-off': { glyph: '↻', tone: 'mut' },
+  'awaiting-sync': { glyph: '↻', tone: 'warn' },
   suspended: { glyph: '◇', tone: 'mut' },
   ready: { glyph: '○', tone: 'mut' },
   closed: { glyph: '✓', tone: 'ok' },
@@ -108,6 +125,8 @@ export function reasonOf(row: Pick<TicketRow, 'state' | 'detail' | 'eligible_run
     }
     case 'backing-off':
       return <>Backing off — <Text value={d.attempt ?? '—'} /> of <Text value={d.max_runs ?? '—'} /> failed attempts{num(d.until) !== null ? <>; offered again <RelTime at={d.until} /></> : null}</>;
+    case 'awaiting-sync':
+      return <>Waiting for a sync after the last claim ended.</>;
     case 'waiting-person':
       return <>Decision open — a person answers <Text mono value={d.leg ?? '—'} />{str(d.question_id) ? <> (question <Text mono value={d.question_id} />)</> : null}</>;
     case 'unconfirmed':
@@ -155,26 +174,49 @@ export interface Pages {
 }
 
 const withCursor = (base: string, cursor: string) => `${base}${base.includes('?') ? '&' : '?'}cursor=${encodeURIComponent(cursor)}`;
+const nextCursor = (data?: TicketsAnswer) => typeof data?.next_cursor === 'string' && data.next_cursor !== '' ? data.next_cursor : null;
 
 /** At most this many pages are followed without a click (the envelope's 5,000 tickets). */
 const AUTO_PAGES = 50;
 
 /** `base` (a `repo.tickets` path with its filters) page by page: each page's `next_cursor`
  *  names the next. With `auto` every page is followed to the end (the Board's two sections);
- *  without it `loadMore` takes one more. A changed `base` starts again from its first page. */
+ *  without it `loadMore` takes one more. A changed path or view starts from page one;
+ *  a changed cursor drops only the pages beyond that boundary. */
 export function useTicketPages(base: string, auto = false): Pages {
-  const [held, setHeld] = useState<{ base: string; cursors: string[] }>({ base, cursors: [] });
-  const cursors = held.base === base ? held.cursors : [];
-  const reads = useReads([base, ...cursors.map((c) => withCursor(base, c))]) as Read<TicketsAnswer>[];
-  const last = reads[reads.length - 1];
-  const next = typeof last?.data?.next_cursor === 'string' && last.data.next_cursor !== '' ? last.data.next_cursor : null;
+  const first = useRead<TicketsAnswer>(base);
+  const view = first.data?.offer_view;
+  const [held, setHeld] = useState<{ base: string; view: typeof view; cursors: string[] }>({ base, view, cursors: [] });
+  const sameOrder = held.base === base && held.view === view;
+  let cursors = sameOrder ? held.cursors : [];
+  // The URL stays the same on expiry, but a cursor from the offer order cannot page the queue.
+  if (!sameOrder) setHeld({ base, view, cursors });
+  const later = useReads(cursors.map((c) => withCursor(base, c))) as Read<TicketsAnswer>[];
+  const reads = [first];
+  let next = nextCursor(first.data);
+  for (const [i, page] of later.entries()) {
+    // Polls can finish out of order. Only an answered page in this view can
+    // confirm (or invalidate) the cursor for the following page.
+    if (!reads[i]?.data) break;
+    if (next !== cursors[i]) {
+      cursors = cursors.slice(0, i);
+      setHeld({ base, view, cursors });
+      break;
+    }
+    if (page.data && page.data.offer_view !== view) {
+      next = null;
+      break;
+    }
+    reads.push(page);
+    next = nextCursor(page.data);
+  }
   const loadMore = () => {
-    if (next !== null && !cursors.includes(next)) setHeld({ base, cursors: [...cursors, next] });
+    if (next !== null && !cursors.includes(next)) setHeld({ base, view, cursors: [...cursors, next] });
   };
   useEffect(() => {
-    if (auto && next !== null && cursors.length < AUTO_PAGES && !cursors.includes(next)) setHeld({ base, cursors: [...cursors, next] });
+    if (auto && next !== null && cursors.length < AUTO_PAGES && !cursors.includes(next)) setHeld({ base, view, cursors: [...cursors, next] });
     // `cursors.join` stands for the list: a new array with the same cursors is the same.
-  }, [auto, next, base, cursors.join('\n')]);
+  }, [auto, next, base, view, cursors.join('\n')]);
   const seen = new Set<string>();
   const rows: TicketRow[] = [];
   for (const r of reads) {
@@ -184,5 +226,5 @@ export function useTicketPages(base: string, auto = false): Pages {
       rows.push(t);
     }
   }
-  return { first: reads[0], rows, more: next !== null, loadMore, loading: reads.slice(1).some((r) => r.data === undefined && !r.error) };
+  return { first, rows, more: next !== null, loadMore, loading: later.some((r) => r.data === undefined && !r.error) };
 }

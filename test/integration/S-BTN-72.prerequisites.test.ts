@@ -1,8 +1,10 @@
-import { beforeEach, expect, it } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
 import { course, cutover, Git, keyCall, placed, rows, setAdminKeys, setClock, syncToken } from '../helpers';
 import { grantedRunner, signed } from '../lib/fleet';
 import { makeKey, type TestKey } from '../lib/sshKeys';
 
+import { observeReleaseNeeds } from '../../src/defaults/release-needs';
+import { ticketsMarkdown } from '../../src/defaults/tickets-markdown';
 const now = Date.parse('2026-10-16T12:00:00Z');
 let owner: TestKey;
 
@@ -169,4 +171,55 @@ it('S-BTN-82: keeps cycles and unknown tickets blocked, and retains the final pa
     expect.objectContaining({ ref: 'docs:W@closed', met: true }),
     expect.objectContaining({ ref: 'docs:UNKNOWN@closed', why: 'unknown-ticket' }),
   ]));
+});
+
+it('S-BTN-72: a registry observation blocks and later offers a ticket at the same git head', async () => {
+  const path = 'T.mdx';
+  const [ticket] = ticketsMarkdown([{ path, text: '---\nid: T\nneeds: [release:@immediately-run/dibber@9.9.9]\n---\n' }]).tickets;
+  const needs = ticket.outside_needs!;
+  const git = new Git().add('T', { outside_needs: needs });
+  const read = vi.fn<typeof fetch>().mockResolvedValueOnce(new Response('', { status: 404 }))
+    .mockResolvedValueOnce(Response.json({ name: '@immediately-run/dibber', version: '9.9.9' }));
+  await observeReleaseNeeds(needs, read);
+  expect(await git.post()).toMatchObject({ status: 200 });
+  await cutover(now);
+  const runner = await grantedRunner(owner, 'docs', 'runner', []);
+  const offer = () => runner.call('/v1/runner/recommendations');
+  const claim = (request_id: string) => runner.call('/v1/runner/claim', { request_id, ticket_id: 'docs:T' });
+  expect((await why('T')).json).toMatchObject({ ready: false, prerequisites: expect.arrayContaining([
+    expect.objectContaining({ kind: 'need', why: '@immediately-run/dibber@9.9.9', met: false }),
+  ]) });
+  expect((await signed(owner, '/v1/repositories/docs/tickets?state=blocked')).json).toMatchObject({ matched: 1 });
+  expect((await offer()).json.recommendations).toEqual([]);
+  expect((await claim('release-need-blocked')).json).toMatchObject({ code: 'blocked' });
+  await observeReleaseNeeds(needs, read);
+  expect(await git.refresh()).toMatchObject({ status: 200 });
+  expect((await signed(owner, '/v1/repositories/docs/tickets?state=blocked')).json).toMatchObject({ matched: 0 });
+  expect((await offer()).json.recommendations).toContainEqual(expect.objectContaining({ ticket_id: 'docs:T' }));
+  expect((await claim('release-need-met')).status).toBe(200);
+  expect(read).toHaveBeenCalledWith('https://registry.npmjs.org/%40immediately-run%2Fdibber/9.9.9', expect.objectContaining({ redirect: 'error' }));
+});
+
+it('S-BTN-72: only an owner can acknowledge the current person need; a changed entry is unmet', async () => {
+  const need = { kind: 'person', text: 'Approve the release' };
+  const git = new Git().add('T', { outside_needs: [{ ...need, met: true }] });
+  expect((await git.post()).status).toBe(400);
+  git.add('T', { outside_needs: [need] });
+  expect((await git.post()).status).toBe(200);
+  await cutover(now);
+  const runner = await grantedRunner(owner, 'docs', 'runner', []);
+  const route = '/v1/owner/docs/tickets/T/needs/met';
+  expect((await runner.call(route, { index: 1 })).status).not.toBe(200);
+  expect((await why('T')).json.ready).toBe(false);
+  expect((await runner.call('/v1/runner/claim', { request_id: 'person-need-blocked', ticket_id: 'docs:T' })).json).toMatchObject({ code: 'blocked' });
+  expect((await keyCall(owner, route, { index: 0 })).status).toBe(400);
+  expect((await keyCall(owner, route, { index: 1 })).status).toBe(200);
+  expect((await git.refresh()).status).toBe(200);
+  expect((await why('T')).json.ready).toBe(true);
+  expect((await runner.call('/v1/runner/recommendations')).json.recommendations).toContainEqual(expect.objectContaining({ ticket_id: 'docs:T' }));
+  git.add('T', { outside_needs: [{ ...need, text: 'Verify the release' }] });
+  expect((await git.post()).status).toBe(200);
+  git.add('T', { outside_needs: [need] });
+  expect((await git.post()).status).toBe(200);
+  expect((await why('T')).json.ready).toBe(false);
 });

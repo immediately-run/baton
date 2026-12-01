@@ -186,9 +186,15 @@ Not built either, each a design its rule below still states:
       reason the rule that raises it names. Every rule that raises one names it; nothing else
       lists them.
       - It carries a `detail` of identifiers and numbers only (§12.3).
-      - It closes when its cause ends. One raised within an hour of an earlier one of the same
+      - It closes when its cause ends, including the queue-health reports (R-BTN-75, R-BTN-72). One raised within an hour of an earlier one of the same
         `(type, ticket, ref)` closing is the same entry, its `detail` counting the raises
         (`reraised`).
+      - `baton.runner-faulting` is one notice per runner key in each repository with an
+        attributed end (R-BTN-122); a leg outcome on the key closes its notices. On attribution
+        or recovery, Baton evaluates `baton.fleet-faulting` in those repositories: one notice
+        when at least two different keys have unresolved bursts in the repository's window
+        measured from now, closed otherwise. Both notices group only that repository's
+        validated end reasons and error types, most frequent first, never error messages.
   - **Resolving.** A `baton.*` condition is answered only through Baton's own authenticated
     surfaces: `baton ticket resolve <ticket> <restart>` (R-BTN-127), or an owner's or
     administrator's dashboard session on the condition's resolve page,
@@ -261,6 +267,27 @@ Not built either, each a design its rule below still states:
       retry decision stays open until the leg succeeds, the ticket closes (R-BTN-12), or an owner
       answers it. A counted failure of that retry holds immediately and cannot time out again.
       An owner's `park` ends the decision and keeps or sets a hold; `retry` restarts the normal policy.
+  - **Runner faults (S-BTN-336).** The repository's `runner_faults` owner setting (R-BTN-66)
+    is `{tickets, window_s}` (2 to 100 distinct tickets, 1 to 86400 seconds); `null` or no
+    setting uses 3 tickets in 900 seconds. Each retryable `released:cannot-finish:*` end
+    uses its own repository's setting to test a rolling window ending now. The window counts
+    distinct tickets across all repositories on the key, including already attributed ends
+    that still fall in the window. If it qualifies, Baton keeps the ends in history but removes
+    their charges, recomputes automatic retry state from surviving charges and lifts any
+    exhaustion hold that no longer follows from them, recording the burst on the correction.
+    Where the surviving charges no longer support an exhaustion, the timed retry it was given is
+    an ordinary attempt. A renumbered ticket (R-BTN-147) is counted, and corrected at its
+    present id, over the claims of every id it has had, as is its displaced leg's delay; its claims keep theirs. Owner actions, an answered retry decision among them, and non-retryable
+    failures retain their normal handling.
+  - **Runner admission.** A re-key (R-BTN-117) carries the key's fault state and open notice to
+    the new key. A first burst backs off the key for five minutes; a new burst
+    doubles that delay up to one hour. A qualifying window with no already attributed ends is
+    a new burst, as is one that meets the threshold on ends at or after the last admission
+    deadline alone. Other qualifying ends are credited without extending the backoff. Until
+    that deadline, new claims on the key are refused `runner-backing-off` with `until`;
+    existing claims may continue. An accepted leg outcome clears admission backoff and
+    resets its delay: the next qualifying end starts at five minutes again. Neither pending
+    nor attributed ends leave the window on an outcome. The notices follow R-BTN-163.
   - **Owners' bounds.** The owners' `retry` setting, a Baton setting (R-BTN-66), bounds every
     policy: `{max_attempts, backoff_s}`, a ceiling on the first and a floor under the second,
     applied field by field as the stricter of the course's policy and the owners' bound. The

@@ -58,6 +58,17 @@ import courseSourceResolutions from './0143_course_source_resolutions.sql';
 import forgeScopeDeadline from './0144_forge_scope_deadline.sql';
 import syncProtocol from './0145_sync_protocol.sql';
 import exhaustedRetry from './0146_exhausted_retry.sql';
+import unranked from './0147_unranked.sql';
+import soak from './0148_soak.sql';
+import soakPositions from './0155_soak_positions.sql';
+import runnerFaults from './0157_runner_faults.sql';
+import outsideNeeds from './0156_outside_needs.sql';
+import executorProvides from './0158_executor_provides.sql';
+import queueHealth from './0159_queue_health.sql';
+import queueObservationFacts from './0160_queue_observation_facts.sql';
+import queueChainFacts from './0161_queue_chain_facts.sql';
+import queueOfferFacts from './0162_queue_offer_facts.sql';
+import usableInstances from './0163_usable_instances.sql';
 import eventLookups from './0049_event_lookups.sql';
 import alarmIndexes from './0052_alarm_indexes.sql';
 import retention from './0053_retention.sql';
@@ -80,6 +91,7 @@ import runnerViews from './0066_runner_views.sql';
 import leaseRecovery from './0123_lease_recovery.sql';
 import retirePolicyPins from './0070_retire_policy_pins.sql';
 import accessSignIn from './0071_access_sign_in.sql';
+import registrationTokens from './0086_registration_tokens.sql';
 import sessionLinkSecrets from './0079_session_link_secrets.sql';
 import interactionDeliveryGrant from './0080_interaction_delivery_grant.sql';
 import sessionLinkIncarnation from './0081_session_link_incarnation.sql';
@@ -97,6 +109,7 @@ import readyRequirements from './0125_ready_requirements.sql';
 import readyLegBlocks from './0126_ready_leg_blocks.sql';
 import { isUniqueViolation, logEvent, mintRunId, type Random } from '../core/db';
 import type { Store } from '../core/ports';
+import { DAY_MS } from '../core/validate';
 
 /** A migration: its SQL, and — when a step needs what SQL lacks, as a ULID needs the core's
  *  random source — a `backfill` run in the same transaction: after the SQL, or before it when
@@ -269,4 +282,21 @@ export const MIGRATIONS: Migration[] = [
   { id: 144, sql: forgeScopeDeadline },
   { id: 145, sql: syncProtocol },
   { id: 146, sql: exhaustedRetry },
+  { id: 147, sql: unranked },
+  { id: 148, sql: soak },
+  { id: 155, sql: soakPositions },
+  { id: 156, sql: outsideNeeds },
+  { id: 157, sql: runnerFaults },
+  { id: 158, sql: executorProvides },
+  // Install the queue triggers after 0156 rebuilds ticket_blocks.
+  { id: 159, sql: queueHealth },
+  { id: 160, sql: queueObservationFacts },
+  { id: 161, sql: queueChainFacts },
+  { id: 162, sql: queueOfferFacts },
+  { id: 163, sql: usableInstances },
+  { id: 86, sql: registrationTokens, backfill: (store, _random, now) => {
+    const at = now();
+    store.exec(`UPDATE credentials SET expires_at = ?, last_used_at = ?
+      WHERE kind = 'runner' AND revoked_at IS NULL AND public_key GLOB 'bak_* sha256:*'`, at + 90 * DAY_MS, at);
+  } },
 ];

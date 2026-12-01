@@ -136,7 +136,7 @@ describe('S-BTN-260 the tickets list (B-194)', () => {
     expect(state('C')).toEqual(['closed', []]);
 
     const r = byId(answer, 'R');
-    expect(Object.keys(r).sort()).toEqual(['course', 'detail', 'eligible_runners', 'expedite', 'failed_rule', 'order', 'parent', 'position', 'reasons', 'requires', 'requires_unmet', 'state', 'tags', 'ticket_id', 'title']);
+    expect(Object.keys(r).sort()).toEqual(['course', 'detail', 'eligible_runners', 'expedite', 'failed_rule', 'order', 'parent', 'position', 'rank', 'ready_position', 'ready_since', 'reasons', 'requires', 'requires_unmet', 'state', 'tags', 'ticket_id', 'title', 'to_end']);
     expect([r.title, r.course, r.position]).toEqual(['R — a fixture ticket', 'roadmap-pr', { station: 'filed', path_len: 0, next_leg: 'implement' }]);
 
     const run1 = byId(answer, 'RUN1').detail;
@@ -154,7 +154,7 @@ describe('S-BTN-260 the tickets list (B-194)', () => {
     const c = byId(answer, 'C');
     expect([c.title, c.detail]).toEqual([null, { at: T0, end: 'done' }]);
 
-    expect(answer.counts).toEqual({ unconfirmed: 1, running: 2, 'waiting-person': 1, held: 1, blocked: 2, 'backing-off': 1, suspended: 1, ready: 2, closed: 1, total: 12 });
+    expect(answer.counts).toEqual({ unconfirmed: 1, running: 2, 'waiting-person': 1, held: 1, blocked: 2, 'backing-off': 1, 'awaiting-sync': 0, suspended: 1, ready: 2, closed: 1, total: 12 });
     expect(answer.matched).toBe(12);
     // Ready first in the board's order, then the others by precedence and id, the closed last.
     expect(ids(answer)).toEqual(['R', 'K', 'U', 'RUN1', 'RUN2', 'P', 'HB', 'B', 'N', 'BO', 'S', 'C']);

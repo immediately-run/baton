@@ -6,6 +6,8 @@
 import { describe, it, expect } from 'vitest';
 import { CREATE_PR_COURSE, REVIEW_PR_COURSE, branchMatches, matchPatterns, prRefs, stationsPr, stationsReviewPr, ticketOwns, type BatonRecord, type PrFact } from '../../src/defaults/course-pr';
 import type { BranchCommit, RecordedLeg } from '../../src/defaults/pr-markers';
+import { validateCourse } from '../../src/core/course';
+import { legNeedsOf } from '../../src/core/graph';
 import { deliveredDetail, findDelivered, ticketRepositories, verifyDelivered, verifyPrOpen, verifyPrsMerged, type PrExec } from '../../src/defaults/pr-verify';
 import type { SourceTicket as PostedTicket } from '../../src/defaults/tickets-markdown';
 
@@ -14,6 +16,16 @@ const ticket = (id: string, over: Partial<PostedTicket> = {}): PostedTicket => (
 const pr = (over: Partial<PrFact> & { number: number }): PrFact => ({ head: `claude/A-${over.number}`, state: 'open', pushedAt: T0 - 1000, checks: ['success'], reviews: [], ...over });
 const run = (tickets: PostedTicket[], facts: PrFact[], closed = new Set<string>(), more: { done?: Set<string>; branchPatterns?: string[]; repository?: string } = {}) =>
   stationsPr({ tickets, facts, closed, ...more }).stations;
+
+it('S-BTN-64: the shipped course leaves models to the executor, and its agent legs need a class of one', () => {
+  expect(validateCourse(CREATE_PR_COURSE)).toEqual([]);
+  expect(CREATE_PR_COURSE.capability_types.inference).toMatchObject({ values: '^[a-z][a-z0-9-]{0,31}$', from: 'executor' });
+  const needs = legNeedsOf(CREATE_PR_COURSE);
+  expect(Object.fromEntries(Object.entries(needs).filter(([, n]) => n.length))).toEqual({
+    implement: ['inference:codegen-implement'], fix: ['inference:codegen-implement'], merge: ['inference:codegen-implement'],
+    review: ['inference:review'], archive: ['runner:claim-evidence'],
+  });
+});
 
 describe('no PR, or a closed unmerged one', () => {
   it('no PR is filed; implement waits while a dependency is not closed done, ready after', () => {
@@ -249,6 +261,29 @@ describe('create-pr: the run-tests gate (B-110)', () => {
     expect(place(commits, [recorded(2)]).next).toEqual([{ leg: 'review', state: 'ready', waiting_on: null }]);
   });
 
+  it.each(['green', 'red'] as const)('appends a %s retest from adjudicated without rewriting the path', (tests) => {
+    const commits = [...head, work(2, T0 + 2000, 1), work(3, T0 + 4000, 2)];
+    const reviews = [1000, 3000, 4500].map((offset) => ({ author: 'r', state: 'CHANGES_REQUESTED' as const, submittedAt: T0 + offset }));
+    const answers = [{ ticket: 'A', decision: 'review-rounds-3', answer: 'merge', answered_at: T0 + 5500 }];
+    const before = place(commits, [], { reviews }, answers);
+    expect(before).toMatchObject({ station: 'adjudicated', next_leg: 'run-tests' });
+    expect(before.path.at(-1)).toEqual({ leg: 'adjudicate', reached: 'adjudicated' });
+    // Git's commit date truncates the retest to the same second as the answer.
+    const retested = [...commits, marker(4, T0 + 5000, 3, tests)];
+    const record = [{ ...recorded(4), reached: 'adjudicated' }];
+    const after = place(retested, record, { reviews }, answers);
+    expect(after).toMatchObject({ station: 'adjudicated', next_leg: tests === 'green' ? 'merge' : 'fix',
+      path: [...before.path, { leg: 'run-tests', reached: 'adjudicated' }] });
+    if (tests === 'red') {
+      const fixedCommits = [...retested, work(5, T0 + 5000, 4)];
+      const fixed = place(fixedCommits, record, { reviews }, answers);
+      expect(fixed).toMatchObject({ station: 'fixed', next_leg: 'run-tests', path: [...after.path, { leg: 'fix', reached: 'fixed' }] });
+      const green = place([...fixedCommits, marker(6, T0 + 5000, 5, 'green')],
+        [...record, { ...recorded(6), reached: 'fixed' }], { reviews }, answers);
+      expect(green).toMatchObject({ station: 'fixed', next_leg: 'review', path: [...fixed.path, { leg: 'run-tests', reached: 'fixed' }] });
+    }
+  });
+
   it('red routes to fix from either edge of the loop, never back to implement', () => {
     // At pr-open: the implement → run-tests → fix edge — making the tests green is fixing.
     expect(place([...head, marker(2, T0, 1, 'red')], [recorded(2)])).toMatchObject({
@@ -405,9 +440,9 @@ describe('create-pr: three rounds, then the owner', () => {
     expect(place(three.slice(0, 2), { pushes: [T0 - 1000, T0 + 10], pushedAt: T0 + 10 })).toMatchObject({ station: 'reviewed', next_leg: 'fix' });
   });
 
-  it('the owner answers through Baton: merge → merge ready; owner → parked; round → a fourth review round', () => {
+  it('the owner answers through Baton: merge → gate pending; owner → parked; round → a fourth review round', () => {
     expect(place(three, {}, answer('review-rounds-3', 'merge'))).toMatchObject({
-      station: 'adjudicated', next_leg: 'merge', next: [{ leg: 'merge', state: 'ready', waiting_on: null }],
+      station: 'adjudicated', next_leg: 'run-tests', next: [{ leg: 'run-tests', state: 'ready', waiting_on: null }],
     });
     expect(place(three, {}, answer('review-rounds-3', 'owner'))).toMatchObject({
       station: 'adjudicated', next: [{ leg: 'merge', state: 'waiting', waiting_on: 'owner' }],
@@ -626,15 +661,19 @@ describe('the merge stub\'s merged verification (R-BTN-131)', async () => {
   const forge = (answers: Record<string, { open: unknown[]; merged: unknown[] }>): PrExec => (cmd, args) => {
     if (cmd === 'git') {
       if (args.join(' ') === 'remote get-url origin') return 'https://github.com/immediately-run/baton.git';
+      if (args[0] === 'check-ref-format' || args[0] === 'fetch' || args[0] === 'merge-base') return '';
+      if (args[0] === 'rev-parse') return 'c'.repeat(40);
       throw new Error(`git ${args.join(' ')}: not scripted`);
     }
     const at = args.indexOf('--repo');
     const a = answers[at < 0 ? '' : args[at + 1]];
+    if (args[0] === 'repo') return JSON.stringify({ defaultBranchRef: { name: 'main' } });
     if (a === undefined) throw new Error(`gh: cannot read ${at < 0 ? 'home' : args[at + 1]}`);
     return JSON.stringify(args[args.indexOf('--state') + 1] === 'open' ? a.open : a.merged);
   };
   const ask = (over: Partial<Parameters<typeof verifyPrsMerged>[0]> = {}) => ({ checkout, ticket: { id: 'baton:B-259', home: 'baton' }, ...over });
-  const pr = (number: number, headRefName = 'claude/B-259-export') => ({ number, headRefName, headRefOid: 'a'.repeat(40), isCrossRepository: false });
+  const pr = (number: number, headRefName = 'claude/B-259-export') => ({ number, headRefName, headRefOid: 'a'.repeat(40), isCrossRepository: false,
+    baseRefName: 'main', mergeCommit: { oid: 'b'.repeat(40) } });
 
   it('every matching PR merged and none open passes, naming the merged PRs', async () => {
     await expect(verifyPrsMerged(ask(), forge({ '': { open: [pr(400, 'claude/B-2590-other')], merged: [pr(357), pr(12, 'claude/B-25-x')] } }))).resolves.toEqual(['#357']);

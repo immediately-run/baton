@@ -26,6 +26,7 @@ Not built, each a design its rule below still states:
   |---|---|---|---|---|
   | station | the leg's `from` (R-BTN-69) | the ticket is at one of them | no block: only legs leaving the ticket's station are offered | `not-at`, with where the ticket is |
   | `ticket` | the leg's `requires.tickets`; the ticket's posted `depends_at` | the selected tickets are where the entry says | `<ticket>@at:<station>,…`, `@reached:…`, `@done`, `@withdrawn` or `@closed` | `not-at`, `not-reached`, `not-done`, `not-closed` (with where the other ticket is), `withdrawn`, `no-parent`, `unknown-ticket` |
+  | `need` | the ticket source posts `outside_needs` (R-BTN-74) | the sync observed the exact release, or an owner acknowledged the person need | one-based index, kind and text | the unmet need text |
   | `capability` | the leg's `requires.capabilities`; the ticket's posted `requires` clause (every leg) | the runner declares each and is granted it (rule 4, R-BTN-174) | the capability | `no-live-runner`; with `runner=me`, `not-declared` or `not-granted`; `full`, with the claims holding the seats where the asker may see them (R-BTN-178) |
   | `resource` | R-BTN-76 | a usable instance is not `unavailable` | the resource; `until` the first instance back | `unavailable`, with `until` |
   | `retry` | the leg's `retry` policy (R-BTN-122) | `retry_after` has passed | the leg; `until` = `retry_after` | `backing-off`, with `until` and `attempt: <n> of <max>` |
@@ -55,6 +56,13 @@ Not built, each a design its rule below still states:
     no second dependency store. The default markdown source translates `depends_on: [<id>]` to
     `{ticket: <id>, done: true, leg: <start_leg>}`, a qualified id as written, resolved by the
     sync's dependencies read (§4.4). `parent` is a link, never a block.
+  - **Outside needs.** A ticket posts at most 32 ordered entries, each with `kind` and at most
+    128 characters of nonempty plain `text`. For a `release` the text is an exact npm package
+    and version, and the sync posts the boolean `met`. A `person` entry cannot post `met`.
+    `baton owner need met <repository> <ticket> <index>` acknowledges the current `person`
+    entry at a one-based index, using an owner credential of that repository. The command logs
+    the act and refreshes the block immediately. An accepted post which removes, moves or
+    changes the entry clears the acknowledgement; a repeated identical post does not.
   - **Unmeetable entries fail closed.** A `parent` entry with no parent, a `posted` id Baton
     has not seen, or an entry a withdrawn ticket leaves unmet keeps its block and raises
     `baton.prerequisite-unmet`. When an accepted snapshot's ticket prerequisites form a cycle
@@ -85,7 +93,7 @@ Not built, each a design its rule below still states:
   `until`, `found`, `provisional`, `binds`) written in the transaction that causes it, so asking
   reads one repository-scoped index. The kinds and their `ref` are R-BTN-120's table.
   - **Where a row sits.** On its leg; on the whole ticket for a `depends_at` entry without `leg`
-    and for the ticket's `requires` clause.
+    and for the ticket's `requires` clause and outside needs.
   - **What a row refuses.** Every row refuses a claim and an advance into its leg, and a
     whole-ticket row every leg (rule 1), with three differences: a `capability` row refuses only
     each runner lacking the capability (rule 4); a `retry` row refuses as `backing-off` (rule
@@ -119,6 +127,14 @@ Not built, each a design its rule below still states:
     `ticket_requires` writes its rows in the same transaction. A ticket blocked 24 hours on a
     capability no live runner has raises `baton.capability-missing`. One runner's answer is
     rule 4, computed on the spot.
+  - **Queue health.** A leg posted `ready` and queued for 15 minutes raises ticket condition
+    `baton.unclaimable` if at least one live runner granted on the repository has asked and all
+    asking runners were refused it. For each untargeted claim, Baton counts the exclusion code
+    for each queued leg in scope. The condition's `detail.codes` lists codes and counts, most
+    frequent first. A claim, a departure from the queue, or an ask that passes for the leg clears
+    that evidence and closes the condition. Queued work with no live granted runner for 15 minutes
+    raises repository condition `baton.no-runner`; it closes when the queue empties or a granted
+    runner is live. Both are reports (R-BTN-163), not prerequisites.
   - **`found`.** A row a `blocked` end writes is `during-run`; every other row, including one
     present at the claim's start, is `before-start`.
   - Rows and the messages they cause count against the write budget (§2).
@@ -372,6 +388,12 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
   | 13 | No repository of the ticket (home, or a `repos:` entry with reach, R-BTN-140) has a held rename (R-BTN-138) | claim | `rename-held` |
   | `person` | The leg is not a person's (R-BTN-116) | claim, advance | `person` |
   | `floor` | Every guarantee a floor names holds on every repository the ticket reaches: its home and each `repos:` entry with reach (R-BTN-140, R-BTN-189) | claim, advance | `floor-broken` |
+  - **Ready list.** The read names the refusal of the runner that reached furthest in the
+    claim gates, including rule 1's final `awaiting-sync` check. The list of eligible runners
+    also applies the offer filters (including resource advice, closed intake and stopped repositories).
+    A ready leg waiting on the snapshot clause is shown as `awaiting-sync` rather than `ready`,
+    below the other ticket-local impediments. Needs you shows the last sync time and its failure
+    when reported (R-BTN-62).
 
   Rules `chain` (R-BTN-106), `isolation` (R-BTN-107), `entry` (R-BTN-109), `not-selected`
   (R-BTN-63) and `selection-pending` (R-BTN-205) are gates too; `trusted` is proposed (R-BTN-182). `isEligible`, in the shared decision
@@ -388,7 +410,18 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
 
 - **The default order** within a group: (1) expedite — `EXPEDITE` tag or override (R-BTN-12),
   within the lane's bound; (2) fewer legs to an end (`to_end`, R-BTN-69); (3) the sync's `rank`;
-  (4) the queued leg's `ready_since`, oldest first; (5) ticket id.
+  (4) the queued leg's `ready_since`, oldest first; (5) ticket id. `baton tickets order --ready`
+  prints the authenticated runner's `recommendations?all=1` in the served order, with each key and
+  the R-BTN-61 weight and group place. The Board and Tickets reads show the rank and, for ready
+  tickets, the offered position when a runner session is proved. A dashboard session may
+  select a live runner visible in its repository (`offer_runner`): administrators see the
+  actual merged positions of this repository's tickets, while scoped sessions see a separate
+  repository-only order that does not reveal gaps from other repositories. If the selected
+  runner is unavailable, the read identifies that and falls back to its repository view.
+  Without a proved or selected runner, Tickets and
+  the dashboard Board label the repository queue position after ticket-state precedence;
+  `baton board` and the raw Board read instead expose `posted_position` in the posted-ready
+  set, which can include a held or claimed ticket. Neither ordinal is an eligibility claim.
 
 - **Recommendations.** `GET /v1/runner/recommendations[?limit=n]` returns the merged list
   without claiming; `GET /v1/runner/next` is its first entry. Each entry has the ticket, its

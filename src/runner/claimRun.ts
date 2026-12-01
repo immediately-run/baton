@@ -11,13 +11,14 @@ import type { ScopeAction } from '../core/scope';
 import { BatonRefusal, batonUnreachable } from './api';
 import { outsideScope, pushesBetween, readRefState, type RefState } from './audit';
 import { CourseSourceUnavailable } from '../defaults/cli';
-import { sourceContext, advanceHome, claimScratch, courseOf, dropCourse, ensureSha, extractTicketSource, loadCourse, prepareClone, readHead, type CourseLoad } from './home';
+import { sourceContext, advanceHome, claimScratch, courseOf, dropCourse, ensureSha, extractTicketSource, isInferenceNeed, loadCourse, prepareClone, readHead, type CourseLoad } from './home';
 import { LEG_PROCESS, type ExecOptions, type Executor, type Handle, type Running, type SessionKind } from './executor';
 import { HOST_PLACEMENT_END, isPlacementFailure } from './placement';
 import { LegChannel, channelPath, type ChannelAnswer, type ChannelRequest } from './channel';
-import { MIN_SECRET_BYTES, createLegMasker, failureDetail, maskLegOutput, namesASecret, secretValues } from './mask';
+import { MIN_SECRET_BYTES, createLegMasker, failureDetail, maskLegOutput, maskStderrLine, namesASecret, secretValues } from './mask';
 import { checkEnd, type Output } from '../core/validate';
 import { checkedOutputs, checkMoveOutputs, decide, refusalKind, runNumber, shortWaitSpent, waitState } from './protocol';
+import { passesOf } from '../core/graph';
 import { leaseLostFrom, type PersistedClaim, type StateFile } from './state';
 import { bareTicketId } from '../defaults/ticket-state';
 import { digestOfRead, MARKDOWN_SOURCE } from '../defaults/ticket-versions';
@@ -349,7 +350,7 @@ export class ClaimRun {
   }
 
   /** Start a session of `kind` on the executor the host chose. */
-  private async startSession(kind: SessionKind, o: { session_id: string; run_id?: string; ticket?: string; leg?: string; snapshot_sha?: string; paths: string[]; env: Record<string, string>; channel?: string | null; autonomous?: boolean; reads_only?: boolean }): Promise<Handle> {
+  private async startSession(kind: SessionKind, o: { session_id: string; run_id?: string; ticket?: string; leg?: string; snapshot_sha?: string; paths: string[]; env: Record<string, string>; channel?: string | null; autonomous?: boolean; needs?: string[]; passes?: number; reads_only?: boolean }): Promise<Handle> {
     const run = kind === 'leg' ? o.run_id : undefined;
     try {
       const handle = await this.executor.start({
@@ -436,7 +437,10 @@ export class ClaimRun {
       // R-BTN-144: what a leg's stderr carries leaves masked — class 5 and class 6 by the shared
       // pattern, the leg's own class 7 set with it while its run streams, and by the drain after.
       // B-108: a drained line is leg activity either way — the beat's liveness line counts it.
-      onStderr: leg ? (l, frame) => { this.legLineAt = this.o.now(); leg.onStderr(l, frame); } : this.o.verbose ? (l: string) => { this.legLineAt = this.o.now(); this.o.log(maskLegOutput(`baton: ${call}: ${l}`, secrets)); } : undefined,
+      onStderr: leg ? (l, frame) => { this.legLineAt = this.o.now(); leg.onStderr(l, frame); } : this.o.verbose ? (l, frame) => {
+        this.legLineAt = this.o.now();
+        this.o.log(maskStderrLine(`baton: ${call}: ${l}`, frame, secrets));
+      } : undefined,
     });
   }
 
@@ -938,6 +942,8 @@ export class ClaimRun {
       // B-311: a reconcile leg's displaced leg and the evidence Baton captured for it.
       ...(typeof claim.displaced === 'string' ? { displaced: claim.displaced, evidence: claim.evidence ?? [] } : {}),
       leg: legName, run, ...(runId ? { run_id: runId } : {}),
+      // B-433: the blind passes this run makes in parallel inside its one session, when several.
+      ...(passesOf(course.graph.legs.get(legName), run) > 1 ? { passes: passesOf(course.graph.legs.get(legName), run) } : {}),
       snapshot: { sha: claim.snapshot_sha, path: gitPath, next: nextLegs },
       ...sourceContext(course),
       // B-127: the owner-signed commits a verified board post named — where the repository
@@ -956,6 +962,7 @@ export class ClaimRun {
       handoff: handoffUrl, resume, advice,
       ...(claim.previous_attempts?.length ? { previous_attempts: claim.previous_attempts } : {}),
       ...(claim.person_answer ? { person_answer: claim.person_answer } : {}),
+      ...(claim.decision_answers?.length ? { decision_answers: claim.decision_answers } : {}),
       checkout: this.checkout, session: state.session,
       state: this.state.view, runner: this.state.get().runner_id,
     };
@@ -1351,6 +1358,9 @@ export class ClaimRun {
         // R-BTN-107: the brief carries the leg's autonomy as a hint — the raise check below is
         // what enforces it, whatever the executor does with the hint.
         autonomous: course.graph?.legs.get(leg)?.autonomous === true,
+        needs: (course.graph?.legs.get(leg)?.requires ?? []).filter(isInferenceNeed),
+        // B-433: the run's blind passes, for the executor to provide each pass's model (R-BTN-107).
+        ...(typeof ctx.passes === 'number' && ctx.passes > 1 ? { passes: ctx.passes } : {}),
         ...(ctx.reads_only === true ? { reads_only: true } : {}),
       });
     } catch (e) {

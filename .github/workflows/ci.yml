@@ -32,8 +32,8 @@ jobs:
   test:
     runs-on: ubuntu-latest
     # No Quint here: the owner retired the Quint model on 2026-11-26 (B-271), and its removal
-    # from the repository follows. The suite takes ~9 minutes.
-    timeout-minutes: 25
+    # from the repository follows. Full runs took 15 to 24 minutes on 2026-11-30 (B-438).
+    timeout-minutes: 40
     outputs:
       publish: ${{ steps.version.outputs.publish }}
     steps:

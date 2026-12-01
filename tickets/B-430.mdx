@@ -1,0 +1,58 @@
+---
+title: "B-430 — Needs you lists every open decision, says what each answer does, and answers it there"
+id: B-430
+project: baton
+status: available
+updated: 2026-11-30
+repos:
+  - baton
+tags:
+  - roadmap-item
+order: 1116
+description: "A posted decision such as review-rounds-8 is on no Needs you listing today; the ticket page shows only its id. List each with why the ticket stopped, what each option does in plain words, and a button."
+topics:
+  - baton
+owns: {}
+prs: []
+depends_on: []
+---
+
+**Brief:** the owner, 2026-11-30 (in a Claude Code session on bering): the "needs you experience is super hard to understand": "The mitigation options are not obvious", "Often the mitigations cannot be triggered on-page, they need a CLI command to be run". Asked whether to file this and B-431, the owner answered "yes, your proposed order is good".
+
+**Spec:** [BATON_SPEC §7.3](../spec/BATON_SPEC/07-conditions.md#sec-7-3) ([R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3)), [§11.3](../spec/BATON_SPEC/11-people.md#sec-11-3) ([R-BTN-129](../spec/BATON_SPEC/11-people.md#sec-11-3)); [the UX rules](../docs/context/ux.mdx) 1, 3 and 4.
+
+**Depends on:** none. **Related:** B-431 (the batch), B-419 (what `round` runs), B-56 (Baton's own decisions become conditions) and B-161 (one way to ask a person): either may land first, and this ticket's read and buttons then read their rows. B-76 (owners' and members' sessions).
+
+### What is wrong today
+
+- `repo.needs-you` (`src/core/reads/conditions.ts`) returns the open conditions, the queued person legs, `baton:retries` as a batch and the listings. It returns no posted decision, so `review-rounds-<n>` is shown nowhere on Needs you.
+- The ticket page shows `Decision open: review-rounds-8` (`src/dashboard/screens/tickets/parts.tsx`), with no question, option or control.
+- A posted decision is answered only with an owner key and the CLI (`baton owner resolve`); no session route answers one. A person leg prints its `baton decision answer` line and says the page cannot answer it.
+- The words name what Baton stores, not what happens to the ticket. `round` is the costly case: it does nothing to the findings.
+
+### What to build
+
+1. **The read.** `repo.needs-you` gains `decisions`: each open posted decision with its ticket, title, station, question, `url`, age, and options. Each option carries a one-sentence `effect` in plain words, from `decisionOptionActions` (`src/core/blocks.ts`) and the option's grant. A course may give an option its own `effect` text, up to 200 characters, stored with the options; `create-pr` gives them for `merge`, `owner` and `round`. `round`'s text says what it runs, and follows B-419.
+2. **The answer.** `POST /v1/ui/tickets/{ticket}/decisions/{decision}/answer {answer, confirm?}`, registered with `owner.resolve`'s action (R-BTN-129), for an administrator's session, and for an owner's when B-76 lands. It calls `resolveDecision` unchanged; an option whose answer merges or parks asks for one confirmation naming the effect.
+3. **The screen.** One row per decision: the ticket and its title; a sentence on why it stopped ("Eight review rounds asked for changes; the last left 3 findings open", with a link to the PR); then each option as a button with its effect beneath. The CLI line may stand below, never instead of a button. A session that cannot answer says who can.
+4. **The ticket page** shows the same row.
+5. Every answer is kept in the ticket's history as today, with the session's actor.
+
+### Exit criteria
+
+- [ ] A scenario: a ticket whose sync posts `review-rounds-3` appears in `repo.needs-you` with its question and each option's effect; answering it there equals the CLI's answer, grant included; a decision answered elsewhere leaves the list.
+- [ ] A dashboard test: each option is a button with its effect text, and a session that cannot answer is shown who can.
+- [ ] `docs/context/ux.mdx`'s gap list and `docs/standard-courses.mdx` amended; `npm test`, `npm run typecheck`, `npm run spec:index` and `npm run check:wiki` green.
+
+### Trust
+
+A course's `effect` text is repository data, shown as text (§10.4) and bounded. The session route takes the role and repository checks the key route takes; an answer names one of the decision's own options. The question and options come from Baton's stored decision, never from the PR.
+
+### Invariants
+
+- Only an owner's or an administrator's authenticated act answers a decision ([R-BTN-129](../spec/BATON_SPEC/11-people.md#sec-11-3)); nothing in git answers one.
+- The page decides nothing about who may act: that is the read's and the registry's.
+
+## Status
+
+_filed 2026-11-30. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._

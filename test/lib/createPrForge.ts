@@ -11,7 +11,7 @@ const ids = { id: 7001, owner: { id: 31 }, default_branch: 'main' };
 /** One in-memory forge. gh and the sync see the same comments, PR and merge state. */
 export async function createPrForge(sha: string, now: () => number) {
   const pr = {
-    number: 7, html_url: PR_URL, state: 'open', merged_at: null as string | null,
+    number: 7, html_url: PR_URL, state: 'open', merged_at: null as string | null, merge_commit_sha: null as string | null,
     head: { ref: 'claude/T-1-fixture', sha, repo: { id: ids.id } },
     base: { ref: 'main', repo: { id: ids.id } },
   };
@@ -20,9 +20,10 @@ export async function createPrForge(sha: string, now: () => number) {
   const checks: { conclusion: string | null }[] = [{ conclusion: 'success' }];
   const merge = { refusal: null as string | null, attempts: 0 };
   const calls: string[] = [];
+  const prs = [pr];
   const routes: Record<string, unknown> = {
     [api]: ids,
-    [`${api}/pulls?state=all`]: [pr],
+    [`${api}/pulls?state=all`]: prs,
     [`${api}/pulls/7/commits`]: [{ sha, commit: { committer: { date: new Date(now() - 1000).toISOString() }, message: 'fixture work' } }],
     [`${api}/pulls/7/reviews`]: reviews,
     [`${api}/issues/7/comments`]: comments,
@@ -50,6 +51,7 @@ export async function createPrForge(sha: string, now: () => number) {
         else {
           pr.state = 'closed';
           pr.merged_at = new Date(now()).toISOString();
+          pr.merge_commit_sha = pr.head.sha;
           answer = Response.json({ merged: true });
         }
       } else if (req.method === 'GET' || (req.method === 'POST' && path === '/graphql')) {
@@ -68,7 +70,7 @@ export async function createPrForge(sha: string, now: () => number) {
   const address = server.address();
   if (address == null || typeof address === 'string') throw new Error('expected a TCP address');
   return {
-    url: `http://127.0.0.1:${address.port}`, calls, pr, comments, reviews, checks, merge,
+    url: `http://127.0.0.1:${address.port}`, calls, pr, prs, comments, reviews, checks, merge,
     close: () => new Promise<void>((resolve, reject) => server.close((err) => err ? reject(err) : resolve())),
   };
 }

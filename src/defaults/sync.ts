@@ -19,6 +19,7 @@ import { closeTicket, closesByTicket, closesOfCommits, exec, machineOf, setMachi
 import { DEFAULT_COURSE, builtIn, type BuiltIn } from './courses';
 import { readItems } from './read-items';
 import { parseFrontmatter, ticketsMarkdown, type MarkdownSettings, type TicketsResult } from './tickets-markdown';
+import { observeMarkdownNeeds } from './release-needs';
 import { clampUnsignedList, marksOf, signedControlOf, unsignedAgentConfig } from './signed-control';
 import { nodeKeygen } from '../shared/commitSign.mjs';
 import type { PostedControl, PostedAttestation } from '../core/board';
@@ -42,7 +43,7 @@ import { hostOf } from './forges/remote';
 import { git, gitText } from './git.mjs';
 import { attestEvidence, type EvidenceAttestation, type EvidencePorts, type UnconfirmedEnd } from './evidence';
 import { outputAttestation, syncAttestationBatch } from './output-evidence';
-import { SYNC_EVIDENCE } from '../shared/syncProtocol';
+import { SYNC_EVIDENCE, SYNC_UNRANKED } from '../shared/syncProtocol';
 
 const MARKERS_FILE_RETIRED = join('.baton', 'markers.jsonl');
 /** The control walks' git (B-127): untrimmed — a commit object's bytes are what its SSHSIG
@@ -151,6 +152,7 @@ interface Board {
     /** B-183 (§4.4): the ticket source's declaration. */
     source: { kind: 'markdown' | 'custom'; versions?: 'pinned' | 'current'; cli: string }; }
   outputEvidence: PostedAttestation[];
+  reportUnranked: boolean;
   /** A ticket's status at this reading for §6.7's confirmations: its file's, `live`, or null once closed. */
   statusOf: (id: string) => string | null;
 }
@@ -179,13 +181,15 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   // store can tell a stale read to refuse one.
   let result: TicketsResult;
   let sourceKind: 'markdown' | 'custom' = 'markdown';
+  let reportUnranked = true;
   let sourceVersions: 'pinned' | 'current' | null = 'pinned';
   const own = join(root, '.baton', 'tickets.mjs');
   const ctx = { root, settings, ...(record?.versions != null ? { versions: record.versions } : {}) };
   if (existsSync(own)) {
-    const mod = (await import(`${pathToFileURL(own).href}?at=${gitText(root, 'rev-parse', 'HEAD')}`)) as { default?: { tickets?: (ctx: unknown) => Promise<TicketsResult>; versions?: unknown; read?: unknown } };
+    const mod = (await import(`${pathToFileURL(own).href}?at=${gitText(root, 'rev-parse', 'HEAD')}`)) as { default?: { tickets?: (ctx: unknown) => Promise<TicketsResult>; versions?: unknown; read?: unknown; reportUnranked?: unknown } };
     if (typeof mod.default?.tickets !== 'function') throw new Error('.baton/tickets.mjs default-exports no tickets(ctx)');
     sourceKind = 'custom';
+    reportUnranked = mod.default.reportUnranked === true;
     const declared = mod.default.versions;
     if (declared !== undefined && declared !== null) {
       if (declared !== 'pinned' && declared !== 'current') throw new Error(`.baton/tickets.mjs exports versions ${JSON.stringify(declared)} — "pinned" or "current" (R-BTN-74)`);
@@ -200,9 +204,12 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     }
     result = await mod.default.tickets(ctx);
   } else {
-    result = stampMarkdownVersions(root, ticketsMarkdown(readItems(root, settings.items), settings), settings.items);
+    result = await observeMarkdownNeeds(stampMarkdownVersions(root, ticketsMarkdown(readItems(root, settings.items), settings), settings.items));
   }
   const closedIds = new Set(result.closed.map((c) => c.id));
+  if (reportUnranked) for (const t of result.tickets) {
+    if (t.rank == null && !closedIds.has(t.id)) log(`baton.unranked: ${t.id}${t.path ? ` (${t.path})` : ''} has no order`);
+  }
   const doneIds = new Set(result.closed.filter((c) => c.as === 'done').map((c) => c.id));
 
   // B-113: the qualified dependencies the live tickets name. Another repository's resolve
@@ -374,7 +381,7 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
         .map((ticket) => ({ ticket, done: true, leg: start }));
     }
     const branchPatterns = [c.branch_pattern ?? DEFAULT_BRANCH_PATTERN, ...(c.previous_branch_pattern ? [c.previous_branch_pattern] : [])];
-    const fnCtx = { ...ctx, course: c.id, repository, tickets, closed: closedIds, done: doneIds, facts, branchPatterns, graph: course, ...(record ? { baton: record } : {}), positions: outside?.positions };
+    const fnCtx = { ...ctx, course: c.id, repository, defaultHead: at, tickets, closed: closedIds, done: doneIds, facts, branchPatterns, graph: course, ...(record ? { baton: record } : {}), positions: outside?.positions };
     const syncMjs = syncMjsOf(c.id);
     const standard = src ? src.standard : builtIn(c.id);
     let fn: StationFn;
@@ -469,6 +476,7 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
       ...(attestations.length ? { attestations } : {}),
     },
     outputEvidence,
+    reportUnranked: sourceKind === 'custom' && reportUnranked,
     statusOf: (id) => (closedIds.has(id) ? null : status.get(id) ?? null),
   };
 }
@@ -737,19 +745,19 @@ async function syncWithSources(args: SyncArgs & { sourceCache: string }): Promis
   // so the next run is not held `sync-busy` for ten minutes. A post uses the number, accepted or
   // refused, so only an unposted one is given back. Kept here, not in the vendored syncOnce.
   let held: number | null = null;
-  const giveBack = async (): Promise<void> => {
+  const giveBack = async (failure?: 'read-failed'): Promise<void> => {
     if (held == null) return;
     const n = held;
     held = null;
-    await api.releaseObservation(n).catch(() => {}); // best effort: it lapses in ten minutes anyway
+    await api.releaseObservation(n, failure).catch(() => {}); // best effort: it lapses in ten minutes anyway
   };
   const once = async () => {
     try {
       const r = await syncOnceRun();
-      await giveBack();
+      await giveBack(r.outcome.startsWith('failed:') ? 'read-failed' : undefined);
       return r;
     } catch (e) {
-      await giveBack();
+      await giveBack('read-failed');
       throw e;
     }
   };
@@ -817,7 +825,7 @@ async function syncWithSources(args: SyncArgs & { sourceCache: string }): Promis
     buildPayload: async () => {
       const outputs = board!.outputEvidence.toSorted((a, b) => a.ticket.localeCompare(b.ticket) || a.ref!.localeCompare(b.ref!));
       const attestations = syncAttestationBatch(evidence, outputs, observation);
-      return { ...board!.payload, sync_features: [SYNC_EVIDENCE], ...(attestations.length ? { attestations } : {}) };
+      return { ...board!.payload, sync_features: [SYNC_EVIDENCE, ...(board!.reportUnranked ? [SYNC_UNRANKED] : [])], ...(attestations.length ? { attestations } : {}) };
     },
     statusOf: (id: string) => board!.statusOf(id),
     sleep,

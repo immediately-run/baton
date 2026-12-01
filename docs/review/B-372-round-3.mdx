@@ -1,0 +1,19 @@
+---
+title: B-372 review round 3
+description: Findings and fixes for checkout-local recovery of retired course declarations.
+---
+
+Reviewed [Baton #492](https://github.com/immediately-run/baton/pull/492) at `b460daf1`
+([review](https://github.com/immediately-run/baton/pull/492#pullrequestreview-6107833092)).
+Verdict: changes, with two blockers and one should-fix.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: a legacy home can inherit an unused merge parent's explicit settings](https://github.com/immediately-run/baton/pull/492#discussion_r4735732358) | Fixed. The one-time upgrade reads previously checked-out tips from the home's HEAD reflog, not every reachable revision. S-BTN-313 covers both a legacy home that never checked out a trial parent and a home that fast-forwards from the second parent. |
+| [Blocking: validating the whole historical list misses declarations accepted with a selection](https://github.com/immediately-run/baton/pull/492#discussion_r4735732365) | Fixed. Historical settings must parse, then any valid first match for a selectable name can establish explicit mode. S-BTN-313 covers an accepted selection beside a heartbeat-invalid entry, as well as wholly invalid settings. Startup still refuses a retired selection. |
+| [Should-fix: historical reads miss tracked settings symlinks](https://github.com/immediately-run/baton/pull/492#discussion_r4735732375) | Fixed. Git resolves links inside the historical tree for both settings files. S-BTN-313 removes both links and their targets before restarting. |
+
+The old CLI did not record which declarations it read. Recovery uses locally retained
+checkout tips as evidence; it cannot recover uncommitted settings or checkout transitions
+no longer in the reflog. Once the new reader records explicit mode, the marker survives
+independently of the reflog.

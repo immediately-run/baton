@@ -41,6 +41,7 @@ export interface ClaimAnswer {
   control?: { required: boolean; keys: string[]; register_moved?: boolean; [group: string]: unknown };
   advice?: unknown;
   person_answer?: { leg: string; option: string; answered_at: number; answered_by: string };
+  decision_answers?: { decision: string; answer: string }[];
   previous_attempts?: {
     claim_id: number;
     status: string;

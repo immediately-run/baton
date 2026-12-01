@@ -22,6 +22,7 @@ export type TicketsAnswer = {
   /** The rows the filters leave, across every page. */
   matched: number;
   server_time: number;
+  offer_view?: ReadCall['offerView'];
 };
 
 function ticketsAnswer(cx: ReadCtx, call: ReadCall): TicketsAnswer {
@@ -34,6 +35,17 @@ function ticketsAnswer(cx: ReadCtx, call: ReadCall): TicketsAnswer {
   if (after != null && !(typeof after === 'object' && typeof after.id === 'string' && Number.isInteger(after.n))) throw new BatonError('invalid-params', 'cursor: not a cursor of this read');
 
   const all = ticketRows(cx, repo, call.sessionLink);
+  const runner = call.runnerId;
+  if (runner != null) {
+    const offered = cx.core.claims.offerOrder(runner, call.offerView === 'repository' ? repo : undefined);
+    for (const row of all) if (row.state === 'ready') {
+      const order = offered.get(row.ticket_id);
+      row.ready_position = order?.position ?? null;
+      if (order) row.offer_order = order;
+    }
+    // Ready rows already precede the rest; sort by the verified runner's actual place.
+    all.sort((a, b) => (a.ready_position ?? Infinity) - (b.ready_position ?? Infinity));
+  }
   const needle = q.q?.toLowerCase() ?? null;
   const matched = all.filter((r) =>
     (!states || states.includes(r.state))
@@ -53,6 +65,7 @@ function ticketsAnswer(cx: ReadCtx, call: ReadCall): TicketsAnswer {
     counts: countStates(all),
     matched: matched.length,
     server_time: cx.now(),
+    ...(call.offerView ? { offer_view: call.offerView } : {}),
   };
 }
 
@@ -104,6 +117,6 @@ export const TICKET_READS: ReadRoute[] = [
   // Stalled, the lease ends, a backoff's end and the 24-hour window are the clock's.
   // The list is built from the tickets, their positions, claims, holds and conditions; the one
   // activity read behind it — a backing-off row's failed attempts — moves only as a claim ends.
-  { action: 'repo.tickets', clock: true, quiet: true, run: ticketsAnswer },
+  { action: 'repo.tickets', clock: true, quiet: true, offers: true, run: ticketsAnswer },
   { action: 'ticket.show', clock: true, run: ticketAnswer },
 ];

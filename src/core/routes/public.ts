@@ -6,8 +6,9 @@ import { checkBlockedOn, checkSequenceTake, COURSE_ID, SEQUENCE_KIND, TICKET_ID,
 import { HISTORY_PAGE_MAX } from '../history';
 import { boardView } from '../views';
 import type { SessionLinkView } from '../links';
-import type { ReadPrincipal } from '../reads/kit';
+import type { ReadCall, ReadPrincipal } from '../reads/kit';
 import { liveRepoParam, pathSegment, requireGrant, runnerSecret, ticketOf } from './kit';
+import { requireRunnerKeyPolicy } from '../runnerKeyPolicy';
 import { authenticated } from './principal';
 import { forgeCoordinates } from '../registry';
 
@@ -77,6 +78,7 @@ export async function sequenceRoute(core: Parameters<typeof authenticated>[0] & 
     }
   }
   const take = checkSequenceTake(body);
+  if (runnerKey) requireRunnerKeyPolicy(core.store, cred, repo);
   const home = core.registry.get(repo)!;
   return json({ ...core.sequences.next(repo, kind, take.floor, actor, take.forTicket), home: forgeCoordinates(home) });
 }
@@ -88,7 +90,7 @@ export async function sequenceRoute(core: Parameters<typeof authenticated>[0] & 
  * runner session's own answer, so it needs the session's secret. B-192: served through
  * src/core/reads/repository.ts, for a session beside those keys.
  */
-export async function repositoryRead(core: Parameters<typeof boardView>[0] & Pick<BatonCore, 'policies' | 'instance' | 'blocks' | 'history'>, req: Request, url: URL, repo: string, who: ReadPrincipal, sessionLink: SessionLinkView): Promise<Response | null> {
+export async function repositoryRead(core: BatonCore, req: Request, url: URL, repo: string, who: ReadPrincipal, sessionLink: SessionLinkView, runnerId?: number, offerView?: ReadCall['offerView']): Promise<Response | null> {
   const blocks = /^\/v1\/repositories\/([^/]+)\/tickets\/([^/]+)\/(blocks|prerequisites)$/.exec(url.pathname);
   const blocked = /^\/v1\/repositories\/([^/]+)\/blocked$/.exec(url.pathname);
   // R-BTN-81: a ticket's history, read by the principals that may read its blocks (§11).
@@ -126,7 +128,7 @@ export async function repositoryRead(core: Parameters<typeof boardView>[0] & Pic
       ? [...new Set(core.runners.grantedCapabilities(cred, repo))].filter((x) => x !== 'none').sort()
       : null;
   }
-  if (boardRead) return json(boardView(core, repo, granted, sessionLink));
+  if (boardRead) return json({ ...boardView(core, repo, granted, sessionLink, runnerId, offerView === 'repository'), ...(offerView ? { offer_view: offerView } : {}) });
   if (policy) return policyRead(core, repo);
   if (show) {
     const id = ticketOf(repo, show[2]);

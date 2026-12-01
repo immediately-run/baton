@@ -1,14 +1,15 @@
 import type { BatonCore } from '../baton';
 import { BatonError, json, readJson } from '../http';
 import { SESSION_COOKIE } from '../admin';
-import { checkAttestation } from '../validate';
+import { checkAttestation, checkNeedIndex } from '../validate';
 import { consentRoute } from '../dependencies';
 import { logEvent } from '../db';
 import { acceptsUnattestedHumanKey, type HumanKeyMinimum } from '../policy';
-import { liveRepoParam, pathSegment, qualifiedTicket, ticketOf } from './kit';
+import { RegistrationTokens } from '../registrationTokens';
+import { requireOwnerWrite, liveRepoParam, pathSegment, qualifiedTicket, ticketOf } from './kit';
 import { authenticated, verifySigned, type PersonPrincipal } from './principal';
 
-type OwnerCore = Pick<BatonCore, 'registry' | 'admin' | 'store' | 'now' | 'policies' | 'claims' | 'humanBreakGlass' | 'questions' | 'blocks' | 'requestSync'>;
+type OwnerCore = Pick<BatonCore, 'registry' | 'admin' | 'store' | 'now' | 'policies' | 'claims' | 'humanBreakGlass' | 'questions' | 'blocks' | 'requestSync' | 'ownerState'>;
 
 export function admitsBreakGlass(method: string, pathname: string): boolean {
   return (method === 'PUT' && /^\/v1\/owner\/[^/]+\/policy$/.test(pathname))
@@ -32,6 +33,25 @@ export async function ownerRoute(core: OwnerCore, req: Request, url: URL, princi
   if (!principal.breakGlass && !core.admin.owns(fp, repo)) throw new BatonError('forbidden', `this key does not own ${repo}`);
   const actor = `owner:${fp}`;
   const rest = o[2];
+  if (m === 'POST' && rest === 'tokens') {
+    const b = await body();
+    const authorize = await core.admin.tokenAuthorizer(repo, fp);
+    return json(await new RegistrationTokens(core.store, () => core.now()).mint(repo, actor, b, () => {
+      requireOwnerWrite(core.ownerState);
+      authorize();
+      const repository = core.registry.get(repo);
+      if (!repository || repository.retired_at != null) throw new BatonError('not-found', `no repository ${repo}`);
+    }));
+  }
+  const token = /^tokens\/([^/]+)\/revoke$/.exec(rest);
+  if (m === 'POST' && token) {
+    const b = await body();
+    const authorize = await core.admin.tokenAuthorizer(repo, fp);
+    return json(new RegistrationTokens(core.store, () => core.now()).revoke(repo, seg(token[1]), actor, b, () => {
+      requireOwnerWrite(core.ownerState);
+      authorize();
+    }));
+  }
   // B-90: the repository's grants and settings — and the policy's log below — are read in
   // src/core/reads/repository.ts (B-192: a session's reads too).
   // B-127: the repository's owner signing keys — public keys of its human-only owners — the
@@ -72,6 +92,13 @@ export async function ownerRoute(core: OwnerCore, req: Request, url: URL, princi
     return json(core.store.transaction(() => core.policies.floorsRoute(repo, b, { credential: fp, label: actor }, new Set(breakGlass.keys()))));
   }
   const resolve = /^tickets\/([^/]+)\/resolve$/.exec(rest);
+  const needMet = /^tickets\/([^/]+)\/needs\/met$/.exec(rest);
+  if (m === 'POST' && needMet) {
+    const ticket = ticketOf(repo, needMet[1]);
+    const b = await body() as { index?: unknown } | null;
+    const index = checkNeedIndex(b?.index);
+    return json(core.store.transaction(() => core.blocks.markNeedMet(ticket, index, actor)));
+  }
   if (m === 'POST' && resolve) {
     // An owner answers one of Baton's own decisions on a ticket of this repository.
     // A local id is this repository's, as the repository reads take it (§11).

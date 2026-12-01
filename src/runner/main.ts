@@ -7,7 +7,7 @@
 // half (`parseRunArgs`, `declareCourses`, `servedCourses`, `envAuth`) is unit-tested in
 // test/unit/runner-main.test.ts; the wiring is exercised end-to-end by S-BTN-41 against the
 // local host.
-import { git, gitText } from '../defaults/git.mjs';
+import { git, gitBuffer, gitText } from '../defaults/git.mjs';
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync, writeSync } from 'node:fs';
 import { homedir, hostname } from 'node:os';
 import { dirname, isAbsolute, join, relative } from 'node:path';
@@ -15,7 +15,7 @@ import { DEFAULT_URL } from '../client/config.mjs';
 import { checkDeclaredCourses } from '../core/validate';
 import { BatonApi, envAuth } from './api';
 import { HARNESS_ADAPTERS, harnessActivityPaths, selectHarness, type HarnessAdapter } from './harness';
-import { advanceHome, holdHome, legNeeds, readHead } from './home';
+import { advanceHome, holdHome, inferenceNeeds, legNeeds, readHead } from './home';
 import { cliBehind, cliPinLines, cliProfile, readCliPin } from './cliPin';
 import { Runner, stampLine, withTimestamps, type RunnerOptions } from './runner';
 import { LEG_PROCESS as LEG_WRAPPER, loadExecutor } from './executor';
@@ -181,12 +181,19 @@ export const RUN_USAGE = [
 /** B-86: whether the arguments ask for the usage — `--help` or `-h`, anywhere in them. */
 export const asksHelp = (argv: string[]): boolean => argv.includes('--help') || argv.includes('-h');
 
+const COURSE_SETTINGS = '.baton/baton.json';
+const INTERIM_SETTINGS = 'scripts/data/baton.json';
+
+function parseSettings(text: string): Record<string, unknown> {
+  const value = JSON.parse(text);
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('expected a JSON object');
+  return value;
+}
+
 /** A missing settings file is not the same as an unreadable or malformed declaration. */
 function settingsOf(home: string, path: string): Record<string, unknown> | null {
   try {
-    const value = JSON.parse(readFileSync(join(home, path), 'utf8'));
-    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('expected a JSON object');
-    return value;
+    return parseSettings(readFileSync(join(home, path), 'utf8'));
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
     throw new Error(`${path}: ${e instanceof Error ? e.message : String(e)}`);
@@ -195,26 +202,20 @@ function settingsOf(home: string, path: string): Record<string, unknown> | null 
 
 /** The version the home checkout names for every course it declares: `.baton/baton.json`'s
  *  `skills_version` first, then docs' interim `scripts/data/baton.json`; null when neither does. */
-const homeVersion = (home: string, batonJson: Record<string, unknown> | null): number | null => {
+const settingsVersion = (batonJson: Record<string, unknown> | null, readInterim: () => Record<string, unknown> | null): number | null => {
   if (typeof batonJson?.skills_version === 'number') return batonJson.skills_version;
-  const data = settingsOf(home, 'scripts/data/baton.json');
+  const data = readInterim();
   return typeof data?.skills_version === 'number' ? data.skills_version : null;
 };
 
-/** A repository's course declarations for the heartbeat (rule 9): the spec's
- * `.baton/baton.json` `courses: [{id, version}]` (§2c/R-BTN-51) first; docs' interim is the
- * skills_version every course runs at (`{course}` naming one, or the single directory). The
- * runner refuses to guess a version it cannot find — a wrong declaration silences rule 9.
- * B-103: an entry that names no version (`{"courses": [{"id": "create-spec"}]}`) is served at
- * the version the home names — skills_version is every course's version — never at a guess. */
-export function declareCourses(home: string, batonJson = settingsOf(home, '.baton/baton.json'), inferLegacy = true): RunnerOptions['courses'] {
+function explicitCourses(batonJson: Record<string, unknown> | null, versionOf: () => number | null): RunnerOptions['courses'] | null {
   if (batonJson?.courses !== undefined) {
     if (!Array.isArray(batonJson.courses)) throw new Error('.baton/baton.json courses must be an array');
     const named: { course: string; version: number | null }[] = [];
     let fallback: number | null | undefined;
     for (const c of batonJson.courses as Record<string, unknown>[]) {
       if (!c || typeof c.id !== 'string' || (c.version !== undefined && typeof c.version !== 'number')) throw new Error('.baton/baton.json courses[] entries must be {id, version?, ...}');
-      if (c.version === undefined && fallback === undefined) fallback = homeVersion(home, batonJson);
+      if (c.version === undefined && fallback === undefined) fallback = versionOf();
       named.push({ course: c.id, version: typeof c.version === 'number' ? c.version : fallback ?? null });
     }
     const missing = named.filter((c) => c.version == null).map((c) => c.course);
@@ -222,16 +223,29 @@ export function declareCourses(home: string, batonJson = settingsOf(home, '.bato
     return named.map((c) => ({ course: c.course, version: c.version as number }));
   }
   if (typeof batonJson?.course === 'string') {
-    const version = homeVersion(home, batonJson);
+    const version = versionOf();
     if (version == null) throw new Error('the home checkout names no course version (.baton/baton.json courses[] or skills_version, or scripts/data/baton.json)');
     return [{ course: batonJson.course, version }];
   }
+  return null;
+}
+
+/** A repository's course declarations for the heartbeat (rule 9): the spec's
+ * `.baton/baton.json` `courses: [{id, version}]` (§2c/R-BTN-51) first; docs' interim is the
+ * skills_version every course runs at (`{course}` naming one, or the single directory). The
+ * runner refuses to guess a version it cannot find — a wrong declaration silences rule 9.
+ * B-103: an entry that names no version (`{"courses": [{"id": "create-spec"}]}`) is served at
+ * the version the home names — skills_version is every course's version — never at a guess. */
+export function declareCourses(home: string, batonJson = settingsOf(home, COURSE_SETTINGS), inferLegacy = true): RunnerOptions['courses'] {
+  const versionOf = () => settingsVersion(batonJson, () => settingsOf(home, INTERIM_SETTINGS));
+  const explicit = explicitCourses(batonJson, versionOf);
+  if (explicit !== null) return explicit;
   if (!inferLegacy) return [];
   const coursesDir = join(home, '.baton', 'courses');
   if (!existsSync(coursesDir)) throw new Error(`${home} has no .baton/courses`);
   const listed = readdirSync(coursesDir).filter((d) => existsSync(join(coursesDir, d, 'course.json')));
   if (listed.length !== 1) throw new Error(`the home checkout runs ${listed.length} courses and .baton/baton.json names none: ${listed.join(', ')}`);
-  const version = homeVersion(home, batonJson);
+  const version = versionOf();
   if (version == null) throw new Error('the home checkout names no course version (.baton/baton.json courses[] or skills_version, or scripts/data/baton.json)');
   return [{ course: listed[0], version }];
 }
@@ -256,15 +270,214 @@ function selectCourses(declared: RunnerOptions['courses'], chosen: string | unde
   return [one];
 }
 
+type HistoryGit = (args: string[]) => string;
+
+function checkoutTips(read: HistoryGit): string[] {
+  // A reflog entry retains both sides even across expiry gaps. Read the files backend's
+  // HEAD log once, using Git's per-worktree path, rather than looking up N selectors.
+  const path = read(['rev-parse', '--path-format=absolute', '--git-path', 'logs/HEAD']).trimEnd();
+  try {
+    const tips = new Set<string>();
+    for (const line of readFileSync(path, 'utf8').split('\n').reverse()) {
+      const entry = /^([0-9a-f]{40}|[0-9a-f]{64}) ([0-9a-f]{40}|[0-9a-f]{64}) /.exec(line);
+      if (entry) {
+        tips.add(entry[2]);
+        if (/[1-9a-f]/.test(entry[1])) tips.add(entry[1]);
+      }
+    }
+    return [...tips];
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
+  }
+  // Other ref backends (e.g. reftable) expose the old side via the numeric selector.
+  const tips = read(['reflog', 'show', '--no-show-signature', '--format=%H', 'HEAD']).trim().split('\n').filter(Boolean);
+  const count = tips.length;
+  if (!count) return [];
+  for (let n = 1; n < count; n += 1000) {
+    const selectors = Array.from({ length: Math.min(1000, count - n) }, (_, i) => `HEAD@{${n + i}}`);
+    tips.push(...read(['rev-parse', ...selectors]).trim().split('\n'));
+  }
+  try {
+    tips.push(read(['rev-parse', '--verify', `HEAD@{${count}}`]).trim());
+  } catch (e) {
+    // A creation entry has a zero old OID, so there is no older tip to resolve.
+    if (!(e as { stderr?: string }).stderr?.includes(`log for 'HEAD' only has ${count} entries`)) throw e;
+  }
+  return [...new Set(tips)];
+}
+
+/** Older CLIs left no marker. Use this checkout's retained HEAD transitions as evidence,
+ * not ancestry: a merge can include settings this home never saw. */
+function hadExplicitCourses(home: string, repository: string): boolean {
+  const deadline = performance.now() + FETCH_TIMEOUT_MS;
+  let firstBlobError: { error: unknown } | undefined;
+  const budget = () => {
+    const timeoutMs = Math.floor(deadline - performance.now());
+    if (timeoutMs <= 0) {
+      if (firstBlobError) throw firstBlobError.error;
+      throw new Error('timed out reading course declaration history');
+    }
+    return timeoutMs;
+  };
+  const read: HistoryGit = (args) => git(home, args, { timeoutMs: budget() });
+  const revisions = checkoutTips(read);
+  type SettingsBlob = { oid: string; size: number };
+  const resolveBlobs = (tips: string[], path: string): (SettingsBlob | null)[] => {
+    if (!tips.length) return [];
+    // Resolve tracked links inside each tree without loading the blobs themselves.
+    const requests = tips.map((tip) => `${tip}:${path}`);
+    const output: Buffer = gitBuffer(home, ['cat-file', '--batch-check=%(objectname) %(objecttype) %(objectsize)', '--follow-symlinks'], {
+      timeoutMs: budget(), input: `${requests.join('\n')}\n`,
+    });
+    let offset = 0;
+    const blobs = requests.map((request) => {
+      const end = output.indexOf(10, offset);
+      if (end < 0) throw new Error('incomplete historical settings lookup');
+      const line = output.toString('utf8', offset, end);
+      offset = end + 1;
+      const object = /^([0-9a-f]+) (blob|tree|commit|tag) (\d+)$/.exec(line);
+      if (object) return object[2] === 'blob' ? { oid: object[1], size: Number(object[3]) } : null;
+      if (line === `${request} missing`) return null;
+      const link = /^(?:symlink|dangling|loop|notdir) (\d+)$/.exec(line);
+      if (!link) throw new Error('unexpected historical settings lookup result');
+      // Git reports a byte count: link targets can contain newlines or non-UTF-8 bytes.
+      offset += Number(link[1]);
+      if (output[offset++] !== 10) throw new Error('incomplete historical settings link lookup');
+      return null;
+    });
+    if (offset !== output.length) throw new Error('unexpected data after historical settings lookup');
+    return blobs;
+  };
+  const configs = new Map<string, Record<string, unknown> | null>();
+  const remember = (oid: string, text: string) => {
+    try { configs.set(oid, parseSettings(text)); } catch { configs.set(oid, null); }
+  };
+  const configAt = (oid: string) => {
+    if (!configs.has(oid)) {
+      const timeoutMs = budget();
+      try {
+        remember(oid, git(home, ['cat-file', 'blob', oid], { timeoutMs }));
+      } catch (error) {
+        // This blob cannot prove explicit mode, but another checkout tip still can.
+        firstBlobError ??= { error };
+        configs.set(oid, null);
+      }
+    }
+    return configs.get(oid)!;
+  };
+  const loadBatch = (batch: Map<string, number>, timeoutMs: number) => {
+    const output = gitBuffer(home, ['cat-file', '--batch'], { timeoutMs, input: `${[...batch.keys()].join('\n')}\n` });
+    let offset = 0;
+    for (const [oid, size] of batch) {
+      const end = output.indexOf(10, offset);
+      if (end < 0 || output.toString('utf8', offset, end) !== `${oid} blob ${size}` || output[end + 1 + size] !== 10) {
+        throw new Error('unexpected historical settings blob');
+      }
+      remember(oid, output.toString('utf8', end + 1, end + 1 + size));
+      offset = end + 2 + size;
+    }
+    if (offset !== output.length) throw new Error('unexpected data after historical settings blobs');
+  };
+  function* settingsBatches(blobs: (SettingsBlob | null)[]) {
+    // Keep each prefetched batch well under Git's output cap. A large blob is read
+    // alone, and only if validation has not already succeeded in a newer batch.
+    const limit = 1 << 20;
+    for (let i = 0; i < blobs.length;) {
+      const batch = new Map<string, number>();
+      let bytes = 0;
+      let end = i;
+      for (; end < blobs.length; end++) {
+        const blob = blobs[end];
+        if (blob === null || configs.has(blob.oid) || batch.has(blob.oid)) continue;
+        const cost = blob.size + 128; // Allow for Git's header and delimiters.
+        if (bytes + cost > limit) break;
+        batch.set(blob.oid, blob.size);
+        bytes += cost;
+      }
+      if (batch.size) {
+        const timeoutMs = budget();
+        try {
+          loadBatch(batch, timeoutMs);
+        } catch {
+          // Retry a failed batch blob by blob to isolate the unreadable entries.
+          for (const oid of batch.keys()) configs.delete(oid);
+        }
+      }
+      if (end === i) end++; // configAt reads this large blob with the usual per-read cap.
+      yield blobs.slice(i, end).map((blob, index) => ({
+        blob, index: i + index, config: blob === null ? null : configAt(blob.oid),
+      }));
+      i = end;
+    }
+  }
+  const needsInterim = Symbol('needs interim settings');
+  const validExplicit = (config: Record<string, unknown>, fallback: () => Record<string, unknown> | null) => {
+    let declared: RunnerOptions['courses'] | null;
+    try { declared = explicitCourses(config, () => settingsVersion(config, fallback)); }
+    catch (e) {
+      if (e === needsInterim) return needsInterim;
+      return false;
+    }
+    if (declared === null) return false;
+    if (declared.length === 0) return true;
+    // The old CLI validated the heartbeat after --course selected the first matching entry.
+    // Any such valid selection is evidence, even if other entries would fail validation.
+    const names = new Set<string>();
+    for (const course of declared) {
+      if (names.has(course.course)) continue;
+      names.add(course.course);
+      try { checkDeclaredCourses([{ ...course, repository }]); return true; }
+      catch { /* try the next selectable course */ }
+    }
+    return false;
+  };
+  const results = new Map<string, boolean | typeof needsInterim>();
+  const checkedPairs = new Set<string>();
+  for (const batch of settingsBatches(resolveBlobs(revisions, COURSE_SETTINGS))) {
+    const pending: { tip: string; oid: string; config: Record<string, unknown> }[] = [];
+    for (const { blob, index, config } of batch) {
+      if (blob === null || config === null) continue;
+      const result = results.get(blob.oid) ?? validExplicit(config, () => { throw needsInterim; });
+      if (result === true) return true;
+      results.set(blob.oid, result);
+      if (result === needsInterim) pending.push({ tip: revisions[index], oid: blob.oid, config });
+    }
+    // Finish these declarations before reading the next batch of older primary
+    // blobs. Only resolve interim paths that the live parser actually needs.
+    for (const fallbacks of settingsBatches(resolveBlobs(pending.map(({ tip }) => tip), INTERIM_SETTINGS))) {
+      for (const { blob, index, config } of fallbacks) {
+        if (blob === null || config === null) continue;
+        const entry = pending[index];
+        const pair = `${entry.oid}:${blob.oid}`;
+        if (checkedPairs.has(pair)) continue;
+        if (validExplicit(entry.config, () => config) === true) return true;
+        checkedPairs.add(pair);
+      }
+    }
+  }
+  // Incomplete history cannot justify falling back to directory discovery.
+  if (firstBlobError) throw firstBlobError.error;
+  return false;
+}
+
 /** Once the home uses explicit declarations, removing them must not revive leftover directories. */
 export function courseReader(home: string, repository: string, chosen?: string): () => RunnerOptions['courses'] {
-  let inferLegacy = true;
+  // Like the runner lock, keep this per checkout and outside the working tree. Record it
+  // before a fast-forward can trigger exit 75, even if no empty heartbeat has been sent.
+  const marker = join(gitText(home, 'rev-parse', '--absolute-git-dir'), 'baton-explicit-courses');
+  let sawExplicit = existsSync(marker);
   let refreshing = false;
   return () => {
-    const config = settingsOf(home, '.baton/baton.json');
-    const next = selectCourses(declareCourses(home, config, inferLegacy), chosen, refreshing);
+    const config = settingsOf(home, COURSE_SETTINGS);
+    const explicit = config?.courses !== undefined || typeof config?.course === 'string';
+    const fromHistory = !explicit && !sawExplicit && !refreshing && hadExplicitCourses(home, repository);
+    const declared = declareCourses(home, config, !sawExplicit && !fromHistory);
+    const next = selectCourses(declared, chosen, refreshing);
     checkDeclaredCourses(next.map((course) => ({ ...course, repository })));
-    if (config?.courses !== undefined || typeof config?.course === 'string') inferLegacy = false;
+    if ((explicit || fromHistory) && !sawExplicit) {
+      writeFileSync(marker, '');
+      sawExplicit = true;
+    }
     refreshing = true;
     return next;
   };
@@ -318,17 +531,13 @@ export function fetchMain(home: string, log: (l: string) => void = () => {}, bra
 export function refreshHome(home: string, log: (l: string) => void): boolean {
   let branch: string | undefined;
   try {
-    branch = git(home, ['symbolic-ref', '-q', 'refs/remotes/origin/HEAD']).trim().match(/^refs\/remotes\/origin\/(.+)$/)?.[1];
-  } catch { /* fetch-only checkouts need not have origin/HEAD */ }
+    // The local origin/HEAD can still point to the old default after a rename.
+    branch = git(home, ['ls-remote', '--symref', 'origin', 'HEAD'], { timeoutMs: FETCH_TIMEOUT_MS })
+      .match(/^ref: refs\/heads\/(.+)\tHEAD$/m)?.[1];
+  } catch { /* log below and keep the last declaration */ }
   if (!branch) {
-    try {
-      branch = git(home, ['ls-remote', '--symref', 'origin', 'HEAD'], { timeoutMs: FETCH_TIMEOUT_MS })
-        .match(/^ref: refs\/heads\/(.+)\tHEAD$/m)?.[1];
-    } catch { /* log below and keep the last declaration */ }
-    if (!branch) {
-      log('baton: keeping the last course declaration: cannot resolve the default branch of origin');
-      return false;
-    }
+    log('baton: keeping the last course declaration: cannot resolve the default branch of origin');
+    return false;
   }
   if (!fetchMain(home, log, branch)) return false;
   let stays: string | null;
@@ -568,6 +777,7 @@ export async function runMain(argv: string[], io: { log?: (l: string) => void; f
     // B-86: the legs the runner's courses require, from the home checkout's working tree — what
     // a never-eligible runner says it lacks at startup. B-103: every served course's legs, as each
     // of them must declare by its own version (rule 9 per course).
+    inferenceNeeds: (served) => [...new Set(served.flatMap((c) => inferenceNeeds(home, readHead(home), c.course)))],
     legNeeds: (served) => served.flatMap((c) => legNeeds(home, readHead(home), c.course)),
     stateFile: join(cacheDir(), `${a.session}.json`),
     // R-BTN-202 (B-248): the home's local work queue, shared with `baton queue` and its other runners.
