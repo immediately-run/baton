@@ -1,0 +1,56 @@
+---
+title: "B-440 — The tenancy shell: Baton is served only at its origin, its objects are named and bound through one helper"
+id: B-440
+project: baton
+status: available
+updated: 2026-12-01
+repos:
+  - baton
+tags:
+  - roadmap-item
+description: "B-45's items 1 and 2, split out: the Worker and the local host refuse another authority, one shell helper names every object, the tenant's id is bound at its first request, and no workers.dev or preview URL is served."
+topics:
+  - baton
+owns: {}
+prs: []
+depends_on: []
+---
+
+**Brief:** the owner, 2026-12-01 (in a Claude Code session on bering), asked "B-45: split the shell slice from the rest? Then #350 could be reviewed as its own delivery, and the remaining work filed as a ticket.", answered "yes to all". This ticket is the shell slice; the rest stays [B-45](B-45.mdx).
+
+**Spec:** [BATON_SPEC §2.2](../spec/BATON_SPEC/02-deployments.md#sec-2-2) ([R-BTN-135](../spec/BATON_SPEC/02-deployments.md#sec-2-2)); [the multi-tenancy proposal](../spec/proposals/multi-tenancy.md); [§15](../spec/BATON_SPEC/15-verification.md#sec-15) (G-BTN-131).
+
+**Depends on:** none. **Related:** B-45 (what is left).
+
+### What to build
+
+1. **Served only at its origin** (R-BTN-135). The Worker answers `404` to a URL host that is not `BATON_ORIGIN`'s authority (lowercased, default port elided), before any object; the local host checks the actual `Host` header the same way. `wrangler.toml` sets `workers_dev = false` and `preview_urls = false`.
+2. **Object names and the handshake** (R-BTN-135).
+   - One helper in `src/shell/` names every object: the tenant's `idFromName('baton')`, any other `idFromName('baton/<kind>/<key>')`.
+   - The shell strips an inbound `x-baton-tenant`, then sets it.
+   - The object writes `baton_settings.tenant_id` at its first request, and refuses a different or absent id with `forbidden`, logged `tenant-mismatch`. A store that already holds data is bound before its first alarm.
+   - The local host's id is `baton` too.
+
+The code is [#350](https://github.com/immediately-run/baton/pull/350)'s, carried onto this ticket's own branch: #350's branch name counts as B-45's, so merging it would end B-45 with the rest unbuilt.
+
+### Exit criteria
+
+- [ ] G-BTN-131 passes on both hosts: a foreign authority with forged forwarding headers is refused before any object; a client-supplied tenant id is replaced; a missing or foreign handshake id is refused without rebinding.
+- [ ] An existing single-tenant store keeps its state and its alarm across the upgrade.
+- [ ] `wrangler.toml` serves no `workers.dev` or preview URL; the deployed object's name is unchanged.
+- [ ] Core stays tenant-blind: the static check fails if `src/core/` names the handshake outside comments.
+- [ ] `npm test` and `npm run typecheck` green.
+
+### Trust
+
+The request's authority and headers are untrusted. The tenant header is stripped from what a client sends and set by the shell only.
+
+### Invariants
+
+- The deployed object's name stays `baton`, so no release moves its state.
+- A refused authority reaches no object and no storage.
+- No router is built here: the multi-tenant host table, tenant record and `operator` sink stay out.
+
+## Status
+
+_filed 2026-12-01. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._
