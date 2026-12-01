@@ -2157,3 +2157,147 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** both were held non-retryable:blocked by main's broken wiki check, which was the only failure in their merge legs' tests (npm test ran lint, vitest, model:links, check:api and check:spec before it).
 - **Resolution:** owner resolve baton B-437 and B-269 baton:retries retry, by the owner key and the released CLI, after #547 merged and its sync ended (completed success).
 - **Autonomous handling:** a hold for a fault of the default branch lifts itself when the branch's check passes again (no ticket yet).
+
+## 2026-12-01 16:46 — #532 merged (records)
+
+- **Host:** bering
+- **Tickets:** #532
+- **Why it was needed:** its test check read SUCCESS on 409f60d24f7faa9370dfa9316795da4d87a788bd and no merge leg was running (B-435 and B-453 run-tests, B-438 implement).
+- **Resolution:** Merged by full head sha: MERGED 59d193bb42fec7a2965150d45227378438f1ddf7. Records continue on docs/interventions-1201d.
+- **Autonomous handling:** none; a record.
+
+## 2026-12-01 17:17 — every first review fails on the new CLI: two passes collide in the pinned executor
+
+- **Host:** bering
+- **Tickets:** B-435 (#546), B-453 (#548), B-433
+- **Why it was needed:** both first reviews since the restart ended cannot-finish:contract-output and their tickets are held; B-437's and B-269's later rounds use one pass and worked.
+- **Resolution:** None yet: the two tickets stay held, since a retry would fail the same way. Put to the owner: one pass in course.json for now, or CLI d78f5339 again by drain, or the executor. Merge legs of B-437 and B-269 were running, so nothing was merged.
+- **Autonomous handling:** none: the course, the CLI and the executor were not tried together before the move.
+
+## 2026-12-01 17:47 — sync of 67aae634 rerun
+
+- **Host:** bering
+- **Tickets:** baton-sync run 46695059985
+- **Why it was needed:** GitHub's GraphQL answered 502 at 16:46:13Z, so #550's B-459 was not on the board.
+- **Resolution:** Reran the failed job; a third GraphQL 5xx today.
+- **Autonomous handling:** a sync retries a transient GitHub 5xx itself; B-269 (#503) moves the sync off GraphQL.
+
+## 2026-12-01 17:55 — one review pass in create-pr, PR opened
+
+- **Host:** bering
+- **Tickets:** B-433, B-435, B-438, B-453
+- **Why it was needed:** the owner, 17:48: "Approved" to removing the passes block; B-438's first review failed the same way at 17:38.
+- **Resolution:** Opened https://github.com/immediately-run/baton/pull/553; merge when green and no merge leg runs, then retry the three. Claims already running hold the old course snapshot, so their first review may still fail once.
+- **Autonomous handling:** none: a change of course.
+
+## 2026-12-01 17:56 — #503 and #529 closed and reopened for a fresh check
+
+- **Host:** bering
+- **Tickets:** B-269, B-437
+- **Why it was needed:** their merge legs (17:22, 17:24) declined because CI was red on a merge with main from before #547; a rerun tests that same merge commit, and a push would cost B-269 its approval (8 of 8 reviews spent).
+- **Resolution:** Closed and reopened each within seconds, with no sync, no merge leg and no claim on either; heads unchanged. CI runs on the current main.
+- **Autonomous handling:** a hold caused by a red default branch lifts, and the check is run again, when the branch recovers.
+
+## 2026-12-01 17:56 — sync of 67aae634 rerun again
+
+- **Host:** bering
+- **Tickets:** baton-sync run 46695059985
+- **Why it was needed:** its first rerun also ended GitHub GraphQL 502 (16:48Z).
+- **Resolution:** Reran the failed job a second time.
+- **Autonomous handling:** as the entry before: retry a transient GitHub 5xx.
+
+## 2026-12-01 18:10 — FLDH-84 filed
+
+- **Host:** bering
+- **Tickets:** fieldhouse FLDH-84, B-433
+- **Why it was needed:** the owner, 18:09: "yes" to filing the executor ticket.
+- **Resolution:** Opened https://github.com/immediately-run/fieldhouse/pull/81 (ticket only; its merge is the owner's).
+- **Autonomous handling:** none: filing at the owner's word.
+
+## 2026-12-01 18:17 — #503 and #529 closed and reopened again
+
+- **Host:** bering
+- **Tickets:** B-269, B-437
+- **Why it was needed:** the 17:56 reopening started runs on the stale merge with 1aad88c7; #529's failed on B-40's links again at 18:13.
+- **Resolution:** With the merge refs now on 67aae634, no sync and no merge leg running and no claim on either, closed and reopened each once more; heads unchanged; corrected to the owner.
+- **Autonomous handling:** the same as the 17:56 entry.
+
+## 2026-12-01 18:21 — #553 merged: one review pass
+
+- **Host:** bering
+- **Tickets:** #553, B-435, B-438, B-443, B-453
+- **Why it was needed:** test SUCCESS on 5c08c586, no merge leg running; the owner approved it.
+- **Resolution:** Merged by full head sha: MERGED a6e9c0464fcc9b58087ff0ec821b8d2156904132. The four tickets are retried once the sync has read the new course.
+- **Autonomous handling:** none: the owner's choice.
+
+## 2026-12-01 18:25 — B-435 retried
+
+- **Host:** bering
+- **Tickets:** B-435
+- **Why it was needed:** its first review failed on the two-pass fault, which #553 (a6e9c046) removed from create-pr; the sync of a6e9c046 had succeeded.
+- **Resolution:** owner resolve baton B-435 baton:retries retry by the owner key and the released CLI.
+- **Autonomous handling:** a contract-output caused by a course or host fault is retried when that is fixed.
+
+## 2026-12-01 18:25 — B-453 retried
+
+- **Host:** bering
+- **Tickets:** B-453
+- **Why it was needed:** its first review failed on the two-pass fault, which #553 (a6e9c046) removed from create-pr; the sync of a6e9c046 had succeeded.
+- **Resolution:** owner resolve baton B-453 baton:retries retry by the owner key and the released CLI.
+- **Autonomous handling:** a contract-output caused by a course or host fault is retried when that is fixed.
+
+## 2026-12-01 18:25 — B-438 retried
+
+- **Host:** bering
+- **Tickets:** B-438
+- **Why it was needed:** its first review failed on the two-pass fault, which #553 (a6e9c046) removed from create-pr; the sync of a6e9c046 had succeeded.
+- **Resolution:** owner resolve baton B-438 baton:retries retry by the owner key and the released CLI.
+- **Autonomous handling:** a contract-output caused by a course or host fault is retried when that is fixed.
+
+## 2026-12-01 18:25 — B-443 retried
+
+- **Host:** bering
+- **Tickets:** B-443
+- **Why it was needed:** its first review failed on the two-pass fault, which #553 (a6e9c046) removed from create-pr; the sync of a6e9c046 had succeeded.
+- **Resolution:** owner resolve baton B-443 baton:retries retry by the owner key and the released CLI.
+- **Autonomous handling:** a contract-output caused by a course or host fault is retried when that is fixed.
+
+## 2026-12-01 18:26 — B-460, B-461, B-462 filed
+
+- **Host:** bering
+- **Tickets:** B-460, B-461, B-462
+- **Why it was needed:** the owner answered "Yes" to filing the three tickets on archive links, server-failed pushes and holds from a red default branch.
+- **Resolution:** Opened https://github.com/immediately-run/baton/pull/556; merged when green and no merge leg runs.
+- **Autonomous handling:** none: filing at the owner's word.
+
+## 2026-12-01 18:27 — #556 merged: B-460, B-461, B-462
+
+- **Host:** bering
+- **Tickets:** #556
+- **Why it was needed:** test SUCCESS on 4ac373e67b8376d4c6c8d56755220cdc74bdc16b, claims baton:B-318:run-tests baton:B-454:implement baton:B-401:run-tests, no merge leg.
+- **Resolution:** Merged by full head sha: MERGED db48bade0c1ede6a141212061776118c6525e2b2.
+- **Autonomous handling:** none: tickets only.
+
+## 2026-12-01 18:51 — #503 merged by hand (B-269)
+
+- **Host:** bering
+- **Tickets:** B-269, #503
+- **Why it was needed:** its merge leg declined at 17:24 on a red check from a stale base; review round 9 approved 97ab46cf; the check then read SUCCESS on a merge with 67aae634, and main plus #503 passed typecheck, the checks and 15 test files locally; claims baton:B-454:review baton:B-443:fix baton:B-438:fix. It conflicts with #529 in the generated bundles, and B-269 has no review left, so it went first.
+- **Resolution:** Merged by full head sha: MERGED c67ecc101985478684439665de3b712f5e7f7e0d. The next sync and deploy are watched.
+- **Autonomous handling:** B-462: the merge leg tests the current merge itself.
+
+## 2026-12-01 18:54 — B-401 retried
+
+- **Host:** bering
+- **Tickets:** B-401
+- **Why it was needed:** its claim predated #553 and its first review failed on the two-pass fault at 18:38.
+- **Resolution:** owner resolve baton B-401 baton:retries retry by the owner key and the released CLI; its next claim reads the one-pass course.
+- **Autonomous handling:** a contract-output caused by a course or host fault is retried when that is fixed.
+
+## 2026-12-01 18:55 — B-437 retried after #503 merged
+
+- **Host:** bering
+- **Tickets:** B-437 (#529)
+- **Why it was needed:** held since 17:22 on a red check from a stale base; its check then read SUCCESS on a merge with 67aae634, but #503's merge (c67ecc10) conflicts with it in 39 generated leg bundles. The supervisor began the merge locally and aborted it, unpushed: the merge leg's own instructions resolve a conflict.
+- **Resolution:** owner resolve baton B-437 baton:retries retry by the owner key and the released CLI.
+- **Autonomous handling:** a conflict with the default branch queues the fix or merge leg with no hold.

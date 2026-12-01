@@ -41,7 +41,8 @@ const detail = (comments: unknown[] = []) => ({
   [`/repos/acme/monorepo/issues/7/comments`]: comments,
 });
 /** A verdict line by `login` — a drive-by contributor as far as the association says. */
-const verdict = (login: string) => ({ user: { login }, author_association: 'CONTRIBUTOR', body: '<!-- baton:verdict approve -->\nbaton: home:LIN-1 review', created_at: '2026-11-12T12:30:00Z', html_url: 'https://github.com/acme/monorepo/pull/7#issuecomment-1' });
+const verdictAt = '2026-11-12T12:30:00Z';
+const verdict = (login: string) => ({ user: { login }, author_association: 'CONTRIBUTOR', body: '<!-- baton:verdict approve -->\nbaton: home:LIN-1 review', created_at: verdictAt, updated_at: verdictAt, html_url: 'https://github.com/acme/monorepo/pull/7#issuecomment-1' });
 /** The collaborator permission the fake forge reports for `login`, with the id it carries. */
 const permission = (login: string, p: string, id: number) => ({ [`/repos/acme/monorepo/collaborators/${login}/permission`]: { permission: p, user: { id } } });
 

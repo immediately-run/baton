@@ -15,7 +15,7 @@ export async function createPrForge(sha: string, now: () => number) {
     head: { ref: 'claude/T-1-fixture', sha, repo: { id: ids.id } },
     base: { ref: 'main', repo: { id: ids.id } },
   };
-  const comments: { id: number; html_url: string; user: typeof author; author_association: string; body: string; created_at: string }[] = [];
+  const comments: { id: number; html_url: string; user: typeof author; author_association: string; body: string; created_at: string; updated_at: string }[] = [];
   const reviews: unknown[] = [];
   const checks: { conclusion: string | null }[] = [{ conclusion: 'success' }];
   const merge = { refusal: null as string | null, attempts: 0 };
@@ -39,8 +39,9 @@ export async function createPrForge(sha: string, now: () => number) {
       let answer;
       if (req.method === 'POST' && path === `${api}/issues/7/comments`) {
         const id = 1000 + comments.length;
+        const at = new Date(now()).toISOString();
         const comment = { id, html_url: `${PR_URL}#issuecomment-${id}`, user: author, author_association: 'MEMBER',
-          body: JSON.parse(body).body, created_at: new Date(now()).toISOString() };
+          body: JSON.parse(body).body, created_at: at, updated_at: at };
         comments.push(comment);
         routes[`${api}/issues/comments/${id}`] = comment;
         answer = Response.json(comment, { status: 201 });
@@ -54,8 +55,11 @@ export async function createPrForge(sha: string, now: () => number) {
           pr.merge_commit_sha = pr.head.sha;
           answer = Response.json({ merged: true });
         }
-      } else if (req.method === 'GET' || (req.method === 'POST' && path === '/graphql')) {
-        answer = await read(`https://api.github.com${path}`, { method: req.method, body });
+      } else if (req.method === 'GET') {
+        const url = new URL(`https://api.github.com${path}`);
+        if (url.pathname === `${api}/pulls` && url.searchParams.get('state') === 'open') {
+          answer = Response.json(prs.filter((p) => p.state === 'open' && (!url.searchParams.has('head') || url.searchParams.get('head') === `acme:${p.head.ref}`)));
+        } else answer = await read(url.href, { method: req.method, body });
       } else {
         answer = Response.json({ message: `unexpected ${req.method} ${path}` }, { status: 404 });
       }

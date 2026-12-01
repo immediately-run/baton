@@ -1,0 +1,57 @@
+---
+id: B-462
+status: available
+topics: [baton]
+owns: {}
+prs: []
+title: "B-462 — A hold caused by a red default branch lifts when the branch recovers"
+depends_on: []
+updated: 2026-12-01
+tags: [roadmap-item]
+project: baton
+order: 2
+description: "When main is red, every merge leg ends blocked and its ticket is held until a person retries it, though the PR is not at fault. The leg says the default branch is red; the hold lifts and the check is read again once it is green."
+repos: [baton]
+---
+
+**Brief:** the owner, 2026-12-01 (in a Claude Code session on bering), asked for a yes or no on filing this: "Yes".
+
+**Spec:** [BATON_SPEC §6](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md) (blocks), [BATON_SPEC §7](../spec/BATON_SPEC/07-conditions.md) (the retry policy).
+
+**Depends on:** none. **Related:** B-460, whose fault made `main` red; B-269 and B-437, which were held by it.
+
+### What is wrong today
+
+On 2026-12-01 B-40's archive broke `main`'s wiki check. #529's and #503's merge legs failed at 15:53 on it, were retried after #547 fixed `main`, and ran again at 17:22. Both declined again: the PRs' own checks were still red, from a run on a merge with the broken `main`. Their tickets were held `non-retryable:blocked`.
+
+- **The leg can't tell whose fault it is.** A check that failed on the base's own fault reads like a check that failed on the PR.
+- **A rerun doesn't help.** GitHub reruns the same merge commit. Reopening the PR at 17:56 started a run on the stale merge commit too, because GitHub recomputes the merge ref only afterwards.
+- **A push does not help either.** It changes the head, so the approval is lost. B-269 had used eight of eight reviews.
+
+### What to build
+
+1. **Say it is the base.** When a required check fails on a PR, the merge leg compares the merge commit the check tested with the default branch. If the base it tested was red for the same check, or a later base fixed it, the leg ends with a retryable block naming the default branch, not `blocked`.
+2. **Lift it.** Baton clears that block when the default branch's check is green at a newer commit, and queues the merge leg.
+3. **Test the current merge.** The merge leg then runs its own test of the candidate merge, or has the forge test a merge with the current base, without changing the PR's head. A check is trusted only for the base its run checked out.
+4. **A red default branch is a condition** an owner sees once, not one per ticket.
+
+### Trust
+
+The leg trusts no text in a check's log to say whose fault it is. It compares commits and check conclusions the forge reports, and a failing check still blocks a merge until a run on the current base passes.
+
+### Invariants
+
+- No PR merges on a check that did not pass on the base it merges into.
+- A PR at fault still ends `blocked`.
+- The approved head is never changed.
+
+### Exit criteria
+
+- [ ] A test: two PRs whose checks fail only because of the base each wait on the default branch, and both merge legs are queued when it is green, with no owner action.
+- [ ] A test: a PR that fails on its own change still ends `blocked`.
+- [ ] A stale green or red result, from a run on an older base, does not decide a merge.
+- [ ] The scenario is named in §15 and `npm test` is green.
+
+## Status
+
+_filed 2026-12-01. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._
