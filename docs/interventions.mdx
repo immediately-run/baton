@@ -2453,3 +2453,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** its merge leg at about 23:25 left the merge to the owner: #529 changes Baton's course control paths under .baton/courses/ (CI was pending then). Round 4 approved e1aa8b27 with no open findings and its check is SUCCESS. B-318 (#555) landed at 00:22 and conflicted in src/migrations/index.ts (0165 and 0166 added at the same place).
 - **Resolution:** Merged main, kept both lines in id order (the migrator tracks by id), bundles match their source, typecheck and the checks pass, 24 affected test files (500 tests) pass. Pushed de139b24 while B-437 was held and unclaimed. B-437 is retried after a sync reads the head, so that it is gated and reviewed again; the merge itself then follows by hand under the owner's 2026-11-30 approval. A known gap: the new 'owner' review verdict needs a newer runner CLI.
 - **Autonomous handling:** B-456 (a merge leg left to the owner reaches nobody); B-463 (a conflict at reviewed goes to fix).
+
+## 2026-12-02 00:58 — #561 merged (records), then B-437 retried
+
+- **Host:** bering
+- **Tickets:** #561, B-437, #529
+- **Why it was needed:** #561: test SUCCESS on fe42433d, docs only, no merge leg (claims B-462:implement B-454:run-tests B-463:implement); nothing had synced since 00:27, so Baton still placed B-437 at reviewed on #529's old head. #529's check is SUCCESS on de139b24 merged with 11d09be0.
+- **Resolution:** #561 merged as d46d245a; its sync placed B-437 at fixed, next run-tests. B-437 retried (baton:retries retry), so that its merge-resolved head is gated and reviewed again; the merge by hand follows its approval.
+- **Autonomous handling:** B-456 (a merge left to the owner reaches nobody).
