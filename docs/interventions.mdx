@@ -2013,3 +2013,11 @@ Written at the owner's word, so that no detail is kept only in a session's conte
 - **Why it was needed:** the owner approved --dev for owner repo resync baton and asked what stopped FLDH-60's build.
 - **Resolution:** The resync was sent once, 13:24:47 UTC, from main's clean checkout; Baton answered ok and GitHub showed no workflow_dispatch in the next 84 s (newest dispatched run: 2026-11-26, by immediately-run-worker). FLDH-60: the session record of 13:13:01 UTC says 'Background task stopped from Remote Control'; the subagent was in its mutation tests (138 lines of results). Two orphaned test processes it left (734933, 736312) were stopped by PID.
 - **Autonomous handling:** none.
+
+## 2026-12-01 14:28 — the dispatch's likely cause found and a fix opened
+
+- **Host:** bering
+- **Tickets:** B-318, https://github.com/immediately-run/baton/pull/544
+- **Why it was needed:** Baton's dispatched syncs never reached GitHub.
+- **Resolution:** workerd refuses redirect 'error' (tested locally); PR opened with redirect 'manual' and a test that fails on the Workers runtime without it. Not merged. The App's key, installation and permission are untested until a resync after the deploy.
+- **Autonomous handling:** none.
