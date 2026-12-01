@@ -1845,3 +1845,11 @@ Written at the owner's word, so that no detail is kept only in a session's conte
 - **Why it was needed:** the owner's decision 5.
 - **Resolution:** `decision answer baton:B-40 confirmed` by the owner key and the released CLI, 12:47; B-40 is at `confirmed`, its `archive` leg queued and blocked on the capability `runner:claim-evidence`, which no runner here holds at present. The trial run goes into its own ticket.
 - **Autonomous handling:** none.
+
+## 2026-12-01 12:49 — the owner's decisions written; B-146, B-336 and B-244 found closed at merged
+
+- **Host:** bering
+- **Tickets:** B-318, B-374, B-40, B-406, B-450, B-451 (#538); B-146, B-336, B-244, B-140
+- **Why it was needed:** decisions 1, 2 and 5, and the release (npm serves `@immediately-run/dibber@0.5.0` since 12:49).
+- **Resolution:** #538 opened. B-406's need now names the release. Baton holds B-146, B-336 and B-244 closed at `merged`, undelivered, so nothing offers them, and B-366 depends on all three. B-140 waits on B-146. `baton:stalled` on B-140 closes by itself only when the sync stops posting its leg `waiting` (`settleStalled`, `src/core/blocks.ts`), as was assumed at 11:52. Moving them needs B-120, then B-447, then B-451; the owner is asked about a shorter way.
+- **Autonomous handling:** none.
