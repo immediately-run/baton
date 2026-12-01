@@ -88,7 +88,7 @@ process for development and CI. Nothing crosses a tenant.
 
 ### 2.2 Tenants
 
-- **R-BTN-135 (a tenant is a Baton, named by its origin).** `status: partly B-45`
+- **R-BTN-135 (a tenant is a Baton, named by its origin).** `status: partly B-440 B-45`
   - **What it is.** Everything one Baton holds and its administrators. It is Baton's own
     partition, not the platform's tenant.
   - **Its origin.** `https://<host>[:<port>]`, no path; a local host's is
@@ -97,8 +97,8 @@ process for development and CI. Nothing crosses a tenant.
     reaches every port): two local hosts on one machine use different hostnames.
   - **The origin binds every credential**: a signature's `@authority` (R-BTN-13), a CI token's
     audience (R-BTN-15, R-BTN-56), the host-only dashboard cookie and the origin check on
-    state-changing requests (R-BTN-16), and login and webhook URLs. No route, token or header
-    carries a tenant id.
+    state-changing requests (R-BTN-16), and login and webhook URLs. No public route, token or
+    header carries a tenant id as part of the wire contract.
   - **Served only at its origin.** The Worker answers `404`, before any object is reached, to a
     request whose URL host (lowercased, default port elided) is not the origin's authority. It
     uses the request URL's host, never `X-Forwarded-Host` or `Forwarded`; `workers_dev` and
@@ -108,6 +108,15 @@ process for development and CI. Nothing crosses a tenant.
     view, event, notice, export or stream spans two tenants. Names are unique within a tenant
     only; "per Baton" counters are per tenant; Baton never asks whether something exists in
     another tenant.
+  - **Object names.** The tenant's object is `idFromName(<tenant id>)`; any other object it
+    uses is `idFromName('<tenant id>/<kind>/<key>')`, through the same naming helper. The first
+    Cloudflare tenant and every local host use `baton`.
+  - **Handshake.** The shell replaces any client-supplied `x-baton-tenant` with its own id.
+    A new object records the id in `baton_settings.tenant_id` at its first accepted request.
+    The object refuses an absent or different id with `forbidden`, logged for the operator as
+    `tenant-mismatch`, not a tenant event. The alarm does no work until the id is recorded.
+    On upgrade, if the existing single-tenant store has no binding, its host can record
+    the fixed id before the first alarm so already scheduled work is not interrupted.
   - **Core is tenant-blind.** No `src/core/` function takes a tenant id; core reads only the
     shell's ports (R-BTN-55) and the host's `Config` (R-BTN-136).
   - A deployment serving several tenants is a router in front of this and changes no rule here.

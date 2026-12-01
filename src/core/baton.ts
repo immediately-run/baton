@@ -360,7 +360,7 @@ export class BatonCore {
    *  requests need not make it at all); a start always checks. */
   private alarmCheckedAt = -Infinity;
   private soakSampledAt = -Infinity;
-  private async keepAlarm(fromRequest = false) {
+  async keepAlarm(fromRequest = false) {
     const now = this.now();
     if (fromRequest && now - this.alarmCheckedAt < ALARM_EVERY_MS) return;
     this.alarmCheckedAt = now;

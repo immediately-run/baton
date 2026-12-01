@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { keyCall, payload, course, rows, setAdminKeys, setClock, syncCall, cutover, TOKENS } from '../helpers';
+import { keyCall, payload, course, rows, setAdminKeys, setClock, syncCall, cutover, ORIGIN, TOKENS } from '../helpers';
 import { makeKey } from '../lib/sshKeys';
 import { Runner } from '../../src/runner/runner';
 import { BatonApi } from '../../src/runner/api';
@@ -89,7 +89,7 @@ export async function handoff(ctx) { note(ctx, 'handoff'); return 'https://examp
       }))).status).toBe(200);
 
       const api = new BatonApi({
-        url: 'https://baton.test',
+        url: ORIGIN,
         transport: async (req) => {
           const res = await hostCall(req);
           if (successor === 'run' || !res.ok || !new URL(req.url).pathname.endsWith('/advance')) return res;

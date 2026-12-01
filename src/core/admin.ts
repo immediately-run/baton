@@ -10,7 +10,7 @@ import { BatonError, PENDING_COOKIE, SESSION_COOKIE } from './http';
 import { logEvent, randomHex } from './db';
 import { adminFingerprints, API_KEY_FINGERPRINT, KEY_FINGERPRINT, parseApiKeyLine, parseSshKey, sshPublicLine, verifyNamespacedSignature, type SshKey } from './auth';
 import { capabilitiesOf } from '../shared/vocabulary.mjs';
-import { COURSE_ID, DAY_MS, HOSTNAME, INSTANCE_NAME, SESSION_TOKEN, TAG, checkAsks, checkConfirm, checkDeliverInteractions, checkLogin, checkUnblockedTrigger, checkRepositoryId, checkRunnerFaults, HOLDING_TYPE, MAX_CLAIMS_CAP, parseAccessIdentities } from './validate';
+import { COURSE_ID, DAY_MS, HOSTNAME, INSTANCE_NAME, SESSION_TOKEN, TAG, checkAsks, checkConfirm, checkDeliverInteractions, checkGrantCapabilities, checkGrantMaxClaims, checkLogin, checkUnblockedTrigger, checkRepositoryId, checkRunnerFaults, GRANT_CAPABILITIES_MAX, parseAccessIdentities } from './validate';
 import { REMIND_AFTER_S, type Notices } from './notices';
 import { parseTranscriptRepo } from './links';
 import { checkCodeRepos, checkPushers, codeReposOf, crossHostEntries, homeForgeOf, pushersOf, writeCodeRepos, type CodeRepo } from './codeRepos';
@@ -33,14 +33,12 @@ const BARS_MAX = 200;
 const REQUIRED_BARS_MAX = 32;
 const LEGS_MAX = 64;
 const OWNERS_MAX = 16;
-const CAPABILITIES_MAX = 64;
 const BACKOFFS_MAX = 8;
 /** R-BTN-114: check courses a repository's `checks` map may name. */
 const CHECKS_MAX = 200;
 /** A registered repository's fields §11's change form may set besides weight and keys. */
 const LINK_FIELDS = ['remote', 'web_base', 'ci_identity', 'sync_workflow', 'mirror_workflow', 'dispatch'] as const;
 /** A capability or role name, as a heartbeat declares one. */
-const CAPABILITY = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const LABEL = /^[A-Za-z0-9][A-Za-z0-9 ._:@/-]{0,99}$/;
 
 export interface RequiredBar {
@@ -744,25 +742,23 @@ export class Admin {
       this.c.deprecated.tierFields(this.c.now(), actor, ['grant.max_tier'], 'grant', repository);
       delete b.max_tier;
     }
-    only(b, ['public_key', 'hostname', 'label', 'capabilities', 'max_claims', 'deliver_interactions', ...(by === 'admin' ? ['repository'] : [])], 'body');
-    const deliverInteractions = checkDeliverInteractions(b.deliver_interactions);
+    only(b, ['public_key', 'hostname', 'label', 'capabilities', 'add_capabilities', 'remove_capabilities', 'max_claims', 'deliver_interactions', ...(by === 'admin' ? ['repository'] : [])], 'body');
+    const delivery = b.deliver_interactions === undefined ? undefined : checkDeliverInteractions(b.deliver_interactions);
     const repo = this.c.registry.get(repository);
     if (!repo || repo.retired_at != null) throw new BatonError('not-found', `${repository} is not registered`);
     const key = await this.parsePersonOrRunnerKey(b.public_key, 'public_key');
     const hostname = b.hostname === undefined ? null : typeof b.hostname === 'string' && HOSTNAME.test(b.hostname) ? b.hostname : bad('hostname', 'must be a hostname');
     const label = b.label === undefined ? null : typeof b.label === 'string' && LABEL.test(b.label) ? b.label : bad('label', 'must be a short label');
-    // B-104 (R-BTN-121/174): a grant names capabilities and may name a typed holding —
-    // `<type>:<value>`, as `capability:*` and `key:*` always could by their type.
-    const raw = Array.isArray(b.capabilities) && b.capabilities.length <= CAPABILITIES_MAX && b.capabilities.every((x) => typeof x === 'string' && (CAPABILITY.test(x) || new RegExp(`^${HOLDING_TYPE}:[A-Za-z0-9:.*_/@-]{1,128}$`).test(x)))
-      ? (b.capabilities as string[]) : bad('capabilities', `must be at most ${CAPABILITIES_MAX} capability names`);
-    // Stored expanded (§4): a role as its capabilities; human-operator as itself — B-104 (rule 6
-    // retired, R-BTN-121 as amended): a capability like any other, granted by owners and
-    // administrators alike, checked by rule 4 as the literal it is.
-    const expanded = [...new Set([...capabilitiesOf(raw), ...(raw.includes('human-operator') ? ['human-operator'] : [])])].sort();
-    // R-BTN-4 (B-188): the owner's ceiling on how many claims the key's runner holds at once
-    // while claiming here — 1 to 32, default 1, set with the grant as its capabilities are.
-    const maxClaims = b.max_claims == null ? 1 : Number.isInteger(b.max_claims) && (b.max_claims as number) >= 1 && (b.max_claims as number) <= MAX_CLAIMS_CAP
-      ? b.max_claims as number : bad('max_claims', `must be an integer from 1 to ${MAX_CLAIMS_CAP}`);
+    const expanded = (field: string) => {
+      const names = checkGrantCapabilities(field, b[field]);
+      return names && capabilitiesOf(names);
+    };
+    const replace = expanded('capabilities');
+    const add = expanded('add_capabilities');
+    const remove = expanded('remove_capabilities');
+    if (replace && (add || remove)) bad('capabilities', 'choose replacement or additions/removals, not both');
+    if (add && remove && [...add].some((cap) => remove.has(cap))) bad('remove_capabilities', 'cannot also add a removed capability');
+    const limit = checkGrantMaxClaims(b.max_claims);
     const admins = await this.adminFingerprints();
     // B-145 item 12: granting a runner key is an `approvers.members` action, never a plain
     // owner's any more (R-BTN-188).
@@ -770,9 +766,29 @@ export class Admin {
     return this.c.store.transaction(() => {
       const role = this.roleOf(key.fingerprint, admins);
       if (role && role !== 'runner') throw new BatonError('conflict', `this key is already a ${role} key (R-BTN-57: one role per key)`);
-      const cred = this.rows<{ hostname: string; revoked_at: number | null; registration_token_id: string | null }>('SELECT hostname, revoked_at, registration_token_id FROM credentials WHERE id = ?', key.fingerprint)[0];
+      const cred = this.rows<{ hostname: string; label: string | null; revoked_at: number | null; registration_token_id: string | null }>('SELECT hostname, label, revoked_at, registration_token_id FROM credentials WHERE id = ?', key.fingerprint)[0];
       if (cred?.revoked_at != null) throw new BatonError('conflict', 'this key was revoked; the machine needs a new key');
       if (cred?.registration_token_id) throw new BatonError('conflict', 'a token-registered key stays within its token grant');
+      if (by === 'owner' && cred && label !== null && label !== cred.label && this.rows(
+        'SELECT 1 FROM runner_grants WHERE credential_id = ? AND repository_id != ? AND revoked_at IS NULL LIMIT 1', key.fingerprint, repository).length) {
+        throw new BatonError('conflict', 'only an administrator changes the label of a key granted to another repository');
+      }
+      const prior = this.rows<{ capabilities: string; revoked_at: number | null; max_claims: number; deliver_interactions: number }>(
+        'SELECT capabilities, revoked_at, max_claims, deliver_interactions FROM runner_grants WHERE credential_id = ? AND repository_id = ?', key.fingerprint, repository)[0];
+      const before = prior && prior.revoked_at == null ? {
+        hostname: cred?.hostname ?? null, label: cred?.label ?? null,
+        capabilities: JSON.parse(prior.capabilities) as string[], max_claims: prior.max_claims,
+        deliver_interactions: prior.deliver_interactions === 1,
+      } : null;
+      const capabilities = replace ?? new Set(before?.capabilities);
+      for (const cap of remove ?? []) capabilities.delete(cap);
+      for (const cap of add ?? []) capabilities.add(cap);
+      if (add && capabilities.size > Math.max(GRANT_CAPABILITIES_MAX, before?.capabilities.length ?? 0)) {
+        bad('add_capabilities', `the grant cannot grow past ${GRANT_CAPABILITIES_MAX} capabilities`);
+      }
+      const caps = [...capabilities].sort();
+      const maxClaims = limit ?? before?.max_claims ?? 1;
+      const deliverInteractions = delivery ?? before?.deliver_interactions ?? false;
       if (!cred) {
         if (!hostname) bad('hostname', 'the first grant of a key names its hostname');
         if (this.rows(`SELECT 1 FROM credentials WHERE hostname = ? AND revoked_at IS NULL AND kind IN ('runner','token')`, hostname).length) {
@@ -796,8 +812,7 @@ export class Admin {
         if (this.rows(`SELECT 1 FROM credentials WHERE hostname = ? AND revoked_at IS NULL AND id != ?`, hostname, key.fingerprint).length) throw new BatonError('conflict', `${hostname} already has a key in force`);
         this.exec('UPDATE credentials SET hostname = ? WHERE id = ?', hostname, key.fingerprint);
       }
-      const prior = this.rows<{ capabilities: string; revoked_at: number | null }>('SELECT capabilities, revoked_at FROM runner_grants WHERE credential_id = ? AND repository_id = ?', key.fingerprint, repository)[0];
-      const caps = expanded;
+      if (cred && label !== null && label !== cred.label) this.exec('UPDATE credentials SET label = ? WHERE id = ?', label, key.fingerprint);
       this.exec(`INSERT INTO runner_grants (credential_id, repository_id, capabilities, max_claims, granted_by, granted_at, deliver_interactions, accepted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                  ON CONFLICT (credential_id, repository_id) DO UPDATE SET capabilities = excluded.capabilities,
                    max_claims = excluded.max_claims, granted_by = excluded.granted_by, granted_at = excluded.granted_at,
@@ -807,7 +822,9 @@ export class Admin {
       this.event(actor, { act: 'grant', key: key.fingerprint, repository, capabilities: caps, max_claims: maxClaims, deliver_interactions: deliverInteractions }, repository);
       if (!prior || prior.revoked_at != null) this.c.dependencyVisibilityChanged();
       this.c.fleetChanged();
-      return { ok: true, fingerprint: key.fingerprint };
+      const after = { hostname: hostname ?? cred?.hostname ?? null, label: label ?? cred?.label ?? null,
+        capabilities: caps, max_claims: maxClaims, deliver_interactions: deliverInteractions };
+      return { ok: true, fingerprint: key.fingerprint, before, after };
     });
   }
 

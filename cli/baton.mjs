@@ -22,7 +22,7 @@
 //                [--sync-workflow PATH|none] [--mirror-workflow PATH|none] [--ci-identity …]
 //                [--add-owner-key PUB[,…]] [--add-sync-key PUB[,…]] [--add-mirror-key PUB[,…]] [--remove-sync-key FP[,…]]
 //   baton admin -i KEY repo retire ID [--yes]
-//   baton admin -i KEY grant REPO --key PUB [--hostname H] --capabilities a,b [--max-claims N] [--deliver-interactions]
+//   baton admin -i KEY grant REPO --key PUB [--hostname H] [--label L] [grant options below]
 //   baton admin -i KEY probe add --key PUB --label L
 //   baton admin -i KEY resource add NAME --scope account|service --schema FILE|JSON    (R-BTN-76)
 //   baton admin -i KEY instance add NAME --serves a,b --repositories x,y
@@ -45,7 +45,9 @@
 //                decision (R-BTN-75); `--on decision:*` is every decision waiting on a person
 //   baton admin -i KEY revoke FINGERPRINT [--yes]                  baton admin -i KEY open
 //   baton admin -i KEY state      — what the dashboard draws, as JSON, read with the key (B-118)
-//   baton owner -i KEY grant REPO --key PUB [--hostname H] --capabilities a,b [--label L] [--max-claims N] [--deliver-interactions]
+//   baton owner -i KEY grant REPO --key PUB [--hostname H] [--label L] [--max-claims N]
+//     [--capabilities a,b | [--add-capabilities a,b] [--remove-capabilities a,b]]
+//     [--deliver-interactions | --no-deliver-interactions]
 //   baton owner -i KEY revoke REPO FINGERPRINT [--yes]
 //   baton owner -i KEY owners REPO (--add PUB | --remove FINGERPRINT [--yes])
 //   baton owner -i KEY sign [--message TEXT] [--repo DIR] -- <paths>…   (B-127: a commit signed
@@ -285,7 +287,8 @@ function workingTreeRefusal(argv) {
  *  the owner and administrator commands' value-less flags (parseArgs booleans) are named here so
  *  `--yes --dev` still counts. An unknown boolean is read as value-taking, which refuses rather
  *  than bypasses — the safe direction. */
-const NO_VALUE_FLAGS = new Set(['transitive', 'cut-over', 'available', 'unavailable', 'clear', 'yes', 'json', 'admin', 'release-holders', 'no-required-bars', 'require-signed-control', 'no-require-signed-control', 'watch', 'all', 'confirm', 'api-keys', 'no-api-keys', 'dry-run']);
+const GRANT_SWITCHES = ['deliver-interactions', 'no-deliver-interactions'];
+const NO_VALUE_FLAGS = new Set(['transitive', 'cut-over', 'available', 'unavailable', 'clear', 'yes', 'json', 'admin', 'release-holders', 'no-required-bars', 'require-signed-control', 'no-require-signed-control', 'watch', 'all', 'confirm', 'api-keys', 'no-api-keys', 'dry-run', ...GRANT_SWITCHES]);
 function devFlagPositions(argv) {
   const at = [];
   for (let i = 1; i < argv.length; i++) {
@@ -480,7 +483,7 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
       throw new Error('baton admin repos | baton admin repo add|set|retire');
     }
     if (cmd === 'grant') {
-      const { flags, positional } = parseArgs(rest, ['deliver-interactions'], GRANT_FLAGS, 1);
+      const { flags, positional } = parseArgs(rest, GRANT_SWITCHES, GRANT_FLAGS, 1);
       return { method: 'POST', path: '/v1/admin/grants', body: grantBody(flags, readKey, { repository: repoOrHome(positional[0], home) }) };
     }
     if (cmd === 'probe' && rest[0] === 'add') {
@@ -617,7 +620,7 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
       return { method: 'GET', path: `/v1/owner/${encodeURIComponent(repoOrHome(positional[0], home))}/grants` };
     }
     if (cmd === 'grant') {
-      const { flags, positional } = parseArgs(rest, ['deliver-interactions'], GRANT_FLAGS, 1);
+      const { flags, positional } = parseArgs(rest, GRANT_SWITCHES, GRANT_FLAGS, 1);
       return { method: 'POST', path: `/v1/owner/${repoOrHome(positional[0], home)}/grants`, body: grantBody(flags, readKey, {}) };
     }
     if (cmd === 'revoke') {
@@ -755,7 +758,7 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
   throw new Error('baton admin … | baton owner … | baton board REPO | baton report soak REPO');
 }
 
-const GRANT_FLAGS = ['key', 'hostname', 'label', 'capabilities', 'max-claims'];
+const GRANT_FLAGS = ['key', 'hostname', 'label', 'capabilities', 'add-capabilities', 'remove-capabilities', 'max-claims'];
 
 /** §12.2's ask under a destructive action: `--yes` answers the prompt beforehand; without a
  *  TTY the command refuses rather than prompt a pipe. `out` and `in` are injected for the test. */
@@ -933,12 +936,18 @@ function ciIdentity(v) {
 }
 
 function grantBody(flags, readKey, extra) {
+  if (flags['deliver-interactions'] && flags['no-deliver-interactions']) throw new Error('choose --deliver-interactions or --no-deliver-interactions');
+  if (flags.capabilities !== undefined && (flags['add-capabilities'] !== undefined || flags['remove-capabilities'] !== undefined)) {
+    throw new Error('choose --capabilities or --add-capabilities/--remove-capabilities');
+  }
   return {
-    ...extra, public_key: readKey(need(flags.key, '--key')), ...(flags.hostname ? { hostname: flags.hostname } : {}), ...(flags.label ? { label: flags.label } : {}),
-    capabilities: list(flags.capabilities) ?? [],
+    ...extra, public_key: readKey(need(flags.key, '--key')), ...(flags.hostname ? { hostname: flags.hostname } : {}), ...(flags.label !== undefined ? { label: flags.label } : {}),
+    ...(flags.capabilities !== undefined ? { capabilities: list(flags.capabilities) } : {}),
+    ...(flags['add-capabilities'] !== undefined ? { add_capabilities: list(flags['add-capabilities']) } : {}),
+    ...(flags['remove-capabilities'] !== undefined ? { remove_capabilities: list(flags['remove-capabilities']) } : {}),
     // R-BTN-4 (B-188): how many claims the key's runner may hold at once while claiming here.
     ...(flags['max-claims'] ? { max_claims: Number(flags['max-claims']) } : {}),
-    ...(flags['deliver-interactions'] ? { deliver_interactions: true } : {}),
+    ...(flags['deliver-interactions'] || flags['no-deliver-interactions'] ? { deliver_interactions: !!flags['deliver-interactions'] } : {}),
   };
 }
 

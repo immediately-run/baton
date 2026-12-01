@@ -470,8 +470,8 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     off-branch sync want ([B-57](../../tickets/B-57.mdx), R-BTN-94).
 - **R-BTN-133 (repository code runs through the wrapper).** `status: partly B-42 B-353` R-BTN-143 governs snapshot reads. No repository
   code loads in the runner's process.
-  - **The wrapper** `legProcess.mjs`, the CLI's own, which the executor makes available where
-    its sessions run, runs every call into a script — `run`, `close`, `handoff`, a ticket
+  - **The wrapper** `legProcess.mjs`, the CLI's own, built as one file that needs nothing beside
+    it, which the executor makes available where its sessions run, runs every call into a script — `run`, `close`, `handoff`, a ticket
     source's exports (R-BTN-74), R-BTN-134's `tickets`, `stations`, `rank`, and a selector's
     `select` (R-BTN-205) — as `node
     legProcess.mjs <call> <script>`, `<call>` naming the export it calls, by the executor's
