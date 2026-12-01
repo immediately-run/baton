@@ -2125,3 +2125,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** the owner's yes to one more owner repo resync baton with --dev after #544's deploy.
 - **Resolution:** ed12fe77 and 1aad88c7 deployed (success, 15:22). The resync was sent once at 14:22:53 UTC from 1aad88c7; Baton answered ok and no sync run of any kind appeared in 90 s. So redirect 'error' was not the only fault. The cause is being looked for; no further resync is approved.
 - **Autonomous handling:** B-318.
+
+## 2026-12-01 15:47 — main's wiki check broken by B-40's archive; a fix opened
+
+- **Host:** bering
+- **Tickets:** B-40, B-437 (#529), B-269 (#503), #532, https://github.com/immediately-run/baton/pull/547
+- **Why it was needed:** B-40's archive leg (the first leg on the new CLI) moved the ticket file and left its relative links; check:wiki fails on main and on every PR, so the merge legs of B-437 and B-269 cannot pass.
+- **Resolution:** A PR fixes the 3 lines in tickets/archive/B-40.mdx; check:wiki passes locally. Not merged: two merge legs run, and a merge under them costs them their test. It is merged when they have ended and it is green.
+- **Autonomous handling:** no ticket yet: an archive leg must rewrite the moved file's relative links (or be refused where it would break the check).
