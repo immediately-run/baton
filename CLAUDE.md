@@ -5,7 +5,7 @@ See [AGENTS.md](AGENTS.md) for the manual ticket and runner workflows.
 Baton is specified by `BATON_SPEC`: `spec/BATON_SPEC/`, one file per section, and
 `spec/BATON_SPEC.md`, their generated index (B-179). Read the ticket and the spec sections
 it cites before changing anything. Amend a rule in its owning section and run
-`npm run spec:index`. See `README.md` for the layout.
+`npm run spec:index`. See `DEVELOPMENT.md` for the layout.
 
 `spec/` is a Grove bundle beside `tickets/` and `docs/` (B-180): every spec file is a page with
 `title` and `description` frontmatter (`npm run spec:index` writes the section files'), and
