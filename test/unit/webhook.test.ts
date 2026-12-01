@@ -242,7 +242,7 @@ describe('the core: self-filter, repository map, window (R-BTN-73)', () => {
 
   it('one dispatch per 30 seconds, then one trailing when the window that suppressed one closes', async () => {
     await withCore((c) => {
-      const at = (now: number) => new Webhooks({ store: c.store, scope: c.scope, want: () => {}, now: () => now });
+      const at = (now: number) => new Webhooks({ store: c.store, scope: c.scope, want: (id) => c.syncWants.request(id), now: () => now });
       expect(at(0).receive(d({}))).toMatchObject({ now: ['docs'], trailing: [] });
       expect(at(0).nextTrailing()).toBeNull();
       expect(at(10_000).receive(d({}))).toMatchObject({ now: [], trailing: ['docs'] });

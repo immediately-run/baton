@@ -258,6 +258,13 @@ export function tick() {
   return hostTick();
 }
 
+/** Isolate ticket-driven backstop demand from a want recorded by the claim end. */
+export function clearSyncWant(repository: string) {
+  return withCore((c) => {
+    c.store.exec('UPDATE repositories SET sync_wanted_at = NULL, sync_wanted_after = NULL WHERE id = ?', repository);
+  });
+}
+
 // ── the mirror (R3-1218) ──────────────────────────────────────────────────────────────────
 
 /** docs' mirror workflow, as its OIDC token names it (wrangler.toml's BATON_REPOSITORIES). */
@@ -963,6 +970,14 @@ export function clearRepositoryDispatch(repository: string): Promise<void> {
 export function restorePrePostedHeadBackfillIn(store: Pick<Store, 'exec'>, repository: string): void {
   store.exec('UPDATE board_head SET posted_sha = NULL WHERE repository_id = ?', repository).toArray();
   store.exec('DELETE FROM _baton_migrations WHERE id = 84').toArray();
+}
+
+/** Restore the schema from before the sync backstop migration, keeping legacy sync results. */
+export function restorePreSyncBackstopIn(store: Pick<Store, 'exec'>): void {
+  store.exec('DROP INDEX next_legs_sync_wait');
+  store.exec('DROP INDEX repositories_sync_targets');
+  store.exec('ALTER TABLE board_head DROP COLUMN last_posted_at');
+  store.exec('DELETE FROM _baton_migrations WHERE id = 166');
 }
 
 /** Restore the schema and absence of notices from before the unranked migration, keeping the fingerprint. */
