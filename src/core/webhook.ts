@@ -362,9 +362,9 @@ export class Webhooks {
   }
 
   /** Wake at the earliest deadline, not at the next periodic tick. */
-  nextDue(notBefore = -Infinity): number | null {
+  nextDue(): number | null {
     return this.syncDeadlines<{ at: number | null }>(Number.MAX_SAFE_INTEGER,
-      'SELECT min(at) AS at FROM deadlines WHERE enrolled = 1 OR at >= ?', notBefore)[0]?.at ?? null;
+      'SELECT min(at) AS at FROM deadlines')[0]?.at ?? null;
   }
 
   /** A delivery changes only the enrolled deadlines; avoid reading the board on this hot path. */
@@ -408,20 +408,30 @@ export class Webhooks {
     return [...out].sort();
   }
 
-  /** The alarm: the repositories whose trailing dispatch is due, each starting a new window. */
+  /** Clear due trailing hints and return only those a post has not answered. */
   dueTrailing(): string[] {
     const now = this.c.now();
     // A repository retired inside its window owes nothing (round 1, 1-B-5).
     this.c.store.exec(`UPDATE webhook_dispatch SET trailing_at = NULL WHERE trailing_at IS NOT NULL
                        AND EXISTS (SELECT 1 FROM repositories r WHERE r.id = webhook_dispatch.repository_id
                          AND (r.retired_at IS NOT NULL OR r.dispatch IS NULL))`);
-    const due = this.rows<{ repository_id: string }>('SELECT repository_id FROM webhook_dispatch WHERE trailing_at IS NOT NULL AND trailing_at <= ? ORDER BY repository_id', now).map((r) => r.repository_id);
-    for (const id of due) this.c.store.exec('UPDATE webhook_dispatch SET last_dispatch_at = ?, trailing_at = NULL WHERE repository_id = ?', now, id);
-    // The window's send is the path's own too: §7.1 times every dispatch here, and a backstop
-    // counting from the delivery's stamp — up to a window early — would resend a just-sent
-    // sync (round 5, 5-r1-2).
-    for (const id of due) this.c.store.exec(STAMP_UPDATE, now, id);
-    return due;
+    const due = this.rows<{ id: string; wanted: number; enrolled: number }>(`SELECT r.id,
+      r.sync_wanted_at IS NOT NULL AS wanted, s.repository_id IS NOT NULL AS enrolled
+      FROM webhook_dispatch d JOIN repositories r ON r.id = d.repository_id
+      LEFT JOIN webhook_syncs s ON s.repository_id = r.id
+      WHERE d.trailing_at IS NOT NULL AND d.trailing_at <= ? ORDER BY r.id`, now);
+    const dispatches: string[] = [];
+    for (const { id, wanted, enrolled } of due) {
+      // Preserve the legacy enrolled clock. For other repositories, only attempts count.
+      if (wanted || enrolled) {
+        this.c.store.exec('UPDATE webhook_dispatch SET last_dispatch_at = ?, trailing_at = NULL WHERE repository_id = ?', now, id);
+        if (enrolled) this.c.store.exec(STAMP_UPDATE, now, id);
+      } else {
+        this.c.store.exec('UPDATE webhook_dispatch SET trailing_at = NULL WHERE repository_id = ?', id);
+      }
+      if (wanted) dispatches.push(id);
+    }
+    return dispatches;
   }
 
   /** The earliest trailing dispatch still to come, for the alarm to fire at. */

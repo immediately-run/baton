@@ -256,7 +256,8 @@ export class BatonCore {
     // A trailing webhook dispatch owed from before a restart keeps its time (round 1, 1-A-4);
     // so do a trailing unblocked dispatch and the next reading to lapse (R-BTN-76, R-BTN-77).
     await this.armBy(this.webhooks.nextTrailing());
-    await this.armBy(this.webhooks.nextDue(this.now()));
+    const syncDue = this.webhooks.nextDue();
+    if (syncDue !== null) await this.armBy(Math.max(syncDue, this.now()));
     await this.armBy(this.blocks.nextDue());
     await this.armBy(this.resources.nextLapse());
     // R-BTN-90 (B-234): a claim deadline armed before a restart still wakes the alarm.
@@ -399,8 +400,7 @@ export class BatonCore {
     await this.ports.scheduler.set(sampleDue > now ? sampleDue : now + ALARM_EVERY_MS);
     // R-BTN-94: the sync backstop, independent of forge deliveries and scheduled workflows.
     const { dispatches, next } = this.store.transaction(() => this.webhooks.dueSync(sampleDue > now ? sampleDue : now + ALARM_EVERY_MS));
-    this.syncNow(this.store.transaction(() => this.webhooks.dueTrailing())
-      .filter((repository) => this.syncWants.wanted(repository, 'sync').wanted));
+    this.syncNow(this.store.transaction(() => this.webhooks.dueTrailing()));
     // B-229 (R-BTN-9): the reaper's share commits on its own, before the rest of the tick — a
     // later step that throws rolls back only itself, never the reaps (found live: twelve claims
     // held for days past their leases). A reap that could not be written is reported after

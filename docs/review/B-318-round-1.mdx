@@ -1,0 +1,17 @@
+---
+title: "B-318 review round 1"
+description: "Review findings and fixes for the sync alarm backstop."
+---
+
+Reviewed head: `3b08dbfd5cafdaf691485c39e017156dd858f5d7`.
+[Forge review](https://github.com/immediately-run/baton/pull/555#pullrequestreview-6139147906).
+Verdict: changes requested.
+
+- [Blocking: answered trailing hint postponed the backstop](https://github.com/immediately-run/baton/pull/555#discussion_r4760239295).
+  Fixed: clear an answered hint without stamping an unenrolled repository. Keep the legacy
+  enrolled clock. S-BTN-56 checks both paths and their exact deadlines.
+- [Blocking: upgrade could dispatch too early after a refresh and failed read](https://github.com/immediately-run/baton/pull/555#discussion_r4760239308).
+  Fixed: when the latest result replaced the accepted refresh, migration 0164 uses the newer
+  result as a conservative bound. S-BTN-56 reruns the migration on that sequence.
+- [Should-fix: startup discarded overdue backstop deadlines](https://github.com/immediately-run/baton/pull/555#discussion_r4760239324).
+  Fixed: arm overdue work for the current time. S-BTN-56 checks startup without a pending alarm.

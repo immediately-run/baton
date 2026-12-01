@@ -58,6 +58,83 @@ describe(`S-BTN-56 sync wants (${HOST})`, () => {
     expect(await backstop()).toBeNull();
   });
 
+  it.each([false, true])('clears an answered trailing hint without sending (enrolled: %s)', async (enrolled) => {
+    await setClock(T0);
+    const sent = await captureDispatches();
+    const git = new Git().add('A', {}, ciWait);
+    expect((await git.post()).status).toBe(200);
+    expect((await syncCall('/v1/sync/want', {})).status).toBe(200);
+    if (enrolled) await seedWebhookSync({ repository_id: 'docs', last_dispatch_at: T0 });
+    await setClock(T0 + 10_000);
+    expect((await syncCall('/v1/sync/want', {})).status).toBe(200);
+    await setClock(T0 + 20_000);
+    expect((await git.refresh()).status).toBe(200);
+    expect(await wanted()).toMatchObject({ wanted: false });
+    await setClock(T0 + 30_000);
+    await tick();
+    expect(sent).toEqual(['docs:sync']);
+    expect(await rows('SELECT last_dispatch_at, trailing_at FROM webhook_dispatch WHERE repository_id = ?', 'docs'))
+      .toEqual([{ last_dispatch_at: enrolled ? T0 + 30_000 : T0, trailing_at: null }]);
+
+    const due = T0 + SYNC_STALE_MS + (enrolled ? 30_001 : 20_000);
+    expect(await backstop()).toBe(due);
+    await setClock(due - 1);
+    await tick();
+    expect(sent).toEqual(['docs:sync']);
+    expect(await armedAt()).toBe(due);
+    await setClock(due);
+    await tick();
+    expect(sent).toEqual(['docs:sync', 'docs:sync']);
+  });
+
+  it('backs off conservatively after upgrade when a failed read replaced the refresh result', async () => {
+    await setClock(T0);
+    const sent = await captureDispatches();
+    const git = new Git().add('A', {}, ciWait);
+    expect((await git.post()).status).toBe(200);
+    await setClock(T0 + 520_000);
+    expect((await git.refresh()).status).toBe(200);
+    const failedAt = T0 + 530_000;
+    await setClock(failedAt);
+    expect((await syncCall('/v1/sync/observation', { release: await observe(), failure: 'read-failed' })).status).toBe(200);
+    await withCore((c) => {
+      c.store.exec('DROP INDEX next_legs_sync_wait');
+      c.store.exec('DROP INDEX repositories_sync_targets');
+      c.store.exec('ALTER TABLE board_head DROP COLUMN last_posted_at');
+      c.store.exec('DELETE FROM _baton_migrations WHERE id = 164');
+      c.migrate();
+    });
+    expect(await backstop()).toBe(failedAt + SYNC_STALE_MS);
+    await setClock(T0 + SYNC_STALE_MS);
+    await tick();
+    expect(sent).toEqual([]);
+    await setClock(failedAt + SYNC_STALE_MS);
+    await tick();
+    expect(sent).toEqual(['docs:sync']);
+  });
+
+  it('arms an overdue backstop immediately on startup when no alarm survived', async () => {
+    await setClock(T0);
+    const sent = await captureDispatches();
+    expect((await new Git().add('A', {}, ciWait).post()).status).toBe(200);
+    const restartedAt = T0 + SYNC_STALE_MS + 1;
+    await setClock(restartedAt);
+    await withCore(async (c) => {
+      const { ports } = c as unknown as { ports: Ports };
+      const previous = ports.scheduler;
+      let alarm: number | null = null;
+      ports.scheduler = { get: async () => alarm, set: async (at) => { alarm = at; } };
+      try {
+        await c.start();
+        expect(alarm).toBe(restartedAt);
+        await c.alarm();
+      } finally {
+        ports.scheduler = previous;
+      }
+    });
+    expect(sent).toEqual(['docs:sync']);
+  });
+
   it('does not send for an idle target or a suspended ticket without a target', async () => {
     await setClock(T0);
     const sent = await captureDispatches();

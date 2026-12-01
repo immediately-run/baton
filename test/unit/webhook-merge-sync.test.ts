@@ -140,7 +140,7 @@ describe('S-BTN-167 a merge dispatches the sync', () => {
 
   it('a second merge inside R-BTN-73’s 30 seconds is the window’s trailing dispatch', async () => {
     await withCore(async (c) => {
-      const at = (now: number) => new Webhooks({ store: c.store, scope: c.scope, want: () => {}, now: () => now });
+      const at = (now: number) => new Webhooks({ store: c.store, scope: c.scope, want: (id) => c.syncWants.request(id), now: () => now });
       expect(at(0).receive(d())).toEqual({ outcome: 'dispatched', now: ['baton'], trailing: [] });
       expect(at(10_000).receive(d())).toEqual({ outcome: 'dispatched', now: [], trailing: ['baton'] });
       expect(at(30_000).dueTrailing()).toEqual(['baton']);
