@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { cutover, Git, keyCall, placed, rows, setAdminKeys, setClock } from '../helpers';
+import { course, cutover, Git, keyCall, placed, rows, setAdminKeys, setClock, tick } from '../helpers';
+import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
 import { grantedRunner } from '../lib/fleet';
 import { makeKey, type TestKey } from '../lib/sshKeys';
 
@@ -17,11 +18,14 @@ describe('S-BTN-371 no progress', () => {
   const claim = (named = true) => w.call('/v1/runner/claim', { request_id: `req-claim-${++seq}`, ...(named ? { ticket_id: 'docs:A' } : {}) });
   const answer = (answer: string, id = decision) => keyCall(owner, '/v1/owner/docs/tickets/A/resolve', { decision: id, answer });
   const snapshot = async () => expect((await git.post()).status).toBe(200);
+  const end = async (id: number) => {
+    expect((await w.call(`/v1/runner/claims/${id}/end`, { end_reason: 'suspended:filed', next: 'implement' })).status).toBe(200);
+    await snapshot();
+  };
   const suspend = async () => {
     const c = await claim();
     expect(c.status, JSON.stringify(c.json)).toBe(200);
-    expect((await w.call(`/v1/runner/claims/${c.json.claim_id}/end`, { end_reason: 'suspended:filed', next: 'implement' })).status).toBe(200);
-    await snapshot();
+    await end(c.json.claim_id);
     return c.json.claim_id;
   };
 
@@ -75,6 +79,49 @@ describe('S-BTN-371 no progress', () => {
     expect((await answer('park')).status).toBe(200);
     expect(await ask()).toEqual([]);
     expect((await claim()).json.rule_code).toBe('held');
+  });
+
+  it('updates the question without offering the same exhausted leg at a new station', async () => {
+    git.registry = [course(3, 3, { course: { ...roadmapPr, legs: {
+      ...roadmapPr.legs, reopen: { from: ['fixed'], to: 'pr-open' },
+    } } })];
+    const path: [string, string][] = [['implement', 'pr-open'], ['review', 'reviewed'], ['fix', 'fixed'],
+      ['review', 'reviewed'], ['fix', 'fixed'], ['review', 'reviewed'], ['fix', 'fixed']];
+    git.place('A', placed('fixed', path, [['review', 'ready']]));
+    await snapshot();
+    const [before] = await ask();
+    expect(before.question).toBe('fixed: review has no runs left.');
+    git.place('A', placed('pr-open', [...path, ['reopen', 'pr-open']], [['review', 'ready']]));
+    await snapshot();
+    expect(await ask()).toEqual([{ ...before, question: 'pr-open: review has no runs left.' }]);
+    expect((await claim(false)).status).not.toBe(200);
+  });
+
+  it('keeps the suspension question when the owner lifts an independent hold', async () => {
+    const first = await suspend();
+    const c = await claim();
+    expect(c.status).toBe(200);
+    const override = '/v1/owner/docs/overrides/A';
+    expect((await keyCall(owner, override, { hold: true })).status).toBe(200);
+    await end(c.json.claim_id);
+    expect((await ask())[0]?.question).toContain(`claims ${first} and ${c.json.claim_id}`);
+    expect((await keyCall(owner, override, { hold: false })).status).toBe(200);
+    expect((await claim()).json.rule_code).toBe('blocked');
+    expect((await answer('retry')).status).toBe(200);
+    const third = await suspend();
+    expect((await ask())[0]?.question).toContain(`claims ${c.json.claim_id} and ${third}`);
+  });
+
+  it.each(['alarm', 'suspension', 'unrelated'])('compares a bar whose whole window passed before the next %s', async (kind) => {
+    await suspend();
+    expect((await keyCall(owner, '/v1/owner/docs/bars', {
+      course: 'roadmap-pr', tag: 'family:other', legs: [kind === 'unrelated' ? 'review' : 'implement'],
+      applies: 'claim', starts_at: T0 + 2_000, ends_at: T0 + 3_000, reason: 'test',
+    })).status).toBe(200);
+    await setClock(T0 + 4_000);
+    if (kind !== 'suspension') await tick();
+    await suspend();
+    expect(await ask()).toHaveLength(kind === 'unrelated' ? 1 : 0);
   });
 
   it('a change closes the question without lifting an independent owner hold', async () => {
