@@ -2133,3 +2133,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-40's archive leg (the first leg on the new CLI) moved the ticket file and left its relative links; check:wiki fails on main and on every PR, so the merge legs of B-437 and B-269 cannot pass.
 - **Resolution:** A PR fixes the 3 lines in tickets/archive/B-40.mdx; check:wiki passes locally. Not merged: two merge legs run, and a merge under them costs them their test. It is merged when they have ended and it is green.
 - **Autonomous handling:** no ticket yet: an archive leg must rewrite the moved file's relative links (or be refused where it would break the check).
+
+## 2026-12-01 15:48 — B-443 retried
+
+- **Host:** bering
+- **Tickets:** B-443
+- **Why it was needed:** its implement's push was rejected twice by GitHub's own server (fatal error in commit_refs_rules), so no PR existed and the leg ended cannot-finish:contract-output, which holds the ticket.
+- **Resolution:** owner resolve baton B-443 baton:retries retry at 15:48 by the owner key and the released CLI; the hold is gone and B-443 is awaiting-sync at filed. The proposal it had committed (4ca96382, spec/proposals/partial-prs.md) was never pushed; the next implement writes it again.
+- **Autonomous handling:** no ticket yet: a push the forge's server fails is a transient end, not contract-output (the leg's own error names it as missing a PR).
