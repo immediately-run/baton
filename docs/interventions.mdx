@@ -2285,3 +2285,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** its merge leg declined at 17:24 on a red check from a stale base; review round 9 approved 97ab46cf; the check then read SUCCESS on a merge with 67aae634, and main plus #503 passed typecheck, the checks and 15 test files locally; claims baton:B-454:review baton:B-443:fix baton:B-438:fix. It conflicts with #529 in the generated bundles, and B-269 has no review left, so it went first.
 - **Resolution:** Merged by full head sha: MERGED c67ecc101985478684439665de3b712f5e7f7e0d. The next sync and deploy are watched.
 - **Autonomous handling:** B-462: the merge leg tests the current merge itself.
+
+## 2026-12-01 18:54 — B-401 retried
+
+- **Host:** bering
+- **Tickets:** B-401
+- **Why it was needed:** its claim predated #553 and its first review failed on the two-pass fault at 18:38.
+- **Resolution:** owner resolve baton B-401 baton:retries retry by the owner key and the released CLI; its next claim reads the one-pass course.
+- **Autonomous handling:** a contract-output caused by a course or host fault is retried when that is fixed.
