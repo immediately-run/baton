@@ -48,8 +48,8 @@ export interface FactContext {
 }
 export interface ForgeClient {
   openPr(pr: OpenPr): Promise<string>;
-  listOpenPrs(): Promise<OpenPrRef[]>;
-  listPrs(): Promise<OpenPrRef[]>;
+  listOpenPrs(head?: string): Promise<OpenPrRef[]>;
+  listPrs(head?: string): Promise<OpenPrRef[]>;
   defaultBranch(): Promise<string>;
   comment(number: number, body: string): Promise<string>;
   facts(read: FactRead): Promise<PrFact[]>;

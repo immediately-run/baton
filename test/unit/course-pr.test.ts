@@ -656,8 +656,8 @@ describe('the implement stub\'s PR verification (B-81)', () => {
     const repos: (string | null)[] = [];
     const run: PrExec = (cmd, args) => {
       if (cmd !== 'gh') throw new Error(`unexpected ${cmd} ${args.join(' ')}`);
-      const at = args.indexOf('--repo');
-      const repo = at < 0 ? null : args[at + 1];
+      const path = /^repos\/(.+)\/pulls\?/.exec(args[1])?.[1];
+      const repo = path === '{owner}/{repo}' ? null : path ?? null;
       repos.push(repo);
       const answer = answers[repo ?? ''];
       if (answer === undefined) throw new Error(`gh: cannot read ${repo}`);
@@ -672,7 +672,7 @@ describe('the implement stub\'s PR verification (B-81)', () => {
     return { run: (cmd, args, cwd) => (cmd === 'gh' ? run(cmd, args, cwd) : git(plain)(args)), repos };
   };
   const ask = (over: Partial<Parameters<typeof verifyPrOpen>[0]> = {}) => ({ checkout, ticket: { id: 'docs:B-81', home: 'docs' }, ...over });
-  const pr = (number: number, headRefName: string, headRefOid = HEAD_A): string => JSON.stringify([{ number, headRefName, headRefOid, isCrossRepository: false }]);
+  const pr = (number: number, headRefName: string, headRefOid = HEAD_A): string => JSON.stringify([{ number, head: { ref: headRefName, sha: headRefOid, repo: { id: 1 } }, base: { repo: { id: 1 } } }]);
 
   it('a matching open PR in the checkout\'s repository passes; the pattern is the course\'s, its {ticket} the bare id', async () => {
     const { run, repos } = bound({ '': pr(7, 'claude/B-81-verify') });
@@ -682,7 +682,7 @@ describe('the implement stub\'s PR verification (B-81)', () => {
 
   it('S-BTN-106: legacy branch discovery rejects forks and unknown identity, but an explicit PR reference counts', async () => {
     for (const isCrossRepository of [true, undefined]) {
-      const { run } = bound({ '': JSON.stringify([{ number: 7, headRefName: 'claude/B-81-verify', headRefOid: HEAD_A, isCrossRepository }]) });
+      const { run } = bound({ '': JSON.stringify([{ number: 7, head: { ref: 'claude/B-81-verify', sha: HEAD_A, repo: isCrossRepository ? { id: 2 } : null }, base: { repo: { id: 1 } } }]) });
       await expect(verifyPrOpen(ask(), run)).rejects.toThrow(/no open PR/);
       await expect(verifyPrOpen(ask({ prRefs: ['#7'] }), run)).resolves.toBeUndefined();
     }
@@ -723,7 +723,7 @@ describe('the implement stub\'s PR verification (B-81)', () => {
     // Nothing could be read: the outcome is not verified, whatever the agent said.
     const { run } = bound({}); // every repository's read fails
     await expect(verifyPrOpen(ask({ repositories: ['immediately-run/site'] }), run)).rejects.toThrow(/cannot verify B-81.s PR — no repository the ticket reads could be read: immediately-run\/baton \(gh: cannot read null\); immediately-run\/site \(gh: cannot read immediately-run\/site\)/);
-    await expect(verifyPrOpen(ask(), bound({ '': 'not JSON' }).run)).rejects.toThrow(/cannot verify B-81.s PR .* answered no PR list: not JSON/);
+    await expect(verifyPrOpen(ask(), bound({ '': 'not JSON' }).run)).rejects.toThrow(/cannot verify B-81.s PR .* not valid JSON/);
     // The home unreadable, the sibling holding the PR: verified — a ticket's change may sit in any repository it reads.
     const homeDown = bound({ 'immediately-run/site': pr(3, 'claude/B-81-docs') });
     await expect(verifyPrOpen(ask({ repositories: ['immediately-run/site'] }), homeDown.run)).resolves.toBeUndefined();
@@ -781,15 +781,16 @@ describe('the merge stub\'s merged verification (R-BTN-131)', async () => {
       if (args[0] === 'rev-parse') return 'c'.repeat(40);
       throw new Error(`git ${args.join(' ')}: not scripted`);
     }
-    const at = args.indexOf('--repo');
-    const a = answers[at < 0 ? '' : args[at + 1]];
-    if (args[0] === 'repo') return JSON.stringify({ defaultBranchRef: { name: 'main' } });
-    if (a === undefined) throw new Error(`gh: cannot read ${at < 0 ? 'home' : args[at + 1]}`);
-    return JSON.stringify(args[args.indexOf('--state') + 1] === 'open' ? a.open : a.merged);
+    const path = /^repos\/(.+)\/pulls\?/.exec(args[1])?.[1];
+    if (!path) return JSON.stringify({ default_branch: 'main' });
+    const repo = path === '{owner}/{repo}' ? '' : path;
+    const a = answers[repo];
+    if (a === undefined) throw new Error(`gh: cannot read ${repo || 'home'}`);
+    return JSON.stringify(args[1].includes('state=open') ? a.open : a.merged);
   };
   const ask = (over: Partial<Parameters<typeof verifyPrsMerged>[0]> = {}) => ({ checkout, ticket: { id: 'baton:B-259', home: 'baton' }, ...over });
-  const pr = (number: number, headRefName = 'claude/B-259-export') => ({ number, headRefName, headRefOid: 'a'.repeat(40), isCrossRepository: false,
-    baseRefName: 'main', mergeCommit: { oid: 'b'.repeat(40) } });
+  const pr = (number: number, headRefName = 'claude/B-259-export') => ({ number, head: { ref: headRefName, sha: 'a'.repeat(40), repo: { id: 1 } },
+    base: { ref: 'main', repo: { id: 1 } }, merged_at: '2026-11-01T00:00:00Z', merge_commit_sha: 'b'.repeat(40) });
 
   it('every matching PR merged and none open passes, naming the merged PRs', async () => {
     await expect(verifyPrsMerged(ask(), forge({ '': { open: [pr(400, 'claude/B-2590-other')], merged: [pr(357), pr(12, 'claude/B-25-x')] } }))).resolves.toEqual(['#357']);
@@ -806,7 +807,7 @@ describe('the merge stub\'s merged verification (R-BTN-131)', async () => {
   it('no merged PR at all, or a forge that does not answer, fails the leg', async () => {
     await expect(verifyPrsMerged(ask(), forge({ '': { open: [], merged: [] } }))).rejects.toThrow(/no merged PR on a branch matching claude\/B-259-\* for ticket B-259 exists in immediately-run\/baton/);
     await expect(verifyPrsMerged(ask({ repositories: ['immediately-run/site'] }), forge({ '': { open: [], merged: [pr(357)] } }))).rejects.toThrow(/cannot verify B-259’s PRs merged — immediately-run\/site \(gh: cannot read immediately-run\/site\) could not be read/);
-    await expect(verifyPrsMerged(ask(), () => 'not JSON')).rejects.toThrow(/answered no PR list: not JSON/);
+    await expect(verifyPrsMerged(ask(), () => 'not JSON')).rejects.toThrow(/not valid JSON/);
   });
 });
 

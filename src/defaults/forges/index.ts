@@ -15,7 +15,6 @@ interface Adapter {
   head: (raw: unknown) => ReturnType<typeof openRef>;
   openQuery: string;
   allQuery?: string;
-  graphql?: (origin: string) => string;
   protectedRefusal: (detail: string) => boolean;
   restFacts?: RestFactShape;
   cli?: boolean;
@@ -65,7 +64,6 @@ const publicApi = FORGE_SHAPES[DEFAULT_FORGE].dispatchOrigin;
 const ADAPTERS: Record<PrForge, Adapter> = {
   github: {
     publicHost: new URL(publicOrigin).host, api: (origin) => origin === publicOrigin ? publicApi : `${origin}/api/v3`,
-    graphql: (origin) => origin === publicOrigin ? `${publicApi}/graphql` : `${origin}/api/graphql`,
     prs: pulls, comments: issues, openBody: pullBody, url: 'html_url', head: (p) => pullHead(p), openQuery: 'state=open', cli: true,
     attest: { commit: (path, sha) => `/repos/${path}/commits/${sha}`, evidence: githubEvidence, witness: (path, sha) => `/repos/${path}/commits/${sha}/comments` },
     protectedRefusal: (s) => /GH006/i.test(s) || (/GH013/i.test(s) && !/secret|push protection/i.test(s) && /pull request|update rule|required status check/i.test(s)),
@@ -187,28 +185,32 @@ export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
   const all = (endpoint: string) => api.list(endpoint, adapter.pageSizeKey);
   const cli = adapter.cli && !given && opts.run && opts.checkout
     ? (args: string[]) => opts.run!('gh', args, opts.checkout!).trim() : null;
-  const repoFlag = repo.webBase.startsWith(`${FORGE_SHAPES[DEFAULT_FORGE].defaultOrigin}/`) ? path : `${new URL(repo.webBase).host}/${path}`;
+  const host = new URL(repo.webBase).host;
+  const cliApi = cli ? (endpoint: string, payload?: object) => githubCliRequest(cli, endpoint, host, payload) : null;
   return {
     async openPr(pr) {
-      const url = cli
-        ? cli(['pr', 'create', '--repo', repoFlag, '--head', pr.head, '--base', pr.base, '--title', pr.title, '--body', pr.body ?? '']).split('\n').at(-1)
-        : field(await api.request(pulls, adapter.openBody(pr)), adapter.url);
+      const payload = adapter.openBody(pr);
+      const url = field(cliApi ? cliApi(pulls, payload) : await api.request(pulls, payload), adapter.url);
       return opened(repo, url);
     },
-    async listOpenPrs() {
-      if (!cli) return (await all(`${pulls}?${adapter.openQuery}`)).map(adapter.head);
-      return listCli(cli, repoFlag);
+    async listOpenPrs(head) {
+      const filter = repo.forge === 'github' && head != null ? `&head=${encodeURIComponent(`${path.split('/')[0]}:${head}`)}` : '';
+      const prs = cliApi ? githubCliList(cliApi, `${pulls}?${adapter.openQuery}${filter}`)
+        : await all(`${pulls}?${adapter.openQuery}${filter}`);
+      return prs.map(adapter.head).filter((pr) => head == null || pr.headRefName === head);
     },
-    async listPrs() {
-      if (cli) return listCli(cli, repoFlag, 'all');
+    async listPrs(head) {
       const query = adapter.allQuery ?? (adapter.cli ? 'state=all' : '');
-      return (await all(`${pulls}${query ? `?${query}` : ''}`)).map((p) => ({ ...adapter.head(p),
-        state: adapter.restFacts?.state(p) ?? (field(p, 'merged_at') ? 'merged' : prState(field(p, 'state'))),
+      const filter = repo.forge === 'github' && head != null ? `&head=${encodeURIComponent(`${path.split('/')[0]}:${head}`)}` : '';
+      const endpoint = `${pulls}${query ? `?${query}${filter}` : ''}`;
+      const prs = cliApi ? githubCliList(cliApi, endpoint) : await all(endpoint);
+      return prs.map((p) => ({ ...adapter.head(p),
+        state: adapter.restFacts?.state(p) ?? githubPrState(p),
         ...mergeRefs(repo.forge === 'gitlab' ? field(p, 'target_branch') : field(p, 'base', 'ref'),
-          field(p, 'merge_commit_sha') ?? field(p, 'squash_commit_sha')) }));
+          field(p, 'merge_commit_sha') ?? field(p, 'squash_commit_sha')) })).filter((pr) => head == null || pr.headRefName === head);
     },
     async defaultBranch() {
-      if (cli) return cliDefaultBranch(cli, repoFlag);
+      if (cli) return cliDefaultBranch(cli, path, host);
       const branch = field(await api.request(adapter.restFacts?.identity(path) ?? `/repos/${path}`), 'default_branch');
       if (typeof branch !== 'string' || !branch) throw new Error('forge answered no default branch');
       return branch;
@@ -216,8 +218,8 @@ export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
     async comment(number, body) {
       if (!prNumber(number)) throw new Error('invalid PR number');
       const prUrl = `${repo.webBase}${FORGE_SHAPES[repo.forge].pr}${number}`;
-      if (cli) return commentUrl(prUrl, cli(['pr', 'comment', prUrl, '--body', body]));
-      const response = await api.request(adapter.comments(path, number), { body });
+      const endpoint = adapter.comments(path, number);
+      const response = cliApi ? cliApi(endpoint, { body }) : await api.request(endpoint, { body });
       const html = field(response, 'html_url');
       if (typeof html === 'string') return commentUrl(prUrl, html);
       const id = field(response, 'id');
@@ -226,7 +228,7 @@ export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
     },
     async facts(read) {
       if (!reader) throw new Error('no fact context');
-      if (!adapter.restFacts) return reader.github(repo, read, token(), { rest: adapter.api(origin), graphql: adapter.graphql!(origin) });
+      if (!adapter.restFacts) return reader.github(repo, read, token(), adapter.api(origin));
       const shape = adapter.restFacts;
       const canPush = (id: unknown, login: string): Promise<boolean> => {
         if (!immutableId(id)) return Promise.resolve(false);
@@ -309,22 +311,39 @@ export function evidenceReader(home: ForgeRepo | null, known: readonly ForgeRepo
   };
 }
 
-/** Compatibility for a detached test or older runner without repository coordinates. */
-export function listCli(run: (args: string[]) => string, repository?: string, state = 'open') {
-  const text = run(['pr', 'list', '--state', state, '--limit', '300', '--json', 'number,headRefName,headRefOid,isCrossRepository,state,baseRefName,mergeCommit', ...(repository ? ['--repo', repository] : [])]);
-  let items: unknown;
-  try { items = JSON.parse(text); } catch { /* diagnosed below */ }
-  if (!Array.isArray(items) || items.length > 300) throw new Error(`gh pr list answered no PR list: ${text.slice(0, 200)}`);
-  return items.map((p) => ({ ...openRef(p?.number, p?.headRefName, p?.headRefOid), sameRepository: p?.isCrossRepository === false,
-    state: prState(p?.state?.toLowerCase()), ...mergeRefs(p?.baseRefName, p?.mergeCommit?.oid) }));
+/** REST transport for the GitHub CLI's own stored credentials. Never resolve a PR through a subcommand. */
+export function githubCliRequest(run: (args: string[]) => string, endpoint: string, host?: string, payload?: object): unknown {
+  const args = ['api', ...(host ? ['--hostname', host] : []), endpoint.slice(1)];
+  if (payload) args.push('-X', 'POST', ...Object.entries(payload).flatMap(([k, v]) => ['-f', `${k}=${String(v ?? '')}`]));
+  return JSON.parse(run(args));
+}
+
+function githubCliList(request: (endpoint: string) => unknown, endpoint: string): unknown[] {
+  const out: unknown[] = [];
+  for (let page = 1; page <= 50; page++) {
+    const got = request(`${endpoint}&per_page=100&page=${page}`);
+    if (!Array.isArray(got) || got.length > 100) throw new Error('GitHub answered a malformed PR page');
+    out.push(...got);
+    if (got.length < 100) return out;
+  }
+  throw new Error('GitHub exceeded the bounded PR list; refusing a partial reading');
+}
+
+export const githubPrState = (p: unknown) => field(p, 'merged_at') ? 'merged' as const : prState(field(p, 'state'));
+
+/** Compatibility for a detached test or older runner without registered repository coordinates. */
+export function listCli(run: (args: string[]) => string, repository = '{owner}/{repo}', state = 'open', host?: string) {
+  return githubCliList((endpoint) => githubCliRequest(run, endpoint, host), `${pulls(repository)}?state=${state === 'merged' ? 'all' : state}`)
+    .map((p) => ({ ...pullHead(p), state: githubPrState(p), ...mergeRefs(field(p, 'base', 'ref'), field(p, 'merge_commit_sha')) }))
+    .filter((p) => state !== 'merged' || p.state === 'merged');
 }
 
 function mergeRefs(base: unknown, oid: unknown) {
   return { ...(typeof base === 'string' && base ? { baseRefName: base } : {}), ...(sha(oid) ? { mergeSha: oid } : {}) };
 }
 
-export function cliDefaultBranch(run: (args: string[]) => string, repository?: string): string {
-  const branch = JSON.parse(run(['repo', 'view', ...(repository ? [repository] : []), '--json', 'defaultBranchRef']))?.defaultBranchRef?.name;
+export function cliDefaultBranch(run: (args: string[]) => string, repository = '{owner}/{repo}', host?: string): string {
+  const branch = field(githubCliRequest(run, `/repos/${repository}`, host), 'default_branch');
   if (typeof branch !== 'string' || !branch) throw new Error('forge answered no default branch');
   return branch;
 }

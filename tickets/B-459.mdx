@@ -1,0 +1,61 @@
+---
+id: B-459
+status: available
+topics: [baton]
+owns: {}
+prs: []
+title: "B-459 — leg.join: Baton mints the join a person opens a leg's Spotter session with"
+depends_on: []
+updated: 2026-12-01
+tier: critical
+tags: [roadmap-item]
+project: baton
+description: "Baton signs joins for Spotter, the leg's ACP multiplexer (the owner, 2026-12-01): an Ed25519 key with its public half served, the run's mux id and nonce reported beside its session link, leg.join minting a view or steer join, the join record, and the dashboard opening the leg page with it in the fragment."
+repos: [baton]
+---
+
+**Brief:** the owner, 2026-12-01 (in a Claude Code session designing Spotter, the leg's ACP multiplexer), asked "Who signs the tokens that let people join a session: Baton or the runner host?", answered: "Baton".
+
+**Spec:** [BATON_SPEC §8.3](../spec/BATON_SPEC/08-runners.md#sec-8-3) ([R-BTN-113](../spec/BATON_SPEC/08-runners.md#sec-8-3), the session link), [BATON_SPEC §7.1](../spec/BATON_SPEC/07-conditions.md#sec-7-1) ([R-BTN-195](../spec/BATON_SPEC/07-conditions.md#sec-7-1)), and the proposal [leg sessions over ACP](../spec/proposals/leg-sessions-acp.md), part 5 (*The link and the join*) and part 7, which this ticket builds. The join's format is Spotter's: `immediately-run/acp-spotter`, `docs/protocol.md`, *People: joins on the WebSocket*, and its SPEC R-SPT-9.
+
+**Depends on:** none.
+
+### Why
+
+Spotter, the leg's ACP multiplexer, records who sent every input. A person is known to it only by a join: a token it verifies locally against configured public keys, never calling the issuer. The proposal has Baton mint one per person who opens a leg's session (`leg.join`, R-BTN-113 proposed). The owner has now settled that Baton signs it, not the runner host. Fieldhouse's leg page will hand that join to Spotter (the Fieldhouse ticket that moves steering to Spotter depends on this one).
+
+### What to build
+
+1. **The spec.** Move the proposal's R-BTN-113 (proposed) per-person join and R-BTN-195 (proposed) join record into §8.3 and §7.1 as rules, citing the owner's answer; the proposal keeps the parts not built.
+2. **The signing key.** An Ed25519 key, its private half a Worker secret binding the owner provisions (never in `wrangler.toml`, never in the repository), named by a `kid`; two may be live at once, for rotation. `GET /v1/leg-join/keys` (no auth) serves the public halves as `{keys: [{kid, x}]}`, `x` the 32 raw bytes in base64url, which a runner host copies into Spotter's `join_keys`.
+3. **What the run reports.** A heartbeat may carry, beside `session_urls`, each running leg's `session_join: {mux, aud}`: Spotter's `mux_id` (at most 128 bytes, `[A-Za-z0-9._-]`) and its `nonce` (64 lowercase hex). Validated in `src/core/validate.ts`, stored on the claim leg like `session_url` (latest wins while running), and classed under R-BTN-33 as filter fields. A leg whose run reported none has no join to mint.
+4. **`leg.join`.** A new action, open to the callers R-BTN-113 discloses the session link to (owner and administrator dashboard sessions), that mints a compact JWS: header `{"alg":"EdDSA","kid":…}` and nothing else; claims `sub` (the person's Baton identity, at most 256 bytes), `mux` and `aud` as reported, `mode` (`view` on a leg the brief marks `autonomous`, R-BTN-195's hint; else `steer`), `iat`, `exp` (`iat` plus 10 minutes), and `jti` (128 random bits, hex). The time comes from `this.now` (R-BTN-32).
+5. **The join record** (R-BTN-195): the person, the run, the mode and the time, and nothing said; a join minted is not a connection made.
+6. **The dashboard's Open leg page** mints a join and opens the link with it in the fragment, `#spotter-join=<jws>`, which no server or referrer sees; a leg with no `session_join` opens the link as today.
+7. **Scenarios:** new `S-BTN-n` for the mint (claims and signature), the view mode on an autonomous leg, the refusal for a caller R-BTN-113 does not disclose the link to, the record, and the validation of `session_join`.
+
+### Trust
+
+- **The signing key is a credential.** The implementer writes code that reads the binding and tests it with a test key under `vitest.config.ts`'s test bindings only; provisioning the real key, and copying its public half to any host, is the owner's, after review.
+- **A join is a bearer capability for ten minutes and one connection** (Spotter spends its `jti`, and its `aud` is one run's nonce). It never goes into events, ticket history, logs, error messages or the admin export, like the session link.
+- **`session_join` comes from a runner and is a claim:** the worst a lying runner does is make Baton mint joins its own Spotter would accept, for its own run.
+
+### Invariants
+
+- No join is minted for a caller who could not read the session link.
+- A join for an autonomous leg is `view`.
+- Baton stores no part of a join it minted beyond the record.
+
+### Tests
+
+A unit test verifies a minted join with Node's Ed25519 against the served public key, and checks the header and every claim against Spotter's format; a fixture join from Spotter's test vector (`acp_spotter::join::sign`) is checked to parse the same way. The scenarios above in `npm test`.
+
+### Exit criteria
+
+- [ ] `npm test`, `npm run typecheck` and `npm run check:wiki` pass.
+- [ ] The scenarios named, in §15, each with its test.
+- [ ] Nothing in the PR provisions or reads a real key; the PR says what the owner sets.
+
+## Status
+
+_filed 2026-12-01._
