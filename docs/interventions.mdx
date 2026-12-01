@@ -1407,3 +1407,25 @@ Entry shape: **When** · **Host** · **Tickets** · **Why it was needed** · **R
   and #512 (`66091a08`; the CI limit and the two tickets, at the owner's "yes") merged green. #506 then
   conflicted with B-265's branch, and B-265's `fix` cleared it.
 - **Autonomous handling:** B-419 (a head pushed after the rounds are spent), B-438 (the suite's time).
+
+## 2026-12-01 08:30–09:15 — a third claim, PRs merged by hand, and three tickets split or put behind another
+
+- **Host:** bering
+- **Tickets:** B-419 (#515), B-267 (#516, #520), B-268 (#517), B-45 and B-440 (#350, #521, #522), B-131 (#467, #523)
+- **Why it was needed:** B-419's `merge` ended without merging an approved, green PR. B-267, B-268 and
+  B-45 spent their rounds on a scope only the owner could split. B-131's `run-tests` claim suspends
+  with no leg run; its last leg was run 40, so a spent run cap is the likely cause, not confirmed.
+  Overnight a question to the owner stayed open for 12 hours, and no check ran meanwhile.
+- **Resolution:** at the owner's word: bering's grant raised to three claims and the runner restarted
+  with `--concurrency 3`, which ended B-409's `fix` and B-419's `merge`; fieldhouse#74 merged
+  (`6e69576b`); #519 merged (`90d36651`, the deploy job's limit 40 minutes); #469 updated and merged
+  (`210c3d1f`). Under the standing approval: #515 (`b4743bee`), #513 (`ad0bf588`) and #514 (`7eacd9f4`)
+  merged. The owner's "yes to all": B-267's spec part is #520, B-267 and B-268 wait for B-140, and
+  B-45's shell slice is B-440 (#521, `b5dfb9fc`; code #522; #350 closed). The owner's "partial step
+  sounds good": an independent review of #467 found one regression (a reattached pinned session
+  lost its forge-proof guard); fixed with a test, and the code is #523 on a branch of its own,
+  because merging or closing #467 would end B-131, whose other PRs are merged. `29f348a2`'s deploy
+  failed on a Cloudflare 500 after its upload; `b4743bee`'s passed.
+- **Autonomous handling:** B-437 (a review that asks the owner), B-435 (a ticket that suspends where
+  nothing changed), B-436 (waiting at any leg). No ticket yet: an implement that finds its ticket's
+  prerequisite unbuilt, a partial merge that must not end its ticket, and merge legs that end early.
