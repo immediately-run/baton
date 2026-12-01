@@ -21,7 +21,7 @@ depends_on: [B-438]
 
 **Spec:** to be written by item 1. It touches [BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8)) and `docs/security-model.mdx` (reach 3).
 
-**Depends on:** B-438 (the faster suite may make this unneeded). **Related:** B-364 (`run-tests` tests the merged tree), B-412 (a red gate).
+**Depends on:** B-438 (the faster suite may make this unneeded). The design (item 1) may be written now. Item 2 waits until there is a second test host, as the owner approved it on 2026-11-30 (in a Claude Code session on bering): "once there is a second test host", in the supervisor's plan, answered "Ok, do all of these please". **Related:** B-364 (`run-tests` tests the merged tree), B-412 (a red gate).
 
 ### What is wrong today
 
@@ -30,7 +30,7 @@ A runner's pull request is tested by `run-tests` on the host, merged with the de
 ### What to build
 
 1. **A design, by its own pull request, before any code.** What Baton records (the head, the merged tree's id, the default branch's head it merged, the result) and when the record stops counting (a push, a new default head). Who verifies it and how Actions reads it without a secret a pull request can use. What a compromised runner could get past it, against today. Which checks stay in Actions always. The owner lands it or declines it.
-2. **What the owner approves of it.**
+2. **What the owner approves of it,** once a second host runs tests: today bering runs every `run-tests` leg, and its gates failed on load.
 
 ### Exit criteria
 
