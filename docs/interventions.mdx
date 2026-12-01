@@ -2165,3 +2165,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** its test check read SUCCESS on 409f60d24f7faa9370dfa9316795da4d87a788bd and no merge leg was running (B-435 and B-453 run-tests, B-438 implement).
 - **Resolution:** Merged by full head sha: MERGED 59d193bb42fec7a2965150d45227378438f1ddf7. Records continue on docs/interventions-1201d.
 - **Autonomous handling:** none; a record.
+
+## 2026-12-01 17:17 — every first review fails on the new CLI: two passes collide in the pinned executor
+
+- **Host:** bering
+- **Tickets:** B-435 (#546), B-453 (#548), B-433
+- **Why it was needed:** both first reviews since the restart ended cannot-finish:contract-output and their tickets are held; B-437's and B-269's later rounds use one pass and worked.
+- **Resolution:** None yet: the two tickets stay held, since a retry would fail the same way. Put to the owner: one pass in course.json for now, or CLI d78f5339 again by drain, or the executor. Merge legs of B-437 and B-269 were running, so nothing was merged.
+- **Autonomous handling:** none: the course, the CLI and the executor were not tried together before the move.
