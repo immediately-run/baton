@@ -2293,3 +2293,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** its claim predated #553 and its first review failed on the two-pass fault at 18:38.
 - **Resolution:** owner resolve baton B-401 baton:retries retry by the owner key and the released CLI; its next claim reads the one-pass course.
 - **Autonomous handling:** a contract-output caused by a course or host fault is retried when that is fixed.
+
+## 2026-12-01 18:55 — B-437 retried after #503 merged
+
+- **Host:** bering
+- **Tickets:** B-437 (#529)
+- **Why it was needed:** held since 17:22 on a red check from a stale base; its check then read SUCCESS on a merge with 67aae634, but #503's merge (c67ecc10) conflicts with it in 39 generated leg bundles. The supervisor began the merge locally and aborted it, unpushed: the merge leg's own instructions resolve a conflict.
+- **Resolution:** owner resolve baton B-437 baton:retries retry by the owner key and the released CLI.
+- **Autonomous handling:** a conflict with the default branch queues the fix or merge leg with no hold.
