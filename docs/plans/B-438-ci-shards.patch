@@ -1,0 +1,96 @@
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -29,10 +29,9 @@
+   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+ jobs:
+-  test:
+-    runs-on: ubuntu-latest
+-    # No Quint here: the owner retired the Quint model on 2026-11-26 (B-271), and its removal
+-    # from the repository follows. Full runs took 15 to 24 minutes on 2026-11-30 (B-438).
++  test-primary:
++    runs-on: ubuntu-latest
++    # Shard 1 also runs the unsharded gates. The stable `test` job reports both shards.
+     timeout-minutes: 40
+     outputs:
+       publish: ${{ steps.version.outputs.publish }}
+@@ -58,7 +57,17 @@
+       - run: npm ci
+       - run: npm run typecheck
+         if: steps.scope.outputs.code != 'false'
+-      - run: npm run test:no-quint
++      - name: Test preflight (no Quint)
++        if: steps.scope.outputs.code != 'false'
++        run: |
++          node scripts/check-operator-release.mjs --ci
++          npm run lint
++      - name: Vitest shard 1 of 2
++        if: steps.scope.outputs.code != 'false'
++        env:
++          BATON_SKIP_QUINT: '1'
++        run: node_modules/.bin/vitest run --reporter=default --shard=1/2
++      - run: npm run model:links
+         if: steps.scope.outputs.code != 'false'
+       # The one test that reads every ticket page: each must parse under the safe renderer
+       # (R3-1340). The suite above runs it with the rest; a ticket-only change runs it alone.
+@@ -132,6 +141,49 @@
+             echo "publish=true" >> "$GITHUB_OUTPUT"
+           fi
+
++  test-secondary:
++    runs-on: ubuntu-latest
++    timeout-minutes: 40
++    steps:
++      - uses: actions/checkout@v4
++        with:
++          fetch-depth: 2
++      - uses: actions/setup-node@v4
++        with:
++          node-version: 22
++          cache: npm
++      - name: Scope
++        id: scope
++        env:
++          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
++        run: |
++          if [ "$BASE" = 'HEAD^1' ]; then BASE=$(git rev-parse HEAD^1 2>/dev/null || true); fi
++          node scripts/ci-scope.mjs "$BASE" HEAD >> "$GITHUB_OUTPUT"
++      - run: npm ci --ignore-scripts
++        if: steps.scope.outputs.code != 'false'
++      - run: npm run build:ui
++        if: steps.scope.outputs.code != 'false'
++      - name: Vitest shard 2 of 2
++        if: steps.scope.outputs.code != 'false'
++        env:
++          BATON_SKIP_QUINT: '1'
++        run: node_modules/.bin/vitest run --reporter=default --shard=2/2
++
++  # Keep the existing required check name. Skipped, failed or cancelled jobs cannot pass it.
++  test:
++    needs: [test-primary, test-secondary]
++    if: ${{ always() }}
++    runs-on: ubuntu-latest
++    timeout-minutes: 2
++    steps:
++      - name: Require both test jobs to succeed
++        env:
++          PRIMARY_RESULT: ${{ needs.test-primary.result }}
++          SECONDARY_RESULT: ${{ needs.test-secondary.result }}
++        run: |
++          printf 'Primary: %s; secondary: %s\n' "$PRIMARY_RESULT" "$SECONDARY_RESULT"
++          test "$PRIMARY_RESULT" = success && test "$SECONDARY_RESULT" = success
++
+   # The CLI's npm release: `@immediately-run/baton@<version>`, published by OIDC trusted
+   # publishing (no npm token exists), with provenance, when `main`'s package.json names a
+   # version npm does not have. Releasing is bumping `version` (and package-lock.json's two root
+@@ -145,8 +197,8 @@
+   #     immediately-run/baton, workflow `ci.yml`, environment `npm`. The package must exist for
+   #     that page to exist, so its first version is published once by hand (README, Releasing).
+   release:
+-    needs: test
+-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.test.outputs.publish == 'true'
++    needs: [test, test-primary]
++    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.test-primary.outputs.publish == 'true'
+     runs-on: ubuntu-latest
+     timeout-minutes: 15
+     environment: npm
