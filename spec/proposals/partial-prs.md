@@ -98,7 +98,7 @@ counts runs from it; the course and readers interpret PRs, not core.
 `implement` starts from the current default branch on a new branch matching the ticket's
 pattern and opens a new PR. After a pass boundary, the work set consists only of PRs opened
 for that pass on fresh matching branches and verified and recorded against the pass by the course
-at `implement` close or through its existing hand-opened PR checks. A previously consumed PR
+at `implement` close, by a hand-opened arrival, or by the late-sibling arrival below. A consumed PR
 cannot join this set again, even if reopened, pushed again, or still named in `prs:`. A branch
 match alone is not enough to recover a PR or ref after a restart. Without a pass boundary, PR
 selection is unchanged.
@@ -116,6 +116,31 @@ and heads can supply test markers, reviews and adjudications. Use the existing P
 and scope branch markers to the pass even if an old commit is reachable from its base. The
 delivery set is separate: check all mapped unmarked PRs, including earlier unmarked merges
 for repository coverage, not just PRs in the work set.
+
+### A sibling opened after `implement`
+
+After a pass boundary, keep checking for fresh hand-opened sibling PRs even after the ticket
+has left `filed`. Verify that the forge reports the candidate open and created after the boundary,
+in a named sibling repository, mapped to the ticket on a matching branch not used by an earlier
+pass. Apply the existing hand-opened pusher and author checks. The canonical PR identity must
+be neither consumed nor already recorded for this pass.
+
+The new `late-sibling-opened-by-hand` leg takes a `late-sibling-pr-opened` fact from `pr-open`,
+`fixed`, `reviewed` or `adjudicated` to `pr-open`, with `run-tests` next. On application, record
+the PR identity and its ref as work for the named pass in the same transaction. Deduplicate by
+pass and canonical PR identity; recheck deferred facts against the current pass and forge before
+application. The usual fact-writer, lease and hold checks apply. The forge sync discovers the
+fact; if its forge reading is retired, open-PR discovery must replace it for this fact. A
+default-branch merge cursor cannot discover an open PR.
+
+Before work advances or an in-course merge starts, refresh discovery and wait for any verified
+late candidate not yet admitted. A live holder that must wait yields its claim so the fact can
+apply; it cannot report a verdict for the expanded set. Once admitted, the candidate's head must
+pass its own checks and review. Earlier per-head evidence may still count for unchanged members
+under the usual rules, but never covers the added PR. This is not a pass boundary and does not
+refill test or review budgets. Bound the new fact leg to 30 arrivals per pass; if admission or the
+required gates run out of budget, report the block for the owner instead of continuing without
+the sibling. None of this changes the ticket-wide delivery check.
 
 ## Scenarios for the build ticket
 
@@ -137,6 +162,11 @@ for repository coverage, not just PRs in the work set.
    the sync's coverage test still passes, but `verifyPrsMerged` still rejects completion, including
    on the test and fix early outs. Also reject completion in the runner when the forge reports a
    default-branch merge whose commit is not reachable from the fetched default tip.
+6. **Late sibling:** settle a partial, open and record the next home PR at `implement` close,
+   then open a fresh mapped sibling by hand while at `pr-open`. Admit it once into the same
+   pass, include its CI and review in the gates, and leave the reopened consumed PR out. Repeat
+   with the sibling opened after approval: the old approval cannot send the expanded work set to
+   merge. Redeliver the fact and verify it neither adds the PR again nor refills any budget.
 
 Run the merge scenarios through both the sync and cursor reader against the same fake forge
 facts, including a cursor that has already seen the merge when the mark is read.
