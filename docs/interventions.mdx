@@ -2405,3 +2405,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** the owner ran the corrected executor-sandbox.mjs against ~/factory/fieldhouse-141b907: 29 lines, all ok (run by the owner, with the leg secrets).
 - **Resolution:** The restart on 3f94da87… follows when the drain ends, under "go through to the restart tonight".
 - **Autonomous handling:** none: the owner's step.
+
+## 2026-12-01 21:57 — the owner's overnight approvals
+
+- **Host:** bering
+- **Tickets:** bering's runner
+- **Why it was needed:** the owner, 2026-12-01 about 21:55, asked before the night: "You may if necessary" (restart on the old script, start-runner-8cfa45d9-c3.sh, if legs fail because of the new executor) and "Yes" (restart the runner if it exits by itself).
+- **Resolution:** Valid this night only, until the owner is back on 2026-12-02. Bounds as put to them: at most two restarts after an exit, and stop if it exits twice within an hour.
+- **Autonomous handling:** a supervisor service that restarts a runner that exits, within a bound.
