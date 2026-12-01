@@ -1,6 +1,6 @@
 // S-BTN-56 / G-BTN-83: pulls survive failed hints and a run cannot clear a mid-run want.
 import { describe, expect, it } from 'vitest';
-import { armedAt, captureDispatches, claimItem, clearRepositoryDispatch, clearSyncWant, cutover, endClaim, register, restorePrePostedHeadBackfillIn, seedWebhookSync, Git, HOST, keyCall, mirrorCall, payload, placed, rows, setAdminKeys, setClock, syncCall, tick, webhookCall, withCore } from '../helpers';
+import { armedAt, captureDispatches, claimItem, clearRepositoryDispatch, clearSyncWant, cutover, endClaim, register, restorePrePostedHeadBackfillIn, restorePreSyncBackstopIn, seedWebhookSync, Git, HOST, keyCall, mirrorCall, payload, placed, rows, setAdminKeys, setClock, syncCall, tick, webhookCall, withCore } from '../helpers';
 import { makeKey } from '../lib/sshKeys';
 import type { Ports } from '../../src/core/ports';
 import { logEvent } from '../../src/core/db';
@@ -98,10 +98,7 @@ describe(`S-BTN-56 sync wants (${HOST})`, () => {
     await setClock(failedAt);
     expect((await syncCall('/v1/sync/observation', { release: await observe(), failure: 'read-failed' })).status).toBe(200);
     await withCore((c) => {
-      c.store.exec('DROP INDEX next_legs_sync_wait');
-      c.store.exec('DROP INDEX repositories_sync_targets');
-      c.store.exec('ALTER TABLE board_head DROP COLUMN last_posted_at');
-      c.store.exec('DELETE FROM _baton_migrations WHERE id = 164');
+      restorePreSyncBackstopIn(c.store);
       c.migrate();
     });
     expect(await backstop()).toBe(failedAt + SYNC_STALE_MS);

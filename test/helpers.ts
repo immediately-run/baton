@@ -972,6 +972,14 @@ export function restorePrePostedHeadBackfillIn(store: Pick<Store, 'exec'>, repos
   store.exec('DELETE FROM _baton_migrations WHERE id = 84').toArray();
 }
 
+/** Restore the schema from before the sync backstop migration, keeping legacy sync results. */
+export function restorePreSyncBackstopIn(store: Pick<Store, 'exec'>): void {
+  store.exec('DROP INDEX next_legs_sync_wait');
+  store.exec('DROP INDEX repositories_sync_targets');
+  store.exec('ALTER TABLE board_head DROP COLUMN last_posted_at');
+  store.exec('DELETE FROM _baton_migrations WHERE id = 164');
+}
+
 /** Restore the schema and absence of notices from before the unranked migration, keeping the fingerprint. */
 export function restorePreUnrankedIn(store: Pick<Store, 'exec'>): void {
   store.exec("DELETE FROM conditions WHERE type = 'baton.unranked'");
