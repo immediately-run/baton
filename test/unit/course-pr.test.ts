@@ -511,7 +511,8 @@ describe('create-pr: three rounds, then the owner', () => {
       expect(place([], grant)).toMatchObject({ station: 'fixed', next: [{ leg: 'review', state: 'waiting', waiting_on: 'ci' }] });
       expect(place(['success'], grant)).toMatchObject({ station: 'fixed', next: [{ leg: 'review', state: 'ready' }] });
 
-      const outside = { sha: null, observed_at: T0 + 3000, claim_prs: {}, claim_shas: {}, merge_refs: {}, verdict_refs: {},
+      const outside: BatonRecord['outside'] = { sha: null, observed_at: T0 + 3000, head_accepted_at: null, runner_pushers: null,
+        claim_prs: {}, claim_shas: {}, merge_refs: {}, verdict_refs: {},
         positions: { A: { station: 'reviewed', changed_at: run.finished_at, path: red.path.slice(0, -1) } } };
       const recordedRed = place(['failure'], [], outside);
       expect(recordedRed).toMatchObject({ station: 'reviewed', next_leg: 'fix' });
