@@ -1407,3 +1407,83 @@ Entry shape: **When** · **Host** · **Tickets** · **Why it was needed** · **R
   and #512 (`66091a08`; the CI limit and the two tickets, at the owner's "yes") merged green. #506 then
   conflicted with B-265's branch, and B-265's `fix` cleared it.
 - **Autonomous handling:** B-419 (a head pushed after the rounds are spent), B-438 (the suite's time).
+
+## 2026-12-01 08:30–09:15 — a third claim, PRs merged by hand, and three tickets split or put behind another
+
+- **Host:** bering
+- **Tickets:** B-419 (#515), B-267 (#516, #520), B-268 (#517), B-45 and B-440 (#350, #521, #522), B-131 (#467, #523)
+- **Why it was needed:** B-419's `merge` ended without merging an approved, green PR. B-267, B-268 and
+  B-45 spent their rounds on a scope only the owner could split. B-131's `run-tests` claim suspends
+  with no leg run; its last leg was run 40, so a spent run cap is the likely cause, not confirmed.
+  Overnight a question to the owner stayed open for 12 hours, and no check ran meanwhile.
+- **Resolution:** at the owner's word: bering's grant raised to three claims and the runner restarted
+  with `--concurrency 3`, which ended B-409's `fix` and B-419's `merge`; fieldhouse#74 merged
+  (`6e69576b`); #519 merged (`90d36651`, the deploy job's limit 40 minutes); #469 updated and merged
+  (`210c3d1f`). Under the standing approval: #515 (`b4743bee`), #513 (`ad0bf588`) and #514 (`7eacd9f4`)
+  merged. The owner's "yes to all": B-267's spec part is #520, B-267 and B-268 wait for B-140, and
+  B-45's shell slice is B-440 (#521, `b5dfb9fc`; code #522; #350 closed). The owner's "partial step
+  sounds good": an independent review of #467 found one regression (a reattached pinned session
+  lost its forge-proof guard); fixed with a test, and the code is #523 on a branch of its own,
+  because merging or closing #467 would end B-131, whose other PRs are merged. `29f348a2`'s deploy
+  failed on a Cloudflare 500 after its upload; `b4743bee`'s passed.
+- **Autonomous handling:** B-437 (a review that asks the owner), B-435 (a ticket that suspends where
+  nothing changed), B-436 (waiting at any leg). No ticket yet: an implement that finds its ticket's
+  prerequisite unbuilt, a partial merge that must not end its ticket, and merge legs that end early.
+
+## 2026-12-01 09:16 — details the entries of 2026-11-30 and 2026-12-01 left out
+
+Written at the owner's word, so that no detail is kept only in a session's context.
+
+- **Host:** bering
+- **Tickets:** B-359, B-409, B-419, B-131, B-266, B-268, B-269, B-432, B-433, B-440
+- **The grant and the restart:** the grant was changed from the supervisor's session with the owner's
+  key and `owner --dev … grant` (a developer checkout's CLI, at the owner's approval for that act; the
+  released 0.1.4 has no `--max-claims`). Runner session `run-20261201-083625-r1` started 08:36 from a
+  start script pinned to CLI `d78f5339`. The restart ended B-409's `fix` as `released:requested` and
+  hard-stopped B-419's `merge`.
+- **Not done:** `ticket hold` on B-266 and B-131, to stop their claims. The permission check of the
+  supervisor's own Claude Code session refused the command and it was not worked around. The owner can
+  hold them on the dashboard; the supervisor recommended skipping both.
+- **After #515 merged by hand (`b4743bee`):** #503 (B-269) conflicted with `main`, and its own `fix`
+  resolved it. B-265's `merge`, 23 minutes long, did merge #505 (`done at merged`), so not every `merge`
+  leg fails as B-419's did.
+- **#471's merge** was refused once for a mistyped head sha, then done at the full sha.
+- **B-440's branch:** #350's branch with `main` merged. Two test conflicts with B-265 kept both sides
+  (`S-BTN-210.exec-calls`, `S-BTN-242.local-queue`) and one new fixture uses the configured origin. Its
+  id is the next free number by the scan. The owner's approval covers its `wrangler.toml` change only
+  as part of the ticket; the PR goes through review. #522's deploy turns `workers.dev` and preview URLs
+  off.
+- **#523's branch:** #467's, with `main` merged (conflicts with B-265 in `claimRun.ts`, resolved by
+  taking `main`'s brief and adding the proof record) and its session test moved to a file of its own.
+  The review covered `07a8819c`; the two fixes after it have not been reviewed by anyone else.
+- **Open with the owner (2026-12-01 09:15):** whether B-268's reservation of the default ref lands;
+  whether B-131's remaining work moves to a new ticket so #467 can close; whether to file three tickets
+  (a feasibility check in `implement`, a declared partial PR, a check at filing) and move B-437 up.
+  Until answered, #467 and #517 stay open and B-131 suspends at each claim. #516 closes when #520 merges.
+- **Autonomous handling:** as the entry above.
+
+## 2026-12-01 09:24 — B-267's spec part merged and #516 closed
+
+- **Host:** bering
+- **Tickets:** B-267 (#516, #520)
+- **Why it was needed:** the owner's "yes to all" (2026-12-01): the spec part on its own branch, #516
+  closed, B-267 behind B-140.
+- **Resolution:** #520 merged (`d083492d`) with its `test` check green, then #516 closed. B-267's claim
+  (1112) was in `run-tests` on #516's branch at the time. Nothing was pushed to that branch, and how
+  the claim ends is to be checked next.
+- **Autonomous handling:** B-437.
+
+## 2026-12-01 09:30 — the owner's rulings on B-268, B-131 and three tickets
+
+- **Host:** bering
+- **Tickets:** B-268 (#517), B-131 (#467, #523), B-437, B-441 to B-444
+- **Why it was needed:** the questions open since 09:15. The owner, to "Should I land that, or only the
+  simpler rule (a separate archive commit, retried by the same leg)?": "simpler rule"; to filing B-131's
+  remaining work as a new ticket and then closing #467: "yes"; to filing the three tickets and moving
+  B-437 up: "yes".
+- **Resolution:** in order: B-268's simpler rule lands on a spec branch of its own, then #517 closes;
+  B-441 (B-131's remaining work), B-442 to B-444 and B-437's rank land, then #523, then #467 closes, which
+  ends B-131. B-267's claim, whose PR was closed under it at 09:24, ended `suspended:fixed`. B-131's
+  suspending cause is still not established, and closing it removes the live example B-435 item 1 names.
+- **Autonomous handling:** B-437, B-442 to B-444.
+

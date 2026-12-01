@@ -615,3 +615,56 @@ S-BTN-277's was not reproduced.
 passes today can start failing when its date does.** Changed: the Cloudflare test host remembers an
 alarm instead of firing it, and `test/unit/host-alarm.test.ts` holds it to that. One B-49 case had
 passed only because of a stray alarm.
+
+## 2026-12-01 — a ticket ends when its last open PR goes, even by a partial merge
+
+Evidence: B-131 (#329 and fieldhouse#49 merged, #467 open); `together` and `ticketOwns` in
+`src/defaults/course-pr.ts`; B-45 and #350; B-266 and #504. The supervisor told the owner B-131 "would
+stay open either way", and that was wrong.
+
+**A change is merged when every PR Baton counts as the ticket's is merged, so a partial step on the
+ticket's branch or in its `prs:` ends the ticket; and closing the only open one does too when others are
+merged.** What changed: partial steps (#520, #523) and split code (B-440) land on a branch no ticket
+owns or on their own ticket's. *Status: still true.*
+
+## 2026-12-01 — rounds are spent on what only the owner can decide
+
+Evidence: B-266, B-267, B-268 and B-45, each stopped by the same blocking finding round after round (#516
+eight times, #350 twelve); interventions 2026-11-30 and 2026-12-01.
+
+**A ticket whose exit criteria need unbuilt work, or that bundles more than one PR can carry, reaches
+review and cannot converge: no leg can shrink its scope.** Its cheapest fix is at filing: name the
+dependency (B-267 and B-268 said "none" and needed B-140) and split before the first claim. What
+changed: nothing in the code; B-437 would ask the owner once instead. *Status: still true.*
+
+## 2026-12-01 — an unanswered question to the owner stops the supervisor too
+
+Evidence: a question dialog left open overnight, 12 hours, with no half-hourly check in between.
+
+**A blocking question holds up every other check; ask in the report, and let the checks go on.** What
+changed: questions go in the text of a check's report. *Status: still true.*
+
+## 2026-12-01 — the supervisor's own test runs take time from the gates
+
+Evidence: interventions 2026-11-30 (gates red on 5 s test timeouts) and the suites the supervisor ran on
+bering at the same time, which overlapped them; load average 8.4 with three claims held on 2026-12-01.
+
+**A full suite on the runner's host competes with the legs' gates; run only the touched files while
+claims run.** What changed: the timeout is 30 s (#510). *Status: still true.*
+
+## 2026-12-01 — an in-memory guard is lost when a runner reattaches
+
+Evidence: the independent review of #467: a pinned session's forge-proof record lived in a map filled at
+start, so a reattached session was treated as having asked for none.
+
+**A safety decision that depends on what happened before a restart must be persisted, or fail closed
+after one.** What changed: a reattached pinned session counts as having asked (#523, with a test).
+*Status: #523 is not merged yet.*
+
+## 2026-12-01 — a merge leg can end well and merge nothing
+
+Evidence: B-419 (#515), B-363 and B-364: their `merge` agents exited 0 without merging, each right after a
+large `gh pr view --json reviews,comments` answer. That the size is the cause is not established.
+
+**An agent's exit code says nothing about the merge; read the PR.** What changed: nothing yet, and no
+ticket is filed. *Status: still true.*

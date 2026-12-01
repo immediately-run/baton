@@ -346,9 +346,30 @@ Two classes:
   one takes no progress. Each entry is one line, `- <UTC time> <leg> <claim nonce>: <text>`, the leg
   and nonce equal to the claim's and the time within its span; the text at most 300 bytes of
   letters, digits, spaces and `.,;:-'()?!`, no URL; at most 20 entries per claim. Readers show these
-  lines as the leg's data. Anything else in a ticket file is a ticket change. A done ticket's move
-  to the archive, setting `status: done`, is a templated change the merge runner makes; a record
-  course's ticket makes it on its own branch (R-BTN-131).
+  lines as the leg's data. Anything else in a ticket file is a ticket change, apart from the
+  archive template below.
+- **A done ticket's archive** (B-268). The trusted merge leg makes it as a commit of its own, after
+  the merge. Its only parent is the default branch's tip the leg last read: the merge result, unless
+  another push has landed since. It changes one ticket only, moving its file to the archive and
+  setting its `status:` line to `done`; every other byte is the tip's. Neither path may be a control
+  path. The template needs no ticket-path approval. It is pushed separately, by compare-and-swap on
+  that tip. A refused or unanswered archive push is retried by the same leg: it reads the tip again
+  and, when the move is not there, makes the commit anew on it. The retry never merges again and
+  never hands the write to a person; a new claim of the leg that finds its `H` merged does the same.
+  Nothing reserves the default branch meanwhile. A record course's ticket makes its archive change on
+  its own branch (R-BTN-131).
+
+### S-BTN-184 variant: a separate archive push
+
+Run the trusted merge leg for a ticket becoming done. The merge push's changed paths hold no archive
+move. The second commit's only parent is the merge result, its changed paths are exactly the old and
+the archived ticket path, and the archived blob differs from the original only on the `status:` line.
+Reject the first archive push: the same leg pushes it again, the merge is not pushed twice, and the leg
+ends with the merge result as `ended_at_sha`. Repeat with another writer's push landing between the two:
+the archive commit's parent is the new tip and that push is kept. Repeat with the runner lost after the
+merge: a new claim of the leg writes only the archive. With `paths.control: human`, the archive delivery
+opens no `out-of-course` finding, whichever delivery Baton hears first. `last_written_by` for the
+archived ticket names the trusted runner's push, with `human: false` (R-BTN-194).
 
 ## 10. Hardware human-only keys (R-BTN-185, proposed)
 
@@ -397,6 +418,9 @@ credential is one the forge cannot tell from the human: Baton shows its control-
     reader's `service:` key the pushed repository's policy names, never by `sync`. Nothing
     else accounts: not an open claim, not an arrival naming another of the delivery's commits,
     not a record from a runner or a fact reader another repository's policy admits.
+    A merge leg that also pushes a ticket's archive (R-BTN-184) names the merge result as its
+    `ended_at_sha`. The archive push changes no control path, so it opens no finding and needs
+    no accounting.
   - **The finding.** A delivery that changes such a path and is not accounted when it comes in
     opens an `out-of-course` finding, logged `out-of-course`: its target the delivery's head
     commit, its detail the pusher's id and login, the delivery's commit ids and at most sixteen

@@ -1,0 +1,55 @@
+---
+title: "B-443 — A PR can be declared partial, so merging it does not end its ticket"
+id: B-443
+project: baton
+status: available
+updated: 2026-12-01
+repos:
+  - baton
+tags:
+  - roadmap-item
+order: 6
+description: "Every merged PR on a ticket's branch or in its prs ends the ticket. Let the owner declare a PR partial, so that a finished part can land while the rest stays open."
+topics:
+  - baton
+owns: {}
+prs: []
+depends_on: []
+---
+
+**Brief:** the owner, 2026-12-01 (in a Claude Code session on bering), asked how to avoid the interventions B-267, B-268, B-45 and B-131 needed, and to "file the three tickets above, and move B-437 up", answered "yes".
+
+**Spec:** [BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8)); `together` and `ticketOwns` in `src/defaults/course-pr.ts`.
+
+**Depends on:** none. **Related:** B-441, B-131.
+
+### What is wrong today
+
+A change is merged when every PR Baton counts as the ticket's is merged. B-131's #329 and fieldhouse#49 are merged, so merging or closing #467 ends the ticket with its first-host criteria open. The supervisor works around it with branches no ticket owns (#507, #520, #523), and with a new ticket per split (B-440, B-441).
+
+### What to build
+
+1. A way to mark a PR partial that a leg cannot set for itself: an owner's line in the ticket, naming the PR, landed on the default branch.
+2. A partial PR's merge leaves the ticket at the station its other PRs and its course give, with its earlier work kept as done in the history; it is never read as the ticket's delivery.
+3. With only partial PRs merged, the ticket starts again at `implement` with its remaining criteria.
+4. Closing a partial PR unmerged ends nothing.
+5. Say it in `docs/standard-courses.mdx` and in `AGENTS.md`'s supervising section.
+
+### Exit criteria
+
+- [ ] A scenario: a ticket whose one merged PR is partial is not done, and is offered again.
+- [ ] A scenario: a partial mark that is not on the default branch changes nothing.
+- [ ] A scenario: a full PR merged beside it ends the ticket as today.
+- [ ] `npm test` and `npm run typecheck` green.
+
+### Trust
+
+The mark decides whether a ticket ends, so it is honoured only from the default branch, as `needs:` and `depends_on:` are.
+
+### Invariants
+
+- With no partial mark, every ticket's station is what it is today.
+
+## Status
+
+_filed 2026-12-01. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._
