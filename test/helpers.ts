@@ -977,7 +977,7 @@ export function restorePreSyncBackstopIn(store: Pick<Store, 'exec'>): void {
   store.exec('DROP INDEX next_legs_sync_wait');
   store.exec('DROP INDEX repositories_sync_targets');
   store.exec('ALTER TABLE board_head DROP COLUMN last_posted_at');
-  store.exec('DELETE FROM _baton_migrations WHERE id = 164');
+  store.exec('DELETE FROM _baton_migrations WHERE id = 166');
 }
 
 /** Restore the schema and absence of notices from before the unranked migration, keeping the fingerprint. */

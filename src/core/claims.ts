@@ -36,6 +36,8 @@ import { fleetSummary, instanceView, opaque, REPORT_AGE_FROM, REPORTS_FROM, requ
 import type { Resources } from './resources';
 import { clampLease, REPORT_HORIZON_MS } from './validate';
 import type { Blocks } from './blocks';
+import { NO_PROGRESS } from './decisionTypes';
+import { atRunLimit, type NoProgress } from './noProgress';
 import type { Conditions } from './conditions';
 import type { History } from './history';
 import type { RunnerFaults } from './runnerFaults';
@@ -75,6 +77,7 @@ export interface Ctx {
   dispatch: (kind: 'mirror' | 'sync', ticketId: string) => void;
   /** R-BTN-75: whether a claim holds a ticket moves its blocked state; each change says so. */
   blocks: Pick<Blocks, 'held' | 'raise' | 'answer' | 'answerPosted' | 'hasDecision' | 'postedDecision' | 'unavailableReadings' | 'resourceUnavailable' | 'closeDecisions' | 'write'>;
+  noProgress?: Pick<NoProgress, 'ended' | 'settle' | 'option' | 'settleRepository'>;
   resourceReadings?: Pick<Resources, 'stateReading'>;
   /** R-BTN-81, R-BTN-85: the ticket's history and Baton's disagreements with git. */
   history: Pick<History, 'record' | 'discrepancy'>;
@@ -617,11 +620,11 @@ export class Claims {
       get ranByKey() { return w ? core.ranByKey(item, w.credential_id) : []; },
       // R-BTN-78: Baton's own decisions refuse nothing advice would not — `baton:retries` sits on a
       // ticket its hold keeps (rule 3), `baton:stalled` on a queued leg posted waiting (rule 1) — so
-      // they are left to those rules, whose refusals name the cause; they stay blocks for asking.
+      // they are left to those rules. The no-progress decision is itself a claim block.
       blocks: this.rows<{ kind: string; leg: string }>(
         `SELECT b.kind, b.leg FROM ticket_blocks b WHERE b.ticket_id = ? AND b.kind IN ('ticket', 'decision', 'need')
-           AND NOT (b.kind = 'decision' AND EXISTS (SELECT 1 FROM ticket_decisions d WHERE d.ticket_id = b.ticket_id AND d.decision_id = b.ref AND d.source = 'baton'))
-           AND (? = 'claim' OR b.kind <> 'ticket' OR instr(b.ref, '@') > 0)`, item.id, phase),
+           AND NOT (b.kind = 'decision' AND EXISTS (SELECT 1 FROM ticket_decisions d WHERE d.ticket_id = b.ticket_id AND d.decision_id = b.ref AND d.source = 'baton' AND NOT (? = 'claim' AND d.decision_id = ?)))
+           AND (? = 'claim' OR b.kind <> 'ticket' OR instr(b.ref, '@') > 0)`, item.id, phase, NO_PROGRESS, phase),
       // R-BTN-178: rule 11's fact — the seats claims other than the asking one hold (a claim's
       // own seat never counts against it, so an advance excludes the advancing claim here).
       get seats() { return core.seatFacts(item, leg, opts.except ?? null); },
@@ -1949,7 +1952,7 @@ export class Claims {
       // B-110 (§6.8): an owner's granted runs of this leg sit beside its `max_runs` for this
       // ticket alone — the override that carried a `round` adjudication answer. The count itself
       // is the traversal record's (R-BTN-63): a grant buys one round, never a reset.
-      if (runsOf(g, leg, ran) >= max + this.grantedRuns(c.ticket_id, leg)) throw new BatonError('not-eligible', `max-runs: ${leg} has run ${max} times`, { rule: 1, rule_code: 'max-runs' });
+      if (atRunLimit(g, leg, ran, this.grantedRuns(c.ticket_id, leg))) throw new BatonError('not-eligible', `max-runs: ${leg} has run ${max} times`, { rule: 1, rule_code: 'max-runs' });
     }
     // R-BTN-67: a leg a required bar covers needs a tag with its prefix among its posted bars and
     // the holder's own; else the advance is refused `policy` and the claim is unchanged.
@@ -2491,6 +2494,7 @@ export class Claims {
       if (!attributed) this.applyRetryPolicy(claimId, ticketId, reason, now, run?.leg, opts.detail ?? opts.error?.message);
     }
     this.c.outsideWork?.pending(undefined, ticketId);
+    this.c.noProgress?.ended(ticketId, claimId, reason, reached, opts.next ?? null);
   }
 
   // ── attempts, retries and holds (§6.10, §8; R3-1217) ────────────────────────────────────
@@ -2672,6 +2676,7 @@ export class Claims {
     }
     if (o.hold === true) this.hold(item, 'owner', actor);
     if (o.hold === false) this.liftHold(item, actor);
+    this.c.noProgress?.settle(item);
     return { ok: true };
   }
 
@@ -2913,11 +2918,18 @@ export class Claims {
       if (!option) throw new BatonError('invalid-params', `${a.decision} offers ${d.options.length ? d.options.map((o) => o.id).join(', ') : 'no options'}, not ${a.answer}`);
       this.c.blocks.answerPosted(ticket, a.decision, a.answer, owner, this.c.now());
       if (option.grants) this.grantRuns(ticket, actor, option.grants.leg, option.grants.runs);
+      this.c.noProgress?.settle(ticket);
       this.event('admin', actor, { act: 'resolve', decision: a.decision, answer: a.answer, ...(option.grants ? { grants: option.grants } : {}) }, ticket);
       return { ok: true };
     }
     if (!this.c.blocks.hasDecision(ticket, a.decision)) throw new BatonError('not-found', `${ticket} has no open ${a.decision} decision`);
-    if (a.decision === 'baton:retries' || a.decision === 'baton.contract') {
+    if (a.decision === NO_PROGRESS) {
+      const option = this.c.noProgress?.option(ticket, a.answer);
+      if (!option) throw new BatonError('invalid-params', `${a.answer} is not an option for this decision`);
+      if (option.grants) this.grantRuns(ticket, actor, option.grants.leg, option.grants.runs);
+      if (a.answer === 'park') this.hold(ticket, 'parked', actor);
+      this.c.blocks.answer(ticket, NO_PROGRESS);
+    } else if (a.decision === 'baton:retries' || a.decision === 'baton.contract') {
       this.answerRetryDecision(ticket, actor, a.decision, a.answer);
     } else {
       if (a.answer === 'retry') {
@@ -2927,6 +2939,7 @@ export class Claims {
       this.c.blocks.answer(ticket, a.decision);
     }
     this.event('admin', actor, { act: 'resolve', decision: a.decision, answer: a.answer }, ticket);
+    this.c.noProgress?.settle(ticket);
     return { ok: true };
   }
 
@@ -3633,8 +3646,15 @@ export class Claims {
   /** R-BTN-67: when a bar with `release_holders` starts, every holder whose runner carries its tag
    *  and whose claim runs — or is about to run — a matching leg gets a `release` naming the bar's
    *  reason, once. */
+  private lastBarCheck = -1;
+
   private releaseBarHolders(now: number) {
-    for (const b of this.c.admin.bars(null, now).filter((x) => x.release_holders)) {
+    const bars = this.c.admin.bars(null, now, false, this.lastBarCheck);
+    const changed = new Set(bars.filter((b) => b.starts_at > this.lastBarCheck || (b.ends_at != null && b.ends_at <= now))
+      .map((b) => b.repository_id));
+    for (const repo of changed) this.c.noProgress?.settleRepository(repo);
+    this.lastBarCheck = now;
+    for (const b of bars.filter((x) => x.release_holders && (x.ends_at == null || x.ends_at > now))) {
       if (this.rows('SELECT 1 FROM owner_bars WHERE id = ? AND holders_released_at IS NULL', b.id).length === 0) continue;
       const held = this.rows<{ id: number; ticket_id: string; runner_id: number; leg: string | null; course_id: string | null; next_leg: string | null }>(
         `SELECT c.id, c.ticket_id, c.runner_id, c.leg, c.course_id, s.next_leg FROM claims c

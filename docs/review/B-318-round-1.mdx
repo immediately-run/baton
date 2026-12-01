@@ -11,7 +11,7 @@ Verdict: changes requested.
   Fixed: clear an answered hint without stamping an unenrolled repository. Keep the legacy
   enrolled clock. S-BTN-56 checks both paths and their exact deadlines.
 - [Blocking: upgrade could dispatch too early after a refresh and failed read](https://github.com/immediately-run/baton/pull/555#discussion_r4760239308).
-  Fixed: when the latest result replaced the accepted refresh, migration 0164 uses the newer
+  Fixed: when the latest result replaced the accepted refresh, migration 0166 uses the newer
   result as a conservative bound. S-BTN-56 reruns the migration on that sequence.
 - [Should-fix: startup discarded overdue backstop deadlines](https://github.com/immediately-run/baton/pull/555#discussion_r4760239324).
   Fixed: arm overdue work for the current time. S-BTN-56 checks startup without a pending alarm.

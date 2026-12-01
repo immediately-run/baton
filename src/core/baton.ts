@@ -15,6 +15,7 @@ import { Admin } from './admin';
 import { batonNow } from '../shared/baton.mjs';
 import { RunnerApi } from './runnerApi';
 import { Claims } from './claims';
+import { NoProgress } from './noProgress';
 import { forgeScope } from './forgeScope';
 import { Cutover } from './cutover';
 import { Mirror } from './mirror';
@@ -60,6 +61,7 @@ export class BatonCore {
 
   readonly runners: RunnerApi;
   readonly claims: Claims;
+  readonly noProgress: NoProgress;
   readonly cutover: Cutover;
   readonly mirror: Mirror;
   readonly registry: Registry;
@@ -182,21 +184,28 @@ export class BatonCore {
     this.admin = new Admin({ store, deprecated: this.deprecated, now: () => this.now(), registry: this.registry, adminKeys: () => ports.adminKeys.list(),
       accessIdentities: () => ports.accessIdentities?.read() ?? '', origin: ports.config.BATON_ORIGIN,
       dispatchSync: (repository) => want({ repository, kind: 'sync' }), fleetChanged: () => this.blocks.recount(), notices: this.notices,
-      dependencyVisibilityChanged: () => this.blocks.refreshPrerequisiteVisibility(),
+      dependencyVisibilityChanged: () => this.blocks.refreshPrerequisiteVisibility(), barsChanged: (repo) => this.noProgress.settleRepository(repo),
       policies: this.policies, humanBreakGlass: () => this.humanBreakGlass(), reapForRetire: (repository, actor) => this.claims.retireReaps(repository, actor),
       conditionsForRetire: (repository) => this.conditions.retired(repository) });
     this.stations = new Stations({ store, now: () => this.now(), requiredBars: (repo) => this.admin.requiredBars(repo), history: this.history });
+    this.noProgress = new NoProgress(store, this.blocks, (repo, course) => this.stations.graph(repo, course), () => this.now());
     // R-BTN-116: a person leg's question and answer. Its arrival moves the ticket as a claim's
     // does — the queues' membership follows (R-BTN-79), the blocks are re-evaluated (R-BTN-75),
     // a sync is asked (R-BTN-73) — and what it may not apply it records, never refusing (R-BTN-39).
     this.questions = new Questions({ store, now: () => this.now(), graph: (repo, course) => this.stations.graph(repo, course), history: this.history,
-      queued: (ticket) => this.queues.touch(ticket), reevaluate: (ticket) => this.blocks.positionChanged(ticket), isHeld: (ticket) => this.blocks.isHeld(ticket),
+      queued: (ticket) => this.queues.touch(ticket), reevaluate: (ticket) => {
+        this.noProgress.settle(ticket);
+        this.blocks.positionChanged(ticket);
+      }, isHeld: (ticket) => this.blocks.isHeld(ticket),
       closeMissingNext: (ticket, at) => this.conditions.closeMissingNext(ticket, at),
       contractWaits: (repo, at, ticket) => this.conditions.contractWaits(repo, at, ticket),
       linkBases: (ticket) => this.blocks.linkBases(ticket), answersFrom: (repo) => this.policies.current(repo)?.policy.inputs.answers ?? 'git',
       dispatch: (kind, ticketId) => want({ repository: repositoryOf(ticketId), kind }) });
     this.outsideWork = new OutsideWork({ store, now: () => this.now(), graph: (repo, course) => this.stations.graph(repo, course),
-      record: (id, row) => this.history.record(id, row), held: (id) => this.blocks.isHeld(id), changed: (id) => this.blocks.write([id]),
+      record: (id, row) => this.history.record(id, row), held: (id) => this.blocks.isHeld(id), changed: (id) => {
+        this.noProgress.settle(id);
+        this.blocks.write([id]);
+      },
       settleDeferredTerminal: (id) => this.claims.clearAutomaticRetry(id),
       admits: (repo, type) => this.policies.current(repo)?.policy.attestations[type]?.includes('sync') ?? (type === EVIDENCE_TYPE) });
     // B-234 (R-BTN-160, R-BTN-195): the raised conditions — a course's own vocabulary decides a
@@ -210,7 +219,7 @@ export class BatonCore {
       dispatch: (kind, ticketId) => want({ repository: repositoryOf(ticketId), kind }) ,
       policies: this.policies, forgeOf: (repo) => this.registry.get(repo)?.forge ?? DEFAULT_FORGE, scope: this.scope, deprecated: this.deprecated,
       conditions: this.conditions, runnerFaults: new RunnerFaults(store, () => this.now(), this.conditions),
-      sessionHosts: () => this.instance.sessionHosts(), outsideWork: this.outsideWork });
+      sessionHosts: () => this.instance.sessionHosts(), outsideWork: this.outsideWork, noProgress: this.noProgress });
     this.cutover = new Cutover({ store, now: () => this.now(), held: (ticket) => this.blocks.held(ticket, true) });
     this.stats = new Stats(store, this.queues);
     this.soak = new Soak(store, this.stations);

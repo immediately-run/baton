@@ -2,7 +2,7 @@
 title: "B-443 — Specify how a PR is declared partial, so merging it does not end its ticket"
 id: B-443
 project: baton
-status: available
+status: done
 updated: 2026-12-01
 repos:
   - baton
@@ -13,13 +13,13 @@ description: "Every merged PR on a ticket's branch or in its prs ends the ticket
 topics:
   - baton
 owns: {}
-prs: []
+prs: [https://github.com/immediately-run/baton/pull/552]
 depends_on: []
 ---
 
 **Brief:** the owner, 2026-12-01 (in a Claude Code session on bering), asked how to avoid the interventions B-267, B-268, B-45 and B-131 needed, and to "file the three tickets above, and move B-437 up", answered "yes".
 
-**Spec:** [BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8)); [R-BTN-39](../spec/BATON_SPEC/01-what-baton-is.md#sec-1); `mappedMerges` in `src/defaults/outside-work.ts` and `verifyPrsMerged` in `src/defaults/pr-verify.ts`.
+**Spec:** [BATON_SPEC §5.8](../../spec/BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../../spec/BATON_SPEC/05-courses.md#sec-5-8)); [R-BTN-39](../../spec/BATON_SPEC/01-what-baton-is.md#sec-1); `mappedMerges` in `src/defaults/outside-work.ts` and `verifyPrsMerged` in `src/defaults/pr-verify.ts`.
 
 **Depends on:** none. **Related:** B-401 and B-403 (how Baton reads merges; re-read B-401 first), B-441, B-131, B-140.
 
@@ -55,3 +55,7 @@ The mark decides whether a ticket ends, so it is honoured only from the default 
 _filed 2026-12-01. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._
 
 _2026-12-01: rewritten as a specification (an adversarial read of the filed text, 2026-12-01, checked against `main`; the owner's word to correct the four tickets: "Yes"). The owner's approval of the filed text was of the goal; the design is now the owner's to approve in the spec PR. Asked the same day whether a spec ticket, with separate branches until the feature is built, is right, the owner: "ok to both" (this and B-441's retiring)._
+
+_2026-12-01: available, https://github.com/immediately-run/baton/pull/552._
+
+_2026-12-01: done, https://github.com/immediately-run/baton/pull/552._

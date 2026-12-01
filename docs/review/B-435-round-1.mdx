@@ -1,0 +1,13 @@
+---
+title: B-435 review round 1
+description: Findings and disposition for the first review of Baton's no-progress decision.
+---
+
+[Round 1 review](https://github.com/immediately-run/baton/pull/546#pullrequestreview-6138071911)
+on `e3a96fc55f96227d3c4d741f0891ad94b7ae84d7`: changes requested.
+
+| Finding | Disposition |
+| --- | --- |
+| [Blocking: a delayed alarm can miss a whole scheduled bar window](https://github.com/immediately-run/baton/pull/546#discussion_r4759410760) | Fixed. Compare recorded starts since the sampled suspension, scoped to the queued leg, even when both endpoint reads see no active bar. S-BTN-371 covers the delayed alarm, suspension before that alarm, and an unrelated leg's bar. |
+| [Blocking: an independent hold can hide two unchanged suspensions](https://github.com/immediately-run/baton/pull/546#discussion_r4759410775) | Fixed. Keep the decision independent of the owner hold. S-BTN-371 covers a hold set during the second claim, unhold, and retry. |
+| [Should-fix: a grant question can name a stale station](https://github.com/immediately-run/baton/pull/546#discussion_r4759410785) | Fixed. Refresh the question in place when the exhausted leg is queued at a new station. S-BTN-371 checks the new station and continued refusal to offer the leg. |
