@@ -633,6 +633,7 @@ is stale. Never edit it by hand.
 | G-BTN-126 | [`15-verification.md`](BATON_SPEC/15-verification.md) |
 | G-BTN-128 | [`15-verification.md`](BATON_SPEC/15-verification.md) |
 | G-BTN-129 | [`15-verification.md`](BATON_SPEC/15-verification.md) |
+| G-BTN-131 | [`15-verification.md`](BATON_SPEC/15-verification.md) |
 | G-BTN-135 | [`15-verification.md`](BATON_SPEC/15-verification.md) |
 | G-BTN-136 | [`15-verification.md`](BATON_SPEC/15-verification.md) |
 | G-BTN-137 | [`15-verification.md`](BATON_SPEC/15-verification.md) |
