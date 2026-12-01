@@ -259,7 +259,7 @@ type RecordedReview = { at: number; verdict?: PrFact['reviews'][number] };
 /** A completed standard review's close posts a validated verdict before returning a comment
  *  URL (pr-close.ts). When the ticket drops that repository, the completion still supplies
  *  a round and a time, but no approval or finding. In-scope verdicts still need forge trust. */
-function recordedReviews(record: RecordedLeg[], ticket: SourceTicket, home: string | null | undefined, verdicts: Map<string, PrFact['reviews'][number]>): RecordedReview[] {
+function recordedReviews(record: RecordedLeg[], ticket: SourceTicket, home: string | null | undefined, verdicts: Map<string, PrFact['reviews'][number]>, active: ReadonlySet<string | undefined>): RecordedReview[] {
   const seen = new Set<string>();
   const reviews: RecordedReview[] = [];
   for (const r of record) {
@@ -267,7 +267,7 @@ function recordedReviews(record: RecordedLeg[], ticket: SourceTicket, home: stri
     const verdict = verdicts.get(r.evidence);
     const [page, fragment, extra] = r.evidence.split('#');
     const old = page.startsWith('https://') ? parsePrUrl(page) : null;
-    if (r.reached === 'reviewed' && r.finished_at != null && extra === undefined
+    if (!active.has(r.evidence) && r.reached === 'reviewed' && r.finished_at != null && extra === undefined
       && /^(?:issuecomment-|note_)\d+$/.test(fragment ?? '') && old && home
       && !sameRepo(old.path, home) && !ticket.repos?.some((repo) => sameRepo(old.path, repo))) {
       // Use the same time even if a fact for this retired PR is available. Compare at
@@ -849,7 +849,7 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
     const fact = together(mine);
     // Recorded reviews are ticket-wide; only current PRs can drive the next merge or fix.
     const activeReviewRefs = new Set(fact.reviews.map((v) => v.url));
-    const reviews = recordedReviews(record, t, ctx.repository, verdictByUrl);
+    const reviews = recordedReviews(record, t, ctx.repository, verdictByUrl, activeReviewRefs);
     const grant = roundAnswers.find((a) => a.answer === 'round' && a.rounds === reviews.length);
     const reviewFixes = fixes.flatMap((f) => f.from === 'reviewed' && f.finished_at != null ? [f.finished_at] : []);
     const grantFix = grant && fixes.find((f) => f.from === 'reviewed' && f.finished_at != null && f.finished_at >= grant.at);
