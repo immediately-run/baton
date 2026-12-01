@@ -1578,3 +1578,22 @@ Written at the owner's word, so that no detail is kept only in a session's conte
   done, so only B-146 and B-140 move up. The goal page of #470 is not carried. `tickets/item.schema.json`
   now allows `needs:` (the lesson of 09:29), used by B-406 to wait for Dibber's DIB-35.
 - **Autonomous handling:** none.
+
+## 2026-12-01 10:53 — merged #528 (the 0.1 plan, D10) and #524 (records)
+
+- **Host:** bering
+- **Tickets:** #528, #524; B-120, B-140, B-146, B-366, B-401, B-403 to B-406
+- **Why it was needed:** the owner's rulings on #470 needed landing; nothing on the course merges a plan or a record.
+- **Resolution:** merged at 10:53 at the heads whose `test` check read SUCCESS, with `--match-head-commit`
+  (`8e490088`, `a89847c8`). Written at 10:53.
+- **Autonomous handling:** none; a plan is the owner's.
+
+## 2026-12-01 10:53 — no act: #523's two tests clashed with B-440's origin check
+
+- **Host:** bering
+- **Tickets:** B-440 (#522), B-131 (#523)
+- **Why it was needed:** B-440's gate went red at 10:12 after it merged `main`: the tests the supervisor's #523
+  added to S-BTN-210 and S-BTN-229 use a host that B-440's check refuses ("no such host"). Each passed on its own
+  branch.
+- **Resolution:** none by hand; B-440's `fix` leg holds the claim and the failure.
+- **Autonomous handling:** the gate tests the merge with `main`, and did catch it.
