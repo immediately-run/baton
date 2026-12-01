@@ -344,18 +344,37 @@ Two classes:
     instant the merge lands until the archive lands, the only permitted update is from that merge
     to that archive, by the trusted landing operation. This applies to every route that can
     update the ref, including other merge legs and the human identity's own merges and pushes.
-    The pending landing retains both commit ids and the archive object for retry. The reservation
-    survives a rejected archive push, a lost response and gate restart; it does not expire while
-    the ref is at the unarchived merge. If the deployment cannot enforce this across all
-    default-ref writers, the CLI refuses to start this two-push landing. A Baton claim or a
-    runner-local lock is not a substitute for enforcement at the ref.
-  - **Retry.** If the merge push's result is unknown, the leg checks the landing state at the
-    gate before proceeding; it does not compute a new merge over an accepted one. If the archive
-    push fails, the same leg checks whether that exact archive
-    already landed, even if the ref has since advanced. If it has not, the leg retries the
-    same compare-and-swap on the same endpoint without repeating the merge or handing off to
-    a person. It never rebases the archive or overwrites an intervening update. A record
-    course's ticket makes its archive change on its own branch (R-BTN-131).
+    The gate durably records the accepted landing with both commit ids and retains the archive
+    object. The reservation survives a rejected archive push, a lost response, gate restart and
+    claim loss; it does not expire while the ref is at the unarchived merge. If the deployment
+    cannot enforce this across all default-ref writers, the CLI refuses before pushing the
+    merge. A Baton claim or a runner-local lock is not a substitute for enforcement at the ref.
+  - **Retry.** Each run first looks up its landing at the same gate, including when a push's
+    result is unknown. The lookup is keyed by the arena, ticket, occurrence of the merge leg in
+    Baton's course history, and target repository and ref: retries of that occurrence share the
+    key, not the claim or run id. The gate takes that identity from verified Baton claim context,
+    not from a commit, ticket file or caller-supplied path. If the merge landed and the archive
+    did not, the leg retries only the recorded archive compare-and-swap. If both landed, the
+    leg reports the recorded merge result as `ended_at_sha` even if the ref has since advanced.
+    The gate retains that receipt until Baton has recorded the successful end. Only a definitive
+    gate response that no merge was accepted allows the leg to take the initial merge path.
+    There is no second merge, new archive parent,
+    fallback endpoint, or hand-off to a person to finish the write.
+  - **After claim loss.** A retry of that same leg occurrence can use the landing record under a
+    new claim, only after it has passed the normal claim, fence (§9.5, R-BTN-19), scope and trusted
+    grant checks. The gate checks the requesting claim and run at each ref update, not merely
+    when the request starts. Checking authority and accepting the update must be indivisible
+    with respect to transferring the landing to a replacement. It refuses pushes from the lost
+    claim, including delayed requests, even for the exact archive commit; re-issue does not
+    transfer or revive the old writer's authority.
+    Before the first push, Baton records the landing identity from the live trusted claim so
+    it can reoffer the correct leg even if that runner never reports the push. While this intent
+    is unresolved, Baton retries that same leg occurrence with backoff, even on exhaustion
+    (R-BTN-122); it does not select a different leg. A live trusted retry resolves the intent by
+    reporting the end for the recorded landing, or by confirming the gate closed the operation
+    without accepting a merge. This does not bypass an operator hold, a pending fence or missing
+    trusted capacity. A record course's ticket makes its archive change on its own branch
+    (R-BTN-131).
 
 ### S-BTN-184 variant: a separate archive push
 
@@ -372,9 +391,16 @@ attempt an independent fast-forward from the merge result, once as another trust
 and once through the human route. Assert both are refused and the default ref stays at the
 merge result, including after a gate restart. Then accept the retry and assert the same leg
 uses the same archive commit and no second merge push, and ends with the merge result as
-`ended_at_sha`. Repeat with the archive push accepted but its reply lost: let another writer
-advance the default ref after the archive, and assert the leg recognises the landed archive
-without pushing again. With a route that bypasses the reservation, assert the CLI refuses
+`ended_at_sha`. Repeat with runner loss immediately after the merge lands, before it records a
+response locally. Reap the claim while its runner is alive, at the last ordinary attempt. Assert
+that the same leg is selected for recovery but cannot claim while the fence is pending. Clear
+the fence as R-BTN-19 allows, and start the same leg on a different trusted runner with a
+fresh checkout and no prior run state. Deliver a delayed push
+of the exact archive from the old claim: the gate refuses it. Assert that the replacement
+discovers the durable landing, pushes only the recorded archive, and ends at the original merge
+result. Repeat with runner loss after the archive lands but before its acknowledgement: let
+another writer advance the ref after the archive, and assert the replacement ends from the
+receipt without pushing again. With a route that bypasses the reservation, assert the CLI refuses
 before pushing the merge. Feed both recorded push deliveries into Baton with
 `paths.control: human`. The archive delivery opens no `out-of-course` finding even if it
 arrives before the leg end or without the merge delivery. `last_written_by` for the archive

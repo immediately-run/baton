@@ -1,0 +1,24 @@
+---
+title: B-268 review round 2
+description: Disposition of the runner-loss recovery, implementation, and spec history findings.
+---
+
+[PR #517 review](https://github.com/immediately-run/baton/pull/517#pullrequestreview-6125532105)
+reviewed `a3022d610c562eddf067fc1197ae55c35ac46d31`. Verdict: changes requested.
+
+- [Runner loss](https://github.com/immediately-run/baton/pull/517#discussion_r4749597750):
+  addressed in proposed R-BTN-184 and the proposed S-BTN-184 variant. A reservation tied to
+  a dead run could leave the default ref blocked. Baton records the intent before the first
+  push; a replacement claim for the same trusted leg finds the exact landing at the gate.
+  The gate refuses the old writer. The scenario covers reaping, fencing, retry exhaustion,
+  and loss before acknowledgement of either push.
+- [CLI and executable scenario](https://github.com/immediately-run/baton/pull/517#discussion_r4749597753):
+  repeats the [round-one finding](https://github.com/immediately-run/baton/pull/517#discussion_r4749312120).
+  B-140 and B-264 are absent from the base. The cooperative merge cannot verify trusted
+  recovery, and a test cannot observe an audit finding that Baton does not yet implement.
+  B-268 is not delivered; the proposed scenario is not an executable test.
+- [Amendment history](https://github.com/immediately-run/baton/pull/517#discussion_r4749597756):
+  repeats the [round-one finding](https://github.com/immediately-run/baton/pull/517#discussion_r4749312122).
+  Canonical history is still open; this leg cannot edit that shared file. The proposed entry
+  in the [round-one archive](B-268-round-1.mdx) should also note that a fresh fenced retry can
+  finish the recorded archive without another merge or reviving the lost claim.
