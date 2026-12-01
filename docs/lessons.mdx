@@ -754,3 +754,12 @@ fault is not shown until a resync arrives.
 
 **A stubbed `fetch` checks no options: build a `Request` from them in the runtime that ships, and do not name every
 throw a transport failure.** What changed: the dispatch fix's PR. *Status: still true.*
+
+## 2026-12-01 — a listing that looked complete had a next page
+
+Evidence: the supervisor's leg-time report of 12:02 ("87 hours") was understated: `baton ticket history` returns at
+most 50 rows and gives `next_before`, and the script never asked for the next page, so ten histories were cut. It
+said they "reach back only part of the way" but not that they could be read further.
+
+**Read a listing's answer for a next page before totalling it, and say which totals are partial.** What changed: the
+`factory-performance` skill (#545) pages. *Status: still true.*
