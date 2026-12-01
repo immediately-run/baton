@@ -196,7 +196,7 @@ function recordedReviews(record, ticket, home, verdicts, active) {
   for (const r of record) {
     if (r.ticket !== ticket.id || r.leg !== "review" || seen.has(r.evidence)) continue;
     const verdict = verdicts.get(r.evidence);
-    if (verdict && active.has(r.evidence)) current.push(verdict);
+    if (verdict && active.has(r.evidence) && historical === 0) current.push(verdict);
     else {
       if (!verdict) {
         const [page, fragment, extra] = r.evidence.split("#");
@@ -345,10 +345,12 @@ function placeOf(fact, graph, bounds = boundsOf(graph), pending = false, input =
   const path = position ? [...position.path] : walked;
   const last = position?.station ?? path.at(-1).reached;
   const verdict = bounds.gate ? input.reviews.current.at(-1) : verdictsOf(fact).at(-1);
-  const replacementPending = bounds.gate && last === "reviewed" && !verdict && input.reviews.historical > 0 && input.gate !== "green";
+  const replacementAtReviewed = bounds.gate && last === "reviewed" && !verdict && input.reviews.historical > 0;
   const spent = rounds >= bounds.rounds;
   const answer = bounds.gate ? input.answers.get(`review-rounds-${rounds}`) : void 0;
-  const adjudication = !bounds.adjudicates || replacementPending || last !== "reviewed" && last !== "adjudicated" && !(bounds.gate && last === "fixed" && input.gate === "green") ? null : bounds.gate ? spent && (answer === "merge" || answer === "owner" || answer === "round") ? answer : null : adjudicationOf(fact);
+  const fixed = last === "fixed" || replacementAtReviewed;
+  const canAdjudicate = last === "adjudicated" || (fixed ? bounds.gate && input.gate === "green" : last === "reviewed");
+  const adjudication = !bounds.adjudicates || !canAdjudicate ? null : bounds.gate ? spent && (answer === "merge" || answer === "owner" || answer === "round") ? answer : null : adjudicationOf(fact);
   const question = () => ({ ...at(last, path, [{ leg: "adjudicate", state: "waiting", waiting_on: "owner" }]), decisions: [roundsDecision(rounds, input.url ?? fact.url ?? null)] });
   if (fact.state === "merged") {
     if ((last === "reviewed" || last === "fixed") && adjudication && adjudication !== "round") path.push({ leg: "adjudicate", reached: "adjudicated" });
@@ -377,7 +379,7 @@ function placeOf(fact, graph, bounds = boundsOf(graph), pending = false, input =
   }
   if (adjudication) return at("adjudicated", path, [{ leg: "merge", state: adjudication === "merge" ? "ready" : "waiting", waiting_on: adjudication === "merge" ? null : "owner" }]);
   const wait = checksDone(fact) ? null : "ci";
-  if (last === bounds.legs.opened || last === bounds.legs.backTo || replacementPending) {
+  if (last === bounds.legs.opened || last === bounds.legs.backTo || replacementAtReviewed) {
     if (bounds.gate) {
       if (input.gate === "unreachable") {
         return { ...at(last, path, [{ leg: "run-tests", state: "waiting", waiting_on: "owner" }]), decisions: [unreachableDecision(input.unreachable, input.url ?? fact.url ?? null)] };
@@ -385,7 +387,7 @@ function placeOf(fact, graph, bounds = boundsOf(graph), pending = false, input =
       if (input.gate === "open") return at(last, path, [{ leg: "run-tests", state: "ready", waiting_on: null }]);
       if (input.gate === "red") return at(last, path, [{ leg: bounds.back, state: "ready", waiting_on: null }]);
       if (input.gate === "ci") return at(last, path, [{ leg: "review", state: "waiting", waiting_on: "ci" }]);
-      if (last === "fixed" && spent && bounds.adjudicates) return question();
+      if (fixed && spent && bounds.adjudicates) return question();
     }
     return at(last, path, [{ leg: "review", state: wait ? "waiting" : "ready", waiting_on: wait }]);
   }
