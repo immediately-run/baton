@@ -744,3 +744,13 @@ under it.
 
 **Read the runner's claims before merging by hand; while a merge leg runs, wait.** What changed: nothing in the code.
 *Status: still true.*
+
+## 2026-12-01 — a fetch option the Workers runtime refuses looked like a network failure
+
+Evidence: B-318; `owner repo resync baton` answered ok and GitHub got nothing. `src/core/dispatch.ts` sent
+`redirect: 'error'` (since `57aa74ed`, 2026-11-21); `workerd` throws on it before sending, and the catch turned
+the throw into a silent transport failure. Tests stubbed `fetch`, so nothing saw the options. That it is the only
+fault is not shown until a resync arrives.
+
+**A stubbed `fetch` checks no options: build a `Request` from them in the runtime that ships, and do not name every
+throw a transport failure.** What changed: the dispatch fix's PR. *Status: still true.*
