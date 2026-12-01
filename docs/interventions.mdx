@@ -2365,3 +2365,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** the owner: "go through to the restart tonight".
 - **Resolution:** ~/factory/fieldhouse-141b907 checked out at 141b907 with npm ci --omit=dev --no-bin-links in the bundle; digest 3f94da87…; 211 Node and 34 Python tests pass; the live digest df2b7cc7… was reproduced by the same method. Start script written, nothing restarted; the live checkout is untouched.
 - **Autonomous handling:** none: the owner's planned step.
+
+## 2026-12-01 21:37 — runner drained for the new executor
+
+- **Host:** bering
+- **Tickets:** bering's runner, run-20261201-150423-r1
+- **Why it was needed:** the owner: "go through to the restart tonight"; B-435's merge leg had ended and no merge leg was running (baton:B-318:fix baton:B-401:review baton:B-437:fix).
+- **Resolution:** SIGTERM to node PID 2377000. It restarts from start-runner-8cfa45d9-fh141b907-c3.sh once the owner's sandbox check exits 0.
+- **Autonomous handling:** none: the owner's planned step.
