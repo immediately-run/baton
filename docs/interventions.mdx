@@ -2117,3 +2117,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** the owner: build FLDH-60, then "1,2: yes" to resuming it.
 - **Resolution:** The second agent finished it; the supervisor merged Fieldhouse main, reran the tests and read git.mjs, leg-push.mjs and landing.mjs, not the rest. Opened, not merged; nothing installed and no credential used. A hole was found and fixed: an entry of a mode git does not write (160644 and others) could pass the checks. A legpage test (untouched) failed once under load and passed alone.
 - **Autonomous handling:** none; the review and the merge are the owner's.
+
+## 2026-12-01 15:24 — the second resync sent: still no dispatched run
+
+- **Host:** bering
+- **Tickets:** B-318, #544
+- **Why it was needed:** the owner's yes to one more owner repo resync baton with --dev after #544's deploy.
+- **Resolution:** ed12fe77 and 1aad88c7 deployed (success, 15:22). The resync was sent once at 14:22:53 UTC from 1aad88c7; Baton answered ok and no sync run of any kind appeared in 90 s. So redirect 'error' was not the only fault. The cause is being looked for; no further resync is approved.
+- **Autonomous handling:** B-318.
