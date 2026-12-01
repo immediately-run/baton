@@ -492,19 +492,32 @@ describe('create-pr: three rounds, then the owner', () => {
     expect(place(old, ['o/new', 'o/old'])).toMatchObject({ station: 'pr-open', next_leg: 'review' });
   });
 
-  it.each([true, false])('S-BTN-43: same-second replacement keeps its gate (old verdict readable: %s)', (readable) => {
-    const graph = { ...CREATE_PR_COURSE, legs: { ...CREATE_PR_COURSE.legs, review: { ...CREATE_PR_COURSE.legs.review, max_runs: 1 } } };
-    const old = { ...three[0], url: 'https://github.com/o/old/pull/1#issuecomment-1' };
-    const refused = pr({ number: 1, repository: 'o/old', state: 'closed', reviews: [old] });
-    const replacement = pr({ number: 2, repository: 'o/new', pushedAt: T0, checks: ['failure'] });
-    const run = { ...reviewRun(old), evidence: old.url, reached: 'reviewed', finished_at: T0 + 500 };
-    const place = (checks: string[]) => stationsPr({ tickets: [ticket('A', { repos: ['o/new'] })],
-      facts: [...(readable ? [refused] : []), { ...replacement, checks }], repository: 'o/home', closed: new Set(), graph,
-      baton: { legs: [run] } }).stations.A;
-    expect(place(['failure'])).toMatchObject({ station: 'fixed', next_leg: 'fix' });
-    expect(place(['failure']).decisions).toBeUndefined();
-    expect(place(['success'])).toMatchObject({ station: 'fixed', decisions: [{ id: 'review-rounds-1' }] });
-  });
+  it.each([[true, 0], [false, 0], [true, 1000], [false, 1000]] as const)(
+    'S-BTN-43: replacement pushed before review completion keeps its gate (old verdict readable: %s, push delay: %d)', (readable, pushDelay) => {
+      const graph = { ...CREATE_PR_COURSE, legs: { ...CREATE_PR_COURSE.legs, review: { ...CREATE_PR_COURSE.legs.review, max_runs: 1 } } };
+      const old = { ...three[0], url: 'https://github.com/o/old/pull/1#issuecomment-1' };
+      const refused = pr({ number: 1, repository: 'o/old', state: 'closed', reviews: [old] });
+      const replacement = pr({ number: 2, repository: 'o/new', pushedAt: T0 + pushDelay });
+      const run = { ...reviewRun(old), evidence: old.url, reached: 'reviewed', finished_at: T0 + (pushDelay ? 2100 : 500) };
+      const place = (checks: string[], answers: BatonRecord['answers'] = [], outside?: BatonRecord['outside']) => stationsPr({ tickets: [ticket('A', { repos: ['o/new'] })],
+        facts: [...(readable ? [refused] : []), { ...replacement, checks }], repository: 'o/home', closed: new Set(), graph,
+        baton: { legs: [run], answers, outside } }).stations.A;
+      const red = place(['failure']);
+      expect(red).toMatchObject({ station: 'fixed', next_leg: 'fix' });
+      expect(red.decisions).toBeUndefined();
+      expect(place(['success'])).toMatchObject({ station: 'fixed', next: [{ leg: 'adjudicate', state: 'waiting' }], decisions: [{ id: 'review-rounds-1' }] });
+      const grant = answer('review-rounds-1', 'round', T0 + 3000);
+      expect(place(['failure'], grant)).toMatchObject({ station: 'fixed', next_leg: 'fix' });
+      expect(place([], grant)).toMatchObject({ station: 'fixed', next: [{ leg: 'review', state: 'waiting', waiting_on: 'ci' }] });
+      expect(place(['success'], grant)).toMatchObject({ station: 'fixed', next: [{ leg: 'review', state: 'ready' }] });
+
+      const outside = { sha: null, observed_at: T0 + 3000, claim_prs: {}, claim_shas: {}, merge_refs: {}, verdict_refs: {},
+        positions: { A: { station: 'reviewed', changed_at: run.finished_at, path: red.path.slice(0, -1) } } };
+      const recordedRed = place(['failure'], [], outside);
+      expect(recordedRed).toMatchObject({ station: 'reviewed', next_leg: 'fix' });
+      expect(recordedRed.decisions).toBeUndefined();
+      expect(place(['failure'], grant, outside)).toMatchObject({ station: 'reviewed', next_leg: 'fix' });
+    });
 
   it.each([true, false])('S-BTN-43: same-second active approval wins (old verdict readable: %s)', (readable) => {
     const graph = { ...CREATE_PR_COURSE, legs: { ...CREATE_PR_COURSE.legs, review: { ...CREATE_PR_COURSE.legs.review, max_runs: 2 } } };
@@ -513,10 +526,12 @@ describe('create-pr: three rounds, then the owner', () => {
     const refused = pr({ number: 1, repository: 'o/old', state: 'closed', reviews: [old] });
     const replacement = pr({ number: 2, repository: 'o/new', reviews: [approve] });
     const recorded = (review: typeof old, ms: number) => ({ ...reviewRun(review), evidence: review.url, reached: 'reviewed', finished_at: T0 + ms });
-    const placed = stationsPr({ tickets: [ticket('A', { repos: ['o/new'] })], facts: [...(readable ? [refused] : []), replacement],
-      repository: 'o/home', closed: new Set(), graph, baton: { legs: [recorded(approve, 900), recorded(old, 500)] } }).stations.A;
-    expect(placed).toMatchObject({ station: 'reviewed', next_leg: 'merge' });
-    expect(placed.path.filter((step) => step.leg === 'review')).toHaveLength(2);
+    for (const delay of [0, 2000]) {
+      const placed = stationsPr({ tickets: [ticket('A', { repos: ['o/new'] })], facts: [...(readable ? [refused] : []), replacement],
+        repository: 'o/home', closed: new Set(), graph, baton: { legs: [recorded(approve, delay + 900), recorded(old, delay + (delay ? 100 : 500))] } }).stations.A;
+      expect(placed).toMatchObject({ station: 'reviewed', next_leg: 'merge' });
+      expect(placed.path.filter((step) => step.leg === 'review')).toHaveLength(2);
+    }
   });
 
   it('S-BTN-43: the later recorded verdict wins when forge timestamps tie', () => {

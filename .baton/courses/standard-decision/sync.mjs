@@ -191,19 +191,23 @@ function siblingCiOf(facts) {
 var verdictsOf = (f) => [...f.reviews].filter((r) => verdictOf(r) != null).sort((a, b) => a.submittedAt - b.submittedAt);
 function recordedReviews(record, ticket, home, verdicts, active) {
   const seen = /* @__PURE__ */ new Set();
-  const reviews = [];
+  const current = [];
+  let historical = 0;
   for (const r of record) {
     if (r.ticket !== ticket.id || r.leg !== "review" || seen.has(r.evidence)) continue;
     const verdict = verdicts.get(r.evidence);
-    const [page, fragment, extra] = r.evidence.split("#");
-    const old = page.startsWith("https://") ? parsePrUrl(page) : null;
-    if (!active.has(r.evidence) && r.reached === "reviewed" && r.finished_at != null && extra === void 0 && /^(?:issuecomment-|note_)\d+$/.test(fragment ?? "") && old && home && !sameRepo(old.path, home) && !ticket.repos?.some((repo) => sameRepo(old.path, repo))) {
-      reviews.push({ at: Math.floor(r.finished_at / 1e3) * 1e3 });
-    } else if (verdict) reviews.push({ at: verdict.submittedAt, verdict });
-    else continue;
+    if (verdict && active.has(r.evidence)) current.push(verdict);
+    else {
+      if (!verdict) {
+        const [page, fragment, extra] = r.evidence.split("#");
+        const old = page.startsWith("https://") ? parsePrUrl(page) : null;
+        if (!(r.reached === "reviewed" && r.finished_at != null && extra === void 0 && /^(?:issuecomment-|note_)\d+$/.test(fragment ?? "") && old && home && !sameRepo(old.path, home) && !ticket.repos?.some((repo) => sameRepo(old.path, repo)))) continue;
+      }
+      historical++;
+    }
     seen.add(r.evidence);
   }
-  return reviews.reverse().sort((a, b) => a.at - b.at);
+  return { historical, current: current.reverse().sort((a, b) => a.submittedAt - b.submittedAt) };
 }
 var CREATE_PR_LEGS = { open: "implement", opened: "pr-open", back: "fix", backTo: "fixed" };
 function markerTime(m, answers) {
@@ -236,8 +240,9 @@ function timelineOf(f, legs = CREATE_PR_LEGS, input) {
     });
     return path;
   }
+  for (let i = 0; i < input.reviews.historical; i++) path.push({ leg: "review", reached: "reviewed" });
   const events = [
-    ...input.reviews.map((v) => ({ t: v.at, kind: "verdict" })),
+    ...input.reviews.current.map((v) => ({ t: v.submittedAt, kind: "verdict" })),
     ...input.roundAnswers.map((a) => ({ t: a.at, kind: "answer", a })),
     ...input.reviewFixes.map((t) => ({ t, kind: "fixed" })),
     ...input.commits
@@ -310,7 +315,7 @@ function adjudicationOf(fact) {
   const m = marks.length ? markerOf2(marks.at(-1), ADJUDICATED) : null;
   return m ? m[1] === "merge" ? "merge" : "owner" : null;
 }
-var NO_GATE = { gate: "green", commits: [], answers: /* @__PURE__ */ new Map(), roundAnswers: [], reviewFixes: [], reviews: [], url: null, unreachable: [] };
+var NO_GATE = { gate: "green", commits: [], answers: /* @__PURE__ */ new Map(), roundAnswers: [], reviewFixes: [], reviews: { historical: 0, current: [] }, url: null, unreachable: [] };
 var ordinal = (n) => {
   const tens = n % 100;
   const suffix2 = tens >= 11 && tens <= 13 ? "th" : { 1: "st", 2: "nd", 3: "rd" }[n % 10] ?? "th";
@@ -336,14 +341,14 @@ var unreachableDecision = (prs, url) => ({
 function placeOf(fact, graph, bounds = boundsOf(graph), pending = false, input = NO_GATE) {
   const { position } = input;
   const walked = timelineOf(fact, bounds.legs, bounds.gate ? input : void 0);
-  const rounds = bounds.gate ? input.reviews.length : walked.filter((s) => s.leg === "review").length;
+  const rounds = bounds.gate ? input.reviews.historical + input.reviews.current.length : walked.filter((s) => s.leg === "review").length;
   const path = position ? [...position.path] : walked;
   const last = position?.station ?? path.at(-1).reached;
+  const verdict = bounds.gate ? input.reviews.current.at(-1) : verdictsOf(fact).at(-1);
+  const replacementPending = bounds.gate && last === "reviewed" && !verdict && input.reviews.historical > 0 && input.gate !== "green";
   const spent = rounds >= bounds.rounds;
   const answer = bounds.gate ? input.answers.get(`review-rounds-${rounds}`) : void 0;
-  const adjudication = !bounds.adjudicates || last !== "reviewed" && last !== "adjudicated" && !(bounds.gate && last === "fixed" && input.gate === "green") ? null : bounds.gate ? spent && (answer === "merge" || answer === "owner" || answer === "round") ? answer : null : adjudicationOf(fact);
-  const latest = bounds.gate ? input.reviews.at(-1)?.verdict : verdictsOf(fact).at(-1);
-  const verdict = latest && (!input.activeReviewRefs || input.activeReviewRefs.has(latest.url)) ? latest : void 0;
+  const adjudication = !bounds.adjudicates || replacementPending || last !== "reviewed" && last !== "adjudicated" && !(bounds.gate && last === "fixed" && input.gate === "green") ? null : bounds.gate ? spent && (answer === "merge" || answer === "owner" || answer === "round") ? answer : null : adjudicationOf(fact);
   const question = () => ({ ...at(last, path, [{ leg: "adjudicate", state: "waiting", waiting_on: "owner" }]), decisions: [roundsDecision(rounds, input.url ?? fact.url ?? null)] });
   if (fact.state === "merged") {
     if ((last === "reviewed" || last === "fixed") && adjudication && adjudication !== "round") path.push({ leg: "adjudicate", reached: "adjudicated" });
@@ -372,7 +377,7 @@ function placeOf(fact, graph, bounds = boundsOf(graph), pending = false, input =
   }
   if (adjudication) return at("adjudicated", path, [{ leg: "merge", state: adjudication === "merge" ? "ready" : "waiting", waiting_on: adjudication === "merge" ? null : "owner" }]);
   const wait = checksDone(fact) ? null : "ci";
-  if (last === bounds.legs.opened || last === bounds.legs.backTo) {
+  if (last === bounds.legs.opened || last === bounds.legs.backTo || replacementPending) {
     if (bounds.gate) {
       if (input.gate === "unreachable") {
         return { ...at(last, path, [{ leg: "run-tests", state: "waiting", waiting_on: "owner" }]), decisions: [unreachableDecision(input.unreachable, input.url ?? fact.url ?? null)] };
@@ -522,7 +527,7 @@ function stationsPr(ctx) {
     const fact = together(mine);
     const activeReviewRefs = new Set(fact.reviews.map((v) => v.url));
     const reviews = recordedReviews(record, t, ctx.repository, verdictByUrl, activeReviewRefs);
-    const grant = roundAnswers.find((a) => a.answer === "round" && a.rounds === reviews.length);
+    const grant = roundAnswers.find((a) => a.answer === "round" && a.rounds === reviews.historical + reviews.current.length);
     const reviewFixes = fixes.flatMap((f) => f.from === "reviewed" && f.finished_at != null ? [f.finished_at] : []);
     const grantFix = grant && fixes.find((f) => f.from === "reviewed" && f.finished_at != null && f.finished_at >= grant.at);
     const postFixGates = grantFix?.finished_at != null ? new Set(record.slice(0, record.indexOf(grantFix)).filter((r) => r.ticket === t.id && r.leg === "run-tests").map((r) => r.evidence)) : null;
@@ -556,7 +561,6 @@ function stationsPr(ctx) {
       unreachable,
       reviewFixes,
       reviews,
-      activeReviewRefs,
       position
     });
     const queued = position && recorded?.next_leg;

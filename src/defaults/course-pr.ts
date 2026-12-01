@@ -254,32 +254,32 @@ export function siblingCiOf(facts: PrFact[]): 'green' | 'red' | 'running' {
 /** A PR's verdicts, oldest first. */
 const verdictsOf = (f: PrFact) => [...f.reviews].filter((r) => verdictOf(r) != null).sort((a, b) => a.submittedAt - b.submittedAt);
 
-type RecordedReview = { at: number; verdict?: PrFact['reviews'][number] };
-
 /** A completed standard review's close posts a validated verdict before returning a comment
  *  URL (pr-close.ts). When the ticket drops that repository, the completion still supplies
- *  a round and a time, but no approval or finding. In-scope verdicts still need forge trust. */
-function recordedReviews(record: RecordedLeg[], ticket: SourceTicket, home: string | null | undefined, verdicts: Map<string, PrFact['reviews'][number]>, active: ReadonlySet<string | undefined>): RecordedReview[] {
+ *  a round, but no approval or finding. In-scope verdicts still need forge trust. */
+function recordedReviews(record: RecordedLeg[], ticket: SourceTicket, home: string | null | undefined, verdicts: Map<string, PrFact['reviews'][number]>, active: ReadonlySet<string | undefined>) {
   const seen = new Set<string>();
-  const reviews: RecordedReview[] = [];
+  const current: PrFact['reviews'] = [];
+  let historical = 0;
   for (const r of record) {
     if (r.ticket !== ticket.id || r.leg !== 'review' || seen.has(r.evidence)) continue;
     const verdict = verdicts.get(r.evidence);
-    const [page, fragment, extra] = r.evidence.split('#');
-    const old = page.startsWith('https://') ? parsePrUrl(page) : null;
-    if (!active.has(r.evidence) && r.reached === 'reviewed' && r.finished_at != null && extra === undefined
-      && /^(?:issuecomment-|note_)\d+$/.test(fragment ?? '') && old && home
-      && !sameRepo(old.path, home) && !ticket.repos?.some((repo) => sameRepo(old.path, repo))) {
-      // Use the same time even if a fact for this retired PR is available. Compare at
-      // git's second precision so a same-second push follows the review, not vice versa.
-      reviews.push({ at: Math.floor(r.finished_at / 1000) * 1000 });
-    } else if (verdict) reviews.push({ at: verdict.submittedAt, verdict });
-    else continue;
+    if (verdict && active.has(r.evidence)) current.push(verdict);
+    else {
+      if (!verdict) {
+        const [page, fragment, extra] = r.evidence.split('#');
+        const old = page.startsWith('https://') ? parsePrUrl(page) : null;
+        if (!(r.reached === 'reviewed' && r.finished_at != null && extra === undefined
+          && /^(?:issuecomment-|note_)\d+$/.test(fragment ?? '') && old && home
+          && !sameRepo(old.path, home) && !ticket.repos?.some((repo) => sameRepo(old.path, repo)))) continue;
+      }
+      historical++;
+    }
     seen.add(r.evidence);
   }
   // syncRecord serves finished runs newest first. Reverse before the stable timestamp sort so
   // a later recorded run wins when the forge timestamps two verdicts in the same second.
-  return reviews.reverse().sort((a, b) => a.at - b.at);
+  return { historical, current: current.reverse().sort((a, b) => a.submittedAt - b.submittedAt) };
 }
 
 /** A PR course's names for the legs its timeline walks (R-BTN-74's steps are the graph's legs,
@@ -348,9 +348,12 @@ function timelineOf(f: PrFact, legs: TimelineLegs = CREATE_PR_LEGS, input?: Plac
     });
     return path;
   }
+  // Carry old rounds into the path before walking the active change. A replacement's push
+  // is the work after those reviews, even if a review finished recording after the push.
+  for (let i = 0; i < input.reviews.historical; i++) path.push({ leg: 'review', reached: 'reviewed' });
   type Ev = CommitEvent | { t: number; kind: 'verdict' | 'fixed' } | { t: number; kind: 'answer'; a: RoundAnswer };
   const events: Ev[] = [
-    ...input.reviews.map((v): Ev => ({ t: v.at, kind: 'verdict' })),
+    ...input.reviews.current.map((v): Ev => ({ t: v.submittedAt, kind: 'verdict' })),
     ...input.roundAnswers.map((a): Ev => ({ t: a.at, kind: 'answer', a })),
     ...input.reviewFixes.map((t): Ev => ({ t, kind: 'fixed' })),
     ...input.commits,
@@ -533,8 +536,7 @@ interface PlaceInput {
   answers: Map<string, string>;
   roundAnswers: RoundAnswer[];
   reviewFixes: number[];
-  reviews: RecordedReview[];
-  activeReviewRefs?: ReadonlySet<string | undefined>;
+  reviews: ReturnType<typeof recordedReviews>;
   position?: { station: string; path: Step[] };
   /** The PR whose last round asked for changes, when the forge gives its page. */
   url: string | null;
@@ -542,7 +544,7 @@ interface PlaceInput {
   unreachable: string[];
 }
 
-const NO_GATE: PlaceInput = { gate: 'green', commits: [], answers: new Map(), roundAnswers: [], reviewFixes: [], reviews: [], url: null, unreachable: [] };
+const NO_GATE: PlaceInput = { gate: 'green', commits: [], answers: new Map(), roundAnswers: [], reviewFixes: [], reviews: { historical: 0, current: [] }, url: null, unreachable: [] };
 
 /** `3rd`, `4th`, `21st`: the owner's question names the round it would start. */
 const ordinal = (n: number): string => {
@@ -588,9 +590,13 @@ const unreachableDecision = (prs: string[], url: string | null): NonNullable<Pos
 function placeOf(fact: PrFact, graph: PrGraph, bounds: PrBounds = boundsOf(graph), pending = false, input: PlaceInput = NO_GATE): PostedStation {
   const { position } = input;
   const walked = timelineOf(fact, bounds.legs, bounds.gate ? input : undefined);
-  const rounds = bounds.gate ? input.reviews.length : walked.filter((s) => s.leg === 'review').length;
+  const rounds = bounds.gate ? input.reviews.historical + input.reviews.current.length : walked.filter((s) => s.leg === 'review').length;
   const path = position ? [...position.path] : walked;
   const last = position?.station ?? path.at(-1)!.reached;
+  const verdict = bounds.gate ? input.reviews.current.at(-1) : verdictsOf(fact).at(-1);
+  // A recorded position can still be reviewed while a replacement has no current
+  // verdict. Check its gate before using a grant or asking for one there.
+  const replacementPending = bounds.gate && last === 'reviewed' && !verdict && input.reviews.historical > 0 && input.gate !== 'green';
   // Under the gate (B-110) the owner's answer is read once the recorded rounds are spent,
   // from Baton's record of the decision they posted — never
   // a line in git or on the forge, which any pusher can write (the owner, 2026-11-03); its id
@@ -599,11 +605,9 @@ function placeOf(fact: PrFact, graph: PrGraph, bounds: PrBounds = boundsOf(graph
   // `reviewed`, as before.
   const spent = rounds >= bounds.rounds;
   const answer = bounds.gate ? input.answers.get(`review-rounds-${rounds}`) : undefined;
-  const adjudication: 'merge' | 'owner' | 'round' | null = !bounds.adjudicates || (last !== 'reviewed' && last !== 'adjudicated' && !(bounds.gate && last === 'fixed' && input.gate === 'green')) ? null
+  const adjudication: 'merge' | 'owner' | 'round' | null = !bounds.adjudicates || replacementPending || (last !== 'reviewed' && last !== 'adjudicated' && !(bounds.gate && last === 'fixed' && input.gate === 'green')) ? null
     : bounds.gate ? (spent && (answer === 'merge' || answer === 'owner' || answer === 'round') ? answer : null)
       : adjudicationOf(fact);
-  const latest = bounds.gate ? input.reviews.at(-1)?.verdict : verdictsOf(fact).at(-1);
-  const verdict = latest && (!input.activeReviewRefs || input.activeReviewRefs.has(latest.url)) ? latest : undefined;
   const question = () => ({ ...at(last, path, [{ leg: 'adjudicate', state: 'waiting', waiting_on: 'owner' }]), decisions: [roundsDecision(rounds, input.url ?? fact.url ?? null)] });
   if (fact.state === 'merged') {
     // Every PR merged is `merged` — the end station: done for Baton (R-BTN-70) whether or not
@@ -640,7 +644,7 @@ function placeOf(fact: PrFact, graph: PrGraph, bounds: PrBounds = boundsOf(graph
   if (adjudication) return at('adjudicated', path, [{ leg: 'merge', state: adjudication === 'merge' ? 'ready' : 'waiting', waiting_on: adjudication === 'merge' ? null : 'owner' }]);
   // `review` waits on ci while the head's checks run, and is ready once they finish.
   const wait = checksDone(fact) ? null : 'ci';
-  if (last === bounds.legs.opened || last === bounds.legs.backTo) {
+  if (last === bounds.legs.opened || last === bounds.legs.backTo || replacementPending) {
     if (bounds.gate) {
       // The gate before every review round (B-110): open — no counted marker tested this head —
       // is `run-tests` ready; green queues `review`, ci-waited as today; red queues the back leg,
@@ -850,7 +854,7 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
     // Recorded reviews are ticket-wide; only current PRs can drive the next merge or fix.
     const activeReviewRefs = new Set(fact.reviews.map((v) => v.url));
     const reviews = recordedReviews(record, t, ctx.repository, verdictByUrl, activeReviewRefs);
-    const grant = roundAnswers.find((a) => a.answer === 'round' && a.rounds === reviews.length);
+    const grant = roundAnswers.find((a) => a.answer === 'round' && a.rounds === reviews.historical + reviews.current.length);
     const reviewFixes = fixes.flatMap((f) => f.from === 'reviewed' && f.finished_at != null ? [f.finished_at] : []);
     const grantFix = grant && fixes.find((f) => f.from === 'reviewed' && f.finished_at != null && f.finished_at >= grant.at);
     // A grant at green fixed needs no retest. A grant followed by a reviewed -> fixed run
@@ -894,7 +898,7 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
     const position = graph.legs?.reconcile && recorded?.path && ['pr-open', 'reviewed', 'fixed', 'adjudicated'].includes(recorded.station)
       ? { station: recorded.station, path: recorded.path } : undefined;
     const placed = placeOf(fact, graph, bounds, false, {
-      gate, commits, answers, roundAnswers, url, unreachable, reviewFixes, reviews, activeReviewRefs, position,
+      gate, commits, answers, roundAnswers, url, unreachable, reviewFixes, reviews, position,
     });
     const queued = position && recorded?.next_leg;
     if (queued && placed.station === position.station && placed.next_leg && placed.next_leg !== queued

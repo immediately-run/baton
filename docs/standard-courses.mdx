@@ -62,9 +62,9 @@ Two things in `create-pr` run without an agent (2026-10-24):
 - **The spent rounds are the owner's.** Each review that Baton recorded with a verdict spends
   one round, even if the head did not move. Duplicate deliveries, standalone forge verdicts,
   and runs without a verdict do not spend a round. Replacing a PR, even across repositories,
-  does not restore spent rounds. A review in a repository the ticket dropped is placed using
-  Baton's completion time at git's second precision, even if the old verdict is still readable.
-  It cannot authorize a merge. When review timestamps tie, the later recorded run takes precedence.
+  does not restore spent rounds. Reviews of retired PRs count as history, not as verdicts on
+  the replacement. Their completion time cannot move the replacement back to `reviewed` or
+  let it bypass its gate. When current verdict timestamps tie, the later recorded run takes precedence.
   At the course's limit (three by default), `adjudicate` waits at `reviewed` if changes remain, or at `fixed`
   once the pushed head passes its gate. The gate reuses a recorded verdict for that head and default-branch
   commit. No runner is offered the ticket while it waits. The question is listed under Needs you
