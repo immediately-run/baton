@@ -796,3 +796,12 @@ same test guarded every merge that day; each of those had printed its claims, so
 **A check that allows an act says yes only on a positive reading: an error, an empty answer or an unnamed leg refuses.**
 What changed: the supervisor's read is one script that exits non-zero while a merge leg runs, on any error, and for a
 claim with no leg. *Status: still true.*
+
+## 2026-12-01 — an acceptance check ran a wrapper no runner runs
+
+Evidence: Fieldhouse's `executor-sandbox.mjs` failed on CLI `8cfa45d9` with `Cannot find module … legClient.mjs`. It starts
+the CLI's source `src/runner/legProcess.mjs`, which imports a sibling; the runner starts the one-file build (#543, in
+`.local/`). Every other `FAIL` line followed from that one.
+
+**A check of the host runs what the host runs: the same wrapper, pin and settings, not the source they were built from.**
+What changed: a copy of the check on the built wrapper for this run; Fieldhouse's own check is still to be fixed. *Status: still true.*
