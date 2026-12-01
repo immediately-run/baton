@@ -86,7 +86,7 @@ async function post(ids: string[]): Promise<void> {
 }
 
 function makeRunner(over: Record<string, unknown> = {}, beats?: Record<string, any>[]): Runner {
-  const api = runnerApi({ url: 'https://baton.test', transport: async (req) => {
+  const api = runnerApi({ transport: async (req) => {
       if (down) throw new Error('the network is down');
       const beat = new URL(req.url).pathname === '/v1/runner/heartbeat';
       if (beats && beat) beats.push(await req.clone().json() as Record<string, any>);
@@ -362,7 +362,7 @@ describe('S-BTN-229 (the runner half): a runner holds several claims (R-BTN-4, R
       end: async () => ({ status: 'ended', result: { reached: 'checked', next: 'gate' } }),
     };
     // The successor waits at once: the hand-off is the finished leg's, after the advance.
-    const api = runnerApi({ url: 'https://baton.test', transport: async (req) => {
+    const api = runnerApi({ transport: async (req) => {
       const res = await hostCall(req);
       if (!res.ok || !new URL(req.url).pathname.endsWith('/advance')) return res;
       return Response.json({ ...await res.json() as Record<string, unknown>, next: [{ leg: 'gate', state: 'waiting', waiting_on: 'findings' }] });

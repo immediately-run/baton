@@ -1,0 +1,46 @@
+---
+title: "B-450 — [OP] A trial run of build-app on a fresh application repository"
+id: B-450
+project: baton
+status: available
+updated: 2026-12-01
+repos:
+  - baton
+tags:
+  - roadmap-item
+order: 1160
+description: "B-40's last criterion: run build-app from a request to shipped, or to the first leg that fails, on a fresh repository (an online Blokus), and record what each leg needed. After 0.1."
+topics:
+  - baton
+owns: {}
+prs: []
+depends_on:
+  - B-366
+---
+
+**Brief:** the owner, 2026-12-01 (in a Claude Code session on bering): "Decisions 1, 2, 4, 5 and 6: I'll go with your recommendations"
+The recommendation was: confirm B-40 and move its trial to its own ticket after 0.1.
+
+**Spec:** none changes. The course is in `docs/standard-courses.mdx`.
+
+**Depends on:** B-366.
+
+### What to do
+
+An operator's ticket, no PR of code. A person registers a fresh application repository and starts `build-app` on it with a request (an online Blokus).
+
+### Exit criteria
+
+- [ ] The run reached `shipped`, or the first leg that failed is named, with what each leg needed, in this ticket; each defect found is filed.
+
+### Trust
+
+A person registers the repository and starts the run; no leg of this repository does.
+
+### Invariants
+
+- Nothing of the trial is committed to this repository but its record.
+
+## Status
+
+_filed 2026-12-01. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._
