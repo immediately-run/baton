@@ -18,7 +18,7 @@ import { SYNC_EVIDENCE, SYNC_UNRANKED } from '../shared/syncProtocol';
 
 const HELD_AUTO_ACCEPT_MS = 24 * 3_600_000; // R-BTN-11: measured from the first post of the held history.
 
-type BoardPostCore = Pick<BatonCore, 'store' | 'sql' | 'now' | 'observations' | 'claims' | 'ownerState' | 'stations' | 'blocks' | 'courses' | 'policies' | 'questions' | 'history' | 'provenance' | 'queues' | 'admin' | 'registry' | 'conditions' | 'outsideWork' | 'syncWants'>;
+type BoardPostCore = Pick<BatonCore, 'store' | 'sql' | 'now' | 'observations' | 'claims' | 'ownerState' | 'stations' | 'blocks' | 'courses' | 'policies' | 'questions' | 'history' | 'provenance' | 'queues' | 'admin' | 'registry' | 'conditions' | 'outsideWork' | 'syncWants' | 'noProgress'>;
 
 /** A repository's head snapshot (R-BTN-11, per repository), or null before its first. */
 export function headOf(core: Pick<BatonCore, 'sql'>, repo: string): string | null {
@@ -711,7 +711,7 @@ function queuedLegs(core: Pick<BatonCore, 'sql'>, r: string): Map<string, string
  *  its row, its needs or decisions, or its queued leg — rewritten. Returns what it reports: a
  *  need failing the resource rule or naming an unregistered resource, a decision with a reserved
  *  id or a url outside the ticket's repositories (R-BTN-76). */
-function applyBlocks(core: Pick<BatonCore, 'sql' | 'blocks'>, r: string, stations: Map<string, PostedStation>, upserted: string[], legsBefore: Map<string, string | null>, removed = false, registryPosted = false): string[] {
+function applyBlocks(core: Pick<BatonCore, 'sql' | 'blocks' | 'noProgress'>, r: string, stations: Map<string, PostedStation>, upserted: string[], legsBefore: Map<string, string | null>, removed = false, registryPosted = false): string[] {
   const live = core.sql<{ local_id: string }>('SELECT local_id FROM tickets WHERE repository_id = ?', r).map((x) => x.local_id);
   const { changed, dropped } = core.blocks.posted(r, stations, live);
   // A closed `baton:stalled`, the recount and the post's own rows are evaluated once, after all
@@ -719,6 +719,7 @@ function applyBlocks(core: Pick<BatonCore, 'sql' | 'blocks'>, r: string, station
   core.blocks.batch(() => {
     // A `baton:stalled` whose queued leg the snapshot posts other than waiting closes.
     core.blocks.settleStalled(r);
+    core.noProgress.settleRepository(r, true);
     // The counts follow what is needed: a post that changed a ticket — its row (where `requires`
     // lives), its needs or its decisions — or dropped one recounts; a post that changed nothing
     // does not (R-BTN-75, R-BTN-76). Coarser than "what is needed changed", by design: a row's
