@@ -7,7 +7,7 @@ import { batonNow } from '../shared/baton.mjs';
 import type { LocalQueue } from './queue';
 import type { RefState } from './audit';
 import { BatonApi, BatonRefusal, batonUnreachable } from './api';
-import { courseOf, dropCourse, freshSecret, loadCourse, readHead, type CourseLoad } from './home';
+import { courseOf, dropCourse, freshSecret, homeScope, loadCourse, readHead, type CourseLoad } from './home';
 import { builtinExecutor, type Executor, type Handle } from './executor';
 import { StateFile, leaseLostFrom, type PersistedClaim } from './state';
 import { ClaimRun, type ClaimOutcome, type Resume } from './claimRun';
@@ -138,6 +138,7 @@ export class Runner {
   private saidEmpty = false;
   private readonly locks: MachineLocks | null;
   private readonly sidecar: Sidecar;
+  private inferredHomeScope?: string[];
   private readonly slots = new Set<ClaimRun>();
   private readonly concurrency: number;
   private readonly placement: Placement;
@@ -205,6 +206,11 @@ export class Runner {
 
   start(): void { this.sidecar.start(); }
   tick(): Promise<void> { return this.sidecar.tick(); }
+
+  private homeScope(): string[] {
+    const path = this.sidecar.homePath;
+    return path === undefined ? (this.inferredHomeScope ??= homeScope(this.o.home)) : homeScope(this.o.home, path);
+  }
 
   stop(): void {
     this.stopped = true;
@@ -475,7 +481,7 @@ export class Runner {
     const placing = sandboxed && [...this.slots].some((slot) => !slot.ended && !slot.placedLeg);
     if (placing && !this.placement.paused) return null;
     if (sandboxed) {
-      if (!await this.placement.canClaim(this.o.home)) {
+      if (!await this.placement.canClaim(this.o.home, this.homeScope())) {
         if (!this.sidecar.placementSettled) await this.tick();
         return null;
       }
@@ -857,7 +863,7 @@ export class Runner {
   }
 
   private makeRun(checkout: string): ClaimRun {
-    return new ClaimRun(checkout, { ...this.o, now: this.now, verbose: this.verbose, log: this.log },
+    return new ClaimRun(checkout, { ...this.o, homeScope: this.homeScope(), now: this.now, verbose: this.verbose, log: this.log },
       this.state, this.executor, this.sidecar, {
         homeAdvanced: () => this.refreshCourses(),
         placementFailed: () => {

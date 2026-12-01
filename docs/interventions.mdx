@@ -1065,6 +1065,42 @@ Entry shape: **When** · **Host** · **Tickets** · **Why it was needed** · **R
   - A source-check failure is not "ticket moved under the claim"; it should not be released
     `stale-board`. *No ticket yet.*
 
+## 2026-11-27 — 93 tickets Baton held at `merged` whose files still said open; 56 closed by hand, 33 found never delivered
+
+- **Host:** none (a cloud session working from the repository and Baton's reads)
+- **Tickets:** B-314 and B-316 ([#468](https://github.com/immediately-run/baton/pull/468)); 56
+  more ([#469](https://github.com/immediately-run/baton/pull/469)); 33 left open (listed in #469)
+- **Why it was needed:**
+  - **Found while planning 0.1.** The plan ranked eight existing tickets as phase A work from
+    their `available` status. Six had already merged (B-324, B-244 and B-249 on 2026-11-25;
+    B-337, B-347 and B-336 since), and so had B-311 in phase B.
+  - **The scale.** Paging `GET /v1/repositories/baton/tickets` found 93 tickets at
+    `create-pr`'s end station `merged` whose files said `available`, `in-review` or
+    `in-progress`. Each had a `position-disagrees` discrepancy in its history (Baton `merged`,
+    git `available`) that nothing acted on. Only the merge leg closes a ticket's file; these PRs
+    were merged by hand (13 at once on 2026-11-24), by the merge queue, or by another ticket's
+    leg.
+  - **Not all were delivered.** Read against their PRs and `main`, 33 of the 89 swept were never
+    delivered: what merged was a filing PR (B-358's #463), a spec or ruling PR whose build is
+    another ticket's (B-260's #270, B-351's #462, B-146's #335), or a PR that calls itself
+    partial (B-47's #320, B-135's #330, B-336's #464). Baton holds these at `merged` too, so no
+    runner is offered them: open work no runner can see. B-122 (goals) is among them.
+- **Resolution, at the owner's word (decision D8 of the plan, option a):**
+  - #468: B-314 and B-316 closed, their review rounds archived, their open findings filed as
+    B-372 and B-373.
+  - #469: 56 delivered tickets closed the merge leg's way: every review round not yet archived
+    written to `docs/review/`, `dibber done` (R3-1263 by hand: Dibber cannot write a legacy
+    prefix), moved to `tickets/archive/`, and the findings still open at merge filed as B-375 to
+    B-400. Six agents read the PRs in parallel; the session closed, numbered and committed.
+  - B-68 and R3-1268 were left alone: each waits on an open docs PR.
+  - The 33 undelivered tickets stay open and stay at `merged` in Baton: putting them back on
+    the course is an owner act (adopt is not built).
+- **Autonomous handling:**
+  - B-374 (#469): a `close` leg from `merged` so a ticket is closed whatever merged its PR; a
+    `baton.store-behind` condition for an end-station disagreement; no ticket taken as delivered
+    from a filing, spec or partial PR; the 33 put back on the course.
+  - Until B-374 lands, every hand merge is a ticket someone must close by hand.
+
 ## 2026-11-28 10:15–11:50 — restart after a reboot; `main` red on two tickets without Invariants
 
 - **Host:** bering
@@ -1357,3 +1393,17 @@ Entry shape: **When** · **Host** · **Tickets** · **Why it was needed** · **R
   green, and #506's job run again, which passed. #506 is not merged: its description says a live run
   needs fieldhouse#75 on bering, so when to land it is the owner's to say.
 - **Autonomous handling:** no ticket yet for the time the suite takes.
+
+## 2026-11-30 20:04 — B-359 finished by the supervisor, B-432/B-433 and the CI limit merged at the owner's word
+
+- **Host:** bering
+- **Tickets:** B-359 (PR #471), B-432 and B-433 (#506), B-438 and B-439 (#512), B-265 (#505)
+- **Why it was needed:** B-359's review rounds were spent, so nothing would merge it, and the
+  supervisor's own fix `0c803668` had not been reviewed. #506 and the CI limit waited on the owner.
+- **Resolution:** an independent review found two defects in #471: a displaced leg's delay lost after a
+  renumbering, and a re-key's stranded fault state. Both are fixed, each with a test that fails without
+  it, and pushed as `a46e9e99` with `main` merged in, once the runner had released the ticket. #471 merged
+  with its `test` check green. #506 merged (`c0ecaf76`) at the owner's "merge it now"; #511 (`808fd0a3`)
+  and #512 (`66091a08`; the CI limit and the two tickets, at the owner's "yes") merged green. #506 then
+  conflicted with B-265's branch, and B-265's `fix` cleared it.
+- **Autonomous handling:** B-419 (a head pushed after the rounds are spent), B-438 (the suite's time).

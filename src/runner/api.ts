@@ -97,6 +97,9 @@ export class BatonApi {
   private saidVersions: string | null = null;
   constructor(private readonly o: ApiOptions, private readonly log: (line: string) => void = () => {}) {}
 
+  /** Runner API routes are absolute, so the origin identifies the configured Baton instance. */
+  get origin(): string { return new URL(this.o.url).origin; }
+
   setSecret(s: string | null) {
     this.secret = s;
   }
