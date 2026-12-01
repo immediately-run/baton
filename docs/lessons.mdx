@@ -676,3 +676,11 @@ reads `needs:`, and `implement.md` tells legs to ask for it.
 
 **In this repository no ticket can declare an outside prerequisite, so one that waits for a person is
 offered anyway.** What changed: nothing yet, and no ticket is filed. *Status: still true.*
+
+## 2026-12-01 — two run numbers: the history's is not the cap's
+
+Evidence: B-131 (`ticket history` says `fix` run 40; `ticket show`'s path has `fix` 6 and `run-tests` 30).
+
+**`max_runs` counts the leg in the ticket's position path plus the claim's own runs; the history's `run`
+counts every start under any claim. Judge a cap by `ticket show`'s path.** A refused first advance ends a
+claim `suspended` and the runner logs no reason. What changed: B-435 now names both. *Status: still true.*

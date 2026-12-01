@@ -1510,3 +1510,21 @@ Written at the owner's word, so that no detail is kept only in a session's conte
 - **Resolution:** the choice goes into B-441 in #526. The investigation starts now; its finding is the
   next entry.
 - **Autonomous handling:** B-435 item 1.
+
+## 2026-12-01 10:05 — why B-131 suspends at each claim: its `run-tests` runs are used up
+
+- **Host:** bering
+- **Tickets:** B-131, B-435
+- **Why it was needed:** the owner: "investigate b-131 suspending asap". Seven claims in
+  `runner-run-20261129-020115-r1.log` each ended `suspended:fixed` within seconds.
+- **Finding:** Baton's position path for B-131 (`ticket show`, 2026-12-01) holds `run-tests` 30 times, and
+  the course's cap is 30. No grant is recorded. Baton still shows it `ready` and offers `run-tests`; the
+  claim's first advance is then refused `max-runs` (`src/core/claims.ts`), the runner settles any such
+  refusal as a suspension without logging it (`src/runner/claimRun.ts`, `advance`), and it is offered
+  again. The refusal itself is in no log; it follows from the count and the code. The supervisor's earlier
+  "its last leg was run 40" was wrong: that is the history's count of every `fix` start under any claim,
+  and the cap counts the path, where `fix` is at 6 ("run 7 of 30" in the log).
+- **Resolution:** written into B-435 in #526, read-only until then: `ticket show`, `ticket history` and
+  `board` with the owner's key and the released CLI. B-8 merged at 29 of 30; B-25 is at 19.
+- **Autonomous handling:** B-435 (a leg with no runs left is not offered), and its runner-log item, new.
+
