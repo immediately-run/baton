@@ -353,16 +353,21 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
       before it restarted (R-BTN-72).
     - `placementHealth() → {ready, freeSlots?}`, optional, reports whether the host can place
       another session before the runner claims. A reported zero free slots also means no
-      placement capacity. Use a fresh capacity check or representative placement to confirm
-      recovery. A `start` failure for host placement may carry `code: 'HOST_PLACEMENT'`.
+      placement capacity. A `start` failure for host placement may carry `code: 'HOST_PLACEMENT'`.
 
     A leg session's handle is keyed by its session id (R-BTN-123), and any other session's by one
     the runner mints, `<kind>-<random>`, recorded only in the runner's log.
-  - **Placement health (B-336).** A placement failure (including a known sandbox placement or
+  - **Placement health (B-336, B-454).** A placement failure (including a known sandbox placement or
     memory refusal from a legacy executor), or an unavailable placement check, stops new claims.
+    The runner reads the executor's start error, including a structured error's string `message`,
+    never session output.
     The runner logs the pause once, declares zero concurrency (R-BTN-4), and probes on backoff
-    until placement recovers. Without the optional hook, the recovery probe starts and stops a
-    source session without running repository code. Other held claims are not stopped.
+    until placement recovers. In addition to the fresh capacity check when the hook exists, the
+    runner must start and stop a probe session of every kind whose placement failed during the
+    pause. A probe runs no repository code and passes no leg environment, channel or forge proof.
+    Each capacity, start and stop wait has a 30-second bound and ends immediately when the runner
+    drains or stops, including on a signal. If a probe start returns a handle after the runner has
+    stopped waiting for it, the runner calls `stop` on that handle. Other held claims are not stopped.
   - **What an executor provides.** An executor states `provides`, the capability names it can
     honour; the heartbeat carries them as `executor: {provides}`, at most 64, and Baton stores them
     and matches them by name as it does declared capabilities (R-BTN-174). A name beginning
@@ -397,7 +402,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     course's `sync.mjs`, where a runner runs the sync); and `install`. The kind is a word in
     `brief`; Baton says nothing about how a session of any kind runs. A call that takes `ctx` is
     an `exec` of the wrapper (R-BTN-133).
-  - A leg whose session cannot start ends `released:cannot-finish:transient`.
+  - The claim end when a session cannot start follows the end reasons table (§9.4).
 - **R-BTN-123 (a run's session id).** `status: built` A leg run's session id is `<run_id>.r<n>` (R-BTN-63), `n`
   counting the run's context refreshes from 0. Refreshing a leg into a fresh session when its
   context fills is not built ([proposal](../proposals/checks-and-executors.md)), so `n` is 0.

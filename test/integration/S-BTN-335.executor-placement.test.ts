@@ -1,9 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { builtinExecutor, type Executor, type SessionKind } from '../../src/runner/executor';
-import { isPlacementFailure } from '../../src/runner/placement';
+import { builtinExecutor, type Executor, type Handle, type PlacementHealth, type SessionKind } from '../../src/runner/executor';
+import { isPlacementFailure, Placement } from '../../src/runner/placement';
 import type { Runner } from '../../src/runner/runner';
 import { GitRepo } from '../lib/gitRepo';
 import { runnerClock, testRunner, until } from '../lib/runnerRig';
@@ -61,7 +61,10 @@ const concurrency = async () => (await rows<{ concurrency: number }>('SELECT con
 const claims = () => rows<{ end_reason: string | null; failed_attempt: number; station: string }>('SELECT end_reason, failed_attempt, station FROM claims ORDER BY id');
 
 describe('S-BTN-335 executor placement', () => {
-  it.each<SessionKind>(['leg', 'source'])('pauses after one failed %s placement and recovers through a backed-off probe', async (kind) => {
+  it.each([
+    ['leg', Object.assign(new Error('No available nodes for placement'), { status: 503 })],
+    ['source', { status: 503, message: 'placement failed' }],
+  ] as const)('pauses after a structured %s placement failure and recovers only when that kind can place', async (kind, error) => {
     const builtin = builtinExecutor();
     let down = true;
     let failedStarts = 0;
@@ -69,17 +72,20 @@ describe('S-BTN-335 executor placement', () => {
     let stoppedProbes = 0;
     const lines: string[] = [];
     const r = await setup({ ...builtin, source: 'pinned', async start(o) {
-      const probe = o.brief.session_id.startsWith('source-probe-');
+      const probe = o.brief.session_id.includes('-probe-');
       if (probe) {
         probes++;
-        expect(o.brief).toMatchObject({ kind: 'source', paths: [], env: {} });
-        expect(o.forgeProof).toBeUndefined();
+        expect(o).toEqual({ brief: { kind, paths: [], env: {}, checkout: expect.any(String),
+          session_id: expect.stringMatching(`^${kind}-probe-`), scope: expect.any(Array), wrapper: expect.any(String) } });
       }
-      if (down && (probe || o.brief.kind === kind)) {
+      if (down && o.brief.kind === kind) {
         if (!probe) failedStarts++;
-        throw new Error('503: Failed to place sandbox: this node cannot map 4096 MiB of guest memory');
+        throw error;
       }
       return builtin.start(o);
+    }, exec(h, argv, o) {
+      expect(h.session_id).not.toContain('-probe-');
+      return builtin.exec(h, argv, o);
     }, async stop(h, reason) {
       if (reason === 'placement-probe') stoppedProbes++;
       await builtin.stop(h, reason);
@@ -124,9 +130,152 @@ describe('S-BTN-335 executor placement', () => {
     expect(await concurrency()).toBe(2);
   });
 
+  it('stop releases work waiting on a hung health hook', async () => {
+    const entered = deferred<void>();
+    const health = deferred<PlacementHealth>();
+    const r = await setup({ ...builtinExecutor(), source: 'pinned', placementHealth() {
+      entered.resolve();
+      return health.promise;
+    } }, () => {});
+    work = r.work();
+    await entered.promise;
+    r.stop();
+    try {
+      await expectWorkStopped(work);
+      expect(await claims()).toEqual([]);
+    } finally { health.resolve({ ready: true }); }
+  });
+
+  it.each(['stop', 'drain', 'stopNow'] as const)('%s releases work waiting on a hung probe start and stops its late handle', async (shutdown) => {
+    const builtin = builtinExecutor();
+    const entered = deferred<Handle>();
+    const start = deferred<Handle>();
+    const stopped = deferred<Handle>();
+    const r = await setup({ ...builtin, source: 'pinned', async start({ brief }) {
+      if (brief.session_id.includes('-probe-')) {
+        entered.resolve({ session_id: brief.session_id });
+        return start.promise;
+      }
+      throw { code: 'HOST_PLACEMENT' };
+    }, async stop(h, reason) {
+      if (reason === 'placement-probe') stopped.resolve(h);
+    } }, () => {});
+    expect(await r.runOnce()).toMatchObject({ end_reason: 'released:host-placement' });
+    await clock.set(T0 + 5_000);
+    work = r.work();
+    const handle = await Promise.race([entered.promise, work.then(() => { throw new Error('runner left before probing'); })]);
+    if (shutdown === 'drain') r.drain('SIGTERM');
+    else r[shutdown]();
+    try {
+      await expectWorkStopped(work);
+    } finally { start.resolve(handle); }
+    await until(() => Promise.race([stopped.promise, Promise.resolve(null)]), (h) => h === handle, 'late probe stopped');
+    expect(await claims()).toHaveLength(1);
+  });
+
   it('distinguishes placement failures from unrelated sandbox API errors', () => {
     expect(isPlacementFailure({ code: 'HOST_PLACEMENT' })).toBe(true);
     expect(isPlacementFailure(new Error('503: placement failed'))).toBe(true);
     expect(isPlacementFailure(new Error('500: Cannot verify the API key'))).toBe(false);
+    expect(isPlacementFailure({ status: 429, message: 'No available nodes for placement' })).toBe(false);
+    expect(isPlacementFailure(new Error('503: Failed to place sandbox: this node cannot map 4096 MiB of guest memory'))).toBe(true);
+  });
+});
+
+async function expectWorkStopped(running: Promise<number>) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('shutdown still waiting on placement')), 1_000); });
+    await expect(Promise.race([running, timeout])).resolves.toBe(0);
+  } finally { clearTimeout(timer); }
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => { resolve = done; });
+  return { promise, resolve };
+}
+
+describe('S-BTN-335 placement recovery', () => {
+  afterEach(() => vi.useRealTimers());
+  it('requires both failed kinds to place even when the health hook reports capacity', async () => {
+    let now = 0;
+    let legsReady = false;
+    const kinds: SessionKind[] = [];
+    const stop = vi.fn(async () => {});
+    const placement = new Placement({
+      async placementHealth() { return { ready: true }; },
+      async start({ brief }) {
+        kinds.push(brief.kind);
+        if (brief.kind === 'leg' && !legsReady) throw new Error('placement refused');
+        return { session_id: brief.session_id };
+      },
+      stop,
+    }, () => now, () => {});
+    const { signal } = new AbortController();
+    placement.unavailable('source failed', 'source');
+    placement.unavailable('leg failed', 'leg');
+    now = placement.nextProbe;
+    expect(await placement.canClaim('/home', [], signal)).toBe(false);
+    expect(placement.paused).toBe(true);
+    expect(kinds).toEqual(['source', 'leg']);
+    expect(stop).toHaveBeenCalledTimes(1);
+
+    legsReady = true;
+    now = placement.nextProbe;
+    expect(await placement.canClaim('/home', [], signal)).toBe(true);
+    expect(placement.paused).toBe(false);
+    expect(kinds).toEqual(['source', 'leg', 'source', 'leg']);
+    expect(stop).toHaveBeenCalledTimes(3);
+  });
+
+  it.each(['health', 'start', 'stop'] as const)('bounds a hung %s and stays paused', async (step) => {
+    vi.useFakeTimers();
+    const health = deferred<PlacementHealth>();
+    const start = deferred<Handle>();
+    const stop = deferred<void>();
+    const stopProbe = vi.fn(() => step === 'stop' ? stop.promise : Promise.resolve());
+    let now = 0;
+    const check = new Placement({
+      placementHealth: async () => step === 'health' ? health.promise : { ready: true },
+      start: async ({ brief }) => step === 'start' ? start.promise : { session_id: brief.session_id },
+      stop: stopProbe,
+    }, () => now, () => {});
+    if (step !== 'health') {
+      check.unavailable('leg failed', 'leg');
+      now = check.nextProbe;
+    }
+    const ready = check.canClaim('/home', [], new AbortController().signal);
+    await vi.advanceTimersByTimeAsync(30_000);
+    await expect(ready).resolves.toBe(false);
+    expect(check.paused).toBe(true);
+    expect(check.nextProbe).toBeGreaterThan(now);
+    if (step === 'start') {
+      const handle = { session_id: 'late' };
+      start.resolve(handle);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(stopProbe).toHaveBeenCalledExactlyOnceWith(handle, 'placement-probe');
+    }
+    health.resolve({ ready: true });
+    stop.resolve();
+  });
+
+  it('aborts the wait for stop without issuing a second stop', async () => {
+    const stop = deferred<void>();
+    const stopping = deferred<void>();
+    const stopProbe = vi.fn(() => { stopping.resolve(); return stop.promise; });
+    let now = 0;
+    const placement = new Placement({
+      async start({ brief }) { return { session_id: brief.session_id }; },
+      stop: stopProbe,
+    }, () => now, () => {});
+    placement.unavailable('leg failed', 'leg');
+    now = placement.nextProbe;
+    const controller = new AbortController();
+    const ready = placement.canClaim('/home', [], controller.signal);
+    await stopping.promise;
+    controller.abort();
+    try { await expect(ready).resolves.toBe(false); } finally { stop.resolve(); }
+    expect(stopProbe).toHaveBeenCalledTimes(1);
   });
 });

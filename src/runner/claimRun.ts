@@ -154,7 +154,7 @@ interface ClaimHost {
   isStopping(): boolean;
   isDraining(): boolean;
   homeAdvanced?(): void;
-  placementFailed?(): void;
+  placementFailed?(kind: SessionKind): void;
   legPlaced?(): void;
 }
 
@@ -382,7 +382,7 @@ export class ClaimRun {
       }
       return handle;
     } catch (e) {
-      if (isPlacementFailure(e)) this.host.placementFailed?.();
+      if (isPlacementFailure(e)) this.host.placementFailed?.(kind);
       throw e;
     }
   }

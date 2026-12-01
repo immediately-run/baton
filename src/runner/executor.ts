@@ -126,7 +126,7 @@ export interface Executor {
   source: string;
   digest: string;
   provides: string[];
-  /** Host placement only. A recovery check must be fresh and representative of a leg. */
+  /** Fresh host placement capacity, checked before taking claims. */
   placementHealth?(): Promise<PlacementHealth>;
   start(o: StartOptions): Promise<Handle>;
   exec(h: Handle, argv: string[], o: ExecOptions): Running;

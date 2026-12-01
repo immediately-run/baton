@@ -142,6 +142,7 @@ export class Runner {
   private readonly slots = new Set<ClaimRun>();
   private readonly concurrency: number;
   private readonly placement: Placement;
+  private readonly stopClaiming = new AbortController();
   /** Claim requests out, unanswered: a beat built or answered meanwhile cannot tell a claim
    *  Baton just granted from one this runner does not hold. */
   private claimsOut = 0;
@@ -214,6 +215,7 @@ export class Runner {
 
   stop(): void {
     this.stopped = true;
+    this.stopClaiming.abort();
     this.sidecar.stop();
     // B-106 (R-BTN-178): the locks die with the process, but released here they free at once.
     this.locks?.releaseAll();
@@ -257,6 +259,7 @@ export class Runner {
   drain(why: string): void {
     if (this.draining) return;
     this.draining = true;
+    this.stopClaiming.abort();
     this.log(`baton: draining (${why}) — the current leg completes, the claim ends at its boundary, then this runner exits without claiming again`);
   }
 
@@ -292,6 +295,7 @@ export class Runner {
    *  group with no hand-off — the very abandonment this path exists to prevent (SIGINT, SIGHUP,
    *  a second SIGTERM). */
   stopNow(): void {
+    this.stopClaiming.abort();
     if (!this.draining) {
       this.draining = true;
       this.log('baton: stopping at once (the immediate stop) — the leg in flight is released at its next safe point with its hand-off, the claim ends released, and this runner exits without claiming again');
@@ -481,7 +485,9 @@ export class Runner {
     const placing = sandboxed && [...this.slots].some((slot) => !slot.ended && !slot.placedLeg);
     if (placing && !this.placement.paused) return null;
     if (sandboxed) {
-      if (!await this.placement.canClaim(this.o.home, this.homeScope())) {
+      const ready = await this.placement.canClaim(this.o.home, this.homeScope(), this.stopClaiming.signal);
+      if (this.stopClaiming.signal.aborted) return null;
+      if (!ready) {
         if (!this.sidecar.placementSettled) await this.tick();
         return null;
       }
@@ -866,8 +872,8 @@ export class Runner {
     return new ClaimRun(checkout, { ...this.o, homeScope: this.homeScope(), now: this.now, verbose: this.verbose, log: this.log },
       this.state, this.executor, this.sidecar, {
         homeAdvanced: () => this.refreshCourses(),
-        placementFailed: () => {
-          this.placement.unavailable('the executor could not place a sandbox on its host');
+        placementFailed: (kind) => {
+          this.placement.unavailable('the executor could not place a sandbox on its host', kind);
           this.roomMade = true;
         },
         legPlaced: () => { if (this.concurrency > 1 && this.executor.source !== 'builtin') this.roomMade = true; },
