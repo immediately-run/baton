@@ -1949,3 +1949,11 @@ Written at the owner's word, so that no detail is kept only in a session's conte
 - **Why it was needed:** the hold of 2026-11-26 waits on a fix that never landed and had no ticket.
 - **Resolution:** The owner, of the recommendation to build one self-contained wrapper with a test that runs it alone, open a PR, then one planned restart that moves the CLI, with the executor a separate step: "Yes, do this now".
 - **Autonomous handling:** none.
+
+## 2026-12-01 13:52 — the self-contained wrapper built
+
+- **Host:** bering
+- **Tickets:** the leg wrapper (B-55), https://github.com/immediately-run/baton/pull/543
+- **Why it was needed:** bering's CLI is held at d78f5339 until it lands.
+- **Resolution:** PR opened with a test that runs the built wrapper alone in a directory; the old one fails there with ERR_MODULE_NOT_FOUND. Not merged, not run in a live sandbox. 26 local failures before the commit were the suite's refusal of a modified checkout; the same files are rerun on the commit.
+- **Autonomous handling:** none.
