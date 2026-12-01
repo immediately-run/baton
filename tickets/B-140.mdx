@@ -18,7 +18,7 @@ owns: {}
 prs: []
 depends_on:
   - B-145
-  - B-146
+  - B-452
 ---
 
 > **The specification is [BATON_SPEC §12.8](../spec/BATON_SPEC/12-security.md#sec-12-8) ([R-BTN-180](../spec/BATON_SPEC/12-security.md#sec-12-8) to [R-BTN-189](../spec/BATON_SPEC/12-security.md#sec-12-8), baton#134, baton#145).** Where
@@ -46,7 +46,7 @@ override), R-BTN-183 (what the merge runner merges), R-BTN-184 (protected paths)
 trusted leg reads), R-BTN-188 (`merge.*`, `paths.*`),
 R-BTN-189 (the policy read and floors); R-BTN-131 (the standard courses' `merge` leg), R-BTN-134 (sources); B-136, B-138,
 B-139, B-141; FLDH-37, FLDH-43.
-**Depends on:** B-145 (the policy the merge runner reads), B-146 (attestations it acts on). ~~B-147
+**Depends on:** B-145 (the policy the merge runner reads), B-452 (attestations it acts on; B-146 until 2026-12-01). ~~B-147
 (the trusted-runner role and trust domains).~~
 **Waits on:** R3-1266 (Baton holds claims and status, so no runner needs to push the default
 branch).

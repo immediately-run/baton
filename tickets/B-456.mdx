@@ -1,0 +1,62 @@
+---
+title: "B-456 — A merge leg that leaves the merge to the owner asks for it, spends no attempt, and its reason is kept"
+id: B-456
+project: baton
+status: available
+updated: 2026-12-01
+repos:
+  - baton
+tags:
+  - roadmap-item
+order: 4
+tier: judgement
+description: "Merge legs that decline because a person must land the change end cannot-finish:transient: each spends an attempt, the log quotes other output as the agent's last words, and nobody is asked. They end on a posted decision instead, with the reason."
+topics:
+  - baton
+owns: {}
+prs: []
+depends_on:
+  - B-437
+---
+
+**Brief:** the owner, 2026-12-01 (in a Claude Code session on bering), asked "Shall I file the ticket for merge legs that end early?": "yes". The archived sessions then showed that those legs did not end early: they declined and said why. This ticket is for what went wrong.
+
+**Spec:** [BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8)), [BATON_SPEC §7.3](../spec/BATON_SPEC/07-conditions.md#sec-7-3) ([R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3)).
+
+**Depends on:** B-437 (a leg's typed question to the owner). **Related:** B-449 (the green head rule), B-419.
+
+### What is wrong
+
+`merge.md` says not to land "control-path changes reserved for a human", and to say why. Four legs did:
+
+- **B-440** (#522, 2026-12-01): "merging changes production deployment settings in `wrangler.toml` … The owner needs to land this change." Attempt 1 of 3 spent.
+- **B-419** (#515), **B-363** (#482) and **B-364** (#486): course control paths.
+
+Each ended `released:cannot-finish:transient`, so the ticket backs off and retries a merge that will decline again. The runner's log for B-440 quoted `CLAUDE.md` as "the agent's last output". `lastOutput` (`src/defaults/stub-runtime.ts`) takes the last 20 lines of stdout followed by stderr, so whatever the harness prints on stderr replaces the answer; that this is what happened is likely, not proved. The supervisor read the log and looked for a crash.
+
+### What to build
+
+1. **The answer.** `merge` may end `owner` with a typed reason (at most 300 characters), for a change a person must land. A red or running check, or an open blocking finding, is not one.
+2. **The station.** The ticket rests where it was with a posted decision `merge-owner-<n>`, naming the PR and its head. No leg is ready until it is answered and no attempt is spent. Options: the owner will land it; `merge` may land this head; back to `fix`.
+3. **The answer binds the head.** "`merge` may land this head" holds for that commit alone; a new head asks again. The same question at the same head is never asked twice.
+4. **The reason is kept.** The failure text quotes stdout's last lines, and stderr's apart, each bounded.
+5. `merge.md` says what a person must land and which file states it. If none does, it names the paths this repository's policy lists and nothing more, so that a leg does not guess.
+
+### Exit criteria
+
+- [ ] A scenario: a merge ends `owner`; the decision shows its reason and head, no attempt is spent and no leg is ready; each option does what it says; a moved head asks again.
+- [ ] A scenario: 30 lines on stderr after a final answer on stdout; the failure shows the answer.
+- [ ] `docs/standard-courses.mdx` amended, the standard trees regenerated; `npm test` and `npm run typecheck` green.
+
+### Trust
+
+The reason is a leg's text: bounded, validated (`src/core/validate.ts`), shown as text, never an action. The owner's answer is the only way a declined head lands by a leg. A leg that always asks stops its ticket, which the owner sees.
+
+### Invariants
+
+- `merge` still needs an approval and green checks at the head (B-449).
+- Only an owner's answer closes the question.
+
+## Status
+
+_filed 2026-12-01. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._
