@@ -133,8 +133,8 @@ describe('S-BTN-167 a merge dispatches the sync', () => {
       // and docs' is one millisecond past at the alarm's armed instant. (Read as the row's own
       // stamp, which both hosts compare — round 4's host note at the top of this file.)
       const docs = (c.store.exec(`SELECT last_dispatch_at AS at FROM webhook_syncs WHERE repository_id = 'docs'`).toArray() as { at: number }[])[0].at;
-      expect(new Webhooks({ store: c.store, scope: c.scope, want: () => {}, now: () => docs + SYNC_STALE_MS }).dueSync()).toEqual([]);
-      expect(new Webhooks({ store: c.store, scope: c.scope, want: () => {}, now: () => docs + SYNC_STALE_MS + 1 }).dueSync()).toEqual(['docs']);
+      expect(new Webhooks({ store: c.store, scope: c.scope, want: () => {}, now: () => docs + SYNC_STALE_MS }).dueSync(docs + SYNC_STALE_MS).dispatches).toEqual([]);
+      expect(new Webhooks({ store: c.store, scope: c.scope, want: () => {}, now: () => docs + SYNC_STALE_MS + 1 }).dueSync(docs + SYNC_STALE_MS + 1).dispatches).toEqual(['docs']);
     });
   });
 
@@ -145,7 +145,7 @@ describe('S-BTN-167 a merge dispatches the sync', () => {
       expect(at(10_000).receive(d())).toEqual({ outcome: 'dispatched', now: [], trailing: ['baton'] });
       expect(at(30_000).dueTrailing()).toEqual(['baton']);
       // The trailing dispatch just opened a window: the path's backstop is not due.
-      expect(at(9 * 60_000).dueSync()).toEqual([]);
+      expect(at(9 * 60_000).dueSync(9 * 60_000).dispatches).toEqual([]);
     });
   });
 
@@ -184,16 +184,16 @@ describe('S-BTN-167 a merge dispatches the sync', () => {
       c.store.exec(`INSERT INTO webhook_syncs (repository_id, last_dispatch_at) VALUES ('baton', ${B - SYNC_STALE_MS})`);
       const at = (now: number) => new Webhooks({ store: c.store, scope: c.scope, want: () => {}, now: () => now });
       // A row exactly ten minutes old does not send: `now - SYNC_STALE_MS` is its own stamp.
-      expect(at(B - 1).dueSync()).toEqual([]);
-      expect(at(B).dueSync()).toEqual([]);
+      expect(at(B - 1).dueSync(B - 1).dispatches).toEqual([]);
+      expect(at(B).dueSync(B).dispatches).toEqual([]);
       // One millisecond past: the first `now` the strict comparison holds, and the instant the
       // alarm is armed for.
       expect(at(B + 1).nextDue()).toBe(B + 1);
-      expect(at(B + 1).dueSync()).toEqual(['baton']);
+      expect(at(B + 1).dueSync(B + 1).dispatches).toEqual(['baton']);
       // The tick that sent stamped `now`: the same comparison again, and the next tick's, do
       // not send a second time (a stamp is never due on the tick that wrote it).
-      expect(at(B + 1).dueSync()).toEqual([]);
-      expect(at(B + 60_001).dueSync()).toEqual([]);
+      expect(at(B + 1).dueSync(B + 1).dispatches).toEqual([]);
+      expect(at(B + 60_001).dueSync(B + 60_001).dispatches).toEqual([]);
     });
     await withCore(async (c) => {
       // Reset the preceding assertions' dispatch window as well as the webhook stamp.

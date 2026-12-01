@@ -258,6 +258,13 @@ export function tick() {
   return hostTick();
 }
 
+/** Isolate ticket-driven backstop demand from a want recorded by the claim end. */
+export function clearSyncWant(repository: string) {
+  return withCore((c) => {
+    c.store.exec('UPDATE repositories SET sync_wanted_at = NULL, sync_wanted_after = NULL WHERE id = ?', repository);
+  });
+}
+
 // ── the mirror (R3-1218) ──────────────────────────────────────────────────────────────────
 
 /** docs' mirror workflow, as its OIDC token names it (wrangler.toml's BATON_REPOSITORIES). */
