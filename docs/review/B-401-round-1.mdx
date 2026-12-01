@@ -1,0 +1,24 @@
+---
+title: "B-401 review round 1"
+description: "Five findings on the proposed merge cursor and why B-401 instead records a feasibility gap."
+---
+
+Reviewed head: `e55edeba2a35d407806e6b443bfe28f5611f3f10`.
+[Forge review](https://github.com/immediately-run/baton/pull/554#pullrequestreview-6139086083).
+Verdict: [changes](https://github.com/immediately-run/baton/pull/554#issuecomment-7323974004).
+
+- [Claim-pushed head](https://github.com/immediately-run/baton/pull/554#discussion_r4760195164):
+  confirmed. A claim report and a verified landing cannot attribute the branch update to the
+  claim. The [feasibility finding](../../spec/proposals/merge-cursor.md) records the missing
+  evidence and takes B-401's gap-only exit. No verification requirement is relaxed.
+- [Competing build contracts](https://github.com/immediately-run/baton/pull/554#discussion_r4760195130):
+  removed the proposed successor, so B-401 no longer presents a competing contract.
+- [Service ingress](https://github.com/immediately-run/baton/pull/554#discussion_r4760195144):
+  valid for a future reader; no service posting or course-application path is specified on
+  the gap-only exit.
+- [Pending merges at cutover](https://github.com/immediately-run/baton/pull/554#discussion_r4760195179):
+  valid for a future cutover; a sibling closing unmerged need not move any default tip. The
+  cutover design was withdrawn, not approved without a pending-work handoff.
+- [Cross-repository rewrite](https://github.com/immediately-run/baton/pull/554#discussion_r4760195192):
+  valid for a future aggregate verifier; a stale forge merge result cannot establish current
+  reachability in another repository. The aggregate reader design was withdrawn.
