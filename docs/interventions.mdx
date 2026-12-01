@@ -2413,3 +2413,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** the owner, 2026-12-01 about 21:55, asked before the night: "You may if necessary" (restart on the old script, start-runner-8cfa45d9-c3.sh, if legs fail because of the new executor) and "Yes" (restart the runner if it exits by itself).
 - **Resolution:** Valid this night only, until the owner is back on 2026-12-02. Bounds as put to them: at most two restarts after an exit, and stop if it exits twice within an hour.
 - **Autonomous handling:** a supervisor service that restarts a runner that exits, within a bound.
+
+## 2026-12-01 21:58 — added: a refused merge of #558, and why Baton sends no sync
+
+- **Host:** bering
+- **Tickets:** #558, B-318
+- **Why it was needed:** written 22:00, for the owner's question. (1) 20:23: the merge of #558 was refused (GitHub showed the old head's green check; --match-head-commit caught it), and #558 was then held for B-453's merge leg; #559 contains it. (2) The owner read the Sync page: last accepted 778, last refusal none in this window, last sync dispatch none, window opened 4 minutes before (about 21:39).
+- **Resolution:** (2) By the code, an opened window is Baton deciding to send, yet GitHub lists no dispatched run since 2026-11-26. An unset BATON_GITHUB_APP_ID or BATON_GITHUB_APP_KEY, or a transport failure, sends nothing and logs no refusal; a token refused by GitHub would be logged. Not confirmed; the owner's to check. Nothing was changed.
+- **Autonomous handling:** a send that is not configured shows on the Sync page.
