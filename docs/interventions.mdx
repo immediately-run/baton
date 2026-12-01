@@ -2085,3 +2085,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** it failed on GitHub's GraphQL 504 (13:52 UTC), the second such failure today; B-269 and B-437 read awaiting-sync and no later push was due.
 - **Resolution:** Failed job of run 46660912198 rerun at 14:53; its result is read next. The owner merged #545 at 14:51 (13aa7830), whose push this was. B-437's fix finished and its claim ended released:requested at fixed; only B-435's implement still runs in the drain.
 - **Autonomous handling:** B-318 (a dispatched or scheduled sync after a failed one); B-269 (GitHub facts over REST, so no GraphQL in the sync).
+
+## 2026-12-01 14:54 — #544 merged (the dispatch fix)
+
+- **Host:** bering
+- **Tickets:** B-318, #544
+- **Why it was needed:** its test check read SUCCESS on baab457cb79e0c9c9f3201104119a802266b7f7d; no merge leg was running (B-435's implement is the only claim).
+- **Resolution:** Merged by full head sha: MERGED ed12fe772ca1fe857d697f033d620f7d498e13c1. The deploy that carries it is awaited; then the second resync, approved by the owner ("1,2: yes"), is run once.
+- **Autonomous handling:** none; the owner approved the act. B-318 is the standing fix.
