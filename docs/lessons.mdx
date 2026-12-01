@@ -786,3 +786,40 @@ onto `67aae634` only afterwards. I had read the ref 25 s later and told the owne
 **Read the run's own checkout line, not the merge ref: make the ref fresh first (read the PR's mergeability and fetch
 `refs/pull/n/merge`), then reopen, then check what the run checked out.** What changed: both reopened again once the
 ref was fresh. *Status: still true.*
+
+## 2026-12-01 — a guard that reads nothing must refuse
+
+Evidence: at 20:49 the supervisor's wait for B-453's merge leg ended early. One claim in the runner's state file had
+no `leg` yet (between legs), the read raised `KeyError`, printed nothing, and "no line names a merge" was true. The
+same test guarded every merge that day; each of those had printed its claims, so none was made on an empty read.
+
+**A check that allows an act says yes only on a positive reading: an error, an empty answer or an unnamed leg refuses.**
+What changed: the supervisor's read is one script that exits non-zero while a merge leg runs, on any error, and for a
+claim with no leg. *Status: still true.*
+
+## 2026-12-01 — an acceptance check ran a wrapper no runner runs
+
+Evidence: Fieldhouse's `executor-sandbox.mjs` failed on CLI `8cfa45d9` with `Cannot find module … legClient.mjs`. It starts
+the CLI's source `src/runner/legProcess.mjs`, which imports a sibling; the runner starts the one-file build (#543, in
+`.local/`). Every other `FAIL` line followed from that one.
+
+**A check of the host runs what the host runs: the same wrapper, pin and settings, not the source they were built from.**
+What changed: a copy of the check on the built wrapper for this run; Fieldhouse's own check is still to be fixed. *Status: still true.*
+
+## 2026-12-01 — the stub decides before the instructions do
+
+Evidence: B-437 was retried at 18:55 because `merge.md` says a conflict is resolved by merging the default branch. Its
+merge leg was refused at 20:00 by `mergeLeg` in `src/defaults/stub-runtime.ts`, which raises `error.blocked` on a
+conflict before any agent starts. The retry cost a merge leg and an hour's wait for a slot.
+
+**What a leg does with a state is in its stub first and its instructions second: read both before relying on either.**
+What changed: B-463 (a conflict at `reviewed` goes to fix). *Status: still true.*
+
+## 2026-12-01 — a ticket recommended that was already in fix
+
+Evidence: at 20:46 the supervisor recommended filing a ticket for syncs that don't wait for a push to `main`, and the owner
+said to. B-318 (#555) was that ticket, claimed and reviewed that evening. The supervisor had also told the owner that
+B-318 needed nothing from them, though its *Not this ticket's* section asks for the live diagnosis.
+
+**Search the open tickets for the fault, and read the whole of a ticket you answer about, before recommending either.**
+What changed: the duplicate was not filed, and both statements were corrected to the owner. *Status: still true.*

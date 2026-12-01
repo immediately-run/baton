@@ -245,6 +245,16 @@ route, with the events and fields the table lists for it, is
     **trailing dispatch**, unless a post has answered the sync want. The sync window is
     persisted in `webhook_dispatch` and shared by every sync producer; the unblocked trigger
     has its own window.
+  - **The backstop.** The alarm dispatches only for live repositories with a dispatch target.
+    For one with a `webhook_syncs` row, a forge delivery has enrolled it: dispatch when that
+    stamp is more than 10 minutes old. Without a row, dispatch only while a want stands, a
+    live ticket's queued leg waits on a post rather than a Baton-owned wait, or a live ticket
+    with a ready leg needs a newer snapshot after a claim ends. At least 10 minutes must pass
+    since both the newest accepted post (including refreshes and legacy held posts) and the
+    newest dispatch. Before the first post, use the want's request time in place of its post
+    time. The alarm is armed for the earliest deadline. It opens the shared coalescing window
+    and stamps the attempt before sending, even if it fails; only forge deliveries enrol a
+    repository in `webhook_syncs`.
   - **The unblocked trigger** (`unblocked_trigger`, owners' setting): NULL or a target of
     `dispatch`'s shape, dispatched when a ticket unblocks (R-BTN-77) with its `tickets` input,
     with the repository's own dispatch credential and in its own coalescing window. Owners choose
@@ -291,13 +301,8 @@ route, with the events and fields the table lists for it, is
     worker pusher of the owners' `runner_pushers` setting to a repository no open claim's scope
     covers records an `unclaimed-write` finding (§12.9), an open claim being one still holding
     its ticket — active, completed and unconfirmed, or reaped fence-pending.
-  - **The backstop.** Every dispatch this path decides stamps the repository's `webhook_syncs`
-    row (`last_dispatch_at`) in the deciding transaction, before the shell sends it, so a failed
-    send keeps its stamp. A live repository whose stamp is more than 10 minutes old is sent a
-    dispatch by the alarm, once, which stamps the row again and opens the coalescing window. A
-    repository with no row or no dispatch target takes no part.
-  - The default workflow's `schedule` stays as a trigger independent of the App; no rule assumes
-    it fires.
+  - The default workflow's `schedule` stays as a trigger independent of the App and the alarm
+    backstop (R-BTN-94); no rule assumes it fires.
 
 - **R-BTN-105 (a sync reads the commit it syncs; a plain server needs nothing).** `status: built`
   - **Every input from the commit.** A sync reads tickets, `.baton/`, each course's

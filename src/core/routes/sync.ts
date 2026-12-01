@@ -202,7 +202,7 @@ export async function delivery(core: Pick<BatonCore, 'store' | 'webhooks' | 'syn
     core.syncNow(out.now);
     if (out.trailing.length) await core.armBy(core.webhooks.nextTrailing());
     // B-89: the stamp this delivery wrote arms the alarm for the backstop's instant.
-    await core.armBy(core.webhooks.nextDue());
+    await core.armBy(core.webhooks.nextEnrolledDue());
   }
   return out;
 }

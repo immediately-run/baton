@@ -1,0 +1,9 @@
+---
+title: B-443 review round 2
+description: Blocking finding on admitting hand-opened sibling PRs after implementation and how it was addressed.
+---
+
+**Reviewed head:** `868fb094faeaaf776019a8d86f9bb4c01493a0fa`.
+**Verdict:** changes requested in [review round 2](https://github.com/immediately-run/baton/pull/552#pullrequestreview-6137571337).
+
+- **Blocking: a sibling opened after `implement` misses the pass.** [Finding](https://github.com/immediately-run/baton/pull/552#discussion_r4759022889). The existing `opened-by-hand` leg only leaves `filed`. The proposal now admits verified late siblings through a separate fact arrival that queues tests without starting a new pass or readmitting consumed PRs. The build scenario covers a sibling opened after `implement` and one opened after approval.
