@@ -2389,3 +2389,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** the owner's run of executor-sandbox.mjs failed: it starts src/runner/legProcess.mjs, which needs legClient.mjs; the runner uses the one-file .local/legProcess.mjs.
 - **Resolution:** A scratchpad copy of the check, changed only in the wrapper and the bundle's path, is for the owner to run. Nothing restarted.
 - **Autonomous handling:** the executor's check finds the CLI's built wrapper, as the runner does.
+
+## 2026-12-01 21:45 — Fieldhouse PR: checks build the CLI's wrapper
+
+- **Host:** bering
+- **Tickets:** fieldhouse
+- **Why it was needed:** the owner: "ye" to fixing the check.
+- **Resolution:** Opened https://github.com/immediately-run/fieldhouse/pull/83; its merge is the owner's.
+- **Autonomous handling:** none: the owner's word.
