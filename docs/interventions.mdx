@@ -2317,3 +2317,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** its merge leg (20:00) was refused by the stub: the branch conflicts with the default branch. The 18:55 entry expected the merge leg to resolve it; its stub refuses before the agent starts.
 - **Resolution:** Pushed e4b268d2 to claude/B-437-review-owner-question, unclaimed: origin/main merged, conflicts only in 39 generated bundles, rebuilt by scripts/write-standard-sources.mjs and copied to create-pr as B-269's agent did. repo init --check, typecheck, the checks and 291 tests pass. The new head needs a review (round 4 of 8).
 - **Autonomous handling:** a conflicting PR at reviewed is queued to the fix leg, whose instructions cover it, with no hold.
+
+## 2026-12-01 21:01 — B-437 retried after its conflict was resolved
+
+- **Host:** bering
+- **Tickets:** B-437 (#529)
+- **Why it was needed:** its hold from the merge refusal stayed after the push of e4b268d2 placed it at fixed.
+- **Resolution:** owner resolve baton B-437 baton:retries retry by the owner key and the released CLI; its gate and a review are next.
+- **Autonomous handling:** a hold set for a conflict lifts when the head that conflicted is replaced.
