@@ -76,6 +76,13 @@
         "type": "string"
       },
       "description": "The pull requests that carry the ticket, one URL each."
+    },
+    "needs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Outside prerequisites the ticket waits for: `release:package@version` or `person:text` (B-363)."
     }
   },
   "propertyNames": {
@@ -108,7 +115,8 @@
       "claim",
       "answer",
       "parent",
-      "not_before"
+      "not_before",
+      "needs"
     ]
   }
 }
