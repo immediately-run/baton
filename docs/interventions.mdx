@@ -1462,7 +1462,7 @@ Written at the owner's word, so that no detail is kept only in a session's conte
   Until answered, #467 and #517 stay open and B-131 suspends at each claim. #516 closes when #520 merges.
 - **Autonomous handling:** as the entry above.
 
-## 2026-12-01 09:24 — B-267's spec part merged and #516 closed
+## 2026-12-01 09:23 — B-267's spec part merged and #516 closed
 
 - **Host:** bering
 - **Tickets:** B-267 (#516, #520)
@@ -1473,7 +1473,7 @@ Written at the owner's word, so that no detail is kept only in a session's conte
   the claim ends is to be checked next.
 - **Autonomous handling:** B-437.
 
-## 2026-12-01 09:30 — the owner's rulings on B-268, B-131 and three tickets
+## 2026-12-01 09:27 — the owner's rulings on B-268, B-131 and three tickets
 
 - **Host:** bering
 - **Tickets:** B-268 (#517), B-131 (#467, #523), B-437, B-441 to B-444
@@ -1487,3 +1487,94 @@ Written at the owner's word, so that no detail is kept only in a session's conte
   suspending cause is still not established, and closing it removes the live example B-435 item 1 names.
 - **Autonomous handling:** B-437, B-442 to B-444.
 
+
+## 2026-12-01 09:28 — B-268's spec PR and the four tickets opened
+
+- **Host:** bering
+- **Tickets:** B-268 (#525), B-441 to B-444 and B-437
+- **Why it was needed:** the owner's rulings (the entry above).
+- **Resolution:** #525 (the simpler archive rule, stacked on #524) and the tickets' PR are open, not merged.
+  B-441 (#526) was first pushed with a `needs: person` entry, which `check:wiki` refused; the entry was
+  removed, so only its text says it waits for the owner's choice between the stage-1 App exception and the
+  stage-2 gate, and a leg can be offered it before then. Without a reservation another push can land between the merge and
+  the archive, so the retry makes the commit on the new tip; B-268's item 1 said its only parent is the
+  merge result, and #525 says when it is not. B-437 is order 3, B-442 4, B-443 5.
+- **Autonomous handling:** B-442 to B-444.
+
+## 2026-12-01 09:36 — the owner chooses the stage-2 forge gate, and asks why B-131 suspends
+
+- **Host:** bering
+- **Tickets:** B-441 (#526), B-131
+- **Why it was needed:** B-441 waited for the choice. The owner: "B-441: stage 2 forge gate, investigate
+  b-131 suspending asap".
+- **Resolution:** the choice goes into B-441 in #526. The investigation starts now; its finding is the
+  next entry.
+- **Autonomous handling:** B-435 item 1.
+
+## 2026-12-01 09:38 — why B-131 suspends at each claim: its `run-tests` runs are used up
+
+- **Host:** bering
+- **Tickets:** B-131, B-435
+- **Why it was needed:** the owner: "investigate b-131 suspending asap". Seven claims in
+  `runner-run-20261129-020115-r1.log` each ended `suspended:fixed` within seconds.
+- **Finding:** Baton's position path for B-131 (`ticket show`, 2026-12-01) holds `run-tests` 30 times, and
+  the course's cap is 30. No grant is recorded. Baton still shows it `ready` and offers `run-tests`; the
+  claim's first advance is then refused `max-runs` (`src/core/claims.ts`), the runner settles any such
+  refusal as a suspension without logging it (`src/runner/claimRun.ts`, `advance`), and it is offered
+  again. The refusal itself is in no log; it follows from the count and the code. The supervisor's earlier
+  "its last leg was run 40" was wrong: that is the history's count of every `fix` start under any claim,
+  and the cap counts the path, where `fix` is at 6 ("run 7 of 30" in the log).
+- **Resolution:** written into B-435 in #526, read-only until then: `ticket show`, `ticket history` and
+  `board` with the owner's key and the released CLI. B-8 merged at 29 of 30; B-25 is at 19.
+- **Autonomous handling:** B-435 (a leg with no runs left is not offered), and its runner-log item, new.
+
+
+## 2026-12-01 09:42 — B-435 moved up
+
+- **Host:** bering
+- **Tickets:** B-435, B-437, B-442, B-443 (#526)
+- **Why it was needed:** the owner's "Yes" to moving B-435 up beside B-437: it stops the loops of B-131,
+  B-8 and B-361.
+- **Resolution:** in #526, not merged: B-437 is order 3, B-435 4, B-442 5, B-443 6 (the 09:28 entry's 4
+  and 5 were B-442's and B-443's before).
+- **Autonomous handling:** none needed.
+
+## 2026-12-01 09:53 — #523, #525 and #526 merged, #517 closed, #467 marked merged by GitHub
+
+- **Host:** bering
+- **Tickets:** B-131 (#467, #523), B-268 (#517, #525), B-435, B-437, B-441 to B-444 (#526)
+- **Why it was needed:** the owner's rulings of the same day.
+- **Resolution:** at 09:53, each with its `test` check green at the merged head: #526 (`ee824c95`), #525
+  (`79d7674f`) and #523 (`22a547df`). #517 closed. #467 could not be closed: GitHub had marked it
+  merged, because #523's branch held its commits. B-131 then read `closed` at `merged`. #523's two fixes after the independent review
+  were read by nobody else. B-268's claim 1113 was held when #517 closed; nothing was pushed to its branch.
+  B-268 and B-267 read `filed`, next
+  `implement`; whether Baton holds them for B-140 is not yet checked. The six entries from 09:23 to 09:42
+  first had headings the supervisor estimated, up to 33 minutes late; they now carry the commit times.
+- **Autonomous handling:** B-437, B-442, B-443.
+
+
+## 2026-12-01 10:01 — the owner's rulings on the 0.1 plan (#470)
+
+- **Host:** bering
+- **Tickets:** #470; B-120, B-140, B-145, B-146, B-366, B-401 to B-406, B-265 to B-269
+- **Why it was needed:** #470 waited on the owner. It had the git proxy in 0.1 with Baton shipping the relay,
+  which later rulings (stage 2 in 0.1, B-441's gate) point away from. The owner, to three questions and the
+  supervisor's recommendations: "Your recommendations for all 3".
+- **Resolution:** the recommendations: the relay is Fieldhouse's forge gate for 0.1 (B-402 is dropped, and a
+  deployment without Fieldhouse gets no relay in 0.1, which steps back from the 2026-11-28 "Baton ships it");
+  the position tickets stay in 0.1, B-406 at 77 and B-120 at 78, B-404 no longer waiting on B-401; reading
+  merges stays, without the relay, its need for B-402's record of branches to be checked in the spec first;
+  B-405 only after the walk works; B-140, B-145 and B-146 move up for stage 2, and B-366 depends on B-140
+  and B-265 to B-269. A fresh PR carries these on today's plan, then #470 closes.
+- **Autonomous handling:** none; a plan is the owner's.
+
+## 2026-12-01 10:04 — #470 replaced by a fresh PR on today's plan
+
+- **Host:** bering
+- **Tickets:** B-120, B-140, B-146, B-366, B-374, B-401, B-403 to B-406
+- **Why it was needed:** the owner's rulings on the 0.1 plan (the entry above).
+- **Resolution:** `plans/one-record-0-1` is open, not merged; #470 closes when it merges. B-145 was already
+  done, so only B-146 and B-140 move up. The goal page of #470 is not carried. `tickets/item.schema.json`
+  now allows `needs:` (the lesson of 09:29), used by B-406 to wait for Dibber's DIB-35.
+- **Autonomous handling:** none.
