@@ -1809,3 +1809,15 @@ Written at the owner's word, so that no detail is kept only in a session's conte
   `released:cannot-finish:transient` at `reviewed`.
 - **Resolution:** B-409 waits for a sync and its back-off, with one attempt spent. The supervisor merges nothing until B-409 has merged.
 - **Autonomous handling:** a merge queue, or a merge leg that retests by itself when `main` moves.
+
+## 2026-12-01 12:46 — Dibber 0.5.0 released; the owner's decisions on six questions
+
+- **Host:** bering
+- **Tickets:** B-318, B-374, B-406, B-42, B-271, B-40, B-429, B-432, B-433
+- **Why it was needed:** open questions of 12:16 and 12:27. The owner: "Dibber v0.5.0 released" and "Decisions 1, 2, 4, 5 and 6: I'll go
+  with your recommendations". Those were: B-318, option (b), N = 10 minutes; B-374, option (a), `merged` rests and `closed` ends, after
+  B-404, B-406 and B-447, the 33 moved first, one follow-up ticket for all open findings; retry B-271, park B-42 until
+  someone merges `main` into it; confirm B-40 and move its trial run to its own ticket after 0.1; keep B-429, B-432 and B-433 held
+  until B-437 and B-449 land.
+- **Resolution:** the release run (46639340864) succeeded at `2566af45`. The rest in the next entries.
+- **Autonomous handling:** none.
