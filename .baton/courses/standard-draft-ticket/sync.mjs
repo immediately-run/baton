@@ -195,13 +195,12 @@ function recordedReviews(record, ticket, home, verdicts) {
   for (const r of record) {
     if (r.ticket !== ticket.id || r.leg !== "review" || seen.has(r.evidence)) continue;
     const verdict = verdicts.get(r.evidence);
-    if (verdict) reviews.push({ at: verdict.submittedAt, verdict });
-    else {
-      const [page, fragment, extra] = r.evidence.split("#");
-      const old = page.startsWith("https://") ? parsePrUrl(page) : null;
-      if (r.reached !== "reviewed" || r.finished_at == null || extra !== void 0 || !/^(?:issuecomment-|note_)\d+$/.test(fragment ?? "") || !old || !home || sameRepo(old.path, home) || ticket.repos?.some((repo) => sameRepo(old.path, repo))) continue;
-      reviews.push({ at: r.finished_at });
-    }
+    const [page, fragment, extra] = r.evidence.split("#");
+    const old = page.startsWith("https://") ? parsePrUrl(page) : null;
+    if (r.reached === "reviewed" && r.finished_at != null && extra === void 0 && /^(?:issuecomment-|note_)\d+$/.test(fragment ?? "") && old && home && !sameRepo(old.path, home) && !ticket.repos?.some((repo) => sameRepo(old.path, repo))) {
+      reviews.push({ at: Math.floor(r.finished_at / 1e3) * 1e3 });
+    } else if (verdict) reviews.push({ at: verdict.submittedAt, verdict });
+    else continue;
     seen.add(r.evidence);
   }
   return reviews.reverse().sort((a, b) => a.at - b.at);

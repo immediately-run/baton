@@ -265,15 +265,16 @@ function recordedReviews(record: RecordedLeg[], ticket: SourceTicket, home: stri
   for (const r of record) {
     if (r.ticket !== ticket.id || r.leg !== 'review' || seen.has(r.evidence)) continue;
     const verdict = verdicts.get(r.evidence);
-    if (verdict) reviews.push({ at: verdict.submittedAt, verdict });
-    else {
-      const [page, fragment, extra] = r.evidence.split('#');
-      const old = page.startsWith('https://') ? parsePrUrl(page) : null;
-      if (r.reached !== 'reviewed' || r.finished_at == null || extra !== undefined
-        || !/^(?:issuecomment-|note_)\d+$/.test(fragment ?? '') || !old || !home
-        || sameRepo(old.path, home) || ticket.repos?.some((repo) => sameRepo(old.path, repo))) continue;
-      reviews.push({ at: r.finished_at });
-    }
+    const [page, fragment, extra] = r.evidence.split('#');
+    const old = page.startsWith('https://') ? parsePrUrl(page) : null;
+    if (r.reached === 'reviewed' && r.finished_at != null && extra === undefined
+      && /^(?:issuecomment-|note_)\d+$/.test(fragment ?? '') && old && home
+      && !sameRepo(old.path, home) && !ticket.repos?.some((repo) => sameRepo(old.path, repo))) {
+      // Use the same time even if a fact for this retired PR is available. Compare at
+      // git's second precision so a same-second push follows the review, not vice versa.
+      reviews.push({ at: Math.floor(r.finished_at / 1000) * 1000 });
+    } else if (verdict) reviews.push({ at: verdict.submittedAt, verdict });
+    else continue;
     seen.add(r.evidence);
   }
   // syncRecord serves finished runs newest first. Reverse before the stable timestamp sort so
