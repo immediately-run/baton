@@ -759,6 +759,481 @@ function isPullRequestUrl(forge, url, webBase) {
   return hasPrs(forge) && prSuffix(forge).test(rest2) && !url.includes("?");
 }
 
+// src/defaults/forges/github-comment.ts
+function uneditedGithubComment(comment) {
+  return typeof comment.created_at === "string" && comment.created_at === comment.updated_at && Number.isFinite(Date.parse(comment.created_at));
+}
+
+// src/defaults/forges/rest.ts
+var MAX_PAGES = 50;
+var PAGE_SIZE = 50;
+var sha = (v) => typeof v === "string" && /^[a-f0-9]{40}$/.test(v);
+var prNumber = (v) => typeof v === "number" && Number.isInteger(v) && v > 0 && v <= 999999999;
+var immutableId = (id) => typeof id === "number" && Number.isSafeInteger(id) && id > 0;
+var sameRepository = (head, base) => immutableId(head) && head === base;
+function field(v, ...keys) {
+  let at = v;
+  for (const key of keys) {
+    if (typeof at !== "object" || at === null) return void 0;
+    at = at[key];
+  }
+  return at;
+}
+var prState = (v) => v === "open" || v === "merged" || v === "closed" ? v : void 0;
+function openRef(number2, branch, oid) {
+  if (!prNumber(number2) || typeof branch !== "string" || !branch || branch.length > 1024 || !sha(oid)) throw new Error("malformed PR head");
+  return { number: number2, headRefName: branch, headRefOid: oid };
+}
+function opened(repo, url) {
+  if (typeof url !== "string" || !isPullRequestUrl(repo.forge, url, repo.webBase)) throw new Error(`${repo.forge} answered no PR URL for ${repo.path}`);
+  return url;
+}
+function rest(api, name, token, fetchImpl, auth = "Bearer", budget = () => {
+}) {
+  const response = async (path, payload) => {
+    budget();
+    const authorization = `${auth} ${token()}`;
+    const res = await fetchImpl(`${api}${path}`, {
+      headers: { Authorization: authorization, Accept: "application/json", "Content-Type": "application/json", "User-Agent": "baton-cli" },
+      ...payload ? { method: "POST", body: JSON.stringify(payload) } : {},
+      redirect: "error",
+      signal: AbortSignal.timeout(3e4)
+    }).catch(() => {
+      throw new Error(`${name} was not reached`);
+    });
+    return res;
+  };
+  const checked = async (path, payload) => {
+    const res = await response(path, payload);
+    if (!res.ok) throw new Error(`${name} answered ${res.status} at ${path.split("?")[0]}`);
+    return res;
+  };
+  const request = async (path, payload) => (await checked(path, payload)).json();
+  const list = async (path, sizeKey = "per_page", unpack = (body) => body) => {
+    const out = [];
+    for (let page = 1; page <= MAX_PAGES; page++) {
+      const res = await checked(`${path}${path.includes("?") ? "&" : "?"}${sizeKey}=${PAGE_SIZE}&page=${page}`);
+      const got = unpack(await res.json());
+      if (!Array.isArray(got) || got.length > PAGE_SIZE) throw new Error(`${name} answered a malformed page`);
+      out.push(...got);
+      const next = res.headers.get("x-next-page");
+      const total = Number(res.headers.get("x-total-count") ?? NaN);
+      const link = res.headers.get("link");
+      if (next || link && /;\s*rel="?next(?:"|\s|,|$)/i.test(link) || Number.isSafeInteger(total) && total > out.length) continue;
+      if (next !== null || link !== null || got.length < PAGE_SIZE) return out;
+    }
+    throw new Error(`${name} exceeded ${MAX_PAGES} pages; refusing a partial reading`);
+  };
+  const unpaged = async (path) => {
+    const got = await request(path);
+    if (!Array.isArray(got) || got.length > MAX_PAGES * PAGE_SIZE) throw new Error(`${name} answered an oversized or malformed list`);
+    return got;
+  };
+  return { request, list, unpaged, response };
+}
+
+// src/defaults/forges/rest-facts.ts
+var time = (v) => Date.parse(String(v));
+async function readRestFacts(repo, read, ctx, adapter, api, pageSizeKey, canPush) {
+  const list = (path2) => api.list(path2, pageSizeKey);
+  const shape = adapter.restFacts;
+  const path = repo.path;
+  if (read.entry) {
+    const ids = await api.request(shape.identity(path));
+    if (String(field(ids, "id")) !== read.entry.repo_id || String(shape.ownerId(ids)) !== read.entry.owner_id) {
+      throw new Error(`${path}: forge ids differ from code_repos (R-BTN-138)`);
+    }
+  }
+  const host = new URL(repo.webBase).host;
+  const pushers = new Set(ctx.pushers.filter((p) => p.host === host).map((p) => p.id));
+  const out = [];
+  for (const p of await list(`${adapter.prs(path)}${shape.listQuery ? `?${shape.listQuery}` : ""}`)) {
+    const { number: number2, headRefName: head, headRefOid: oid, sameRepository: sameRepository2 } = adapter.head(p);
+    const state = shape.state(p);
+    if (!state) throw new Error(`${path} #${number2}: invalid PR state`);
+    const fact = { number: number2, head, state, repository: path, sameRepository: sameRepository2, headOid: oid, url: opened(repo, field(p, adapter.url)), pushedAt: 0, reviews: [], checks: [] };
+    if (ctx.owns(fact)) {
+      const raw = (await list(shape.commits(path, number2))).map(shape.commit);
+      const trees = new Map(raw.map((c) => [c.oid, c.tree]));
+      const commits = raw.map((c) => {
+        const at = time(c.date);
+        if (!sha(c.oid) || !Number.isFinite(at)) throw new Error(`${path} #${number2}: invalid commit facts`);
+        return { sha: c.oid, at, parent: sha(c.parent) ? c.parent : null, tree: sha(c.tree) ? c.tree : void 0, empty: sha(c.tree) && c.tree === trees.get(c.parent), message: typeof c.message === "string" ? c.message.slice(0, 16384) : "" };
+      });
+      if (shape.newestCommitFirst) commits.reverse();
+      if (!shape.gitTrees) {
+        for (const c of commits) {
+          const tree = trees.get(c.sha);
+          if (shape.treeOf && c.parent && sha(tree) && !trees.has(c.parent) && markerOf({ ...c, empty: true })) {
+            const parent = shape.commit(await api.request(shape.treeOf(path, c.parent)));
+            if (parent.oid !== c.parent || !sha(parent.tree)) throw new Error(`${path} #${number2}: invalid parent tree facts`);
+            trees.set(c.parent, parent.tree);
+            c.empty = tree === parent.tree;
+          }
+        }
+        fact.commits = commits;
+      }
+      const add = async (c, user, state2, comment) => {
+        const author = shape.author(user ?? {});
+        const submittedAt = time(shape.reviewDate(c));
+        if (typeof author !== "string" || !author || author.length > 128 || !Number.isFinite(submittedAt)) return;
+        const userId = field(user, "id");
+        const updatedAt = field(c, "updated_at");
+        if (updatedAt != null && updatedAt !== (field(c, "created_at") ?? field(c, "submitted_at")) && (!immutableId(userId) || field(c, "updated_by", "id") !== userId)) return;
+        if (!pushers.has(String(userId)) && !await canPush(userId, author)) return;
+        const body = field(c, "body");
+        const id = field(c, "id");
+        const url = field(c, "html_url");
+        const ref = typeof url === "string" && url.startsWith(`${fact.url}#`) ? url : comment && immutableId(id) ? `${fact.url}#${shape.reviews ? "issuecomment-" : "note_"}${id}` : void 0;
+        fact.reviews.push({ author, state: state2, submittedAt, ...ref ? { url: ref } : {}, body: typeof body === "string" ? body.slice(0, 16384) : "" });
+      };
+      const comments = adapter.comments(path, number2);
+      for (const c of await (shape.unpagedComments ? api.unpaged(comments) : list(comments))) await add(c, shape.user(c), "COMMENTED", true);
+      if (shape.reviews) {
+        for (const c of await list(shape.reviews(path, number2))) {
+          if (field(c, "dismissed") || field(c, "stale")) continue;
+          const verdict = field(c, "state");
+          if (verdict === "APPROVED" || verdict === "REQUEST_CHANGES" || verdict === "COMMENT") {
+            await add(c, shape.user(c), verdict === "REQUEST_CHANGES" ? "CHANGES_REQUESTED" : verdict === "COMMENT" ? "COMMENTED" : "APPROVED", false);
+          }
+        }
+      }
+      fact.checks = (await api.list(shape.checks(path, oid), pageSizeKey, shape.checkItems)).map(shape.conclusion);
+      fact.pushes = commits.map((c) => c.at);
+      fact.pushedAt = Math.max(0, ...fact.pushes);
+    }
+    out.push(fact);
+  }
+  return out;
+}
+
+// src/defaults/forges/index.ts
+function githubEvidence(url) {
+  const m = /^\/([^/]+)\/([^/]+)\/(pull|issues|commit)\/([^/]+)\/?$/.exec(url.pathname);
+  if (!m) return null;
+  const [, owner, name, kind, id] = m;
+  const at = (api) => ({ repo: `${owner}/${name}`, api: `/repos/${owner}/${name}${api}` });
+  const hash = url.hash.slice(1);
+  if (kind === "commit") return /^[0-9a-f]{7,40}$/.test(id) ? at(`/commits/${id}`) : null;
+  if (!/^\d+$/.test(id)) return null;
+  let f;
+  if (f = /^issuecomment-(\d+)$/.exec(hash)) return at(`/issues/comments/${f[1]}`);
+  if (kind === "issues") return hash === "" ? at(`/issues/${id}`) : null;
+  if (f = /^pullrequestreview-(\d+)$/.exec(hash)) return at(`/pulls/${id}/reviews/${f[1]}`);
+  if (f = /^discussion_r(\d+)$/.exec(hash)) return at(`/pulls/comments/${f[1]}`);
+  return hash === "" ? at(`/pulls/${id}`) : null;
+}
+var pulls = (path) => `/repos/${path}/pulls`;
+var issues = (path, n) => `/repos/${path}/issues/${n}/comments`;
+var pullHead = (p, branch = field(p, "head", "ref")) => ({ ...openRef(field(p, "number"), branch, field(p, "head", "sha")), sameRepository: sameRepository(field(p, "head", "repo", "id"), field(p, "base", "repo", "id")) });
+var pullBody = ({ title, head, base, body }) => ({ title, head, base, body });
+var project = (path) => `/projects/${encodeURIComponent(path)}`;
+var mergeRequests = (path) => `${project(path)}/merge_requests`;
+var publicOrigin = FORGE_SHAPES[DEFAULT_FORGE].defaultOrigin;
+var publicApi = FORGE_SHAPES[DEFAULT_FORGE].dispatchOrigin;
+var ADAPTERS = {
+  github: {
+    publicHost: new URL(publicOrigin).host,
+    api: (origin) => origin === publicOrigin ? publicApi : `${origin}/api/v3`,
+    prs: pulls,
+    comments: issues,
+    openBody: pullBody,
+    url: "html_url",
+    head: (p) => pullHead(p),
+    openQuery: "state=open",
+    cli: true,
+    attest: { commit: (path, sha2) => `/repos/${path}/commits/${sha2}`, evidence: githubEvidence, witness: (path, sha2) => `/repos/${path}/commits/${sha2}/comments` },
+    protectedRefusal: (s) => /GH006/i.test(s) || /GH013/i.test(s) && !/secret|push protection/i.test(s) && /pull request|update rule|required status check/i.test(s)
+  },
+  gitlab: {
+    publicHost: "gitlab.com",
+    api: (origin) => `${origin}/api/v4`,
+    prs: mergeRequests,
+    comments: (path, n) => `${mergeRequests(path)}/${n}/notes`,
+    openBody: ({ title, head, base, body }) => ({ title, source_branch: head, target_branch: base, description: body }),
+    url: "web_url",
+    head: (p) => ({ ...openRef(field(p, "iid"), field(p, "source_branch"), field(p, "sha")), sameRepository: sameRepository(field(p, "source_project_id"), field(p, "target_project_id")) }),
+    openQuery: "state=opened",
+    protectedRefusal: (s) => /not allowed to push code to protected branches/i.test(s),
+    restFacts: {
+      state: (p) => {
+        const s = field(p, "state");
+        return s === "merged" ? "merged" : s === "opened" ? "open" : s === "closed" ? "closed" : null;
+      },
+      identity: (path) => project(path),
+      ownerId: (p) => field(p, "namespace", "id"),
+      commits: (path, n) => `${mergeRequests(path)}/${n}/commits`,
+      commit: (c) => ({ oid: field(c, "id"), date: field(c, "committed_date"), message: field(c, "message"), parent: field(c, "parent_ids", 0) }),
+      checks: (path, oid) => `${project(path)}/repository/commits/${oid}/statuses`,
+      conclusion: (c) => status(field(c, "status")),
+      user: (note) => field(note, "system") === true ? null : field(note, "author"),
+      author: (u) => field(u, "username"),
+      reviewDate: (n) => field(n, "created_at"),
+      permission: (path, id) => `${project(path)}/members/all/${id}`,
+      canPush: (p, id) => {
+        const level = field(p, "access_level");
+        return field(p, "id") === id && typeof level === "number" && Number.isSafeInteger(level) && level >= 30;
+      },
+      scopeRefusal: (msg2) => /insufficient_scope/i.test(msg2),
+      gitTrees: true
+    }
+  },
+  gitea: {
+    publicHost: "gitea.com",
+    api: (origin) => `${origin}/api/v1`,
+    prs: pulls,
+    comments: issues,
+    openBody: pullBody,
+    url: "html_url",
+    // `label` is the source branch; `ref` may become the synthetic PR ref after deletion.
+    head: (p) => ({ ...openRef(field(p, "number"), field(p, "head", "label") || field(p, "head", "ref"), field(p, "head", "sha")), sameRepository: sameRepository(field(p, "head", "repo_id"), field(p, "base", "repo_id")) }),
+    openQuery: "state=open",
+    allQuery: "state=all",
+    auth: "token",
+    pageSizeKey: "limit",
+    protectedRefusal: (s) => /not allowed to push to protected branch/i.test(s),
+    restFacts: {
+      listQuery: "state=all",
+      state: (p) => {
+        const s = field(p, "state");
+        return field(p, "merged") === true || field(p, "merged_at") ? "merged" : s === "open" || s === "closed" ? s : null;
+      },
+      identity: (path) => `/repos/${path}`,
+      ownerId: (p) => field(p, "owner", "id"),
+      commits: (path, n) => `${pulls(path)}/${n}/commits`,
+      commit: (c) => ({ oid: field(c, "sha"), date: field(c, "commit", "committer", "date"), message: field(c, "commit", "message"), parent: field(c, "parents", 0, "sha"), tree: field(c, "commit", "tree", "sha") }),
+      newestCommitFirst: true,
+      treeOf: (path, oid) => `/repos/${path}/git/commits/${oid}`,
+      checks: (path, oid) => `/repos/${path}/commits/${oid}/status`,
+      checkItems: (p) => field(p, "statuses") ?? (p && (field(p, "total_count") === 0 || Object.keys(p).length === 0) ? [] : void 0),
+      conclusion: (c) => status(field(c, "status")),
+      user: (c) => field(c, "user"),
+      author: (u) => field(u, "login"),
+      reviewDate: (c) => field(c, "submitted_at") ?? field(c, "created_at"),
+      reviews: (path, n) => `${pulls(path)}/${n}/reviews`,
+      unpagedComments: true,
+      permission: (path, _id, login) => `/repos/${path}/collaborators/${encodeURIComponent(login)}/permission`,
+      canPush: (p, id) => {
+        const permission = field(p, "permission");
+        return field(p, "user", "id") === id && typeof permission === "string" && ["write", "admin", "owner"].includes(permission);
+      },
+      scopeRefusal: (msg2) => /token.*scope|Only admins can query all permissions/i.test(msg2)
+    }
+  }
+};
+function status(v) {
+  if (v === "success" || v === "skipped" || v === "neutral") return v;
+  if (v === "failed" || v === "failure" || v === "error" || v === "canceled" || v === "cancelled") return "failure";
+  return null;
+}
+var tokenOf = (forge) => `${forge.toUpperCase()}_TOKEN`;
+var publicHost = (forge) => ADAPTERS[forge].publicHost;
+var inferForge = (host) => PR_FORGES.find((f) => publicHost(f) === host) ?? null;
+function prRepo(r) {
+  if (!hasPrs(r.forge)) return null;
+  if (!r.webBase || !isWebBase(r.forge, r.webBase, r.path)) throw new Error(`invalid registered web base for ${r.path}`);
+  return { ...r, forge: r.forge, webBase: r.webBase };
+}
+function forgeClient(repo, opts = {}, reader) {
+  const adapter = ADAPTERS[repo.forge];
+  const env = opts.env ?? process.env;
+  const given = (adapter.cli ? env.GH_TOKEN : void 0) || env[tokenOf(repo.forge)];
+  const token = () => {
+    if (!given) throw new Error(`no ${tokenOf(repo.forge)} to read or write ${repo.path}`);
+    return given;
+  };
+  const origin = new URL(repo.webBase).origin;
+  let requests = 0;
+  const api = rest(adapter.api(origin), repo.forge, token, opts.fetchImpl ?? fetch, adapter.auth, () => {
+    if (reader) reader.spend();
+    else if (++requests > 200) throw new Error(`${repo.forge} exceeded its request budget for ${repo.path}`);
+  });
+  const path = repo.path;
+  const pulls2 = adapter.prs(path);
+  const all = (endpoint) => api.list(endpoint, adapter.pageSizeKey);
+  const cli = adapter.cli && !given && opts.run && opts.checkout ? (args) => opts.run("gh", args, opts.checkout).trim() : null;
+  const host = new URL(repo.webBase).host;
+  const cliApi = cli ? (endpoint, payload) => githubCliRequest(cli, endpoint, host, payload) : null;
+  return {
+    async openPr(pr) {
+      const payload = adapter.openBody(pr);
+      const url = field(cliApi ? cliApi(pulls2, payload) : await api.request(pulls2, payload), adapter.url);
+      return opened(repo, url);
+    },
+    async listOpenPrs(head) {
+      const filter = repo.forge === "github" && head != null ? `&head=${encodeURIComponent(`${path.split("/")[0]}:${head}`)}` : "";
+      const prs = cliApi ? githubCliList(cliApi, `${pulls2}?${adapter.openQuery}${filter}`) : await all(`${pulls2}?${adapter.openQuery}${filter}`);
+      return prs.map(adapter.head).filter((pr) => head == null || pr.headRefName === head);
+    },
+    async listPrs(head) {
+      const query = adapter.allQuery ?? (adapter.cli ? "state=all" : "");
+      const filter = repo.forge === "github" && head != null ? `&head=${encodeURIComponent(`${path.split("/")[0]}:${head}`)}` : "";
+      const endpoint = `${pulls2}${query ? `?${query}${filter}` : ""}`;
+      const prs = cliApi ? githubCliList(cliApi, endpoint) : await all(endpoint);
+      return prs.map((p) => ({
+        ...adapter.head(p),
+        state: adapter.restFacts?.state(p) ?? githubPrState(p),
+        ...mergeRefs(
+          repo.forge === "gitlab" ? field(p, "target_branch") : field(p, "base", "ref"),
+          field(p, "merge_commit_sha") ?? field(p, "squash_commit_sha")
+        )
+      })).filter((pr) => head == null || pr.headRefName === head);
+    },
+    async defaultBranch() {
+      if (cli) return cliDefaultBranch(cli, path, host);
+      const branch = field(await api.request(adapter.restFacts?.identity(path) ?? `/repos/${path}`), "default_branch");
+      if (typeof branch !== "string" || !branch) throw new Error("forge answered no default branch");
+      return branch;
+    },
+    async comment(number2, body) {
+      if (!prNumber(number2)) throw new Error("invalid PR number");
+      const prUrl = `${repo.webBase}${FORGE_SHAPES[repo.forge].pr}${number2}`;
+      const endpoint = adapter.comments(path, number2);
+      const response = cliApi ? cliApi(endpoint, { body }) : await api.request(endpoint, { body });
+      const html = field(response, "html_url");
+      if (typeof html === "string") return commentUrl(prUrl, html);
+      const id = field(response, "id");
+      if (!immutableId(id)) throw new Error(`${repo.forge} answered no comment id`);
+      return `${prUrl}#${adapter.restFacts?.reviews ? "issuecomment-" : "note_"}${id}`;
+    },
+    async facts(read) {
+      if (!reader) throw new Error("no fact context");
+      if (!adapter.restFacts) return reader.github(repo, read, token(), adapter.api(origin));
+      const shape = adapter.restFacts;
+      const canPush = (id, login) => {
+        if (!immutableId(id)) return Promise.resolve(false);
+        const key = `${repo.webBase.toLowerCase()}\0${id}`;
+        if (!reader.permissions.has(key)) reader.permissions.set(key, (async () => {
+          const res = await api.response(shape.permission(path, id, login));
+          if (res.ok) return shape.canPush(await res.json(), id);
+          if (res.status === 404) return false;
+          if (res.status === 403 && !res.headers.has("retry-after") && res.headers.get("x-ratelimit-remaining") !== "0") {
+            const msg2 = await res.text();
+            if (shape.scopeRefusal(msg2) || /insufficient_scope/i.test(res.headers.get("www-authenticate") ?? "")) {
+              if (!reader.degraded.has(repo.webBase)) reader.facts.log(`baton.pushers-degraded: ${repo.path}: token cannot read push permissions; only listed pushers count`);
+              reader.degraded.add(repo.webBase);
+              return false;
+            }
+          }
+          throw new Error(`${repo.path}: push permission read failed (${res.status})`);
+        })());
+        return reader.permissions.get(key);
+      };
+      return readRestFacts(repo, read, reader.facts, adapter, api, adapter.pageSizeKey, canPush);
+    },
+    async witness(sha2, body) {
+      const attest = adapter.attest;
+      if (!attest || !SHA2.test(sha2)) return false;
+      if (cli) cli(["api", "--hostname", new URL(repo.webBase).host, "-X", "POST", attest.witness(path, sha2).slice(1), "-f", `body=${body}`]);
+      else await api.request(attest.witness(path, sha2), { body });
+      return true;
+    },
+    evidence(ref) {
+      const attest = adapter.attest;
+      if (!attest || !given) return null;
+      let at;
+      if (SHA2.test(ref)) at = attest.commit(path, ref);
+      else {
+        let url;
+        try {
+          url = new URL(ref);
+        } catch {
+          return null;
+        }
+        const read = url.protocol === "https:" && url.origin === origin ? attest.evidence(url) : null;
+        if (!read || read.repo.toLowerCase() !== path.toLowerCase()) return null;
+        at = read.api;
+      }
+      return async () => {
+        try {
+          return (await api.response(at)).status;
+        } catch {
+          return null;
+        }
+      };
+    },
+    protectedRefusal: adapter.protectedRefusal
+  };
+}
+var SHA2 = /^[0-9a-f]{40}$/;
+function githubCliRequest(run2, endpoint, host, payload) {
+  const args = ["api", ...host ? ["--hostname", host] : [], endpoint.slice(1)];
+  if (payload) args.push("-X", "POST", ...Object.entries(payload).flatMap(([k, v]) => ["-f", `${k}=${String(v ?? "")}`]));
+  return JSON.parse(run2(args));
+}
+function githubCliList(request, endpoint) {
+  const out = [];
+  for (let page = 1; page <= 50; page++) {
+    const got = request(`${endpoint}&per_page=100&page=${page}`);
+    if (!Array.isArray(got) || got.length > 100) throw new Error("GitHub answered a malformed PR page");
+    out.push(...got);
+    if (got.length < 100) return out;
+  }
+  throw new Error("GitHub exceeded the bounded PR list; refusing a partial reading");
+}
+var githubPrState = (p) => field(p, "merged_at") ? "merged" : prState(field(p, "state"));
+function listCli(run2, repository = "{owner}/{repo}", state = "open", host) {
+  return githubCliList((endpoint) => githubCliRequest(run2, endpoint, host), `${pulls(repository)}?state=${state === "merged" ? "all" : state}`).map((p) => ({ ...pullHead(p), state: githubPrState(p), ...mergeRefs(field(p, "base", "ref"), field(p, "merge_commit_sha")) })).filter((p) => state !== "merged" || p.state === "merged");
+}
+function mergeRefs(base, oid) {
+  return { ...typeof base === "string" && base ? { baseRefName: base } : {}, ...sha(oid) ? { mergeSha: oid } : {} };
+}
+function cliDefaultBranch(run2, repository = "{owner}/{repo}", host) {
+  const branch = field(githubCliRequest(run2, `/repos/${repository}`, host), "default_branch");
+  if (typeof branch !== "string" || !branch) throw new Error("forge answered no default branch");
+  return branch;
+}
+function commentUrl(prUrl, url) {
+  if (url.length > 1e3 || url.split("#")[0] !== prUrl || !/^#[A-Za-z0-9_-]+$/.test(new URL(url).hash)) throw new Error("forge answered no comment URL on the requested PR");
+  return url;
+}
+
+// src/defaults/forges/remote.ts
+function hostOf(url) {
+  const u = url.trim();
+  if (/^(file:|\/|\.{1,2}[\\/]|~)/.test(u) || /^[A-Za-z]:[\\/]/.test(u)) return null;
+  try {
+    const parsed = new URL(u);
+    if (parsed.hostname) return (parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.host : parsed.hostname).toLowerCase();
+  } catch {
+  }
+  const withUser = /^[^@/]+@([^/:]+):/.exec(u);
+  if (withUser) return withUser[1].toLowerCase();
+  const userLess = /^([a-z0-9][a-z0-9.-]*\.[a-z0-9-]+):/i.exec(u);
+  return userLess ? userLess[1].toLowerCase() : null;
+}
+var slugOfUrl = (url) => url.replace(/^git@[^:]+:/, "").replace(/^https?:\/\/[^/]+\//, "").replace(/^[A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z0-9-]+:(?=[^/])/, "").replace(/\.git$/, "").replace(/^git\/(?=[^/]+\/[^/]+$)/, "");
+
+// src/defaults/forges/targets.ts
+function fromRemote(url, legacy = false) {
+  const host = hostOf(url);
+  const forge = inferForge(host) ?? (legacy && host ? DEFAULT_FORGE : null);
+  const path = slugOfUrl(url);
+  return forge && isForgePath(forge, path) ? prRepo({ forge, path, webBase: `https://${host}/${path}` }) : null;
+}
+function targetOf(ctx, path) {
+  const home = ctx.forge_home;
+  if (!home) return null;
+  if (!path || path.toLowerCase() === home.path.toLowerCase()) return prRepo(home);
+  const entries = ctx.forge_repositories ?? [];
+  const entry = entries.find((r) => r.path.toLowerCase() === path.toLowerCase());
+  if (entry) return prRepo({ forge: entry.forge, path: entry.path, webBase: entry.web_base });
+  if (entries.length) return null;
+  const base = prRepo(home);
+  const forge = base?.forge ?? DEFAULT_FORGE;
+  if (!isForgePath(forge, path)) return null;
+  const origin = base ? new URL(base.webBase).origin : `https://${publicHost(forge)}`;
+  return prRepo({ forge, path, webBase: `${origin}/${path}` });
+}
+function targetPr(ctx, url) {
+  const ref = parsePrUrl(url);
+  if (!ref || ctx.scope && !ctx.scope.includes(ref.path.toLowerCase())) return null;
+  const { path } = ref;
+  const repo = targetOf(ctx, path);
+  if (!repo || !isPullRequestUrl(repo.forge, url, repo.webBase)) return null;
+  return { repo, number: Number(ref.number) };
+}
+
 // src/core/http.ts
 var BatonError = class extends Error {
   /** `extra` rides in the error body beside `code` and `message` — `not-eligible` names its `rule` (§11). */
@@ -931,487 +1406,6 @@ function checkOutputs(v) {
 var CAPABILITY_NAME = new RegExp(`^(?:${NAME.source}|${HOLDING.source.slice(1, -1)})$`);
 var VALID_FOR = { default_s: 3600, state_s: 24 * 3600, measure_s: 31 * 24 * 3600 };
 
-// src/defaults/output-evidence.ts
-var PREFIX = "Baton-Output: ";
-var MAX = 256 * 1024;
-var TICKET_OUTPUT_WITNESS = "baton: ticket close outputs";
-function outputLine(ctx, raw) {
-  const outputs = checkOutputs(raw);
-  if (!outputs.length) return null;
-  if (!ctx.run_id || !ctx.claim?.nonce) throw new Error("output evidence requires an online run and claim nonce");
-  const ticket = ctx.ticket.id.split(":").at(-1);
-  return PREFIX + encodeURIComponent(JSON.stringify({ ticket, leg: ctx.leg, run_id: ctx.run_id, claim_nonce: ctx.claim.nonce, outputs }));
-}
-
-// src/defaults/forges/rest.ts
-var MAX_PAGES = 50;
-var PAGE_SIZE = 50;
-var sha = (v) => typeof v === "string" && /^[a-f0-9]{40}$/.test(v);
-var prNumber = (v) => typeof v === "number" && Number.isInteger(v) && v > 0 && v <= 999999999;
-var immutableId = (id) => typeof id === "number" && Number.isSafeInteger(id) && id > 0;
-var sameRepository = (head, base) => immutableId(head) && head === base;
-function field(v, ...keys) {
-  let at = v;
-  for (const key of keys) {
-    if (typeof at !== "object" || at === null) return void 0;
-    at = at[key];
-  }
-  return at;
-}
-var prState = (v) => v === "open" || v === "merged" || v === "closed" ? v : void 0;
-function openRef(number2, branch, oid) {
-  if (!prNumber(number2) || typeof branch !== "string" || !branch || branch.length > 1024 || !sha(oid)) throw new Error("malformed PR head");
-  return { number: number2, headRefName: branch, headRefOid: oid };
-}
-function opened(repo, url) {
-  if (typeof url !== "string" || !isPullRequestUrl(repo.forge, url, repo.webBase)) throw new Error(`${repo.forge} answered no PR URL for ${repo.path}`);
-  return url;
-}
-function rest(api, name, token, fetchImpl, auth = "Bearer", budget = () => {
-}) {
-  const response = async (path, payload) => {
-    budget();
-    const authorization = `${auth} ${token()}`;
-    const res = await fetchImpl(`${api}${path}`, {
-      headers: { Authorization: authorization, Accept: "application/json", "Content-Type": "application/json", "User-Agent": "baton-cli" },
-      ...payload ? { method: "POST", body: JSON.stringify(payload) } : {},
-      redirect: "error",
-      signal: AbortSignal.timeout(3e4)
-    }).catch(() => {
-      throw new Error(`${name} was not reached`);
-    });
-    return res;
-  };
-  const checked = async (path, payload) => {
-    const res = await response(path, payload);
-    if (!res.ok) throw new Error(`${name} answered ${res.status} at ${path.split("?")[0]}`);
-    return res;
-  };
-  const request = async (path, payload) => (await checked(path, payload)).json();
-  const list = async (path, sizeKey = "per_page", unpack = (body) => body) => {
-    const out = [];
-    for (let page = 1; page <= MAX_PAGES; page++) {
-      const res = await checked(`${path}${path.includes("?") ? "&" : "?"}${sizeKey}=${PAGE_SIZE}&page=${page}`);
-      const got = unpack(await res.json());
-      if (!Array.isArray(got) || got.length > PAGE_SIZE) throw new Error(`${name} answered a malformed page`);
-      out.push(...got);
-      const next = res.headers.get("x-next-page");
-      const total = Number(res.headers.get("x-total-count") ?? NaN);
-      const link = res.headers.get("link");
-      if (next || link && /;\s*rel="?next(?:"|\s|,|$)/i.test(link) || Number.isSafeInteger(total) && total > out.length) continue;
-      if (next !== null || link !== null || got.length < PAGE_SIZE) return out;
-    }
-    throw new Error(`${name} exceeded ${MAX_PAGES} pages; refusing a partial reading`);
-  };
-  const unpaged = async (path) => {
-    const got = await request(path);
-    if (!Array.isArray(got) || got.length > MAX_PAGES * PAGE_SIZE) throw new Error(`${name} answered an oversized or malformed list`);
-    return got;
-  };
-  return { request, list, unpaged, response };
-}
-
-// src/defaults/forges/github-facts.ts
-var COMMENT_FIELDS = "author { login ... on User { databaseId } ... on Bot { databaseId } ... on Organization { databaseId } ... on Mannequin { databaseId } } authorAssociation body lastEditedAt includesCreatedEdit";
-var PR_COMMENTS = `pageInfo { hasNextPage endCursor } nodes { ${COMMENT_FIELDS} createdAt url }`;
-var PR_DETAIL = `fragment D on PullRequest {
-  head: commits(last: 1) { nodes { commit { oid checkSuites(first: 10) { pageInfo { hasNextPage } nodes { checkRuns(first: 100, filterBy: { checkType: LATEST }) { pageInfo { hasNextPage } nodes { status conclusion } } } } } } }
-  commits(first: 100) { pageInfo { hasNextPage } nodes { commit { oid committedDate message tree { oid } parents(first: 1) { nodes { oid tree { oid } } } } } }
-  reviews(first: 100) { pageInfo { hasNextPage } nodes { author { login } authorAssociation state submittedAt body url commit { oid } } }
-  comments(first: 100) { ${PR_COMMENTS} }
-}`;
-
-// src/defaults/forges/rest-facts.ts
-var time = (v) => Date.parse(String(v));
-async function readRestFacts(repo, read, ctx, adapter, api, pageSizeKey, canPush) {
-  const list = (path2) => api.list(path2, pageSizeKey);
-  const shape = adapter.restFacts;
-  const path = repo.path;
-  if (read.entry) {
-    const ids = await api.request(shape.identity(path));
-    if (String(field(ids, "id")) !== read.entry.repo_id || String(shape.ownerId(ids)) !== read.entry.owner_id) {
-      throw new Error(`${path}: forge ids differ from code_repos (R-BTN-138)`);
-    }
-  }
-  const host = new URL(repo.webBase).host;
-  const pushers = new Set(ctx.pushers.filter((p) => p.host === host).map((p) => p.id));
-  const out = [];
-  for (const p of await list(`${adapter.prs(path)}${shape.listQuery ? `?${shape.listQuery}` : ""}`)) {
-    const { number: number2, headRefName: head, headRefOid: oid, sameRepository: sameRepository2 } = adapter.head(p);
-    const state = shape.state(p);
-    if (!state) throw new Error(`${path} #${number2}: invalid PR state`);
-    const fact = { number: number2, head, state, repository: path, sameRepository: sameRepository2, headOid: oid, url: opened(repo, field(p, adapter.url)), pushedAt: 0, reviews: [], checks: [] };
-    if (ctx.owns(fact)) {
-      const raw = (await list(shape.commits(path, number2))).map(shape.commit);
-      const trees = new Map(raw.map((c) => [c.oid, c.tree]));
-      const commits = raw.map((c) => {
-        const at = time(c.date);
-        if (!sha(c.oid) || !Number.isFinite(at)) throw new Error(`${path} #${number2}: invalid commit facts`);
-        return { sha: c.oid, at, parent: sha(c.parent) ? c.parent : null, tree: sha(c.tree) ? c.tree : void 0, empty: sha(c.tree) && c.tree === trees.get(c.parent), message: typeof c.message === "string" ? c.message.slice(0, 16384) : "" };
-      });
-      if (shape.newestCommitFirst) commits.reverse();
-      if (!shape.gitTrees) {
-        for (const c of commits) {
-          const tree = trees.get(c.sha);
-          if (shape.treeOf && c.parent && sha(tree) && !trees.has(c.parent) && markerOf({ ...c, empty: true })) {
-            const parent = shape.commit(await api.request(shape.treeOf(path, c.parent)));
-            if (parent.oid !== c.parent || !sha(parent.tree)) throw new Error(`${path} #${number2}: invalid parent tree facts`);
-            trees.set(c.parent, parent.tree);
-            c.empty = tree === parent.tree;
-          }
-        }
-        fact.commits = commits;
-      }
-      const add = async (c, user, state2) => {
-        const author = shape.author(user ?? {});
-        const submittedAt = time(shape.reviewDate(c));
-        if (typeof author !== "string" || !author || author.length > 128 || !Number.isFinite(submittedAt)) return;
-        const userId = field(user, "id");
-        const updatedAt = field(c, "updated_at");
-        if (updatedAt != null && updatedAt !== (field(c, "created_at") ?? field(c, "submitted_at")) && (!immutableId(userId) || field(c, "updated_by", "id") !== userId)) return;
-        if (!pushers.has(String(userId)) && !await canPush(userId, author)) return;
-        const body = field(c, "body");
-        fact.reviews.push({ author, state: state2, submittedAt, body: typeof body === "string" ? body.slice(0, 16384) : "" });
-      };
-      const comments = adapter.comments(path, number2);
-      for (const c of await (shape.unpagedComments ? api.unpaged(comments) : list(comments))) await add(c, shape.user(c), "COMMENTED");
-      if (shape.reviews) {
-        for (const c of await list(shape.reviews(path, number2))) {
-          if (field(c, "dismissed") || field(c, "stale")) continue;
-          const verdict = field(c, "state");
-          if (verdict === "APPROVED" || verdict === "REQUEST_CHANGES" || verdict === "COMMENT") {
-            await add(c, shape.user(c), verdict === "REQUEST_CHANGES" ? "CHANGES_REQUESTED" : verdict === "COMMENT" ? "COMMENTED" : "APPROVED");
-          }
-        }
-      }
-      fact.checks = (await api.list(shape.checks(path, oid), pageSizeKey, shape.checkItems)).map(shape.conclusion);
-      fact.pushes = commits.map((c) => c.at);
-      fact.pushedAt = Math.max(0, ...fact.pushes);
-    }
-    out.push(fact);
-  }
-  return out;
-}
-
-// src/defaults/forges/index.ts
-function githubEvidence(url) {
-  const m = /^\/([^/]+)\/([^/]+)\/(pull|issues|commit)\/([^/]+)\/?$/.exec(url.pathname);
-  if (!m) return null;
-  const [, owner, name, kind, id] = m;
-  const at = (api) => ({ repo: `${owner}/${name}`, api: `/repos/${owner}/${name}${api}` });
-  const hash = url.hash.slice(1);
-  if (kind === "commit") return /^[0-9a-f]{7,40}$/.test(id) ? at(`/commits/${id}`) : null;
-  if (!/^\d+$/.test(id)) return null;
-  let f;
-  if (f = /^issuecomment-(\d+)$/.exec(hash)) return at(`/issues/comments/${f[1]}`);
-  if (kind === "issues") return hash === "" ? at(`/issues/${id}`) : null;
-  if (f = /^pullrequestreview-(\d+)$/.exec(hash)) return at(`/pulls/${id}/reviews/${f[1]}`);
-  if (f = /^discussion_r(\d+)$/.exec(hash)) return at(`/pulls/comments/${f[1]}`);
-  return hash === "" ? at(`/pulls/${id}`) : null;
-}
-var pulls = (path) => `/repos/${path}/pulls`;
-var issues = (path, n) => `/repos/${path}/issues/${n}/comments`;
-var pullHead = (p, branch = field(p, "head", "ref")) => ({ ...openRef(field(p, "number"), branch, field(p, "head", "sha")), sameRepository: sameRepository(field(p, "head", "repo", "id"), field(p, "base", "repo", "id")) });
-var pullBody = ({ title, head, base, body }) => ({ title, head, base, body });
-var project = (path) => `/projects/${encodeURIComponent(path)}`;
-var mergeRequests = (path) => `${project(path)}/merge_requests`;
-var publicOrigin = FORGE_SHAPES[DEFAULT_FORGE].defaultOrigin;
-var publicApi = FORGE_SHAPES[DEFAULT_FORGE].dispatchOrigin;
-var ADAPTERS = {
-  github: {
-    publicHost: new URL(publicOrigin).host,
-    api: (origin) => origin === publicOrigin ? publicApi : `${origin}/api/v3`,
-    graphql: (origin) => origin === publicOrigin ? `${publicApi}/graphql` : `${origin}/api/graphql`,
-    prs: pulls,
-    comments: issues,
-    openBody: pullBody,
-    url: "html_url",
-    head: (p) => pullHead(p),
-    openQuery: "state=open",
-    cli: true,
-    attest: { commit: (path, sha2) => `/repos/${path}/commits/${sha2}`, evidence: githubEvidence, witness: (path, sha2) => `/repos/${path}/commits/${sha2}/comments` },
-    protectedRefusal: (s) => /GH006/i.test(s) || /GH013/i.test(s) && !/secret|push protection/i.test(s) && /pull request|update rule|required status check/i.test(s)
-  },
-  gitlab: {
-    publicHost: "gitlab.com",
-    api: (origin) => `${origin}/api/v4`,
-    prs: mergeRequests,
-    comments: (path, n) => `${mergeRequests(path)}/${n}/notes`,
-    openBody: ({ title, head, base, body }) => ({ title, source_branch: head, target_branch: base, description: body }),
-    url: "web_url",
-    head: (p) => ({ ...openRef(field(p, "iid"), field(p, "source_branch"), field(p, "sha")), sameRepository: sameRepository(field(p, "source_project_id"), field(p, "target_project_id")) }),
-    openQuery: "state=opened",
-    protectedRefusal: (s) => /not allowed to push code to protected branches/i.test(s),
-    restFacts: {
-      state: (p) => {
-        const s = field(p, "state");
-        return s === "merged" ? "merged" : s === "opened" ? "open" : s === "closed" ? "closed" : null;
-      },
-      identity: (path) => project(path),
-      ownerId: (p) => field(p, "namespace", "id"),
-      commits: (path, n) => `${mergeRequests(path)}/${n}/commits`,
-      commit: (c) => ({ oid: field(c, "id"), date: field(c, "committed_date"), message: field(c, "message"), parent: field(c, "parent_ids", 0) }),
-      checks: (path, oid) => `${project(path)}/repository/commits/${oid}/statuses`,
-      conclusion: (c) => status(field(c, "status")),
-      user: (note) => field(note, "system") === true ? null : field(note, "author"),
-      author: (u) => field(u, "username"),
-      reviewDate: (n) => field(n, "created_at"),
-      permission: (path, id) => `${project(path)}/members/all/${id}`,
-      canPush: (p, id) => {
-        const level = field(p, "access_level");
-        return field(p, "id") === id && typeof level === "number" && Number.isSafeInteger(level) && level >= 30;
-      },
-      scopeRefusal: (msg2) => /insufficient_scope/i.test(msg2),
-      gitTrees: true
-    }
-  },
-  gitea: {
-    publicHost: "gitea.com",
-    api: (origin) => `${origin}/api/v1`,
-    prs: pulls,
-    comments: issues,
-    openBody: pullBody,
-    url: "html_url",
-    // `label` is the source branch; `ref` may become the synthetic PR ref after deletion.
-    head: (p) => ({ ...openRef(field(p, "number"), field(p, "head", "label") || field(p, "head", "ref"), field(p, "head", "sha")), sameRepository: sameRepository(field(p, "head", "repo_id"), field(p, "base", "repo_id")) }),
-    openQuery: "state=open",
-    allQuery: "state=all",
-    auth: "token",
-    pageSizeKey: "limit",
-    protectedRefusal: (s) => /not allowed to push to protected branch/i.test(s),
-    restFacts: {
-      listQuery: "state=all",
-      state: (p) => {
-        const s = field(p, "state");
-        return field(p, "merged") === true || field(p, "merged_at") ? "merged" : s === "open" || s === "closed" ? s : null;
-      },
-      identity: (path) => `/repos/${path}`,
-      ownerId: (p) => field(p, "owner", "id"),
-      commits: (path, n) => `${pulls(path)}/${n}/commits`,
-      commit: (c) => ({ oid: field(c, "sha"), date: field(c, "commit", "committer", "date"), message: field(c, "commit", "message"), parent: field(c, "parents", 0, "sha"), tree: field(c, "commit", "tree", "sha") }),
-      newestCommitFirst: true,
-      treeOf: (path, oid) => `/repos/${path}/git/commits/${oid}`,
-      checks: (path, oid) => `/repos/${path}/commits/${oid}/status`,
-      checkItems: (p) => field(p, "statuses") ?? (p && (field(p, "total_count") === 0 || Object.keys(p).length === 0) ? [] : void 0),
-      conclusion: (c) => status(field(c, "status")),
-      user: (c) => field(c, "user"),
-      author: (u) => field(u, "login"),
-      reviewDate: (c) => field(c, "submitted_at") ?? field(c, "created_at"),
-      reviews: (path, n) => `${pulls(path)}/${n}/reviews`,
-      unpagedComments: true,
-      permission: (path, _id, login) => `/repos/${path}/collaborators/${encodeURIComponent(login)}/permission`,
-      canPush: (p, id) => {
-        const permission = field(p, "permission");
-        return field(p, "user", "id") === id && typeof permission === "string" && ["write", "admin", "owner"].includes(permission);
-      },
-      scopeRefusal: (msg2) => /token.*scope|Only admins can query all permissions/i.test(msg2)
-    }
-  }
-};
-function status(v) {
-  if (v === "success" || v === "skipped" || v === "neutral") return v;
-  if (v === "failed" || v === "failure" || v === "error" || v === "canceled" || v === "cancelled") return "failure";
-  return null;
-}
-var tokenOf = (forge) => `${forge.toUpperCase()}_TOKEN`;
-var publicHost = (forge) => ADAPTERS[forge].publicHost;
-var inferForge = (host) => PR_FORGES.find((f) => publicHost(f) === host) ?? null;
-function prRepo(r) {
-  if (!hasPrs(r.forge)) return null;
-  if (!r.webBase || !isWebBase(r.forge, r.webBase, r.path)) throw new Error(`invalid registered web base for ${r.path}`);
-  return { ...r, forge: r.forge, webBase: r.webBase };
-}
-function forgeClient(repo, opts = {}, reader) {
-  const adapter = ADAPTERS[repo.forge];
-  const env = opts.env ?? process.env;
-  const given = (adapter.cli ? env.GH_TOKEN : void 0) || env[tokenOf(repo.forge)];
-  const token = () => {
-    if (!given) throw new Error(`no ${tokenOf(repo.forge)} to read or write ${repo.path}`);
-    return given;
-  };
-  const origin = new URL(repo.webBase).origin;
-  let requests = 0;
-  const api = rest(adapter.api(origin), repo.forge, token, opts.fetchImpl ?? fetch, adapter.auth, () => {
-    if (reader) reader.spend();
-    else if (++requests > 200) throw new Error(`${repo.forge} exceeded its request budget for ${repo.path}`);
-  });
-  const path = repo.path;
-  const pulls2 = adapter.prs(path);
-  const all = (endpoint) => api.list(endpoint, adapter.pageSizeKey);
-  const cli = adapter.cli && !given && opts.run && opts.checkout ? (args) => opts.run("gh", args, opts.checkout).trim() : null;
-  const repoFlag = repo.webBase.startsWith(`${FORGE_SHAPES[DEFAULT_FORGE].defaultOrigin}/`) ? path : `${new URL(repo.webBase).host}/${path}`;
-  return {
-    async openPr(pr) {
-      const url = cli ? cli(["pr", "create", "--repo", repoFlag, "--head", pr.head, "--base", pr.base, "--title", pr.title, "--body", pr.body ?? ""]).split("\n").at(-1) : field(await api.request(pulls2, adapter.openBody(pr)), adapter.url);
-      return opened(repo, url);
-    },
-    async listOpenPrs() {
-      if (!cli) return (await all(`${pulls2}?${adapter.openQuery}`)).map(adapter.head);
-      return listCli(cli, repoFlag);
-    },
-    async listPrs() {
-      if (cli) return listCli(cli, repoFlag, "all");
-      const query = adapter.allQuery ?? (adapter.cli ? "state=all" : "");
-      return (await all(`${pulls2}${query ? `?${query}` : ""}`)).map((p) => ({
-        ...adapter.head(p),
-        state: adapter.restFacts?.state(p) ?? (field(p, "merged_at") ? "merged" : prState(field(p, "state"))),
-        ...mergeRefs(
-          repo.forge === "gitlab" ? field(p, "target_branch") : field(p, "base", "ref"),
-          field(p, "merge_commit_sha") ?? field(p, "squash_commit_sha")
-        )
-      }));
-    },
-    async defaultBranch() {
-      if (cli) return cliDefaultBranch(cli, repoFlag);
-      const branch = field(await api.request(adapter.restFacts?.identity(path) ?? `/repos/${path}`), "default_branch");
-      if (typeof branch !== "string" || !branch) throw new Error("forge answered no default branch");
-      return branch;
-    },
-    async comment(number2, body) {
-      if (!prNumber(number2)) throw new Error("invalid PR number");
-      const prUrl = `${repo.webBase}${FORGE_SHAPES[repo.forge].pr}${number2}`;
-      if (cli) return commentUrl(prUrl, cli(["pr", "comment", prUrl, "--body", body]));
-      const response = await api.request(adapter.comments(path, number2), { body });
-      const html = field(response, "html_url");
-      if (typeof html === "string") return commentUrl(prUrl, html);
-      const id = field(response, "id");
-      if (!immutableId(id)) throw new Error(`${repo.forge} answered no comment id`);
-      return `${prUrl}#${adapter.restFacts?.reviews ? "issuecomment-" : "note_"}${id}`;
-    },
-    async facts(read) {
-      if (!reader) throw new Error("no fact context");
-      if (!adapter.restFacts) return reader.github(repo, read, token(), { rest: adapter.api(origin), graphql: adapter.graphql(origin) });
-      const shape = adapter.restFacts;
-      const canPush = (id, login) => {
-        if (!immutableId(id)) return Promise.resolve(false);
-        const key = `${repo.webBase.toLowerCase()}\0${id}`;
-        if (!reader.permissions.has(key)) reader.permissions.set(key, (async () => {
-          const res = await api.response(shape.permission(path, id, login));
-          if (res.ok) return shape.canPush(await res.json(), id);
-          if (res.status === 404) return false;
-          if (res.status === 403 && !res.headers.has("retry-after") && res.headers.get("x-ratelimit-remaining") !== "0") {
-            const msg2 = await res.text();
-            if (shape.scopeRefusal(msg2) || /insufficient_scope/i.test(res.headers.get("www-authenticate") ?? "")) {
-              if (!reader.degraded.has(repo.webBase)) reader.facts.log(`baton.pushers-degraded: ${repo.path}: token cannot read push permissions; only listed pushers count`);
-              reader.degraded.add(repo.webBase);
-              return false;
-            }
-          }
-          throw new Error(`${repo.path}: push permission read failed (${res.status})`);
-        })());
-        return reader.permissions.get(key);
-      };
-      return readRestFacts(repo, read, reader.facts, adapter, api, adapter.pageSizeKey, canPush);
-    },
-    async witness(sha2, body) {
-      const attest = adapter.attest;
-      if (!attest || !SHA2.test(sha2)) return false;
-      if (cli) cli(["api", "--hostname", new URL(repo.webBase).host, "-X", "POST", attest.witness(path, sha2).slice(1), "-f", `body=${body}`]);
-      else await api.request(attest.witness(path, sha2), { body });
-      return true;
-    },
-    evidence(ref) {
-      const attest = adapter.attest;
-      if (!attest || !given) return null;
-      let at;
-      if (SHA2.test(ref)) at = attest.commit(path, ref);
-      else {
-        let url;
-        try {
-          url = new URL(ref);
-        } catch {
-          return null;
-        }
-        const read = url.protocol === "https:" && url.origin === origin ? attest.evidence(url) : null;
-        if (!read || read.repo.toLowerCase() !== path.toLowerCase()) return null;
-        at = read.api;
-      }
-      return async () => {
-        try {
-          return (await api.response(at)).status;
-        } catch {
-          return null;
-        }
-      };
-    },
-    protectedRefusal: adapter.protectedRefusal
-  };
-}
-var SHA2 = /^[0-9a-f]{40}$/;
-function listCli(run2, repository, state = "open") {
-  const text = run2(["pr", "list", "--state", state, "--limit", "300", "--json", "number,headRefName,headRefOid,isCrossRepository,state,baseRefName,mergeCommit", ...repository ? ["--repo", repository] : []]);
-  let items;
-  try {
-    items = JSON.parse(text);
-  } catch {
-  }
-  if (!Array.isArray(items) || items.length > 300) throw new Error(`gh pr list answered no PR list: ${text.slice(0, 200)}`);
-  return items.map((p) => ({
-    ...openRef(p?.number, p?.headRefName, p?.headRefOid),
-    sameRepository: p?.isCrossRepository === false,
-    state: prState(p?.state?.toLowerCase()),
-    ...mergeRefs(p?.baseRefName, p?.mergeCommit?.oid)
-  }));
-}
-function mergeRefs(base, oid) {
-  return { ...typeof base === "string" && base ? { baseRefName: base } : {}, ...sha(oid) ? { mergeSha: oid } : {} };
-}
-function cliDefaultBranch(run2, repository) {
-  const branch = JSON.parse(run2(["repo", "view", ...repository ? [repository] : [], "--json", "defaultBranchRef"]))?.defaultBranchRef?.name;
-  if (typeof branch !== "string" || !branch) throw new Error("forge answered no default branch");
-  return branch;
-}
-function commentUrl(prUrl, url) {
-  if (url.length > 1e3 || url.split("#")[0] !== prUrl || !/^#[A-Za-z0-9_-]+$/.test(new URL(url).hash)) throw new Error("forge answered no comment URL on the requested PR");
-  return url;
-}
-
-// src/defaults/forges/remote.ts
-function hostOf(url) {
-  const u = url.trim();
-  if (/^(file:|\/|\.{1,2}[\\/]|~)/.test(u) || /^[A-Za-z]:[\\/]/.test(u)) return null;
-  try {
-    const parsed = new URL(u);
-    if (parsed.hostname) return (parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.host : parsed.hostname).toLowerCase();
-  } catch {
-  }
-  const withUser = /^[^@/]+@([^/:]+):/.exec(u);
-  if (withUser) return withUser[1].toLowerCase();
-  const userLess = /^([a-z0-9][a-z0-9.-]*\.[a-z0-9-]+):/i.exec(u);
-  return userLess ? userLess[1].toLowerCase() : null;
-}
-var slugOfUrl = (url) => url.replace(/^git@[^:]+:/, "").replace(/^https?:\/\/[^/]+\//, "").replace(/^[A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z0-9-]+:(?=[^/])/, "").replace(/\.git$/, "").replace(/^git\/(?=[^/]+\/[^/]+$)/, "");
-
-// src/defaults/forges/targets.ts
-function fromRemote(url, legacy = false) {
-  const host = hostOf(url);
-  const forge = inferForge(host) ?? (legacy && host ? DEFAULT_FORGE : null);
-  const path = slugOfUrl(url);
-  return forge && isForgePath(forge, path) ? prRepo({ forge, path, webBase: `https://${host}/${path}` }) : null;
-}
-function targetOf(ctx, path) {
-  const home = ctx.forge_home;
-  if (!home) return null;
-  if (!path || path.toLowerCase() === home.path.toLowerCase()) return prRepo(home);
-  const entries = ctx.forge_repositories ?? [];
-  const entry = entries.find((r) => r.path.toLowerCase() === path.toLowerCase());
-  if (entry) return prRepo({ forge: entry.forge, path: entry.path, webBase: entry.web_base });
-  if (entries.length) return null;
-  const base = prRepo(home);
-  const forge = base?.forge ?? DEFAULT_FORGE;
-  if (!isForgePath(forge, path)) return null;
-  const origin = base ? new URL(base.webBase).origin : `https://${publicHost(forge)}`;
-  return prRepo({ forge, path, webBase: `${origin}/${path}` });
-}
-function targetPr(ctx, url) {
-  const ref = parsePrUrl(url);
-  if (!ref || ctx.scope && !ctx.scope.includes(ref.path.toLowerCase())) return null;
-  const { path } = ref;
-  const repo = targetOf(ctx, path);
-  if (!repo || !isPullRequestUrl(repo.forge, url, repo.webBase)) return null;
-  return { repo, number: Number(ref.number) };
-}
-
 // src/defaults/outside-work.ts
 var repoName = (name) => name.toLowerCase().replace(/\.git$/, "");
 function mappedMerges(facts, repos, home) {
@@ -1523,9 +1517,15 @@ function reconcileAnswer(out, ask, run2) {
     const remote = run2("git", ["remote", "get-url", "origin"], ask.checkout);
     const host = /^(?:https?:\/\/|ssh:\/\/(?:[^@/]+@)?|[^@/]+@)([\w.-]+)[/:]/.exec(remote)?.[1];
     if (m2[1] !== host) throw new LegError("error.contract-output", "PR is not on the checkout forge");
-    const repo = `${m2[1]}/${m2[2]}`;
     const api2 = (path) => JSON.parse(apiRun(m2[1], m2[2], path));
-    const pr2 = JSON.parse(run2("gh", ["pr", "view", m2[3], "--repo", repo, "--json", "state,headRefName,headRefOid,baseRefName,mergeCommit,updatedAt"], ask.checkout));
+    const raw = api2(`pulls/${m2[3]}`);
+    const pr2 = {
+      state: githubPrState(raw)?.toUpperCase(),
+      headRefName: raw.head.ref,
+      headRefOid: raw.head.sha,
+      baseRefName: raw.base.ref,
+      mergeCommit: { oid: raw.merge_commit_sha }
+    };
     if (pr2.baseRefName !== api2("").default_branch) throw new LegError("error.contract-output", "PR does not target the default branch");
     if (owned && !owns2(Number(m2[3]), pr2.headRefName, m2[2])) throw new LegError("error.contract-output", "PR is not mapped to this ticket");
     return { pr: pr2, m: m2, api: api2 };
@@ -1568,14 +1568,6 @@ function reconcileAnswer(out, ask, run2) {
   }
   if (["reviewed", "approved", "changes-requested"].includes(station)) {
     if (m[4] !== "pullrequestreview") throw new LegError("error.contract-output", "name a review on the current PR head");
-    const mapped = (r, comment = false) => ({
-      author: r.user?.login ?? "",
-      body: r.body,
-      state: comment ? "COMMENTED" : r.state,
-      headSha: comment ? void 0 : r.commit_id,
-      submittedAt: Date.parse((comment ? r.created_at : r.submitted_at) ?? ""),
-      url: r.html_url
-    });
     const permissions = /* @__PURE__ */ new Map();
     const counts = (r) => {
       if (!verdictOf(r) || !/^[\w-]+$/.test(r.author)) return false;
@@ -1584,10 +1576,16 @@ function reconcileAnswer(out, ask, run2) {
       }
       return permissions.get(r.author);
     };
-    const native = list(m[1], m[2], `pulls/${m[3]}/reviews?per_page=100`).map((r) => mapped(r)).filter(counts);
+    const native = list(m[1], m[2], `pulls/${m[3]}/reviews?per_page=100`).map((r) => ({ author: r.user?.login ?? "", state: r.state, headSha: r.commit_id, submittedAt: Date.parse(r.submitted_at ?? ""), url: r.html_url })).filter(counts);
     const named = native.find((r) => r.url === at[2] && r.headSha === pr.headRefOid);
     if (!named) throw new LegError("error.contract-output", "review is not a qualifying verdict on the current PR head");
-    const comments = list(m[1], m[2], `issues/${m[3]}/comments?per_page=100`).map((r) => mapped(r, true)).filter((r) => r.submittedAt >= named.submittedAt).filter(counts);
+    const comments = list(m[1], m[2], `issues/${m[3]}/comments?per_page=100`).flatMap((c) => uneditedGithubComment(c) ? [{
+      author: c.user?.login ?? "",
+      state: "COMMENTED",
+      body: c.body ?? void 0,
+      submittedAt: Date.parse(c.created_at),
+      url: c.html_url
+    }] : []).filter((r) => r.submittedAt >= named.submittedAt).filter(counts);
     const latest = latestHeadVerdict({ headSha: pr.headRefOid, reviews: [...native, ...comments] }, named.submittedAt - 1);
     if (latest?.url !== at[2] || verdictOf(latest) !== (station === "changes-requested" ? "changes" : "approve")) {
       throw new LegError("error.contract-output", "review is not the latest qualifying verdict on the current PR head");
@@ -1839,6 +1837,18 @@ function readItems(root, items = "tickets") {
   const dir = join4(root, items);
   if (!existsSync(dir)) return [];
   return readdirSync3(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => relative2(dir, join4(e.parentPath, e.name)).split(sep2).join("/")).sort().map((path) => ({ path, text: readFileSync3(join4(dir, path), "utf8") }));
+}
+
+// src/defaults/output-evidence.ts
+var PREFIX = "Baton-Output: ";
+var MAX = 256 * 1024;
+var TICKET_OUTPUT_WITNESS = "baton: ticket close outputs";
+function outputLine(ctx, raw) {
+  const outputs = checkOutputs(raw);
+  if (!outputs.length) return null;
+  if (!ctx.run_id || !ctx.claim?.nonce) throw new Error("output evidence requires an online run and claim nonce");
+  const ticket = ctx.ticket.id.split(":").at(-1);
+  return PREFIX + encodeURIComponent(JSON.stringify({ ticket, leg: ctx.leg, run_id: ctx.run_id, claim_nonce: ctx.claim.nonce, outputs }));
 }
 
 // src/defaults/ticket-state.ts
@@ -2250,23 +2260,22 @@ async function prClose(ctx, result, run2 = exec) {
   if (comment != null || marker && !MARKER_LEGS.has(ctx.leg)) {
     const body = [comment, `baton: ${ctx.ticket.id} ${ctx.leg}, claim ${ctx.claim?.nonce ?? "?"}`, marker].filter(Boolean).join("\n");
     if (result?.pr != null && !(typeof result.pr === "string" && PR_URL.test(result.pr))) throw new LegError("error.contract-output", `the ${ctx.leg} leg named no PR URL to write on, got ${JSON.stringify(result.pr)}`);
-    if (ctx.forge_home) {
-      const opts = { run: run2, checkout: ctx.checkout };
-      if (typeof result.pr === "string") {
-        const named = targetPr(ctx, result.pr);
-        if (!named) throw new LegError("error.contract-output", "the named PR does not belong to a registered forge repository");
-        return forgeClient(named.repo, opts).comment(named.number, body);
-      }
-      const repo = targetOf(ctx);
-      if (!repo) throw new LegError("error.contract-output", "the checkout\u2019s repository has no PR conversation");
-      const client = forgeClient(repo, opts);
-      const branch = run2("git", ["branch", "--show-current"], ctx.checkout);
-      const prs = ctx.leg === "conclude" ? await client.listPrs() : await client.listOpenPrs();
-      const matches2 = prs.filter((p) => p.sameRepository !== false && branch !== "" && p.headRefName === branch);
-      if (matches2.length !== 1) throw new LegError("error.contract-output", "the checkout branch does not name exactly one eligible PR; name its URL explicitly");
-      return client.comment(matches2[0].number, body);
+    const opts = { run: run2, checkout: ctx.checkout, ...!ctx.forge_home ? { env: {} } : {} };
+    if (typeof result.pr === "string") {
+      const ref = parsePrUrl(result.pr);
+      const legacy = !ctx.forge_home && ref ? fromRemote(`${new URL(result.pr).origin}/${ref.path}`, true) : null;
+      const named = legacy && ref ? { repo: legacy, number: Number(ref.number) } : targetPr(ctx, result.pr);
+      if (!named) throw new LegError("error.contract-output", "the named PR does not belong to a registered forge repository");
+      return forgeClient(named.repo, opts).comment(named.number, body);
     }
-    return run2("gh", ["pr", "comment", ...typeof result?.pr === "string" ? [result.pr] : [], "--body", body], ctx.checkout);
+    const repo = ctx.forge_home ? targetOf(ctx) : fromRemote(run2("git", ["remote", "get-url", "origin"], ctx.checkout), true);
+    if (!repo) throw new LegError("error.contract-output", "the checkout\u2019s repository has no PR conversation");
+    const client = forgeClient(repo, opts);
+    const branch = run2("git", ["branch", "--show-current"], ctx.checkout);
+    const prs = branch ? ctx.leg === "conclude" ? await client.listPrs(branch) : await client.listOpenPrs(branch) : [];
+    const matches2 = prs.filter((p) => p.sameRepository !== false);
+    if (matches2.length !== 1) throw new LegError("error.contract-output", "the checkout branch does not name exactly one eligible PR; name its URL explicitly");
+    return client.comment(matches2[0].number, body);
   }
   if (typeof result?.reached !== "string" || result.reached === "") throw new LegError("error.contract-output", `the ${ctx.leg} leg returned no station reached`);
   if (ctx.leg === "implement" && result.reached === "delivered") {
@@ -2535,6 +2544,12 @@ async function runAgent(ctx, { course, leg, names, spec, readsOnly: readsOnly2, 
   const heading = `baton: ${course}/${leg} ticket ${ctx.ticket.id}: `;
   const sha2 = ctx.snapshot?.sha;
   if (typeof sha2 !== "string" || sha2 === "") throw new LegError("error.spec", "the leg has no snapshot to read .baton/baton.json at");
+  if (course === "create-pr" && leg === "adjudicate") {
+    const round = (id) => Number(/^review-rounds-(\d+)$/.exec(id)?.[1] ?? 0);
+    const latest = ctx.decision_answers?.filter((a) => round(a.decision) > 0).sort((a, b) => round(b.decision) - round(a.decision))[0];
+    if (latest?.answer !== "merge") throw new LegError("error.blocked", "the owner has not answered merge");
+    return { reached: "adjudicated", next: "run-tests", suspend: true };
+  }
   if (ctx.reads_only && (!readsOnly2 || !ctx.review_store)) throw new LegError("error.spec", "reads_only requires a compatible runner and non-writing stub (R-BTN-183)");
   const canInteract = course === "create-pr" && (leg === "implement" || leg === "fix") && ctx.can_interact === true;
   const settingsSha = typeof ctx.signed_control?.agent_command === "string" && ctx.signed_control.agent_command !== "" ? ctx.signed_control.agent_command : sha2;
