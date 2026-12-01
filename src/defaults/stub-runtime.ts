@@ -229,6 +229,13 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
   const heading = `baton: ${course}/${leg} ticket ${ctx.ticket.id}: `;
   const sha = ctx.snapshot?.sha;
   if (typeof sha !== 'string' || sha === '') throw new LegError('error.spec', 'the leg has no snapshot to read .baton/baton.json at');
+  if (course === 'create-pr' && leg === 'adjudicate') {
+    const round = (id: string) => Number(/^review-rounds-(\d+)$/.exec(id)?.[1] ?? 0);
+    const latest = ctx.decision_answers?.filter((a) => round(a.decision) > 0)
+      .sort((a, b) => round(b.decision) - round(a.decision))[0];
+    if (latest?.answer !== 'merge') throw new LegError('error.blocked', 'the owner has not answered merge');
+    return { reached: 'adjudicated', next: 'run-tests', suspend: true };
+  }
   if (ctx.reads_only && (!readsOnly || !ctx.review_store)) throw new LegError('error.spec', 'reads_only requires a compatible runner and non-writing stub (R-BTN-183)');
   // S-BTN-222 (B-325): an open harness question can be silent and the stub cannot tell
   // it from idle, or learn when it was answered. For a run allowed to raise interact, use
