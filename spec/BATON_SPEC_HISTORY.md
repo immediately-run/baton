@@ -18,6 +18,15 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
+- **2026-12-01 — R-BTN-184 and R-BTN-182: a done ticket's archive is a commit of its own (B-268).**
+  Rules changed: R-BTN-184 (on the proposal page: the archive commit, its retry and its scenario),
+  §12.9's accounting (the merge result is `ended_at_sha`) and R-BTN-182 (the archive push's retry).
+  Fieldhouse's landing gate checks that the merge commit's tree is the clean three-way merge, which
+  an archive move inside it breaks. #517 also proposed that the deployment's gate reserve the default
+  branch against every writer until the archive lands. The owner, 2026-12-01, chose the "simpler rule":
+  no reservation, so the retry is made on whatever the tip then is. The CLI half and its executable
+  scenario stay B-268's, after B-140.
+
 - **2026-12-01 — R-BTN-183 and R-BTN-188: the policy selects the trusted merge method (B-267).**
   Rules changed: R-BTN-188 (the proposed `merge.method` knob, and what applying a preset writes)
   and R-BTN-183 (the method the trusted runner's CLI uses; on the proposal page, the commit's
