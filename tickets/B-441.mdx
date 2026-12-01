@@ -1,5 +1,5 @@
 ---
-title: "B-441 — The forge broker: B-131's remaining work, after the first partial steps"
+title: "B-441 — B-131's remaining work under the stage-2 forge gate: what is left, and Baton's broker reads"
 id: B-441
 project: baton
 status: available
@@ -11,7 +11,7 @@ tags:
   - roadmap-item
 order: 1154
 tier: critical
-description: "What B-131 left: a host-level broker that mints, renews and revokes per-claim forge tokens on Fieldhouse's hosts, no long-lived forge credential in a VM, and durable revocation."
+description: "What B-131 left, after the owner chose the stage-2 forge gate (2026-12-01): set its open items against the gate, retire or keep Baton's broker reads, and close the kept session's gaps."
 topics:
   - baton
 owns: {}
@@ -23,7 +23,7 @@ depends_on: []
 
 **Spec:** [BATON_SPEC §12.9](../spec/BATON_SPEC/12-security.md#sec-12-9) (the host forge broker); [§8.3](../spec/BATON_SPEC/08-runners.md#sec-8-3) ([R-BTN-107](../spec/BATON_SPEC/08-runners.md#sec-8-3)); FIELDHOUSE_SPEC R-FH-3, R-FH-11, R-FH-90; `docs/security-model.mdx` (OWASP mapping, hole 3).
 
-**Depends on:** none in Baton. **Waits for the owner:** whether Fieldhouse authorizes a stage-1 GitHub App exception, or only the stage-2 forge gate (FLDH-60, FLDH-61). No leg can settle it: until the owner's choice is written here, a leg ends without a branch or PR and says so. **Related:** B-131 (what is built), B-140.
+**Depends on:** none in Baton; fieldhouse FLDH-60 and FLDH-61 for what the gate does. **The owner's choice, 2026-12-01 (in a Claude Code session on bering):** "stage 2 forge gate". Fieldhouse's stage-1 GitHub App exception is not taken: no App broker runs in stage 1, and the stage-2 gate (fieldhouse FLDH-60, FLDH-61) holds the credential. **Related:** B-131 (what is built), B-140.
 
 ### What is built
 
@@ -33,26 +33,25 @@ depends_on: []
 
 ### What to build
 
-1. **The broker in service** (B-131 items 1 to 3): it holds the App's key, mints a token for a live claim's repositories only, and renews and revokes it; hosts' standing forge credentials leave the VM.
-2. **Durable revocation** (B-131 item 5): an unobserved end, reap or fence must revoke without relying on the executor's `stop` or the prototype's reconciliation.
-3. **Separate grant retirement and session state**, so a session that asked for proof need not be stopped at the advance.
+1. **First, what the gate leaves to build.** Set B-131 items 1 to 3 and 5 against FLDH-60 and FLDH-61, and close here what the gate covers. An App broker is not built for stage 1.
+2. **Baton's unused reads.** If the gate needs no broker, retire `GET /v1/forge-scope/runner/{run}` and `/broker/{run}`, their keys and their §12.9 text, or name the caller that keeps them.
+3. **The forge-proof guard** (#523) goes with whatever item 2 decides.
 4. **The kept session's gaps** (the independent review of #467): a fallback when a kept session dies in a wait, a handle for it in the runner's state file, and tests of drain and signal in a wait.
 
 ### Exit criteria
 
-- [ ] The owner's choice between the stage-1 exception and the stage-2 gate is recorded, and the Fieldhouse spec amended to it
-- [ ] The broker runs on a first host; no long-lived forge credential in any VM
-- [ ] A registered scenario on a real forge: a token for one repository is refused on another; after the claim ends it is revoked; a runner with no claim gets none; it cannot change a workflow file
+- [ ] The PR says, for each of B-131 items 1 to 3 and 5, what the gate covers, with its FLDH ticket, and what this ticket builds
+- [ ] The broker reads are retired, or their caller is named
 - [ ] `npm test` and `npm run typecheck` green
 
 ### Trust
 
-The App key stays on the broker's host. Baton never sees it or a token. A human runs anything with it.
+No credential is added. The gate's is Fieldhouse's, and a human runs anything with it.
 
 ### Invariants
 
 - A hand-off never runs in, or with the forge scope of, the next run.
-- A token names only the claim's home and listed repositories.
+- No long-lived forge credential reaches a VM by anything this ticket builds.
 
 ## Status
 
