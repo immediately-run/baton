@@ -14,19 +14,20 @@ topics:
   - baton
 owns: {}
 prs: []
-depends_on: []
+depends_on:
+  - B-140
 order: 143
 ---
 
 **Brief:** immediately-run/fieldhouse `spec/FIELDHOUSE_SPEC.md` §6 (the forge gate, fieldhouse#37)'s landing gate forwards a push to a default branch only as a merge commit whose tree is the clean merge of the pull request's head onto the tip, so it can check what lands without trusting the runner. R-BTN-183 says "Squash or merge" and names nothing that selects. The owner, 2026-11-19: "file these and push to main".
 
 **Spec:** [BATON_SPEC §12.8](../spec/BATON_SPEC/12-security.md#sec-12-8) ([R-BTN-183](../spec/BATON_SPEC/12-security.md#sec-12-8) *How*: "Squash or merge at exactly `H`, with the base pinned too"; [R-BTN-188](../spec/BATON_SPEC/12-security.md#sec-12-8), the policy's `merge` knobs).
-**Depends on:** none.
+**Depends on:** B-140 (the merge runner, whose merge the knob shapes).
 **Used by:** fieldhouse FLDH-61, FLDH-41.
 
 ### What to build
 
-1. **Amend R-BTN-183 and R-BTN-188 first, by PR**: say what selects the method. Proposed: a policy knob `merge.method`, `merge` or `squash`, default today's behaviour, not a condition of any guarantee; the trusted runner's CLI merges by it. If the method is the course's today, say so in R-BTN-183 and make the knob override it.
+1. _(done)_ **Amend R-BTN-183 and R-BTN-188 first, by PR**: say what selects the method. Proposed: a policy knob `merge.method`, `merge` or `squash`, default today's behaviour, not a condition of any guarantee; the trusted runner's CLI merges by it. If the method is the course's today, say so in R-BTN-183 and make the knob override it.
 2. **The CLI**: under `merge`, the merge result is a two-parent commit, first parent the tip, second `H`, its tree the three-way merge with no other change; a conflict is the leg's refusal, as today.
 
 ### Exit criteria
@@ -49,3 +50,7 @@ The new input is a policy knob, written only through `approvers.policy` like eve
 _filed 2026-11-19._
 
 _(2026-11-29: ranked 143 in [Baton 0.1](../docs/plans/baton-0-1.mdx), phase C, by D9's default (the owner, 2026-11-29): Baton's half of Fieldhouse's forge gate, before the release soak, which runs on stage-2 hosts.)_
+
+_(2026-12-01: the amendment (item 1) was split out of PR #516 into a spec PR of its own, at the owner's word (in a Claude Code session on bering), to "land the spec part on its own branch, close #516 and #517, and leave both tickets behind B-140": "yes to all". The CLI and the executable scenario wait for B-140.)_
+
+_(2026-12-01: rules re-read: R-BTN-183, R-BTN-188)_

@@ -1,0 +1,18 @@
+---
+title: B-268 review round 9
+description: Disposition of the merge conflict and the remaining implementation and history blockers.
+---
+
+[PR #517 review](https://github.com/immediately-run/baton/pull/517#pullrequestreview-6127522184)
+reviewed `ca3ff44ff2d55e065a5dbb6b55b0291cfb498427`. Verdict: changes requested.
+
+- [CLI and executable scenario](https://github.com/immediately-run/baton/pull/517#discussion_r4751208098):
+  still blocked on B-140 and B-264 on `main` (`d083492d8b8369b9e27da6e373111ac248712613`).
+  The existing archive is a separate, owner-confirmed leg; testing it cannot verify same-leg
+  retry or accounting for the archive push. No owner-approved scope split is recorded.
+- [Amendment history](https://github.com/immediately-run/baton/pull/517#discussion_r4751208110):
+  still open. The [round-one draft](B-268-round-1.mdx) is not canonical history, and this fix
+  leg may not edit the shared history. An authorized change must record it with the amendment.
+- [Merge conflict](https://github.com/immediately-run/baton/pull/517#discussion_r4751208125):
+  resolved in the merge commit. The proposal keeps B-267's clean tree, policy-selected parents,
+  and `pr-merged` ref, and explicitly excludes the separate archive from `ended_at_sha`.
