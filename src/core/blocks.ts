@@ -748,11 +748,10 @@ export class Blocks {
     const out: { repository: string; tickets: unknown[] }[] = [];
     for (const r of this.rows<{ repository_id: string; pending_json: string }>(`SELECT repository_id, pending_json FROM unblocked_dispatch WHERE due_at IS NOT NULL AND due_at <= ?`, now)) {
       const all = JSON.parse(r.pending_json) as unknown[];
-      // An idle alert is its own dispatch with `tickets: []`. Never count it as a truncated
-      // unblock, or let later unblocks push it back. Leave the tail for the next window.
-      const idle = all.indexOf('runner-idle');
-      const unblocks = idle < 0 ? all : all.slice(0, idle);
-      const rest = idle < 0 ? [] : all.slice(idle === 0 ? 1 : idle);
+      // Send every pending unblock in this window. Coalesce idle alerts into one empty
+      // dispatch, deferred until a window without unblocks.
+      const unblocks = all.filter((entry) => entry !== 'runner-idle');
+      const rest = unblocks.length > 0 && unblocks.length < all.length ? ['runner-idle'] : [];
       const tickets = unblocks.length > UNBLOCKED_DISPATCH_MAX
         ? [...unblocks.slice(0, UNBLOCKED_DISPATCH_MAX), { truncated: unblocks.length - UNBLOCKED_DISPATCH_MAX }]
         : unblocks;

@@ -86,6 +86,49 @@ it('keeps the stale-skills refusal and queues the retries alert behind a full un
   expect(sent).toHaveLength(2);
 });
 
+it('S-BTN-47: three queued idle alerts never delay an unblock and follow it as one alert', async () => {
+  const start = Date.parse('2026-11-15T12:00:00Z');
+  await setClock(start);
+  const admin = await makeKey('ssh-ed25519', 'admin');
+  const owner = await makeKey('ssh-ed25519', 'owner');
+  await setAdminKeys(admin);
+  expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+  expect((await keyCall(owner, '/v1/owner/docs/settings', {
+    unblocked_trigger: { kind: 'github-app', workflow: '.github/workflows/owner.yml' },
+  }, 'PUT')).status).toBe(200);
+  const git = new Git().add('DEP').add('FIRST', { blocked_by: ['DEP'] }).add('NEXT', { blocked_by: ['DEP'] });
+  expect((await git.post()).status).toBe(200);
+  await cutover(start);
+  const sent: Workflow[] = [];
+  await withCore((c) => {
+    c.dispatcher = async (wf) => { if (wf.kind === 'unblocked') sent.push(wf); return true; };
+  });
+  const payload = (ticket: string) => [{ ticket: `docs:${ticket}`, cleared: [{ kind: 'ticket', ref: 'docs:DEP' }] }];
+  git.tickets.get('FIRST')!.blocked_by = [];
+  expect((await git.post()).status).toBe(200);
+  expect(sent.map((wf) => wf.tickets)).toEqual([payload('FIRST')]);
+
+  await setClock(start + 1_000);
+  await withCore((c) => c.store.transaction(() => {
+    for (let i = 0; i < 3; i++) expect(c.blocks.queueIdleTrigger('docs')).toBe(true);
+  }));
+  git.tickets.get('NEXT')!.blocked_by = [];
+  expect((await git.post()).status).toBe(200);
+  await setClock(start + 29_999);
+  await tick();
+  expect(sent).toHaveLength(1);
+
+  await setClock(start + 30_000);
+  await tick();
+  expect(sent.map((wf) => wf.tickets)).toEqual([payload('FIRST'), payload('NEXT')]);
+  await setClock(start + 60_000);
+  await tick();
+  expect(sent.map((wf) => wf.tickets)).toEqual([payload('FIRST'), payload('NEXT'), []]);
+  await setClock(start + 90_000);
+  await tick();
+  expect(sent).toHaveLength(3);
+});
+
 it('deduplicates each repository independently as the idle reasons change', async () => {
   const start = Date.parse('2026-11-15T12:00:00Z');
   await setClock(start);
