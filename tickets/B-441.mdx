@@ -1,17 +1,16 @@
 ---
-title: "B-441 — B-131's remaining work under the stage-2 forge gate: what is left, and Baton's broker reads"
+title: "B-441 — B-131's remaining work under the stage-2 forge gate: what is left, and retire Baton's broker reads"
 id: B-441
 project: baton
 status: available
 updated: 2026-12-01
 repos:
   - baton
-  - fieldhouse
 tags:
   - roadmap-item
 order: 1154
 tier: critical
-description: "What B-131 left, after the owner chose the stage-2 forge gate (2026-12-01): set its open items against the gate, retire or keep Baton's broker reads, and close the kept session's gaps."
+description: "What B-131 left, after the owner chose the stage-2 forge gate (2026-12-01): set its open items against the gate, and retire Baton's broker reads."
 topics:
   - baton
 owns: {}
@@ -23,7 +22,7 @@ depends_on: []
 
 **Spec:** [BATON_SPEC §12.9](../spec/BATON_SPEC/12-security.md#sec-12-9) (the host forge broker); [§8.3](../spec/BATON_SPEC/08-runners.md#sec-8-3) ([R-BTN-107](../spec/BATON_SPEC/08-runners.md#sec-8-3)); FIELDHOUSE_SPEC R-FH-3, R-FH-11, R-FH-90; `docs/security-model.mdx` (OWASP mapping, hole 3).
 
-**Depends on:** none in Baton; fieldhouse FLDH-60 and FLDH-61 for what the gate does. **The owner's choice, 2026-12-01 (in a Claude Code session on bering):** "stage 2 forge gate". Fieldhouse's stage-1 GitHub App exception is not taken: no App broker runs in stage 1, and the stage-2 gate (fieldhouse FLDH-60, FLDH-61) holds the credential. **Related:** B-131 (what is built), B-140.
+**Depends on:** none in Baton; fieldhouse FLDH-60 and FLDH-61 for what the gate does (reading, not code). B-131's first-host and R-FH-11 criteria move to those two tickets. Fieldhouse's prototype is removed by a Fieldhouse ticket, not here. **The owner's choice, 2026-12-01 (in a Claude Code session on bering):** "stage 2 forge gate". Fieldhouse's stage-1 GitHub App exception is not taken: no App broker runs in stage 1, and the stage-2 gate (fieldhouse FLDH-60, FLDH-61) holds the credential. **Related:** B-131 (what is built), B-140.
 
 ### What is built
 
@@ -34,14 +33,13 @@ depends_on: []
 ### What to build
 
 1. **First, what the gate leaves to build.** Set B-131 items 1 to 3 and 5 against FLDH-60 and FLDH-61, and close here what the gate covers. An App broker is not built for stage 1.
-2. **Baton's unused reads.** If the gate needs no broker, retire `GET /v1/forge-scope/runner/{run}` and `/broker/{run}`, their keys and their §12.9 text, or name the caller that keeps them.
-3. **The forge-proof guard** (#523) goes with whatever item 2 decides.
-4. **The kept session's gaps** (the independent review of #467): a fallback when a kept session dies in a wait, a handle for it in the runner's state file, and tests of drain and signal in a wait.
+2. **Baton's unused reads.** Retire `GET /v1/forge-scope/runner/{run}` and `/broker/{run}`, `BATON_FORGE_BROKER_KEYS`, the runner's and executor's calls and fields for them (`forgeProof`), and their §12.9 text. The owner's choice of the gate leaves them no caller but Fieldhouse's held prototype (fieldhouse#49). Keep migration `0144` and every other migration.
+3. **The forge-proof guard** (#523) goes with item 2, and its tests with it.
 
 ### Exit criteria
 
 - [ ] The PR says, for each of B-131 items 1 to 3 and 5, what the gate covers, with its FLDH ticket, and what this ticket builds
-- [ ] The broker reads are retired, or their caller is named
+- [ ] The broker reads and their keys, calls and spec text are gone; a request to either route is answered like any unknown route
 - [ ] `npm test` and `npm run typecheck` green
 
 ### Trust
@@ -56,3 +54,5 @@ No credential is added. The gate's is Fieldhouse's, and a human runs anything wi
 ## Status
 
 _filed 2026-12-01. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._
+
+_2026-12-01: corrected (an adversarial read of the filed text, 2026-12-01, checked against `main`; the owner's word to correct the four tickets: "Yes"). `repos:` is baton alone, since a ticket's merge waits for a merged PR in every repository it names (`mappedMerges`). Item 4 is B-445's. Retiring is the supervisor's reading of the owner's choice of the gate; the owner can say otherwise in this ticket or its PR._
