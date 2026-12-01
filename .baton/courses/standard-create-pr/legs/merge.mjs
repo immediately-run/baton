@@ -759,6 +759,11 @@ function isPullRequestUrl(forge, url, webBase) {
   return hasPrs(forge) && prSuffix(forge).test(rest2) && !url.includes("?");
 }
 
+// src/defaults/forges/github-comment.ts
+function uneditedGithubComment(comment) {
+  return typeof comment.created_at === "string" && comment.created_at === comment.updated_at && Number.isFinite(Date.parse(comment.created_at));
+}
+
 // src/defaults/forges/rest.ts
 var MAX_PAGES = 50;
 var PAGE_SIZE = 50;
@@ -1563,14 +1568,6 @@ function reconcileAnswer(out, ask, run2) {
   }
   if (["reviewed", "approved", "changes-requested"].includes(station)) {
     if (m[4] !== "pullrequestreview") throw new LegError("error.contract-output", "name a review on the current PR head");
-    const mapped = (r, comment = false) => ({
-      author: r.user?.login ?? "",
-      body: r.body,
-      state: comment ? "COMMENTED" : r.state,
-      headSha: comment ? void 0 : r.commit_id,
-      submittedAt: Date.parse((comment ? r.created_at : r.submitted_at) ?? ""),
-      url: r.html_url
-    });
     const permissions = /* @__PURE__ */ new Map();
     const counts = (r) => {
       if (!verdictOf(r) || !/^[\w-]+$/.test(r.author)) return false;
@@ -1579,10 +1576,16 @@ function reconcileAnswer(out, ask, run2) {
       }
       return permissions.get(r.author);
     };
-    const native = list(m[1], m[2], `pulls/${m[3]}/reviews?per_page=100`).map((r) => mapped(r)).filter(counts);
+    const native = list(m[1], m[2], `pulls/${m[3]}/reviews?per_page=100`).map((r) => ({ author: r.user?.login ?? "", state: r.state, headSha: r.commit_id, submittedAt: Date.parse(r.submitted_at ?? ""), url: r.html_url })).filter(counts);
     const named = native.find((r) => r.url === at[2] && r.headSha === pr.headRefOid);
     if (!named) throw new LegError("error.contract-output", "review is not a qualifying verdict on the current PR head");
-    const comments = list(m[1], m[2], `issues/${m[3]}/comments?per_page=100`).map((r) => mapped(r, true)).filter((r) => r.submittedAt >= named.submittedAt).filter(counts);
+    const comments = list(m[1], m[2], `issues/${m[3]}/comments?per_page=100`).flatMap((c) => uneditedGithubComment(c) ? [{
+      author: c.user?.login ?? "",
+      state: "COMMENTED",
+      body: c.body ?? void 0,
+      submittedAt: Date.parse(c.created_at),
+      url: c.html_url
+    }] : []).filter((r) => r.submittedAt >= named.submittedAt).filter(counts);
     const latest = latestHeadVerdict({ headSha: pr.headRefOid, reviews: [...native, ...comments] }, named.submittedAt - 1);
     if (latest?.url !== at[2] || verdictOf(latest) !== (station === "changes-requested" ? "changes" : "approve")) {
       throw new LegError("error.contract-output", "review is not the latest qualifying verdict on the current PR head");

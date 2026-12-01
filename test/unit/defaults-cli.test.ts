@@ -28,7 +28,7 @@ import { changedBeyondBase } from '../../src/defaults/push-work';
 import { graphOf } from '../../src/core/graph';
 import { decide } from '../../src/runner/protocol';
 import { replayMain } from '../../src/runner/replay';
-import { CREATE_PR_COURSE, stationsPr, stationsReviewPr, ticketOwns, type PrFact } from '../../src/defaults/course-pr';
+import { CREATE_PR_COURSE, stationsPr, stationsReviewPr, ticketOwns, verdictOf, type PrFact } from '../../src/defaults/course-pr';
 import { forgeReader } from '../../src/defaults/forges';
 import { prClose, verdictLine, type Exec } from '../../src/defaults/pr-close';
 import { splitWords } from '../../src/defaults/agent-words';
@@ -2923,7 +2923,7 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
     vi.unstubAllEnvs();
   });
   const pr = (number: number, head: string, state: string, merged = false) => ({ number, head: { ref: head, sha: `s${number}`, repo: { id: 17 } }, base: { repo: { id: 17 } }, state, merged_at: merged ? '2026-10-01T00:00:00Z' : null, html_url: `https://github.com/o/r/pull/${number}` });
-  const who = (author_association: string, body: string, at: string, login = 'x') => ({ user: { login }, author_association, body, created_at: at, submitted_at: at, state: 'COMMENTED' });
+  const who = (author_association: string, body: string, at: string, login = 'x') => ({ user: { login }, author_association, body, created_at: at, updated_at: at, submitted_at: at, state: 'COMMENTED' });
   /** R-BTN-139: what the forge says `login` may do in `repo` — the read that decides a verdict's author. */
   const may = (repo: string, login: string, permission: string) => ({ [`/repos/${repo}/collaborators/${login}/permission`]: { permission } });
 
@@ -2946,6 +2946,21 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
       head_accepted_at: null, runner_pushers: ['runner'], positions: {}, verdict_refs: {}, claim_prs: {}, claim_shas: {}, merge_refs: {} } });
     expect(fact.headPush).toEqual({ actor: 'pushed-branch', at: Date.parse(at), changesWork: false });
     expect(fact.pushedAt).toBe(Date.parse('2026-10-01T00:00:00Z'));
+  });
+
+  it('S-BTN-309: only unedited pusher comments and native review states drive decisions', async () => {
+    const change = who('MEMBER', '<!-- baton:verdict changes -->', '2026-10-04T00:00:00Z');
+    const edits = ['<!-- baton:verdict approve -->', '<!-- baton:adjudicated merge -->', '<!-- baton:concluded -->']
+      .map((body) => ({ ...change, body, updated_at: '2026-10-05T00:00:00Z' }));
+    serve({
+      '/repos/o/r/pulls?state=all': [pr(1, 'claude/A-1-x', 'open')],
+      '/repos/o/r/pulls/1/reviews': [change, { ...change, state: 'APPROVED' }],
+      '/repos/o/r/issues/1/comments': [change, ...edits, { ...change, updated_at: undefined },
+        { ...change, created_at: 'invalid', updated_at: 'invalid' }, { ...change, user: { login: 'outsider' } }],
+      ...may('o/r', 'x', 'write'), ...may('o/r', 'outsider', 'read'),
+    });
+    const [fact] = await githubFacts(dir, () => {}, () => true);
+    expect(fact.reviews.map((r) => [verdictOf(r), r.body])).toEqual([[null, ''], ['approve', ''], ['changes', change.body]]);
   });
 
   it('S-BTN-48: does not attest output markers without edit provenance in REST', async () => {

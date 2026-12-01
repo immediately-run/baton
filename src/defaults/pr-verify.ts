@@ -11,6 +11,7 @@
 // forge; the stub binds `gh` and `git`. Course code in the CLI, never core (§2b).
 import { LegError } from '../runner/legClient.mjs';
 import { cliDefaultBranch, forgeClient, githubPrState, listCli } from './forges';
+import { uneditedGithubComment, type GithubCommentText } from './forges/github-comment';
 import { fromRemote, targetOf, type RegisteredTargets } from './forges/targets';
 import { latestHeadVerdict, matchPatterns, ticketOwns, verdictOf, type PrFact } from './course-pr';
 import { mappedMerges } from './outside-work';
@@ -23,9 +24,10 @@ type ReconcilePr = {
   merged_at: string | null; merge_commit_sha?: string;
 };
 type ReconcileReview = {
-  user?: { login: string } | null; body?: string; html_url?: string;
-  state: PrFact['reviews'][number]['state']; commit_id?: string; submitted_at?: string | null; created_at?: string;
+  user?: { login: string } | null; html_url?: string;
+  state: PrFact['reviews'][number]['state']; commit_id?: string; submitted_at?: string | null;
 };
+type ReconcileComment = GithubCommentText & Pick<ReconcileReview, 'user' | 'html_url'>;
 
 export function reconcileAnswer(out: string, ask: PrOpenAsk & {
   ticketText: string | null; from: string; displaced: string; to: Record<string, string | null>; branch: string;
@@ -90,9 +92,6 @@ export function reconcileAnswer(out: string, ask: PrOpenAsk & {
   }
   if (['reviewed', 'approved', 'changes-requested'].includes(station)) {
     if (m[4] !== 'pullrequestreview') throw new LegError('error.contract-output', 'name a review on the current PR head');
-    const mapped = (r: ReconcileReview, comment = false): PrFact['reviews'][number] => ({ author: r.user?.login ?? '',
-      body: r.body, state: comment ? 'COMMENTED' : r.state, headSha: comment ? undefined : r.commit_id,
-      submittedAt: Date.parse((comment ? r.created_at : r.submitted_at) ?? ''), url: r.html_url });
     const permissions = new Map<string, boolean>();
     const counts = (r: PrFact['reviews'][number]) => {
       if (!verdictOf(r) || !/^[\w-]+$/.test(r.author)) return false;
@@ -101,12 +100,16 @@ export function reconcileAnswer(out: string, ask: PrOpenAsk & {
       }
       return permissions.get(r.author);
     };
-    const native = list<ReconcileReview>(m[1], m[2], `pulls/${m[3]}/reviews?per_page=100`).map((r) => mapped(r)).filter(counts);
+    const native = list<ReconcileReview>(m[1], m[2], `pulls/${m[3]}/reviews?per_page=100`)
+      .map((r) => ({ author: r.user?.login ?? '', state: r.state, headSha: r.commit_id, submittedAt: Date.parse(r.submitted_at ?? ''), url: r.html_url })).filter(counts);
     const named = native.find((r) => r.url === at[2] && r.headSha === pr.headRefOid);
     if (!named) throw new LegError('error.contract-output', 'review is not a qualifying verdict on the current PR head');
     // Even without a ref update timestamp, any unbound comment newer than a submitted
     // review of this exact SHA can supersede it. Never authorize from an unbound comment.
-    const comments = list<ReconcileReview>(m[1], m[2], `issues/${m[3]}/comments?per_page=100`).map((r) => mapped(r, true)).filter((r) => r.submittedAt >= named.submittedAt).filter(counts);
+    const comments = list<ReconcileComment>(m[1], m[2], `issues/${m[3]}/comments?per_page=100`)
+      .flatMap((c) => uneditedGithubComment(c) ? [{ author: c.user?.login ?? '', state: 'COMMENTED' as const,
+        body: c.body ?? undefined, submittedAt: Date.parse(c.created_at), url: c.html_url }] : [])
+      .filter((r) => r.submittedAt >= named.submittedAt).filter(counts);
     const latest = latestHeadVerdict({ headSha: pr.headRefOid, reviews: [...native, ...comments] }, named.submittedAt - 1);
     if (latest?.url !== at[2] || verdictOf(latest) !== (station === 'changes-requested' ? 'changes' : 'approve')) {
       throw new LegError('error.contract-output', 'review is not the latest qualifying verdict on the current PR head');

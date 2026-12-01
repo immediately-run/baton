@@ -1,6 +1,7 @@
 import { verdictOf, type CodeRepoEntry, type PrFact } from '../course-pr';
 import { pushChangesWork } from '../push-work';
 import type { BranchCommit } from '../pr-markers';
+import { uneditedGithubComment, type GithubCommentText } from './github-comment';
 import type { FactContext, FactRead, ForgeRepo } from './types';
 import { sameRepository, sha } from './rest';
 
@@ -34,10 +35,10 @@ type GithubPr = {
 type GithubReviewState = PrFact['reviews'][number]['state'];
 type GithubReview = {
   user?: GithubActor | null; author_association?: string; state: GithubReviewState; submitted_at?: string | null;
-  body?: string | null; html_url?: string; commit_id?: string;
+  html_url?: string; commit_id?: string;
 };
-type GithubComment = {
-  user?: GithubActor | null; author_association?: string; body?: string | null; created_at: string; html_url?: string;
+type GithubComment = GithubCommentText & {
+  user?: GithubActor | null; author_association?: string; html_url?: string;
 };
 type GithubCommit = {
   sha: string; commit: { committer: { date: string }; message: string; tree?: { sha: string } }; parents?: { sha: string }[];
@@ -189,7 +190,7 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
   return async (target: ForgeRepo, read: FactRead, token: string, rest: string): Promise<PrFact[]> => {
     const conn = { rest, host: new URL(target.webBase).host, token };
     // B-269: REST does not prove who edited a comment. Do not attest output witnesses
-    // from timestamps (including equal timestamps), which do not establish provenance.
+    // from timestamps, even when an unedited comment supplies a verdict or marker.
     if (read.ticketOutputs?.length) log(`baton: ${target.path}: GitHub REST cannot verify comment editors; commit output witnesses do not count (R-BTN-139)`);
     const out = read.readPrs === false ? [] : await repoFacts(conn, target.path, read.tickets, read.entry);
     log(`baton: read ${out.length} PRs of ${target.path} (${[...requests].map(([host, n]) => `${n} requests of ${host}`).join(', ')})`);
@@ -293,12 +294,12 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
         empty: tree != null && parent != null && tree === treeOf.get(parent), message: c.commit.message ?? '' });
     }
     const pushes = commits.map((c) => c.at);
-    // R-BTN-139: a verdict counts only from a pusher; REST carries the author's numeric id.
+    // R-BTN-139: native review state counts from a pusher; the review body never counts.
     const reviews = (await trustedOnly(conn, repo, (await all<GithubReview>(conn, `/repos/${repo}/pulls/${pr.number}/reviews`))
-      .map((r) => ({ login: r.user?.login, userId: r.user?.id, association: r.author_association, state: r.state, at: r.submitted_at, body: r.body, url: r.html_url, headSha: r.commit_id }))))
-      .map((r) => ({ author: r.login ?? '?', state: r.state, submittedAt: Date.parse(r.at ?? ''), body: r.body ?? '', ...(obs.outside ? { url: r.url, headSha: r.headSha } : {}) }));
+      .map((r) => ({ login: r.user?.login, userId: r.user?.id, association: r.author_association, state: r.state, at: r.submitted_at, url: r.html_url, headSha: r.commit_id }))))
+      .map((r) => ({ author: r.login ?? '?', state: r.state, submittedAt: Date.parse(r.at ?? ''), body: '', ...(obs.outside ? { url: r.url, headSha: r.headSha } : {}) }));
     const verifiedComments = await trustedOnly(conn, repo, (await all<GithubComment>(conn, `/repos/${repo}/issues/${pr.number}/comments`))
-      .map((c) => ({ login: c.user?.login, userId: c.user?.id, association: c.author_association, at: c.created_at, body: c.body, url: c.html_url })));
+      .flatMap((c) => uneditedGithubComment(c) ? [{ login: c.user?.login, userId: c.user?.id, association: c.author_association, at: c.created_at, body: c.body, url: c.html_url }] : []));
     const comments = verifiedComments.map((c) => ({ author: c.login ?? '?', state: 'COMMENTED' as const, submittedAt: Date.parse(c.at), body: c.body ?? '', ...(obs.outside ? { url: c.url } : {}) }));
     return { pushedAt: Math.max(0, ...pushes), pushes, checks, reviews: [...reviews, ...comments], commits };
   }

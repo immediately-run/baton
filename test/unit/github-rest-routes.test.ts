@@ -18,7 +18,7 @@ it('matches the forge gate route manifest to the GitHub fact reader and standard
   const pull = { number: 7, state: 'open', html_url: `${repo.webBase}/pull/7`, user: { id: 8, login: 'author' },
     head: { ref: branch, repo: { id: 1 }, sha: oid }, base: { ref: 'main', repo: { id: 1 } } };
   const merged = { ...pull, state: 'closed', merged_at: date, merge_commit_sha: tree };
-  const comment = { user: { login: 'reviewer' }, author_association: 'MEMBER', body: '<!-- baton:verdict approve -->', created_at: date,
+  const comment = { user: { login: 'reviewer' }, author_association: 'MEMBER', body: '<!-- baton:verdict approve -->', created_at: date, updated_at: date,
     html_url: `${pull.html_url}#issuecomment-41` };
   const observe = (method: string, path: string) => {
     const wire = `${method} ${path}`;

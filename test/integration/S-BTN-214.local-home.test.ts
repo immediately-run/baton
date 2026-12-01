@@ -77,7 +77,7 @@ const detail = (comments: unknown[] = []) => ({
   [`/repos/acme/monorepo/pulls/7/reviews`]: [],
   [`/repos/acme/monorepo/issues/7/comments`]: comments,
 });
-const verdict = (login: string, at = '2026-11-12T12:30:00Z') => ({ user: { login }, author_association: 'CONTRIBUTOR', body: '<!-- baton:verdict approve -->\nbaton: home:LIN-1 review', created_at: at, html_url: 'https://github.com/acme/monorepo/pull/7#issuecomment-1' });
+const verdict = (login: string, at = '2026-11-12T12:30:00Z') => ({ user: { login }, author_association: 'CONTRIBUTOR', body: '<!-- baton:verdict approve -->\nbaton: home:LIN-1 review', created_at: at, updated_at: at, html_url: 'https://github.com/acme/monorepo/pull/7#issuecomment-1' });
 const permission = (login: string, p: string, id: number) => ({ [`/repos/acme/monorepo/collaborators/${login}/permission`]: { permission: p, user: { id } } });
 
 /** A recorded GitHub for the code repository, and the requests the adapter made. */

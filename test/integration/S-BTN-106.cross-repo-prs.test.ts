@@ -36,7 +36,8 @@ const detail = (repo: string, number: number, comments: unknown[] = []) => ({
   [`/repos/${repo}/pulls/${number}/reviews`]: [],
   [`/repos/${repo}/issues/${number}/comments`]: comments,
 });
-const verdict = { user: { login: 'baton' }, author_association: 'MEMBER', body: '<!-- baton:verdict approve -->\nbaton: docs:A-1 review', created_at: '2026-10-18T12:30:00Z', html_url: 'https://github.com/o/sdk/pull/3#issuecomment-1' };
+const verdictAt = '2026-10-18T12:30:00Z';
+const verdict = { user: { login: 'baton' }, author_association: 'MEMBER', body: '<!-- baton:verdict approve -->\nbaton: docs:A-1 review', created_at: verdictAt, updated_at: verdictAt, html_url: 'https://github.com/o/sdk/pull/3#issuecomment-1' };
 
 const sync = async () => {
   setClock(T0 + (minutes += 11) * 60_000);
