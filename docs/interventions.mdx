@@ -2381,3 +2381,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** test SUCCESS on its head, no merge leg running.
 - **Resolution:** Merged by full head sha: MERGED b628c73c109e24db95fbbb8eff4ffd14dcde6f77.
 - **Autonomous handling:** none: a ticket.
+
+## 2026-12-01 21:40 — executor check failed on a stale wrapper path
+
+- **Host:** bering
+- **Tickets:** bering's executor, #543
+- **Why it was needed:** the owner's run of executor-sandbox.mjs failed: it starts src/runner/legProcess.mjs, which needs legClient.mjs; the runner uses the one-file .local/legProcess.mjs.
+- **Resolution:** A scratchpad copy of the check, changed only in the wrapper and the bundle's path, is for the owner to run. Nothing restarted.
+- **Autonomous handling:** the executor's check finds the CLI's built wrapper, as the runner does.
