@@ -668,6 +668,30 @@ export interface Output {
   value?: unknown;
 }
 
+export const REVIEW_QUESTION_SCHEMA = 'std:review-question@1';
+const displayLine = (limit: number) => new RegExp(`^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]{1,${limit}}$`, 'u');
+export const DECISION_OPTION_LABEL = displayLine(100);
+export interface ReviewQuestion {
+  finding: string;
+  question: string;
+  options: string[];
+  recommended: number;
+}
+
+export function checkReviewQuestion(raw: unknown): ReviewQuestion {
+  const b = registrationObject(raw, ['finding', 'question', 'options', 'recommended']);
+  const { finding, question, options, recommended } = b;
+  const line = (v: unknown, re: RegExp): v is string => typeof v === 'string' && v.trim() === v && re.test(v);
+  if (!line(finding, DECISION_QUESTION)) return bad('finding', 'must be one line of at most 300 characters');
+  if (!line(question, DECISION_QUESTION)) return bad('question', 'must be one line of at most 300 characters');
+  if (!Array.isArray(options) || options.length < 2 || options.length > 4 || !options.every((o) => line(o, DECISION_OPTION_LABEL))
+    || new Set(options).size !== options.length) return bad('options', 'must be two to four distinct lines of at most 100 characters each');
+  if (typeof recommended !== 'number' || !Number.isInteger(recommended) || recommended < 0 || recommended >= options.length) {
+    return bad('recommended', 'must be the zero-based index of one option');
+  }
+  return { finding, question, options: options as string[], recommended };
+}
+
 /** R-BTN-82: outputs per leg run. */
 import { OUTPUTS_MAX } from './contractPointers';
 export { OUTPUTS_MAX };
@@ -700,7 +724,7 @@ export function checkOutputs(v: unknown): Output[] {
       let n = Infinity;
       try { n = new TextEncoder().encode(JSON.stringify(o.value)).length; } catch { /* not JSON */ }
       if (n > VALUE_MAX_BYTES) bad(`${at}.value`, `must be at most ${VALUE_MAX_BYTES} bytes serialized; give a larger output by pointer`);
-      return { name, schema: o.schema as string, value: o.value };
+      return { name, schema: o.schema as string, value: o.schema === REVIEW_QUESTION_SCHEMA ? checkReviewQuestion(o.value) : o.value };
     }
     const uri = o.uri;
     if (typeof uri !== 'string' || uri.length > 1024 || !(gitPointer(uri) || S3_POINTER.test(uri) || isHttpsPointer(uri))) {
@@ -1341,7 +1365,7 @@ export const DECISION_OPTION = /^[a-z][a-z0-9-]{0,31}$/;
 export const DECISION_OPTIONS_MAX = 8;
 export const DECISION_GRANT_MAX = 10;
 /** B-110: a posted decision's question — one line of display text, rendered as text (§10.4). */
-export const DECISION_QUESTION = /^[^\u0000-\u001f\u007f]{1,200}$/;
+export const DECISION_QUESTION = displayLine(300);
 /** R-BTN-76, R-BTN-101: how long a reading may stay in force, in seconds, by who posts it. An
  *  administrator's reading is one more instrument's, held to the same limits (R-BTN-181). */
 export const VALID_FOR = { default_s: 3600, state_s: 24 * 3600, measure_s: 31 * 24 * 3600 } as const;

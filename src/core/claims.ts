@@ -1723,8 +1723,9 @@ export class Claims {
       `SELECT id, status, end_reason, end_detail, ended_at_sha, ended_at, resume_json FROM claims WHERE ticket_id = ? AND id < ? AND status != 'active' ORDER BY id DESC`, c.ticket_id, id);
     const answer = this.rows<{ leg: string; option: string; answered_at: number; answered_by: string }>(
       `SELECT leg, option, answered_at, answered_by FROM ticket_questions WHERE ticket_id = ? AND option IS NOT NULL AND answered_at IS NOT NULL`, c.ticket_id)[0];
-    const decisionAnswers = this.rows<{ decision: string; answer: string }>(
-      'SELECT decision_id AS decision, answer FROM decision_answers WHERE ticket_id = ? ORDER BY decision_id', c.ticket_id);
+    const decisionAnswers = this.rows<{ decision: string; answer: string; answered_by: string; answered_at: number; answer_label: string | null }>(
+      'SELECT decision_id AS decision, answer, answered_by, answered_at, answer_label FROM decision_answers WHERE ticket_id = ? ORDER BY decision_id', c.ticket_id)
+      .map(({ answer_label, ...a }) => ({ ...a, ...(answer_label !== null ? { label: answer_label } : {}) }));
     // §12.8 (B-145): where state one leg hands the next lives (R-BTN-188's `leg_state` —
     // B-148 reads it). B-182 (R-BTN-190): a
     // `git` home's claimed ticket on a course that reads PR facts keeps its rounds in its PR's
@@ -2289,10 +2290,10 @@ export class Claims {
       throw new BatonError('not-eligible', `output ${o.name}: pointer has no repository or bucket reach`, { rule: 'entry', rule_code: 'output-invalid' });
     }
     for (const o of outputs) {
-      this.exec(`INSERT INTO leg_outputs (ticket_id, leg, run, name, schema, uri, digest, value_json, course_version, leg_version, claim_id, source, confirmed, recorded_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, ticket, run.leg, f.row.run, o.name, o.schema,
+      this.exec(`INSERT INTO leg_outputs (ticket_id, leg, run, name, schema, uri, digest, value_json, course_version, leg_version, claim_id, source, confirmed, recorded_at, run_id)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, ticket, run.leg, f.row.run, o.name, o.schema,
         o.uri ?? null, o.digest ?? null, Object.hasOwn(o, 'value') ? JSON.stringify(o.value) : null, courseVersion, version, claim,
-        recoveredRun === undefined ? 'holder' : 'sync', recoveredRun === undefined ? 0 : 1, this.c.now());
+        recoveredRun === undefined ? 'holder' : 'sync', recoveredRun === undefined ? 0 : 1, this.c.now(), run.run_id);
     }
     this.c.history?.record(ticket, { kind: 'outputs', ...f.row, course_version: courseVersion, leg_version: version, detail: { names: outputs.map((o) => o.name) } });
   }
@@ -2688,8 +2689,11 @@ export class Claims {
        WHERE ${live} ORDER BY a.answered_at DESC LIMIT ${SYNC_RECORD_MAX}`, repo);
     // B-257: each with the station it reached, so a station function tells an implement run that
     // opened a PR from one that answered `delivered` by Baton's record, not by git.
-    const legs = this.rows<{ ticket_id: string; leg: string; nonce: string; evidence: string; reached: string; from_station: string; finished_at: number }>(
-      `SELECT c.ticket_id, l.leg, c.nonce, l.evidence, l.to_station AS reached, l.from_station, l.finished_at FROM claim_legs l JOIN claims c ON c.id = l.claim_id JOIN tickets t ON t.id = c.ticket_id
+    const legs = this.rows<{ ticket_id: string; leg: string; nonce: string; evidence: string; reached: string; from_station: string; finished_at: number; outputs: string }>(
+      `SELECT c.ticket_id, l.leg, c.nonce, l.evidence, l.to_station AS reached, l.from_station, l.finished_at,
+          (SELECT json_group_array(json_object('name', o.name, 'schema', o.schema, 'value', json(o.value_json)))
+           FROM leg_outputs o WHERE o.run_id = l.run_id AND o.value_json IS NOT NULL AND o.ticket_id = c.ticket_id) AS outputs
+       FROM claim_legs l JOIN claims c ON c.id = l.claim_id JOIN tickets t ON t.id = c.ticket_id
        WHERE ${live} AND l.evidence IS NOT NULL AND l.finished_at IS NOT NULL ORDER BY l.finished_at DESC, l.claim_id DESC, l.seq DESC LIMIT ${SYNC_RECORD_MAX}`, repo);
     // R-BTN-10 (§4.3): every unconfirmed end that named evidence, with what it named — what the
     // sync attests `std:git.evidence@1` for. A `done` is confirmed by closure whatever it named, so
@@ -2706,7 +2710,7 @@ export class Claims {
        ORDER BY c.ended_at, c.id LIMIT ${EVIDENCE_LIST_MAX}`, repo, repo);
     return {
       answers: answers.map((a) => ({ ticket: local(a.ticket_id), decision: a.decision_id, answer: a.answer, answered_at: a.answered_at })),
-      legs: legs.map((l) => ({ ticket: local(l.ticket_id), leg: l.leg, claim_nonce: l.nonce, evidence: l.evidence, reached: l.reached, from: l.from_station, finished_at: l.finished_at })),
+      legs: legs.map((l) => ({ ticket: local(l.ticket_id), leg: l.leg, claim_nonce: l.nonce, evidence: l.evidence, reached: l.reached, from: l.from_station, finished_at: l.finished_at, ...(l.outputs !== '[]' ? { outputs: JSON.parse(l.outputs) as Output[] } : {}) })),
       unconfirmed: unconfirmed.map((u) => ({ ticket: local(u.ticket_id), claim: u.id, evidence: u.ended_at_sha })),
     };
   }
@@ -2911,7 +2915,7 @@ export class Claims {
       if (!d) throw new BatonError('not-found', `${ticket} has no open ${a.decision} decision`);
       const option = d.options.find((o) => o.id === a.answer);
       if (!option) throw new BatonError('invalid-params', `${a.decision} offers ${d.options.length ? d.options.map((o) => o.id).join(', ') : 'no options'}, not ${a.answer}`);
-      this.c.blocks.answerPosted(ticket, a.decision, a.answer, owner, this.c.now());
+      this.c.blocks.answerPosted(ticket, a.decision, a.answer, owner, this.c.now(), option.label);
       if (option.grants) this.grantRuns(ticket, actor, option.grants.leg, option.grants.runs);
       this.event('admin', actor, { act: 'resolve', decision: a.decision, answer: a.answer, ...(option.grants ? { grants: option.grants } : {}) }, ticket);
       return { ok: true };

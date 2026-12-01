@@ -959,7 +959,7 @@ export class ClaimRun {
     const ctx: Record<string, unknown> = resuming ? resuming.ctx : {
       inputs,
       ticket: { id: ticket, path: claim.path ?? null, home: this.o.repository, ...(typeof claim.version === 'string' && claim.version !== '' ? { version: claim.version } : {}), ...(ticketFile != null && (!claim.path || course.graph.legs.get(legName)?.readsOnly) ? { file: ticketFile } : {}) },
-      claim: { id: claimId, nonce: claim.nonce, station: at },
+      claim: { id: claimId, nonce: claim.nonce, station: at, offered_leg: claim.legs[0] },
       // B-311: a reconcile leg's displaced leg and the evidence Baton captured for it.
       ...(typeof claim.displaced === 'string' ? { displaced: claim.displaced, evidence: claim.evidence ?? [] } : {}),
       leg: legName, run, ...(runId ? { run_id: runId } : {}),

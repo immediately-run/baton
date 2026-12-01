@@ -74,6 +74,151 @@ function unchangedPreparations(commits, markers, fixed) {
   return preparations;
 }
 
+// src/defaults/review-question.ts
+import { createHash } from "node:crypto";
+
+// src/core/http.ts
+var BatonError = class extends Error {
+  /** `extra` rides in the error body beside `code` and `message` — `not-eligible` names its `rule` (§11). */
+  constructor(code, message, extra = {}) {
+    super(message);
+    this.code = code;
+    this.extra = extra;
+  }
+  code;
+  extra;
+};
+
+// src/shared/schema.mjs
+var SCHEMA_MAX_BYTES = 32 * 1024;
+
+// src/shared/vocabulary.mjs
+var CAPABILITIES = [
+  "authentication",
+  // a signed-in product session (the OAuth round-trip is done)
+  "llm-call",
+  // a working provider round (key + transport, relayed or browser-direct)
+  "create-pr",
+  // a GitHub write identity (fork/branch/PR)
+  "drivable-browser"
+  // an agent-driven Chromium with network/console observation
+];
+var ROLES = {
+  "agent-venue": ["authentication", "llm-call", "create-pr", "drivable-browser"]
+};
+var RESOURCES = [
+  "none",
+  "terraform",
+  "npm-publish",
+  // A NEW package's first publish: the trusted-publisher binding on npmjs.com is set by a
+  // scope admin by hand. A version bump of an existing package is `npm-publish`, which the
+  // agent line holds (bump + merge; CI publishes through OIDC after the release approval).
+  "npm-scope-admin",
+  "mcp-chrome",
+  "local-host",
+  "real-iphone",
+  "gcloud-admin",
+  "github-admin",
+  // BATON_SPEC (2026-10-13): authority on the Cloudflare account behind
+  // baton.immediately.run — Workers, Durable Objects, DNS routes, Access, the plan.
+  "cloudflare-admin",
+  // BATON_SPEC: a session registered with Baton — a runner token for its host and a
+  // running sidecar. Agent-held once the fleet is provisioned (AGENT_HOLDS).
+  "baton-worker",
+  "human-operator",
+  // R3-671/672: the standing venue — a ROLE per the 2026-09-22 model; clause-valid
+  // during the sweep (items still naming it translate to capabilities).
+  "agent-venue"
+];
+var CLAUSE_NAMES = [.../* @__PURE__ */ new Set([...CAPABILITIES, ...Object.keys(ROLES), ...RESOURCES])];
+var AGENT_HOLDS = /* @__PURE__ */ new Set([...CAPABILITIES, "agent-venue", "mcp-chrome", "local-host", "npm-publish", "baton-worker", "none"]);
+
+// src/core/course.ts
+var VOCABULARY = /* @__PURE__ */ new Set([...Object.keys(ROLES), ...Object.values(ROLES).flat(), "human-operator", "none"]);
+var EXPIRES_AFTER_MAX = 30 * 86400;
+
+// src/core/validate.ts
+var REPOSITORY_SRC = "[a-z][a-z0-9-]{0,39}";
+var LOCAL_SRC = "[A-Za-z0-9][A-Za-z0-9._-]{0,63}";
+var REPOSITORY_ID = new RegExp(`^${REPOSITORY_SRC}$`);
+var LOCAL_ID = new RegExp(`^${LOCAL_SRC}$`);
+var TICKET_ID = new RegExp(`^(${REPOSITORY_SRC}):(${LOCAL_SRC})$`);
+var DEPENDENCY_ID = new RegExp(`^(?:${REPOSITORY_SRC}:${LOCAL_SRC}|${LOCAL_SRC})$`);
+var NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
+var HOLDING_TYPE = "[a-z][a-z0-9-]{0,31}";
+var HOLDING_VALUE = "[A-Za-z0-9:._/@-]{1,128}";
+var HOLDING = new RegExp(`^${HOLDING_TYPE}:${HOLDING_VALUE}$`);
+var bad = (field2, why) => {
+  throw new BatonError("invalid-params", `${field2}: ${why}`);
+};
+var REPORT_HORIZON_MS = 6 * 36e5;
+var NUM = "number";
+var BOOL = "boolean";
+var PR = "pr";
+var TEXT = "text";
+var COMMON = { pr: PR, exit_code: NUM, note: TEXT };
+var DETAIL_SCHEMAS = {
+  orient: { ...COMMON },
+  implement: { ...COMMON },
+  "local-verify": { ...COMMON, passed: BOOL },
+  "open-pr": { ...COMMON },
+  push: { ...COMMON, branch: TEXT, sha: TEXT },
+  "ci-wait": { ...COMMON, conclusion: TEXT },
+  "review-round": { ...COMMON, findings: NUM, blocking: NUM, should_fix: NUM, nit: NUM },
+  reviewer: { ...COMMON, agent: TEXT, model: TEXT, substituted_for: TEXT, findings: NUM, blocking: NUM },
+  "fix-findings": { ...COMMON, fixed: NUM, argued: NUM },
+  adjudicate: { ...COMMON, reproduced: BOOL },
+  merge: { ...COMMON, sha: TEXT },
+  reconcile: { ...COMMON, archived: NUM },
+  "status-write": { ...COMMON, status: TEXT, item: TEXT },
+  "decision-packet": { ...COMMON, item: TEXT },
+  other: { ...COMMON }
+};
+var REVIEW_QUESTION_SCHEMA = "std:review-question@1";
+var displayLine = (limit) => new RegExp(`^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]{1,${limit}}$`, "u");
+var DECISION_OPTION_LABEL = displayLine(100);
+function checkReviewQuestion(raw) {
+  const b = registrationObject(raw, ["finding", "question", "options", "recommended"]);
+  const { finding, question, options, recommended } = b;
+  const line = (v, re) => typeof v === "string" && v.trim() === v && re.test(v);
+  if (!line(finding, DECISION_QUESTION)) return bad("finding", "must be one line of at most 300 characters");
+  if (!line(question, DECISION_QUESTION)) return bad("question", "must be one line of at most 300 characters");
+  if (!Array.isArray(options) || options.length < 2 || options.length > 4 || !options.every((o) => line(o, DECISION_OPTION_LABEL)) || new Set(options).size !== options.length) return bad("options", "must be two to four distinct lines of at most 100 characters each");
+  if (typeof recommended !== "number" || !Number.isInteger(recommended) || recommended < 0 || recommended >= options.length) {
+    return bad("recommended", "must be the zero-based index of one option");
+  }
+  return { finding, question, options, recommended };
+}
+var CAPABILITY_NAME = new RegExp(`^(?:${NAME.source}|${HOLDING.source.slice(1, -1)})$`);
+var DECISION_QUESTION = displayLine(300);
+var VALID_FOR = { default_s: 3600, state_s: 24 * 3600, measure_s: 31 * 24 * 3600 };
+function registrationObject(value, fields) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return bad("body", "must be a JSON object");
+  const b = value;
+  for (const field2 of Object.keys(b)) if (!fields.includes(field2)) bad(field2, "unknown field");
+  return b;
+}
+
+// src/defaults/review-question.ts
+var NAME2 = "review-question";
+var reviewQuestionId = (round) => `${NAME2}-${round}`;
+var keyOf = ({ finding, question }) => createHash("sha256").update(JSON.stringify([finding, question])).digest("hex").slice(0, 22);
+function recordedQuestion(outputs) {
+  const found = outputs?.find((o) => o.name === NAME2 && o.schema === REVIEW_QUESTION_SCHEMA && Object.hasOwn(o, "value"));
+  return found ? checkReviewQuestion(found.value) : null;
+}
+function reviewQuestionDecision(round, question, url) {
+  const key = keyOf(question);
+  return {
+    id: reviewQuestionId(round),
+    leg: "fix",
+    asks: "owner",
+    question: question.question,
+    ...url ? { url } : {},
+    options: question.options.map((label, n) => ({ id: `option-${n + 1}-${key}`, label, ...n === question.recommended ? { recommended: true } : {} }))
+  };
+}
+
 // src/defaults/course-pr.ts
 var DEFAULT_BRANCH_PATTERN = "claude/{ticket}-*";
 var DEFAULT_CREATE_PR_REVIEW_ROUNDS = 3;
@@ -192,11 +337,15 @@ var verdictsOf = (f) => [...f.reviews].filter((r) => verdictOf(r) != null).sort(
 function recordedReviews(record, ticket, home, verdicts, active) {
   const seen = /* @__PURE__ */ new Set();
   const current = [];
+  const questions = /* @__PURE__ */ new Map();
   let historical = 0;
   for (const r of record) {
     if (r.ticket !== ticket.id || r.leg !== "review" || seen.has(r.evidence)) continue;
-    const verdict = verdicts.get(r.evidence);
-    if (verdict && active.has(r.evidence) && historical === 0) current.push(verdict);
+    const question = r.reached === "reviewed" && r.finished_at != null ? recordedQuestion(r.outputs) : null;
+    if (question) questions.set(r.evidence, question);
+    const observed = verdicts.get(r.evidence);
+    const verdict = question ? { url: r.evidence, author: "baton", state: "CHANGES_REQUESTED", submittedAt: observed?.submittedAt ?? r.finished_at } : observed;
+    if (verdict && (question || active.has(r.evidence)) && historical === 0) current.push(verdict);
     else {
       if (!verdict) {
         const [page, fragment, extra] = r.evidence.split("#");
@@ -207,7 +356,7 @@ function recordedReviews(record, ticket, home, verdicts, active) {
     }
     seen.add(r.evidence);
   }
-  return { historical, current: current.reverse().sort((a, b) => a.submittedAt - b.submittedAt) };
+  return { historical, current: current.reverse().sort((a, b) => a.submittedAt - b.submittedAt), questions };
 }
 var CREATE_PR_LEGS = { open: "implement", opened: "pr-open", back: "fix", backTo: "fixed" };
 function markerTime(m, answers) {
@@ -242,12 +391,14 @@ function timelineOf(f, legs = CREATE_PR_LEGS, input) {
   }
   for (let i = 0; i < input.reviews.historical; i++) path.push({ leg: "review", reached: "reviewed" });
   const events = [
-    ...input.reviews.current.map((v) => ({ t: v.submittedAt, kind: "verdict" })),
+    ...input.reviews.current.map((v) => ({ t: v.submittedAt, kind: v.url && input.reviews.questions.has(v.url) ? "owner" : "verdict" })),
     ...input.roundAnswers.map((a) => ({ t: a.at, kind: "answer", a })),
     ...input.reviewFixes.map((t) => ({ t, kind: "fixed" })),
+    ...input.questionFixes.map((t) => ({ t, kind: "owner-fixed" })),
     ...input.commits
   ].sort((a, b) => a.t - b.t);
   let granted = false;
+  let owner = false;
   let red = false;
   let run = false;
   for (const ev of events) {
@@ -256,22 +407,25 @@ function timelineOf(f, legs = CREATE_PR_LEGS, input) {
       if (rest2 !== "reviewed" && rest2 !== "fixed" || path.filter((s) => s.leg === "review").length !== ev.a.rounds) continue;
       if (ev.a.answer === "round") granted = true;
       else path.push({ leg: "adjudicate", reached: "adjudicated" });
-    } else if (ev.kind === "verdict") {
+    } else if (ev.kind === "verdict" || ev.kind === "owner") {
       if (rest2 === "adjudicated") continue;
       path.push({ leg: "review", reached: "reviewed" });
       granted = false;
+      owner = ev.kind === "owner";
       red = false;
       run = false;
-    } else if (ev.kind === "fixed") {
-      if (granted && rest2 === "reviewed" && !red) path.push({ leg: legs.back, reached: legs.backTo });
+    } else if (ev.kind === "fixed" || ev.kind === "owner-fixed") {
+      if ((ev.kind === "owner-fixed" ? owner : granted && !owner) && rest2 === "reviewed" && !red) path.push({ leg: legs.back, reached: legs.backTo });
+      if (ev.kind === "owner-fixed") owner = false;
     } else if (ev.kind === "push") {
-      if (run) continue;
+      if (run || owner) continue;
       if (rest2 === "reviewed" || rest2 === "adjudicated" || (rest2 === legs.backTo || rest2 === legs.opened) && red) {
         path.push({ leg: legs.back, reached: legs.backTo });
         red = false;
         run = true;
       }
     } else if (ev.kind === "tests") {
+      if (owner) continue;
       red = ev.m.tests === "red";
       run = false;
       path.push({ leg: "run-tests", reached: rest2 });
@@ -315,7 +469,7 @@ function adjudicationOf(fact) {
   const m = marks.length ? markerOf2(marks.at(-1), ADJUDICATED) : null;
   return m ? m[1] === "merge" ? "merge" : "owner" : null;
 }
-var NO_GATE = { gate: "green", commits: [], answers: /* @__PURE__ */ new Map(), roundAnswers: [], reviewFixes: [], reviews: { historical: 0, current: [] }, url: null, unreachable: [] };
+var NO_GATE = { gate: "green", commits: [], answers: /* @__PURE__ */ new Map(), roundAnswers: [], reviewFixes: [], questionFixes: [], reviews: { historical: 0, current: [], questions: /* @__PURE__ */ new Map() }, url: null, unreachable: [] };
 var ordinal = (n) => {
   const tens = n % 100;
   const suffix2 = tens >= 11 && tens <= 13 ? "th" : { 1: "st", 2: "nd", 3: "rd" }[n % 10] ?? "th";
@@ -357,6 +511,12 @@ function placeOf(fact, graph, bounds = boundsOf(graph), pending = false, input =
     const end = path.at(-1).reached;
     if (end !== "reviewed" && end !== "adjudicated") path.push({ leg: "review", reached: "reviewed" });
     return at("merged", [...path, { leg: "merge", reached: "merged" }], []);
+  }
+  const reviewQuestion = verdict?.url ? input.reviews.questions.get(verdict.url) : void 0;
+  if (last === "reviewed" && reviewQuestion && !input.questionFix) {
+    const decision = reviewQuestionDecision(rounds, reviewQuestion, verdict?.url?.split("#")[0] ?? input.url);
+    if (decision.options?.some((o) => o.id === input.answers.get(decision.id))) return at(last, path, [{ leg: "fix", state: "ready", waiting_on: null }]);
+    return { ...at(last, path, [{ leg: "fix", state: "waiting", waiting_on: "owner" }]), decisions: [decision] };
   }
   if (adjudication === "round") {
     const leg = last === "reviewed" && verdict && verdictOf(verdict) === "changes" ? bounds.back : "review";
@@ -532,13 +692,25 @@ function stationsPr(ctx) {
     const fact = together(mine);
     const activeReviewRefs = new Set(fact.reviews.map((v) => v.url));
     const reviews = recordedReviews(record, t, ctx.repository, verdictByUrl, activeReviewRefs);
-    const grant = roundAnswers.find((a) => a.answer === "round" && a.rounds === reviews.historical + reviews.current.length);
+    const rounds = reviews.historical + reviews.current.length;
+    const grant = roundAnswers.find((a) => a.answer === "round" && a.rounds === rounds);
     const reviewFixes = fixes.flatMap((f) => f.from === "reviewed" && f.finished_at != null ? [f.finished_at] : []);
     const grantFix = grant && fixes.find((f) => f.from === "reviewed" && f.finished_at != null && f.finished_at >= grant.at);
-    const postFixGates = grantFix?.finished_at != null ? new Set(record.slice(0, record.indexOf(grantFix)).filter((r) => r.ticket === t.id && r.leg === "run-tests").map((r) => r.evidence)) : null;
+    const fixesByQuestion = reviews.current.map((v, index) => {
+      const question = v.url ? reviews.questions.get(v.url) : void 0;
+      if (!question) return void 0;
+      const decision = reviewQuestionDecision(reviews.historical + index + 1, question, null);
+      const answeredAt = mineAnswers.find((a) => a.decision === decision.id && decision.options?.some((o) => o.id === a.answer))?.answered_at;
+      const reviewIndex = record.findIndex((r) => r.evidence === v.url && r.ticket === t.id && r.leg === "review");
+      return answeredAt == null ? void 0 : record.slice(0, reviewIndex).findLast((f) => f.ticket === t.id && f.leg === "fix" && f.reached === "fixed" && f.from === "reviewed" && f.finished_at != null && f.finished_at >= answeredAt);
+    });
+    const questionFix = fixesByQuestion.at(-1);
+    const questionFixes = fixesByQuestion.flatMap((f) => f?.finished_at == null ? [] : [f.finished_at]);
+    const retestFix = questionFix ?? grantFix;
+    const postFixGates = retestFix?.finished_at != null ? new Set(record.slice(0, record.indexOf(retestFix)).filter((r) => r.ticket === t.id && r.leg === "run-tests").map((r) => r.evidence)) : null;
     const commits = mine.flatMap((f) => commitEvents(f, counted.get(f), roundAnswers, preparations.get(f)));
     for (const ev of commits) {
-      if (ev.kind === "tests" && grantFix?.finished_at != null && postFixGates?.has(ev.m.sha)) ev.t = Math.max(ev.t, grantFix.finished_at);
+      if (ev.kind === "tests" && retestFix?.finished_at != null && postFixGates?.has(ev.m.sha)) ev.t = Math.max(ev.t, retestFix.finished_at);
     }
     const open = mine.filter((f) => f.state === "open");
     const isHome = (f) => f.repository == null || ctx.repository == null || sameRepo(f.repository, ctx.repository);
@@ -566,7 +738,9 @@ function stationsPr(ctx) {
       unreachable,
       reviewFixes,
       reviews,
-      position
+      position,
+      questionFix,
+      questionFixes
     });
     const queued = position && recorded?.next_leg;
     if (queued && placed.station === position.station && placed.next_leg && placed.next_leg !== queued && (position.station === "fixed" || isReplacementAtReviewed(position.station, reviews) || queued === "adjudicate" || placed.next_leg === "adjudicate")) {
@@ -656,91 +830,6 @@ function stationsReviewPr(ctx) {
   }
   return { stations, markers: [], course_data: {} };
 }
-
-// src/shared/schema.mjs
-var SCHEMA_MAX_BYTES = 32 * 1024;
-
-// src/shared/vocabulary.mjs
-var CAPABILITIES = [
-  "authentication",
-  // a signed-in product session (the OAuth round-trip is done)
-  "llm-call",
-  // a working provider round (key + transport, relayed or browser-direct)
-  "create-pr",
-  // a GitHub write identity (fork/branch/PR)
-  "drivable-browser"
-  // an agent-driven Chromium with network/console observation
-];
-var ROLES = {
-  "agent-venue": ["authentication", "llm-call", "create-pr", "drivable-browser"]
-};
-var RESOURCES = [
-  "none",
-  "terraform",
-  "npm-publish",
-  // A NEW package's first publish: the trusted-publisher binding on npmjs.com is set by a
-  // scope admin by hand. A version bump of an existing package is `npm-publish`, which the
-  // agent line holds (bump + merge; CI publishes through OIDC after the release approval).
-  "npm-scope-admin",
-  "mcp-chrome",
-  "local-host",
-  "real-iphone",
-  "gcloud-admin",
-  "github-admin",
-  // BATON_SPEC (2026-10-13): authority on the Cloudflare account behind
-  // baton.immediately.run — Workers, Durable Objects, DNS routes, Access, the plan.
-  "cloudflare-admin",
-  // BATON_SPEC: a session registered with Baton — a runner token for its host and a
-  // running sidecar. Agent-held once the fleet is provisioned (AGENT_HOLDS).
-  "baton-worker",
-  "human-operator",
-  // R3-671/672: the standing venue — a ROLE per the 2026-09-22 model; clause-valid
-  // during the sweep (items still naming it translate to capabilities).
-  "agent-venue"
-];
-var CLAUSE_NAMES = [.../* @__PURE__ */ new Set([...CAPABILITIES, ...Object.keys(ROLES), ...RESOURCES])];
-var AGENT_HOLDS = /* @__PURE__ */ new Set([...CAPABILITIES, "agent-venue", "mcp-chrome", "local-host", "npm-publish", "baton-worker", "none"]);
-
-// src/core/course.ts
-var VOCABULARY = /* @__PURE__ */ new Set([...Object.keys(ROLES), ...Object.values(ROLES).flat(), "human-operator", "none"]);
-var EXPIRES_AFTER_MAX = 30 * 86400;
-
-// src/core/validate.ts
-var REPOSITORY_SRC = "[a-z][a-z0-9-]{0,39}";
-var LOCAL_SRC = "[A-Za-z0-9][A-Za-z0-9._-]{0,63}";
-var REPOSITORY_ID = new RegExp(`^${REPOSITORY_SRC}$`);
-var LOCAL_ID = new RegExp(`^${LOCAL_SRC}$`);
-var TICKET_ID = new RegExp(`^(${REPOSITORY_SRC}):(${LOCAL_SRC})$`);
-var DEPENDENCY_ID = new RegExp(`^(?:${REPOSITORY_SRC}:${LOCAL_SRC}|${LOCAL_SRC})$`);
-var NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
-var HOLDING_TYPE = "[a-z][a-z0-9-]{0,31}";
-var HOLDING_VALUE = "[A-Za-z0-9:._/@-]{1,128}";
-var HOLDING = new RegExp(`^${HOLDING_TYPE}:${HOLDING_VALUE}$`);
-var REPORT_HORIZON_MS = 6 * 36e5;
-var NUM = "number";
-var BOOL = "boolean";
-var PR = "pr";
-var TEXT = "text";
-var COMMON = { pr: PR, exit_code: NUM, note: TEXT };
-var DETAIL_SCHEMAS = {
-  orient: { ...COMMON },
-  implement: { ...COMMON },
-  "local-verify": { ...COMMON, passed: BOOL },
-  "open-pr": { ...COMMON },
-  push: { ...COMMON, branch: TEXT, sha: TEXT },
-  "ci-wait": { ...COMMON, conclusion: TEXT },
-  "review-round": { ...COMMON, findings: NUM, blocking: NUM, should_fix: NUM, nit: NUM },
-  reviewer: { ...COMMON, agent: TEXT, model: TEXT, substituted_for: TEXT, findings: NUM, blocking: NUM },
-  "fix-findings": { ...COMMON, fixed: NUM, argued: NUM },
-  adjudicate: { ...COMMON, reproduced: BOOL },
-  merge: { ...COMMON, sha: TEXT },
-  reconcile: { ...COMMON, archived: NUM },
-  "status-write": { ...COMMON, status: TEXT, item: TEXT },
-  "decision-packet": { ...COMMON, item: TEXT },
-  other: { ...COMMON }
-};
-var CAPABILITY_NAME = new RegExp(`^(?:${NAME.source}|${HOLDING.source.slice(1, -1)})$`);
-var VALID_FOR = { default_s: 3600, state_s: 24 * 3600, measure_s: 31 * 24 * 3600 };
 
 // src/defaults/output-evidence.ts
 var MAX = 256 * 1024;
@@ -1114,8 +1203,9 @@ var CREATE_PR = {
     // rounds run out (B-110: the run that reaches the file's `max_runs`, or one the owner granted
     // past it): then changes queue `adjudicate`, waiting on the owner, so the claim suspends
     // there rather than spend a fix the owner has not asked for (round 1, finding 6).
-    review: { ask: VERDICT2, positions: {
+    review: { ask: { ...VERDICT2, values: [...VERDICT2.values, "owner"] }, positions: {
       approve: { reached: "reviewed", next: "merge" },
+      owner: { reached: "reviewed", next: "fix", suspend: true },
       changes: { reached: "reviewed", next: "fix", atRun: {
         min: "review-limit",
         position: { reached: "reviewed", next: "adjudicate", suspend: true }

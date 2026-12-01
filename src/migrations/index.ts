@@ -69,6 +69,7 @@ import queueObservationFacts from './0160_queue_observation_facts.sql';
 import queueChainFacts from './0161_queue_chain_facts.sql';
 import queueOfferFacts from './0162_queue_offer_facts.sql';
 import usableInstances from './0163_usable_instances.sql';
+import reviewQuestions from './0164_review_questions.sql';
 import eventLookups from './0049_event_lookups.sql';
 import alarmIndexes from './0052_alarm_indexes.sql';
 import retention from './0053_retention.sql';
@@ -294,6 +295,7 @@ export const MIGRATIONS: Migration[] = [
   { id: 161, sql: queueChainFacts },
   { id: 162, sql: queueOfferFacts },
   { id: 163, sql: usableInstances },
+  { id: 164, sql: reviewQuestions },
   { id: 86, sql: registrationTokens, backfill: (store, _random, now) => {
     const at = now();
     store.exec(`UPDATE credentials SET expires_at = ?, last_used_at = ?

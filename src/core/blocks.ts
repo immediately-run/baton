@@ -18,7 +18,7 @@ import { DISPATCH_WINDOW_MS } from './webhook';
 import { ticketRepositories } from './codeRepos';
 import type { Forge } from './links';
 import { underWebBase } from '../shared/links.mjs';
-import type { PostedStation } from './board';
+import type { PostedDecisionOption, PostedStation } from './board';
 import type { Store } from './ports';
 import type { History } from './history';
 import { TicketPrerequisites } from './ticketPrerequisites';
@@ -32,7 +32,7 @@ export interface Block {
    *  summary of itself. Set on the dashboard's read alone (`view`). */
   asks?: string;
   question?: string;
-  options?: { id: string; action: string }[];
+  options?: (Pick<PostedDecisionOption, 'id' | 'label' | 'recommended'> & { action: string })[];
 }
 /** A block whose removal cleared a ticket (R-BTN-77's `cleared`). */
 export interface Cleared { kind: BlockKind; ref: string; leg?: string }
@@ -83,7 +83,7 @@ export type BatonDecision = (typeof BATON_DECISIONS)[number];
  *  posted decision's option (B-110) records the answer and carries its grant — a grant is runs
  *  of a leg on this ticket, never a credential. Pure, so every surface prints the same action
  *  for the same answer. */
-export function decisionOptionActions(decision: string, options: readonly { id: string; grants?: { leg: string; runs: number } }[] | null): { id: string; action: string }[] {
+export function decisionOptionActions(decision: string, options: readonly PostedDecisionOption[] | null): (Pick<PostedDecisionOption, 'id' | 'label' | 'recommended'> & { action: string })[] {
   if ((BATON_DECISIONS as readonly string[]).includes(decision)) {
     return [
       { id: 'retry', action: decision !== 'baton:stalled'
@@ -99,6 +99,8 @@ export function decisionOptionActions(decision: string, options: readonly { id: 
   // itself (the owner, 2026-11-03, "The answer carries the grant").
   return (options ?? []).map((o) => ({
     id: o.id,
+    ...(o.label !== undefined ? { label: o.label } : {}),
+    ...(o.recommended ? { recommended: true } : {}),
     action: `records this answer, closes the decision and its notices, and unblocks the ticket${o.grants ? `, granting the leg ‘${o.grants.leg}’ ${o.grants.runs} more run${o.grants.runs === 1 ? '' : 's'} beyond the course’s max_runs` : ''}`,
   }));
 }
@@ -513,11 +515,11 @@ export class Blocks {
 
   /** B-110: a sync-posted decision on the ticket, open, with the options the owner may answer —
    *  null when none is open by that id. */
-  postedDecision(ticket: string, id: string): { options: { id: string; grants?: { leg: string; runs: number } }[] } | null {
+  postedDecision(ticket: string, id: string): { options: PostedDecisionOption[] } | null {
     const row = this.rows<{ options_json: string | null }>(`SELECT options_json FROM ticket_decisions WHERE ticket_id = ? AND decision_id = ? AND source = 'sync'`, ticket, id)[0];
     if (!row) return null;
     try {
-      return { options: row.options_json ? (JSON.parse(row.options_json) as { id: string; grants?: { leg: string; runs: number } }[]) : [] };
+      return { options: row.options_json ? (JSON.parse(row.options_json) as PostedDecisionOption[]) : [] };
     } catch {
       return { options: [] };
     }
@@ -525,8 +527,8 @@ export class Blocks {
 
   /** B-110: the owner answered a sync-posted decision — recorded once, the decision and its
    *  notices closed in the caller's transaction; the sync reads the answer in its observation. */
-  answerPosted(ticket: string, id: string, answer: string, owner: string, at: number): void {
-    this.exec('INSERT INTO decision_answers (ticket_id, decision_id, answer, answered_by, answered_at) VALUES (?, ?, ?, ?, ?)', ticket, id, answer, owner, at);
+  answerPosted(ticket: string, id: string, answer: string, owner: string, at: number, label?: string): void {
+    this.exec('INSERT INTO decision_answers (ticket_id, decision_id, answer, answered_by, answered_at, answer_label) VALUES (?, ?, ?, ?, ?, ?)', ticket, id, answer, owner, at, label ?? null);
     this.exec(`DELETE FROM ticket_decisions WHERE ticket_id = ? AND decision_id = ? AND source = 'sync'`, ticket, id);
     this.c.decisions.closed(ticket, [id]);
     this.write([ticket], ['decision']);
@@ -639,7 +641,7 @@ export class Blocks {
         return false;
       }).map((d) => ({
         id: d.id, leg: d.leg && legs.has(d.leg) ? d.leg : '', asks: d.asks, url: d.url && repos().some((b) => underWebBase(d.url!, b.webBase)) ? d.url : null,
-        question: d.question ?? null, options: d.options?.length ? JSON.stringify(d.options.map((o) => ({ id: o.id, ...(o.grants ? { grants: { leg: o.grants.leg, runs: o.grants.runs } } : {}) }))) : null,
+        question: d.question ?? null, options: d.options?.length ? JSON.stringify(d.options.map((o) => ({ id: o.id, ...(o.label !== undefined ? { label: o.label } : {}), ...(o.recommended ? { recommended: true } : {}), ...(o.grants ? { grants: { leg: o.grants.leg, runs: o.grants.runs } } : {}) }))) : null,
       }))
         .sort((a, b) => (a.id < b.id ? -1 : 1));
       const haveNeeds = (needsAll.get(id) ?? []).map((n) => `${n.leg}\u0000${n.resource}`).sort();
@@ -1247,9 +1249,9 @@ export class Blocks {
         if (b.kind !== 'decision') return b;
         const d = decisions.get(`${t.id}\u0000${b.ref}`);
         if (!d) return b;
-        let options: { id: string; grants?: { leg: string; runs: number } }[] | null = null;
+        let options: PostedDecisionOption[] | null = null;
         try {
-          options = d.options_json ? (JSON.parse(d.options_json) as { id: string; grants?: { leg: string; runs: number } }[]) : null;
+          options = d.options_json ? (JSON.parse(d.options_json) as PostedDecisionOption[]) : null;
         } catch { /* stored by Blocks.posted from a checked post: never malformed */ }
         return { ...b, asks: d.asks, ...(d.question != null ? { question: d.question } : {}), options: decisionOptionActions(b.ref, options) } as Block;
       }),

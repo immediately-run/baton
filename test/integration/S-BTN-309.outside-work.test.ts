@@ -8,6 +8,7 @@ import { outsideWorkRecord } from '../../src/core/sync';
 import { outsideAttestations, type OutsideRecord, type MentionCommit } from '../../src/defaults/outside-work';
 import { reconcileAnswer, type PrExec } from '../../src/defaults/pr-verify';
 import type { SourceTicket } from '../../src/defaults/tickets-markdown';
+import { reviewFixAnswer, reviewQuestionOutput } from '../../src/defaults/review-question';
 
 const record: OutsideRecord = { sha: null, observed_at: 300, head_accepted_at: 100, runner_pushers: ['runner'], positions: {}, verdict_refs: {}, claim_prs: {}, claim_shas: {}, merge_refs: {} };
 const sha = (n: number) => String(n).padStart(40, 'a');
@@ -26,6 +27,44 @@ const setup = async (graph = CREATE_PR_COURSE as object) => {
   await cutover();
   return git;
 };
+
+it('B-437: waits for an owner answer without another run, then carries the answer into fix', async () => {
+  const graph = CREATE_PR_COURSE;
+  const git = await setup(graph);
+  const runner = await register('vm-a', { ...INFERS, courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] });
+  const claimed = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:B-166' });
+  const id = claimed.json.claim_id;
+  expect((await advance('vm-a', runner.secret, id, { leg: 'implement' })).status).toBe(200);
+  expect((await advance('vm-a', runner.secret, id, { reached: 'pr-open', leg: 'review' })).status).toBe(200);
+  const url = 'https://github.com/org/repo/pull/1#issuecomment-1';
+  const question = { finding: 'The ticket leaves the scope open', question: 'Include the optional input?', options: ['Keep the current scope', 'Include the input'], recommended: 0 };
+  const output = reviewQuestionOutput(`Owner-Question: ${JSON.stringify({ ...question, ordinary_blockers: 0 })}\nowner`, []);
+  expect(output?.value).toEqual(question);
+  expect((await endClaim('vm-a', runner.secret, id, { reached: 'reviewed', end_reason: 'suspended:reviewed', next: 'fix',
+    ended_at_sha: url, outputs: [output] })).status).toBe(200);
+
+  const sync = async () => {
+    const baton = await withCore((core) => ({ ...core.claims.syncRecord('docs'), outside: { ...outsideWorkRecord(core, 'docs', null), sha: null } }));
+    const placed = stationsPr({ tickets: [{ id: 'B-166', repos: [], depends_on: [], blocked_by: [] } as unknown as SourceTicket],
+      branchPatterns: ['work/{ticket}'], facts: [pr(1, { state: 'open', head: 'work/B-166', reviews: [], checks: ['success'] })],
+      closed: new Set(), repository: 'org/repo', graph, baton }).stations['B-166'];
+    expect(await git.place('B-166', placed).refresh(evidenceFound(id, url, 'B-166'))).toMatchObject({ status: 200 });
+    return placed;
+  };
+  const placed = await sync();
+  expect(placed).toMatchObject({ station: 'reviewed', next: [{ leg: 'fix', state: 'waiting' }],
+    decisions: [{ id: 'review-question-1', question: question.question, asks: 'owner', options: [{ label: question.options[0], recommended: true }, { label: question.options[1] }] }] });
+  expect(await sync()).toEqual(placed);
+  expect(await rows('SELECT 1 FROM ready_ticket_source WHERE ticket_id = ?', 'docs:B-166')).toEqual([]);
+  expect(await rows('SELECT 1 FROM claim_legs WHERE claim_id = ? AND leg = ? AND finished_at IS NOT NULL', id, 'review')).toHaveLength(1);
+  const decision = placed.decisions![0];
+  await withCore((core) => core.claims.resolveDecision('owner', 'docs:B-166', { decision: decision.id, answer: decision.options![0].id }));
+  expect(await sync()).toMatchObject({ station: 'reviewed', next: [{ leg: 'fix', state: 'ready' }] });
+  const fix = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:B-166' });
+  expect(fix.json.legs).toEqual(['fix']);
+  expect(reviewFixAnswer(fix.json.decision_answers, fix.json.previous_attempts)).toEqual({ decision: decision.id, option: question.options[0], answered_by: 'owner' });
+  expect(await rows('SELECT 1 FROM ticket_decisions WHERE ticket_id = ?', 'docs:B-166')).toEqual([]);
+});
 
 it('validates the standard graphs and rejects a fact or reconcile as start or next', () => {
   for (const graph of [CREATE_PR_COURSE, CREATE_SPEC_COURSE, REVIEW_PR_COURSE]) expect(validateCourse(graph)).toEqual([]);
