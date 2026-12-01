@@ -210,6 +210,11 @@ export function forgeCoordinates(r: Pick<Repository, 'forge' | 'github' | 'web_b
   return { forge: r.forge, path: r.github, webBase: r.web_base };
 }
 
+/** R-BTN-107: the unclaimed session's registered home, with no path for plain git. */
+export function homeForgePath(r: Pick<Repository, 'forge' | 'github'>): string | null {
+  return hasPrs(r.forge) ? r.github.toLowerCase() : null;
+}
+
 /** §6.8: the transcript repositories, for a repository that has named none yet. */
 export const DEFAULT_TRANSCRIPT_REPOS = ['immediately-run/claude-sessions', 'immediately-run-worker/session-transcripts'];
 

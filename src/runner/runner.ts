@@ -7,7 +7,7 @@ import { batonNow } from '../shared/baton.mjs';
 import type { LocalQueue } from './queue';
 import type { RefState } from './audit';
 import { BatonApi, BatonRefusal, batonUnreachable } from './api';
-import { courseOf, dropCourse, freshSecret, loadCourse, readHead, type CourseLoad } from './home';
+import { courseOf, dropCourse, freshSecret, homeScope, loadCourse, readHead, type CourseLoad } from './home';
 import { builtinExecutor, type Executor, type Handle } from './executor';
 import { StateFile, leaseLostFrom, type PersistedClaim } from './state';
 import { ClaimRun, type ClaimOutcome, type Resume } from './claimRun';
@@ -138,6 +138,7 @@ export class Runner {
   private saidEmpty = false;
   private readonly locks: MachineLocks | null;
   private readonly sidecar: Sidecar;
+  private inferredHomeScope?: string[];
   private readonly slots = new Set<ClaimRun>();
   private readonly concurrency: number;
   private readonly placement: Placement;
@@ -205,6 +206,11 @@ export class Runner {
 
   start(): void { this.sidecar.start(); }
   tick(): Promise<void> { return this.sidecar.tick(); }
+
+  private homeScope(): string[] {
+    const path = this.sidecar.homePath;
+    return path === undefined ? (this.inferredHomeScope ??= homeScope(this.o.home)) : homeScope(this.o.home, path);
+  }
 
   stop(): void {
     this.stopped = true;
@@ -475,7 +481,7 @@ export class Runner {
     const placing = sandboxed && [...this.slots].some((slot) => !slot.ended && !slot.placedLeg);
     if (placing && !this.placement.paused) return null;
     if (sandboxed) {
-      if (!await this.placement.canClaim(this.o.home)) {
+      if (!await this.placement.canClaim(this.o.home, this.homeScope())) {
         if (!this.sidecar.placementSettled) await this.tick();
         return null;
       }
@@ -536,7 +542,7 @@ export class Runner {
       // R-BTN-202 (B-248): Baton refused the order's ticket (or the offline result's) — a gate,
       // another holder, a ticket no longer on the board. The order goes; an offline result is
       // not reported, and what its leg pushed stays in git. An unreachable Baton keeps both.
-      if (q && (order || preworked) && e instanceof BatonRefusal && !batonUnreachable(e)) {
+      if (q && (order || preworked) && e instanceof BatonRefusal && e.code !== 'runner-backing-off' && !batonUnreachable(e)) {
         if (preworked) {
           q.takeWorked(preworked.ticket_id);
           this.log(`baton: Baton refused the claim on ${preworked.ticket_id} (${e.message}) — the ${preworked.leg} run offline under ${preworked.by}'s order is not reported; what it pushed stays in git (R-BTN-202)`);
@@ -567,7 +573,7 @@ export class Runner {
       }
       // R-BTN-4 (B-188): `max-claims` among them — the runner is at its bound for now.
       // B-244: the idle reason, said once on entry and again only when it changes.
-      if (e instanceof BatonRefusal && (e.code === 'not-eligible' || e.code === 'no-eligible-ticket' || (e.code === 'stale-skills' && e.detail != null))) {
+      if (e instanceof BatonRefusal && (e.code === 'not-eligible' || e.code === 'no-eligible-ticket' || e.code === 'runner-backing-off' || (e.code === 'stale-skills' && e.detail != null))) {
         if (!this.slots.size) {
           const line = maskLegOutput(`baton: idle — ${e.code}: ${idleReason(e)}`, []);
           if (line !== this.idle?.line) {
@@ -857,7 +863,7 @@ export class Runner {
   }
 
   private makeRun(checkout: string): ClaimRun {
-    return new ClaimRun(checkout, { ...this.o, now: this.now, verbose: this.verbose, log: this.log },
+    return new ClaimRun(checkout, { ...this.o, homeScope: this.homeScope(), now: this.now, verbose: this.verbose, log: this.log },
       this.state, this.executor, this.sidecar, {
         homeAdvanced: () => this.refreshCourses(),
         placementFailed: () => {

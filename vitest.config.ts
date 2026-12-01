@@ -145,6 +145,11 @@ const bindings = {
   BATON_GITHUB_WEBHOOK_SECRET: `test-webhook-${createHash('sha256').update(String(Math.random())).digest('hex').slice(0, 16)}`,
 };
 
+/** A run-tests gate shares its host with other sandboxes, where a test that takes 1 s alone can pass
+ *  vitest's default 5 s. A red gate for that sends a ticket to `fix` with nothing to fix. No
+ *  assertion reads this: a hung test fails later, not never. */
+const testTimeout = 30_000;
+
 export default defineConfig({
   test: {
     projects: [
@@ -159,6 +164,7 @@ export default defineConfig({
         resolve: { alias: host('cloudflare') },
         test: {
           name: 'cloudflare',
+          testTimeout,
           globalSetup: ['./test/global-setup.ts'],
           setupFiles: ['./test/setup.ts'],
           include: ['test/**/*.test.ts'],
@@ -170,6 +176,7 @@ export default defineConfig({
         resolve: { alias: host('local') },
         test: {
           name: 'local',
+          testTimeout,
           environment: 'node',
           globalSetup: ['./test/global-setup.ts'],
           setupFiles: ['./test/setup.ts'],
@@ -186,6 +193,7 @@ export default defineConfig({
         oxc: { jsx: { runtime: 'automatic' } },
         test: {
           name: 'ui',
+          testTimeout,
           environment: 'jsdom',
           include: ['test/ui/**/*.test.{ts,tsx}'],
         },

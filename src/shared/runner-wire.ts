@@ -29,6 +29,8 @@ export interface ClaimAnswer {
   forge_home?: { forge: Forge; path: string; webBase: string | null };
   forge_repositories?: CodeRepo[];
   scope?: string[];
+  /** R-BTN-114: whether the owners' checks map names the claimed course. */
+  check?: boolean;
   /** B-39: where the leg's declared pointers may reach (R-BTN-109). */
   pointer_reach?: PointerReach;
   brief?: { signed: boolean; signer?: string; commit: string };
@@ -83,6 +85,8 @@ export interface BeatAnswer {
   incarnation: number;
   lease_timeout_s?: number;
   grant?: { capabilities: string[] };
+  /** R-BTN-107: registered forge paths of the declared arenas, null for plain git. */
+  home_paths?: Record<string, string | null>;
   claims?: BeatClaim[]; // Older servers return only `claim`.
   claim?: BeatClaim | null;
   messages: BeatMessage[];

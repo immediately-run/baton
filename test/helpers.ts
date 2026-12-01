@@ -213,6 +213,28 @@ let requests = 0;
 /** A fresh client-generated `request_id`. */
 export const requestId = () => `req-${++requests}-${Math.random().toString(16).slice(2, 10)}`;
 
+/** Seed a retry setting for scenarios testing failure handling, not settings authorization. */
+export function seedRetryPolicy(policy: { backoff_ms: number[]; max_failed: number }, repository = 'docs') {
+  return rows('UPDATE repositories SET retry = ? WHERE id = ?', JSON.stringify(policy), repository);
+}
+
+export function seedExhaustedRetryDelay(seconds: number, repository = 'docs') {
+  return rows('UPDATE repositories SET exhausted_retry_s = ? WHERE id = ?', seconds, repository);
+}
+
+/** A runner key already backing off in `repository`, its notice open. */
+export function seedRunnerFault(credential: string, repository: string, at: number, until: number) {
+  return withCore((c) => {
+    c.store.exec('INSERT INTO runner_fault_backoff VALUES (?, ?, ?)', credential, until, until - at);
+    c.store.exec('INSERT INTO runner_fault_episodes VALUES (?, ?, 1, ?)', repository, credential, at);
+    c.conditions.notifyCore(repository, 'baton.runner-faulting', credential, { runner: credential, burst: 1, until, reasons: [] });
+  });
+}
+
+export function seedRunnerFaultPolicy(policy: { tickets: number; window_s: number }, repository = 'docs') {
+  return rows('UPDATE repositories SET runner_faults = ? WHERE id = ?', JSON.stringify(policy), repository);
+}
+
 /** `POST /v1/runner/claim`; returns the status and the body. */
 export async function claimItem(cred: keyof typeof TOKENS, secret: string, body: Record<string, unknown> = {}, client?: string) {
   const res = await runnerCall('/v1/runner/claim', { cred, secret, body: { request_id: requestId(), ...body }, ...(client ? { client } : {}) });
@@ -431,6 +453,16 @@ type ClaimLegSeed = {
 };
 export function seedClaimLeg(fields: ClaimLegSeed): Promise<void> {
   return withCore((core) => insertFixture(core.store, 'claim_legs', fields));
+}
+
+/** Record the finished review behind a fake forge verdict in a sync scenario. */
+export async function seedRecordedReview(ticket: string, url: string, at: number): Promise<void> {
+  const runner = await register('vm-a');
+  const request = `review:${url}`;
+  const claimId = await seedClaim({ ticket_id: ticket, runner_id: runner.id, request_id: request, nonce: request,
+    snapshot_sha: '', claimed_at: at - 1, status: 'released', ended_at: at, end_reason: 'released:requested' });
+  await seedClaimLeg({ claim_id: claimId, seq: 1, leg: 'review', from_station: 'pr-open', to_station: 'reviewed',
+    started_at: at - 1, started_observation: 0, finished_at: at, evidence: url });
 }
 
 /** S-BTN-243: give the bulk-seeded historical claims recorded runs, then reassign one holder. */
@@ -957,16 +989,16 @@ export async function runnerId(session?: string): Promise<number> {
 }
 
 /** Replace the implicit bootstrap grant with an owner grant covering the runner's declaration. */
-export function grantRunnerConcurrency(runner: number, maxClaims: number) {
+export function grantRunnerConcurrency(runner: number, maxClaims: number, repository = 'docs') {
   return withCore(({ store }) => store.transaction(() => {
     const { credential_id } = store.exec<{ credential_id: string }>('SELECT credential_id FROM runners WHERE id = ?', runner).one();
     const caps = store.exec<{ capability: string }>('SELECT capability FROM runner_capabilities WHERE runner_id = ?', runner).toArray();
     const owner = 'owner:owner@example.com';
     store.exec('UPDATE credentials SET created_by = ? WHERE id = ?', owner, credential_id).toArray();
     store.exec(`INSERT INTO runner_grants (credential_id, repository_id, capabilities, max_claims, granted_by, granted_at)
-                VALUES (?, 'docs', ?, ?, ?, 0)
+                VALUES (?, ?, ?, ?, ?, 0)
                 ON CONFLICT (credential_id, repository_id) DO UPDATE SET max_claims = excluded.max_claims`,
-      credential_id, JSON.stringify(caps.map((c) => c.capability)), maxClaims, owner).toArray();
+      credential_id, repository, JSON.stringify(caps.map((c) => c.capability)), maxClaims, owner).toArray();
   }));
 }
 

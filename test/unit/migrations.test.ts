@@ -130,7 +130,7 @@ it('S-BTN-72: outside needs upgrades main with migrations 147, 148 and 155 alrea
     expect(ledger()).toEqual(baseLedger);
     seedSoakPosition(sql);
     o.core.migrate();
-    expect(ledger()).toEqual([147, 148, 155, 156, 158, 159, 160, 161, 162, 163].map((id) => ({
+    expect(ledger()).toEqual([147, 148, 155, 156, 157, 158, 159, 160, 161, 162, 163].map((id) => ({
       id, applied_at: id <= 155 ? 1 : expect.any(Number),
     })));
     expect(sql.exec('SELECT repository_id, at FROM soak_positions').toArray()).toEqual([{ repository_id: 'docs', at: 10 }]);

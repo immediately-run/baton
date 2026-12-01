@@ -313,7 +313,22 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
       course's `branch_pattern` with the ticket's id in place, and its leg-state branch
       (R-BTN-190) — and, as hints, whether the leg is `autonomous` (R-BTN-195)
       and `reads_only` (R-BTN-183). For a leg it also holds `needs`: the `inference:*`
-      capabilities the leg requires, after role expansion, which the executor resolves. The claim id and runner secret are not brief fields;
+      capabilities the leg requires, after role expansion, which the executor resolves.
+      When the leg declares `passes` (§5.2) and this run makes more than one, it also holds
+      `passes`, the number of passes this run makes, so the executor can resolve and provide
+      each pass's model by its ordinal (B-433); Baton names no model or harness for a pass.
+      A claimed session's `course` is the id of the loaded course, and its `scope` is the list
+      of forge paths from the claim answer, unchanged. For a claimed leg, `trusted` and
+      `reads_only` are booleans from the loaded course's leg declaration (R-BTN-182, R-BTN-183),
+      and `check` is the claim answer's boolean for whether the owners' `checks` map names
+      that course (R-BTN-114). A session without a claim carries only the home's forge path
+      in `scope` (an empty list if the home has no forge path). For offline orders, the runner
+      keeps the last heartbeat's registered home identity, including an explicit plain-git home,
+      across sessions on the same checkout and uses it only for the same Baton instance and
+      repository. No field is derived from the
+      checkout's ticket file. These additions are optional in API 1: older runners may omit them.
+      `builtin` and `home` ignore them; a `pinned` executor may read them but supplies none of
+      them back to the runner. The claim id, runner secret and Baton credentials are not brief fields;
       credential inheritance is governed by R-BTN-144. `channel` is the address of the leg's
       channel (R-BTN-106). A handle may name
       the session's link, which the runner reports as R-BTN-113 says.
@@ -417,8 +432,9 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   write it. It holds the **orders** the host's user gives with `baton queue add <repository>:<id>[@leg]` (`baton queue list`,
   `baton queue remove`). Baton is **unreachable** when a call does not reach it or it answers 5xx.
   - **While Baton answers, an order is a claim attempt.** The runner claims its oldest order
-    by name before an unnamed claim (R-BTN-72), through every gate; a refused claim drops
-    the order.
+     by name before an unnamed claim (R-BTN-72), through every gate. A refusal of the ticket
+     drops the order. `runner-backing-off` (R-BTN-122) is about the key, so the order or saved
+     offline result stays queued for another try.
   - **While Baton is unreachable, an order's leg starts without a claim.** The leg is the
     order's `@leg` and the station the leg's only `from`; an order naming no leg, or a leg leaving
     several stations, waits for Baton. Such a leg runs only at one claim (R-BTN-4's
@@ -432,8 +448,8 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     station, the first `advance` starts it and the runner finishes it from the kept result
     without running it again; the call that finishes it carries `local_order: {by, ran_at}`,
     recorded on its event and deciding nothing, and the course goes on. A claim offered another
-    leg runs that leg and reports nothing of the offline one; a refused claim drops the kept
-    result. Whatever the offline leg pushed stays in git.
+     leg runs that leg and reports nothing of the offline one; a refusal of the ticket drops
+     the kept result. Whatever the offline leg pushed stays in git.
 
 ### 8.4 Where and how a leg runs
 

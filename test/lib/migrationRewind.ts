@@ -67,3 +67,13 @@ export function setTierDropRank(sql: SqlStorage, rank: number): void {
 export function setTierDropReady(sql: SqlStorage, state: 'ready' | 'waiting'): void {
   sql.exec("UPDATE ticket_next_legs SET state = ? WHERE ticket_id = 'docs:A'", state);
 }
+import type { Store } from '../../src/core/ports';
+
+export const RUNNER_FAULT_TABLES = ['runner_fault_backoff', 'runner_fault_episodes', 'runner_fault_samples'] as const;
+
+/** Rewind only the additive runner-fault migration, retaining the installed main schema. */
+export function rewindRunnerFaultMigration(store: Store, migration: number) {
+  for (const table of RUNNER_FAULT_TABLES) store.exec(`DROP TABLE ${table}`);
+  store.exec('ALTER TABLE repositories DROP COLUMN runner_faults');
+  store.exec('DELETE FROM _baton_migrations WHERE id = ?', migration);
+}

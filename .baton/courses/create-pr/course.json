@@ -77,6 +77,10 @@
       "to": "reviewed",
       "max_runs": 8,
       "autonomous": true,
+      "passes": {
+        "count": 2,
+        "on": "first-run"
+      },
       "label": "Review round"
     },
     "fix": {
@@ -93,7 +97,8 @@
     },
     "adjudicate": {
       "from": [
-        "reviewed"
+        "reviewed",
+        "fixed"
       ],
       "to": "adjudicated",
       "autonomous": true,

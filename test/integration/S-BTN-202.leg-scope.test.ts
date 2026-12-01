@@ -11,8 +11,10 @@
 // half — reading the home checkout's refs around each leg — is unit-tested beside the runner.
 // Runs on both hosts.
 import { describe, it, expect, inject, beforeEach } from 'vitest';
-import { advance, adminSession, claimItem, course, cutover, endClaim, keyCall, ORIGIN, payload, register, rows, sessionCall, setAdminKeys, setClock, syncCall, syncToken, webhookCall } from '../helpers';
+import { advance, adminSession, claimItem, course, cutover, endClaim, keyCall, ORIGIN, payload, register, rows, sessionCall, setAdminKeys, setClock, syncCall, syncToken, SYNC_REPO_PATH, webhookCall, withCore } from '../helpers';
 import { makeKey, type TestKey } from '../lib/sshKeys';
+import { ticketRepositoryReach } from '../../src/core/contracts';
+import { COOPERATIVE } from '../../src/core/policy';
 
 const board = inject('board');
 const T0 = Date.parse('2026-11-07T12:00:00Z');
@@ -37,12 +39,13 @@ const fieldhouseBoard = (ids: string[], repos: Record<string, string[]>) => ({
   ready: [...ids],
 });
 
-/** One GitHub push delivery to `immediately-run/docs` as `by`, at its own delivery id. */
-const pushToDocs = (by: string, id: string) => webhookCall('push', {
-  repository: { full_name: 'immediately-run/docs' },
+/** One GitHub push delivery as `by`, at its own delivery id. */
+const push = (path: string, by: string, id: string) => webhookCall('push', {
+  repository: { full_name: path },
   pusher: { name: by },
   head_commit: { author: { email: `${by}@example.com` } },
 }, { id });
+const pushToDocs = (by: string, id: string) => push(SYNC_REPO_PATH, by, id);
 
 /** The Needs-you scope listing. */
 const findings = async () => {
@@ -72,6 +75,45 @@ beforeEach(async () => {
 });
 
 describe('S-BTN-202 a leg\'s scope', () => {
+  it('resolves a GitLab short name in the home subgroup for both policy and emitted reach', async () => {
+    const registered = await keyCall(admin, '/v1/admin/repositories', {
+      id: 'lab', github: 'group/sub/home', forge: 'gitlab', web_base: 'https://gitlab.test/group/sub/home',
+      remote: 'ssh://git@gitlab.test/group/sub/home', default_branch: 'main', owner_keys: [fieldOwner.publicKey],
+      sync_keys: [], ci_identity: { kind: 'gitlab-ci', issuer: 'https://gitlab.test' },
+    });
+    expect(registered.status, JSON.stringify(registered.json)).toBe(200);
+    const reach = await withCore((c) => ticketRepositoryReach(c.store, 'lab', '["sibling"]'));
+    expect(reach.git).toEqual(['group/sub/home', 'group/sub/sibling']);
+    expect(reach.web).toEqual(['https://gitlab.test/group/sub/home', 'https://gitlab.test/group/sub/sibling']);
+  });
+
+  it('denied by-name entries do not cover runner pushes while the claim is open', async () => {
+    const outside = 'another-owner/outside';
+    const pusher = 'immediately-run-worker';
+    const registered = await keyCall(admin, '/v1/admin/repositories', {
+      id: 'outside', github: outside, forge: 'github', remote: `ssh://git@github.com/${outside}`,
+      default_branch: 'main', sync_keys: [], sync_workflow: '.github/workflows/baton-sync.yml', owner_keys: [docsOwner.publicKey],
+    });
+    expect(registered.status, JSON.stringify(registered.json)).toBe(200);
+    expect((await keyCall(docsOwner, '/v1/owner/docs/policy', { base_version: 1, policy: { ...COOPERATIVE, repos: { unlisted: 'none' } } }, 'PUT')).status).toBe(200);
+    for (const id of ['docs', 'outside']) {
+      expect((await keyCall(docsOwner, `/v1/owner/${id}/settings`, { runner_pushers: [pusher] }, 'PUT')).status).toBe(200);
+    }
+    expect((await syncCall('/v1/sync/board', payload(FIELDHOUSE_SHA, null,
+      fieldhouseBoard(['F-3'], { 'F-3': ['docs', outside] })), await fieldhouseToken())).status).toBe(200);
+    await cutover(1, 'fieldhouse');
+    const w = await register('vm-a', { courses: [{ repository: 'fieldhouse', course: 'roadmap-pr', version: 3 }] });
+    const claim = await claimItem('vm-a', w.secret, { ticket_id: 'fieldhouse:F-3' });
+    expect(claim.status).toBe(200);
+    expect(claim.json.scope).toEqual(['immediately-run/fieldhouse']);
+    expect((await pushToDocs(pusher, 'scope-policy-denied')).status).toBe(204);
+    expect((await push(outside, pusher, 'scope-namespace-denied')).status).toBe(204);
+    expect((await findings()).map(({ repository_id, kind, target }) => ({ repository_id, kind, target })).sort((a, b) => a.repository_id.localeCompare(b.repository_id))).toEqual([
+      { repository_id: 'docs', kind: 'unclaimed-write', target: SYNC_REPO_PATH },
+      { repository_id: 'outside', kind: 'unclaimed-write', target: outside },
+    ]);
+  });
+
   it('the claim answer carries the ticket\'s scope; a reported push outside it raises one finding and one event, an in-scope action none', async () => {
     expect((await syncCall('/v1/sync/board', payload(FIELDHOUSE_SHA, null, fieldhouseBoard(['F-1'], {})), await fieldhouseToken())).status).toBe(200);
     await cutover(1, 'fieldhouse');

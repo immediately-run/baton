@@ -1,6 +1,6 @@
 // Exercise S-BTN-12 completion confirmation through the shipped create-pr course (R-BTN-10).
 import { execFile, execFileSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -207,6 +207,30 @@ describe('shipped create-pr against a fake forge', () => {
     expect(forge!.calls).toContain(`/repos/${CODE_REPO}/issues/comments/${forge!.comments[0].id}`);
   });
 
+  it('S-BTN-370 the first review round makes two blind passes in parallel, then one merge pass answers', async () => {
+    const log = join(dir, 'passes.log');
+    vi.stubEnv('TEST_PASS_LOG', log);
+    await review('approve');
+    const starts = readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    expect(starts).toHaveLength(3);
+    expect(starts.slice(0, 2).map((x) => [x.pass, x.mode, x.outputs]).sort()).toEqual([['0', 'pass', null], ['1', 'pass', null]]);
+    expect(starts[2]).toEqual({ pass: '0', mode: 'merge', outputs: [[{ severity: 'nit', title: 'finding of pass 0' }], [{ severity: 'nit', title: 'finding of pass 1' }]] });
+    expect(forge!.comments).toHaveLength(1);
+  });
+
+  it('S-BTN-370 a pass that leaves no findings fails the run, and no merge runs', async () => {
+    const log = join(dir, 'passes.log');
+    vi.stubEnv('TEST_PASS_LOG', log);
+    vi.stubEnv('TEST_PASS_SILENT', '1');
+    vi.stubEnv('TEST_VERDICT', 'approve');
+    await sync();
+    const { outcome, log: lines } = await run('review');
+    expect(outcome, lines.join('\n')).toMatchObject({ end_reason: 'released:cannot-finish:contract-output' });
+    expect(lines.join('\n')).toContain('pass 1 of 2 left no findings list');
+    expect(readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l).mode)).not.toContain('merge');
+    expect(forge!.comments).toHaveLength(0);
+  });
+
   it('confirms the fix commit pushed by the agent even after switching to main', async () => {
     await review('changes');
     vi.stubEnv('TEST_FIX_SWITCH_BACK', '1');
@@ -323,14 +347,18 @@ describe('shipped create-pr against a fake forge', () => {
     await expect(stub('fix', 'reviewed', true)).rejects.toThrow('the fix leg pushed nothing');
     expect(gitText(remote, 'rev-parse', branch)).toBe(prepared);
 
+    const verdictUrl = `https://github.com/${CODE_REPO}/pull/1#issuecomment-1`;
     const place = (defaultHead: string, fixes: RecordedLeg[] = []) => stationsPr({
       tickets: [{ id: 'T-1', depends_on: [], blocked_by: [] } as unknown as SourceTicket],
       closed: new Set(), graph: CREATE_PR_COURSE, defaultHead,
       facts: [{ number: 1, state: 'open', head: branch, checks: [], pushedAt: 0,
-        reviews: [{ author: 'reviewer', state: 'APPROVED', submittedAt: openedAt + 2000 }],
+        reviews: [{ author: 'reviewer', state: 'APPROVED', submittedAt: openedAt + 2000, url: verdictUrl }],
         commits: commitsOf((args) => gitText(remote, ...args), ['--first-parent', branch, '--not', 'main']),
       }],
-      baton: { legs: [...fixes, { leg: 'run-tests', ticket: 'T-1', evidence: red.marker, claim_nonce: 'fixture-claim', reached: 'reviewed' }] },
+      baton: { legs: [...fixes,
+        { leg: 'review', ticket: 'T-1', evidence: verdictUrl, claim_nonce: 'fixture-claim', reached: 'reviewed' },
+        { leg: 'run-tests', ticket: 'T-1', evidence: red.marker, claim_nonce: 'fixture-claim', reached: 'reviewed' },
+      ] },
     }).stations['T-1'];
     const before = place(testedBase);
     expect(before).toMatchObject({ station: 'reviewed', next_leg: 'fix' });

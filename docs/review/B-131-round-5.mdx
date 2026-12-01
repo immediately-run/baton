@@ -16,3 +16,12 @@ requested changes on Fieldhouse `73371cbe` and rechecked the merged Baton work o
 R-FH-3, R-FH-11 and R-FH-90 still prescribe the limited user's credential in stage 1 and a
 host-only forge gate in stage 2 (FLDH-60 and FLDH-61). This fix does not satisfy B-131's
 first-host cutover or standing-credential retirement criteria. No live change or test was made.
+
+## Independent review (2026-12-01)
+
+Of `07a8819c`, before landing the partial step at the owner's word ("partial step sounds good").
+Fixed: a reattached pinned session counts as having asked for a forge proof, so it ends at the
+advance (S-BTN-229's reattach test); a lease lost in a wait stops the session before the claim's
+end is sent. Kept: a pinned session now lives through a short wait, so its host place or sandbox is
+held for up to the wait, and a crash in that wait leaves the sandbox with no handle in the state
+file, for the executor to find as an orphan. The scope test's title no longer uses S-BTN-310, another scenario's id.

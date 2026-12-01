@@ -114,7 +114,7 @@ async function checkScope(armed: boolean) {
 it('B-131: only the holder can prove a run; only the broker can read its live, owner-listed scope', () => checkScope(false));
 it('B-131: the timeout tick does not restore broker scope or runner proof', () => checkScope(true));
 
-it('S-BTN-310: broker scope honors API-key repository policy and claim and credential deadlines', async () => {
+it('B-131: broker scope honors API-key repository policy and claim and credential deadlines', async () => {
   const start = Date.now() + 3_600_000;
   await setClock(start);
   const [admin, owner, broker] = await Promise.all(['admin', 'owner', 'broker'].map((name) => makeKey('ssh-ed25519', name)));

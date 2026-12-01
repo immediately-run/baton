@@ -1062,7 +1062,7 @@ async function readRestFacts(repo, read, ctx, adapter, api, pageSizeKey, canPush
         }
         fact.commits = commits;
       }
-      const add = async (c, user, state2) => {
+      const add = async (c, user, state2, comment) => {
         const author = shape.author(user ?? {});
         const submittedAt = time(shape.reviewDate(c));
         if (typeof author !== "string" || !author || author.length > 128 || !Number.isFinite(submittedAt)) return;
@@ -1071,16 +1071,19 @@ async function readRestFacts(repo, read, ctx, adapter, api, pageSizeKey, canPush
         if (updatedAt != null && updatedAt !== (field(c, "created_at") ?? field(c, "submitted_at")) && (!immutableId(userId) || field(c, "updated_by", "id") !== userId)) return;
         if (!pushers.has(String(userId)) && !await canPush(userId, author)) return;
         const body = field(c, "body");
-        fact.reviews.push({ author, state: state2, submittedAt, body: typeof body === "string" ? body.slice(0, 16384) : "" });
+        const id = field(c, "id");
+        const url = field(c, "html_url");
+        const ref = typeof url === "string" && url.startsWith(`${fact.url}#`) ? url : comment && immutableId(id) ? `${fact.url}#${shape.reviews ? "issuecomment-" : "note_"}${id}` : void 0;
+        fact.reviews.push({ author, state: state2, submittedAt, ...ref ? { url: ref } : {}, body: typeof body === "string" ? body.slice(0, 16384) : "" });
       };
       const comments = adapter.comments(path, number2);
-      for (const c of await (shape.unpagedComments ? api.unpaged(comments) : list(comments))) await add(c, shape.user(c), "COMMENTED");
+      for (const c of await (shape.unpagedComments ? api.unpaged(comments) : list(comments))) await add(c, shape.user(c), "COMMENTED", true);
       if (shape.reviews) {
         for (const c of await list(shape.reviews(path, number2))) {
           if (field(c, "dismissed") || field(c, "stale")) continue;
           const verdict = field(c, "state");
           if (verdict === "APPROVED" || verdict === "REQUEST_CHANGES" || verdict === "COMMENT") {
-            await add(c, shape.user(c), verdict === "REQUEST_CHANGES" ? "CHANGES_REQUESTED" : verdict === "COMMENT" ? "COMMENTED" : "APPROVED");
+            await add(c, shape.user(c), verdict === "REQUEST_CHANGES" ? "CHANGES_REQUESTED" : verdict === "COMMENT" ? "COMMENTED" : "APPROVED", false);
           }
         }
       }
@@ -2535,6 +2538,12 @@ async function runAgent(ctx, { course, leg, names, spec, readsOnly: readsOnly2, 
   const heading = `baton: ${course}/${leg} ticket ${ctx.ticket.id}: `;
   const sha2 = ctx.snapshot?.sha;
   if (typeof sha2 !== "string" || sha2 === "") throw new LegError("error.spec", "the leg has no snapshot to read .baton/baton.json at");
+  if (course === "create-pr" && leg === "adjudicate") {
+    const round = (id) => Number(/^review-rounds-(\d+)$/.exec(id)?.[1] ?? 0);
+    const latest = ctx.decision_answers?.filter((a) => round(a.decision) > 0).sort((a, b) => round(b.decision) - round(a.decision))[0];
+    if (latest?.answer !== "merge") throw new LegError("error.blocked", "the owner has not answered merge");
+    return { reached: "adjudicated", next: "run-tests", suspend: true };
+  }
   if (ctx.reads_only && (!readsOnly2 || !ctx.review_store)) throw new LegError("error.spec", "reads_only requires a compatible runner and non-writing stub (R-BTN-183)");
   const canInteract = course === "create-pr" && (leg === "implement" || leg === "fix") && ctx.can_interact === true;
   const settingsSha = typeof ctx.signed_control?.agent_command === "string" && ctx.signed_control.agent_command !== "" ? ctx.signed_control.agent_command : sha2;
@@ -2655,7 +2664,7 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
     const storePaths = typeof activity?.command === "string" && activity.command.trim() === settingsCommand.trim() && Array.isArray(activity.paths) && activity.paths.every((path) => typeof path === "string") ? activity.paths : builtinAgentActivityPaths(command, cwd);
     const lastOutput = (so, se) => (so + "\n" + se).split("\n").map((l) => l.trimEnd()).filter((l) => l.trim() !== "").slice(-20).join("\n  ");
     const answerRule = ask && `print ${ask.values.join(" or ")} as your last line${names ? ", then the URL of the PR to write it on when it is not the checkout branch's" : ""}`;
-    const received = await new Promise((resolve, reject) => {
+    const runOnce = (extra) => new Promise((resolve, reject) => {
       const echo = process.env.BATON_VERBOSE === "1";
       const child = spawn(argv2[0], argv2.slice(1), {
         cwd,
@@ -2668,7 +2677,8 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
           BATON_INSTRUCTIONS: instructions,
           BATON_TICKET_FILE: workspace?.ticket ?? ctx.ticket.file ?? ctx.ticket.path ?? "",
           BATON_DIBBER: dibberCommand,
-          ...answerRule ? { BATON_ANSWER: answerRule, ...ask?.name === "verdict" ? { BATON_VERDICT: answerRule } : {} } : {}
+          ...answerRule ? { BATON_ANSWER: answerRule, ...ask?.name === "verdict" ? { BATON_VERDICT: answerRule } : {} } : {},
+          ...extra
         }
       });
       let so = "", se = "";
@@ -2772,6 +2782,31 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
         reject(code === 126 || code === 127 ? new LegError("error.spec", message) : new Error(message));
       });
     });
+    const passCount = Number.isInteger(ctx.passes) && ctx.passes > 1 ? Math.min(ctx.passes, 4) : 1;
+    const runPasses = async () => {
+      const outDir = mkdtempSync3(join8(tmpdir3(), "baton-passes-"));
+      try {
+        const files = Array.from({ length: passCount }, (_, n) => join8(outDir, `pass-${n}.json`));
+        if (process.env.BATON_VERBOSE) process.stderr.write(heading + `${passCount} blind passes in parallel, then a merge (B-433)
+`);
+        await Promise.all(files.map((file, n) => runOnce({ BATON_PASS: String(n), BATON_REVIEW_MODE: "pass", BATON_PASS_OUTPUT: file }).catch((e) => {
+          throw new Error(`pass ${n} of ${passCount}: ${e.message}`);
+        })));
+        for (const [n, file] of files.entries()) {
+          let ok = false;
+          try {
+            ok = Array.isArray(JSON.parse(readFileSync6(file, "utf8")));
+          } catch {
+            ok = false;
+          }
+          if (!ok) throw new LegError("error.contract-output", `pass ${n} of ${passCount} left no findings list at BATON_PASS_OUTPUT (B-433)`);
+        }
+        return await runOnce({ BATON_PASS: "0", BATON_REVIEW_MODE: "merge", BATON_PASS_OUTPUTS: files.join(":") });
+      } finally {
+        rmSync4(outDir, { recursive: true, force: true });
+      }
+    };
+    const received = passCount > 1 ? await runPasses() : await runOnce({});
     const { text: out, stderr, conclusion } = received;
     const said = lastOutput(out, stderr);
     const failed = (e) => {

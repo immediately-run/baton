@@ -94,6 +94,10 @@
           "inference:review"
         ]
       },
+      "passes": {
+        "count": 2,
+        "on": "first-run"
+      },
       "label": "Review round"
     },
     "fix": {
@@ -118,11 +122,12 @@
     },
     "adjudicate": {
       "from": [
-        "reviewed"
+        "reviewed",
+        "fixed"
       ],
       "to": "adjudicated",
       "autonomous": true,
-      "label": "The owner answers the third round"
+      "label": "The owner answers the last round"
     },
     "merge": {
       "from": [

@@ -221,7 +221,7 @@ numbers.
     `confirmed` a notice; `held`, `busy` or `busy:again` a warning that nothing was posted;
     anything else, or no line, an error.
 
-- **R-BTN-203 (work done outside Baton).** `status: specified B-311` Baton works in an open world: where only part of an
+- **R-BTN-203 (work done outside Baton).** `status: partly B-394` Baton works in an open world: where only part of an
   organization uses it, any of a ticket's legs may be done by people and sessions that never
   claim it, and Baton cannot prevent it — it gates only its own state (R-BTN-35). Its job is to
   detect such moves and place the ticket accordingly; a deployment that needs a course followed

@@ -408,7 +408,8 @@ function git(root, args, options = {}) {
 }
 var gitText = (root, ...args) => git(root, args).trim();
 function gitBuffer(root, args, options = {}) {
-  return gitSync(root, args, options, { stdio: ["ignore", "pipe", "pipe"] });
+  const { input } = options;
+  return gitSync(root, args, options, { stdio: [input == null ? "ignore" : "pipe", "pipe", "pipe"], input });
 }
 
 // src/defaults/read-only-workspace.ts
@@ -780,6 +781,12 @@ function gitPointer(uri) {
   return { repository: m[1], commit: m[2], path: m[3], blob: m[4] };
 }
 
+// src/core/text.ts
+var FREE_TEXT_MAX = 500;
+function isFreeText(v, max = FREE_TEXT_MAX) {
+  return typeof v === "string" && v.length > 0 && v.length <= max && !/[\u0000-\u001f\u007f-\u009f<>{}]/.test(v);
+}
+
 // src/shared/schema.mjs
 var SCHEMA_ID = /^(std|[a-z][a-z0-9-]{0,39}):([A-Za-z][A-Za-z0-9._-]{0,63})@(0|[1-9][0-9]{0,5})$/;
 var SCHEMA_MAX_BYTES = 32 * 1024;
@@ -849,6 +856,16 @@ var bad = (field2, why) => {
   throw new BatonError("invalid-params", `${field2}: ${why}`);
 };
 var isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+function npmRelease(text) {
+  return /^((?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*)@((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?(?:\+[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?)$/.exec(text);
+}
+function checkOutsideNeed(v) {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return false;
+  const n = v;
+  if (!isFreeText(n.text, 128) || !n.text.trim()) return false;
+  if (n.kind === "person") return Object.keys(n).every((k) => k === "kind" || k === "text");
+  return n.kind === "release" && typeof n.met === "boolean" && npmRelease(n.text) !== null && Object.keys(n).every((k) => k === "kind" || k === "text" || k === "met");
+}
 var optional = (v, check) => v === void 0 || v === null ? void 0 : check(v);
 var matches = (re, field2) => (v) => typeof v === "string" && re.test(v) ? v : bad(field2, `must match ${re}`);
 var REPORT_HORIZON_MS = 6 * 36e5;
@@ -1414,26 +1431,69 @@ function parseFrontmatter(text) {
     const line = lines[i];
     const kv = /^([A-Za-z][A-Za-z0-9_-]*):\s*(.*)$/.exec(line);
     if (!kv) continue;
-    const [, key, rest2] = kv;
+    const [, key, raw] = kv;
+    const rest2 = key === "needs" ? stripNeedComment(raw, raw.startsWith("[")) : raw;
     if (rest2.trim() === "") {
       const items = [];
-      while (i + 1 < lines.length && /^\s+-\s+/.test(lines[i + 1])) {
+      while (i + 1 < lines.length) {
+        const next = lines[i + 1];
+        const item = /^\s*-\s+(.*)$/.exec(next);
+        if (item) items.push(unquote(key === "needs" ? stripNeedComment(item[1]) : item[1]));
+        else if (!/^\s*(?:#.*)?$/.test(next)) break;
         i++;
-        items.push(unquote(lines[i].replace(/^\s+-\s+/, "")));
       }
       out[key] = items;
     } else if (/^\[.*\]$/.test(rest2.trim())) {
-      out[key] = rest2.trim().slice(1, -1).split(",").map(unquote).filter(Boolean);
+      out[key] = inlineList(rest2.trim().slice(1, -1));
     } else {
       out[key] = unquote(rest2);
     }
   }
   return out;
 }
+function stripNeedComment(text, inline = false) {
+  let quote = "";
+  let atEntryStart = true;
+  for (let i = inline ? 1 : 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quote) {
+      if (quote === '"' && ch === "\\") i++;
+      else if (quote === "'" && ch === "'" && text[i + 1] === "'") i++;
+      else if (ch === quote) quote = "";
+    } else if (ch === "#" && (i === 0 || /\s/.test(text[i - 1]))) {
+      return text.slice(0, i);
+    } else if (inline && ch === ",") {
+      atEntryStart = true;
+    } else if (!/\s/.test(ch)) {
+      if (atEntryStart && (ch === '"' || ch === "'")) quote = ch;
+      atEntryStart = false;
+    }
+  }
+  return text;
+}
 var unquote = (v) => {
   const t = v.trim();
   return /^(["']).*\1$/.test(t) && t.length >= 2 ? t.slice(1, -1) : t;
 };
+function inlineList(text) {
+  const items = [];
+  let start = 0;
+  let quote = "";
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === "\\" && quote === '"') i++;
+      else if (ch === quote) quote = "";
+    } else if (ch === ",") {
+      items.push(unquote(text.slice(start, i)));
+      start = i + 1;
+    } else if ((ch === '"' || ch === "'") && !text.slice(start, i).trim()) {
+      quote = ch;
+    }
+  }
+  items.push(unquote(text.slice(start)));
+  return items.filter(Boolean);
+}
 var str = (v) => typeof v === "string" && v !== "" ? v : null;
 var strList = (v) => (Array.isArray(v) ? v : v == null || v === "" ? [] : [v]).map(str).filter((x) => x != null);
 function resolveTicketRepo(name, aliases) {
@@ -2213,6 +2273,10 @@ async function prClose(ctx, result, run2 = exec) {
     if (typeof result.delivered !== "string" || !/^[0-9a-f]{40}$/.test(result.delivered)) throw new LegError("error.contract-output", `the implement leg reached delivered naming no verified commit, got ${JSON.stringify(result.delivered)}`);
     return result.delivered;
   }
+  if (ctx.leg === "fix" && result.reached === "fixed" && result.fixHead !== void 0) {
+    if (typeof result.fixHead !== "string" || !/^[0-9a-f]{40}$/.test(result.fixHead)) throw new LegError("error.contract-output", "the fix leg returned no valid remote PR head");
+    return result.fixHead;
+  }
   if (!MARKER_LEGS.has(ctx.leg)) return run2("git", ["rev-parse", "HEAD"], ctx.checkout);
   return closeTicket({ ...ctx, heading: false }, result, run2);
 }
@@ -2341,6 +2405,22 @@ function ticketTextOf({ ticket, checkout }) {
     throw new LegError("error.spec", `the leg cannot read its ticket file: ${e.message}`);
   }
 }
+function verifyNeedDeclaration(ctx, previous, entry, run2) {
+  const { path } = ctx.ticket;
+  const colon = entry.indexOf(":");
+  const kind = entry.slice(0, colon);
+  if (ctx.claim?.station !== "filed" || !path || previous == null || colon < 0 || !checkOutsideNeed({ kind, text: entry.slice(colon + 1), ...kind === "release" ? { met: false } : {} })) {
+    throw new LegError("error.contract-output", "need-declared requires a filed Markdown ticket and a valid needs entry");
+  }
+  const branch = ticketsBranch(ctx.checkout, defaultBranch(ctx));
+  const ref = `refs/remotes/origin/${branch}`;
+  run2("git", ["fetch", "-q", "origin", `+refs/heads/${branch}:${ref}`], ctx.checkout);
+  const before = parseFrontmatter(previous)?.needs;
+  const current = parseFrontmatter(run2("git", ["show", `${ref}:${path}`], ctx.checkout));
+  if (current?.id !== bareTicketId(ctx.ticket) || !Array.isArray(current.needs) || !current.needs.includes(entry) || Array.isArray(before) && before.includes(entry)) {
+    throw new LegError("error.contract-output", "need-declared requires a new declaration on the default branch");
+  }
+}
 function courseEntry(settings, course) {
   return (Array.isArray(settings.courses) ? settings.courses : []).find((c) => c && c.id === course) ?? {};
 }
@@ -2442,6 +2522,7 @@ function makeLeg({ course, leg, reads, spec, overridePath, shipped }) {
     },
     close(ctx, result) {
       if (spec.reconcile || course === "create-pr" && leg === "fix" && result.reached === "merged") return null;
+      if (course === "create-pr" && leg === "implement" && result?.reached === "filed") return null;
       return closeLeg({ ...ctx, default_branch: defaultBranch(ctx) }, result);
     },
     async handoff() {
@@ -2476,7 +2557,7 @@ async function runAgent(ctx, { course, leg, names, spec, readsOnly: readsOnly2, 
   const redEdge = ctx.claim?.station === "pr-open" || ctx.claim?.station === "fixed";
   const homeRepos = new Set([ctx.forge_home?.path, homeSlug(ctx.checkout), ctx.ticket.home ? settings.repos?.[ctx.ticket.home] ?? null : null].filter((r) => typeof r === "string" && r !== "").map((r) => r.toLowerCase()));
   const otherRepos = repositories.filter((r) => !homeRepos.has(r.toLowerCase()));
-  let mustPushAfterPrep;
+  let preparedFix;
   const signedCourse = ctx.signed_control?.course;
   const courseSha = typeof signedCourse === "string" && signedCourse !== "" ? signedCourse : sha2;
   let reviewLimit;
@@ -2506,9 +2587,11 @@ The stub left an in-progress merge on ${branch}: resolve its conflicts first, re
       const preparation = unchangedPreparations(commits, markers).get(head);
       const failedTree = preparation?.tree ?? red["Baton-Tested-Tree"];
       const changedCandidate = merged !== head && (failedGate || preparation) && (failedTree && failedTree !== "conflict" ? gitAt(ctx.checkout, ["rev-parse", `${merged}^{tree}`]).trim() !== failedTree : !!red["Baton-Tested-Base"] && red["Baton-Tested-Base"] !== base && failedTree === "conflict");
-      if (pushes && (failedGate || preparation || redEdge && otherRepos.length === 0) && !changedCandidate) {
-        mustPushAfterPrep = { branch, oid: merged };
-      }
+      preparedFix = {
+        branch,
+        oid: merged,
+        mustPush: !!pushes && !!(failedGate || preparation || redEdge && otherRepos.length === 0) && !changedCandidate
+      };
     }
   }
   const waived = ctx.decision_answers?.some((a) => a.decision === UNREACHABLE && a.answer === "skip");
@@ -2572,7 +2655,7 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
     const storePaths = typeof activity?.command === "string" && activity.command.trim() === settingsCommand.trim() && Array.isArray(activity.paths) && activity.paths.every((path) => typeof path === "string") ? activity.paths : builtinAgentActivityPaths(command, cwd);
     const lastOutput = (so, se) => (so + "\n" + se).split("\n").map((l) => l.trimEnd()).filter((l) => l.trim() !== "").slice(-20).join("\n  ");
     const answerRule = ask && `print ${ask.values.join(" or ")} as your last line${names ? ", then the URL of the PR to write it on when it is not the checkout branch's" : ""}`;
-    const received = await new Promise((resolve, reject) => {
+    const runOnce = (extra) => new Promise((resolve, reject) => {
       const echo = process.env.BATON_VERBOSE === "1";
       const child = spawn(argv2[0], argv2.slice(1), {
         cwd,
@@ -2585,7 +2668,8 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
           BATON_INSTRUCTIONS: instructions,
           BATON_TICKET_FILE: workspace?.ticket ?? ctx.ticket.file ?? ctx.ticket.path ?? "",
           BATON_DIBBER: dibberCommand,
-          ...answerRule ? { BATON_ANSWER: answerRule, ...ask?.name === "verdict" ? { BATON_VERDICT: answerRule } : {} } : {}
+          ...answerRule ? { BATON_ANSWER: answerRule, ...ask?.name === "verdict" ? { BATON_VERDICT: answerRule } : {} } : {},
+          ...extra
         }
       });
       let so = "", se = "";
@@ -2689,6 +2773,31 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
         reject(code === 126 || code === 127 ? new LegError("error.spec", message) : new Error(message));
       });
     });
+    const passCount = Number.isInteger(ctx.passes) && ctx.passes > 1 ? Math.min(ctx.passes, 4) : 1;
+    const runPasses = async () => {
+      const outDir = mkdtempSync3(join8(tmpdir3(), "baton-passes-"));
+      try {
+        const files = Array.from({ length: passCount }, (_, n) => join8(outDir, `pass-${n}.json`));
+        if (process.env.BATON_VERBOSE) process.stderr.write(heading + `${passCount} blind passes in parallel, then a merge (B-433)
+`);
+        await Promise.all(files.map((file, n) => runOnce({ BATON_PASS: String(n), BATON_REVIEW_MODE: "pass", BATON_PASS_OUTPUT: file }).catch((e) => {
+          throw new Error(`pass ${n} of ${passCount}: ${e.message}`);
+        })));
+        for (const [n, file] of files.entries()) {
+          let ok = false;
+          try {
+            ok = Array.isArray(JSON.parse(readFileSync6(file, "utf8")));
+          } catch {
+            ok = false;
+          }
+          if (!ok) throw new LegError("error.contract-output", `pass ${n} of ${passCount} left no findings list at BATON_PASS_OUTPUT (B-433)`);
+        }
+        return await runOnce({ BATON_PASS: "0", BATON_REVIEW_MODE: "merge", BATON_PASS_OUTPUTS: files.join(":") });
+      } finally {
+        rmSync4(outDir, { recursive: true, force: true });
+      }
+    };
+    const received = passCount > 1 ? await runPasses() : await runOnce({});
     const { text: out, stderr, conclusion } = received;
     const said = lastOutput(out, stderr);
     const failed = (e) => {
@@ -2715,12 +2824,14 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
         throw failed(e);
       }
     }
-    if (mustPushAfterPrep) {
-      const { branch, oid } = mustPushAfterPrep;
-      const remote = gitAt(ctx.checkout, ["ls-remote", "--heads", "origin", `refs/heads/${branch}`]).trim().split("	")[0];
-      if (!remote || remote === oid) throw failed(new LegError("error.blocked", `the ${leg} leg pushed nothing: ${branch} at ${oid.slice(0, 10)} has no fix beyond preparation \u2014 no position (B-231)`));
-    }
     try {
+      let fixHead;
+      if (preparedFix) {
+        const { branch, oid, mustPush } = preparedFix;
+        fixHead = gitAt(ctx.checkout, ["ls-remote", "--heads", "origin", `refs/heads/${branch}`]).trim().split("	")[0];
+        if (mustPush && (!fixHead || fixHead === oid)) throw new LegError("error.blocked", `the ${leg} leg pushed nothing: ${branch} at ${oid.slice(0, 10)} has no fix beyond preparation \u2014 no position (B-231)`);
+        if (!fixHead) throw new LegError("error.blocked", `the fix leg cannot record evidence: ${branch} no longer exists on origin`);
+      }
       let answer;
       try {
         answer = ask ? requireAnswer(out, ask, leg) : null;
@@ -2735,6 +2846,11 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
         if (process.env.BATON_VERBOSE) process.stderr.write(`${heading}the forge verified ${merged.join(", ")} merged, none open, on a branch matching ${patterns.join(" or ")}
 `);
       } else if (verify === "pr") {
+        const need = /^need-declared (.+)$/.exec(lastLine(out));
+        if (canInteract && leg === "implement" && !conclusion && need) {
+          verifyNeedDeclaration(ctx, ticketText, need[1], legRun);
+          return { suspend: true, reached: "filed", next: "implement", detail: "Outside need declared on the default branch." };
+        }
         const claimed = delivered && !names ? findDelivered(out) : null;
         if (claimed) {
           const shas = verifyDelivered({ checkout: ctx.checkout, shas: claimed.shas, branch: ticketsBranch(ctx.checkout, defaultBranch(ctx)) }, legRun);
@@ -2746,7 +2862,7 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
         if (process.env.BATON_VERBOSE) process.stderr.write(`${heading}the forge verified an open PR on a branch matching ${patterns.join(" or ")}
 `);
       }
-      return { ...positionOf(spec, answer?.answer, ctx.run ?? 1, reviewLimit), ...on ? { pr: on } : {}, ...concluded };
+      return { ...positionOf(spec, answer?.answer, ctx.run ?? 1, reviewLimit), ...on ? { pr: on } : {}, ...fixHead ? { fixHead } : {}, ...concluded };
     } catch (e) {
       throw failed(e);
     }
@@ -2904,7 +3020,7 @@ ${tail}`);
 }
 
 // baton-default-entry.ts
-var { run, close, handoff, readsOnly, standard } = makeLeg({ "course": "create-pr", "leg": "merge", "reads": "prs", "spec": { "position": { "reached": "merged", "next": null }, "verify": "merged" }, "overridePath": ".baton/courses/create-pr/legs/merge.run.mjs", "shipped": { "instructions": "# create-pr \xB7 merge \u2014 land the PR and close the ticket\n\nYou are running the `merge` leg of the `create-pr` course. The ticket's PR was approved, or\nadjudicated with nothing reproduced. The ticket's file is `$BATON_TICKET_FILE`. When you finish,\nthe PR's change is on the default branch and the ticket is closed.\n\n> **How the stub runs you** \u2014 Baton's contract for the `agent_command` author: your command\n> line splits into words as `sh` would (quotes honoured, no substitutions) and executes\n> **without a shell**, with the ticket id, the leg and the checkout appended as arguments.\n> Stdin is never an open pipe: nothing to read, and a read ends at once. Stdout and stderr are\n> captured pipes, and the course reads stdout's last line. Your process's exit **is** your\n> completion: a harness that is a client of a background service must keep its session in\n> process (`opencode run --standalone`, or the equivalent) \u2014 a client that can exit before its\n> work ends leaves truncated output and an orphaned session posting to a claim that no longer\n> exists (B-84). Your completion is your exit **or your silence** (B-108): the stub stops waiting at the earliest of your exit, fifteen minutes of quiet on every activity signal it can see \u2014 your stdout, the wrapper\u2019s log, the harness\u2019s own store \u2014 and five hours of the leg, its ceiling; the stdout you left is judged as any exit\u2019s is. A repository's `agent_wrapper` in `.baton/baton.json`, or the host's\n> `BATON_AGENT_WRAPPER`, which wins, puts a command in front of yours, split the same way, so\n> your command's words, the arguments and 0/1/2 are the wrapper's to pass on (B-95). Never end\n> with work in flight: the process is the session, and nothing resumes it \u2014 wait, in the\n> foreground, on every job you started before printing your final line.\n\n## Before merging\n\n- **Never merge red.** Every required check on the PR's current head has concluded and passed. A\n  check still running is not a pass; wait for it, or stop and say so.\n- No blocking finding is open on the PR.\n- The PR is mergeable. A conflict is resolved by merging the default branch into the PR's branch,\n  never by rewriting its history. Regenerate lock files and generated files with the repository's\n  own tooling. Run the checks again after resolving.\n\n## Merge\n\n- Merge the way the repository merges (its settings or its contributing guide); a merge commit\n  when it says nothing.\n- **Check the change was delivered:** the merge commit is an ancestor of the default branch\n  (`git merge-base --is-ancestor <merge commit> origin/<default branch>`). A PR merged into\n  another feature branch reports merged and is nowhere near the default branch.\n- Stacked PRs: retarget each to the default branch and merge from the bottom up.\n- A ticket with PRs in several repositories (its `repos:`) merges every one, each delivered to\n  its own default branch; the ticket is merged only when all are.\n\n## Close the ticket\n\nSet the ticket file's `status:` to `done` and commit that to the default branch, unless the\nrepository closes tickets another way. If an exit criterion turned out to need something this\nticket cannot do, such as a live check or a step only a person can take, file it as its own\nticket rather than leaving this one open.\n\n## When you do not merge\n\nIf a required check is red, the PR conflicts, a blocking finding is open, or the forge refuses\nmerge, do not merge. Exit 0 with the PR and the concrete reason on your last line. The stub\nindependently reads the forge: a PR still open ends the attempt without an automatic retry.\nIf a forge request failed (for example, a timeout or service outage) and you cannot tell whether\nmerge was refused or completed, report that request failure and exit nonzero.\n\n## Do not\n\n- Merge with a reproduced blocking finding the owner has not decided.\n", "reviewMaxRuns": 3, "testScript": "test" } });
+var { run, close, handoff, readsOnly, standard } = makeLeg({ "course": "create-pr", "leg": "merge", "reads": "prs", "spec": { "position": { "reached": "merged", "next": null }, "verify": "merged" }, "overridePath": ".baton/courses/create-pr/legs/merge.run.mjs", "shipped": { "instructions": "# create-pr \xB7 merge \u2014 land the PR and close the ticket\n\nYou are running the `merge` leg of the `create-pr` course. The ticket's PR was approved, or\nadjudicated with nothing reproduced. The ticket's file is `$BATON_TICKET_FILE`. When you finish,\nthe PR's change is on the default branch and the ticket is closed.\n\n> **How the stub runs you** \u2014 Baton's contract for the `agent_command` author: your command\n> line splits into words as `sh` would (quotes honoured, no substitutions) and executes\n> **without a shell**, with the ticket id, the leg and the checkout appended as arguments.\n> Stdin is never an open pipe: nothing to read, and a read ends at once. Stdout and stderr are\n> captured pipes, and the course reads stdout's last line. Your process's exit **is** your\n> completion: a harness that is a client of a background service must keep its session in\n> process (`opencode run --standalone`, or the equivalent) \u2014 a client that can exit before its\n> work ends leaves truncated output and an orphaned session posting to a claim that no longer\n> exists (B-84). Your completion is your exit **or your silence** (B-108): the stub stops waiting at the earliest of your exit, fifteen minutes of quiet on every activity signal it can see \u2014 your stdout, the wrapper\u2019s log, the harness\u2019s own store \u2014 and five hours of the leg, its ceiling; the stdout you left is judged as any exit\u2019s is. A repository's `agent_wrapper` in `.baton/baton.json`, or the host's\n> `BATON_AGENT_WRAPPER`, which wins, puts a command in front of yours, split the same way, so\n> your command's words, the arguments and 0/1/2 are the wrapper's to pass on (B-95). Never end\n> with work in flight: the process is the session, and nothing resumes it \u2014 wait, in the\n> foreground, on every job you started before printing your final line.\n\n## Before merging\n\n- **Never merge red.** Every required check on the PR's current head has concluded and passed. A\n  check still running is not a pass; wait for it, or stop and say so.\n- No blocking finding is open on the PR.\n- The PR is mergeable. A conflict is resolved by merging the default branch into the PR's branch,\n  never by rewriting its history. Regenerate lock files and generated files with the repository's\n  own tooling. Run the checks again after resolving.\n\n## Merge\n\n- Merge the way the repository merges (its settings or its contributing guide); a merge commit\n  when it says nothing.\n- **Check the change was delivered:** the merge commit is an ancestor of the default branch\n  (`git merge-base --is-ancestor <merge commit> origin/<default branch>`). A PR merged into\n  another feature branch reports merged and is nowhere near the default branch.\n- Stacked PRs: retarget each to the default branch and merge from the bottom up.\n- A ticket with PRs in several repositories (its `repos:`) merges every one, each delivered to\n  its own default branch; the ticket is merged only when all are.\n\n## Close the ticket\n\nSet the ticket file's `status:` to `done` and commit that to the default branch, unless the\nrepository closes tickets another way. If an exit criterion turned out to need something this\nticket cannot do, such as a live check or a step only a person can take, file it as its own\nticket rather than leaving this one open.\n\n**Open should-fix findings become one follow-up ticket.** A PR may merge with should-fix findings\nstill open: only blocking ones stop it. Before you close the ticket, list every should-fix finding\non the ticket's PRs that no reply closed and no commit fixed, and file them as **one** new ticket\nwith `$BATON_DIBBER new` (the order from `baton tickets filing-order`, as the fix leg files\nfollow-ups), its body naming this ticket, each finding's link and its one-line mechanism, and\n`depends_on` empty. Nits are not filed. With no open should-fix finding, file nothing. Name the\nnew ticket's id in your last output before the answer line.\n\n## When you do not merge\n\nIf a required check is red, the PR conflicts, a blocking finding is open, or the forge refuses\nmerge, do not merge. Exit 0 with the PR and the concrete reason on your last line. The stub\nindependently reads the forge: a PR still open ends the attempt without an automatic retry.\nIf a forge request failed (for example, a timeout or service outage) and you cannot tell whether\nmerge was refused or completed, report that request failure and exit nonzero.\n\n## Do not\n\n- Merge with a reproduced blocking finding the owner has not decided.\n", "reviewMaxRuns": 3, "testScript": "test" } });
 export {
   close,
   handoff,

@@ -12,12 +12,13 @@ import { BatonRefusal, batonUnreachable } from './api';
 import { outsideScope, pushesBetween, readRefState, type RefState } from './audit';
 import { CourseSourceUnavailable } from '../defaults/cli';
 import { sourceContext, advanceHome, claimScratch, courseOf, dropCourse, ensureSha, extractTicketSource, isInferenceNeed, loadCourse, prepareClone, readHead, type CourseLoad } from './home';
-import { LEG_PROCESS, type ExecOptions, type Executor, type Handle, type Running, type SessionKind } from './executor';
+import { LEG_PROCESS, type Brief, type ExecOptions, type Executor, type Handle, type Running, type SessionKind } from './executor';
 import { HOST_PLACEMENT_END, isPlacementFailure } from './placement';
 import { LegChannel, channelPath, type ChannelAnswer, type ChannelRequest } from './channel';
 import { MIN_SECRET_BYTES, createLegMasker, failureDetail, maskLegOutput, maskStderrLine, namesASecret, secretValues } from './mask';
 import { checkEnd, type Output } from '../core/validate';
 import { checkedOutputs, checkMoveOutputs, decide, refusalKind, runNumber, shortWaitSpent, waitState } from './protocol';
+import { passesOf } from '../core/graph';
 import { leaseLostFrom, type PersistedClaim, type StateFile } from './state';
 import { bareTicketId } from '../defaults/ticket-state';
 import { digestOfRead, MARKDOWN_SOURCE } from '../defaults/ticket-versions';
@@ -139,6 +140,7 @@ interface LegExecution {
 type ClaimOptions = Pick<RunnerOptions, 'api' | 'home' | 'repository' | 'courses' | 'fetch' |
   'stateFile' | 'bounds' | 'queue' | 'agentCommand' | 'agentActivity' | 'maskEnv' | 'signalGraceMs' | 'auditRefs'> & {
   beatEvery: number;
+  homeScope: readonly string[];
   verbose: boolean;
   now: () => number;
   log: (line: string) => void;
@@ -233,6 +235,8 @@ export class ClaimRun {
   preworked: WorkedLeg | null = null;
   /** R-BTN-202: the provenance the call that finishes the preworked leg carries, once. */
   localOrder: { by: string; ran_at: string } | null = null;
+  private claimBrief: Pick<Brief, 'course' | 'scope' | 'check'> | null = null;
+
   constructor(
     readonly checkout: string,
     private readonly o: ClaimOptions,
@@ -350,17 +354,26 @@ export class ClaimRun {
   }
 
   /** Start a session of `kind` on the executor the host chose. */
-  private async startSession(kind: SessionKind, o: { session_id: string; run_id?: string; ticket?: string; leg?: string; snapshot_sha?: string; paths: string[]; env: Record<string, string>; channel?: string | null; autonomous?: boolean; needs?: string[]; reads_only?: boolean }): Promise<Handle> {
+  private async startSession(kind: SessionKind, o: Pick<Brief, 'session_id' | 'run_id' | 'ticket' | 'leg' | 'snapshot_sha' | 'paths' | 'env' | 'autonomous' | 'needs' | 'passes' | 'reads_only'> & { channel?: string | null }): Promise<Handle> {
     const run = kind === 'leg' ? o.run_id : undefined;
+    const { channel, ...session } = o;
+    const claim = this.claimBrief;
+    const leg = claim && o.leg != null ? this.inflight?.course.graph.legs.get(o.leg) : undefined;
+    const scope = claim ? claim.scope : this.o.homeScope;
     const proof = { requested: false };
     try {
       const handle = await this.executor.start({
-        brief: { kind, ...o, checkout: this.checkout, wrapper: LEG_PROCESS, ...(o.autonomous ? { autonomous: true } : {}) },
+        brief: {
+          kind, ...session, checkout: this.checkout, wrapper: LEG_PROCESS,
+          ...(scope === undefined ? {} : { scope: [...scope] }),
+          ...(claim ? { course: claim.course } : {}),
+          ...(claim && leg ? { trusted: leg.trusted, reads_only: leg.readsOnly, ...(claim.check === undefined ? {} : { check: claim.check }) } : {}),
+        },
         ...(run && this.executor.source === 'pinned' ? { forgeProof: () => {
           proof.requested = true;
           return this.o.api.forgeProof(run);
         } } : {}),
-        executor: null, inputs: [], channel: o.channel ?? null,
+        executor: null, inputs: [], channel: channel ?? null,
       });
       if (run && this.executor.source === 'pinned') this.forgeProofs.set(handle, proof);
       if (kind === 'leg' && !this.placedLeg) {
@@ -380,7 +393,7 @@ export class ClaimRun {
     if (this.claimLost()) return null;
     if (this.session) return this.session.handle;
     const paths = this.inflight ? [this.inflight.course.scratch] : [];
-    const handle = await this.startSession('leg', { session_id: `leg-${randomBytes(6).toString('hex')}`, ...(run ? { run_id: run } : {}), paths, env: this.baseEnv() });
+    const handle = await this.startSession('leg', { session_id: `leg-${randomBytes(6).toString('hex')}`, ...(run ? { run_id: run } : {}), ...(typeof ctx.leg === 'string' ? { leg: ctx.leg } : {}), paths, env: this.baseEnv() });
     this.session = { handle, checkout: this.checkout };
     if (this.claimLost()) {
       await this.stopSession('lease-lost');
@@ -772,6 +785,7 @@ export class ClaimRun {
       if (this.o.verbose) this.o.log(`baton: ${ticket} works in its own clone ${this.checkout} (R-BTN-72)`);
     }
     const scratch = claimScratch();
+    this.claimBrief = { course: course.course, scope: claim.scope, check: claim.check };
     // B-183 (§4.5, R-BTN-5/R-BTN-34): re-verify the ticket by its version before any leg runs.
     // The claim names the ticket's `version` as the board holds it and how its source reads; the
     // source at the claim's snapshot (else the CLI's markdown default) is the reader. A ticket
@@ -911,6 +925,7 @@ export class ClaimRun {
       }
       if (out === 'lost') {
         // The lease went while the wait held it: stop at once, no hand-off (R-BTN-24).
+        await this.stopSession('lease-lost');
         return await this.finish(claimId, { end_reason: 'released:lease-lost', reached: at, next: legName }, null);
       }
       held = out === 'cleared' ? 'cleared' : 'suspend';
@@ -948,6 +963,8 @@ export class ClaimRun {
       // B-311: a reconcile leg's displaced leg and the evidence Baton captured for it.
       ...(typeof claim.displaced === 'string' ? { displaced: claim.displaced, evidence: claim.evidence ?? [] } : {}),
       leg: legName, run, ...(runId ? { run_id: runId } : {}),
+      // B-433: the blind passes this run makes in parallel inside its one session, when several.
+      ...(passesOf(course.graph.legs.get(legName), run) > 1 ? { passes: passesOf(course.graph.legs.get(legName), run) } : {}),
       snapshot: { sha: claim.snapshot_sha, path: gitPath, next: nextLegs },
       ...sourceContext(course),
       // B-127: the owner-signed commits a verified board post named — where the repository
@@ -1371,6 +1388,8 @@ export class ClaimRun {
         // what enforces it, whatever the executor does with the hint.
         autonomous: course.graph?.legs.get(leg)?.autonomous === true,
         needs: (course.graph?.legs.get(leg)?.requires ?? []).filter(isInferenceNeed),
+        // B-433: the run's blind passes, for the executor to provide each pass's model (R-BTN-107).
+        ...(typeof ctx.passes === 'number' && ctx.passes > 1 ? { passes: ctx.passes } : {}),
         ...(ctx.reads_only === true ? { reads_only: true } : {}),
       });
     } catch (e) {
@@ -1539,6 +1558,9 @@ export class ClaimRun {
     handle.posted = channel ? channel.posted : null;
     this.session = { handle, checkout: this.checkout };
     this.persistPlace(handle, leg, ctx);
+    // Whether the leg asked for a forge proof before the restart is not kept, so it counts as asked:
+    // its session, and what was minted in it, ends with the run at the advance.
+    if (this.executor.source === 'pinned') this.forgeProofs.set(handle, { requested: true });
     if (typeof handle.link === 'string' && handle.link !== '') {
       this.legSessionUrl = handle.link;
       this.sessionLinkSeq++;
