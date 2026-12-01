@@ -2429,3 +2429,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** the drain of run-20261201-150423-r1 ended with code 0 at 22:07 after 7 h; the owner's check had passed ("go through to the restart tonight").
 - **Resolution:** Started in tmux 0:runner-1 from start-runner-8cfa45d9-fh141b907-c3.sh: session run-20261201-220715-r1, node PID 3274571, executor sha256:3f94da87…, CLI 8cfa45d9. Way back: start-runner-8cfa45d9-c3.sh (old executor df2b7cc7…).
 - **Autonomous handling:** none: the owner's planned step.
+
+## 2026-12-01 22:27 — #558 merged (records), for its sync
+
+- **Host:** bering
+- **Tickets:** #558, B-437, B-318, B-401
+- **Why it was needed:** test SUCCESS on 72764706, docs only, contained in #559; claims baton:B-443:review baton:B-438:review baton:B-454:run-tests, no merge leg; three tickets waited on a sync.
+- **Resolution:** Merged by full head sha: MERGED 9199b8e9b161722ad46214038da1811519a622bb.
+- **Autonomous handling:** B-318: Baton's alarm starts a sync when work waits.
