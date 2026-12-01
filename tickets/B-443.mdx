@@ -1,5 +1,5 @@
 ---
-title: "B-443 — A PR can be declared partial, so merging it does not end its ticket"
+title: "B-443 — Specify how a PR is declared partial, so merging it does not end its ticket"
 id: B-443
 project: baton
 status: available
@@ -9,7 +9,7 @@ repos:
 tags:
   - roadmap-item
 order: 6
-description: "Every merged PR on a ticket's branch or in its prs ends the ticket. Let the owner declare a PR partial, so that a finished part can land while the rest stays open."
+description: "Every merged PR on a ticket's branch or in its prs ends the ticket. Specify how the owner declares a PR partial, so that a finished part can land while the rest stays open."
 topics:
   - baton
 owns: {}
@@ -19,28 +19,28 @@ depends_on: []
 
 **Brief:** the owner, 2026-12-01 (in a Claude Code session on bering), asked how to avoid the interventions B-267, B-268, B-45 and B-131 needed, and to "file the three tickets above, and move B-437 up", answered "yes".
 
-**Spec:** [BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8)); `together` and `ticketOwns` in `src/defaults/course-pr.ts`.
+**Spec:** [BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8)); [R-BTN-39](../spec/BATON_SPEC/01-what-baton-is.md#sec-1); `mappedMerges` in `src/defaults/outside-work.ts` and `verifyPrsMerged` in `src/defaults/pr-verify.ts`.
 
-**Depends on:** none. **Related:** B-441, B-131.
+**Depends on:** none. **Related:** B-401 and B-403 (how Baton reads merges; re-read B-401 first), B-441, B-131, B-140.
 
 ### What is wrong today
 
 A change is merged when every PR Baton counts as the ticket's is merged. B-131's #329 and fieldhouse#49 are merged, so merging or closing #467 ends the ticket with its first-host criteria open. The supervisor works around it with branches no ticket owns (#507, #520, #523), and with a new ticket per split (B-440, B-441).
 
-### What to build
+### What to specify
 
-1. A way to mark a PR partial that a leg cannot set for itself: an owner's line in the ticket, naming the PR, landed on the default branch.
-2. A partial PR's merge leaves the ticket at the station its other PRs and its course give, with its earlier work kept as done in the history; it is never read as the ticket's delivery.
-3. With only partial PRs merged, the ticket starts again at `implement` with its remaining criteria.
-4. Closing a partial PR unmerged ends nothing.
-5. Say it in `docs/standard-courses.mdx` and in `AGENTS.md`'s supervising section.
+A spec PR with a short proposal, building nothing; the build ticket is filed when the owner has approved it. As filed, this ticket named the wrong layer: the station function "never sets" a position (R-BTN-39). A ticket ends through the merge leg's check (`verifyPrsMerged`, `mappedMerges`) or the `pr-merged` fact (`outside-work.ts`), and no edge of `create-pr` leads from a merged change back to `implement`.
+
+1. **The mark.** An owner's line in the ticket, naming the PR, landed on the default branch. It cannot be kept from a leg's own PR (a ticket's file is not protected until B-140): say whether review is guard enough, as for `needs:` and `depends_on:`, or whether it is an owner's act in Baton. The owner chooses.
+2. **What a partial PR does.** Where the merge check and the `pr-merged` fact leave it out, and that closing it unmerged ends nothing. State what happens to a ticket already at `merged` when the mark lands too late.
+3. **The way back.** The outcome and station that return a ticket with only partial PRs merged to `implement`, and what the new pass counts afresh: `max_runs` counts over the whole path (B-131 stalled on `run-tests` 30 of 30), and old markers and verdicts stay in the PR's facts.
+4. **The reader.** B-401 and B-403 will attest merges too: one rule for both.
 
 ### Exit criteria
 
-- [ ] A scenario: a ticket whose one merged PR is partial is not done, and is offered again.
-- [ ] A scenario: a partial mark that is not on the default branch changes nothing.
-- [ ] A scenario: a full PR merged beside it ends the ticket as today.
-- [ ] `npm test` and `npm run typecheck` green.
+- [ ] A proposal, or R-BTN-39, R-BTN-131 and R-BTN-203 as `specified`, answers items 1 to 4, with the rules re-read and each new edge named.
+- [ ] The build ticket's scenarios are listed: partial only, partial with a full PR beside it, a mark not on the default branch, a mark landed late, and no mark (unchanged).
+- [ ] `npm run check:spec` and `npm run check:wiki` green.
 
 ### Trust
 
@@ -53,3 +53,5 @@ The mark decides whether a ticket ends, so it is honoured only from the default 
 ## Status
 
 _filed 2026-12-01. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._
+
+_2026-12-01: rewritten as a specification (an adversarial read of the filed text, 2026-12-01, checked against `main`; the owner's word to correct the four tickets: "Yes"). The owner's approval of the filed text was of the goal; the design is now the owner's to approve in the spec PR._
