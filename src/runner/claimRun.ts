@@ -1254,7 +1254,10 @@ export class ClaimRun {
       return answer;
     } catch (e) {
       if (!(e instanceof BatonRefusal)) throw e;
-      if (e.ruleCode === 'run-deadline') return expired();
+      if (e.ruleCode === 'run-deadline') {
+        this.advanceRefusal = e;
+        return expired();
+      }
       if (e.ruleCode === 'leg-timeout') return { settle: { end_reason: 'released:leg-timeout' } };
       const kind = refusalKind(e.ruleCode);
       if (kind === 'course-changed') {
@@ -1264,6 +1267,7 @@ export class ClaimRun {
       if (kind === 'contract-output') return { settle: { end_reason: 'released:cannot-finish:contract-output' } };
       // The suspension arrives where the advance would have (R-BTN-109): its outputs go with it,
       // so a refusal for any other reason still suspends rather than failing the entry (3-r3-2).
+      this.advanceRefusal = e;
       return { settle: { end_reason: `suspended:${body.reached ?? fallbackStation}`, reached: body.reached ?? fallbackStation, next: body.leg, ...(body.outputs ? { outputs: body.outputs } : {}), ...(body.evidence ? { ended_at_sha: body.evidence } : {}) } };
     }
   }
@@ -1776,6 +1780,8 @@ export class ClaimRun {
   /** End the claim, clear the local claim state, and ack what the sidecar delivered. The local
    * flags clear whatever the wire said — a lost lease belongs to the claim that lost it — and an
    * end the network ate is parked and retried on every beat until Baton answers. */
+  private advanceRefusal?: BatonRefusal;
+
   private async finish(claimId: number, body: Record<string, unknown>, handoff: string | null,
     timeoutHandoff?: () => Promise<string | null>): Promise<ClaimOutcome> {
     // A fence may land while a hook is already in flight. Do not report its result.
@@ -1836,7 +1842,11 @@ export class ClaimRun {
     this.sessionLinkLanded = false;
     this.host.retire(this);
     this.closedDone = false;
-    this.o.log(`baton: ${ticket} ${body.end_reason} at ${body.reached ?? '?'}`);
+    const refusal = this.advanceRefusal;
+    const why = refusal && String(body.end_reason).startsWith('suspended:')
+      ? ` — advance refused (${maskLegOutput(`${refusal.ruleCode ?? refusal.code}: ${refusal.message}`,
+        [...this.legSecrets, ...secretValues(process.env, this.o.maskEnv)].sort((a, b) => b.length - a.length)).replace(/[\r\n]/g, ' ')})` : '';
+    this.o.log(`baton: ${ticket} ${body.end_reason} at ${body.reached ?? '?'}${why}`);
     return { ticket, end_reason: body.end_reason as string, reached: (body.reached as string) ?? null, handoff };
   }
 
