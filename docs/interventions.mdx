@@ -1357,3 +1357,17 @@ Entry shape: **When** · **Host** · **Tickets** · **Why it was needed** · **R
   green, and #506's job run again, which passed. #506 is not merged: its description says a live run
   needs fieldhouse#75 on bering, so when to land it is the owner's to say.
 - **Autonomous handling:** no ticket yet for the time the suite takes.
+
+## 2026-11-30 20:04 — B-359 finished by the supervisor, B-432/B-433 and the CI limit merged at the owner's word
+
+- **Host:** bering
+- **Tickets:** B-359 (PR #471), B-432 and B-433 (#506), B-438 and B-439 (#512), B-265 (#505)
+- **Why it was needed:** B-359's review rounds were spent, so nothing would merge it, and the
+  supervisor's own fix `0c803668` had not been reviewed. #506 and the CI limit waited on the owner.
+- **Resolution:** an independent review found two defects in #471: a displaced leg's delay lost after a
+  renumbering, and a re-key's stranded fault state. Both are fixed, each with a test that fails without
+  it, and pushed as `a46e9e99` with `main` merged in, once the runner had released the ticket. #471 merged
+  with its `test` check green. #506 merged (`c0ecaf76`) at the owner's "merge it now"; #511 (`808fd0a3`)
+  and #512 (`66091a08`; the CI limit and the two tickets, at the owner's "yes") merged green. #506 then
+  conflicted with B-265's branch, and B-265's `fix` cleared it.
+- **Autonomous handling:** B-419 (a head pushed after the rounds are spent), B-438 (the suite's time).

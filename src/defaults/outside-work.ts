@@ -1,6 +1,6 @@
 // S-BTN-309: the sync filters forge and git facts to pointers; it never chooses a position.
 import type { PostedAttestation } from '../core/board';
-import type { Graph } from '../core/graph';
+import type { Graph, Step } from '../core/graph';
 import { LOCAL_ID } from '../core/validate';
 import { latestHeadVerdict, ticketOwns, verdictOf, type PrFact } from './course-pr';
 import type { SourceTicket } from './tickets-markdown';
@@ -10,7 +10,7 @@ export interface OutsideRecord {
   observed_at: number;
   head_accepted_at: number | null;
   runner_pushers: string[] | null;
-  positions: Record<string, { station: string; changed_at: number }>;
+  positions: Record<string, { station: string; changed_at: number; path?: Step[]; next_leg?: string | null }>;
   verdict_refs: Record<string, string[]>;
   claim_prs: Record<string, string[]>;
   claim_shas: Record<string, string[]>;

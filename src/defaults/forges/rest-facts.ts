@@ -79,7 +79,7 @@ export async function readRestFacts(repo: ForgeRepo, read: FactRead, ctx: FactCo
         }
         fact.commits = commits;
       }
-      const add = async (c: unknown, user: unknown, state: PrFact['reviews'][number]['state']) => {
+      const add = async (c: unknown, user: unknown, state: PrFact['reviews'][number]['state'], comment: boolean) => {
         const author = shape.author(user ?? {});
         const submittedAt = time(shape.reviewDate(c));
         if (typeof author !== 'string' || !author || author.length > 128 || !Number.isFinite(submittedAt)) return;
@@ -90,16 +90,20 @@ export async function readRestFacts(repo: ForgeRepo, read: FactRead, ctx: FactCo
             && (!immutableId(userId) || field(c, 'updated_by', 'id') !== userId)) return;
         if (!pushers.has(String(userId)) && !await canPush(userId, author)) return;
         const body = field(c, 'body');
-        fact.reviews.push({ author, state, submittedAt, body: typeof body === 'string' ? body.slice(0, 16_384) : '' });
+        const id = field(c, 'id');
+        const url = field(c, 'html_url');
+        const ref = typeof url === 'string' && url.startsWith(`${fact.url}#`) ? url
+          : comment && immutableId(id) ? `${fact.url}#${shape.reviews ? 'issuecomment-' : 'note_'}${id}` : undefined;
+        fact.reviews.push({ author, state, submittedAt, ...(ref ? { url: ref } : {}), body: typeof body === 'string' ? body.slice(0, 16_384) : '' });
       };
       const comments = adapter.comments(path, number);
-      for (const c of await (shape.unpagedComments ? api.unpaged(comments) : list(comments))) await add(c, shape.user(c), 'COMMENTED');
+      for (const c of await (shape.unpagedComments ? api.unpaged(comments) : list(comments))) await add(c, shape.user(c), 'COMMENTED', true);
       if (shape.reviews) {
         for (const c of await list(shape.reviews(path, number))) {
           if (field(c, 'dismissed') || field(c, 'stale')) continue;
           const verdict = field(c, 'state');
           if (verdict === 'APPROVED' || verdict === 'REQUEST_CHANGES' || verdict === 'COMMENT') {
-            await add(c, shape.user(c), verdict === 'REQUEST_CHANGES' ? 'CHANGES_REQUESTED' : verdict === 'COMMENT' ? 'COMMENTED' : 'APPROVED');
+            await add(c, shape.user(c), verdict === 'REQUEST_CHANGES' ? 'CHANGES_REQUESTED' : verdict === 'COMMENT' ? 'COMMENTED' : 'APPROVED', false);
           }
         }
       }
