@@ -4,6 +4,7 @@ import { assertOperatorSurface } from './check-operator-surface.mjs';
 
 const source = readFileSync(new URL('../cli/baton.mjs', import.meta.url), 'utf8');
 const baseline = { source, version: '0.1.4', label: 'release fixture' };
+const signGuard = "clean[0] === 'sign'";
 
 describe('S-BTN-97 operator CLI release surface', () => {
   it('rejects a new owner flag at the same version and accepts a version bump', () => {
@@ -21,9 +22,17 @@ describe('S-BTN-97 operator CLI release surface', () => {
     expect(() => assertOperatorSurface({ ...baseline, source: source.replace("args[i] === '-m' || ", '') }, baseline)).toThrow(/entry selector .*: -m/);
   });
 
-  it('detects an owner sign option selected by literal membership', () => {
-    const changed = source.replace("} else if (args[i] === '--repo')", "} else if (['--directory'].includes(args[i])) {\n          repo = args[++i];\n        } else if (args[i] === '--repo')");
-    expect(() => assertOperatorSurface({ ...baseline, source: changed }, baseline)).toThrow(/entry selector .*: --directory/);
+  it('keeps strict option extraction under an equivalent parenthesized sign dispatch', () => {
+    const membership = source.replace("args[i] === '--repo') {", "['--repo'].includes(args[i])) {");
+    const parenthesized = membership.replace(signGuard, `((${signGuard}))`);
+    expect(() => assertOperatorSurface({ ...baseline, source: parenthesized }, { ...baseline, source: membership })).not.toThrow();
+    const changed = parenthesized.replace("['--repo'].includes(args[i])", "['--repo', '--directory'].includes(args[i])");
+    expect(() => assertOperatorSurface({ ...baseline, source: changed }, { ...baseline, source: parenthesized })).toThrow(/entry selector .*: --directory/);
+  });
+
+  it('fails closed when the owner sign dispatch cannot be classified', () => {
+    const changed = source.replace(signGuard, "['sign'].includes(clean[0])");
+    expect(() => assertOperatorSurface({ ...baseline, source: changed }, baseline)).toThrow(/cannot identify a unique owner sign dispatch/);
   });
 
   it('fails closed on an owner sign selector it cannot read', () => {

@@ -6,6 +6,11 @@ const nameIs = (node, name) => node && ts.isIdentifier(node) && node.text === na
 const stringIs = (node, value) => node && ts.isStringLiteral(node) && node.text === value;
 const isFlag = (node) => ts.isStringLiteral(node) && /^(--|--?[a-z][a-z0-9-]*)$/.test(node.text);
 
+function unparen(node) {
+  while (ts.isParenthesizedExpression(node)) node = node.expression;
+  return node;
+}
+
 function tree(source) {
   const ast = ts.createSourceFile('baton.mjs', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
   if (ast.parseDiagnostics.length) throw new Error('cannot parse the CLI bundle');
@@ -130,12 +135,23 @@ export function operatorSurface(source) {
 
   // The entry point also handles local privileged commands (such as owner sign), before plan.
   // These have their own argument loops; read their literal selectors and option tokens there.
+  function selects(expression, args, value) {
+    const guard = unparen(expression);
+    if (!ts.isBinaryExpression(guard) || guard.operatorToken.kind !== ts.SyntaxKind.EqualsEqualsEqualsToken) return false;
+    const left = unparen(guard.left), right = unparen(guard.right);
+    const firstArgument = (node) => ts.isElementAccessExpression(node) &&
+      tokens(unparen(node.expression)) === args && ts.isNumericLiteral(unparen(node.argumentExpression)) &&
+      unparen(node.argumentExpression).text === '0';
+    return (firstArgument(left) && stringIs(right, value)) || (firstArgument(right) && stringIs(left, value));
+  }
+  let signParsers = 0;
   for (const node of get('main').statements) {
-    if (!ts.isIfStatement(node) || !ts.isBinaryExpression(node.expression) ||
-        !['owner', 'admin'].some((role) => stringIs(node.expression.right, role)) || tokens(node.expression.left) !== 'argv [ 0 ]') continue;
-    const role = node.expression.right.text;
+    if (!ts.isIfStatement(node)) continue;
+    const role = ['owner', 'admin'].find((name) => selects(node.expression, 'argv', name));
+    if (!role) continue;
     function entry(child) {
-      if (role === 'owner' && ts.isIfStatement(child) && tokens(child.expression) === 'clean [ 0 ] === "sign"') {
+      if (role === 'owner' && ts.isIfStatement(child) && selects(child.expression, 'clean', 'sign')) {
+        signParsers++;
         rows.add('owner entry selector: sign');
         for (const option of signOptions(child.thenStatement, tokens)) rows.add(`owner sign entry selector option: ${option}`);
         return;
@@ -157,6 +173,9 @@ export function operatorSurface(source) {
     }
     entry(node.thenStatement);
   }
+  // Both supported layouts have one sign dispatch. If it moves or changes shape, update the
+  // strict reader instead of treating its parser as generic entry-point comparisons.
+  if (signParsers !== 1) throw new Error('operator surface: cannot identify a unique owner sign dispatch');
   return [...rows].sort();
 }
 
