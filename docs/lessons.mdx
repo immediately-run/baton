@@ -624,8 +624,10 @@ stay open either way", and that was wrong.
 
 **A change is merged when every PR Baton counts as the ticket's is merged, so a partial step on the
 ticket's branch or in its `prs:` ends the ticket; and closing the only open one does too when others are
-merged.** What changed: partial steps (#520, #523) and split code (B-440) land on a branch no ticket
-owns or on their own ticket's. *Status: still true.*
+merged.** And a branch no ticket owns does not help when it contains the ticket's PR's commits: GitHub marks
+that PR merged when the branch lands (#467, when #523 merged; the supervisor had told the owner #467 would
+stay open). What changed: partial steps land on a branch no ticket owns, without the PR's own commits
+(#520), or on their own ticket's (B-440). *Status: still true.*
 
 ## 2026-12-01 — rounds are spent on what only the owner can decide
 
