@@ -266,7 +266,12 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     patterns: matchPatterns([c.branch_pattern ?? DEFAULT_BRANCH_PATTERN, ...(c.previous_branch_pattern ? [c.previous_branch_pattern] : [])]),
     tickets: result.tickets.filter((t) => t.course_id === c.id && !closedIds.has(t.id)),
   }));
-  const owns = (pr: Pick<PrFact, 'number' | 'head' | 'repository' | 'sameRepository'>) => owners.some((o) => o.tickets.some((t) => ticketOwns(t, pr, o.patterns, repository)));
+  // Read recorded verdicts even if the current ticket mapping only names a replacement PR.
+  // This only selects detail within the repositories already being read.
+  const live = new Set(owners.flatMap((o) => o.tickets.map((t) => t.id)));
+  const reviewPrs = new Set((record?.legs ?? []).filter((r) => r.leg === 'review' && live.has(r.ticket)).map((r) => r.evidence.split('#')[0]));
+  const owns = (pr: Pick<PrFact, 'number' | 'head' | 'repository' | 'sameRepository' | 'url'>) =>
+    (pr.url != null && reviewPrs.has(pr.url)) || owners.some((o) => o.tickets.some((t) => ticketOwns(t, pr, o.patterns, repository)));
   const syncMjsOf = (id: string): string => join(root, '.baton', 'courses', id, 'sync.mjs');
   // The forge is read only when a course reads PRs: a repository on the marker courses alone
   // (bug-report, draft-ticket, decision) needs no forge token. A course's own sync.mjs may read

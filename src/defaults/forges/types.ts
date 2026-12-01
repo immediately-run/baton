@@ -38,7 +38,7 @@ export interface OpenPrRef {
 export interface FactRead { tickets: string[]; entry?: CodeRepoEntry; ticketOutputs?: PostedAttestation[]; readPrs?: boolean }
 export interface FactContext {
   log: (line: string) => void;
-  owns: (pr: Pick<PrFact, 'number' | 'head' | 'repository' | 'sameRepository'>) => boolean;
+  owns: (pr: Pick<PrFact, 'number' | 'head' | 'repository' | 'sameRepository' | 'url'>) => boolean;
   outputEvidence?: PostedAttestation[];
   ownsOutput?: (ticket: string, pr: Parameters<FactContext['owns']>[0]) => boolean;
   pushers: { host: string; id: string }[];

@@ -868,7 +868,7 @@ async function readRestFacts(repo, read, ctx, adapter, api, pageSizeKey, canPush
         }
         fact.commits = commits;
       }
-      const add = async (c, user, state2) => {
+      const add = async (c, user, state2, comment) => {
         const author = shape.author(user ?? {});
         const submittedAt = time(shape.reviewDate(c));
         if (typeof author !== "string" || !author || author.length > 128 || !Number.isFinite(submittedAt)) return;
@@ -877,16 +877,19 @@ async function readRestFacts(repo, read, ctx, adapter, api, pageSizeKey, canPush
         if (updatedAt != null && updatedAt !== (field(c, "created_at") ?? field(c, "submitted_at")) && (!immutableId(userId) || field(c, "updated_by", "id") !== userId)) return;
         if (!pushers.has(String(userId)) && !await canPush(userId, author)) return;
         const body = field(c, "body");
-        fact.reviews.push({ author, state: state2, submittedAt, body: typeof body === "string" ? body.slice(0, 16384) : "" });
+        const id = field(c, "id");
+        const url = field(c, "html_url");
+        const ref = typeof url === "string" && url.startsWith(`${fact.url}#`) ? url : comment && immutableId(id) ? `${fact.url}#${shape.reviews ? "issuecomment-" : "note_"}${id}` : void 0;
+        fact.reviews.push({ author, state: state2, submittedAt, ...ref ? { url: ref } : {}, body: typeof body === "string" ? body.slice(0, 16384) : "" });
       };
       const comments = adapter.comments(path, number2);
-      for (const c of await (shape.unpagedComments ? api.unpaged(comments) : list(comments))) await add(c, shape.user(c), "COMMENTED");
+      for (const c of await (shape.unpagedComments ? api.unpaged(comments) : list(comments))) await add(c, shape.user(c), "COMMENTED", true);
       if (shape.reviews) {
         for (const c of await list(shape.reviews(path, number2))) {
           if (field(c, "dismissed") || field(c, "stale")) continue;
           const verdict = field(c, "state");
           if (verdict === "APPROVED" || verdict === "REQUEST_CHANGES" || verdict === "COMMENT") {
-            await add(c, shape.user(c), verdict === "REQUEST_CHANGES" ? "CHANGES_REQUESTED" : verdict === "COMMENT" ? "COMMENTED" : "APPROVED");
+            await add(c, shape.user(c), verdict === "REQUEST_CHANGES" ? "CHANGES_REQUESTED" : verdict === "COMMENT" ? "COMMENTED" : "APPROVED", false);
           }
         }
       }
@@ -2538,6 +2541,12 @@ async function runAgent(ctx, { course, leg, names, spec, readsOnly: readsOnly2, 
   const heading = `baton: ${course}/${leg} ticket ${ctx.ticket.id}: `;
   const sha2 = ctx.snapshot?.sha;
   if (typeof sha2 !== "string" || sha2 === "") throw new LegError("error.spec", "the leg has no snapshot to read .baton/baton.json at");
+  if (course === "create-pr" && leg === "adjudicate") {
+    const round = (id) => Number(/^review-rounds-(\d+)$/.exec(id)?.[1] ?? 0);
+    const latest = ctx.decision_answers?.filter((a) => round(a.decision) > 0).sort((a, b) => round(b.decision) - round(a.decision))[0];
+    if (latest?.answer !== "merge") throw new LegError("error.blocked", "the owner has not answered merge");
+    return { reached: "adjudicated", next: "run-tests", suspend: true };
+  }
   if (ctx.reads_only && (!readsOnly2 || !ctx.review_store)) throw new LegError("error.spec", "reads_only requires a compatible runner and non-writing stub (R-BTN-183)");
   const canInteract = course === "create-pr" && (leg === "implement" || leg === "fix") && ctx.can_interact === true;
   const settingsSha = typeof ctx.signed_control?.agent_command === "string" && ctx.signed_control.agent_command !== "" ? ctx.signed_control.agent_command : sha2;

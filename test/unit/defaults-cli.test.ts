@@ -1275,7 +1275,7 @@ exit 0
       if (u.pathname.endsWith('/issues/9/comments')) {
         expect(u.search).toBe(''); // Gitea 1.24 returns the entire discussion.
         if (init?.method === 'POST') {
-          posted.push({ body: JSON.parse(String(init.body)).body, user: { id: 34, login: 'collaborator' }, created_at: '2026-11-22T22:00:00Z' });
+          posted.push({ id: 12, body: JSON.parse(String(init.body)).body, user: { id: 34, login: 'collaborator' }, created_at: '2026-11-22T22:00:00Z' });
           return Response.json({ id: 12 });
         }
         return Response.json([...Array.from({ length: 51 }, () => ({})), ...posted]);
@@ -1307,7 +1307,9 @@ exit 0
       const owns = (p: Pick<PrFact, 'number' | 'head' | 'repository' | 'sameRepository'>) => ticketOwns(ticket, p, ['claude/{ticket}-*'], 'o/home');
       const lines: string[] = [];
       const facts = () => forgeReader({ owns, log: (line) => lines.push(line), pushers: [] })(ctx.forge_home).facts({ tickets: ['A-1'] });
-      const place = async () => stationsPr({ repository: 'o/home', tickets: [ticket], facts: await facts(), closed: new Set(), graph: CREATE_PR_COURSE }).stations['A-1'];
+      const place = async (evidence?: string) => stationsPr({ repository: 'o/home', tickets: [ticket], facts: await facts(), closed: new Set(), graph: CREATE_PR_COURSE,
+        baton: { legs: evidence ? [{ leg: 'review', ticket: 'A-1', evidence, claim_nonce: 'fixture-claim', reached: 'reviewed' }] : [] },
+      }).stations['A-1'];
       expect(await place()).toMatchObject({ station: 'filed' });
       expect(ticketOwns({ ...ticket, course: { prs: [page] } }, (await facts()).find((f) => f.number === 9)!, ['claude/{ticket}-*'], 'o/home')).toBe(true);
       const explicit = join(bin, 'A-1-explicit.md');
@@ -1327,9 +1329,9 @@ exit 0
       const review = await load(join(root, '.baton', 'courses', 'create-pr', 'legs', 'review.mjs'));
       await expect(review.close({ ...ctx, leg: 'review' }, { verdict: 'approve', pr: page })).resolves.toBe(`${page}#issuecomment-12`);
       await expect(review.close({ ...ctx, leg: 'review' }, { verdict: 'approve', pr: page.replace('tea.example', 'other.example') })).rejects.toThrow(/registered forge repository/);
-      expect(await place()).toMatchObject({ station: 'reviewed', next_leg: 'merge' });
+      expect(await place(`${page}#issuecomment-12`)).toMatchObject({ station: 'reviewed', next_leg: 'merge' });
       permission = 403;
-      expect(await place()).toMatchObject({ next_leg: 'review' });
+      expect(await place(`${page}#issuecomment-12`)).toMatchObject({ next_leg: 'review' });
       expect(lines).toEqual([expect.stringContaining('baton.pushers-degraded')]);
       permission = 503;
       await expect(place()).rejects.toThrow('push permission read failed (503)');
@@ -2869,11 +2871,11 @@ describe('prClose', () => {
   /** The comment body prClose posts for `leg`, as a review fact the station functions read. */
   const posted = async (leg: string, result: Record<string, unknown>, at: number) => {
     let body = '';
-    await prClose({ checkout: '/co', ticket: { id: 'A-1' }, leg }, { pr: 'https://github.com/o/r/pull/7', ...result }, (_cmd, args) => {
+    const url = await prClose({ checkout: '/co', ticket: { id: 'A-1' }, leg }, { pr: 'https://github.com/o/r/pull/7', ...result }, (_cmd, args) => {
       body = args[7].slice('body='.length);
-      return JSON.stringify({ html_url: 'https://github.com/o/r/pull/7#issuecomment-2' });
+      return JSON.stringify({ html_url: `https://github.com/o/r/pull/7#issuecomment-${at}` });
     });
-    return { author: 'baton', state: 'COMMENTED' as const, submittedAt: at, body };
+    return { author: 'baton', state: 'COMMENTED' as const, submittedAt: at, body, url: url ?? undefined };
   };
 
   it('adjudicate and conclude write the lines the station functions read; a missing adjudication throws', async () => {
@@ -2886,7 +2888,9 @@ describe('prClose', () => {
     for (const answer of ['merge', 'owner'] as const) {
       const adjudicated = await posted('adjudicate', { adjudication: answer }, 60);
       expect(adjudicated.body.split('\n')[0]).toBe(`<!-- baton:adjudicated ${answer} -->`);
-      const placed = stationsPr({ tickets: [ticketsMarkdown([{ path: 'tickets/a1.md', text: '---\nid: A-1\ntitle: A\n---\n' }]).tickets[0]], facts: [pr([...rounds, adjudicated])], closed: new Set(), graph: CREATE_PR_COURSE }).stations['A-1'];
+      const placed = stationsPr({ tickets: [ticketsMarkdown([{ path: 'tickets/a1.md', text: '---\nid: A-1\ntitle: A\n---\n' }]).tickets[0]], facts: [pr([...rounds, adjudicated])], closed: new Set(), graph: CREATE_PR_COURSE,
+        baton: { legs: rounds.map((r) => ({ leg: 'review', ticket: 'A-1', evidence: r.url!, claim_nonce: 'fixture-claim', reached: 'reviewed' })) },
+      }).stations['A-1'];
       expect(placed).toMatchObject({ station: 'reviewed', next: [{ leg: 'adjudicate', state: 'waiting', waiting_on: 'owner' }] });
     }
     await expect(prClose({ checkout: '/co', ticket: { id: 'A-1' }, leg: 'adjudicate' }, { adjudication: 'maybe' }, () => '')).rejects.toThrow('neither merge nor owner');
@@ -3296,7 +3300,7 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
     await expect(githubFacts(dir, () => {}, () => false)).rejects.toThrow('refusing a truncated reading');
   });
 
-  it('counts a verdict from anyone who can push, a private org member included, and from no one else (R-BTN-139, B-119)', async () => {
+  it('reads verdicts from anyone who can push, without treating them as recorded rounds (R-BTN-139, B-119)', async () => {
     // baton#108, 2026-10-26: the owner's private membership reads as CONTRIBUTOR to the sync's
     // token, and the verdict was dropped — no create-pr ticket ever reached reviewed from git.
     const routes = {
@@ -3319,9 +3323,9 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
     // and the first-timer is never asked. One read per author.
     expect(facts[0].reviews.map((r) => [r.author, r.body])).toEqual([['owner', '<!-- baton:verdict changes -->'], ['owner', 'and another thing']]);
     expect(calls.filter((c) => c.includes('/collaborators/'))).toEqual(['/repos/o/r/collaborators/owner/permission', '/repos/o/r/collaborators/reader/permission', '/repos/o/r/collaborators/gone/permission']);
-    // From these facts the ticket stands where the work is: a verdict, then a push — fixed.
+    // Permission makes the verdict a trusted forge fact, not a recorded create-pr review.
     const ticket = ticketsMarkdown([{ path: 'tickets/a1.md', text: '---\nid: A-1\ntitle: A\n---\n' }]).tickets[0];
-    expect(stationsPr({ tickets: [ticket], facts, closed: new Set(), graph: CREATE_PR_COURSE }).stations['A-1']).toMatchObject({ station: 'fixed' });
+    expect(stationsPr({ tickets: [ticket], facts, closed: new Set(), graph: CREATE_PR_COURSE }).stations['A-1']).toMatchObject({ station: 'pr-open' });
 
     // A token that cannot read permissions (403, no rate limit) fails closed: no verdict counts,
     // said once, and the run goes on.

@@ -215,10 +215,9 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
     }
     // Only a PR a live ticket owns needs its detail read; any other PR places no ticket and is
     // recorded from the list alone, so the requests a run makes grow with the live tickets, not
-    // with the repository's history. A closed unmerged PR a live ticket owns is read too:
-    // `create-pr` counts it as none (R-BTN-74), but `review-pr` concludes on it, and reads its
-    // conclusion line from its comments.
-    const owned = listed.filter((pr) => owns({ number: pr.number, head: pr.head.ref, repository: repo, sameRepository: identity(pr) }));
+    // with the repository's history. A closed PR can still hold a recorded review round or
+    // the conclusion of a `review-pr` ticket.
+    const owned = listed.filter((pr) => owns({ number: pr.number, head: pr.head.ref, repository: repo, sameRepository: identity(pr), url: pr.html_url }));
     const detail = new Map<number, Omit<PrFact, 'number' | 'head' | 'state' | 'repository'>>();
     for (const pr of owned) detail.set(pr.number, await detailOf(conn, repo, pr));
     return Promise.all(listed.map(async (pr) => {

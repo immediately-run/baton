@@ -1,9 +1,10 @@
 // S-BTN-309 work done outside Baton (BATON_SPEC §15): the sync finds, and core places.
 import { expect, it } from 'vitest';
-import { INFERS, course, Git, cutover, rows, claimItem, claimRow, register, advance, endClaim, withCore, seedRepositoryPolicyIn, setRepositoryRetry } from '../helpers';
-import { CREATE_PR_COURSE, CREATE_SPEC_COURSE, REVIEW_PR_COURSE, stationsReviewPr, type PrFact } from '../../src/defaults/course-pr';
+import { INFERS, course, Git, cutover, rows, claimItem, claimRow, register, advance, endClaim, withCore, seedRepositoryPolicyIn, setRepositoryRetry, evidenceFound } from '../helpers';
+import { CREATE_PR_COURSE, CREATE_SPEC_COURSE, REVIEW_PR_COURSE, stationsPr, stationsReviewPr, type PrFact } from '../../src/defaults/course-pr';
 import { graphOf } from '../../src/core/graph';
 import { validateCourse } from '../../src/core/course';
+import { outsideWorkRecord } from '../../src/core/sync';
 import { outsideAttestations, type OutsideRecord, type MentionCommit } from '../../src/defaults/outside-work';
 import { reconcileAnswer, type PrExec } from '../../src/defaults/pr-verify';
 import type { SourceTicket } from '../../src/defaults/tickets-markdown';
@@ -182,6 +183,90 @@ it.each(['closed', 'rounds spent'] as const)('queues conclude from the new revie
     reviews: [10, 20, 30].map((submittedAt) => ({ author: 'reviewer', state: 'CHANGES_REQUESTED' as const, submittedAt })) };
   expect(await git.place('B-166', stations(trigger)).post()).toMatchObject({ status: 200 });
   expect(await placement()).toEqual([{ station: 'requested', next_leg: 'conclude' }]);
+});
+
+it.each([false, true])('waits at recorded fixed when the gate passed but the review budget is spent (B-419, cross-repository replacement: %s)', async (replacement) => {
+  const graph = { ...CREATE_PR_COURSE, legs: { ...CREATE_PR_COURSE.legs, review: { ...CREATE_PR_COURSE.legs.review, max_runs: 1 } } };
+  const git = await setup(graph);
+  const runner = await register('vm-a', { ...INFERS, courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] });
+  const { json: { claim_id: id, nonce } } = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:B-166' });
+  const url = `https://github.com/org/${replacement ? 'old' : 'repo'}/pull/1#issuecomment-1`;
+  expect((await advance('vm-a', runner.secret, id, { leg: 'implement' })).status).toBe(200);
+  expect((await advance('vm-a', runner.secret, id, { reached: 'pr-open', leg: 'review' })).status).toBe(200);
+  expect((await advance('vm-a', runner.secret, id, { reached: 'reviewed', leg: 'fix', evidence: url })).status).toBe(200);
+  expect((await advance('vm-a', runner.secret, id, { reached: 'fixed', leg: 'run-tests', evidence: sha(2) })).status).toBe(200);
+  expect((await endClaim('vm-a', runner.secret, id, { reached: 'fixed', end_reason: 'suspended:fixed', next: 'review',
+    ended_at_sha: sha(3), finished_self_loop: true })).status).toBe(200);
+  const facts = [pr(1, { state: 'open', head: 'work/B-166', checks: ['success'],
+    reviews: replacement ? [] : [{ author: 'runner', state: 'CHANGES_REQUESTED', submittedAt: 20, url }], commits: [
+      { sha: sha(1), at: 10, parent: null, empty: false, message: 'implementation' },
+      { sha: sha(2), at: 30, parent: sha(1), empty: false, message: 'fix' },
+      { sha: sha(3), at: 40, parent: sha(2), empty: true, message: `tests\n\nBaton-Tests: green\nBaton-Tested: ${sha(2)}\nBaton-Claim: ${nonce}` },
+    ] })];
+  if (replacement) {
+    facts[0].number = 2;
+    // The ticket no longer names org/old, so the forge read contains only its replacement.
+    facts[0].repository = 'org/new';
+  }
+  const sync = async () => {
+    const baton = await withCore((core) => ({ ...core.claims.syncRecord('docs'), outside: { ...outsideWorkRecord(core, 'docs', null), sha: null } }));
+    const placed = stationsPr({ tickets: [{ id: 'B-166', repos: replacement ? ['org/new'] : [], depends_on: [], blocked_by: [] } as unknown as SourceTicket],
+      branchPatterns: ['work/{ticket}'], facts, closed: new Set(), repository: 'org/repo', graph, baton }).stations['B-166'];
+    expect(await git.place('B-166', placed).refresh()).toMatchObject({ status: 200 });
+  };
+  await sync();
+  expect(await placement()).toEqual([{ station: 'fixed', next_leg: 'adjudicate' }]);
+  expect(await rows('SELECT 1 FROM ready_ticket_source WHERE ticket_id = ?', 'docs:B-166')).toEqual([]);
+  await sync();
+  expect(await rows('SELECT decision_id FROM ticket_decisions WHERE ticket_id = ?', 'docs:B-166')).toEqual([{ decision_id: 'review-rounds-1' }]);
+  await withCore((core) => core.claims.resolveDecision('owner', 'docs:B-166', { decision: 'review-rounds-1', answer: 'round' }));
+  await sync();
+  expect(await placement()).toEqual([{ station: 'fixed', next_leg: 'review' }]);
+});
+
+it('replaces an offered review when replacement PR CI turns red at recorded reviewed (B-419)', async () => {
+  const graph = { ...CREATE_PR_COURSE, legs: { ...CREATE_PR_COURSE.legs, review: { ...CREATE_PR_COURSE.legs.review, max_runs: 2 } } };
+  const git = await setup(graph);
+  const runner = await register('vm-a', { ...INFERS, courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] });
+  const { json: { claim_id: id } } = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:B-166' });
+  const approved = 'https://github.com/org/retained/pull/1#issuecomment-1';
+  const refused = 'https://github.com/org/old/pull/2#issuecomment-2';
+  expect((await advance('vm-a', runner.secret, id, { leg: 'implement' })).status).toBe(200);
+  expect((await advance('vm-a', runner.secret, id, { reached: 'pr-open', leg: 'review' })).status).toBe(200);
+  expect((await advance('vm-a', runner.secret, id, { reached: 'reviewed', leg: 'review', evidence: approved })).status).toBe(200);
+  expect((await endClaim('vm-a', runner.secret, id, { reached: 'reviewed', end_reason: 'suspended:reviewed', next: 'fix', ended_at_sha: refused,
+    finished_self_loop: true })).status).toBe(200);
+  expect(await git.refresh(evidenceFound(id, refused, 'B-166'))).toMatchObject({ status: 200 });
+
+  const retained = pr(1, { state: 'open', head: 'work/B-166', repository: 'org/retained', checks: ['success'],
+    reviews: [{ author: 'runner', state: 'APPROVED', submittedAt: 20, url: approved }] });
+  const replacement = pr(3, { state: 'open', head: 'work/B-166', repository: 'org/new', pushedAt: 30 });
+  const sync = async (checks: string[]) => {
+    const baton = await withCore((core) => ({ ...core.claims.syncRecord('docs'), outside: { ...outsideWorkRecord(core, 'docs', null), sha: null } }));
+    const placed = stationsPr({ tickets: [{ id: 'B-166', repos: ['org/retained', 'org/new'], depends_on: [], blocked_by: [] } as unknown as SourceTicket],
+      branchPatterns: ['work/{ticket}'], facts: [retained, { ...replacement, checks }], closed: new Set(), repository: 'org/repo', graph, baton }).stations['B-166'];
+    expect(await git.place('B-166', placed).refresh()).toMatchObject({ status: 200 });
+  };
+  const next = () => rows('SELECT leg, state, waiting_on FROM ticket_next_legs WHERE ticket_id = ?', 'docs:B-166');
+  const offerable = () => rows('SELECT leg FROM ready_tickets WHERE ticket_id = ?', 'docs:B-166');
+  await sync(['success']);
+  expect(await placement()).toEqual([{ station: 'reviewed', next_leg: 'adjudicate' }]);
+  expect(await offerable()).toEqual([]);
+  await withCore((core) => core.claims.resolveDecision('owner', 'docs:B-166', { decision: 'review-rounds-2', answer: 'round' }));
+  await sync(['success']);
+  expect(await next()).toEqual([{ leg: 'review', state: 'ready', waiting_on: null }]);
+  expect(await offerable()).toEqual([{ leg: 'review' }]);
+
+  await sync(['failure']);
+  expect(await placement()).toEqual([{ station: 'reviewed', next_leg: 'fix' }]);
+  expect(await next()).toEqual([{ leg: 'fix', state: 'ready', waiting_on: null }]);
+  expect(await offerable()).toEqual([{ leg: 'fix' }]);
+  await sync([]);
+  expect(await next()).toEqual([{ leg: 'review', state: 'waiting', waiting_on: 'ci' }]);
+  expect(await offerable()).toEqual([]);
+  await sync(['success']);
+  expect(await next()).toEqual([{ leg: 'review', state: 'ready', waiting_on: null }]);
+  expect(await offerable()).toEqual([{ leg: 'review' }]);
 });
 
 it('accepts and keeps the entire outside-work window above the old 100-attestation limit', async () => {
