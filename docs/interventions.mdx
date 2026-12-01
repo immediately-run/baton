@@ -1941,3 +1941,11 @@ Written at the owner's word, so that no detail is kept only in a session's conte
 - **Why it was needed:** the owner's "1: yes" rested on a question that left two facts out.
 - **Resolution:** Nothing was changed on the host. bering's CLI is pinned at d78f5339 (2026-11-24), which predates B-336 (c641f98b) and never calls placementHealth; the executor checkout is at fieldhouse 09f1015 (2026-11-22), so moving it also brings FLDH-69, 70, 76 and 78, never run live. Put back to the owner with those facts.
 - **Autonomous handling:** none.
+
+## 2026-12-01 13:42 — the owner approves the wrapper fix and the CLI move
+
+- **Host:** bering
+- **Tickets:** the leg wrapper (B-55), bering's CLI pin
+- **Why it was needed:** the hold of 2026-11-26 waits on a fix that never landed and had no ticket.
+- **Resolution:** The owner, of the recommendation to build one self-contained wrapper with a test that runs it alone, open a PR, then one planned restart that moves the CLI, with the executor a separate step: "Yes, do this now".
+- **Autonomous handling:** none.
