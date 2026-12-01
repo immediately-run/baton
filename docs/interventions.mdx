@@ -2229,3 +2229,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** test SUCCESS on 5c08c586, no merge leg running; the owner approved it.
 - **Resolution:** Merged by full head sha: MERGED a6e9c0464fcc9b58087ff0ec821b8d2156904132. The four tickets are retried once the sync has read the new course.
 - **Autonomous handling:** none: the owner's choice.
+
+## 2026-12-01 18:25 — B-435 retried
+
+- **Host:** bering
+- **Tickets:** B-435
+- **Why it was needed:** its first review failed on the two-pass fault, which #553 (a6e9c046) removed from create-pr; the sync of a6e9c046 had succeeded.
+- **Resolution:** owner resolve baton B-435 baton:retries retry by the owner key and the released CLI.
+- **Autonomous handling:** a contract-output caused by a course or host fault is retried when that is fixed.
