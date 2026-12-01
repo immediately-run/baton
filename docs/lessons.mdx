@@ -723,3 +723,11 @@ unmerged PR (dibber#40). B-374 and B-366 waited behind it.
 **A wait needs a name for who ends it, and a check that they are working on it; a `needs:` records the wait and hides
 that nobody is.** What changed: DIB-35 built by hand (dibber#41); nothing in Baton asks yet who ends a `needs:`.
 *Status: still true.*
+
+## 2026-12-01 — a supervisor's merge undoes a merge leg that is testing
+
+Evidence: B-409's merge leg refused after about 20 minutes because `main` moved: the supervisor had merged #533, #535 and #537
+under it.
+
+**Read the runner's claims before merging by hand; while a merge leg runs, wait.** What changed: nothing in the code.
+*Status: still true.*

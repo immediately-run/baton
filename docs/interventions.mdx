@@ -1799,3 +1799,13 @@ Written at the owner's word, so that no detail is kept only in a session's conte
 - **Resolution:** #537 merged at `035483ab` as `c0427a1c`. A Dibber PR sets 0.5.0; no tag, no release and no merge by the
   supervisor. The owner publishes.
 - **Autonomous handling:** none.
+
+## 2026-12-01 12:28 — the supervisor's merges cost B-409 its merge
+
+- **Host:** bering
+- **Tickets:** B-409 (#518)
+- **Why it was needed:** not needed: a fault. B-409's merge leg ran from about 12:07. The supervisor merged #533 and #535 at 12:22 and
+  #537 at 12:27. The leg ended "refusing to merge: the default branch moved while testing" and the claim
+  `released:cannot-finish:transient` at `reviewed`.
+- **Resolution:** B-409 waits for a sync and its back-off, with one attempt spent. The supervisor merges nothing until B-409 has merged.
+- **Autonomous handling:** a merge queue, or a merge leg that retests by itself when `main` moves.
