@@ -6,7 +6,7 @@ import fc from 'fast-check';
 import { reset } from '#host';
 import { makeKey, type TestKey } from '../lib/sshKeys';
 import {
-  adminSession, advance, beat, course, cutover, Git, grantRunnerConcurrency, observe, placed,
+  adminSession, advance, beat, course, cutover, Git, grantRunnerConcurrency, keyCall, observe, placed,
   register, rows, runnerCall, sessionCall, setAdminKeys, setClock, sha256, syncCall, tick, withCore,
 } from '../helpers';
 import { projectState } from '../integration/trace';
@@ -26,15 +26,16 @@ const snapshot = () => withCore((c) => projectState(c.store, c.now()));
 const kinds = ['claim', 'claim', 'claim', 'heartbeat', 'advance', 'advance', 'suspended', 'done', 'released',
   'failed', 'blocked', 'observe', 'post', 'post', 'git', 'withdraw', 'tick', 'alarm', 'reap', 'fenced',
   'hold', 'lift', 'confirm', 'release'] as const;
-type Action = { kind: typeof kinds[number]; ticket: number; runner: number; choice: number };
+type Action = { kind: typeof kinds[number] | 'retry-progress'; ticket: number; runner: number; choice: number };
 const actions = fc.array(fc.record({ kind: fc.constantFrom(...kinds), ticket: fc.nat(ids.length - 1),
   runner: fc.nat(creds.length - 1), choice: fc.nat(5) }), { maxLength: 60, size: 'large' });
 
-async function play(list: Action[], admin: TestKey) {
+async function play(list: Action[], admin: TestKey, owner?: TestKey) {
   await reset({ trace: false });
   let now = T0;
   await setClock(now);
   await setAdminKeys(admin);
+  if (owner) expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
   const session = await adminSession(admin);
   const ui = async (route: string, body: object) => {
     const res = await sessionCall(session, `/v1/ui/${route}`, {
@@ -169,6 +170,10 @@ async function play(list: Action[], admin: TestKey) {
         }
         case 'withdraw': if (a.choice === 0 && git.tickets.has(id)) git.close(id, 'withdrawn'); break;
         case 'hold': case 'lift': ({ status, json: reply } = await ui(`overrides/${encodeURIComponent(ticket)}`, { hold: a.kind === 'hold' })); break;
+        case 'retry-progress':
+          ({ status, json: reply } = await keyCall(owner!, `/v1/owner/docs/tickets/${id}/resolve`, { decision: 'baton:no-progress', answer: 'retry' }));
+          expect(status, JSON.stringify(reply)).toBe(200);
+          break;
         case 'confirm': case 'release':
           if (unconfirmed) ({ status, json: reply } = await ui(`claims/${unconfirmed[0]}/${a.kind}`, { confirm: true }));
           break;
@@ -219,6 +224,7 @@ it('S-BTN-334: the local core preserves safety through random interleavings', as
 
 it('S-BTN-334: exercises the rare branches and both claim ceilings', async () => {
   const admin = await makeKey('ssh-ed25519', 'property-admin');
+  const owner = await makeKey('ssh-ed25519', 'property-owner');
   const a = (kind: Action['kind'], ticket = 0, runner = 0, choice = 0): Action => ({ kind, ticket, runner, choice });
   const sync = [a('observe'), a('post')];
   const covered = await play([
@@ -228,15 +234,15 @@ it('S-BTN-334: exercises the rare branches and both claim ceilings', async () =>
     ...sync, a('claim', 3), a('claim', 4, 1), a('released', 3),
     a('claim', 1), a('advance', 1), a('observe'), a('suspended', 1), a('post'), ...sync,
     a('claim', 1), a('suspended', 1, 0, 5), ...sync, a('confirm', 1),
-    // Break the suspension streak so this trace can exercise the subsequent owner release.
-    a('claim', 1), a('released', 1), ...sync,
+    a('retry-progress', 1),
     a('claim', 1), a('suspended', 1, 0, 5), ...sync, a('release', 1),
+    a('retry-progress', 1),
     a('hold', 1), a('claim', 1), a('lift', 1), a('claim', 1),
     a('advance', 1), a('advance', 1), a('advance', 1), a('advance', 1), a('advance', 1, 0, 3), a('advance', 1),
     a('done', 1, 0, 1), a('git', 1), a('git', 1), a('git', 1, 0, 2), ...sync,
     a('post'), a('claim', 2), a('withdraw', 2), ...sync,
     a('git', 3), ...sync, a('claim', 3), a('git', 3, 0, 5), ...sync,
-  ], admin);
+  ], admin, owner);
   expect([...covered]).toEqual(expect.arrayContaining([
     'several-claims', 'refused:max-claims', 'reap', 'fenced', 'fence-timeout', 'silence-reap',
     'released', 'sync-confirmed', 'owner-confirmed', 'release', 'hold', 'lift', 'started:fix', 'started:merge',
