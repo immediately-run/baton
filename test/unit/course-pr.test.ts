@@ -485,10 +485,11 @@ describe('create-pr: three rounds, then the owner', () => {
     const graph = { ...CREATE_PR_COURSE, legs: { ...CREATE_PR_COURSE.legs, review: { ...CREATE_PR_COURSE.legs.review, max_runs: 1 } } };
     const replacement = pr({ number: 2, pushedAt: T0 + 10, repository: 'o/new', checks: ['success'] });
     const old = { ...reviewRun(three[0]), evidence: 'https://github.com/o/old/pull/1#issuecomment-1', reached: 'reviewed', finished_at: T0 };
-    const place = (leg: RecordedLeg) => stationsPr({ tickets: [ticket('A', { repos: ['o/new'] })], facts: [replacement],
+    const place = (leg: RecordedLeg, repos = ['o/new']) => stationsPr({ tickets: [ticket('A', { repos })], facts: [replacement],
       repository: 'o/home', closed: new Set(), graph, baton: { legs: [leg] } }).stations.A;
     expect(place(old)).toMatchObject({ station: 'fixed', next_leg: 'adjudicate', decisions: [{ id: 'review-rounds-1' }] });
     expect(place({ ...old, evidence: 'https://github.com/o/old/pull/1' })).toMatchObject({ station: 'pr-open', next_leg: 'review' });
+    expect(place(old, ['o/new', 'o/old'])).toMatchObject({ station: 'pr-open', next_leg: 'review' });
   });
 
   it('S-BTN-43: the later recorded verdict wins when forge timestamps tie', () => {

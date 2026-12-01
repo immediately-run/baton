@@ -257,19 +257,23 @@ const verdictsOf = (f: PrFact) => [...f.reviews].filter((r) => verdictOf(r) != n
 type RecordedReview = { at: number; verdict?: PrFact['reviews'][number] };
 
 /** A completed standard review's close posts a validated verdict before returning a comment
- *  URL (pr-close.ts). The run still spends a round if its comment is no longer in scope.
- *  In that case the run's completion supplies a time, but no approval or finding. */
-function recordedReviews(record: RecordedLeg[], ticket: string, verdicts: Map<string, PrFact['reviews'][number]>): RecordedReview[] {
+ *  URL (pr-close.ts). When the ticket drops that repository, the completion still supplies
+ *  a round and a time, but no approval or finding. In-scope verdicts still need forge trust. */
+function recordedReviews(record: RecordedLeg[], ticket: SourceTicket, home: string | null | undefined, verdicts: Map<string, PrFact['reviews'][number]>): RecordedReview[] {
   const seen = new Set<string>();
   const reviews: RecordedReview[] = [];
   for (const r of record) {
-    if (r.ticket !== ticket || r.leg !== 'review' || seen.has(r.evidence)) continue;
+    if (r.ticket !== ticket.id || r.leg !== 'review' || seen.has(r.evidence)) continue;
     const verdict = verdicts.get(r.evidence);
-    const [page, fragment, extra] = r.evidence.split('#');
     if (verdict) reviews.push({ at: verdict.submittedAt, verdict });
-    else if (r.reached === 'reviewed' && r.finished_at != null && extra === undefined && page.startsWith('https://')
-      && parsePrUrl(page) && /^(?:issuecomment-|note_)\d+$/.test(fragment ?? '')) reviews.push({ at: r.finished_at });
-    else continue;
+    else {
+      const [page, fragment, extra] = r.evidence.split('#');
+      const old = page.startsWith('https://') ? parsePrUrl(page) : null;
+      if (r.reached !== 'reviewed' || r.finished_at == null || extra !== undefined
+        || !/^(?:issuecomment-|note_)\d+$/.test(fragment ?? '') || !old || !home
+        || sameRepo(old.path, home) || ticket.repos?.some((repo) => sameRepo(old.path, repo))) continue;
+      reviews.push({ at: r.finished_at });
+    }
     seen.add(r.evidence);
   }
   // syncRecord serves finished runs newest first. Reverse before the stable timestamp sort so
@@ -844,7 +848,7 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
     const fact = together(mine);
     // Recorded reviews are ticket-wide; only current PRs can drive the next merge or fix.
     const activeReviewRefs = new Set(fact.reviews.map((v) => v.url));
-    const reviews = recordedReviews(record, t.id, verdictByUrl);
+    const reviews = recordedReviews(record, t, ctx.repository, verdictByUrl);
     const grant = roundAnswers.find((a) => a.answer === 'round' && a.rounds === reviews.length);
     const reviewFixes = fixes.flatMap((f) => f.from === 'reviewed' && f.finished_at != null ? [f.finished_at] : []);
     const grantFix = grant && fixes.find((f) => f.from === 'reviewed' && f.finished_at != null && f.finished_at >= grant.at);

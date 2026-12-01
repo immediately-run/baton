@@ -189,16 +189,19 @@ function siblingCiOf(facts) {
   return "green";
 }
 var verdictsOf = (f) => [...f.reviews].filter((r) => verdictOf(r) != null).sort((a, b) => a.submittedAt - b.submittedAt);
-function recordedReviews(record, ticket, verdicts) {
+function recordedReviews(record, ticket, home, verdicts) {
   const seen = /* @__PURE__ */ new Set();
   const reviews = [];
   for (const r of record) {
-    if (r.ticket !== ticket || r.leg !== "review" || seen.has(r.evidence)) continue;
+    if (r.ticket !== ticket.id || r.leg !== "review" || seen.has(r.evidence)) continue;
     const verdict = verdicts.get(r.evidence);
-    const [page, fragment, extra] = r.evidence.split("#");
     if (verdict) reviews.push({ at: verdict.submittedAt, verdict });
-    else if (r.reached === "reviewed" && r.finished_at != null && extra === void 0 && page.startsWith("https://") && parsePrUrl(page) && /^(?:issuecomment-|note_)\d+$/.test(fragment ?? "")) reviews.push({ at: r.finished_at });
-    else continue;
+    else {
+      const [page, fragment, extra] = r.evidence.split("#");
+      const old = page.startsWith("https://") ? parsePrUrl(page) : null;
+      if (r.reached !== "reviewed" || r.finished_at == null || extra !== void 0 || !/^(?:issuecomment-|note_)\d+$/.test(fragment ?? "") || !old || !home || sameRepo(old.path, home) || ticket.repos?.some((repo) => sameRepo(old.path, repo))) continue;
+      reviews.push({ at: r.finished_at });
+    }
     seen.add(r.evidence);
   }
   return reviews.reverse().sort((a, b) => a.at - b.at);
@@ -519,7 +522,7 @@ function stationsPr(ctx) {
     });
     const fact = together(mine);
     const activeReviewRefs = new Set(fact.reviews.map((v) => v.url));
-    const reviews = recordedReviews(record, t.id, verdictByUrl);
+    const reviews = recordedReviews(record, t, ctx.repository, verdictByUrl);
     const grant = roundAnswers.find((a) => a.answer === "round" && a.rounds === reviews.length);
     const reviewFixes = fixes.flatMap((f) => f.from === "reviewed" && f.finished_at != null ? [f.finished_at] : []);
     const grantFix = grant && fixes.find((f) => f.from === "reviewed" && f.finished_at != null && f.finished_at >= grant.at);

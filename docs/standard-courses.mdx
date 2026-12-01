@@ -64,8 +64,8 @@ Two things in `create-pr` run without an agent (2026-10-24):
   and runs without a verdict do not spend a round. Replacing a PR, even across repositories,
   does not restore spent rounds. A verdict no longer readable cannot authorize a merge, and
   when forge verdict timestamps tie the later recorded run takes precedence. At the course's
-  limit (three by default), `adjudicate` waits at `reviewed` if changes remain, or at `fixed` once the pushed
-  head passes its gate. The gate reuses a recorded verdict for that head and default-branch
+  limit (three by default), `adjudicate` waits at `reviewed` if changes remain, or at `fixed`
+  once the pushed head passes its gate. The gate reuses a recorded verdict for that head and default-branch
   commit. No runner is offered the ticket while it waits. The question is listed under Needs you
   as `review-rounds-3`, asking
   *"3 failed reviews — manual review or start a 4th round?"* and linking the PR — and no agent
