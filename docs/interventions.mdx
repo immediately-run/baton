@@ -2005,3 +2005,11 @@ Written at the owner's word, so that no detail is kept only in a session's conte
 - **Why it was needed:** three questions.
 - **Resolution:** The owner: "I did not stop it intentionally, please investigate what happened here."; "I approve --dev" (for owner repo resync baton only); of B-269's fix, "fine, lets wait a bit".
 - **Autonomous handling:** none.
+
+## 2026-12-01 14:26 — B-318's dispatch test run; FLDH-60's stop explained
+
+- **Host:** bering
+- **Tickets:** B-318, FLDH-60
+- **Why it was needed:** the owner approved --dev for owner repo resync baton and asked what stopped FLDH-60's build.
+- **Resolution:** The resync was sent once, 13:24:47 UTC, from main's clean checkout; Baton answered ok and GitHub showed no workflow_dispatch in the next 84 s (newest dispatched run: 2026-11-26, by immediately-run-worker). FLDH-60: the session record of 13:13:01 UTC says 'Background task stopped from Remote Control'; the subagent was in its mutation tests (138 lines of results). Two orphaned test processes it left (734933, 736312) were stopped by PID.
+- **Autonomous handling:** none.
