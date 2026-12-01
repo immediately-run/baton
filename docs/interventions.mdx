@@ -2157,3 +2157,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** both were held non-retryable:blocked by main's broken wiki check, which was the only failure in their merge legs' tests (npm test ran lint, vitest, model:links, check:api and check:spec before it).
 - **Resolution:** owner resolve baton B-437 and B-269 baton:retries retry, by the owner key and the released CLI, after #547 merged and its sync ended (completed success).
 - **Autonomous handling:** a hold for a fault of the default branch lifts itself when the branch's check passes again (no ticket yet).
+
+## 2026-12-01 16:46 — #532 merged (records)
+
+- **Host:** bering
+- **Tickets:** #532
+- **Why it was needed:** its test check read SUCCESS on 409f60d24f7faa9370dfa9316795da4d87a788bd and no merge leg was running (B-435 and B-453 run-tests, B-438 implement).
+- **Resolution:** Merged by full head sha: MERGED 59d193bb42fec7a2965150d45227378438f1ddf7. Records continue on docs/interventions-1201d.
+- **Autonomous handling:** none; a record.
