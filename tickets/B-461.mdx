@@ -1,0 +1,52 @@
+---
+id: B-461
+status: available
+topics: [baton]
+owns: {}
+prs: []
+title: "B-461 — A push the forge’s own server fails is transient"
+depends_on: []
+updated: 2026-12-01
+tags: [roadmap-item]
+project: baton
+order: 3
+description: "A push rejected by the forge’s server (GitHub’s fatal error in commit_refs_rules) ends a leg blocked or contract-output and holds the ticket until a person retries it. It is a transient failure: the push is tried again, then the leg ends cannot-finish:transient."
+repos: [baton]
+---
+
+**Brief:** the owner, 2026-12-01 (in a Claude Code session on bering), asked for a yes or no on filing this: "Yes".
+
+**Spec:** [BATON_SPEC §9](../spec/BATON_SPEC/09-claims.md) (the `cannot-finish` classes), [BATON_SPEC §7](../spec/BATON_SPEC/07-conditions.md) ([R-BTN-195](../spec/BATON_SPEC/07-conditions.md#sec-7-1), `error.transient`).
+
+**Depends on:** none. **Related:** B-443.
+
+### What is wrong today
+
+- **The stub's push.** `pushFailure` (`src/defaults/push-failure.ts`) reads every `[remote rejected]` line as a refusal and raises `error.blocked`, which holds the ticket at once. A protected branch is a refusal. `fatal error in commit_refs_rules` is the forge's server failing.
+- **The agent's push.** B-443's implement (2026-12-01) was rejected twice with that error, so no PR existed. Its stub ended `contract-output`, which also holds. The supervisor retried it by hand at 15:48, and the proposal it had committed (`4ca96382`) was never pushed.
+
+### What to build
+
+1. **Name the server's failures.** `pushFailure` classifies a rejection whose reason is the server's own error (an internal error, a fatal error in a hook the forge runs itself, a 5xx) as `error.transient`. A policy refusal, a permission failure and an unknown reason stay as they are. The known reasons are one table, with its evidence.
+2. **Try again first.** The stub retries such a push a few times, with waits, in the same leg.
+3. **The agent's push.** When a leg that must open a PR finds none, and the checkout's branch has commits the forge lacks, the stub pushes them itself (with rule 2). If that push is refused by the server, the leg ends `transient`, naming the branch and the sha. If it succeeds, the missing PR is judged as today.
+
+### Trust
+
+Rule 3 pushes only to the leg's own branch patterns, with the access the leg already holds, and never forces. The forge's message is free text under §12.3: it is matched against the table and shown as text.
+
+### Invariants
+
+- A protected branch, a permission failure and an unknown rejection still hold the ticket.
+- A push that was accepted is never repeated as a different commit.
+
+### Exit criteria
+
+- [ ] Tests over the table: `fatal error in commit_refs_rules` and a 5xx are `transient`; a protected branch, a 403 and an unknown reason are not.
+- [ ] A leg whose push is refused by the server twice and then accepted finishes.
+- [ ] A leg whose agent committed and could not push has its commits on the forge, or ends `transient` naming them.
+- [ ] The scenario is named and `npm test` is green.
+
+## Status
+
+_filed 2026-12-01. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._
