@@ -455,6 +455,16 @@ export function seedClaimLeg(fields: ClaimLegSeed): Promise<void> {
   return withCore((core) => insertFixture(core.store, 'claim_legs', fields));
 }
 
+/** Record the finished review behind a fake forge verdict in a sync scenario. */
+export async function seedRecordedReview(ticket: string, url: string, at: number): Promise<void> {
+  const runner = await register('vm-a');
+  const request = `review:${url}`;
+  const claimId = await seedClaim({ ticket_id: ticket, runner_id: runner.id, request_id: request, nonce: request,
+    snapshot_sha: '', claimed_at: at - 1, status: 'released', ended_at: at, end_reason: 'released:requested' });
+  await seedClaimLeg({ claim_id: claimId, seq: 1, leg: 'review', from_station: 'pr-open', to_station: 'reviewed',
+    started_at: at - 1, started_observation: 0, finished_at: at, evidence: url });
+}
+
 /** S-BTN-243: give the bulk-seeded historical claims recorded runs, then reassign one holder. */
 export async function seedHistoricalChainRuns(runner: number, ticketId: string, requestId: string): Promise<void> {
   await rows(`INSERT INTO claim_legs (claim_id, seq, leg, from_station, started_at, started_observation)

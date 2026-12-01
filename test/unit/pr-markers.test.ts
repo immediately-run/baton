@@ -73,14 +73,17 @@ describe('markerOf, verifiedMarkers and gateOfBranch', () => {
     const first = { ...green, message: `${green.message}\nBaton-Tested-Base: ${sha('e')}` };
     const fresh = { ...green, sha: sha('d'), at: 4, parent: first.sha, message: `${msg('green', first.sha, 'n2')}\nBaton-Tested-Base: ${sha('f')}` };
     const ticket = { id: 'B-1', depends_on: [], blocked_by: [] } as unknown as PostedTicket;
-    const baton = { legs: [first, fresh].map((m, i) => ({ ticket: ticket.id, leg: 'run-tests', claim_nonce: `n${i + 1}`, evidence: m.sha })) };
+    const url = 'https://github.com/o/r/pull/1#issuecomment-1';
+    const baton = { legs: [...[first, fresh].map((m, i) => ({ ticket: ticket.id, leg: 'run-tests', claim_nonce: `n${i + 1}`, evidence: m.sha })),
+      { ticket: ticket.id, leg: 'review', claim_nonce: 'r', evidence: url }] };
     const place = (defaultHead: string, commits: BranchCommit[]) => stationsPr({ tickets: [ticket],
       facts: [{ number: 1, state: 'open', head: 'claude/B-1-work', pushedAt: 1, checks: [], commits,
-        reviews: [{ author: 'reviewer', state: 'APPROVED', submittedAt: 3 }] }],
+        reviews: [{ author: 'reviewer', state: 'APPROVED', submittedAt: 3, url }] }],
       closed: new Set(), baton, graph: CREATE_PR_COURSE, defaultHead }).stations[ticket.id];
     expect(place(sha('e'), [head, first])).toMatchObject({ station: 'reviewed', next_leg: 'merge' });
     expect(place(sha('f'), [head, first])).toMatchObject({ station: 'reviewed', next_leg: 'run-tests' });
     expect(place(sha('f'), [head, first, fresh])).toMatchObject({ station: 'reviewed', next_leg: 'merge' });
+    expect(place(sha('e'), [head, first, fresh])).toMatchObject({ station: 'reviewed', next_leg: 'merge' });
   });
 });
 

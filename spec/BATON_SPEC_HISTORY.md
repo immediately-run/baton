@@ -18,6 +18,16 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
+- **2026-12-01 — R-BTN-183 and R-BTN-188: the policy selects the trusted merge method (B-267).**
+  Rules changed: R-BTN-188 (the proposed `merge.method` knob, and what applying a preset writes)
+  and R-BTN-183 (the method the trusted runner's CLI uses; on the proposal page, the commit's
+  parents and tree). Fieldhouse's landing gate needs a two-parent commit whose tree it can check
+  against the clean three-way merge. The knob lets an arena require that shape without changing
+  what may land. Unset, the trusted CLI's built-in `merge` applies, not forge settings or repository
+  prose. Neither value changes a guarantee or the cooperative merge leg. The CLI half and its
+  executable scenario stay B-267's, after B-140. The owner, 2026-12-01, of landing the spec part on
+  its own branch and leaving B-267 behind B-140: "yes to all".
+
 - **2026-11-30 — R-BTN-182: a deployment gate may hold the trusted runner's forge credential (B-266).**
   Rules changed: R-BTN-182; §12.8's list of what is left to the deployment; R-BTN-180's note on which
   grants name a trusted leg's capability. Fieldhouse's landing gate holds the merge identity's

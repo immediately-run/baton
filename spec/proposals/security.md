@@ -265,12 +265,16 @@ R-BTN-183 (proposed) — what the merge runner merges. At the PR's exact head `H
   `H` whose `paths` and `blobs` cover every protected path changed,
   and whose blobs equal those paths' blobs in the merge result; the own-progress exception aside.
   Main moving does not void an approval unless it changes an approved path.
-- **How.** Squash or merge at exactly `H`, with the base pinned too (a compare-and-swap push of
-  the merge result onto the main tip it was computed from), and a commit message the merge runner
-  writes itself, carrying no trailer from the branch. A branch that moved since an attestation was
-  made is refused, and the ticket returns to the leg the course names. The leg's end names
-  the merge result as its `ended_at_sha` (R-BTN-8), a commit sha always: §12.9 accounts for
-  the push by it.
+- **How.** At exactly `H` and the checked default branch tip, compute the clean three-way merge
+  tree without any other changes. Refuse on conflict. With the method selected by R-BTN-183,
+  `merge` creates a commit with the tip first and `H` second, even when a fast-forward is possible;
+  `squash` creates a commit with the tip as its only parent. Use the same tree and a commit
+  message the merge runner writes itself, carrying no trailer from the branch. Pin the base by
+  a compare-and-swap push of the result onto the tip it was computed from. A branch that moved
+  since an attestation was made is refused, and the ticket returns to the leg the course names.
+  The leg's end names the resulting commit as its `ended_at_sha` (R-BTN-8); where a `pr-merged`
+  arrival is read (R-BTN-192), its `ref` names that same result, not `H`. §12.9 accounts for the
+  push by the resulting commit.
 - **Leg state** (R-BTN-190). A work branch whose merge result, or any commit in the ticket's
   ranges, holds an entry folding to `.baton-legs` is refused.
 - **Foreign commits.** A commit on a ticket's branch that no claim of that ticket reported is found
@@ -292,6 +296,18 @@ with the gate's receive hook refusing the push. In both cases the leg fails with
 diagnostic. Neither push changes a ref; the runner does not retry with a different ref update or
 fall back to the read repository. An ordinary leg does not use the gate URL even on a host where
 it is configured (R-BTN-182).
+
+### S-BTN-183 variant: merge method
+
+Create divergent base and PR branches with non-conflicting edits on both. Starting from the
+same pinned base and reviewed `H`, run the trusted merge with each policy value. Inspect the
+result's ordered parents and tree:
+`merge` has `[base, H]`, `squash` has `[base]`, and both trees equal the expected merged tree,
+including the edits from both sides and no extra changes. The message is the runner's under
+both methods, and `ended_at_sha` and the `pr-merged` arrival's `ref` name the new commit. Repeat
+with the knob absent and a contributing guide recommending squash: the CLI still uses
+R-BTN-183's built-in default. Repeat with a fast-forwardable head to verify that `merge` still
+has two parents, and with conflicting edits to verify that neither method updates the default ref.
 
 ## 9. Protected paths (R-BTN-184, proposed)
 

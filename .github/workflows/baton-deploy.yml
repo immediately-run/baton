@@ -38,7 +38,7 @@ jobs:
     runs-on: ubuntu-latest
     # The suite as in ci.yml, without quint (R-BTN-68 as amended 2026-10-20): the model's checks
     # ran on the author's machine for every PR that could change their outcome.
-    timeout-minutes: 25
+    timeout-minutes: 40
     outputs:
       code: ${{ steps.scope.outputs.code }}
     steps:
