@@ -481,6 +481,29 @@ describe('create-pr: three rounds, then the owner', () => {
     expect(placed).toMatchObject({ station: 'fixed', next_leg: 'adjudicate', decisions: [{ id: 'review-rounds-1' }] });
   });
 
+  it('S-BTN-43: a replacement in another repository keeps the round without reading the old repository', () => {
+    const graph = { ...CREATE_PR_COURSE, legs: { ...CREATE_PR_COURSE.legs, review: { ...CREATE_PR_COURSE.legs.review, max_runs: 1 } } };
+    const replacement = pr({ number: 2, pushedAt: T0 + 10, repository: 'o/new', checks: ['success'] });
+    const old = { ...reviewRun(three[0]), evidence: 'https://github.com/o/old/pull/1#issuecomment-1', reached: 'reviewed', finished_at: T0 };
+    const place = (leg: RecordedLeg) => stationsPr({ tickets: [ticket('A', { repos: ['o/new'] })], facts: [replacement],
+      repository: 'o/home', closed: new Set(), graph, baton: { legs: [leg] } }).stations.A;
+    expect(place(old)).toMatchObject({ station: 'fixed', next_leg: 'adjudicate', decisions: [{ id: 'review-rounds-1' }] });
+    expect(place({ ...old, evidence: 'https://github.com/o/old/pull/1' })).toMatchObject({ station: 'pr-open', next_leg: 'review' });
+  });
+
+  it('S-BTN-43: the later recorded verdict wins when forge timestamps tie', () => {
+    const approve = v(T0, 'approve');
+    const changes = { ...v(T0, 'changes'), url: 'https://github.com/o/code/pull/1#issuecomment-2' };
+    const reviews = [approve, changes];
+    const runs = reviews.map((r) => ({ ...reviewRun(r), evidence: r.url }));
+    const graph = { ...CREATE_PR_COURSE, legs: { ...CREATE_PR_COURSE.legs, review: { ...CREATE_PR_COURSE.legs.review, max_runs: 2 } } };
+    const place = (legs: RecordedLeg[]) => stationsPr({ tickets: [ticket('A', { repos: ['o/code'] })],
+      facts: [pr({ number: 1, repository: 'o/code', reviews })], repository: 'o/home', closed: new Set(), graph,
+      baton: { legs } }).stations.A;
+    expect(place([runs[1], runs[0]])).toMatchObject({ station: 'reviewed', next_leg: 'adjudicate', decisions: [{ id: 'review-rounds-2' }] });
+    expect(place(runs)).toMatchObject({ station: 'reviewed', next_leg: 'merge' });
+  });
+
   it('a line in git or on the forge is no answer: the comment spelling and an early answer count for nothing (finding 3)', () => {
     // The comment line any pusher can write: still waiting on the owner.
     expect(place([...three, note(T0 + 50, '<!-- baton:adjudicated merge -->\nnothing reproduced')])).toMatchObject({

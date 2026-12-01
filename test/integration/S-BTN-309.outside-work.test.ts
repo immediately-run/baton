@@ -185,12 +185,12 @@ it.each(['closed', 'rounds spent'] as const)('queues conclude from the new revie
   expect(await placement()).toEqual([{ station: 'requested', next_leg: 'conclude' }]);
 });
 
-it.each([false, true])('waits at recorded fixed when the gate passed but the review budget is spent (B-419, replacement: %s)', async (replacement) => {
+it.each([false, true])('waits at recorded fixed when the gate passed but the review budget is spent (B-419, cross-repository replacement: %s)', async (replacement) => {
   const graph = { ...CREATE_PR_COURSE, legs: { ...CREATE_PR_COURSE.legs, review: { ...CREATE_PR_COURSE.legs.review, max_runs: 1 } } };
   const git = await setup(graph);
   const runner = await register('vm-a', { ...INFERS, courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] });
   const { json: { claim_id: id, nonce } } = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:B-166' });
-  const url = 'https://github.com/org/repo/pull/1#issuecomment-1';
+  const url = `https://github.com/org/${replacement ? 'old' : 'repo'}/pull/1#issuecomment-1`;
   expect((await advance('vm-a', runner.secret, id, { leg: 'implement' })).status).toBe(200);
   expect((await advance('vm-a', runner.secret, id, { reached: 'pr-open', leg: 'review' })).status).toBe(200);
   expect((await advance('vm-a', runner.secret, id, { reached: 'reviewed', leg: 'fix', evidence: url })).status).toBe(200);
@@ -205,12 +205,12 @@ it.each([false, true])('waits at recorded fixed when the gate passed but the rev
     ] })];
   if (replacement) {
     facts[0].number = 2;
-    facts.push(pr(1, { state: 'closed', head: 'work/B-166', pushedAt: 10,
-      reviews: [{ author: 'runner', state: 'CHANGES_REQUESTED', submittedAt: 20, url }] }));
+    // The ticket no longer names org/old, so the forge read contains only its replacement.
+    facts[0].repository = 'org/new';
   }
   const sync = async () => {
     const baton = await withCore((core) => ({ ...core.claims.syncRecord('docs'), outside: { ...outsideWorkRecord(core, 'docs', null), sha: null } }));
-    const placed = stationsPr({ tickets: [{ id: 'B-166', repos: [], depends_on: [], blocked_by: [] } as unknown as SourceTicket],
+    const placed = stationsPr({ tickets: [{ id: 'B-166', repos: replacement ? ['org/new'] : [], depends_on: [], blocked_by: [] } as unknown as SourceTicket],
       branchPatterns: ['work/{ticket}'], facts, closed: new Set(), repository: 'org/repo', graph, baton }).stations['B-166'];
     expect(await git.place('B-166', placed).refresh()).toMatchObject({ status: 200 });
   };
