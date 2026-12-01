@@ -2,8 +2,8 @@
 title: "B-265 — The executor brief carries the session's course, the claim's scope and the leg's trusted and check declarations"
 id: B-265
 project: baton
-status: available
-updated: 2026-11-19
+status: done
+updated: 2026-12-01
 repos:
   - baton
 tags:
@@ -20,7 +20,7 @@ order: 141
 
 **Brief:** immediately-run/fieldhouse `spec/FIELDHOUSE_SPEC.md` §6 (the forge gate, fieldhouse#37) has a host service hold every forge credential and give each session a token scoped to its claim. The runner's executor registers that scope before a session starts, and today's `brief` does not carry what it needs. The owner, 2026-11-19, of the Baton changes Fieldhouse's §6 needs: "file these and push to main".
 
-**Spec:** [BATON_SPEC §8.3](../spec/BATON_SPEC/08-runners.md#sec-8-3) ([R-BTN-107](../spec/BATON_SPEC/08-runners.md#sec-8-3): `brief` "holds the session's kind, the ticket, the leg, its input URIs, the hand-off document, the leg's instructions and its agent command, and, as hints, whether the leg is `autonomous` and `reads_only`"), [§12.9](../spec/BATON_SPEC/12-security.md#sec-12-9) (a leg's scope, which the claim answer carries), [§3.4](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4) ([R-BTN-140](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4), [R-BTN-141](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4)).
+**Spec:** [BATON_SPEC §8.3](../../spec/BATON_SPEC/08-runners.md#sec-8-3) ([R-BTN-107](../../spec/BATON_SPEC/08-runners.md#sec-8-3): `brief` "holds the session's kind, the ticket, the leg, its input URIs, the hand-off document, the leg's instructions and its agent command, and, as hints, whether the leg is `autonomous` and `reads_only`"), [§12.9](../../spec/BATON_SPEC/12-security.md#sec-12-9) (a leg's scope, which the claim answer carries), [§3.4](../../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4) ([R-BTN-140](../../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4), [R-BTN-141](../../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4)).
 **Depends on:** none.
 **Used by:** fieldhouse FLDH-61.
 
@@ -54,6 +54,8 @@ The new fields are written by the runner, from Baton's own claim answer (authent
 
 _filed 2026-11-19._
 
-_(2026-11-29: ranked 141 in [Baton 0.1](../docs/plans/baton-0-1.mdx), phase C, by D9's default (the owner, 2026-11-29): Baton's half of Fieldhouse's forge gate, before the release soak, which runs on stage-2 hosts.)_
+_(2026-11-29: ranked 141 in [Baton 0.1](../../docs/plans/baton-0-1.mdx), phase C, by D9's default (the owner, 2026-11-29): Baton's half of Fieldhouse's forge gate, before the release soak, which runs on stage-2 hosts.)_
 
 _2026-11-30: available, https://github.com/immediately-run/baton/pull/505._
+
+_2026-12-01: done, https://github.com/immediately-run/baton/pull/505._
