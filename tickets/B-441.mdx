@@ -1,0 +1,61 @@
+---
+title: "B-441 — The forge broker: B-131's remaining work, after the first partial steps"
+id: B-441
+project: baton
+status: available
+updated: 2026-12-01
+repos:
+  - baton
+  - fieldhouse
+tags:
+  - roadmap-item
+order: 1154
+tier: critical
+description: "What B-131 left: a host-level broker that mints, renews and revokes per-claim forge tokens on Fieldhouse's hosts, no long-lived forge credential in a VM, and durable revocation."
+topics:
+  - baton
+owns: {}
+prs: []
+depends_on: []
+needs:
+  - "person:the owner rules on the stage-1 App exception or the stage-2 forge gate for B-441"
+---
+
+**Brief:** the owner, 2026-12-01 (in a Claude Code session on bering), to "file its remaining work as a new ticket and then close #467": "yes". This ticket carries B-131's open criteria; B-131 ends with its merged parts.
+
+**Spec:** [BATON_SPEC §12.9](../spec/BATON_SPEC/12-security.md#sec-12-9) (the host forge broker); [§8.3](../spec/BATON_SPEC/08-runners.md#sec-8-3) ([R-BTN-107](../spec/BATON_SPEC/08-runners.md#sec-8-3)); FIELDHOUSE_SPEC R-FH-3, R-FH-11, R-FH-90; `docs/security-model.mdx` (OWASP mapping, hole 3).
+
+**Depends on:** none in Baton. **Waits for the owner:** whether Fieldhouse authorizes a stage-1 GitHub App exception, or only the stage-2 forge gate (FLDH-60, FLDH-61). A leg cannot settle it: ask before implementing. **Related:** B-131 (what is built), B-140.
+
+### What is built
+
+- Baton's signed broker reads (`GET /v1/forge-scope/runner/{run}` and `/broker/{run}`), from B-131's merged work.
+- The finished leg's session kept for its hand-off, with a session given a forge proof ended at the advance (#523).
+- Fieldhouse#49's broker prototype, merged with a rollout hold: not a stage-1 replacement.
+
+### What to build
+
+1. **The broker in service** (B-131 items 1 to 3): it holds the App's key, mints a token for a live claim's repositories only, and renews and revokes it; hosts' standing forge credentials leave the VM.
+2. **Durable revocation** (B-131 item 5): an unobserved end, reap or fence must revoke without relying on the executor's `stop` or the prototype's reconciliation.
+3. **Separate grant retirement and session state**, so a session that asked for proof need not be stopped at the advance.
+4. **The kept session's gaps** (the independent review of #467): a fallback when a kept session dies in a wait, a handle for it in the runner's state file, and tests of drain and signal in a wait.
+
+### Exit criteria
+
+- [ ] The owner's choice between the stage-1 exception and the stage-2 gate is recorded, and the Fieldhouse spec amended to it
+- [ ] The broker runs on a first host; no long-lived forge credential in any VM
+- [ ] A registered scenario on a real forge: a token for one repository is refused on another; after the claim ends it is revoked; a runner with no claim gets none; it cannot change a workflow file
+- [ ] `npm test` and `npm run typecheck` green
+
+### Trust
+
+The App key stays on the broker's host. Baton never sees it or a token. A human runs anything with it.
+
+### Invariants
+
+- A hand-off never runs in, or with the forge scope of, the next run.
+- A token names only the claim's home and listed repositories.
+
+## Status
+
+_filed 2026-12-01. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._

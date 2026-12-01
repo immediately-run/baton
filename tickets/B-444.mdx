@@ -1,0 +1,54 @@
+---
+title: "B-444 — A check at filing: too many deliverables, owner-only criteria, a missing dependency"
+id: B-444
+project: baton
+status: available
+updated: 2026-12-01
+repos:
+  - baton
+tags:
+  - roadmap-item
+order: 1116
+description: "Tickets that cannot be delivered in one PR are found only after their review rounds are spent. Warn at filing."
+topics:
+  - baton
+owns: {}
+prs: []
+depends_on: []
+---
+
+**Brief:** the owner, 2026-12-01 (in a Claude Code session on bering), asked how to avoid the interventions B-267, B-268, B-45 and B-131 needed, and to "file the three tickets above, and move B-437 up", answered "yes".
+
+**Spec:** `docs/ticket-sources.mdx`, `AGENTS.md`; `baton tickets check` and `baton tickets create`.
+
+**Depends on:** none. **Related:** B-442 (the check at implement), B-443.
+
+### What is wrong today
+
+B-45 bundled eight items and a live check only the owner can run, and its one PR was reviewed twelve times. B-267 and B-268 named no dependency, though the spec sections they cite are marked `partly B-140`.
+
+### What to build
+
+1. `baton tickets check` warns, as a report and never as a finding that fails, when a ticket:
+   - cites a rule whose status token names an undone ticket that is neither in `depends_on:` nor named in its body as not needed;
+   - has more than a set number of numbered build items or exit criteria (choose the bound from the filed tickets and say it);
+   - has a criterion that needs a person or a live credential, by the words the check lists, with no `needs:` entry.
+2. `baton tickets create` prints the same warnings for the new ticket.
+3. One way for the author to answer a warning, so it is not shown again for the same text.
+
+### Exit criteria
+
+- [ ] Unit tests of each warning with a ticket that has it and one that does not; B-267 as filed gives the first, and B-45 as filed the second and third.
+- [ ] `npm run check:tickets` stays exit 0 on warnings; `npm test` green.
+
+### Trust
+
+Read-only over ticket text, which is data: no text in a ticket changes what is checked.
+
+### Invariants
+
+- No existing ticket becomes a failure.
+
+## Status
+
+_filed 2026-12-01. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._
