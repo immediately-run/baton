@@ -2317,3 +2317,123 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** its merge leg (20:00) was refused by the stub: the branch conflicts with the default branch. The 18:55 entry expected the merge leg to resolve it; its stub refuses before the agent starts.
 - **Resolution:** Pushed e4b268d2 to claude/B-437-review-owner-question, unclaimed: origin/main merged, conflicts only in 39 generated bundles, rebuilt by scripts/write-standard-sources.mjs and copied to create-pr as B-269's agent did. repo init --check, typecheck, the checks and 291 tests pass. The new head needs a review (round 4 of 8).
 - **Autonomous handling:** a conflicting PR at reviewed is queued to the fix leg, whose instructions cover it, with no hold.
+
+## 2026-12-01 21:01 — B-437 retried after its conflict was resolved
+
+- **Host:** bering
+- **Tickets:** B-437 (#529)
+- **Why it was needed:** its hold from the merge refusal stayed after the push of e4b268d2 placed it at fixed.
+- **Resolution:** owner resolve baton B-437 baton:retries retry by the owner key and the released CLI; its gate and a review are next.
+- **Autonomous handling:** a hold set for a conflict lifts when the head that conflicted is replaced.
+
+## 2026-12-01 21:26 — fieldhouse#81 merged
+
+- **Host:** bering
+- **Tickets:** fieldhouse#81
+- **Why it was needed:** the owner, 21:2x: "merge please" (after the two departures from the spec were put to them, for #79).
+- **Resolution:** Merged by full head sha, check SUCCESS: MERGED de6270abb7f0cf4465b2fe230e2aa1f58dbf30ce. No install, no host change.
+- **Autonomous handling:** none: the owner's merge.
+
+## 2026-12-01 21:26 — fieldhouse#79 merged (FLDH-60, the forge gate)
+
+- **Host:** bering
+- **Tickets:** fieldhouse#79, FLDH-60
+- **Why it was needed:** the owner: "merge please", after the two departures from the spec (401 for git's credential-less first request; refusals past 600 a minute with no live grant counted, not logged one by one) were put to them.
+- **Resolution:** Merged by full head sha, check SUCCESS, the head the supervisor reviewed: MERGED 141b907eea02889e5e529f2d9d016a8c93fc62fb. No install, no host change. FIELDHOUSE_SPEC does not yet say the departures.
+- **Autonomous handling:** none: the owner's merge.
+
+## 2026-12-01 21:27 — B-463 filed
+
+- **Host:** bering
+- **Tickets:** B-463, B-318
+- **Why it was needed:** the owner: "file both" (a conflict at reviewed; syncs that don't wait for a push). The sync ticket is not filed: B-318 (#555, in fix) is it.
+- **Resolution:** Opened https://github.com/immediately-run/baton/pull/560, ticket only.
+- **Autonomous handling:** none: filing at the owner's word.
+
+## 2026-12-01 21:35 — spec PR for FLDH-60's departures opened
+
+- **Host:** bering
+- **Tickets:** fieldhouse FLDH-60
+- **Why it was needed:** the owner: "open it".
+- **Resolution:** Opened https://github.com/immediately-run/fieldhouse/pull/82; its merge is the owner's.
+- **Autonomous handling:** none: the owner's word.
+
+## 2026-12-01 21:35 — new executor staged beside the live one
+
+- **Host:** bering
+- **Tickets:** bering's executor pin, FLDH-81
+- **Why it was needed:** the owner: "go through to the restart tonight".
+- **Resolution:** ~/factory/fieldhouse-141b907 checked out at 141b907 with npm ci --omit=dev --no-bin-links in the bundle; digest 3f94da87…; 211 Node and 34 Python tests pass; the live digest df2b7cc7… was reproduced by the same method. Start script written, nothing restarted; the live checkout is untouched.
+- **Autonomous handling:** none: the owner's planned step.
+
+## 2026-12-01 21:37 — runner drained for the new executor
+
+- **Host:** bering
+- **Tickets:** bering's runner, run-20261201-150423-r1
+- **Why it was needed:** the owner: "go through to the restart tonight"; B-435's merge leg had ended and no merge leg was running (baton:B-318:fix baton:B-401:review baton:B-437:fix).
+- **Resolution:** SIGTERM to node PID 2377000. It restarts from start-runner-8cfa45d9-fh141b907-c3.sh once the owner's sandbox check exits 0.
+- **Autonomous handling:** none: the owner's planned step.
+
+## 2026-12-01 21:37 — #560 merged: B-463
+
+- **Host:** bering
+- **Tickets:** #560
+- **Why it was needed:** test SUCCESS on its head, no merge leg running.
+- **Resolution:** Merged by full head sha: MERGED b628c73c109e24db95fbbb8eff4ffd14dcde6f77.
+- **Autonomous handling:** none: a ticket.
+
+## 2026-12-01 21:40 — executor check failed on a stale wrapper path
+
+- **Host:** bering
+- **Tickets:** bering's executor, #543
+- **Why it was needed:** the owner's run of executor-sandbox.mjs failed: it starts src/runner/legProcess.mjs, which needs legClient.mjs; the runner uses the one-file .local/legProcess.mjs.
+- **Resolution:** A scratchpad copy of the check, changed only in the wrapper and the bundle's path, is for the owner to run. Nothing restarted.
+- **Autonomous handling:** the executor's check finds the CLI's built wrapper, as the runner does.
+
+## 2026-12-01 21:45 — Fieldhouse PR: checks build the CLI's wrapper
+
+- **Host:** bering
+- **Tickets:** fieldhouse
+- **Why it was needed:** the owner: "ye" to fixing the check.
+- **Resolution:** Opened https://github.com/immediately-run/fieldhouse/pull/83; its merge is the owner's.
+- **Autonomous handling:** none: the owner's word.
+
+## 2026-12-01 21:53 — executor check passed
+
+- **Host:** bering
+- **Tickets:** bering's executor
+- **Why it was needed:** the owner ran the corrected executor-sandbox.mjs against ~/factory/fieldhouse-141b907: 29 lines, all ok (run by the owner, with the leg secrets).
+- **Resolution:** The restart on 3f94da87… follows when the drain ends, under "go through to the restart tonight".
+- **Autonomous handling:** none: the owner's step.
+
+## 2026-12-01 21:57 — the owner's overnight approvals
+
+- **Host:** bering
+- **Tickets:** bering's runner
+- **Why it was needed:** the owner, 2026-12-01 about 21:55, asked before the night: "You may if necessary" (restart on the old script, start-runner-8cfa45d9-c3.sh, if legs fail because of the new executor) and "Yes" (restart the runner if it exits by itself).
+- **Resolution:** Valid this night only, until the owner is back on 2026-12-02. Bounds as put to them: at most two restarts after an exit, and stop if it exits twice within an hour.
+- **Autonomous handling:** a supervisor service that restarts a runner that exits, within a bound.
+
+## 2026-12-01 21:58 — added: a refused merge of #558, and why Baton sends no sync
+
+- **Host:** bering
+- **Tickets:** #558, B-318
+- **Why it was needed:** written 22:00, for the owner's question. (1) 20:23: the merge of #558 was refused (GitHub showed the old head's green check; --match-head-commit caught it), and #558 was then held for B-453's merge leg; #559 contains it. (2) The owner read the Sync page: last accepted 778, last refusal none in this window, last sync dispatch none, window opened 4 minutes before (about 21:39).
+- **Resolution:** (2) By the code, an opened window is Baton deciding to send, yet GitHub lists no dispatched run since 2026-11-26. An unset BATON_GITHUB_APP_ID or BATON_GITHUB_APP_KEY, or a transport failure, sends nothing and logs no refusal; a token refused by GitHub would be logged. Not confirmed; the owner's to check. Nothing was changed.
+- **Autonomous handling:** a send that is not configured shows on the Sync page.
+
+## 2026-12-01 22:07 — runner restarted on the new executor
+
+- **Host:** bering
+- **Tickets:** bering's runner
+- **Why it was needed:** the drain of run-20261201-150423-r1 ended with code 0 at 22:07 after 7 h; the owner's check had passed ("go through to the restart tonight").
+- **Resolution:** Started in tmux 0:runner-1 from start-runner-8cfa45d9-fh141b907-c3.sh: session run-20261201-220715-r1, node PID 3274571, executor sha256:3f94da87…, CLI 8cfa45d9. Way back: start-runner-8cfa45d9-c3.sh (old executor df2b7cc7…).
+- **Autonomous handling:** none: the owner's planned step.
+
+## 2026-12-01 22:27 — #558 merged (records), for its sync
+
+- **Host:** bering
+- **Tickets:** #558, B-437, B-318, B-401
+- **Why it was needed:** test SUCCESS on 72764706, docs only, contained in #559; claims baton:B-443:review baton:B-438:review baton:B-454:run-tests, no merge leg; three tickets waited on a sync.
+- **Resolution:** Merged by full head sha: MERGED 9199b8e9b161722ad46214038da1811519a622bb.
+- **Autonomous handling:** B-318: Baton's alarm starts a sync when work waits.
