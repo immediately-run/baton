@@ -3160,7 +3160,7 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
       number: 1, head: 'claude/A-1-x', state: 'open', repository: 'o/r', sameRepository: true, url: 'https://github.com/o/r/pull/1', commits: expect.any(Array),
       checks: ['success', 'timed_out', null], pushes: [Date.parse('2026-10-02T00:00:00Z')], pushedAt: Date.parse('2026-10-02T00:00:00Z'),
       reviews: [
-        { author: 'x', state: 'APPROVED', submittedAt: Date.parse('2026-10-03T00:00:00Z'), body: '<!-- baton:verdict approve -->' },
+        { author: 'x', state: 'APPROVED', submittedAt: Date.parse('2026-10-03T00:00:00Z'), body: '' },
         { author: 'x', state: 'COMMENTED', submittedAt: Date.parse('2026-10-04T00:00:00Z'), body: '<!-- baton:verdict changes -->' },
       ],
     });
@@ -3221,7 +3221,7 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
   it('reads over REST in full each connection that overflows: commits, reviews and the head\'s check runs (B-35)', async () => {
     const at = (i: number) => new Date(Date.parse('2026-10-01T00:00:00Z') + i * 60_000).toISOString();
     const commits = Array.from({ length: 150 }, (_, i) => ({ commit: { committer: { date: at(i) } } }));
-    const reviews = Array.from({ length: 150 }, (_, i) => ({ ...who('MEMBER', `r${i}`, at(i)), state: 'COMMENTED' }));
+    const reviews = Array.from({ length: 150 }, (_, i) => ({ ...who('MEMBER', `r${i}`, at(i)), state: i % 2 ? 'APPROVED' : 'CHANGES_REQUESTED' }));
     const runs = Array.from({ length: 150 }, (_, i) => ({ conclusion: i === 149 ? 'failure' : 'success' }));
     serve({
       '/repos/o/r/pulls?state=all': [pr(1, 'claude/A-1-x', 'open')],
@@ -3236,7 +3236,7 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
     const [fact] = await githubFacts(dir, () => {}, () => true);
     expect(fact.pushes).toHaveLength(150);
     expect(fact.pushedAt).toBe(Date.parse(at(149)));
-    expect(fact.reviews.map((r) => r.body)).toEqual(reviews.map((r) => r.body));
+    expect(fact.reviews).toEqual(reviews.map((r) => ({ author: 'x', state: r.state, submittedAt: Date.parse(r.submitted_at), body: '' })));
     expect(fact.checks).toHaveLength(150);
     expect(fact.checks.at(-1)).toBe('failure');
     expect(calls.slice().sort()).toEqual([
