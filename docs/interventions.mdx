@@ -2357,3 +2357,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** the owner: "open it".
 - **Resolution:** Opened https://github.com/immediately-run/fieldhouse/pull/82; its merge is the owner's.
 - **Autonomous handling:** none: the owner's word.
+
+## 2026-12-01 21:35 — new executor staged beside the live one
+
+- **Host:** bering
+- **Tickets:** bering's executor pin, FLDH-81
+- **Why it was needed:** the owner: "go through to the restart tonight".
+- **Resolution:** ~/factory/fieldhouse-141b907 checked out at 141b907 with npm ci --omit=dev --no-bin-links in the bundle; digest 3f94da87…; 211 Node and 34 Python tests pass; the live digest df2b7cc7… was reproduced by the same method. Start script written, nothing restarted; the live checkout is untouched.
+- **Autonomous handling:** none: the owner's planned step.
