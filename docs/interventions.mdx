@@ -1606,3 +1606,554 @@ Written at the owner's word, so that no detail is kept only in a session's conte
   conflicts with `main` otherwise stays open.
 - **Resolution:** closed with a comment pointing at #528; its branch is kept.
 - **Autonomous handling:** none.
+
+## 2026-12-01 11:23 — merged #530 (records)
+
+- **Host:** bering
+- **Tickets:** #530
+- **Why it was needed:** nothing on the course merges a record.
+- **Resolution:** merged at the head whose `test` check read SUCCESS, with `--match-head-commit`.
+- **Autonomous handling:** none.
+
+## 2026-12-01 11:24 — opened #531: the spec-history entry B-409's review asks for
+
+- **Host:** bering
+- **Tickets:** B-409 (#518)
+- **Why it was needed:** rounds 2, 3 and 4 blocked on a missing entry in `spec/BATON_SPEC_HISTORY.md`. The
+  `fix` leg is told not to edit that file, so each round ended with the same finding.
+- **Resolution:** the entry the `fix` leg drafted in `docs/review/B-409-round-2.mdx`, checked against #518's
+  spec diff, in a PR of its own because the claim is held. Not merged yet.
+- **Autonomous handling:** missing. No leg of an unattended claim writes the history file, yet a ticket's exit
+  criterion and the reviewer can require it.
+
+## 2026-12-01 11:38 — the owner's rulings on B-269, and the adversarial-read test
+
+- **Host:** bering
+- **Tickets:** B-269 (#503); B-441 to B-444
+- **Why it was needed:** #503's reviews block on two things REST cannot give, and its legs cannot ask the owner.
+  Asked: (1a) may #503 stop recovering outputs held in comments, with the spec saying so, after a check that no
+  live ticket depends on one; (1b) may a board too large for a low or unknown quota be refused at 200 requests,
+  with the spec saying so; (2) run the adversarial-read back-test and read B-441 to B-444. The owner:
+  "1 yes to both, 2 yes".
+- **Resolution:** not yet applied. Next: the live-ticket check, a PR with the spec text and B-269's note, then
+  the test.
+- **Autonomous handling:** none; a capability Baton loses is the owner's.
+
+## 2026-12-01 11:41 — opened #533: the owner's two answers for B-269, as spec
+
+- **Host:** bering
+- **Tickets:** B-269 (#503)
+- **Why it was needed:** the rulings of the entry above; #503's reviews block until the rules and the ticket say them.
+- **Resolution:** R-BTN-139, R-BTN-96, the spec history and a note in B-269, in a PR of its own. The live-ticket check
+  found no declared output in this arena's courses and no `Baton-Output` line in tickets, `main`'s commits or
+  claim branches; comments were not searched. Our board's read is about 300 requests by a count of owned PRs,
+  under the 500 its fine-grained sync token allows, so #503's first live sync is the one to watch.
+- **Autonomous handling:** none.
+
+## 2026-12-01 11:50 — merged #531 (B-409's history entry)
+
+- **Host:** bering
+- **Tickets:** #531; B-409 (#518)
+- **Why it was needed:** B-409's one open blocker; see the entry of 11:24.
+- **Resolution:** merged at the head whose `test` check read SUCCESS, with `--match-head-commit`.
+- **Autonomous handling:** as that entry.
+
+## 2026-12-01 11:51 — `main` merged into #533 (a conflict in the spec history)
+
+- **Host:** bering
+- **Tickets:** #533; B-269
+- **Why it was needed:** #531 and #533 both add at the top of `spec/BATON_SPEC_HISTORY.md`; the first to merge
+  made the second conflict.
+- **Resolution:** both entries kept; `check:spec`, `check:wiki` and `check:tickets` pass.
+- **Autonomous handling:** B-413 (unshare the files) is the class; the supervisor chose to open the two at once.
+
+## 2026-12-01 11:57 — the adversarial read, and the owner's word to correct B-441 to B-444
+
+- **Host:** bering
+- **Tickets:** B-441 to B-444
+- **Why it was needed:** a back-test on 14 tickets as first filed: the readers called 6 of 7 that stalled (they missed
+  B-336), and 3 false alarms among 7 no intervention mentions (B-234, B-287, B-346). A fourth reader rated all four
+  of the supervisor's tickets of today likely to stall. Asked whether to check the findings and correct the tickets by
+  PR, the owner: "Yes".
+- **Resolution:** not yet applied; each finding is checked against the code first.
+- **Autonomous handling:** an adversarial read before filing; B-444 is the nearest ticket.
+
+## 2026-12-01 11:59 — opened #534: B-441 to B-444 corrected, B-445 split out
+
+- **Host:** bering
+- **Tickets:** B-441 to B-445
+- **Why it was needed:** B-441's repositories made its merge impossible, B-443 named a layer that cannot do what it asked,
+  B-442 and B-444 rested on things that do not exist (a stub reading Baton's record, `baton tickets create`).
+- **Resolution:** each finding checked against `main`, then corrected by PR. B-443 is a spec ticket now. Not merged yet.
+- **Autonomous handling:** an adversarial read before filing, as that check found all of it from the text; B-444's
+  checks would have found only part.
+
+## 2026-12-01 12:01 — merged #534 (B-441 to B-444 corrected, B-445)
+
+- **Host:** bering
+- **Tickets:** #534; B-441 to B-445
+- **Why it was needed:** nothing on the course merges a ticket correction, and a runner could claim the old B-442 and B-443.
+- **Resolution:** merged at the head whose `test` check read SUCCESS, with `--match-head-commit`.
+- **Autonomous handling:** none.
+
+## 2026-12-01 12:09 — the owner agrees to B-441's retiring and B-443 as a spec ticket
+
+- **Host:** bering
+- **Tickets:** B-441, B-443
+- **Why it was needed:** both were the supervisor's readings, named to the owner as such. The owner, of retiring the broker
+  reads and of B-443 as a spec ticket with separate branches meanwhile: "ok to both".
+- **Resolution:** B-441 and B-443 say so (this PR).
+- **Autonomous handling:** none; both are the owner's.
+
+## 2026-12-01 12:11 — the owner's word on four efficiency steps
+
+- **Host:** bering
+- **Tickets:** B-412, B-438; the next ten by rank
+- **Why it was needed:** of 114 `fix` legs since 2026-11-29 in the histories read, 39 pushed nothing (matched by commit
+  time); of the 38 reviews after one, 28 asked for changes again. Offered in order: (1) B-412 to rank 2 with a new
+  rule, that a `fix` pushing nothing on a green head skips the gate and the review and asks the owner; (2) an adversarial
+  read of the next ten tickets, corrections shown before anything changes; (3) B-438 up; (4) a small daily list
+  of questions. The owner: "Do 1-4".
+- **Resolution:** not yet applied.
+- **Autonomous handling:** B-412, B-437, B-438.
+
+## 2026-12-01 12:12 — opened #535: B-412 to rank 2 with a green-head rule, B-438 to 7
+
+- **Host:** bering
+- **Tickets:** B-412, B-438
+- **Why it was needed:** the owner's "Do 1-4", steps 1 and 3.
+- **Resolution:** ranks set by hand and B-412's item 6 added, by PR. Not merged yet. The `accept` answer is the supervisor's.
+- **Autonomous handling:** these tickets are it.
+
+## 2026-12-01 12:16 — the read of ten tickets and B-412; B-412 taken out of #535
+
+- **Host:** bering
+- **Tickets:** B-412, B-435, B-374, B-318, B-401, B-120, B-404, B-375 to B-378, B-438 (#535)
+- **Why it was needed:** the owner's "Do 1-4", step 2. Rated likely to stall: B-318 99%, B-374 and B-120 95%, B-412 85%
+  (with the supervisor's own new item 6), B-435 and B-376 75%, B-404 55%, B-401 and B-378 50%; B-375 35%, B-377 25%.
+  Checked in the code: a no-push `fix` on a red head ends `blocked` and holds the ticket, so B-412's red half starts
+  from behaviour that is gone; a posted decision carries one question and option ids, so item 6 needs B-437; B-318
+  and B-374 leave the design to the owner; B-404's `arrives` key is refused and the legs are already in
+  `standard-create-pr`; B-120's inbound path needs B-146. The rest of the findings were not checked.
+- **Resolution:** #535 keeps B-438's rank alone; B-412 stays at 1111 until the owner answers. The ten tickets are
+  unchanged, as the owner asked to see the corrections first. The runner's ten ranks ahead are therefore mostly
+  tickets that would stall.
+- **Autonomous handling:** an adversarial read before a ticket is offered.
+
+## 2026-12-01 12:17 — the owner's word to build what Baton waits on in Dibber
+
+- **Host:** bering
+- **Tickets:** B-406 (waits on DIB-35), and any other that waits on Dibber
+- **Why it was needed:** the supervisor put B-406 behind a `needs:` on DIB-35. No runner takes Dibber's tickets, so it
+  would wait for good. The owner: "Anything that "waits on Dibber" will wait indefinitely because there is no factory
+  processing the bird tickets [Dibber's]. If this is a dependency, build it now in this session, please."
+- **Resolution:** DIB-35 built in dibber#41 (see the next entry).
+- **Autonomous handling:** none: a `needs:` on another repository's ticket says nothing about whether anyone works there.
+
+## 2026-12-01 12:21 — DIB-35 built by hand in Dibber
+
+- **Host:** bering
+- **Tickets:** B-406, DIB-35 (dibber#41, stacked on dibber#40)
+- **Why it was needed:** the entry above.
+- **Resolution:** dibber#41 opened: the status, the query, the CLI, the migration, spec and skills; 96 tests and
+  `dibber check` pass locally. The clone had no HTTPS credential, so the push used the account's SSH remote, as Baton's
+  does. Not merged and not released: the owner's word covered the building. B-406's `needs:` stays unmet until a
+  release, and its Dibber pin can move only then.
+- **Autonomous handling:** none.
+
+## 2026-12-01 12:22 — #533 and #535 merged
+
+- **Host:** bering
+- **Tickets:** B-269 (#503 can meet the spec its two answers need), B-438 (rank 7)
+- **Why it was needed:** both green, under the owner's standing approval to merge Baton PRs.
+- **Resolution:** merged at the checked heads, #533 as `6d37b892`. The deploy of `6d37b892` was queued when this was written.
+- **Autonomous handling:** none.
+
+## 2026-12-01 12:23 — the owner's word on the read's three proposals
+
+- **Host:** bering
+- **Tickets:** B-435, B-376, B-404, B-401, B-378, B-375, B-377; B-120; B-412
+- **Why it was needed:** the read of the ten tickets (12:16). Asked whether the supervisor may (a) write the seven corrections, (b) split B-120,
+  (c) file the green-head rule behind B-437 at rank 2 and fix B-412's description at 1111. The owner: "A,b,c: yes you may."
+  Read as those three; the same report's next message used 1, 2 and 3 for DIB-35's steps, which are not taken as approved.
+- **Resolution:** not yet applied.
+- **Autonomous handling:** none.
+
+## 2026-12-01 12:26 — the seven corrections, B-120's split and B-449 written
+
+- **Host:** bering
+- **Tickets:** B-435, B-376, B-404, B-401, B-378, B-375, B-377; B-120, B-447, B-448; B-449, B-412
+- **Why it was needed:** the owner's "A,b,c: yes you may."
+- **Resolution:** one PR from `tickets/corrections-1201`, to be merged when green. B-448 (the inbound path) falls out of
+  B-366's list by the split, and the owner is told. B-449 leaves out the `accept` answer. Reading for the owner's remaining choices
+  showed that the eight latest dispatched syncs (since 2026-11-10) were all by `immediately-run-worker`, none by Baton
+  (earlier ones not checked), and that B-40 was pushed to `main` on 2026-10-19 with only its trial run left.
+- **Autonomous handling:** an adversarial read before a ticket is offered.
+
+## 2026-12-01 12:28 — #537 merged; Dibber 0.5.0 prepared
+
+- **Host:** bering
+- **Tickets:** the ones #537 names; B-406 (DIB-35)
+- **Why it was needed:** #537 was green. The owner merged dibber#41 and asked for a pre-filled release URL; Dibber's
+  `main` still said 0.4.0, so a `v0.5.0` release would have failed its version check.
+- **Resolution:** #537 merged at `035483ab` as `c0427a1c`. A Dibber PR sets 0.5.0; no tag, no release and no merge by the
+  supervisor. The owner publishes.
+- **Autonomous handling:** none.
+
+## 2026-12-01 12:28 — the supervisor's merges cost B-409 its merge
+
+- **Host:** bering
+- **Tickets:** B-409 (#518)
+- **Why it was needed:** not needed: a fault. B-409's merge leg ran from about 12:07. The supervisor merged #533 and #535 at 12:22 and
+  #537 at 12:27. The leg ended "refusing to merge: the default branch moved while testing" and the claim
+  `released:cannot-finish:transient` at `reviewed`.
+- **Resolution:** B-409 waits for a sync and its back-off, with one attempt spent. The supervisor merges nothing until B-409 has merged.
+- **Autonomous handling:** a merge queue, or a merge leg that retests by itself when `main` moves.
+
+## 2026-12-01 12:46 — Dibber 0.5.0 released; the owner's decisions on six questions
+
+- **Host:** bering
+- **Tickets:** B-318, B-374, B-406, B-42, B-271, B-40, B-429, B-432, B-433
+- **Why it was needed:** open questions of 12:16 and 12:27. The owner: "Dibber v0.5.0 released" and "Decisions 1, 2, 4, 5 and 6: I'll go
+  with your recommendations". Those were: B-318, option (b), N = 10 minutes; B-374, option (a), `merged` rests and `closed` ends, after
+  B-404, B-406 and B-447, the 33 moved first, one follow-up ticket for all open findings; retry B-271, park B-42 until
+  someone merges `main` into it; confirm B-40 and move its trial run to its own ticket after 0.1; keep B-429, B-432 and B-433 held
+  until B-437 and B-449 land.
+- **Resolution:** the release run (46639340864) succeeded at `2566af45`. The rest in the next entries.
+- **Autonomous handling:** none.
+
+## 2026-12-01 12:47 — B-42 parked
+
+- **Host:** bering
+- **Tickets:** B-42
+- **Why it was needed:** the owner's decision 4.
+- **Resolution:** `owner resolve baton B-42 baton:retries park` by the owner key and the released CLI 0.1.4, 12:47; Baton answered ok and the ticket stays held.
+- **Autonomous handling:** none.
+
+## 2026-12-01 12:47 — B-271 retried
+
+- **Host:** bering
+- **Tickets:** B-271
+- **Why it was needed:** the owner's decision 4.
+- **Resolution:** `owner resolve baton B-271 baton:retries retry` by the owner key and the released CLI; B-271 is ready at `filed`, unranked.
+- **Autonomous handling:** none.
+
+## 2026-12-01 12:48 — B-40 confirmed
+
+- **Host:** bering
+- **Tickets:** B-40
+- **Why it was needed:** the owner's decision 5.
+- **Resolution:** `decision answer baton:B-40 confirmed` by the owner key and the released CLI, 12:47; B-40 is at `confirmed`, its `archive` leg queued and blocked on the capability `runner:claim-evidence`, which no runner here holds at present. The trial run goes into its own ticket.
+- **Autonomous handling:** none.
+
+## 2026-12-01 12:49 — the owner's decisions written; B-146, B-336 and B-244 found closed at merged
+
+- **Host:** bering
+- **Tickets:** B-318, B-374, B-40, B-406, B-450, B-451 (#538); B-146, B-336, B-244, B-140
+- **Why it was needed:** decisions 1, 2 and 5, and the release (npm serves `@immediately-run/dibber@0.5.0` since 12:49).
+- **Resolution:** #538 opened. B-406's need now names the release. Baton holds B-146, B-336 and B-244 closed at `merged`, undelivered, so nothing offers them, and B-366 depends on all three. B-140 waits on B-146. `baton:stalled` on B-140 closes by itself only when the sync stops posting its leg `waiting` (`settleStalled`, `src/core/blocks.ts`), as was assumed at 11:52. Moving them needs B-120, then B-447, then B-451; the owner is asked about a shorter way.
+- **Autonomous handling:** none.
+
+## 2026-12-01 12:53 — #538 merged
+
+- **Host:** bering
+- **Tickets:** B-318, B-374, B-40, B-406, B-450, B-451, B-366
+- **Why it was needed:** green, and no merge leg was running (claims read first: B-440 run-tests, B-437 fix, B-269 fix).
+- **Resolution:** merged at `5d9c28b4` as `2dda89f7`.
+- **Autonomous handling:** none.
+
+## 2026-12-01 12:54 — B-318 retried; B-406 ready
+
+- **Host:** bering
+- **Tickets:** B-318, B-406
+- **Why it was needed:** the owner's decision 1; the sync of `2dda89f7` carries the rewritten B-318.
+- **Resolution:** `owner resolve baton B-318 baton:retries retry` by the owner key and the released CLI; B-318 is ready at rank 35. B-406 became ready by that sync: its `release:` need is met, with no owner act. The earlier `runner:claim-evidence` shown as its block was not a real one.
+- **Autonomous handling:** none.
+
+## 2026-12-01 13:08 — the owner's answers on B-269 and the three at merged
+
+- **Host:** bering
+- **Tickets:** B-269 (#503); B-146, B-336, B-244; DIB-35
+- **Why it was needed:** asked at 12:54. The owner: "1. B-269: a" (a comment counts as a verdict only if it was never edited, its updated and created times equal; review bodies do not count as verdict text); "may I file new tickets for what's left of each, so 0.1 isn't deadlocked? Yes"; "https://github.com/immediately-run/dibber/pull/43 merged".
+- **Resolution:** not yet applied, except that DIB-35 is closed by the owner's merge.
+- **Autonomous handling:** none.
+
+## 2026-12-01 13:11 — the rest of B-146, B-244 and B-336 filed; B-269's answer as spec
+
+- **Host:** bering
+- **Tickets:** B-452 to B-455, B-140, B-213, B-365, B-366, B-448, B-451 (#539); B-269 (#503, #540)
+- **Why it was needed:** the owner's answers of 13:08.
+- **Resolution:** #539 and #540 opened, neither merged: B-440's merge leg is running. A comment on #503 carries the owner's answer to its legs; the branch is claimed, so nothing was pushed to it. B-365 also waited on B-336 and now waits on B-454.
+- **Autonomous handling:** none.
+
+## 2026-12-01 13:22 — the owner on 0.1's scope and on Fieldhouse tickets
+
+- **Host:** bering
+- **Tickets:** B-455, B-448, B-454, Fieldhouse tickets
+- **Why it was needed:** the questions of 13:11, answered: "1. , I accept your recommendation, 2: nobody is working on fieldhouse tickets, you need to take these tickets if they are blocking you."
+- **Resolution:** B-455 and B-448 stay out of 0.1 (B-366's list already leaves them out). The supervisor takes a Fieldhouse ticket where it blocks Baton work. Merging Fieldhouse PRs, installing and starting anything there were not named and stay the owner's.
+- **Autonomous handling:** none.
+
+## 2026-12-01 13:25 — the E2B executor's placement report built
+
+- **Host:** bering
+- **Tickets:** FLDH-81 (fieldhouse#78), B-336
+- **Why it was needed:** the owner, 2026-12-01: take Fieldhouse tickets that block.
+- **Resolution:** fieldhouse#78 opened: placementHealth from the E2B API's answer and the hugepage pool, and HOST_PLACEMENT on a failed create; its tests pass. Nothing installed or restarted; merging, installing and re-pinning are the owner's. FLDH-73 wrongly said B-336 had built it; corrected there.
+- **Autonomous handling:** none.
+
+## 2026-12-01 13:31 — the owner's answers of 13:30
+
+- **Host:** bering
+- **Tickets:** fieldhouse#78, FLDH-60, merge legs that end early, B-318
+- **Why it was needed:** asked: 1 merge fieldhouse#78, 2 build FLDH-60, 3 B-318's pages, 4 file a ticket for merge legs that end early. The owner: "1,2,4: yes / 3: It just says nobody can take the ticket because of criticality."
+- **Resolution:** fieldhouse#78 is merged when its check is green (installing and restarting were not asked for, and wait for the owner). FLDH-60 is built in this session with no real credential. A ticket is filed for the merge legs. B-318's reading is looked into.
+- **Autonomous handling:** none.
+
+## 2026-12-01 13:33 — fieldhouse#78 merged; FLDH-60 started; the merge legs' cause corrected
+
+- **Host:** bering
+- **Tickets:** fieldhouse#78, FLDH-60, B-440 (#522), B-419, B-363, B-364, B-456
+- **Why it was needed:** the owner's "1,2,4: yes"; the merge-leg ticket rested on a reading that was wrong.
+- **Resolution:** fieldhouse#78 merged (3ec98166), check read as pass; not installed. FLDH-60 is being built by a subagent in a clone of its own, with fake credentials, nothing live and no push. The archived sessions show the four merge legs left the merge to the owner on purpose. The intention to merge #522 by hand on a second failure is dropped until the owner answers: it turns off workers.dev and preview URLs in production. B-318's board line was max-claims (all slots full).
+- **Autonomous handling:** none.
+
+## 2026-12-01 13:34 — B-456 filed; #522 needs no new answer
+
+- **Host:** bering
+- **Tickets:** B-456 (#541), B-440 (#522)
+- **Why it was needed:** the owner's "4: yes", and the entry before this one asked for an answer already given.
+- **Resolution:** #541 opened, not merged: B-409's merge leg is running. #522's wrangler.toml change was approved as part of B-440's ticket once reviewed (entry of 2026-12-01 08:30), and it has been, so it may be merged by hand under the standing approval when no merge leg runs and B-440 is unclaimed.
+- **Autonomous handling:** none.
+
+## 2026-12-01 13:37 — the owner approves installing fieldhouse#78
+
+- **Host:** bering
+- **Tickets:** fieldhouse#78, the board's max-claims wording
+- **Why it was needed:** asked: 1 install fieldhouse#78 (re-pin, restart), 2 file a ticket for "nobody can take it" over max-claims. The owner: "1,2: yes".
+- **Resolution:** Read as approval to re-pin the executor and restart the runner; it is done by drain, so no running leg is cut off.
+- **Autonomous handling:** none.
+
+## 2026-12-01 13:38 — fieldhouse#78 not installed: bering's CLI pin cannot use it
+
+- **Host:** bering
+- **Tickets:** fieldhouse#78, B-336
+- **Why it was needed:** the owner's "1: yes" rested on a question that left two facts out.
+- **Resolution:** Nothing was changed on the host. bering's CLI is pinned at d78f5339 (2026-11-24), which predates B-336 (c641f98b) and never calls placementHealth; the executor checkout is at fieldhouse 09f1015 (2026-11-22), so moving it also brings FLDH-69, 70, 76 and 78, never run live. Put back to the owner with those facts.
+- **Autonomous handling:** none.
+
+## 2026-12-01 13:42 — the owner approves the wrapper fix and the CLI move
+
+- **Host:** bering
+- **Tickets:** the leg wrapper (B-55), bering's CLI pin
+- **Why it was needed:** the hold of 2026-11-26 waits on a fix that never landed and had no ticket.
+- **Resolution:** The owner, of the recommendation to build one self-contained wrapper with a test that runs it alone, open a PR, then one planned restart that moves the CLI, with the executor a separate step: "Yes, do this now".
+- **Autonomous handling:** none.
+
+## 2026-12-01 13:52 — the self-contained wrapper built
+
+- **Host:** bering
+- **Tickets:** the leg wrapper (B-55), https://github.com/immediately-run/baton/pull/543
+- **Why it was needed:** bering's CLI is held at d78f5339 until it lands.
+- **Resolution:** PR opened with a test that runs the built wrapper alone in a directory; the old one fails there with ERR_MODULE_NOT_FOUND. Not merged, not run in a live sandbox. 26 local failures before the commit were the suite's refusal of a modified checkout; the same files are rerun on the commit.
+- **Autonomous handling:** none.
+
+## 2026-12-01 13:57 — six PRs merged by hand
+
+- **Host:** bering
+- **Tickets:** B-409 (#518), B-440 (#522), #539, #540, #541, #542
+- **Why it was needed:** #518's and #522's merge legs had ended without merging: B-409's twice, each time because main moved (#533 to #537 by the supervisor, #536 by the owner), B-440's because it left wrangler.toml to a person.
+- **Resolution:** Merged after reading test=SUCCESS on each head, with no merge leg running and neither ticket claimed, by full head sha: #518 78dd4de4, #522 58fd6174, #539 5a06afa7, #541 667b0e3c, #542 75926b3d, #540 b54db6d1. #518 and #522 were first tested together on main (typecheck, check:spec, check:wiki, 279 tests). #522's deploy turns workers.dev and preview URLs off.
+- **Autonomous handling:** none.
+
+## 2026-12-01 14:01 — a sync rerun after a GitHub 502
+
+- **Host:** bering
+- **Tickets:** the sync at b54db6d1
+- **Why it was needed:** it failed on GitHub's GraphQL 502 and no later push was due.
+- **Resolution:** Failed job rerun; it passed. The deploy of b54db6d1 (with #522) is queued behind 78dd4de4's.
+- **Autonomous handling:** none.
+
+## 2026-12-01 14:01 — the owner's yes to the wrapper, the pin move and the executor's wait
+
+- **Host:** bering
+- **Tickets:** #543, bering's CLI pin, B-318
+- **Why it was needed:** the questions of 13:39.
+- **Resolution:** The owner: "1-3: yes" — build the wrapper fix; after it merges move the CLI pin to that commit and restart by drain; the executor waits until the CLI has run cleanly. On B-318's Sync page: "What do you propose?".
+- **Autonomous handling:** none.
+
+## 2026-12-01 14:03 — B-318's dispatch test could not be run
+
+- **Host:** bering
+- **Tickets:** B-318
+- **Why it was needed:** whether Baton's dispatch reaches GitHub is unknown.
+- **Resolution:** Tried owner repo resync baton with the owner key; the released 0.1.4 has no such command and printed its usage, so nothing was sent. Of the 60 latest sync runs none was dispatched (41 pushes by immediately-run-worker, 16 by the owner, 3 scheduled). Put to the owner: press Request sync on the dashboard, or approve --dev for this one command.
+- **Autonomous handling:** none.
+
+## 2026-12-01 14:20 — the wrapper fix merged; FLDH-60's build stopped
+
+- **Host:** bering
+- **Tickets:** #543, FLDH-60
+- **Why it was needed:** #543's test=SUCCESS on f492e571 and no merge leg running; the owner's "1-3: yes".
+- **Resolution:** #543 merged (MERGED 8cfa45d997422034a9fbf8c3e30909f0e5bd13fe). The FLDH-60 subagent was stopped from the owner's side; its partial work stays uncommitted in the scratchpad clone and it is not restarted. Next: drain the runner by SIGTERM to its exact PID.
+- **Autonomous handling:** none.
+
+## 2026-12-01 14:24 — the owner's answers of 14:25
+
+- **Host:** bering
+- **Tickets:** FLDH-60, B-318, B-269
+- **Why it was needed:** three questions.
+- **Resolution:** The owner: "I did not stop it intentionally, please investigate what happened here."; "I approve --dev" (for owner repo resync baton only); of B-269's fix, "fine, lets wait a bit".
+- **Autonomous handling:** none.
+
+## 2026-12-01 14:26 — B-318's dispatch test run; FLDH-60's stop explained
+
+- **Host:** bering
+- **Tickets:** B-318, FLDH-60
+- **Why it was needed:** the owner approved --dev for owner repo resync baton and asked what stopped FLDH-60's build.
+- **Resolution:** The resync was sent once, 13:24:47 UTC, from main's clean checkout; Baton answered ok and GitHub showed no workflow_dispatch in the next 84 s (newest dispatched run: 2026-11-26, by immediately-run-worker). FLDH-60: the session record of 13:13:01 UTC says 'Background task stopped from Remote Control'; the subagent was in its mutation tests (138 lines of results). Two orphaned test processes it left (734933, 736312) were stopped by PID.
+- **Autonomous handling:** none.
+
+## 2026-12-01 14:28 — the dispatch's likely cause found and a fix opened
+
+- **Host:** bering
+- **Tickets:** B-318, https://github.com/immediately-run/baton/pull/544
+- **Why it was needed:** Baton's dispatched syncs never reached GitHub.
+- **Resolution:** workerd refuses redirect 'error' (tested locally); PR opened with redirect 'manual' and a test that fails on the Workers runtime without it. Not merged. The App's key, installation and permission are untested until a resync after the deploy.
+- **Autonomous handling:** none.
+
+## 2026-12-01 14:30 — FLDH-60 resumed; the second resync approved
+
+- **Host:** bering
+- **Tickets:** FLDH-60, B-318 (#544)
+- **Why it was needed:** asked: 1 resume FLDH-60's build, 2 does --dev cover one more owner repo resync baton after #544's deploy.
+- **Resolution:** The owner: "1,2: yes". The build is resumed where it stopped; the resync waits for #544 to merge and deploy.
+- **Autonomous handling:** none.
+
+## 2026-12-01 14:30 — FLDH-60's build continued by a new agent
+
+- **Host:** bering
+- **Tickets:** FLDH-60
+- **Why it was needed:** the stopped agent cannot be resumed (the tool refuses it); the owner had said yes to resuming.
+- **Resolution:** Its work was committed in the scratchpad clone as a29cf30 (unfinished, unreviewed; not pushed) and a new subagent continues from it under the same limits. Seven of 138 mutations had survived; they are its first task.
+- **Autonomous handling:** none.
+
+## 2026-12-01 14:44 — the performance script made a skill
+
+- **Host:** bering
+- **Tickets:** none
+- **Why it was needed:** the owner: "take the script you used to evaluate performance and turn it into a skill I can easily trigger in the future."
+- **Resolution:** https://github.com/immediately-run/baton/pull/545 opened; not merged. The earlier script stopped at 50 history rows; ticket history pages with --before.
+- **Autonomous handling:** none.
+
+## 2026-12-01 14:46 — acts of today the entries above left out, and corrections
+
+Written at the owner's word ("write down any interventions not yet documented"), from a comparison of the
+session's commands since 00:00 with this log and with GitHub.
+
+- **Host:** bering
+- **Tickets:** B-269, B-457 (#542), B-374 to B-400 (#469), #543, #545, DIB-35, #518, B-440
+- **Why it was needed:** the owner asked; a record kept only in a session is lost when it is compacted.
+- **Resolution:**
+  - **The drain (14:20:46):** SIGTERM to the runner's exact node PID, 3911217, after #543 merged, under the owner's "1-3: yes".
+    It was acknowledged; the entry of 14:20 says only that it was next. B-269's `fix` then finished and the claim ended
+    `released:requested` at `fixed`; B-437's `fix` and B-435's `implement` were still running when this was written.
+  - **B-457 filed (13:39, #542):** "nobody can take it" when every slot is full, at the owner's "1,2: yes". The 13:37 and 13:57
+    entries give the approval and the merge, not the ticket.
+  - **#543's branch:** `main` merged into it (`f492e571`); the spec history conflicted with #540 and both entries were kept.
+  - **#469 (08:40 to 08:44):** before it merged, two readers re-checked its 26 follow-up tickets (B-375 to B-400), three days
+    old; `main` was merged in with conflicts in this log and `lessons.mdx`, and B-374's text was brought up to date.
+  - **dibber#42 and #43:** opened by the supervisor (0.5.0's version; DIB-35's close) and merged by the owner. The entry of 12:28
+    names the first as "a Dibber PR" and that of 13:08 names the second only in the owner's words.
+  - **A refused read (13:20):** `decision list` with the owner key answered 401; it was not worked around. The key answers
+    `decision answer` and `ticket show`.
+  - **The check itself:** the half-hourly check's schedule was replaced at 08:37 with the new session's log and state file.
+    The read-only checks of 13:25, 14:03 and 14:22 made no act beyond those entered here.
+  - **#545 (14:44):** the entry says it opened the skill without its number in the tickets line.
+  - **The deploy:** `b54db6d1`, which carries #522 (B-440), completed, so `workers.dev` and preview URLs are off by its own
+    change, which the owner approved with B-440's ticket.
+- **Corrections:** every entry written by the helper from 12:46 on says "Autonomous handling: none" because the
+  helper wrote that word each time, not because it was judged. It should read: B-456 for the merges of 13:57; B-318 for
+  the missing dispatches (14:03, 14:26, 14:28) and for the sync that a GitHub 502 cost (14:01). The
+  entries that only carry out the owner's answers or write them down are rightly none. The helper now takes the field.
+- **Autonomous handling:** none; this is the record itself.
+
+## 2026-12-01 14:53 — a sync rerun after a GitHub 504
+
+- **Host:** bering
+- **Tickets:** the sync at 13aa7830 (B-269, B-437 wait for a sync)
+- **Why it was needed:** it failed on GitHub's GraphQL 504 (13:52 UTC), the second such failure today; B-269 and B-437 read awaiting-sync and no later push was due.
+- **Resolution:** Failed job of run 46660912198 rerun at 14:53; its result is read next. The owner merged #545 at 14:51 (13aa7830), whose push this was. B-437's fix finished and its claim ended released:requested at fixed; only B-435's implement still runs in the drain.
+- **Autonomous handling:** B-318 (a dispatched or scheduled sync after a failed one); B-269 (GitHub facts over REST, so no GraphQL in the sync).
+
+## 2026-12-01 14:54 — #544 merged (the dispatch fix)
+
+- **Host:** bering
+- **Tickets:** B-318, #544
+- **Why it was needed:** its test check read SUCCESS on baab457cb79e0c9c9f3201104119a802266b7f7d; no merge leg was running (B-435's implement is the only claim).
+- **Resolution:** Merged by full head sha: MERGED ed12fe772ca1fe857d697f033d620f7d498e13c1. The deploy that carries it is awaited; then the second resync, approved by the owner ("1,2: yes"), is run once.
+- **Autonomous handling:** none; the owner approved the act. B-318 is the standing fix.
+
+## 2026-12-01 15:03 — the runner drained and exited
+
+- **Host:** bering
+- **Tickets:** B-435, bering's CLI pin
+- **Why it was needed:** the planned restart (the owner: "1-3: yes").
+- **Resolution:** Runner run-20261201-083625-r1 (PID 3911217) exited 0 at 15:03:17 with no claim and no leg in flight, 43 minutes after SIGTERM. B-435's implement finished (pr-open) and its claim ended released:requested. Next: ~/factory/baton-cli from d78f5339 to 8cfa45d9, npm ci, start.
+- **Autonomous handling:** none; the owner approved the act.
+
+## 2026-12-01 15:05 — the runner restarted on CLI 8cfa45d9
+
+- **Host:** bering
+- **Tickets:** bering's CLI pin, B-437, B-269, B-40
+- **Why it was needed:** the owner: "1-3: yes" (move the pin to #543's merge, restart by drain).
+- **Resolution:** ~/factory/baton-cli checked out at 8cfa45d9 with npm ci (its esbuild, protobufjs and workerd install scripts are reported as not covered by allowScripts); the built legProcess.mjs starts alone in an empty directory. Started at 15:04 as run-20261201-150423-r1 (node PID 2377000) from start-runner-8cfa45d9-c3.sh, --concurrency 3, the same executor digest df2b7cc7. Within 80 s the source checks passed and B-437, B-269 and B-40 were claimed. New behaviour: a claim stops after 8 legs by default (BATON_SPEC 08-runners, A bounded run); d78f5339 had no such limit.
+- **Autonomous handling:** none; the owner approved the act.
+
+## 2026-12-01 15:13 — FLDH-60 built; its PR opened
+
+- **Host:** bering
+- **Tickets:** FLDH-60, https://github.com/immediately-run/fieldhouse/pull/79
+- **Why it was needed:** the owner: build FLDH-60, then "1,2: yes" to resuming it.
+- **Resolution:** The second agent finished it; the supervisor merged Fieldhouse main, reran the tests and read git.mjs, leg-push.mjs and landing.mjs, not the rest. Opened, not merged; nothing installed and no credential used. A hole was found and fixed: an entry of a mode git does not write (160644 and others) could pass the checks. A legpage test (untouched) failed once under load and passed alone.
+- **Autonomous handling:** none; the review and the merge are the owner's.
+
+## 2026-12-01 15:24 — the second resync sent: still no dispatched run
+
+- **Host:** bering
+- **Tickets:** B-318, #544
+- **Why it was needed:** the owner's yes to one more owner repo resync baton with --dev after #544's deploy.
+- **Resolution:** ed12fe77 and 1aad88c7 deployed (success, 15:22). The resync was sent once at 14:22:53 UTC from 1aad88c7; Baton answered ok and no sync run of any kind appeared in 90 s. So redirect 'error' was not the only fault. The cause is being looked for; no further resync is approved.
+- **Autonomous handling:** B-318.
+
+## 2026-12-01 15:47 — main's wiki check broken by B-40's archive; a fix opened
+
+- **Host:** bering
+- **Tickets:** B-40, B-437 (#529), B-269 (#503), #532, https://github.com/immediately-run/baton/pull/547
+- **Why it was needed:** B-40's archive leg (the first leg on the new CLI) moved the ticket file and left its relative links; check:wiki fails on main and on every PR, so the merge legs of B-437 and B-269 cannot pass.
+- **Resolution:** A PR fixes the 3 lines in tickets/archive/B-40.mdx; check:wiki passes locally. Not merged: two merge legs run, and a merge under them costs them their test. It is merged when they have ended and it is green.
+- **Autonomous handling:** no ticket yet: an archive leg must rewrite the moved file's relative links (or be refused where it would break the check).
+
+## 2026-12-01 15:48 — B-443 retried
+
+- **Host:** bering
+- **Tickets:** B-443
+- **Why it was needed:** its implement's push was rejected twice by GitHub's own server (fatal error in commit_refs_rules), so no PR existed and the leg ended cannot-finish:contract-output, which holds the ticket.
+- **Resolution:** owner resolve baton B-443 baton:retries retry at 15:48 by the owner key and the released CLI; the hold is gone and B-443 is awaiting-sync at filed. The proposal it had committed (4ca96382, spec/proposals/partial-prs.md) was never pushed; the next implement writes it again.
+- **Autonomous handling:** no ticket yet: a push the forge's server fails is a transient end, not contract-output (the leg's own error names it as missing a PR).
+
+## 2026-12-01 15:53 — #547 merged; the merges of B-437 and B-269 failed on main's red check
+
+- **Host:** bering
+- **Tickets:** B-437 (#529), B-269 (#503), B-40, #547
+- **Why it was needed:** both merge legs ended released:cannot-finish:blocked at reviewed (refusing to merge: npm run test exited 1).
+- **Resolution:** No merge leg was running and #547's test read SUCCESS on f35b29ac31edb46f72a6cb8019f97b5aa55b4f14: MERGED dda1769833b383a7f4a3ecd15ddefca4264b1bf4. Whether the failures are the wiki fault alone is read next; each costs its ticket an attempt.
+- **Autonomous handling:** an archive leg that fixes links or is refused (no ticket yet).
+
+## 2026-12-01 15:55 — B-437 and B-269 retried after main was fixed
+
+- **Host:** bering
+- **Tickets:** B-437 (#529), B-269 (#503)
+- **Why it was needed:** both were held non-retryable:blocked by main's broken wiki check, which was the only failure in their merge legs' tests (npm test ran lint, vitest, model:links, check:api and check:spec before it).
+- **Resolution:** owner resolve baton B-437 and B-269 baton:retries retry, by the owner key and the released CLI, after #547 merged and its sync ended (completed success).
+- **Autonomous handling:** a hold for a fault of the default branch lifts itself when the branch's check passes again (no ticket yet).
