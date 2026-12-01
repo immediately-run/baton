@@ -97,8 +97,8 @@ process for development and CI. Nothing crosses a tenant.
     reaches every port): two local hosts on one machine use different hostnames.
   - **The origin binds every credential**: a signature's `@authority` (R-BTN-13), a CI token's
     audience (R-BTN-15, R-BTN-56), the host-only dashboard cookie and the origin check on
-    state-changing requests (R-BTN-16), and login and webhook URLs. No route, token or header
-    carries a tenant id.
+    state-changing requests (R-BTN-16), and login and webhook URLs. No public route, token or
+    header carries a tenant id as part of the wire contract.
   - **Served only at its origin.** The Worker answers `404`, before any object is reached, to a
     request whose URL host (lowercased, default port elided) is not the origin's authority. It
     uses the request URL's host, never `X-Forwarded-Host` or `Forwarded`; `workers_dev` and

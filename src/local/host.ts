@@ -92,14 +92,18 @@ export class LocalHost {
       if (req.body && !req.bodyUsed) req.body.cancel().catch(() => {});
       return this.refuseHost(new URL(req.url).pathname);
     }
-    return front(req, this.opts.config, (r) => this.queue.run(async () => {
-      const forwarded = forTenant(r, TENANT_ID);
-      const admission = acceptTenant(this.opts.store, forwarded, TENANT_ID);
+    return front(req, this.opts.config, (r) => this.receive(forTenant(r, TENANT_ID)),
+      async () => (await this.core.admin.adminFingerprints()).size > 0);
+  }
+
+  /** Receive the shell's internal request in its turn, before dispatch to core. */
+  private receive(req: Request): Promise<Response> {
+    return this.queue.run(async () => {
+      const admission = acceptTenant(this.opts.store, req, TENANT_ID);
       if (admission instanceof Response) return admission;
       if (admission === 'new') await this.core.keepAlarm();
-      return this.core.fetch(forwarded);
-    }),
-      async () => (await this.core.admin.adminFingerprints()).size > 0);
+      return this.core.fetch(req);
+    });
   }
 
   /** One alarm tick now, in its turn. */

@@ -1,7 +1,7 @@
 /// <reference path="../../src/env.d.ts" />
 // cloudflare.ts — the integration harness's Cloudflare host (BATON_SPEC §13a S-BTN-31): the
 // Runner and its Durable Object in workerd, through @cloudflare/vitest-plugin.
-import { env, reset as resetStorage, runInDurableObject } from 'cloudflare:test';
+import { env, reset as resetStorage, runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test';
 import { exports } from 'cloudflare:workers';
 import { durableStore, type Baton } from '../../src/cloudflare/baton';
 import type { BatonCore } from '../../src/core/baton';
@@ -82,6 +82,40 @@ export function tick(): Promise<void> {
 /** Exercise the adapter's admission check, regardless of the runtime's alarm clock. */
 export function tickHost(): Promise<void> {
   return runInDurableObject(stub(), (o: Baton) => o.alarm());
+}
+
+export function withTenantReceiver<T>(fn: (core: BatonCore, receive: (req: Request) => Promise<Response>) => Promise<T>): Promise<T> {
+  return runInDurableObject(stub(), async (o: Baton, state) => {
+    await holdAlarm(o.core, state.storage);
+    return fn(o.core, (req) => o.fetch(req));
+  });
+}
+
+export async function restartForTenantAlarm<T>(at: number, inspect: (store: Store) => T) {
+  await runInDurableObject(stub(), async (_o: Baton, state) => {
+    // The scenario setup held the alarm; persist the fixture's pending alarm for the restart.
+    await state.storage.setAlarm(at);
+  });
+  // Restart just this actor while retaining its SQLite and pending runtime alarm.
+  // The aborted request invalidates its stub; use a new one to start the actor again.
+  const reason = 'restart the pre-handshake tenant fixture';
+  try {
+    await runInDurableObject(stub(), (_o: Baton, state) => state.abort(reason));
+    throw new Error('expected Durable Object abort');
+  } catch (error) {
+    if (!(error instanceof Error) || !error.message.includes(reason)) throw error;
+  }
+  const object = stub();
+  const { pending, before } = await runInDurableObject(object, async (o: Baton, state) => {
+    const pending = await state.storage.getAlarm();
+    const before = inspect(o.core.store);
+    // The runtime test hook delivers the pending alarm early; core sees its due time.
+    o.core.now = () => at;
+    return { pending, before };
+  });
+  if (!await runDurableObjectAlarm(object)) throw new Error('no scheduled Durable Object alarm');
+  const after = await runInDurableObject(object, (o: Baton) => inspect(o.core.store));
+  return { pending, before, after };
 }
 
 /** Every test starts from an empty Baton. */

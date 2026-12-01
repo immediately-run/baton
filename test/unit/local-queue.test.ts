@@ -2,7 +2,7 @@
 // S-BTN-31): every request and alarm tick queue behind the one running, which lets another in
 // only at `outside`; the store's transactions roll back as transactionSync's do; the HTTP
 // server answers as the Worker does; a local start refuses the test bindings.
-import { describe, it, expect, inject, beforeEach } from 'vitest';
+import { describe, it, expect, inject, beforeEach, vi } from 'vitest';
 import type { AddressInfo } from 'node:net';
 import { request } from 'node:http';
 import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -157,10 +157,24 @@ describe('the local host', () => {
         req.on('error', reject);
         req.end(body);
       });
-      const wrongHost = await http('/v1/sync/head', { headers: { Host: 'foreign.example', 'X-Forwarded-Host': authority } });
-      expect(wrongHost.status).toBe(404);
-      expect(wrongHost.headers.get(VERSIONS_HEADER)).toBe(clientVersionsValue(servedClientVersions(inject('localConfig'))));
-      await wrongHost.body?.cancel();
+      const handle = vi.spyOn(host, 'handle');
+      const store = host['opts'].store;
+      const sql = [vi.spyOn(store, 'exec'), vi.spyOn(store, 'script'), vi.spyOn(store, 'transaction')];
+      try {
+        const wrongHost = await http('/v1/runner/heartbeat', {
+          method: 'POST', body: '{}', headers: {
+            ...client, Host: 'foreign.example', 'X-Forwarded-Host': authority, Forwarded: `host="${authority}"`,
+          },
+        });
+        expect(wrongHost.status).toBe(404);
+        expect(wrongHost.headers.get(VERSIONS_HEADER)).toBe(clientVersionsValue(servedClientVersions(inject('localConfig'))));
+        expect(await wrongHost.json()).toMatchObject({ code: 'not-found' });
+        expect(handle).not.toHaveBeenCalled();
+        for (const access of sql) expect(access).not.toHaveBeenCalled();
+      } finally {
+        handle.mockRestore();
+        for (const access of sql) access.mockRestore();
+      }
       const refused = await http('/v1/runner/heartbeat', { method: 'POST', headers: client, body: '{}' });
       expect(refused.status).toBe(401);
       expect(await refused.json()).toMatchObject({ code: 'unauthenticated' });
