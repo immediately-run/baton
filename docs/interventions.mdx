@@ -1957,3 +1957,11 @@ Written at the owner's word, so that no detail is kept only in a session's conte
 - **Why it was needed:** bering's CLI is held at d78f5339 until it lands.
 - **Resolution:** PR opened with a test that runs the built wrapper alone in a directory; the old one fails there with ERR_MODULE_NOT_FOUND. Not merged, not run in a live sandbox. 26 local failures before the commit were the suite's refusal of a modified checkout; the same files are rerun on the commit.
 - **Autonomous handling:** none.
+
+## 2026-12-01 13:57 — six PRs merged by hand
+
+- **Host:** bering
+- **Tickets:** B-409 (#518), B-440 (#522), #539, #540, #541, #542
+- **Why it was needed:** #518's and #522's merge legs had ended without merging: B-409's twice, each time because main moved (#533 to #537 by the supervisor, #536 by the owner), B-440's because it left wrangler.toml to a person.
+- **Resolution:** Merged after reading test=SUCCESS on each head, with no merge leg running and neither ticket claimed, by full head sha: #518 78dd4de4, #522 58fd6174, #539 5a06afa7, #541 667b0e3c, #542 75926b3d, #540 b54db6d1. #518 and #522 were first tested together on main (typecheck, check:spec, check:wiki, 279 tests). #522's deploy turns workers.dev and preview URLs off.
+- **Autonomous handling:** none.
