@@ -42,6 +42,8 @@ export interface GateMarker {
   tree?: string;
   /** The claim whose close wrote it (`Baton-Claim`). */
   claim: string;
+  /** A merge preflight can record a conflict, never a green test. */
+  leg?: 'merge';
 }
 
 /** A commit message's trailer block, as `git interpret-trailers --parse` reads it: the last
@@ -99,12 +101,19 @@ export interface RecordedLeg {
 /** The markers that count on one branch: each one's sha is the evidence Baton recorded for a
  *  `leg` (`run-tests`) of `ticket` finished by the claim the marker names — a nonce copied onto a
  *  forged commit names a record whose evidence is another sha. */
-export function verifiedMarkers(commits: BranchCommit[], ticket: string, record: RecordedLeg[], leg = 'run-tests'): GateMarker[] {
-  const ok = new Map(record.filter((r) => r.ticket === ticket && r.leg === leg).map((r) => [`${r.claim_nonce}\u0000${r.evidence}`, r] as const));
+export function verifiedMarkers(commits: BranchCommit[], ticket: string, record: RecordedLeg[]): GateMarker[] {
+  const ok = new Map(record.filter((r) => r.ticket === ticket && (r.leg === 'run-tests' || r.leg === 'merge'))
+    .map((r) => [`${r.claim_nonce}\u0000${r.evidence}`, r] as const));
   return commits.flatMap((commit) => {
     const m = markerOf(commit);
     const r = m && ok.get(`${m.claim}\u0000${m.sha}`);
-    return m && r ? [{ ...m, ...(r.reached ? { reached: r.reached } : {}) }] : [];
+    if (!m || !r) return [];
+    if (r.leg === 'merge') {
+      if (m.tests !== 'red' || trailersOf(commit.message)['Baton-Tested-Tree'] !== 'conflict'
+        || (r.reached !== 'reviewed' && r.reached !== 'adjudicated')) return [];
+      return [{ ...m, at: r.finished_at ?? m.at, reached: r.reached, leg: 'merge' as const }];
+    }
+    return [{ ...m, ...(r.reached ? { reached: r.reached } : {}) }];
   });
 }
 

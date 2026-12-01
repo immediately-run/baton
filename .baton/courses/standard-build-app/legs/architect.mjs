@@ -2532,6 +2532,9 @@ function makeLeg({ course, leg, reads, spec, overridePath, shipped }) {
     close(ctx, result) {
       if (spec.reconcile || course === "create-pr" && leg === "fix" && result.reached === "merged") return null;
       if (course === "create-pr" && leg === "implement" && result?.reached === "filed") return null;
+      if (course === "create-pr" && leg === "merge" && result.next === "fix") {
+        return testsClose({ ...ctx, default_branch: defaultBranch(ctx) }, result);
+      }
       return closeLeg({ ...ctx, default_branch: defaultBranch(ctx) }, result);
     },
     async handoff() {
@@ -2614,11 +2617,19 @@ The stub left an in-progress merge on ${branch}: resolve its conflicts first, re
     const selected = await gateBranch(ctx, entry, repositories, ticketText);
     if (selected) {
       const script = gateScript(ctx, course, shipped, sha2);
-      const { base, tested, verdict } = checkCandidate(ctx, selected, sha2, script);
-      if (verdict.tests === "red") throw new LegError("error.blocked", `refusing to merge: ${verdict.tail}`);
+      const candidate = checkCandidate(ctx, selected, sha2, script);
+      const { base, tested, verdict, candidateTree } = candidate;
       fetchPrHead(ctx.checkout, selected.branch, tested);
       if (fetchDefault(ctx.checkout, defaultBranch(ctx)) !== base) {
-        throw new LegError("error.blocked", "refusing to merge: the default branch moved while testing; retest the current candidate");
+        throw new LegError("error.transient", "refusing to merge: the default branch moved while testing; retest the current candidate");
+      }
+      if (verdict.tests === "red") {
+        if (candidateTree !== "conflict") throw new LegError("error.blocked", `refusing to merge: ${verdict.tail}`);
+        return {
+          reached: ctx.claim.station,
+          next: "fix",
+          ...candidateMarker(ctx, selected.branch, candidate, script)
+        };
       }
       text = `${text ?? ""}
 
@@ -2960,9 +2971,18 @@ async function runTests(ctx, course, leg, shipped) {
     throw new LegError("error.blocked", `no mapped PR branch in the home repository for ${id} \u2014 the gate tests the PR branch it can reach`);
   }
   const { branch } = selected;
-  const { base, tested, verdict, candidateTree } = checkCandidate(ctx, selected, sha2, script);
+  const candidate = checkCandidate(ctx, selected, sha2, script);
+  const { base, tested, verdict } = candidate;
   if (process.env.BATON_VERBOSE) process.stderr.write(heading + `${branch} at ${tested.slice(0, 10)} with default ${base.slice(0, 10)} (${station})
 `);
+  return {
+    reached: station,
+    next: verdict.tests === "red" ? "fix" : reviewed ? "merge" : "review",
+    ...reviewed && verdict.tests === "green" ? { suspend: true } : {},
+    ...candidateMarker(ctx, branch, candidate, script)
+  };
+}
+function candidateMarker(ctx, branch, { base, tested, verdict, candidateTree }, script) {
   const trailers = [
     "Baton-Tests: " + verdict.tests,
     "Baton-Tested: " + tested,
@@ -2970,19 +2990,9 @@ async function runTests(ctx, course, leg, shipped) {
     "Baton-Tested-Tree: " + candidateTree,
     ...ctx.claim?.nonce ? ["Baton-Claim: " + ctx.claim.nonce] : []
   ].join("\n");
-  const paragraphs = ["baton: tests " + verdict.tests + " for " + id, ...verdict.tests === "red" ? [verdict.tail] : [], trailers];
+  const paragraphs = ["baton: tests " + verdict.tests + " for " + bareTicketId(ctx.ticket), ...verdict.tests === "red" ? [verdict.tail] : [], trailers];
   const marker = gitAt(ctx.checkout, ["commit-tree", tested + "^{tree}", "-p", tested, ...paragraphs.flatMap((m) => ["-m", m])]).trim();
-  return {
-    reached: station,
-    next: verdict.tests === "red" ? "fix" : reviewed ? "merge" : "review",
-    ...reviewed && verdict.tests === "green" ? { suspend: true } : {},
-    tests: verdict.tests,
-    script,
-    branch,
-    tested,
-    marker,
-    ...verdict.tests === "red" ? { tail: verdict.tail } : {}
-  };
+  return { tests: verdict.tests, script, branch, tested, marker, ...verdict.tests === "red" ? { tail: verdict.tail } : {} };
 }
 function checkCandidate(ctx, { branch, oid }, sha2, script) {
   const base = fetchDefault(ctx.checkout, defaultBranch(ctx));

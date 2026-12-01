@@ -218,6 +218,9 @@ export function makeLeg({ course, leg, reads, spec, overridePath, shipped }: Stu
       // went back to filed, have no closing marker either.
       if (spec.reconcile || (course === 'create-pr' && leg === 'fix' && result.reached === 'merged')) return null;
       if (course === 'create-pr' && leg === 'implement' && result?.reached === 'filed') return null;
+      if (course === 'create-pr' && leg === 'merge' && result.next === 'fix') {
+        return testsClose({ ...ctx, default_branch: defaultBranch(ctx) }, result);
+      }
       return closeLeg({ ...ctx, default_branch: defaultBranch(ctx) }, result);
     },
     async handoff() { return null; },
@@ -330,11 +333,16 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       // A claim can outlive a sync observation. Test the live pair rather than trusting a
       // trailer that this process cannot match to Baton's record of a completed gate run.
       const script = gateScript(ctx, course, shipped, sha);
-      const { base, tested, verdict } = checkCandidate(ctx, selected, sha, script);
-      if (verdict.tests === 'red') throw new LegError('error.blocked', `refusing to merge: ${verdict.tail}`);
+      const candidate = checkCandidate(ctx, selected, sha, script);
+      const { base, tested, verdict, candidateTree } = candidate;
       fetchPrHead(ctx.checkout, selected.branch, tested);
       if (fetchDefault(ctx.checkout, defaultBranch(ctx)) !== base) {
-        throw new LegError('error.blocked', 'refusing to merge: the default branch moved while testing; retest the current candidate');
+        throw new LegError('error.transient', 'refusing to merge: the default branch moved while testing; retest the current candidate');
+      }
+      if (verdict.tests === 'red') {
+        if (candidateTree !== 'conflict') throw new LegError('error.blocked', `refusing to merge: ${verdict.tail}`);
+        return { reached: ctx.claim.station, next: 'fix',
+          ...candidateMarker(ctx, selected.branch, candidate, script) };
       }
       text = `${text ?? ''}\n\nThe stub tested PR head ${tested} with default branch ${base}. If either ref has moved before merging, stop; the new candidate has not passed. Use the forge's expected head check when merging.\n`;
     }
@@ -706,16 +714,20 @@ async function runTests(ctx: LegCtx, course: string, leg: string, shipped: StubC
     throw new LegError('error.blocked', `no mapped PR branch in the home repository for ${id} — the gate tests the PR branch it can reach`);
   }
   const { branch } = selected;
-  const { base, tested, verdict, candidateTree } = checkCandidate(ctx, selected, sha, script);
+  const candidate = checkCandidate(ctx, selected, sha, script);
+  const { base, tested, verdict } = candidate;
   if (process.env.BATON_VERBOSE) process.stderr.write(heading + `${branch} at ${tested.slice(0, 10)} with default ${base.slice(0, 10)} (${station})\n`);
+  return { reached: station, next: verdict.tests === 'red' ? 'fix' : reviewed ? 'merge' : 'review',
+    ...(reviewed && verdict.tests === 'green' ? { suspend: true } : {}), ...candidateMarker(ctx, branch, candidate, script) };
+}
+
+function candidateMarker(ctx: LegCtx, branch: string, { base, tested, verdict, candidateTree }: ReturnType<typeof checkCandidate>, script: string) {
   // The marker is an empty commit on the original PR head, not on the scratch merge.
   const trailers = ['Baton-Tests: ' + verdict.tests, 'Baton-Tested: ' + tested, 'Baton-Tested-Base: ' + base, 'Baton-Tested-Tree: ' + candidateTree,
     ...(ctx.claim?.nonce ? ['Baton-Claim: ' + ctx.claim.nonce] : [])].join('\n');
-  const paragraphs = ['baton: tests ' + verdict.tests + ' for ' + id, ...(verdict.tests === 'red' ? [verdict.tail] : []), trailers];
+  const paragraphs = ['baton: tests ' + verdict.tests + ' for ' + bareTicketId(ctx.ticket), ...(verdict.tests === 'red' ? [verdict.tail] : []), trailers];
   const marker = gitAt(ctx.checkout, ['commit-tree', tested + '^{tree}', '-p', tested, ...paragraphs.flatMap((m) => ['-m', m])]).trim();
-  return { reached: station, next: verdict.tests === 'red' ? 'fix' : reviewed ? 'merge' : 'review',
-    ...(reviewed && verdict.tests === 'green' ? { suspend: true } : {}),
-    tests: verdict.tests, script, branch, tested, marker, ...(verdict.tests === 'red' ? { tail: verdict.tail } : {}) };
+  return { tests: verdict.tests, script, branch, tested, marker, ...(verdict.tests === 'red' ? { tail: verdict.tail } : {}) };
 }
 
 function checkCandidate(ctx: LegCtx, { branch, oid }: { branch: string; oid?: string }, sha: string, script: string) {

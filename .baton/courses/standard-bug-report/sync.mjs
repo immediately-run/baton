@@ -43,12 +43,17 @@ function markerOf(c) {
   const tree = t["Baton-Tested-Tree"];
   return { sha: c.sha, at: c.at, tests, tested, claim, ...SHA.test(base ?? "") ? { base } : {}, ...SHA.test(tree ?? "") ? { tree } : {} };
 }
-function verifiedMarkers(commits, ticket, record, leg = "run-tests") {
-  const ok = new Map(record.filter((r) => r.ticket === ticket && r.leg === leg).map((r) => [`${r.claim_nonce}\0${r.evidence}`, r]));
+function verifiedMarkers(commits, ticket, record) {
+  const ok = new Map(record.filter((r) => r.ticket === ticket && (r.leg === "run-tests" || r.leg === "merge")).map((r) => [`${r.claim_nonce}\0${r.evidence}`, r]));
   return commits.flatMap((commit) => {
     const m = markerOf(commit);
     const r = m && ok.get(`${m.claim}\0${m.sha}`);
-    return m && r ? [{ ...m, ...r.reached ? { reached: r.reached } : {} }] : [];
+    if (!m || !r) return [];
+    if (r.leg === "merge") {
+      if (m.tests !== "red" || trailersOf(commit.message)["Baton-Tested-Tree"] !== "conflict" || r.reached !== "reviewed" && r.reached !== "adjudicated") return [];
+      return [{ ...m, at: r.finished_at ?? m.at, reached: r.reached, leg: "merge" }];
+    }
+    return [{ ...m, ...r.reached ? { reached: r.reached } : {} }];
   });
 }
 function gateOfBranch(commits, counted, base, preparations = unchangedPreparations(commits, counted), usable = () => true) {
@@ -111,7 +116,7 @@ var CREATE_PR_COURSE = {
     review: { from: ["pr-open", "fixed", "reviewed"], to: "reviewed", max_runs: DEFAULT_CREATE_PR_REVIEW_ROUNDS, autonomous: true, requires: { capabilities: ["inference:review"] }, passes: { count: 2, on: "first-run" }, label: "Review round" },
     fix: { from: ["reviewed", "pr-open", "fixed", "adjudicated"], to: ["fixed", "merged"], max_runs: 30, max_duration: CREATE_PR_ASK_DEADLINE_S, requires: { capabilities: ["inference:codegen-implement"] }, label: "Fix or answer the findings" },
     adjudicate: { from: ["reviewed", "fixed"], to: "adjudicated", autonomous: true, label: "The owner answers the last round" },
-    merge: { from: ["reviewed", "adjudicated"], to: "merged", autonomous: true, requires: { capabilities: ["inference:codegen-implement"] }, label: "Merge and close the ticket" },
+    merge: { from: ["reviewed", "adjudicated"], to: ["reviewed", "adjudicated", "merged"], max_runs: 30, autonomous: true, requires: { capabilities: ["inference:codegen-implement"] }, label: "Merge and close the ticket" },
     // B-257: the person's confirmation — no runner is offered it (R-BTN-116); its options are
     // its outcomes, `confirmed` and `filed`.
     confirm: { from: ["delivered"], to: ["confirmed", "filed"], kind: "person", asks: "owner", answer_source: "person", max_runs: 3, label: "A person confirms it was already delivered" },
@@ -274,7 +279,7 @@ function timelineOf(f, legs = CREATE_PR_LEGS, input) {
     } else if (ev.kind === "tests") {
       red = ev.m.tests === "red";
       run = false;
-      path.push({ leg: "run-tests", reached: rest2 });
+      if (!ev.m.leg || rest2 === ev.m.reached) path.push({ leg: ev.m.leg ?? "run-tests", reached: rest2 });
     }
   }
   return path;
@@ -573,7 +578,7 @@ function stationsPr(ctx) {
       placed.next.push({ leg: queued, state: "waiting", waiting_on: "exhausted" });
     }
     stations[t.id] = placed;
-    for (const m of [...counted.values()].flat()) markers.push({ ticket: t.id, leg: "run-tests", ref: m.sha, claim_nonce: m.claim });
+    for (const m of [...counted.values()].flat()) markers.push({ ticket: t.id, leg: m.leg ?? "run-tests", ref: m.sha, claim_nonce: m.claim });
   }
   for (const [id, loops] of prefixes) stations[id] = { ...stations[id], path: [...loops, ...stations[id].path] };
   return { stations, markers, course_data: {} };

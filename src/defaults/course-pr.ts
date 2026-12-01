@@ -134,7 +134,7 @@ export const CREATE_PR_COURSE = {
     review: { from: ['pr-open', 'fixed', 'reviewed'], to: 'reviewed', max_runs: DEFAULT_CREATE_PR_REVIEW_ROUNDS, autonomous: true, requires: { capabilities: ['inference:review'] }, passes: { count: 2, on: 'first-run' }, label: 'Review round' },
     fix: { from: ['reviewed', 'pr-open', 'fixed', 'adjudicated'], to: ['fixed', 'merged'], max_runs: 30, max_duration: CREATE_PR_ASK_DEADLINE_S, requires: { capabilities: ['inference:codegen-implement'] }, label: 'Fix or answer the findings' },
     adjudicate: { from: ['reviewed', 'fixed'], to: 'adjudicated', autonomous: true, label: 'The owner answers the last round' },
-    merge: { from: ['reviewed', 'adjudicated'], to: 'merged', autonomous: true, requires: { capabilities: ['inference:codegen-implement'] }, label: 'Merge and close the ticket' },
+    merge: { from: ['reviewed', 'adjudicated'], to: ['reviewed', 'adjudicated', 'merged'], max_runs: 30, autonomous: true, requires: { capabilities: ['inference:codegen-implement'] }, label: 'Merge and close the ticket' },
     // B-257: the person's confirmation — no runner is offered it (R-BTN-116); its options are
     // its outcomes, `confirmed` and `filed`.
     confirm: { from: ['delivered'], to: ['confirmed', 'filed'], kind: 'person', asks: 'owner', answer_source: 'person', max_runs: 3, label: 'A person confirms it was already delivered' },
@@ -333,7 +333,7 @@ function commitEvents(f: PrFact, counted: GateMarker[], answers: RoundAnswer[], 
  * them are one review; create-pr counts every recorded verdict instead.
  *
  * Under the gate (B-110), the walk reads one order of recorded verdicts, content pushes and the
- * branch's counted `Baton-Tests` markers (`markers`, verified against Baton's record): each marker is the `run-tests` leg's own step, at the station
+ * branch's counted `Baton-Tests` markers (verified against Baton's record): each marks a gate or merge preflight step at the station
  * the path rested at when it landed; a push after a red marker is the `back` leg's work landing
  * wherever the push came from (the implement → run-tests → fix edge — making the tests green is
  * fixing), so it is a `back` step like a push after a verdict; and a run of pushes with nothing
@@ -392,7 +392,7 @@ function timelineOf(f: PrFact, legs: TimelineLegs = CREATE_PR_LEGS, input?: Plac
     } else if (ev.kind === 'tests') {
       red = ev.m.tests === 'red';
       run = false;
-      path.push({ leg: 'run-tests', reached: rest });
+      if (!ev.m.leg || rest === ev.m.reached) path.push({ leg: ev.m.leg ?? 'run-tests', reached: rest });
     }
   }
   return path;
@@ -842,7 +842,7 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
       continue;
     }
     // The gate (B-110): each PR's markers count only as the evidence Baton recorded for a
-    // run-tests leg of this ticket (the claim's nonce and its advance's evidence sha, read with
+    // gate or merge preflight of this ticket (the claim's nonce and its evidence sha, read with
     // the sync's observation) — a pusher can write any trailer, not Baton's record. A counted
     // marker changes no tree, so it is no push. A preparation that only materializes the
     // failed tree isn't a fix either. The gate's state is read in commit order.
@@ -918,7 +918,7 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
     stations[t.id] = placed;
     // The gate's counted markers: evidence in git (R-BTN-46), each ref a sha Baton recorded and
     // its nonce the claim's — the sync's placement input beside the pushes, never the counter.
-    for (const m of [...counted.values()].flat()) markers.push({ ticket: t.id, leg: 'run-tests', ref: m.sha, claim_nonce: m.claim });
+    for (const m of [...counted.values()].flat()) markers.push({ ticket: t.id, leg: m.leg ?? 'run-tests', ref: m.sha, claim_nonce: m.claim });
   }
   for (const [id, loops] of prefixes) stations[id] = { ...stations[id], path: [...loops, ...stations[id].path] };
   return { stations, markers, course_data: {} };

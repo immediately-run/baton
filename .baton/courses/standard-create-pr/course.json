@@ -134,7 +134,12 @@
         "reviewed",
         "adjudicated"
       ],
-      "to": "merged",
+      "to": [
+        "reviewed",
+        "adjudicated",
+        "merged"
+      ],
+      "max_runs": 30,
       "autonomous": true,
       "requires": {
         "capabilities": [
