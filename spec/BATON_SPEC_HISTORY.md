@@ -18,6 +18,14 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
+- **2026-12-01 — R-BTN-139: over REST, an unedited GitHub comment counts by its author (B-269).**
+  Rule changed: R-BTN-139 (words that count, and the editors row of the adapter table). REST names no editor
+  of a comment, and the row said timestamps were no evidence of one, so no comment could carry a verdict and
+  B-269's seventh review blocked. A comment whose `updated_at` equals its `created_at` was never edited; the
+  GraphQL adapter asked the same of the witnesses it counted (`lastEditedAt`). A review has no such pair, so its
+  body is not text that counts. The owner, 2026-12-01, choosing this over counting by author alone or
+  taking verdicts from Baton's record: "B-269: a". What GraphQL checked for outputs stays dropped (the entry below).
+
 - **2026-12-01 — R-BTN-139 and R-BTN-96: over REST, a GitHub comment holds no output, and a run's requests are bounded (B-269).**
   Rules changed: R-BTN-139 (outputs on GitHub, and the editors row of the adapter table) and R-BTN-96
   (200 requests, or 500 where the host reports 5,000 an hour). B-269 moves the adapter off GraphQL, which
