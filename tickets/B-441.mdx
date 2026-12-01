@@ -17,15 +17,13 @@ topics:
 owns: {}
 prs: []
 depends_on: []
-needs:
-  - "person:the owner rules on the stage-1 App exception or the stage-2 forge gate for B-441"
 ---
 
 **Brief:** the owner, 2026-12-01 (in a Claude Code session on bering), to "file its remaining work as a new ticket and then close #467": "yes". This ticket carries B-131's open criteria; B-131 ends with its merged parts.
 
 **Spec:** [BATON_SPEC §12.9](../spec/BATON_SPEC/12-security.md#sec-12-9) (the host forge broker); [§8.3](../spec/BATON_SPEC/08-runners.md#sec-8-3) ([R-BTN-107](../spec/BATON_SPEC/08-runners.md#sec-8-3)); FIELDHOUSE_SPEC R-FH-3, R-FH-11, R-FH-90; `docs/security-model.mdx` (OWASP mapping, hole 3).
 
-**Depends on:** none in Baton. **Waits for the owner:** whether Fieldhouse authorizes a stage-1 GitHub App exception, or only the stage-2 forge gate (FLDH-60, FLDH-61). A leg cannot settle it: ask before implementing. **Related:** B-131 (what is built), B-140.
+**Depends on:** none in Baton. **Waits for the owner:** whether Fieldhouse authorizes a stage-1 GitHub App exception, or only the stage-2 forge gate (FLDH-60, FLDH-61). No leg can settle it: until the owner's choice is written here, a leg ends without a branch or PR and says so. **Related:** B-131 (what is built), B-140.
 
 ### What is built
 
