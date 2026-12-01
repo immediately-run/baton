@@ -4,12 +4,12 @@ status: available
 topics: [baton]
 owns: {}
 prs: []
-title: B-404 — create-pr gains a merged-by-hand fact leg and a reconcile leg, so a merge outside the merge leg arrives on the course
+title: "B-404 — This home's create-pr takes the standard course's fact legs and reconcile leg, so a merge outside the merge leg arrives on the course"
 depends_on: []
 order: 82
 tags: [roadmap-item]
 project: baton
-description: Declare merged-by-hand (arrives on pr-merged) from every station a PR exists at, and a reconcile leg for other evidence, in create-pr and standard-create-pr, so a PR a person merges at the forge moves its ticket to merged with no claim and no adopt.
+description: "standard-create-pr has the fact legs and the reconcile leg (B-311); this repository's create-pr does not. Copy them, so a PR a person merges at the forge moves its ticket to merged with no claim and no adopt."
 repos: [baton]
 ---
 
@@ -21,19 +21,18 @@ repos: [baton]
 
 ### Why
 
-`create-pr`'s course file declares no fact leg and no reconcile leg. So even once no snapshot places a ticket (B-120), a PR merged outside the merge leg has no edge to arrive on: its arrival is logged `arrival-unapplied` and the ticket stays where it was, until an owner adopts it. The core mechanism exists (`src/core/outsideWork.ts`, B-311); no course uses it.
+B-311 shipped `merged-by-hand` and `reconcile` in the kit (`src/defaults/course-pr.ts`), in `standard-create-pr/course.json` and in `docs/standard-courses.mdx`. This home's own `.baton/courses/create-pr` has neither, so a PR merged outside the merge leg has no edge to arrive on here.
 
 ### What to build
 
-1. **A fact leg `merged-by-hand`** from every station a PR exists at (`pr-open`, `fixed`, `reviewed`, `adjudicated`) to `merged`, `arrives: {kind: "pr-merged"}`, its next leg the course's close (B-374's `close`, or none where `merged` stays the end).
-2. **A reconcile leg** from those stations, `reconciles: {to: [merged, …]}`, for evidence the fact leg does not take (a PR merged while its claim was active; a commit naming the ticket); its agent weighs the evidence and ends at the station the work reached.
-3. **The stubs and `standard-create-pr`** carry both, and this repository's `create-pr` course is regenerated (`baton repo init --check` clean).
-4. **`docs/standard-courses.mdx`** states the two legs.
+1. **The kit's fact legs and reconcile leg**, taken as `standard-create-pr` has them (`course.json`, `legs/reconcile.md`, `legs/reconcile.mjs`), in `.baton/courses/create-pr`, with `filed` among the stations `merged-by-hand` leaves. The kit's form is `arrives: {fact: "pr-merged"}`.
+2. **`.baton/baton.json`**: the step kinds they need, the course version, and `min_runner_version` as `standard-create-pr/entry.json` has it.
+3. Nothing else of this home's course changes: `merged` stays the end station until B-374, and the other stubs are not regenerated.
 
 ### Exit criteria
 
-- With B-343's fake forge and an attested `pr-merged`: a ticket at `reviewed` whose PR was merged by a person arrives at `merged` along `merged-by-hand`, with no claim.
-- Evidence that the fact leg does not take queues the reconcile leg, whose end places the ticket.
+- `test/integration/create-pr-forge.test.ts` drives the checked-in course: a ticket at `reviewed`, and one at `filed`, whose PR a person merged arrives at `merged` along `merged-by-hand`, with no claim.
+- Evidence the fact legs do not take queues the reconcile leg, whose end places the ticket.
 - `npm test` and `npm run typecheck` green; each behaviour named in a scenario.
 
 ### Trust
@@ -43,9 +42,12 @@ The arrival's writer is whoever the policy names for `std:arrival@1`: the reader
 ### Invariants
 
 - A ticket moves only along an edge of its course file (R-BTN-39).
+- The change reaches runners only once they declare the runner version the course asks for.
 
 ## Status
 
 _filed 2026-11-28._
 
 _2026-12-01: no longer waits on B-401 (the owner, 2026-12-01, in a Claude Code session on bering: "Your recommendations for all 3", to the questions on [#470](https://github.com/immediately-run/baton/pull/470))._
+
+_2026-12-01: rescoped to this home's course. What it claims of the standard course is built, `arrives: {kind: …}` is refused by the validator, and a PR merged under an active claim is `arrival-unapplied`, not evidence (R-BTN-39). From the first fact leg on, the sync no longer moves this home's tickets: each stays where Baton holds it, the 33 wrongly at `merged` included, until B-447's adopt. The corrections are the supervisor's, from an adversarial read against the code, written at the owner's word: the owner, 2026-12-01 (in a Claude Code session on bering): "A,b,c: yes you may."_
