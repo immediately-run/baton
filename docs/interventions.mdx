@@ -2181,3 +2181,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** GitHub's GraphQL answered 502 at 16:46:13Z, so #550's B-459 was not on the board.
 - **Resolution:** Reran the failed job; a third GraphQL 5xx today.
 - **Autonomous handling:** a sync retries a transient GitHub 5xx itself; B-269 (#503) moves the sync off GraphQL.
+
+## 2026-12-01 17:55 — one review pass in create-pr, PR opened
+
+- **Host:** bering
+- **Tickets:** B-433, B-435, B-438, B-453
+- **Why it was needed:** the owner, 17:48: "Approved" to removing the passes block; B-438's first review failed the same way at 17:38.
+- **Resolution:** Opened https://github.com/immediately-run/baton/pull/553; merge when green and no merge leg runs, then retry the three. Claims already running hold the old course snapshot, so their first review may still fail once.
+- **Autonomous handling:** none: a change of course.
