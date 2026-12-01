@@ -1861,3 +1861,11 @@ Written at the owner's word, so that no detail is kept only in a session's conte
 - **Why it was needed:** green, and no merge leg was running (claims read first: B-440 run-tests, B-437 fix, B-269 fix).
 - **Resolution:** merged at `5d9c28b4` as `2dda89f7`.
 - **Autonomous handling:** none.
+
+## 2026-12-01 12:54 — B-318 retried; B-406 ready
+
+- **Host:** bering
+- **Tickets:** B-318, B-406
+- **Why it was needed:** the owner's decision 1; the sync of `2dda89f7` carries the rewritten B-318.
+- **Resolution:** `owner resolve baton B-318 baton:retries retry` by the owner key and the released CLI; B-318 is ready at rank 35. B-406 became ready by that sync: its `release:` need is met, with no owner act. The earlier `runner:claim-evidence` shown as its block was not a real one.
+- **Autonomous handling:** none.
