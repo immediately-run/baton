@@ -345,7 +345,7 @@ function placeOf(fact, graph, bounds = boundsOf(graph), pending = false, input =
   const path = position ? [...position.path] : walked;
   const last = position?.station ?? path.at(-1).reached;
   const verdict = bounds.gate ? input.reviews.current.at(-1) : verdictsOf(fact).at(-1);
-  const replacementAtReviewed = bounds.gate && last === "reviewed" && !verdict && input.reviews.historical > 0;
+  const replacementAtReviewed = bounds.gate && isReplacementAtReviewed(last, input.reviews);
   const spent = rounds >= bounds.rounds;
   const answer = bounds.gate ? input.answers.get(`review-rounds-${rounds}`) : void 0;
   const fixed = last === "fixed" || replacementAtReviewed;
@@ -399,6 +399,9 @@ function placeOf(fact, graph, bounds = boundsOf(graph), pending = false, input =
   }
   if (pending) return at("reviewed", path, [{ leg: bounds.back, state: "waiting", waiting_on: "owner" }]);
   return at("reviewed", path, [{ leg: bounds.back, state: "ready", waiting_on: null }]);
+}
+function isReplacementAtReviewed(station, reviews) {
+  return station === "reviewed" && reviews.current.length === 0 && reviews.historical > 0;
 }
 function branchMatches(pattern, branch) {
   const p = pattern.toLowerCase();
@@ -566,7 +569,7 @@ function stationsPr(ctx) {
       position
     });
     const queued = position && recorded?.next_leg;
-    if (queued && placed.station === position.station && placed.next_leg && placed.next_leg !== queued && (position.station === "fixed" || queued === "adjudicate" || placed.next_leg === "adjudicate")) {
+    if (queued && placed.station === position.station && placed.next_leg && placed.next_leg !== queued && (position.station === "fixed" || isReplacementAtReviewed(position.station, reviews) || queued === "adjudicate" || placed.next_leg === "adjudicate")) {
       placed.next.push({ leg: queued, state: "waiting", waiting_on: "exhausted" });
     }
     stations[t.id] = placed;

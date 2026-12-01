@@ -598,7 +598,7 @@ function placeOf(fact: PrFact, graph: PrGraph, bounds: PrBounds = boundsOf(graph
   const verdict = bounds.gate ? input.reviews.current.at(-1) : verdictsOf(fact).at(-1);
   // A recorded position can still be reviewed while the replacement has no verdict.
   // Route it like fixed without rewriting Baton's recorded station or path.
-  const replacementAtReviewed = bounds.gate && last === 'reviewed' && !verdict && input.reviews.historical > 0;
+  const replacementAtReviewed = bounds.gate && isReplacementAtReviewed(last, input.reviews);
   // Under the gate (B-110) the owner's answer is read once the recorded rounds are spent,
   // from Baton's record of the decision they posted — never
   // a line in git or on the forge, which any pusher can write (the owner, 2026-11-03); its id
@@ -684,6 +684,10 @@ function placeOf(fact: PrFact, graph: PrGraph, bounds: PrBounds = boundsOf(graph
   }
   if (pending) return at('reviewed', path, [{ leg: bounds.back, state: 'waiting', waiting_on: 'owner' }]);
   return at('reviewed', path, [{ leg: bounds.back, state: 'ready', waiting_on: null }]);
+}
+
+function isReplacementAtReviewed(station: string, reviews: PlaceInput['reviews']): boolean {
+  return station === 'reviewed' && reviews.current.length === 0 && reviews.historical > 0;
 }
 
 /** A wildcard match, not a regex: `*` matches any run of characters (the same walk the core's
@@ -905,8 +909,10 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
       gate, commits, answers, roundAnswers, url, unreachable, reviewFixes, reviews, position,
     });
     const queued = position && recorded?.next_leg;
+    // The replacement's gate can change the next leg without moving the recorded station.
     if (queued && placed.station === position.station && placed.next_leg && placed.next_leg !== queued
-      && (position.station === 'fixed' || queued === 'adjudicate' || placed.next_leg === 'adjudicate')) {
+      && (position.station === 'fixed' || isReplacementAtReviewed(position.station, reviews)
+        || queued === 'adjudicate' || placed.next_leg === 'adjudicate')) {
       placed.next.push({ leg: queued, state: 'waiting', waiting_on: 'exhausted' });
     }
     stations[t.id] = placed;
