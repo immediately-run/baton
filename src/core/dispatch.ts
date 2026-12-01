@@ -7,7 +7,9 @@ import type { Config, DispatchTarget } from './ports';
 const headers = { 'Content-Type': 'application/json', Accept: 'application/json', 'User-Agent': 'baton' };
 
 async function request(url: string, init: RequestInit, operation: string, token?: string) {
-  const response = await fetch(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(10_000) })
+  // 'manual', never 'error': the Workers runtime throws on 'error' before it sends anything. A 3xx
+  // is not followed and is not `ok`, so it is refused below with its status.
+  const response = await fetch(url, { ...init, redirect: 'manual', signal: AbortSignal.timeout(10_000) })
     .catch(() => { throw new DispatchTransportError(`${operation}: transport failed`); });
   // Installation errors and token-bearing trigger responses are reported by status only.
   if (!response.ok) {
