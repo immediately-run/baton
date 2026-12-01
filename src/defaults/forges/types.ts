@@ -2,6 +2,7 @@ import type { PostedAttestation } from '../../core/board';
 import type { Forge, PrForge } from '../../core/forges';
 import type { CodeRepoEntry, PrFact } from '../course-pr';
 import type { OutsideRecord } from '../outside-work';
+import type { BaseIncident } from './github-merge-checks';
 
 /** Coordinates come from a registered repository, not an agent's answer URL. */
 export interface ForgeRegistration {
@@ -51,6 +52,7 @@ export interface ForgeClient {
   listOpenPrs(head?: string): Promise<OpenPrRef[]>;
   listPrs(head?: string): Promise<OpenPrRef[]>;
   defaultBranch(): Promise<string>;
+  baseIncident?(pr: OpenPrRef, branch: string, current: string): Promise<BaseIncident | null>;
   comment(number: number, body: string): Promise<string>;
   facts(read: FactRead): Promise<PrFact[]>;
   protectedRefusal(detail: string): boolean;

@@ -3,7 +3,8 @@ import { pushChangesWork } from '../push-work';
 import type { BranchCommit } from '../pr-markers';
 import { uneditedGithubComment, type GithubCommentText } from './github-comment';
 import type { FactContext, FactRead, ForgeRepo } from './types';
-import { sameRepository, sha } from './rest';
+import { field, sameRepository, sha } from './rest';
+import { githubBaseIncident } from './github-merge-checks';
 
 /** How long one GitHub or token call may take before the sync fails (§6.3's bound). */
 const FETCH_TIMEOUT_MS = 30_000;
@@ -220,7 +221,30 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
     // the conclusion of a `review-pr` ticket.
     const owned = listed.filter((pr) => owns({ number: pr.number, head: pr.head.ref, repository: repo, sameRepository: identity(pr), url: pr.html_url }));
     const detail = new Map<number, Omit<PrFact, 'number' | 'head' | 'state' | 'repository'>>();
-    for (const pr of owned) detail.set(pr.number, await detailOf(conn, repo, pr));
+    const read = async (path: string) => (await get(conn, `${conn.rest}/repos/${repo}${path}`)).json();
+    const cache = new Map<string, unknown[]>();
+    const checks = async (oid: string) => {
+      if (!cache.has(oid)) cache.set(oid, await all(conn, `/repos/${repo}/commits/${oid}/check-runs?filter=latest`, (b) => (b as { check_runs: unknown[] }).check_runs));
+      return cache.get(oid)!;
+    };
+    let current: unknown;
+    for (const pr of owned) {
+      const info = await detailOf(conn, repo, pr);
+      detail.set(pr.number, info);
+      if (pr.state !== 'open' || !identity(pr) || !defaultBranch || pr.base?.ref !== defaultBranch || !sha(pr.merge_commit_sha)
+        || !info.reviews.some((r) => verdictOf(r) === 'approve') || checksFromActions.has(`${conn.host}/${repo.toLowerCase()}`)) continue;
+      try {
+        current ??= field(await read(`/git/ref/heads/${defaultBranch.split('/').map(encodeURIComponent).join('/')}`), 'object', 'sha');
+        if (sha(current)) {
+          const incident = await githubBaseIncident(read, checks, { head: pr.head.sha, merge: pr.merge_commit_sha, branch: defaultBranch, current });
+          if (incident) info.baseIncident = incident;
+        }
+      } catch (e) {
+        const { status, limited } = e as { status?: number; limited?: boolean };
+        // GitHub can discard a synthetic merge when it updates the merge ref.
+        if ((status !== 404 && status !== 403) || limited) throw e;
+      }
+    }
     return Promise.all(listed.map(async (pr) => {
       const state: PrFact['state'] = pr.merged_at ? 'merged' : pr.state === 'closed' ? 'closed' : 'open';
       const fact: PrFact = { number: pr.number, head: pr.head.ref, state, ...(detail.get(pr.number) ?? { pushedAt: 0, checks: [], reviews: [] }), sameRepository: identity(pr), repository: repo, ...(typeof pr.html_url === 'string' ? { url: pr.html_url } : {}) };

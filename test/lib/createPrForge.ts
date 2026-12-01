@@ -16,6 +16,7 @@ export async function createPrForge(sha: string, now: () => number) {
     base: { ref: 'main', repo: { id: ids.id } },
   };
   const comments: { id: number; html_url: string; user: typeof author; author_association: string; body: string; created_at: string; updated_at: string }[] = [];
+  let nextComment = 1000;
   const reviews: unknown[] = [];
   const checks: { conclusion: string | null }[] = [{ conclusion: 'success' }];
   const merge = { refusal: null as string | null, attempts: 0 };
@@ -37,12 +38,14 @@ export async function createPrForge(sha: string, now: () => number) {
       for await (const chunk of req) body += chunk;
       const path = req.url;
       let answer;
-      if (req.method === 'POST' && path === `${api}/issues/7/comments`) {
-        const id = 1000 + comments.length;
+      const commentPr = path?.startsWith(`${api}/issues/`) ? /^\/(\d+)\/comments$/.exec(path.slice(`${api}/issues`.length))?.[1] : undefined;
+      const thread = path ? routes[path] : null;
+      if (req.method === 'POST' && commentPr && Array.isArray(thread)) {
+        const id = nextComment++;
         const at = new Date(now()).toISOString();
-        const comment = { id, html_url: `${PR_URL}#issuecomment-${id}`, user: author, author_association: 'MEMBER',
+        const comment = { id, html_url: `${PR_URL.replace(/\d+$/, commentPr)}#issuecomment-${id}`, user: author, author_association: 'MEMBER',
           body: JSON.parse(body).body, created_at: at, updated_at: at };
-        comments.push(comment);
+        thread.push(comment);
         routes[`${api}/issues/comments/${id}`] = comment;
         answer = Response.json(comment, { status: 201 });
       } else if (req.method === 'PUT' && path === `${api}/pulls/7/merge`) {
@@ -74,7 +77,7 @@ export async function createPrForge(sha: string, now: () => number) {
   const address = server.address();
   if (address == null || typeof address === 'string') throw new Error('expected a TCP address');
   return {
-    url: `http://127.0.0.1:${address.port}`, calls, pr, prs, comments, reviews, checks, merge,
+    url: `http://127.0.0.1:${address.port}`, calls, pr, prs, comments, reviews, checks, merge, routes,
     close: () => new Promise<void>((resolve, reject) => server.close((err) => err ? reject(err) : resolve())),
   };
 }

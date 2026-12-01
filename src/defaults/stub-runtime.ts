@@ -152,7 +152,7 @@ async function gateBranch(ctx: LegCtx, entry: Partial<CourseEntry>, repositories
   if (!gitAt(ctx.checkout, ['remote']).split('\n').includes('origin')) return null;
   const heads = matchingHeads(ctx, entry);
   if (heads.length > 1) throw new LegError('error.blocked', 'cannot choose between several PR branches in the home repository');
-  return heads.length ? { branch: branchOf(heads[0]) } : null;
+  return heads.length ? { branch: branchOf(heads[0]), oid: undefined, baseIncident: undefined } : null;
 }
 
 const legRun: PrExec = (cmd, args, cwd) => {
@@ -218,6 +218,7 @@ export function makeLeg({ course, leg, reads, spec, overridePath, shipped }: Stu
       // went back to filed, have no closing marker either.
       if (spec.reconcile || (course === 'create-pr' && leg === 'fix' && result.reached === 'merged')) return null;
       if (course === 'create-pr' && leg === 'implement' && result?.reached === 'filed') return null;
+      if (course === 'create-pr' && leg === 'merge' && 'suspend' in result && result.suspend === true) return null;
       return closeLeg({ ...ctx, default_branch: defaultBranch(ctx) }, result);
     },
     async handoff() { return null; },
@@ -330,13 +331,23 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       // A claim can outlive a sync observation. Test the live pair rather than trusting a
       // trailer that this process cannot match to Baton's record of a completed gate run.
       const script = gateScript(ctx, course, shipped, sha);
-      const { base, tested, verdict } = checkCandidate(ctx, selected, sha, script);
+      const branch = ticketsBranch(ctx.checkout, defaultBranch(ctx));
+      const base = fetchDefault(ctx.checkout, branch);
+      const incident = 'baseIncident' in selected && selected.baseIncident
+        ? await selected.baseIncident(branch, base).catch(() => null) : null;
+      if (incident?.state === 'waiting') {
+        const detail = `default branch ${branch} is waiting for green checks after ${incident.testedBase}`;
+        process.stderr.write(heading + detail + '\n');
+        return { suspend: true, reached: ctx.claim.station, next: 'merge', detail };
+      }
+      const { tested, verdict } = checkCandidate(ctx, selected, sha, script, base);
       if (verdict.tests === 'red') throw new LegError('error.blocked', `refusing to merge: ${verdict.tail}`);
       fetchPrHead(ctx.checkout, selected.branch, tested);
       if (fetchDefault(ctx.checkout, defaultBranch(ctx)) !== base) {
-        throw new LegError('error.blocked', 'refusing to merge: the default branch moved while testing; retest the current candidate');
+        throw new LegError('error.transient', 'refusing to merge: the default branch moved while testing; retest the current candidate');
       }
       text = `${text ?? ''}\n\nThe stub tested PR head ${tested} with default branch ${base}. If either ref has moved before merging, stop; the new candidate has not passed. Use the forge's expected head check when merging.\n`;
+      if (incident?.state === 'recovered') text += `The forge reported matching failures on the old base ${incident.testedBase}, now green on ${base}. The older merge result is not a verdict on this candidate. Do not bypass forge protection or push to the PR head to get a new check. If the forge requires a new run, use its current-base check or merge queue if available.\n`;
     }
   }
   // B-311: the reconcile agent reads the claim's context after its instructions, as references.
@@ -718,8 +729,7 @@ async function runTests(ctx: LegCtx, course: string, leg: string, shipped: StubC
     tests: verdict.tests, script, branch, tested, marker, ...(verdict.tests === 'red' ? { tail: verdict.tail } : {}) };
 }
 
-function checkCandidate(ctx: LegCtx, { branch, oid }: { branch: string; oid?: string }, sha: string, script: string) {
-  const base = fetchDefault(ctx.checkout, defaultBranch(ctx));
+function checkCandidate(ctx: LegCtx, { branch, oid }: { branch: string; oid?: string }, sha: string, script: string, base = fetchDefault(ctx.checkout, defaultBranch(ctx))) {
   const tested = fetchPrHead(ctx.checkout, branch, oid);
   const git = (...args: string[]) => gitAt(ctx.checkout, args);
   // Merge only in the scratch tree. The marker still belongs to the original PR head.

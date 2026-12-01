@@ -43,7 +43,7 @@ import { hostOf } from './forges/remote';
 import { git, gitText } from './git.mjs';
 import { attestEvidence, type EvidenceAttestation, type EvidencePorts, type UnconfirmedEnd } from './evidence';
 import { outputAttestation, syncAttestationBatch } from './output-evidence';
-import { SYNC_EVIDENCE, SYNC_UNRANKED } from '../shared/syncProtocol';
+import { DEFAULT_BRANCH_RED, SYNC_EVIDENCE, SYNC_UNRANKED } from '../shared/syncProtocol';
 
 const MARKERS_FILE_RETIRED = join('.baton', 'markers.jsonl');
 /** The control walks' git (B-127): untrimmed — a commit object's bytes are what its SSHSIG
@@ -830,7 +830,7 @@ async function syncWithSources(args: SyncArgs & { sourceCache: string }): Promis
     buildPayload: async () => {
       const outputs = board!.outputEvidence.toSorted((a, b) => a.ticket.localeCompare(b.ticket) || a.ref!.localeCompare(b.ref!));
       const attestations = syncAttestationBatch(evidence, outputs, observation);
-      return { ...board!.payload, sync_features: [SYNC_EVIDENCE, ...(board!.reportUnranked ? [SYNC_UNRANKED] : [])], ...(attestations.length ? { attestations } : {}) };
+      return { ...board!.payload, sync_features: [SYNC_EVIDENCE, DEFAULT_BRANCH_RED, ...(board!.reportUnranked ? [SYNC_UNRANKED] : [])], ...(attestations.length ? { attestations } : {}) };
     },
     statusOf: (id: string) => board!.statusOf(id),
     sleep,

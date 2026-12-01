@@ -17,6 +17,9 @@ import { CODE_REPO, createPrForge, PR_URL } from '../lib/createPrForge';
 import { testRunner } from '../lib/runnerRig';
 import { makeKey } from '../lib/sshKeys';
 import config from '../../.baton/baton.json';
+import { build } from 'esbuild';
+import { stubSource } from '../../src/defaults/stubs';
+import { builtIn } from '../../src/defaults/courses';
 
 const coursePath = '.baton/courses/create-pr';
 const source = join(import.meta.dirname, '../..');
@@ -169,13 +172,13 @@ async function sync() {
   }
 }
 
-async function run(leg: string) {
+async function run(leg: string, expected = ticket) {
   const log: string[] = [];
   const runner = testRunner({ home, repository: 'home', session: 'create-pr-forge', courses: courseReader(home, 'home')(),
     stateFile: join(dir, 'runner.json'), now: () => time, bounds: { legs: [leg], maxLegs: 1 }, log: (line) => log.push(line) });
   try {
     const outcome = await runner.runOnce();
-    expect(outcome, log.join('\n')).toMatchObject({ ticket });
+    expect(outcome, log.join('\n')).toMatchObject({ ticket: expected });
     return { outcome, log };
   } finally {
     runner.stop();
@@ -429,6 +432,78 @@ describe('shipped create-pr against a fake forge', () => {
     await expect(stub('merge', 'reviewed', true)).rejects.toThrow('refusing to merge: npm run test exited 1');
     expect(forge!.merge.attempts).toBe(0);
     expect(await stub('run-tests', 'reviewed', true)).toMatchObject({ reached: 'reviewed', next: 'fix', tests: 'red' });
+  });
+
+  it('S-BTN-372 suspends on the forge-proved base failure, then blocks a red current candidate', async () => {
+    const launcher = await build({ stdin: { contents: stubSource(builtIn('create-pr')!, 'merge'), resolveDir: source },
+      platform: 'node', target: 'node22', format: 'esm', bundle: true, write: false });
+    writeFileSync(join(home, coursePath, 'legs/merge.mjs'), launcher.outputFiles[0].contents);
+    const f = forge!;
+    const api = `/repos/${CODE_REPO}`;
+    const base = pushFiles('main', { 'base.txt': 'old base' });
+    const merge = 'a'.repeat(40);
+    f.pr.merge_commit_sha = merge;
+    f.routes[`${api}/git/commits/${merge}`] = { sha: merge, parents: [{ sha: base }, { sha: f.pr.head.sha }] };
+    const check = (oid: string, conclusion: string) => {
+      f.routes[`${api}/commits/${oid}/check-runs?filter=latest`] = { total_count: 1,
+        check_runs: [{ name: 'CI', head_sha: oid, status: 'completed', app: { id: 1 }, conclusion }] };
+    };
+    check(merge, 'failure');
+    check(base, 'failure');
+    expect(await stub('merge', 'reviewed', true)).toMatchObject({ suspend: true, reached: 'reviewed', next: 'merge', evidence: null });
+    check(base, 'success');
+    const current = pushFiles('main', { 'package.json': '{"scripts":{"test":"exit 1"}}' });
+    await expect(stub('merge', 'reviewed', true)).rejects.toThrow('refusing to merge: npm run test exited 1');
+    check(base, 'failure');
+    check(current, 'success');
+    f.routes[`${api}/compare/${base}...${current}`] = { status: 'ahead' };
+    // Neither the old failed candidate nor a green check on the new base alone replaces testing
+    // the approved head and the new base together.
+    await expect(stub('merge', 'reviewed', true)).rejects.toThrow('refusing to merge: npm run test exited 1');
+    check(merge, 'success');
+    await expect(stub('merge', 'reviewed', true)).rejects.toThrow('refusing to merge: npm run test exited 1');
+    expect(f.merge.attempts).toBe(0);
+    expect(gitText(remote, 'rev-parse', branch)).toBe(f.pr.head.sha);
+  });
+
+  it('S-BTN-372 queues both merge legs on recovery and raises one repository condition', async () => {
+    await review('approve');
+    const f = forge!;
+    const api = `/repos/${CODE_REPO}`;
+    const base = pushFiles('main', { 'base.txt': 'old base' });
+    const merge = 'b'.repeat(40);
+    f.pr.merge_commit_sha = merge;
+    f.routes[`${api}/git/commits/${merge}`] = { sha: merge, parents: [{ sha: base }, { sha: f.pr.head.sha }] };
+    const check = (oid: string, conclusion: string) => {
+      f.routes[`${api}/commits/${oid}/check-runs?filter=latest`] = { total_count: 1,
+        check_runs: [{ name: 'CI', head_sha: oid, status: 'completed', app: { id: 1 }, conclusion }] };
+    };
+    check(merge, 'failure');
+    check(base, 'failure');
+    f.routes[`${api}/git/ref/heads/main`] = { object: { sha: base } };
+    const second = 'c'.repeat(40);
+    f.prs.push({ ...f.pr, number: 8, head: { ...f.pr.head, ref: 'claude/T-2-fixture' }, merge_commit_sha: second });
+    f.routes[`${api}/pulls/8/commits`] = f.routes[`${api}/pulls/7/commits`];
+    f.routes[`${api}/issues/8/comments`] = [];
+    f.routes[`${api}/git/commits/${second}`] = { sha: second, parents: [{ sha: base }, { sha: f.pr.head.sha }] };
+    check(second, 'failure');
+    pushFiles('main', { 'tickets/T-2.md': '---\nid: T-2\ntitle: Second PR\nstatus: available\nrepos: [code]\n---\n\nSecond change.\n' });
+    const next = () => rows(`SELECT ticket_id, state, waiting_on FROM ticket_next_legs WHERE leg = 'merge' ORDER BY ticket_id`);
+    const notice = () => rows(`SELECT ticket_id, outcome FROM conditions WHERE type = 'baton.default-branch-red'`);
+    await sync();
+    vi.stubEnv('TEST_PR_URL', PR_URL.replace(/7$/, '8'));
+    const secondReview = await run('review', 'home:T-2');
+    expect(secondReview.outcome, secondReview.log.join('\n')).toMatchObject({ end_reason: 'suspended:reviewed' });
+    await sync();
+    expect(await next()).toEqual(['T-1', 'T-2'].map((id) => ({ ticket_id: `home:${id}`, state: 'waiting', waiting_on: 'default-branch-red' })));
+    expect(await notice()).toEqual([{ ticket_id: null, outcome: 'open' }]);
+    const current = pushFiles('main', { 'base.txt': 'fixed base' });
+    f.routes[`${api}/git/ref/heads/main`] = { object: { sha: current } };
+    f.routes[`${api}/compare/${base}...${current}`] = { status: 'ahead' };
+    check(current, 'success');
+    await sync();
+    expect(await next()).toEqual(['T-1', 'T-2'].map((id) => ({ ticket_id: `home:${id}`, state: 'ready', waiting_on: null })));
+    expect(await notice()).toEqual([{ ticket_id: null, outcome: 'closed' }]);
   });
 
   it('S-BTN-230: a recorded skip lets the merge agent run with two mapped home PRs', async () => {

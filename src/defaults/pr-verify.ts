@@ -278,7 +278,7 @@ interface MergedRead {
   remote?: string;
 }
 
-export async function mappedHomePr(ask: PrOpenAsk, run: PrExec): Promise<{ branch: string; oid?: string } | null | undefined> {
+export async function mappedHomePr(ask: PrOpenAsk, run: PrExec) {
   let target = targetOf(ask);
   if (!ask.forge_home) {
     let remote: string;
@@ -287,12 +287,16 @@ export async function mappedHomePr(ask: PrOpenAsk, run: PrExec): Promise<{ branc
     target = fromRemote(remote, true);
   }
   if (!target) return undefined; // Plain git: the course's branch patterns are the only mapping.
-  const prs = (await forgeClient(target, { run, checkout: ask.checkout }).listOpenPrs())
+  const client = forgeClient(target, { run, checkout: ask.checkout });
+  const prs = (await client.listOpenPrs())
     .filter((pr) => owns(ask, target.path, null, pr));
   if (prs.length > 1) throw new LegError('error.blocked', 'cannot choose between several mapped open PRs in the home repository');
   if (!prs.length) return null; // Forge answered: do not fall back to stale matching refs.
   if (prs[0].sameRepository !== true) throw new LegError('error.blocked', `mapped PR #${prs[0].number} does not have its head in the home repository`);
-  return { branch: prs[0].headRefName, oid: prs[0].headRefOid };
+  const pr = prs[0];
+  return { branch: pr.headRefName, oid: pr.headRefOid, ...(client.baseIncident && pr.mergeSha ? {
+    baseIncident: (branch: string, current: string) => client.baseIncident!(pr, branch, current),
+  } : {}) };
 }
 
 /** Verify what the merge leg is about to claim (R-BTN-131: a stub whose leg claims a PR verifies
