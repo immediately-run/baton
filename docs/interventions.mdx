@@ -1909,3 +1909,11 @@ Written at the owner's word, so that no detail is kept only in a session's conte
 - **Why it was needed:** asked: 1 merge fieldhouse#78, 2 build FLDH-60, 3 B-318's pages, 4 file a ticket for merge legs that end early. The owner: "1,2,4: yes / 3: It just says nobody can take the ticket because of criticality."
 - **Resolution:** fieldhouse#78 is merged when its check is green (installing and restarting were not asked for, and wait for the owner). FLDH-60 is built in this session with no real credential. A ticket is filed for the merge legs. B-318's reading is looked into.
 - **Autonomous handling:** none.
+
+## 2026-12-01 13:33 — fieldhouse#78 merged; FLDH-60 started; the merge legs' cause corrected
+
+- **Host:** bering
+- **Tickets:** fieldhouse#78, FLDH-60, B-440 (#522), B-419, B-363, B-364, B-456
+- **Why it was needed:** the owner's "1,2,4: yes"; the merge-leg ticket rested on a reading that was wrong.
+- **Resolution:** fieldhouse#78 merged (3ec98166), check read as pass; not installed. FLDH-60 is being built by a subagent in a clone of its own, with fake credentials, nothing live and no push. The archived sessions show the four merge legs left the merge to the owner on purpose. The intention to merge #522 by hand on a second failure is dropped until the owner answers: it turns off workers.dev and preview URLs in production. B-318's board line was max-claims (all slots full).
+- **Autonomous handling:** none.
