@@ -3,7 +3,7 @@ id: B-401
 status: available
 topics: [baton]
 owns: {}
-prs: []
+prs: [https://github.com/immediately-run/baton/pull/554]
 title: "B-401 — Specify how Baton reads what merged: a cursor walk over the default branch, verified with the forge, and the sync's forge half retired after it"
 depends_on: []
 order: 76
@@ -51,3 +51,5 @@ A spec change. The forge's answer, read with the reader's credential, is the fac
 _filed 2026-11-28 in #470, numbered by Baton's coordinator. Rewritten 2026-12-01._
 
 _2026-12-01: the "stop" answer of item 1 had no criterion it could meet, item 3 left out the hand-opened and several-PR cases the built rule covers, and nobody posted item 6's evidence. The corrections are the supervisor's, from an adversarial read against the code, written at the owner's word: the owner, 2026-12-01 (in a Claude Code session on bering): "A,b,c: yes you may."_
+
+_2026-12-01: Specification: [A default-branch cursor for merge facts](../spec/proposals/merge-cursor.md), https://github.com/immediately-run/baton/pull/554._
