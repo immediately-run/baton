@@ -97,6 +97,12 @@ beforeEach(async () => {
   gitText(dir, 'clone', '-q', remote, home);
   identity(home);
   cpSync(join(source, coursePath), join(home, coursePath), { recursive: true });
+  // Baton's own course makes one review pass until the pinned executor can run two; the shipped
+  // default makes two, and these tests cover that run (S-BTN-370).
+  const courseFile = join(home, coursePath, 'course.json');
+  const course = JSON.parse(readFileSync(courseFile, 'utf8'));
+  course.legs.review.passes = { count: 2, on: 'first-run' };
+  writeFileSync(courseFile, `${JSON.stringify(course, null, 2)}\n`);
   writeFileSync(join(home, '.baton/baton.json'), JSON.stringify({
     items: 'tickets', ticket_prefix: 'T', default_course: 'create-pr', courses: config.courses,
     agent_command: `node '${join(fixture, 'agent.mjs')}'`, repos: { code: CODE_REPO },
