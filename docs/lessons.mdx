@@ -703,3 +703,13 @@ ticket's exit criteria name; `fix.md` tells its agent not to edit a shared aggre
 **An exit criterion that names a shared file is unmeetable in the course, and each round spends a review, a
 fix and a run-tests saying so.** What changed: a person's PR carries this one entry (#531); nothing in the
 course yet. *Status: still true.*
+
+## 2026-12-01 — the supervisor's own tickets failed an adversarial read
+
+Evidence: B-441 to B-444, filed and merged on 2026-12-01 morning (#526); a reader that saw only the files rated all four
+likely to stall, B-443 at 90%. Most findings held when checked against `main`, among them a repository that would have
+blocked every merge of B-441 and a command that does not exist. In a back-test the readers called 6 of 7 stalled tickets
+and 3 of 7 others falsely.
+
+**A ticket needs a read by someone who did not write it, before it is filed; its author's checks run over the same
+blind spots.** What changed: #534 corrects the four; nothing runs the read at filing yet. *Status: still true.*
