@@ -1747,5 +1747,16 @@ Written at the owner's word, so that no detail is kept only in a session's conte
 - **Why it was needed:** the supervisor put B-406 behind a `needs:` on DIB-35. No runner takes Dibber's tickets, so it
   would wait for good. The owner: "Anything that "waits on Dibber" will wait indefinitely because there is no factory
   processing the bird tickets [Dibber's]. If this is a dependency, build it now in this session, please."
-- **Resolution:** not yet applied.
+- **Resolution:** DIB-35 built in dibber#41 (see the next entry).
 - **Autonomous handling:** none: a `needs:` on another repository's ticket says nothing about whether anyone works there.
+
+## 2026-12-01 12:21 — DIB-35 built by hand in Dibber
+
+- **Host:** bering
+- **Tickets:** B-406, DIB-35 (dibber#41, stacked on dibber#40)
+- **Why it was needed:** the entry above.
+- **Resolution:** dibber#41 opened: the status, the query, the CLI, the migration, spec and skills; 96 tests and
+  `dibber check` pass locally. The clone had no HTTPS credential, so the push used the account's SSH remote, as Baton's
+  does. Not merged and not released: the owner's word covered the building. B-406's `needs:` stays unmet until a
+  release, and its Dibber pin can move only then.
+- **Autonomous handling:** none.

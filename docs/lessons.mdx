@@ -713,3 +713,13 @@ and 3 of 7 others falsely.
 
 **A ticket needs a read by someone who did not write it, before it is filed; its author's checks run over the same
 blind spots.** What changed: #534 corrects the four; nothing runs the read at filing yet. *Status: still true.*
+
+## 2026-12-01 — a declared wait is not a wait anyone will end
+
+Evidence: B-406 waited on Dibber's DIB-35 in its *Related* line only, with `depends_on: []`; the supervisor turned that
+into a `needs:` and reported the ticket as handled. No runner takes Dibber's tickets, and DIB-35 itself was still in an
+unmerged PR (dibber#40). B-374 and B-366 waited behind it.
+
+**A wait needs a name for who ends it, and a check that they are working on it; a `needs:` records the wait and hides
+that nobody is.** What changed: DIB-35 built by hand (dibber#41); nothing in Baton asks yet who ends a `needs:`.
+*Status: still true.*
