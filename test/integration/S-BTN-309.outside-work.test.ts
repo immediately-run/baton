@@ -73,9 +73,18 @@ it('B-437: keeps the owner wait through PR closure and journal turnover, then ca
   expect(await rows('SELECT decision_id FROM ticket_decisions WHERE ticket_id = ?', 'docs:B-166')).toEqual([{ decision_id: decision.id }]);
   expect(await rows('SELECT 1 FROM ready_ticket_source WHERE ticket_id = ?', 'docs:B-166')).toEqual([]);
   expect(await rows('SELECT 1 FROM claim_legs WHERE claim_id = ? AND leg = ? AND finished_at IS NOT NULL', id, 'review')).toHaveLength(1);
-  await withCore((core) => core.claims.resolveDecision('owner', 'docs:B-166', { decision: decision.id, answer: decision.options![0].id }));
-  await seedSyncJournal('answers', other, 'docs:B-167', later, 2000);
   prState = 'closed';
+  expect(await sync()).toEqual(placed);
+  await withCore((core) => core.claims.resolveDecision('owner', 'docs:B-166', { decision: decision.id, answer: decision.options![0].id }));
+  expect(await rows('SELECT 1 FROM ready_ticket_source WHERE ticket_id = ?', 'docs:B-166')).toEqual([]);
+  await seedSyncJournal('answers', other, 'docs:B-167', later, 2000);
+  const waitingForPr = await sync();
+  expect(waitingForPr).toMatchObject({ station: 'reviewed', next: [{ leg: 'fix', state: 'waiting', waiting_on: 'pr' }] });
+  expect(waitingForPr.decisions).toBeUndefined();
+  expect(await rows('SELECT 1 FROM ready_ticket_source WHERE ticket_id = ?', 'docs:B-166')).toEqual([]);
+  expect(await rows('SELECT 1 FROM ticket_decisions WHERE ticket_id = ?', 'docs:B-166')).toEqual([]);
+
+  prState = 'open';
   expect(await sync()).toMatchObject({ station: 'reviewed', next: [{ leg: 'fix', state: 'ready' }] });
   const fix = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:B-166' });
   expect(fix.json.legs).toEqual(['fix']);
@@ -85,7 +94,6 @@ it('B-437: keeps the owner wait through PR closure and journal turnover, then ca
   const fixId = fix.json.claim_id;
   // The new fix and gate are newer than the churn; the original question stays evicted.
   await setClock(later + 1000);
-  prState = 'open';
   expect(await advance('vm-a', runner.secret, fixId, { leg: 'fix' })).toMatchObject({ status: 200 });
   // The chosen option leaves the branch unchanged; the completed fix still requires a new test gate.
   expect(await advance('vm-a', runner.secret, fixId, { reached: 'fixed', leg: 'run-tests', evidence: sha(1) })).toMatchObject({ status: 200 });

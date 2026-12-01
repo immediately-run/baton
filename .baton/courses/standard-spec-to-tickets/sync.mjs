@@ -470,8 +470,10 @@ function adjudicationOf(fact) {
   return m ? m[1] === "merge" ? "merge" : "owner" : null;
 }
 var NO_GATE = { gate: "green", commits: [], answers: /* @__PURE__ */ new Map(), roundAnswers: [], reviewFixes: [], questionFixes: [], reviews: { historical: 0, current: [], questions: /* @__PURE__ */ new Map() }, url: null, unreachable: [] };
-function reviewQuestionPlacement(path, decision, answer) {
-  if (decision.options?.some((o) => o.id === answer)) return at("reviewed", path, [{ leg: "fix", state: "ready", waiting_on: null }]);
+function reviewQuestionPlacement(path, decision, answer, hasOpenPr) {
+  if (decision.options?.some((o) => o.id === answer)) {
+    return at("reviewed", path, [{ leg: "fix", state: hasOpenPr ? "ready" : "waiting", waiting_on: hasOpenPr ? null : "pr" }]);
+  }
   return { ...at("reviewed", path, [{ leg: "fix", state: "waiting", waiting_on: "owner" }]), decisions: [decision] };
 }
 var ordinal = (n) => {
@@ -519,7 +521,7 @@ function placeOf(fact, graph, bounds = boundsOf(graph), pending = false, input =
   const reviewQuestion = verdict?.url ? input.reviews.questions.get(verdict.url) : void 0;
   if (last === "reviewed" && reviewQuestion && !input.questionFix) {
     const decision = reviewQuestionDecision(rounds, reviewQuestion, verdict?.url?.split("#")[0] ?? input.url);
-    return reviewQuestionPlacement(path, decision, input.answers.get(decision.id));
+    return reviewQuestionPlacement(path, decision, input.answers.get(decision.id), fact.state === "open");
   }
   if (adjudication === "round") {
     const leg = last === "reviewed" && verdict && verdictOf(verdict) === "changes" ? bounds.back : "review";
@@ -664,7 +666,7 @@ function stationsPr(ctx) {
       const round = recorded.path.filter((step) => step.leg === "review").length;
       const decision = reviewQuestionDecision(round, question.value, question.evidence.split("#")[0]);
       const answer = ctx.baton?.answers?.find((a) => a.ticket === t.id && a.decision === decision.id);
-      questionPlacement = reviewQuestionPlacement(recorded.path, decision, answer?.answer);
+      questionPlacement = reviewQuestionPlacement(recorded.path, decision, answer?.answer, mine.some((f) => f.state === "open"));
       if (!mine.length) {
         stations[t.id] = questionPlacement;
         continue;

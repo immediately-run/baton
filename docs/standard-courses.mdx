@@ -95,10 +95,11 @@ The verdict counts as one round and suspends the ticket at `reviewed`. Baton pos
 `review-question-<n>`; no leg starts and no further round is spent while it is open. Closing the
 PR without merging does not cancel the question on a live ticket. See the
 question and option text with `baton decision list --all`, then answer through
-`baton owner resolve <repository> <ticket> review-question-<n> <option-id>`. An answer queues `fix`
-with the option text and who answered; the normal test gate and review budget still apply. The
-answer grants nothing and is never an approval. A later review can ask a different question,
-but the same finding and question text after an answer are treated as `changes`.
+`baton owner resolve <repository> <ticket> review-question-<n> <option-id>`. If no mapped PR is
+open, Baton keeps the answer and waits for one to open or reopen before starting `fix`.
+`fix` receives the option text and who answered; the normal test gate and review budget still
+apply. The answer grants nothing and is never an approval. A later review can ask a different
+question, but the same finding and question text after an answer are treated as `changes`.
 
 **Later review rounds converge (B-432).** Round one reads the whole change. A later round reads
 the findings still open, their replies and the delta since the head the previous round reviewed
