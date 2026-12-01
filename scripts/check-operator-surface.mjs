@@ -4,6 +4,7 @@ import ts from 'typescript';
 
 const nameIs = (node, name) => node && ts.isIdentifier(node) && node.text === name;
 const stringIs = (node, value) => node && ts.isStringLiteral(node) && node.text === value;
+const isFlag = (node) => ts.isStringLiteral(node) && /^(--|--?[a-z][a-z0-9-]*)$/.test(node.text);
 
 function tree(source) {
   const ast = ts.createSourceFile('baton.mjs', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
@@ -25,6 +26,41 @@ function mayMatch(node, role) {
   if (kind === ts.SyntaxKind.BarBarToken) return mayMatch(left, role) || mayMatch(right, role);
   if (kind === ts.SyntaxKind.EqualsEqualsEqualsToken && nameIs(left, 'role') && ts.isStringLiteral(right)) return right.text === role;
   return true;
+}
+
+// owner sign predates parseArgs. Read every branch of its argument loop rather than
+// searching for known flag literals and silently treating an unfamiliar selector as absent.
+function signOptions(block, tokens) {
+  if (!ts.isBlock(block)) throw new Error('operator surface: unsupported owner sign parser');
+  const loops = block.statements.filter(ts.isForStatement);
+  const loop = loops[0];
+  if (loops.length !== 1 || !ts.isBlock(loop.statement) || loop.statement.statements.length !== 1 ||
+      !loop.initializer || !loop.condition || !loop.incrementor ||
+      tokens(loop.initializer) !== 'let i = 0' || tokens(loop.condition) !== 'i < args . length' || tokens(loop.incrementor) !== 'i ++') {
+    throw new Error('operator surface: unsupported owner sign argument loop');
+  }
+  const isArg = (node) => tokens(node) === 'args [ i ]';
+  function selections(node) {
+    if (ts.isParenthesizedExpression(node)) return selections(node.expression);
+    if (ts.isBinaryExpression(node)) {
+      if (node.operatorToken.kind === ts.SyntaxKind.BarBarToken) return [...selections(node.left), ...selections(node.right)];
+      if (node.operatorToken.kind === ts.SyntaxKind.EqualsEqualsEqualsToken && isArg(node.left) && isFlag(node.right)) return [node.right.text];
+    }
+    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === 'includes' &&
+        ts.isArrayLiteralExpression(node.expression.expression) && node.arguments.length === 1 && isArg(node.arguments[0])) {
+      const { elements } = node.expression.expression;
+      if (elements.length && elements.every(isFlag)) return elements.map((option) => option.text);
+    }
+    throw new Error(`operator surface: unsupported owner sign selector ${tokens(node)}`);
+  }
+  const options = [];
+  let branch = loop.statement.statements[0];
+  while (branch && ts.isIfStatement(branch)) {
+    options.push(...selections(branch.expression));
+    branch = branch.elseStatement;
+  }
+  if (!branch || !ts.isThrowStatement(branch)) throw new Error('operator surface: unsupported owner sign selector fallback');
+  return options;
 }
 
 export function operatorSurface(source) {
@@ -98,12 +134,17 @@ export function operatorSurface(source) {
     if (!ts.isIfStatement(node) || !ts.isBinaryExpression(node.expression) ||
         !['owner', 'admin'].some((role) => stringIs(node.expression.right, role)) || tokens(node.expression.left) !== 'argv [ 0 ]') continue;
     const role = node.expression.right.text;
-    visit(node.thenStatement, (child) => {
+    function entry(child) {
+      if (role === 'owner' && ts.isIfStatement(child) && tokens(child.expression) === 'clean [ 0 ] === "sign"') {
+        rows.add('owner entry selector: sign');
+        for (const option of signOptions(child.thenStatement, tokens)) rows.add(`owner sign entry selector option: ${option}`);
+        return;
+      }
       if (ts.isBinaryExpression(child) && ts.isStringLiteral(child.right) && child.operatorToken.kind === ts.SyntaxKind.EqualsEqualsEqualsToken &&
           /^(clean|rest|argv) \[/.test(tokens(child.left)) && !child.right.text.startsWith('-')) {
         rows.add(`${role} entry selector: ${child.right.text}`);
       }
-      if (ts.isStringLiteral(child) && /^(--|--?[a-z][a-z-]*)$/.test(child.text)) {
+      if (isFlag(child)) {
         const parent = child.parent;
         // Read actual option selectors, not the strings in diagnostics or git arguments.
         if (ts.isBinaryExpression(parent) && parent.right === child && /^(args|a|rest) \[/.test(tokens(parent.left))) {
@@ -112,7 +153,9 @@ export function operatorSurface(source) {
           rows.add(`${role} entry lookup: ${child.text}`);
         }
       }
-    });
+      ts.forEachChild(child, entry);
+    }
+    entry(node.thenStatement);
   }
   return [...rows].sort();
 }
@@ -120,7 +163,7 @@ export function operatorSurface(source) {
 export function assertOperatorSurface(current, baseline) {
   const actual = new Set(operatorSurface(current.source));
   // A new, not-yet-published version is allowed to carry new commands; once published it
-  // is the baseline. An unreleased PR base at the same version is also a baseline.
+  // is the baseline. An unreleased base or pre-push main at the same version is also a baseline.
   if (!baseline || current.version !== baseline.version) return;
   const expected = new Set(operatorSurface(baseline.source));
   const changes = [...[...expected].filter((row) => !actual.has(row)).map((row) => `- ${row}`),

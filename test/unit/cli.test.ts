@@ -22,6 +22,7 @@ it.each(['owner', 'admin'])('%s grant sends only named changes', (role) => {
   const command = ['grant', 'docs', '--key', PUB];
   const scope = role === 'admin' ? { repository: 'docs' } : {};
   expect(plan(role, command, key).body).toEqual({ ...scope, public_key: PUB });
+  expect(plan(role, [...command, '--label', ''], key).body).toEqual({ ...scope, public_key: PUB, label: '' });
   expect(plan(role, [...command, '--add-capabilities', 'inference:*', '--remove-capabilities', 'human-operator', '--no-deliver-interactions'], key).body)
     .toEqual({ ...scope, public_key: PUB, add_capabilities: ['inference:*'], remove_capabilities: ['human-operator'], deliver_interactions: false });
   expect(() => plan(role, [...command, '--capabilities', 'llm-call', '--add-capabilities', 'inference:*'], key)).toThrow('choose --capabilities');

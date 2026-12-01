@@ -20,4 +20,14 @@ describe('S-BTN-97 operator CLI release surface', () => {
   it('detects a removed owner sign flag even when its spelling remains in validation', () => {
     expect(() => assertOperatorSurface({ ...baseline, source: source.replace("args[i] === '-m' || ", '') }, baseline)).toThrow(/entry selector .*: -m/);
   });
+
+  it('detects an owner sign option selected by literal membership', () => {
+    const changed = source.replace("} else if (args[i] === '--repo')", "} else if (['--directory'].includes(args[i])) {\n          repo = args[++i];\n        } else if (args[i] === '--repo')");
+    expect(() => assertOperatorSurface({ ...baseline, source: changed }, baseline)).toThrow(/entry selector .*: --directory/);
+  });
+
+  it('fails closed on an owner sign selector it cannot read', () => {
+    const changed = source.replace("} else if (args[i] === '--repo')", "} else if (isDirectoryFlag(args[i])) {\n          repo = args[++i];\n        } else if (args[i] === '--repo')");
+    expect(() => assertOperatorSurface({ ...baseline, source: changed }, baseline)).toThrow(/unsupported owner sign selector/);
+  });
 });

@@ -208,8 +208,9 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     links holds the design.
   - **Released operator commands.** CI checks the command and flag surface under the `owner`
     and `admin` nouns against the npm artifact at the version in `package.json`. If it differs,
-    the change requires a new version. While that version is unpublished, a PR cannot change
-    the surface again without bumping the version against its base. This check does not publish.
+    the change requires a new version. While that version is unpublished, CI compares against
+    the PR's base or, on a push to main, the revision before the entire push. If that revision
+    names the same version, any surface change still requires a bump. This check does not publish.
   - **Keys.** The key is the one `-i <file>` names, else the one `keys.json` (R-BTN-137) maps
     to the role for the origin called. A human-only key is mapped only where its custody allows
     (R-BTN-185), else given as `-i`. A command whose caller is an approver list tries the roles

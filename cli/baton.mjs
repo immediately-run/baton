@@ -941,7 +941,7 @@ function grantBody(flags, readKey, extra) {
     throw new Error('choose --capabilities or --add-capabilities/--remove-capabilities');
   }
   return {
-    ...extra, public_key: readKey(need(flags.key, '--key')), ...(flags.hostname ? { hostname: flags.hostname } : {}), ...(flags.label ? { label: flags.label } : {}),
+    ...extra, public_key: readKey(need(flags.key, '--key')), ...(flags.hostname ? { hostname: flags.hostname } : {}), ...(flags.label !== undefined ? { label: flags.label } : {}),
     ...(flags.capabilities !== undefined ? { capabilities: list(flags.capabilities) } : {}),
     ...(flags['add-capabilities'] !== undefined ? { add_capabilities: list(flags['add-capabilities']) } : {}),
     ...(flags['remove-capabilities'] !== undefined ? { remove_capabilities: list(flags['remove-capabilities']) } : {}),
