@@ -1,0 +1,25 @@
+---
+title: B-268 review round 1
+description: Disposition of the concurrency, implementation, and spec history findings on the archive push.
+---
+
+[PR #517 review](https://github.com/immediately-run/baton/pull/517#pullrequestreview-6125174961)
+reviewed `10ca2d606d7b2aab5b4b5ef22d70601040edb467`. Verdict: changes requested.
+
+- [Competing write](https://github.com/immediately-run/baton/pull/517#discussion_r4749312115):
+  fixed in the proposal. Once another writer advances the ref beyond the merge, the old
+  compare-and-swap cannot succeed. The gate must preserve the window across all default-ref
+  writers; the proposed scenario now checks competing trusted and human writers, a gate restart,
+  and a lost archive acknowledgement.
+- [CLI and executable scenario](https://github.com/immediately-run/baton/pull/517#discussion_r4749312120):
+  open for delivery. B-140 and B-264 are not on the base, and the owner question about accepting
+  a spec-only milestone could not be delivered. The cooperative merge stub and owner-confirmed
+  archive path are not substitutes for the trusted runner. Do not mark B-268 delivered on this PR.
+- [Amendment history](https://github.com/immediately-run/baton/pull/517#discussion_r4749312122):
+  handed off to the owner. The shared `spec/BATON_SPEC_HISTORY.md` is not writable by this leg.
+  Proposed entry for the owner to land with the amendment:
+
+  > **2026-12-01: R-BTN-184 separates the archive from the clean merge (B-268).** The deployment
+  > gate reserves the default ref until the ticket-only archive lands as a separate pinned push.
+  > R-BTN-183 and §12.9 keep the merge result as the recorded leg end; the archive adds no
+  > control-path change.

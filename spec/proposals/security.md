@@ -332,16 +332,30 @@ Two classes:
   letters, digits, spaces and `.,;:-'()?!`, no URL; at most 20 entries per claim. Readers show these
   lines as the leg's data. Anything else in a ticket file is a ticket change, apart from the
   archive template below.
-- **A done ticket's archive.** After the merge push lands, the trusted merge leg makes a
-  separate commit with the merge result as its sole parent. Its tree differs only by moving
-  that ticket's file to the archive and setting its `status:` line to `done`; all other
-  bytes of the ticket are unchanged. This template needs no ticket-path approval. The leg
-  pushes it separately, comparing the default ref against the merge result. The merge
-  result's tree is the clean merge, with no archive edits. If the archive push fails, the
-  same leg checks whether that commit already landed and, if not, retries the archive
-  compare-and-swap without repeating the merge or handing off to a person. It never rebases
-  the archive commit onto a different parent or overwrites an intervening update. A record
-  course's ticket makes its archive change on its own branch (R-BTN-131).
+- **A done ticket's archive.** Before pushing the clean merge, the trusted merge leg prepares
+  a separate archive commit with the merge result as its sole parent. Its tree differs only
+  by moving that ticket's file to the archive and setting its `status:` line to `done`; all
+  other bytes of the ticket are unchanged. Neither path may be a control path. This template
+  needs no ticket-path approval. The leg pushes it separately, comparing the default ref against
+  the merge result.
+  - **Landing window.** Before letting the merge push land, the deployment gate must reserve
+    the default ref for the exact merge and archive commits. Accepting the merge push and
+    enforcing the reservation must be indivisible with respect to other ref updates. From the
+    instant the merge lands until the archive lands, the only permitted update is from that merge
+    to that archive, by the trusted landing operation. This applies to every route that can
+    update the ref, including other merge legs and the human identity's own merges and pushes.
+    The pending landing retains both commit ids and the archive object for retry. The reservation
+    survives a rejected archive push, a lost response and gate restart; it does not expire while
+    the ref is at the unarchived merge. If the deployment cannot enforce this across all
+    default-ref writers, the CLI refuses to start this two-push landing. A Baton claim or a
+    runner-local lock is not a substitute for enforcement at the ref.
+  - **Retry.** If the merge push's result is unknown, the leg checks the landing state at the
+    gate before proceeding; it does not compute a new merge over an accepted one. If the archive
+    push fails, the same leg checks whether that exact archive
+    already landed, even if the ref has since advanced. If it has not, the leg retries the
+    same compare-and-swap on the same endpoint without repeating the merge or handing off to
+    a person. It never rebases the archive or overwrites an intervening update. A record
+    course's ticket makes its archive change on its own branch (R-BTN-131).
 
 ### S-BTN-184 variant: a separate archive push
 
@@ -353,9 +367,15 @@ move. Assert the second commit has only the first commit as parent, its changed 
 rename detection disabled are exactly the old and archived ticket paths, and its archived
 blob differs from the original in the merge result only on the `status:` line.
 
-Reject the first archive push, leaving the ref at the merge result, then accept the retry.
-Assert the same leg makes the retry with the same parent and no second merge push, and ends
-with the merge result as `ended_at_sha`. Feed both recorded push deliveries into Baton with
+Reject the first archive push, leaving the ref at the merge result. Before allowing the retry,
+attempt an independent fast-forward from the merge result, once as another trusted merge leg
+and once through the human route. Assert both are refused and the default ref stays at the
+merge result, including after a gate restart. Then accept the retry and assert the same leg
+uses the same archive commit and no second merge push, and ends with the merge result as
+`ended_at_sha`. Repeat with the archive push accepted but its reply lost: let another writer
+advance the default ref after the archive, and assert the leg recognises the landed archive
+without pushing again. With a route that bypasses the reservation, assert the CLI refuses
+before pushing the merge. Feed both recorded push deliveries into Baton with
 `paths.control: human`. The archive delivery opens no `out-of-course` finding even if it
 arrives before the leg end or without the merge delivery. `last_written_by` for the archive
 still names the trusted runner's push with `human: false` (R-BTN-194).
