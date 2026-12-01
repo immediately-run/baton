@@ -1,0 +1,12 @@
+---
+title: B-360 review round 6
+description: Finding and fix for renumbering a legacy exhaustion after a leg rename.
+---
+
+Reviewed [Baton #473](https://github.com/immediately-run/baton/pull/473) at `5ef9cf29`
+([review](https://github.com/immediately-run/baton/pull/473#pullrequestreview-6100837799)). The
+verdict was changes.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: renumbering after an earlier leg rename strands a legacy hold](https://github.com/immediately-run/baton/pull/473#discussion_r4729509551) | Fixed: resolve the failed leg against the course in force before storing the retry marker under the new ticket id. S-BTN-47 covers an initial rename before upgrade, a same-head renumber, and another rename before the alarm. On both hosts, the original deadline still applies, an untargeted claim takes the retry, and a counted failure holds immediately. |

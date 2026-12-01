@@ -1100,3 +1100,310 @@ Entry shape: **When** · **Host** · **Tickets** · **Why it was needed** · **R
     `baton.store-behind` condition for an end-station disagreement; no ticket taken as delivered
     from a filing, spec or partial PR; the 33 put back on the course.
   - Until B-374 lands, every hand merge is a ticket someone must close by hand.
+
+## 2026-11-28 10:15–11:50 — restart after a reboot; `main` red on two tickets without Invariants
+
+- **Host:** bering
+- **Tickets:** B-359 (#471, released), B-360 (in `implement`); B-366 and B-371 (the cause)
+- **Why it was needed:**
+  - **The restart.** bering rebooted about 10:12 local. The gateway, Embed and the flag stand-in
+    came back on their own. At the owner's word the runner was started at 10:15 in tmux window
+    `1`, session `run-20261128-101533-r1`, concurrency 1, from a scratchpad copy of
+    `start-runner.sh` that sets `BATON_CLI_PIN=d78f5339` after `runner.env`. `main`'s
+    `src/runner/legProcess.mjs` still imports `./legClient.mjs`, so the 2026-11-26 hold on the CLI
+    stands.
+  - **`main` is red.** `f560737f` filed B-359 to B-371, and B-366 and B-371 have no
+    `### Invariants` section, which `check.sections_from_id` (B-176) requires. `baton tickets
+    check` exits 1, so S-BTN-189 ("this repository's tickets pass the check") fails `npm test` on
+    `main` (`b630e6b8`) and on every branch from it.
+  - **What it cost.** B-359's `run-tests` came back red on that test alone. Its `fix` agent found
+    the cause, rightly changed nothing outside its ticket, and the claim ended
+    `released:cannot-finish:transient` at `pr-open`. Every create-pr ticket meets the same wall
+    until `main` is green.
+- **Resolution:**
+  - At the owner's word, this PR adds an Invariants section to B-366 and B-371, drawn from their
+    own text. `baton tickets check` reports no findings, and S-BTN-189 passes (it fails without
+    the change). The runner kept running.
+- **Autonomous handling:**
+  - A filing commit that leaves `baton tickets check` failing should not reach `main`: the
+    filing path could run the check before it pushes. *No ticket yet.*
+  - A `fix` leg that finds `main` itself red, with nothing to fix in its own ticket, could end
+    with a distinct reason, so the runner stops spending attempts on every ticket. *No ticket
+    yet.*
+
+## 2026-11-28 13:35–16:10 — fix legs killed mid-suite as idle; B-407 filed and built
+
+- **Host:** bering
+- **Tickets:** B-360 and B-362 (released), B-359 (fixed after one such loss); B-407 (the fix)
+- **Why it was needed:**
+  - Once #472 made `main` green, the next `fix` legs knew what to do. B-362's agent said "`main`
+    now contains the fix … before merging `main` into the PR branch". About 30 seconds in, each
+    agent started two full test runs at once (the PR branch and `main`), with output sent to
+    files under `/tmp/opencode/`.
+  - The stub's idle watch reads only stdout, the wrapper's log and the harness store. A silent
+    suite moves none of them. At 15 minutes the stub concluded each agent idle
+    (`agent_concluded_idle`, B-360 at 13:52) and killed it mid-suite. Both claims ended
+    `released:cannot-finish:transient`, each spending a retry.
+  - The runner's liveness line read "newest activity 21478m ago (harness-store)" for every leg
+    all day: the host's store, which the E2B sandbox never writes.
+  - This is likely the 2026-11-24 handover's open investigation 3. Those "stalls" ended on a
+    completed `shell` call, and they happen at concurrency 1.
+- **Resolution:**
+  - At the owner's word, B-407 was filed and built in one PR. The stub's idle watch gains a
+    fourth signal, `processes`: CPU used by the agent's process tree, read from `/proc`, live
+    at 5% of one core. The runner's line counts only activity since the leg began.
+  - The seven checked-in `create-pr` stubs took B-407's change alone. A full regeneration would
+    also have brought in everything since #447, unchecked against bering's CLI, which stays
+    held at `d78f5339`.
+  - Claims load their stubs from their snapshot (`src/runner/home.ts`), so the fix reaches
+    bering's next claim after the merge's sync, with no restart. The liveness-line half is CLI
+    code and waits for the CLI to move past `d78f5339`, which waits on the wrapper fix.
+- **Autonomous handling:**
+  - B-407 itself.
+  - The `fix` leg's instructions could tell the agent to merge `main` and push before running
+    the full suite, so a leg that is lost costs less. *No ticket yet.*
+
+## 2026-11-29 01:01 — bering's runner restarted at concurrency 2
+
+- **Host:** bering
+- **Tickets:** B-359 (released by the stop at `fixed`), B-360 and B-362 (claimed at once after)
+- **Why it was needed:** the runner ran at concurrency 1 (`start-runner.sh` passes no
+  `--concurrency`), while the grant allows `max_claims: 2`. The owner asked for two legs at once.
+- **Resolution:**
+  - At the owner's word, a watcher waited for B-359's round-6 `fix` to finish (01:01:01),
+    then sent Ctrl-C to `runner-1`. The stop released claim 1055 at `fixed`, with its hand-off
+    and its fix already pushed; only seconds of `run-tests` were lost.
+  - The new runner was started at 01:01:15 in the same window: session
+    `run-20261129-020115-r1`, from a scratchpad copy of `start-runner.sh` that sets
+    `BATON_CLI_PIN=d78f5339` after `runner.env` (the 2026-11-26 hold) and adds `--concurrency 2`.
+    The home is at `d7a7fde3`. It claimed B-360 (review) and B-362 (fix) at once.
+- **Autonomous handling:**
+  - `start-runner.sh` could pass extra arguments through to `baton run`, so a concurrency change
+    needs no copied script (the 2026-11-24 handover proposed this). *No ticket yet.*
+
+## 2026-11-29 12:50 — B-8 narrowed after eight review rounds
+
+- **Host:** bering
+- **Tickets:** B-8 (PR #321), B-410 (filed), B-57 (reference moved)
+- **Why it was needed:**
+  - All eight review rounds held one blocker open: B-8's legacy credential cutover has no
+    design. The PR's authors kept answering that retiring the old paths would strand running runners and that
+    a holder cutover design was needed, so no `fix` run could close it.
+  - The course had no way to say so. A `fix` leg ends at `fixed` or fails; a review answers
+    `approve` or `changes`; `adjudicate` came only after round 8 and offers `merge`, `owner` or
+    `round`, none of which changes the ticket's scope.
+- **Resolution:**
+  - At the owner's word, a PR narrows B-8 to what is built and files B-410 for the cutover,
+    design first.
+- **Autonomous handling:**
+  - A finding that survives a round with the author agreeing it cannot be met in this ticket
+    could go to the owner at once, with a drafted split as an answer. *No ticket yet.*
+
+## 2026-11-29 13:14 — B-42 wedged: its fix legs may not write the files its gate makes them write
+
+- **Host:** bering
+- **Tickets:** B-42 (PR #349)
+- **Why it was needed:**
+  - The gate went red on `5386cad2` (2026-11-26) at `check:api`. Current `main` fixes that failure, so
+    the `fix` instructions say to merge `main`.
+  - Four `fix` runs (two on 2026-11-26, one on 2026-11-27, one on 2026-11-29) pushed nothing. The
+    last three give the same reason: after the merge, `check:spec` requires S-BTN-109 and S-BTN-118 removed from
+    `spec/scenarios-pending.json` (B-42's tests now cover them) and `spec/BATON_SPEC.md`
+    regenerated. The agents read `fix.md`'s "never edits a file another ticket's leg may edit —
+    no CHANGELOG, no index, no aggregate" as forbidding both. Each handed off to "the owner or a
+    separately coordinated change". Nothing carried that to the owner.
+  - Other legs read the same rule the other way: PR #321 changes both files.
+  - The wait made it worse. The branch is now 680 commits behind `main` with 14 conflicting
+    files, mostly in `src/runner/`. Neither ledger file is among the 14.
+  - The claims end `released:cannot-finish:transient`, so each is offered again as if a retry
+    could help.
+- **Resolution:**
+  - None yet. The cause was investigated at the owner's word and logged here; unwedging B-42
+    needs the merge done, by a person or by a leg told it may write the two files.
+- **Autonomous handling:** *no ticket yet* for any of these.
+  - The `fix` and `implement` rule could except what the gate itself requires of the PR:
+    a generated file, and a list entry the PR's own tests retire.
+  - The two files could stop being shared: one file per pending scenario, and the spec index
+    checked without being committed.
+  - A second `fix` run that pushes nothing on the same head could ask the owner, instead of
+    ending `transient`.
+  - The gate could test the head merged with current `main`, so a branch is brought up to date
+    while that is cheap.
+
+## 2026-11-29 14:47 — B-45 stopped at the generated spec index, as B-42 did
+
+- **Host:** bering
+- **Tickets:** B-45 (PR #350)
+- **Why it was needed:**
+  - Its `fix` merged `main` cleanly (`76dbc155`, 13:25), then stopped at a stale
+    `spec/BATON_SPEC.md`, "which this leg cannot edit". The gate came back red and the next
+    `fix` pushed nothing for the same reason; the claim ended
+    `released:cannot-finish:transient` (B-231).
+  - The same rule as B-42's entry (2026-11-29 13:14), here with no merge conflict in the way.
+- **Resolution:** at the owner's word, the supervisor regenerated the index on B-45's branch between
+  claims (`81a81855`, about 17:07), and B-411 (#485) changes the rule.
+- **Autonomous handling:** B-411 (the rule), B-412 (ask the owner), B-413 (unshare the files),
+  B-364 (test the merge with `main`; filed again as B-414 by mistake, dropped before merge).
+
+## 2026-11-29 10:49–16:19 — B-136 reviewed again and again on a head nobody can move
+
+- **Host:** bering
+- **Tickets:** B-136 (Fieldhouse #50; Baton #331, merged 2026-11-24)
+- **Why it was needed:**
+  - The `fix` agent says the open findings all concern Baton #331, already merged, and that the
+    routing is the owner's: a replacement Baton PR or follow-up tickets. "The harness could not
+    collect an owner answer."
+  - Two claims on 2026-11-29 each ran `fix`, `run-tests` and `review` rounds. Fieldhouse #50's head
+    stayed at `545a0fe0` (2026-11-27) and its verdicts reached 20, every one seen today `changes`.
+  - The likely reason the owner is never asked: `timelineOf` (`src/defaults/course-pr.ts`)
+    counts verdicts with no content push between them as one round, so a ticket whose `fix`
+    pushes nothing never spends its rounds. B-361 shows a milder case: by that rule its 8
+    verdicts made 7 rounds, and it was offered `fix` again instead of `adjudicate`.
+  - The supervisor reported both tickets as waiting at `adjudicate`, read from
+    `suspended:reviewed` alone. That was wrong for both.
+- **Resolution:** the owner merged Fieldhouse #50 and ruled: follow-up tickets, and close B-136.
+  #484 files B-415 to B-418 and closes it.
+- **Autonomous handling:** *no ticket yet* for any of these.
+  - Count a review round when its review ran, or ask the owner when a `fix` after `changes`
+    pushes nothing.
+  - Guard B-231 for a ticket whose open PR is in another repository.
+
+## 2026-11-29 17:20 — B-8's last finding fixed and `main` merged by the supervisor
+
+- **Host:** bering
+- **Tickets:** B-8 (PR #321)
+- **Why it was needed:** after B-8 was narrowed (#481), one blocking finding was left, in
+  `scripts/check-traces.mjs`. The rounds were spent, and none of the owner's answers runs a `fix`:
+  `round` reviews the same head.
+- **Resolution:** at the owner's word, the fix and a merge of `main` were pushed between claims
+  (`4d92161e`). Full suite: one failure, `test/ui/tickets.test.tsx:119`, a clock read at load
+  that also failed #474's deploy.
+- **Autonomous handling:** `round` could run `fix` first when findings are open. *No ticket yet.*
+
+## 2026-11-29 20:00 — B-25 split by the supervisor at the owner's word
+
+- **Host:** bering
+- **Tickets:** B-25 (PR #382)
+- **Why it was needed:** eight reviews asked for changes; three blockers had been open since at
+  least 2026-11-23 and the eighth raised nothing new. Its cancellation needs B-64 and B-65, which
+  its `depends_on` never named.
+- **Resolution:** the owner ruled "Split B-25 as proposed. yes". B-25 is narrowed to what #382
+  delivers; the registry is B-422, MCP B-423, cancellation B-424, and its dependants move to them.
+- **Autonomous handling:** B-420 (`split` as an answer, the draft first) and B-421 (a missing
+  prerequisite found before `implement`).
+
+## 2026-11-29 20:15 — B-361's last finding fixed by the supervisor
+
+- **Host:** bering
+- **Tickets:** B-361 (PR #479)
+- **Why it was needed:** nine reviews; the last had one concrete finding, and the owner's answers
+  would merge it or review the same head.
+- **Resolution:** at the owner's word, `b2c6b08a` was pushed between claims: the lookup reads a
+  derived table (migration 155), where the supervisor had told the owner it was a small query fix.
+- **Autonomous handling:** B-419 (`round` runs `fix` first when findings are open).
+
+## 2026-11-29 22:10 — B-363 split, `main` merged into three branches, and the suite's stray alarms found
+
+- **Host:** bering
+- **Tickets:** B-363 (PR #482), B-8 (#321), B-361 (#479), B-364 (#486)
+- **Why it was needed:** B-363's eight reviews left two findings no agent could meet in the ticket.
+  B-8's and B-364's gates were red on tests that pass alone, and their `fix` had nothing to push.
+- **Resolution:** at the owner's word, B-363 is narrowed (B-425; its Dibber part is not filed yet), and `main` with
+  #488 was merged into the three branches between claims (`97549513`, `a3bd1aa3`, `cee1d101`), B-364's
+  generated leg copy rewritten. The cause of the S-BTN-243 failure: fixed test clocks now in the past,
+  so real alarms run inside tests.
+- **Autonomous handling:** B-412's one rerun of a red gate; B-420's `split`.
+
+## 2026-11-30 04:20 — the supervisor's pushes left B-8 and B-361 with no leg to run
+
+- **Host:** bering
+- **Tickets:** B-8 (PR #321), B-361 (PR #479); B-131 looks the same without a push
+- **Why it was needed:** none was: the supervisor told the owner that a push after the rounds are spent
+  leads to tests and another review. A push moves the ticket to `fixed`, where a green gate queues
+  `review` whatever the rounds (`placeOf`, `src/defaults/course-pr.ts`); `review` allows 8 runs, and
+  the question `review-rounds-<n>` is asked only at `reviewed`. Both gates were green (`344da23f`,
+  `5daa3a2d`), then `next the end` and `suspended:fixed`. That the review was refused for its runs is
+  inferred from the code and those lines: the supervisor cannot read Baton's record.
+- **Resolution:** none yet; reported to the owner.
+- **Autonomous handling:** a head pushed after the rounds are spent must get a review or ask the owner.
+  Proposed for B-419.
+
+## 2026-11-30 11:25 — `main` merged into B-364, B-359's findings resolved by the supervisor, and `main`'s spec check broken by a ticket
+
+- **Host:** bering
+- **Tickets:** B-364 (PR #486), B-359 (PR #471), B-430 (filed in PR #496)
+- **Why it was needed:** B-364's head predated #482, which the owner had merged and asked to have
+  carried in. B-359's last review left three findings and no round was left to fix them in.
+  `check:spec` failed on `main` after #496: B-430, which the supervisor filed there, cites R-BTN-78,
+  a retired rule. #496 merged with its `test` check failing, and every later pull request failed the
+  same check.
+- **Resolution:** at the owner's word, `main` merged into B-364 (`b272fdfd`), and B-359's findings
+  fixed with `main` merged in (`e8d21201`). The suite without Quint passed but for one migration test,
+  which read past its own migration; it is fixed and passes. The owner accepted that a push moves
+  B-359 to `fixed`, where it may loop as B-8 does. The citation's fix is #499.
+- **Autonomous handling:** filing a ticket should run `check:spec` on it first (offered, no ticket
+  yet); B-419 for a head pushed after the rounds are spent.
+
+## 2026-11-30 17:00 — owner questions with no way to reach the owner, and four PRs finished by the supervisor
+
+- **Host:** bering
+- **Tickets:** B-361 (PR #479), B-8 (#321), B-359 (#471), B-373 (#494), B-372 (#492, #502), B-266 (#504)
+- **Why it was needed:** B-373 and B-372 each waited on a question only the owner could answer, and
+  spent review rounds on it; B-373's `fix` asked through a harness that cancels every question.
+  B-266's reviews kept asking for its spec change to land apart from its delivery. B-361 and B-8
+  had their rounds spent, so nothing would merge them. B-359's last review left one finding (a
+  renumbered ticket's failures were not counted after a timed retry) and no round to fix it in,
+  and `main` had moved under it. B-372's gate was also red once for the citation in B-430 (the
+  entry above).
+- **Resolution:** at the owner's word: #479 and #321 merged by hand (`35ab2067`, `74dd0cb0`), the
+  latter after `main` was merged into it; B-373's ruling recorded in #494 (`8650b723`); B-359's
+  finding fixed with `main` merged in (`0c803668`); B-266's spec change split out as #507; B-372's
+  scope ruling recorded in #502. B-419 moved up and B-435 to B-437 filed (#508).
+- **Autonomous handling:** fieldhouse FLDH-68 (a leg's question waits and reaches the owner; built,
+  fieldhouse#73), FLDH-77 (the daily packet, filed), B-437 (a review that asks the owner), B-419
+  (spent rounds).
+
+## 2026-11-30 18:25 — five PRs merged and a gate's timeouts raised, under the owner's standing approval
+
+- **Host:** bering
+- **Tickets:** B-373 (PR #494), B-372 (#492, #502), B-419 and B-435 to B-437 (#508), B-266 (#504), B-131 (#467), B-359 (#471), B-265 (#505)
+- **Why it was needed:** B-373 and B-372 waited only on rulings the owner had given. B-131's `fix` had
+  run 40 times; the failure its last hand-off names was a stale generated index, which its leg may not
+  edit. B-359's `run-tests` was red on 5 s test timeouts, as B-265's was earlier and B-364's the day
+  before: a `run-tests` gate shares bering with the other claim's sandbox, and this evening also with
+  the supervisor's own suite runs. Nothing was wrong with the code, and each went to `fix`.
+- **Resolution:** the owner, 2026-11-30 (in a Claude Code session on bering), encouraged the supervisor
+  "to apply necessary interventions without further approval if the steps are obvious", and this
+  "includes the approval to merge PRs that affect Baton itself". Merged, each with its `test` check
+  green: #508 (`21bf2ecb`), #509 (`90f8555c`), #502 (`17d0202b`), #494 (`903b3b83`), #492 (`77074a5b`).
+  #504 closed after #507 landed its spec change. `main` merged into #467 (`07a8819c`; the suite
+  passes), left for its review. An independent review of #471's fix `0c803668` found a displaced leg's
+  delay lost after a renumbering; that and a re-key's stranded fault state are fixed locally, to be
+  pushed when the claim ends. The suite's `testTimeout` is 30 s.
+- **Autonomous handling:** B-412 item 5 (one rerun of a red gate), B-419 (spent rounds), B-437 (a review
+  that asks the owner). A leg that may regenerate an index file: no ticket yet.
+
+## 2026-11-30 19:10 — a PR merged and a cancelled CI run started again
+
+- **Host:** bering
+- **Tickets:** B-359, B-265 and B-364 (#510), B-432 and B-433 (#506)
+- **Why it was needed:** `run-tests` gates were red on the suite's 5 s test timeouts (the entry above).
+  #506's `test` check was cancelled at `ci.yml`'s 25-minute job limit, with no failing test found.
+- **Resolution:** under the owner's standing approval, #510 merged (`1fe1a940`) with its `test` check
+  green, and #506's job run again, which passed. #506 is not merged: its description says a live run
+  needs fieldhouse#75 on bering, so when to land it is the owner's to say.
+- **Autonomous handling:** no ticket yet for the time the suite takes.
+
+## 2026-11-30 20:04 — B-359 finished by the supervisor, B-432/B-433 and the CI limit merged at the owner's word
+
+- **Host:** bering
+- **Tickets:** B-359 (PR #471), B-432 and B-433 (#506), B-438 and B-439 (#512), B-265 (#505)
+- **Why it was needed:** B-359's review rounds were spent, so nothing would merge it, and the
+  supervisor's own fix `0c803668` had not been reviewed. #506 and the CI limit waited on the owner.
+- **Resolution:** an independent review found two defects in #471: a displaced leg's delay lost after a
+  renumbering, and a re-key's stranded fault state. Both are fixed, each with a test that fails without
+  it, and pushed as `a46e9e99` with `main` merged in, once the runner had released the ticket. #471 merged
+  with its `test` check green. #506 merged (`c0ecaf76`) at the owner's "merge it now"; #511 (`808fd0a3`)
+  and #512 (`66091a08`; the CI limit and the two tickets, at the owner's "yes") merged green. #506 then
+  conflicted with B-265's branch, and B-265's `fix` cleared it.
+- **Autonomous handling:** B-419 (a head pushed after the rounds are spent), B-438 (the suite's time).

@@ -1,0 +1,54 @@
+---
+title: "B-421 — implement checks that the tickets its work needs are in depends_on before it starts"
+id: B-421
+project: baton
+status: available
+updated: 2026-11-29
+repos:
+  - baton
+tags:
+  - roadmap-item
+order: 1114
+description: "B-25 was built and reviewed for days although its cancellation needs B-64 and B-65, which its depends_on never named. implement checks the ticket's own text for such needs first and proposes the edge instead of building."
+topics:
+  - baton
+owns: {}
+prs: []
+depends_on: []
+---
+
+**Brief:** the owner, 2026-11-29 (in a Claude Code session on bering), answering the supervisor's proposal to file the `create-pr` split tickets: "yes". The proposal, item 5: "Before `implement`, check that every ticket the work names as a prerequisite is in `depends_on`", to be checked against B-363 first.
+
+**Spec:** [BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8)), and `docs/standard-courses.mdx` ("`create-pr`’s test gate and its owner round").
+
+**Depends on:** none. **Related:** [B-363](B-363.mdx), which covers needs *outside* the repository and leaves "another ticket" to `depends_on`. This ticket is that other half.
+
+### What is wrong today
+
+`baton tickets check` compares a ticket's **Depends on:** line with its `depends_on`. It cannot see a need the plan only implies: B-25's `ticket.cancel` needs B-65's cancel leg and B-64's withdrawal delivery, which round 8 of #382 named. B-25 was claimed eight rounds before that.
+
+### What to build
+
+1. `implement`'s instructions, before any change: list the tickets the plan needs (named in the text, or owning a rule the plan builds on that the spec marks `specified` or `partly` under another ticket). For each not `done` and not in `depends_on`, say whether the plan can be met without it.
+2. If it cannot, the leg changes no code. It opens a PR that adds the `depends_on` edge and the **Depends on:** entry, or says in the hand-off why only a part is blocked. The edge takes effect when that PR is merged.
+3. `tickets check` reports, as advice and never a failure, a body that cites an open ticket beside "needs", "requires" or "after" with no edge to it.
+
+### Exit criteria
+
+- [ ] A fixture ticket with an implied open prerequisite gets the advice; one that only mentions a ticket does not.
+- [ ] The instruction is in `src/defaults/courses/create-pr/` and `.baton/courses/create-pr/legs/`, the generated copies refreshed, and a test keeps them equal.
+- [ ] Run over the open tickets, the advice list is in the PR, with each entry accepted or answered.
+- [ ] `npm test` and `npm run typecheck` green.
+
+### Trust
+
+A new edge can only delay a ticket. A pusher can already do that by editing it.
+
+### Invariants
+
+- Only a merged PR changes `depends_on`; the leg that found the need changes no readiness (R-BTN-120).
+- The advice never fails a check, so ticket prose cannot block a merge.
+
+## Status
+
+_filed 2026-11-29. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._

@@ -48,11 +48,12 @@ describe('the standard courses (R-BTN-131)', () => {
           if (leg === 'reconcile') continue; // S-BTN-309 exercises its evidence-dependent results.
           // B-110's test gate is not a static expression over an answer: the stub reads the
           // claim's station and the script's exit at run time (no agent), so the kit checks its
-          // two outcomes at both stations it may run from — each an edge of the course.
+          // two outcomes at every station it may run from — each an edge of the course.
           if (stub.tests) {
             for (const station of tosOf(b.course.legs[leg].from.flat())) {
               for (const answer of ['green', 'red'] as const) {
-                const pos = { reached: station, next: answer === 'green' ? 'review' : 'fix', tests: answer };
+                const afterReview = station === 'reviewed' || station === 'adjudicated';
+                const pos = { reached: station, next: answer === 'red' ? 'fix' : afterReview ? 'merge' : 'review', tests: answer };
                 expect(tosOf(b.course.legs[leg].to), `${leg} → ${pos.reached}`).toContain(pos.reached);
                 expect(b.course.legs[pos.next].from, `${leg} queues ${pos.next}`).toContain(pos.reached);
               }
@@ -185,6 +186,17 @@ describe('the standard courses (R-BTN-131)', () => {
     for (const leg of ['implement', 'fix']) {
       expect(readFileSync(join(instructionsDir('create-pr'), `${leg}.md`), 'utf8'), `${leg}.md`).toContain(rule);
       expect(readFileSync(join(__dirname, '..', '..', '.baton', 'courses', 'create-pr', 'legs', `${leg}.md`), 'utf8'), `.baton ${leg}.md`).toContain(rule);
+    }
+  });
+
+  it("create-pr's implement and fix instructions allow the shared-file edits the repository's checks require, in both copies (B-411)", () => {
+    for (const leg of ['implement', 'fix']) {
+      for (const dir of [instructionsDir('create-pr'), join(__dirname, '..', '..', '.baton', 'courses', 'create-pr', 'legs')]) {
+        const text = readFileSync(join(dir, `${leg}.md`), 'utf8').replace(/\s+/g, ' ');
+        expect(text, `${dir}/${leg}.md`).toContain('regenerate a generated file by running the repository\'s command for it');
+        expect(text, `${dir}/${leg}.md`).toContain('remove from a list the entries this PR\'s own tests or code retire, changing nothing else in it');
+        expect(text, `${dir}/${leg}.md`).toContain('Do not stop or hand off because the file is shared.');
+      }
     }
   });
 

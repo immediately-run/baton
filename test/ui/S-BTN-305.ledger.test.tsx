@@ -8,11 +8,11 @@ import { cleanup, screen, waitFor } from '@testing-library/react';
 import { actionsFor } from '../../src/core/actions';
 import { SCREENS } from '../../src/core/screens';
 import { LISTINGS } from '../../src/dashboard/screens/conditions/ConditionsScreen';
-import { LEDGER } from '../lib/needsYouLedger';
+import { LEDGER, V2_LISTINGS } from '../lib/needsYouLedger';
 import { mockFetch, renderApp, repoList, repoRow, resetShell } from './helpers';
 import { screenRoutes } from './screenFixtures';
 
-const homes = Object.entries(LEDGER).flatMap(([key, list]) => list.map((home) => ({ key, ...home })));
+const homes = Object.entries({ ...LEDGER, ...V2_LISTINGS }).flatMap(([key, list]) => list.map((home) => ({ key, ...home })));
 
 afterEach(() => {
   cleanup();
@@ -42,7 +42,8 @@ describe('S-BTN-305 each home in the ledger is a screen that draws it (B-203)', 
       conditions: [{ condition_id: 4, ticket_id: 'docs:COND', leg: 'leg-a', run_id: 'r_1', type: 'type-a', disposition: 'suspend', severity: 'high', raised_at: now, url: null, restarts: null, default: null,
         outcome: 'open', closed_at: null, closed_how: null, resolve_url: '/repositories/docs/conditions/4', allowed: [] }],
       questions: [{ ticket_id: 'docs:QUESTION', leg: 'leg-p', asks: 'owner', title: 'a question', question_id: 'q-1', url: null, severity: 'high', options: [], answerable: false, why: 'not yours', human_only: false }],
-      listings: Object.fromEntries(LISTINGS.map((l) => [l.key, [row(l.key)]])),
+      listings: { ...Object.fromEntries(LISTINGS.map((l) => [l.key, [row(l.key)]])),
+        awaiting_sync: [{ repository_id: 'docs', waiting_tickets: 2, last_sync_at: now, failure: 'Repository read failed' }] },
       held_posts: 0, elsewhere: ['instances_unknown', 'keys', 'capacity', 'stale_clients', 'stale_skills_no_course'], not_built: {}, server_time: now,
     } });
     renderApp('/repositories/docs/conditions');
@@ -52,6 +53,8 @@ describe('S-BTN-305 each home in the ledger is a screen that draws it (B-203)', 
     expect(document.querySelectorAll('.needs-list')[1].querySelectorAll('.needs-row').length).toBe(LISTINGS.length);
     expect(text).toContain('docs:QUESTION');
     expect(text).toContain('docs:COND');
+    expect(text).toContain('last sync at');
+    expect(text).toContain('Repository read failed');
     // The instance's listings are named, with the way to the screen that draws them.
     expect([...document.querySelectorAll('main a')].some((a) => a.getAttribute('href') === '/state')).toBe(true);
   });

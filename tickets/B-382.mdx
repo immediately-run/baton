@@ -21,7 +21,7 @@ repos: [baton]
 
 ### What is open
 
-1. The builtin executor reports a call's result on `close`, after the group kill at `exit`. A helper that left the process group and still holds stdout or stderr keeps the result waiting; `main` caps that wait at one second (`src/runner/executor.ts`, since `16959c4e`), but no test covers it, and the review measured a 200 ms timeout returning after about a second ([thread](https://github.com/immediately-run/baton/pull/363#discussion_r4659560398)).
+1. The builtin executor reports a call's result on `close`, after the group kill at `exit`. A helper that left the process group and still holds stdout or stderr keeps the result waiting; `main` caps that wait at one second (`src/runner/executor.ts`, since `16959c4e`). `test/unit/runner-mask.test.ts` covers the cap with a mocked child; no test covers it with a real helper outside the group and a `timeout_s`, and the review measured a 200 ms timeout returning after about a second ([thread](https://github.com/immediately-run/baton/pull/363#discussion_r4659560398)).
 2. B-272's invariant says a route naming a retired repository answers `not-found`; runner mode answers `invalid-params` and registered reads `forbidden`, and S-BTN-198 and S-BTN-250 pin those codes. Neither serves retired state. The ticket and the API contract disagree ([thread](https://github.com/immediately-run/baton/pull/363#discussion_r4659560405)).
 3. B-272's done-when allowed only import changes in tests; `test/unit/retired-routes.test.ts` now scans `routes/admin.ts`, and `test/unit/webhook-merge-sync.test.ts` calls the extracted delivery function. The criterion was not amended ([thread](https://github.com/immediately-run/baton/pull/363#discussion_r4659560409)).
 
@@ -33,7 +33,7 @@ repos: [baton]
 
 ### Exit criteria
 
-- The executor test passes and fails if the drain cap is removed.
+- The executor test runs a real helper process outside the group, and fails if the drain cap is removed (the mocked test already does).
 - R-BTN-47's text and the retired-repository scenarios agree with the codes the routes answer.
 - `npm test` and `npm run typecheck` green.
 

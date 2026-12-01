@@ -22,7 +22,7 @@ repos: [baton]
 ### What is open
 
 1. The automatic claim's short prefix can claim a different ticket from the one the 50-result reference picks. `decide` (`src/core/claims.ts`) treats the one-result recommendation as conclusive unless a group's whole first page is expedited, so a page of 49 expedited rows and one ordinary row that then fails resource advice still concludes: on the 180-ticket Cloudflare fixture with ranks 132–180 expedited and T-1 resource-blocked, the API claimed `docs:T-132` where the reference chose `docs:T-2` ([thread](https://github.com/immediately-run/baton/pull/359#discussion_r4662911156)).
-2. With the expedite lane full and 50 expedited tickets on page one, the one-result probe defers to `recommend(w, 50)`, which gates all 50; a cold automatic claim read 507 `rows_read` against B-239's ~300 target ([thread](https://github.com/immediately-run/baton/pull/359#discussion_r4662911167)).
+2. With the expedite lane full and 50 expedited tickets on page one, the one-result probe defers to `recommend(w, 50)`, which gates all 50; a cold automatic claim read 507 `rows_read` (measured before B-361 changed the claim's reads) against B-239's ~300 target ([thread](https://github.com/immediately-run/baton/pull/359#discussion_r4662911167)).
 
 ### What to build
 

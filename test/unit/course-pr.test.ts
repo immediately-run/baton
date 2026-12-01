@@ -6,14 +6,28 @@
 import { describe, it, expect } from 'vitest';
 import { CREATE_PR_COURSE, REVIEW_PR_COURSE, branchMatches, matchPatterns, prRefs, stationsPr, stationsReviewPr, ticketOwns, type BatonRecord, type PrFact } from '../../src/defaults/course-pr';
 import type { BranchCommit, RecordedLeg } from '../../src/defaults/pr-markers';
+import { validateCourse } from '../../src/core/course';
+import { legNeedsOf } from '../../src/core/graph';
 import { deliveredDetail, findDelivered, ticketRepositories, verifyDelivered, verifyPrOpen, verifyPrsMerged, type PrExec } from '../../src/defaults/pr-verify';
 import type { SourceTicket as PostedTicket } from '../../src/defaults/tickets-markdown';
 
 const T0 = 1_000_000;
 const ticket = (id: string, over: Partial<PostedTicket> = {}): PostedTicket => ({ id, course_id: 'pr', path: `tickets/${id}.md`, title: id, requires: [], operator_only: false, expedite: false, depends_on: [], blocked_by: [], repos: [], rank: null, ...over });
 const pr = (over: Partial<PrFact> & { number: number }): PrFact => ({ head: `claude/A-${over.number}`, state: 'open', pushedAt: T0 - 1000, checks: ['success'], reviews: [], ...over });
+const verdictRef = (at: number) => `https://github.com/o/home/pull/1#issuecomment-${at}`;
+const reviewRun = (review: PrFact['reviews'][number]): RecordedLeg => ({ ticket: 'A', leg: 'review', claim_nonce: 'review-claim', evidence: verdictRef(review.submittedAt) });
 const run = (tickets: PostedTicket[], facts: PrFact[], closed = new Set<string>(), more: { done?: Set<string>; branchPatterns?: string[]; repository?: string } = {}) =>
   stationsPr({ tickets, facts, closed, ...more }).stations;
+
+it('S-BTN-64: the shipped course leaves models to the executor, and its agent legs need a class of one', () => {
+  expect(validateCourse(CREATE_PR_COURSE)).toEqual([]);
+  expect(CREATE_PR_COURSE.capability_types.inference).toMatchObject({ values: '^[a-z][a-z0-9-]{0,31}$', from: 'executor' });
+  const needs = legNeedsOf(CREATE_PR_COURSE);
+  expect(Object.fromEntries(Object.entries(needs).filter(([, n]) => n.length))).toEqual({
+    implement: ['inference:codegen-implement'], fix: ['inference:codegen-implement'], merge: ['inference:codegen-implement'],
+    review: ['inference:review'], archive: ['runner:claim-evidence'],
+  });
+});
 
 describe('no PR, or a closed unmerged one', () => {
   it('no PR is filed; implement waits while a dependency is not closed done, ready after', () => {
@@ -229,8 +243,10 @@ describe('create-pr: the run-tests gate (B-110)', () => {
   });
   /** Baton's record of a run-tests leg: the claim's nonce, its advance's evidence sha. */
   const recorded = (n: number, nonce = `n${n}`): RecordedLeg => ({ ticket: 'A', leg: 'run-tests', claim_nonce: nonce, evidence: sha(n) });
-  const place = (commits: BranchCommit[], legs: RecordedLeg[], over: Partial<PrFact> = {}, answers: BatonRecord['answers'] = []) =>
-    stationsPr({ tickets: [ticket('A')], facts: [pr({ number: 1, pushes: commits.map((c) => c.at), pushedAt: Math.max(...commits.map((c) => c.at)), commits, ...over })], closed: new Set(), graph, repository: 'o/home', baton: { legs, answers } }).stations.A;
+  const place = (commits: BranchCommit[], legs: RecordedLeg[], over: Partial<PrFact> = {}, answers: BatonRecord['answers'] = []) => {
+    const reviews = (over.reviews ?? []).map((r) => ({ ...r, url: verdictRef(r.submittedAt) }));
+    return stationsPr({ tickets: [ticket('A')], facts: [pr({ number: 1, pushes: commits.map((c) => c.at), pushedAt: Math.max(...commits.map((c) => c.at)), commits, ...over, reviews })], closed: new Set(), graph, repository: 'o/home', baton: { legs: [...legs, ...reviews.map(reviewRun)], answers } }).stations.A;
+  };
   const head = [work(1, T0 - 1000, null)];
 
   it('no marker is the open gate: run-tests ready at pr-open — no review round starts on an unproven head', () => {
@@ -247,6 +263,29 @@ describe('create-pr: the run-tests gate (B-110)', () => {
       next: [{ leg: 'review', state: 'waiting', waiting_on: 'ci' }],
     });
     expect(place(commits, [recorded(2)]).next).toEqual([{ leg: 'review', state: 'ready', waiting_on: null }]);
+  });
+
+  it.each(['green', 'red'] as const)('appends a %s retest from adjudicated without rewriting the path', (tests) => {
+    const commits = [...head, work(2, T0 + 2000, 1), work(3, T0 + 4000, 2)];
+    const reviews = [1000, 3000, 4500].map((offset) => ({ author: 'r', state: 'CHANGES_REQUESTED' as const, submittedAt: T0 + offset }));
+    const answers = [{ ticket: 'A', decision: 'review-rounds-3', answer: 'merge', answered_at: T0 + 5500 }];
+    const before = place(commits, [], { reviews }, answers);
+    expect(before).toMatchObject({ station: 'adjudicated', next_leg: 'run-tests' });
+    expect(before.path.at(-1)).toEqual({ leg: 'adjudicate', reached: 'adjudicated' });
+    // Git's commit date truncates the retest to the same second as the answer.
+    const retested = [...commits, marker(4, T0 + 5000, 3, tests)];
+    const record = [{ ...recorded(4), reached: 'adjudicated' }];
+    const after = place(retested, record, { reviews }, answers);
+    expect(after).toMatchObject({ station: 'adjudicated', next_leg: tests === 'green' ? 'merge' : 'fix',
+      path: [...before.path, { leg: 'run-tests', reached: 'adjudicated' }] });
+    if (tests === 'red') {
+      const fixedCommits = [...retested, work(5, T0 + 5000, 4)];
+      const fixed = place(fixedCommits, record, { reviews }, answers);
+      expect(fixed).toMatchObject({ station: 'fixed', next_leg: 'run-tests', path: [...after.path, { leg: 'fix', reached: 'fixed' }] });
+      const green = place([...fixedCommits, marker(6, T0 + 5000, 5, 'green')],
+        [...record, { ...recorded(6), reached: 'fixed' }], { reviews }, answers);
+      expect(green).toMatchObject({ station: 'adjudicated', next_leg: 'merge', path: [...fixed.path, { leg: 'run-tests', reached: 'fixed' }, { leg: 'adjudicate', reached: 'adjudicated' }] });
+    }
   });
 
   it('red routes to fix from either edge of the loop, never back to implement', () => {
@@ -336,8 +375,8 @@ describe('create-pr: the run-tests gate (B-110)', () => {
     // The owner's skip, given before, still waives the gate: the round reads the checks as ever.
     expect(onCode(['failure'], [{ ticket: 'A', decision: 'run-tests-unreachable', answer: 'skip' }]).next).toEqual([{ leg: 'review', state: 'ready', waiting_on: null }]);
     // After fix pushed and its CI went green, the round queues at fixed as at pr-open.
-    const reviewed = { checks: ['success'], reviews: [{ author: 'r', state: 'CHANGES_REQUESTED' as const, submittedAt: T0 }], pushes: [T0 - 1000, T0 + 10], pushedAt: T0 + 10 };
-    expect(stationsPr({ tickets: [ticket('A', { repos: ['o/code'] })], facts: [pr({ number: 1, ...reviewed, ...elsewhere })], closed: new Set(), graph, repository: 'o/home', baton: { legs: [] } }).stations.A)
+    const reviewed = { checks: ['success'], reviews: [{ author: 'r', state: 'CHANGES_REQUESTED' as const, submittedAt: T0, url: verdictRef(T0) }], pushes: [T0 - 1000, T0 + 10], pushedAt: T0 + 10 };
+    expect(stationsPr({ tickets: [ticket('A', { repos: ['o/code'] })], facts: [pr({ number: 1, ...reviewed, ...elsewhere })], closed: new Set(), graph, repository: 'o/home', baton: { legs: reviewed.reviews.map(reviewRun) } }).stations.A)
       .toMatchObject({ station: 'fixed', next: [{ leg: 'review', state: 'ready', waiting_on: null }] });
     // Two PRs in the home repository: the stub tests one branch, so the owner is still asked.
     const two = stationsPr({ tickets: [ticket('A')], facts: [pr({ number: 1, head: 'claude/A-1', commits: head }), pr({ number: 2, head: 'claude/A-2', commits: head })], closed: new Set(), graph, repository: 'o/home', baton: { legs: [] } }).stations.A;
@@ -381,12 +420,12 @@ describe('create-pr: the run-tests gate (B-110)', () => {
 // answers through Baton, never in git (the owner, 2026-11-03, "Through Baton, not git").
 describe('create-pr: three rounds, then the owner', () => {
   const graph = CREATE_PR_COURSE;
-  const v = (at: number, verdict: 'approve' | 'changes', author = 'r') => ({ author, state: (verdict === 'approve' ? 'APPROVED' : 'CHANGES_REQUESTED') as 'APPROVED' | 'CHANGES_REQUESTED', submittedAt: at });
+  const v = (at: number, verdict: 'approve' | 'changes', author = 'r') => ({ author, state: (verdict === 'approve' ? 'APPROVED' : 'CHANGES_REQUESTED') as 'APPROVED' | 'CHANGES_REQUESTED', submittedAt: at, url: verdictRef(at) });
   const note = (at: number, body: string) => ({ author: 'a', state: 'COMMENTED' as const, submittedAt: at, body });
   const three = [v(T0, 'changes'), v(T0 + 20, 'changes'), v(T0 + 40, 'changes')];
   const pushes = [T0 - 1000, T0 + 10, T0 + 30];
-  const place = (reviews: PrFact['reviews'], over: Partial<PrFact> = {}, answers: BatonRecord['answers'] = []) =>
-    stationsPr({ tickets: [ticket('A')], facts: [pr({ number: 1, pushes, pushedAt: T0 + 30, reviews, url: 'https://github.com/o/home/pull/1', ...over })], closed: new Set(), graph, baton: { answers } }).stations.A;
+  const place = (reviews: PrFact['reviews'], over: Partial<PrFact> = {}, answers: BatonRecord['answers'] = [], legs = reviews.filter((r) => r.url).map(reviewRun)) =>
+    stationsPr({ tickets: [ticket('A')], facts: [pr({ number: 1, pushes, pushedAt: T0 + 30, reviews, url: 'https://github.com/o/home/pull/1', ...over })], closed: new Set(), graph, baton: { answers, legs } }).stations.A;
   const answer = (decision: string, a: string, at = T0 + 50) => [{ ticket: 'A', decision, answer: a, answered_at: at }];
 
   it('a third round asking for changes queues adjudicate waiting on the owner, the decision naming the question and the PR holding the blockers', () => {
@@ -405,23 +444,135 @@ describe('create-pr: three rounds, then the owner', () => {
     expect(place(three.slice(0, 2), { pushes: [T0 - 1000, T0 + 10], pushedAt: T0 + 10 })).toMatchObject({ station: 'reviewed', next_leg: 'fix' });
   });
 
-  it('the owner answers through Baton: merge → merge ready; owner → parked; round → a fourth review round', () => {
+  it('the owner answers through Baton: merge → gate pending; owner → parked; round → a fourth review round', () => {
     expect(place(three, {}, answer('review-rounds-3', 'merge'))).toMatchObject({
-      station: 'adjudicated', next_leg: 'merge', next: [{ leg: 'merge', state: 'ready', waiting_on: null }],
+      station: 'adjudicated', next_leg: 'run-tests', next: [{ leg: 'run-tests', state: 'ready', waiting_on: null }],
     });
     expect(place(three, {}, answer('review-rounds-3', 'owner'))).toMatchObject({
       station: 'adjudicated', next: [{ leg: 'merge', state: 'waiting', waiting_on: 'owner' }],
     });
     const round = place(three, {}, answer('review-rounds-3', 'round'));
-    expect(round).toMatchObject({ station: 'reviewed', next_leg: 'review', next: [{ leg: 'review', state: 'ready', waiting_on: null }] });
+    expect(round).toMatchObject({ station: 'reviewed', next_leg: 'fix', next: [{ leg: 'fix', state: 'ready', waiting_on: null }] });
     expect(round.decisions).toBeUndefined(); // answered: the decision no longer posts
-    // The answer buys the round it was asked about: a fourth round — on the same head, a round of
-    // its own because the owner granted it — still asking for changes asks again, as
-    // review-rounds-4.
-    const four = place([...three, v(T0 + 60, 'changes')], {}, answer('review-rounds-3', 'round'));
-    expect(four.path.map((s) => s.leg)).toEqual(['implement', 'review', 'fix', 'review', 'fix', 'review', 'review']);
+    const four = place([...three, v(T0 + 70, 'changes')], { pushedAt: T0 + 60, pushes: [...pushes, T0 + 60] }, answer('review-rounds-3', 'round'));
+    expect(four.path.map((s) => s.leg)).toEqual(['implement', 'review', 'fix', 'review', 'fix', 'review', 'fix', 'review']);
     expect(four).toMatchObject({ next: [{ leg: 'adjudicate', state: 'waiting', waiting_on: 'owner' }] });
     expect(four.decisions?.[0]).toMatchObject({ id: 'review-rounds-4', question: '4 failed reviews — manual review or start a 5th round?' });
+  });
+
+  it('S-BTN-43: counts same-head verdicts once per recorded run, not comments or failures', () => {
+    const over = { pushes: [T0 - 1000], pushedAt: T0 - 1000 };
+    const runs = three.map(reviewRun);
+    const other = v(T0 + 45, 'changes');
+    const failed = { ...reviewRun(other), evidence: 'no verdict' };
+    expect(place([...three.slice(0, 2), other, three[0]], over, [], [...runs.slice(0, 2), failed]).next_leg).toBe('fix');
+    const exhausted = place([...three, other, three[0]], over, [], [...runs, failed, runs[0]]);
+    expect(exhausted.path.map((s) => s.leg)).toEqual(['implement', 'review', 'review', 'review']);
+    expect(exhausted.decisions?.map((q) => q.id)).toEqual(['review-rounds-3']);
+    expect(place([...three, other], over).decisions?.map((q) => q.id)).toEqual(['review-rounds-4']);
+  });
+
+  it('S-BTN-43: a replacement PR does not reset spent rounds', () => {
+    const graph = { ...CREATE_PR_COURSE, legs: { ...CREATE_PR_COURSE.legs, review: { ...CREATE_PR_COURSE.legs.review, max_runs: 1 } } };
+    const refused = pr({ number: 1, head: 'unmapped-old-branch', state: 'closed', pushedAt: T0 - 20, reviews: [three[0]] });
+    const replacement = pr({ number: 2, pushedAt: T0 + 10, repository: 'o/code', checks: ['success'] });
+    const placed = stationsPr({ tickets: [{ ...ticket('A'), repos: ['o/code'] }], facts: [refused, replacement],
+      repository: 'o/home', closed: new Set(), graph, baton: { legs: [reviewRun(three[0])] } }).stations.A;
+    expect(placed).toMatchObject({ station: 'fixed', next_leg: 'adjudicate', decisions: [{ id: 'review-rounds-1' }] });
+  });
+
+  it('S-BTN-43: a replacement in another repository keeps the round without reading the old repository', () => {
+    const graph = { ...CREATE_PR_COURSE, legs: { ...CREATE_PR_COURSE.legs, review: { ...CREATE_PR_COURSE.legs.review, max_runs: 1 } } };
+    const replacement = pr({ number: 2, pushedAt: T0 + 10, repository: 'o/new', checks: ['success'] });
+    const old = { ...reviewRun(three[0]), evidence: 'https://github.com/o/old/pull/1#issuecomment-1', reached: 'reviewed', finished_at: T0 };
+    const place = (leg: RecordedLeg, repos = ['o/new']) => stationsPr({ tickets: [ticket('A', { repos })], facts: [replacement],
+      repository: 'o/home', closed: new Set(), graph, baton: { legs: [leg] } }).stations.A;
+    expect(place(old)).toMatchObject({ station: 'fixed', next_leg: 'adjudicate', decisions: [{ id: 'review-rounds-1' }] });
+    expect(place({ ...old, evidence: 'https://github.com/o/old/pull/1' })).toMatchObject({ station: 'pr-open', next_leg: 'review' });
+    expect(place(old, ['o/new', 'o/old'])).toMatchObject({ station: 'pr-open', next_leg: 'review' });
+  });
+
+  it.each([[true, 0], [false, 0], [true, 1000], [false, 1000]] as const)(
+    'S-BTN-43: replacement pushed before review completion keeps its gate (old verdict readable: %s, push delay: %d)', (readable, pushDelay) => {
+      const graph = { ...CREATE_PR_COURSE, legs: { ...CREATE_PR_COURSE.legs, review: { ...CREATE_PR_COURSE.legs.review, max_runs: 1 } } };
+      const old = { ...three[0], url: 'https://github.com/o/old/pull/1#issuecomment-1' };
+      const refused = pr({ number: 1, repository: 'o/old', state: 'closed', reviews: [old] });
+      const replacement = pr({ number: 2, repository: 'o/new', pushedAt: T0 + pushDelay });
+      const run = { ...reviewRun(old), evidence: old.url, reached: 'reviewed', finished_at: T0 + (pushDelay ? 2100 : 500) };
+      const place = (checks: string[], answers: BatonRecord['answers'] = [], outside?: BatonRecord['outside']) => stationsPr({ tickets: [ticket('A', { repos: ['o/new'] })],
+        facts: [...(readable ? [refused] : []), { ...replacement, checks }], repository: 'o/home', closed: new Set(), graph,
+        baton: { legs: [run], answers, outside } }).stations.A;
+      const red = place(['failure']);
+      expect(red).toMatchObject({ station: 'fixed', next_leg: 'fix' });
+      expect(red.decisions).toBeUndefined();
+      expect(place(['success'])).toMatchObject({ station: 'fixed', next: [{ leg: 'adjudicate', state: 'waiting' }], decisions: [{ id: 'review-rounds-1' }] });
+      const grant = answer('review-rounds-1', 'round', T0 + 3000);
+      expect(place(['failure'], grant)).toMatchObject({ station: 'fixed', next_leg: 'fix' });
+      expect(place([], grant)).toMatchObject({ station: 'fixed', next: [{ leg: 'review', state: 'waiting', waiting_on: 'ci' }] });
+      expect(place(['success'], grant)).toMatchObject({ station: 'fixed', next: [{ leg: 'review', state: 'ready' }] });
+
+      const outside: BatonRecord['outside'] = { sha: null, observed_at: T0 + 3000, head_accepted_at: null, runner_pushers: null,
+        claim_prs: {}, claim_shas: {}, merge_refs: {}, verdict_refs: {},
+        positions: { A: { station: 'reviewed', changed_at: run.finished_at, path: red.path.slice(0, -1) } } };
+      const recordedRed = place(['failure'], [], outside);
+      expect(recordedRed).toMatchObject({ station: 'reviewed', next_leg: 'fix' });
+      expect(recordedRed.decisions).toBeUndefined();
+      expect(place(['failure'], grant, outside)).toMatchObject({ station: 'reviewed', next_leg: 'fix' });
+    });
+
+  it.each([true, false])('S-BTN-43: same-second active approval wins (old verdict readable: %s)', (readable) => {
+    const graph = { ...CREATE_PR_COURSE, legs: { ...CREATE_PR_COURSE.legs, review: { ...CREATE_PR_COURSE.legs.review, max_runs: 2 } } };
+    const old = { ...three[0], url: 'https://github.com/o/old/pull/1#issuecomment-1' };
+    const approve = { ...v(T0, 'approve'), url: 'https://github.com/o/new/pull/2#issuecomment-2' };
+    const refused = pr({ number: 1, repository: 'o/old', state: 'closed', reviews: [old] });
+    const replacement = pr({ number: 2, repository: 'o/new', reviews: [approve] });
+    const recorded = (review: typeof old, ms: number) => ({ ...reviewRun(review), evidence: review.url, reached: 'reviewed', finished_at: T0 + ms });
+    for (const delay of [0, 2000]) {
+      const placed = stationsPr({ tickets: [ticket('A', { repos: ['o/new'] })], facts: [...(readable ? [refused] : []), replacement],
+        repository: 'o/home', closed: new Set(), graph, baton: { legs: [recorded(approve, delay + 900), recorded(old, delay + (delay ? 100 : 500))] } }).stations.A;
+      expect(placed).toMatchObject({ station: 'reviewed', next_leg: 'merge' });
+      expect(placed.path.filter((step) => step.leg === 'review')).toHaveLength(2);
+    }
+  });
+
+  it.each([true, false])('S-BTN-43: a replaced refusal does not revive an older approval (old verdict readable: %s)', (readable) => {
+    const graph = { ...CREATE_PR_COURSE, legs: { ...CREATE_PR_COURSE.legs, review: { ...CREATE_PR_COURSE.legs.review, max_runs: 2 } } };
+    const approve = { ...v(T0, 'approve'), url: 'https://github.com/o/retained/pull/1#issuecomment-1' };
+    const changes = { ...v(T0 + 1000, 'changes'), url: 'https://github.com/o/old/pull/2#issuecomment-2' };
+    const retained = pr({ number: 1, repository: 'o/retained', checks: ['success'], reviews: [approve] });
+    const refused = pr({ number: 2, repository: 'o/old', state: 'closed', reviews: [changes] });
+    const replacement = pr({ number: 3, repository: 'o/new', pushedAt: T0 + 1000 });
+    const legs = [changes, approve].map((r) => ({ ...reviewRun(r), evidence: r.url, reached: 'reviewed', finished_at: r.submittedAt + 500 }));
+    const outside: BatonRecord['outside'] = { sha: null, observed_at: T0 + 3000, head_accepted_at: null, runner_pushers: null,
+      claim_prs: {}, claim_shas: {}, merge_refs: {}, verdict_refs: {}, positions: { A: {
+        station: 'reviewed', changed_at: T0 + 1500, path: [{ leg: 'implement', reached: 'pr-open' },
+          { leg: 'review', reached: 'reviewed' }, { leg: 'review', reached: 'reviewed' }],
+      } } };
+    const place = (checks: string[], answers: BatonRecord['answers'] = [], position = true) => stationsPr({
+      tickets: [ticket('A', { repos: ['o/retained', 'o/new'] })], facts: [retained, { ...replacement, checks }, ...(readable ? [refused] : [])],
+      repository: 'o/home', closed: new Set(), graph, baton: { legs, answers, outside: position ? outside : undefined },
+    }).stations.A;
+    expect(place(['success'])).toMatchObject({ station: 'reviewed', next: [{ leg: 'adjudicate', state: 'waiting' }], decisions: [{ id: 'review-rounds-2' }] });
+    expect(place(['success'], [], false)).toMatchObject({ station: 'fixed', decisions: [{ id: 'review-rounds-2' }] });
+    const grant = answer('review-rounds-2', 'round', T0 + 3000);
+    const red = place(['failure'], grant);
+    expect(red).toMatchObject({ station: 'reviewed', next: [{ leg: 'fix', state: 'ready' }] });
+    expect(red.decisions).toBeUndefined();
+    expect(place([], grant)).toMatchObject({ next: [{ leg: 'review', state: 'waiting', waiting_on: 'ci' }] });
+    expect(place(['success'], grant)).toMatchObject({ next: [{ leg: 'review', state: 'ready' }] });
+  });
+
+  it('S-BTN-43: the later recorded verdict wins when forge timestamps tie', () => {
+    const approve = v(T0, 'approve');
+    const changes = { ...v(T0, 'changes'), url: 'https://github.com/o/code/pull/1#issuecomment-2' };
+    const reviews = [approve, changes];
+    const runs = reviews.map((r) => ({ ...reviewRun(r), evidence: r.url }));
+    const graph = { ...CREATE_PR_COURSE, legs: { ...CREATE_PR_COURSE.legs, review: { ...CREATE_PR_COURSE.legs.review, max_runs: 2 } } };
+    const place = (legs: RecordedLeg[]) => stationsPr({ tickets: [ticket('A', { repos: ['o/code'] })],
+      facts: [pr({ number: 1, repository: 'o/code', reviews })], repository: 'o/home', closed: new Set(), graph,
+      baton: { legs } }).stations.A;
+    expect(place([runs[1], runs[0]])).toMatchObject({ station: 'reviewed', next_leg: 'adjudicate', decisions: [{ id: 'review-rounds-2' }] });
+    expect(place(runs)).toMatchObject({ station: 'reviewed', next_leg: 'merge' });
   });
 
   it('a line in git or on the forge is no answer: the comment spelling and an early answer count for nothing (finding 3)', () => {
@@ -626,15 +777,19 @@ describe('the merge stub\'s merged verification (R-BTN-131)', async () => {
   const forge = (answers: Record<string, { open: unknown[]; merged: unknown[] }>): PrExec => (cmd, args) => {
     if (cmd === 'git') {
       if (args.join(' ') === 'remote get-url origin') return 'https://github.com/immediately-run/baton.git';
+      if (args[0] === 'check-ref-format' || args[0] === 'fetch' || args[0] === 'merge-base') return '';
+      if (args[0] === 'rev-parse') return 'c'.repeat(40);
       throw new Error(`git ${args.join(' ')}: not scripted`);
     }
     const at = args.indexOf('--repo');
     const a = answers[at < 0 ? '' : args[at + 1]];
+    if (args[0] === 'repo') return JSON.stringify({ defaultBranchRef: { name: 'main' } });
     if (a === undefined) throw new Error(`gh: cannot read ${at < 0 ? 'home' : args[at + 1]}`);
     return JSON.stringify(args[args.indexOf('--state') + 1] === 'open' ? a.open : a.merged);
   };
   const ask = (over: Partial<Parameters<typeof verifyPrsMerged>[0]> = {}) => ({ checkout, ticket: { id: 'baton:B-259', home: 'baton' }, ...over });
-  const pr = (number: number, headRefName = 'claude/B-259-export') => ({ number, headRefName, headRefOid: 'a'.repeat(40), isCrossRepository: false });
+  const pr = (number: number, headRefName = 'claude/B-259-export') => ({ number, headRefName, headRefOid: 'a'.repeat(40), isCrossRepository: false,
+    baseRefName: 'main', mergeCommit: { oid: 'b'.repeat(40) } });
 
   it('every matching PR merged and none open passes, naming the merged PRs', async () => {
     await expect(verifyPrsMerged(ask(), forge({ '': { open: [pr(400, 'claude/B-2590-other')], merged: [pr(357), pr(12, 'claude/B-25-x')] } }))).resolves.toEqual(['#357']);

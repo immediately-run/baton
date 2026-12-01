@@ -109,9 +109,9 @@ the spec and the code disagree*).
      `spec/proposals/data-model-and-api.md` with the design that would create them.
 3. **Spec, same PR.** §13 and §14 as sorted; history entry (`Rules changed:` naming any rule
    that gained a sentence in step 2, else `none.`); `npm run spec:index`.
-4. **Relation to B-25.** The action registry will generate the router and §14's table. This
+4. **Relation to B-422 (split from B-25).** The action registry will generate the router and §14's table. This
    ticket does not wait for it: the check of step 1 reads route literals today and is replaced
-   by `check:actions` when B-25 lands, a sentence B-25 gains in its Status.
+   by `check:actions` when B-422 lands (its item 6).
 5. **Tests.** A unit test for `check-schema.mjs` with a fixture of two migrations and a
    two-row spec table: an undocumented table fails, a dropped table does not count, an
    allowlisted name passes, and an allowlist entry whose difference is gone fails ("remove

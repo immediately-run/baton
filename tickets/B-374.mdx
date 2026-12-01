@@ -70,3 +70,5 @@ The `close` leg writes only review-archive files and new tickets. Its inputs are
 _filed 2026-11-27; rewritten 2026-11-28 for the git proxy (the owner's ruling that day)._
 
 _2026-11-28: rewritten again: under `status: orchestrator` (B-406) the close leg writes no status and moves no file, and `baton.store-behind` is dropped (the owner's answers that day)._
+
+_2026-12-01: re-read against `main` when #469 was brought up to date. What has changed since filing: `run-tests` and `fix` may now end at `merged` when the forge shows every PR merged (B-364), so item 2's edges include theirs; the merge leg files open should-fix findings as one follow-up ticket (B-432 part, #506), against item 1's one ticket each, and the PR says which to follow; a course with fact or reconcile legs already keeps Baton's station (B-311), and this home's `create-pr` has none, which item 2 needs; B-343's fake forge exists, though the ticket file still says available; B-401 to B-406 are in #470, not yet on `main`; `baton owner ticket adopt` is described in `spec/proposals/ticket-adopt.md`._

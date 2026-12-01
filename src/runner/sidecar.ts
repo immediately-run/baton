@@ -32,6 +32,8 @@ export function declarationFrom(held: string[]): string[] {
 
 type SidecarOptions = Pick<RunnerOptions, 'api' | 'apiFor' | 'stateFile' | 'hostname' | 'session' |
   'harness' | 'activityPaths' | 'capabilities' | 'capabilityChecks' | 'profile' | 'testHarness' | 'courses' | 'readCourses' | 'repository' | 'legNeeds'> & {
+  /** R-BTN-107 (B-429): what the runner's executor provides for the courses it serves. */
+  provides?: (courses: RunnerOptions['courses']) => string[];
   beatEvery: number;
   concurrency: number;
   now: () => number;
@@ -246,9 +248,12 @@ export class Sidecar {
     const one = this.o.concurrency === 1;
     const placementPaused = Boolean(this.claims().placementPaused);
     const courses = this.courses();
+    const provides = this.o.provides?.(courses) ?? [];
     const body: Record<string, unknown> = {
       hostname: this.o.hostname, session_name: this.o.session, harness: this.o.harness, kind: 'vm',
       capabilities: declaring,
+      // R-BTN-107 (B-429): the executor's own statement, matched beside the declaration.
+      ...(provides.length ? { executor: { provides: [...new Set(provides)] } } : {}),
       // B-253 (R-BTN-72): the runner's own statement about itself, opaque — the CLI's pinning
       // under `cli`, on every beat.
       ...(this.o.profile ? { profile: this.o.profile } : {}),
@@ -427,9 +432,12 @@ export class Sidecar {
       // detector: the stub concludes its agent; this line only makes the wait visible.
       if (running.running && running.leg != null) {
         const leg = running.leg;
-        const signals = [...legActivity(x.checkout, running.ticket, leg, this.o.activityPaths), ...(x.legLineAt != null ? [{ name: 'drained-line', at: x.legLineAt }] : [])];
-        const newest = signals.reduce((a, b) => (b.at > a.at ? b : a));
-        this.o.log(`baton: ${running.ticket}'s ${leg} has run ${ageWords(this.o.now() - running.legAt)}; newest activity ${newest.at > 0 ? `${ageWords(this.o.now() - newest.at)} ago (${newest.name})` : 'not seen'}`);
+        // B-407: a signal last written before the leg began is not this leg's activity — a host
+        // store an executor's sandbox never writes read "21478m ago" all of 2026-11-28.
+        const signals = [...legActivity(x.checkout, running.ticket, leg, this.o.activityPaths), ...(x.legLineAt != null ? [{ name: 'drained-line', at: x.legLineAt }] : [])]
+          .filter((s) => s.at >= running.legAt);
+        const newest = signals.reduce((a, b) => (b.at > a.at ? b : a), { name: '', at: 0 });
+        this.o.log(`baton: ${running.ticket}'s ${leg} has run ${ageWords(this.o.now() - running.legAt)}; newest activity ${newest.at > 0 ? `${ageWords(this.o.now() - newest.at)} ago (${newest.name})` : 'not seen since the leg began'}`);
       }
     }
     this.deliverMessages(answer.messages ?? [], live);
@@ -580,7 +588,7 @@ export class Sidecar {
     if (this.declared == null) return;
     // B-104: `human-operator` is the one built-in literal — compared as itself by rule 4 like
     // any capability (rule 6 retired, R-BTN-121 as amended), never an expansion of the four.
-    const held = capabilitiesOf(this.declared);
+    const held = new Set([...capabilitiesOf(this.declared), ...(this.o.provides?.(this.courses()) ?? [])]);
     const declared = this.declared.join(', ') || 'nothing';
     let needs: string[];
     try {

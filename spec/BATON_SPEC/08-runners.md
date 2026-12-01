@@ -39,12 +39,13 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   | `harness` | a name the runner declares, `^[a-z0-9][a-z0-9-]{0,63}$`; Baton records it as a label and derives no capabilities or behavior from it |
   | `kind` | `vm`, `local` or `cloud`: a label no rule reads |
   | `model_id` | optional; a label no rule reads |
+  | `executor` | optional, a CLI runner's: `{provides: [<capability>…]}` (R-BTN-107) |
   | `capabilities` | the declared capabilities, roles and holdings (R-BTN-121, R-BTN-174) |
   | `host` | optional: `{memory_mb?}`, the numeric dimensions the runner declares for a verdict's `host` (R-BTN-174); a dimension left out meets no requirement on it |
   | `tags` | optional (R-BTN-60) |
   | `lease_timeout_s` | R-BTN-9 |
   | `concurrency` | R-BTN-4 |
-  | `courses` | `[{repository, course, version}]`, read from the runner's checkout at session start (R-BTN-22) |
+  | `courses` | `[{repository, course, version}]`, declared under [R-BTN-22, Rule 9](05-courses.md#sec-5-7) |
   | `isolation` | optional: `attached`, `process` (the default) or `session`. A claim or `advance` into a leg whose course file sets `"isolation": "session"` by a runner declaring anything else is refused `not-eligible`, rule `isolation` |
   | `profile` | optional: a JSON object of at most 4096 characters serialized, stored and never read (R-BTN-72) |
   | `last_activity_at` | optional: the time of the runner's newest activity signal |
@@ -126,9 +127,21 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   revoked. `GET /v1/owner/{repository}/grants` lists the grants in force on the repository. The
   holder's acceptance of a grant is not built
   ([proposal](../proposals/checks-and-executors.md)).
-- **R-BTN-117 (registration tokens).** `status: specified B-8` Not built. The design, an owner-minted token with which
-  a session that has no key registers one, is in
-  [the proposal page](../proposals/checks-and-executors.md).
+- **R-BTN-117 (registration tokens).** `status: built` An owner on `approvers.members` (R-BTN-188) mints a
+  repository-scoped token in their tenant. Its only role is `runner`. It has at most 100 uses
+  (default 1), and a lifetime of at most 30 days (default 7). It is returned once as
+  `brt_<id>_<secret>` with a 256-bit secret; Baton keeps only its SHA-256 and scope.
+  - A registration creates an SSH or API-key runner (R-BTN-159). Its grant is accepted on
+    creation and takes its repository and capabilities from the token; it never
+    includes `human-operator`. A name already held by a live credential is a conflict. A
+    holder authenticating with the current key can re-key its own name under the same token
+    without using another registration.
+  - The registered key expires after its `grant_ttl` (default: the token TTL), seven days
+    without an authenticated call, or revocation of the token, whichever comes first.
+    Retirement exhausts the repository's tokens without revoking the keys they registered
+    (R-BTN-47).
+  - Each registration is an `admin` event. The eleventh registration for a token within a
+    day records `baton.token-burst`.
 
 ### 8.3 The runner
 
@@ -146,6 +159,11 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   attempt, and when a heartbeat answer's `selection_wants` count is above zero, it asks `POST
   /v1/runner/selections` for a selection want (R-BTN-205) and answers one before it claims. A claim that waits (R-BTN-40, R-BTN-195) holds only
   its own place, never the runner's other claims.
+  - **Starved runner.** A live runner whose claims receive only refusals for 15 minutes while
+    granted repositories have queued legs raises `baton.runner-starved` (R-BTN-163), visible
+    in the affected repositories. Its `detail.codes` lists the refusal codes and counts.
+    A successful claim, loss of liveness or the end of the work in scope clears the streak and
+    closes the condition. This does not gate claims.
   - **Restart requested.** With `--restart-when-behind`, at a claim boundary with no claims
     held, the runner compares its loaded CLI checkout commit with its branch's local tracking ref.
     If strictly behind, it logs why and takes the graceful drain path, exiting `75` instead
@@ -294,7 +312,8 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
       leg environment (R-BTN-144), the claim's scope (§12.9), the ticket's branches — its
       course's `branch_pattern` with the ticket's id in place, and its leg-state branch
       (R-BTN-190) — and, as hints, whether the leg is `autonomous` (R-BTN-195)
-      and `reads_only` (R-BTN-183). The claim id and runner secret are not brief fields;
+      and `reads_only` (R-BTN-183). For a leg it also holds `needs`: the `inference:*`
+      capabilities the leg requires, after role expansion, which the executor resolves. When the leg declares `passes` (§5.2) and this run makes more than one, it also holds `passes`, the number of passes this run makes, so the executor can resolve and provide each pass's model by its ordinal (B-433); Baton names no model or harness for a pass. The claim id and runner secret are not brief fields;
       credential inheritance is governed by R-BTN-144. `channel` is the address of the leg's
       channel (R-BTN-106). A handle may name
       the session's link, which the runner reports as R-BTN-113 says.
@@ -329,12 +348,20 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     The runner logs the pause once, declares zero concurrency (R-BTN-4), and probes on backoff
     until placement recovers. Without the optional hook, the recovery probe starts and stops a
     source session without running repository code. Other held claims are not stopped.
+  - **What an executor provides.** An executor states `provides`, the capability names it can
+    honour; the heartbeat carries them as `executor: {provides}`, at most 64, and Baton stores them
+    and matches them by name as it does declared capabilities (R-BTN-174). A name beginning
+    `runner:` is refused `invalid-params`, and the runner refuses a bundle stating one. A pinned
+    executor that provides an inference need resolves it itself; one that does not is offered no
+    leg requiring it.
   - **The source is the runner host's choice**: `runner.json` `executor`, or `baton runner start
     --executor <source>`, never a repository file.
     - **`builtin`** (the default, no configuration): every call is a detached child of the
       runner in its own process group, as the runner's OS user, stopped by signals to the group;
       the channel is a Unix socket in the runner's state directory, mode 0600; it offers no
-      `reattach`. `builtin` keeps nothing apart. A leg can read the runner's state and key
+      `reattach`. It resolves no inference need: it runs `agent_command` as written, `--model`
+      included, so it provides every inference need the legs of the courses it serves require.
+      `builtin` keeps nothing apart. A leg can read the runner's state and key
       files, use its ssh-agent, act for any claim its runner holds and write wherever the
       runner's user can, and a process that leaves its group outlives its leg's stop. So under
       `builtin` every separation this spec gives a leg — the fence, the leg environment and
@@ -390,8 +417,9 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   write it. It holds the **orders** the host's user gives with `baton queue add <repository>:<id>[@leg]` (`baton queue list`,
   `baton queue remove`). Baton is **unreachable** when a call does not reach it or it answers 5xx.
   - **While Baton answers, an order is a claim attempt.** The runner claims its oldest order
-    by name before an unnamed claim (R-BTN-72), through every gate; a refused claim drops
-    the order.
+     by name before an unnamed claim (R-BTN-72), through every gate. A refusal of the ticket
+     drops the order. `runner-backing-off` (R-BTN-122) is about the key, so the order or saved
+     offline result stays queued for another try.
   - **While Baton is unreachable, an order's leg starts without a claim.** The leg is the
     order's `@leg` and the station the leg's only `from`; an order naming no leg, or a leg leaving
     several stations, waits for Baton. Such a leg runs only at one claim (R-BTN-4's
@@ -405,8 +433,8 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     station, the first `advance` starts it and the runner finishes it from the kept result
     without running it again; the call that finishes it carries `local_order: {by, ran_at}`,
     recorded on its event and deciding nothing, and the course goes on. A claim offered another
-    leg runs that leg and reports nothing of the offline one; a refused claim drops the kept
-    result. Whatever the offline leg pushed stays in git.
+     leg runs that leg and reports nothing of the offline one; a refusal of the ticket drops
+     the kept result. Whatever the offline leg pushed stays in git.
 
 ### 8.4 Where and how a leg runs
 

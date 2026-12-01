@@ -286,10 +286,9 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
     }
     // Only a PR a live ticket owns needs its detail read; any other PR places no ticket and is
     // recorded from the list alone, so the requests a run makes grow with the live tickets, not
-    // with the repository's history. A closed unmerged PR a live ticket owns is read too:
-    // `create-pr` counts it as none (R-BTN-74), but `review-pr` concludes on it, and reads its
-    // conclusion line from its comments.
-    const owned = listed.filter((pr) => owns({ number: pr.number, head: pr.head.ref, repository: repo, sameRepository: identity(pr) }));
+    // with the repository's history. A closed PR can still hold a recorded review round or
+    // the conclusion of a `review-pr` ticket.
+    const owned = listed.filter((pr) => owns({ number: pr.number, head: pr.head.ref, repository: repo, sameRepository: identity(pr), url: pr.html_url }));
     const detail = new Map<number, Omit<PrFact, 'number' | 'head' | 'state' | 'repository'>>();
     // The owned PRs' detail, GRAPHQL_BATCH to a query (B-35): one request where REST took four a PR.
     for (let i = 0; i < owned.length; i += GRAPHQL_BATCH) {
@@ -362,7 +361,7 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
     const treeOf = new Map(commitNodes.map((c) => [c.oid, c.tree]));
     const commits: BranchCommit[] = commitNodes.map((c) => {
       const parentTree = c.parentTree ?? (c.parent ? treeOf.get(c.parent) ?? null : null);
-      return { sha: c.oid, at: Date.parse(c.at), parent: c.parent, empty: c.tree != null && parentTree != null && c.tree === parentTree, message: c.message ?? '' };
+      return { sha: c.oid, at: Date.parse(c.at), parent: c.parent, tree: c.tree ?? undefined, empty: c.tree != null && parentTree != null && c.tree === parentTree, message: c.message ?? '' };
     });
     const pushes = commits.map((c) => c.at);
     // A verdict counts only from someone who can push to the repository (R-BTN-139) — never a

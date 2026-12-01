@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { validateCourse } from '../core/course';
 import { graphOf, onGraph, resolvePath, signatureOf, type Graph, type Step } from '../core/graph';
+import { executorTypesOf, uncounted } from '../core/executorCaps';
 import { BatonError } from '../core/http';
 import { signatureConditions } from '../core/conditionTypes';
 import { checkPayload, DEFAULT_COURSE } from '../core/board';
@@ -410,6 +411,8 @@ const SHA = (n: number) => n.toString(16).padStart(40, '0');
 export async function coreViolations(k: KitInput): Promise<KitViolation[]> {
   const proposed = graphOf(k.proposed);
   const route = shortestRoute(proposed) ?? [];
+  // The synthetic runner's executor provides what the course leaves to one (R-BTN-121).
+  const provides = [...uncounted([...proposed.legs.values()].flatMap((l) => l.requires), new Set(), new Set(executorTypesOf(k.proposed)))];
   // Each step can need at most one fresh synthetic credential.
   const credentials = Array.from({ length: Math.max(1, route.length) }, (_, i) => `test-course-${i + 1}`);
   let clock = Date.parse('2026-01-01T00:00:00Z');
@@ -418,7 +421,7 @@ export async function coreViolations(k: KitInput): Promise<KitViolation[]> {
     store, alarm: 'manual',
     config: {
       BATON_ORIGIN: 'http://127.0.0.1', OIDC_ISSUER: '', OIDC_JWKS_URL: '', ACCESS_TEAM_DOMAIN: '', ACCESS_AUD: '', OWNER_EMAILS: '',
-      CREDENTIALS: JSON.stringify(Object.fromEntries(credentials.map((cred) => [cred, { hostname: cred, allowed_capabilities: ['agent-venue'] }]))),
+      CREDENTIALS: JSON.stringify(Object.fromEntries(credentials.map((cred) => [cred, { hostname: cred, allowed_capabilities: ['agent-venue', ...provides] }]))),
       TOKEN_HASHES: JSON.stringify(Object.fromEntries(credentials.map((cred) => [cred, 'unused']))),
       BATON_REPOSITORIES: JSON.stringify([{ id: REPO, github: 'local/kit', default_branch: 'main', sync_workflow: '.github/workflows/baton-sync.yml' }]),
     },
@@ -471,7 +474,7 @@ export async function coreViolations(k: KitInput): Promise<KitViolation[]> {
     const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret)))].map((b) => b.toString(16).padStart(2, '0')).join('');
     const tx = <T>(f: () => T) => core.store.transaction(f);
     const take = async (cred: string) => {
-      const { runner_id } = await core.runners.heartbeat(cred, null, { hostname: cred, session_name: 'test-course', harness: 'claude-code', kind: 'vm', capabilities: ['agent-venue'],
+      const { runner_id } = await core.runners.heartbeat(cred, null, { hostname: cred, session_name: 'test-course', harness: 'claude-code', kind: 'vm', capabilities: ['agent-venue'], executor: { provides },
         model_id: 'anthropic/kit', lease_timeout_s: 3600, secret_hash: hash, courses: [{ repository: REPO, course: k.course, version: version.version }] }) as { runner_id: number };
       const { claim_id } = tx(() => core.claims.claim(runner_id, { request_id: cred, ticket_id: `${REPO}:KIT-1` })) as { claim_id: number };
       return { runner_id, claim_id };

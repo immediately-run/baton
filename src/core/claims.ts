@@ -6,19 +6,23 @@
 import { codeReposOf } from './codeRepos';
 import type { Forge } from './forges';
 import type { AdvanceAnswer, ClaimAnswer, CourseResolution, NextLegs } from '../shared/runner-wire';
-import { expiredLeaseSql, isClaimLeaseLive, liveDeclaringRunnerSql, liveRunnerSql, type Lease } from './runnerLiveness';
-import { BatonError } from './http';
+import { expiredClaimFenceSql, expiredLeaseSql, isClaimFenceLive, isClaimLeaseLive, liveDeclaringRunnerSql, liveRunnerSql, type Lease, type LiveClaimRunner } from './runnerLiveness';
+import type { CapacitySample } from './soak';
+import { BatonError, type ErrorCode } from './http';
+import { runnerKeyAllowed } from './runnerKeyPolicy';
 import { sessionLinkWhy, transcriptUrl, type SessionLinkView } from './links';
 import { groupBy, isUniqueViolation, logEvent, mintRunId, randomHex, type Random } from './db';
 import type { Deprecated } from './deprecated';
 import { capabilitiesOf } from '../shared/vocabulary.mjs';
-import { afterFailure, countsAsFailed, nonRetryableClass, resumeRecord, type ResumeActivity } from './attempts';
-import { type ClaimPreference, checkAccept, checkAdvance, checkClaim, checkConfirm, checkDecisionAnswer, checkEnd, checkOutputs, checkOverride, checkResolve, isGrantedKey, type End, type Output } from './validate';
+import { afterFailure, countsAsFailed, lineageOf, nonRetryableClass, presentId, replayRetry, resumeRecord, retryHistory, type Lineage, type ResumeActivity } from './attempts';
+import { executorTypes, uncounted } from './executorCaps';
+import { legacyExhaustion } from './retryState';
+import { type ClaimPreference, checkAccept, checkAdvance, checkClaim, checkConfirm, checkDecisionAnswer, checkEnd, checkOutputs, checkOverride, checkResolve, checkRetryDecisions, isGrantedKey, type End, type Output } from './validate';
 import { declaredOutputFault, pointerReach, ticketInputs } from './contracts';
 import { pointerAllowed } from './contractPointers';
-import { GIT_EVIDENCE_TYPE, type PostedAttestation } from './board';
+import { GIT_EVIDENCE_TYPE, type BoardPayload, type PostedAttestation } from './board';
 import { forgeCoordinates, repositoryOf, transcriptReposOf } from './registry';
-import { GATE_CODES, gatesFor, type GateContext, type GateLeg, type GateTicket, type GateVerdict, type Phase } from './gates';
+import { GATE_CODES, GATE_ORDER, gatesFor, type GateContext, type GateLeg, type GateTicket, type GateVerdict, type Phase } from './gates';
 import { extendsPath, graphOf, leaves, modelsOutsideWork, resolveLeg, resolveStation, runsOf, type Graph, type Step } from './graph';
 import type { OutsideWork } from './outsideWork';
 import { baseChain, PATTERN_STEPS_MAX, unboundedAt, validate, type Schema } from '../shared/schema.mjs';
@@ -34,7 +38,9 @@ import { clampLease, REPORT_HORIZON_MS } from './validate';
 import type { Blocks } from './blocks';
 import type { Conditions } from './conditions';
 import type { History } from './history';
+import type { RunnerFaults } from './runnerFaults';
 import type { IdleDetail, IdleGate } from './idleReasons';
+import type { Diagnosis, QueueHealth, Queued } from './queueHealth';
 const EXPEDITE_BOUND = 2; // §7.2 rule 2, advice
 /** §2e: a claim regressed this long is listed under Needs you. */
 export const REGRESSED_FLAG_MS = 30 * 60_000;
@@ -45,7 +51,9 @@ const LEG_TIMEOUT_ACK_MS = 15 * 60_000; // R-BTN-90, S-BTN-52
 export const UNCONFIRMED_FLAG_MS = 6 * 3_600_000; // §6.7
 export const STALLED_MS = 2 * 3_600_000; // §14 Running: alive but no activity for 2 h
 /** §9.5: grace changes the silence-reap deadline, not the runner's last heartbeat. */
-export const CLAIM_LEASE_END_SQL = 'MAX(w.last_seen_at, COALESCE(c.lease_recovered_at, w.last_seen_at)) + w.lease_timeout_ms';
+const RECOVERED_LEASE_END_SQL = 'MAX(w.last_seen_at, COALESCE(c.lease_recovered_at, w.last_seen_at)) + w.lease_timeout_ms';
+/** Recovery never extends a deadline frozen by API-key policy. */
+export const CLAIM_LEASE_END_SQL = `COALESCE(c.api_lease_cap_at, ${RECOVERED_LEASE_END_SQL})`;
 /** §7.5 R-BTN-90: what a `leg_finished` heartbeat re-arms a still-armed deadline to — now plus
  *  40 minutes, once per leg run, so finishing is never the end. */
 const LEG_FINISH_REARM_MS = 40 * 60_000;
@@ -59,14 +67,14 @@ export interface Ctx {
   random: Random;
   /** Where each ticket is, and its course's graph (R-BTN-70). */
   stations: Stations;
-  outsideWork?: Pick<OutsideWork, 'displaced' | 'capture' | 'evidence' | 'finish' | 'queue' | 'pending' | 'restore'>;
+  outsideWork?: Pick<OutsideWork, 'displaced' | 'capture' | 'evidence' | 'finish' | 'queue' | 'pending' | 'restore' | 'refreshRetry' | 'retryAfterArrival'>;
   /** The owners' bars and settings (R-BTN-66, R-BTN-67). */
   admin: Admin;
   /** §12: ask for the ticket's repository's sync or mirror to be dispatched once this
    *  request's transaction has committed. */
   dispatch: (kind: 'mirror' | 'sync', ticketId: string) => void;
   /** R-BTN-75: whether a claim holds a ticket moves its blocked state; each change says so. */
-  blocks: Pick<Blocks, 'held' | 'forRunner' | 'raise' | 'answer' | 'answerPosted' | 'hasDecision' | 'postedDecision' | 'unavailableReadings'>;
+  blocks: Pick<Blocks, 'held' | 'raise' | 'answer' | 'answerPosted' | 'hasDecision' | 'postedDecision' | 'unavailableReadings' | 'resourceUnavailable' | 'closeDecisions' | 'write'>;
   resourceReadings?: Pick<Resources, 'stateReading'>;
   /** R-BTN-81, R-BTN-85: the ticket's history and Baton's disagreements with git. */
   history: Pick<History, 'record' | 'discrepancy'>;
@@ -84,6 +92,7 @@ export interface Ctx {
   /** B-234 (R-BTN-160, R-BTN-195): the raised conditions — an open `interact` of a run closes
    *  in the transactions that end the run (the advance that finishes it, the claim's end). */
   conditions: Pick<Conditions, 'runEnded'>;
+  runnerFaults: Pick<RunnerFaults, 'until' | 'record' | 'outcome'>;
   /** B-4 (R-BTN-113): the instance's session-host allowlist, `instance_settings` first, else the
    *  deploy's BATON_SESSION_HOSTS. */
   sessionHosts: () => string[];
@@ -99,6 +108,8 @@ interface RunnerFacts {
   last_seen_at: number;
   last_activity_at: number | null;
   holdings: Set<string>;
+  /** R-BTN-107 (B-429): those its executor provides. */
+  provided: Set<string>;
   /** The courses its checkouts run (R-BTN-48): rule 9. */
   courses: { repository: string; course: string; version: number }[];
   /** R-BTN-60: what rule 8 matches. */
@@ -132,6 +143,14 @@ interface ItemFacts {
   station: { station: string; path: Step[]; next_leg: string | null; to_end: number; handoff_url: string | null } | null;
 }
 
+type QueueFact = Queued & {
+  course_id: string; station: string; at_start: number; expedite: number; hold: number; retry_after: number | null;
+  last_end_observation: number; unconfirmed: number; unfenced: number; blocked: number;
+  requires: string[] | null; bars: string[]; resource_needs: string[]; resource_blocked: number;
+  repos: string[];
+  history: [credential: string, leg: string][] | string;
+};
+
 /** A row of the candidate query (§7.2). */
 interface Candidate {
   id: string;
@@ -159,13 +178,16 @@ function ordinaryOrder(a: Candidate, b: Candidate): number {
 interface RequestCache {
   bars: Map<string, ReturnType<Admin['bars']>>;
   capacity: { capability: string; capacity: number }[] | null;
+  occupiedSeats: Map<string, number>;
+  unavailableResources: Map<string, boolean>;
   head: Map<string, number>;
   minVersion: Map<string, number>;
+  executorTypes: Map<string, Set<string>>;
   unsigned: Set<string> | null;
   intake: Map<string, 'open' | 'closed'>;
   item: Map<string, ItemFacts | null>;
   candidatePages: Map<string, { cursor: [number, number, number, number, number, string]; count: number }>;
-  override: Map<string, { expedite: number; hold: number; retry_after: number | null } | null>;
+  override: Map<string, { expedite: number; hold: number; hold_reason: string | null; retry_after: number | null } | null>;
 }
 
 /** B-237 (R-BTN-196): an idle runner's last answer — nothing eligible — kept while the state
@@ -186,6 +208,7 @@ export interface Recommendation {
   legs: string[];
   course: { id: string; data: unknown };
   reasons: string[];
+  order?: { position: number; group_position: number; weight: number; expedite: boolean; to_end: number; rank: number | null; ready_since: number | null };
   flags: string[];
   handoff_url: string | null;
   /** B-126 (R-BTN-194): who last pushed the ticket's body, when Baton has a record of it. */
@@ -250,6 +273,15 @@ const SYNC_RECORD_MAX = 2000;
 /** R-BTN-10: the most unconfirmed ends the observation lists — one post's attestations (§4.4). */
 const EVIDENCE_LIST_MAX = 100;
 
+const GATE_REFUSAL_CODES: Readonly<Partial<Record<number | string, ErrorCode>>> = {
+  8: 'barred-tag', 9: 'stale-skills', 10: 'backing-off', 11: 'capacity-full',
+};
+const gateRefusalCode = (rule: number | string): ErrorCode => GATE_REFUSAL_CODES[rule] ?? 'not-eligible';
+const SCHEDULING_REFUSALS = new Set<ErrorCode>([
+  'no-eligible-ticket', 'not-eligible', 'blocked', 'frozen', 'not-cut-over',
+  ...Object.values(GATE_REFUSAL_CODES).filter((code): code is ErrorCode => code !== undefined),
+]);
+
 export class Claims {
   constructor(private readonly c: Ctx) {}
 
@@ -264,13 +296,15 @@ export class Claims {
   /** B-237 (R-BTN-196): each idle runner's memoised "nothing eligible", in memory only — an
    *  evicted object recomputes once. */
   private readonly idle = new Map<number, IdleMemo>();
+  private readonly idleEvidence = new WeakMap<IdleDetail, Diagnosis[]>();
+  private readonly idleDiagnoses = new WeakMap<BatonError, number>();
   /** B-237's test seam: true reads as before it — every candidate gated, nothing cached, no
    *  memo, the refusal's second candidate query — so a test can compare the answers. */
   reference = false;
 
   private cached<T>(fn: () => T): T {
     if (this.cache || this.reference) return fn();
-    this.cache = { bars: new Map(), capacity: null, head: new Map(), minVersion: new Map(), unsigned: null, intake: new Map(), item: new Map(), override: new Map(), candidatePages: new Map() };
+    this.cache = { bars: new Map(), capacity: null, occupiedSeats: new Map(), unavailableResources: new Map(), head: new Map(), minVersion: new Map(), executorTypes: new Map(), unsigned: null, intake: new Map(), item: new Map(), override: new Map(), candidatePages: new Map() };
     try {
       return fn();
     } finally {
@@ -375,17 +409,32 @@ export class Claims {
   // ── what matching reads ─────────────────────────────────────────────────────────────────
 
   private runner(id: number): RunnerFacts {
-    const w = this.rows<Omit<RunnerFacts, 'holdings' | 'courses' | 'tags' | 'grants'> & { created_by: string | null }>(
+    const w = this.rows<Omit<RunnerFacts, 'holdings' | 'provided' | 'courses' | 'tags' | 'grants'> & { created_by: string | null }>(
       `SELECT w.id, w.kind, w.incarnation, w.lease_timeout_ms, w.last_seen_at, w.last_activity_at, w.credential_id, w.isolation, w.concurrency,
               (SELECT COUNT(*) FROM claims k WHERE k.runner_id = w.id AND k.status = 'active') AS held, c.created_by
        FROM runners w JOIN credentials c ON c.id = w.credential_id WHERE w.id = ?`, id)[0];
     if (!w) throw new BatonError('unauthenticated', 'no such runner');
-    const holdings = new Set(this.rows<{ capability: string }>('SELECT capability FROM runner_capabilities WHERE runner_id = ?', id).map((r) => r.capability));
+    const held = this.rows<{ capability: string; provided: number }>('SELECT capability, provided FROM runner_capabilities WHERE runner_id = ?', id);
+    const holdings = new Set(held.map((r) => r.capability));
+    const provided = new Set(held.filter((r) => r.provided).map((r) => r.capability));
     const courses = this.rows<{ repository: string; course: string; version: number }>(
       'SELECT repository_id AS repository, course_id AS course, version FROM runner_courses WHERE runner_id = ? ORDER BY repository_id, course_id', id);
     const tags = this.rows<{ tag: string }>('SELECT tag FROM runner_tags WHERE runner_id = ? ORDER BY tag', id).map((r) => r.tag);
     const { created_by, ...facts } = w;
-    return { ...facts, holdings, courses, tags, grants: this.grantsOf(w.credential_id, created_by) };
+    return { ...facts, holdings, provided, courses, tags, grants: this.grantsOf(w.credential_id, created_by) };
+  }
+
+  /** R-BTN-121 (B-429): the runner's holdings that do not count in `repository` — declared, but of
+   *  a type a course there leaves to the executor. */
+  private uncounted(w: RunnerFacts, repository: string): Set<string> {
+    if ([...w.holdings].every((c) => !c.includes(':') || w.provided.has(c))) return new Set();
+    return uncounted(w.holdings, w.provided, this.memo(this.cache?.executorTypes, repository, () => executorTypes(this.c.store, repository)));
+  }
+
+  /** Rule 4's H before the grant: what the runner declares or its executor provides there. */
+  private holdingsIn(w: RunnerFacts, repository: string): Set<string> {
+    const out = this.uncounted(w, repository);
+    return out.size ? new Set([...w.holdings].filter((c) => !out.has(c))) : w.holdings;
   }
 
   /** R-BTN-58: a granted key's grants in force by repository. A key an owner or administrator
@@ -421,6 +470,7 @@ export class Claims {
        WHERE c.credential_id = ? AND g.revoked_at IS NULL`, credential), 'repository_id');
     return Object.fromEntries(this.rows<{ repository_id: string; max_claims: number }>(
       'SELECT repository_id, max_claims FROM runner_grants WHERE credential_id = ? AND revoked_at IS NULL', credential)
+      .filter((g) => runnerKeyAllowed(this.c.store, credential, g.repository_id))
       .map((g) => [g.repository_id, { capabilities: (patterns.get(g.repository_id) ?? []).map((c) => c.capability_pattern as string), max_claims: g.max_claims }]));
   }
 
@@ -495,7 +545,7 @@ export class Claims {
 
   private override(id: string) {
     return this.memo(this.cache?.override, id, () =>
-      this.rows<{ expedite: number; hold: number; retry_after: number | null }>('SELECT expedite, hold, retry_after FROM ticket_overrides WHERE ticket_id = ?', id)[0] ?? null);
+      this.rows<{ expedite: number; hold: number; hold_reason: string | null; retry_after: number | null }>('SELECT expedite, hold, hold_reason, retry_after FROM ticket_overrides WHERE ticket_id = ?', id)[0] ?? null);
   }
 
   /** The counter's last number handed out for `repo` (R-BTN-62): recorded with a claim, an
@@ -517,6 +567,10 @@ export class Claims {
   private postedLeg(item: ItemFacts, leg: string, phase: Phase, withRunner = true): GateLeg {
     const n = this.rows<{ state: 'ready' | 'waiting' }>('SELECT state FROM ticket_next_legs WHERE ticket_id = ? AND leg = ?', item.id, leg)[0];
     const posted = this.rows<{ tag: string }>('SELECT tag FROM ticket_bars WHERE ticket_id = ? AND leg = ? ORDER BY tag', item.id, leg).map((r) => r.tag);
+    return this.gateLeg(item, leg, phase, n?.state ?? null, posted, withRunner);
+  }
+
+  private gateLeg(item: GateTicket, leg: string, phase: Phase, state: GateLeg['state'], posted: string[], withRunner = true): GateLeg {
     const g = this.stations.graph(item.repository, item.course);
     const def = g?.legs.get(leg);
     // R-BTN-106 (B-168): the course file's `no_chain_from` alone — the owners have no second
@@ -524,12 +578,12 @@ export class Claims {
     const noChainFrom = [...new Set((def?.noChainFrom ?? []).map((l) => (g ? resolveLeg(g, l) ?? l : l)))];
     // R-BTN-120: the file's own `requires.capabilities`, which rule 4 reads beside the clause.
     // R-BTN-116: whether the leg is a person's, which rule `person` refuses at a claim or an advance.
-    return { name: leg, state: n?.state ?? null, bars: [...new Set([...posted, ...(withRunner ? this.ownerBarTags(item, leg, phase) : [])])], noChainFrom, isolation: def?.isolation ?? null, requires: def?.requires ?? [], person: def?.person || !!def?.arrives };
+    return { name: leg, state, bars: [...new Set([...posted, ...(withRunner ? this.ownerBarTags(item, leg, phase) : [])])], noChainFrom, isolation: def?.isolation ?? null, requires: def?.requires ?? [], person: def?.person || !!def?.arrives };
   }
 
   /** R-BTN-106: the legs `credential` has run on the ticket, in this claim or an earlier one —
    *  `claim_legs` through each claim's runner to its credential — as current names. */
-  private ranByKey(item: ItemFacts, credential: string): string[] {
+  private ranByKey(item: GateTicket & { id: string }, credential: string): string[] {
     const g = this.stations.graph(item.repository, item.course);
     return this.rows<{ leg: string }>(
       `SELECT DISTINCT l.leg FROM claim_legs l JOIN claims k ON k.id = l.claim_id JOIN runners w ON w.id = k.runner_id
@@ -539,7 +593,7 @@ export class Claims {
   /** R-BTN-67: the tags the owner bars in force bar from `leg` of the ticket — its course's bars and
    *  those for `*`, on every leg or on the legs they name (followed through `renamed_from`); at an
    *  advance only those that apply at advances. */
-  private ownerBarTags(item: ItemFacts, leg: string, phase: Phase): string[] {
+  private ownerBarTags(item: GateTicket, leg: string, phase: Phase): string[] {
     const g = this.stations.graph(item.repository, item.course);
     return this.memo(this.cache?.bars, item.repository, () => this.c.admin.bars([item.repository], this.c.now()))
       .filter((b) => (b.course === '*' || b.course === item.course) && (phase === 'claim' || b.applies === 'claim+advance')
@@ -548,18 +602,16 @@ export class Claims {
   }
 
   /** `gatesFor`'s inputs for one ticket (§7.2), from Baton's own tables (R-BTN-33). */
-  private gate(w: RunnerFacts | null, item: ItemFacts, leg: string, phase: Phase, opts: { except?: number; holderBars?: string[]; removed?: (verdict: GateVerdict, facts: GateContext) => void; missingCapabilities?: (names: string[]) => void } = {}): GateVerdict {
+  private gate(w: RunnerFacts | null, item: ItemFacts, leg: string, phase: Phase, opts: { except?: number; holderBars?: string[]; retryAfter?: number | null; removed?: (verdict: GateVerdict, facts: GateContext) => void; missingCapabilities?: (names: string[]) => void } = {}): GateVerdict {
     const ticket: GateTicket = { repository: item.repository, course: item.course, requires: item.requires, operator_only: item.operator_only };
     const core = this;
+    const override = this.override(item.id);
     const facts: GateContext = {
       now: this.c.now(),
       claims: this.rows(`SELECT status, confirmed_at, fence_pending FROM claims WHERE ticket_id = ? AND id IS NOT ? AND (status = 'active' OR (status = 'completed' AND confirmed_at IS NULL) OR (status = 'reaped' AND fence_pending = 1))`, item.id, opts.except ?? null),
-      override: this.override(item.id),
+      override: opts.retryAfter === undefined ? override : { hold: override?.hold ?? 0, retry_after: opts.retryAfter },
       // Rule 9 (R-BTN-65): a ticket whose course is not registered fits no runner.
-      minRunnerVersion: this.memo(this.cache?.minVersion, `${item.repository}\u0000${item.course}`, () =>
-        this.rows<{ v: number }>('SELECT min_runner_version AS v FROM courses WHERE repository_id = ? AND id = ?', item.repository, item.course)[0]?.v ?? Number.POSITIVE_INFINITY),
-      headObservation: this.memo(this.cache?.head, item.repository, () =>
-        this.rows<{ n: number }>('SELECT observation AS n FROM board_head WHERE repository_id = ?', item.repository)[0]?.n ?? 0),
+      ...this.courseGateFacts(item),
       get lastEndObservation() { return core.rows<{ n: number | null }>('SELECT MAX(end_observation) AS n FROM claims WHERE ticket_id = ?', item.id)[0]?.n ?? -1; },
       holderBars: opts.holderBars,
       get ranByKey() { return w ? core.ranByKey(item, w.credential_id) : []; },
@@ -567,7 +619,7 @@ export class Claims {
       // ticket its hold keeps (rule 3), `baton:stalled` on a queued leg posted waiting (rule 1) — so
       // they are left to those rules, whose refusals name the cause; they stay blocks for asking.
       blocks: this.rows<{ kind: string; leg: string }>(
-        `SELECT b.kind, b.leg FROM ticket_blocks b WHERE b.ticket_id = ? AND b.kind IN ('ticket', 'decision')
+        `SELECT b.kind, b.leg FROM ticket_blocks b WHERE b.ticket_id = ? AND b.kind IN ('ticket', 'decision', 'need')
            AND NOT (b.kind = 'decision' AND EXISTS (SELECT 1 FROM ticket_decisions d WHERE d.ticket_id = b.ticket_id AND d.decision_id = b.ref AND d.source = 'baton'))
            AND (? = 'claim' OR b.kind <> 'ticket' OR instr(b.ref, '@') > 0)`, item.id, phase),
       // R-BTN-178: rule 11's fact — the seats claims other than the asking one hold (a claim's
@@ -575,15 +627,24 @@ export class Claims {
       get seats() { return core.seatFacts(item, leg, opts.except ?? null); },
       missingCapabilities: opts.missingCapabilities,
     };
-    const verdict = gatesFor(w && { holdings: w.holdings, tags: w.tags, courses: w.courses, grants: w.grants, isolation: w.isolation }, ticket, this.postedLeg(item, leg, phase, !!w), phase, facts);
+    const verdict = gatesFor(w && { holdings: this.holdingsIn(w, item.repository), tags: w.tags, courses: w.courses, grants: w.grants, isolation: w.isolation }, ticket, this.postedLeg(item, leg, phase, !!w), phase, facts);
     opts.removed?.(verdict, facts);
     return verdict;
+  }
+
+  private courseGateFacts(item: GateTicket) {
+    return {
+      minRunnerVersion: this.memo(this.cache?.minVersion, `${item.repository}\u0000${item.course}`, () =>
+        this.rows<{ v: number }>('SELECT min_runner_version AS v FROM courses WHERE repository_id = ? AND id = ?', item.repository, item.course)[0]?.v ?? Number.POSITIVE_INFINITY),
+      headObservation: this.memo(this.cache?.head, item.repository, () =>
+        this.rows<{ n: number }>('SELECT observation AS n FROM board_head WHERE repository_id = ?', item.repository)[0]?.n ?? 0),
+    };
   }
 
   /** R-BTN-178: the capabilities rule 4 matched for this leg — the ticket's requires clause and
    *  the leg's own (§6.6), expanded as `graphOf` expanded the file. Seats are written from this
    *  set as it stands when the leg starts; a later snapshot never changes a held seat. */
-  private rule4Set(item: ItemFacts, leg: string): Set<string> {
+  private rule4Set(item: GateTicket, leg: string): Set<string> {
     const def = this.stations.graph(item.repository, item.course)?.legs.get(leg);
     return new Set([...capabilitiesOf(item.requires), ...(def?.requires ?? [])]);
   }
@@ -592,7 +653,7 @@ export class Claims {
    *  leg, with the seats claims other than `except` hold on it — active claims and fence-pending
    *  reaped ones (R-BTN-19), counted across every repository of the tenant (R-BTN-137). Empty,
    *  and one query, when no capability has a capacity. */
-  private seatFacts(item: ItemFacts, leg: string, except: number | null): Record<string, { capacity: number; held: number }> {
+  private seatFacts(item: GateTicket, leg: string, except: number | null): Record<string, { capacity: number; held: number }> {
     const out: Record<string, { capacity: number; held: number }> = {};
     const read = () => this.rows<{ capability: string; capacity: number }>('SELECT capability, capacity FROM capability_capacity');
     const caps = this.cache ? (this.cache.capacity ??= read()) : read();
@@ -600,10 +661,12 @@ export class Claims {
     const needs = this.rule4Set(item, leg);
     for (const c of caps) {
       if (!needs.has(c.capability)) continue;
-      const held = this.rows<{ n: number }>(
+      // All claim candidates see the same occupancy before the holder is inserted.
+      // An advance excludes its own claim, so it cannot reuse that count.
+      const held = this.memo(except === null ? this.cache?.occupiedSeats : undefined, c.capability, () => this.rows<{ n: number }>(
         `SELECT count(*) AS n FROM claim_seats s JOIN claims k ON k.id = s.claim_id
           WHERE s.capability = ? AND k.id IS NOT ?
-            AND (k.status = 'active' OR (k.status = 'reaped' AND k.fence_pending = 1))`, c.capability, except)[0].n;
+            AND (k.status = 'active' OR (k.status = 'reaped' AND k.fence_pending = 1))`, c.capability, except)[0].n);
       out[c.capability] = { capacity: c.capacity, held };
     }
     return out;
@@ -671,7 +734,7 @@ export class Claims {
     return out;
   }
 
-  private referenceCandidates(w: RunnerFacts, page = 0, rule9 = true, only?: readonly string[]): Candidate[] {
+  private referenceCandidates(w: RunnerFacts, page = 0, rule9 = true, only?: readonly string[], repository?: string): Candidate[] {
     const rows = this.named<Candidate>(
       `SELECT id, repository_id, course_id, weight, expedite, to_end, rank, ready_since, n FROM (
          SELECT w.id, w.repository_id, w.course_id, p.weight, s.to_end, w.rank, a.ready_since,
@@ -685,6 +748,7 @@ export class Claims {
          JOIN ticket_next_legs a ON a.ticket_id = w.id AND a.leg = s.next_leg AND a.state = 'ready'          -- rule 1
          LEFT JOIN ticket_overrides xo ON xo.ticket_id = w.id                                                 -- the owner's expedite beside the ticket's
          WHERE p.cutover_at IS NOT NULL AND p.retired_at IS NULL
+           AND (:repository IS NULL OR w.repository_id = :repository)
            AND NOT EXISTS (SELECT 1 FROM ticket_bars b JOIN runner_tags t ON t.tag = b.tag
                            WHERE b.ticket_id = w.id AND b.leg = a.leg AND t.runner_id = :runner)                -- rule 8's posted bars
            AND json_extract(:heads, '$."' || w.repository_id || '"')                                         -- (each head's observation, read once: B-237)
@@ -696,7 +760,7 @@ export class Claims {
            AND NOT EXISTS (SELECT 1 FROM ticket_overrides o WHERE o.ticket_id = w.id
                            AND (o.hold = 1 OR o.retry_after > :now))                                          -- rules 3, 10
            AND NOT EXISTS (SELECT 1 FROM ticket_blocks k WHERE k.ticket_id = w.id
-                           AND k.kind IN ('ticket', 'decision') AND k.leg IN ('', a.leg))                    -- rule 1's blocks
+                           AND k.kind IN ('ticket', 'decision', 'need') AND k.leg IN ('', a.leg))                    -- rule 1's blocks
            AND (EXISTS (SELECT 1 FROM runner_grants g WHERE g.credential_id = :credential
                         AND g.repository_id = w.repository_id AND g.revoked_at IS NULL)                       -- rule 7
                 OR NOT EXISTS (SELECT 1 FROM runner_grants g2 WHERE g2.credential_id = :credential))          -- an interim credential reaches every repository (B-104, A1)
@@ -704,6 +768,7 @@ export class Claims {
                            AND r.name NOT IN (SELECT h.capability FROM (
                                 SELECT c.capability FROM runner_capabilities c                                 -- rule 4 (R-BTN-174): the runner's declared holdings,
                                  WHERE c.runner_id = :runner                                                    -- matched by name — its grant there admits them
+                                   AND c.capability NOT IN (SELECT u.value FROM json_each(COALESCE(json_extract(:uncounted, '$."' || w.repository_id || '"'), '[]')) u) -- (R-BTN-121's executor types, B-429)
                                    AND (c.capability LIKE 'runner:%'                                        -- 'runner:' capabilities beside them (R-BTN-133)
                                         OR c.capability IN (SELECT j.value FROM runner_grants g, json_each(g.capabilities) j
                                                             WHERE g.credential_id = :credential AND g.repository_id = w.repository_id
@@ -723,6 +788,7 @@ export class Claims {
                                          WHERE q.value NOT IN (SELECT h.capability FROM (                        -- as amended): declared by that name, granted by that name.
                                               SELECT c.capability FROM runner_capabilities c
                                                WHERE c.runner_id = :runner
+                                                 AND c.capability NOT IN (SELECT u.value FROM json_each(COALESCE(json_extract(:uncounted, '$."' || w.repository_id || '"'), '[]')) u)
                                                  AND (c.capability LIKE 'runner:%'
                                                       OR c.capability IN (SELECT j.value FROM runner_grants g, json_each(g.capabilities) j
                                                                           WHERE g.credential_id = :credential AND g.repository_id = w.repository_id
@@ -737,9 +803,10 @@ export class Claims {
          )
        WHERE n > :page * 50 AND n <= (:page + 1) * 50
        ORDER BY repository_id, course_id, n`,
-      { runner: w.id, now: this.c.now(), page,
+      { runner: w.id, now: this.c.now(), page, repository: repository ?? null,
         heads: JSON.stringify(Object.fromEntries(this.rows<{ r: string; n: number }>('SELECT repository_id AS r, observation AS n FROM board_head').map((h) => [h.r, h.n]))),
         person: JSON.stringify(this.unofferedLegs(only)),
+        uncounted: JSON.stringify(Object.fromEntries(this.rows<{ id: string }>('SELECT id FROM repositories').map((r) => [r.id, [...this.uncounted(w, r.id)]]))),
         // A leg's `requires` is compared as `graphOf` expanded it: the registry writes that view to
         // `leg_capabilities_json` from `legNeedsOf` when it accepts a file (§12.5), so the query reads
         // capabilities only. Rule 4 matches them by name against the declared holdings the grant
@@ -761,14 +828,16 @@ export class Claims {
    * The projection contains runner-independent facts; all runner gates remain authoritative.
    * JSON parameters below are small request-local sets, expanded once, never stored documents
    * expanded for every candidate. Page cursors live only for this synchronous decision. */
-  candidates(w: RunnerFacts, page = 0, rule9 = true, wanted: string[] | null = null, skipExpedited?: ReadonlySet<string>, batch = 50, only?: readonly string[]): Candidate[] {
-    if (this.reference) return this.referenceCandidates(w, page, rule9, only);
+  candidates(w: RunnerFacts, page = 0, rule9 = true, wanted: string[] | null = null, skipExpedited?: ReadonlySet<string>, batch = 50, only?: readonly string[], repository?: string): Candidate[] {
+    if (this.reference) return this.referenceCandidates(w, page, rule9, only, repository);
     const groups = this.rows<{ repository_id: string; course_id: string; weight: number; min_runner_version: number; observation: number }>(
       `SELECT k.repository_id, k.id AS course_id, p.weight, k.min_runner_version, h.observation
        FROM courses k JOIN repositories p ON p.id = k.repository_id JOIN board_head h ON h.repository_id = p.id
-       WHERE p.cutover_at IS NOT NULL AND p.retired_at IS NULL ORDER BY k.repository_id, k.id`);
+       WHERE p.cutover_at IS NOT NULL AND p.retired_at IS NULL${repository ? " AND k.repository_id = ?" : ""}
+       ORDER BY k.repository_id, k.id`, ...(repository ? [repository] : []));
     const out: Candidate[] = [];
-    const effectiveCaps = `SELECT capability FROM runner_effective_caps WHERE runner_id = ? AND repository_id IN ('', ?)`;
+    const effectiveCaps = `SELECT capability FROM runner_effective_caps WHERE runner_id = ? AND repository_id IN ('', ?)
+      AND capability NOT IN (SELECT value FROM json_each(?))`;
     for (const g of groups) {
       const key = `${g.repository_id}\u0000${g.course_id}`;
       if (wanted && !wanted.includes(key)) continue;
@@ -776,20 +845,21 @@ export class Claims {
       if (w.grants && !grant) continue;
       const r9 = w.courses.some((k) => k.repository === g.repository_id && k.course === g.course_id && k.version >= g.min_runner_version) ? 1 : 0;
       if (rule9 && !r9) continue;
+      const skipped = JSON.stringify([...this.uncounted(w, g.repository_id)]);
       // The first read still supplies the full stale-skills probe for an old course.
       const size = r9 ? batch : 50;
       const legs = this.rows<{ leg: string }>(`SELECT l.leg FROM course_legs l
         WHERE l.repository_id = ? AND l.course_id = ? AND l.person = 0
         AND NOT EXISTS (SELECT 1 FROM course_leg_capabilities c
           WHERE c.repository_id = l.repository_id AND c.course_id = l.course_id AND c.leg = l.leg
-          AND c.capability NOT IN (${effectiveCaps}))`, g.repository_id, g.course_id, w.id, g.repository_id).map((l) => l.leg);
+          AND c.capability NOT IN (${effectiveCaps}))`, g.repository_id, g.course_id, w.id, g.repository_id, skipped).map((l) => l.leg);
       const allowed = only ? legs.filter((leg) => only.includes(leg)) : legs;
       if (!allowed.length) continue;
       const prior = page > 0 ? this.cache?.candidatePages.get(key) : undefined;
       if (prior && prior.count < page * size) continue;
       // One read of the repo's effective set. A scalar lookup in that object avoids
       // building or probing a SQLite temp index for every requirement in the queue.
-      const { caps } = this.rows<{ caps: string }>(`SELECT json_group_object(capability, 1) AS caps FROM (${effectiveCaps})`, w.id, g.repository_id)[0];
+      const { caps } = this.rows<{ caps: string }>(`SELECT json_group_object(capability, 1) AS caps FROM (${effectiveCaps})`, w.id, g.repository_id, skipped)[0];
       const after = prior ? `AND (-q.expedite, q.to_end, q.rank IS NULL, COALESCE(q.rank, 0), COALESCE(q.ready_since, -1), q.ticket_id) > (?, ?, ?, ?, ?, ?)` : '';
       const found = this.rows<Omit<Candidate, 'n' | 'r9' | 'weight'>>(
         `SELECT q.ticket_id AS id, q.repository_id, q.course_id, q.expedite, q.to_end, q.rank, q.ready_since
@@ -829,7 +899,7 @@ export class Claims {
    * `limit`; the answer is the one gating every candidate gives. `page0` is the first reading,
    * every group's, rule 9's included, for a refusal's `stale-skills` check.
    */
-  private recommend(w: RunnerFacts, limit: number, out?: { page0?: Candidate[]; needsFullPrefix?: boolean }, all = false, only?: readonly string[]): Recommendation[] {
+  private recommend(w: RunnerFacts, limit: number, out?: { page0?: Candidate[]; needsFullPrefix?: boolean }, all = false, only?: readonly string[], repository?: string): Recommendation[] {
     const groups = new Map<string, { rows: (Candidate & { item: ItemFacts })[]; done: boolean; passed: [number, number]; cut: boolean }>();
     // B-127 (fail closed, unpenalised): no ticket of a repository whose required control has no
     // signed version is recommended — see unsignedControlBlocked.
@@ -847,7 +917,7 @@ export class Claims {
       if (wanted && !wanted.length) break;
       let read: Candidate[];
       if (page === 0 && lazy) {
-        const all = this.candidates(w, 0, false, null, undefined, batch, only);
+        const all = this.candidates(w, 0, false, null, undefined, batch, only, repository);
         if (out) out.page0 = all;
         read = all.filter((r) => r.r9);
         if (full && limit === 1 && out) {
@@ -865,7 +935,7 @@ export class Claims {
         // With the lane full, expedited rows are the first sorted run. Once it cannot
         // contribute more to the merged prefix, page only the unexpedited run.
         const skipExpedited = all && full && lazy ? new Set(wanted?.filter((k) => groups.get(k)!.passed[1] >= limit)) : undefined;
-        read = this.candidates(w, page, false, wanted, skipExpedited, batch, only);
+        read = this.candidates(w, page, false, wanted, skipExpedited, batch, only, repository);
       }
       // Keep page membership and the existing stopping point, but gate a small prefix in
       // the order we'll actually return it. At most `limit` passes from any one page can
@@ -895,9 +965,12 @@ export class Claims {
         // R-BTN-76: a leg blocked on a resource — for the fleet, or for this runner by its own
         // instances — is left out after the gate query: advice, never a refusal.
         // R-BTN-79: so is a new ticket of a course whose intake is closed, so its queues drain.
-        if (c.r9 && item?.station?.next_leg && this.gate(w, item, item.station.next_leg, 'claim').ok && !this.resourceAdvice(w.id, item.id, item.station.next_leg).length
-          && (out || this.canOffer(item.id, w))
-          && !this.intakeClosed(item)) {
+        if (c.r9 && item?.station?.next_leg) {
+          const leg = item.station.next_leg;
+          const v = this.gate(w, item, leg, 'claim');
+          const code = !v.ok ? v.code : this.resourceAdvice(item.id, leg).length ? 'resource'
+            : !out && !this.canOffer(item.id, w) ? 'floor-broken' : this.intakeClosed(item) ? 'intake' : null;
+          if (code !== null) continue;
           g.rows.push({ ...c, item });
           g.passed[run]++;
           if (sortedPage) pagePassed.set(key, (pagePassed.get(key) ?? 0) + 1);
@@ -915,11 +988,13 @@ export class Claims {
     });
     merged.sort((a, b) => Number(b.lane) - Number(a.lane) || b.weight - a.weight || a.place - b.place
       || a.to_end - b.to_end || (a.ready_since ?? 0) - (b.ready_since ?? 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-    return merged.slice(0, limit).map((r) => ({
+    return merged.slice(0, limit).map((r, i) => ({
       ticket_id: r.id,
       station: r.item.station!.station,
       legs: [r.item.station!.next_leg!],
       course: { id: r.item.course, data: opaque(r.item.courseFields) },
+      ...(all ? { order: { position: i + 1, group_position: r.place + 1, weight: r.weight, expedite: r.lane,
+        to_end: r.to_end, rank: r.rank, ready_since: r.ready_since } } : {}),
       reasons: [...(r.lane ? ['expedite lane'] : []), `${r.to_end} leg${r.to_end === 1 ? '' : 's'} to an end`, `rank ${r.item.rank ?? '—'} in ${r.repository_id}`],
       flags: r.waits ? ['expedite-bound'] : [],
       handoff_url: r.item.station!.handoff_url,
@@ -964,7 +1039,11 @@ export class Claims {
    *  course whose intake is closed, and not expedited (R-BTN-12: the owner's say still counts). */
   private intakeClosed(item: ItemFacts): boolean {
     if (item.expedite || !item.station || item.station.path.length) return false;
-    if (this.c.stations.graph(item.repository, item.course)?.start !== item.station.station) return false;
+    return this.isIntakeClosed(item, item.station.station);
+  }
+
+  private isIntakeClosed(item: GateTicket, station: string): boolean {
+    if (this.c.stations.graph(item.repository, item.course)?.start !== station) return false;
     return this.memo(this.cache?.intake, `${item.repository}\u0000${item.course}`, () => this.c.intake(item.repository, item.course)) === 'closed';
   }
 
@@ -973,7 +1052,7 @@ export class Claims {
    *  — `chain` and `isolation` by name (R-BTN-106, R-BTN-107). A rule-11 refusal names the
    *  capability and the holders the caller's key may see (R-BTN-178, R-BTN-99). */
   private refusal(ticketId: string, v: Exclude<GateVerdict, { ok: true }>, phase: Phase, w?: RunnerFacts, except: number | null = null): BatonError {
-    const code = v.code === 'blocked' ? 'blocked' : v.rule === 8 ? 'barred-tag' : v.rule === 9 ? 'stale-skills' : v.rule === 10 ? 'backing-off' : v.rule === 11 ? 'capacity-full' : 'not-eligible';
+    const code = v.code === 'blocked' ? 'blocked' : gateRefusalCode(v.rule);
     if (v.rule === 11 && v.capability) {
       const holders = this.seatHolders(v.capability, except, w);
       return new BatonError(code, `${ticketId}: ${v.capability}'s seats are full at ${phase === 'claim' ? 'a claim' : 'an advance'}${holders.length ? ` (held by ${holders.join(', ')})` : ''}`,
@@ -1014,7 +1093,7 @@ export class Claims {
     const v = this.gate(w, item, leg, 'claim');
     if (!v.ok) throw this.refusal(wanted, v, 'claim', w);
     // R-BTN-45: advice never refuses; a claim against it is accepted and recorded.
-    const resources = this.resourceAdvice(w.id, item.id, item.station.next_leg);
+    const resources = this.resourceAdvice(item.id, item.station.next_leg);
     const overridden = [
       ...(item.expedite && this.expediteActive() >= EXPEDITE_BOUND ? [{ advice: 'expedite-bound', bound: EXPEDITE_BOUND }] : []),
       ...(resources.length ? [{ advice: 'resource', leg: item.station.next_leg, resources }] : []),
@@ -1026,6 +1105,118 @@ export class Claims {
   private canOffer(ticket: string, runner?: RunnerFacts): boolean {
     try { this.refuseStopped(ticket, runner); return true; }
     catch (error) { if (!(error instanceof BatonError)) throw error; return false; }
+  }
+
+  private offerExclusion(w: RunnerFacts, item: ItemFacts, leg: string): string | null {
+    if (this.unsignedControlBlocked().has(item.repository)) return 'unsigned-control';
+    if (w.held >= this.claimBound(w, item.repository)) return 'max-claims';
+    const v = this.gate(w, item, leg, 'claim');
+    if (!v.ok) return v.code;
+    if (this.resourceAdvice(item.id, leg).length) return 'resource';
+    if (this.intakeClosed(item)) return 'intake';
+    if (!this.canOffer(item.id, w)) return 'floor-broken';
+    return null;
+  }
+
+  /** The floor gate for projected queue facts. Only floored repositories can stop a ticket;
+   * resolve its posted paths against those repositories, with SQLite NOCASE's ASCII folding. */
+  private queueFloorCheck(w: RunnerFacts): (q: QueueFact) => boolean {
+    const floored = this.rows<{ id: string; path: string; retired_at: number | null }>(`SELECT r.id, lower(r.github) AS path, r.retired_at
+      FROM repositories r WHERE r.id IN (SELECT repository_id FROM policy_floors)`);
+    if (!floored.length) return () => false;
+    const homes = new Set(floored.map((r) => r.id));
+    const paths = new Map(floored.filter((r) => r.retired_at === null).map((r) => [r.path, r.id]));
+    const broken = new Map<string, boolean>();
+    const checker = new Map<string, boolean>();
+    const policies = this.c.policies;
+    const isBroken = (repo: string) => this.memo(broken, repo, () => policies.brokenUnderFloors(repo).length > 0);
+    return (q) => {
+      const home = q.repository_id;
+      const reached = q.repos.map((p) => paths.get(p.replace(/[A-Z]/g, (c) => c.toLowerCase())));
+      if (!homes.has(home) && !reached.some((r) => r !== undefined)) return false;
+      if (this.memo(checker, home, () => policies.isProtectionChecker(w.credential_id, home))) return false;
+      return (homes.has(home) && isBroken(home)) || reached.some((r) => r !== undefined && isBroken(r));
+    };
+  }
+
+  /** Sample the entire in-scope queue before inserting the holder. The matcher may stop at
+   * its first passing prefix; the narrow projection avoids reloading every ticket and its
+   * children just to learn which gate it reached. The alarm only aggregates these verdicts. */
+  private successfulClaimEvidence(w: RunnerFacts, taken: string, now: number, only?: readonly string[]): Diagnosis[] {
+    return this.cached(() => {
+      const unsigned = this.unsignedControlBlocked();
+      const floorBroken = this.queueFloorCheck(w);
+      const pages = this.rows<{ payload: string }>(`SELECT q.payload FROM repositories p
+        CROSS JOIN queue_observation_pages q ON q.repository_id = p.id
+        WHERE p.cutover_at IS NOT NULL AND p.retired_at IS NULL
+          AND (? IS NULL OR p.id IN (SELECT value FROM json_each(?)))`,
+        w.grants ? 1 : null, w.grants ? JSON.stringify(Object.keys(w.grants)) : '[]');
+      const diagnoses: Diagnosis[] = [];
+      for (const page of pages) for (const q of Object.values(JSON.parse(page.payload) as Record<string, QueueFact>)) {
+        const { repository_id, ticket_id, leg, queued_since } = q;
+        if (ticket_id === taken || (only && !only.includes(leg))) continue;
+        const code = (() => {
+          if (unsigned.has(repository_id)) return 'unsigned-control';
+          if (w.held >= this.claimBound(w, repository_id)) return 'max-claims';
+          const item = { id: ticket_id, repository: repository_id, course: q.course_id,
+            requires: q.requires, operator_only: false };
+          const posted = this.gateLeg(item, leg, 'claim', 'ready', q.bars);
+          const core = this;
+          const verdict = gatesFor(w, item, posted, 'claim', {
+            now, ...this.courseGateFacts(item), lastEndObservation: q.last_end_observation,
+            claims: q.unconfirmed ? [{ status: 'completed', confirmed_at: null, fence_pending: 0 }]
+              : q.unfenced ? [{ status: 'reaped', confirmed_at: null, fence_pending: 1 }] : [],
+            override: q,
+            blocks: q.blocked ? [{ kind: 'ticket', leg }] : [],
+            get ranByKey() {
+              if (!posted.noChainFrom?.length) return [];
+              const g = core.stations.graph(item.repository, item.course);
+              // SQLite versions differ in whether the projection's scalar subquery preserves
+              // the JSON subtype. Already persisted pages can contain either representation.
+              const history = typeof q.history === 'string' ? JSON.parse(q.history) as [string, string][] : q.history;
+              return history.filter(([key]) => key === w.credential_id)
+                .map(([, name]) => (g ? resolveLeg(g, name) ?? name : name));
+            },
+            get seats() { return core.seatFacts(item, leg, null); },
+          });
+          if (!verdict.ok) return verdict.code;
+          if (q.resource_needs.length && (q.resource_blocked || q.resource_needs.some((resource) =>
+            this.resourceUnavailable(repository_id, resource)))) return 'resource';
+          if (!q.expedite && q.at_start && this.isIntakeClosed(item, q.station)) return 'intake';
+          if (floorBroken(q)) return 'floor-broken';
+          return null;
+        })();
+        diagnoses.push({ repository_id, ticket_id, leg, queued_since, code });
+      }
+      return diagnoses;
+    });
+  }
+
+  /** Diagnose candidates the recommendation query may not have visited (including cache hits). */
+  private queueExclusions(runnerId: number, tickets: ReturnType<QueueHealth['queuedFor']>, refusal: string | null, untargeted: boolean, only?: readonly string[]) {
+    return this.cached(() => {
+      const w = this.runner(runnerId);
+      return tickets.filter((q) => !only || only.includes(q.leg)).map((q) => {
+        const item = untargeted ? this.item(q.ticket_id) : null;
+        return { ...q, code: item ? (refusal === 'frozen' ? refusal : this.offerExclusion(w, item, q.leg)) : refusal };
+      });
+    });
+  }
+
+  observeQueue(health: QueueHealth, runner: number, body: unknown, error: BatonError) {
+    if (!SCHEDULING_REFUSALS.has(error.code)) return;
+    const b = checkClaim(body);
+    const untargeted = !b.ticket_id && !b.prefer;
+    const now = this.c.now();
+    const code = String(error.extra.rule_code ?? (error.code === 'stale-skills' ? error.code : error.extra.rule) ?? error.code);
+    const repeat = this.idleDiagnoses.get(error);
+    if (repeat != null && health.repeat(repeat)) return;
+    const evidence = untargeted && !b.legs ? this.idleEvidence.get(error.extra.detail as IdleDetail) : undefined;
+    const diagnoses = evidence ?? this.queueExclusions(runner, health.queuedFor(runner, now), code, untargeted, b.legs);
+    if (diagnoses.length) {
+      const id = health.remember(runner, now, diagnoses, code, untargeted);
+      if (evidence && diagnoses.every((d) => d.code !== null)) this.idleDiagnoses.set(error, id);
+    }
   }
 
   /** A named or preferred ticket goes through the same gate as the default offer. */
@@ -1049,14 +1240,14 @@ export class Claims {
     }
     if (wanted) return this.decideNamed(w, wanted);
     const read: { page0?: Candidate[]; needsFullPrefix?: boolean } = {};
+    const canOffer = (r: Recommendation) => this.canOffer(r.ticket_id, w);
     // Don't gate 50 tickets to claim the first where the prefix is conclusive.
     const prefix = this.reference ? null : this.recommend(w, 1, read, false, only);
-    const recs = prefix && !read.needsFullPrefix && (!prefix.length || this.canOffer(prefix[0].ticket_id, w))
+    const recs = prefix && !read.needsFullPrefix && (!prefix.length || canOffer(prefix[0]))
       ? prefix : this.recommend(w, 50, read, false, only);
     // §12.8 (B-145): a recommended ticket is offered only where the floor rule lets it be — the
     // first one that is not on a stopped repository.
-    const first = recs.find((r) => this.canOffer(r.ticket_id, w))
-      ?? recs[0];
+    const first = recs.find(canOffer) ?? recs[0];
     if (first) {
       this.refuseStopped(first.ticket_id, w);
       return { item: this.item(first.ticket_id)!, advice: { recommendation: first } };
@@ -1087,16 +1278,22 @@ export class Claims {
    *  Start with the key's visible repositories, never with other workers' grants or holdings. */
   private idleDetail(w: RunnerFacts): IdleDetail {
     const groups = new Map<string, Map<string, IdleGate>>();
-    for (const { id } of this.rows<{ id: string }>(`SELECT t.id FROM tickets t
-      JOIN repositories p ON p.id = t.repository_id AND p.retired_at IS NULL AND p.cutover_at IS NOT NULL
+    const evidence: Diagnosis[] = [];
+    for (const q of this.rows<Queued & { active: number }>(`SELECT t.id AS ticket_id, t.repository_id, n.leg,
+      COALESCE((SELECT MAX(c.ended_at) FROM claims c WHERE c.ticket_id = t.id AND c.ended_at > n.ready_since), n.ready_since) AS queued_since,
+      EXISTS (SELECT 1 FROM claims c WHERE c.ticket_id = t.id AND c.status = 'active') AS active
+      FROM tickets t JOIN repositories p ON p.id = t.repository_id AND p.retired_at IS NULL AND p.cutover_at IS NOT NULL
       JOIN ticket_stations s ON s.ticket_id = t.id
       JOIN ticket_next_legs n ON n.ticket_id = t.id AND n.leg = s.next_leg AND n.state = 'ready'
       WHERE (? IS NULL OR t.repository_id IN (SELECT value FROM json_each(?))) ORDER BY t.id`,
     w.grants ? 1 : null, JSON.stringify(Object.keys(w.grants ?? {})))) {
-      const item = this.item(id);
-      const leg = item?.station?.next_leg;
-      if (!item || !leg) continue;
-      const why = this.idleGate(w, item, leg);
+      const item = this.item(q.ticket_id);
+      if (!item) continue;
+      const why = this.idleGate(w, item, q.leg);
+      if (!q.active && q.queued_since != null) {
+        const code = why?.gate === 'attempts-exhausted' ? 'held' : why?.gate === 'unconfirmed-end' ? 'claimed' : why?.gate ?? null;
+        evidence.push({ repository_id: q.repository_id, ticket_id: q.ticket_id, leg: q.leg, queued_since: q.queued_since, code });
+      }
       if (!why) continue;
       const gates = groups.get(item.repository) ?? new Map<string, IdleGate>();
       groups.set(item.repository, gates);
@@ -1110,10 +1307,12 @@ export class Claims {
         entry.readings = [...new Map(readings.map((r) => [JSON.stringify(r), r])).values()].slice(0, 5);
       }
     }
-    return { repositories: [...groups].map(([repository, gates]) => ({ repository, gates: [...gates.values()].sort((a, b) => a.gate.localeCompare(b.gate)) })) };
+    const detail = { repositories: [...groups].map(([repository, gates]) => ({ repository, gates: [...gates.values()].sort((a, b) => a.gate.localeCompare(b.gate)) })) };
+    this.idleEvidence.set(detail, evidence);
+    return detail;
   }
 
-  private idleGate(w: RunnerFacts, item: ItemFacts, leg: string): Omit<IdleGate, 'count' | 'tickets'> | null {
+  private idleGate(w: RunnerFacts, item: ItemFacts, leg: string, gatesOnly = false): Omit<IdleGate, 'count' | 'tickets'> | null {
     const repo = item.repository;
     if (this.unsignedControlBlocked().has(repo)) return { gate: 'unsigned-control' };
     if (w.held >= this.claimBound(w, repo)) return { gate: 'max-claims' };
@@ -1132,19 +1331,67 @@ export class Claims {
       }
       return { gate: verdict.code, ...(missing ? { capabilities: missing } : {}) };
     }
-    const resources = this.resourceAdvice(w.id, item.id, leg);
+    if (gatesOnly) return null;
+    const resources = this.resourceAdvice(item.id, leg);
     if (resources.length) return { gate: 'resource', readings: this.c.blocks?.unavailableReadings(repo, resources, (instance) => this.c.resourceReadings?.stateReading(instance)) ?? [] };
     if (this.intakeClosed(item)) return { gate: 'intake' };
+    if (!this.canOffer(item.id, w)) return { gate: 'floor-broken' };
     return null;
   }
 
-  /** R-BTN-76: the resources that make `leg` of the ticket advice against, for this runner: the
-   *  fleet's stored `resource` rows on it, and those its own usable instances are all down for. */
-  private resourceAdvice(runnerId: number, ticketId: string, leg: string): string[] {
-    if (!this.rows('SELECT 1 FROM leg_needs WHERE ticket_id = ? AND leg = ? LIMIT 1', ticketId, leg).length) return [];
+  private soakMemo: { version: number; runners: string; until: number; samples: CapacitySample[] } | null = null;
+
+  /** Soak's alarm sample uses the real claim gates, not the recommendation's advice filters. */
+  soakCapacity(now: number, live: LiveClaimRunner[], version: number): CapacitySample[] {
+    if (!live.length) return [];
+    const runners = live.map((r) => r.id).join(',');
+    const memo = this.soakMemo;
+    if (version && memo?.version === version && memo.runners === runners && now < memo.until) {
+      const leases = new Map(live.map((r) => [r.id, r.lease_end]));
+      return memo.samples.map((s) => ({ ...s, until: leases.get(s.runner_id)! }));
+    }
+    const ready = this.rows<{ id: string; repository_id: string }>(`SELECT t.id, t.repository_id FROM ticket_next_legs n
+      CROSS JOIN ticket_stations s ON s.ticket_id = n.ticket_id AND s.next_leg = n.leg
+      CROSS JOIN tickets t ON t.id = n.ticket_id WHERE n.state = 'ready'
+      ORDER BY t.repository_id, t.id`);
+    const byRepo = groupBy(ready, 'repository_id');
+    const arenas = this.rows<{ id: string }>('SELECT id FROM repositories WHERE retired_at IS NULL AND cutover_at IS NOT NULL ORDER BY id');
+    const frozen = this.frozenAt() != null;
+    const samples = this.cached(() => live.flatMap(({ id, fingerprint, lease_end }) => {
+      const w = this.runner(id);
+      return arenas.filter((repo) => w.grants?.[repo.id] && w.courses.some((c) => c.repository === repo.id)).map(({ id: repository }) => {
+        const unused = Math.max(0, w.concurrency - w.held);
+        let claimable = false;
+        const refusals = new Map<string, number>();
+        if (unused) for (const { id } of byRepo.get(repository) ?? []) {
+          const item = this.item(id);
+          if (!item?.station?.next_leg) continue;
+          const code = frozen ? 'frozen' : !this.canOffer(id, w) ? 'floor-broken' : this.idleGate(w, item, item.station.next_leg, true)?.gate;
+          if (code) refusals.set(code, (refusals.get(code) ?? 0) + 1);
+          else claimable = true;
+        }
+        return { repository, runner_id: id, key: fingerprint, until: lease_end, slots: w.concurrency,
+          idle_slots: claimable ? unused : 0, refusals: Object.fromEntries([...refusals].sort(([a], [b]) => a.localeCompare(b))) };
+      });
+    }));
+    this.soakMemo = { version, runners, until: this.nextEligibleChange(now) ?? Infinity, samples };
+    return samples;
+  }
+
+  private resourceUnavailable(repo: string, resource: string): boolean {
+    return this.memo(this.cache?.unavailableResources, `${repo}\0${resource}`, () => this.c.blocks.resourceUnavailable(repo, resource));
+  }
+
+  /** R-BTN-76: stored fleet advice and resources whose usable instances are all unavailable. */
+  private resourceAdvice(ticketId: string, leg: string): string[] {
+    const needs = this.rows<{ resource: string }>('SELECT resource FROM leg_needs WHERE ticket_id = ? AND leg = ?', ticketId, leg);
+    if (!needs.length) return [];
     const fleet = this.rows<{ ref: string }>(`SELECT ref FROM ticket_blocks WHERE ticket_id = ? AND kind = 'resource' AND leg = ?`, ticketId, leg).map((r) => r.ref);
-    const mine = this.c.blocks.forRunner(runnerId, ticketId).blocks.filter((b) => b.kind === 'resource' && b.leg === leg).map((b) => b.ref);
-    return [...new Set([...fleet, ...mine])].sort();
+    const advised = new Set(fleet);
+    for (const { resource } of needs) {
+      if (!advised.has(resource) && this.resourceUnavailable(repositoryOf(ticketId), resource)) advised.add(resource);
+    }
+    return [...advised].sort();
   }
 
   /** R-BTN-77: whether `runnerId` would pass the claim gates for the ticket's queued leg now — who
@@ -1161,8 +1408,9 @@ export class Claims {
    *  runner that came closest (the gates' own order; `no-runner` with no runner to ask). A
    *  read: it decides nothing and writes nothing. */
   eligibility(ticketIds: readonly string[], runnerIds: readonly number[]): Map<string, { eligible: number[]; failed_rule: string | null }> {
-    const order = ['not-ready', 'claimed', 'not-granted', 'missing-capability', 'barred-tag', 'chain', 'isolation', 'stale-skills', 'backing-off', 'capacity-full'];
+    const order: readonly string[] = ['frozen', 'not-cut-over', 'unsigned-control', 'max-claims', ...GATE_ORDER, 'resource', 'intake', 'floor-broken'];
     return this.cached(() => {
+      const frozen = this.frozenAt() != null;
       const runners = runnerIds.map((id) => this.runner(id));
       const out = new Map<string, { eligible: number[]; failed_rule: string | null }>();
       for (const id of ticketIds) {
@@ -1172,11 +1420,11 @@ export class Claims {
         let failed: string | null = runners.length && item && leg ? null : item && leg ? 'no-runner' : 'not-ready';
         let reach = -1;
         if (item && leg) for (const w of runners) {
-          const v = this.gate(w, item, leg, 'claim');
-          if (v.ok) eligible.push(w.id);
-          else if (order.indexOf(v.code) >= reach) {
-            reach = order.indexOf(v.code);
-            failed = v.code;
+          const code = frozen ? 'frozen' : !this.cutOver(id) ? 'not-cut-over' : this.offerExclusion(w, item, leg);
+          if (code === null) eligible.push(w.id);
+          else if (order.indexOf(code) >= reach) {
+            reach = order.indexOf(code);
+            failed = code;
           }
         }
         out.set(id, { eligible, failed_rule: eligible.length ? null : failed });
@@ -1213,7 +1461,7 @@ export class Claims {
         const runner = this.runner(runner_id);
         const grant = runner.grants?.[repo];
         const allowed = new Set(grant?.capabilities);
-        const capabilities = [...runner.holdings].filter((c) => runner.grants == null || (grant &&
+        const capabilities = [...this.holdingsIn(runner, repo)].filter((c) => runner.grants == null || (grant &&
           (c.startsWith('runner:') || allowed.has(c) || allowed.has(`${c.split(':')[0]}:*`)))).sort();
         return { ...claim, course: opaque(course_fields_json), advance_course: opaque(course_advance_json),
           runner: { hostname, tags: runner.tags, profile: opaque(profile_json), capabilities }, reports: byClaim.get(claim.claim_id) ?? [] };
@@ -1259,6 +1507,9 @@ export class Claims {
   /** `GET /v1/runner/recommendations` (R-BTN-45): the sorted legs this runner may take, without
    *  claiming; `?limit=` applies after the merge (R-BTN-61). */
   recommendations(runnerId: number, limit = 10, all = false) {
+    if (this.c.runnerFaults.until(runnerId) != null) {
+      return all ? { recommendations: [], truncated: false } : { recommendations: [] };
+    }
     if (all) {
       const entries = this.cached(() => this.recommend(this.runner(runnerId), 501, undefined, true));
       return { recommendations: entries.slice(0, 500), truncated: entries.length > 500 };
@@ -1268,6 +1519,13 @@ export class Claims {
     const recommendations = this.cached(() => this.recommend(this.runner(runnerId), limit));
     if (limit >= 1 && !recommendations.length) this.idleNote(runnerId, version, null);
     return { recommendations };
+  }
+
+  /** The merged offer positions, or a separate repository-only projection for scoped viewers. */
+  offerOrder(runnerId: number, repository?: string) {
+    const entries = repository == null ? this.recommendations(runnerId, undefined, true).recommendations
+      : this.cached(() => this.recommend(this.runner(runnerId), 500, undefined, true, undefined, repository));
+    return new Map(entries.flatMap((r) => r.order ? [[r.ticket_id, r.order] as const] : []));
   }
 
   // ── the idle memo (B-237, R-BTN-196) ───────────────────────────────────────────────────
@@ -1325,6 +1583,7 @@ export class Claims {
 
   /** `GET /v1/runner/next`: the first recommendation, or `no-eligible-ticket`. */
   next(runnerId: number) {
+    this.refuseRunnerBackoff(runnerId);
     const idle = this.idleHit(runnerId);
     if (idle?.refusal) throw idle.refusal;
     const version = schedulingVersion(this.c.store);
@@ -1336,7 +1595,7 @@ export class Claims {
   /** `POST /v1/runner/claim` (§6.2): idempotent by `request_id`; the lock is the index. The claim
    *  is at the ticket's posted station, running nothing, its path recorded (R-BTN-63). */
   // @model claim sha256:e1abff2cbb15
-  claim(runnerId: number, body: unknown) {
+  claim(runnerId: number, body: unknown, beforeClaim?: (ticket: string, evidence: readonly Diagnosis[]) => void) {
     const b = checkClaim(body);
     // R-BTN-47 (B-173): a wanted ticket of a repository not registered — retired, or never
     // there — is not-found before the cutover gate, which reads the live repositories alone.
@@ -1356,15 +1615,23 @@ export class Claims {
     // R-BTN-4 (B-188): up to the runner's bound — its `concurrency` here, each repository's grant
     // in `decide` — never one claim per runner.
     const w = this.runner(runnerId);
+    this.refuseRunnerBackoff(w.credential_id);
     this.refuseFull(w, null);
     // B-237 (R-BTN-196): an idle runner asking again with nothing changed gets the same refusal.
     const idle = b.ticket_id || b.prefer || b.legs ? null : this.idleHit(runnerId);
     if (idle?.refusal) throw idle.refusal;
     const version = schedulingVersion(this.c.store);
     const { item, advice } = this.decideNoting(w, b.ticket_id, version, b.prefer, b.legs);
+    beforeClaim?.(item.id, !b.ticket_id && !b.prefer ? this.successfulClaimEvidence(w, item.id, now, b.legs ?? undefined) : []);
     const rationale = b.rationale === null ? undefined : JSON.parse(b.rationale) as unknown;
     const savedAdvice = rationale === undefined ? advice : { ...advice, rationale };
     const st = item.station!;
+    // Historical order cannot be recovered after the queue or runner's grants change. Record
+    // the pre-claim merged prefix, retaining only the positions of other repositories' offers.
+    const isNew = st.path.length === 0;
+    const explicit = !!(b.ticket_id || b.prefer || b.legs);
+    const ordered = isNew && explicit ? this.cached(() => this.recommend(w, Infinity, undefined, true)) : [];
+    const position = !explicit ? 1 : ordered.findIndex((r) => r.ticket_id === item.id) + 1;
     let id: number;
     try {
       // R-BTN-62: the counter's last handed-out number now; only a reading numbered above it can
@@ -1391,6 +1658,10 @@ export class Claims {
     item.repository, item.course, item.repository, item.course, id);
     if (st.next_leg && this.stations.graph(item.repository, item.course)?.legs.get(st.next_leg)?.reconciles) this.c.outsideWork?.capture(item.id, id);
     this.event('claimed', `runner:${runnerId}`, { request_id: b.request_id, station: st.station, leg: st.next_leg }, item.id, id);
+    if (isNew) this.exec('INSERT INTO soak_claim_order (claim_id, position, skipped_json, overridden) VALUES (?, ?, ?, ?)',
+      id, position || null, JSON.stringify(ordered.slice(0, position ? position - 1 : undefined)
+        .map((r) => repositoryOf(r.ticket_id) === item.repository ? r.ticket_id : null)),
+      Number(!!advice?.overridden));
     if (b.rationale !== null) this.c.history.record(item.id, { kind: 'claimed', claim_id: id, runner_id: runnerId, leg: st.next_leg, rationale_json: b.rationale });
     // R-BTN-178: the claim's seats, for the leg it is for — the set as rule 4 matched it here,
     // rewritten at each advance that starts a leg.
@@ -1452,6 +1723,8 @@ export class Claims {
       `SELECT id, status, end_reason, end_detail, ended_at_sha, ended_at, resume_json FROM claims WHERE ticket_id = ? AND id < ? AND status != 'active' ORDER BY id DESC`, c.ticket_id, id);
     const answer = this.rows<{ leg: string; option: string; answered_at: number; answered_by: string }>(
       `SELECT leg, option, answered_at, answered_by FROM ticket_questions WHERE ticket_id = ? AND option IS NOT NULL AND answered_at IS NOT NULL`, c.ticket_id)[0];
+    const decisionAnswers = this.rows<{ decision: string; answer: string }>(
+      'SELECT decision_id AS decision, answer FROM decision_answers WHERE ticket_id = ? ORDER BY decision_id', c.ticket_id);
     // §12.8 (B-145): where state one leg hands the next lives (R-BTN-188's `leg_state` —
     // B-148 reads it). B-182 (R-BTN-190): a
     // `git` home's claimed ticket on a course that reads PR facts keeps its rounds in its PR's
@@ -1493,6 +1766,7 @@ export class Claims {
       ...((w) => (w ? { last_written_by: w } : {}))(writtenBy(ticketRow?.last_written_by)),
       ...(defaultBranch ? { default_branch: defaultBranch } : {}),
       ...(answer ? { person_answer: answer } : {}),
+      ...(decisionAnswers.length ? { decision_answers: decisionAnswers } : {}),
       previous_attempts: previous.map((p) => ({
         claim_id: p.id, status: p.status, end_reason: p.end_reason, detail: p.end_detail, ended_at: p.ended_at,
         ...(p.ended_at_sha ? { ended_at_sha: p.ended_at_sha } : {}),
@@ -1680,7 +1954,9 @@ export class Claims {
     const unmet = this.c.admin.requiredBars(repo).find((r) => requiredBarCovers(r, item.course, leg, g) && !meetsRequiredBar(r, [...posted, ...b.bars]));
     if (unmet) throw new BatonError('not-eligible', `policy: ${leg} must bar a ${unmet.tag_prefix} tag (an owner's required bar)`, { rule: 8, rule_code: 'policy' });
     const advancing = this.runner(runnerId);
-    const v = this.gate(advancing, item, leg, 'advance', { except: claimId, holderBars: b.bars });
+    // S-BTN-336: a finishing advance must gate the destination before recording the arrival.
+    const retryAfter = run && modelsOutsideWork(g) ? this.c.outsideWork?.retryAfterArrival(c.ticket_id, at, leg) : undefined;
+    const v = this.gate(advancing, item, leg, 'advance', { except: claimId, holderBars: b.bars, retryAfter });
     if (!v.ok) throw this.refusal(c.ticket_id, v, 'advance', advancing, claimId);
     const contract = this.contract(claimId, g);
     const scriptLeg = resolveLeg(contract.graph, b.leg);
@@ -1700,7 +1976,7 @@ export class Claims {
       throw new BatonError('not-eligible', 'the requested leg start deadline has passed', { rule_code: 'run-deadline' });
     }
     // R-BTN-76: an advance into a leg blocked on a resource is accepted — the holder may know better.
-    const resources = this.resourceAdvice(runnerId, c.ticket_id, leg);
+    const resources = this.resourceAdvice(c.ticket_id, leg);
     if (resources.length) this.event('advice-overridden', `runner:${runnerId}`, { overridden: [{ advice: 'resource', leg, resources }] }, c.ticket_id, claimId);
 
     const n = this.handedOut(repo);
@@ -1719,6 +1995,8 @@ export class Claims {
     }
     if (run) {
       this.exec('UPDATE claim_legs SET to_station = ?, finished_at = ?, evidence = ? WHERE claim_id = ? AND seq = ?', at, now, b.evidence, claimId, run.seq);
+      this.c.runnerFaults.outcome(advancing.credential_id);
+      this.finishExhaustedRetry(c.ticket_id, c.course_id, run.leg);
       // B-234 (R-BTN-195): the finished run's open `interact` closes with it — the ask was for
       // that session, and the run is done.
       if (run.run_id != null) this.c.conditions.runEnded(claimId, run.run_id);
@@ -2144,11 +2422,18 @@ export class Claims {
   private finish(claimId: number, ticketId: string, status: 'completed' | 'released' | 'reaped', reason: string, actor: string,
     opts: { ended_at_sha?: string | null; fence?: { incarnation: number; deadline?: number } | null; detail?: string | null; error?: End['error']; reached?: string | null; finished?: boolean; evidence?: string | null; next?: string | null; localOrder?: { leg: string | null; by: string; ran_at: string } | null } = {}) {
     const now = this.c.now();
-    const c = this.rows<{ station: string; runner_id: number; regressed_since: number | null }>('SELECT station, runner_id, regressed_since FROM claims WHERE id = ?', claimId)[0];
+    const c = this.rows<{ station: string; runner_id: number; regressed_since: number | null; credential_id: string; course_id: string | null; fence_deadline: number | null }>(
+      `SELECT c.station, c.runner_id, c.regressed_since, c.course_id, c.fence_deadline, r.credential_id FROM claims c JOIN runners r ON r.id = c.runner_id WHERE c.id = ?`, claimId)[0];
+    // S-BTN-52: a leg-timeout reap starts its own fixed fence. Only a heartbeat-based
+    // fence inherits the last authorized heartbeat deadline frozen by API-key policy.
+    const fenceDeadline = opts.fence?.deadline ?? c.fence_deadline;
+    const fence = fenceDeadline != null && fenceDeadline <= now ? null : opts.fence;
     const run = this.runningLeg(claimId);
     const reached = opts.reached ?? c.station;
     if (run && opts.finished) {
       this.exec('UPDATE claim_legs SET to_station = ?, finished_at = ?, evidence = ? WHERE claim_id = ? AND seq = ?', reached, now, opts.evidence ?? null, claimId, run.seq);
+      this.c.runnerFaults.outcome(c.credential_id);
+      this.finishExhaustedRetry(ticketId, c.course_id, run.leg);
     } else if (run) {
       // A reap, a stale-board release or an end at the leg's `from`: the leg was given up.
       this.exec('UPDATE claim_legs SET abandoned_at = ?, evidence = ? WHERE claim_id = ? AND seq = ?', now, opts.evidence ?? null, claimId, run.seq);
@@ -2169,15 +2454,15 @@ export class Claims {
     // with it.
     this.exec(`UPDATE claims SET status = ?, ended_at = ?, end_reason = ?, end_detail = ?, ended_at_sha = ?, fence_pending = ?, fence_incarnation = ?, fence_deadline = ?, end_observation = ?,
                  station = ?, leg = NULL, ended_regressed = ?, regressed_since = NULL, deadline_at = NULL WHERE id = ?`,
-      status, now, reason, opts.detail ?? null, status === 'completed' ? opts.ended_at_sha ?? '' : null, opts.fence ? 1 : 0, opts.fence?.incarnation ?? null, opts.fence?.deadline ?? null,
+      status, now, reason, opts.detail ?? null, status === 'completed' ? opts.ended_at_sha ?? '' : null, fence ? 1 : 0, fence?.incarnation ?? null, fence ? fenceDeadline : null,
       this.handedOut(repositoryOf(ticketId)), reached, c.regressed_since != null ? 1 : 0, claimId);
     this.settleDeadlineRelease(c.runner_id, ticketId, reason === 'released:leg-timeout' ? 'acknowledge' : 'end', now);
     this.exec(`UPDATE activities SET ended_at = ?, outcome = 'abandoned' WHERE claim_id = ? AND ended_at IS NULL`, now, claimId);
     // R-BTN-178: the claim's seats release at its end — except a fence-pending reap's, which a
     // reaped incarnation may still be driving (R-BTN-19): those go at `fence-cleared` or the
     // fence deadline (the alarm's lapse, or `fenced`).
-    if (!opts.fence) this.exec('DELETE FROM claim_seats WHERE claim_id = ?', claimId);
-    this.event(status, actor, { end_reason: reason, reached, ...(opts.detail ? { detail: opts.detail } : {}), ...(opts.error ? { error: opts.error } : {}), ...(opts.ended_at_sha ? { ended_at_sha: opts.ended_at_sha } : {}), ...(opts.fence ? { fence_pending: true } : {}), ...(opts.localOrder ? { local_order: opts.localOrder } : {}) }, ticketId, claimId);
+    if (!fence) this.exec('DELETE FROM claim_seats WHERE claim_id = ?', claimId);
+    this.event(status, actor, { end_reason: reason, reached, ...(opts.detail ? { detail: opts.detail } : {}), ...(opts.error ? { error: opts.error } : {}), ...(opts.ended_at_sha ? { ended_at_sha: opts.ended_at_sha } : {}), ...(fence ? { fence_pending: true } : {}), ...(opts.localOrder ? { local_order: opts.localOrder } : {}) }, ticketId, claimId);
     // §12: the mirror writes the end; R-BTN-73: every end dispatches a sync, which confirms a
     // completion (R-BTN-10) without waiting for an unrelated push and makes the ticket claimable.
     this.c.dispatch('mirror', ticketId);
@@ -2190,37 +2475,90 @@ export class Claims {
     // started, a decision posted while held) logs `blocked`, which wakes no one.
     this.c.blocks.held(ticketId, false);
     if (status === 'completed') this.confirmByClosure(claimId);
-    else if (reason === 'released:cannot-finish:contract-input') {
+    else if (this.override(ticketId)?.hold_reason === 'parked') {
+      // An owner may park a retry while its claim is still finishing. Its end cannot reopen it.
+    } else if (reason === 'released:cannot-finish:contract-input') {
       this.hold(ticketId, 'non-retryable:contract-input', 'baton', { claim_id: claimId, detail: opts.detail ?? null });
       this.c.blocks?.raise(ticketId, 'baton.contract', opts.detail ?? null);
-    } else this.applyRetryPolicy(claimId, ticketId, reason, run?.leg, opts.detail ?? opts.error?.message);
+    } else {
+      const retryable = !opts.finished && reason === 'released:cannot-finish:transient';
+      const attributed = retryable && this.c.runnerFaults.record({ claim: claimId, ticket: ticketId,
+        credential: c.credential_id, repository: repositoryOf(ticketId), reason, errorType: opts.error?.type ?? null },
+      (sample, burst) => this.undoBurstCharge(sample, burst));
+      if (!attributed) this.applyRetryPolicy(claimId, ticketId, reason, now, run?.leg, opts.detail ?? opts.error?.message);
+    }
     this.c.outsideWork?.pending(undefined, ticketId);
   }
 
   // ── attempts, retries and holds (§6.10, §8; R3-1217) ────────────────────────────────────
 
-  /** The event-log position of the newest hold-lift on the item: the count of failed attempts
-   *  starts after it (§6.10). Ordered by the log, never by time — a lift and an end can share a
-   *  millisecond. */
-  private lastLift(item: string): number {
-    return this.rows<{ seq: number | null }>(
-      `SELECT max(seq) AS seq FROM events WHERE kind = 'override' AND ticket_id = ? AND json_extract(detail_json, '$.hold') = 0`, item)[0]?.seq ?? 0;
+  private refuseRunnerBackoff(runner: number | string) {
+    const until = this.c.runnerFaults.until(runner);
+    if (until != null) throw new BatonError('runner-backing-off', `this runner is backing off until ${new Date(until).toISOString()}`, { until });
   }
 
-  /** The claims of an item whose end was logged after event `since`, newest end first. */
-  private endedSince(item: string, since: number) {
+  private undoBurstCharge(sample: { claim_id: number; ticket_id: string }, burst: number) {
+    const claim = sample.claim_id;
+    const ended = this.rows<{ seq: number | null }>(`SELECT MAX(seq) AS seq FROM events WHERE claim_id = ? AND kind IN ('completed', 'released', 'reaped')`, claim)[0]?.seq ?? 0;
+    // The ticket may have been renumbered since: its hold and decision are at its present id,
+    // its claims and decisions at the id they were made under (R-BTN-147).
+    const ticket = presentId(this.c.store, sample.ticket_id, ended);
+    const lineage = lineageOf(this.c.store, ticket);
+    const restored = this.rows(`UPDATE claims SET failed_attempt = 0 WHERE id = ? AND failed_attempt = 1 RETURNING id`, claim).length > 0;
+    let lifted = false;
+    const replay = restored ? replayRetry(this.c.store, lineage, (course) => this.stations.graph(repositoryOf(ticket), course)) : null;
+    if (replay && ended > replay.since) {
+      const { retryAfter, exhausted, exhaustedAt, unwarranted } = replay;
+      if (!this.c.outsideWork?.refreshRetry(ticket)) {
+        this.exec('UPDATE ticket_overrides SET retry_after = ? WHERE ticket_id = ?', retryAfter, ticket);
+      }
+      const position = this.rows<{ exhausted_retry_position: string | null }>('SELECT exhausted_retry_position FROM ticket_overrides WHERE ticket_id = ?', ticket)[0]?.exhausted_retry_position;
+      const timed = position != null && JSON.parse(position).awaiting_alarm !== 1;
+      // An answered decision keeps its hold: `park`, one ticket's or a batch's, closes it and
+      // keeps the ticket parked; `retry` would have lifted the hold.
+      const released = exhausted ? undefined : this.rows<{ ticket_id: string }>(`UPDATE ticket_overrides SET hold = 0, hold_reason = NULL
+        WHERE ticket_id = ? AND hold = 1 AND hold_reason = 'attempts-exhausted' AND EXISTS (
+          SELECT 1 FROM ticket_decisions d WHERE d.ticket_id = ticket_overrides.ticket_id AND d.decision_id = 'baton:retries' AND d.source = 'baton')
+        RETURNING ticket_id`, ticket)[0];
+      if (released) {
+        lifted = true;
+        this.c.dispatch('mirror', ticket);
+      }
+      if (timed && unwarranted && exhausted) {
+        // What its timed retry answered was no exhaustion; the one that stands now has its own.
+        this.exec('UPDATE ticket_overrides SET exhausted_retry_position = ? WHERE ticket_id = ?',
+          JSON.stringify({ leg: JSON.parse(position!).leg, held_at: exhaustedAt ?? this.c.now(), awaiting_alarm: 1 }), ticket);
+      } else if (timed ? unwarranted : released) {
+        // Refunding the timed retry's failure reopens that same retry, not a new allowance; with
+        // the exhaustion behind it refunded too, nothing is left to retry or to ask.
+        this.exec('UPDATE ticket_overrides SET exhausted_retry_position = NULL WHERE ticket_id = ?', ticket);
+        this.c.blocks.answer(ticket, 'baton:retries');
+      }
+      this.c.outsideWork?.pending(undefined, ticket);
+      this.c.blocks.held(ticket, false);
+    }
+    this.event('override', 'baton', { burst, attempt_restored: restored, hold_lifted: lifted }, ticket, claim);
+  }
+
+  /** The claims of an item, under each id it has had (R-BTN-147), whose end was logged since its
+   *  newest standing hold-lift, newest end first: the count of failed attempts starts there
+   *  (§6.10). Ordered by the log, never by time — a lift and an end can share a millisecond. */
+  private endedSinceLift(item: string) {
+    const lineage: Lineage = lineageOf(this.c.store, item);
     return this.rows<{ id: number; runner_id: number; end_reason: string; failed_attempt: number; course_id: string | null; last_leg: string | null }>(
       `SELECT id, runner_id, end_reason, failed_attempt, course_id, last_leg FROM (
          SELECT c.id, c.runner_id, c.end_reason, c.failed_attempt, c.course_id,
                 (SELECT l.leg FROM claim_legs l WHERE l.claim_id = c.id ORDER BY l.seq DESC LIMIT 1) AS last_leg,
-                (SELECT max(e.seq) FROM events e WHERE e.claim_id = c.id AND e.kind IN ('completed', 'released', 'reaped')) AS end_seq
-         FROM claims c WHERE c.ticket_id = ? AND c.status != 'active')
-       WHERE end_seq > ? ORDER BY end_seq DESC`, item, since);
+                (SELECT max(e.seq) FROM events e WHERE e.claim_id = c.id AND e.kind IN ('completed', 'released', 'reaped')) AS end_seq,
+                json_extract(s.value, '$.from') AS from_seq, json_extract(s.value, '$.to') AS to_seq
+         FROM json_each(?) s CROSS JOIN claims c ON c.ticket_id = json_extract(s.value, '$.id') WHERE c.status != 'active')
+       WHERE end_seq > ? AND end_seq > from_seq AND end_seq <= to_seq ORDER BY end_seq DESC`,
+      JSON.stringify(lineage), retryHistory(this.c.store, lineage).since);
   }
 
   /** Counting is a query, not a counter: failed claims ended after the newest hold-lift. */
   failedAttempts(item: string): number[] {
-    return this.endedSince(item, this.lastLift(item)).filter((c) => c.failed_attempt === 1).map((c) => c.id).sort((a, b) => a - b);
+    return this.endedSinceLift(item).filter((c) => c.failed_attempt === 1).map((c) => c.id).sort((a, b) => a - b);
   }
 
   /** R-BTN-24: the record the next claimant reads, from this claim's activities. */
@@ -2237,8 +2575,8 @@ export class Claims {
   /** §6.10, after a claim ends other than completed: mark the failed attempt, then back off, or
    *  hold — non-retryable at once, attempts-exhausted at the third. (`awaiting-review-capacity`
    *  is retired: a review with no capacity is simply not ready, §6.5.) */
-  private applyRetryPolicy(claimId: number, item: string, reason: string, leg?: string, detail?: string) {
-    const ended = this.endedSince(item, this.lastLift(item));
+  private applyRetryPolicy(claimId: number, item: string, reason: string, now: number, leg?: string, detail?: string) {
+    const ended = this.endedSinceLift(item);
     const c = this.rows<{ runner_id: number; course_id: string | null }>('SELECT runner_id, course_id FROM claims WHERE id = ?', claimId)[0];
     const repo = repositoryOf(item);
     const reconcile = (course: string | null, name: string | null) => {
@@ -2258,26 +2596,37 @@ export class Claims {
         this.hold(item, `non-retryable:${cls}`, 'baton', { claim_id: claimId, attempts: failed });
         // R-BTN-78: the hold is put to the owner as Baton's own decision (a `contract-input`
         // class, from B-39, raises `baton:contract` instead).
-        this.c.blocks.raise(item, 'baton:retries', detail ?? `Non-retryable failure: ${cls}`);
+        if (!this.c.blocks.raise(item, 'baton:retries', detail ?? `Non-retryable failure: ${cls}`)) this.c.blocks.write([item], ['decision']);
         return;
       }
-      const next = afterFailure(failed.length, this.c.admin.retry(repo));
+      const policy = this.c.admin.retry(repo);
+      const retryPolicy = this.exhaustedRetryMatches(item, c.course_id, leg)
+        ? { max_failed: 1, backoff_ms: [] } : policy;
+      const next = afterFailure(failed.length, retryPolicy);
       if (leg && this.c.outsideWork?.restore(item, leg, !!next && 'hold' in next)) {
-        if (next && 'hold' in next) this.event('attempts-exhausted', 'baton', { claim_id: claimId, attempts: failed, reconcile: leg, course: c.course_id }, item, claimId);
-        // The next claim is for the displaced leg, not another retry of reconciliation.
-        this.exec('UPDATE ticket_overrides SET retry_after = NULL WHERE ticket_id = ?', item);
+        if (next && 'hold' in next) this.event('attempts-exhausted', 'baton', { claim_id: claimId, attempts: failed, retry_policy: retryPolicy, reconcile: leg, course: c.course_id }, item, claimId);
         return;
       }
       if (next && 'hold' in next) {
-        this.event('attempts-exhausted', 'baton', { claim_id: claimId, attempts: failed }, item, claimId);
+        this.event('attempts-exhausted', 'baton', { claim_id: claimId, attempts: failed, retry_policy: retryPolicy }, item, claimId);
+        // An independent hold may have arrived while the claim was still running.
+        if (this.rows(`SELECT 1 FROM ticket_overrides WHERE ticket_id = ? AND hold = 1 AND hold_reason IS NOT 'attempts-exhausted'`, item).length) return;
         this.hold(item, next.hold, 'baton', { claim_id: claimId, attempts: failed });
-        this.c.blocks.raise(item, 'baton:retries');
+        // Store the hold's clock and failed leg independently of the event log.
+        const failedLeg = leg ?? legacyExhaustion(this.c.store, item)?.leg;
+        if (failedLeg) {
+          const g = c.course_id ? this.stations.graph(repo, c.course_id) : null;
+          this.exec(`UPDATE ticket_overrides SET exhausted_retry_position = ?
+            WHERE ticket_id = ? AND hold_reason = 'attempts-exhausted' AND exhausted_retry_position IS NULL`,
+          JSON.stringify({ leg: (g && resolveLeg(g, failedLeg)) ?? failedLeg, held_at: now, awaiting_alarm: 1 }), item);
+        }
+        if (!this.c.blocks.raise(item, 'baton:retries')) this.c.blocks.write([item], ['decision']);
         return;
       }
       if (next) {
         const until = this.c.now() + next.retryAfterMs;
         this.upsertOverride(item, 'baton', { retry_after: until });
-        this.event('override', 'baton', { retry_after: until, claim_id: claimId, attempts: failed }, item, claimId);
+        this.event('override', 'baton', { retry_after: until, claim_id: claimId, attempts: failed, retry_policy: retryPolicy }, item, claimId);
       }
       return;
     }
@@ -2293,6 +2642,7 @@ export class Claims {
 
   /** §8: every hold, whoever sets it, is an `override` event and a `held` event with its reason. */
   private hold(item: string, reason: string, actor: string, detail: Record<string, unknown> = {}) {
+    if (reason !== 'owner' && this.override(item)?.hold_reason === 'owner') return;
     this.c.dispatch('mirror', item); // §6.10: the mirror writes the hold's note
     this.upsertOverride(item, actor, { hold: 1, hold_reason: reason });
     this.event('override', actor, { hold: 1, hold_reason: reason }, item, (detail.claim_id as number) ?? null);
@@ -2327,7 +2677,7 @@ export class Claims {
    *  and the legs claims finished with an evidence pointer, each with its claim's nonce — what a
    *  station function checks a marker in git against (a marker counts only as the evidence a
    *  claim's own advance recorded). Newest first, bounded. */
-  syncRecord(repo: string): { answers: { ticket: string; decision: string; answer: string; answered_at: number }[]; legs: { ticket: string; leg: string; claim_nonce: string; evidence: string; reached: string }[]; unconfirmed: { ticket: string; claim: number; evidence: string }[] } {
+  syncRecord(repo: string) {
     const local = (id: string) => id.slice(id.indexOf(':') + 1);
     const live = `t.repository_id = ? AND NOT EXISTS (SELECT 1 FROM closed_tickets x WHERE x.ticket_id = t.id)`;
     const answers = this.rows<{ ticket_id: string; decision_id: string; answer: string; answered_at: number }>(
@@ -2335,8 +2685,8 @@ export class Claims {
        WHERE ${live} ORDER BY a.answered_at DESC LIMIT ${SYNC_RECORD_MAX}`, repo);
     // B-257: each with the station it reached, so a station function tells an implement run that
     // opened a PR from one that answered `delivered` by Baton's record, not by git.
-    const legs = this.rows<{ ticket_id: string; leg: string; nonce: string; evidence: string; reached: string }>(
-      `SELECT c.ticket_id, l.leg, c.nonce, l.evidence, l.to_station AS reached FROM claim_legs l JOIN claims c ON c.id = l.claim_id JOIN tickets t ON t.id = c.ticket_id
+    const legs = this.rows<{ ticket_id: string; leg: string; nonce: string; evidence: string; reached: string; from_station: string; finished_at: number }>(
+      `SELECT c.ticket_id, l.leg, c.nonce, l.evidence, l.to_station AS reached, l.from_station, l.finished_at FROM claim_legs l JOIN claims c ON c.id = l.claim_id JOIN tickets t ON t.id = c.ticket_id
        WHERE ${live} AND l.evidence IS NOT NULL AND l.finished_at IS NOT NULL ORDER BY l.finished_at DESC, l.claim_id DESC, l.seq DESC LIMIT ${SYNC_RECORD_MAX}`, repo);
     // R-BTN-10 (§4.3): every unconfirmed end that named evidence, with what it named — what the
     // sync attests `std:git.evidence@1` for. A `done` is confirmed by closure whatever it named, so
@@ -2353,7 +2703,7 @@ export class Claims {
        ORDER BY c.ended_at, c.id LIMIT ${EVIDENCE_LIST_MAX}`, repo, repo);
     return {
       answers: answers.map((a) => ({ ticket: local(a.ticket_id), decision: a.decision_id, answer: a.answer, answered_at: a.answered_at })),
-      legs: legs.map((l) => ({ ticket: local(l.ticket_id), leg: l.leg, claim_nonce: l.nonce, evidence: l.evidence, reached: l.reached })),
+      legs: legs.map((l) => ({ ticket: local(l.ticket_id), leg: l.leg, claim_nonce: l.nonce, evidence: l.evidence, reached: l.reached, from: l.from_station, finished_at: l.finished_at })),
       unconfirmed: unconfirmed.map((u) => ({ ticket: local(u.ticket_id), claim: u.id, evidence: u.ended_at_sha })),
     };
   }
@@ -2379,7 +2729,14 @@ export class Claims {
   /** B-110 (§6.8): an answer's grant — `runs` more of `leg` for this ticket, beside every other
    *  leg's grant (each leg its own key: granting one never resets another). */
   private grantRuns(item: string, actor: string, leg: string, runs: number): void {
-    const all = { ...this.grants(item), [leg]: this.grantedRuns(item, leg) + runs };
+    const ticket = this.item(item);
+    const graph = ticket?.course ? this.stations.graph(repositoryOf(item), ticket.course) : null;
+    const max = graph?.legs.get(leg)?.maxRuns;
+    const used = graph && max != null ? runsOf(graph, leg, ticket?.station?.path.map((s) => s.leg) ?? []) : 0;
+    // A corrected or imported history may already exceed the limit. The answer still buys
+    // one new run without discarding any of that history.
+    const grants = this.grants(item);
+    const all = { ...grants, [leg]: Math.max(grants[leg] ?? 0, used - (max ?? 0)) + runs };
     this.upsertOverride(item, actor, {});
     this.exec('UPDATE ticket_overrides SET runs_json = ? WHERE ticket_id = ?', JSON.stringify(all), item);
     this.event('override', actor, { runs: { [leg]: all[leg] } }, item);
@@ -2390,10 +2747,146 @@ export class Claims {
    *  hold (R-BTN-78). */
   private liftHold(item: string, actor: string) {
     this.upsertOverride(item, actor, { hold: 0, hold_reason: null, retry_after: null });
+    this.exec('UPDATE ticket_overrides SET exhausted_retry_position = NULL WHERE ticket_id = ? AND exhausted_retry_position IS NOT NULL', item);
     this.event('override', actor, { hold: 0 }, item);
     this.c.blocks.answer(item, 'baton:retries');
     this.c.outsideWork?.pending(undefined, item);
     this.c.blocks.answer(item, 'baton.contract');
+  }
+
+  /** R-BTN-12: settle holds against the accepted, materialized position, never against a
+   *  claimed position or a refused snapshot. No continuation is started by this lift. */
+  settleClosedHolds(repo: string, p: BoardPayload, terminalArrivals?: ReadonlyMap<string, string>) {
+    const closed = new Set((p.closed ?? []).map((t) => t.id));
+    for (const t of p.state?.items ?? []) {
+      if (t.status === 'done' || t.status === 'withdrawn' || t.status === 'superseded') closed.add(t.id);
+    }
+    for (const t of this.rows<{ id: string; course: string | null; station: string | null; hold: number; hold_reason: string | null }>(
+      `SELECT o.ticket_id AS id, t.course_id AS course, s.station, o.hold, o.hold_reason
+       FROM ticket_overrides o LEFT JOIN tickets t ON t.id = o.ticket_id
+       LEFT JOIN ticket_stations s ON s.ticket_id = o.ticket_id
+       WHERE o.ticket_id >= ? || ':' AND o.ticket_id < ? || ';'
+       AND ((o.hold = 1 AND o.hold_reason IS NOT 'owner') OR o.exhausted_retry_position IS NOT NULL)`, repo, repo)) {
+      const local = t.id.slice(repo.length + 1);
+      const posted = terminalArrivals?.get(t.id) ?? p.stations?.[local]?.station;
+      const g = posted && t.course ? this.stations.graph(repo, t.course) : null;
+      const end = g && posted && t.station && g.ends.has(t.station) && resolveStation(g, posted) === t.station;
+      if (!closed.has(local) && !end) continue;
+      if (t.hold && t.hold_reason !== 'owner') {
+        this.upsertOverride(t.id, 'sync', { hold: 0, hold_reason: null, retry_after: null });
+        this.event('override', 'sync', { hold: 0, reason: 'snapshot-closed', sha: p.sha, observation: p.observation }, t.id);
+      }
+      this.c.blocks.closeDecisions(t.id);
+      this.exec('UPDATE ticket_overrides SET exhausted_retry_position = NULL WHERE ticket_id = ? AND exhausted_retry_position IS NOT NULL', t.id);
+    }
+  }
+
+  /** Same ticket at a new source id: reissue the question and preserve the original hold time.
+   *  The override moves, but the claims from before the renumbering stay under the old id. */
+  carryRetryDecision(from: string, to: string) {
+    const decision = this.rows<{ question: string | null; opened_at: number | null }>(
+      `SELECT d.question, (SELECT MAX(h.at) FROM ticket_history h WHERE h.ticket_id = d.ticket_id
+        AND h.kind = 'decision-opened' AND json_extract(h.detail_json, '$.decision') = d.decision_id) AS opened_at
+       FROM ticket_decisions d WHERE d.ticket_id = ? AND d.decision_id = 'baton:retries' AND d.source = 'baton'`, from)[0];
+    if (!decision) return;
+    this.c.blocks.raise(to, 'baton:retries', decision.question, decision.opened_at ?? undefined);
+    if (this.rows(`SELECT 1 FROM ticket_overrides WHERE ticket_id = ? AND hold = 1
+      AND hold_reason = 'attempts-exhausted' AND exhausted_retry_position IS NULL`, to).length) {
+      const held = legacyExhaustion(this.c.store, from);
+      if (held) {
+        const course = this.rows<{ course_id: string }>('SELECT course_id FROM tickets WHERE id = ?', from)[0]?.course_id;
+        const g = course ? this.stations.graph(repositoryOf(from), course) : null;
+        // Store the current name so the next rename can carry the marker even if it drops the old alias.
+        const leg = g && held.leg ? resolveLeg(g, held.leg) ?? held.leg : held.leg;
+        this.exec('UPDATE ticket_overrides SET exhausted_retry_position = ? WHERE ticket_id = ?',
+          JSON.stringify({ ...held, leg, awaiting_alarm: 1 }), to);
+      }
+    }
+  }
+
+  /** Lift only an unanswered first exhaustion. The failed leg is still queued;
+   *  normal gates (including any fence) continue to decide when it can run. */
+  retryExhausted(now: number) {
+    for (const t of this.rows<{ id: string; course: string; repository: string; station: string; leg: string;
+      failed_leg: string | null; held_at: number | null; exhausted_retry_s: number }>(
+      `SELECT t.id, t.course_id AS course, t.repository_id AS repository, s.station, s.next_leg AS leg,
+        json_extract(o.exhausted_retry_position, '$.leg') AS failed_leg,
+        json_extract(o.exhausted_retry_position, '$.held_at') AS held_at, r.exhausted_retry_s
+       FROM ticket_overrides o JOIN tickets t ON t.id = o.ticket_id JOIN repositories r ON r.id = t.repository_id
+       JOIN ticket_stations s ON s.ticket_id = t.id
+       JOIN ticket_decisions d ON d.ticket_id = t.id AND d.decision_id = 'baton:retries' AND d.source = 'baton'
+       WHERE o.hold = 1 AND o.hold_reason = 'attempts-exhausted'
+         AND (o.exhausted_retry_position IS NULL OR json_extract(o.exhausted_retry_position, '$.awaiting_alarm') = 1)
+         AND r.retired_at IS NULL AND (held_at IS NULL OR held_at + 1000 * r.exhausted_retry_s <= ?) AND s.next_leg IS NOT NULL
+         AND t.status NOT IN ('done', 'withdrawn', 'superseded')
+         AND NOT EXISTS (SELECT 1 FROM closed_tickets x WHERE x.ticket_id = t.id)
+         AND NOT EXISTS (SELECT 1 FROM claims a WHERE a.ticket_id = t.id AND a.status = 'active')`, now)) {
+      const legacy = t.held_at == null ? legacyExhaustion(this.c.store, t.id) : undefined;
+      const heldAt = t.held_at ?? legacy?.held_at;
+      const failedLeg = t.failed_leg ?? legacy?.leg;
+      if (heldAt == null || heldAt + 1000 * t.exhausted_retry_s > now || !failedLeg) continue;
+      const g = this.stations.graph(t.repository, t.course);
+      if (!g || g.ends.has(t.station) || !leaves(g, t.leg, t.station) || resolveLeg(g, failedLeg) !== t.leg) continue;
+      this.upsertOverride(t.id, 'baton', { hold: 0, hold_reason: null, retry_after: null });
+      this.exec('UPDATE ticket_overrides SET exhausted_retry_position = ? WHERE ticket_id = ?', JSON.stringify({ station: t.station, leg: t.leg }), t.id);
+      this.event('override', 'baton', { hold: 0, reason: 'exhausted-retry', station: t.station, leg: t.leg }, t.id);
+      this.c.blocks.write([t.id], ['decision']);
+    }
+  }
+
+  private exhaustedRetryMatches(ticket: string, course: string | null, leg?: string) {
+    const retryLeg = this.rows<{ leg: string | null }>(`SELECT json_extract(exhausted_retry_position, '$.leg') AS leg
+      FROM ticket_overrides WHERE ticket_id = ? AND json_extract(exhausted_retry_position, '$.awaiting_alarm') IS NOT 1`, ticket)[0]?.leg;
+    if (!retryLeg || !leg || retryLeg === leg) return !!retryLeg;
+    const g = course ? this.stations.graph(repositoryOf(ticket), course) : null;
+    const resolved = g ? resolveLeg(g, retryLeg) : null;
+    return g != null && resolved != null && resolved === resolveLeg(g, leg);
+  }
+
+  private finishExhaustedRetry(ticket: string, course: string | null, leg: string) {
+    if (!this.exhaustedRetryMatches(ticket, course, leg)) return;
+    this.clearAutomaticRetry(ticket);
+  }
+
+  /** Clear the timed retry after success or a deferred fact actually reaches an end.
+   *  The fact's own arrival record identifies the evidence, not the current snapshot. */
+  clearAutomaticRetry(ticket: string) {
+    const cleared = this.rows(`UPDATE ticket_overrides SET exhausted_retry_position = NULL
+      WHERE ticket_id = ? AND hold = 0 AND exhausted_retry_position IS NOT NULL
+        AND json_extract(exhausted_retry_position, '$.awaiting_alarm') IS NOT 1 RETURNING ticket_id`, ticket);
+    if (cleared.length) this.c.blocks.answer(ticket, 'baton:retries');
+  }
+
+  retryDecisions(repo: string, station: string | null = null, since: number | null = null) {
+    return this.rows<{ ticket_id: string; station: string | null; opened_at: number | null }>(
+      `SELECT d.ticket_id, s.station, (SELECT MAX(h.at) FROM ticket_history h WHERE h.ticket_id = d.ticket_id
+        AND h.kind = 'decision-opened' AND json_extract(h.detail_json, '$.decision') = d.decision_id) AS opened_at
+       FROM ticket_decisions d JOIN tickets t ON t.id = d.ticket_id LEFT JOIN ticket_stations s ON s.ticket_id = t.id
+       WHERE t.repository_id = ? AND d.decision_id = 'baton:retries' AND d.source = 'baton'
+         AND (? IS NULL OR s.station = ?) AND (? IS NULL OR opened_at >= ?)
+       ORDER BY d.ticket_id`, repo, station, station, since, since);
+  }
+
+  resolveRetryDecisions(actor: string, repo: string, body: unknown, session: boolean) {
+    const a = checkRetryDecisions(body);
+    if (session && !a.dry_run && !a.confirm) throw new BatonError('confirm-required', 'confirm the batch before answering');
+    const tickets = this.retryDecisions(repo, a.station, a.since);
+    if (!a.dry_run) {
+      for (const { ticket_id } of tickets) this.answerRetryDecision(ticket_id, actor, 'baton:retries', a.answer);
+      this.event('admin', actor, { act: 'resolve-all', decision: 'baton:retries', answer: a.answer, station: a.station, since: a.since, count: tickets.length }, null, null, repo);
+    }
+    return { ok: true, dry_run: a.dry_run, answer: a.answer, tickets };
+  }
+
+  private answerRetryDecision(ticket: string, actor: string, decision: 'baton:retries' | 'baton.contract', answer: 'retry' | 'park') {
+    const hold = this.override(ticket);
+    const contractHold = decision === 'baton:retries' && (hold?.hold_reason === 'non-retryable:contract-input'
+      || this.c.blocks.hasDecision(ticket, 'baton.contract'));
+    if (answer === 'retry' && hold?.hold_reason !== 'owner' && !contractHold) this.liftHold(ticket, actor);
+    else {
+      if (answer === 'park' && !hold?.hold) this.hold(ticket, 'parked', actor);
+      this.c.blocks.answer(ticket, decision);
+    }
   }
 
   /**
@@ -2422,8 +2915,7 @@ export class Claims {
     }
     if (!this.c.blocks.hasDecision(ticket, a.decision)) throw new BatonError('not-found', `${ticket} has no open ${a.decision} decision`);
     if (a.decision === 'baton:retries' || a.decision === 'baton.contract') {
-      if (a.answer === 'retry') this.liftHold(ticket, actor);
-      else this.c.blocks.answer(ticket, a.decision);
+      this.answerRetryDecision(ticket, actor, a.decision, a.answer);
     } else {
       if (a.answer === 'retry') {
         this.exec(`UPDATE ticket_next_legs SET waiting_since = ? WHERE ticket_id = ? AND leg = (SELECT next_leg FROM ticket_stations WHERE ticket_id = ?)`,
@@ -2463,17 +2955,19 @@ export class Claims {
    *  alarm would end, so its `lease_ends_at` is null. Claims on tickets git has dropped stay
    *  (R-BTN-35) — matched by the repository's qualified-id prefix. */
   holdersOf(repo: string, sessionLink: SessionLinkView) {
-    return this.rows<{ ticket_id: string; runner_id: number; hostname: string; session_name: string; kind: string; last_seen_at: number; lease_timeout_ms: number; session_url: string | null; session_incarnation: number | null; lease_ends_at: number | null }>(
-      `SELECT c.ticket_id, c.runner_id, w.hostname, w.session_name, w.kind, w.last_seen_at, w.lease_timeout_ms,
+    return this.rows<{ ticket_id: string; runner_id: number; hostname: string; session_name: string; kind: string; rank: number | null; last_seen_at: number; lease_timeout_ms: number; session_url: string | null; session_incarnation: number | null; lease_ends_at: number | null }>(
+      `SELECT c.ticket_id, t.rank, c.runner_id, w.hostname, w.session_name, w.kind, w.last_seen_at, w.lease_timeout_ms,
               l.session_url, l.session_incarnation,
               CASE WHEN w.kind != 'legacy' THEN ${CLAIM_LEASE_END_SQL} END AS lease_ends_at
        FROM claims c JOIN runners w ON w.id = c.runner_id
+       LEFT JOIN tickets t ON t.id = c.ticket_id AND t.repository_id = ?
        LEFT JOIN claim_legs l ON l.claim_id = c.id AND l.seq = (SELECT MAX(seq) FROM claim_legs
          WHERE claim_id = c.id AND finished_at IS NULL AND abandoned_at IS NULL)
-       WHERE c.status = 'active' AND (c.ticket_id IN (SELECT id FROM tickets WHERE repository_id = ?) OR c.ticket_id LIKE ?)
+       WHERE c.status = 'active' AND (t.id IS NOT NULL OR (c.ticket_id >= ? || ':' AND c.ticket_id < ? || ';'))
        ORDER BY c.claimed_at, c.id`,
-      repo, `${repo}:%`).map((c) => ({
+      repo, repo, repo).map((c) => ({
       ticket_id: c.ticket_id,
+      rank: c.rank,
       runner_id: c.runner_id,
       hostname: c.hostname,
       session_name: c.session_name,
@@ -2592,14 +3086,14 @@ export class Claims {
   // @model forceReap sha256:d1ff28fc20e8
   forceReap(owner: string, claimId: number, body: unknown) {
     checkConfirm(body);
-    const c = this.rows<{ id: number; ticket_id: string; runner_id: number; status: string }>('SELECT id, ticket_id, runner_id, status FROM claims WHERE id = ?', claimId)[0];
+    const c = this.rows<{ id: number; ticket_id: string; runner_id: number; status: string; fence_deadline: number | null }>('SELECT id, ticket_id, runner_id, status, fence_deadline FROM claims WHERE id = ?', claimId)[0];
     if (!c) throw new BatonError('not-found', 'no such claim');
     if (c.status !== 'active') throw new BatonError('claim-ended', 'the claim already ended');
     const w = this.runner(c.runner_id);
     const now = this.c.now();
-    const alive = isClaimLeaseLive(w, now);
+    const alive = isClaimFenceLive(w, c.fence_deadline, now);
     this.finish(c.id, c.ticket_id, 'reaped', 'reaped:owner', `owner:${owner}`, { fence: alive ? { incarnation: w.incarnation } : null });
-    if (!alive) this.markRunnerReaped(w.id, now);
+    if (!isClaimLeaseLive(w, now)) this.markRunnerReaped(w.id, now);
     return { ok: true, fence_pending: alive };
   }
 
@@ -2635,13 +3129,13 @@ export class Claims {
    *  this runs, so the ends record no want (R-BTN-94). */
   retireReaps(repository: string, actor: string) {
     const now = this.c.now();
-    for (const c of this.rows<{ id: number; ticket_id: string; runner_id: number; kind: string; incarnation: number; last_seen_at: number; lease_timeout_ms: number }>(
-      `SELECT c.id, c.ticket_id, c.runner_id, w.kind, w.incarnation, w.last_seen_at, w.lease_timeout_ms FROM claims c
+    for (const c of this.rows<{ id: number; ticket_id: string; runner_id: number; kind: string; incarnation: number; last_seen_at: number; lease_timeout_ms: number; fence_deadline: number | null }>(
+      `SELECT c.id, c.ticket_id, c.runner_id, w.kind, w.incarnation, w.last_seen_at, w.lease_timeout_ms, c.fence_deadline FROM claims c
        JOIN runners w ON w.id = c.runner_id
        WHERE c.status = 'active' AND substr(c.ticket_id, 1, length(?) + 1) = ? || ':' ORDER BY c.id`, repository, repository)) {
-      const alive = isClaimLeaseLive(c, now);
+      const alive = isClaimFenceLive(c, c.fence_deadline, now);
       this.finish(c.id, c.ticket_id, 'reaped', 'reaped:owner', actor, { fence: alive ? { incarnation: c.incarnation } : null });
-      if (!alive) this.markRunnerReaped(c.runner_id, now);
+      if (!isClaimLeaseLive(c, now)) this.markRunnerReaped(c.runner_id, now);
     }
   }
 
@@ -3076,27 +3570,28 @@ export class Claims {
     this.deadlineDue(now);
     // Silent runners: reaped at their clamped timeout (R-BTN-9), measured from recovery
     // or their last contact, whichever is later.
-    const silent = this.rows<{ id: number; ticket_id: string; runner_id: number; kind: string }>(
-      `SELECT c.id, c.ticket_id, c.runner_id, w.kind FROM claims c JOIN runners w ON w.id = c.runner_id
+    const silent = this.rows<{ id: number; ticket_id: string; runner_id: number; kind: string; runner_expired: number }>(
+      `SELECT c.id, c.ticket_id, c.runner_id, w.kind, (${expiredLeaseSql}) AS runner_expired
+       FROM claims c JOIN runners w ON w.id = c.runner_id
        WHERE c.status = 'active' AND ((w.kind != 'legacy' AND ${CLAIM_LEASE_END_SQL} <= ?)
-                                      OR (w.kind = 'legacy' AND c.reap_after IS NOT NULL AND c.reap_after <= ?))`, now, now);
+                                      OR (w.kind = 'legacy' AND c.reap_after IS NOT NULL AND c.reap_after <= ?))`, now, now, now);
     for (const c of silent) {
       each(c.id, c.ticket_id, () => {
         this.finish(c.id, c.ticket_id, 'reaped', c.kind === 'legacy' ? 'reaped:legacy' : 'reaped:silent', 'alarm', {});
-        this.markRunnerReaped(c.runner_id, now);
+        if (c.kind === 'legacy' || c.runner_expired) this.markRunnerReaped(c.runner_id, now);
       });
     }
     this.reapUnacknowledged(now, each);
     // A deadline fence cannot be shortened by silence or extended by another heartbeat.
     // Other reaps keep their existing clearance path until B-79.
-    const lapsed = this.rows<{ id: number; ticket_id: string; runner_id: number; fence_deadline: number | null }>(
-      `SELECT c.id, c.ticket_id, c.runner_id, c.fence_deadline FROM claims c JOIN runners w ON w.id = c.runner_id
+    const lapsed = this.rows<{ id: number; ticket_id: string; runner_id: number; fence_deadline: number | null; runner_expired: number }>(
+      `SELECT c.id, c.ticket_id, c.runner_id, c.fence_deadline, (${expiredLeaseSql}) AS runner_expired FROM claims c JOIN runners w ON w.id = c.runner_id
        WHERE c.status = 'reaped' AND c.fence_pending = 1
-         AND (c.fence_deadline <= ? OR (c.fence_deadline IS NULL AND ${expiredLeaseSql}))`, now, now);
+         AND (c.fence_deadline <= ? OR (c.fence_deadline IS NULL AND ${expiredClaimFenceSql}))`, now, now, now);
     for (const c of lapsed) {
       this.exec('UPDATE claims SET fence_pending = 0 WHERE id = ?', c.id);
       this.exec('DELETE FROM claim_seats WHERE claim_id = ?', c.id);
-      if (c.fence_deadline == null) this.markRunnerReaped(c.runner_id, now);
+      if (c.fence_deadline == null && c.runner_expired) this.markRunnerReaped(c.runner_id, now);
       this.event('fence-cleared', 'alarm', c.fence_deadline == null ? { by: 'timeout' } : { deadline: true }, c.ticket_id, c.id);
       this.c.blocks.held(c.ticket_id, false);
     }
@@ -3158,9 +3653,9 @@ export class Claims {
   // ── the dashboard (§14: Running, Timeline, Needs you) ───────────────────────────────────
 
   running(now: number) {
-    const active = this.rows<Row & Lease & { kind: string }>(
+    const active = this.rows<Row & Lease & { kind: string; api_lease_cap_at: number | null }>(
       `SELECT c.id, c.ticket_id, c.runner_id, c.claimed_at, c.nonce, w.hostname, w.session_name, w.last_seen_at, w.last_activity_at,
-              w.lease_timeout_ms, w.kind, wi.title, CASE WHEN w.kind != 'legacy' THEN ${CLAIM_LEASE_END_SQL} END AS reap_at,
+              w.lease_timeout_ms, w.kind, c.api_lease_cap_at, wi.title, CASE WHEN w.kind != 'legacy' THEN ${CLAIM_LEASE_END_SQL} END AS reap_at,
               (SELECT l.leg FROM claim_legs l WHERE l.claim_id = c.id AND l.finished_at IS NULL AND l.abandoned_at IS NULL
                 ORDER BY l.seq DESC LIMIT 1) AS leg,
               NULL AS session_url,
@@ -3176,8 +3671,9 @@ export class Claims {
     const activities = groupBy(this.forIds(ids,
       `SELECT claim_id, id, kind, label, started_at, ended_at, outcome, parent_id FROM activities
        WHERE claim_id IN (SELECT value FROM json_each(?)) ORDER BY claim_id, started_at, insertion_order`, ids));
-    return active.map(({ has_session_link, ...c }) => {
-      const alive = isClaimLeaseLive(c, now);
+    return active.map(({ api_lease_cap_at, has_session_link, ...c }) => {
+      const lease = { ...c, api_lease_cap_at };
+      const alive = isClaimLeaseLive(lease, now);
       return {
         ...c,
         session_link: !!has_session_link,

@@ -1,14 +1,15 @@
 // S-BTN-313 (BATON_SPEC §15, R-BTN-22, R-BTN-34, R-BTN-72), Node only: a real local
 // Baton, git checkouts, and legs that finish across a course update.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { call as hostCall } from '#host';
 import { BatonApi } from '../../src/runner/api';
 import { cliBehind, readCliPin } from '../../src/runner/cliPin';
 import { git } from '../../src/defaults/git.mjs';
-import { courseReader, refreshHome } from '../../src/runner/main';
+import { checkDeclaredCourses } from '../../src/core/validate';
+import { courseReader, refreshHome, servedCourses } from '../../src/runner/main';
 import { Runner } from '../../src/runner/runner';
 import { claimItem, course, cutover, placed, register, rows, setClock, setRepositoryDefaultBranch, syncCall, syncToken, ticket, TOKENS } from '../helpers';
 import relay from '../fixtures/courses/relay/course.json';
@@ -131,13 +132,260 @@ describe('S-BTN-313 refresh course versions and request a restart', () => {
     refreshBetweenClaims = true;
     expect(await r.runOnce()).toBeNull();
     expect(await rows('SELECT version FROM runner_courses')).toEqual([]);
+    expect(courseReader(home, 'docs')()).toEqual([]);
+    expect(() => courseReader(home, 'docs', 'relay')()).toThrow('--course relay: the home checkout declares');
+    expect(() => courseReader(home, 'docs', 'realy')()).toThrow('--course realy: the home checkout declares');
   }, 30_000);
 
-  it('refreshes a non-main default branch without a local origin/HEAD before applying Rule 9', async () => {
+  it.each([{ courses: [{ id: 'relay', version: 1 }] }, { course: 'relay', skills_version: 1 }])(
+    'does not rediscover a removed course on the first restart from an older CLI (%j)', (explicit) => {
+      // Use a separate lineage so each declaration form is the only explicit one in history.
+      git(source, ['switch', '--orphan', 'upgrade']);
+      mkdirSync(join(source, '.baton/courses/relay'), { recursive: true });
+      writeFileSync(join(source, '.baton/courses/relay/course.json'), JSON.stringify(graph));
+      writeFileSync(join(source, settings), JSON.stringify(explicit));
+      commit(source);
+      git(home, ['fetch', 'origin', 'upgrade']);
+      git(home, ['switch', '--track', 'origin/upgrade']);
+      // The old reader left no marker. Only this checkout's previous HEAD survives exit 75.
+      expect(servedCourses(home, 'relay')).toEqual([{ course: 'relay', version: 1 }]);
+      writeFileSync(join(source, settings), '{"skills_version":2}');
+      commit(source);
+      expect(refreshHome(home, log)).toBe(true);
+      expect(existsSync(join(home, '.git/baton-explicit-courses'))).toBe(false);
+      expect(() => courseReader(home, 'docs', 'relay')()).toThrow('--course relay: the home checkout declares');
+      expect(courseReader(home, 'docs')()).toEqual([]);
+    },
+  );
+
+  it('recovers an explicit declaration that was versioned by the interim settings at the time', () => {
+    git(source, ['switch', '--orphan', 'interim']);
+    mkdirSync(join(source, '.baton/courses/relay'), { recursive: true });
+    writeFileSync(join(source, '.baton/courses/relay/course.json'), JSON.stringify(graph));
+    writeFileSync(join(source, settings), '{"courses":[{"id":"relay"}]}');
+    commit(source);
+    // Only the interim file changes here. It makes the existing declaration valid.
+    mkdirSync(join(source, 'scripts/data'), { recursive: true });
+    writeFileSync(join(source, 'scripts/data/baton.json'), '{"skills_version":1}');
+    git(source, ['add', 'scripts/data/baton.json']);
+    commit(source);
+    const interim = join(dir, 'interim');
+    git(dir, ['clone', '-q', source, interim]);
+    expect(servedCourses(interim)).toEqual([{ course: 'relay', version: 1 }]);
+    writeFileSync(join(source, settings), '{"skills_version":2}');
+    git(source, ['rm', 'scripts/data/baton.json']);
+    commit(source);
+    expect(refreshHome(interim, log)).toBe(true);
+    expect(courseReader(interim, 'docs')()).toEqual([]);
+  });
+
+  it('recovers the old side of the oldest retained HEAD transition after expiry', () => {
+    const aged = join(dir, 'aged');
+    git(dir, ['clone', '-q', source, aged], { env: { GIT_COMMITTER_DATE: '2024-01-01T00:00:00Z' } });
+    expect(servedCourses(aged)).toEqual([{ course: 'relay', version: 1 }]);
+    writeFileSync(join(source, settings), '{"skills_version":2}');
+    const removed = commit(source);
+    expect(refreshHome(aged, log)).toBe(true);
+    git(aged, ['reflog', 'expire', '--expire=2025-01-01T00:00:00Z', '--expire-unreachable=never', 'HEAD']);
+    expect(git(aged, ['reflog', 'show', '--format=%H', 'HEAD']).trim()).toBe(removed);
+    expect(git(aged, ['rev-parse', 'HEAD@{1}']).trim()).toBe(start);
+    expect(courseReader(aged, 'docs')()).toEqual([]);
+  });
+
+  it.each([0, 1 << 20])('recovers inline proof despite an unreadable newer fallback (inline padding: %i)', (padding) => {
+    const inline = join(dir, 'inline');
+    const interimPath = 'scripts/data/baton.json';
+    writeFileSync(join(source, settings), '{"courses":[{"id":"relay","version":1}]}' + ' '.repeat(padding));
+    mkdirSync(join(source, 'scripts/data'), { recursive: true });
+    writeFileSync(join(source, interimPath), '{"skills_version":1}' + ' '.repeat(17 << 20));
+    git(source, ['add', interimPath]);
+    commit(source);
+    git(dir, ['clone', '-q', source, inline]);
+    expect(servedCourses(inline)).toEqual([{ course: 'relay', version: 1 }]);
+    const both = join(dir, 'both');
+    git(dir, ['clone', '-q', source, both]);
+
+    writeFileSync(join(source, settings), '{"courses":[{"id":"relay"}]}');
+    commit(source);
+    const fallback = join(dir, 'fallback');
+    git(dir, ['clone', '-q', source, fallback]);
+    expect(servedCourses(fallback)).toEqual([{ course: 'relay', version: 1 }]);
+    expect(refreshHome(both, log)).toBe(true);
+    expect(servedCourses(both)).toEqual([{ course: 'relay', version: 1 }]);
+
+    writeFileSync(join(source, settings), '{"skills_version":2}');
+    git(source, ['rm', interimPath]);
+    commit(source);
+    expect(refreshHome(inline, log)).toBe(true);
+    expect(refreshHome(fallback, log)).toBe(true);
+    expect(refreshHome(both, log)).toBe(true);
+    expect(courseReader(inline, 'docs')()).toEqual([]);
+    expect(() => courseReader(fallback, 'docs')()).toThrow(expect.objectContaining({ code: 'ENOBUFS' }));
+    // This checkout saw both declarations. The inline one alone proves explicit mode.
+    expect(existsSync(join(both, '.git/baton-explicit-courses'))).toBe(false);
+    expect(courseReader(both, 'docs')()).toEqual([]);
+  });
+
+  it('validates a recent interim-versioned declaration before reading older oversized primary settings', () => {
+    const legacy = join(dir, 'legacy');
+    writeFileSync(join(source, settings), '{"skills_version":2}' + ' '.repeat(17 << 20));
+    commit(source);
+    git(dir, ['clone', '-q', source, legacy]);
+    expect(servedCourses(legacy)).toEqual([{ course: 'relay', version: 2 }]);
+
+    const interimPath = 'scripts/data/baton.json';
+    mkdirSync(join(source, 'scripts/data'), { recursive: true });
+    writeFileSync(join(source, interimPath), '{"skills_version":1}');
+    git(source, ['add', interimPath]);
+    writeFileSync(join(source, settings), '{"courses":[{"id":"relay"}]}');
+    commit(source);
+    expect(refreshHome(legacy, log)).toBe(true);
+    expect(servedCourses(legacy)).toEqual([{ course: 'relay', version: 1 }]);
+
+    writeFileSync(join(source, settings), '{"skills_version":2}');
+    git(source, ['rm', interimPath]);
+    commit(source);
+    expect(refreshHome(legacy, log)).toBe(true);
+    expect(existsSync(join(legacy, '.git/baton-explicit-courses'))).toBe(false);
+    expect(courseReader(legacy, 'docs')()).toEqual([]);
+  });
+
+  it('preserves removal when the old default tip is the second parent of the new tip', () => {
+    expect(servedCourses(home)).toEqual([{ course: 'relay', version: 1 }]);
+    git(source, ['switch', '--orphan', 'trunk']);
+    mkdirSync(join(source, '.baton/courses/relay'), { recursive: true });
+    writeFileSync(join(source, '.baton/courses/relay/course.json'), JSON.stringify(graph));
+    writeFileSync(join(source, settings), '{"skills_version":2}');
+    commit(source);
+    // Keep the new default's legacy-looking settings, but allow an old checkout to fast-forward.
+    git(source, ['-c', 'user.name=Test', '-c', 'user.email=test@example.test', 'merge',
+      '--no-gpg-sign', '--allow-unrelated-histories', '-s', 'ours', '-m', 'retire relay', 'main']);
+    git(source, ['branch', '-f', 'main', 'HEAD']);
+    git(source, ['switch', 'main']);
+    expect(git(source, ['rev-parse', 'HEAD^2']).trim()).toBe(start);
+    expect(refreshHome(home, log)).toBe(true);
+    expect(existsSync(join(home, '.git/baton-explicit-courses'))).toBe(false);
+    expect(courseReader(home, 'docs')()).toEqual([]);
+  });
+
+  it('does not count explicit settings on a merge parent this legacy home never checked out', () => {
+    git(source, ['switch', '--orphan', 'legacy']);
+    mkdirSync(join(source, '.baton/courses/relay'), { recursive: true });
+    writeFileSync(join(source, '.baton/courses/relay/course.json'), JSON.stringify(graph));
+    writeFileSync(join(source, settings), '{"skills_version":2}');
+    commit(source);
+    const legacy = join(dir, 'legacy');
+    git(dir, ['clone', '-q', source, legacy]);
+    const expected = [{ course: 'relay', version: 2 }];
+    expect(servedCourses(legacy)).toEqual(expected);
+    git(source, ['-c', 'user.name=Test', '-c', 'user.email=test@example.test', 'merge',
+      '--no-gpg-sign', '--allow-unrelated-histories', '-s', 'ours', '-m', 'record trial without adopting it', 'main']);
+    expect(refreshHome(legacy, log)).toBe(true);
+    expect(courseReader(legacy, 'docs')()).toEqual(expected);
+    expect(existsSync(join(legacy, '.git/baton-explicit-courses'))).toBe(false);
+  });
+
+  it('recovers explicit mode when the old runner could validate a selected course but not the whole list', () => {
+    git(source, ['switch', '--orphan', 'selected']);
+    mkdirSync(join(source, '.baton/courses/relay'), { recursive: true });
+    writeFileSync(join(source, '.baton/courses/relay/course.json'), JSON.stringify(graph));
+    writeFileSync(join(source, settings), '{"courses":[{"id":"relay","version":1},{"id":"other","version":-1}]}');
+    commit(source);
+    const selected = join(dir, 'selected');
+    git(dir, ['clone', '-q', source, selected]);
+    const validate = (chosen?: string) => checkDeclaredCourses(servedCourses(selected, chosen).map((c) => ({ ...c, repository: 'docs' })));
+    expect(validate('relay')).toEqual([{ course: 'relay', version: 1, repository: 'docs' }]);
+    expect(() => validate()).toThrow(/courses\[1\]\.version/);
+
+    writeFileSync(join(source, settings), '{"skills_version":2}');
+    commit(source);
+    expect(refreshHome(selected, log)).toBe(true);
+    expect(() => courseReader(selected, 'docs', 'relay')()).toThrow('--course relay: the home checkout declares');
+    expect(existsSync(join(selected, '.git/baton-explicit-courses'))).toBe(false);
+    expect(courseReader(selected, 'docs')()).toEqual([]);
+  });
+
+  it('reads historical settings through tracked in-tree symlinks', () => {
+    const linked = join(dir, 'linked');
+    git(source, ['switch', '--orphan', 'linked']);
+    mkdirSync(join(source, '.baton/courses/relay'), { recursive: true });
+    mkdirSync(join(source, 'scripts/data'), { recursive: true });
+    writeFileSync(join(source, '.baton/courses/relay/course.json'), JSON.stringify(graph));
+    writeFileSync(join(source, 'course-settings.json'), '{"courses":[{"id":"relay"}]}');
+    writeFileSync(join(source, 'course-version.json'), '{"skills_version":1}');
+    symlinkSync('../course-settings.json', join(source, settings));
+    symlinkSync('../../course-version.json', join(source, 'scripts/data/baton.json'));
+    git(source, ['add', 'course-settings.json', 'course-version.json', 'scripts/data/baton.json']);
+    commit(source);
+    git(dir, ['clone', '-q', source, linked]);
+    expect(servedCourses(linked)).toEqual([{ course: 'relay', version: 1 }]);
+
+    git(source, ['rm', 'course-settings.json', 'course-version.json', 'scripts/data/baton.json', settings]);
+    writeFileSync(join(source, settings), '{"skills_version":2}');
+    commit(source);
+    expect(refreshHome(linked, log)).toBe(true);
+    expect(courseReader(linked, 'docs')()).toEqual([]);
+  });
+
+  it.each([{ courses: [{}] }, { courses: [{ id: 'relay', version: -1 }] }, { course: 'relay' }])(
+    'still discovers a legacy course after correcting an invalid declaration (%j)', (invalid) => {
+      git(source, ['switch', '--orphan', 'legacy']);
+      mkdirSync(join(source, '.baton/courses/relay'), { recursive: true });
+      writeFileSync(join(source, '.baton/courses/relay/course.json'), JSON.stringify(graph));
+      writeFileSync(join(source, settings), JSON.stringify(invalid));
+      commit(source);
+      const legacy = join(dir, 'legacy');
+      git(dir, ['clone', '-q', source, legacy]);
+      expect(() => courseReader(legacy, 'docs')()).toThrow();
+      writeFileSync(join(source, settings), '{"skills_version":2}');
+      commit(source);
+      expect(refreshHome(legacy, log)).toBe(true);
+      expect(courseReader(legacy, 'docs')()).toEqual([{ course: 'relay', version: 2 }]);
+      expect(existsSync(join(legacy, '.git/baton-explicit-courses'))).toBe(false);
+    },
+  );
+
+  it('still discovers the single course in a legacy home that has never read an explicit declaration', () => {
+    const legacy = join(dir, 'legacy');
+    mkdirSync(join(legacy, '.baton/courses/relay'), { recursive: true });
+    git(legacy, ['init', '-q', '-b', 'main']);
+    writeFileSync(join(legacy, '.baton/courses/relay/course.json'), JSON.stringify(graph));
+    writeFileSync(join(legacy, settings), '{"skills_version":2}');
+    commit(legacy);
+    expect(courseReader(legacy, 'docs', 'relay')()).toEqual([{ course: 'relay', version: 2 }]);
+  });
+
+  it.each([false, true])('starts a legacy home with 6000 retained tips (distinct settings: %s)', (distinct) => {
+    const legacy = join(dir, 'long-legacy');
+    mkdirSync(join(legacy, '.baton/courses/relay'), { recursive: true });
+    git(legacy, ['init', '-q', '-b', 'main']);
+    writeFileSync(join(legacy, '.baton/courses/relay/course.json'), JSON.stringify(graph));
+    writeFileSync(join(legacy, settings), '{"skills_version":2}');
+    const first = commit(legacy);
+    // Populate real commit trees in one Git invocation, then record those tips in the
+    // fixture's HEAD log without paying for 6000 separate worktree updates.
+    const identity = 'Test <test@example.test> 1795000000 +0000';
+    const input = Array.from({ length: 5999 }, (_, i) => {
+      const contents = JSON.stringify({ skills_version: 2, unrelated: `\u00e9${i}` }, null, 2);
+      const modify = distinct ? `M 100644 inline ${settings}\ndata ${Buffer.byteLength(contents)}\n${contents}\n` : '';
+      return `commit refs/heads/main\ncommitter ${identity}\ndata 1\nx\n${i === 0 ? `from ${first}\n` : ''}${modify}\n`;
+    }).join('');
+    git(legacy, ['fast-import', '--quiet'], { input });
+    git(legacy, ['restore', '--source=HEAD', '--', settings]);
+    const tips = git(legacy, ['rev-list', '--reverse', 'HEAD']).trim().split('\n');
+    expect(tips).toHaveLength(6000);
+    writeFileSync(join(legacy, '.git/logs/HEAD'), tips.map((tip, i) =>
+      `${tips[i - 1] ?? '0'.repeat(first.length)} ${tip} ${identity}\tcommit: fixture\n`).join(''));
+    expect(courseReader(legacy, 'docs')()).toEqual([{ course: 'relay', version: 2 }]);
+    expect(existsSync(join(legacy, '.git/baton-explicit-courses'))).toBe(false);
+  }, 30_000);
+
+  it.each(['missing', 'stale'])('refreshes a renamed default branch with a %s origin/HEAD before applying Rule 9', async (symref) => {
     git(source, ['branch', '-m', 'trunk']);
     git(home, ['fetch', '-q', 'origin', 'trunk']);
     git(home, ['switch', '-q', '--track', 'origin/trunk']);
-    git(home, ['symbolic-ref', '--delete', 'refs/remotes/origin/HEAD']);
+    if (symref === 'missing') git(home, ['symbolic-ref', '--delete', 'refs/remotes/origin/HEAD']);
+    else git(home, ['symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main']);
     await setRepositoryDefaultBranch('docs', 'trunk');
     const token = await syncToken({ ref: 'refs/heads/trunk', job_workflow_ref: 'immediately-run/docs/.github/workflows/baton-sync.yml@refs/heads/trunk' });
     const r = makeRunner();
@@ -163,7 +411,8 @@ describe('S-BTN-313 refresh course versions and request a restart', () => {
     // A tag of the same name must not hide the branch's configured upstream.
     git(home, ['tag', 'main']);
     const pin = readCliPin(cliFile);
-    const r = makeRunner({ restartReason: () => cliBehind(cliFile, pin) });
+    const r = makeRunner({ restartReason: () => cliBehind(cliFile, pin), readCourses: courseReader(home, 'docs', 'relay') });
+    writeFileSync(join(source, settings), '{"skills_version":2}');
     writeFileSync(path(source, 'build'), built);
     const sha = commit(source);
     await post(sha, null, 1, ['T-1']);
@@ -172,6 +421,8 @@ describe('S-BTN-313 refresh course versions and request a restart', () => {
     expect(git(home, ['rev-parse', 'HEAD']).trim()).toBe(sha);
     expect(await rows('SELECT id FROM claims')).toEqual([]);
     expect(await r.work()).toBe(75);
+    expect(courseReader(home, 'docs')()).toEqual([]);
+    expect(() => courseReader(home, 'docs', 'relay')()).toThrow('--course relay: the home checkout declares');
   });
 
   it.each(['ahead', 'diverged', 'edited'] as const)('keeps the last declaration when the home is %s', async (kind) => {

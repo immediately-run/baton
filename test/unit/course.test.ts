@@ -116,6 +116,17 @@ describe('validateCourse (R-BTN-69)', () => {
     expect(rules(c)).toEqual(['shape capability_roles.deployer.0', 'shape capability_roles.deployer.1']);
   });
 
+  it('S-BTN-64 a need of an executor type is accepted with the type declared and refused without it', () => {
+    const c = copy();
+    c.capability_types = { vpn: { description: 'Network', values: '^corp$' } };
+    c.legs.review.requires = { capabilities: ['inference:review'] };
+    expect(rules(c)).toEqual(['shape legs.review.requires.capabilities.0']);
+    c.capability_types = { inference: { description: 'A class of model', values: '^[a-z][a-z0-9-]{0,31}$', from: 'executor' } };
+    expect(rules(c)).toEqual([]);
+    c.capability_types.inference.from = 'grant';
+    expect(rules(c)).toContain('shape capability_types.inference.from');
+  });
+
   it('S-BTN-73 enforces an explicit credential value pattern over the built-in type', () => {
     const c = copy();
     c.capability_types = { credential: { description: 'Deployment credential', values: '^DEPLOY_TOKEN$' } };
@@ -420,6 +431,21 @@ describe('validateCourse (R-BTN-69)', () => {
 // one of its own outcomes. `asks` is required on a person's leg and refused on any other; a
 // `call` leg (R-BTN-165) is not built, so the kind is refused rather than kept unread; and a
 // person's leg carries no deadline (R-BTN-167) — its clock is its `expires`.
+describe('a leg\'s passes (B-433)', () => {
+  it('S-BTN-369 takes {count: 2..4, on: first-run | every-run}, and refuses any other count, on or key', () => {
+    for (const passes of [{ count: 2, on: 'first-run' }, { count: 4, on: 'every-run' }]) {
+      const c = copy();
+      c.legs.review = { ...c.legs.review, passes };
+      expect(validateCourse(c)).toEqual([]);
+    }
+    for (const passes of [{ count: 1, on: 'first-run' }, { count: 5, on: 'first-run' }, { count: 2.5, on: 'first-run' }, { count: 2, on: 'later' }, { count: 2 }, { count: 2, on: 'first-run', model: 'x' }, 2, null]) {
+      const c = copy();
+      c.legs.review = { ...c.legs.review, passes };
+      expect([passes, rules(c)]).toEqual([passes, ['bound legs.review.passes']]);
+    }
+  });
+});
+
 describe('person legs (R-BTN-116)', () => {
   const personCourse = (): Course => {
     const c = copy();

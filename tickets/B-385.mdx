@@ -26,8 +26,8 @@ repos: [baton]
 3. `scripts/lib/core-routes.mjs` validates only the top-level `||` of an early-return method guard and the count of recognised inequalities; an extra method check leaves the inventory silently partial ([thread](https://github.com/immediately-run/baton/pull/370#discussion_r4660463446)).
 4. `scripts/check-api.mjs` matches table lines, so a Markdown table without an opening pipe drops out of both inventories, and pipe rows inside fenced examples are read as routes ([thread](https://github.com/immediately-run/baton/pull/370#discussion_r4660463448)).
 5. The section/rule pair check does not recognise the comma-separated form in source (`§13.1, R-BTN-113` in `src/core/baton.ts`) ([thread](https://github.com/immediately-run/baton/pull/370#discussion_r4660463451)).
-6. `scripts/lib/wiki-references.mjs` checks a code-span filename only when its suffix is on a fixed list, so `manifest.txt` is never checked ([thread](https://github.com/immediately-run/baton/pull/370#discussion_r4660463455)).
-7. §14 says every GET/HEAD row answers `HEAD` with the same status as `GET`, but the sealed gate in `src/core/baton.ts` runs before read dispatch and answers `HEAD` with `503 sealed` where an administrator's `GET` proceeds ([thread](https://github.com/immediately-run/baton/pull/370#discussion_r4660463458)).
+6. `scripts/lib/wiki-references.mjs` checks a bare code-span filename (one with no slash) only when its suffix is on a fixed list, so `manifest.txt` is never checked ([thread](https://github.com/immediately-run/baton/pull/370#discussion_r4660463455)).
+7. §14 says every GET/HEAD row answers `HEAD` with the same status as `GET`, but the sealed gate in `src/core/routes/index.ts` runs before read dispatch and answers `HEAD` with `503 sealed` where an administrator's `GET` proceeds ([thread](https://github.com/immediately-run/baton/pull/370#discussion_r4660463458)).
 
 ### What to build
 

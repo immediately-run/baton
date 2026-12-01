@@ -1,0 +1,52 @@
+---
+title: "B-439 — A pull request whose merged tree Baton holds a green run-tests for is not tested a second time in GitHub Actions"
+id: B-439
+project: baton
+status: available
+updated: 2026-11-30
+repos:
+  - baton
+tags:
+  - roadmap-item
+order: 1118
+description: "For the runner's own pull requests the suite runs twice. Design, then build, how CI may skip it when Baton holds a green run-tests for that exact merged tree, on a record Baton verified and never on the pull request's word."
+topics:
+  - baton
+owns: {}
+prs: []
+depends_on: [B-438]
+---
+
+**Brief:** the owner, 2026-11-30 (in a Claude Code session on bering), of CI's job limit: "I'd consider not relying on github actions to run tests but baton instead, wdyt?". To the supervisor's proposal, and to "Should I raise the CI limit to 40 minutes and file the two CI tickets?", the owner answered "yes".
+
+**Spec:** to be written by item 1. It touches [BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8)) and `docs/security-model.mdx` (reach 3).
+
+**Depends on:** B-438 (the faster suite may make this unneeded). The design (item 1) may be written now. Item 2 waits until there is a second test host, as the owner approved it on 2026-11-30 (in a Claude Code session on bering): "once there is a second test host", in the supervisor's plan, answered "Ok, do all of these please". **Related:** B-364 (`run-tests` tests the merged tree), B-412 (a red gate).
+
+### What is wrong today
+
+A runner's pull request is tested by `run-tests` on the host, merged with the default branch (B-364), then again by Actions. A pull request from a person or another session has no `run-tests`, and `main`'s own gate is `baton-deploy.yml`'s test job. Moving the first to Baton alone would save the repeat, but a `run-tests` result is the runner's report on its own work.
+
+### What to build
+
+1. **A design, by its own pull request, before any code.** What Baton records (the head, the merged tree's id, the default branch's head it merged, the result) and when the record stops counting (a push, a new default head). Who verifies it and how Actions reads it without a secret a pull request can use. What a compromised runner could get past it, against today. Which checks stay in Actions always. The owner lands it or declines it.
+2. **What the owner approves of it,** once a second host runs tests: today bering runs every `run-tests` leg, and its gates failed on load.
+
+### Exit criteria
+
+- [ ] The design is written, with the trust analysis, and the owner has answered it.
+- [ ] If approved: a scenario where a green record for that tree skips the suite, and scenarios where a record for another tree, a red one, a stale one, and a claim in the pull request's text each run it.
+
+### Trust
+
+A runner can report green for tests it did not run. Nothing here may let that report alone land or deploy code. Pull request text is untrusted.
+
+### Invariants
+
+- `baton-deploy.yml` runs the suite on `main` before it deploys.
+- A pull request with no record Baton verified runs the suite in Actions.
+- `check:*`, typecheck, the ticket-PR view and the package check run in Actions on every pull request.
+
+## Status
+
+_filed 2026-11-30. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._

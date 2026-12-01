@@ -22,11 +22,12 @@ repos: [baton]
 ### What is open
 
 1. The reconcile stub's PR mapping (`owns` in `src/defaults/pr-verify.ts`) passes only the PR number, head branch and repository to `ticketOwns`, so a fork's PR can count toward merge completeness by branch name alone; R-BTN-139 needs a same-repository head by immutable id, and a fork an explicit `prs:` entry, as the sync already checks ([thread](https://github.com/immediately-run/baton/pull/348#discussion_r4657908430)).
-2. The stale-push guard in `src/defaults/outside-work.ts` (and the CLI's `changesWork`) drops a qualifying hand push whenever a later verdict exists, even when that verdict cannot move the ticket: in `create-spec` at `reviewed`, changes then a hand fix then an approval emits neither fact ([thread](https://github.com/immediately-run/baton/pull/348#discussion_r4657908433)).
+2. The stale-push guard in `src/defaults/outside-work.ts` (and the CLI's `changesWork`, in `src/defaults/forges/github-facts.ts`) drops a qualifying hand push whenever a later verdict exists, even when that verdict cannot move the ticket: in `create-spec` at `reviewed`, changes then a hand fix then an approval emits neither fact ([thread](https://github.com/immediately-run/baton/pull/348#discussion_r4657908433)).
 3. `stationsReviewPr` (`src/defaults/course-pr.ts`) returns an inferred `approved` before it checks whether the PR closed, and the outside classifier skips closed PRs, so a closed PR with a prior approval Baton never applied stays queued for `review` instead of offering `conclude` ([thread](https://github.com/immediately-run/baton/pull/348#discussion_r4657908435)).
-4. A transient checkout-preparation failure before the reconcile leg starts still exhausts into a ticket-wide hold: no `claim_legs` row is running, the retry path ignores `claims.offered_leg`, and the displaced leg is not restored ([thread](https://github.com/immediately-run/baton/pull/348#discussion_r4657908438)).
+4. A transient checkout-preparation failure before the reconcile leg starts still exhausts into a ticket-wide hold: no `claim_legs` row is running, the retry path ignores `claims.offered_leg`, and the displaced leg is not restored ([thread](https://github.com/immediately-run/baton/pull/348#discussion_r4657908438)). Since then B-360 records the failed leg from `offered_leg` and gives the hold one timed retry, and B-359 leaves the ticket uncharged in a runner's failure burst; the attempt grouping and `restore` still ignore `offered_leg`.
 5. A valid ordinary evidence window over 1 MiB is refused by `src/core/board.ts`; the accepted head does not move, so every later observation rereads the same (or a larger) window and the board stalls indefinitely ([thread](https://github.com/immediately-run/baton/pull/348#discussion_r4657908440)).
 6. S-BTN-309's machine-key case (a board posted with a runner's machine key is accepted with its outside-work attestations stripped) is not implemented: `verifySync` refuses a runner key before reading the board, which matches R-BTN-93's sync authorization and S-BTN-55/S-BTN-156 but not S-BTN-309 ([round 1](https://github.com/immediately-run/baton/pull/348#discussion_r4657717291), [round 2](https://github.com/immediately-run/baton/pull/348#discussion_r4657908442)). Put to the owner as a one-letter decision in this ticket's PR: (a) amend S-BTN-309 to keep machine keys refused, or (b) widen R-BTN-93 so a granted machine key may post a board whose outside-work attestations are stripped.
+7. `buildPayload` (`src/defaults/sync.ts`) spreads the board's payload, whose `attestations` are the outside-work facts, then replaces them with the confirmation and output batch whenever that is non-empty. A post that carries both loses the outside-work facts (read on 2026-12-01, not tested).
 
 ### What to build
 
@@ -36,10 +37,11 @@ repos: [baton]
 4. Classify pre-start failures by the claim's `offered_leg` for current and historical attempts, so reconcile exhaustion restores the displaced leg; test claiming the displaced leg after that path.
 5. Let the sync make progress across the transport bound without dropping evidence (split the window across posts the server accepts in order, or advance a cursor per accepted part); test a window over 1 MiB.
 6. Carry out the owner's answer to item 6: either amend S-BTN-309 and its test, or implement the accept-and-strip path with the spec change beside it.
+7. Post both sets of attestations, within the per-post limit; test a post that carries each kind.
 
 ### Exit criteria
 
-- S-BTN-309's test file covers items 1 to 5, and the machine-key case as the owner rules.
+- S-BTN-309's test file covers items 1 to 5 and 7, and the machine-key case as the owner rules.
 - `npm test` and `npm run typecheck` green; `node cli/baton.mjs test-course . create-pr` reports no violations.
 
 ### Trust

@@ -1,5 +1,6 @@
 import { FORGES } from '../core/forges';
 import { isForgePath } from '../core/links';
+import { checkOutsideNeed, OUTSIDE_NEEDS_MAX } from '../core/validate';
 // tickets-markdown.ts — the CLI's default ticket source (BATON_SPEC §2f R-BTN-74): every
 // `*.md`/`*.mdx` file under the `items` setting whose frontmatter carries an `id` and no other page kind is a ticket.
 // Pure over injected file texts, so the sync command reads the tree and this decides; the same
@@ -46,6 +47,8 @@ export interface TicketSource {
   /** Whether a ticket's `version` pins its content (`pinned`: read at the version) or only
    *  marks a moment (`current`: read now, compared). Absent: the source declares nothing. */
   versions?: 'pinned' | 'current' | null;
+  /** Report live tickets with no rank as missing orders, without changing source identity. */
+  reportUnranked?: boolean;
   /** One ticket as the leg reads it, at `version` for a pinned source. Required of a source
    *  that declares `versions`. */
   read?(id: string, o?: { version?: string | null; checkout?: string }): Promise<{ version?: string; ticket: unknown }>;
@@ -62,17 +65,21 @@ export function parseFrontmatter(text: string): Record<string, unknown> | null {
     const line = lines[i];
     const kv = /^([A-Za-z][A-Za-z0-9_-]*):\s*(.*)$/.exec(line);
     if (!kv) continue; // prose or malformed lines are not fields
-    const [, key, rest] = kv;
+    const [, key, raw] = kv;
+    const rest = key === 'needs' ? stripNeedComment(raw, raw.startsWith('[')) : raw;
     if (rest.trim() === '') {
-      // A block list: every following `- item` line.
+      // Comments and blank lines do not end a block list; the next field does.
       const items: string[] = [];
-      while (i + 1 < lines.length && /^\s+-\s+/.test(lines[i + 1])) {
+      while (i + 1 < lines.length) {
+        const next = lines[i + 1];
+        const item = /^\s*-\s+(.*)$/.exec(next);
+        if (item) items.push(unquote(key === 'needs' ? stripNeedComment(item[1]) : item[1]));
+        else if (!/^\s*(?:#.*)?$/.test(next)) break;
         i++;
-        items.push(unquote(lines[i].replace(/^\s+-\s+/, '')));
       }
       out[key] = items;
     } else if (/^\[.*\]$/.test(rest.trim())) {
-      out[key] = rest.trim().slice(1, -1).split(',').map(unquote).filter(Boolean);
+      out[key] = inlineList(rest.trim().slice(1, -1));
     } else {
       out[key] = unquote(rest);
     }
@@ -80,11 +87,54 @@ export function parseFrontmatter(text: string): Record<string, unknown> | null {
   return out;
 }
 
+/** A YAML comment starts at a separated hash outside a quoted list entry. */
+function stripNeedComment(text: string, inline = false): string {
+  let quote = '';
+  let atEntryStart = true;
+  for (let i = inline ? 1 : 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quote) {
+      if (quote === '"' && ch === '\\') i++;
+      else if (quote === "'" && ch === "'" && text[i + 1] === "'") i++;
+      else if (ch === quote) quote = '';
+    } else if (ch === '#' && (i === 0 || /\s/.test(text[i - 1]))) {
+      return text.slice(0, i);
+    } else if (inline && ch === ',') {
+      atEntryStart = true;
+    } else if (!/\s/.test(ch)) {
+      if (atEntryStart && (ch === '"' || ch === "'")) quote = ch;
+      atEntryStart = false;
+    }
+  }
+  return text;
+}
+
 /** A value without its surrounding quotes, `"a"` or `'a'`. */
 const unquote = (v: string): string => {
   const t = v.trim();
   return /^(["']).*\1$/.test(t) && t.length >= 2 ? t.slice(1, -1) : t;
 };
+
+/** A quote opens only at the start of an entry: an apostrophe in plain text is literal. */
+function inlineList(text: string): string[] {
+  const items: string[] = [];
+  let start = 0;
+  let quote = '';
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === '\\' && quote === '"') i++;
+      else if (ch === quote) quote = '';
+    } else if (ch === ',') {
+      items.push(unquote(text.slice(start, i)));
+      start = i + 1;
+    } else if ((ch === '"' || ch === "'") && !text.slice(start, i).trim()) {
+      quote = ch;
+    }
+  }
+  items.push(unquote(text.slice(start)));
+  return items.filter(Boolean);
+}
 /** A scalar field, as the text the file wrote (`id: 0042` is the id `0042`, never `42`). */
 const str = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
 /** A list field: a list, or one scalar standing for a list of one (`depends_on: S0`). */
@@ -100,16 +150,7 @@ export function resolveTicketRepo(name: string, aliases?: Record<string, string>
 
 const CLOSED: Record<string, 'done' | 'withdrawn'> = { done: 'done', withdrawn: 'withdrawn', superseded: 'withdrawn', deferred: 'withdrawn' };
 
-/** The markdown source over `files` (S-BTN-43, [DIB-12](https://github.com/immediately-run/dibber/blob/main/tickets/DIB-12.md)): the board's `tickets` and `closed`. A duplicate `id`, or
- * a `repos` short name with no mapping, throws naming the file — the sync fails, nothing is
- * posted. Unknown frontmatter fields are ignored, so an existing wiki needs no rewrite. */
-export function ticketsMarkdown(files: MarkdownFile[], settings: MarkdownSettings = {}): TicketsResult {
-  const itemsDir = settings.items ?? 'tickets';
-  const defaultCourse = settings.default_course ?? 'create-pr';
-  const tickets: SourceTicket[] = [];
-  const closed: { id: string; as: 'done' | 'withdrawn' }[] = [];
-  const byId = new Map<string, string>(); // id → file, for duplicate detection
-  const openChildren = new Map<string, string[]>(); // parent id → its live children (R-BTN-86)
+function* markdownEntries(files: MarkdownFile[]) {
   for (const f of files) {
     // Every `*.md` or `*.mdx` file (R-BTN-74), the extension in any case: a space or a non-ASCII
     // letter in the name is still a ticket.
@@ -121,11 +162,40 @@ export function ticketsMarkdown(files: MarkdownFile[], settings: MarkdownSetting
     // than silently unranking the ticket.
     // Every value stays text; `order` alone is parsed, being the one field that is a number.
     const order = fm.order == null || fm.order === '' ? null
-      : typeof fm.order === 'string' && /^-?\d+(\.\d+)?$/.test(fm.order) ? Number(fm.order) : Number.NaN;
+      : typeof fm.order === 'string' && /^-?\d+(\.\d+)?(e[+-]?\d+)?$/i.test(fm.order) ? Number(fm.order) : Number.NaN;
     if (order != null && !Number.isFinite(order)) throw new Error(`${f.path}: order ${JSON.stringify(fm.order)} is not a number`);
+    const status = str(fm.status) ?? '';
+    yield { f, fm, id, order, as: Object.hasOwn(CLOSED, status) ? CLOSED[status] : undefined };
+  }
+}
+
+/** Inherit an explicitly ranked parent; otherwise use the median of the ranked open files. */
+export function filingOrder(files: MarkdownFile[], parent?: string): number {
+  const orders: number[] = [];
+  for (const entry of markdownEntries(files)) {
+    if (entry.order == null) continue;
+    if (entry.id === parent) return entry.order;
+    if (!entry.as) orders.push(entry.order);
+  }
+  orders.sort((a, b) => a - b);
+  const mid = Math.floor(orders.length / 2);
+  if (!orders.length) return 0;
+  return orders.length % 2 ? orders[mid] : orders[mid - 1] / 2 + orders[mid] / 2;
+}
+
+/** The markdown source over `files` (S-BTN-43, [DIB-12](https://github.com/immediately-run/dibber/blob/main/tickets/DIB-12.md)): the board's `tickets` and `closed`. A duplicate `id`, or
+ * a `repos` short name with no mapping, throws naming the file — the sync fails, nothing is
+ * posted. Unknown frontmatter fields are ignored, so an existing wiki needs no rewrite. */
+export function ticketsMarkdown(files: MarkdownFile[], settings: MarkdownSettings = {}): TicketsResult {
+  const itemsDir = settings.items ?? 'tickets';
+  const defaultCourse = settings.default_course ?? 'create-pr';
+  const tickets: SourceTicket[] = [];
+  const closed: { id: string; as: 'done' | 'withdrawn' }[] = [];
+  const byId = new Map<string, string>(); // id → file, for duplicate detection
+  const openChildren = new Map<string, string[]>(); // parent id → its live children (R-BTN-86)
+  for (const { f, fm, id, order, as } of markdownEntries(files)) {
     if (byId.has(id)) throw new Error(`${f.path}: id ${id} already appears in ${byId.get(id)}`);
     byId.set(id, f.path);
-    const as = CLOSED[str(fm.status) ?? ''];
     if (as) {
       closed.push({ id, as });
       continue;
@@ -138,6 +208,18 @@ export function ticketsMarkdown(files: MarkdownFile[], settings: MarkdownSetting
       throw new Error(`${f.path}: repos names ${unknown}, which the baton.json repos map does not resolve`);
     }
     const dep = strList(fm.depends_on);
+    const rawNeeds = fm.needs ?? [];
+    if (!Array.isArray(rawNeeds) || rawNeeds.length > OUTSIDE_NEEDS_MAX) {
+      throw new Error(`${f.path}: needs must be a list of at most ${OUTSIDE_NEEDS_MAX}`);
+    }
+    const needs = rawNeeds.map((raw, i) => {
+      const colon = raw.indexOf(':');
+      const kind = colon < 0 ? '' : raw.slice(0, colon);
+      const text = raw.slice(colon + 1).trim();
+      const need = kind === 'release' ? { kind, text, met: false } : { kind, text };
+      if (!checkOutsideNeed(need)) throw new Error(`${f.path}: needs entry ${i + 1} must be release:package@version or person:text (at most 128 characters of plain text)`);
+      return need;
+    });
     const parent = fm.parent != null ? String(fm.parent) : null;
     if (parent != null) openChildren.set(parent, [...(openChildren.get(parent) ?? []), id]);
     tickets.push({
@@ -149,6 +231,7 @@ export function ticketsMarkdown(files: MarkdownFile[], settings: MarkdownSetting
       operator_only: tags.includes('OP'),
       expedite: tags.includes('EXPEDITE'),
       depends_on: dep,
+      ...(needs.length ? { outside_needs: needs } : {}),
       blocked_by: [],
       repos: resolved as string[],
       rank: order != null ? Math.max(0, Math.round(order)) : null,

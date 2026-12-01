@@ -22,7 +22,7 @@ repos: [baton]
 ### What is open
 
 1. A held post skips `applyPending` but still passes its placements to `Stations.apply` (`refreshStations` in `src/core/sync.ts`). If the ticket was earlier listed without a placement, this queues it at the posted station while its imported position is still pending; a later accepted placement then inserts a second `ticket_stations` row (`applyPending` in `src/core/ownerState.ts`) and the post rolls back ([thread](https://github.com/immediately-run/baton/pull/340#discussion_r4657473706)).
-2. `applyPending` consumes the pending row whenever the post's station map names the ticket, before any course-name check. A syntactically valid but unknown station is then cleared as off-graph by `Stations.apply` without refusing the post, and the next valid refresh has no imported position left to restore ([thread](https://github.com/immediately-run/baton/pull/340#discussion_r4657473709)).
+2. `applyPending` consumes the pending row whenever the post's station map names the ticket, before any course-name check. On a course with no fact or reconcile leg (with one, Baton keeps its own station), a syntactically valid but unknown station is then cleared as off-graph by `Stations.apply` without refusing the post, and the next valid refresh has no imported position left to restore ([thread](https://github.com/immediately-run/baton/pull/340#discussion_r4657473709)).
 
 ### What to build
 

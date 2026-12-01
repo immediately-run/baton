@@ -1,3 +1,5 @@
+import { MIGRATIONS } from '../../src/migrations';
+
 // Rewinding a migrated database must remove views and cross-table triggers before their
 // source tables. SQLite otherwise keeps an invalid view while older ALTER TABLEs run.
 export function dropDerivedSchema(sql: SqlStorage): void {
@@ -6,6 +8,36 @@ export function dropDerivedSchema(sql: SqlStorage): void {
 }
 
 export const TIER_DROP_FORGE_REPO = 'fixture/tier-drop';
+
+/** Rebuild the pre-outside-needs schema, including the soak migrations already on main. */
+export function rewindOutsideNeeds(sql: SqlStorage): void {
+  sql.exec('PRAGMA foreign_keys = OFF');
+  dropDerivedSchema(sql);
+  for (const o of sql.exec("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'").toArray()) sql.exec(`DROP TABLE "${o.name}"`);
+  sql.exec('CREATE TABLE _baton_migrations (id INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL)');
+  // Replay the base schema in registry order, not numerical order.
+  for (const m of MIGRATIONS.filter(({ id }) => id <= 155)) {
+    sql.exec(m.sql);
+    sql.exec('INSERT INTO _baton_migrations VALUES (?, 1)', m.id);
+  }
+}
+
+export function seedSoakPosition(sql: SqlStorage): void {
+  sql.exec('INSERT INTO soak_positions (repository_id, at) VALUES (?, ?)', 'docs', 10);
+}
+
+/** Clear the repository and credentials seeded by historical migrations. */
+export function clearImportTarget(sql: SqlStorage): void {
+  sql.exec("DELETE FROM repository_owners; DELETE FROM repositories; DELETE FROM credentials WHERE kind != 'legacy'");
+}
+
+/** An imported acknowledgement still waiting for the first ticket sync. */
+export function seedPendingPersonNeed(sql: SqlStorage, text: string) {
+  const row = { ticket_id: 'needs:A', idx: 1, text };
+  sql.exec(`INSERT INTO repositories (id, github, default_branch, sync_workflow) VALUES ('needs', 'o/needs', 'main', 'sync.yml')`);
+  sql.exec(`INSERT INTO pending_owner_state (repository_id, ticket_id, kind, key, row_json) VALUES ('needs', ?, 'need', '1', ?)`, row.ticket_id, JSON.stringify(row));
+  return row;
+}
 
 /** A deployed, capped runner and a board whose raw parents form a cycle, before 0142. */
 export function seedPreTierDropBoard(sql: SqlStorage, { fingerprint, publicKey, secretHash, at, oldHead, aHash, bHash, author }: {
@@ -34,4 +66,14 @@ export function setTierDropRank(sql: SqlStorage, rank: number): void {
 
 export function setTierDropReady(sql: SqlStorage, state: 'ready' | 'waiting'): void {
   sql.exec("UPDATE ticket_next_legs SET state = ? WHERE ticket_id = 'docs:A'", state);
+}
+import type { Store } from '../../src/core/ports';
+
+export const RUNNER_FAULT_TABLES = ['runner_fault_backoff', 'runner_fault_episodes', 'runner_fault_samples'] as const;
+
+/** Rewind only the additive runner-fault migration, retaining the installed main schema. */
+export function rewindRunnerFaultMigration(store: Store, migration: number) {
+  for (const table of RUNNER_FAULT_TABLES) store.exec(`DROP TABLE ${table}`);
+  store.exec('ALTER TABLE repositories DROP COLUMN runner_faults');
+  store.exec('DELETE FROM _baton_migrations WHERE id = ?', migration);
 }

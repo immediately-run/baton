@@ -1,7 +1,7 @@
 import { DEFAULT_FORGE, FORGE_SHAPES, hasPrs, PR_FORGES, type Forge, type PrForge } from '../../core/forges';
 import { isForgePath, isWebBase } from '../../core/links';
 import { githubFactReader } from './github-facts';
-import { field, immutableId, openRef, opened, prNumber, prState, rest, sameRepository } from './rest';
+import { field, immutableId, openRef, opened, prNumber, prState, rest, sameRepository, sha } from './rest';
 import { readRestFacts, type RestFactShape } from './rest-facts';
 import type { FactContext, ForgeClient, ForgeOptions, ForgeRegistration, ForgeRepo, OpenPr } from './types';
 
@@ -202,7 +202,16 @@ export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
     async listPrs() {
       if (cli) return listCli(cli, repoFlag, 'all');
       const query = adapter.allQuery ?? (adapter.cli ? 'state=all' : '');
-      return (await all(`${pulls}${query ? `?${query}` : ''}`)).map((p) => ({ ...adapter.head(p), state: adapter.restFacts?.state(p) ?? (field(p, 'merged_at') ? 'merged' : prState(field(p, 'state'))) }));
+      return (await all(`${pulls}${query ? `?${query}` : ''}`)).map((p) => ({ ...adapter.head(p),
+        state: adapter.restFacts?.state(p) ?? (field(p, 'merged_at') ? 'merged' : prState(field(p, 'state'))),
+        ...mergeRefs(repo.forge === 'gitlab' ? field(p, 'target_branch') : field(p, 'base', 'ref'),
+          field(p, 'merge_commit_sha') ?? field(p, 'squash_commit_sha')) }));
+    },
+    async defaultBranch() {
+      if (cli) return cliDefaultBranch(cli, repoFlag);
+      const branch = field(await api.request(adapter.restFacts?.identity(path) ?? `/repos/${path}`), 'default_branch');
+      if (typeof branch !== 'string' || !branch) throw new Error('forge answered no default branch');
+      return branch;
     },
     async comment(number, body) {
       if (!prNumber(number)) throw new Error('invalid PR number');
@@ -302,11 +311,22 @@ export function evidenceReader(home: ForgeRepo | null, known: readonly ForgeRepo
 
 /** Compatibility for a detached test or older runner without repository coordinates. */
 export function listCli(run: (args: string[]) => string, repository?: string, state = 'open') {
-  const text = run(['pr', 'list', '--state', state, '--limit', '300', '--json', 'number,headRefName,headRefOid,isCrossRepository,state', ...(repository ? ['--repo', repository] : [])]);
+  const text = run(['pr', 'list', '--state', state, '--limit', '300', '--json', 'number,headRefName,headRefOid,isCrossRepository,state,baseRefName,mergeCommit', ...(repository ? ['--repo', repository] : [])]);
   let items: unknown;
   try { items = JSON.parse(text); } catch { /* diagnosed below */ }
   if (!Array.isArray(items) || items.length > 300) throw new Error(`gh pr list answered no PR list: ${text.slice(0, 200)}`);
-  return items.map((p) => ({ ...openRef(p?.number, p?.headRefName, p?.headRefOid), sameRepository: p?.isCrossRepository === false, state: p?.state?.toLowerCase() }));
+  return items.map((p) => ({ ...openRef(p?.number, p?.headRefName, p?.headRefOid), sameRepository: p?.isCrossRepository === false,
+    state: prState(p?.state?.toLowerCase()), ...mergeRefs(p?.baseRefName, p?.mergeCommit?.oid) }));
+}
+
+function mergeRefs(base: unknown, oid: unknown) {
+  return { ...(typeof base === 'string' && base ? { baseRefName: base } : {}), ...(sha(oid) ? { mergeSha: oid } : {}) };
+}
+
+export function cliDefaultBranch(run: (args: string[]) => string, repository?: string): string {
+  const branch = JSON.parse(run(['repo', 'view', ...(repository ? [repository] : []), '--json', 'defaultBranchRef']))?.defaultBranchRef?.name;
+  if (typeof branch !== 'string' || !branch) throw new Error('forge answered no default branch');
+  return branch;
 }
 
 function commentUrl(prUrl: string, url: string): string {

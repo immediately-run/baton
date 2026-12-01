@@ -65,6 +65,7 @@ here; every other cause is its rule's.
 | `stale-selection`, `not-open`, `duplicate`, `lease-lost` | | a verdict refused (R-BTN-205) |
 | `blocked` | | R-BTN-75 |
 | `backing-off` | `until` | R-BTN-122 |
+| `runner-backing-off` | `until` | R-BTN-122 |
 | `barred-tag` | | R-BTN-60, R-BTN-67 |
 | `stale-skills` | | R-BTN-65 |
 | `no-eligible-ticket` | | §9.1 |
@@ -140,13 +141,20 @@ here; every other cause is its rule's.
 | `GET/HEAD /v1/repositories/{repository}/attestations` | reader | `?subject=<ticket>`, `?type=`, `?live=1`, `?cursor=` | `{attestations: [{id, type, subject: {ticket}, value, writer: {credential, classes[], touched}, at, lapses_at, revoked_at}], next_cursor?, writable_types: [type], writable_why, types, not_built}` (`attestation.list`), newest first, 100 a page: each applied answer to a person leg and each fact arrival and piece of evidence R-BTN-203 brings, the attestation held; `writable_types` the types the caller may write on `POST …/attestations` | R-BTN-116, R-BTN-181, R-BTN-185 |
 | `GET/HEAD /v1/repositories/{repository}/sync` | reader | `?since=<ISO time>` (7 days unless given, 30 at most) | `{repository, head: {sha, parent_sha, received_at, ticket_count, observation, source} \| null, observation: {last, last_handed_out, outstanding: {number, handed_out_at, age_s, void} \| null}, last_post: {at, sha, accepted, code?} \| null, dispatch: {sync_workflow, mirror_workflow, last_sync_dispatch_at, window, last_resync_request_at, last_refusal}, held: [{sha, parent_sha, head_sha, ticket_count, received_at, auto_accept_at, accepted_at}], mode: {mode, cutover_at}, adoptions?, discrepancies: {since, by_kind, rows: [{id, ticket_id, claim_id, at, sub, baton, git, observation}], truncated}, allowed: [action id], not_built, server_time}` (`repo.sync`); `adoptions` for an administrator alone | R-BTN-11, R-BTN-28, R-BTN-62, R-BTN-85 |
 | `GET/HEAD /v1/repositories/{repository}/board` | owner, member, a runner granted there, admin | — | `{repository, ready[], holders: [{ticket_id, worker_id, hostname, session_name, lease_ends_at, session_url, session_link}], granted_capabilities: string[] \| null, server_time}`; `holders` are the repository's live claims | R-BTN-179 |
+| `GET/HEAD /v1/repositories/{repository}/report/soak` | reader | `?from=&to=&max-idle-share=&max-stale-hours=` | release soak | R-BTN-368 |
 | `GET/HEAD /v1/repositories/{repository}/stats` | reader | `?since=` | per station and leg, wait and run times; ends by reason and detail; suspensions; advice overridden; `off-graph` — aggregates and ids only | §5 |
 | `GET/HEAD /v1/repositories/{repository}/policy` | reader | — | unsigned policy and guarantees, with CLI compatibility fields | R-BTN-189 |
 | `POST /v1/repositories/{repository}/sequences/{kind}/next` | reader, or sync | `{floor?, for?}`, or an empty body; a body that is not JSON is `invalid-params` | `{kind, number}` | R-BTN-199 |
 | **Owner** | | | | |
 | `POST /v1/owner/{repository}/tickets/{ticket}/resolve` | owner | `{restart, condition_id?}`; `condition_id` required when the ticket has more than one open condition taking a restart | `{ok: true}`; `invalid-params` for a restart the condition does not offer | R-BTN-163 |
+| `POST /v1/owner/{repository}/resolve` | owner | `{decision: 'baton:retries', answer: 'retry' or 'park', station?, since?, dry_run?}` | `{ok, answer, dry_run, tickets: [{ticket_id, station, opened_at}]}`; answers the matching open decisions in one transaction, or lists them without writes for `dry_run`; `since` is an inclusive ISO 8601 UTC instant | R-BTN-127, R-BTN-122 |
+| `POST /v1/ui/repositories/{repository}/resolve` | administrator session | same batch, `confirm: true` to apply | same result; the Conditions screen's grouped retry action, within the administrator's existing authority over holds | R-BTN-127, R-BTN-122 |
+| `POST /v1/admin/repositories/{repository}/resolve` | administrator | same batch and confirmation as the dashboard | same result; key equivalent of the dashboard action | R-BTN-186 |
 | `POST /v1/repositories/{repository}/attestations` | an owner key, a member key or a `human_only` key | `{type, subject, value, nonce, lapses_at?}`; the writer is the credential, a session's its key's role; who may write a person's answer is R-BTN-181's | `{id}` | R-BTN-116, R-BTN-181, R-BTN-185, R-BTN-191, R-BTN-204 |
 | `POST /v1/owner/{repository}/grants` | owner | `{public_key, hostname?, label?, capabilities[], max_claims?, deliver_interactions?}`, or `{name, api_key: true, capabilities[], max_claims?}` | `{ok, pending: true}`; `{api_key}` once for the second form; `conflict` | R-BTN-4, R-BTN-58, R-BTN-117, R-BTN-146, R-BTN-163 |
+| `POST /v1/owner/{repository}/tokens` | `approvers.members` owner | `{role: "runner", capabilities?, ttl_s?, uses?, grant_ttl_s?}` | `{id, token}`, shown once | R-BTN-117 |
+| `POST /v1/owner/{repository}/tokens/{id}/revoke` | `approvers.members` owner | `{confirm: true}` | `{ok: true}` | R-BTN-117 |
+| `POST /v1/register` | `Authorization: Baton-Token <token>`; to re-key, the current key and `Baton-Registration-Token` | `{name, public_key}` or `{name, api_key: true}` | `{credential_id, grant, api_key?}`; `unauthenticated` for an unknown, spent, expired or revoked token; `conflict` for a bound name | R-BTN-117 |
 | `POST /v1/owner/{repository}/grants/{fingerprint}/revoke` | owner | `{confirm: true}` | `{ok: true}` | R-BTN-58 |
 | `GET/HEAD /v1/owner/{repository}/grants` | owner, session (administrator, owner) | — | `{repository, owners: [{repository_id, fingerprint, kind: ssh \| api, human_only, added_by, added_at}], grants: [{credential_id, hostname, label, repository_id, capabilities, max_claims, deliver_interactions, granted_by, granted_at, other_repositories[]}], settings, bars: [{…, set_by}], sync_keys: [{fingerprint, role, added_by, added_at}], dependency_consents: [{repository, granted_by, granted_at}], members: [{fingerprint, kind: ssh \| api, answers[], added_by, added_at}], not_built: {<kind>: <the rule or ticket that builds it>}, server_time}`; a key is listed by its fingerprint, never its line | R-BTN-93, R-BTN-146, R-BTN-179 |
 | `POST /v1/owner/{repository}/members` | owner | `{public_key, answers[]}` to add; `{fingerprint, answers[]}` to change; `{fingerprint, remove: true, confirm: true}` | `{ok: true}`; `conflict` for a key holding another role (§12.1); not built (B-338) | R-BTN-204 |
@@ -161,7 +169,7 @@ here; every other cause is its rule's.
 | `GET /v1/sync/wanted` | sync or mirror | — | `{wanted, since?, head_sha}` for the caller's repository and role; `head_sha` is null before the first post | R-BTN-94 |
 | `POST /v1/sync/want` | sync | — | `{ok: true}` | R-BTN-94 |
 | `POST /v1/owner/{repository}/sync-want` | owner key | — | `{ok: true}` | R-BTN-94 |
-| `POST /v1/sync/observation` | sync | an empty body, or `{release: <number>}` | §4.3's observation; a release `{released: <number>}` | R-BTN-11, R-BTN-62, R-BTN-126, R-BTN-139, R-BTN-140, R-BTN-150, R-BTN-203 |
+| `POST /v1/sync/observation` | sync | an empty body, or `{release: <number>, failure?: "read-failed"}` | §4.3's observation; a release `{released: <number>}` | R-BTN-11, R-BTN-62, R-BTN-126, R-BTN-139, R-BTN-140, R-BTN-150, R-BTN-203 |
 | `POST /v1/sync/board` | sync | the board post (§4), with `legs_landed?: {count, tickets}` | `{ok: true}`; `head-moved`; `snapshot-rejected` for a held `force` post | R-BTN-11, R-BTN-147, R-BTN-149, R-BTN-190 |
 | `POST /v1/github/webhook` | the GitHub App, by `X-Hub-Signature-256` | a delivery | `204`; repeats and the sync's own events ignored | R-BTN-73 |
 | `POST /v1/forges/{repository}/notify` | a GitLab or Gitea notification, verified against `BATON_FORGE_SECRETS` | the notification | not built: `not-found`, or `too-large` over R-BTN-73's cap | R-BTN-95 |
@@ -198,6 +206,7 @@ here; every other cause is its rule's.
 | `POST /v1/ui/overrides/{ticket}` | session (administrator, owner) | `{expedite}` or `{hold}` | `{ok: true}` | §6 |
 | `POST /v1/admin/overrides/{ticket}` | administrator | `{expedite}` or `{hold}` | `{ok: true}` | §6 |
 | `POST /v1/owner/{repository}/overrides/{ticket}` | owner | `{expedite}` or `{hold}` | `{ok: true}` The ticket must be in this repository. | §6 |
+| `POST /v1/owner/{repository}/tickets/{ticket}/needs/met` | owner key | `{index}` | `{ok: true}` Acknowledges a current person need. | R-BTN-120 |
 | `POST /v1/ui/board/accept` | session (administrator) | `{repository, sha}` | `{ok: true}` (`repo.accept-post`); `not-found` for no such held history | R-BTN-11 |
 | `POST /v1/admin/board/accept` | administrator | `{repository, sha}` | `{ok: true}` (`repo.accept-post`); `not-found` for no such held history | R-BTN-11 |
 | `POST /v1/ui/resync` | session (administrator, owner) | `{repository}` | `{ok: true}` (`repo.resync`): the repository's sync workflow is dispatched, as a delivery dispatches it; `conflict` within 30 seconds of the last one or with no sync workflow registered; `invalid-params` for `force` or `sha` | R-BTN-73, R-BTN-94 |

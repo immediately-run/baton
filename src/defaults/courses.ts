@@ -18,6 +18,8 @@ export interface StationCtx {
   facts: PrFact[];
   branchPatterns: string[];
   repository: string | null;
+  /** The default-branch commit read by this sync. */
+  defaultHead?: string;
   /** The course file as the checkout has it: the bounds the function reads. */
   graph: Record<string, unknown>;
   /** B-110: Baton's own record, read with the sync's observation — the owner's answers to posted
@@ -184,12 +186,13 @@ const ADJUDICATE: AgentLeg = { ask: { name: 'adjudication', values: ['merge', 'o
 
 const CREATE_PR: BuiltIn = {
   id: 'create-pr',
-  // 5: B-311's reconcile leg (min_runner_version 3).
-  version: 5,
+  // 6: B-429's inference needs. A runner without `executor.provides` is refused rule 4 by them, so
+  // min_runner_version stays 3 (B-311's reconcile leg).
+  version: 6,
   summary: 'implement a ticket in a PR, gate every review round behind its tests, review it in up to three blind rounds, fix, hand the third round\'s blockers to the owner, merge',
   course: CREATE_PR_COURSE,
   reads: 'prs',
-  stations: (ctx) => stationsPr({ tickets: ctx.tickets, facts: ctx.facts, closed: ctx.closed, done: ctx.done, branchPatterns: ctx.branchPatterns, repository: ctx.repository, graph: ctx.graph as PrGraph, ...(ctx.baton ? { baton: ctx.baton } : {}) }),
+  stations: (ctx) => stationsPr({ tickets: ctx.tickets, facts: ctx.facts, closed: ctx.closed, done: ctx.done, branchPatterns: ctx.branchPatterns, repository: ctx.repository, graph: ctx.graph as PrGraph, baton: ctx.baton, defaultHead: ctx.defaultHead }),
   legs: {
     // B-81: the stub verifies its PR on the forge (open, on a branch the patterns map to this
     // ticket, its head pushed) before returning pr-open — never the agent's exit code alone.

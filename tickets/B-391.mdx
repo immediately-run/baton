@@ -23,7 +23,7 @@ repos: [baton]
 
 The owner lifted B-30's `no_chain_from` on `review` on 2026-11-25, but the `finished_self_loop` end the PR added stays: the runner sends it on every suspension after a closed self-loop (`src/runner/claimRun.ts`, `advanceLeg`), for bounds and locks as well as refusals.
 
-1. If a sync removes the self-loop between the leg's close and the end, core checks `finished_self_loop` against the new graph and answers `invalid-params` (`src/core/claims.ts`); the runner rethrows and drops its slot while Baton still holds the claim active ([thread](https://github.com/immediately-run/baton/pull/347#discussion_r4657713642)).
+1. If a sync removes the self-loop between the leg's close and the end, core checks `finished_self_loop` against the new graph and answers `invalid-params` (`src/core/claims.ts`); the runner rethrows and drops its slot. The next steady heartbeat ends the claim `released:lease-lost`, as read (not run), so the finished run is lost rather than the claim held ([thread](https://github.com/immediately-run/baton/pull/347#discussion_r4657713642)).
 2. `finished_self_loop` is a public `/end` field, but §9.4's payload list, "stated here once", does not name it or its requirements (a suspension, `ended_at_sha`, a graph whose running leg has the current station as an outcome) ([thread](https://github.com/immediately-run/baton/pull/347#discussion_r4657713647)).
 
 ### What to build

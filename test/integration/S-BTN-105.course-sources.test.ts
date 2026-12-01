@@ -13,7 +13,7 @@ import { initMain, parseSyncArgs, showCourseMain, syncMain } from '../../src/def
 import { dropCourse, loadCourse, sourceContext } from '../../src/runner/home';
 import { BatonApi } from '../../src/runner/api';
 import { Runner } from '../../src/runner/runner';
-import { advance, claimItem, confirmClaimForScenario, cutover, endClaim, ORIGIN, register, rows, setClock, syncToken, TOKENS } from '../helpers';
+import { INFERS, advance, claimItem, confirmClaimForScenario, cutover, endClaim, ORIGIN, register, rows, setClock, syncToken, TOKENS } from '../helpers';
 
 const headerPairs = (headers: Pick<Headers, 'forEach'>): [string, string][] => {
   const pairs: [string, string][] = [];
@@ -69,7 +69,7 @@ describe('S-BTN-105 a course from its source, one leg overridden', () => {
     const at = async () => (await rows<{ station: string; next_leg: string | null }>('SELECT station, next_leg FROM ticket_stations WHERE ticket_id = ?', 'docs:T-1'))[0];
     expect(await at()).toMatchObject({ station: 'filed', next_leg: 'implement' });
     await cutover();
-    const runner = await register('vm-a', { courses: [{ repository: 'docs', course: 'create-pr', version: 3 }] });
+    const runner = await register('vm-a', { ...INFERS, courses: [{ repository: 'docs', course: 'create-pr', version: 3 }] });
     const held = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:T-1' });
     expect(held.status).toBe(200);
     const claim = held.json.claim_id;
@@ -84,7 +84,7 @@ describe('S-BTN-105 a course from its source, one leg overridden', () => {
     // (R-BTN-10) is S-BTN-63's, so it is taken as given here.
     await confirmClaimForScenario(claim, T0);
     expect(await at()).toMatchObject({ station: 'pr-open', next_leg: 'review' });
-    const reviewer = await register('vm-b', { courses: [{ repository: 'docs', course: 'create-pr', version: 3 }] });
+    const reviewer = await register('vm-b', { ...INFERS, courses: [{ repository: 'docs', course: 'create-pr', version: 3 }] });
     const round = await claimItem('vm-b', reviewer.secret, { ticket_id: 'docs:T-1' });
     expect(round.status).toBe(200);
     const reviewClaim = round.json.claim_id;
@@ -123,11 +123,15 @@ export async function run(ctx, standard) {
       expect(result).toEqual({ reached: 'reviewed', next: 'fix', verdict: 'changes' });
       expect(readFileSync(join(dir, 'instruction.log'), 'utf8')).toBe('Home review instructions\n');
       expect(readFileSync(join(dir, 'gate.log'), 'utf8')).toContain('two blind reviewers');
-      expect(await leg.close(ctx, result)).toBe('https://github.com/o/r/pull/7#issuecomment-1');
+      const evidence = await leg.close(ctx, result);
+      expect(evidence).toBe('https://github.com/o/r/pull/7#issuecomment-1');
       const body = readFileSync(join(bin, 'body'), 'utf8');
       expect(body.split('\n')[0]).toBe('<!-- baton:verdict changes -->');
       expect((await endClaim('vm-b', reviewer.secret, reviewClaim, { end_reason: 'done', reached: result.reached, next: result.next,
-        ended_at_sha: 'https://github.com/o/r/pull/7#issuecomment-1' })).status).toBe(200);
+        ended_at_sha: evidence })).status).toBe(200);
+      // The next forge read sees the verdict the fake close just published on this PR.
+      writeFileSync(facts, JSON.stringify([{ number: 7, head: 'claude/T-1-x', state: 'open', pushedAt: T0, pushes: [T0], checks: ['success'],
+        reviews: [{ author: 'reviewer', state: 'CHANGES_REQUESTED', submittedAt: T0 + minutes * 60_000, url: evidence }] }]));
     } finally {
       process.env.PATH = path;
       dropCourse(loaded.scratch);

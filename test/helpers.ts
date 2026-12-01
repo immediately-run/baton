@@ -173,6 +173,10 @@ export async function signedCall(name: string, path: string, o: Omit<SignOptions
   return { res, replay };
 }
 
+/** What the shipped create-pr's agent legs need (B-429): a test that runs one registers with `INFERS`. */
+export const INFERENCE = ['inference:codegen-implement', 'inference:review'];
+export const INFERS = { executor: { provides: INFERENCE } };
+
 /** A heartbeat body with sensible defaults for `cred`'s host. B-142: the model tables' fields
  *  (`model_provider_id`, `billing`) are gone from the shape; the window test posts them. */
 export function hbBody(cred: keyof typeof TOKENS, over: Record<string, unknown> = {}) {
@@ -208,6 +212,28 @@ export function cutover(at = 1, repository = 'docs') {
 let requests = 0;
 /** A fresh client-generated `request_id`. */
 export const requestId = () => `req-${++requests}-${Math.random().toString(16).slice(2, 10)}`;
+
+/** Seed a retry setting for scenarios testing failure handling, not settings authorization. */
+export function seedRetryPolicy(policy: { backoff_ms: number[]; max_failed: number }, repository = 'docs') {
+  return rows('UPDATE repositories SET retry = ? WHERE id = ?', JSON.stringify(policy), repository);
+}
+
+export function seedExhaustedRetryDelay(seconds: number, repository = 'docs') {
+  return rows('UPDATE repositories SET exhausted_retry_s = ? WHERE id = ?', seconds, repository);
+}
+
+/** A runner key already backing off in `repository`, its notice open. */
+export function seedRunnerFault(credential: string, repository: string, at: number, until: number) {
+  return withCore((c) => {
+    c.store.exec('INSERT INTO runner_fault_backoff VALUES (?, ?, ?)', credential, until, until - at);
+    c.store.exec('INSERT INTO runner_fault_episodes VALUES (?, ?, 1, ?)', repository, credential, at);
+    c.conditions.notifyCore(repository, 'baton.runner-faulting', credential, { runner: credential, burst: 1, until, reasons: [] });
+  });
+}
+
+export function seedRunnerFaultPolicy(policy: { tickets: number; window_s: number }, repository = 'docs') {
+  return rows('UPDATE repositories SET runner_faults = ? WHERE id = ?', JSON.stringify(policy), repository);
+}
 
 /** `POST /v1/runner/claim`; returns the status and the body. */
 export async function claimItem(cred: keyof typeof TOKENS, secret: string, body: Record<string, unknown> = {}, client?: string) {
@@ -429,11 +455,34 @@ export function seedClaimLeg(fields: ClaimLegSeed): Promise<void> {
   return withCore((core) => insertFixture(core.store, 'claim_legs', fields));
 }
 
+/** Record the finished review behind a fake forge verdict in a sync scenario. */
+export async function seedRecordedReview(ticket: string, url: string, at: number): Promise<void> {
+  const runner = await register('vm-a');
+  const request = `review:${url}`;
+  const claimId = await seedClaim({ ticket_id: ticket, runner_id: runner.id, request_id: request, nonce: request,
+    snapshot_sha: '', claimed_at: at - 1, status: 'released', ended_at: at, end_reason: 'released:requested' });
+  await seedClaimLeg({ claim_id: claimId, seq: 1, leg: 'review', from_station: 'pr-open', to_station: 'reviewed',
+    started_at: at - 1, started_observation: 0, finished_at: at, evidence: url });
+}
+
+/** S-BTN-243: give the bulk-seeded historical claims recorded runs, then reassign one holder. */
+export async function seedHistoricalChainRuns(runner: number, ticketId: string, requestId: string): Promise<void> {
+  await rows(`INSERT INTO claim_legs (claim_id, seq, leg, from_station, started_at, started_observation)
+    SELECT id, 1, 'old-fix', 'reviewed', claimed_at, 0 FROM claims WHERE request_id LIKE 'old-%'`);
+  await rows('UPDATE claims SET runner_id = ? WHERE ticket_id = ? AND request_id = ?', runner, ticketId, requestId);
+}
+
 type ClaimSeatSeed = {
   claim_id: number; capability: string;
 };
 export function seedClaimSeat(fields: ClaimSeatSeed): Promise<void> {
   return withCore((core) => insertFixture(core.store, 'claim_seats', fields));
+}
+
+export function seedCapabilityCapacity(capability: string, capacity: number): Promise<void> {
+  return withCore((core) => insertFixture(core.store, 'capability_capacity', {
+    capability, capacity, set_by: 'test', set_at: core.now(),
+  }));
 }
 
 type ClaimSeed = {
@@ -582,6 +631,10 @@ type ResourceInstanceSeed = {
 export function seedResourceInstance(fields: ResourceInstanceSeed): Promise<void> {
   return withCore((core) => insertFixture(core.store, 'resource_instances', fields));
 }
+/** The listing changed with no recount, as the route would run. */
+export async function setResourceInstanceRepositories(name: string, repositories: string[]): Promise<void> {
+  await withCore((core) => { core.store.exec('UPDATE resource_instances SET repositories = ? WHERE name = ?', JSON.stringify(repositories), name); });
+}
 
 type RunnerCapabilitySeed = {
   runner_id: number; capability: string; declared: string;
@@ -638,6 +691,15 @@ export function seedTicketOverrideIn(store: Pick<Store, 'exec'>, fields: TicketO
 }
 export function seedTicketOverride(fields: TicketOverrideSeed): Promise<void> {
   return withCore((core) => seedTicketOverrideIn(core.store, fields));
+}
+
+/** Reproduce a hold carried forward by migration 0146, optionally after event retention. */
+export function seedPreUpgradeExhaustion(ticket: string, pruneEvents = false): Promise<void> {
+  return withCore((core) => {
+    core.store.exec(`UPDATE ticket_overrides SET exhausted_retry_position = NULL
+      WHERE ticket_id = ? AND hold = 1 AND hold_reason = 'attempts-exhausted'`, ticket);
+    if (pruneEvents) core.store.exec('DELETE FROM events WHERE ticket_id = ?', ticket);
+  });
 }
 
 type TicketRowSeed = {
@@ -902,6 +964,13 @@ export function restorePrePostedHeadBackfillIn(store: Pick<Store, 'exec'>, repos
   store.exec('UPDATE board_head SET posted_sha = NULL WHERE repository_id = ?', repository).toArray();
   store.exec('DELETE FROM _baton_migrations WHERE id = 84').toArray();
 }
+
+/** Restore the schema and absence of notices from before the unranked migration, keeping the fingerprint. */
+export function restorePreUnrankedIn(store: Pick<Store, 'exec'>): void {
+  store.exec("DELETE FROM conditions WHERE type = 'baton.unranked'");
+  store.exec('ALTER TABLE conditions DROP COLUMN unranked_json');
+  store.exec('DELETE FROM _baton_migrations WHERE id = 147');
+}
 export function setWebhookTrailingTimeIn(store: Pick<Store, 'exec'>, repository: string, at: number): void {
   store.exec("UPDATE webhook_dispatch SET trailing_at = ? WHERE repository_id = ?", at, repository).toArray();
 }
@@ -920,16 +989,16 @@ export async function runnerId(session?: string): Promise<number> {
 }
 
 /** Replace the implicit bootstrap grant with an owner grant covering the runner's declaration. */
-export function grantRunnerConcurrency(runner: number, maxClaims: number) {
+export function grantRunnerConcurrency(runner: number, maxClaims: number, repository = 'docs') {
   return withCore(({ store }) => store.transaction(() => {
     const { credential_id } = store.exec<{ credential_id: string }>('SELECT credential_id FROM runners WHERE id = ?', runner).one();
     const caps = store.exec<{ capability: string }>('SELECT capability FROM runner_capabilities WHERE runner_id = ?', runner).toArray();
     const owner = 'owner:owner@example.com';
     store.exec('UPDATE credentials SET created_by = ? WHERE id = ?', owner, credential_id).toArray();
     store.exec(`INSERT INTO runner_grants (credential_id, repository_id, capabilities, max_claims, granted_by, granted_at)
-                VALUES (?, 'docs', ?, ?, ?, 0)
+                VALUES (?, ?, ?, ?, ?, 0)
                 ON CONFLICT (credential_id, repository_id) DO UPDATE SET max_claims = excluded.max_claims`,
-      credential_id, JSON.stringify(caps.map((c) => c.capability)), maxClaims, owner).toArray();
+      credential_id, repository, JSON.stringify(caps.map((c) => c.capability)), maxClaims, owner).toArray();
   }));
 }
 
