@@ -2093,3 +2093,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** its test check read SUCCESS on baab457cb79e0c9c9f3201104119a802266b7f7d; no merge leg was running (B-435's implement is the only claim).
 - **Resolution:** Merged by full head sha: MERGED ed12fe772ca1fe857d697f033d620f7d498e13c1. The deploy that carries it is awaited; then the second resync, approved by the owner ("1,2: yes"), is run once.
 - **Autonomous handling:** none; the owner approved the act. B-318 is the standing fix.
+
+## 2026-12-01 15:03 — the runner drained and exited
+
+- **Host:** bering
+- **Tickets:** B-435, bering's CLI pin
+- **Why it was needed:** the planned restart (the owner: "1-3: yes").
+- **Resolution:** Runner run-20261201-083625-r1 (PID 3911217) exited 0 at 15:03:17 with no claim and no leg in flight, 43 minutes after SIGTERM. B-435's implement finished (pr-open) and its claim ended released:requested. Next: ~/factory/baton-cli from d78f5339 to 8cfa45d9, npm ci, start.
+- **Autonomous handling:** none; the owner approved the act.
