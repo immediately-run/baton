@@ -74,11 +74,6 @@
       "count": 1
     }
   },
-  "test/githubFake.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 7
-    }
-  },
   "test/helpers.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 11

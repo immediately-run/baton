@@ -108,7 +108,7 @@ export async function run(ctx, standard) {
     const loaded = await loadCourse(dir, sha, 'create-pr');
     // A fake gh records the comment the standard close posts.
     const bin = mkdtempSync(join(tmpdir(), 'baton-s105-gh-'));
-    writeFileSync(join(bin, 'gh'), `#!/bin/sh\nprintf '%s' "$4" > "${join(bin, 'body')}"\necho https://github.com/o/r/pull/7#issuecomment-1\n`);
+    writeFileSync(join(bin, 'gh'), `#!/bin/sh\n[ "$1 $2 $3 $4 $5 $6 $7" = 'api --hostname github.com repos/o/r/issues/7/comments -X POST -f' ] || exit 1\nprintf '%s' "\${8#body=}" > "${join(bin, 'body')}"\necho '{"html_url":"https://github.com/o/r/pull/7#issuecomment-1"}'\n`);
     chmodSync(join(bin, 'gh'), 0o755);
     const path = process.env.PATH;
     process.env.PATH = `${bin}:${path}`;
@@ -123,7 +123,7 @@ export async function run(ctx, standard) {
       expect(result).toEqual({ reached: 'reviewed', next: 'fix', verdict: 'changes' });
       expect(readFileSync(join(dir, 'instruction.log'), 'utf8')).toBe('Home review instructions\n');
       expect(readFileSync(join(dir, 'gate.log'), 'utf8')).toContain('two blind reviewers');
-      const evidence = await leg.close(ctx, result);
+      const evidence = await leg.close(ctx, { ...result, pr: 'https://github.com/o/r/pull/7' });
       expect(evidence).toBe('https://github.com/o/r/pull/7#issuecomment-1');
       const body = readFileSync(join(bin, 'body'), 'utf8');
       expect(body.split('\n')[0]).toBe('<!-- baton:verdict changes -->');

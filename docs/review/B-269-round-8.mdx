@@ -1,0 +1,13 @@
+---
+title: B-269 review round 8
+description: Disposition of the remaining GitHub REST text provenance blocker.
+---
+
+The [round-eight review of Baton #503](https://github.com/immediately-run/baton/pull/503#pullrequestreview-6131068513)
+at `2910d90a91cda541505101add53a523904d15257` requested changes.
+
+| Finding | Disposition |
+|---|---|
+| [GitHub text with unknown edit provenance](https://github.com/immediately-run/baton/pull/503#discussion_r4753929513), repeated from [round seven](https://github.com/immediately-run/baton/pull/503#discussion_r4753646572) | Sync and reconciliation both apply the rule from [spec PR #540](https://github.com/immediately-run/baton/pull/540): only unedited pusher comments count as marker text; native review states count independently of their bodies. Coverage checks both readers and the standard close-to-sync path. The spec PR must land before #503. |
+
+The round-six findings remain closed under #533: GitHub comment-only output recovery stays disabled, and the request budgets are unchanged.
