@@ -1,0 +1,52 @@
+---
+title: "B-453 — An idle alert never delays a real unblock notification"
+id: B-453
+project: baton
+status: available
+updated: 2026-12-01
+repos:
+  - baton
+tags:
+  - roadmap-item
+order: 25
+description: "What B-244 (#352) left that can be built now: takeDue sends a queued idle alert alone, so each alert ahead of an unblock costs it a 30-second window."
+topics:
+  - baton
+owns: {}
+prs: []
+depends_on: []
+---
+
+**Brief:** the owner, 2026-12-01 (in a Claude Code session on bering), asked "B-146, B-336 and B-244: may I file new tickets for what's left of each, so 0.1 isn't deadlocked?": "Yes". This is the blocking finding [#352](https://github.com/immediately-run/baton/pull/352)'s second review left open.
+
+**Spec:** [BATON_SPEC §6.2](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2) ([R-BTN-77](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2)).
+
+**Depends on:** none.
+
+**Related:** [B-244](B-244.mdx), superseded by this ticket and B-455; B-361, which made Baton notice the same from its side.
+
+### What is wrong
+
+`takeDue` (`src/core/blocks.ts`) splits the pending queue at the first idle marker and leaves the tail for the next window. The review reproduced it: after a dispatch at t=0, three idle alerts and then one real unblock sent empty payloads at 30, 60 and 90 seconds and the unblock at 120. Still so on `main` on 2026-12-01.
+
+### What to build
+
+1. The unblocks pending at a window go in that window's dispatch whatever idle markers are queued beside them.
+2. Idle markers queued for one repository collapse into one, sent alone (`tickets: []`) in the first window with no unblock pending, and never counted as a truncated unblock.
+
+### Exit criteria
+
+- [ ] S-BTN-47 gains the reverse order: three idle alerts, then an unblock, in one window: the unblock is sent at the window's end and one idle alert follows it. Both hosts.
+- [ ] The full-batch case it has today still passes; `npm test` and `npm run typecheck` green.
+
+### Trust
+
+No new input.
+
+### Invariants
+
+- An unblock is sent within R-BTN-77's window; an idle alert carries no ticket.
+
+## Status
+
+_filed 2026-12-01. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._

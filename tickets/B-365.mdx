@@ -5,7 +5,7 @@ topics: [baton]
 owns: {}
 prs: []
 title: B-365 — A runner stops claiming on any repeated host failure, and re-reads rotated keys without a restart
-depends_on: [B-336]
+depends_on: [B-454]
 order: 55
 tags: [roadmap-item]
 project: baton
@@ -17,7 +17,7 @@ repos: [baton]
 
 **Spec:** [BATON_SPEC §8.3](../spec/BATON_SPEC/08-runners.md#sec-8-3) ([R-BTN-72](../spec/BATON_SPEC/08-runners.md#sec-8-3), [R-BTN-107](../spec/BATON_SPEC/08-runners.md#sec-8-3): the executor), [BATON_SPEC §9.1](../spec/BATON_SPEC/09-claims.md#sec-9-1) ([R-BTN-4](../spec/BATON_SPEC/09-claims.md#sec-9-1): the runner's own statement of what its host can run), [R-BTN-35](../spec/BATON_SPEC/01-what-baton-is.md#sec-1) (`stale-board` is git taking a ticket away).
 
-**Depends on:** B-336.
+**Depends on:** B-454 (what B-336 left).
 
 **Related:** B-336 builds the pattern below for one cause (a sandbox that cannot be placed); this ticket applies it to every host-side check.
 

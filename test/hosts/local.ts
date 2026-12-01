@@ -2,7 +2,7 @@
 // local.ts — the integration harness's local host (BATON_SPEC §13a S-BTN-31): the same core on
 // `node:sqlite` behind the request queue, in this Node process, with the run's test bindings
 // (vitest.config.ts provides them; a local start refuses them).
-import { inject } from 'vitest';
+import { expect, inject, vi } from 'vitest';
 import type { BatonCore } from '../../src/core/baton';
 import type { Config, Store } from '../../src/core/ports';
 import type { AssertHost } from './contract';
@@ -92,6 +92,34 @@ export async function withStore<T>(fn: (store: Store) => T): Promise<T> {
 /** One alarm tick, in its turn — its commits are steps of the trace too (R3-1244). */
 export function tick(): Promise<void> {
   return origins.run({ kind: 'alarm' }, () => host.tick());
+}
+
+export const tickHost = tick;
+
+export function withTenantReceiver<T>(fn: (core: BatonCore, receive: (req: Request) => Promise<Response>) => Promise<T>): Promise<T> {
+  return fn(host.core, (req) => host['receive'](req));
+}
+
+export async function restartForTenantAlarm<T>(at: number, inspect: (store: Store) => T) {
+  await host.stop();
+  // Unlike workerd, the local scheduler reconstructs its timer from the stored deadline.
+  const upgraded = new LocalHost({ store: host['opts'].store, config });
+  const tick = vi.spyOn(upgraded, 'tick');
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  try {
+    vi.setSystemTime(at - 1000);
+    await upgraded.start();
+    const pending = await upgraded['scheduler'].get();
+    const before = inspect(upgraded.core.store);
+    await vi.advanceTimersByTimeAsync(999);
+    expect(tick).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(tick).toHaveBeenCalledTimes(1);
+    await tick.mock.results[0].value;
+    return { pending, before, after: inspect(upgraded.core.store) };
+  } finally {
+    try { await upgraded.stop(); } finally { vi.useRealTimers(); }
+  }
 }
 
 /** Every test starts from an empty Baton: a new in-memory database. */

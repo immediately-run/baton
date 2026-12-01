@@ -1,6 +1,6 @@
 {
   "name": "@immediately-run/baton",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "license": "Apache-2.0",
   "immediately.run": {
     "content": [
@@ -36,7 +36,8 @@
     "test:baton": "vitest run",
     "pretest:baton": "npm run build:ui",
     "test:load": "npm run build:ui && BATON_SKIP_QUINT=1 BATON_LOAD_TEST=1 vitest run test/load/ --project local",
-    "test:no-quint": "npm run lint && BATON_SKIP_QUINT=1 vitest run && npm run model:links",
+    "test:no-quint": "node scripts/check-operator-release.mjs --ci && npm run lint && BATON_SKIP_QUINT=1 vitest run && npm run model:links",
+    "check:operator-release": "node scripts/check-operator-release.mjs",
     "pretest:no-quint": "npm run build:ui",
     "typecheck": "node scripts/typecheck.mjs",
     "pretypecheck": "npm run build:ui",

@@ -10,7 +10,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { keyCall, payload, course, rows, setAdminKeys, setClock, syncCall, cutover, SYNC_REPO_PATH, TOKENS } from '../helpers';
+import { ORIGIN, keyCall, payload, course, rows, setAdminKeys, setClock, syncCall, cutover, SYNC_REPO_PATH, TOKENS } from '../helpers';
 import { makeKey } from '../lib/sshKeys';
 import { Runner } from '../../src/runner/runner';
 import { BatonApi } from '../../src/runner/api';
@@ -97,7 +97,7 @@ describe('S-BTN-210: repository code runs only through the executor (R-BTN-107)'
         });
         expect(registered.status, JSON.stringify(registered.json)).toBe(200);
         const api = new BatonApi({
-          url: 'https://baton.test', transport: hostCall,
+          url: ORIGIN, transport: hostCall,
           auth: () => ({ Authorization: `Bearer ${TOKENS['vm-a']}` }),
         });
         const beat = await api.heartbeat({
@@ -198,7 +198,7 @@ export async function handoff(ctx) { note(ctx, 'handoff'); return 'https://examp
 
       const claims: ClaimAnswer[] = [];
       const api = new BatonApi({
-        url: 'https://baton.test',
+        url: ORIGIN,
         transport: async (req) => {
           const res = await hostCall(req);
           if (new URL(req.url).pathname === '/v1/runner/claim' && res.ok) claims.push(await res.clone().json() as ClaimAnswer);
