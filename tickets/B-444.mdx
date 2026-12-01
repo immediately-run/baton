@@ -19,7 +19,7 @@ depends_on: []
 
 **Brief:** the owner, 2026-12-01 (in a Claude Code session on bering), asked how to avoid the interventions B-267, B-268, B-45 and B-131 needed, and to "file the three tickets above, and move B-437 up", answered "yes".
 
-**Spec:** `docs/ticket-sources.mdx`, `AGENTS.md`; `baton tickets check` and `baton tickets create`.
+**Spec:** `docs/ticket-sources.mdx`, `AGENTS.md`; `baton tickets check <id>` (ticket files are Dibber's to write, B-326).
 
 **Depends on:** none. **Related:** B-442 (the check at implement), B-443.
 
@@ -29,21 +29,21 @@ B-45 bundled eight items and a live check only the owner can run, and its one PR
 
 ### What to build
 
-1. `baton tickets check` warns, as a report and never as a finding that fails, when a ticket:
-   - cites a rule whose status token names an undone ticket that is neither in `depends_on:` nor named in its body as not needed;
+1. `baton tickets check <id>` warns, as a report and never as a finding that fails, when that ticket:
+   - cites a rule whose status token names an undone ticket that is neither in `depends_on:` nor answered (item 3); the token is read by the parser `scripts/spec-ledger.mjs` uses, shared with the CLI;
    - has more than a set number of numbered build items or exit criteria (choose the bound from the filed tickets and say it);
    - has a criterion that needs a person or a live credential, by the words the check lists, with no `needs:` entry.
-2. `baton tickets create` prints the same warnings for the new ticket.
-3. One way for the author to answer a warning, so it is not shown again for the same text.
+2. The whole-store `baton tickets check` does not print them, because on 2026-12-01 the first alone would warn on 189 of 257 live tickets. `AGENTS.md` and the ticket guide name `baton tickets check <id>` as the filing step, and the filing agent answers each warning before opening the PR.
+3. **An answer**, so a warning is not shown again: a line in the ticket's own text, `**Not needed:** <what the warning names> — <why>`. It silences that one warning for that one ticket.
 
 ### Exit criteria
 
-- [ ] Unit tests of each warning with a ticket that has it and one that does not; B-267 as filed gives the first, and B-45 as filed the second and third.
+- [ ] Unit tests of each warning with a ticket that has it and one that does not; B-267 as filed, without its later `depends_on`, gives the first, and B-45 as filed the second and third.
 - [ ] `npm run check:tickets` stays exit 0 on warnings; `npm test` green.
 
 ### Trust
 
-Read-only over ticket text, which is data: no text in a ticket changes what is checked.
+Read-only over ticket text, which is data: an answer line silences its own ticket's warning and changes nothing else. A warning fails nothing, so silencing one opens nothing.
 
 ### Invariants
 
@@ -52,3 +52,5 @@ Read-only over ticket text, which is data: no text in a ticket changes what is c
 ## Status
 
 _filed 2026-12-01. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._
+
+_2026-12-01: corrected (an adversarial read of the filed text, 2026-12-01, checked against `main`; the owner's word to correct the four tickets: "Yes"): there is no `baton tickets create`; the check is for one ticket; the answer's form is given._

@@ -1,0 +1,47 @@
+---
+title: "B-447 — baton ticket adopt sets a ticket's position, so a leg done outside Baton enters its history"
+id: B-447
+project: baton
+status: available
+updated: 2026-12-01
+repos:
+  - baton
+tags:
+  - roadmap-item
+order: 79
+description: "Split from B-120: the owner's command that sets a ticket's station, next leg and the legs run outside, as the ticket-adopt proposal says. B-374 needs it to put 33 tickets back on the course."
+topics:
+  - baton
+owns: {}
+prs: []
+depends_on:
+  - B-120
+---
+
+**Brief:** the owner, 2026-12-01 (in a Claude Code session on bering): "A,b,c: yes you may." The question was whether the supervisor may split B-120. This is its part 4; the rulings quoted in B-120 (2026-10-26 and 2026-10-31) cover it.
+
+**Spec:** [the ticket-adopt proposal](../spec/proposals/ticket-adopt.md), [R-BTN-39](../spec/BATON_SPEC/01-what-baton-is.md#sec-1), [R-BTN-81](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-7), [R-BTN-63](../spec/BATON_SPEC/05-courses.md#sec-5-3).
+
+**Depends on:** B-120, after which nothing but Baton's record places a ticket.
+
+### What to build
+
+The proposal as it stands, moved into its section when built: the route and `baton ticket adopt` with `--at`, `--next` and `--ran`; `nothing-implied`; release and fence first; the `adopted` path entry; `claim_legs` runs with a null claim (a new migration); the superseded end; `history-adopted`; the attempt window reset; its approver gate (never a delegated key, no MCP action).
+
+### Exit criteria
+
+- [ ] A scenario: a leg finished outside the runner is brought into Baton by one owner command; during an active claim the command releases and fences it first; a granted runner's key is refused.
+- [ ] The proposal's text is in the owning section, with `npm run spec:index`; `npm test` and `npm run typecheck` green.
+
+### Trust
+
+One new input, the owner's command, by an approver's key alone. It rewrites history on purpose, and the row it leaves names both positions.
+
+### Invariants
+
+- No push, marker, PR or snapshot reaches this path.
+- Runs added by `--ran` are never counted against the run limit of the leg it restarts.
+
+## Status
+
+_filed 2026-12-01. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._

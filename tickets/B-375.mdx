@@ -29,13 +29,14 @@ repos: [baton]
 ### What to build
 
 1. Make the newest-write walk see every top-level entry of a store (stat them all, or sort by mtime before bounding), bounding only the recursion; one copy, shared by the stub and the runner.
-2. Derive claude-code's project key the way the harness does (non-alphanumerics to `-`, the long-path hash), and test it with paths containing `.`, `_`, a space and over 200 characters.
+2. Derive claude-code's project key the way the harness does (non-alphanumerics to `-`). The long-path hash is the binary's own and is not derived: past 200 characters, watch every project directory whose name starts with the truncated prefix and `-`. Test it with paths containing `.`, `_`, a space and over 200 characters.
 3. Make the example wrapper read the ticket and leg from the trailing arguments the stub passes, or key the watched log on a path the stub controls, and test with the kit's own multi-word command shape.
-4. On a conclusion, resolve on the killed child's `close` so the received output is complete; test that the last line written before the kill is the answer read.
+4. On a conclusion, resolve on the killed child's `close` or after a short bounded grace, then destroy the streams, so the received output is complete and a descendant holding the pipe cannot hang the leg; test a descendant that outlives the kill, and that the last line written before the kill is the answer read.
 
 ### Exit criteria
 
 - A test with 600 session files and a live write past index 512 is never concluded idle; a test with a checkout path containing `_` keeps the claude-code store signal live.
+- The stubs under `.baton` that carry `newestWrite` are regenerated, this home's `create-pr` among them; a conflict in one is settled by regenerating it.
 - The example wrapper, run with a multi-word command, writes the log the stub watches.
 - An agent concluded at the ceiling with output in flight yields its full output to the last-line contract.
 - `npm test` and `npm run typecheck` green.
@@ -52,3 +53,5 @@ No new input: the stub and runner read file modification times in directories th
 ## Status
 
 _filed 2026-11-27._
+
+_2026-12-01: item 4 as written could wait on `close` for ever, and item 2 named a hash nothing in the tree gives. The corrections are the supervisor's, from an adversarial read against the code, written at the owner's word: the owner, 2026-12-01 (in a Claude Code session on bering): "A,b,c: yes you may."_

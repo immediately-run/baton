@@ -14,14 +14,15 @@ topics:
   - baton
 owns: {}
 prs: []
-depends_on: []
+depends_on:
+  - B-437
 ---
 
 **Brief:** the owner, 2026-12-01 (in a Claude Code session on bering), asked how to avoid the interventions B-267, B-268, B-45 and B-131 needed, and to "file the three tickets above, and move B-437 up", answered "yes".
 
 **Spec:** [BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8)); `docs/standard-courses.mdx`.
 
-**Depends on:** none. **Related:** B-437 (a question at review), B-436, B-444 (the check at filing).
+**Depends on:** B-437 (a leg's typed question to the owner, its carrier and its answered-question rule, which this reuses). **Related:** B-425 (an outside need handed to a person: a criterion only the owner can meet is its), B-435 (its count of claims that change nothing must not count a wait on this question), B-436, B-444 (the check at filing).
 
 ### What is wrong today
 
@@ -30,14 +31,14 @@ B-266, B-267 and B-268 each said "Depends on: none" and needed B-140's merge run
 ### What to build
 
 1. `implement`'s instructions: before writing, name what each exit criterion needs in the code, and look for it on the default branch. A criterion whose subject is missing and belongs to another ticket stops the leg.
-2. **How it stops:** no PR and no branch. The leg ends with a checked verdict naming the ticket it waits for and one line of evidence. The stub verifies that the ticket exists and is not done.
-3. **What the ticket shows:** a decision for the owner, with the named dependency as the recommended option; the owner lands the `depends_on:` line. Until then no leg is offered.
-4. A criterion only the owner can meet (a live credential, a real forge) is named the same way, as a `needs:` entry.
+2. **How it stops:** no PR and no branch. The leg ends with a checked verdict naming the ticket it waits for and one line of evidence. The check that the ticket exists and is not done reads Baton's record through the runner or Baton, not frontmatter (B-131 is `closed` in Baton while its file says `available`) and not the stub, which has no key. A ticket of another repository is refused: name it in prose.
+3. **What the ticket shows:** a decision for the owner, `implement-dependency-<n>`, shaped as B-437's, with options `depend` (recommended; the owner lands the `depends_on:` line), `go on` (the next `implement` gets the answer, and the same dependency is never raised again) and `park` (no leg until the owner lifts it). No leg is offered until it is answered.
 
 ### Exit criteria
 
 - [ ] A scenario: implement names an undone ticket; no PR is opened, the ticket waits with the question, and no round is spent.
-- [ ] A scenario: a verdict naming a done or unknown ticket is refused.
+- [ ] A scenario: a verdict naming a ticket Baton holds as done, an unknown one or another repository's is refused.
+- [ ] A scenario: `go on` sends the ticket back to `implement`, and a second verdict naming the same dependency is refused.
 - [ ] The standard trees regenerated; `npm test` and `npm run typecheck` green.
 
 ### Trust
@@ -46,8 +47,10 @@ The verdict and its evidence are a leg's text, untrusted: bounded and shown as t
 
 ### Invariants
 
-- Only a landed `depends_on:` or `needs:` line makes a ticket wait.
+- A leg's verdict makes a ticket wait only behind the owner's question; beyond the answer, only a landed `depends_on:` or `needs:` line does, or the owner's `park`.
 
 ## Status
 
 _filed 2026-12-01. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._
+
+_2026-12-01: corrected (an adversarial read of the filed text, 2026-12-01, checked against `main`; the owner's word to correct the four tickets: "Yes"): depends on B-437, the done check is Baton's record, the question's answers are given, the owner-only criterion is B-425's, and the invariant no longer contradicts item 3._

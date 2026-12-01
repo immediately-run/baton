@@ -18,6 +18,15 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
+- **2026-12-01 — R-BTN-139 and R-BTN-96: over REST, a GitHub comment holds no output, and a run's requests are bounded (B-269).**
+  Rules changed: R-BTN-139 (outputs on GitHub, and the editors row of the adapter table) and R-BTN-96
+  (200 requests, or 500 where the host reports 5,000 an hour). B-269 moves the adapter off GraphQL, which
+  Fieldhouse's forge gate refuses; REST does not say who edited a comment, and a large board's full read
+  takes more than 200 requests. The owner, 2026-12-01, of dropping recovery of outputs held in comments
+  (once no live ticket was found to depend on one) and of refusing such a board on a small quota:
+  "yes to both". No course of this arena declared an output that day, and no ticket, commit on `main` or
+  claim branch held a `Baton-Output` line.
+
 - **2026-12-01 — R-BTN-58 and R-BTN-127: a re-grant keeps omitted fields; the operator CLI surface requires a version bump (B-409, [#518](https://github.com/immediately-run/baton/pull/518)).**
   Rules changed: R-BTN-58, R-BTN-127, R-BTN-4 (claim limit default applies to a new grant),
   and R-BTN-163 (delivery authority still requires an explicit opt-in, which re-grants preserve).
