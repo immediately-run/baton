@@ -2421,3 +2421,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** written 22:00, for the owner's question. (1) 20:23: the merge of #558 was refused (GitHub showed the old head's green check; --match-head-commit caught it), and #558 was then held for B-453's merge leg; #559 contains it. (2) The owner read the Sync page: last accepted 778, last refusal none in this window, last sync dispatch none, window opened 4 minutes before (about 21:39).
 - **Resolution:** (2) By the code, an opened window is Baton deciding to send, yet GitHub lists no dispatched run since 2026-11-26. An unset BATON_GITHUB_APP_ID or BATON_GITHUB_APP_KEY, or a transport failure, sends nothing and logs no refusal; a token refused by GitHub would be logged. Not confirmed; the owner's to check. Nothing was changed.
 - **Autonomous handling:** a send that is not configured shows on the Sync page.
+
+## 2026-12-01 22:07 — runner restarted on the new executor
+
+- **Host:** bering
+- **Tickets:** bering's runner
+- **Why it was needed:** the drain of run-20261201-150423-r1 ended with code 0 at 22:07 after 7 h; the owner's check had passed ("go through to the restart tonight").
+- **Resolution:** Started in tmux 0:runner-1 from start-runner-8cfa45d9-fh141b907-c3.sh: session run-20261201-220715-r1, node PID 3274571, executor sha256:3f94da87…, CLI 8cfa45d9. Way back: start-runner-8cfa45d9-c3.sh (old executor df2b7cc7…).
+- **Autonomous handling:** none: the owner's planned step.
