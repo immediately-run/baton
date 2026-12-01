@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { call as hostCall } from '#host';
 import { initMain, parseSyncArgs, syncMain } from '../../src/defaults/cli';
-import { ORIGIN, rows, setClock, syncToken, SYNC_REPO_PATH } from '../helpers';
+import { ORIGIN, rows, seedRecordedReview, setClock, syncToken, SYNC_REPO_PATH } from '../helpers';
 import { githubFake } from '../githubFake';
 
 const T0 = Date.parse('2026-10-18T12:00:00Z');
@@ -36,7 +36,7 @@ const detail = (repo: string, number: number, comments: unknown[] = []) => ({
   [`/repos/${repo}/pulls/${number}/reviews`]: [],
   [`/repos/${repo}/issues/${number}/comments`]: comments,
 });
-const verdict = { user: { login: 'baton' }, author_association: 'MEMBER', body: '<!-- baton:verdict approve -->\nbaton: docs:A-1 review', created_at: '2026-10-18T12:30:00Z' };
+const verdict = { user: { login: 'baton' }, author_association: 'MEMBER', body: '<!-- baton:verdict approve -->\nbaton: docs:A-1 review', created_at: '2026-10-18T12:30:00Z', html_url: 'https://github.com/o/sdk/pull/3#issuecomment-1' };
 
 const sync = async () => {
   setClock(T0 + (minutes += 11) * 60_000);
@@ -87,6 +87,7 @@ describe('S-BTN-106 a ticket\'s PRs in other repositories', () => {
 
     // The review wrote its verdict line on the SDK's PR alone: the change is reviewed.
     // Its author can push to the SDK (R-BTN-139, B-119): the verdict counts.
+    await seedRecordedReview('docs:A-1', verdict.html_url, Date.parse(verdict.created_at));
     github = { ...github, ...detail('o/sdk', 3, [verdict]), '/repos/o/sdk/collaborators/baton/permission': { permission: 'write' } };
     await sync();
     expect(await at()).toMatchObject({ station: 'reviewed', next_leg: 'merge' });

@@ -97,7 +97,8 @@
     },
     "adjudicate": {
       "from": [
-        "reviewed"
+        "reviewed",
+        "fixed"
       ],
       "to": "adjudicated",
       "autonomous": true,
