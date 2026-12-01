@@ -430,7 +430,7 @@ it('checks all mapped repositories before accepting at merged', () => {
   let sibling: unknown[] = [mapped('open', false)];
   const run: PrExec = (cmd, args) => {
     if (cmd === 'git') return 'https://github.com/org/repo.git';
-    if (args[0] === 'pr') return JSON.stringify({ state: 'MERGED', headRefName: 'work/B-166', baseRefName: 'main' });
+    if (args[3]?.endsWith('/pulls/1')) return JSON.stringify(mapped('closed', true));
     if (args.at(-1)?.includes('?state=all')) return JSON.stringify([args.at(-1)?.includes('/sibling/') ? sibling : [mapped('closed', true)]]);
     return JSON.stringify({ default_branch: 'main' });
   };
@@ -448,17 +448,26 @@ it('rejects a superseded reconcile verdict even when it names the current head',
   const review = (id: number, state: string) => ({ user: { login: 'reviewer' }, state, submitted_at: `2026-11-${id}T00:00:00Z`,
     html_url: `${pr(1).url}#pullrequestreview-${id}`, commit_id: sha(1) });
   const reviews = [review(20, 'APPROVED')];
+  const text = '<!-- baton:verdict changes -->';
+  const created_at = '2026-11-21T00:00:00Z';
+  const comment = { user: { login: 'reviewer' }, body: text, created_at };
+  const comments = [comment, { ...comment, updated_at: '2026-11-22T00:00:00Z' }];
+  const textReview = { ...review(21, 'COMMENTED'), body: text };
   const run: PrExec = (cmd, args) => {
     if (cmd === 'git') return 'https://github.com/org/repo.git';
-    if (args[0] === 'pr') return JSON.stringify({ state: 'OPEN', headRefName: 'work/B-166', headRefOid: sha(1), baseRefName: 'main' });
+    if (args[3]?.endsWith('/pulls/1')) return JSON.stringify({ state: 'open', head: { ref: 'work/B-166', sha: sha(1) }, base: { ref: 'main' } });
     const path = args.at(-1)!;
     if (path.includes('/reviews?')) return JSON.stringify([reviews]);
-    if (path.includes('/comments?')) return '[[]]';
+    if (path.includes('/comments?')) return JSON.stringify([comments]);
     if (path.includes('/permission')) return '{"permission":"write"}';
     return '{"default_branch":"main"}';
   };
   const answer = `at reviewed ${reviews[0].html_url}`;
+  reviews.push(textReview);
   expect(reconcileAnswer(answer, ask, run)).toMatchObject({ reached: 'reviewed', next: 'merge' });
+  comments.push({ ...comment, updated_at: created_at });
+  expect(() => reconcileAnswer(answer, ask, run)).toThrow(/not the latest qualifying verdict/);
+  comments.pop();
   reviews.push(review(21, 'CHANGES_REQUESTED'));
   expect(() => reconcileAnswer(answer, ask, run)).toThrow(/not the latest qualifying verdict/);
 });

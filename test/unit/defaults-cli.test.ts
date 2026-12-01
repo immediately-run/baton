@@ -28,7 +28,7 @@ import { changedBeyondBase } from '../../src/defaults/push-work';
 import { graphOf } from '../../src/core/graph';
 import { decide } from '../../src/runner/protocol';
 import { replayMain } from '../../src/runner/replay';
-import { CREATE_PR_COURSE, stationsPr, stationsReviewPr, ticketOwns, type PrFact } from '../../src/defaults/course-pr';
+import { CREATE_PR_COURSE, stationsPr, stationsReviewPr, ticketOwns, verdictOf, type PrFact } from '../../src/defaults/course-pr';
 import { forgeReader } from '../../src/defaults/forges';
 import { prClose, verdictLine, type Exec } from '../../src/defaults/pr-close';
 import { splitWords } from '../../src/defaults/agent-words';
@@ -1224,7 +1224,7 @@ describe('baton repo init, through the built CLI', () => {
       expect(typeof stub.close).toBe('function');
       const ctx = { ticket: { id: 'A-1' }, checkout: root, snapshot };
       // An open PR on a branch the pattern maps to A-1: the stub returns its position.
-      writeFileSync(answer, JSON.stringify([{ number: 9, headRefName: 'claude/A-1-kit', headRefOid: '0123456789abcdef0123456789abcdef01234567', isCrossRepository: false }]));
+      writeFileSync(answer, JSON.stringify([{ number: 9, head: { ref: 'claude/A-1-kit', sha: '0123456789abcdef0123456789abcdef01234567', repo: { id: 1 } }, base: { ref: 'main', repo: { id: 1 } } }]));
       expect(await stub.run(ctx)).toEqual({ reached: 'pr-open', next: 'run-tests' });
       // No such PR: the leg fails naming the pattern it looked for, not trusting exit 0 (B-81).
       writeFileSync(answer, '[]');
@@ -1237,7 +1237,7 @@ describe('baton repo init, through the built CLI', () => {
       await expect(stub.run(explained)).rejects.toThrow(/no open PR on a branch matching claude\/A-1-\*[^\n]*; the agent's last output:\n {2}working\n {2}A-1 is already delivered on main, so no PR\n {2}provider said: insufficient balance$/);
       // A forge that cannot be read fails the leg naming that, too.
       writeFileSync(join(fakeBin, 'gh'), '#!/bin/sh\necho "no git remotes found" >&2\nexit 1\n');
-      await expect(stub.run(ctx)).rejects.toThrow('cannot verify A-1’s PR — no repository the ticket reads could be read: the checkout’s repository (gh pr list --state open --limit 300 --json number,headRefName,headRefOid,isCrossRepository,state,baseRefName,mergeCommit failed: no git remotes found)');
+      await expect(stub.run(ctx)).rejects.toThrow('cannot verify A-1’s PR — no repository the ticket reads could be read: the checkout’s repository (gh api repos/{owner}/{repo}/pulls?state=open&per_page=100&page=1 failed: no git remotes found)');
     } finally {
       process.env.PATH = path;
       rmSync(scratch, { recursive: true, force: true });
@@ -1449,9 +1449,9 @@ exit 0
     const fakeBin = mkdtempSync(join(tmpdir(), 'baton-fakegh-'));
     writeFileSync(join(fakeBin, 'gh'), `#!/bin/sh
 case "$*" in
-  "repo view --json defaultBranchRef") echo '{"defaultBranchRef":{"name":"main"}}' ;;
-  *"--state open"*) cat "$(dirname "$0")/open" ;;
-  *"--state merged"*) cat "$(dirname "$0")/merged" ;;
+  "api repos/{owner}/{repo}") echo '{"default_branch":"main"}' ;;
+  *"state=open"*) cat "$(dirname "$0")/open" ;;
+  *"state=all"*) cat "$(dirname "$0")/merged" ;;
   *) exit 1 ;;
 esac
 `);
@@ -1468,7 +1468,7 @@ esac
       execFileSync('git', ['-C', root, 'push', '-q', 'origin', 'HEAD:refs/heads/main']);
       const stub = await load(join(root, '.baton', 'courses', 'create-pr', 'legs', 'merge.mjs'));
       const ctx = { ticket: { id: 'A-1' }, leg: 'merge', checkout: root, snapshot };
-      writeFileSync(join(fakeBin, 'open'), JSON.stringify([{ number: 9, headRefName: 'claude/A-1-kit', headRefOid: '0123456789abcdef0123456789abcdef01234567', isCrossRepository: false }]));
+      writeFileSync(join(fakeBin, 'open'), JSON.stringify([{ number: 9, head: { ref: 'claude/A-1-kit', sha: '0123456789abcdef0123456789abcdef01234567', repo: { id: 1 } }, base: { ref: 'main', repo: { id: 1 } } }]));
       writeFileSync(join(fakeBin, 'merged'), '[]');
       await expect(stub.run(ctx)).rejects.toThrow(/the merge agent exited 0, but A-1’s PR #9 \(claude\/A-1-kit\) is still open — not merged[^\n]*; the agent's last output:\n {2}CI is red twice on S-BTN-41, not merging PR 9$/);
       await expect(stub.run(ctx)).rejects.toMatchObject({ type: 'error.blocked' });
@@ -1476,8 +1476,8 @@ esac
       await expect(stub.run(ctx)).rejects.toMatchObject({ name: 'Error', message: expect.stringContaining('could not be read') });
       // Merged, none open: the position.
       writeFileSync(join(fakeBin, 'open'), '[]');
-      writeFileSync(join(fakeBin, 'merged'), JSON.stringify([{ number: 9, headRefName: 'claude/A-1-kit', headRefOid: '0123456789abcdef0123456789abcdef01234567',
-        isCrossRepository: false, state: 'MERGED', baseRefName: 'main', mergeCommit: { oid: snapshot.sha } }]));
+      writeFileSync(join(fakeBin, 'merged'), JSON.stringify([{ number: 9, head: { ref: 'claude/A-1-kit', sha: '0123456789abcdef0123456789abcdef01234567', repo: { id: 1 } },
+        base: { ref: 'main', repo: { id: 1 } }, state: 'closed', merged_at: '2026-11-01T00:00:00Z', merge_commit_sha: snapshot.sha }]));
       expect(await stub.run(ctx)).toEqual({ reached: 'merged', next: null });
       // Nothing merged and nothing open: no merge to report.
       writeFileSync(join(fakeBin, 'merged'), '[]');
@@ -2026,7 +2026,7 @@ esac
     // gh the verification's own test uses; the spawn facts it reads are the agent's, not gh's.
     const fakeBin = mkdtempSync(join(tmpdir(), 'baton-fakegh-'));
     writeFileSync(join(fakeBin, 'gh'), '#!/bin/sh\ncat "$(dirname "$0")/answer"\n');
-    writeFileSync(join(fakeBin, 'answer'), JSON.stringify([{ number: 4, headRefName: 'claude/B-1-kit', headRefOid: '0123456789abcdef0123456789abcdef01234567', isCrossRepository: false }]));
+    writeFileSync(join(fakeBin, 'answer'), JSON.stringify([{ number: 4, head: { ref: 'claude/B-1-kit', sha: '0123456789abcdef0123456789abcdef01234567', repo: { id: 1 } }, base: { ref: 'main', repo: { id: 1 } } }]));
     chmodSync(join(fakeBin, 'gh'), 0o755);
     const path = process.env.PATH;
     process.env.PATH = `${fakeBin}:${path}`;
@@ -2395,7 +2395,7 @@ esac
     // gh the spawn-contract test uses; the conclusion changes nothing about the gate.
     const fakeBin = mkdtempSync(join(tmpdir(), 'baton-fakegh-'));
     writeFileSync(join(fakeBin, 'gh'), '#!/bin/sh\ncat "$(dirname "$0")/answer"\n');
-    writeFileSync(join(fakeBin, 'answer'), JSON.stringify([{ number: 7, headRefName: 'claude/B-1-b108', headRefOid: '0123456789abcdef0123456789abcdef01234567', isCrossRepository: false }]));
+    writeFileSync(join(fakeBin, 'answer'), JSON.stringify([{ number: 7, head: { ref: 'claude/B-1-b108', sha: '0123456789abcdef0123456789abcdef01234567', repo: { id: 1 } }, base: { ref: 'main', repo: { id: 1 } } }]));
     chmodSync(join(fakeBin, 'gh'), 0o755);
     const path = process.env.PATH;
     const err = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
@@ -2535,7 +2535,7 @@ writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
       const fakeBin = mkdtempSync(join(tmpdir(), 'baton-fakegh-'));
       fakeGh = fakeBin;
       writeFileSync(join(fakeBin, 'gh'), '#!/bin/sh\ncat "$(dirname "$0")/answer"\n');
-      writeFileSync(join(fakeBin, 'answer'), JSON.stringify([{ number: 5, headRefName: 'claude/A-1-wrapper', headRefOid: '0123456789abcdef0123456789abcdef01234567', isCrossRepository: false }]));
+      writeFileSync(join(fakeBin, 'answer'), JSON.stringify([{ number: 5, head: { ref: 'claude/A-1-wrapper', sha: '0123456789abcdef0123456789abcdef01234567', repo: { id: 1 } }, base: { ref: 'main', repo: { id: 1 } } }]));
       chmodSync(join(fakeBin, 'gh'), 0o755);
       process.env.PATH = `${fakeBin}:${path}`;
       unsetRemote = () => execFileSync('git', ['-C', root, 'remote', 'remove', 'origin'], { stdio: 'ignore' });
@@ -2883,29 +2883,29 @@ describe('prClose', () => {
     const calls: { cmd: string; args: string[]; cwd: string }[] = [];
     const run: Exec = (cmd, args, cwd) => {
       calls.push({ cmd, args, cwd });
-      return 'https://github.com/o/r/pull/7#issuecomment-1';
+      if (cmd === 'git') return args[0] === 'remote' ? 'https://github.com/o/r.git' : 'work/A-1';
+      if (args[3].includes('/pulls?')) return JSON.stringify([{ number: 7, head: { ref: 'work/A-1', sha: 'a'.repeat(40), repo: { id: 1 } }, base: { repo: { id: 1 } } }]);
+      return JSON.stringify({ html_url: `https://github.com/o/${args[3].includes('/site/') ? 'site' : 'r'}/pull/7#issuecomment-1` });
     };
     const ctx = { checkout: '/co', ticket: { id: 'A-1' }, leg: 'review', claim: { nonce: 'n2' } };
     expect(await prClose(ctx, { reached: 'reviewed', verdict: 'changes' }, run)).toBe('https://github.com/o/r/pull/7#issuecomment-1');
-    expect(calls).toHaveLength(1);
-    expect(calls[0]).toMatchObject({ cmd: 'gh', cwd: '/co' });
-    expect(calls[0].args.slice(0, 3)).toEqual(['pr', 'comment', '--body']);
-    // The first line is exactly the line the station function reads (course-pr's VERDICT).
-    expect(calls[0].args[3].split('\n')[0]).toBe(verdictLine('changes'));
+    const [list, post] = calls.filter((c) => c.cmd === 'gh');
+    expect(list.args).toEqual(['api', '--hostname', 'github.com', 'repos/o/r/pulls?state=open&head=o%3Awork%2FA-1&per_page=100&page=1']);
+    expect(post.args.slice(0, 7)).toEqual(['api', '--hostname', 'github.com', 'repos/o/r/issues/7/comments', '-X', 'POST', '-f']);
+    expect(post.args[7].split('\n')[0]).toBe(`body=${verdictLine('changes')}`);
     await expect(prClose(ctx, { reached: 'reviewed' }, run)).rejects.toThrow('no verdict');
-    // A PR the agent named (B-29): the line goes there, whatever the checkout's branch.
     calls.length = 0;
     await prClose(ctx, { verdict: 'approve', pr: 'https://github.com/o/site/pull/7' }, run);
-    expect(calls[0].args.slice(0, 4)).toEqual(['pr', 'comment', 'https://github.com/o/site/pull/7', '--body']);
+    expect(calls[0].args.slice(0, 4)).toEqual(['api', '--hostname', 'github.com', 'repos/o/site/issues/7/comments']);
     await expect(prClose(ctx, { verdict: 'approve', pr: 'o/site#7' }, run)).rejects.toThrow('named no PR URL to write on');
   });
 
   /** The comment body prClose posts for `leg`, as a review fact the station functions read. */
   const posted = async (leg: string, result: Record<string, unknown>, at: number) => {
     let body = '';
-    const url = await prClose({ checkout: '/co', ticket: { id: 'A-1' }, leg }, result, (_cmd, args) => {
-      body = args[3];
-      return `https://github.com/o/r/pull/7#issuecomment-${at}`;
+    const url = await prClose({ checkout: '/co', ticket: { id: 'A-1' }, leg }, { pr: 'https://github.com/o/r/pull/7', ...result }, (_cmd, args) => {
+      body = args[7].slice('body='.length);
+      return JSON.stringify({ html_url: `https://github.com/o/r/pull/7#issuecomment-${at}` });
     });
     return { author: 'baton', state: 'COMMENTED' as const, submittedAt: at, body, url: url ?? undefined };
   };
@@ -2937,7 +2937,7 @@ describe('prClose', () => {
 describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', () => {
   let dir: string;
   const calls: string[] = [];
-  /** A recorded api.github.com (test/githubFake.ts): REST routes, and GraphQL answered from them. */
+  /** A recorded api.github.com (test/githubFake.ts): REST routes. */
   const serve = (routes: Record<string, unknown>) => vi.stubGlobal('fetch', githubFake(routes, calls));
   beforeAll(() => {
     dir = mkdtempSync(join(tmpdir(), 'baton-facts-'));
@@ -2952,9 +2952,10 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
   afterEach(() => {
     vi.unstubAllGlobals();
     calls.length = 0;
+    vi.unstubAllEnvs();
   });
   const pr = (number: number, head: string, state: string, merged = false) => ({ number, head: { ref: head, sha: `s${number}`, repo: { id: 17 } }, base: { repo: { id: 17 } }, state, merged_at: merged ? '2026-10-01T00:00:00Z' : null, html_url: `https://github.com/o/r/pull/${number}` });
-  const who = (author_association: string, body: string, at: string, login = 'x') => ({ user: { login }, author_association, body, created_at: at, submitted_at: at, state: 'COMMENTED' });
+  const who = (author_association: string, body: string, at: string, login = 'x') => ({ user: { login }, author_association, body, created_at: at, updated_at: at, submitted_at: at, state: 'COMMENTED' });
   /** R-BTN-139: what the forge says `login` may do in `repo` — the read that decides a verdict's author. */
   const may = (repo: string, login: string, permission: string) => ({ [`/repos/${repo}/collaborators/${login}/permission`]: { permission } });
 
@@ -2979,19 +2980,34 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
     expect(fact.pushedAt).toBe(Date.parse('2026-10-01T00:00:00Z'));
   });
 
-  it('S-BTN-48: emits closing outputs only from pusher-verified comments on the ticket PR', async () => {
+  it('S-BTN-309: only unedited pusher comments and native review states drive decisions', async () => {
+    const change = who('MEMBER', '<!-- baton:verdict changes -->', '2026-10-04T00:00:00Z');
+    const edits = ['<!-- baton:verdict approve -->', '<!-- baton:adjudicated merge -->', '<!-- baton:concluded -->']
+      .map((body) => ({ ...change, body, updated_at: '2026-10-05T00:00:00Z' }));
+    serve({
+      '/repos/o/r/pulls?state=all': [pr(1, 'claude/A-1-x', 'open')],
+      '/repos/o/r/pulls/1/reviews': [change, { ...change, state: 'APPROVED' }],
+      '/repos/o/r/issues/1/comments': [change, ...edits, { ...change, updated_at: undefined },
+        { ...change, created_at: 'invalid', updated_at: 'invalid' }, { ...change, user: { login: 'outsider' } }],
+      ...may('o/r', 'x', 'write'), ...may('o/r', 'outsider', 'read'),
+    });
+    const [fact] = await githubFacts(dir, () => {}, () => true);
+    expect(fact.reviews.map((r) => [verdictOf(r), r.body])).toEqual([[null, ''], ['approve', ''], ['changes', change.body]]);
+  });
+
+  it('S-BTN-48: does not attest output markers without edit provenance in REST', async () => {
     const base = pr(1, 'claude/A-1-x', 'open');
     const body = outputLine({ ticket: { id: 'docs:A-1' }, leg: 'review', run_id: 'r_test', claim: { nonce: 'nonce' } },
       [{ name: 'report', schema: 'std:git.commit@1', value: { sha: 'a'.repeat(40) } }])!;
-    const comment = (id: number, login: string) => ({ ...who('MEMBER', body, '2026-10-04T00:00:00Z', login), html_url: `${base.html_url}#issuecomment-${id}` });
+    const comment = (id: number, login: string) => ({ ...who('MEMBER', body, '2026-10-04T00:00:00Z', login), updated_at: '2026-10-04T00:00:00Z', html_url: `${base.html_url}#issuecomment-${id}` });
     serve({
       '/repos/o/r/pulls?state=all': [{ ...base, head: { ...base.head, repo: { id: 10 } }, base: { repo: { id: 10 } } }],
-      '/repos/o/r/issues/1/comments': [...Array.from({ length: 100 }, () => who('NONE', 'unrelated', '2026-10-04T00:00:00Z', 'outsider')), comment(1, 'x'), comment(2, 'outsider'), { ...comment(3, 'x'), last_edited_at: '2026-10-05T00:00:00Z' }],
+      '/repos/o/r/issues/1/comments': [comment(1, 'x'), comment(2, 'outsider'), { ...comment(3, 'x'), updated_at: '2026-10-05T00:00:00Z' }],
       ...may('o/r', 'x', 'write'), ...may('o/r', 'outsider', 'read'),
     });
     const outputEvidence: NonNullable<Parameters<typeof githubFacts>[4]>['outputEvidence'] = [];
     await githubFacts(dir, () => {}, () => true, [], { outputEvidence, ownsOutput: (id, p) => id === 'A-1' && p.number === 1 && p.sameRepository === true });
-    expect(outputEvidence).toEqual([expect.objectContaining({ type: 'std:git.output@1', ticket: 'A-1', ref: `${base.html_url}#issuecomment-1` })]);
+    expect(outputEvidence).toEqual([]);
   });
 
   it('S-BTN-48: successive observations post beyond a full historical output prefix', () => {
@@ -3025,9 +3041,9 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
     expect(facts[0].reviews.map((r) => r.body)).toEqual(['<!-- baton:verdict changes -->']);
     // The closed unmerged PR a live ticket owns is read: review-pr concludes on it (R-BTN-131).
     expect(facts[2].reviews.map((r) => r.body)).toEqual(['<!-- baton:concluded -->']);
-    // The two owned PRs' detail is one GraphQL query (B-35); the unowned merged PR costs nothing beyond the list.
+    // The unowned merged PR costs nothing beyond the list.
     // The author's permission is read once for both PRs; the NONE author's never (R-BTN-139).
-    expect(calls).toEqual(['/repos/o/r/pulls?state=all', '/repos/o/r/pulls?state=all&page=2', 'graphql o/r 1,3', '/repos/o/r/collaborators/x/permission']);
+    expect(calls).toEqual(['/repos/o/r/pulls?state=all', '/repos/o/r/pulls?state=all&page=2', '/repos/o/r/commits/s1/check-runs', '/repos/o/r/pulls/1/commits', '/repos/o/r/pulls/1/reviews', '/repos/o/r/issues/1/comments', '/repos/o/r/collaborators/x/permission', '/repos/o/r/commits/s3/check-runs', '/repos/o/r/pulls/3/commits', '/repos/o/r/pulls/3/reviews', '/repos/o/r/issues/3/comments']);
   });
 
   it('reads each other repository a live ticket names, and only those, tagging every fact with its repository (B-29)', async () => {
@@ -3044,7 +3060,7 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
     expect(facts.map((f) => [f.repository, f.number])).toEqual([['o/site', 7], ['o/site', 8]]);
     expect(facts[0].reviews.map((r) => r.body)).toEqual(['<!-- baton:verdict approve -->']);
     // The home in another case is no sibling; the unowned sibling PR costs nothing beyond the list.
-    expect(calls).toEqual(['/repos/o/r/pulls?state=all', '/repos/o/site/pulls?state=all', 'graphql o/site 7', '/repos/o/site/collaborators/x/permission']);
+    expect(calls).toEqual(['/repos/o/r/pulls?state=all', '/repos/o/site/pulls?state=all', '/repos/o/site/commits/s7/check-runs', '/repos/o/site/pulls/7/commits', '/repos/o/site/pulls/7/reviews', '/repos/o/site/issues/7/comments', '/repos/o/site/collaborators/x/permission']);
   });
 
   it('a private repository a fine-grained token reads: check suites refused, the checks are the head\'s workflow runs; any other error still fails, naming its path (B-226)', async () => {
@@ -3062,22 +3078,20 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
     vi.stubGlobal('fetch', githubFake(routes, calls, { checksForbidden: ['o/priv'] }));
     const lines: string[] = [];
     const facts = await githubFacts(dir, (l) => lines.push(l), (p) => p.repository === 'o/priv', [{ repository: 'o/priv', tickets: ['A-1'] }]);
-    // The rest of the GraphQL answer stands: commits and verdicts as before; the checks come from Actions.
+    // Commits and verdicts still come from their lists; the checks come from Actions.
     expect(facts.map((f) => [f.number, f.checks])).toEqual([[7, ['success', null]], [9, ['failure']]]);
     expect(facts[0]).toMatchObject({ pushedAt: Date.parse('2026-10-02T00:00:00Z') });
     expect(facts[0].reviews.map((r) => r.body)).toEqual(['<!-- baton:verdict approve -->']);
     expect(lines.filter((l) => l.includes('workflow runs'))).toEqual(['baton: o/priv: this token cannot read check runs (a fine-grained token holds no Checks) — its PRs\' checks are their heads\' workflow runs (B-226)']);
-    expect(calls).toEqual(['/repos/o/r/pulls?state=all', '/repos/o/priv/pulls?state=all', 'graphql o/priv 7,9', '/repos/o/priv/actions/runs?head_sha=s7', '/repos/o/priv/collaborators/x/permission', '/repos/o/priv/actions/runs?head_sha=s9']);
+    expect(calls).toEqual(['/repos/o/r/pulls?state=all', '/repos/o/priv/pulls?state=all', '/repos/o/priv/commits/s7/check-runs', '/repos/o/priv/actions/runs?head_sha=s7', '/repos/o/priv/pulls/7/commits', '/repos/o/priv/pulls/7/reviews', '/repos/o/priv/issues/7/comments', '/repos/o/priv/collaborators/x/permission', '/repos/o/priv/actions/runs?head_sha=s9', '/repos/o/priv/pulls/9/commits', '/repos/o/priv/pulls/9/reviews', '/repos/o/priv/issues/9/comments']);
     // No Actions: read either: the sync fails, naming both permissions.
     const noActions = githubFake({ ...routes, '/repos/o/priv/actions/runs?head_sha=s7': undefined }, [], { checksForbidden: ['o/priv'] });
     vi.stubGlobal('fetch', async (url: string, init?: { body?: string }) => (url.includes('/actions/runs') ? new Response('{}', { status: 403 }) : noActions(url, init)));
     await expect(githubFacts(dir, () => {}, () => true, [{ repository: 'o/priv', tickets: ['A-1'] }])).rejects.toThrow(/neither the head's check runs .* nor its workflow runs \(give it Actions: read\)/);
-    // A refusal of anything but the check suites fails the sync as before, now naming where.
+    // A permission failure on commits is not a reason to use the Actions fallback.
     const other = githubFake(routes);
-    vi.stubGlobal('fetch', async (url: string, init?: { body?: string }) => (url.endsWith('/graphql')
-      ? Response.json({ data: { repository: { p7: null } }, errors: [{ type: 'FORBIDDEN', path: ['repository', 'p7', 'commits'], message: 'Resource not accessible by personal access token' }] })
-      : other(url, init)));
-    await expect(githubFacts(dir, () => {}, () => true, [{ repository: 'o/priv', tickets: ['A-1'] }])).rejects.toThrow('GitHub GraphQL (o/priv): Resource not accessible by personal access token (at repository.p7.commits)');
+    vi.stubGlobal('fetch', async (url: string) => url.includes('/pulls/7/commits') ? new Response('{}', { status: 403 }) : other(url));
+    await expect(githubFacts(dir, () => {}, () => true, [{ repository: 'o/priv', tickets: ['A-1'] }])).rejects.toThrow('/repos/o/priv/pulls/7/commits?per_page=100: 403');
   });
 
   it('a plain-git home is never read: only the repositories tickets name in repos:, and with none no request and no token (B-182, S-BTN-106)', async () => {
@@ -3098,7 +3112,7 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
       expect(facts.map((f) => [f.repository, f.number])).toEqual([['acme/mono', 7]]);
       expect(facts[0].reviews.map((r) => r.body)).toEqual(['<!-- baton:verdict approve -->']);
       // The home is not asked for: its origin names no GitHub repository.
-      expect(calls).toEqual(['/repos/acme/mono/pulls?state=all', 'graphql acme/mono 7', '/repos/acme/mono/collaborators/x/permission']);
+      expect(calls).toEqual(['/repos/acme/mono/pulls?state=all', '/repos/acme/mono/commits/s7/check-runs', '/repos/acme/mono/pulls/7/commits', '/repos/acme/mono/pulls/7/reviews', '/repos/acme/mono/issues/7/comments', '/repos/acme/mono/collaborators/x/permission']);
       expect(lines[0]).toContain('plain git repository');
       // No repos: at all — nothing to read, so neither a request nor a token is needed.
       calls.length = 0;
@@ -3119,8 +3133,7 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
     for (const u of ['https://github.com/o/r.git', 'git@github.com:o/r.git', 'ssh://git@github.com/o/r.git', 'https://gitlab.example.com/g/r.git', 'http://local_proxy@127.0.0.1:1234/git/o/r']) expect([u, plainGitRemote(u)]).toEqual([u, false]);
   });
 
-  /** `pages` pages of 100 open PRs in `repo`, every one on a ticket's branch: a list request a page,
-   * and a GraphQL request for every 25 owned PRs. */
+  /** `pages` pages of 100 open PRs in `repo`, every one on a ticket's branch. */
   const paged = (routes: Record<string, unknown>, repo: string, pages: number) => {
     for (let k = 0; k < pages; k++) {
       const key = `/repos/${repo}/pulls?state=all${k ? `&page=${k + 1}` : ''}`;
@@ -3131,26 +3144,27 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
   };
 
   it('refuses before the request budget is spent, rather than truncate or starve the next runs', async () => {
-    // 50 pages of 100 owned PRs: 50 list requests and 200 GraphQL batches, over 200.
+    // 50 pages of 100 owned PRs: 50 list requests plus four detail reads per PR, over 200.
     serve(paged({}, 'o/r', 50));
     await expect(githubFacts(dir, () => {}, () => true)).rejects.toThrow('more than 200 requests');
   });
 
   it('the home and the repositories a ticket names share the one budget; an unreadable one fails the sync naming its tickets (B-29)', async () => {
-    // 30 pages of 100 owned PRs in each repository: 30 + 3,000 / 25 = 150 requests apiece, 300 together — over 200, though neither alone is.
+    // 30 list pages and 30 × 4 detail reads apiece, over 200 together.
     const routes = paged(paged({}, 'o/r', 30), 'o/site', 30);
     serve(routes);
-    expect((await githubFacts(dir, () => {}, () => true)).length).toBe(3000); // the home alone fits
-    await expect(githubFacts(dir, () => {}, () => true, [{ repository: 'o/site', tickets: ['A-1'] }])).rejects.toThrow('more than 200 requests');
+    const owns = (p: { number: number }) => p.number <= 30;
+    expect((await githubFacts(dir, () => {}, owns)).length).toBe(3000); // the home alone fits
+    await expect(githubFacts(dir, () => {}, owns, [{ repository: 'o/site', tickets: ['A-1'] }])).rejects.toThrow('more than 200 requests');
     // A repository the token cannot read (or a typo) stops the sync, and says which ticket named it.
     serve({ '/repos/o/r/pulls?state=all': [] });
     await expect(githubFacts(dir, () => {}, () => true, [{ repository: 'o/private', tickets: ['A-1', 'B-2'] }]))
       .rejects.toThrow("GitHub https://api.github.com/repos/o/private/pulls?state=all&per_page=100: 404 — o/private is named in repos: by A-1, B-2; the sync's token cannot read it, or it does not exist");
     // Only the list's 403 or 404 says so: a failure reading a listed PR's detail is passed through as it is.
     const lists = githubFake({ '/repos/o/r/pulls?state=all': [], '/repos/o/site/pulls?state=all': [pr(7, 'claude/A-1-x', 'open')] });
-    vi.stubGlobal('fetch', async (url: string, init?: { body?: string }) => (url.endsWith('/graphql') ? new Response('{}', { status: 502 }) : lists(url, init)));
+    vi.stubGlobal('fetch', async (url: string, init?: { body?: string }) => (url.includes('/pulls/7/commits') ? new Response('{}', { status: 502 }) : lists(url, init)));
     const detail = githubFacts(dir, () => {}, () => true, [{ repository: 'o/site', tickets: ['A-1'] }]);
-    await expect(detail).rejects.toThrow('GitHub https://api.github.com/graphql (o/site): 502');
+    await expect(detail).rejects.toThrow('GitHub https://api.github.com/repos/o/site/pulls/7/commits?per_page=100: 502');
     await expect(detail).rejects.not.toThrow('named in repos:');
     // A rate-limit 403 on the list is the token's budget, not the repository: passed through too.
     vi.stubGlobal('fetch', async (url: string) => url.includes('/repos/o/r/')
@@ -3161,7 +3175,7 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
     await expect(limited).rejects.not.toThrow('named in repos:');
   });
 
-  it('reads the owned PRs\' detail over GraphQL, 25 to a query, mapped as the REST lists are (B-35)', async () => {
+  it('reads the owned PRs\' detail over REST and leaves unowned detail unread (S-BTN-106)', async () => {
     const owned = Array.from({ length: 30 }, (_, i) => pr(i + 1, `claude/A-${i + 1}-x`, 'open'));
     const routes: Record<string, unknown> = { '/repos/o/r/pulls?state=all': [...owned, pr(99, 'feature/other', 'open')] };
     routes['/repos/o/r/commits/s1/check-runs'] = { check_runs: [{ conclusion: 'success' }, { conclusion: 'timed_out' }, { conclusion: null }] };
@@ -3171,14 +3185,14 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
     Object.assign(routes, may('o/r', 'x', 'admin'), may('o/r', 'y', 'read'));
     serve(routes);
     const facts = await githubFacts(dir, () => {}, (p) => p.head.startsWith('claude/'));
-    expect(calls).toEqual(['/repos/o/r/pulls?state=all', `graphql o/r ${owned.slice(0, 25).map((p) => p.number).join(',')}`,
-      '/repos/o/r/collaborators/x/permission', '/repos/o/r/collaborators/y/permission', 'graphql o/r 26,27,28,29,30']);
+    expect(calls).toHaveLength(1 + owned.length * 4 + 2);
+    expect(calls).not.toContain('/repos/o/r/pulls/99/commits');
     expect(facts).toHaveLength(31);
     expect(facts[0]).toEqual({
       number: 1, head: 'claude/A-1-x', state: 'open', repository: 'o/r', sameRepository: true, url: 'https://github.com/o/r/pull/1', commits: expect.any(Array),
       checks: ['success', 'timed_out', null], pushes: [Date.parse('2026-10-02T00:00:00Z')], pushedAt: Date.parse('2026-10-02T00:00:00Z'),
       reviews: [
-        { author: 'x', state: 'APPROVED', submittedAt: Date.parse('2026-10-03T00:00:00Z'), body: '<!-- baton:verdict approve -->' },
+        { author: 'x', state: 'APPROVED', submittedAt: Date.parse('2026-10-03T00:00:00Z'), body: '' },
         { author: 'x', state: 'COMMENTED', submittedAt: Date.parse('2026-10-04T00:00:00Z'), body: '<!-- baton:verdict changes -->' },
       ],
     });
@@ -3187,32 +3201,22 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
     expect(facts[30]).toEqual({ number: 99, head: 'feature/other', state: 'open', sameRepository: true, pushedAt: 0, checks: [], reviews: [], repository: 'o/r', url: 'https://github.com/o/r/pull/99' });
   });
 
-  it('pages comments with their edit metadata and reads checks of a head the batch read at another commit (B-35)', async () => {
+  it('pages comments and reads checks at the listed head SHA (S-BTN-106)', async () => {
     const many = Array.from({ length: 150 }, (_, i) => who('MEMBER', `c${i}`, '2026-10-05T00:00:00Z'));
     serve({
       '/repos/o/r/pulls?state=all': [pr(1, 'claude/A-1-x', 'open')],
-      '/repos/o/r/issues/1/comments': [many.slice(0, 100), '/repos/o/r/issues/1/comments?page=2'],
+      '/repos/o/r/issues/1/comments': [many.slice(0, 100), '/repositories/123/issues/1/comments?per_page=100&page=2'],
       '/repos/o/r/issues/1/comments?page=2': many.slice(100),
       '/repos/o/r/commits/s1/check-runs': { check_runs: [{ conclusion: 'failure' }] },
       ...may('o/r', 'x', 'write'),
     });
     const [fact] = await githubFacts(dir, () => {}, () => true);
     expect(fact.reviews.map((r) => r.body)).toEqual(many.map((c) => c.body));
-    expect(calls).toEqual(['/repos/o/r/pulls?state=all', 'graphql o/r 1', 'graphql o/r comments 1 after 100', '/repos/o/r/collaborators/x/permission']);
-    // The list's head moved on after the batch read the PR: its checks are read at the list's head.
-    const routes = { '/repos/o/r/pulls?state=all': [pr(1, 'claude/A-1-x', 'open')], '/repos/o/r/commits/s1/check-runs': { check_runs: [{ conclusion: 'failure' }] } };
-    const real = githubFake(routes);
-    vi.stubGlobal('fetch', async (url: string, init?: { body?: string }) => {
-      const res = await real(url, init);
-      if (!url.endsWith('/graphql')) return res;
-      const body: { data: { repository: { p1: { head: { nodes: { commit: unknown }[] } } } } } = await res.json();
-      body.data.repository.p1.head.nodes[0].commit = { oid: 'older', checkSuites: null };
-      return Response.json(body);
-    });
-    expect((await githubFacts(dir, () => {}, () => true))[0].checks).toEqual(['failure']);
+    expect(calls.filter((c) => c.includes('/comments'))).toEqual(['/repos/o/r/issues/1/comments', '/repos/o/r/issues/1/comments?page=2']);
+    expect(fact.checks).toEqual(['failure']);
   });
 
-  it('a board shaped like docs\' fits the budget: 35 repositories, 61 list pages, 49 owned PRs in 16 of them (B-35)', async () => {
+  it('reads the large board with a higher-quota token and refuses it with an Actions token (S-BTN-106)', async () => {
     // docs' board as measured on 2026-10-18 (B-35): list pages per repository, and the owned PRs.
     const pages = [8, 5, 4, 4, 3, 3, 3, 2, 2, 2, ...Array(25).fill(1)]; // 35 repositories, 61 pages
     const ownedIn = [10, 6, 5, 4, 3, 3, 3, 2, 2, 2, 2, 2, 2, 1, 1, 1]; // 49 owned PRs in 16 repositories
@@ -3228,18 +3232,28 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
         routes[key] = p + 1 < pages[k] ? [prs, `/repos/${repo}/pulls?state=all&page=${p + 2}`] : prs;
       }
     });
+    const readBoard = () => githubFacts(dir, () => {}, (p) => p.head.startsWith('claude/'), repos.slice(1).map((repository) => ({ repository, tickets: ['R3-1'] })));
     serve(routes);
-    const facts = await githubFacts(dir, () => {}, (p) => p.head.startsWith('claude/'), repos.slice(1).map((repository) => ({ repository, tickets: ['R3-1'] })));
-    expect(facts.filter((f) => f.head.startsWith('claude/'))).toHaveLength(49);
-    // 61 list requests and one GraphQL query for each of the 16 repositories with owned PRs: 77, against 200.
-    expect(calls.filter((c) => c.startsWith('graphql '))).toHaveLength(16);
-    expect(calls).toHaveLength(77);
+    await expect(readBoard()).rejects.toThrow('more than 200 requests');
+    expect(calls).toHaveLength(200);
+    calls.length = 0;
+    const fake = githubFake(routes, calls);
+    vi.stubGlobal('fetch', async (url: string) => {
+      const res = await fake(url);
+      res.headers.set('x-ratelimit-resource', 'core');
+      res.headers.set('x-ratelimit-limit', '5000');
+      return res;
+    });
+    const facts = await readBoard();
+    expect(facts).toHaveLength(pages.reduce((total, count) => total + (count - 1) * 100 + 40, 0));
+    expect(facts.filter((f) => f.commits != null)).toHaveLength(49);
+    expect(calls).toHaveLength(61 + 49 * 4);
   });
 
   it('reads over REST in full each connection that overflows: commits, reviews and the head\'s check runs (B-35)', async () => {
     const at = (i: number) => new Date(Date.parse('2026-10-01T00:00:00Z') + i * 60_000).toISOString();
     const commits = Array.from({ length: 150 }, (_, i) => ({ commit: { committer: { date: at(i) } } }));
-    const reviews = Array.from({ length: 150 }, (_, i) => ({ ...who('MEMBER', `r${i}`, at(i)), state: 'COMMENTED' }));
+    const reviews = Array.from({ length: 150 }, (_, i) => ({ ...who('MEMBER', `r${i}`, at(i)), state: i % 2 ? 'APPROVED' : 'CHANGES_REQUESTED' }));
     const runs = Array.from({ length: 150 }, (_, i) => ({ conclusion: i === 149 ? 'failure' : 'success' }));
     serve({
       '/repos/o/r/pulls?state=all': [pr(1, 'claude/A-1-x', 'open')],
@@ -3254,12 +3268,13 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
     const [fact] = await githubFacts(dir, () => {}, () => true);
     expect(fact.pushes).toHaveLength(150);
     expect(fact.pushedAt).toBe(Date.parse(at(149)));
-    expect(fact.reviews.map((r) => r.body)).toEqual(reviews.map((r) => r.body));
+    expect(fact.reviews).toEqual(reviews.map((r) => ({ author: 'x', state: r.state, submittedAt: Date.parse(r.submitted_at), body: '' })));
     expect(fact.checks).toHaveLength(150);
     expect(fact.checks.at(-1)).toBe('failure');
-    expect(calls.filter((c) => !c.startsWith('graphql ')).sort()).toEqual([
+    expect(calls.slice().sort()).toEqual([
       '/repos/o/r/collaborators/x/permission',
       '/repos/o/r/commits/s1/check-runs', '/repos/o/r/commits/s1/check-runs?page=2',
+      '/repos/o/r/issues/1/comments',
       '/repos/o/r/pulls/1/commits', '/repos/o/r/pulls/1/commits?page=2',
       '/repos/o/r/pulls/1/reviews', '/repos/o/r/pulls/1/reviews?page=2',
       '/repos/o/r/pulls?state=all',
@@ -3309,52 +3324,27 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
     });
   });
 
-  it('maps an answer in GitHub\'s GraphQL shape: runs across suites, a run not completed null, enums lowercased, a ghost author and untrusted authors dropped (B-35, B-119)', async () => {
-    // Written to GitHub's public GraphQL schema, not built from the REST fixtures: the runs sit in
-    // several check suites, one of them empty, and a deleted user is a null author.
-    const runs = (nodes: unknown[]) => ({ checkRuns: { pageInfo: { hasNextPage: false }, nodes } });
-    const answer = {
-      data: { repository: { p4: {
-        head: { nodes: [{ commit: { oid: 's4', checkSuites: { pageInfo: { hasNextPage: false }, nodes: [
-          runs([{ status: 'COMPLETED', conclusion: 'SUCCESS' }, { status: 'QUEUED', conclusion: null }]),
-          runs([]),
-          runs([{ status: 'COMPLETED', conclusion: 'ACTION_REQUIRED' }]),
-        ] } } }] },
-        commits: { pageInfo: { hasNextPage: false }, nodes: [{ commit: { committedDate: '2026-10-07T10:00:00Z' } }, { commit: { committedDate: '2026-10-07T09:00:00Z' } }] },
-        reviews: { pageInfo: { hasNextPage: false }, nodes: [
-          { author: null, authorAssociation: 'MEMBER', state: 'CHANGES_REQUESTED', submittedAt: '2026-10-07T11:00:00Z', body: '<!-- baton:verdict changes -->' },
-          { author: { login: 'drive' }, authorAssociation: 'FIRST_TIME_CONTRIBUTOR', state: 'APPROVED', submittedAt: '2026-10-07T11:30:00Z', body: '<!-- baton:verdict approve -->' },
-        ] },
-        comments: { pageInfo: { hasNextPage: false }, nodes: [{ author: { login: 'own' }, authorAssociation: 'OWNER', createdAt: '2026-10-07T12:00:00Z', body: null }] },
-      } } },
-    };
-    const lists = githubFake({ '/repos/o/r/pulls?state=all': [pr(4, 'claude/A-4-x', 'open')], ...may('o/r', 'own', 'admin') });
-    vi.stubGlobal('fetch', async (url: string, init?: { body?: string }) => (url.endsWith('/graphql') ? Response.json(answer) : lists(url, init)));
-    const [fact] = await githubFacts(dir, () => {}, () => true);
-    // A deleted user's verdict cannot be asked of the forge, so it does not count (R-BTN-139).
-    expect(fact).toEqual({
-      number: 4, head: 'claude/A-4-x', state: 'open', repository: 'o/r', sameRepository: true, url: 'https://github.com/o/r/pull/4', commits: expect.any(Array),
-      checks: ['success', null, 'action_required'],
-      pushes: [Date.parse('2026-10-07T10:00:00Z'), Date.parse('2026-10-07T09:00:00Z')], pushedAt: Date.parse('2026-10-07T10:00:00Z'),
-      reviews: [
-        { author: 'own', state: 'COMMENTED', submittedAt: Date.parse('2026-10-07T12:00:00Z'), body: '' },
-      ],
+  it('S-BTN-106: searches by author, hydrates each result and refuses incomplete searches', async () => {
+    vi.stubEnv('BATON_PR_AUTHOR', 'worker');
+    const endpoint = '/search/issues?q=repo%3Ao%2Fr+is%3Apr+author%3Aworker&sort=created&order=desc';
+    const pull = pr(7, 'claude/A-1-x', 'closed', true);
+    serve({ [endpoint]: { total_count: 1, incomplete_results: false, items: [{ number: 7 }] }, '/repos/o/r/pulls/7': pull });
+    expect(await githubFacts(dir, () => {}, () => false)).toEqual([{
+      number: 7, head: 'claude/A-1-x', state: 'merged', pushedAt: 0, checks: [], reviews: [], sameRepository: true, repository: 'o/r', url: pull.html_url,
+    }]);
+    const pulls = Array.from({ length: 200 }, (_, i) => pr(i + 1, `old/${i + 1}`, 'closed', true));
+    const search = (items: typeof pulls) => ({ total_count: 200, incomplete_results: false, items: items.map(({ number }) => ({ number })) });
+    calls.length = 0;
+    serve({
+      [endpoint]: [search(pulls.slice(0, 100)), `${endpoint}&page=2`],
+      [`${endpoint}&page=2`]: search(pulls.slice(100)),
+      '/repos/o/r/pulls?state=all': [pulls.slice(0, 100), '/repositories/123/pulls?state=all&page=2'],
+      '/repos/o/r/pulls?state=all&page=2': pulls.slice(100),
     });
-    // More check suites than the first page: the head's runs are read over REST in full.
-    const many = structuredClone(answer);
-    many.data.repository.p4.head.nodes[0].commit.checkSuites.pageInfo.hasNextPage = true;
-    const restRuns = githubFake({ '/repos/o/r/pulls?state=all': [pr(4, 'claude/A-4-x', 'open')], '/repos/o/r/commits/s4/check-runs': { check_runs: [{ conclusion: 'neutral' }] } });
-    vi.stubGlobal('fetch', async (url: string, init?: { body?: string }) => (url.endsWith('/graphql') ? Response.json(many) : restRuns(url, init)));
-    expect((await githubFacts(dir, () => {}, () => true))[0].checks).toEqual(['neutral']);
-    // A listed PR the query cannot find fails the sync, rather than reading it as having no detail.
-    vi.stubGlobal('fetch', async (url: string, init?: { body?: string }) => (url.endsWith('/graphql') ? Response.json({ data: { repository: { p4: null } } }) : lists(url, init)));
-    await expect(githubFacts(dir, () => {}, () => true)).rejects.toThrow('GitHub GraphQL (o/r): no pull request #4, though the list has it');
-  });
-
-  it('fails the sync on a GraphQL answer carrying errors, posting nothing (B-35)', async () => {
-    const lists = githubFake({ '/repos/o/r/pulls?state=all': [pr(1, 'claude/A-1-x', 'open')] });
-    vi.stubGlobal('fetch', async (url: string, init?: { body?: string }) => (url.endsWith('/graphql') ? Response.json({ data: null, errors: [{ message: 'Something went wrong' }] }) : lists(url, init)));
-    await expect(githubFacts(dir, () => {}, () => true)).rejects.toThrow('GitHub GraphQL (o/r): Something went wrong');
+    expect((await githubFacts(dir, () => {}, () => false)).map(({ number }) => number)).toEqual(pulls.map(({ number }) => number));
+    expect(calls).toHaveLength(4);
+    serve({ [endpoint]: { total_count: 1001, incomplete_results: false, items: [] } });
+    await expect(githubFacts(dir, () => {}, () => false)).rejects.toThrow('refusing a truncated reading');
   });
 
   it('reads verdicts from anyone who can push, without treating them as recorded rounds (R-BTN-139, B-119)', async () => {

@@ -669,7 +669,20 @@ Evidence: B-419 (#515), B-363 and B-364: their `merge` agents exited 0 without m
 large `gh pr view --json reviews,comments` answer. That the size is the cause is not established.
 
 **An agent's exit code says nothing about the merge; read the PR.** What changed: nothing yet, and no
-ticket is filed. *Status: still true.*
+ticket is filed. *Status: true of the exit code; the
+evidence line's suspected cause is wrong, see the next entry.*
+
+## 2026-12-01 — the merge legs did not end early: they left the merge to the owner, and said so
+
+Evidence: the archived sessions' final text. B-440 (#522): "merging changes production deployment settings in
+`wrangler.toml` … The owner needs to land this change." B-419 (#515): "control paths reserved for a human to
+merge." B-363 (#482) and B-364 (#486): the same, with CI still running. The runner's log quoted the start of the
+session (`CLAUDE.md`) as "the agent's last output", and the release reads `cannot-finish:transient`, so each
+refusal spent an attempt and reached nobody. The supervisor then read an export with the wrong field
+(`parts`; it is `content`) and reported that the archive held no messages.
+
+**Before naming a cause, read the agent's own last words in the archive; an empty result is a reason to check the
+reader.** What changed: B-456 filed. *Status: still true.*
 
 ## 2026-12-01 — `needs:` is read by the ticket source and refused by the wiki check
 
@@ -694,3 +707,82 @@ Evidence: six headings in `docs/interventions.mdx` of 2026-12-01, up to 33 minut
 
 **Take an entry's time from `date` when it is written; an estimate looks like a fact to whoever reads it
 later.** What changed: the six headings carry their commit times. *Status: still true.*
+
+## 2026-12-01 — a review can require a file no leg may write
+
+Evidence: B-409 (#518), rounds 2 to 4: each blocks on an entry in `spec/BATON_SPEC_HISTORY.md`, which the
+ticket's exit criteria name; `fix.md` tells its agent not to edit a shared aggregate.
+
+**An exit criterion that names a shared file is unmeetable in the course, and each round spends a review, a
+fix and a run-tests saying so.** What changed: a person's PR carries this one entry (#531); nothing in the
+course yet. *Status: still true.*
+
+## 2026-12-01 — the supervisor's own tickets failed an adversarial read
+
+Evidence: B-441 to B-444, filed and merged on 2026-12-01 morning (#526); a reader that saw only the files rated all four
+likely to stall, B-443 at 90%. Most findings held when checked against `main`, among them a repository that would have
+blocked every merge of B-441 and a command that does not exist. In a back-test the readers called 6 of 7 stalled tickets
+and 3 of 7 others falsely.
+
+**A ticket needs a read by someone who did not write it, before it is filed; its author's checks run over the same
+blind spots.** What changed: #534 corrects the four; nothing runs the read at filing yet. *Status: still true.*
+
+## 2026-12-01 — a declared wait is not a wait anyone will end
+
+Evidence: B-406 waited on Dibber's DIB-35 in its *Related* line only, with `depends_on: []`; the supervisor turned that
+into a `needs:` and reported the ticket as handled. No runner takes Dibber's tickets, and DIB-35 itself was still in an
+unmerged PR (dibber#40). B-374 and B-366 waited behind it.
+
+**A wait needs a name for who ends it, and a check that they are working on it; a `needs:` records the wait and hides
+that nobody is.** What changed: DIB-35 built by hand (dibber#41); nothing in Baton asks yet who ends a `needs:`.
+*Status: still true.*
+
+## 2026-12-01 — a supervisor's merge undoes a merge leg that is testing
+
+Evidence: B-409's merge leg refused after about 20 minutes because `main` moved: the supervisor had merged #533, #535 and #537
+under it.
+
+**Read the runner's claims before merging by hand; while a merge leg runs, wait.** What changed: nothing in the code.
+*Status: still true.*
+
+## 2026-12-01 — a fetch option the Workers runtime refuses looked like a network failure
+
+Evidence: B-318; `owner repo resync baton` answered ok and GitHub got nothing. `src/core/dispatch.ts` sent
+`redirect: 'error'` (since `57aa74ed`, 2026-11-21); `workerd` throws on it before sending, and the catch turned
+the throw into a silent transport failure. Tests stubbed `fetch`, so nothing saw the options. That it is the only
+fault is not shown until a resync arrives.
+
+**A stubbed `fetch` checks no options: build a `Request` from them in the runtime that ships, and do not name every
+throw a transport failure.** What changed: the dispatch fix's PR. *Status: still true.*
+
+## 2026-12-01 — a listing that looked complete had a next page
+
+Evidence: the supervisor's leg-time report of 12:02 ("87 hours") was understated: `baton ticket history` returns at
+most 50 rows and gives `next_before`, and the script never asked for the next page, so ten histories were cut. It
+said they "reach back only part of the way" but not that they could be read further.
+
+**Read a listing's answer for a next page before totalling it, and say which totals are partial.** What changed: the
+`factory-performance` skill (#545) pages. *Status: still true.*
+
+## 2026-12-01 — two passes in one sandbox shared one agent's environment
+
+Evidence: B-435's and B-453's first reviews both ended "pass 1 of 2 left no findings list" (B-433). Their archives
+hold two sessions each, both writing `pass-0.json`; `serve.log` says "Is port 4096 in use?". CLI `8cfa45d9` gives a
+first review two parallel passes (create-pr's `passes`); the pinned executor's shim (Fieldhouse `09f1015`) starts one
+opencode server on one port, and the tools run in that server, so the second agent got the first pass's
+`BATON_PASS_OUTPUT`. The old CLI never made two passes (B-437's and B-440's first reviews had one session).
+
+**A new CLI can switch on a feature the host's executor was never run with: before an upgrade, list what the course
+asks of the runner that the old one ignored.** What changed: nothing yet; the owner chooses. Fieldhouse `main`'s
+executor (FLDH-78) runs such a session headless only when the key service answers several passes, so without
+inference needs it would, by its code, do the same. *Status: still true.*
+
+## 2026-12-01 — a reopened PR can test a stale merge commit
+
+Evidence: #503 and #529 were reopened at 17:56 CET for a fresh check; both runs (46697143927, 46697164818) checked
+out a merge with `1aad88c7`, from before #547, and #529's failed on B-40's links again. GitHub recomputed the merge ref
+onto `67aae634` only afterwards. I had read the ref 25 s later and told the owner the runs tested current `main`.
+
+**Read the run's own checkout line, not the merge ref: make the ref fresh first (read the PR's mergeability and fetch
+`refs/pull/n/merge`), then reopen, then check what the run checked out.** What changed: both reopened again once the
+ref was fresh. *Status: still true.*

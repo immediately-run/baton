@@ -870,16 +870,6 @@ function openRef(number2, branch, oid) {
   return { number: number2, headRefName: branch, headRefOid: oid };
 }
 
-// src/defaults/forges/github-facts.ts
-var COMMENT_FIELDS = "author { login ... on User { databaseId } ... on Bot { databaseId } ... on Organization { databaseId } ... on Mannequin { databaseId } } authorAssociation body lastEditedAt includesCreatedEdit";
-var PR_COMMENTS = `pageInfo { hasNextPage endCursor } nodes { ${COMMENT_FIELDS} createdAt url }`;
-var PR_DETAIL = `fragment D on PullRequest {
-  head: commits(last: 1) { nodes { commit { oid checkSuites(first: 10) { pageInfo { hasNextPage } nodes { checkRuns(first: 100, filterBy: { checkType: LATEST }) { pageInfo { hasNextPage } nodes { status conclusion } } } } } } }
-  commits(first: 100) { pageInfo { hasNextPage } nodes { commit { oid committedDate message tree { oid } parents(first: 1) { nodes { oid tree { oid } } } } } }
-  reviews(first: 100) { pageInfo { hasNextPage } nodes { author { login } authorAssociation state submittedAt body url commit { oid } } }
-  comments(first: 100) { ${PR_COMMENTS} }
-}`;
-
 // src/defaults/forges/index.ts
 function githubEvidence(url) {
   const m = /^\/([^/]+)\/([^/]+)\/(pull|issues|commit)\/([^/]+)\/?$/.exec(url.pathname);
@@ -908,7 +898,6 @@ var ADAPTERS = {
   github: {
     publicHost: new URL(publicOrigin).host,
     api: (origin) => origin === publicOrigin ? publicApi : `${origin}/api/v3`,
-    graphql: (origin) => origin === publicOrigin ? `${publicApi}/graphql` : `${origin}/api/graphql`,
     prs: pulls,
     comments: issues,
     openBody: pullBody,
