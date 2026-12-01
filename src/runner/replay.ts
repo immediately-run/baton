@@ -30,7 +30,7 @@
 // unit-tested in test/unit/runner-replay.test.ts; the whole is exercised end-to-end by S-BTN-48
 // against the local host, over a real repository.
 import { git, gitBuffer } from '../defaults/git.mjs';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -38,7 +38,7 @@ import { DEFAULT_URL } from '../client/config.mjs';
 import { requestCredential, signHeaders } from '../client/sign.mjs';
 import { bareTicketId } from '../defaults/ticket-state';
 import { digestOfRead, MARKDOWN_SOURCE } from '../defaults/ticket-versions';
-import { dropCourse, loadCourse, extractTicketSource, sourceContext, type CourseLoad } from './home';
+import { dropCourse, homeScope, loadCourse, extractTicketSource, sourceContext, type CourseLoad } from './home';
 import { gitBytes, readArtifact } from './contracts';
 import type { PointerReach } from '../core/contractPointers';
 import { resolveLeg } from '../core/graph';
@@ -345,12 +345,13 @@ export async function replayMain(argv: string[], io: ReplayIo = {}): Promise<num
   const scratchHome = mkdtempSync(join(tmpdir(), 'baton-replay-home-'));
   const replayEnv = replayEnvironment(env, { home: scratchHome, envNames: a.envNames, replayEnv: config?.replay_env ?? [] });
   const secrets = secretValues(replayEnv, maskEnv);
+  const scope = homeScope(a.home, read.home_path);
   try {
     // 4. The version check: the ticket read the way the run read it — the source at the RECORDED
     //    snapshot, through the executor like any repository code (R-BTN-107).
     const executor = await loadExecutor(a.executor, { log: say, wrapper: LEG_PROCESS, node: process.execPath });
     const sourceFile = extractTicketSource(a.home, run.snapshot_sha, course.scratch);
-    const versionCheck = await readTicket(executor, replayEnv, { file: sourceFile, home: a.home, id: bareTicketId({ id: ticketId }), recorded: run.ticket, scratch: course.scratch });
+    const versionCheck = await readTicket(executor, replayEnv, { file: sourceFile, home: a.home, id: bareTicketId({ id: ticketId }), recorded: run.ticket, scratch: course.scratch, scope });
     report.version_check = versionCheck;
     if (!versionCheck.ok && versionCheck.how !== 'none' && !a.acceptMoved) {
       return refuse(`the ticket moved since the run — ${versionCheck.why}; re-run deliberately with --accept-moved (R-BTN-84)`, secrets);
@@ -387,7 +388,7 @@ export async function replayMain(argv: string[], io: ReplayIo = {}): Promise<num
     const worktree = join(mkdtempSync(join(tmpdir(), 'baton-replay-')), 'checkout');
     git(a.home, ['worktree', 'add', '--detach', '--quiet', worktree, checkoutSha]);
     try {
-      const ran = await runOnce(executor, replayEnv, { repository: a.repository, home: a.home, worktree, script, course, run, inputs: checkedInputs, ticketId, leg: pinnedLeg, secrets, timeoutS: a.timeoutS, say });
+      const ran = await runOnce(executor, replayEnv, { repository: a.repository, worktree, script, course, run, inputs: checkedInputs, ticketId, leg: pinnedLeg, secrets, timeoutS: a.timeoutS, say, scope });
       report.ran = ran.outcome;
       report.would_have_written = ran.writes;
       report.close = 'not called (R-BTN-84): the runner records what it would have written, and writes nothing';
@@ -409,7 +410,7 @@ export async function replayMain(argv: string[], io: ReplayIo = {}): Promise<num
         const againstWorktree = join(mkdtempSync(join(tmpdir(), 'baton-replay-')), 'checkout');
         git(a.home, ['worktree', 'add', '--detach', '--quiet', againstWorktree, checkoutSha]);
         try {
-          const other = await runOnce(executor, replayEnv, { repository: a.repository, home: a.home, worktree: againstWorktree, script: againstScript, course: againstCourse, run, inputs: checkedInputs, ticketId, leg: againstLeg, secrets, timeoutS: a.timeoutS, say, against: a.against });
+          const other = await runOnce(executor, replayEnv, { repository: a.repository, worktree: againstWorktree, script: againstScript, course: againstCourse, run, inputs: checkedInputs, ticketId, leg: againstLeg, secrets, timeoutS: a.timeoutS, say, against: a.against, scope });
           report.against = {
             sha: a.against, ran: other.outcome, would_have_written: other.writes,
             same: JSON.stringify(other.outcome) === JSON.stringify(ran.outcome) && JSON.stringify(other.writes) === JSON.stringify(ran.writes),
@@ -443,10 +444,10 @@ async function readRuns(a: ReplayArgs, io: ReplayIo): Promise<RunsRead> {
   const res = await transport(new Request(target, { method: 'GET', headers, signal: AbortSignal.timeout(30_000) }));
   const json = await res.json().catch(() => null) as (Partial<RunsRead> & { message?: string }) | null;
   if (!res.ok) throw new Error(`reading the leg's runs failed (${res.status}: ${json?.message ?? 'no message'}) — the key must be an owner's or an administrator's (§14)`);
-  return { runs: json?.runs ?? [], default_branch: json?.default_branch, pointer_reach: json?.pointer_reach };
+  return { runs: json?.runs ?? [], default_branch: json?.default_branch, pointer_reach: json?.pointer_reach, home_path: json?.home_path };
 }
 
-interface RunsRead { runs: RecordedRun[]; default_branch?: string; pointer_reach?: PointerReach }
+interface RunsRead { runs: RecordedRun[]; default_branch?: string; pointer_reach?: PointerReach; home_path?: string | null }
 
 /** The course id the snapshot's own settings name (§2c): one, else the refusal — the recorded
  *  run names which course it ran, and a replay never guesses. */
@@ -462,7 +463,7 @@ function courseAt(home: string, sha: string): string {
  *  markdown default, in-process — CLI code, never repository code), `pinned` at the recorded
  *  version, `current` as its store holds the ticket now — the same read the runner verified the
  *  claim by (§4.5), whose digest the run recorded. */
-async function readTicket(executor: Executor, env: Record<string, string>, o: { file: string | null; home: string; id: string; recorded: { version?: string; read_digest?: string } | undefined; scratch: string }): Promise<ReadComparison> {
+async function readTicket(executor: Executor, env: Record<string, string>, o: { file: string | null; home: string; id: string; recorded: { version?: string; read_digest?: string } | undefined; scratch: string; scope: readonly string[] }): Promise<ReadComparison> {
   if (o.recorded == null || o.recorded.version == null) {
     return { how: 'none', ok: false, why: 'the run recorded no ticket version — the check has nothing to stand on' };
   }
@@ -472,7 +473,7 @@ async function readTicket(executor: Executor, env: Record<string, string>, o: { 
   }
   let handle: Handle;
   try {
-    handle = await executor.start({ brief: { kind: 'source', session_id: `replay-source-${Math.random().toString(16).slice(2, 8)}`, paths: [o.scratch], checkout: o.home, wrapper: LEG_PROCESS, env } });
+    handle = await executor.start({ brief: { kind: 'source', session_id: `replay-source-${Math.random().toString(16).slice(2, 8)}`, paths: [o.scratch], checkout: o.home, wrapper: LEG_PROCESS, env, scope: [...o.scope] } });
   } catch (e) {
     return { how: 'current', ok: false, why: `the executor could not start the ticket source's session (${msg(e)})` };
   }
@@ -513,16 +514,16 @@ function worktreeSha(home: string, run: RecordedRun, say: (l: string) => void): 
  *  `ctx.replay` set (R-BTN-84): the recorded facts as the run held them, the worktree as its
  *  checkout, no close. Its would-be writes are the worktree's changes. */
 async function runOnce(executor: Executor, env: Record<string, string>, o: {
-  repository: string; home: string; worktree: string; script: string; course: CourseLoad; run: RecordedRun; inputs: Record<string, unknown>[]; ticketId: string; leg: string;
+  repository: string; worktree: string; script: string; course: CourseLoad; run: RecordedRun; inputs: Record<string, unknown>[]; ticketId: string; leg: string; scope: readonly string[];
   secrets: readonly string[]; timeoutS: number; say: (l: string) => void; against?: string;
 }): Promise<{ outcome: { ok: boolean; result?: unknown; error?: string }; writes: string[] }> {
-  const sessionId = `${o.run.run_id ?? `claim-${o.run.claim}`}.replay`;
+  const sessionId = `leg-${randomUUID()}`;
   let handle: Handle;
   try {
     handle = await executor.start({
       brief: {
         kind: 'leg', session_id: sessionId, ...(o.run.run_id ? { run_id: o.run.run_id } : {}), ticket: o.ticketId, leg: o.leg,
-        snapshot_sha: o.against ?? o.run.snapshot_sha, checkout: o.worktree, paths: [o.course.scratch], wrapper: LEG_PROCESS, env,
+        snapshot_sha: o.against ?? o.run.snapshot_sha, checkout: o.worktree, paths: [o.course.scratch], wrapper: LEG_PROCESS, env, scope: [...o.scope],
       },
     });
   } catch (e) {

@@ -10,14 +10,42 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { executorTypesOf } from '../core/executorCaps';
+import { PR_FORGES } from '../core/forges';
 import { graphOf, legCapabilities, type Graph } from '../core/graph';
+import { isForgePath } from '../core/links';
 import { builtInSource, CourseSourceUnavailable, resolveSource, runnerLegs, writeStub } from '../defaults/cli';
 import { parseSource } from '../defaults/course-source';
 import { dropCourseTree, writeCourseTree } from '../defaults/course-tree';
+import { inferForge } from '../defaults/forges';
+import { hostOf, slugOfUrl } from '../defaults/forges/remote';
 
 import { git, gitAsync } from '../defaults/git.mjs';
 import { parseSchemaId, type Resolve } from '../shared/schema.mjs';
 import { stdSchema } from '../shared/std.mjs';
+
+/** The forge path a session without a claim can name, never a URL or local path. */
+export function homeScope(home: string, registeredPath?: unknown): string[] {
+  if (registeredPath !== undefined) {
+    return typeof registeredPath === 'string' && PR_FORGES.some((f) => isForgePath(f, registeredPath))
+      ? [registeredPath.toLowerCase()] : [];
+  }
+  try {
+    const remote = git(home, ['remote', 'get-url', 'origin']).trim();
+    const host = hostOf(remote);
+    if (!host) return [];
+    const forge = inferForge(host);
+    // Without a registration, an ssh:// URL to an unknown host is plain git, as in sync.
+    if (/^ssh:\/\//i.test(remote) && !forge) return [];
+    const raw = /^(?:https?|ssh):\/\/[^/]+\/(.+)$/i.exec(remote)?.[1]
+      ?? (!remote.includes('://') ? /^[^/:]+:\/*(.+)$/.exec(remote)?.[1] : undefined);
+    if (!raw) return [];
+    const normalized = raw.replace(/\/+$/, '').toLowerCase();
+    const path = forge ? normalized.replace(/\.git$/, '') : slugOfUrl(normalized);
+    return (forge ? isForgePath(forge, path) : PR_FORGES.some((f) => isForgePath(f, path))) ? [path] : [];
+  } catch {
+    return [];
+  }
+}
 
 export interface CourseLoad {
   course: string;

@@ -19,7 +19,7 @@ import { DEFAULT_FORGE, FORGE_SHAPES } from './forges';
 // own scope by reporting into it.
 import { logEvent } from './db';
 import { isForgePath, type Forge } from './links';
-import { codeReposOf } from './codeRepos';
+import { ticketRepositoryReach } from './contracts';
 import type { Store } from './ports';
 import type { ScopeAction, ScopeReport } from './validate';
 import type { Delivery } from './webhook';
@@ -65,20 +65,13 @@ export function scopePaths(home: { forge: Forge; github: string; repos: string }
  *  fence-unconfirmed one — once a completion is confirmed or a fence cleared, the claim no
  *  longer covers. */
 export function openScopes(store: Store): { ticket: string; paths: Set<string> }[] {
-  return store.exec<{ ticket_id: string; repository_id: string; forge: Forge; github: string; repos: string }>(
-    `SELECT c.ticket_id, p.id AS repository_id, p.forge, p.github, t.repos FROM claims c
-     JOIN tickets t ON t.id = c.ticket_id JOIN repositories p ON p.id = t.repository_id
+  return store.exec<{ ticket_id: string; repository_id: string; repos: string }>(
+    `SELECT c.ticket_id, t.repository_id, t.repos FROM claims c
+     JOIN tickets t ON t.id = c.ticket_id
      WHERE (c.status = 'active'
             OR (c.status = 'completed' AND c.confirmed_at IS NULL)
             OR (c.status = 'reaped' AND c.fence_pending = 1)) ORDER BY c.id`).toArray()
-    .map((r) => ({ ticket: r.ticket_id, paths: scopePaths(r, listedPaths(store, r.repository_id)) }));
-}
-
-/** The home's listed code-repository paths, or null while it lists none (the gate is off until
- *  the owners write a list, so every deployment reads as before B-182). */
-function listedPaths(store: Store, repository: string): string[] | null {
-  const entries = codeReposOf(store, repository);
-  return entries.length ? entries.map((e) => e.path) : null;
+    .map((r) => ({ ticket: r.ticket_id, paths: new Set(ticketRepositoryReach(store, r.repository_id, r.repos).git) }));
 }
 
 /** A finding as Needs you lists it (§14). */
@@ -108,9 +101,8 @@ export class Scope {
 
   /** A claim's ticket scope, as the claim answer carries it (sorted, so a test reads one list). */
   scopeOf(ticket: string): string[] {
-    const home = this.rows<{ repository_id: string; forge: Forge; github: string; repos: string }>(
-      `SELECT p.id AS repository_id, p.forge, p.github, t.repos FROM tickets t JOIN repositories p ON p.id = t.repository_id WHERE t.id = ?`, ticket)[0];
-    return home ? [...scopePaths(home, listedPaths(this.c.store, home.repository_id))].sort() : [];
+    const row = this.rows<{ repository_id: string; repos: string }>('SELECT repository_id, repos FROM tickets WHERE id = ?', ticket)[0];
+    return row ? ticketRepositoryReach(this.c.store, row.repository_id, row.repos).git.sort() : [];
   }
 
   /** Record the actions a claim reported outside its leg's scope, in the caller's transaction.
