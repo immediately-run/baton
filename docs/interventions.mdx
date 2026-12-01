@@ -2277,3 +2277,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** test SUCCESS on 4ac373e67b8376d4c6c8d56755220cdc74bdc16b, claims baton:B-318:run-tests baton:B-454:implement baton:B-401:run-tests, no merge leg.
 - **Resolution:** Merged by full head sha: MERGED db48bade0c1ede6a141212061776118c6525e2b2.
 - **Autonomous handling:** none: tickets only.
+
+## 2026-12-01 18:51 — #503 merged by hand (B-269)
+
+- **Host:** bering
+- **Tickets:** B-269, #503
+- **Why it was needed:** its merge leg declined at 17:24 on a red check from a stale base; review round 9 approved 97ab46cf; the check then read SUCCESS on a merge with 67aae634, and main plus #503 passed typecheck, the checks and 15 test files locally; claims baton:B-454:review baton:B-443:fix baton:B-438:fix. It conflicts with #529 in the generated bundles, and B-269 has no review left, so it went first.
+- **Resolution:** Merged by full head sha: MERGED c67ecc101985478684439665de3b712f5e7f7e0d. The next sync and deploy are watched.
+- **Autonomous handling:** B-462: the merge leg tests the current merge itself.
