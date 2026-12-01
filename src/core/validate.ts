@@ -8,6 +8,7 @@ import { COURSE_ID, RESOURCE_NAME } from './course';
 import { CONDITION_TYPE, CONDITION_TYPE_MAX, RESTART_ID, SEVERITIES, isCoreOnly, restartFault } from './conditionTypes';
 import { parseSchemaId, VALUE_MAX_BYTES } from '../shared/schema.mjs';
 import { CLIENT_VERSION_MAX, compareVersions, parseVersion } from '../shared/versions.mjs';
+import { ROLES } from '../shared/vocabulary.mjs';
 import type { ForgeDispatch } from './ports';
 
 export const MAX_FAULT_WINDOW_S = 86_400;
@@ -1268,6 +1269,27 @@ export function checkDeliverInteractions(value: unknown): boolean {
   if (value === undefined) return false;
   if (typeof value === 'boolean') return value;
   return bad('deliver_interactions', 'must be a boolean');
+}
+
+export const GRANT_CAPABILITIES_MAX = 64;
+const GRANT_HOLDING = new RegExp(`^${HOLDING_TYPE}:[A-Za-z0-9:.*_/@-]{1,128}$`);
+
+export function checkGrantCapabilities(field: string, value: unknown): string[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || value.length > GRANT_CAPABILITIES_MAX ||
+      !value.every((x) => typeof x === 'string' && (NAME.test(x) || GRANT_HOLDING.test(x)))) {
+    return bad(field, `must be at most ${GRANT_CAPABILITIES_MAX} capability names`);
+  }
+  if (field !== 'capabilities' && value.some((name) => Object.hasOwn(ROLES, name))) {
+    return bad(field, 'name capabilities, not legacy roles');
+  }
+  return value;
+}
+
+export function checkGrantMaxClaims(value: unknown): number | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= MAX_CLAIMS_CAP) return value;
+  return bad('max_claims', `must be an integer from 1 to ${MAX_CLAIMS_CAP}`);
 }
 
 /** §8, §11: `{expedite?, hold?}` — booleans, at least one. */

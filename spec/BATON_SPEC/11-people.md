@@ -130,6 +130,16 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     grant reaches only that repository's tickets (rules 4 and 7, R-BTN-45). A grant bounds
     which statements count for a repository; it confers no ability, and `human-operator` is
     admitted like any other capability.
+  - **Re-grants change only what they name.** Updating a live grant keeps its capabilities,
+    `max_claims`, `deliver_interactions` and the key's `label` when omitted. `--capabilities`
+    replaces the list (an empty list clears it); `--add-capabilities` and `--remove-capabilities`
+    edit the list by capability name, may be used together for distinct capabilities, and
+    cannot be combined with replacement. `--deliver-interactions` and `--no-deliver-interactions`
+    set the opt-in explicitly. `--label` updates the runner key's label; only an administrator
+    can change it when the key is also granted to another repository. The signed grant command
+    prints the before and after values from the same write;
+    a new or revoked grant has no live before value. Omitted capabilities on a new or revoked
+    grant start empty, and its interaction delivery starts off (R-BTN-163).
   - **A key's hostname** binds as R-BTN-146 says and is unique in the tenant. A later grant
     naming another hostname for the key is refused `conflict`; only an administrator changes
     it.
@@ -196,6 +206,10 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     row names another, and signs as the first of that action's callers it has a key for. A
     row or a verb marked *proposed* is a command of a design that is not built; the page it
     links holds the design.
+  - **Released operator commands.** CI checks the owner and administrator command and flag
+    surface against the npm artifact at the version in `package.json`. If the surface differs,
+    the change requires a new version. While that version is unpublished, a PR cannot change
+    the surface again without bumping the version against its base. This check does not publish.
   - **Keys.** The key is the one `-i <file>` names, else the one `keys.json` (R-BTN-137) maps
     to the role for the origin called. A human-only key is mapped only where its custody allows
     (R-BTN-185), else given as `-i`. A command whose caller is an approver list tries the roles
@@ -264,7 +278,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `home list`, `home use <name>`, `home add [<name>] --repository <id> [--origin <url>] [--checkout <path>]`, `home remove <name>`, `home show` | local: the homes file | R-BTN-127 |
   | `server start --db <file> --admin-keys <file>` | local: starts the local host | R-BTN-56, R-BTN-158 |
   | `owner grant list <repository>` | owners, grants, settings and bars | R-BTN-179, R-BTN-146 |
-  | `owner grant add <repository> --key <pub> --capabilities <a,b> [--hostname <h>] [--label <l>] [--max-claims <n>]`, or `--api-key --name <name>` | grants a runner key | R-BTN-58, R-BTN-146, R-BTN-159 |
+  | `owner grant add <repository> --key <pub> [--hostname <h>] [--label <l>] [--max-claims <n>]`, with the capability and delivery flags of R-BTN-58, or `--api-key --name <name>` | grants a runner key | R-BTN-58, R-BTN-146, R-BTN-159 |
   | `owner grant revoke <repository> <fingerprint>` | revokes a grant | R-BTN-58 |
   | `owner owner add <repository> <pub>`, `owner owner remove <repository> <fingerprint>` | adds or removes an owner | R-BTN-58 |
   | `owner member add <repository> <pub> --answers <label,…>`, `owner member answers <repository> <fingerprint> <label,…>`, `owner member remove <repository> <fingerprint>` | adds, changes or removes a member (proposed: B-338) | R-BTN-204 |
@@ -287,7 +301,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `admin repo resync <repository>`, `owner repo resync <repository>` | dispatches the sync without forcing its post | R-BTN-73 |
   | `runner status <id>`, `runner wind-down <id>` (each `[--repository <id>]` for an owner key) | asks for a status report or requests a drain | §6.9 |
   | `admin repo resync <repository> --force [<sha>]` | forces a resync (proposed: [tickets and sources](../proposals/tickets-and-sources.md)) | R-BTN-11 |
-  | `admin grant add <repository> --key <pub> --capabilities <a,b> [--max-claims <n>]` | grants a runner key | R-BTN-57, R-BTN-188 |
+  | `admin grant add <repository> --key <pub> [--hostname <h>] [--label <l>] [--max-claims <n>]`, with the capability and delivery flags of R-BTN-58 | grants a runner key | R-BTN-57, R-BTN-58, R-BTN-188 |
   | `admin key revoke <fingerprint>`, `admin key hostname <fingerprint> <hostname>` | revokes a key; changes its hostname | R-BTN-57 |
   | `admin keys set --file <path>`, `admin forge-secrets set --file <path>` | local: the secret sink | R-BTN-136 |
   | `admin github-app create --org <org>`, `admin check-app create --org <org> --key-out <path>` | local: creates an App | R-BTN-57, §12.7 |

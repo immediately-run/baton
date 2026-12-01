@@ -18,6 +18,15 @@ import { call as hostCall } from '#host';
 const PUB = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOwner';
 const key = (p: string) => p;
 
+it.each(['owner', 'admin'])('%s grant sends only named changes', (role) => {
+  const command = ['grant', 'docs', '--key', PUB];
+  const scope = role === 'admin' ? { repository: 'docs' } : {};
+  expect(plan(role, command, key).body).toEqual({ ...scope, public_key: PUB });
+  expect(plan(role, [...command, '--add-capabilities', 'inference:*', '--remove-capabilities', 'human-operator', '--no-deliver-interactions'], key).body)
+    .toEqual({ ...scope, public_key: PUB, add_capabilities: ['inference:*'], remove_capabilities: ['human-operator'], deliver_interactions: false });
+  expect(() => plan(role, [...command, '--capabilities', 'llm-call', '--add-capabilities', 'inference:*'], key)).toThrow('choose --capabilities');
+});
+
 it('S-BTN-69: durably prepares private registration output before sending and never clobbers it', async () => {
   const root = mkdtempSync(join(tmpdir(), 'baton-register-cli-'));
   const out = join(root, 'key');

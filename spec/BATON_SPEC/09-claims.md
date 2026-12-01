@@ -17,7 +17,7 @@ is `active` until it ends `completed`, `released` or `reaped`.
     1, the runner's own statement of what its host can run. Zero takes no new claims;
   - the claiming repository's grant's **`max_claims`**, the owner's ceiling, set with the grant
     itself (`owner grant add` and `admin grant add`, `--max-claims`, R-BTN-58): 1 to 32, default
-    1, and a re-grant that names none sets 1. A key no grant binds (a bearer or seed key) has 1.
+    1 for a new grant. A key no grant binds (a bearer or seed key) has 1.
 
   A claim past that bound is refused `not-eligible`, rule `max-claims`, checked in the claim's
   own transaction; a runner whose bound drops below the claims it holds keeps them and claims

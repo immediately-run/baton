@@ -212,8 +212,7 @@ Not built either, each a design its rule below still states:
     `GET …/conditions?open=1&type=interact`, which includes open interaction subtypes. Only a
     runner key explicitly authorized for delivery on that repository by its grant approver
     (R-BTN-188) gets the capabilities in this poll. Set `deliver_interactions: true` when
-    writing the grant (`--deliver-interactions` in the CLI); omitted or `false` means no
-    delivery authority, including on existing grants at upgrade. General reader access and
+    writing the grant (R-BTN-58); `false` means no delivery authority. General reader access and
     runner-declared capabilities never authorize delivery. A repository with no delivery
     runner has the dashboard and the CLI.
   - **Reading the list.** `GET /v1/repositories/{repository}/conditions` lists the repository's
