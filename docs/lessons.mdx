@@ -776,3 +776,13 @@ opencode server on one port, and the tools run in that server, so the second age
 asks of the runner that the old one ignored.** What changed: nothing yet; the owner chooses. Fieldhouse `main`'s
 executor (FLDH-78) runs such a session headless only when the key service answers several passes, so without
 inference needs it would, by its code, do the same. *Status: still true.*
+
+## 2026-12-01 — a reopened PR can test a stale merge commit
+
+Evidence: #503 and #529 were reopened at 17:56 CET for a fresh check; both runs (46697143927, 46697164818) checked
+out a merge with `1aad88c7`, from before #547, and #529's failed on B-40's links again. GitHub recomputed the merge ref
+onto `67aae634` only afterwards. I had read the ref 25 s later and told the owner the runs tested current `main`.
+
+**Read the run's own checkout line, not the merge ref: make the ref fresh first (read the PR's mergeability and fetch
+`refs/pull/n/merge`), then reopen, then check what the run checked out.** What changed: both reopened again once the
+ref was fresh. *Status: still true.*
