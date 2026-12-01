@@ -88,7 +88,7 @@ const detail = (comments: unknown[] = []) => ({
   [`/repos/acme/monorepo/pulls/7/reviews`]: [],
   [`/repos/acme/monorepo/issues/7/comments`]: comments,
 });
-const verdict = (login: string, at = '2026-11-12T12:30:00Z') => ({ user: { login }, author_association: 'CONTRIBUTOR', body: '<!-- baton:verdict approve -->\nbaton: home:LIN-1 review', created_at: at, html_url: 'https://github.com/acme/monorepo/pull/7#issuecomment-1' });
+const verdict = (login: string, at = '2026-11-12T12:30:00Z') => ({ user: { login }, author_association: 'CONTRIBUTOR', body: '<!-- baton:verdict approve -->\nbaton: home:LIN-1 review', created_at: at, updated_at: at, html_url: 'https://github.com/acme/monorepo/pull/7#issuecomment-1' });
 const permission = (login: string, p: string, id: number) => ({ [`/repos/acme/monorepo/collaborators/${login}/permission`]: { permission: p, user: { id } } });
 
 /** A recorded GitHub for the code repository, and the requests the adapter made. */
@@ -160,9 +160,9 @@ describe('S-BTN-214 a plain-git home on a GitHub code repository', () => {
     github = { '/repos/acme/monorepo': MONO_IDS, '/repos/acme/monorepo/pulls?state=all': [pull()], ...detail() };
     expect(await sync()).toBe(0);
     // The adapter read the code repository alone — the home is plain git — verifying its ids
-    // first (R-BTN-138) and the owned PR's detail over GraphQL, never the home's.
+    // first (R-BTN-138) and the owned PR's detail over REST, never the home's.
     expect(asked).toContain('/repos/acme/monorepo');
-    expect(asked.filter((k) => k.startsWith('graphql '))).toEqual(['graphql acme/monorepo 7']);
+    expect(asked).toContain('/repos/acme/monorepo/pulls/7/reviews');
     expect(asked.filter((k) => k.startsWith('/repos/') && !k.startsWith('/repos/acme/monorepo'))).toEqual([]);
     expect(await stationOf('LIN-1')).toMatchObject({ station: 'pr-open' });
     // B-255 (S-BTN-230): the run-tests gate cannot test a PR outside the home itself, so the
