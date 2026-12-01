@@ -123,11 +123,15 @@ export async function run(ctx, standard) {
       expect(result).toEqual({ reached: 'reviewed', next: 'fix', verdict: 'changes' });
       expect(readFileSync(join(dir, 'instruction.log'), 'utf8')).toBe('Home review instructions\n');
       expect(readFileSync(join(dir, 'gate.log'), 'utf8')).toContain('two blind reviewers');
-      expect(await leg.close(ctx, result)).toBe('https://github.com/o/r/pull/7#issuecomment-1');
+      const evidence = await leg.close(ctx, result);
+      expect(evidence).toBe('https://github.com/o/r/pull/7#issuecomment-1');
       const body = readFileSync(join(bin, 'body'), 'utf8');
       expect(body.split('\n')[0]).toBe('<!-- baton:verdict changes -->');
       expect((await endClaim('vm-b', reviewer.secret, reviewClaim, { end_reason: 'done', reached: result.reached, next: result.next,
-        ended_at_sha: 'https://github.com/o/r/pull/7#issuecomment-1' })).status).toBe(200);
+        ended_at_sha: evidence })).status).toBe(200);
+      // The next forge read sees the verdict the fake close just published on this PR.
+      writeFileSync(facts, JSON.stringify([{ number: 7, head: 'claude/T-1-x', state: 'open', pushedAt: T0, pushes: [T0], checks: ['success'],
+        reviews: [{ author: 'reviewer', state: 'CHANGES_REQUESTED', submittedAt: T0 + minutes * 60_000, url: evidence }] }]));
     } finally {
       process.env.PATH = path;
       dropCourse(loaded.scratch);
