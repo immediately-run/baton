@@ -1,0 +1,62 @@
+---
+id: B-446
+status: available
+topics: [baton]
+owns: {}
+prs: []
+title: "B-446 — Release needs beyond npm: a ticket waits for a Go module version or a forge release, not only an npm package"
+depends_on: []
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: A release outside need reads only the public npm registry, so a ticket that pins another component by version (the Go ACP multiplexer, first) cannot wait for that release. Name the source in the need (npm, go, and a forge release) and read each from a fixed host.
+---
+
+**Brief:** the owner, 2026-12-01 (in a Claude Code session), choosing among the options for dependencies across arenas: "I want to do A now to unblock development of the multiplexer, B next as I want to replace legacy ticket tracking with Dibber in fieldhouse and hq anyway, then C." C is this ticket: a ticket that consumes another component by a pinned version waits for that version to exist, not for a ticket to close. A is fieldhouse FLDH-79, B fieldhouse FLDH-80.
+
+**Spec:** [BATON_SPEC §4.2](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2) ([R-BTN-74](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2): the markdown source's `needs` row, "one entry per `release:package@version`", and "The sync reads exact release versions from the public npm registry"); [BATON_SPEC §6.1](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-1) ([R-BTN-120](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-1), *Outside needs*: "For a `release` the text is an exact npm package and version").
+
+**Depends on:** none.
+
+### What is wrong today
+
+A qualified `depends_on` waits for another arena's ticket to close `done`, which in practice means a PR merged. A consumer that pins a released version needs something else: the version to exist. The ACP multiplexer, a Go component in an arena of its own, is the first case. Fieldhouse's executor bundle pins its release, and its integration tickets can start only once that release is published. Baton already has the right prerequisite, a `release` outside need (R-BTN-120), but it reads only the public npm registry (`src/defaults/release-needs.ts`), and the component is no npm package.
+
+### What to build
+
+1. **Decide first: private repositories.** The component's repository may be private, and neither an anonymous Go proxy read nor an anonymous forge read can see a private release. Choose one, and write it into R-BTN-74:
+   - (a) **public only**: anonymous reads, as npm's are. A private release stays unmet, and the run says why.
+   - (b) **a registered repository's release, read by Baton**: `release:repo:<repository id>@<tag>`, observed by Baton's server through the target's forge registration (R-BTN-92, R-BTN-138) under §3.1's visibility and consent rule, the way a qualified dependency is resolved. No new credential reaches a sync.
+
+   (b) is recommended: it reuses §3.1's consent, and it is the only option that works for the multiplexer if its repository is private.
+2. **The text names its source.** `release:<source>:<name>@<version>`, exact versions only, at most 128 characters as today. The sources:
+   - `npm`: today's reading. A bare `release:<package>@<version>` stays npm, so no ticket changes.
+   - `go`: the public module proxy, `https://proxy.golang.org/<module, case-escaped>/@v/<version>.info`, anonymous, no redirects, met when the answer names that exact `Version`.
+   - The forge source item 1 chooses.
+3. **One parser.** `npmRelease` in `src/core/validate.ts` becomes one release-spec parser that every reader and the validator share. An unknown source is refused at the post (`invalid-params`), never read as npm.
+4. **The observation is unchanged in kind.** A lookup that cannot confirm the exact version posts the need unmet. The sync checks again even at the same revision. Nothing is cached across runs.
+5. **The words.** R-BTN-74's `needs` row and its observation paragraph, R-BTN-120's *Outside needs*, the ticket page's field table, and Dibber's markdown reader if it parses `needs`.
+
+### Trust
+
+- **The read** is anonymous for `npm` and `go`, with no redirects and a timeout, and inherits no `.npmrc`, `GOPROXY` or credential from the checkout. A registry that lies can only make a need met or unmet early, as npm can today.
+- **Option (b)** reads through Baton's own forge registration, and only for a repository the dependent arena may see (§3.1). A ticket cannot name an arbitrary host.
+
+### Invariants
+
+- A ticket whose `needs` hold only today's `release:package@version` and `person:` entries posts exactly what it posts today.
+- No source reads a URL a ticket supplies: each source's host is fixed in code.
+
+### Tests
+
+The parser over each source, the bare npm form, an unknown source and over-long text. A `go` lookup against a stubbed proxy: met, absent, a redirect refused, a timeout unmet. The chosen forge source against a stubbed forge, including an unconsented target.
+
+### Exit criteria
+
+- [ ] Item 1 decided by the owner, and the decision recorded here and in R-BTN-74.
+- [ ] A scenario: a ticket whose `needs` names `release:go:<module>@<version>` is blocked, the proxy starts answering, and the next sync meets it.
+- [ ] The rule amended in its section, and `npm run spec:index` run; `npm test` and `npm run typecheck` green.
+
+## Status
+
+_filed 2026-12-01 as B-445. Renumbered B-446 the same day: #534 merged its own B-445 first, a number taken by scan, while this ticket's 445 came from Baton's sequence after it. B-446 is Baton's (`POST /v1/repositories/baton/sequences/ticket-b/next`, floor 445)._
