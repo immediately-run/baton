@@ -92,7 +92,8 @@ two to four options and the recommended option. Any ordinary blocker makes the v
 `fix` addresses the ordinary blockers and leaves the owner-only findings alone.
 
 The verdict counts as one round and suspends the ticket at `reviewed`. Baton posts
-`review-question-<n>`; no leg starts and no further round is spent while it is open. See the
+`review-question-<n>`; no leg starts and no further round is spent while it is open. Closing the
+PR without merging does not cancel the question on a live ticket. See the
 question and option text with `baton decision list --all`, then answer through
 `baton owner resolve <repository> <ticket> review-question-<n> <option-id>`. An answer queues `fix`
 with the option text and who answered; the normal test gate and review budget still apply. The

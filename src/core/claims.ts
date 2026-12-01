@@ -17,7 +17,7 @@ import { capabilitiesOf } from '../shared/vocabulary.mjs';
 import { afterFailure, countsAsFailed, lineageOf, nonRetryableClass, presentId, replayRetry, resumeRecord, retryHistory, type Lineage, type ResumeActivity } from './attempts';
 import { executorTypes, uncounted } from './executorCaps';
 import { legacyExhaustion } from './retryState';
-import { type ClaimPreference, checkAccept, checkAdvance, checkClaim, checkConfirm, checkDecisionAnswer, checkEnd, checkOutputs, checkOverride, checkResolve, checkRetryDecisions, isGrantedKey, type End, type Output } from './validate';
+import { type ClaimPreference, checkAccept, checkAdvance, checkClaim, checkConfirm, checkDecisionAnswer, checkEnd, checkOutputs, checkOverride, checkResolve, checkRetryDecisions, isGrantedKey, REVIEW_QUESTION_SCHEMA, type End, type Output, type ReviewQuestion } from './validate';
 import { declaredOutputFault, pointerReach, ticketInputs } from './contracts';
 import { pointerAllowed } from './contractPointers';
 import { GIT_EVIDENCE_TYPE, type BoardPayload, type PostedAttestation } from './board';
@@ -2684,9 +2684,26 @@ export class Claims {
   syncRecord(repo: string) {
     const local = (id: string) => id.slice(id.indexOf(':') + 1);
     const live = `t.repository_id = ? AND NOT EXISTS (SELECT 1 FROM closed_tickets x WHERE x.ticket_id = t.id)`;
+    // A question on the current arrival is live state, not rolling history. Only the
+    // last completed arrival can supply it; a superseded run cannot revive its question.
+    const questions = this.rows<{ ticket_id: string; evidence: string; value_json: string }>(
+      `SELECT t.id AS ticket_id, l.evidence, o.value_json FROM leg_outputs o
+       JOIN claim_legs l ON l.run_id = o.run_id
+       JOIN claims k ON k.id = l.claim_id AND k.ticket_id = o.ticket_id
+       JOIN tickets t ON t.id = o.ticket_id
+       JOIN ticket_stations s ON s.ticket_id = t.id
+       WHERE ${live} AND o.schema = ? AND o.name = 'review-question' AND o.value_json IS NOT NULL
+         AND l.evidence IS NOT NULL AND l.to_station = s.station
+         AND l.leg = json_extract(s.path, '$[#-1].leg') AND l.id = (
+         SELECT a.id FROM claims c JOIN claim_legs a ON a.claim_id = c.id
+         WHERE c.ticket_id = t.id AND a.finished_at IS NOT NULL AND a.to_station != a.from_station
+         ORDER BY c.id DESC, a.seq DESC LIMIT 1)`, repo, REVIEW_QUESTION_SCHEMA);
     const answers = this.rows<{ ticket_id: string; decision_id: string; answer: string; answered_at: number }>(
-      `SELECT a.ticket_id, a.decision_id, a.answer, a.answered_at FROM decision_answers a CROSS JOIN tickets t ON t.id = a.ticket_id
-       WHERE ${live} ORDER BY a.answered_at DESC LIMIT ${SYNC_RECORD_MAX}`, repo);
+      `SELECT * FROM (
+         SELECT a.ticket_id, a.decision_id, a.answer, a.answered_at FROM decision_answers a CROSS JOIN tickets t ON t.id = a.ticket_id
+         WHERE ${live} ORDER BY a.answered_at DESC LIMIT ${SYNC_RECORD_MAX})
+       UNION SELECT a.ticket_id, a.decision_id, a.answer, a.answered_at FROM decision_answers a
+       JOIN json_each(?) q ON q.value = a.ticket_id ORDER BY answered_at DESC`, repo, JSON.stringify(questions.map((q) => q.ticket_id)));
     // B-257: each with the station it reached, so a station function tells an implement run that
     // opened a PR from one that answered `delivered` by Baton's record, not by git.
     const legs = this.rows<{ ticket_id: string; leg: string; nonce: string; evidence: string; reached: string; from_station: string; finished_at: number; outputs: string }>(
@@ -2709,6 +2726,7 @@ export class Claims {
          AND NOT EXISTS (SELECT 1 FROM closed_tickets x WHERE x.ticket_id = c.ticket_id)
        ORDER BY c.ended_at, c.id LIMIT ${EVIDENCE_LIST_MAX}`, repo, repo);
     return {
+      ...(questions.length ? { station_questions: questions.map((q) => ({ ticket: local(q.ticket_id), evidence: q.evidence, value: JSON.parse(q.value_json) as ReviewQuestion })) } : {}),
       answers: answers.map((a) => ({ ticket: local(a.ticket_id), decision: a.decision_id, answer: a.answer, answered_at: a.answered_at })),
       legs: legs.map((l) => ({ ticket: local(l.ticket_id), leg: l.leg, claim_nonce: l.nonce, evidence: l.evidence, reached: l.reached, from: l.from_station, finished_at: l.finished_at, ...(l.outputs !== '[]' ? { outputs: JSON.parse(l.outputs) as Output[] } : {}) })),
       unconfirmed: unconfirmed.map((u) => ({ ticket: local(u.ticket_id), claim: u.id, evidence: u.ended_at_sha })),

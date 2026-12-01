@@ -7,7 +7,7 @@ import type { ForgeRegistration } from './forges/types';
 // (R-BTN-96's fact adapter gathers them from the forge in the sync command), so the same
 // functions serve an ejected `.baton/courses/<id>/sync.mjs` through its default export. Course
 // code in the CLI, never core (§2b): it may read what a ticket's opaque `course` fields carry.
-import type { PostedStation } from '../core/board';
+import type { PostedDecision, PostedStation } from '../core/board';
 import type { SourceTicket } from './tickets-markdown';
 import type { Step } from '../core/graph';
 import { gateOfBranch, unchangedPreparations, verifiedMarkers, type BranchCommit, type GateMarker, type RecordedLeg } from './pr-markers';
@@ -509,6 +509,8 @@ export interface BatonRecord {
   /** Each answer's time is Baton's clock, so a granted fix can be joined to its answer. */
   answers?: { ticket: string; decision: string; answer: string; answered_at?: number }[];
   legs?: RecordedLeg[];
+  /** Questions from the current recorded arrival, independent of the history window. */
+  station_questions?: { ticket: string; evidence: string; value: ReviewQuestion }[];
   /** B-183 (§4.3): each live ticket's last accepted version, keyed by local id, as the
    *  observation handed it back — Baton's own record, for the source's code to judge its store's
    *  read against (a lagging replica refuses to post; Baton never orders two versions). */
@@ -561,6 +563,11 @@ interface PlaceInput {
 }
 
 const NO_GATE: PlaceInput = { gate: 'green', commits: [], answers: new Map(), roundAnswers: [], reviewFixes: [], questionFixes: [], reviews: { historical: 0, current: [], questions: new Map() }, url: null, unreachable: [] };
+
+function reviewQuestionPlacement(path: Step[], decision: PostedDecision, answer: string | undefined): PostedStation {
+  if (decision.options?.some((o) => o.id === answer)) return at('reviewed', path, [{ leg: 'fix', state: 'ready', waiting_on: null }]);
+  return { ...at('reviewed', path, [{ leg: 'fix', state: 'waiting', waiting_on: 'owner' }]), decisions: [decision] };
+}
 
 /** `3rd`, `4th`, `21st`: the owner's question names the round it would start. */
 const ordinal = (n: number): string => {
@@ -639,8 +646,7 @@ function placeOf(fact: PrFact, graph: PrGraph, bounds: PrBounds = boundsOf(graph
   const reviewQuestion = verdict?.url ? input.reviews.questions.get(verdict.url) : undefined;
   if (last === 'reviewed' && reviewQuestion && !input.questionFix) {
     const decision = reviewQuestionDecision(rounds, reviewQuestion, verdict?.url?.split('#')[0] ?? input.url);
-    if (decision.options?.some((o) => o.id === input.answers.get(decision.id))) return at(last, path, [{ leg: 'fix', state: 'ready', waiting_on: null }]);
-    return { ...at(last, path, [{ leg: 'fix', state: 'waiting', waiting_on: 'owner' }]), decisions: [decision] };
+    return reviewQuestionPlacement(path, decision, input.answers.get(decision.id));
   }
   if (adjudication === 'round') {
     const leg = last === 'reviewed' && verdict && verdictOf(verdict) === 'changes' ? bounds.back : 'review';
@@ -821,6 +827,7 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
   const markers: StationsResult['markers'] = [];
   const bounds = boundsOf(graph);
   const record = ctx.baton?.legs ?? [];
+  const stationQuestions = new Map((ctx.baton?.station_questions ?? []).map((q) => [q.ticket, q]));
   const verdictByUrl = new Map<string, PrFact['reviews'][number]>();
   if (bounds.gate) for (const f of ctx.facts) for (const v of f.reviews) {
     if (v.url && verdictOf(v) != null) verdictByUrl.set(v.url, v);
@@ -837,6 +844,21 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
     if (ctx.closed.has(t.id)) continue; // closed tickets are the `closed` list, not stations
     // Closed unmerged PRs do not drive placement or gate decisions.
     const mine = ctx.facts.filter((f) => f.state !== 'closed' && ticketOwns(t, f, patterns, ctx.repository));
+    const recorded = ctx.baton?.outside?.positions[t.id];
+    const question = stationQuestions.get(t.id);
+    let questionPlacement: PostedStation | undefined;
+    if (bounds.gate && recorded?.station === 'reviewed' && recorded.path?.at(-1)?.leg === 'review' && question) {
+      // Use the traversal's round number, not the number of reviews left in the journal.
+      // Closing an unmerged PR leaves the ticket and its decision in place.
+      const round = recorded.path.filter((step) => step.leg === 'review').length;
+      const decision = reviewQuestionDecision(round, question.value, question.evidence.split('#')[0]);
+      const answer = ctx.baton?.answers?.find((a) => a.ticket === t.id && a.decision === decision.id);
+      questionPlacement = reviewQuestionPlacement(recorded.path, decision, answer?.answer);
+      if (!mine.length) {
+        stations[t.id] = questionPlacement;
+        continue;
+      }
+    }
     const ran = delivers ? deliveredRuns(record, t.id) : { count: 0, pending: false };
     if (!mine.length && ran.pending) {
       // B-257: the newest implement run answered `delivered` and no PR stands — the ticket waits
@@ -935,15 +957,14 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
     // first open one.
     const withChanges = open.filter((f) => f.reviews.some((r) => verdictOf(r) === 'changes'));
     const url = (withChanges.at(-1) ?? open[0] ?? mine[0]).url ?? null;
-    const recorded = ctx.baton?.outside?.positions[t.id];
     const position = graph.legs?.reconcile && recorded?.path && ['pr-open', 'reviewed', 'fixed', 'adjudicated'].includes(recorded.station)
       ? { station: recorded.station, path: recorded.path } : undefined;
-    const placed = placeOf(fact, graph, bounds, false, {
+    const placed = (fact.state === 'open' ? questionPlacement : undefined) ?? placeOf(fact, graph, bounds, false, {
       gate, commits, answers, roundAnswers, url, unreachable, reviewFixes, reviews, position, questionFix, questionFixes,
     });
     const queued = position && recorded?.next_leg;
     // The replacement's gate can change the next leg without moving the recorded station.
-    if (queued && placed.station === position.station && placed.next_leg && placed.next_leg !== queued
+    if (!questionPlacement && queued && placed.station === position.station && placed.next_leg && placed.next_leg !== queued
       && (position.station === 'fixed' || isReplacementAtReviewed(position.station, reviews)
         || queued === 'adjudicate' || placed.next_leg === 'adjudicate')) {
       placed.next.push({ leg: queued, state: 'waiting', waiting_on: 'exhausted' });

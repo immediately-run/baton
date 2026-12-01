@@ -470,6 +470,10 @@ function adjudicationOf(fact) {
   return m ? m[1] === "merge" ? "merge" : "owner" : null;
 }
 var NO_GATE = { gate: "green", commits: [], answers: /* @__PURE__ */ new Map(), roundAnswers: [], reviewFixes: [], questionFixes: [], reviews: { historical: 0, current: [], questions: /* @__PURE__ */ new Map() }, url: null, unreachable: [] };
+function reviewQuestionPlacement(path, decision, answer) {
+  if (decision.options?.some((o) => o.id === answer)) return at("reviewed", path, [{ leg: "fix", state: "ready", waiting_on: null }]);
+  return { ...at("reviewed", path, [{ leg: "fix", state: "waiting", waiting_on: "owner" }]), decisions: [decision] };
+}
 var ordinal = (n) => {
   const tens = n % 100;
   const suffix2 = tens >= 11 && tens <= 13 ? "th" : { 1: "st", 2: "nd", 3: "rd" }[n % 10] ?? "th";
@@ -515,8 +519,7 @@ function placeOf(fact, graph, bounds = boundsOf(graph), pending = false, input =
   const reviewQuestion = verdict?.url ? input.reviews.questions.get(verdict.url) : void 0;
   if (last === "reviewed" && reviewQuestion && !input.questionFix) {
     const decision = reviewQuestionDecision(rounds, reviewQuestion, verdict?.url?.split("#")[0] ?? input.url);
-    if (decision.options?.some((o) => o.id === input.answers.get(decision.id))) return at(last, path, [{ leg: "fix", state: "ready", waiting_on: null }]);
-    return { ...at(last, path, [{ leg: "fix", state: "waiting", waiting_on: "owner" }]), decisions: [decision] };
+    return reviewQuestionPlacement(path, decision, input.answers.get(decision.id));
   }
   if (adjudication === "round") {
     const leg = last === "reviewed" && verdict && verdictOf(verdict) === "changes" ? bounds.back : "review";
@@ -643,6 +646,7 @@ function stationsPr(ctx) {
   const markers = [];
   const bounds = boundsOf(graph);
   const record = ctx.baton?.legs ?? [];
+  const stationQuestions = new Map((ctx.baton?.station_questions ?? []).map((q) => [q.ticket, q]));
   const verdictByUrl = /* @__PURE__ */ new Map();
   if (bounds.gate) for (const f of ctx.facts) for (const v of f.reviews) {
     if (v.url && verdictOf(v) != null) verdictByUrl.set(v.url, v);
@@ -653,6 +657,19 @@ function stationsPr(ctx) {
   for (const t of ctx.tickets) {
     if (ctx.closed.has(t.id)) continue;
     const mine = ctx.facts.filter((f) => f.state !== "closed" && ticketOwns(t, f, patterns, ctx.repository));
+    const recorded = ctx.baton?.outside?.positions[t.id];
+    const question = stationQuestions.get(t.id);
+    let questionPlacement;
+    if (bounds.gate && recorded?.station === "reviewed" && recorded.path?.at(-1)?.leg === "review" && question) {
+      const round = recorded.path.filter((step) => step.leg === "review").length;
+      const decision = reviewQuestionDecision(round, question.value, question.evidence.split("#")[0]);
+      const answer = ctx.baton?.answers?.find((a) => a.ticket === t.id && a.decision === decision.id);
+      questionPlacement = reviewQuestionPlacement(recorded.path, decision, answer?.answer);
+      if (!mine.length) {
+        stations[t.id] = questionPlacement;
+        continue;
+      }
+    }
     const ran = delivers ? deliveredRuns(record, t.id) : { count: 0, pending: false };
     if (!mine.length && ran.pending) {
       stations[t.id] = at(DELIVERED_STATION, [...deliveredLoops(ran.count - 1), { leg: "implement", reached: DELIVERED_STATION }], [{ leg: CONFIRM_LEG, state: "ready", waiting_on: null }]);
@@ -697,9 +714,9 @@ function stationsPr(ctx) {
     const reviewFixes = fixes.flatMap((f) => f.from === "reviewed" && f.finished_at != null ? [f.finished_at] : []);
     const grantFix = grant && fixes.find((f) => f.from === "reviewed" && f.finished_at != null && f.finished_at >= grant.at);
     const fixesByQuestion = reviews.current.map((v, index) => {
-      const question = v.url ? reviews.questions.get(v.url) : void 0;
-      if (!question) return void 0;
-      const decision = reviewQuestionDecision(reviews.historical + index + 1, question, null);
+      const question2 = v.url ? reviews.questions.get(v.url) : void 0;
+      if (!question2) return void 0;
+      const decision = reviewQuestionDecision(reviews.historical + index + 1, question2, null);
       const answeredAt = mineAnswers.find((a) => a.decision === decision.id && decision.options?.some((o) => o.id === a.answer))?.answered_at;
       const reviewIndex = record.findIndex((r) => r.evidence === v.url && r.ticket === t.id && r.leg === "review");
       return answeredAt == null ? void 0 : record.slice(0, reviewIndex).findLast((f) => f.ticket === t.id && f.leg === "fix" && f.reached === "fixed" && f.from === "reviewed" && f.finished_at != null && f.finished_at >= answeredAt);
@@ -727,9 +744,8 @@ function stationsPr(ctx) {
     const gate = answers.get(UNREACHABLE) === "skip" ? "green" : unreachable.length ? "unreachable" : homeGate === "red" || ci === "red" ? "red" : homeGate === "open" ? "open" : ci === "running" ? "ci" : "green";
     const withChanges = open.filter((f) => f.reviews.some((r) => verdictOf(r) === "changes"));
     const url = (withChanges.at(-1) ?? open[0] ?? mine[0]).url ?? null;
-    const recorded = ctx.baton?.outside?.positions[t.id];
     const position = graph.legs?.reconcile && recorded?.path && ["pr-open", "reviewed", "fixed", "adjudicated"].includes(recorded.station) ? { station: recorded.station, path: recorded.path } : void 0;
-    const placed = placeOf(fact, graph, bounds, false, {
+    const placed = (fact.state === "open" ? questionPlacement : void 0) ?? placeOf(fact, graph, bounds, false, {
       gate,
       commits,
       answers,
@@ -743,7 +759,7 @@ function stationsPr(ctx) {
       questionFixes
     });
     const queued = position && recorded?.next_leg;
-    if (queued && placed.station === position.station && placed.next_leg && placed.next_leg !== queued && (position.station === "fixed" || isReplacementAtReviewed(position.station, reviews) || queued === "adjudicate" || placed.next_leg === "adjudicate")) {
+    if (!questionPlacement && queued && placed.station === position.station && placed.next_leg && placed.next_leg !== queued && (position.station === "fixed" || isReplacementAtReviewed(position.station, reviews) || queued === "adjudicate" || placed.next_leg === "adjudicate")) {
       placed.next.push({ leg: queued, state: "waiting", waiting_on: "exhausted" });
     }
     stations[t.id] = placed;

@@ -1,6 +1,6 @@
 // S-BTN-309 work done outside Baton (BATON_SPEC §15): the sync finds, and core places.
 import { expect, it } from 'vitest';
-import { INFERS, course, Git, cutover, rows, claimItem, claimRow, register, advance, endClaim, withCore, seedRepositoryPolicyIn, setRepositoryRetry, evidenceFound } from '../helpers';
+import { INFERS, course, Git, cutover, rows, claimItem, claimRow, register, advance, endClaim, withCore, seedClaim, seedSyncJournal, setClock, seedRepositoryPolicyIn, setRepositoryRetry, evidenceFound } from '../helpers';
 import { CREATE_PR_COURSE, CREATE_SPEC_COURSE, REVIEW_PR_COURSE, stationsPr, stationsReviewPr, type PrFact } from '../../src/defaults/course-pr';
 import { graphOf } from '../../src/core/graph';
 import { validateCourse } from '../../src/core/course';
@@ -28,9 +28,10 @@ const setup = async (graph = CREATE_PR_COURSE as object) => {
   return git;
 };
 
-it('B-437: waits for an owner answer without another run, then carries the answer into fix', async () => {
+it('B-437: keeps the owner wait through PR closure and journal turnover, then carries the answer into fix', async () => {
   const graph = CREATE_PR_COURSE;
   const git = await setup(graph);
+  expect(await git.add('B-167').post()).toMatchObject({ status: 200 });
   const runner = await register('vm-a', { ...INFERS, courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] });
   const claimed = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:B-166' });
   const id = claimed.json.claim_id;
@@ -45,10 +46,11 @@ it('B-437: waits for an owner answer without another run, then carries the answe
   expect(ended.status, JSON.stringify(ended.json)).toBe(200);
 
   const commits: NonNullable<PrFact['commits']> = [{ sha: sha(1), at: 10, parent: null, empty: false, message: 'implementation' }];
+  let prState: PrFact['state'] = 'open';
   const sync = async (evidence = evidenceFound(id, url, 'B-166')) => {
     const baton = await withCore((core) => ({ ...core.claims.syncRecord('docs'), outside: { ...outsideWorkRecord(core, 'docs', null), sha: null } }));
     const placed = stationsPr({ tickets: [{ id: 'B-166', repos: [], depends_on: [], blocked_by: [] } as unknown as SourceTicket],
-      branchPatterns: ['work/{ticket}'], facts: [pr(1, { state: 'open', head: 'work/B-166', reviews: [], checks: ['success'], commits })],
+      branchPatterns: ['work/{ticket}'], facts: [pr(1, { state: prState, head: 'work/B-166', reviews: [], checks: ['success'], commits })],
       closed: new Set(), repository: 'org/repo', graph, baton }).stations['B-166'];
     expect(await git.place('B-166', placed).refresh(evidence)).toMatchObject({ status: 200 });
     return placed;
@@ -56,11 +58,24 @@ it('B-437: waits for an owner answer without another run, then carries the answe
   const placed = await sync();
   expect(placed).toMatchObject({ station: 'reviewed', next: [{ leg: 'fix', state: 'waiting' }],
     decisions: [{ id: 'review-question-1', question: question.question, asks: 'owner', options: [{ label: question.options[0], recommended: true }, { label: question.options[1] }] }] });
+  const decision = placed.decisions![0];
+  prState = 'closed';
   expect(await sync()).toEqual(placed);
+
+  // Fill the bounded journal entirely with newer completions on another live ticket.
+  const later = (await withCore((core) => core.now())) + 1000;
+  const other = await seedClaim({ ticket_id: 'docs:B-167', runner_id: runner.id, request_id: 'journal-turnover', nonce: 'unrelated',
+    snapshot_sha: '', claimed_at: later, status: 'released', ended_at: later });
+  await seedSyncJournal('legs', other, 'docs:B-167', later, 2000);
+  expect(await withCore((core) => core.claims.syncRecord('docs').legs.some((l) => l.ticket === 'B-166'))).toBe(false);
+  prState = 'open';
+  expect(await sync()).toEqual(placed);
+  expect(await rows('SELECT decision_id FROM ticket_decisions WHERE ticket_id = ?', 'docs:B-166')).toEqual([{ decision_id: decision.id }]);
   expect(await rows('SELECT 1 FROM ready_ticket_source WHERE ticket_id = ?', 'docs:B-166')).toEqual([]);
   expect(await rows('SELECT 1 FROM claim_legs WHERE claim_id = ? AND leg = ? AND finished_at IS NOT NULL', id, 'review')).toHaveLength(1);
-  const decision = placed.decisions![0];
   await withCore((core) => core.claims.resolveDecision('owner', 'docs:B-166', { decision: decision.id, answer: decision.options![0].id }));
+  await seedSyncJournal('answers', other, 'docs:B-167', later, 2000);
+  prState = 'closed';
   expect(await sync()).toMatchObject({ station: 'reviewed', next: [{ leg: 'fix', state: 'ready' }] });
   const fix = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:B-166' });
   expect(fix.json.legs).toEqual(['fix']);
@@ -68,12 +83,16 @@ it('B-437: waits for an owner answer without another run, then carries the answe
   expect(await rows('SELECT 1 FROM ticket_decisions WHERE ticket_id = ?', 'docs:B-166')).toEqual([]);
 
   const fixId = fix.json.claim_id;
+  // The new fix and gate are newer than the churn; the original question stays evicted.
+  await setClock(later + 1000);
+  prState = 'open';
   expect(await advance('vm-a', runner.secret, fixId, { leg: 'fix' })).toMatchObject({ status: 200 });
   // The chosen option leaves the branch unchanged; the completed fix still requires a new test gate.
   expect(await advance('vm-a', runner.secret, fixId, { reached: 'fixed', leg: 'run-tests', evidence: sha(1) })).toMatchObject({ status: 200 });
   expect(await endClaim('vm-a', runner.secret, fixId, { reached: 'fixed', end_reason: 'suspended:fixed', next: 'review',
     ended_at_sha: sha(2), finished_self_loop: true })).toMatchObject({ status: 200 });
   commits.push({ sha: sha(2), at: 40, parent: sha(1), empty: true, message: `tests\n\nBaton-Tests: green\nBaton-Tested: ${sha(1)}\nBaton-Claim: ${fix.json.nonce}` });
+  expect(await withCore((core) => core.claims.syncRecord('docs').station_questions)).toBeUndefined();
   expect(await sync(evidenceFound(fixId, sha(2), 'B-166'))).toMatchObject({ station: 'fixed', next: [{ leg: 'review', state: 'ready' }] });
 });
 
