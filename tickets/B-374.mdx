@@ -19,7 +19,7 @@ repos: [baton]
 
 **Depends on:** none.
 
-**Related:** B-120 (no snapshot places a ticket; adopt), B-401 to B-405 (the git proxy, 0.1's phase B), B-404 (the `merged-by-hand` fact leg whose next is this `close` leg), B-406 (`status: orchestrator`), B-268 (where the archive commit is made), B-311 (outside work placed back on the course).
+**Related:** B-120 (no snapshot places a ticket; adopt), B-401, B-403 to B-405 (how Baton reads what merged, 0.1's phase A2), B-404 (the `merged-by-hand` fact leg whose next is this `close` leg), B-406 (`status: orchestrator`), B-268 (where the archive commit is made), B-311 (outside work placed back on the course).
 
 ### What went wrong
 
@@ -37,7 +37,7 @@ The sweep that closed them (this ticket's PR) found a second fault: **33 of the 
 
 R-BTN-39 already makes Baton's record the one authority on a ticket's position: "No ticket file, marker, PR or snapshot places a ticket." The code does not yet follow it. The sync's station function still posts a position read from PR markers, and `src/core/stations.ts` writes it ("git wins"), recording `git-moved`. That is how every undelivered ticket sampled (B-351, B-47, B-122) reached `merged`: a filing, spec or partial PR's markers were read as `implement → review → merge`. The other half is display only: by the ticket-ownership proposal's field table, closure at an end station is Baton's, and the store's `status:` is a copy nothing writes back.
 
-The owner, 2026-11-28, put the fix for the first half in 0.1's phase B: no snapshot places a ticket (B-120), and a Baton-shipped git proxy reads what merged, by a cursor walk over each default branch verified with the forge (B-401 to B-403), along `create-pr`'s new fact and reconcile legs (B-404). This ticket keeps what is left: the record a merged ticket's reviews leave, and the 33 tickets already misplaced. The store's copy of closure goes with B-406.
+The owner, 2026-11-28, put the fix for the first half in 0.1 (phase A2 since 2026-12-01, the relay left to Fieldhouse's gate): no snapshot places a ticket (B-120), and Baton reads what merged, by a cursor walk over each default branch verified with the forge (B-401, B-403), along `create-pr`'s new fact and reconcile legs (B-404). This ticket keeps what is left: the record a merged ticket's reviews leave, and the 33 tickets already misplaced. The store's copy of closure goes with B-406.
 
 ### What to build
 
@@ -58,7 +58,7 @@ Not in this ticket any more: deciding whether a merged PR delivered its ticket. 
 
 ### Trust
 
-The `close` leg writes only review-archive files and new tickets. Its inputs are the forge's reviews, read through the proxy once B-402 lands, quoted as data.
+The `close` leg writes only review-archive files and new tickets. Its inputs are the forge's reviews, read through the forge gate where one is deployed, quoted as data.
 
 ### Invariants
 
