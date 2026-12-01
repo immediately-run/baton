@@ -329,6 +329,53 @@ describe('S-BTN-229 (the runner half): a runner holds several claims (R-BTN-4, R
     expect(lines.some((l) => l.includes(`reattached to claim ${two} on docs:T-2`))).toBe(true);
   }, 120_000);
 
+  it('a pinned session reattached after a restart ends at its run\'s advance, its forge proof counted as asked for (B-131)', async () => {
+    await post(['T-1']);
+    const first = makeRunner();
+    await grant(first, 1);
+    const runner = await runnerId();
+    const { stateFile, session } = (first as unknown as { o: { stateFile: string; session: string } }).o;
+    first.stop();
+    const id = await seedClaim({
+      ticket_id: 'docs:T-1', runner_id: runner, request_id: 'run-one-0001', nonce: 'n-run-one-0001', snapshot_sha: head!,
+      claimed_at: clock.now(), status: 'active', station: 'built', start_path: '[]', course_id: 'relay', leg: 'check',
+    });
+    await seedClaimLeg({ claim_id: id, seq: 1, leg: 'check', from_station: 'built', started_at: clock.now(), started_observation: 0 });
+    const state = JSON.parse(readFileSync(stateFile, 'utf8')) as Record<string, unknown>;
+    writeFileSync(stateFile, JSON.stringify({ ...state, claims: [{
+      id, ticket_id: 'docs:T-1', nonce: 'n-run-one-0001', request_id: 'run-one-0001', checkout: homeDir,
+      run_id: null, seq: null, leg: 'check', at: 'built', handle: { session_id: 's-old' },
+      ctx: { ticket: { id: 'docs:T-1' }, claim: { id, nonce: 'n-run-one-0001', station: 'built' }, leg: 'check', run: 1, checkout: homeDir, snapshot: { sha: head, path: [{ leg: 'build', reached: 'built' }], next: [] } },
+    }], claim: { id, ticket_id: 'docs:T-1', nonce: 'n-run-one-0001' }, last_ok: clock.now() }));
+    const base = builtinExecutor();
+    const log: [string, string, string?][] = [];
+    const executor: Executor = {
+      ...base, source: 'pinned', digest: 'test',
+      start: async (o) => { log.push(['start', o.brief.session_id]); return base.start(o); },
+      exec: (h, argv, o) => { log.push(['exec', h.session_id, argv[2]]); return base.exec(h, argv, o); },
+      stop: async (h, reason) => { log.push(['stop', h.session_id, reason]); await base.stop(h, reason); },
+      salvage: base.salvage.bind(base),
+      async reattach(saved) {
+        const env = Object.fromEntries(Object.entries(process.env).filter((e): e is [string, string] => typeof e[1] === 'string'));
+        return base.start({ brief: { kind: 'leg', session_id: String(saved.session_id), checkout: homeDir, paths: [], wrapper: '', env } });
+      },
+      end: async () => ({ status: 'ended', result: { reached: 'checked', next: 'gate' } }),
+    };
+    // The successor waits at once: the hand-off is the finished leg's, after the advance.
+    const api = runnerApi({ url: 'https://baton.test', transport: async (req) => {
+      const res = await hostCall(req);
+      if (!res.ok || !new URL(req.url).pathname.endsWith('/advance')) return res;
+      return Response.json({ ...await res.json() as Record<string, unknown>, next: [{ leg: 'gate', state: 'waiting', waiting_on: 'findings' }] });
+    } });
+    const out = await makeRunner({ session, stateFile, executor, api }).runOnce();
+    expect(out).toMatchObject({ end_reason: 'suspended:checked' });
+    const stopped = log.findIndex(([op, s, why]) => op === 'stop' && s === 's-old' && why === 'next-leg');
+    const handoff = log.findIndex(([op, , call]) => op === 'exec' && call === 'handoff');
+    expect(stopped).toBeGreaterThanOrEqual(0);
+    expect(handoff).toBeGreaterThan(stopped);
+    expect(log[handoff][1]).not.toBe('s-old');
+  }, 60_000);
+
   it('a runner at the default 1 works its one claim in the home checkout, its beats keeping the one-claim shapes beside the new', async () => {
     await post(['T-1']);
     gate('docs:T-1');
