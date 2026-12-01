@@ -2077,3 +2077,11 @@ session's commands since 00:00 with this log and with GitHub.
   the missing dispatches (14:03, 14:26, 14:28) and for the sync that a GitHub 502 cost (14:01). The
   entries that only carry out the owner's answers or write them down are rightly none. The helper now takes the field.
 - **Autonomous handling:** none; this is the record itself.
+
+## 2026-12-01 14:53 — a sync rerun after a GitHub 504
+
+- **Host:** bering
+- **Tickets:** the sync at 13aa7830 (B-269, B-437 wait for a sync)
+- **Why it was needed:** it failed on GitHub's GraphQL 504 (13:52 UTC), the second such failure today; B-269 and B-437 read awaiting-sync and no later push was due.
+- **Resolution:** Failed job of run 46660912198 rerun at 14:53; its result is read next. The owner merged #545 at 14:51 (13aa7830), whose push this was. B-437's fix finished and its claim ended released:requested at fixed; only B-435's implement still runs in the drain.
+- **Autonomous handling:** B-318 (a dispatched or scheduled sync after a failed one); B-269 (GitHub facts over REST, so no GraphQL in the sync).
