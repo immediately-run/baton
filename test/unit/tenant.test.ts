@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { acceptTenant, boundTenant, matchesAuthority, objectId, servesHost } from '../../src/shell/tenant';
+import { acceptTenant, boundTenant, matchesAuthority, objectId, servesHost, tenantAdmission } from '../../src/shell/tenant';
 import { ORIGIN, withCore } from '../helpers';
 
 it('names the original object and any subordinate object in its own namespace', () => {
@@ -37,5 +37,20 @@ it('refuses absent and foreign ids, including on the first request, without rebi
     } finally {
       log.mockRestore();
     }
+  });
+});
+
+it('S-BTN-111: checks each request header after caching a successful binding', async () => {
+  await withCore(({ store }) => {
+    const exec = vi.spyOn(store, 'exec');
+    const admit = tenantAdmission(store, 'baton');
+    const correct = new Request(ORIGIN, { headers: { 'X-Baton-Tenant': 'baton' } });
+    expect(admit(correct)).toBe('new');
+    exec.mockClear();
+    expect(admit(new Request(ORIGIN))).toMatchObject({ status: 403 });
+    expect(admit(new Request(ORIGIN, { headers: { 'X-Baton-Tenant': 'other' } }))).toMatchObject({ status: 403 });
+    expect(admit(correct)).toBe('existing');
+    expect(exec).not.toHaveBeenCalled();
+    exec.mockRestore();
   });
 });

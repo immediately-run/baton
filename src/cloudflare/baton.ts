@@ -7,7 +7,7 @@ import { BatonCore } from '../core/baton';
 import { sendForgeDispatch } from '../core/dispatch';
 import { parseAdminKeys } from '../core/auth';
 import type { Cursor, EventArchive, Row, SqlValue, Store } from '../core/ports';
-import { acceptTenant, admitTenantAlarm, prepareTenantStore, TENANT_ID } from '../shell/tenant';
+import { admitTenantAlarm, prepareTenantStore, tenantAdmission, TENANT_ID } from '../shell/tenant';
 
 /** `ctx.storage` as the core's Store: the same synchronous SQLite, unchanged. */
 export function durableStore(storage: DurableObjectStorage): Store {
@@ -66,6 +66,7 @@ function r2EventArchive(bucket: R2Bucket): EventArchive {
 
 export class Baton extends DurableObject<Env> {
   readonly core: BatonCore;
+  private readonly admit: ReturnType<typeof tenantAdmission>;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -80,6 +81,7 @@ export class Baton extends DurableObject<Env> {
       adminKeys: { list: () => parseAdminKeys(env.BATON_ADMIN_KEYS ?? '') },
       accessIdentities: { read: () => env.ACCESS_IDENTITIES ?? '' },
     });
+    this.admit = tenantAdmission(this.core.store, TENANT_ID);
     // The object refuses to serve until every migration is applied (§3), and keeps one alarm.
     ctx.blockConcurrencyWhile(async () => {
       prepareTenantStore(store, () => this.core.migrate());
@@ -88,10 +90,10 @@ export class Baton extends DurableObject<Env> {
   }
 
   async fetch(req: Request): Promise<Response> {
-    const admission = acceptTenant(this.core.store, req, TENANT_ID);
+    const admission = this.admit(req);
     if (admission instanceof Response) return admission;
-    // An alarm that fired before the first handshake did no work. Run it once bound.
-    if (admission === 'new' && await this.ctx.storage.getAlarm() === null) await this.ctx.storage.setAlarm(this.core.now());
+    // An alarm that fired before the handshake may have left no next tick.
+    if (admission === 'new') await this.core.keepAlarm();
     return this.core.fetch(req);
   }
 

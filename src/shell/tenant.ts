@@ -72,10 +72,26 @@ export function acceptTenant(store: Pick<Store, 'exec'>, req: Request, expected:
   // Check the expected id even on an unbound object; a bad first request cannot bind it.
   const bound = boundTenant(store);
   if (presented !== expected || (bound !== undefined && bound !== presented)) {
-    console.warn('tenant-mismatch');
-    return errorResponse('forbidden', 'tenant mismatch');
+    return tenantMismatch();
   }
   if (bound !== undefined) return 'existing';
   bind(store, presented);
   return 'new';
+}
+
+/** A binding cannot change during the object's lifetime. Cache only a successful check;
+ * the internal header must still match on every request. */
+export function tenantAdmission(store: Pick<Store, 'exec'>, expected: string) {
+  let bound = false;
+  return (req: Request): Response | 'new' | 'existing' => {
+    if (bound) return req.headers.get(HEADER) === expected ? 'existing' : tenantMismatch();
+    const admission = acceptTenant(store, req, expected);
+    if (!(admission instanceof Response)) bound = true;
+    return admission;
+  };
+}
+
+function tenantMismatch(): Response {
+  console.warn('tenant-mismatch');
+  return errorResponse('forbidden', 'tenant mismatch');
 }

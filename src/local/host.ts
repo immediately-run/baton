@@ -96,7 +96,7 @@ export class LocalHost {
       const forwarded = forTenant(r, TENANT_ID);
       const admission = acceptTenant(this.opts.store, forwarded, TENANT_ID);
       if (admission instanceof Response) return admission;
-      if (admission === 'new' && await this.scheduler.get() === null) await this.scheduler.set(this.core.now());
+      if (admission === 'new') await this.core.keepAlarm();
       return this.core.fetch(forwarded);
     }),
       async () => (await this.core.admin.adminFingerprints()).size > 0);
