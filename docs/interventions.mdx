@@ -2173,3 +2173,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** both first reviews since the restart ended cannot-finish:contract-output and their tickets are held; B-437's and B-269's later rounds use one pass and worked.
 - **Resolution:** None yet: the two tickets stay held, since a retry would fail the same way. Put to the owner: one pass in course.json for now, or CLI d78f5339 again by drain, or the executor. Merge legs of B-437 and B-269 were running, so nothing was merged.
 - **Autonomous handling:** none: the course, the CLI and the executor were not tried together before the move.
+
+## 2026-12-01 17:47 — sync of 67aae634 rerun
+
+- **Host:** bering
+- **Tickets:** baton-sync run 46695059985
+- **Why it was needed:** GitHub's GraphQL answered 502 at 16:46:13Z, so #550's B-459 was not on the board.
+- **Resolution:** Reran the failed job; a third GraphQL 5xx today.
+- **Autonomous handling:** a sync retries a transient GitHub 5xx itself; B-269 (#503) moves the sync off GraphQL.
