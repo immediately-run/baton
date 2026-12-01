@@ -18,6 +18,10 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
+- **2026-12-01 — R-BTN-133: the wrapper is one file.** Since B-55 (2026-11-25) the built wrapper imported a
+  second file; an executor hands a session the one file `brief.wrapper` names, so on E2B every claim failed and
+  bering's CLI was held at `d78f5339` (2026-11-26). Now built as one file, with a test that runs it alone in a
+  directory. The owner, 2026-12-01 (in a Claude Code session on bering): "Yes, do this now".
 - **2026-12-01 — R-BTN-139: over REST, an unedited GitHub comment counts by its author (B-269).**
   Rule changed: R-BTN-139 (words that count, and the editors row of the adapter table). REST names no editor
   of a comment, and the row said timestamps were no evidence of one, so no comment could carry a verdict and
