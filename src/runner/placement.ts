@@ -9,8 +9,11 @@ export function isPlacementFailure(error: unknown): boolean {
   if (typeof error === 'object' && error != null && 'code' in error && error.code === 'HOST_PLACEMENT') return true;
   const message = typeof error === 'object' && error != null && 'message' in error && typeof error.message === 'string'
     ? error.message : msg(error);
+  const status = typeof error === 'object' && error != null && 'status' in error && typeof error.status === 'number'
+    ? error.status : null;
+  const serverError = status === null ? /\b5\d\d\b/.test(message) : status >= 500 && status < 600;
   return /\b(?:failed to place (?:the |a )?sandbox|sandbox placement (?:failed|unavailable)|cannot map [\d,.]+\s*[kmgt]i?b of guest memory|memory pool is too small|(?:out of|insufficient) (?:guest |host )?memory)\b/i.test(message)
-    || ((/\b5\d\d\b/.test(message) || (typeof error === 'object' && error != null && 'status' in error && typeof error.status === 'number' && error.status >= 500 && error.status < 600))
+    || (serverError
       && /\b(?:placement (?:error|failed|failure|refused|unavailable)|no available nodes for placement)\b/i.test(message));
 }
 
@@ -18,27 +21,23 @@ const FIRST_PROBE_MS = 5_000;
 const MAX_PROBE_MS = 120_000;
 const CHECK_TIMEOUT_MS = 30_000;
 
-/** API 1 calls cannot be cancelled. Bound the wait, but keep observing the result so a late
- *  start can be cleaned up and a late rejection is handled. */
-async function bounded<T>(signal: AbortSignal, call: () => Promise<T>, late?: (value: T) => void): Promise<T> {
+/** Bound the wait, not the executor call. */
+async function bounded<T>(signal: AbortSignal, call: () => Promise<T>, timeout = CHECK_TIMEOUT_MS): Promise<T> {
   signal.throwIfAborted();
   return new Promise<T>((resolve, reject) => {
-    let interrupted = false;
     const cleanup = () => {
       clearTimeout(timer);
       signal.removeEventListener('abort', interrupt);
     };
     const interrupt = () => {
-      interrupted = true;
       cleanup();
       reject(new Error('placement check interrupted or timed out'));
     };
-    const timer = setTimeout(interrupt, CHECK_TIMEOUT_MS);
+    const timer = setTimeout(interrupt, timeout);
     signal.addEventListener('abort', interrupt, { once: true });
     void (async () => call())().then((value) => {
       cleanup();
-      if (interrupted) late?.(value);
-      else resolve(value);
+      resolve(value);
     }, (error) => {
       cleanup();
       reject(error);
@@ -49,6 +48,8 @@ async function bounded<T>(signal: AbortSignal, call: () => Promise<T>, late?: (v
 export class Placement {
   private outage: { next: number; delay: number; kinds: Set<SessionKind> } | null = null;
   private generation = 0;
+  private probeHandle: Handle | null = null;
+  private probeCleanup: Promise<void> | null = null;
 
   constructor(
     private readonly executor: Pick<Executor, 'placementHealth' | 'start' | 'stop'>,
@@ -69,18 +70,45 @@ export class Placement {
     this.log(`baton: ${reason}; not taking claims until executor placement recovers`);
   }
 
+  private async stopProbe(handle: Handle): Promise<void> {
+    await this.executor.stop(handle, 'placement-probe');
+    this.probeHandle = null;
+  }
+
+  private trackCleanup(cleanup: Promise<void>): Promise<void> {
+    this.probeCleanup = cleanup;
+    const settled = () => { this.probeCleanup = null; };
+    void cleanup.then(settled, settled);
+    return cleanup;
+  }
+
   private async probe(kind: SessionKind, checkout: string, homeScope: readonly string[], signal: AbortSignal): Promise<void> {
-    const stop = async (handle: Handle) => this.executor.stop(handle, 'placement-probe');
-    const stopLate = (handle: Handle) => {
-      void stop(handle).catch(() => this.log('baton: the executor could not stop a late placement probe'));
-    };
-    const handle = await bounded(signal, () => this.executor.start({ brief: {
+    signal.throwIfAborted();
+    const start = (async () => this.executor.start({ brief: {
       kind, session_id: `${kind}-probe-${randomBytes(6).toString('hex')}`,
       checkout, paths: [], wrapper: LEG_PROCESS, env: {}, scope: [...homeScope],
-    } }), stopLate);
-    // Cancellation between start's result and this continuation must still stop the session.
-    if (signal.aborted) { stopLate(handle); signal.throwIfAborted(); }
-    await bounded(signal, () => stop(handle));
+    } }))();
+    // Own the allocation from start through stop, even if either bounded wait ends early.
+    const cleanup = this.trackCleanup(start.then((handle) => {
+      this.probeHandle = handle;
+      return this.stopProbe(handle);
+    }));
+    await bounded(signal, () => start);
+    await bounded(signal, () => cleanup);
+  }
+
+  /** After the claim loop stops, give an in-flight allocation one bounded chance to clean up
+   *  before the CLI exits. API 1 cannot cancel a start or stop that never returns. */
+  async finishProbeCleanup(timeout: number): Promise<boolean> {
+    const cleanup = this.probeCleanup ?? (this.probeHandle && this.trackCleanup(this.stopProbe(this.probeHandle)));
+    if (!cleanup) return true;
+    try {
+      await bounded(new AbortController().signal, () => cleanup, timeout);
+      return true;
+    } catch {
+      // A late start rejection has no handle to clean up.
+      return this.probeCleanup === null && this.probeHandle === null;
+    }
   }
 
   async canClaim(checkout: string, homeScope: readonly string[], signal: AbortSignal): Promise<boolean> {
@@ -88,6 +116,11 @@ export class Placement {
     if (signal.aborted || (outage && this.now() < outage.next)) return false;
     const generation = this.generation;
     try {
+      if (this.probeCleanup) return false;
+      if (this.probeHandle) {
+        const handle = this.probeHandle;
+        await bounded(signal, () => this.trackCleanup(this.stopProbe(handle)));
+      }
       const healthCheck = this.executor.placementHealth;
       if (healthCheck) {
         const health = await bounded(signal, () => healthCheck.call(this.executor));

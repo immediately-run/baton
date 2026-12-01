@@ -268,6 +268,10 @@ export class Runner {
     return this.draining;
   }
 
+  finishProbeCleanup(timeout: number): Promise<boolean> {
+    return this.placement.finishProbeCleanup(timeout);
+  }
+
   /** B-109: kill the leg in flight's whole process group — the lease-loss mechanism
    *  (`killGroup`, no hand-off; the resume record covers the leg, R-BTN-24), for the immediate
    *  stop's last resort: a leg child that will not take its release must not outlive the
