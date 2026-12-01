@@ -1614,3 +1614,14 @@ Written at the owner's word, so that no detail is kept only in a session's conte
 - **Why it was needed:** nothing on the course merges a record.
 - **Resolution:** merged at the head whose `test` check read SUCCESS, with `--match-head-commit`.
 - **Autonomous handling:** none.
+
+## 2026-12-01 11:24 — opened #531: the spec-history entry B-409's review asks for
+
+- **Host:** bering
+- **Tickets:** B-409 (#518)
+- **Why it was needed:** rounds 2, 3 and 4 blocked on a missing entry in `spec/BATON_SPEC_HISTORY.md`. The
+  `fix` leg is told not to edit that file, so each round ended with the same finding.
+- **Resolution:** the entry the `fix` leg drafted in `docs/review/B-409-round-2.mdx`, checked against #518's
+  spec diff, in a PR of its own because the claim is held. Not merged yet.
+- **Autonomous handling:** missing. No leg of an unattended claim writes the history file, yet a ticket's exit
+  criterion and the reviewer can require it.
