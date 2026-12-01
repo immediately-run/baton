@@ -30,25 +30,31 @@ If owner proof is required regardless of forge policy, choose an authenticated B
 the rest of this proposal assumes the reviewed ticket edit. The mark grants no permission to
 merge, and stays on the ticket after the PR settles so old merges cannot start counting again.
 
-## One completion rule
+## Shared classification, reader-specific verification
 
-Start with the same mapped PRs and apply the existing `mappedMerges` test to the **unmarked** set.
-It still needs a verified default-branch merge in each explicitly listed `repos:` repository and
-each repository implied by an unmarked PR not closed unmerged, at least one qualifying merge
-overall, and no open unmarked PRs. A marked PR never supplies a merge or implies a repository
-requirement, and an open marked PR does not block a qualifying full delivery. For example, a
-merged partial in a required repository is not a substitute for an unmarked merge there. A
-marked PR otherwise goes through normal review, checks and merge policy while it is worked on.
+Start with each reader's existing mapped PRs. All readers classify by the same mark and pass
+only the **unmarked** set to their existing delivery checks. The shared `mappedMerges` test
+still requires at least one qualifying merge overall, a qualifying merge in each explicitly listed
+`repos:` repository and each repository implied by an unmarked PR not closed unmerged, and no
+open unmarked PRs. A marked PR never supplies a merge or implies a repository requirement,
+and an open marked PR does not block a qualifying full delivery. A merged partial in a required
+repository is not a substitute for an unmarked merge there. A marked PR still goes through
+normal review, checks and merge policy while it is worked on.
 
-Use this rule in `verifyPrsMerged`, including the early outs of `run-tests` and `fix`, in reconcile's
-`merged` verification, and in the current sync and the
-[B-401](../../tickets/B-401.mdx)/[B-403](../../tickets/B-403.mdx) cursor reader. A partial merge
-counts as neither `pr-merged` nor `merged-early`; do not reintroduce it as `mention` evidence
-through the merge commit. A partial PR's merge is not, on its own, evidence that the whole ticket
-was already delivered. An unmarked merge that does not complete the ticket can still be
-`merged-early` evidence under R-BTN-203. The cursor reader uses a commit as a prompt to check the
-forge and the whole mapped set, not as permission to attest completion from that commit alone.
-Both readers check again when the default-branch mark changes, even if a merge was already read.
+`mappedMerges.complete` does not replace verification. `verifyPrsMerged`, including for
+reconcile and the `run-tests` and `fix` early outs, still rejects unread repositories and rejects
+completion if any unmarked PR reported merged was excluded by `mappedMerges` (for example,
+because it merged to a feature branch). It still verifies that each counted merge commit is an
+ancestor of the fetched default-branch tip in that repository. The sync keeps its R-BTN-203
+fact and evidence rules on the unmarked set. The [B-401](../../tickets/B-401.mdx)/
+[B-403](../../tickets/B-403.mdx) cursor reader likewise applies the classification without
+relaxing its own merge verification: a commit prompts a check of the forge and the whole mapped
+set, not an attestation from that commit alone.
+
+A partial merge counts as neither `pr-merged` nor `merged-early`; do not reintroduce it as
+`mention` evidence through the merge commit. An unmarked merge that does not complete the ticket
+can still be `merged-early` evidence under R-BTN-203. Both fact readers check again when the
+default-branch mark changes, even if a merge was already read.
 
 The owner lands and syncs the mark before merging. Close and reconcile verification read the
 current default-branch ticket and wait for sync if the classification has changed since the
@@ -90,19 +96,35 @@ It uses the same policy and lease checks as other fact legs. Core records the bo
 counts runs from it; the course and readers interpret PRs, not core.
 
 `implement` starts from the current default branch on a new branch matching the ticket's
-pattern and opens a new PR. Run limits, retry/backoff budgets and review rounds count from the
-boundary, not from the start of the ticket; run IDs, prior history and attestations are kept.
-Only PRs and heads of the new pass can supply its test markers, reviews and adjudications, even
-if an old commit is reachable from its base. Use the existing PR/head binding and scope any
-branch marker to the new pass. Keep past unmarked merges as delivery evidence for the repository
-coverage test, not as verdicts for the new pass.
+pattern and opens a new PR. After a pass boundary, the work set consists only of PRs opened
+for that pass on fresh matching branches and verified and recorded against the pass by the course
+at `implement` close or through its existing hand-opened PR checks. A previously consumed PR
+cannot join this set again, even if reopened, pushed again, or still named in `prs:`. A branch
+match alone is not enough to recover a PR or ref after a restart. Without a pass boundary, PR
+selection is unchanged.
+
+Filter to that work set **before** choosing the home branch (`mappedHomePr` / `gateBranch`),
+preparing sibling branches, or selecting PRs for test, review, fix, adjudication or merge work.
+The outside-work reader uses the same scope for `pr-opened`, `pr-verdict` and `pr-pushed`
+(for `pr-opened`, verify the fresh pass candidate before recording it). Where a gate uses a git
+ref rather than a forge PR, use only a ref verified and recorded for this pass; do not fall back
+to a ticket-wide ref match. A fresh marked PR is still eligible for work until it settles.
+
+Run limits, retry/backoff budgets and review rounds count from the boundary, not from the
+start of the ticket; run IDs, prior history and attestations are kept. Only the work set's PRs
+and heads can supply test markers, reviews and adjudications. Use the existing PR/head binding
+and scope branch markers to the pass even if an old commit is reachable from its base. The
+delivery set is separate: check all mapped unmarked PRs, including earlier unmarked merges
+for repository coverage, not just PRs in the work set.
 
 ## Scenarios for the build ticket
 
 1. **Partial only:** the in-course merge and a hand merge each reach `filed` with `implement`
-   next, even at an exhausted test gate. Closing instead lands no delivery. Replay the same
-   settlement through both readers and the holder: no second restart. The next PR tests and
-   reviews afresh; the old history remains readable.
+   next, even at an exhausted test gate. Closing instead lands no delivery. After the new pass
+   opens its PR, reopen the consumed partial in the same repository: branch preparation still
+   chooses the new PR, and tests and review run on its head without using the old PR's results.
+   Replay the settlement through both readers and the holder, then merge the reopened partial:
+   no second restart. The old history remains readable.
 2. **Partial beside full:** the partial never satisfies an explicit repository requirement.
    A qualifying unmarked merge in every required repository still reaches `merged`, even with
    a marked PR open; an open unmarked PR still blocks full delivery.
@@ -111,6 +133,10 @@ coverage test, not as verdicts for the new pass.
 4. **Late mark:** after the forge merge but before Baton applies it, refresh stale evidence and
    take the partial edge. After recorded `merged`, report it and keep the end and history intact.
 5. **No mark:** the same PR set produces the same stations, verifications and facts as today.
+   With two mapped PRs in one repository, one merged to default and one to a feature branch,
+   the sync's coverage test still passes, but `verifyPrsMerged` still rejects completion, including
+   on the test and fix early outs. Also reject completion in the runner when the forge reports a
+   default-branch merge whose commit is not reachable from the fetched default tip.
 
 Run the merge scenarios through both the sync and cursor reader against the same fake forge
 facts, including a cursor that has already seen the merge when the mark is read.
