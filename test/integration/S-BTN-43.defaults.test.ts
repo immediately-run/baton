@@ -339,10 +339,11 @@ describe('S-BTN-43 a repository with no course code', () => {
     repo.commit();
     await repo.sync();
     await recorded(gate(190), gate(40));
-    await recordedReviews(rev('me', 'COMMENTED', 100), rev('me', 'COMMENTED', 10));
+    await recordedReviews(rev('me', 'COMMENTED', 100));
     repo.facts = [fact(7, 'open', ['failure'], [rev('me', 'COMMENTED', 100, '<!-- baton:verdict changes --> one thing')], T0 - 200, [gate(190)])];
     await repo.sync();
     expect((await stationOf('T-1'))[0]).toMatchObject({ station: 'reviewed', next_leg: 'fix' });
+    await recordedReviews(rev('me', 'COMMENTED', 10));
     repo.facts = [fact(7, 'open', ['failure'], [rev('me', 'COMMENTED', 100, '<!-- baton:verdict changes --> one thing'), rev('me', 'COMMENTED', 10, '<!-- baton:verdict approve -->')], T0 - 50, [gate(190), gate(40)], [T0 - 200, T0 - 50])];
     await repo.sync();
     expect((await stationOf('T-1'))[0]).toMatchObject({ station: 'reviewed', next_leg: 'merge' });
