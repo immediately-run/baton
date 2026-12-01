@@ -1657,3 +1657,12 @@ Written at the owner's word, so that no detail is kept only in a session's conte
 - **Why it was needed:** B-409's one open blocker; see the entry of 11:24.
 - **Resolution:** merged at the head whose `test` check read SUCCESS, with `--match-head-commit`.
 - **Autonomous handling:** as that entry.
+
+## 2026-12-01 11:51 — `main` merged into #533 (a conflict in the spec history)
+
+- **Host:** bering
+- **Tickets:** #533; B-269
+- **Why it was needed:** #531 and #533 both add at the top of `spec/BATON_SPEC_HISTORY.md`; the first to merge
+  made the second conflict.
+- **Resolution:** both entries kept; `check:spec`, `check:wiki` and `check:tickets` pass.
+- **Autonomous handling:** B-413 (unshare the files) is the class; the supervisor chose to open the two at once.
