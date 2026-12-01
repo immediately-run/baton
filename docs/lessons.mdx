@@ -669,7 +669,20 @@ Evidence: B-419 (#515), B-363 and B-364: their `merge` agents exited 0 without m
 large `gh pr view --json reviews,comments` answer. That the size is the cause is not established.
 
 **An agent's exit code says nothing about the merge; read the PR.** What changed: nothing yet, and no
-ticket is filed. *Status: still true.*
+ticket is filed. *Status: true of the exit code; the
+evidence line's suspected cause is wrong, see the next entry.*
+
+## 2026-12-01 — the merge legs did not end early: they left the merge to the owner, and said so
+
+Evidence: the archived sessions' final text. B-440 (#522): "merging changes production deployment settings in
+`wrangler.toml` … The owner needs to land this change." B-419 (#515): "control paths reserved for a human to
+merge." B-363 (#482) and B-364 (#486): the same, with CI still running. The runner's log quoted the start of the
+session (`CLAUDE.md`) as "the agent's last output", and the release reads `cannot-finish:transient`, so each
+refusal spent an attempt and reached nobody. The supervisor then read an export with the wrong field
+(`parts`; it is `content`) and reported that the archive held no messages.
+
+**Before naming a cause, read the agent's own last words in the archive; an empty result is a reason to check the
+reader.** What changed: B-456 filed. *Status: still true.*
 
 ## 2026-12-01 — `needs:` is read by the ticket source and refused by the wiki check
 
