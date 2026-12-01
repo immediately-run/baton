@@ -105,6 +105,10 @@ the runner host's choice, by ordinal (fieldhouse R-FH-14): two models listed for
 `inference:review` give the two passes two models. Before Baton, immediately.run's review gate
 always ran two reviewers on two models, and needed fewer rounds.
 
+Baton's own copy of `create-pr` leaves `passes` out (the owner, 2026-12-01): bering's pinned executor
+runs both passes in one agent server, so the second writes to the first's file and the run ends
+`contract-output`. It comes back when the executor gives each pass its own environment.
+
 The gate's marker (`Baton-Tests: green|red`, `Baton-Tested`, `Baton-Tested-Base`, `Baton-Claim`) is a record, not
 the authority: it counts only as the evidence Baton recorded for that claim's run, so a marker
 anyone else pushes is a push like any other and re-opens the gate. A change to the default-branch
