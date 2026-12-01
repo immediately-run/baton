@@ -2301,3 +2301,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** held since 17:22 on a red check from a stale base; its check then read SUCCESS on a merge with 67aae634, but #503's merge (c67ecc10) conflicts with it in 39 generated leg bundles. The supervisor began the merge locally and aborted it, unpushed: the merge leg's own instructions resolve a conflict.
 - **Resolution:** owner resolve baton B-437 baton:retries retry by the owner key and the released CLI.
 - **Autonomous handling:** a conflict with the default branch queues the fix or merge leg with no hold.
+
+## 2026-12-01 19:16 — #549 merged (records)
+
+- **Host:** bering
+- **Tickets:** #549, B-318, B-401
+- **Why it was needed:** test SUCCESS on 168efc9464d16e6a6135fe7c8218911d2be55be2; claims baton:B-454:fix baton:B-443:run-tests baton:B-438:run-tests, no merge leg; B-318 and B-401 were suspended on CI that had gone green after the last sync.
+- **Resolution:** Merged by full head sha: MERGED 731822fecedb5bffee1331375a87d8957782d6a9. Its push runs the sync. Records continue on docs/interventions-1201e.
+- **Autonomous handling:** a scheduled or dispatched sync when a PR's CI turns green.
