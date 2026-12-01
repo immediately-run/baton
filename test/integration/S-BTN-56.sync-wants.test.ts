@@ -1,6 +1,6 @@
 // S-BTN-56 / G-BTN-83: pulls survive failed hints and a run cannot clear a mid-run want.
 import { describe, expect, it } from 'vitest';
-import { captureDispatches, claimItem, clearRepositoryDispatch, clearSyncWant, cutover, endClaim, register, restorePrePostedHeadBackfillIn, seedWebhookSync, Git, HOST, keyCall, mirrorCall, payload, placed, rows, setAdminKeys, setClock, syncCall, tick, webhookCall, withCore } from '../helpers';
+import { armedAt, captureDispatches, claimItem, clearRepositoryDispatch, clearSyncWant, cutover, endClaim, register, restorePrePostedHeadBackfillIn, seedWebhookSync, Git, HOST, keyCall, mirrorCall, payload, placed, rows, setAdminKeys, setClock, syncCall, tick, webhookCall, withCore } from '../helpers';
 import { makeKey } from '../lib/sshKeys';
 import type { Ports } from '../../src/core/ports';
 import { logEvent } from '../../src/core/db';
@@ -25,6 +25,7 @@ describe(`S-BTN-56 sync wants (${HOST})`, () => {
     await setClock(T0 + SYNC_STALE_MS - 1);
     await tick();
     expect(sent).toEqual([]);
+    expect(await armedAt()).toBe(T0 + SYNC_STALE_MS);
     await setClock(T0 + SYNC_STALE_MS);
     await tick();
     expect(sent).toEqual(['docs']);

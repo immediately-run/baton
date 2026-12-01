@@ -413,7 +413,8 @@ export class Webhooks {
     const now = this.c.now();
     // A repository retired inside its window owes nothing (round 1, 1-B-5).
     this.c.store.exec(`UPDATE webhook_dispatch SET trailing_at = NULL WHERE trailing_at IS NOT NULL
-                       AND repository_id IN (SELECT id FROM repositories WHERE retired_at IS NOT NULL OR dispatch IS NULL)`);
+                       AND EXISTS (SELECT 1 FROM repositories r WHERE r.id = webhook_dispatch.repository_id
+                         AND (r.retired_at IS NOT NULL OR r.dispatch IS NULL))`);
     const due = this.rows<{ repository_id: string }>('SELECT repository_id FROM webhook_dispatch WHERE trailing_at IS NOT NULL AND trailing_at <= ? ORDER BY repository_id', now).map((r) => r.repository_id);
     for (const id of due) this.c.store.exec('UPDATE webhook_dispatch SET last_dispatch_at = ?, trailing_at = NULL WHERE repository_id = ?', now, id);
     // The window's send is the path's own too: §7.1 times every dispatch here, and a backstop
