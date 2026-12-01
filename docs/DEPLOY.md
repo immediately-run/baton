@@ -81,5 +81,5 @@ local rehearsal rather than pointing an existing production home at a second ser
 Repeat the checks before deploying from a new revision and verify the dashboard, sync and
 runner again. Prefer fixing forward: a Worker rollback does not reverse Durable Object schema
 migrations. Keep the Worker name and Durable Object binding stable. Do not delete a Worker or
-its storage as a rollback step. See [README](../README.md) for exporting owner state before a
+its storage as a rollback step. See [DEVELOPMENT.md](../DEVELOPMENT.md) for exporting owner state before a
 move; git rebuilds the board, not the live claim and authorization ledger.
