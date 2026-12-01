@@ -2,7 +2,7 @@
 title: "B-453 — An idle alert never delays a real unblock notification"
 id: B-453
 project: baton
-status: available
+status: done
 updated: 2026-12-01
 repos:
   - baton
@@ -13,17 +13,17 @@ description: "What B-244 (#352) left that can be built now: takeDue sends a queu
 topics:
   - baton
 owns: {}
-prs: []
+prs: [https://github.com/immediately-run/baton/pull/548]
 depends_on: []
 ---
 
 **Brief:** the owner, 2026-12-01 (in a Claude Code session on bering), asked "B-146, B-336 and B-244: may I file new tickets for what's left of each, so 0.1 isn't deadlocked?": "Yes". This is the blocking finding [#352](https://github.com/immediately-run/baton/pull/352)'s second review left open.
 
-**Spec:** [BATON_SPEC §6.2](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2) ([R-BTN-77](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2)).
+**Spec:** [BATON_SPEC §6.2](../../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2) ([R-BTN-77](../../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2)).
 
 **Depends on:** none.
 
-**Related:** [B-244](B-244.mdx), superseded by this ticket and B-455; B-361, which made Baton notice the same from its side.
+**Related:** [B-244](../B-244.mdx), superseded by this ticket and B-455; B-361, which made Baton notice the same from its side.
 
 ### What is wrong
 
@@ -50,3 +50,7 @@ No new input.
 ## Status
 
 _filed 2026-12-01. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._
+
+_2026-12-01: available, https://github.com/immediately-run/baton/pull/548._
+
+_2026-12-01: done, https://github.com/immediately-run/baton/pull/548._

@@ -346,8 +346,8 @@ Designs for this section that are not built are on the proposal page
   leg's `from`; any other station is refused. Baton records the station as the ticket's position
   at once; the end is confirmed as R-BTN-10 says. A suspension at the leg's `from` records no
   arrival and queues that leg again (`next_source: baton`) if the ticket has runs of it left
-  (R-BTN-63); with its `max_runs` used, it makes a selection want instead, so a verdict decides
-  (R-BTN-205). A suspension at an outcome follows
+  (R-BTN-63). A ready leg with its run allowance used is not offered (R-BTN-163); the
+  selection want for that case is R-BTN-205's. A suspension at an outcome follows
   that arrival's finishing `advance` (R-BTN-63) and carries the holder's verdict for it (§9.4);
   without one, the arrival's selection is a want when the claim ends (R-BTN-205).
   The next claimant starts at Baton's station.
