@@ -1,0 +1,53 @@
+---
+title: "B-442 — implement checks that its ticket can be built before it opens a PR"
+id: B-442
+project: baton
+status: available
+updated: 2026-12-01
+repos:
+  - baton
+tags:
+  - roadmap-item
+order: 5
+description: "A ticket whose exit criteria need unbuilt work reaches review and spends its rounds there. Let implement find it first, and ask for the dependency instead of opening a PR."
+topics:
+  - baton
+owns: {}
+prs: []
+depends_on: []
+---
+
+**Brief:** the owner, 2026-12-01 (in a Claude Code session on bering), asked how to avoid the interventions B-267, B-268, B-45 and B-131 needed, and to "file the three tickets above, and move B-437 up", answered "yes".
+
+**Spec:** [BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8)); `docs/standard-courses.mdx`.
+
+**Depends on:** none. **Related:** B-437 (a question at review), B-436, B-444 (the check at filing).
+
+### What is wrong today
+
+B-266, B-267 and B-268 each said "Depends on: none" and needed B-140's merge runner. Their legs opened a PR with the spec side, and reviews blocked on the missing code until the rounds were spent (#504, #516, #517). `implement.md` covers releases and people as outside prerequisites, and says a ticket dependency belongs in `depends_on:`. It does not have the leg check.
+
+### What to build
+
+1. `implement`'s instructions: before writing, name what each exit criterion needs in the code, and look for it on the default branch. A criterion whose subject is missing and belongs to another ticket stops the leg.
+2. **How it stops:** no PR and no branch. The leg ends with a checked verdict naming the ticket it waits for and one line of evidence. The stub verifies that the ticket exists and is not done.
+3. **What the ticket shows:** a decision for the owner, with the named dependency as the recommended option; the owner lands the `depends_on:` line. Until then no leg is offered.
+4. A criterion only the owner can meet (a live credential, a real forge) is named the same way, as a `needs:` entry.
+
+### Exit criteria
+
+- [ ] A scenario: implement names an undone ticket; no PR is opened, the ticket waits with the question, and no round is spent.
+- [ ] A scenario: a verdict naming a done or unknown ticket is refused.
+- [ ] The standard trees regenerated; `npm test` and `npm run typecheck` green.
+
+### Trust
+
+The verdict and its evidence are a leg's text, untrusted: bounded and shown as text. A leg never edits `depends_on:` itself.
+
+### Invariants
+
+- Only a landed `depends_on:` or `needs:` line makes a ticket wait.
+
+## Status
+
+_filed 2026-12-01. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._
