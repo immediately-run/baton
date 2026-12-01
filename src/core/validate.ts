@@ -1272,12 +1272,11 @@ export function checkDeliverInteractions(value: unknown): boolean {
 }
 
 export const GRANT_CAPABILITIES_MAX = 64;
-const GRANT_HOLDING = /* @__PURE__ */ new RegExp(`^${HOLDING_TYPE}:[A-Za-z0-9:.*_/@-]{1,128}$`);
-
 export function checkGrantCapabilities(field: string, value: unknown): string[] | undefined {
   if (value === undefined) return undefined;
+  const holding = new RegExp(`^${HOLDING_TYPE}:[A-Za-z0-9:.*_/@-]{1,128}$`);
   if (!Array.isArray(value) || value.length > GRANT_CAPABILITIES_MAX ||
-      !value.every((x) => typeof x === 'string' && (NAME.test(x) || GRANT_HOLDING.test(x)))) {
+      !value.every((x) => typeof x === 'string' && (NAME.test(x) || holding.test(x)))) {
     return bad(field, `must be at most ${GRANT_CAPABILITIES_MAX} capability names`);
   }
   if (field !== 'capabilities' && value.some((name) => Object.hasOwn(ROLES, name))) {
