@@ -748,7 +748,7 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
       const local = need(ticket, 'the ticket');
       const repository = repoOrHome(repo, home);
       return { method: 'POST', path: `/v1/owner/${encodeURIComponent(repository)}/tickets/${encodeURIComponent(local.includes(':') ? local : `${repository}:${local}`)}/resolve`,
-        body: { decision: need(decision, "the decision (baton:retries, baton:stalled or one the ticket's sync posted)"), answer: need(answer, "the answer (retry or park, or one of the posted decision's options)") } };
+        body: { decision: need(decision, 'the decision id'), answer: need(answer, "one of the decision's options") } };
     }
     throw new Error('baton owner grants|grant|revoke|owners|bar|settings|courier|resolve|need met');
   }

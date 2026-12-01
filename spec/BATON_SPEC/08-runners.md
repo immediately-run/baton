@@ -152,6 +152,8 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   table (§9.4) say. It knows no course: it serves every course its home checkout declares. It
   alone starts its legs, through its executor (R-BTN-107), stops them and notices they are stuck;
   while a leg runs, each beat logs the leg's duration and the age of its newest activity signal.
+  When a refused advance is settled as a suspension, the suspension log line names the refusal's
+  rule code (or the refusal code if absent) and message, masked under R-BTN-144.
   With room for another claim — fewer held than R-BTN-4's bound, and the host's own judgement
   that it can start one — it attempts an unnamed claim when a heartbeat carries `unblocked`, else
   at its own interval (R-BTN-77). Each attempt is one claim request and reads no

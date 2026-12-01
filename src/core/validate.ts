@@ -9,6 +9,7 @@ import { CONDITION_TYPE, CONDITION_TYPE_MAX, RESTART_ID, SEVERITIES, isCoreOnly,
 import { parseSchemaId, VALUE_MAX_BYTES } from '../shared/schema.mjs';
 import { CLIENT_VERSION_MAX, compareVersions, parseVersion } from '../shared/versions.mjs';
 import type { ForgeDispatch } from './ports';
+import { NO_PROGRESS } from './decisionTypes';
 
 export const MAX_FAULT_WINDOW_S = 86_400;
 
@@ -1223,11 +1224,17 @@ export function checkResolve(body: unknown): { action: 'confirm' | 'release' } {
  *  options the decision carries, checked against the stored decision by the route. */
 export function checkDecisionAnswer(body: unknown):
   | { decision: 'baton:retries' | 'baton:stalled' | 'baton.contract'; answer: 'retry' | 'park' }
+  | { decision: typeof NO_PROGRESS; answer: 'retry' | 'park' | 'grant' }
   | { decision: string; answer: string; posted: true } {
   if (!isObj(body)) bad('body', 'must be a JSON object');
   const b = body as Record<string, unknown>;
   for (const k of Object.keys(b)) if (!['decision', 'answer', 'leg'].includes(k)) bad(`body.${k}`, 'unknown field');
   if (b.decision === 'baton:contract') bad('decision', 'baton:contract is raised with leg contracts (B-39), not yet');
+  if (b.decision === NO_PROGRESS) {
+    if (b.answer !== 'retry' && b.answer !== 'park' && b.answer !== 'grant') bad('answer', "must be 'retry', 'grant' or 'park'");
+    if (b.leg !== undefined) bad('leg', 'only with the route answer');
+    return { decision: NO_PROGRESS, answer: b.answer as 'retry' | 'park' | 'grant' };
+  }
   if (typeof b.decision === 'string' && b.decision !== 'baton.contract' && !b.decision.startsWith('baton:') && DECISION_ID.test(b.decision)) {
     // B-110: a decision the ticket's sync posted — the owner's answer to the course's own
     // question (create-pr's third failed review round), one of the decision's options.

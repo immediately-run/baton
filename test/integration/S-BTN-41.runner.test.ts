@@ -539,19 +539,27 @@ describe('S-BTN-41 the runner', () => {
     expect(home.closes().at(-1)).toMatchObject({ leg: 'check', reached: 'checked' });
   }, 30_000);
 
-  it('a max-runs refusal suspends at the station reached, never releasing', async () => {
-    // gate has run once already, as git evidences it (R-BTN-63 counts the start_path's runs).
-    home.leg('build', `return { reached: 'built', next: 'check' };`);
-    home.leg('check', `return { reached: 'checked', next: 'gate' };`);
-    home.leg('gate', `return { reached: 'adjudicated', next: 'merge' };`);
-    home.leg('merge', `return { reached: 'merged' };`);
-    home.leg('rework', `return { reached: 'checked', next: 'gate' };`);
+  it('a refused first advance logs its masked rule and message on the suspension line (S-BTN-371)', async () => {
+    home.leg('build', `return { reached: 'built' };`);
     home.commit();
-    const RAN: [string, string][] = [['build', 'built'], ['check', 'checked'], ['gate', 'adjudicated'], ['rework', 'checked']];
-    await home.post({ 'T-1': placed('checked', RAN, [['gate', 'ready'], ['adjudicate', 'ready'], ['merge', 'waiting', 'owner']]) });
-    const out = await makeRunner().runOnce();
-    expect(out).toMatchObject({ end_reason: 'suspended:checked', reached: 'checked' });
-    expect(await rows('SELECT end_reason, status FROM claims')).toEqual([{ end_reason: 'suspended:checked', status: 'completed' }]);
+    await home.post({ 'T-1': placed('filed', [], [['build', 'ready']]) });
+    const lines: string[] = [];
+    const secret = 'fixture-secret-for-refused-advance';
+    const old = process.env.BATON_FIXTURE_SECRET;
+    process.env.BATON_FIXTURE_SECRET = secret;
+    try {
+      const out = await makeRunner({ log: (line: string) => lines.push(line) }, (req) =>
+        new URL(req.url).pathname.endsWith('/advance')
+          ? Promise.resolve(Response.json({ code: 'not-eligible', rule_code: 'max-runs', message: `no runs left: ${secret}` }, { status: 409 }))
+          : hostCall(req)).runOnce();
+      expect(out).toMatchObject({ end_reason: 'suspended:filed', reached: 'filed' });
+    } finally {
+      if (old === undefined) delete process.env.BATON_FIXTURE_SECRET;
+      else process.env.BATON_FIXTURE_SECRET = old;
+    }
+    expect(lines).toEqual(expect.arrayContaining([expect.stringMatching(/suspended:filed.*max-runs.*no runs left/)]));
+    expect(lines.join('\n')).not.toContain(secret);
+    expect(await rows('SELECT end_reason, status FROM claims')).toEqual([{ end_reason: 'suspended:filed', status: 'completed' }]);
     expect(await rows('SELECT leg FROM claim_legs')).toEqual([]); // the refused leg never started
   }, 30_000);
 

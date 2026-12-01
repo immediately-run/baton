@@ -176,6 +176,7 @@ or one of the event kinds §13.8 marks as history rows.
 | `runner_fault_episodes` | `(repository_id, credential_id)` | `burst`, `started_at` | Most recent unresolved burst per key in a repository (R-BTN-122, R-BTN-163) |
 | `runner_fault_backoff` | `credential_id` | `until_at`, `delay_ms` | Runner key admission deadline and repeated burst backoff (R-BTN-122) |
 | `ticket_overrides` | `ticket_id` | `expedite`, `hold`, `hold_reason`, `route_leg`, `route_station`, `override_kind` (`owner`\|`baton`), `set_by`, `set_at` | Expedite and hold (§6), and the queued leg Baton or the owner chose, held until the station changes (R-BTN-12, R-BTN-83, R-BTN-116, R-BTN-122) |
+| `suspension_samples` | `ticket_id` | `claim_id`, `state` | Last comparable suspension and its accepted ticket state (R-BTN-163) |
 | `ticket_evidence` | `(ticket_id, ref)` | `kind` (`merged-early`, `mention`, `fact`), `leg` (for `fact`), `found_at`, `claim_id` (the reconcile leg's claim that carried it), `weighed_at` (NULL until that leg's finishing position) | Evidence of work done outside Baton (R-BTN-203, R-BTN-39) |
 | `reconcile_displaced` | `ticket_id` | `leg`, `station`, `recorded_at` | The leg a queued reconcile leg displaced, at the station it was queued; cleared as R-BTN-39 says (R-BTN-39) |
 | `pending_fact_arrivals` | `(ticket_id, ref)` | `leg`, `reached`, `next_leg`, `found_at` | A fact arrival that reached a held ticket, applied in `found_at` order once the hold lifts (R-BTN-203, R-BTN-39) |

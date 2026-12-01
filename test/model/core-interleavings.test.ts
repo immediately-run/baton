@@ -228,6 +228,8 @@ it('S-BTN-334: exercises the rare branches and both claim ceilings', async () =>
     ...sync, a('claim', 3), a('claim', 4, 1), a('released', 3),
     a('claim', 1), a('advance', 1), a('observe'), a('suspended', 1), a('post'), ...sync,
     a('claim', 1), a('suspended', 1, 0, 5), ...sync, a('confirm', 1),
+    // Break the suspension streak so this trace can exercise the subsequent owner release.
+    a('claim', 1), a('released', 1), ...sync,
     a('claim', 1), a('suspended', 1, 0, 5), ...sync, a('release', 1),
     a('hold', 1), a('claim', 1), a('lift', 1), a('claim', 1),
     a('advance', 1), a('advance', 1), a('advance', 1), a('advance', 1), a('advance', 1, 0, 3), a('advance', 1),
