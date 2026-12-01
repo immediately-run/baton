@@ -1,0 +1,53 @@
+---
+id: B-401
+status: available
+topics: [baton]
+owns: {}
+prs: []
+title: "B-401 — Specify how Baton reads what merged: a cursor walk over the default branch, verified with the forge, and the sync's forge half retired after it"
+depends_on: []
+order: 76
+tags: [roadmap-item]
+project: baton
+description: "A spec PR: Baton's fact reader walks each default branch from a cursor and attests pr-merged once the forge confirms the PR, without a relay of its own. The sync's forge half retires after the walk works. The relay is Fieldhouse's forge gate in 0.1."
+repos: [baton]
+---
+
+**Brief:** the owner, 2026-11-28 (in a Claude Code session): "The plan is to drop git forge sync which become unnecessary once we have the git proxy in place. This should be included in 0.1." Asked which part, the owner chose the forge half only (a thin ticket-store reader stays); asked who ships the proxy, "Baton ships it"; on moves that bypass the proxy: "By design, this should be infrequent, but it does happen even when the whole team uses baton eg: to merge PRs changing course leg logic. I would prefer a forge specific webhook if possible, but a sync action (like today) run infrequently is also a solution, or inspecting git tree state - post merge, the changes are on main after all."; and then: "If even squashed merges refer to their PRs in the merge commit message (a reference baton / fieldhouse can verify with the forge), then do we need all 3 layers?" The design below is the one-layer answer the owner accepted ("yes, rewrite the plan, goal and B-374"). The plan is [Baton 0.1](../docs/plans/baton-0-1.mdx), phase A2.
+
+**Amended** (the owner, 2026-12-01, in a Claude Code session on bering: "Your recommendations for all 3", to the questions on [#470](https://github.com/immediately-run/baton/pull/470)): the relay and its per-claim tokens are Fieldhouse's forge gate in 0.1 (FLDH-60, FLDH-61); Baton ships no proxy, which steps back from "Baton ships it"; B-402 (the relay) is not filed. What is left of this ticket is the reader.
+
+**Spec:** [R-BTN-139](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4), [R-BTN-94](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-3) and [R-BTN-73](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-3); [R-BTN-74](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2) and [R-BTN-203](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2); [R-BTN-192](../spec/BATON_SPEC/12-security.md#sec-12-8) (proposed, part 6 of [the security proposal](../spec/proposals/security.md)).
+
+**Depends on:** none. **Related:** B-120, B-140 (whose fact-reader mode this replaces for `pr-merged`), B-443 (a partial PR), FLDH-60 and FLDH-61.
+
+### What to specify
+
+A spec PR, building nothing. Each rule is marked `specified` with its build ticket.
+
+1. **First, the check the owner asked for.** The walk once relied on the proxy's record of the branch heads it relayed. Say whether Baton's own record can replace it: the branches and shas its claims report (R-BTN-8, R-BTN-139), and what a merge commit's ancestry, a squash message's `(#N)` and the forge's commit-to-PR lookup add. If it cannot, say what is missing and stop there: the PR states the gap, items 2 to 6 are not written, and the owner decides.
+2. **The reader.** Where it runs, with what read credential (R-BTN-192 has it as a mode of the merge runner; say whether it can run without B-140), its stored cursor per registered repository, and its `service:` key.
+3. **Verification.** Before it attests `std:arrival@1` (`pr-merged`) it confirms with the forge that the PR merged, that its merge commit is this commit, that the base is the default branch, and that the head is a branch a claim pushed. Say what becomes of a PR a person opened by hand, which R-BTN-203 counts today (a PR in `prs:` or matching the pattern), and keep its rule for a ticket in several repositories (`mappedMerges`: each repository has a merged PR and none is open). A partial PR is B-443's. Anything else attests nothing. On plain git only ancestry applies.
+4. **No backstop.** The walk resumes from its cursor; a history rewrite of the default branch raises a condition and attests nothing until an owner resets it.
+5. **The sync's forge half** (R-BTN-74, R-BTN-139, R-BTN-94's forge dispatches, R-BTN-73's notifications) retires with B-405, only after the walk has run for a while on a live repository. Say what "works" means.
+6. **Outside moves** stay modelled by the course (B-404): the `merged-by-hand` fact leg, or evidence for the reconcile leg. Say who posts that evidence once item 5 and B-405 retire the sync's `std:evidence@1`, since the reader attests `pr-merged` alone.
+
+### Exit criteria
+
+- Either item 1 finds a gap, and the PR states it and ends there; or BATON_SPEC states items 1 to 6 in their owning rules or on the proposal page, with `npm run spec:index` run, and the history entry quotes the rulings above.
+- `npm run check:spec`, `npm run check:wiki` and `node scripts/link-spec-refs.mjs --check` green.
+
+### Trust
+
+A spec change. The forge's answer, read with the reader's credential, is the fact; git, a ref and a commit message only say where to look (values #6).
+
+### Invariants
+
+- R-BTN-39: no ticket file, marker, PR or snapshot places a ticket.
+- The reader works on plain git, by ancestry alone (values #8).
+
+## Status
+
+_filed 2026-11-28 in #470, numbered by Baton's coordinator. Rewritten 2026-12-01._
+
+_2026-12-01: the "stop" answer of item 1 had no criterion it could meet, item 3 left out the hand-opened and several-PR cases the built rule covers, and nobody posted item 6's evidence. The corrections are the supervisor's, from an adversarial read against the code, written at the owner's word: the owner, 2026-12-01 (in a Claude Code session on bering): "A,b,c: yes you may."_

@@ -18,6 +18,29 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
+- **2026-12-01 — R-BTN-139 and R-BTN-96: over REST, a GitHub comment holds no output, and a run's requests are bounded (B-269).**
+  Rules changed: R-BTN-139 (outputs on GitHub, and the editors row of the adapter table) and R-BTN-96
+  (200 requests, or 500 where the host reports 5,000 an hour). B-269 moves the adapter off GraphQL, which
+  Fieldhouse's forge gate refuses; REST does not say who edited a comment, and a large board's full read
+  takes more than 200 requests. The owner, 2026-12-01, of dropping recovery of outputs held in comments
+  (once no live ticket was found to depend on one) and of refusing such a board on a small quota:
+  "yes to both". No course of this arena declared an output that day, and no ticket, commit on `main` or
+  claim branch held a `Baton-Output` line.
+
+- **2026-12-01 — R-BTN-58 and R-BTN-127: a re-grant keeps omitted fields; the operator CLI surface requires a version bump (B-409, [#518](https://github.com/immediately-run/baton/pull/518)).**
+  Rules changed: R-BTN-58, R-BTN-127, R-BTN-4 (claim limit default applies to a new grant),
+  and R-BTN-163 (delivery authority still requires an explicit opt-in, which re-grants preserve).
+  The owner reported that the pinned 0.1.4 CLI answered “baton: --max-claims: not a flag of this command”.
+  Re-grants preserve unnamed settings, allow exact-name capability edits, and report before and after.
+  CI compares the `owner` and `admin` command and flag surface at unchanged versions; publishing remains a human act.
+  The two implementation-stage spec reviews led to the cross-arena label restriction, local option coverage,
+  main release check, alias rejection and scenario updates; the second added bundle parity, delimiter coverage,
+  and clarified the gate's scope. [PR review round 1](https://github.com/immediately-run/baton/pull/518#pullrequestreview-6126554208) led to the pre-push baseline,
+  strict local selector extraction and explicit empty-label validation. PR review round 2 closed the
+  parenthesized dispatch gap and requested this shared history entry.
+  Rounds 3 and 4 found nothing else in the code or the rules and asked only for this entry, which the
+  leg that answers a review may not write; it lands ahead of the rule change, in its own PR.
+
 - **2026-12-01 — R-BTN-184 and R-BTN-182: a done ticket's archive is a commit of its own (B-268).**
   Rules changed: R-BTN-184 (on the proposal page: the archive commit, its retry and its scenario),
   §12.9's accounting (the merge result is `ended_at_sha`) and R-BTN-182 (the archive push's retry).

@@ -1,0 +1,55 @@
+---
+title: "B-448 — The one inbound path: every statement a sync or a holder sends is an attestation"
+id: B-448
+project: baton
+status: available
+updated: 2026-12-01
+repos:
+  - baton
+tags:
+  - roadmap-item
+order: 1121
+description: "Split from B-120 (its part folded in from B-151): the board post's attestations, the holder's arrival, the readers, the outbox delivery's effect. It needs the outbox (B-64) and the attestation store (B-146)."
+topics:
+  - baton
+owns: {}
+prs: []
+depends_on:
+  - B-120
+  - B-64
+  - B-146
+  - B-356
+---
+
+**Brief:** the owner, 2026-12-01 (in a Claude Code session on bering): "A,b,c: yes you may." The question was whether the supervisor may split B-120. This is its inbound path, folded in from B-151.
+
+**Spec:** part 5 of [the security proposal](../spec/proposals/security.md), [the proposals' scenarios](../spec/proposals/scenarios.md) (S-BTN-195, S-BTN-187), [R-BTN-39](../spec/BATON_SPEC/01-what-baton-is.md#sec-1).
+
+**Depends on:** B-120, B-64, B-146, B-356.
+
+### What to build
+
+1. **Writers.** `sync` for the board post's credential (sync key, CI identity, machine key) in the attestation writer enum and the policy's `attestations` entries. The writer `courier` is retired; a delivery is a `std:effect@1` by `runner`.
+2. **The board post.** `attestations: [{type, ticket, ref?, value}]`, validated per type and stored in the post's transaction, superseding the previous run's of the same type and subject. `stations` and `markers` retire from the post; bars and decisions move into `tickets[]`.
+3. **The holder's arrival.** An `advance`, end or suspension records its arrival as the holder's `std:arrival@1` (writer `runner`); every preset admits `runner` for it on the claim's own leg.
+4. **Readers.** Fact arrivals, implied stations, outputs, markers and evidence read from the newest accepted run's attestations; a person leg settles from a `std:decision@1` by an admitted writer.
+5. **The outbox's delivery** records a `std:effect@1`; confirmation stays the sync's later attestation of the effect.
+6. **The CLI's sync** emits the attestations from each station function's result.
+
+### Exit criteria
+
+- [ ] S-BTN-195 as amended passes on both hosts, with the rules it needs moved into their sections. S-BTN-187 stays B-140's.
+- [ ] `npm test` and `npm run typecheck` green.
+
+### Trust
+
+Every statement that enters Baton has a writer the policy admits. The post's credential gains no type it does not have today.
+
+### Invariants
+
+- No attestation places a ticket but a fact arrival on an edge of its course (R-BTN-39).
+- Posted readiness is not removed here: B-356 removes it first.
+
+## Status
+
+_filed 2026-12-01. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._

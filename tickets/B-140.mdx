@@ -9,7 +9,7 @@ repos:
   - fieldhouse
 tags:
   - roadmap-item
-order: 1163
+order: 139
 tier: critical
 description: "The owner, 2026-10-28, as specified in BATON_SPEC §12.8 since 2026-10-31: a merge runner, a runner whose SSH key's grant names the capability its `trusted: true` legs require exactly (a role retired 2026-11-24, B-189; rule `trusted` re-defined over exact capabilities and built here), runs a pinned CLI and no repository code, and merges an exact head when the repository policy allows it, checked from git and from Baton's attestations (R-BTN-182, R-BTN-183, R-BTN-184); it also performs the proposal merge (R-BTN-180), and `baton repo protect` prints and checks the forge protection, a tool a person runs (§12.8; the `refs.*` knobs and the protection checker retired 2026-11-24, B-189). S-BTN-180, S-BTN-182, S-BTN-183, S-BTN-184, S-BTN-191. Requires: a GitHub organisation with a dedicated App, a Gitea instance and a plain git server for the drills."
 topics:
@@ -189,3 +189,5 @@ _(2026-11-20: the spec simplification of 2026-11-19 (baton#299; `spec/BATON_SPEC
 _(2026-11-24: rewritten in place for B-189's spec PR (`spec/BATON_SPEC_HISTORY.md`, the entry of 2026-11-24), on the owner's rulings of 2026-11-09 and 2026-11-24 that runners are trusted and legs are not. The merge runner is routed by a capability its grant admits, not a trusted-runner role, with rule `trusted` re-defined over exact capabilities and built here (item 1; B-147, superseded, is no longer a dependency); `merge.reviews` counts reviews of the exact head, each its own `reads_only` run, comparing no domain, key or model family (item 2, the struck `authorship: signed` retired earlier); `paths.control`'s `trusted-runner` value is `approval`; the `refs.*` knobs, the protection checker mode, its heartbeat `protection` and `baton.unprotected` are retired — `baton repo protect` is a tool a person runs and Baton reads nothing from it (items 6, 8, the tests and the exit criteria); "a trust domain of its own" is a host holding the merge credential (item 7). Leg state's landed check is the sync's reading alone (B-148).)_
 
 _(2026-11-24: rules re-read: R-BTN-180, R-BTN-182, R-BTN-183, R-BTN-188, R-BTN-189)_
+
+_2026-12-01: `order` 1163 to 139: B-266 to B-268 wait on it for stage 2 (the owner, 2026-12-01, in a Claude Code session on bering: "Your recommendations for all 3", to the questions on [#470](https://github.com/immediately-run/baton/pull/470)). Re-read its **Waits on** line before building: R3-1266 is still `available` in its file._

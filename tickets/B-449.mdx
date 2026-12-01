@@ -1,0 +1,53 @@
+---
+title: "B-449 — A fix that pushes nothing on a green head asks the owner, and no gate or review runs on the same head again"
+id: B-449
+project: baton
+status: available
+updated: 2026-12-01
+repos:
+  - baton
+tags:
+  - roadmap-item
+order: 2
+description: "Over 25 tickets since 2026-11-29, 39 of 114 fix legs pushed nothing, and 28 of the 38 reviews after one asked for changes again. When the head is green and the fix pushed nothing, run-tests and review are not queued: the ticket asks its owner."
+topics:
+  - baton
+owns: {}
+prs: []
+depends_on:
+  - B-437
+---
+
+**Brief:** the owner, 2026-12-01 (in a Claude Code session on bering): "A,b,c: yes you may." The question was whether the supervisor may file the green-head rule as its own ticket behind B-437 at rank 2. The rule was proposed the same day as part of B-412: "a `fix` that pushes nothing on a green head skips the gate and review, and asks you"; the owner: "Do 1-4".
+
+**Spec:** [BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8)), [§7.3](../spec/BATON_SPEC/07-conditions.md#sec-7-3) ([R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3)); `docs/standard-courses.mdx`.
+
+**Depends on:** B-437, whose question with typed options and whose answer to `fix` this ticket uses.
+
+**Related:** B-412 (a red head; its own ticket), B-435 (the net beneath every course).
+
+### What to build
+
+1. **The check.** A `fix` that ends with its content head unchanged since the last green `run-tests` and the last review's verdict of `changes` is a no-push `fix` on a green head. The content head is the one the gate record already compares (`gateOfBranch`, `unchangedPreparations`): the gate's own marker commit and a clean merge of `main` do not change it. Counted from Baton's record of the claim's legs, for a ticket whose open PRs are all in the home repository; another repository's is not covered and goes on as today.
+2. **The question.** The ticket rests at `fixed` with a decision `fix-question-<n>`, built as B-437's `review-question-<n>` is, `n` new each time, and no leg is ready. The question is at most 300 characters: that the fix changed nothing, and how many blocking findings are open. The PR holds the findings. Its options, as B-437's typed ones: `fix` (run `fix` with the answer, recommended), `review` (the owner sees a new fact that is not in the branch) and `park`.
+3. **What the answers do.** `fix` queues `fix` with the answer as its input, as B-437's does. `review` queues `run-tests` and then `review`. `park` holds the ticket by the owner's hand. There is no answer that closes findings or goes to `merge`.
+4. **Not twice.** When B-437's `owner` verdict has an unanswered question on the ticket, its question stands and this one is not posted.
+
+### Exit criteria
+
+- [ ] A scenario: a no-push `fix` on a green head posts the question; no `run-tests` and no `review` runs until it is answered; `fix`, `review` and `park` each do what item 3 says.
+- [ ] A scenario: a `fix` that pushes a change goes on as today; a clean merge of `main` alone counts as no change; a red head is untouched by this ticket; a PR in another repository goes on as today.
+- [ ] `docs/standard-courses.mdx` amended, the standard trees and this home's `create-pr` regenerated; `npm test` and `npm run typecheck` green.
+
+### Trust
+
+The head and the gate come from Baton's record and the branch, never from the agent's text. The agent's reason is not carried into the question; it is on the PR. Only an owner's key answers.
+
+### Invariants
+
+- No leg runs on an unchanged green head but by an answer, and an unanswered question spends no round.
+- `merge` still needs an approval at the head.
+
+## Status
+
+_filed 2026-12-01. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._

@@ -329,6 +329,9 @@ route, with the events and fields the table lists for it, is
     budget **per host**. A `git` home is read by no adapter; its code repositories are read on
     their own forges. An unreadable or missing repository, or an answer carrying errors, fails
     the sync, naming the tickets; a partial reading is never posted.
+  - On GitHub the adapter reads over REST alone. A run makes at most 500 requests of a host that
+    reports a primary quota of at least 5,000 requests an hour, and at most 200 of a host that
+    reports less or none. A board that needs more fails the sync before it exceeds the limit.
   - Where a token cannot read a repository's check suites, that repository's heads' checks are
     their Actions workflow runs (a completed run's conclusion, none while it runs); a token that
     cannot read those either fails the sync.
@@ -348,6 +351,9 @@ route, with the events and fields the table lists for it, is
   - **Words that count only from pushers:** verdict lines, adjudication and conclusion
     lines, forge review states and approvals, and every `baton:` marker (comment, review or PR
     body). A text counts only when its author **and every editor** are pushers.
+  - **Outputs on GitHub.** A GitHub comment never vouches for a leg's output (R-BTN-82), neither
+    one on a commit nor one on a PR: REST names no editor of it. An output reaches Baton there as
+    the holder reports it, and a run whose record exists only in a comment is not recovered.
   - **A pusher**: an immutable forge user id in the owners' `pushers`, or someone the forge
     reports can push to the PR's base, read on the base repository's own forge with that host's
     token. A `pushers` entry is `{host?, id}`: without a host it is the home's, and on a `git`
