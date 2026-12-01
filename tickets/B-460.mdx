@@ -1,0 +1,52 @@
+---
+id: B-460
+status: available
+topics: [baton]
+owns: {}
+prs: []
+title: "B-460 — The archive close fixes the moved file’s relative links, or refuses"
+depends_on: []
+updated: 2026-12-01
+tags: [roadmap-item]
+project: baton
+order: 3
+description: "create-pr’s archive close moves a ticket into archive/ and leaves its relative links one directory short, so check:wiki fails on main and on every open PR. The close rewrites them, in the same commit."
+repos: [baton]
+---
+
+**Brief:** the owner, 2026-12-01 (in a Claude Code session on bering), asked for a yes or no on filing this: "Yes".
+
+**Spec:** [BATON_SPEC §5.3](../spec/BATON_SPEC/05-courses.md#sec-5-3). [S-BTN-232](../spec/BATON_SPEC/15-verification.md#scenarios) (the archive close).
+
+**Depends on:** none. **Related:** B-40, whose archive broke `main`; B-462, the holds that followed.
+
+### What is wrong today
+
+`archiveIn` (`src/defaults/pr-archive.ts`) marks the ticket done, `git mv`s it to `archive/` and commits. A ticket's links are relative (`../spec/…`), so after the move each points one directory short. B-40's archive (`1aad88c7`, 2026-12-01) left 11 such links: `check:wiki` failed on `main` and on every open PR, until [#547](https://github.com/immediately-run/baton/pull/547) fixed them. The merge legs of B-437 and B-269 failed on it and their tickets were held.
+
+### What to build
+
+1. **Rewrite the moved file's own relative links** so each names the same target from the new directory, in the archive's commit. Links in code spans and fences, absolute URLs and `#fragment` links stay.
+2. **Say who links to it.** A relative link in another ticket to the moved file is rewritten too when the close can name it exactly. Otherwise the close refuses.
+3. **Refuse before the push.** If a rewritten link's target does not exist in the worktree, and it did exist from the old path, the close ends `error.spec` and pushes nothing.
+
+### Trust
+
+The close runs with the archive's own push access and writes only tickets. A ticket's text is data: a link is rewritten as a path inside the repository, never followed outside it and never through a symlink.
+
+### Invariants
+
+- Dibber still writes the status; this writes links only.
+- A retry that finds this delivery's archive already pushed returns that commit, as today.
+- The caller's checkout is never written.
+
+### Exit criteria
+
+- [ ] A test archives a ticket with `../spec/…` links, a fragment, a link in a code span and a link to a sibling ticket. Each resolves afterwards and the code span is unchanged.
+- [ ] A test has another ticket link to the moved one: its link resolves afterwards.
+- [ ] A link that resolved before and cannot be rewritten refuses, and nothing is pushed.
+- [ ] S-BTN-232 names the links. `npm test` green.
+
+## Status
+
+_filed 2026-12-01. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._
