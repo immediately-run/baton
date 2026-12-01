@@ -1973,3 +1973,11 @@ Written at the owner's word, so that no detail is kept only in a session's conte
 - **Why it was needed:** it failed on GitHub's GraphQL 502 and no later push was due.
 - **Resolution:** Failed job rerun; it passed. The deploy of b54db6d1 (with #522) is queued behind 78dd4de4's.
 - **Autonomous handling:** none.
+
+## 2026-12-01 14:01 — the owner's yes to the wrapper, the pin move and the executor's wait
+
+- **Host:** bering
+- **Tickets:** #543, bering's CLI pin, B-318
+- **Why it was needed:** the questions of 13:39.
+- **Resolution:** The owner: "1-3: yes" — build the wrapper fix; after it merges move the CLI pin to that commit and restart by drain; the executor waits until the CLI has run cleanly. On B-318's Sync page: "What do you propose?".
+- **Autonomous handling:** none.
