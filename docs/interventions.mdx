@@ -1965,3 +1965,11 @@ Written at the owner's word, so that no detail is kept only in a session's conte
 - **Why it was needed:** #518's and #522's merge legs had ended without merging: B-409's twice, each time because main moved (#533 to #537 by the supervisor, #536 by the owner), B-440's because it left wrangler.toml to a person.
 - **Resolution:** Merged after reading test=SUCCESS on each head, with no merge leg running and neither ticket claimed, by full head sha: #518 78dd4de4, #522 58fd6174, #539 5a06afa7, #541 667b0e3c, #542 75926b3d, #540 b54db6d1. #518 and #522 were first tested together on main (typecheck, check:spec, check:wiki, 279 tests). #522's deploy turns workers.dev and preview URLs off.
 - **Autonomous handling:** none.
+
+## 2026-12-01 14:01 — a sync rerun after a GitHub 502
+
+- **Host:** bering
+- **Tickets:** the sync at b54db6d1
+- **Why it was needed:** it failed on GitHub's GraphQL 502 and no later push was due.
+- **Resolution:** Failed job rerun; it passed. The deploy of b54db6d1 (with #522) is queued behind 78dd4de4's.
+- **Autonomous handling:** none.
