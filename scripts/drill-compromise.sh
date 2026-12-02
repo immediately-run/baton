@@ -41,6 +41,7 @@ KEEP=0
 LOCAL_ONLY=0
 REPO=''
 BATON="${BATON_CLI:-drill_checkout_cli}"
+DRILL_CAPABILITIES=inference:codegen-implement
 
 # Only the drill's throwaway keys use the checkout override; the runbooks pin a release.
 drill_checkout_cli() {
@@ -117,7 +118,7 @@ run "$BATON repo init --course create-pr" || die "could not scaffold the scratch
 rm -rf .github   # a plain home runs no Actions
 node -e 'const f=".baton/baton.json",j=JSON.parse(require("fs").readFileSync(f,"utf8"));j.baton_url=process.argv[1];j.ticket_prefix="DR";require("fs").writeFileSync(f,JSON.stringify(j,null,2)+"\n")' "$ORIGIN"
 for n in 1 2 3; do
-  printf -- '---\nid: DR-%s\ntitle: drill ticket %s\nstatus: available\ncourse: create-pr\nrepos: []\ndepends_on: []\n---\n\nDrill ticket %s — a plain body.\n\n## Status\n' "$n" "$n" "$n" > "tickets/DR-$n.md"
+  printf -- '---\nid: DR-%s\ntitle: drill ticket %s\nstatus: available\ncourse: create-pr\nrepos: []\ndepends_on: []\ntags: []\norder: %s\n---\n\nDrill ticket %s — a plain body.\n\n## Status\n' "$n" "$n" "$n" "$n" > "tickets/DR-$n.md"
 done
 git add -A
 git -c user.email=drill@example.invalid -c user.name=drill commit -q -m "drill home: scaffold and three tickets"
@@ -135,11 +136,13 @@ export BATON_URL="$ORIGIN"
 echo "baton: serving $ORIGIN from $WORK/baton.db"
 
 run "$BATON admin -i '$WORK/keys/drill_admin' repo add drill/home --id home --forge git --remote 'ssh://localhost$WORK/home.git' --default-branch main --owner-key '$WORK/keys/drill_owner.pub' --sync-key '$WORK/keys/drill_sync.pub' --cut-over"
-run "$BATON owner -i '$WORK/keys/drill_owner' grant home --key '$WORK/keys/drill_runner1.pub' --hostname drill-compromised --capabilities agent-venue"
-run "$BATON owner -i '$WORK/keys/drill_owner' grant home --key '$WORK/keys/drill_second.pub' --hostname drill-second --capabilities agent-venue"
-run "$BATON owner -i '$WORK/keys/drill_owner' grant home --key '$WORK/keys/drill_runner2.pub' --hostname drill-fleet --capabilities agent-venue"
+run "$BATON owner -i '$WORK/keys/drill_owner' grant home --key '$WORK/keys/drill_runner1.pub' --hostname drill-compromised --capabilities '$DRILL_CAPABILITIES'"
+run "$BATON owner -i '$WORK/keys/drill_owner' grant home --key '$WORK/keys/drill_second.pub' --hostname drill-second --capabilities '$DRILL_CAPABILITIES'"
+run "$BATON owner -i '$WORK/keys/drill_owner' grant home --key '$WORK/keys/drill_runner2.pub' --hostname drill-fleet --capabilities '$DRILL_CAPABILITIES'"
 run "$BATON repo sync --root '$WORK/home' --sync-key '$WORK/keys/drill_sync'"
-run "$BATON board -i '$WORK/keys/drill_owner' home"
+BOARD="$(run "$BATON board -i '$WORK/keys/drill_owner' home")" || die "could not read the scratch board"
+DRILL_COURSE_VERSION="$(node -e 'console.log(JSON.parse(process.argv[1]).repository.courses.find(c => c.id === "create-pr").version)' "$BOARD")" || die "could not read the course version"
+export DRILL_CAPABILITIES DRILL_COURSE_VERSION
 
 # The drill's stand-in runners: heartbeats, claims and ends signed with each machine key, the
 # way baton run signs them (cli/sign.mjs's SSHSIG, the one verifier shape). Worker 1 is the
@@ -163,8 +166,8 @@ async function call(method, path, body) {
 }
 const hb = (hostname, tags) => ({
   hostname, session_name: 'drill', harness: 'opencode', kind: 'vm',
-  capabilities: ['agent-venue'], lease_timeout_s: 900,
-  courses: [{ repository: 'home', course: 'create-pr', version: 1 }],
+  capabilities: process.env.DRILL_CAPABILITIES.split(','), lease_timeout_s: 900,
+  courses: [{ repository: 'home', course: 'create-pr', version: Number(process.env.DRILL_COURSE_VERSION) }],
   ...(tags ? { tags: tags.split(',') } : {}),
   secret_hash: createHash('sha256').update(secret || 'none').digest('hex'),
 });
@@ -313,7 +316,7 @@ if [ "$GITHUB_HALF" = 1 ] && [ "$LOCAL_ONLY" = 0 ]; then
   run "gh secret set DRILL_CANARY -R '$REPO' -b '$(date +%s)-drill-new-value'"
   cd "$WORK"
 fi
-run "$BATON owner -i '$WORK/keys/drill_owner' grant home --key '$WORK/keys/drill_runner3.pub' --hostname drill-clean --capabilities agent-venue"
+run "$BATON owner -i '$WORK/keys/drill_owner' grant home --key '$WORK/keys/drill_runner3.pub' --hostname drill-clean --capabilities '$DRILL_CAPABILITIES'"
 GRANTS="$(run "$BATON owner -i '$WORK/keys/drill_owner' grants home")" || die "could not read grants"
 echo "$GRANTS"
 BAR_ID="$(node -e 'const b=JSON.parse(process.argv[1]).bars[0]; if (b) console.log(b.id)' "$GRANTS")"
