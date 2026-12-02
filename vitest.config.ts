@@ -50,18 +50,27 @@ function wranglerVars(): Record<string, string> {
   return Object.fromEntries([...block.matchAll(/^([A-Z_]+) = (?:"([^"]*)"|'([^']*)')$/gm)].map((m) => [m[1], m[2] ?? m[3]]));
 }
 
+/** The tests' own repositories: the seed production ran until 2026-12-02 (`docs`, then
+ *  `baton`), without `owner_keys`. The tests are written against these two, not against whatever
+ *  arenas the deployed instance serves; `test/unit/seed-owners.test.ts` checks `wrangler.toml`'s
+ *  own seed. */
+const TEST_SEED = [
+  { id: 'docs', github: 'immediately-run/docs', default_branch: 'main',
+    sync_workflow: '.github/workflows/baton-sync.yml', mirror_workflow: '.github/workflows/baton-mirror.yml',
+    transcript_repos: ['immediately-run/claude-sessions', 'immediately-run-worker/session-transcripts'] },
+  { id: 'baton', github: 'immediately-run/baton', default_branch: 'main', sync_workflow: '.github/workflows/baton-sync.yml', cut_over: true },
+];
+
 /** §13a: tests run on an instance whose repositories have no owners — a test's own owner key is
  *  the one it registers (B-91's seed makes an installed deployment's repository owned from its
- *  first start; B-91's own test runs `wrangler.toml`'s entry). Two groups of vars go: the seed's
- *  `owner_keys`, and the Access audience and owner a test signs as (`owner@example.com`;
+ *  first start; B-91's own test runs `wrangler.toml`'s entry). Two groups of vars are the tests' own: the seed (with no
+ *  `owner_keys`, `TEST_SEED`), and the Access audience and owner a test signs as (`owner@example.com`;
  *  R-BTN-16) — `wrangler.toml` carries no Access setting (R3-1208's restatement sets none), so
  *  these and the team beside them come from `bindings` too. Every other var `wrangler.toml`
  *  sets is the instance's own. */
 function testVars(vars: Record<string, string>): Record<string, string> {
   const out = { ...vars };
-  if (out.BATON_REPOSITORIES) {
-    out.BATON_REPOSITORIES = JSON.stringify((JSON.parse(out.BATON_REPOSITORIES) as Record<string, unknown>[]).map(({ owner_keys: _o, ...entry }) => entry));
-  }
+  out.BATON_REPOSITORIES = JSON.stringify(TEST_SEED);
   out.ACCESS_AUD = 'baton-test-aud';
   out.OWNER_EMAILS = 'owner@example.com';
   return out;
