@@ -2845,3 +2845,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** reported by the vltava2 session: B-404's fix leg ended blocked at pr-open at 19:48 CET, under a minute in: "git push refused: ! [remote rejected] 86066be0 -> claude/B-404-create-pr-fact-legs (fatal error in commit_refs_rules)", most likely the preparation commit, during GitHub's Actions/webhooks incident. Before it, run-tests on vltava2 took about 44 min under the 3600 s bound and returned a real verdict (red; main's check:spec was red until #589 at 19:3x)
 - **Resolution:** retried with the owner key and the released CLI. If the refusal repeats, check for a ruleset on claude/* refusing the preparation commit
 - **Autonomous handling:** a forge error in the ruleset evaluation (commit_refs_rules) should end transient, not blocked
+
+## 2026-12-02 19:55 — The owner's rulings: B-403, hq and fieldhouse syncs
+
+- **Host:** bering
+- **Tickets:** B-403 (#592); hq#7–#9, fieldhouse#90, #92, #93
+- **Why it was needed:** B-403's implement stopped for the owner (no record of which claim pushed a head). hq and fieldhouse syncs failed: the default token read only their own repository, then old CLI pins, then the course pin
+- **Resolution:** B-403: the owner ruled to go ahead unverified until legs push through the forge gate (FLDH-60/61); #592 writes it into step 3; retried, sync dispatched. Syncs: BATON_GITHUB_READ_TOKEN (the owner's PAT, repository secrets) in both workflows; sync CLI pinned to d8f10fc0 (hq#8, fieldhouse#92); course re-inited at that pin (hq#9; fieldhouse#93 for the owner). hq synced at 19:53 CET, cut-over the owner's. repo init reverts a workflow's token line, so the PRs kept the workflows as they were; a failed sync leaves its number outstanding for 10 minutes (sync-busy)
+- **Autonomous handling:** repo init should keep a workflow's GITHUB_TOKEN override
