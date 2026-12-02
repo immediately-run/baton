@@ -1,0 +1,61 @@
+---
+id: B-465
+status: available
+topics: [baton]
+owns: {}
+prs: []
+title: "B-465 — Whether a PR may merge is decided in code from Baton's record, never by the merge agent"
+depends_on: []
+updated: 2026-12-02
+tags: [roadmap-item]
+project: baton
+order: 2
+description: "When the owner answers a review-rounds decision with merge, the merge agent still judges for itself whether a blocking finding is open, and declines. The merge stub decides in code, from Baton's record (the reviews' verdicts and the owner's recorded answers), whether the tested head may merge, and merges it itself; the agent only closes the ticket."
+repos: [baton]
+---
+
+**Brief:** the owner, 2026-12-02 (in a Claude Code session on bering), on B-438's refused merge: "let's investigate this class of failures and devise an effective way to prevent them going forward". The first form of this ticket handed the agent the owner's answer as data; the owner had "a bad gut feeling about it", and on the proposal to make the decision a deterministic check in the stub instead, held the ticket for this rewrite (`ticket hold`, 2026-12-02). #586 built the first form and is closed unmerged.
+
+**Spec:** [BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) (the standard courses: the review gate, `adjudicate` and `merge`).
+
+**Depends on:** none. **Related:** B-110, the review-rounds gate; B-438 and B-454, the first two tickets it stopped; B-461 (the stub's own pushes).
+
+### What is wrong today
+
+When the review rounds are spent, `adjudicate` waits on the owner. Their answer goes through Baton (`baton owner resolve … review-rounds-<n> merge`), never a line in git or on the forge, which any pusher can write (B-110). The `adjudicate` stub checks it in code (`src/defaults/stub-runtime.ts`: "the owner has not answered merge") and the course queues `merge`.
+
+Then the decision is made again, by a model. `merge.md` tells the agent not to merge while "a blocking finding is open on the PR", and the agent reads that from the forge, where the finding is still marked blocking. On 2026-12-02 B-438's merge leg passed its preflight on the exact tested head and declined: "The historical CI timing finding is still marked blocking. A worker comment reports that the owner waived it, but I could not verify the decision in Baton." The agent was right not to trust a comment. Handing it the record instead (this ticket's first form) still leaves a model to read a ruling and decide whether to honour it, and any text it reads on the forge can argue against it.
+
+### What to build
+
+1. **The stub decides, in code.** Before the merge agent starts, the merge stub computes from Baton's record, not the forge's text, whether the PR's tested head may merge:
+   - the preflight (as today) is green on that exact head against the current default branch; and
+   - the latest review of that head approved it, **or** the latest `review-rounds-<n>` answer is `merge` and no review after round `n` raised a blocking finding.
+
+   Anything else ends the leg `error.blocked`, naming which condition failed. The verdicts come from Baton's record of the review legs' outputs (the claim's `previous_attempts` or its successor), never from a comment, a ticket line or a PR body.
+2. **The stub merges.** On a yes, the stub merges the tested head itself, the way the repository merges, with the forge's expected-head check, and verifies delivery (the merge commit is an ancestor of the default branch). A moved head or base ends the leg `error.transient`, as a moved base does today.
+3. **The agent only closes.** The agent starts after the merge, to close the ticket and file the should-fix follow-up, as `merge.md` already says. `merge.md` loses "No blocking finding is open on the PR" and the merging steps; it says the stub has merged, and that the agent never reverts or reopens that.
+4. **Several repositories.** A ticket whose PRs span repositories (its `repos:`) is decided per PR the same way. If that is more than this ticket can carry, the stub merges the home PR and the rest is filed, named here.
+5. **Every leg that re-decides a recorded answer.** List any other leg whose agent judges a question Baton has already recorded an answer to, and fix it here or file it.
+
+### Trust
+
+The decision reads only Baton's record, served with the claim: the reviews' recorded verdicts and the owner's answers through `baton owner resolve`. Forge text never enters it, so no pusher or commenter can merge or stop a PR by writing a line. The stub merges with the leg's own forge access, only the head it tested, and never force-pushes.
+
+### Invariants
+
+- A model never decides whether a PR may merge.
+- A `merge` answer covers only the reviews up to its round, never a later blocking finding.
+- Nothing merges that the preflight did not test green on the exact head and base.
+
+### Exit criteria
+
+- [ ] A test: a ticket at `adjudicated` by an owner's `merge` answer, with a blocking finding still marked on the forge, is merged by the stub, and the agent is started only to close.
+- [ ] A test: a blocking finding from a review after the answered round, or no recorded answer, ends the leg `error.blocked` and merges nothing.
+- [ ] A test: a head or base that moves after the preflight merges nothing and ends `error.transient`.
+- [ ] `merge.md` changed in both `create-pr` copies; the bundles rebuilt; Baton's create-pr legs equal the standard ones.
+- [ ] The scenario is named in §15 and `npm test` is green.
+
+## Status
+
+_filed 2026-12-02; rewritten the same day at the owner's hold (the first form, #586, closed unmerged). The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._

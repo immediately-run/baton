@@ -2653,3 +2653,211 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** the owner asked for a second runner on vltava2 to cut the wait for a slot. vltava2 had the 2026-11-09 factory, a runner unit failed since 2026-11-23, a 2-vCPU template and no gateway
 - **Resolution:** the vltava2 session (vltava2-1202): CLI 8cfa45d9, executor 141b907 (digest checked), template rebuilt at 4 vCPU / 4096 MB, pool kept at 4352 pages (two 4 GiB legs; 156 spare), gateway up with r1's key, start script at --concurrency 2 with create-pr,llm-call,key:zai; acceptance check passed from fieldhouse dea95da. Waiting on the owner: the grant (--max-claims 2, key:zai), a rerun of the check through the gateway, and the word to start. vltava2's session checks its runner at :07 and :37 and sends interventions here; it merges nothing, and retry or park through the owner key go through baton-39
 - **Autonomous handling:** none: host setup the owner asked for
+
+## 2026-12-02 12:55 — Sync dispatched by hand at the owner's word
+
+- **Host:** bering
+- **Tickets:** B-449, B-456, B-442 (awaiting-sync since the 11:31 drain), B-454 and B-438 (the owner's merge answers)
+- **Why it was needed:** the last sync was at 10:56. Five tickets waited for one, and bering's fourth slot was idle. #576 would have brought one, but its test failed on the supervisor's records-helper mistake
+- **Resolution:** the owner asked; gh workflow run baton-sync.yml --ref main (run 46875848908, success). After it, B-449, B-456 and B-442 are ready, and B-454 and B-438 are adjudicated with merge next. B-460 and B-461 are held non-retryable:blocked at reviewed: their merge legs reserved the .baton PRs #569 and #571 for a human
+- **Autonomous handling:** baton-sync.yml has workflow_dispatch and a 15-minute schedule, yet only one scheduled run fired today (01:11). A supervisor could dispatch it after a drain or a claim end, if the owner allows that as standing practice
+
+## 2026-12-02 12:56 — vltava2's runner started
+
+- **Host:** vltava2
+- **Tickets:** B-120 (first claim), B-313 (stale claim 558 ended)
+- **Why it was needed:** the owner's second runner, after the acceptance check passed through the gateway (executor-sandbox.mjs, 29 lines) and the grant was issued (create-pr,llm-call, --max-claims 2)
+- **Resolution:** 12:55 CET on the owner's word: session run-20261202-115524-r1, tmux session runner, CLI 8cfa45d9, executor 141b907 (3f94da87…), gateway gpt-6.2-sol, --concurrency 2, no leg pages. At start it ended stale claim 558 on B-313, left by vltava2's old session run-df520845 (lease lost): the server refused its end (the runner had been reaped) and the claim file was released. It claimed B-120 at filed for implement. key:zai is not declared: the zai key expired on 2026-12-02, and no course requires it
+- **Autonomous handling:** none: a start the owner asked for
+
+## 2026-12-02 13:21 — bering's grant raised to max_claims 4
+
+- **Host:** bering
+- **Tickets:** B-456, B-442 (claimed at once after)
+- **Why it was needed:** after the 11:59 restart at --concurrency 4, bering held at most 2 claims (B-462, B-406) from 12:56 to 13:19, while B-456, B-442, B-438 and B-454 sat ready. Baton bounds a runner by the lower of its concurrency and its grant's max_claims (R-BTN-4), and bering's grant said 2. The runner logs nothing when that bound refuses a claim
+- **Resolution:** the supervisor read the grant with owner grants baton and printed the command. The owner ran it with the pinned CLI (the released 0.1.4 has no --max-claims): owner grant baton --key ~/.ssh/baton_worker.pub --hostname bering --max-claims 4, capabilities unchanged. Within two minutes bering claimed B-456 and B-442 (run-tests) and held 4
+- **Autonomous handling:** Baton: a runner whose --concurrency exceeds its grant's max_claims could say so at start and whenever a claim is refused for max-claims, instead of idling silently
+
+## 2026-12-02 13:43 — B-449 merge gate timed out on vltava2 (CPU contention)
+
+- **Host:** vltava2
+- **Tickets:** B-449 (#570); B-438 at risk
+- **Why it was needed:** B-449's merge leg on vltava2 (13:02–13:33) ended released:cannot-finish:spec: "npm run test outlived the gate's bound of 1800 s … the tests never ran: no verdict, no marker". vltava2 has 4 host CPUs; a 4-vCPU leg runs baton's npm test in about 1006 s alone, and B-120's implement leg ran beside it (load 6–9). Nothing in the output points at #570 (archive on vltava2: leg-archive/baton/baton_B-449/merge/r_01M8VA53HSQMZEW05B4W3FMGG8)
+- **Resolution:** reported by the vltava2 session; baton-39 confirmed the end in Baton's history and ran owner resolve baton B-449 baton:retries retry (released CLI 0.1.4), then dispatched a sync (success): B-449 is ready at reviewed with merge next. vltava2 then claimed B-438's merge beside B-120, under the same conditions. The owner decides vltava2's concurrency (1, or test and merge legs kept on bering)
+- **Autonomous handling:** a gate bound outlived for want of CPU is the host's, not the PR's: Baton could release it as transient and retry, rather than open a baton:retries decision
+
+## 2026-12-02 14:14 — B-438 and B-120 failed on vltava2 from the same CPU contention
+
+- **Host:** vltava2
+- **Tickets:** B-438 (#551), B-120; B-449 and B-454 at risk
+- **Why it was needed:** B-438's merge leg ended released:cannot-finish:spec at adjudicated ("npm run test outlived the gate's bound of 1800 s … the tests never ran"), as B-449's did. B-120's implement leg ended cannot-finish:contract-output: its agent wrote "The full npm test run timed out in a clean checkout, so the PR gate is still unmet … no PR was opened", and its uncommitted work went with the sandbox. All three failures are two 4-vCPU legs on vltava2's 4 CPUs. vltava2 then held two merge legs at once (B-449's retry and B-454)
+- **Resolution:** reported by the vltava2 session. Retries of B-438 and B-120 held until vltava2 runs one leg at a time; the supervisor asked the owner to lower vltava2's grant to max_claims 1, which needs no restart
+- **Autonomous handling:** Baton: a host's CPUs could bound its concurrency at start, as its pool already bounds placement
+
+## 2026-12-02 14:28 — vltava2 to --concurrency 1; B-438 and B-120 retried
+
+- **Host:** vltava2
+- **Tickets:** B-449, B-438, B-120 (timed out); B-454; B-438 and B-120 retried
+- **Why it was needed:** three npm test timeouts (B-449, B-438, B-120) from two 4-vCPU legs on vltava2's 4 CPUs
+- **Resolution:** the owner chose to drain vltava2 and restart at --concurrency 1: one SIGTERM at 14:16 CET, B-449 and B-454 finishing their merge legs, then a restart at 1 (host.env CONCURRENCY=1, start script regenerated). The grant stays at max_claims 2; the runner's flag is the lower bound. baton-39 then retried B-438 and B-120 with the owner key (owner resolve … baton:retries retry) and dispatched a sync
+- **Autonomous handling:** none: a capacity choice the owner made
+
+## 2026-12-02 14:29 — B-449's retry timed out again during vltava2's drain
+
+- **Host:** vltava2
+- **Tickets:** B-449 (#570)
+- **Why it was needed:** the retry's merge leg ran beside B-454's merge leg on vltava2's 4 CPUs and ended released:cannot-finish:spec at reviewed ("npm run test outlived the gate's bound of 1800 s … the tests never ran")
+- **Resolution:** reported by the vltava2 session; retried again with the owner key, and a sync dispatched. vltava2 claims nothing until it restarts at --concurrency 1, so bering or vltava2 at 1 takes it
+- **Autonomous handling:** none
+
+## 2026-12-02 14:38 — B-454's merge timed out on vltava2, the drain's last leg
+
+- **Host:** vltava2
+- **Tickets:** B-454 (#557)
+- **Why it was needed:** released:cannot-finish:spec at adjudicated: "npm run test outlived the gate's bound of 1800 s … the tests never ran", the fourth such timeout on vltava2 today (two legs on 4 CPUs until the drain)
+- **Resolution:** reported by the vltava2 session; retried with the owner key and a sync dispatched. vltava2 then exited to restart at --concurrency 1
+- **Autonomous handling:** none
+
+## 2026-12-02 14:40 — A dispatched sync failed once: Unexpected end of JSON input
+
+- **Host:** bering
+- **Tickets:** B-454 (awaiting-sync after its retry)
+- **Why it was needed:** baton-sync run 46893447362 (14:37) failed after 26 s with "baton: Unexpected end of JSON input" (exit 2), so B-454 stayed awaiting-sync after its retry
+- **Resolution:** dispatched again (run 46893720606, success: confirm-only at 0592a0d5); B-454 is ready with merge next
+- **Autonomous handling:** the sync CLI could retry a truncated response once before failing the run
+
+## 2026-12-02 15:09 — B-449's merge timed out on vltava2 running alone
+
+- **Host:** vltava2
+- **Tickets:** B-449 (#570); B-454 at risk
+- **Why it was needed:** at --concurrency 1, B-449's merge leg still outlived the 1800 s npm test bound (released:cannot-finish:spec at reviewed, about 15:08 CET). Load averaged about 5 with one leg: ClickHouse and the orchestrator take a steady share and steal reaches 8% on this GCE VM. vltava2 then claimed B-454's merge
+- **Resolution:** reported by the vltava2 session; B-449 retried with the owner key and a sync dispatched, so that bering, which passes the suite, can take it. The owner decides whether vltava2 drains or takes only legs that skip the full suite
+- **Autonomous handling:** none: whether a host can serve a repository is the owner's call
+
+## 2026-12-02 15:35 — #571 brought level with main after the owner merged #569
+
+- **Host:** bering
+- **Tickets:** B-461 (#571), B-460 (#569), #576
+- **Why it was needed:** the owner merged #576 and #569 (B-460) at 15:24. #569 and #571 both rebuild the generated .baton leg bundles, so #571 conflicted in 46 bundles and in spec/BATON_SPEC/15-verification.md (S-BTN-232 and the new S-BTN-372)
+- **Resolution:** merged origin/main into claude/B-461-transient-forge-push while B-461 was held and unclaimed: B-460's S-BTN-232 text kept with B-461's S-BTN-372 after it, the standard course trees rebuilt from the merged source (standardSourceFiles), Baton's create-pr legs copied from the standard ones (cmp equal), spec index regenerated. repo init --check: 8 trees match; typecheck clean; defaults-cli, push-failure, pr-markers and bounded-git tests pass (153). Pushed ce218b53, dispatched a sync and retried B-461, which is ready at fixed with run-tests next, so it is gated and reviewed again before the merge by hand
+- **Autonomous handling:** Baton: two open PRs that each rebuild the generated bundles always conflict; a merge leg could rebuild them itself instead of leaving them to a person
+
+## 2026-12-02 15:40 — vltava2 stopped: host too small for baton's npm test
+
+- **Host:** vltava2
+- **Tickets:** B-449, B-454
+- **Why it was needed:** 1800 s merge-gate timeouts on vltava2 even at --concurrency 1 (B-449 at about 15:08 CET); B-454's merge then timed out too (released:cannot-finish:spec at adjudicated, about 15:39 CET)
+- **Resolution:** on the owner's word, the vltava2 session drained the runner at 15:10 CET; it exited with code 0 after B-454's leg and stays stopped. baton-39 retried B-454 for bering with the owner key and dispatched a sync. The owner later noted that vltava2 is still worth a 25% gain and a place to try Fieldhouse changes; its future role is open
+- **Autonomous handling:** none: a capacity decision
+
+## 2026-12-02 15:56 — #580 merged (B-464, B-465 filed); B-462's review question left to the owner
+
+- **Host:** bering
+- **Tickets:** B-464, B-465 (#580); B-462 (#564)
+- **Why it was needed:** the owner asked for host test-gate bounds and for B-438's class of refused merges to be prevented; the tickets PR's test passed on the merge with 3299c8ae (current main), and guard.sh read no merge leg anywhere. Separately, B-462's review (round 6 of 8, 15:43) asked the owner whether to plan prerequisite work (candidate-bound CI evidence and safe landing) or pause B-462, and the claim ended released:cannot-finish:contract-output though its review-question output fits std:review-question@1; B-462 is held behind baton:retries
+- **Resolution:** merged #580 with --match-head-commit (6e91b902). B-462 not retried: a retry reruns the review, which asks the same question; the question and the contract-output end are put to the owner
+- **Autonomous handling:** a review that asks the owner a question should post it as a decision, not end contract-output; the cause is not in the runner log
+
+## 2026-12-02 16:07 — B-464 expedited: first in order (#581)
+
+- **Host:** bering
+- **Tickets:** B-464, B-465
+- **Why it was needed:** the owner agreed to keep vltava2 stopped until B-464 (host test-gate bound) lands, and asked to expedite B-464
+- **Resolution:** #581 set B-464 to order 1 and B-465 to order 2; its test passed on the merge with 6e91b902 (current main) and guard.sh read no merge leg; merged with --match-head-commit and a sync dispatched. The owner questioned B-465's design (an agent re-judging what Baton's code already decided); a rewrite was proposed to them
+- **Autonomous handling:** none
+
+## 2026-12-02 16:25 — B-120's implement lost its work a second time
+
+- **Host:** bering
+- **Tickets:** B-120
+- **Why it was needed:** its implement leg on bering (after the retry from vltava2) committed the work locally (3fbda983; 147 focused tests, typecheck, lint and spec checks pass) but did not push: its full npm test run timed out, and it found 14 failures in test/unit/blocks.test.ts against none on main. It ended contract-output (no PR), and the sandbox and the commit went with it, as on vltava2
+- **Resolution:** not retried: a retry starts the large change from nothing and may end the same way. Put to the owner: B-120 is rank 78; split it further, or let implement push a draft PR when its own gate fails
+- **Autonomous handling:** the implement leg could push its commit to the ticket branch and open a draft PR naming the failing tests, so a failed gate keeps the work for fix
+
+## 2026-12-02 16:44 — B-464 held for a by-hand implementation on vltava2
+
+- **Host:** vltava2
+- **Tickets:** B-464
+- **Why it was needed:** the owner asked the vltava2 session to implement B-464 by hand, so that vltava2 can return at --concurrency 1; B-464 was first in order and bering would have claimed it at its next free slot
+- **Resolution:** the owner ran ticket hold baton:B-464 with the pinned CLI (the released 0.1.4 has no hold); Baton shows it held, reason owner, at 16:23. The vltava2 session claims it on claude/B-464-host-test-bound and opens a PR for baton-39's review
+- **Autonomous handling:** none
+
+## 2026-12-02 16:55 — Records and tickets: #579 merged by the owner; B-120 split, B-468 filed (#582)
+
+- **Host:** bering
+- **Tickets:** B-120, B-466, B-467, B-468; B-461 (#571); B-438, B-454
+- **Why it was needed:** the owner asked for B-120 to be split again and for implement legs to keep their work. B-461's merge leg (16:14) left #571 for a human, as its .baton changes require. The owner merged #579 at 16:54 while B-438's and B-454's merge legs ran
+- **Resolution:** #582 opens B-466 (regression detection retired), B-467 (confirmation by evidence) and B-468 (a draft PR, and the stub pushing what the agent left), and slims B-120 to depend on both. Its first check failed: B-466 and B-467 had no Trust section; fixed at 451b235f. The records continue on docs/interventions-1202h
+- **Autonomous handling:** a merge by hand during a merge leg moves main under it; the leg then refuses and is retried, costing one leg each
+
+## 2026-12-02 17:55 — GitHub Actions outage: no PR checks since 17:18
+
+- **Host:** bering
+- **Tickets:** #583 (B-464), #584, #577 (B-442); B-456
+- **Why it was needed:** no pull_request run has started on baton since 17:18 CET; githubstatus.com reports Actions in major outage and webhooks degraded. #583, #584 and #577's new head have no check, so nothing can merge by hand on a green check. The owner merged #585 at 17:45 during B-456's merge leg, which then refused (main moved) and is retried as transient
+- **Resolution:** none possible: merges wait for checks; the merge legs' own preflight still tests locally
+- **Autonomous handling:** Baton could raise a condition when the forge's checks stop starting for every PR at once, as the sync's lapses are
+
+## 2026-12-02 18:32 — vltava2 restarted with a 3600 s test gate (B-464)
+
+- **Host:** vltava2
+- **Tickets:** B-464 (#583); Fieldhouse #89, #91
+- **Why it was needed:** 1800 s test-gate timeouts on vltava2 even at --concurrency 1 (B-449, B-454)
+- **Resolution:** reported by the vltava2 session: B-464 (#583) and Fieldhouse #89 (BATON_RUN_TESTS_TIMEOUT_S in ENV_ALLOW) merged; on the owner's word vltava2 re-pinned to CLI 6ffa5c94, Fieldhouse ee7f5c9 and executor sha256:7fde2a58…, and restarted at 18:28 CET (session run-20261202-172854-r1, --concurrency 1, BATON_RUN_TESTS_TIMEOUT_S=3600; the runner prints the 3600 s bound, and the acceptance check that it reaches the sandbox passed). Fieldhouse #91 (the installer's host.env) is open for the owner. bering stays on 141b907, which does not pass the variable into the sandbox
+- **Autonomous handling:** none: a capacity decision
+
+## 2026-12-02 18:32 — B-403's implement ended asking for an owner decision
+
+- **Host:** vltava2
+- **Tickets:** B-403
+- **Why it was needed:** the implement agent exited without a PR (contract-output at filed): "B-401's merged finding (#554) confirms that the forge can verify a PR landed, but Baton cannot verify that a claim pushed its head … Proposed ticket prerequisite: needs: [person:Decide and specify a durable claim-bound push receipt for B-403]"
+- **Resolution:** reported by the vltava2 session; B-403 left held and put to the owner, the same open decision B-401 closed on (its verification criterion)
+- **Autonomous handling:** the agent could not ask the owner: an implement leg that finds an owner decision missing should raise it (B-325's ask) rather than end contract-output
+
+## 2026-12-02 18:55 — B-454's merge preflight red; B-465 built in its first form
+
+- **Host:** bering
+- **Tickets:** B-454 (#557), B-465 (#586)
+- **Why it was needed:** B-454's merge leg (18:13–18:40) tested #557 merged with current main and npm test exited 1; the runner log keeps only the tail (B-440 tenant-boundary stderr, act() warnings), not the failing test's name, and the merge preflight's output is not in the leg archive. B-454 is held non-retryable:blocked. Separately, bering claimed B-465 at 18:20 and opened #586, the first form of the ticket, while the owner had not answered the proposal to rewrite it as a code check
+- **Resolution:** B-454 left held until a run on current main says whether main or #557 is red (GitHub Actions is in a major outage, so no PR check runs). B-465's rewrite is put to the owner again
+- **Autonomous handling:** the merge preflight's full test output should be kept with the leg's archive, so a red preflight names its failing tests
+
+## 2026-12-02 19:26 — main red on check:spec since #585; fixed by #589
+
+- **Host:** bering
+- **Tickets:** B-406, B-449, B-454, every create-pr gate
+- **Why it was needed:** npm run check:spec failed on main since #585 (829fc4b0, 17:45): "vitest.config.ts:58: reference to the consumer repository" — the test seed moved into vitest.config.ts names immediately-run/docs, which check-standalone bans outside its listed exemptions. B-406's fix leg found it ("reproduces on main") and ended blocked; B-454's merge preflight was red on it
+- **Resolution:** #589 exempts that one seed line, as wrangler.toml's is; check:spec OK and the check's self-test 7/7 locally; merged by the supervisor with no merge leg running (GitHub Actions in an outage, no CI). B-406 and B-454 to be retried
+- **Autonomous handling:** none: a change to main's own checks; a merge of #585's kind should run check:spec first
+
+## 2026-12-02 19:41 — B-465 held and rewritten as a code check
+
+- **Host:** bering
+- **Tickets:** B-465 (#586, #590)
+- **Why it was needed:** B-465's first form handed the merge agent the owner's recorded answer and left the merge decision to a model; bering built it as #586 before the owner had answered the proposal to rewrite it
+- **Resolution:** the owner held B-465 (pinned CLI with --dev: 0.1.4 has no ticket hold, and the 0.1.5 it recommends is not on npm). #590 rewrites it: the merge stub decides from Baton's record (review verdicts, review-rounds answers) whether the tested head may merge, merges it, and starts the agent only to close. #586 to be closed unmerged once its running fix leg ends; then the owner unholds
+- **Autonomous handling:** none: a design decision. The CLI's recommended release (0.1.5) is unpublished: owners are pointed at a version npm does not have
+
+## 2026-12-02 19:47 — B-404's fix push refused by GitHub (commit_refs_rules); vltava2's first full suite
+
+- **Host:** vltava2
+- **Tickets:** B-404 (#587)
+- **Why it was needed:** reported by the vltava2 session: B-404's fix leg ended blocked at pr-open at 19:48 CET, under a minute in: "git push refused: ! [remote rejected] 86066be0 -> claude/B-404-create-pr-fact-legs (fatal error in commit_refs_rules)", most likely the preparation commit, during GitHub's Actions/webhooks incident. Before it, run-tests on vltava2 took about 44 min under the 3600 s bound and returned a real verdict (red; main's check:spec was red until #589 at 19:3x)
+- **Resolution:** retried with the owner key and the released CLI. If the refusal repeats, check for a ruleset on claude/* refusing the preparation commit
+- **Autonomous handling:** a forge error in the ruleset evaluation (commit_refs_rules) should end transient, not blocked
+
+## 2026-12-02 19:55 — The owner's rulings: B-403, hq and fieldhouse syncs
+
+- **Host:** bering
+- **Tickets:** B-403 (#592); hq#7–#9, fieldhouse#90, #92, #93
+- **Why it was needed:** B-403's implement stopped for the owner (no record of which claim pushed a head). hq and fieldhouse syncs failed: the default token read only their own repository, then old CLI pins, then the course pin
+- **Resolution:** B-403: the owner ruled to go ahead unverified until legs push through the forge gate (FLDH-60/61); #592 writes it into step 3; retried, sync dispatched. Syncs: BATON_GITHUB_READ_TOKEN (the owner's PAT, repository secrets) in both workflows; sync CLI pinned to d8f10fc0 (hq#8, fieldhouse#92); course re-inited at that pin (hq#9; fieldhouse#93 for the owner). hq synced at 19:53 CET, cut-over the owner's. repo init reverts a workflow's token line, so the PRs kept the workflows as they were; a failed sync leaves its number outstanding for 10 minutes (sync-busy)
+- **Autonomous handling:** repo init should keep a workflow's GITHUB_TOKEN override
+
+## 2026-12-02 19:56 — B-375's fix push refused by commit_refs_rules
+
+- **Host:** bering
+- **Tickets:** B-375 (#588)
+- **Why it was needed:** the fix leg's push of bde27f5c to claude/B-375-agent-liveness was refused ("fatal error in commit_refs_rules") and the ticket held blocked at pr-open, as B-404's on vltava2 an hour earlier. baton has no rulesets (GET /repos/…/rulesets is empty): GitHub's own rule evaluation failed during its Webhooks/Actions incident
+- **Resolution:** retried with the owner key and the released CLI
+- **Autonomous handling:** a forge-side failure (commit_refs_rules, 5xx) should end transient, not blocked: a ticket for the owner to file if it recurs
