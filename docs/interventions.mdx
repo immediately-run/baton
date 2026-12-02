@@ -2789,3 +2789,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** the owner asked for B-120 to be split again and for implement legs to keep their work. B-461's merge leg (16:14) left #571 for a human, as its .baton changes require. The owner merged #579 at 16:54 while B-438's and B-454's merge legs ran
 - **Resolution:** #582 opens B-466 (regression detection retired), B-467 (confirmation by evidence) and B-468 (a draft PR, and the stub pushing what the agent left), and slims B-120 to depend on both. Its first check failed: B-466 and B-467 had no Trust section; fixed at 451b235f. The records continue on docs/interventions-1202h
 - **Autonomous handling:** a merge by hand during a merge leg moves main under it; the leg then refuses and is retried, costing one leg each
+
+## 2026-12-02 17:55 — GitHub Actions outage: no PR checks since 17:18
+
+- **Host:** bering
+- **Tickets:** #583 (B-464), #584, #577 (B-442); B-456
+- **Why it was needed:** no pull_request run has started on baton since 17:18 CET; githubstatus.com reports Actions in major outage and webhooks degraded. #583, #584 and #577's new head have no check, so nothing can merge by hand on a green check. The owner merged #585 at 17:45 during B-456's merge leg, which then refused (main moved) and is retried as transient
+- **Resolution:** none possible: merges wait for checks; the merge legs' own preflight still tests locally
+- **Autonomous handling:** Baton could raise a condition when the forge's checks stop starting for every PR at once, as the sync's lapses are
