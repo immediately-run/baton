@@ -2940,6 +2940,7 @@ export class Claims {
       if (!option) throw new BatonError('invalid-params', `${a.decision} offers ${d.options.length ? d.options.map((o) => o.id).join(', ') : 'no options'}, not ${a.answer}`);
       this.c.blocks.answerPosted(ticket, a.decision, a.answer, owner, this.c.now(), option.label);
       if (option.grants) this.grantRuns(ticket, actor, option.grants.leg, option.grants.runs);
+      if (option.hold) this.hold(ticket, option.hold, actor);
       this.c.noProgress?.settle(ticket);
       this.event('admin', actor, { act: 'resolve', decision: a.decision, answer: a.answer, ...(option.grants ? { grants: option.grants } : {}) }, ticket);
       return { ok: true };

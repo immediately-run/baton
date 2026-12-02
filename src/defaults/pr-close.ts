@@ -93,11 +93,18 @@ const MARKER_LEGS = new Set(['converse', 'address']);
  *  forge is the record the sync reads. A ticket write does: the sync reads the ticket's own
  *  git history from the default branch, and a write left in an un-pushed checkout is one no
  *  reading sees (B-96's review round 1) — so it is committed on that branch itself (round 2). */
-export async function prClose(ctx: CloseCtx, result: { reached?: string; next?: string | null; verdict?: unknown; adjudication?: unknown; pr?: unknown; delivered?: unknown; fixHead?: unknown; outputs?: unknown }, run: Exec = exec): Promise<string> {
+export async function prClose(ctx: CloseCtx, result: { reached?: string; next?: string | null; verdict?: unknown; adjudication?: unknown; pr?: unknown; delivered?: unknown; fixHead?: unknown; openBlockers?: number; outputs?: unknown }, run: Exec = exec): Promise<string> {
+  // The stub fetched the remote PR head; no closing comment or commit should replace it.
+  if (ctx.leg === 'fix' && result.reached === 'fixed' && result.fixHead !== undefined) {
+    if (typeof result.fixHead !== 'string' || !/^[0-9a-f]{40}$/.test(result.fixHead)) throw new LegError('error.contract-output', 'the fix leg returned no valid remote PR head');
+    return result.fixHead;
+  }
   const marker = outputLine(ctx, result?.outputs);
   const comment = commentLine(ctx.leg, result);
   if (comment != null || (marker && !MARKER_LEGS.has(ctx.leg))) {
-    const body = [comment, `baton: ${ctx.ticket.id} ${ctx.leg}, claim ${ctx.claim?.nonce ?? '?'}`, marker].filter(Boolean).join('\n');
+    const blockers = ctx.leg === 'review' && result.verdict === 'changes' && Number.isSafeInteger(result.openBlockers) && result.openBlockers! > 0
+      ? `Blocking findings: ${result.openBlockers}` : null;
+    const body = [comment, `baton: ${ctx.ticket.id} ${ctx.leg}, claim ${ctx.claim?.nonce ?? '?'}`, blockers, marker].filter(Boolean).join('\n');
     // On the named PR, or the checkout branch's one eligible PR (B-29).
     if (result?.pr != null && !(typeof result.pr === 'string' && PR_URL.test(result.pr))) throw new LegError('error.contract-output', `the ${ctx.leg} leg named no PR URL to write on, got ${JSON.stringify(result.pr)}`);
     const opts = { run, checkout: ctx.checkout, ...(!ctx.forge_home ? { env: {} } : {}) };
@@ -123,11 +130,6 @@ export async function prClose(ctx: CloseCtx, result: { reached?: string; next?: 
   if (ctx.leg === 'implement' && result.reached === 'delivered') {
     if (typeof result.delivered !== 'string' || !/^[0-9a-f]{40}$/.test(result.delivered)) throw new LegError('error.contract-output', `the implement leg reached delivered naming no verified commit, got ${JSON.stringify(result.delivered)}`);
     return result.delivered;
-  }
-  // The agent can leave a different commit checked out after pushing the home PR branch.
-  if (ctx.leg === 'fix' && result.reached === 'fixed' && result.fixHead !== undefined) {
-    if (typeof result.fixHead !== 'string' || !/^[0-9a-f]{40}$/.test(result.fixHead)) throw new LegError('error.contract-output', 'the fix leg returned no valid remote PR head');
-    return result.fixHead;
   }
   // Only the legs whose station function READS a marker (B-96): create-spec's interactive
   // converse and address. Every other PR-course leg (implement, fix, merge) writes no marker —

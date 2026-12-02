@@ -257,6 +257,19 @@ describe('shipped create-pr against a fake forge', () => {
     expect(gitText(remote, 'rev-parse', `${branch}~1^2`)).toBe(base);
   });
 
+  it('S-BTN-309 (B-449): suspends a green fix before the gate when only preparation was pushed', async () => {
+    const green = await gate();
+    expect(green).toMatchObject({ tests: 'green' });
+    forge!.pr.head.sha = green.marker;
+    const base = pushFiles('main', { 'base.txt': 'New on main\n' });
+    vi.stubEnv('TEST_FIX_NOOP', '1');
+    const result = await stub('fix', 'reviewed', true);
+    const head = gitText(remote, 'rev-parse', branch);
+    expect(gitText(remote, 'rev-parse', `${head}^1`, `${head}^2`).split('\n')).toEqual([green.marker, base]);
+    expect(result).toMatchObject({ reached: 'fixed', next: null, suspend: true, fixHead: head,
+      outputs: [{ name: 'fix-start', value: { sha: green.marker } }] });
+  });
+
   it('routes a conflicting candidate to fix without npm and leaves the conflict for the fix agent', async () => {
     await review('changes');
     const base = pushFiles('main', { 'change.txt': 'Conflicting change on main\n' });

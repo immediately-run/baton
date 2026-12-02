@@ -124,17 +124,22 @@ export class Stations {
         const queued = prevRow ? prevRow.next_leg : g.startLeg;
         const waiting = queued == null ? undefined : g.legs.get(queued);
         const replacement = given.next_leg == null ? undefined : g.legs.get(given.next_leg);
+        const runnerLeg = replacement?.from.includes(station) && !replacement.arrives && !replacement.reconciles && !replacement.person;
+        const idle = () => !this.rows("SELECT 1 FROM claims WHERE ticket_id = ? AND status = 'active'", id).length;
+        // A completed leg can suspend without a continuation. A course observation
+        // may queue the next runner leg, but only on the exact accepted arrival.
+        const resume = queued == null && prevRow?.next_source === 'baton' && given.station === station
+          && prevRow.path === JSON.stringify(given.path) && runnerLeg && idle();
         // A station function can retire a queued runner leg and offer an alternative at
         // the same station. It still cannot supply a new station or amend Baton's path.
         const switchExhausted = waiting && !waiting.arrives && !waiting.reconciles && !waiting.person
-          && replacement?.from.includes(station)
-          && !replacement.arrives && !replacement.reconciles && !replacement.person && !prevRow?.handoff_url
+          && runnerLeg && !prevRow?.handoff_url
           && !t.next.some((n) => n.leg === queued && ['routed', 'expired'].includes(n.waiting_on ?? ''))
           && given.next.some((n) => n.leg === queued && n.state === 'waiting' && n.waiting_on === 'exhausted')
           && given.next.some((n) => n.leg === given.next_leg && (n.state === 'ready'
             || (given.station === station && (n.waiting_on === 'owner' || n.waiting_on === 'ci'))))
-          && !this.rows("SELECT 1 FROM claims WHERE ticket_id = ? AND status = 'active'", id).length;
-        const next_leg = switchExhausted ? given.next_leg : queued;
+          && idle();
+        const next_leg = resume || switchExhausted ? given.next_leg : queued;
         const old = t.next.find((n) => n.leg === next_leg);
         const posted = switchExhausted || given.station === station ? given.next.find((n) => n.leg === next_leg) : undefined;
         st = { ...given, station, next_leg, path: prev ?? [], next_source: (prevRow?.next_source ?? 'course') as PostedStation['next_source'],

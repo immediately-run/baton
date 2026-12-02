@@ -118,12 +118,9 @@ export function gateOfBranch(commits: BranchCommit[], counted: GateMarker[], bas
   const markers = new Map(counted.map((m) => [m.sha, m.tested]));
   const content = [...commits].reverse().find((c) => !markers.has(c.sha));
   if (!content) return 'open';
-  const last = [...counted].reverse().find((m) => {
-    // A base-only advance permits another marker on top of the old one, with no content push.
-    let tested = m.tested;
-    for (let i = 0; i < markers.size && markers.has(tested); i++) tested = markers.get(tested)!;
-    return tested === content.sha && (base === undefined || m.base === base);
-  });
+  // A base-only advance permits another marker on top of the old one, with no content push.
+  const contentOf = contentHeads(commits, counted);
+  const last = [...counted].reverse().find((m) => contentOf(m.tested) === content.sha && (base === undefined || m.base === base));
   const result = last ?? preparations.get(content.sha);
   return result && usable(result) && (base === undefined || result.base === base) ? result.tests : 'open';
 }
@@ -140,6 +137,23 @@ export function unchangedPreparations(commits: BranchCommit[], markers: GateMark
     if (failed?.tests === 'red' && failed.tree && commit.tree === failed.tree) preparations.set(commit.sha, failed);
   }
   return preparations;
+}
+
+/** Follow only counted markers and clean merges the fix stub verified on the remote. */
+export function contentHeads(commits: BranchCommit[], markers: GateMarker[], preparations?: ReadonlyMap<string, string>) {
+  const unchanged = new Map<string, string>();
+  if (preparations?.size) {
+    for (const { sha, parent } of commits) if (parent && preparations.get(sha) === parent) unchanged.set(sha, parent);
+  }
+  for (const m of markers) unchanged.set(m.sha, m.tested);
+  return (head: string): string => {
+    for (let i = 0; i < unchanged.size; i++) {
+      const parent = unchanged.get(head);
+      if (!parent) break;
+      head = parent;
+    }
+    return head;
+  };
 }
 
 /** A branch's commits from a checkout's own git — the plain-git half of the fact reading

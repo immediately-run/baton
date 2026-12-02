@@ -8,7 +8,7 @@ import { outsideWorkRecord } from '../../src/core/sync';
 import { outsideAttestations, type OutsideRecord, type MentionCommit } from '../../src/defaults/outside-work';
 import { reconcileAnswer, type PrExec } from '../../src/defaults/pr-verify';
 import type { SourceTicket } from '../../src/defaults/tickets-markdown';
-import { reviewFixAnswer, reviewQuestionOutput } from '../../src/defaults/review-question';
+import { FIX_START, FIX_START_SCHEMA, noPushFixAnswer, reviewFixAnswer, reviewQuestionOutput } from '../../src/defaults/review-question';
 
 const record: OutsideRecord = { sha: null, observed_at: 300, head_accepted_at: 100, runner_pushers: ['runner'], positions: {}, verdict_refs: {}, claim_prs: {}, claim_shas: {}, merge_refs: {} };
 const sha = (n: number) => String(n).padStart(40, 'a');
@@ -103,6 +103,78 @@ it('B-437: keeps the owner wait through PR closure and journal turnover, then ca
   expect(await withCore((core) => core.claims.syncRecord('docs').station_questions)).toBeUndefined();
   expect(await sync(evidenceFound(fixId, sha(2), 'B-166'))).toMatchObject({ station: 'fixed', next: [{ leg: 'review', state: 'ready' }] });
 });
+
+it.each(['fix', 'review', 'park', 'clean merge', 'push', 'red', 'sibling', 'owner question'])(
+  'B-449: places a completed fix using recorded branch and gate evidence (%s)', async (mode) => {
+    const graph = CREATE_PR_COURSE;
+    const git = await setup(graph);
+    const runner = await register('vm-a', { ...INFERS, courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] });
+    const { json: { claim_id: id, nonce } } = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:B-166' });
+    const url = 'https://github.com/org/repo/pull/1#issuecomment-1';
+    const tests = mode === 'red' ? 'red' : 'green';
+    const head = mode === 'push' || mode === 'clean merge' ? sha(3) : sha(2);
+    const commits: NonNullable<PrFact['commits']> = [
+      { sha: sha(1), at: 10, parent: null, empty: false, message: 'implementation' },
+      { sha: sha(2), at: 20, parent: sha(1), empty: true, message: `tests\n\nBaton-Tests: ${tests}\nBaton-Tested: ${sha(1)}\nBaton-Claim: ${nonce}` },
+    ];
+    if (head === sha(3)) commits.push({ sha: head, at: 40, parent: sha(2), empty: false, message: mode });
+    const facts = [pr(1, { state: 'open', head: 'work/B-166', checks: ['success'], commits,
+      reviews: [{ author: 'runner', state: 'COMMENTED', submittedAt: 30, url, body: '<!-- baton:verdict changes -->\nBlocking findings: 2' }] })];
+    if (mode === 'sibling') facts.push(pr(2, { state: 'open', head: 'work/B-166', repository: 'org/other', checks: ['success'] }));
+    expect(await advance('vm-a', runner.secret, id, { leg: 'implement' })).toMatchObject({ status: 200 });
+    expect(await advance('vm-a', runner.secret, id, { reached: 'pr-open', leg: 'run-tests' })).toMatchObject({ status: 200 });
+    expect(await advance('vm-a', runner.secret, id, { reached: 'pr-open', leg: 'review', evidence: sha(2) })).toMatchObject({ status: 200 });
+    const ownerOutput = mode === 'owner question' ? reviewQuestionOutput('Owner-Question: {"finding":"Scope","question":"Include it?","options":["Yes","No"],"recommended":0,"ordinary_blockers":0}', []) : null;
+    expect(await advance('vm-a', runner.secret, id, { reached: 'reviewed', leg: 'fix', evidence: url, ...(ownerOutput ? { outputs: [ownerOutput] } : {}) })).toMatchObject({ status: 200 });
+    const outputs = mode === 'push' || mode === 'red' ? [] : [{ name: FIX_START, schema: FIX_START_SCHEMA, value: { repository: 'org/repo', sha: sha(2) } }];
+    expect(await endClaim('vm-a', runner.secret, id, { reached: 'fixed', end_reason: 'suspended:fixed', next: null, ended_at_sha: head, outputs })).toMatchObject({ status: 200 });
+    const sync = async (evidence = evidenceFound(id, head, 'B-166')) => {
+      const baton = await withCore((core) => ({ ...core.claims.syncRecord('docs'), outside: { ...outsideWorkRecord(core, 'docs', null), sha: null } }));
+      const placed = stationsPr({ tickets: [{ id: 'B-166', repos: mode === 'sibling' ? ['org/other'] : [], depends_on: [], blocked_by: [] } as unknown as SourceTicket],
+        branchPatterns: ['work/{ticket}'], facts, closed: new Set(), repository: 'org/repo', graph, baton }).stations['B-166'];
+      expect(await git.place('B-166', placed).refresh(evidence)).toMatchObject({ status: 200 });
+      return placed;
+    };
+    const placed = await sync();
+    expect(placed.station).toBe('fixed');
+    if (['red', 'push', 'sibling'].includes(mode)) {
+      expect(placed.decisions).toBeUndefined();
+      expect(placed.next_leg).toBe(mode === 'red' ? 'fix' : 'run-tests');
+      return;
+    }
+    expect(placed.next).toEqual([]);
+    const decision = placed.decisions![0];
+    if (mode === 'owner question') {
+      expect(decision.id).toBe('review-question-1');
+      return;
+    }
+    expect(decision).toMatchObject({ id: 'fix-question-1', question: 'The fix changed nothing. 2 blocking findings remain open.', asks: 'owner',
+      options: [{ id: 'fix', recommended: true }, { id: 'review' }, { id: 'park', hold: 'parked' }] });
+    expect(await sync()).toEqual(placed);
+    expect(await rows('SELECT 1 FROM ready_ticket_source WHERE ticket_id = ?', 'docs:B-166')).toEqual([]);
+    if (mode === 'clean merge') return;
+    await withCore((core) => core.claims.resolveDecision('owner', 'docs:B-166', { decision: decision.id, answer: mode }));
+    const answered = await sync();
+    expect(answered.decisions).toBeUndefined();
+    expect(answered.next_leg).toBe(mode === 'review' ? 'run-tests' : mode === 'fix' ? 'fix' : null);
+    if (mode === 'park') {
+      expect(await rows('SELECT hold_reason FROM ticket_overrides WHERE ticket_id = ?', 'docs:B-166')).toEqual([{ hold_reason: 'parked' }]);
+      return;
+    }
+    const next = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:B-166' });
+    expect(next.json.legs, JSON.stringify(next.json)).toEqual([mode === 'review' ? 'run-tests' : 'fix']);
+    if (mode === 'fix') {
+      expect(noPushFixAnswer(next.json.decision_answers, next.json.previous_attempts)).toEqual({ decision: decision.id, option: 'fix', answered_by: 'owner' });
+      expect(await advance('vm-a', runner.secret, next.json.claim_id, { leg: 'fix' })).toMatchObject({ status: 200 });
+      expect(await endClaim('vm-a', runner.secret, next.json.claim_id, { reached: 'fixed', end_reason: 'suspended:fixed', next: null, ended_at_sha: head, outputs })).toMatchObject({ status: 200 });
+      expect((await sync(evidenceFound(next.json.claim_id, head, 'B-166'))).decisions?.[0]?.id).toBe('fix-question-2');
+    } else {
+      expect(await advance('vm-a', runner.secret, next.json.claim_id, { leg: 'run-tests' })).toMatchObject({ status: 200 });
+      expect(await endClaim('vm-a', runner.secret, next.json.claim_id, { reached: 'fixed', end_reason: 'suspended:fixed', next: 'review', ended_at_sha: sha(4), finished_self_loop: true })).toMatchObject({ status: 200 });
+      commits.push({ sha: sha(4), at: 50, parent: head, empty: true, message: `tests\n\nBaton-Tests: green\nBaton-Tested: ${head}\nBaton-Claim: ${next.json.nonce}` });
+      expect((await sync(evidenceFound(next.json.claim_id, sha(4), 'B-166'))).next_leg).toBe('review');
+    }
+  });
 
 it('validates the standard graphs and rejects a fact or reconcile as start or next', () => {
   for (const graph of [CREATE_PR_COURSE, CREATE_SPEC_COURSE, REVIEW_PR_COURSE]) expect(validateCourse(graph)).toEqual([]);

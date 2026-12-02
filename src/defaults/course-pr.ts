@@ -10,8 +10,8 @@ import type { ForgeRegistration } from './forges/types';
 import type { PostedDecision, PostedStation } from '../core/board';
 import type { SourceTicket } from './tickets-markdown';
 import type { Step } from '../core/graph';
-import { gateOfBranch, unchangedPreparations, verifiedMarkers, type BranchCommit, type GateMarker, type RecordedLeg } from './pr-markers';
-import { recordedQuestion, reviewQuestionDecision } from './review-question';
+import { contentHeads, gateOfBranch, unchangedPreparations, verifiedMarkers, type BranchCommit, type GateMarker, type RecordedLeg } from './pr-markers';
+import { blockingCount, FIX_START, FIX_START_SCHEMA, fixQuestionDecision, recordedQuestion, reviewQuestionDecision } from './review-question';
 import type { ReviewQuestion } from '../core/validate';
 
 /** One PR as the fact adapter records it (R-BTN-96): GitHub's shape, GitLab's and Gitea's
@@ -564,6 +564,64 @@ interface PlaceInput {
 
 const NO_GATE: PlaceInput = { gate: 'green', commits: [], answers: new Map(), roundAnswers: [], reviewFixes: [], questionFixes: [], reviews: { historical: 0, current: [], questions: new Map() }, url: null, unreachable: [] };
 
+const fixStart = (fix: RecordedLeg): string | undefined => {
+  const value = fix.outputs?.find((o) => o.name === FIX_START && o.schema === FIX_START_SCHEMA)?.value as { sha?: string } | undefined;
+  return value?.sha;
+};
+
+/** Baton's journal is newest first. A review of a green head followed by one or more
+ * completed fixes on that same content gets a fresh question per fix, not per sync. */
+function noPushPlacement(path: Step[], pr: PrFact, markers: GateMarker[], journal: RecordedLeg[], input: PlaceInput, bounds: PrBounds): PostedStation | undefined {
+  if (input.gate === 'red') return;
+  if (path.at(-1)?.leg !== 'fix' && path.at(-1)?.leg !== 'run-tests') return;
+  const fixIndex = journal.findIndex((r) => r.leg === 'fix' && r.reached === 'fixed');
+  if (fixIndex < 0) return;
+  const fix = journal[fixIndex];
+  const reviewIndex = journal.findIndex((r) => r.leg === 'review');
+  const review = input.reviews.current.at(-1);
+  const reviewRun = journal[reviewIndex];
+  const head = pr.commits?.at(-1)?.sha;
+  const sinceFix = journal.slice(0, fixIndex);
+  const runTests = () => at('fixed', path, [{ leg: 'run-tests', state: 'ready', waiting_on: null }]);
+  const fallback = fixStart(fix) && !sinceFix.some((r) => r.leg === 'run-tests') ? runTests : () => undefined;
+  if (reviewIndex <= fixIndex || !head || !pr.commits || ((pr.headSha ?? pr.headOid) && (pr.headSha ?? pr.headOid) !== head)
+    || !review || review.url !== reviewRun.evidence || verdictOf(review) !== 'changes') return fallback();
+  const rounds = input.reviews.historical + input.reviews.current.length;
+  const ownerQuestion = input.reviews.questions.get(reviewRun.evidence);
+  if (ownerQuestion) {
+    const decision = reviewQuestionDecision(rounds, ownerQuestion, pr.url ?? null);
+    if (!decision.options?.some((o) => o.id === input.answers.get(decision.id))) {
+      return { ...at('fixed', path, []), decisions: [decision] };
+    }
+  }
+  const tested = journal.slice(reviewIndex + 1).find((r) => r.leg === 'run-tests');
+  const gate = journal.slice(fixIndex + 1).find((r) => r.leg === 'run-tests');
+  const marker = markers.find((m) => m.sha === tested?.evidence && m.tests === 'green');
+  const lastGate = markers.find((m) => m.sha === gate?.evidence && m.tests === 'green');
+  const prepared = new Map(journal.flatMap((r) => {
+    const start = r.leg === 'fix' ? fixStart(r) : undefined;
+    return start && start !== r.evidence ? [[r.evidence, start] as const] : [];
+  }));
+  const content = contentHeads(pr.commits, markers, prepared);
+  if (!marker || !lastGate || !pr.commits.some((c) => c.sha === fix.evidence)
+    || content(marker.sha) !== content(lastGate.sha) || content(marker.sha) !== content(fix.evidence)
+    || content(marker.sha) !== content(head) || (review.headSha && content(review.headSha) !== content(head))) return fallback();
+  const decision = fixQuestionDecision(path.filter((s) => s.leg === 'fix').length, blockingCount(review.body ?? ''), pr.url ?? null, rounds >= bounds.rounds);
+  switch (input.answers.get(decision.id)) {
+    case 'park': return at('fixed', path, []);
+    case 'fix': return at('fixed', path, [{ leg: 'fix', state: 'ready', waiting_on: null }]);
+    case 'review': {
+      // The old green marker proves no progress, but cannot satisfy an authorized retest.
+      const retest = sinceFix.find((r) => r.leg === 'run-tests');
+      if (!retest) return runTests();
+      if (input.gate !== 'green') return;
+      const ready = checksDone(pr);
+      return at('fixed', path, [{ leg: 'review', state: ready ? 'ready' : 'waiting', waiting_on: ready ? null : 'ci' }]);
+    }
+    default: return { ...at('fixed', path, []), decisions: [decision] };
+  }
+}
+
 function reviewQuestionPlacement(path: Step[], decision: PostedDecision, answer: string | undefined, hasOpenPr: boolean): PostedStation {
   if (decision.options?.some((o) => o.id === answer)) {
     // Keep the answer, but don't launch a fix that would leave the test gate without a PR.
@@ -962,9 +1020,16 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
     const url = (withChanges.at(-1) ?? open[0] ?? mine[0]).url ?? null;
     const position = graph.legs?.reconcile && recorded?.path && ['pr-open', 'reviewed', 'fixed', 'adjudicated'].includes(recorded.station)
       ? { station: recorded.station, path: recorded.path } : undefined;
-    const placed = (fact.state === 'open' ? questionPlacement : undefined) ?? placeOf(fact, graph, bounds, false, {
+    const input = {
       gate, commits, answers, roundAnswers, url, unreachable, reviewFixes, reviews, position, questionFix, questionFixes,
-    });
+    };
+    const journal = record.filter((r) => r.ticket === t.id);
+    const fixedPlacement = position?.station !== 'fixed' ? undefined
+      : open.length === 1 && home.length === 1 && home[0].sameRepository !== false
+        ? noPushPlacement(position.path, home[0], counted.get(home[0])!, journal, input, bounds)
+        : home.length === 1 && position.path.at(-1)?.leg === 'fix' && journal[0]?.leg === 'fix' && fixStart(journal[0])
+          ? at('fixed', position.path, [{ leg: 'run-tests', state: 'ready', waiting_on: null }]) : undefined;
+    const placed = (fact.state === 'open' ? questionPlacement : undefined) ?? fixedPlacement ?? placeOf(fact, graph, bounds, false, input);
     const queued = position && recorded?.next_leg;
     // The replacement's gate can change the next leg without moving the recorded station.
     if (!questionPlacement && queued && placed.station === position.station && placed.next_leg && placed.next_leg !== queued
