@@ -901,6 +901,11 @@ function openRef(number2, branch, oid) {
   return { number: number2, headRefName: branch, headRefOid: oid };
 }
 
+// src/defaults/forges/github-merge-checks.ts
+var CHUNK_CHARS = 61440;
+var MAX_COMMIT_BYTES = 1024 * 1024;
+var MAX_CHUNKS = Math.ceil(Math.ceil(MAX_COMMIT_BYTES * 4 / 3) / CHUNK_CHARS);
+
 // src/defaults/forges/index.ts
 function githubEvidence(url) {
   const m = /^\/([^/]+)\/([^/]+)\/(pull|issues|commit)\/([^/]+)\/?$/.exec(url.pathname);

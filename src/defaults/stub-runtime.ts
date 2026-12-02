@@ -21,7 +21,7 @@ import { bareTicketId, closeTicket, execRaw, RUN_TESTS_TIMEOUT_MS, ticketsBranch
 import type { BatonJson, CourseEntry } from './repo-source';
 import { remoteSlug } from './remote-slug';
 import { fetchDefault, fetchPrHead, mergeDefault, prepareFix } from './pr-merge-candidate';
-import { baseCandidateComment, MAX_COMMIT_BYTES } from './forges/github-merge-checks';
+import { baseCandidateComments, MAX_COMMIT_BYTES } from './forges/github-merge-checks';
 import { commitsOf, markerOf, unchangedPreparations, trailersOf } from './pr-markers';
 import { UNREACHABLE } from './course-pr';
 import { parseFrontmatter } from './tickets-markdown';
@@ -409,7 +409,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
           } catch {
             // Sync can still verify the locator through the forge even when Git cannot supply bytes.
           }
-          await selected.recordBaseCandidate(baseCandidateComment(branch, selected.oid, oid, raw));
+          for (const body of baseCandidateComments(branch, selected.oid, oid, raw)) await selected.recordBaseCandidate(body);
         }
         const detail = `default branch ${branch} is waiting for green checks after ${incident.testedBase}`;
         process.stderr.write(heading + detail + '\n');

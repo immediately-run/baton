@@ -23,8 +23,11 @@ const failed = (value: string | null | undefined) => value === 'failure' || valu
 export type BaseProof = { branch: string; testedBase: string; checks: string[] };
 export type BaseIncident = BaseProof & { currentBase: string; state: 'waiting' | 'recovered' };
 
-// Leave space for the locator and branch name under GitHub's 65,536-character comment limit.
-export const MAX_COMMIT_BYTES = 46_080; // 45 KiB
+// Leave space for headers under GitHub's 65,536-character comment limit; bound the
+// aggregate separately so a sync never decodes an unbounded commit from comments.
+const CHUNK_CHARS = 61_440;
+export const MAX_COMMIT_BYTES = 1024 * 1024;
+const MAX_CHUNKS = Math.ceil(Math.ceil(MAX_COMMIT_BYTES * 4 / 3) / CHUNK_CHARS);
 type Candidate = { oid: string; object?: string };
 
 // Recompute the Git object id before using any parents carried by a PR comment. The check
@@ -37,18 +40,43 @@ function carriedBase(candidate: Candidate, head: string): string | undefined {
   if (headers?.[2] === head) return headers[1];
 }
 
-export function baseCandidateComment(branch: string, head: string, oid: string, raw?: Buffer): string {
-  const locator = `<!-- baton:base-candidate ${encodeURIComponent(branch)} ${head} ${oid}`;
+export function baseCandidateComments(branch: string, head: string, oid: string, raw?: Buffer): string[] {
+  const key = `${encodeURIComponent(branch)} ${head} ${oid}`;
+  const locator = `<!-- baton:base-candidate ${key} -->`;
   const object = raw?.toString('base64url');
-  return object && locator.length + object.length + 5 <= 65_536 && carriedBase({ oid, object }, head)
-    ? `${locator} ${object} -->`
-    : `${locator} -->`;
+  if (!object || !carriedBase({ oid, object }, head)) return [locator];
+  if (locator.length + object.length + 1 <= 65_536) return [`<!-- baton:base-candidate ${key} ${object} -->`];
+  const total = Math.ceil(object.length / CHUNK_CHARS);
+  const parts = Array.from({ length: total }, (_, i) =>
+    `<!-- baton:base-candidate-part ${key} ${i + 1} ${object.slice(i * CHUNK_CHARS, (i + 1) * CHUNK_CHARS)} -->`);
+  // Publish the locator only after all of its deterministic parts have been posted.
+  return parts.every((part) => part.length <= 65_536)
+    ? [...parts, `<!-- baton:base-candidate ${key} parts:${total} -->`] : [locator];
 }
 
-export function baseCandidateFromComment(body: string | undefined, branch: string, head: string): Candidate | undefined {
-  const m = /^<!-- baton:base-candidate (\S+) ([0-9a-f]{40}) ([0-9a-f]{40})(?: ([A-Za-z0-9_-]+))? -->$/.exec(body ?? '');
-  return m?.[1] === encodeURIComponent(branch) && m[2] === head
-    ? { oid: m[3], object: m[4] && m[4].length <= MAX_COMMIT_BYTES * 4 / 3 ? m[4] : undefined } : undefined;
+export function baseCandidateFromComments(bodies: (string | undefined)[], branch: string, head: string): Candidate | undefined {
+  const prefix = `<!-- baton:base-candidate ${encodeURIComponent(branch)} ${head} `;
+  for (const body of bodies) {
+    if (!body?.startsWith(prefix) || body.length > 65_536) continue;
+    const locator = /^([0-9a-f]{40})(?: ([A-Za-z0-9_-]+)| parts:(\d{1,2}))? -->$/.exec(body.slice(prefix.length));
+    if (!locator) continue;
+    const [, oid, inline, count] = locator;
+    if (inline) return { oid, object: inline };
+    const total = Number(count);
+    if (!total || total > MAX_CHUNKS) return { oid };
+    const partPrefix = `<!-- baton:base-candidate-part ${encodeURIComponent(branch)} ${head} ${oid} `;
+    const chunks = new Map<number, string>();
+    for (const part of bodies) {
+      if (!part?.startsWith(partPrefix) || part.length > 65_536) continue;
+      const m = /^(\d{1,2}) ([A-Za-z0-9_-]+) -->$/.exec(part.slice(partPrefix.length));
+      if (!m) continue;
+      const i = Number(m[1]), chunk = m[2];
+      if (i < 1 || i > total || chunk.length > CHUNK_CHARS || (i < total && chunk.length !== CHUNK_CHARS)) continue;
+      if (!chunks.has(i)) chunks.set(i, chunk);
+      if (chunks.size === total) return { oid, object: Array.from({ length: total }, (_, j) => chunks.get(j + 1)).join('') };
+    }
+    return { oid };
+  }
 }
 
 export function baseProof(value: unknown): BaseProof | undefined {

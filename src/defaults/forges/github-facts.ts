@@ -4,7 +4,7 @@ import type { BranchCommit } from '../pr-markers';
 import { uneditedGithubComment, type GithubCommentText } from './github-comment';
 import type { FactContext, FactRead, ForgeRepo } from './types';
 import { field, sameRepository, sha } from './rest';
-import { baseCandidateFromComment, baseProof, baseRecovery, githubBaseIncident } from './github-merge-checks';
+import { baseCandidateFromComments, baseProof, baseRecovery, githubBaseIncident } from './github-merge-checks';
 
 /** How long one GitHub or token call may take before the sync fails (§6.3's bound). */
 const FETCH_TIMEOUT_MS = 30_000;
@@ -239,9 +239,8 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
         if (waits) waits.next[key] = prior;
         info.baseIncident = { ...prior, state: 'waiting', currentBase: prior.testedBase };
       }
-      const carried = info.reviews.filter((r) => r.state === 'COMMENTED')
-        .sort((a, b) => b.submittedAt - a.submittedAt)
-        .map((r) => baseCandidateFromComment(r.body, defaultBranch!, pr.head.sha)).find(Boolean);
+      const carried = baseCandidateFromComments(info.reviews.filter((r) => r.state === 'COMMENTED')
+        .sort((a, b) => b.submittedAt - a.submittedAt).map((r) => r.body), defaultBranch, pr.head.sha);
       const candidates = [...new Set([pr.merge_commit_sha, carried?.oid].filter(sha))];
       if (!info.baseIncident && (!candidates.length || !info.reviews.some((r) => verdictOf(r) === 'approve'))) continue;
       if (checksFromActions.has(`${conn.host}/${repo.toLowerCase()}`)) continue;

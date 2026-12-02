@@ -1083,7 +1083,9 @@ function conclusions(runs, oid) {
   return result;
 }
 var failed = (value) => value === "failure" || value === "timed_out";
-var MAX_COMMIT_BYTES = 46080;
+var CHUNK_CHARS = 61440;
+var MAX_COMMIT_BYTES = 1024 * 1024;
+var MAX_CHUNKS = Math.ceil(Math.ceil(MAX_COMMIT_BYTES * 4 / 3) / CHUNK_CHARS);
 function carriedBase(candidate, head) {
   if (!candidate.object) return;
   const raw = Buffer.from(candidate.object, "base64url");
@@ -1091,10 +1093,15 @@ function carriedBase(candidate, head) {
   const headers = /^tree [0-9a-f]{40}\nparent ([0-9a-f]{40})\nparent ([0-9a-f]{40})\nauthor /.exec(raw.toString("utf8"));
   if (headers?.[2] === head) return headers[1];
 }
-function baseCandidateComment(branch, head, oid, raw) {
-  const locator = `<!-- baton:base-candidate ${encodeURIComponent(branch)} ${head} ${oid}`;
+function baseCandidateComments(branch, head, oid, raw) {
+  const key = `${encodeURIComponent(branch)} ${head} ${oid}`;
+  const locator = `<!-- baton:base-candidate ${key} -->`;
   const object2 = raw?.toString("base64url");
-  return object2 && locator.length + object2.length + 5 <= 65536 && carriedBase({ oid, object: object2 }, head) ? `${locator} ${object2} -->` : `${locator} -->`;
+  if (!object2 || !carriedBase({ oid, object: object2 }, head)) return [locator];
+  if (locator.length + object2.length + 1 <= 65536) return [`<!-- baton:base-candidate ${key} ${object2} -->`];
+  const total = Math.ceil(object2.length / CHUNK_CHARS);
+  const parts = Array.from({ length: total }, (_, i) => `<!-- baton:base-candidate-part ${key} ${i + 1} ${object2.slice(i * CHUNK_CHARS, (i + 1) * CHUNK_CHARS)} -->`);
+  return parts.every((part) => part.length <= 65536) ? [...parts, `<!-- baton:base-candidate ${key} parts:${total} -->`] : [locator];
 }
 async function baseRecovery(read, checks, proof, current) {
   const result = { ...proof, currentBase: current, state: "waiting" };
@@ -2841,7 +2848,7 @@ The stub left an in-progress merge on ${branch}: resolve its conflicts first, re
             raw = gitBuffer(ctx.checkout, ["--no-replace-objects", "cat-file", "commit", oid], { maxBuffer: MAX_COMMIT_BYTES });
           } catch {
           }
-          await selected.recordBaseCandidate(baseCandidateComment(branch, selected.oid, oid, raw));
+          for (const body of baseCandidateComments(branch, selected.oid, oid, raw)) await selected.recordBaseCandidate(body);
         }
         const detail = `default branch ${branch} is waiting for green checks after ${incident.testedBase}`;
         process.stderr.write(heading + detail + "\n");

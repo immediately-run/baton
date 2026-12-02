@@ -550,7 +550,7 @@ describe('shipped create-pr against a fake forge', () => {
     const f = forge!;
     const api = `/repos/${CODE_REPO}`;
     const base = pushFiles('main', { 'base.txt': 'old base' });
-    const merge = syntheticMerge(base, f.pr.head.sha, 'Long merge message\n\n' + 'x'.repeat(9 * 1024));
+    const merge = syntheticMerge(base, f.pr.head.sha, 'Long merge message\n\n' + 'x'.repeat(48 * 1024));
     f.pr.merge_commit_sha = merge;
     f.routes[`${api}/git/commits/${merge}`] = { sha: merge, parents: [{ sha: base }, { sha: f.pr.head.sha }] };
     const check = (oid: string, conclusion: string) => {
@@ -561,9 +561,9 @@ describe('shipped create-pr against a fake forge', () => {
     check(base, 'failure');
     f.routes[`${api}/git/ref/heads/main`] = { object: { sha: base } };
     expect(await stub('merge', 'reviewed', true)).toMatchObject({ suspend: true, reached: 'reviewed', next: 'merge' });
-    const handoff = f.comments.at(-1)!;
-    const proof = handoff.body;
-    expect(proof).toContain(`<!-- baton:base-candidate main ${f.pr.head.sha} ${merge} `);
+    const [part, lastPart, locator] = f.comments.slice(-3);
+    expect(locator.body).toBe(`<!-- baton:base-candidate main ${f.pr.head.sha} ${merge} parts:2 -->`);
+    expect(f.comments.slice(-3).every(({ body }) => body.length <= 65_536)).toBe(true);
     // Both the live ref and the REST commit object disappear before the first sync.
     f.pr.merge_commit_sha = null;
     delete f.routes[`${api}/git/commits/${merge}`];
@@ -577,11 +577,17 @@ describe('shipped create-pr against a fake forge', () => {
     pushFiles('main', { 'tickets/T-2.md': '---\nid: T-2\ntitle: Second PR\nstatus: available\nrepos: [code]\n---\n\nSecond change.\n' });
     const next = () => rows(`SELECT ticket_id, state, waiting_on FROM ticket_next_legs WHERE leg = 'merge' ORDER BY ticket_id`);
     const notice = () => rows(`SELECT ticket_id, outcome FROM conditions WHERE type = 'baton.default-branch-red'`);
-    handoff.body = `<!-- baton:base-candidate main ${f.pr.head.sha} ${merge} bm90LWEtaXRjb21taXQ -->`;
-    await sync(); // An object with the wrong hash cannot supply the missing parents.
+    const finalChunk = lastPart.body;
+    lastPart.body = '';
+    await sync(); // An incomplete handoff cannot supply the missing parents.
+    expect(await next()).toContainEqual({ ticket_id: ticket, state: 'ready', waiting_on: null });
+    lastPart.body = finalChunk;
+    const firstChunk = part.body;
+    part.body = firstChunk.replace(/([A-Za-z0-9_-]) -->$/, (_, c) => `${c === 'A' ? 'B' : 'A'} -->`);
+    await sync(); // A complete handoff with the wrong hash cannot supply the missing parents.
     expect(f.calls).toContain(`${api}/git/commits/${merge}`);
     expect(await next()).toContainEqual({ ticket_id: ticket, state: 'ready', waiting_on: null });
-    handoff.body = proof;
+    part.body = firstChunk;
     check(merge, 'queued'); // Even a valid Git object is not proof of a red check.
     await sync();
     expect(await next()).toContainEqual({ ticket_id: ticket, state: 'ready', waiting_on: null });
