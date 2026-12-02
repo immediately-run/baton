@@ -2685,3 +2685,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-449's merge leg on vltava2 (13:02–13:33) ended released:cannot-finish:spec: "npm run test outlived the gate's bound of 1800 s … the tests never ran: no verdict, no marker". vltava2 has 4 host CPUs; a 4-vCPU leg runs baton's npm test in about 1006 s alone, and B-120's implement leg ran beside it (load 6–9). Nothing in the output points at #570 (archive on vltava2: leg-archive/baton/baton_B-449/merge/r_01M8VA53HSQMZEW05B4W3FMGG8)
 - **Resolution:** reported by the vltava2 session; baton-39 confirmed the end in Baton's history and ran owner resolve baton B-449 baton:retries retry (released CLI 0.1.4), then dispatched a sync (success): B-449 is ready at reviewed with merge next. vltava2 then claimed B-438's merge beside B-120, under the same conditions. The owner decides vltava2's concurrency (1, or test and merge legs kept on bering)
 - **Autonomous handling:** a gate bound outlived for want of CPU is the host's, not the PR's: Baton could release it as transient and retry, rather than open a baton:retries decision
+
+## 2026-12-02 14:14 — B-438 and B-120 failed on vltava2 from the same CPU contention
+
+- **Host:** vltava2
+- **Tickets:** B-438 (#551), B-120; B-449 and B-454 at risk
+- **Why it was needed:** B-438's merge leg ended released:cannot-finish:spec at adjudicated ("npm run test outlived the gate's bound of 1800 s … the tests never ran"), as B-449's did. B-120's implement leg ended cannot-finish:contract-output: its agent wrote "The full npm test run timed out in a clean checkout, so the PR gate is still unmet … no PR was opened", and its uncommitted work went with the sandbox. All three failures are two 4-vCPU legs on vltava2's 4 CPUs. vltava2 then held two merge legs at once (B-449's retry and B-454)
+- **Resolution:** reported by the vltava2 session. Retries of B-438 and B-120 held until vltava2 runs one leg at a time; the supervisor asked the owner to lower vltava2's grant to max_claims 1, which needs no restart
+- **Autonomous handling:** Baton: a host's CPUs could bound its concurrency at start, as its pool already bounds placement
