@@ -59,7 +59,7 @@ run() {
   eval "$@" || { FAILED=1; return 1; }
 }
 
-# S-BTN-30 and S-BTN-8: a transport/program failure or a different gate is not proof.
+# S-BTN-32 and S-BTN-8: a transport/program failure or a different gate is not proof.
 expect_worker_refusal() {
   local status="$1" code="$2" out rc=0
   shift 2
@@ -249,7 +249,7 @@ run "$BATON owner -i '$WORK/keys/drill_owner' revoke home '$FP1' --yes"
 echo "+ the same cut, everywhere at once with an administrator key (a second compromised machine, '$FP2'):"
 run "$BATON admin -i '$WORK/keys/drill_admin' revoke '$FP2' --yes"
 echo "+ the revoked machine's next heartbeat (within its beat, 2 min) is refused — the probe:"
-expect_worker_refusal 401 unauthenticated W1 beat drill-compromised
+expect_worker_refusal 403 forbidden W1 beat drill-compromised
 run "$BATON blocked -i '$WORK/keys/drill_owner' home:DR-1"
 
 note "runbook 2 — stop the fleet's hands: the bar, the release, nothing new claimed"
