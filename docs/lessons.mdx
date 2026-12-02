@@ -837,8 +837,9 @@ the record was corrected, and the supervisor's old scratch `node_modules` were r
 
 Evidence: on vltava2 the owner ran `tests/executor-sandbox.mjs` from Fieldhouse 141b907 with `BATON_DIR` at the
 8cfa45d9 CLI. Every check after the first leg run failed, the credential and fence checks included, with
-`ERR_MODULE_NOT_FOUND …/src/runner/legClient.mjs` imported from `legProcess.mjs`: #543 made the leg wrapper one file,
-and 141b907's check starts the wrapper from the CLI's source. Fieldhouse #83 (`dea95da`) builds the wrapper first, and
+`ERR_MODULE_NOT_FOUND …/src/runner/legClient.mjs` imported from `legProcess.mjs`. The CLI has the file; the sandbox
+does not: since #543 the executor copies only the one-file wrapper into it, and 141b907's check starts the unbuilt
+`legProcess.mjs`, which imports `legClient.mjs`. Fieldhouse #83 (`dea95da`) builds the wrapper first, and
 its `sandbox/e2b/executor/` is byte-identical to 141b907's (digest `3f94da87…`). Reported by the vltava2 session.
 
 **An executor pin's live checks must be at least as new as the CLI pin: run them from a later Fieldhouse commit whose
