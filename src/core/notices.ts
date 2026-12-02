@@ -9,6 +9,7 @@
 import { BatonError } from './http';
 import { randomHex } from './db';
 import { checkMark, qualify } from './validate';
+import type { PostedDecisionOption } from './board';
 import { decisionOptionActions } from './blocks';
 import type { Store } from './ports';
 import { OVER_SQL, type QueueOver } from './queues';
@@ -291,9 +292,9 @@ export class Notices {
       `SELECT d.asks, d.url, d.question, d.options_json, t.title, t.repository_id, t.local_id FROM ticket_decisions d JOIN tickets t ON t.id = d.ticket_id
        WHERE d.ticket_id = ? AND d.decision_id = ?`, ticket, decision)[0];
     if (!d) return null;
-    let options: { id: string; grants?: { leg: string; runs: number } }[] | null = null;
+    let options: PostedDecisionOption[] | null = null;
     try {
-      options = d.options_json ? (JSON.parse(d.options_json) as { id: string; grants?: { leg: string; runs: number } }[]) : null;
+      options = d.options_json ? (JSON.parse(d.options_json) as PostedDecisionOption[]) : null;
     } catch { /* stored by Blocks.posted from a checked post: never malformed */ }
     // B-110: the options the owner may answer, each with its computed action (B-133).
     const computed = decisionOptionActions(decision, options);

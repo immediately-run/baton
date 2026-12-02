@@ -103,6 +103,7 @@ describe('the standard courses (R-BTN-131)', () => {
 
   it('a leg whose next waits on someone outside the claim suspends it; every other leg goes on', () => {
     const waits = new Set([
+      'create-pr review owner', // B-437, S-BTN-309: fix waits for the owner's answer.
       'create-pr adjudicate owner', 'review-pr review changes', 'decision prepare',
       'build-app define', 'build-app design', 'build-app architect', 'build-app plan', 'build-app file', 'build-app verify building',
       // create-spec's two interactive legs: the owner's session is run by the owner, so the claim
@@ -114,8 +115,8 @@ describe('the standard courses (R-BTN-131)', () => {
           if (leg === 'reconcile') continue; // S-BTN-309 exercises its evidence-dependent results.
         if (stub.tests) continue; // B-110: the gate suspends nothing — it advances green or red
         for (const answer of stub.ask?.values ?? [undefined]) {
-          // A first run's position (B-110: create-pr's review suspends only on its last round,
-          // queuing the owner's adjudicate — defaults-cli.test.ts drives that).
+          // A first run's position. For `changes`, create-pr's review suspends only on the
+          // last round, queuing the owner's adjudicate (covered in defaults-cli.test.ts).
           const pos = positionOf(stub, answer, 1);
           const key = [b.id, leg, answer].filter(Boolean).join(' ');
           expect(pos.suspend === true, key).toBe(waits.has(key));

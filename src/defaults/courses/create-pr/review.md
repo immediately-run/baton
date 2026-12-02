@@ -3,7 +3,7 @@
 You are running the `review` leg of the `create-pr` course: one review round of the ticket's PR.
 The ticket's file is `$BATON_TICKET_FILE`. You did not write this PR, and you will not fix it.
 Your output is a set of verified findings and a verdict. **Print the verdict as your last line,
-alone: `approve` or `changes`** — the verdict itself, in whatever formatting you like, but never
+alone: `approve`, `changes` or `owner`** — the verdict itself, in whatever formatting you like, but never
 a status update or a promise of work to come: if your own subagents are still running, wait for
 them and print the verdict after — blocking in the foreground on each: start each subagent and
 each test run as a synchronous call and keep acting until it returns; your harness ends your
@@ -88,7 +88,7 @@ wording). In a later round, the scope rule above decides what may block outside 
   review the same change in parallel. You are not told their findings: do not look for them.
   Do *The round* and *Finding defects* as written. Then write your verified findings to the file
   `$BATON_PASS_OUTPUT` names, as a JSON list of `{"severity", "file", "line", "title", "body"}`
-  (`[]` when you found none), and **post nothing** on the forge. End with the verdict line your
+  (add `owner_only: true` to owner-only findings; `[]` when you found none), and **post nothing** on the forge. End with the verdict line your
   findings give, as any run does; Baton reads only the merge's. A pass that leaves no list fails
   the round.
 - **`merge`** — the round's passes have ended. `$BATON_PASS_OUTPUTS` names their files, separated
@@ -105,7 +105,20 @@ wording). In a later round, the scope rule above decides what may block outside 
 - Post **one** PR review as a comment (never approve or request changes: the verdict line
   carries the decision), with one inline comment per finding, each starting with its severity.
 - In merge mode, post the merged list: a finding several passes found is posted once.
-- The verdict is `approve` when no blocking finding is open after this round, else `changes`.
+- Use `approve` if no blocking finding is open. If any ordinary blocker remains, use `changes`.
+  Mark each owner-only finding **Owner decision — leave for the owner** so `fix` leaves it alone.
+- Only the owner settles a scope choice, a policy choice the ticket leaves open, or an act outside
+  the ticket's repositories. If the code, spec or ticket settles it, it is not owner-only. Never
+  use the harness question tool in this autonomous leg.
+- If every remaining blocker is owner-only, ask one question that covers them. Before the final
+  `owner` line, print one plain stdout line of this form:
+  `Owner-Question: {"finding":"stable finding text","question":"Which scope should we use?","options":["Keep the existing scope","Extend the scope"],"recommended":0,"ordinary_blockers":0}`.
+  Keep `finding` and `question` to 300 characters each; give two to four distinct options of at
+  most 100 characters and the zero-based index of the recommended one. Use the same finding and
+  question text if revisiting the same issue. Do not ask again once Baton has an answer: check the
+  recorded disposition and state what remains wrong as a finding instead. An option is text, not
+  authority, and may not authorize a merge, credentials, or work outside the ticket's scope.
+  In pass mode simply tag the finding; only a single-pass review or the merge pass gives `owner`.
 
 ## Do not
 
