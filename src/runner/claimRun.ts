@@ -1129,6 +1129,8 @@ export class ClaimRun {
         ...(verdict.kind === 'suspend' && verdict.outputs ? { outputs: verdict.outputs } : {}),
         ...(verdict.kind === 'suspend' && verdict.detail ? { detail: verdict.detail } : {}),
         ...(verdict.kind === 'suspend' && closed ? { ended_at_sha: closed } : {}),
+        ...(verdict.kind === 'suspend' && closed && verdict.reached === at
+          && (result as { finished_self_loop?: unknown }).finished_self_loop === true ? { finished_self_loop: true } : {}),
         ...(verdict.kind === 'release' && legName === 'review' && closed && /#(?:issuecomment|pullrequestreview)-\d+$/.test(closed) ? { verdict_ref: closed } : {}),
       }, await this.callHandoff(script, ctx));
     }

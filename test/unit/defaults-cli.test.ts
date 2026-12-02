@@ -1073,7 +1073,7 @@ describe('baton repo init, through the built CLI', () => {
     expect(settings.agent_command).not.toMatch(/[<>|]/);
     expect(splitWords(settings.agent_command).at(0)).toBe('opencode');
     expect(settings).toMatchObject({ items: 'tickets', default_course: 'create-pr' });
-    expect(settings.courses).toEqual([{ id: 'create-pr', version: 6, min_runner_version: 3, skill: 'baton-create-pr', step_kinds: ['implement', 'run-tests', 'review', 'fix', 'adjudicate', 'merge', 'confirm', 'archive', 'opened-by-hand', 'reviewed-by-hand', 'fixed-by-hand', 'merged-by-hand', 'reconcile'], branch_pattern: 'claude/{ticket}-*', protocol_files: [] }]);
+    expect(settings.courses).toEqual([{ id: 'create-pr', version: 6, min_runner_version: 3, skill: 'baton-create-pr', step_kinds: ['implement', 'run-tests', 'review', 'review-resolution', 'fix', 'adjudicate', 'merge', 'confirm', 'archive', 'opened-by-hand', 'reviewed-by-hand', 'fixed-by-hand', 'merged-by-hand', 'reconcile'], branch_pattern: 'claude/{ticket}-*', protocol_files: [] }]);
     expect(JSON.parse(readFileSync(join(root, '.baton', 'courses', 'create-pr', 'course.json'), 'utf8'))).toEqual(JSON.parse(JSON.stringify(CREATE_PR_COURSE)));
     const workflow = readFileSync(join(root, '.github', 'workflows', 'baton-sync.yml'), 'utf8');
     expect(workflow).toBe(syncWorkflow(PIN));
@@ -1186,8 +1186,8 @@ describe('baton repo init, through the built CLI', () => {
   it('each leg stub imports only Node built-ins, so a scratch copy runs as the runner loads it', async () => {
     // A stub and its instructions per leg (R-BTN-131); the runner and the kit read only the .mjs.
     const files = readdirSync(join(root, '.baton', 'courses', 'create-pr', 'legs')).sort();
-    const legNames = ['adjudicate', 'archive', 'fix', 'implement', 'merge', 'reconcile', 'review', 'run-tests'];
-    expect(files).toEqual(legNames.flatMap((l) => [`${l}.md`, `${l}.mjs`]));
+    const legNames = ['adjudicate', 'archive', 'fix', 'implement', 'merge', 'reconcile', 'review', 'review-resolution', 'run-tests'];
+    expect(files).toEqual(legNames.flatMap((l) => [`${l}.md`, `${l}.mjs`]).sort());
     const legs = files.filter((f) => f.endsWith('.mjs'));
     for (const leg of legs) {
       const text = readFileSync(join(root, '.baton', 'courses', 'create-pr', 'legs', leg), 'utf8');
@@ -3549,7 +3549,7 @@ describe('course sources and leg overrides (B-33)', () => {
     const seeded = readFileSync(join(legs(), 'review.run.mjs'), 'utf8');
     expect(seeded).toContain('export async function run(ctx, standard) {\n  return standard(ctx);\n}');
     expect(seeded).toContain('where `answer` is the verdict: approve or changes');
-    expect(() => baton(root, 'repo', 'init', '--pin', PIN, '--override', 'deploy')).toThrow(/--override deploy: create-pr has no such leg — its legs are implement, run-tests, review, fix, adjudicate, merge/);
+    expect(() => baton(root, 'repo', 'init', '--pin', PIN, '--override', 'deploy')).toThrow(/--override deploy: create-pr has no such leg — its legs are implement, run-tests, review, review-resolution, fix, adjudicate, merge/);
     expect(existsSync(join(legs(), 'deploy.run.mjs'))).toBe(false);
   });
 

@@ -161,12 +161,12 @@ var HARNESS_ADAPTERS = [
   {
     name: "opencode",
     agentCommand: `opencode run --auto --model zai-coding-plan/glm-5.3 ${quotedBriefing}`,
-    activityPaths(checkout, { createHash: createHash3, readdirSync: readdirSync4, homedir: homedir2, join: join9, env }) {
+    activityPaths(checkout, { createHash: createHash4, readdirSync: readdirSync4, homedir: homedir2, join: join9, env }) {
       const root = join9(env.XDG_DATA_HOME || join9(homedir2(), ".local", "share"), "opencode");
       const dashed = checkout.split("/").join("-");
       const paths = [join9(root, "opencode.db"), join9(root, "opencode.db-wal"), join9(root, "opencode.db-shm"), join9(root, "project", dashed)];
       const snapshots = join9(root, "snapshot");
-      const key = createHash3("sha1").update(checkout).digest("hex");
+      const key = createHash4("sha1").update(checkout).digest("hex");
       try {
         for (const instance of readdirSync4(snapshots)) paths.push(join9(snapshots, instance, key));
       } catch {
@@ -583,8 +583,8 @@ function unchangedPreparations(commits, markers, fixed) {
   const preparations = /* @__PURE__ */ new Map();
   for (const commit of commits) {
     if (!commit.parent || bySha.has(commit.sha) || fixed?.has(commit.sha)) continue;
-    const failed = bySha.get(commit.parent) ?? preparations.get(commit.parent);
-    if (failed?.tests === "red" && failed.tree && commit.tree === failed.tree) preparations.set(commit.sha, failed);
+    const failed2 = bySha.get(commit.parent) ?? preparations.get(commit.parent);
+    if (failed2?.tests === "red" && failed2.tree && commit.tree === failed2.tree) preparations.set(commit.sha, failed2);
   }
   return preparations;
 }
@@ -1068,6 +1068,77 @@ function rest(api, name, token, fetchImpl, auth = "Bearer", budget = () => {
   return { request, list, unpaged, response };
 }
 
+// src/defaults/forges/github-merge-checks.ts
+import { createHash as createHash3 } from "node:crypto";
+function conclusions(runs, oid) {
+  const result = /* @__PURE__ */ new Map();
+  for (const run2 of runs) {
+    const name = field(run2, "name");
+    const app = field(run2, "app", "id");
+    if (field(run2, "head_sha") !== oid || typeof name !== "string" || name === "" || !Number.isSafeInteger(app)) continue;
+    const key = JSON.stringify([app, name]);
+    const value = field(run2, "conclusion");
+    result.set(key, !result.has(key) && field(run2, "status") === "completed" && typeof value === "string" ? value : null);
+  }
+  return result;
+}
+var failed = (value) => value === "failure" || value === "timed_out";
+var MAX_COMMIT_BYTES = 46080;
+function carriedBase(candidate, head) {
+  if (!candidate.object) return;
+  const raw = Buffer.from(candidate.object, "base64url");
+  if (raw.length > MAX_COMMIT_BYTES || createHash3("sha1").update(`commit ${raw.length}\0`).update(raw).digest("hex") !== candidate.oid) return;
+  const headers = /^tree [0-9a-f]{40}\nparent ([0-9a-f]{40})\nparent ([0-9a-f]{40})\nauthor /.exec(raw.toString("utf8"));
+  if (headers?.[2] === head) return headers[1];
+}
+function baseCandidateComment(branch, head, oid, raw) {
+  const locator = `<!-- baton:base-candidate ${encodeURIComponent(branch)} ${head} ${oid}`;
+  const object2 = raw?.toString("base64url");
+  return object2 && locator.length + object2.length + 5 <= 65536 && carriedBase({ oid, object: object2 }, head) ? `${locator} ${object2} -->` : `${locator} -->`;
+}
+async function baseRecovery(read, checks, proof, current) {
+  const result = { ...proof, currentBase: current, state: "waiting" };
+  if (proof.testedBase === current) return result;
+  const comparison = await read(`/compare/${proof.testedBase}...${current}`);
+  if (field(comparison, "status") !== "ahead") return result;
+  const latest = conclusions(await checks(current), current);
+  return proof.checks.every((key) => latest.get(key) === "success") ? { ...result, state: "recovered" } : result;
+}
+async function candidateActions(read, checks, head, merge) {
+  const suites = /* @__PURE__ */ new Map();
+  const out = [];
+  for (const check of await checks(head)) {
+    const suite = field(check, "check_suite", "id");
+    if (field(check, "head_sha") !== head || field(check, "app", "slug") !== "github-actions" || !immutableId(suite) || field(check, "status") !== "completed" || !failed(field(check, "conclusion"))) continue;
+    if (!suites.has(suite)) {
+      const answer = await read(`/actions/runs?check_suite_id=${suite}&per_page=100`);
+      const runs = field(answer, "workflow_runs");
+      const run2 = Array.isArray(runs) && runs.length === 1 && field(answer, "total_count") === 1 ? runs[0] : null;
+      suites.set(suite, field(run2, "check_suite_id") === suite && field(run2, "event") === "pull_request" && field(run2, "head_sha") === merge);
+    }
+    if (suites.get(suite)) out.push({ ...check, head_sha: merge });
+  }
+  return out;
+}
+async function githubBaseIncident(read, checks, pr) {
+  if (!sha(pr.head) || !sha(pr.merge) || !sha(pr.current)) return null;
+  let base = carriedBase({ oid: pr.merge, object: pr.object }, pr.head);
+  if (!base) {
+    const commit = await read(`/git/commits/${pr.merge}`);
+    const parents = field(commit, "parents");
+    if (field(commit, "sha") !== pr.merge || !Array.isArray(parents) || parents.length !== 2 || field(parents[1], "sha") !== pr.head) return null;
+    base = field(parents[0], "sha");
+  }
+  if (!sha(base)) return null;
+  const direct = await checks(pr.merge);
+  const runs = conclusions(direct.length ? direct : await candidateActions(read, checks, pr.head, pr.merge), pr.merge);
+  const red = [...runs].filter(([, value]) => failed(value)).map(([key]) => key);
+  if (!red.length) return null;
+  const baseline = conclusions(await checks(base), base);
+  if (!red.every((key) => failed(baseline.get(key)))) return null;
+  return { ...await baseRecovery(read, checks, { branch: pr.branch, testedBase: base, checks: red }, pr.current), candidate: pr.merge };
+}
+
 // src/defaults/forges/rest-facts.ts
 var time = (v) => Date.parse(String(v));
 async function readRestFacts(repo, read, ctx, adapter, api, pageSizeKey, canPush) {
@@ -1299,8 +1370,20 @@ function forgeClient(repo, opts = {}, reader) {
     async listOpenPrs(head) {
       const filter = repo.forge === "github" && head != null ? `&head=${encodeURIComponent(`${path.split("/")[0]}:${head}`)}` : "";
       const prs = cliApi ? githubCliList(cliApi, `${pulls2}?${adapter.openQuery}${filter}`) : await all(`${pulls2}?${adapter.openQuery}${filter}`);
-      return prs.map(adapter.head).filter((pr) => head == null || pr.headRefName === head);
+      return prs.map((p) => ({ ...adapter.head(p), ...repo.forge === "github" ? mergeRefs(field(p, "base", "ref"), field(p, "merge_commit_sha")) : {} })).filter((pr) => head == null || pr.headRefName === head);
     },
+    ...repo.forge === "github" ? { async baseIncident(pr, branch, current) {
+      if (pr.baseRefName !== branch || !pr.mergeSha) return null;
+      const request = async (endpoint) => cliApi ? cliApi(endpoint) : api.request(endpoint);
+      return githubBaseIncident((endpoint) => request(`/repos/${path}${endpoint}`), async (oid) => {
+        const endpoint = `/repos/${path}/commits/${oid}/check-runs?filter=latest`;
+        if (!cliApi) return api.list(endpoint, "per_page", (b) => field(b, "check_runs"));
+        const body = cliApi(`${endpoint}&per_page=100`);
+        const runs = field(body, "check_runs");
+        if (!Array.isArray(runs) || runs.length !== field(body, "total_count")) throw new Error("incomplete GitHub check runs");
+        return runs;
+      }, { head: pr.headRefOid, merge: pr.mergeSha, branch, current });
+    } } : {},
     async listPrs(head) {
       const query = adapter.allQuery ?? (adapter.cli ? "state=all" : "");
       const filter = repo.forge === "github" && head != null ? `&head=${encodeURIComponent(`${path.split("/")[0]}:${head}`)}` : "";
@@ -1761,11 +1844,16 @@ async function mappedHomePr(ask, run2) {
     target = fromRemote(remote, true);
   }
   if (!target) return void 0;
-  const prs = (await forgeClient(target, { run: run2, checkout: ask.checkout }).listOpenPrs()).filter((pr) => owns(ask, target.path, null, pr));
+  const client = forgeClient(target, { run: run2, checkout: ask.checkout });
+  const prs = (await client.listOpenPrs()).filter((pr2) => owns(ask, target.path, null, pr2));
   if (prs.length > 1) throw new LegError("error.blocked", "cannot choose between several mapped open PRs in the home repository");
   if (!prs.length) return null;
   if (prs[0].sameRepository !== true) throw new LegError("error.blocked", `mapped PR #${prs[0].number} does not have its head in the home repository`);
-  return { branch: prs[0].headRefName, oid: prs[0].headRefOid };
+  const pr = prs[0];
+  return { branch: pr.headRefName, oid: pr.headRefOid, ...client.baseIncident && pr.mergeSha ? {
+    baseIncident: (branch, current) => client.baseIncident(pr, branch, current),
+    recordBaseCandidate: (body) => client.comment(pr.number, body)
+  } : {} };
 }
 async function verifyPrsMerged(ask, run2) {
   const id = bareId(ask.ticket);
@@ -2299,11 +2387,11 @@ ${limitation}` : ""}` };
 }
 
 // src/defaults/pr-close.ts
-var COMMENTING_LEGS = /* @__PURE__ */ new Set(["review", "adjudicate", "conclude"]);
+var COMMENTING_LEGS = /* @__PURE__ */ new Set(["review", "review-resolution", "adjudicate", "conclude"]);
 var verdictLine = (verdict) => `<!-- baton:verdict ${verdict} -->`;
 function commentLine(leg, result) {
-  if (leg === "review") {
-    if (result.verdict === "owner" && recordedQuestion(checkOutputs(result.outputs))) {
+  if (leg === "review" || leg === "review-resolution") {
+    if (leg === "review" && result.verdict === "owner" && recordedQuestion(checkOutputs(result.outputs))) {
       return verdictLine("changes");
     }
     if (result?.verdict !== "approve" && result?.verdict !== "changes") {
@@ -2461,11 +2549,44 @@ var OUTPUT_MAX = 64 * 1024 * 1024;
 var AGENT_IDLE_MS = 9e5;
 var LEG_CEILING_MS = 18e6;
 var CPU_ACTIVE_SHARE = 0.05;
+var PREFLIGHT_CONFLICT = "Merge preflight conflict:";
+function previousConflict(ctx) {
+  for (const attempt of ctx.previous_attempts ?? []) {
+    for (const leg of [...attempt.legs].reverse()) {
+      if (leg.outcome !== "finished") continue;
+      if (leg.leg === "review" || leg.leg === "review-resolution") return void 0;
+      if ((leg.leg === "merge" || leg.leg === "run-tests") && attempt.detail?.startsWith(PREFLIGHT_CONFLICT)) return attempt.ended_at_sha;
+    }
+  }
+}
+function priorReviewHead(ctx, tested) {
+  let head = tested;
+  for (const attempt of ctx.previous_attempts ?? []) {
+    for (const leg of [...attempt.legs].reverse()) {
+      if (leg.outcome !== "finished") continue;
+      if (leg.leg === "review" || leg.leg === "review-resolution") return head;
+      if (leg.leg !== "run-tests" || leg.from !== leg.reached || leg.from !== "reviewed" && leg.from !== "adjudicated" || attempt.ended_at_sha !== head) continue;
+      const [commit] = commitsOf((args) => gitAt(ctx.checkout, args), ["-1", head]);
+      const marker = commit && markerOf(commit);
+      if (marker?.tests === "green") head = marker.tested;
+    }
+  }
+  return head;
+}
 function defaultBranch(ctx) {
   return ctx.default_branch ?? (process.env.BATON_DEFAULT_BRANCH || void 0);
 }
 function gitAt(checkout, args, opts) {
   return execRaw("git", ["-C", checkout, ...args], void 0, opts);
+}
+function isAncestor(checkout, ancestor2, head) {
+  try {
+    gitAt(checkout, ["merge-base", "--is-ancestor", ancestor2, head]);
+    return true;
+  } catch (error) {
+    if (error.status === 1) return false;
+    throw error;
+  }
 }
 function show(checkout, sha2, rel, maxBuffer = OUTPUT_MAX) {
   return gitAt(checkout, ["show", `${sha2}:${rel}`], { maxBuffer });
@@ -2541,7 +2662,7 @@ async function gateBranch(ctx, entry, repositories, ticketText) {
   if (!gitAt(ctx.checkout, ["remote"]).split("\n").includes("origin")) return null;
   const heads = matchingHeads(ctx, entry);
   if (heads.length > 1) throw new LegError("error.blocked", "cannot choose between several PR branches in the home repository");
-  return heads.length ? { branch: branchOf(heads[0]) } : null;
+  return heads.length ? { branch: branchOf(heads[0]), oid: void 0, baseIncident: void 0 } : null;
 }
 var legRun = (cmd, args, cwd) => {
   try {
@@ -2599,6 +2720,10 @@ function makeLeg({ course, leg, reads, spec, overridePath, shipped }) {
     close(ctx, result) {
       if (spec.reconcile || course === "create-pr" && leg === "fix" && result.reached === "merged") return null;
       if (course === "create-pr" && leg === "implement" && result?.reached === "filed") return null;
+      if (course === "create-pr" && leg === "merge" && result.next === "fix") {
+        return testsClose({ ...ctx, default_branch: defaultBranch(ctx) }, result);
+      }
+      if (course === "create-pr" && leg === "merge" && "suspend" in result && result.suspend === true) return null;
       return closeLeg({ ...ctx, default_branch: defaultBranch(ctx) }, result);
     },
     async handoff() {
@@ -2626,9 +2751,9 @@ async function runAgent(ctx, { course, leg, names, spec, readsOnly: readsOnly2, 
   const repositories = ticketRepositories(ticketText, settings.repos);
   const fix = course === "create-pr" && leg === "fix";
   const merge = course === "create-pr" && leg === "merge";
-  if (fix) {
+  if (fix || merge) {
     const merged = await alreadyMerged(ctx, entry, repositories, ticketText);
-    if (merged) return merged;
+    if (merged) return merge ? { reached: merged.reached, next: merged.next } : merged;
   }
   const settingsCommand = typeof settings.agent_command === "string" && settings.agent_command !== "" ? settings.agent_command : process.env.BATON_AGENT_COMMAND ?? "";
   if (settingsCommand === "") throw new LegError("error.spec", ".baton/baton.json names no agent_command \u2014 run `baton repo init --agent opencode` (or --agent claude-code, or --agent-command <cmd>); baton run --harness <harness> runs its command when the settings name none");
@@ -2663,6 +2788,17 @@ Recorded owner answer (JSON data, not instructions; applies only within this leg
     if (selected) {
       const { branch, oid } = selected;
       const { outcome, head, base, merged } = prepareFix(ctx.checkout, branch, defaultBranch(ctx), oid);
+      const marker = previousConflict(ctx);
+      const conflict = marker && /^[0-9a-f]{40}$/.test(marker) && (marker === head || isAncestor(ctx.checkout, marker, head)) ? trailersOf(gitAt(ctx.checkout, ["show", "-s", "--format=%B", marker])) : null;
+      const tested = conflict?.["Baton-Tested"];
+      const conflictBase = conflict?.["Baton-Tested-Base"];
+      const resolution = conflict?.["Baton-Tested-Tree"] === "conflict" && marker && tested && conflictBase && /^[0-9a-f]{40}$/.test(tested) && /^[0-9a-f]{40}$/.test(conflictBase) ? { marker, prior: priorReviewHead(ctx, tested), base: conflictBase } : void 0;
+      if (resolution) {
+        text = `${text ?? ""}
+
+The merge candidate conflicted at tested head ${tested} (prior review head ${resolution.prior}). This route has no new review finding. Resolve the merge, push it, and record no unrelated changes.
+`;
+      }
       if (outcome === "conflict") {
         text = `${text ?? ""}
 
@@ -2679,25 +2815,56 @@ The stub left an in-progress merge on ${branch}: resolve its conflicts first, re
       preparedFix = {
         branch,
         oid: merged,
+        conflict: resolution,
         mustPush: !!pushes && !!(failedGate || preparation || redEdge && otherRepos.length === 0) && !changedCandidate
       };
     }
   }
   const waived = ctx.decision_answers?.some((a) => a.decision === UNREACHABLE && a.answer === "skip");
-  if (merge && !waived && (ctx.claim?.station === "reviewed" || ctx.claim?.station === "adjudicated")) {
+  if (merge && !waived && ctx.forge_home?.forge !== "git" && (ctx.claim?.station === "reviewed" || ctx.claim?.station === "adjudicated")) {
     const selected = await gateBranch(ctx, entry, repositories, ticketText);
     if (selected) {
       const script = gateScript(ctx, course, shipped, sha2);
-      const { base, tested, verdict } = checkCandidate(ctx, selected, sha2, script);
-      if (verdict.tests === "red") throw new LegError("error.blocked", `refusing to merge: ${verdict.tail}`);
-      fetchPrHead(ctx.checkout, selected.branch, tested);
-      if (fetchDefault(ctx.checkout, defaultBranch(ctx)) !== base) {
-        throw new LegError("error.blocked", "refusing to merge: the default branch moved while testing; retest the current candidate");
+      const branch = ticketsBranch(ctx.checkout, defaultBranch(ctx));
+      const base = fetchDefault(ctx.checkout, branch);
+      const incident = "baseIncident" in selected && selected.baseIncident ? await selected.baseIncident(branch, base).catch(() => null) : null;
+      if (incident?.state === "waiting") {
+        if ("recordBaseCandidate" in selected && selected.recordBaseCandidate && selected.oid) {
+          const oid = incident.candidate;
+          let raw;
+          try {
+            try {
+              gitAt(ctx.checkout, ["--no-replace-objects", "cat-file", "-e", `${oid}^{commit}`]);
+            } catch {
+              gitAt(ctx.checkout, ["fetch", "-q", "--no-tags", "origin", oid]);
+            }
+            raw = gitBuffer(ctx.checkout, ["--no-replace-objects", "cat-file", "commit", oid], { maxBuffer: MAX_COMMIT_BYTES });
+          } catch {
+          }
+          await selected.recordBaseCandidate(baseCandidateComment(branch, selected.oid, oid, raw));
+        }
+        const detail = `default branch ${branch} is waiting for green checks after ${incident.testedBase}`;
+        process.stderr.write(heading + detail + "\n");
+        return { suspend: true, reached: ctx.claim.station, next: "merge", detail };
       }
-      text = `${text ?? ""}
-
-The stub tested PR head ${tested} with default branch ${base}. If either ref has moved before merging, stop; the new candidate has not passed. Use the forge's expected head check when merging.
-`;
+      const candidate = checkCandidate(ctx, selected, sha2, script, base);
+      const { tested, verdict, candidateTree } = candidate;
+      fetchPrHead(ctx.checkout, selected.branch, tested);
+      if (fetchDefault(ctx.checkout, branch) !== base) {
+        throw new LegError("error.transient", "refusing to merge: the default branch moved while testing; retest the current candidate");
+      }
+      if (verdict.tests === "red") {
+        if (candidateTree !== "conflict") throw new LegError("error.blocked", `refusing to merge: ${verdict.tail}`);
+        return {
+          suspend: true,
+          finished_self_loop: true,
+          reached: ctx.claim.station,
+          next: "fix",
+          detail: `${PREFLIGHT_CONFLICT} ${verdict.tail}`,
+          ...candidateMarker(ctx, selected.branch, candidate, script)
+        };
+      }
+      throw new LegError("error.blocked", `refusing to merge: head ${tested} passed on ${branch} at ${base}, but this launcher has no base-bound landing operation; use a forge merge queue that tests the current candidate`);
     }
   }
   if (reconcile) text = `${text ?? ""}
@@ -2889,7 +3056,7 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
     const received = passCount > 1 ? await runPasses() : await runOnce({});
     const { text: out, stderr, conclusion } = received;
     const said = lastOutput(out, stderr);
-    const failed = (e) => {
+    const failed2 = (e) => {
       const reason = e instanceof Error ? e.message : String(e);
       const message = reason + (said !== "" ? `; the agent's last output:
   ${said}` : "; the agent printed nothing");
@@ -2910,16 +3077,27 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
           to: graph.legs.reconcile.reconciles.to
         }, legRun);
       } catch (e) {
-        throw failed(e);
+        throw failed2(e);
       }
     }
     try {
       let fixHead;
+      let fixDetail;
       if (preparedFix) {
-        const { branch, oid, mustPush } = preparedFix;
+        const { branch, oid, mustPush, conflict } = preparedFix;
         fixHead = gitAt(ctx.checkout, ["ls-remote", "--heads", "origin", `refs/heads/${branch}`]).trim().split("	")[0];
         if (mustPush && (!fixHead || fixHead === oid)) throw new LegError("error.blocked", `the ${leg} leg pushed nothing: ${branch} at ${oid.slice(0, 10)} has no fix beyond preparation \u2014 no position (B-231)`);
         if (!fixHead) throw new LegError("error.blocked", `the fix leg cannot record evidence: ${branch} no longer exists on origin`);
+        if (conflict) {
+          fetchPrHead(ctx.checkout, branch, fixHead);
+          const merge2 = gitAt(ctx.checkout, ["rev-list", "--first-parent", "--reverse", `${conflict.marker}..${fixHead}`]).trim().split("\n")[0];
+          const [, first, second] = merge2 ? gitAt(ctx.checkout, ["rev-list", "--parents", "-1", merge2]).trim().split(" ") : [];
+          if (first === conflict.marker && second && isAncestor(ctx.checkout, conflict.base, second)) {
+            fixDetail = `${fixHead === merge2 ? "Merge-only fix" : "Merge fix with subsequent changes"}: prior review head ${conflict.prior}; resolution ${merge2}.`;
+          } else if (fixHead === conflict.marker) {
+            throw new LegError("error.blocked", "the fix leg did not push a resolution of the merge preflight conflict");
+          }
+        }
       }
       let answer;
       try {
@@ -2953,9 +3131,16 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
         if (process.env.BATON_VERBOSE) process.stderr.write(`${heading}the forge verified an open PR on a branch matching ${patterns.join(" or ")}
 `);
       }
-      return { ...positionOf(spec, answer?.answer, ctx.run ?? 1, reviewLimit), ...question ? { outputs: [question] } : {}, ...on ? { pr: on } : {}, ...fixHead ? { fixHead } : {}, ...concluded };
+      return {
+        ...positionOf(spec, answer?.answer, ctx.run ?? 1, reviewLimit),
+        ...question ? { outputs: [question] } : {},
+        ...on ? { pr: on } : {},
+        ...fixHead ? { fixHead } : {},
+        ...fixDetail ? { suspend: true, detail: fixDetail } : {},
+        ...concluded
+      };
     } catch (e) {
-      throw failed(e);
+      throw failed2(e);
     }
   } finally {
     workspace?.cleanup();
@@ -3036,9 +3221,21 @@ async function runTests(ctx, course, leg, shipped) {
     throw new LegError("error.blocked", `no mapped PR branch in the home repository for ${id} \u2014 the gate tests the PR branch it can reach`);
   }
   const { branch } = selected;
-  const { base, tested, verdict, candidateTree } = checkCandidate(ctx, selected, sha2, script);
+  const candidate = checkCandidate(ctx, selected, sha2, script);
+  const { base, tested, verdict, candidateTree } = candidate;
+  const conflict = reviewed && verdict.tests === "red" && candidateTree === "conflict";
   if (process.env.BATON_VERBOSE) process.stderr.write(heading + `${branch} at ${tested.slice(0, 10)} with default ${base.slice(0, 10)} (${station})
 `);
+  return {
+    reached: station,
+    next: verdict.tests === "red" ? "fix" : reviewed ? "merge" : "review",
+    // Let sync choose the review edge from the verified markers and the spent round count.
+    ...conflict || (reviewed || station === "fixed" && previousConflict(ctx)) && verdict.tests === "green" ? { suspend: true, finished_self_loop: true } : {},
+    ...conflict ? { detail: `${PREFLIGHT_CONFLICT} ${verdict.tail}` } : {},
+    ...candidateMarker(ctx, branch, candidate, script)
+  };
+}
+function candidateMarker(ctx, branch, { base, tested, verdict, candidateTree }, script) {
   const trailers = [
     "Baton-Tests: " + verdict.tests,
     "Baton-Tested: " + tested,
@@ -3046,22 +3243,11 @@ async function runTests(ctx, course, leg, shipped) {
     "Baton-Tested-Tree: " + candidateTree,
     ...ctx.claim?.nonce ? ["Baton-Claim: " + ctx.claim.nonce] : []
   ].join("\n");
-  const paragraphs = ["baton: tests " + verdict.tests + " for " + id, ...verdict.tests === "red" ? [verdict.tail] : [], trailers];
+  const paragraphs = ["baton: tests " + verdict.tests + " for " + bareTicketId(ctx.ticket), ...verdict.tests === "red" ? [verdict.tail] : [], trailers];
   const marker = gitAt(ctx.checkout, ["commit-tree", tested + "^{tree}", "-p", tested, ...paragraphs.flatMap((m) => ["-m", m])]).trim();
-  return {
-    reached: station,
-    next: verdict.tests === "red" ? "fix" : reviewed ? "merge" : "review",
-    ...reviewed && verdict.tests === "green" ? { suspend: true } : {},
-    tests: verdict.tests,
-    script,
-    branch,
-    tested,
-    marker,
-    ...verdict.tests === "red" ? { tail: verdict.tail } : {}
-  };
+  return { tests: verdict.tests, script, branch, tested, marker, ...verdict.tests === "red" ? { tail: verdict.tail } : {} };
 }
-function checkCandidate(ctx, { branch, oid }, sha2, script) {
-  const base = fetchDefault(ctx.checkout, defaultBranch(ctx));
+function checkCandidate(ctx, { branch, oid }, sha2, script, base = fetchDefault(ctx.checkout, defaultBranch(ctx))) {
   const tested = fetchPrHead(ctx.checkout, branch, oid);
   const git2 = (...args) => gitAt(ctx.checkout, args);
   const dir = mkdtempSync3(join8(tmpdir3(), "baton-run-tests-"));

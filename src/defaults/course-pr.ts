@@ -137,9 +137,10 @@ export const CREATE_PR_COURSE = {
     // make sense now that legs are sandboxed and isolated); a deployment with one runner could
     // review nothing. The review instructions still ask for a different model when one is offered.
     review: { from: ['pr-open', 'fixed', 'reviewed'], to: 'reviewed', max_runs: DEFAULT_CREATE_PR_REVIEW_ROUNDS, autonomous: true, requires: { capabilities: ['inference:review'] }, passes: { count: 2, on: 'first-run' }, label: 'Review round' },
+    'review-resolution': { from: ['fixed'], to: 'reviewed', max_runs: 30, autonomous: true, requires: { capabilities: ['inference:review'] }, label: 'Review the merge conflict resolution' },
     fix: { from: ['reviewed', 'pr-open', 'fixed', 'adjudicated'], to: ['fixed', 'merged'], max_runs: 30, max_duration: CREATE_PR_ASK_DEADLINE_S, requires: { capabilities: ['inference:codegen-implement'] }, label: 'Fix or answer the findings' },
     adjudicate: { from: ['reviewed', 'fixed'], to: 'adjudicated', autonomous: true, label: 'The owner answers the last round' },
-    merge: { from: ['reviewed', 'adjudicated'], to: 'merged', autonomous: true, requires: { capabilities: ['inference:codegen-implement'] }, label: 'Merge and close the ticket' },
+    merge: { from: ['reviewed', 'adjudicated'], to: ['reviewed', 'adjudicated', 'merged'], max_runs: 30, autonomous: true, requires: { capabilities: ['inference:codegen-implement'] }, label: 'Merge and close the ticket' },
     // B-257: the person's confirmation — no runner is offered it (R-BTN-116); its options are
     // its outcomes, `confirmed` and `filed`.
     confirm: { from: ['delivered'], to: ['confirmed', 'filed'], kind: 'person', asks: 'owner', answer_source: 'person', max_runs: 3, label: 'A person confirms it was already delivered' },
@@ -259,16 +260,19 @@ export function siblingCiOf(facts: PrFact[]): 'green' | 'red' | 'running' {
 /** A PR's verdicts, oldest first. */
 const verdictsOf = (f: PrFact) => [...f.reviews].filter((r) => verdictOf(r) != null).sort((a, b) => a.submittedAt - b.submittedAt);
 
+export const isReviewRound = (leg: string): boolean => leg === 'review' || leg === 'review-resolution';
+
 /** A completed standard review's close posts a validated verdict before returning a comment
  *  URL (pr-close.ts). A retired verdict still spends a round, but its retirement does not
  *  make an even older verdict current again. In-scope verdicts still need forge trust. */
 function recordedReviews(record: RecordedLeg[], ticket: SourceTicket, home: string | null | undefined, verdicts: Map<string, PrFact['reviews'][number]>, active: ReadonlySet<string | undefined>) {
   const seen = new Set<string>();
   const current: PrFact['reviews'] = [];
+  const legs = new Map<string, string>();
+  const historicalLegs: string[] = [];
   const questions = new Map<string, ReviewQuestion>();
-  let historical = 0;
   for (const r of record) {
-    if (r.ticket !== ticket.id || r.leg !== 'review' || seen.has(r.evidence)) continue;
+    if (r.ticket !== ticket.id || !isReviewRound(r.leg) || seen.has(r.evidence)) continue;
     const question = r.reached === 'reviewed' && r.finished_at != null ? recordedQuestion(r.outputs) : null;
     if (question) questions.set(r.evidence, question);
     // The question belongs to the ticket; editing or deleting the comment does not answer it.
@@ -276,7 +280,7 @@ function recordedReviews(record: RecordedLeg[], ticket: SourceTicket, home: stri
     const verdict = question ? { url: r.evidence, author: 'baton', state: 'CHANGES_REQUESTED' as const, submittedAt: observed?.submittedAt ?? r.finished_at! } : observed;
     // The record is newest first. Only the reviews after the last retired round can
     // describe the active change; in particular, an earlier approval cannot revive.
-    if (verdict && (question || active.has(r.evidence)) && historical === 0) current.push(verdict);
+    if (verdict && (question || active.has(r.evidence)) && historicalLegs.length === 0) current.push(verdict);
     else {
       if (!verdict) {
         const [page, fragment, extra] = r.evidence.split('#');
@@ -285,13 +289,14 @@ function recordedReviews(record: RecordedLeg[], ticket: SourceTicket, home: stri
           && /^(?:issuecomment-|note_)\d+$/.test(fragment ?? '') && old && home
           && !sameRepo(old.path, home) && !ticket.repos?.some((repo) => sameRepo(old.path, repo)))) continue;
       }
-      historical++;
+      historicalLegs.push(r.leg);
     }
     seen.add(r.evidence);
+    legs.set(r.evidence, r.leg);
   }
   // syncRecord serves finished runs newest first. Reverse before the stable timestamp sort so
   // a later recorded run wins when the forge timestamps two verdicts in the same second.
-  return { historical, current: current.reverse().sort((a, b) => a.submittedAt - b.submittedAt), questions };
+  return { historical: historicalLegs.reverse(), current: current.reverse().sort((a, b) => a.submittedAt - b.submittedAt), legs, questions };
 }
 
 /** A PR course's names for the legs its timeline walks (R-BTN-74's steps are the graph's legs,
@@ -343,7 +348,7 @@ function commitEvents(f: PrFact, counted: GateMarker[], answers: RoundAnswer[], 
  * them are one review; create-pr counts every recorded verdict instead.
  *
  * Under the gate (B-110), the walk reads one order of recorded verdicts, content pushes and the
- * branch's counted `Baton-Tests` markers (`markers`, verified against Baton's record): each marker is the `run-tests` leg's own step, at the station
+ * branch's counted `Baton-Tests` markers (verified against Baton's record): each marks a gate or merge preflight step at the station
  * the path rested at when it landed; a push after a red marker is the `back` leg's work landing
  * wherever the push came from (the implement → run-tests → fix edge — making the tests green is
  * fixing), so it is a `back` step like a push after a verdict; and a run of pushes with nothing
@@ -362,10 +367,10 @@ function timelineOf(f: PrFact, legs: TimelineLegs = CREATE_PR_LEGS, input?: Plac
   }
   // Carry old rounds into the path before walking the active change. A replacement's push
   // is the work after those reviews, even if a review finished recording after the push.
-  for (let i = 0; i < input.reviews.historical; i++) path.push({ leg: 'review', reached: 'reviewed' });
-  type Ev = CommitEvent | { t: number; kind: 'verdict' | 'owner' | 'fixed' | 'owner-fixed' } | { t: number; kind: 'answer'; a: RoundAnswer };
+  for (const leg of input.reviews.historical) path.push({ leg, reached: 'reviewed' });
+  type Ev = CommitEvent | { t: number; kind: 'verdict' | 'owner'; leg: string } | { t: number; kind: 'fixed' | 'owner-fixed' } | { t: number; kind: 'answer'; a: RoundAnswer };
   const events: Ev[] = [
-    ...input.reviews.current.map((v): Ev => ({ t: v.submittedAt, kind: v.url && input.reviews.questions.has(v.url) ? 'owner' : 'verdict' })),
+    ...input.reviews.current.map((v): Ev => ({ t: v.submittedAt, kind: v.url && input.reviews.questions.has(v.url) ? 'owner' : 'verdict', leg: input.reviews.legs.get(v.url ?? '') ?? 'review' })),
     ...input.roundAnswers.map((a): Ev => ({ t: a.at, kind: 'answer', a })),
     ...input.reviewFixes.map((t): Ev => ({ t, kind: 'fixed' })),
     ...input.questionFixes.map((t): Ev => ({ t, kind: 'owner-fixed' })),
@@ -378,12 +383,12 @@ function timelineOf(f: PrFact, legs: TimelineLegs = CREATE_PR_LEGS, input?: Plac
   for (const ev of events) {
     const rest = path.at(-1)!.reached;
     if (ev.kind === 'answer') {
-      if ((rest !== 'reviewed' && rest !== 'fixed') || path.filter((s) => s.leg === 'review').length !== ev.a.rounds) continue;
+      if ((rest !== 'reviewed' && rest !== 'fixed') || path.filter((s) => isReviewRound(s.leg)).length !== ev.a.rounds) continue;
       if (ev.a.answer === 'round') granted = true;
       else path.push({ leg: 'adjudicate', reached: 'adjudicated' });
     } else if (ev.kind === 'verdict' || ev.kind === 'owner') {
       if (rest === 'adjudicated') continue;
-      path.push({ leg: 'review', reached: 'reviewed' });
+      path.push({ leg: ev.leg, reached: 'reviewed' });
       granted = false;
       owner = ev.kind === 'owner';
       red = false;
@@ -407,7 +412,7 @@ function timelineOf(f: PrFact, legs: TimelineLegs = CREATE_PR_LEGS, input?: Plac
       if (owner) continue;
       red = ev.m.tests === 'red';
       run = false;
-      path.push({ leg: 'run-tests', reached: rest });
+      if (!ev.m.leg || rest === ev.m.reached) path.push({ leg: ev.m.leg ?? 'run-tests', reached: rest });
     }
   }
   return path;
@@ -557,6 +562,8 @@ interface PlaceInput {
   roundAnswers: RoundAnswer[];
   reviewFixes: number[];
   reviews: ReturnType<typeof recordedReviews>;
+  /** A verified merge conflict on the active home branch, newer than any recorded review. */
+  pendingConflictReview?: boolean;
   questionFixes: number[];
   questionFix?: RecordedLeg;
   position?: { station: string; path: Step[] };
@@ -566,7 +573,7 @@ interface PlaceInput {
   unreachable: string[];
 }
 
-const NO_GATE: PlaceInput = { gate: 'green', commits: [], answers: new Map(), roundAnswers: [], reviewFixes: [], questionFixes: [], reviews: { historical: 0, current: [], questions: new Map() }, url: null, unreachable: [] };
+const NO_GATE: PlaceInput = { gate: 'green', commits: [], answers: new Map(), roundAnswers: [], reviewFixes: [], questionFixes: [], reviews: { historical: [], current: [], legs: new Map(), questions: new Map() }, url: null, unreachable: [] };
 
 function reviewQuestionPlacement(path: Step[], decision: PostedDecision, answer: string | undefined, hasOpenPr: boolean): PostedStation {
   if (decision.options?.some((o) => o.id === answer)) {
@@ -620,7 +627,7 @@ const unreachableDecision = (prs: string[], url: string | null): NonNullable<Pos
 function placeOf(fact: PrFact, graph: PrGraph, bounds: PrBounds = boundsOf(graph), pending = false, input: PlaceInput = NO_GATE): PostedStation {
   const { position } = input;
   const walked = timelineOf(fact, bounds.legs, bounds.gate ? input : undefined);
-  const rounds = bounds.gate ? input.reviews.historical + input.reviews.current.length : walked.filter((s) => s.leg === 'review').length;
+  const rounds = bounds.gate ? input.reviews.historical.length + input.reviews.current.length : walked.filter((s) => s.leg === 'review').length;
   const path = position ? [...position.path] : walked;
   const last = position?.station ?? path.at(-1)!.reached;
   const verdict = bounds.gate ? input.reviews.current.at(-1) : verdictsOf(fact).at(-1);
@@ -636,8 +643,9 @@ function placeOf(fact: PrFact, graph: PrGraph, bounds: PrBounds = boundsOf(graph
   const spent = rounds >= bounds.rounds;
   const answer = bounds.gate ? input.answers.get(`review-rounds-${rounds}`) : undefined;
   const fixed = last === 'fixed' || replacementAtReviewed;
+  const reReview = last === 'fixed' && input.pendingConflictReview && graph.legs?.['review-resolution'] != null;
   const canAdjudicate = last === 'adjudicated' || (fixed ? bounds.gate && input.gate === 'green' : last === 'reviewed');
-  const adjudication: 'merge' | 'owner' | 'round' | null = !bounds.adjudicates || !canAdjudicate ? null
+  const adjudication: 'merge' | 'owner' | 'round' | null = !bounds.adjudicates || !canAdjudicate || reReview ? null
     : bounds.gate ? (spent && (answer === 'merge' || answer === 'owner' || answer === 'round') ? answer : null)
       : adjudicationOf(fact);
   const question = () => ({ ...at(last, path, [{ leg: 'adjudicate', state: 'waiting', waiting_on: 'owner' }]), decisions: [roundsDecision(rounds, input.url ?? fact.url ?? null)] });
@@ -695,6 +703,7 @@ function placeOf(fact: PrFact, graph: PrGraph, bounds: PrBounds = boundsOf(graph
       if (input.gate === 'open') return at(last, path, [{ leg: 'run-tests', state: 'ready', waiting_on: null }]);
       if (input.gate === 'red') return at(last, path, [{ leg: bounds.back, state: 'ready', waiting_on: null }]);
       if (input.gate === 'ci') return at(last, path, [{ leg: 'review', state: 'waiting', waiting_on: 'ci' }]);
+      if (reReview && spent) return at(last, path, [{ leg: 'review-resolution', state: wait ? 'waiting' : 'ready', waiting_on: wait }]);
       if (fixed && spent && bounds.adjudicates) return question();
     }
     return at(last, path, [{ leg: 'review', state: wait ? 'waiting' : 'ready', waiting_on: wait }]);
@@ -720,7 +729,7 @@ function placeOf(fact: PrFact, graph: PrGraph, bounds: PrBounds = boundsOf(graph
 }
 
 function isReplacementAtReviewed(station: string, reviews: PlaceInput['reviews']): boolean {
-  return station === 'reviewed' && reviews.current.length === 0 && reviews.historical > 0;
+  return station === 'reviewed' && reviews.current.length === 0 && reviews.historical.length > 0;
 }
 
 /** A wildcard match, not a regex: `*` matches any run of characters (the same walk the core's
@@ -899,7 +908,7 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
       continue;
     }
     // The gate (B-110): each PR's markers count only as the evidence Baton recorded for a
-    // run-tests leg of this ticket (the claim's nonce and its advance's evidence sha, read with
+    // gate or merge preflight of this ticket (the claim's nonce and its evidence sha, read with
     // the sync's observation) — a pusher can write any trailer, not Baton's record. A counted
     // marker changes no tree, so it is no push. A preparation that only materializes the
     // failed tree isn't a fix either. The gate's state is read in commit order.
@@ -919,14 +928,14 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
     // Recorded reviews are ticket-wide; only current PRs can drive the next merge or fix.
     const activeReviewRefs = new Set(fact.reviews.map((v) => v.url));
     const reviews = recordedReviews(record, t, ctx.repository, verdictByUrl, activeReviewRefs);
-    const rounds = reviews.historical + reviews.current.length;
+    const rounds = reviews.historical.length + reviews.current.length;
     const grant = roundAnswers.find((a) => a.answer === 'round' && a.rounds === rounds);
     const reviewFixes = fixes.flatMap((f) => f.from === 'reviewed' && f.finished_at != null ? [f.finished_at] : []);
     const grantFix = grant && fixes.find((f) => f.from === 'reviewed' && f.finished_at != null && f.finished_at >= grant.at);
     const fixesByQuestion = reviews.current.map((v, index) => {
       const question = v.url ? reviews.questions.get(v.url) : undefined;
       if (!question) return undefined;
-      const decision = reviewQuestionDecision(reviews.historical + index + 1, question, null);
+      const decision = reviewQuestionDecision(reviews.historical.length + index + 1, question, null);
       const answeredAt = mineAnswers.find((a) => a.decision === decision.id && decision.options?.some((o) => o.id === a.answer))?.answered_at;
       const reviewIndex = record.findIndex((r) => r.evidence === v.url && r.ticket === t.id && r.leg === 'review');
       return answeredAt == null ? undefined : record.slice(0, reviewIndex).findLast((f) => f.ticket === t.id && f.leg === 'fix'
@@ -952,6 +961,10 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
     // budget with no marker any PR reads (round 1, finding 2).
     const isHome = (f: PrFact) => f.repository == null || ctx.repository == null || sameRepo(f.repository, ctx.repository);
     const home = open.filter(isHome);
+    const conflicts = new Set(home.flatMap((f) => counted.get(f)!.filter((m) => m.mergeConflict).map((m) => m.sha)));
+    const lastReviewOrConflict = record.find((r) => r.ticket === t.id
+      && (reviews.legs.has(r.evidence) || conflicts.has(r.evidence)));
+    const pendingConflictReview = lastReviewOrConflict != null && conflicts.has(lastReviewOrConflict.evidence);
     const unreachable = home.length <= 1 ? [] : open.map((f) => `${f.repository ?? ctx.repository ?? 'the home repository'}#${f.number}`);
     // B-255: a PR outside the home — a `repos:` repository's, B-182's plain-git home whose every
     // PR is on a code repository — is gated by its own CI, the forge's checks on its head, never
@@ -975,7 +988,7 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
     const position = graph.legs?.reconcile && recorded?.path && ['pr-open', 'reviewed', 'fixed', 'adjudicated'].includes(recorded.station)
       ? { station: recorded.station, path: recorded.path } : undefined;
     const placed = (fact.state === 'open' ? questionPlacement : undefined) ?? placeOf(fact, graph, bounds, false, {
-      gate, commits, answers, roundAnswers, url, unreachable, reviewFixes, reviews, position, questionFix, questionFixes,
+      gate, commits, answers, roundAnswers, url, unreachable, reviewFixes, reviews, position, questionFix, questionFixes, pendingConflictReview,
     });
     const queued = position && recorded?.next_leg;
     // The replacement's gate can change the next leg without moving the recorded station.
@@ -987,7 +1000,7 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
     stations[t.id] = place(placed, open);
     // The gate's counted markers: evidence in git (R-BTN-46), each ref a sha Baton recorded and
     // its nonce the claim's — the sync's placement input beside the pushes, never the counter.
-    for (const m of [...counted.values()].flat()) markers.push({ ticket: t.id, leg: 'run-tests', ref: m.sha, claim_nonce: m.claim });
+    for (const m of [...counted.values()].flat()) markers.push({ ticket: t.id, leg: m.leg ?? 'run-tests', ref: m.sha, claim_nonce: m.claim });
   }
   for (const [id, loops] of prefixes) stations[id] = { ...stations[id], path: [...loops, ...stations[id].path] };
   return { stations, markers, course_data: {} };

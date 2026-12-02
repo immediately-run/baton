@@ -823,3 +823,12 @@ B-318 needed nothing from them, though its *Not this ticket's* section asks for 
 
 **Search the open tickets for the fault, and read the whole of a ticket you answer about, before recommending either.**
 What changed: the duplicate was not filed, and both statements were corrected to the owner. *Status: still true.*
+
+## 2026-12-02 — a check that prints nothing has not passed
+
+Evidence: the supervisor's 09:02 record for #569 says `repo init --check` and two test files passed. Both printed nothing:
+the temporary volume was at its quota, `npm ci` left esbuild broken, and the tests could not load without the dashboard
+build. Rerun at 09:20, they passed.
+
+**Read a check's own success line before writing that it passed; empty output is a failure to look into.** What changed:
+the record was corrected, and the supervisor's old scratch `node_modules` were removed. *Status: still true.*
