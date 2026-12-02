@@ -277,10 +277,11 @@ describe('S-BTN-26 the runner half (B-103): one runner, one checkout, two course
 for (let i = 1; i <= 30; i++) console.error('harness-line-' + i);
 process.exitCode = 1;
 `);
-      home.write('content/chore/C-1.mdx', 'Fixture ticket.\n');
-      home.git('add', 'content/chore/C-1.mdx');
+      const path = 'tickets/C-1.mdx';
+      home.write(path, 'Fixture ticket.\n');
+      home.git('add', path);
       home.commit();
-      await home.post([ticket('C-1', { course_id: 'chore', path: 'content/chore/C-1.mdx' })], { 'C-1': placed('open', [], [['do', 'ready']]) });
+      await home.post([ticket('C-1', { course_id: 'chore', path })], { 'C-1': placed('open', [], [['do', 'ready']]) });
       const lines: string[] = [];
       const runner = makeRunner(servedCourses(home.dir), { log: (l: string) => lines.push(l), maskEnv: [name] });
       expect(await runner.runOnce(), lines.join('\n')).toMatchObject({ end_reason: 'released:cannot-finish:transient' });
