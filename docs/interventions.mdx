@@ -2469,3 +2469,35 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** #555 merged at 00:22, but its merge agent left the ticket open: it could not get an id for the follow-up (S-BTN-167 still cited R-BTN-73's backstop, which R-BTN-73 now only points to R-BTN-94 for; a non-blocking should-fix).
 - **Resolution:** Opened https://github.com/immediately-run/baton/pull/562: archives the ticket and the final review, and makes the one-reference fix rather than filing a ticket for it. Merge when green.
 - **Autonomous handling:** the merge leg closes the ticket and files a follow-up as two steps, so a failed filing does not keep a merged ticket open.
+
+## 2026-12-02 01:27 — #562 (B-318's close) and #563 (records) merged
+
+- **Host:** bering
+- **Tickets:** B-318, #562, #563
+- **Why it was needed:** each test SUCCESS, tested merged with d46d245a (current main); claims B-462:review B-454:run-tests B-463:fix, no merge leg.
+- **Resolution:** Merged by full head sha: #562 as 37fba511, #563 as 9ffd9e72.
+- **Autonomous handling:** none: records and a close.
+
+## 2026-12-02 02:27 — #529 merged by hand (B-437)
+
+- **Host:** bering
+- **Tickets:** B-437, #529
+- **Why it was needed:** its second merge leg (about 02:05) again left the merge to a human: #529 changes Baton's course control paths under .baton/courses/. Review round 5 approved 2b169149 (verdict marker approve, no open findings); test SUCCESS on 2b169149 merged with 9ffd9e72, current main; claims B-462:fix B-463:fix B-438:run-tests, no merge leg.
+- **Resolution:** Merged by full head sha under the owner's 2026-11-30 approval: MERGED b3b9123b1195b21c0bc96c5859c6fc36236fe841. The 'owner' review verdict it adds needs a runner CLI with #529; until a re-pin, a review that uses it may fail. Ticket closed by a separate PR.
+- **Autonomous handling:** B-456 (a merge left to the owner reaches nobody).
+
+## 2026-12-02 02:28 — B-437 closed by PR
+
+- **Host:** bering
+- **Tickets:** B-437
+- **Why it was needed:** #529 merged by hand; its merge agent noted review rounds 3 to 5 were still to be archived.
+- **Resolution:** Opened https://github.com/immediately-run/baton/pull/567: archives the ticket and rounds 3 to 5. Merge when green.
+- **Autonomous handling:** none: follows a hand merge.
+
+## 2026-12-02 02:57 — #567 (B-437's close) and #566 (records) merged
+
+- **Host:** bering
+- **Tickets:** B-437, #566, #567
+- **Why it was needed:** each test SUCCESS on its head, both tested merged with b3b9123b, then main; claims B-462:fix B-463:fix B-438:run-tests, no merge leg.
+- **Resolution:** Merged by full head sha; the merge commits are on main.
+- **Autonomous handling:** none: records and a close.
