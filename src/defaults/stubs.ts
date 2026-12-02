@@ -55,6 +55,14 @@ async function bundleSource(contents: string): Promise<Buffer> {
 }
 
 export function stubSource(b: BuiltIn, leg: string): string {
+  // Archive has no agent and only its close needs the Markdown parser.
+  if (b.legs[leg].archive) return `import { archiveClose as close } from './src/defaults/pr-archive.ts';
+export { close };
+export const readsOnly = false;
+export const run = () => (${JSON.stringify(b.legs[leg].position)});
+export const standard = async () => run();
+export async function handoff() { return null; }
+`;
   const graph = b.course as { test_script?: string; legs: Record<string, { max_runs?: number }> };
   const config: StubConfig = {
     course: b.id, leg, reads: b.reads, spec: b.legs[leg],
