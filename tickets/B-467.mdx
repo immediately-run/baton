@@ -26,6 +26,10 @@ repos: [baton]
 2. **Confirmation by evidence.** The end names its evidence (a PR, a commit, a merge). The first accepted snapshot after the end that shows that evidence confirms it. A snapshot's posted station plays no part.
 3. **`baton.unconfirmed`.** Evidence not shown within the bound R-BTN-10 names raises `baton.unconfirmed` on the ticket, a `notify` condition that closes when the evidence appears.
 
+### Trust
+
+The evidence an end names is the leg's own, recorded by Baton at the end. A snapshot only shows it: a pusher can make evidence appear early, but never moves the ticket.
+
 ### Invariants
 
 - No snapshot moves a ticket by confirming or failing to confirm an end.

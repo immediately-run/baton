@@ -29,6 +29,10 @@ Remove regression detection, as B-120's choice 3 lists:
 
 A station function's implied station stays, as a hint on the ticket's view only. A migration clears every `regressed_since`. Migrations are append-only.
 
+### Trust
+
+No new input: this ticket only removes code and fields.
+
 ### Invariants
 
 - Nothing else changes about where a ticket is: a snapshot still places tickets exactly as before this ticket. That is B-120's change.
