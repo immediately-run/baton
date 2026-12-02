@@ -1442,6 +1442,27 @@ exit 0
         expect(g('ls-remote', 'origin', 'refs/heads/main')).toContain(unsafe);
         g('revert', '--no-edit', unsafe);
         g('push', '-q', 'origin', 'HEAD:refs/heads/main');
+
+        // Simulate a target disappearing between the pre-move check and the push.
+        const removeTarget = join(dir, 'dibber-remove-target.mjs');
+        writeFileSync(removeTarget, `import { execFileSync } from 'node:child_process';
+import { unlinkSync } from 'node:fs';
+execFileSync(process.execPath, [${JSON.stringify(DIBBER_STAND_IN)}, ...process.argv.slice(2)], {
+  env: { ...process.env, DIBBER_LOG: '' }, stdio: 'inherit',
+});
+unlinkSync('spec/evidence.md');
+`);
+        const before = g('rev-parse', 'HEAD');
+        try {
+          process.env.BATON_DIBBER = `node ${JSON.stringify(removeTarget)}`;
+          await expect(Promise.resolve().then(() => stub.close(ctx, result))).rejects.toMatchObject({
+            type: 'error.spec', message: expect.stringContaining('previous target will not exist after the move'),
+          });
+          expect(g('ls-remote', 'origin', 'refs/heads/main')).toContain(before);
+          expect(readFileSync(join(checkout, 'spec/evidence.md'), 'utf8')).toBe('# Work\n');
+        } finally {
+          process.env.BATON_DIBBER = `node ${JSON.stringify(DIBBER_STAND_IN)}`;
+        }
       }
       const beforeArchive = g('rev-parse', 'HEAD');
       const sha = await stub.close(ctx, result);
