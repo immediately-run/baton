@@ -2893,3 +2893,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** fieldhouse's syncs had failed on the course pin since #92, so Baton held no snapshot of it
 - **Resolution:** the owner merged #93 (repo init at d8f10fc0); its push sync advanced to 854446f4 at 21:06 CET, Baton's first fieldhouse snapshot; the owner cut fieldhouse over with the admin key (ok, imported: []). acp-spotter remains: #20 and #19 (SPT-1), its secret and BATON_ENABLED, all the owner's
 - **Autonomous handling:** none: the cut-over is the owner's
+
+## 2026-12-02 21:19 — acp-spotter cut over
+
+- **Host:** bering
+- **Tickets:** acp-spotter#19, #20, #22
+- **Why it was needed:** acp-spotter had no Baton sync; after #19 (SPT-1) merged, its sync failed: .baton/courses/create-pr/course.json missing, and baton.json listed no courses
+- **Resolution:** the owner merged #20 and #19 (branch updated through the REST update-branch call: the local gh has no pr update-branch), set BATON_GITHUB_READ_TOKEN and BATON_ENABLED. #22 (supervisor): the create-pr course from repo init at d8f10fc0, courses and default_course in baton.json as hq's; agent_command left to the owner, so no leg runs there yet. The owner merged #22 and cut acp-spotter over (ok, imported: []). All three new arenas are cut over
+- **Autonomous handling:** none
