@@ -1234,7 +1234,14 @@ describe('baton repo init, through the built CLI', () => {
       await expect(stub.run(ctx)).rejects.toThrow(/or the leg fails here; the agent printed nothing$/);
       writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(scaffolded), agent_command: 'sh -c "echo working; echo A-1 is already delivered on main, so no PR; echo provider said: insufficient balance >&2"' }));
       const explained = { ...ctx, snapshot: { sha: commitAll(root) } };
-      await expect(stub.run(explained)).rejects.toThrow(/no open PR on a branch matching claude\/A-1-\*[^\n]*; last stderr:\n {2}provider said: insufficient balance; last stdout:\n {2}working\n {2}A-1 is already delivered on main, so no PR$/);
+      // Exact diagnostic text needs a controlled environment: the stream masker can redact
+      // even a one-character suffix if it could start one of the host's configured literals.
+      const diagnostic = execFileSync(process.execPath, ['--input-type=module', '-e', `
+        const { run } = await import(${JSON.stringify(pathToFileURL(join(scratch, 'implement.mjs')).href)});
+        try { await run(${JSON.stringify(explained)}); }
+        catch (error) { process.stdout.write(error.message); }
+      `], { encoding: 'utf8', env: { PATH: process.env.PATH } });
+      expect(diagnostic).toMatch(/no open PR on a branch matching claude\/A-1-\*[^\n]*; last stderr:\n {2}provider said: insufficient balance; last stdout:\n {2}working\n {2}A-1 is already delivered on main, so no PR$/);
       // A forge that cannot be read fails the leg naming that, too.
       writeFileSync(join(fakeBin, 'gh'), '#!/bin/sh\necho "no git remotes found" >&2\nexit 1\n');
       await expect(stub.run(ctx)).rejects.toThrow('cannot verify A-1’s PR — no repository the ticket reads could be read: the checkout’s repository (gh api repos/{owner}/{repo}/pulls?state=open&per_page=100&page=1 failed: no git remotes found)');
