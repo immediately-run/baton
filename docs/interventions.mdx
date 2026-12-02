@@ -2773,3 +2773,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** its implement leg on bering (after the retry from vltava2) committed the work locally (3fbda983; 147 focused tests, typecheck, lint and spec checks pass) but did not push: its full npm test run timed out, and it found 14 failures in test/unit/blocks.test.ts against none on main. It ended contract-output (no PR), and the sandbox and the commit went with it, as on vltava2
 - **Resolution:** not retried: a retry starts the large change from nothing and may end the same way. Put to the owner: B-120 is rank 78; split it further, or let implement push a draft PR when its own gate fails
 - **Autonomous handling:** the implement leg could push its commit to the ticket branch and open a draft PR naming the failing tests, so a failed gate keeps the work for fix
+
+## 2026-12-02 16:44 — B-464 held for a by-hand implementation on vltava2
+
+- **Host:** vltava2
+- **Tickets:** B-464
+- **Why it was needed:** the owner asked the vltava2 session to implement B-464 by hand, so that vltava2 can return at --concurrency 1; B-464 was first in order and bering would have claimed it at its next free slot
+- **Resolution:** the owner ran ticket hold baton:B-464 with the pinned CLI (the released 0.1.4 has no hold); Baton shows it held, reason owner, at 16:23. The vltava2 session claims it on claude/B-464-host-test-bound and opens a PR for baton-39's review
+- **Autonomous handling:** none
