@@ -330,23 +330,29 @@ describe('S-BTN-229 (the runner half): a runner holds several claims (R-BTN-4, R
     expect(lines.some((l) => l.includes(`reattached to claim ${two} on docs:T-2`))).toBe(true);
   }, 120_000);
 
-  it('reattaches an ordinary leg and gives the following reads_only leg the verified ticket text', async () => {
-    const graph = { ...relay, legs: { ...relay.legs, gate: { ...relay.legs.gate, reads_only: true } } };
+  it.each([
+    { name: 'review gets verified text outside ordinary scratch', legacy: false, reviewNext: true },
+    { name: 'legacy pathless resume keeps the ordinary file', legacy: true, reviewNext: false },
+    { name: 'legacy pathless resume does not pass the ordinary file to review', legacy: true, reviewNext: true },
+  ])('reattaches an ordinary leg: $name', async ({ legacy, reviewNext }) => {
+    const graph = { ...relay, legs: { ...relay.legs, gate: { ...relay.legs.gate, reads_only: reviewNext }, adjudicate: { ...relay.legs.adjudicate, reads_only: true } } };
     const home = new GitRepo('baton-229-resume-', { dir: homeDir });
-    const path = 'tickets/T-1.mdx';
+    const path = legacy ? null : 'tickets/T-1.mdx';
     const verified = '# Verified source ticket\n';
+    const ordinary = '# Ordinary scratch content\n';
     const sourceReads = join(dir, 'source-reads');
-    home.write(path, 'checkout ticket, not the verified source');
+    const versions = legacy ? 'current' : 'pinned';
+    if (path) home.write(path, 'checkout ticket, not the verified source');
     home.write('.baton/tickets.mjs', `import { appendFileSync } from 'node:fs';
-export const versions = 'pinned';
+export const versions = ${JSON.stringify(versions)};
 export function read() {
   appendFileSync(${JSON.stringify(sourceReads)}, 'read\\n');
-  return { ticket: ${JSON.stringify(verified)} };
+  return { version: 'v1', ticket: ${JSON.stringify(verified)} };
 }`);
     home.write('.baton/courses/relay/course.json', JSON.stringify(graph));
-    const received = join(dir, 'review-ticket.json');
+    const received = join(dir, 'gate-ticket.json');
     home.write('.baton/courses/relay/legs/gate.mjs', `import { readFileSync, writeFileSync } from 'node:fs';
-export const readsOnly = true;
+export const readsOnly = ${reviewNext};
 export function run(ctx) {
   const { file, version } = ctx.ticket;
   writeFileSync(${JSON.stringify(received)}, JSON.stringify({ file, version, text: file && readFileSync(file, 'utf8') }));
@@ -357,8 +363,8 @@ export const handoff = () => null;`);
     head = home.commit('versioned ticket and read-only successor');
     const posted = await syncCall('/v1/sync/board', {
       registry: [course(3, 3, { id: 'relay', course: graph })], sha: head, parent_sha: null,
-      source: { kind: 'custom', versions: 'pinned', cli: '0.0.0-test' },
-      tickets: [ticket('T-1', { course_id: 'relay', path, version: 'v1' })], closed: [],
+      source: { kind: 'custom', versions, cli: '0.0.0-test' },
+      tickets: [ticket('T-1', { course_id: 'relay', path: path ?? undefined, version: 'v1', ...(legacy ? { key: 'tracker:T-1' } : {}) })], closed: [],
       stations: { 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) },
     });
     expect(posted.status, await posted.text()).toBe(200);
@@ -366,7 +372,7 @@ export const handoff = () => null;`);
     const stateFile = join(dir, 'state', 'restart.json');
     const session = 'read-only-restart';
     let interrupted = false;
-    let oldFile: string | undefined;
+    let gatePaths: string[] | undefined;
     let ordinaryBrief: Parameters<Executor['start']>[0] | undefined;
     const base = builtinExecutor();
     const executor: Executor = {
@@ -374,8 +380,8 @@ export const handoff = () => null;`);
       async start(o) {
         if (o.brief.leg === 'check') {
           ordinaryBrief = o;
-          oldFile = join(o.brief.paths[0], 'ticket.md');
         }
+        if (o.brief.leg === 'gate') gatePaths = o.brief.paths;
         return base.start(o);
       },
       async reattach(saved) {
@@ -395,25 +401,43 @@ export const handoff = () => null;`);
     const saved = readFileSync(stateFile, 'utf8');
     const view = readFileSync(`${stateFile}.view`, 'utf8');
     const state = JSON.parse(saved) as RunnerState;
-    expect(state.claims?.[0]?.ctx?.ticket).toEqual({ id: 'docs:T-1', path, home: 'docs', version: 'v1' });
+    const oldFile = join(ordinaryBrief!.brief.paths[0], 'ticket.md');
+    expect(state.claims?.[0]?.ctx?.ticket).toEqual({ id: 'docs:T-1', path: path ?? '', home: 'docs', version: 'v1', ...(legacy ? { file: oldFile } : {}) });
+    expect(existsSync(oldFile)).toBe(legacy);
+    expect(state.claims?.[0]?.verified_ticket_text).toBe(verified);
+    expect(view).not.toContain('verified_ticket_text');
+    writeFileSync(oldFile, ordinary);
 
     // Keep the state at interruption, then drain the first instance locally without reporting its
     // teardown to Baton. The executor supplies the interrupted session's result on reattach.
     interrupted = true;
     first.stop();
     await running;
-    writeFileSync(stateFile, saved);
-    writeFileSync(join(homeDir, path), 'checkout changed while the runner was stopped');
+    if (legacy) delete state.claims![0].verified_ticket_text;
+    writeFileSync(stateFile, JSON.stringify(state));
+    // The test drains the first process, which removes its scratch; a real interruption leaves it.
+    mkdirSync(dirname(oldFile), { recursive: true });
+    writeFileSync(oldFile, ordinary);
+    if (path) writeFileSync(join(homeDir, path), 'checkout changed while the runner was stopped');
     const lines: string[] = [];
     const resumed = makeRunner({ session, stateFile, executor, log: (line: string) => lines.push(line) });
-    const out = await resumed.runOnce();
+    const out = await resumed.runOnce().finally(() => rmSync(dirname(oldFile), { recursive: true, force: true }));
     expect(out, lines.join('\n')).toMatchObject({ end_reason: 'suspended:adjudicated' });
-    const review = JSON.parse(readFileSync(received, 'utf8'));
-    expect(review).toEqual({ file: expect.any(String), version: 'v1', text: verified });
-    expect(review.file).not.toBe(oldFile);
+    const gate = JSON.parse(readFileSync(received, 'utf8'));
+    if (!legacy) {
+      expect(gate).toEqual({ file: expect.any(String), version: 'v1', text: verified });
+      expect(gatePaths).toContain(dirname(gate.file));
+      expect(ordinaryBrief!.brief.paths).not.toContain(dirname(gate.file));
+      expect(gatePaths!.slice(0, 2)).not.toContain(dirname(gate.file));
+      expect(existsSync(gate.file)).toBe(false);
+    } else if (reviewNext) {
+      expect(gate).toEqual({ version: 'v1' });
+      expect(gatePaths).not.toContain(dirname(oldFile));
+    } else {
+      expect(gate).toEqual({ file: oldFile, version: 'v1', text: ordinary });
+      expect(gatePaths).toContain(dirname(oldFile));
+    }
     expect(readFileSync(sourceReads, 'utf8')).toBe('read\n');
-    expect(state.claims?.[0]?.verified_ticket_text).toBe(verified);
-    expect(view).not.toContain('verified_ticket_text');
   }, 60_000);
 
   it('a pinned session reattached after a restart ends at its run\'s advance, its forge proof counted as asked for (B-131)', async () => {

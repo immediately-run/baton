@@ -43,6 +43,8 @@ export interface PersistedClaim {
   checkout?: string;
   /** R-BTN-183: verified source text for a course with reads_only legs, private to the runner. */
   verified_ticket_text?: string;
+  /** Runner-owned input directory of an in-flight read-only leg, retained for reattach. */
+  review_ticket_dir?: string;
   run_id?: string | null;
   seq?: number | null;
   leg?: string | null;
