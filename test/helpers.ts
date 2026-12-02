@@ -515,8 +515,10 @@ type ClaimSeed = {
 /** Seed an already-held claim (or a historical claim) when allocation itself is not under test. */
 /** Record a past delivery that predates the scenario's ticket source. */
 export function seedHistoricalDelivery(ticket: string, at: number, station: string | null = null): Promise<void> {
-  return withCore((c) => c.store.exec(`INSERT INTO closed_tickets (ticket_id, closed_as, observation, closed_at, final_station)
-    VALUES (?, 'done', 0, ?, ?)`, ticket, at, station));
+  return withCore((c) => {
+    c.store.exec(`INSERT INTO closed_tickets (ticket_id, closed_as, observation, closed_at, final_station)
+      VALUES (?, 'done', 0, ?, ?)`, ticket, at, station);
+  });
 }
 
 export function seedClaim(runnerId: number, ticket: string, at?: number): Promise<number>;
