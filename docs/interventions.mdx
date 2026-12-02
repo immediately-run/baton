@@ -2757,3 +2757,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** the owner asked for host test-gate bounds and for B-438's class of refused merges to be prevented; the tickets PR's test passed on the merge with 3299c8ae (current main), and guard.sh read no merge leg anywhere. Separately, B-462's review (round 6 of 8, 15:43) asked the owner whether to plan prerequisite work (candidate-bound CI evidence and safe landing) or pause B-462, and the claim ended released:cannot-finish:contract-output though its review-question output fits std:review-question@1; B-462 is held behind baton:retries
 - **Resolution:** merged #580 with --match-head-commit (6e91b902). B-462 not retried: a retry reruns the review, which asks the same question; the question and the contract-output end are put to the owner
 - **Autonomous handling:** a review that asks the owner a question should post it as a decision, not end contract-output; the cause is not in the runner log
+
+## 2026-12-02 16:07 — B-464 expedited: first in order (#581)
+
+- **Host:** bering
+- **Tickets:** B-464, B-465
+- **Why it was needed:** the owner agreed to keep vltava2 stopped until B-464 (host test-gate bound) lands, and asked to expedite B-464
+- **Resolution:** #581 set B-464 to order 1 and B-465 to order 2; its test passed on the merge with 6e91b902 (current main) and guard.sh read no merge leg; merged with --match-head-commit and a sync dispatched. The owner questioned B-465's design (an agent re-judging what Baton's code already decided); a rewrite was proposed to them
+- **Autonomous handling:** none
