@@ -2517,3 +2517,67 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-461's merge leg (about 06:20) left #571 to a human: it changes the generated launchers under .baton/. Review round 2 approved 88008c75 with no open findings and its check passed merged with 4887f4ec (current main). But #571 rebuilt .baton/courses/standard-create-pr/legs/*.mjs and left seven of Baton's own .baton/courses/create-pr/legs/*.mjs behind; on main the two are identical.
 - **Resolution:** Copied the standard legs over create-pr (the bundle recipe), checked repo init --check and the standard-course and defaults-cli tests, pushed c3f73074 while B-461 was held and unclaimed. B-461 is retried after a sync reads the head, so that it is gated and reviewed again; the merge by hand follows its approval.
 - **Autonomous handling:** none filed: a check that Baton's create-pr legs equal the standard ones (repo init --check covers only the standard trees) would have failed #571's gate; a ticket for the owner to weigh.
+
+## 2026-12-02 06:58 — #572 merged (records), then B-461 retried
+
+- **Host:** bering
+- **Tickets:** #572, B-461, B-460
+- **Why it was needed:** #572: test SUCCESS on 0d5e22f6, docs only; claims B-449:fix B-463:fix B-462:fix, no merge leg. Nothing had synced since 03:57, so B-460's claim end and #571's new head (c3f73074) were unread.
+- **Resolution:** #572 merged as 92c3e870; its sync placed B-461 at fixed, next run-tests. B-461 retried (baton:retries retry), so that the head with the create-pr legs brought level is gated and reviewed again.
+- **Autonomous handling:** none: as for #529.
+
+## 2026-12-02 07:57 — B-449 retried after a refused marker push
+
+- **Host:** bering
+- **Tickets:** B-449, #570
+- **Why it was needed:** B-449's gate at about 07:30 tested c4edbfd9 green, then its marker push was refused by GitHub: '! [remote rejected] 27646804 -> claude/B-449-green-head-fix-question (failed)'. The leg raised error.blocked and Baton held the ticket. The branch head was still c4edbfd9 and the runner's other pushes went through.
+- **Resolution:** Retried (baton:retries retry); the gate runs again.
+- **Autonomous handling:** B-461 (#571): a transient forge push refusal is retried as transient, not blocked.
+
+## 2026-12-02 08:58 — #569: Baton's create-pr legs brought level; #565 held for the owner
+
+- **Host:** bering
+- **Tickets:** B-460, #569, B-463, #565
+- **Why it was needed:** Both merge legs (08:30 to 08:50) left their PRs to a human: they change course files under .baton/. #569 (B-460): round 3 approved 1408f8ec, CI green merged with 92c3e870, but six of Baton's own create-pr legs lagged the rebuilt standard ones (identical on main), as in #571. #565 (B-463): round 4 approved 6ac3d29a, CI green merged with 92c3e870, Baton's legs level; but it changes the create-pr course graph the runner executes (a new review-resolution leg in course.json and baton.json; merge may now go back to reviewed or adjudicated).
+- **Resolution:** #569: copied the standard legs over create-pr, repo init --check and the standard-course and defaults-cli tests pass, pushed 529a0639 while B-460 was held and unclaimed; B-460 is retried after a sync, so that it is gated and reviewed again. #565: not merged; a change to the course graph is put to the owner, as the review-passes change (#553) was.
+- **Autonomous handling:** the bundle check comparing Baton's create-pr legs with the standard ones (see the #571 entry).
+
+## 2026-12-02 09:05 — scratchpad quota full; #569's checks rerun
+
+- **Host:** bering
+- **Tickets:** #569
+- **Why it was needed:** At about 09:05 the supervisor's temporary volume (/tmp, a tmpfs apart from the runner's disk) reached its quota: 9.8 GB, mostly node_modules in its own scratch worktrees. The 09:02 entry for #569 says repo init --check and the tests passed; they had not run (an esbuild install broken by the full volume, then a missing dashboard build), and their empty output went unread.
+- **Resolution:** Removed node_modules (only) from the supervisor's own scratch worktrees older than 12 hours, and those made tonight (2.5 GB left). Reran on 529a0639: repo init --check matches the 8 trees, Baton's create-pr legs equal the standard ones, 181 tests in standard-courses and defaults-cli pass after build:ui. The runner's disk was not affected.
+- **Autonomous handling:** none: the supervisor's own housekeeping.
+
+## 2026-12-02 09:13 — main merged into fieldhouse#73
+
+- **Host:** bering
+- **Tickets:** FLDH-68, fieldhouse#73
+- **Why it was needed:** the owner, 2026-12-02: fieldhouse#73 has conflicts (with FLDH-60's forge gate, FLDH-76/78's passes and FLDH-81's placement, merged since 2026-11-30). No runner held FLDH-68.
+- **Resolution:** Merged main and kept both sides in package.json (test globs) and sandbox/e2b/executor/executor.mjs (imports; agent setup: main's pass and Claude Code branches, then FLDH-68's joinable shim). Fieldhouse npm test: 230 Node and 34 Python tests pass; check:wiki passes. Pushed bda3e0b26a. Its merge, and installing it, are the owner's.
+- **Autonomous handling:** none: asked by the owner.
+
+## 2026-12-02 09:37 — main (with #565) merged into #571 and #569
+
+- **Host:** bering
+- **Tickets:** B-461, #571, B-460, #569
+- **Why it was needed:** the owner merged #565 (B-463) at 09:10; B-461's merge leg then refused ('the default branch moved while testing') and Baton held it. #571 and #569 both conflicted with main in the generated bundles, #571 also in src/defaults/stub-runtime.ts (B-463's conflict-resolution route against B-461's async prepareFix).
+- **Resolution:** Merged main into each: stub-runtime keeps B-463's route around B-461's awaited prepareFix(…, ctx.signal); bundles rebuilt from source and Baton's create-pr legs copied from the standard ones. repo init --check, typecheck pass on both; #571: 7 test files (318 tests) of both tickets pass; #569: 3 files (257 tests) and the spec, wiki and ticket checks pass. Pushed #571 0a448962 and #569 a1119af8, each while its ticket was held and unclaimed. Both are retried after a sync, to be gated and reviewed again.
+- **Autonomous handling:** a merge leg that finds main moved retests instead of holding (B-463's route covers conflicts at reviewed).
+
+## 2026-12-02 09:38 — B-463 closed by PR
+
+- **Host:** bering
+- **Tickets:** B-463
+- **Why it was needed:** the owner merged #565 by hand at 09:10, so no merge leg closed the ticket or archived round 4.
+- **Resolution:** Opened https://github.com/immediately-run/baton/pull/575. Merge when green.
+- **Autonomous handling:** none: follows a hand merge.
+
+## 2026-12-02 09:58 — #575 merged (B-463's close), then B-460 and B-461 retried
+
+- **Host:** bering
+- **Tickets:** B-463, #575, B-460, B-461
+- **Why it was needed:** #575: test SUCCESS on da659f5e merged with a59cf0f0 (current main); claims B-456:run-tests B-449:fix B-442:implement, no merge leg. The sync was also needed to read #569's and #571's new heads.
+- **Resolution:** #575 merged as e61256bb; its sync placed B-460 and B-461 at fixed, next run-tests. Both retried (baton:retries retry), to be gated and reviewed on the heads with main merged in.
+- **Autonomous handling:** none.
