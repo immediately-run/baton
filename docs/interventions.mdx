@@ -2645,3 +2645,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** the owner's plan of the day: four 4 GiB legs on bering; the pool now holds 8984 pages and Embed is healthy (the owner ran pool-8984-up-root.sh)
 - **Resolution:** 11:59 start-runner-8cfa45d9-fh141b907-c4.sh in tmux 0:runner-1: session run-20261202-115952-r1, PID 559561, same CLI and executor pins. First claims B-462 fix, B-460 and B-461 run-tests; three legs hold 6294 pages as measured. The fourth slot waits for a sync: B-449, B-456 and B-442 were released at the drain and B-454 and B-438's answers wait for one. Helpers and the half-hourly check point at the new session. fieldhouse#86 sets env.tail to 8984 and drops #85's line that the desktop was stopped
 - **Autonomous handling:** none: a restart the owner asked for
+
+## 2026-12-02 12:18 — vltava2 set up as a second runner (not started)
+
+- **Host:** vltava2
+- **Tickets:** none (a second runner)
+- **Why it was needed:** the owner asked for a second runner on vltava2 to cut the wait for a slot. vltava2 had the 2026-11-09 factory, a runner unit failed since 2026-11-23, a 2-vCPU template and no gateway
+- **Resolution:** the vltava2 session (vltava2-1202): CLI 8cfa45d9, executor 141b907 (digest checked), template rebuilt at 4 vCPU / 4096 MB, pool kept at 4352 pages (two 4 GiB legs; 156 spare), gateway up with r1's key, start script at --concurrency 2 with create-pr,llm-call,key:zai; acceptance check passed from fieldhouse dea95da. Waiting on the owner: the grant (--max-claims 2, key:zai), a rerun of the check through the gateway, and the word to start. vltava2's session checks its runner at :07 and :37 and sends interventions here; it merges nothing, and retry or park through the owner key go through baton-39
+- **Autonomous handling:** none: host setup the owner asked for
