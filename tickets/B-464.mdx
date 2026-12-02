@@ -1,0 +1,54 @@
+---
+id: B-464
+status: available
+topics: [baton]
+owns: {}
+prs: []
+title: "B-464 — A host can raise the test gate's bound for the legs it runs"
+depends_on: []
+updated: 2026-12-02
+tags: [roadmap-item]
+project: baton
+order: 1
+description: "The run-tests gate's 1800 s bound is a constant in the leg scripts, so a slower host fails every leg that runs the suite. A runner host can raise the bound for its own legs, never lower it, and the leg reports the bound it used."
+repos: [baton]
+---
+
+**Brief:** the owner, 2026-12-02 (in a Claude Code session on bering): "I'd like vltava2 to also be able to take baton tickets even if it's slower. Let's introduce the option of having host-specific timeout overrides."
+
+**Spec:** [BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) (the standard courses), [BATON_SPEC §7.5](../spec/BATON_SPEC/07-conditions.md#sec-7-5) (deadlines).
+
+**Depends on:** none. **Related:** B-438, which changes how the suite is timed in CI.
+
+### What is wrong today
+
+The standard `create-pr` legs run `npm run test` under `RUN_TESTS_TIMEOUT_MS` (1 800 000 ms, `src/defaults/ticket-state.ts`). A run that outlives it raises `error.spec`, "the tests never ran: no verdict, no marker", and the ticket is held `non-retryable:spec`. The only way to raise the bound is a repository's own copy of the leg, which changes it for every host.
+
+On 2026-12-02 vltava2 (4 vCPUs, also running E2B's own services) outlived the bound on five legs: B-449's merge three times, and B-438's and B-454's merges, two of them running alone at `--concurrency 1`. bering (12 threads) runs the same suite in about 17 minutes. Each failure cost a 30-minute leg and a retry by hand.
+
+### What to build
+
+1. **A host setting.** The runner reads a bound from its host's environment, `BATON_RUN_TESTS_TIMEOUT_S` (or a name the implementer prefers that matches the `BATON_AGENT_WRAPPER` convention), and passes it to the leg process. The stub uses the larger of it and the leg's own bound.
+2. **Raise only.** A value below the leg's bound, or not a positive integer, is ignored and logged at the runner's start. A ceiling keeps a typo from holding a claim for hours. The bound stays within the leg's five-hour ceiling and the claim's lease.
+3. **Say which bound.** A timeout names the bound it used and where it came from: the leg, or the host. The runner prints the host's value at start, next to its concurrency.
+4. **Every leg that runs the suite.** `run-tests`, the merge preflight and `npm ci` share the setting.
+
+### Trust
+
+The setting belongs to the host's operator, as `BATON_AGENT_WRAPPER` does. It only lengthens a leg's own wait. It never skips a test or changes a verdict, and a repository cannot set it.
+
+### Invariants
+
+- No host makes the bound shorter than the leg's.
+- A run that passes is judged the same, whatever bound it ran under.
+
+### Exit criteria
+
+- [ ] A test: with the host bound raised, a suite that outlives the leg's bound but finishes within the host's passes the gate.
+- [ ] A test: a host value below the leg's bound, or not a number, leaves the leg's bound in force and is logged.
+- [ ] A timeout's message names the bound and its source.
+- [ ] The scenario is named in §15 and `npm test` is green.
+
+## Status
+
+_filed 2026-12-02. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._
