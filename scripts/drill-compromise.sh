@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
-# drill-compromise.sh — the B-125 compromised-runner drill: every command of
-# docs/runbooks/compromised-runner.mdx executed as written, against a local Baton and a
-# scratch GitHub repository, so the kill switch is rehearsed before it is needed.
+# drill-compromise.sh — the B-125 compromised-runner drill. Runs the local blocks in
+# docs/runbooks/compromised-runner.mdx; GitHub blocks need --repo, human acts are never run.
+# Substitutions: the checkout CLI (--dev for admin/owner) or --cli, throwaway key paths,
+# local Baton and scratch checkout/repository (home), fleet:drill, fixture ids (tickets,
+# fingerprints, bar, commits and PR), drill time/identity/reason/hostname/capabilities and
+# canary secret. Revocations use --yes in place of answering the prompt.
 #
 # What it builds: a scratch directory (keys, a plain-git home with three tickets, a local
 # Baton), a compromised runner key holding a claim, a tagged fleet runner holding another,
 # an attack commit on the home and on the scratch GitHub repository (an expedited ticket, a
 # CODEOWNERS edit, a stray file), a PR with a verdict comment, and a canary Actions secret.
-# Then it runs the runbook: the key revoked and the board closed to machine keys, the bar
-# and the release, the credentials listed (a sacrificial SSH key created and deleted in the
-# runbook's own shape — the fleet's are never touched), the forge and git searched, the
+# Then it runs the runbook: the key revoked, the bar and the release, the credentials
+# listed (no GitHub keys created or deleted), the forge and git searched, the
 # revert and the rotation, the bar lifted and a re-minted runner resuming the released
 # ticket. Exit 0 is the drill passing.
 #
@@ -50,21 +52,23 @@ drill_checkout_cli() {
 
 die() { echo "drill: $*" >&2; exit 2; }
 note() { echo; echo "── $* ──────────────────────────────────────────"; }
-# Run one runbook command as written, showing it. EXPECT_REFUSAL=1 inverts the check: the
-# command is a probe whose refusal IS the proof (the revoked key's beat, the barred claim).
+# Run one runbook command, showing it and recording failure.
 run() {
-  echo "+ $*"
-  if [ "${EXPECT_REFUSAL:-0}" = 1 ]; then
-    OUT="$(eval "$@" 2>&1)"; RC=$?
-    if [ $RC -ne 0 ] || ! grep -qiE 'forbidden|barred|40[139]|conflict' <<<"$OUT"; then
-      echo "$OUT"; echo "drill: expected a refusal here (exit $RC)" >&2; FAILED=1
-    else
-      echo "$OUT"
-    fi
-    EXPECT_REFUSAL=0
-  else
-    eval "$@" || FAILED=1
-  fi
+  echo "+ $*" >&2
+  eval "$@" || { FAILED=1; return 1; }
+}
+
+# S-BTN-30 and S-BTN-8: a transport/program failure or a different gate is not proof.
+expect_worker_refusal() {
+  local status="$1" code="$2" out rc=0
+  shift 2
+  echo "+ $* (expect HTTP $status $code)"
+  out="$("$@")" || rc=$?
+  echo "$out"
+  [ "$rc" = 1 ] && node -e '
+    const reply = JSON.parse(process.argv[1]);
+    process.exitCode = Number(reply.status !== Number(process.argv[2]) || reply.json.code !== process.argv[3]);
+  ' "$out" "$status" "$code" || die "expected HTTP $status $code from $* (exit $rc)"
 }
 
 while [ $# -gt 0 ]; do
@@ -81,7 +85,7 @@ done
 [ -d "$ROOT/node_modules/esbuild" ] || die "no node_modules in $ROOT — run npm ci --ignore-scripts first (the local Baton bundles with esbuild)"
 [ -x "$(command -v node)" ] || die "node is required"
 [ -x "$(command -v git)" ] || die "git is required"
-if [ -n "$REPO" ]; then
+if [ -n "$REPO" ] && [ "$LOCAL_ONLY" = 0 ]; then
   [ -x "$(command -v gh)" ] || die "--repo needs gh on PATH"
   gh api "repos/$REPO" -q .full_name >/dev/null 2>&1 || die "cannot read $REPO with gh — is gh signed in, and does the repository exist?"
 fi
@@ -91,7 +95,10 @@ WORK="$(mktemp -d "${TMPDIR:-/tmp}/baton-compromise-drill-XXXXXX")"
 ORIGIN="http://127.0.0.1:$PORT"
 BATON_PID=''
 cleanup() {
-  [ -n "$BATON_PID" ] && kill "$BATON_PID" 2>/dev/null
+  if [ -n "$BATON_PID" ]; then
+    kill "$BATON_PID" 2>/dev/null
+    wait "$BATON_PID" 2>/dev/null
+  fi
   if [ "$KEEP" = 1 ]; then echo; echo "drill: scratch kept at $WORK"; else rm -rf "$WORK"; fi
 }
 trap cleanup EXIT
@@ -106,7 +113,7 @@ git --git-dir="$WORK/home.git" config receive.denyNonFastForwards true
 git --git-dir="$WORK/home.git" config receive.denyDeletes true
 git clone -q "$WORK/home.git" "$WORK/home" || die "clone failed"
 cd "$WORK/home" || die "clone failed"
-run "$BATON repo init --course create-pr" || true
+run "$BATON repo init --course create-pr" || die "could not scaffold the scratch home"
 rm -rf .github   # a plain home runs no Actions
 node -e 'const f=".baton/baton.json",j=JSON.parse(require("fs").readFileSync(f,"utf8"));j.baton_url=process.argv[1];j.ticket_prefix="DR";require("fs").writeFileSync(f,JSON.stringify(j,null,2)+"\n")' "$ORIGIN"
 for n in 1 2 3; do
@@ -152,6 +159,7 @@ async function call(method, path, body) {
   if (secret) headers['X-Worker-Secret'] = secret;
   const res = await fetch(full, { method, headers, body: text === '' && method === 'GET' ? undefined : text });
   console.log(JSON.stringify({ status: res.status, json: await res.json().catch(() => ({})) }));
+  if (res.status >= 400) process.exitCode = 1;
 }
 const hb = (hostname, tags) => ({
   hostname, session_name: 'drill', harness: 'opencode', kind: 'vm',
@@ -180,10 +188,12 @@ CLAIM_ID() { node -e 'try{const j=JSON.parse(process.argv[1]);process.stdout.wri
 # The compromise, before the runbook starts: both machines hold claims, and the identity has
 # pushed to the home's main and (with --repo) to the scratch GitHub repository.
 W1 beat drill-compromised >/dev/null || die "worker 1 could not register"
-OUT1="$(W1 claim home:DR-1)"; grep -q '"claim_id"' <<<"$OUT1" || die "worker 1 could not claim home:DR-1"
+OUT1="$(W1 claim home:DR-1)" || die "worker 1 could not claim home:DR-1: $OUT1"
+[ -n "$(CLAIM_ID "$OUT1")" ] || die "worker 1 claim has no claim id: $OUT1"
 W2 beat drill-fleet fleet:drill >/dev/null || die "worker 2 could not register"
-CLAIM2="$(CLAIM_ID "$(W2 claim home:DR-2)")"
-[ -n "$CLAIM2" ] || die "worker 2 could not claim home:DR-2"
+OUT2="$(W2 claim home:DR-2)" || die "worker 2 could not claim home:DR-2: $OUT2"
+CLAIM2="$(CLAIM_ID "$OUT2")"
+[ -n "$CLAIM2" ] || die "worker 2 claim has no claim id: $OUT2"
 SINCE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 cd "$WORK/home"
 node -e 'const j=JSON.parse(require("fs").readFileSync(".baton/baton.json","utf8"));j.agent_command="echo drilled";require("fs").writeFileSync(".baton/baton.json",JSON.stringify(j,null,2)+"\n")'
@@ -225,19 +235,18 @@ else
 fi
 cd "$WORK"
 
-note "runbook 1 — the key first: revoke, then close the board to machine keys"
-run "$BATON admin -i '$WORK/keys/drill_admin' state"
+note "runbook 1 — the key first: revoke it"
+run "$BATON admin -i '$WORK/keys/drill_admin' state | $(cat <<'EOF'
+node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);
+    for (const g of j.limits.grants) console.log(g.repository_id, g.hostname, g.credential_id)})'
+EOF
+)"
 run "$BATON owner -i '$WORK/keys/drill_owner' grants home"
 run "$BATON owner -i '$WORK/keys/drill_owner' revoke home '$FP1' --yes"
 echo "+ the same cut, everywhere at once with an administrator key (a second compromised machine, '$FP2'):"
 run "$BATON admin -i '$WORK/keys/drill_admin' revoke '$FP2' --yes"
 echo "+ the revoked machine's next heartbeat (within its beat, 2 min) is refused — the probe:"
-EXPECT_REFUSAL=1 run "W1 beat drill-compromised"
-run "$BATON owner -i '$WORK/keys/drill_owner' policy show home > '$WORK/policy.json'"
-node -e 'const f=process.argv[1],j=JSON.parse(require("fs").readFileSync(f,"utf8"));j.policy.inputs.board=j.policy.inputs.board.filter(b=>b!=="machine");require("fs").writeFileSync(process.argv[2],JSON.stringify(j.policy,null,2)+"\n")' "$WORK/policy.json" "$WORK/policy-no-machine.json" || FAILED=1
-BASE="$(node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).version||""))' "$WORK/policy.json")"
-run "$BATON owner -i '$WORK/keys/drill_owner' policy diff home '$WORK/policy-no-machine.json'"
-run "$BATON owner -i '$WORK/keys/drill_owner' policy set home '$WORK/policy-no-machine.json' --base '$BASE'"
+expect_worker_refusal 401 unauthenticated W1 beat drill-compromised
 run "$BATON blocked -i '$WORK/keys/drill_owner' home:DR-1"
 
 note "runbook 2 — stop the fleet's hands: the bar, the release, nothing new claimed"
@@ -245,25 +254,22 @@ run "$BATON owner -i '$WORK/keys/drill_owner' bar home --course '*' --tag fleet:
 echo "waiting for the alarm's release (a minute) and the fleet runner's next beat…"
 RELEASE_ID=''
 for _ in $(seq 1 30); do
-  OUT="$(W2 beat drill-fleet fleet:drill)"
+  OUT="$(W2 beat drill-fleet fleet:drill)" || die "fleet heartbeat failed: $OUT"
   RELEASE_ID="$(node -e 'try{const j=JSON.parse(process.argv[1]);const m=(j.json.messages||[]).find(m=>m.kind==="release");process.stdout.write(m?String(m.id):"")}catch{}' "$OUT")"
   [ -n "$RELEASE_ID" ] && { echo "$OUT"; break; }
   sleep 5
 done
-[ -n "$RELEASE_ID" ] || { echo "drill: the release never reached the fleet runner" >&2; FAILED=1; }
-[ -n "$RELEASE_ID" ] && run "W2 ack '$RELEASE_ID'"
-[ -n "$RELEASE_ID" ] && run "W2 end '$CLAIM2' released:compromise-drill filed implement"
+[ -n "$RELEASE_ID" ] || die "the release never reached the fleet runner"
+OUT="$(W2 ack "$RELEASE_ID")" || die "fleet ack failed: $OUT"
+echo "$OUT"
+OUT="$(W2 end "$CLAIM2" released:compromise-drill filed implement)" || die "fleet end failed: $OUT"
+echo "$OUT"
 echo "+ nothing new is claimed while the bar stands — the probe:"
-EXPECT_REFUSAL=1 run "W2 claim home:DR-3"
-run "$BATON owner -i '$WORK/keys/drill_owner' grants home"
+expect_worker_refusal 409 barred-tag W2 claim home:DR-3
 
 note "runbook 3 — cut the credentials (a human): the list runs, the revoke is a page"
 if [ "$GITHUB_HALF" = 1 ] && [ "$LOCAL_ONLY" = 0 ]; then
   run "gh api user/keys -q '.[] | .id, .title, .last_used'"
-  echo "+ the runbook's revoke shape, proven on a sacrificial key (the identity's real keys are never touched):"
-  ssh-keygen -q -t ed25519 -f "$WORK/keys/sacrificial" -C "drill sacrificial" -N ''
-  SAC_ID="$(gh api user/keys -f title='drill sacrificial' -f key="$(cat "$WORK/keys/sacrificial.pub")" -q .id)" || FAILED=1
-  [ -n "${SAC_ID:-}" ] && run "gh api -X DELETE user/keys/'$SAC_ID'"
 else
   echo "skipped: --repo not given (the settings pages are a human's either way)"
 fi
@@ -273,7 +279,11 @@ note "runbook 4 — find what changed: the forge and git, read directly"
 cd "$WORK/home" || die "lost the home"
 run "git -C '$WORK/home' log --since='$SINCE' --format='%h %ad %an %s' --date=iso -- .baton/ .github/workflows/ .claude/ CLAUDE.md AGENTS.md '**/goals/**' tickets/"
 run "git -C '$WORK/home' log --since='$SINCE' -p -- tickets/ | grep -E '^(commit |[-+] *(id|status|tags|depends_on|repos):)' || true"
-run "$BATON admin -i '$WORK/keys/drill_admin' state"
+run "$BATON admin -i '$WORK/keys/drill_admin' state | $(cat <<'EOF'
+node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);
+    console.log(JSON.stringify({discrepancies: j.discrepancies, scope: j.needs_you.scope}, null, 1))})'
+EOF
+)"
 run "$BATON ticket -i '$WORK/keys/drill_owner' history home:DR-2"
 run "$BATON ticket -i '$WORK/keys/drill_owner' show home:DR-1"
 if [ "$GITHUB_HALF" = 1 ] && [ "$LOCAL_ONLY" = 0 ]; then
@@ -304,12 +314,16 @@ if [ "$GITHUB_HALF" = 1 ] && [ "$LOCAL_ONLY" = 0 ]; then
   cd "$WORK"
 fi
 run "$BATON owner -i '$WORK/keys/drill_owner' grant home --key '$WORK/keys/drill_runner3.pub' --hostname drill-clean --capabilities agent-venue"
-BAR_ID="$($BATON owner -i "$WORK/keys/drill_owner" grants home | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const b=(JSON.parse(s).bars||[])[0];process.stdout.write(b?String(b.id):"")})')"
+GRANTS="$(run "$BATON owner -i '$WORK/keys/drill_owner' grants home")" || die "could not read grants"
+echo "$GRANTS"
+BAR_ID="$(node -e 'const b=JSON.parse(process.argv[1]).bars[0]; if (b) console.log(b.id)' "$GRANTS")"
 [ -n "$BAR_ID" ] || { echo "drill: the bar in force was not listed" >&2; FAILED=1; }
 [ -n "$BAR_ID" ] && run "$BATON owner -i '$WORK/keys/drill_owner' bar lift home '$BAR_ID'"
 run "$BATON repo sync --root '$WORK/home' --sync-key '$WORK/keys/drill_sync'"
-W3 beat drill-clean fleet:drill >/dev/null || FAILED=1
-run "W3 claim home:DR-2"
+OUT="$(W3 beat drill-clean fleet:drill)" || die "clean worker could not register: $OUT"
+OUT="$(W3 claim home:DR-2)" || die "clean worker could not resume home:DR-2: $OUT"
+[ -n "$(CLAIM_ID "$OUT")" ] || die "resume claim has no claim id: $OUT"
+echo "$OUT"
 
 note "runbook 6 and 7 — the server variant and the lesson (a human; printed, never run by a drill)"
 echo 'a human, only if the server or the Cloudflare account is the compromised thing:
@@ -321,7 +335,7 @@ record it: one dated entry in docs/lessons.mdx — what happened, the evidence, 
 
 echo
 if [ "$FAILED" = 0 ]; then
-  echo "drill: PASS — every runnable command of the runbook executed as written$( [ "$GITHUB_HALF" = 1 ] && [ "$LOCAL_ONLY" = 0 ] && echo ", against $REPO" || echo " (the local half)")"
+  echo "drill: PASS — runbook blocks and worker checks passed$( [ "$GITHUB_HALF" = 1 ] && [ "$LOCAL_ONLY" = 0 ] && echo " (local and $REPO)" || echo " (local only)")"
 else
   echo "drill: FAIL — a command above did not do what the runbook says" >&2
   exit 1
