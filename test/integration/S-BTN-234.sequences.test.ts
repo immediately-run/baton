@@ -27,7 +27,7 @@ import { call as hostCall, HOST } from '#host';
 import { initMain, parseSyncArgs, syncMain } from '../../src/defaults/cli';
 import { nextMain } from '../../src/defaults/sequences';
 import { ticketsMain } from '../../src/defaults/tickets';
-import { keyCall, makeApiKey, ORIGIN, rows, setAdminKeys, setClock, syncToken, TOKENS, withCore } from '../helpers';
+import { keyCall, makeApiKey, ORIGIN, rows, seedHistoricalDelivery, setAdminKeys, setClock, syncToken, TOKENS, withCore } from '../helpers';
 import { makeKey, signedRequest, type TestKey } from '../lib/sshKeys';
 
 const T0 = Date.parse('2026-11-13T12:00:00Z');
@@ -321,8 +321,7 @@ describe('S-BTN-234 the CLI half: Baton is Dibber\'s coordinator (B-176, B-326)'
     await repo.sync();
     // The sync closed the ticket at T0 + 11 minutes; the CLI read advances the clock to now.
     expect(await rows('SELECT closed_at FROM closed_tickets WHERE ticket_id = ?', 'ops:B-2')).toEqual([{ closed_at: T0 + 11 * 60_000 }]);
-    await withCore((c) => c.store.exec(`INSERT INTO closed_tickets (ticket_id, closed_as, observation, closed_at, final_station)
-      VALUES (?, 'done', 0, ?, 'merged')`, 'ops:B-4', T0 - 86_400_000));
+    await seedHistoricalDelivery('ops:B-4', T0 - 86_400_000, 'merged');
     const result = await repo.tickets('status', 'B-1', 'B-2', 'B-3', 'B-4', '--coordinator', '-i', keyFile, '--url', ORIGIN);
     expect(result).toMatchObject({ code: 0, err: [] });
     expect(result.out.map((line) => JSON.parse(line))).toEqual([{ tickets: {

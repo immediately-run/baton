@@ -31,7 +31,7 @@ import { initMain, parseSyncArgs, syncMain } from '../../src/defaults/cli';
 const init = (root: string, ...argv: string[]) => initMain(argv, { root, log: () => {} });
 import type { PrFact } from '../../src/defaults/course-pr';
 import type { BranchCommit } from '../../src/defaults/pr-markers';
-import { ORIGIN, keyCall, register, restorePreUnrankedIn, rows, setAdminKeys, setClock, syncToken, seedClaim, seedClaimLeg, withCore } from '../helpers';
+import { ORIGIN, keyCall, register, restorePreUnrankedIn, rows, setAdminKeys, setClock, syncToken, seedClaim, seedClaimLeg, seedHistoricalDelivery, withCore } from '../helpers';
 import { makeKey } from '../lib/sshKeys';
 import { dibberWords } from '../../src/defaults/dibber';
 
@@ -320,8 +320,7 @@ describe('S-BTN-43 a repository with no course code', () => {
     await repo.sync();
     expect(await nextOf('T-2')).toEqual([{ leg: 'implement', state: 'waiting', waiting_on: 'dependencies' }]);
     // T-8 is absent from the source, as an archived delivery is in Baton's own store.
-    await withCore((c) => c.store.exec(`INSERT INTO closed_tickets (ticket_id, closed_as, observation, closed_at)
-      VALUES (?, 'done', 0, ?)`, 'docs:T-8', T0 - 86_400_000));
+    await seedHistoricalDelivery('docs:T-8', T0 - 86_400_000);
     await repo.sync();
     expect(await nextOf('T-2')).toEqual([{ leg: 'implement', state: 'ready', waiting_on: null }]);
     expect(await nextOf('T-3')).toEqual([{ leg: 'implement', state: 'waiting', waiting_on: 'dependencies' }]);
