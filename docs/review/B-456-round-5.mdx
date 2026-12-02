@@ -1,0 +1,13 @@
+---
+title: "B-456 review round 5"
+description: "The merge diagnostic fixture now runs its exact-text assertion independently of host secrets."
+---
+
+Reviewed head: `81e830061a25fb16465e8999bbc69f084a7b3706`.
+[Forge review](https://github.com/immediately-run/baton/pull/574#pullrequestreview-6160110105).
+Verdict: [changes](https://github.com/immediately-run/baton/pull/574#issuecomment-7360655057).
+
+- [Blocking: the 30-line stderr regression depended on the runner's secret environment](https://github.com/immediately-run/baton/pull/574#discussion_r4776964382).
+  Fixed: the S-BTN-231 exact-text assertion runs the merge stub in a child with only `PATH`
+  inherited. It still checks the bounded stderr tail and the final stdout answer. Production
+  masking is unchanged.

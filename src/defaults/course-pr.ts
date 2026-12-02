@@ -13,6 +13,7 @@ import type { Step } from '../core/graph';
 import { gateOfBranch, unchangedPreparations, verifiedMarkers, type BranchCommit, type GateMarker, type RecordedLeg } from './pr-markers';
 import { recordedQuestion, reviewQuestionDecision } from './review-question';
 import type { ReviewQuestion } from '../core/validate';
+import { mergeOwnerDecision, mergePermission, type MergeOwnerRequest } from './merge-owner';
 
 /** One PR as the fact adapter records it (R-BTN-96): GitHub's shape, GitLab's and Gitea's
  * mapped to the same fields. */
@@ -457,6 +458,27 @@ const at = (station: string, path: Step[], next: PostedStation['next']): PostedS
  *  so `markers` is empty and `course_data` an empty object. */
 const noMarkers = (stations: Record<string, PostedStation>): StationsResult => ({ stations, markers: [], course_data: {} });
 
+function mergeOwnerPlacement(station: string, path: Step[], requests: readonly MergeOwnerRequest[], open: readonly PrFact[]): PostedStation | undefined {
+  // The first request for a PR/head owns the question, even if a stale runner repeated it.
+  const seen = new Set<string>();
+  const unique = requests.filter((r) => {
+    const key = mergePermission(r.value);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  const waiting = at(station, path, [{ leg: 'merge', state: 'waiting', waiting_on: 'owner' }]);
+  const unanswered = unique.find((r) => r.answer === null);
+  if (unanswered) return { ...waiting, decisions: [mergeOwnerDecision(unanswered)] };
+  if (station !== 'reviewed' && station !== 'adjudicated') return;
+  const applies = (r: MergeOwnerRequest) => open.some((f) => f.url === r.value.pr
+    && (f.headSha ?? f.headOid) === r.value.head);
+  if (unique.some((r) => r.answer === 'fix' && !r.advanced && applies(r))) {
+    return at(station, path, [{ leg: 'fix', state: 'ready', waiting_on: null }]);
+  }
+  if (unique.some((r) => r.answer === 'owner' && (applies(r) || !open.length))) return waiting;
+}
+
 /** `create-spec`'s record that a leg has run and is now waiting outside the claim: the close
  *  its `close` commits into the ticket's own frontmatter (R-BTN-83, B-100) — `converse`'s at
  *  `requested`, `address`'s at `reviewed` — read from the ticket's git history as the sync
@@ -516,6 +538,7 @@ export interface BatonRecord {
   legs?: RecordedLeg[];
   /** Questions from the current recorded arrival, independent of the history window. */
   station_questions?: { ticket: string; evidence: string; value: ReviewQuestion }[];
+  merge_owner_requests?: MergeOwnerRequest[];
   /** B-183 (§4.3): each live ticket's last accepted version, keyed by local id, as the
    *  observation handed it back — Baton's own record, for the source's code to judge its store's
    *  read against (a lagging replica refuses to post; Baton never orders two versions). */
@@ -839,6 +862,12 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
   const markers: StationsResult['markers'] = [];
   const bounds = boundsOf(graph);
   const record = ctx.baton?.legs ?? [];
+  const mergeRequests = new Map<string, MergeOwnerRequest[]>();
+  for (const r of ctx.baton?.merge_owner_requests ?? []) if (r.leg === 'merge') {
+    const list = mergeRequests.get(r.ticket) ?? [];
+    list.push(r);
+    mergeRequests.set(r.ticket, list);
+  }
   const stationQuestions = new Map((ctx.baton?.station_questions ?? []).map((q) => [q.ticket, q]));
   const verdictByUrl = new Map<string, PrFact['reviews'][number]>();
   if (bounds.gate) for (const f of ctx.facts) for (const v of f.reviews) {
@@ -857,6 +886,14 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
     // Closed unmerged PRs do not drive placement or gate decisions.
     const mine = ctx.facts.filter((f) => f.state !== 'closed' && ticketOwns(t, f, patterns, ctx.repository));
     const recorded = ctx.baton?.outside?.positions[t.id];
+    const requests = mergeRequests.get(t.id) ?? [];
+    const open = mine.filter((f) => f.state === 'open');
+    const mergePlacement = bounds.gate && requests.length && recorded?.path
+      ? mergeOwnerPlacement(recorded.station, recorded.path, requests, open) : undefined;
+    if (mergePlacement && (!mine.length || mergePlacement.decisions?.length)) {
+      stations[t.id] = mergePlacement;
+      continue;
+    }
     const question = stationQuestions.get(t.id);
     let questionPlacement: PostedStation | undefined;
     if (bounds.gate && recorded?.station === 'reviewed' && recorded.path?.at(-1)?.leg === 'review' && question) {
@@ -943,7 +980,6 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
       // marker after the fix when both finished in the same second.
       if (ev.kind === 'tests' && retestFix?.finished_at != null && postFixGates?.has(ev.m.sha)) ev.t = Math.max(ev.t, retestFix.finished_at);
     }
-    const open = mine.filter((f) => f.state === 'open');
     // The stub tests the home repository's one PR branch; several at home is a change it cannot
     // test — the owner is asked (`skip` waives the gate) rather than the gate looping to its
     // budget with no marker any PR reads (round 1, finding 2).
@@ -975,13 +1011,13 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
     const url = (withChanges.at(-1) ?? open[0] ?? mine[0]).url ?? null;
     const position = graph.legs?.reconcile && recorded?.path && ['pr-open', 'reviewed', 'fixed', 'adjudicated'].includes(recorded.station)
       ? { station: recorded.station, path: recorded.path } : undefined;
-    const placed = (fact.state === 'open' ? questionPlacement : undefined) ?? placeOf(fact, graph, bounds, false, {
+    const placed = (open.length ? mergePlacement : undefined) ?? (fact.state === 'open' ? questionPlacement : undefined) ?? placeOf(fact, graph, bounds, false, {
       gate, commits, answers, roundAnswers, url, unreachable, reviewFixes, reviews, position, questionFix, questionFixes, pendingConflictReview,
     });
     const queued = position && recorded?.next_leg;
     // The replacement's gate can change the next leg without moving the recorded station.
     if (!questionPlacement && queued && placed.station === position.station && placed.next_leg && placed.next_leg !== queued
-      && (position.station === 'fixed' || isReplacementAtReviewed(position.station, reviews)
+      && (requests.length > 0 || position.station === 'fixed' || isReplacementAtReviewed(position.station, reviews)
         || queued === 'adjudicate' || placed.next_leg === 'adjudicate')) {
       placed.next.push({ leg: queued, state: 'waiting', waiting_on: 'exhausted' });
     }

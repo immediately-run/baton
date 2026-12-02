@@ -986,6 +986,8 @@ export class ClaimRun {
       ...(claim.previous_attempts?.length ? { previous_attempts: claim.previous_attempts } : {}),
       ...(claim.person_answer ? { person_answer: claim.person_answer } : {}),
       ...(claim.decision_answers?.length ? { decision_answers: claim.decision_answers } : {}),
+      ...(claim.merge_owner_fixes?.length ? { merge_owner_fixes: claim.merge_owner_fixes } : {}),
+      ...(claim.policy_paths ? { policy_paths: claim.policy_paths } : {}),
       checkout: this.checkout, session: state.session,
       state: this.state.view, runner: this.state.get().runner_id,
     };
@@ -1439,7 +1441,7 @@ export class ClaimRun {
       await this.stopSession('run-deadline');
       return { kind: 'past-deadline' };
     }
-    const running = this.wrapperCall(handle, 'run', script, [{ ...runCtx, can_interact: canInteract }], undefined, () => sink);
+    const running = this.wrapperCall(handle, 'run', script, [{ ...runCtx, can_interact: canInteract, mask_env: maskEnv }], undefined, () => sink);
     return await this.awaitLeg(leg, handle, channel, running, sink);
   }
 

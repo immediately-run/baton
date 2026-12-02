@@ -6,6 +6,7 @@ import type { LastWrittenBy } from '../core/provenance';
 
 import type { ResolvedInput } from '../core/contracts';
 import type { PointerReach } from '../core/contractPointers';
+import type { MergeOwner } from '../core/validate';
 
 export type NextLegs = { leg: string; state: string; waiting_on?: string }[];
 
@@ -44,6 +45,8 @@ export interface ClaimAnswer {
   advice?: unknown;
   person_answer?: { leg: string; option: string; answered_at: number; answered_by: string };
   decision_answers?: PostedDecisionAnswer[];
+  merge_owner_fixes?: (Pick<MergeOwner, 'pr' | 'head' | 'reason'> & { decision: string; answer: 'fix'; answered_by: string })[];
+  policy_paths?: { protected: string[]; control: 'any' | 'trusted-runner' | 'human' };
   previous_attempts?: {
     claim_id: number;
     status: string;

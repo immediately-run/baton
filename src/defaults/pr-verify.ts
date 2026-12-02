@@ -18,6 +18,8 @@ import { mappedMerges } from './outside-work';
 import type { OpenPrRef } from './forges/types';
 import { parseFrontmatter, resolveTicketRepo, strList } from './tickets-markdown';
 import { hostOf } from './forges/remote';
+import { FORGE_SHAPES } from '../core/forges';
+import type { PrHead } from './merge-owner';
 
 type ReconcilePr = {
   number: number; head: { ref: string; sha: string }; base: { ref: string }; state: string;
@@ -293,6 +295,21 @@ export async function mappedHomePr(ask: PrOpenAsk, run: PrExec): Promise<{ branc
   if (!prs.length) return null; // Forge answered: do not fall back to stale matching refs.
   if (prs[0].sameRepository !== true) throw new LegError('error.blocked', `mapped PR #${prs[0].number} does not have its head in the home repository`);
   return { branch: prs[0].headRefName, oid: prs[0].headRefOid };
+}
+
+/** Resolve only the ticket's mapped PRs on known forge repositories, never from an agent's URL. */
+export async function mappedOpenHeads(ask: PrOpenAsk, run: PrExec): Promise<PrHead[]> {
+  const origin = ask.forge_home ? null : fromRemote(run('git', ['remote', 'get-url', 'origin'], ask.checkout), true);
+  const home = ask.forge_home?.path ?? origin?.path ?? null;
+  const paths = [undefined, ...new Set((ask.repositories ?? []).filter((p) => p.toLowerCase() !== home?.toLowerCase()))];
+  return (await Promise.all(paths.map(async (path) => {
+    const repo = ask.forge_home ? targetOf(ask, path)
+      : path && origin ? fromRemote(`${new URL(origin.webBase).origin}/${path}`, true) : origin;
+    if (!repo) return [];
+    return (await forgeClient(repo, { run, checkout: ask.checkout }).listOpenPrs())
+      .filter((p) => owns(ask, home, repo.path, p))
+      .map((p) => ({ pr: `${repo.webBase}${FORGE_SHAPES[repo.forge].pr}${p.number}`, head: p.headRefOid }));
+  }))).flat();
 }
 
 /** Verify what the merge leg is about to claim (R-BTN-131: a stub whose leg claims a PR verifies

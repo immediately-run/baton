@@ -111,6 +111,19 @@ one were new rather than carried over (`node scripts/review-stats.mjs --repo <ow
 them as one follow-up ticket, nits excepted, so a reviewer can leave a real but minor finding open
 without it being lost.
 
+**Merge may defer to the owner (B-456, S-BTN-231).** For a change otherwise ready to land
+that a person must land or explicitly delegate, `merge` prints a `Merge-Owner:` JSON record with
+`head` (full commit SHA), `reason` (one line, at most 300 characters), and `delegable` (boolean),
+then `owner <PR URL>`. An omitted `delegable` is treated as false.
+The stub verifies that the named PR is mapped to the ticket and still open at that head.
+The ticket stays at its station without a failed attempt. Needs you shows `merge-owner-<n>`
+with the reason, PR and head. Only the owner can answer: land it by hand, send the PR, head
+and reason to `fix`, or, for explicitly delegable changes, permit the merge leg to land that
+exact PR head. A human-only policy or a forge restriction is not delegable. Permission is
+not approval and does not bypass checks or blocking findings. A moved head needs its own
+permission if it still requires delegation, and a PR head is never asked about twice.
+Failed agent runs quote separately bounded stdout and stderr tails, masked before truncation.
+
 **Round one makes two blind passes (B-433).** `review` declares `passes: {count: 2, on: "first-run"}`.
 Its first run makes two passes in parallel, in one session and one sandbox. Each pass reads the
 same change under its own `BATON_PASS` ordinal and writes its findings to a file, posting nothing.

@@ -11,6 +11,7 @@ import { CLIENT_VERSION_MAX, compareVersions, parseVersion } from '../shared/ver
 import { ROLES } from '../shared/vocabulary.mjs';
 import type { ForgeDispatch } from './ports';
 import { NO_PROGRESS } from './decisionTypes';
+import { parsePrUrl } from './forges';
 
 export const MAX_FAULT_WINDOW_S = 86_400;
 
@@ -671,6 +672,7 @@ export interface Output {
 }
 
 export const REVIEW_QUESTION_SCHEMA = 'std:review-question@1';
+export const MERGE_OWNER_SCHEMA = 'std:merge-owner@1';
 const displayLine = (limit: number) => new RegExp(`^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]{1,${limit}}$`, 'u');
 export const DECISION_OPTION_LABEL = displayLine(100);
 export interface ReviewQuestion {
@@ -678,6 +680,24 @@ export interface ReviewQuestion {
   question: string;
   options: string[];
   recommended: number;
+}
+
+export interface MergeOwner {
+  pr: string;
+  head: string;
+  reason: string;
+  delegable?: boolean;
+}
+
+export function checkMergeOwner(raw: unknown): MergeOwner {
+  const { pr, head, reason, delegable } = registrationObject(raw, ['pr', 'head', 'reason', 'delegable']);
+  if (typeof pr !== 'string' || pr.length > 1000 || !parsePrUrl(pr)) return bad('pr', 'must be a pull request URL');
+  if (typeof head !== 'string' || !/^[0-9a-f]{40}$/.test(head)) return bad('head', 'must be a full commit SHA');
+  if (typeof reason !== 'string' || reason.trim() !== reason || !DECISION_QUESTION.test(reason)) {
+    return bad('reason', 'must be one line of at most 300 characters');
+  }
+  if (delegable !== undefined && typeof delegable !== 'boolean') return bad('delegable', 'must be boolean');
+  return { pr, head, reason, ...(delegable !== undefined ? { delegable } : {}) };
 }
 
 export function checkReviewQuestion(raw: unknown): ReviewQuestion {
@@ -726,7 +746,9 @@ export function checkOutputs(v: unknown): Output[] {
       let n = Infinity;
       try { n = new TextEncoder().encode(JSON.stringify(o.value)).length; } catch { /* not JSON */ }
       if (n > VALUE_MAX_BYTES) bad(`${at}.value`, `must be at most ${VALUE_MAX_BYTES} bytes serialized; give a larger output by pointer`);
-      return { name, schema: o.schema as string, value: o.schema === REVIEW_QUESTION_SCHEMA ? checkReviewQuestion(o.value) : o.value };
+      const value = o.schema === REVIEW_QUESTION_SCHEMA ? checkReviewQuestion(o.value)
+        : o.schema === MERGE_OWNER_SCHEMA ? checkMergeOwner(o.value) : o.value;
+      return { name, schema: o.schema as string, value };
     }
     const uri = o.uri;
     if (typeof uri !== 'string' || uri.length > 1024 || !(gitPointer(uri) || S3_POINTER.test(uri) || isHttpsPointer(uri))) {

@@ -17,7 +17,7 @@ import { capabilitiesOf } from '../shared/vocabulary.mjs';
 import { afterFailure, countsAsFailed, lineageOf, nonRetryableClass, presentId, replayRetry, resumeRecord, retryHistory, type Lineage, type ResumeActivity } from './attempts';
 import { executorTypes, uncounted } from './executorCaps';
 import { legacyExhaustion } from './retryState';
-import { type ClaimPreference, checkAccept, checkAdvance, checkClaim, checkConfirm, checkDecisionAnswer, checkEnd, checkOutputs, checkOverride, checkResolve, checkRetryDecisions, isGrantedKey, REVIEW_QUESTION_SCHEMA, type End, type Output, type ReviewQuestion } from './validate';
+import { type ClaimPreference, checkAccept, checkAdvance, checkClaim, checkConfirm, checkDecisionAnswer, checkEnd, checkOutputs, checkOverride, checkResolve, checkRetryDecisions, isGrantedKey, MERGE_OWNER_SCHEMA, REVIEW_QUESTION_SCHEMA, type End, type MergeOwner, type Output, type ReviewQuestion } from './validate';
 import { declaredOutputFault, pointerReach, ticketInputs } from './contracts';
 import { pointerAllowed } from './contractPointers';
 import { GIT_EVIDENCE_TYPE, type BoardPayload, type PostedAttestation } from './board';
@@ -1729,6 +1729,20 @@ export class Claims {
     const decisionAnswers = this.rows<{ decision: string; answer: string; answered_by: string; answered_at: number; answer_label: string | null }>(
       'SELECT decision_id AS decision, answer, answered_by, answered_at, answer_label FROM decision_answers WHERE ticket_id = ? ORDER BY decision_id', c.ticket_id)
       .map(({ answer_label, ...a }) => ({ ...a, ...(answer_label !== null ? { label: answer_label } : {}) }));
+    const mergeOwnerFixes: NonNullable<ClaimAnswer['merge_owner_fixes']> = c.offered_leg === 'fix' && ['reviewed', 'adjudicated'].includes(c.station)
+      ? this.rows<{ decision: string; answered_by: string; value_json: string }>(
+        `SELECT d.decision_id AS decision, d.answered_by, o.value_json FROM leg_outputs o
+         JOIN claim_legs l ON l.claim_id = o.claim_id AND l.run_id = o.run_id
+         JOIN decision_answers d ON d.ticket_id = o.ticket_id AND d.decision_id = o.name || '-' || l.claim_id
+         WHERE o.ticket_id = ? AND o.schema = ? AND o.name = 'merge-owner' AND o.source = 'holder'
+           AND o.value_json IS NOT NULL AND l.leg = 'merge' AND l.abandoned_at IS NOT NULL AND d.answer = 'fix'
+           AND NOT EXISTS (SELECT 1 FROM claims k JOIN claim_legs a ON a.claim_id = k.id
+             WHERE k.ticket_id = o.ticket_id AND k.id > l.claim_id AND a.finished_at IS NOT NULL AND a.to_station != a.from_station)
+         ORDER BY l.claim_id`, c.ticket_id, MERGE_OWNER_SCHEMA)
+        .map(({ decision, answered_by, value_json }) => {
+          const { pr, head, reason } = JSON.parse(value_json) as MergeOwner;
+          return { decision, answered_by, answer: 'fix', pr, head, reason };
+        }) : [];
     // §12.8 (B-145): where state one leg hands the next lives (R-BTN-188's `leg_state` —
     // B-148 reads it). B-182 (R-BTN-190): a
     // `git` home's claimed ticket on a course that reads PR facts keeps its rounds in its PR's
@@ -1736,6 +1750,7 @@ export class Claims {
     // registry posted it, says whether it reads any.
     const repo = repositoryOf(c.ticket_id);
     const readsPrs = c.course_id != null && (this.rows<{ facts: string }>('SELECT facts FROM courses WHERE repository_id = ? AND id = ?', repo, c.course_id)[0]?.facts ?? '[]').includes('"prs"');
+    const policyPaths = readsPrs ? this.c.policies.current(repo)?.policy.paths : undefined;
     const legState = this.c.forgeOf ? legStateOf(this.c.forgeOf(repo), readsPrs) : null;
     // B-127: the brief's mark (item 7 — marked whether or not signed control is required), and,
     // while the repository requires it, the signed-control record the runners load from and
@@ -1772,6 +1787,8 @@ export class Claims {
       ...(defaultBranch ? { default_branch: defaultBranch } : {}),
       ...(answer ? { person_answer: answer } : {}),
       ...(decisionAnswers.length ? { decision_answers: decisionAnswers } : {}),
+      ...(mergeOwnerFixes.length ? { merge_owner_fixes: mergeOwnerFixes } : {}),
+      ...(policyPaths ? { policy_paths: { protected: policyPaths.protected, control: policyPaths.control } } : {}),
       previous_attempts: previous.map((p) => ({
         claim_id: p.id, status: p.status, end_reason: p.end_reason, detail: p.end_detail, ended_at: p.ended_at,
         ...(p.ended_at_sha ? { ended_at_sha: p.ended_at_sha } : {}),
@@ -2147,7 +2164,11 @@ export class Claims {
     const endingRun = this.runningLeg(c.id);
     const leg = g && endingRun ? resolveLeg(g, endingRun.leg) : null;
     const reconcile = leg && g?.legs.get(leg)?.reconciles;
-    const finished = reconcile ? e.end_reason === 'done' : traversed || (!!leg && !!g && modelsOutsideWork(g) && e.reached != null
+    const requests = e.suspended_at && !e.ended_at_sha && !traversed
+      ? e.outputs.filter((o) => o.schema === MERGE_OWNER_SCHEMA && o.name === 'merge-owner' && o.value != null) : [];
+    // Merge can also complete a self-loop with conflict evidence. A decision request at the
+    // same station does not traverse that edge or consume a run.
+    const finished = reconcile ? e.end_reason === 'done' : traversed || (!requests.length && !!leg && !!g && modelsOutsideWork(g) && e.reached != null
       && e.status === 'completed' && g.legs.get(leg)?.to.includes(reached));
     if (g && leg && modelsOutsideWork(g) && finished && e.status === 'completed') {
       this.checkPosition(c.ticket_id, g, leg, c.station, reached, e.next);
@@ -2157,7 +2178,11 @@ export class Claims {
       this.checkEntry(repositoryOf(c.ticket_id), g, reached, e.outputs);
       if (endingRun) this.recordOutputs(c.ticket_id, c.id, endingRun, this.contract(c.id, g).graph, e.outputs);
     }
-    else if (e.status === 'completed') this.checkOutputValues(repositoryOf(c.ticket_id), e.outputs);
+    else if (e.status === 'completed') {
+      this.checkOutputValues(repositoryOf(c.ticket_id), e.outputs);
+      // These records request a decision without completing the leg or entering a station.
+      if (g && endingRun && requests.length) this.recordOutputs(c.ticket_id, c.id, endingRun, this.contract(c.id, g).graph, requests);
+    }
     // R-BTN-153 (B-175): a `done` end's `reached` is what the owners' conclusions map reads
     // (R-BTN-115), so a success-mapped one is the check command's alone. A suspension rests
     // where the claim already stands and concludes nothing, as a release does (§10) — neither
@@ -2703,6 +2728,19 @@ export class Claims {
          SELECT a.id FROM claims c JOIN claim_legs a ON a.claim_id = c.id
          WHERE c.ticket_id = t.id AND a.finished_at IS NOT NULL AND a.to_station != a.from_station
          ORDER BY c.id DESC, a.seq DESC LIMIT 1)`, repo, REVIEW_QUESTION_SCHEMA);
+    // Same-station decision requests aren't arrivals. Keep their answers with the records,
+    // outside the bounded history window, so a busy repository cannot forget a declined head.
+    const requests = this.rows<{ ticket_id: string; leg: string; claim_id: number; value_json: string; answer: string | null; advanced: number }>(
+      `SELECT o.ticket_id, l.leg, l.claim_id, o.value_json, d.answer, EXISTS (
+         SELECT 1 FROM claims c JOIN claim_legs a ON a.claim_id = c.id
+         WHERE c.ticket_id = o.ticket_id AND c.id > l.claim_id AND a.finished_at IS NOT NULL AND a.to_station != a.from_station
+       ) AS advanced
+       FROM tickets t JOIN leg_outputs o ON o.ticket_id = t.id
+       JOIN claim_legs l ON l.claim_id = o.claim_id AND l.run_id = o.run_id
+       LEFT JOIN decision_answers d ON d.ticket_id = o.ticket_id AND d.decision_id = o.name || '-' || l.claim_id
+       WHERE ${live} AND o.schema = ? AND o.name = 'merge-owner' AND o.value_json IS NOT NULL
+         AND l.abandoned_at IS NOT NULL AND o.source = 'holder'
+       ORDER BY l.claim_id`, repo, MERGE_OWNER_SCHEMA);
     const answers = this.rows<{ ticket_id: string; decision_id: string; answer: string; answered_at: number }>(
       `SELECT * FROM (
          SELECT a.ticket_id, a.decision_id, a.answer, a.answered_at FROM decision_answers a CROSS JOIN tickets t ON t.id = a.ticket_id
@@ -2732,6 +2770,8 @@ export class Claims {
        ORDER BY c.ended_at, c.id LIMIT ${EVIDENCE_LIST_MAX}`, repo, repo);
     return {
       ...(questions.length ? { station_questions: questions.map((q) => ({ ticket: local(q.ticket_id), evidence: q.evidence, value: JSON.parse(q.value_json) as ReviewQuestion })) } : {}),
+      ...(requests.length ? { merge_owner_requests: requests.map((r) => ({ ticket: local(r.ticket_id), leg: r.leg, claim: r.claim_id,
+        value: JSON.parse(r.value_json) as MergeOwner, answer: r.answer, advanced: !!r.advanced })) } : {}),
       answers: answers.map((a) => ({ ticket: local(a.ticket_id), decision: a.decision_id, answer: a.answer, answered_at: a.answered_at })),
       legs: legs.map((l) => ({ ticket: local(l.ticket_id), leg: l.leg, claim_nonce: l.nonce, evidence: l.evidence, reached: l.reached, from: l.from_station, finished_at: l.finished_at, ...(l.outputs !== '[]' ? { outputs: JSON.parse(l.outputs) as Output[] } : {}) })),
       unconfirmed: unconfirmed.map((u) => ({ ticket: local(u.ticket_id), claim: u.id, evidence: u.ended_at_sha })),

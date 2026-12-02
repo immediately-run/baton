@@ -651,7 +651,9 @@ export function unboundedAt(id, resolve) {
       }
       const ts = own(x, 'type') ? (Array.isArray(x.type) ? x.type : [x.type]) : [];
       if ((ts.includes('object') || own(x, 'properties')) && x.additionalProperties !== false) { found = `${cid}${path}: an object without additionalProperties: false`; return; }
-      const stringMax = cid === 'std:review-question@1' && depth === 1 && (path === '/finding' || path === '/question') ? 300 : INLINE_STRING_MAX;
+      const stringMax = depth === 1 && cid === 'std:merge-owner@1' && path === '/pr' ? 1000
+        : depth === 1 && ((cid === 'std:review-question@1' && (path === '/finding' || path === '/question'))
+          || (cid === 'std:merge-owner@1' && path === '/reason')) ? 300 : INLINE_STRING_MAX;
       if (ts.includes('string') && !own(x, 'enum') && !own(x, 'const') && !(isCount(x.maxLength) && x.maxLength <= stringMax)) { found = `${cid}${path}: a string without maxLength ≤ ${stringMax}`; return; }
       // The root too: a schema that leaves its value's type open bounds nothing (1-A-1).
       if (!ts.length && !own(x, 'const') && !own(x, 'enum') && !own(x, '$ref')) { found = `${cid}${path}: a value of any type`; return; }

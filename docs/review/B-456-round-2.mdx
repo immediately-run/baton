@@ -1,0 +1,13 @@
+---
+title: "B-456 review round 2"
+description: "The remaining failure-output masking finding and its fix."
+---
+
+Reviewed head: `45a8b309f6157ed8916a71286c38d9f6a4a3ae7c`.
+[Forge review](https://github.com/immediately-run/baton/pull/574#pullrequestreview-6151093232).
+Verdict: [changes](https://github.com/immediately-run/baton/pull/574#issuecomment-7346024272).
+
+- [Blocking: the failure tail could expose wrapped secrets](https://github.com/immediately-run/baton/pull/574#discussion_r4769799183).
+  Fixed: the stub uses the runner's boundary-aware masker independently on stdout and stderr
+  before selecting or clipping either tail. The S-BTN-231 regression checks both the log and
+  the persisted failure detail with a synthetic literal wrapped across CRLF and LF boundaries.

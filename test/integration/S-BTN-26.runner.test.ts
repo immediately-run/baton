@@ -263,6 +263,51 @@ describe('S-BTN-26 the runner half (B-103): one runner, one checkout, two course
     expect(end.end_detail).not.toContain(refresh);
   }, 60_000);
 
+  describe('S-BTN-231: masks a configured literal in the log and end detail', () => {
+    it.each(['intact', 'wrapped', 'final prefix'])('%s', async (mode) => {
+      const first = 'fixture-vendor-credential';
+      const second = '-crossing-the-line-limit';
+      const secret = first + second;
+      const name = 'BATON_TEST_VENDOR';
+      const prev = process.env[name];
+      process.env[name] = secret;
+      try {
+        const settings = join(home.dir, '.baton/baton.json');
+        home.write('.baton/baton.json', JSON.stringify({ ...JSON.parse(readFileSync(settings, 'utf8')), agent_command: 'node .baton/failing-agent.cjs' }));
+        const stub = readFileSync(new URL('../../.baton/courses/standard-create-pr/legs/implement.mjs', import.meta.url), 'utf8');
+        home.write('.baton/courses/chore/legs/do.mjs', stub);
+        home.write('.baton/failing-agent.cjs', `const secret = process.env.${name};
+const render = (frame) => ${mode !== 'intact'} ? secret.slice(0, ${first.length}) + frame + secret.slice(${first.length}) : secret;
+if (${mode === 'final prefix'}) process.stdout.write('merge refused: ' + secret.slice(0, ${first.length}) + '\\r\\n\\r\\n');
+else console.log('x'.repeat(177) + ' answer ' + render('\\r\\n') + ' refused');
+for (let i = 1; i <= 30; i++) console.error('harness-line-' + i);
+console.error(render('\\n') + ' on stderr');
+process.exitCode = 1;
+`);
+        const path = 'tickets/C-1.mdx';
+        home.write(path, 'Fixture ticket.\n');
+        home.git('add', path);
+        home.commit();
+        await home.post([ticket('C-1', { course_id: 'chore', path })], { 'C-1': placed('open', [], [['do', 'ready']]) });
+        const lines: string[] = [];
+        const runner = makeRunner(servedCourses(home.dir), { log: (l: string) => lines.push(l), maskEnv: [name] });
+        expect(await runner.runOnce(), lines.join('\n')).toMatchObject({ end_reason: 'released:cannot-finish:transient' });
+        const expected = mode === 'final prefix' ? 'merge refused: ***' :
+          mode === 'wrapped' ? '*** refused' : `${'x'.repeat(177)} answer *** refused`;
+        const [end] = await rows<{ end_detail: string | null }>('SELECT end_detail FROM claims ORDER BY id DESC LIMIT 1');
+        expect(end.end_detail).toBe(expected);
+        const log = lines.join('\n');
+        expect(log).toContain(expected);
+        expect(log).toContain('harness-line-30');
+        expect(log).toContain('*** on stderr');
+        expect(log).not.toContain('fixture-vendor');
+        expect(log).not.toContain(second);
+      } finally {
+        if (prev === undefined) delete process.env[name]; else process.env[name] = prev;
+      }
+    }, 60_000);
+  });
+
   it('masks a private key a leg prints over several lines whole (B-169, R-BTN-144 class 6)', async () => {
     // The verbose drain hands the sink one stderr line at a time, so a block held per line would
     // pass its body on unmasked. R-BTN-144 class 6 holds from the `BEGIN` line until the `END`
