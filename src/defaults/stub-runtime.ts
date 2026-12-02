@@ -16,7 +16,7 @@ import { DEFAULT_BRANCH_PATTERN, REVIEW_DEFAULTS_PATH, branchMatches, matchPatte
 import { COMMENTING_LEGS, PR_URL, prClose, testsClose, type CloseCtx } from './pr-close';
 import { dependencyGitState, deliveredDetail, findDelivered, mappedHomePr, reconcileAnswer, ticketPrRefs, ticketRepositories, verifyDelivered, verifyNoDependencyWork, verifyPrOpen, verifyPrsMerged, type PrExec } from './pr-verify';
 import { positionOf, type AgentLeg, type StubConfig } from './stub-config';
-import { bareTicketId, closeTicket, execRaw, RUN_TESTS_TIMEOUT_MS, ticketsBranch } from './ticket-state';
+import { bareTicketId, boundWords, closeTicket, execRaw, RUN_TESTS_TIMEOUT_ENV, runTestsBound, ticketsBranch } from './ticket-state';
 import type { BatonJson, CourseEntry } from './repo-source';
 import { remoteSlug } from './remote-slug';
 import { fetchDefault, fetchPrHead, mergeDefault, prepareFix } from './pr-merge-candidate';
@@ -695,11 +695,15 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
 /** The script's verdict in `cwd`: green, red with its named cause and last lines, or a throw
  *  when npm could not give one (finding 14: not every failure is the script's red). */
 function verdictOf(cwd: string, script: string): { tests: 'green' } | { tests: 'red'; tail: string } {
+  // B-464: the leg's bound, or the larger one the host's operator set; a value that did not
+  // apply is said on stderr, which the runner's log carries.
+  const bound = runTestsBound();
+  if (bound.ignored) process.stderr.write('baton: ' + bound.ignored + '\n');
   try {
     // One run, bounded, stdin never an open pipe (B-84's rule holds for any child), npm
     // inheriting git's non-interactive environment (B-94): a credential prompt or a host-key
     // question fails the run rather than waiting on a terminal the runner does not have.
-    execRaw('npm', ['run', script], cwd, { timeoutMs: RUN_TESTS_TIMEOUT_MS, maxBuffer: OUTPUT_MAX });
+    execRaw('npm', ['run', script], cwd, { timeoutMs: bound.ms, maxBuffer: OUTPUT_MAX });
     return { tests: 'green' };
   } catch (error) {
     const e = error as (NodeJS.ErrnoException & { status?: number; signal?: string; stderr?: string; stdout?: string }) | null;
@@ -715,7 +719,7 @@ function verdictOf(cwd: string, script: string): { tests: 'green' } | { tests: '
     // reports, so a whole run that outlives the bound says the environment or the bound is short.
     const setup = (why: string) => new LegError('error.spec', 'npm run ' + script + ' ' + why + ' — the tests never ran: no verdict, no marker' + (tail ? '; its last lines:\n' + tail : ''));
     if (missingTool(e)) throw setup(e?.message ?? 'could not start');
-    if (e?.code === 'ETIMEDOUT') throw setup('outlived the gate’s bound of ' + Math.round(RUN_TESTS_TIMEOUT_MS / 1000) + ' s (a suite that needs longer raises it in its own copy of this leg)');
+    if (e?.code === 'ETIMEDOUT') throw setup('outlived the gate’s bound of ' + boundWords(bound) + ' (a slower host raises it with ' + RUN_TESTS_TIMEOUT_ENV + '; a suite that needs longer everywhere raises it in its own copy of this leg)');
     if (e?.code === 'ENOBUFS') return named('printed more than ' + OUTPUT_MAX + ' bytes');
     if (e?.status === 126 || e?.status === 127) throw setup('exited ' + e.status + ', a command its script names could not be run (not found, or not executable)');
     if (/\bMissing script:/.test(String(e?.stderr ?? ''))) throw setup('has no such script in package.json');
@@ -838,7 +842,7 @@ function checkCandidate(ctx: LegCtx, { branch, oid }: { branch: string; oid?: st
 
 function testCandidate(home: string, tree: string, snapshot: string, script: string, branch: string) {
   if (lockfileChanged(home, tree, snapshot)) {
-    try { execRaw('npm', ['ci', '--ignore-scripts'], tree, { timeoutMs: RUN_TESTS_TIMEOUT_MS, maxBuffer: OUTPUT_MAX }); }
+    try { execRaw('npm', ['ci', '--ignore-scripts'], tree, { timeoutMs: runTestsBound().ms, maxBuffer: OUTPUT_MAX }); }
     catch (e) {
       const tail = String((e as { stderr?: string })?.stderr || e).trim().split('\n').slice(-12).join('\n');
       throw new LegError('error.spec', `npm ci --ignore-scripts failed in the merge candidate — no tests ran, no marker:\n${tail}`);
