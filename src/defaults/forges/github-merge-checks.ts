@@ -22,6 +22,17 @@ const failed = (value: string | null | undefined) => value === 'failure' || valu
 export type BaseProof = { branch: string; testedBase: string; checks: string[] };
 export type BaseIncident = BaseProof & { currentBase: string; state: 'waiting' | 'recovered' };
 
+// The PR thread carries an address, not a verdict. Sync must read the commit and both sets
+// of checks from the forge before accepting a new wait.
+export function baseCandidateComment(branch: string, head: string, candidate: string): string {
+  return `<!-- baton:base-candidate ${encodeURIComponent(branch)} ${head} ${candidate} -->`;
+}
+
+export function baseCandidateFromComment(body: string | undefined, branch: string, head: string): string | undefined {
+  const m = /^<!-- baton:base-candidate (\S+) ([0-9a-f]{40}) ([0-9a-f]{40}) -->$/.exec(body ?? '');
+  return m?.[1] === encodeURIComponent(branch) && m[2] === head ? m[3] : undefined;
+}
+
 export function baseProof(value: unknown): BaseProof | undefined {
   const branch = field(value, 'branch'), testedBase = field(value, 'testedBase'), checks = field(value, 'checks');
   if (typeof branch === 'string' && sha(testedBase) && Array.isArray(checks) && checks.length && checks.every((key) => typeof key === 'string')) {
@@ -60,7 +71,7 @@ async function candidateActions(read: Read, checks: Checks, head: string, merge:
 
 /** A matching failure means the base is a blocker too, not that the PR is innocent. */
 export async function githubBaseIncident(read: Read, checks: Checks,
-  pr: { head: string; merge: string; branch: string; current: string }): Promise<BaseIncident | null> {
+  pr: { head: string; merge: string; branch: string; current: string }): Promise<(BaseIncident & { candidate: string }) | null> {
   if (!sha(pr.head) || !sha(pr.merge) || !sha(pr.current)) return null;
   const commit = await read(`/git/commits/${pr.merge}`);
   const parents = field(commit, 'parents');
@@ -74,5 +85,5 @@ export async function githubBaseIncident(read: Read, checks: Checks,
   const baseline = conclusions(await checks(base), base);
   // An unrelated PR failure should not hide behind an incident on the branch.
   if (!red.every((key) => failed(baseline.get(key)))) return null;
-  return baseRecovery(read, checks, { branch: pr.branch, testedBase: base, checks: red }, pr.current);
+  return { ...await baseRecovery(read, checks, { branch: pr.branch, testedBase: base, checks: red }, pr.current), candidate: pr.merge };
 }

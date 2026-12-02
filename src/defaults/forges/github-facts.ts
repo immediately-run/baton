@@ -4,7 +4,7 @@ import type { BranchCommit } from '../pr-markers';
 import { uneditedGithubComment, type GithubCommentText } from './github-comment';
 import type { FactContext, FactRead, ForgeRepo } from './types';
 import { field, sameRepository, sha } from './rest';
-import { baseProof, baseRecovery, githubBaseIncident } from './github-merge-checks';
+import { baseCandidateFromComment, baseProof, baseRecovery, githubBaseIncident } from './github-merge-checks';
 
 /** How long one GitHub or token call may take before the sync fails (§6.3's bound). */
 const FETCH_TIMEOUT_MS = 30_000;
@@ -239,13 +239,25 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
         if (waits) waits.next[key] = prior;
         info.baseIncident = { ...prior, state: 'waiting', currentBase: prior.testedBase };
       }
-      if (!info.baseIncident && (!sha(pr.merge_commit_sha) || !info.reviews.some((r) => verdictOf(r) === 'approve'))) continue;
+      const carried = info.reviews.filter((r) => r.state === 'COMMENTED')
+        .sort((a, b) => b.submittedAt - a.submittedAt)
+        .map((r) => baseCandidateFromComment(r.body, defaultBranch!, pr.head.sha)).find(Boolean);
+      const candidates = [...new Set([pr.merge_commit_sha, carried].filter(sha))];
+      if (!info.baseIncident && (!candidates.length || !info.reviews.some((r) => verdictOf(r) === 'approve'))) continue;
       if (checksFromActions.has(`${conn.host}/${repo.toLowerCase()}`)) continue;
       try {
         current ??= field(await read(`/git/ref/heads/${defaultBranch.split('/').map(encodeURIComponent).join('/')}`), 'object', 'sha');
         if (sha(current)) {
-          const incident = info.baseIncident ? await baseRecovery(read, checks, info.baseIncident, current)
-            : sha(pr.merge_commit_sha) ? await githubBaseIncident(read, checks, { head: pr.head.sha, merge: pr.merge_commit_sha, branch: defaultBranch, current }) : null;
+          let incident = info.baseIncident ? await baseRecovery(read, checks, info.baseIncident, current) : null;
+          for (const merge of candidates) {
+            if (incident?.state === 'waiting' || info.baseIncident) break;
+            try {
+              incident = await githubBaseIncident(read, checks, { head: pr.head.sha, merge, branch: defaultBranch, current }) ?? incident;
+            } catch (e) {
+              // A missing live candidate does not preclude verifying the leg's locator.
+              if ((e as { status?: number }).status !== 404) throw e;
+            }
+          }
           if (incident) {
             info.baseIncident = incident;
             if (waits) {

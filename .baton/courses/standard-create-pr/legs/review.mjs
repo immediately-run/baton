@@ -1082,6 +1082,9 @@ function conclusions(runs, oid) {
   return result;
 }
 var failed = (value) => value === "failure" || value === "timed_out";
+function baseCandidateComment(branch, head, candidate) {
+  return `<!-- baton:base-candidate ${encodeURIComponent(branch)} ${head} ${candidate} -->`;
+}
 async function baseRecovery(read, checks, proof, current) {
   const result = { ...proof, currentBase: current, state: "waiting" };
   if (proof.testedBase === current) return result;
@@ -1119,7 +1122,7 @@ async function githubBaseIncident(read, checks, pr) {
   if (!red.length) return null;
   const baseline = conclusions(await checks(base), base);
   if (!red.every((key) => failed(baseline.get(key)))) return null;
-  return baseRecovery(read, checks, { branch: pr.branch, testedBase: base, checks: red }, pr.current);
+  return { ...await baseRecovery(read, checks, { branch: pr.branch, testedBase: base, checks: red }, pr.current), candidate: pr.merge };
 }
 
 // src/defaults/forges/rest-facts.ts
@@ -1834,7 +1837,8 @@ async function mappedHomePr(ask, run2) {
   if (prs[0].sameRepository !== true) throw new LegError("error.blocked", `mapped PR #${prs[0].number} does not have its head in the home repository`);
   const pr = prs[0];
   return { branch: pr.headRefName, oid: pr.headRefOid, ...client.baseIncident && pr.mergeSha ? {
-    baseIncident: (branch, current) => client.baseIncident(pr, branch, current)
+    baseIncident: (branch, current) => client.baseIncident(pr, branch, current),
+    recordBaseCandidate: (body) => client.comment(pr.number, body)
   } : {} };
 }
 async function verifyPrsMerged(ask, run2) {
@@ -2763,6 +2767,9 @@ The stub left an in-progress merge on ${branch}: resolve its conflicts first, re
       const base = fetchDefault(ctx.checkout, branch);
       const incident = "baseIncident" in selected && selected.baseIncident ? await selected.baseIncident(branch, base).catch(() => null) : null;
       if (incident?.state === "waiting") {
+        if ("recordBaseCandidate" in selected && selected.recordBaseCandidate && selected.oid) {
+          await selected.recordBaseCandidate(baseCandidateComment(branch, selected.oid, incident.candidate));
+        }
         const detail = `default branch ${branch} is waiting for green checks after ${incident.testedBase}`;
         process.stderr.write(heading + detail + "\n");
         return { suspend: true, reached: ctx.claim.station, next: "merge", detail };

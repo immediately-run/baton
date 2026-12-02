@@ -21,6 +21,7 @@ import { bareTicketId, closeTicket, execRaw, RUN_TESTS_TIMEOUT_MS, ticketsBranch
 import type { BatonJson, CourseEntry } from './repo-source';
 import { remoteSlug } from './remote-slug';
 import { fetchDefault, fetchPrHead, mergeDefault, prepareFix } from './pr-merge-candidate';
+import { baseCandidateComment } from './forges/github-merge-checks';
 import { commitsOf, markerOf, unchangedPreparations, trailersOf } from './pr-markers';
 import { UNREACHABLE } from './course-pr';
 import { parseFrontmatter } from './tickets-markdown';
@@ -344,6 +345,9 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       const incident = 'baseIncident' in selected && selected.baseIncident
         ? await selected.baseIncident(branch, base).catch(() => null) : null;
       if (incident?.state === 'waiting') {
+        if ('recordBaseCandidate' in selected && selected.recordBaseCandidate && selected.oid) {
+          await selected.recordBaseCandidate(baseCandidateComment(branch, selected.oid, incident.candidate));
+        }
         const detail = `default branch ${branch} is waiting for green checks after ${incident.testedBase}`;
         process.stderr.write(heading + detail + '\n');
         return { suspend: true, reached: ctx.claim.station, next: 'merge', detail };

@@ -53,7 +53,7 @@ export interface ForgeClient {
   listOpenPrs(head?: string): Promise<OpenPrRef[]>;
   listPrs(head?: string): Promise<OpenPrRef[]>;
   defaultBranch(): Promise<string>;
-  baseIncident?(pr: OpenPrRef, branch: string, current: string): Promise<BaseIncident | null>;
+  baseIncident?(pr: OpenPrRef, branch: string, current: string): Promise<(BaseIncident & { candidate: string }) | null>;
   comment(number: number, body: string): Promise<string>;
   facts(read: FactRead): Promise<PrFact[]>;
   protectedRefusal(detail: string): boolean;

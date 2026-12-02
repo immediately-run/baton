@@ -1,0 +1,21 @@
+---
+title: B-462 review round 2
+description: Findings and disposition for the default-branch recovery change.
+---
+
+[Round 2](https://github.com/immediately-run/baton/pull/564#pullrequestreview-6143900766) reviewed
+`c79fb94ea5af44af48e5a908a4440435bcc4ae2e` and asked for changes.
+
+- [Head-attached Actions failure](https://github.com/immediately-run/baton/pull/564#discussion_r4764017164):
+  Unresolved. The run, job and check suite for run 46778512865 report the PR head, not its
+  tested merge SHA. The PR association changed after the run. Do not treat either as proof;
+  attribution needs a forge record that pins the checked-out candidate.
+- [Green candidate cannot land](https://github.com/immediately-run/baton/pull/564#discussion_r4764017177):
+  Unresolved. The expected-head merge API has no expected base, and the default branch has no
+  applicable merge-queue rule. Keep the refusal rather than bypass forge protections with a
+  direct push or land a different candidate. Automatic landing needs a base-bound forge operation.
+- [Ref loss before the first sync](https://github.com/immediately-run/baton/pull/564#discussion_r4764017183):
+  The merge leg records the candidate address on its PR before returning. Sync verifies the
+  candidate parents and matching check conclusions again, independent of the live merge ref.
+  The two-ticket scenario loses a ref before the first accepting sync and verifies that the
+  address alone is not proof and that a proven wait still clears on recovery.

@@ -498,6 +498,10 @@ describe('shipped create-pr against a fake forge', () => {
     check(merge, 'failure');
     check(base, 'failure');
     f.routes[`${api}/git/ref/heads/main`] = { object: { sha: base } };
+    expect(await stub('merge', 'reviewed', true)).toMatchObject({ suspend: true, reached: 'reviewed', next: 'merge' });
+    expect(f.comments.at(-1)?.body).toBe(`<!-- baton:base-candidate main ${f.pr.head.sha} ${merge} -->`);
+    // The leg read this candidate, but the live ref is already missing at the first sync.
+    f.pr.merge_commit_sha = null;
     const second = 'c'.repeat(40);
     f.prs.push({ ...f.pr, number: 8, head: { ...f.pr.head, ref: 'claude/T-2-fixture' }, merge_commit_sha: second });
     f.routes[`${api}/pulls/8/commits`] = f.routes[`${api}/pulls/7/commits`];
@@ -507,7 +511,12 @@ describe('shipped create-pr against a fake forge', () => {
     pushFiles('main', { 'tickets/T-2.md': '---\nid: T-2\ntitle: Second PR\nstatus: available\nrepos: [code]\n---\n\nSecond change.\n' });
     const next = () => rows(`SELECT ticket_id, state, waiting_on FROM ticket_next_legs WHERE leg = 'merge' ORDER BY ticket_id`);
     const notice = () => rows(`SELECT ticket_id, outcome FROM conditions WHERE type = 'baton.default-branch-red'`);
+    check(merge, 'queued'); // A marker on its own cannot establish a wait.
     await sync();
+    expect(await next()).toContainEqual({ ticket_id: ticket, state: 'ready', waiting_on: null });
+    check(merge, 'failure');
+    await sync();
+    expect(await next()).toContainEqual({ ticket_id: ticket, state: 'waiting', waiting_on: 'default-branch-red' });
     vi.stubEnv('TEST_PR_URL', PR_URL.replace(/7$/, '8'));
     const secondReview = await run('review', 'home:T-2');
     expect(secondReview.outcome, secondReview.log.join('\n')).toMatchObject({ end_reason: 'suspended:reviewed' });

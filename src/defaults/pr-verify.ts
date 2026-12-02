@@ -296,6 +296,7 @@ export async function mappedHomePr(ask: PrOpenAsk, run: PrExec) {
   const pr = prs[0];
   return { branch: pr.headRefName, oid: pr.headRefOid, ...(client.baseIncident && pr.mergeSha ? {
     baseIncident: (branch: string, current: string) => client.baseIncident!(pr, branch, current),
+    recordBaseCandidate: (body: string) => client.comment(pr.number, body),
   } : {}) };
 }
 
