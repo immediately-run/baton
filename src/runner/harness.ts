@@ -76,9 +76,18 @@ export const HARNESS_ADAPTERS: readonly HarnessAdapter[] = [
   {
     name: 'claude-code',
     agentCommand: `claude -p --permission-mode bypassPermissions --model sonnet ${quotedBriefing}`,
-    activityPaths: (checkout, { homedir, join, env }) => [
-      join(env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects', checkout.split('/').join('-')),
-    ],
+    activityPaths(checkout, { homedir, join, readdirSync, env }) {
+      const projects = join(env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects');
+      const key = checkout.replace(/[^a-zA-Z0-9]/g, '-');
+      if (key.length <= 200) return [join(projects, key)];
+      // The suffix is the binary's own hash. Match its prefix without guessing the hash.
+      const prefix = key.slice(0, 200) + '-';
+      try {
+        return readdirSync(projects, { withFileTypes: true })
+          .filter((entry) => entry.isDirectory() && entry.name.startsWith(prefix))
+          .map((entry) => join(projects, entry.name));
+      } catch { return []; } // The harness may not have created its store yet.
+    },
     usage: (transcript, scope) => ({ records: claudeRecords(transcript, scope), children: [] }),
   },
 ];
