@@ -2877,3 +2877,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** run-tests found claude/B-456-merge-owner conflicting with main (659af5d7) and its close step's push of the red marker e7175823 was refused: "fatal error in commit_refs_rules"; held blocked at fixed. The third stub push refused this way today (B-404 at 19:48, B-375 at 20:3x). baton has no rulesets; GitHub's incident was "mitigated, monitoring"
 - **Resolution:** retried with the owner key and the released CLI
 - **Autonomous handling:** a forge-side refusal (commit_refs_rules) should end transient: file a ticket if it recurs once GitHub's incident is closed
+
+## 2026-12-02 20:45 — hq cut over
+
+- **Host:** bering
+- **Tickets:** hq#11
+- **Why it was needed:** the 20:10 snapshot's window lapsed; a sync of an unchanged main only confirms, so cannot refresh it
+- **Resolution:** hq#11 (an empty commit) moved main; its push sync advanced to beabfe15 at 20:43:45 CET; the owner cut hq over with the admin key at 20:45 (ok, imported: [])
+- **Autonomous handling:** none: the cut-over is the owner's
