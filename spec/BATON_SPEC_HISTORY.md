@@ -18,6 +18,12 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
+- **2026-12-02 — R-BTN-131: a host may raise the test gate's bound (B-464).** Rule changed: R-BTN-131 (a bullet
+  on the test gate's bound); scenario S-BTN-372 added. The `run-tests` gate's 1,800 s bound was a constant in the
+  leg scripts, and vltava2 (4 vCPUs, also running E2B's own services) outlived it on five merge legs on
+  2026-12-02, two of them running alone. The host's operator may now raise it, never lower it, with
+  `BATON_RUN_TESTS_TIMEOUT_S`, up to the leg's five-hour ceiling. The owner, 2026-12-02 (in a Claude Code
+  session on bering): "Let's introduce the option of having host-specific timeout overrides."
 - **2026-12-01 — R-BTN-133: the wrapper is one file.** Since B-55 (2026-11-25) the built wrapper imported a
   second file; an executor hands a session the one file `brief.wrapper` names, so on E2B every claim failed and
   bering's CLI was held at `d78f5339` (2026-11-26). Now built as one file, with a test that runs it alone in a
