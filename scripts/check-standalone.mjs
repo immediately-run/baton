@@ -63,6 +63,10 @@ function withoutHistoricalReferences(file, line) {
   if (file === 'wrangler.toml' && line.startsWith("BATON_REPOSITORIES = '[")) {
     return line.replaceAll(/"(?:github|remote)":"(?:https:\/\/github\.com\/)?immediately-run\/docs(?:\.git)?"/g, '');
   }
+  // The tests' own seed names the retired docs repository on purpose (vitest.config.ts, TEST_SEED).
+  if (file === 'vitest.config.ts' && line.trim().startsWith("{ id: 'docs', github: 'immediately-run/docs',")) {
+    return line.replace("'immediately-run/docs'", "''");
+  }
   // The existing CI annotation is historical; its workflow is operator-owned.
   if (file === '.github/workflows/ci.yml' && line.trim() === '- run: npm run check:wiki   # content/, the tickets\' wiki') return '';
   // The spec index generator emits this Markdown link relative to spec/, not scripts/.
