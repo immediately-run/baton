@@ -65,18 +65,17 @@ describe('the defaults’ close is bounded and non-interactive (B-94)', () => {
     expect(3 * CLOSE_TIMEOUT_MS).toBeLessThan(900_000 - 240_000);
   });
 
-  it('the run-tests gate’s close is one bounded push, under the close’s own arithmetic; its script run is the leg’s own process (B-110 round 1, finding 15)', async () => {
-    // The gate's script and the stub's own git reads run in the leg's process (legProcess.mjs),
-    // where the runner keeps beating; what blocks the runner's loop is the close alone — one
-    // git call per attempt, so its three attempts are 3 × CLOSE_TIMEOUT_MS, pinned above.
+  it('the run-tests gate retries the same marker after two server failures within its close timeout (S-BTN-372)', async () => {
     const calls: string[][] = [];
     const sha = 'a'.repeat(40);
-    testsClose({ checkout: '/co', ticket: { id: 'A-1' }, leg: 'run-tests' }, { reached: 'pr-open', next: 'review', tests: 'green', branch: 'claude/A-1-x', tested: sha, marker: 'b'.repeat(40) }, (_cmd, args) => {
+    const marker = 'b'.repeat(40);
+    await expect(testsClose({ checkout: '/co', ticket: { id: 'A-1' }, leg: 'run-tests' }, { reached: 'pr-open', next: 'review', tests: 'green', branch: 'claude/A-1-x', tested: sha, marker }, (_cmd, args, _cwd, opts) => {
+      expect(3 * opts!.timeoutMs! + 1_250).toBeLessThan(CLOSE_TIMEOUT_MS);
       calls.push(args);
+      if (calls.length < 3) throw Object.assign(new Error('push failed'), { stderr: '! [remote rejected] HEAD -> claude/A-1-x (fatal error in commit_refs_rules)' });
       return '';
-    });
-    expect(calls).toEqual([['push', 'origin', `${'b'.repeat(40)}:refs/heads/claude/A-1-x`]]);
-    expect(3 * calls.length * CLOSE_TIMEOUT_MS).toBeLessThan(900_000 - 240_000);
+    })).resolves.toBe(marker);
+    expect(calls).toEqual(Array.from({ length: 3 }, () => ['push', 'origin', `${marker}:refs/heads/claude/A-1-x`]));
     // The generated stub carries the gate's bound by name, and bounds its own git and npm the
     // way B-94 bounds every child: SIGKILL at the bound, stdin never an open pipe, no prompt.
     expect(RUN_TESTS_TIMEOUT_MS).toBeGreaterThan(0);

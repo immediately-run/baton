@@ -26,6 +26,7 @@ import { UNREACHABLE } from './course-pr';
 import { parseFrontmatter } from './tickets-markdown';
 import { checkOutsideNeed } from '../core/validate';
 import { reviewFixAnswer, reviewQuestionOutput } from './review-question';
+import { recoverPrHead } from './recover-pr-head';
 import type { ClaimAnswer, PostedDecisionAnswer } from '../shared/runner-wire';
 
 /** The checkout's own repository (`owner/name`), or null when its origin names none. */
@@ -313,7 +314,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
     const selected = await gateBranch(ctx, entry, repositories, ticketText);
     if (selected) {
       const { branch, oid } = selected;
-      const { outcome, head, base, merged } = prepareFix(ctx.checkout, branch, defaultBranch(ctx), oid);
+      const { outcome, head, base, merged } = await prepareFix(ctx.checkout, branch, defaultBranch(ctx), oid, ctx.signal);
       if (outcome === 'conflict') {
         text = `${text ?? ''}\n\nThe stub left an in-progress merge on ${branch}: resolve its conflicts first, regenerate lockfiles and generated files with the repository's own tooling, then commit and push the merge. Never rebase.\n`;
       }
@@ -604,12 +605,14 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
           if (process.env.BATON_VERBOSE) process.stderr.write(`${heading}delivered at ${shas.join(', ')}, on the default branch — a person confirms\n`);
           return { suspend: true, reached: 'delivered', next: 'confirm', delivered: shas[0], detail: deliveredDetail(shas, claimed.evidence), ...concluded };
         }
-        await verifyPrOpen({ checkout: ctx.checkout, ticket: ctx.ticket, forge_home: ctx.forge_home, forge_repositories: ctx.forge_repositories, branchPatterns: patterns, repositories: ticketRepositories(ticketText, settings.repos), prRefs: ticketPrRefs(ticketText) }, legRun);
+        const pr = { checkout: ctx.checkout, ticket: ctx.ticket, forge_home: ctx.forge_home, forge_repositories: ctx.forge_repositories, branchPatterns: patterns, repositories: ticketRepositories(ticketText, settings.repos), prRefs: ticketPrRefs(ticketText) };
+        await verifyPrOpen(pr, legRun, () => recoverPrHead({ ...pr, defaultBranch: defaultBranch(ctx), signal: ctx.signal }));
         if (process.env.BATON_VERBOSE) process.stderr.write(`${heading}the forge verified an open PR on a branch matching ${patterns.join(' or ')}\n`);
       }
       return { ...positionOf(spec, answer?.answer, ctx.run ?? 1, reviewLimit), ...(question ? { outputs: [question] } : {}), ...(on ? { pr: on } : {}), ...(fixHead ? { fixHead } : {}), ...concluded };
     } catch (e) {
-      throw failed(e);
+      // Recovery's transient diagnostic names the unpushed commit in the recorded last line.
+      throw e instanceof LegError && e.type === 'error.transient' ? e : failed(e);
     }
   } finally {
     workspace?.cleanup();

@@ -153,8 +153,9 @@ finishing its running leg at an end station only), `detail`, `ended_at_sha` (R-B
   and shown, never read; R-BTN-33 names it among its exceptions. A `detail` on a suspension or a
   done end is the end's `detail`, stored on the claim and on the finished run's history row
   beside its evidence (R-BTN-81). A claim the runner releases `cannot-finish:transient` because its leg
-  failed carries the failure's last line — for an agent's leg, the agent's own last line of
-  output — masked (R-BTN-144).
+  failed carries the failure's last line — for an agent's failure, the agent's own last line of
+  output; for a stub failure recovering a PR head, the stub's diagnostic (R-BTN-131) — masked
+  (R-BTN-144).
 - Repeating the same end is answered `ok`; a different end on an ended claim is refused
   `claim-ended`.
 

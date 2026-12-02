@@ -34,13 +34,13 @@ import { forgeClient } from './forges';
 import { fromRemote, targetOf, targetPr, type RegisteredTargets } from './forges/targets';
 import { outputLine } from './output-evidence';
 export { PR_URL };
-import { closeTicket, exec } from './ticket-state';
-import { pushFailure } from './push-failure';
+import { closeTicket, exec, type Exec } from './ticket-state';
+import { retryPush } from './push-failure';
+import { GIT_TIMEOUT_MS } from './git.mjs';
 import { checkOutputs } from '../core/validate';
 import { recordedQuestion } from './review-question';
 
 /** What `close` runs: `git` or `gh`, in the checkout, answering stdout. Tests inject it. */
-export type Exec = (cmd: 'git' | 'gh', args: string[], cwd: string) => string;
 
 export interface CloseCtx extends RegisteredTargets {
   checkout: string;
@@ -156,13 +156,13 @@ export async function prClose(ctx: CloseCtx, result: { reached?: string; next?: 
  *  branch it tested, never forced: a branch that moved since the fetch refuses the push, and the
  *  leg fails rather than mark a head it did not test. Its sha is the evidence the advance
  *  carries, which Baton records against the claim — the one thing a station function counts a
- *  marker by (the owner, 2026-11-03, "Through Baton, not git"). One bounded git call, so the
- *  close's three attempts stay under the lease's margin (`CLOSE_TIMEOUT_MS`'s arithmetic). */
-export function testsClose(
+ *  marker by (the owner, 2026-11-03, "Through Baton, not git"). The in-leg push retries
+ *  fit inside the close's timeout. */
+export async function testsClose(
   ctx: CloseCtx,
   result: { reached?: string; next?: string | null; tests?: unknown; branch?: unknown; tested?: unknown; marker?: unknown },
   run: Exec = exec,
-): string | null {
+): Promise<string | null> {
   // B-364: only the forge probe can return this terminal outcome; no test marker exists.
   if (result?.reached === 'merged' && result.next === null && result.tests === undefined) return null;
   // B-255: the gate deferred to the CI of the ticket's PRs in other repositories (no PR branch at
@@ -181,10 +181,6 @@ export function testsClose(
   if (typeof result.branch !== 'string' || result.branch === '' || result.branch.startsWith('-')) throw new LegError('error.contract-output', 'the run-tests gate returned no PR branch it tested');
   if (typeof result.tested !== 'string' || !sha.test(result.tested)) throw new LegError('error.contract-output', 'the run-tests gate returned no tested head');
   if (typeof result.marker !== 'string' || !sha.test(result.marker)) throw new LegError('error.contract-output', 'the run-tests gate returned no marker commit');
-  try {
-    run('git', ['push', 'origin', `${result.marker}:refs/heads/${result.branch}`], ctx.checkout);
-  } catch (e) {
-    throw pushFailure(e);
-  }
+  await retryPush(() => run('git', ['push', 'origin', `${result.marker}:refs/heads/${result.branch}`], ctx.checkout, { timeoutMs: GIT_TIMEOUT_MS }));
   return result.marker;
 }
