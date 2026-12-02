@@ -74,7 +74,7 @@ export async function createPrForge(sha: string, now: () => number) {
   const address = server.address();
   if (address == null || typeof address === 'string') throw new Error('expected a TCP address');
   return {
-    url: `http://127.0.0.1:${address.port}`, calls, pr, prs, comments, reviews, checks, merge,
+    url: `http://127.0.0.1:${address.port}`, calls, pr, prs, comments, reviews, checks, merge, routes,
     close: () => new Promise<void>((resolve, reject) => server.close((err) => err ? reject(err) : resolve())),
   };
 }

@@ -48,6 +48,18 @@ describe('markerOf, verifiedMarkers and gateOfBranch', () => {
     expect(verifiedMarkers([head, green], 'B-1', [{ ...record[0], leg: 'review' }])).toEqual([]);
   });
 
+  it('distinguishes a verified conflict on the path to merge from an ordinary red gate (S-BTN-12)', () => {
+    const red = { ...green, message: `${msg('red', head.sha)}\nBaton-Tested-Tree: ${sha('c')}` };
+    const conflict = { ...red, message: `${msg('red', head.sha)}\nBaton-Tested-Tree: conflict` };
+    const run = { ticket: 'B-1', leg: 'run-tests', claim_nonce: 'n1', evidence: red.sha, reached: 'reviewed' };
+    const verify = (commit: BranchCommit, record = run) => verifiedMarkers([head, commit], 'B-1', [record]);
+    expect(verify(conflict, { ...run, claim_nonce: 'other' })).toEqual([]);
+    expect(verify(conflict, { ...run, reached: 'pr-open' })[0]).not.toHaveProperty('mergeConflict');
+    expect(verify(red)[0]).not.toHaveProperty('mergeConflict');
+    expect(verify(conflict)[0]).toHaveProperty('mergeConflict', true);
+    expect(verify(conflict, { ...run, leg: 'merge' })[0]).toMatchObject({ mergeConflict: true, leg: 'merge' });
+  });
+
   it('the gate is the newest counted marker that tested the content head, by order', () => {
     const counted = verifiedMarkers([head, green], 'B-1', [{ ticket: 'B-1', leg: 'run-tests', claim_nonce: 'n1', evidence: sha('b') }]);
     expect(gateOfBranch([head, green], counted)).toBe('green');

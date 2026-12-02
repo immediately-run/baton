@@ -220,6 +220,10 @@ const CREATE_PR: BuiltIn = {
         position: { reached: 'reviewed', next: 'adjudicate', suspend: true },
       } },
     } },
+    'review-resolution': { ask: VERDICT, positions: {
+      approve: { reached: 'reviewed', next: 'merge' },
+      changes: { reached: 'reviewed', next: 'adjudicate', suspend: true },
+    } },
     // B-110: a fix's push re-opens the gate, so what follows fix is run-tests again — the next
     // round waits on a green head, never on the fix's own word for it.
     // B-231: from the gate's red (pr-open, fixed) a fix that pushed nothing is no fix — the stub

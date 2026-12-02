@@ -56,7 +56,7 @@ export interface CloseCtx extends RegisteredTargets {
 }
 
 /** The legs whose close writes a line on a PR — `commentLine`'s — and so may name the PR. */
-export const COMMENTING_LEGS: ReadonlySet<string> = new Set(['review', 'adjudicate', 'conclude']);
+export const COMMENTING_LEGS: ReadonlySet<string> = new Set(['review', 'review-resolution', 'adjudicate', 'conclude']);
 
 /** The verdict line a review's comment opens with (R-BTN-74). */
 export const verdictLine = (verdict: 'approve' | 'changes'): string => `<!-- baton:verdict ${verdict} -->`;
@@ -64,8 +64,8 @@ export const verdictLine = (verdict: 'approve' | 'changes'): string => `<!-- bat
 /** The comment line each commenting leg writes from its result, or a refusal naming what is
  * missing. */
 function commentLine(leg: string, result: { verdict?: unknown; adjudication?: unknown; outputs?: unknown }): string | null {
-  if (leg === 'review') {
-    if (result.verdict === 'owner' && recordedQuestion(checkOutputs(result.outputs))) {
+  if (leg === 'review' || leg === 'review-resolution') {
+    if (leg === 'review' && result.verdict === 'owner' && recordedQuestion(checkOutputs(result.outputs))) {
       // Other forge readers must see a non-approval. Only the recorded typed output opens a question.
       return verdictLine('changes');
     }
