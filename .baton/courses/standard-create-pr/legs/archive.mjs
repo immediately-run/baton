@@ -30255,7 +30255,11 @@ function* destinations(node2, text5) {
       const source = start3 != null && end2 != null ? text5.slice(start3, end2) : "";
       const opening = /^href\s*=\s*(["'])/.exec(source);
       const exact = opening && source.slice(opening[0].length) === attr.value + opening[1];
-      yield { url: attr.value, start: exact && start3 != null ? start3 + opening[0].length : void 0 };
+      let first = 0;
+      let last = attr.value.length;
+      while (first < last && attr.value.charCodeAt(first) <= 32) first++;
+      while (last > first && attr.value.charCodeAt(last - 1) <= 32) last--;
+      yield { url: attr.value.slice(first, last), start: exact && start3 != null ? start3 + opening[0].length + first : void 0 };
     }
   }
   if (node2.type === "text" && start2 != null && end != null) {

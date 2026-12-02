@@ -32,7 +32,13 @@ function* destinations(node: Node, text: string): Generator<Destination> {
       const source = start != null && end != null ? text.slice(start, end) : '';
       const opening = /^href\s*=\s*(["'])/.exec(source);
       const exact = opening && source.slice(opening[0].length) === attr.value + opening[1];
-      yield { url: attr.value, start: exact && start != null ? start + opening[0].length : undefined };
+      // URL parsing strips leading and trailing ASCII controls and spaces, but the edit
+      // must leave that padding in the source attribute.
+      let first = 0;
+      let last = attr.value.length;
+      while (first < last && attr.value.charCodeAt(first) <= 0x20) first++;
+      while (last > first && attr.value.charCodeAt(last - 1) <= 0x20) last--;
+      yield { url: attr.value.slice(first, last), start: exact && start != null ? start + opening[0].length + first : undefined };
     }
   }
   if (node.type === 'text' && start != null && end != null) {
