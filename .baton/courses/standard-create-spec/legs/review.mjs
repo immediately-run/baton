@@ -2235,10 +2235,10 @@ ${limitation}` : ""}` };
 }
 
 // src/defaults/pr-close.ts
-var COMMENTING_LEGS = /* @__PURE__ */ new Set(["review", "adjudicate", "conclude"]);
+var COMMENTING_LEGS = /* @__PURE__ */ new Set(["review", "review-resolution", "adjudicate", "conclude"]);
 var verdictLine = (verdict) => `<!-- baton:verdict ${verdict} -->`;
 function commentLine(leg, result) {
-  if (leg === "review") {
+  if (leg === "review" || leg === "review-resolution") {
     if (result?.verdict !== "approve" && result?.verdict !== "changes") {
       throw new LegError("error.contract-output", `the review returned no verdict (approve or changes), got ${JSON.stringify(result?.verdict)}`);
     }
@@ -2394,11 +2394,30 @@ var OUTPUT_MAX = 64 * 1024 * 1024;
 var AGENT_IDLE_MS = 9e5;
 var LEG_CEILING_MS = 18e6;
 var CPU_ACTIVE_SHARE = 0.05;
+var PREFLIGHT_CONFLICT = "Merge preflight conflict:";
+function previousConflict(ctx) {
+  for (const attempt of ctx.previous_attempts ?? []) {
+    for (const leg of [...attempt.legs].reverse()) {
+      if (leg.outcome !== "finished") continue;
+      if (leg.leg === "review" || leg.leg === "review-resolution") return void 0;
+      if (leg.leg === "merge" && attempt.detail?.startsWith(PREFLIGHT_CONFLICT)) return attempt.ended_at_sha;
+    }
+  }
+}
 function defaultBranch(ctx) {
   return ctx.default_branch ?? (process.env.BATON_DEFAULT_BRANCH || void 0);
 }
 function gitAt(checkout, args, opts) {
   return execRaw("git", ["-C", checkout, ...args], void 0, opts);
+}
+function isAncestor(checkout, ancestor2, head) {
+  try {
+    gitAt(checkout, ["merge-base", "--is-ancestor", ancestor2, head]);
+    return true;
+  } catch (error) {
+    if (error.status === 1) return false;
+    throw error;
+  }
 }
 function show(checkout, sha2, rel, maxBuffer = OUTPUT_MAX) {
   return gitAt(checkout, ["show", `${sha2}:${rel}`], { maxBuffer });
@@ -2592,6 +2611,17 @@ async function runAgent(ctx, { course, leg, names, spec, readsOnly: readsOnly2, 
     if (selected) {
       const { branch, oid } = selected;
       const { outcome, head, base, merged } = prepareFix(ctx.checkout, branch, defaultBranch(ctx), oid);
+      const marker = previousConflict(ctx);
+      const conflict = marker && /^[0-9a-f]{40}$/.test(marker) && (marker === head || isAncestor(ctx.checkout, marker, head)) ? trailersOf(gitAt(ctx.checkout, ["show", "-s", "--format=%B", marker])) : null;
+      const prior = conflict?.["Baton-Tested"];
+      const conflictBase = conflict?.["Baton-Tested-Base"];
+      const resolution = conflict?.["Baton-Tested-Tree"] === "conflict" && marker && prior && conflictBase && /^[0-9a-f]{40}$/.test(prior) && /^[0-9a-f]{40}$/.test(conflictBase) ? { marker, prior, base: conflictBase } : void 0;
+      if (resolution) {
+        text = `${text ?? ""}
+
+Merge preflight found a conflict at the prior review head ${resolution.prior}. This route has no new review finding. Resolve the merge, push it, and record no unrelated changes.
+`;
+      }
       if (outcome === "conflict") {
         text = `${text ?? ""}
 
@@ -2608,6 +2638,7 @@ The stub left an in-progress merge on ${branch}: resolve its conflicts first, re
       preparedFix = {
         branch,
         oid: merged,
+        conflict: resolution,
         mustPush: !!pushes && !!(failedGate || preparation || redEdge && otherRepos.length === 0) && !changedCandidate
       };
     }
@@ -2626,8 +2657,11 @@ The stub left an in-progress merge on ${branch}: resolve its conflicts first, re
       if (verdict.tests === "red") {
         if (candidateTree !== "conflict") throw new LegError("error.blocked", `refusing to merge: ${verdict.tail}`);
         return {
+          suspend: true,
+          finished_self_loop: true,
           reached: ctx.claim.station,
           next: "fix",
+          detail: `${PREFLIGHT_CONFLICT} ${verdict.tail}`,
           ...candidateMarker(ctx, selected.branch, candidate, script)
         };
       }
@@ -2852,11 +2886,22 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
     }
     try {
       let fixHead;
+      let fixDetail;
       if (preparedFix) {
-        const { branch, oid, mustPush } = preparedFix;
+        const { branch, oid, mustPush, conflict } = preparedFix;
         fixHead = gitAt(ctx.checkout, ["ls-remote", "--heads", "origin", `refs/heads/${branch}`]).trim().split("	")[0];
         if (mustPush && (!fixHead || fixHead === oid)) throw new LegError("error.blocked", `the ${leg} leg pushed nothing: ${branch} at ${oid.slice(0, 10)} has no fix beyond preparation \u2014 no position (B-231)`);
         if (!fixHead) throw new LegError("error.blocked", `the fix leg cannot record evidence: ${branch} no longer exists on origin`);
+        if (conflict) {
+          fetchPrHead(ctx.checkout, branch, fixHead);
+          const merge2 = gitAt(ctx.checkout, ["rev-list", "--first-parent", "--reverse", `${conflict.marker}..${fixHead}`]).trim().split("\n")[0];
+          const [, first, second] = merge2 ? gitAt(ctx.checkout, ["rev-list", "--parents", "-1", merge2]).trim().split(" ") : [];
+          if (first === conflict.marker && second && isAncestor(ctx.checkout, conflict.base, second)) {
+            fixDetail = `${fixHead === merge2 ? "Merge-only fix" : "Merge fix with subsequent changes"}: prior review head ${conflict.prior}; resolution ${merge2}.`;
+          } else if (fixHead === conflict.marker) {
+            throw new LegError("error.blocked", "the fix leg did not push a resolution of the merge preflight conflict");
+          }
+        }
       }
       let answer;
       try {
@@ -2888,7 +2933,13 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
         if (process.env.BATON_VERBOSE) process.stderr.write(`${heading}the forge verified an open PR on a branch matching ${patterns.join(" or ")}
 `);
       }
-      return { ...positionOf(spec, answer?.answer, ctx.run ?? 1, reviewLimit), ...on ? { pr: on } : {}, ...fixHead ? { fixHead } : {}, ...concluded };
+      return {
+        ...positionOf(spec, answer?.answer, ctx.run ?? 1, reviewLimit),
+        ...on ? { pr: on } : {},
+        ...fixHead ? { fixHead } : {},
+        ...fixDetail ? { suspend: true, detail: fixDetail } : {},
+        ...concluded
+      };
     } catch (e) {
       throw failed(e);
     }
@@ -2978,7 +3029,8 @@ async function runTests(ctx, course, leg, shipped) {
   return {
     reached: station,
     next: verdict.tests === "red" ? "fix" : reviewed ? "merge" : "review",
-    ...reviewed && verdict.tests === "green" ? { suspend: true } : {},
+    // Let sync choose the review edge from the verified markers and the spent round count.
+    ...(reviewed || station === "fixed" && previousConflict(ctx)) && verdict.tests === "green" ? { suspend: true, finished_self_loop: true } : {},
     ...candidateMarker(ctx, branch, candidate, script)
   };
 }

@@ -22,7 +22,8 @@ the PR's change is on the default branch and the ticket is closed.
 
 The stub tests the live home PR against the default branch before starting you, unless Baton
 recorded a waiver. A conflict queues `fix` with a red marker; `fix` merges in the default branch
-and the resulting head goes through the gate and review again. A default branch that moved while
+and records the prior review head and resolution commit. The resulting head goes through the gate
+and review again, even when the ordinary review budget is spent. A default branch that moved while
 testing triggers a retry; a red candidate on the unchanged base is blocked.
 
 - **Never merge red.** Every required check on the PR's current head has concluded and passed. A

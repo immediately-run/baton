@@ -43,6 +43,7 @@ interface LegCtx extends CloseCtx {
   ticket: CloseCtx['ticket'] & { file?: string | null; version?: string };
   claim?: CloseCtx['claim'] & { station?: string };
   decision_answers?: { decision: string; answer: string }[];
+  previous_attempts?: { ended_at_sha?: string; detail?: string | null; legs: { leg: string; outcome: string }[] }[];
   snapshot?: { sha?: string };
   signed_control?: { overrides?: string; agent_command?: string; course?: string };
   signal?: AbortSignal;
@@ -69,12 +70,32 @@ interface LegCtx extends CloseCtx {
 type Conclusion = { cause: 'agent_concluded_idle'; idle_ms: number; quiet_signals: string[] }
   | { cause: 'agent_concluded_absolute'; ceiling_ms: number };
 
+const PREFLIGHT_CONFLICT = 'Merge preflight conflict:';
+
+function previousConflict(ctx: LegCtx): string | undefined {
+  for (const attempt of ctx.previous_attempts ?? []) {
+    for (const leg of [...attempt.legs].reverse()) {
+      if (leg.outcome !== 'finished') continue;
+      if (leg.leg === 'review' || leg.leg === 'review-resolution') return undefined;
+      if (leg.leg === 'merge' && attempt.detail?.startsWith(PREFLIGHT_CONFLICT)) return attempt.ended_at_sha;
+    }
+  }
+}
+
 function defaultBranch(ctx: CloseCtx): string | null | undefined {
   return ctx.default_branch ?? (process.env.BATON_DEFAULT_BRANCH || undefined);
 }
 
 function gitAt(checkout: string, args: string[], opts?: { maxBuffer?: number }): string {
   return execRaw('git', ['-C', checkout, ...args], undefined, opts);
+}
+
+function isAncestor(checkout: string, ancestor: string, head: string): boolean {
+  try { gitAt(checkout, ['merge-base', '--is-ancestor', ancestor, head]); return true; }
+  catch (error) {
+    if ((error as { status?: number }).status === 1) return false;
+    throw error;
+  }
 }
 
 function show(checkout: string, sha: string, rel: string, maxBuffer = OUTPUT_MAX): string {
@@ -282,7 +303,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
   const homeRepos = new Set([ctx.forge_home?.path, homeSlug(ctx.checkout), ctx.ticket.home ? settings.repos?.[ctx.ticket.home] ?? null : null]
     .filter((r): r is string => typeof r === 'string' && r !== '').map((r) => r.toLowerCase()));
   const otherRepos = repositories.filter((r) => !homeRepos.has(r.toLowerCase()));
-  let preparedFix: { branch: string; oid: string; mustPush: boolean } | undefined;
+  let preparedFix: { branch: string; oid: string; mustPush: boolean; conflict?: { marker: string; prior: string; base: string } } | undefined;
   // B-127: instructions and settings use their respective owner-signed commits when required.
   const signedCourse = ctx.signed_control?.course;
   const courseSha = typeof signedCourse === 'string' && signedCourse !== '' ? signedCourse : sha;
@@ -310,6 +331,16 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
     if (selected) {
       const { branch, oid } = selected;
       const { outcome, head, base, merged } = prepareFix(ctx.checkout, branch, defaultBranch(ctx), oid);
+      const marker = previousConflict(ctx);
+      const conflict = marker && /^[0-9a-f]{40}$/.test(marker) && (marker === head || isAncestor(ctx.checkout, marker, head))
+        ? trailersOf(gitAt(ctx.checkout, ['show', '-s', '--format=%B', marker])) : null;
+      const prior = conflict?.['Baton-Tested'];
+      const conflictBase = conflict?.['Baton-Tested-Base'];
+      const resolution = conflict?.['Baton-Tested-Tree'] === 'conflict' && marker && prior && conflictBase
+        && /^[0-9a-f]{40}$/.test(prior) && /^[0-9a-f]{40}$/.test(conflictBase) ? { marker, prior, base: conflictBase } : undefined;
+      if (resolution) {
+        text = `${text ?? ''}\n\nMerge preflight found a conflict at the prior review head ${resolution.prior}. This route has no new review finding. Resolve the merge, push it, and record no unrelated changes.\n`;
+      }
       if (outcome === 'conflict') {
         text = `${text ?? ''}\n\nThe stub left an in-progress merge on ${branch}: resolve its conflicts first, regenerate lockfiles and generated files with the repository's own tooling, then commit and push the merge. Never rebase.\n`;
       }
@@ -322,7 +353,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       const changedCandidate = merged !== head && (failedGate || preparation) && (failedTree && failedTree !== 'conflict'
         ? gitAt(ctx.checkout, ['rev-parse', `${merged}^{tree}`]).trim() !== failedTree
         : !!red['Baton-Tested-Base'] && red['Baton-Tested-Base'] !== base && failedTree === 'conflict');
-      preparedFix = { branch, oid: merged,
+      preparedFix = { branch, oid: merged, conflict: resolution,
         mustPush: !!pushes && !!(failedGate || preparation || (redEdge && otherRepos.length === 0)) && !changedCandidate };
     }
   }
@@ -341,7 +372,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       }
       if (verdict.tests === 'red') {
         if (candidateTree !== 'conflict') throw new LegError('error.blocked', `refusing to merge: ${verdict.tail}`);
-        return { reached: ctx.claim.station, next: 'fix',
+        return { suspend: true, finished_self_loop: true, reached: ctx.claim.station, next: 'fix', detail: `${PREFLIGHT_CONFLICT} ${verdict.tail}`,
           ...candidateMarker(ctx, selected.branch, candidate, script) };
       }
       text = `${text ?? ''}\n\nThe stub tested PR head ${tested} with default branch ${base}. If either ref has moved before merging, stop; the new candidate has not passed. Use the forge's expected head check when merging.\n`;
@@ -573,11 +604,22 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
     }
     try {
       let fixHead: string | undefined;
+      let fixDetail: string | undefined;
       if (preparedFix) {
-        const { branch, oid, mustPush } = preparedFix;
+        const { branch, oid, mustPush, conflict } = preparedFix;
         fixHead = gitAt(ctx.checkout, ['ls-remote', '--heads', 'origin', `refs/heads/${branch}`]).trim().split('\t')[0];
         if (mustPush && (!fixHead || fixHead === oid)) throw new LegError('error.blocked', `the ${leg} leg pushed nothing: ${branch} at ${oid.slice(0, 10)} has no fix beyond preparation — no position (B-231)`);
         if (!fixHead) throw new LegError('error.blocked', `the fix leg cannot record evidence: ${branch} no longer exists on origin`);
+        if (conflict) {
+          fetchPrHead(ctx.checkout, branch, fixHead);
+          const merge = gitAt(ctx.checkout, ['rev-list', '--first-parent', '--reverse', `${conflict.marker}..${fixHead}`]).trim().split('\n')[0];
+          const [, first, second] = merge ? gitAt(ctx.checkout, ['rev-list', '--parents', '-1', merge]).trim().split(' ') : [];
+          if (first === conflict.marker && second && isAncestor(ctx.checkout, conflict.base, second)) {
+            fixDetail = `${fixHead === merge ? 'Merge-only fix' : 'Merge fix with subsequent changes'}: prior review head ${conflict.prior}; resolution ${merge}.`;
+          } else if (fixHead === conflict.marker) {
+            throw new LegError('error.blocked', 'the fix leg did not push a resolution of the merge preflight conflict');
+          }
+        }
       }
       let answer;
       try { answer = ask ? requireAnswer(out, ask, leg) : null; }
@@ -605,7 +647,8 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
         await verifyPrOpen({ checkout: ctx.checkout, ticket: ctx.ticket, forge_home: ctx.forge_home, forge_repositories: ctx.forge_repositories, branchPatterns: patterns, repositories: ticketRepositories(ticketText, settings.repos), prRefs: ticketPrRefs(ticketText) }, legRun);
         if (process.env.BATON_VERBOSE) process.stderr.write(`${heading}the forge verified an open PR on a branch matching ${patterns.join(' or ')}\n`);
       }
-      return { ...positionOf(spec, answer?.answer, ctx.run ?? 1, reviewLimit), ...(on ? { pr: on } : {}), ...(fixHead ? { fixHead } : {}), ...concluded };
+      return { ...positionOf(spec, answer?.answer, ctx.run ?? 1, reviewLimit), ...(on ? { pr: on } : {}), ...(fixHead ? { fixHead } : {}),
+        ...(fixDetail ? { suspend: true, detail: fixDetail } : {}), ...concluded };
     } catch (e) {
       throw failed(e);
     }
@@ -718,7 +761,9 @@ async function runTests(ctx: LegCtx, course: string, leg: string, shipped: StubC
   const { base, tested, verdict } = candidate;
   if (process.env.BATON_VERBOSE) process.stderr.write(heading + `${branch} at ${tested.slice(0, 10)} with default ${base.slice(0, 10)} (${station})\n`);
   return { reached: station, next: verdict.tests === 'red' ? 'fix' : reviewed ? 'merge' : 'review',
-    ...(reviewed && verdict.tests === 'green' ? { suspend: true } : {}), ...candidateMarker(ctx, branch, candidate, script) };
+    // Let sync choose the review edge from the verified markers and the spent round count.
+    ...((reviewed || (station === 'fixed' && previousConflict(ctx))) && verdict.tests === 'green' ? { suspend: true, finished_self_loop: true } : {}),
+    ...candidateMarker(ctx, branch, candidate, script) };
 }
 
 function candidateMarker(ctx: LegCtx, branch: string, { base, tested, verdict, candidateTree }: ReturnType<typeof checkCandidate>, script: string) {
