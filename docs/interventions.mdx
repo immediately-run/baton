@@ -2837,3 +2837,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-465's first form handed the merge agent the owner's recorded answer and left the merge decision to a model; bering built it as #586 before the owner had answered the proposal to rewrite it
 - **Resolution:** the owner held B-465 (pinned CLI with --dev: 0.1.4 has no ticket hold, and the 0.1.5 it recommends is not on npm). #590 rewrites it: the merge stub decides from Baton's record (review verdicts, review-rounds answers) whether the tested head may merge, merges it, and starts the agent only to close. #586 to be closed unmerged once its running fix leg ends; then the owner unholds
 - **Autonomous handling:** none: a design decision. The CLI's recommended release (0.1.5) is unpublished: owners are pointed at a version npm does not have
+
+## 2026-12-02 19:47 — B-404's fix push refused by GitHub (commit_refs_rules); vltava2's first full suite
+
+- **Host:** vltava2
+- **Tickets:** B-404 (#587)
+- **Why it was needed:** reported by the vltava2 session: B-404's fix leg ended blocked at pr-open at 19:48 CET, under a minute in: "git push refused: ! [remote rejected] 86066be0 -> claude/B-404-create-pr-fact-legs (fatal error in commit_refs_rules)", most likely the preparation commit, during GitHub's Actions/webhooks incident. Before it, run-tests on vltava2 took about 44 min under the 3600 s bound and returned a real verdict (red; main's check:spec was red until #589 at 19:3x)
+- **Resolution:** retried with the owner key and the released CLI. If the refusal repeats, check for a ruleset on claude/* refusing the preparation commit
+- **Autonomous handling:** a forge error in the ruleset evaluation (commit_refs_rules) should end transient, not blocked
