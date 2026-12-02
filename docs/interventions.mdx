@@ -2869,3 +2869,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** the cut-over refused ("newest board snapshot must be under 15 minutes old") after hq's syncs succeeded: they found main unchanged and posted confirm-only refreshes, and src/core/cutover.ts reads board_snapshots.received_at of the head, which a refresh (src/core/sync.ts, p.sha === head) never updates. No sync of an unchanged main can make the snapshot fresh
 - **Resolution:** hq#10 (tickets/HOW-TICKETS-WORK.md from repo init, left out of #9) moved main; its push did not start a sync during GitHub's Actions recovery, so one was dispatched: advanced at e578b5d8, 20:10 CET; the cut-over handed to the owner
 - **Autonomous handling:** the cut-over's freshness should count an accepted refresh (the latest accepted observation), not the head's first arrival: a ticket for the owner, though R-BTN-28's cut-over is retiring (B-288, B-289)
+
+## 2026-12-02 20:25 — B-456's marker push refused by commit_refs_rules (third today)
+
+- **Host:** bering
+- **Tickets:** B-456 (#574); B-375, B-404
+- **Why it was needed:** run-tests found claude/B-456-merge-owner conflicting with main (659af5d7) and its close step's push of the red marker e7175823 was refused: "fatal error in commit_refs_rules"; held blocked at fixed. The third stub push refused this way today (B-404 at 19:48, B-375 at 20:3x). baton has no rulesets; GitHub's incident was "mitigated, monitoring"
+- **Resolution:** retried with the owner key and the released CLI
+- **Autonomous handling:** a forge-side refusal (commit_refs_rules) should end transient: file a ticket if it recurs once GitHub's incident is closed
