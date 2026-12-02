@@ -65,7 +65,7 @@ describe('ticketsMarkdown', () => {
     const { tickets } = ticketsMarkdown([
       file('parent.md', 'id: P'),
       file('child.md', 'id: K\nparent: P'),
-      file('closed-child.md', 'id: C\nparent: P\nstatus: done'),
+      file('closed-child.md', 'id: C\nparent: P\nstatus: withdrawn'),
       file('dependent.md', 'id: D\ndepends_on: [P]'),
     ]);
     // The open child blocks its parent; the done child and the dependent do not — a ticket

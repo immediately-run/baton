@@ -52,7 +52,7 @@ describe('checkTickets: a clean repository', () => {
     const dir = repo({
       'tickets/A-1.md': ticket('id: A-1'),
       'tickets/A-2.md': ticket('id: A-2\ndepends_on: [A-1]'),
-      'tickets/A-3.md': ticket('id: A-3\nstatus: done'),
+      'tickets/A-3.md': ticket('id: A-3\nstatus: withdrawn'),
       'tickets/A-4.md': ticket('id: A-4\ndepends_on: [A-3]'), // a closed dependency is fine
       'tickets/README.md': 'not a ticket\n',
     });
@@ -96,7 +96,7 @@ describe('checkTickets: dependencies', () => {
   it('a dependency a closed ticket takes part in is no cycle: it left the board', async () => {
     const dir = repo({
       'tickets/A-1.md': ticket('id: A-1\ndepends_on: [A-2]'),
-      'tickets/A-2.md': ticket('id: A-2\nstatus: done\ndepends_on: [A-1]'),
+      'tickets/A-2.md': ticket('id: A-2\nstatus: withdrawn\ndepends_on: [A-1]'),
     });
     // A-2 is closed, so the cycle is not in the live graph; the board sees the same.
     expect((await checkTickets(dir)).findings).toEqual([]);
@@ -490,7 +490,7 @@ describe('checkTickets: the stale-rule report (2026-11-03)', () => {
       'spec/BATON_SPEC_HISTORY.md': HISTORY,
       'tickets/A-1.md': ticket('id: A-1', 'The core reads `prs` (R-BTN-50, R-BTN-33).\n'),
       'tickets/A-2.md': ticket('id: A-2', 'Cites R-BTN-7 alone.\n'),
-      'tickets/A-3.md': ticket('id: A-3\nstatus: done', 'Cites R-BTN-50.\n'),
+      'tickets/A-3.md': ticket('id: A-3\nstatus: withdrawn', 'Cites R-BTN-50.\n'),
     });
     const r = await checkTickets(dir);
     expect(r.findings).toEqual([]);
@@ -549,7 +549,7 @@ describe('checkTickets: Trust and Invariants after check.sections_since (2026-11
       'tickets/A-2.md': ticket('id: A-2', filed('2026-11-03', '### Trust\n\nno new input')),
       'tickets/A-3.md': ticket('id: A-3', filed('2026-11-04', BOTH)),
       'tickets/A-4.md': ticket('id: A-4', 'no status line: dated by its first commit, 2026-11-02\n'),
-      'tickets/A-5.md': ticket('id: A-5\nstatus: done', filed('2026-11-04', '')),
+      'tickets/A-5.md': ticket('id: A-5\nstatus: withdrawn', filed('2026-11-04', '')),
     };
     const dir = datedRepo('2026-11-02', files, { check: { sections_since: '2026-11-03' } });
     expect(lines(await checkTickets(dir, {}, { sections_since: '2026-11-03' }))).toEqual([

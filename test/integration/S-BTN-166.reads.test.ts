@@ -129,7 +129,7 @@ describe('S-BTN-166 the CLI’s reads (B-90)', () => {
       // A section the dashboard never serves is not invented here: the board is these two, the
       // repository, the key's grant — and, since B-129, the repository's live claims (`holders`),
       // the lock a session claiming through git reads with the same request.
-      expect(Object.keys(res.json).sort()).toEqual(['granted_capabilities', 'holders', 'ready', 'repository', 'server_time']);
+      expect(Object.keys(res.json).sort()).toEqual(['closed', 'granted_capabilities', 'holders', 'ready', 'repository', 'server_time']);
       expect(res.json.holders).toEqual([]);
     }
     // A key Baton does not know cannot heartbeat at all — the board read above is its only answer.
