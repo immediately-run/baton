@@ -2725,3 +2725,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** baton-sync run 46893447362 (14:37) failed after 26 s with "baton: Unexpected end of JSON input" (exit 2), so B-454 stayed awaiting-sync after its retry
 - **Resolution:** dispatched again (run 46893720606, success: confirm-only at 0592a0d5); B-454 is ready with merge next
 - **Autonomous handling:** the sync CLI could retry a truncated response once before failing the run
+
+## 2026-12-02 15:09 — B-449's merge timed out on vltava2 running alone
+
+- **Host:** vltava2
+- **Tickets:** B-449 (#570); B-454 at risk
+- **Why it was needed:** at --concurrency 1, B-449's merge leg still outlived the 1800 s npm test bound (released:cannot-finish:spec at reviewed, about 15:08 CET). Load averaged about 5 with one leg: ClickHouse and the orchestrator take a steady share and steal reaches 8% on this GCE VM. vltava2 then claimed B-454's merge
+- **Resolution:** reported by the vltava2 session; B-449 retried with the owner key and a sync dispatched, so that bering, which passes the suite, can take it. The owner decides whether vltava2 drains or takes only legs that skip the full suite
+- **Autonomous handling:** none: whether a host can serve a repository is the owner's call

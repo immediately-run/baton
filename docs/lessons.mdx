@@ -894,3 +894,12 @@ leg and outlived the gate's 1800 s bound (13:02–13:33): "the tests never ran: 
 
 **On a 4-CPU host, two 4-vCPU legs take baton's `npm test` past the merge gate's 1800 s bound: size concurrency to the
 host's CPUs as well as its memory.** What changed: B-449 retried; vltava2's concurrency is the owner's call. *Status: still true.*
+
+## 2026-12-02 — vltava2 cannot fit baton's suite in the gate, even alone
+
+Evidence: after vltava2 dropped to `--concurrency 1`, B-449's merge leg, running alone, still outlived the 1800 s `npm run test`
+bound (about 15:08 CET). Load averaged about 5 with one leg: ClickHouse and the orchestrator take a steady share, and steal reaches 8%
+on the GCE VM. Reported by the vltava2 session.
+
+**A 4-vCPU host that also runs E2B's own services cannot run baton's full `npm test` within the 1800 s gate: time one suite
+run on a new host before letting it claim test or merge legs.** What changed: the owner decides vltava2's role. *Status: still true.*
