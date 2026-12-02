@@ -30247,6 +30247,17 @@ function* destinations(node2, text5) {
     const exact = opening && tail.startsWith(node2.url, offset2) && (opening[1] ? after.startsWith(">") : /^(?:[\s)]|$)/.test(after));
     yield { url: node2.url, start: exact ? (node2.type === "link" ? labelEnd2 : start2) + offset2 : void 0 };
   }
+  if ((node2.type === "mdxJsxTextElement" || node2.type === "mdxJsxFlowElement") && node2.name === "a") {
+    for (const attr of node2.attributes ?? []) {
+      if (attr.type !== "mdxJsxAttribute" || attr.name !== "href" || typeof attr.value !== "string") continue;
+      const start3 = attr.position?.start.offset;
+      const end2 = attr.position?.end.offset;
+      const source = start3 != null && end2 != null ? text5.slice(start3, end2) : "";
+      const opening = /^href\s*=\s*(["'])/.exec(source);
+      const exact = opening && source.slice(opening[0].length) === attr.value + opening[1];
+      yield { url: attr.value, start: exact && start3 != null ? start3 + opening[0].length : void 0 };
+    }
+  }
   if (node2.type === "text" && start2 != null && end != null) {
     const wiki = /\[\[([^\[\]]+)\]\]/g;
     const raw = [...text5.slice(start2, end).matchAll(wiki)];
@@ -30311,11 +30322,12 @@ function archiveLinkEdits(root3, move, file) {
     const existed = regularTarget(root3, `${oldDir}/${decoded}`, refuse);
     const target = oldTarget === from ? to : oldTarget;
     const rebased = posix.relative(newDir, target) || ".";
-    const encoded = rebased.split("/").map((part) => encodeURIComponent(part).replace(/[()]/g, (c) => c === "(" ? "%28" : "%29")).join("/");
+    const encoded = rebased.split("/").map((part) => encodeURIComponent(part).replace(/['()]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)).join("/");
     const replacement = encoded + (decoded.endsWith("/") ? "/" : "");
-    checks2.push(() => {
+    checks2.push((staged) => {
       const exists = regularTarget(root3, `${newDir}/${rebased}${decoded.endsWith("/") ? "/" : ""}`, refuse);
       if (existed && !exists) refuse("previous target will not exist after the move");
+      if (existed && target !== "." && !staged.has(target)) refuse("previous target will not exist in the archive commit");
     });
     if (replacement !== raw) {
       if (start2 == null) return refuse("destination spelling cannot be located exactly");
@@ -30326,8 +30338,8 @@ function archiveLinkEdits(root3, move, file) {
   for (const { start: start2, old, url } of edits.sort((a, b) => b.start - a.start)) {
     rewritten = rewritten.slice(0, start2) + url + rewritten.slice(start2 + old.length);
   }
-  return { body, rewritten, check: () => {
-    for (const check of checks2) check();
+  return { body, rewritten, check: (staged) => {
+    for (const check of checks2) check(staged);
   } };
 }
 
@@ -30467,7 +30479,6 @@ function archiveIn(dir, branch, id, delivered) {
   gitText(dir, "--literal-pathspecs", "mv", from, to);
   gitText(dir, "--literal-pathspecs", "add", "--", to);
   for (const edit of edits) {
-    edit.check();
     if (edit.body === edit.rewritten) continue;
     const file = join4(dir, edit.path);
     const current2 = readFileSync3(file, "utf8");
@@ -30476,6 +30487,9 @@ function archiveIn(dir, branch, id, delivered) {
     writeFileSync(file, header + edit.rewritten);
     gitText(dir, "--literal-pathspecs", "add", "--", edit.path);
   }
+  const tree = gitText(dir, "write-tree");
+  const staged = new Set(git(dir, ["ls-tree", "-rtz", "--name-only", "--full-tree", tree]).split("\0"));
+  for (const edit of edits) edit.check(staged);
   return { message: `${subject}
 
 ${delivery}${delivered.truncated ? `

@@ -8,7 +8,7 @@ import { lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { dibberWords } from './dibber';
-import { gitText } from './git.mjs';
+import { git, gitText } from './git.mjs';
 import { LegError } from '../runner/legClient.mjs';
 import type { CloseCtx } from './pr-close';
 import { pushFailure } from './push-failure';
@@ -182,7 +182,6 @@ function archiveIn(dir: string, branch: string, id: string, delivered: { path: s
   gitText(dir, '--literal-pathspecs', 'mv', from, to);
   gitText(dir, '--literal-pathspecs', 'add', '--', to);
   for (const edit of edits) {
-    edit.check();
     if (edit.body === edit.rewritten) continue;
     const file = join(dir, edit.path);
     const current = readFileSync(file, 'utf8');
@@ -191,5 +190,9 @@ function archiveIn(dir: string, branch: string, id: string, delivered: { path: s
     writeFileSync(file, header + edit.rewritten);
     gitText(dir, '--literal-pathspecs', 'add', '--', edit.path);
   }
+  // Git can leave empty source directories in the checkout. Check the tree Git will commit too.
+  const tree = gitText(dir, 'write-tree');
+  const staged = new Set(git(dir, ['ls-tree', '-rtz', '--name-only', '--full-tree', tree]).split('\0'));
+  for (const edit of edits) edit.check(staged);
   return { message: `${subject}\n\n${delivery}${delivered.truncated ? `\n\n${limitation}` : ''}` };
 }

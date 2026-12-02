@@ -1,0 +1,12 @@
+---
+title: B-460 review round 1
+description: Findings and disposition for the first review of archive link repairs.
+---
+
+[Round 1 review](https://github.com/immediately-run/baton/pull/569#pullrequestreview-6144920700) on
+`1d0e15ec26566204936ed1f9c909a2eb91906c06`: changes requested.
+
+| Finding | Disposition |
+| --- | --- |
+| [An empty source directory survives only in the scratch worktree](https://github.com/immediately-run/baton/pull/569#discussion_r4764874763) | Fixed. The close checks previously existing targets against the staged tree as well as the worktree. S-BTN-232 checks refusal and an unchanged remote when the last tracked file moves out. |
+| [Static MDX anchor destinations were ignored](https://github.com/immediately-run/baton/pull/569#discussion_r4764874768) | Fixed. The close rewrites literal relative anchor destinations in the moved ticket and exact backlinks, refuses inexact source spellings when a rewrite is needed, and does not evaluate expressions. S-BTN-232 covers both rewriting and refusal. |

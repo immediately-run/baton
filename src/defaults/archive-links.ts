@@ -5,11 +5,12 @@ import { frontmatterBlock } from '../../scripts/lib/stripFrontmatter.mjs';
 import { LegError } from '../runner/legClient.mjs';
 
 const processors = { md: createProcessor({ format: 'md' }), mdx: createProcessor({ format: 'mdx' }) };
-type Node = { type: string; url?: string; value?: string; children?: Node[];
-  position?: { start: { offset?: number }; end: { offset?: number } } };
+type Position = { start: { offset?: number }; end: { offset?: number } };
+type Node = { type: string; url?: string; value?: string; children?: Node[]; name?: string | null; position?: Position;
+  attributes?: { type: string; name?: string; value?: unknown; position?: Position }[] };
 type Destination = { url: string; start: number | undefined };
 
-/** Use the same parsed links, definitions and wiki-link text as check:wiki. Keep source
+/** Read links, definitions, wiki-link text and literal MDX anchor attributes. Keep source
  * offsets so only destinations change, never the label, title or surrounding Markdown. */
 function* destinations(node: Node, text: string): Generator<Destination> {
   const start = node.position?.start.offset;
@@ -22,6 +23,17 @@ function* destinations(node: Node, text: string): Generator<Destination> {
     const after = tail.slice(offset + node.url.length);
     const exact = opening && tail.startsWith(node.url, offset) && (opening[1] ? after.startsWith('>') : /^(?:[\s)]|$)/.test(after));
     yield { url: node.url, start: exact ? (node.type === 'link' ? labelEnd : start) + offset : undefined };
+  }
+  if ((node.type === 'mdxJsxTextElement' || node.type === 'mdxJsxFlowElement') && node.name === 'a') {
+    for (const attr of node.attributes ?? []) {
+      if (attr.type !== 'mdxJsxAttribute' || attr.name !== 'href' || typeof attr.value !== 'string') continue;
+      const start = attr.position?.start.offset;
+      const end = attr.position?.end.offset;
+      const source = start != null && end != null ? text.slice(start, end) : '';
+      const opening = /^href\s*=\s*(["'])/.exec(source);
+      const exact = opening && source.slice(opening[0].length) === attr.value + opening[1];
+      yield { url: attr.value, start: exact && start != null ? start + opening[0].length : undefined };
+    }
   }
   if (node.type === 'text' && start != null && end != null) {
     const wiki = /\[\[([^\[\]]+)\]\]/g;
@@ -71,7 +83,7 @@ export function archiveLinkEdits(root: string, move: { from: string; to: string 
     throw new LegError('error.spec', `${path}: cannot check archive links: ${(e as Error).message}`);
   }
   const edits: { start: number; old: string; url: string }[] = [];
-  const checks: (() => void)[] = [];
+  const checks: ((staged: ReadonlySet<string>) => void)[] = [];
   for (const { url, start } of destinations(tree, body)) {
     if (!url || /^(?:[a-z][a-z0-9+.-]*:|[#/?])/i.test(url)) continue;
     const raw = url.split(/[?#]/, 1)[0];
@@ -84,11 +96,13 @@ export function archiveLinkEdits(root: string, move: { from: string; to: string 
     const existed = regularTarget(root, `${oldDir}/${decoded}`, refuse);
     const target = oldTarget === from ? to : oldTarget;
     const rebased = posix.relative(newDir, target) || '.';
-    const encoded = rebased.split('/').map((part) => encodeURIComponent(part).replace(/[()]/g, (c) => c === '(' ? '%28' : '%29')).join('/');
+    const encoded = rebased.split('/').map((part) => encodeURIComponent(part)
+      .replace(/['()]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)).join('/');
     const replacement = encoded + (decoded.endsWith('/') ? '/' : '');
-    checks.push(() => {
+    checks.push((staged) => {
       const exists = regularTarget(root, `${newDir}/${rebased}${decoded.endsWith('/') ? '/' : ''}`, refuse);
       if (existed && !exists) refuse('previous target will not exist after the move');
+      if (existed && target !== '.' && !staged.has(target)) refuse('previous target will not exist in the archive commit');
     });
     if (replacement !== raw) {
       if (start == null) return refuse('destination spelling cannot be located exactly');
@@ -99,5 +113,5 @@ export function archiveLinkEdits(root: string, move: { from: string; to: string 
   for (const { start, old, url } of edits.sort((a, b) => b.start - a.start)) {
     rewritten = rewritten.slice(0, start) + url + rewritten.slice(start + old.length);
   }
-  return { body, rewritten, check: () => { for (const check of checks) check(); } };
+  return { body, rewritten, check: (staged: ReadonlySet<string>) => { for (const check of checks) check(staged); } };
 }

@@ -1398,10 +1398,12 @@ exit 0
       writeFileSync(join(checkout, 'spec/evidence.md'), '# Work\n');
       const untouched = '[section](#delivery) [external](https://example.test/) `[code](./B-2.mdx)`\n\n```md\n[fenced](./B-2.mdx)\n```\n';
       const ticket = '---\nid: B-1\ntitle: Delivery\nstatus: available\n---\n';
-      writeFileSync(join(checkout, path), `${ticket}[work](../../spec/evidence.md#work "Proof") [sibling](./B-2.mdx)\n\n${untouched}`);
+      const links = '[work](../../spec/evidence.md#work "Proof") [sibling](./B-2.mdx) [old directory](./)';
+      const anchors = `<a title="Proof" href = '../../spec/evidence.md?view=full#work'>Work</a>\n\nInline <a href="./B-2.mdx">sibling</a> and <a href={destination}>dynamic</a>.`;
+      writeFileSync(join(checkout, path), `${ticket}${links}\n\n${anchors}\n\n${untouched}`);
       const sibling = 'tickets/nested/B-2.mdx';
       const siblingHeader = '---\nid: B-2\ntitle: Sibling\nstatus: available\n---\n';
-      writeFileSync(join(checkout, sibling), `${siblingHeader}[delivery][d] [[other|./B-1.mdx#delivery]]\n\n[d]: ./B-1.mdx#delivery\n`);
+      writeFileSync(join(checkout, sibling), `${siblingHeader}[delivery][d] [[other|./B-1.mdx#delivery]]\n\n<a href="./B-1.mdx#delivery">Delivery</a>\n\n[d]: ./B-1.mdx#delivery\n`);
       const second = commitAll(checkout);
       const commits = [first, second];
       for (let i = 2; legacy && i < 16; i++) {
@@ -1446,14 +1448,16 @@ exit 0
         g('revert', '--no-edit', duplicate);
         g('push', '-q', 'origin', 'HEAD:refs/heads/main');
         // The parsed link resolves, but its source spelling cannot be located exactly.
-        writeFileSync(join(checkout, sibling), `${siblingHeader}[delivery](./B&#45;1.mdx)\n`);
-        const ambiguous = commitAll(checkout);
-        g('push', '-q', 'origin', 'HEAD:refs/heads/main');
-        await expect(Promise.resolve().then(() => stub.close(ctx, result))).rejects.toMatchObject({
-          type: 'error.spec', message: expect.stringContaining('destination spelling cannot be located exactly'),
-        });
-        expect(g('ls-remote', 'origin', 'refs/heads/main')).toContain(ambiguous);
-        g('revert', '--no-edit', ambiguous);
+        for (const link of ['[delivery](./B&#45;1.mdx)', '<a href="./B&#45;1.mdx">Delivery</a>']) {
+          writeFileSync(join(checkout, sibling), `${siblingHeader}${link}\n`);
+          const ambiguous = commitAll(checkout);
+          g('push', '-q', 'origin', 'HEAD:refs/heads/main');
+          await expect(Promise.resolve().then(() => stub.close(ctx, result))).rejects.toMatchObject({
+            type: 'error.spec', message: expect.stringContaining('destination spelling cannot be located exactly'),
+          });
+          expect(g('ls-remote', 'origin', 'refs/heads/main')).toContain(ambiguous);
+          g('revert', '--no-edit', ambiguous);
+        }
         symlinkSync('spec', join(checkout, 'alias'));
         writeFileSync(join(checkout, path), `${ticket}[work](../../alias/../spec/evidence.md)\n`);
         const unsafe = commitAll(checkout);
@@ -1483,6 +1487,17 @@ unlinkSync('spec/evidence.md');
         } finally {
           process.env.BATON_DIBBER = `node ${JSON.stringify(DIBBER_STAND_IN)}`;
         }
+
+        // The last file moves out, leaving an empty worktree directory that Git won't commit.
+        g('rm', sibling);
+        const lastFile = commitAll(checkout);
+        g('push', '-q', 'origin', 'HEAD:refs/heads/main');
+        await expect(Promise.resolve().then(() => stub.close(ctx, result))).rejects.toMatchObject({
+          type: 'error.spec', message: expect.stringContaining('cannot rewrite archive link ./: previous target will not exist in the archive commit'),
+        });
+        expect(g('ls-remote', 'origin', 'refs/heads/main')).toBe(`${lastFile}\trefs/heads/main`);
+        g('revert', '--no-edit', lastFile);
+        g('push', '-q', 'origin', 'HEAD:refs/heads/main');
       }
       const beforeArchive = g('rev-parse', 'HEAD');
       const sha = await stub.close(ctx, result);
@@ -1490,10 +1505,11 @@ unlinkSync('spec/evidence.md');
       expect(g('rev-parse', `${sha}^`)).toBe(beforeArchive);
       const note = legacy ? '\n\nDelivery evidence incomplete: the legacy end record was truncated; unrecorded commits are not listed.' : '';
       expect(g('log', '-1', '--format=%B', sha)).toBe(`tickets: B-1 done (archived)\n\nDelivered by: ${commits.slice(0, 15).join(', ')}${note}`);
-      expect(g('show', `${sha}:${archived}`)).toBe(`${ticket.replace('available', 'done')}[work](../../../spec/evidence.md#work "Proof") [sibling](../../nested/B-2.mdx)\n\n${untouched.trimEnd()}`);
-      expect(g('show', `${sha}:${sibling}`)).toBe(`${siblingHeader}[delivery][d] [[other|../archive/nested/B-1.mdx#delivery]]\n\n[d]: ../archive/nested/B-1.mdx#delivery`);
+      expect(g('show', `${sha}:${archived}`)).toBe(`${ticket.replace('available', 'done')}[work](../../../spec/evidence.md#work "Proof") [sibling](../../nested/B-2.mdx) [old directory](../../nested/)\n\n<a title="Proof" href = '../../../spec/evidence.md?view=full#work'>Work</a>\n\nInline <a href="../../nested/B-2.mdx">sibling</a> and <a href={destination}>dynamic</a>.\n\n${untouched.trimEnd()}`);
+      expect(g('show', `${sha}:${sibling}`)).toBe(`${siblingHeader}[delivery][d] [[other|../archive/nested/B-1.mdx#delivery]]\n\n<a href="../archive/nested/B-1.mdx#delivery">Delivery</a>\n\n[d]: ../archive/nested/B-1.mdx#delivery`);
       expect(g('show', `${sha}:spec/evidence.md`)).toBe('# Work');
-      expect(dibberCalls()).toEqual([['done', 'B-1']]);
+      const expectedCalls = Array.from({ length: legacy ? 1 : 2 }, () => ['done', 'B-1']);
+      expect(dibberCalls()).toEqual(expectedCalls);
       expect(g('--literal-pathspecs', 'ls-tree', sha, '--', path)).toBe('');
       expect(g('rev-parse', 'HEAD')).toBe(beforeArchive);
       g('switch', '--detach', sha);
@@ -1501,7 +1517,7 @@ unlinkSync('spec/evidence.md');
       commitAll(checkout);
       g('push', '-q', 'origin', 'HEAD:refs/heads/main');
       expect(await stub.close(ctx, result)).toBe(sha);
-      expect(dibberCalls()).toEqual([['done', 'B-1']]);
+      expect(dibberCalls()).toEqual(expectedCalls);
     } finally {
       for (const [k, v] of Object.entries(env)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
       rmSync(dir, { recursive: true, force: true });
