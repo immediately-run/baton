@@ -90,6 +90,10 @@ export const STD = Object.freeze({
     }, ['finding', 'question', 'options', 'recommended']),
     'x-baton-view': { title: '{/question}', fields: [{ label: 'finding', pointer: '/finding', as: 'text' }] },
   },
+  'std:implement-dependency@1': {
+    ...closed({ ticket: str({ maxLength: 64 }), evidence: str({ maxLength: 200 }) }, ['ticket', 'evidence']),
+    'x-baton-view': { title: 'Missing prerequisite {/ticket}', fields: [{ label: 'evidence', pointer: '/evidence', as: 'text' }] },
+  },
   // B-105: the base an API-capacity resource's schema refines. Not an output schema: a DETAIL
   // schema in R-BTN-76's subset, which an external resource's readings carry — so it uses only
   // that subset's keywords (no `pattern`, no `format`) and a fraction in fixed point

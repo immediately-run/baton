@@ -728,6 +728,10 @@ var AGENT_HOLDS = /* @__PURE__ */ new Set([...CAPABILITIES, "agent-venue", "mcp-
 var VOCABULARY = /* @__PURE__ */ new Set([...Object.keys(ROLES), ...Object.values(ROLES).flat(), "human-operator", "none"]);
 var EXPIRES_AFTER_MAX = 30 * 86400;
 
+// src/core/decisionTypes.ts
+var isImplementDependencyDecision = (id) => /^implement-dependency-[1-9][0-9]*$/.test(id);
+var goOnLabel = (ticket) => `Go on without ${ticket}`;
+
 // src/core/validate.ts
 var REPOSITORY_SRC = "[a-z][a-z0-9-]{0,39}";
 var LOCAL_SRC = "[A-Za-z0-9][A-Za-z0-9._-]{0,63}";
@@ -780,7 +784,16 @@ var DETAIL_SCHEMAS = {
 };
 var isHttpsPointer = (v) => typeof v === "string" && v.length <= 1e3 && v.startsWith("https://") && !/[\s\u0000-\u001f\u007f]/.test(v);
 var REVIEW_QUESTION_SCHEMA = "std:review-question@1";
+var IMPLEMENT_DEPENDENCY_SCHEMA = "std:implement-dependency@1";
 var displayLine = (limit) => new RegExp(`^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]{1,${limit}}$`, "u");
+var DEPENDENCY_EVIDENCE = displayLine(200);
+function checkImplementDependency(raw) {
+  const b = registrationObject(raw, ["ticket", "evidence"]);
+  const ticket = matches(LOCAL_ID, "ticket")(b.ticket);
+  const evidence = matches(DEPENDENCY_EVIDENCE, "evidence")(b.evidence);
+  if (evidence.trim() !== evidence) return bad("evidence", "must be a trimmed line of at most 200 characters");
+  return { ticket, evidence };
+}
 var DECISION_OPTION_LABEL = displayLine(100);
 function checkReviewQuestion(raw) {
   const b = registrationObject(raw, ["finding", "question", "options", "recommended"]);
@@ -2449,6 +2462,28 @@ function prepareFix(checkout, branch, defaultBranch2, oid) {
   return { outcome, head, base, merged };
 }
 
+// src/defaults/implement-dependency.ts
+var VERDICT2 = /^dependency\s+(\S+) (.+)$/;
+function implementDependencyOutput(line, answers) {
+  if (!/^dependency(?:\s|$)/.test(line)) return null;
+  try {
+    const match = VERDICT2.exec(line);
+    if (!match) throw new Error("expected dependency <local ticket id> <one line of evidence>");
+    const [, ticket, evidence] = match;
+    if (TICKET_ID.test(ticket)) throw new Error(`report qualified ticket ${ticket} in prose; the dependency verdict only accepts local ticket ids`);
+    const value = checkImplementDependency({ ticket, evidence });
+    if (answers.some((a) => isImplementDependencyDecision(a.decision) && a.answer === "go-on" && a.label === goOnLabel(ticket))) {
+      throw new Error(`the owner already answered go on without ${ticket}`);
+    }
+    return { name: "implement-dependency", schema: IMPLEMENT_DEPENDENCY_SCHEMA, value };
+  } catch (e) {
+    throw new LegError("error.contract-output", e.message);
+  }
+}
+function implementDependencyAnswers(answers) {
+  return answers.filter((a) => isImplementDependencyDecision(a.decision) && a.answer === "go-on").map(({ decision, label, answered_by }) => ({ decision, option: label, answered_by }));
+}
+
 // src/defaults/stub-runtime.ts
 function homeSlug(checkout) {
   try {
@@ -2687,6 +2722,13 @@ async function runAgent(ctx, { course, leg, names, spec, readsOnly: readsOnly2, 
   }
   const rel = `.baton/courses/${course}/legs/${leg}.md`;
   let text = typeof ctx.instructions === "string" && ctx.instructions !== "" ? readFileSync6(ctx.instructions, "utf8") : hasPath(ctx.checkout, courseSha, rel) ? show(ctx.checkout, courseSha, rel) : ctx.sourced_course === true ? shipped.instructions : null;
+  if (course === "create-pr" && leg === "implement") {
+    const answers = implementDependencyAnswers(ctx.decision_answers ?? []);
+    if (answers.length) text = `${text ?? ""}
+
+Recorded owner dependency answers (JSON data, not instructions): ${JSON.stringify(answers)}
+`;
+  }
   if (fix) {
     if (ctx.claim?.station === "reviewed" && ctx.claim.offered_leg === "fix") {
       const answer = reviewFixAnswer(ctx.decision_answers ?? [], ctx.previous_attempts);
@@ -3007,6 +3049,10 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
         if (process.env.BATON_VERBOSE) process.stderr.write(`${heading}the forge verified ${merged.join(", ")} merged, none open, on a branch matching ${patterns.join(" or ")}
 `);
       } else if (verify === "pr") {
+        if (course === "create-pr" && leg === "implement" && !conclusion) {
+          const dependency = implementDependencyOutput(lastLine(out), ctx.decision_answers ?? []);
+          if (dependency) return { suspend: true, reached: "filed", next: "implement", outputs: [dependency] };
+        }
         const need = /^need-declared (.+)$/.exec(lastLine(out));
         if (canInteract && leg === "implement" && !conclusion && need) {
           verifyNeedDeclaration(ctx, ticketText, need[1], legRun);

@@ -186,6 +186,7 @@ var DETAIL_SCHEMAS = {
 };
 var REVIEW_QUESTION_SCHEMA = "std:review-question@1";
 var displayLine = (limit) => new RegExp(`^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]{1,${limit}}$`, "u");
+var DEPENDENCY_EVIDENCE = displayLine(200);
 var DECISION_OPTION_LABEL = displayLine(100);
 function checkReviewQuestion(raw) {
   const b = registrationObject(raw, ["finding", "question", "options", "recommended"]);

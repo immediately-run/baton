@@ -475,6 +475,7 @@ Designs for this section that are not built are on the proposal page
   | `std:effect@1` | `{kind, ref?, at}` |
   | `std:decision@1` | `{id, leg, option, reached, ref?, answered_by?, commit?}`, a person's answer (R-BTN-116) |
   | `std:review-question@1` | `{finding, question, options, recommended}`: bounded display text and the zero-based index of the recommended option; see [the standard courses](../../docs/standard-courses.mdx) |
+  | `std:implement-dependency@1` | `{ticket, evidence}`: a local ticket id and bounded one-line evidence of a missing prerequisite; see [the standard courses](../../docs/standard-courses.mdx) |
   | `std:arrival@1` | `{leg, reached, next?, ref?}`: a leg's arrival at one of its outcomes (R-BTN-39, R-BTN-191) |
   | `std:evidence@1` | `{ref, kind}`: work a ticket may have had done outside Baton, `kind` `merged-early` or `mention` (R-BTN-203); Baton also keeps a refused arrival as `fact` (R-BTN-39) |
   | `std:git.implied@1`, `std:git.output@1` | the sync's attestations (R-BTN-191) |

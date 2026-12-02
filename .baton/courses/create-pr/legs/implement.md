@@ -56,6 +56,20 @@ when present). Work only in the home and the code repositories the ticket names.
 - Find the code you will touch by name: the helpers, the tests next to it, the repository's own
   checks (lint, typecheck, tests — whatever a contributor runs).
 
+### Check that the exit criteria can be built
+
+- Before creating a branch or writing code, name the code, interfaces and tests each exit
+  criterion needs. Look for each on the fetched default branch, not on another ticket's branch.
+- If a missing prerequisite belongs to another unfinished ticket in this repository rather than
+  to this implementation, stop before creating a branch or opening a PR. On exit 0, print this
+  as your last line: `dependency <local-ticket-id> <one line of evidence>`. Use at most 200
+  characters of evidence naming the missing subject and the check that showed it was absent.
+  Baton checks the id against its own ticket record; frontmatter status does not establish that
+  a ticket is unfinished. Report a ticket in another repository in prose, not as this verdict.
+- Do not edit `depends_on:` yourself. Baton asks the owner to land the dependency, go on without
+  it, or park the ticket. If a recorded answer says to go on without that ticket, continue with
+  that answer and do not report the same dependency again.
+
 ### Declare an outside prerequisite instead of failing
 
 - If work cannot proceed until a release or a person's outside act, ask the owner to declare

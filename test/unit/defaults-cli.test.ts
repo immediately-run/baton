@@ -1537,6 +1537,40 @@ esac
     }
   });
 
+  it('S-BTN-309 / B-442: the implement stub returns a typed dependency verdict without a PR, ref, or closing marker', async () => {
+    const checkout = mkdtempSync(join(tmpdir(), 'baton-implement-dependency-'));
+    try {
+      gitInit(checkout);
+      mkdirSync(join(checkout, '.baton'));
+      const agent = join(checkout, 'agent.mjs');
+      writeFileSync(join(checkout, '.baton', 'baton.json'), JSON.stringify({ agent_command: `node ${JSON.stringify(agent)}` }));
+      writeFileSync(agent, `console.log('dependency B-167 Default branch lacks the parser')\n`);
+      const sha = commitAll(checkout);
+      const stub = await load(join(ROOT, '.baton/courses/create-pr/legs/implement.mjs'));
+      const ctx = { checkout, ticket: { id: 'B-166' }, leg: 'implement', snapshot: { sha }, claim: { station: 'filed' } };
+      const refs = () => execFileSync('git', ['for-each-ref'], { cwd: checkout, encoding: 'utf8' });
+      const before = refs();
+      const result = await stub.run(ctx);
+      expect(decide(result, graphOf(CREATE_PR_COURSE), 'implement', 'filed')).toMatchObject({
+        kind: 'suspend', reached: 'filed', next: 'implement',
+        outputs: [{ name: 'implement-dependency', schema: 'std:implement-dependency@1', value: { ticket: 'B-167', evidence: 'Default branch lacks the parser' } }],
+      });
+      expect(await stub.close(ctx, result)).toBeNull();
+      expect(refs()).toBe(before);
+      const decision_answers = [{ decision: 'implement-dependency-1', answer: 'go-on', label: 'Go on without B-167', answered_by: 'owner' }];
+      writeFileSync(agent, `import { readFileSync } from 'node:fs';
+if (!readFileSync(process.env.BATON_INSTRUCTIONS, 'utf8').includes('"option":"Go on without B-167","answered_by":"owner"')) throw new Error('answer was not passed');
+console.log('dependency B-167 Reworded evidence');\n`);
+      await expect(stub.run({ ...ctx, decision_answers })).rejects.toThrow('the owner already answered go on without B-167');
+      writeFileSync(agent, `console.log('dependency other:B-167 Default branch lacks the parser')\n`);
+      await expect(stub.run(ctx)).rejects.toThrow('report qualified ticket other:B-167 in prose');
+      writeFileSync(agent, `console.log('dependency B-167 ' + 'x'.repeat(201))\n`);
+      await expect(stub.run(ctx)).rejects.toThrow('evidence: must match');
+    } finally {
+      rmSync(checkout, { recursive: true, force: true });
+    }
+  });
+
   it('S-BTN-72: an interactive implement hands back a newly declared need, with no PR', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'baton-need-handoff-'));
     const checkout = join(dir, 'checkout');

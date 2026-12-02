@@ -34,6 +34,16 @@ The default order within a course and repository is expedite, then fewer legs to
 
 ## `create-pr`'s test gate and its owner round
 
+Before creating a branch, `implement` checks the default branch for each exit criterion's
+prerequisites. If missing work belongs to another ticket in this repository, its last line may
+be `dependency <local-ticket-id> <evidence>` (one line, at most 200 characters of evidence).
+Baton checks the target against its ticket record and opens `implement-dependency-<n>` at
+`filed`. No PR, completed implementation run, or review round is recorded. The owner lands and
+syncs `depends_on:` before answering `depend`, answers `go-on` to retry `implement` without
+asking about that dependency again, or answers `park` to hold the ticket until unparked.
+While the question is open, no leg is offered. Neither the verdict nor the owner's answer
+writes the ticket file.
+
 Two things in `create-pr` run without an agent (2026-10-24):
 
 - **`run-tests` — the gate before every review round.** After `implement` pushes, and after

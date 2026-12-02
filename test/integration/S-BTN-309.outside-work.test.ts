@@ -1,6 +1,6 @@
 // S-BTN-309 work done outside Baton (BATON_SPEC §15): the sync finds, and core places.
 import { expect, it } from 'vitest';
-import { INFERS, course, Git, cutover, rows, claimItem, claimRow, register, advance, endClaim, withCore, seedClaim, seedSyncJournal, setClock, seedRepositoryPolicyIn, setRepositoryRetry, evidenceFound } from '../helpers';
+import { INFERS, course, Git, cutover, rows, claimItem, claimRow, register, advance, endClaim, withCore, seedClaim, seedSyncJournal, setClock, seedRepositoryPolicyIn, setRepositoryRetry, evidenceFound, recommended } from '../helpers';
 import { CREATE_PR_COURSE, CREATE_SPEC_COURSE, REVIEW_PR_COURSE, stationsPr, stationsReviewPr, type PrFact } from '../../src/defaults/course-pr';
 import { graphOf } from '../../src/core/graph';
 import { validateCourse } from '../../src/core/course';
@@ -102,6 +102,67 @@ it('B-437: keeps the owner wait through PR closure and journal turnover, then ca
   commits.push({ sha: sha(2), at: 40, parent: sha(1), empty: true, message: `tests\n\nBaton-Tests: green\nBaton-Tested: ${sha(1)}\nBaton-Claim: ${fix.json.nonce}` });
   expect(await withCore((core) => core.claims.syncRecord('docs').station_questions)).toBeUndefined();
   expect(await sync(evidenceFound(fixId, sha(2), 'B-166'))).toMatchObject({ station: 'fixed', next: [{ leg: 'review', state: 'ready' }] });
+});
+
+const startDependencyCheck = async () => {
+  const git = await setup();
+  expect(await git.add('B-167').add('B-168').add('B-169').close('B-169', 'done').post()).toMatchObject({ status: 200 });
+  const runner = await register('vm-a', { ...INFERS, courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] });
+  const claim = () => claimItem('vm-a', runner.secret, { ticket_id: 'docs:B-166' });
+  const start = async () => {
+    const result = await claim();
+    expect(result.json.legs).toEqual(['implement']);
+    expect(await advance('vm-a', runner.secret, result.json.claim_id, { leg: 'implement' })).toMatchObject({ status: 200 });
+    return result.json;
+  };
+  const verdict = (id: number, ticket = 'B-167', evidence = 'Default branch does not export the parser') => endClaim('vm-a', runner.secret, id, {
+    reached: 'filed', end_reason: 'suspended:filed', next: 'implement',
+    outputs: [{ name: 'implement-dependency', schema: 'std:implement-dependency@1', value: { ticket, evidence } }],
+  });
+  const answer = (n: number, option: string) => withCore((core) => core.claims.resolveDecision('owner', 'docs:B-166', { decision: `implement-dependency-${n}`, answer: option }));
+  return { git, runner, claim, start, verdict, answer };
+};
+
+it('B-442: waits at filed without spending a run, carries go on, and refuses the same dependency again', async () => {
+  const { git, runner, claim, start, verdict, answer } = await startDependencyCheck();
+  const first = await start();
+  expect(await verdict(first.claim_id)).toMatchObject({ status: 200 });
+  expect(await git.refresh()).toMatchObject({ status: 200 });
+  expect(await recommended(runner.id)).not.toContain('docs:B-166');
+  expect((await claim()).status).not.toBe(200);
+  expect(await placement()).toEqual([{ station: 'filed', next_leg: 'implement' }]);
+  expect(await rows('SELECT end_reason, failed_attempt, ended_at_sha FROM claims WHERE id = ?', first.claim_id))
+    .toEqual([{ end_reason: 'suspended:filed', failed_attempt: 0, ended_at_sha: '' }]);
+  expect(await rows('SELECT leg FROM claim_legs WHERE claim_id = ? AND finished_at IS NOT NULL', first.claim_id)).toEqual([]);
+  expect(await rows('SELECT 1 FROM suspension_samples WHERE ticket_id = ?', 'docs:B-166')).toEqual([]);
+  const [decision] = await rows<{ decision_id: string; question: string; options_json: string }>('SELECT decision_id, question, options_json FROM ticket_decisions WHERE ticket_id = ?', 'docs:B-166');
+  expect(decision).toMatchObject({ decision_id: 'implement-dependency-1', question: expect.stringContaining('Default branch does not export the parser') });
+  expect(JSON.parse(decision.options_json)).toMatchObject([{ id: 'depend', recommended: true }, { id: 'go-on' }, { id: 'park' }]);
+
+  expect(await answer(1, 'go-on')).toEqual({ ok: true });
+  const next = await start();
+  expect(next.decision_answers).toMatchObject([{ decision: decision.decision_id, answer: 'go-on', label: 'Go on without B-167', answered_by: 'owner' }]);
+  expect(await verdict(next.claim_id, 'B-167', 'Different evidence does not make it a new dependency')).toMatchObject({ status: 409, json: { rule_code: 'output-invalid' } });
+  expect(await verdict(next.claim_id, 'B-168')).toMatchObject({ status: 200 });
+  expect(await answer(2, 'park')).toEqual({ ok: true });
+  expect(await git.refresh()).toMatchObject({ status: 200 });
+  expect((await claim()).status).not.toBe(200);
+  await withCore((core) => core.claims.setOverride('owner', 'docs:B-166', { hold: false }));
+  expect(await start()).toMatchObject({ legs: ['implement'] });
+});
+
+it('B-442: refuses closed, unknown and cross-repository targets; depend requires a synced declaration', async () => {
+  const { git, claim, start, verdict, answer } = await startDependencyCheck();
+  const active = await start();
+  for (const id of ['B-169', 'B-999', 'elsewhere:B-167', 'B-166']) {
+    expect(await verdict(active.claim_id, id)).toMatchObject({ status: 409, json: { rule_code: 'output-invalid' } });
+  }
+  expect(await rows('SELECT decision_id FROM ticket_decisions WHERE ticket_id = ?', 'docs:B-166')).toEqual([]);
+  expect(await verdict(active.claim_id)).toMatchObject({ status: 200 });
+  await expect(answer(1, 'depend')).rejects.toThrow('land and sync the dependency');
+  expect(await git.add('B-166', { depends_on: ['B-167'], depends_at: [{ ticket: 'B-167', done: true }] }).post()).toMatchObject({ status: 200 });
+  expect(await answer(1, 'depend')).toEqual({ ok: true });
+  expect((await claim()).status).not.toBe(200);
 });
 
 it('validates the standard graphs and rejects a fact or reconcile as start or next', () => {
