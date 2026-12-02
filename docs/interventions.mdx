@@ -2709,3 +2709,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** the retry's merge leg ran beside B-454's merge leg on vltava2's 4 CPUs and ended released:cannot-finish:spec at reviewed ("npm run test outlived the gate's bound of 1800 s … the tests never ran")
 - **Resolution:** reported by the vltava2 session; retried again with the owner key, and a sync dispatched. vltava2 claims nothing until it restarts at --concurrency 1, so bering or vltava2 at 1 takes it
 - **Autonomous handling:** none
+
+## 2026-12-02 14:38 — B-454's merge timed out on vltava2, the drain's last leg
+
+- **Host:** vltava2
+- **Tickets:** B-454 (#557)
+- **Why it was needed:** released:cannot-finish:spec at adjudicated: "npm run test outlived the gate's bound of 1800 s … the tests never ran", the fourth such timeout on vltava2 today (two legs on 4 CPUs until the drain)
+- **Resolution:** reported by the vltava2 session; retried with the owner key and a sync dispatched. vltava2 then exited to restart at --concurrency 1
+- **Autonomous handling:** none
