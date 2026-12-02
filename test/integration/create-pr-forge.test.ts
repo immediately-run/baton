@@ -130,8 +130,9 @@ async function setup(forgeAtHome = false) {
   if (forgeAtHome) {
     const ssh = join(dir, 'fixture-ssh');
     writeFileSync(ssh, `#!/bin/sh\nexec git-upload-pack '${remote}'\n`, { mode: 0o755 });
-    gitText(mirror, 'config', 'core.sshCommand', ssh);
-    gitText(mirror, 'config', 'ssh.variant', 'simple');
+    // Keep the forge URL for sync's identity check without inheriting the gate's SSH transport.
+    vi.stubEnv('GIT_SSH_COMMAND', `"${ssh}"`);
+    vi.stubEnv('GIT_SSH_VARIANT', 'simple');
     gitText(mirror, 'remote', 'set-url', 'origin', `ssh://git@github.com/${CODE_REPO}`);
   }
   forge = await createPrForge(head, () => time);
