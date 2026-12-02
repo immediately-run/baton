@@ -93,7 +93,7 @@ describe('S-BTN-189 the ticket commands', () => {
     // The check passes on the repository as init left it, and on this repository's own tickets.
     expect(repo.tickets('check', '--repo', repo.dir).status).toBe(0);
     // An edited copy is one finding, exit 1.
-    writeFileSync(page, want.replace('dibber claim <id>', 'claim by hand'));
+    writeFileSync(page, `${want}\nAn edit to the generated guide.\n`);
     const edited = repo.tickets('check', '--repo', repo.dir);
     expect(edited.status).toBe(1);
     expect(edited.stdout).toContain('tickets/HOW-TICKETS-WORK.md: differs from the "How tickets work" page this release generates');
