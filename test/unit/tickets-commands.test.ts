@@ -158,7 +158,7 @@ describe('the retired verbs (B-326, S-BTN-189)', () => {
     expect(f.head().sha).toBe(before);
     expect(fmOf(f, 'tickets/B-1.mdx').status).toBe('available');
     // A verb the CLI never had names the supported commands.
-    expect(run(f.dir, 'grab', 'B-1').err).toBe('baton: grab: baton tickets next|check|order|filing-order (baton tickets --help)\n');
+    expect(run(f.dir, 'grab', 'B-1').err).toBe('baton: grab: baton tickets next|status|check|order|filing-order (baton tickets --help)\n');
     expect(run(f.dir, '--help').out).toContain('baton tickets check <id> --claimable');
   }, 30_000);
 });
@@ -318,7 +318,7 @@ describe('baton tickets: the settings and the page (B-112)', () => {
     expect(page).toContain('- `OP` —');
     expect(page).toContain('**Waits on:**');
     expect(page).toContain('Choose or create the');
-    expect(page).toContain('dibber claim <id>');
+    expect(page).toContain('baton run --home .');
     expect(page).toContain('baton tickets check <id> --claimable');
     expect(page).not.toMatch(/baton tickets (new|claim|set|done)/);
   }, 60_000);
@@ -384,9 +384,12 @@ describe('baton repo init writes .dibber/config.json: Baton is Dibber\'s coordin
     expect(config(dir)).toEqual({
       store: 'roadmap',
       prefix: 'FLDH',
-      coordinator: { next: ['npx', '--yes', `@immediately-run/baton@${version}`, 'tickets', 'next', 'ticket-<prefix>', '--coordinator'] },
+      coordinator: {
+        next: ['npx', '--yes', `@immediately-run/baton@${version}`, 'tickets', 'next', 'ticket-<prefix>', '--coordinator'],
+        status: ['npx', '--yes', `@immediately-run/baton@${version}`, 'tickets', 'status', '<ids>', '--coordinator'],
+      },
     });
-    expect(said).toContain('baton: .dibber/config.json — written: Dibber writes the ticket files, Baton gives their numbers (coordinator)');
+    expect(said).toContain('baton: .dibber/config.json — written: Dibber writes the ticket files; Baton supplies numbers and state (coordinator)');
     // A second init changes nothing and says nothing of it.
     const again: string[] = [];
     await initMain(['--course', 'create-pr'], { root: dir, log: (l) => again.push(l) });
@@ -401,7 +404,7 @@ describe('baton repo init writes .dibber/config.json: Baton is Dibber\'s coordin
     const said: string[] = [];
     await initMain(['--course', 'create-pr'], { root: dir, log: (l) => said.push(l) });
     expect(config(dir)).toMatchObject({ store: 'tickets', ids: 'numeric', mine: true, prefix: 'FLDH', coordinator: { next: expect.arrayContaining(['ticket-<prefix>', '--coordinator']) } });
-    expect(said).toContain('baton: .dibber/config.json — added prefix, coordinator: Dibber writes the ticket files, Baton gives their numbers (coordinator)');
+    expect(said).toContain('baton: .dibber/config.json — added prefix, coordinator: Dibber writes the ticket files; Baton supplies numbers and state (coordinator)');
     expect(said).toContain('baton: .dibber/config.json kept — its store is "tickets", .baton/baton.json says "roadmap"');
     // A coordinator of the repository's own is kept as written.
     writeFileSync(join(dir, '.dibber', 'config.json'), JSON.stringify({ store: 'roadmap', prefix: 'FLDH', coordinator: { next: ['node', 'cli/baton.mjs', 'tickets', 'next', 'ticket-<prefix>', '--coordinator'] } }));
@@ -417,7 +420,7 @@ describe('baton repo init writes .dibber/config.json: Baton is Dibber\'s coordin
 describe('the dibber a leg runs: pinned, never a command a ticket names (B-326)', () => {
   it('the setting pins a release version; the host\'s BATON_DIBBER wins; anything else is refused', async () => {
     const { DIBBER_VERSION, dibberVersion, dibberWords } = await import('../../src/defaults/dibber');
-    expect(DIBBER_VERSION).toBe('0.4.0');
+    expect(DIBBER_VERSION).toBe('0.5.0');
     expect(dibberWords({}, {})).toEqual(['npx', '--yes', '@immediately-run/dibber@0.5.0']);
     expect(dibberWords({ dibber: '0.5.1-rc.0' }, {})).toEqual(['npx', '--yes', '@immediately-run/dibber@0.5.1-rc.0']);
     expect(dibberWords({ dibber: '0.4.0' }, { BATON_DIBBER: "node '/opt/dibber/bin/dibber.mjs'" })).toEqual(['node', '/opt/dibber/bin/dibber.mjs']);

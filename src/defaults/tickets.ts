@@ -598,7 +598,7 @@ export async function ticketsMain(argv: string[], io: TicketsIo = {}): Promise<n
     if (!coordinator || !ids.length) throw new Error('baton tickets status <ids…> --coordinator [-i KEY] [--url URL]');
     const target = batonTarget(resolve(at.root ?? process.env.BATON_HOME ?? process.cwd()), at);
     if (!target.keyFile || !target.repository) throw new Error('ticket status needs a Baton repository and a key (-i KEY or BATON_KEY_FILE)');
-    log(JSON.stringify(await readTicketStatuses({ ...target, keyFile: target.keyFile, repository: target.repository, fetchImpl: at.fetchImpl })));
+    log(JSON.stringify(await readTicketStatuses({ ...target, keyFile: target.keyFile, repository: target.repository, fetchImpl: at.fetchImpl }, ids)));
     return 0;
   }
   // B-176 (R-BTN-199): the sequence numbers, for a PR author, an agent and Dibber's coordinator.

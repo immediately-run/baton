@@ -191,7 +191,7 @@ describe('S-BTN-43 a repository with no course code', () => {
 
   it('round-trips Dibber orders through both readers and reports missing orders with the repository reader', async () => {
     await init(repo.dir, '--own');
-    repo.write('tickets/first.md', '---\nid: T-1\norder: 0.00000001\n---\n');
+    repo.write('tickets/first.md', '---\nid: T-1\ntitle: First\nstatus: orchestrator\norder: 0.00000001\n---\n');
     repo.write('tickets/third.md', '---\nid: T-3\norder: 3\n---\n');
     const cli = join(process.cwd(), 'cli', 'baton.mjs');
     const inherited = execFileSync(process.execPath, [cli, 'tickets', 'filing-order', 'T-1'], { cwd: repo.dir, encoding: 'utf8' }).trim();
@@ -483,11 +483,11 @@ describe('S-BTN-43 the sync refuses, posting nothing', () => {
     repo.write('tickets/fourth.md', '---\nid: T-4\ntitle: Fourth\n---\n');
     repo.commit();
     await repo.sync();
-    expect(await posted()).toEqual({ n: 4 });
+    expect(await posted()).toEqual({ n: 5 });
     execFileSync('git', ['-C', repo.dir, 'checkout', '-q', '--detach', older], { stdio: 'ignore' });
     await repo.sync();
-    // The older reading (no T-4) was not posted: the head and its four tickets stand.
-    expect(await posted()).toEqual({ n: 4 });
+    // The older reading (no T-4) was not posted: the head and its five tickets stand.
+    expect(await posted()).toEqual({ n: 5 });
   }, 60_000);
 });
 
