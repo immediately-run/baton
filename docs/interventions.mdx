@@ -2661,3 +2661,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** the last sync was at 10:56. Five tickets waited for one, and bering's fourth slot was idle. #576 would have brought one, but its test failed on the supervisor's records-helper mistake
 - **Resolution:** the owner asked; gh workflow run baton-sync.yml --ref main (run 46875848908, success). After it, B-449, B-456 and B-442 are ready, and B-454 and B-438 are adjudicated with merge next. B-460 and B-461 are held non-retryable:blocked at reviewed: their merge legs reserved the .baton PRs #569 and #571 for a human
 - **Autonomous handling:** baton-sync.yml has workflow_dispatch and a 15-minute schedule, yet only one scheduled run fired today (01:11). A supervisor could dispatch it after a drain or a claim end, if the owner allows that as standing practice
+
+## 2026-12-02 12:56 — vltava2's runner started
+
+- **Host:** vltava2
+- **Tickets:** B-120 (first claim), B-313 (stale claim 558 ended)
+- **Why it was needed:** the owner's second runner, after the acceptance check passed through the gateway (executor-sandbox.mjs, 29 lines) and the grant was issued (create-pr,llm-call, --max-claims 2)
+- **Resolution:** 12:55 CET on the owner's word: session run-20261202-115524-r1, tmux session runner, CLI 8cfa45d9, executor 141b907 (3f94da87…), gateway gpt-6.2-sol, --concurrency 2, no leg pages. At start it ended stale claim 558 on B-313, left by vltava2's old session run-df520845 (lease lost): the server refused its end (the runner had been reaped) and the claim file was released. It claimed B-120 at filed for implement. key:zai is not declared: the zai key expired on 2026-12-02, and no course requires it
+- **Autonomous handling:** none: a start the owner asked for
