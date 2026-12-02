@@ -2565,3 +2565,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** the owner merged #565 (B-463) at 09:10; B-461's merge leg then refused ('the default branch moved while testing') and Baton held it. #571 and #569 both conflicted with main in the generated bundles, #571 also in src/defaults/stub-runtime.ts (B-463's conflict-resolution route against B-461's async prepareFix).
 - **Resolution:** Merged main into each: stub-runtime keeps B-463's route around B-461's awaited prepareFix(…, ctx.signal); bundles rebuilt from source and Baton's create-pr legs copied from the standard ones. repo init --check, typecheck pass on both; #571: 7 test files (318 tests) of both tickets pass; #569: 3 files (257 tests) and the spec, wiki and ticket checks pass. Pushed #571 0a448962 and #569 a1119af8, each while its ticket was held and unclaimed. Both are retried after a sync, to be gated and reviewed again.
 - **Autonomous handling:** a merge leg that finds main moved retests instead of holding (B-463's route covers conflicts at reviewed).
+
+## 2026-12-02 09:38 — B-463 closed by PR
+
+- **Host:** bering
+- **Tickets:** B-463
+- **Why it was needed:** the owner merged #565 by hand at 09:10, so no merge leg closed the ticket or archived round 4.
+- **Resolution:** Opened https://github.com/immediately-run/baton/pull/575. Merge when green.
+- **Autonomous handling:** none: follows a hand merge.
