@@ -2765,3 +2765,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** the owner agreed to keep vltava2 stopped until B-464 (host test-gate bound) lands, and asked to expedite B-464
 - **Resolution:** #581 set B-464 to order 1 and B-465 to order 2; its test passed on the merge with 6e91b902 (current main) and guard.sh read no merge leg; merged with --match-head-commit and a sync dispatched. The owner questioned B-465's design (an agent re-judging what Baton's code already decided); a rewrite was proposed to them
 - **Autonomous handling:** none
+
+## 2026-12-02 16:25 — B-120's implement lost its work a second time
+
+- **Host:** bering
+- **Tickets:** B-120
+- **Why it was needed:** its implement leg on bering (after the retry from vltava2) committed the work locally (3fbda983; 147 focused tests, typecheck, lint and spec checks pass) but did not push: its full npm test run timed out, and it found 14 failures in test/unit/blocks.test.ts against none on main. It ended contract-output (no PR), and the sandbox and the commit went with it, as on vltava2
+- **Resolution:** not retried: a retry starts the large change from nothing and may end the same way. Put to the owner: B-120 is rank 78; split it further, or let implement push a draft PR when its own gate fails
+- **Autonomous handling:** the implement leg could push its commit to the ticket branch and open a draft PR naming the failing tests, so a failed gate keeps the work for fix
