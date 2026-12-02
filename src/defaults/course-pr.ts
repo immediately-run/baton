@@ -949,9 +949,10 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
     // budget with no marker any PR reads (round 1, finding 2).
     const isHome = (f: PrFact) => f.repository == null || ctx.repository == null || sameRepo(f.repository, ctx.repository);
     const home = open.filter(isHome);
-    const conflicts = new Set(home.flatMap((f) => counted.get(f)!.filter((m) => m.leg === 'merge').map((m) => m.sha)));
-    const pendingConflictReview = record.find((r) => r.ticket === t.id
-      && (reviews.legs.has(r.evidence) || conflicts.has(r.evidence)))?.leg === 'merge';
+    const conflicts = new Set(home.flatMap((f) => counted.get(f)!.filter((m) => m.mergeConflict).map((m) => m.sha)));
+    const lastReviewOrConflict = record.find((r) => r.ticket === t.id
+      && (reviews.legs.has(r.evidence) || conflicts.has(r.evidence)));
+    const pendingConflictReview = lastReviewOrConflict != null && conflicts.has(lastReviewOrConflict.evidence);
     const unreachable = home.length <= 1 ? [] : open.map((f) => `${f.repository ?? ctx.repository ?? 'the home repository'}#${f.number}`);
     // B-255: a PR outside the home — a `repos:` repository's, B-182's plain-git home whose every
     // PR is on a code repository — is gated by its own CI, the forge's checks on its head, never

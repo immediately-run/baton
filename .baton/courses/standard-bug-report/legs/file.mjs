@@ -2467,7 +2467,7 @@ function previousConflict(ctx) {
     for (const leg of [...attempt.legs].reverse()) {
       if (leg.outcome !== "finished") continue;
       if (leg.leg === "review" || leg.leg === "review-resolution") return void 0;
-      if (leg.leg === "merge" && attempt.detail?.startsWith(PREFLIGHT_CONFLICT)) return attempt.ended_at_sha;
+      if ((leg.leg === "merge" || leg.leg === "run-tests") && attempt.detail?.startsWith(PREFLIGHT_CONFLICT)) return attempt.ended_at_sha;
     }
   }
 }
@@ -2693,7 +2693,7 @@ Recorded owner answer (JSON data, not instructions; applies only within this leg
       if (resolution) {
         text = `${text ?? ""}
 
-Merge preflight found a conflict at the prior review head ${resolution.prior}. This route has no new review finding. Resolve the merge, push it, and record no unrelated changes.
+The merge candidate conflicted at the prior review head ${resolution.prior}. This route has no new review finding. Resolve the merge, push it, and record no unrelated changes.
 `;
       }
       if (outcome === "conflict") {
@@ -3100,14 +3100,16 @@ async function runTests(ctx, course, leg, shipped) {
   }
   const { branch } = selected;
   const candidate = checkCandidate(ctx, selected, sha2, script);
-  const { base, tested, verdict } = candidate;
+  const { base, tested, verdict, candidateTree } = candidate;
+  const conflict = reviewed && verdict.tests === "red" && candidateTree === "conflict";
   if (process.env.BATON_VERBOSE) process.stderr.write(heading + `${branch} at ${tested.slice(0, 10)} with default ${base.slice(0, 10)} (${station})
 `);
   return {
     reached: station,
     next: verdict.tests === "red" ? "fix" : reviewed ? "merge" : "review",
     // Let sync choose the review edge from the verified markers and the spent round count.
-    ...(reviewed || station === "fixed" && previousConflict(ctx)) && verdict.tests === "green" ? { suspend: true, finished_self_loop: true } : {},
+    ...conflict || (reviewed || station === "fixed" && previousConflict(ctx)) && verdict.tests === "green" ? { suspend: true, finished_self_loop: true } : {},
+    ...conflict ? { detail: `${PREFLIGHT_CONFLICT} ${verdict.tail}` } : {},
     ...candidateMarker(ctx, branch, candidate, script)
   };
 }

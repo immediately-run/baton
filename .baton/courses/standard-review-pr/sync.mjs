@@ -49,11 +49,16 @@ function verifiedMarkers(commits, ticket, record) {
     const m = markerOf(commit);
     const r = m && ok.get(`${m.claim}\0${m.sha}`);
     if (!m || !r) return [];
+    const mergeConflict = (r.reached === "reviewed" || r.reached === "adjudicated") && m.tests === "red" && trailersOf(commit.message)["Baton-Tested-Tree"] === "conflict";
     if (r.leg === "merge") {
-      if (m.tests !== "red" || trailersOf(commit.message)["Baton-Tested-Tree"] !== "conflict" || r.reached !== "reviewed" && r.reached !== "adjudicated") return [];
-      return [{ ...m, at: r.finished_at ?? m.at, reached: r.reached, leg: "merge" }];
+      if (!mergeConflict) return [];
+      return [{ ...m, at: r.finished_at ?? m.at, reached: r.reached, leg: "merge", mergeConflict: true }];
     }
-    return [{ ...m, ...r.reached ? { reached: r.reached } : {} }];
+    return [{
+      ...m,
+      ...r.reached ? { reached: r.reached } : {},
+      ...mergeConflict ? { at: r.finished_at ?? m.at, mergeConflict: true } : {}
+    }];
   });
 }
 function gateOfBranch(commits, counted, base, preparations = unchangedPreparations(commits, counted), usable = () => true) {
@@ -745,8 +750,9 @@ function stationsPr(ctx) {
     const open = mine.filter((f) => f.state === "open");
     const isHome = (f) => f.repository == null || ctx.repository == null || sameRepo(f.repository, ctx.repository);
     const home = open.filter(isHome);
-    const conflicts = new Set(home.flatMap((f) => counted.get(f).filter((m) => m.leg === "merge").map((m) => m.sha)));
-    const pendingConflictReview = record.find((r) => r.ticket === t.id && (reviews.legs.has(r.evidence) || conflicts.has(r.evidence)))?.leg === "merge";
+    const conflicts = new Set(home.flatMap((f) => counted.get(f).filter((m) => m.mergeConflict).map((m) => m.sha)));
+    const lastReviewOrConflict = record.find((r) => r.ticket === t.id && (reviews.legs.has(r.evidence) || conflicts.has(r.evidence)));
+    const pendingConflictReview = lastReviewOrConflict != null && conflicts.has(lastReviewOrConflict.evidence);
     const unreachable = home.length <= 1 ? [] : open.map((f) => `${f.repository ?? ctx.repository ?? "the home repository"}#${f.number}`);
     const homeGate = home.length === 0 ? "green" : home[0].commits ? gateOfBranch(
       home[0].commits,

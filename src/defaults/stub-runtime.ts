@@ -79,7 +79,7 @@ function previousConflict(ctx: LegCtx): string | undefined {
     for (const leg of [...attempt.legs].reverse()) {
       if (leg.outcome !== 'finished') continue;
       if (leg.leg === 'review' || leg.leg === 'review-resolution') return undefined;
-      if (leg.leg === 'merge' && attempt.detail?.startsWith(PREFLIGHT_CONFLICT)) return attempt.ended_at_sha;
+      if ((leg.leg === 'merge' || leg.leg === 'run-tests') && attempt.detail?.startsWith(PREFLIGHT_CONFLICT)) return attempt.ended_at_sha;
     }
   }
 }
@@ -345,7 +345,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       const resolution = conflict?.['Baton-Tested-Tree'] === 'conflict' && marker && prior && conflictBase
         && /^[0-9a-f]{40}$/.test(prior) && /^[0-9a-f]{40}$/.test(conflictBase) ? { marker, prior, base: conflictBase } : undefined;
       if (resolution) {
-        text = `${text ?? ''}\n\nMerge preflight found a conflict at the prior review head ${resolution.prior}. This route has no new review finding. Resolve the merge, push it, and record no unrelated changes.\n`;
+        text = `${text ?? ''}\n\nThe merge candidate conflicted at the prior review head ${resolution.prior}. This route has no new review finding. Resolve the merge, push it, and record no unrelated changes.\n`;
       }
       if (outcome === 'conflict') {
         text = `${text ?? ''}\n\nThe stub left an in-progress merge on ${branch}: resolve its conflicts first, regenerate lockfiles and generated files with the repository's own tooling, then commit and push the merge. Never rebase.\n`;
@@ -767,11 +767,14 @@ async function runTests(ctx: LegCtx, course: string, leg: string, shipped: StubC
   }
   const { branch } = selected;
   const candidate = checkCandidate(ctx, selected, sha, script);
-  const { base, tested, verdict } = candidate;
+  const { base, tested, verdict, candidateTree } = candidate;
+  const conflict = reviewed && verdict.tests === 'red' && candidateTree === 'conflict';
   if (process.env.BATON_VERBOSE) process.stderr.write(heading + `${branch} at ${tested.slice(0, 10)} with default ${base.slice(0, 10)} (${station})\n`);
   return { reached: station, next: verdict.tests === 'red' ? 'fix' : reviewed ? 'merge' : 'review',
     // Let sync choose the review edge from the verified markers and the spent round count.
-    ...((reviewed || (station === 'fixed' && previousConflict(ctx))) && verdict.tests === 'green' ? { suspend: true, finished_self_loop: true } : {}),
+    ...(conflict || ((reviewed || (station === 'fixed' && previousConflict(ctx))) && verdict.tests === 'green')
+      ? { suspend: true, finished_self_loop: true } : {}),
+    ...(conflict ? { detail: `${PREFLIGHT_CONFLICT} ${verdict.tail}` } : {}),
     ...candidateMarker(ctx, branch, candidate, script) };
 }
 

@@ -44,6 +44,8 @@ export interface GateMarker {
   claim: string;
   /** A merge preflight can record a conflict, never a green test. */
   leg?: 'merge';
+  /** A verified conflict on the path from approval or adjudication to merge. */
+  mergeConflict?: true;
 }
 
 /** A commit message's trailer block, as `git interpret-trailers --parse` reads it: the last
@@ -109,12 +111,14 @@ export function verifiedMarkers(commits: BranchCommit[], ticket: string, record:
     const m = markerOf(commit);
     const r = m && ok.get(`${m.claim}\u0000${m.sha}`);
     if (!m || !r) return [];
+    const mergeConflict = (r.reached === 'reviewed' || r.reached === 'adjudicated') && m.tests === 'red'
+      && trailersOf(commit.message)['Baton-Tested-Tree'] === 'conflict';
     if (r.leg === 'merge') {
-      if (m.tests !== 'red' || trailersOf(commit.message)['Baton-Tested-Tree'] !== 'conflict'
-        || (r.reached !== 'reviewed' && r.reached !== 'adjudicated')) return [];
-      return [{ ...m, at: r.finished_at ?? m.at, reached: r.reached, leg: 'merge' as const }];
+      if (!mergeConflict) return [];
+      return [{ ...m, at: r.finished_at ?? m.at, reached: r.reached, leg: 'merge' as const, mergeConflict: true }];
     }
-    return [{ ...m, ...(r.reached ? { reached: r.reached } : {}) }];
+    return [{ ...m, ...(r.reached ? { reached: r.reached } : {}),
+      ...(mergeConflict ? { at: r.finished_at ?? m.at, mergeConflict: true as const } : {}) }];
   });
 }
 

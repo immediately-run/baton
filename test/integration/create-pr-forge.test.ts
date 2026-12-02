@@ -481,7 +481,11 @@ describe('merge preflight against a fake home forge', () => {
     expect(gitText(remote, 'rev-parse', branch)).toBe(approved);
   });
 
-  it.each(['approve', 'changes'] as const)('S-BTN-12: reviews a merge resolution after the last ordinary round (%s)', async (verdict) => {
+  it.each([
+    ['merge', 'approve'],
+    ['merge', 'changes'],
+    ['run-tests', 'approve'],
+  ] as const)('S-BTN-12: reviews a last-round conflict found by %s (%s)', async (conflictLeg, verdict) => {
     await sync();
     expect(await station()).toEqual({ station: 'pr-open', next_leg: 'run-tests' });
     await testHead();
@@ -500,10 +504,15 @@ describe('merge preflight against a fake home forge', () => {
     expect(await station()).toEqual({ station: 'reviewed', next_leg: 'merge' });
     const original = forge!.pr.head.sha;
     const base = pushFiles('main', { 'change.txt': 'Conflicting change on main\n' });
+    if (conflictLeg === 'run-tests') {
+      await sync();
+      expect(await station()).toEqual({ station: 'reviewed', next_leg: 'run-tests' });
+    }
     vi.stubEnv('GIT_COMMITTER_DATE', new Date(time).toISOString());
-    const merge = await run('merge');
-    expect(merge.outcome, merge.log.join('\n')).toMatchObject({ end_reason: 'suspended:reviewed' });
+    const conflict = await run(conflictLeg);
+    expect(conflict.outcome, conflict.log.join('\n')).toMatchObject({ end_reason: 'suspended:reviewed' });
     const marker = gitText(remote, 'rev-parse', branch);
+    expect(await end()).toMatchObject({ ended_at_sha: marker, end_detail: expect.stringContaining('conflicts with the default branch') });
     readPrHead();
     await confirmEvidence(marker);
     expect(await station()).toEqual({ station: 'reviewed', next_leg: 'fix' });
