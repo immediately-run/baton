@@ -1,0 +1,15 @@
+---
+title: B-318 review round 2
+description: Final approval of the sync alarm backstop, and the one cross-reference it left.
+---
+
+**Reviewed head:** `06932fa9afa97e4625e2951f293858725638edd6`.
+**Verdict:** approved in [forge review](https://github.com/immediately-run/baton/pull/555#pullrequestreview-6141749981), with a [Baton approval marker](https://github.com/immediately-run/baton/pull/555#issuecomment-7328622309).
+
+- The [round-one](B-318-round-1.mdx) blockers and the startup should-fix are closed: an answered trailing hint keeps an
+  unenrolled repository's stamp and the enrolled clock; migration 0166 takes the later result as a conservative bound;
+  startup arms an overdue deadline at once.
+- [Should-fix, not blocking](https://github.com/immediately-run/baton/pull/555#discussion_r4762243616): S-BTN-167 still
+  called the backstop R-BTN-73's, which now only points to R-BTN-94. Fixed when the ticket was closed: the scenario
+  cites R-BTN-94's backstop.
+- The forge `test` check passed on this head; #555 merged as `d31ad998`.
