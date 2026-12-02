@@ -866,3 +866,12 @@ that wrapper. Reported by the vltava2 session; fixed in fieldhouse#88 (the check
 
 **A check that follows a crashed setup reports every later item as failed: read its first failure, not the count.**
 What changed: fieldhouse#88. *Status: still true.*
+
+## 2026-12-02 — the sync workflow can be run by hand
+
+Evidence: the handover said syncs come only from pushes to `main`. But `baton-sync.yml` has `workflow_dispatch` and a
+`*/15` schedule; only one scheduled run fired all day (01:11). At 12:54 the owner asked for a sync, and
+`gh workflow run baton-sync.yml --ref main` ran one in about two minutes. That freed five tickets that had waited since 11:31.
+
+**When tickets wait for a sync, a dispatched run gives one at once; don't wait for a merge to `main`.** What changed:
+dispatched at the owner's word; whether it becomes standing practice is the owner's call. *Status: still true.*
