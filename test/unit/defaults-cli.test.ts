@@ -144,8 +144,8 @@ it('S-BTN-232: an owner returns a delivery, then confirms the next one; the runn
     const archive = g('ls-remote', 'origin', 'refs/heads/main').split(/\s/)[0];
     expect(g('rev-parse', `${archive}^`)).toBe(second);
     expect(g('show', '-s', '--format=%B', archive)).toBe(`tickets: B-1 done (archived)\n\nDelivered by: ${second}`);
-    // Dibber wrote the status; git moved the file, its content otherwise as filed.
-    expect(g('show', `${archive}:tickets/archive/nested/B-1.md`)).toBe('---\nid: B-1\ntitle: Delivery\nstatus: done\n---\nSee [work](../../evidence.txt).');
+    // Dibber wrote the status; the archive commit preserves the link to the delivery.
+    expect(g('show', `${archive}:tickets/archive/nested/B-1.md`)).toBe('---\nid: B-1\ntitle: Delivery\nstatus: done\n---\nSee [work](../../../evidence.txt).');
     expect(readFileSync(join(dir, 'dibber.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as string[]).map((a) => a.slice(0, 2))).toEqual([['done', 'B-1']]);
     const [claim] = await rows<{ id: number; ended_at_sha: string; confirmed_at: number | null }>(
       `SELECT id, ended_at_sha, confirmed_at FROM claims WHERE ticket_id = ? AND end_reason = 'done'`, 'docs:B-1');
@@ -967,6 +967,26 @@ describe('baton repo init, through the built CLI', () => {
     }
   }, 60_000);
 
+  it('checks the archive bundle in a gate worktree with linked dependencies (S-BTN-105, S-BTN-232)', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-linked-stubs-'));
+    const tree = join(dir, 'tree');
+    try {
+      execFileSync('git', ['-C', ROOT, 'worktree', 'add', '-q', '--detach', tree, 'HEAD']);
+      try {
+        symlinkSync(join(ROOT, 'node_modules'), join(tree, 'node_modules'), 'dir');
+        const out = execFileSync(process.execPath, [join(tree, 'cli', 'baton.mjs'), 'repo', 'init', '--check', '--course', 'create-pr'], {
+          cwd: tree, encoding: 'utf8', env: { ...process.env, BATON_HOME: tree },
+        });
+        expect(out).toContain("1 standard course source tree matches this checkout's build");
+      } finally {
+        rmSync(join(tree, 'node_modules'), { force: true });
+        execFileSync('git', ['-C', ROOT, 'worktree', 'remove', tree]);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
+
   it('asks for the pinned CLI instead of claiming drift against a different commit (S-BTN-105)', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'baton-check-pin-'));
     try {
@@ -1379,9 +1399,18 @@ exit 0
       writeFileSync(join(checkout, '.baton/baton.json'), JSON.stringify({ items: 'tickets', ticket_prefix: 'B' }));
       const first = commitAll(checkout);
       mkdirSync(join(checkout, 'tickets/nested'), { recursive: true });
-      const path = 'tickets/nested/B-1.md';
-      const archived = 'tickets/archive/nested/B-1.md';
-      writeFileSync(join(checkout, path), '---\nid: B-1\ntitle: Delivery\nstatus: available\n---\nSee [work](../../evidence.txt).\n');
+      const path = 'tickets/nested/B-1.mdx';
+      const archived = 'tickets/archive/nested/B-1.mdx';
+      mkdirSync(join(checkout, 'spec'));
+      writeFileSync(join(checkout, 'spec/evidence.md'), '# Work\n');
+      const untouched = '[section](#delivery) [external](https://example.test/) `[code](./B-2.mdx)`\n\n```md\n[fenced](./B-2.mdx)\n```\n';
+      const ticket = '---\nid: B-1\ntitle: Delivery\nstatus: available\n---\n';
+      const links = '[work](../../spec/evidence.md#work "Proof") [sibling](./B-2.mdx) [old directory](./)';
+      const anchors = `<a title="Proof" href = '../../spec/evidence.md?view=full#work'>Work</a>\n\nInline <a href="./B-2.mdx ">sibling</a> and <a href={destination}>dynamic</a>.`;
+      writeFileSync(join(checkout, path), `${ticket}${links}\n\n${anchors}\n\n${untouched}`);
+      const sibling = 'tickets/nested/B-2.mdx';
+      const siblingHeader = '---\nid: B-2\ntitle: Sibling\nstatus: available\n---\n';
+      writeFileSync(join(checkout, sibling), `${siblingHeader}[delivery][d] [[other|./B-1.mdx#delivery]]\n\n<a href=" ./B-1.mdx#delivery ">Delivery</a>\n\n[d]: ./B-1.mdx#delivery\n`);
       const second = commitAll(checkout);
       const commits = [first, second];
       for (let i = 2; legacy && i < 16; i++) {
@@ -1425,6 +1454,57 @@ exit 0
         expect(g('ls-remote', 'origin', 'refs/heads/main')).toContain(duplicate);
         g('revert', '--no-edit', duplicate);
         g('push', '-q', 'origin', 'HEAD:refs/heads/main');
+        // The parsed link resolves, but its source spelling cannot be located exactly.
+        for (const link of ['[delivery](./B&#45;1.mdx)', '<a href=" ./B&#45;1.mdx ">Delivery</a>']) {
+          writeFileSync(join(checkout, sibling), `${siblingHeader}${link}\n`);
+          const ambiguous = commitAll(checkout);
+          g('push', '-q', 'origin', 'HEAD:refs/heads/main');
+          await expect(Promise.resolve().then(() => stub.close(ctx, result))).rejects.toMatchObject({
+            type: 'error.spec', message: expect.stringContaining('destination spelling cannot be located exactly'),
+          });
+          expect(g('ls-remote', 'origin', 'refs/heads/main')).toContain(ambiguous);
+          g('revert', '--no-edit', ambiguous);
+        }
+        symlinkSync('spec', join(checkout, 'alias'));
+        writeFileSync(join(checkout, path), `${ticket}[work](../../alias/../spec/evidence.md)\n`);
+        const unsafe = commitAll(checkout);
+        g('push', '-q', 'origin', 'HEAD:refs/heads/main');
+        await expect(Promise.resolve().then(() => stub.close(ctx, result))).rejects.toThrow('target traverses a symlink');
+        expect(g('ls-remote', 'origin', 'refs/heads/main')).toContain(unsafe);
+        g('revert', '--no-edit', unsafe);
+        g('push', '-q', 'origin', 'HEAD:refs/heads/main');
+
+        // Simulate a target disappearing between the pre-move check and the push.
+        const removeTarget = join(dir, 'dibber-remove-target.mjs');
+        writeFileSync(removeTarget, `import { execFileSync } from 'node:child_process';
+import { unlinkSync } from 'node:fs';
+execFileSync(process.execPath, [${JSON.stringify(DIBBER_STAND_IN)}, ...process.argv.slice(2)], {
+  env: { ...process.env, DIBBER_LOG: '' }, stdio: 'inherit',
+});
+unlinkSync('spec/evidence.md');
+`);
+        const before = g('rev-parse', 'HEAD');
+        try {
+          process.env.BATON_DIBBER = `node ${JSON.stringify(removeTarget)}`;
+          await expect(Promise.resolve().then(() => stub.close(ctx, result))).rejects.toMatchObject({
+            type: 'error.spec', message: expect.stringContaining('previous target will not exist after the move'),
+          });
+          expect(g('ls-remote', 'origin', 'refs/heads/main')).toContain(before);
+          expect(readFileSync(join(checkout, 'spec/evidence.md'), 'utf8')).toBe('# Work\n');
+        } finally {
+          process.env.BATON_DIBBER = `node ${JSON.stringify(DIBBER_STAND_IN)}`;
+        }
+
+        // The last file moves out, leaving an empty worktree directory that Git won't commit.
+        g('rm', sibling);
+        const lastFile = commitAll(checkout);
+        g('push', '-q', 'origin', 'HEAD:refs/heads/main');
+        await expect(Promise.resolve().then(() => stub.close(ctx, result))).rejects.toMatchObject({
+          type: 'error.spec', message: expect.stringContaining('cannot rewrite archive link ./: previous target will not exist in the archive commit'),
+        });
+        expect(g('ls-remote', 'origin', 'refs/heads/main')).toBe(`${lastFile}\trefs/heads/main`);
+        g('revert', '--no-edit', lastFile);
+        g('push', '-q', 'origin', 'HEAD:refs/heads/main');
       }
       const beforeArchive = g('rev-parse', 'HEAD');
       const sha = await stub.close(ctx, result);
@@ -1432,9 +1512,11 @@ exit 0
       expect(g('rev-parse', `${sha}^`)).toBe(beforeArchive);
       const note = legacy ? '\n\nDelivery evidence incomplete: the legacy end record was truncated; unrecorded commits are not listed.' : '';
       expect(g('log', '-1', '--format=%B', sha)).toBe(`tickets: B-1 done (archived)\n\nDelivered by: ${commits.slice(0, 15).join(', ')}${note}`);
-      // Dibber wrote the status, in place; git moved the file. Nothing else of it changed.
-      expect(g('show', `${sha}:${archived}`)).toBe('---\nid: B-1\ntitle: Delivery\nstatus: done\n---\nSee [work](../../evidence.txt).');
-      expect(dibberCalls()).toEqual([['done', 'B-1']]);
+      expect(g('show', `${sha}:${archived}`)).toBe(`${ticket.replace('available', 'done')}[work](../../../spec/evidence.md#work "Proof") [sibling](../../nested/B-2.mdx) [old directory](../../nested/)\n\n<a title="Proof" href = '../../../spec/evidence.md?view=full#work'>Work</a>\n\nInline <a href="../../nested/B-2.mdx ">sibling</a> and <a href={destination}>dynamic</a>.\n\n${untouched.trimEnd()}`);
+      expect(g('show', `${sha}:${sibling}`)).toBe(`${siblingHeader}[delivery][d] [[other|../archive/nested/B-1.mdx#delivery]]\n\n<a href=" ../archive/nested/B-1.mdx#delivery ">Delivery</a>\n\n[d]: ../archive/nested/B-1.mdx#delivery`);
+      expect(g('show', `${sha}:spec/evidence.md`)).toBe('# Work');
+      const expectedCalls = Array.from({ length: legacy ? 1 : 2 }, () => ['done', 'B-1']);
+      expect(dibberCalls()).toEqual(expectedCalls);
       expect(g('--literal-pathspecs', 'ls-tree', sha, '--', path)).toBe('');
       expect(g('rev-parse', 'HEAD')).toBe(beforeArchive);
       g('switch', '--detach', sha);
@@ -1442,7 +1524,7 @@ exit 0
       commitAll(checkout);
       g('push', '-q', 'origin', 'HEAD:refs/heads/main');
       expect(await stub.close(ctx, result)).toBe(sha);
-      expect(dibberCalls()).toEqual([['done', 'B-1']]);
+      expect(dibberCalls()).toEqual(expectedCalls);
     } finally {
       for (const [k, v] of Object.entries(env)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
       rmSync(dir, { recursive: true, force: true });

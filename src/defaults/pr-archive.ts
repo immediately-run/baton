@@ -1,14 +1,14 @@
 // B-258 (S-BTN-232): the archive leg's close. The claim supplies the applied answer and prior
 // ends, not the ticket file. Ticket files are Dibber's to write (B-326): the close marks the
 // ticket done through the pinned `dibber` (the host's BATON_DIBBER, else the stub's pin) and then
-// `git mv`s the file into `<items>/archive/` — a move, not a write of its content — and commits
-// and pushes that itself. Dibber has no move verb (0.4.0: new, set, claim, done).
+// `git mv`s the file into `<items>/archive/`, repairs links (B-460), and commits and pushes
+// that itself. Dibber has no move verb (0.4.0: new, set, claim, done).
 import { execFileSync } from 'node:child_process';
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { dibberWords } from './dibber';
-import { gitText } from './git.mjs';
+import { git, gitText } from './git.mjs';
 import { LegError } from '../runner/legClient.mjs';
 import type { CloseCtx } from './pr-close';
 import { pushFailure } from './push-failure';
@@ -17,6 +17,8 @@ import { readItems } from './read-items';
 import { bareTicketId, ticketsBranch } from './ticket-state';
 import { readTicketSettings } from './tickets-config';
 import { parseFrontmatter } from './tickets-markdown';
+import { archiveLinkEdits } from './archive-links';
+import { frontmatterBlock } from '../../scripts/lib/stripFrontmatter.mjs';
 
 interface ArchiveCtx extends CloseCtx {
   snapshot?: { sha: string };
@@ -119,7 +121,11 @@ function archiveIn(dir: string, branch: string, id: string, delivered: { path: s
   const settings = readTicketSettings(dir, dir);
   const items = (settings.items ?? 'tickets').replace(/\/$/, '');
   regularDirs(dir, items, true);
-  const matches = readItems(dir, items).filter((f) => /\.mdx?$/i.test(f.path) && parseFrontmatter(f.text)?.id === id);
+  const tickets = readItems(dir, items).flatMap((f) => {
+    const meta = /\.mdx?$/i.test(f.path) ? parseFrontmatter(f.text) : null;
+    return typeof meta?.id === 'string' ? [{ ...f, id: meta.id }] : [];
+  });
+  const matches = tickets.filter((f) => f.id === id);
   if (!matches.length) throw new LegError('error.spec', `${id}: no ${items}/${id}.mdx on origin/${branch}`);
   if (matches.length !== 1) throw new LegError('error.spec', `${id}: archive cannot identify a single ticket file`);
   const { path, text } = matches[0];
@@ -152,6 +158,10 @@ function archiveIn(dir: string, branch: string, id: string, delivered: { path: s
   if (lstatSync(join(dir, to), { throwIfNoEntry: false })) throw new LegError('error.spec', `${id}: archive destination already exists`);
   const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? '';
   if ((frontmatter.match(/^status:/gm) ?? []).length > 1) throw new LegError('error.spec', `${id}: duplicate status fields; archive refused`);
+  const edits = tickets.map((ticket) => {
+    const path = `${items}/${ticket.path}`;
+    return { path: path === from ? to : path, ...archiveLinkEdits(dir, { from, to }, { path, text: ticket.text }) };
+  });
   // The status is Dibber's to write, in place; the move after it is git's.
   const [cmd, ...args] = delivered.dibber;
   let said: { id?: unknown; file?: unknown; status?: unknown };
@@ -171,5 +181,18 @@ function archiveIn(dir: string, branch: string, id: string, delivered: { path: s
   mkdirSync(dirname(join(dir, to)), { recursive: true });
   gitText(dir, '--literal-pathspecs', 'mv', from, to);
   gitText(dir, '--literal-pathspecs', 'add', '--', to);
+  for (const edit of edits) {
+    if (edit.body === edit.rewritten) continue;
+    const file = join(dir, edit.path);
+    const current = readFileSync(file, 'utf8');
+    const header = frontmatterBlock(current);
+    if (current.slice(header.length) !== edit.body) throw new LegError('error.spec', `${edit.path}: ticket body changed during archive`);
+    writeFileSync(file, header + edit.rewritten);
+    gitText(dir, '--literal-pathspecs', 'add', '--', edit.path);
+  }
+  // Git can leave empty source directories in the checkout. Check the tree Git will commit too.
+  const tree = gitText(dir, 'write-tree');
+  const staged = new Set(git(dir, ['ls-tree', '-rtz', '--name-only', '--full-tree', tree]).split('\0'));
+  for (const edit of edits) edit.check(staged);
   return { message: `${subject}\n\n${delivery}${delivered.truncated ? `\n\n${limitation}` : ''}` };
 }
