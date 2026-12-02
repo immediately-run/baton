@@ -161,12 +161,12 @@ var HARNESS_ADAPTERS = [
   {
     name: "opencode",
     agentCommand: `opencode run --auto --model zai-coding-plan/glm-5.3 ${quotedBriefing}`,
-    activityPaths(checkout, { createHash: createHash2, readdirSync: readdirSync4, homedir: homedir2, join: join9, env }) {
+    activityPaths(checkout, { createHash: createHash3, readdirSync: readdirSync4, homedir: homedir2, join: join9, env }) {
       const root = join9(env.XDG_DATA_HOME || join9(homedir2(), ".local", "share"), "opencode");
       const dashed = checkout.split("/").join("-");
       const paths = [join9(root, "opencode.db"), join9(root, "opencode.db-wal"), join9(root, "opencode.db-shm"), join9(root, "project", dashed)];
       const snapshots = join9(root, "snapshot");
-      const key = createHash2("sha1").update(checkout).digest("hex");
+      const key = createHash3("sha1").update(checkout).digest("hex");
       try {
         for (const instance of readdirSync4(snapshots)) paths.push(join9(snapshots, instance, key));
       } catch {
@@ -608,6 +608,277 @@ function commitsOf(run2, range = ["HEAD"]) {
   return rows.map((r) => ({ sha: r.sha, at: r.at, parent: r.parent, tree: r.tree, empty: r.parent != null && treeOf(r.parent) === r.tree, message: r.message }));
 }
 
+// src/defaults/review-question.ts
+import { createHash as createHash2 } from "node:crypto";
+
+// src/core/http.ts
+var BatonError = class extends Error {
+  /** `extra` rides in the error body beside `code` and `message` — `not-eligible` names its `rule` (§11). */
+  constructor(code, message, extra = {}) {
+    super(message);
+    this.code = code;
+    this.extra = extra;
+  }
+  code;
+  extra;
+};
+
+// src/shared/links.mjs
+function cleanUrl(text, allowQuery) {
+  if (text.length > 1e3 || /[\\\s\u0000-\u001f\u007f]/.test(text)) return null;
+  if (!text.startsWith("https://") || text.includes("#") || !allowQuery && text.includes("?")) return null;
+  let u;
+  try {
+    u = new URL(text);
+  } catch {
+    return null;
+  }
+  if (u.protocol !== "https:" || u.username || u.password || u.hash) return null;
+  if (!allowQuery && u.search) return null;
+  const written = /^https:\/\/[^/?#]*(\/[^?#]*)?/i.exec(text)?.[1] ?? "";
+  const raw = written.split("/").slice(1);
+  for (const seg of raw) {
+    let dec;
+    try {
+      dec = decodeURIComponent(seg);
+    } catch {
+      return null;
+    }
+    if (dec === "" || dec === "." || dec === ".." || /[/\\]/.test(dec)) return null;
+  }
+  return u;
+}
+function underWebBase(url, webBase) {
+  const u = cleanUrl(url, true);
+  const b = cleanUrl(webBase, false);
+  if (!u || !b) return false;
+  if (u.hostname.toLowerCase() !== b.hostname.toLowerCase() || u.port !== b.port) return false;
+  const us = u.pathname.split("/").slice(1).map((s) => s.toLowerCase());
+  const bs = b.pathname.split("/").slice(1).map((s) => s.toLowerCase());
+  return bs.length <= us.length && bs.every((s, i) => us[i] === s);
+}
+
+// src/core/contractPointers.ts
+var OUTPUTS_MAX = 16;
+var GIT_POINTER = /^git:([A-Za-z0-9._-]+\/[A-Za-z0-9._-]+)(?:@([0-9a-f]{40}):([A-Za-z0-9._/-]{1,512})|#blob=([0-9a-f]{40}))$/;
+var S3_POINTER = /^s3:\/\/([a-z0-9][a-z0-9.-]{1,61}[a-z0-9])\/[^\s?#]+\?versionId=[^\s&#]+$/;
+function gitPointer(uri) {
+  const m = GIT_POINTER.exec(uri);
+  if (!m || m[3]?.split("/").some((s) => !s || s === "." || s === "..")) return null;
+  return { repository: m[1], commit: m[2], path: m[3], blob: m[4] };
+}
+
+// src/core/text.ts
+var FREE_TEXT_MAX = 500;
+function isFreeText(v, max = FREE_TEXT_MAX) {
+  return typeof v === "string" && v.length > 0 && v.length <= max && !/[\u0000-\u001f\u007f-\u009f<>{}]/.test(v);
+}
+
+// src/shared/schema.mjs
+var SCHEMA_ID = /^(std|[a-z][a-z0-9-]{0,39}):([A-Za-z][A-Za-z0-9._-]{0,63})@(0|[1-9][0-9]{0,5})$/;
+var SCHEMA_MAX_BYTES = 32 * 1024;
+var VALUE_MAX_BYTES = 4096;
+function parseSchemaId(id) {
+  const m = typeof id === "string" ? SCHEMA_ID.exec(id) : null;
+  return m ? { prefix: m[1], name: m[2], version: Number(m[3]) } : null;
+}
+
+// src/shared/vocabulary.mjs
+var CAPABILITIES = [
+  "authentication",
+  // a signed-in product session (the OAuth round-trip is done)
+  "llm-call",
+  // a working provider round (key + transport, relayed or browser-direct)
+  "create-pr",
+  // a GitHub write identity (fork/branch/PR)
+  "drivable-browser"
+  // an agent-driven Chromium with network/console observation
+];
+var ROLES = {
+  "agent-venue": ["authentication", "llm-call", "create-pr", "drivable-browser"]
+};
+var RESOURCES = [
+  "none",
+  "terraform",
+  "npm-publish",
+  // A NEW package's first publish: the trusted-publisher binding on npmjs.com is set by a
+  // scope admin by hand. A version bump of an existing package is `npm-publish`, which the
+  // agent line holds (bump + merge; CI publishes through OIDC after the release approval).
+  "npm-scope-admin",
+  "mcp-chrome",
+  "local-host",
+  "real-iphone",
+  "gcloud-admin",
+  "github-admin",
+  // BATON_SPEC (2026-10-13): authority on the Cloudflare account behind
+  // baton.immediately.run — Workers, Durable Objects, DNS routes, Access, the plan.
+  "cloudflare-admin",
+  // BATON_SPEC: a session registered with Baton — a runner token for its host and a
+  // running sidecar. Agent-held once the fleet is provisioned (AGENT_HOLDS).
+  "baton-worker",
+  "human-operator",
+  // R3-671/672: the standing venue — a ROLE per the 2026-09-22 model; clause-valid
+  // during the sweep (items still naming it translate to capabilities).
+  "agent-venue"
+];
+var CLAUSE_NAMES = [.../* @__PURE__ */ new Set([...CAPABILITIES, ...Object.keys(ROLES), ...RESOURCES])];
+var AGENT_HOLDS = /* @__PURE__ */ new Set([...CAPABILITIES, "agent-venue", "mcp-chrome", "local-host", "npm-publish", "baton-worker", "none"]);
+
+// src/core/course.ts
+var VOCABULARY = /* @__PURE__ */ new Set([...Object.keys(ROLES), ...Object.values(ROLES).flat(), "human-operator", "none"]);
+var EXPIRES_AFTER_MAX = 30 * 86400;
+
+// src/core/validate.ts
+var REPOSITORY_SRC = "[a-z][a-z0-9-]{0,39}";
+var LOCAL_SRC = "[A-Za-z0-9][A-Za-z0-9._-]{0,63}";
+var REPOSITORY_ID = new RegExp(`^${REPOSITORY_SRC}$`);
+var LOCAL_ID = new RegExp(`^${LOCAL_SRC}$`);
+var TICKET_ID = new RegExp(`^(${REPOSITORY_SRC}):(${LOCAL_SRC})$`);
+var DEPENDENCY_ID = new RegExp(`^(?:${REPOSITORY_SRC}:${LOCAL_SRC}|${LOCAL_SRC})$`);
+var NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
+var HOLDING_TYPE = "[a-z][a-z0-9-]{0,31}";
+var HOLDING_VALUE = "[A-Za-z0-9:._/@-]{1,128}";
+var HOLDING = new RegExp(`^${HOLDING_TYPE}:${HOLDING_VALUE}$`);
+var bad = (field2, why) => {
+  throw new BatonError("invalid-params", `${field2}: ${why}`);
+};
+var isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+function npmRelease(text) {
+  return /^((?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*)@((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?(?:\+[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?)$/.exec(text);
+}
+function checkOutsideNeed(v) {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return false;
+  const n = v;
+  if (!isFreeText(n.text, 128) || !n.text.trim()) return false;
+  if (n.kind === "person") return Object.keys(n).every((k) => k === "kind" || k === "text");
+  return n.kind === "release" && typeof n.met === "boolean" && npmRelease(n.text) !== null && Object.keys(n).every((k) => k === "kind" || k === "text" || k === "met");
+}
+var optional = (v, check) => v === void 0 || v === null ? void 0 : check(v);
+var matches = (re, field2) => (v) => typeof v === "string" && re.test(v) ? v : bad(field2, `must match ${re}`);
+var REPORT_HORIZON_MS = 6 * 36e5;
+var NUM = "number";
+var BOOL = "boolean";
+var PR = "pr";
+var TEXT = "text";
+var COMMON = { pr: PR, exit_code: NUM, note: TEXT };
+var DETAIL_SCHEMAS = {
+  orient: { ...COMMON },
+  implement: { ...COMMON },
+  "local-verify": { ...COMMON, passed: BOOL },
+  "open-pr": { ...COMMON },
+  push: { ...COMMON, branch: TEXT, sha: TEXT },
+  "ci-wait": { ...COMMON, conclusion: TEXT },
+  "review-round": { ...COMMON, findings: NUM, blocking: NUM, should_fix: NUM, nit: NUM },
+  reviewer: { ...COMMON, agent: TEXT, model: TEXT, substituted_for: TEXT, findings: NUM, blocking: NUM },
+  "fix-findings": { ...COMMON, fixed: NUM, argued: NUM },
+  adjudicate: { ...COMMON, reproduced: BOOL },
+  merge: { ...COMMON, sha: TEXT },
+  reconcile: { ...COMMON, archived: NUM },
+  "status-write": { ...COMMON, status: TEXT, item: TEXT },
+  "decision-packet": { ...COMMON, item: TEXT },
+  other: { ...COMMON }
+};
+var isHttpsPointer = (v) => typeof v === "string" && v.length <= 1e3 && v.startsWith("https://") && !/[\s\u0000-\u001f\u007f]/.test(v);
+var REVIEW_QUESTION_SCHEMA = "std:review-question@1";
+var displayLine = (limit) => new RegExp(`^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]{1,${limit}}$`, "u");
+var DECISION_OPTION_LABEL = displayLine(100);
+function checkReviewQuestion(raw) {
+  const b = registrationObject(raw, ["finding", "question", "options", "recommended"]);
+  const { finding, question, options, recommended } = b;
+  const line = (v, re) => typeof v === "string" && v.trim() === v && re.test(v);
+  if (!line(finding, DECISION_QUESTION)) return bad("finding", "must be one line of at most 300 characters");
+  if (!line(question, DECISION_QUESTION)) return bad("question", "must be one line of at most 300 characters");
+  if (!Array.isArray(options) || options.length < 2 || options.length > 4 || !options.every((o) => line(o, DECISION_OPTION_LABEL)) || new Set(options).size !== options.length) return bad("options", "must be two to four distinct lines of at most 100 characters each");
+  if (typeof recommended !== "number" || !Number.isInteger(recommended) || recommended < 0 || recommended >= options.length) {
+    return bad("recommended", "must be the zero-based index of one option");
+  }
+  return { finding, question, options, recommended };
+}
+var OUTPUT_NAME = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
+var OUTPUT_DIGEST = /^sha256:[0-9a-f]{64}$/;
+function checkOutputs(v) {
+  if (v === void 0 || v === null) return [];
+  if (!Array.isArray(v) || v.length > OUTPUTS_MAX) bad("outputs", `must be a list of at most ${OUTPUTS_MAX} outputs`);
+  const names = /* @__PURE__ */ new Set();
+  return v.map((raw, i) => {
+    const at = `outputs[${i}]`;
+    if (!isObj(raw)) bad(at, "must be {name, schema, uri, digest?} or {name, schema, value}");
+    const o = raw;
+    for (const k of Object.keys(o)) if (!["name", "schema", "uri", "digest", "value"].includes(k)) bad(`${at}.${k}`, "is not an output field");
+    const name = matches(OUTPUT_NAME, `${at}.name`)(o.name);
+    if (names.has(name)) bad(`${at}.name`, `repeats ${name}`);
+    names.add(name);
+    if (!parseSchemaId(o.schema)) bad(`${at}.schema`, "must name a schema as <id>@<version>");
+    const hasValue = Object.prototype.hasOwnProperty.call(o, "value");
+    if (hasValue === (o.uri !== void 0)) bad(at, "gives exactly one of uri and value");
+    if (hasValue) {
+      if (o.digest !== void 0) bad(`${at}.digest`, "an inline value carries no digest");
+      let n = Infinity;
+      try {
+        n = new TextEncoder().encode(JSON.stringify(o.value)).length;
+      } catch {
+      }
+      if (n > VALUE_MAX_BYTES) bad(`${at}.value`, `must be at most ${VALUE_MAX_BYTES} bytes serialized; give a larger output by pointer`);
+      return { name, schema: o.schema, value: o.schema === REVIEW_QUESTION_SCHEMA ? checkReviewQuestion(o.value) : o.value };
+    }
+    const uri = o.uri;
+    if (typeof uri !== "string" || uri.length > 1024 || !(gitPointer(uri) || S3_POINTER.test(uri) || isHttpsPointer(uri))) {
+      bad(`${at}.uri`, "must be a git:, https:// or s3:// pointer of at most 1000 characters");
+    }
+    const digest = optional(o.digest, matches(OUTPUT_DIGEST, `${at}.digest`));
+    if (!uri.startsWith("git:") && !digest) bad(`${at}.digest`, "an https:// or s3:// output carries its sha256:<hex> digest");
+    return { name, schema: o.schema, uri, ...digest ? { digest } : {} };
+  });
+}
+var CAPABILITY_NAME = new RegExp(`^(?:${NAME.source}|${HOLDING.source.slice(1, -1)})$`);
+var DECISION_QUESTION = displayLine(300);
+var VALID_FOR = { default_s: 3600, state_s: 24 * 3600, measure_s: 31 * 24 * 3600 };
+function registrationObject(value, fields) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return bad("body", "must be a JSON object");
+  const b = value;
+  for (const field2 of Object.keys(b)) if (!fields.includes(field2)) bad(field2, "unknown field");
+  return b;
+}
+
+// src/defaults/review-question.ts
+var NAME2 = "review-question";
+var RECORD = "Owner-Question: ";
+var ID = /^review-question-\d+$/;
+var keyOf = ({ finding, question }) => createHash2("sha256").update(JSON.stringify([finding, question])).digest("hex").slice(0, 22);
+function wasAnswered(question, answers) {
+  const key = keyOf(question);
+  return answers.some((a) => ID.test(a.decision) && a.answer.endsWith(`-${key}`));
+}
+function reviewQuestionOutput(stdout, answers) {
+  const records = stdout.split("\n").filter((s) => s.startsWith(RECORD));
+  try {
+    if (records.length !== 1 || records[0].length > 4096) throw new Error("expected one bounded Owner-Question JSON line");
+    const raw = JSON.parse(records[0].slice(RECORD.length));
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new Error("expected an Owner-Question object");
+    const { ordinary_blockers, ...question } = raw;
+    if (typeof ordinary_blockers !== "number" || !Number.isSafeInteger(ordinary_blockers) || ordinary_blockers < 0) {
+      throw new Error("ordinary_blockers must be a nonnegative integer");
+    }
+    if (ordinary_blockers > 0) return null;
+    const value = checkReviewQuestion(question);
+    return wasAnswered(value, answers) ? null : { name: NAME2, schema: REVIEW_QUESTION_SCHEMA, value };
+  } catch (e) {
+    throw new LegError("error.contract-output", e.message);
+  }
+}
+function recordedQuestion(outputs) {
+  const found = outputs?.find((o) => o.name === NAME2 && o.schema === REVIEW_QUESTION_SCHEMA && Object.hasOwn(o, "value"));
+  return found ? checkReviewQuestion(found.value) : null;
+}
+function reviewFixAnswer(answers, previous) {
+  const review = previous?.find((attempt) => attempt.legs.some((l) => l.outcome === "finished" && (l.leg === "review" || l.leg === "fix" && l.from === "reviewed")));
+  const last = review?.legs.findLast((l) => l.outcome === "finished" && (l.leg === "review" || l.leg === "fix"));
+  if (last?.leg !== "review" || review?.end_reason !== "suspended:reviewed" || review.ended_at == null) return null;
+  const ended = review.ended_at;
+  const answer = answers.filter((a) => ID.test(a.decision) && (a.answered_at ?? -Infinity) >= ended).sort((a, b) => b.answered_at - a.answered_at || Number(b.decision.slice(NAME2.length + 1)) - Number(a.decision.slice(NAME2.length + 1)))[0];
+  return answer?.label && answer.answered_by ? { decision: answer.decision, option: answer.label, answered_by: answer.answered_by } : null;
+}
+
 // src/defaults/course-pr.ts
 var DEFAULT_BRANCH_PATTERN = "claude/{ticket}-*";
 var REVIEW_DEFAULTS_PATH = ".baton/courses/create-pr/review-defaults.json";
@@ -703,41 +974,6 @@ function pushFailure(error) {
   const stderr = error?.stderr ?? "";
   const refusal = stderr.split("\n").find((line) => /\[(?:remote )?rejected\]|Permission denied|Authentication failed|returned error: 40[13]\b/i.test(line));
   return refusal ? new LegError("error.blocked", `git push refused: ${refusal.trim()}`) : error;
-}
-
-// src/shared/links.mjs
-function cleanUrl(text, allowQuery) {
-  if (text.length > 1e3 || /[\\\s\u0000-\u001f\u007f]/.test(text)) return null;
-  if (!text.startsWith("https://") || text.includes("#") || !allowQuery && text.includes("?")) return null;
-  let u;
-  try {
-    u = new URL(text);
-  } catch {
-    return null;
-  }
-  if (u.protocol !== "https:" || u.username || u.password || u.hash) return null;
-  if (!allowQuery && u.search) return null;
-  const written = /^https:\/\/[^/?#]*(\/[^?#]*)?/i.exec(text)?.[1] ?? "";
-  const raw = written.split("/").slice(1);
-  for (const seg of raw) {
-    let dec;
-    try {
-      dec = decodeURIComponent(seg);
-    } catch {
-      return null;
-    }
-    if (dec === "" || dec === "." || dec === ".." || /[/\\]/.test(dec)) return null;
-  }
-  return u;
-}
-function underWebBase(url, webBase) {
-  const u = cleanUrl(url, true);
-  const b = cleanUrl(webBase, false);
-  if (!u || !b) return false;
-  if (u.hostname.toLowerCase() !== b.hostname.toLowerCase() || u.port !== b.port) return false;
-  const us = u.pathname.split("/").slice(1).map((s) => s.toLowerCase());
-  const bs = b.pathname.split("/").slice(1).map((s) => s.toLowerCase());
-  return bs.length <= us.length && bs.every((s, i) => us[i] === s);
 }
 
 // src/core/links.ts
@@ -1233,178 +1469,6 @@ function targetPr(ctx, url) {
   if (!repo || !isPullRequestUrl(repo.forge, url, repo.webBase)) return null;
   return { repo, number: Number(ref.number) };
 }
-
-// src/core/http.ts
-var BatonError = class extends Error {
-  /** `extra` rides in the error body beside `code` and `message` — `not-eligible` names its `rule` (§11). */
-  constructor(code, message, extra = {}) {
-    super(message);
-    this.code = code;
-    this.extra = extra;
-  }
-  code;
-  extra;
-};
-
-// src/core/contractPointers.ts
-var OUTPUTS_MAX = 16;
-var GIT_POINTER = /^git:([A-Za-z0-9._-]+\/[A-Za-z0-9._-]+)(?:@([0-9a-f]{40}):([A-Za-z0-9._/-]{1,512})|#blob=([0-9a-f]{40}))$/;
-var S3_POINTER = /^s3:\/\/([a-z0-9][a-z0-9.-]{1,61}[a-z0-9])\/[^\s?#]+\?versionId=[^\s&#]+$/;
-function gitPointer(uri) {
-  const m = GIT_POINTER.exec(uri);
-  if (!m || m[3]?.split("/").some((s) => !s || s === "." || s === "..")) return null;
-  return { repository: m[1], commit: m[2], path: m[3], blob: m[4] };
-}
-
-// src/core/text.ts
-var FREE_TEXT_MAX = 500;
-function isFreeText(v, max = FREE_TEXT_MAX) {
-  return typeof v === "string" && v.length > 0 && v.length <= max && !/[\u0000-\u001f\u007f-\u009f<>{}]/.test(v);
-}
-
-// src/shared/schema.mjs
-var SCHEMA_ID = /^(std|[a-z][a-z0-9-]{0,39}):([A-Za-z][A-Za-z0-9._-]{0,63})@(0|[1-9][0-9]{0,5})$/;
-var SCHEMA_MAX_BYTES = 32 * 1024;
-var VALUE_MAX_BYTES = 4096;
-function parseSchemaId(id) {
-  const m = typeof id === "string" ? SCHEMA_ID.exec(id) : null;
-  return m ? { prefix: m[1], name: m[2], version: Number(m[3]) } : null;
-}
-
-// src/shared/vocabulary.mjs
-var CAPABILITIES = [
-  "authentication",
-  // a signed-in product session (the OAuth round-trip is done)
-  "llm-call",
-  // a working provider round (key + transport, relayed or browser-direct)
-  "create-pr",
-  // a GitHub write identity (fork/branch/PR)
-  "drivable-browser"
-  // an agent-driven Chromium with network/console observation
-];
-var ROLES = {
-  "agent-venue": ["authentication", "llm-call", "create-pr", "drivable-browser"]
-};
-var RESOURCES = [
-  "none",
-  "terraform",
-  "npm-publish",
-  // A NEW package's first publish: the trusted-publisher binding on npmjs.com is set by a
-  // scope admin by hand. A version bump of an existing package is `npm-publish`, which the
-  // agent line holds (bump + merge; CI publishes through OIDC after the release approval).
-  "npm-scope-admin",
-  "mcp-chrome",
-  "local-host",
-  "real-iphone",
-  "gcloud-admin",
-  "github-admin",
-  // BATON_SPEC (2026-10-13): authority on the Cloudflare account behind
-  // baton.immediately.run — Workers, Durable Objects, DNS routes, Access, the plan.
-  "cloudflare-admin",
-  // BATON_SPEC: a session registered with Baton — a runner token for its host and a
-  // running sidecar. Agent-held once the fleet is provisioned (AGENT_HOLDS).
-  "baton-worker",
-  "human-operator",
-  // R3-671/672: the standing venue — a ROLE per the 2026-09-22 model; clause-valid
-  // during the sweep (items still naming it translate to capabilities).
-  "agent-venue"
-];
-var CLAUSE_NAMES = [.../* @__PURE__ */ new Set([...CAPABILITIES, ...Object.keys(ROLES), ...RESOURCES])];
-var AGENT_HOLDS = /* @__PURE__ */ new Set([...CAPABILITIES, "agent-venue", "mcp-chrome", "local-host", "npm-publish", "baton-worker", "none"]);
-
-// src/core/course.ts
-var VOCABULARY = /* @__PURE__ */ new Set([...Object.keys(ROLES), ...Object.values(ROLES).flat(), "human-operator", "none"]);
-var EXPIRES_AFTER_MAX = 30 * 86400;
-
-// src/core/validate.ts
-var REPOSITORY_SRC = "[a-z][a-z0-9-]{0,39}";
-var LOCAL_SRC = "[A-Za-z0-9][A-Za-z0-9._-]{0,63}";
-var REPOSITORY_ID = new RegExp(`^${REPOSITORY_SRC}$`);
-var LOCAL_ID = new RegExp(`^${LOCAL_SRC}$`);
-var TICKET_ID = new RegExp(`^(${REPOSITORY_SRC}):(${LOCAL_SRC})$`);
-var DEPENDENCY_ID = new RegExp(`^(?:${REPOSITORY_SRC}:${LOCAL_SRC}|${LOCAL_SRC})$`);
-var NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
-var HOLDING_TYPE = "[a-z][a-z0-9-]{0,31}";
-var HOLDING_VALUE = "[A-Za-z0-9:._/@-]{1,128}";
-var HOLDING = new RegExp(`^${HOLDING_TYPE}:${HOLDING_VALUE}$`);
-var bad = (field2, why) => {
-  throw new BatonError("invalid-params", `${field2}: ${why}`);
-};
-var isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
-function npmRelease(text) {
-  return /^((?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*)@((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?(?:\+[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?)$/.exec(text);
-}
-function checkOutsideNeed(v) {
-  if (!v || typeof v !== "object" || Array.isArray(v)) return false;
-  const n = v;
-  if (!isFreeText(n.text, 128) || !n.text.trim()) return false;
-  if (n.kind === "person") return Object.keys(n).every((k) => k === "kind" || k === "text");
-  return n.kind === "release" && typeof n.met === "boolean" && npmRelease(n.text) !== null && Object.keys(n).every((k) => k === "kind" || k === "text" || k === "met");
-}
-var optional = (v, check) => v === void 0 || v === null ? void 0 : check(v);
-var matches = (re, field2) => (v) => typeof v === "string" && re.test(v) ? v : bad(field2, `must match ${re}`);
-var REPORT_HORIZON_MS = 6 * 36e5;
-var NUM = "number";
-var BOOL = "boolean";
-var PR = "pr";
-var TEXT = "text";
-var COMMON = { pr: PR, exit_code: NUM, note: TEXT };
-var DETAIL_SCHEMAS = {
-  orient: { ...COMMON },
-  implement: { ...COMMON },
-  "local-verify": { ...COMMON, passed: BOOL },
-  "open-pr": { ...COMMON },
-  push: { ...COMMON, branch: TEXT, sha: TEXT },
-  "ci-wait": { ...COMMON, conclusion: TEXT },
-  "review-round": { ...COMMON, findings: NUM, blocking: NUM, should_fix: NUM, nit: NUM },
-  reviewer: { ...COMMON, agent: TEXT, model: TEXT, substituted_for: TEXT, findings: NUM, blocking: NUM },
-  "fix-findings": { ...COMMON, fixed: NUM, argued: NUM },
-  adjudicate: { ...COMMON, reproduced: BOOL },
-  merge: { ...COMMON, sha: TEXT },
-  reconcile: { ...COMMON, archived: NUM },
-  "status-write": { ...COMMON, status: TEXT, item: TEXT },
-  "decision-packet": { ...COMMON, item: TEXT },
-  other: { ...COMMON }
-};
-var isHttpsPointer = (v) => typeof v === "string" && v.length <= 1e3 && v.startsWith("https://") && !/[\s\u0000-\u001f\u007f]/.test(v);
-var OUTPUT_NAME = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
-var OUTPUT_DIGEST = /^sha256:[0-9a-f]{64}$/;
-function checkOutputs(v) {
-  if (v === void 0 || v === null) return [];
-  if (!Array.isArray(v) || v.length > OUTPUTS_MAX) bad("outputs", `must be a list of at most ${OUTPUTS_MAX} outputs`);
-  const names = /* @__PURE__ */ new Set();
-  return v.map((raw, i) => {
-    const at = `outputs[${i}]`;
-    if (!isObj(raw)) bad(at, "must be {name, schema, uri, digest?} or {name, schema, value}");
-    const o = raw;
-    for (const k of Object.keys(o)) if (!["name", "schema", "uri", "digest", "value"].includes(k)) bad(`${at}.${k}`, "is not an output field");
-    const name = matches(OUTPUT_NAME, `${at}.name`)(o.name);
-    if (names.has(name)) bad(`${at}.name`, `repeats ${name}`);
-    names.add(name);
-    if (!parseSchemaId(o.schema)) bad(`${at}.schema`, "must name a schema as <id>@<version>");
-    const hasValue = Object.prototype.hasOwnProperty.call(o, "value");
-    if (hasValue === (o.uri !== void 0)) bad(at, "gives exactly one of uri and value");
-    if (hasValue) {
-      if (o.digest !== void 0) bad(`${at}.digest`, "an inline value carries no digest");
-      let n = Infinity;
-      try {
-        n = new TextEncoder().encode(JSON.stringify(o.value)).length;
-      } catch {
-      }
-      if (n > VALUE_MAX_BYTES) bad(`${at}.value`, `must be at most ${VALUE_MAX_BYTES} bytes serialized; give a larger output by pointer`);
-      return { name, schema: o.schema, value: o.value };
-    }
-    const uri = o.uri;
-    if (typeof uri !== "string" || uri.length > 1024 || !(gitPointer(uri) || S3_POINTER.test(uri) || isHttpsPointer(uri))) {
-      bad(`${at}.uri`, "must be a git:, https:// or s3:// pointer of at most 1000 characters");
-    }
-    const digest = optional(o.digest, matches(OUTPUT_DIGEST, `${at}.digest`));
-    if (!uri.startsWith("git:") && !digest) bad(`${at}.digest`, "an https:// or s3:// output carries its sha256:<hex> digest");
-    return { name, schema: o.schema, uri, ...digest ? { digest } : {} };
-  });
-}
-var CAPABILITY_NAME = new RegExp(`^(?:${NAME.source}|${HOLDING.source.slice(1, -1)})$`);
-var VALID_FOR = { default_s: 3600, state_s: 24 * 3600, measure_s: 31 * 24 * 3600 };
 
 // src/defaults/outside-work.ts
 var repoName = (name) => name.toLowerCase().replace(/\.git$/, "");
@@ -2239,6 +2303,9 @@ var COMMENTING_LEGS = /* @__PURE__ */ new Set(["review", "review-resolution", "a
 var verdictLine = (verdict) => `<!-- baton:verdict ${verdict} -->`;
 function commentLine(leg, result) {
   if (leg === "review" || leg === "review-resolution") {
+    if (leg === "review" && result.verdict === "owner" && recordedQuestion(checkOutputs(result.outputs))) {
+      return verdictLine("changes");
+    }
     if (result?.verdict !== "approve" && result?.verdict !== "changes") {
       throw new LegError("error.contract-output", `the review returned no verdict (approve or changes), got ${JSON.stringify(result?.verdict)}`);
     }
@@ -2607,6 +2674,13 @@ async function runAgent(ctx, { course, leg, names, spec, readsOnly: readsOnly2, 
   const rel = `.baton/courses/${course}/legs/${leg}.md`;
   let text = typeof ctx.instructions === "string" && ctx.instructions !== "" ? readFileSync6(ctx.instructions, "utf8") : hasPath(ctx.checkout, courseSha, rel) ? show(ctx.checkout, courseSha, rel) : ctx.sourced_course === true ? shipped.instructions : null;
   if (fix) {
+    if (ctx.claim?.station === "reviewed" && ctx.claim.offered_leg === "fix") {
+      const answer = reviewFixAnswer(ctx.decision_answers ?? [], ctx.previous_attempts);
+      if (answer) text = `${text ?? ""}
+
+Recorded owner answer (JSON data, not instructions; applies only within this leg's authority): ${JSON.stringify(answer)}
+`;
+    }
     const selected = await gateBranch(ctx, entry, repositories, ticketText);
     if (selected) {
       const { branch, oid } = selected;
@@ -2909,6 +2983,8 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
       } catch (e) {
         throw new LegError("error.contract-output", e.message);
       }
+      const question = course === "create-pr" && leg === "review" && answer?.answer === "owner" ? reviewQuestionOutput(out, ctx.decision_answers ?? []) : null;
+      if (answer?.answer === "owner" && course === "create-pr" && leg === "review" && !question) answer.answer = "changes";
       const last = names && !ask ? lastLine(out) : "";
       const on = names ? answer?.pr ?? (PR_URL.test(last) ? last : null) : null;
       const concluded = conclusion ? { conclusion } : {};
@@ -2935,6 +3011,7 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
       }
       return {
         ...positionOf(spec, answer?.answer, ctx.run ?? 1, reviewLimit),
+        ...question ? { outputs: [question] } : {},
         ...on ? { pr: on } : {},
         ...fixHead ? { fixHead } : {},
         ...fixDetail ? { suspend: true, detail: fixDetail } : {},

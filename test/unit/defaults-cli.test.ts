@@ -1186,8 +1186,8 @@ describe('baton repo init, through the built CLI', () => {
   it('each leg stub imports only Node built-ins, so a scratch copy runs as the runner loads it', async () => {
     // A stub and its instructions per leg (R-BTN-131); the runner and the kit read only the .mjs.
     const files = readdirSync(join(root, '.baton', 'courses', 'create-pr', 'legs')).sort();
-    const legNames = ['adjudicate', 'archive', 'fix', 'implement', 'merge', 'reconcile', 'review', 'run-tests'];
-    expect(files).toEqual(legNames.flatMap((l) => [`${l}.md`, `${l}.mjs`]));
+    const legNames = ['adjudicate', 'archive', 'fix', 'implement', 'merge', 'reconcile', 'review', 'review-resolution', 'run-tests'];
+    expect(files).toEqual(legNames.flatMap((l) => [`${l}.md`, `${l}.mjs`]).sort());
     const legs = files.filter((f) => f.endsWith('.mjs'));
     for (const leg of legs) {
       const text = readFileSync(join(root, '.baton', 'courses', 'create-pr', 'legs', leg), 'utf8');
@@ -1774,6 +1774,38 @@ esac
     } finally {
       delete process.env.VERDICT;
       writeFileSync(settingsFile, before);
+      commitAll(root);
+    }
+  });
+
+  it('S-BTN-43: an owner question suspends, but mixed blockers and an answered question become changes', async () => {
+    const agent = join(root, 'owner-review.sh');
+    writeFileSync(agent, '#!/bin/sh\nprintf "Owner-Question: %s\\nowner\\n" "$OWNER_REVIEW"\n');
+    chmodSync(agent, 0o755);
+    const settings = join(root, '.baton', 'baton.json');
+    const before = readFileSync(settings, 'utf8');
+    const question = { finding: 'Optional scope', question: 'Include the input?', options: ['Keep scope', 'Include input'], recommended: 1 };
+    try {
+      writeFileSync(settings, JSON.stringify({ ...JSON.parse(before), agent_command: agent }));
+      const ctx = { ticket: { id: 'A-1' }, checkout: root, snapshot: { sha: commitAll(root) } };
+      const review = await load(join(root, '.baton', 'courses', 'create-pr', 'legs', 'review.mjs'));
+      process.env.OWNER_REVIEW = JSON.stringify({ ...question, ordinary_blockers: 0 });
+      expect(await review.run(ctx)).toEqual({ verdict: 'owner', reached: 'reviewed', next: 'fix', suspend: true,
+        outputs: [{ name: 'review-question', schema: 'std:review-question@1', value: question }] });
+      const { reviewQuestionDecision } = await import('../../src/defaults/review-question');
+      const prior = reviewQuestionDecision(1, question, null);
+      const decision_answers = [{ decision: prior.id, answer: prior.options![1].id }];
+      expect(await review.run({ ...ctx, run: 2, decision_answers })).toEqual({ verdict: 'changes', reached: 'reviewed', next: 'fix' });
+      process.env.OWNER_REVIEW = JSON.stringify({ ...question, finding: 'A different finding', ordinary_blockers: 0 });
+      expect(await review.run({ ...ctx, run: 2, decision_answers })).toMatchObject({ verdict: 'owner', suspend: true });
+      process.env.OWNER_REVIEW = JSON.stringify({ ...question, ordinary_blockers: 1 });
+      expect(await review.run(ctx)).toEqual({ verdict: 'changes', reached: 'reviewed', next: 'fix' });
+      process.env.OWNER_REVIEW = JSON.stringify({ ...question, ordinary_blockers: 0, recommended: 2 });
+      await expect(review.run(ctx)).rejects.toThrow('recommended');
+    } finally {
+      delete process.env.OWNER_REVIEW;
+      writeFileSync(settings, before);
+      rmSync(agent, { force: true });
       commitAll(root);
     }
   });

@@ -780,6 +780,7 @@ async function syncWithSources(args: SyncArgs & { sourceCache: string }): Promis
           ...(got.outside_work === true ? { outside: got as unknown as OutsideRecord } : {}),
           answers: Array.isArray(got.answers) ? got.answers : [],
           legs: Array.isArray(got.legs) ? got.legs : [],
+          ...(Array.isArray(got.station_questions) ? { station_questions: got.station_questions as BatonRecord['station_questions'] } : {}),
           ...(got.versions && typeof got.versions === 'object' ? { versions: got.versions as Record<string, string> } : {}),
           // B-182 (R-BTN-140): the effective `code_repos` and `pushers` the observation hands
           // back — what the fact adapter reads each named repository by, and whose words count

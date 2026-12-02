@@ -96,6 +96,7 @@ export interface RecordedLeg {
   reached?: string;
   from?: string;
   finished_at?: number;
+  outputs?: import('../core/validate').Output[];
 }
 
 /** The markers that count on one branch: each one's sha is the evidence Baton recorded for a

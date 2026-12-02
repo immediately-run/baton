@@ -86,6 +86,21 @@ the ticket's PRs are merged, the leg checks that each merge commit is an ancesto
 repository's freshly fetched default branch. Only then does it end at `merged` without running
 tests or starting an agent.
 
+**Owner-only review findings (B-437).** An autonomous review answers `owner` only when every
+remaining blocker needs the owner to decide. Its typed output contains the finding, question,
+two to four options and the recommended option. Any ordinary blocker makes the verdict `changes`;
+`fix` addresses the ordinary blockers and leaves the owner-only findings alone.
+
+The verdict counts as one round and suspends the ticket at `reviewed`. Baton posts
+`review-question-<n>`; no leg starts and no further round is spent while it is open. Closing the
+PR without merging does not cancel the question on a live ticket. See the
+question and option text with `baton decision list --all`, then answer through
+`baton owner resolve <repository> <ticket> review-question-<n> <option-id>`. If no mapped PR is
+open, Baton keeps the answer and waits for one to open or reopen before starting `fix`.
+`fix` receives the option text and who answered; the normal test gate and review budget still
+apply. The answer grants nothing and is never an approval. A later review can ask a different
+question, but the same finding and question text after an answer are treated as `changes`.
+
 **Later review rounds converge (B-432).** Round one reads the whole change. A later round reads
 the findings still open, their replies and the delta since the head the previous round reviewed
 (that review's commit on the forge), and outside the delta only a security hole, data loss or an

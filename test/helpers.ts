@@ -462,6 +462,20 @@ export function seedClaimLeg(fields: ClaimLegSeed): Promise<void> {
   return withCore((core) => insertFixture(core.store, 'claim_legs', fields));
 }
 
+/** Fill the sync journal cheaply without running thousands of unrelated legs or decisions. */
+export function seedSyncJournal(kind: 'legs' | 'answers', claim: number, ticket: string, at: number, count: number): Promise<void> {
+  return withCore(({ store }) => {
+    const seq = 'WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < ?)';
+    if (kind === 'legs') {
+      store.exec(`${seq} INSERT INTO claim_legs (claim_id, seq, leg, from_station, to_station, started_at, started_observation, finished_at, evidence)
+        SELECT ?, n, 'run-tests', 'fixed', 'fixed', ?, 0, ?, 'unrelated-' || n FROM seq`, count, claim, at, at).toArray();
+    } else {
+      store.exec(`${seq} INSERT INTO decision_answers (ticket_id, decision_id, answer, answered_by, answered_at)
+        SELECT ?, 'unrelated-' || n, 'option', 'owner', ? FROM seq`, count, ticket, at).toArray();
+    }
+  });
+}
+
 /** Record the finished review behind a fake forge verdict in a sync scenario. */
 export async function seedRecordedReview(ticket: string, url: string, at: number): Promise<void> {
   const runner = await register('vm-a');
