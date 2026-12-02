@@ -2517,3 +2517,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-461's merge leg (about 06:20) left #571 to a human: it changes the generated launchers under .baton/. Review round 2 approved 88008c75 with no open findings and its check passed merged with 4887f4ec (current main). But #571 rebuilt .baton/courses/standard-create-pr/legs/*.mjs and left seven of Baton's own .baton/courses/create-pr/legs/*.mjs behind; on main the two are identical.
 - **Resolution:** Copied the standard legs over create-pr (the bundle recipe), checked repo init --check and the standard-course and defaults-cli tests, pushed c3f73074 while B-461 was held and unclaimed. B-461 is retried after a sync reads the head, so that it is gated and reviewed again; the merge by hand follows its approval.
 - **Autonomous handling:** none filed: a check that Baton's create-pr legs equal the standard ones (repo init --check covers only the standard trees) would have failed #571's gate; a ticket for the owner to weigh.
+
+## 2026-12-02 06:58 — #572 merged (records), then B-461 retried
+
+- **Host:** bering
+- **Tickets:** #572, B-461, B-460
+- **Why it was needed:** #572: test SUCCESS on 0d5e22f6, docs only; claims B-449:fix B-463:fix B-462:fix, no merge leg. Nothing had synced since 03:57, so B-460's claim end and #571's new head (c3f73074) were unread.
+- **Resolution:** #572 merged as 92c3e870; its sync placed B-461 at fixed, next run-tests. B-461 retried (baton:retries retry), so that the head with the create-pr legs brought level is gated and reviewed again.
+- **Autonomous handling:** none: as for #529.
