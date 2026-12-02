@@ -2613,3 +2613,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** the owner revised #84: keep 4 GiB and 4 vCPUs per leg, grow the hugepage pool to 18 GiB (9216 pages) with the desktop stopped, and run four legs. Measured: a 4 GiB leg holds 2098 pages, so four leave 824 pages free; the desktop was only gdm's login greeter (about 340 MiB); tmux and the runner live in the user's session, not gdm's
 - **Resolution:** fieldhouse#85 (4096 default back, HUGEPAGES=9216, placement tests; 78 pass). Embed .env HUGEPAGES=9216. ~/factory/bin/start-runner-8cfa45d9-fh141b907-c4.sh (same CLI and executor pins, --concurrency 4) and ~/factory/bin/pool-9216-root.sh (gdm3 off, sysctl.d, compact, docker compose up) written. 11:31 SIGTERM to 3274571: draining B-456 fix, B-449 run-tests, B-442 fix. The template stays at 4096: no rebuild. Root steps are the owner's (no sudo or docker access here)
 - **Autonomous handling:** none: a capacity change the owner chose
+
+## 2026-12-02 11:36 — gdm3 stays running
+
+- **Host:** bering
+- **Tickets:** none; fieldhouse#85
+- **Why it was needed:** the owner: no need to disable gdm3 for about 300 MB
+- **Resolution:** gdm3 steps removed from ~/factory/bin/pool-9216-root.sh; #85's env.tail comment and body corrected
+- **Autonomous handling:** none
