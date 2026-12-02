@@ -856,3 +856,13 @@ at 12:2x on `check:wiki` (MDX cannot parse the brace), which held the sync four 
 **After changing a records helper, run `npm run check:wiki` on the records branch before the next push.** What changed:
 the three entries name their hosts, `rec.sh` passes the host as a `printf` argument, and the check passed before the push.
 *Status: still true.*
+
+## 2026-12-02 — a check after a crashed setup fails everything after it
+
+Evidence: on vltava2, the installer's `check` ran `tests/leg-sandbox.sh` from the `CHECK_PIN` checkout, whose `leg/` had no
+`node_modules`. The old agent-only wrapper died at once and every check after it failed. An executor runner never loads
+that wrapper. Reported by the vltava2 session; fixed in fieldhouse#88 (the check is opt-in, `LEGACY_CHECK=1`, and installs
+`leg/`'s dependencies first).
+
+**A check that follows a crashed setup reports every later item as failed: read its first failure, not the count.**
+What changed: fieldhouse#88. *Status: still true.*
