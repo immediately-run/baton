@@ -365,6 +365,41 @@ function maskKeys(text) {
   }
   return lines.join("\n");
 }
+function maskSecrets(text) {
+  const tokens = new RegExp(BEARER_TOKEN.source, "g");
+  return maskKeys(text).replace(tokens, "***");
+}
+function createMasker() {
+  const out = [];
+  let held = false;
+  let bytes = 0;
+  const release = () => {
+    out.push("***");
+    held = false;
+    bytes = 0;
+  };
+  return {
+    push(line) {
+      if (held) {
+        bytes += line.length + 1;
+        if (KEY_END.test(line) || bytes >= KEY_HOLD) release();
+      } else {
+        const open = line.search(KEY_BEGIN);
+        if (open < 0) out.push(maskSecrets(line));
+        else {
+          if (open > 0) out.push(maskSecrets(line.slice(0, open)).replace(/\s+$/, ""));
+          held = true;
+          bytes = line.length;
+        }
+      }
+      return out.length ? out.splice(0).join("\n") : "";
+    },
+    flush() {
+      if (held) release();
+      return out.splice(0).join("\n");
+    }
+  };
+}
 
 // src/runner/mask.ts
 var SECRET_NAME_SUFFIXES = ["_KEY", "_TOKEN", "_SECRET", "_PASSWORD", "_PAT"];
@@ -421,19 +456,166 @@ function mergeSpans(found) {
   }
   return runs;
 }
-var maskLiterals = (text, literals) => {
-  let out = "";
-  let at = 0;
-  for (const [s, e] of literalSpans(text, literals)) {
-    out += `${text.slice(at, s)}***`;
-    at = e;
+function tailLength(line, literal, fail) {
+  let k = 0;
+  for (let i = Math.max(0, line.length - literal.length + 1); i < line.length; i++) {
+    while (k > 0 && line[i] !== literal[k]) k = fail[k];
+    if (line[i] === literal[k]) k++;
   }
-  return out + text.slice(at);
-};
-function maskLegOutput(text, secrets) {
-  return maskLiteralsAndBearers(maskKeys(text), secrets);
+  return k;
 }
-var maskLiteralsAndBearers = (text, secrets) => maskLiterals(text, secrets).replace(new RegExp(BEARER_TOKEN.source, "g"), "***");
+function lineOverlaps(line, literal) {
+  const size = Math.min(line.length, literal.length);
+  const base = size + 1;
+  const z = new Array(base + literal.length).fill(0);
+  const charAt = (i) => i < size ? line.charCodeAt(i) : i === size ? -1 : literal.charCodeAt(i - base);
+  for (let i = 1, left = 0, right = 0; i < z.length; i++) {
+    let k = i < right ? Math.min(right - i, z[i - left]) : 0;
+    while (i + k < z.length && charAt(k) === charAt(i + k)) k++;
+    z[i] = k;
+    if (i + k > right) [left, right] = [i, i + k];
+  }
+  z.push(0);
+  return z.slice(base);
+}
+function createBoundaryMatcher(literal) {
+  const n = literal.length;
+  const fail = prefixTable(n, (i) => literal.charCodeAt(i));
+  let prefixes = /* @__PURE__ */ new Map();
+  return {
+    push(line, offset, boundary) {
+      const end = offset + line.length;
+      const next = /* @__PURE__ */ new Map();
+      let first = end;
+      let crossed = offset;
+      let leading = offset;
+      const keep = (length, start) => {
+        next.set(length, Math.min(start, next.get(length) ?? start));
+        first = Math.min(first, start);
+      };
+      for (let k = tailLength(line, literal, fail); k > 0; k = fail[k]) keep(k, end - k);
+      const crlf = boundary === "\r\n";
+      if (boundary && (literal[0] === "\n" || crlf && literal[0] === "\r")) prefixes.set(0, offset);
+      if (prefixes.size > 0) {
+        const overlap = lineOverlaps(line, literal);
+        const extend = (k, start) => {
+          const matched = overlap[k];
+          if (k + matched === n) {
+            if (start < offset) crossed = Math.max(crossed, offset + matched);
+            else leading = Math.max(leading, offset + matched);
+          } else if (matched === line.length) {
+            keep(k + matched, start);
+          }
+        };
+        for (const [k, start] of prefixes) {
+          if (k > 0) extend(k, start);
+          if (boundary && literal[k] === "\n") extend(k + 1, start);
+          if (crlf && literal[k] === "\r") {
+            extend(k + 1, start);
+            if (literal[k + 1] === "\n") extend(k + 2, start);
+          }
+        }
+      }
+      prefixes = next;
+      return { first, crossed, leading };
+    },
+    reset() {
+      prefixes.clear();
+    }
+  };
+}
+function createLegMasker(secrets) {
+  const literals = [...new Set(secrets.flatMap((secret) => [secret, secret.replace(/\r\n/g, "\n")]).map((secret) => secret.replace(/\n$/, "")).filter((secret) => secret !== ""))];
+  const block = createMasker();
+  const matchers = literals.map(createBoundaryMatcher);
+  let offset = 0;
+  let boundary = "";
+  let held = "";
+  let gone = 0;
+  const said = [];
+  const out = (text) => {
+    for (const line of text.split("\n")) said.push(block.push(line));
+  };
+  const take = (line) => {
+    const text = held + line;
+    const hold = held.length;
+    const base = offset - hold;
+    const end = offset + line.length;
+    let first = end;
+    let crossed = offset;
+    let leading = offset;
+    for (const matcher of matchers) {
+      const match = matcher.push(line, offset, boundary);
+      first = Math.min(first, match.first);
+      crossed = Math.max(crossed, match.crossed);
+      leading = Math.max(leading, match.leading);
+    }
+    const cut = first - base;
+    const spans = literalSpans(line, literals).map(([s, e]) => [s + hold, e + hold]);
+    if (hold > 0) spans.push([0, crossed - base]);
+    if (leading > offset) spans.push([hold, leading - base]);
+    let text_ = "";
+    let at = 0;
+    let nextGone = Math.max(0, gone - cut);
+    for (const [s, e] of mergeSpans(spans)) {
+      if (s >= cut) break;
+      const emitsNew = !(s === 0 && Math.min(e, cut) <= gone);
+      text_ += text.slice(at, s) + (emitsNew ? "***" : "");
+      at = Math.min(e, cut);
+      if (emitsNew && e > cut) nextGone = Math.max(nextGone, e - cut);
+      if (e === hold && at < cut) text_ += "\n";
+    }
+    text_ += text.slice(at, cut);
+    if (text_ !== "" || cut > 0) out(text_);
+    held = text.slice(cut);
+    gone = Math.min(nextGone, held.length);
+    offset = end;
+  };
+  let keyBytes = -1;
+  const restart = () => {
+    if (held !== "" && gone < held.length) said.push(block.push("***"));
+    held = "";
+    gone = 0;
+    offset = 0;
+    boundary = "";
+    for (const matcher of matchers) matcher.reset();
+  };
+  return {
+    push(line, frame = "\n") {
+      said.length = 0;
+      if (keyBytes >= 0) {
+        keyBytes += line.length + 1;
+        said.push(block.push(line));
+        if (KEY_END.test(line) || keyBytes >= KEY_HOLD) keyBytes = -1;
+        return said.filter(Boolean).join("\n");
+      }
+      const open = line.search(KEY_BEGIN);
+      if (open >= 0) {
+        if (open > 0) take(line.slice(0, open));
+        restart();
+        const rest2 = line.slice(open);
+        said.push(block.push(rest2));
+        keyBytes = rest2.length;
+        return said.filter(Boolean).join("\n");
+      }
+      take(line);
+      boundary = frame;
+      return said.filter(Boolean).join("\n");
+    },
+    flush() {
+      said.length = 0;
+      if (held !== "" && gone < held.length) said.push(block.push("***"));
+      held = "";
+      gone = 0;
+      offset = 0;
+      boundary = "";
+      keyBytes = -1;
+      for (const matcher of matchers) matcher.reset();
+      said.push(block.flush());
+      return said.filter(Boolean).join("\n");
+    }
+  };
+}
 
 // src/defaults/dibber.ts
 var DIBBER_VERSION = "0.4.0";
@@ -2960,7 +3142,17 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
     const activity = ctx.agent_activity;
     const storePaths = typeof activity?.command === "string" && activity.command.trim() === settingsCommand.trim() && Array.isArray(activity.paths) && activity.paths.every((path) => typeof path === "string") ? activity.paths : builtinAgentActivityPaths(command, cwd);
     const secrets = secretValues(process.env, ctx.mask_env);
-    const tail = (s) => maskLegOutput(s, secrets).split("\n").map((l) => l.trimEnd()).filter((l) => l.trim() !== "").slice(-20).map((l) => l.length > 200 ? `${l.slice(0, 199)}\u2026` : l).join("\n  ");
+    const tail = (s) => {
+      const masker = createLegMasker(secrets);
+      const frames = s.split(/(\r?\n)/);
+      const masked = [];
+      for (let i = 0; i < frames.length; i += 2) {
+        const out2 = masker.push(frames[i], frames[i + 1] === "\r\n" ? "\r\n" : "\n");
+        if (out2) masked.push(out2);
+      }
+      masked.push(masker.flush());
+      return masked.join("\n").split("\n").map((l) => l.trimEnd()).filter((l) => l.trim() !== "").slice(-20).map((l) => l.length > 200 ? `${l.slice(0, 199)}\u2026` : l).join("\n  ");
+    };
     const lastOutput = (so, se) => {
       const out2 = tail(so), err = tail(se);
       return (err ? `; last stderr:

@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { LegError } from '../runner/legClient.mjs';
 import { newestWrite, treeCpuMs } from '../runner/log';
 import { builtinAgentActivityPaths, readOnlyHarness, readOnlyVersionSupported } from '../runner/harness';
-import { maskLegOutput, secretValues } from '../runner/mask';
+import { createLegMasker, secretValues } from '../runner/mask';
 import { dibberWords } from './dibber';
 import { gitBuffer } from './git.mjs';
 import { readOnlyWorkspace } from './read-only-workspace';
@@ -491,10 +491,20 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
     // The agent's last output (2026-10-24; B-256): the last lines of both streams, bounded — what a
     // failed leg's error carries, so the runner's log alone can diagnose it, whether the agent
     // exited non-zero or exited 0 and the checks after it failed.
-    // Mask on intact streams, before selecting lines, trimming or clipping any of them.
+    // Mask each stream before selecting or clipping lines, preserving wrap boundaries.
     const secrets = secretValues(process.env, ctx.mask_env);
-    const tail = (s: string) => maskLegOutput(s, secrets).split('\n').map((l) => l.trimEnd()).filter((l) => l.trim() !== '').slice(-20)
-      .map((l) => l.length > 200 ? `${l.slice(0, 199)}…` : l).join('\n  ');
+    const tail = (s: string) => {
+      const masker = createLegMasker(secrets);
+      const frames = s.split(/(\r?\n)/);
+      const masked: string[] = [];
+      for (let i = 0; i < frames.length; i += 2) {
+        const out = masker.push(frames[i], frames[i + 1] === '\r\n' ? '\r\n' : '\n');
+        if (out) masked.push(out);
+      }
+      masked.push(masker.flush());
+      return masked.join('\n').split('\n').map((l) => l.trimEnd()).filter((l) => l.trim() !== '').slice(-20)
+        .map((l) => l.length > 200 ? `${l.slice(0, 199)}…` : l).join('\n  ');
+    };
     // Keep stdout last when present: the runner's stored failure detail uses the last line.
     const lastOutput = (so: string, se: string) => {
       const out = tail(so), err = tail(se);
