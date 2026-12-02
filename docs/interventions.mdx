@@ -2589,3 +2589,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** the handover asked for #573 to be merged once green; its test passed on e27dfdb4 merged into main e61256bb, and no merge leg ran (claims: B-456 fix, B-449 fix, B-442 implement)
 - **Resolution:** gh pr merge 573 --match-head-commit e27dfdb4 → 0592a0d5; next records branch docs/interventions-1202f
 - **Autonomous handling:** routine: a records PR merge under the owner's 2026-11-30 approval; it also gives a sync
+
+## 2026-12-02 11:17 — Owner answered review-rounds-8 for B-454 and B-438: merge
+
+- **Host:** bering
+- **Tickets:** B-454 (#557), B-438 (#551)
+- **Why it was needed:** both tickets were blocked on review-rounds-8 since the night with one carried-forward blocker each; the owner accepted the supervisor's recommendations in this session: B-454, rely on the executor's orphan sweep for a probe sandbox stranded at a drain; B-438, accept matched local timing profiles instead of CI's per-file history
+- **Resolution:** the ruling posted on #557 and #551; baton owner resolve baton B-454|B-438 review-rounds-8 merge with the owner key and released CLI 0.1.4 (ok); both unblocked, suspended at reviewed for their merge legs. B-438's workflow patch (docs/plans/B-438-ci-shards.patch) stays the owner's to apply
+- **Autonomous handling:** none: an owner decision; it waited about 8 hours for the owner
