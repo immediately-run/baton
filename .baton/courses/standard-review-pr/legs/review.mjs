@@ -536,7 +536,7 @@ function createLegMasker(secrets) {
   const out = (text) => {
     for (const line of text.split("\n")) said.push(block.push(line));
   };
-  const take = (line) => {
+  const take = (line, final = false) => {
     const text = held + line;
     const hold = held.length;
     const base = offset - hold;
@@ -550,10 +550,11 @@ function createLegMasker(secrets) {
       crossed = Math.max(crossed, match.crossed);
       leading = Math.max(leading, match.leading);
     }
-    const cut = first - base;
+    const cut = (final ? end : first) - base;
     const spans = literalSpans(line, literals).map(([s, e]) => [s + hold, e + hold]);
     if (hold > 0) spans.push([0, crossed - base]);
     if (leading > offset) spans.push([hold, leading - base]);
+    if (final && first < end) spans.push([first - base, cut]);
     let text_ = "";
     let at = 0;
     let nextGone = Math.max(0, gone - cut);
@@ -581,7 +582,7 @@ function createLegMasker(secrets) {
     for (const matcher of matchers) matcher.reset();
   };
   return {
-    push(line, frame = "\n") {
+    push(line, frame = "\n", final = false) {
       said.length = 0;
       if (keyBytes >= 0) {
         keyBytes += line.length + 1;
@@ -598,7 +599,7 @@ function createLegMasker(secrets) {
         keyBytes = rest2.length;
         return said.filter(Boolean).join("\n");
       }
-      take(line);
+      take(line, final);
       boundary = frame;
       return said.filter(Boolean).join("\n");
     },
@@ -2934,9 +2935,11 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
     const tail = (s) => {
       const masker = createLegMasker(secrets);
       const frames = s.split(/(\r?\n)/);
+      let end = frames.length - 1;
+      while (end >= 0 && frames[end].trim() === "") end -= 2;
       const masked = [];
-      for (let i = 0; i < frames.length; i += 2) {
-        const out2 = masker.push(frames[i], frames[i + 1] === "\r\n" ? "\r\n" : "\n");
+      for (let i = 0; i <= end; i += 2) {
+        const out2 = masker.push(frames[i], frames[i + 1] === "\r\n" ? "\r\n" : "\n", i === end);
         if (out2) masked.push(out2);
       }
       masked.push(masker.flush());

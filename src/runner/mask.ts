@@ -261,8 +261,9 @@ function completeLiterals(text: string, literals: readonly string[]) {
  *  without it (the value wrapped). CRLF also admits the CR as literal data before a wrap.
  *  Match spans refer to the same line content in each interpretation, so mask their union.
  *  `push` takes one line (never with its `\n`: the stream's own) and returns what may leave
- *  now, joined by `\n` — `''` while a block, or a tail, is held; `flush` returns the rest at
- *  the stream's end: the `***` a held tail leaves and an unclosed block's. */
+ *  now, joined by `\n` — `''` while a block, or a tail, is held. When the caller knows a line
+ *  is final, `push` masks any pending literal suffix in place instead of leaving it for `flush`.
+ *  `flush` returns the rest: the `***` a held tail leaves and an unclosed block's. */
 export function createLegMasker(secrets: readonly string[]) {
   // Keep raw CR as a matchable character, as well as the LF spelling for normalized output.
   // Drop a final LF so a value can be masked without waiting for another line.
@@ -281,7 +282,7 @@ export function createLegMasker(secrets: readonly string[]) {
   const out = (text: string) => {
     for (const line of text.split('\n')) said.push(block.push(line));
   };
-  const take = (line: string) => {
+  const take = (line: string, final = false) => {
     const text = held + line;
     const hold = held.length;
     const base = offset - hold;
@@ -295,12 +296,13 @@ export function createLegMasker(secrets: readonly string[]) {
       crossed = Math.max(crossed, match.crossed);
       leading = Math.max(leading, match.leading);
     }
-    const cut = first - base;
+    const cut = (final ? end : first) - base;
     const spans = literalSpans(line, literals).map(([s, e]): [number, number] => [s + hold, e + hold]);
     // Every crossing that started in the hold overlaps its mask. A match starting on a bare
     // boundary, without touching held characters, is a separate run unless the spans overlap.
     if (hold > 0) spans.push([0, crossed - base]);
     if (leading > offset) spans.push([hold, leading - base]);
+    if (final && first < end) spans.push([first - base, cut]);
     let text_ = '';
     let at = 0;
     let nextGone = Math.max(0, gone - cut);
@@ -332,7 +334,7 @@ export function createLegMasker(secrets: readonly string[]) {
     for (const matcher of matchers) matcher.reset();
   };
   return {
-    push(line: string, frame: '\n' | '\r\n' = '\n'): string {
+    push(line: string, frame: '\n' | '\r\n' = '\n', final = false): string {
       said.length = 0;
       if (keyBytes >= 0) {
         keyBytes += line.length + 1;
@@ -350,7 +352,7 @@ export function createLegMasker(secrets: readonly string[]) {
         keyBytes = rest.length;
         return said.filter(Boolean).join('\n');
       }
-      take(line);
+      take(line, final);
       boundary = frame;
       return said.filter(Boolean).join('\n');
     },

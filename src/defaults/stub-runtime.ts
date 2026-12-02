@@ -484,10 +484,14 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
     const secrets = secretValues(process.env, ctx.mask_env);
     const tail = (s: string) => {
       const masker = createLegMasker(secrets);
+      // Trailing blank frames do not appear in the tail. End on the last content line so a
+      // held literal suffix is redacted on that line, not emitted separately by flush().
       const frames = s.split(/(\r?\n)/);
+      let end = frames.length - 1;
+      while (end >= 0 && frames[end].trim() === '') end -= 2;
       const masked: string[] = [];
-      for (let i = 0; i < frames.length; i += 2) {
-        const out = masker.push(frames[i], frames[i + 1] === '\r\n' ? '\r\n' : '\n');
+      for (let i = 0; i <= end; i += 2) {
+        const out = masker.push(frames[i], frames[i + 1] === '\r\n' ? '\r\n' : '\n', i === end);
         if (out) masked.push(out);
       }
       masked.push(masker.flush());
