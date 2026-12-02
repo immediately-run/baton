@@ -34,6 +34,8 @@ export interface SourceTicket extends PostedTicket {
 export interface TicketsResult {
   tickets: SourceTicket[];
   closed: { id: string; as: 'done' | 'withdrawn' }[];
+  /** Existing historical records omitted from the board. Used only for offline reference checks. */
+  historicalIds?: string[];
 }
 
 /** A ticket source (R-BTN-74, §4.2): what a repository's `.baton/tickets.mjs` default-exports,

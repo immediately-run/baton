@@ -168,7 +168,7 @@ describe('S-BTN-175 the request', () => {
     expect(repo.git('rev-parse', 'HEAD')).toBe(before);
     // The file is the markdown source's ticket, the sentence its title and description.
     const text = execFileSync('git', ['-C', repo.bare, 'show', 'main:tickets/B-1.mdx'], { encoding: 'utf8' });
-    expect(parseFrontmatter(text)).toMatchObject({ id: 'B-1', course: 'create-spec', status: 'available', tags: ['request'], title: `B-1 — ${SENTENCE}`, description: SENTENCE });
+    expect(parseFrontmatter(text)).toMatchObject({ id: 'B-1', course: 'create-spec', status: 'orchestrator', tags: ['request'], title: `B-1 — ${SENTENCE}`, description: SENTENCE });
 
     // The next sync posts it at the course's start, its start leg ready — the next claim starts `converse`.
     await later();

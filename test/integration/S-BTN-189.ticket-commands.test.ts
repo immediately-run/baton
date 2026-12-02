@@ -82,8 +82,11 @@ describe('S-BTN-189 the ticket commands', () => {
     const said: string[] = [];
     await initMain(['--course', 'create-pr'], { root: repo.dir, log: (l) => said.push(l) });
     expect(said).toContain('baton: tickets/HOW-TICKETS-WORK.md — how tickets work in this repository, generated');
-    expect(said).toContain('baton: .dibber/config.json — written: Dibber writes the ticket files, Baton gives their numbers (coordinator)');
-    expect(JSON.parse(readFileSync(join(repo.dir, '.dibber', 'config.json'), 'utf8'))).toMatchObject({ store: 'tickets', prefix: 'B', coordinator: { next: expect.arrayContaining(['tickets', 'next', 'ticket-<prefix>', '--coordinator']) } });
+    expect(said).toContain('baton: .dibber/config.json — written: Dibber writes the ticket files; Baton supplies numbers and state (coordinator)');
+    expect(JSON.parse(readFileSync(join(repo.dir, '.dibber', 'config.json'), 'utf8'))).toMatchObject({ store: 'tickets', prefix: 'B', coordinator: {
+      next: expect.arrayContaining(['tickets', 'next', 'ticket-<prefix>', '--coordinator']),
+      status: expect.arrayContaining(['tickets', 'status', '<ids>', '--coordinator']),
+    } });
     const page = join(repo.dir, 'tickets', 'HOW-TICKETS-WORK.md');
     const want = readFileSync(page, 'utf8');
     expect(want).toContain('# How tickets work');

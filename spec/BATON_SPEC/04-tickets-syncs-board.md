@@ -142,7 +142,8 @@ numbers.
     line per finding, 0 with none, 2 for an unreadable root or a malformed `baton.json`. The
     `check` settings are in `.baton/baton.json`, each off by default. Findings:
     - the source's own refusals and the board post's validation (§4.4);
-    - a `depends_on` entry that names no live or closed ticket of this repository (another
+    - a `depends_on` entry that names no ticket known to this repository's source, including
+      historical ids an ejected source returns as `historicalIds` solely for this check (another
       repository's qualified id is the sync's to resolve, §4.4);
     - with `check.depends_line`, a markdown ticket whose `**Depends on:**` body line — it runs
       to the next blank line or `**Label:**` line — differs from its `depends_on`; a ticket

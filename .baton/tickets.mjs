@@ -440,12 +440,30 @@ var entry_default = {
   versions: "pinned",
   reportUnranked: true,
   async tickets(ctx) {
-    const files = readItems(ctx.root, ctx.settings.items).filter((f) =>
-      /^\w[\w-]*\.mdx$/.test(f.path) ||
-      (/^archive\/\w[\w-]*\.mdx$/.test(f.path) && WITHDRAWN.has(str(parseFrontmatter(f.text)?.status))));
+    const files = [];
+    const historicalIds = [];
+    const historicalPaths = new Map();
+    for (const f of readItems(ctx.root, ctx.settings.items)) {
+      if (/^\w[\w-]*\.mdx$/.test(f.path)) {
+        files.push(f);
+      } else if (/^archive\/\w[\w-]*\.mdx$/.test(f.path)) {
+        const fm = parseFrontmatter(f.text);
+        const id = str(fm?.id);
+        if (id == null || (fm.kind !== undefined && fm.kind !== 'ticket')) continue;
+        if (WITHDRAWN.has(str(fm.status))) files.push(f);
+        else {
+          if (historicalPaths.has(id)) throw new Error(`${f.path}: id ${id} already appears in ${historicalPaths.get(id)}`);
+          historicalPaths.set(id, f.path);
+          historicalIds.push(id);
+        }
+      }
+    }
     const result = stampMarkdownVersions(ctx.root, ticketsMarkdown(files, ctx.settings), ctx.settings.items);
+    for (const { id } of [...result.tickets, ...result.closed]) {
+      if (historicalPaths.has(id)) throw new Error(`${historicalPaths.get(id)}: id ${id} also appears in the board's ticket source`);
+    }
     for (const t of result.tickets) t.repos = (t.repos ?? []).filter((r) => !/^immediately-run\/docs$/i.test(r));
-    return observeMarkdownNeeds(result);
+    return observeMarkdownNeeds({ ...result, historicalIds });
   },
   // The ticket's blob at its version (§4.5): what the runner reads, exactly as it reads
   // the file at the claim's snapshot today. `checkout` is the runner's home checkout.

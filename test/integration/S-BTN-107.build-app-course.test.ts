@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { call as hostCall } from '#host';
 import { initMain, parseSyncArgs, syncMain } from '../../src/defaults/cli';
+import type { PrFact } from '../../src/defaults/course-pr';
 import { setMachineKeys } from '../../src/defaults/ticket-state';
 import { ORIGIN, rows, setClock, syncToken } from '../helpers';
 
@@ -21,6 +22,8 @@ const T0 = Date.parse('2026-10-18T12:00:00Z');
 const init = (root: string, ...argv: string[]) => initMain(argv, { root, log: () => {} });
 
 class BuildAppCourse extends GitRepo {
+  private readonly facts: PrFact[] = [];
+
   /** The remote a leg's close pushes its ticket write to. */
   get remote(): string { return this.bare; }
   constructor() {
@@ -38,17 +41,20 @@ class BuildAppCourse extends GitRepo {
     execFileSync('git', ['-C', this.dir, 'commit', '-qm', `baton:close ${ticket} ${leg}`], { stdio: 'ignore' });
   }
   commit(message = 'step'): string { return super.commit(message); }
+  mergeChild(n: number): void {
+    this.facts.push({ number: n, head: `claude/APP-1-${n}-slice`, state: 'merged', mergedAt: T0, mergeSha: String(n).repeat(40), pushedAt: T0, pushes: [T0], checks: [], reviews: [] });
+  }
   /** One sync through the local host; `facts` false passes no recorded facts (and no forge token). */
   async sync(facts = true): Promise<void> {
     const extra: string[] = [];
     if (facts) {
       const file = join(this.dir, '.baton', 'facts.json');
-      writeFileSync(file, '[]');
+      writeFileSync(file, JSON.stringify(this.facts));
       extra.push('--facts', file);
     }
     const token = await syncToken();
     const args = parseSyncArgs(['--root', this.dir, '--url', ORIGIN, ...extra], {});
-    await syncMain({ ...args, auth: () => ({ Authorization: `Bearer ${token}` }), transport: (req) => hostCall(req), log: () => {} });
+    expect(await syncMain({ ...args, auth: () => ({ Authorization: `Bearer ${token}` }), transport: (req) => hostCall(req), log: () => {} })).toBe(0);
   }
 }
 
@@ -73,8 +79,8 @@ const nextOf = (id: string) => rows('SELECT leg, state, waiting_on FROM ticket_n
 
 const request = (answer?: string) =>
   `---\nid: APP-1\ntitle: An online Blokus\ncourse: build-app\n${answer ? `answer: ${answer}\n` : ''}---\n\nBuild an online version of the board game Blokus.\n`;
-const child = (n: number, status?: string) =>
-  `---\nid: APP-1-${n}\ntitle: APP-1-${n} — slice ${n}\nparent: APP-1\ncourse: create-pr\norder: ${n}\n${status ? `status: ${status}\n` : ''}---\n`;
+const child = (n: number) =>
+  `---\nid: APP-1-${n}\ntitle: APP-1-${n} — slice ${n}\nparent: APP-1\ncourse: create-pr\norder: ${n}\nstatus: orchestrator\n---\n`;
 const step = async () => {
   repo.commit();
   await later();
@@ -127,10 +133,11 @@ describe('S-BTN-107 the build-app course', () => {
     expect(await rows('SELECT id, course_id FROM tickets WHERE id LIKE ? ORDER BY id', 'docs:APP-1-%')).toEqual([
       { id: 'docs:APP-1-1', course_id: 'create-pr' }, { id: 'docs:APP-1-2', course_id: 'create-pr' },
     ]);
-    repo.write('tickets/app-1-1.md', child(1, 'done'));
+    repo.mergeChild(1);
     await step();
+    expect(await stationOf('APP-1-1')).toMatchObject({ station: 'merged' });
     expect(await nextOf('APP-1')).toEqual([{ leg: 'verify', state: 'waiting', waiting_on: 'children' }]);
-    repo.write('tickets/app-1-2.md', child(2, 'done'));
+    repo.mergeChild(2);
     await step();
     expect(await nextOf('APP-1')).toEqual([{ leg: 'verify', state: 'ready', waiting_on: null }]);
 
@@ -140,7 +147,7 @@ describe('S-BTN-107 the build-app course', () => {
     await step();
     expect(await stationOf('APP-1')).toMatchObject({ station: 'building', next_leg: 'verify', path_len: 6 });
     expect(await nextOf('APP-1')).toEqual([{ leg: 'verify', state: 'waiting', waiting_on: 'children' }]);
-    repo.write('tickets/app-1-3.md', child(3, 'done'));
+    repo.mergeChild(3);
     await step();
     expect(await nextOf('APP-1')).toEqual([{ leg: 'verify', state: 'ready', waiting_on: null }]);
     repo.marker('APP-1', 'verify', 'shipped', null);

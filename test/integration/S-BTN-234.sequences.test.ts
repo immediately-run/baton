@@ -319,8 +319,8 @@ describe('S-BTN-234 the CLI half: Baton is Dibber\'s coordinator (B-176, B-326)'
     repo.publish();
     await later();
     await repo.sync();
-    // The CLI signs at the current clock; explicitly age the closure past the UI's 24-hour window.
-    await withCore((c) => c.store.exec('UPDATE closed_tickets SET closed_at = ? WHERE ticket_id = ?', Date.now() - 48 * 3600_000, 'ops:B-2'));
+    // The sync closed the ticket at T0 + 11 minutes; the CLI read advances the clock to now.
+    expect(await rows('SELECT closed_at FROM closed_tickets WHERE ticket_id = ?', 'ops:B-2')).toEqual([{ closed_at: T0 + 11 * 60_000 }]);
     const result = await repo.tickets('status', 'B-1', 'B-2', 'B-3', '--coordinator', '-i', keyFile, '--url', ORIGIN);
     expect(result).toMatchObject({ code: 0, err: [] });
     expect(result.out.map((line) => JSON.parse(line))).toEqual([{ tickets: {
