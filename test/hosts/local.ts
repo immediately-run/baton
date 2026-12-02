@@ -27,15 +27,24 @@ async function fresh(trace = true) {
   const { db, store: sqlite } = openStore(':memory:');
   const store = trace ? recordingStore(sqlite, () => origins.getStore() ?? null, () => h?.core.now() ?? 0) : sqlite;
   h = new LocalHost({ store, config, alarm: 'manual' });
-  await h.start();
-  beginTrace(h.core.store, h.core.now());
-  return { host: h, db };
+  try {
+    await h.start();
+    if (trace) beginTrace(h.core.store, h.core.now());
+    return { host: h, db };
+  } catch (error) {
+    try { await h.stop(); } finally { db.close(); }
+    throw error;
+  }
 }
 
-let { host, db } = await fresh();
+// Node-only unit tests share the setup hook, but should not migrate a database they never use.
+let fixture: ReturnType<typeof fresh> | undefined;
+let recordTrace = true;
 
 /** The host under test, for tests that drive it directly. */
-export const current = () => host;
+export async function current(): Promise<LocalHost> {
+  return (await (fixture ??= fresh(recordTrace))).host;
+}
 
 /** B-254 (R-BTN-197): the client version the harness's own requests name — the recommended one,
  *  so the suite runs inside the served window. S-BTN-227 sends its own values through `raw`. */
@@ -59,6 +68,7 @@ export async function call(req: Request): Promise<Response> {
 export async function raw(req: Request): Promise<Response> {
   const url = new URL(req.url);
   const origin: Origin = { kind: 'request', method: req.method, path: url.pathname + url.search, body: parse(req.body ? await req.clone().text() : undefined) };
+  const host = await current();
   const res = await origins.run(origin, () => host.handle(req));
   origin.status = res.status;
   origin.response = parse(await res.clone().text());
@@ -75,7 +85,8 @@ function parse(text: string | undefined): unknown {
 }
 
 /** Run `fn` with the core, in its turn in the queue. */
-export function withCore<T>(fn: (core: BatonCore) => T | Promise<T>): Promise<T> {
+export async function withCore<T>(fn: (core: BatonCore) => T | Promise<T>): Promise<T> {
+  const host = await current();
   return host.queue.run(() => fn(host.core));
 }
 
@@ -90,17 +101,20 @@ export async function withStore<T>(fn: (store: Store) => T): Promise<T> {
 }
 
 /** One alarm tick, in its turn — its commits are steps of the trace too (R3-1244). */
-export function tick(): Promise<void> {
+export async function tick(): Promise<void> {
+  const host = await current();
   return origins.run({ kind: 'alarm' }, () => host.tick());
 }
 
 export const tickHost = tick;
 
-export function withTenantReceiver<T>(fn: (core: BatonCore, receive: (req: Request) => Promise<Response>) => Promise<T>): Promise<T> {
+export async function withTenantReceiver<T>(fn: (core: BatonCore, receive: (req: Request) => Promise<Response>) => Promise<T>): Promise<T> {
+  const host = await current();
   return fn(host.core, (req) => host['receive'](req));
 }
 
 export async function restartForTenantAlarm<T>(at: number, inspect: (store: Store) => T) {
+  const host = await current();
   await host.stop();
   // Unlike workerd, the local scheduler reconstructs its timer from the stored deadline.
   const upgraded = new LocalHost({ store: host['opts'].store, config });
@@ -124,9 +138,12 @@ export async function restartForTenantAlarm<T>(at: number, inspect: (store: Stor
 
 /** Every test starts from an empty Baton: a new in-memory database. */
 export async function reset({ trace = true } = {}): Promise<void> {
-  await host.stop();
-  db.close();
-  ({ host, db } = await fresh(trace));
+  const previous = fixture;
+  fixture = undefined;
+  recordTrace = trace;
+  if (!previous) return;
+  const { host, db } = await previous;
+  try { await host.stop(); } finally { db.close(); }
 }
 
 /** Write the test's steps as its scenario's trace (R3-1244): test/.traces/<scenario>/<test>.itf.json,
