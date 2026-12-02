@@ -18,6 +18,7 @@ import { dirname, join, resolve } from 'node:path';
 import { callChannel, channelPath } from '../../src/runner/channel';
 import { Runner } from '../../src/runner/runner';
 import { builtinExecutor, type Executor, type Handle } from '../../src/runner/executor';
+import type { RunnerState } from '../../src/runner/state';
 import { call as hostCall } from '#host';
 import {
   course, cutover, ORIGIN, ownerCall, placed, rows, setClock, syncCall, ticket, TOKENS, claimRows,
@@ -328,6 +329,92 @@ describe('S-BTN-229 (the runner half): a runner holds several claims (R-BTN-4, R
     expect(said()).toContainEqual({ ev: 'close', ticket: 'docs:T-2' });
     expect(lines.some((l) => l.includes(`reattached to claim ${two} on docs:T-2`))).toBe(true);
   }, 120_000);
+
+  it('reattaches an ordinary leg and gives the following reads_only leg the verified ticket text', async () => {
+    const graph = { ...relay, legs: { ...relay.legs, gate: { ...relay.legs.gate, reads_only: true } } };
+    const home = new GitRepo('baton-229-resume-', { dir: homeDir });
+    const path = 'content/roadmap/T-1.mdx';
+    const verified = '# Verified source ticket\n';
+    const sourceReads = join(dir, 'source-reads');
+    home.write(path, 'checkout ticket, not the verified source');
+    home.write('.baton/tickets.mjs', `import { appendFileSync } from 'node:fs';
+export const versions = 'pinned';
+export function read() {
+  appendFileSync(${JSON.stringify(sourceReads)}, 'read\\n');
+  return { ticket: ${JSON.stringify(verified)} };
+}`);
+    home.write('.baton/courses/relay/course.json', JSON.stringify(graph));
+    const received = join(dir, 'review-ticket.json');
+    home.write('.baton/courses/relay/legs/gate.mjs', `import { readFileSync, writeFileSync } from 'node:fs';
+export const readsOnly = true;
+export function run(ctx) {
+  const { file, version } = ctx.ticket;
+  writeFileSync(${JSON.stringify(received)}, JSON.stringify({ file, version, text: file && readFileSync(file, 'utf8') }));
+  return { suspend: true, reached: 'adjudicated' };
+}
+export const close = () => null;
+export const handoff = () => null;`);
+    head = home.commit('versioned ticket and read-only successor');
+    const posted = await syncCall('/v1/sync/board', {
+      registry: [course(3, 3, { id: 'relay', course: graph })], sha: head, parent_sha: null,
+      source: { kind: 'custom', versions: 'pinned', cli: '0.0.0-test' },
+      tickets: [ticket('T-1', { course_id: 'relay', path, version: 'v1' })], closed: [],
+      stations: { 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) },
+    });
+    expect(posted.status, await posted.text()).toBe(200);
+
+    const stateFile = join(dir, 'state', 'restart.json');
+    const session = 'read-only-restart';
+    let interrupted = false;
+    let oldFile: string | undefined;
+    let ordinaryBrief: Parameters<Executor['start']>[0] | undefined;
+    const base = builtinExecutor();
+    const executor: Executor = {
+      ...base,
+      async start(o) {
+        if (o.brief.leg === 'check') {
+          ordinaryBrief = o;
+          oldFile = join(o.brief.paths[0], 'ticket.md');
+        }
+        return base.start(o);
+      },
+      async reattach(saved) {
+        expect(saved.session_id).toBe(ordinaryBrief?.brief.session_id);
+        return base.start(ordinaryBrief!);
+      },
+      async end() { return { status: 'ended', result: { reached: 'checked', next: 'gate' } }; },
+    };
+    const api = runnerApi({ transport: async (req) => {
+      if (interrupted) throw new Error('first runner interrupted');
+      return hostCall(req);
+    } });
+    const first = makeRunner({ session, stateFile, executor, api });
+    const running = first.runOnce();
+    work.push(running);
+    await until(said, (v) => v.some((x) => x.ev === 'start'), 'the ordinary leg starts');
+    const saved = readFileSync(stateFile, 'utf8');
+    const view = readFileSync(`${stateFile}.view`, 'utf8');
+    const state = JSON.parse(saved) as RunnerState;
+    expect(state.claims?.[0]?.ctx?.ticket).toEqual({ id: 'docs:T-1', path, home: 'docs', version: 'v1' });
+
+    // Keep the state at interruption, then drain the first instance locally without reporting its
+    // teardown to Baton. The executor supplies the interrupted session's result on reattach.
+    interrupted = true;
+    first.stop();
+    await running;
+    writeFileSync(stateFile, saved);
+    writeFileSync(join(homeDir, path), 'checkout changed while the runner was stopped');
+    const lines: string[] = [];
+    const resumed = makeRunner({ session, stateFile, executor, log: (line: string) => lines.push(line) });
+    const out = await resumed.runOnce();
+    expect(out, lines.join('\n')).toMatchObject({ end_reason: 'suspended:adjudicated' });
+    const review = JSON.parse(readFileSync(received, 'utf8'));
+    expect(review).toEqual({ file: expect.any(String), version: 'v1', text: verified });
+    expect(review.file).not.toBe(oldFile);
+    expect(readFileSync(sourceReads, 'utf8')).toBe('read\n');
+    expect(state.claims?.[0]?.verified_ticket_text).toBe(verified);
+    expect(view).not.toContain('verified_ticket_text');
+  }, 60_000);
 
   it('a pinned session reattached after a restart ends at its run\'s advance, its forge proof counted as asked for (B-131)', async () => {
     await post(['T-1']);

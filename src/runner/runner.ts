@@ -246,6 +246,7 @@ export class Runner {
       ...[...this.slots].filter((x) => x.claimId != null && !x.ended).map((x) => ({
         id: x.claimId!, ticket_id: x.ticket, nonce: x.nonce,
         ...(x.requestId ? { request_id: x.requestId } : {}), checkout: x.checkout, ...x.place,
+        ...(x.verifiedTicketText === undefined ? {} : { verified_ticket_text: x.verifiedTicketText }),
       })),
     ];
     this.state.set({ claims: held, claim: held[0] ? { id: held[0].id, ticket_id: held[0].ticket_id, nonce: held[0].nonce } : null });
@@ -777,6 +778,7 @@ export class Runner {
         slot.ticket = p.ticket_id;
         slot.nonce = p.nonce;
         slot.requestId = p.request_id;
+        slot.verifiedTicketText = p.verified_ticket_text;
         this.epoch++;
         this.slots.add(slot);
         this.persisted = this.persisted.filter((x) => x.id !== p.id);

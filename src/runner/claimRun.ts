@@ -227,6 +227,8 @@ export class ClaimRun {
   cloneIndex: number | null = null;
   /** R-BTN-72 (B-188): the running leg's place, persisted for a restart's reattach. */
   place: Pick<PersistedClaim, 'run_id' | 'seq' | 'leg' | 'at' | 'handle' | 'ctx'> = {};
+  /** Kept separately from the running leg's context, which may omit the ticket file. */
+  verifiedTicketText?: string;
   /** R-BTN-202 (B-248): a leg run under a local order while Baton is unreachable — no claim (R-BTN-18), no
    *  lease: nothing fences it, and no beat reports it. */
   offline = false;
@@ -808,15 +810,20 @@ export class ClaimRun {
     // B-252 (R-BTN-74): a ticket with no `path` has no file in the checkout for the legs to read.
     // When the source's read handed its ticket back as text — the markdown a pathless source
     // returns, its frontmatter the markdown source's keys — that text is the legs' ticket file:
-    // written once, mode 0600, into the claim's scratch (every leg session's path, removed at
-    // the claim's end). A read-only leg also uses the verified text for tickets with a path;
-    // ordinary legs with a path still see the checkout copy.
+    // written mode 0600 into the claim's scratch (every leg session's path, removed at the
+    // claim's end). Read-only legs use verified text even for tickets with a path; ordinary
+    // legs with a path still see the checkout copy. On restart, regenerate the file for later
+    // legs from private state, never from a previous leg's scratch path for a read-only course.
     let ticketFile: string | null = null;
+    const readsOnly = [...course.graph.legs.values()].some((leg) => leg.readsOnly);
+    if (readsOnly && typeof versionCheck.ticket === 'string') this.verifiedTicketText = versionCheck.ticket;
+    const ticketText = readsOnly ? this.verifiedTicketText : !claim.path ? versionCheck.ticket : undefined;
     const resumedFile = (reattached?.ctx.ticket as { file?: unknown } | undefined)?.file;
-    if (typeof resumedFile === 'string') ticketFile = resumedFile;
-    else if (typeof versionCheck.ticket === 'string' && (!claim.path || [...course.graph.legs.values()].some((leg) => leg.readsOnly))) {
+    if (typeof ticketText === 'string') {
       ticketFile = join(scratch, 'ticket.md');
-      writeFileSync(ticketFile, versionCheck.ticket, { mode: 0o600 });
+      writeFileSync(ticketFile, ticketText, { mode: 0o600 });
+    } else if (!readsOnly && typeof resumedFile === 'string') {
+      ticketFile = resumedFile;
     }
     this.inflight = { claimId, ticket, course, leg: null, legAt: this.o.now(), child: null, waiters: [] };
     // B-134: the claim answer's scope — the ticket's home and its `repos:` — against which each
