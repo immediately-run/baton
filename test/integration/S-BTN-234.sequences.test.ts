@@ -331,8 +331,14 @@ describe('S-BTN-234 the CLI half: Baton is Dibber\'s coordinator (B-176, B-326)'
     // Optional real-release check, without making the offline suite download a package.
     const dibber = process.env.BATON_TEST_DIBBER_ENTRY;
     if (!dibber) return;
+    const delegated = await makeApiKey('dibber status');
+    expect((await keyCall(opsOwner, '/v1/owner/ops/grants', {
+      public_key: delegated.line, hostname: 'dibber-test', capabilities: [],
+    })).status).toBe(200);
+    const bearerFile = join(dirname(keyFile), 'dibber-api-key');
+    writeFileSync(bearerFile, delegated.key, { mode: 0o600 });
     const server = createServer(async (req, res) => {
-      const answer = await hostCall(new Request(`http://${req.headers.host}${req.url}`, { headers: req.headers as Record<string, string> }));
+      const answer = await hostCall(new Request(`${ORIGIN}${req.url}`, { headers: req.headers as Record<string, string> }));
       res.writeHead(answer.status);
       res.end(await answer.text());
     }).listen(0, '127.0.0.1');
@@ -340,9 +346,11 @@ describe('S-BTN-234 the CLI half: Baton is Dibber\'s coordinator (B-176, B-326)'
       await once(server, 'listening');
       const address = server.address();
       if (!address || typeof address === 'string') throw new Error('expected a TCP socket');
-      config.coordinator.status = [process.execPath, CLI, 'tickets', 'status', '<ids>', '--coordinator', '-i', keyFile, '--url', `http://127.0.0.1:${address.port}`];
+      config.coordinator.status = [process.execPath, CLI, 'tickets', 'status', '<ids>', '--coordinator', '-i', bearerFile, '--url', `http://127.0.0.1:${address.port}`];
       writeFileSync(configPath, JSON.stringify(config));
-      const { stdout } = await promisify(execFile)(process.execPath, [dibber, 'list', '--json'], { cwd: repo.dir, timeout: 40_000 });
+      await promisify(execFile)(process.execPath, config.coordinator.status.slice(1).map((arg: string) => arg === '<ids>' ? 'B-1' : arg), { cwd: repo.dir, timeout: 40_000 });
+      const { stdout, stderr } = await promisify(execFile)(process.execPath, [dibber, 'list', '--json'], { cwd: repo.dir, timeout: 40_000 });
+      expect(stderr).toBe('');
       expect(JSON.parse(stdout)).toEqual(expect.arrayContaining([
         expect.objectContaining({ id: 'B-1', status: 'orchestrator', ready: false, coordinator: { state: 'blocked', closed: false, reason: 'filed' } }),
       ]));
