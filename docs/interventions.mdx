@@ -2781,3 +2781,83 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** the owner asked the vltava2 session to implement B-464 by hand, so that vltava2 can return at --concurrency 1; B-464 was first in order and bering would have claimed it at its next free slot
 - **Resolution:** the owner ran ticket hold baton:B-464 with the pinned CLI (the released 0.1.4 has no hold); Baton shows it held, reason owner, at 16:23. The vltava2 session claims it on claude/B-464-host-test-bound and opens a PR for baton-39's review
 - **Autonomous handling:** none
+
+## 2026-12-02 16:55 — Records and tickets: #579 merged by the owner; B-120 split, B-468 filed (#582)
+
+- **Host:** bering
+- **Tickets:** B-120, B-466, B-467, B-468; B-461 (#571); B-438, B-454
+- **Why it was needed:** the owner asked for B-120 to be split again and for implement legs to keep their work. B-461's merge leg (16:14) left #571 for a human, as its .baton changes require. The owner merged #579 at 16:54 while B-438's and B-454's merge legs ran
+- **Resolution:** #582 opens B-466 (regression detection retired), B-467 (confirmation by evidence) and B-468 (a draft PR, and the stub pushing what the agent left), and slims B-120 to depend on both. Its first check failed: B-466 and B-467 had no Trust section; fixed at 451b235f. The records continue on docs/interventions-1202h
+- **Autonomous handling:** a merge by hand during a merge leg moves main under it; the leg then refuses and is retried, costing one leg each
+
+## 2026-12-02 17:55 — GitHub Actions outage: no PR checks since 17:18
+
+- **Host:** bering
+- **Tickets:** #583 (B-464), #584, #577 (B-442); B-456
+- **Why it was needed:** no pull_request run has started on baton since 17:18 CET; githubstatus.com reports Actions in major outage and webhooks degraded. #583, #584 and #577's new head have no check, so nothing can merge by hand on a green check. The owner merged #585 at 17:45 during B-456's merge leg, which then refused (main moved) and is retried as transient
+- **Resolution:** none possible: merges wait for checks; the merge legs' own preflight still tests locally
+- **Autonomous handling:** Baton could raise a condition when the forge's checks stop starting for every PR at once, as the sync's lapses are
+
+## 2026-12-02 18:32 — vltava2 restarted with a 3600 s test gate (B-464)
+
+- **Host:** vltava2
+- **Tickets:** B-464 (#583); Fieldhouse #89, #91
+- **Why it was needed:** 1800 s test-gate timeouts on vltava2 even at --concurrency 1 (B-449, B-454)
+- **Resolution:** reported by the vltava2 session: B-464 (#583) and Fieldhouse #89 (BATON_RUN_TESTS_TIMEOUT_S in ENV_ALLOW) merged; on the owner's word vltava2 re-pinned to CLI 6ffa5c94, Fieldhouse ee7f5c9 and executor sha256:7fde2a58…, and restarted at 18:28 CET (session run-20261202-172854-r1, --concurrency 1, BATON_RUN_TESTS_TIMEOUT_S=3600; the runner prints the 3600 s bound, and the acceptance check that it reaches the sandbox passed). Fieldhouse #91 (the installer's host.env) is open for the owner. bering stays on 141b907, which does not pass the variable into the sandbox
+- **Autonomous handling:** none: a capacity decision
+
+## 2026-12-02 18:32 — B-403's implement ended asking for an owner decision
+
+- **Host:** vltava2
+- **Tickets:** B-403
+- **Why it was needed:** the implement agent exited without a PR (contract-output at filed): "B-401's merged finding (#554) confirms that the forge can verify a PR landed, but Baton cannot verify that a claim pushed its head … Proposed ticket prerequisite: needs: [person:Decide and specify a durable claim-bound push receipt for B-403]"
+- **Resolution:** reported by the vltava2 session; B-403 left held and put to the owner, the same open decision B-401 closed on (its verification criterion)
+- **Autonomous handling:** the agent could not ask the owner: an implement leg that finds an owner decision missing should raise it (B-325's ask) rather than end contract-output
+
+## 2026-12-02 18:55 — B-454's merge preflight red; B-465 built in its first form
+
+- **Host:** bering
+- **Tickets:** B-454 (#557), B-465 (#586)
+- **Why it was needed:** B-454's merge leg (18:13–18:40) tested #557 merged with current main and npm test exited 1; the runner log keeps only the tail (B-440 tenant-boundary stderr, act() warnings), not the failing test's name, and the merge preflight's output is not in the leg archive. B-454 is held non-retryable:blocked. Separately, bering claimed B-465 at 18:20 and opened #586, the first form of the ticket, while the owner had not answered the proposal to rewrite it as a code check
+- **Resolution:** B-454 left held until a run on current main says whether main or #557 is red (GitHub Actions is in a major outage, so no PR check runs). B-465's rewrite is put to the owner again
+- **Autonomous handling:** the merge preflight's full test output should be kept with the leg's archive, so a red preflight names its failing tests
+
+## 2026-12-02 19:26 — main red on check:spec since #585; fixed by #589
+
+- **Host:** bering
+- **Tickets:** B-406, B-449, B-454, every create-pr gate
+- **Why it was needed:** npm run check:spec failed on main since #585 (829fc4b0, 17:45): "vitest.config.ts:58: reference to the consumer repository" — the test seed moved into vitest.config.ts names immediately-run/docs, which check-standalone bans outside its listed exemptions. B-406's fix leg found it ("reproduces on main") and ended blocked; B-454's merge preflight was red on it
+- **Resolution:** #589 exempts that one seed line, as wrangler.toml's is; check:spec OK and the check's self-test 7/7 locally; merged by the supervisor with no merge leg running (GitHub Actions in an outage, no CI). B-406 and B-454 to be retried
+- **Autonomous handling:** none: a change to main's own checks; a merge of #585's kind should run check:spec first
+
+## 2026-12-02 19:41 — B-465 held and rewritten as a code check
+
+- **Host:** bering
+- **Tickets:** B-465 (#586, #590)
+- **Why it was needed:** B-465's first form handed the merge agent the owner's recorded answer and left the merge decision to a model; bering built it as #586 before the owner had answered the proposal to rewrite it
+- **Resolution:** the owner held B-465 (pinned CLI with --dev: 0.1.4 has no ticket hold, and the 0.1.5 it recommends is not on npm). #590 rewrites it: the merge stub decides from Baton's record (review verdicts, review-rounds answers) whether the tested head may merge, merges it, and starts the agent only to close. #586 to be closed unmerged once its running fix leg ends; then the owner unholds
+- **Autonomous handling:** none: a design decision. The CLI's recommended release (0.1.5) is unpublished: owners are pointed at a version npm does not have
+
+## 2026-12-02 19:47 — B-404's fix push refused by GitHub (commit_refs_rules); vltava2's first full suite
+
+- **Host:** vltava2
+- **Tickets:** B-404 (#587)
+- **Why it was needed:** reported by the vltava2 session: B-404's fix leg ended blocked at pr-open at 19:48 CET, under a minute in: "git push refused: ! [remote rejected] 86066be0 -> claude/B-404-create-pr-fact-legs (fatal error in commit_refs_rules)", most likely the preparation commit, during GitHub's Actions/webhooks incident. Before it, run-tests on vltava2 took about 44 min under the 3600 s bound and returned a real verdict (red; main's check:spec was red until #589 at 19:3x)
+- **Resolution:** retried with the owner key and the released CLI. If the refusal repeats, check for a ruleset on claude/* refusing the preparation commit
+- **Autonomous handling:** a forge error in the ruleset evaluation (commit_refs_rules) should end transient, not blocked
+
+## 2026-12-02 19:55 — The owner's rulings: B-403, hq and fieldhouse syncs
+
+- **Host:** bering
+- **Tickets:** B-403 (#592); hq#7–#9, fieldhouse#90, #92, #93
+- **Why it was needed:** B-403's implement stopped for the owner (no record of which claim pushed a head). hq and fieldhouse syncs failed: the default token read only their own repository, then old CLI pins, then the course pin
+- **Resolution:** B-403: the owner ruled to go ahead unverified until legs push through the forge gate (FLDH-60/61); #592 writes it into step 3; retried, sync dispatched. Syncs: BATON_GITHUB_READ_TOKEN (the owner's PAT, repository secrets) in both workflows; sync CLI pinned to d8f10fc0 (hq#8, fieldhouse#92); course re-inited at that pin (hq#9; fieldhouse#93 for the owner). hq synced at 19:53 CET, cut-over the owner's. repo init reverts a workflow's token line, so the PRs kept the workflows as they were; a failed sync leaves its number outstanding for 10 minutes (sync-busy)
+- **Autonomous handling:** repo init should keep a workflow's GITHUB_TOKEN override
+
+## 2026-12-02 19:56 — B-375's fix push refused by commit_refs_rules
+
+- **Host:** bering
+- **Tickets:** B-375 (#588)
+- **Why it was needed:** the fix leg's push of bde27f5c to claude/B-375-agent-liveness was refused ("fatal error in commit_refs_rules") and the ticket held blocked at pr-open, as B-404's on vltava2 an hour earlier. baton has no rulesets (GET /repos/…/rulesets is empty): GitHub's own rule evaluation failed during its Webhooks/Actions incident
+- **Resolution:** retried with the owner key and the released CLI
+- **Autonomous handling:** a forge-side failure (commit_refs_rules, 5xx) should end transient, not blocked: a ticket for the owner to file if it recurs
