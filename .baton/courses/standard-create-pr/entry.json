@@ -7,6 +7,7 @@
     "implement",
     "run-tests",
     "review",
+    "review-resolution",
     "fix",
     "adjudicate",
     "merge",

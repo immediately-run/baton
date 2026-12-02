@@ -1,0 +1,14 @@
+---
+title: "B-463 review round 3"
+description: "The fix record's prior review head after a green retest."
+---
+
+Reviewed head: `a9248b7978acb8b3e38f497b7deb8457eddfcc57`.
+[Forge review](https://github.com/immediately-run/baton/pull/565#pullrequestreview-6145831984).
+Verdict: [changes](https://github.com/immediately-run/baton/pull/565#issuecomment-7337121092).
+
+- [Blocking: the fix record named a post-approval test marker instead of the reviewed head](https://github.com/immediately-run/baton/pull/565#discussion_r4765640527).
+  Fixed: the fix stub walks back through recorded green retests on the tested head's chain,
+  stopping at the review. The fake-forge case advances the base cleanly, retests without a
+  review, then advances the base again to cause a conflict. It checks both the conflict
+  marker's tested head and the original review head in the fix record.
