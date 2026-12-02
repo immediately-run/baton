@@ -686,16 +686,18 @@ export interface MergeOwner {
   pr: string;
   head: string;
   reason: string;
+  delegable?: boolean;
 }
 
 export function checkMergeOwner(raw: unknown): MergeOwner {
-  const { pr, head, reason } = registrationObject(raw, ['pr', 'head', 'reason']);
+  const { pr, head, reason, delegable } = registrationObject(raw, ['pr', 'head', 'reason', 'delegable']);
   if (typeof pr !== 'string' || pr.length > 1000 || !parsePrUrl(pr)) return bad('pr', 'must be a pull request URL');
   if (typeof head !== 'string' || !/^[0-9a-f]{40}$/.test(head)) return bad('head', 'must be a full commit SHA');
   if (typeof reason !== 'string' || reason.trim() !== reason || !DECISION_QUESTION.test(reason)) {
     return bad('reason', 'must be one line of at most 300 characters');
   }
-  return { pr, head, reason };
+  if (delegable !== undefined && typeof delegable !== 'boolean') return bad('delegable', 'must be boolean');
+  return { pr, head, reason, ...(delegable !== undefined ? { delegable } : {}) };
 }
 
 export function checkReviewQuestion(raw: unknown): ReviewQuestion {

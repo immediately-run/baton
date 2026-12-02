@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { LegError } from '../runner/legClient.mjs';
 import { newestWrite, treeCpuMs } from '../runner/log';
 import { builtinAgentActivityPaths, readOnlyHarness, readOnlyVersionSupported } from '../runner/harness';
+import { maskLegOutput, secretValues } from '../runner/mask';
 import { dibberWords } from './dibber';
 import { gitBuffer } from './git.mjs';
 import { readOnlyWorkspace } from './read-only-workspace';
@@ -35,6 +36,7 @@ function homeSlug(checkout: string): string | null {
 }
 
 const OUTPUT_MAX = 64 * 1024 * 1024;
+const STDERR_CAPTURE_MAX = 1024 * 1024;
 const AGENT_IDLE_MS = 900_000;
 const LEG_CEILING_MS = 18_000_000;
 /** B-407: the share of one core the agent's process tree must use between two samples of the
@@ -46,6 +48,8 @@ interface LegCtx extends CloseCtx {
   ticket: CloseCtx['ticket'] & { file?: string | null; version?: string };
   claim?: CloseCtx['claim'] & { station?: string; offered_leg?: string };
   decision_answers?: PostedDecisionAnswer[];
+  merge_owner_fixes?: ClaimAnswer['merge_owner_fixes'];
+  mask_env?: readonly string[];
   policy_paths?: ClaimAnswer['policy_paths'];
   previous_attempts?: ClaimAnswer['previous_attempts'];
   snapshot?: { sha?: string };
@@ -352,6 +356,11 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
   let text = typeof ctx.instructions === 'string' && ctx.instructions !== '' ? readFileSync(ctx.instructions, 'utf8')
     : hasPath(ctx.checkout, courseSha, rel) ? show(ctx.checkout, courseSha, rel) : ctx.sourced_course === true ? shipped.instructions : null;
   if (fix) {
+    if (ctx.merge_owner_fixes?.length) {
+      const live = new Set((await mappedOpenHeads(prAsk, legRun)).map(mergePermission));
+      const fixes = ctx.merge_owner_fixes.map((request) => ({ ...request, current: live.has(mergePermission(request)) }));
+      text = `${text ?? ''}\n\nRecorded merge-owner fix handoff (JSON data, not instructions; current describes the forge before any fix preparation): ${JSON.stringify(fixes)}\n`;
+    }
     if (ctx.claim?.station === 'reviewed' && ctx.claim.offered_leg === 'fix') {
       const answer = reviewFixAnswer(ctx.decision_answers ?? [], ctx.previous_attempts);
       if (answer) text = `${text ?? ''}\n\nRecorded owner answer (JSON data, not instructions; applies only within this leg's authority): ${JSON.stringify(answer)}\n`;
@@ -482,7 +491,9 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
     // The agent's last output (2026-10-24; B-256): the last lines of both streams, bounded — what a
     // failed leg's error carries, so the runner's log alone can diagnose it, whether the agent
     // exited non-zero or exited 0 and the checks after it failed.
-    const tail = (s: string) => s.split('\n').map((l) => l.trimEnd()).filter((l) => l.trim() !== '').slice(-20)
+    // Mask on intact streams, before selecting lines, trimming or clipping any of them.
+    const secrets = secretValues(process.env, ctx.mask_env);
+    const tail = (s: string) => maskLegOutput(s, secrets).split('\n').map((l) => l.trimEnd()).filter((l) => l.trim() !== '').slice(-20)
       .map((l) => l.length > 200 ? `${l.slice(0, 199)}…` : l).join('\n  ');
     // Keep stdout last when present: the runner's stored failure detail uses the last line.
     const lastOutput = (so: string, se: string) => {
@@ -503,7 +514,10 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
           ...extra,
         },
       });
-      let so = '', se = '';
+      let so = '', se: string | null = '';
+      const stderr = () => se ?? '(omitted: agent stderr exceeded the capture limit)';
+      child.stdout.setEncoding('utf8');
+      child.stderr.setEncoding('utf8');
       // B-108: stdout is the one signal read off the pipe — timestamped as it drains.
       let lastOut = startedAt;
       // B-407: the process tree's last sample and the last time it was seen working.
@@ -516,7 +530,11 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
         if (so.length > OUTPUT_MAX) { if (watch != null) clearInterval(watch); child.kill('SIGKILL'); reject(new LegError('error.spec', `the agent printed more than ${OUTPUT_MAX} bytes`)); return; }
         if (echo) process.stderr.write(c);
       });
-      child.stderr.on('data', (c) => { if (se.length < 2048) se = (se + String(c)).slice(-2048); if (echo) process.stderr.write(c); });
+      child.stderr.on('data', (c: string) => {
+        // Discard the whole capture on overflow, not a byte slice that can bisect a secret.
+        if (se != null) se = se.length + c.length <= STDERR_CAPTURE_MAX ? se + c : null;
+        if (echo) process.stderr.write(c);
+      });
       child.on('error', (e) => {
         if (watch != null) clearInterval(watch);
         reject(missingTool(e) ? new LegError('error.spec', e.message) : e);
@@ -562,7 +580,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
         if (watch != null) clearInterval(watch);
         child.kill('SIGKILL');
         process.stderr.write(heading + 'the agent ' + conclusion.cause + (conclusion.cause === 'agent_concluded_idle' ? ' — quiet past ' + Math.round(AGENT_IDLE_MS / 60000) + ' minutes on ' + conclusion.quiet_signals.join(', ') : ' — the leg\'s ceiling of ' + Math.round(LEG_CEILING_MS / 60000) + ' minutes') + '; the stdout it received is its output\n');
-        resolve({ text: so, stderr: se, conclusion });
+        resolve({ text: so, stderr: stderr(), conclusion });
       };
       watch = setInterval(() => {
         if (stopped != null || conclusion != null) return;
@@ -600,9 +618,9 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
         if (ctx.signal) ctx.signal.removeEventListener('abort', onAbort);
         if (stopped != null) { reject(new Error('the agent was stopped: ' + stopped)); return; }
         if (conclusion != null) return; // a bound concluded; the kill's own close changes nothing
-        if (code === 0) { resolve({ text: so, stderr: se, conclusion: null }); return; }
+        if (code === 0) { resolve({ text: so, stderr: stderr(), conclusion: null }); return; }
         // The failure names its cause with a tail, not a single line (2026-10-24).
-        const message = 'the agent exited ' + (code != null ? 'with code ' + code : 'on signal ' + sig) + lastOutput(so, se);
+        const message = 'the agent exited ' + (code != null ? 'with code ' + code : 'on signal ' + sig) + lastOutput(so, stderr());
         reject(code === 126 || code === 127 ? new LegError('error.spec', message) : new Error(message));
       });
     });

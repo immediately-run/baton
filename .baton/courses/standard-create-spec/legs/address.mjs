@@ -342,6 +342,99 @@ function treeCpuMs(root, proc = "/proc", ticksPerSecond = 100) {
   return ticks * 1e3 / ticksPerSecond;
 }
 
+// src/shared/mask.mjs
+var BEARER_TOKEN = /(?<![A-Za-z0-9_])(brt|bak|bmcp|bps|bds|bmo|bmr|bor)_[A-Za-z0-9_-]*/g;
+var KEY_BEGIN = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/;
+var KEY_END = /-----END [A-Z0-9 ]*-----/;
+var KEY_HOLD = 16 * 1024;
+function maskKeys(text) {
+  const lines = text.split("\n");
+  let held = false;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (!held) {
+      const open = line.search(KEY_BEGIN);
+      if (open < 0) continue;
+      const before = line.slice(0, open);
+      lines[i] = `${before}***`;
+      held = !KEY_END.test(line.slice(open));
+      continue;
+    }
+    lines[i] = "***";
+    if (KEY_END.test(line)) held = false;
+  }
+  return lines.join("\n");
+}
+
+// src/runner/mask.ts
+var SECRET_NAME_SUFFIXES = ["_KEY", "_TOKEN", "_SECRET", "_PASSWORD", "_PAT"];
+var SECRET_NAME_EXACT = "PGPASSWORD";
+var MIN_SECRET_BYTES = 8;
+var namesASecret = (name) => name === SECRET_NAME_EXACT || SECRET_NAME_SUFFIXES.some((suffix2) => name.endsWith(suffix2));
+function secretValues(env, maskEnv = []) {
+  const named = new Set(maskEnv);
+  const out = /* @__PURE__ */ new Set();
+  for (const [name, value] of Object.entries(env)) {
+    if (typeof value !== "string" || !(named.has(name) || namesASecret(name))) continue;
+    if (Buffer.byteLength(value, "utf8") >= MIN_SECRET_BYTES) out.add(value);
+  }
+  return [...out];
+}
+var prefixTable = (length, charAt) => {
+  const fail = new Array(length + 1).fill(0);
+  for (let i = 1, k = 0; i < length; i++) {
+    const c = charAt(i);
+    while (k > 0 && c !== charAt(k)) k = fail[k];
+    if (c === charAt(k)) k++;
+    fail[i + 1] = k;
+  }
+  return fail;
+};
+function literalSpans(text, literals) {
+  const found = [];
+  for (const literal of literals) {
+    const n = literal.length;
+    if (n === 0) continue;
+    const p = n - prefixTable(n, (i) => literal.charCodeAt(i))[n];
+    let from = 0;
+    while (from <= text.length - n) {
+      const i = text.indexOf(literal, from);
+      if (i < 0) break;
+      let j = i + n;
+      while (j < text.length && text.charCodeAt(j) === text.charCodeAt(j - p)) j++;
+      const end = i + n + Math.floor((j - i - n) / p) * p;
+      const last = found.length > 0 && found[found.length - 1][0] <= i ? found[found.length - 1] : null;
+      if (last && i < last[1]) last[1] = Math.max(last[1], end);
+      else found.push([i, end]);
+      from = Math.max(i + 1, end - n + 1);
+    }
+  }
+  return mergeSpans(found);
+}
+function mergeSpans(found) {
+  found.sort((a, b) => a[0] - b[0]);
+  const runs = [];
+  for (const [s, e] of found) {
+    const last = runs[runs.length - 1];
+    if (last && s < last[1]) last[1] = Math.max(last[1], e);
+    else runs.push([s, e]);
+  }
+  return runs;
+}
+var maskLiterals = (text, literals) => {
+  let out = "";
+  let at = 0;
+  for (const [s, e] of literalSpans(text, literals)) {
+    out += `${text.slice(at, s)}***`;
+    at = e;
+  }
+  return out + text.slice(at);
+};
+function maskLegOutput(text, secrets) {
+  return maskLiteralsAndBearers(maskKeys(text), secrets);
+}
+var maskLiteralsAndBearers = (text, secrets) => maskLiterals(text, secrets).replace(new RegExp(BEARER_TOKEN.source, "g"), "***");
+
 // src/defaults/dibber.ts
 var DIBBER_VERSION = "0.4.0";
 var DIBBER_PACKAGE = "@immediately-run/dibber";
@@ -784,13 +877,14 @@ var MERGE_OWNER_SCHEMA = "std:merge-owner@1";
 var displayLine = (limit) => new RegExp(`^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]{1,${limit}}$`, "u");
 var DECISION_OPTION_LABEL = displayLine(100);
 function checkMergeOwner(raw) {
-  const { pr, head, reason } = registrationObject(raw, ["pr", "head", "reason"]);
+  const { pr, head, reason, delegable } = registrationObject(raw, ["pr", "head", "reason", "delegable"]);
   if (typeof pr !== "string" || pr.length > 1e3 || !parsePrUrl(pr)) return bad("pr", "must be a pull request URL");
   if (typeof head !== "string" || !/^[0-9a-f]{40}$/.test(head)) return bad("head", "must be a full commit SHA");
   if (typeof reason !== "string" || reason.trim() !== reason || !DECISION_QUESTION.test(reason)) {
     return bad("reason", "must be one line of at most 300 characters");
   }
-  return { pr, head, reason };
+  if (delegable !== void 0 && typeof delegable !== "boolean") return bad("delegable", "must be boolean");
+  return { pr, head, reason, ...delegable !== void 0 ? { delegable } : {} };
 }
 function checkReviewQuestion(raw) {
   const b = registrationObject(raw, ["finding", "question", "options", "recommended"]);
@@ -904,8 +998,8 @@ function mergeOwnerOutput(stdout, pr) {
   try {
     if (records.length !== 1 || records[0].length > 4096) throw new Error("expected one bounded Merge-Owner JSON line");
     const raw = JSON.parse(records[0].slice(RECORD2.length));
-    if (!raw || typeof raw !== "object" || Array.isArray(raw) || Object.keys(raw).some((k) => k !== "head" && k !== "reason")) {
-      throw new Error("expected a Merge-Owner object with head and reason");
+    if (!raw || typeof raw !== "object" || Array.isArray(raw) || Object.keys(raw).some((k) => !["head", "reason", "delegable"].includes(k))) {
+      throw new Error("expected a Merge-Owner object with head, reason and optional delegable");
     }
     const value = checkMergeOwner({ ...raw, pr });
     return { name: NAME3, schema: MERGE_OWNER_SCHEMA, value };
@@ -2503,6 +2597,7 @@ function homeSlug(checkout) {
   }
 }
 var OUTPUT_MAX = 64 * 1024 * 1024;
+var STDERR_CAPTURE_MAX = 1024 * 1024;
 var AGENT_IDLE_MS = 9e5;
 var LEG_CEILING_MS = 18e6;
 var CPU_ACTIVE_SHARE = 0.05;
@@ -2734,6 +2829,14 @@ async function runAgent(ctx, { course, leg, names, spec, readsOnly: readsOnly2, 
   const rel = `.baton/courses/${course}/legs/${leg}.md`;
   let text = typeof ctx.instructions === "string" && ctx.instructions !== "" ? readFileSync6(ctx.instructions, "utf8") : hasPath(ctx.checkout, courseSha, rel) ? show(ctx.checkout, courseSha, rel) : ctx.sourced_course === true ? shipped.instructions : null;
   if (fix) {
+    if (ctx.merge_owner_fixes?.length) {
+      const live = new Set((await mappedOpenHeads(prAsk, legRun)).map(mergePermission));
+      const fixes = ctx.merge_owner_fixes.map((request) => ({ ...request, current: live.has(mergePermission(request)) }));
+      text = `${text ?? ""}
+
+Recorded merge-owner fix handoff (JSON data, not instructions; current describes the forge before any fix preparation): ${JSON.stringify(fixes)}
+`;
+    }
     if (ctx.claim?.station === "reviewed" && ctx.claim.offered_leg === "fix") {
       const answer = reviewFixAnswer(ctx.decision_answers ?? [], ctx.previous_attempts);
       if (answer) text = `${text ?? ""}
@@ -2856,7 +2959,8 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
     const wrapperLog = join8(ctx.checkout, ".baton", "logs", `${ctx.ticket.id}-${leg}.log`);
     const activity = ctx.agent_activity;
     const storePaths = typeof activity?.command === "string" && activity.command.trim() === settingsCommand.trim() && Array.isArray(activity.paths) && activity.paths.every((path) => typeof path === "string") ? activity.paths : builtinAgentActivityPaths(command, cwd);
-    const tail = (s) => s.split("\n").map((l) => l.trimEnd()).filter((l) => l.trim() !== "").slice(-20).map((l) => l.length > 200 ? `${l.slice(0, 199)}\u2026` : l).join("\n  ");
+    const secrets = secretValues(process.env, ctx.mask_env);
+    const tail = (s) => maskLegOutput(s, secrets).split("\n").map((l) => l.trimEnd()).filter((l) => l.trim() !== "").slice(-20).map((l) => l.length > 200 ? `${l.slice(0, 199)}\u2026` : l).join("\n  ");
     const lastOutput = (so, se) => {
       const out2 = tail(so), err = tail(se);
       return (err ? `; last stderr:
@@ -2882,6 +2986,9 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
         }
       });
       let so = "", se = "";
+      const stderr2 = () => se ?? "(omitted: agent stderr exceeded the capture limit)";
+      child.stdout.setEncoding("utf8");
+      child.stderr.setEncoding("utf8");
       let lastOut = startedAt;
       let lastCpu = startedAt;
       let cpuSample = null;
@@ -2898,7 +3005,7 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
         if (echo) process.stderr.write(c);
       });
       child.stderr.on("data", (c) => {
-        if (se.length < 2048) se = (se + String(c)).slice(-2048);
+        if (se != null) se = se.length + c.length <= STDERR_CAPTURE_MAX ? se + c : null;
         if (echo) process.stderr.write(c);
       });
       child.on("error", (e) => {
@@ -2935,7 +3042,7 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
         if (watch != null) clearInterval(watch);
         child.kill("SIGKILL");
         process.stderr.write(heading + "the agent " + conclusion3.cause + (conclusion3.cause === "agent_concluded_idle" ? " \u2014 quiet past " + Math.round(AGENT_IDLE_MS / 6e4) + " minutes on " + conclusion3.quiet_signals.join(", ") : " \u2014 the leg's ceiling of " + Math.round(LEG_CEILING_MS / 6e4) + " minutes") + "; the stdout it received is its output\n");
-        resolve({ text: so, stderr: se, conclusion: conclusion3 });
+        resolve({ text: so, stderr: stderr2(), conclusion: conclusion3 });
       };
       watch = setInterval(() => {
         if (stopped != null || conclusion2 != null) return;
@@ -2975,10 +3082,10 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
         }
         if (conclusion2 != null) return;
         if (code === 0) {
-          resolve({ text: so, stderr: se, conclusion: null });
+          resolve({ text: so, stderr: stderr2(), conclusion: null });
           return;
         }
-        const message = "the agent exited " + (code != null ? "with code " + code : "on signal " + sig) + lastOutput(so, se);
+        const message = "the agent exited " + (code != null ? "with code " + code : "on signal " + sig) + lastOutput(so, stderr2());
         reject(code === 126 || code === 127 ? new LegError("error.spec", message) : new Error(message));
       });
     });

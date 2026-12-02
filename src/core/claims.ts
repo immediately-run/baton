@@ -1729,6 +1729,20 @@ export class Claims {
     const decisionAnswers = this.rows<{ decision: string; answer: string; answered_by: string; answered_at: number; answer_label: string | null }>(
       'SELECT decision_id AS decision, answer, answered_by, answered_at, answer_label FROM decision_answers WHERE ticket_id = ? ORDER BY decision_id', c.ticket_id)
       .map(({ answer_label, ...a }) => ({ ...a, ...(answer_label !== null ? { label: answer_label } : {}) }));
+    const mergeOwnerFixes: NonNullable<ClaimAnswer['merge_owner_fixes']> = c.offered_leg === 'fix' && ['reviewed', 'adjudicated'].includes(c.station)
+      ? this.rows<{ decision: string; answered_by: string; value_json: string }>(
+        `SELECT d.decision_id AS decision, d.answered_by, o.value_json FROM leg_outputs o
+         JOIN claim_legs l ON l.claim_id = o.claim_id AND l.run_id = o.run_id
+         JOIN decision_answers d ON d.ticket_id = o.ticket_id AND d.decision_id = o.name || '-' || l.claim_id
+         WHERE o.ticket_id = ? AND o.schema = ? AND o.name = 'merge-owner' AND o.source = 'holder'
+           AND o.value_json IS NOT NULL AND l.leg = 'merge' AND l.abandoned_at IS NOT NULL AND d.answer = 'fix'
+           AND NOT EXISTS (SELECT 1 FROM claims k JOIN claim_legs a ON a.claim_id = k.id
+             WHERE k.ticket_id = o.ticket_id AND k.id > l.claim_id AND a.finished_at IS NOT NULL AND a.to_station != a.from_station)
+         ORDER BY l.claim_id`, c.ticket_id, MERGE_OWNER_SCHEMA)
+        .map(({ decision, answered_by, value_json }) => {
+          const { pr, head, reason } = JSON.parse(value_json) as MergeOwner;
+          return { decision, answered_by, answer: 'fix', pr, head, reason };
+        }) : [];
     // §12.8 (B-145): where state one leg hands the next lives (R-BTN-188's `leg_state` —
     // B-148 reads it). B-182 (R-BTN-190): a
     // `git` home's claimed ticket on a course that reads PR facts keeps its rounds in its PR's
@@ -1773,6 +1787,7 @@ export class Claims {
       ...(defaultBranch ? { default_branch: defaultBranch } : {}),
       ...(answer ? { person_answer: answer } : {}),
       ...(decisionAnswers.length ? { decision_answers: decisionAnswers } : {}),
+      ...(mergeOwnerFixes.length ? { merge_owner_fixes: mergeOwnerFixes } : {}),
       ...(policyPaths ? { policy_paths: { protected: policyPaths.protected, control: policyPaths.control } } : {}),
       previous_attempts: previous.map((p) => ({
         claim_id: p.id, status: p.status, end_reason: p.end_reason, detail: p.end_detail, ended_at: p.ended_at,

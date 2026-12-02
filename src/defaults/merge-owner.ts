@@ -30,8 +30,8 @@ export function mergeOwnerOutput(stdout: string, pr: string | null) {
   try {
     if (records.length !== 1 || records[0].length > 4096) throw new Error('expected one bounded Merge-Owner JSON line');
     const raw: unknown = JSON.parse(records[0].slice(RECORD.length));
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw) || Object.keys(raw).some((k) => k !== 'head' && k !== 'reason')) {
-      throw new Error('expected a Merge-Owner object with head and reason');
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw) || Object.keys(raw).some((k) => !['head', 'reason', 'delegable'].includes(k))) {
+      throw new Error('expected a Merge-Owner object with head, reason and optional delegable');
     }
     const value = checkMergeOwner({ ...raw, pr });
     return { name: NAME, schema: MERGE_OWNER_SCHEMA, value };
@@ -44,8 +44,8 @@ export function mergeOwnerDecision({ claim, value }: MergeOwnerRequest): PostedD
   return {
     id: mergeOwnerId(claim), leg: 'merge', asks: 'owner', url: value.pr, question: value.reason,
     options: [
-      { id: 'owner', label: 'I will land this change' },
-      { id: mergePermission(value), label: `Merge may land ${value.head}` },
+      { id: 'owner', label: `I will land ${value.head}` },
+      ...(value.delegable === true ? [{ id: mergePermission(value), label: `Merge may land ${value.head}` }] : []),
       { id: 'fix', label: 'Send back to fix' },
     ],
   };

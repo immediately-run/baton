@@ -245,8 +245,8 @@ function mergeOwnerDecision({ claim, value }) {
     url: value.pr,
     question: value.reason,
     options: [
-      { id: "owner", label: "I will land this change" },
-      { id: mergePermission(value), label: `Merge may land ${value.head}` },
+      { id: "owner", label: `I will land ${value.head}` },
+      ...value.delegable === true ? [{ id: mergePermission(value), label: `Merge may land ${value.head}` }] : [],
       { id: "fix", label: "Send back to fix" }
     ]
   };

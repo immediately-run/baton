@@ -1,6 +1,6 @@
 // Validate successful runner replies before they can renew a lease or move a claim (S-BTN-26, S-BTN-41).
 import type { AdvanceAnswer, BeatAnswer, ClaimAnswer } from '../shared/runner-wire';
-import { GIT_SHA, isSourceBranch } from '../core/validate';
+import { checkMergeOwner, GIT_SHA, isSourceBranch } from '../core/validate';
 
 type Check = (v: unknown) => boolean;
 export const record = (v: unknown): v is Record<string, unknown> => v != null && typeof v === 'object' && !Array.isArray(v);
@@ -29,6 +29,12 @@ const claim = shape({
   brief: optional(shape({ signed: bool, signer: optional(text), commit: text })),
   displaced: optional(text), evidence: optional(array(shape({ ref: text, kind: text }))),
   decision_answers: optional(array(shape({ decision: nonempty, answer: nonempty, label: optional(text), answered_by: optional(text), answered_at: optional(number) }))),
+  merge_owner_fixes: optional(array((v) => {
+    if (!record(v) || typeof v.decision !== 'string' || !/^merge-owner-\d+$/.test(v.decision)
+      || v.answer !== 'fix' || !nonempty(v.answered_by)) return false;
+    try { checkMergeOwner({ pr: v.pr, head: v.head, reason: v.reason }); return true; }
+    catch { return false; }
+  })),
   policy_paths: optional(shape({ protected: strings, control: (v) => v === 'any' || v === 'trusted-runner' || v === 'human' })),
   last_written_by: optional(shape({ pusher: text, pusher_id: optional(number), commit: text, at: number })),
   control: optional(shape({ required: bool, keys: strings, register_moved: optional(bool) })),

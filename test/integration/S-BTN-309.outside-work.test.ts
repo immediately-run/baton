@@ -105,7 +105,7 @@ it('B-437: keeps the owner wait through PR closure and journal turnover, then ca
   expect(await sync(evidenceFound(fixId, sha(2), 'B-166'))).toMatchObject({ station: 'fixed', next: [{ leg: 'review', state: 'ready' }] });
 });
 
-it.each(['owner', 'permit', 'fix'])('B-456 (S-BTN-231): suspends without a merge attempt, then applies the owner choice %s', async (choice) => {
+it.each(['owner', 'permit', 'fix', 'human-only'])('B-456 (S-BTN-231): suspends without a merge attempt, then applies the owner choice %s', async (choice) => {
   const graph = CREATE_PR_COURSE;
   const git = await setup(graph);
   const runner = await register('vm-a', { ...INFERS, courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] });
@@ -116,7 +116,8 @@ it.each(['owner', 'permit', 'fix'])('B-456 (S-BTN-231): suspends without a merge
   await advanceTo({ leg: 'implement' });
   await advanceTo({ reached: 'pr-open', leg: 'run-tests' });
   await advanceTo({ reached: 'pr-open', leg: 'review', evidence: sha(2) });
-  const value = { pr: 'https://github.com/org/repo/pull/1', head: sha(2), reason: 'POLICY.md reserves this change for a person' };
+  const delegable = choice !== 'human-only';
+  const value = { pr: 'https://github.com/org/repo/pull/1', head: sha(2), reason: 'POLICY.md requires the owner before landing this change', delegable };
   const review = { url: `${value.pr}#issuecomment-1`, state: 'APPROVED' as const, submittedAt: 30, author: 'reviewer' };
   const ended = await endClaim('vm-a', runner.secret, id, { reached: 'reviewed', end_reason: 'suspended:reviewed', next: 'merge', ended_at_sha: review.url });
   expect(ended).toMatchObject({ status: 200 });
@@ -145,7 +146,7 @@ it.each(['owner', 'permit', 'fix'])('B-456 (S-BTN-231): suspends without a merge
   expect(before.next[0]).toMatchObject({ leg: 'merge', state: 'ready' });
   const decline = async (claimId: number) => {
     expect(await advance('vm-a', runner.secret, claimId, { leg: 'merge' })).toMatchObject({ status: 200 });
-    const output = mergeOwnerOutput(`Merge-Owner: ${JSON.stringify({ head, reason: value.reason })}\nowner ${value.pr}`, value.pr);
+    const output = mergeOwnerOutput(`Merge-Owner: ${JSON.stringify({ head, reason: value.reason, delegable })}\nowner ${value.pr}`, value.pr);
     const result = await endClaim('vm-a', runner.secret, claimId, { reached: 'reviewed', end_reason: 'suspended:reviewed', next: 'merge', outputs: [output] });
     expect(result.status, JSON.stringify(result.json)).toBe(200);
   };
@@ -157,24 +158,28 @@ it.each(['owner', 'permit', 'fix'])('B-456 (S-BTN-231): suspends without a merge
   const parked = await sync();
   expect(parked).toMatchObject({ station: 'reviewed', path: before.path, next: [{ leg: 'merge', state: 'waiting' }],
     decisions: [{ id: `merge-owner-${merge}`, url: value.pr, asks: 'owner', question: value.reason, options: [
-      { id: 'owner' }, { id: mergePermission(value), label: `Merge may land ${value.head}` }, { id: 'fix' },
+      { id: 'owner', label: `I will land ${value.head}` },
+      ...(delegable ? [{ id: mergePermission(value), label: `Merge may land ${value.head}` }] : []), { id: 'fix' },
     ] }] });
   expect(await ready()).toEqual([]);
   expect(await claimRow(merge)).toMatchObject({ status: 'completed', end_reason: 'suspended:reviewed' });
   expect(await rows('SELECT 1 FROM claim_legs WHERE claim_id = ? AND finished_at IS NOT NULL', merge)).toEqual([]);
   const decision = parked.decisions![0].id;
   expect(await place('fixed')).toMatchObject({ station: 'fixed', next: [{ state: 'waiting' }], decisions: [{ id: decision }] });
-  const answer = choice === 'permit' ? mergePermission(value) : choice;
+  const answer = choice === 'permit' ? mergePermission(value) : choice === 'human-only' ? 'owner' : choice;
   await withCore((core) => core.claims.resolveDecision('owner', 'docs:B-166', { decision, answer }));
   const next = await sync();
   expect(next.decisions).toBeUndefined();
   expect((await place(undefined, merge)).decisions).toBeUndefined();
-  if (choice === 'owner') {
+  if (answer === 'owner') {
     expect(next.next).toEqual([{ leg: 'merge', state: 'waiting', waiting_on: 'owner' }]);
     expect(await ready()).toEqual([]);
   } else {
     const resumed = await claim();
     expect(resumed.json.legs).toEqual([choice === 'fix' ? 'fix' : 'merge']);
+    if (choice === 'fix') expect(resumed.json.merge_owner_fixes).toEqual([
+      { decision, answer, answered_by: 'owner', pr: value.pr, head: value.head, reason: value.reason },
+    ]);
     if (choice === 'permit') {
       expect(resumed.json.decision_answers).toContainEqual(expect.objectContaining({ decision, answer }));
       // The forge changes the head before the resumed agent sees the PR. It asks anew.

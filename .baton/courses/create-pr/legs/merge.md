@@ -27,9 +27,13 @@ workflows. If a checked-in merge policy explicitly reserves other changed paths 
 name the paths and the file stating the rule. Otherwise use only the arena policy's supplied
 `protected` paths when `control` is `human`; do not infer other human-only paths.
 
-A recorded owner permission in the instructions applies only to its listed PR and full SHA.
-It is not approval and cannot override mandatory human-only policy or forge restrictions.
-When using it, require that head in the merge request itself (`--match-head-commit` on GitHub).
+Distinguish two kinds of deferral. A policy or forge rule that **requires a person to land**
+is not delegable; name the rule and affected paths (or the explicit forge restriction).
+If policy allows the leg to merge after the owner delegates, but that delegation is missing,
+ask for it with `delegable: true`. This option cannot waive a human-only rule or a forge
+restriction. With recorded delegation for the exact PR URL and full SHA, proceed normally:
+recheck approval or adjudication, completed green checks and blocking findings, then require
+that SHA in the merge request (`--match-head-commit` on GitHub). A moved head is not authorized.
 
 The stub tests the live home PR against the default branch before starting you, unless Baton
 recorded a waiver. A conflict queues `fix` with a red marker; `fix` merges in the default branch
@@ -79,11 +83,13 @@ new ticket's id in your last output before the answer line.
 
 ## When you do not merge
 
-If a policy requires a person to land the change and the approval, checks and blocking findings
-are otherwise clear, do not merge or close the ticket. Print this record and answer on stdout:
+If a person must land the change or delegate it under the rules above, and the approval,
+checks and blocking findings are otherwise clear, do not merge or close the ticket. Print
+this record and answer on stdout. Set `delegable` to `true` only for an explicitly delegable
+change; use `false` for a mandatory human-only rule or explicit forge restriction.
 
 ```text
-Merge-Owner: {"head":"<40-character PR head SHA>","reason":"<one line, at most 300 characters>"}
+Merge-Owner: {"head":"<40-character PR head SHA>","reason":"<one line, at most 300 characters>","delegable":false}
 owner <PR URL>
 ```
 

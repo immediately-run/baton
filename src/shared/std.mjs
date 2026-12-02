@@ -91,7 +91,7 @@ export const STD = Object.freeze({
     'x-baton-view': { title: '{/question}', fields: [{ label: 'finding', pointer: '/finding', as: 'text' }] },
   },
   'std:merge-owner@1': {
-    ...closed({ pr: str({ maxLength: 1000 }), head: sha, reason: str({ maxLength: 300 }) }, ['pr', 'head', 'reason']),
+    ...closed({ pr: str({ maxLength: 1000 }), head: sha, reason: str({ maxLength: 300 }), delegable: { type: 'boolean' } }, ['pr', 'head', 'reason']),
     'x-baton-view': { title: '{/reason}', fields: [{ label: 'PR', pointer: '/pr', as: 'link' }, { label: 'head', pointer: '/head', as: 'text' }] },
   },
   // B-105: the base an API-capacity resource's schema refines. Not an output schema: a DETAIL
