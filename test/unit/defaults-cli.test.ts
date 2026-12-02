@@ -967,6 +967,26 @@ describe('baton repo init, through the built CLI', () => {
     }
   }, 60_000);
 
+  it('checks the archive bundle in a gate worktree with linked dependencies (S-BTN-105, S-BTN-232)', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-linked-stubs-'));
+    const tree = join(dir, 'tree');
+    try {
+      execFileSync('git', ['-C', ROOT, 'worktree', 'add', '-q', '--detach', tree, 'HEAD']);
+      try {
+        symlinkSync(join(ROOT, 'node_modules'), join(tree, 'node_modules'), 'dir');
+        const out = execFileSync(process.execPath, [join(tree, 'cli', 'baton.mjs'), 'repo', 'init', '--check', '--course', 'create-pr'], {
+          cwd: tree, encoding: 'utf8', env: { ...process.env, BATON_HOME: tree },
+        });
+        expect(out).toContain("1 standard course source tree matches this checkout's build");
+      } finally {
+        rmSync(join(tree, 'node_modules'), { force: true });
+        execFileSync('git', ['-C', ROOT, 'worktree', 'remove', tree]);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
+
   it('asks for the pinned CLI instead of claiming drift against a different commit (S-BTN-105)', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'baton-check-pin-'));
     try {
