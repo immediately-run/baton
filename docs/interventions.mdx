@@ -2717,3 +2717,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** released:cannot-finish:spec at adjudicated: "npm run test outlived the gate's bound of 1800 s … the tests never ran", the fourth such timeout on vltava2 today (two legs on 4 CPUs until the drain)
 - **Resolution:** reported by the vltava2 session; retried with the owner key and a sync dispatched. vltava2 then exited to restart at --concurrency 1
 - **Autonomous handling:** none
+
+## 2026-12-02 14:40 — A dispatched sync failed once: Unexpected end of JSON input
+
+- **Host:** bering
+- **Tickets:** B-454 (awaiting-sync after its retry)
+- **Why it was needed:** baton-sync run 46893447362 (14:37) failed after 26 s with "baton: Unexpected end of JSON input" (exit 2), so B-454 stayed awaiting-sync after its retry
+- **Resolution:** dispatched again (run 46893720606, success: confirm-only at 0592a0d5); B-454 is ready with merge next
+- **Autonomous handling:** the sync CLI could retry a truncated response once before failing the run
