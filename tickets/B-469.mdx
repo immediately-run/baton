@@ -39,3 +39,12 @@ The operator is stopped at the moment they need an owner or administrator comman
 ## Status
 
 _filed 2026-12-02._
+
+### Trust
+
+No new input. The refusal's text is the CLI's own output. Choosing the version may read the npm registry or this repository's tags. Either is only a hint for the printed command: the operator runs what they choose, and the release's own install verifies the package.
+
+### Invariants
+
+- The working-tree guard stays as it is: an owner or administrator key is still refused from a git working tree unless `--dev` is passed ([security model](../docs/security-model.mdx), mitigation 17; B-138). Only the text of the refusal changes.
+- The printed command never names a version that is not a published release.
