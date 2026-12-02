@@ -871,7 +871,7 @@ function stationsPr(ctx) {
     const fixedPlacement = position?.station !== "fixed" || fact.state !== "open" || pendingConflictReview ? void 0 : open.length === 1 && home.length === 1 && home[0].sameRepository !== false ? noPushPlacement(position.path, home[0], counted.get(home[0]), journal, input, bounds) : home.length === 1 && position.path.at(-1)?.leg === "fix" && journal[0]?.leg === "fix" && fixStart(journal[0]) ? at("fixed", position.path, [{ leg: "run-tests", state: "ready", waiting_on: null }]) : void 0;
     const placed = (fact.state === "open" ? questionPlacement : void 0) ?? fixedPlacement ?? placeOf(fact, graph, bounds, false, input);
     const queued = position && recorded?.next_leg;
-    if (!questionPlacement && queued && placed.station === position.station && placed.next_leg && placed.next_leg !== queued && (position.station === "fixed" || isReplacementAtReviewed(position.station, reviews) || queued === "adjudicate" || placed.next_leg === "adjudicate")) {
+    if (!questionPlacement && queued && placed.station === position.station && placed.next_leg && placed.next_leg !== queued && (position.station === "fixed" || isReplacementAtReviewed(position.station, reviews) || queued === "merge" && (placed.next_leg === "run-tests" || placed.next_leg === bounds.back) || queued === "adjudicate" || placed.next_leg === "adjudicate")) {
       placed.next.push({ leg: queued, state: "waiting", waiting_on: "exhausted" });
     }
     stations[t.id] = placed;

@@ -217,8 +217,8 @@ async function openForReview() {
   expect(await station()).toEqual({ station: 'pr-open', next_leg: 'review' });
 }
 
-async function review(verdict: 'approve' | 'changes') {
-  await openForReview();
+async function review(verdict: 'approve' | 'changes', prepare = openForReview) {
+  await prepare();
   vi.stubEnv('TEST_VERDICT', verdict);
   const { outcome, log } = await run('review');
   expect(outcome, log.join('\n')).toMatchObject({ end_reason: 'suspended:reviewed' });
@@ -489,10 +489,18 @@ describe('merge preflight against a fake home forge', () => {
     readPrHead();
   }
 
-  it('S-BTN-7: still blocks if tests fail on the live merge candidate', async () => {
+  async function openHomeForReview() {
     await sync();
+    expect((await run('implement')).outcome).toMatchObject({ end_reason: 'suspended:pr-open' });
+    await sync();
+    expect(await station()).toEqual({ station: 'pr-open', next_leg: 'run-tests' });
     await testHead();
-    await review('approve');
+    await sync();
+    expect(await station()).toEqual({ station: 'pr-open', next_leg: 'review' });
+  }
+
+  it('S-BTN-7: still blocks if tests fail on the live merge candidate', async () => {
+    await review('approve', openHomeForReview);
     const approved = forge!.pr.head.sha;
     pushFiles('main', { 'package.json': '{"scripts":{"test":"exit 1"}}' });
     const merge = await run('merge');
@@ -507,10 +515,7 @@ describe('merge preflight against a fake home forge', () => {
     ['merge', 'changes'],
     ['run-tests', 'approve'],
   ] as const)('S-BTN-12: reviews a last-round conflict found by %s (%s)', async (conflictLeg, verdict) => {
-    await sync();
-    expect(await station()).toEqual({ station: 'pr-open', next_leg: 'run-tests' });
-    await testHead();
-    await review('changes');
+    await review('changes', openHomeForReview);
     for (const answer of ['changes', 'approve']) {
       vi.stubEnv('GIT_COMMITTER_DATE', new Date(time).toISOString());
       expect((await run('fix')).outcome).toMatchObject({ end_reason: 'suspended:fixed' });
