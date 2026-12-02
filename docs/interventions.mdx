@@ -2885,3 +2885,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** the 20:10 snapshot's window lapsed; a sync of an unchanged main only confirms, so cannot refresh it
 - **Resolution:** hq#11 (an empty commit) moved main; its push sync advanced to beabfe15 at 20:43:45 CET; the owner cut hq over with the admin key at 20:45 (ok, imported: [])
 - **Autonomous handling:** none: the cut-over is the owner's
+
+## 2026-12-02 21:06 — fieldhouse cut over
+
+- **Host:** bering
+- **Tickets:** fieldhouse#93
+- **Why it was needed:** fieldhouse's syncs had failed on the course pin since #92, so Baton held no snapshot of it
+- **Resolution:** the owner merged #93 (repo init at d8f10fc0); its push sync advanced to 854446f4 at 21:06 CET, Baton's first fieldhouse snapshot; the owner cut fieldhouse over with the admin key (ok, imported: []). acp-spotter remains: #20 and #19 (SPT-1), its secret and BATON_ENABLED, all the owner's
+- **Autonomous handling:** none: the cut-over is the owner's
