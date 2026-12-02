@@ -1058,13 +1058,14 @@ function rest(api, name, token, fetchImpl, auth = "Bearer", budget = () => {
     return res;
   };
   const request = async (path, payload) => (await checked(path, payload)).json();
-  const list = async (path, sizeKey = "per_page", unpack = (body) => body) => {
+  const list = async (path, sizeKey = "per_page", unpack = (body) => body, stopAfter) => {
     const out = [];
     for (let page = 1; page <= MAX_PAGES; page++) {
       const res = await checked(`${path}${path.includes("?") ? "&" : "?"}${sizeKey}=${PAGE_SIZE}&page=${page}`);
       const got = unpack(await res.json());
       if (!Array.isArray(got) || got.length > PAGE_SIZE) throw new Error(`${name} answered a malformed page`);
       out.push(...got);
+      if (stopAfter?.(got)) return out;
       const next = res.headers.get("x-next-page");
       const total = Number(res.headers.get("x-total-count") ?? NaN);
       const link = res.headers.get("link");
@@ -1303,6 +1304,12 @@ function forgeClient(repo, opts = {}, reader) {
   const cli = adapter.cli && !given && opts.run && opts.checkout ? (args) => opts.run("gh", args, opts.checkout).trim() : null;
   const host = new URL(repo.webBase).host;
   const cliApi = cli ? (endpoint, payload) => githubCliRequest(cli, endpoint, host, payload) : null;
+  const recentQuery = {
+    github: "state=all&sort=updated&direction=desc",
+    gitlab: "scope=all&order_by=updated_at&sort=desc",
+    // Omitting state includes all states.
+    gitea: "state=all&sort=recentupdate"
+  }[repo.forge];
   return {
     async openPr(pr) {
       const payload = adapter.openBody(pr);
@@ -1327,6 +1334,31 @@ function forgeClient(repo, opts = {}, reader) {
           field(p, "merge_commit_sha") ?? field(p, "squash_commit_sha")
         )
       })).filter((pr) => head == null || pr.headRefName === head);
+    },
+    async listPrsUpdatedSince(since) {
+      const recent = [];
+      let previous = Infinity;
+      const stopAfter = (page) => {
+        for (const raw of page) {
+          const value = field(raw, "updated_at");
+          const updated = typeof value === "string" ? Date.parse(value) : NaN;
+          if (!Number.isFinite(updated) || updated > previous) throw new Error("forge answered an invalid PR update order");
+          previous = updated;
+          if (updated >= since) recent.push(adapter.head(raw));
+        }
+        return previous < since;
+      };
+      const endpoint = `${pulls2}?${recentQuery}`;
+      if (cliApi) githubCliList(cliApi, endpoint, stopAfter);
+      else await api.list(endpoint, adapter.pageSizeKey, void 0, stopAfter);
+      return recent;
+    },
+    async readPr(number2) {
+      if (!prNumber(number2)) throw new Error("invalid PR number");
+      const endpoint = `${pulls2}/${number2}`;
+      const pr = adapter.head(cliApi ? cliApi(endpoint) : await api.request(endpoint));
+      if (pr.number !== number2) throw new Error("forge answered for a different PR");
+      return pr;
     },
     async defaultBranch() {
       if (cli) return cliDefaultBranch(cli, path, host);
@@ -1410,13 +1442,13 @@ function githubCliRequest(run2, endpoint, host, payload) {
   if (payload) args.push("-X", "POST", ...Object.entries(payload).flatMap(([k, v]) => ["-f", `${k}=${String(v ?? "")}`]));
   return JSON.parse(run2(args));
 }
-function githubCliList(request, endpoint) {
+function githubCliList(request, endpoint, stopAfter) {
   const out = [];
   for (let page = 1; page <= 50; page++) {
     const got = request(`${endpoint}&per_page=100&page=${page}`);
     if (!Array.isArray(got) || got.length > 100) throw new Error("GitHub answered a malformed PR page");
     out.push(...got);
-    if (got.length < 100) return out;
+    if (stopAfter?.(got) || got.length < 100) return out;
   }
   throw new Error("GitHub exceeded the bounded PR list; refusing a partial reading");
 }
@@ -1698,7 +1730,7 @@ function dependencyGitState(checkout, run2) {
     heads: git2(["for-each-ref", "--format=%(objectname)%09%(refname)", "refs/heads"])
   };
 }
-async function verifyNoDependencyWork(ask, before, run2) {
+async function verifyNoDependencyWork(ask, before, startedAt, run2) {
   const after = dependencyGitState(ask.checkout, run2);
   const refuse = (why) => {
     throw new LegError("error.contract-output", `cannot accept dependency verdict: ${why}`);
@@ -1715,25 +1747,35 @@ async function verifyNoDependencyWork(ask, before, run2) {
   const legacyHome = !ask.forge_home && before.origin ? fromRemote(before.origin, true) : null;
   const home = ask.forge_home?.path ?? legacyHome?.path ?? null;
   const siblings = [...new Set((ask.repositories ?? []).map((r) => r.toLowerCase()))].filter((r) => r !== home?.toLowerCase());
+  const explicit = prRefs(ask.prRefs ?? [], home);
   for (const repo of [null, ...siblings]) {
     const label = repo ?? home ?? "origin";
     const target = ask.forge_home ? targetOf(ask, repo ?? void 0) : repo && legacyHome ? fromRemote(`${new URL(legacyHome.webBase).origin}/${repo}`, true) : legacyHome;
     const remote = repo ? target ? `${target.webBase}.git` : null : before.origin;
     if (!remote && (repo || ask.forge_home) || !target && ask.forge_home && ask.forge_home.forge !== "git") refuse(`cannot verify repository ${label}`);
     let remoteHeads;
-    let prs;
     try {
       remoteHeads = remote ? run2("git", ["ls-remote", "--heads", "--", remote], ask.checkout) : "";
     } catch {
       return refuse(`could not read branches in ${label}`);
     }
     if (mappedRef(remoteHeads)) refuse(`a mapped remote work branch exists in ${label}`);
+    if (!target) continue;
+    let mappedPr;
     try {
-      prs = target ? await forgeClient(target, { run: run2, checkout: ask.checkout }).listPrs() : [];
+      const client = forgeClient(target, { run: run2, checkout: ask.checkout });
+      const ref = explicit.find((r) => r.repository == null || r.repository.toLowerCase() === target.path.toLowerCase());
+      if (ref) {
+        await client.readPr(Number(ref.number));
+        mappedPr = true;
+      } else {
+        const prs = await client.listPrsUpdatedSince(startedAt - 6e4);
+        mappedPr = prs.some((pr) => owns(ask, home, repo, pr));
+      }
     } catch {
       return refuse(`could not read PRs in ${label}`);
     }
-    if (prs.some((pr) => owns(ask, home, repo, pr))) refuse(`a mapped PR exists in ${label}`);
+    if (mappedPr) refuse(`a mapped PR exists in ${label}`);
   }
 }
 function originSlug(run2, checkout) {
@@ -3108,7 +3150,7 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
               branchPatterns: patterns,
               repositories,
               prRefs: [...ticketPrRefs(ticketText), ...ticketPrRefs(ticketTextOf(ctx))]
-            }, dependencyStart, legRun);
+            }, dependencyStart, startedAt, legRun);
             return { suspend: true, reached: "filed", next: "implement", outputs: [dependency] };
           }
         }

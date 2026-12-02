@@ -674,7 +674,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
           if (dependency) {
             await verifyNoDependencyWork({ checkout: ctx.checkout, ticket: ctx.ticket, forge_home: ctx.forge_home,
               forge_repositories: ctx.forge_repositories, branchPatterns: patterns, repositories,
-              prRefs: [...ticketPrRefs(ticketText), ...ticketPrRefs(ticketTextOf(ctx))] }, dependencyStart, legRun);
+              prRefs: [...ticketPrRefs(ticketText), ...ticketPrRefs(ticketTextOf(ctx))] }, dependencyStart, startedAt, legRun);
             return { suspend: true, reached: 'filed', next: 'implement', outputs: [dependency] };
           }
         }

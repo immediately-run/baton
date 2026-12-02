@@ -24,25 +24,63 @@ it('S-BTN-309 / B-442: dependency waits require a complete ref and PR check of m
     prRefs: ['https://github.com/org/sibling/pull/42'], branchPatterns: ['work/{ticket}-*'] };
   const sha = 'a'.repeat(40);
   let branch = '';
-  let prList: unknown = [];
+  let explicit: unknown = { number: 42, state: 'closed', head: { ref: 'deleted', sha }, base: { ref: 'main' } };
   const read: PrExec = (cmd, args) => {
     if (cmd === 'gh') {
-      expect(args.at(-1)).toMatch(/pulls\?state=all/);
-      return JSON.stringify(args.at(-1)?.includes('/org/sibling/') ? prList : []);
+      if (args.at(-1) === 'repos/org/sibling/pulls/42') return JSON.stringify(explicit);
+      expect(args.at(-1)).toMatch(/pulls\?state=all&sort=updated&direction=desc/);
+      return '[]';
     }
     if (args[0] === 'ls-remote') return args.at(-1)?.endsWith('sibling.git') ? branch : '';
     if (args[0] === 'remote') return args.length === 1 ? 'origin' : 'https://github.com/org/home.git';
     return args[0] === 'rev-parse' ? sha : '';
   };
   const before = dependencyGitState(ask.checkout, read);
-  await expect(verifyNoDependencyWork(ask, before, read)).resolves.toBeUndefined();
+  const check = (prRefs?: string[]) => verifyNoDependencyWork({ ...ask, prRefs }, before, T0, read);
+  await expect(check()).resolves.toBeUndefined();
   branch = `${sha}\trefs/heads/work/B-166-wip`;
-  await expect(verifyNoDependencyWork(ask, before, read)).rejects.toThrow('mapped remote work branch exists in org/sibling');
+  await expect(check()).rejects.toThrow('mapped remote work branch exists in org/sibling');
   branch = '';
-  prList = [{ number: 42, state: 'closed', head: { ref: 'deleted', sha }, base: { ref: 'main' } }];
-  await expect(verifyNoDependencyWork(ask, before, read)).rejects.toThrow('mapped PR exists in org/sibling');
-  prList = { message: 'unreadable' };
-  await expect(verifyNoDependencyWork(ask, before, read)).rejects.toThrow('could not read PRs in org/sibling');
+  await expect(check(ask.prRefs)).rejects.toThrow('mapped PR exists in org/sibling');
+  explicit = { message: 'unreadable' };
+  await expect(check(ask.prRefs)).rejects.toThrow('could not read PRs in org/sibling');
+});
+
+it('S-BTN-309 / B-442: dependency waits ignore large unrelated history but need a complete recent PR reading', async () => {
+  const ask = { checkout: '/test', ticket: { id: 'B-166' }, branchPatterns: ['work/{ticket}-*'] };
+  const sha = 'a'.repeat(40);
+  const pages: number[] = [];
+  let mapped = false;
+  let allRecent = false;
+  const read: PrExec = (cmd, args) => {
+    if (cmd === 'gh') {
+      const url = new URL(args.at(-1)!, 'https://api.github.com/');
+      expect(url.searchParams.get('state')).toBe('all');
+      expect(url.searchParams.get('sort')).toBe('updated');
+      expect(url.searchParams.get('direction')).toBe('desc');
+      const page = Number(url.searchParams.get('page'));
+      pages.push(page);
+      const first = (page - 1) * 100;
+      // 5,200 closed PRs: the previous all-history scan exceeded the 50-page budget.
+      return JSON.stringify(Array.from({ length: Math.min(100, 5200 - first) }, (_, i) => {
+        const index = first + i;
+        const head = mapped && index === 100 ? 'work/B-166-deleted' : 'unrelated';
+        return { number: index + 1, state: 'closed', head: { ref: head, sha },
+          updated_at: new Date(allRecent || index <= 100 ? T0 : T0 - 120_000).toISOString() };
+      }));
+    }
+    if (args[0] === 'remote') return args.length === 1 ? 'origin' : 'https://github.com/org/home.git';
+    return args[0] === 'rev-parse' ? sha : '';
+  };
+  const before = dependencyGitState(ask.checkout, read);
+  const check = () => verifyNoDependencyWork(ask, before, T0, read);
+  await expect(check()).resolves.toBeUndefined();
+  expect(pages).toEqual([1, 2]);
+  mapped = true;
+  await expect(check()).rejects.toThrow('mapped PR exists in org/home');
+  mapped = false;
+  allRecent = true;
+  await expect(check()).rejects.toThrow('could not read PRs in org/home');
 });
 
 it('S-BTN-64: the shipped course leaves models to the executor, and its agent legs need a class of one', () => {

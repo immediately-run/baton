@@ -13,7 +13,7 @@ import { LegError } from '../runner/legClient.mjs';
 import { cliDefaultBranch, forgeClient, githubPrState, listCli } from './forges';
 import { uneditedGithubComment, type GithubCommentText } from './forges/github-comment';
 import { fromRemote, targetOf, type RegisteredTargets } from './forges/targets';
-import { branchMatches, latestHeadVerdict, matchPatterns, ticketOwns, verdictOf, type PrFact } from './course-pr';
+import { branchMatches, latestHeadVerdict, matchPatterns, prRefs, ticketOwns, verdictOf, type PrFact } from './course-pr';
 import { mappedMerges } from './outside-work';
 import type { OpenPrRef } from './forges/types';
 import { parseFrontmatter, resolveTicketRepo, strList } from './tickets-markdown';
@@ -172,7 +172,7 @@ export function dependencyGitState(checkout: string, run: PrExec) {
 }
 
 /** Absence is a positive check: neither an unread repository nor a closed PR proves no work. */
-export async function verifyNoDependencyWork(ask: PrOpenAsk, before: ReturnType<typeof dependencyGitState>, run: PrExec) {
+export async function verifyNoDependencyWork(ask: PrOpenAsk, before: ReturnType<typeof dependencyGitState>, startedAt: number, run: PrExec) {
   const after = dependencyGitState(ask.checkout, run);
   const refuse = (why: string): never => { throw new LegError('error.contract-output', `cannot accept dependency verdict: ${why}`); };
   if (after.origin !== before.origin || after.branch !== before.branch || after.head !== before.head || after.heads !== before.heads) {
@@ -188,6 +188,7 @@ export async function verifyNoDependencyWork(ask: PrOpenAsk, before: ReturnType<
   const legacyHome = !ask.forge_home && before.origin ? fromRemote(before.origin, true) : null;
   const home = ask.forge_home?.path ?? legacyHome?.path ?? null;
   const siblings = [...new Set((ask.repositories ?? []).map((r) => r.toLowerCase()))].filter((r) => r !== home?.toLowerCase());
+  const explicit = prRefs(ask.prRefs ?? [], home);
   for (const repo of [null, ...siblings]) {
     const label = repo ?? home ?? 'origin';
     const target = ask.forge_home ? targetOf(ask, repo ?? undefined)
@@ -195,16 +196,29 @@ export async function verifyNoDependencyWork(ask: PrOpenAsk, before: ReturnType<
     const remote = repo ? (target ? `${target.webBase}.git` : null) : before.origin;
     if ((!remote && (repo || ask.forge_home)) || (!target && ask.forge_home && ask.forge_home.forge !== 'git')) refuse(`cannot verify repository ${label}`);
     let remoteHeads: string;
-    let prs: OpenPrRef[];
     try {
       remoteHeads = remote ? run('git', ['ls-remote', '--heads', '--', remote], ask.checkout) : '';
     } catch {
       return refuse(`could not read branches in ${label}`);
     }
     if (mappedRef(remoteHeads)) refuse(`a mapped remote work branch exists in ${label}`);
-    try { prs = target ? await forgeClient(target, { run, checkout: ask.checkout }).listPrs() : []; }
+    if (!target) continue;
+    let mappedPr: boolean;
+    try {
+      const client = forgeClient(target, { run, checkout: ask.checkout });
+      const ref = explicit.find((r) => r.repository == null || r.repository.toLowerCase() === target.path.toLowerCase());
+      if (ref) {
+        await client.readPr(Number(ref.number));
+        mappedPr = true;
+      } else {
+        // A PR opened and closed during the leg may no longer have a branch. Allow a minute
+        // for runner/forge clock differences and the forge's timestamp rounding.
+        const prs = await client.listPrsUpdatedSince(startedAt - 60_000);
+        mappedPr = prs.some((pr) => owns(ask, home, repo, pr));
+      }
+    }
     catch { return refuse(`could not read PRs in ${label}`); }
-    if (prs.some((pr) => owns(ask, home, repo, pr))) refuse(`a mapped PR exists in ${label}`);
+    if (mappedPr) refuse(`a mapped PR exists in ${label}`);
   }
 }
 
