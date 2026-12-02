@@ -2632,7 +2632,7 @@ async function runAgent(ctx, { course, leg, names, spec, readsOnly: readsOnly2, 
   const merge = course === "create-pr" && leg === "merge";
   if (fix || merge) {
     const merged = await alreadyMerged(ctx, entry, repositories, ticketText);
-    if (merged) return merged;
+    if (merged) return merge ? { reached: merged.reached, next: merged.next } : merged;
   }
   const settingsCommand = typeof settings.agent_command === "string" && settings.agent_command !== "" ? settings.agent_command : process.env.BATON_AGENT_COMMAND ?? "";
   if (settingsCommand === "") throw new LegError("error.spec", ".baton/baton.json names no agent_command \u2014 run `baton repo init --agent opencode` (or --agent claude-code, or --agent-command <cmd>); baton run --harness <harness> runs its command when the settings name none");

@@ -255,7 +255,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
   const merge = course === 'create-pr' && leg === 'merge';
   if (fix || merge) {
     const merged = await alreadyMerged(ctx, entry, repositories, ticketText);
-    if (merged) return merged;
+    if (merged) return merge ? { reached: merged.reached, next: merged.next } : merged;
   }
   // B-83: the snapshot's settings stay authoritative; BATON_AGENT_COMMAND — the harness command
   // `baton run --harness` chose — fills their absence, never overrides their choice.
