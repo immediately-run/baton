@@ -333,7 +333,7 @@ describe('S-BTN-229 (the runner half): a runner holds several claims (R-BTN-4, R
   it('reattaches an ordinary leg and gives the following reads_only leg the verified ticket text', async () => {
     const graph = { ...relay, legs: { ...relay.legs, gate: { ...relay.legs.gate, reads_only: true } } };
     const home = new GitRepo('baton-229-resume-', { dir: homeDir });
-    const path = 'content/roadmap/T-1.mdx';
+    const path = 'tickets/T-1.mdx';
     const verified = '# Verified source ticket\n';
     const sourceReads = join(dir, 'source-reads');
     home.write(path, 'checkout ticket, not the verified source');

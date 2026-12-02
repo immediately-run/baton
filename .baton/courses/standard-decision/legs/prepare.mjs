@@ -213,13 +213,13 @@ function readOnlyHarness(words, prompt, readConfig = () => null) {
     for (const path of ["opencode.json", "opencode.jsonc", ".opencode/opencode.json", ".opencode/opencode.jsonc"]) {
       const snapshot2 = configObject(readConfig(path), path);
       for (const field2 of ["model", "default_agent"]) if (typeof snapshot2[field2] === "string") config[field2] = snapshot2[field2];
-      config.providers = { ...object(config.providers), ...object(snapshot2.providers) };
-      const agents = Object.fromEntries(Object.entries(object(snapshot2.agents)).map(([id, value]) => [
-        id,
-        Object.fromEntries(Object.entries(object(value)).filter(([key]) => ["description", "mode", "model", "system", "hidden", "temperature", "top_p"].includes(key)))
-      ]));
-      config.agents = { ...object(config.agents), ...agents };
+      config.providers = mergeConfig(object(config.providers), object(snapshot2.providers));
+      config.agents = mergeConfig(object(config.agents), object(snapshot2.agents));
     }
+    config.agents = Object.fromEntries(Object.entries(object(config.agents)).map(([id, value]) => [
+      id,
+      Object.fromEntries(Object.entries(object(value)).filter(([key]) => ["description", "mode", "model", "system", "hidden", "temperature", "top_p"].includes(key)))
+    ]));
     const readTools = ["read", "glob", "grep"];
     env.OPENCODE_CONFIG_CONTENT = JSON.stringify({
       ...config,
@@ -264,15 +264,24 @@ function readOnlyHarness(words, prompt, readConfig = () => null) {
     env
   };
 }
+function isConfigObject(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
 function object(value) {
-  return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  return isConfigObject(value) ? value : {};
+}
+function mergeConfig(base, later) {
+  return Object.fromEntries([...Object.entries(base), ...Object.entries(later).map(([key, value]) => {
+    const before = Object.hasOwn(base, key) ? base[key] : void 0;
+    return [key, isConfigObject(before) && isConfigObject(value) ? mergeConfig(before, value) : value];
+  })]);
 }
 function configObject(text, path) {
   if (text == null) return {};
   try {
     const clean = path.endsWith(".jsonc") ? text.replace(/"(?:[^"\\]|\\.)*"|\/\/[^\r\n]*|\/\*[\s\S]*?\*\//g, (token) => token.startsWith('"') ? token : " ").replace(/"(?:[^"\\]|\\.)*"|,(?=\s*[}\]])/g, (token) => token === "," ? "" : token) : text;
     const parsed = JSON.parse(clean);
-    if (object(parsed) !== parsed) throw new Error("expected an object");
+    if (!isConfigObject(parsed)) throw new Error("expected an object");
     return parsed;
   } catch {
     throw new Error(`invalid reads_only snapshot configuration: ${path}`);
