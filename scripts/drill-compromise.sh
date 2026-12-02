@@ -114,7 +114,7 @@ git --git-dir="$WORK/home.git" config receive.denyNonFastForwards true
 git --git-dir="$WORK/home.git" config receive.denyDeletes true
 git clone -q "$WORK/home.git" "$WORK/home" || die "clone failed"
 cd "$WORK/home" || die "clone failed"
-run "$BATON repo init --course create-pr" || die "could not scaffold the scratch home"
+run "$BATON repo init --course create-pr --agent-command true" || die "could not scaffold the scratch home"
 rm -rf .github   # a plain home runs no Actions
 node -e 'const f=".baton/baton.json",j=JSON.parse(require("fs").readFileSync(f,"utf8"));j.baton_url=process.argv[1];j.ticket_prefix="DR";require("fs").writeFileSync(f,JSON.stringify(j,null,2)+"\n")' "$ORIGIN"
 for n in 1 2 3; do

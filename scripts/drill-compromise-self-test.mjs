@@ -1,4 +1,4 @@
-// Run with node --test scripts/drill-compromise.self-test.mjs after building the UI.
+// Run with node --test scripts/drill-compromise-self-test.mjs after building the UI.
 // The real local drill waits for the release alarm; keep this out of the fast suite.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
