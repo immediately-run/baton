@@ -54,16 +54,22 @@ export function baseCandidateComments(branch: string, head: string, oid: string,
     ? [...parts, `<!-- baton:base-candidate ${key} parts:${total} -->`] : [locator];
 }
 
-export function baseCandidateFromComments(bodies: (string | undefined)[], branch: string, head: string): Candidate | undefined {
+export function* baseCandidatesFromComments(bodies: (string | undefined)[], branch: string, head: string): Generator<Candidate> {
   const prefix = `<!-- baton:base-candidate ${encodeURIComponent(branch)} ${head} `;
   for (const body of bodies) {
     if (!body?.startsWith(prefix) || body.length > 65_536) continue;
     const locator = /^([0-9a-f]{40})(?: ([A-Za-z0-9_-]+)| parts:(\d{1,2}))? -->$/.exec(body.slice(prefix.length));
     if (!locator) continue;
     const [, oid, inline, count] = locator;
-    if (inline) return { oid, object: inline };
+    if (inline) {
+      yield carriedBase({ oid, object: inline }, head) ? { oid, object: inline } : { oid };
+      continue;
+    }
     const total = Number(count);
-    if (!total || total > MAX_CHUNKS) return { oid };
+    if (!total || total > MAX_CHUNKS) {
+      yield { oid };
+      continue;
+    }
     const partPrefix = `<!-- baton:base-candidate-part ${encodeURIComponent(branch)} ${head} ${oid} `;
     const chunks = new Map<number, string>();
     for (const part of bodies) {
@@ -73,9 +79,10 @@ export function baseCandidateFromComments(bodies: (string | undefined)[], branch
       const i = Number(m[1]), chunk = m[2];
       if (i < 1 || i > total || chunk.length > CHUNK_CHARS || (i < total && chunk.length !== CHUNK_CHARS)) continue;
       if (!chunks.has(i)) chunks.set(i, chunk);
-      if (chunks.size === total) return { oid, object: Array.from({ length: total }, (_, j) => chunks.get(j + 1)).join('') };
+      if (chunks.size === total) break;
     }
-    return { oid };
+    const object = chunks.size === total ? Array.from({ length: total }, (_, j) => chunks.get(j + 1)).join('') : undefined;
+    yield carriedBase({ oid, object }, head) ? { oid, object } : { oid };
   }
 }
 

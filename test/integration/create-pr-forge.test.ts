@@ -592,7 +592,17 @@ describe('shipped create-pr against a fake forge', () => {
     await sync();
     expect(await next()).toContainEqual({ ticket_id: ticket, state: 'ready', waiting_on: null });
     check(merge, 'failure');
+
+    // A newer handoff for the same head is incomplete, and its commit lookup also fails.
+    // Sync must still discover the older intact proof before any wait has been persisted.
+    const newer = 'd'.repeat(40);
+    const newerAt = new Date(Date.parse(locator.created_at) + 1_000).toISOString();
+    for (const comment of [part, locator]) {
+      f.comments.push({ ...comment, body: comment.body.replace(merge, newer), created_at: newerAt, updated_at: newerAt });
+    }
+    f.calls.length = 0;
     await sync();
+    expect(f.calls).toContain(`${api}/git/commits/${newer}`);
     expect(await next()).toContainEqual({ ticket_id: ticket, state: 'waiting', waiting_on: 'default-branch-red' });
     vi.stubEnv('TEST_PR_URL', PR_URL.replace(/7$/, '8'));
     const secondReview = await run('review', 'home:T-2');
@@ -603,7 +613,7 @@ describe('shipped create-pr against a fake forge', () => {
     const current = pushFiles('main', { 'base.txt': 'fixed base' });
     f.routes[`${api}/git/ref/heads/main`] = { object: { sha: current } };
     f.routes[`${api}/compare/${base}...${current}`] = { status: 'ahead' };
-    f.pr.merge_commit_sha = 'd'.repeat(40); // refresh to a candidate that has no checks
+    f.pr.merge_commit_sha = newer; // refresh to a candidate that has no checks
     f.prs[1].merge_commit_sha = null; // GitHub has not recomputed this ref yet
     check(current, 'queued');
     await sync();

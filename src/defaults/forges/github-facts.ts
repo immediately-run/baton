@@ -4,7 +4,7 @@ import type { BranchCommit } from '../pr-markers';
 import { uneditedGithubComment, type GithubCommentText } from './github-comment';
 import type { FactContext, FactRead, ForgeRepo } from './types';
 import { field, sameRepository, sha } from './rest';
-import { baseCandidateFromComments, baseProof, baseRecovery, githubBaseIncident } from './github-merge-checks';
+import { baseCandidatesFromComments, baseProof, baseRecovery, githubBaseIncident } from './github-merge-checks';
 
 /** How long one GitHub or token call may take before the sync fails (§6.3's bound). */
 const FETCH_TIMEOUT_MS = 30_000;
@@ -239,23 +239,34 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
         if (waits) waits.next[key] = prior;
         info.baseIncident = { ...prior, state: 'waiting', currentBase: prior.testedBase };
       }
-      const carried = baseCandidateFromComments(info.reviews.filter((r) => r.state === 'COMMENTED')
-        .sort((a, b) => b.submittedAt - a.submittedAt).map((r) => r.body), defaultBranch, pr.head.sha);
-      const candidates = [...new Set([pr.merge_commit_sha, carried?.oid].filter(sha))];
-      if (!info.baseIncident && (!candidates.length || !info.reviews.some((r) => verdictOf(r) === 'approve'))) continue;
+      if (!info.baseIncident && !info.reviews.some((r) => verdictOf(r) === 'approve')) continue;
       if (checksFromActions.has(`${conn.host}/${repo.toLowerCase()}`)) continue;
       try {
+        const carried = baseCandidatesFromComments(info.reviews.filter((r) => r.state === 'COMMENTED')
+          .sort((a, b) => b.submittedAt - a.submittedAt).map((r) => r.body), defaultBranch, pr.head.sha);
+        const candidates = (function* () {
+          if (sha(pr.merge_commit_sha)) yield { oid: pr.merge_commit_sha, object: undefined };
+          yield* carried;
+        })();
+        let next = info.baseIncident ? null : candidates.next();
+        if (next?.done) continue;
         current ??= field(await read(`/git/ref/heads/${defaultBranch.split('/').map(encodeURIComponent).join('/')}`), 'object', 'sha');
         if (sha(current)) {
           let incident = info.baseIncident ? await baseRecovery(read, checks, info.baseIncident, current) : null;
-          for (const merge of candidates) {
-            if (incident?.state === 'waiting' || info.baseIncident) break;
+          const attempted = new Set<string>();
+          for (; next && !next.done; next = candidates.next()) {
+            const { oid: merge, object } = next.value;
+            // A carried object can supply parents after a SHA-only lookup got a 404.
+            const attempt = `${merge}:${!!object}`;
+            if (attempted.has(attempt)) continue;
+            attempted.add(attempt);
             try {
-              incident = await githubBaseIncident(read, checks, { head: pr.head.sha, merge, branch: defaultBranch, current,
-                object: merge === carried?.oid ? carried.object : undefined }) ?? incident;
+              incident = await githubBaseIncident(read, checks, { head: pr.head.sha, merge, branch: defaultBranch, current, object }) ?? incident;
+              if (incident?.state === 'waiting') break;
             } catch (e) {
-              // A missing live candidate does not preclude verifying the leg's locator.
-              if ((e as { status?: number }).status !== 404) throw e;
+              // An unreadable candidate does not preclude verifying another locator.
+              const { status, limited } = e as { status?: number; limited?: boolean };
+              if ((status !== 404 && status !== 403) || limited) throw e;
             }
           }
           if (incident) {
