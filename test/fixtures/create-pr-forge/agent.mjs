@@ -35,6 +35,8 @@ if (leg === 'review' || leg === 'review-resolution') {
   git('commit', '--allow-empty', '-m', 'Address review');
   git('push', 'origin', 'HEAD');
   if (process.env.TEST_FIX_SWITCH_BACK) git('switch', 'main');
+} else if (leg === 'reconcile') {
+  console.log(`delivered ${process.env.TEST_DELIVERED_SHA} fixture change verified`);
 } else if (leg === 'merge') {
   const attempt = spawnSync('gh', ['pr', 'merge', pr], { encoding: 'utf8' });
   if (attempt.error) throw attempt.error;

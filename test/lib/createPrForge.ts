@@ -12,6 +12,7 @@ const ids = { id: 7001, owner: { id: 31 }, default_branch: 'main' };
 export async function createPrForge(sha: string, now: () => number) {
   const pr = {
     number: 7, html_url: PR_URL, state: 'open', merged_at: null as string | null, merge_commit_sha: null as string | null,
+    user: author, author_association: 'MEMBER',
     head: { ref: 'claude/T-1-fixture', sha, repo: { id: ids.id } },
     base: { ref: 'main', repo: { id: ids.id } },
   };
