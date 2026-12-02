@@ -2917,3 +2917,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** reported by the vltava2 session: released:leg-timeout at filed after 181 minutes (about 22:4x CET), the work unpushed. The agent ran the full suite repeatedly (about 44 minutes each on 2 physical cores): "I'm rerunning npm test from the updated, clean branch after one integration test timed out"
 - **Resolution:** B-378 is backing off and returns by itself (no retries decision to resolve); a sync was dispatched. Either runner may take it; no way to steer it to bering. vltava2 then claimed B-438's merge leg, so no merge by hand while it runs. Lesson added to lessons.mdx
 - **Autonomous handling:** B-468 (implement runs only the tests it touches, keeps its work) would have saved this leg
+
+## 2026-12-03 00:56 — B-449 left to a human merge; B-456's preflight red on its own masker
+
+- **Host:** bering
+- **Tickets:** B-449 (#570), B-456 (#574)
+- **Why it was needed:** B-449's merge agent declined: #570 changes .baton/courses/, which only a human merges (preflight green, head unchanged). B-456's merge preflight was red on one test, test/unit/defaults-cli.test.ts "the stub mirrors the agent's two streams…": expected "boom: no quota left", got "boom: no quota lef***". The test passes on main (c5cf1e77, run here); #574 adds createLegMasker to stub-runtime.ts, which in a sandbox with secrets in its environment redacts a held trailing character that could begin a secret
+- **Resolution:** B-449: to be merged by hand when the guard is clear and its checks hold (vltava2's B-442 merge leg was running). B-456 left held: the defect is #574's own (its last commit isolated one fixture from host secrets, not this one), so a retry of merge fails the same way; it needs a fix leg, for the owner
+- **Autonomous handling:** a merge preflight's red should be able to send a ticket to fix rather than hold it blocked
