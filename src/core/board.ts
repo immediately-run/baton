@@ -14,7 +14,7 @@ import { BatonError } from './http';
 import { sha256HexSync } from './policy';
 import { checkRegistry, COURSE_ID, type RegistryEntry } from './courses';
 import { requirementKeys, requirementOf, type PostedDependency } from './ticketRequirement';
-import { ASKS, COURSE_ID as LEG_ID, DECISION_GRANT_MAX, DECISION_ID, DECISION_OPTION, DECISION_OPTIONS_MAX, DECISION_QUESTION, DECISIONS_MAX, DEPENDENCY_ID, isHttpsPointer, LOCAL_ID, NEEDS_MAX, SESSION_NAME, TAG, HOLDING_TYPE, HOLDING_VALUE, repositoryOf } from './validate';
+import { ASKS, COURSE_ID as LEG_ID, DECISION_GRANT_MAX, DECISION_ID, DECISION_OPTION, DECISION_OPTION_LABEL, DECISION_OPTIONS_MAX, DECISION_QUESTION, DECISIONS_MAX, DEPENDENCY_ID, isHttpsPointer, LOCAL_ID, NEEDS_MAX, SESSION_NAME, TAG, HOLDING_TYPE, HOLDING_VALUE, repositoryOf } from './validate';
 import type { Step } from './graph';
 import { checkOutsideNeed, OUTSIDE_NEEDS_MAX, type OutsideNeed } from './validate';
 
@@ -132,7 +132,14 @@ export interface PostedDecision {
   question?: string | null;
   /** B-110: what the owner may answer (`baton owner resolve`), and the runs each answer grants
    *  a leg of the ticket beyond its `max_runs` (§6.8) — the answer carries the grant. */
-  options?: { id: string; grants?: { leg: string; runs: number } }[];
+  options?: PostedDecisionOption[];
+}
+
+export interface PostedDecisionOption {
+  id: string;
+  label?: string;
+  recommended?: boolean;
+  grants?: { leg: string; runs: number };
 }
 
 export interface BoardPayload {
@@ -690,13 +697,16 @@ function checkNormative(p: BoardPayload, repo?: string) {
           if (typeof d.asks !== 'string' || !ASKS.test(d.asks)) fail(`${at}.decisions[${j}].asks`, `must match ${ASKS}`);
           if (d.leg != null && (typeof d.leg !== 'string' || !LEG_ID.test(d.leg))) fail(`${at}.decisions[${j}].leg`, 'must be a leg id');
           if (d.url != null && typeof d.url !== 'string') fail(`${at}.decisions[${j}].url`, 'must be a string');
-          if (d.question != null && (typeof d.question !== 'string' || !DECISION_QUESTION.test(d.question))) fail(`${at}.decisions[${j}].question`, 'must be one line of at most 200 characters');
+          if (d.question != null && (typeof d.question !== 'string' || !DECISION_QUESTION.test(d.question))) fail(`${at}.decisions[${j}].question`, 'must be one line of at most 300 characters');
           if (d.options !== undefined) {
             if (!isObjArr(d.options, DECISION_OPTIONS_MAX)) fail(`${at}.decisions[${j}].options`, `must be a list of at most ${DECISION_OPTIONS_MAX}`);
             const seen = new Set<string>();
             for (const [k, o] of (d.options as unknown[]).entries()) {
               const oat = `${at}.decisions[${j}].options[${k}]`;
               if (!isObj(o) || typeof o.id !== 'string' || !DECISION_OPTION.test(o.id)) fail(`${oat}.id`, `must match ${DECISION_OPTION}`);
+              const option = o as Record<string, unknown>;
+              if (option.label !== undefined && (typeof option.label !== 'string' || !DECISION_OPTION_LABEL.test(option.label))) fail(`${oat}.label`, 'must be one line of at most 100 characters');
+              if (option.recommended !== undefined && typeof option.recommended !== 'boolean') fail(`${oat}.recommended`, 'must be a boolean');
               const oid = (o as Record<string, unknown>).id as string;
               if (seen.has(oid)) fail(`${oat}.id`, `${oid} appears twice`);
               seen.add(oid);
@@ -813,7 +823,7 @@ export function stationOf(st: PostedStation): PostedStation {
       id: d.id, leg: d.leg ?? null, asks: d.asks, url: d.url ?? null,
       // B-110: the question and the options, when posted — the owner's answer is one of these.
       ...(d.question != null ? { question: d.question } : {}),
-      ...(d.options?.length ? { options: d.options.map((o) => ({ id: o.id, ...(o.grants ? { grants: { leg: o.grants.leg, runs: o.grants.runs } } : {}) })) } : {}),
+      ...(d.options?.length ? { options: d.options.map((o) => ({ id: o.id, ...(o.label !== undefined ? { label: o.label } : {}), ...(o.recommended ? { recommended: true } : {}), ...(o.grants ? { grants: { leg: o.grants.leg, runs: o.grants.runs } } : {}) })) } : {}),
     })),
     bars: Object.fromEntries(Object.entries(st.bars).map(([leg, tags]) => [leg, [...new Set(tags)].sort()])),
   };
