@@ -178,9 +178,17 @@ var HARNESS_ADAPTERS = [
   {
     name: "claude-code",
     agentCommand: `claude -p --permission-mode bypassPermissions --model sonnet ${quotedBriefing}`,
-    activityPaths: (checkout, { homedir: homedir2, join: join6, env }) => [
-      join6(env.CLAUDE_CONFIG_DIR || join6(homedir2(), ".claude"), "projects", checkout.split("/").join("-"))
-    ],
+    activityPaths(checkout, { homedir: homedir2, join: join6, readdirSync: readdirSync3, env }) {
+      const projects = join6(env.CLAUDE_CONFIG_DIR || join6(homedir2(), ".claude"), "projects");
+      const key = checkout.replace(/[^a-zA-Z0-9]/g, "-");
+      if (key.length <= 200) return [join6(projects, key)];
+      const prefix = key.slice(0, 200) + "-";
+      try {
+        return readdirSync3(projects, { withFileTypes: true }).filter((entry) => entry.isDirectory() && entry.name.startsWith(prefix)).map((entry) => join6(projects, entry.name));
+      } catch {
+        return [];
+      }
+    },
     usage: (transcript, scope) => ({ records: claudeRecords(transcript, scope), children: [] })
   }
 ];
@@ -299,7 +307,7 @@ function newestWrite(path, depth = 0) {
   } catch {
     return best;
   }
-  for (let i = 0; i < names.length && i < 512; i++) best = Math.max(best, newestWrite(join2(path, names[i]), depth + 1));
+  for (const name of names) best = Math.max(best, newestWrite(join2(path, name), depth + 1));
   return best;
 }
 function treeCpuMs(root, proc = "/proc", ticksPerSecond = 100) {
@@ -2275,6 +2283,7 @@ function homeSlug(checkout) {
 var OUTPUT_MAX = 64 * 1024 * 1024;
 var AGENT_IDLE_MS = 9e5;
 var LEG_CEILING_MS = 18e6;
+var CONCLUSION_DRAIN_MS = 500;
 var CPU_ACTIVE_SHARE = 0.05;
 var PREFLIGHT_CONFLICT = "Merge preflight conflict:";
 function previousConflict(ctx) {
@@ -2604,7 +2613,7 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
     const startedAt = (/* @__PURE__ */ new Date()).getTime();
     const wrapperLog = join5(ctx.checkout, ".baton", "logs", `${ctx.ticket.id}-${leg}.log`);
     const activity = ctx.agent_activity;
-    const storePaths = typeof activity?.command === "string" && activity.command.trim() === settingsCommand.trim() && Array.isArray(activity.paths) && activity.paths.every((path) => typeof path === "string") ? activity.paths : builtinAgentActivityPaths(command, cwd);
+    const adapterPaths = typeof activity?.command === "string" && activity.command.trim() === settingsCommand.trim() && Array.isArray(activity.paths) && activity.paths.every((path) => typeof path === "string") ? activity.paths : null;
     const lastOutput = (so, se) => (so + "\n" + se).split("\n").map((l) => l.trimEnd()).filter((l) => l.trim() !== "").slice(-20).join("\n  ");
     const answerRule = ask && `print ${ask.values.join(" or ")} as your last line${names ? ", then the URL of the PR to write it on when it is not the checkout branch's" : ""}`;
     const runOnce = (extra) => new Promise((resolve, reject) => {
@@ -2629,12 +2638,20 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
       let lastCpu = startedAt;
       let cpuSample = null;
       let watch = void 0;
+      let drain;
+      const cleanup = () => {
+        clearInterval(watch);
+        clearTimeout(drain);
+        ctx.signal?.removeEventListener("abort", onAbort);
+      };
       child.stdout.on("data", (c) => {
         lastOut = (/* @__PURE__ */ new Date()).getTime();
         so += c;
         if (so.length > OUTPUT_MAX) {
-          if (watch != null) clearInterval(watch);
+          cleanup();
           child.kill("SIGKILL");
+          child.stdout.destroy();
+          child.stderr.destroy();
           reject(new LegError("error.spec", `the agent printed more than ${OUTPUT_MAX} bytes`));
           return;
         }
@@ -2645,13 +2662,13 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
         if (echo) process.stderr.write(c);
       });
       child.on("error", (e) => {
-        if (watch != null) clearInterval(watch);
+        cleanup();
         reject(missingTool(e) ? new LegError("error.spec", e.message) : e);
       });
       let stopped = null;
       let conclusion2 = null;
       const onAbort = () => {
-        if (stopped != null) return;
+        if (stopped != null || conclusion2 != null) return;
         stopped = String(ctx.signal?.reason ?? "release");
         if (watch != null) clearInterval(watch);
         child.kill("SIGTERM");
@@ -2668,17 +2685,26 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
         cpuSample = { at: now, used };
         return [["processes", lastCpu]];
       };
-      const signals = (now) => [
-        ["stdout", lastOut],
-        ["wrapper-log", newestWrite(wrapperLog)],
-        ...storePaths.length > 0 ? [["harness-store", storePaths.reduce((best, p) => Math.max(best, newestWrite(p)), 0)]] : [],
-        ...processes(now)
-      ];
+      const signals = (now) => {
+        const storePaths = adapterPaths ?? builtinAgentActivityPaths(command, cwd);
+        return [
+          ["stdout", lastOut],
+          ["wrapper-log", newestWrite(wrapperLog)],
+          ...storePaths.length > 0 ? [["harness-store", storePaths.reduce((best, p) => Math.max(best, newestWrite(p)), 0)]] : [],
+          ...processes(now)
+        ];
+      };
+      const finishDrain = () => {
+        cleanup();
+        child.stdout.destroy();
+        child.stderr.destroy();
+        resolve({ text: so, stderr: se, conclusion: conclusion2 });
+      };
       const finishWatch = (conclusion3) => {
-        if (watch != null) clearInterval(watch);
+        clearInterval(watch);
         child.kill("SIGKILL");
         process.stderr.write(heading + "the agent " + conclusion3.cause + (conclusion3.cause === "agent_concluded_idle" ? " \u2014 quiet past " + Math.round(AGENT_IDLE_MS / 6e4) + " minutes on " + conclusion3.quiet_signals.join(", ") : " \u2014 the leg's ceiling of " + Math.round(LEG_CEILING_MS / 6e4) + " minutes") + "; the stdout it received is its output\n");
-        resolve({ text: so, stderr: se, conclusion: conclusion3 });
+        drain = setTimeout(finishDrain, CONCLUSION_DRAIN_MS);
       };
       watch = setInterval(() => {
         if (stopped != null || conclusion2 != null) return;
@@ -2686,8 +2712,7 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
         if (now - startedAt >= LEG_CEILING_MS) {
           if (canInteract) {
             stopped = `the leg reached its hard ceiling (${LEG_CEILING_MS} ms)`;
-            clearInterval(watch);
-            ctx.signal?.removeEventListener("abort", onAbort);
+            cleanup();
             child.kill("SIGKILL");
             child.stdout.destroy();
             child.stderr.destroy();
@@ -2710,13 +2735,15 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
         if (stopped != null) reject(new Error("the agent was stopped: " + stopped));
       });
       child.on("close", (code, sig) => {
-        if (watch != null) clearInterval(watch);
-        if (ctx.signal) ctx.signal.removeEventListener("abort", onAbort);
+        if (conclusion2 != null) {
+          finishDrain();
+          return;
+        }
+        cleanup();
         if (stopped != null) {
           reject(new Error("the agent was stopped: " + stopped));
           return;
         }
-        if (conclusion2 != null) return;
         if (code === 0) {
           resolve({ text: so, stderr: se, conclusion: null });
           return;
