@@ -2573,3 +2573,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** the owner merged #565 by hand at 09:10, so no merge leg closed the ticket or archived round 4.
 - **Resolution:** Opened https://github.com/immediately-run/baton/pull/575. Merge when green.
 - **Autonomous handling:** none: follows a hand merge.
+
+## 2026-12-02 09:58 — #575 merged (B-463's close), then B-460 and B-461 retried
+
+- **Host:** bering
+- **Tickets:** B-463, #575, B-460, B-461
+- **Why it was needed:** #575: test SUCCESS on da659f5e merged with a59cf0f0 (current main); claims B-456:run-tests B-449:fix B-442:implement, no merge leg. The sync was also needed to read #569's and #571's new heads.
+- **Resolution:** #575 merged as e61256bb; its sync placed B-460 and B-461 at fixed, next run-tests. Both retried (baton:retries retry), to be gated and reviewed on the heads with main merged in.
+- **Autonomous handling:** none.
