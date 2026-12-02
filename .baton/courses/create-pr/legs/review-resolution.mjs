@@ -1,8 +1,8 @@
 // src/defaults/stub-runtime.ts
-import { execFileSync as execFileSync4, spawn } from "node:child_process";
-import { existsSync as existsSync3, lstatSync as lstatSync3, mkdtempSync as mkdtempSync3, readFileSync as readFileSync6, rmSync as rmSync4, symlinkSync, writeFileSync as writeFileSync2 } from "node:fs";
-import { tmpdir as tmpdir3 } from "node:os";
-import { basename as basename3, join as join8 } from "node:path";
+import { execFileSync as execFileSync3, spawn } from "node:child_process";
+import { existsSync, lstatSync as lstatSync2, mkdtempSync as mkdtempSync2, readFileSync as readFileSync3, rmSync as rmSync3, symlinkSync, writeFileSync as writeFileSync2 } from "node:fs";
+import { tmpdir as tmpdir2 } from "node:os";
+import { basename as basename2, join as join5 } from "node:path";
 import { pathToFileURL } from "node:url";
 
 // src/runner/legClient.mjs
@@ -161,14 +161,14 @@ var HARNESS_ADAPTERS = [
   {
     name: "opencode",
     agentCommand: `opencode run --auto --model zai-coding-plan/glm-5.3 ${quotedBriefing}`,
-    activityPaths(checkout, { createHash: createHash3, readdirSync: readdirSync4, homedir: homedir2, join: join9, env }) {
-      const root = join9(env.XDG_DATA_HOME || join9(homedir2(), ".local", "share"), "opencode");
+    activityPaths(checkout, { createHash: createHash3, readdirSync: readdirSync3, homedir: homedir2, join: join6, env }) {
+      const root = join6(env.XDG_DATA_HOME || join6(homedir2(), ".local", "share"), "opencode");
       const dashed = checkout.split("/").join("-");
-      const paths = [join9(root, "opencode.db"), join9(root, "opencode.db-wal"), join9(root, "opencode.db-shm"), join9(root, "project", dashed)];
-      const snapshots = join9(root, "snapshot");
+      const paths = [join6(root, "opencode.db"), join6(root, "opencode.db-wal"), join6(root, "opencode.db-shm"), join6(root, "project", dashed)];
+      const snapshots = join6(root, "snapshot");
       const key = createHash3("sha1").update(checkout).digest("hex");
       try {
-        for (const instance of readdirSync4(snapshots)) paths.push(join9(snapshots, instance, key));
+        for (const instance of readdirSync3(snapshots)) paths.push(join6(snapshots, instance, key));
       } catch {
       }
       return paths;
@@ -178,8 +178,8 @@ var HARNESS_ADAPTERS = [
   {
     name: "claude-code",
     agentCommand: `claude -p --permission-mode bypassPermissions --model sonnet ${quotedBriefing}`,
-    activityPaths: (checkout, { homedir: homedir2, join: join9, env }) => [
-      join9(env.CLAUDE_CONFIG_DIR || join9(homedir2(), ".claude"), "projects", checkout.split("/").join("-"))
+    activityPaths: (checkout, { homedir: homedir2, join: join6, env }) => [
+      join6(env.CLAUDE_CONFIG_DIR || join6(homedir2(), ".claude"), "projects", checkout.split("/").join("-"))
     ],
     usage: (transcript, scope) => ({ records: claudeRecords(transcript, scope), children: [] })
   }
@@ -724,6 +724,11 @@ var RESOURCES = [
 var CLAUSE_NAMES = [.../* @__PURE__ */ new Set([...CAPABILITIES, ...Object.keys(ROLES), ...RESOURCES])];
 var AGENT_HOLDS = /* @__PURE__ */ new Set([...CAPABILITIES, "agent-venue", "mcp-chrome", "local-host", "npm-publish", "baton-worker", "none"]);
 
+// src/core/decisionTypes.ts
+var TICKET_DEPENDENCY_SCHEMA = "std:ticket-dependency@1";
+var isImplementDependencyDecision = (id) => /^implement-dependency-[1-9][0-9]*$/.test(id);
+var goOnLabel = (ticket) => `Go on without ${ticket}`;
+
 // src/core/course.ts
 var VOCABULARY = /* @__PURE__ */ new Set([...Object.keys(ROLES), ...Object.values(ROLES).flat(), "human-operator", "none"]);
 var EXPIRES_AFTER_MAX = 30 * 86400;
@@ -781,6 +786,14 @@ var DETAIL_SCHEMAS = {
 var isHttpsPointer = (v) => typeof v === "string" && v.length <= 1e3 && v.startsWith("https://") && !/[\s\u0000-\u001f\u007f]/.test(v);
 var REVIEW_QUESTION_SCHEMA = "std:review-question@1";
 var displayLine = (limit) => new RegExp(`^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]{1,${limit}}$`, "u");
+var DEPENDENCY_EVIDENCE = displayLine(200);
+function checkTicketDependency(raw) {
+  const b = registrationObject(raw, ["ticket", "evidence"]);
+  const ticket = matches(LOCAL_ID, "ticket")(b.ticket);
+  const evidence = matches(DEPENDENCY_EVIDENCE, "evidence")(b.evidence);
+  if (evidence.trim() !== evidence) return bad("evidence", "must be a trimmed line of at most 200 characters");
+  return { ticket, evidence };
+}
 var DECISION_OPTION_LABEL = displayLine(100);
 function checkReviewQuestion(raw) {
   const b = registrationObject(raw, ["finding", "question", "options", "recommended"]);
@@ -963,19 +976,6 @@ function ticketOwns(t, pr, patterns, repository) {
   return prRefs(t.course?.prs ?? [], repository).some((r) => refNames(r, pr, repository)) || pr.sameRepository !== false && patterns.some((p) => branchMatches(p.replace(/\{ticket\}/g, t.id), pr.head));
 }
 
-// src/defaults/pr-archive.ts
-import { execFileSync as execFileSync3 } from "node:child_process";
-import { lstatSync as lstatSync2, mkdirSync as mkdirSync2, mkdtempSync as mkdtempSync2, readFileSync as readFileSync5, rmSync as rmSync3 } from "node:fs";
-import { tmpdir as tmpdir2 } from "node:os";
-import { basename as basename2, dirname as dirname2, join as join7 } from "node:path";
-
-// src/defaults/push-failure.ts
-function pushFailure(error) {
-  const stderr = error?.stderr ?? "";
-  const refusal = stderr.split("\n").find((line) => /\[(?:remote )?rejected\]|Permission denied|Authentication failed|returned error: 40[13]\b/i.test(line));
-  return refusal ? new LegError("error.blocked", `git push refused: ${refusal.trim()}`) : error;
-}
-
 // src/core/links.ts
 var SEGMENT = /^[A-Za-z0-9_.-]{1,100}$/;
 function isForgePath(forge, path) {
@@ -1045,13 +1045,14 @@ function rest(api, name, token, fetchImpl, auth = "Bearer", budget = () => {
     return res;
   };
   const request = async (path, payload) => (await checked(path, payload)).json();
-  const list = async (path, sizeKey = "per_page", unpack = (body) => body) => {
+  const list = async (path, sizeKey = "per_page", unpack = (body) => body, stopAfter) => {
     const out = [];
     for (let page = 1; page <= MAX_PAGES; page++) {
       const res = await checked(`${path}${path.includes("?") ? "&" : "?"}${sizeKey}=${PAGE_SIZE}&page=${page}`);
       const got = unpack(await res.json());
       if (!Array.isArray(got) || got.length > PAGE_SIZE) throw new Error(`${name} answered a malformed page`);
       out.push(...got);
+      if (stopAfter?.(got)) return out;
       const next = res.headers.get("x-next-page");
       const total = Number(res.headers.get("x-total-count") ?? NaN);
       const link = res.headers.get("link");
@@ -1290,6 +1291,12 @@ function forgeClient(repo, opts = {}, reader) {
   const cli = adapter.cli && !given && opts.run && opts.checkout ? (args) => opts.run("gh", args, opts.checkout).trim() : null;
   const host = new URL(repo.webBase).host;
   const cliApi = cli ? (endpoint, payload) => githubCliRequest(cli, endpoint, host, payload) : null;
+  const recentQuery = {
+    github: "state=all&sort=updated&direction=desc",
+    gitlab: "scope=all&order_by=updated_at&sort=desc",
+    // Omitting state includes all states.
+    gitea: "state=all&sort=recentupdate"
+  }[repo.forge];
   return {
     async openPr(pr) {
       const payload = adapter.openBody(pr);
@@ -1314,6 +1321,31 @@ function forgeClient(repo, opts = {}, reader) {
           field(p, "merge_commit_sha") ?? field(p, "squash_commit_sha")
         )
       })).filter((pr) => head == null || pr.headRefName === head);
+    },
+    async listPrsUpdatedSince(since) {
+      const recent = [];
+      let previous = Infinity;
+      const stopAfter = (page) => {
+        for (const raw of page) {
+          const value = field(raw, "updated_at");
+          const updated = typeof value === "string" ? Date.parse(value) : NaN;
+          if (!Number.isFinite(updated) || updated > previous) throw new Error("forge answered an invalid PR update order");
+          previous = updated;
+          if (updated >= since) recent.push(adapter.head(raw));
+        }
+        return previous < since;
+      };
+      const endpoint = `${pulls2}?${recentQuery}`;
+      if (cliApi) githubCliList(cliApi, endpoint, stopAfter);
+      else await api.list(endpoint, adapter.pageSizeKey, void 0, stopAfter);
+      return recent;
+    },
+    async readPr(number2) {
+      if (!prNumber(number2)) throw new Error("invalid PR number");
+      const endpoint = `${pulls2}/${number2}`;
+      const pr = adapter.head(cliApi ? cliApi(endpoint) : await api.request(endpoint));
+      if (pr.number !== number2) throw new Error("forge answered for a different PR");
+      return pr;
     },
     async defaultBranch() {
       if (cli) return cliDefaultBranch(cli, path, host);
@@ -1397,13 +1429,13 @@ function githubCliRequest(run2, endpoint, host, payload) {
   if (payload) args.push("-X", "POST", ...Object.entries(payload).flatMap(([k, v]) => ["-f", `${k}=${String(v ?? "")}`]));
   return JSON.parse(run2(args));
 }
-function githubCliList(request, endpoint) {
+function githubCliList(request, endpoint, stopAfter) {
   const out = [];
   for (let page = 1; page <= 50; page++) {
     const got = request(`${endpoint}&per_page=100&page=${page}`);
     if (!Array.isArray(got) || got.length > 100) throw new Error("GitHub answered a malformed PR page");
     out.push(...got);
-    if (got.length < 100) return out;
+    if (stopAfter?.(got) || got.length < 100) return out;
   }
   throw new Error("GitHub exceeded the bounded PR list; refusing a partial reading");
 }
@@ -1470,14 +1502,22 @@ function targetPr(ctx, url) {
   return { repo, number: Number(ref.number) };
 }
 
-// src/defaults/outside-work.ts
-var repoName = (name) => name.toLowerCase().replace(/\.git$/, "");
-function mappedMerges(facts, repos, home) {
-  const merged = facts.filter((f) => f.state === "merged" && f.mergeSha && (f.defaultBranch == null || f.base === f.defaultBranch));
-  const mergedRepos = new Set(merged.map((f) => repoName(f.repository ?? home ?? "")));
-  const expected = new Set([...facts.filter((f) => f.state !== "closed").map((f) => f.repository ?? home ?? ""), ...repos].map(repoName));
-  return { merged, complete: merged.length > 0 && !facts.some((f) => f.state === "open") && [...expected].every((r) => mergedRepos.has(r)) };
+// src/defaults/output-evidence.ts
+var PREFIX = "Baton-Output: ";
+var MAX = 256 * 1024;
+var TICKET_OUTPUT_WITNESS = "baton: ticket close outputs";
+function outputLine(ctx, raw) {
+  const outputs = checkOutputs(raw);
+  if (!outputs.length) return null;
+  if (!ctx.run_id || !ctx.claim?.nonce) throw new Error("output evidence requires an online run and claim nonce");
+  const ticket = ctx.ticket.id.split(":").at(-1);
+  return PREFIX + encodeURIComponent(JSON.stringify({ ticket, leg: ctx.leg, run_id: ctx.run_id, claim_nonce: ctx.claim.nonce, outputs }));
 }
+
+// src/defaults/ticket-state.ts
+import { execFileSync as execFileSync2 } from "node:child_process";
+import { rmSync as rmSync2 } from "node:fs";
+import { join as join4 } from "node:path";
 
 // src/defaults/tickets-markdown.ts
 function parseFrontmatter(text) {
@@ -1558,6 +1598,296 @@ function resolveTicketRepo(name, aliases) {
   const valid = (path2) => FORGES.some((f) => isForgePath(f, path2));
   const path = valid(name) ? name : aliases && Object.hasOwn(aliases, name) ? aliases[name] : void 0;
   return typeof path === "string" && valid(path) ? path : null;
+}
+
+// src/defaults/ticket-state.ts
+var MACHINE_KEYS = ["station", "next_leg", "claim"];
+var CLOSE_TIMEOUT_MS = 12e4;
+var RUN_TESTS_TIMEOUT_MS = 18e5;
+var exec = (cmd, args, cwd, opts = {}) => execRaw(cmd, args, cwd, opts).trim();
+var execRaw = (cmd, args, cwd, opts = {}) => cmd === "git" ? git(null, args, { ...opts, cwd, timeoutMs: opts.timeoutMs ?? CLOSE_TIMEOUT_MS }) : execFileSync2(cmd, args, {
+  cwd,
+  encoding: "utf8",
+  timeout: opts.timeoutMs ?? CLOSE_TIMEOUT_MS,
+  killSignal: "SIGKILL",
+  ...opts.maxBuffer != null ? { maxBuffer: opts.maxBuffer } : {},
+  ...opts.input != null ? { input: opts.input } : { stdio: ["ignore", "pipe", "pipe"] },
+  env: { ...process.env, ...GIT_NONINTERACTIVE_ENV, ...opts.env }
+});
+function bareTicketId(ticket) {
+  if (ticket.home && ticket.id.startsWith(`${ticket.home}:`)) return ticket.id.slice(ticket.home.length + 1);
+  const colon = ticket.id.indexOf(":");
+  return colon < 0 ? ticket.id : ticket.id.slice(colon + 1);
+}
+var PUSH_TRIES = 3;
+var movedOnRemote = (e) => {
+  const err = e;
+  return /! \[rejected\]|non-fast-forward|\(fetch first\)/.test(`${String(err?.stderr ?? "")}
+${String(err?.message ?? "")}`);
+};
+var DEFAULT_TICKETS_BRANCH = "main";
+function ticketsBranch(checkout, named, run2 = exec) {
+  const plain = (b) => typeof b === "string" && /^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(b) && !b.includes("..") && !b.endsWith("/") ? b : null;
+  const given = plain(named);
+  if (given) return given;
+  try {
+    const head = run2("git", ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], checkout).trim().replace(/^origin\//, "");
+    return plain(head) ?? DEFAULT_TICKETS_BRANCH;
+  } catch {
+    return DEFAULT_TICKETS_BRANCH;
+  }
+}
+var tmpIndexName = "baton-ticket-index";
+function tmpIndex(checkout, run2 = exec) {
+  const rel = run2("git", ["rev-parse", "--git-path", tmpIndexName], checkout).trim();
+  return /^\//.test(rel) ? rel : join4(checkout, rel);
+}
+function itemSchemaPath(ticketPath) {
+  const dir = ticketPath.split("/").slice(0, -1).join("/");
+  return dir === "" ? "item.schema.json" : `${dir}/item.schema.json`;
+}
+var COURSE_NAME = /^[a-z][a-z0-9-]{0,39}$/;
+function setMachineKeys(text, state) {
+  const fm = text.match(/^---\r?\n[\s\S]*?\r?\n---/);
+  if (!fm) throw new Error("the ticket file has no frontmatter block");
+  const block = fm[0];
+  const eol = block.includes("\r\n") ? "\r\n" : "\n";
+  const kept = [];
+  let dropping = false;
+  for (const line of block.split(/\r?\n/)) {
+    if (/^(station|next_leg|claim):/.test(line)) {
+      dropping = true;
+      continue;
+    }
+    if (dropping && /^\s+-\s+/.test(line)) continue;
+    dropping = false;
+    kept.push(line);
+  }
+  const entries = [`station: ${state.station}`];
+  if (state.next_leg != null) entries.push(`next_leg: ${state.next_leg}`);
+  if (state.claim != null) entries.push(`claim: ${state.claim}`);
+  const closing = kept.pop();
+  const next = [...kept, ...entries, closing].join(eol);
+  return next + text.slice(block.length);
+}
+function legHeadingPresent(text, leg) {
+  const body = text.replace(/^---\r?\n[\s\S]*?\r?\n---/, "");
+  return new RegExp(`^##[ \\t]+${leg.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[ \\t]*$`, "im").test(body);
+}
+function checkFrontmatter(schema, fm, ignore = []) {
+  const out = [];
+  const fail = (why) => out.push(why);
+  const skipped = new Set(ignore);
+  if (schema == null || typeof schema !== "object" || Array.isArray(schema)) return ["item.schema.json is not a schema object"];
+  const s = schema;
+  const defs = typeof s.definitions === "object" && s.definitions != null && !Array.isArray(s.definitions) ? s.definitions : {};
+  const shapeOf = (key, p) => {
+    if (p == null || typeof p !== "object" || Array.isArray(p)) return null;
+    const prop = { ...p };
+    if (typeof prop.$ref === "string") {
+      const m = /^#\/definitions\/([A-Za-z0-9_-]+)$/.exec(prop.$ref);
+      if (!m) {
+        fail(`${key}: a $ref other than #/definitions/<name> (${prop.$ref})`);
+        return null;
+      }
+      const target = defs[m[1]];
+      if (target == null || typeof target !== "object" || Array.isArray(target)) {
+        fail(`${key}: $ref ${prop.$ref} names no definition`);
+        return null;
+      }
+      delete prop.$ref;
+      return { ...target, ...prop };
+    }
+    return prop;
+  };
+  const checked = /* @__PURE__ */ new Set([`$schema`, `$id`, `title`, `description`, `type`, `required`, `properties`, `propertyNames`, `definitions`, "additionalProperties"]);
+  for (const k of Object.keys(s)) if (!checked.has(k)) fail(`the schema uses "${k}", which the boundary check does not implement`);
+  if (Array.isArray(s.required)) {
+    for (const key of s.required) if (typeof key === "string" && !(key in fm) && !skipped.has(key)) fail(`the ticket has no ${key}`);
+  } else if (s.required !== void 0) fail("required is not a list");
+  if (s.properties != null) {
+    if (typeof s.properties !== "object" || Array.isArray(s.properties)) fail("properties is not an object");
+    else {
+      for (const [key, p] of Object.entries(s.properties)) {
+        if (!(key in fm) || skipped.has(key)) continue;
+        const prop = shapeOf(key, p);
+        if (prop == null) continue;
+        for (const k of Object.keys(prop)) if (!["type", "enum", "pattern", "description", "title"].includes(k)) fail(`${key}: the property uses "${k}", which the boundary check does not implement`);
+        const v = fm[key];
+        if (prop.type === "string" && typeof v !== "string") fail(`${key} is not a string`);
+        if (Array.isArray(prop.enum) && !prop.enum.some((e) => e === v)) fail(`${key} ${JSON.stringify(v)} is not one of ${prop.enum.map((e) => String(e)).join(", ")}`);
+        if (typeof prop.pattern === "string" && (typeof v !== "string" || !new RegExp(prop.pattern).test(v))) fail(`${key} ${JSON.stringify(v)} does not match ${prop.pattern}`);
+      }
+    }
+  }
+  if (s.propertyNames != null) {
+    const names = s.propertyNames;
+    if (typeof names !== "object" || !Array.isArray(names.enum)) fail("propertyNames.enum is not a list");
+    else for (const key of Object.keys(fm)) if (!names.enum.includes(key) && !skipped.has(key)) fail(`the ticket has an unknown key ${key}`);
+  }
+  return out;
+}
+function checkMachine(state) {
+  const out = [];
+  if (!COURSE_NAME.test(state.station)) out.push(`station ${JSON.stringify(state.station)} is not a station id`);
+  if (state.next_leg != null && !COURSE_NAME.test(state.next_leg)) out.push(`next_leg ${JSON.stringify(state.next_leg)} is not a leg id`);
+  if (state.claim != null && (state.claim === "" || state.claim.length > 64 || !/^[A-Za-z0-9._-]+$/.test(state.claim))) out.push("claim is not a nonce");
+  return out;
+}
+async function closeTicket(ctx, result, run2 = exec) {
+  if (typeof result?.reached !== "string" || result.reached === "") throw new Error(`the ${ctx.leg} leg returned no station reached`);
+  if (ctx.ticket.path == null || ctx.ticket.path === "") throw new Error(`the ${ctx.leg} leg's ticket has no file path to write`);
+  const id = bareTicketId(ctx.ticket);
+  const marker = outputLine(ctx, result.outputs);
+  const state = { station: result.reached, next_leg: result.next ?? null, claim: ctx.claim?.nonce ?? null };
+  const branch = ticketsBranch(ctx.checkout, ctx.default_branch ?? null, run2);
+  const git2 = (args, opts = {}) => run2("git", args, ctx.checkout, opts);
+  const witnessTo = marker ? ctx.forge_home ? targetOf(ctx) : fromRemote(git2(["remote", "get-url", "origin"])) : null;
+  const ref = `origin/${branch}`;
+  const index = tmpIndex(ctx.checkout, run2);
+  const env = { GIT_INDEX_FILE: index };
+  try {
+    for (let tries = 1; ; tries++) {
+      git2(["fetch", "origin", `+refs/heads/${branch}:refs/remotes/${ref}`]);
+      const parent = git2(["rev-parse", "--verify", `${ref}^{commit}`]);
+      let text;
+      try {
+        text = git2(["show", `${ref}:${ctx.ticket.path}`]);
+      } catch {
+        throw new Error(`the ticket file ${ctx.ticket.path} is not on ${branch} \u2014 the leg cannot write it`);
+      }
+      const fm = parseFrontmatter(text);
+      if (fm == null) throw new Error(`the ticket file ${ctx.ticket.path} has no frontmatter block`);
+      let schema = null;
+      let schemaPresent = false;
+      try {
+        schema = JSON.parse(git2(["show", `${ref}:${itemSchemaPath(ctx.ticket.path)}`]));
+        schemaPresent = true;
+      } catch (e) {
+        const missing = /does not exist|exists on disk|ambiguous argument/i.test(`${String(e.stderr ?? "")}`);
+        if (!missing) throw new Error(`the repository's ${itemSchemaPath(ctx.ticket.path)} is not a schema the close can check: ${e.message}`);
+      }
+      const violations = [...checkMachine(state), ...schemaPresent && schema != null ? checkFrontmatter(schema, fm, MACHINE_KEYS) : []];
+      for (const v of violations) throw new Error(`the ticket does not validate: ${v}`);
+      if (ctx.heading !== false && !legHeadingPresent(text, ctx.leg)) throw new Error(`the ticket has no '## ${ctx.leg}' heading \u2014 the leg's work belongs under its own heading`);
+      const next = text.endsWith("\n") ? setMachineKeys(text, state) : `${setMachineKeys(text, state)}
+`;
+      const blob = git2(["hash-object", "-w", "--stdin"], { input: next });
+      rmSync2(index, { force: true });
+      git2(["read-tree", parent], { env });
+      git2(["update-index", "--add", "--cacheinfo", `100644,${blob},${ctx.ticket.path}`], { env });
+      const tree = git2(["write-tree"], { env });
+      const commit = git2(["commit-tree", tree, "-p", parent, "-m", `baton:close ${id} ${ctx.leg}`, ...marker ? ["-m", marker] : []]);
+      try {
+        git2(["push", "origin", `${commit}:refs/heads/${branch}`]);
+      } catch (e) {
+        if (!movedOnRemote(e) || tries >= PUSH_TRIES) throw e;
+        continue;
+      }
+      if (witnessTo) await forgeClient(witnessTo, { run: run2, checkout: ctx.checkout }).witness(commit, TICKET_OUTPUT_WITNESS);
+      return commit;
+    }
+  } finally {
+    rmSync2(index, { force: true });
+    rmSync2(`${index}.lock`, { force: true });
+  }
+}
+
+// src/defaults/push-failure.ts
+function pushFailure(error) {
+  const stderr = error?.stderr ?? "";
+  const refusal = stderr.split("\n").find((line) => /\[(?:remote )?rejected\]|Permission denied|Authentication failed|returned error: 40[13]\b/i.test(line));
+  return refusal ? new LegError("error.blocked", `git push refused: ${refusal.trim()}`) : error;
+}
+
+// src/defaults/pr-close.ts
+var COMMENTING_LEGS = /* @__PURE__ */ new Set(["review", "review-resolution", "adjudicate", "conclude"]);
+var verdictLine = (verdict) => `<!-- baton:verdict ${verdict} -->`;
+function commentLine(leg, result) {
+  if (leg === "review" || leg === "review-resolution") {
+    if (leg === "review" && result.verdict === "owner" && recordedQuestion(checkOutputs(result.outputs))) {
+      return verdictLine("changes");
+    }
+    if (result?.verdict !== "approve" && result?.verdict !== "changes") {
+      throw new LegError("error.contract-output", `the review returned no verdict (approve or changes), got ${JSON.stringify(result?.verdict)}`);
+    }
+    return verdictLine(result.verdict);
+  }
+  if (leg === "adjudicate") {
+    if (result?.adjudication !== "merge" && result?.adjudication !== "owner") {
+      throw new LegError("error.contract-output", `the adjudication returned neither merge nor owner, got ${JSON.stringify(result?.adjudication)}`);
+    }
+    return `<!-- baton:adjudicated ${result.adjudication} -->`;
+  }
+  if (leg === "conclude") return "<!-- baton:concluded -->";
+  return null;
+}
+var MARKER_LEGS = /* @__PURE__ */ new Set(["converse", "address"]);
+async function prClose(ctx, result, run2 = exec) {
+  const marker = outputLine(ctx, result?.outputs);
+  const comment = commentLine(ctx.leg, result);
+  if (comment != null || marker && !MARKER_LEGS.has(ctx.leg)) {
+    const body = [comment, `baton: ${ctx.ticket.id} ${ctx.leg}, claim ${ctx.claim?.nonce ?? "?"}`, marker].filter(Boolean).join("\n");
+    if (result?.pr != null && !(typeof result.pr === "string" && PR_URL.test(result.pr))) throw new LegError("error.contract-output", `the ${ctx.leg} leg named no PR URL to write on, got ${JSON.stringify(result.pr)}`);
+    const opts = { run: run2, checkout: ctx.checkout, ...!ctx.forge_home ? { env: {} } : {} };
+    if (typeof result.pr === "string") {
+      const ref = parsePrUrl(result.pr);
+      const legacy = !ctx.forge_home && ref ? fromRemote(`${new URL(result.pr).origin}/${ref.path}`, true) : null;
+      const named = legacy && ref ? { repo: legacy, number: Number(ref.number) } : targetPr(ctx, result.pr);
+      if (!named) throw new LegError("error.contract-output", "the named PR does not belong to a registered forge repository");
+      return forgeClient(named.repo, opts).comment(named.number, body);
+    }
+    const repo = ctx.forge_home ? targetOf(ctx) : fromRemote(run2("git", ["remote", "get-url", "origin"], ctx.checkout), true);
+    if (!repo) throw new LegError("error.contract-output", "the checkout\u2019s repository has no PR conversation");
+    const client = forgeClient(repo, opts);
+    const branch = run2("git", ["branch", "--show-current"], ctx.checkout);
+    const prs = branch ? ctx.leg === "conclude" ? await client.listPrs(branch) : await client.listOpenPrs(branch) : [];
+    const matches2 = prs.filter((p) => p.sameRepository !== false);
+    if (matches2.length !== 1) throw new LegError("error.contract-output", "the checkout branch does not name exactly one eligible PR; name its URL explicitly");
+    return client.comment(matches2[0].number, body);
+  }
+  if (typeof result?.reached !== "string" || result.reached === "") throw new LegError("error.contract-output", `the ${ctx.leg} leg returned no station reached`);
+  if (ctx.leg === "implement" && result.reached === "delivered") {
+    if (typeof result.delivered !== "string" || !/^[0-9a-f]{40}$/.test(result.delivered)) throw new LegError("error.contract-output", `the implement leg reached delivered naming no verified commit, got ${JSON.stringify(result.delivered)}`);
+    return result.delivered;
+  }
+  if (ctx.leg === "fix" && result.reached === "fixed" && result.fixHead !== void 0) {
+    if (typeof result.fixHead !== "string" || !/^[0-9a-f]{40}$/.test(result.fixHead)) throw new LegError("error.contract-output", "the fix leg returned no valid remote PR head");
+    return result.fixHead;
+  }
+  if (!MARKER_LEGS.has(ctx.leg)) return run2("git", ["rev-parse", "HEAD"], ctx.checkout);
+  return closeTicket({ ...ctx, heading: false }, result, run2);
+}
+function testsClose(ctx, result, run2 = exec) {
+  if (result?.reached === "merged" && result.next === null && result.tests === void 0) return null;
+  if (result?.tests === "ci") {
+    const next = result.reached === "reviewed" || result.reached === "adjudicated" ? "merge" : "review";
+    if (result.next !== next || typeof result.reached !== "string" || result.reached === "") throw new LegError("error.contract-output", "the run-tests gate deferred to CI without suspending at its station");
+    return null;
+  }
+  if (result?.tests !== "green" && result?.tests !== "red") {
+    throw new LegError("error.contract-output", `the run-tests gate returned neither green nor red, got ${JSON.stringify(result?.tests)}`);
+  }
+  if (typeof result?.reached !== "string" || result.reached === "") throw new LegError("error.contract-output", "the run-tests gate returned no station reached");
+  const sha2 = /^[0-9a-f]{40}$/;
+  if (typeof result.branch !== "string" || result.branch === "" || result.branch.startsWith("-")) throw new LegError("error.contract-output", "the run-tests gate returned no PR branch it tested");
+  if (typeof result.tested !== "string" || !sha2.test(result.tested)) throw new LegError("error.contract-output", "the run-tests gate returned no tested head");
+  if (typeof result.marker !== "string" || !sha2.test(result.marker)) throw new LegError("error.contract-output", "the run-tests gate returned no marker commit");
+  try {
+    run2("git", ["push", "origin", `${result.marker}:refs/heads/${result.branch}`], ctx.checkout);
+  } catch (e) {
+    throw pushFailure(e);
+  }
+  return result.marker;
+}
+
+// src/defaults/outside-work.ts
+var repoName = (name) => name.toLowerCase().replace(/\.git$/, "");
+function mappedMerges(facts, repos, home) {
+  const merged = facts.filter((f) => f.state === "merged" && f.mergeSha && (f.defaultBranch == null || f.base === f.defaultBranch));
+  const mergedRepos = new Set(merged.map((f) => repoName(f.repository ?? home ?? "")));
+  const expected = new Set([...facts.filter((f) => f.state !== "closed").map((f) => f.repository ?? home ?? ""), ...repos].map(repoName));
+  return { merged, complete: merged.length > 0 && !facts.some((f) => f.state === "open") && [...expected].every((r) => mergedRepos.has(r)) };
 }
 
 // src/defaults/pr-verify.ts
@@ -1676,6 +2006,63 @@ var owns = (ask, home, repo, pr) => ticketOwns(
   matchPatterns(ask.branchPatterns),
   home
 );
+function dependencyGitState(checkout, run2) {
+  const git2 = (args) => run2("git", args, checkout);
+  return {
+    origin: git2(["remote"]).split("\n").includes("origin") ? git2(["remote", "get-url", "origin"]) : null,
+    head: git2(["rev-parse", "HEAD"]),
+    branch: git2(["branch", "--show-current"]),
+    heads: git2(["for-each-ref", "--format=%(objectname)%09%(refname)", "refs/heads"])
+  };
+}
+async function verifyNoDependencyWork(ask, before, startedAt, run2) {
+  const after = dependencyGitState(ask.checkout, run2);
+  const refuse = (why) => {
+    throw new LegError("error.contract-output", `cannot accept dependency verdict: ${why}`);
+  };
+  if (after.origin !== before.origin || after.branch !== before.branch || after.head !== before.head || after.heads !== before.heads) {
+    refuse("local checkout HEAD, branch refs or origin changed");
+  }
+  const patterns = matchPatterns(ask.branchPatterns).map((p) => p.replace(/\{ticket\}/g, bareId(ask.ticket)));
+  const mappedRef = (refs) => refs.split("\n").some((line) => {
+    const ref = line.split("	")[1];
+    return ref?.startsWith("refs/heads/") && patterns.some((p) => branchMatches(p, ref.slice("refs/heads/".length)));
+  });
+  if (mappedRef(after.heads)) refuse("a mapped local work branch exists");
+  const legacyHome = !ask.forge_home && before.origin ? fromRemote(before.origin, true) : null;
+  const home = ask.forge_home?.path ?? legacyHome?.path ?? null;
+  const siblings = [...new Set((ask.repositories ?? []).map((r) => r.toLowerCase()))].filter((r) => r !== home?.toLowerCase());
+  const explicit = prRefs(ask.prRefs ?? [], home);
+  for (const repo of [null, ...siblings]) {
+    const label = repo ?? home ?? "origin";
+    const target = ask.forge_home ? targetOf(ask, repo ?? void 0) : repo && legacyHome ? fromRemote(`${new URL(legacyHome.webBase).origin}/${repo}`, true) : legacyHome;
+    const remote = repo ? target ? `${target.webBase}.git` : null : before.origin;
+    if (!remote && (repo || ask.forge_home) || !target && ask.forge_home && ask.forge_home.forge !== "git") refuse(`cannot verify repository ${label}`);
+    let remoteHeads;
+    try {
+      remoteHeads = remote ? run2("git", ["ls-remote", "--heads", "--", remote], ask.checkout) : "";
+    } catch {
+      return refuse(`could not read branches in ${label}`);
+    }
+    if (mappedRef(remoteHeads)) refuse(`a mapped remote work branch exists in ${label}`);
+    if (!target) continue;
+    let mappedPr;
+    try {
+      const client = forgeClient(target, { run: run2, checkout: ask.checkout });
+      const ref = explicit.find((r) => r.repository == null || r.repository.toLowerCase() === target.path.toLowerCase());
+      if (ref) {
+        await client.readPr(Number(ref.number));
+        mappedPr = true;
+      } else {
+        const prs = await client.listPrsUpdatedSince(startedAt - 6e4);
+        mappedPr = prs.some((pr) => owns(ask, home, repo, pr));
+      }
+    } catch {
+      return refuse(`could not read PRs in ${label}`);
+    }
+    if (mappedPr) refuse(`a mapped PR exists in ${label}`);
+  }
+}
 function originSlug(run2, checkout) {
   try {
     const url = run2("git", ["remote", "get-url", "origin"], checkout);
@@ -1894,491 +2281,6 @@ function deliveredDetail(shas, evidence) {
   return text.length <= 200 ? text : `${text.slice(0, 199)}\u2026`;
 }
 
-// src/defaults/read-items.ts
-import { existsSync, readdirSync as readdirSync3, readFileSync as readFileSync3 } from "node:fs";
-import { join as join4, relative as relative2, sep as sep2 } from "node:path";
-function readItems(root, items = "tickets") {
-  const dir = join4(root, items);
-  if (!existsSync(dir)) return [];
-  return readdirSync3(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => relative2(dir, join4(e.parentPath, e.name)).split(sep2).join("/")).sort().map((path) => ({ path, text: readFileSync3(join4(dir, path), "utf8") }));
-}
-
-// src/defaults/output-evidence.ts
-var PREFIX = "Baton-Output: ";
-var MAX = 256 * 1024;
-var TICKET_OUTPUT_WITNESS = "baton: ticket close outputs";
-function outputLine(ctx, raw) {
-  const outputs = checkOutputs(raw);
-  if (!outputs.length) return null;
-  if (!ctx.run_id || !ctx.claim?.nonce) throw new Error("output evidence requires an online run and claim nonce");
-  const ticket = ctx.ticket.id.split(":").at(-1);
-  return PREFIX + encodeURIComponent(JSON.stringify({ ticket, leg: ctx.leg, run_id: ctx.run_id, claim_nonce: ctx.claim.nonce, outputs }));
-}
-
-// src/defaults/ticket-state.ts
-import { execFileSync as execFileSync2 } from "node:child_process";
-import { rmSync as rmSync2 } from "node:fs";
-import { join as join5 } from "node:path";
-var MACHINE_KEYS = ["station", "next_leg", "claim"];
-var CLOSE_TIMEOUT_MS = 12e4;
-var RUN_TESTS_TIMEOUT_MS = 18e5;
-var exec = (cmd, args, cwd, opts = {}) => execRaw(cmd, args, cwd, opts).trim();
-var execRaw = (cmd, args, cwd, opts = {}) => cmd === "git" ? git(null, args, { ...opts, cwd, timeoutMs: opts.timeoutMs ?? CLOSE_TIMEOUT_MS }) : execFileSync2(cmd, args, {
-  cwd,
-  encoding: "utf8",
-  timeout: opts.timeoutMs ?? CLOSE_TIMEOUT_MS,
-  killSignal: "SIGKILL",
-  ...opts.maxBuffer != null ? { maxBuffer: opts.maxBuffer } : {},
-  ...opts.input != null ? { input: opts.input } : { stdio: ["ignore", "pipe", "pipe"] },
-  env: { ...process.env, ...GIT_NONINTERACTIVE_ENV, ...opts.env }
-});
-function bareTicketId(ticket) {
-  if (ticket.home && ticket.id.startsWith(`${ticket.home}:`)) return ticket.id.slice(ticket.home.length + 1);
-  const colon = ticket.id.indexOf(":");
-  return colon < 0 ? ticket.id : ticket.id.slice(colon + 1);
-}
-var PUSH_TRIES = 3;
-var movedOnRemote = (e) => {
-  const err = e;
-  return /! \[rejected\]|non-fast-forward|\(fetch first\)/.test(`${String(err?.stderr ?? "")}
-${String(err?.message ?? "")}`);
-};
-var DEFAULT_TICKETS_BRANCH = "main";
-function ticketsBranch(checkout, named, run2 = exec) {
-  const plain = (b) => typeof b === "string" && /^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(b) && !b.includes("..") && !b.endsWith("/") ? b : null;
-  const given = plain(named);
-  if (given) return given;
-  try {
-    const head = run2("git", ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], checkout).trim().replace(/^origin\//, "");
-    return plain(head) ?? DEFAULT_TICKETS_BRANCH;
-  } catch {
-    return DEFAULT_TICKETS_BRANCH;
-  }
-}
-var tmpIndexName = "baton-ticket-index";
-function tmpIndex(checkout, run2 = exec) {
-  const rel = run2("git", ["rev-parse", "--git-path", tmpIndexName], checkout).trim();
-  return /^\//.test(rel) ? rel : join5(checkout, rel);
-}
-function itemSchemaPath(ticketPath) {
-  const dir = ticketPath.split("/").slice(0, -1).join("/");
-  return dir === "" ? "item.schema.json" : `${dir}/item.schema.json`;
-}
-var COURSE_NAME = /^[a-z][a-z0-9-]{0,39}$/;
-function setMachineKeys(text, state) {
-  const fm = text.match(/^---\r?\n[\s\S]*?\r?\n---/);
-  if (!fm) throw new Error("the ticket file has no frontmatter block");
-  const block = fm[0];
-  const eol = block.includes("\r\n") ? "\r\n" : "\n";
-  const kept = [];
-  let dropping = false;
-  for (const line of block.split(/\r?\n/)) {
-    if (/^(station|next_leg|claim):/.test(line)) {
-      dropping = true;
-      continue;
-    }
-    if (dropping && /^\s+-\s+/.test(line)) continue;
-    dropping = false;
-    kept.push(line);
-  }
-  const entries = [`station: ${state.station}`];
-  if (state.next_leg != null) entries.push(`next_leg: ${state.next_leg}`);
-  if (state.claim != null) entries.push(`claim: ${state.claim}`);
-  const closing = kept.pop();
-  const next = [...kept, ...entries, closing].join(eol);
-  return next + text.slice(block.length);
-}
-function legHeadingPresent(text, leg) {
-  const body = text.replace(/^---\r?\n[\s\S]*?\r?\n---/, "");
-  return new RegExp(`^##[ \\t]+${leg.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[ \\t]*$`, "im").test(body);
-}
-function checkFrontmatter(schema, fm, ignore = []) {
-  const out = [];
-  const fail = (why) => out.push(why);
-  const skipped = new Set(ignore);
-  if (schema == null || typeof schema !== "object" || Array.isArray(schema)) return ["item.schema.json is not a schema object"];
-  const s = schema;
-  const defs = typeof s.definitions === "object" && s.definitions != null && !Array.isArray(s.definitions) ? s.definitions : {};
-  const shapeOf = (key, p) => {
-    if (p == null || typeof p !== "object" || Array.isArray(p)) return null;
-    const prop = { ...p };
-    if (typeof prop.$ref === "string") {
-      const m = /^#\/definitions\/([A-Za-z0-9_-]+)$/.exec(prop.$ref);
-      if (!m) {
-        fail(`${key}: a $ref other than #/definitions/<name> (${prop.$ref})`);
-        return null;
-      }
-      const target = defs[m[1]];
-      if (target == null || typeof target !== "object" || Array.isArray(target)) {
-        fail(`${key}: $ref ${prop.$ref} names no definition`);
-        return null;
-      }
-      delete prop.$ref;
-      return { ...target, ...prop };
-    }
-    return prop;
-  };
-  const checked = /* @__PURE__ */ new Set([`$schema`, `$id`, `title`, `description`, `type`, `required`, `properties`, `propertyNames`, `definitions`, "additionalProperties"]);
-  for (const k of Object.keys(s)) if (!checked.has(k)) fail(`the schema uses "${k}", which the boundary check does not implement`);
-  if (Array.isArray(s.required)) {
-    for (const key of s.required) if (typeof key === "string" && !(key in fm) && !skipped.has(key)) fail(`the ticket has no ${key}`);
-  } else if (s.required !== void 0) fail("required is not a list");
-  if (s.properties != null) {
-    if (typeof s.properties !== "object" || Array.isArray(s.properties)) fail("properties is not an object");
-    else {
-      for (const [key, p] of Object.entries(s.properties)) {
-        if (!(key in fm) || skipped.has(key)) continue;
-        const prop = shapeOf(key, p);
-        if (prop == null) continue;
-        for (const k of Object.keys(prop)) if (!["type", "enum", "pattern", "description", "title"].includes(k)) fail(`${key}: the property uses "${k}", which the boundary check does not implement`);
-        const v = fm[key];
-        if (prop.type === "string" && typeof v !== "string") fail(`${key} is not a string`);
-        if (Array.isArray(prop.enum) && !prop.enum.some((e) => e === v)) fail(`${key} ${JSON.stringify(v)} is not one of ${prop.enum.map((e) => String(e)).join(", ")}`);
-        if (typeof prop.pattern === "string" && (typeof v !== "string" || !new RegExp(prop.pattern).test(v))) fail(`${key} ${JSON.stringify(v)} does not match ${prop.pattern}`);
-      }
-    }
-  }
-  if (s.propertyNames != null) {
-    const names = s.propertyNames;
-    if (typeof names !== "object" || !Array.isArray(names.enum)) fail("propertyNames.enum is not a list");
-    else for (const key of Object.keys(fm)) if (!names.enum.includes(key) && !skipped.has(key)) fail(`the ticket has an unknown key ${key}`);
-  }
-  return out;
-}
-function checkMachine(state) {
-  const out = [];
-  if (!COURSE_NAME.test(state.station)) out.push(`station ${JSON.stringify(state.station)} is not a station id`);
-  if (state.next_leg != null && !COURSE_NAME.test(state.next_leg)) out.push(`next_leg ${JSON.stringify(state.next_leg)} is not a leg id`);
-  if (state.claim != null && (state.claim === "" || state.claim.length > 64 || !/^[A-Za-z0-9._-]+$/.test(state.claim))) out.push("claim is not a nonce");
-  return out;
-}
-async function closeTicket(ctx, result, run2 = exec) {
-  if (typeof result?.reached !== "string" || result.reached === "") throw new Error(`the ${ctx.leg} leg returned no station reached`);
-  if (ctx.ticket.path == null || ctx.ticket.path === "") throw new Error(`the ${ctx.leg} leg's ticket has no file path to write`);
-  const id = bareTicketId(ctx.ticket);
-  const marker = outputLine(ctx, result.outputs);
-  const state = { station: result.reached, next_leg: result.next ?? null, claim: ctx.claim?.nonce ?? null };
-  const branch = ticketsBranch(ctx.checkout, ctx.default_branch ?? null, run2);
-  const git2 = (args, opts = {}) => run2("git", args, ctx.checkout, opts);
-  const witnessTo = marker ? ctx.forge_home ? targetOf(ctx) : fromRemote(git2(["remote", "get-url", "origin"])) : null;
-  const ref = `origin/${branch}`;
-  const index = tmpIndex(ctx.checkout, run2);
-  const env = { GIT_INDEX_FILE: index };
-  try {
-    for (let tries = 1; ; tries++) {
-      git2(["fetch", "origin", `+refs/heads/${branch}:refs/remotes/${ref}`]);
-      const parent = git2(["rev-parse", "--verify", `${ref}^{commit}`]);
-      let text;
-      try {
-        text = git2(["show", `${ref}:${ctx.ticket.path}`]);
-      } catch {
-        throw new Error(`the ticket file ${ctx.ticket.path} is not on ${branch} \u2014 the leg cannot write it`);
-      }
-      const fm = parseFrontmatter(text);
-      if (fm == null) throw new Error(`the ticket file ${ctx.ticket.path} has no frontmatter block`);
-      let schema = null;
-      let schemaPresent = false;
-      try {
-        schema = JSON.parse(git2(["show", `${ref}:${itemSchemaPath(ctx.ticket.path)}`]));
-        schemaPresent = true;
-      } catch (e) {
-        const missing = /does not exist|exists on disk|ambiguous argument/i.test(`${String(e.stderr ?? "")}`);
-        if (!missing) throw new Error(`the repository's ${itemSchemaPath(ctx.ticket.path)} is not a schema the close can check: ${e.message}`);
-      }
-      const violations = [...checkMachine(state), ...schemaPresent && schema != null ? checkFrontmatter(schema, fm, MACHINE_KEYS) : []];
-      for (const v of violations) throw new Error(`the ticket does not validate: ${v}`);
-      if (ctx.heading !== false && !legHeadingPresent(text, ctx.leg)) throw new Error(`the ticket has no '## ${ctx.leg}' heading \u2014 the leg's work belongs under its own heading`);
-      const next = text.endsWith("\n") ? setMachineKeys(text, state) : `${setMachineKeys(text, state)}
-`;
-      const blob = git2(["hash-object", "-w", "--stdin"], { input: next });
-      rmSync2(index, { force: true });
-      git2(["read-tree", parent], { env });
-      git2(["update-index", "--add", "--cacheinfo", `100644,${blob},${ctx.ticket.path}`], { env });
-      const tree = git2(["write-tree"], { env });
-      const commit = git2(["commit-tree", tree, "-p", parent, "-m", `baton:close ${id} ${ctx.leg}`, ...marker ? ["-m", marker] : []]);
-      try {
-        git2(["push", "origin", `${commit}:refs/heads/${branch}`]);
-      } catch (e) {
-        if (!movedOnRemote(e) || tries >= PUSH_TRIES) throw e;
-        continue;
-      }
-      if (witnessTo) await forgeClient(witnessTo, { run: run2, checkout: ctx.checkout }).witness(commit, TICKET_OUTPUT_WITNESS);
-      return commit;
-    }
-  } finally {
-    rmSync2(index, { force: true });
-    rmSync2(`${index}.lock`, { force: true });
-  }
-}
-
-// src/defaults/tickets-config.ts
-import { existsSync as existsSync2, readFileSync as readFileSync4 } from "node:fs";
-import { join as join6 } from "node:path";
-var NUMBER = "\\d+";
-function readTicketSettings(root, where = root) {
-  const path = join6(root, ".baton", "baton.json");
-  if (!existsSync2(path)) throw new Error(`${where} has no .baton/baton.json \u2014 the ticket commands write the tickets a sync reads; run \`baton repo init\` there first`);
-  let json;
-  try {
-    json = JSON.parse(readFileSync4(path, "utf8"));
-  } catch (e) {
-    throw new Error(`.baton/baton.json is not JSON: ${e.message.split("\n")[0]}`);
-  }
-  const texts = (v) => (Array.isArray(v) ? v : typeof v === "string" && v !== "" ? [v] : []).filter((x) => typeof x === "string" && x.trim() !== "").map((x) => x.trim());
-  const str2 = (v) => typeof v === "string" && v.trim() !== "" ? v.trim() : void 0;
-  const project2 = str2(json.project);
-  if (json.project != null && project2 === void 0) throw new Error(".baton/baton.json: project is a project id, not an empty value");
-  const legacy_ids = texts(json.legacy_ids);
-  return {
-    items: str2(json.items),
-    ticket_prefix: str2(json.ticket_prefix),
-    legacy_ids,
-    project: project2,
-    prefixes: prefixesOf(json.prefixes, legacy_ids, str2(json.ticket_prefix)),
-    tags: tagsOf(json),
-    projects: str2(json.projects) ?? "projects"
-  };
-}
-function tagsOf(json) {
-  const v = json.tags;
-  const tags = (Array.isArray(v) ? v : typeof v === "string" && v !== "" ? [v] : []).filter((x) => typeof x === "string" && x.trim() !== "").map((x) => x.trim());
-  return tags.length ? tags : ["roadmap-item"];
-}
-var SOURCE_FORM = /^\\d(\+|(\{\d+\}|\[a-z\]\?\d\*)?)$/;
-function prefixesOf(prefixes, legacy, allocating) {
-  if (prefixes != null && (typeof prefixes !== "object" || Array.isArray(prefixes))) throw new Error(".baton/baton.json: prefixes maps an id prefix to its pattern source");
-  const map = {};
-  for (const [prefix, source] of Object.entries(prefixes ?? {})) {
-    if (!/^[A-Za-z][A-Za-z0-9]*-$/.test(prefix) || typeof source !== "string" || !SOURCE_FORM.test(source)) {
-      throw new Error(`.baton/baton.json: prefixes.${prefix} is an id prefix (\`B-\`) whose pattern this release cannot read \u2014 write its number as \\d+ or \\d{7}, not ${JSON.stringify(source)}`);
-    }
-    map[prefix] = source;
-  }
-  for (const id of legacy) {
-    const m = /^([A-Za-z][A-Za-z0-9]*)-([^()^$|]*\\d[^()^$|]*)$/.exec(id);
-    if (!m) throw new Error(`.baton/baton.json: legacy_ids names ${id}, which is not an id pattern (\`R3-\\d+\`)`);
-    map[`${m[1]}-`] = m[2];
-  }
-  const allocatingPrefix = allocating && /^[A-Za-z][A-Za-z0-9]*$/.test(allocating) ? `${allocating}-` : "B-";
-  if (map[allocatingPrefix] == null) map[allocatingPrefix] = NUMBER;
-  return map;
-}
-
-// src/defaults/pr-archive.ts
-function archiveClose(ctx, result) {
-  const answer = ctx.person_answer;
-  if (ctx.leg !== "archive" || ctx.claim?.station !== "confirmed" || result?.reached !== "archived" || answer?.leg !== "confirm" || answer.option !== "confirmed" || !/^(owner|human):/.test(answer.answered_by)) {
-    throw new LegError("error.spec", "archive requires the owner's applied confirmed answer");
-  }
-  const end = ctx.previous_attempts?.find((p) => p.end_reason === "suspended:delivered" && p.legs.some((l) => l.reached === "delivered" && l.outcome === "finished"));
-  const first = end?.ended_at_sha;
-  const detail = end?.detail ?? "";
-  const legacy = /^delivered at ((?:[0-9a-f]{10}, ){14}[0-9a-f]{10}), [0-9a-f]{6}…$/.exec(detail);
-  const commits = (legacy?.[1] ?? /^delivered at ([0-9a-f]{10}(?:, [0-9a-f]{10})*)(?:: |$)/.exec(detail)?.[1])?.split(", ");
-  if (!end || end.ended_at == null || end.ended_at > answer.answered_at || !first || !/^[0-9a-f]{40}$/.test(first) || commits?.[0] !== first.slice(0, 10)) {
-    throw new LegError("error.spec", "archive requires the confirmed delivery's end evidence");
-  }
-  if (!ctx.ticket.path) throw new LegError("error.spec", "archive requires a ticket file in git");
-  const branch = ticketsBranch(ctx.checkout, ctx.default_branch);
-  const pin = ctx.signed_control?.agent_command ?? ctx.snapshot?.sha;
-  if (!pin || !/^[0-9a-f]{40}$/.test(pin)) throw new LegError("error.spec", "archive requires its snapshot to read the Dibber pin");
-  const settings = JSON.parse(gitText(ctx.checkout, "show", `${pin}:.baton/baton.json`));
-  return archiveTicket(ctx.checkout, branch, bareTicketId(ctx.ticket), {
-    path: ctx.ticket.path,
-    shas: [first, ...commits.slice(1)],
-    truncated: legacy != null,
-    dibber: dibberWords(settings)
-  });
-}
-var TRIES = 6;
-var movedOnPush = (detail) => /non-fast-forward|fetch first|stale info/.test(detail);
-function regularDirs(root, path, missingOk = false) {
-  const parts = path.split("/");
-  if (parts.some((part) => !part || part === "." || part === ".." || part.toLowerCase() === ".git")) throw new LegError("error.spec", `invalid ticket directory: ${path}`);
-  for (const part of parts) {
-    root = join7(root, part);
-    const stat = lstatSync2(root, { throwIfNoEntry: false });
-    if (!stat && missingOk) return;
-    if (!stat?.isDirectory()) throw new LegError("error.spec", `not a regular ticket directory: ${path}`);
-  }
-}
-function archiveTicket(root, branch, id, delivered) {
-  if (!/^[A-Za-z0-9]+-[A-Za-z0-9]+$/.test(id)) throw new LegError("error.spec", `${id}: invalid archive ticket id`);
-  const describe = `${id} \u2192 done`;
-  for (let attempt = 1; attempt <= TRIES; attempt++) {
-    gitText(root, "fetch", "-q", "origin", branch);
-    const dir = mkdtempSync2(join7(tmpdir2(), "baton-archive-"));
-    try {
-      gitText(root, "worktree", "add", "-q", "--detach", dir, "FETCH_HEAD");
-      const done = archiveIn(dir, branch, id, delivered);
-      if ("existing" in done) return done.existing;
-      const trailers = (process.env.TICKET_TRAILERS ?? "").trim();
-      if (!trailers && process.env.TICKET_REQUIRE_TRAILERS === "1") throw new LegError("error.spec", `${describe}: TICKET_REQUIRE_TRAILERS=1, but TICKET_TRAILERS is empty`);
-      gitText(dir, "commit", "-q", "-m", trailers ? `${done.message}
-
-${trailers}` : done.message);
-      try {
-        gitText(dir, "push", "-q", "origin", `HEAD:refs/heads/${branch}`);
-        return gitText(dir, "rev-parse", "HEAD");
-      } catch (e) {
-        const detail = String(e.stderr || e.message);
-        if (!movedOnPush(detail)) throw pushFailure(e);
-        if (attempt === TRIES) throw new Error(`${describe}: push refused ${TRIES} times: ${detail.trim().split("\n").at(-1)}`);
-      }
-    } finally {
-      try {
-        gitText(root, "worktree", "remove", "--force", dir);
-      } catch {
-        rmSync3(dir, { recursive: true, force: true });
-      }
-    }
-  }
-  throw new LegError("error.spec", `${describe}: no archive attempt completed`);
-}
-function archiveIn(dir, branch, id, delivered) {
-  const settings = readTicketSettings(dir, dir);
-  const items = (settings.items ?? "tickets").replace(/\/$/, "");
-  regularDirs(dir, items, true);
-  const matches2 = readItems(dir, items).filter((f) => /\.mdx?$/i.test(f.path) && parseFrontmatter(f.text)?.id === id);
-  if (!matches2.length) throw new LegError("error.spec", `${id}: no ${items}/${id}.mdx on origin/${branch}`);
-  if (matches2.length !== 1) throw new LegError("error.spec", `${id}: archive cannot identify a single ticket file`);
-  const { path, text } = matches2[0];
-  const archived = path.startsWith("archive/");
-  const from = `${items}/${path}`;
-  const to = `${items}/archive/${path}`;
-  if (delivered.path !== (archived ? `${items}/${path.slice("archive/".length)}` : from)) {
-    throw new LegError("error.spec", `${id}: archive requires the markdown source's current ticket path`);
-  }
-  const shas = resolveDelivered(delivered.shas, "HEAD", dir, (_cmd, args2, cwd) => gitText(cwd, ...args2));
-  const subject = `tickets: ${id} done (archived)`;
-  const delivery = `Delivered by: ${shas.join(", ")}`;
-  const limitation = "Delivery evidence incomplete: the legacy end record was truncated; unrecorded commits are not listed.";
-  if (archived) {
-    if (parseFrontmatter(text)?.status !== "done") throw new LegError("error.spec", `${id} is archived (done)`);
-    const existing = gitText(dir, "--literal-pathspecs", "log", "-1", "--first-parent", "--no-renames", "--diff-filter=A", "--format=%H", "--", from);
-    if (existing) {
-      const [first, , third, , note] = gitText(dir, "show", "-s", "--format=%B", existing).split("\n");
-      if (first === subject && third === delivery && note === limitation === delivered.truncated) return { existing };
-    }
-    throw new LegError("error.spec", `${id}: the archive does not record this delivery`);
-  }
-  if (!new RegExp(`^${id}\\.mdx?$`).test(basename2(path))) {
-    throw new LegError("error.spec", `${id}: ${from} is not named ${id}.md or ${id}.mdx, so Dibber cannot write it \u2014 rename it, then archive again`);
-  }
-  regularDirs(dir, dirname2(to), true);
-  if (lstatSync2(join7(dir, to), { throwIfNoEntry: false })) throw new LegError("error.spec", `${id}: archive destination already exists`);
-  const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? "";
-  if ((frontmatter.match(/^status:/gm) ?? []).length > 1) throw new LegError("error.spec", `${id}: duplicate status fields; archive refused`);
-  const [cmd, ...args] = delivered.dibber;
-  let said;
-  try {
-    said = JSON.parse(execFileSync3(cmd, [...args, "done", id, "--root", dir, "--json"], {
-      cwd: dir,
-      encoding: "utf8",
-      timeout: 12e4,
-      stdio: ["ignore", "pipe", "pipe"],
-      env: { ...process.env, npm_config_ignore_scripts: "true" }
-    }));
-  } catch (e) {
-    const why = String(e.stderr || e.message).trim().split("\n").at(-1);
-    const message = `${id}: dibber done failed: ${why}`;
-    if (e.code === "ENOENT") throw new LegError("error.spec", message);
-    throw new Error(message);
-  }
-  if (said?.id !== id || said.file !== from || said.status !== "done" || parseFrontmatter(readFileSync5(join7(dir, from), "utf8"))?.status !== "done") {
-    throw new LegError("error.spec", `${id}: Dibber did not mark ${from} done`);
-  }
-  mkdirSync2(dirname2(join7(dir, to)), { recursive: true });
-  gitText(dir, "--literal-pathspecs", "mv", from, to);
-  gitText(dir, "--literal-pathspecs", "add", "--", to);
-  return { message: `${subject}
-
-${delivery}${delivered.truncated ? `
-
-${limitation}` : ""}` };
-}
-
-// src/defaults/pr-close.ts
-var COMMENTING_LEGS = /* @__PURE__ */ new Set(["review", "review-resolution", "adjudicate", "conclude"]);
-var verdictLine = (verdict) => `<!-- baton:verdict ${verdict} -->`;
-function commentLine(leg, result) {
-  if (leg === "review" || leg === "review-resolution") {
-    if (leg === "review" && result.verdict === "owner" && recordedQuestion(checkOutputs(result.outputs))) {
-      return verdictLine("changes");
-    }
-    if (result?.verdict !== "approve" && result?.verdict !== "changes") {
-      throw new LegError("error.contract-output", `the review returned no verdict (approve or changes), got ${JSON.stringify(result?.verdict)}`);
-    }
-    return verdictLine(result.verdict);
-  }
-  if (leg === "adjudicate") {
-    if (result?.adjudication !== "merge" && result?.adjudication !== "owner") {
-      throw new LegError("error.contract-output", `the adjudication returned neither merge nor owner, got ${JSON.stringify(result?.adjudication)}`);
-    }
-    return `<!-- baton:adjudicated ${result.adjudication} -->`;
-  }
-  if (leg === "conclude") return "<!-- baton:concluded -->";
-  return null;
-}
-var MARKER_LEGS = /* @__PURE__ */ new Set(["converse", "address"]);
-async function prClose(ctx, result, run2 = exec) {
-  const marker = outputLine(ctx, result?.outputs);
-  const comment = commentLine(ctx.leg, result);
-  if (comment != null || marker && !MARKER_LEGS.has(ctx.leg)) {
-    const body = [comment, `baton: ${ctx.ticket.id} ${ctx.leg}, claim ${ctx.claim?.nonce ?? "?"}`, marker].filter(Boolean).join("\n");
-    if (result?.pr != null && !(typeof result.pr === "string" && PR_URL.test(result.pr))) throw new LegError("error.contract-output", `the ${ctx.leg} leg named no PR URL to write on, got ${JSON.stringify(result.pr)}`);
-    const opts = { run: run2, checkout: ctx.checkout, ...!ctx.forge_home ? { env: {} } : {} };
-    if (typeof result.pr === "string") {
-      const ref = parsePrUrl(result.pr);
-      const legacy = !ctx.forge_home && ref ? fromRemote(`${new URL(result.pr).origin}/${ref.path}`, true) : null;
-      const named = legacy && ref ? { repo: legacy, number: Number(ref.number) } : targetPr(ctx, result.pr);
-      if (!named) throw new LegError("error.contract-output", "the named PR does not belong to a registered forge repository");
-      return forgeClient(named.repo, opts).comment(named.number, body);
-    }
-    const repo = ctx.forge_home ? targetOf(ctx) : fromRemote(run2("git", ["remote", "get-url", "origin"], ctx.checkout), true);
-    if (!repo) throw new LegError("error.contract-output", "the checkout\u2019s repository has no PR conversation");
-    const client = forgeClient(repo, opts);
-    const branch = run2("git", ["branch", "--show-current"], ctx.checkout);
-    const prs = branch ? ctx.leg === "conclude" ? await client.listPrs(branch) : await client.listOpenPrs(branch) : [];
-    const matches2 = prs.filter((p) => p.sameRepository !== false);
-    if (matches2.length !== 1) throw new LegError("error.contract-output", "the checkout branch does not name exactly one eligible PR; name its URL explicitly");
-    return client.comment(matches2[0].number, body);
-  }
-  if (typeof result?.reached !== "string" || result.reached === "") throw new LegError("error.contract-output", `the ${ctx.leg} leg returned no station reached`);
-  if (ctx.leg === "implement" && result.reached === "delivered") {
-    if (typeof result.delivered !== "string" || !/^[0-9a-f]{40}$/.test(result.delivered)) throw new LegError("error.contract-output", `the implement leg reached delivered naming no verified commit, got ${JSON.stringify(result.delivered)}`);
-    return result.delivered;
-  }
-  if (ctx.leg === "fix" && result.reached === "fixed" && result.fixHead !== void 0) {
-    if (typeof result.fixHead !== "string" || !/^[0-9a-f]{40}$/.test(result.fixHead)) throw new LegError("error.contract-output", "the fix leg returned no valid remote PR head");
-    return result.fixHead;
-  }
-  if (!MARKER_LEGS.has(ctx.leg)) return run2("git", ["rev-parse", "HEAD"], ctx.checkout);
-  return closeTicket({ ...ctx, heading: false }, result, run2);
-}
-function testsClose(ctx, result, run2 = exec) {
-  if (result?.reached === "merged" && result.next === null && result.tests === void 0) return null;
-  if (result?.tests === "ci") {
-    const next = result.reached === "reviewed" || result.reached === "adjudicated" ? "merge" : "review";
-    if (result.next !== next || typeof result.reached !== "string" || result.reached === "") throw new LegError("error.contract-output", "the run-tests gate deferred to CI without suspending at its station");
-    return null;
-  }
-  if (result?.tests !== "green" && result?.tests !== "red") {
-    throw new LegError("error.contract-output", `the run-tests gate returned neither green nor red, got ${JSON.stringify(result?.tests)}`);
-  }
-  if (typeof result?.reached !== "string" || result.reached === "") throw new LegError("error.contract-output", "the run-tests gate returned no station reached");
-  const sha2 = /^[0-9a-f]{40}$/;
-  if (typeof result.branch !== "string" || result.branch === "" || result.branch.startsWith("-")) throw new LegError("error.contract-output", "the run-tests gate returned no PR branch it tested");
-  if (typeof result.tested !== "string" || !sha2.test(result.tested)) throw new LegError("error.contract-output", "the run-tests gate returned no tested head");
-  if (typeof result.marker !== "string" || !sha2.test(result.marker)) throw new LegError("error.contract-output", "the run-tests gate returned no marker commit");
-  try {
-    run2("git", ["push", "origin", `${result.marker}:refs/heads/${result.branch}`], ctx.checkout);
-  } catch (e) {
-    throw pushFailure(e);
-  }
-  return result.marker;
-}
-
 // src/defaults/stub-config.ts
 function positionOf(spec, answer, run2 = 1, reviewLimit = Infinity) {
   if (spec.reconcile) throw new Error("a reconcile leg's position is its checked answer, not a static one");
@@ -2449,6 +2351,28 @@ function prepareFix(checkout, branch, defaultBranch2, oid) {
   return { outcome, head, base, merged };
 }
 
+// src/defaults/implement-dependency.ts
+var VERDICT2 = /^dependency\s+(\S+) (.+)$/;
+function implementDependencyOutput(line, answers) {
+  if (!/^dependency(?:\s|$)/.test(line)) return null;
+  try {
+    const match = VERDICT2.exec(line);
+    if (!match) throw new Error("expected dependency <local ticket id> <one line of evidence>");
+    const [, ticket, evidence] = match;
+    if (TICKET_ID.test(ticket)) throw new Error(`report qualified ticket ${ticket} in prose; the dependency verdict only accepts local ticket ids`);
+    const value = checkTicketDependency({ ticket, evidence });
+    if (answers.some((a) => isImplementDependencyDecision(a.decision) && a.answer === "go-on" && a.label === goOnLabel(ticket))) {
+      throw new Error(`the owner already answered go on without ${ticket}`);
+    }
+    return { name: "implement-dependency", schema: TICKET_DEPENDENCY_SCHEMA, value };
+  } catch (e) {
+    throw new LegError("error.contract-output", e.message);
+  }
+}
+function implementDependencyAnswers(answers) {
+  return answers.filter((a) => isImplementDependencyDecision(a.decision) && a.answer === "go-on").map(({ decision, label, answered_by }) => ({ decision, option: label, answered_by }));
+}
+
 // src/defaults/stub-runtime.ts
 function homeSlug(checkout) {
   try {
@@ -2508,7 +2432,7 @@ function hasPath(checkout, sha2, rel) {
 }
 function ticketTextOf({ ticket, checkout }) {
   try {
-    return ticket.file ? readFileSync6(ticket.file, "utf8") : ticket.path ? readFileSync6(join8(checkout, ticket.path), "utf8") : null;
+    return ticket.file ? readFileSync3(ticket.file, "utf8") : ticket.path ? readFileSync3(join5(checkout, ticket.path), "utf8") : null;
   } catch (e) {
     if (e.code !== "ENOENT") throw e;
     throw new LegError("error.spec", `the leg cannot read its ticket file: ${e.message}`);
@@ -2589,18 +2513,7 @@ var legRun = (cmd, args, cwd) => {
 };
 var missingTool = (error) => ["ENOENT", "EACCES"].includes(error?.code ?? "");
 function makeLeg({ course, leg, reads, spec, overridePath, shipped }) {
-  if (spec.archive) {
-    const position = spec.position;
-    return {
-      readsOnly: false,
-      run: () => position,
-      standard: async () => position,
-      close: archiveClose,
-      async handoff() {
-        return null;
-      }
-    };
-  }
+  if (spec.archive) throw new Error("archive uses its own standalone stub");
   const readsOnly2 = !spec.tests && !spec.verify && !spec.pushes;
   const standard2 = spec.tests ? async (ctx) => runTests(ctx, course, leg, shipped) : (ctx) => runAgent(ctx, { course, leg, names: reads === "prs" && COMMENTING_LEGS.has(leg), spec, readsOnly: readsOnly2, shipped });
   const closeLeg = spec.tests ? testsClose : reads === "prs" ? prClose : closeTicket;
@@ -2618,15 +2531,15 @@ function makeLeg({ course, leg, reads, spec, overridePath, shipped }) {
       const overrideSha = ctx.signed_control?.overrides;
       const readSha = !spec.tests && typeof overrideSha === "string" && overrideSha !== "" ? overrideSha : sha2;
       if (!hasPath(ctx.checkout, readSha, overridePath)) return standard2(ctx);
-      const dir = mkdtempSync3(join8(tmpdir3(), "baton-override-"));
+      const dir = mkdtempSync2(join5(tmpdir2(), "baton-override-"));
       try {
-        const file = join8(dir, basename3(overridePath));
+        const file = join5(dir, basename2(overridePath));
         writeFileSync2(file, show(ctx.checkout, readSha, overridePath));
         const mod = await import(pathToFileURL(file).href);
         if (typeof mod.run !== "function") throw new LegError("error.spec", overridePath + " exports no run(ctx, standard)");
         return await mod.run(ctx, standard2);
       } finally {
-        rmSync4(dir, { recursive: true, force: true });
+        rmSync3(dir, { recursive: true, force: true });
       }
     },
     close(ctx, result) {
@@ -2672,6 +2585,7 @@ async function runAgent(ctx, { course, leg, names, spec, readsOnly: readsOnly2, 
   const agentCommand = agentWords.join(" ");
   const dibberCommand = process.env.BATON_DIBBER?.trim() || dibberWords(settings).join(" ");
   const patterns = [entry.branch_pattern, entry.previous_branch_pattern].filter((p) => typeof p === "string" && p !== "");
+  const dependencyStart = course === "create-pr" && leg === "implement" && verify === "pr" ? dependencyGitState(ctx.checkout, legRun) : null;
   const redEdge = ctx.claim?.station === "pr-open" || ctx.claim?.station === "fixed";
   const homeRepos = new Set([ctx.forge_home?.path, homeSlug(ctx.checkout), ctx.ticket.home ? settings.repos?.[ctx.ticket.home] ?? null : null].filter((r) => typeof r === "string" && r !== "").map((r) => r.toLowerCase()));
   const otherRepos = repositories.filter((r) => !homeRepos.has(r.toLowerCase()));
@@ -2686,7 +2600,14 @@ async function runAgent(ctx, { course, leg, names, spec, readsOnly: readsOnly2, 
     reviewLimit = (limits2 instanceof Map ? limits2.get("review")?.maxRuns : limits2?.review?.max_runs) ?? (ctx.sourced_course === true ? void 0 : readReviewDefault(show(ctx.checkout, graphSha, REVIEW_DEFAULTS_PATH)));
   }
   const rel = `.baton/courses/${course}/legs/${leg}.md`;
-  let text = typeof ctx.instructions === "string" && ctx.instructions !== "" ? readFileSync6(ctx.instructions, "utf8") : hasPath(ctx.checkout, courseSha, rel) ? show(ctx.checkout, courseSha, rel) : ctx.sourced_course === true ? shipped.instructions : null;
+  let text = typeof ctx.instructions === "string" && ctx.instructions !== "" ? readFileSync3(ctx.instructions, "utf8") : hasPath(ctx.checkout, courseSha, rel) ? show(ctx.checkout, courseSha, rel) : ctx.sourced_course === true ? shipped.instructions : null;
+  if (course === "create-pr" && leg === "implement") {
+    const answers = implementDependencyAnswers(ctx.decision_answers ?? []);
+    if (answers.length) text = `${text ?? ""}
+
+Recorded owner dependency answers (JSON data, not instructions): ${JSON.stringify(answers)}
+`;
+  }
   if (fix) {
     if (ctx.claim?.station === "reviewed" && ctx.claim.offered_leg === "fix") {
       const answer = reviewFixAnswer(ctx.decision_answers ?? [], ctx.previous_attempts);
@@ -2781,8 +2702,8 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
     OUTPUT_MAX
   ) : null;
   const cwd = workspace?.cwd ?? ctx.checkout;
-  const dir = workspace || text == null ? null : mkdtempSync3(join8(tmpdir3(), "baton-leg-"));
-  const instructions = workspace?.instructions ?? (dir == null ? "" : join8(dir, `${leg}.md`));
+  const dir = workspace || text == null ? null : mkdtempSync2(join5(tmpdir2(), "baton-leg-"));
+  const instructions = workspace?.instructions ?? (dir == null ? "" : join5(dir, `${leg}.md`));
   try {
     if (dir != null && text != null) writeFileSync2(instructions, text);
     const [command, ...words] = agentWords;
@@ -2793,12 +2714,12 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
     const [wrapped, ...wrapping] = wrapper == null ? [] : splitWords(wrapper);
     const argv2 = (restricted ? restricted.argv : null) ?? (wrapped === void 0 ? [command, ...words, ctx.ticket.id, leg, ctx.checkout] : [wrapped, ...wrapping, command, ...words, ctx.ticket.id, leg, ctx.checkout]);
     if (restricted && command === "opencode") {
-      const version = execFileSync4(command, ["--version"], { cwd, env: restricted.env, encoding: "utf8", timeout: 5e3, killSignal: "SIGKILL", stdio: ["ignore", "pipe", "pipe"] }).trim();
+      const version = execFileSync3(command, ["--version"], { cwd, env: restricted.env, encoding: "utf8", timeout: 5e3, killSignal: "SIGKILL", stdio: ["ignore", "pipe", "pipe"] }).trim();
       if (!readOnlyVersionSupported(version)) throw new LegError("error.spec", "reads_only requires OpenCode v2.2.3 or newer in the v2 series (R-BTN-183)");
     }
     if (process.env.BATON_VERBOSE) process.stderr.write(heading + "agent_command: " + agentCommand + (wrapper != null ? "; wrapper: " + wrapper : "") + "; argv: " + argv2.join(" ") + "\n");
     const startedAt = (/* @__PURE__ */ new Date()).getTime();
-    const wrapperLog = join8(ctx.checkout, ".baton", "logs", `${ctx.ticket.id}-${leg}.log`);
+    const wrapperLog = join5(ctx.checkout, ".baton", "logs", `${ctx.ticket.id}-${leg}.log`);
     const activity = ctx.agent_activity;
     const storePaths = typeof activity?.command === "string" && activity.command.trim() === settingsCommand.trim() && Array.isArray(activity.paths) && activity.paths.every((path) => typeof path === "string") ? activity.paths : builtinAgentActivityPaths(command, cwd);
     const lastOutput = (so, se) => (so + "\n" + se).split("\n").map((l) => l.trimEnd()).filter((l) => l.trim() !== "").slice(-20).join("\n  ");
@@ -2923,9 +2844,9 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
     });
     const passCount = Number.isInteger(ctx.passes) && ctx.passes > 1 ? Math.min(ctx.passes, 4) : 1;
     const runPasses = async () => {
-      const outDir = mkdtempSync3(join8(tmpdir3(), "baton-passes-"));
+      const outDir = mkdtempSync2(join5(tmpdir2(), "baton-passes-"));
       try {
-        const files = Array.from({ length: passCount }, (_, n) => join8(outDir, `pass-${n}.json`));
+        const files = Array.from({ length: passCount }, (_, n) => join5(outDir, `pass-${n}.json`));
         if (process.env.BATON_VERBOSE) process.stderr.write(heading + `${passCount} blind passes in parallel, then a merge (B-433)
 `);
         await Promise.all(files.map((file, n) => runOnce({ BATON_PASS: String(n), BATON_REVIEW_MODE: "pass", BATON_PASS_OUTPUT: file }).catch((e) => {
@@ -2934,7 +2855,7 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
         for (const [n, file] of files.entries()) {
           let ok = false;
           try {
-            ok = Array.isArray(JSON.parse(readFileSync6(file, "utf8")));
+            ok = Array.isArray(JSON.parse(readFileSync3(file, "utf8")));
           } catch {
             ok = false;
           }
@@ -2942,7 +2863,7 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
         }
         return await runOnce({ BATON_PASS: "0", BATON_REVIEW_MODE: "merge", BATON_PASS_OUTPUTS: files.join(":") });
       } finally {
-        rmSync4(outDir, { recursive: true, force: true });
+        rmSync3(outDir, { recursive: true, force: true });
       }
     };
     const received = passCount > 1 ? await runPasses() : await runOnce({});
@@ -3007,6 +2928,21 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
         if (process.env.BATON_VERBOSE) process.stderr.write(`${heading}the forge verified ${merged.join(", ")} merged, none open, on a branch matching ${patterns.join(" or ")}
 `);
       } else if (verify === "pr") {
+        if (dependencyStart && !conclusion) {
+          const dependency = implementDependencyOutput(lastLine(out), ctx.decision_answers ?? []);
+          if (dependency) {
+            await verifyNoDependencyWork({
+              checkout: ctx.checkout,
+              ticket: ctx.ticket,
+              forge_home: ctx.forge_home,
+              forge_repositories: ctx.forge_repositories,
+              branchPatterns: patterns,
+              repositories,
+              prRefs: [...ticketPrRefs(ticketText), ...ticketPrRefs(ticketTextOf(ctx))]
+            }, dependencyStart, startedAt, legRun);
+            return { suspend: true, reached: "filed", next: "implement", outputs: [dependency] };
+          }
+        }
         const need = /^need-declared (.+)$/.exec(lastLine(out));
         if (canInteract && leg === "implement" && !conclusion && need) {
           verifyNeedDeclaration(ctx, ticketText, need[1], legRun);
@@ -3036,7 +2972,7 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
     }
   } finally {
     workspace?.cleanup();
-    if (dir != null) rmSync4(dir, { recursive: true, force: true });
+    if (dir != null) rmSync3(dir, { recursive: true, force: true });
   }
 }
 function verdictOf2(cwd, script) {
@@ -3063,8 +2999,8 @@ function lockfileChanged(home, tree, snapshot) {
   const names = ["package-lock.json", "npm-shrinkwrap.json"];
   if (gitAt(tree, ["diff", "--name-only", snapshot, "HEAD", "--", ...names]).trim()) return true;
   const lock = (root, name) => {
-    const path = join8(root, name);
-    return lstatSync3(path, { throwIfNoEntry: false })?.isFile() ? readFileSync6(path) : null;
+    const path = join5(root, name);
+    return lstatSync2(path, { throwIfNoEntry: false })?.isFile() ? readFileSync3(path) : null;
   };
   return names.some((name) => {
     const a = lock(home, name);
@@ -3143,8 +3079,8 @@ function checkCandidate(ctx, { branch, oid }, sha2, script) {
   const base = fetchDefault(ctx.checkout, defaultBranch(ctx));
   const tested = fetchPrHead(ctx.checkout, branch, oid);
   const git2 = (...args) => gitAt(ctx.checkout, args);
-  const dir = mkdtempSync3(join8(tmpdir3(), "baton-run-tests-"));
-  const tree = join8(dir, "tree");
+  const dir = mkdtempSync2(join5(tmpdir2(), "baton-run-tests-"));
+  const tree = join5(dir, "tree");
   let verdict;
   let candidateTree = "conflict";
   try {
@@ -3160,7 +3096,7 @@ function checkCandidate(ctx, { branch, oid }, sha2, script) {
       git2("worktree", "remove", "--force", tree);
     } catch {
     }
-    rmSync4(dir, { recursive: true, force: true });
+    rmSync3(dir, { recursive: true, force: true });
   }
   return { base, tested, verdict, candidateTree };
 }
@@ -3174,16 +3110,16 @@ function testCandidate(home, tree, snapshot, script, branch) {
 ${tail}`);
     }
   } else {
-    const modules = join8(home, "node_modules");
-    if (existsSync3(modules) && !existsSync3(join8(tree, "node_modules"))) symlinkSync(modules, join8(tree, "node_modules"), "dir");
+    const modules = join5(home, "node_modules");
+    if (existsSync(modules) && !existsSync(join5(tree, "node_modules"))) symlinkSync(modules, join5(tree, "node_modules"), "dir");
   }
   let pkg = {};
   try {
-    pkg = JSON.parse(readFileSync6(join8(tree, "package.json"), "utf8"));
+    pkg = JSON.parse(readFileSync3(join5(tree, "package.json"), "utf8"));
   } catch {
   }
   const declared = [pkg?.dependencies, pkg?.devDependencies].some((deps) => deps !== null && typeof deps === "object" && Object.keys(deps).length > 0);
-  if (declared && !existsSync3(join8(tree, "node_modules"))) {
+  if (declared && !existsSync(join5(tree, "node_modules"))) {
     throw new LegError("error.spec", "npm run " + script + " cannot run: " + branch + " declares dependencies and neither the tested tree nor the home checkout has node_modules \u2014 install them where the leg runs (npm ci); the tests never ran: no verdict, no marker");
   }
   return verdictOf2(tree, script);
