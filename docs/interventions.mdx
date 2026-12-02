@@ -2581,3 +2581,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** #575: test SUCCESS on da659f5e merged with a59cf0f0 (current main); claims B-456:run-tests B-449:fix B-442:implement, no merge leg. The sync was also needed to read #569's and #571's new heads.
 - **Resolution:** #575 merged as e61256bb; its sync placed B-460 and B-461 at fixed, next run-tests. Both retried (baton:retries retry), to be gated and reviewed on the heads with main merged in.
 - **Autonomous handling:** none.
+
+## 2026-12-02 10:56 — Merged records PR #573 (handover of 2026-12-02)
+
+- **Host:** bering
+- **Tickets:** none (records)
+- **Why it was needed:** the handover asked for #573 to be merged once green; its test passed on e27dfdb4 merged into main e61256bb, and no merge leg ran (claims: B-456 fix, B-449 fix, B-442 implement)
+- **Resolution:** gh pr merge 573 --match-head-commit e27dfdb4 → 0592a0d5; next records branch docs/interventions-1202f
+- **Autonomous handling:** routine: a records PR merge under the owner's 2026-11-30 approval; it also gives a sync
