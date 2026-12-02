@@ -2501,3 +2501,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** each test SUCCESS on its head, both tested merged with b3b9123b, then main; claims B-462:fix B-463:fix B-438:run-tests, no merge leg.
 - **Resolution:** Merged by full head sha; the merge commits are on main.
 - **Autonomous handling:** none: records and a close.
+
+## 2026-12-02 03:58 — #568 merged (records), for its sync
+
+- **Host:** bering
+- **Tickets:** #568, B-438, B-462, B-463
+- **Why it was needed:** test SUCCESS on c2d4bf72, docs only; claims baton:B-449:implement baton:B-460:implement baton:B-461:implement, no merge leg; three claim ends (B-438, B-462, B-463) waited on a sync, and none had come since 02:57.
+- **Resolution:** Merged by full head sha: MERGED 4887f4ec245fe8c39d18e3d92b13303e4811ec06; sync 4887f4ec completed success.
+- **Autonomous handling:** B-318's backstop (deployed) dispatches no sync here; the owner checks the Worker's App id and key.
