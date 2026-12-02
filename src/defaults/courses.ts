@@ -212,8 +212,9 @@ const CREATE_PR: BuiltIn = {
     // rounds run out (B-110: the run that reaches the file's `max_runs`, or one the owner granted
     // past it): then changes queue `adjudicate`, waiting on the owner, so the claim suspends
     // there rather than spend a fix the owner has not asked for (round 1, finding 6).
-    review: { ask: VERDICT, positions: {
+    review: { ask: { ...VERDICT, values: [...VERDICT.values, 'owner'] }, positions: {
       approve: { reached: 'reviewed', next: 'merge' },
+      owner: { reached: 'reviewed', next: 'fix', suspend: true },
       changes: { reached: 'reviewed', next: 'fix', atRun: {
         min: 'review-limit',
         position: { reached: 'reviewed', next: 'adjudicate', suspend: true },

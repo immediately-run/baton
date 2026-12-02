@@ -43,7 +43,7 @@ export interface ClaimAnswer {
   control?: { required: boolean; keys: string[]; register_moved?: boolean; [group: string]: unknown };
   advice?: unknown;
   person_answer?: { leg: string; option: string; answered_at: number; answered_by: string };
-  decision_answers?: { decision: string; answer: string }[];
+  decision_answers?: PostedDecisionAnswer[];
   previous_attempts?: {
     claim_id: number;
     status: string;
@@ -116,4 +116,12 @@ export interface AdvanceAnswer {
   inputs?: ResolvedInput[];
   session_url_dropped?: string;
   advice?: unknown;
+}
+
+export interface PostedDecisionAnswer {
+  decision: string;
+  answer: string;
+  label?: string;
+  answered_by?: string;
+  answered_at?: number;
 }

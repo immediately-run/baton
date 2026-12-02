@@ -36,6 +36,8 @@ import { outputLine } from './output-evidence';
 export { PR_URL };
 import { closeTicket, exec } from './ticket-state';
 import { pushFailure } from './push-failure';
+import { checkOutputs } from '../core/validate';
+import { recordedQuestion } from './review-question';
 
 /** What `close` runs: `git` or `gh`, in the checkout, answering stdout. Tests inject it. */
 export type Exec = (cmd: 'git' | 'gh', args: string[], cwd: string) => string;
@@ -61,8 +63,12 @@ export const verdictLine = (verdict: 'approve' | 'changes'): string => `<!-- bat
 
 /** The comment line each commenting leg writes from its result, or a refusal naming what is
  * missing. */
-function commentLine(leg: string, result: { verdict?: unknown; adjudication?: unknown }): string | null {
+function commentLine(leg: string, result: { verdict?: unknown; adjudication?: unknown; outputs?: unknown }): string | null {
   if (leg === 'review') {
+    if (result.verdict === 'owner' && recordedQuestion(checkOutputs(result.outputs))) {
+      // Other forge readers must see a non-approval. Only the recorded typed output opens a question.
+      return verdictLine('changes');
+    }
     if (result?.verdict !== 'approve' && result?.verdict !== 'changes') {
       throw new LegError('error.contract-output', `the review returned no verdict (approve or changes), got ${JSON.stringify(result?.verdict)}`);
     }

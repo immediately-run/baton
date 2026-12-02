@@ -82,6 +82,14 @@ export const STD = Object.freeze({
     }, ['id', 'leg', 'option', 'reached']),
     'x-baton-view': { title: '{/option}', summary: 'decision {/id}', fields: [{ label: 'answered by', pointer: '/answered_by', as: 'text' }, { label: 'reached', pointer: '/reached', as: 'text' }, { label: 'leg', pointer: '/leg', as: 'text' }] },
   },
+  'std:review-question@1': {
+    ...closed({
+      finding: str({ maxLength: 300 }), question: str({ maxLength: 300 }),
+      options: { type: 'array', minItems: 2, maxItems: 4, items: str({ maxLength: 100 }) },
+      recommended: { type: 'integer', minimum: 0, maximum: 3 },
+    }, ['finding', 'question', 'options', 'recommended']),
+    'x-baton-view': { title: '{/question}', fields: [{ label: 'finding', pointer: '/finding', as: 'text' }] },
+  },
   // B-105: the base an API-capacity resource's schema refines. Not an output schema: a DETAIL
   // schema in R-BTN-76's subset, which an external resource's readings carry — so it uses only
   // that subset's keywords (no `pattern`, no `format`) and a fraction in fixed point

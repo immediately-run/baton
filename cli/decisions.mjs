@@ -27,7 +27,7 @@ export function formatDecision(d) {
   // B-110: a decision a ticket's sync posted names its options; B-133: each with its action.
   if (Array.isArray(d.decision.options) && d.decision.options.length) {
     for (const o of d.decision.options) {
-      lines.push(`  (${plain(o.id)}) ${o.action ? plain(o.action) : ''}`.trimEnd());
+      lines.push(`  (${plain(o.id)}) ${o.label ? `${plain(o.label)}${o.recommended ? ' (recommended)' : ''} — ` : ''}${o.action ? plain(o.action) : ''}`.trimEnd());
     }
     lines.push(`  answer: baton owner resolve ${plain(d.repository)} ${plain(d.ticket)} ${plain(d.decision.id)} ${d.decision.options.map((o) => plain(o.id)).join('|')}`);
   }
@@ -47,7 +47,7 @@ function refused(what, res) {
  * many it wrote.
  */
 /** @typedef {{ticket: string, title: string, repository?: string, unblocks?: string[], notice_state?: string | null,
- * decision: {id: string, asks: string, question?: string, url?: string, options?: {id: string, action?: string}[]}}} Decision
+ * decision: {id: string, asks: string, question?: string, url?: string, options?: {id: string, label?: string, recommended?: boolean, action?: string}[]}}} Decision
  */
 /** @typedef {(method: 'GET' | 'POST', path: string, body?: Record<string, unknown>) => Promise<{
  * status: number, json: {decisions?: Decision[], notices?: (Decision & {notice_id: string})[], code?: string, message?: string} | null
