@@ -10,7 +10,7 @@ export interface OutsideRecord {
   observed_at: number;
   head_accepted_at: number | null;
   runner_pushers: string[] | null;
-  positions: Record<string, { station: string; changed_at: number; path?: Step[]; next_leg?: string | null }>;
+  positions: Record<string, { station: string; changed_at: number; path?: Step[]; next_leg?: string | null; terminal?: boolean }>;
   verdict_refs: Record<string, string[]>;
   claim_prs: Record<string, string[]>;
   claim_shas: Record<string, string[]>;

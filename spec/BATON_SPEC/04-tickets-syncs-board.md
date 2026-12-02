@@ -295,7 +295,7 @@ numbers.
      URLs its claims posted, from their evidence, R-BTN-8), `claim_prs` and `claim_shas` (the PRs
      and commits its claims reported) among them; `positions` also carry each ticket's
      `changed_at`, when Baton last changed its position; the commits provisional block rows wait for (R-BTN-126); `positions`, every
-     live ticket's `{station, path_len, path, next_leg, running?}` from Baton's course history
+     live ticket's `{station, path_len, path, next_leg, running?, terminal?}` from Baton's course history
      (R-BTN-39), a ticket absent from it being at its course's `start`; `versions`, each live
      ticket's last accepted version; `legs`, the runs claims finished with evidence, newest
      first, each `{ticket, leg, claim_nonce, evidence, reached}`, by which a station function

@@ -139,6 +139,9 @@ describe('S-BTN-107 the build-app course', () => {
     expect(await nextOf('APP-1')).toEqual([{ leg: 'verify', state: 'waiting', waiting_on: 'children' }]);
     repo.mergeChild(2);
     await step();
+    expect(await stationOf('APP-1-2')).toMatchObject({ station: 'merged' });
+    // The following observation sees the arrival in Baton's record, not in the file.
+    await step();
     expect(await nextOf('APP-1')).toEqual([{ leg: 'verify', state: 'ready', waiting_on: null }]);
 
     // The first verification files a fix and waits on it; the second passes.
@@ -148,6 +151,8 @@ describe('S-BTN-107 the build-app course', () => {
     expect(await stationOf('APP-1')).toMatchObject({ station: 'building', next_leg: 'verify', path_len: 6 });
     expect(await nextOf('APP-1')).toEqual([{ leg: 'verify', state: 'waiting', waiting_on: 'children' }]);
     repo.mergeChild(3);
+    await step();
+    expect(await stationOf('APP-1-3')).toMatchObject({ station: 'merged' });
     await step();
     expect(await nextOf('APP-1')).toEqual([{ leg: 'verify', state: 'ready', waiting_on: null }]);
     repo.marker('APP-1', 'verify', 'shipped', null);
