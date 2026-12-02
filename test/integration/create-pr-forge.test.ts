@@ -503,6 +503,18 @@ describe('merge preflight against a fake home forge', () => {
     }
     expect(await station()).toEqual({ station: 'reviewed', next_leg: 'merge' });
     const original = forge!.pr.head.sha;
+    if (conflictLeg === 'run-tests') {
+      pushFiles('main', { 'clean-base.txt': 'Non-conflicting change on main\n' });
+      await sync();
+      expect(await station()).toEqual({ station: 'reviewed', next_leg: 'run-tests' });
+      vi.stubEnv('GIT_COMMITTER_DATE', new Date(time).toISOString());
+      await testHead();
+      expect(forge!.pr.head.sha).not.toBe(original);
+      await confirmEvidence(forge!.pr.head.sha);
+      expect(await station()).toEqual({ station: 'reviewed', next_leg: 'merge' });
+      expect(forge!.comments).toHaveLength(3);
+    }
+    const tested = forge!.pr.head.sha;
     const base = pushFiles('main', { 'change.txt': 'Conflicting change on main\n' });
     if (conflictLeg === 'run-tests') {
       await sync();
@@ -518,7 +530,7 @@ describe('merge preflight against a fake home forge', () => {
     expect(await station()).toEqual({ station: 'reviewed', next_leg: 'fix' });
     expect(gitText(remote, 'show', '-s', '--format=%B', marker)).toContain('conflicts with the default branch');
     expect(forge!.merge.attempts).toBe(0);
-    expect(gitText(remote, 'rev-parse', `${marker}^`)).toBe(original);
+    expect(gitText(remote, 'rev-parse', `${marker}^`)).toBe(tested);
     vi.stubEnv('TEST_FIX_CONFLICT', '1');
     vi.stubEnv('TEST_FIX_SWITCH_BACK', '1');
     vi.stubEnv('GIT_COMMITTER_DATE', new Date(time).toISOString());

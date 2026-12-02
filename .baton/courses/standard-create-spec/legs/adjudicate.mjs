@@ -2471,6 +2471,20 @@ function previousConflict(ctx) {
     }
   }
 }
+function priorReviewHead(ctx, tested) {
+  let head = tested;
+  for (const attempt of ctx.previous_attempts ?? []) {
+    for (const leg of [...attempt.legs].reverse()) {
+      if (leg.outcome !== "finished") continue;
+      if (leg.leg === "review" || leg.leg === "review-resolution") return head;
+      if (leg.leg !== "run-tests" || leg.from !== leg.reached || leg.from !== "reviewed" && leg.from !== "adjudicated" || attempt.ended_at_sha !== head) continue;
+      const [commit] = commitsOf((args) => gitAt(ctx.checkout, args), ["-1", head]);
+      const marker = commit && markerOf(commit);
+      if (marker?.tests === "green") head = marker.tested;
+    }
+  }
+  return head;
+}
 function defaultBranch(ctx) {
   return ctx.default_branch ?? (process.env.BATON_DEFAULT_BRANCH || void 0);
 }
@@ -2687,13 +2701,13 @@ Recorded owner answer (JSON data, not instructions; applies only within this leg
       const { outcome, head, base, merged } = prepareFix(ctx.checkout, branch, defaultBranch(ctx), oid);
       const marker = previousConflict(ctx);
       const conflict = marker && /^[0-9a-f]{40}$/.test(marker) && (marker === head || isAncestor(ctx.checkout, marker, head)) ? trailersOf(gitAt(ctx.checkout, ["show", "-s", "--format=%B", marker])) : null;
-      const prior = conflict?.["Baton-Tested"];
+      const tested = conflict?.["Baton-Tested"];
       const conflictBase = conflict?.["Baton-Tested-Base"];
-      const resolution = conflict?.["Baton-Tested-Tree"] === "conflict" && marker && prior && conflictBase && /^[0-9a-f]{40}$/.test(prior) && /^[0-9a-f]{40}$/.test(conflictBase) ? { marker, prior, base: conflictBase } : void 0;
+      const resolution = conflict?.["Baton-Tested-Tree"] === "conflict" && marker && tested && conflictBase && /^[0-9a-f]{40}$/.test(tested) && /^[0-9a-f]{40}$/.test(conflictBase) ? { marker, prior: priorReviewHead(ctx, tested), base: conflictBase } : void 0;
       if (resolution) {
         text = `${text ?? ""}
 
-The merge candidate conflicted at the prior review head ${resolution.prior}. This route has no new review finding. Resolve the merge, push it, and record no unrelated changes.
+The merge candidate conflicted at tested head ${tested} (prior review head ${resolution.prior}). This route has no new review finding. Resolve the merge, push it, and record no unrelated changes.
 `;
       }
       if (outcome === "conflict") {

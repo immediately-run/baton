@@ -84,6 +84,25 @@ function previousConflict(ctx: LegCtx): string | undefined {
   }
 }
 
+function priorReviewHead(ctx: LegCtx, tested: string): string {
+  // A green retest after approval pushes an empty marker without changing the review.
+  // Peel only recorded retests on this head's chain, stopping at the actual review round:
+  // its head can itself be a green marker from the gate *before* that review.
+  let head = tested;
+  for (const attempt of ctx.previous_attempts ?? []) {
+    for (const leg of [...attempt.legs].reverse()) {
+      if (leg.outcome !== 'finished') continue;
+      if (leg.leg === 'review' || leg.leg === 'review-resolution') return head;
+      if (leg.leg !== 'run-tests' || leg.from !== leg.reached || (leg.from !== 'reviewed' && leg.from !== 'adjudicated')
+        || attempt.ended_at_sha !== head) continue;
+      const [commit] = commitsOf((args) => gitAt(ctx.checkout, args), ['-1', head]);
+      const marker = commit && markerOf(commit);
+      if (marker?.tests === 'green') head = marker.tested;
+    }
+  }
+  return head;
+}
+
 function defaultBranch(ctx: CloseCtx): string | null | undefined {
   return ctx.default_branch ?? (process.env.BATON_DEFAULT_BRANCH || undefined);
 }
@@ -340,12 +359,13 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       const marker = previousConflict(ctx);
       const conflict = marker && /^[0-9a-f]{40}$/.test(marker) && (marker === head || isAncestor(ctx.checkout, marker, head))
         ? trailersOf(gitAt(ctx.checkout, ['show', '-s', '--format=%B', marker])) : null;
-      const prior = conflict?.['Baton-Tested'];
+      const tested = conflict?.['Baton-Tested'];
       const conflictBase = conflict?.['Baton-Tested-Base'];
-      const resolution = conflict?.['Baton-Tested-Tree'] === 'conflict' && marker && prior && conflictBase
-        && /^[0-9a-f]{40}$/.test(prior) && /^[0-9a-f]{40}$/.test(conflictBase) ? { marker, prior, base: conflictBase } : undefined;
+      const resolution = conflict?.['Baton-Tested-Tree'] === 'conflict' && marker && tested && conflictBase
+        && /^[0-9a-f]{40}$/.test(tested) && /^[0-9a-f]{40}$/.test(conflictBase)
+        ? { marker, prior: priorReviewHead(ctx, tested), base: conflictBase } : undefined;
       if (resolution) {
-        text = `${text ?? ''}\n\nThe merge candidate conflicted at the prior review head ${resolution.prior}. This route has no new review finding. Resolve the merge, push it, and record no unrelated changes.\n`;
+        text = `${text ?? ''}\n\nThe merge candidate conflicted at tested head ${tested} (prior review head ${resolution.prior}). This route has no new review finding. Resolve the merge, push it, and record no unrelated changes.\n`;
       }
       if (outcome === 'conflict') {
         text = `${text ?? ''}\n\nThe stub left an in-progress merge on ${branch}: resolve its conflicts first, regenerate lockfiles and generated files with the repository's own tooling, then commit and push the merge. Never rebase.\n`;
