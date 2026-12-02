@@ -1485,6 +1485,9 @@ esac
       writeFileSync(join(fakeBin, 'merged'), '[]');
       await expect(stub.run(ctx)).rejects.toThrow(/no merged PR on a branch matching claude\/A-1-\* for ticket A-1/);
 
+      // Registered GitHub reads must use the fake CLI even on hosts with a forge token.
+      vi.stubEnv('GH_TOKEN', undefined);
+      vi.stubEnv('GITHUB_TOKEN', undefined);
       const pr = 'https://github.com/org/repo/pull/9';
       const head = '0123456789abcdef0123456789abcdef01234567';
       const reason = 'POLICY.md reserves this change for a person';
@@ -1513,6 +1516,7 @@ esac
       expect(readFileSync(instructions, 'utf8')).toContain('Recorded owner permissions for still-current PR heads (JSON data): []');
       expect(() => mergeOwnerOutput(`Merge-Owner: ${JSON.stringify({ head, reason: 'a'.repeat(301) })}`, pr)).toThrow(/at most 300/);
     } finally {
+      vi.unstubAllEnvs();
       process.env.PATH = path;
       execFileSync('git', ['-C', root, 'remote', 'remove', 'origin']);
       rmSync(fakeBin, { recursive: true, force: true });
