@@ -174,19 +174,22 @@ it.each(['fix', 'review', 'park', 'clean merge', 'push', 'red', 'sibling', 'owne
       options: [{ id: 'fix', recommended: true }, { id: 'review' }, { id: 'park', hold: 'parked' }] });
     const notices = () => rows("SELECT type FROM conditions WHERE ticket_id = ? AND type = 'baton.missing-next'", 'docs:B-166');
     expect(await notices()).toEqual([]);
-    const later = (await withCore((core) => core.now())) + 1000;
+    let other: number | undefined;
+    const later = (await withCore((core) => core.now())) + 1;
     if (churn) {
-      const other = await seedClaim({ ticket_id: 'docs:B-167', runner_id: runner.id, request_id: 'journal-turnover', nonce: 'unrelated',
+      other = await seedClaim({ ticket_id: 'docs:B-167', runner_id: runner.id, request_id: 'journal-turnover', nonce: 'unrelated',
         snapshot_sha: '', claimed_at: later, status: 'released', ended_at: later });
       await seedSyncJournal('legs', other, 'docs:B-167', later, 2000);
-      await seedSyncJournal('answers', other, 'docs:B-167', later, 2000);
-      expect(await withCore((core) => core.claims.syncRecord('docs').legs.slice(0, 2000).every((l) => l.ticket === 'B-167'))).toBe(true);
+      expect(await withCore((core) => core.claims.syncRecord('docs').legs.slice(0, 2000).map((l) => l.ticket))).toEqual(Array(2000).fill('B-167'));
     }
     expect(await sync()).toEqual(placed);
     expect(await rows('SELECT 1 FROM ready_ticket_source WHERE ticket_id = ?', 'docs:B-166')).toEqual([]);
-    if (mode === 'clean merge') return;
+    if (other === undefined) return;
     await withCore((core) => core.claims.resolveDecision('owner', 'docs:B-166', { decision: decision.id, answer: mode }));
-    expect(await withCore((core) => core.claims.syncRecord('docs').answers.slice(0, 2000).every((a) => a.ticket === 'B-167'))).toBe(true);
+    const [{ answered_at }] = await rows<{ answered_at: number }>(
+      'SELECT answered_at FROM decision_answers WHERE ticket_id = ? AND decision_id = ?', 'docs:B-166', decision.id);
+    await seedSyncJournal('answers', other, 'docs:B-167', answered_at + 1, 2000);
+    expect(await withCore((core) => core.claims.syncRecord('docs').answers.slice(0, 2000).map((a) => a.ticket))).toEqual(Array(2000).fill('B-167'));
     const answered = await sync();
     expect(answered.decisions).toBeUndefined();
     expect(answered.next_leg).toBe(mode === 'review' ? 'run-tests' : mode === 'fix' ? 'fix' : null);
