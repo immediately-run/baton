@@ -161,12 +161,12 @@ var HARNESS_ADAPTERS = [
   {
     name: "opencode",
     agentCommand: `opencode run --auto --model zai-coding-plan/glm-5.3 ${quotedBriefing}`,
-    activityPaths(checkout, { createHash: createHash3, readdirSync: readdirSync4, homedir: homedir2, join: join9, env }) {
+    activityPaths(checkout, { createHash: createHash4, readdirSync: readdirSync4, homedir: homedir2, join: join9, env }) {
       const root = join9(env.XDG_DATA_HOME || join9(homedir2(), ".local", "share"), "opencode");
       const dashed = checkout.split("/").join("-");
       const paths = [join9(root, "opencode.db"), join9(root, "opencode.db-wal"), join9(root, "opencode.db-shm"), join9(root, "project", dashed)];
       const snapshots = join9(root, "snapshot");
-      const key = createHash3("sha1").update(checkout).digest("hex");
+      const key = createHash4("sha1").update(checkout).digest("hex");
       try {
         for (const instance of readdirSync4(snapshots)) paths.push(join9(snapshots, instance, key));
       } catch {
@@ -1069,6 +1069,7 @@ function rest(api, name, token, fetchImpl, auth = "Bearer", budget = () => {
 }
 
 // src/defaults/forges/github-merge-checks.ts
+import { createHash as createHash3 } from "node:crypto";
 function conclusions(runs, oid) {
   const result = /* @__PURE__ */ new Map();
   for (const run2 of runs) {
@@ -1082,8 +1083,18 @@ function conclusions(runs, oid) {
   return result;
 }
 var failed = (value) => value === "failure" || value === "timed_out";
-function baseCandidateComment(branch, head, candidate) {
-  return `<!-- baton:base-candidate ${encodeURIComponent(branch)} ${head} ${candidate} -->`;
+var MAX_COMMIT_BYTES = 8192;
+function carriedBase(candidate, head) {
+  if (!candidate.object) return;
+  const raw = Buffer.from(candidate.object, "base64url");
+  if (raw.length > MAX_COMMIT_BYTES || createHash3("sha1").update(`commit ${raw.length}\0`).update(raw).digest("hex") !== candidate.oid) return;
+  const headers = /^tree [0-9a-f]{40}\nparent ([0-9a-f]{40})\nparent ([0-9a-f]{40})\nauthor /.exec(raw.toString("utf8"));
+  if (headers?.[2] === head) return headers[1];
+}
+function baseCandidateComment(branch, head, oid, raw) {
+  const object2 = raw.toString("base64url");
+  if (carriedBase({ oid, object: object2 }, head) == null) throw new Error("cannot preserve the tested merge commit for sync");
+  return `<!-- baton:base-candidate ${encodeURIComponent(branch)} ${head} ${oid} ${object2} -->`;
 }
 async function baseRecovery(read, checks, proof, current) {
   const result = { ...proof, currentBase: current, state: "waiting" };
@@ -1111,10 +1122,13 @@ async function candidateActions(read, checks, head, merge) {
 }
 async function githubBaseIncident(read, checks, pr) {
   if (!sha(pr.head) || !sha(pr.merge) || !sha(pr.current)) return null;
-  const commit = await read(`/git/commits/${pr.merge}`);
-  const parents = field(commit, "parents");
-  if (field(commit, "sha") !== pr.merge || !Array.isArray(parents) || parents.length !== 2 || field(parents[1], "sha") !== pr.head) return null;
-  const base = field(parents[0], "sha");
+  let base = carriedBase({ oid: pr.merge, object: pr.object }, pr.head);
+  if (!base) {
+    const commit = await read(`/git/commits/${pr.merge}`);
+    const parents = field(commit, "parents");
+    if (field(commit, "sha") !== pr.merge || !Array.isArray(parents) || parents.length !== 2 || field(parents[1], "sha") !== pr.head) return null;
+    base = field(parents[0], "sha");
+  }
   if (!sha(base)) return null;
   const direct = await checks(pr.merge);
   const runs = conclusions(direct.length ? direct : await candidateActions(read, checks, pr.head, pr.merge), pr.merge);
@@ -2768,7 +2782,16 @@ The stub left an in-progress merge on ${branch}: resolve its conflicts first, re
       const incident = "baseIncident" in selected && selected.baseIncident ? await selected.baseIncident(branch, base).catch(() => null) : null;
       if (incident?.state === "waiting") {
         if ("recordBaseCandidate" in selected && selected.recordBaseCandidate && selected.oid) {
-          await selected.recordBaseCandidate(baseCandidateComment(branch, selected.oid, incident.candidate));
+          const oid = incident.candidate;
+          const object2 = () => gitBuffer(ctx.checkout, ["--no-replace-objects", "cat-file", "commit", oid], { maxBuffer: 8192 });
+          let raw;
+          try {
+            raw = object2();
+          } catch {
+            gitBuffer(ctx.checkout, ["fetch", "-q", "--no-tags", "origin", oid]);
+            raw = object2();
+          }
+          await selected.recordBaseCandidate(baseCandidateComment(branch, selected.oid, oid, raw));
         }
         const detail = `default branch ${branch} is waiting for green checks after ${incident.testedBase}`;
         process.stderr.write(heading + detail + "\n");

@@ -242,7 +242,7 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
       const carried = info.reviews.filter((r) => r.state === 'COMMENTED')
         .sort((a, b) => b.submittedAt - a.submittedAt)
         .map((r) => baseCandidateFromComment(r.body, defaultBranch!, pr.head.sha)).find(Boolean);
-      const candidates = [...new Set([pr.merge_commit_sha, carried].filter(sha))];
+      const candidates = [...new Set([pr.merge_commit_sha, carried?.oid].filter(sha))];
       if (!info.baseIncident && (!candidates.length || !info.reviews.some((r) => verdictOf(r) === 'approve'))) continue;
       if (checksFromActions.has(`${conn.host}/${repo.toLowerCase()}`)) continue;
       try {
@@ -252,7 +252,8 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
           for (const merge of candidates) {
             if (incident?.state === 'waiting' || info.baseIncident) break;
             try {
-              incident = await githubBaseIncident(read, checks, { head: pr.head.sha, merge, branch: defaultBranch, current }) ?? incident;
+              incident = await githubBaseIncident(read, checks, { head: pr.head.sha, merge, branch: defaultBranch, current,
+                object: merge === carried?.oid ? carried.object : undefined }) ?? incident;
             } catch (e) {
               // A missing live candidate does not preclude verifying the leg's locator.
               if ((e as { status?: number }).status !== 404) throw e;

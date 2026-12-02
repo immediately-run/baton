@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { field, immutableId, sha } from './rest';
 
 type Read = (path: string) => Promise<unknown>;
@@ -22,15 +23,28 @@ const failed = (value: string | null | undefined) => value === 'failure' || valu
 export type BaseProof = { branch: string; testedBase: string; checks: string[] };
 export type BaseIncident = BaseProof & { currentBase: string; state: 'waiting' | 'recovered' };
 
-// The PR thread carries an address, not a verdict. Sync must read the commit and both sets
-// of checks from the forge before accepting a new wait.
-export function baseCandidateComment(branch: string, head: string, candidate: string): string {
-  return `<!-- baton:base-candidate ${encodeURIComponent(branch)} ${head} ${candidate} -->`;
+const MAX_COMMIT_BYTES = 8192;
+type Candidate = { oid: string; object?: string };
+
+// Recompute the Git object id before using any parents carried by a PR comment. The check
+// conclusions still come from the forge, not the comment.
+function carriedBase(candidate: Candidate, head: string): string | undefined {
+  if (!candidate.object) return;
+  const raw = Buffer.from(candidate.object, 'base64url');
+  if (raw.length > MAX_COMMIT_BYTES || createHash('sha1').update(`commit ${raw.length}\0`).update(raw).digest('hex') !== candidate.oid) return;
+  const headers = /^tree [0-9a-f]{40}\nparent ([0-9a-f]{40})\nparent ([0-9a-f]{40})\nauthor /.exec(raw.toString('utf8'));
+  if (headers?.[2] === head) return headers[1];
 }
 
-export function baseCandidateFromComment(body: string | undefined, branch: string, head: string): string | undefined {
-  const m = /^<!-- baton:base-candidate (\S+) ([0-9a-f]{40}) ([0-9a-f]{40}) -->$/.exec(body ?? '');
-  return m?.[1] === encodeURIComponent(branch) && m[2] === head ? m[3] : undefined;
+export function baseCandidateComment(branch: string, head: string, oid: string, raw: Buffer): string {
+  const object = raw.toString('base64url');
+  if (carriedBase({ oid, object }, head) == null) throw new Error('cannot preserve the tested merge commit for sync');
+  return `<!-- baton:base-candidate ${encodeURIComponent(branch)} ${head} ${oid} ${object} -->`;
+}
+
+export function baseCandidateFromComment(body: string | undefined, branch: string, head: string): Candidate | undefined {
+  const m = /^<!-- baton:base-candidate (\S+) ([0-9a-f]{40}) ([0-9a-f]{40})(?: ([A-Za-z0-9_-]{1,10923}))? -->$/.exec(body ?? '');
+  return m?.[1] === encodeURIComponent(branch) && m[2] === head ? { oid: m[3], object: m[4] } : undefined;
 }
 
 export function baseProof(value: unknown): BaseProof | undefined {
@@ -71,12 +85,15 @@ async function candidateActions(read: Read, checks: Checks, head: string, merge:
 
 /** A matching failure means the base is a blocker too, not that the PR is innocent. */
 export async function githubBaseIncident(read: Read, checks: Checks,
-  pr: { head: string; merge: string; branch: string; current: string }): Promise<(BaseIncident & { candidate: string }) | null> {
+  pr: { head: string; merge: string; branch: string; current: string; object?: string }): Promise<(BaseIncident & { candidate: string }) | null> {
   if (!sha(pr.head) || !sha(pr.merge) || !sha(pr.current)) return null;
-  const commit = await read(`/git/commits/${pr.merge}`);
-  const parents = field(commit, 'parents');
-  if (field(commit, 'sha') !== pr.merge || !Array.isArray(parents) || parents.length !== 2 || field(parents[1], 'sha') !== pr.head) return null;
-  const base = field(parents[0], 'sha');
+  let base: unknown = carriedBase({ oid: pr.merge, object: pr.object }, pr.head);
+  if (!base) {
+    const commit = await read(`/git/commits/${pr.merge}`);
+    const parents = field(commit, 'parents');
+    if (field(commit, 'sha') !== pr.merge || !Array.isArray(parents) || parents.length !== 2 || field(parents[1], 'sha') !== pr.head) return null;
+    base = field(parents[0], 'sha');
+  }
   if (!sha(base)) return null;
   const direct = await checks(pr.merge);
   const runs = conclusions(direct.length ? direct : await candidateActions(read, checks, pr.head, pr.merge), pr.merge);

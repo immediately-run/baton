@@ -346,7 +346,15 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
         ? await selected.baseIncident(branch, base).catch(() => null) : null;
       if (incident?.state === 'waiting') {
         if ('recordBaseCandidate' in selected && selected.recordBaseCandidate && selected.oid) {
-          await selected.recordBaseCandidate(baseCandidateComment(branch, selected.oid, incident.candidate));
+          const oid = incident.candidate;
+          const object = () => gitBuffer(ctx.checkout, ['--no-replace-objects', 'cat-file', 'commit', oid], { maxBuffer: 8192 });
+          let raw: Buffer;
+          try { raw = object(); }
+          catch {
+            gitBuffer(ctx.checkout, ['fetch', '-q', '--no-tags', 'origin', oid]);
+            raw = object();
+          }
+          await selected.recordBaseCandidate(baseCandidateComment(branch, selected.oid, oid, raw));
         }
         const detail = `default branch ${branch} is waiting for green checks after ${incident.testedBase}`;
         process.stderr.write(heading + detail + '\n');

@@ -51,6 +51,15 @@ function pushFiles(ref: string, files: Record<string, string>) {
   return sha;
 }
 
+function syntheticMerge(base: string, head: string) {
+  const tree = gitText(remote, 'merge-tree', '--write-tree', base, head);
+  gitText(remote, 'config', 'user.name', 'Fixture Forge');
+  gitText(remote, 'config', 'user.email', 'forge@example.test');
+  const oid = gitText(remote, 'commit-tree', tree, '-p', base, '-p', head, '-m', 'Fixture merge candidate');
+  gitText(remote, 'update-ref', 'refs/pull/7/merge', oid);
+  return oid;
+}
+
 // Use the shipped standard stub in a child so fake gh can talk to the forge in this process.
 async function stub(leg: 'run-tests' | 'fix' | 'merge', station = 'pr-open', forgeAtHome = false, decision_answers?: { decision: string; answer: string }[]) {
   const ctx = { checkout: home, leg, ticket: { id: ticket, path: file }, claim: { station, nonce: 'fixture-claim' },
@@ -435,7 +444,7 @@ describe('shipped create-pr against a fake forge', () => {
     const f = forge!;
     const api = `/repos/${CODE_REPO}`;
     const base = pushFiles('main', { 'base.txt': 'old base' });
-    const merge = 'a'.repeat(40);
+    const merge = syntheticMerge(base, f.pr.head.sha);
     f.pr.merge_commit_sha = merge;
     f.routes[`${api}/git/commits/${merge}`] = { sha: merge, parents: [{ sha: base }, { sha: f.pr.head.sha }] };
     const check = (oid: string, conclusion: string) => {
@@ -488,7 +497,7 @@ describe('shipped create-pr against a fake forge', () => {
     const f = forge!;
     const api = `/repos/${CODE_REPO}`;
     const base = pushFiles('main', { 'base.txt': 'old base' });
-    const merge = 'b'.repeat(40);
+    const merge = syntheticMerge(base, f.pr.head.sha);
     f.pr.merge_commit_sha = merge;
     f.routes[`${api}/git/commits/${merge}`] = { sha: merge, parents: [{ sha: base }, { sha: f.pr.head.sha }] };
     const check = (oid: string, conclusion: string) => {
@@ -499,9 +508,13 @@ describe('shipped create-pr against a fake forge', () => {
     check(base, 'failure');
     f.routes[`${api}/git/ref/heads/main`] = { object: { sha: base } };
     expect(await stub('merge', 'reviewed', true)).toMatchObject({ suspend: true, reached: 'reviewed', next: 'merge' });
-    expect(f.comments.at(-1)?.body).toBe(`<!-- baton:base-candidate main ${f.pr.head.sha} ${merge} -->`);
-    // The leg read this candidate, but the live ref is already missing at the first sync.
+    const handoff = f.comments.at(-1)!;
+    const proof = handoff.body;
+    expect(proof).toContain(`<!-- baton:base-candidate main ${f.pr.head.sha} ${merge} `);
+    // Both the live ref and the REST commit object disappear before the first sync.
     f.pr.merge_commit_sha = null;
+    delete f.routes[`${api}/git/commits/${merge}`];
+    gitText(remote, 'update-ref', '-d', 'refs/pull/7/merge');
     const second = 'c'.repeat(40);
     f.prs.push({ ...f.pr, number: 8, head: { ...f.pr.head, ref: 'claude/T-2-fixture' }, merge_commit_sha: second });
     f.routes[`${api}/pulls/8/commits`] = f.routes[`${api}/pulls/7/commits`];
@@ -511,7 +524,12 @@ describe('shipped create-pr against a fake forge', () => {
     pushFiles('main', { 'tickets/T-2.md': '---\nid: T-2\ntitle: Second PR\nstatus: available\nrepos: [code]\n---\n\nSecond change.\n' });
     const next = () => rows(`SELECT ticket_id, state, waiting_on FROM ticket_next_legs WHERE leg = 'merge' ORDER BY ticket_id`);
     const notice = () => rows(`SELECT ticket_id, outcome FROM conditions WHERE type = 'baton.default-branch-red'`);
-    check(merge, 'queued'); // A marker on its own cannot establish a wait.
+    handoff.body = `<!-- baton:base-candidate main ${f.pr.head.sha} ${merge} bm90LWEtaXRjb21taXQ -->`;
+    await sync(); // An object with the wrong hash cannot supply the missing parents.
+    expect(f.calls).toContain(`${api}/git/commits/${merge}`);
+    expect(await next()).toContainEqual({ ticket_id: ticket, state: 'ready', waiting_on: null });
+    handoff.body = proof;
+    check(merge, 'queued'); // Even a valid Git object is not proof of a red check.
     await sync();
     expect(await next()).toContainEqual({ ticket_id: ticket, state: 'ready', waiting_on: null });
     check(merge, 'failure');
