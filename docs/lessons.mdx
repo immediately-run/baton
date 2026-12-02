@@ -856,3 +856,50 @@ at 12:2x on `check:wiki` (MDX cannot parse the brace), which held the sync four 
 **After changing a records helper, run `npm run check:wiki` on the records branch before the next push.** What changed:
 the three entries name their hosts, `rec.sh` passes the host as a `printf` argument, and the check passed before the push.
 *Status: still true.*
+
+## 2026-12-02 — a check after a crashed setup fails everything after it
+
+Evidence: on vltava2, the installer's `check` ran `tests/leg-sandbox.sh` from the `CHECK_PIN` checkout, whose `leg/` had no
+`node_modules`. The old agent-only wrapper died at once and every check after it failed. An executor runner never loads
+that wrapper. Reported by the vltava2 session; fixed in fieldhouse#88 (the check is opt-in, `LEGACY_CHECK=1`, and installs
+`leg/`'s dependencies first).
+
+**A check that follows a crashed setup reports every later item as failed: read its first failure, not the count.**
+What changed: fieldhouse#88. *Status: still true.*
+
+## 2026-12-02 — the sync workflow can be run by hand
+
+Evidence: the handover said syncs come only from pushes to `main`. But `baton-sync.yml` has `workflow_dispatch` and a
+`*/15` schedule; only one scheduled run fired all day (01:11). At 12:54 the owner asked for a sync, and
+`gh workflow run baton-sync.yml --ref main` ran one in about two minutes. That freed five tickets that had waited since 11:31.
+
+**When tickets wait for a sync, a dispatched run gives one at once; don't wait for a merge to `main`.** What changed:
+dispatched at the owner's word, and the owner then allowed it as standing practice ("Yes, you may dispatch sync"); the half-hourly check now dispatches one when tickets sit `awaiting-sync`. *Status: still true.*
+
+## 2026-12-02 — a concurrency raise needs the grant raised too
+
+Evidence: bering restarted at `--concurrency 4` at 11:59, but its runner grant had `max_claims: 2`. Baton bounds a runner by
+the lower of the two (R-BTN-4), and the runner logs nothing when that bound refuses a claim. For about 25 minutes, two
+slots sat idle while four tickets were ready. The supervisor first blamed the sync, then the pool, before reading the
+grant with `owner grants baton`.
+
+**When a runner's concurrency changes, read its grant's `max_claims` in the same step and raise it to match.** What
+changed: the owner raised bering's grant to 4 (13:19), and bering held four claims within two minutes. *Status: still true.*
+
+## 2026-12-02 — two legs on a 4-CPU host outlive the test gate
+
+Evidence: on vltava2 (4 host CPUs, concurrency 2), B-449's merge leg ran baton's `npm run test` beside B-120's implement
+leg and outlived the gate's 1800 s bound (13:02–13:33): "the tests never ran: no verdict, no marker". The suite takes about
+1006 s in a 4-vCPU leg running alone. Reported by the vltava2 session.
+
+**On a 4-CPU host, two 4-vCPU legs take baton's `npm test` past the merge gate's 1800 s bound: size concurrency to the
+host's CPUs as well as its memory.** What changed: B-449 retried; vltava2's concurrency is the owner's call. *Status: still true.*
+
+## 2026-12-02 — vltava2 cannot fit baton's suite in the gate, even alone
+
+Evidence: after vltava2 dropped to `--concurrency 1`, B-449's merge leg, running alone, still outlived the 1800 s `npm run test`
+bound (about 15:08 CET). Load averaged about 5 with one leg: ClickHouse and the orchestrator take a steady share, and steal reaches 8%
+on the GCE VM. Reported by the vltava2 session.
+
+**A 4-vCPU host that also runs E2B's own services cannot run baton's full `npm test` within the 1800 s gate: time one suite
+run on a new host before letting it claim test or merge legs.** What changed: the owner decides vltava2's role. *Status: still true.*
