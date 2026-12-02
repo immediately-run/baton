@@ -23,7 +23,8 @@ const failed = (value: string | null | undefined) => value === 'failure' || valu
 export type BaseProof = { branch: string; testedBase: string; checks: string[] };
 export type BaseIncident = BaseProof & { currentBase: string; state: 'waiting' | 'recovered' };
 
-const MAX_COMMIT_BYTES = 8192;
+// Leave space for the locator and branch name under GitHub's 65,536-character comment limit.
+export const MAX_COMMIT_BYTES = 46_080; // 45 KiB
 type Candidate = { oid: string; object?: string };
 
 // Recompute the Git object id before using any parents carried by a PR comment. The check
@@ -36,15 +37,18 @@ function carriedBase(candidate: Candidate, head: string): string | undefined {
   if (headers?.[2] === head) return headers[1];
 }
 
-export function baseCandidateComment(branch: string, head: string, oid: string, raw: Buffer): string {
-  const object = raw.toString('base64url');
-  if (carriedBase({ oid, object }, head) == null) throw new Error('cannot preserve the tested merge commit for sync');
-  return `<!-- baton:base-candidate ${encodeURIComponent(branch)} ${head} ${oid} ${object} -->`;
+export function baseCandidateComment(branch: string, head: string, oid: string, raw?: Buffer): string {
+  const locator = `<!-- baton:base-candidate ${encodeURIComponent(branch)} ${head} ${oid}`;
+  const object = raw?.toString('base64url');
+  return object && locator.length + object.length + 5 <= 65_536 && carriedBase({ oid, object }, head)
+    ? `${locator} ${object} -->`
+    : `${locator} -->`;
 }
 
 export function baseCandidateFromComment(body: string | undefined, branch: string, head: string): Candidate | undefined {
-  const m = /^<!-- baton:base-candidate (\S+) ([0-9a-f]{40}) ([0-9a-f]{40})(?: ([A-Za-z0-9_-]{1,10923}))? -->$/.exec(body ?? '');
-  return m?.[1] === encodeURIComponent(branch) && m[2] === head ? { oid: m[3], object: m[4] } : undefined;
+  const m = /^<!-- baton:base-candidate (\S+) ([0-9a-f]{40}) ([0-9a-f]{40})(?: ([A-Za-z0-9_-]+))? -->$/.exec(body ?? '');
+  return m?.[1] === encodeURIComponent(branch) && m[2] === head
+    ? { oid: m[3], object: m[4] && m[4].length <= MAX_COMMIT_BYTES * 4 / 3 ? m[4] : undefined } : undefined;
 }
 
 export function baseProof(value: unknown): BaseProof | undefined {

@@ -1083,7 +1083,7 @@ function conclusions(runs, oid) {
   return result;
 }
 var failed = (value) => value === "failure" || value === "timed_out";
-var MAX_COMMIT_BYTES = 8192;
+var MAX_COMMIT_BYTES = 46080;
 function carriedBase(candidate, head) {
   if (!candidate.object) return;
   const raw = Buffer.from(candidate.object, "base64url");
@@ -1092,9 +1092,9 @@ function carriedBase(candidate, head) {
   if (headers?.[2] === head) return headers[1];
 }
 function baseCandidateComment(branch, head, oid, raw) {
-  const object2 = raw.toString("base64url");
-  if (carriedBase({ oid, object: object2 }, head) == null) throw new Error("cannot preserve the tested merge commit for sync");
-  return `<!-- baton:base-candidate ${encodeURIComponent(branch)} ${head} ${oid} ${object2} -->`;
+  const locator = `<!-- baton:base-candidate ${encodeURIComponent(branch)} ${head} ${oid}`;
+  const object2 = raw?.toString("base64url");
+  return object2 && locator.length + object2.length + 5 <= 65536 && carriedBase({ oid, object: object2 }, head) ? `${locator} ${object2} -->` : `${locator} -->`;
 }
 async function baseRecovery(read, checks, proof, current) {
   const result = { ...proof, currentBase: current, state: "waiting" };
@@ -2783,13 +2783,15 @@ The stub left an in-progress merge on ${branch}: resolve its conflicts first, re
       if (incident?.state === "waiting") {
         if ("recordBaseCandidate" in selected && selected.recordBaseCandidate && selected.oid) {
           const oid = incident.candidate;
-          const object2 = () => gitBuffer(ctx.checkout, ["--no-replace-objects", "cat-file", "commit", oid], { maxBuffer: 8192 });
           let raw;
           try {
-            raw = object2();
+            try {
+              gitAt(ctx.checkout, ["--no-replace-objects", "cat-file", "-e", `${oid}^{commit}`]);
+            } catch {
+              gitAt(ctx.checkout, ["fetch", "-q", "--no-tags", "origin", oid]);
+            }
+            raw = gitBuffer(ctx.checkout, ["--no-replace-objects", "cat-file", "commit", oid], { maxBuffer: MAX_COMMIT_BYTES });
           } catch {
-            gitBuffer(ctx.checkout, ["fetch", "-q", "--no-tags", "origin", oid]);
-            raw = object2();
           }
           await selected.recordBaseCandidate(baseCandidateComment(branch, selected.oid, oid, raw));
         }

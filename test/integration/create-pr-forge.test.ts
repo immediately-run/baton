@@ -51,11 +51,11 @@ function pushFiles(ref: string, files: Record<string, string>) {
   return sha;
 }
 
-function syntheticMerge(base: string, head: string) {
+function syntheticMerge(base: string, head: string, message = 'Fixture merge candidate') {
   const tree = gitText(remote, 'merge-tree', '--write-tree', base, head);
   gitText(remote, 'config', 'user.name', 'Fixture Forge');
   gitText(remote, 'config', 'user.email', 'forge@example.test');
-  const oid = gitText(remote, 'commit-tree', tree, '-p', base, '-p', head, '-m', 'Fixture merge candidate');
+  const oid = gitText(remote, 'commit-tree', tree, '-p', base, '-p', head, '-m', message);
   gitText(remote, 'update-ref', 'refs/pull/7/merge', oid);
   return oid;
 }
@@ -492,12 +492,33 @@ describe('shipped create-pr against a fake forge', () => {
     expect(forge!.merge.attempts).toBe(0);
   });
 
+  it('S-BTN-372 suspends and sync verifies the locator when Git cannot fetch the object', async () => {
+    await review('approve');
+    const f = forge!;
+    const api = `/repos/${CODE_REPO}`;
+    const base = gitText(remote, 'rev-parse', 'main');
+    const merge = 'e'.repeat(40); // Known to the forge API, not advertised or fetchable from origin.
+    f.pr.merge_commit_sha = merge;
+    f.routes[`${api}/git/commits/${merge}`] = { sha: merge, parents: [{ sha: base }, { sha: f.pr.head.sha }] };
+    f.routes[`${api}/git/ref/heads/main`] = { object: { sha: base } };
+    for (const oid of [base, merge]) {
+      f.routes[`${api}/commits/${oid}/check-runs?filter=latest`] = { total_count: 1,
+        check_runs: [{ name: 'CI', head_sha: oid, status: 'completed', app: { id: 1 }, conclusion: 'failure' }] };
+    }
+    expect(await stub('merge', 'reviewed', true)).toMatchObject({ suspend: true, reached: 'reviewed', next: 'merge' });
+    expect(f.comments.at(-1)?.body).toBe(`<!-- baton:base-candidate main ${f.pr.head.sha} ${merge} -->`);
+    f.pr.merge_commit_sha = null;
+    await sync();
+    expect(await rows(`SELECT state, waiting_on FROM ticket_next_legs WHERE ticket_id = ? AND leg = 'merge'`, ticket))
+      .toEqual([{ state: 'waiting', waiting_on: 'default-branch-red' }]);
+  });
+
   it('S-BTN-372 queues both merge legs on recovery and raises one repository condition', async () => {
     await review('approve');
     const f = forge!;
     const api = `/repos/${CODE_REPO}`;
     const base = pushFiles('main', { 'base.txt': 'old base' });
-    const merge = syntheticMerge(base, f.pr.head.sha);
+    const merge = syntheticMerge(base, f.pr.head.sha, 'Long merge message\n\n' + 'x'.repeat(9 * 1024));
     f.pr.merge_commit_sha = merge;
     f.routes[`${api}/git/commits/${merge}`] = { sha: merge, parents: [{ sha: base }, { sha: f.pr.head.sha }] };
     const check = (oid: string, conclusion: string) => {

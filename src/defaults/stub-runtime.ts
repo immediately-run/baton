@@ -21,7 +21,7 @@ import { bareTicketId, closeTicket, execRaw, RUN_TESTS_TIMEOUT_MS, ticketsBranch
 import type { BatonJson, CourseEntry } from './repo-source';
 import { remoteSlug } from './remote-slug';
 import { fetchDefault, fetchPrHead, mergeDefault, prepareFix } from './pr-merge-candidate';
-import { baseCandidateComment } from './forges/github-merge-checks';
+import { baseCandidateComment, MAX_COMMIT_BYTES } from './forges/github-merge-checks';
 import { commitsOf, markerOf, unchangedPreparations, trailersOf } from './pr-markers';
 import { UNREACHABLE } from './course-pr';
 import { parseFrontmatter } from './tickets-markdown';
@@ -347,12 +347,14 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       if (incident?.state === 'waiting') {
         if ('recordBaseCandidate' in selected && selected.recordBaseCandidate && selected.oid) {
           const oid = incident.candidate;
-          const object = () => gitBuffer(ctx.checkout, ['--no-replace-objects', 'cat-file', 'commit', oid], { maxBuffer: 8192 });
-          let raw: Buffer;
-          try { raw = object(); }
-          catch {
-            gitBuffer(ctx.checkout, ['fetch', '-q', '--no-tags', 'origin', oid]);
-            raw = object();
+          let raw: Buffer | undefined;
+          try {
+            // Check existence separately: fetching again cannot shrink an oversized local object.
+            try { gitAt(ctx.checkout, ['--no-replace-objects', 'cat-file', '-e', `${oid}^{commit}`]); }
+            catch { gitAt(ctx.checkout, ['fetch', '-q', '--no-tags', 'origin', oid]); }
+            raw = gitBuffer(ctx.checkout, ['--no-replace-objects', 'cat-file', 'commit', oid], { maxBuffer: MAX_COMMIT_BYTES });
+          } catch {
+            // Sync can still verify the locator through the forge even when Git cannot supply bytes.
           }
           await selected.recordBaseCandidate(baseCandidateComment(branch, selected.oid, oid, raw));
         }
