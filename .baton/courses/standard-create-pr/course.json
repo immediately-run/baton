@@ -100,6 +100,20 @@
       },
       "label": "Review round"
     },
+    "review-resolution": {
+      "from": [
+        "fixed"
+      ],
+      "to": "reviewed",
+      "max_runs": 30,
+      "autonomous": true,
+      "requires": {
+        "capabilities": [
+          "inference:review"
+        ]
+      },
+      "label": "Review the merge conflict resolution"
+    },
     "fix": {
       "from": [
         "reviewed",
@@ -134,7 +148,12 @@
         "reviewed",
         "adjudicated"
       ],
-      "to": "merged",
+      "to": [
+        "reviewed",
+        "adjudicated",
+        "merged"
+      ],
+      "max_runs": 30,
       "autonomous": true,
       "requires": {
         "capabilities": [
