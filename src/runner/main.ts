@@ -803,6 +803,12 @@ export async function runMain(argv: string[], io: { log?: (l: string) => void; f
     if (!exitCode) exitCode = result;
   } finally {
     runner.stop();
+    // The CLI forces exit once this returns. Give a late placement handle time to be stopped
+    // without holding the claim loop or letting a hung executor hold the process indefinitely.
+    // Leave the signal handlers in place so a forced stop can still cut this short.
+    if (!await runner.finishProbeCleanup(HARD_STOP_MS)) {
+      syncLogStamped(a.verbose, 'baton: placement probe cleanup did not complete before shutdown; the executor owns any remaining session');
+    }
     process.off('SIGINT', onSignal);
     process.off('SIGTERM', onSignal);
     process.off('SIGHUP', onSignal);
