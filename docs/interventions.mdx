@@ -2701,3 +2701,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** three npm test timeouts (B-449, B-438, B-120) from two 4-vCPU legs on vltava2's 4 CPUs
 - **Resolution:** the owner chose to drain vltava2 and restart at --concurrency 1: one SIGTERM at 14:16 CET, B-449 and B-454 finishing their merge legs, then a restart at 1 (host.env CONCURRENCY=1, start script regenerated). The grant stays at max_claims 2; the runner's flag is the lower bound. baton-39 then retried B-438 and B-120 with the owner key (owner resolve … baton:retries retry) and dispatched a sync
 - **Autonomous handling:** none: a capacity choice the owner made
+
+## 2026-12-02 14:29 — B-449's retry timed out again during vltava2's drain
+
+- **Host:** vltava2
+- **Tickets:** B-449 (#570)
+- **Why it was needed:** the retry's merge leg ran beside B-454's merge leg on vltava2's 4 CPUs and ended released:cannot-finish:spec at reviewed ("npm run test outlived the gate's bound of 1800 s … the tests never ran")
+- **Resolution:** reported by the vltava2 session; retried again with the owner key, and a sync dispatched. vltava2 claims nothing until it restarts at --concurrency 1, so bering or vltava2 at 1 takes it
+- **Autonomous handling:** none
