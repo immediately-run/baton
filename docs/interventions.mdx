@@ -2501,3 +2501,19 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** each test SUCCESS on its head, both tested merged with b3b9123b, then main; claims B-462:fix B-463:fix B-438:run-tests, no merge leg.
 - **Resolution:** Merged by full head sha; the merge commits are on main.
 - **Autonomous handling:** none: records and a close.
+
+## 2026-12-02 03:58 — #568 merged (records), for its sync
+
+- **Host:** bering
+- **Tickets:** #568, B-438, B-462, B-463
+- **Why it was needed:** test SUCCESS on c2d4bf72, docs only; claims baton:B-449:implement baton:B-460:implement baton:B-461:implement, no merge leg; three claim ends (B-438, B-462, B-463) waited on a sync, and none had come since 02:57.
+- **Resolution:** Merged by full head sha: MERGED 4887f4ec245fe8c39d18e3d92b13303e4811ec06; sync 4887f4ec completed success.
+- **Autonomous handling:** B-318's backstop (deployed) dispatches no sync here; the owner checks the Worker's App id and key.
+
+## 2026-12-02 06:36 — #571: Baton's create-pr legs brought level with the rebuilt standard ones
+
+- **Host:** bering
+- **Tickets:** B-461, #571
+- **Why it was needed:** B-461's merge leg (about 06:20) left #571 to a human: it changes the generated launchers under .baton/. Review round 2 approved 88008c75 with no open findings and its check passed merged with 4887f4ec (current main). But #571 rebuilt .baton/courses/standard-create-pr/legs/*.mjs and left seven of Baton's own .baton/courses/create-pr/legs/*.mjs behind; on main the two are identical.
+- **Resolution:** Copied the standard legs over create-pr (the bundle recipe), checked repo init --check and the standard-course and defaults-cli tests, pushed c3f73074 while B-461 was held and unclaimed. B-461 is retried after a sync reads the head, so that it is gated and reviewed again; the merge by hand follows its approval.
+- **Autonomous handling:** none filed: a check that Baton's create-pr legs equal the standard ones (repo init --check covers only the standard trees) would have failed #571's gate; a ticket for the owner to weigh.
