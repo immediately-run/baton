@@ -2693,3 +2693,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-438's merge leg ended released:cannot-finish:spec at adjudicated ("npm run test outlived the gate's bound of 1800 s … the tests never ran"), as B-449's did. B-120's implement leg ended cannot-finish:contract-output: its agent wrote "The full npm test run timed out in a clean checkout, so the PR gate is still unmet … no PR was opened", and its uncommitted work went with the sandbox. All three failures are two 4-vCPU legs on vltava2's 4 CPUs. vltava2 then held two merge legs at once (B-449's retry and B-454)
 - **Resolution:** reported by the vltava2 session. Retries of B-438 and B-120 held until vltava2 runs one leg at a time; the supervisor asked the owner to lower vltava2's grant to max_claims 1, which needs no restart
 - **Autonomous handling:** Baton: a host's CPUs could bound its concurrency at start, as its pool already bounds placement
+
+## 2026-12-02 14:28 — vltava2 to --concurrency 1; B-438 and B-120 retried
+
+- **Host:** vltava2
+- **Tickets:** B-449, B-438, B-120 (timed out); B-454; B-438 and B-120 retried
+- **Why it was needed:** three npm test timeouts (B-449, B-438, B-120) from two 4-vCPU legs on vltava2's 4 CPUs
+- **Resolution:** the owner chose to drain vltava2 and restart at --concurrency 1: one SIGTERM at 14:16 CET, B-449 and B-454 finishing their merge legs, then a restart at 1 (host.env CONCURRENCY=1, start script regenerated). The grant stays at max_claims 2; the runner's flag is the lower bound. baton-39 then retried B-438 and B-120 with the owner key (owner resolve … baton:retries retry) and dispatched a sync
+- **Autonomous handling:** none: a capacity choice the owner made
