@@ -2541,3 +2541,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** Both merge legs (08:30 to 08:50) left their PRs to a human: they change course files under .baton/. #569 (B-460): round 3 approved 1408f8ec, CI green merged with 92c3e870, but six of Baton's own create-pr legs lagged the rebuilt standard ones (identical on main), as in #571. #565 (B-463): round 4 approved 6ac3d29a, CI green merged with 92c3e870, Baton's legs level; but it changes the create-pr course graph the runner executes (a new review-resolution leg in course.json and baton.json; merge may now go back to reviewed or adjudicated).
 - **Resolution:** #569: copied the standard legs over create-pr, repo init --check and the standard-course and defaults-cli tests pass, pushed 529a0639 while B-460 was held and unclaimed; B-460 is retried after a sync, so that it is gated and reviewed again. #565: not merged; a change to the course graph is put to the owner, as the review-passes change (#553) was.
 - **Autonomous handling:** the bundle check comparing Baton's create-pr legs with the standard ones (see the #571 entry).
+
+## 2026-12-02 09:05 — scratchpad quota full; #569's checks rerun
+
+- **Host:** bering
+- **Tickets:** #569
+- **Why it was needed:** At about 09:05 the supervisor's temporary volume (/tmp, a tmpfs apart from the runner's disk) reached its quota: 9.8 GB, mostly node_modules in its own scratch worktrees. The 09:02 entry for #569 says repo init --check and the tests passed; they had not run (an esbuild install broken by the full volume, then a missing dashboard build), and their empty output went unread.
+- **Resolution:** Removed node_modules (only) from the supervisor's own scratch worktrees older than 12 hours, and those made tonight (2.5 GB left). Reran on 529a0639: repo init --check matches the 8 trees, Baton's create-pr legs equal the standard ones, 181 tests in standard-courses and defaults-cli pass after build:ui. The runner's disk was not affected.
+- **Autonomous handling:** none: the supervisor's own housekeeping.
