@@ -2,8 +2,8 @@
 title: "B-438 — The suite takes as long as it needs to, and no longer: find what grew, and split it across two CI jobs"
 id: B-438
 project: baton
-status: orchestrator
-updated: 2026-11-30
+status: done
+updated: 2026-12-02
 repos:
   - baton
 tags:
@@ -13,7 +13,7 @@ description: "Full CI runs took 15 to 24 minutes on 2026-11-30, against a commen
 topics:
   - baton
 owns: {}
-prs: []
+prs: [https://github.com/immediately-run/baton/pull/551]
 depends_on: []
 ---
 
@@ -57,3 +57,7 @@ No new input. The workflow change is the owner's to apply.
 _filed 2026-11-30. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._
 
 _(2026-12-01: ranked 7 (from 1117), by the owner's word, "Do 1-4", to moving it up: `run-tests` took 36% of the measured leg hours since 2026-11-29. Its CI split stays the owner's.)_
+
+_2026-12-01: available, https://github.com/immediately-run/baton/pull/551._
+
+_2026-12-02: The owner accepted the matched local profiles in place of historical hosted per-file timings. The two-shard plan is delivered; applying the workflow patch remains owner-only, https://github.com/immediately-run/baton/pull/551._

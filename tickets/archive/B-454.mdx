@@ -2,8 +2,8 @@
 title: "B-454 — A recovered placement is proved on the kind of session that failed, the checks are bounded, and the spec agrees"
 id: B-454
 project: baton
-status: orchestrator
-updated: 2026-12-01
+status: done
+updated: 2026-12-02
 repos:
   - baton
 tags:
@@ -14,17 +14,17 @@ description: "What B-336 (#464) left in Baton: its probe starts a source session
 topics:
   - baton
 owns: {}
-prs: []
+prs: [https://github.com/immediately-run/baton/pull/557]
 depends_on: []
 ---
 
 **Brief:** the owner, 2026-12-01 (in a Claude Code session on bering), asked "B-146, B-336 and B-244: may I file new tickets for what's left of each, so 0.1 isn't deadlocked?": "Yes". These are the blocking findings [#464](https://github.com/immediately-run/baton/pull/464)'s one review left open, read against `main` on 2026-12-01.
 
-**Spec:** [BATON_SPEC §8.3](../spec/BATON_SPEC/08-runners.md#sec-8-3) ([R-BTN-107](../spec/BATON_SPEC/08-runners.md#sec-8-3)), [BATON_SPEC §9.1](../spec/BATON_SPEC/09-claims.md#sec-9-1) ([R-BTN-4](../spec/BATON_SPEC/09-claims.md#sec-9-1)).
+**Spec:** [BATON_SPEC §8.3](../../spec/BATON_SPEC/08-runners.md#sec-8-3) ([R-BTN-107](../../spec/BATON_SPEC/08-runners.md#sec-8-3)), [BATON_SPEC §9.1](../../spec/BATON_SPEC/09-claims.md#sec-9-1) ([R-BTN-4](../../spec/BATON_SPEC/09-claims.md#sec-9-1)).
 
 **Depends on:** none.
 
-**Related:** [B-336](B-336.mdx), superseded by this ticket; B-365 builds on it. The E2B executor's own placement report is Fieldhouse's work, not this ticket's: no leg here may change that repository.
+**Related:** [B-336](../B-336.mdx), superseded by this ticket; B-365 builds on it. The E2B executor's own placement report is Fieldhouse's work, not this ticket's: no leg here may change that repository.
 
 ### What is wrong (`src/runner/placement.ts`)
 
@@ -57,3 +57,7 @@ The signal is the executor's, in the runner's own process. It only makes the run
 ## Status
 
 _filed 2026-12-01. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._
+
+_2026-12-01: available, https://github.com/immediately-run/baton/pull/557._
+
+_2026-12-02: Closed after the owner adjudicated the late-probe finding: the executor orphan sweep handles any sandbox stranded after bounded CLI shutdown, https://github.com/immediately-run/baton/pull/557._

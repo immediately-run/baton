@@ -1,0 +1,48 @@
+---
+id: B-466
+status: orchestrator
+topics: [baton]
+owns: {}
+prs: []
+title: "B-466 — Regression detection is retired (B-120 part 1)"
+depends_on: []
+updated: 2026-12-02
+tags: [roadmap-item]
+project: baton
+order: 78
+description: "Split from B-120: remove regression detection, in core, the runner and the heartbeat. It is moot once Baton alone writes a ticket's position, and removing it first makes B-120's remaining change smaller."
+repos: [baton]
+---
+
+**Brief:** the owner, 2026-12-02 (in a Claude Code session on bering), on B-120 losing its implementation twice: split it further ("we should do both of these"). The design is B-120's, chosen by the owner on 2026-10-31 (choice 3 there).
+
+**Spec:** BATON_SPEC [R-BTN-39](../spec/BATON_SPEC/01-what-baton-is.md#sec-1), [R-BTN-10](../spec/BATON_SPEC/09-claims.md#sec-9-6), [R-BTN-83](../spec/BATON_SPEC/05-courses.md#sec-5-3).
+
+**Depends on:** none. **Related:** B-120 (the rest), B-467 (confirmation by evidence).
+
+### What to build
+
+Remove regression detection, as B-120's choice 3 lists:
+- `regressed_since`, `git.regressed`, the runner's abort, `baton.regressed`;
+- the path-extension checks, `position-replaced`, `route-overridden`, `path-rewritten`;
+- the `marker` and `inferred` next sources.
+
+A station function's implied station stays, as a hint on the ticket's view only. A migration clears every `regressed_since`. Migrations are append-only.
+
+### Trust
+
+No new input: this ticket only removes code and fields.
+
+### Invariants
+
+- Nothing else changes about where a ticket is: a snapshot still places tickets exactly as before this ticket. That is B-120's change.
+
+### Exit criteria
+
+- [ ] No code path in `src/` raises, reads or writes any of the retired names; the scenarios that tested them are rewritten or retired in §15.
+- [ ] A ticket that a snapshot moves backwards is not aborted or flagged.
+- [ ] `npm run typecheck` and `npm test` are green.
+
+## Status
+
+_filed 2026-12-02, split from B-120. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._
