@@ -1449,7 +1449,7 @@ exit 0
     const fakeBin = mkdtempSync(join(tmpdir(), 'baton-fakegh-'));
     writeFileSync(join(fakeBin, 'gh'), `#!/bin/sh
 case "$*" in
-  "api repos/{owner}/{repo}") echo '{"default_branch":"main"}' ;;
+  "api repos/{owner}/{repo}"|"api --hostname github.com repos/org/repo") echo '{"default_branch":"main"}' ;;
   *"state=open"*) cat "$(dirname "$0")/open" ;;
   *"state=all"*) cat "$(dirname "$0")/merged" ;;
   *) exit 1 ;;
