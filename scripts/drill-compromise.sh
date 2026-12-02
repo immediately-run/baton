@@ -166,7 +166,7 @@ async function call(method, path, body) {
 }
 const hb = (hostname, tags) => ({
   hostname, session_name: 'drill', harness: 'opencode', kind: 'vm',
-  capabilities: process.env.DRILL_CAPABILITIES.split(','), lease_timeout_s: 900,
+  capabilities: [], executor: { provides: process.env.DRILL_CAPABILITIES.split(',') }, lease_timeout_s: 900,
   courses: [{ repository: 'home', course: 'create-pr', version: Number(process.env.DRILL_COURSE_VERSION) }],
   ...(tags ? { tags: tags.split(',') } : {}),
   secret_hash: createHash('sha256').update(secret || 'none').digest('hex'),
