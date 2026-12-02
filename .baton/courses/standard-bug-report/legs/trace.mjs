@@ -1574,6 +1574,21 @@ function resolveTicketRepo(name, aliases) {
 var MACHINE_KEYS = ["station", "next_leg", "claim"];
 var CLOSE_TIMEOUT_MS = 12e4;
 var RUN_TESTS_TIMEOUT_MS = 18e5;
+var RUN_TESTS_TIMEOUT_ENV = "BATON_RUN_TESTS_TIMEOUT_S";
+var RUN_TESTS_HOST_CEILING_MS = 18e6;
+function runTestsBound(env = process.env, legMs = RUN_TESTS_TIMEOUT_MS) {
+  const raw = env[RUN_TESTS_TIMEOUT_ENV];
+  if (raw == null || raw.trim() === "") return { ms: legMs, source: "leg" };
+  const v = raw.trim();
+  const say = (why) => ({ ms: legMs, source: "leg", ignored: `${RUN_TESTS_TIMEOUT_ENV}=${JSON.stringify(v.slice(0, 32))} ignored: ${why}; the leg's bound of ${Math.round(legMs / 1e3)} s stands` });
+  if (!/^[1-9][0-9]{0,8}$/.test(v)) return say("not a positive whole number of seconds");
+  const ms = Number(v) * 1e3;
+  if (ms > RUN_TESTS_HOST_CEILING_MS) return say(`past the ceiling of ${RUN_TESTS_HOST_CEILING_MS / 1e3} s`);
+  if (ms < legMs) return say("a host may raise the bound, never lower it");
+  if (ms === legMs) return { ms: legMs, source: "leg" };
+  return { ms, source: "host" };
+}
+var boundWords = (b) => `${Math.round(b.ms / 1e3)} s (${b.source === "host" ? `the host's ${RUN_TESTS_TIMEOUT_ENV}` : "the leg's"})`;
 var exec = (cmd, args, cwd, opts = {}) => execRaw(cmd, args, cwd, opts).trim();
 var execRaw = (cmd, args, cwd, opts = {}) => cmd === "git" ? git(null, args, { ...opts, cwd, timeoutMs: opts.timeoutMs ?? CLOSE_TIMEOUT_MS }) : execFileSync2(cmd, args, {
   cwd,
@@ -2859,8 +2874,10 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
   }
 }
 function verdictOf2(cwd, script) {
+  const bound = runTestsBound();
+  if (bound.ignored) process.stderr.write("baton: " + bound.ignored + "\n");
   try {
-    execRaw("npm", ["run", script], cwd, { timeoutMs: RUN_TESTS_TIMEOUT_MS, maxBuffer: OUTPUT_MAX });
+    execRaw("npm", ["run", script], cwd, { timeoutMs: bound.ms, maxBuffer: OUTPUT_MAX });
     return { tests: "green" };
   } catch (error) {
     const e = error;
@@ -2868,7 +2885,7 @@ function verdictOf2(cwd, script) {
     const named = (why) => ({ tests: "red", tail: "npm run " + script + " " + why + (tail ? "; its last lines:\n" + tail : "; it printed nothing") });
     const setup = (why) => new LegError("error.spec", "npm run " + script + " " + why + " \u2014 the tests never ran: no verdict, no marker" + (tail ? "; its last lines:\n" + tail : ""));
     if (missingTool(e)) throw setup(e?.message ?? "could not start");
-    if (e?.code === "ETIMEDOUT") throw setup("outlived the gate\u2019s bound of " + Math.round(RUN_TESTS_TIMEOUT_MS / 1e3) + " s (a suite that needs longer raises it in its own copy of this leg)");
+    if (e?.code === "ETIMEDOUT") throw setup("outlived the gate\u2019s bound of " + boundWords(bound) + " (a slower host raises it with " + RUN_TESTS_TIMEOUT_ENV + "; a suite that needs longer everywhere raises it in its own copy of this leg)");
     if (e?.code === "ENOBUFS") return named("printed more than " + OUTPUT_MAX + " bytes");
     if (e?.status === 126 || e?.status === 127) throw setup("exited " + e.status + ", a command its script names could not be run (not found, or not executable)");
     if (/\bMissing script:/.test(String(e?.stderr ?? ""))) throw setup("has no such script in package.json");
@@ -2986,7 +3003,7 @@ function checkCandidate(ctx, { branch, oid }, sha2, script) {
 function testCandidate(home, tree, snapshot, script, branch) {
   if (lockfileChanged(home, tree, snapshot)) {
     try {
-      execRaw("npm", ["ci", "--ignore-scripts"], tree, { timeoutMs: RUN_TESTS_TIMEOUT_MS, maxBuffer: OUTPUT_MAX });
+      execRaw("npm", ["ci", "--ignore-scripts"], tree, { timeoutMs: runTestsBound().ms, maxBuffer: OUTPUT_MAX });
     } catch (e) {
       const tail = String(e?.stderr || e).trim().split("\n").slice(-12).join("\n");
       throw new LegError("error.spec", `npm ci --ignore-scripts failed in the merge candidate \u2014 no tests ran, no marker:
