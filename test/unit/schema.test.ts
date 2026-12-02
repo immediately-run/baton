@@ -244,8 +244,8 @@ describe('the refinement check (R-BTN-108; S-BTN-65)', () => {
 });
 
 describe('the std: library (R-BTN-110)', () => {
-  it('ships the eleven schemas, each inside the subset — ten closed and bounded, std:api-capacity@1 the one open detail base', () => {
-    expect(Object.keys(STD).sort()).toEqual(['std:api-capacity@1', 'std:decision@1', 'std:effect@1', 'std:forge.change@1', 'std:forge.check@1', 'std:forge.comment@1', 'std:git.commit@1', 'std:git.file@1', 'std:object@1', 'std:review-question@1', 'std:url@1']);
+  it('ships each standard schema inside the subset, with std:api-capacity@1 the one open detail base', () => {
+    expect(Object.keys(STD).sort()).toEqual(['std:api-capacity@1', 'std:decision@1', 'std:effect@1', 'std:forge.change@1', 'std:forge.check@1', 'std:forge.comment@1', 'std:git.commit@1', 'std:git.file@1', 'std:implement-dependency@1', 'std:object@1', 'std:review-question@1', 'std:url@1']);
     for (const [id, s] of Object.entries(STD)) {
       expect([id, checkSchema(s)]).toEqual([id, []]);
       expect(Object.isFrozen(STD)).toBe(true);
