@@ -2901,3 +2901,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** acp-spotter had no Baton sync; after #19 (SPT-1) merged, its sync failed: .baton/courses/create-pr/course.json missing, and baton.json listed no courses
 - **Resolution:** the owner merged #20 and #19 (branch updated through the REST update-branch call: the local gh has no pr update-branch), set BATON_GITHUB_READ_TOKEN and BATON_ENABLED. #21 (another session) added the create-pr course; the sync advanced on it to e130eda3, and the owner cut acp-spotter over (ok, imported: []). All three new arenas are cut over
 - **Autonomous handling:** none
+
+## 2026-12-02 22:26 — main red again: bare citations in the supervisor's records
+
+- **Host:** bering
+- **Tickets:** B-376, B-442 (and the loops of B-449 and B-456); #595
+- **Why it was needed:** the records merged in #593 cited spec rules as plain text; link-spec-refs --check, part of the test gate, failed on main from about 20:00 CET. B-376's fix agent found it on clean main ("docs/interventions.mdx: 2 citation(s) to link"); B-376 and B-442 ended blocked, and every gate run since was red on it
+- **Resolution:** #595 ran the script on main (2 citations linked), merged with no merge leg running; B-376 and B-442 retried. The supervisor now runs link-spec-refs --check on the records branch before each records PR
+- **Autonomous handling:** none: the supervisor's own records broke the gate. **Lesson:** records are part of the tree the gate tests; check them as the gate does (check:wiki and link-spec-refs --check), not with check:wiki alone
