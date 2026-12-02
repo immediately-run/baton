@@ -724,13 +724,14 @@ var RESOURCES = [
 var CLAUSE_NAMES = [.../* @__PURE__ */ new Set([...CAPABILITIES, ...Object.keys(ROLES), ...RESOURCES])];
 var AGENT_HOLDS = /* @__PURE__ */ new Set([...CAPABILITIES, "agent-venue", "mcp-chrome", "local-host", "npm-publish", "baton-worker", "none"]);
 
+// src/core/decisionTypes.ts
+var TICKET_DEPENDENCY_SCHEMA = "std:ticket-dependency@1";
+var isImplementDependencyDecision = (id) => /^implement-dependency-[1-9][0-9]*$/.test(id);
+var goOnLabel = (ticket) => `Go on without ${ticket}`;
+
 // src/core/course.ts
 var VOCABULARY = /* @__PURE__ */ new Set([...Object.keys(ROLES), ...Object.values(ROLES).flat(), "human-operator", "none"]);
 var EXPIRES_AFTER_MAX = 30 * 86400;
-
-// src/core/decisionTypes.ts
-var isImplementDependencyDecision = (id) => /^implement-dependency-[1-9][0-9]*$/.test(id);
-var goOnLabel = (ticket) => `Go on without ${ticket}`;
 
 // src/core/validate.ts
 var REPOSITORY_SRC = "[a-z][a-z0-9-]{0,39}";
@@ -784,10 +785,9 @@ var DETAIL_SCHEMAS = {
 };
 var isHttpsPointer = (v) => typeof v === "string" && v.length <= 1e3 && v.startsWith("https://") && !/[\s\u0000-\u001f\u007f]/.test(v);
 var REVIEW_QUESTION_SCHEMA = "std:review-question@1";
-var IMPLEMENT_DEPENDENCY_SCHEMA = "std:implement-dependency@1";
 var displayLine = (limit) => new RegExp(`^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]{1,${limit}}$`, "u");
 var DEPENDENCY_EVIDENCE = displayLine(200);
-function checkImplementDependency(raw) {
+function checkTicketDependency(raw) {
   const b = registrationObject(raw, ["ticket", "evidence"]);
   const ticket = matches(LOCAL_ID, "ticket")(b.ticket);
   const evidence = matches(DEPENDENCY_EVIDENCE, "evidence")(b.evidence);
@@ -1689,6 +1689,53 @@ var owns = (ask, home, repo, pr) => ticketOwns(
   matchPatterns(ask.branchPatterns),
   home
 );
+function dependencyGitState(checkout, run2) {
+  const git2 = (args) => run2("git", args, checkout);
+  return {
+    origin: git2(["remote"]).split("\n").includes("origin") ? git2(["remote", "get-url", "origin"]) : null,
+    head: git2(["rev-parse", "HEAD"]),
+    branch: git2(["branch", "--show-current"]),
+    heads: git2(["for-each-ref", "--format=%(objectname)%09%(refname)", "refs/heads"])
+  };
+}
+async function verifyNoDependencyWork(ask, before, run2) {
+  const after = dependencyGitState(ask.checkout, run2);
+  const refuse = (why) => {
+    throw new LegError("error.contract-output", `cannot accept dependency verdict: ${why}`);
+  };
+  if (after.origin !== before.origin || after.branch !== before.branch || after.head !== before.head || after.heads !== before.heads) {
+    refuse("local checkout HEAD, branch refs or origin changed");
+  }
+  const patterns = matchPatterns(ask.branchPatterns).map((p) => p.replace(/\{ticket\}/g, bareId(ask.ticket)));
+  const mappedRef = (refs) => refs.split("\n").some((line) => {
+    const ref = line.split("	")[1];
+    return ref?.startsWith("refs/heads/") && patterns.some((p) => branchMatches(p, ref.slice("refs/heads/".length)));
+  });
+  if (mappedRef(after.heads)) refuse("a mapped local work branch exists");
+  const legacyHome = !ask.forge_home && before.origin ? fromRemote(before.origin, true) : null;
+  const home = ask.forge_home?.path ?? legacyHome?.path ?? null;
+  const siblings = [...new Set((ask.repositories ?? []).map((r) => r.toLowerCase()))].filter((r) => r !== home?.toLowerCase());
+  for (const repo of [null, ...siblings]) {
+    const label = repo ?? home ?? "origin";
+    const target = ask.forge_home ? targetOf(ask, repo ?? void 0) : repo && legacyHome ? fromRemote(`${new URL(legacyHome.webBase).origin}/${repo}`, true) : legacyHome;
+    const remote = repo ? target ? `${target.webBase}.git` : null : before.origin;
+    if (!remote && (repo || ask.forge_home) || !target && ask.forge_home && ask.forge_home.forge !== "git") refuse(`cannot verify repository ${label}`);
+    let remoteHeads;
+    let prs;
+    try {
+      remoteHeads = remote ? run2("git", ["ls-remote", "--heads", "--", remote], ask.checkout) : "";
+    } catch {
+      return refuse(`could not read branches in ${label}`);
+    }
+    if (mappedRef(remoteHeads)) refuse(`a mapped remote work branch exists in ${label}`);
+    try {
+      prs = target ? await forgeClient(target, { run: run2, checkout: ask.checkout }).listPrs() : [];
+    } catch {
+      return refuse(`could not read PRs in ${label}`);
+    }
+    if (prs.some((pr) => owns(ask, home, repo, pr))) refuse(`a mapped PR exists in ${label}`);
+  }
+}
 function originSlug(run2, checkout) {
   try {
     const url = run2("git", ["remote", "get-url", "origin"], checkout);
@@ -2471,11 +2518,11 @@ function implementDependencyOutput(line, answers) {
     if (!match) throw new Error("expected dependency <local ticket id> <one line of evidence>");
     const [, ticket, evidence] = match;
     if (TICKET_ID.test(ticket)) throw new Error(`report qualified ticket ${ticket} in prose; the dependency verdict only accepts local ticket ids`);
-    const value = checkImplementDependency({ ticket, evidence });
+    const value = checkTicketDependency({ ticket, evidence });
     if (answers.some((a) => isImplementDependencyDecision(a.decision) && a.answer === "go-on" && a.label === goOnLabel(ticket))) {
       throw new Error(`the owner already answered go on without ${ticket}`);
     }
-    return { name: "implement-dependency", schema: IMPLEMENT_DEPENDENCY_SCHEMA, value };
+    return { name: "implement-dependency", schema: TICKET_DEPENDENCY_SCHEMA, value };
   } catch (e) {
     throw new LegError("error.contract-output", e.message);
   }
@@ -2707,6 +2754,7 @@ async function runAgent(ctx, { course, leg, names, spec, readsOnly: readsOnly2, 
   const agentCommand = agentWords.join(" ");
   const dibberCommand = process.env.BATON_DIBBER?.trim() || dibberWords(settings).join(" ");
   const patterns = [entry.branch_pattern, entry.previous_branch_pattern].filter((p) => typeof p === "string" && p !== "");
+  const dependencyStart = course === "create-pr" && leg === "implement" && verify === "pr" ? dependencyGitState(ctx.checkout, legRun) : null;
   const redEdge = ctx.claim?.station === "pr-open" || ctx.claim?.station === "fixed";
   const homeRepos = new Set([ctx.forge_home?.path, homeSlug(ctx.checkout), ctx.ticket.home ? settings.repos?.[ctx.ticket.home] ?? null : null].filter((r) => typeof r === "string" && r !== "").map((r) => r.toLowerCase()));
   const otherRepos = repositories.filter((r) => !homeRepos.has(r.toLowerCase()));
@@ -3049,9 +3097,20 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
         if (process.env.BATON_VERBOSE) process.stderr.write(`${heading}the forge verified ${merged.join(", ")} merged, none open, on a branch matching ${patterns.join(" or ")}
 `);
       } else if (verify === "pr") {
-        if (course === "create-pr" && leg === "implement" && !conclusion) {
+        if (dependencyStart && !conclusion) {
           const dependency = implementDependencyOutput(lastLine(out), ctx.decision_answers ?? []);
-          if (dependency) return { suspend: true, reached: "filed", next: "implement", outputs: [dependency] };
+          if (dependency) {
+            await verifyNoDependencyWork({
+              checkout: ctx.checkout,
+              ticket: ctx.ticket,
+              forge_home: ctx.forge_home,
+              forge_repositories: ctx.forge_repositories,
+              branchPatterns: patterns,
+              repositories,
+              prRefs: [...ticketPrRefs(ticketText), ...ticketPrRefs(ticketTextOf(ctx))]
+            }, dependencyStart, legRun);
+            return { suspend: true, reached: "filed", next: "implement", outputs: [dependency] };
+          }
         }
         const need = /^need-declared (.+)$/.exec(lastLine(out));
         if (canInteract && leg === "implement" && !conclusion && need) {

@@ -1,9 +1,10 @@
 # create-pr · implement — build the ticket and open its PR
 
 You are running the `implement` leg of the `create-pr` course for one ticket. The ticket's file
-is `$BATON_TICKET_FILE`; you are in a checkout of the repository. When you finish, a PR for the
-ticket is open and its checks are running. Baton's closing marker is written for you after you
-return; do not write it.
+is `$BATON_TICKET_FILE`; you are in a checkout of the repository. Normally, when you finish, a PR
+for the ticket is open and its checks are running. A checked dependency verdict (below) instead
+ends this leg without a branch or PR. Baton's closing marker, when needed, is written for you
+after you return; do not write it.
 
 The model you run on is the repository's own choice (§6.10, R-BTN-131): the stub runs this
 repository's `agent_command` exactly as `.baton/baton.json` writes it, and Baton delivers no
@@ -206,9 +207,7 @@ child. The command inherits the parent's order or uses the median of ranked open
 - Leave the PR without a pushed head: the review reads what is pushed.
 - Hold back a push because a check fails on the base too: the run-tests leg is the gate, and
   unpushed work is lost when the leg's environment ends.
-- Exit without a PR and without saying why. Whatever stops you — the ticket already delivered,
-  a stop the repository's rules name, a failure your change causes that you cannot fix, a push or PR creation
-  that fails, a model or provider that refuses (balance, quota, rate limit) — your last lines
-  say what it was, in plain words: an exit with no PR fails the leg, and those lines are all
-  that is kept of it (B-256). Your process exits 0 whatever you say, so saying it is the only
-  way anyone learns it.
+- Exit without a PR and without saying why. Use the checked verdict described above for a missing
+  ticket dependency (or the documented answer for delivered work or a declared outside need).
+  Otherwise say what stopped you in plain words in your last lines. Without a PR or a verified
+  alternative, the leg fails and those lines are all that is kept of it (B-256).

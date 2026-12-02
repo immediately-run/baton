@@ -90,7 +90,7 @@ export const STD = Object.freeze({
     }, ['finding', 'question', 'options', 'recommended']),
     'x-baton-view': { title: '{/question}', fields: [{ label: 'finding', pointer: '/finding', as: 'text' }] },
   },
-  'std:implement-dependency@1': {
+  'std:ticket-dependency@1': {
     ...closed({ ticket: str({ maxLength: 64 }), evidence: str({ maxLength: 200 }) }, ['ticket', 'evidence']),
     'x-baton-view': { title: 'Missing prerequisite {/ticket}', fields: [{ label: 'evidence', pointer: '/evidence', as: 'text' }] },
   },

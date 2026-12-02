@@ -1,4 +1,5 @@
 export const NO_PROGRESS = 'baton:no-progress';
+export const TICKET_DEPENDENCY_SCHEMA = 'std:ticket-dependency@1';
 export const BATON_DECISIONS = ['baton:retries', 'baton:stalled', 'baton.contract', NO_PROGRESS] as const;
 export const IMPLEMENT_DEPENDENCY = 'implement-dependency-';
 export type ImplementDependencyDecision = `${typeof IMPLEMENT_DEPENDENCY}${number}`;

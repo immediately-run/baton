@@ -15,7 +15,7 @@ import { lastLine, requireAnswer } from './answer';
 import { DEFAULT_BRANCH_PATTERN, REVIEW_DEFAULTS_PATH, branchMatches, matchPatterns, readReviewDefault } from './course-pr';
 import { archiveClose } from './pr-archive';
 import { COMMENTING_LEGS, PR_URL, prClose, testsClose, type CloseCtx } from './pr-close';
-import { deliveredDetail, findDelivered, mappedHomePr, reconcileAnswer, ticketPrRefs, ticketRepositories, verifyDelivered, verifyPrOpen, verifyPrsMerged, type PrExec } from './pr-verify';
+import { dependencyGitState, deliveredDetail, findDelivered, mappedHomePr, reconcileAnswer, ticketPrRefs, ticketRepositories, verifyDelivered, verifyNoDependencyWork, verifyPrOpen, verifyPrsMerged, type PrExec } from './pr-verify';
 import { positionOf, type AgentLeg, type StubConfig } from './stub-config';
 import { bareTicketId, closeTicket, execRaw, RUN_TESTS_TIMEOUT_MS, ticketsBranch } from './ticket-state';
 import type { BatonJson, CourseEntry } from './repo-source';
@@ -317,6 +317,8 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
   // branch names. Handed to the agent as BATON_DIBBER.
   const dibberCommand = process.env.BATON_DIBBER?.trim() || dibberWords(settings).join(' ');
   const patterns = [entry.branch_pattern, entry.previous_branch_pattern].filter((p): p is string => typeof p === 'string' && p !== '');
+  const dependencyStart = course === 'create-pr' && leg === 'implement' && verify === 'pr'
+    ? dependencyGitState(ctx.checkout, legRun) : null;
   const redEdge = ctx.claim?.station === 'pr-open' || ctx.claim?.station === 'fixed';
   // B-231, B-255: a fix of a red head must push, unless its PRs may be in other repositories.
   // `repos:` naming the home itself is not another repository: nearly every Baton ticket names
@@ -667,9 +669,14 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
         const merged = await verifyPrsMerged({ checkout: ctx.checkout, ticket: ctx.ticket, forge_home: ctx.forge_home, forge_repositories: ctx.forge_repositories, branchPatterns: patterns, repositories: ticketRepositories(ticketText, settings.repos), prRefs: ticketPrRefs(ticketText) }, legRun);
         if (process.env.BATON_VERBOSE) process.stderr.write(`${heading}the forge verified ${merged.join(', ')} merged, none open, on a branch matching ${patterns.join(' or ')}\n`);
       } else if (verify === 'pr') {
-        if (course === 'create-pr' && leg === 'implement' && !conclusion) {
+        if (dependencyStart && !conclusion) {
           const dependency = implementDependencyOutput(lastLine(out), ctx.decision_answers ?? []);
-          if (dependency) return { suspend: true, reached: 'filed', next: 'implement', outputs: [dependency] };
+          if (dependency) {
+            await verifyNoDependencyWork({ checkout: ctx.checkout, ticket: ctx.ticket, forge_home: ctx.forge_home,
+              forge_repositories: ctx.forge_repositories, branchPatterns: patterns, repositories,
+              prRefs: [...ticketPrRefs(ticketText), ...ticketPrRefs(ticketTextOf(ctx))] }, dependencyStart, legRun);
+            return { suspend: true, reached: 'filed', next: 'implement', outputs: [dependency] };
+          }
         }
         const need = /^need-declared (.+)$/.exec(lastLine(out));
         if (canInteract && leg === 'implement' && !conclusion && need) {

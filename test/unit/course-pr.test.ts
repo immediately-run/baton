@@ -8,7 +8,7 @@ import { CREATE_PR_COURSE, REVIEW_PR_COURSE, branchMatches, matchPatterns, prRef
 import type { BranchCommit, RecordedLeg } from '../../src/defaults/pr-markers';
 import { validateCourse } from '../../src/core/course';
 import { legNeedsOf } from '../../src/core/graph';
-import { deliveredDetail, findDelivered, ticketRepositories, verifyDelivered, verifyPrOpen, verifyPrsMerged, type PrExec } from '../../src/defaults/pr-verify';
+import { dependencyGitState, deliveredDetail, findDelivered, ticketRepositories, verifyDelivered, verifyNoDependencyWork, verifyPrOpen, verifyPrsMerged, type PrExec } from '../../src/defaults/pr-verify';
 import type { SourceTicket as PostedTicket } from '../../src/defaults/tickets-markdown';
 
 const T0 = 1_000_000;
@@ -18,6 +18,32 @@ const verdictRef = (at: number) => `https://github.com/o/home/pull/1#issuecommen
 const reviewRun = (review: PrFact['reviews'][number]): RecordedLeg => ({ ticket: 'A', leg: 'review', claim_nonce: 'review-claim', evidence: verdictRef(review.submittedAt) });
 const run = (tickets: PostedTicket[], facts: PrFact[], closed = new Set<string>(), more: { done?: Set<string>; branchPatterns?: string[]; repository?: string } = {}) =>
   stationsPr({ tickets, facts, closed, ...more }).stations;
+
+it('S-BTN-309 / B-442: dependency waits require a complete ref and PR check of mapped repositories', async () => {
+  const ask = { checkout: '/test', ticket: { id: 'B-166' }, repositories: ['org/sibling'],
+    prRefs: ['https://github.com/org/sibling/pull/42'], branchPatterns: ['work/{ticket}-*'] };
+  const sha = 'a'.repeat(40);
+  let branch = '';
+  let prList: unknown = [];
+  const read: PrExec = (cmd, args) => {
+    if (cmd === 'gh') {
+      expect(args.at(-1)).toMatch(/pulls\?state=all/);
+      return JSON.stringify(args.at(-1)?.includes('/org/sibling/') ? prList : []);
+    }
+    if (args[0] === 'ls-remote') return args.at(-1)?.endsWith('sibling.git') ? branch : '';
+    if (args[0] === 'remote') return args.length === 1 ? 'origin' : 'https://github.com/org/home.git';
+    return args[0] === 'rev-parse' ? sha : '';
+  };
+  const before = dependencyGitState(ask.checkout, read);
+  await expect(verifyNoDependencyWork(ask, before, read)).resolves.toBeUndefined();
+  branch = `${sha}\trefs/heads/work/B-166-wip`;
+  await expect(verifyNoDependencyWork(ask, before, read)).rejects.toThrow('mapped remote work branch exists in org/sibling');
+  branch = '';
+  prList = [{ number: 42, state: 'closed', head: { ref: 'deleted', sha }, base: { ref: 'main' } }];
+  await expect(verifyNoDependencyWork(ask, before, read)).rejects.toThrow('mapped PR exists in org/sibling');
+  prList = { message: 'unreadable' };
+  await expect(verifyNoDependencyWork(ask, before, read)).rejects.toThrow('could not read PRs in org/sibling');
+});
 
 it('S-BTN-64: the shipped course leaves models to the executor, and its agent legs need a class of one', () => {
   expect(validateCourse(CREATE_PR_COURSE)).toEqual([]);

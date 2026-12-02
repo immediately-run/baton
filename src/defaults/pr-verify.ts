@@ -13,7 +13,7 @@ import { LegError } from '../runner/legClient.mjs';
 import { cliDefaultBranch, forgeClient, githubPrState, listCli } from './forges';
 import { uneditedGithubComment, type GithubCommentText } from './forges/github-comment';
 import { fromRemote, targetOf, type RegisteredTargets } from './forges/targets';
-import { latestHeadVerdict, matchPatterns, ticketOwns, verdictOf, type PrFact } from './course-pr';
+import { branchMatches, latestHeadVerdict, matchPatterns, ticketOwns, verdictOf, type PrFact } from './course-pr';
 import { mappedMerges } from './outside-work';
 import type { OpenPrRef } from './forges/types';
 import { parseFrontmatter, resolveTicketRepo, strList } from './tickets-markdown';
@@ -160,6 +160,53 @@ const owns = (ask: PrOpenAsk, home: string | null, repo: string | null, pr: Open
   ticketOwns({ id: bareId(ask.ticket), repos: ask.repositories ?? [], course: { prs: ask.prRefs } },
     { number: pr.number, head: pr.headRefName, repository: repo ?? home ?? undefined, sameRepository: pr.sameRepository === true },
     matchPatterns(ask.branchPatterns), home);
+
+export function dependencyGitState(checkout: string, run: PrExec) {
+  const git = (args: string[]) => run('git', args, checkout);
+  return {
+    origin: git(['remote']).split('\n').includes('origin') ? git(['remote', 'get-url', 'origin']) : null,
+    head: git(['rev-parse', 'HEAD']),
+    branch: git(['branch', '--show-current']),
+    heads: git(['for-each-ref', '--format=%(objectname)%09%(refname)', 'refs/heads']),
+  };
+}
+
+/** Absence is a positive check: neither an unread repository nor a closed PR proves no work. */
+export async function verifyNoDependencyWork(ask: PrOpenAsk, before: ReturnType<typeof dependencyGitState>, run: PrExec) {
+  const after = dependencyGitState(ask.checkout, run);
+  const refuse = (why: string): never => { throw new LegError('error.contract-output', `cannot accept dependency verdict: ${why}`); };
+  if (after.origin !== before.origin || after.branch !== before.branch || after.head !== before.head || after.heads !== before.heads) {
+    refuse('local checkout HEAD, branch refs or origin changed');
+  }
+  const patterns = matchPatterns(ask.branchPatterns).map((p) => p.replace(/\{ticket\}/g, bareId(ask.ticket)));
+  const mappedRef = (refs: string) => refs.split('\n').some((line) => {
+    const ref = line.split('\t')[1];
+    return ref?.startsWith('refs/heads/') && patterns.some((p) => branchMatches(p, ref.slice('refs/heads/'.length)));
+  });
+  if (mappedRef(after.heads)) refuse('a mapped local work branch exists');
+
+  const legacyHome = !ask.forge_home && before.origin ? fromRemote(before.origin, true) : null;
+  const home = ask.forge_home?.path ?? legacyHome?.path ?? null;
+  const siblings = [...new Set((ask.repositories ?? []).map((r) => r.toLowerCase()))].filter((r) => r !== home?.toLowerCase());
+  for (const repo of [null, ...siblings]) {
+    const label = repo ?? home ?? 'origin';
+    const target = ask.forge_home ? targetOf(ask, repo ?? undefined)
+      : repo && legacyHome ? fromRemote(`${new URL(legacyHome.webBase).origin}/${repo}`, true) : legacyHome;
+    const remote = repo ? (target ? `${target.webBase}.git` : null) : before.origin;
+    if ((!remote && (repo || ask.forge_home)) || (!target && ask.forge_home && ask.forge_home.forge !== 'git')) refuse(`cannot verify repository ${label}`);
+    let remoteHeads: string;
+    let prs: OpenPrRef[];
+    try {
+      remoteHeads = remote ? run('git', ['ls-remote', '--heads', '--', remote], ask.checkout) : '';
+    } catch {
+      return refuse(`could not read branches in ${label}`);
+    }
+    if (mappedRef(remoteHeads)) refuse(`a mapped remote work branch exists in ${label}`);
+    try { prs = target ? await forgeClient(target, { run, checkout: ask.checkout }).listPrs() : []; }
+    catch { return refuse(`could not read PRs in ${label}`); }
+    if (prs.some((pr) => owns(ask, home, repo, pr))) refuse(`a mapped PR exists in ${label}`);
+  }
+}
 
 /** The checkout's repository as its origin names it (`owner/name`), for the failure that names
  * where the stub looked; null when there is no origin to read. */

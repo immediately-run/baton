@@ -1,6 +1,6 @@
 // S-BTN-309 work done outside Baton (BATON_SPEC §15): the sync finds, and core places.
 import { expect, it } from 'vitest';
-import { INFERS, course, Git, cutover, rows, claimItem, claimRow, register, advance, endClaim, withCore, seedClaim, seedSyncJournal, setClock, seedRepositoryPolicyIn, setRepositoryRetry, evidenceFound, recommended } from '../helpers';
+import { INFERS, course, Git, cutover, rows, claimItem, claimRow, register, advance, endClaim, withCore, seedClaim, seedSyncJournal, setClock, seedRepositoryPolicyIn, setRepositoryRetry, evidenceFound, recommended, placed } from '../helpers';
 import { CREATE_PR_COURSE, CREATE_SPEC_COURSE, REVIEW_PR_COURSE, stationsPr, stationsReviewPr, type PrFact } from '../../src/defaults/course-pr';
 import { graphOf } from '../../src/core/graph';
 import { validateCourse } from '../../src/core/course';
@@ -22,8 +22,9 @@ const facts166 = [158, 159, 163, 164].map((n) => pr(n, { title: `Deliver B-166, 
 const placement = () => rows<{ station: string; next_leg: string | null }>('SELECT station, next_leg FROM ticket_stations WHERE ticket_id = ?', 'docs:B-166');
 const setup = async (graph = CREATE_PR_COURSE as object) => {
   const git = new Git();
-  git.registry = [course(3, 2, { course: graph, step_kinds: [...graphOf(graph).legs.keys()] })];
-  expect(await git.add('B-166').post()).toMatchObject({ status: 200 });
+  const { start, startLeg, legs } = graphOf(graph);
+  git.registry = [course(3, 2, { course: graph, step_kinds: [...legs.keys()] })];
+  expect(await git.add('B-166', {}, placed(start, [], [[startLeg, 'ready']])).post()).toMatchObject({ status: 200 });
   await cutover();
   return git;
 };
@@ -104,24 +105,49 @@ it('B-437: keeps the owner wait through PR closure and journal turnover, then ca
   expect(await sync(evidenceFound(fixId, sha(2), 'B-166'))).toMatchObject({ station: 'fixed', next: [{ leg: 'review', state: 'ready' }] });
 });
 
-const startDependencyCheck = async () => {
-  const git = await setup();
-  expect(await git.add('B-167').add('B-168').add('B-169').close('B-169', 'done').post()).toMatchObject({ status: 200 });
+const startDependencyCheck = async (graph = CREATE_PR_COURSE as object, outputName = 'implement-dependency') => {
+  const { start: station, startLeg: leg } = graphOf(graph);
+  const git = await setup(graph);
+  const place = placed(station, [], [[leg, 'ready']]);
+  expect(await git.add('B-167', {}, place).add('B-168', {}, place).add('B-169').close('B-169', 'done').post()).toMatchObject({ status: 200 });
   const runner = await register('vm-a', { ...INFERS, courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] });
   const claim = () => claimItem('vm-a', runner.secret, { ticket_id: 'docs:B-166' });
   const start = async () => {
     const result = await claim();
-    expect(result.json.legs).toEqual(['implement']);
-    expect(await advance('vm-a', runner.secret, result.json.claim_id, { leg: 'implement' })).toMatchObject({ status: 200 });
+    expect(result.json.legs).toEqual([leg]);
+    expect(await advance('vm-a', runner.secret, result.json.claim_id, { leg })).toMatchObject({ status: 200 });
     return result.json;
   };
   const verdict = (id: number, ticket = 'B-167', evidence = 'Default branch does not export the parser') => endClaim('vm-a', runner.secret, id, {
-    reached: 'filed', end_reason: 'suspended:filed', next: 'implement',
-    outputs: [{ name: 'implement-dependency', schema: 'std:implement-dependency@1', value: { ticket, evidence } }],
+    reached: station, end_reason: `suspended:${station}`, next: leg,
+    outputs: [{ name: outputName, schema: 'std:ticket-dependency@1', value: { ticket, evidence } }],
   });
   const answer = (n: number, option: string) => withCore((core) => core.claims.resolveDecision('owner', 'docs:B-166', { decision: `implement-dependency-${n}`, answer: option }));
   return { git, runner, claim, start, verdict, answer };
 };
+
+it('B-442: a differently named leg may suspend on its declared dependency output', async () => {
+  const graph = {
+    start: 'planned', start_leg: 'build', end: ['shipped'], stations: { planned: {}, shipped: {} },
+    legs: { build: { from: ['planned'], to: ['shipped'], suspend_output: { name: 'missing-input', schema: 'std:ticket-dependency@1' } } },
+  };
+  expect(validateCourse(graph)).toEqual([]);
+  const { git, start, verdict, answer } = await startDependencyCheck(graph, 'missing-input');
+  expect(await verdict((await start()).claim_id)).toMatchObject({ status: 200 });
+  expect(await placement()).toEqual([{ station: 'planned', next_leg: 'build' }]);
+  expect(await answer(1, 'go-on')).toEqual({ ok: true });
+  expect(await git.refresh()).toMatchObject({ status: 200 });
+  expect(await start()).toMatchObject({ legs: ['build'] });
+});
+
+it('B-442: a leg with the usual names cannot open the question without opting in', async () => {
+  const graph = structuredClone(CREATE_PR_COURSE);
+  const { suspend_output, ...implement } = graph.legs.implement;
+  expect(suspend_output.schema).toBe('std:ticket-dependency@1');
+  const { start, verdict } = await startDependencyCheck({ ...graph, legs: { ...graph.legs, implement } });
+  expect(await verdict((await start()).claim_id)).toMatchObject({ status: 409, json: { rule_code: 'output-invalid' } });
+  expect(await rows('SELECT decision_id FROM ticket_decisions WHERE ticket_id = ?', 'docs:B-166')).toEqual([]);
+});
 
 it('B-442: waits at filed without spending a run, carries go on, and refuses the same dependency again', async () => {
   const { git, runner, claim, start, verdict, answer } = await startDependencyCheck();

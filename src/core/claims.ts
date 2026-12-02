@@ -17,7 +17,7 @@ import { capabilitiesOf } from '../shared/vocabulary.mjs';
 import { afterFailure, countsAsFailed, lineageOf, nonRetryableClass, presentId, replayRetry, resumeRecord, retryHistory, type Lineage, type ResumeActivity } from './attempts';
 import { executorTypes, uncounted } from './executorCaps';
 import { legacyExhaustion } from './retryState';
-import { type ClaimPreference, checkAccept, checkAdvance, checkClaim, checkConfirm, checkDecisionAnswer, checkEnd, checkImplementDependency, checkOutputs, checkOverride, checkResolve, checkRetryDecisions, IMPLEMENT_DEPENDENCY_SCHEMA, isGrantedKey, localOf, REVIEW_QUESTION_SCHEMA, type End, type Output, type ReviewQuestion } from './validate';
+import { type ClaimPreference, checkAccept, checkAdvance, checkClaim, checkConfirm, checkDecisionAnswer, checkEnd, checkOutputs, checkOverride, checkResolve, checkRetryDecisions, checkTicketDependency, isGrantedKey, localOf, REVIEW_QUESTION_SCHEMA, type End, type Output, type ReviewQuestion } from './validate';
 import { declaredOutputFault, pointerReach, ticketInputs } from './contracts';
 import { pointerAllowed } from './contractPointers';
 import { GIT_EVIDENCE_TYPE, type BoardPayload, type PostedAttestation } from './board';
@@ -36,7 +36,7 @@ import { fleetSummary, instanceView, opaque, REPORT_AGE_FROM, REPORTS_FROM, requ
 import type { Resources } from './resources';
 import { clampLease, REPORT_HORIZON_MS } from './validate';
 import type { Blocks } from './blocks';
-import { dependLabel, goOnLabel, IMPLEMENT_DEPENDENCY, isImplementDependencyDecision, NO_PROGRESS } from './decisionTypes';
+import { dependLabel, goOnLabel, IMPLEMENT_DEPENDENCY, isImplementDependencyDecision, NO_PROGRESS, TICKET_DEPENDENCY_SCHEMA } from './decisionTypes';
 import { atRunLimit, type NoProgress } from './noProgress';
 import type { Conditions } from './conditions';
 import type { History } from './history';
@@ -2128,14 +2128,21 @@ export class Claims {
     }
     if (e.end_reason !== 'released:leg-timeout') this.refuseDeliveredTimeout(runnerId, c.ticket_id);
     const { reached, finished: traversed } = this.restingAt(c, e);
-    const dependency = e.outputs.find((o) => o.schema === IMPLEMENT_DEPENDENCY_SCHEMA);
+    const g = c.course_id ? this.stations.graph(repositoryOf(c.ticket_id), c.course_id) : null;
+    const endingRun = this.runningLeg(c.id);
+    const leg = g && endingRun ? resolveLeg(g, endingRun.leg) : null;
+    const dependency = e.outputs.find((o) => o.schema === TICKET_DEPENDENCY_SCHEMA);
     if (dependency) {
-      if (e.outputs.length !== 1 || dependency.name !== 'implement-dependency' || e.end_reason !== 'suspended:filed'
-        || c.station !== 'filed' || c.leg !== 'implement' || e.next !== 'implement' || traversed || e.ended_at_sha != null
-        || this.item(c.ticket_id)?.station?.next_leg !== 'implement') {
-        throw new BatonError('not-eligible', 'dependency verdict requires implement to suspend at filed without a PR', { rule_code: 'output-invalid' });
+      const contract = g ? this.contract(c.id, g).graph : null;
+      const runName = endingRun && (endingRun.contract_leg ?? endingRun.leg);
+      const declared = contract && runName ? contract.legs.get(runName)?.suspendOutput : null;
+      const queued = this.item(c.ticket_id)?.station?.next_leg;
+      if (!g || !leg || declared?.name !== dependency.name || declared.schema !== dependency.schema
+        || e.outputs.length !== 1 || e.end_reason !== `suspended:${reached}` || traversed || e.ended_at_sha != null || e.verdict_ref != null
+        || !leaves(g, leg, reached) || !e.next || resolveLeg(g, e.next) !== leg || !queued || resolveLeg(g, queued) !== leg) {
+        throw new BatonError('not-eligible', 'dependency verdict must be declared by the running leg and suspend it in place without end evidence', { rule_code: 'output-invalid' });
       }
-      this.askImplementDependency(c.ticket_id, dependency.value);
+      this.askTicketDependency(c.ticket_id, dependency.value);
     }
     // R-BTN-113 (B-4): the end may carry the session link of the leg it finishes — stored on the
     // running run's row as a heartbeat's is; one that fails the rule, or one carried by an end
@@ -2153,9 +2160,6 @@ export class Claims {
     }
     // R-BTN-109: a completed end that finishes its leg arrives at `reached` and meets its entry. A
     // release is not checked: it is how the runner gives up a leg whose outputs fail (R-BTN-82).
-    const g = c.course_id ? this.stations.graph(repositoryOf(c.ticket_id), c.course_id) : null;
-    const endingRun = this.runningLeg(c.id);
-    const leg = g && endingRun ? resolveLeg(g, endingRun.leg) : null;
     const reconcile = leg && g?.legs.get(leg)?.reconciles;
     const finished = reconcile ? e.end_reason === 'done' : traversed || (!!leg && !!g && modelsOutsideWork(g) && e.reached != null
       && e.status === 'completed' && g.legs.get(leg)?.to.includes(reached));
@@ -2219,10 +2223,10 @@ export class Claims {
     throw new BatonError('not-eligible', `${leg} cannot queue ${next ?? 'an end'} at ${reached}`, { rule: 1, rule_code: 'off-graph' });
   }
 
-  private askImplementDependency(ticket: string, raw: unknown) {
+  private askTicketDependency(ticket: string, raw: unknown) {
     const refusal = (why: string): never => { throw new BatonError('not-eligible', why, { rule_code: 'output-invalid' }); };
     const { ticket: local, evidence } = (() => {
-      try { return checkImplementDependency(raw); }
+      try { return checkTicketDependency(raw); }
       catch (e) { return refusal((e as Error).message); }
     })();
     const target = `${repositoryOf(ticket)}:${local}`;

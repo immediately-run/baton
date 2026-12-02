@@ -1553,7 +1553,7 @@ esac
       const result = await stub.run(ctx);
       expect(decide(result, graphOf(CREATE_PR_COURSE), 'implement', 'filed')).toMatchObject({
         kind: 'suspend', reached: 'filed', next: 'implement',
-        outputs: [{ name: 'implement-dependency', schema: 'std:implement-dependency@1', value: { ticket: 'B-167', evidence: 'Default branch lacks the parser' } }],
+        outputs: [{ name: 'implement-dependency', schema: 'std:ticket-dependency@1', value: { ticket: 'B-167', evidence: 'Default branch lacks the parser' } }],
       });
       expect(await stub.close(ctx, result)).toBeNull();
       expect(refs()).toBe(before);
@@ -1566,6 +1566,10 @@ console.log('dependency B-167 Reworded evidence');\n`);
       await expect(stub.run(ctx)).rejects.toThrow('report qualified ticket other:B-167 in prose');
       writeFileSync(agent, `console.log('dependency B-167 ' + 'x'.repeat(201))\n`);
       await expect(stub.run(ctx)).rejects.toThrow('evidence: must match');
+      writeFileSync(agent, `import { execFileSync } from 'node:child_process';
+execFileSync('git', ['branch', 'claude/B-166-wip']);
+console.log('dependency B-167 Default branch lacks the parser');\n`);
+      await expect(stub.run(ctx)).rejects.toThrow('local checkout HEAD, branch refs or origin changed');
     } finally {
       rmSync(checkout, { recursive: true, force: true });
     }

@@ -671,11 +671,10 @@ export interface Output {
 }
 
 export const REVIEW_QUESTION_SCHEMA = 'std:review-question@1';
-export const IMPLEMENT_DEPENDENCY_SCHEMA = 'std:implement-dependency@1';
 const displayLine = (limit: number) => new RegExp(`^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]{1,${limit}}$`, 'u');
 const DEPENDENCY_EVIDENCE = displayLine(200);
 
-export function checkImplementDependency(raw: unknown) {
+export function checkTicketDependency(raw: unknown) {
   const b = registrationObject(raw, ['ticket', 'evidence']);
   const ticket = matches(LOCAL_ID, 'ticket')(b.ticket);
   const evidence = matches(DEPENDENCY_EVIDENCE, 'evidence')(b.evidence);
