@@ -1248,7 +1248,7 @@ describe('baton repo init, through the built CLI', () => {
     }
   });
 
-  it('S-BTN-372: implement preserves unpushed work when no PR exists, or names its commit in a transient failure', async () => {
+  it.each([false, true])('S-BTN-372: implement recovers unpushed work without claiming a PR (agent push fails: %s)', async (agentPushFails) => {
     const dir = mkdtempSync(join(tmpdir(), 'baton-recover-pr-'));
     const checkout = join(dir, 'checkout');
     const remote = join(dir, 'remote.git');
@@ -1267,7 +1267,9 @@ describe('baton repo init, through the built CLI', () => {
       co('remote', 'set-url', 'origin', remote);
       const settings = join(checkout, '.baton', 'baton.json');
       const config = JSON.parse(readFileSync(settings, 'utf8'));
-      config.agent_command = 'sh -c "git commit --allow-empty -qm work; echo no PR"';
+      config.agent_command = agentPushFails
+        ? 'sh -c "git commit --allow-empty -qm work && git push origin HEAD"'
+        : 'sh -c "git commit --allow-empty -qm work; echo no PR"';
       config.courses.find((entry: { id: string }) => entry.id === 'create-pr').previous_branch_pattern = 'old/{ticket}-*';
       writeFileSync(settings, JSON.stringify(config));
       const snapshot = { sha: commitAll(checkout) };
@@ -1277,7 +1279,7 @@ describe('baton repo init, through the built CLI', () => {
       writeFileSync(join(dir, 'git'), `#!/bin/sh
 if [ "$1" = push ]; then
   printf '%s\\n' "$*" >> ${JSON.stringify(attempts)}
-  if [ -f ${JSON.stringify(reject)} ]; then
+  if [ "$2" = origin ] || [ -f ${JSON.stringify(reject)} ]; then
     echo ' ! [remote rejected] HEAD -> ${branch} (fatal error in commit_refs_rules)' >&2
     exit 1
   fi
@@ -1291,15 +1293,25 @@ exec ${JSON.stringify(realGit)} "$@"
       const err = await stub.run(ctx).catch((e: unknown) => e);
       const head = co('rev-parse', 'HEAD');
       expect(err).toMatchObject({ type: 'error.transient', message: `${head} on ${branch}: git push failed: fatal error in commit_refs_rules` });
-      expect(readFileSync(attempts, 'utf8').trim().split('\n')).toEqual(Array(3).fill(`push --no-follow-tags origin ${head}:${ref}`));
+      const readAttempts = () => readFileSync(attempts, 'utf8').trim().split('\n');
+      const agentAttempt = agentPushFails ? ['push origin HEAD'] : [];
+      expect(readAttempts()).toEqual([...agentAttempt, ...Array(3).fill(`push --no-follow-tags origin ${head}:${ref}`)]);
       expect(co('ls-remote', 'origin', ref)).toBe('');
       rmSync(reject);
-      await expect(stub.run(ctx)).rejects.toMatchObject({ type: 'error.contract-output', message: expect.stringContaining('no open PR') });
-      expect(co('ls-remote', 'origin', ref)).toBe(`${co('rev-parse', 'HEAD')}\t${ref}`);
+      const recovered = stub.run(ctx);
+      if (agentPushFails) {
+        await expect(recovered).rejects.toThrow(/the agent exited with code 1;.*\n.*fatal error in commit_refs_rules/);
+      } else {
+        await expect(recovered).rejects.toMatchObject({ type: 'error.contract-output', message: expect.stringContaining('no open PR') });
+      }
+      const recoveredHead = co('rev-parse', 'HEAD');
+      expect(co('ls-remote', 'origin', ref)).toBe(`${recoveredHead}\t${ref}`);
+      const afterRecovery = readAttempts();
+      expect(afterRecovery.slice(3 + agentAttempt.length)).toEqual([...agentAttempt, `push --no-follow-tags origin ${recoveredHead}:${ref}`]);
 
       co('switch', '-qc', 'old/A-2-work');
-      await expect(stub.run(ctx)).rejects.toMatchObject({ type: 'error.contract-output' });
-      expect(readFileSync(attempts, 'utf8').trim().split('\n')).toHaveLength(4);
+      await expect(stub.run(ctx)).rejects.toThrow(agentPushFails ? 'the agent exited with code 1' : 'no open PR');
+      expect(readAttempts()).toEqual([...afterRecovery, ...agentAttempt]);
     } finally {
       vi.unstubAllEnvs();
       rmSync(dir, { recursive: true, force: true });
