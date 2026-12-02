@@ -657,7 +657,7 @@ Designs for this section that are not built are on the proposal page
 
 ### 5.8 The standard courses
 
-- **R-BTN-131 (the standard courses).** `status: partly B-28 B-356` A standard course is one the baton repository ships
+- **R-BTN-131 (the standard courses).** `status: partly B-28 B-356 B-464` A standard course is one the baton repository ships
   with the CLI, under `src/defaults/`: `create-pr` (the default), `review-pr`, `bug-report`,
   `draft-ticket`, `decision`, `build-app`, `create-spec` and `spec-to-tickets`. A repository
   scaffolds one with `baton repo init --course <id>` and needs no course code of its own.
@@ -715,6 +715,15 @@ Designs for this section that are not built are on the proposal page
       alone posts, and its answer is the run's one answer. A pass that fails, or leaves no
       list, fails the run and no merge runs. The idle watch and the ceiling cover every pass.
       Which model a pass uses is the executor's, by its ordinal (R-BTN-107).
+  - **The test gate's bound is the leg's, or the host's when larger** (B-464). A standard leg's
+    `npm run <test_script>`, its merge preflight and its `npm ci` are bounded at 1,800 s, the
+    leg's own bound. The runner host's operator may raise it, never lower it, with
+    `BATON_RUN_TESTS_TIMEOUT_S` (whole seconds) in the environment the leg inherits, as with
+    `BATON_AGENT_WRAPPER`; a repository cannot set it. A value below the leg's bound, past
+    the leg's five-hour ceiling, or not a positive whole number is ignored, and the runner says
+    so at its start, as the leg does on its stderr. The runner prints a value in force beside its
+    banner. A run that outlives its bound names the bound and its source, the leg or the host.
+    The bound only lengthens a wait: it never skips a test or changes a verdict.
   - **Overrides replace `run`, never `close`.** A home's `legs/<leg>.run.<ext>` exports
     `run(ctx, standard)`; the leg script loads it at the claim's snapshot and calls it instead
     of its own `run`, keeping its own `close`. Its position must be an edge. An override keeps

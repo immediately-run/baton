@@ -10,7 +10,7 @@ import { execFileSync } from 'node:child_process';
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { exec, closeTicket, CLOSE_TIMEOUT_MS, RUN_TESTS_TIMEOUT_MS } from '../../src/defaults/ticket-state';
+import { exec, execRaw, closeTicket, boundWords, runTestsBound, CLOSE_TIMEOUT_MS, RUN_TESTS_HOST_CEILING_MS, RUN_TESTS_TIMEOUT_ENV, RUN_TESTS_TIMEOUT_MS } from '../../src/defaults/ticket-state';
 import { testsClose } from '../../src/defaults/pr-close';
 import { stubBytes } from '../../src/defaults/stubs';
 import { builtIn } from '../../src/defaults/courses';
@@ -81,7 +81,10 @@ describe('the defaults’ close is bounded and non-interactive (B-94)', () => {
     // way B-94 bounds every child: SIGKILL at the bound, stdin never an open pipe, no prompt.
     expect(RUN_TESTS_TIMEOUT_MS).toBeGreaterThan(0);
     const stub = (await stubBytes(builtIn('create-pr')!, 'run-tests')).toString('utf8');
-    expect(stub).toMatch(/timeoutMs: RUN_TESTS_TIMEOUT_MS/);
+    expect(stub).toMatch(/RUN_TESTS_TIMEOUT_MS = 18e5/);
+    // B-464: the script run and the merge's npm ci take the run's bound, the leg's or the host's.
+    expect(stub).toMatch(/timeoutMs: bound\.ms/);
+    expect(stub).toMatch(/timeoutMs: runTestsBound\(\)\.ms/);
     expect(stub).toContain("timeout: opts.timeoutMs ?? CLOSE_TIMEOUT_MS");
     expect(stub).toContain('stdio: ["ignore", "pipe", "pipe"]'); // stdin never an open pipe (B-84)
     expect(stub).toContain('killSignal: "SIGKILL"');
@@ -116,6 +119,46 @@ describe('the defaults’ close is bounded and non-interactive (B-94)', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('S-BTN-372 a host raises the test gate’s bound, never lowers it (B-464)', () => {
+  const env = (v?: string) => (v == null ? {} : { [RUN_TESTS_TIMEOUT_ENV]: v });
+  it('no host value: the leg’s bound, from the leg', () => {
+    expect(runTestsBound(env())).toEqual({ ms: RUN_TESTS_TIMEOUT_MS, source: 'leg' });
+    expect(runTestsBound(env('  '))).toEqual({ ms: RUN_TESTS_TIMEOUT_MS, source: 'leg' });
+  });
+  it('a larger host value wins and is named as the host’s', () => {
+    const b = runTestsBound(env('3600'));
+    expect(b).toEqual({ ms: 3_600_000, source: 'host' });
+    expect(boundWords(b)).toBe(`3600 s (the host's ${RUN_TESTS_TIMEOUT_ENV})`);
+    expect(boundWords(runTestsBound(env()))).toBe(`1800 s (the leg's)`);
+    expect(runTestsBound(env(String(RUN_TESTS_HOST_CEILING_MS / 1000)))).toEqual({ ms: RUN_TESTS_HOST_CEILING_MS, source: 'host' });
+  });
+  it('a value below the leg’s bound, past the ceiling, or not a whole number leaves the leg’s bound in force and says why', () => {
+    for (const [v, why] of [
+      ['60', 'never lower it'], ['0', 'not a positive whole number'], ['-5', 'not a positive whole number'],
+      ['1h', 'not a positive whole number'], ['3600.5', 'not a positive whole number'], ['1e4', 'not a positive whole number'],
+      [String(RUN_TESTS_HOST_CEILING_MS / 1000 + 1), 'past the ceiling'],
+    ] as const) {
+      const b = runTestsBound(env(v));
+      expect(b.ms).toBe(RUN_TESTS_TIMEOUT_MS);
+      expect(b.source).toBe('leg');
+      expect(b.ignored).toContain(RUN_TESTS_TIMEOUT_ENV);
+      expect(b.ignored).toContain(why);
+      expect(b.ignored).toContain('the leg\'s bound of 1800 s stands');
+    }
+    // Equal to the leg's: nothing to raise, nothing to say.
+    expect(runTestsBound(env('1800'))).toEqual({ ms: RUN_TESTS_TIMEOUT_MS, source: 'leg' });
+  });
+  it('a suite that outlives the leg’s bound but finishes within the host’s passes; the same run under the leg’s bound times out', () => {
+    // Scaled down: a 1 s leg bound and a 3 s host bound, through the real execRaw the gate runs npm with.
+    const leg = runTestsBound(env(), 1000);
+    const host = runTestsBound(env('3'), 1000);
+    expect(host).toEqual({ ms: 3000, source: 'host' });
+    const suite = ['-c', 'sleep 1.5; echo green'];
+    expect(() => execRaw('sh', suite, undefined, { timeoutMs: leg.ms })).toThrow(expect.objectContaining({ code: 'ETIMEDOUT' }));
+    expect(execRaw('sh', suite, undefined, { timeoutMs: host.ms }).trim()).toBe('green');
   });
 });
 
