@@ -2733,3 +2733,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** at --concurrency 1, B-449's merge leg still outlived the 1800 s npm test bound (released:cannot-finish:spec at reviewed, about 15:08 CET). Load averaged about 5 with one leg: ClickHouse and the orchestrator take a steady share and steal reaches 8% on this GCE VM. vltava2 then claimed B-454's merge
 - **Resolution:** reported by the vltava2 session; B-449 retried with the owner key and a sync dispatched, so that bering, which passes the suite, can take it. The owner decides whether vltava2 drains or takes only legs that skip the full suite
 - **Autonomous handling:** none: whether a host can serve a repository is the owner's call
+
+## 2026-12-02 15:35 — #571 brought level with main after the owner merged #569
+
+- **Host:** bering
+- **Tickets:** B-461 (#571), B-460 (#569), #576
+- **Why it was needed:** the owner merged #576 and #569 (B-460) at 15:24. #569 and #571 both rebuild the generated .baton leg bundles, so #571 conflicted in 46 bundles and in spec/BATON_SPEC/15-verification.md (S-BTN-232 and the new S-BTN-372)
+- **Resolution:** merged origin/main into claude/B-461-transient-forge-push while B-461 was held and unclaimed: B-460's S-BTN-232 text kept with B-461's S-BTN-372 after it, the standard course trees rebuilt from the merged source (standardSourceFiles), Baton's create-pr legs copied from the standard ones (cmp equal), spec index regenerated. repo init --check: 8 trees match; typecheck clean; defaults-cli, push-failure, pr-markers and bounded-git tests pass (153). Pushed ce218b53, dispatched a sync and retried B-461, which is ready at fixed with run-tests next, so it is gated and reviewed again before the merge by hand
+- **Autonomous handling:** Baton: two open PRs that each rebuild the generated bundles always conflict; a merge leg could rebuild them itself instead of leaving them to a person
