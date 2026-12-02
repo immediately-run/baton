@@ -328,7 +328,7 @@ describe('S-BTN-234 the CLI half: Baton is Dibber\'s coordinator (B-176, B-326)'
     expect(result.out.map((line) => JSON.parse(line))).toEqual([{ tickets: {
       'B-1': { state: 'blocked', station: 'filed', closed: false, reason: 'filed' },
       'B-2': { state: 'closed', station: null, closed: true, reason: 'withdrawn' },
-      'B-4': { state: 'closed', station: 'merged', closed: true, reason: 'done' },
+      'B-4': { state: 'closed', station: 'merged', closed: true, reason: 'merged' },
     } }]);
 
     // Optional real-release check, without making the offline suite download a package.
