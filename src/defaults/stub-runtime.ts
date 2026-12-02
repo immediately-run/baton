@@ -13,7 +13,6 @@ import { readOnlyWorkspace } from './read-only-workspace';
 import { splitWords } from './agent-words';
 import { lastLine, requireAnswer } from './answer';
 import { DEFAULT_BRANCH_PATTERN, REVIEW_DEFAULTS_PATH, branchMatches, matchPatterns, readReviewDefault } from './course-pr';
-import { archiveClose } from './pr-archive';
 import { COMMENTING_LEGS, PR_URL, prClose, testsClose, type CloseCtx } from './pr-close';
 import { deliveredDetail, findDelivered, mappedHomePr, reconcileAnswer, ticketPrRefs, ticketRepositories, verifyDelivered, verifyPrOpen, verifyPrsMerged, type PrExec } from './pr-verify';
 import { positionOf, type AgentLeg, type StubConfig } from './stub-config';
@@ -212,17 +211,7 @@ const missingTool = (error: unknown) => ['ENOENT', 'EACCES'].includes((error as 
 
 /** Load only the override's snapshot bytes; the standard close always stays in force. */
 export function makeLeg({ course, leg, reads, spec, overridePath, shipped }: StubConfig) {
-  // B-258: archive runs no agent; its close archives from Baton's recorded answer.
-  if (spec.archive) {
-    const position = spec.position;
-    return {
-      readsOnly: false,
-      run: () => position,
-      standard: async () => position,
-      close: archiveClose,
-      async handoff() { return null; },
-    };
-  }
+  if (spec.archive) throw new Error('archive uses its own standalone stub');
   const readsOnly = !spec.tests && !spec.verify && !spec.pushes;
   const standard = spec.tests
     ? async (ctx: LegCtx) => runTests(ctx, course, leg, shipped)

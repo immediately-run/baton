@@ -49,12 +49,22 @@ async function bundleSource(contents: string): Promise<Buffer> {
   const { build } = await import('esbuild');
   const result = await build({
     absWorkingDir: packageRoot(), stdin: { contents, sourcefile: 'baton-default-entry.ts', resolveDir: packageRoot() },
+    // Keep dependency paths relative to this checkout even when the test gate links node_modules.
+    preserveSymlinks: true,
     write: false, bundle: true, platform: 'node', format: 'esm', target: 'node22', logLevel: 'warning',
   });
   return Buffer.from(result.outputFiles[0].contents);
 }
 
 export function stubSource(b: BuiltIn, leg: string): string {
+  // Archive has no agent and only its close needs the Markdown parser.
+  if (b.legs[leg].archive) return `import { archiveClose as close } from './src/defaults/pr-archive.ts';
+export { close };
+export const readsOnly = false;
+export const run = () => (${JSON.stringify(b.legs[leg].position)});
+export const standard = async () => run();
+export async function handoff() { return null; }
+`;
   const graph = b.course as { test_script?: string; legs: Record<string, { max_runs?: number }> };
   const config: StubConfig = {
     course: b.id, leg, reads: b.reads, spec: b.legs[leg],
