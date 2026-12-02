@@ -2861,3 +2861,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** the fix leg's push of bde27f5c to claude/B-375-agent-liveness was refused ("fatal error in commit_refs_rules") and the ticket held blocked at pr-open, as B-404's on vltava2 an hour earlier. baton has no rulesets (GET /repos/…/rulesets is empty): GitHub's own rule evaluation failed during its Webhooks/Actions incident
 - **Resolution:** retried with the owner key and the released CLI
 - **Autonomous handling:** a forge-side failure (commit_refs_rules, 5xx) should end transient, not blocked: a ticket for the owner to file if it recurs
+
+## 2026-12-02 20:10 — hq's cut-over refused after a successful sync: a confirm is not a fresh snapshot
+
+- **Host:** bering
+- **Tickets:** hq#10
+- **Why it was needed:** the cut-over refused ("newest board snapshot must be under 15 minutes old") after hq's syncs succeeded: they found main unchanged and posted confirm-only refreshes, and src/core/cutover.ts reads board_snapshots.received_at of the head, which a refresh (src/core/sync.ts, p.sha === head) never updates. No sync of an unchanged main can make the snapshot fresh
+- **Resolution:** hq#10 (tickets/HOW-TICKETS-WORK.md from repo init, left out of #9) moved main; its push did not start a sync during GitHub's Actions recovery, so one was dispatched: advanced at e578b5d8, 20:10 CET; the cut-over handed to the owner
+- **Autonomous handling:** the cut-over's freshness should count an accepted refresh (the latest accepted observation), not the head's first arrival: a ticket for the owner, though R-BTN-28's cut-over is retiring (B-288, B-289)
