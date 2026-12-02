@@ -2829,3 +2829,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** npm run check:spec failed on main since #585 (829fc4b0, 17:45): "vitest.config.ts:58: reference to the consumer repository" — the test seed moved into vitest.config.ts names immediately-run/docs, which check-standalone bans outside its listed exemptions. B-406's fix leg found it ("reproduces on main") and ended blocked; B-454's merge preflight was red on it
 - **Resolution:** #589 exempts that one seed line, as wrangler.toml's is; check:spec OK and the check's self-test 7/7 locally; merged by the supervisor with no merge leg running (GitHub Actions in an outage, no CI). B-406 and B-454 to be retried
 - **Autonomous handling:** none: a change to main's own checks; a merge of #585's kind should run check:spec first
+
+## 2026-12-02 19:41 — B-465 held and rewritten as a code check
+
+- **Host:** bering
+- **Tickets:** B-465 (#586, #590)
+- **Why it was needed:** B-465's first form handed the merge agent the owner's recorded answer and left the merge decision to a model; bering built it as #586 before the owner had answered the proposal to rewrite it
+- **Resolution:** the owner held B-465 (pinned CLI with --dev: 0.1.4 has no ticket hold, and the 0.1.5 it recommends is not on npm). #590 rewrites it: the merge stub decides from Baton's record (review verdicts, review-rounds answers) whether the tested head may merge, merges it, and starts the agent only to close. #586 to be closed unmerged once its running fix leg ends; then the owner unholds
+- **Autonomous handling:** none: a design decision. The CLI's recommended release (0.1.5) is unpublished: owners are pointed at a version npm does not have
