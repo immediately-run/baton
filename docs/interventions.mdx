@@ -2813,3 +2813,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** the implement agent exited without a PR (contract-output at filed): "B-401's merged finding (#554) confirms that the forge can verify a PR landed, but Baton cannot verify that a claim pushed its head … Proposed ticket prerequisite: needs: [person:Decide and specify a durable claim-bound push receipt for B-403]"
 - **Resolution:** reported by the vltava2 session; B-403 left held and put to the owner, the same open decision B-401 closed on (its verification criterion)
 - **Autonomous handling:** the agent could not ask the owner: an implement leg that finds an owner decision missing should raise it (B-325's ask) rather than end contract-output
+
+## 2026-12-02 18:55 — B-454's merge preflight red; B-465 built in its first form
+
+- **Host:** bering
+- **Tickets:** B-454 (#557), B-465 (#586)
+- **Why it was needed:** B-454's merge leg (18:13–18:40) tested #557 merged with current main and npm test exited 1; the runner log keeps only the tail (B-440 tenant-boundary stderr, act() warnings), not the failing test's name, and the merge preflight's output is not in the leg archive. B-454 is held non-retryable:blocked. Separately, bering claimed B-465 at 18:20 and opened #586, the first form of the ticket, while the owner had not answered the proposal to rewrite it as a code check
+- **Resolution:** B-454 left held until a run on current main says whether main or #557 is red (GitHub Actions is in a major outage, so no PR check runs). B-465's rewrite is put to the owner again
+- **Autonomous handling:** the merge preflight's full test output should be kept with the leg's archive, so a red preflight names its failing tests
