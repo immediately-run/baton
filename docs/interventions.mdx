@@ -2821,3 +2821,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-454's merge leg (18:13–18:40) tested #557 merged with current main and npm test exited 1; the runner log keeps only the tail (B-440 tenant-boundary stderr, act() warnings), not the failing test's name, and the merge preflight's output is not in the leg archive. B-454 is held non-retryable:blocked. Separately, bering claimed B-465 at 18:20 and opened #586, the first form of the ticket, while the owner had not answered the proposal to rewrite it as a code check
 - **Resolution:** B-454 left held until a run on current main says whether main or #557 is red (GitHub Actions is in a major outage, so no PR check runs). B-465's rewrite is put to the owner again
 - **Autonomous handling:** the merge preflight's full test output should be kept with the leg's archive, so a red preflight names its failing tests
+
+## 2026-12-02 19:26 — main red on check:spec since #585; fixed by #589
+
+- **Host:** bering
+- **Tickets:** B-406, B-449, B-454, every create-pr gate
+- **Why it was needed:** npm run check:spec failed on main since #585 (829fc4b0, 17:45): "vitest.config.ts:58: reference to the consumer repository" — the test seed moved into vitest.config.ts names immediately-run/docs, which check-standalone bans outside its listed exemptions. B-406's fix leg found it ("reproduces on main") and ended blocked; B-454's merge preflight was red on it
+- **Resolution:** #589 exempts that one seed line, as wrangler.toml's is; check:spec OK and the check's self-test 7/7 locally; merged by the supervisor with no merge leg running (GitHub Actions in an outage, no CI). B-406 and B-454 to be retried
+- **Autonomous handling:** none: a change to main's own checks; a merge of #585's kind should run check:spec first
