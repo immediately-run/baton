@@ -2549,3 +2549,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** At about 09:05 the supervisor's temporary volume (/tmp, a tmpfs apart from the runner's disk) reached its quota: 9.8 GB, mostly node_modules in its own scratch worktrees. The 09:02 entry for #569 says repo init --check and the tests passed; they had not run (an esbuild install broken by the full volume, then a missing dashboard build), and their empty output went unread.
 - **Resolution:** Removed node_modules (only) from the supervisor's own scratch worktrees older than 12 hours, and those made tonight (2.5 GB left). Reran on 529a0639: repo init --check matches the 8 trees, Baton's create-pr legs equal the standard ones, 181 tests in standard-courses and defaults-cli pass after build:ui. The runner's disk was not affected.
 - **Autonomous handling:** none: the supervisor's own housekeeping.
+
+## 2026-12-02 09:13 — main merged into fieldhouse#73
+
+- **Host:** bering
+- **Tickets:** FLDH-68, fieldhouse#73
+- **Why it was needed:** the owner, 2026-12-02: fieldhouse#73 has conflicts (with FLDH-60's forge gate, FLDH-76/78's passes and FLDH-81's placement, merged since 2026-11-30). No runner held FLDH-68.
+- **Resolution:** Merged main and kept both sides in package.json (test globs) and sandbox/e2b/executor/executor.mjs (imports; agent setup: main's pass and Claude Code branches, then FLDH-68's joinable shim). Fieldhouse npm test: 230 Node and 34 Python tests pass; check:wiki passes. Pushed bda3e0b26a. Its merge, and installing it, are the owner's.
+- **Autonomous handling:** none: asked by the owner.
