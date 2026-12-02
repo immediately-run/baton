@@ -903,3 +903,15 @@ on the GCE VM. Reported by the vltava2 session.
 
 **A 4-vCPU host that also runs E2B's own services cannot run baton's full `npm test` within the 1800 s gate: time one suite
 run on a new host before letting it claim test or merge legs.** What changed: the owner decides vltava2's role. *Status: still true.*
+
+## 2026-12-02 — B-464's host bound covers the gate, not the agent's own test runs
+
+Evidence: B-378's implement leg on vltava2 ended `released:leg-timeout` after 181 minutes with its work unpushed (no
+`claude/B-378*` branch). The gateway log shows model calls in bursts, each followed by about 40 silent minutes: a full
+`npm test` in the sandbox, about 44 minutes on the host's 2 physical cores. Its run-tests gate, under the 3600 s host bound,
+had just finished its first full suite. Reported by the vltava2 session.
+
+**On a 2-core host, an implement leg whose agent runs the full suite more than three times cannot finish inside the leg's
+3-hour deadline. B-464's host bound raises the test gate, not the course's `deadline_s` for the agent's own runs.** What
+changed: B-468 (filed) has the agent run only the tests its change touches and leave the suite to the gate, and keeps
+unpushed work. The owner is weighing a resize of vltava2 to n2-standard-8. *Status: still true.*

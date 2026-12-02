@@ -2909,3 +2909,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** the records merged in #593 cited spec rules as plain text; link-spec-refs --check, part of the test gate, failed on main from about 20:00 CET. B-376's fix agent found it on clean main ("docs/interventions.mdx: 2 citation(s) to link"); B-376 and B-442 ended blocked, and every gate run since was red on it
 - **Resolution:** #595 ran the script on main (2 citations linked), merged with no merge leg running; B-376 and B-442 retried. The supervisor now runs link-spec-refs --check on the records branch before each records PR
 - **Autonomous handling:** none: the supervisor's own records broke the gate. **Lesson:** records are part of the tree the gate tests; check them as the gate does (check:wiki and link-spec-refs --check), not with check:wiki alone
+
+## 2026-12-02 22:49 — B-378's implement outlived its 3-hour deadline
+
+- **Host:** vltava2
+- **Tickets:** B-378
+- **Why it was needed:** reported by the vltava2 session: released:leg-timeout at filed after 181 minutes (about 22:4x CET), the work unpushed. The agent ran the full suite repeatedly (about 44 minutes each on 2 physical cores): "I'm rerunning npm test from the updated, clean branch after one integration test timed out"
+- **Resolution:** B-378 is backing off and returns by itself (no retries decision to resolve); a sync was dispatched. Either runner may take it; no way to steer it to bering. vltava2 then claimed B-438's merge leg, so no merge by hand while it runs. Lesson added to lessons.mdx
+- **Autonomous handling:** B-468 (implement runs only the tests it touches, keeps its work) would have saved this leg
