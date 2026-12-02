@@ -885,3 +885,12 @@ grant with `owner grants baton`.
 
 **When a runner's concurrency changes, read its grant's `max_claims` in the same step and raise it to match.** What
 changed: the owner raised bering's grant to 4 (13:19), and bering held four claims within two minutes. *Status: still true.*
+
+## 2026-12-02 — two legs on a 4-CPU host outlive the test gate
+
+Evidence: on vltava2 (4 host CPUs, concurrency 2), B-449's merge leg ran baton's `npm run test` beside B-120's implement
+leg and outlived the gate's 1800 s bound (13:02–13:33): "the tests never ran: no verdict, no marker". The suite takes about
+1006 s in a 4-vCPU leg running alone. Reported by the vltava2 session.
+
+**On a 4-CPU host, two 4-vCPU legs take baton's `npm test` past the merge gate's 1800 s bound: size concurrency to the
+host's CPUs as well as its memory.** What changed: B-449 retried; vltava2's concurrency is the owner's call. *Status: still true.*
