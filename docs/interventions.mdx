@@ -2525,3 +2525,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** #572: test SUCCESS on 0d5e22f6, docs only; claims B-449:fix B-463:fix B-462:fix, no merge leg. Nothing had synced since 03:57, so B-460's claim end and #571's new head (c3f73074) were unread.
 - **Resolution:** #572 merged as 92c3e870; its sync placed B-461 at fixed, next run-tests. B-461 retried (baton:retries retry), so that the head with the create-pr legs brought level is gated and reviewed again.
 - **Autonomous handling:** none: as for #529.
+
+## 2026-12-02 07:57 — B-449 retried after a refused marker push
+
+- **Host:** bering
+- **Tickets:** B-449, #570
+- **Why it was needed:** B-449's gate at about 07:30 tested c4edbfd9 green, then its marker push was refused by GitHub: '! [remote rejected] 27646804 -> claude/B-449-green-head-fix-question (failed)'. The leg raised error.blocked and Baton held the ticket. The branch head was still c4edbfd9 and the runner's other pushes went through.
+- **Resolution:** Retried (baton:retries retry); the gate runs again.
+- **Autonomous handling:** B-461 (#571): a transient forge push refusal is retried as transient, not blocked.
