@@ -846,3 +846,13 @@ its `sandbox/e2b/executor/` is byte-identical to 141b907's (digest `3f94da87…`
 executor digest is the same.** What changed: vltava2 runs the checks from `~/factory/fieldhouse-dea95da` while its runner
 keeps the executor at 141b907. bering's acceptance check of 141b907 ran before the CLI moved to 8cfa45d9, so a rerun there
 needs the same. *Status: still true.*
+
+## 2026-12-02 — a records helper edited by hand broke the records PR
+
+Evidence: at 11:48 the supervisor changed `rec.sh` to name the host from `HOST_NAME`, but put the variable inside the
+single-quoted `printf` format, so three entries read `- **Host:** ${HOST_NAME:-bering}` literally. #576's `test` failed
+at 12:2x on `check:wiki` (MDX cannot parse the brace), which held the sync four tickets were waiting for.
+
+**After changing a records helper, run `npm run check:wiki` on the records branch before the next push.** What changed:
+the three entries name their hosts, `rec.sh` passes the host as a `printf` argument, and the check passed before the push.
+*Status: still true.*
