@@ -2781,3 +2781,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** the owner asked the vltava2 session to implement B-464 by hand, so that vltava2 can return at --concurrency 1; B-464 was first in order and bering would have claimed it at its next free slot
 - **Resolution:** the owner ran ticket hold baton:B-464 with the pinned CLI (the released 0.1.4 has no hold); Baton shows it held, reason owner, at 16:23. The vltava2 session claims it on claude/B-464-host-test-bound and opens a PR for baton-39's review
 - **Autonomous handling:** none
+
+## 2026-12-02 16:55 — Records and tickets: #579 merged by the owner; B-120 split, B-468 filed (#582)
+
+- **Host:** bering
+- **Tickets:** B-120, B-466, B-467, B-468; B-461 (#571); B-438, B-454
+- **Why it was needed:** the owner asked for B-120 to be split again and for implement legs to keep their work. B-461's merge leg (16:14) left #571 for a human, as its .baton changes require. The owner merged #579 at 16:54 while B-438's and B-454's merge legs ran
+- **Resolution:** #582 opens B-466 (regression detection retired), B-467 (confirmation by evidence) and B-468 (a draft PR, and the stub pushing what the agent left), and slims B-120 to depend on both. Its first check failed: B-466 and B-467 had no Trust section; fixed at 451b235f. The records continue on docs/interventions-1202h
+- **Autonomous handling:** a merge by hand during a merge leg moves main under it; the leg then refuses and is retried, costing one leg each
