@@ -2485,3 +2485,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** its second merge leg (about 02:05) again left the merge to a human: #529 changes Baton's course control paths under .baton/courses/. Review round 5 approved 2b169149 (verdict marker approve, no open findings); test SUCCESS on 2b169149 merged with 9ffd9e72, current main; claims B-462:fix B-463:fix B-438:run-tests, no merge leg.
 - **Resolution:** Merged by full head sha under the owner's 2026-11-30 approval: MERGED b3b9123b1195b21c0bc96c5859c6fc36236fe841. The 'owner' review verdict it adds needs a runner CLI with #529; until a re-pin, a review that uses it may fail. Ticket closed by a separate PR.
 - **Autonomous handling:** B-456 (a merge left to the owner reaches nobody).
+
+## 2026-12-02 02:28 — B-437 closed by PR
+
+- **Host:** bering
+- **Tickets:** B-437
+- **Why it was needed:** #529 merged by hand; its merge agent noted review rounds 3 to 5 were still to be archived.
+- **Resolution:** Opened https://github.com/immediately-run/baton/pull/567: archives the ticket and rounds 3 to 5. Merge when green.
+- **Autonomous handling:** none: follows a hand merge.
