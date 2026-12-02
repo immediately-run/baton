@@ -2669,3 +2669,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** the owner's second runner, after the acceptance check passed through the gateway (executor-sandbox.mjs, 29 lines) and the grant was issued (create-pr,llm-call, --max-claims 2)
 - **Resolution:** 12:55 CET on the owner's word: session run-20261202-115524-r1, tmux session runner, CLI 8cfa45d9, executor 141b907 (3f94da87…), gateway gpt-6.2-sol, --concurrency 2, no leg pages. At start it ended stale claim 558 on B-313, left by vltava2's old session run-df520845 (lease lost): the server refused its end (the runner had been reaped) and the claim file was released. It claimed B-120 at filed for implement. key:zai is not declared: the zai key expired on 2026-12-02, and no course requires it
 - **Autonomous handling:** none: a start the owner asked for
+
+## 2026-12-02 13:21 — bering's grant raised to max_claims 4
+
+- **Host:** bering
+- **Tickets:** B-456, B-442 (claimed at once after)
+- **Why it was needed:** after the 11:59 restart at --concurrency 4, bering held at most 2 claims (B-462, B-406) from 12:56 to 13:19, while B-456, B-442, B-438 and B-454 sat ready. Baton bounds a runner by the lower of its concurrency and its grant's max_claims (R-BTN-4), and bering's grant said 2. The runner logs nothing when that bound refuses a claim
+- **Resolution:** the supervisor read the grant with owner grants baton and printed the command. The owner ran it with the pinned CLI (the released 0.1.4 has no --max-claims): owner grant baton --key ~/.ssh/baton_worker.pub --hostname bering --max-claims 4, capabilities unchanged. Within two minutes bering claimed B-456 and B-442 (run-tests) and held 4
+- **Autonomous handling:** Baton: a runner whose --concurrency exceeds its grant's max_claims could say so at start and whenever a claim is refused for max-claims, instead of idling silently
