@@ -2461,3 +2461,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** #561: test SUCCESS on fe42433d, docs only, no merge leg (claims B-462:implement B-454:run-tests B-463:implement); nothing had synced since 00:27, so Baton still placed B-437 at reviewed on #529's old head. #529's check is SUCCESS on de139b24 merged with 11d09be0.
 - **Resolution:** #561 merged as d46d245a; its sync placed B-437 at fixed, next run-tests. B-437 retried (baton:retries retry), so that its merge-resolved head is gated and reviewed again; the merge by hand follows its approval.
 - **Autonomous handling:** B-456 (a merge left to the owner reaches nobody).
+
+## 2026-12-02 01:00 — B-318 closed by PR
+
+- **Host:** bering
+- **Tickets:** B-318
+- **Why it was needed:** #555 merged at 00:22, but its merge agent left the ticket open: it could not get an id for the follow-up (S-BTN-167 still cited R-BTN-73's backstop, which R-BTN-73 now only points to R-BTN-94 for; a non-blocking should-fix).
+- **Resolution:** Opened https://github.com/immediately-run/baton/pull/562: archives the ticket and the final review, and makes the one-reference fix rather than filing a ticket for it. Merge when green.
+- **Autonomous handling:** the merge leg closes the ticket and files a follow-up as two steps, so a failed filing does not keep a merged ticket open.
