@@ -38,17 +38,17 @@ describe('ticketsMarkdown', () => {
     expect('mystery' in (tickets[0] as unknown as Record<string, unknown>)).toBe(false); // unknown fields ignored
   });
 
-  it('closed statuses close: done as done, withdrawn/superseded/deferred as withdrawn', () => {
+  it('S-BTN-43: orchestrator and done post live; only withdrawal closes', () => {
     const { tickets, closed } = ticketsMarkdown([
       file('a.md', 'id: A\nstatus: done'),
       file('b.md', 'id: B\nstatus: withdrawn'),
       file('c.md', 'id: C\nstatus: superseded'),
       file('d.md', 'id: D\nstatus: deferred'),
-      file('e.md', 'id: E\nstatus: in-progress'),
+      file('e.md', 'id: E\nstatus: orchestrator'),
     ]);
-    expect(closed).toEqual([{ id: 'A', as: 'done' }, { id: 'B', as: 'withdrawn' }, { id: 'C', as: 'withdrawn' }, { id: 'D', as: 'withdrawn' }]);
-    expect(tickets.map((t) => t.id)).toEqual(['E']); // any other value is live and shown
-    expect(tickets[0].display).toEqual({ status: 'in-progress' });
+    expect(closed).toEqual([{ id: 'B', as: 'withdrawn' }, { id: 'C', as: 'withdrawn' }, { id: 'D', as: 'withdrawn' }]);
+    expect(tickets.map((t) => t.id)).toEqual(['A', 'E']);
+    expect(tickets[1].display).toEqual({ status: 'orchestrator' });
   });
 
   it('every *.md or *.mdx file is read, whatever its name: spaces, non-ASCII letters, an upper-case extension', () => {

@@ -212,7 +212,7 @@ const missingTool = (error: unknown) => ['ENOENT', 'EACCES'].includes((error as 
 
 /** Load only the override's snapshot bytes; the standard close always stays in force. */
 export function makeLeg({ course, leg, reads, spec, overridePath, shipped }: StubConfig) {
-  // B-258: archive runs no agent; its close archives from Baton's recorded answer.
+  // S-BTN-232: the archive edge runs no agent and verifies Baton's recorded answer.
   if (spec.archive) {
     const position = spec.position;
     return {

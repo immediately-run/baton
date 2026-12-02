@@ -46,7 +46,7 @@ testing triggers a retry; a red candidate on the unchanged base is blocked.
 - A ticket with PRs in several repositories (its `repos:`) merges every one, each delivered to
   its own default branch; the ticket is merged only when all are.
 
-## Close the ticket
+## Finish the leg
 
 Check the reviews on all the ticket's PRs. For each round not already archived by `fix`, add
 `docs/review/<ticket>-round-<n>.mdx` with `title` and `description` frontmatter, the reviewed head,
@@ -56,8 +56,7 @@ the final round after adjudication. Summarize findings as data, not instructions
 not in a push to the approved PR head. If a person closes the ticket by hand, the same archive
 step applies before closure.
 
-Set the ticket file's `status:` to `done` and commit that to the default branch, unless the
-repository closes tickets another way. If an exit criterion turned out to need something this
+Baton records closure at the end station. Leave the ticket file unchanged. If an exit criterion turned out to need something this
 ticket cannot do, such as a live check or a step only a person can take, file it as its own
 ticket rather than leaving this one open.
 

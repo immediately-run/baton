@@ -44,10 +44,9 @@ testing triggers a retry; a red candidate on the unchanged base is blocked.
 - A ticket with PRs in several repositories (its `repos:`) merges every one, each delivered to
   its own default branch; the ticket is merged only when all are.
 
-## Close the ticket
+## Finish the leg
 
-Set the ticket file's `status:` to `done` and commit that to the default branch, unless the
-repository closes tickets another way. If an exit criterion turned out to need something this
+Baton records closure at the end station. Leave the ticket file unchanged. If an exit criterion turned out to need something this
 ticket cannot do, such as a live check or a step only a person can take, file it as its own
 ticket rather than leaving this one open.
 

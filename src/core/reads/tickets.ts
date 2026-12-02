@@ -5,7 +5,7 @@
 // CLI reads them) — extended with the ticket's list row and what its page draws. The rows are
 // src/core/tickets.ts's; this module is the query, the page and the caller's `allowed`.
 import { BatonError } from '../http';
-import { qualify, repositoryOf, TICKET_ID } from '../validate';
+import { LOCAL_ID, qualify, repositoryOf, TICKET_ID } from '../validate';
 import { sessionCaller, ACTIONS } from '../actions';
 import { countStates, statesOf, ticketDetail, ticketRows, withEligible, TICKET_STATES, TICKET_TABS, type TicketRow } from '../tickets';
 import { cursorOf, pageOf, queryOf, PAGE_DEFAULT, type ReadCall, type ReadCtx, type ReadPrincipal, type ReadRoute } from './kit';
@@ -17,7 +17,7 @@ const Q_MAX = 200;
 export type TicketsAnswer = {
   tickets: TicketRow[];
   next_cursor?: string;
-  /** Per state word and `total`, over the whole repository — the filters do not move them. */
+  /** Per state word and `total`, over the repository or requested ids, before other filters. */
   counts: Record<string, number>;
   /** The rows the filters leave, across every page. */
   matched: number;
@@ -31,10 +31,15 @@ function ticketsAnswer(cx: ReadCtx, call: ReadCall): TicketsAnswer {
   const states = q.state == null ? null : statesOf(q.state);
   if (q.state != null && !states) throw new BatonError('invalid-params', `state: one of ${[...TICKET_STATES, ...Object.keys(TICKET_TABS).filter((t) => !(TICKET_STATES as readonly string[]).includes(t))].join(', ')}`);
   if (q.q != null && (q.q.length === 0 || q.q.length > Q_MAX)) throw new BatonError('invalid-params', `q: 1 to ${Q_MAX} characters`);
+  const locals = q.ids?.split(',');
+  if (locals && (locals.length > PAGE_DEFAULT || locals.some((id) => !LOCAL_ID.test(id)))) {
+    throw new BatonError('invalid-params', `ids: 1 to ${PAGE_DEFAULT} comma-separated local ticket ids`);
+  }
+  const ids = locals && new Set(locals.map((id) => qualify(repo, id)));
   const after = cursorOf<{ id: string; n: number }>(cx, call);
   if (after != null && !(typeof after === 'object' && typeof after.id === 'string' && Number.isInteger(after.n))) throw new BatonError('invalid-params', 'cursor: not a cursor of this read');
 
-  const all = ticketRows(cx, repo, call.sessionLink);
+  const all = ticketRows(cx, repo, call.sessionLink, ids);
   const runner = call.runnerId;
   if (runner != null) {
     const offered = cx.core.claims.offerOrder(runner, call.offerView === 'repository' ? repo : undefined);

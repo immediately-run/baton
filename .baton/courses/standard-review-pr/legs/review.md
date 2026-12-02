@@ -49,24 +49,7 @@ Post **one** review as a comment, with one inline comment per finding, each star
 severity. Be specific and kind: the author owes you nothing. The verdict is `approve` when no
 blocking finding is open after this round, else `changes`.
 
-## Close the ticket when you approve
-
-An approval ends the review, so the ticket is finished, and only its file's `status:` says so to the sync: until it is `done`,
-tickets that depend on it are not ready, and Baton keeps reading the PR. Close it without
-leaving the PR's branch, since Baton writes its line on the PR of the branch you leave checked
-out. From the checkout:
-
-```
-git fetch origin <default branch>
-d="$(mktemp -d)/close"
-git worktree add --detach "$d" origin/<default branch>
-# in "$d": set the ticket file's status: to done, then
-git -C "$d" commit -am "close <ticket>"
-git -C "$d" push origin HEAD:<default branch>
-git worktree remove --force "$d"
-```
-
-The worktree is this run's own, in a fresh temporary directory. Remove it even when a step fails.
+Baton records approval at the end station. Leave the ticket file unchanged.
 
 ## Do not
 

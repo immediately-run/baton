@@ -44,7 +44,7 @@ line each with its evidence.
 ## 3. Then
 
 - **Everything passes:** add `## verify` to this ticket — what was verified, and where it runs
-  — set its `status:` to `done`, and commit `VERIFY.md` and the ticket together to the default
+  — commit `VERIFY.md` and the ticket together to the default
   branch. Your last line is `shipped`.
 - **Something fails:** file one fix ticket per cause, not per symptom, as `file` filed the
   others: id `<this ticket's id>-<n>` with the next unused `n`, `parent` this ticket, its `course`, the failing

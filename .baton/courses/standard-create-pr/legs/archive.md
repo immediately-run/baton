@@ -1,8 +1,5 @@
-# create-pr · archive — record the owner's confirmation in git
+# create-pr · archive — finish the confirmed delivery
 
-This leg runs no agent. Its close checks Baton's applied `confirmed` answer and the delivery
-end it refers to, runs the pinned `dibber done` (`$BATON_DIBBER`) to set `status:` to `done`,
-and `git mv`s the ticket into `archive/` — Dibber writes the file, git moves it — in one commit
-the leg pushes itself.
-The commit names the recorded delivery commits and flags incomplete legacy evidence.
-`filed` never queues this leg.
+This leg runs no agent. Its close checks Baton's applied `confirmed` answer and verifies the
+recorded delivery commits on the default branch. Baton records the end station; this leg
+leaves git and the ticket file unchanged. `filed` never queues this leg.

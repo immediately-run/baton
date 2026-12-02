@@ -148,7 +148,7 @@ const scalar = (v: string): string => {
   return '"' + one.replace(/"/g, '\u201d') + '"';
 };
 
-/** The request ticket's file (§2f): the sentence as title and description, the course, `available`,
+/** The request ticket's file (§2f): the sentence as title and description, the course, `orchestrator`,
  *  `tags: [request]`; the body names the course and the command that filed it, and its `## Status`
  *  the `_filed` day. */
 export function requestFile(id: string, course: string, sentence: string, date = today()): string {
@@ -156,7 +156,7 @@ export function requestFile(id: string, course: string, sentence: string, date =
     '---',
     `title: ${scalar(`${id} — ${sentence}`)}`,
     `id: ${id}`,
-    'status: available',
+    'status: orchestrator',
     `updated: ${date}`,
     'tags:',
     '  - request',

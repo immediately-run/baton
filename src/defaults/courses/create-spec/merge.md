@@ -40,10 +40,9 @@ you finish, the specification is on the default branch and the ticket is closed.
 - A ticket with PRs in several repositories (its `repos:`) merges every one, each delivered to
   its own default branch; the ticket is merged only when all are.
 
-## Close the ticket
+## Finish the leg
 
-Set the ticket file's `status:` to `done` and commit that to the default branch, unless the
-repository closes tickets another way. A specification is worth keeping only if somebody builds
+Baton records closure at the end station. Leave the ticket file unchanged. A specification is worth keeping only if somebody builds
 it: if the ticket's exit criteria name work this course does not do — implementing what the
 specification decides — file it as its own ticket of the course that builds code, naming the
 specification, rather than leaving this one open. If any other exit criterion turned out to need

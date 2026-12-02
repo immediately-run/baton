@@ -41,8 +41,7 @@ fix what fails:
   `--offline`, never an id of your own. Each body ends in `## Status` with
   `_filed <today, YYYY-MM-DD>.` and carries the draft's Trust and Invariants as `###` sections.
   Never write a ticket file by hand.
-- Add `## check` to the request, naming each ticket you filed, and set the request's
-  `status:` to `done` with `$BATON_DIBBER done <its id>`.
+- Add `## check` to the request, naming each ticket you filed. Baton records closure.
 - Commit the new files and the request together to the default branch.
 
 Your work lands under the ticket's own `## check` heading — write it if it is not there; the close checks it is.

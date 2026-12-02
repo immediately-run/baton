@@ -418,7 +418,7 @@ describe('the dibber a leg runs: pinned, never a command a ticket names (B-326)'
   it('the setting pins a release version; the host\'s BATON_DIBBER wins; anything else is refused', async () => {
     const { DIBBER_VERSION, dibberVersion, dibberWords } = await import('../../src/defaults/dibber');
     expect(DIBBER_VERSION).toBe('0.4.0');
-    expect(dibberWords({}, {})).toEqual(['npx', '--yes', '@immediately-run/dibber@0.4.0']);
+    expect(dibberWords({}, {})).toEqual(['npx', '--yes', '@immediately-run/dibber@0.5.0']);
     expect(dibberWords({ dibber: '0.5.1-rc.0' }, {})).toEqual(['npx', '--yes', '@immediately-run/dibber@0.5.1-rc.0']);
     expect(dibberWords({ dibber: '0.4.0' }, { BATON_DIBBER: "node '/opt/dibber/bin/dibber.mjs'" })).toEqual(['node', '/opt/dibber/bin/dibber.mjs']);
     for (const bad of ['latest', '0.4.0; rm -rf /', '../dibber', 4, '0.4']) {

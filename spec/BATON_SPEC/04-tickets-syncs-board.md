@@ -114,7 +114,7 @@ numbers.
     | field | posted as |
     |---|---|
     | `id`, `title`, `parent` (R-BTN-86), `not_before` (R-BTN-89) | the same |
-    | `status` | `done` → `closed` as done; `withdrawn`, `superseded`, `deferred` → `closed` as withdrawn; any other → live, in `display.status` |
+    | `status` | `withdrawn`, `superseded`, `deferred` → `closed` as withdrawn. All other values, including `orchestrator` and legacy `done`, are live source entries; `display.status` may report the file’s value as metadata, never as Baton’s state (R-BTN-39). |
     | `course` | `course_id` (default `default_course`, else `create-pr`) |
     | `requires` | capability names, expanded |
     | `tags` | `EXPEDITE` → `expedite`; `OP` → `human-operator` in `requires` |
@@ -174,7 +174,9 @@ numbers.
     The `_filed` line, `tags: [request]` and the `rules re-read` notes are claims anyone who
     can push can write; the check verifies their form alone.
   - **`baton ticket check <id> --claimable [-i KEY] [--url URL] [--offline]`** reads what a
-    claim must know before Dibber writes it, and writes nothing. It reads the ticket at the
+    claim must know, and writes nothing. For a coordinated ticket it checks Baton’s state word:
+    only `ready` is claimable, with no offline fallback. Claim through a configured Baton runner.
+    The following git checks and Dibber claim advice apply to legacy uncoordinated tickets. It reads the ticket at the
     fetched default head and Baton's position of it (the board's station, ready leg and holders,
     the history's `resume`, the branch-holder query). It is not claimable, exit 1 naming why,
     when: another live claim holds it or its branch; it is not `available` in git, Baton's
@@ -190,10 +192,13 @@ numbers.
   - **Ticket files are Dibber's to write.** Baton's CLI files no ticket and writes no status:
     `baton ticket new | claim | set | done` are refused, each naming its `dibber` command. A
     ticket is filed with `dibber new`, under the number Dibber's coordinator gives (R-BTN-199),
-    and its status written with `dibber claim | set | done`.
+    with the coordinated store’s default `status: orchestrator`. A leg neither changes the
+    ticket’s status nor moves its file to close it. The store still owns withdrawal.
     - `baton repo init` writes `.dibber/config.json` beside `.baton/baton.json`: `store` from
       `items`, `prefix` from `ticket_prefix`, and `coordinator.next`,
-      `baton tickets next ticket-<prefix> --coordinator` run from the release's package. Over an existing file it adds what is
+      `baton tickets next ticket-<prefix> --coordinator`, and `coordinator.status`,
+      `baton tickets status <ids…> --coordinator`, run from the release’s package. Dibber
+      defaults new tickets to `orchestrator` when a coordinator is configured. Over an existing file it adds what is
       missing, never overwrites a value, and says what it changed.
     - A course leg that files or changes a ticket runs the `dibber` its stub pins, handed to its
       agent as `BATON_DIBBER`: the host's `BATON_DIBBER`, else the release version
@@ -201,8 +206,11 @@ numbers.
       branch names. The leg commits and pushes what Dibber wrote by its course's route: a
       `bug-report` filing alone, on `baton-ticket/<id>` — a reserved namespace no `branch_pattern`
       may match (R-BTN-190). A leg's close still writes its marker keys itself (R-BTN-83).
-  - A post whose ticket is `available` in git while placed past its course's start is logged
-      `position-disagrees` (R-BTN-85).
+  - **Coordinator status.** `baton tickets status <ids…> --coordinator` reads Baton's repository
+    ticket list (§11.4) and emits one JSON object with `tickets` keyed by requested local id.
+    Each known entry has `state` (the read's state word), `station` (or null), `closed` (true
+    for `closed`), and a one-line `reason`. Unknown ids are omitted. An unanswered read is
+    an error, never a guess from the ticket file.
   - **The "How tickets work" page.** `baton repo init` writes `HOW-TICKETS-WORK.md` into the
     items folder, the same text in every repository but for the id prefix, legacy patterns and
     default project read from its `.baton/baton.json`, and writes it again when it differs.
@@ -270,8 +278,8 @@ numbers.
     commits in the window above. A first snapshot has no window and reads no `mention`; outside
     work merged before it is found only by `baton repo sync --backfill-mentions <since>`, which
     widens one run's window to that date.
-  - **Closure is unchanged.** An archived file or `status: done` closes a ticket as the table
-    above says, claimed or not. A hand merge closes one through a fact leg or a reconcile leg the
+  - **Closure.** The markdown store can report withdrawal (R-BTN-74). A hand merge closes a
+    ticket through a fact leg or a reconcile leg the
     course lets reach an end, whatever station it is merged from and whatever the verdict on the
     merged head: Baton records what happened, and preventing it is the forge's job.
 

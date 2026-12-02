@@ -288,7 +288,7 @@ export async function checkTickets(root: string, settings: MarkdownSettings = {}
     try {
       const done = await opts.boardDone();
       for (const t of live) {
-        if (done.has(t.id) && t.path && existsSync(join(root, t.path))) notes.push(`${t.path}: ${t.id} is done on Baton's board but its file is still live (reported, not a finding)`);
+        if (done.has(t.id) && t.display?.status !== 'orchestrator' && t.display?.status !== 'done' && t.path && existsSync(join(root, t.path))) notes.push(`${t.path}: ${t.id} is done on Baton's board but its file is still live (reported, not a finding)`);
       }
     } catch (e) {
       notes.push(`baton tickets check: board-done report unavailable (${(e as Error).message}; not a finding)`);

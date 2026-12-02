@@ -43,13 +43,12 @@ class DefaultsBoard extends GitRepo {
   constructor() {
     super('baton-43-');
     mkdirSync(join(this.dir, 'tickets'), { recursive: true });
-    this.write('tickets/first.md', '---\nid: T-1\ntitle: First\ntier: routine\nmystery: unknown-field\n---\n');
-    this.write('tickets/second.md', '---\nid: T-2\ntitle: Second\ndepends_on: [T-1]\n---\n');
-    // T-3 depends on an archived done item, which the source reads from tickets/archive/.
-    this.write('tickets/third.md', '---\nid: T-3\ntitle: Third\ndepends_on: [T-0]\n---\n');
-    mkdirSync(join(this.dir, 'tickets', 'archive'), { recursive: true });
-    this.write('tickets/archive/zero.md', '---\nid: T-0\nstatus: done\n---\n');
-    this.write('tickets/done.md', '---\nid: T-9\nstatus: done\n---\n');
+    this.write('tickets/first.md', '---\nid: T-1\ntitle: First\nstatus: orchestrator\ntier: routine\nmystery: unknown-field\n---\n');
+    this.write('tickets/second.md', '---\nid: T-2\ntitle: Second\nstatus: orchestrator\ndepends_on: [T-1]\n---\n');
+    // T-3 depends on the legacy done file, which can no longer satisfy it.
+    this.write('tickets/third.md', '---\nid: T-3\ntitle: Third\nstatus: orchestrator\ndepends_on: [T-0]\n---\n');
+    this.write('tickets/zero.md', '---\nid: T-0\nstatus: done\norder: 10\n---\n');
+    this.write('tickets/withdrawn.md', '---\nid: T-9\nstatus: withdrawn\n---\n');
     this.write('tickets/noid.md', '---\ntitle: no id here\n---\n');
     this.write('tickets/notes.txt', 'not markdown\n');
   }
@@ -237,16 +236,15 @@ describe('S-BTN-43 a repository with no course code', () => {
     keepLegacyPrPlacement(repo.dir);
     repo.commit();
     await repo.sync();
-    // Four tickets from five items — the no-id file (and the .txt) are none; the done one is
-    // closed as done; the one with an unknown field (T-1) is a ticket like the rest.
+    // The coordinated tickets and the legacy done file are live; withdrawal still closes.
     expect(await rows('SELECT id, course_id FROM tickets ORDER BY id')).toEqual([
+      { id: 'docs:T-0', course_id: 'create-pr' },
       { id: 'docs:T-1', course_id: 'create-pr' },
       { id: 'docs:T-2', course_id: 'create-pr' },
       { id: 'docs:T-3', course_id: 'create-pr' },
     ]);
-    expect(await rows('SELECT ticket_id, closed_as FROM closed_tickets ORDER BY ticket_id')).toEqual([{ ticket_id: 'docs:T-0', closed_as: 'done' }, { ticket_id: 'docs:T-9', closed_as: 'done' }]);
-    // The archived done dependency counts: T-3's implement is ready.
-    expect((await nextOf('T-3'))[0]).toMatchObject({ leg: 'implement', state: 'ready' });
+    expect(await rows('SELECT ticket_id, closed_as FROM closed_tickets ORDER BY ticket_id')).toEqual([{ ticket_id: 'docs:T-9', closed_as: 'withdrawn' }]);
+    expect(await recommendable('T-3')).toHaveLength(0);
     // The dependent ticket is not ready until its dependency is done.
     expect((await stationOf('T-2'))[0]).toMatchObject({ station: 'filed', next_leg: 'implement' });
     expect(await recommendable('T-2')).toHaveLength(0);
@@ -303,9 +301,8 @@ describe('S-BTN-43 a repository with no course code', () => {
     await repo.sync();
     expect((await stationOf('T-1'))[0]).toMatchObject({ station: 'merged' });
 
-    // The item is marked done; the dependent ticket's implement turns ready.
-    repo.write('tickets/first.md', '---\nid: T-1\ntitle: First\nstatus: done\n---\n');
-    repo.commit();
+    // The dependent becomes ready without a status write.
+    expect(readFileSync(join(repo.dir, 'tickets/first.md'), 'utf8')).toContain('status: orchestrator');
     await repo.sync();
     expect((await stationOf('T-2'))[0]).toMatchObject({ station: 'filed', next_leg: 'implement' });
     expect((await nextOf('T-2'))[0]).toMatchObject({ state: 'ready', waiting_on: null });
@@ -317,7 +314,7 @@ describe('S-BTN-43 a repository with no course code', () => {
     keepLegacyPrPlacement(repo.dir);
     repo.commit();
     await repo.sync();
-    expect(await rows('SELECT count(*) AS n FROM tickets')).toEqual([{ n: 3 }]);
+    expect(await rows('SELECT count(*) AS n FROM tickets')).toEqual([{ n: 4 }]);
     await init(repo.dir, '--eject', 'tickets');
     const ejected = readFileSync(join(repo.dir, '.baton', 'tickets.mjs'), 'utf8');
     repo.write('.baton/tickets.mjs', ejected.replace(
