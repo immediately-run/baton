@@ -13,7 +13,6 @@ import { readOnlyWorkspace } from './read-only-workspace';
 import { splitWords } from './agent-words';
 import { lastLine, requireAnswer } from './answer';
 import { DEFAULT_BRANCH_PATTERN, REVIEW_DEFAULTS_PATH, branchMatches, matchPatterns, readReviewDefault } from './course-pr';
-import { archiveClose } from './pr-archive';
 import { COMMENTING_LEGS, PR_URL, prClose, testsClose, type CloseCtx } from './pr-close';
 import { deliveredDetail, findDelivered, mappedHomePr, reconcileAnswer, ticketPrRefs, ticketRepositories, verifyDelivered, verifyPrOpen, verifyPrsMerged, type PrExec } from './pr-verify';
 import { positionOf, type AgentLeg, type StubConfig } from './stub-config';
@@ -212,17 +211,7 @@ const missingTool = (error: unknown) => ['ENOENT', 'EACCES'].includes((error as 
 
 /** Load only the override's snapshot bytes; the standard close always stays in force. */
 export function makeLeg({ course, leg, reads, spec, overridePath, shipped }: StubConfig) {
-  // S-BTN-232: the archive edge runs no agent and verifies Baton's recorded answer.
-  if (spec.archive) {
-    const position = spec.position;
-    return {
-      readsOnly: false,
-      run: () => position,
-      standard: async () => position,
-      close: archiveClose,
-      async handoff() { return null; },
-    };
-  }
+  if (spec.archive) throw new Error('archive uses its own standalone stub');
   const readsOnly = !spec.tests && !spec.verify && !spec.pushes;
   const standard = spec.tests
     ? async (ctx: LegCtx) => runTests(ctx, course, leg, shipped)
@@ -311,7 +300,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
   // needs, as `builtin`. Baton resolves no route.
   const agentWords = splitWords(settingsCommand);
   const agentCommand = agentWords.join(' ');
-  // B-326: the `dibber` a leg that files or marks a ticket runs — the host's BATON_DIBBER, else
+  // B-326: the `dibber` a leg that files a ticket runs — the host's BATON_DIBBER, else
   // the version the snapshot's settings pin, else this release's; never a command a ticket or a
   // branch names. Handed to the agent as BATON_DIBBER.
   const dibberCommand = process.env.BATON_DIBBER?.trim() || dibberWords(settings).join(' ');
