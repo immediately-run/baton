@@ -46,7 +46,7 @@ reconcile and the `run-tests` and `fix` early outs, still rejects unread reposit
 completion if any unmarked PR reported merged was excluded by `mappedMerges` (for example,
 because it merged to a feature branch). It still verifies that each counted merge commit is an
 ancestor of the fetched default-branch tip in that repository. The sync keeps its R-BTN-203
-fact and evidence rules on the unmarked set. The [B-401](../../tickets/B-401.mdx)/
+fact and evidence rules on the unmarked set. The [B-401](../../tickets/archive/B-401.mdx)/
 [B-403](../../tickets/B-403.mdx) cursor reader likewise applies the classification without
 relaxing its own merge verification: a commit prompts a check of the forge and the whole mapped
 set, not an attestation from that commit alone.

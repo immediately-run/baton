@@ -13,6 +13,8 @@ import { DEFAULT_FORGE, FORGE_SHAPES } from './forges';
 import { BatonError } from './http';
 import { equalBytes, readCapped } from './auth';
 import { GIT_REPO } from './validate';
+import { BATON_WAITS } from './blocks';
+import { awaitingSnapshotSql } from './tickets';
 import type { Store } from './ports';
 
 /** The events the App subscribes to (R-BTN-73; `check_suite` dropped after the sixth review). */
@@ -24,27 +26,17 @@ export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number];
 export const MAX_DELIVERY = 26_214_400;
 export const DISPATCH_WINDOW_MS = 30_000;
 export const DELIVERY_TTL_MS = 24 * 3_600_000;
-/** B-89: how stale a repository's last webhook-driven sync may be before the alarm sends
- *  another — the backstop on the path that reaches Baton, as R-BTN-62's is on the numbers. */
+/** R-BTN-94: the interval between sync backstop dispatches. */
 export const SYNC_STALE_MS = 10 * 60_000;
 /** The mirror's commit identity (§12): its pushes are Baton's own work. */
 export const MIRROR_EMAIL = 'baton-mirror@immediately.run';
 export const ACTIONS_BOT = 'github-actions[bot]';
 
-// B-89's statements on `webhook_syncs`, named constants like their neighbours': what each compares
-// and what it writes read the same in the code and in §7.1.
-/** The live repositories whose stamp is stale — strictly, `<` the threshold's milliseconds. */
-const STALE_QUERY = `SELECT s.repository_id FROM webhook_syncs s
-  JOIN repositories r ON r.id = s.repository_id AND r.retired_at IS NULL AND r.dispatch IS NOT NULL
-  WHERE s.last_dispatch_at < ? ORDER BY s.repository_id`;
 /** A send's stamp. */
 const STAMP_UPSERT = `INSERT INTO webhook_syncs (repository_id, last_dispatch_at) VALUES (?, ?)
   ON CONFLICT (repository_id) DO UPDATE SET last_dispatch_at = excluded.last_dispatch_at`;
 /** The backstop's stamp, by repository. */
 const STAMP_UPDATE = 'UPDATE webhook_syncs SET last_dispatch_at = ? WHERE repository_id = ?';
-/** The earliest live repository's stamp. */
-const EARLIEST_STAMP = `SELECT min(s.last_dispatch_at) AS at FROM webhook_syncs s
-  JOIN repositories r ON r.id = s.repository_id AND r.retired_at IS NULL AND r.dispatch IS NOT NULL`;
 
 /** What the core may know of a delivery: R-BTN-73's fields, and nothing more. */
 export interface Delivery {
@@ -313,31 +305,72 @@ export class Webhooks {
     for (const id of repositories) this.c.store.exec(STAMP_UPSERT, id, now);
   }
 
-  /** B-89, at the alarm: a repository whose last webhook-driven sync is **stale** — its stamp
-   *  under `now - SYNC_STALE_MS`, strictly, so a stamp is never due again on the very tick that
-   *  wrote it — is sent one: the App's deliveries reached Baton, and this path, for ten minutes,
-   *  did not send one. Each due repository's send is stamped and its 30-second window opened (the
-   *  one R-BTN-73's dispatches share), so a delivery meanwhile waits for its trailing dispatch
-   *  rather than racing it. A repository with no row has never been sent one and takes no part:
-   *  the path only serves repositories its deliveries led it to. */
-  dueSync(): string[] {
+  /** R-BTN-94: both alarm reads use the same deadlines. Only a forge delivery enrols a
+   * repository in the original stamp-only backstop (whose comparison is strict). */
+  private syncDeadlines<T>(through: number, select: string, ...params: unknown[]): T[] {
+    return this.rows<T>(`WITH candidates AS (
+      SELECT r.id AS repository_id, s.last_dispatch_at AS enrolled_at,
+        COALESCE(h.last_posted_at, r.sync_wanted_at, 0) AS posted_at, COALESCE(d.last_dispatch_at, 0) AS sent_at
+      FROM repositories r INDEXED BY repositories_sync_targets
+      LEFT JOIN webhook_syncs s ON s.repository_id = r.id
+      LEFT JOIN webhook_dispatch d ON d.repository_id = r.id
+      LEFT JOIN board_head h ON h.repository_id = r.id
+      WHERE r.retired_at IS NULL AND r.dispatch IS NOT NULL AND (
+        s.repository_id IS NOT NULL OR (COALESCE(h.last_posted_at, r.sync_wanted_at, 0) <= ?
+          AND COALESCE(d.last_dispatch_at, 0) <= ? AND (r.sync_wanted_at IS NOT NULL OR EXISTS (
+          SELECT 1 FROM ticket_next_legs n INDEXED BY next_legs_sync_wait
+          CROSS JOIN ticket_stations p ON p.ticket_id = n.ticket_id AND p.next_leg = n.leg
+          WHERE n.state = 'waiting' AND n.ticket_id >= r.id || ':' AND n.ticket_id < r.id || ';'
+            AND COALESCE(n.waiting_on, '') NOT IN (SELECT value FROM json_each(?))
+            AND NOT EXISTS (SELECT 1 FROM claims c WHERE c.ticket_id = n.ticket_id AND c.status = 'active')
+        ) OR EXISTS (
+          SELECT 1 FROM claims e INDEXED BY claims_end_observation
+          CROSS JOIN tickets t ON t.id = e.ticket_id
+          CROSS JOIN ticket_stations p ON p.ticket_id = t.id
+          CROSS JOIN ticket_next_legs n ON n.ticket_id = t.id AND n.leg = p.next_leg
+          WHERE e.end_observation >= COALESCE(h.observation, 0) AND t.repository_id = r.id AND n.state = 'ready'
+            AND NOT EXISTS (SELECT 1 FROM claims c WHERE c.ticket_id = t.id AND c.status = 'active')
+            AND ${awaitingSnapshotSql('t.id', 't.repository_id')}
+        )))
+      )
+    ), deadlines AS (
+      SELECT repository_id, enrolled_at IS NOT NULL AS enrolled, CASE WHEN enrolled_at IS NOT NULL
+        THEN enrolled_at + ? + 1 ELSE (CASE WHEN posted_at > sent_at THEN posted_at ELSE sent_at END) + ? END AS at
+      FROM candidates
+    ) ${select}`, through - SYNC_STALE_MS, through - SYNC_STALE_MS, JSON.stringify(BATON_WAITS), SYNC_STALE_MS, SYNC_STALE_MS, ...params);
+  }
+
+  /** Stamp the shared dispatch window before the host sends, so failures retain the deadline. */
+  dueSync(through: number): { dispatches: string[]; next: number | null } {
     const now = this.c.now();
-    const stale = this.rows<{ repository_id: string }>(STALE_QUERY, now - SYNC_STALE_MS);
-    return stale.flatMap(({ repository_id: id }) => {
+    const deadlines = this.syncDeadlines<{ repository_id: string; at: number; enrolled: number }>(through,
+      'SELECT repository_id, at, enrolled FROM deadlines ORDER BY repository_id');
+    const dispatches: string[] = [];
+    let next = Infinity;
+    for (const { repository_id: id, at, enrolled } of deadlines) {
+      if (at > now) {
+        next = Math.min(next, at);
+        continue;
+      }
       this.c.want(id);
       const decision = this.queueSync(id);
       this.c.store.exec(STAMP_UPDATE, now, id);
-      return decision === 'now' ? [id] : [];
-    });
+      if (decision === 'now') dispatches.push(id);
+      next = Math.min(next, now + SYNC_STALE_MS + enrolled);
+    }
+    return { dispatches, next: Number.isFinite(next) ? next : null };
   }
 
-  /** B-89: the instant the earliest live repository's stamp falls stale — one millisecond after
-   *  `last_dispatch_at + SYNC_STALE_MS`, the first `now` its strict comparison holds — for the
-   *  alarm to fire at, as `blocks.nextDue()` and `resources.nextLapse()` are. With the minute
-   *  alarm alone the send lands up to `ALARM_EVERY_MS` late, and ten minutes plus a tick is not
-   *  "over 10 minutes" (§7.1). Null when no live repository has a stamp. */
+  /** Wake at the earliest deadline, not at the next periodic tick. */
   nextDue(): number | null {
-    const at = this.rows<{ at: number | null }>(EARLIEST_STAMP)[0]?.at;
+    return this.syncDeadlines<{ at: number | null }>(Number.MAX_SAFE_INTEGER,
+      'SELECT min(at) AS at FROM deadlines')[0]?.at ?? null;
+  }
+
+  /** A delivery changes only the enrolled deadlines; avoid reading the board on this hot path. */
+  nextEnrolledDue(): number | null {
+    const at = this.rows<{ at: number | null }>(`SELECT min(s.last_dispatch_at) AS at FROM webhook_syncs s
+      JOIN repositories r ON r.id = s.repository_id AND r.retired_at IS NULL AND r.dispatch IS NOT NULL`)[0]?.at;
     return at == null ? null : at + SYNC_STALE_MS + 1;
   }
 
@@ -375,19 +408,30 @@ export class Webhooks {
     return [...out].sort();
   }
 
-  /** The alarm: the repositories whose trailing dispatch is due, each starting a new window. */
+  /** Clear due trailing hints and return only those a post has not answered. */
   dueTrailing(): string[] {
     const now = this.c.now();
     // A repository retired inside its window owes nothing (round 1, 1-B-5).
     this.c.store.exec(`UPDATE webhook_dispatch SET trailing_at = NULL WHERE trailing_at IS NOT NULL
-                       AND repository_id IN (SELECT id FROM repositories WHERE retired_at IS NOT NULL OR dispatch IS NULL)`);
-    const due = this.rows<{ repository_id: string }>('SELECT repository_id FROM webhook_dispatch WHERE trailing_at IS NOT NULL AND trailing_at <= ? ORDER BY repository_id', now).map((r) => r.repository_id);
-    for (const id of due) this.c.store.exec('UPDATE webhook_dispatch SET last_dispatch_at = ?, trailing_at = NULL WHERE repository_id = ?', now, id);
-    // The window's send is the path's own too: §7.1 times every dispatch here, and a backstop
-    // counting from the delivery's stamp — up to a window early — would resend a just-sent
-    // sync (round 5, 5-r1-2).
-    for (const id of due) this.c.store.exec(STAMP_UPDATE, now, id);
-    return due;
+                       AND EXISTS (SELECT 1 FROM repositories r WHERE r.id = webhook_dispatch.repository_id
+                         AND (r.retired_at IS NOT NULL OR r.dispatch IS NULL))`);
+    const due = this.rows<{ id: string; wanted: number; enrolled: number }>(`SELECT r.id,
+      r.sync_wanted_at IS NOT NULL AS wanted, s.repository_id IS NOT NULL AS enrolled
+      FROM webhook_dispatch d JOIN repositories r ON r.id = d.repository_id
+      LEFT JOIN webhook_syncs s ON s.repository_id = r.id
+      WHERE d.trailing_at IS NOT NULL AND d.trailing_at <= ? ORDER BY r.id`, now);
+    const dispatches: string[] = [];
+    for (const { id, wanted, enrolled } of due) {
+      // Preserve the legacy enrolled clock. For other repositories, only attempts count.
+      if (wanted || enrolled) {
+        this.c.store.exec('UPDATE webhook_dispatch SET last_dispatch_at = ?, trailing_at = NULL WHERE repository_id = ?', now, id);
+        if (enrolled) this.c.store.exec(STAMP_UPDATE, now, id);
+      } else {
+        this.c.store.exec('UPDATE webhook_dispatch SET trailing_at = NULL WHERE repository_id = ?', id);
+      }
+      if (wanted) dispatches.push(id);
+    }
+    return dispatches;
   }
 
   /** The earliest trailing dispatch still to come, for the alarm to fire at. */
