@@ -200,7 +200,6 @@ async function openForReview() {
   expect((await run('implement')).outcome).toMatchObject({ end_reason: 'suspended:pr-open' });
   await sync();
   expect((await run('run-tests')).outcome).toMatchObject({ end_reason: 'suspended:pr-open' });
-  forge!.pr.head.sha = gitText(remote, 'rev-parse', `refs/heads/${branch}`);
   await sync();
   expect(await station()).toEqual({ station: 'pr-open', next_leg: 'review' });
 }
@@ -499,6 +498,7 @@ describe('shipped create-pr against a fake forge', () => {
     beforeEach(async () => {
       await review('approve');
       forge!.pr.base.ref = 'staging';
+      forge!.pr.head.sha = gitText(remote, 'rev-parse', `refs/heads/${branch}`);
       vi.stubEnv('TEST_MERGE_BASE', 'staging');
       result = await run('merge');
       expect(forge!.pr.merged_at).not.toBeNull();
