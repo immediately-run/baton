@@ -1045,7 +1045,7 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
     const fixedPlacement = position?.station !== 'fixed' || fact.state !== 'open' || pendingConflictReview ? undefined
       : open.length === 1 && home.length === 1 && home[0].sameRepository !== false
         ? noPushPlacement(position.path, home[0], counted.get(home[0])!, journal, input, bounds)
-        : home.length === 1 && position.path.at(-1)?.leg === 'fix' && journal[0]?.leg === 'fix' && fixStart(journal[0])
+        : gate !== 'red' && home.length === 1 && position.path.at(-1)?.leg === 'fix' && journal[0]?.leg === 'fix' && fixStart(journal[0])
           ? at('fixed', position.path, [{ leg: 'run-tests', state: 'ready', waiting_on: null }]) : undefined;
     const placed = (fact.state === 'open' ? questionPlacement : undefined) ?? fixedPlacement ?? placeOf(fact, graph, bounds, false, input);
     const queued = position && recorded?.next_leg;

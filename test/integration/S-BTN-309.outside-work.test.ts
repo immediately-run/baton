@@ -105,7 +105,7 @@ it('B-437: keeps the owner wait through PR closure and journal turnover, then ca
   expect(await sync(evidenceFound(fixId, sha(2), 'B-166'))).toMatchObject({ station: 'fixed', next: [{ leg: 'review', state: 'ready' }] });
 });
 
-it.each(['fix', 'review', 'park', 'clean merge', 'push', 'red', 'sibling', 'owner question'])(
+it.each(['fix', 'review', 'park', 'clean merge', 'push', 'red', 'sibling', 'red sibling', 'owner question'])(
   'B-449: places a completed fix using recorded branch and gate evidence (%s)', async (mode) => {
     const graph = mode === 'clean merge' ? CREATE_PR_COURSE : homeCreatePr;
     const git = await setup(graph);
@@ -123,7 +123,8 @@ it.each(['fix', 'review', 'park', 'clean merge', 'push', 'red', 'sibling', 'owne
     if (head === sha(3)) commits.push({ sha: head, at: 40, parent: sha(2), empty: false, message: mode });
     const facts = [pr(1, { state: 'open', head: 'work/B-166', checks: ['success'], commits,
       reviews: [{ author: 'runner', state: 'COMMENTED', submittedAt: 30, url, body: '<!-- baton:verdict changes -->\nBlocking findings: 2' }] })];
-    if (mode === 'sibling') facts.push(pr(2, { state: 'open', head: 'work/B-166', repository: 'org/other', checks: ['success'] }));
+    const siblingCheck = mode === 'red sibling' ? 'failure' : mode === 'sibling' ? 'success' : null;
+    if (siblingCheck) facts.push(pr(2, { state: 'open', head: 'work/B-166', repository: 'org/other', checks: [siblingCheck] }));
     expect(await advance('vm-a', runner.secret, id, { leg: 'implement' })).toMatchObject({ status: 200 });
     expect(await advance('vm-a', runner.secret, id, { reached: 'pr-open', leg: 'run-tests' })).toMatchObject({ status: 200 });
     expect(await advance('vm-a', runner.secret, id, { reached: 'pr-open', leg: 'review', evidence: sha(2) })).toMatchObject({ status: 200 });
@@ -131,7 +132,7 @@ it.each(['fix', 'review', 'park', 'clean merge', 'push', 'red', 'sibling', 'owne
     let fixId = id;
     const sync = async (evidence = evidenceFound(fixId, head, 'B-166')) => {
       const baton = await withCore((core) => ({ ...core.claims.syncRecord('docs'), outside: { ...outsideWorkRecord(core, 'docs', null), sha: null } }));
-      const placed = stationsPr({ tickets: [{ id: 'B-166', repos: mode === 'sibling' ? ['org/other'] : [], depends_on: [], blocked_by: [] } as unknown as SourceTicket],
+      const placed = stationsPr({ tickets: [{ id: 'B-166', repos: siblingCheck ? ['org/other'] : [], depends_on: [], blocked_by: [] } as unknown as SourceTicket],
         branchPatterns: ['work/{ticket}'], facts, closed: new Set(), repository: 'org/repo', graph, baton }).stations['B-166'];
       expect(await git.place('B-166', placed).refresh(evidence)).toMatchObject({ status: 200 });
       return placed;
@@ -153,9 +154,9 @@ it.each(['fix', 'review', 'park', 'clean merge', 'push', 'red', 'sibling', 'owne
     expect(await endClaim('vm-a', runner.secret, fixId, { reached: 'fixed', end_reason: 'suspended:fixed', next: null, ended_at_sha: head, outputs })).toMatchObject({ status: 200 });
     const placed = await sync();
     expect(placed.station).toBe('fixed');
-    if (['red', 'push', 'sibling', 'owner question'].includes(mode)) {
+    if (['red', 'push', 'sibling', 'red sibling', 'owner question'].includes(mode)) {
       expect(placed.decisions).toBeUndefined();
-      expect(placed.next_leg).toBe(mode === 'red' ? 'fix' : 'run-tests');
+      expect(placed.next_leg).toBe(mode === 'red' || mode === 'red sibling' ? 'fix' : 'run-tests');
       if (mode !== 'owner question') return;
       const retest = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:B-166' });
       expect(retest.json.legs).toEqual(['run-tests']);
