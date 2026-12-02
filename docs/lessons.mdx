@@ -874,4 +874,4 @@ Evidence: the handover said syncs come only from pushes to `main`. But `baton-sy
 `gh workflow run baton-sync.yml --ref main` ran one in about two minutes. That freed five tickets that had waited since 11:31.
 
 **When tickets wait for a sync, a dispatched run gives one at once; don't wait for a merge to `main`.** What changed:
-dispatched at the owner's word; whether it becomes standing practice is the owner's call. *Status: still true.*
+dispatched at the owner's word, and the owner then allowed it as standing practice ("Yes, you may dispatch sync"); the half-hourly check now dispatches one when tickets sit `awaiting-sync`. *Status: still true.*
