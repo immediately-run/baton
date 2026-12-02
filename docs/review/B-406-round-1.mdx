@@ -1,0 +1,17 @@
+---
+title: B-406 review round 1
+description: Findings and disposition for the first review of Baton-owned ticket status.
+---
+
+[Round 1](https://github.com/immediately-run/baton/pull/578#pullrequestreview-6154285754)
+reviewed head `e4fe0797` against `90fbcc03`. The verdict was changes requested.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: archived deliveries no longer satisfy legacy station waits](https://github.com/immediately-run/baton/pull/578#discussion_r4772294271) | Sync reads Baton-recorded historical deliveries as well as live end stations. S-BTN-43 verifies the archived dependency unblocks and a withdrawal does not. |
+| [Blocking: two new files still use store-owned live status](https://github.com/immediately-run/baton/pull/578#discussion_r4772294288) | Migrated B-464 and B-465; checked the whole store for legacy live statuses. |
+| [Blocking: exact-ID reads drop the final station](https://github.com/immediately-run/baton/pull/578#discussion_r4772294305) | Return the recorded final station when present. S-BTN-234 covers both a recorded station and a closure without one. |
+| [Should-fix: authority statements still assign all closure to git](https://github.com/immediately-run/baton/pull/578#discussion_r4772294323) | Distinguished source-owned withdrawal from closure at a Baton end station in the authority table and claims introduction. |
+
+The review also confirmed that Dibber validation reports the same 74 diagnostics on base and
+head. Repairing those existing diagnostics is outside B-406.

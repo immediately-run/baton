@@ -11,6 +11,7 @@ export interface OutsideRecord {
   head_accepted_at: number | null;
   runner_pushers: string[] | null;
   positions: Record<string, { station: string; changed_at: number; path?: Step[]; next_leg?: string | null; terminal?: boolean }>;
+  completed?: string[];
   verdict_refs: Record<string, string[]>;
   claim_prs: Record<string, string[]>;
   claim_shas: Record<string, string[]>;

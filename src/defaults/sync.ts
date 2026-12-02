@@ -211,10 +211,13 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     if (t.rank == null && !closedIds.has(t.id)) log(`baton.unranked: ${t.id}${t.path ? ` (${t.path})` : ''} has no order`);
   }
   const doneIds = new Set(result.closed.filter((c) => c.as === 'done').map((c) => c.id));
-  // Legacy station functions take a snapshot of their waits. A coordinated child can
-  // still be posted by the source after Baton has recorded its arrival at an end.
-  const delivered = new Set(Object.entries(record?.outside?.positions ?? {})
-    .filter(([id, p]) => p.terminal && !closedIds.has(id)).map(([id]) => id));
+  // Legacy station functions take a snapshot of their waits. Use Baton's historical
+  // deliveries as well as its live end stations. A live repost clears a historical closure.
+  const liveIds = new Set(result.tickets.map((t) => t.id));
+  const delivered = new Set([
+    ...(record?.outside?.completed ?? []).filter((id) => !liveIds.has(id)),
+    ...Object.entries(record?.outside?.positions ?? {}).filter(([, p]) => p.terminal).map(([id]) => id),
+  ].filter((id) => !closedIds.has(id)));
   if (delivered.size) for (const t of result.tickets) t.blocked_by = t.blocked_by.filter((id) => !delivered.has(id));
 
   // B-113: the qualified dependencies the live tickets name. Another repository's resolve

@@ -5,7 +5,8 @@ description: "A claim is a fenced lease on one ticket."
 ## 9. Claims
 
 A claim is a fenced lease on one ticket. Baton owns it outright, as it owns the ticket's course
-history and position (R-BTN-39); the ticket's content and closure are git's (R-BTN-35). A claim
+history and position, including closure at an end station (R-BTN-39); ticket content and withdrawal
+belong to the source (R-BTN-74). A claim
 is `active` until it ends `completed`, `released` or `reaped`.
 
 ### 9.1 The lock and claiming

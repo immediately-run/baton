@@ -309,6 +309,21 @@ describe('S-BTN-43 a repository with no course code', () => {
     expect(await recommendable('T-2')).toHaveLength(1);
   }, 60_000);
 
+  it('unblocks a legacy station wait from a historical delivery, not a withdrawal', async () => {
+    expect(await init(repo.dir, '--own')).toBe(0);
+    keepLegacyPrPlacement(repo.dir);
+    repo.write('tickets/second.md', '---\nid: T-2\nstatus: orchestrator\ndepends_on: [T-8]\n---\n');
+    repo.write('tickets/third.md', '---\nid: T-3\nstatus: orchestrator\ndepends_on: [T-9]\n---\n');
+    repo.commit();
+    await repo.sync();
+    // T-8 is absent from the source, as an archived delivery is in Baton's own store.
+    await withCore((c) => c.store.exec(`INSERT INTO closed_tickets (ticket_id, closed_as, observation, closed_at)
+      VALUES (?, 'done', 0, ?)`, 'docs:T-8', T0 - 86_400_000));
+    await repo.sync();
+    expect(await nextOf('T-2')).toEqual([{ leg: 'implement', state: 'ready', waiting_on: null }]);
+    expect(await nextOf('T-3')).toEqual([{ leg: 'implement', state: 'waiting', waiting_on: 'dependencies' }]);
+  });
+
   it('--eject tickets, then an edit to the copy: the edited source’s tickets are posted', async () => {
     await init(repo.dir, '--own');
     keepLegacyPrPlacement(repo.dir);

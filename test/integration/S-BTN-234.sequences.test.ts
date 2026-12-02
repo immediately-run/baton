@@ -321,11 +321,14 @@ describe('S-BTN-234 the CLI half: Baton is Dibber\'s coordinator (B-176, B-326)'
     await repo.sync();
     // The sync closed the ticket at T0 + 11 minutes; the CLI read advances the clock to now.
     expect(await rows('SELECT closed_at FROM closed_tickets WHERE ticket_id = ?', 'ops:B-2')).toEqual([{ closed_at: T0 + 11 * 60_000 }]);
-    const result = await repo.tickets('status', 'B-1', 'B-2', 'B-3', '--coordinator', '-i', keyFile, '--url', ORIGIN);
+    await withCore((c) => c.store.exec(`INSERT INTO closed_tickets (ticket_id, closed_as, observation, closed_at, final_station)
+      VALUES (?, 'done', 0, ?, 'merged')`, 'ops:B-4', T0 - 86_400_000));
+    const result = await repo.tickets('status', 'B-1', 'B-2', 'B-3', 'B-4', '--coordinator', '-i', keyFile, '--url', ORIGIN);
     expect(result).toMatchObject({ code: 0, err: [] });
     expect(result.out.map((line) => JSON.parse(line))).toEqual([{ tickets: {
       'B-1': { state: 'blocked', station: 'filed', closed: false, reason: 'filed' },
       'B-2': { state: 'closed', station: null, closed: true, reason: 'withdrawn' },
+      'B-4': { state: 'closed', station: 'merged', closed: true, reason: 'done' },
     } }]);
 
     // Optional real-release check, without making the offline suite download a package.

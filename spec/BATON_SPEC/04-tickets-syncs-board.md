@@ -288,7 +288,7 @@ numbers.
 
 - **The sync run.** A run checks out with full history (ancestry needs it), then:
   1. `POST /v1/sync/observation` → `{sha, observation, bars, pushers, runner_pushers, verdict_refs, code_repos, repos_unlisted,
-     check_app_id, provisional, positions, versions, legs, unconfirmed}`, before it reads
+     check_app_id, provisional, positions, completed, versions, legs, unconfirmed}`, before it reads
      anything else: Baton's head (null before the first post); a fresh observation number
      (R-BTN-62); the owner bars in force or scheduled (R-BTN-67); the trust inputs (R-BTN-139,
      R-BTN-140), and R-BTN-203's `runner_pushers`, `verdict_refs` (each live ticket's verdict
@@ -296,7 +296,9 @@ numbers.
      and commits its claims reported) among them; `positions` also carry each ticket's
      `changed_at`, when Baton last changed its position; the commits provisional block rows wait for (R-BTN-126); `positions`, every
      live ticket's `{station, path_len, path, next_leg, running?, terminal?}` from Baton's course history
-     (R-BTN-39), a ticket absent from it being at its course's `start`; `versions`, each live
+     (R-BTN-39), a live ticket absent from it being at its course's `start`; `completed`, local
+     ids Baton has recorded as `done` in its closed-ticket ledger (legacy station waits use these
+     as well as terminal live positions); `versions`, each live
      ticket's last accepted version; `legs`, the runs claims finished with evidence, newest
      first, each `{ticket, leg, claim_nonce, evidence, reached}`, by which a station function
      judges a marker; and `unconfirmed`, the live tickets' unconfirmed suspensions that named
@@ -521,7 +523,7 @@ The fingerprint stores no ticket content and is an optimization, never authority
     and takes body, exit criteria and PRs from that file. A leg of a course that keeps its
     record on the ticket's branch (R-BTN-131) reads the body and its inputs at that branch's
     fetched head instead, once it has checked that the branch maps to the ticket; filter fields and
-    closure still come from the default branch. No ticket content travels through Baton.
+    source-owned withdrawal still come from the default branch (R-BTN-74). No ticket content travels through Baton.
   - **Re-verification by version.** Before any leg runs, the runner reads the ticket through
     its source at the claim's snapshot (R-BTN-74). A **pinned** source reads it at its version
     (`read(id, {version})`), and a ticket that cannot be read there releases `stale-board`. A
