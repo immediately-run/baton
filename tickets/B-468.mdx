@@ -1,0 +1,58 @@
+---
+id: B-468
+status: available
+topics: [baton]
+owns: {}
+prs: []
+title: "B-468 — An implement leg that ends without a PR keeps its work: a draft PR naming what failed"
+depends_on: []
+updated: 2026-12-02
+tags: [roadmap-item]
+project: baton
+order: 2
+description: "An implement agent that finds its own change failing tests exits without a PR, and the sandbox, its commits included, is thrown away. B-120 lost a working implementation this way twice. The leg always pushes what it has and opens a draft PR naming the failures, and fix continues from it."
+repos: [baton]
+---
+
+**Brief:** the owner, 2026-12-02 (in a Claude Code session on bering), to the proposal "change the implement leg so that when its own test gate fails, it pushes to the ticket branch and opens a draft PR naming the failing tests": "we should do both of these".
+
+**Spec:** [BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) (the standard courses).
+
+**Depends on:** none. **Related:** B-120, B-466, B-467; B-464 (the test gate's bound on slower hosts).
+
+### What is wrong today
+
+`implement.md` tells the agent not to hold back a push for a failure on the base, but to exit without a PR for "a failure your change causes that you cannot fix". The stub then fails the leg (`contract-output`: no open PR on a matching branch), and the executor kills the sandbox. Every unpushed commit goes with it.
+
+On 2026-12-02 B-120's implement legs ended this way twice:
+- **On vltava2:** "The full npm test run timed out in a clean checkout … The changes remain uncommitted … no PR was opened."
+- **On bering:** "B-120 is committed locally at `3fbda983` … 147 focused tests passed … I did not push or open the PR. The full `npm test` run timed out, and a targeted comparison confirmed 14 failures in `test/unit/blocks.test.ts`."
+
+Hours of work were thrown away twice, and the retry starts from nothing. The second run's findings, the failing tests, were exactly what a fix leg needs.
+
+### What to build
+
+1. **The agent pushes what it has.** `implement.md` (both `create-pr` copies): when the agent has a change but cannot make it pass, it commits, pushes to the ticket branch and opens the PR as a **draft**, with the failing tests and its diagnosis under a **Known failures** heading. It does not exit without a PR just because its change fails a test. The rule to exit without one stays for a ticket already delivered, a stop the repository's rules name, a provider refusal, or a push that fails.
+2. **The agent does not run the whole suite as its own gate.** The run-tests leg is the gate. The agent runs the tests its change touches, and the full suite only where the repository asks for it. Waiting for a suite that outlives its own tool timeout ended both of B-120's runs.
+3. **The stub keeps the work when the agent doesn't.** When the agent exits with no PR but the checkout holds commits ahead of the base on a matching branch, the stub pushes that branch, without opening a PR, before the sandbox ends. The leg's end names the branch and commit, so that a retry, or a person, starts from it. This mirrors B-461's preservation of an unpushed commit.
+4. **A draft is a PR for the course.** run-tests and review read a draft PR as they read any PR. A red gate sends it to `fix`, as any red PR. Its draft state is cleared when the gate passes.
+
+### Trust
+
+The stub pushes only to the ticket's own branch pattern, with the leg's own forge access, and never force-pushes over another head.
+
+### Invariants
+
+- No implement leg ends with work that exists only in its sandbox.
+- A failing draft is never merged: the gate and review apply unchanged.
+
+### Exit criteria
+
+- [ ] A test: an agent that commits a failing change and exits without a PR leaves its branch pushed, and the leg's end names it.
+- [ ] A test: a draft PR with failing tests goes run-tests → fix, not to a held ticket.
+- [ ] `implement.md` changed in both copies; the bundles rebuilt; Baton's create-pr legs equal the standard ones; `repo init --check` passes.
+- [ ] The scenario is named in §15 and `npm test` is green.
+
+## Status
+
+_filed 2026-12-02. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._
