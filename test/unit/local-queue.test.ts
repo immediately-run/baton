@@ -9,7 +9,8 @@ import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { claimItem, cutover, hbBody, payload, register, rows, setClock, sha256, syncCall } from '../helpers';
-import { current } from '../hosts/local';
+import { current, reset } from '../hosts/local';
+import { LocalHost } from '../../src/local/host';
 import { RequestQueue } from '../../src/local/queue';
 import { MAX_BODY, serve } from '../../src/local/server';
 import { openStore } from '../../src/local/store';
@@ -19,6 +20,23 @@ import { clientVersionsValue } from '../../src/shared/versions.mjs';
 
 const board = inject('board');
 const later = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+it('S-BTN-31: the local fixture starts only on use, shares concurrent startup, and resets between tests', async () => {
+  const start = vi.spyOn(LocalHost.prototype, 'start');
+  try {
+    await reset();
+    expect(start).not.toHaveBeenCalled();
+    const [first, second] = await Promise.all([current(), current()]);
+    expect(first).toBe(second);
+    expect(start).toHaveBeenCalledTimes(1);
+    await reset();
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(await current()).not.toBe(first);
+    expect(start).toHaveBeenCalledTimes(2);
+  } finally {
+    start.mockRestore();
+  }
+});
 
 describe('the request queue', () => {
   it('runs one at a time, in arrival order', async () => {
@@ -118,7 +136,7 @@ describe('the local host', () => {
   });
 
   it('an alarm tick waits for the request in progress', async () => {
-    const host = current();
+    const host = await current();
     const log: string[] = [];
     const held = host.queue.run(async () => {
       log.push('request+');
@@ -131,7 +149,7 @@ describe('the local host', () => {
   });
 
   it('serves the same routes over HTTP, with the security headers', async () => {
-    const host = current();
+    const host = await current();
     const origin = 'http://127.0.0.1';
     const server = serve(host, 'https://baton.immediately.run');
     // B-254 (R-BTN-197): this run's test bindings serve min 0.1.4, so an HTTP client names its

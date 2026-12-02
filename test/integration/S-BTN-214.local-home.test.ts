@@ -30,7 +30,7 @@ it('S-BTN-311: the local listener distinguishes an empty API-key POST from malfo
   const admin = await makeApiKey('test administrator');
   const target = await makeApiKey('test revocation target');
   await setAdminKeys(admin.line);
-  const server = serve(current(), ORIGIN).listen(0, '127.0.0.1');
+  const server = serve(await current(), ORIGIN).listen(0, '127.0.0.1');
   try {
     await once(server, 'listening');
     const address = server.address();
