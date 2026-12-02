@@ -65,7 +65,7 @@ it('S-BTN-309 / B-442: dependency waits ignore large unrelated history but need 
       return JSON.stringify(Array.from({ length: Math.min(100, 5200 - first) }, (_, i) => {
         const index = first + i;
         const head = mapped && index === 100 ? 'work/B-166-deleted' : 'unrelated';
-        return { number: index + 1, state: 'closed', head: { ref: head, sha },
+        return { number: index + 1, state: 'closed', head: { ref: head, sha, repo: { id: 1 } }, base: { repo: { id: 1 } },
           updated_at: new Date(allRecent || index <= 100 ? T0 : T0 - 120_000).toISOString() };
       }));
     }
