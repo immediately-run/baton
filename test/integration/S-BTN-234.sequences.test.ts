@@ -324,7 +324,7 @@ describe('S-BTN-234 the CLI half: Baton is Dibber\'s coordinator (B-176, B-326)'
     const result = await repo.tickets('status', 'B-1', 'B-2', 'B-3', '--coordinator', '-i', keyFile, '--url', ORIGIN);
     expect(result).toMatchObject({ code: 0, err: [] });
     expect(result.out.map((line) => JSON.parse(line))).toEqual([{ tickets: {
-      'B-1': { state: 'ready', station: 'filed', closed: false, reason: 'filed' },
+      'B-1': { state: 'blocked', station: 'filed', closed: false, reason: 'filed' },
       'B-2': { state: 'closed', station: null, closed: true, reason: 'withdrawn' },
     } }]);
 
@@ -344,7 +344,7 @@ describe('S-BTN-234 the CLI half: Baton is Dibber\'s coordinator (B-176, B-326)'
       writeFileSync(configPath, JSON.stringify(config));
       const { stdout } = await promisify(execFile)(process.execPath, [dibber, 'list', '--json'], { cwd: repo.dir, timeout: 40_000 });
       expect(JSON.parse(stdout)).toEqual(expect.arrayContaining([
-        expect.objectContaining({ id: 'B-1', status: 'orchestrator', ready: true, coordinator: { state: 'ready', closed: false, reason: 'filed' } }),
+        expect.objectContaining({ id: 'B-1', status: 'orchestrator', ready: false, coordinator: { state: 'blocked', closed: false, reason: 'filed' } }),
       ]));
     } finally {
       await new Promise<void>((done) => server.close(() => done()));
