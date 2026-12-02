@@ -823,3 +823,36 @@ B-318 needed nothing from them, though its *Not this ticket's* section asks for 
 
 **Search the open tickets for the fault, and read the whole of a ticket you answer about, before recommending either.**
 What changed: the duplicate was not filed, and both statements were corrected to the owner. *Status: still true.*
+
+## 2026-12-02 — a check that prints nothing has not passed
+
+Evidence: the supervisor's 09:02 record for #569 says `repo init --check` and two test files passed. Both printed nothing:
+the temporary volume was at its quota, `npm ci` left esbuild broken, and the tests could not load without the dashboard
+build. Rerun at 09:20, they passed.
+
+**Read a check's own success line before writing that it passed; empty output is a failure to look into.** What changed:
+the record was corrected, and the supervisor's old scratch `node_modules` were removed. *Status: still true.*
+
+## 2026-12-02 — an executor pin's live checks are older than the CLI pin
+
+Evidence: on vltava2 the owner ran `tests/executor-sandbox.mjs` from Fieldhouse 141b907 with `BATON_DIR` at the
+8cfa45d9 CLI. Every check after the first leg run failed, the credential and fence checks included, with
+`ERR_MODULE_NOT_FOUND …/src/runner/legClient.mjs` imported from `legProcess.mjs`. The CLI has the file; the sandbox
+does not: since #543 the executor copies only the one-file wrapper into it, and 141b907's check starts the unbuilt
+`legProcess.mjs`, which imports `legClient.mjs`. Fieldhouse #83 (`dea95da`) builds the wrapper first, and
+its `sandbox/e2b/executor/` is byte-identical to 141b907's (digest `3f94da87…`). Reported by the vltava2 session.
+
+**An executor pin's live checks must be at least as new as the CLI pin: run them from a later Fieldhouse commit whose
+executor digest is the same.** What changed: vltava2 runs the checks from `~/factory/fieldhouse-dea95da` while its runner
+keeps the executor at 141b907. bering's acceptance check of 141b907 ran before the CLI moved to 8cfa45d9, so a rerun there
+needs the same. *Status: still true.*
+
+## 2026-12-02 — a records helper edited by hand broke the records PR
+
+Evidence: at 11:48 the supervisor changed `rec.sh` to name the host from `HOST_NAME`, but put the variable inside the
+single-quoted `printf` format, so three entries read `- **Host:** ${HOST_NAME:-bering}` literally. #576's `test` failed
+at 12:2x on `check:wiki` (MDX cannot parse the brace), which held the sync four tickets were waiting for.
+
+**After changing a records helper, run `npm run check:wiki` on the records branch before the next push.** What changed:
+the three entries name their hosts, `rec.sh` passes the host as a `printf` argument, and the check passed before the push.
+*Status: still true.*
