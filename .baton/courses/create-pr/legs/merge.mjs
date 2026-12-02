@@ -583,8 +583,8 @@ function unchangedPreparations(commits, markers, fixed) {
   const preparations = /* @__PURE__ */ new Map();
   for (const commit of commits) {
     if (!commit.parent || bySha.has(commit.sha) || fixed?.has(commit.sha)) continue;
-    const failed = bySha.get(commit.parent) ?? preparations.get(commit.parent);
-    if (failed?.tests === "red" && failed.tree && commit.tree === failed.tree) preparations.set(commit.sha, failed);
+    const failed2 = bySha.get(commit.parent) ?? preparations.get(commit.parent);
+    if (failed2?.tests === "red" && failed2.tree && commit.tree === failed2.tree) preparations.set(commit.sha, failed2);
   }
   return preparations;
 }
@@ -832,6 +832,60 @@ function rest(api, name, token, fetchImpl, auth = "Bearer", budget = () => {
   return { request, list, unpaged, response };
 }
 
+// src/defaults/forges/github-merge-checks.ts
+function conclusions(runs, oid) {
+  const result = /* @__PURE__ */ new Map();
+  for (const run2 of runs) {
+    const name = field(run2, "name");
+    const app = field(run2, "app", "id");
+    if (field(run2, "head_sha") !== oid || typeof name !== "string" || name === "" || !Number.isSafeInteger(app)) continue;
+    const key = JSON.stringify([app, name]);
+    const value = field(run2, "conclusion");
+    result.set(key, !result.has(key) && field(run2, "status") === "completed" && typeof value === "string" ? value : null);
+  }
+  return result;
+}
+var failed = (value) => value === "failure" || value === "timed_out";
+async function baseRecovery(read, checks, proof, current) {
+  const result = { ...proof, currentBase: current, state: "waiting" };
+  if (proof.testedBase === current) return result;
+  const comparison = await read(`/compare/${proof.testedBase}...${current}`);
+  if (field(comparison, "status") !== "ahead") return result;
+  const latest = conclusions(await checks(current), current);
+  return proof.checks.every((key) => latest.get(key) === "success") ? { ...result, state: "recovered" } : result;
+}
+async function candidateActions(read, checks, head, merge) {
+  const suites = /* @__PURE__ */ new Map();
+  const out = [];
+  for (const check of await checks(head)) {
+    const suite = field(check, "check_suite", "id");
+    if (field(check, "head_sha") !== head || field(check, "app", "slug") !== "github-actions" || !immutableId(suite) || field(check, "status") !== "completed" || !failed(field(check, "conclusion"))) continue;
+    if (!suites.has(suite)) {
+      const answer = await read(`/actions/runs?check_suite_id=${suite}&per_page=100`);
+      const runs = field(answer, "workflow_runs");
+      const run2 = Array.isArray(runs) && runs.length === 1 && field(answer, "total_count") === 1 ? runs[0] : null;
+      suites.set(suite, field(run2, "check_suite_id") === suite && field(run2, "event") === "pull_request" && field(run2, "head_sha") === merge);
+    }
+    if (suites.get(suite)) out.push({ ...check, head_sha: merge });
+  }
+  return out;
+}
+async function githubBaseIncident(read, checks, pr) {
+  if (!sha(pr.head) || !sha(pr.merge) || !sha(pr.current)) return null;
+  const commit = await read(`/git/commits/${pr.merge}`);
+  const parents = field(commit, "parents");
+  if (field(commit, "sha") !== pr.merge || !Array.isArray(parents) || parents.length !== 2 || field(parents[1], "sha") !== pr.head) return null;
+  const base = field(parents[0], "sha");
+  if (!sha(base)) return null;
+  const direct = await checks(pr.merge);
+  const runs = conclusions(direct.length ? direct : await candidateActions(read, checks, pr.head, pr.merge), pr.merge);
+  const red = [...runs].filter(([, value]) => failed(value)).map(([key]) => key);
+  if (!red.length) return null;
+  const baseline = conclusions(await checks(base), base);
+  if (!red.every((key) => failed(baseline.get(key)))) return null;
+  return baseRecovery(read, checks, { branch: pr.branch, testedBase: base, checks: red }, pr.current);
+}
+
 // src/defaults/forges/rest-facts.ts
 var time = (v) => Date.parse(String(v));
 async function readRestFacts(repo, read, ctx, adapter, api, pageSizeKey, canPush) {
@@ -1063,8 +1117,20 @@ function forgeClient(repo, opts = {}, reader) {
     async listOpenPrs(head) {
       const filter = repo.forge === "github" && head != null ? `&head=${encodeURIComponent(`${path.split("/")[0]}:${head}`)}` : "";
       const prs = cliApi ? githubCliList(cliApi, `${pulls2}?${adapter.openQuery}${filter}`) : await all(`${pulls2}?${adapter.openQuery}${filter}`);
-      return prs.map(adapter.head).filter((pr) => head == null || pr.headRefName === head);
+      return prs.map((p) => ({ ...adapter.head(p), ...repo.forge === "github" ? mergeRefs(field(p, "base", "ref"), field(p, "merge_commit_sha")) : {} })).filter((pr) => head == null || pr.headRefName === head);
     },
+    ...repo.forge === "github" ? { async baseIncident(pr, branch, current) {
+      if (pr.baseRefName !== branch || !pr.mergeSha) return null;
+      const request = async (endpoint) => cliApi ? cliApi(endpoint) : api.request(endpoint);
+      return githubBaseIncident((endpoint) => request(`/repos/${path}${endpoint}`), async (oid) => {
+        const endpoint = `/repos/${path}/commits/${oid}/check-runs?filter=latest`;
+        if (!cliApi) return api.list(endpoint, "per_page", (b) => field(b, "check_runs"));
+        const body = cliApi(`${endpoint}&per_page=100`);
+        const runs = field(body, "check_runs");
+        if (!Array.isArray(runs) || runs.length !== field(body, "total_count")) throw new Error("incomplete GitHub check runs");
+        return runs;
+      }, { head: pr.headRefOid, merge: pr.mergeSha, branch, current });
+    } } : {},
     async listPrs(head) {
       const query = adapter.allQuery ?? (adapter.cli ? "state=all" : "");
       const filter = repo.forge === "github" && head != null ? `&head=${encodeURIComponent(`${path.split("/")[0]}:${head}`)}` : "";
@@ -1697,11 +1763,15 @@ async function mappedHomePr(ask, run2) {
     target = fromRemote(remote, true);
   }
   if (!target) return void 0;
-  const prs = (await forgeClient(target, { run: run2, checkout: ask.checkout }).listOpenPrs()).filter((pr) => owns(ask, target.path, null, pr));
+  const client = forgeClient(target, { run: run2, checkout: ask.checkout });
+  const prs = (await client.listOpenPrs()).filter((pr2) => owns(ask, target.path, null, pr2));
   if (prs.length > 1) throw new LegError("error.blocked", "cannot choose between several mapped open PRs in the home repository");
   if (!prs.length) return null;
   if (prs[0].sameRepository !== true) throw new LegError("error.blocked", `mapped PR #${prs[0].number} does not have its head in the home repository`);
-  return { branch: prs[0].headRefName, oid: prs[0].headRefOid };
+  const pr = prs[0];
+  return { branch: pr.headRefName, oid: pr.headRefOid, ...client.baseIncident && pr.mergeSha ? {
+    baseIncident: (branch, current) => client.baseIncident(pr, branch, current)
+  } : {} };
 }
 async function verifyPrsMerged(ask, run2) {
   const id = bareId(ask.ticket);
@@ -2474,7 +2544,7 @@ async function gateBranch(ctx, entry, repositories, ticketText) {
   if (!gitAt(ctx.checkout, ["remote"]).split("\n").includes("origin")) return null;
   const heads = matchingHeads(ctx, entry);
   if (heads.length > 1) throw new LegError("error.blocked", "cannot choose between several PR branches in the home repository");
-  return heads.length ? { branch: branchOf(heads[0]) } : null;
+  return heads.length ? { branch: branchOf(heads[0]), oid: void 0, baseIncident: void 0 } : null;
 }
 var legRun = (cmd, args, cwd) => {
   try {
@@ -2532,6 +2602,7 @@ function makeLeg({ course, leg, reads, spec, overridePath, shipped }) {
     close(ctx, result) {
       if (spec.reconcile || course === "create-pr" && leg === "fix" && result.reached === "merged") return null;
       if (course === "create-pr" && leg === "implement" && result?.reached === "filed") return null;
+      if (course === "create-pr" && leg === "merge" && "suspend" in result && result.suspend === true) return null;
       return closeLeg({ ...ctx, default_branch: defaultBranch(ctx) }, result);
     },
     async handoff() {
@@ -2559,7 +2630,7 @@ async function runAgent(ctx, { course, leg, names, spec, readsOnly: readsOnly2, 
   const repositories = ticketRepositories(ticketText, settings.repos);
   const fix = course === "create-pr" && leg === "fix";
   const merge = course === "create-pr" && leg === "merge";
-  if (fix) {
+  if (fix || merge) {
     const merged = await alreadyMerged(ctx, entry, repositories, ticketText);
     if (merged) return merged;
   }
@@ -2610,20 +2681,25 @@ The stub left an in-progress merge on ${branch}: resolve its conflicts first, re
     }
   }
   const waived = ctx.decision_answers?.some((a) => a.decision === UNREACHABLE && a.answer === "skip");
-  if (merge && !waived && (ctx.claim?.station === "reviewed" || ctx.claim?.station === "adjudicated")) {
+  if (merge && !waived && ctx.forge_home?.forge !== "git" && (ctx.claim?.station === "reviewed" || ctx.claim?.station === "adjudicated")) {
     const selected = await gateBranch(ctx, entry, repositories, ticketText);
     if (selected) {
       const script = gateScript(ctx, course, shipped, sha2);
-      const { base, tested, verdict } = checkCandidate(ctx, selected, sha2, script);
+      const branch = ticketsBranch(ctx.checkout, defaultBranch(ctx));
+      const base = fetchDefault(ctx.checkout, branch);
+      const incident = "baseIncident" in selected && selected.baseIncident ? await selected.baseIncident(branch, base).catch(() => null) : null;
+      if (incident?.state === "waiting") {
+        const detail = `default branch ${branch} is waiting for green checks after ${incident.testedBase}`;
+        process.stderr.write(heading + detail + "\n");
+        return { suspend: true, reached: ctx.claim.station, next: "merge", detail };
+      }
+      const { tested, verdict } = checkCandidate(ctx, selected, sha2, script, base);
       if (verdict.tests === "red") throw new LegError("error.blocked", `refusing to merge: ${verdict.tail}`);
       fetchPrHead(ctx.checkout, selected.branch, tested);
-      if (fetchDefault(ctx.checkout, defaultBranch(ctx)) !== base) {
-        throw new LegError("error.blocked", "refusing to merge: the default branch moved while testing; retest the current candidate");
+      if (fetchDefault(ctx.checkout, branch) !== base) {
+        throw new LegError("error.transient", "refusing to merge: the default branch moved while testing; retest the current candidate");
       }
-      text = `${text ?? ""}
-
-The stub tested PR head ${tested} with default branch ${base}. If either ref has moved before merging, stop; the new candidate has not passed. Use the forge's expected head check when merging.
-`;
+      throw new LegError("error.blocked", `refusing to merge: head ${tested} passed on ${branch} at ${base}, but this launcher has no base-bound landing operation; use a forge merge queue that tests the current candidate`);
     }
   }
   if (reconcile) text = `${text ?? ""}
@@ -2815,7 +2891,7 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
     const received = passCount > 1 ? await runPasses() : await runOnce({});
     const { text: out, stderr, conclusion } = received;
     const said = lastOutput(out, stderr);
-    const failed = (e) => {
+    const failed2 = (e) => {
       const reason = e instanceof Error ? e.message : String(e);
       const message = reason + (said !== "" ? `; the agent's last output:
   ${said}` : "; the agent printed nothing");
@@ -2836,7 +2912,7 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
           to: graph.legs.reconcile.reconciles.to
         }, legRun);
       } catch (e) {
-        throw failed(e);
+        throw failed2(e);
       }
     }
     try {
@@ -2879,7 +2955,7 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
       }
       return { ...positionOf(spec, answer?.answer, ctx.run ?? 1, reviewLimit), ...on ? { pr: on } : {}, ...fixHead ? { fixHead } : {}, ...concluded };
     } catch (e) {
-      throw failed(e);
+      throw failed2(e);
     }
   } finally {
     workspace?.cleanup();
@@ -2984,8 +3060,7 @@ async function runTests(ctx, course, leg, shipped) {
     ...verdict.tests === "red" ? { tail: verdict.tail } : {}
   };
 }
-function checkCandidate(ctx, { branch, oid }, sha2, script) {
-  const base = fetchDefault(ctx.checkout, defaultBranch(ctx));
+function checkCandidate(ctx, { branch, oid }, sha2, script, base = fetchDefault(ctx.checkout, defaultBranch(ctx))) {
   const tested = fetchPrHead(ctx.checkout, branch, oid);
   const git2 = (...args) => gitAt(ctx.checkout, args);
   const dir = mkdtempSync3(join8(tmpdir3(), "baton-run-tests-"));

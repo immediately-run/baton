@@ -1,4 +1,4 @@
-import { field, sha } from './rest';
+import { field, immutableId, sha } from './rest';
 
 type Read = (path: string) => Promise<unknown>;
 type Checks = (oid: string) => Promise<unknown[]>;
@@ -19,10 +19,46 @@ function conclusions(runs: unknown[], oid: string): Map<string, string | null> {
 
 const failed = (value: string | null | undefined) => value === 'failure' || value === 'timed_out';
 
-export type BaseIncident = { branch: string; testedBase: string; currentBase: string; state: 'waiting' | 'recovered' };
+export type BaseProof = { branch: string; testedBase: string; checks: string[] };
+export type BaseIncident = BaseProof & { currentBase: string; state: 'waiting' | 'recovered' };
 
-/** Use the check runs on the synthetic merge commit, never the head's rollup or a run's log.
- * A matching failure means the base is a blocker too, not that the PR is innocent. */
+export function baseProof(value: unknown): BaseProof | undefined {
+  const branch = field(value, 'branch'), testedBase = field(value, 'testedBase'), checks = field(value, 'checks');
+  if (typeof branch === 'string' && sha(testedBase) && Array.isArray(checks) && checks.length && checks.every((key) => typeof key === 'string')) {
+    return { branch, testedBase, checks };
+  }
+}
+
+export async function baseRecovery(read: Read, checks: Checks, proof: BaseProof, current: string): Promise<BaseIncident> {
+  const result = { ...proof, currentBase: current, state: 'waiting' as const };
+  if (proof.testedBase === current) return result;
+  const comparison = await read(`/compare/${proof.testedBase}...${current}`);
+  if (field(comparison, 'status') !== 'ahead') return result;
+  const latest = conclusions(await checks(current), current);
+  return proof.checks.every((key) => latest.get(key) === 'success') ? { ...result, state: 'recovered' } : result;
+}
+
+/** A head-attached Actions check counts only when the run itself pins the candidate SHA.
+ * Actions' `pull_requests` entries can track the live PR; they are not an event snapshot. */
+async function candidateActions(read: Read, checks: Checks, head: string, merge: string): Promise<unknown[]> {
+  const suites = new Map<number, boolean>();
+  const out: unknown[] = [];
+  for (const check of await checks(head)) {
+    const suite = field(check, 'check_suite', 'id');
+    if (field(check, 'head_sha') !== head || field(check, 'app', 'slug') !== 'github-actions' || !immutableId(suite)
+      || field(check, 'status') !== 'completed' || !failed(field(check, 'conclusion') as string | undefined)) continue;
+    if (!suites.has(suite)) {
+      const answer = await read(`/actions/runs?check_suite_id=${suite}&per_page=100`);
+      const runs = field(answer, 'workflow_runs');
+      const run = Array.isArray(runs) && runs.length === 1 && field(answer, 'total_count') === 1 ? runs[0] : null;
+      suites.set(suite, field(run, 'check_suite_id') === suite && field(run, 'event') === 'pull_request' && field(run, 'head_sha') === merge);
+    }
+    if (suites.get(suite)) out.push({ ...(check as object), head_sha: merge });
+  }
+  return out;
+}
+
+/** A matching failure means the base is a blocker too, not that the PR is innocent. */
 export async function githubBaseIncident(read: Read, checks: Checks,
   pr: { head: string; merge: string; branch: string; current: string }): Promise<BaseIncident | null> {
   if (!sha(pr.head) || !sha(pr.merge) || !sha(pr.current)) return null;
@@ -31,16 +67,12 @@ export async function githubBaseIncident(read: Read, checks: Checks,
   if (field(commit, 'sha') !== pr.merge || !Array.isArray(parents) || parents.length !== 2 || field(parents[1], 'sha') !== pr.head) return null;
   const base = field(parents[0], 'sha');
   if (!sha(base)) return null;
-  const runs = conclusions(await checks(pr.merge), pr.merge);
+  const direct = await checks(pr.merge);
+  const runs = conclusions(direct.length ? direct : await candidateActions(read, checks, pr.head, pr.merge), pr.merge);
   const red = [...runs].filter(([, value]) => failed(value)).map(([key]) => key);
   if (!red.length) return null;
   const baseline = conclusions(await checks(base), base);
   // An unrelated PR failure should not hide behind an incident on the branch.
   if (!red.every((key) => failed(baseline.get(key)))) return null;
-  const incident = { branch: pr.branch, testedBase: base, currentBase: pr.current };
-  if (base === pr.current) return { ...incident, state: 'waiting' };
-  const comparison = await read(`/compare/${base}...${pr.current}`);
-  if (field(comparison, 'status') !== 'ahead') return null;
-  const current = conclusions(await checks(pr.current), pr.current);
-  return { ...incident, state: red.every((key) => current.get(key) === 'success') ? 'recovered' : 'waiting' };
+  return baseRecovery(read, checks, { branch: pr.branch, testedBase: base, checks: red }, pr.current);
 }

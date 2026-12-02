@@ -4,7 +4,7 @@ import type { BranchCommit } from '../pr-markers';
 import { uneditedGithubComment, type GithubCommentText } from './github-comment';
 import type { FactContext, FactRead, ForgeRepo } from './types';
 import { field, sameRepository, sha } from './rest';
-import { githubBaseIncident } from './github-merge-checks';
+import { baseProof, baseRecovery, githubBaseIncident } from './github-merge-checks';
 
 /** How long one GitHub or token call may take before the sync fails (§6.3's bound). */
 const FETCH_TIMEOUT_MS = 30_000;
@@ -212,7 +212,7 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
       }
     }
     const listed = await list(conn, repo, tickets);
-    if (obs.outside && !entry && listed.some((pr) => pr.base?.ref != null)) {
+    if ((obs.outside || obs.baseWaits) && !entry && listed.some((pr) => pr.base?.ref != null)) {
       defaultBranch = ((await (await get(conn, `${conn.rest}/repos/${repo}`)).json()) as { default_branch?: string }).default_branch;
     }
     // Only a PR a live ticket owns needs its detail read; any other PR places no ticket and is
@@ -231,13 +231,28 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
     for (const pr of owned) {
       const info = await detailOf(conn, repo, pr);
       detail.set(pr.number, info);
-      if (pr.state !== 'open' || !identity(pr) || !defaultBranch || pr.base?.ref !== defaultBranch || !sha(pr.merge_commit_sha)
-        || !info.reviews.some((r) => verdictOf(r) === 'approve') || checksFromActions.has(`${conn.host}/${repo.toLowerCase()}`)) continue;
+      if (pr.state !== 'open' || !identity(pr) || !defaultBranch || pr.base?.ref !== defaultBranch || !sha(pr.head.sha)) continue;
+      const key = JSON.stringify([conn.host, pr.base.repo?.id ?? pr.base.repo?.node_id, pr.number, pr.head.sha]);
+      const waits = obs.baseWaits;
+      const prior = baseProof(field(waits?.previous, key));
+      if (prior?.branch === defaultBranch) {
+        if (waits) waits.next[key] = prior;
+        info.baseIncident = { ...prior, state: 'waiting', currentBase: prior.testedBase };
+      }
+      if (!info.baseIncident && (!sha(pr.merge_commit_sha) || !info.reviews.some((r) => verdictOf(r) === 'approve'))) continue;
+      if (checksFromActions.has(`${conn.host}/${repo.toLowerCase()}`)) continue;
       try {
         current ??= field(await read(`/git/ref/heads/${defaultBranch.split('/').map(encodeURIComponent).join('/')}`), 'object', 'sha');
         if (sha(current)) {
-          const incident = await githubBaseIncident(read, checks, { head: pr.head.sha, merge: pr.merge_commit_sha, branch: defaultBranch, current });
-          if (incident) info.baseIncident = incident;
+          const incident = info.baseIncident ? await baseRecovery(read, checks, info.baseIncident, current)
+            : sha(pr.merge_commit_sha) ? await githubBaseIncident(read, checks, { head: pr.head.sha, merge: pr.merge_commit_sha, branch: defaultBranch, current }) : null;
+          if (incident) {
+            info.baseIncident = incident;
+            if (waits) {
+              if (incident.state === 'waiting') waits.next[key] = { branch: incident.branch, testedBase: incident.testedBase, checks: incident.checks };
+              else delete waits.next[key];
+            }
+          }
         }
       } catch (e) {
         const { status, limited } = e as { status?: number; limited?: boolean };

@@ -80,9 +80,13 @@ Not built, each a design its rule below still states:
     The standard GitHub `create-pr` reader uses `default-branch-red` for a merge check wait
     when every observed failed check on the PR's synthetic merge also failed on its first
     parent, matched by check name and forge app. The second parent must be the PR's head.
-    A newer descendant with those checks successful no longer posts the wait. The merge leg
-    can suspend on the same evidence without spending a failed attempt. Its home-candidate
-    test still runs on recovery, without updating the PR head or bypassing forge protection.
+    A check attached to the PR head counts only if the forge identifies the tested merge SHA
+    independently of the live PR association. A wait for the same open PR, head and target
+    survives missing or refreshed merge refs. A newer descendant with those checks successful
+    lifts it. The merge leg can suspend on the same evidence without spending a failed attempt.
+    Its home-candidate test still runs on recovery without updating the PR head. A passing
+    local check cannot authorize a head-only merge: without a landing operation that enforces
+    base freshness, the leg stops before delegating the merge.
   - **Why a leg cannot start.** `GET
     /v1/repositories/{repository}/tickets/{ticket}/prerequisites[?leg=<leg>][&runner=me]`
     (default the queued leg) and `baton leg why <ticket> [<leg>]` return `{leg, ready,

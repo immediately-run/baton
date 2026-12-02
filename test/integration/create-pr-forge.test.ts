@@ -17,9 +17,6 @@ import { CODE_REPO, createPrForge, PR_URL } from '../lib/createPrForge';
 import { testRunner } from '../lib/runnerRig';
 import { makeKey } from '../lib/sshKeys';
 import config from '../../.baton/baton.json';
-import { build } from 'esbuild';
-import { stubSource } from '../../src/defaults/stubs';
-import { builtIn } from '../../src/defaults/courses';
 
 const coursePath = '.baton/courses/create-pr';
 const source = join(import.meta.dirname, '../..');
@@ -435,9 +432,6 @@ describe('shipped create-pr against a fake forge', () => {
   });
 
   it('S-BTN-372 suspends on the forge-proved base failure, then blocks a red current candidate', async () => {
-    const launcher = await build({ stdin: { contents: stubSource(builtIn('create-pr')!, 'merge'), resolveDir: source },
-      platform: 'node', target: 'node22', format: 'esm', bundle: true, write: false });
-    writeFileSync(join(home, coursePath, 'legs/merge.mjs'), launcher.outputFiles[0].contents);
     const f = forge!;
     const api = `/repos/${CODE_REPO}`;
     const base = pushFiles('main', { 'base.txt': 'old base' });
@@ -448,8 +442,18 @@ describe('shipped create-pr against a fake forge', () => {
       f.routes[`${api}/commits/${oid}/check-runs?filter=latest`] = { total_count: 1,
         check_runs: [{ name: 'CI', head_sha: oid, status: 'completed', app: { id: 1 }, conclusion }] };
     };
-    check(merge, 'failure');
+    f.routes[`${api}/commits/${merge}/check-runs?filter=latest`] = { total_count: 0, check_runs: [] };
+    f.routes[`${api}/commits/${f.pr.head.sha}/check-runs?filter=latest`] = { total_count: 1,
+      check_runs: [{ name: 'CI', head_sha: f.pr.head.sha, status: 'completed', app: { id: 1, slug: 'github-actions' },
+        check_suite: { id: 42 }, conclusion: 'failure' }] };
+    const actions = `${api}/actions/runs?check_suite_id=42`;
+    const run = { check_suite_id: 42, event: 'pull_request', head_sha: f.pr.head.sha,
+      pull_requests: [{ number: 7, base: { sha: base }, head: { sha: f.pr.head.sha } }] };
+    f.routes[actions] = { total_count: 1, workflow_runs: [run] };
     check(base, 'failure');
+    // The association can be the live PR even on an older run. It doesn't prove the tested base.
+    await expect(stub('merge', 'reviewed', true)).rejects.toThrow('no base-bound landing operation');
+    run.head_sha = merge;
     expect(await stub('merge', 'reviewed', true)).toMatchObject({ suspend: true, reached: 'reviewed', next: 'merge', evidence: null });
     check(base, 'success');
     const current = pushFiles('main', { 'package.json': '{"scripts":{"test":"exit 1"}}' });
@@ -460,10 +464,23 @@ describe('shipped create-pr against a fake forge', () => {
     // Neither the old failed candidate nor a green check on the new base alone replaces testing
     // the approved head and the new base together.
     await expect(stub('merge', 'reviewed', true)).rejects.toThrow('refusing to merge: npm run test exited 1');
+    f.routes[actions] = { total_count: 0, workflow_runs: [] };
     check(merge, 'success');
     await expect(stub('merge', 'reviewed', true)).rejects.toThrow('refusing to merge: npm run test exited 1');
     expect(f.merge.attempts).toBe(0);
     expect(gitText(remote, 'rev-parse', branch)).toBe(f.pr.head.sha);
+  });
+
+  it('S-BTN-372 does not launch a head-only merge when the base moves after the candidate test', async () => {
+    const testedBase = gitText(remote, 'rev-parse', 'main');
+    const nextBase = pushFiles(branch, { 'next-base.txt': 'concurrent change' });
+    forge!.pr.head.sha = nextBase;
+    const bin = join(dir, 'npm');
+    // The fake check passes and moves the remote default branch before returning to the stub.
+    writeFileSync(bin, `#!/bin/sh\nexec git --git-dir='${remote}' update-ref refs/heads/main '${nextBase}' '${testedBase}'\n`, { mode: 0o755 });
+    await expect(stub('merge', 'reviewed', true)).rejects.toThrow('default branch moved while testing');
+    expect(gitText(remote, 'rev-parse', 'main')).toBe(nextBase);
+    expect(forge!.merge.attempts).toBe(0);
   });
 
   it('S-BTN-372 queues both merge legs on recovery and raises one repository condition', async () => {
@@ -500,6 +517,12 @@ describe('shipped create-pr against a fake forge', () => {
     const current = pushFiles('main', { 'base.txt': 'fixed base' });
     f.routes[`${api}/git/ref/heads/main`] = { object: { sha: current } };
     f.routes[`${api}/compare/${base}...${current}`] = { status: 'ahead' };
+    f.pr.merge_commit_sha = 'd'.repeat(40); // refresh to a candidate that has no checks
+    f.prs[1].merge_commit_sha = null; // GitHub has not recomputed this ref yet
+    check(current, 'queued');
+    await sync();
+    expect(await next()).toEqual(['T-1', 'T-2'].map((id) => ({ ticket_id: `home:${id}`, state: 'waiting', waiting_on: 'default-branch-red' })));
+    expect(await notice()).toEqual([{ ticket_id: null, outcome: 'open' }]);
     check(current, 'success');
     await sync();
     expect(await next()).toEqual(['T-1', 'T-2'].map((id) => ({ ticket_id: `home:${id}`, state: 'ready', waiting_on: null })));

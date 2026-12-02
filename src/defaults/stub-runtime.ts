@@ -253,7 +253,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
   const repositories = ticketRepositories(ticketText, settings.repos);
   const fix = course === 'create-pr' && leg === 'fix';
   const merge = course === 'create-pr' && leg === 'merge';
-  if (fix) {
+  if (fix || merge) {
     const merged = await alreadyMerged(ctx, entry, repositories, ticketText);
     if (merged) return merged;
   }
@@ -325,7 +325,8 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
     }
   }
   const waived = ctx.decision_answers?.some((a) => a.decision === UNREACHABLE && a.answer === 'skip');
-  if (merge && !waived && (ctx.claim?.station === 'reviewed' || ctx.claim?.station === 'adjudicated')) {
+  // A registered plain-git home has no home PR; its siblings are gated on their own forge.
+  if (merge && !waived && ctx.forge_home?.forge !== 'git' && (ctx.claim?.station === 'reviewed' || ctx.claim?.station === 'adjudicated')) {
     const selected = await gateBranch(ctx, entry, repositories, ticketText);
     if (selected) {
       // A claim can outlive a sync observation. Test the live pair rather than trusting a
@@ -343,11 +344,12 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       const { tested, verdict } = checkCandidate(ctx, selected, sha, script, base);
       if (verdict.tests === 'red') throw new LegError('error.blocked', `refusing to merge: ${verdict.tail}`);
       fetchPrHead(ctx.checkout, selected.branch, tested);
-      if (fetchDefault(ctx.checkout, defaultBranch(ctx)) !== base) {
+      if (fetchDefault(ctx.checkout, branch) !== base) {
         throw new LegError('error.transient', 'refusing to merge: the default branch moved while testing; retest the current candidate');
       }
-      text = `${text ?? ''}\n\nThe stub tested PR head ${tested} with default branch ${base}. If either ref has moved before merging, stop; the new candidate has not passed. Use the forge's expected head check when merging.\n`;
-      if (incident?.state === 'recovered') text += `The forge reported matching failures on the old base ${incident.testedBase}, now green on ${base}. The older merge result is not a verdict on this candidate. Do not bypass forge protection or push to the PR head to get a new check. If the forge requires a new run, use its current-base check or merge queue if available.\n`;
+      // The agent's expected-head merge cannot compare-and-swap the base. Even another fetch
+      // immediately before calling that API cannot close the race. Do not delegate the write.
+      throw new LegError('error.blocked', `refusing to merge: head ${tested} passed on ${branch} at ${base}, but this launcher has no base-bound landing operation; use a forge merge queue that tests the current candidate`);
     }
   }
   // B-311: the reconcile agent reads the claim's context after its instructions, as references.

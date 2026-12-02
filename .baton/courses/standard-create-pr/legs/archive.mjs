@@ -846,6 +846,30 @@ function conclusions(runs, oid) {
   return result;
 }
 var failed = (value) => value === "failure" || value === "timed_out";
+async function baseRecovery(read, checks, proof, current) {
+  const result = { ...proof, currentBase: current, state: "waiting" };
+  if (proof.testedBase === current) return result;
+  const comparison = await read(`/compare/${proof.testedBase}...${current}`);
+  if (field(comparison, "status") !== "ahead") return result;
+  const latest = conclusions(await checks(current), current);
+  return proof.checks.every((key) => latest.get(key) === "success") ? { ...result, state: "recovered" } : result;
+}
+async function candidateActions(read, checks, head, merge) {
+  const suites = /* @__PURE__ */ new Map();
+  const out = [];
+  for (const check of await checks(head)) {
+    const suite = field(check, "check_suite", "id");
+    if (field(check, "head_sha") !== head || field(check, "app", "slug") !== "github-actions" || !immutableId(suite) || field(check, "status") !== "completed" || !failed(field(check, "conclusion"))) continue;
+    if (!suites.has(suite)) {
+      const answer = await read(`/actions/runs?check_suite_id=${suite}&per_page=100`);
+      const runs = field(answer, "workflow_runs");
+      const run2 = Array.isArray(runs) && runs.length === 1 && field(answer, "total_count") === 1 ? runs[0] : null;
+      suites.set(suite, field(run2, "check_suite_id") === suite && field(run2, "event") === "pull_request" && field(run2, "head_sha") === merge);
+    }
+    if (suites.get(suite)) out.push({ ...check, head_sha: merge });
+  }
+  return out;
+}
 async function githubBaseIncident(read, checks, pr) {
   if (!sha(pr.head) || !sha(pr.merge) || !sha(pr.current)) return null;
   const commit = await read(`/git/commits/${pr.merge}`);
@@ -853,17 +877,13 @@ async function githubBaseIncident(read, checks, pr) {
   if (field(commit, "sha") !== pr.merge || !Array.isArray(parents) || parents.length !== 2 || field(parents[1], "sha") !== pr.head) return null;
   const base = field(parents[0], "sha");
   if (!sha(base)) return null;
-  const runs = conclusions(await checks(pr.merge), pr.merge);
+  const direct = await checks(pr.merge);
+  const runs = conclusions(direct.length ? direct : await candidateActions(read, checks, pr.head, pr.merge), pr.merge);
   const red = [...runs].filter(([, value]) => failed(value)).map(([key]) => key);
   if (!red.length) return null;
   const baseline = conclusions(await checks(base), base);
   if (!red.every((key) => failed(baseline.get(key)))) return null;
-  const incident = { branch: pr.branch, testedBase: base, currentBase: pr.current };
-  if (base === pr.current) return { ...incident, state: "waiting" };
-  const comparison = await read(`/compare/${base}...${pr.current}`);
-  if (field(comparison, "status") !== "ahead") return null;
-  const current = conclusions(await checks(pr.current), pr.current);
-  return { ...incident, state: red.every((key) => current.get(key) === "success") ? "recovered" : "waiting" };
+  return baseRecovery(read, checks, { branch: pr.branch, testedBase: base, checks: red }, pr.current);
 }
 
 // src/defaults/forges/rest-facts.ts
@@ -2610,7 +2630,7 @@ async function runAgent(ctx, { course, leg, names, spec, readsOnly: readsOnly2, 
   const repositories = ticketRepositories(ticketText, settings.repos);
   const fix = course === "create-pr" && leg === "fix";
   const merge = course === "create-pr" && leg === "merge";
-  if (fix) {
+  if (fix || merge) {
     const merged = await alreadyMerged(ctx, entry, repositories, ticketText);
     if (merged) return merged;
   }
@@ -2661,7 +2681,7 @@ The stub left an in-progress merge on ${branch}: resolve its conflicts first, re
     }
   }
   const waived = ctx.decision_answers?.some((a) => a.decision === UNREACHABLE && a.answer === "skip");
-  if (merge && !waived && (ctx.claim?.station === "reviewed" || ctx.claim?.station === "adjudicated")) {
+  if (merge && !waived && ctx.forge_home?.forge !== "git" && (ctx.claim?.station === "reviewed" || ctx.claim?.station === "adjudicated")) {
     const selected = await gateBranch(ctx, entry, repositories, ticketText);
     if (selected) {
       const script = gateScript(ctx, course, shipped, sha2);
@@ -2676,15 +2696,10 @@ The stub left an in-progress merge on ${branch}: resolve its conflicts first, re
       const { tested, verdict } = checkCandidate(ctx, selected, sha2, script, base);
       if (verdict.tests === "red") throw new LegError("error.blocked", `refusing to merge: ${verdict.tail}`);
       fetchPrHead(ctx.checkout, selected.branch, tested);
-      if (fetchDefault(ctx.checkout, defaultBranch(ctx)) !== base) {
+      if (fetchDefault(ctx.checkout, branch) !== base) {
         throw new LegError("error.transient", "refusing to merge: the default branch moved while testing; retest the current candidate");
       }
-      text = `${text ?? ""}
-
-The stub tested PR head ${tested} with default branch ${base}. If either ref has moved before merging, stop; the new candidate has not passed. Use the forge's expected head check when merging.
-`;
-      if (incident?.state === "recovered") text += `The forge reported matching failures on the old base ${incident.testedBase}, now green on ${base}. The older merge result is not a verdict on this candidate. Do not bypass forge protection or push to the PR head to get a new check. If the forge requires a new run, use its current-base check or merge queue if available.
-`;
+      throw new LegError("error.blocked", `refusing to merge: head ${tested} passed on ${branch} at ${base}, but this launcher has no base-bound landing operation; use a forge merge queue that tests the current candidate`);
     }
   }
   if (reconcile) text = `${text ?? ""}

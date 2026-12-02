@@ -496,6 +496,7 @@ function adjudicationOf(fact: PrFact): 'merge' | 'owner' | null {
  *  claims finished with an evidence pointer — what a marker in git is judged against. */
 export interface BatonRecord {
   home?: ForgeRegistration;
+  base_waits?: unknown;
   outside?: import('./outside-work').OutsideRecord;
   /** Each answer's time is Baton's clock, so a granted fix can be joined to its answer. */
   answers?: { ticket: string; decision: string; answer: string; answered_at?: number }[];
