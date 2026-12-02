@@ -195,9 +195,18 @@ async function confirmEvidence(evidence: string) {
   expect(await end()).toMatchObject({ id: claim.id, confirmed_at: time });
 }
 
-async function review(verdict: 'approve' | 'changes') {
+async function openForReview() {
+  await sync();
+  expect((await run('implement')).outcome).toMatchObject({ end_reason: 'suspended:pr-open' });
+  await sync();
+  expect((await run('run-tests')).outcome).toMatchObject({ end_reason: 'suspended:pr-open' });
+  forge!.pr.head.sha = gitText(remote, 'rev-parse', `refs/heads/${branch}`);
   await sync();
   expect(await station()).toEqual({ station: 'pr-open', next_leg: 'review' });
+}
+
+async function review(verdict: 'approve' | 'changes') {
+  await openForReview();
   vi.stubEnv('TEST_VERDICT', verdict);
   const { outcome, log } = await run('review');
   expect(outcome, log.join('\n')).toMatchObject({ end_reason: 'suspended:reviewed' });
@@ -229,7 +238,7 @@ describe('shipped create-pr against a fake forge', () => {
     vi.stubEnv('TEST_PASS_LOG', log);
     vi.stubEnv('TEST_PASS_SILENT', '1');
     vi.stubEnv('TEST_VERDICT', 'approve');
-    await sync();
+    await openForReview();
     const { outcome, log: lines } = await run('review');
     expect(outcome, lines.join('\n')).toMatchObject({ end_reason: 'released:cannot-finish:contract-output' });
     expect(lines.join('\n')).toContain('pass 1 of 2 left no findings list');

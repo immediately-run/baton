@@ -578,21 +578,24 @@ function noPushPlacement(path: Step[], pr: PrFact, markers: GateMarker[], journa
   if (fixIndex < 0) return;
   const fix = journal[fixIndex];
   const reviewIndex = journal.findIndex((r) => r.leg === 'review');
-  const review = input.reviews.current.at(-1);
   const reviewRun = journal[reviewIndex];
+  const review = input.reviews.current.find((r) => r.url === reviewRun?.evidence);
   const head = pr.commits?.at(-1)?.sha;
   const sinceFix = journal.slice(0, fixIndex);
   const runTests = () => at('fixed', path, [{ leg: 'run-tests', state: 'ready', waiting_on: null }]);
   const fallback = fixStart(fix) && !sinceFix.some((r) => r.leg === 'run-tests') ? runTests : () => undefined;
   if (reviewIndex <= fixIndex || !head || !pr.commits || ((pr.headSha ?? pr.headOid) && (pr.headSha ?? pr.headOid) !== head)
     || !review || review.url !== reviewRun.evidence || verdictOf(review) !== 'changes') return fallback();
-  const rounds = input.reviews.historical + input.reviews.current.length;
+  const rounds = path.filter((step) => step.leg === 'review').length;
   const ownerQuestion = input.reviews.questions.get(reviewRun.evidence);
   if (ownerQuestion) {
     const decision = reviewQuestionDecision(rounds, ownerQuestion, pr.url ?? null);
     if (!decision.options?.some((o) => o.id === input.answers.get(decision.id))) {
       return { ...at('fixed', path, []), decisions: [decision] };
     }
+    // The synthetic changes verdict represents an owner question, not ordinary findings.
+    // Its answered fix follows B-437's retest, even when it did not push.
+    return fallback();
   }
   const tested = journal.slice(reviewIndex + 1).find((r) => r.leg === 'run-tests');
   const gate = journal.slice(fixIndex + 1).find((r) => r.leg === 'run-tests');
@@ -972,7 +975,9 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
     const fixesByQuestion = reviews.current.map((v, index) => {
       const question = v.url ? reviews.questions.get(v.url) : undefined;
       if (!question) return undefined;
-      const decision = reviewQuestionDecision(reviews.historical + index + 1, question, null);
+      const round = index === reviews.current.length - 1 && recorded?.station === 'fixed' && recorded.path
+        ? recorded.path.filter((step) => step.leg === 'review').length : reviews.historical + index + 1;
+      const decision = reviewQuestionDecision(round, question, null);
       const answeredAt = mineAnswers.find((a) => a.decision === decision.id && decision.options?.some((o) => o.id === a.answer))?.answered_at;
       const reviewIndex = record.findIndex((r) => r.evidence === v.url && r.ticket === t.id && r.leg === 'review');
       return answeredAt == null ? undefined : record.slice(0, reviewIndex).findLast((f) => f.ticket === t.id && f.leg === 'fix'
@@ -1018,12 +1023,12 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
     // first open one.
     const withChanges = open.filter((f) => f.reviews.some((r) => verdictOf(r) === 'changes'));
     const url = (withChanges.at(-1) ?? open[0] ?? mine[0]).url ?? null;
+    const journal = record.filter((r) => r.ticket === t.id);
     const position = graph.legs?.reconcile && recorded?.path && ['pr-open', 'reviewed', 'fixed', 'adjudicated'].includes(recorded.station)
       ? { station: recorded.station, path: recorded.path } : undefined;
     const input = {
       gate, commits, answers, roundAnswers, url, unreachable, reviewFixes, reviews, position, questionFix, questionFixes,
     };
-    const journal = record.filter((r) => r.ticket === t.id);
     const fixedPlacement = position?.station !== 'fixed' ? undefined
       : open.length === 1 && home.length === 1 && home[0].sameRepository !== false
         ? noPushPlacement(position.path, home[0], counted.get(home[0])!, journal, input, bounds)

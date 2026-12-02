@@ -109,9 +109,10 @@ count from its recorded verdict when present; findings and replies stay on the P
 No gate or review runs while the question is open. Only an owner can answer: `fix`
 (recommended) starts another fix with the recorded answer, `review` requests a new gate and
 review, and `park` applies an owner hold. None is approval or closes findings. A new no-push
-fix gets a new question, without spending a review round. An unanswered owner-only review
-question takes precedence. Red heads and changes spanning repositories keep their existing
-gate behavior.
+fix gets a new question, without spending a review round. Unrelated ticket activity cannot
+age out a live wait or its answer. An unanswered owner-only review question takes precedence;
+its answered fix still runs the normal gate. Red heads and changes spanning repositories
+keep their existing gate behavior.
 
 **Later review rounds converge (B-432).** Round one reads the whole change. A later round reads
 the findings still open, their replies and the delta since the head the previous round reviewed

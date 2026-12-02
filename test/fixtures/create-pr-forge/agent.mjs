@@ -4,7 +4,10 @@ import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 const { BATON_LEG: leg, BATON_TICKET_FILE: ticket, TEST_PR_URL: pr, TEST_VERDICT: verdict, TEST_MERGE_BASE: base } = process.env;
 const ref = 'origin/claude/T-1-fixture';
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' });
-if (leg === 'review') {
+if (leg === 'implement') {
+  // The fake forge already has the agent's open PR; the shipped stub verifies it.
+  console.log(pr);
+} else if (leg === 'review') {
   // B-433: record each start, then a blind pass writes its findings; the merge pass answers.
   const { BATON_PASS: pass, BATON_REVIEW_MODE: mode, BATON_PASS_OUTPUT: output, BATON_PASS_OUTPUTS: outputs } = process.env;
   if (process.env.TEST_PASS_LOG) appendFileSync(process.env.TEST_PASS_LOG, `${JSON.stringify({ pass: pass ?? null, mode: mode ?? null, outputs: outputs ? outputs.split(':').map((f) => JSON.parse(readFileSync(f, 'utf8'))) : null })}\n`);

@@ -513,20 +513,21 @@ function noPushPlacement(path, pr, markers, journal, input, bounds) {
   if (fixIndex < 0) return;
   const fix = journal[fixIndex];
   const reviewIndex = journal.findIndex((r) => r.leg === "review");
-  const review = input.reviews.current.at(-1);
   const reviewRun = journal[reviewIndex];
+  const review = input.reviews.current.find((r) => r.url === reviewRun?.evidence);
   const head = pr.commits?.at(-1)?.sha;
   const sinceFix = journal.slice(0, fixIndex);
   const runTests = () => at("fixed", path, [{ leg: "run-tests", state: "ready", waiting_on: null }]);
   const fallback = fixStart(fix) && !sinceFix.some((r) => r.leg === "run-tests") ? runTests : () => void 0;
   if (reviewIndex <= fixIndex || !head || !pr.commits || (pr.headSha ?? pr.headOid) && (pr.headSha ?? pr.headOid) !== head || !review || review.url !== reviewRun.evidence || verdictOf(review) !== "changes") return fallback();
-  const rounds = input.reviews.historical + input.reviews.current.length;
+  const rounds = path.filter((step) => step.leg === "review").length;
   const ownerQuestion = input.reviews.questions.get(reviewRun.evidence);
   if (ownerQuestion) {
     const decision2 = reviewQuestionDecision(rounds, ownerQuestion, pr.url ?? null);
     if (!decision2.options?.some((o) => o.id === input.answers.get(decision2.id))) {
       return { ...at("fixed", path, []), decisions: [decision2] };
     }
+    return fallback();
   }
   const tested = journal.slice(reviewIndex + 1).find((r) => r.leg === "run-tests");
   const gate = journal.slice(fixIndex + 1).find((r) => r.leg === "run-tests");
@@ -803,7 +804,8 @@ function stationsPr(ctx) {
     const fixesByQuestion = reviews.current.map((v, index) => {
       const question2 = v.url ? reviews.questions.get(v.url) : void 0;
       if (!question2) return void 0;
-      const decision = reviewQuestionDecision(reviews.historical + index + 1, question2, null);
+      const round = index === reviews.current.length - 1 && recorded?.station === "fixed" && recorded.path ? recorded.path.filter((step) => step.leg === "review").length : reviews.historical + index + 1;
+      const decision = reviewQuestionDecision(round, question2, null);
       const answeredAt = mineAnswers.find((a) => a.decision === decision.id && decision.options?.some((o) => o.id === a.answer))?.answered_at;
       const reviewIndex = record.findIndex((r) => r.evidence === v.url && r.ticket === t.id && r.leg === "review");
       return answeredAt == null ? void 0 : record.slice(0, reviewIndex).findLast((f) => f.ticket === t.id && f.leg === "fix" && f.reached === "fixed" && f.from === "reviewed" && f.finished_at != null && f.finished_at >= answeredAt);
@@ -831,6 +833,7 @@ function stationsPr(ctx) {
     const gate = answers.get(UNREACHABLE) === "skip" ? "green" : unreachable.length ? "unreachable" : homeGate === "red" || ci === "red" ? "red" : homeGate === "open" ? "open" : ci === "running" ? "ci" : "green";
     const withChanges = open.filter((f) => f.reviews.some((r) => verdictOf(r) === "changes"));
     const url = (withChanges.at(-1) ?? open[0] ?? mine[0]).url ?? null;
+    const journal = record.filter((r) => r.ticket === t.id);
     const position = graph.legs?.reconcile && recorded?.path && ["pr-open", "reviewed", "fixed", "adjudicated"].includes(recorded.station) ? { station: recorded.station, path: recorded.path } : void 0;
     const input = {
       gate,
@@ -845,7 +848,6 @@ function stationsPr(ctx) {
       questionFix,
       questionFixes
     };
-    const journal = record.filter((r) => r.ticket === t.id);
     const fixedPlacement = position?.station !== "fixed" ? void 0 : open.length === 1 && home.length === 1 && home[0].sameRepository !== false ? noPushPlacement(position.path, home[0], counted.get(home[0]), journal, input, bounds) : home.length === 1 && position.path.at(-1)?.leg === "fix" && journal[0]?.leg === "fix" && fixStart(journal[0]) ? at("fixed", position.path, [{ leg: "run-tests", state: "ready", waiting_on: null }]) : void 0;
     const placed = (fact.state === "open" ? questionPlacement : void 0) ?? fixedPlacement ?? placeOf(fact, graph, bounds, false, input);
     const queued = position && recorded?.next_leg;
