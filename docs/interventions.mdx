@@ -2749,3 +2749,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** 1800 s merge-gate timeouts on vltava2 even at --concurrency 1 (B-449 at about 15:08 CET); B-454's merge then timed out too (released:cannot-finish:spec at adjudicated, about 15:39 CET)
 - **Resolution:** on the owner's word, the vltava2 session drained the runner at 15:10 CET; it exited with code 0 after B-454's leg and stays stopped. baton-39 retried B-454 for bering with the owner key and dispatched a sync. The owner later noted that vltava2 is still worth a 25% gain and a place to try Fieldhouse changes; its future role is open
 - **Autonomous handling:** none: a capacity decision
+
+## 2026-12-02 15:56 — #580 merged (B-464, B-465 filed); B-462's review question left to the owner
+
+- **Host:** bering
+- **Tickets:** B-464, B-465 (#580); B-462 (#564)
+- **Why it was needed:** the owner asked for host test-gate bounds and for B-438's class of refused merges to be prevented; the tickets PR's test passed on the merge with 3299c8ae (current main), and guard.sh read no merge leg anywhere. Separately, B-462's review (round 6 of 8, 15:43) asked the owner whether to plan prerequisite work (candidate-bound CI evidence and safe landing) or pause B-462, and the claim ended released:cannot-finish:contract-output though its review-question output fits std:review-question@1; B-462 is held behind baton:retries
+- **Resolution:** merged #580 with --match-head-commit (6e91b902). B-462 not retried: a retry reruns the review, which asks the same question; the question and the contract-output end are put to the owner
+- **Autonomous handling:** a review that asks the owner a question should post it as a decision, not end contract-output; the cause is not in the runner log
