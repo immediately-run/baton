@@ -219,6 +219,29 @@ function reviewQuestionDecision(round, question, url) {
   };
 }
 
+// src/defaults/merge-owner.ts
+import { createHash as createHash2 } from "node:crypto";
+var NAME3 = "merge-owner";
+var mergeOwnerId = (claim) => `${NAME3}-${claim}`;
+function mergePermission({ pr, head }) {
+  const key = createHash2("sha256").update(JSON.stringify([pr, head])).digest("hex").slice(0, 24);
+  return `merge-${key}`;
+}
+function mergeOwnerDecision({ claim, value }) {
+  return {
+    id: mergeOwnerId(claim),
+    leg: "merge",
+    asks: "owner",
+    url: value.pr,
+    question: value.reason,
+    options: [
+      { id: "owner", label: "I will land this change" },
+      { id: mergePermission(value), label: `Merge may land ${value.head}` },
+      { id: "fix", label: "Send back to fix" }
+    ]
+  };
+}
+
 // src/defaults/course-pr.ts
 var DEFAULT_BRANCH_PATTERN = "claude/{ticket}-*";
 var DEFAULT_CREATE_PR_REVIEW_ROUNDS = 3;
@@ -444,6 +467,24 @@ var boundsOf = (graph) => ({
 var SPEC_LEGS = { open: "converse", opened: "spec-open", back: "address", backTo: "spec-open" };
 var at = (station, path, next) => ({ station, path, next_leg: next[0]?.leg ?? null, next_source: "course", handoff_url: null, next, bars: {} });
 var noMarkers = (stations) => ({ stations, markers: [], course_data: {} });
+function mergeOwnerPlacement(station, path, requests, open) {
+  const seen = /* @__PURE__ */ new Set();
+  const unique = requests.filter((r) => {
+    const key = mergePermission(r.value);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  const waiting = at(station, path, [{ leg: "merge", state: "waiting", waiting_on: "owner" }]);
+  const unanswered = unique.find((r) => r.answer === null);
+  if (unanswered) return { ...waiting, decisions: [mergeOwnerDecision(unanswered)] };
+  if (station !== "reviewed" && station !== "adjudicated") return;
+  const applies = (r) => open.some((f) => f.url === r.value.pr && (f.headSha ?? f.headOid) === r.value.head);
+  if (unique.some((r) => r.answer === "fix" && !r.advanced && applies(r))) {
+    return at(station, path, [{ leg: "fix", state: "ready", waiting_on: null }]);
+  }
+  if (unique.some((r) => r.answer === "owner" && (applies(r) || !open.length))) return waiting;
+}
 var closesOfTicket = (t) => {
   const c = t.course?.closes;
   if (!Array.isArray(c)) return [];
@@ -648,6 +689,12 @@ function stationsPr(ctx) {
   const markers = [];
   const bounds = boundsOf(graph);
   const record = ctx.baton?.legs ?? [];
+  const mergeRequests2 = /* @__PURE__ */ new Map();
+  for (const r of ctx.baton?.merge_owner_requests ?? []) if (r.leg === "merge") {
+    const list = mergeRequests2.get(r.ticket) ?? [];
+    list.push(r);
+    mergeRequests2.set(r.ticket, list);
+  }
   const stationQuestions = new Map((ctx.baton?.station_questions ?? []).map((q) => [q.ticket, q]));
   const verdictByUrl = /* @__PURE__ */ new Map();
   if (bounds.gate) for (const f of ctx.facts) for (const v of f.reviews) {
@@ -660,6 +707,13 @@ function stationsPr(ctx) {
     if (ctx.closed.has(t.id)) continue;
     const mine = ctx.facts.filter((f) => f.state !== "closed" && ticketOwns(t, f, patterns, ctx.repository));
     const recorded = ctx.baton?.outside?.positions[t.id];
+    const requests = mergeRequests2.get(t.id) ?? [];
+    const open = mine.filter((f) => f.state === "open");
+    const mergePlacement = bounds.gate && requests.length && recorded?.path ? mergeOwnerPlacement(recorded.station, recorded.path, requests, open) : void 0;
+    if (mergePlacement && (!mine.length || mergePlacement.decisions?.length)) {
+      stations[t.id] = mergePlacement;
+      continue;
+    }
     const question = stationQuestions.get(t.id);
     let questionPlacement;
     if (bounds.gate && recorded?.station === "reviewed" && recorded.path?.at(-1)?.leg === "review" && question) {
@@ -731,7 +785,6 @@ function stationsPr(ctx) {
     for (const ev of commits) {
       if (ev.kind === "tests" && retestFix?.finished_at != null && postFixGates?.has(ev.m.sha)) ev.t = Math.max(ev.t, retestFix.finished_at);
     }
-    const open = mine.filter((f) => f.state === "open");
     const isHome = (f) => f.repository == null || ctx.repository == null || sameRepo(f.repository, ctx.repository);
     const home = open.filter(isHome);
     const unreachable = home.length <= 1 ? [] : open.map((f) => `${f.repository ?? ctx.repository ?? "the home repository"}#${f.number}`);
@@ -747,7 +800,7 @@ function stationsPr(ctx) {
     const withChanges = open.filter((f) => f.reviews.some((r) => verdictOf(r) === "changes"));
     const url = (withChanges.at(-1) ?? open[0] ?? mine[0]).url ?? null;
     const position = graph.legs?.reconcile && recorded?.path && ["pr-open", "reviewed", "fixed", "adjudicated"].includes(recorded.station) ? { station: recorded.station, path: recorded.path } : void 0;
-    const placed = (fact.state === "open" ? questionPlacement : void 0) ?? placeOf(fact, graph, bounds, false, {
+    const placed = (open.length ? mergePlacement : void 0) ?? (fact.state === "open" ? questionPlacement : void 0) ?? placeOf(fact, graph, bounds, false, {
       gate,
       commits,
       answers,
@@ -761,7 +814,7 @@ function stationsPr(ctx) {
       questionFixes
     });
     const queued = position && recorded?.next_leg;
-    if (!questionPlacement && queued && placed.station === position.station && placed.next_leg && placed.next_leg !== queued && (position.station === "fixed" || isReplacementAtReviewed(position.station, reviews) || queued === "adjudicate" || placed.next_leg === "adjudicate")) {
+    if (!questionPlacement && queued && placed.station === position.station && placed.next_leg && placed.next_leg !== queued && (requests.length > 0 || position.station === "fixed" || isReplacementAtReviewed(position.station, reviews) || queued === "adjudicate" || placed.next_leg === "adjudicate")) {
       placed.next.push({ leg: queued, state: "waiting", waiting_on: "exhausted" });
     }
     stations[t.id] = placed;

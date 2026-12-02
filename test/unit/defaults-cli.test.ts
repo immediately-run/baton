@@ -1234,7 +1234,7 @@ describe('baton repo init, through the built CLI', () => {
       await expect(stub.run(ctx)).rejects.toThrow(/or the leg fails here; the agent printed nothing$/);
       writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(scaffolded), agent_command: 'sh -c "echo working; echo A-1 is already delivered on main, so no PR; echo provider said: insufficient balance >&2"' }));
       const explained = { ...ctx, snapshot: { sha: commitAll(root) } };
-      await expect(stub.run(explained)).rejects.toThrow(/no open PR on a branch matching claude\/A-1-\*[^\n]*; the agent's last output:\n {2}working\n {2}A-1 is already delivered on main, so no PR\n {2}provider said: insufficient balance$/);
+      await expect(stub.run(explained)).rejects.toThrow(/no open PR on a branch matching claude\/A-1-\*[^\n]*; last stderr:\n {2}provider said: insufficient balance; last stdout:\n {2}working\n {2}A-1 is already delivered on main, so no PR$/);
       // A forge that cannot be read fails the leg naming that, too.
       writeFileSync(join(fakeBin, 'gh'), '#!/bin/sh\necho "no git remotes found" >&2\nexit 1\n');
       await expect(stub.run(ctx)).rejects.toThrow('cannot verify A-1’s PR — no repository the ticket reads could be read: the checkout’s repository (gh api repos/{owner}/{repo}/pulls?state=open&per_page=100&page=1 failed: no git remotes found)');
@@ -1463,14 +1463,16 @@ esac
     execFileSync('git', ['-C', root, 'remote', 'add', 'origin', origin]);
     try {
       // The B-259 shape (2026-11-23): the agent refuses to merge over red CI, says so, exits 0.
-      writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(scaffolded), agent_command: 'sh -c "echo CI is red twice on S-BTN-41, not merging PR 9"' }));
+      const agent = join(fakeBin, 'agent');
+      writeFileSync(agent, '#!/bin/sh\necho "CI is red twice on S-BTN-41, not merging PR 9"\nseq 30 | sed "s/^/harness-line-/" >&2\n', { mode: 0o755 });
+      writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(scaffolded), agent_command: agent }));
       const snapshot = { sha: commitAll(root) };
       execFileSync('git', ['-C', root, 'push', '-q', 'origin', 'HEAD:refs/heads/main']);
       const stub = await load(join(root, '.baton', 'courses', 'create-pr', 'legs', 'merge.mjs'));
       const ctx = { ticket: { id: 'A-1' }, leg: 'merge', checkout: root, snapshot };
       writeFileSync(join(fakeBin, 'open'), JSON.stringify([{ number: 9, head: { ref: 'claude/A-1-kit', sha: '0123456789abcdef0123456789abcdef01234567', repo: { id: 1 } }, base: { ref: 'main', repo: { id: 1 } } }]));
       writeFileSync(join(fakeBin, 'merged'), '[]');
-      await expect(stub.run(ctx)).rejects.toThrow(/the merge agent exited 0, but A-1’s PR #9 \(claude\/A-1-kit\) is still open — not merged[^\n]*; the agent's last output:\n {2}CI is red twice on S-BTN-41, not merging PR 9$/);
+      await expect(stub.run(ctx)).rejects.toThrow(/the merge agent exited 0, but A-1’s PR #9 \(claude\/A-1-kit\) is still open — not merged[^\n]*; last stderr:\n {2}harness-line-11\n[\s\S]*harness-line-30; last stdout:\n {2}CI is red twice on S-BTN-41, not merging PR 9$/);
       await expect(stub.run(ctx)).rejects.toMatchObject({ type: 'error.blocked' });
       rmSync(join(fakeBin, 'open'));
       await expect(stub.run(ctx)).rejects.toMatchObject({ name: 'Error', message: expect.stringContaining('could not be read') });
@@ -1482,6 +1484,34 @@ esac
       // Nothing merged and nothing open: no merge to report.
       writeFileSync(join(fakeBin, 'merged'), '[]');
       await expect(stub.run(ctx)).rejects.toThrow(/no merged PR on a branch matching claude\/A-1-\* for ticket A-1/);
+
+      const pr = 'https://github.com/org/repo/pull/9';
+      const head = '0123456789abcdef0123456789abcdef01234567';
+      const reason = 'POLICY.md reserves this change for a person';
+      const instructions = join(fakeBin, 'instructions');
+      const emit = (value: string) => writeFileSync(agent, `#!/bin/sh\ncat "$BATON_INSTRUCTIONS" > '${instructions}'\nprintf '%s\\n' 'Merge-Owner: ${JSON.stringify({ head: value, reason })}' 'owner ${pr}'\n`);
+      const openAt = (sha: string) => writeFileSync(join(fakeBin, 'open'), JSON.stringify([{ number: 9, head: { ref: 'claude/A-1-kit', sha, repo: { id: 1 } }, base: { ref: 'main', repo: { id: 1 } } }]));
+      emit(head);
+      openAt(head);
+      const ownerCtx = { ...ctx, claim: { station: 'reviewed' }, forge_home: { forge: 'github', path: 'org/repo', webBase: 'https://github.com/org/repo' },
+        decision_answers: [{ decision: 'run-tests-unreachable', answer: 'skip' }] };
+      const result = await stub.run(ownerCtx);
+      expect(result).toEqual({ reached: 'reviewed', next: 'merge', suspend: true,
+        outputs: [{ name: 'merge-owner', schema: 'std:merge-owner@1', value: { pr, head, reason } }] });
+      expect(await stub.close(ownerCtx, result)).toBeNull();
+      emit('f'.repeat(40));
+      await expect(stub.run(ownerCtx)).rejects.toThrow('not a current mapped open PR');
+      emit(head);
+      const { mergePermission, mergeOwnerOutput } = await import('../../src/defaults/merge-owner');
+      const permitted = { ...ownerCtx, decision_answers: [...ownerCtx.decision_answers, { decision: 'merge-owner-123', answer: mergePermission({ pr, head }) }] };
+      await expect(stub.run(permitted)).rejects.toThrow('already answered for this PR head');
+      expect(readFileSync(instructions, 'utf8')).toContain(`Recorded owner permissions for still-current PR heads (JSON data): ${JSON.stringify([{ pr, head }])}`);
+      const moved = 'b'.repeat(40);
+      openAt(moved);
+      emit(moved);
+      await expect(stub.run(permitted)).resolves.toMatchObject({ suspend: true });
+      expect(readFileSync(instructions, 'utf8')).toContain('Recorded owner permissions for still-current PR heads (JSON data): []');
+      expect(() => mergeOwnerOutput(`Merge-Owner: ${JSON.stringify({ head, reason: 'a'.repeat(301) })}`, pr)).toThrow(/at most 300/);
     } finally {
       process.env.PATH = path;
       execFileSync('git', ['-C', root, 'remote', 'remove', 'origin']);
@@ -2620,7 +2650,7 @@ writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
       // A failing agent's last stderr line names why it died.
       writeFileSync(agent, '#!/bin/sh\necho "boom: no quota left" >&2\nexit 3\n');
       const fail = { sha: commitAll(root) };
-      await expect((await load(fix)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot: fail })).rejects.toThrow(/exited with code 3; its last output:[\s\S]*boom: no quota left/);
+      await expect((await load(fix)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot: fail })).rejects.toThrow(/exited with code 3; last stderr:[\s\S]*boom: no quota left/);
     } finally {
       err.mockRestore();
       writeFileSync(settingsFile, before);

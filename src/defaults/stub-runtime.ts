@@ -11,11 +11,11 @@ import { dibberWords } from './dibber';
 import { gitBuffer } from './git.mjs';
 import { readOnlyWorkspace } from './read-only-workspace';
 import { splitWords } from './agent-words';
-import { lastLine, requireAnswer } from './answer';
+import { findAnswer, lastLine, requireAnswer } from './answer';
 import { DEFAULT_BRANCH_PATTERN, REVIEW_DEFAULTS_PATH, branchMatches, matchPatterns, readReviewDefault } from './course-pr';
 import { archiveClose } from './pr-archive';
 import { COMMENTING_LEGS, PR_URL, prClose, testsClose, type CloseCtx } from './pr-close';
-import { deliveredDetail, findDelivered, mappedHomePr, reconcileAnswer, ticketPrRefs, ticketRepositories, verifyDelivered, verifyPrOpen, verifyPrsMerged, type PrExec } from './pr-verify';
+import { deliveredDetail, findDelivered, mappedHomePr, mappedOpenHeads, reconcileAnswer, ticketPrRefs, ticketRepositories, verifyDelivered, verifyPrOpen, verifyPrsMerged, type PrExec } from './pr-verify';
 import { positionOf, type AgentLeg, type StubConfig } from './stub-config';
 import { bareTicketId, closeTicket, execRaw, RUN_TESTS_TIMEOUT_MS, ticketsBranch } from './ticket-state';
 import type { BatonJson, CourseEntry } from './repo-source';
@@ -26,6 +26,7 @@ import { UNREACHABLE } from './course-pr';
 import { parseFrontmatter } from './tickets-markdown';
 import { checkOutsideNeed } from '../core/validate';
 import { reviewFixAnswer, reviewQuestionOutput } from './review-question';
+import { isMergeOwnerId, mergeOwnerOutput, mergePermission } from './merge-owner';
 import type { ClaimAnswer, PostedDecisionAnswer } from '../shared/runner-wire';
 
 /** The checkout's own repository (`owner/name`), or null when its origin names none. */
@@ -45,6 +46,7 @@ interface LegCtx extends CloseCtx {
   ticket: CloseCtx['ticket'] & { file?: string | null; version?: string };
   claim?: CloseCtx['claim'] & { station?: string; offered_leg?: string };
   decision_answers?: PostedDecisionAnswer[];
+  policy_paths?: ClaimAnswer['policy_paths'];
   previous_attempts?: ClaimAnswer['previous_attempts'];
   snapshot?: { sha?: string };
   signed_control?: { overrides?: string; agent_command?: string; course?: string };
@@ -221,6 +223,7 @@ export function makeLeg({ course, leg, reads, spec, overridePath, shipped }: Stu
       // went back to filed, have no closing marker either.
       if (spec.reconcile || (course === 'create-pr' && leg === 'fix' && result.reached === 'merged')) return null;
       if (course === 'create-pr' && leg === 'implement' && result?.reached === 'filed') return null;
+      if (course === 'create-pr' && leg === 'merge' && result.reached !== 'merged') return null;
       return closeLeg({ ...ctx, default_branch: defaultBranch(ctx) }, result);
     },
     async handoff() { return null; },
@@ -274,6 +277,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
   // branch names. Handed to the agent as BATON_DIBBER.
   const dibberCommand = process.env.BATON_DIBBER?.trim() || dibberWords(settings).join(' ');
   const patterns = [entry.branch_pattern, entry.previous_branch_pattern].filter((p): p is string => typeof p === 'string' && p !== '');
+  const prAsk = { ...ctx, branchPatterns: patterns, repositories, prRefs: ticketPrRefs(ticketText) };
   const redEdge = ctx.claim?.station === 'pr-open' || ctx.claim?.station === 'fixed';
   // B-231, B-255: a fix of a red head must push, unless its PRs may be in other repositories.
   // `repos:` naming the home itself is not another repository: nearly every Baton ticket names
@@ -331,6 +335,11 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
     }
   }
   const waived = ctx.decision_answers?.some((a) => a.decision === UNREACHABLE && a.answer === 'skip');
+  const permits = new Set(ctx.decision_answers?.filter((a) => isMergeOwnerId(a.decision) && a.answer.startsWith('merge-')).map((a) => a.answer));
+  if (merge) {
+    const permitted = permits.size ? (await mappedOpenHeads(prAsk, legRun)).filter((p) => permits.has(mergePermission(p))) : [];
+    text = `${text ?? ''}\n\nArena policy paths (JSON data): ${JSON.stringify(ctx.policy_paths ?? null)}\nRecorded owner permissions for still-current PR heads (JSON data): ${JSON.stringify(permitted)}\n`;
+  }
   if (merge && !waived && (ctx.claim?.station === 'reviewed' || ctx.claim?.station === 'adjudicated')) {
     const selected = await gateBranch(ctx, entry, repositories, ticketText);
     if (selected) {
@@ -415,8 +424,15 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
     // The agent's last output (2026-10-24; B-256): the last lines of both streams, bounded — what a
     // failed leg's error carries, so the runner's log alone can diagnose it, whether the agent
     // exited non-zero or exited 0 and the checks after it failed.
-    const lastOutput = (so: string, se: string) => (so + '\n' + se).split('\n').map((l) => l.trimEnd()).filter((l) => l.trim() !== '').slice(-20).join('\n  ');
-    const answerRule = ask && `print ${ask.values.join(' or ')} as your last line${names ? ", then the URL of the PR to write it on when it is not the checkout branch's" : ''}`;
+    const tail = (s: string) => s.split('\n').map((l) => l.trimEnd()).filter((l) => l.trim() !== '').slice(-20)
+      .map((l) => l.length > 200 ? `${l.slice(0, 199)}…` : l).join('\n  ');
+    // Keep stdout last when present: the runner's stored failure detail uses the last line.
+    const lastOutput = (so: string, se: string) => {
+      const out = tail(so), err = tail(se);
+      return (err ? `; last stderr:\n  ${err}` : '') + (out ? `; last stdout:\n  ${out}` : '') || '; the agent printed nothing';
+    };
+    const answerRule = merge ? 'print merged or owner followed by the PR URL (owner requires a Merge-Owner record)' :
+      ask && `print ${ask.values.join(' or ')} as your last line${names ? ", then the URL of the PR to write it on when it is not the checkout branch's" : ''}`;
     type Received = { text: string; stderr: string; conclusion: Conclusion | null };
     const runOnce = (extra: Record<string, string>) => new Promise<Received>((resolve, reject) => {
       const echo = process.env.BATON_VERBOSE === '1';
@@ -528,7 +544,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
         if (conclusion != null) return; // a bound concluded; the kill's own close changes nothing
         if (code === 0) { resolve({ text: so, stderr: se, conclusion: null }); return; }
         // The failure names its cause with a tail, not a single line (2026-10-24).
-        const message = 'the agent exited ' + (code != null ? 'with code ' + code : 'on signal ' + sig) + '; its last output:\n  ' + lastOutput(so, se);
+        const message = 'the agent exited ' + (code != null ? 'with code ' + code : 'on signal ' + sig) + lastOutput(so, se);
         reject(code === 126 || code === 127 ? new LegError('error.spec', message) : new Error(message));
       });
     });
@@ -557,10 +573,9 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
     };
     const received = passCount > 1 ? await runPasses() : await runOnce({});
     const { text: out, stderr, conclusion } = received;
-    const said = lastOutput(out, stderr);
     const failed = (e: unknown) => {
       const reason = e instanceof Error ? e.message : String(e);
-      const message = reason + (said !== '' ? `; the agent's last output:\n  ${said}` : '; the agent printed nothing');
+      const message = reason + lastOutput(out, stderr);
       return e instanceof LegError ? new LegError(e.type, message) : new Error(message);
     };
     if (reconcile) {
@@ -590,7 +605,18 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       // The forge read before the position (R-BTN-131): `pr` an open PR (B-81), `merged` every PR
       // of the ticket merged and none open — the merge agent's exit 0 is not a merge.
       if (verify === 'merged') {
-        const merged = await verifyPrsMerged({ checkout: ctx.checkout, ticket: ctx.ticket, forge_home: ctx.forge_home, forge_repositories: ctx.forge_repositories, branchPatterns: patterns, repositories: ticketRepositories(ticketText, settings.repos), prRefs: ticketPrRefs(ticketText) }, legRun);
+        const declined = merge && findAnswer(out, ['owner'], { strict: true });
+        if (declined) {
+          const station = ctx.claim?.station;
+          if (station !== 'reviewed' && station !== 'adjudicated') throw new LegError('error.contract-output', 'owner requires a merge claim at reviewed or adjudicated');
+          const output = mergeOwnerOutput(out, declined.pr);
+          const { pr, head } = output.value;
+          const live = (await mappedOpenHeads(prAsk, legRun)).some((p) => p.pr === pr && p.head === head);
+          if (!live) throw new LegError('error.blocked', 'the named PR and head are not a current mapped open PR for this ticket');
+          if (permits.has(mergePermission(output.value))) throw new LegError('error.blocked', 'the owner already answered for this PR head');
+          return { reached: station, next: 'merge', suspend: true, outputs: [output] };
+        }
+        const merged = await verifyPrsMerged(prAsk, legRun);
         if (process.env.BATON_VERBOSE) process.stderr.write(`${heading}the forge verified ${merged.join(', ')} merged, none open, on a branch matching ${patterns.join(' or ')}\n`);
       } else if (verify === 'pr') {
         const need = /^need-declared (.+)$/.exec(lastLine(out));

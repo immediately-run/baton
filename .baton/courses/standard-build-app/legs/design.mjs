@@ -161,12 +161,12 @@ var HARNESS_ADAPTERS = [
   {
     name: "opencode",
     agentCommand: `opencode run --auto --model zai-coding-plan/glm-5.3 ${quotedBriefing}`,
-    activityPaths(checkout, { createHash: createHash3, readdirSync: readdirSync4, homedir: homedir2, join: join9, env }) {
+    activityPaths(checkout, { createHash: createHash4, readdirSync: readdirSync4, homedir: homedir2, join: join9, env }) {
       const root = join9(env.XDG_DATA_HOME || join9(homedir2(), ".local", "share"), "opencode");
       const dashed = checkout.split("/").join("-");
       const paths = [join9(root, "opencode.db"), join9(root, "opencode.db-wal"), join9(root, "opencode.db-shm"), join9(root, "project", dashed)];
       const snapshots = join9(root, "snapshot");
-      const key = createHash3("sha1").update(checkout).digest("hex");
+      const key = createHash4("sha1").update(checkout).digest("hex");
       try {
         for (const instance of readdirSync4(snapshots)) paths.push(join9(snapshots, instance, key));
       } catch {
@@ -780,8 +780,18 @@ var DETAIL_SCHEMAS = {
 };
 var isHttpsPointer = (v) => typeof v === "string" && v.length <= 1e3 && v.startsWith("https://") && !/[\s\u0000-\u001f\u007f]/.test(v);
 var REVIEW_QUESTION_SCHEMA = "std:review-question@1";
+var MERGE_OWNER_SCHEMA = "std:merge-owner@1";
 var displayLine = (limit) => new RegExp(`^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]{1,${limit}}$`, "u");
 var DECISION_OPTION_LABEL = displayLine(100);
+function checkMergeOwner(raw) {
+  const { pr, head, reason } = registrationObject(raw, ["pr", "head", "reason"]);
+  if (typeof pr !== "string" || pr.length > 1e3 || !parsePrUrl(pr)) return bad("pr", "must be a pull request URL");
+  if (typeof head !== "string" || !/^[0-9a-f]{40}$/.test(head)) return bad("head", "must be a full commit SHA");
+  if (typeof reason !== "string" || reason.trim() !== reason || !DECISION_QUESTION.test(reason)) {
+    return bad("reason", "must be one line of at most 300 characters");
+  }
+  return { pr, head, reason };
+}
 function checkReviewQuestion(raw) {
   const b = registrationObject(raw, ["finding", "question", "options", "recommended"]);
   const { finding, question, options, recommended } = b;
@@ -819,7 +829,8 @@ function checkOutputs(v) {
       } catch {
       }
       if (n > VALUE_MAX_BYTES) bad(`${at}.value`, `must be at most ${VALUE_MAX_BYTES} bytes serialized; give a larger output by pointer`);
-      return { name, schema: o.schema, value: o.schema === REVIEW_QUESTION_SCHEMA ? checkReviewQuestion(o.value) : o.value };
+      const value = o.schema === REVIEW_QUESTION_SCHEMA ? checkReviewQuestion(o.value) : o.schema === MERGE_OWNER_SCHEMA ? checkMergeOwner(o.value) : o.value;
+      return { name, schema: o.schema, value };
     }
     const uri = o.uri;
     if (typeof uri !== "string" || uri.length > 1024 || !(gitPointer(uri) || S3_POINTER.test(uri) || isHttpsPointer(uri))) {
@@ -877,6 +888,30 @@ function reviewFixAnswer(answers, previous) {
   const ended = review.ended_at;
   const answer = answers.filter((a) => ID.test(a.decision) && (a.answered_at ?? -Infinity) >= ended).sort((a, b) => b.answered_at - a.answered_at || Number(b.decision.slice(NAME2.length + 1)) - Number(a.decision.slice(NAME2.length + 1)))[0];
   return answer?.label && answer.answered_by ? { decision: answer.decision, option: answer.label, answered_by: answer.answered_by } : null;
+}
+
+// src/defaults/merge-owner.ts
+import { createHash as createHash3 } from "node:crypto";
+var NAME3 = "merge-owner";
+var RECORD2 = "Merge-Owner: ";
+var isMergeOwnerId = (id) => /^merge-owner-\d+$/.test(id);
+function mergePermission({ pr, head }) {
+  const key = createHash3("sha256").update(JSON.stringify([pr, head])).digest("hex").slice(0, 24);
+  return `merge-${key}`;
+}
+function mergeOwnerOutput(stdout, pr) {
+  const records = stdout.split("\n").filter((s) => s.startsWith(RECORD2));
+  try {
+    if (records.length !== 1 || records[0].length > 4096) throw new Error("expected one bounded Merge-Owner JSON line");
+    const raw = JSON.parse(records[0].slice(RECORD2.length));
+    if (!raw || typeof raw !== "object" || Array.isArray(raw) || Object.keys(raw).some((k) => k !== "head" && k !== "reason")) {
+      throw new Error("expected a Merge-Owner object with head and reason");
+    }
+    const value = checkMergeOwner({ ...raw, pr });
+    return { name: NAME3, schema: MERGE_OWNER_SCHEMA, value };
+  } catch (e) {
+    throw new LegError("error.contract-output", e.message);
+  }
 }
 
 // src/defaults/course-pr.ts
@@ -1767,6 +1802,16 @@ async function mappedHomePr(ask, run2) {
   if (prs[0].sameRepository !== true) throw new LegError("error.blocked", `mapped PR #${prs[0].number} does not have its head in the home repository`);
   return { branch: prs[0].headRefName, oid: prs[0].headRefOid };
 }
+async function mappedOpenHeads(ask, run2) {
+  const origin = ask.forge_home ? null : fromRemote(run2("git", ["remote", "get-url", "origin"], ask.checkout), true);
+  const home = ask.forge_home?.path ?? origin?.path ?? null;
+  const paths = [void 0, ...new Set((ask.repositories ?? []).filter((p) => p.toLowerCase() !== home?.toLowerCase()))];
+  return (await Promise.all(paths.map(async (path) => {
+    const repo = ask.forge_home ? targetOf(ask, path) : path && origin ? fromRemote(`${new URL(origin.webBase).origin}/${path}`, true) : origin;
+    if (!repo) return [];
+    return (await forgeClient(repo, { run: run2, checkout: ask.checkout }).listOpenPrs()).filter((p) => owns(ask, home, repo.path, p)).map((p) => ({ pr: `${repo.webBase}${FORGE_SHAPES[repo.forge].pr}${p.number}`, head: p.headRefOid }));
+  }))).flat();
+}
 async function verifyPrsMerged(ask, run2) {
   const id = bareId(ask.ticket);
   const patterns = matchPatterns(ask.branchPatterns).map((p) => p.replace(/\{ticket\}/g, id));
@@ -2599,6 +2644,7 @@ function makeLeg({ course, leg, reads, spec, overridePath, shipped }) {
     close(ctx, result) {
       if (spec.reconcile || course === "create-pr" && leg === "fix" && result.reached === "merged") return null;
       if (course === "create-pr" && leg === "implement" && result?.reached === "filed") return null;
+      if (course === "create-pr" && leg === "merge" && result.reached !== "merged") return null;
       return closeLeg({ ...ctx, default_branch: defaultBranch(ctx) }, result);
     },
     async handoff() {
@@ -2636,6 +2682,7 @@ async function runAgent(ctx, { course, leg, names, spec, readsOnly: readsOnly2, 
   const agentCommand = agentWords.join(" ");
   const dibberCommand = process.env.BATON_DIBBER?.trim() || dibberWords(settings).join(" ");
   const patterns = [entry.branch_pattern, entry.previous_branch_pattern].filter((p) => typeof p === "string" && p !== "");
+  const prAsk = { ...ctx, branchPatterns: patterns, repositories, prRefs: ticketPrRefs(ticketText) };
   const redEdge = ctx.claim?.station === "pr-open" || ctx.claim?.station === "fixed";
   const homeRepos = new Set([ctx.forge_home?.path, homeSlug(ctx.checkout), ctx.ticket.home ? settings.repos?.[ctx.ticket.home] ?? null : null].filter((r) => typeof r === "string" && r !== "").map((r) => r.toLowerCase()));
   const otherRepos = repositories.filter((r) => !homeRepos.has(r.toLowerCase()));
@@ -2684,6 +2731,15 @@ The stub left an in-progress merge on ${branch}: resolve its conflicts first, re
     }
   }
   const waived = ctx.decision_answers?.some((a) => a.decision === UNREACHABLE && a.answer === "skip");
+  const permits = new Set(ctx.decision_answers?.filter((a) => isMergeOwnerId(a.decision) && a.answer.startsWith("merge-")).map((a) => a.answer));
+  if (merge) {
+    const permitted = permits.size ? (await mappedOpenHeads(prAsk, legRun)).filter((p) => permits.has(mergePermission(p))) : [];
+    text = `${text ?? ""}
+
+Arena policy paths (JSON data): ${JSON.stringify(ctx.policy_paths ?? null)}
+Recorded owner permissions for still-current PR heads (JSON data): ${JSON.stringify(permitted)}
+`;
+  }
   if (merge && !waived && (ctx.claim?.station === "reviewed" || ctx.claim?.station === "adjudicated")) {
     const selected = await gateBranch(ctx, entry, repositories, ticketText);
     if (selected) {
@@ -2742,8 +2798,14 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
     const wrapperLog = join8(ctx.checkout, ".baton", "logs", `${ctx.ticket.id}-${leg}.log`);
     const activity = ctx.agent_activity;
     const storePaths = typeof activity?.command === "string" && activity.command.trim() === settingsCommand.trim() && Array.isArray(activity.paths) && activity.paths.every((path) => typeof path === "string") ? activity.paths : builtinAgentActivityPaths(command, cwd);
-    const lastOutput = (so, se) => (so + "\n" + se).split("\n").map((l) => l.trimEnd()).filter((l) => l.trim() !== "").slice(-20).join("\n  ");
-    const answerRule = ask && `print ${ask.values.join(" or ")} as your last line${names ? ", then the URL of the PR to write it on when it is not the checkout branch's" : ""}`;
+    const tail = (s) => s.split("\n").map((l) => l.trimEnd()).filter((l) => l.trim() !== "").slice(-20).map((l) => l.length > 200 ? `${l.slice(0, 199)}\u2026` : l).join("\n  ");
+    const lastOutput = (so, se) => {
+      const out2 = tail(so), err = tail(se);
+      return (err ? `; last stderr:
+  ${err}` : "") + (out2 ? `; last stdout:
+  ${out2}` : "") || "; the agent printed nothing";
+    };
+    const answerRule = merge ? "print merged or owner followed by the PR URL (owner requires a Merge-Owner record)" : ask && `print ${ask.values.join(" or ")} as your last line${names ? ", then the URL of the PR to write it on when it is not the checkout branch's" : ""}`;
     const runOnce = (extra) => new Promise((resolve, reject) => {
       const echo = process.env.BATON_VERBOSE === "1";
       const child = spawn(argv2[0], argv2.slice(1), {
@@ -2858,7 +2920,7 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
           resolve({ text: so, stderr: se, conclusion: null });
           return;
         }
-        const message = "the agent exited " + (code != null ? "with code " + code : "on signal " + sig) + "; its last output:\n  " + lastOutput(so, se);
+        const message = "the agent exited " + (code != null ? "with code " + code : "on signal " + sig) + lastOutput(so, se);
         reject(code === 126 || code === 127 ? new LegError("error.spec", message) : new Error(message));
       });
     });
@@ -2888,11 +2950,9 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
     };
     const received = passCount > 1 ? await runPasses() : await runOnce({});
     const { text: out, stderr, conclusion } = received;
-    const said = lastOutput(out, stderr);
     const failed = (e) => {
       const reason = e instanceof Error ? e.message : String(e);
-      const message = reason + (said !== "" ? `; the agent's last output:
-  ${said}` : "; the agent printed nothing");
+      const message = reason + lastOutput(out, stderr);
       return e instanceof LegError ? new LegError(e.type, message) : new Error(message);
     };
     if (reconcile) {
@@ -2933,7 +2993,18 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
       const on = names ? answer?.pr ?? (PR_URL.test(last) ? last : null) : null;
       const concluded = conclusion ? { conclusion } : {};
       if (verify === "merged") {
-        const merged = await verifyPrsMerged({ checkout: ctx.checkout, ticket: ctx.ticket, forge_home: ctx.forge_home, forge_repositories: ctx.forge_repositories, branchPatterns: patterns, repositories: ticketRepositories(ticketText, settings.repos), prRefs: ticketPrRefs(ticketText) }, legRun);
+        const declined = merge && findAnswer(out, ["owner"], { strict: true });
+        if (declined) {
+          const station = ctx.claim?.station;
+          if (station !== "reviewed" && station !== "adjudicated") throw new LegError("error.contract-output", "owner requires a merge claim at reviewed or adjudicated");
+          const output = mergeOwnerOutput(out, declined.pr);
+          const { pr, head } = output.value;
+          const live = (await mappedOpenHeads(prAsk, legRun)).some((p) => p.pr === pr && p.head === head);
+          if (!live) throw new LegError("error.blocked", "the named PR and head are not a current mapped open PR for this ticket");
+          if (permits.has(mergePermission(output.value))) throw new LegError("error.blocked", "the owner already answered for this PR head");
+          return { reached: station, next: "merge", suspend: true, outputs: [output] };
+        }
+        const merged = await verifyPrsMerged(prAsk, legRun);
         if (process.env.BATON_VERBOSE) process.stderr.write(`${heading}the forge verified ${merged.join(", ")} merged, none open, on a branch matching ${patterns.join(" or ")}
 `);
       } else if (verify === "pr") {

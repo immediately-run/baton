@@ -20,6 +20,14 @@ the PR's change is on the default branch and the ticket is closed.
 
 ## Before merging
 
+- Read the repository's merge policy in its contributor or agent instructions. If it explicitly
+  reserves changed paths or a class of changes for a person, name the affected paths and the file
+  that states the rule. If no file states such a rule, use only the arena policy's supplied
+  `protected` paths when `control` is `human`; do not infer other human-only paths.
+- Recheck approval or adjudication for the exact pushed head. A recorded owner permission in the
+  instructions applies only to its listed PR and full SHA. It is not approval and cannot override
+  a mandatory human-only policy or a forge restriction. When using it, require that head in the
+  merge request itself (on GitHub, `--match-head-commit`). Never use it for a moved head.
 - **Never merge red.** Every required check on the PR's current head has concluded and passed. A
   check still running is not a pass; wait for it, or stop and say so.
 - No blocking finding is open on the PR.
@@ -55,11 +63,24 @@ new ticket's id in your last output before the answer line.
 
 ## When you do not merge
 
+If the change must be landed by a person under the rule above, and the approval, checks and
+blocking findings are otherwise clear, print a one-line record on stdout, then the answer:
+
+```text
+Merge-Owner: {"head":"<40-character PR head SHA>","reason":"<one line, at most 300 characters>"}
+owner <PR URL>
+```
+
+Do not merge or close the ticket. The stub verifies the PR and head and Baton asks the owner.
+A red or running check, a conflict, or an open blocking finding is not an `owner` answer.
+
 If a required check is red, the PR conflicts, a blocking finding is open, or the forge refuses
 merge, do not merge. Exit 0 with the PR and the concrete reason on your last line. The stub
-independently reads the forge: a PR still open ends the attempt without an automatic retry.
+independently reads the forge and does not report a merge with a PR still open.
 If a forge request failed (for example, a timeout or service outage) and you cannot tell whether
 merge was refused or completed, report that request failure and exit nonzero.
+
+After a successful merge and close, print `merged` as the last line.
 
 ## Do not
 

@@ -111,6 +111,17 @@ one were new rather than carried over (`node scripts/review-stats.mjs --repo <ow
 them as one follow-up ticket, nits excepted, so a reviewer can leave a real but minor finding open
 without it being lost.
 
+**Merge may defer to the owner (B-456, S-BTN-231).** For a change otherwise ready to land
+that the repository reserves for a person, `merge` prints a `Merge-Owner:` JSON record with
+`head` (full commit SHA) and `reason` (one line, at most 300 characters), then `owner <PR URL>`.
+The stub verifies that the named PR is mapped to the ticket and still open at that head.
+The ticket stays at its station without a failed attempt. Needs you shows `merge-owner-<n>`
+with the reason, PR and head. Only the owner can answer: land it by hand, permit the merge
+leg to land that exact PR head, or send it to `fix`. The permission is not approval and does
+not bypass checks, blocking findings, or a mandatory human-only policy. A moved head needs
+its own permission if it still requires a person, and a PR head is never asked about twice.
+Failed agent runs quote bounded stdout and stderr tails separately.
+
 **Round one makes two blind passes (B-433).** `review` declares `passes: {count: 2, on: "first-run"}`.
 Its first run makes two passes in parallel, in one session and one sandbox. Each pass reads the
 same change under its own `BATON_PASS` ordinal and writes its findings to a file, posting nothing.
