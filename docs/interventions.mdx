@@ -2853,3 +2853,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-403's implement stopped for the owner (no record of which claim pushed a head). hq and fieldhouse syncs failed: the default token read only their own repository, then old CLI pins, then the course pin
 - **Resolution:** B-403: the owner ruled to go ahead unverified until legs push through the forge gate (FLDH-60/61); #592 writes it into step 3; retried, sync dispatched. Syncs: BATON_GITHUB_READ_TOKEN (the owner's PAT, repository secrets) in both workflows; sync CLI pinned to d8f10fc0 (hq#8, fieldhouse#92); course re-inited at that pin (hq#9; fieldhouse#93 for the owner). hq synced at 19:53 CET, cut-over the owner's. repo init reverts a workflow's token line, so the PRs kept the workflows as they were; a failed sync leaves its number outstanding for 10 minutes (sync-busy)
 - **Autonomous handling:** repo init should keep a workflow's GITHUB_TOKEN override
+
+## 2026-12-02 19:56 — B-375's fix push refused by commit_refs_rules
+
+- **Host:** bering
+- **Tickets:** B-375 (#588)
+- **Why it was needed:** the fix leg's push of bde27f5c to claude/B-375-agent-liveness was refused ("fatal error in commit_refs_rules") and the ticket held blocked at pr-open, as B-404's on vltava2 an hour earlier. baton has no rulesets (GET /repos/…/rulesets is empty): GitHub's own rule evaluation failed during its Webhooks/Actions incident
+- **Resolution:** retried with the owner key and the released CLI
+- **Autonomous handling:** a forge-side failure (commit_refs_rules, 5xx) should end transient, not blocked: a ticket for the owner to file if it recurs
