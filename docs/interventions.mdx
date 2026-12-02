@@ -2637,3 +2637,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** host-setup reserved only 7534 of 9216 pages with Embed running ("only 7534 of 9216 2 MiB hugepages could be reserved"). With Embed stopped, twelve rounds of drop_caches, compact_memory and nr_hugepages=9216 reached 8984. Embed came down with the second attempt: host-setup refused 8984 < 9216 and the orchestrator exited
 - **Resolution:** the owner ran ~/factory/bin/pool-9216-root.sh, then pool-9216-retry-root.sh. HUGEPAGES=8984 in Embed .env; pool-8984-up-root.sh (sysctl.d 8984, docker compose up) for the owner. 8984 holds four 4 GiB legs (8392 held, 592 spare); placement offers the fourth after three (2690 free)
 - **Autonomous handling:** fieldhouse: host-setup could reserve the pool in rounds with compaction, and say how many pages it reached against how many legs need, instead of failing on a page count below HUGEPAGES
+
+## 2026-12-02 12:06 — bering's runner restarted at --concurrency 4
+
+- **Host:** ${HOST_NAME:-bering}
+- **Tickets:** B-462, B-460, B-461 (first claims); fieldhouse#86
+- **Why it was needed:** the owner's plan of the day: four 4 GiB legs on bering; the pool now holds 8984 pages and Embed is healthy (the owner ran pool-8984-up-root.sh)
+- **Resolution:** 11:59 start-runner-8cfa45d9-fh141b907-c4.sh in tmux 0:runner-1: session run-20261202-115952-r1, PID 559561, same CLI and executor pins. First claims B-462 fix, B-460 and B-461 run-tests; three legs hold 6294 pages as measured. The fourth slot waits for a sync: B-449, B-456 and B-442 were released at the drain and B-454 and B-438's answers wait for one. Helpers and the half-hourly check point at the new session. fieldhouse#86 sets env.tail to 8984 and drops #85's line that the desktop was stopped
+- **Autonomous handling:** none: a restart the owner asked for
