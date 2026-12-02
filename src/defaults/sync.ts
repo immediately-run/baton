@@ -9,7 +9,7 @@ import { BatonApi, BatonRefusal, envAuth, type Auth, type Transport } from '../r
 import { syncOnce } from '../shared/batonSync.mjs';
 import { DEFAULT_URL } from '../client/config.mjs';
 import { API_KEY, signingKey } from '../client/sign.mjs';
-import { DEFAULT_BRANCH_PATTERN, DEFAULT_CREATE_PR_REVIEW_ROUNDS, REVIEW_DEFAULTS_PATH, readReviewDefault, matchPatterns, sameRepo as sameRepoName, ticketOwns, type BatonRecord, type PrFact, type StationsResult } from './course-pr';
+import { DEFAULT_BRANCH_PATTERN, DEFAULT_CREATE_PR_REVIEW_ROUNDS, REVIEW_DEFAULTS_PATH, readReviewDefault, isReviewRound, matchPatterns, sameRepo as sameRepoName, ticketOwns, type BatonRecord, type PrFact, type StationsResult } from './course-pr';
 import { readHomePrCommits } from './pr-markers';
 import { parseSource, unpinnedWarning } from './course-source';
 import type { BoardPayload } from '../core/board';
@@ -269,7 +269,7 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   // Read recorded verdicts even if the current ticket mapping only names a replacement PR.
   // This only selects detail within the repositories already being read.
   const live = new Set(owners.flatMap((o) => o.tickets.map((t) => t.id)));
-  const reviewPrs = new Set((record?.legs ?? []).filter((r) => r.leg === 'review' && live.has(r.ticket)).map((r) => r.evidence.split('#')[0]));
+  const reviewPrs = new Set((record?.legs ?? []).filter((r) => isReviewRound(r.leg) && live.has(r.ticket)).map((r) => r.evidence.split('#')[0]));
   const owns = (pr: Pick<PrFact, 'number' | 'head' | 'repository' | 'sameRepository' | 'url'>) =>
     (pr.url != null && reviewPrs.has(pr.url)) || owners.some((o) => o.tickets.some((t) => ticketOwns(t, pr, o.patterns, repository)));
   const syncMjsOf = (id: string): string => join(root, '.baton', 'courses', id, 'sync.mjs');

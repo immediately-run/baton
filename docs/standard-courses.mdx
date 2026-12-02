@@ -141,8 +141,16 @@ anyone else pushes is a push like any other and re-opens the gate. A change to t
 commit invalidates the previous verdict even without a PR push or after approval. A refreshed
 green verdict resumes the merge path without a new review; red routes to `fix`. A retest at
 `adjudicated` adds a step there, after the owner's answer. Before starting the merge agent, the
-stub also tests the live home candidate unless Baton recorded the owner's `skip` waiver. A move
-since sync cannot carry an old green result into merge, and a waiver does not waive the forge's
+stub also tests the live home candidate unless Baton recorded the owner's `skip` waiver. A conflict
+at this preflight or in a retest at `reviewed` or `adjudicated` records a red conflict marker and
+queues `fix` without starting the merge agent or holding the ticket. The resolution is a merge on
+the PR branch, and the fix records the prior review head and resolution commit. The new head goes through testing
+and review; the previous round still counts. If the ordinary review budget is spent, the verified
+conflict earns a separate `review-resolution` run; ordinary red test results do not. An approval
+resumes merge; new findings go to the owner with all rounds still counted. If the default
+branch moves during testing, the stub retries under Baton's retry policy. A candidate whose tests
+fail on the unchanged base still ends `blocked`. A move since sync cannot carry an old green
+result into merge, and a waiver does not waive the forge's
 required checks or verification that the PRs merged. Nothing in git answers the
 owner's question either — no trailer, no comment line. The sync reads the branch's commits from
 the forge, or from the checkout's own git on a plain git repository. A PR in another repository

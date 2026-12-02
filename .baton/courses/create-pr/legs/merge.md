@@ -31,12 +31,17 @@ A recorded owner permission in the instructions applies only to its listed PR an
 It is not approval and cannot override mandatory human-only policy or forge restrictions.
 When using it, require that head in the merge request itself (`--match-head-commit` on GitHub).
 
+The stub tests the live home PR against the default branch before starting you, unless Baton
+recorded a waiver. A conflict queues `fix` with a red marker; `fix` merges in the default branch
+and records the prior review head and resolution commit. The resulting head goes through the gate
+and review again, even when the ordinary review budget is spent. A default branch that moved while
+testing triggers a retry; a red candidate on the unchanged base is blocked.
+
 - **Never merge red.** Every required check on the PR's current head has concluded and passed. A
   check still running is not a pass; wait for it, or stop and say so.
 - No blocking finding is open on the PR.
-- The PR is mergeable. A conflict is resolved by merging the default branch into the PR's branch,
-  never by rewriting its history. Regenerate lock files and generated files with the repository's
-  own tooling. Run the checks again after resolving.
+- Use the forge's expected head check. If either of the tested refs moved or a conflict appeared
+  after preflight, stop; do not change the PR branch in this leg.
 
 ## Merge
 

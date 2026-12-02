@@ -2149,7 +2149,11 @@ export class Claims {
     const endingRun = this.runningLeg(c.id);
     const leg = g && endingRun ? resolveLeg(g, endingRun.leg) : null;
     const reconcile = leg && g?.legs.get(leg)?.reconciles;
-    const finished = reconcile ? e.end_reason === 'done' : traversed || (!!leg && !!g && modelsOutsideWork(g) && e.reached != null
+    const requests = e.suspended_at && !e.ended_at_sha && !traversed
+      ? e.outputs.filter((o) => o.schema === MERGE_OWNER_SCHEMA && o.name === 'merge-owner' && o.value != null) : [];
+    // Merge can also complete a self-loop with conflict evidence. A decision request at the
+    // same station does not traverse that edge or consume a run.
+    const finished = reconcile ? e.end_reason === 'done' : traversed || (!requests.length && !!leg && !!g && modelsOutsideWork(g) && e.reached != null
       && e.status === 'completed' && g.legs.get(leg)?.to.includes(reached));
     if (g && leg && modelsOutsideWork(g) && finished && e.status === 'completed') {
       this.checkPosition(c.ticket_id, g, leg, c.station, reached, e.next);
@@ -2162,10 +2166,7 @@ export class Claims {
     else if (e.status === 'completed') {
       this.checkOutputValues(repositoryOf(c.ticket_id), e.outputs);
       // These records request a decision without completing the leg or entering a station.
-      if (g && endingRun && e.suspended_at && !e.ended_at_sha) {
-        const requests = e.outputs.filter((o) => o.schema === MERGE_OWNER_SCHEMA && o.name === 'merge-owner' && o.value != null);
-        if (requests.length) this.recordOutputs(c.ticket_id, c.id, endingRun, this.contract(c.id, g).graph, requests);
-      }
+      if (g && endingRun && requests.length) this.recordOutputs(c.ticket_id, c.id, endingRun, this.contract(c.id, g).graph, requests);
     }
     // R-BTN-153 (B-175): a `done` end's `reached` is what the owners' conclusions map reads
     // (R-BTN-115), so a success-mapped one is the check command's alone. A suspension rests

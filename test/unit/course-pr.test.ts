@@ -25,7 +25,7 @@ it('S-BTN-64: the shipped course leaves models to the executor, and its agent le
   const needs = legNeedsOf(CREATE_PR_COURSE);
   expect(Object.fromEntries(Object.entries(needs).filter(([, n]) => n.length))).toEqual({
     implement: ['inference:codegen-implement'], fix: ['inference:codegen-implement'], merge: ['inference:codegen-implement'],
-    review: ['inference:review'], archive: ['runner:claim-evidence'],
+    review: ['inference:review'], 'review-resolution': ['inference:review'], archive: ['runner:claim-evidence'],
   });
 });
 
