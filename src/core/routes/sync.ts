@@ -65,7 +65,9 @@ export async function syncRoute(core: SyncCore, req: Request, url: URL, principa
       const expectsEvidence = record.unconfirmed.length > 0;
       if (expectsEvidence) core.observations.expectEvidence(repo, observation.observation);
       const home = core.registry.get(repo)!;
-      return json({ ...observation, home: forgeCoordinates(home), ...(request?.outside_work === true ? outsideWorkRecord(core, repo, observation.sha) : {}), bars: core.admin.bars([repo], core.now(), true).map(({ repository_id: _r, ...b }) => b), code_repos: codeReposOf(core.store, repo), pushers: pushersOf(core.store, repo), ...record, ...(expectsEvidence ? { required_features: [SYNC_EVIDENCE] } : {}), versions: ticketVersions(core, repo), signing_keys: await core.admin.signingKeys(repo), require_signed_control: !!core.sql<{ flag: number }>('SELECT require_signed_control AS flag FROM repositories WHERE id = ?', repo)[0]?.flag });
+      const waits = request?.outside_work === true ? core.sql<{ waits: string | null }>(
+        `SELECT course_data -> '$.".base-waits"' AS waits FROM board_head WHERE repository_id = ?`, repo)[0]?.waits : null;
+      return json({ ...observation, ...(waits ? { base_waits: JSON.parse(waits) } : {}), home: forgeCoordinates(home), ...(request?.outside_work === true ? outsideWorkRecord(core, repo, observation.sha) : {}), bars: core.admin.bars([repo], core.now(), true).map(({ repository_id: _r, ...b }) => b), code_repos: codeReposOf(core.store, repo), pushers: pushersOf(core.store, repo), ...record, ...(expectsEvidence ? { required_features: [SYNC_EVIDENCE] } : {}), versions: ticketVersions(core, repo), signing_keys: await core.admin.signingKeys(repo), require_signed_control: !!core.sql<{ flag: number }>('SELECT require_signed_control AS flag FROM repositories WHERE id = ?', repo)[0]?.flag });
     }
     if (req.method === 'POST' && url.pathname === '/v1/sync/board') {
       const { repo, req: signed, issuer, actor } = await principal('sync');

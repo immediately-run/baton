@@ -1,0 +1,21 @@
+---
+title: B-462 review round 5
+description: Findings and disposition for the default-branch recovery change.
+---
+
+[Round 5](https://github.com/immediately-run/baton/pull/564#pullrequestreview-6150188427) reviewed
+`34f279f2b7ef454a7ebdbd09a1d88fe6c0e60423` and asked for changes.
+
+- [Large object lost before the first sync](https://github.com/immediately-run/baton/pull/564#discussion_r4769093167):
+  The handoff splits large objects up to 1 MiB across bounded comments and verifies the reassembled
+  object against the candidate SHA before using its parents. S-BTN-372 covers a 48 KiB message and
+  removal of both the merge ref and REST commit before the first sync. Missing or altered parts
+  do not prove a wait, and an intact object still requires failing check conclusions from the forge.
+- [Head-attached Actions failure](https://github.com/immediately-run/baton/pull/564#discussion_r4769093144):
+  Still open. Run 46778512865, its jobs and its check suite report the PR head, not the tested
+  merge SHA; the suite has no before/after SHA. The mutable PR association cannot fill that gap.
+  The owner needs to arrange candidate-bound evidence from the forge or a workflow; no workflow changed.
+- [Green candidate cannot land](https://github.com/immediately-run/baton/pull/564#discussion_r4769093157):
+  Still open. The launcher cannot compare the base in the expected-head merge call, and the
+  repository has no effective merge queue rule on `main`. The owner needs a forge operation or
+  queue that enforces the tested landing candidate. No repository settings changed.

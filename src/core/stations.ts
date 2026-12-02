@@ -16,6 +16,7 @@ import type { History } from './history';
 import { BATON_WAITS } from './blocks';
 import { ticketInputs } from './contracts';
 import { legacyExhaustion } from './retryState';
+import { DEFAULT_BRANCH_RED } from '../shared/syncProtocol';
 
 /** What one snapshot showed of one ticket, against the previous accepted one. */
 export interface Seen {
@@ -132,7 +133,7 @@ export class Stations {
           && !t.next.some((n) => n.leg === queued && ['routed', 'expired'].includes(n.waiting_on ?? ''))
           && given.next.some((n) => n.leg === queued && n.state === 'waiting' && n.waiting_on === 'exhausted')
           && given.next.some((n) => n.leg === given.next_leg && (n.state === 'ready'
-            || (given.station === station && (n.waiting_on === 'owner' || n.waiting_on === 'ci'))))
+            || (given.station === station && (n.waiting_on === 'owner' || n.waiting_on === 'ci' || (n.leg === 'merge' && n.waiting_on === DEFAULT_BRANCH_RED)))))
           && !this.rows("SELECT 1 FROM claims WHERE ticket_id = ? AND status = 'active'", id).length;
         const next_leg = switchExhausted ? given.next_leg : queued;
         const old = t.next.find((n) => n.leg === next_leg);

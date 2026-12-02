@@ -43,7 +43,7 @@ import { hostOf } from './forges/remote';
 import { git, gitText } from './git.mjs';
 import { attestEvidence, type EvidenceAttestation, type EvidencePorts, type UnconfirmedEnd } from './evidence';
 import { outputAttestation, syncAttestationBatch } from './output-evidence';
-import { SYNC_EVIDENCE, SYNC_UNRANKED } from '../shared/syncProtocol';
+import { DEFAULT_BRANCH_RED, SYNC_EVIDENCE, SYNC_UNRANKED } from '../shared/syncProtocol';
 
 const MARKERS_FILE_RETIRED = join('.baton', 'markers.jsonl');
 /** The control walks' git (B-127): untrimmed — a commit object's bytes are what its SSHSIG
@@ -336,8 +336,9 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   }
 
   const mentionSince = outside ? args.backfillMentions ?? outside.head_accepted_at : null;
+  const baseWaits = { previous: record?.base_waits, next: {} };
   const facts: PrFact[] = args.factsFile ? (JSON.parse(readFileSync(args.factsFile, 'utf8')) as PrFact[]) : readsPrs || ticketOutputEvidence.length ? await readForgeFacts(root, log, owns, [...siblings.values()], {
-    ...record, home: forgeHome, outputEvidence, ticketOutputEvidence, readPrs: readsPrs, outside, mentionSince,
+    ...record, home: forgeHome, outputEvidence, ticketOutputEvidence, readPrs: readsPrs, outside, mentionSince, baseWaits,
     ownsOutput: (ticket, pr) => owners.some((o) => o.tickets.some((t) => t.id === ticket && ticketOwns(t, pr, o.patterns, repository))),
   }) : [];
   const commits: MentionCommit[] = [];
@@ -435,6 +436,8 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
       facts: readsPrsOf(c) ? ['prs'] : [],
     });
   }
+  // Reserved key (not a course id): accepted forge evidence survives independent sync runs.
+  if (Object.keys(baseWaits.next).length) courseData['.base-waits'] = baseWaits.next;
   const status = new Map(result.tickets.map((t) => [t.id, t.display?.status ?? 'live']));
   // B-127 (R-BTN-66 as amended): what counts when a repository's control inputs must be
   // owner-signed. The owner keys come from Baton's observation — never the repository being
@@ -790,6 +793,7 @@ async function syncWithSources(args: SyncArgs & { sourceCache: string }): Promis
           ...(Array.isArray(got.pushers) ? { pushers: got.pushers as BatonRecord['pushers'] } : {}),
           // B-127: the repository's owner signing keys and whether it requires signed control —
           // Baton's own facts, never the repository's word.
+          base_waits: got.base_waits,
           signing_keys: Array.isArray(got.signing_keys) ? got.signing_keys : [],
           require_signed_control: got.require_signed_control === true,
         };
@@ -831,7 +835,7 @@ async function syncWithSources(args: SyncArgs & { sourceCache: string }): Promis
     buildPayload: async () => {
       const outputs = board!.outputEvidence.toSorted((a, b) => a.ticket.localeCompare(b.ticket) || a.ref!.localeCompare(b.ref!));
       const attestations = syncAttestationBatch(evidence, outputs, observation);
-      return { ...board!.payload, sync_features: [SYNC_EVIDENCE, ...(board!.reportUnranked ? [SYNC_UNRANKED] : [])], ...(attestations.length ? { attestations } : {}) };
+      return { ...board!.payload, sync_features: [SYNC_EVIDENCE, DEFAULT_BRANCH_RED, ...(board!.reportUnranked ? [SYNC_UNRANKED] : [])], ...(attestations.length ? { attestations } : {}) };
     },
     statusOf: (id: string) => board!.statusOf(id),
     sleep,

@@ -1,6 +1,7 @@
 import { DEFAULT_FORGE, FORGE_SHAPES, hasPrs, PR_FORGES, type Forge, type PrForge } from '../../core/forges';
 import { isForgePath, isWebBase } from '../../core/links';
 import { githubFactReader } from './github-facts';
+import { githubBaseIncident } from './github-merge-checks';
 import { field, immutableId, openRef, opened, prNumber, prState, rest, sameRepository, sha } from './rest';
 import { readRestFacts, type RestFactShape } from './rest-facts';
 import type { FactContext, ForgeClient, ForgeOptions, ForgeRegistration, ForgeRepo, OpenPr } from './types';
@@ -197,8 +198,21 @@ export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
       const filter = repo.forge === 'github' && head != null ? `&head=${encodeURIComponent(`${path.split('/')[0]}:${head}`)}` : '';
       const prs = cliApi ? githubCliList(cliApi, `${pulls}?${adapter.openQuery}${filter}`)
         : await all(`${pulls}?${adapter.openQuery}${filter}`);
-      return prs.map(adapter.head).filter((pr) => head == null || pr.headRefName === head);
+      return prs.map((p) => ({ ...adapter.head(p), ...(repo.forge === 'github' ? mergeRefs(field(p, 'base', 'ref'), field(p, 'merge_commit_sha')) : {}) }))
+        .filter((pr) => head == null || pr.headRefName === head);
     },
+    ...(repo.forge === 'github' ? { async baseIncident(pr, branch, current) {
+      if (pr.baseRefName !== branch || !pr.mergeSha) return null;
+      const request = async (endpoint: string) => cliApi ? cliApi(endpoint) : api.request(endpoint);
+      return githubBaseIncident((endpoint) => request(`/repos/${path}${endpoint}`), async (oid) => {
+        const endpoint = `/repos/${path}/commits/${oid}/check-runs?filter=latest`;
+        if (!cliApi) return api.list(endpoint, 'per_page', (b) => field(b, 'check_runs'));
+        const body = cliApi(`${endpoint}&per_page=100`);
+        const runs = field(body, 'check_runs');
+        if (!Array.isArray(runs) || runs.length !== field(body, 'total_count')) throw new Error('incomplete GitHub check runs');
+        return runs;
+      }, { head: pr.headRefOid, merge: pr.mergeSha, branch, current });
+    } } satisfies Pick<ForgeClient, 'baseIncident'> : {}),
     async listPrs(head) {
       const query = adapter.allQuery ?? (adapter.cli ? 'state=all' : '');
       const filter = repo.forge === 'github' && head != null ? `&head=${encodeURIComponent(`${path.split('/')[0]}:${head}`)}` : '';

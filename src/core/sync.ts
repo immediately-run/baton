@@ -14,7 +14,7 @@ import { DispatchTransportError } from './dispatch';
 import { adjustCounts } from './capacity';
 import type { ClosingPosition, Seen } from './stations';
 import { isOutsideWork } from './outsideWork';
-import { SYNC_EVIDENCE, SYNC_UNRANKED } from '../shared/syncProtocol';
+import { DEFAULT_BRANCH_RED, SYNC_EVIDENCE, SYNC_UNRANKED } from '../shared/syncProtocol';
 
 const HELD_AUTO_ACCEPT_MS = 24 * 3_600_000; // R-BTN-11: measured from the first post of the held history.
 
@@ -576,6 +576,13 @@ function rememberSource(core: Pick<BatonCore, 'store' | 'conditions'>, r: string
       ? p.tickets.filter((t) => t.rank == null && !closed.has(t.id)).map((t) => t.id) : [], at);
   }
   if (p.course_data !== undefined) core.store.exec('UPDATE board_head SET course_data = ? WHERE repository_id = ?', JSON.stringify(p.course_data), r);
+  if (p.tickets && p.stations && p.sync_features?.includes(DEFAULT_BRANCH_RED)) {
+    const type = `baton.${DEFAULT_BRANCH_RED}`;
+    const waiting = Object.values(p.stations).filter((station) => station.next.some((leg) =>
+      leg.leg === 'merge' && leg.state === 'waiting' && leg.waiting_on === DEFAULT_BRANCH_RED)).length;
+    if (waiting) core.conditions.notifyCore(r, type, null, { tickets: waiting });
+    else core.conditions.closeCore(r, type, null);
+  }
   if (!p.source) return;
   core.store.exec('UPDATE board_head SET source_kind = ?, source_versions = ? WHERE repository_id = ?', p.source.kind, p.source.versions ?? null, r);
 }

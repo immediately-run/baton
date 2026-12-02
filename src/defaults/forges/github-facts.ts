@@ -3,7 +3,8 @@ import { pushChangesWork } from '../push-work';
 import type { BranchCommit } from '../pr-markers';
 import { uneditedGithubComment, type GithubCommentText } from './github-comment';
 import type { FactContext, FactRead, ForgeRepo } from './types';
-import { sameRepository, sha } from './rest';
+import { field, sameRepository, sha } from './rest';
+import { baseCandidatesFromComments, baseProof, baseRecovery, githubBaseIncident } from './github-merge-checks';
 
 /** How long one GitHub or token call may take before the sync fails (§6.3's bound). */
 const FETCH_TIMEOUT_MS = 30_000;
@@ -211,7 +212,7 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
       }
     }
     const listed = await list(conn, repo, tickets);
-    if (obs.outside && !entry && listed.some((pr) => pr.base?.ref != null)) {
+    if ((obs.outside || obs.baseWaits) && !entry && listed.some((pr) => pr.base?.ref != null)) {
       defaultBranch = ((await (await get(conn, `${conn.rest}/repos/${repo}`)).json()) as { default_branch?: string }).default_branch;
     }
     // Only a PR a live ticket owns needs its detail read; any other PR places no ticket and is
@@ -220,7 +221,68 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
     // the conclusion of a `review-pr` ticket.
     const owned = listed.filter((pr) => owns({ number: pr.number, head: pr.head.ref, repository: repo, sameRepository: identity(pr), url: pr.html_url }));
     const detail = new Map<number, Omit<PrFact, 'number' | 'head' | 'state' | 'repository'>>();
-    for (const pr of owned) detail.set(pr.number, await detailOf(conn, repo, pr));
+    const read = async (path: string) => (await get(conn, `${conn.rest}/repos/${repo}${path}`)).json();
+    const cache = new Map<string, unknown[]>();
+    const checks = async (oid: string) => {
+      if (!cache.has(oid)) cache.set(oid, await all(conn, `/repos/${repo}/commits/${oid}/check-runs?filter=latest`, (b) => (b as { check_runs: unknown[] }).check_runs));
+      return cache.get(oid)!;
+    };
+    let current: unknown;
+    for (const pr of owned) {
+      const info = await detailOf(conn, repo, pr);
+      detail.set(pr.number, info);
+      if (pr.state !== 'open' || !identity(pr) || !defaultBranch || pr.base?.ref !== defaultBranch || !sha(pr.head.sha)) continue;
+      const key = JSON.stringify([conn.host, pr.base.repo?.id ?? pr.base.repo?.node_id, pr.number, pr.head.sha]);
+      const waits = obs.baseWaits;
+      const prior = baseProof(field(waits?.previous, key));
+      if (prior?.branch === defaultBranch) {
+        if (waits) waits.next[key] = prior;
+        info.baseIncident = { ...prior, state: 'waiting', currentBase: prior.testedBase };
+      }
+      if (!info.baseIncident && !info.reviews.some((r) => verdictOf(r) === 'approve')) continue;
+      if (checksFromActions.has(`${conn.host}/${repo.toLowerCase()}`)) continue;
+      try {
+        const carried = baseCandidatesFromComments(info.reviews.filter((r) => r.state === 'COMMENTED')
+          .sort((a, b) => b.submittedAt - a.submittedAt).map((r) => r.body), defaultBranch, pr.head.sha);
+        const candidates = (function* () {
+          if (sha(pr.merge_commit_sha)) yield { oid: pr.merge_commit_sha, object: undefined };
+          yield* carried;
+        })();
+        let next = info.baseIncident ? null : candidates.next();
+        if (next?.done) continue;
+        current ??= field(await read(`/git/ref/heads/${defaultBranch.split('/').map(encodeURIComponent).join('/')}`), 'object', 'sha');
+        if (sha(current)) {
+          let incident = info.baseIncident ? await baseRecovery(read, checks, info.baseIncident, current) : null;
+          const attempted = new Set<string>();
+          for (; next && !next.done; next = candidates.next()) {
+            const { oid: merge, object } = next.value;
+            // A carried object can supply parents after a SHA-only lookup got a 404.
+            const attempt = `${merge}:${!!object}`;
+            if (attempted.has(attempt)) continue;
+            attempted.add(attempt);
+            try {
+              incident = await githubBaseIncident(read, checks, { head: pr.head.sha, merge, branch: defaultBranch, current, object }) ?? incident;
+              if (incident?.state === 'waiting') break;
+            } catch (e) {
+              // An unreadable candidate does not preclude verifying another locator.
+              const { status, limited } = e as { status?: number; limited?: boolean };
+              if ((status !== 404 && status !== 403) || limited) throw e;
+            }
+          }
+          if (incident) {
+            info.baseIncident = incident;
+            if (waits) {
+              if (incident.state === 'waiting') waits.next[key] = { branch: incident.branch, testedBase: incident.testedBase, checks: incident.checks };
+              else delete waits.next[key];
+            }
+          }
+        }
+      } catch (e) {
+        const { status, limited } = e as { status?: number; limited?: boolean };
+        // GitHub can discard a synthetic merge when it updates the merge ref.
+        if ((status !== 404 && status !== 403) || limited) throw e;
+      }
+    }
     return Promise.all(listed.map(async (pr) => {
       const state: PrFact['state'] = pr.merged_at ? 'merged' : pr.state === 'closed' ? 'closed' : 'open';
       const fact: PrFact = { number: pr.number, head: pr.head.ref, state, ...(detail.get(pr.number) ?? { pushedAt: 0, checks: [], reviews: [] }), sameRepository: identity(pr), repository: repo, ...(typeof pr.html_url === 'string' ? { url: pr.html_url } : {}) };

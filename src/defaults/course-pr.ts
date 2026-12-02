@@ -11,6 +11,8 @@ import type { PostedDecision, PostedStation } from '../core/board';
 import type { SourceTicket } from './tickets-markdown';
 import type { Step } from '../core/graph';
 import { gateOfBranch, unchangedPreparations, verifiedMarkers, type BranchCommit, type GateMarker, type RecordedLeg } from './pr-markers';
+import type { BaseIncident } from './forges/github-merge-checks';
+import { DEFAULT_BRANCH_RED } from '../shared/syncProtocol';
 import { recordedQuestion, reviewQuestionDecision } from './review-question';
 import type { ReviewQuestion } from '../core/validate';
 
@@ -44,6 +46,7 @@ export interface PrFact {
   base?: string;
   defaultBranch?: string;
   mergeSha?: string;
+  baseIncident?: BaseIncident;
   mergedAt?: number;
   title?: string;
   body?: string;
@@ -510,6 +513,7 @@ function adjudicationOf(fact: PrFact): 'merge' | 'owner' | null {
  *  claims finished with an evidence pointer — what a marker in git is judged against. */
 export interface BatonRecord {
   home?: ForgeRegistration;
+  base_waits?: unknown;
   outside?: import('./outside-work').OutsideRecord;
   /** Each answer's time is Baton's clock, so a granted fix can be joined to its answer. */
   answers?: { ticket: string; decision: string; answer: string; answered_at?: number }[];
@@ -852,6 +856,14 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
   // The loops a ticket already made through `delivered` and back to `filed` by a person's word,
   // carried in front of its path so the posted path extends Baton's (R-BTN-10).
   const prefixes = new Map<string, Step[]>();
+  const place = (station: PostedStation, prs: PrFact[]) => {
+    const merge = station.next.find((n) => n.leg === 'merge' && n.state === 'ready');
+    if (merge && prs.some((f) => f.state === 'open' && f.baseIncident?.state === 'waiting')) {
+      merge.state = 'waiting';
+      merge.waiting_on = DEFAULT_BRANCH_RED;
+    }
+    return station;
+  };
   for (const t of ctx.tickets) {
     if (ctx.closed.has(t.id)) continue; // closed tickets are the `closed` list, not stations
     // Closed unmerged PRs do not drive placement or gate decisions.
@@ -892,7 +904,7 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
     }
     if (ran.count > 0) prefixes.set(t.id, deliveredLoops(ran.count));
     if (!bounds.gate) {
-      stations[t.id] = placeOf(together(mine), graph, bounds);
+      stations[t.id] = place(placeOf(together(mine), graph, bounds), mine);
       continue;
     }
     // The gate (B-110): each PR's markers count only as the evidence Baton recorded for a
@@ -985,7 +997,7 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
         || queued === 'adjudicate' || placed.next_leg === 'adjudicate')) {
       placed.next.push({ leg: queued, state: 'waiting', waiting_on: 'exhausted' });
     }
-    stations[t.id] = placed;
+    stations[t.id] = place(placed, open);
     // The gate's counted markers: evidence in git (R-BTN-46), each ref a sha Baton recorded and
     // its nonce the claim's — the sync's placement input beside the pushes, never the counter.
     for (const m of [...counted.values()].flat()) markers.push({ ticket: t.id, leg: m.leg ?? 'run-tests', ref: m.sha, claim_nonce: m.claim });
