@@ -2925,3 +2925,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-449's merge agent declined: #570 changes .baton/courses/, which only a human merges (preflight green, head unchanged). B-456's merge preflight was red on one test, test/unit/defaults-cli.test.ts "the stub mirrors the agent's two streams…": expected "boom: no quota left", got "boom: no quota lef***". The test passes on main (c5cf1e77, run here); #574 adds createLegMasker to stub-runtime.ts, which in a sandbox with secrets in its environment redacts a held trailing character that could begin a secret
 - **Resolution:** B-449: to be merged by hand when the guard is clear and its checks hold (vltava2's B-442 merge leg was running). B-456 left held: the defect is #574's own (its last commit isolated one fixture from host secrets, not this one), so a retry of merge fails the same way; it needs a fix leg, for the owner
 - **Autonomous handling:** a merge preflight's red should be able to send a ticket to fix rather than hold it blocked
+
+## 2026-12-03 01:55 — B-449 merged by hand and closed
+
+- **Host:** bering
+- **Tickets:** B-449 (#570, #596)
+- **Why it was needed:** the merge leg declined #570 (a .baton/courses/ change, reserved for a human)
+- **Resolution:** checked: round 5 approved the exact head 815a8f55; the leg's preflight passed it against c5cf1e77, still main; every create-pr leg script equals the standard one (the .md differences are main's own). Merged with the guard clear (69d172ff); #596 closes the ticket and archives rounds 4 and 5
+- **Autonomous handling:** the merge leg could merge a .baton PR once the stub decides the merge in code (B-465)
