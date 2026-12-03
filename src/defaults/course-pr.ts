@@ -1029,14 +1029,14 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
         (m) => !postFixGates || m.tests === 'red' || postFixGates.has(m.sha)) : 'open';
     const siblings = open.filter((f) => !isHome(f));
     const ci = siblingCiOf(siblings);
-    const siblingDraft = siblings.some((f) => f.draft);
+    const hasDraft = open.some((f) => f.draft);
     const gate: PlaceInput['gate'] = answers.get(UNREACHABLE) === 'skip' ? 'green'
       : unreachable.length ? 'unreachable'
         : homeGate === 'red' || ci === 'red' ? 'red'
           : homeGate === 'open' ? 'open'
             : ci === 'running' ? 'ci'
               // Sync only reads. Queue the write-capable gate to clear drafts on green CI.
-              : siblingDraft ? 'open' : 'green';
+              : hasDraft ? 'open' : 'green';
     // The PR the owner reads: the newest open one with a verdict asking for changes, else the
     // first open one.
     const withChanges = open.filter((f) => f.reviews.some((r) => verdictOf(r) === 'changes'));
@@ -1057,7 +1057,7 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
     // A changed gate can retire a queued leg without moving the recorded station.
     if (!questionPlacement && queued && placed.station === position.station && placed.next_leg && placed.next_leg !== queued
       && (position.station === 'fixed' || isReplacementAtReviewed(position.station, reviews)
-        || (position.station === 'pr-open' && siblingDraft && (gate === 'open' || gate === 'red'))
+        || (position.station === 'pr-open' && hasDraft && (gate === 'open' || gate === 'red'))
         || (queued === 'merge' && (placed.next_leg === 'run-tests' || placed.next_leg === bounds.back))
         || queued === 'adjudicate' || placed.next_leg === 'adjudicate')) {
       placed.next.push({ leg: queued, state: 'waiting', waiting_on: 'exhausted' });

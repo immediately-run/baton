@@ -1,0 +1,12 @@
+---
+title: B-468 review round 2
+description: Finding and disposition for the second review of preserving unfinished implement work.
+---
+
+The [round 2 review](https://github.com/immediately-run/baton/pull/597#pullrequestreview-6169974194)
+of [Baton #597](https://github.com/immediately-run/baton/pull/597) at `d2db8fd0da6dc5e51c9c9d0c9906bdd2c3eb2d3f`
+returned **changes** with one blocker.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: a mixed ticket can leave draft before its gate passes](https://github.com/immediately-run/baton/pull/597#discussion_r4784783726) | Fixed: check CI on all mapped sibling heads before marking any draft ready. S-BTN-373 covers pending and red CI, including a pending sibling already marked ready, and verifies that the green combined gate clears the remaining drafts before review. |

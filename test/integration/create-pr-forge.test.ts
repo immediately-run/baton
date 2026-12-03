@@ -695,20 +695,30 @@ describe('merge preflight against a fake home forge', () => {
   });
 });
 
-it('S-BTN-373 requeues the write-capable gate when a mixed ticket’s sibling CI turns green', async () => {
+it.each([
+  { siblingDraft: true, conclusion: null },
+  { siblingDraft: true, conclusion: 'failure' },
+  { siblingDraft: false, conclusion: null },
+])('S-BTN-373 waits for the combined gate (sibling draft: $siblingDraft, CI: $conclusion)', async ({ siblingDraft, conclusion }) => {
   await setup(true, 3, true);
-  sibling!.pr.draft = true;
+  forge!.pr.draft = true;
+  sibling!.pr.draft = siblingDraft;
   sibling!.checks[0].conclusion = null;
   await sync();
   expect((await run('implement')).outcome).toMatchObject({ end_reason: 'suspended:pr-open' });
   await sync();
+  // CI may finish after sync schedules the home tests; run-tests reads the live forge.
+  sibling!.checks[0].conclusion = conclusion;
   expect((await run('run-tests')).outcome).toMatchObject({ end_reason: 'suspended:pr-open' });
   readPrHead();
-  expect(sibling!.pr.draft).toBe(true);
+  expect(forge!.pr.draft).toBe(true);
+  expect(sibling!.pr.draft).toBe(siblingDraft);
+  expect(gitText(remote, 'log', '-1', '--format=%s', branch)).toBe('baton: tests green for T-1');
   sibling!.checks[0].conclusion = 'success';
   await sync();
   expect(await station()).toEqual({ station: 'pr-open', next_leg: 'run-tests' });
   expect((await run('run-tests')).outcome).toMatchObject({ end_reason: 'suspended:pr-open' });
+  expect(forge!.pr.draft).toBe(false);
   expect(sibling!.pr.draft).toBe(false);
   readPrHead();
   await sync();

@@ -358,12 +358,13 @@ export async function mappedHomePr(ask: PrOpenAsk, run: PrExec): Promise<{ branc
   return { branch: pr.headRefName, oid: pr.headRefOid, ...(pr.draft ? { ready: () => forge.ready(pr) } : {}) };
 }
 
-/** Sync schedules the gate but cannot write. Re-read the same mapped PRs and their current
- * heads' CI in the leg before marking any sibling draft ready. */
-export async function readySiblingDrafts(ask: PrOpenAsk, run: PrExec, verifyHome?: () => void): Promise<boolean> {
-  if (!ask.repositories?.length) return false;
+/** Promote drafts only after both parts of the gate pass. Return true for a draft handoff
+ * involving sibling CI, so sync re-places the ticket from the marker and forge readings. */
+export async function readyDrafts(ask: PrOpenAsk, run: PrExec, homeGate?: {
+  verify: () => void; ready?: () => Promise<void>;
+}): Promise<boolean> {
   const home = ask.forge_home?.path ?? originSlug(run, ask.checkout);
-  const siblings = [...new Set(ask.repositories.map((repo) => repo.toLowerCase()))].filter((repo) => repo !== home?.toLowerCase());
+  const siblings = [...new Set((ask.repositories ?? []).map((repo) => repo.toLowerCase()))].filter((repo) => repo !== home?.toLowerCase());
   const mapped = [];
   for (const repo of siblings) {
     const target = ask.forge_home ? targetOf(ask, repo) : legacySibling(repo);
@@ -374,10 +375,12 @@ export async function readySiblingDrafts(ask: PrOpenAsk, run: PrExec, verifyHome
     }
   }
   const drafts = mapped.filter(({ pr }) => pr.draft);
-  if (!drafts.length) return false;
+  if (!drafts.length && !homeGate?.ready) return false;
+  // A sibling that is already ready still gates promotion of the remaining drafts.
   const checks = await Promise.all(mapped.map(async ({ forge, pr }) => ({ checks: await forge.headChecks(pr.headRefOid) })));
   if (siblingCiOf(checks) !== 'green') return true;
-  verifyHome?.();
+  homeGate?.verify();
+  await homeGate?.ready?.();
   for (const { forge, pr, repo } of drafts) {
     try {
       const entry = ask.forge_repositories?.find((r) => r.path.toLowerCase() === repo);
@@ -386,7 +389,7 @@ export async function readySiblingDrafts(ask: PrOpenAsk, run: PrExec, verifyHome
     }
     catch (e) { throw new LegError('error.transient', `could not mark ${repo}#${pr.number} ready: ${msg(e)}`); }
   }
-  return true;
+  return mapped.length > 0;
 
   function legacySibling(repo: string) {
     let remote: string;
