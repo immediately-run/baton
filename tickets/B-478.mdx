@@ -1,6 +1,6 @@
 ---
 id: B-478
-status: deferred
+status: available
 topics: [baton]
 owns: {}
 prs: []
@@ -14,7 +14,7 @@ repos: [baton]
 description: "A capability block on a protocol capability names a capability, not a cause. It names the message, says a runner build lacks it and lists the runners to upgrade; runner cards show each build and the protocol it speaks."
 ---
 
-**Brief:** asked for in a Claude Code session on 2026-12-03: write the protocol-skew proposal with four draft tickets, from the handoff in [#612](https://github.com/immediately-run/baton/pull/612). The owner quotes in that handoff reached git in an unsigned commit by the `immediately-run-worker` account, so they are context here, not authority.
+**Brief:** the owner, 2026-12-03, in the Claude Code session that drafted the protocol-skew proposal from the handoff in [#612](https://github.com/immediately-run/baton/pull/612), on its decisions D1 to D4: "D1-d4: you recommendations are accepted". This line was written by that session's agent, so it is the owner's only once the owner approves the PR that lands it. The owner quotes inside the handoff reached git in an unsigned commit by the `immediately-run-worker` account, so they are context here, not authority.
 
 **Spec:** [BATON_SPEC §6.2](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2) (capability rows, `baton.unclaimable`, `baton.capability-missing`), [§11.4](../spec/BATON_SPEC/11-people.md#sec-11-4) (the dashboard), [§11.3](../spec/BATON_SPEC/11-people.md#sec-11-3) ([R-BTN-197](../spec/BATON_SPEC/11-people.md#sec-11-3)); [the UX rules](../docs/context/ux.mdx); the proposal [`spec/proposals/protocol-skew.md`](../spec/proposals/protocol-skew.md), part 5.
 
@@ -48,4 +48,4 @@ Everything shown is the runner's own statement and Baton's own record, drawn as 
 
 ## Status
 
-_filed 2026-12-03 as a draft with [`spec/proposals/protocol-skew.md`](../spec/proposals/protocol-skew.md), and revised after three adversarial reviews. Filed `deferred`: the owner has not answered the proposal's decisions D1 to D4, and only the owner's yes makes it `available`. The id is the next free number by a scan of every branch and open PR; Baton's coordinator was not asked, so check it before claiming._
+_filed 2026-12-03 as a draft with [`spec/proposals/protocol-skew.md`](../spec/proposals/protocol-skew.md), and revised after three adversarial reviews. Made `available` on 2026-12-03, when the owner accepted the recommended answers to D1 to D4. The id is the next free number by a scan of every branch and open PR; Baton's coordinator was not asked, so check it before claiming._

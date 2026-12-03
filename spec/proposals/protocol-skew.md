@@ -5,7 +5,8 @@ description: "A runner older than the legs it ran lost three owner questions as 
 
 # Proposal — version skew between legs, runners and Baton
 
-**Status:** proposed, not built. Drafted on 2026-12-03 from the protocol-skew handoff
+**Status:** proposed, not built; decisions D1 to D4 taken on 2026-12-03 (the owner accepted every
+recommendation). Drafted on 2026-12-03 from the protocol-skew handoff
 ([#612](https://github.com/immediately-run/baton/pull/612),
 `docs/plans/handoff-2026-12-03-protocol-skew.mdx`) and revised after three adversarial reviews.
 The four tickets are [B-476](../../tickets/B-476.mdx), [B-477](../../tickets/B-477.mdx),
@@ -290,17 +291,19 @@ Each amendment runs `npm run spec:impact` on the ids it touches, as
 refusal's field, the new end's counting, the new condition and the block's text), and its
 matching does not change.
 
-## Decisions for the owner
+## Decisions
 
-Each has a recommendation. The tickets are written to the recommendation, and a different
-answer changes only the ticket named.
+The owner, 2026-12-03, in the session that drafted this proposal: "D1-d4: you recommendations are accepted". Each
+decision below took its option (a); the other options stay as the rejected alternatives. The
+tickets are written to these answers, and each answer remains reversible: changing one changes
+only the ticket named.
 
-- **D1 — where a leg's needs are written** (B-477). **(a, recommended)** The generator writes
+- **D1 — where a leg's needs are written** (B-477). **(a, decided)** The generator writes
   them into every course file that ships its bundles, and the kit fails a file that lacks one:
   the course file still says everything a leg needs. (b) Core reads the stamps at sync and adds
   the needs itself: nobody writes them, but core learns to read leg scripts, which
   [value 3](../../docs/context/values.mdx) keeps out of core: it would know course scripts. Reversible.
-- **D2 — how `released:unsupported` is counted** (B-476). **(a, recommended)** As a retried
+- **D2 — how `released:unsupported` is counted** (B-476). **(a, decided)** As a retried
   failed attempt (backoff, then the hold at the third), with `baton.unsupported` naming the
   cause: no new state, and it cannot loop; the same runner may spend all three attempts, and the
   hold names the course file's gap. (b) Not counted at all, with a runner-local record
@@ -310,12 +313,12 @@ answer changes only the ticket named.
   `released:blocked` with a capability prerequisite, which is no failed attempt and drops the
   capability from the runner: it fits a holding the runner lost, but in a declaration gap the
   leg requires no capability to drop, so core would learn protocol entries. Reversible.
-- **D3 — whether CI reads the live fleet** (B-479). **(a, recommended)** No. CI runs offline
+- **D3 — whether CI reads the live fleet** (B-479). **(a, decided)** No. CI runs offline
   checks and the previous-runner scenario, and Baton shows the live gap after the sync (part 5).
   (b) CI reads the runners from Baton with a read-only key and names the runners to upgrade
   before merge, which puts a credential in CI and needs a `.github/` change, both the owner's.
   Reversible.
-- **D4 — what a runner declares** (B-477). **(a, recommended)** Every non-baseline entry its
+- **D4 — what a runner declares** (B-477). **(a, decided)** Every non-baseline entry its
   code speaks, bounded by a test at 32 and folded by an owner decision when it nears that: no
   API change, no course reading, and it works for pinned sources and busy runners. (b) Only the
   entries its home's course files require, as the first draft had it: a shorter list, but a
@@ -376,4 +379,4 @@ answer changes only the ticket named.
 
 B-476 depends on nothing. B-477 depends on B-476, whose end its pre-start check uses. B-478
 depends on both (B-476's build in the block text, B-477's capabilities), and B-479 on B-477.
-The tickets are filed `deferred` until the owner answers D1 to D4.
+The owner accepted D1 to D4 on 2026-12-03, and the tickets are `available`.

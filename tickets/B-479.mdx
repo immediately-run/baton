@@ -1,6 +1,6 @@
 ---
 id: B-479
-status: deferred
+status: available
 topics: [baton]
 owns: {}
 prs: []
@@ -14,7 +14,7 @@ repos: [baton]
 description: "Same-commit tests cannot see a runner older than its legs. Contract fixtures per name@version on both sides, a scenario running the previous commit's runner against this commit's Baton and courses, and an offline check:skew."
 ---
 
-**Brief:** asked for in a Claude Code session on 2026-12-03: write the protocol-skew proposal with four draft tickets, from the handoff in [#612](https://github.com/immediately-run/baton/pull/612). The owner quotes in that handoff reached git in an unsigned commit by the `immediately-run-worker` account, so they are context here, not authority.
+**Brief:** the owner, 2026-12-03, in the Claude Code session that drafted the protocol-skew proposal from the handoff in [#612](https://github.com/immediately-run/baton/pull/612), on its decisions D1 to D4: "D1-d4: you recommendations are accepted". This line was written by that session's agent, so it is the owner's only once the owner approves the PR that lands it. The owner quotes inside the handoff reached git in an unsigned commit by the `immediately-run-worker` account, so they are context here, not authority.
 
 **Spec:** [BATON_SPEC §15](../spec/BATON_SPEC/15-verification.md) (scenarios), [§5.7](../spec/BATON_SPEC/05-courses.md#sec-5-7) (the test kit); the proposal [`spec/proposals/protocol-skew.md`](../spec/proposals/protocol-skew.md), part 6 and decision D3.
 
@@ -32,7 +32,7 @@ Every test runs the runner, the legs and Baton from one tree, so none of them ca
 2. **The previous-runner skew scenario.** The test takes the whole `src/` and `cli/` trees from the commit before this one on `main`: `HEAD^1` when `HEAD` is a merge commit (CI's PR checkout, already `fetch-depth: 2` in `ci.yml`, and a push to `main` both are), else the merge base with `origin/main` when that ref exists, else it skips and prints why. Only `src/runner` would test nothing: the runner imports `src/shared`, `src/core` and `src/defaults`, and B-437's schema lived in `src/shared/std.mjs`. It reads the trees with `git archive` into a scratch directory, offline, bundles them as their own bundle against the current `node_modules` as S-BTN-41 bundles the runner, and runs that runner against this commit's Baton and this commit's home `create-pr` course and bundles over plain git, with the existing fakes. The runner is never offered, and never advances into, a leg that needs an entry it does not declare, and none of its claims ends `contract-output` for a message it does not know. The scenario names the commit it took.
 3. **`npm run check:skew`.** Offline, against the same earlier commit: it prints the manifest entries a change adds and the legs each new need lands on, and warns that runners must be upgraded before those legs run. Exit 0 on a warning.
 4. **Rollout order.** `DEVELOPMENT.md` says it: Baton, then runners, then legs, and that matching makes the wrong order wait, not fail.
-5. **CI (D3, recommended).** Nothing here reads the live fleet or needs a credential. The scenario and the fixtures run in `vitest`, so CI's `test:no-quint` runs them with no `.github/` change. Running `check:skew` in CI would be a `.github/` change: leave it out of the PR and name it there as the owner's step.
+5. **CI (D3, decided).** Nothing here reads the live fleet or needs a credential. The scenario and the fixtures run in `vitest`, so CI's `test:no-quint` runs them with no `.github/` change. Running `check:skew` in CI would be a `.github/` change: leave it out of the PR and name it there as the owner's step.
 
 ### Trust
 
@@ -52,4 +52,4 @@ The scenario builds code from this repository's own history and runs it against 
 
 ## Status
 
-_filed 2026-12-03 as a draft with [`spec/proposals/protocol-skew.md`](../spec/proposals/protocol-skew.md), and revised after three adversarial reviews. Filed `deferred`: the owner has not answered the proposal's decisions D1 to D4, and only the owner's yes makes it `available`. The id is the next free number by a scan of every branch and open PR; Baton's coordinator was not asked, so check it before claiming._
+_filed 2026-12-03 as a draft with [`spec/proposals/protocol-skew.md`](../spec/proposals/protocol-skew.md), and revised after three adversarial reviews. Made `available` on 2026-12-03, when the owner accepted the recommended answers to D1 to D4. The id is the next free number by a scan of every branch and open PR; Baton's coordinator was not asked, so check it before claiming._
