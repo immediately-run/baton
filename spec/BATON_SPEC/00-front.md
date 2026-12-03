@@ -31,7 +31,7 @@ in [`spec/BATON_SPEC_HISTORY.md`](../BATON_SPEC_HISTORY.md).
 
 | § | Title | What it settles |
 |---|---|---|
-| 1 | What Baton is | the ledger and the cache, what Baton owns; the core's vocabulary; no repository code |
+| 1 | What Baton is | the source of truth, what Baton owns; the core's vocabulary; no repository code |
 | 2 | Deployments: tenants, hosts and the service | one Durable Object per tenant, the alarm, the two hosts, tenancy, capacity and admission |
 | 3 | Repositories and forges | registration, forges and their ids, sync credentials, wants and notifications |
 | 4 | Tickets, syncs and the board | ticket sources, the board post, observations, snapshots, discrepancies, child tickets |

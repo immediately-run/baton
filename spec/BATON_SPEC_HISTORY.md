@@ -18,6 +18,13 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
+- **2026-12-03 — R-BTN-35: Baton is the source of truth.** Rule changed: R-BTN-35 (its statement and framing,
+  and §1's and §4's openings, R-BTN-85's wording and the Decisions line). The rule had read "Baton wins about
+  what it owns; the ticket source and git about the rest", and the context and comparison pages "Baton's board is
+  a cache of git … if Baton and git disagree, git wins". Behaviour is unchanged: a ticket source's fields still
+  change only in the source and reach Baton with the next accepted snapshot, and no snapshot moves a position
+  (R-BTN-39). The owner, 2026-12-03 (in a Claude Code session on bering): "Reverse \"if Baton and git disagree,
+  git wins\". Baton is the source of truth. If git is newer, the next sync updates baton".
 - **2026-12-02 — R-BTN-131: a host may raise the test gate's bound (B-464).** Rule changed: R-BTN-131 (a bullet
   on the test gate's bound); scenario S-BTN-372 added. The `run-tests` gate's 1,800 s bound was a constant in the
   leg scripts, and vltava2 (4 vCPUs, also running E2B's own services) outlived it on five merge legs on

@@ -5,9 +5,10 @@ description: "Baton hands out tickets to runners under fenced leases and shows t
 ## 1. What Baton is
 
 Baton hands out **tickets** to **runners** under fenced leases and shows the work's live state.
-Git is the ledger for the work's evidence and the ticket source holds the tickets; Baton's board
-is a cache of both, rebuilt by each sync. Baton owns what no push may decide: claims and leases,
-each ticket's course history and position, attestations, owner settings and grants. A ticket
+Baton is the source of truth (R-BTN-35). The ticket source holds each ticket's file and git the
+work's evidence; a change made there after Baton last read it reaches Baton with the next sync,
+which updates Baton's record. What no push may decide, no sync changes: claims and leases, each
+ticket's course history and position, attestations, owner settings and grants. A ticket
 follows a **course** whose logic is code in its home repository; Baton knows only the course's
 contract (§5), runs no repository code (R-BTN-98) and writes no git itself (R-BTN-171). The
 **runner** launches its leg processes, stops them and notices when they are stuck; **Baton**
@@ -67,13 +68,16 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
     verdict's `because` reasons and an `attention`'s reason (R-BTN-205), at most 128 characters
     each, so that a person can see why a leg was chosen or why none can be. A selector or a
     runner that puts ticket content there breaks this rule as an opaque blob's prose does.
-- **R-BTN-35 (Baton wins about what it owns; the ticket source and git about the rest).** `status: built` Baton
-  owns each ticket's course history and position (R-BTN-39), claims and leases, attestations
-  (R-BTN-181) and owner state (R-BTN-66). Every other ticket fact it holds (existence, filter
-  fields, version, closure) is a cache of what the source last posted, which Baton never edits:
-  the next accepted snapshot overwrites it (a **Resync** that forces one is
-  [proposed](../proposals/tickets-and-sources.md)). Where git states a value
-  Baton also holds, Baton adopts it and logs the discrepancy (R-BTN-85). A runner acts on the
+- **R-BTN-35 (Baton is the source of truth; a newer change in the ticket source or git updates it at the next sync).** `status: built` Baton's
+  record is the truth about every ticket it holds. It owns each ticket's course history and
+  position (R-BTN-39), claims and leases, attestations (R-BTN-181) and owner state (R-BTN-66),
+  and no snapshot changes them: work done in git reaches a position only as an arrival on a leg
+  the course declares (R-BTN-39). Every other ticket fact it holds (existence, filter fields,
+  version, closure) is changed in the ticket source, never by Baton: a change made there after
+  Baton last read it updates Baton's record when the next snapshot carrying it is accepted, every
+  accepted snapshot being newer than the last (R-BTN-62); a **Resync** that forces one is
+  [proposed](../proposals/tickets-and-sources.md). Where git states a value Baton also holds,
+  the snapshot updates it and Baton logs the change (R-BTN-85). A runner acts on the
   ticket as its source has it (R-BTN-5, R-BTN-34).
   - **Staleness.** A snapshot observed after a claim's latest claim or `advance` (R-BTN-62) that
     shows the held ticket `closed` as `withdrawn` ends the claim `released:stale-board` with a

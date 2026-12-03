@@ -1,6 +1,6 @@
 ---
 title: Baton compared with Temporal
-description: Where Baton and a durable-execution engine such as Temporal each fit — git as the source of truth versus a replayed event history.
+description: Where Baton and a durable-execution engine such as Temporal each fit — a record that git keeps current versus a replayed event history.
 tags: [concepts]
 order: 20
 ---
@@ -16,10 +16,12 @@ The rules referred to (`R-BTN-n`) are in `BATON_SPEC`, this repository's `spec/B
 - **Temporal** is the source of truth. A workflow is code. Temporal records every step in an
   event history, and the code re-runs deterministically against that history to rebuild its
   state.
-- **Baton** is a cache of git. A ticket's state is whatever git shows: its files, branches,
-  pull requests, reviews and markers. Baton hands out work, enforces the few gates that keep
-  workers from colliding, and advises on the rest. If Baton and git disagree, git wins. Baton
-  logs the disagreement first (R-BTN-85).
+- **Baton** is the source of truth too, but for the work's coordination, not its content: each
+  ticket's course history and position, leases, attestations and gates (R-BTN-35). It holds no
+  code and no ticket bodies. The ticket source holds each ticket's file and git the work's
+  evidence; a change made there after Baton last read it reaches Baton with the next sync and
+  updates it, and the change is logged (R-BTN-85). Baton hands out work, enforces the few gates
+  that keep workers from colliding, and advises on the rest.
 
 ## How the concepts map
 
@@ -63,21 +65,22 @@ The rules referred to (`R-BTN-n`) are in `BATON_SPEC`, this repository's `spec/B
    not replay real tickets' histories against it. See *Planned* below.
 6. **Full payloads and reset.** Temporal stores every input and result and can reset a workflow
    to an earlier event. Baton stores pointers and digests, never content (R-BTN-33). To move a
-   ticket back you change git, because where a ticket is, is git's.
+   ticket back an owner acts in Baton, because where a ticket is, is Baton's (R-BTN-39).
 
 ## What Baton gives that Temporal does not
 
-1. **Git is the truth, and anyone can do the work.** A human can push a fix, a reviewer can
-   approve a PR, and a leg can run outside Baton altogether. The next sync sees it and the
-   ticket moves (R-BTN-66). In Temporal, work done outside the workflow is invisible to it.
+1. **Anyone can do the work, inside Baton or out.** A human can push a fix, a reviewer can
+   approve a PR, and a leg can run outside Baton altogether. The next sync brings it into
+   Baton's record, on a leg the course declares for it (R-BTN-39). In Temporal, work done outside the workflow is invisible to it.
 2. **No determinism constraint.** Course logic and leg scripts can be any code. That includes
    agent sessions and people, whose results differ on every run. Temporal requires workflow code
    to be deterministic, so an agent or human step can only be an activity, and replay never
    re-runs activities. For that kind of work Temporal's replay gives no more reproducibility
    than `baton replay`.
-3. **Losing Baton loses nothing that matters.** Baton could be rebuilt from git. Its own state
-   is the leases, the owner's limits and the history. Losing a Temporal cluster's persistence
-   loses the workflows.
+3. **Losing Baton loses no work.** The code, the ticket files and the evidence are in git. Baton's
+   own record (leases, course history, attestations, the owner's limits) is not rebuilt from
+   git: losing it fails closed, and the work is reviewed and approved again (the owner,
+   2026-10-28). Losing a Temporal cluster's persistence loses the workflows.
 4. **Advice, not control.** Baton gates only what costs correctness or the owner's explicit say:
    one holder per ticket, holds, barred tags, decisions (R-BTN-45). Ordering, resource
    availability and queue bounds are advice a worker may override. Temporal executes exactly
