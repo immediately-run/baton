@@ -1,6 +1,6 @@
 ---
 id: B-383
-status: available
+status: done
 topics: [baton]
 owns: {}
 prs: [https://github.com/immediately-run/baton/pull/620]
@@ -11,11 +11,12 @@ tags: [roadmap-item]
 project: baton
 description: B-275's dispatch-refused reason keeps the tag-stripped body of any non-JSON response, so an XML 422 stores forge metadata; record the status alone for types other than text/plain and JSON.
 repos: [baton]
+updated: 2026-12-03
 ---
 
-**Found by:** the review of B-275's PR, round 2 ([`docs/review/B-275-round-2.mdx`](../docs/review/B-275-round-2.mdx)). #366 was merged on 2026-11-24 with this finding open. This is a defect report, not an owner brief.
+**Found by:** the review of B-275's PR, round 2 ([`docs/review/B-275-round-2.mdx`](../../docs/review/B-275-round-2.mdx)). #366 was merged on 2026-11-24 with this finding open. This is a defect report, not an owner brief.
 
-**Spec:** [BATON_SPEC §3.3](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-3) ([R-BTN-94](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-3), a refused dispatch is a discrepancy an owner can read), [BATON_SPEC §1](../spec/BATON_SPEC/01-what-baton-is.md#sec-1) ([R-BTN-33](../spec/BATON_SPEC/01-what-baton-is.md#sec-1), filter fields only).
+**Spec:** [BATON_SPEC §3.3](../../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-3) ([R-BTN-94](../../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-3), a refused dispatch is a discrepancy an owner can read), [BATON_SPEC §1](../../spec/BATON_SPEC/01-what-baton-is.md#sec-1) ([R-BTN-33](../../spec/BATON_SPEC/01-what-baton-is.md#sec-1), filter fields only).
 
 **Depends on:** none.
 
@@ -47,3 +48,5 @@ The response body is written by a forge Baton does not control; the fix narrows 
 _filed 2026-11-27._
 
 _2026-12-03: available, https://github.com/immediately-run/baton/pull/620._
+
+_2026-12-03: done, https://github.com/immediately-run/baton/pull/620._
