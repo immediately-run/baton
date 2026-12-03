@@ -26,8 +26,9 @@ session on bering):
   workflow orchestration and execution system". And: "write the Baton-born tickets proposal, with a
   content store for payloads."
 
-It builds on R-BTN-35 as amended the same day: Baton is the source of truth, and a newer change in
-the ticket source or git updates it at the next sync.
+It builds on R-BTN-35 as amended the same day
+([#607](https://github.com/immediately-run/baton/pull/607), not yet merged): Baton is the source
+of truth, and a newer change in the ticket source or git updates it at the next sync.
 
 ## 1. Why
 
@@ -73,7 +74,8 @@ the ticket source or git updates it at the next sync.
 | **outcome** | What became of one trigger key (§8.4). |
 
 The issues proposal's episodes are **Baton-born tickets but not instances**: Baton starts them
-from occurrences, with ids from the issue series, and no parent.
+from occurrences, with ids from the issue series, and no parent. Its canary episodes are the
+exception: each is an instance of a home parent (§11).
 
 ## 4. Baton-born tickets
 
@@ -82,12 +84,19 @@ from occurrences, with ids from the issue series, and no parent.
 - **Created by Baton** in one transaction, from a trigger (§5) or an occurrence (the issues
   proposal).
 - **Ids.** An instance's id is the parent's id, `.i` and the instance's number, for example
-  `B-50.i12`. When that would pass the ticket-id rule's 64 characters, the id is the parent's id
-  cut to 50 characters, `~`, the first 8 hex characters of the parent id's SHA-256, then `.i<n>`.
-  The numbers come from R-BTN-199's allocator, as a new kind `instance` per parent.
-- **Reserved ids.** Baton refuses a board post whose ticket id matches `.i<digits>$`, with
-  `refused: reserved-id`. A migration lists any existing ids of that form for the owner before
-  the rule is enforced.
+  `B-50.i12`. When that would pass the ticket-id rule's 64 characters (§12.3), the id is the
+  parent's id cut to 40 characters, `_`, the first 8 hex characters of the parent id's SHA-256,
+  then `.i<n>`, which leaves 13 digits for `n`. Every character is one the rule admits.
+- **Numbers.** Baton numbers a parent's instances itself, in the transaction that creates one, from
+  a per-parent sequence of R-BTN-199's kind `instance-<h>`, `h` the first 16 hex characters of the
+  parent id's SHA-256 (a kind is lower-case and at most 32 characters, so it cannot hold the id
+  itself). No caller takes the number. Its floor is the highest instance number of that parent
+  among the files the last accepted snapshot posted (§4.2), so a fresh Baton never reissues a
+  number a recorded file holds.
+- **Reserved ids.** Baton refuses a board post carrying a ticket id that matches `.i<digits>$`
+  and is not a Baton-born ticket it created, with `refused: reserved-id`; a recorded file (§4.2)
+  is posted under its own id. A migration lists any existing ids of that form for the owner
+  before the rule is enforced.
 - **A ticket like any other.** It has a course, a position, a history, claims, leases and
   conditions. Its fields are filter fields only (R-BTN-33): those the parent declares, and those
   its trigger supplies (§5.3).
@@ -100,8 +109,9 @@ from occurrences, with ids from the issue series, and no parent.
 - **When a file is written.** A course may declare
   `"record": "never" | "on-failure" | "always"` (default `never`).
 - **Who writes it.** A runner writes the file, as a side job, through the ticket source's
-  `file(ticket)` export (R-BTN-74). No leg waits on it. A file not written within 6 hours is
-  reported (§9, row 12).
+  `file(ticket)` export, one of the writing exports R-BTN-74 leaves to the
+  [tickets and sources proposal](tickets-and-sources.md). No leg waits on it. A file not written
+  within 6 hours is reported (§9, row 12).
 - **After it is written.** The file is the ticket source's. A later change to its fields there
   updates Baton at the next sync (R-BTN-35). No file, and no change to one, moves a position
   (R-BTN-39).
@@ -182,11 +192,12 @@ its work. `instances` makes Baton-born children from triggers.
 - **`on_hold`** sets what a held parent does with a trigger:
   - `defer` (the default): the trigger is not taken, so a receiver answers 503 or leaves the message
     unacknowledged (§6.2), and a fire time waits;
-  - `refuse`: the trigger is refused and its outcome recorded.
+  - `refuse`: the trigger is refused `held` and its outcome recorded.
 
-  Closing the parent refuses every trigger and leaves open instances to finish.
-- **`key_window`** is how long a trigger key is remembered: at least the broker's maximum retention
-  (§6.2), at most 30 days.
+  Closing the parent refuses every trigger `closed` and leaves open instances to finish.
+- **`key_window`** is how long a trigger key is remembered: at least 2 days and the broker's
+  maximum retention (§6.2), at most 30 days. (`too-old`, §5.3, refuses a trigger older than the
+  window less a day, so a shorter window would refuse everything.)
 - **`expect_every`** is how often a trigger is expected. A parent with no trigger for longer is
   **overdue** (§9). It is required unless `"expect_every": "never"`, which the parent's page shows
   as a standing marker.
@@ -215,9 +226,10 @@ its work. `instances` makes Baton-born children from triggers.
   - for HTTP, derived from signed material (§6.1);
   - for `manual`, made by the CLI;
   - for a scheduled fire, the instant itself.
-- **Only final outcomes are remembered.** A repeated key within `key_window` answers its final
-  outcome and creates nothing. Transient answers (`deferred`, `capacity`, `rate-limited`) are never
-  remembered, so a redelivery is decided afresh.
+- **Only final outcomes, and `queued`, are remembered.** A repeated key within `key_window`
+  answers its final outcome, or `queued` while it waits (§8.4), and creates nothing. Transient
+  answers (`deferred`, `capacity`, `rate-limited`) are never remembered, so a redelivery is
+  decided afresh.
 - **The digest is stored with the key.** The same key with a different payload digest ends as
   `refused: key-conflict` and reports an occurrence. It is never answered as `duplicate`.
 - **`first_seen_at`** is the receiver's statement of when the trigger arrived, recorded as the
@@ -227,7 +239,9 @@ its work. `instances` makes Baton-born children from triggers.
 - **Who may send one.**
   - A runner key whose grant carries the capability `receiver:<parent>` (R-BTN-58), for that parent
     only. It must also have declared that capability in its heartbeat.
-  - A person with the parent's `asks` label (R-BTN-116), for `manual`.
+  - For `manual`, a person R-BTN-181 admits for the label the trigger declares,
+    `{"kind": "manual", "asks": <label>}` (a label as R-BTN-116's `asks`; a parent course has no
+    person leg to carry one).
   - Never a delegated key (R-BTN-186), and never a runner that holds a claim.
 - **The answer is the outcome** (§8.4) and, when an instance started, its id. Results are never
   returned in the answer. An instance's course reports them through its own legs, for example a
@@ -292,8 +306,8 @@ its work. `instances` makes Baton-born children from triggers.
 | Baton's answer | Final? | HTTP | Message |
 |---|---|---|---|
 | `started`, `duplicate` | yes | 202, with the instance id | ack |
-| `skipped`, `dropped`, `refused: invalid-*`, `key-conflict`, `too-old`, `reserved` | yes | 202 (409 for `key-conflict`) | ack |
-| `queued` | yes, then becomes the instance | 202 | ack |
+| `skipped`, `dropped`, and `refused` for any reason but `capacity` (§8.4) | yes | 202 (409 for `key-conflict`) | ack |
+| `queued` | not final, but held and remembered by Baton; it ends `started` or `dropped` | 202 | ack |
 | `deferred` (parent held), `refused: capacity` | no | 503, `Retry-After` | nack, with backoff |
 | `rate-limited` (at the front) | no | 429, `Retry-After` | nack, with backoff |
 | Baton unreachable | no | 503 | no ack |
@@ -354,7 +368,7 @@ that is up but receives nothing.
 
 R-BTN-87's envelope (20 requests a second, 5,000 live tickets per tenant) is shared with claims and
 heartbeats. Triggers take at most a tenth of it, and the issues proposal's reports take their own
-share (its §5.6).
+share (its §5.5 and §5.6).
 
 ### 8.1 Rates, counted outside the object that serves claims
 
@@ -362,10 +376,10 @@ share (its §5.6).
   - Per parent: 30 trigger requests a minute by default, 120 at most.
   - Per tenant: 120 a minute, alarm starts included.
 - **Where they are counted.** Trigger requests are counted and refused `rate-limited`, with
-  `retry_after_s` (R-BTN-135), at the front. The counts are kept in the tenant's **ingest object**,
-  the one the issues proposal's reports use (its §5.6), not in the object that serves claims and
-  leases. A refused request costs no body read and no turn of that object.
-- **Batching.** The ingest object passes accepted triggers to the coordinator in batches, at most
+  `retry_after_s` (R-BTN-135), at the front. The counts are kept in the tenant's **issues object**,
+  the one the issues proposal's reports use (its §5.6 and decision 8), not in the object that
+  serves claims and leases. A refused request costs no body read and no turn of that object.
+- **Batching.** The issues object passes accepted triggers to the coordinator in batches, at most
   one batch a second.
 
 R-BTN-87 is amended to count trigger requests in its envelope.
@@ -396,7 +410,7 @@ R-BTN-87 is amended to count trigger requests in its envelope.
 | `skipped` | blocked by overlap |
 | `dropped` | the backlog was full |
 | `missed` | a fire time passed by more than its grace |
-| `refused: <why>` | the parent was closed; or `invalid-payload`, `invalid-field`, `key-conflict`, `too-old`, `reserved-id`, or an unknown store |
+| `refused: <why>` | `closed` (the parent was closed), `held` (held with `"on_hold": "refuse"`), `invalid-payload`, `invalid-field`, `key-conflict`, `too-old` or `unknown-store`; `capacity` is the one transient reason (below) |
 
 - **State:** `queued`. Its key ends as `started` or `dropped`.
 - **Flags on `started`:** `late` (the receiver's `first_seen_at` is past the parent's `max_delay`,
@@ -467,15 +481,19 @@ The parent's page always shows:
 
 ## 11. What this changes
 
+- **R-BTN-69**: a parent course declares `instances` and no legs (§5.1).
 - **R-BTN-74**: the ticket source holds the files of tickets that have one. A Baton-born ticket may
   have none; `read` and `version` for one are §4.1's.
 - **R-BTN-82, R-BTN-83**: an instance's outputs are attested by its holder and digest-checked, not
   confirmed from git (§4.3).
-- **R-BTN-86**: children with no file, created by Baton.
+- **R-BTN-86**: children with no file, created by Baton; an `origin: external` instance files none
+  unless its course allows it (§6.4).
 - **R-BTN-87**: the envelope counts trigger requests (§8).
 - **R-BTN-88**: the new export sections (§4.4).
-- **R-BTN-199**: a new kind, `instance`.
-- **R-BTN-205**: a parent course's verdict carries `instances` beside `wait`.
+- **R-BTN-199**: a per-parent kind, `instance-<h>`, which Baton takes itself (§4.1).
+- **R-BTN-205**: a parent course's verdict carries `instances` beside `wait`, and its `ctx` carries
+  `instances` (§5.4).
+- **R-BTN-167**: a parent's wait raises no `baton.stalled` (§5.4).
 - **R-BTN-89** and the conditions proposal §12: a series becomes a schedule parent, whose instances
   are Baton-born. `writeSuccessor` is not built; `nextFire` stays, in the selector. R3-1259 is
   re-scoped to this.
@@ -496,9 +514,9 @@ The parent's page always shows:
   - its canary (§10.1) is a home parent per bound alert course, whose fire times come from a
     selector as in §5.4, not from Baton's alarm alone. A canary never started, because no runner
     extended the list, is already `failing` by its age;
-  - episodes are Baton-born tickets, not instances;
+  - episodes are Baton-born tickets, not instances, the canary's excepted;
   - decision 1 is a case of §12's decision 1;
-  - its ingest object also counts triggers (§8.1).
+  - its issues object also counts triggers (§8.1).
 
 ## 12. Decisions this needs
 
@@ -517,7 +535,8 @@ The parent's page always shows:
 ## 13. Order of building
 
 1. **Baton-born tickets and manual instances.** §4, the trigger request (§5.3) with `manual`,
-   outcomes (§8.4), the bounds and the ingest object (§8), retention and export. The parent's page.
+   outcomes (§8.4), the bounds and the issues object (§8; built here if the issues proposal has not
+   built it), retention and export. The parent's page.
 2. **Schedules.** The verdict, the stored fire list, the bounded alarm, overdue, `missed` (§5.4).
    The first user is B-50's weekly model check, then the alert canaries.
 3. **The content store.** `std:content@1`, encryption, the CLI's `--input`, leg access, outputs
