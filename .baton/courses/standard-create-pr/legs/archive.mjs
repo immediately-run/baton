@@ -7182,7 +7182,7 @@ var maskLiteralsAndBearers = (text5, secrets) => maskLiterals(text5, secrets).re
 function verificationCause(error, extraSecrets = []) {
   const command = error;
   const message = typeof command?.stderr === "string" && command.stderr.trim() ? command.stderr : error instanceof Error ? error.message : String(error);
-  const status2 = command?.status != null ? `exit ${command.status}: ` : command?.code ? `${command.code}: ` : "";
+  const status2 = command?.status != null && typeof command.stderr === "string" ? `exit ${command.status}: ` : command?.code ? `${command.code}: ` : "";
   const maskEnv = legMaskEnv(process.env);
   if (maskEnv === null) return "diagnostic withheld: invalid masking metadata";
   const text5 = maskLegOutput(status2 + message, [...secretValues(process.env, maskEnv), ...extraSecrets]).replace(/[\s\u0000-\u001f\u007f-\u009f]+/g, " ").trim();
