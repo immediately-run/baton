@@ -11,7 +11,7 @@ import { dibberWords } from './dibber';
 import { git, gitText } from './git.mjs';
 import { LegError } from '../runner/legClient.mjs';
 import type { CloseCtx } from './pr-close';
-import { pushFailure } from './push-failure';
+import { retryPush } from './push-failure';
 import { resolveDelivered } from './pr-verify';
 import { readItems } from './read-items';
 import { bareTicketId, ticketsBranch } from './ticket-state';
@@ -34,7 +34,7 @@ interface ArchiveCtx extends CloseCtx {
   }[];
 }
 
-export function archiveClose(ctx: ArchiveCtx, result: { reached?: string }): string {
+export async function archiveClose(ctx: ArchiveCtx, result: { reached?: string }): Promise<string> {
   const answer = ctx.person_answer;
   if (ctx.leg !== 'archive' || ctx.claim?.station !== 'confirmed' || result?.reached !== 'archived' ||
       answer?.leg !== 'confirm' || answer.option !== 'confirmed' || !/^(owner|human):/.test(answer.answered_by)) {
@@ -81,7 +81,7 @@ function regularDirs(root: string, path: string, missingOk = false): void {
  *  never written and a failed attempt leaves the repository as it was: Dibber marks it done,
  *  git moves it under `archive/`, and the commit is pushed — retried when the branch moved. A
  *  retry that finds this delivery's archive already pushed returns that commit. */
-export function archiveTicket(root: string, branch: string, id: string, delivered: { path: string; shas: string[]; truncated: boolean; dibber: string[] }): string {
+export async function archiveTicket(root: string, branch: string, id: string, delivered: { path: string; shas: string[]; truncated: boolean; dibber: string[] }): Promise<string> {
   if (!/^[A-Za-z0-9]+-[A-Za-z0-9]+$/.test(id)) throw new LegError('error.spec', `${id}: invalid archive ticket id`);
   const describe = `${id} → done`;
   for (let attempt = 1; attempt <= TRIES; attempt++) {
@@ -97,11 +97,12 @@ export function archiveTicket(root: string, branch: string, id: string, delivere
       if (!trailers && process.env.TICKET_REQUIRE_TRAILERS === '1') throw new LegError('error.spec', `${describe}: TICKET_REQUIRE_TRAILERS=1, but TICKET_TRAILERS is empty`);
       gitText(dir, 'commit', '-q', '-m', trailers ? `${done.message}\n\n${trailers}` : done.message);
       try {
-        gitText(dir, 'push', '-q', 'origin', `HEAD:refs/heads/${branch}`);
-        return gitText(dir, 'rev-parse', 'HEAD');
+        const commit = gitText(dir, 'rev-parse', 'HEAD');
+        await retryPush(() => gitText(dir, 'push', '-q', 'origin', `${commit}:refs/heads/${branch}`));
+        return commit;
       } catch (e) {
         const detail = String((e as { stderr?: string }).stderr || (e as Error).message);
-        if (!movedOnPush(detail)) throw pushFailure(e);
+        if (!movedOnPush(detail)) throw e;
         if (attempt === TRIES) throw new Error(`${describe}: push refused ${TRIES} times: ${detail.trim().split('\n').at(-1)}`);
       }
     } finally {
