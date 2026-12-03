@@ -183,3 +183,65 @@ describe('link-spec-refs (B-180)', () => {
     expect(unmapped.map((u) => u.ref)).toEqual(['§2m.6b', 'R-BTN-' + '78', 'R-BTN-' + '80', 'R-BTN-' + '103']);
   });
 });
+
+describe('link-spec-refs (B-378)', () => {
+  const targets = specTargets(ROOT);
+
+  function rewriteTwice(page, source) {
+    const first = rewrite(source, page, targets);
+    expect(rewrite(first.text, page, targets)).toEqual({ ...first, linked: [] });
+    return first;
+  }
+
+  it("links B-101's unnamed Spec line without activating the preceding Brief", () => {
+    const source = [
+      '**Brief:** See R-BTN-131.',
+      "**Spec:** §5.8 R-BTN-131 (the standard courses' stubs and closes — this is course code,",
+      '`src/defaults/pr-close.ts` and the review/address/merge stubs), §7.2 (the review rounds —',
+      '"later rounds get one fresh reviewer, who reads the earlier reviews and their replies"),',
+      '§2k R-BTN-92 (`forge: git`: no `web_base`, no links — no conversation API exists).',
+    ].join('\n');
+    const { text, linked, unmapped } = rewriteTwice('tickets/B-101.mdx', source);
+    expect(text).toContain('**Brief:** See R-BTN-131.\n');
+    expect(linked.map((l) => l.ref)).toEqual(['§5.8', 'R-BTN-131', '§7.2', 'R-BTN-92']);
+    expect(unmapped).toEqual([{ line: 5, ref: '§2k' }]);
+  });
+
+  it('does not open a run at an incidental Spec label in a list item', () => {
+    const source = '3. **Spec:** amend the applicable §15 scenarios.';
+    expect(rewriteTwice('tickets/example.mdx', source)).toEqual({ text: source, linked: [], unmapped: [] });
+  });
+
+  it("links both ids of R3-1272's pair, including when the first is already linked", () => {
+    const section = '../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-7';
+    for (const first of ['R-BTN-99', `[R-BTN-99](${section})`]) {
+      const { text, unmapped } = rewriteTwice('tickets/R3-1272.mdx', `**Spec:** ${first}/R-BTN-100`);
+      expect(text).toBe(`**Spec:** [R-BTN-99](${section})/[R-BTN-100](${section})`);
+      expect(unmapped).toEqual([]);
+    }
+  });
+
+  it('reports an unmapped id on either side of a slash without matching paths', () => {
+    const missing = 'R-BTN-99999';
+    const source = `**Spec:** ${missing}/R-BTN-100, R-BTN-99/${missing}, docs/R-BTN-99/R-BTN-100`;
+    const { text, linked, unmapped } = rewriteTwice('tickets/example.mdx', source);
+    expect(linked.map((l) => l.ref)).toEqual(['R-BTN-100', 'R-BTN-99']);
+    expect(unmapped).toEqual([{ line: 1, ref: missing }, { line: 1, ref: missing }]);
+    expect(text).toContain('docs/R-BTN-99/R-BTN-100');
+  });
+
+  it("leaves R3-1235's document citations and other specs alone", () => {
+    for (const other of [
+      "`docs/content/specs/BATON_ROADMAP_PR_COURSE.mdx` §1 (the ranking code's row), §2, §3 (R-BTN-42)",
+      '`docs/guide.md` §1 (R-BTN-42)',
+      'BATON_MCP_OAUTH_SPEC §6 (R-BTN-42)',
+      '`BATON_MCP_OAUTH_SPEC` §6 (R-BTN-42)',
+    ]) {
+      const source = `**Spec:** ${other}; BATON_SPEC §1 R-BTN-98`;
+      const { text, linked, unmapped } = rewriteTwice('tickets/R3-1235.mdx', source);
+      expect(text).toContain(`**Spec:** ${other};`);
+      expect(linked.map((l) => l.ref)).toEqual(['§1', 'R-BTN-98']);
+      expect(unmapped).toEqual([]);
+    }
+  });
+});

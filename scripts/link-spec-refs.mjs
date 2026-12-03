@@ -11,9 +11,10 @@
 // and each further `§n[.m]` of the same paragraph that follows such a citation into
 // `[§n.m](…)`, and each rule, scenario or gate id (`R-BTN-n`, `S-BTN-n`, `G-BTN-n`) into
 // `[R-BTN-n](…)`, a link to the section the index puts it in — up to another spec's name
-// (`BATON_MCP_OAUTH_SPEC`, `BATON_SPEC_HISTORY.md`, a code span naming one), which ends the run;
-// any other code span (`` `schemas/<name>.json` ``) leaves it going. A `§` or an id before any
-// BATON_SPEC citation is left alone: it may be another spec's. A `` `spec/BATON_SPEC.md` `` code
+// (`BATON_MCP_OAUTH_SPEC`, `BATON_SPEC_HISTORY.md`, a code span naming one), which ends the run.
+// A document path in code followed by `§` also ends it; other code spans leave it going.
+// A `**Spec:**` label starts a run even without the spec name. Outside a run, a `§` or an id is
+// left alone: it may be another spec's. A `` `spec/BATON_SPEC.md` `` code
 // span becomes the plain name `BATON_SPEC` when the citation right after it (nothing but spaces,
 // `:` or `(` between) is now a link. The span that opens a `**Spec:**` line names the spec its
 // citations are in, not the file: it becomes `BATON_SPEC` when anything after it in the paragraph
@@ -118,8 +119,8 @@ const OTHER_CODE = /[A-Z0-9]_SPEC/;
 /** A link into the spec (a section's file, or the index) is a BATON_SPEC citation itself. */
 const SPEC_LINK = /(?:^|\/)spec\/BATON_SPEC(?:\/|\.md(?:$|#))/;
 // In text: the bare spec name, another spec's name, a `§` number, a rule, scenario or gate id, or
-// a table cell's edge.
-const TOKEN = /(?<![\w/.-])BATON_SPEC(?![\w/.-])|\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*_SPEC(?:_[A-Z0-9]+)*\b|§(\d+[a-z]?(?:\.\d+[a-z]?)*)(?![\w])|(?<![\w/.-])([RSG]-BTN-\d+)(?![\w-]|\.\w)|\|/g;
+// a table cell's edge. The scanner checks an id's slash boundary against the preceding id.
+const TOKEN = /(?<![\w/.-])BATON_SPEC(?![\w/.-])|\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*_SPEC(?:_[A-Z0-9]+)*\b|§(\d+[a-z]?(?:\.\d+[a-z]?)*)(?![\w])|(?<![\w.-])([RSG]-BTN-\d+)(?![\w-]|\.\w)|\|/g;
 
 /** Rewrite one page's text. `page` is its repository-relative path, for the links' relative
  *  paths. Answers the new text, the citations linked and the ones that could not be mapped. */
@@ -142,7 +143,10 @@ export function rewrite(text, page, targets) {
     for (const n of nodes) {
       if (n.type === 'text') out.push({ kind: 'text', start: n.position.start.offset, end: n.position.end.offset });
       else if (n.type === 'inlineCode') out.push({ kind: 'code', value: n.value, start: n.position.start.offset, end: n.position.end.offset });
-      else if (n.type === 'link' || n.type === 'linkReference') out.push({ kind: 'link', url: n.url ?? '' });
+      else if (n.type === 'link' || n.type === 'linkReference') out.push({
+        kind: 'link', url: n.url ?? '', start: n.position.start.offset, end: n.position.end.offset,
+        label: n.children.length === 1 && n.children[0].type === 'text' ? n.children[0].value : '',
+      });
       else if (['strong', 'emphasis', 'delete'].includes(n.type)) leaves(n.children ?? [], out);
       else out.push({ kind: 'other' });
     }
@@ -151,6 +155,8 @@ export function rewrite(text, page, targets) {
 
   function run(nodes, specAt) {
     let active = false;
+    let pendingSpec = specAt;
+    let idEnd = -1;
     let skipTo = -1; // a code span's citation consumed the start of the next text
     const opened = []; // `spec/BATON_SPEC.md` spans that open a run: { start, end, edits, named }
     /** A citation at `at` was linked: the span it directly follows names it, so becomes the name. */
@@ -160,12 +166,23 @@ export function rewrite(text, page, targets) {
     };
     const items = leaves(nodes);
     items.forEach((leaf, i) => {
-      if (leaf.kind === 'link') { if (SPEC_LINK.test(leaf.url)) active = true; return; }
+      // Start at the label, not at an earlier Brief line in the same paragraph.
+      if (pendingSpec != null && leaf.start >= pendingSpec) {
+        active = true;
+        pendingSpec = null;
+      }
+      if (leaf.kind === 'link') {
+        if (SPEC_LINK.test(leaf.url)) {
+          active = true;
+          if (leaf.label.match(ID)?.[0] === leaf.label) idEnd = leaf.end;
+        }
+        return;
+      }
       if (leaf.kind === 'code') {
+        const next = items[i + 1];
         if (ANCHOR_CODE.has(leaf.value.trim())) {
           active = true;
           let consumed = false;
-          const next = items[i + 1];
           if (next?.kind === 'text' && next.start === leaf.end) {
             const m = /^[ \t]*\n?[ \t]*§(\d+(?:\.\d+)?)(?!\w|\.\d)/.exec(body.slice(next.start, next.end));
             const t = m && targets.get(m[1]);
@@ -177,7 +194,10 @@ export function rewrite(text, page, targets) {
             }
           }
           if (!consumed && leaf.value.trim() === 'spec/BATON_SPEC.md') opened.push({ start: leaf.start, end: leaf.end, edits: edits.length, named: false });
-        } else if (OTHER_CODE.test(leaf.value)) active = false;
+        } else if (OTHER_CODE.test(leaf.value) || (
+          /\.mdx?$/i.test(leaf.value.trim()) && next?.kind === 'text' &&
+          next.start === leaf.end && /^\s*§/.test(body.slice(next.start, next.end))
+        )) active = false;
         return;
       }
       if (leaf.kind !== 'text') return;
@@ -200,6 +220,8 @@ export function rewrite(text, page, targets) {
         }
         if (m[2]) {
           if (at < skipTo || !active) continue;
+          if (body[at - 1] === '/' && idEnd !== at - 1) continue;
+          idEnd = at + m[2].length;
           const t = targets.get(m[2]);
           if (!t) { unmapped.push({ line: lineOf(at), ref: m[2] }); continue; }
           cited(at);
@@ -235,7 +257,11 @@ export function rewrite(text, page, targets) {
     if (BLOCKS.has(node.type)) {
       // The `**Spec:**` label, wherever its line falls in the paragraph (a `**Brief:**` line may
       // come first).
-      const label = (node.children ?? []).find((c) => c.type === 'strong' && /^Spec:?$/.test(c.children?.[0]?.value ?? ''));
+      const label = (node.children ?? []).find((c) => {
+        if (c.type !== 'strong' || c.children?.[0]?.value !== 'Spec:') return false;
+        const at = c.position.start.offset;
+        return /^[ \t]*$/.test(body.slice(body.lastIndexOf('\n', at - 1) + 1, at));
+      });
       run(node.children ?? [], label ? label.position.end.offset : null);
       return;
     }
