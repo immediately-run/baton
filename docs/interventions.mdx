@@ -3021,3 +3021,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-466's merge leg declined #601 (eight .baton/courses/standard-*/sync.mjs changes are a human's to land) and ended released:cannot-finish:blocked at reviewed. B-365's review on bering's 8cfa45d9 ended verdict owner with a std:review-question@1 ("Should B-365 retain the production no-restart criterion or move that criterion to a separate executor ticket?") and was released contract-output, as B-404's and B-462's were
 - **Resolution:** #601: review round 2 approved 0cb37d51, CI passed on it after main's last move (ed98fdcf), create-pr legs equal the standard ones but for the known three .md; merged under the guard at 0cb37d51 (101b99df), closed by #608 (archived, round 2 archived). B-365's question put to the owner from the leg archive
 - **Autonomous handling:** B-465 follow-up: a .baton PR's landing as a person leg with the conditions checked in code; the restart on 6ffa5c94 (draining) ends the lost questions
+
+## 2026-12-03 09:10 — bering restarted on 6ffa5c94
+
+- **Host:** bering
+- **Tickets:** B-377, B-380, B-381, B-382
+- **Why it was needed:** the drain of run-20261202-115952-r1 ended at 09:07 (B-470 reached pr-open, exit 0); the watcher's start line reached the pane with a stray character (íbash) and did not run
+- **Resolution:** cleared the pane line and started ~/factory/bin/start-runner-6ffa5c94-fh141b907-c4.sh: session run-20261203-090913-r1, PID 2832541, "cli at 6ffa5c9436 … pinned", executor sha256:3f94da87, concurrency 4. First claims: B-377 merge, B-380, B-381, B-382 implement. Helpers moved to the new session's log and state file
+- **Autonomous handling:** a start script that checks the pane is at a prompt before typing, or a systemd unit
