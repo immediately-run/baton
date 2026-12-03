@@ -146,6 +146,11 @@ function unread(what: string, error: unknown): LegError {
   return new LegError(error instanceof LegError ? error.type : 'error.transient', `${what}: ${verificationCause(error)}`);
 }
 
+function readGit(run: PrExec, checkout: string, args: string[], what: string): string {
+  try { return run('git', args, checkout); }
+  catch (e) { throw unread(what, e); }
+}
+
 /** The repositories a ticket's `repos:` names (B-29), resolved as the markdown source resolves
  * them (R-BTN-74): `owner/name` stands; a short name through the `repos` map `.baton/baton.json`
  * carries. A name the map does not resolve is dropped — the sync fails it loudly when it reads
@@ -253,8 +258,9 @@ const known = (oid: string, run: PrExec, checkout: string): boolean => {
   try {
     run('git', ['cat-file', '-e', oid], checkout);
     return true;
-  } catch {
-    return false;
+  } catch (e) {
+    if ((e as { status?: number } | null)?.status === 1) return false;
+    throw unread('could not check whether git knows the PR head', e);
   }
 };
 
@@ -305,25 +311,18 @@ export async function verifyPrOpen(ask: PrOpenAsk, run: PrExec): Promise<void> {
   // The checkout's branch, when it feeds a matching home PR, is the head that PR shows — equal,
   // or behind a PR that moved past it; a head the PR does not contain is work the forge lacks
   // (B-81: the review reads what is pushed).
-  let branch = '';
-  try {
-    branch = run('git', ['branch', '--show-current'], ask.checkout);
-  } catch {
-    branch = '';
-  }
-  if (branch !== '') {
-    let head: string | null = null;
-    try {
-      head = run('git', ['rev-parse', 'HEAD'], ask.checkout);
-    } catch {
-      head = null;
-    }
-    for (const pr of found[0].prs ?? []) {
-      if (pr.sameRepository !== true || pr.headRefName !== branch || typeof pr.headRefOid !== 'string' || pr.headRefOid === '' || head == null) continue;
-      if (head === pr.headRefOid) continue;
-      if (!known(pr.headRefOid, run, ask.checkout)) continue; // never an object here: nothing to compare
-      if (!ancestor(head, pr.headRefOid, run, ask.checkout)) {
-        throw new LegError('error.contract-output', `the checkout’s branch ${branch} is at ${head.slice(0, 10)}, but its open PR #${String(pr.number)} is at ${pr.headRefOid.slice(0, 10)} — push the branch: the review reads what is pushed`);
+  const homePrs = (found[0].prs ?? []).filter((pr) => pr.sameRepository === true);
+  if (homePrs.length) {
+    const branch = readGit(run, ask.checkout, ['branch', '--show-current'], 'could not read the checkout branch to verify the open PR');
+    const matching = branch === '' ? [] : homePrs.filter((pr) => pr.headRefName === branch);
+    if (matching.length) {
+      const head = readGit(run, ask.checkout, ['rev-parse', 'HEAD'], 'could not read the checkout HEAD to verify the open PR');
+      for (const pr of matching) {
+        if (head === pr.headRefOid) continue;
+        if (!known(pr.headRefOid, run, ask.checkout)) continue; // never an object here: nothing to compare
+        if (!ancestor(head, pr.headRefOid, run, ask.checkout)) {
+          throw new LegError('error.contract-output', `the checkout’s branch ${branch} is at ${head.slice(0, 10)}, but its open PR #${String(pr.number)} is at ${pr.headRefOid.slice(0, 10)} — push the branch: the review reads what is pushed`);
+        }
       }
     }
   }
@@ -401,9 +400,9 @@ export async function verifyPrsMerged(ask: PrOpenAsk, run: PrExec): Promise<stri
     }
   }
   const name = (f: MergedRead, p: PrListItem): string => `${f.repo ? f.repo : ''}#${String(p.number)} (${String(p.headRefName)})`;
-  const unread = found.filter((f) => f.error != null);
-  if (unread.length > 0) {
-    throw new LegError('error.transient', `cannot verify ${id}’s PRs merged — ${unread.map((f) => `${label(f.repo)} (${f.error})`).join('; ')} could not be read: the leg reports merged only when the forge shows every PR merged`);
+  const failedReads = found.filter((f) => f.error != null);
+  if (failedReads.length > 0) {
+    throw new LegError('error.transient', `cannot verify ${id}’s PRs merged — ${failedReads.map((f) => `${label(f.repo)} (${f.error})`).join('; ')} could not be read: the leg reports merged only when the forge shows every PR merged`);
   }
   const open = found.flatMap((f) => (f.open ?? []).map((p) => name(f, p)));
   if (open.length > 0) {
@@ -414,7 +413,9 @@ export async function verifyPrsMerged(ask: PrOpenAsk, run: PrExec): Promise<stri
     throw new LegError('error.blocked', `the merge agent exited 0, but no merged PR on a branch matching ${patterns.join(' or ')} for ticket ${id} exists in ${found.map((f) => label(f.repo)).join(' or ')} — the leg reports merged only when the forge shows one`);
   }
   const facts = (await Promise.all(claimed.map(async (f) => {
-    const defaultBranch = await f.defaultBranch!();
+    let defaultBranch: string;
+    try { defaultBranch = await f.defaultBranch!(); }
+    catch (e) { throw unread(`could not read the default branch in ${label(f.repo)} to verify the merge`, e); }
     return f.merged!.map((p) => ({ state: 'merged' as const, repository: f.repo ?? slug ?? undefined, base: p.baseRefName,
       defaultBranch, mergeSha: p.mergeSha, label: `${f.repo ?? ''}#${p.number}`, remote: f.remote! }));
   }))).flat();
@@ -427,9 +428,9 @@ export async function verifyPrsMerged(ask: PrOpenAsk, run: PrExec): Promise<stri
     const ref = `refs/heads/${pr.defaultBranch}`;
     const key = `${pr.remote}\0${ref}`;
     if (!checked.has(key)) {
-      run('git', ['check-ref-format', ref], ask.checkout);
-      run('git', ['fetch', '-q', '--no-tags', '--', pr.remote, ref], ask.checkout);
-      checked.set(key, run('git', ['rev-parse', '--verify', 'FETCH_HEAD^{commit}'], ask.checkout).trim());
+      readGit(run, ask.checkout, ['check-ref-format', ref], `could not validate the default branch ref for ${pr.label}`);
+      readGit(run, ask.checkout, ['fetch', '-q', '--no-tags', '--', pr.remote, ref], `could not fetch the default branch for ${pr.label}`);
+      checked.set(key, readGit(run, ask.checkout, ['rev-parse', '--verify', 'FETCH_HEAD^{commit}'], `could not read FETCH_HEAD for ${pr.label}`).trim());
     }
     const tip = checked.get(key)!;
     if (!/^[0-9a-f]{40}$/.test(tip) || !/^[0-9a-f]{40}$/.test(pr.mergeSha ?? '') || !ancestor(pr.mergeSha!, tip, run, ask.checkout)) {

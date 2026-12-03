@@ -825,8 +825,20 @@ describe('the implement stub\'s PR verification (B-81)', () => {
   });
 
   it('a PR whose head the checkout never saw is compared against nothing: someone else pushed it', async () => {
-    const run = bound({ '': pr(7, 'claude/B-81-x') }, { 'branch --show-current': 'claude/B-81-x', 'rev-parse HEAD': HEAD_B, [`cat-file -e ${HEAD_A}`]: new Error('no such object') }).run;
+    const run = bound({ '': pr(7, 'claude/B-81-x') }, { 'branch --show-current': 'claude/B-81-x', 'rev-parse HEAD': HEAD_B, [`cat-file -e ${HEAD_A}`]: Object.assign(new Error('no such object'), { status: 1 }) }).run;
     await expect(verifyPrOpen(ask(), run)).resolves.toBeUndefined();
+  });
+
+  it.each([
+    ['branch --show-current', 'could not read the checkout branch to verify the open PR'],
+    ['rev-parse HEAD', 'could not read the checkout HEAD to verify the open PR'],
+    [`cat-file -e ${HEAD_A}`, 'could not check whether git knows the PR head'],
+  ])('S-BTN-375: an open home PR does not pass when git cannot run %s', async (command, refusal) => {
+    const { run } = bound({ '': pr(7, 'claude/B-81-x') }, {
+      'branch --show-current': 'claude/B-81-x', 'rev-parse HEAD': HEAD_B,
+      [command]: Object.assign(new Error('git read timed out'), { code: 'ETIMEDOUT' }),
+    });
+    await expect(verifyPrOpen(ask(), run)).rejects.toMatchObject({ type: 'error.transient', message: `${refusal}: ETIMEDOUT: git read timed out` });
   });
 
   it('the repositories a ticket\'s repos: names, resolved as the markdown source resolves them', () => {
@@ -883,6 +895,18 @@ describe('the merge stub\'s merged verification (R-BTN-131)', async () => {
     await expect(verifyPrsMerged(ask(), forge({ '': { open: [], merged: [] } }))).rejects.toThrow(/no merged PR on a branch matching claude\/B-259-\* for ticket B-259 exists in immediately-run\/baton/);
     await expect(verifyPrsMerged(ask({ repositories: ['immediately-run/site'] }), forge({ '': { open: [], merged: [pr(357)] } }))).rejects.toThrow(/cannot verify B-259’s PRs merged — immediately-run\/site \(gh: cannot read immediately-run\/site\) could not be read/);
     await expect(verifyPrsMerged(ask(), () => 'not JSON')).rejects.toThrow(/not valid JSON/);
+  });
+
+  it.each([
+    ['fetch', 'could not fetch the default branch for #357'],
+    ['rev-parse', 'could not read FETCH_HEAD for #357'],
+  ])('S-BTN-375: a merged PR does not pass when git cannot run %s', async (command, refusal) => {
+    const answer = forge({ '': { open: [], merged: [pr(357)] } });
+    const run: PrExec = (cmd, args, cwd) => {
+      if (cmd === 'git' && args[0] === command) throw Object.assign(new Error('git failed'), { status: 128, stderr: 'fatal: repository could not be read' });
+      return answer(cmd, args, cwd);
+    };
+    await expect(verifyPrsMerged(ask(), run)).rejects.toMatchObject({ type: 'error.transient', message: `${refusal}: exit 128: fatal: repository could not be read` });
   });
 });
 

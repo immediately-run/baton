@@ -1041,6 +1041,108 @@ function uneditedGithubComment(comment) {
   return typeof comment.created_at === "string" && comment.created_at === comment.updated_at && Number.isFinite(Date.parse(comment.created_at));
 }
 
+// src/shared/mask.mjs
+var BEARER_TOKEN = /(?<![A-Za-z0-9_])(brt|bak|bmcp|bps|bds|bmo|bmr|bor)_[A-Za-z0-9_-]*/g;
+var KEY_BEGIN = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/;
+var KEY_END = /-----END [A-Z0-9 ]*-----/;
+var KEY_HOLD = 16 * 1024;
+function maskKeys(text) {
+  const lines = text.split("\n");
+  let held = false;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (!held) {
+      const open = line.search(KEY_BEGIN);
+      if (open < 0) continue;
+      const before = line.slice(0, open);
+      lines[i] = `${before}***`;
+      held = !KEY_END.test(line.slice(open));
+      continue;
+    }
+    lines[i] = "***";
+    if (KEY_END.test(line)) held = false;
+  }
+  return lines.join("\n");
+}
+
+// src/runner/mask.ts
+var SECRET_NAME_SUFFIXES = ["_KEY", "_TOKEN", "_SECRET", "_PASSWORD", "_PAT"];
+var SECRET_NAME_EXACT = "PGPASSWORD";
+var MIN_SECRET_BYTES = 8;
+var namesASecret = (name) => name === SECRET_NAME_EXACT || SECRET_NAME_SUFFIXES.some((suffix2) => name.endsWith(suffix2));
+function secretValues(env, maskEnv = []) {
+  const named = new Set(maskEnv);
+  const out = /* @__PURE__ */ new Set();
+  for (const [name, value] of Object.entries(env)) {
+    if (typeof value !== "string" || !(named.has(name) || namesASecret(name))) continue;
+    if (Buffer.byteLength(value, "utf8") >= MIN_SECRET_BYTES) out.add(value);
+  }
+  return [...out];
+}
+var prefixTable = (length, charAt) => {
+  const fail = new Array(length + 1).fill(0);
+  for (let i = 1, k = 0; i < length; i++) {
+    const c = charAt(i);
+    while (k > 0 && c !== charAt(k)) k = fail[k];
+    if (c === charAt(k)) k++;
+    fail[i + 1] = k;
+  }
+  return fail;
+};
+function literalSpans(text, literals) {
+  const found = [];
+  for (const literal of literals) {
+    const n = literal.length;
+    if (n === 0) continue;
+    const p = n - prefixTable(n, (i) => literal.charCodeAt(i))[n];
+    let from = 0;
+    while (from <= text.length - n) {
+      const i = text.indexOf(literal, from);
+      if (i < 0) break;
+      let j = i + n;
+      while (j < text.length && text.charCodeAt(j) === text.charCodeAt(j - p)) j++;
+      const end = i + n + Math.floor((j - i - n) / p) * p;
+      const last = found.length > 0 && found[found.length - 1][0] <= i ? found[found.length - 1] : null;
+      if (last && i < last[1]) last[1] = Math.max(last[1], end);
+      else found.push([i, end]);
+      from = Math.max(i + 1, end - n + 1);
+    }
+  }
+  return mergeSpans(found);
+}
+function mergeSpans(found) {
+  found.sort((a, b) => a[0] - b[0]);
+  const runs = [];
+  for (const [s, e] of found) {
+    const last = runs[runs.length - 1];
+    if (last && s < last[1]) last[1] = Math.max(last[1], e);
+    else runs.push([s, e]);
+  }
+  return runs;
+}
+var maskLiterals = (text, literals) => {
+  let out = "";
+  let at = 0;
+  for (const [s, e] of literalSpans(text, literals)) {
+    out += `${text.slice(at, s)}***`;
+    at = e;
+  }
+  return out + text.slice(at);
+};
+function maskLegOutput(text, secrets) {
+  return maskLiteralsAndBearers(maskKeys(text), secrets);
+}
+var maskLiteralsAndBearers = (text, secrets) => maskLiterals(text, secrets).replace(new RegExp(BEARER_TOKEN.source, "g"), "***");
+
+// src/defaults/verification-cause.ts
+function verificationCause(error, extraSecrets = []) {
+  const command = error;
+  const message = typeof command?.stderr === "string" && command.stderr.trim() || (error instanceof Error ? error.message : String(error));
+  const status2 = command?.status != null ? `exit ${command.status}: ` : command?.code ? `${command.code}: ` : "";
+  const text = maskLegOutput(status2 + message, [...secretValues(process.env), ...extraSecrets]).replace(/[\s\u0000-\u001f\u007f-\u009f]+/g, " ").trim();
+  return text.length > 200 ? `${text.slice(0, 199)}\u2026` : text;
+}
+
 // src/defaults/forges/rest.ts
 var MAX_PAGES = 50;
 var PAGE_SIZE = 50;
@@ -1065,24 +1167,59 @@ function opened(repo, url) {
   if (typeof url !== "string" || !isPullRequestUrl(repo.forge, url, repo.webBase)) throw new Error(`${repo.forge} answered no PR URL for ${repo.path}`);
   return url;
 }
+async function errorMessage(res) {
+  const reader = res.body?.getReader();
+  if (!reader) return "";
+  const bytes = new Uint8Array(16 * 1024);
+  let length = 0;
+  try {
+    for (; ; ) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value.length > bytes.length - length) {
+        await reader.cancel();
+        return "";
+      }
+      bytes.set(value, length);
+      length += value.length;
+    }
+    const text = new TextDecoder().decode(bytes.subarray(0, length));
+    if (res.headers.get("content-type")?.startsWith("text/plain")) return text;
+    const message = field(JSON.parse(text), "message");
+    return typeof message === "string" ? message : "";
+  } catch {
+    return "";
+  } finally {
+    reader.releaseLock();
+  }
+}
 function rest(api, name, token, fetchImpl, auth = "Bearer", budget = () => {
 }) {
-  const response = async (path, payload) => {
+  const send = async (path, payload) => {
     budget();
-    const authorization = `${auth} ${token()}`;
-    const res = await fetchImpl(`${api}${path}`, {
-      headers: { Authorization: authorization, Accept: "application/json", "Content-Type": "application/json", "User-Agent": "baton-cli" },
-      ...payload ? { method: "POST", body: JSON.stringify(payload) } : {},
-      redirect: "error",
-      signal: AbortSignal.timeout(3e4)
-    }).catch(() => {
-      throw new Error(`${name} was not reached`);
-    });
-    return res;
+    const credential = token();
+    try {
+      const res = await fetchImpl(`${api}${path}`, {
+        headers: { Authorization: `${auth} ${credential}`, Accept: "application/json", "Content-Type": "application/json", "User-Agent": "baton-cli" },
+        ...payload ? { method: "POST", body: JSON.stringify(payload) } : {},
+        redirect: "error",
+        signal: AbortSignal.timeout(3e4)
+      });
+      return { res, credential };
+    } catch (e) {
+      const cause = e instanceof Error ? e.cause : void 0;
+      const secrets = [credential];
+      const detail = verificationCause(e, secrets) + (cause == null ? "" : ` (${verificationCause(cause, secrets)})`);
+      throw new Error(`${name} was not reached: ${detail}`);
+    }
   };
+  const response = async (path, payload) => (await send(path, payload)).res;
   const checked = async (path, payload) => {
-    const res = await response(path, payload);
-    if (!res.ok) throw new Error(`${name} answered ${res.status} at ${path.split("?")[0]}`);
+    const { res, credential } = await send(path, payload);
+    if (!res.ok) {
+      const message = verificationCause(await errorMessage(res), [credential]);
+      throw new Error(`${name} answered ${res.status} at ${path.split("?")[0]}${message ? `: ${message}` : ""}`);
+    }
     return res;
   };
   const request = async (path, payload) => (await checked(path, payload)).json();
@@ -1641,108 +1778,6 @@ function resolveTicketRepo(name, aliases) {
   return typeof path === "string" && valid(path) ? path : null;
 }
 
-// src/shared/mask.mjs
-var BEARER_TOKEN = /(?<![A-Za-z0-9_])(brt|bak|bmcp|bps|bds|bmo|bmr|bor)_[A-Za-z0-9_-]*/g;
-var KEY_BEGIN = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/;
-var KEY_END = /-----END [A-Z0-9 ]*-----/;
-var KEY_HOLD = 16 * 1024;
-function maskKeys(text) {
-  const lines = text.split("\n");
-  let held = false;
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    if (!held) {
-      const open = line.search(KEY_BEGIN);
-      if (open < 0) continue;
-      const before = line.slice(0, open);
-      lines[i] = `${before}***`;
-      held = !KEY_END.test(line.slice(open));
-      continue;
-    }
-    lines[i] = "***";
-    if (KEY_END.test(line)) held = false;
-  }
-  return lines.join("\n");
-}
-
-// src/runner/mask.ts
-var SECRET_NAME_SUFFIXES = ["_KEY", "_TOKEN", "_SECRET", "_PASSWORD", "_PAT"];
-var SECRET_NAME_EXACT = "PGPASSWORD";
-var MIN_SECRET_BYTES = 8;
-var namesASecret = (name) => name === SECRET_NAME_EXACT || SECRET_NAME_SUFFIXES.some((suffix2) => name.endsWith(suffix2));
-function secretValues(env, maskEnv = []) {
-  const named = new Set(maskEnv);
-  const out = /* @__PURE__ */ new Set();
-  for (const [name, value] of Object.entries(env)) {
-    if (typeof value !== "string" || !(named.has(name) || namesASecret(name))) continue;
-    if (Buffer.byteLength(value, "utf8") >= MIN_SECRET_BYTES) out.add(value);
-  }
-  return [...out];
-}
-var prefixTable = (length, charAt) => {
-  const fail = new Array(length + 1).fill(0);
-  for (let i = 1, k = 0; i < length; i++) {
-    const c = charAt(i);
-    while (k > 0 && c !== charAt(k)) k = fail[k];
-    if (c === charAt(k)) k++;
-    fail[i + 1] = k;
-  }
-  return fail;
-};
-function literalSpans(text, literals) {
-  const found = [];
-  for (const literal of literals) {
-    const n = literal.length;
-    if (n === 0) continue;
-    const p = n - prefixTable(n, (i) => literal.charCodeAt(i))[n];
-    let from = 0;
-    while (from <= text.length - n) {
-      const i = text.indexOf(literal, from);
-      if (i < 0) break;
-      let j = i + n;
-      while (j < text.length && text.charCodeAt(j) === text.charCodeAt(j - p)) j++;
-      const end = i + n + Math.floor((j - i - n) / p) * p;
-      const last = found.length > 0 && found[found.length - 1][0] <= i ? found[found.length - 1] : null;
-      if (last && i < last[1]) last[1] = Math.max(last[1], end);
-      else found.push([i, end]);
-      from = Math.max(i + 1, end - n + 1);
-    }
-  }
-  return mergeSpans(found);
-}
-function mergeSpans(found) {
-  found.sort((a, b) => a[0] - b[0]);
-  const runs = [];
-  for (const [s, e] of found) {
-    const last = runs[runs.length - 1];
-    if (last && s < last[1]) last[1] = Math.max(last[1], e);
-    else runs.push([s, e]);
-  }
-  return runs;
-}
-var maskLiterals = (text, literals) => {
-  let out = "";
-  let at = 0;
-  for (const [s, e] of literalSpans(text, literals)) {
-    out += `${text.slice(at, s)}***`;
-    at = e;
-  }
-  return out + text.slice(at);
-};
-function maskLegOutput(text, secrets) {
-  return maskLiteralsAndBearers(maskKeys(text), secrets);
-}
-var maskLiteralsAndBearers = (text, secrets) => maskLiterals(text, secrets).replace(new RegExp(BEARER_TOKEN.source, "g"), "***");
-
-// src/defaults/verification-cause.ts
-function verificationCause(error) {
-  const command = error;
-  const message = typeof command?.stderr === "string" && command.stderr.trim() || (error instanceof Error ? error.message : String(error));
-  const status2 = command?.status != null ? `exit ${command.status}: ` : command?.code ? `${command.code}: ` : "";
-  const text = maskLegOutput(status2 + message, secretValues(process.env)).replace(/\s+/g, " ").trim();
-  return text.length > 200 ? `${text.slice(0, 199)}\u2026` : text;
-}
-
 // src/defaults/ticket-state.ts
 var MACHINE_KEYS = ["station", "next_leg", "claim"];
 var CLOSE_TIMEOUT_MS = 12e4;
@@ -2154,6 +2189,13 @@ var bareId = (t) => {
 function unread(what, error) {
   return new LegError(error instanceof LegError ? error.type : "error.transient", `${what}: ${verificationCause(error)}`);
 }
+function readGit(run2, checkout, args, what) {
+  try {
+    return run2("git", args, checkout);
+  } catch (e) {
+    throw unread(what, e);
+  }
+}
 function ticketRepositories(text, reposMap) {
   const fm = text == null ? null : parseFrontmatter(text);
   return strList(fm?.repos).map((r) => resolveTicketRepo(r, reposMap)).filter((r) => r !== null);
@@ -2242,8 +2284,9 @@ var known = (oid, run2, checkout) => {
   try {
     run2("git", ["cat-file", "-e", oid], checkout);
     return true;
-  } catch {
-    return false;
+  } catch (e) {
+    if (e?.status === 1) return false;
+    throw unread("could not check whether git knows the PR head", e);
   }
 };
 var ancestor = (a, b, run2, checkout) => {
@@ -2274,25 +2317,18 @@ async function verifyPrOpen(ask, run2) {
       found.push({ repo, prs: null, error: verificationCause(e) });
     }
   }
-  let branch = "";
-  try {
-    branch = run2("git", ["branch", "--show-current"], ask.checkout);
-  } catch {
-    branch = "";
-  }
-  if (branch !== "") {
-    let head = null;
-    try {
-      head = run2("git", ["rev-parse", "HEAD"], ask.checkout);
-    } catch {
-      head = null;
-    }
-    for (const pr of found[0].prs ?? []) {
-      if (pr.sameRepository !== true || pr.headRefName !== branch || typeof pr.headRefOid !== "string" || pr.headRefOid === "" || head == null) continue;
-      if (head === pr.headRefOid) continue;
-      if (!known(pr.headRefOid, run2, ask.checkout)) continue;
-      if (!ancestor(head, pr.headRefOid, run2, ask.checkout)) {
-        throw new LegError("error.contract-output", `the checkout\u2019s branch ${branch} is at ${head.slice(0, 10)}, but its open PR #${String(pr.number)} is at ${pr.headRefOid.slice(0, 10)} \u2014 push the branch: the review reads what is pushed`);
+  const homePrs = (found[0].prs ?? []).filter((pr) => pr.sameRepository === true);
+  if (homePrs.length) {
+    const branch = readGit(run2, ask.checkout, ["branch", "--show-current"], "could not read the checkout branch to verify the open PR");
+    const matching = branch === "" ? [] : homePrs.filter((pr) => pr.headRefName === branch);
+    if (matching.length) {
+      const head = readGit(run2, ask.checkout, ["rev-parse", "HEAD"], "could not read the checkout HEAD to verify the open PR");
+      for (const pr of matching) {
+        if (head === pr.headRefOid) continue;
+        if (!known(pr.headRefOid, run2, ask.checkout)) continue;
+        if (!ancestor(head, pr.headRefOid, run2, ask.checkout)) {
+          throw new LegError("error.contract-output", `the checkout\u2019s branch ${branch} is at ${head.slice(0, 10)}, but its open PR #${String(pr.number)} is at ${pr.headRefOid.slice(0, 10)} \u2014 push the branch: the review reads what is pushed`);
+        }
       }
     }
   }
@@ -2356,9 +2392,9 @@ async function verifyPrsMerged(ask, run2) {
     }
   }
   const name = (f, p) => `${f.repo ? f.repo : ""}#${String(p.number)} (${String(p.headRefName)})`;
-  const unread2 = found.filter((f) => f.error != null);
-  if (unread2.length > 0) {
-    throw new LegError("error.transient", `cannot verify ${id}\u2019s PRs merged \u2014 ${unread2.map((f) => `${label(f.repo)} (${f.error})`).join("; ")} could not be read: the leg reports merged only when the forge shows every PR merged`);
+  const failedReads = found.filter((f) => f.error != null);
+  if (failedReads.length > 0) {
+    throw new LegError("error.transient", `cannot verify ${id}\u2019s PRs merged \u2014 ${failedReads.map((f) => `${label(f.repo)} (${f.error})`).join("; ")} could not be read: the leg reports merged only when the forge shows every PR merged`);
   }
   const open = found.flatMap((f) => (f.open ?? []).map((p) => name(f, p)));
   if (open.length > 0) {
@@ -2369,7 +2405,12 @@ async function verifyPrsMerged(ask, run2) {
     throw new LegError("error.blocked", `the merge agent exited 0, but no merged PR on a branch matching ${patterns.join(" or ")} for ticket ${id} exists in ${found.map((f) => label(f.repo)).join(" or ")} \u2014 the leg reports merged only when the forge shows one`);
   }
   const facts = (await Promise.all(claimed.map(async (f) => {
-    const defaultBranch2 = await f.defaultBranch();
+    let defaultBranch2;
+    try {
+      defaultBranch2 = await f.defaultBranch();
+    } catch (e) {
+      throw unread(`could not read the default branch in ${label(f.repo)} to verify the merge`, e);
+    }
     return f.merged.map((p) => ({
       state: "merged",
       repository: f.repo ?? slug ?? void 0,
@@ -2389,9 +2430,9 @@ async function verifyPrsMerged(ask, run2) {
     const ref = `refs/heads/${pr.defaultBranch}`;
     const key = `${pr.remote}\0${ref}`;
     if (!checked.has(key)) {
-      run2("git", ["check-ref-format", ref], ask.checkout);
-      run2("git", ["fetch", "-q", "--no-tags", "--", pr.remote, ref], ask.checkout);
-      checked.set(key, run2("git", ["rev-parse", "--verify", "FETCH_HEAD^{commit}"], ask.checkout).trim());
+      readGit(run2, ask.checkout, ["check-ref-format", ref], `could not validate the default branch ref for ${pr.label}`);
+      readGit(run2, ask.checkout, ["fetch", "-q", "--no-tags", "--", pr.remote, ref], `could not fetch the default branch for ${pr.label}`);
+      checked.set(key, readGit(run2, ask.checkout, ["rev-parse", "--verify", "FETCH_HEAD^{commit}"], `could not read FETCH_HEAD for ${pr.label}`).trim());
     }
     const tip = checked.get(key);
     if (!/^[0-9a-f]{40}$/.test(tip) || !/^[0-9a-f]{40}$/.test(pr.mergeSha ?? "") || !ancestor(pr.mergeSha, tip, run2, ask.checkout)) {

@@ -1554,7 +1554,12 @@ unlinkSync('spec/evidence.md');
     const fakeBin = mkdtempSync(join(tmpdir(), 'baton-fakegh-'));
     writeFileSync(join(fakeBin, 'gh'), `#!/bin/sh
 case "$*" in
-  "api repos/{owner}/{repo}") echo '{"default_branch":"main"}' ;;
+  "api repos/{owner}/{repo}")
+    if [ -f "$(dirname "$0")/default-branch-down" ]; then
+      echo 'gh: default branch request timed out' >&2
+      exit 1
+    fi
+    echo '{"default_branch":"main"}' ;;
   *"state=open"*) cat "$(dirname "$0")/open" ;;
   *"state=all"*) cat "$(dirname "$0")/merged" ;;
   *) exit 1 ;;
@@ -1583,6 +1588,13 @@ esac
       writeFileSync(join(fakeBin, 'open'), '[]');
       writeFileSync(join(fakeBin, 'merged'), JSON.stringify([{ number: 9, head: { ref: 'claude/A-1-kit', sha: '0123456789abcdef0123456789abcdef01234567', repo: { id: 1 } },
         base: { ref: 'main', repo: { id: 1 } }, state: 'closed', merged_at: '2026-11-01T00:00:00Z', merge_commit_sha: snapshot.sha }]));
+      const down = join(fakeBin, 'default-branch-down');
+      writeFileSync(down, '');
+      await expect(stub.run(ctx)).rejects.toMatchObject({
+        type: 'error.transient',
+        message: expect.stringMatching(/^could not read the default branch .* to verify the merge: exit 1: gh: default branch request timed out$/),
+      });
+      rmSync(down);
       expect(await stub.run(ctx)).toEqual({ reached: 'merged', next: null });
       // Nothing merged and nothing open: no merge to report.
       writeFileSync(join(fakeBin, 'merged'), '[]');
@@ -1715,7 +1727,29 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       await expect(stub.run(ctx)).rejects.toMatchObject({
         type: 'error.contract-output', message: expect.stringContaining('a mapped PR exists in o/r'),
       });
+
+      const token = 'synthetic-rest-credential';
+      vi.stubEnv('GH_TOKEN', token);
+      const fetchRest = vi.fn<typeof fetch>(async () => Response.json({ message: `Upstream unavailable for ${token}\n${'x'.repeat(250)}` }, { status: 502 }));
+      vi.stubGlobal('fetch', fetchRest);
+      await expect(stub.run(ctx)).rejects.toMatchObject({
+        type: 'error.transient',
+        message: expect.stringMatching(/^cannot accept dependency verdict: could not read PRs in o\/r: github answered 502 at \/repos\/o\/r\/pulls: Upstream unavailable for \*\*\* x{1,199}…$/),
+      });
+      expect(fetchRest).toHaveBeenCalledWith(expect.stringMatching(/^https:\/\/api\.github\.com\/repos\/o\/r\/pulls\?/), expect.anything());
+      fetchRest.mockRejectedValueOnce(new TypeError('fetch failed', {
+        cause: Object.assign(new Error(`connection timed out for ${token}`), { code: 'ETIMEDOUT' }),
+      }));
+      await expect(stub.run(ctx)).rejects.toMatchObject({
+        type: 'error.transient',
+        message: 'cannot accept dependency verdict: could not read PRs in o/r: github was not reached: fetch failed (ETIMEDOUT: connection timed out for ***)',
+      });
+      fetchRest.mockResolvedValueOnce(Response.json(reply));
+      await expect(stub.run(ctx)).rejects.toMatchObject({
+        type: 'error.contract-output', message: 'cannot accept dependency verdict: a mapped PR exists in o/r',
+      });
     } finally {
+      vi.unstubAllGlobals();
       vi.unstubAllEnvs();
       rmSync(dir, { recursive: true, force: true });
     }
