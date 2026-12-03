@@ -200,12 +200,16 @@ Baton groups when it receives them.
   once, so no leg needs more runs than its course allows (R-BTN-63).
 - **Issue tickets are Baton's for their whole life** (§13, decision 1). They are Baton-born tickets
   that are not instances: they have no parent (the Baton-born tickets proposal, §3 and §4). The
-  sync never posts, closes or drops one; a board post that lacks it leaves it live. A pushed edit
-  to its file is shown, and moves no station and changes no count.
+  sync never posts, closes or drops one; a board post that lacks it leaves it live.
+- **Its file holds only Baton's record.** Its fields, counts and episode history are written from
+  what Baton grouped, so a pushed edit to the file is shown and changes nothing: no station, no
+  count, no field. Whether a person may edit some of its fields (a title, tags) and have Baton take
+  them, as for any other ticket, is the Baton-born tickets proposal's decision 8 (its §4.2).
 - **Its file in the issue store is written after, and nothing waits for it.** Every alert course
   declares `"record": "always"` (the Baton-born tickets proposal, §4.2). Any runner with the
   repository's write access writes it, as a side job, through the ticket source's `file(ticket)`
-  export (R-BTN-74). The body holds the fields, counts, episode history and record pointers, from
+  export, one of the writing exports R-BTN-74 leaves to the
+  [tickets and sources proposal](tickets-and-sources.md). The body holds the fields, counts, episode history and record pointers, from
   Baton's record, **never a record's contents**: the ticket source may be read by everyone with
   the repository. Baton records `stored_at` when a snapshot shows the file. An episode not stored
   after 6 hours opens `alert.store-late`, which is routed to the fallback target (§7.6).
@@ -729,7 +733,8 @@ test destinations); the runbook shows the `ntfy` channel as the worked example.
    ([architecture](../../docs/context/architecture.mdx), *The ledger and the cache*). It is one
    case of the Baton-born tickets proposal's decision 1 (#610): episodes are Baton-born tickets,
    though not instances of a parent (a canary's excepted, §10.1), and the ingest object (§5.6)
-   also counts that proposal's trigger requests.
+   also counts that proposal's trigger requests. Whether a person's edit to some fields of an
+   issue ticket's file is taken is that proposal's decision 8.
 2. **Baton sends two things itself** (§10.2, §10.3): the fallback message and the watcher's ping,
    from the host shell after the alarm commits, through one `Outbound` interface on both hosts.
    Today its only outbound act is a workflow dispatch.
