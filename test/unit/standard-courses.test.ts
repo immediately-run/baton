@@ -224,7 +224,7 @@ describe('the standard courses (R-BTN-131)', () => {
     expect(implement).toMatch(/clean checkout of the base[\s\S]*push and open the PR anyway/);
     expect(implement).toMatch(/\*\*Pre-existing failures\*\*:[\s\S]*first failing line[\s\S]*base commit/);
     expect(implement).toMatch(/base commit you reproduced it on\. When you confirm such a failure, say in your last lines that\s+the default branch is red/);
-    expect(implement).toMatch(/Fix failures your change causes before you push, even if the same check also reports a\s+pre-existing failure/);
+    expect(implement).toMatch(/Try to fix failures your change causes, even if the same check reports a pre-existing\s+failure/);
     expect(implement).toContain('Never fix an unrelated failure');
     expect(implement).toContain('the run-tests leg is the gate');
     expect(implement).not.toContain('Push only once they pass');
@@ -235,6 +235,13 @@ describe('the standard courses (R-BTN-131)', () => {
     expect(fix).toMatch(/base has moved and already fixes a failure[^]*?merge the default branch into the PR branch and push the merge\s+with any other fixes for that repository\. Add commits; never rebase\./);
     expect(fix).toContain('same rule applies to a red CI check in another repository');
     expect(fix).toContain('Fix a failure that also fails on the base inside this PR');
+  });
+
+  it('S-BTN-373 tells implement to push and open a draft if its focused checks stay red', () => {
+    const text = readFileSync(join(instructionsDir('create-pr'), 'implement.md'), 'utf8');
+    expect(text).toMatch(/Run the tests and checks your change touches\. Run the full suite only if the repository asks\s+for it/);
+    expect(text).toMatch(/If your change still fails, commit and push it and open a \*\*draft\*\* PR/);
+    expect(text).toContain('Under **Known failures**, name the failing tests');
   });
 
   it("the review legs' instructions name every added or upgraded dependency with its publisher and age (B-132)", () => {
