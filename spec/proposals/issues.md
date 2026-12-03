@@ -5,7 +5,8 @@ description: "Every failure is written down on the host where it happens, groupe
 # Proposal — issues: errors grouped, kept where they happen, and alerted by courses
 
 **Status:** proposal — not built. Its parts join BATON_SPEC §7 (conditions and Needs you), §8
-(runners), §5 (the course file, R-BTN-69) and §2 (the alarm) when built; tickets B-472 and its
+(runners), §5 (the course file, R-BTN-69), §4 (issue tickets, R-BTN-74) and §2 (the alarm and the
+tenant's objects, R-BTN-87) when built; tickets B-472 and its
 successors (§14).
 
 This page holds designs. Nothing here binds Baton as built. It extends the
@@ -197,10 +198,12 @@ Baton groups when it receives them.
   the repository's issue series, on the course the binding names (§7.1). The previous episode's
   ticket is linked; a regression is a new episode marked `regressed`. Each episode runs its course
   once, so no leg needs more runs than its course allows (R-BTN-63).
-- **Issue tickets are Baton's for their whole life** (§13, decision 1). The sync never posts,
-  closes or drops one; a board post that lacks it leaves it live. A pushed edit to its file is
-  shown, and moves nothing.
-- **Its file in the issue store is written after, and nothing waits for it.** Any runner with the
+- **Issue tickets are Baton's for their whole life** (§13, decision 1). They are Baton-born tickets
+  that are not instances: they have no parent (the Baton-born tickets proposal, §3 and §4). The
+  sync never posts, closes or drops one; a board post that lacks it leaves it live. A pushed edit
+  to its file is shown, and moves no station and changes no count.
+- **Its file in the issue store is written after, and nothing waits for it.** Every alert course
+  declares `"record": "always"` (the Baton-born tickets proposal, §4.2). Any runner with the
   repository's write access writes it, as a side job, through the ticket source's `file(ticket)`
   export (R-BTN-74). The body holds the fields, counts, episode history and record pointers, from
   Baton's record, **never a record's contents**: the ticket source may be read by everyone with
@@ -211,8 +214,8 @@ Baton groups when it receives them.
 
 - A repository may report 600 entries a minute and a tenant 1,200 (an entry carries a count, §5.6).
   Past either, Baton still adds each entry's count to its atom from the batch, keeps no pointers,
-  answers `throttled`, and opens `alert.throttled` once an hour. Reports are aggregated per atom within a batch before any
-  write.
+  answers `throttled`, and opens `alert.throttled` once an hour. Reports are aggregated per atom
+  within a batch before any write.
 - A repository may open 30 issues an hour and hold 1,000 open. Past either, new atoms count on
   `alert.overflow`, routed to the fallback target, until the rate falls.
 - A resolved issue's buckets are kept 30 days; its atoms' running totals for good.
@@ -222,7 +225,8 @@ Baton groups when it receives them.
 
 The worst failures, a red `main` or a forge outage, make every runner fail at once, and a failing
 Baton makes them fail more. Reporting must not turn that into load on the object that serves
-claims and heartbeats: every request to a tenant is served in order by one object (§2).
+claims and heartbeats: every request to a tenant is served in order by one object
+([BATON_SPEC §2](../BATON_SPEC/02-deployments.md), R-BTN-87).
 
 - **A runner sends counts, not occurrences.** It aggregates locally by local key (§4.2): at most one
   report batch every 10 seconds, each entry a local key with its fields, `count`, first and last
@@ -236,8 +240,9 @@ claims and heartbeats: every request to a tenant is served in order by one objec
 - **It honours `rate-limited`** (R-BTN-135) with `retry_after_s` and jitter, keeping the reports
   queued (§4.4).
 - **Ingest is isolated from claims** (§13, decision 8). Occurrence reports go to a separate
-  **issues object** per tenant, never to the object that serves claims, heartbeats and syncs. A
-  flood of reports can slow issues; it cannot delay a lease. The issues object tells the coordinator
+  **ingest object** per tenant, never to the object that serves claims, heartbeats and syncs. It
+  also counts the Baton-born tickets proposal's trigger requests (its §8.1). A
+  flood of reports can slow issues; it cannot delay a lease. The ingest object tells the coordinator
   only what changes a ticket (an episode registered, a stage reached), batched, at most once a
   second.
 - **Refused cheaply, before any work.** The front checks each key's report budget (default 12
@@ -252,7 +257,7 @@ claims and heartbeats: every request to a tenant is served in order by one objec
 - **Core's own occurrences** are counted in memory and written by the alarm, once a minute, never
   in the transaction of the request that found them.
 
-
+## 6. Grouping feedback
 
 Grouping is imprecise by nature. Two mistakes are possible, and both are corrected the same way:
 by a **grouping rule** in `.baton/grouping.json`, reviewed by PR like a course file, posted by the
@@ -318,8 +323,7 @@ each with its evidence:
 - *maybe too coarse*: an issue whose newest variant is most of the last hour's count, or whose
   variants have separate time ranges;
 - *maybe too fine*: issues that share a `detail_hash`, or that fail on the same tickets within the
-  same minute, repeatedly.
-
+  same minute, repeatedly;
 - *a normaliser leak*: a field that fills its variant cap (§5.3) within an hour.
 
 A new variant of an open issue also wakes its course (`new_variant`, §7.2), the first occurrence
@@ -449,7 +453,9 @@ alerting quieter. So:
 ### 7.6 Failures of the alert path itself
 
 Everything that fails inside the alert path has source `alert`, and is **never bound to an alert
-course**: it goes to the fallback target (§10.2) and the Alerts screen. That covers a failed or
+course**: it goes to the fallback target (§10.2) and the Alerts screen. The source-`alert` issues
+that are not failures (the canary, a storm and a policy change) are routed by §15's table, never by
+the binding. That covers a failed or
 malformed selection, a channel that fails (§8), an exhausted escalation, an episode not stored
 (§5.4), a held issue ticket, a canary not delivered (§10.1), and the synthetic issues in §15's
 table. On issue tickets, R-BTN-205's `baton.selection-failed` and R-BTN-122's `baton.retries` are
@@ -541,17 +547,19 @@ page shows every outcome. This is the first property the tests check (§12.1).
 
 - Each bound alert course in each repository has a **canary**: a home parent (the
   Baton-born tickets proposal, `spec/proposals/baton-born-tickets.md`, §5.1) whose selector gives
-  hourly fire times, so Baton computes no schedule. At each, the alarm starts a canary episode. Its counts are synthetic and cross the course's `notify` stage through the course's
-  own terms, so the binding, the stage evaluation, a selector if the course has one, the channel leg,
-  the delivery runner and the channel's server are all exercised. It goes to each channel's test
+  hourly fire times, so Baton computes no schedule. At each, the alarm starts a canary episode: an
+  instance of that parent, the one kind of episode that is an instance (§5.4). Its counts are
+  synthetic and cross the course's `notify` stage through the course's own terms, so the binding,
+  the stage evaluation, a selector if the course has one, the channel leg, the delivery runner and
+  the channel's server are all exercised. It goes to each channel's test
   destination (§8), which shares the real destination's server and credential.
 - The canary is charged to its own budget (one an hour per course and channel), not to §9.2's, and
   is exempt from the storm hold and from §9.1's per-stage rule: it proves the path ordinary messages
   take without taking their budget.
 - **Health is age.** For each course and channel: `proven` with the time of the last delivered
   canary, and `failing` when that is older than twice the interval plus the delivery bound
-  (15 minutes), whatever was registered. A canary that is never started, because the alarm failed or no runner extended the
-  fire list, is therefore failing too.
+  (15 minutes), whatever was registered. A canary that is never started, because the alarm failed
+  or no runner extended the fire list, is therefore failing too.
 - The health is at the top of every dashboard screen, always: "alerting last proven 23 min ago".
   `failing` goes to the fallback target.
 
@@ -636,7 +644,7 @@ told, and the test that injects it (§12.1).
 | 25 | A backlog fakes a rise | `queued` reports leave rate terms | nothing is sent | `alerts-queue.test.ts` |
 | 26 | An issue registers before a binding is known | `unbound` | the fallback | `alerts-binding.test.ts` |
 | 27 | A budget holds a new issue | the digest names it | the next digest | `alerts-budget.test.ts` |
-| 28 | Reports overload Baton during a factory-wide failure | runner aggregation; the circuit breaker; the front's budget; the separate issues object | `alert.reporter-abusive`; claim latency unchanged | `alerts-load.test.ts` |
+| 28 | Reports overload Baton during a factory-wide failure | runner aggregation; the circuit breaker; the front's budget; the separate ingest object | `alert.reporter-abusive`; claim latency unchanged | `alerts-load.test.ts` |
 | 29 | A runner ignores `rate-limited` | the front's per-key budget | `alert.reporter-abusive` | `alerts-load.test.ts` |
 
 ## 12. Verification and monitoring
@@ -662,9 +670,9 @@ on a schedule.
   - a canary and a real issue on the same course produce the same leg sequence.
 - **Grouping**: for any history of rules, the sum of issues' counts equals the sum of atoms', and
   replaying the history from the atoms gives the same issues; overrides end as stated (§6.1).
-- **The grouping corpus** (§6.4), by `baton course test --grouping`: every labelled pair groups as labelled; a change to the
-  normaliser or the base fingerprint that regroups any of it fails until the corpus or the change
-  is fixed.
+- **The grouping corpus** (§6.4), by `baton course test --grouping`: every labelled pair groups
+  as labelled; a change to the normaliser or the base fingerprint that regroups any of it fails
+  until the corpus or the change is fixed.
 - **Golden timelines** (§10.4), with each standard course's `expect` file.
 - **Load** (`alerts-load.test.ts` and `npm run test:load`): fifty runners in a failure storm, each
   failing ten thousand times a minute while Baton answers 5xx for part of it. Claims' and heartbeats'
@@ -720,7 +728,8 @@ test destinations); the runbook shows the `ntfy` channel as the worked example.
    changes "every ticket and its body live in the ticket source"
    ([architecture](../../docs/context/architecture.mdx), *The ledger and the cache*). It is one
    case of the Baton-born tickets proposal's decision 1 (#610): episodes are Baton-born tickets,
-   though not instances of a parent, and its ingest object (§5.6) also counts trigger requests.
+   though not instances of a parent (a canary's excepted, §10.1), and the ingest object (§5.6)
+   also counts that proposal's trigger requests.
 2. **Baton sends two things itself** (§10.2, §10.3): the fallback message and the watcher's ping,
    from the host shell after the alarm commits, through one `Outbound` interface on both hosts.
    Today its only outbound act is a workflow dispatch.
@@ -729,16 +738,18 @@ test destinations); the runbook shows the `ntfy` channel as the worked example.
 5. **Alert policy is data Baton evaluates** (§7.2), an addition to the course file.
 6. **The numbers**: the defaults in §4, §5.5, §7.3, §9 and §10, and the ceilings in §9.2.
 7. **Scope**: issues per repository; storms and destination budgets across the tenant.
-8. **A second object per tenant** (§5.6): issues are served apart from claims, so ingest cannot
-   delay a lease. Today one object serves a tenant (§2).
+8. **A second object per tenant** (§5.6): the ingest object serves occurrence reports, and the
+   Baton-born tickets proposal's trigger requests, apart from claims, so ingest cannot delay a
+   lease. Today one Durable Object serves a tenant (R-BTN-87), which this amends.
 
 ## 14. Order of building
 
 No `notify`, `escalate`, `remind` or channel leg ships before §9's bounds, §9.5's outcomes, the
 fallback target, and §12.1's tests for them.
 
-1. **Records and issues** (B-472): §4, §5 (§5.6's protections included, from the start) and the Alerts screen's issue list, variants and records
-   health. The runner writes records; Baton groups and counts.
+1. **Records and issues** (B-472): §4, §5 (§5.6's protections included, from the start) and the
+   Alerts screen's issue list, variants and records health. The runner writes records; Baton
+   groups and counts.
 2. **Grouping feedback**: §6. Before any channel: a grouping that cannot be corrected would make
    every later notification noisy or blind.
 3. **The fallback target and the outside watcher** (§10.2, §10.3), covering `baton.no-runner`,

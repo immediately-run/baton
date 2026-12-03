@@ -22,10 +22,10 @@ repos: [baton]
 
 ### What to build
 
-1. **The local record** (proposal §4): only the runner process writes records, beside its local queue; the stub, executor and proxy hand their failures to it. Written and flushed first; the pre-allocated ring; `records` health and durability in the heartbeat; retention by local key; `baton records list` and `show`.
+1. **The local record** (proposal §4): only the runner process writes records, beside its local queue; the stub, executor, proxy and sync hand their failures to it. Written and flushed first; the pre-allocated ring; `records` health and durability in the heartbeat; retention by local key; `baton records list` and `show`.
 2. **Reporting** (§4.4, §5.1): `POST …/occurrences`, idempotent by id; invalid fields replaced by `invalid`, never refused; queued reports with `queued: true`, clamped and left out of rate sums.
 3. **Fields and grouping** (§5.2, §5.3): the fields, the keyed `detail_hash` with its normaliser version, the base fingerprint, atoms with running sums and sparse buckets, issues as sets of atoms (with no rules yet, one per base fingerprint), variants. A lint that every report call in Baton's code passes a `key`.
-4. **Not a DoS** (§5.6), from the start: runner-side aggregation by local key, the circuit breaker, `rate-limited` honoured, the front's per-key budget, the separate issues object, and core's occurrences written by the alarm.
+4. **Not a DoS** (§5.6), from the start: runner-side aggregation by local key, the circuit breaker, `rate-limited` honoured, the front's per-key budget, the separate ingest object, and core's occurrences written by the alarm.
 5. **Limits** (§5.5): the per-repository and tenant rates, the issue caps, retention; occurrence reports in `npm run test:load`.
 6. **The Alerts screen** (§10.6, §12.2): issues with counts, sparkline, variants and record pointers (host, path, durability, `lost`); per runner records health, queue depth and dropped counts.
 
@@ -44,7 +44,7 @@ Reports come from runner keys granted on the repository and from core; every fie
 
 - [ ] §11 rows 1, 2, 20, 23, 24, 25, 28 and 29 each have their fault-injection test, on both hosts.
 - [ ] A backlog of 10,000 queued reports delivered in one minute keeps each atom's span and adds nothing to a rate sum.
-- [ ] Named scenarios in §15 when the proposal's parts move into the spec; `npm run typecheck` and `npm test` are green.
+- [ ] Named scenarios in [BATON_SPEC §15](../spec/BATON_SPEC/15-verification.md) when the proposal's parts move into the spec; `npm run typecheck` and `npm test` are green.
 
 ## Status
 
