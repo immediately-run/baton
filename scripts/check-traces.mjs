@@ -116,7 +116,8 @@ function requiredLegs(required) {
  * expect: [[name, expr]] }], end: { index, reason } | null }`: `end` is the first step the model
  * has no action for; the steps before it are the trace's checked part.
  */
-/** @typedef {{index: number, label: string, actions: string[], expect: string[][]}} ModelStep */
+/** @typedef {[label: string, expression: string]} Expectation */
+/** @typedef {{index: number, label: string, actions: string[], expect: Expectation[]}} ModelStep */
 /** @typedef {{index: number, reason: string}} Stop */
 /** @typedef {{consts: Record<string, string | number>, steps: ModelStep[], end: Stop | null, reject?: Stop & {label: string}, total: number}} Translation */
 /** @param {{steps: readonly TraceStep[]}} trace @returns {Translation} */
@@ -496,7 +497,9 @@ const queuedMap = (env) => `Map(${Object.keys(env.queued).map((t) => `${q(t)} ->
 const firstLegs = (env) => `Map(${Object.keys(env.queued).map((t) => `${q(t)} -> firstLeg(st.gitPath.get(${q(t)}))`).join(', ')})`;
 
 /** What the model's state must be after the step: the projection, in the model's names. */
+/** @returns {Expectation[]} */
 function expectations(Q, env, T, W) {
+  /** @type {Expectation[]} */
   const e = [
     ['counter', `st.counter == ${Q.counter}`],
     ['lastAccepted', `st.lastAccepted == ${Q.lastAccepted}`],
@@ -526,8 +529,10 @@ function expectations(Q, env, T, W) {
       [`claim ${id} status`, `${g}.status == ${q(c.status)}`],
       [`claim ${id} kind`, `${g}.kind == ${q(kindOf(c.endReason))}`],
       [`claim ${id} station`, `${g}.station == ${q(c.station)}`],
-      // a reaped claim keeps its leg in the model, as its runner's view; Baton keeps no runner's view
-      ...(c.status === 'active' ? [[`claim ${id} leg`, `${g}.leg == ${q(c.leg)}`]] : []),
+    );
+    // a reaped claim keeps its leg in the model, as its runner's view; Baton keeps no runner's view
+    if (c.status === 'active') e.push([`claim ${id} leg`, `${g}.leg == ${q(c.leg)}`]);
+    e.push(
       [`claim ${id} finished`, `${g}.finished == ${qList(c.finished)}`],
       [`claim ${id} startPath`, `${g}.startPath == ${qList(c.startPath)}`],
       [`claim ${id} claimObs`, `${g}.claimObs == ${c.claimObs}`],
