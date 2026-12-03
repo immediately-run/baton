@@ -40,13 +40,17 @@ export function specifiedRoutes(text) {
   }));
 }
 
+function cellText(node) {
+  if (node.type === 'text' || node.type === 'inlineCode') return node.value;
+  return (node.children ?? []).map(cellText).join('');
+}
+
 function firstCells(text, column) {
   const cells = [];
   function visit(node) {
     if (node.type === 'table') {
       const [header, ...rows] = node.children;
-      const [label, ...rest] = header.children[0].children;
-      if (!rest.length && label?.type === 'text' && label.value === column) {
+      if (cellText(header.children[0]) === column) {
         for (const row of rows) if (row.children[0]) cells.push(row.children[0]);
       }
     } else for (const child of node.children ?? []) visit(child);

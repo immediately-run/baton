@@ -24,6 +24,44 @@ describe('check:api', () => {
     expect([...specifiedTables('Table | Key\n---|---\n`widgets` | id' + example)]).toEqual(['widgets']);
   });
 
+  it('recognizes inventory headers with Markdown formatting', () => {
+    expect([...specifiedRoutes('**Route** | Caller\n---|---\n`GET /v1/widgets` | reader')]).toEqual(['GET /v1/widgets']);
+    expect([...specifiedTables('_**Table**_ | Key\n---|---\n`widgets` | id')]).toEqual(['widgets']);
+  });
+
+  it('checks path prefixes before inventorying routes in the same scope', () => {
+    const router = (prefix) => `function widgetRoute(req, url) {
+      if (req.method !== 'POST' || !url.pathname.startsWith('${prefix}')) return null;
+      if (url.pathname === '/v1/widgets') return json({});
+    }`;
+    expect([...legacyRoutes(router('/v1/widget'))]).toEqual(['POST /v1/widgets']);
+    expect(() => legacyRoutes(router('/v1/other/'))).toThrow(/\/v1\/widgets.*\/v1\/other\//);
+  });
+
+  it('keeps a standalone prefix guard local to its block', () => {
+    const router = (prefix) => `function widgetRoute(req, url) {
+      if (req.method === 'POST') {
+        if (!url.pathname.startsWith('${prefix}')) return null;
+        const hit = /^\\/v1\\/widgets\\/([^/]+)$/.exec(url.pathname);
+        if (hit) return json({});
+      }
+      if (req.method === 'GET' && url.pathname === '/v1/items') return json({});
+    }`;
+    expect([...legacyRoutes(router('/v1/widgets/'))]).toEqual(['POST /v1/widgets/{}', 'GET /v1/items']);
+    expect(() => legacyRoutes(router('/v1/widgets/specific'))).toThrow(/cannot inventory/);
+  });
+
+  it('rejects a route guard block with statements before its null return', () => {
+    const router = (body, extra = '') => `function widgetRoute(req, url) {
+      if ((!url.pathname.startsWith('/v1/widgets') || req.method !== 'POST')${extra}) ${body}
+      if (req.method === 'POST' && url.pathname === '/v1/widgets') return json({});
+    }`;
+    expect([...legacyRoutes(router('{ return null; }'))]).toEqual(['POST /v1/widgets']);
+    expect(() => legacyRoutes(router('{ log(); return null; }'))).toThrow(/unsupported route guard body/);
+    expect(() => legacyRoutes(router('{ log(); return null; }', " || ['POST'].includes(req.method)")))
+      .toThrow(/unsupported route guard body/);
+  });
+
   it('requires the complete early-return method guard to match', () => {
     const router = (guard) => `function widgetRoute(req, url) {
       const hit = /^\\/v1\\/widgets$/.exec(url.pathname);

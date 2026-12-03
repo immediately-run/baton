@@ -85,50 +85,73 @@ export function legacyRoutes(source) {
   function router(node) {
     const bindings = new Map();
     const prefix = (subject) => subject === 'rest' ? '/v1/owner/{}/' : subject === 'view' ? '/v1/runner/' : '';
+    function pathPrefix(expr) {
+      expr = unwrap(expr);
+      if (ts.isCallExpression(expr) && ts.isPropertyAccessExpression(expr.expression)
+          && expr.expression.name.text === 'startsWith' && PATH_SUBJECTS.includes(expr.expression.expression.getText(file))
+          && expr.arguments.length === 1 && ts.isStringLiteral(expr.arguments[0]) && !/[{}]/.test(expr.arguments[0].text)) {
+        return prefix(expr.expression.expression.getText(file)) + expr.arguments[0].text;
+      }
+      return null;
+    }
+    function addPaths(paths, { methods, prefixes }) {
+      for (const path of paths.filter((p) => p.startsWith('/v1/'))) {
+        for (const required of prefixes) {
+          if (!path.startsWith(required)) throw new Error(`cannot inventory ${path} under route prefix ${required}`);
+        }
+        if (!methods) throw new Error(`cannot determine HTTP method for ${path}`);
+        for (const method of methods) routes.add(routeKey(method, path));
+      }
+    }
     function rejectedPath(expr) {
       if (ts.isPrefixUnaryExpression(expr) && expr.operator === ts.SyntaxKind.ExclamationToken) {
         const operand = unwrap(expr.operand);
         if (ts.isIdentifier(operand) && bindings.has(operand.text)) {
           const { subject, regex } = bindings.get(operand.text);
-          return regexPaths(regex).map((path) => prefix(subject) + path);
+          return { paths: regexPaths(regex).map((path) => prefix(subject) + path) };
         }
-        if (ts.isCallExpression(operand) && ts.isPropertyAccessExpression(operand.expression)
-            && operand.expression.name.text === 'startsWith' && PATH_SUBJECTS.includes(operand.expression.expression.getText(file))
-            && operand.arguments.length === 1 && ts.isStringLiteral(operand.arguments[0])) return [];
+        const required = pathPrefix(operand);
+        if (required !== null) return { required };
       }
       if (ts.isBinaryExpression(expr) && expr.operatorToken.kind === ts.SyntaxKind.ExclamationEqualsEqualsToken
           && ts.isStringLiteral(expr.right) && PATH_SUBJECTS.includes(expr.left.getText(file))) {
-        return [prefix(expr.left.getText(file)) + expr.right.text];
+        return { paths: [prefix(expr.left.getText(file)) + expr.right.text] };
       }
       return null;
     }
-    function guardMethod(expr) {
+    function routePredicate(part) {
+      const text = part.getText(file);
+      return METHOD_SUBJECTS.includes(text) && !bindings.has(text) || PATH_SUBJECTS.includes(text)
+        || ts.isIdentifier(part) && bindings.has(text)
+        || ts.forEachChild(part, (child) => routePredicate(child) || undefined);
+    }
+    function guard(expr) {
       expr = unwrap(expr);
       const method = (part) => methodTest(part, ts.SyntaxKind.ExclamationEqualsEqualsToken, METHOD_SUBJECTS.filter((name) => !bindings.has(name)));
       const only = method(expr);
-      if (only) return only;
+      if (only) return { method: only };
+      const path = rejectedPath(expr);
+      if (path?.required !== undefined) return path;
       // Exactly one rejected method and one rejected path, in either order. Do not collect
       // recognizable leaves from a larger predicate: that would invent a partial route.
       if (ts.isBinaryExpression(expr) && expr.operatorToken.kind === ts.SyntaxKind.BarBarToken) {
         const left = unwrap(expr.left), right = unwrap(expr.right);
         const leftMethod = method(left);
         const rejected = leftMethod || method(right);
-        const paths = rejected && rejectedPath(leftMethod ? right : left);
-        if (paths) {
-          for (const path of paths.filter((p) => p.startsWith('/v1/'))) routes.add(routeKey(rejected, path));
-          return rejected;
-        }
-      }
-      function routePredicate(part) {
-        const text = part.getText(file);
-        return METHOD_SUBJECTS.includes(text) && !bindings.has(text)
-          || ts.isIdentifier(part) && bindings.has(text)
-          || ts.forEachChild(part, (child) => routePredicate(child) || undefined);
+        const path = rejected && rejectedPath(leftMethod ? right : left);
+        if (path) return { method: rejected, ...path };
       }
       if (routePredicate(expr)) throw new Error(`unsupported route method guard: ${expr.getText(file)}`);
       return null;
     }
-    function visit(n, method) {
+    const returnsNull = (n) => ts.isReturnStatement(n) && !!n.expression && unwrap(n.expression).kind === ts.SyntaxKind.NullKeyword;
+    const blockReturnsNull = (n) => returnsNull(n) || ts.isBlock(n) && n.statements.some(blockReturnsNull);
+    function visit(n, scope) {
+      if (ts.isBlock(n)) {
+        let current = scope;
+        for (const statement of n.statements) current = visit(statement, current) ?? current;
+        return;
+      }
       if (ts.isVariableDeclaration(n) && n.initializer && ts.isCallExpression(n.initializer)) {
         const call = n.initializer;
         if (ts.isPropertyAccessExpression(call.expression) && call.expression.name.text === 'exec'
@@ -141,14 +164,25 @@ export function legacyRoutes(source) {
         const paths = [];
         const then = n.thenStatement;
         const exit = ts.isBlock(then) && then.statements.length === 1 ? then.statements[0] : then;
-        const guarded = ts.isReturnStatement(exit) && exit.expression?.kind === ts.SyntaxKind.NullKeyword;
-        if (guarded) {
-          const rejected = guardMethod(n.expression);
-          if (n.elseStatement) visit(n.elseStatement, rejected ? [rejected] : method);
-          return rejected;
+        if (returnsNull(exit)) {
+          const accepted = guard(n.expression);
+          const next = accepted ? {
+            methods: accepted.method ? (scope.methods ?? [accepted.method]).filter((m) => m === accepted.method) : scope.methods,
+            prefixes: accepted.required === undefined ? scope.prefixes : [...scope.prefixes, accepted.required],
+          } : scope;
+          if (accepted?.paths) addPaths(accepted.paths, next);
+          if (n.elseStatement) visit(n.elseStatement, next);
+          return next;
+        }
+        const branchPrefix = pathPrefix(n.expression);
+        if (blockReturnsNull(then) && routePredicate(n.expression)) {
+          throw new Error(`unsupported route guard body: ${n.expression.getText(file)}`);
         }
         const ownMethods = positiveMethods(n.expression);
-        const positive = method && ownMethods ? method.filter((m) => ownMethods.includes(m)) : ownMethods ?? method;
+        const branch = {
+          methods: scope.methods && ownMethods ? scope.methods.filter((m) => ownMethods.includes(m)) : ownMethods ?? scope.methods,
+          prefixes: branchPrefix === null ? scope.prefixes : [...scope.prefixes, branchPrefix],
+        };
         function condition(expr) {
           if (ts.isParenthesizedExpression(expr)) return condition(expr.expression);
           if (ts.isIdentifier(expr) && bindings.has(expr.text)) {
@@ -169,21 +203,14 @@ export function legacyRoutes(source) {
           }
         }
         condition(n.expression);
-        for (const path of paths.filter((p) => p.startsWith('/v1/'))) {
-          if (!positive) throw new Error(`cannot determine HTTP method for ${path}`);
-          for (const m of positive) routes.add(routeKey(m, path));
-        }
-        visit(n.thenStatement, positive);
-        if (n.elseStatement) visit(n.elseStatement, method);
+        addPaths(paths, branch);
+        visit(n.thenStatement, branch);
+        if (n.elseStatement) visit(n.elseStatement, scope);
       } else {
-        ts.forEachChild(n, (child) => { visit(child, method); });
+        ts.forEachChild(n, (child) => { visit(child, scope); });
       }
     }
-    let method;
-    for (const statement of node.body.statements) {
-      const accepted = visit(statement, method);
-      if (accepted) method = method ? method.filter((m) => m === accepted) : [accepted];
-    }
+    visit(node.body, { prefixes: [] });
   }
   function walk(node) {
     // B-272: the dispatchers are functions in src/core/routes/, beside any left as methods.
