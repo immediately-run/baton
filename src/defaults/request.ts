@@ -27,6 +27,7 @@ import { publicHost } from './forges';
 // forge and any other refusal are the operator's, in git's own words (R-BTN-74).
 
 import { gitText } from './git.mjs';
+import { verificationCause } from './verification-cause';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolveSource } from './cli';
@@ -461,15 +462,6 @@ async function fileOnRequestBranch(
   return filed;
 }
 
-/** Whether a path is inside a git checkout at all (`git rev-parse` names its top level). */
-const topOf = (root: string): string | null => {
-  try {
-    return gitText(root, 'rev-parse', '--show-toplevel');
-  } catch {
-    return null;
-  }
-};
-
 /**
  * `baton request "<one sentence>" --course <course> [--repo DIR] [--branch B]
  * [--remote R] [--forge github|gitlab|gitea|git] [-i KEY] [--url URL] [--offline]` (B-98, B-174,
@@ -545,8 +537,9 @@ export async function requestMain(
   const said = sentence.join(' ').replace(/\s+/g, ' ').trim();
   if (!said) throw new Error('the request is one sentence, in quotes: baton request "<what to do>" --course <id>');
   if (!existsSync(root)) throw new Error(`--repo ${root}: no such directory`);
-  const top = topOf(root);
-  if (top == null) throw new Error(`${resolve(root)} is not a git checkout — \`baton request\` commits the ticket and pushes it, so it needs the repository's checkout`);
+  let top: string;
+  try { top = gitText(root, 'rev-parse', '--show-toplevel'); }
+  catch (e) { throw new Error(`cannot read the git checkout at ${resolve(root)}: ${verificationCause(e)}`); }
   // A subdirectory of a checkout is that checkout (round 2, 2-r0-6): git resolves -C to the top
   // level itself, and this is the root the worktree and the push run in.
   root = top;
