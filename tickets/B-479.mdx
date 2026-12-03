@@ -1,13 +1,13 @@
 ---
 id: B-479
-status: available
+status: deferred
 topics: [baton]
 owns: {}
 prs: []
 title: "B-479 — Test version skew before merge: fixtures per message and the previous runner"
 depends_on: [B-477]
 updated: 2026-12-03
-order: 7
+order: 93
 tags: [roadmap-item]
 project: baton
 repos: [baton]
@@ -29,10 +29,10 @@ Every test runs the runner, the legs and Baton from one tree, so none of them ca
 ### What to build
 
 1. **Contract fixtures per `name@version`.** Each manifest entry (B-477) has valid and invalid fixtures under `test/fixtures/protocol/`. The runner's output checks and channel, Baton's validators and the standard runtime each accept every valid fixture of every entry they speak, and refuse each invalid one. A test fails when an entry has no fixtures.
-2. **The previous-runner skew scenario.** The test takes `src/runner` from the commit before this one on `main`: `HEAD^1` when `HEAD` is a merge commit (CI's PR checkout, `fetch-depth: 2`, and a push to `main` both are), else the merge base with `origin/main` when that ref exists, else it skips and prints why. It reads that tree with `git show`/`git archive` into a scratch directory, offline, bundles it in-process against the current `node_modules` as the runner tests do (S-BTN-214), and runs it against this commit's Baton and a fixture course over plain git, with the existing fakes. The runner is never offered, and never advances into, a leg that needs an entry it does not declare, and none of its claims ends `contract-output` for a message it does not know. The scenario names the commit it took.
-3. **`npm run check:skew`.** Offline, against the same commit: it prints the manifest entries a change adds and the legs each new need lands on, and warns that runners must be upgraded before those legs run. Exit 0 on a warning.
+2. **The previous-runner skew scenario.** The test takes the whole `src/` and `cli/` trees from the commit before this one on `main`: `HEAD^1` when `HEAD` is a merge commit (CI's PR checkout, already `fetch-depth: 2` in `ci.yml`, and a push to `main` both are), else the merge base with `origin/main` when that ref exists, else it skips and prints why. Only `src/runner` would test nothing: the runner imports `src/shared`, `src/core` and `src/defaults`, and B-437's schema lived in `src/shared/std.mjs`. It reads the trees with `git archive` into a scratch directory, offline, bundles them as their own bundle against the current `node_modules` as S-BTN-41 bundles the runner, and runs that runner against this commit's Baton and this commit's home `create-pr` course and bundles over plain git, with the existing fakes. The runner is never offered, and never advances into, a leg that needs an entry it does not declare, and none of its claims ends `contract-output` for a message it does not know. The scenario names the commit it took.
+3. **`npm run check:skew`.** Offline, against the same earlier commit: it prints the manifest entries a change adds and the legs each new need lands on, and warns that runners must be upgraded before those legs run. Exit 0 on a warning.
 4. **Rollout order.** `DEVELOPMENT.md` says it: Baton, then runners, then legs, and that matching makes the wrong order wait, not fail.
-5. **CI (D3, recommended).** Nothing here reads the live fleet or needs a credential. Running `check:skew` and the scenario in CI is a `.github/` change: leave it out of the PR and name it there as the owner's step.
+5. **CI (D3, recommended).** Nothing here reads the live fleet or needs a credential. The scenario and the fixtures run in `vitest`, so CI's `test:no-quint` runs them with no `.github/` change. Running `check:skew` in CI would be a `.github/` change: leave it out of the PR and name it there as the owner's step.
 
 ### Trust
 
@@ -46,10 +46,10 @@ The scenario builds code from this repository's own history and runs it against 
 ### Exit criteria
 
 - [ ] The fixtures test: removing an entry's fixtures, or making a side refuse a valid one, fails it.
-- [ ] The previous-runner scenario passes on a branch that adds an entry with its computed needs, and fails on one where a fixture leg uses the new entry without the need (B-477's kit and accessor checks disabled for that test); it skips with its reason when no earlier commit is reachable.
+- [ ] The previous-runner scenario passes on a branch that adds an entry with its computed needs, and fails on one where a `create-pr` leg uses the new entry without the need (B-477's kit and accessor checks disabled for that test); it skips with its reason when no earlier commit is reachable.
 - [ ] `npm run check:skew` on a fixture change that adds an entry prints it and the legs it lands on, and warns.
 - [ ] `DEVELOPMENT.md` amended; the scenarios named in §15; `npm test` and `npm run typecheck` green.
 
 ## Status
 
-_filed 2026-12-03 as a draft with [`spec/proposals/protocol-skew.md`](../spec/proposals/protocol-skew.md), and revised after two adversarial reviews. The id is the next free number by a scan of every branch and open PR; Baton's coordinator was not asked, so check it before claiming._
+_filed 2026-12-03 as a draft with [`spec/proposals/protocol-skew.md`](../spec/proposals/protocol-skew.md), and revised after three adversarial reviews. Filed `deferred`: the owner has not answered the proposal's decisions D1 to D4, and only the owner's yes makes it `available`. The id is the next free number by a scan of every branch and open PR; Baton's coordinator was not asked, so check it before claiming._

@@ -1,13 +1,13 @@
 ---
 id: B-476
-status: available
+status: deferred
 topics: [baton]
 owns: {}
 prs: []
 title: "B-476 — A message the runner or Baton does not know is not the agent's fault"
 depends_on: []
 updated: 2026-12-03
-order: 4
+order: 90
 tags: [roadmap-item]
 project: baton
 repos: [baton]
@@ -16,7 +16,7 @@ description: "An old runner lost three owner questions as contract-output, blami
 
 **Brief:** asked for in a Claude Code session on 2026-12-03: write the protocol-skew proposal with four draft tickets, from the handoff in [#612](https://github.com/immediately-run/baton/pull/612). The owner quotes in that handoff reached git in an unsigned commit by the `immediately-run-worker` account, so they are context here, not authority.
 
-**Spec:** [BATON_SPEC §9.4](../spec/BATON_SPEC/09-claims.md#sec-9-4) (the end reasons), [§7.3](../spec/BATON_SPEC/07-conditions.md#sec-7-3) ([R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3)), [§11.3](../spec/BATON_SPEC/11-people.md#sec-11-3) ([R-BTN-197](../spec/BATON_SPEC/11-people.md#sec-11-3)); the proposal [`spec/proposals/protocol-skew.md`](../spec/proposals/protocol-skew.md), part 4 and decision D2.
+**Spec:** [BATON_SPEC §9.4](../spec/BATON_SPEC/09-claims.md#sec-9-4) (the end reasons), [R-BTN-23](../spec/BATON_SPEC/07-conditions.md#sec-7-4) (retries), [R-BTN-20](../spec/BATON_SPEC/09-claims.md#sec-9-9) (the archiver), [R-BTN-144](../spec/BATON_SPEC/08-runners.md#sec-8-4) (masking), [§7.3](../spec/BATON_SPEC/07-conditions.md#sec-7-3) ([R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3)), [§11.3](../spec/BATON_SPEC/11-people.md#sec-11-3) ([R-BTN-197](../spec/BATON_SPEC/11-people.md#sec-11-3)); the proposal [`spec/proposals/protocol-skew.md`](../spec/proposals/protocol-skew.md), part 4 and decision D2.
 
 **Depends on:** none.
 
@@ -24,17 +24,19 @@ description: "An old runner lost three owner questions as contract-output, blami
 
 ### What is wrong today
 
-On bering, the `review` legs of B-404, B-462 and B-365 each ended `released:cannot-finish:contract-output`, a failed attempt that holds the ticket for the owner. The runner, CLI `8cfa45d9`, predated `std:review-question@1`. It resolves every `std:` id from its own copy of `src/shared/std.mjs`, so its output check (`checkLegOutputs`, `src/runner/contracts.ts`) threw `output review-question must be given by pointer`, which names neither the schema nor the runner's age. A runner ahead of Baton fails the same way by another path: Baton refuses an unknown `std:` id `output-invalid`, and `refusalKind` (`src/runner/protocol.ts`) maps it to `contract-output`. Both places that end `contract-output` on a refusal, the `advance` settle and the refused end in `finish` (`src/runner/claimRun.ts`), drop Baton's message. A working-tree runner sends `Baton-Client: baton/<version>+dev`, so nobody can tell which commit it runs.
+On bering, by the handoff's account, the `review` legs of B-404, B-462 and B-365 each ended `released:cannot-finish:contract-output`, a failed attempt that holds the ticket for the owner. The runner, CLI `8cfa45d9`, predated `std:review-question@1`. It resolves every `std:` id from its own copy of `src/shared/std.mjs`, so its output check (`checkLegOutputs`, `src/runner/contracts.ts`) threw `output review-question must be given by pointer`, which names neither the schema nor the runner's age. A runner ahead of Baton fails the same way by another path: Baton refuses an unknown `std:` id `output-invalid`, and `refusalKind` (`src/runner/protocol.ts`) maps it to `contract-output`. Both places that end `contract-output` on a refusal, the `advance` settle and the refused end in `finish` (`src/runner/claimRun.ts`), drop Baton's message. A working-tree runner sends `Baton-Client: baton/<version>+dev`, so nobody can tell which commit it runs.
 
 ### What to build
 
-1. **The end.** Add `released:unsupported` to §9.4's end reasons and `RELEASE_END_REASONS`, never to `SCRIPT_RELEASE_REASONS`. Baton's refusal (item 4) reaches it here; B-477's pre-start check is its other way in. The claim rests where the leg started. Its `detail` names the unknown `name@version` and the runner's `Baton-Client`.
-2. **Counted as retried (D2, recommended).** `countsAsFailed` names it explicitly (it does not start `cannot-finish:`), and `nonRetryableClass` gives it no class, so it backs off and holds at the third attempt as `cannot-finish:transient` does (R-BTN-23). It is never `contract-output`'s immediate hold. The run its `advance` recorded in `claim_legs` is given back, so it spends none of the leg's `max_runs` (R-BTN-63).
-3. **The message is named.** An output whose `std:` id the runner's library lacks fails with a message naming the id and saying the runner does not know it, in `checkLegOutputs` and in the channel's `output` and `done` paths. It stays `contract-output` when the runner has no evidence that the leg was entitled to it: a typo is the script's fault. Item 6 adds that evidence.
+1. **The end.** Add `released:unsupported` to §9.4's end reasons and `RELEASE_END_REASONS`, never to `SCRIPT_RELEASE_REASONS`. Baton's refusal (item 4) reaches it here; B-477's pre-start check is its other way in. The claim rests where the leg started. The end carries the unknown `name@version` in a bounded `unsupported` field, validated in `src/core/validate.ts` (the `detail` is stored and shown, never read), and the runner's `Baton-Client` in its `detail`.
+2. **Counted as retried (D2, recommended).** `countsAsFailed` names it explicitly (it does not start `cannot-finish:`), and `nonRetryableClass` gives it no class, so it backs off and holds at the third attempt as `cannot-finish:transient` does (R-BTN-23). It is never `contract-output`'s immediate hold. On Baton's refused path the leg's run stays counted for `max_runs` ([R-BTN-63](../spec/BATON_SPEC/05-courses.md#sec-5-3)); attempts count per ticket, so the same runner may spend all three, and the hold carries the condition that names the gap.
+3. **The message is named.** An output whose `std:` id the runner's library lacks fails with a message naming the id and saying the runner does not know it, in `checkLegOutputs` and in the channel's `output` and `done` paths. It stays `contract-output` when the runner has no evidence that the leg was entitled to it: a typo is the script's fault. B-477's stamp is that evidence.
 4. **Baton names what it lacks.** When Baton refuses an output whose `std:` id its library lacks, the refusal keeps `rule_code: output-invalid` and adds `unsupported: "<id>"` to its body (§14). A new `rule_code` would make an older runner rethrow and be reaped. The runner reads the field and ends `released:unsupported`.
-5. **The cause is kept.** Both refusal paths that end `contract-output` carry Baton's message as the `detail`, masked (R-BTN-144) and bounded to §9.4's 200 characters.
-6. **The condition.** Baton raises `baton.unsupported` at a `released:unsupported` end, naming the runner, its client build and the entry.
-7. **The build.** A working-tree CLI sends `Baton-Client: baton/<version>+dev.<first 12 hex of HEAD>`. Build metadata takes no part in R-BTN-197's comparison (`src/shared/versions.mjs`). A released CLI's header is unchanged.
+5. **The work is kept.** On that refused path the leg has run, and a released end carries no outputs. Before it ends, the runner appends the refused outputs to the run's spool, so the transcript archiver writes them (R-BTN-20), and the condition points at that archive entry. Baton holds the pointer, never the content.
+6. **An older Baton.** When Baton refuses a `released:unsupported` end itself (`checkEnd`, `invalid-params`), the runner ends `released:cannot-finish:transient` with the same `detail` instead of rethrowing (`finish`, `src/runner/claimRun.ts`).
+7. **The cause is kept.** Both refusal paths that end `contract-output` carry Baton's message as the `detail`, masked (R-BTN-144) and bounded to §9.4's 200 characters.
+8. **The condition.** Baton raises `baton.unsupported` at a `released:unsupported` end, naming the runner, its client build and the entry from the end's `unsupported` field, and pointing at the archive entry when there is one.
+9. **The build.** A working-tree CLI sends `Baton-Client: baton/<version>+dev.<first 12 hex of HEAD>`. Build metadata takes no part in R-BTN-197's comparison (`src/shared/versions.mjs`). A released CLI's header is unchanged.
 
 ### Trust
 
@@ -50,11 +52,13 @@ The id, the stamp and Baton's message are text from a leg or from Baton: bounded
 ### Exit criteria
 
 - [ ] A unit test: `checkLegOutputs` with an unknown `std:` id fails naming the id.
-- [ ] An integration test: an `advance` carrying an output with an unknown `std:` id is refused `output-invalid` with `unsupported`; the runner ends `released:unsupported`, which counts as a retried attempt, spends no `max_runs`, and raises `baton.unsupported`.
+- [ ] An integration test: an `advance` carrying an output with an unknown `std:` id is refused `output-invalid` with `unsupported`; the runner ends `released:unsupported`, which counts as a retried attempt and raises `baton.unsupported` naming the entry; the refused outputs are in the run's spool.
 - [ ] Unit tests: the `advance` settle and the refused end in `finish` each carry Baton's message as the `detail`.
+- [ ] A unit test: a Baton that refuses `released:unsupported` with `invalid-params` gets `released:cannot-finish:transient` with the same `detail`, and the runner is not reaped.
+- [ ] A unit test: an end's `unsupported` field over its bound, or not a `name@version`, is refused `invalid-params`.
 - [ ] S-BTN-227's runner half: a working-tree runner's header carries `+dev.<commit>`, and the comparison ignores it.
 - [ ] §9.4, R-BTN-163, R-BTN-197 and §14 amended, with `npm run spec:impact` on each; a new scenario named in §15; `npm test` and `npm run typecheck` green.
 
 ## Status
 
-_filed 2026-12-03 as a draft with [`spec/proposals/protocol-skew.md`](../spec/proposals/protocol-skew.md), and revised after two adversarial reviews. The id is the next free number by a scan of every branch and open PR; Baton's coordinator was not asked, so check it before claiming._
+_filed 2026-12-03 as a draft with [`spec/proposals/protocol-skew.md`](../spec/proposals/protocol-skew.md), and revised after three adversarial reviews. Filed `deferred`: the owner has not answered the proposal's decisions D1 to D4, and only the owner's yes makes it `available`. The id is the next free number by a scan of every branch and open PR; Baton's coordinator was not asked, so check it before claiming._

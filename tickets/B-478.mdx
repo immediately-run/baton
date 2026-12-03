@@ -1,13 +1,13 @@
 ---
 id: B-478
-status: available
+status: deferred
 topics: [baton]
 owns: {}
 prs: []
 title: B-478 — A leg no live runner can speak for names the message and the runners to upgrade
-depends_on: [B-477]
+depends_on: [B-476, B-477]
 updated: 2026-12-03
-order: 6
+order: 92
 tags: [roadmap-item]
 project: baton
 repos: [baton]
@@ -18,9 +18,9 @@ description: "A capability block on a protocol capability names a capability, no
 
 **Spec:** [BATON_SPEC §6.2](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2) (capability rows, `baton.unclaimable`, `baton.capability-missing`), [§11.4](../spec/BATON_SPEC/11-people.md#sec-11-4) (the dashboard), [§11.3](../spec/BATON_SPEC/11-people.md#sec-11-3) ([R-BTN-197](../spec/BATON_SPEC/11-people.md#sec-11-3)); [the UX rules](../docs/context/ux.mdx); the proposal [`spec/proposals/protocol-skew.md`](../spec/proposals/protocol-skew.md), part 5.
 
-**Depends on:** B-477.
+**Depends on:** B-476, B-477.
 
-**Related:** B-476.
+**Related:** B-479. B-476 gives the `+dev.<commit>` build the block names, and B-477 the protocol capabilities.
 
 ### What is wrong today
 
@@ -34,7 +34,7 @@ Once B-477 lands, a leg that needs a message no live runner speaks gets a capabi
 
 ### Trust
 
-Everything shown is the runner's own statement and Baton's own record, drawn as text (§10.4).
+Everything shown is the runner's own statement and Baton's own record, drawn as text ([§12.3](../spec/BATON_SPEC/12-security.md#sec-12-3)).
 
 ### Invariants
 
@@ -48,4 +48,4 @@ Everything shown is the runner's own statement and Baton's own record, drawn as 
 
 ## Status
 
-_filed 2026-12-03 as a draft with [`spec/proposals/protocol-skew.md`](../spec/proposals/protocol-skew.md), and revised after two adversarial reviews. The id is the next free number by a scan of every branch and open PR; Baton's coordinator was not asked, so check it before claiming._
+_filed 2026-12-03 as a draft with [`spec/proposals/protocol-skew.md`](../spec/proposals/protocol-skew.md), and revised after three adversarial reviews. Filed `deferred`: the owner has not answered the proposal's decisions D1 to D4, and only the owner's yes makes it `available`. The id is the next free number by a scan of every branch and open PR; Baton's coordinator was not asked, so check it before claiming._

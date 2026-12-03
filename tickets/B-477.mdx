@@ -1,13 +1,13 @@
 ---
 id: B-477
-status: available
+status: deferred
 topics: [baton]
 owns: {}
 prs: []
 title: B-477 — Name every leg–runner message and compute who speaks and who needs it
-depends_on: []
+depends_on: [B-476]
 updated: 2026-12-03
-order: 5
+order: 91
 tags: [roadmap-item]
 project: baton
 repos: [baton]
@@ -16,26 +16,26 @@ description: "The runner: capability already keeps a leg from a runner that lack
 
 **Brief:** asked for in a Claude Code session on 2026-12-03: write the protocol-skew proposal with four draft tickets, from the handoff in [#612](https://github.com/immediately-run/baton/pull/612). The owner quotes in that handoff reached git in an unsigned commit by the `immediately-run-worker` account, so they are context here, not authority.
 
-**Spec:** [BATON_SPEC §8.4](../spec/BATON_SPEC/08-runners.md#sec-8-4) ([R-BTN-133](../spec/BATON_SPEC/08-runners.md#sec-8-4)), [§5.5](../spec/BATON_SPEC/05-courses.md#sec-5-5) ([R-BTN-82](../spec/BATON_SPEC/05-courses.md#sec-5-5)), [§5.7](../spec/BATON_SPEC/05-courses.md#sec-5-7) ([R-BTN-22](../spec/BATON_SPEC/05-courses.md#sec-5-7)), [§5.9](../spec/BATON_SPEC/05-courses.md#sec-5-9) ([R-BTN-174](../spec/BATON_SPEC/05-courses.md#sec-5-9)), [§6.6](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6) rule 4; the proposal [`spec/proposals/protocol-skew.md`](../spec/proposals/protocol-skew.md), parts 1 to 3 and decisions D1 and D4.
+**Spec:** [BATON_SPEC §8.4](../spec/BATON_SPEC/08-runners.md#sec-8-4) ([R-BTN-133](../spec/BATON_SPEC/08-runners.md#sec-8-4)), [§5.5](../spec/BATON_SPEC/05-courses.md#sec-5-5) ([R-BTN-82](../spec/BATON_SPEC/05-courses.md#sec-5-5)), [§5.7](../spec/BATON_SPEC/05-courses.md#sec-5-7) ([R-BTN-22](../spec/BATON_SPEC/05-courses.md#sec-5-7)), [§5.9](../spec/BATON_SPEC/05-courses.md#sec-5-9) ([R-BTN-174](../spec/BATON_SPEC/05-courses.md#sec-5-9)), [§6.6](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6) rule 4, [R-BTN-202](../spec/BATON_SPEC/08-runners.md#sec-8-3) (offline orders); the proposal [`spec/proposals/protocol-skew.md`](../spec/proposals/protocol-skew.md), parts 1 to 3 and decisions D1 and D4.
 
-**Depends on:** none.
+**Depends on:** B-476.
 
-**Related:** B-476 (unknown is not the agent's fault), B-478, B-479.
+**Related:** B-476's `released:unsupported` is the end the pre-start check uses; B-478, B-479; B-473 (#613), which proposes the same rebuild of the home's `create-pr` copy.
 
 ### What is wrong today
 
-The `runner:` capability type (R-BTN-133) already keeps a leg from a runner that lacks a feature, at claim and at `advance`, and rule 9's own text sends runner features there. But both sides are typed by hand: `src/runner/sidecar.ts` declares `runner:claim-evidence`, and `src/defaults/course-pr.ts` requires it on create-pr's `archive` leg. B-437 added a `std:` schema the `review` leg emits and an `offered_leg` key in the `ctx.claim` the runner builds, which `fix` reads to find the owner's answer, and typed no requirement for either. The course file cannot show them: `review` declares no outputs, and the standard runtime emits the question undeclared (`src/defaults/stub-runtime.ts`). A source scan cannot either: the schema id is a constant (`REVIEW_QUESTION_SCHEMA`), and `ctx` is spread into helpers. `min_runner_version` could not stand in, because the runner declares the course version its home checkout names (`src/runner/main.ts`, `explicitCourses`), not anything about its own code.
+The `runner:` capability type (R-BTN-133) already keeps a leg from a runner that lacks a feature, at claim and at `advance`, and rule 9's own text sends runner features there. But both sides are typed by hand: `src/runner/sidecar.ts` declares `runner:claim-evidence`, and `src/defaults/course-pr.ts` requires it on create-pr's `archive` leg. B-437 added a `std:` schema the `review` leg emits and an `offered_leg` key in the `ctx.claim` the runner builds, which `fix` reads to find the owner's answer, and typed no requirement for either. The course file cannot show them: `review` declares no outputs, and the standard runtime emits the question undeclared (`src/defaults/stub-runtime.ts`). A source scan cannot either: the schema id is a constant (`REVIEW_QUESTION_SCHEMA`), and `ctx` is spread into helpers. Offline orders and replays build `ctx.claim` without `offered_leg` at all (`claimRun.ts`, `src/runner/replay.ts`). `min_runner_version` could not stand in, because the runner declares the course version its home checkout names (`src/runner/main.ts`, `explicitCourses`), not anything about its own code.
 
 ### What to build
 
-1. **The manifest.** `src/shared/protocol.mjs` names, as `name@version`, every `std:` schema a leg may emit or read (the schemas stay in `src/shared/std.mjs`), every result field the runner reads (`LegResult`'s and the extras, `conclusion` among them), every channel request (`raise`, `status`, `output`, `done`, `release`, `suspend`), and every `ctx` key the runner builds itself. A value the runner passes through from Baton's answer whole (`decision_answers`) is not a runner entry: it gets fixtures (B-479) and no capability. Each entry has a JSON Schema and a `since` (`baseline`, or the manifest version that added it). Narrow `ChannelRequest` from an open record to a union, and add a test that checks these TypeScript types against the schemas.
+1. **The manifest.** `src/shared/protocol.mjs` names, as `name@version`, every `std:` schema a leg may emit or read (the schemas stay in `src/shared/std.mjs`), every result field the runner reads (`LegResult`'s and the extras, `conclusion` among them), every channel request (`raise`, `status`, `output`, `done`, `release`, `suspend`), and every `ctx` key the runner builds itself. A value the runner passes through from Baton's answer whole (`decision_answers`) is not a runner entry: it gets fixtures (B-479) and no capability. Each entry has a JSON Schema and a `since` (`baseline`, or the manifest version that added it). The baseline is what the last commit before B-437 (`b3b9123^`) speaks, so `std:review-question@1` and `ctx.claim.offered_leg` are non-baseline in the first manifest. Each `ctx` entry lists the start paths that build it (a claim, an offline order, a replay). Narrow `ChannelRequest` from an open record to a union, and add a test that checks these TypeScript types against the schemas.
 2. **The capability name.** A non-baseline entry's capability is `runner:<kind>:<name>.<version>`, `kind` one of `std`, `result`, `channel` and `ctx`, with `_` written as `-` (`runner:std:review-question.1`, `runner:ctx:claim-offered-leg.1`). A test checks every entry's name against the course pattern (`src/core/course.ts`) and the heartbeat's (`src/core/validate.ts`). R-BTN-133 is the name form's one home.
-3. **What the runner declares (D4, recommended).** As `src/runner/sidecar.ts` does for `runner:claim-evidence`, the runner reads its home checkout's course files whenever rule 9 refreshes them, and declares the protocol capabilities they require that its code speaks. Baton's API does not change.
-4. **What a leg needs, by type.** In the standard runtime the leg's `ctx` type carries no manifest key: a leg reads one only through `protocolCtx(leg, name)`, and every output leaves through one `protocolOutput(leg, id, value)`. Both look the entry up in a table in `src/defaults/` that lists each leg's entries, and throw `error.spec` for one the leg's row omits, in tests and in production. The whole `npm test` suite records which entries each leg used, and a test fails on any its row omits.
-5. **Stamps and course files (D1, recommended).** The bundle build (`src/defaults/stubs.ts`) stamps each leg bundle's first line `// baton-protocol: <ids>` and writes the matching capabilities into that leg's `requires.capabilities` in every course file that ships the bundle: the `standard-*` trees and the home's hand-kept `.baton/courses/create-pr`.
+3. **What the runner declares (D4, recommended).** The runner declares every non-baseline entry of the manifest it was built with, beside `runner:claim-evidence` in `declaringList` (`src/runner/sidecar.ts`). It reads no course file for this: a pinned `source:` course resolves only at the runner's own commit (`builtInSource`, `src/defaults/sync.ts`). A test fails once the manifest has more than 32 non-baseline entries. Baton's API does not change.
+4. **What a leg needs, by type.** In the standard runtime the leg's `ctx` type carries no manifest key: a leg reads one only through `protocolCtx(leg, name)`, and every output leaves through one `protocolOutput(leg, id, value)`. Both look the entry up in a table in `src/defaults/` that lists each leg's entries. Under test they throw for one the leg's row omits; in production they log it and go on, since a throw there would hold the ticket `cannot-finish:spec` after the work is done. The whole `npm test` suite records which entries each leg used (in a vitest global setup, so the record spans worker files), and a test fails on any its row omits. A lint rule refuses a read of a manifest `ctx` key, or a use of a `std:` id constant, outside the accessor module, so a cast cannot go around the type.
+5. **Stamps and course files (D1, recommended).** The bundle build (`src/defaults/stubs.ts`) stamps each leg bundle's first line `// baton-protocol: <ids>`. The matching capabilities go into that leg's `requires.capabilities` in the TypeScript built-in graphs (`src/defaults/course-pr.ts` and its siblings, where `runner:claim-evidence` is typed by hand today), from which the `standard-*` trees are rendered, and into the home's hand-kept `.baton/courses/create-pr`. Use B-473's rebuild command for that copy if it has landed; otherwise write it so B-473 can use it.
 6. **The kit.** `baton course test` reads each leg script's stamp, adds the `std:` schemas the course file declares with their bases (`x-baton-base`, through `baseChain`), and fails, naming the leg and the capability, when the course file lacks one. A script with no stamp, and a home override the runtime hands `ctx` whole (`<leg>.run.mjs`), is listed as unchecked, a warning.
-7. **The pre-start check.** At a leg's start, a runner whose code lacks an entry the bundle's stamp names does not run the leg and ends `released:unsupported` (B-476), with the entry in the `detail`. A script with no stamp is not checked.
-8. **What rule 4 does not reach.** Before running an offline order (R-BTN-202), the runner checks its leg's stamp and leaves the order queued when it lacks an entry. It checks the stamps of `select`, `rank` and station scripts as it loads them, and treats one it cannot speak as it treats that script failing today, logging the entry it lacks. (`close` and `handoff` come from the leg's bundle, so its stamp covers them.)
+7. **The pre-start check.** Before the claim's first `advance` into the leg (beside the lock check in `claimRun.ts`), a runner whose code lacks an entry the bundle's stamp names, or whose start path does not build a `ctx` entry the stamp names, does not run the leg and ends `released:unsupported` (B-476) with the entry in its `unsupported` field. No run is recorded. A script with no stamp is not checked.
+8. **What rule 4 does not reach.** Before running an offline order, the runner checks its leg's stamp, and the `ctx` entries that path builds, and leaves the order queued when it lacks one. It checks the stamps of `select`, `rank` and station scripts as it loads them, and treats one it cannot speak as it treats that script failing today, logging the entry it lacks. (`close` and `handoff` come from the leg's bundle, so its stamp covers them.)
 9. **The spec.** Amend R-BTN-133 (protocol capabilities, computed, the name form, the pre-start and non-leg checks), R-BTN-82 (a leg's protocol needs, checked by the kit), R-BTN-22 (rule 9 reads the home and sees no runner code; runner needs are R-BTN-133's) and §9.4 (the stamp's way into `released:unsupported`). Add the manifest's words to the vocabulary.
 
 ### Trust
@@ -46,20 +46,21 @@ A `runner:` capability is the runner's own statement (R-BTN-174): a runner that 
 
 - A runner that predates the manifest declares no protocol capability, so it is never offered, and never advances into, a leg that needs one.
 - No need or declaration is typed by hand where the manifest can compute it.
-- Baseline entries require nothing, so landing the manifest takes no leg from any runner.
-- A runner keeps declaring an entry it speaks for as long as a course file requires it.
+- Baseline entries require nothing, and the baseline is what the oldest runner speaks, never what `main` speaks.
+- A runner declares every non-baseline entry it speaks, whatever its home holds.
 
 ### Exit criteria
 
-- [ ] A unit test: `protocolOutput` or `protocolCtx` called with an entry its leg's row omits throws `error.spec`; the suite-wide record fails on a use its row omits; every entry's capability name passes both patterns.
-- [ ] A unit test: the regenerated trees and `.baton/courses/create-pr` match the computed needs, and, once those entries are non-baseline, `review` requires `runner:std:review-question.1` and `fix` requires `runner:ctx:claim-offered-leg.1`.
+- [ ] A unit test: `protocolOutput` or `protocolCtx` called with an entry its leg's row omits throws under test and logs in production; the suite-wide record fails on a use its row omits; every entry's capability name passes both patterns; the lint refuses a manifest `ctx` read outside the accessors.
+- [ ] A unit test: `ctx` built on each start path (claim, offline order, replay) carries every entry that path claims to build.
+- [ ] A unit test: the built-in graphs, the rendered trees and `.baton/courses/create-pr` match the computed needs, and `review` requires `runner:std:review-question.1` and `fix` requires `runner:ctx:claim-offered-leg.1`.
 - [ ] A unit test: `baton course test` fails a fixture course whose script's stamp, or a declared schema's `std:` base, names a capability its course file lacks.
 - [ ] An integration test: a runner that does not declare the capability is not offered the leg and cannot `advance` into it (`missing-capability`); one that declares it is and can.
-- [ ] A unit test: a runner declares only the protocol capabilities its home's course files require, and drops one when no course file requires it.
-- [ ] A unit test: a bundle whose stamp names an entry the runner lacks ends `released:unsupported` without running the leg.
+- [ ] A unit test: a runner declares every non-baseline entry of its manifest, with a home whose course is a pinned `source:` at another commit; the 32-entry bound test fails on a fixture manifest over it.
+- [ ] A unit test: a bundle whose stamp names an entry the runner lacks ends `released:unsupported` before any `advance`, without running the leg.
 - [ ] A unit test: an offline order whose stamp names an entry the runner lacks stays queued and is not run.
 - [ ] R-BTN-133, R-BTN-82, R-BTN-22 and §9.4 amended, with `npm run spec:impact` on each and the vocabulary updated; a new scenario named in §15; `npm test` and `npm run typecheck` green.
 
 ## Status
 
-_filed 2026-12-03 as a draft with [`spec/proposals/protocol-skew.md`](../spec/proposals/protocol-skew.md), and revised after two adversarial reviews. The id is the next free number by a scan of every branch and open PR; Baton's coordinator was not asked, so check it before claiming._
+_filed 2026-12-03 as a draft with [`spec/proposals/protocol-skew.md`](../spec/proposals/protocol-skew.md), and revised after three adversarial reviews. Filed `deferred`: the owner has not answered the proposal's decisions D1 to D4, and only the owner's yes makes it `available`. The id is the next free number by a scan of every branch and open PR; Baton's coordinator was not asked, so check it before claiming._
