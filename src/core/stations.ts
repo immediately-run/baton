@@ -1,9 +1,4 @@
-// stations.ts — where each ticket is, as its repository's sync places it (BATON_SPEC §2e R-BTN-70,
-// R-BTN-39, §7.1 `stations` and `closed`, R-BTN-10's closures). A cache each accepted snapshot
-// overwrites: Baton never computes a station, and on any conflict git wins. Applying a snapshot
-// also notices a path that is neither an extension of the previous one by edges of the course
-// file nor shorter (`off-graph`), and hands the claims what changed, so they judge confirmation,
-// staleness and regression from it (claims.ts).
+// Snapshot placement and queue materialization (R-BTN-39, R-BTN-70).
 import { nonScheduling } from './stateVersion';
 import { logEvent } from './db';
 import { extendsPath, graphOf, leaves, modelsOutsideWork, onGraph, resolveLeg, type Graph, type Step } from './graph';
@@ -17,12 +12,10 @@ import { BATON_WAITS } from './blocks';
 import { ticketInputs } from './contracts';
 import { legacyExhaustion } from './retryState';
 
-/** What one snapshot showed of one ticket, against the previous accepted one. */
+/** The placement and bars of a ticket after applying the snapshot. */
 export interface Seen {
   station: string;
   path: Step[];
-  /** The previous accepted snapshot's path, or null when it placed the ticket nowhere. */
-  prev: Step[] | null;
   bars: Record<string, string[]>;
 }
 
@@ -36,7 +29,7 @@ type NextRow = { leg: string; state: string; waiting_on: string | null; ready_si
  *  move reads its rows once and writes nothing. */
 interface Stored {
   course_id: string;
-  station: { station: string; path: string; path_len: number; to_end: number; next_leg: string | null; next_source: string; handoff_url: string | null; observation: number; person_expires_at: number | null } | null;
+  station: { station: string; path: string; path_len: number; to_end: number; next_leg: string | null; next_source: string; handoff_url: string | null; observation: number; person_expires_at: number | null; implied_station: string | null } | null;
   next: NextRow[];
   bars: { leg: string; tag: string }[];
 }
@@ -96,8 +89,8 @@ export class Stations {
    * Write a snapshot's stations for the repository's live tickets (by local id) and its closures.
    * A station naming a station or leg the course file does not have — the file or the sync is
    * wrong — places the ticket nowhere and logs `off-graph`, so it is never offered on a guess. A
-   * path that neither extends the previous one by edges nor is shorter is stored (git wins) and
-   * logs `off-graph`. Returns what each placed ticket showed, by qualified id.
+   * path with invalid edges is recorded as `off-graph` but still stored. Returns the bars of
+   * each placed ticket, by qualified id.
    */
   apply(repo: string, sha: string, observation: number, stations: Map<string, PostedStation>, closed: { id: string; as: 'done' | 'withdrawn' }[], at: number, closingPositions?: ReadonlyMap<string, ClosingPosition>): Map<string, Seen> {
     const seen = new Map<string, Seen>();
@@ -109,17 +102,41 @@ export class Stations {
     // once for the post; each ticket's writes touch only its own rows, so what was read for the
     // others stays true while the loop runs.
     const stored = this.storedOf(repo);
+    // Placement runs before confirmation. Keep an unconfirmed holder's recorded arrival
+    // through the post that settles it, even on courses that still accept legacy placement.
+    const pending = new Set(this.rows<{ ticket_id: string }>(
+      `SELECT c.ticket_id FROM claims c INDEXED BY claims_unconfirmed CROSS JOIN ticket_stations s ON s.ticket_id = c.ticket_id
+       WHERE c.status = 'completed' AND c.confirmed_at IS NULL AND c.ticket_id >= ? || ':' AND c.ticket_id < ? || ';'
+         AND s.next_source = 'baton' AND s.station = c.station`, repo, repo).map((c) => c.ticket_id));
     const required = this.c.requiredBars(repo);
-    for (const [local, given] of stations) {
+    for (const [local, postedStation] of stations) {
       const id = qualify(repo, local);
       const t = stored.get(id);
       if (!t) continue;
       const g = this.graph(repo, t.course_id);
+      let given = postedStation;
+      if (g?.legRenames.size) {
+        // R-BTN-64: placement and readiness must compare current leg names, not aliases.
+        const name = (leg: string) => resolveLeg(g, leg) ?? leg;
+        given = { ...given, next_leg: given.next_leg == null ? null : name(given.next_leg),
+          next: given.next.map((n) => ({ ...n, leg: name(n.leg) })) };
+      }
+      const outside = g != null && modelsOutsideWork(g);
       const prevRow = t.station;
       const prev = prevRow ? (JSON.parse(prevRow.path) as Step[]) : null;
-      // PR facts can describe readiness but cannot bypass the course's outside-work edges.
       let st = given;
-      if (g && modelsOutsideWork(g)) {
+      // A holder's terminal arrival stands even after confirmation. The post still supplies
+      // bars for judgement, but cannot queue a continuation at an ordinary terminal station.
+      if (g && !outside && prevRow?.next_source === 'baton' && g.ends.has(prevRow.station)) {
+        st = { ...given, station: prevRow.station, path: prev!, next_leg: null, next: [],
+          next_source: 'baton', handoff_url: null };
+      } else if (!outside && pending.has(id) && prevRow?.station === given.station
+        && prevRow.path === JSON.stringify(given.path)
+        && (prevRow.next_leg == null || given.next_leg === prevRow.next_leg)) {
+        // An exact echo can supply readiness and a hand-off, or fill an empty queue.
+        // If it proposes a different continuation, project readiness onto Baton's queue below.
+        st = { ...given, next_source: 'baton' };
+      } else if (g && (outside || pending.has(id))) {
         const station = prevRow?.station ?? g.start;
         const queued = prevRow ? prevRow.next_leg : g.startLeg;
         const waiting = queued == null ? undefined : g.legs.get(queued);
@@ -132,7 +149,7 @@ export class Stations {
           && prevRow.path === JSON.stringify(given.path) && runnerLeg && idle();
         // A station function can retire a queued runner leg and offer an alternative at
         // the same station. It still cannot supply a new station or amend Baton's path.
-        const switchExhausted = waiting && !waiting.arrives && !waiting.reconciles && !waiting.person
+        const switchExhausted = outside && waiting && !waiting.arrives && !waiting.reconciles && !waiting.person
           && runnerLeg && !prevRow?.handoff_url
           && !t.next.some((n) => n.leg === queued && ['routed', 'expired'].includes(n.waiting_on ?? ''))
           && given.next.some((n) => n.leg === queued && n.state === 'waiting' && n.waiting_on === 'exhausted')
@@ -142,7 +159,7 @@ export class Stations {
         const next_leg = resume || switchExhausted ? given.next_leg : queued;
         const old = t.next.find((n) => n.leg === next_leg);
         const posted = switchExhausted || given.station === station ? given.next.find((n) => n.leg === next_leg) : undefined;
-        st = { ...given, station, next_leg, path: prev ?? [], next_source: (prevRow?.next_source ?? 'course') as PostedStation['next_source'],
+        st = { ...given, station, next_leg, path: prev ?? [], next_source: prevRow?.next_source ?? 'course',
           handoff_url: prevRow?.handoff_url ?? null, next: next_leg == null ? [] : [posted ?? {
             leg: next_leg, state: old?.state === 'waiting' ? 'waiting' : 'ready', waiting_on: old?.waiting_on ?? null,
           }] };
@@ -174,21 +191,23 @@ export class Stations {
         const asFar = ours == null
           || (onGraph(g!, st.path) && st.path.length >= prev!.length && (g!.toEnd.get(st.station) ?? Infinity) <= ours);
         if (!asFar) {
-          seen.set(id, { station: prevRow.station, path: prev!, prev, bars: st.bars });
+          if (prevRow.implied_station !== given.station) {
+            nonScheduling(this.c.store, () => this.exec('UPDATE ticket_stations SET implied_station = ? WHERE ticket_id = ?', given.station, id));
+          }
+          seen.set(id, { station: prevRow.station, path: prev!, bars: st.bars });
           continue;
         }
       }
-      // §2e: between two snapshots the path extends by edges, or goes backwards (a regression,
-      // judged by the claims); anything else is off-graph. The first placement must follow the
-      // file from its start.
-      const fine = prev ? extendsPath(g!, prev, st.path, g!.start) || st.path.length < prev.length : onGraph(g!, st.path);
-      if (!fine) this.offGraph(repo, id, { observation, why: prev ? 'the path does not extend the previous one by edges' : 'the path does not follow the course file from its start', path: st.path, previous: prev });
+      if (!onGraph(g!, st.path)) this.offGraph(repo, id, { observation, why: 'the path does not follow the course file from its start', path: st.path });
       this.write(id, g!, st, sha, observation, at, required, t);
+      if (prevRow?.implied_station !== given.station) {
+        nonScheduling(this.c.store, () => this.exec('UPDATE ticket_stations SET implied_station = ? WHERE ticket_id = ?', given.station, id));
+      }
       // R-BTN-81: git moved the ticket and no claim said so — someone else's work.
       if (prevRow && (prevRow.station !== st.station || prevRow.path !== JSON.stringify(st.path)) && !this.claimMoved(id, st.station, Math.max(prevRow.observation, placedBefore))) {
         this.c.history.record(id, { kind: 'git-moved', reached: st.station, next_leg: st.next_leg, detail: { from: prevRow.station, to: st.station, path: st.path, observation, next_source: st.next_source } });
       }
-      seen.set(id, { station: st.station, path: st.path, prev, bars: st.bars });
+      seen.set(id, { station: st.station, path: st.path, bars: st.bars });
     }
     for (const c of closed) {
       // The first snapshot to report a closure stands (R-BTN-10 compares its observation).
@@ -229,8 +248,8 @@ export class Stations {
    *  ticket are the key range from `<repository>:` up to `<repository>;` (';' follows ':'). */
   private storedOf(repo: string): Map<string, Stored> {
     const out = new Map<string, Stored>(this.rows<{ id: string; course_id: string; station: string | null; path: string; path_len: number; to_end: number;
-      next_leg: string | null; next_source: string; handoff_url: string | null; observation: number; person_expires_at: number | null }>(
-      `SELECT t.id, t.course_id, s.station, s.path, s.path_len, s.to_end, s.next_leg, s.next_source, s.handoff_url, s.observation, s.person_expires_at
+      next_leg: string | null; next_source: string; handoff_url: string | null; observation: number; person_expires_at: number | null; implied_station: string | null }>(
+      `SELECT t.id, t.course_id, s.station, s.path, s.path_len, s.to_end, s.next_leg, s.next_source, s.handoff_url, s.observation, s.person_expires_at, s.implied_station
        FROM tickets t LEFT JOIN ticket_stations s ON s.ticket_id = t.id WHERE t.repository_id = ?`, repo)
       .map(({ id, course_id, ...s }) => [id, { course_id, station: s.station == null ? null : (s as NonNullable<Stored['station']>), next: [], bars: [] }]));
     for (const n of this.rows<NextRow & { ticket_id: string }>(
@@ -259,7 +278,12 @@ export class Stations {
        FROM ticket_stations s LEFT JOIN board_head h ON h.repository_id = ? WHERE s.ticket_id = ?`, repositoryOf(id), id)[0];
   }
 
-  /** A ticket that left the board leaves the cache. */
+  /** A ticket that left the board leaves the cache. A missing station on a live ticket,
+   *  however, cannot erase a position Baton wrote. */
+  clearMissing(id: string) {
+    if (!this.rows("SELECT 1 FROM ticket_stations WHERE ticket_id = ? AND next_source = 'baton'", id).length) this.clear(id);
+  }
+
   clear(id: string) {
     this.exec('DELETE FROM ticket_stations WHERE ticket_id = ?', id);
     this.exec('DELETE FROM ticket_next_legs WHERE ticket_id = ?', id);
@@ -412,11 +436,8 @@ export class Stations {
   /** Store where a snapshot places the ticket, writing only what changed (R-BTN-70): the sync
    *  re-posts every live ticket on every push and every refresh, and rows rewritten unchanged
    *  are what spend a plan's rows written (R-BTN-2; S-BTN-188). */
-  private write(id: string, g: Graph, given: PostedStation, sha: string, observation: number, at: number, required: RequiredBar[], was: Stored) {
+  private write(id: string, g: Graph, st: PostedStation, sha: string, observation: number, at: number, required: RequiredBar[], was: Stored) {
     const course = was.course_id;
-    // R-BTN-64: legs the snapshot names by an old name are stored under the current one.
-    const name = (leg: string) => resolveLeg(g, leg) ?? leg;
-    const st = { ...given, next_leg: given.next_leg == null ? null : name(given.next_leg), next: given.next.map((n) => ({ ...n, leg: name(n.leg) })) };
     const before = new Map(was.next.map((r) => [r.leg, r]));
     const row = [st.station, JSON.stringify(st.path), st.path.length, g.toEnd.get(st.station) ?? 0, st.next_leg, st.next_source, st.handoff_url ?? null];
     const stored = was.station;
@@ -499,9 +520,9 @@ export class Stations {
     }
   }
 
-  private offGraph(repo: string, id: string, detail: { observation: number; why: string; path?: Step[]; previous?: Step[] | null }) {
+  private offGraph(repo: string, id: string, detail: { observation: number; why: string; path?: Step[] }) {
     logEvent(this.c.store, this.c.now(), 'off-graph', 'sync', detail, id, null, repo);
     // R-BTN-85: git's path wins; what Baton held beside it is logged.
-    this.c.history.discrepancy(id, 'off-graph', { path: detail.previous ?? null, source: 'snapshot' }, { why: detail.why, ...(detail.path ? { path: detail.path } : {}) }, detail.observation);
+    this.c.history.discrepancy(id, 'off-graph', { path: null, source: 'snapshot' }, { why: detail.why, ...(detail.path ? { path: detail.path } : {}) }, detail.observation);
   }
 }

@@ -3,8 +3,8 @@
 // writing the closing marker as a commit — claims a ticket and follows its results. Must hold:
 // the runner holds the claim through a `ci` wait and goes on; it takes the leg each result names
 // — the merge advance carrying the adjudicate result's `bars` — never inferring a single edge;
-// the `max-runs` refusal suspends, writing the hand-off; a regressed path aborts the leg and
-// suspends at its `from`; `close` and `handoff` run before the suspension and it ends
+// the `max-runs` refusal suspends, writing the hand-off; a backward placement is not a stop;
+// `close` and `handoff` run before the suspension and it ends
 // `suspended:<station>`; on a lost lease it aborts the leg and kills its process group before
 // any fence report, with no hand-off; the second claim runs new scripts with no restart; a bad
 // `next` suspends at its station; a release aborts the leg at its next safe point, writes the
@@ -577,23 +577,30 @@ describe('S-BTN-41 the runner', () => {
     expect(await rows('SELECT end_reason FROM claims')).toEqual([{ end_reason: 'suspended:built' }]);
   }, 30_000);
 
-  it('a regressed path aborts the leg and suspends at its from', async () => {
-    home.leg('check', `${ABORTABLE}
-    ev(ctx, 'check aborted:' + ctx.signal.reason);
-    throw new Error('aborted');`);
+  it('a backward placement does not abort the running leg', async () => {
+    const proceed = join(home.dir, 'proceed');
+    home.leg('check', `
+    const { existsSync } = await import('node:fs');
+    while (!existsSync(${JSON.stringify(proceed)})) {
+      if (ctx.signal.aborted) throw new Error('unexpected abort: ' + ctx.signal.reason);
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    return { reached: 'checked', next: 'merge' };`);
     home.commit();
     await home.post({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) });
     const runner = makeRunner();
     runner.start();
     const done = runner.runOnce();
-    await until(() => rows(`SELECT 1 FROM claim_legs WHERE leg = 'check'`), (values) => values.length > 0);
-    // The PR closed under the leg: git's path went backwards (§2e) — shorter than the
-    // snapshot before it and the claim's start_path.
-    await home.post({ 'T-1': placed('filed', [], [['build', 'ready']]) });
-    expect(await done).toMatchObject({ end_reason: 'suspended:built', reached: 'built' });
-    expect(home.evidence().some((l) => l.includes('aborted:regressed'))).toBe(true);
-    expect(home.evidence().at(-1)).toMatch(/^handoff check/);
-    expect(await rows('SELECT end_reason FROM claims')).toEqual([{ end_reason: 'suspended:built' }]);
+    try {
+      await until(() => rows(`SELECT 1 FROM claim_legs WHERE leg = 'check'`), (values) => values.length > 0);
+      await home.post({ 'T-1': placed('filed', [], [['build', 'ready']]) });
+      await beatAt(runner, clock.now + 1);
+      expect(await rows('SELECT station, status FROM claims')).toEqual([{ station: 'built', status: 'active' }]);
+    } finally {
+      writeFileSync(proceed, '');
+      await done;
+    }
+    expect(home.closes()).toContainEqual(expect.objectContaining({ leg: 'check', reached: 'checked' }));
   }, 30_000);
 
   it('a release message aborts the leg at its next safe point and ends released:requested', async () => {

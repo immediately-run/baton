@@ -194,7 +194,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     `replay` (R-BTN-84); the newest hand-off document and the resume record (R-BTN-24); advice;
     Baton's position and the ticket's latest selection verdict (R-BTN-205); `checkout` (working directory); the
     `session` token the previous leg returned; and an `AbortSignal` whose reason is `release`
-    (including a course change) or `regressed`. A lost lease stops the session without sending
+    (including a course change). A lost lease stops the session without sending
     an abort reason. Apart from that signal it is JSON: it carries no
     function, and a leg raises a condition on its channel (R-BTN-106).
   - **First leg** is the queued leg the claim response names (R-BTN-83), started by the first
