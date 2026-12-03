@@ -236,7 +236,7 @@ describe('the course page (B-223)', () => {
     expect(last.textContent).toContain(HOSTILE);
     expect(document.querySelector('img')).toBeNull();
     expect(last.textContent).toContain(`${LEGS[1]}: ci`);
-    expect(last.textContent).toContain(`${LEGS[1]} (marker)`);
+    expect(last.textContent).toContain(`${LEGS[1]} (course)`);
     expect(within(last).getAllByRole('link').map((l) => l.getAttribute('href'))).toEqual(['/repositories/docs/tickets/T-8', '/repositories/docs/tickets/T-1', '/repositories/docs/tickets/T-9']);
     expect(screen.queryByRole('button', { name: 'More' })).toBeNull();
     // The station panel now holds the second page's resting ticket too.
