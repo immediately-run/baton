@@ -208,6 +208,17 @@ describe('the runner’s own git is bounded and non-interactive (B-94)', () => {
       git(repo, ['config', 'core.sshCommand', `${transport} configured`]);
       expect(git(repo, remote)).toBe('');
       await expect(gitAsync(repo, remote, 5_000)).resolves.toBe('');
+      ssh(join(dir, 'ssh'), '[ "$1 $2 $3 $4" = "-o BatchMode=yes -o ConnectTimeout=20" ] || exit 1');
+      const clone = ['clone', '-q', remote[1]];
+      expect(git(repo, [...clone, join(dir, 'sync-clone')])).toBe('');
+      await expect(gitAsync(repo, [...clone, join(dir, 'async-clone')], 5_000)).resolves.toBe('');
+      expect(git(repo, ['-c', `core.sshCommand=${transport} configured`, ...clone, join(dir, 'override-clone')])).toBe('');
+
+      const global = join(dir, 'global-config');
+      writeFileSync(global, `[core]\n\tsshCommand = ${transport} configured\n`);
+      vi.stubEnv('GIT_CONFIG_GLOBAL', global);
+      expect(git(repo, [...clone, join(dir, 'global-clone')])).toBe('');
+      expect(git(dir, remote)).toBe('');
       git(repo, ['config', 'core.sshCommand', 'false']);
       vi.stubEnv('GIT_SSH_COMMAND', `${transport} configured`);
       expect(git(repo, remote)).toBe('');

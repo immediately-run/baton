@@ -1,5 +1,6 @@
 // One argv-only git seam for the CLI, defaults and runner (B-94, S-BTN-41).
 import { execFile, execFileSync } from 'node:child_process';
+import { devNull } from 'node:os';
 import { GIT_NONINTERACTIVE_ENV } from '../client/git-env.mjs';
 
 export const GIT_TIMEOUT_MS = 30_000;
@@ -14,14 +15,17 @@ const limits = ({ timeoutMs = GIT_TIMEOUT_MS, cwd, env, maxBuffer = 16 << 20 }) 
   env: { ...process.env, LC_ALL: 'C', ...noPrompts, ...env },
 });
 
-// Probe in the same checkout and environment, including leading config overrides. Git's
-// GIT_SSH_COMMAND would otherwise take precedence over the user's core.sshCommand.
+// Match Git's config lookup before supplying a fallback GIT_SSH_COMMAND, which would take
+// precedence over core.sshCommand. Clone ignores the caller's repository; keep its cwd and
+// leading config overrides but stop `git config` from discovering a local config there.
 function sshProbe(root, args) {
   let i = 0;
   while (args[i] === '-c' || args[i] === '--config-env' || args[i] === '-C' || args[i]?.startsWith('--config-env=')) {
     i += args[i].startsWith('--config-env=') ? 1 : 2;
   }
-  return argv(root, [...args.slice(0, i), 'config', '--get', 'core.sshCommand']);
+  const prefix = args.slice(0, i);
+  if (args[i] === 'clone') prefix.push(`--git-dir=${devNull}`);
+  return argv(root, [...prefix, 'config', '--get', 'core.sshCommand']);
 }
 
 function gitSync(root, args, limitsOpts, output) {

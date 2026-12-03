@@ -1,4 +1,5 @@
 // Validate successful runner replies before they can renew a lease or move a claim (S-BTN-26, S-BTN-41).
+import { isDeepStrictEqual } from 'node:util';
 import type { AdvanceAnswer, BeatAnswer, ClaimAnswer } from '../shared/runner-wire';
 import { GIT_SHA, isSourceBranch } from '../core/validate';
 
@@ -66,5 +67,7 @@ const advance = shape({ ok: (v) => v === true, station: optional(nonempty), next
 
 export const isClaimAnswer = (v: unknown): v is ClaimAnswer => claim(v);
 export const isBeatAnswer = (v: unknown): v is BeatAnswer =>
-  record(v) && (v.claims !== undefined || v.claim !== undefined) && beat(v);
+  record(v) && (v.claims !== undefined || v.claim !== undefined) && beat(v) &&
+  // Baton derives the legacy view from the first claim, or null when the list is empty.
+  (!Array.isArray(v.claims) || v.claim === undefined || isDeepStrictEqual(v.claim, v.claims[0] ?? null));
 export const isAdvanceAnswer = (v: unknown): v is AdvanceAnswer => advance(v);

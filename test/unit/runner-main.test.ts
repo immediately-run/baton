@@ -1586,6 +1586,48 @@ describe('S-BTN-41 runner reply boundary', () => {
     await expect(replyApi(Response.json({ ...legacyBeat, claim: undefined })).heartbeat({})).rejects.toThrow('malformed successful reply');
   });
 
+  it.each([
+    { ...legacyBeat, claims: [] },
+    { ...legacyBeat, claims: [{ ...legacyBeat.claim, nonce: 'different' }] },
+    { ...legacyBeat, claim: null, claims: [legacyBeat.claim] },
+  ])('refuses contradictory heartbeat claim views (%j)', async (answer) => {
+    await expect(replyApi(Response.json(answer)).heartbeat({})).rejects.toThrow('malformed successful reply');
+  });
+
+  it.each([
+    { ...legacyBeat, claims: [{ ...legacyBeat.claim }, { ...legacyBeat.claim, id: 2 }] },
+    { ...legacyBeat, claims: [], claim: null },
+    { ...legacyBeat, claims: [legacyBeat.claim], claim: undefined },
+  ])('accepts consistent or list-only heartbeat claim views (%j)', async (answer) => {
+    await expect(replyApi(Response.json(answer)).heartbeat({})).resolves.toMatchObject(JSON.parse(JSON.stringify(answer)));
+  });
+
+  it('does not renew the lease or fence the held slot on a contradictory heartbeat', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-beat-reply-'));
+    try {
+      const stateFile = join(dir, 'runner.json');
+      const state = new StateFile(stateFile);
+      state.set({ runner_id: 1, incarnation: 1, last_ok: 500 });
+      const slot = {
+        claimId: 1, ticket: legacyBeat.claim.ticket_id, checkout: dir, ended: false, lost: false,
+        legSessionUrl: null, sessionLinkSeq: 0, legFinishedSeq: null, legLineAt: null, heartbeatLeg: null,
+        acceptHeartbeatReports: vi.fn(), applyGitView: vi.fn(), receiveRelease: vi.fn(), fence: vi.fn(),
+      };
+      const sidecar = new Sidecar({
+        api: replyApi(Response.json({ ...legacyBeat, claims: [] })), stateFile, hostname: 'vm-a', session: 'test',
+        harness: 'opencode', repository: 'docs', courses: [], concurrency: 1, beatEvery: 50,
+        now: () => 1_000, log: () => {},
+      }, state, null, () => ({ live: [slot], persisted: [], epoch: 1, pendingRequests: 0 }), () => {});
+
+      await expect(sidecar.tick()).rejects.toThrow('malformed successful reply');
+      expect(state.get().last_ok).toBe(500);
+      expect(slot.acceptHeartbeatReports).not.toHaveBeenCalled();
+      expect(slot.fence).not.toHaveBeenCalled();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('accepts a single-claim heartbeat and claim/advance replies before optional fields existed', async () => {
     await expect(replyApi(Response.json(legacyBeat)).heartbeat({})).resolves.toEqual(legacyBeat);
     await expect(replyApi(Response.json(minimalClaim)).claim({ request_id: 'test' })).resolves.toEqual(minimalClaim);
