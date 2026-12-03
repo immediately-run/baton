@@ -1,0 +1,9 @@
+---
+title: "B-377 review round 2"
+description: "Legacy pathless ticket input after resuming a read-only leg."
+---
+
+- Reviewed head: `02c8174090599f4ca87f4bdd3e08171cf2ba7d8b`
+- [Forge review](https://github.com/immediately-run/baton/pull/594#pullrequestreview-6161309032)
+- Review verdict: `changes`
+- [Blocking: legacy read-only resume drops the pathless ticket file](https://github.com/immediately-run/baton/pull/594#discussion_r4777936409). Fixed: treat the saved file as the legacy ordinary copy when there is no dedicated review directory. S-BTN-229 checks that a subsequent ordinary leg receives it and a subsequent review does not receive it as verified input.
