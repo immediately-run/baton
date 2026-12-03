@@ -13,6 +13,7 @@ import { build } from 'esbuild';
 import { LOCAL_LOADERS } from './bundle.mjs';
 import { exceptionProblems, openTickets, priorExceptions } from './lib/check-exceptions.mjs';
 import { legacyRoutes, readMethods, routeKey } from './lib/core-routes.mjs';
+import { parseMarkdown } from './lib/markdown.mjs';
 
 const ROOT = resolve(import.meta.dirname, '..');
 const read = (path) => readFileSync(resolve(ROOT, path), 'utf8');
@@ -23,9 +24,11 @@ async function load(entry) {
 }
 
 export function specifiedRoutes(text) {
-  return new Set(firstCells(text).flatMap((cell) => {
-    if (!cell || !/^`[^`]+`(?:\s*,\s*`[^`]+`)*$/.test(cell)) return [];
-    const [first, ...aliases] = [...cell.matchAll(/`([^`]+)`/g)].map((m) => m[1]);
+  return new Set(firstCells(text, 'Route').flatMap((cell) => {
+    const parts = cell.children;
+    if (!parts.length || parts.length % 2 === 0 || !parts.every((part, i) =>
+      i % 2 === 0 ? part.type === 'inlineCode' : part.type === 'text' && /^\s*,\s*$/.test(part.value))) return [];
+    const [first, ...aliases] = parts.filter((part) => part.type === 'inlineCode').map((part) => part.value);
     const route = /^(\w+(?:\/\w+)*)\s+(\/v1\/\S+)$/.exec(first);
     if (!route) return [];
     const [, methods, path] = route;
@@ -37,18 +40,25 @@ export function specifiedRoutes(text) {
   }));
 }
 
-function firstCells(text) {
-  return text.split(/\r?\n/).map((line) => /^ {0,3}\|([^|]*)\|/.exec(line)?.[1].trim() ?? null);
+function firstCells(text, column) {
+  const cells = [];
+  function visit(node) {
+    if (node.type === 'table') {
+      const [header, ...rows] = node.children;
+      const [label, ...rest] = header.children[0].children;
+      if (!rest.length && label?.type === 'text' && label.value === column) {
+        for (const row of rows) if (row.children[0]) cells.push(row.children[0]);
+      }
+    } else for (const child of node.children ?? []) visit(child);
+  }
+  visit(parseMarkdown(text));
+  return cells;
 }
 
 export function specifiedTables(text) {
   const tables = new Set();
-  let inTable = false;
-  for (const cell of firstCells(text)) {
-    if (cell === null) inTable = false;
-    if (cell === 'Table') inTable = true;
-    const row = /^`(\w+)`$/.exec(cell ?? '');
-    if (inTable && row) tables.add(row[1]);
+  for (const { children: [name, ...rest] } of firstCells(text, 'Table')) {
+    if (!rest.length && name?.type === 'inlineCode' && /^\w+$/.test(name.value)) tables.add(name.value);
   }
   return tables;
 }

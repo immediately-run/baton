@@ -1,15 +1,16 @@
 import { existsSync } from 'node:fs';
 import { basename, dirname, relative, resolve, sep } from 'node:path';
-import { createProcessor } from '@mdx-js/mdx';
+import { parseMarkdown } from './markdown.mjs';
 
-const processor = createProcessor({ format: 'md' });
 const SCRIPT = /\bnpm\s+run\s+([\w:.-]+)/g;
 const EXTENSIONLESS = /^(?:LICEN[CS]E|COPYING|NOTICE|README|CHANGELOG|AUTHORS|CONTRIBUTORS|Makefile|Dockerfile)(?:[-.][\w.-]+)?$/;
 
 /** Literal relative paths, not HTTP paths, globs, placeholders or package names. */
+const literalPath = (value) => /^(?:\.\.?\/)*(?:[\w.-]+\/)*[\w.-]+\/?$/.test(value) && value !== '.' && value !== '..';
+
 function pathOf(span) {
   const value = span.trim();
-  if (!/^(?:\.\.?\/)*(?:[\w.-]+\/)*[\w.-]+\/?$/.test(value) || value === '.' || value === '..') return null;
+  if (!literalPath(value)) return null;
   return value.includes('/') || EXTENSIONLESS.test(value) || /\.(?:[cm]?[jt]sx?|mdx?|ya?ml|json|toml|qnt|sql|sh|html|css|lock)$/.test(value) ? value : null;
 }
 
@@ -42,11 +43,11 @@ export function referenceProblems(root, file, body, scripts) {
     if (node.type === 'link') link = node.url.split(/[?#]/, 1)[0];
     if (node.type === 'inlineCode') {
       const command = /^(?:node|bash|sh)\s+(\S+)/.exec(node.value);
-      const path = pathOf(command ? command[1] : node.value);
+      // An explicit relative link disambiguates a filename from a dotted identifier.
+      const localLabel = !command && link && literalPath(link) && basename(link) === node.value.trim();
+      const path = localLabel ? link : pathOf(command ? command[1] : node.value);
       const candidates = path && (/^\.\.?\//.test(path) ? [dirname(filename)] : bases);
-      const localLabel = path && link && pathOf(link) && !path.includes('/') && basename(link) === path;
-      const linkedFile = localLabel && resolve(dirname(filename), link);
-      if (candidates && !(linkedFile && inRepo(linkedFile) && existsSync(linkedFile)) && !candidates.some((base) => {
+      if (candidates && !(localLabel ? [dirname(filename)] : candidates).some((base) => {
         const target = resolve(base, path);
         return inRepo(target) && existsSync(target);
       })) problems.push({ line: node.position.start.line, path, message: `repository path ${path} does not exist` });
@@ -66,6 +67,6 @@ export function referenceProblems(root, file, body, scripts) {
     }
     for (const child of node.children ?? []) visit(child, parts, link);
   }
-  visit(processor.parse(body));
+  visit(parseMarkdown(body));
   return problems;
 }

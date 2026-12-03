@@ -3,6 +3,7 @@ import ts from 'typescript';
 const METHOD = /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$/;
 const ROUTERS = new Set(['route', 'runnerRoute', 'adminRoute', 'courierRoute', 'sequenceRoute']);
 const METHOD_SUBJECTS = ['m', 'req.method'];
+const PATH_SUBJECTS = ['p', 'path', 'url.pathname', 'rest', 'view'];
 const unwrap = (expr) => ts.isParenthesizedExpression(expr) ? unwrap(expr.expression) : expr;
 
 function methodTest(expr, operator, subjects) {
@@ -84,6 +85,49 @@ export function legacyRoutes(source) {
   function router(node) {
     const bindings = new Map();
     const prefix = (subject) => subject === 'rest' ? '/v1/owner/{}/' : subject === 'view' ? '/v1/runner/' : '';
+    function rejectedPath(expr) {
+      if (ts.isPrefixUnaryExpression(expr) && expr.operator === ts.SyntaxKind.ExclamationToken) {
+        const operand = unwrap(expr.operand);
+        if (ts.isIdentifier(operand) && bindings.has(operand.text)) {
+          const { subject, regex } = bindings.get(operand.text);
+          return regexPaths(regex).map((path) => prefix(subject) + path);
+        }
+        if (ts.isCallExpression(operand) && ts.isPropertyAccessExpression(operand.expression)
+            && operand.expression.name.text === 'startsWith' && PATH_SUBJECTS.includes(operand.expression.expression.getText(file))
+            && operand.arguments.length === 1 && ts.isStringLiteral(operand.arguments[0])) return [];
+      }
+      if (ts.isBinaryExpression(expr) && expr.operatorToken.kind === ts.SyntaxKind.ExclamationEqualsEqualsToken
+          && ts.isStringLiteral(expr.right) && PATH_SUBJECTS.includes(expr.left.getText(file))) {
+        return [prefix(expr.left.getText(file)) + expr.right.text];
+      }
+      return null;
+    }
+    function guardMethod(expr) {
+      expr = unwrap(expr);
+      const method = (part) => methodTest(part, ts.SyntaxKind.ExclamationEqualsEqualsToken, METHOD_SUBJECTS.filter((name) => !bindings.has(name)));
+      const only = method(expr);
+      if (only) return only;
+      // Exactly one rejected method and one rejected path, in either order. Do not collect
+      // recognizable leaves from a larger predicate: that would invent a partial route.
+      if (ts.isBinaryExpression(expr) && expr.operatorToken.kind === ts.SyntaxKind.BarBarToken) {
+        const left = unwrap(expr.left), right = unwrap(expr.right);
+        const leftMethod = method(left);
+        const rejected = leftMethod || method(right);
+        const paths = rejected && rejectedPath(leftMethod ? right : left);
+        if (paths) {
+          for (const path of paths.filter((p) => p.startsWith('/v1/'))) routes.add(routeKey(rejected, path));
+          return rejected;
+        }
+      }
+      function routePredicate(part) {
+        const text = part.getText(file);
+        return METHOD_SUBJECTS.includes(text) && !bindings.has(text)
+          || ts.isIdentifier(part) && bindings.has(text)
+          || ts.forEachChild(part, (child) => routePredicate(child) || undefined);
+      }
+      if (routePredicate(expr)) throw new Error(`unsupported route method guard: ${expr.getText(file)}`);
+      return null;
+    }
     function visit(n, method) {
       if (ts.isVariableDeclaration(n) && n.initializer && ts.isCallExpression(n.initializer)) {
         const call = n.initializer;
@@ -95,19 +139,21 @@ export function legacyRoutes(source) {
       }
       if (ts.isIfStatement(n)) {
         const paths = [];
-        const guarded = ts.isReturnStatement(n.thenStatement) && n.thenStatement.expression?.kind === ts.SyntaxKind.NullKeyword;
-        const ownMethods = guarded ? null : positiveMethods(n.expression);
+        const then = n.thenStatement;
+        const exit = ts.isBlock(then) && then.statements.length === 1 ? then.statements[0] : then;
+        const guarded = ts.isReturnStatement(exit) && exit.expression?.kind === ts.SyntaxKind.NullKeyword;
+        if (guarded) {
+          const rejected = guardMethod(n.expression);
+          if (n.elseStatement) visit(n.elseStatement, rejected ? [rejected] : method);
+          return rejected;
+        }
+        const ownMethods = positiveMethods(n.expression);
         const positive = method && ownMethods ? method.filter((m) => ownMethods.includes(m)) : ownMethods ?? method;
-        const guardMethods = [];
         function condition(expr) {
           if (ts.isParenthesizedExpression(expr)) return condition(expr.expression);
-          if (ts.isIdentifier(expr) && bindings.has(expr.text) && !guarded) {
+          if (ts.isIdentifier(expr) && bindings.has(expr.text)) {
             const { subject, regex } = bindings.get(expr.text);
             paths.push(...regexPaths(regex).map((path) => prefix(subject) + path));
-          }
-          if (guarded && ts.isPrefixUnaryExpression(expr) && expr.operator === ts.SyntaxKind.ExclamationToken && ts.isIdentifier(expr.operand)) {
-            const binding = bindings.get(expr.operand.text);
-            if (binding) paths.push(...regexPaths(binding.regex).map((path) => prefix(binding.subject) + path));
           }
           if (!ts.isBinaryExpression(expr)) return;
           const op = expr.operatorToken.kind;
@@ -117,22 +163,15 @@ export function legacyRoutes(source) {
           }
           if (!ts.isStringLiteral(expr.right)) return;
           const value = expr.right.text;
-          const rejected = guarded && methodTest(expr, ts.SyntaxKind.ExclamationEqualsEqualsToken, METHOD_SUBJECTS);
-          if (rejected) guardMethods.push(rejected);
           const subject = expr.left.getText(file);
-          if (!guarded && op === ts.SyntaxKind.EqualsEqualsEqualsToken && ['p', 'path', 'url.pathname', 'rest', 'view'].includes(subject)) {
+          if (op === ts.SyntaxKind.EqualsEqualsEqualsToken && PATH_SUBJECTS.includes(subject)) {
             paths.push(prefix(subject) + value);
           }
         }
         condition(n.expression);
         for (const path of paths.filter((p) => p.startsWith('/v1/'))) {
-          // The legacy early-return form is `if (!match || method !== 'POST') return null`.
-          const guard = unwrap(n.expression);
-          if (guarded && (guardMethods.length !== 1 || !ts.isBinaryExpression(guard)
-            || guard.operatorToken.kind !== ts.SyntaxKind.BarBarToken)) throw new Error(`unsupported route method guard for ${path}`);
-          const methods = guarded ? guardMethods : positive;
-          if (!methods) throw new Error(`cannot determine HTTP method for ${path}`);
-          for (const m of methods) routes.add(routeKey(m, path));
+          if (!positive) throw new Error(`cannot determine HTTP method for ${path}`);
+          for (const m of positive) routes.add(routeKey(m, path));
         }
         visit(n.thenStatement, positive);
         if (n.elseStatement) visit(n.elseStatement, method);
@@ -140,28 +179,10 @@ export function legacyRoutes(source) {
         ts.forEachChild(n, (child) => { visit(child, method); });
       }
     }
-    // B-272: a routes/ function may open with `if (!p.startsWith(…) || req.method !== 'POST')
-    // return null`; the statements after it serve that one method.
     let method;
     for (const statement of node.body.statements) {
-      if (ts.isIfStatement(statement) && ts.isReturnStatement(statement.thenStatement)
-          && statement.thenStatement.expression?.kind === ts.SyntaxKind.NullKeyword) {
-        const expr = unwrap(statement.expression);
-        if (ts.isBinaryExpression(expr) && expr.operatorToken.kind === ts.SyntaxKind.BarBarToken) {
-          const rejected = methodTest(unwrap(expr.right), ts.SyntaxKind.ExclamationEqualsEqualsToken, METHOD_SUBJECTS);
-          if (rejected && !ts.isIdentifier(unwrap(expr.left).operand ?? expr.left)) { method = [rejected]; continue; }
-          // …or with `if (req.method !== 'POST' || url.pathname !== '/v1/…') return null`: one route.
-          const left = methodTest(unwrap(expr.left), ts.SyntaxKind.ExclamationEqualsEqualsToken, METHOD_SUBJECTS);
-          const right = unwrap(expr.right);
-          if (left && ts.isBinaryExpression(right) && right.operatorToken.kind === ts.SyntaxKind.ExclamationEqualsEqualsToken
-              && ts.isStringLiteral(right.right) && right.right.text.startsWith('/v1/') && ['p', 'url.pathname', 'path'].includes(right.left.getText(file))) {
-            routes.add(routeKey(left, right.right.text));
-            method = [left];
-            continue;
-          }
-        }
-      }
-      visit(statement, method);
+      const accepted = visit(statement, method);
+      if (accepted) method = method ? method.filter((m) => m === accepted) : [accepted];
     }
   }
   function walk(node) {

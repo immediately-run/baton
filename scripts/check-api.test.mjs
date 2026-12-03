@@ -6,14 +6,39 @@ import { comparisonProblems, migratedTables, registeredReadRoutes, specifiedRout
 import { openTickets } from './lib/check-exceptions.mjs';
 import { legacyRoutes, readMethods } from './lib/core-routes.mjs';
 
+const routeTable = (row) => `| Route | Caller |\n|---|---|\n${row}`;
+
 // B-277 exercises the repository verification under R-BTN-31, not a runtime API change.
 describe('check:api', () => {
   it.each(['', '  '])('accepts padded and unpadded Markdown cells (%j)', (pad) => {
     const table = `|${pad}Table${pad}| Key |\n|---|---|\n|${pad}\`widgets\`${pad}| id |`;
     expect([...specifiedTables(table)]).toEqual(['widgets']);
-    expect([...specifiedRoutes(`|${pad}\`GET/HEAD /v1/widgets\`${pad}| reader |`)]).toEqual([
+    expect([...specifiedRoutes(routeTable(`|${pad}\`GET/HEAD /v1/widgets\`${pad}| reader |`))]).toEqual([
       'GET /v1/widgets', 'HEAD /v1/widgets',
     ]);
+  });
+
+  it('reads tables without leading pipes and ignores fenced table examples', () => {
+    const example = '\n\n```md\n| Route | Caller |\n|---|---|\n| `GET /v1/example` | reader |\n\n| Table | Key |\n|---|---|\n| `example` | id |\n```';
+    expect([...specifiedRoutes('Route | Caller\n---|---\n`GET /v1/widgets` | reader' + example)]).toEqual(['GET /v1/widgets']);
+    expect([...specifiedTables('Table | Key\n---|---\n`widgets` | id' + example)]).toEqual(['widgets']);
+  });
+
+  it('requires the complete early-return method guard to match', () => {
+    const router = (guard) => `function widgetRoute(req, url) {
+      const hit = /^\\/v1\\/widgets$/.exec(url.pathname);
+      if (${guard}) return null;
+      if (url.pathname === '/v1/widgets') return json({});
+    }`;
+    for (const guard of ["!hit || req.method !== 'POST'", "req.method !== 'POST' || (!hit)",
+      "!url.pathname.startsWith('/v1/') || req.method !== 'POST'", "req.method !== 'POST' || url.pathname !== '/v1/widgets'"]) {
+      expect([...legacyRoutes(router(guard))]).toEqual(['POST /v1/widgets']);
+    }
+    for (const guard of ["(!hit || req.method === 'HEAD') || req.method !== 'POST'",
+      "(!url.pathname.startsWith('/v1/') || req.method === 'HEAD') || req.method !== 'POST'",
+      "!hit || (req.method !== 'POST' && req.method === 'GET')", "!hit || !allowed || req.method !== 'POST'"]) {
+      expect(() => legacyRoutes(router(guard))).toThrow(/unsupported route method guard/);
+    }
   });
 
   it('expands the methods admitted by the registered read dispatcher', () => {
@@ -80,7 +105,7 @@ describe('check:api', () => {
   });
 
   it('compares methods and path shapes, including abbreviated routes and regex alternatives', () => {
-    const spec = '| `POST /v1/ui/claims/{id}/confirm`, `…/release` | session |';
+    const spec = routeTable('| `POST /v1/ui/claims/{id}/confirm`, `…/release` | session |');
     const core = `class Fixture {
       runnerRoute(req, url) {
         const p = url.pathname, m = req.method;

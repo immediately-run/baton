@@ -169,14 +169,19 @@ export function check(spec, code, tickets, history = '', testNames = [], allowed
   return problems;
 }
 
+function* sectionPairs(text) {
+  const visible = text.replace(/\[([^\][\n]*)\]\([^\n)]*\)/g, '$1').replace(/[`*_]/g, '');
+  // Strip source comment leaders so a wrapped pair in code is checked like one in prose.
+  const prose = visible.replace(/\r?\n[ \t]*(?:\/\/+[ \t]*)?/g, '\n');
+  yield* prose.matchAll(/§(\d+[a-z]?(?:\.\d+[a-z]?)*)\b(?=[ \t\n(,])[ \t]*(,?)[ \t]*(?:\n[ \t]*)?(?:\([ \t]*(?:\n[ \t]*)?)?(R-BTN-\d+)\b/g);
+}
+
 /** A section-wide citation may point to a rule in one of its subsections, not another section. */
-export function sectionPairDifferences(files, targets) {
+export function sectionPairDifferences(files, targets, separator) {
   const differences = new Set();
   for (const [path, text] of files) {
-    const visible = text.replace(/\[([^\][\n]*)\]\([^\n)]*\)/g, '$1').replace(/[`*_]/g, '');
-    // Strip source comment leaders so a wrapped pair in code is checked like one in prose.
-    const prose = visible.replace(/\r?\n[ \t]*(?:\/\/+[ \t]*)?/g, '\n');
-    for (const [, section, rule] of prose.matchAll(/§(\d+[a-z]?(?:\.\d+[a-z]?)*)\b(?=[ \t\n(])[ \t]*(?:\n[ \t]*)?(?:\([ \t]*(?:\n[ \t]*)?)?(R-BTN-\d+)\b/g)) {
+    for (const [, section, comma, rule] of sectionPairs(text)) {
+      if (separator !== undefined && comma !== separator) continue;
       const at = targets.get(section);
       const ruleAt = targets.get(rule);
       if (!at || !ruleAt || (at !== ruleAt && (section.includes('.') || at.file !== ruleAt.file))) {
@@ -185,6 +190,29 @@ export function sectionPairDifferences(files, targets) {
     }
   }
   return differences;
+}
+
+export function sectionPairProblems(root, pairs, env) {
+  const path = 'scripts/section-pair-exceptions.json';
+  const exceptions = JSON.parse(readFileSync(join(root, path), 'utf8'));
+  return exceptionProblems('section does not own rule', pairs, exceptions, priorExceptions(root, path, env));
+}
+
+function commaPairProblems(root, pairs, env) {
+  // B-385's initial comma-only inventory is separate from the shared legacy list.
+  const path = 'scripts/B-385-comma-pair-exceptions.json';
+  const current = JSON.parse(readFileSync(join(root, path), 'utf8'));
+  const prior = priorExceptions(root, path, env, (readBase) => {
+    // At first landing only, the previous text must already contain the comma citation.
+    const cited = new Set();
+    for (const file of new Set(Object.keys(current).map((key) => key.split(' ')[0]))) {
+      for (const [, section, comma, rule] of sectionPairs(readBase(file))) {
+        if (comma) cited.add(`${file} §${section} ${rule}`);
+      }
+    }
+    return Object.fromEntries([...cited].map((key) => [key, 'B-385']));
+  });
+  return exceptionProblems('section does not own rule (comma citation)', pairs, current, prior);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
@@ -218,8 +246,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   }
   problems.push(...layoutProblems(REPO, undefined, undefined, ledger));
   const pages = ['README.md', 'AGENTS.md', ...defaultPages(REPO)].map((p) => [p, read(p)]);
-  const pairs = sectionPairDifferences([...code, ...pages, ['spec/BATON_SPEC/', spec]], specTargets(REPO));
-  problems.push(...exceptionProblems('section does not own rule', pairs, JSON.parse(read('scripts/section-pair-exceptions.json'))));
+  const targets = specTargets(REPO);
+  const pairs = sectionPairDifferences([...code, ...pages, ['spec/BATON_SPEC/', spec]], targets, '');
+  problems.push(...sectionPairProblems(REPO, pairs));
+  const commaPairs = sectionPairDifferences([...code, ...pages, ...parts.map(({ path, text }) => [path, text])], targets, ',');
+  problems.push(...commaPairProblems(REPO, commaPairs));
   if (problems.length) {
     for (const p of problems) console.error(`✗ ${p}`);
     console.error(`check-spec: ${problems.length} problem(s)`);

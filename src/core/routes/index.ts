@@ -16,7 +16,7 @@ export async function dispatchRoute(core: BatonCore, req: Request, url: URL): Pr
     // R-BTN-88 (§4.8, R3-1258): a sealed Baton serves an administrator's reads alone — the
     // export among them — and refuses everything else `sealed` (503, retryable elsewhere).
     const sealedAt = core.ownerState.sealedAt();
-    if (sealedAt != null && !(req.method === 'GET' && url.pathname.startsWith('/v1/admin/'))) {
+    if (sealedAt != null && !((req.method === 'GET' || req.method === 'HEAD') && url.pathname.startsWith('/v1/admin/'))) {
       throw new BatonError('sealed', `this Baton was sealed at ${new Date(sealedAt).toISOString()} for its move; an administrator's reads alone are served (R-BTN-88)`);
     }
     // R-BTN-88: a frozen Baton refuses new claims (the claims' own gate) and owner writes —
