@@ -77,7 +77,7 @@ export interface ClaimOutcome {
  * claim-level end it becomes; a regression names its station only when the leg settles, so it
  * carries none and the runner builds `suspended:<the leg's from>` then. */
 interface PendingAbort {
-  signal: 'release' | 'regressed' | 'course-changed';
+  signal: 'release' | 'course-changed';
   reason?: string;
   error?: { type: string; message: string };
 }
@@ -300,7 +300,7 @@ export class ClaimRun {
     return this.pendingAbort;
   }
 
-  /** Ask the claim to stop at its next safe point (§6.13's `release`/`regressed` signals): the
+  /** Ask the claim to stop at its next safe point (§6.13's `release` signal): the
    * signal is recorded whether or not a leg process is running — a release that lands in a
    * short wait or between legs is honoured just the same, never dropped. */
 
@@ -342,9 +342,8 @@ export class ClaimRun {
     if (!this.inflight) return;
     if (view === 'unknown') this.signalLeg('course-changed', 'released:course-changed');
     else if (view && typeof view === 'object') {
-      const { closed, regressed, next } = view as { closed?: string; regressed?: boolean; next?: NextLegs | null };
+      const { closed, next } = view as { closed?: string; next?: NextLegs | null };
       if (closed === 'done') this.closedDone = true;
-      else if (regressed) this.signalLeg('regressed');
       for (const w of this.inflight.waiters.splice(0)) w(next ?? []);
     }
   }

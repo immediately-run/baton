@@ -102,8 +102,8 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
     R-BTN-83); a fact arrival; and Baton's own settlements and the legs it queues (R-BTN-116,
     R-BTN-122, §7), the reconcile leg it queues (below). The owner's route (R-BTN-83) is not built.
   - **The station function** (R-BTN-74) is handed each live ticket's position as Baton holds it
-    and never sets one. A station its facts imply is shown on the ticket's view and never compared
-    with Baton's position.
+    and never sets one. A station its facts imply is shown as `implied_station` on the ticket
+    view. It is not a reason to flag or stop a running leg.
   - **A fact arrival** is an arrival on a leg no claim runs: a person's leg's, from its answer, a
     `std:decision@1` (R-BTN-116); and a fact leg's (`arrives`, R-BTN-69), from the sync's
     `std:arrival@1` (R-BTN-203). Where the policy admits no `sync` writer for that type, the

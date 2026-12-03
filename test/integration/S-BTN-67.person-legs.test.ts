@@ -114,7 +114,7 @@ it('with attestation-only answers a configured key can answer without owning the
   expect((await keyCall(owner, '/v1/owner/docs/policy', candidate, 'PUT')).status).toBe(200);
 
   expect((await git.post({ attestations: [decision('P', 'ship', 'f'.padEnd(40, '1'))] })).status).toBe(200);
-  expect(await station('P')).toEqual([{ station: 'reviewed', next_leg: 'decide', next_source: 'marker' }]);
+  expect(await station('P')).toEqual([{ station: 'reviewed', next_leg: 'decide', next_source: 'course' }]);
   const p = answerPlan('docs:P', 'ship');
   expect((await keyCall(owner, p.path, p.body)).json.code).toBe('forbidden');
   expect((await keyCall(human, p.path, p.body)).json).toMatchObject({ ok: true, reached: 'adjudicated' });
@@ -194,7 +194,7 @@ it('an answer naming an option the question lacks: invalid-params from the CLI, 
   expect(cli.json).toMatchObject({ code: 'invalid-params' });
   expect((await git.post({ attestations: [decision('I', 'neither', 'f'.padEnd(40, '2'))] })).status).toBe(200);
   expect((await rows('SELECT 1 FROM events WHERE kind = ? AND ticket_id = ?', 'answer-invalid', 'docs:I')).length).toBe(1);
-  expect(await station('I')).toEqual([{ station: 'reviewed', next_leg: 'decide', next_source: 'marker' }]);
+  expect(await station('I')).toEqual([{ station: 'reviewed', next_leg: 'decide', next_source: 'course' }]);
 });
 
 it('a person leg with expires: unanswered it arrives at reached with question-expired; answered after the instant, arrival-unapplied', async () => {

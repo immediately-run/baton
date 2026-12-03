@@ -65,7 +65,7 @@ describe('S-BTN-280 the mirror’s view of a repository (B-201)', () => {
 
   it('the discrepancies of the window, the repository’s own, by kind', async () => {
     await withCore((c) => c.store.transaction(() => {
-      c.history.discrepancy('docs:A', 'regressed', { station: 'pr-open' }, { station: 'filed' }, 7);
+      c.history.discrepancy('docs:A', 'off-graph', { station: 'pr-open' }, { station: 'filed' }, 7);
       c.history.discrepancy('ops:Z', 'off-graph', { station: 'x' }, { station: 'y' }, 3);
     }));
     // (A session lives 12 hours: the clock moves inside it.)
@@ -75,11 +75,11 @@ describe('S-BTN-280 the mirror’s view of a repository (B-201)', () => {
     expect([whole.status, whole.json.code, whole.json.message]).toEqual([200, undefined, undefined]);
     const res = whole.json.discrepancies;
     expect(res.since).toBe(T0 + 2 * HOUR - 7 * DAY);
-    expect(res.by_kind).toEqual({ 'foreign-write': 1, regressed: 1 });
+    expect(res.by_kind).toEqual({ 'foreign-write': 1, 'off-graph': 1 });
     expect(res.truncated).toBe(false);
     expect((res.rows as Json[]).map(({ id: _id, ...r }) => r)).toEqual([
       { ticket_id: 'docs:A', claim_id: null, at: T0 + 2 * HOUR, sub: 'foreign-write', baton: { holder: 'vm-a' }, git: { author: 'someone' }, observation: 9 },
-      { ticket_id: 'docs:A', claim_id: null, at: T0, sub: 'regressed', baton: { station: 'pr-open' }, git: { station: 'filed' }, observation: 7 },
+      { ticket_id: 'docs:A', claim_id: null, at: T0, sub: 'off-graph', baton: { station: 'pr-open' }, git: { station: 'filed' }, observation: 7 },
     ]);
     // A narrower window leaves the older one out.
     const narrow = (await readSession(f.cookie, `${PATH}?since=${encodeURIComponent(new Date(T0 + HOUR).toISOString())}`)).json.discrepancies;

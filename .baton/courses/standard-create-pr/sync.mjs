@@ -1177,7 +1177,7 @@ function stationsTickets(ctx) {
       station,
       path,
       next_leg: nextLeg,
-      next_source: fromMarker ? "marker" : "course",
+      next_source: "course",
       handoff_url: null,
       next: out.map((leg) => {
         const w = waitOf(leg);
