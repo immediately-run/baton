@@ -536,9 +536,11 @@ describe('merge preflight against a fake home forge', () => {
     await sync();
     expect(await station()).toEqual({ station: 'pr-open', next_leg: 'fix' });
     expect(forge!.pr.draft).toBe(true);
-    pushFiles(branch, { 'package.json': '{"scripts":{"test":"exit 0"}}' });
+    vi.stubEnv('TEST_FIX_TEST_SCRIPT', '1');
+    expect((await run('fix')).outcome).toMatchObject({ end_reason: 'suspended:fixed' });
     readPrHead();
     await sync();
+    expect(await station()).toEqual({ station: 'fixed', next_leg: 'run-tests' });
     await testHead();
     await sync();
     expect(forge!.pr.draft).toBe(false);

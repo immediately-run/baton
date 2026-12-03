@@ -42,6 +42,10 @@ if (leg === 'implement') {
     else writeFileSync('change.txt', 'Resolved change\n');
     git('add', 'change.txt');
   }
+  if (process.env.TEST_FIX_TEST_SCRIPT) {
+    writeFileSync('package.json', '{"scripts":{"test":"exit 0"}}');
+    git('add', 'package.json');
+  }
   git('commit', '--allow-empty', '-m', 'Address review');
   git('push', 'origin', 'HEAD');
   if (process.env.TEST_FIX_SWITCH_BACK) git('switch', 'main');
