@@ -3005,3 +3005,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** bering's CLI 8cfa45d9 (2026-12-01) predates B-437, so review questions to the owner ended contract-output and were lost (B-404, B-462). The owner, 2026-12-03: "Restarting bering on 6ffa5c94 - can you do this?"
 - **Resolution:** cloned ~/factory/baton-cli-6ffa5c94 at 6ffa5c9436bd (npm ci; the same unrun install scripts as the old checkout), wrote ~/factory/bin/start-runner-6ffa5c94-fh141b907-c4.sh (only the pin and the CLI path differ; executor and --concurrency 4 unchanged), sent one SIGTERM to PID 559561 at 08:53 with no merge leg running: it drains the four running legs, then a watcher starts the new script in tmux 0:1. The old checkout is kept for a roll back
 - **Autonomous handling:** a runner that refuses courses whose stubs emit outputs it cannot post (min_runner_version)
+
+## 2026-12-03 08:55 — B-377 retried; the byte comparison stands in for a re-review
+
+- **Host:** bering
+- **Tickets:** B-377
+- **Why it was needed:** after the home bundles were rebuilt by hand (12dc9380), Baton could not route B-377 back through review. The owner, 2026-12-03: "B-377: retry and accept the byte comparison"
+- **Resolution:** baton owner resolve baton B-377 baton:retries retry (released CLI 0.1.4): ok; B-377 is ready at reviewed with merge next. Its merge leg runs the preflight on 12dc9380 against main and is expected to decline the .baton paths; then a hand merge under the guard, with the byte comparison in place of a review of 12dc9380
+- **Autonomous handling:** B-404's fact legs and an owner's route would send a hand push through tests and review
