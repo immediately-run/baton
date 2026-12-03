@@ -94,7 +94,7 @@ beforeEach(async () => {
 
 describe('R-BTN-116: a person leg waits unheld', () => {
   it('is queued, never recommended, and refused to a runner at a claim (rule person)', async () => {
-    expect(await station('Q')).toEqual([{ station: 'reviewed', path: JSON.stringify(REVIEWED.map(([leg, reached]) => ({ leg, reached }))), next_leg: 'decide', next_source: 'marker', handoff_url: null, person_expires_at: null }]);
+    expect(await station('Q')).toEqual([{ station: 'reviewed', path: JSON.stringify(REVIEWED.map(([leg, reached]) => ({ leg, reached }))), next_leg: 'decide', next_source: 'course', handoff_url: null, person_expires_at: null }]);
     const w = await register('vm-a', { courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] });
     // R stays recommended — the query skips the person leg alone, not the ticket's station.
     expect(await recommended(w.id)).toEqual(['docs:R']);
@@ -173,7 +173,7 @@ describe('R-BTN-116, R-BTN-39: the answer', () => {
     // The station function catches up — the path extends Baton's — and the snapshot owns it again.
     git.place('Q', placed('adjudicated', [...REVIEWED, ['decide', 'adjudicated']], [['merge', 'waiting', 'ci']]));
     expect((await git.post()).status).toBe(200);
-    expect(await station('Q')).toEqual([expect.objectContaining({ station: 'adjudicated', next_leg: 'merge', next_source: 'marker' })]);
+    expect(await station('Q')).toEqual([expect.objectContaining({ station: 'adjudicated', next_leg: 'merge', next_source: 'course' })]);
   });
 
   it('an answer naming an option the question lacks: the sync\'s is dropped answer-invalid, the owner\'s refused invalid-params', async () => {
@@ -240,7 +240,7 @@ describe('R-BTN-39: the answer\'s aftermath', () => {
     expect(await station('Q')).toEqual([expect.objectContaining({ station: 'adjudicated', next_source: 'baton' })]);
   });
 
-  it('after a Baton-side answer, git\'s forward progress through another edge takes over, and a stale post regresses no claim', async () => {
+  it('after a Baton-side answer, a stale post is only a hint, and forward placement still takes over', async () => {
     // An owner's answer never rides git (R-BTN-116): Q parks in Baton alone.
     expect((await answer(owner, { option: 'b' })).json).toMatchObject({ ok: true, reached: 'parked' });
     expect(await station('Q')).toEqual([expect.objectContaining({ station: 'parked', next_leg: 'merge', next_source: 'baton' })]);
@@ -248,17 +248,17 @@ describe('R-BTN-39: the answer\'s aftermath', () => {
     const w = await register('vm-a', { courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] });
     const claim = await claimItem('vm-a', w.secret, { ticket_id: 'docs:Q' });
     expect(claim.status).toBe(200);
-    // A snapshot still placing Q where it stood before the answer neither undoes the answer nor
-    // reads as a regression of the live claim — the claims judge Baton's stored position.
-    expect((await git.refresh()).status).toBe(200);
+    // A distinct snapshot still placing Q where it stood before the answer does not undo it.
+    expect((await git.post()).status).toBe(200);
+    const shown = await keyCall(owner, '/v1/repositories/docs/tickets/Q');
+    expect(shown.json).toMatchObject({ implied_station: 'reviewed', position: { station: 'parked' } });
     expect(await station('Q')).toEqual([expect.objectContaining({ station: 'parked', next_source: 'baton' })]);
-    expect(await rows<{ regressed_since: number | null }>("SELECT regressed_since FROM claims WHERE id = ?", claim.json.claim_id)).toEqual([{ regressed_since: null }]);
     // Git's own account: the ticket merged through a different edge, on-graph and no shorter —
-    // the guard releases (git wins, §2e) and the divergence is named once.
+    // the existing placement guard releases without comparing snapshot paths for discrepancies.
     git.place('Q', placed('merged', [...REVIEWED, ['merge', 'merged']], []));
     expect((await git.post()).status).toBe(200);
-    expect(await station('Q')).toEqual([expect.objectContaining({ station: 'merged', next_leg: null, next_source: 'marker' })]);
-    expect(await events('off-graph')).toHaveLength(1);
+    expect(await station('Q')).toEqual([expect.objectContaining({ station: 'merged', next_leg: null, next_source: 'course' })]);
+    expect(await events('off-graph')).toHaveLength(0);
   });
 });
 
@@ -328,7 +328,7 @@ describe('R-BTN-39: an answer that arrives while a claim holds the ticket', () =
     expect(deferred.status).toBe(200);
     expect(deferred.json).toMatchObject({ ok: true, deferred: true, reached: 'adjudicated' });
     expect(await question()).toEqual([expect.objectContaining({ pending_leg: 'decide', pending_option: 'a' })]);
-    expect(await station('Q')).toEqual([expect.objectContaining({ station: 'reviewed', next_source: 'marker' })]);
+    expect(await station('Q')).toEqual([expect.objectContaining({ station: 'reviewed', next_source: 'course' })]);
     expect(await events('arrival-unapplied')).toEqual([]);
     expect(await history('fact-arrival')).toEqual([]);
     // The hold ends; the tick applies what waited.

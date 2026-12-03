@@ -27,7 +27,7 @@ describe('S-BTN-10 no reviewer capacity', () => {
     // implement's evidence is pushed; the sync places the ticket at pr-open, review waiting.
     git.place('T-1', placed('pr-open', [['implement', 'pr-open']], [['review', 'waiting', 'review-seats']]));
     await git.post();
-    expect((await beat('vm-a', w1.secret)).json.claim.git).toEqual({ station: 'pr-open', path: [{ leg: 'implement', reached: 'pr-open' }], path_len: 1, regressed: false,
+    expect((await beat('vm-a', w1.secret)).json.claim.git).toEqual({ station: 'pr-open', path: [{ leg: 'implement', reached: 'pr-open' }], path_len: 1,
       next: [{ leg: 'review', state: 'waiting', waiting_on: 'review-seats' }] });
     // No ready leg: the holder suspends where it reached, with its hand-off (R-BTN-44).
     expect((await endClaim('vm-a', w1.secret, c.claim_id, { end_reason: 'suspended:pr-open', detail: 'awaiting-review-seats' })).status).toBe(200);

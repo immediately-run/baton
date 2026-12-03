@@ -38,7 +38,7 @@ describe('stationsTickets (R-BTN-131, B-100)', () => {
 
   it('a migration\'s frontmatter state stands where no close history does', () => {
     const migrated = ticket('B-1', { course: { station: 'explained', next_leg: 'dedupe', claim: 'm1' } });
-    expect(place([], [migrated])['B-1']).toMatchObject({ station: 'explained', path: [], next_leg: 'dedupe', next_source: 'marker', next: [{ leg: 'dedupe', state: 'ready', waiting_on: null }] });
+    expect(place([], [migrated])['B-1']).toMatchObject({ station: 'explained', path: [], next_leg: 'dedupe', next_source: 'course', next: [{ leg: 'dedupe', state: 'ready', waiting_on: null }] });
     // A hand-set station that names no station the course has, or carries no closing `claim`
     // (the one writer's signature — round 1, finding 9), is the course's to ignore: the ticket
     // stands at its start (nothing in git says otherwise).
@@ -50,7 +50,7 @@ describe('stationsTickets (R-BTN-131, B-100)', () => {
     const at = place([c('trace', 'traced', 'origin'), c('origin', 'explained', 'dedupe'), c('dedupe', 'duplicate', 'fold')])['B-1'];
     expect(at.station).toBe('duplicate');
     expect(at.path).toEqual([{ leg: 'trace', reached: 'traced' }, { leg: 'origin', reached: 'explained' }, { leg: 'dedupe', reached: 'duplicate' }]);
-    expect(at).toMatchObject({ next_leg: 'fold', next_source: 'marker', next: [{ leg: 'fold', state: 'ready', waiting_on: null }] });
+    expect(at).toMatchObject({ next_leg: 'fold', next_source: 'course', next: [{ leg: 'fold', state: 'ready', waiting_on: null }] });
   });
 
   it('a close that is not an edge is ignored: a leg not leaving the station, an unreachable station, another ticket\'s', () => {
