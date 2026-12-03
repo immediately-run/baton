@@ -1,0 +1,12 @@
+---
+title: B-406 review round 2
+description: Findings and disposition for the second review of Baton-owned ticket status.
+---
+
+[Round 2](https://github.com/immediately-run/baton/pull/578#pullrequestreview-6161443336)
+reviewed head `c311fd69` against `c5cf1e77`. The verdict was changes requested.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: Dibber validation reports 74 problems](https://github.com/immediately-run/baton/pull/578#discussion_r4778047582) | Dibber 0.5.0 reports identical diagnostics on the reviewed head and clean main at `c5cf1e77`. No base fix has landed; the exit criterion remains unmet pending a separate base fix. See the [base hand-off](https://github.com/immediately-run/baton/pull/578#discussion_r4778062521). |
+| [Should-fix: S-BTN-43 does not exercise a historical withdrawal](https://github.com/immediately-run/baton/pull/578#discussion_r4778047595) | Removed T-9 from the fixture's source and explicitly seeded its historical withdrawal before the second sync. The test verifies a recorded delivery unblocks its dependent ticket while a recorded withdrawal does not. |

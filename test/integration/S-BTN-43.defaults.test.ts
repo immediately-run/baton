@@ -316,11 +316,17 @@ describe('S-BTN-43 a repository with no course code', () => {
     expect(await init(repo.dir, '--eject', 'tickets')).toBe(0);
     repo.write('tickets/second.md', '---\nid: T-2\nstatus: orchestrator\ndepends_on: [T-8]\n---\n');
     repo.write('tickets/third.md', '---\nid: T-3\nstatus: orchestrator\ndepends_on: [T-9]\n---\n');
+    rmSync(join(repo.dir, 'tickets/withdrawn.md'));
     repo.commit();
     await repo.sync();
     expect(await nextOf('T-2')).toEqual([{ leg: 'implement', state: 'waiting', waiting_on: 'dependencies' }]);
-    // T-8 is absent from the source, as an archived delivery is in Baton's own store.
-    await seedHistoricalDelivery('docs:T-8', T0 - 86_400_000);
+    // Both dependencies are absent from this snapshot; only the recorded delivery counts.
+    const closedAt = T0 - 86_400_000;
+    await seedHistoricalDelivery('docs:T-8', closedAt);
+    await withCore((core) => {
+      core.store.exec(`INSERT INTO closed_tickets (ticket_id, closed_as, observation, closed_at)
+        VALUES (?, 'withdrawn', 0, ?)`, 'docs:T-9', closedAt);
+    });
     await repo.sync();
     expect(await nextOf('T-2')).toEqual([{ leg: 'implement', state: 'ready', waiting_on: null }]);
     expect(await nextOf('T-3')).toEqual([{ leg: 'implement', state: 'waiting', waiting_on: 'dependencies' }]);
