@@ -47,7 +47,9 @@ be `dependency <local-ticket-id> <evidence>` (one line, at most 200 characters o
 Before returning the course's declared dependency suspension, the stub checks for unchanged
 local branch refs, mapped remote branches, PRs explicitly named in the ticket, and mapped
 PRs opened or updated during the leg (even if now closed) in the ticket's repositories. It
-refuses an incomplete reading rather than scanning unrelated PR history
+refuses an incomplete reading rather than scanning unrelated PR history. A failed read
+ends `error.transient` with the masked, bounded cause; a successful read showing mapped
+work still ends `error.contract-output`
 ([R-BTN-71](../spec/BATON_SPEC/05-courses.md#sec-5-3)). The ticket rests at `filed` with
 `implement` next once the owner question is answered and any remaining blockers clear.
 
