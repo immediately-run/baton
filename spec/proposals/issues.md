@@ -67,7 +67,7 @@ itself.
 | **issue** | A set of atoms that grouping rules say are one error, in one repository (§5.3). |
 | **episode** | One pass of an issue through its alert course: from its first occurrence, or a regression, to resolution. Each episode is one issue ticket, a Baton-born ticket (§5.4). |
 | **canary episode** | A second kind of episode: an instance of a canary parent, from its fire time to its sends, on its course's `alert.canary` issue (§10.1). |
-| **canary parent** | A parent the arena's `.baton/baton.json` declares, with no ticket (the Baton-born tickets proposal's *home parent*, its §5.1), that fires a course's canary (§10.1). |
+| **canary parent** | A parent the arena's `.baton/baton.json` declares, with no ticket (the Baton-born tickets proposal, §5.1), that fires a course's canary (§10.1). |
 | **alert course** | A course whose tickets are issue tickets, with an `alert` block of policy (§7). |
 | **channel** | A way to reach a person (ntfy, email, a webhook), run as a leg script by a delivery runner (§8). |
 | **destination** | What a channel sends to: a topic, an address, a URL. Budgets are kept per destination (§9.2). |
@@ -217,11 +217,11 @@ Baton groups when it receives them.
   once, so no leg needs more runs than its course allows (R-BTN-63).
 - **Issue tickets are Baton's for their whole life** (§13, decision 1). They are Baton-born tickets
   that are not instances: they have no parent (the Baton-born tickets proposal, §3 and §4). The
-  sync never posts, closes or drops one; a board post that lacks it leaves it live. R-BTN-74's
-  `read` of one returns its fields, counts and record pointers from Baton's record as they stand,
-  and its version is Baton's `v<n>`, as for any Baton-born ticket (that proposal, §4.1). The version
-  moves when a field or a stage changes, never on a count, so a report does not make a holder's
-  read stale (R-BTN-198).
+  sync never posts, closes or drops one; a board post that lacks it leaves it live. Like any
+  Baton-born ticket it is read from Baton's record, not through R-BTN-74's `read`, with Baton's
+  version `v<n>` (that proposal, §4.1): its fields, counts and record pointers as they stand. The
+  version moves when a field or a stage changes, never on a count, so a report never fails a
+  holder's re-verification (R-BTN-34).
 - **Canary episodes** (§10.1) are instances of their canary parent, with the instance's id (that
   proposal, §4.1), never one from the issue series. They are never written to the issue store,
   whatever their course's `record` says: a canary is synthetic, and an hourly file per course is
@@ -259,8 +259,7 @@ Baton groups when it receives them.
   (binding many issues to `report`, say) never holds a factory alert or a canary (§9.3). Past the
   reserve, an `alert-factory` issue waits as above and the fallback target is told once.
 - **Episodes and instances are capped apart.** Open episodes count toward this section's caps, never
-  toward the 1,000 open Baton-born tickets the Baton-born tickets proposal allows a tenant (its
-  §8.2), which are its instances. A canary episode counts on the reserve, not there, and canary
+  toward the Baton-born tickets proposal's 1,000 open instances per tenant (its §8.2). A canary episode counts on the reserve, not there, and canary
   fires are outside that proposal's tenant trigger rate (its §8.1): one an hour per course
   (§10.1). So a flood of triggers never stops an issue registering or a canary firing, and a flood
   of issues never refuses a trigger (principle 5). Together they take at most 2,050 of R-BTN-87's
@@ -608,7 +607,7 @@ page shows every outcome. This is the first property the tests check (§12.1).
   arena's `.baton/baton.json` declares (the Baton-born tickets proposal,
   `spec/proposals/baton-born-tickets.md`, §5.1) whose selector gives its fire times, so Baton
   computes no schedule. `baton repo init` declares one for each standard course that notifies (all
-  but `report`), with `"expect_every": "2h"`. A binding that names a notifying course with no canary
+  but `report`), named `canary-<course>`, with `"expect_every": "2h"`. A binding that names a notifying course with no canary
   parent keeps the last valid binding in force and opens a source-`alert` issue, as an invalid
   grouping file does (§6.1). A course that never notifies has no canary: it sends nothing to prove.
 - **Hourly, fixed by Baton.** The interval is one hour. A canary parent's verdict whose fire times
