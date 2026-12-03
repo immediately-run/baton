@@ -22,7 +22,7 @@ import type { PostedDecisionOption, PostedStation } from './board';
 import type { Store } from './ports';
 import type { History } from './history';
 import { TicketPrerequisites } from './ticketPrerequisites';
-import { BATON_DECISIONS, NO_PROGRESS, type BatonDecision } from './decisionTypes';
+import { BATON_DECISIONS, isImplementDependencyDecision, NO_PROGRESS, type BatonDecision } from './decisionTypes';
 
 export const BLOCK_KINDS = ['ticket', 'capability', 'resource', 'decision', 'need'] as const;
 export type BlockKind = (typeof BLOCK_KINDS)[number];
@@ -74,8 +74,6 @@ export interface Ctx {
 
 /** R-BTN-78: the decisions Baton raises itself, each `asks: owner` on the whole ticket, answered in
  *  Baton (`resolve`). `baton:contract` arrives with B-39. */
-type DecisionOption = { id: string; grants?: { leg: string; runs: number } };
-
 /** B-133 (OWASP ASI09): the exact action each option of a decision takes, computed — what
  *  `Claims.resolveDecision` does when the owner answers with that option — beside the packet's
  *  own words, wherever a decision is shown (the dashboard's blocked view, `baton decision
@@ -84,6 +82,11 @@ type DecisionOption = { id: string; grants?: { leg: string; runs: number } };
  *  of a leg on this ticket, never a credential. Pure, so every surface prints the same action
  *  for the same answer. */
 export function decisionOptionActions(decision: string, options: readonly PostedDecisionOption[] | null): (Pick<PostedDecisionOption, 'id' | 'label' | 'recommended'> & { action: string })[] {
+  if (isImplementDependencyDecision(decision)) return (options ?? []).map(({ id, label, recommended }) => ({ id, label, recommended,
+    action: id === 'park' ? 'sets a parked hold and closes this decision'
+      : id === 'depend' ? 'closes this decision once the dependency is on the synced ticket'
+        : 'closes this decision and remembers not to ask about this dependency again',
+  }));
   if (decision === NO_PROGRESS) return (options ?? []).map(({ id, grants }) => ({ id,
     action: grants ? `grants one more run of ${grants.leg} and closes this decision`
       : id === 'retry' ? 'closes this decision and allows one more claim if the other gates pass'
@@ -500,7 +503,7 @@ export class Blocks {
 
   /** Raise Baton's decision `id` on the whole ticket, `asks: owner`, in the caller's transaction:
    *  a `decision` block with its notices (R-BTN-78, R-BTN-80). A decision already open is left. */
-  raise(ticket: string, id: BatonDecision, detail: string | null = null, openedAt?: number, options?: DecisionOption[]): boolean {
+  raise(ticket: string, id: BatonDecision, detail: string | null = null, openedAt?: number, options?: PostedDecisionOption[]): boolean {
     if (this.hasDecision(ticket, id)) return false;
     this.exec(`INSERT INTO ticket_decisions (ticket_id, decision_id, leg, asks, url, source, question, options_json) VALUES (?, ?, '', 'owner', NULL, 'baton', ?, ?)`, ticket, id, detail, options ? JSON.stringify(options) : null);
     this.c.decisions.opened(ticket, [id], openedAt);
@@ -508,9 +511,9 @@ export class Blocks {
     return true;
   }
 
-  batonOptions(ticket: string, id: BatonDecision): DecisionOption[] | null {
+  batonOptions(ticket: string, id: BatonDecision): PostedDecisionOption[] | null {
     const row = this.rows<{ options_json: string | null }>(`SELECT options_json FROM ticket_decisions WHERE ticket_id = ? AND decision_id = ? AND source = 'baton'`, ticket, id)[0];
-    return row?.options_json ? JSON.parse(row.options_json) as DecisionOption[] : null;
+    return row?.options_json ? JSON.parse(row.options_json) as PostedDecisionOption[] : null;
   }
 
   /** Close Baton's decision `id` — answered, or its cause gone — and its notices, with the
@@ -523,10 +526,10 @@ export class Blocks {
     return true;
   }
 
-  /** B-110: a sync-posted decision on the ticket, open, with the options the owner may answer —
-   *  null when none is open by that id. */
+  /** B-110 / B-442: the open question on the ticket and the options the owner may answer. */
   postedDecision(ticket: string, id: string): { options: PostedDecisionOption[] } | null {
-    const row = this.rows<{ options_json: string | null }>(`SELECT options_json FROM ticket_decisions WHERE ticket_id = ? AND decision_id = ? AND source = 'sync'`, ticket, id)[0];
+    const source = isImplementDependencyDecision(id) ? 'baton' : 'sync';
+    const row = this.rows<{ options_json: string | null }>('SELECT options_json FROM ticket_decisions WHERE ticket_id = ? AND decision_id = ? AND source = ?', ticket, id, source)[0];
     if (!row) return null;
     try {
       return { options: row.options_json ? (JSON.parse(row.options_json) as PostedDecisionOption[]) : [] };
@@ -539,6 +542,10 @@ export class Blocks {
    *  notices closed in the caller's transaction; the sync reads the answer in its observation. */
   answerPosted(ticket: string, id: string, answer: string, owner: string, at: number, label?: string): void {
     this.exec('INSERT INTO decision_answers (ticket_id, decision_id, answer, answered_by, answered_at, answer_label) VALUES (?, ?, ?, ?, ?, ?)', ticket, id, answer, owner, at, label ?? null);
+    if (isImplementDependencyDecision(id)) {
+      this.answer(ticket, id);
+      return;
+    }
     this.exec(`DELETE FROM ticket_decisions WHERE ticket_id = ? AND decision_id = ? AND source = 'sync'`, ticket, id);
     this.c.decisions.closed(ticket, [id]);
     this.write([ticket], ['decision']);
@@ -646,7 +653,7 @@ export class Blocks {
       const answered = new Set((answeredAll.get(id) ?? []).map((r) => r.decision_id));
       const decisions = (st?.decisions ?? []).filter((d) => {
         if (answered.has(d.id)) return false;
-        if (!d.id.startsWith('baton:') && d.id !== 'baton.contract') return true;
+        if (!d.id.startsWith('baton:') && d.id !== 'baton.contract' && !isImplementDependencyDecision(d.id)) return true;
         dropped.push(`${id}:decision:${d.id}`);
         return false;
       }).map((d) => ({
