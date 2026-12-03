@@ -124,9 +124,10 @@ export class Stations {
         st = { ...given, station: prevRow.station, path: prev!, next_leg: null, next: [],
           next_source: 'baton', handoff_url: null };
       } else if (!outside && pending.has(id) && prevRow?.station === given.station
-        && prevRow.path === JSON.stringify(given.path) && (given.next_leg != null || prevRow.next_leg == null)) {
-        // An exact echo can still provide the ordinary course's queue and hand-off. Keep
-        // the position Baton-owned: a later post may disagree before the end is confirmed.
+        && prevRow.path === JSON.stringify(given.path)
+        && (prevRow.next_leg == null || given.next_leg === prevRow.next_leg)) {
+        // An exact echo can supply readiness and a hand-off, or fill an empty queue.
+        // If it proposes a different continuation, project readiness onto Baton's queue below.
         st = { ...given, next_source: 'baton' };
       } else if (g && (outside || pending.has(id))) {
         const station = prevRow?.station ?? g.start;

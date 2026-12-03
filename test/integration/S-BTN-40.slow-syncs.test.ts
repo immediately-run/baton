@@ -129,4 +129,26 @@ describe('S-BTN-40 slow and stale syncs, end to end', () => {
     expect(await position()).toEqual(arrival);
     expect(await readiness()).toEqual([{ leg: 'review', state: 'waiting', waiting_on: 'ci' }]);
   });
+
+  it('a confirming post that echoes the suspended path cannot replace the queued leg', async () => {
+    const loop: [string, string][] = [['implement', 'pr-open'], ['review', 'reviewed']];
+    git.place('T-1', placed('pr-open', loop.slice(0, 1), [['review', 'ready']]));
+    await git.refresh();
+    const w = await register('vm-a');
+    const { json: c } = await claimItem('vm-a', w.secret);
+    expect((await advance('vm-a', w.secret, c.claim_id, { leg: 'review' })).status).toBe(200);
+    const sha = 'a'.repeat(40);
+    expect((await endClaim('vm-a', w.secret, c.claim_id, {
+      end_reason: 'suspended:reviewed', reached: 'reviewed', next: 'fix', ended_at_sha: sha,
+    })).status).toBe(200);
+    const position = () => rows(`SELECT station, path, next_leg FROM ticket_stations WHERE ticket_id = 'docs:T-1'`);
+    const arrival = [{ station: 'reviewed', path: JSON.stringify(placed('reviewed', loop, []).path), next_leg: 'fix' }];
+    expect(await position()).toEqual(arrival);
+
+    git.place('T-1', placed('reviewed', loop, [['merge', 'ready'], ['fix', 'waiting', 'ci']]));
+    expect(await git.refresh(evidenceFound(c.claim_id, sha))).toMatchObject({ status: 200, confirmed: 1 });
+    expect(await position()).toEqual(arrival);
+    expect(await rows(`SELECT leg, state, waiting_on FROM ticket_next_legs WHERE ticket_id = 'docs:T-1'`))
+      .toEqual([{ leg: 'fix', state: 'waiting', waiting_on: 'ci' }]);
+  });
 });
