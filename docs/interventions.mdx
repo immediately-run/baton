@@ -3053,3 +3053,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-377's merge leg declined #594 again (the approval covers e2be808b, not the rebuilt-bundle head 12dc9380). The owner, 2026-12-03: "retry and accept the byte comparison". #594's CI on 12dc9380 predated #601's merge, which changed src/ and the standard course scripts
 - **Resolution:** ran npm test on 12dc9380 merged with main 5551e512 locally: 4125 passed, 3 failed — S-BTN-12's three create-pr-forge variants, each 'Test timed out in 30000ms' under a load average of 21–24 (the same three timed out on vltava2 for B-468); that file then passed alone, 27/27. Baton's create-pr legs equal the standard ones on the merge but for adjudicate.md, merge.md, review.md. main moved only by #616 (tickets/B-365.mdx). Merged under the guard at 12dc9380 (aa8c8aa6); closed by #618 (archived, round 4 archived)
 - **Autonomous handling:** B-473's bundle gate and B-474's land leg (#613); S-BTN-12's 30 s bound on a loaded host (B-464)
+
+## 2026-12-03 10:28 — B-461 retried: #571 now conflicts with main
+
+- **Host:** bering
+- **Tickets:** B-461
+- **Why it was needed:** B-461 was held blocked at reviewed since its merge leg declined #571 (.baton paths). Round 5 approved its head 69c0cdd2 and CI passed on 2026-12-02, but #571 now conflicts with main (mergeable CONFLICTING), so the hand rule cannot be met: resolving it by hand makes an unreviewed head
+- **Resolution:** owner resolve baton B-461 baton:retries retry (released CLI 0.1.4): the merge leg meets the conflict and sends it through fix, run-tests and review (S-BTN-12); the hand merge waits for an approval of the new head
+- **Autonomous handling:** B-474's land leg (#613)
