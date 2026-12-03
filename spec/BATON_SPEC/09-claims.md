@@ -206,8 +206,10 @@ finishing its running leg at an end station only), `detail`, `ended_at_sha` (R-B
 
 - **Reaping** (unnumbered). Baton tracks the exact last service time in memory, from requests
   reaching an unsealed Baton's routes (other than sync-wanted polls) and committed reaper turns.
-  It persists a sample at most once per alarm period. After a restart with only the sample,
-  Baton allows for unrecorded service in the sampling period. When the known gap exceeds the
+  It persists a timestamp sample at most once per alarm period and marks it uncertain once,
+  on the first newer service in that window. After a restart, Baton uses the sample as exact
+  unless it was marked uncertain or predates this tracking; in those cases it allows for
+  unrecorded service through the end of the sampling window. When the known gap exceeds the
   runner's lease, Baton gives its active non-legacy claims a full lease from recovery, before
   serving the request or running the reaper. That grace applies to silence
   reaping. The alarm reaps once a full lease has passed since the later of the runner's

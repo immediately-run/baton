@@ -52,6 +52,7 @@ import { dispatchRoute } from './routes';
 import { humanBreakGlass } from './routes/principal';
 
 const ALARM_EVERY_MS = 60_000; // §3: one alarm, every 60 seconds
+type ServiceSample = { at: number; exact: boolean };
 
 export class BatonCore {
   /** The clock (R-BTN-32). Tests replace it; nothing else here reads the time. */
@@ -372,31 +373,41 @@ export class BatonCore {
     if (current == null || at < current) await this.ports.scheduler.set(at);
   }
 
-  /** B-249 / B-380 (S-BTN-2): keep the exact last service time in memory, but stamp
-   *  at most once a period. Commit a recovery with its stamp. */
+  /** B-249 / B-380 (S-BTN-2): one timestamp sample and at most one invalidation per period.
+   *  Commit recovery with its sample; update the in-memory clock only after commit. */
   private lastServedAt = -Infinity;
-  private serviceStamp = -Infinity;
-  private sampleServing(now: number): number {
+  private serviceSample: ServiceSample | null = null;
+  private needsServiceWrite(now: number, sample: ServiceSample | null): boolean {
+    return !sample || now - sample.at >= ALARM_EVERY_MS || (sample.exact && now > sample.at);
+  }
+
+  private sampleServing(now: number): ServiceSample | null {
+    if (!this.needsServiceWrite(now, this.serviceSample)) return this.serviceSample;
     const last = this.sql<{ value: string }>(`SELECT value FROM baton_settings WHERE key = 'last_served_at'`)[0];
-    if (last) {
-      const stamp = Number(last.value);
-      if (now - stamp < ALARM_EVERY_MS) return stamp;
-      // After a restart the stamp alone cannot rule out service during that period.
-      const lastPossibleService = stamp === this.serviceStamp ? this.lastServedAt : stamp + ALARM_EVERY_MS;
+    // A leading '+' certifies no newer service. Older versions can still read the timestamp
+    // as a number; their unmarked samples are treated as uncertain.
+    const previous = last ? { at: Number(last.value), exact: last.value.startsWith('+') } : null;
+    if (!this.needsServiceWrite(now, previous)) return previous;
+
+    const rollsOver = !previous || now - previous.at >= ALARM_EVERY_MS;
+    if (previous && rollsOver) {
+      const lastPossibleService = previous.at === this.serviceSample?.at ? this.lastServedAt
+        : previous.exact ? previous.at : previous.at + ALARM_EVERY_MS;
       this.claims.recoverLeases(now, now - lastPossibleService);
     }
+    const sample = rollsOver ? { at: now, exact: true } : { at: previous.at, exact: false };
     this.store.liveness(() => {
       this.store.exec(`INSERT INTO baton_settings (key, value) VALUES ('last_served_at', ?)
-                       ON CONFLICT (key) DO UPDATE SET value = excluded.value`, String(now));
+                       ON CONFLICT (key) DO UPDATE SET value = excluded.value`, `${sample.exact ? '+' : ''}${sample.at}`);
     });
-    return now;
+    return sample;
   }
 
   /** Apply recovery before dispatch so even the first read and its ETag see the new leases. */
   recordRequestServing(): void {
     const now = this.now();
-    if (now - this.serviceStamp >= ALARM_EVERY_MS) {
-      this.serviceStamp = this.store.transaction(() => this.sampleServing(now));
+    if (this.needsServiceWrite(now, this.serviceSample)) {
+      this.serviceSample = this.store.transaction(() => this.sampleServing(now));
     }
     this.lastServedAt = now;
   }
@@ -429,10 +440,10 @@ export class BatonCore {
     try {
       const servingAt = this.now();
       const reaper = this.store.transaction(() => {
-        const stamp = servingAt - this.serviceStamp >= ALARM_EVERY_MS ? this.sampleServing(servingAt) : this.serviceStamp;
-        return { stamp, unreaped: this.claims.alarm() };
+        const sample = this.sampleServing(servingAt);
+        return { sample, unreaped: this.claims.alarm() };
       });
-      this.serviceStamp = reaper.stamp;
+      this.serviceSample = reaper.sample;
       this.lastServedAt = servingAt;
       unreaped = reaper.unreaped;
     } catch (e) {
