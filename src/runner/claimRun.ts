@@ -1337,6 +1337,7 @@ export class ClaimRun {
       ctx.reads_only = true;
       ctx.review_store = this.o.home;
     }
+    const agentActivity = this.o.agentActivity?.(this.checkout);
     const tag = randomBytes(4).toString('hex');
     // R-BTN-107 (B-184): the session key — its run id's first session, or a tag when the advance
     // named none.
@@ -1448,7 +1449,7 @@ export class ClaimRun {
       if (isPlacementFailure(e)) return { kind: 'host-placement' };
       return { kind: 'crashed', error: maskLegOutput(`the executor could not start the leg's session (${msg(e)})`, legSecrets) };
     }
-    const runCtx = this.o.agentActivity ? { ...ctx, agent_activity: this.o.agentActivity } : ctx;
+    const runCtx = agentActivity ? { ...ctx, agent_activity: agentActivity } : ctx;
     // R-BTN-113: an executor whose handle names its session's link — the runner reports it on
     // every beat and the raise check reads it as the run's link.
     if (typeof handle.link === 'string' && handle.link !== '') {

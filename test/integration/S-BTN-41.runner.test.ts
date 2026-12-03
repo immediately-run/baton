@@ -164,7 +164,11 @@ afterEach(async () => {
 });
 
 describe('S-BTN-41 the runner', () => {
-  it.each(['builtin', 'pinned'])('runs a differently quoted third harness on %s using only its leg-local store (B-390)', async (executorKind) => {
+  it.each([
+    ['builtin', 'declarative'],
+    ['pinned', 'declarative'],
+    ['builtin', 'callback'],
+  ])('runs a differently quoted third harness on %s with %s store paths (B-390)', async (executorKind, pathKind) => {
     const store = 'third harness.store';
     const runnerData = join(home.dir, 'runner-data');
     const executorData = executorKind === 'builtin' ? runnerData : join(home.dir, 'executor-data');
@@ -221,7 +225,9 @@ describe('S-BTN-41 the runner', () => {
     }
     const third: HarnessAdapter = {
       name: 'third-agent', agentCommand: 'node .baton/third-agent.mjs',
-      activityPaths: [{ env: 'THIRD_HARNESS_DATA', path: store }],
+      activityPaths: pathKind === 'callback'
+        ? (_checkout, { env }) => env.THIRD_HARNESS_DATA ? [join(env.THIRD_HARNESS_DATA, store)] : []
+        : [{ env: 'THIRD_HARNESS_DATA', path: store }],
       usage: () => ({ records: [], children: [] }),
     };
     vi.stubEnv('BATON_PARENT', undefined);

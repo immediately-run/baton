@@ -204,6 +204,25 @@ describe('the agent_command a runner runs (B-83)', () => {
     expect(AGENT_PROMPT).not.toContain('never write that you are waiting');
   });
 
+  it('refuses runtime callback paths with a non-builtin executor before contacting Baton (S-BTN-41)', async () => {
+    const home = homeWith(null);
+    const saved = clearLegEnv();
+    const callback = vi.fn(() => ['/runner/store']);
+    const transport = vi.fn();
+    try {
+      await expect(runMain(['--home', home, '--harness', 'third-agent', '--executor', 'pinned:/host/executor'], {
+        transport,
+        harnesses: [{ name: 'third-agent', agentCommand: 'node agent.mjs', activityPaths: callback,
+          usage: () => ({ records: [], children: [] }) }],
+      })).rejects.toThrow(/activityPaths callback.*requires the builtin executor.*declare activityPaths as an array/);
+      expect(callback).not.toHaveBeenCalled();
+      expect(transport).not.toHaveBeenCalled();
+    } finally {
+      restoreLegEnv(saved);
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
   it('settings naming no agent_command drive from --harness, the command logged; a named one is left to the settings', async () => {
     const none = homeWith(null);
     const named = homeWith('my-agent');

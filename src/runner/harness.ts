@@ -31,6 +31,7 @@ export type AgentActivity = { command: string; paths: readonly ActivityPath[] };
 export interface HarnessAdapter {
   name: string;
   agentCommand: string;
+  /** Runtime callbacks require the builtin executor; use declarations for other executors. */
   activityPaths: readonly ActivityPath[] | ((checkout: string, io: typeof activityIO & { env: NodeJS.ProcessEnv }) => string[]);
   usage: (transcript: string, scope?: string) => {
     records: object[];
@@ -111,9 +112,9 @@ export function selectHarness(name: string, adapters = HARNESS_ADAPTERS): Harnes
 }
 
 export function harnessActivityPaths(checkout: string, adapters = HARNESS_ADAPTERS): string[] {
-  return adapters.flatMap(({ activityPaths }) => typeof activityPaths === 'function'
-    ? activityPaths(checkout, { ...activityIO, env: process.env })
-    : resolveActivityPaths(activityPaths, checkout, process.env));
+  return adapters.flatMap((adapter) => typeof adapter.activityPaths === 'function'
+    ? adapter.activityPaths(checkout, { ...activityIO, env: process.env })
+    : resolveActivityPaths(adapter.activityPaths, checkout, process.env));
 }
 
 function resolveActivityPaths(paths: readonly unknown[], cwd: string, env: NodeJS.ProcessEnv): string[] {

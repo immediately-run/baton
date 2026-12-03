@@ -43,8 +43,8 @@ export interface RunnerOptions {
   harness: string;
   /** Host adapters' activity paths; defaults to the built-in adapters. */
   activityPaths?: (checkout: string) => string[];
-  /** S-BTN-41: pass runtime path declarations for the stub to resolve inside the leg. */
-  agentActivity?: AgentActivity;
+  /** S-BTN-41: pass path declarations to the leg, or evaluate a legacy callback for a builtin checkout. */
+  agentActivity?: (checkout: string) => AgentActivity;
   session: string;
   /** B-86: what the heartbeat declares — `--capabilities`, which narrows. Absent, the runner asks
    *  once (a beat declaring nothing) and declares the grant the answer carries. */
