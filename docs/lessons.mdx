@@ -915,3 +915,15 @@ had just finished its first full suite. Reported by the vltava2 session.
 3-hour deadline. B-464's host bound raises the test gate, not the course's `deadline_s` for the agent's own runs.** What
 changed: B-468 (filed) has the agent run only the tests its change touches and leave the suite to the gate, and keeps
 unpushed work. The owner is weighing a resize of vltava2 to n2-standard-8. *Status: still true.*
+
+## 2026-12-03 — A host's test bound needs the executor to carry it into the leg
+
+Evidence: bering was restarted at 21:45 with `BATON_RUN_TESTS_TIMEOUT_S=3600` in the runner's environment, and the
+runner logged "the test gate's bound is 3600 s on this host". At 22:3x B-392's run-tests still failed at "the gate's bound
+of 1800 s (the leg's)". The leg reads the variable from its own environment (`runTestsBound` in
+`src/defaults/ticket-state.ts`); bering's executor, Fieldhouse `141b907`, does not pass it into the leg, while Fieldhouse
+`42b92f3` (in `ee7f5c9`, vltava2's pin) does.
+
+**A host setting the runner reads is not a setting its legs see: check the executor pin carries it, and check the first
+leg's own log line, not the runner's start line.** What changed: B-392 retried; moving bering's executor to a Fieldhouse
+commit with `42b92f3` is put to the owner. *Status: still true.*
