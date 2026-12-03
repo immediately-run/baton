@@ -2,11 +2,8 @@
 // R3-1231 part 3 delivers: a reading is judged by the number Baton handed out before the sync read
 // anything. Must hold: an older reading arriving after a newer one is refused stale-observation
 // and changes nothing; an end is confirmed, and a claim made stale, only by a reading numbered
-// above the counter's value when that end or claim happened — except that a `done` is also
-// confirmed by a closure or an end station in a reading numbered above the claim's latest claim
-// or advance, even one read before the end (R-BTN-10 as amended 2026-10-16; S-BTN-40). The station half (R3-1232): a
-// suspension is confirmed by the path the first snapshot observed after it places the ticket on,
-// never by ancestry, and the next claimant starts at git's station.
+// above the counter's value when that end or claim happened. For a suspension evidenced by a
+// commit on a branch, the sync's evidence attestation, not ancestry or position, confirms it.
 import { describe, it, expect, inject, beforeEach } from 'vitest';
 import { advance, claimItem, claimRow, cutover, endClaim, evidenceFound, Git, observe, payload, placed, register, rows, setClock, syncCall, tick } from '../helpers';
 

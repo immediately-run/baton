@@ -82,22 +82,21 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
   const liveDeps = normative
     ? (() => { const live = new Set(p.tickets!.map((t) => t.id)); for (const c of p.closed ?? []) live.delete(c.id); return p.tickets!.filter((t) => live.has(t.id)).map((t) => ({ id: t.id, depends_on: t.depends_on })); })()
     : p.state!.items.map((it) => ({ id: it.id, depends_on: it.dependsOn ?? [] }));
-  // The interim post's confirmations (docs until R3-1233; R-BTN-10 derives them from stations
-  // and closures for the normative post), only for its own repository's completions (R-BTN-47).
+  // Legacy confirmations belong only to interim posts and their own repository (R-BTN-47).
+  // Normative posts attest the evidence named by each end (R-BTN-10).
   const confirmations = normative ? [] : core.claims.ownConfirmations(r, checkConfirmations(p.confirmations));
   // A held history the owner (or the 24-hour clock) accepted becomes the head on its next post.
   const accepted = !!p.force && core.claims.acceptedLine(r, head);
   if (p.force && !accepted) {
     // R-BTN-62: a held post's stations, paths, next legs and closures — which no commit orders —
-    // are a refresh against the current head, its number being newer, so confirmations and
-    // staleness do not stall for the hold's 24 hours. Its interim confirmations likewise.
+    // are a refresh against the current head, so active-claim staleness does not stall. A held
+    // post does not confirm or release a completed end (R-BTN-10).
     core.store.transaction(() => {
       requireBranchRegistryInForce(core, r, p);
       acceptObservation('snapshot-rejected');
       core.syncWants.posted(r, n, p.sha);
       const seen = normative ? refreshStations(core, r, p, n, at, null, true) : new Map<string, Seen>();
-      core.claims.confirm(confirmations, n);
-      core.claims.judge(r, n, seen, core.claims.evidenceOf(r, p.attestations));
+      core.claims.judge(r, n, seen, new Map(), { held: true });
       core.store.exec('UPDATE held_snapshots SET observation = ? WHERE repository_id = ? AND sha = ?', n, r, p.sha);
     });
     // Held once per sha: a repeat (the sync re-posts every 15 minutes) changes nothing, so
@@ -150,7 +149,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
         nonScheduling(core.store, () => core.store.exec('UPDATE board_head SET stations_observation = ? WHERE repository_id = ?', n, r));
         settleSpawned(core, r, p, n, at);
         const confirmed = core.claims.confirm(confirmations, n);
-        const judged = core.claims.judge(r, n, seen, core.claims.evidenceOf(r, p.attestations), p.read_sha === p.sha);
+        const judged = core.claims.judge(r, n, seen, core.claims.evidenceOf(r, p.attestations), { readTickets: p.read_sha === p.sha });
         if (p.read_sha === p.sha) core.claims.settleClosedHolds(r, p);
         remember();
         return { ok: true, unchanged: true, ...(p.read_sha === p.sha ? { tickets_upserted: 0, tickets_deleted: 0 } : {}),
@@ -217,7 +216,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
       const terminalArrivals = new Map<string, string>();
       const seen = normative ? refreshStations(core, r, p, n, at, wrote, false, terminalArrivals) : new Map<string, Seen>();
       const confirmed = core.claims.confirm(confirmations, n);
-      const judged = core.claims.judge(r, n, seen, core.claims.evidenceOf(r, p.attestations), readAtHead);
+      const judged = core.claims.judge(r, n, seen, core.claims.evidenceOf(r, p.attestations), { readTickets: readAtHead, interim: !normative });
       if (readAtHead) core.claims.settleClosedHolds(r, p, terminalArrivals);
       remember();
       return {
@@ -319,7 +318,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
     core.syncWants.posted(r, n, p.sha);
     const confirmed = core.claims.confirm(confirmations, n);
     // R-BTN-10, R-BTN-35, §2e: git confirms ends, takes tickets away and goes backwards.
-    const judged = core.claims.judge(r, n, seen, core.claims.evidenceOf(r, p.attestations), true);
+    const judged = core.claims.judge(r, n, seen, core.claims.evidenceOf(r, p.attestations), { readTickets: true, interim: !normative });
     changed.confirmed = confirmed + judged.confirmed;
     changed.stale_released = judged.stale_released;
     core.claims.settleClosedHolds(r, p, terminalArrivals);
