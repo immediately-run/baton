@@ -394,7 +394,8 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     --executor <source>`, never a repository file.
     On a digest mismatch the refusal gives the replacement pin command. It also names the
     commit that produced the pinned digest if the local build checkout recorded it in
-    `refs/notes/baton-executor-builds` as a note containing the single `sha256:<digest>` line.
+    the `baton-executor-builds` Git notes namespace as a note containing the single
+    `sha256:<digest>` line.
     - **`builtin`** (the default, no configuration): every call is a detached child of the
       runner in its own process group, as the runner's OS user, stopped by signals to the group;
       the channel is a Unix socket in the runner's state directory, mode 0600; it offers no
