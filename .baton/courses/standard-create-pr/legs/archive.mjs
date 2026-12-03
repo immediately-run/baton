@@ -6788,9 +6788,9 @@ var require_extend = __commonJS({
 
 // src/defaults/pr-archive.ts
 import { execFileSync as execFileSync3 } from "node:child_process";
-import { lstatSync as lstatSync2, mkdirSync, mkdtempSync, readFileSync as readFileSync3, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { basename, dirname, join as join4 } from "node:path";
+import { lstatSync as lstatSync2, mkdirSync, mkdtempSync as mkdtempSync2, readFileSync as readFileSync3, rmSync as rmSync2, writeFileSync as writeFileSync2 } from "node:fs";
+import { tmpdir as tmpdir2 } from "node:os";
+import { basename, dirname, join as join5 } from "node:path";
 
 // src/defaults/agent-words.ts
 function splitWords(command) {
@@ -6862,7 +6862,9 @@ function dibberWords(settings, env2 = process.env) {
 
 // src/defaults/git.mjs
 import { execFile, execFileSync } from "node:child_process";
-import { devNull } from "node:os";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 
 // src/client/git-env.mjs
 var GIT_NONINTERACTIVE_ENV = {
@@ -6883,29 +6885,34 @@ var limits = ({ timeoutMs = GIT_TIMEOUT_MS, cwd, env: env2, maxBuffer = 16 << 20
   maxBuffer,
   env: { ...process.env, LC_ALL: "C", ...noPrompts, ...env2 }
 });
-function sshProbe(root3, args) {
-  let i2 = 0;
-  while (args[i2] === "-c" || args[i2] === "--config-env" || args[i2] === "-C" || args[i2]?.startsWith("--config-env=")) {
-    i2 += args[i2].startsWith("--config-env=") ? 1 : 2;
+function prepareSshFallback(env2) {
+  if (env2.GIT_SSH_COMMAND != null || env2.GIT_SSH != null) return () => {
+  };
+  const dir = mkdtempSync(resolve(tmpdir(), "baton-ssh-"));
+  const path = join(dir, "ssh");
+  const cleanup = () => rmSync(dir, { recursive: true, force: true });
+  try {
+    writeFileSync(path, `#!/bin/sh
+exec ${defaultSsh} "$@"
+`, { mode: 448 });
+    env2.GIT_SSH = path;
+    return cleanup;
+  } catch (e) {
+    cleanup();
+    throw e;
   }
-  const prefix = args.slice(0, i2);
-  if (args[i2] === "clone") prefix.push(`--git-dir=${devNull}`);
-  return argv(root3, [...prefix, "config", "--get", "core.sshCommand"]);
 }
 function gitSync(root3, args, limitsOpts, output) {
   const opts = limits(limitsOpts);
   const start2 = performance.now();
-  if (opts.env.GIT_SSH_COMMAND == null && opts.env.GIT_SSH == null) {
-    try {
-      execFileSync("git", sshProbe(root3, args), { ...opts, stdio: ["ignore", "ignore", "pipe"] });
-    } catch (e) {
-      if (e.status !== 1) throw e;
-      opts.env.GIT_SSH_COMMAND = defaultSsh;
-    }
+  const cleanup = prepareSshFallback(opts.env);
+  try {
+    opts.timeout -= Math.ceil(performance.now() - start2);
+    if (opts.timeout <= 0) throw Object.assign(new Error("git timed out before dispatch"), { code: "ETIMEDOUT" });
+    return execFileSync("git", argv(root3, args), { ...opts, ...output });
+  } finally {
+    cleanup();
   }
-  opts.timeout -= Math.ceil(performance.now() - start2);
-  if (opts.timeout <= 0) throw Object.assign(new Error("git timed out before dispatch"), { code: "ETIMEDOUT" });
-  return execFileSync("git", argv(root3, args), { ...opts, ...output });
 }
 function git(root3, args, options = {}) {
   const { input, stdio = [input == null ? "ignore" : "pipe", "pipe", "pipe"] } = options;
@@ -7438,11 +7445,11 @@ function resolveDelivered(shas, ref2, checkout, run2) {
 
 // src/defaults/read-items.ts
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join, relative, sep } from "node:path";
+import { join as join2, relative, sep } from "node:path";
 function readItems(root3, items = "tickets") {
-  const dir = join(root3, items);
+  const dir = join2(root3, items);
   if (!existsSync(dir)) return [];
-  return readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => relative(dir, join(e.parentPath, e.name)).split(sep).join("/")).sort().map((path) => ({ path, text: readFileSync(join(dir, path), "utf8") }));
+  return readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => relative(dir, join2(e.parentPath, e.name)).split(sep).join("/")).sort().map((path) => ({ path, text: readFileSync(join2(dir, path), "utf8") }));
 }
 
 // src/defaults/output-evidence.ts
@@ -7481,10 +7488,10 @@ function ticketsBranch(checkout, named, run2 = exec) {
 
 // src/defaults/tickets-config.ts
 import { existsSync as existsSync2, readFileSync as readFileSync2 } from "node:fs";
-import { join as join2 } from "node:path";
+import { join as join3 } from "node:path";
 var NUMBER = "\\d+";
 function readTicketSettings(root3, where = root3) {
-  const path = join2(root3, ".baton", "baton.json");
+  const path = join3(root3, ".baton", "baton.json");
   if (!existsSync2(path)) throw new Error(`${where} has no .baton/baton.json \u2014 the ticket commands write the tickets a sync reads; run \`baton repo init\` there first`);
   let json;
   try {
@@ -21879,10 +21886,10 @@ function resolveAll(constructs2, events, context) {
   const called = [];
   let index2 = -1;
   while (++index2 < constructs2.length) {
-    const resolve = constructs2[index2].resolveAll;
-    if (resolve && !called.includes(resolve)) {
-      events = resolve(events, context);
-      called.push(resolve);
+    const resolve2 = constructs2[index2].resolveAll;
+    if (resolve2 && !called.includes(resolve2)) {
+      events = resolve2(events, context);
+      called.push(resolve2);
     }
   }
   return events;
@@ -28565,7 +28572,7 @@ var Processor = class _Processor extends CallableInstance {
     assertParser("process", this.parser || this.Parser);
     assertCompiler("process", this.compiler || this.Compiler);
     return done ? executor(void 0, done) : new Promise(executor);
-    function executor(resolve, reject) {
+    function executor(resolve2, reject) {
       const realFile = vfile(file);
       const parseTree = (
         /** @type {HeadTree extends undefined ? Node : HeadTree} */
@@ -28596,8 +28603,8 @@ var Processor = class _Processor extends CallableInstance {
       function realDone(error, file2) {
         if (error || !file2) {
           reject(error);
-        } else if (resolve) {
-          resolve(file2);
+        } else if (resolve2) {
+          resolve2(file2);
         } else {
           ok(done, "`done` is defined if `resolve` is not");
           done(void 0, file2);
@@ -28699,7 +28706,7 @@ var Processor = class _Processor extends CallableInstance {
       file = void 0;
     }
     return done ? executor(void 0, done) : new Promise(executor);
-    function executor(resolve, reject) {
+    function executor(resolve2, reject) {
       ok(
         typeof file !== "function",
         "`file` can\u2019t be a `done` anymore, we checked"
@@ -28713,8 +28720,8 @@ var Processor = class _Processor extends CallableInstance {
         );
         if (error) {
           reject(error);
-        } else if (resolve) {
-          resolve(resultingTree);
+        } else if (resolve2) {
+          resolve2(resultingTree);
         } else {
           ok(done, "`done` is defined if `resolve` is not");
           done(void 0, resultingTree, file2);
@@ -30386,7 +30393,7 @@ function createProcessor(options) {
 
 // src/defaults/archive-links.ts
 import { lstatSync } from "node:fs";
-import { join as join3, posix } from "node:path";
+import { join as join4, posix } from "node:path";
 
 // scripts/lib/stripFrontmatter.mjs
 function frontmatterBlock(text5) {
@@ -30446,7 +30453,7 @@ function regularTarget(root3, path, refuse) {
     } else if (part && part !== ".") {
       if (part.toLowerCase() === ".git" || /[\\\0]/.test(part)) refuse("unsafe target path");
       parts.push(part);
-      const stat = lstatSync(join3(root3, ...parts), { throwIfNoEntry: false });
+      const stat = lstatSync(join4(root3, ...parts), { throwIfNoEntry: false });
       if (stat?.isSymbolicLink()) refuse("target traverses a symlink");
       if (!stat || i2 < segments.length - 1 && !stat.isDirectory()) return false;
     }
@@ -30540,7 +30547,7 @@ function regularDirs(root3, path, missingOk = false) {
   const parts = path.split("/");
   if (parts.some((part) => !part || part === "." || part === ".." || part.toLowerCase() === ".git")) throw new LegError("error.spec", `invalid ticket directory: ${path}`);
   for (const part of parts) {
-    root3 = join4(root3, part);
+    root3 = join5(root3, part);
     const stat = lstatSync2(root3, { throwIfNoEntry: false });
     if (!stat && missingOk) return;
     if (!stat?.isDirectory()) throw new LegError("error.spec", `not a regular ticket directory: ${path}`);
@@ -30551,7 +30558,7 @@ async function archiveTicket(root3, branch, id, delivered) {
   const describe = `${id} \u2192 done`;
   for (let attempt = 1; attempt <= TRIES; attempt++) {
     gitText(root3, "fetch", "-q", "origin", branch);
-    const dir = mkdtempSync(join4(tmpdir(), "baton-archive-"));
+    const dir = mkdtempSync2(join5(tmpdir2(), "baton-archive-"));
     try {
       gitText(root3, "worktree", "add", "-q", "--detach", dir, "FETCH_HEAD");
       const done = archiveIn(dir, branch, id, delivered);
@@ -30574,7 +30581,7 @@ ${trailers}` : done.message);
       try {
         gitText(root3, "worktree", "remove", "--force", dir);
       } catch {
-        rmSync(dir, { recursive: true, force: true });
+        rmSync2(dir, { recursive: true, force: true });
       }
     }
   }
@@ -30615,7 +30622,7 @@ function archiveIn(dir, branch, id, delivered) {
     throw new LegError("error.spec", `${id}: ${from} is not named ${id}.md or ${id}.mdx, so Dibber cannot write it \u2014 rename it, then archive again`);
   }
   regularDirs(dir, dirname(to), true);
-  if (lstatSync2(join4(dir, to), { throwIfNoEntry: false })) throw new LegError("error.spec", `${id}: archive destination already exists`);
+  if (lstatSync2(join5(dir, to), { throwIfNoEntry: false })) throw new LegError("error.spec", `${id}: archive destination already exists`);
   const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text5)?.[1] ?? "";
   if ((frontmatter.match(/^status:/gm) ?? []).length > 1) throw new LegError("error.spec", `${id}: duplicate status fields; archive refused`);
   const edits = tickets.map((ticket) => {
@@ -30638,19 +30645,19 @@ function archiveIn(dir, branch, id, delivered) {
     if (e.code === "ENOENT") throw new LegError("error.spec", message);
     throw new Error(message);
   }
-  if (said?.id !== id || said.file !== from || said.status !== "done" || parseFrontmatter(readFileSync3(join4(dir, from), "utf8"))?.status !== "done") {
+  if (said?.id !== id || said.file !== from || said.status !== "done" || parseFrontmatter(readFileSync3(join5(dir, from), "utf8"))?.status !== "done") {
     throw new LegError("error.spec", `${id}: Dibber did not mark ${from} done`);
   }
-  mkdirSync(dirname(join4(dir, to)), { recursive: true });
+  mkdirSync(dirname(join5(dir, to)), { recursive: true });
   gitText(dir, "--literal-pathspecs", "mv", from, to);
   gitText(dir, "--literal-pathspecs", "add", "--", to);
   for (const edit of edits) {
     if (edit.body === edit.rewritten) continue;
-    const file = join4(dir, edit.path);
+    const file = join5(dir, edit.path);
     const current2 = readFileSync3(file, "utf8");
     const header = frontmatterBlock(current2);
     if (current2.slice(header.length) !== edit.body) throw new LegError("error.spec", `${edit.path}: ticket body changed during archive`);
-    writeFileSync(file, header + edit.rewritten);
+    writeFileSync2(file, header + edit.rewritten);
     gitText(dir, "--literal-pathspecs", "add", "--", edit.path);
   }
   const tree = gitText(dir, "write-tree");
