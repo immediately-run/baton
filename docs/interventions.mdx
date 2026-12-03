@@ -3189,3 +3189,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** The restart watcher waited for guard.sh to exit 0 before its SIGTERM; vltava2's merge leg for B-470 kept it closed, and bering went on claiming (B-385 review), which only lengthens the drain. The guard protects hand merges; a drain merges nothing
 - **Resolution:** stopped the watcher, removed its guard wait, ran it again: SIGTERM to PID 2832541, 'draining: the current leg completes, then this runner exits'. Running at the drain: B-379 run-tests, B-382 fix, B-384 fix (62 min), B-385 review. The watcher starts the 3600 s script in tmux 0:1 when the process exits. A sync attested B-365's and B-381's ends
 - **Autonomous handling:** -
+
+## 2026-12-03 21:46 — bering restarted with the 3600 s run-tests bound
+
+- **Host:** bering
+- **Tickets:** B-379, B-382, B-384, B-385
+- **Why it was needed:** The owner, 2026-12-03: 'yes, restart' (B-382's run-tests outlived 1800 s under load)
+- **Resolution:** the drain took 28 minutes: all four legs finished and released:requested (B-385 review, next fix; B-379 run-tests, next review; B-384 fix, next run-tests; B-382 fix, next run-tests); the runner exited code 0 at 21:45:44. The watcher started the script in tmux 0:1: session run-20261203-214558-r1, PID 159852, its environment carrying BATON_RUN_TESTS_TIMEOUT_S=3600; it claimed B-389 and B-390 (implement) at once
+- **Autonomous handling:** -
