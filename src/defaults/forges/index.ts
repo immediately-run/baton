@@ -3,7 +3,7 @@ import { isForgePath, isWebBase } from '../../core/links';
 import { githubFactReader } from './github-facts';
 import { field, immutableId, openRef, opened, prNumber, prState, rest, sameRepository, sha } from './rest';
 import { readRestFacts, type RestFactShape } from './rest-facts';
-import type { FactContext, ForgeClient, ForgeOptions, ForgeRegistration, ForgeRepo, OpenPr } from './types';
+import type { FactContext, ForgeClient, ForgeOptions, ForgeRegistration, ForgeRepo, OpenPr, OpenPrRef } from './types';
 
 interface Adapter {
   publicHost: string;
@@ -187,6 +187,11 @@ export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
     ? (args: string[]) => opts.run!('gh', args, opts.checkout!).trim() : null;
   const host = new URL(repo.webBase).host;
   const cliApi = cli ? (endpoint: string, payload?: object) => githubCliRequest(cli, endpoint, host, payload) : null;
+  const recentQuery = {
+    github: 'state=all&sort=updated&direction=desc',
+    gitlab: 'scope=all&order_by=updated_at&sort=desc', // Omitting state includes all states.
+    gitea: 'state=all&sort=recentupdate',
+  }[repo.forge];
   return {
     async openPr(pr) {
       const payload = adapter.openBody(pr);
@@ -208,6 +213,33 @@ export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
         state: adapter.restFacts?.state(p) ?? githubPrState(p),
         ...mergeRefs(repo.forge === 'gitlab' ? field(p, 'target_branch') : field(p, 'base', 'ref'),
           field(p, 'merge_commit_sha') ?? field(p, 'squash_commit_sha')) })).filter((pr) => head == null || pr.headRefName === head);
+    },
+    async listPrsUpdatedSince(since) {
+      // These list endpoints order newest first. Stop at the first page that crosses the
+      // cutoff; an exhausted page budget before that is still an incomplete reading.
+      const recent: OpenPrRef[] = [];
+      let previous = Infinity;
+      const stopAfter = (page: unknown[]): boolean => {
+        for (const raw of page) {
+          const value = field(raw, 'updated_at');
+          const updated = typeof value === 'string' ? Date.parse(value) : NaN;
+          if (!Number.isFinite(updated) || updated > previous) throw new Error('forge answered an invalid PR update order');
+          previous = updated;
+          if (updated >= since) recent.push(adapter.head(raw));
+        }
+        return previous < since;
+      };
+      const endpoint = `${pulls}?${recentQuery}`;
+      if (cliApi) githubCliList(cliApi, endpoint, stopAfter);
+      else await api.list(endpoint, adapter.pageSizeKey, undefined, stopAfter);
+      return recent;
+    },
+    async readPr(number) {
+      if (!prNumber(number)) throw new Error('invalid PR number');
+      const endpoint = `${pulls}/${number}`;
+      const pr = adapter.head(cliApi ? cliApi(endpoint) : await api.request(endpoint));
+      if (pr.number !== number) throw new Error('forge answered for a different PR');
+      return pr;
     },
     async defaultBranch() {
       if (cli) return cliDefaultBranch(cli, path, host);
@@ -318,13 +350,13 @@ export function githubCliRequest(run: (args: string[]) => string, endpoint: stri
   return JSON.parse(run(args));
 }
 
-function githubCliList(request: (endpoint: string) => unknown, endpoint: string): unknown[] {
+function githubCliList(request: (endpoint: string) => unknown, endpoint: string, stopAfter?: (page: unknown[]) => boolean): unknown[] {
   const out: unknown[] = [];
   for (let page = 1; page <= 50; page++) {
     const got = request(`${endpoint}&per_page=100&page=${page}`);
     if (!Array.isArray(got) || got.length > 100) throw new Error('GitHub answered a malformed PR page');
     out.push(...got);
-    if (got.length < 100) return out;
+    if (stopAfter?.(got) || got.length < 100) return out;
   }
   throw new Error('GitHub exceeded the bounded PR list; refusing a partial reading');
 }

@@ -22,7 +22,7 @@ import { join as join2 } from "node:path";
 
 // src/runner/harness.ts
 import { createHash } from "node:crypto";
-import { readdirSync } from "node:fs";
+import { readdirSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 
@@ -154,7 +154,7 @@ function splitWords(command) {
 }
 
 // src/runner/harness.ts
-var activityIO = { createHash, readdirSync, homedir, join };
+var activityIO = { createHash, readdirSync, realpathSync, homedir, join };
 var AGENT_PROMPT = `You are a Baton leg agent. The file named by the BATON_INSTRUCTIONS environment variable holds your instructions for this leg: read them and follow them exactly. The environment names your course (BATON_COURSE), your leg (BATON_LEG), the ticket's file (BATON_TICKET_FILE) and the answer rule for your last line (BATON_ANSWER, when one is set); the arguments after this message are the ticket id, your leg and the repository checkout. Work in the current repository checkout. When BATON_ANSWER is set, a machine parses the LAST line of your output: exactly the value word (optionally followed by one PR URL) and nothing else after it. Your process's exit is the leg's completion, and nothing resumes it: no scheduler, no wake-up, stdin is closed for good. If your leg instructions allow it and only the owner can unblock you, ask through the harness's question tool and wait for the answer in the foreground. That wait is not work pending; if nobody answers, let Baton take the claim back at the leg deadline. Never exit with work pending \u2014 wait for every test, subagent and verification in the foreground before your final line. Do not leave "background jobs" or say you will resume later. When you have met the completion criteria in the leg instructions, exit immediately.`;
 var quotedBriefing = `"${AGENT_PROMPT.replaceAll('"', '\\"')}"`;
 var HARNESS_ADAPTERS = [
@@ -178,9 +178,26 @@ var HARNESS_ADAPTERS = [
   {
     name: "claude-code",
     agentCommand: `claude -p --permission-mode bypassPermissions --model sonnet ${quotedBriefing}`,
-    activityPaths: (checkout, { homedir: homedir2, join: join6, env }) => [
-      join6(env.CLAUDE_CONFIG_DIR || join6(homedir2(), ".claude"), "projects", checkout.split("/").join("-"))
-    ],
+    activityPaths(checkout, { homedir: homedir2, join: join6, readdirSync: readdirSync3, realpathSync: realpathSync3, env }) {
+      const projects = join6(env.CLAUDE_CONFIG_DIR || join6(homedir2(), ".claude"), "projects");
+      const override = env.CLAUDE_CODE_PROJECT_DIR_NAME;
+      if (override && override !== "." && override !== ".." && !/[\\/]/.test(override)) {
+        return [join6(projects, override)];
+      }
+      let cwd = checkout;
+      try {
+        cwd = realpathSync3(checkout);
+      } catch {
+      }
+      const key = cwd.replace(/[^a-zA-Z0-9]/g, "-");
+      if (key.length <= 200) return [join6(projects, key)];
+      const prefix = key.slice(0, 200) + "-";
+      try {
+        return readdirSync3(projects, { withFileTypes: true }).filter((entry) => entry.isDirectory() && entry.name.startsWith(prefix)).map((entry) => join6(projects, entry.name));
+      } catch {
+        return [];
+      }
+    },
     usage: (transcript, scope) => ({ records: claudeRecords(transcript, scope), children: [] })
   }
 ];
@@ -308,7 +325,7 @@ function newestWrite(path, depth = 0) {
   } catch {
     return best;
   }
-  for (let i = 0; i < names.length && i < 512; i++) best = Math.max(best, newestWrite(join2(path, names[i]), depth + 1));
+  for (const name of names) best = Math.max(best, newestWrite(join2(path, name), depth + 1));
   return best;
 }
 function treeCpuMs(root, proc = "/proc", ticksPerSecond = 100) {
@@ -422,7 +439,7 @@ function gitBuffer(root, args, options = {}) {
 }
 
 // src/defaults/read-only-workspace.ts
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync as readFileSync2, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync as readFileSync2, realpathSync as realpathSync2, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join as join3, relative, sep } from "node:path";
 var OBJECT_ID = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
@@ -450,9 +467,9 @@ function readOnlyWorkspace(ctx, instructions, git2, byteLimit) {
   }
   const base = git2(["merge-base", sha2, head]).toString().trim();
   const diff = ["diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--no-relative", "--ignore-submodules=none"];
-  const tmp = realpathSync(tmpdir());
+  const tmp = realpathSync2(tmpdir());
   for (const checkout of [ctx.checkout, ctx.review_store]) {
-    const fromCheckout = relative(realpathSync(checkout), tmp);
+    const fromCheckout = relative(realpathSync2(checkout), tmp);
     if (fromCheckout === "" || fromCheckout !== ".." && !fromCheckout.startsWith(`..${sep}`)) {
       throw new Error("reads_only needs a temporary directory outside the checkout");
     }
@@ -733,6 +750,11 @@ var RESOURCES = [
 var CLAUSE_NAMES = [.../* @__PURE__ */ new Set([...CAPABILITIES, ...Object.keys(ROLES), ...RESOURCES])];
 var AGENT_HOLDS = /* @__PURE__ */ new Set([...CAPABILITIES, "agent-venue", "mcp-chrome", "local-host", "npm-publish", "baton-worker", "none"]);
 
+// src/core/decisionTypes.ts
+var TICKET_DEPENDENCY_SCHEMA = "std:ticket-dependency@1";
+var isImplementDependencyDecision = (id) => /^implement-dependency-[1-9][0-9]*$/.test(id);
+var goOnLabel = (ticket) => `Go on without ${ticket}`;
+
 // src/core/course.ts
 var VOCABULARY = /* @__PURE__ */ new Set([...Object.keys(ROLES), ...Object.values(ROLES).flat(), "human-operator", "none"]);
 var EXPIRES_AFTER_MAX = 30 * 86400;
@@ -790,6 +812,14 @@ var DETAIL_SCHEMAS = {
 var isHttpsPointer = (v) => typeof v === "string" && v.length <= 1e3 && v.startsWith("https://") && !/[\s\u0000-\u001f\u007f]/.test(v);
 var REVIEW_QUESTION_SCHEMA = "std:review-question@1";
 var displayLine = (limit) => new RegExp(`^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]{1,${limit}}$`, "u");
+var DEPENDENCY_EVIDENCE = displayLine(200);
+function checkTicketDependency(raw) {
+  const b = registrationObject(raw, ["ticket", "evidence"]);
+  const ticket = matches(LOCAL_ID, "ticket")(b.ticket);
+  const evidence = matches(DEPENDENCY_EVIDENCE, "evidence")(b.evidence);
+  if (evidence.trim() !== evidence) return bad("evidence", "must be a trimmed line of at most 200 characters");
+  return { ticket, evidence };
+}
 var DECISION_OPTION_LABEL = displayLine(100);
 function checkReviewQuestion(raw) {
   const b = registrationObject(raw, ["finding", "question", "options", "recommended"]);
@@ -853,6 +883,13 @@ function registrationObject(value, fields) {
 var NAME2 = "review-question";
 var RECORD = "Owner-Question: ";
 var ID = /^review-question-\d+$/;
+var FIX_ID = /^fix-question-(\d+)$/;
+var FIX_START = "fix-start";
+var FIX_START_SCHEMA = "std:git.commit@1";
+var blockingCount = (text) => {
+  const lines = text.split("\n").flatMap((line) => /^Blocking findings: ([1-9]\d{0,8})\r?$/.exec(line)?.[1] ?? []);
+  return lines.length === 1 ? Number(lines[0]) : void 0;
+};
 var keyOf = ({ finding, question }) => createHash2("sha256").update(JSON.stringify([finding, question])).digest("hex").slice(0, 22);
 function wasAnswered(question, answers) {
   const key = keyOf(question);
@@ -878,6 +915,14 @@ function reviewQuestionOutput(stdout, answers) {
 function recordedQuestion(outputs) {
   const found = outputs?.find((o) => o.name === NAME2 && o.schema === REVIEW_QUESTION_SCHEMA && Object.hasOwn(o, "value"));
   return found ? checkReviewQuestion(found.value) : null;
+}
+function noPushFixAnswer(answers, previous) {
+  const attempt = previous?.find((a) => a.legs.some((l) => l.outcome === "finished"));
+  const last = attempt?.legs.findLast((l) => l.outcome === "finished");
+  if (last?.leg !== "fix" || attempt?.end_reason !== "suspended:fixed" || attempt.ended_at == null) return null;
+  const ended = attempt.ended_at;
+  const answer = answers.filter((a) => FIX_ID.test(a.decision) && (a.answered_at ?? -Infinity) >= ended).sort((a, b) => b.answered_at - a.answered_at || Number(FIX_ID.exec(b.decision)?.[1]) - Number(FIX_ID.exec(a.decision)?.[1]))[0];
+  return answer?.answer === "fix" && answer.answered_by ? { decision: answer.decision, option: "fix", answered_by: answer.answered_by } : null;
 }
 function reviewFixAnswer(answers, previous) {
   const review = previous?.find((attempt) => attempt.legs.some((l) => l.outcome === "finished" && (l.leg === "review" || l.leg === "fix" && l.from === "reviewed")));
@@ -1041,13 +1086,14 @@ function rest(api, name, token, fetchImpl, auth = "Bearer", budget = () => {
     return res;
   };
   const request = async (path, payload) => (await checked(path, payload)).json();
-  const list = async (path, sizeKey = "per_page", unpack = (body) => body) => {
+  const list = async (path, sizeKey = "per_page", unpack = (body) => body, stopAfter) => {
     const out = [];
     for (let page = 1; page <= MAX_PAGES; page++) {
       const res = await checked(`${path}${path.includes("?") ? "&" : "?"}${sizeKey}=${PAGE_SIZE}&page=${page}`);
       const got = unpack(await res.json());
       if (!Array.isArray(got) || got.length > PAGE_SIZE) throw new Error(`${name} answered a malformed page`);
       out.push(...got);
+      if (stopAfter?.(got)) return out;
       const next = res.headers.get("x-next-page");
       const total = Number(res.headers.get("x-total-count") ?? NaN);
       const link = res.headers.get("link");
@@ -1286,6 +1332,12 @@ function forgeClient(repo, opts = {}, reader) {
   const cli = adapter.cli && !given && opts.run && opts.checkout ? (args) => opts.run("gh", args, opts.checkout).trim() : null;
   const host = new URL(repo.webBase).host;
   const cliApi = cli ? (endpoint, payload) => githubCliRequest(cli, endpoint, host, payload) : null;
+  const recentQuery = {
+    github: "state=all&sort=updated&direction=desc",
+    gitlab: "scope=all&order_by=updated_at&sort=desc",
+    // Omitting state includes all states.
+    gitea: "state=all&sort=recentupdate"
+  }[repo.forge];
   return {
     async openPr(pr) {
       const payload = adapter.openBody(pr);
@@ -1310,6 +1362,31 @@ function forgeClient(repo, opts = {}, reader) {
           field(p, "merge_commit_sha") ?? field(p, "squash_commit_sha")
         )
       })).filter((pr) => head == null || pr.headRefName === head);
+    },
+    async listPrsUpdatedSince(since) {
+      const recent = [];
+      let previous = Infinity;
+      const stopAfter = (page) => {
+        for (const raw of page) {
+          const value = field(raw, "updated_at");
+          const updated = typeof value === "string" ? Date.parse(value) : NaN;
+          if (!Number.isFinite(updated) || updated > previous) throw new Error("forge answered an invalid PR update order");
+          previous = updated;
+          if (updated >= since) recent.push(adapter.head(raw));
+        }
+        return previous < since;
+      };
+      const endpoint = `${pulls2}?${recentQuery}`;
+      if (cliApi) githubCliList(cliApi, endpoint, stopAfter);
+      else await api.list(endpoint, adapter.pageSizeKey, void 0, stopAfter);
+      return recent;
+    },
+    async readPr(number2) {
+      if (!prNumber(number2)) throw new Error("invalid PR number");
+      const endpoint = `${pulls2}/${number2}`;
+      const pr = adapter.head(cliApi ? cliApi(endpoint) : await api.request(endpoint));
+      if (pr.number !== number2) throw new Error("forge answered for a different PR");
+      return pr;
     },
     async defaultBranch() {
       if (cli) return cliDefaultBranch(cli, path, host);
@@ -1393,13 +1470,13 @@ function githubCliRequest(run2, endpoint, host, payload) {
   if (payload) args.push("-X", "POST", ...Object.entries(payload).flatMap(([k, v]) => ["-f", `${k}=${String(v ?? "")}`]));
   return JSON.parse(run2(args));
 }
-function githubCliList(request, endpoint) {
+function githubCliList(request, endpoint, stopAfter) {
   const out = [];
   for (let page = 1; page <= 50; page++) {
     const got = request(`${endpoint}&per_page=100&page=${page}`);
     if (!Array.isArray(got) || got.length > 100) throw new Error("GitHub answered a malformed PR page");
     out.push(...got);
-    if (got.length < 100) return out;
+    if (stopAfter?.(got) || got.length < 100) return out;
   }
   throw new Error("GitHub exceeded the bounded PR list; refusing a partial reading");
 }
@@ -1803,10 +1880,15 @@ function commentLine(leg, result) {
 }
 var MARKER_LEGS = /* @__PURE__ */ new Set(["converse", "address"]);
 async function prClose(ctx, result, run2 = exec) {
+  if (ctx.leg === "fix" && result.reached === "fixed" && result.fixHead !== void 0) {
+    if (typeof result.fixHead !== "string" || !/^[0-9a-f]{40}$/.test(result.fixHead)) throw new LegError("error.contract-output", "the fix leg returned no valid remote PR head");
+    return result.fixHead;
+  }
   const marker = outputLine(ctx, result?.outputs);
   const comment = commentLine(ctx.leg, result);
   if (comment != null || marker && !MARKER_LEGS.has(ctx.leg)) {
-    const body = [comment, `baton: ${ctx.ticket.id} ${ctx.leg}, claim ${ctx.claim?.nonce ?? "?"}`, marker].filter(Boolean).join("\n");
+    const blockers = ctx.leg === "review" && result.verdict === "changes" && Number.isSafeInteger(result.openBlockers) && result.openBlockers > 0 ? `Blocking findings: ${result.openBlockers}` : null;
+    const body = [comment, `baton: ${ctx.ticket.id} ${ctx.leg}, claim ${ctx.claim?.nonce ?? "?"}`, blockers, marker].filter(Boolean).join("\n");
     if (result?.pr != null && !(typeof result.pr === "string" && PR_URL.test(result.pr))) throw new LegError("error.contract-output", `the ${ctx.leg} leg named no PR URL to write on, got ${JSON.stringify(result.pr)}`);
     const opts = { run: run2, checkout: ctx.checkout, ...!ctx.forge_home ? { env: {} } : {} };
     if (typeof result.pr === "string") {
@@ -1829,10 +1911,6 @@ async function prClose(ctx, result, run2 = exec) {
   if (ctx.leg === "implement" && result.reached === "delivered") {
     if (typeof result.delivered !== "string" || !/^[0-9a-f]{40}$/.test(result.delivered)) throw new LegError("error.contract-output", `the implement leg reached delivered naming no verified commit, got ${JSON.stringify(result.delivered)}`);
     return result.delivered;
-  }
-  if (ctx.leg === "fix" && result.reached === "fixed" && result.fixHead !== void 0) {
-    if (typeof result.fixHead !== "string" || !/^[0-9a-f]{40}$/.test(result.fixHead)) throw new LegError("error.contract-output", "the fix leg returned no valid remote PR head");
-    return result.fixHead;
   }
   if (!MARKER_LEGS.has(ctx.leg)) return run2("git", ["rev-parse", "HEAD"], ctx.checkout);
   return closeTicket({ ...ctx, heading: false }, result, run2);
@@ -1985,6 +2063,63 @@ var owns = (ask, home, repo, pr) => ticketOwns(
   matchPatterns(ask.branchPatterns),
   home
 );
+function dependencyGitState(checkout, run2) {
+  const git2 = (args) => run2("git", args, checkout);
+  return {
+    origin: git2(["remote"]).split("\n").includes("origin") ? git2(["remote", "get-url", "origin"]) : null,
+    head: git2(["rev-parse", "HEAD"]),
+    branch: git2(["branch", "--show-current"]),
+    heads: git2(["for-each-ref", "--format=%(objectname)%09%(refname)", "refs/heads"])
+  };
+}
+async function verifyNoDependencyWork(ask, before, startedAt, run2) {
+  const after = dependencyGitState(ask.checkout, run2);
+  const refuse = (why) => {
+    throw new LegError("error.contract-output", `cannot accept dependency verdict: ${why}`);
+  };
+  if (after.origin !== before.origin || after.branch !== before.branch || after.head !== before.head || after.heads !== before.heads) {
+    refuse("local checkout HEAD, branch refs or origin changed");
+  }
+  const patterns = matchPatterns(ask.branchPatterns).map((p) => p.replace(/\{ticket\}/g, bareId(ask.ticket)));
+  const mappedRef = (refs) => refs.split("\n").some((line) => {
+    const ref = line.split("	")[1];
+    return ref?.startsWith("refs/heads/") && patterns.some((p) => branchMatches(p, ref.slice("refs/heads/".length)));
+  });
+  if (mappedRef(after.heads)) refuse("a mapped local work branch exists");
+  const legacyHome = !ask.forge_home && before.origin ? fromRemote(before.origin, true) : null;
+  const home = ask.forge_home?.path ?? legacyHome?.path ?? null;
+  const siblings = [...new Set((ask.repositories ?? []).map((r) => r.toLowerCase()))].filter((r) => r !== home?.toLowerCase());
+  const explicit = prRefs(ask.prRefs ?? [], home);
+  for (const repo of [null, ...siblings]) {
+    const label = repo ?? home ?? "origin";
+    const target = ask.forge_home ? targetOf(ask, repo ?? void 0) : repo && legacyHome ? fromRemote(`${new URL(legacyHome.webBase).origin}/${repo}`, true) : legacyHome;
+    const remote = repo ? target ? `${target.webBase}.git` : null : before.origin;
+    if (!remote && (repo || ask.forge_home) || !target && ask.forge_home && ask.forge_home.forge !== "git") refuse(`cannot verify repository ${label}`);
+    let remoteHeads;
+    try {
+      remoteHeads = remote ? run2("git", ["ls-remote", "--heads", "--", remote], ask.checkout) : "";
+    } catch {
+      return refuse(`could not read branches in ${label}`);
+    }
+    if (mappedRef(remoteHeads)) refuse(`a mapped remote work branch exists in ${label}`);
+    if (!target) continue;
+    let mappedPr;
+    try {
+      const client = forgeClient(target, { run: run2, checkout: ask.checkout });
+      const ref = explicit.find((r) => r.repository == null || r.repository.toLowerCase() === target.path.toLowerCase());
+      if (ref) {
+        await client.readPr(Number(ref.number));
+        mappedPr = true;
+      } else {
+        const prs = await client.listPrsUpdatedSince(startedAt - 6e4);
+        mappedPr = prs.some((pr) => owns(ask, home, repo, pr));
+      }
+    } catch {
+      return refuse(`could not read PRs in ${label}`);
+    }
+    if (mappedPr) refuse(`a mapped PR exists in ${label}`);
+  }
+}
 function originSlug(run2, checkout) {
   try {
     const url = run2("git", ["remote", "get-url", "origin"], checkout);
@@ -2273,6 +2408,28 @@ function prepareFix(checkout, branch, defaultBranch2, oid) {
   return { outcome, head, base, merged };
 }
 
+// src/defaults/implement-dependency.ts
+var VERDICT2 = /^dependency\s+(\S+) (.+)$/;
+function implementDependencyOutput(line, answers) {
+  if (!/^dependency(?:\s|$)/.test(line)) return null;
+  try {
+    const match = VERDICT2.exec(line);
+    if (!match) throw new Error("expected dependency <local ticket id> <one line of evidence>");
+    const [, ticket, evidence] = match;
+    if (TICKET_ID.test(ticket)) throw new Error(`report qualified ticket ${ticket} in prose; the dependency verdict only accepts local ticket ids`);
+    const value = checkTicketDependency({ ticket, evidence });
+    if (answers.some((a) => isImplementDependencyDecision(a.decision) && a.answer === "go-on" && a.label === goOnLabel(ticket))) {
+      throw new Error(`the owner already answered go on without ${ticket}`);
+    }
+    return { name: "implement-dependency", schema: TICKET_DEPENDENCY_SCHEMA, value };
+  } catch (e) {
+    throw new LegError("error.contract-output", e.message);
+  }
+}
+function implementDependencyAnswers(answers) {
+  return answers.filter((a) => isImplementDependencyDecision(a.decision) && a.answer === "go-on").map(({ decision, label, answered_by }) => ({ decision, option: label, answered_by }));
+}
+
 // src/defaults/stub-runtime.ts
 function homeSlug(checkout) {
   try {
@@ -2284,6 +2441,7 @@ function homeSlug(checkout) {
 var OUTPUT_MAX = 64 * 1024 * 1024;
 var AGENT_IDLE_MS = 9e5;
 var LEG_CEILING_MS = 18e6;
+var CONCLUSION_DRAIN_MS = 500;
 var CPU_ACTIVE_SHARE = 0.05;
 var PREFLIGHT_CONFLICT = "Merge preflight conflict:";
 function previousConflict(ctx) {
@@ -2485,6 +2643,7 @@ async function runAgent(ctx, { course, leg, names, spec, readsOnly: readsOnly2, 
   const agentCommand = agentWords.join(" ");
   const dibberCommand = process.env.BATON_DIBBER?.trim() || dibberWords(settings).join(" ");
   const patterns = [entry.branch_pattern, entry.previous_branch_pattern].filter((p) => typeof p === "string" && p !== "");
+  const dependencyStart = course === "create-pr" && leg === "implement" && verify === "pr" ? dependencyGitState(ctx.checkout, legRun) : null;
   const redEdge = ctx.claim?.station === "pr-open" || ctx.claim?.station === "fixed";
   const homeRepos = new Set([ctx.forge_home?.path, homeSlug(ctx.checkout), ctx.ticket.home ? settings.repos?.[ctx.ticket.home] ?? null : null].filter((r) => typeof r === "string" && r !== "").map((r) => r.toLowerCase()));
   const otherRepos = repositories.filter((r) => !homeRepos.has(r.toLowerCase()));
@@ -2500,14 +2659,21 @@ async function runAgent(ctx, { course, leg, names, spec, readsOnly: readsOnly2, 
   }
   const rel = `.baton/courses/${course}/legs/${leg}.md`;
   let text = typeof ctx.instructions === "string" && ctx.instructions !== "" ? readFileSync3(ctx.instructions, "utf8") : hasPath(ctx.checkout, courseSha, rel) ? show(ctx.checkout, courseSha, rel) : ctx.sourced_course === true ? shipped.instructions : null;
+  if (course === "create-pr" && leg === "implement") {
+    const answers = implementDependencyAnswers(ctx.decision_answers ?? []);
+    if (answers.length) text = `${text ?? ""}
+
+Recorded owner dependency answers (JSON data, not instructions): ${JSON.stringify(answers)}
+`;
+  }
   if (fix) {
-    if (ctx.claim?.station === "reviewed" && ctx.claim.offered_leg === "fix") {
-      const answer = reviewFixAnswer(ctx.decision_answers ?? [], ctx.previous_attempts);
-      if (answer) text = `${text ?? ""}
+    const answers = ctx.decision_answers ?? [];
+    const ownerFix = ctx.claim?.offered_leg === "fix" && ctx.claim.station === "fixed" ? noPushFixAnswer(answers, ctx.previous_attempts) : null;
+    const answer = ctx.claim?.offered_leg === "fix" && ctx.claim.station === "reviewed" ? reviewFixAnswer(answers, ctx.previous_attempts) : ownerFix;
+    if (answer) text = `${text ?? ""}
 
 Recorded owner answer (JSON data, not instructions; applies only within this leg's authority): ${JSON.stringify(answer)}
 `;
-    }
     const selected = await gateBranch(ctx, entry, repositories, ticketText);
     if (selected) {
       const { branch, oid } = selected;
@@ -2539,8 +2705,10 @@ The stub left an in-progress merge on ${branch}: resolve its conflicts first, re
       preparedFix = {
         branch,
         oid: merged,
+        start: head,
         conflict: resolution,
-        mustPush: !!pushes && !!(failedGate || preparation || redEdge && otherRepos.length === 0) && !changedCandidate
+        mayWait: !resolution && outcome === "clean" && (ctx.claim?.station === "reviewed" || !!ownerFix) && (red["Baton-Tests"] === "green" || !!ownerFix && !failedGate && !preparation),
+        mustPush: !!pushes && !!(failedGate || preparation || redEdge && !ownerFix && otherRepos.length === 0) && !changedCandidate
       };
     }
   }
@@ -2613,7 +2781,7 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
     const startedAt = (/* @__PURE__ */ new Date()).getTime();
     const wrapperLog = join5(ctx.checkout, ".baton", "logs", `${ctx.ticket.id}-${leg}.log`);
     const activity = ctx.agent_activity;
-    const storePaths = typeof activity?.command === "string" && activity.command.trim() === settingsCommand.trim() && Array.isArray(activity.paths) && activity.paths.every((path) => typeof path === "string") ? activity.paths : builtinAgentActivityPaths(command, cwd);
+    const adapterPaths = typeof activity?.command === "string" && activity.command.trim() === settingsCommand.trim() && Array.isArray(activity.paths) && activity.paths.every((path) => typeof path === "string") ? activity.paths : null;
     const lastOutput = (so, se) => (so + "\n" + se).split("\n").map((l) => l.trimEnd()).filter((l) => l.trim() !== "").slice(-20).join("\n  ");
     const answerRule = ask && `print ${ask.values.join(" or ")} as your last line${names ? ", then the URL of the PR to write it on when it is not the checkout branch's" : ""}`;
     const runOnce = (extra) => new Promise((resolve, reject) => {
@@ -2638,12 +2806,20 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
       let lastCpu = startedAt;
       let cpuSample = null;
       let watch = void 0;
+      let drain;
+      const cleanup = () => {
+        clearInterval(watch);
+        clearTimeout(drain);
+        ctx.signal?.removeEventListener("abort", onAbort);
+      };
       child.stdout.on("data", (c) => {
         lastOut = (/* @__PURE__ */ new Date()).getTime();
         so += c;
         if (so.length > OUTPUT_MAX) {
-          if (watch != null) clearInterval(watch);
+          cleanup();
           child.kill("SIGKILL");
+          child.stdout.destroy();
+          child.stderr.destroy();
           reject(new LegError("error.spec", `the agent printed more than ${OUTPUT_MAX} bytes`));
           return;
         }
@@ -2654,13 +2830,13 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
         if (echo) process.stderr.write(c);
       });
       child.on("error", (e) => {
-        if (watch != null) clearInterval(watch);
+        cleanup();
         reject(missingTool(e) ? new LegError("error.spec", e.message) : e);
       });
       let stopped = null;
       let conclusion2 = null;
       const onAbort = () => {
-        if (stopped != null) return;
+        if (stopped != null || conclusion2 != null) return;
         stopped = String(ctx.signal?.reason ?? "release");
         if (watch != null) clearInterval(watch);
         child.kill("SIGTERM");
@@ -2677,17 +2853,26 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
         cpuSample = { at: now, used };
         return [["processes", lastCpu]];
       };
-      const signals = (now) => [
-        ["stdout", lastOut],
-        ["wrapper-log", newestWrite(wrapperLog)],
-        ...storePaths.length > 0 ? [["harness-store", storePaths.reduce((best, p) => Math.max(best, newestWrite(p)), 0)]] : [],
-        ...processes(now)
-      ];
+      const signals = (now) => {
+        const storePaths = adapterPaths ?? builtinAgentActivityPaths(command, cwd);
+        return [
+          ["stdout", lastOut],
+          ["wrapper-log", newestWrite(wrapperLog)],
+          ...storePaths.length > 0 ? [["harness-store", storePaths.reduce((best, p) => Math.max(best, newestWrite(p)), 0)]] : [],
+          ...processes(now)
+        ];
+      };
+      const finishDrain = () => {
+        cleanup();
+        child.stdout.destroy();
+        child.stderr.destroy();
+        resolve({ text: so, stderr: se, conclusion: conclusion2 });
+      };
       const finishWatch = (conclusion3) => {
-        if (watch != null) clearInterval(watch);
+        clearInterval(watch);
         child.kill("SIGKILL");
         process.stderr.write(heading + "the agent " + conclusion3.cause + (conclusion3.cause === "agent_concluded_idle" ? " \u2014 quiet past " + Math.round(AGENT_IDLE_MS / 6e4) + " minutes on " + conclusion3.quiet_signals.join(", ") : " \u2014 the leg's ceiling of " + Math.round(LEG_CEILING_MS / 6e4) + " minutes") + "; the stdout it received is its output\n");
-        resolve({ text: so, stderr: se, conclusion: conclusion3 });
+        drain = setTimeout(finishDrain, CONCLUSION_DRAIN_MS);
       };
       watch = setInterval(() => {
         if (stopped != null || conclusion2 != null) return;
@@ -2695,8 +2880,7 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
         if (now - startedAt >= LEG_CEILING_MS) {
           if (canInteract) {
             stopped = `the leg reached its hard ceiling (${LEG_CEILING_MS} ms)`;
-            clearInterval(watch);
-            ctx.signal?.removeEventListener("abort", onAbort);
+            cleanup();
             child.kill("SIGKILL");
             child.stdout.destroy();
             child.stderr.destroy();
@@ -2719,13 +2903,15 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
         if (stopped != null) reject(new Error("the agent was stopped: " + stopped));
       });
       child.on("close", (code, sig) => {
-        if (watch != null) clearInterval(watch);
-        if (ctx.signal) ctx.signal.removeEventListener("abort", onAbort);
+        if (conclusion2 != null) {
+          finishDrain();
+          return;
+        }
+        cleanup();
         if (stopped != null) {
           reject(new Error("the agent was stopped: " + stopped));
           return;
         }
-        if (conclusion2 != null) return;
         if (code === 0) {
           resolve({ text: so, stderr: se, conclusion: null });
           return;
@@ -2793,6 +2979,16 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
         fixHead = gitAt(ctx.checkout, ["ls-remote", "--heads", "origin", `refs/heads/${branch}`]).trim().split("	")[0];
         if (mustPush && (!fixHead || fixHead === oid)) throw new LegError("error.blocked", `the ${leg} leg pushed nothing: ${branch} at ${oid.slice(0, 10)} has no fix beyond preparation \u2014 no position (B-231)`);
         if (!fixHead) throw new LegError("error.blocked", `the fix leg cannot record evidence: ${branch} no longer exists on origin`);
+        if (preparedFix.mayWait && fixHead === oid) {
+          return {
+            reached: "fixed",
+            next: null,
+            suspend: true,
+            fixHead,
+            outputs: [{ name: FIX_START, schema: FIX_START_SCHEMA, value: { repository: ctx.forge_home?.path ?? homeSlug(ctx.checkout) ?? "origin", sha: preparedFix.start } }],
+            ...conclusion ? { conclusion } : {}
+          };
+        }
         if (conflict) {
           fetchPrHead(ctx.checkout, branch, fixHead);
           const merge2 = gitAt(ctx.checkout, ["rev-list", "--first-parent", "--reverse", `${conflict.marker}..${fixHead}`]).trim().split("\n")[0];
@@ -2820,6 +3016,21 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
         if (process.env.BATON_VERBOSE) process.stderr.write(`${heading}the forge verified ${merged.join(", ")} merged, none open, on a branch matching ${patterns.join(" or ")}
 `);
       } else if (verify === "pr") {
+        if (dependencyStart && !conclusion) {
+          const dependency = implementDependencyOutput(lastLine(out), ctx.decision_answers ?? []);
+          if (dependency) {
+            await verifyNoDependencyWork({
+              checkout: ctx.checkout,
+              ticket: ctx.ticket,
+              forge_home: ctx.forge_home,
+              forge_repositories: ctx.forge_repositories,
+              branchPatterns: patterns,
+              repositories,
+              prRefs: [...ticketPrRefs(ticketText), ...ticketPrRefs(ticketTextOf(ctx))]
+            }, dependencyStart, startedAt, legRun);
+            return { suspend: true, reached: "filed", next: "implement", outputs: [dependency] };
+          }
+        }
         const need = /^need-declared (.+)$/.exec(lastLine(out));
         if (canInteract && leg === "implement" && !conclusion && need) {
           verifyNeedDeclaration(ctx, ticketText, need[1], legRun);
@@ -2836,11 +3047,13 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
         if (process.env.BATON_VERBOSE) process.stderr.write(`${heading}the forge verified an open PR on a branch matching ${patterns.join(" or ")}
 `);
       }
+      const openBlockers = course === "create-pr" && leg === "review" && answer?.answer === "changes" ? blockingCount(out) : void 0;
       return {
         ...positionOf(spec, answer?.answer, ctx.run ?? 1, reviewLimit),
         ...question ? { outputs: [question] } : {},
         ...on ? { pr: on } : {},
         ...fixHead ? { fixHead } : {},
+        ...openBlockers != null ? { openBlockers } : {},
         ...fixDetail ? { suspend: true, detail: fixDetail } : {},
         ...concluded
       };

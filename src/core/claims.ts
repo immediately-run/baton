@@ -17,7 +17,7 @@ import { capabilitiesOf } from '../shared/vocabulary.mjs';
 import { afterFailure, countsAsFailed, lineageOf, nonRetryableClass, presentId, replayRetry, resumeRecord, retryHistory, type Lineage, type ResumeActivity } from './attempts';
 import { executorTypes, uncounted } from './executorCaps';
 import { legacyExhaustion } from './retryState';
-import { type ClaimPreference, checkAccept, checkAdvance, checkClaim, checkConfirm, checkDecisionAnswer, checkEnd, checkOutputs, checkOverride, checkResolve, checkRetryDecisions, isGrantedKey, REVIEW_QUESTION_SCHEMA, type End, type Output, type ReviewQuestion } from './validate';
+import { type ClaimPreference, checkAccept, checkAdvance, checkClaim, checkConfirm, checkDecisionAnswer, checkEnd, checkOutputs, checkOverride, checkResolve, checkRetryDecisions, checkTicketDependency, isGrantedKey, localOf, REVIEW_QUESTION_SCHEMA, type End, type Output, type ReviewQuestion } from './validate';
 import { declaredOutputFault, pointerReach, ticketInputs } from './contracts';
 import { pointerAllowed } from './contractPointers';
 import { GIT_EVIDENCE_TYPE, type BoardPayload, type PostedAttestation } from './board';
@@ -36,7 +36,7 @@ import { fleetSummary, instanceView, opaque, REPORT_AGE_FROM, REPORTS_FROM, requ
 import type { Resources } from './resources';
 import { clampLease, REPORT_HORIZON_MS } from './validate';
 import type { Blocks } from './blocks';
-import { NO_PROGRESS } from './decisionTypes';
+import { dependLabel, goOnLabel, IMPLEMENT_DEPENDENCY, isImplementDependencyDecision, NO_PROGRESS, TICKET_DEPENDENCY_SCHEMA } from './decisionTypes';
 import { atRunLimit, type NoProgress } from './noProgress';
 import type { Conditions } from './conditions';
 import type { History } from './history';
@@ -620,11 +620,12 @@ export class Claims {
       get ranByKey() { return w ? core.ranByKey(item, w.credential_id) : []; },
       // R-BTN-78: Baton's own decisions refuse nothing advice would not — `baton:retries` sits on a
       // ticket its hold keeps (rule 3), `baton:stalled` on a queued leg posted waiting (rule 1) — so
-      // they are left to those rules. The no-progress decision is itself a claim block.
+      // they are left to those rules. No-progress and implement dependency decisions are gates.
       blocks: this.rows<{ kind: string; leg: string }>(
         `SELECT b.kind, b.leg FROM ticket_blocks b WHERE b.ticket_id = ? AND b.kind IN ('ticket', 'decision', 'need')
-           AND NOT (b.kind = 'decision' AND EXISTS (SELECT 1 FROM ticket_decisions d WHERE d.ticket_id = b.ticket_id AND d.decision_id = b.ref AND d.source = 'baton' AND NOT (? = 'claim' AND d.decision_id = ?)))
-           AND (? = 'claim' OR b.kind <> 'ticket' OR instr(b.ref, '@') > 0)`, item.id, phase, NO_PROGRESS, phase),
+           AND NOT (b.kind = 'decision' AND EXISTS (SELECT 1 FROM ticket_decisions d WHERE d.ticket_id = b.ticket_id AND d.decision_id = b.ref AND d.source = 'baton'
+             AND d.decision_id NOT GLOB ? AND NOT (? = 'claim' AND d.decision_id = ?)))
+           AND (? = 'claim' OR b.kind <> 'ticket' OR instr(b.ref, '@') > 0)`, item.id, `${IMPLEMENT_DEPENDENCY}*`, phase, NO_PROGRESS, phase),
       // R-BTN-178: rule 11's fact — the seats claims other than the asking one hold (a claim's
       // own seat never counts against it, so an advance excludes the advancing claim here).
       get seats() { return core.seatFacts(item, leg, opts.except ?? null); },
@@ -2127,6 +2128,22 @@ export class Claims {
     }
     if (e.end_reason !== 'released:leg-timeout') this.refuseDeliveredTimeout(runnerId, c.ticket_id);
     const { reached, finished: traversed } = this.restingAt(c, e);
+    const g = c.course_id ? this.stations.graph(repositoryOf(c.ticket_id), c.course_id) : null;
+    const endingRun = this.runningLeg(c.id);
+    const leg = g && endingRun ? resolveLeg(g, endingRun.leg) : null;
+    const dependency = e.outputs.find((o) => o.schema === TICKET_DEPENDENCY_SCHEMA);
+    if (dependency) {
+      const contract = g ? this.contract(c.id, g).graph : null;
+      const runName = endingRun && (endingRun.contract_leg ?? endingRun.leg);
+      const declared = contract && runName ? contract.legs.get(runName)?.suspendOutput : null;
+      const queued = this.item(c.ticket_id)?.station?.next_leg;
+      if (!g || !leg || declared?.name !== dependency.name || declared.schema !== dependency.schema
+        || e.outputs.length !== 1 || e.end_reason !== `suspended:${reached}` || traversed || e.ended_at_sha != null || e.verdict_ref != null
+        || !leaves(g, leg, reached) || !e.next || resolveLeg(g, e.next) !== leg || !queued || resolveLeg(g, queued) !== leg) {
+        throw new BatonError('not-eligible', 'dependency verdict must be declared by the running leg and suspend it in place without end evidence', { rule_code: 'output-invalid' });
+      }
+      this.askTicketDependency(c.ticket_id, dependency.value);
+    }
     // R-BTN-113 (B-4): the end may carry the session link of the leg it finishes — stored on the
     // running run's row as a heartbeat's is; one that fails the rule, or one carried by an end
     // that runs no leg, is dropped and logged, never a refused end.
@@ -2143,9 +2160,6 @@ export class Claims {
     }
     // R-BTN-109: a completed end that finishes its leg arrives at `reached` and meets its entry. A
     // release is not checked: it is how the runner gives up a leg whose outputs fail (R-BTN-82).
-    const g = c.course_id ? this.stations.graph(repositoryOf(c.ticket_id), c.course_id) : null;
-    const endingRun = this.runningLeg(c.id);
-    const leg = g && endingRun ? resolveLeg(g, endingRun.leg) : null;
     const reconcile = leg && g?.legs.get(leg)?.reconciles;
     const finished = reconcile ? e.end_reason === 'done' : traversed || (!!leg && !!g && modelsOutsideWork(g) && e.reached != null
       && e.status === 'completed' && g.legs.get(leg)?.to.includes(reached));
@@ -2207,6 +2221,28 @@ export class Claims {
         || (Object.hasOwn(d.reconciles, reached) && d.reconciles[reached] === next))) return;
     }
     throw new BatonError('not-eligible', `${leg} cannot queue ${next ?? 'an end'} at ${reached}`, { rule: 1, rule_code: 'off-graph' });
+  }
+
+  private askTicketDependency(ticket: string, raw: unknown) {
+    const refusal = (why: string): never => { throw new BatonError('not-eligible', why, { rule_code: 'output-invalid' }); };
+    const { ticket: local, evidence } = (() => {
+      try { return checkTicketDependency(raw); }
+      catch (e) { return refusal((e as Error).message); }
+    })();
+    const target = `${repositoryOf(ticket)}:${local}`;
+    if (target === ticket) refusal('a ticket cannot depend on itself');
+    const closed = this.rows<{ closed_as: string }>('SELECT closed_as FROM closed_tickets WHERE ticket_id = ?', target)[0];
+    const live = this.rows<{ status: string }>('SELECT status FROM tickets WHERE id = ?', target)[0];
+    if (closed?.closed_as === 'done' || live?.status === 'done') refusal(`${local} is already done in Baton`);
+    if (closed || !live) refusal(`${local} is not a live ticket in this repository`);
+    const answers = this.rows<{ answer: string; answer_label: string | null }>(
+      'SELECT answer, answer_label FROM decision_answers WHERE ticket_id = ? AND decision_id GLOB ?', ticket, `${IMPLEMENT_DEPENDENCY}*`);
+    if (answers.some((a) => a.answer === 'go-on' && a.answer_label === goOnLabel(local))) refusal(`the owner already answered go on without ${local}`);
+    if (!this.c.blocks.raise(ticket, `${IMPLEMENT_DEPENDENCY}${answers.length + 1}`, `Does this ticket depend on ${local}? Evidence: ${evidence}`, undefined, [
+      { id: 'depend', label: dependLabel(local), recommended: true },
+      { id: 'go-on', label: goOnLabel(local) },
+      { id: 'park', label: 'Park this ticket' },
+    ])) refusal('an implement dependency decision is already open');
   }
 
   /** R-BTN-126 (round 1, B9): the invalid blocked end, recorded in its own committed
@@ -2703,20 +2739,55 @@ export class Claims {
          SELECT a.id FROM claims c JOIN claim_legs a ON a.claim_id = c.id
          WHERE c.ticket_id = t.id AND a.finished_at IS NOT NULL AND a.to_station != a.from_station
          ORDER BY c.id DESC, a.seq DESC LIMIT 1)`, repo, REVIEW_QUESTION_SCHEMA);
+    // At fixed, the gate and review leading into this series of fixes are live placement
+    // evidence. Keep that suffix even if other tickets fill the repository journal.
+    const fixedWindow = `fixed AS (
+      SELECT t.id, s.path, (SELECT l.id FROM claims c JOIN claim_legs l ON l.claim_id = c.id
+        WHERE c.ticket_id = t.id AND l.leg = 'fix' AND l.to_station = s.station
+          AND l.finished_at IS NOT NULL AND l.evidence IS NOT NULL ORDER BY l.id DESC LIMIT 1) AS fix_id
+      FROM tickets t JOIN ticket_stations s ON s.ticket_id = t.id
+      WHERE ${live} AND s.station = 'fixed' AND json_extract(s.path, '$[#-1].leg') IN ('fix', 'run-tests')
+    )`;
     const answers = this.rows<{ ticket_id: string; decision_id: string; answer: string; answered_at: number }>(
-      `SELECT * FROM (
+      `WITH ${fixedWindow}
+       SELECT * FROM (
          SELECT a.ticket_id, a.decision_id, a.answer, a.answered_at FROM decision_answers a CROSS JOIN tickets t ON t.id = a.ticket_id
          WHERE ${live} ORDER BY a.answered_at DESC LIMIT ${SYNC_RECORD_MAX})
        UNION SELECT a.ticket_id, a.decision_id, a.answer, a.answered_at FROM decision_answers a
-       JOIN json_each(?) q ON q.value = a.ticket_id ORDER BY answered_at DESC`, repo, JSON.stringify(questions.map((q) => q.ticket_id)));
+       WHERE a.ticket_id IN (SELECT value FROM json_each(?))
+       UNION SELECT a.ticket_id, a.decision_id, a.answer, a.answered_at FROM fixed f JOIN decision_answers a ON a.ticket_id = f.id
+       WHERE f.fix_id IS NOT NULL AND a.decision_id IN (
+         'fix-question-' || (SELECT COUNT(*) FROM json_each(f.path) WHERE json_extract(value, '$.leg') = 'fix'),
+         'review-question-' || (SELECT COUNT(*) FROM json_each(f.path) WHERE json_extract(value, '$.leg') = 'review'))
+       ORDER BY answered_at DESC`, repo, repo, JSON.stringify(questions.map((q) => q.ticket_id)));
     // B-257: each with the station it reached, so a station function tells an implement run that
     // opened a PR from one that answered `delivered` by Baton's record, not by git.
     const legs = this.rows<{ ticket_id: string; leg: string; nonce: string; evidence: string; reached: string; from_station: string; finished_at: number; outputs: string }>(
-      `SELECT c.ticket_id, l.leg, c.nonce, l.evidence, l.to_station AS reached, l.from_station, l.finished_at,
+      `WITH ${fixedWindow}, reviewed AS (
+         SELECT f.id, COALESCE((SELECT l.id FROM claims c JOIN claim_legs l ON l.claim_id = c.id
+           WHERE c.ticket_id = f.id AND l.leg = 'review' AND l.id < f.fix_id
+             AND l.finished_at IS NOT NULL AND l.evidence IS NOT NULL ORDER BY l.id DESC LIMIT 1), f.fix_id) AS review_id
+         FROM fixed f WHERE f.fix_id IS NOT NULL
+       ), anchors AS (
+         SELECT r.id, COALESCE((SELECT l.id FROM claims c JOIN claim_legs l ON l.claim_id = c.id
+           WHERE c.ticket_id = r.id AND l.leg = 'run-tests' AND l.id < r.review_id
+             AND l.finished_at IS NOT NULL AND l.evidence IS NOT NULL ORDER BY l.id DESC LIMIT 1), r.review_id) AS first_id
+         FROM reviewed r
+       ), recent AS (
+         SELECT l.id FROM claim_legs l JOIN claims c ON c.id = l.claim_id JOIN tickets t ON t.id = c.ticket_id
+         WHERE ${live} AND l.evidence IS NOT NULL AND l.finished_at IS NOT NULL
+         ORDER BY l.finished_at DESC, l.claim_id DESC, l.seq DESC LIMIT ${SYNC_RECORD_MAX}
+       ), retained AS (
+         SELECT l.id FROM anchors a JOIN claims c ON c.ticket_id = a.id JOIN claim_legs l ON l.claim_id = c.id
+         WHERE l.id >= a.first_id AND l.leg IN ('run-tests', 'review', 'fix')
+           AND l.evidence IS NOT NULL AND l.finished_at IS NOT NULL
+       )
+       SELECT c.ticket_id, l.leg, c.nonce, l.evidence, l.to_station AS reached, l.from_station, l.finished_at,
           (SELECT json_group_array(json_object('name', o.name, 'schema', o.schema, 'value', json(o.value_json)))
            FROM leg_outputs o WHERE o.run_id = l.run_id AND o.value_json IS NOT NULL AND o.ticket_id = c.ticket_id) AS outputs
-       FROM claim_legs l JOIN claims c ON c.id = l.claim_id JOIN tickets t ON t.id = c.ticket_id
-       WHERE ${live} AND l.evidence IS NOT NULL AND l.finished_at IS NOT NULL ORDER BY l.finished_at DESC, l.claim_id DESC, l.seq DESC LIMIT ${SYNC_RECORD_MAX}`, repo);
+       FROM (SELECT id FROM recent UNION SELECT id FROM retained) picked
+       JOIN claim_legs l ON l.id = picked.id JOIN claims c ON c.id = l.claim_id
+       ORDER BY l.finished_at DESC, l.claim_id DESC, l.seq DESC`, repo, repo);
     // R-BTN-10 (§4.3): every unconfirmed end that named evidence, with what it named — what the
     // sync attests `std:git.evidence@1` for. A `done` is confirmed by closure whatever it named, so
     // it is not listed. Oldest first, as many as one post's attestations may carry.
@@ -2934,12 +3005,22 @@ export class Claims {
       // could write (the owner, 2026-11-03, "Through Baton, not git"). The answer is one of the
       // decision's options; an option's grant is applied here, in the answer's own transaction
       // (the owner, 2026-11-03, "The answer carries the grant"): no separate grant step.
+      const dependency = isImplementDependencyDecision(a.decision);
       const d = this.c.blocks.postedDecision(ticket, a.decision);
       if (!d) throw new BatonError('not-found', `${ticket} has no open ${a.decision} decision`);
       const option = d.options.find((o) => o.id === a.answer);
       if (!option) throw new BatonError('invalid-params', `${a.decision} offers ${d.options.length ? d.options.map((o) => o.id).join(', ') : 'no options'}, not ${a.answer}`);
+      if (dependency && a.answer === 'depend') {
+        const deps = this.rows<{ depends_on: string }>('SELECT depends_on FROM tickets WHERE id = ?', ticket)[0]?.depends_on;
+        if (!(JSON.parse(deps ?? '[]') as string[]).some((id) => (!id.includes(':') || repositoryOf(id) === repositoryOf(ticket))
+          && dependLabel(id.includes(':') ? localOf(id) : id) === option.label)) {
+          throw new BatonError('conflict', `land and sync the dependency before answering depend: ${option.label}`);
+        }
+      }
+      if (dependency && a.answer === 'park') this.hold(ticket, 'parked', actor);
       this.c.blocks.answerPosted(ticket, a.decision, a.answer, owner, this.c.now(), option.label);
       if (option.grants) this.grantRuns(ticket, actor, option.grants.leg, option.grants.runs);
+      if (option.hold) this.hold(ticket, option.hold, actor);
       this.c.noProgress?.settle(ticket);
       this.event('admin', actor, { act: 'resolve', decision: a.decision, answer: a.answer, ...(option.grants ? { grants: option.grants } : {}) }, ticket);
       return { ok: true };
