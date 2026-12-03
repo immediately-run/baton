@@ -529,7 +529,7 @@ is stale. Never edit it by hand.
 | S-BTN-370 | blind passes, one merge | [`15-verification.md`](BATON_SPEC/15-verification.md) |
 | S-BTN-371 | no progress | [`15-verification.md`](BATON_SPEC/15-verification.md) |
 | S-BTN-372 | a host's test bound | [`15-verification.md`](BATON_SPEC/15-verification.md) |
-| S-BTN-373 | an unread dependency check | [`15-verification.md`](BATON_SPEC/15-verification.md) |
+| S-BTN-375 | an unread dependency check | [`15-verification.md`](BATON_SPEC/15-verification.md) |
 
 ## Gates
 

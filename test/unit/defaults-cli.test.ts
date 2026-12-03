@@ -1628,7 +1628,7 @@ esac
       writeFileSync(join(checkout, '.baton', 'baton.json'), JSON.stringify({ agent_command: `node ${JSON.stringify(agent)}` }));
       writeFileSync(agent, `console.log('dependency B-167 Default branch lacks the parser')\n`);
       const sha = commitAll(checkout);
-      const stub = await load(join(ROOT, '.baton/courses/create-pr/legs/implement.mjs'));
+      const stub = await load(join(root, '.baton/courses/create-pr/legs/implement.mjs'));
       const ctx = { checkout, ticket: { id: 'B-166' }, leg: 'implement', snapshot: { sha }, claim: { station: 'filed' } };
       const refs = () => execFileSync('git', ['for-each-ref'], { cwd: checkout, encoding: 'utf8' });
       const before = refs();
@@ -1657,7 +1657,7 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
     }
   });
 
-  it('S-BTN-373: the implement stub distinguishes an unread forge from a mapped PR', async () => {
+  it('S-BTN-375: the implement stub distinguishes an unread forge from a mapped PR', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'baton-dependency-read-'));
     const checkout = join(dir, 'checkout');
     const remote = join(dir, 'remote');
@@ -1675,7 +1675,7 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       mkdirSync(join(checkout, '.baton'));
       writeFileSync(join(checkout, '.baton', 'baton.json'), JSON.stringify({ agent_command: 'echo dependency B-167 Missing parser' }));
       const sha = commitAll(checkout);
-      const stub = await load(join(ROOT, '.baton/courses/create-pr/legs/implement.mjs'));
+      const stub = await load(join(root, '.baton/courses/create-pr/legs/implement.mjs'));
       const ctx = { checkout, ticket: { id: 'B-166' }, leg: 'implement', snapshot: { sha }, claim: { station: 'filed' } };
       vi.stubEnv('BATON_TEST_ORIGINAL_PATH', process.env.PATH);
       vi.stubEnv('PATH', `${dir}:${process.env.PATH}`);
@@ -1685,7 +1685,7 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       writeFileSync(gh, `#!/bin/sh\nprintf '%s\\n' "gh: $BATON_FAKE_SECRET" 'Bad Gateway (HTTP 502)' '${'x'.repeat(250)}' >&2\nexit 1\n`, { mode: 0o755 });
       await expect(stub.run(ctx)).rejects.toMatchObject({
         type: 'error.transient',
-        message: /^cannot accept dependency verdict: could not read PRs in o\/r: exit 1: gh: \*\*\* Bad Gateway \(HTTP 502\) x{1,199}…$/,
+        message: expect.stringMatching(/^cannot accept dependency verdict: could not read PRs in o\/r: exit 1: gh: \*\*\* Bad Gateway \(HTTP 502\) x{1,199}…$/),
       });
       const reply = [{ number: 42, state: 'closed', head: { ref: 'claude/B-166-deleted', sha, repo: { id: 1 } }, base: { repo: { id: 1 } }, updated_at: new Date().toISOString() }];
       writeFileSync(gh, `#!/bin/sh\necho '${JSON.stringify(reply)}'\n`);
