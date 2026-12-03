@@ -60,7 +60,11 @@
           "inference:codegen-implement"
         ]
       },
-      "label": "Implement it and open the PR, or find it delivered"
+      "label": "Implement it and open the PR, or find it delivered",
+      "suspend_output": {
+        "name": "implement-dependency",
+        "schema": "std:ticket-dependency@1"
+      }
     },
     "run-tests": {
       "from": [

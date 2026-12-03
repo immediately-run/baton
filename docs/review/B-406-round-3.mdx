@@ -1,0 +1,13 @@
+---
+title: B-406 review round 3
+description: Findings and disposition for the third review of Baton-owned ticket status.
+---
+
+[Round 3](https://github.com/immediately-run/baton/pull/578#pullrequestreview-6163613211)
+reviewed head `dac5c830` against `2e3bc5b8`. The verdict was changes requested.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: Dibber validation reports 74 problems](https://github.com/immediately-run/baton/pull/578#discussion_r4778047582) | Dibber 0.5.0 still reports byte-identical diagnostics on the refreshed branch and clean main at `749a37fc`, beginning with `tickets/R3-1210.mdx` (R-DIB-14). The exit criterion remains unmet pending a separate fix on main. |
+| [Should-fix: S-BTN-43 does not exercise a historical withdrawal](https://github.com/immediately-run/baton/pull/578#discussion_r4778047595) | Round 3 verified the existing fix in `5970cd29`: the test seeds a historical withdrawal and verifies it does not unblock a dependent. |
+| B-442 archive conflict in the merge preview | Preserved main's archive move and closure record. The repository source treats this archive entry as historical, not as live work. |

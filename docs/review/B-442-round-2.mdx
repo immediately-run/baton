@@ -1,0 +1,13 @@
+---
+title: B-442 review round 2
+description: Finding and fix for the dependency verdict's forge read.
+---
+
+[Review of `89a5d7b7`](https://github.com/immediately-run/baton/pull/577#pullrequestreview-6151199428)
+asked for changes.
+
+- [Blocking: unrelated PR history could exhaust the read budget](https://github.com/immediately-run/baton/pull/577#discussion_r4769884358).
+  The stub checks explicit PR numbers directly and reads the forge's newest updates only
+  through the leg's start window. It still refuses incomplete recent readings. The regression
+  covers 5,200 unrelated closed PRs, a mapped closed PR on a later relevant page, and a recent
+  range that exceeds the budget.
