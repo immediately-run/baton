@@ -319,6 +319,31 @@ describe('S-BTN-41 the runner', () => {
     ]);
   }, 30_000);
 
+  it('S-BTN-37: a sync after close can remove the self-loop without stranding the claim or the slot', async () => {
+    const loop = { ...relay, legs: { ...relay.legs,
+      check: { from: ['built'], to: ['built', 'checked'], max_runs: 2 },
+      merge: { ...relay.legs.merge, from: ['built', 'checked'] },
+    } };
+    home.write('.baton/courses/relay/course.json', `${JSON.stringify(loop, null, 2)}\n`);
+    home.leg('check', `return { reached: 'built', next: 'merge' };`);
+    home.leg('build', `return { reached: 'built', next: 'check' };`);
+    home.commit();
+    const atCheck = placed('built', [['build', 'built']], [['check', 'ready']]);
+    await home.post({ 'T-1': atCheck }, undefined, { course: loop });
+    const runner = makeRunner({ bounds: { maxLegs: 1 } }, async (req) => {
+      if (new URL(req.url).pathname.endsWith('/end') && (await req.clone().json()).finished_self_loop) {
+        // The closing commit exists; the snapshot drops only the self-loop outcome.
+        expect(home.git('log', '-1', '--format=%s')).toBe('baton:close check');
+        await home.post({ 'T-1': atCheck, 'T-2': placed('filed', [], [['build', 'ready']]) },
+          [ticket('T-1', { course_id: 'relay' }), ticket('T-2', { course_id: 'relay' })], { version: 4 });
+      }
+      return hostCall(req);
+    });
+    expect(await runner.runOnce()).toMatchObject({ ticket: 'docs:T-1', end_reason: 'suspended:built' });
+    expect(await rows('SELECT id FROM claims WHERE status = ?', 'active')).toEqual([]);
+    expect(await runner.runOnce()).toMatchObject({ ticket: 'docs:T-2', end_reason: 'suspended:built' });
+  });
+
   it('a done end whose outputs fail its arrival is given up the same way', async () => {
     const END = { ...relay, stations: { ...relay.stations, merged: { ...relay.stations.merged, entry: [{ output: 'artifact', schema: 'std:url@1' }] } } };
     home.write('.baton/courses/relay/course.json', `${JSON.stringify(END, null, 2)}\n`);

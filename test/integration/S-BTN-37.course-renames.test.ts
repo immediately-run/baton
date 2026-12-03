@@ -43,6 +43,30 @@ beforeEach(async () => {
 });
 
 describe('S-BTN-37 a course changes under a claim (renames)', () => {
+  it('settles a closed self-loop as a suspension if a sync removed its outcome (B-391)', async () => {
+    const graph = (to: string | string[]) => ({ ...roadmapPr, legs: { ...roadmapPr.legs,
+      fix: { ...fix, to },
+    } });
+    git.registry = [course(4, 3, { course: graph(['reviewed', 'fixed']) })];
+    expect(await git.post()).toMatchObject({ status: 200 });
+    const runner = await register('vm-a', { concurrency: 1 });
+    const { json: c } = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:T-1' });
+    expect(await advance('vm-a', runner.secret, c.claim_id, { leg: 'fix' })).toMatchObject({ status: 200 });
+    const end = { end_reason: 'suspended:reviewed', finished_self_loop: true, ended_at_sha: 'a'.repeat(40) };
+
+    git.registry = [course(5, 3, { course: graph('fixed') })];
+    expect(await git.post()).toMatchObject({ status: 200 });
+    expect(await rows('SELECT version FROM courses WHERE id = ?', 'roadmap-pr')).toEqual([{ version: 5 }]);
+    expect(await endClaim('vm-a', runner.secret, c.claim_id, end)).toMatchObject({ status: 200 });
+    expect(await rows('SELECT status, end_reason FROM claims WHERE id = ?', c.claim_id)).toEqual([
+      { status: 'completed', end_reason: 'suspended:reviewed' },
+    ]);
+    expect(await rows('SELECT to_station, abandoned_at FROM claim_legs WHERE claim_id = ?', c.claim_id)).toEqual([
+      { to_station: null, abandoned_at: T0 },
+    ]);
+    expect(await claimItem('vm-a', runner.secret, { ticket_id: 'docs:T-2' })).toMatchObject({ status: 200 });
+  });
+
   it('a renamed leg carries its claims, its runs and old names over', async () => {
     const w1 = await register('vm-a');
     const w2 = await register('vm-b');

@@ -2438,7 +2438,8 @@ export class Claims {
       return { reached: e.reached ?? c.station, finished: !!run && !!e.reached && e.reached !== c.station };
     }
     const station = resolveStation(g, c.station) ?? c.station;
-    const outcomes = run ? g.legs.get(resolveLeg(g, run.leg) ?? '')?.to ?? [] : [];
+    const leg = run ? resolveLeg(g, run.leg) : null;
+    const outcomes = leg ? g.legs.get(leg)!.to : [];
     const allowed = new Set([station, ...outcomes]);
     let reached = station;
     if (e.reached) {
@@ -2453,9 +2454,16 @@ export class Claims {
     } else if (e.end_reason === 'done' && outcomes.length === 1) {
       reached = outcomes[0];
     }
-    // S-BTN-63: resting at `from` normally gives up the run. A runner suspending after a
-    // completed self-loop explicitly reports it with evidence; the graph must allow that loop.
+    // S-BTN-63 / S-BTN-37: a closed loop counts only in the current graph. If a sync
+    // removed just the outcome, accept the pinned loop's report as a suspension at `from`.
     if (e.finished_self_loop && (reached !== station || !outcomes.includes(reached))) {
+      if (reached === station && run && leg && leaves(g, leg, station)) {
+        const { graph: pinned } = this.contract(c.id, g);
+        const oldLeg = pinned.legs.get(run.contract_leg ?? run.leg);
+        if (oldLeg?.from.some((from) => resolveStation(g, from) === station && oldLeg.to.includes(from))) {
+          return { reached, finished: false };
+        }
+      }
       throw new BatonError('invalid-params', 'finished_self_loop: the running leg must have its current station as an outcome');
     }
     return { reached, finished: outcomes.includes(reached) && (reached !== station || e.finished_self_loop) };
