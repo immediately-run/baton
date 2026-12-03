@@ -512,7 +512,6 @@ type ClaimSeed = {
   start_path?: string; course_id?: string; confirmed_at?: number; ended_at_sha?: string | null;
   end_observation?: number; leg?: string; fence_pending?: number; reap_after?: number;
 };
-/** Seed an already-held claim (or a historical claim) when allocation itself is not under test. */
 /** Record a past delivery that predates the scenario's ticket source. */
 export function seedHistoricalDelivery(ticket: string, at: number, station: string | null = null): Promise<void> {
   return withCore((c) => {
@@ -521,6 +520,14 @@ export function seedHistoricalDelivery(ticket: string, at: number, station: stri
   });
 }
 
+/** Record a past withdrawal for a ticket no longer present in the source. */
+export function seedHistoricalWithdrawal(ticket: string, at: number): Promise<void> {
+  return withCore((core) => insertFixture(core.store, 'closed_tickets', {
+    ticket_id: ticket, closed_as: 'withdrawn', observation: 0, closed_at: at,
+  }));
+}
+
+/** Seed an already-held claim (or a historical claim) when allocation itself is not under test. */
 export function seedClaim(runnerId: number, ticket: string, at?: number): Promise<number>;
 export function seedClaim(fields: ClaimSeed): Promise<number>;
 export function seedClaim(runnerOrFields: number | ClaimSeed, ticket?: string, at = 0): Promise<number> {

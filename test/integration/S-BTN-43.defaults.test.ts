@@ -31,7 +31,7 @@ import { initMain, parseSyncArgs, syncMain } from '../../src/defaults/cli';
 const init = (root: string, ...argv: string[]) => initMain(argv, { root, log: () => {} });
 import type { PrFact } from '../../src/defaults/course-pr';
 import type { BranchCommit } from '../../src/defaults/pr-markers';
-import { ORIGIN, keyCall, register, restorePreUnrankedIn, rows, setAdminKeys, setClock, syncToken, seedClaim, seedClaimLeg, seedHistoricalDelivery, withCore } from '../helpers';
+import { ORIGIN, keyCall, register, restorePreUnrankedIn, rows, setAdminKeys, setClock, syncToken, seedClaim, seedClaimLeg, seedHistoricalDelivery, seedHistoricalWithdrawal, withCore } from '../helpers';
 import { makeKey } from '../lib/sshKeys';
 import { dibberWords } from '../../src/defaults/dibber';
 
@@ -323,10 +323,7 @@ describe('S-BTN-43 a repository with no course code', () => {
     // Both dependencies are absent from this snapshot; only the recorded delivery counts.
     const closedAt = T0 - 86_400_000;
     await seedHistoricalDelivery('docs:T-8', closedAt);
-    await withCore((core) => {
-      core.store.exec(`INSERT INTO closed_tickets (ticket_id, closed_as, observation, closed_at)
-        VALUES (?, 'withdrawn', 0, ?)`, 'docs:T-9', closedAt);
-    });
+    await seedHistoricalWithdrawal('docs:T-9', closedAt);
     await repo.sync();
     expect(await nextOf('T-2')).toEqual([{ leg: 'implement', state: 'ready', waiting_on: null }]);
     expect(await nextOf('T-3')).toEqual([{ leg: 'implement', state: 'waiting', waiting_on: 'dependencies' }]);
