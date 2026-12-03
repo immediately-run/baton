@@ -2707,20 +2707,55 @@ export class Claims {
          SELECT a.id FROM claims c JOIN claim_legs a ON a.claim_id = c.id
          WHERE c.ticket_id = t.id AND a.finished_at IS NOT NULL AND a.to_station != a.from_station
          ORDER BY c.id DESC, a.seq DESC LIMIT 1)`, repo, REVIEW_QUESTION_SCHEMA);
+    // At fixed, the gate and review leading into this series of fixes are live placement
+    // evidence. Keep that suffix even if other tickets fill the repository journal.
+    const fixedWindow = `fixed AS (
+      SELECT t.id, s.path, (SELECT l.id FROM claims c JOIN claim_legs l ON l.claim_id = c.id
+        WHERE c.ticket_id = t.id AND l.leg = 'fix' AND l.to_station = s.station
+          AND l.finished_at IS NOT NULL AND l.evidence IS NOT NULL ORDER BY l.id DESC LIMIT 1) AS fix_id
+      FROM tickets t JOIN ticket_stations s ON s.ticket_id = t.id
+      WHERE ${live} AND s.station = 'fixed' AND json_extract(s.path, '$[#-1].leg') IN ('fix', 'run-tests')
+    )`;
     const answers = this.rows<{ ticket_id: string; decision_id: string; answer: string; answered_at: number }>(
-      `SELECT * FROM (
+      `WITH ${fixedWindow}
+       SELECT * FROM (
          SELECT a.ticket_id, a.decision_id, a.answer, a.answered_at FROM decision_answers a CROSS JOIN tickets t ON t.id = a.ticket_id
          WHERE ${live} ORDER BY a.answered_at DESC LIMIT ${SYNC_RECORD_MAX})
        UNION SELECT a.ticket_id, a.decision_id, a.answer, a.answered_at FROM decision_answers a
-       JOIN json_each(?) q ON q.value = a.ticket_id ORDER BY answered_at DESC`, repo, JSON.stringify(questions.map((q) => q.ticket_id)));
+       WHERE a.ticket_id IN (SELECT value FROM json_each(?))
+       UNION SELECT a.ticket_id, a.decision_id, a.answer, a.answered_at FROM fixed f JOIN decision_answers a ON a.ticket_id = f.id
+       WHERE f.fix_id IS NOT NULL AND a.decision_id IN (
+         'fix-question-' || (SELECT COUNT(*) FROM json_each(f.path) WHERE json_extract(value, '$.leg') = 'fix'),
+         'review-question-' || (SELECT COUNT(*) FROM json_each(f.path) WHERE json_extract(value, '$.leg') = 'review'))
+       ORDER BY answered_at DESC`, repo, repo, JSON.stringify(questions.map((q) => q.ticket_id)));
     // B-257: each with the station it reached, so a station function tells an implement run that
     // opened a PR from one that answered `delivered` by Baton's record, not by git.
     const legs = this.rows<{ ticket_id: string; leg: string; nonce: string; evidence: string; reached: string; from_station: string; finished_at: number; outputs: string }>(
-      `SELECT c.ticket_id, l.leg, c.nonce, l.evidence, l.to_station AS reached, l.from_station, l.finished_at,
+      `WITH ${fixedWindow}, reviewed AS (
+         SELECT f.id, COALESCE((SELECT l.id FROM claims c JOIN claim_legs l ON l.claim_id = c.id
+           WHERE c.ticket_id = f.id AND l.leg = 'review' AND l.id < f.fix_id
+             AND l.finished_at IS NOT NULL AND l.evidence IS NOT NULL ORDER BY l.id DESC LIMIT 1), f.fix_id) AS review_id
+         FROM fixed f WHERE f.fix_id IS NOT NULL
+       ), anchors AS (
+         SELECT r.id, COALESCE((SELECT l.id FROM claims c JOIN claim_legs l ON l.claim_id = c.id
+           WHERE c.ticket_id = r.id AND l.leg = 'run-tests' AND l.id < r.review_id
+             AND l.finished_at IS NOT NULL AND l.evidence IS NOT NULL ORDER BY l.id DESC LIMIT 1), r.review_id) AS first_id
+         FROM reviewed r
+       ), recent AS (
+         SELECT l.id FROM claim_legs l JOIN claims c ON c.id = l.claim_id JOIN tickets t ON t.id = c.ticket_id
+         WHERE ${live} AND l.evidence IS NOT NULL AND l.finished_at IS NOT NULL
+         ORDER BY l.finished_at DESC, l.claim_id DESC, l.seq DESC LIMIT ${SYNC_RECORD_MAX}
+       ), retained AS (
+         SELECT l.id FROM anchors a JOIN claims c ON c.ticket_id = a.id JOIN claim_legs l ON l.claim_id = c.id
+         WHERE l.id >= a.first_id AND l.leg IN ('run-tests', 'review', 'fix')
+           AND l.evidence IS NOT NULL AND l.finished_at IS NOT NULL
+       )
+       SELECT c.ticket_id, l.leg, c.nonce, l.evidence, l.to_station AS reached, l.from_station, l.finished_at,
           (SELECT json_group_array(json_object('name', o.name, 'schema', o.schema, 'value', json(o.value_json)))
            FROM leg_outputs o WHERE o.run_id = l.run_id AND o.value_json IS NOT NULL AND o.ticket_id = c.ticket_id) AS outputs
-       FROM claim_legs l JOIN claims c ON c.id = l.claim_id JOIN tickets t ON t.id = c.ticket_id
-       WHERE ${live} AND l.evidence IS NOT NULL AND l.finished_at IS NOT NULL ORDER BY l.finished_at DESC, l.claim_id DESC, l.seq DESC LIMIT ${SYNC_RECORD_MAX}`, repo);
+       FROM (SELECT id FROM recent UNION SELECT id FROM retained) picked
+       JOIN claim_legs l ON l.id = picked.id JOIN claims c ON c.id = l.claim_id
+       ORDER BY l.finished_at DESC, l.claim_id DESC, l.seq DESC`, repo, repo);
     // R-BTN-10 (§4.3): every unconfirmed end that named evidence, with what it named — what the
     // sync attests `std:git.evidence@1` for. A `done` is confirmed by closure whatever it named, so
     // it is not listed. Oldest first, as many as one post's attestations may carry.
@@ -2944,6 +2979,7 @@ export class Claims {
       if (!option) throw new BatonError('invalid-params', `${a.decision} offers ${d.options.length ? d.options.map((o) => o.id).join(', ') : 'no options'}, not ${a.answer}`);
       this.c.blocks.answerPosted(ticket, a.decision, a.answer, owner, this.c.now(), option.label);
       if (option.grants) this.grantRuns(ticket, actor, option.grants.leg, option.grants.runs);
+      if (option.hold) this.hold(ticket, option.hold, actor);
       this.c.noProgress?.settle(ticket);
       this.event('admin', actor, { act: 'resolve', decision: a.decision, answer: a.answer, ...(option.grants ? { grants: option.grants } : {}) }, ticket);
       return { ok: true };
