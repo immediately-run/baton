@@ -5,9 +5,9 @@ description: "Every ticket lives in Baton; a ticket-source file is optional. A p
 # Proposal — Baton-born tickets: definitions in git, instances in Baton, payloads in a content store
 
 **Status:** proposal, not built. When built, its parts join:
-- BATON_SPEC §4 (tickets and the ticket source);
-- §5 (the selector, R-BTN-205; outputs, R-BTN-82);
-- §6.5 (waiting for a time, R-BTN-89).
+- [BATON_SPEC §4](../BATON_SPEC/04-tickets-syncs-board.md#sec-4) (tickets and the ticket source);
+- [§5](../BATON_SPEC/05-courses.md#sec-5) (the selector, R-BTN-205; outputs, R-BTN-82);
+- [§6.5](../BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-5) (waiting for a time, R-BTN-89).
 
 It replaces the series in the [conditions proposal](conditions.md) §12. Tickets: R3-1259 (to be
 re-scoped) and B-50. The issues proposal (`spec/proposals/issues.md`, [#605](https://github.com/immediately-run/baton/pull/605)) is amended to match (§11).
@@ -101,8 +101,9 @@ exception: it is an instance of its home parent (the issues proposal §10.1, and
   conditions. Its fields are filter fields only (R-BTN-33): those the parent declares, and those
   its trigger supplies (§5.3).
 - **What a runner reads.** R-BTN-74's `read` of a Baton-born ticket returns the parent's body, the
-  instance's fields and its payload pointer. Its version is Baton's `v<n>`, and R-BTN-198's
-  staleness compares that.
+  instance's fields and its payload pointer. Its claim response names no `path` and the runner
+  reads no file from the default branch (R-BTN-5). Its version is Baton's `v<n>`, which R-BTN-34's
+  re-verification and R-BTN-198's `ticket.changed` compare.
 
 ### 4.2 Its file is optional, and nothing waits for it
 
@@ -392,8 +393,10 @@ R-BTN-87 is amended to count trigger requests in its envelope.
 ### 8.2 Instances in flight
 
 - Overlap and backlog per parent (§5.1).
-- **Open Baton-born tickets per tenant: at most 1,000, inside the 5,000.** Past that, triggers
-  answer `refused: capacity`, which is transient (§6.2), and the parent shows it.
+- **Open instances per tenant: at most 1,000, inside the 5,000.** Past that, triggers
+  answer `refused: capacity`, which is transient (§6.2), and the parent shows it. The issues
+  proposal's episodes, Baton-born tickets that are not instances (§3), are capped apart (its §5.5);
+  a canary episode is an instance and counts here.
 - Instances count toward R-BTN-149's caps like any ticket. An instance is one generation below its
   parent.
 
@@ -489,6 +492,9 @@ The parent's page always shows:
 - **R-BTN-69**: a parent course declares `instances` and no legs (§5.1).
 - **R-BTN-74**: the ticket source holds the files of tickets that have one. A Baton-born ticket may
   have none; `read` and `version` for one are §4.1's.
+- **R-BTN-5, R-BTN-34**: a Baton-born ticket's claim response names no `path`, its runner reads it
+  through `read` rather than from the default branch, and it is re-verified by Baton's version
+  (§4.1).
 - **R-BTN-82, R-BTN-83**: an instance's outputs are attested by its holder and digest-checked, not
   confirmed from git (§4.3).
 - **R-BTN-86**: children with no file, created by Baton; an `origin: external` instance files none
@@ -503,7 +509,9 @@ The parent's page always shows:
   are Baton-born. `writeSuccessor` is not built; `nextFire` stays, in the selector. R3-1259 is
   re-scoped to this.
 - **The ruling of 2026-10-15.**
-  - Its first half stands: time is data, and Baton computes no schedule.
+  - Its first half stands in part: Baton computes no schedule, and only compares times with its
+    clock; the cron and time zone stay in scripts, now the selector's. But fire times are no longer
+    written to git: Baton stores the selector's list (§5.4).
   - Its second half is replaced: recurring jobs were to be series of child tickets written to git,
     and "a worker-less wait leg Baton completes, which moves a ticket without git" was rejected.
     Instances are created and moved by Baton, without git.
@@ -522,7 +530,11 @@ The parent's page always shows:
   - episodes are Baton-born tickets, not instances, except a canary episode, which is an instance
     of its home parent;
   - decision 1 is a case of §12's decision 1;
-  - its ingest object also counts triggers (§8.1).
+  - its ingest object also counts triggers (§8.1), and its episode changes ride the same batches;
+  - open episodes are capped apart from instances (its §5.5, and §8.2 here);
+  - a canary episode is never written to the issue store, whatever its course's `record` says (its
+    §5.4);
+  - a receiver reports its own failures with source `receiver` (its §4.1).
 
 ## 12. Decisions this needs
 
