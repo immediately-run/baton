@@ -3117,3 +3117,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-470's merge leg ended released:cannot-finish:blocked: #611 (head 724d1c99, CI green, review approved) rebuilds every course's .baton legs from src/, which a merge leg may not land, and the ticket also lists #604, the owner's spec PR, still open. Baton holds B-470 (non-retryable:blocked)
 - **Resolution:** none yet: a merge leg (B-468) runs, so the guard is closed. #611 qualifies for the hand rule once the guard opens and the legs check holds; B-470 closes only when #604 is merged too, which is the owner's
 - **Autonomous handling:** the bundle gate and land leg (B-473, B-474, #613)
+
+## 2026-12-03 15:55 — three tickets close at fixed on owner decisions their legs could not ask; B-468 declined for .baton
+
+- **Host:** bering
+- **Tickets:** B-381, B-382, B-468, B-461
+- **Why it was needed:** B-381 (#615) and B-382 (#614) followed B-380: review recorded an 'Owner decision — leave for the owner' blocking comment, the fix leg found no recorded answer, pushed nothing and ended at fixed with no next leg. The questions never went through std:review-question, so no suspension reached the owner. #615: (a) per-live-runner history budget (recommended) or (b) a fixed per-poll cap. #614: 1a uniform not-found or 1b keep unknown-repository refusals; 2a accept two test retargets or 2b restore import-only tests (reviewer recommends 1b/2a). B-468's merge leg declined #597 for .baton (CI green, review approved); held blocked. B-461 round 8 approved and its merge leg runs
+- **Resolution:** dispatched a sync (attested 3). Put the three decisions to the owner. #597, #611 and #571 wait for the guard to open for the hand rule
+- **Autonomous handling:** review putting owner decisions through std:review-question (suspending) instead of blocking comments; fix able to ask; an end with no next holding for the owner
