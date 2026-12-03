@@ -30,7 +30,7 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
 
   | The ticket source (R-BTN-74) and git: the home repository, and the repositories and PRs its course reads | Baton |
   |---|---|
-  | tickets: bodies, Status notes, ids, statuses, closure, tags | each live ticket's filter fields (R-BTN-33), as a cache; each ticket's course history and position (R-BTN-39) |
+  | tickets: bodies, Status notes, ids, statuses, closure, tags | each live ticket's filter fields (R-BTN-33), updated at each sync (R-BTN-35); each ticket's course history and position (R-BTN-39) |
   | leg evidence: commits, branches, PRs, checks, reviews, closing markers, hand-off documents, a person's answer in git | claims, leases, activities, history, events; attestations (R-BTN-181) |
   | `.baton/`: courses, ticket source, station functions, ranking code, condition bindings; course data | the course registry and each course's opaque data, as posted |
   | transcripts | pointers to them |
