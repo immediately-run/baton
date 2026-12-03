@@ -3093,3 +3093,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-461's run-tests ended without a push and left it unconfirmed with review next. Today 4 of 6 dispatched syncs failed on GitHub: 'GitHub https://api.github.com/graphql (immediately-run/baton): 502' (08:57, now twice) and 'Unexpected end of JSON input' (11:22). Small GraphQL queries from bering answer at the same time, so the sync's large board query is the one failing; push-triggered syncs have succeeded in between
 - **Resolution:** two dispatches, both 502; left for the next sync rather than looping. Unconfirmed ends now depend on the sync, so a failing sync stalls tickets
 - **Autonomous handling:** B-467 (an end stands at once); the sync retrying a 502 with backoff, or reading the board in smaller pages
+
+## 2026-12-03 14:46 — B-379's red is S-BTN-12's 30 s timeout
+
+- **Host:** vltava2
+- **Tickets:** B-379
+- **Why it was needed:** vltava2's session reports B-379's run-tests (after its first fix) ended red at about 13:52 UTC, next fix (run 2 of 30). Its marker on claude/B-379-claim-prefix-parity shows one failure: create-pr-forge.test.ts, 'S-BTN-12: reviews a last-round conflict found by run-tests (approve)', 'Test timed out in 30000ms'; all else passed. The fourth ticket held up by this bound today (B-467, B-468 and B-379 on vltava2; B-377's preflight on bering)
+- **Resolution:** none yet: the next fix leg will likely find nothing B-379 caused. Raising the per-test bound, or resizing vltava2, is put to the owner
+- **Autonomous handling:** S-BTN-12's per-test bound scaled to the host
