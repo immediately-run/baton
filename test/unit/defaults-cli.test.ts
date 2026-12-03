@@ -1746,7 +1746,7 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       });
       fetchRest.mockResolvedValueOnce(Response.json(reply));
       await expect(stub.run(ctx)).rejects.toMatchObject({
-        type: 'error.contract-output', message: 'cannot accept dependency verdict: a mapped PR exists in o/r',
+        type: 'error.contract-output', message: expect.stringMatching(/^cannot accept dependency verdict: a mapped PR exists in o\/r;/),
       });
     } finally {
       vi.unstubAllGlobals();
