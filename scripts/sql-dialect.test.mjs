@@ -62,6 +62,9 @@ it('finds rowid aliases and legacy qualified quotes, not string values', () => {
 
 it('distinguishes named bind parameters from rowid aliases', () => {
   expect(dialectUses('SELECT :oid, @oid, $oid, :rowid, @_rowid_, @changes, t.oid FROM t').uses).toEqual(['rowid']);
+  expect(dialectUses('SELECT $name(oid), $name::oid(rowid), :name(_rowid_), @name(oid--rowid), t.oid FROM t').uses)
+    .toEqual(['rowid']);
+  expect(dialectUses('SELECT MAX($name(a,b)) FROM t').uses).toEqual([]);
 });
 
 it('checks quoted function and dialect names and parenthesized parameters in syntax positions', () => {
@@ -124,10 +127,13 @@ it('reports unresolved interpolations in transaction statements', () => {
     'store.exec(`RELEASE ${name}`);',
     'store.exec(`COMMIT TRANSACTION ${suffix}`);',
     'store.exec(`END TRANSACTION ${suffix}`);',
+    'store.exec(`END ${keyword}`);',
+    'store.exec(`/* done */ END ${keyword}; -- done`);',
     'const note = `with ${name} attached`;',
+    'const label = `End ${name} of report`;',
   ].join('\n'));
   expect(uses.map(({ key, line }) => [key.split(' | ')[1], line])).toEqual(
-    [1, 2, 3, 4, 5, 6].map((line) => ['unresolved SQL interpolation', line]),
+    [1, 2, 3, 4, 5, 6, 7, 8].map((line) => ['unresolved SQL interpolation', line]),
   );
 });
 

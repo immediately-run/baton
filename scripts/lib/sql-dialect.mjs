@@ -6,15 +6,16 @@ import ts from 'typescript';
 const fingerprintOf = (tokens) => createHash('sha256').update(JSON.stringify(tokens)).digest('hex').slice(0, 16);
 const rowidNames = new Set(['ROWID', '_ROWID_', 'OID']);
 const interpolation = /\0[0-9a-f]{16}\0/g;
+// Freeze the original tokenization for debt keys, independent of recognition changes.
+const debtPattern = /--[^\r\n]*|\/\*[\s\S]*?\*\/|'(?:''|[^'])*'|"(?:""|[^"])*"|`(?:``|[^`])*`|\[[^\]]*\]|[\w$]+|[^\s]/g;
+const namedParameter = /[:@$][\w$]+(?:::[\w$]+)*(?:\([^\s)]*\))?/;
+const sqlPattern = new RegExp(`${namedParameter.source}|${interpolation.source}|${debtPattern.source}`, 'g');
 
-function sqlTokens(sql) {
-  return [...sql.matchAll(/--[^\r\n]*|\/\*[\s\S]*?\*\/|'(?:''|[^'])*'|"(?:""|[^"])*"|`(?:``|[^`])*`|\[[^\]]*\]|[:@][\w$]+|[\w$]+|[^\s]/g)]
+function sqlTokens(sql, pattern = sqlPattern) {
+  return [...sql.matchAll(pattern)]
     .map(([token]) => token)
     .filter((token) => !token.startsWith('--') && !token.startsWith('/*'));
 }
-
-// Match named parameters as units without changing the existing debt keys for those statements.
-const fingerprintTokens = (tokens) => tokens.flatMap((token) => /^[:@][\w$]/.test(token) ? [token[0], token.slice(1)] : [token]);
 
 /** This is a debt linter, not a SQL parser. Tokenize enough to ignore comments and string
  *  values, and to tell scalar MAX from aggregate MAX even with nested calls and subqueries. */
@@ -54,14 +55,22 @@ export function dialectUses(sql) {
       }
     }
   }
-  return { uses, fingerprint: fingerprintOf(fingerprintTokens(tokens)) };
+  return { uses, fingerprint: fingerprintOf(sqlTokens(sql, debtPattern)) };
 }
 
-function looksLikeSql(tokens) {
+function looksLikeSql(tokens, variant) {
   // Recognize statements and common clause fragments, not arbitrary TypeScript templates.
   const [first, ...rest] = tokens.map((token) => token.toUpperCase());
   if (first === 'WITH') return rest.some((word) => /^(AS|SELECT|INSERT|UPDATE|DELETE)$/.test(word));
-  if (first === 'END') return rest[0] === 'TRANSACTION';
+  if (first === 'END') {
+    if (rest[0] === 'TRANSACTION') return true;
+    // END may take an optional TRANSACTION keyword. Accept opaque tokens in that slot,
+    // but not prose with static words after the interpolation, e.g. "End ... of report".
+    const [head, ...tail] = sqlTokens(variant);
+    const opaque = (token) => token?.startsWith('\0') && token.length > 1;
+    const firstStatic = tail.find((token) => !opaque(token));
+    return head?.toUpperCase() === 'END' && opaque(tail[0]) && (firstStatic === undefined || firstStatic === ';');
+  }
   if (/^(BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE)$/.test(first)) return true;
   return /^(SELECT|INSERT|UPDATE|DELETE|REPLACE|PRAGMA|CREATE|ALTER|DROP|VALUES|WHERE|FROM|JOIN|EXPLAIN|VACUUM|ATTACH|DETACH)$/.test(first);
 }
@@ -73,9 +82,9 @@ export function sourceUses(path, text) {
     const seen = new Set();
     for (const variant of variants) {
       const sql = variant.replace(interpolation, ' ');
-      if (sql !== variant && looksLikeSql(sqlTokens(sql))) {
+      if (sql !== variant && looksLikeSql(sqlTokens(sql), variant)) {
         // Include the opaque expression and its position in the debt fingerprint.
-        const fingerprint = fingerprintOf([fingerprintTokens(sqlTokens(variant)), variant.match(interpolation)]);
+        const fingerprint = fingerprintOf([sqlTokens(variant, debtPattern), variant.match(interpolation)]);
         if (!seen.has(fingerprint)) findings.push({ key: `${path} | unresolved SQL interpolation | ${fingerprint}`, line });
         seen.add(fingerprint);
       }
