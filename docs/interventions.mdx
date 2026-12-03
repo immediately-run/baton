@@ -2973,3 +2973,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-404's review ended verdict owner with a valid std:review-question@1 output ("Should B-404 be coordinated with an owner-managed sync CLI upgrade, or deferred until that upgrade is ready?"), and the claim ended released:cannot-finish:contract-output; Baton opened only baton:retries. B-462's review on 2026-12-02 ended the same way, so its question never reached Baton either. bering's runner runs CLI 8cfa45d9 (2026-12-01 14:20), which has no review-question support; B-437 added it after (02cc06f7, 6065e428). The stubs come from the course source on main and emit it; vltava2's 6ffa5c94 has it
 - **Resolution:** nothing changed on the runner: a re-pin and restart is the owner's. Both questions put to the owner from the leg archive
 - **Autonomous handling:** a runner should refuse to claim a leg whose stub can emit outputs it cannot post (the course's min_runner_version), not run it and lose the result
+
+## 2026-12-03 07:55 — A sync for B-365's unconfirmed end
+
+- **Host:** bering
+- **Tickets:** B-365
+- **Why it was needed:** B-365's run-tests passed at e9d1100e and the claim ended suspended:fixed; Baton holds it unconfirmed with no reasons, and the last sync (07:30) predates its fix
+- **Resolution:** dispatched baton-sync.yml on main (the owner's approval, 2026-12-02)
+- **Autonomous handling:** B-467 confirms an end by its evidence, so no sync is needed
