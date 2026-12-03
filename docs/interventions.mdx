@@ -3229,3 +3229,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-392's run-tests failed at 'the gate's bound of 1800 s (the leg's)' although the new runner logged 'the test gate's bound is 3600 s on this host'. The leg reads BATON_RUN_TESTS_TIMEOUT_S from its own environment (src/defaults/ticket-state.ts runTestsBound), and bering's executor, Fieldhouse 141b907, does not pass it into the leg; Fieldhouse 42b92f3 ('sandbox/e2b: pass BATON_RUN_TESTS_TIMEOUT_S into the leg (baton B-464)', in ee7f5c9, vltava2's pin) does. So the evening's restart changed nothing for bering's legs
 - **Resolution:** retried B-392 with the owner key (released CLI). Moving bering's executor to ee7f5c9 (or any commit with 42b92f3) is an executor pin change and a restart: the owner's
 - **Autonomous handling:** the runner refusing to start, or saying so plainly, when it announces a host bound its executor cannot pass
+
+## 2026-12-04 00:22 — B-365's review agent idled out with no verdict; retried
+
+- **Host:** bering
+- **Tickets:** B-365
+- **Why it was needed:** B-365's review: 'the agent agent_concluded_idle — quiet past 15 minutes on stdout, wrapper-log, harness-store, processes', then 'printed no verdict … its output was empty', released:cannot-finish:contract-output, held non-retryable:contract-output. An agent that produced nothing is a stall, not a finding
+- **Resolution:** baton owner resolve (released CLI, owner key) baton B-365 baton:retries retry: ok
+- **Autonomous handling:** an idle agent with empty output ending transient, not contract-output (the B-470 class)
