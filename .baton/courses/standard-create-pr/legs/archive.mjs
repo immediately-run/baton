@@ -7077,6 +7077,121 @@ var VALID_FOR = { default_s: 3600, state_s: 24 * 3600, measure_s: 31 * 24 * 3600
 // src/defaults/course-pr.ts
 var CREATE_PR_ASK_DEADLINE_S = 3 * 60 * 60;
 
+// src/shared/mask.mjs
+var BEARER_TOKEN = /(?<![A-Za-z0-9_])(brt|bak|bmcp|bps|bds|bmo|bmr|bor)_[A-Za-z0-9_-]*/g;
+var KEY_BEGIN = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/;
+var KEY_END = /-----END [A-Z0-9 ]*-----/;
+var KEY_HOLD = 16 * 1024;
+function maskKeys(text5) {
+  const lines = text5.split("\n");
+  let held = false;
+  for (let i2 = 0; i2 < lines.length; i2++) {
+    const line = lines[i2];
+    if (!held) {
+      const open = line.search(KEY_BEGIN);
+      if (open < 0) continue;
+      const before = line.slice(0, open);
+      lines[i2] = `${before}***`;
+      held = !KEY_END.test(line.slice(open));
+      continue;
+    }
+    lines[i2] = "***";
+    if (KEY_END.test(line)) held = false;
+  }
+  return lines.join("\n");
+}
+
+// src/runner/mask.ts
+var SECRET_NAME_SUFFIXES = ["_KEY", "_TOKEN", "_SECRET", "_PASSWORD", "_PAT"];
+var SECRET_NAME_EXACT = "PGPASSWORD";
+var MIN_SECRET_BYTES = 8;
+var LEG_MASK_ENV = "BATON_LEG_MASK_ENV";
+function legMaskEnv(env2) {
+  const raw = env2[LEG_MASK_ENV];
+  if (raw === void 0) return [];
+  try {
+    const names = JSON.parse(raw);
+    return Array.isArray(names) && names.every((name2) => typeof name2 === "string") ? names : null;
+  } catch {
+    return null;
+  }
+}
+var namesASecret = (name2) => name2 === SECRET_NAME_EXACT || SECRET_NAME_SUFFIXES.some((suffix2) => name2.endsWith(suffix2));
+function secretValues(env2, maskEnv = []) {
+  const named = new Set(maskEnv);
+  const out = /* @__PURE__ */ new Set();
+  for (const [name2, value] of Object.entries(env2)) {
+    if (typeof value !== "string" || !(named.has(name2) || namesASecret(name2))) continue;
+    if (Buffer.byteLength(value, "utf8") >= MIN_SECRET_BYTES) out.add(value);
+  }
+  return [...out];
+}
+var prefixTable = (length, charAt) => {
+  const fail = new Array(length + 1).fill(0);
+  for (let i2 = 1, k = 0; i2 < length; i2++) {
+    const c = charAt(i2);
+    while (k > 0 && c !== charAt(k)) k = fail[k];
+    if (c === charAt(k)) k++;
+    fail[i2 + 1] = k;
+  }
+  return fail;
+};
+function literalSpans(text5, literals) {
+  const found = [];
+  for (const literal2 of literals) {
+    const n = literal2.length;
+    if (n === 0) continue;
+    const p = n - prefixTable(n, (i2) => literal2.charCodeAt(i2))[n];
+    let from = 0;
+    while (from <= text5.length - n) {
+      const i2 = text5.indexOf(literal2, from);
+      if (i2 < 0) break;
+      let j = i2 + n;
+      while (j < text5.length && text5.charCodeAt(j) === text5.charCodeAt(j - p)) j++;
+      const end = i2 + n + Math.floor((j - i2 - n) / p) * p;
+      const last = found.length > 0 && found[found.length - 1][0] <= i2 ? found[found.length - 1] : null;
+      if (last && i2 < last[1]) last[1] = Math.max(last[1], end);
+      else found.push([i2, end]);
+      from = Math.max(i2 + 1, end - n + 1);
+    }
+  }
+  return mergeSpans(found);
+}
+function mergeSpans(found) {
+  found.sort((a, b) => a[0] - b[0]);
+  const runs = [];
+  for (const [s, e] of found) {
+    const last = runs[runs.length - 1];
+    if (last && s < last[1]) last[1] = Math.max(last[1], e);
+    else runs.push([s, e]);
+  }
+  return runs;
+}
+var maskLiterals = (text5, literals) => {
+  let out = "";
+  let at2 = 0;
+  for (const [s, e] of literalSpans(text5, literals)) {
+    out += `${text5.slice(at2, s)}***`;
+    at2 = e;
+  }
+  return out + text5.slice(at2);
+};
+function maskLegOutput(text5, secrets) {
+  return maskLiteralsAndBearers(maskKeys(text5), secrets);
+}
+var maskLiteralsAndBearers = (text5, secrets) => maskLiterals(text5, secrets).replace(new RegExp(BEARER_TOKEN.source, "g"), "***");
+
+// src/defaults/verification-cause.ts
+function verificationCause(error, extraSecrets = []) {
+  const command = error;
+  const message = typeof command?.stderr === "string" && command.stderr.trim() ? command.stderr : error instanceof Error ? error.message : String(error);
+  const status2 = command?.status != null ? `exit ${command.status}: ` : command?.code ? `${command.code}: ` : "";
+  const maskEnv = legMaskEnv(process.env);
+  if (maskEnv === null) return "diagnostic withheld: invalid masking metadata";
+  const text5 = maskLegOutput(status2 + message, [...secretValues(process.env, maskEnv), ...extraSecrets]).replace(/[\s\u0000-\u001f\u007f-\u009f]+/g, " ").trim();
+  return text5.length > 200 ? `${text5.slice(0, 199)}\u2026` : text5;
+}
+
 // src/defaults/forges/rest.ts
 var sha = (v) => typeof v === "string" && /^[a-f0-9]{40}$/.test(v);
 var prNumber = (v) => typeof v === "number" && Number.isInteger(v) && v > 0 && v <= 999999999;
@@ -7290,12 +7405,16 @@ function inlineList(text5) {
 }
 
 // src/defaults/pr-verify.ts
+function unread(what, error) {
+  return new LegError(error instanceof LegError ? error.type : "error.transient", `${what}: ${verificationCause(error)}`);
+}
 var ancestor = (a, b, run2, checkout) => {
   try {
     run2("git", ["merge-base", "--is-ancestor", a, b], checkout);
     return true;
-  } catch {
-    return false;
+  } catch (e) {
+    if (e?.status === 1) return false;
+    throw unread("could not check git ancestry", e);
   }
 };
 function resolveDelivered(shas, ref2, checkout, run2) {
@@ -7304,8 +7423,9 @@ function resolveDelivered(shas, ref2, checkout, run2) {
     let full;
     try {
       full = run2("git", ["rev-parse", "--verify", "--quiet", `${sha2}^{commit}`], checkout).trim();
-    } catch {
-      throw new LegError("error.contract-output", `the implement agent answered delivered at ${sha2}, which names no commit this checkout knows \u2014 refused`);
+    } catch (e) {
+      if (e?.status !== 1) throw unread(`could not resolve delivered commit ${sha2}`, e);
+      throw new LegError("error.contract-output", `the implement agent answered delivered at ${sha2}, which names no commit this checkout knows \u2014 refused: ${verificationCause(e)}`);
     }
     if (!/^[0-9a-f]{40}$/.test(full) || !full.startsWith(sha2)) throw new LegError("error.contract-output", `the implement agent answered delivered at ${sha2}, which names no commit this checkout knows \u2014 refused`);
     if (!ancestor(full, ref2, run2, checkout)) {

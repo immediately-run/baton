@@ -1075,6 +1075,7 @@ describe('a leg\'s output leaves the runner masked (B-170, R-BTN-144 class 7)', 
       // the stream's last write never completed — read from the environment it was given.
       const script = join(home, 'leak.mjs');
       writeFileSync(script, `export async function run() {
+  if (process.env.BATON_LEG_MASK_ENV !== '["BATON170_TEST_VENDOR"]') throw new Error('missing leg masking policy');
   const key = process.env.BATON170_TEST_API_KEY;
   process.stderr.write('whole key: ' + key + '\\n');
   process.stderr.write('split: ' + key.slice(0, 14) + '\\n' + key.slice(14) + '\\n');
