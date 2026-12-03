@@ -1,0 +1,50 @@
+---
+id: B-472
+status: available
+topics: [baton]
+owns: {}
+prs: []
+title: "B-472 — Failures are recorded on their host and counted by Baton as issues (the issues proposal, step 1)"
+depends_on: []
+updated: 2026-12-03
+tags: [roadmap-item]
+project: baton
+order: 3
+description: "Step 1 of the issues proposal: the runner writes a local record of every failure first, reports its fields, and Baton groups them into atoms and issues with counts, variants and pointers, shown on an Alerts screen. No course, channel or message yet."
+repos: [baton]
+---
+
+**Brief:** the owner, 2026-12-03 (in a Claude Code session on bering), asked for failures grouped "like Sentry", "everything that is to know about the error and its context … persisted, at least locally", Baton computing the fingerprint ("agreed, unless the baton server is down - not fingerprinting in this case is ok"), and on the proposal: "Write it please … integration testing, verification and monitoring should be front and center."
+
+**Spec:** [the issues proposal](../spec/proposals/issues.md), §4, §5 and §10.6's issue list; [R-BTN-33](../spec/BATON_SPEC/01-what-baton-is.md#sec-1), [R-BTN-202](../spec/BATON_SPEC/08-runners.md#sec-8-3), [R-BTN-144](../spec/BATON_SPEC/08-runners.md#sec-8-4).
+
+**Depends on:** none. **Related:** B-470 (failed checks keep their cause), and the proposal's steps 2 to 6, to be filed when this lands.
+
+### What to build
+
+1. **The local record** (proposal §4): only the runner process writes records, beside its local queue; the stub, executor and proxy hand their failures to it. Written and flushed first; the pre-allocated ring; `records` health and durability in the heartbeat; retention by local key; `baton records list` and `show`.
+2. **Reporting** (§4.4, §5.1): `POST …/occurrences`, idempotent by id; invalid fields replaced by `invalid`, never refused; queued reports with `queued: true`, clamped and left out of rate sums.
+3. **Fields and grouping** (§5.2, §5.3): the fields, the keyed `detail_hash` with its normaliser version, the base fingerprint, atoms with running sums and sparse buckets, issues as sets of atoms (with no rules yet, one per base fingerprint), variants. A lint that every report call in Baton's code passes a `key`.
+4. **Limits** (§5.5): the per-repository and tenant rates, the issue caps, retention; occurrence reports in `npm run test:load`.
+5. **The Alerts screen** (§10.6, §12.2): issues with counts, sparkline, variants and record pointers (host, path, durability, `lost`); per runner records health, queue depth and dropped counts.
+
+No episode, course, channel or message is built here: the issue list is read on the screen.
+
+### Trust
+
+Reports come from runner keys granted on the repository and from core; every field is a filter field and is validated before any SQL. A record's text never leaves its host.
+
+### Invariants
+
+- An occurrence is counted once, on exactly one atom; an issue's counts are its atoms' sum.
+- No leg can write a record.
+
+### Exit criteria
+
+- [ ] §11 rows 1, 2, 20, 23, 24 and 25 each have their fault-injection test, on both hosts.
+- [ ] A backlog of 10,000 queued reports delivered in one minute keeps each atom's span and adds nothing to a rate sum.
+- [ ] Named scenarios in §15 when the proposal's parts move into the spec; `npm run typecheck` and `npm test` are green.
+
+## Status
+
+_filed 2026-12-03 as the Needs-you fields; rewritten the same day as step 1 of the issues proposal. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._
