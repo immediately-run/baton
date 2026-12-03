@@ -20,7 +20,7 @@ description: "An old runner lost three owner questions as contract-output, blami
 
 **Depends on:** none.
 
-**Related:** B-470 (a check that fails closed keeps its cause), B-437 (the schema an old runner did not know), B-477 (the stamps this ticket's pre-start check reads).
+**Related:** B-470 (a check that fails closed keeps its cause), B-437 (the schema an old runner did not know), B-477 (the stamps, and the pre-start check that reads them).
 
 ### What is wrong today
 
@@ -28,18 +28,17 @@ On bering, the `review` legs of B-404, B-462 and B-365 each ended `released:cann
 
 ### What to build
 
-1. **The end.** Add `released:unsupported` to §9.4's end reasons and `RELEASE_END_REASONS`, never to `SCRIPT_RELEASE_REASONS`. The claim rests where the leg started. Its `detail` names the unknown `name@version` and the runner's `Baton-Client`.
-2. **Counted as retried (D2, recommended).** `countsAsFailed` counts it, and `nonRetryableClass` gives it no class, so it backs off and holds at the third attempt as `cannot-finish:transient` does (R-BTN-23). It is never `contract-output`'s immediate hold.
+1. **The end.** Add `released:unsupported` to §9.4's end reasons and `RELEASE_END_REASONS`, never to `SCRIPT_RELEASE_REASONS`. Baton's refusal (item 4) reaches it here; B-477's pre-start check is its other way in. The claim rests where the leg started. Its `detail` names the unknown `name@version` and the runner's `Baton-Client`.
+2. **Counted as retried (D2, recommended).** `countsAsFailed` names it explicitly (it does not start `cannot-finish:`), and `nonRetryableClass` gives it no class, so it backs off and holds at the third attempt as `cannot-finish:transient` does (R-BTN-23). It is never `contract-output`'s immediate hold. The run its `advance` recorded in `claim_legs` is given back, so it spends none of the leg's `max_runs` (R-BTN-63).
 3. **The message is named.** An output whose `std:` id the runner's library lacks fails with a message naming the id and saying the runner does not know it, in `checkLegOutputs` and in the channel's `output` and `done` paths. It stays `contract-output` when the runner has no evidence that the leg was entitled to it: a typo is the script's fault. Item 6 adds that evidence.
 4. **Baton names what it lacks.** When Baton refuses an output whose `std:` id its library lacks, the refusal keeps `rule_code: output-invalid` and adds `unsupported: "<id>"` to its body (§14). A new `rule_code` would make an older runner rethrow and be reaped. The runner reads the field and ends `released:unsupported`.
 5. **The cause is kept.** Both refusal paths that end `contract-output` carry Baton's message as the `detail`, masked (R-BTN-144) and bounded to §9.4's 200 characters.
-6. **The pre-start check (lands with B-477).** At a leg's start, a runner whose code lacks an entry the bundle's `// baton-protocol:` stamp names does not run the leg and ends `released:unsupported`. A script with no stamp is not checked.
-7. **The condition.** Baton raises `baton.unsupported` at a `released:unsupported` end, naming the runner, its client build and the entry.
-8. **The build.** A working-tree CLI sends `Baton-Client: baton/<version>+dev.<first 12 hex of HEAD>`. Build metadata takes no part in R-BTN-197's comparison (`src/shared/versions.mjs`). A released CLI's header is unchanged.
+6. **The condition.** Baton raises `baton.unsupported` at a `released:unsupported` end, naming the runner, its client build and the entry.
+7. **The build.** A working-tree CLI sends `Baton-Client: baton/<version>+dev.<first 12 hex of HEAD>`. Build metadata takes no part in R-BTN-197's comparison (`src/shared/versions.mjs`). A released CLI's header is unchanged.
 
 ### Trust
 
-The id, the stamp and Baton's message are text from a leg or from Baton: bounded, masked, shown as text (§12.3), never read for meaning. A script cannot choose `released:unsupported`, and it still counts as a failed attempt, so it is no way out of the retry policy.
+The id, the stamp and Baton's message are text from a leg or from Baton: bounded, masked, shown as text (§12.3), never read for meaning. A script cannot end with `released:unsupported`, and it still counts as a failed attempt, so it is no way out of the retry policy.
 
 ### Invariants
 
@@ -51,10 +50,9 @@ The id, the stamp and Baton's message are text from a leg or from Baton: bounded
 ### Exit criteria
 
 - [ ] A unit test: `checkLegOutputs` with an unknown `std:` id fails naming the id.
-- [ ] An integration test: an `advance` carrying an output with an unknown `std:` id is refused `output-invalid` with `unsupported`; the runner ends `released:unsupported`, which counts as a retried attempt and raises `baton.unsupported`.
+- [ ] An integration test: an `advance` carrying an output with an unknown `std:` id is refused `output-invalid` with `unsupported`; the runner ends `released:unsupported`, which counts as a retried attempt, spends no `max_runs`, and raises `baton.unsupported`.
 - [ ] Unit tests: the `advance` settle and the refused end in `finish` each carry Baton's message as the `detail`.
 - [ ] S-BTN-227's runner half: a working-tree runner's header carries `+dev.<commit>`, and the comparison ignores it.
-- [ ] After B-477: a unit test where a bundle's stamp names an entry the runner lacks ends `released:unsupported` without running the leg.
 - [ ] §9.4, R-BTN-163, R-BTN-197 and §14 amended, with `npm run spec:impact` on each; a new scenario named in §15; `npm test` and `npm run typecheck` green.
 
 ## Status
