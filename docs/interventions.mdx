@@ -3221,3 +3221,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** #611's merge made #604 conflict in 15-verification.md: #604's pending S-BTN-374 and #611's built S-BTN-375 describe the same check
 - **Resolution:** merged main into spec/needs-you-entries: kept S-BTN-375, dropped the pending S-BTN-374 (row and scenarios-pending.json), the history entry now names S-BTN-375; index regenerated; check:spec, check:wiki and link-spec-refs OK; #604 MERGEABLE, for the owner
 - **Autonomous handling:** -
+
+## 2026-12-03 23:23 — bering's 3600 s bound never reaches its legs: its executor predates the pass-through
+
+- **Host:** bering
+- **Tickets:** B-392
+- **Why it was needed:** B-392's run-tests failed at 'the gate's bound of 1800 s (the leg's)' although the new runner logged 'the test gate's bound is 3600 s on this host'. The leg reads BATON_RUN_TESTS_TIMEOUT_S from its own environment (src/defaults/ticket-state.ts runTestsBound), and bering's executor, Fieldhouse 141b907, does not pass it into the leg; Fieldhouse 42b92f3 ('sandbox/e2b: pass BATON_RUN_TESTS_TIMEOUT_S into the leg (baton B-464)', in ee7f5c9, vltava2's pin) does. So the evening's restart changed nothing for bering's legs
+- **Resolution:** retried B-392 with the owner key (released CLI). Moving bering's executor to ee7f5c9 (or any commit with 42b92f3) is an executor pin change and a restart: the owner's
+- **Autonomous handling:** the runner refusing to start, or saying so plainly, when it announces a host bound its executor cannot pass
