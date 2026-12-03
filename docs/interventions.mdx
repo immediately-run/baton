@@ -3165,3 +3165,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** #597 and #611 were held blocked after their merge legs declined .baton, and after #571 merged both are CONFLICTING with main. B-365's merge leg (#599) also met a new conflict and suspended:reviewed, next fix. A dispatched sync failed again on GitHub GraphQL 502 (the sixth today)
 - **Resolution:** baton owner resolve (released CLI, owner key) retry for B-468 and B-470: both ready at merge, whose preflight sends a conflict to fix; a new review then precedes any hand merge. B-365 waits for the next push sync. The half-hourly prompt now carries #597 and #611 instead of #571
 - **Autonomous handling:** the bundle gate (B-473) so rebuilt bundles stop conflicting
+
+## 2026-12-03 19:48 — B-384's fix reached the 3 h leg timeout; B-470's conflict resolved
+
+- **Host:** bering
+- **Tickets:** B-384, B-470
+- **Why it was needed:** B-384's fix ran 182 minutes and ended released:leg-timeout at pr-open; its sandbox was busy (about 2.75 cores) throughout, so it was working, not hung. Baton backs it off (attempt 1 of 3). B-470's fix on vltava2 resolved #611's conflict (68066f8a, MERGEABLE) and left it unconfirmed
+- **Resolution:** none for B-384: Baton retries it itself. Dispatched a sync for B-470 (attested 1; ready at run-tests)
+- **Autonomous handling:** -
