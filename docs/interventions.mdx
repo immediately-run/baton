@@ -3069,3 +3069,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** on CLI 6ffa5c94 an end that pushes nothing (a review asking for changes on B-381 and B-382; B-461's merge leg finding #571's conflict) shows suspended:reviewed and leaves the ticket unconfirmed, next fix, until a sync attests the end's evidence. With no push to main nothing syncs, so the three waited up to 9 minutes with slots free
 - **Resolution:** gh workflow run baton-sync.yml --ref main (the owner's 2026-12-02 approval): 'evidence — 3 unconfirmed ends named evidence; attested 3', confirm-only at 531179df; all three ready for fix. The half-hourly check now treats unconfirmed like awaiting-sync
 - **Autonomous handling:** B-467: an end stands at once and a later snapshot confirms it, so no ticket waits on a sync
+
+## 2026-12-03 11:56 — B-380's fix leg could not ask the owner and the ticket closed at fixed
+
+- **Host:** bering
+- **Tickets:** B-380
+- **Why it was needed:** B-380 sat unconfirmed for 40 minutes after its fix leg. A dispatched sync attested the end, and the ticket then showed state closed at fixed, next leg none, with condition baton.missing-next. The fix leg (#617, round 2) found a real tradeoff: after a cold restart, a last service inside the 60 s sampling window cannot be told from one at its end, so B-380's guarantee (grace for a gap just over a lease, none for a sub-lease gap, and the write bound) cannot all hold. It wrote: 'The owner question was unavailable here', pushed nothing, and ended at fixed
+- **Resolution:** gh workflow run baton-sync.yml (attested 1). The tradeoff was put to the owner. B-380 waits for the owner's choice and a route back to fix
+- **Autonomous handling:** a fix leg that can ask the owner (B-437 gave review the question; fix lacks it on this course), and an end with no next leg that holds the ticket for the owner instead of closing it
