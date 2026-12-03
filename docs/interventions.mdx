@@ -2957,3 +2957,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-442's merge leg ended blocked without merging #577 (a .baton change; its last output only echoed its instructions). B-404's fix leg pushed nothing: its red gate was a fixture timeout that did not recur (npm test passed on the PR and main)
 - **Resolution:** B-442: the leg's preflight passed head d575f3e4 against 2e3bc5b8, still main; the last review approved that head; leg scripts equal the standard ones. Merged with the guard clear (39e2458f); #600 closes the ticket and archives round 3 and its follow-ups. B-404 retried with the owner key and the released CLI
 - **Autonomous handling:** B-465 for the .baton merges; a timeout-only red gate should rerun rather than send a no-op fix
+
+## 2026-12-03 05:25 — B-465 retried; B-403 waits on missing attestation support
+
+- **Host:** bering
+- **Tickets:** B-465 (#586), B-403
+- **Why it was needed:** B-465's fix leg pushed nothing: its red gate was timeouts that did not recur (npm test passed on the PR and main). B-403's implement ended contract-output: "B-403 is blocked on B-452's work-attestation API … checkAttestation accepts only std:decision@1, and the POST route admits only owner or human-only keys. The reader cannot submit std:arrival@1 as its service key." The stub also logged "cannot accept dependency verdict: could not read PRs in immediately-run/baton" (B-442's dependency check, merged at 39e2458f an hour earlier)
+- **Resolution:** B-465 retried with the owner key and the released CLI. B-403 left held for the owner: accepting std:arrival@1 from a service key is a ticket of its own, or B-452's follow-up. Watching whether the dependency check's PR read fails on other implement legs
+- **Autonomous handling:** a timeout-only red gate should rerun rather than send a no-op fix
