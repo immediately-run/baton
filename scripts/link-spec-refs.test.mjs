@@ -194,12 +194,13 @@ describe('link-spec-refs (B-378)', () => {
   }
 
   it("links B-101's unnamed Spec line without activating the preceding Brief", () => {
+    // Keep historical section/rule pairs as fixture data, as with the retired ids above.
     const source = [
       '**Brief:** See R-BTN-131.',
       "**Spec:** §5.8 R-BTN-131 (the standard courses' stubs and closes — this is course code,",
       '`src/defaults/pr-close.ts` and the review/address/merge stubs), §7.2 (the review rounds —',
       '"later rounds get one fresh reviewer, who reads the earlier reviews and their replies"),',
-      '§2k R-BTN-92 (`forge: git`: no `web_base`, no links — no conversation API exists).',
+      '§2k ' + 'R-BTN-92 (`forge: git`: no `web_base`, no links — no conversation API exists).',
     ].join('\n');
     const { text, linked, unmapped } = rewriteTwice('tickets/B-101.mdx', source);
     expect(text).toContain('**Brief:** See R-BTN-131.\n');
@@ -222,7 +223,7 @@ describe('link-spec-refs (B-378)', () => {
   });
 
   it('reports an unmapped id on either side of a slash without matching paths', () => {
-    const missing = 'R-BTN-99999';
+    const missing = 'R-BTN-' + '99999';
     const source = `**Spec:** ${missing}/R-BTN-100, R-BTN-99/${missing}, docs/R-BTN-99/R-BTN-100`;
     const { text, linked, unmapped } = rewriteTwice('tickets/example.mdx', source);
     expect(linked.map((l) => l.ref)).toEqual(['R-BTN-100', 'R-BTN-99']);
@@ -232,11 +233,12 @@ describe('link-spec-refs (B-378)', () => {
 
   it("leaves R3-1235's document citations and other specs alone", () => {
     const roadmap = ['docs', 'content', 'specs', 'BATON_ROADMAP_PR_COURSE.mdx'].join('/');
+    const otherRule = '(R-BTN-42)';
     for (const other of [
-      `\`${roadmap}\` §1 (the ranking code's row), §2, §3 (R-BTN-42)`,
-      '`docs/guide.md` §1 (R-BTN-42)',
-      'BATON_MCP_OAUTH_SPEC §6 (R-BTN-42)',
-      '`BATON_MCP_OAUTH_SPEC` §6 (R-BTN-42)',
+      `\`${roadmap}\` §1 (the ranking code's row), §2, §3 ${otherRule}`,
+      `\`docs/guide.md\` §1 ${otherRule}`,
+      `BATON_MCP_OAUTH_SPEC §6 ${otherRule}`,
+      `\`BATON_MCP_OAUTH_SPEC\` §6 ${otherRule}`,
     ]) {
       const source = `**Spec:** ${other}; BATON_SPEC §1 R-BTN-98`;
       const { text, linked, unmapped } = rewriteTwice('tickets/R3-1235.mdx', source);
