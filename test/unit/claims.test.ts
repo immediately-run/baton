@@ -59,7 +59,7 @@ describe('the claim and end contracts (§11, §6.5, §11)', () => {
       // and no `ticket_source` (the interim post declared none).
       version: '' });
     expect((await beat('vm-a', secret)).json.claim).toMatchObject({ id: c.json.claim_id, ticket_id: 'docs:R3-9001', nonce: c.json.nonce, station: 'filed',
-      git: { station: 'filed', path: [], path_len: 0, regressed: false, next: [{ leg: 'implement', state: 'ready' }] } });
+      git: { station: 'filed', path: [], path_len: 0, next: [{ leg: 'implement', state: 'ready' }] } });
   });
 
   // B-103: the claim answer names the ticket's course (`course_id`) and that course's version at

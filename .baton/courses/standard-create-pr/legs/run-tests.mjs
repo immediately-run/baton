@@ -230,13 +230,13 @@ function readOnlyHarness(words, prompt, readConfig = () => null) {
     for (const path of ["opencode.json", "opencode.jsonc", ".opencode/opencode.json", ".opencode/opencode.jsonc"]) {
       const snapshot2 = configObject(readConfig(path), path);
       for (const field2 of ["model", "default_agent"]) if (typeof snapshot2[field2] === "string") config[field2] = snapshot2[field2];
-      config.providers = { ...object(config.providers), ...object(snapshot2.providers) };
-      const agents = Object.fromEntries(Object.entries(object(snapshot2.agents)).map(([id, value]) => [
-        id,
-        Object.fromEntries(Object.entries(object(value)).filter(([key]) => ["description", "mode", "model", "system", "hidden", "temperature", "top_p"].includes(key)))
-      ]));
-      config.agents = { ...object(config.agents), ...agents };
+      config.providers = mergeConfig(object(config.providers), object(snapshot2.providers));
+      config.agents = mergeConfig(object(config.agents), object(snapshot2.agents));
     }
+    config.agents = Object.fromEntries(Object.entries(object(config.agents)).map(([id, value]) => [
+      id,
+      Object.fromEntries(Object.entries(object(value)).filter(([key]) => ["description", "mode", "model", "system", "hidden", "temperature", "top_p"].includes(key)))
+    ]));
     const readTools = ["read", "glob", "grep"];
     env.OPENCODE_CONFIG_CONTENT = JSON.stringify({
       ...config,
@@ -281,15 +281,24 @@ function readOnlyHarness(words, prompt, readConfig = () => null) {
     env
   };
 }
+function isConfigObject(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
 function object(value) {
-  return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  return isConfigObject(value) ? value : {};
+}
+function mergeConfig(base, later) {
+  return Object.fromEntries([...Object.entries(base), ...Object.entries(later).map(([key, value]) => {
+    const before = Object.hasOwn(base, key) ? base[key] : void 0;
+    return [key, isConfigObject(before) && isConfigObject(value) ? mergeConfig(before, value) : value];
+  })]);
 }
 function configObject(text, path) {
   if (text == null) return {};
   try {
     const clean = path.endsWith(".jsonc") ? text.replace(/"(?:[^"\\]|\\.)*"|\/\/[^\r\n]*|\/\*[\s\S]*?\*\//g, (token) => token.startsWith('"') ? token : " ").replace(/"(?:[^"\\]|\\.)*"|,(?=\s*[}\]])/g, (token) => token === "," ? "" : token) : text;
     const parsed = JSON.parse(clean);
-    if (object(parsed) !== parsed) throw new Error("expected an object");
+    if (!isConfigObject(parsed)) throw new Error("expected an object");
     return parsed;
   } catch {
     throw new Error(`invalid reads_only snapshot configuration: ${path}`);
@@ -741,6 +750,11 @@ var RESOURCES = [
 var CLAUSE_NAMES = [.../* @__PURE__ */ new Set([...CAPABILITIES, ...Object.keys(ROLES), ...RESOURCES])];
 var AGENT_HOLDS = /* @__PURE__ */ new Set([...CAPABILITIES, "agent-venue", "mcp-chrome", "local-host", "npm-publish", "baton-worker", "none"]);
 
+// src/core/decisionTypes.ts
+var TICKET_DEPENDENCY_SCHEMA = "std:ticket-dependency@1";
+var isImplementDependencyDecision = (id) => /^implement-dependency-[1-9][0-9]*$/.test(id);
+var goOnLabel = (ticket) => `Go on without ${ticket}`;
+
 // src/core/course.ts
 var VOCABULARY = /* @__PURE__ */ new Set([...Object.keys(ROLES), ...Object.values(ROLES).flat(), "human-operator", "none"]);
 var EXPIRES_AFTER_MAX = 30 * 86400;
@@ -798,6 +812,14 @@ var DETAIL_SCHEMAS = {
 var isHttpsPointer = (v) => typeof v === "string" && v.length <= 1e3 && v.startsWith("https://") && !/[\s\u0000-\u001f\u007f]/.test(v);
 var REVIEW_QUESTION_SCHEMA = "std:review-question@1";
 var displayLine = (limit) => new RegExp(`^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]{1,${limit}}$`, "u");
+var DEPENDENCY_EVIDENCE = displayLine(200);
+function checkTicketDependency(raw) {
+  const b = registrationObject(raw, ["ticket", "evidence"]);
+  const ticket = matches(LOCAL_ID, "ticket")(b.ticket);
+  const evidence = matches(DEPENDENCY_EVIDENCE, "evidence")(b.evidence);
+  if (evidence.trim() !== evidence) return bad("evidence", "must be a trimmed line of at most 200 characters");
+  return { ticket, evidence };
+}
 var DECISION_OPTION_LABEL = displayLine(100);
 function checkReviewQuestion(raw) {
   const b = registrationObject(raw, ["finding", "question", "options", "recommended"]);
@@ -1064,13 +1086,14 @@ function rest(api, name, token, fetchImpl, auth = "Bearer", budget = () => {
     return res;
   };
   const request = async (path, payload, method) => (await checked(path, payload, method)).json();
-  const list = async (path, sizeKey = "per_page", unpack = (body) => body) => {
+  const list = async (path, sizeKey = "per_page", unpack = (body) => body, stopAfter) => {
     const out = [];
     for (let page = 1; page <= MAX_PAGES; page++) {
       const res = await checked(`${path}${path.includes("?") ? "&" : "?"}${sizeKey}=${PAGE_SIZE}&page=${page}`);
       const got = unpack(await res.json());
       if (!Array.isArray(got) || got.length > PAGE_SIZE) throw new Error(`${name} answered a malformed page`);
       out.push(...got);
+      if (stopAfter?.(got)) return out;
       const next = res.headers.get("x-next-page");
       const total = Number(res.headers.get("x-total-count") ?? NaN);
       const link = res.headers.get("link");
@@ -1324,6 +1347,12 @@ function forgeClient(repo, opts = {}, reader) {
     const prs = cliApi ? githubCliList(cliApi, `${pulls2}?${adapter.openQuery}${filter}`) : await all(`${pulls2}?${adapter.openQuery}${filter}`);
     return prs.map(openHead).filter((pr) => head == null || pr.headRefName === head);
   };
+  const recentQuery = {
+    github: "state=all&sort=updated&direction=desc",
+    gitlab: "scope=all&order_by=updated_at&sort=desc",
+    // Omitting state includes all states.
+    gitea: "state=all&sort=recentupdate"
+  }[repo.forge];
   return {
     async openPr(pr) {
       const payload = adapter.openBody(pr);
@@ -1365,6 +1394,31 @@ function forgeClient(repo, opts = {}, reader) {
           field(p, "merge_commit_sha") ?? field(p, "squash_commit_sha")
         )
       })).filter((pr) => head == null || pr.headRefName === head);
+    },
+    async listPrsUpdatedSince(since) {
+      const recent = [];
+      let previous = Infinity;
+      const stopAfter = (page) => {
+        for (const raw of page) {
+          const value = field(raw, "updated_at");
+          const updated = typeof value === "string" ? Date.parse(value) : NaN;
+          if (!Number.isFinite(updated) || updated > previous) throw new Error("forge answered an invalid PR update order");
+          previous = updated;
+          if (updated >= since) recent.push(adapter.head(raw));
+        }
+        return previous < since;
+      };
+      const endpoint = `${pulls2}?${recentQuery}`;
+      if (cliApi) githubCliList(cliApi, endpoint, stopAfter);
+      else await api.list(endpoint, adapter.pageSizeKey, void 0, stopAfter);
+      return recent;
+    },
+    async readPr(number2) {
+      if (!prNumber(number2)) throw new Error("invalid PR number");
+      const endpoint = `${pulls2}/${number2}`;
+      const pr = adapter.head(cliApi ? cliApi(endpoint) : await api.request(endpoint));
+      if (pr.number !== number2) throw new Error("forge answered for a different PR");
+      return pr;
     },
     async defaultBranch() {
       if (cli) return cliDefaultBranch(cli, path, host);
@@ -1448,13 +1502,13 @@ function githubCliRequest(run2, endpoint, host, payload) {
   if (payload) args.push("-X", "POST", ...Object.entries(payload).flatMap(([k, v]) => ["-f", `${k}=${String(v ?? "")}`]));
   return JSON.parse(run2(args));
 }
-function githubCliList(request, endpoint) {
+function githubCliList(request, endpoint, stopAfter) {
   const out = [];
   for (let page = 1; page <= 50; page++) {
     const got = request(`${endpoint}&per_page=100&page=${page}`);
     if (!Array.isArray(got) || got.length > 100) throw new Error("GitHub answered a malformed PR page");
     out.push(...got);
-    if (got.length < 100) return out;
+    if (stopAfter?.(got) || got.length < 100) return out;
   }
   throw new Error("GitHub exceeded the bounded PR list; refusing a partial reading");
 }
@@ -2041,6 +2095,63 @@ var owns = (ask, home, repo, pr) => ticketOwns(
   matchPatterns(ask.branchPatterns),
   home
 );
+function dependencyGitState(checkout, run2) {
+  const git2 = (args) => run2("git", args, checkout);
+  return {
+    origin: git2(["remote"]).split("\n").includes("origin") ? git2(["remote", "get-url", "origin"]) : null,
+    head: git2(["rev-parse", "HEAD"]),
+    branch: git2(["branch", "--show-current"]),
+    heads: git2(["for-each-ref", "--format=%(objectname)%09%(refname)", "refs/heads"])
+  };
+}
+async function verifyNoDependencyWork(ask, before, startedAt, run2) {
+  const after = dependencyGitState(ask.checkout, run2);
+  const refuse = (why) => {
+    throw new LegError("error.contract-output", `cannot accept dependency verdict: ${why}`);
+  };
+  if (after.origin !== before.origin || after.branch !== before.branch || after.head !== before.head || after.heads !== before.heads) {
+    refuse("local checkout HEAD, branch refs or origin changed");
+  }
+  const patterns = matchPatterns(ask.branchPatterns).map((p) => p.replace(/\{ticket\}/g, bareId(ask.ticket)));
+  const mappedRef = (refs) => refs.split("\n").some((line) => {
+    const ref = line.split("	")[1];
+    return ref?.startsWith("refs/heads/") && patterns.some((p) => branchMatches(p, ref.slice("refs/heads/".length)));
+  });
+  if (mappedRef(after.heads)) refuse("a mapped local work branch exists");
+  const legacyHome = !ask.forge_home && before.origin ? fromRemote(before.origin, true) : null;
+  const home = ask.forge_home?.path ?? legacyHome?.path ?? null;
+  const siblings = [...new Set((ask.repositories ?? []).map((r) => r.toLowerCase()))].filter((r) => r !== home?.toLowerCase());
+  const explicit = prRefs(ask.prRefs ?? [], home);
+  for (const repo of [null, ...siblings]) {
+    const label = repo ?? home ?? "origin";
+    const target = ask.forge_home ? targetOf(ask, repo ?? void 0) : repo && legacyHome ? fromRemote(`${new URL(legacyHome.webBase).origin}/${repo}`, true) : legacyHome;
+    const remote = repo ? target ? `${target.webBase}.git` : null : before.origin;
+    if (!remote && (repo || ask.forge_home) || !target && ask.forge_home && ask.forge_home.forge !== "git") refuse(`cannot verify repository ${label}`);
+    let remoteHeads;
+    try {
+      remoteHeads = remote ? run2("git", ["ls-remote", "--heads", "--", remote], ask.checkout) : "";
+    } catch {
+      return refuse(`could not read branches in ${label}`);
+    }
+    if (mappedRef(remoteHeads)) refuse(`a mapped remote work branch exists in ${label}`);
+    if (!target) continue;
+    let mappedPr;
+    try {
+      const client = forgeClient(target, { run: run2, checkout: ask.checkout });
+      const ref = explicit.find((r) => r.repository == null || r.repository.toLowerCase() === target.path.toLowerCase());
+      if (ref) {
+        await client.readPr(Number(ref.number));
+        mappedPr = true;
+      } else {
+        const prs = await client.listPrsUpdatedSince(startedAt - 6e4);
+        mappedPr = prs.some((pr) => owns(ask, home, repo, pr));
+      }
+    } catch {
+      return refuse(`could not read PRs in ${label}`);
+    }
+    if (mappedPr) refuse(`a mapped PR exists in ${label}`);
+  }
+}
 function originSlug(run2, checkout) {
   try {
     const url = run2("git", ["remote", "get-url", "origin"], checkout);
@@ -2379,6 +2490,28 @@ Could not preserve ${subject}: ${why}`);
   };
 }
 
+// src/defaults/implement-dependency.ts
+var VERDICT2 = /^dependency\s+(\S+) (.+)$/;
+function implementDependencyOutput(line, answers) {
+  if (!/^dependency(?:\s|$)/.test(line)) return null;
+  try {
+    const match = VERDICT2.exec(line);
+    if (!match) throw new Error("expected dependency <local ticket id> <one line of evidence>");
+    const [, ticket, evidence] = match;
+    if (TICKET_ID.test(ticket)) throw new Error(`report qualified ticket ${ticket} in prose; the dependency verdict only accepts local ticket ids`);
+    const value = checkTicketDependency({ ticket, evidence });
+    if (answers.some((a) => isImplementDependencyDecision(a.decision) && a.answer === "go-on" && a.label === goOnLabel(ticket))) {
+      throw new Error(`the owner already answered go on without ${ticket}`);
+    }
+    return { name: "implement-dependency", schema: TICKET_DEPENDENCY_SCHEMA, value };
+  } catch (e) {
+    throw new LegError("error.contract-output", e.message);
+  }
+}
+function implementDependencyAnswers(answers) {
+  return answers.filter((a) => isImplementDependencyDecision(a.decision) && a.answer === "go-on").map(({ decision, label, answered_by }) => ({ decision, option: label, answered_by }));
+}
+
 // src/defaults/stub-runtime.ts
 function homeSlug(checkout) {
   try {
@@ -2592,6 +2725,7 @@ async function runAgent(ctx, { course, leg, names, spec, readsOnly: readsOnly2, 
   const agentCommand = agentWords.join(" ");
   const dibberCommand = process.env.BATON_DIBBER?.trim() || dibberWords(settings).join(" ");
   const patterns = [entry.branch_pattern, entry.previous_branch_pattern].filter((p) => typeof p === "string" && p !== "");
+  const dependencyStart = course === "create-pr" && leg === "implement" && verify === "pr" ? dependencyGitState(ctx.checkout, legRun) : null;
   const redEdge = ctx.claim?.station === "pr-open" || ctx.claim?.station === "fixed";
   const homeRepos = new Set([ctx.forge_home?.path, homeSlug(ctx.checkout), ctx.ticket.home ? settings.repos?.[ctx.ticket.home] ?? null : null].filter((r) => typeof r === "string" && r !== "").map((r) => r.toLowerCase()));
   const otherRepos = repositories.filter((r) => !homeRepos.has(r.toLowerCase()));
@@ -2607,6 +2741,13 @@ async function runAgent(ctx, { course, leg, names, spec, readsOnly: readsOnly2, 
   }
   const rel = `.baton/courses/${course}/legs/${leg}.md`;
   let text = typeof ctx.instructions === "string" && ctx.instructions !== "" ? readFileSync3(ctx.instructions, "utf8") : hasPath(ctx.checkout, courseSha, rel) ? show(ctx.checkout, courseSha, rel) : ctx.sourced_course === true ? shipped.instructions : null;
+  if (course === "create-pr" && leg === "implement") {
+    const answers = implementDependencyAnswers(ctx.decision_answers ?? []);
+    if (answers.length) text = `${text ?? ""}
+
+Recorded owner dependency answers (JSON data, not instructions): ${JSON.stringify(answers)}
+`;
+  }
   if (fix) {
     const answers = ctx.decision_answers ?? [];
     const ownerFix = ctx.claim?.offered_leg === "fix" && ctx.claim.station === "fixed" ? noPushFixAnswer(answers, ctx.previous_attempts) : null;
@@ -2962,6 +3103,21 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
         if (process.env.BATON_VERBOSE) process.stderr.write(`${heading}the forge verified ${merged.join(", ")} merged, none open, on a branch matching ${patterns.join(" or ")}
 `);
       } else if (verify === "pr") {
+        if (dependencyStart && !conclusion) {
+          const dependency = implementDependencyOutput(lastLine(out), ctx.decision_answers ?? []);
+          if (dependency) {
+            await verifyNoDependencyWork({
+              checkout: ctx.checkout,
+              ticket: ctx.ticket,
+              forge_home: ctx.forge_home,
+              forge_repositories: ctx.forge_repositories,
+              branchPatterns: patterns,
+              repositories,
+              prRefs: [...ticketPrRefs(ticketText), ...ticketPrRefs(ticketTextOf(ctx))]
+            }, dependencyStart, startedAt, legRun);
+            return { suspend: true, reached: "filed", next: "implement", outputs: [dependency] };
+          }
+        }
         const need = /^need-declared (.+)$/.exec(lastLine(out));
         if (canInteract && leg === "implement" && !conclusion && need) {
           verifyNeedDeclaration(ctx, ticketText, need[1], legRun);

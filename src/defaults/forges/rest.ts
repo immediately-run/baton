@@ -45,13 +45,15 @@ export function rest(api: string, name: string, token: () => string, fetchImpl: 
     return res;
   };
   const request = async (path: string, payload?: object, method?: string): Promise<unknown> => (await checked(path, payload, method)).json();
-  const list = async (path: string, sizeKey = 'per_page', unpack: (body: unknown) => unknown = (body) => body): Promise<unknown[]> => {
+  const list = async (path: string, sizeKey = 'per_page', unpack: (body: unknown) => unknown = (body) => body,
+    stopAfter?: (page: unknown[]) => boolean): Promise<unknown[]> => {
     const out: unknown[] = [];
     for (let page = 1; page <= MAX_PAGES; page++) {
       const res = await checked(`${path}${path.includes('?') ? '&' : '?'}${sizeKey}=${PAGE_SIZE}&page=${page}`);
       const got = unpack(await res.json());
       if (!Array.isArray(got) || got.length > PAGE_SIZE) throw new Error(`${name} answered a malformed page`);
       out.push(...got);
+      if (stopAfter?.(got)) return out;
       // Continuation is a signal only: never send the token to a URL supplied in Link.
       const next = res.headers.get('x-next-page');
       const total = Number(res.headers.get('x-total-count') ?? NaN);
