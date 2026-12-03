@@ -141,8 +141,9 @@ export function rewrite(text, page, targets) {
   /** The leaves of an inline run, in order: text slices, code spans and links. */
   function leaves(nodes, out = []) {
     for (const n of nodes) {
-      if (n.type === 'text') out.push({ kind: 'text', start: n.position.start.offset, end: n.position.end.offset });
+      if (n.type === 'text') out.push({ kind: 'text', value: n.value, start: n.position.start.offset, end: n.position.end.offset });
       else if (n.type === 'inlineCode') out.push({ kind: 'code', value: n.value, start: n.position.start.offset, end: n.position.end.offset });
+      else if (n.type === 'break') out.push({ kind: 'break' });
       else if (n.type === 'link' || n.type === 'linkReference') out.push({
         kind: 'link', url: n.url ?? '', start: n.position.start.offset, end: n.position.end.offset,
         label: n.children.length === 1 && n.children[0].type === 'text' ? n.children[0].value : '',
@@ -185,9 +186,12 @@ export function rewrite(text, page, targets) {
       return true;
     };
     const sectionFollows = (i) => {
-      // Formatting delimiters lie between the flattened leaves, not in their text.
-      for (let j = i + 1; items[j]?.kind === 'text'; j++) {
-        const text = body.slice(items[j].start, items[j].end).trimStart();
+      // Use rendered whitespace for lookahead only; edits still use raw source offsets.
+      for (let j = i + 1; j < items.length; j++) {
+        const next = items[j];
+        if (next.kind === 'break') continue;
+        if (next.kind !== 'text') return false;
+        const text = next.value.trimStart();
         if (text) return text.startsWith('§');
       }
       return false;

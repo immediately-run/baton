@@ -269,4 +269,14 @@ describe('link-spec-refs (B-378)', () => {
       expect(unmapped).toEqual([]);
     }
   });
+
+  it('ends a document run across hard breaks and encoded whitespace without rewriting either', () => {
+    for (const gap of ['  \n', '\\\n', '&nbsp;', '&#160;']) {
+      const other = `\`docs/guide.md\`${gap}**§1**, §2`;
+      const { text, linked, unmapped } = rewriteTwice('tickets/example.mdx', `**Spec:** ${other}; BATON_SPEC §3`);
+      expect(text).toContain(`**Spec:** ${other};`);
+      expect(linked.map((l) => l.ref)).toEqual(['§3']);
+      expect(unmapped).toEqual([]);
+    }
+  });
 });
