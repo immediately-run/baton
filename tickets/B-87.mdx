@@ -21,7 +21,7 @@ marker close whose `git push` fails is retried by the runner, and each retry re-
 same marker line and commits it again — three identical lines and two commits for one leg
 (observed on the toy repository). The union merge protects the file across concurrent
 closes, not the line across sequential retries.
-**Spec:** §5.8 (R-BTN-131), `src/defaults/course-markers.ts` (`markerClose`,
+**Spec:** [§5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8)), `src/defaults/course-markers.ts` (`markerClose`,
 `MARKER_PUSH_TRIES`).
 
 ### Why
