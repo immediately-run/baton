@@ -117,7 +117,7 @@ describe('S-BTN-104 the standard courses', () => {
     repo.commit();
     await later();
     await repo.sync();
-    expect(await stationOf('B-1')).toMatchObject({ station: 'explained', next_leg: 'dedupe', next_source: 'marker', path_len: 2 });
+    expect(await stationOf('B-1')).toMatchObject({ station: 'explained', next_leg: 'dedupe', next_source: 'course', path_len: 2 });
     expect(await stationOf('D-1')).toMatchObject({ station: 'asked', next_leg: 'carry-out' });
     expect(await nextOf('D-1')).toEqual([{ leg: 'carry-out', state: 'waiting', waiting_on: 'owner' }]);
 

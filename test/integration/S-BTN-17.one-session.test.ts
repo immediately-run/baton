@@ -99,6 +99,6 @@ describe('S-BTN-17 one session, whole ticket', () => {
     // The sync still shows filed: the holder's position is ahead of git, and that is lag (§2e).
     git.place('T-1', placed('filed', [], [['implement', 'ready']]));
     expect(await git.refresh()).toMatchObject({ status: 200, stale_released: 0 });
-    expect(await rows('SELECT status, regressed_since FROM claims WHERE id = ?', c.claim_id)).toEqual([{ status: 'active', regressed_since: null }]);
+    expect(await rows('SELECT status FROM claims WHERE id = ?', c.claim_id)).toEqual([{ status: 'active' }]);
   });
 });

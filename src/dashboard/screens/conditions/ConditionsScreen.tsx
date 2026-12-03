@@ -30,7 +30,6 @@ export const LISTINGS: { key: string; label: string; hint: string; when?: string
   { key: 'blocked_capability', label: 'Nobody can take', hint: 'Blocked for a day on a capability no live runner declares.', when: 'since' },
   { key: 'fence_pending', label: 'Fence pending', hint: 'A reaped claim whose runner may still write: its fence is not confirmed.', when: 'ended_at', tone: 'bad', glyph: '■' },
   { key: 'unacknowledged_releases', label: 'Release not acknowledged', hint: 'A runner was asked to release and has not answered.', when: 'sent_at' },
-  { key: 'regressed', label: 'Going backwards', hint: 'Git has shown the claim’s ticket behind where Baton holds it for half an hour.', when: 'regressed_since' },
   { key: 'policy', label: 'Waiting on a required bar', hint: 'The sync posts the leg without a bar the owners require.', when: 'waiting_since' },
   { key: 'course_changed', label: 'Course changed', hint: 'The ticket’s queued leg no longer leaves its station in the course now in force.', when: 'waiting_since' },
   { key: 'bars_mismatch', label: 'Bars read differently', hint: 'The holder and the sync read a leg’s bars differently; the sync’s reading binds.', when: 'at' },

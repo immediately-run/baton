@@ -285,7 +285,6 @@ describe('core\'s own event templates (R-BTN-112)', () => {
     expect(renderEvent('leg-finished', { leg: 'review', reached: 'reviewed' })).toBe('leg review finished at reviewed');
     expect(renderEvent('leg-abandoned', { leg: 'fix', detail: { end_reason: 'released:provider-suspended' } })).toBe('leg fix abandoned (released:provider-suspended)');
     expect(renderEvent('git-moved', { reached: 'pr-open', detail: { from: 'filed', to: 'pr-open' } })).toBe('git moved the ticket to pr-open');
-    expect(renderEvent('regressed', { reached: 'reviewed' })).toBe('git has the ticket back at reviewed');
     expect(renderEvent('decision-opened', { detail: { decision: 'd-1' } })).toBe('decision d-1 opened');
     expect(renderEvent('blocked', { detail: { blocks: [{}, {}] } })).toBe('blocked (2 blocks)');
     expect(renderEvent('discrepancy', { detail: { sub: 'foreign-write' } })).toBe('discrepancy (foreign-write)');

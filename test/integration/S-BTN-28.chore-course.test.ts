@@ -74,7 +74,7 @@ describe('S-BTN-28 the chore course (stations and legs)', () => {
     expect((await claimRow(d.claim_id)).confirmed_at).toBe(T0);
   });
 
-  it('S-BTN-34 in chore’s terms: a path that goes backwards flags the claim regressed, never stale', async () => {
+  it('S-BTN-34 in chore’s terms: a path that goes backwards leaves the claim active', async () => {
     const other = await register('vm-b', { courses: CHORE });
     const { json: d } = await claimItem('vm-b', other.secret, { ticket_id: 'docs:C-1' });
     await advance('vm-b', other.secret, d.claim_id, { leg: 'do' });
@@ -82,6 +82,6 @@ describe('S-BTN-28 the chore course (stations and legs)', () => {
     await git.refresh();
     git.place('C-1', placed('open', [], [['do', 'ready']])); // the evidence of do was removed
     expect(await git.refresh()).toMatchObject({ stale_released: 0 });
-    expect(await rows('SELECT status, regressed_since FROM claims WHERE id = ?', d.claim_id)).toEqual([{ status: 'active', regressed_since: T0 }]);
+    expect(await rows('SELECT status FROM claims WHERE id = ?', d.claim_id)).toEqual([{ status: 'active' }]);
   });
 });
