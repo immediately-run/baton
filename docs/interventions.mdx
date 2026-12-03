@@ -3141,3 +3141,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-461's merge leg declined #571 for .baton; round 8 had approved 69ba15cc
 - **Resolution:** full npm test on main fc337537 plus #571: 4152 passed, only S-BTN-12's three 30 s timeouts failed (load 20); that file alone then passed 27/27. Legs cmp held. Guard 0, main unchanged: gh pr merge 571 --merge --match-head-commit (83c23b0a). Closed by #622 (archive, status done, links fixed, docs/review/B-461-round-8.mdx). #597 and #611 now need fix legs for their conflicts
 - **Autonomous handling:** a land leg (B-474)
+
+## 2026-12-03 16:56 — B-382's run-tests outlived bering's 1800 s bound; retried
+
+- **Host:** bering
+- **Tickets:** B-382
+- **Why it was needed:** B-382's run-tests failed: 'npm run test outlived the gate's bound of 1800 s (the leg's) … the tests never ran: no verdict, no marker', then error.spec, released:cannot-finish:spec, held non-retryable:spec. Bering's load ran 15 to 24 today; bering's start script sets no BATON_RUN_TESTS_TIMEOUT_S (vltava2 has 3600). Also: #622, B-461's closing PR, was merged at about 16:45 before its CI finished: the gh pr checks --watch call ended on a GraphQL error and the merge command did not wait on it. #622 only archives the ticket and adds a review note; check:wiki and link-spec-refs --check passed locally; its CI run 47141773736 is being watched
+- **Resolution:** baton owner resolve (released CLI 0.1.4, owner key) baton B-382 baton:retries retry: ok; then a sync (B-382 ready at run-tests). Raising bering's bound to 3600 s is a start-script change and a restart, so the owner's
+- **Autonomous handling:** a host-scaled run-tests bound; the merge helper waiting on the checks' result, not the watch's exit
