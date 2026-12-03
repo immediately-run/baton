@@ -2997,3 +2997,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** the owner, 2026-12-03: "Route B-377 to fix to rebuild the home bundles … The fix leg then goes back through tests and review before merging". Baton offers only retry or park on the baton:retries hold, the released CLI has no route, and the selector at reviewed queues merge after an approving review
 - **Resolution:** with no claim on B-377, copied the eight rebuilt standard-create-pr .mjs bundles onto .baton/courses/create-pr/legs (byte for byte; only the known adjudicate.md, merge.md and review.md differ) and pushed 12dc9380 to #594; the 12 test files that read the course bundles passed (344 tests). Dispatched a sync: Baton still holds B-377 at reviewed with merge next (a snapshot moves nothing, R-BTN-39), so the push did not queue run-tests or review. The hold is left for the owner
 - **Autonomous handling:** an owner's route (R-BTN-39's, not built) would send a ticket to a named leg
+
+## 2026-12-03 08:53 — bering's runner moved to CLI 6ffa5c94 by drain and restart
+
+- **Host:** bering
+- **Tickets:** B-470, B-378, B-379, B-365 (drained)
+- **Why it was needed:** bering's CLI 8cfa45d9 (2026-12-01) predates B-437, so review questions to the owner ended contract-output and were lost (B-404, B-462). The owner, 2026-12-03: "Restarting bering on 6ffa5c94 - can you do this?"
+- **Resolution:** cloned ~/factory/baton-cli-6ffa5c94 at 6ffa5c9436bd (npm ci; the same unrun install scripts as the old checkout), wrote ~/factory/bin/start-runner-6ffa5c94-fh141b907-c4.sh (only the pin and the CLI path differ; executor and --concurrency 4 unchanged), sent one SIGTERM to PID 559561 at 08:53 with no merge leg running: it drains the four running legs, then a watcher starts the new script in tmux 0:1. The old checkout is kept for a roll back
+- **Autonomous handling:** a runner that refuses courses whose stubs emit outputs it cannot post (min_runner_version)
