@@ -117,6 +117,7 @@ Designs for this section that are not built are on the proposal page
   | `max_runs` | leg | how often one ticket may run it without a person | R-BTN-63 |
   | `max_queue` | leg | queue depth that raises a warning | R-BTN-79 |
   | `version`, `inputs`, `outputs` | leg | its contract | R-BTN-82 |
+  | `suspend_output` | runner leg | `{name, schema}`: opt in to an owner dependency question without completing the leg | R-BTN-71 |
   | `replay_safe` | leg | `false` when it has side effects outside git and its forge | R-BTN-82, R-BTN-84 |
   | `requires` | leg | prerequisites: `{capabilities, tickets, resources}` | R-BTN-120 |
   | `host` | runner leg | `{memory_mb?, capabilities?}`: what the default selector asks of a runner for it (R-BTN-205, R-BTN-174) | R-BTN-174 |
@@ -351,6 +352,15 @@ Designs for this section that are not built are on the proposal page
   that arrival's finishing `advance` (R-BTN-63) and carries the holder's verdict for it (§9.4);
   without one, the arrival's selection is a want when the claim ends (R-BTN-205).
   The next claimant starts at Baton's station.
+  - **Dependency suspensions.** An ordinary, non-autonomous runner leg may declare
+    `suspend_output: {name, schema: "std:ticket-dependency@1"}` (R-BTN-110). This is separate from
+    its completed-run outputs. The running leg may suspend at its current station with itself next,
+    no end evidence, and only the declared output. Baton checks that the target is another live
+    ticket in the same arena. It opens an owner decision (`implement-dependency-<n>`) without
+    finishing the run, and offers no leg until answered. `depend` requires the dependency already
+    declared in the synced ticket; `go-on` allows retry and prevents another dependency suspension
+    for that target; `park` holds the ticket until unparked. Neither the output nor an answer edits
+    the ticket source.
 - **Disagreement, not movement.** A ticket moves only along edges. A snapshot whose facts
   disagree with Baton's position moves nothing: its arrival is recorded unapplied (R-BTN-39),
   and the selector sees the facts (R-BTN-205); the owner's adopt and route that would settle it
@@ -475,6 +485,7 @@ Designs for this section that are not built are on the proposal page
   | `std:effect@1` | `{kind, ref?, at}` |
   | `std:decision@1` | `{id, leg, option, reached, ref?, answered_by?, commit?}`, a person's answer (R-BTN-116) |
   | `std:review-question@1` | `{finding, question, options, recommended}`: bounded display text and the zero-based index of the recommended option; see [the standard courses](../../docs/standard-courses.mdx) |
+  | `std:ticket-dependency@1` | `{ticket, evidence}`: a local ticket id and bounded one-line evidence of a missing prerequisite |
   | `std:arrival@1` | `{leg, reached, next?, ref?}`: a leg's arrival at one of its outcomes (R-BTN-39, R-BTN-191) |
   | `std:evidence@1` | `{ref, kind}`: work a ticket may have had done outside Baton, `kind` `merged-early` or `mention` (R-BTN-203); Baton also keeps a refused arrival as `fact` (R-BTN-39) |
   | `std:git.implied@1`, `std:git.output@1` | the sync's attestations (R-BTN-191) |

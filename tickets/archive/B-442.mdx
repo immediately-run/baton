@@ -2,8 +2,8 @@
 title: "B-442 — implement checks that its ticket can be built before it opens a PR"
 id: B-442
 project: baton
-status: available
-updated: 2026-12-01
+status: done
+updated: 2026-12-03
 repos:
   - baton
 tags:
@@ -13,14 +13,14 @@ description: "A ticket whose exit criteria need unbuilt work reaches review and 
 topics:
   - baton
 owns: {}
-prs: []
+prs: [https://github.com/immediately-run/baton/pull/577]
 depends_on:
   - B-437
 ---
 
 **Brief:** the owner, 2026-12-01 (in a Claude Code session on bering), asked how to avoid the interventions B-267, B-268, B-45 and B-131 needed, and to "file the three tickets above, and move B-437 up", answered "yes".
 
-**Spec:** [BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8)); `docs/standard-courses.mdx`.
+**Spec:** [BATON_SPEC §5.8](../../spec/BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../../spec/BATON_SPEC/05-courses.md#sec-5-8)); `docs/standard-courses.mdx`.
 
 **Depends on:** B-437 (a leg's typed question to the owner, its carrier and its answered-question rule, which this reuses). **Related:** B-425 (an outside need handed to a person: a criterion only the owner can meet is its), B-435 (its count of claims that change nothing must not count a wait on this question), B-436, B-444 (the check at filing).
 
@@ -54,3 +54,7 @@ The verdict and its evidence are a leg's text, untrusted: bounded and shown as t
 _filed 2026-12-01. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._
 
 _2026-12-01: corrected (an adversarial read of the filed text, 2026-12-01, checked against `main`; the owner's word to correct the four tickets: "Yes"): depends on B-437, the done check is Baton's record, the question's answers are given, the owner-only criterion is B-425's, and the invariant no longer contradicts item 3._
+
+_2026-12-02: available, https://github.com/immediately-run/baton/pull/577._
+
+_2026-12-03: merged by hand as [#577](https://github.com/immediately-run/baton/pull/577) (39e2458f) by the supervising session: the merge leg ended without merging a PR that changes `.baton/`, which only a human merges. The last review approved the head `d575f3e4`, the leg's preflight passed it against `main` at `2e3bc5b8`, and the create-pr leg scripts equal the standard ones. Rounds 3 and the two follow-ups are archived in `docs/review/`._
