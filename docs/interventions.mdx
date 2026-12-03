@@ -2965,3 +2965,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-465's fix leg pushed nothing: its red gate was timeouts that did not recur (npm test passed on the PR and main). B-403's implement ended contract-output: "B-403 is blocked on B-452's work-attestation API … checkAttestation accepts only std:decision@1, and the POST route admits only owner or human-only keys. The reader cannot submit std:arrival@1 as its service key." The stub also logged "cannot accept dependency verdict: could not read PRs in immediately-run/baton" (B-442's dependency check, merged at 39e2458f an hour earlier)
 - **Resolution:** B-465 retried with the owner key and the released CLI. B-403 left held for the owner: accepting std:arrival@1 from a service key is a ticket of its own, or B-452's follow-up. Watching whether the dependency check's PR read fails on other implement legs
 - **Autonomous handling:** a timeout-only red gate should rerun rather than send a no-op fix
+
+## 2026-12-03 07:26 — Review questions to the owner are lost on bering: its runner predates B-437
+
+- **Host:** bering
+- **Tickets:** B-404, B-462
+- **Why it was needed:** B-404's review ended verdict owner with a valid std:review-question@1 output ("Should B-404 be coordinated with an owner-managed sync CLI upgrade, or deferred until that upgrade is ready?"), and the claim ended released:cannot-finish:contract-output; Baton opened only baton:retries. B-462's review on 2026-12-02 ended the same way, so its question never reached Baton either. bering's runner runs CLI 8cfa45d9 (2026-12-01 14:20), which has no review-question support; B-437 added it after (02cc06f7, 6065e428). The stubs come from the course source on main and emit it; vltava2's 6ffa5c94 has it
+- **Resolution:** nothing changed on the runner: a re-pin and restart is the owner's. Both questions put to the owner from the leg archive
+- **Autonomous handling:** a runner should refuse to claim a leg whose stub can emit outputs it cannot post (the course's min_runner_version), not run it and lose the result
