@@ -1,4 +1,3 @@
-import type { Store } from '../../src/core/ports';
 import { MIGRATIONS } from '../../src/migrations';
 
 // Rewinding a migrated database must remove views and cross-table triggers before their

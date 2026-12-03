@@ -180,7 +180,7 @@ describe('the Courses list (B-212 item 3)', () => {
 describe('the course page (B-223)', () => {
   const PAGE1 = [ticket('T-1', 0), ticket('T-2', 0, { blocks: [{ leg: '', kind: 'ticket', ref: 'docs:T-1', since: NOW, until: null }] }),
     ticket('T-7', 1, { claim_legs: [{ claim_id: 31, leg: LEGS[1], run_id: 'r_0002', from: STATIONS[1], reached: null, started_at: NOW - H, outcome: 'running' }], path: [{ leg: LEGS[0], reached: STATIONS[1] }] })];
-  const PAGE2 = [ticket('T-8', 1, { handoff: HOSTILE, title: HOSTILE, path: [{ leg: LEGS[0], reached: STATIONS[1] }], waits_for: { leg: LEGS[1], on: 'ci', since: NOW }, parent: 'T-1', children: ['docs:T-9'], next_leg: LEGS[1], source: 'marker' })];
+  const PAGE2 = [ticket('T-8', 1, { handoff: HOSTILE, title: HOSTILE, path: [{ leg: LEGS[0], reached: STATIONS[1] }], waits_for: { leg: LEGS[1], on: 'ci', since: NOW }, parent: 'T-1', children: ['docs:T-9'], next_leg: LEGS[1], source: 'course' })];
   const base = '/v1/repositories/docs/courses/course-a';
 
   it('opens an edge’s panel of runs and a station’s panel of resting tickets, and loads the tickets by cursor', async () => {
