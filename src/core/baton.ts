@@ -470,6 +470,7 @@ export class BatonCore {
         this.takeUnblocked();
         // R-BTN-80: lapsed leases and due reminders queue again; old closed notices go.
         stage = 'notices';
+        this.claims.flagUnconfirmed(this.now());
         this.notices.alarm();
         this.observations.alarm();
         stage = 'queue health';
