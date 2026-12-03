@@ -22,7 +22,7 @@ import { join as join2 } from "node:path";
 
 // src/runner/harness.ts
 import { createHash } from "node:crypto";
-import { readdirSync } from "node:fs";
+import { readdirSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 
@@ -154,7 +154,7 @@ function splitWords(command) {
 }
 
 // src/runner/harness.ts
-var activityIO = { createHash, readdirSync, homedir, join };
+var activityIO = { createHash, readdirSync, realpathSync, homedir, join };
 var AGENT_PROMPT = `You are a Baton leg agent. The file named by the BATON_INSTRUCTIONS environment variable holds your instructions for this leg: read them and follow them exactly. The environment names your course (BATON_COURSE), your leg (BATON_LEG), the ticket's file (BATON_TICKET_FILE) and the answer rule for your last line (BATON_ANSWER, when one is set); the arguments after this message are the ticket id, your leg and the repository checkout. Work in the current repository checkout. When BATON_ANSWER is set, a machine parses the LAST line of your output: exactly the value word (optionally followed by one PR URL) and nothing else after it. Your process's exit is the leg's completion, and nothing resumes it: no scheduler, no wake-up, stdin is closed for good. If your leg instructions allow it and only the owner can unblock you, ask through the harness's question tool and wait for the answer in the foreground. That wait is not work pending; if nobody answers, let Baton take the claim back at the leg deadline. Never exit with work pending \u2014 wait for every test, subagent and verification in the foreground before your final line. Do not leave "background jobs" or say you will resume later. When you have met the completion criteria in the leg instructions, exit immediately.`;
 var quotedBriefing = `"${AGENT_PROMPT.replaceAll('"', '\\"')}"`;
 var HARNESS_ADAPTERS = [
@@ -178,9 +178,26 @@ var HARNESS_ADAPTERS = [
   {
     name: "claude-code",
     agentCommand: `claude -p --permission-mode bypassPermissions --model sonnet ${quotedBriefing}`,
-    activityPaths: (checkout, { homedir: homedir2, join: join6, env }) => [
-      join6(env.CLAUDE_CONFIG_DIR || join6(homedir2(), ".claude"), "projects", checkout.split("/").join("-"))
-    ],
+    activityPaths(checkout, { homedir: homedir2, join: join6, readdirSync: readdirSync3, realpathSync: realpathSync3, env }) {
+      const projects = join6(env.CLAUDE_CONFIG_DIR || join6(homedir2(), ".claude"), "projects");
+      const override = env.CLAUDE_CODE_PROJECT_DIR_NAME;
+      if (override && override !== "." && override !== ".." && !/[\\/]/.test(override)) {
+        return [join6(projects, override)];
+      }
+      let cwd = checkout;
+      try {
+        cwd = realpathSync3(checkout);
+      } catch {
+      }
+      const key = cwd.replace(/[^a-zA-Z0-9]/g, "-");
+      if (key.length <= 200) return [join6(projects, key)];
+      const prefix = key.slice(0, 200) + "-";
+      try {
+        return readdirSync3(projects, { withFileTypes: true }).filter((entry) => entry.isDirectory() && entry.name.startsWith(prefix)).map((entry) => join6(projects, entry.name));
+      } catch {
+        return [];
+      }
+    },
     usage: (transcript, scope) => ({ records: claudeRecords(transcript, scope), children: [] })
   }
 ];
@@ -299,7 +316,7 @@ function newestWrite(path, depth = 0) {
   } catch {
     return best;
   }
-  for (let i = 0; i < names.length && i < 512; i++) best = Math.max(best, newestWrite(join2(path, names[i]), depth + 1));
+  for (const name of names) best = Math.max(best, newestWrite(join2(path, name), depth + 1));
   return best;
 }
 function treeCpuMs(root, proc = "/proc", ticksPerSecond = 100) {
@@ -343,7 +360,7 @@ function treeCpuMs(root, proc = "/proc", ticksPerSecond = 100) {
 }
 
 // src/defaults/dibber.ts
-var DIBBER_VERSION = "0.4.0";
+var DIBBER_VERSION = "0.5.0";
 var DIBBER_PACKAGE = "@immediately-run/dibber";
 var VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]{1,32})?$/;
 function dibberVersion(settings) {
@@ -413,7 +430,7 @@ function gitBuffer(root, args, options = {}) {
 }
 
 // src/defaults/read-only-workspace.ts
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync as readFileSync2, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync as readFileSync2, realpathSync as realpathSync2, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join as join3, relative, sep } from "node:path";
 var OBJECT_ID = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
@@ -441,9 +458,9 @@ function readOnlyWorkspace(ctx, instructions, git2, byteLimit) {
   }
   const base = git2(["merge-base", sha2, head]).toString().trim();
   const diff = ["diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--no-relative", "--ignore-submodules=none"];
-  const tmp = realpathSync(tmpdir());
+  const tmp = realpathSync2(tmpdir());
   for (const checkout of [ctx.checkout, ctx.review_store]) {
-    const fromCheckout = relative(realpathSync(checkout), tmp);
+    const fromCheckout = relative(realpathSync2(checkout), tmp);
     if (fromCheckout === "" || fromCheckout !== ".." && !fromCheckout.startsWith(`..${sep}`)) {
       throw new Error("reads_only needs a temporary directory outside the checkout");
     }
@@ -2291,6 +2308,7 @@ function homeSlug(checkout) {
 var OUTPUT_MAX = 64 * 1024 * 1024;
 var AGENT_IDLE_MS = 9e5;
 var LEG_CEILING_MS = 18e6;
+var CONCLUSION_DRAIN_MS = 500;
 var CPU_ACTIVE_SHARE = 0.05;
 var PREFLIGHT_CONFLICT = "Merge preflight conflict:";
 function previousConflict(ctx) {
@@ -2622,7 +2640,7 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
     const startedAt = (/* @__PURE__ */ new Date()).getTime();
     const wrapperLog = join5(ctx.checkout, ".baton", "logs", `${ctx.ticket.id}-${leg}.log`);
     const activity = ctx.agent_activity;
-    const storePaths = typeof activity?.command === "string" && activity.command.trim() === settingsCommand.trim() && Array.isArray(activity.paths) && activity.paths.every((path) => typeof path === "string") ? activity.paths : builtinAgentActivityPaths(command, cwd);
+    const adapterPaths = typeof activity?.command === "string" && activity.command.trim() === settingsCommand.trim() && Array.isArray(activity.paths) && activity.paths.every((path) => typeof path === "string") ? activity.paths : null;
     const lastOutput = (so, se) => (so + "\n" + se).split("\n").map((l) => l.trimEnd()).filter((l) => l.trim() !== "").slice(-20).join("\n  ");
     const answerRule = ask && `print ${ask.values.join(" or ")} as your last line${names ? ", then the URL of the PR to write it on when it is not the checkout branch's" : ""}`;
     const runOnce = (extra) => new Promise((resolve, reject) => {
@@ -2647,12 +2665,20 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
       let lastCpu = startedAt;
       let cpuSample = null;
       let watch = void 0;
+      let drain;
+      const cleanup = () => {
+        clearInterval(watch);
+        clearTimeout(drain);
+        ctx.signal?.removeEventListener("abort", onAbort);
+      };
       child.stdout.on("data", (c) => {
         lastOut = (/* @__PURE__ */ new Date()).getTime();
         so += c;
         if (so.length > OUTPUT_MAX) {
-          if (watch != null) clearInterval(watch);
+          cleanup();
           child.kill("SIGKILL");
+          child.stdout.destroy();
+          child.stderr.destroy();
           reject(new LegError("error.spec", `the agent printed more than ${OUTPUT_MAX} bytes`));
           return;
         }
@@ -2663,13 +2689,13 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
         if (echo) process.stderr.write(c);
       });
       child.on("error", (e) => {
-        if (watch != null) clearInterval(watch);
+        cleanup();
         reject(missingTool(e) ? new LegError("error.spec", e.message) : e);
       });
       let stopped = null;
       let conclusion2 = null;
       const onAbort = () => {
-        if (stopped != null) return;
+        if (stopped != null || conclusion2 != null) return;
         stopped = String(ctx.signal?.reason ?? "release");
         if (watch != null) clearInterval(watch);
         child.kill("SIGTERM");
@@ -2686,17 +2712,26 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
         cpuSample = { at: now, used };
         return [["processes", lastCpu]];
       };
-      const signals = (now) => [
-        ["stdout", lastOut],
-        ["wrapper-log", newestWrite(wrapperLog)],
-        ...storePaths.length > 0 ? [["harness-store", storePaths.reduce((best, p) => Math.max(best, newestWrite(p)), 0)]] : [],
-        ...processes(now)
-      ];
+      const signals = (now) => {
+        const storePaths = adapterPaths ?? builtinAgentActivityPaths(command, cwd);
+        return [
+          ["stdout", lastOut],
+          ["wrapper-log", newestWrite(wrapperLog)],
+          ...storePaths.length > 0 ? [["harness-store", storePaths.reduce((best, p) => Math.max(best, newestWrite(p)), 0)]] : [],
+          ...processes(now)
+        ];
+      };
+      const finishDrain = () => {
+        cleanup();
+        child.stdout.destroy();
+        child.stderr.destroy();
+        resolve({ text: so, stderr: se, conclusion: conclusion2 });
+      };
       const finishWatch = (conclusion3) => {
-        if (watch != null) clearInterval(watch);
+        clearInterval(watch);
         child.kill("SIGKILL");
         process.stderr.write(heading + "the agent " + conclusion3.cause + (conclusion3.cause === "agent_concluded_idle" ? " \u2014 quiet past " + Math.round(AGENT_IDLE_MS / 6e4) + " minutes on " + conclusion3.quiet_signals.join(", ") : " \u2014 the leg's ceiling of " + Math.round(LEG_CEILING_MS / 6e4) + " minutes") + "; the stdout it received is its output\n");
-        resolve({ text: so, stderr: se, conclusion: conclusion3 });
+        drain = setTimeout(finishDrain, CONCLUSION_DRAIN_MS);
       };
       watch = setInterval(() => {
         if (stopped != null || conclusion2 != null) return;
@@ -2704,8 +2739,7 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
         if (now - startedAt >= LEG_CEILING_MS) {
           if (canInteract) {
             stopped = `the leg reached its hard ceiling (${LEG_CEILING_MS} ms)`;
-            clearInterval(watch);
-            ctx.signal?.removeEventListener("abort", onAbort);
+            cleanup();
             child.kill("SIGKILL");
             child.stdout.destroy();
             child.stderr.destroy();
@@ -2728,13 +2762,15 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
         if (stopped != null) reject(new Error("the agent was stopped: " + stopped));
       });
       child.on("close", (code, sig) => {
-        if (watch != null) clearInterval(watch);
-        if (ctx.signal) ctx.signal.removeEventListener("abort", onAbort);
+        if (conclusion2 != null) {
+          finishDrain();
+          return;
+        }
+        cleanup();
         if (stopped != null) {
           reject(new Error("the agent was stopped: " + stopped));
           return;
         }
-        if (conclusion2 != null) return;
         if (code === 0) {
           resolve({ text: so, stderr: se, conclusion: null });
           return;
