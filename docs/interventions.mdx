@@ -2989,3 +2989,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-377's merge leg declined #594 (".baton/courses/ … require a human to land") and ended released:cannot-finish:blocked at reviewed. The last review approved e2be808b and CI passed; main moved only by tickets (#603). But #594 rebuilds the standard-* bundles (readOnlyHarness's config merge) and not .baton/courses/create-pr/legs: after it, fix, implement, run-tests, reconcile, review-resolution and adjudicate/merge/review .mjs would differ from standard-create-pr, where main differs only in adjudicate.md, merge.md and review.md. The hand-merge condition (create-pr legs equal the standard ones) fails
 - **Resolution:** not merged; put to the owner: route B-377 to fix to rebuild the home create-pr bundles, or rule the divergence intended
 - **Autonomous handling:** a stub check that a PR rebuilding standard-create-pr also rebuilds the home create-pr, as the run-tests gate
+
+## 2026-12-03 08:36 — B-377's home create-pr bundles rebuilt by hand; Baton cannot route it to fix
+
+- **Host:** bering
+- **Tickets:** B-377
+- **Why it was needed:** the owner, 2026-12-03: "Route B-377 to fix to rebuild the home bundles … The fix leg then goes back through tests and review before merging". Baton offers only retry or park on the baton:retries hold, the released CLI has no route, and the selector at reviewed queues merge after an approving review
+- **Resolution:** with no claim on B-377, copied the eight rebuilt standard-create-pr .mjs bundles onto .baton/courses/create-pr/legs (byte for byte; only the known adjudicate.md, merge.md and review.md differ) and pushed 12dc9380 to #594; the 12 test files that read the course bundles passed (344 tests). Dispatched a sync: Baton still holds B-377 at reviewed with merge next (a snapshot moves nothing, R-BTN-39), so the push did not queue run-tests or review. The hold is left for the owner
+- **Autonomous handling:** an owner's route (R-BTN-39's, not built) would send a ticket to a named leg
