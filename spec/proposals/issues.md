@@ -539,8 +539,9 @@ page shows every outcome. This is the first property the tests check (§12.1).
 
 ### 10.1 The canary
 
-- Every hour Baton's alarm starts a **canary episode for each bound alert course** in each
-  repository. Its counts are synthetic and cross the course's `notify` stage through the course's
+- Each bound alert course in each repository has a **canary**: a home parent (the
+  Baton-born tickets proposal, `spec/proposals/baton-born-tickets.md`, §5.1) whose selector gives
+  hourly fire times, so Baton computes no schedule. At each, the alarm starts a canary episode. Its counts are synthetic and cross the course's `notify` stage through the course's
   own terms, so the binding, the stage evaluation, a selector if the course has one, the channel leg,
   the delivery runner and the channel's server are all exercised. It goes to each channel's test
   destination (§8), which shares the real destination's server and credential.
@@ -549,8 +550,8 @@ page shows every outcome. This is the first property the tests check (§12.1).
   take without taking their budget.
 - **Health is age.** For each course and channel: `proven` with the time of the last delivered
   canary, and `failing` when that is older than twice the interval plus the delivery bound
-  (15 minutes), whatever was registered. A canary that is never started, because the alarm or the
-  scheduler failed, is therefore failing too.
+  (15 minutes), whatever was registered. A canary that is never started, because the alarm failed or no runner extended the
+  fire list, is therefore failing too.
 - The health is at the top of every dashboard screen, always: "alerting last proven 23 min ago".
   `failing` goes to the fallback target.
 
@@ -717,7 +718,9 @@ test destinations); the runbook shows the `ntfy` channel as the worked example.
 1. **Issue tickets are Baton's for their whole life** (§5.4): registered by Baton, never posted,
    closed or dropped by the sync, written to the issue store after and never moved by it. This
    changes "every ticket and its body live in the ticket source"
-   ([architecture](../../docs/context/architecture.mdx), *The ledger and the cache*).
+   ([architecture](../../docs/context/architecture.mdx), *The ledger and the cache*). It is one
+   case of the Baton-born tickets proposal's decision 1 (#610): episodes are Baton-born tickets,
+   though not instances of a parent, and its ingest object (§5.6) also counts trigger requests.
 2. **Baton sends two things itself** (§10.2, §10.3): the fallback message and the watcher's ping,
    from the host shell after the alarm commits, through one `Outbound` interface on both hosts.
    Today its only outbound act is a workflow dispatch.
