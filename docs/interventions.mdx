@@ -3173,3 +3173,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-384's fix ran 182 minutes and ended released:leg-timeout at pr-open; its sandbox was busy (about 2.75 cores) throughout, so it was working, not hung. Baton backs it off (attempt 1 of 3). B-470's fix on vltava2 resolved #611's conflict (68066f8a, MERGEABLE) and left it unconfirmed
 - **Resolution:** none for B-384: Baton retries it itself. Dispatched a sync for B-470 (attested 1; ready at run-tests)
 - **Autonomous handling:** -
+
+## 2026-12-03 21:14 — the owner's decisions written to #617, #615, #614; B-481 filed; #604 brought up to main; bering drained for a 3600 s bound
+
+- **Host:** bering
+- **Tickets:** B-380, B-381, B-382, B-481, B-470
+- **Why it was needed:** The owner, 2026-12-03: '1-3: I'll take your recommendations; 4: yes, please file a ticket; 5. yes, restart; 6. I can't merge #604 due to conflicts'
+- **Resolution:** Decisions posted as PR comments: #617 grace when ambiguous (issuecomment-7390844404), #615 (a) (7390845370), #614 1b/2a (7390845950). B-381 and B-382 are open and their next fix legs read them; B-380 is closed at fixed (baton.missing-next) and the released CLI cannot reopen it (owner resolve: no open decision), so it waits for a route. B-481 filed by #627. #604: merged main into spec/needs-you-entries (one conflict in 05-courses.md, both bullets kept; index regenerated; check:spec, check:wiki, link-spec-refs OK), pushed 4d79e288. Bering: start script gains export BATON_RUN_TESTS_TIMEOUT_S=3600 (backup .bak-20261203b); a watcher sends SIGTERM to PID 2832541 once guard.sh exits 0, waits for the drain, then starts the script in tmux 0:1. A slip: a failed cd ran git merge origin/main in ~/git/baton (fast-forward of fix/confirm-suspension-without-sha to 377591e4); reset --keep to 5ade89aa at once, untracked file untouched
+- **Autonomous handling:** owner route for a closed ticket (B-447); never chain a cd with a git command without && 
