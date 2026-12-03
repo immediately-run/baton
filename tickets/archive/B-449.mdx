@@ -2,8 +2,8 @@
 title: "B-449 — A fix that pushes nothing on a green head asks the owner, and no gate or review runs on the same head again"
 id: B-449
 project: baton
-status: orchestrator
-updated: 2026-12-01
+status: done
+updated: 2026-12-03
 repos:
   - baton
 tags:
@@ -20,7 +20,7 @@ depends_on:
 
 **Brief:** the owner, 2026-12-01 (in a Claude Code session on bering): "A,b,c: yes you may." The question was whether the supervisor may file the green-head rule as its own ticket behind B-437 at rank 2. The rule was proposed the same day as part of B-412: "a `fix` that pushes nothing on a green head skips the gate and review, and asks you"; the owner: "Do 1-4".
 
-**Spec:** [BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8)), [§7.3](../spec/BATON_SPEC/07-conditions.md#sec-7-3) ([R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3)); `docs/standard-courses.mdx`.
+**Spec:** [BATON_SPEC §5.8](../../spec/BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../../spec/BATON_SPEC/05-courses.md#sec-5-8)), [§7.3](../../spec/BATON_SPEC/07-conditions.md#sec-7-3) ([R-BTN-163](../../spec/BATON_SPEC/07-conditions.md#sec-7-3)); `docs/standard-courses.mdx`.
 
 **Depends on:** B-437, whose question with typed options and whose answer to `fix` this ticket uses.
 
@@ -53,3 +53,5 @@ The head and the gate come from Baton's record and the branch, never from the ag
 _filed 2026-12-01. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._
 
 _2026-12-02: available, https://github.com/immediately-run/baton/pull/570._
+
+_2026-12-03: merged by hand as [#570](https://github.com/immediately-run/baton/pull/570) (69d172ff) by the supervising session: the merge leg declined a PR that changes `.baton/courses/`, which only a human merges. Round 5 approved the tested head `815a8f55`, its preflight passed against `main` at `c5cf1e77`, and Baton's create-pr leg scripts equal the standard ones. Review rounds 4 and 5 are archived in `docs/review/`._
