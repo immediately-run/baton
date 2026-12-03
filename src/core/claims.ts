@@ -170,6 +170,7 @@ interface Candidate {
 
 interface ClaimPrefix {
   page0?: Candidate[];
+  lookahead?: Map<string, Candidate[]>;
   full?: boolean;
   needsFullPrefix?: boolean;
 }
@@ -835,7 +836,7 @@ export class Claims {
    * The projection contains runner-independent facts; all runner gates remain authoritative.
    * JSON parameters below are small request-local sets, expanded once, never stored documents
    * expanded for every candidate. Page cursors live only for this synchronous decision. */
-  candidates(w: RunnerFacts, page = 0, rule9 = true, wanted: string[] | null = null, skipExpedited?: ReadonlySet<string>, batch = 50, only?: readonly string[], repository?: string): Candidate[] {
+  candidates(w: RunnerFacts, page = 0, rule9 = true, wanted: string[] | null = null, skipExpedited?: ReadonlySet<string>, batch = 50, only?: readonly string[], repository?: string, lookahead?: Map<string, Candidate[]>): Candidate[] {
     if (this.reference) return this.referenceCandidates(w, page, rule9, only, repository);
     const groups = this.rows<{ repository_id: string; course_id: string; weight: number; min_runner_version: number; observation: number }>(
       `SELECT k.repository_id, k.id AS course_id, p.weight, k.min_runner_version, h.observation
@@ -868,6 +869,7 @@ export class Claims {
       // building or probing a SQLite temp index for every requirement in the queue.
       const { caps } = this.rows<{ caps: string }>(`SELECT json_group_object(capability, 1) AS caps FROM (${effectiveCaps})`, w.id, g.repository_id, skipped)[0];
       const after = prior ? `AND (-q.expedite, q.to_end, q.rank IS NULL, COALESCE(q.rank, 0), COALESCE(q.ready_since, -1), q.ticket_id) > (?, ?, ?, ?, ?, ?)` : '';
+      const readAhead = page === 0 && r9 && lookahead ? 10 : 0;
       const found = this.rows<Omit<Candidate, 'n' | 'r9' | 'weight'>>(
         `SELECT q.ticket_id AS id, q.repository_id, q.course_id, q.expedite, q.to_end, q.rank, q.ready_since
          FROM ready_tickets q INDEXED BY ready_tickets_order
@@ -881,7 +883,11 @@ export class Claims {
          ORDER BY -q.expedite, q.to_end, q.rank IS NULL, COALESCE(q.rank, 0), COALESCE(q.ready_since, -1), q.ticket_id
          LIMIT ?${page > 0 && !prior ? ' OFFSET ?' : ''}`,
         g.repository_id, g.course_id, g.observation, this.c.now(),
-        JSON.stringify(allowed), caps, w.id, ...(prior?.cursor ?? []), size, ...(page > 0 && !prior ? [page * size] : []));
+        JSON.stringify(allowed), caps, w.id, ...(prior?.cursor ?? []), size + readAhead, ...(page > 0 && !prior ? [page * size] : []));
+      // The speculative rows belong to page two, not the current page or its cursor.
+      if (lookahead && readAhead && found.length > size) {
+        lookahead.set(key, found.splice(size).map((r, i) => ({ ...r, weight: g.weight, r9, n: size + i + 1 })));
+      }
       const last = found.at(-1);
       if (last) this.cache?.candidatePages.set(key, {
         cursor: [-last.expedite, last.to_end, Number(last.rank == null), last.rank ?? 0, last.ready_since ?? -1, last.id],
@@ -928,7 +934,8 @@ export class Claims {
       let read: Candidate[];
       if (page === 0 && lazy) {
         // A full lane uses the reference page size even for the short probe.
-        const all = (full ? out?.page0 : undefined) ?? this.candidates(w, 0, false, null, undefined, batch, only, repository);
+        if (probe) probe.lookahead = new Map();
+        const all = (full ? out?.page0 : undefined) ?? this.candidates(w, 0, false, null, undefined, batch, only, repository, probe?.lookahead);
         if (out) out.page0 = all;
         read = all.filter((r) => r.r9);
       } else {
@@ -988,6 +995,23 @@ export class Claims {
         }
       }
       for (const [key, g] of groups) if ((counts.get(key) ?? 0) < batch) g.done = true;
+      if (page === 0 && facts && out?.lookahead) {
+        for (const [key, rows] of out.lookahead) {
+          const g = groups.get(key);
+          if (!g || g.done || g.rows.length >= limit || rows[0].expedite) continue;
+          // The reference reaches page two, and from here on every row is ordinary.
+          // Its first passing row suffices for the top result. Leave ambiguous SQL/JS
+          // sort keys and missing packed facts to the normal continuation.
+          for (const row of rows) {
+            const fact = facts.get(row.id);
+            if (!fact || row.rank == null || row.rank >= Number.MAX_SAFE_INTEGER || (row.ready_since ?? 0) <= 0) break;
+            if (this.queueOfferExclusion(w, fact, this.c.now()) !== null) continue;
+            g.rows.push(row);
+            g.done = true;
+            break;
+          }
+        }
+      }
     }
     // Rule 2 (advice): past the lane's bound an expedited ticket loses its lane — it sorts as an
     // unexpedited one in the default order — before its group's places are numbered, so R-BTN-61's

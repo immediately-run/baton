@@ -358,17 +358,19 @@ describe('S-BTN-243 bounded reads without changing matching', { timeout: 120_000
   });
 
   it.each([
-    { expedited: 49, blocked: 1, winner: 2 },
-    { expedited: 50, blocked: null, winner: 131 },
-    { expedited: 50, blocked: 180, winner: 1 },
-  ])('S-BTN-243: cold full-lane claim matches the 50-result reference ($expedited expedited, blocked rank $blocked)', async ({ expedited, blocked, winner }) => {
+    { expedited: 49, blocked: [1], winner: 2 },
+    { expedited: 50, blocked: [], winner: 131 },
+    { expedited: 50, blocked: [180], winner: 1 },
+    { expedited: 50, blocked: [180, 1], winner: 2 },
+    { expedited: 100, blocked: [130], winner: 81 },
+  ])('S-BTN-243: cold full-lane claim matches the 50-result reference ($expedited expedited, blocked ranks $blocked)', async ({ expedited, blocked, winner }) => {
     const now = Date.now() + 3_600_000;
     await setClock(now);
     const { git, idle } = await busyBoard();
     await seedResource({ name: 'llm:limited', scope: 'service', detail_schema: '{}' });
     for (let i = 1; i <= 180; i++) {
       git.add(`T-${i}`, { rank: i, expedite: i > 180 - expedited }, placed('filed', [], [['implement', 'ready']], {
-        next: [{ leg: 'implement', state: 'ready', needs: i === blocked ? ['llm:limited'] : [] }],
+        next: [{ leg: 'implement', state: 'ready', needs: blocked.includes(i) ? ['llm:limited'] : [] }],
       }));
     }
     git.add('HOLD-1', { expedite: true }).add('HOLD-2', { expedite: true });
@@ -377,8 +379,8 @@ describe('S-BTN-243 bounded reads without changing matching', { timeout: 120_000
       const holder = await register(cred);
       expect(await claimItem(cred, holder.secret, { ticket_id: `docs:${id}` })).toMatchObject({ status: 200 });
     }
-    if (blocked != null) {
-      await seedTicketBlock({ repository_id: 'docs', ticket_id: `docs:T-${blocked}`, leg: 'implement', kind: 'resource', ref: 'llm:limited', since: now });
+    for (const rank of blocked) {
+      await seedTicketBlock({ repository_id: 'docs', ticket_id: `docs:T-${rank}`, leg: 'implement', kind: 'resource', ref: 'llm:limited', since: now });
     }
     const expected = `docs:T-${winner}`;
     await withCore((c) => { c.claims.reference = true; });
@@ -392,7 +394,7 @@ describe('S-BTN-243 bounded reads without changing matching', { timeout: 120_000
 
     const claim = await measure(() => claimItem('vm-a', idle.secret));
     expect(claim.value).toMatchObject({ status: 200, json: { ticket_id: expected } });
-    if (HOST === 'cloudflare' && blocked == null) {
+    if (HOST === 'cloudflare' && expedited === 50) {
       expect(claim.read, '50-expedited cold claim rows_read').toBeLessThanOrEqual(300);
     }
   });
