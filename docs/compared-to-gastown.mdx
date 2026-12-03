@@ -89,9 +89,10 @@ rest of this page describes them as the spec does.
    Town's agents coordinate by convention and supervision.
 2. **Any machine, any cloud.** Workers on laptops, VMs and cloud sessions share one Baton over
    signed HTTP (R-BTN-13, R-BTN-107). Gas Town's roles run as tmux sessions on one host.
-3. **Git is the truth.** Everything a ticket is, is in git; a person or another tool moving it
-   is simply seen by the next sync, and every disagreement is logged before git wins
-   (R-BTN-85). Baton could be rebuilt from git and its exports.
+3. **One record, kept current by git.** Baton is the source of truth about each ticket
+   (R-BTN-35); its file is in the ticket source and its work in git. A person or another tool
+   working outside Baton is seen by the next sync, which updates Baton and logs the change
+   (R-BTN-85).
 4. **Limits agents cannot change.** Keys, grants, owner bars, required bars, independence, retry
    bounds and check conclusions are Baton state that only owners set (R-BTN-66, R-BTN-122). An
    agent that edits the course file cannot loosen them.

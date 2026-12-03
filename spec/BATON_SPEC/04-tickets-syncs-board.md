@@ -6,8 +6,8 @@ description: "A repository describes itself in its .baton/ folder."
 
 A repository describes itself in its `.baton/` folder. Its **sync** — `baton repo sync`, however
 it is triggered (R-BTN-94, R-BTN-105) — reads the tickets from the ticket source and their
-courses' evidence from git, and posts a **board** to Baton. Baton keeps the board as a cache of
-both at the posted commit (R-BTN-35) and orders boards by compare-and-set and observation
+courses' evidence from git, and posts a **board** to Baton. An accepted board updates Baton's record with what changed
+there since the last (R-BTN-35), and Baton orders boards by compare-and-set and observation
 numbers.
 
 ### 4.1 The `.baton/` folder and the registry
@@ -582,7 +582,7 @@ The fingerprint stores no ticket content and is an optimization, never authority
 - **R-BTN-85 (every disagreement with git is logged).** `status: built` When an accepted snapshot disagrees
   with something Baton holds, Baton logs, in the same transaction, an event and a history row of
   kind `discrepancy`: `{sub, baton: <value and its source>, git: <the snapshot's value>,
-  observation}`, and, where git states a value, adopts it at once (R-BTN-35). The subs:
+  observation}`, and, where git states a value, updates its record with it at once (R-BTN-35). The subs:
 
   | sub | when |
   |---|---|

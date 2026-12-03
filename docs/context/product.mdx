@@ -1,24 +1,25 @@
 ---
 title: What Baton is
-description: Baton's product definition and value proposition — combining people, deterministic tools and AI agents into one explicit process, what Baton owns, and what it deliberately is not.
+description: Baton's product definition and value proposition — combining people, deterministic tools and AI agents into one explicit process for their work, software first, what Baton owns, and what it deliberately is not.
 nav: Product
 order: 1
 tags: [context]
 ---
 
-<Lede>Software is now built by people, deterministic tools and AI agents together. Baton
-combines them into one explicit process, with each trusted for what it is, so a team can change
-how it builds software and know whether the change worked.</Lede>
+<Lede>Work is now done by people, deterministic tools and AI agents together, building software
+first among it. Baton combines them into one explicit process, with each trusted for what it is,
+so a team can change how it works and know whether the change worked.</Lede>
 
 ## The problem
 
-Three kinds of actor build software today, and they differ in exactly the ways that matter:
+Three kinds of actor do the work today, building software first and, more and more, triage,
+research and operations beside it. They differ in exactly the ways that matter:
 
 | | Cost and availability | How far it can be trusted | Predictability |
 |---|---|---|---|
 | **People** | Scarce, slow, available only at certain hours | Accountable, but cannot review everything | Variable |
 | **Deterministic tools** — CI, compilers, deploy scripts | Cheap and fast | Trusted to do the same thing every time, but only check what they were built to check | Reproducible |
-| **AI agents** — coding, review, manager and debug agents | Cheaper than people, but limited by tokens and rate limits | Capable, but not trusted by default | Noisy |
+| **AI agents** — coding, review, research, manager and debug agents | Cheaper than people, but limited by tokens and rate limits | Capable, but not trusted by default | Noisy |
 
 Most teams combine them through habits and ad-hoc pipelines. That costs them four things:
 
@@ -78,8 +79,8 @@ Baton puts people, tools and agents on one course, under the same leases, rules 
 
 **Baton coordinates the work, and holds the record no push may change.** It does not do, verify
 or confine the work: it runs no repository code, its permissions cover its own state, and its
-gates protect the lock. The ticket source — git by default — holds every ticket and its body, and
-git the work's evidence. An arena can opt into one exception through its policy: Baton's
+gates protect the lock. Baton holds every ticket's record; the ticket source — git by default —
+holds each ticket's file and body, and git the work's evidence (R-BTN-35). An arena can opt into one exception through its policy: Baton's
 trusted runners decide what lands, and the forge lets only them and a human land it
 ([BATON_SPEC §12.8](../../spec/BATON_SPEC/12-security.md#sec-12-8)). The policy can declare this today;
 the trusted runners that enforce it are [proposed, not built](../../spec/proposals/security.md).
@@ -112,16 +113,19 @@ them itself: immediately.run's courses are Fieldhouse's (the owner, 2026-10-29).
 
 ## Who it is for
 
-Teams of people, agents or both that work on the same repositories, from a solo developer with a
-handful of agents to a factory of several dozen runners. It also serves the operator, who needs
+Teams of people, agents or both whose work needs one process: software first, on shared
+repositories, and beside it any work that mixes people, tools and agents under rules, such as
+triage, research and operations. They range from a solo developer with a handful of agents to a
+factory of several dozen runners. It also serves the operator, who needs
 to see at a glance what the team is doing and what it needs from a person.
 
 ## What it is not
 
-- **Not the record of the work.** The ticket source holds every ticket and git its evidence, and
-  Baton's board is a cache of them, rebuilt by each sync. Baton holds the live leases, the course history,
-  attestations and the limits agents cannot change. When Baton and git disagree about what Baton
-  owns, Baton wins; about anything else, the ticket source and git win.
+- **Not a second git.** Baton is the source of truth about the work's state, but it holds no code
+  and no ticket bodies: the ticket source holds each ticket's file and git the work's evidence. A
+  change made there after Baton last read it reaches Baton with the next sync and updates it. What
+  no push may decide (the live leases, the course history, attestations and the limits agents
+  cannot change) no sync changes.
 - **Not a gatekeeper of the work.** Baton never verifies or confines what a runner does. A
   capability, `human-operator` included, is the runner's own statement, which Baton records and
   matches but never grants or checks. A threat that needs a runner stopped belongs to the
@@ -129,7 +133,7 @@ to see at a glance what the team is doing and what it needs from a person.
   policy opts into (proposed, not built). A team chooses to adopt Baton for an arena; once it has, Baton's refusals bind every
   runner that uses it, and a runner that ignores them is outside the factory, not stopped by it
   (the owner, 2026-10-22).
-- **Not a workflow engine.** A course says where a ticket may go next; runners decide how to run
-  each leg. Baton runs no repository code. For durable execution of your own code, use something
+- **Not a durable-execution engine.** Baton orchestrates work: a course says where a ticket may
+  go next, and runners decide how to run each leg. Baton runs no repository code. For durable execution of your own code, use something
   like Temporal ([compared](../compared-to-temporal.mdx)).
 - **Not tied to GitHub.** Any git forge, or a plain git server, will do.
