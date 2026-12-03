@@ -5,10 +5,15 @@ const { BATON_LEG: leg, BATON_TICKET_FILE: ticket, TEST_PR_URL: pr, TEST_VERDICT
 const ref = 'origin/claude/T-1-fixture';
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' });
 if (leg === 'implement') {
-  git('switch', '-c', process.env.TEST_IMPLEMENT_BRANCH ?? 'claude/T-1-unpublished');
-  writeFileSync('package.json', '{"scripts":{"test":"exit 1"}}');
-  git('commit', '-m', 'Fail the test script', '--', 'package.json');
-  console.log('The test script still fails');
+  if (process.env.TEST_IMPLEMENT_BRANCH) {
+    git('switch', '-c', process.env.TEST_IMPLEMENT_BRANCH);
+    writeFileSync('package.json', '{"scripts":{"test":"exit 1"}}');
+    git('commit', '-m', 'Fail the test script', '--', 'package.json');
+    console.log('The test script still fails');
+  } else {
+    // The fake forge already has the agent's open PR; the shipped stub verifies it.
+    console.log(pr);
+  }
 } else if (leg === 'review' || leg === 'review-resolution') {
   // B-433: record each start, then a blind pass writes its findings; the merge pass answers.
   const { BATON_PASS: pass, BATON_REVIEW_MODE: mode, BATON_PASS_OUTPUT: output, BATON_PASS_OUTPUTS: outputs } = process.env;

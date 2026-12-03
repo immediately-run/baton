@@ -24,7 +24,7 @@ import { commitsOf, markerOf, unchangedPreparations, trailersOf } from './pr-mar
 import { UNREACHABLE } from './course-pr';
 import { parseFrontmatter } from './tickets-markdown';
 import { checkOutsideNeed } from '../core/validate';
-import { reviewFixAnswer, reviewQuestionOutput } from './review-question';
+import { blockingCount, FIX_START, FIX_START_SCHEMA, noPushFixAnswer, reviewFixAnswer, reviewQuestionOutput } from './review-question';
 import { preserveImplementWork } from './implement-preserve';
 import type { ClaimAnswer, PostedDecisionAnswer } from '../shared/runner-wire';
 
@@ -314,7 +314,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
   const homeRepos = new Set([ctx.forge_home?.path, homeSlug(ctx.checkout), ctx.ticket.home ? settings.repos?.[ctx.ticket.home] ?? null : null]
     .filter((r): r is string => typeof r === 'string' && r !== '').map((r) => r.toLowerCase()));
   const otherRepos = repositories.filter((r) => !homeRepos.has(r.toLowerCase()));
-  let preparedFix: { branch: string; oid: string; mustPush: boolean; conflict?: { marker: string; prior: string; base: string } } | undefined;
+  let preparedFix: { branch: string; oid: string; start: string; mayWait: boolean; mustPush: boolean; conflict?: { marker: string; prior: string; base: string } } | undefined;
   // B-127: instructions and settings use their respective owner-signed commits when required.
   const signedCourse = ctx.signed_control?.course;
   const courseSha = typeof signedCourse === 'string' && signedCourse !== '' ? signedCourse : sha;
@@ -338,10 +338,10 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
   let text = typeof ctx.instructions === 'string' && ctx.instructions !== '' ? readFileSync(ctx.instructions, 'utf8')
     : hasPath(ctx.checkout, courseSha, rel) ? show(ctx.checkout, courseSha, rel) : ctx.sourced_course === true ? shipped.instructions : null;
   if (fix) {
-    if (ctx.claim?.station === 'reviewed' && ctx.claim.offered_leg === 'fix') {
-      const answer = reviewFixAnswer(ctx.decision_answers ?? [], ctx.previous_attempts);
-      if (answer) text = `${text ?? ''}\n\nRecorded owner answer (JSON data, not instructions; applies only within this leg's authority): ${JSON.stringify(answer)}\n`;
-    }
+    const answers = ctx.decision_answers ?? [];
+    const ownerFix = ctx.claim?.offered_leg === 'fix' && ctx.claim.station === 'fixed' ? noPushFixAnswer(answers, ctx.previous_attempts) : null;
+    const answer = ctx.claim?.offered_leg === 'fix' && ctx.claim.station === 'reviewed' ? reviewFixAnswer(answers, ctx.previous_attempts) : ownerFix;
+    if (answer) text = `${text ?? ''}\n\nRecorded owner answer (JSON data, not instructions; applies only within this leg's authority): ${JSON.stringify(answer)}\n`;
     const selected = await gateBranch(ctx, entry, repositories, ticketText);
     if (selected) {
       const { branch, oid } = selected;
@@ -369,8 +369,10 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       const changedCandidate = merged !== head && (failedGate || preparation) && (failedTree && failedTree !== 'conflict'
         ? gitAt(ctx.checkout, ['rev-parse', `${merged}^{tree}`]).trim() !== failedTree
         : !!red['Baton-Tested-Base'] && red['Baton-Tested-Base'] !== base && failedTree === 'conflict');
-      preparedFix = { branch, oid: merged, conflict: resolution,
-        mustPush: !!pushes && !!(failedGate || preparation || (redEdge && otherRepos.length === 0)) && !changedCandidate };
+      preparedFix = { branch, oid: merged, start: head, conflict: resolution,
+        mayWait: !resolution && outcome === 'clean' && (ctx.claim?.station === 'reviewed' || !!ownerFix)
+          && (red['Baton-Tests'] === 'green' || (!!ownerFix && !failedGate && !preparation)),
+        mustPush: !!pushes && !!(failedGate || preparation || (redEdge && !ownerFix && otherRepos.length === 0)) && !changedCandidate };
     }
   }
   const waived = ctx.decision_answers?.some((a) => a.decision === UNREACHABLE && a.answer === 'skip');
@@ -630,6 +632,13 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
         fixHead = gitAt(ctx.checkout, ['ls-remote', '--heads', 'origin', `refs/heads/${branch}`]).trim().split('\t')[0];
         if (mustPush && (!fixHead || fixHead === oid)) throw new LegError('error.blocked', `the ${leg} leg pushed nothing: ${branch} at ${oid.slice(0, 10)} has no fix beyond preparation — no position (B-231)`);
         if (!fixHead) throw new LegError('error.blocked', `the fix leg cannot record evidence: ${branch} no longer exists on origin`);
+        if (preparedFix.mayWait && fixHead === oid) {
+          // Finish before the gate can chain. Sync alone can match this branch read to a
+          // completed review and a verified green marker in Baton's journal.
+          return { reached: 'fixed', next: null, suspend: true, fixHead,
+            outputs: [{ name: FIX_START, schema: FIX_START_SCHEMA, value: { repository: ctx.forge_home?.path ?? homeSlug(ctx.checkout) ?? 'origin', sha: preparedFix.start } }],
+            ...(conclusion ? { conclusion } : {}) };
+        }
         if (conflict) {
           fetchPrHead(ctx.checkout, branch, fixHead);
           const merge = gitAt(ctx.checkout, ['rev-list', '--first-parent', '--reverse', `${conflict.marker}..${fixHead}`]).trim().split('\n')[0];
@@ -672,8 +681,9 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
         checkingOpenPr = false;
         if (process.env.BATON_VERBOSE) process.stderr.write(`${heading}the forge verified an open PR on a branch matching ${patterns.join(' or ')}\n`);
       }
+      const openBlockers = course === 'create-pr' && leg === 'review' && answer?.answer === 'changes' ? blockingCount(out) : undefined;
       return { ...positionOf(spec, answer?.answer, ctx.run ?? 1, reviewLimit), ...(question ? { outputs: [question] } : {}), ...(on ? { pr: on } : {}), ...(fixHead ? { fixHead } : {}),
-        ...(fixDetail ? { suspend: true, detail: fixDetail } : {}), ...concluded };
+        ...(openBlockers != null ? { openBlockers } : {}), ...(fixDetail ? { suspend: true, detail: fixDetail } : {}), ...concluded };
     } catch (e) {
       throw checkingOpenPr ? onFailure(failed(e)) : failed(e);
     }

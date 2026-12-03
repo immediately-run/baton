@@ -280,8 +280,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
     core.questions.posted(r, p.tickets ?? [], new Set(stations.keys()));
     const terminalArrivals = new Map<string, string>();
     applyBoardAttestations(core, r, p.attestations ?? [], terminalArrivals);
-  core.conditions.missingNext(r, core.stations.missingNext(r), at);
-  core.conditions.contractWaits(r, at);
+    core.conditions.contractWaits(r, at);
     // B-129 (R-BTN-85, both values): a post whose ticket frontmatter says `available` while
     // the ticket is past its course's start — the snapshot implying a position Baton has
     // moved past, the false `available`/`prs: []` of the 2026-10-27 release — is a
@@ -290,6 +289,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
     // R-BTN-75–78: the snapshot's causes — `blocked_by`, `requires`, `needs`, `decisions` and
     // where each ticket is queued — rewrite the changed tickets' blocks in this transaction.
     const dropped = applyBlocks(core, r, stations, upserted, legsBefore, changed.deleted > 0, !!p.registry);
+    core.conditions.missingNext(r, core.stations.missingNext(r), at);
     if (dropped.length) changed.dropped = dropped.slice(0, 100);
     core.store.exec(`INSERT INTO board_snapshots (repository_id, sha, parent_sha, received_at, ticket_count, course_sources_json) VALUES (?, ?, ?, ?, ?, ?)
       ON CONFLICT (repository_id, sha) DO UPDATE SET course_sources_json = excluded.course_sources_json
@@ -692,11 +692,11 @@ function refreshStations(core: BoardPostCore, r: string, p: BoardPayload, n: num
   // head (§4.4) — each is idempotent, so a re-post of the same question or answer moves nothing.
   core.questions.posted(r, (p.tickets ?? []).filter((t) => live.has(t.id)), new Set(stations.keys()));
   applyBoardAttestations(core, r, held ? (p.attestations ?? []).filter((a) => !isOutsideWork(a)) : p.attestations ?? [], terminalArrivals);
-  core.conditions.missingNext(r, core.stations.missingNext(r), at);
   core.conditions.contractWaits(r, at);
   // A refresh's stations carry `needs` and `decisions` too (R-BTN-76); a refresh that
   // materialized (B-183) recounts for what its rows moved, as a new head does.
   applyBlocks(core, r, stations, wrote?.upserted ?? [], legsBefore, !!wrote && wrote.deleted > 0);
+  core.conditions.missingNext(r, core.stations.missingNext(r), at);
   return seen;
 }
 
