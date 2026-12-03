@@ -7,7 +7,7 @@
 // Node only: it spawns processes and drives the production seams with a real hanging git.
 import { afterAll, afterEach, describe, it, expect, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { exec, execRaw, closeTicket, boundWords, runTestsBound, CLOSE_TIMEOUT_MS, RUN_TESTS_HOST_CEILING_MS, RUN_TESTS_TIMEOUT_ENV, RUN_TESTS_TIMEOUT_MS } from '../../src/defaults/ticket-state';
@@ -99,9 +99,16 @@ describe('the defaults’ close is bounded and non-interactive (B-94)', () => {
       expect(exec(probe, [], dir).trim()).toBe('0 ssh -o BatchMode=yes -o ConnectTimeout=20');
       execFileSync('git', ['-C', dir, 'init', '-q'], { stdio: 'ignore' });
       // The alias's shell inherits the environment the runner's git merged in.
-      expect(git(dir, ['-c', 'alias.envprobe=!echo $GIT_TERMINAL_PROMPT $GIT_SSH_COMMAND', 'envprobe']).trim())
-        .toBe('0 ssh -o BatchMode=yes -o ConnectTimeout=20');
+      vi.stubEnv('GIT_SSH_COMMAND', undefined);
+      vi.stubEnv('GIT_SSH', undefined);
+      const [prompt, override, fallback] = git(dir, ['-c',
+        'alias.envprobe=!printf "%s\\n" "$GIT_TERMINAL_PROMPT" "$GIT_SSH_COMMAND" "$GIT_SSH"', 'envprobe']).trimEnd().split('\n');
+      expect(prompt).toBe('0');
+      expect(override).toBe('');
+      expect(fallback).toMatch(/baton-ssh-.*\/ssh$/);
+      expect(existsSync(fallback)).toBe(false);
     } finally {
+      vi.unstubAllEnvs();
       rmSync(dir, { recursive: true, force: true });
     }
   });
@@ -200,6 +207,7 @@ describe('the runner’s own git is bounded and non-interactive (B-94)', () => {
       vi.stubEnv('GIT_CONFIG_GLOBAL', '/dev/null');
       vi.stubEnv('GIT_SSH_COMMAND', undefined);
       vi.stubEnv('GIT_SSH', undefined);
+      vi.stubEnv('GIT_SSH_VARIANT', undefined);
       git(null, ['init', '--bare', '-q', repo]);
       ssh(join(dir, 'ssh'), '[ "$1 $2 $3 $4" = "-o BatchMode=yes -o ConnectTimeout=20" ] || exit 1');
       expect(git(repo, remote)).toBe('');
@@ -212,16 +220,29 @@ describe('the runner’s own git is bounded and non-interactive (B-94)', () => {
       const clone = ['clone', '-q', remote[1]];
       expect(git(repo, [...clone, join(dir, 'sync-clone')])).toBe('');
       await expect(gitAsync(repo, [...clone, join(dir, 'async-clone')], 5_000)).resolves.toBe('');
+      expect.soft(() => git(repo, ['--no-optional-locks', ...clone, join(dir, 'no-locks-clone')])).not.toThrow();
+      writeFileSync(join(dir, 'ssh'), '#!/bin/sh\nexit 1\n');
       expect(git(repo, ['-c', `core.sshCommand=${transport} configured`, ...clone, join(dir, 'override-clone')])).toBe('');
+      expect.soft(() => git(repo, ['clone', '-q', '-c', `core.sshCommand=${transport} configured`, remote[1], join(dir, 'clone-config')])).not.toThrow();
 
       const global = join(dir, 'global-config');
-      writeFileSync(global, `[core]\n\tsshCommand = ${transport} configured\n`);
+      const included = join(dir, 'included-config');
+      const conditional = join(dir, 'conditional-clone');
+      writeFileSync(included, `[core]\n\tsshCommand = ${transport} configured\n`);
+      writeFileSync(global, `[includeIf "gitdir:${conditional}/.git"]\n\tpath = ${included}\n`);
       vi.stubEnv('GIT_CONFIG_GLOBAL', global);
+      await expect.soft(gitAsync(repo, [...clone, conditional], 5_000)).resolves.toBe('');
+      writeFileSync(global, readFileSync(included));
       expect(git(repo, [...clone, join(dir, 'global-clone')])).toBe('');
       expect(git(dir, remote)).toBe('');
       git(repo, ['config', 'core.sshCommand', 'false']);
       vi.stubEnv('GIT_SSH_COMMAND', `${transport} configured`);
       expect(git(repo, remote)).toBe('');
+      vi.stubEnv('GIT_SSH_COMMAND', undefined);
+      vi.stubEnv('GIT_CONFIG_GLOBAL', '/dev/null');
+      ssh(transport, '[ "$1" = example.invalid ] || exit 1');
+      vi.stubEnv('GIT_SSH', transport);
+      expect(git(dir, remote)).toBe('');
     } finally {
       vi.unstubAllEnvs();
       rmSync(dir, { recursive: true, force: true });

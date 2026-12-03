@@ -1,6 +1,8 @@
 // One argv-only git seam for the CLI, defaults and runner (B-94, S-BTN-41).
 import { execFile, execFileSync } from 'node:child_process';
-import { devNull } from 'node:os';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { GIT_NONINTERACTIVE_ENV } from '../client/git-env.mjs';
 
 export const GIT_TIMEOUT_MS = 30_000;
@@ -15,33 +17,36 @@ const limits = ({ timeoutMs = GIT_TIMEOUT_MS, cwd, env, maxBuffer = 16 << 20 }) 
   env: { ...process.env, LC_ALL: 'C', ...noPrompts, ...env },
 });
 
-// Match Git's config lookup before supplying a fallback GIT_SSH_COMMAND, which would take
-// precedence over core.sshCommand. Clone ignores the caller's repository; keep its cwd and
-// leading config overrides but stop `git config` from discovering a local config there.
-function sshProbe(root, args) {
-  let i = 0;
-  while (args[i] === '-c' || args[i] === '--config-env' || args[i] === '-C' || args[i]?.startsWith('--config-env=')) {
-    i += args[i].startsWith('--config-env=') ? 1 : 2;
+// Git prefers GIT_SSH_COMMAND and core.sshCommand to GIT_SSH. Let Git resolve its
+// own config (including the clone destination's) and use batch SSH only as a fallback.
+// GIT_SSH takes a program path, not arguments. Keep the helper private and name it
+// "ssh" so Git recognizes the OpenSSH variant without probing it.
+function prepareSshFallback(env) {
+  if (env.GIT_SSH_COMMAND != null || env.GIT_SSH != null) return () => {};
+  const dir = mkdtempSync(resolve(tmpdir(), 'baton-ssh-'));
+  const path = join(dir, 'ssh');
+  const cleanup = () => rmSync(dir, { recursive: true, force: true });
+  try {
+    writeFileSync(path, `#!/bin/sh\nexec ${defaultSsh} "$@"\n`, { mode: 0o700 });
+    env.GIT_SSH = path;
+    return cleanup;
+  } catch (e) {
+    cleanup();
+    throw e;
   }
-  const prefix = args.slice(0, i);
-  if (args[i] === 'clone') prefix.push(`--git-dir=${devNull}`);
-  return argv(root, [...prefix, 'config', '--get', 'core.sshCommand']);
 }
 
 function gitSync(root, args, limitsOpts, output) {
   const opts = limits(limitsOpts);
   const start = performance.now();
-  if (opts.env.GIT_SSH_COMMAND == null && opts.env.GIT_SSH == null) {
-    try {
-      execFileSync('git', sshProbe(root, args), { ...opts, stdio: ['ignore', 'ignore', 'pipe'] });
-    } catch (e) {
-      if (e.status !== 1) throw e; // only "unset" permits the fallback
-      opts.env.GIT_SSH_COMMAND = defaultSsh;
-    }
+  const cleanup = prepareSshFallback(opts.env);
+  try {
+    opts.timeout -= Math.ceil(performance.now() - start);
+    if (opts.timeout <= 0) throw Object.assign(new Error('git timed out before dispatch'), { code: 'ETIMEDOUT' });
+    return execFileSync('git', argv(root, args), { ...opts, ...output });
+  } finally {
+    cleanup();
   }
-  opts.timeout -= Math.ceil(performance.now() - start);
-  if (opts.timeout <= 0) throw Object.assign(new Error('git timed out before dispatch'), { code: 'ETIMEDOUT' });
-  return execFileSync('git', argv(root, args), { ...opts, ...output });
 }
 
 /** Preserve raw output: `git show` reads file bytes, including a trailing newline. */
@@ -61,22 +66,18 @@ export function gitBuffer(root, args, options = {}) {
 export async function gitAsync(root, args, timeoutMs) {
   const opts = limits({ timeoutMs });
   const start = performance.now();
-  const run = (args) => new Promise((resolve, reject) => {
-    const child = execFile('git', args, { ...opts, encoding: 'utf8' },
-      (e, stdout, stderr) => e ? reject(Object.assign(e, { stderr })) : resolve(stdout));
-    child.stdin?.end();
-  });
-  if (opts.env.GIT_SSH_COMMAND == null && opts.env.GIT_SSH == null) {
-    try {
-      await run(sshProbe(root, args));
-    } catch (e) {
-      if (e.code !== 1) throw e;
-      opts.env.GIT_SSH_COMMAND = defaultSsh;
-    }
+  const cleanup = prepareSshFallback(opts.env);
+  try {
+    opts.timeout -= Math.ceil(performance.now() - start);
+    if (opts.timeout <= 0) throw new Error('git timed out before dispatch');
+    return await new Promise((resolve, reject) => {
+      const child = execFile('git', argv(root, args), { ...opts, encoding: 'utf8' }, (e, stdout, stderr) => {
+        if (e) reject(new Error(`git ${args[0]}: ${String(stderr || e.message).trim().slice(0, 300)}`));
+        else resolve(stdout);
+      });
+      child.stdin?.end();
+    });
+  } finally {
+    cleanup();
   }
-  opts.timeout -= Math.ceil(performance.now() - start);
-  if (opts.timeout <= 0) throw new Error('git timed out before dispatch');
-  return run(argv(root, args)).catch((e) => {
-    throw new Error(`git ${args[0]}: ${String(e.stderr || e.message).trim().slice(0, 300)}`);
-  });
 }
