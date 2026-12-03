@@ -31,19 +31,43 @@ function* sqlWrites(text: string) {
   }
 }
 
+function unwrap(node: ts.Node): ts.Node {
+  while (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isTypeAssertionExpression(node) ||
+         ts.isNonNullExpression(node) || ts.isSatisfiesExpression(node)) {
+    node = node.expression;
+  }
+  return node;
+}
+
+// Only template interpolation coerces these primitives here; `+` still folds strings only.
+function substitutionText(expression: ts.Expression): string | undefined {
+  const node = unwrap(expression);
+  if (ts.isNumericLiteral(node)) return String(Number(node.text));
+  if (ts.isBigIntLiteral(node)) {
+    try { return String(BigInt(node.text.slice(0, -1))); }
+    catch { return undefined; } // The parser can also return nodes for malformed literals.
+  }
+  switch (node.kind) {
+    case ts.SyntaxKind.TrueKeyword: return 'true';
+    case ts.SyntaxKind.FalseKeyword: return 'false';
+    case ts.SyntaxKind.NullKeyword: return 'null';
+    default: return staticString(node);
+  }
+}
+
 function templateText(node: ts.TemplateExpression, opaque?: (node: ts.Expression) => string): string | undefined {
   let text = node.head.text;
   for (const { expression, literal } of node.templateSpans) {
-    const part = staticString(expression) ?? opaque?.(expression);
+    const part = substitutionText(expression) ?? opaque?.(expression);
     if (part === undefined) return;
     text += part + literal.text;
   }
   return text;
 }
 
-function staticString(node: ts.Node): string | undefined {
+function staticString(source: ts.Node): string | undefined {
+  const node = unwrap(source);
   if (ts.isStringLiteralLike(node)) return node.text;
-  if (ts.isParenthesizedExpression(node)) return staticString(node.expression);
   if (ts.isTemplateExpression(node)) return templateText(node);
   if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken) {
     const left = staticString(node.left);

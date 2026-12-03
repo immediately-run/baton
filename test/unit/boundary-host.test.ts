@@ -174,6 +174,18 @@ describe('B-279: scenario fixture boundary', () => {
     expect(scenarioSource('sample.ts', `\n${source}`).writes).toEqual([{ key: 'update t', line: 2 }]);
   });
 
+  it.each([
+    ['rows(`${("UPDATE" as const)} t SET n=1`);', 't'],
+    ['rows(`${<string>"UPDATE"} t SET n=1`);', 't'],
+    ['rows(`${("UPDATE" satisfies string)!} t SET n=1`);', 't'],
+    ['rows(`UPDATE t${1} SET n=1`);', 't1'],
+    ['rows(`UPDATE t${0x10n} SET n=1`);', 't16'],
+    ['rows(`UPDATE t${true} SET n=1`);', 'ttrue'],
+    ['rows(`UPDATE t${null} SET n=1`);', 'tnull'],
+  ])('folds template substitutions in %s and counts the write once', (source, table) => {
+    expect(scenarioSource('sample.ts', source).writes).toEqual([{ key: `update ${table}`, line: 1 }]);
+  });
+
   it('keeps a BOM inside an unquoted SQLite identifier', () => {
     const source = "rows('UPDATE t\\uFEFFable SET n=1');";
     expect(scenarioSource('sample.ts', source).writes).toEqual([{ key: 'update t\uFEFFable', line: 1 }]);
