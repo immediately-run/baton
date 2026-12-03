@@ -3061,3 +3061,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-461 was held blocked at reviewed since its merge leg declined #571 (.baton paths). Round 5 approved its head 69c0cdd2 and CI passed on 2026-12-02, but #571 now conflicts with main (mergeable CONFLICTING), so the hand rule cannot be met: resolving it by hand makes an unreviewed head
 - **Resolution:** owner resolve baton B-461 baton:retries retry (released CLI 0.1.4): the merge leg meets the conflict and sends it through fix, run-tests and review (S-BTN-12); the hand merge waits for an approval of the new head
 - **Autonomous handling:** B-474's land leg (#613)
+
+## 2026-12-03 11:29 — a sync dispatched for three unconfirmed ends
+
+- **Host:** bering
+- **Tickets:** B-381, B-382, B-461
+- **Why it was needed:** on CLI 6ffa5c94 an end that pushes nothing (a review asking for changes on B-381 and B-382; B-461's merge leg finding #571's conflict) shows suspended:reviewed and leaves the ticket unconfirmed, next fix, until a sync attests the end's evidence. With no push to main nothing syncs, so the three waited up to 9 minutes with slots free
+- **Resolution:** gh workflow run baton-sync.yml --ref main (the owner's 2026-12-02 approval): 'evidence — 3 unconfirmed ends named evidence; attested 3', confirm-only at 531179df; all three ready for fix. The half-hourly check now treats unconfirmed like awaiting-sync
+- **Autonomous handling:** B-467: an end stands at once and a later snapshot confirms it, so no ticket waits on a sync
