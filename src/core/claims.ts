@@ -170,6 +170,12 @@ interface Candidate {
   r9: number;
 }
 
+interface ClaimPrefix {
+  page0?: Candidate[];
+  full?: boolean;
+  needsFullPrefix?: boolean;
+}
+
 /** Within a group, a full expedite lane merges the two runs in ordinary order. */
 function ordinaryOrder(a: Candidate, b: Candidate): number {
   return a.to_end - b.to_end || (a.rank ?? Number.MAX_SAFE_INTEGER) - (b.rank ?? Number.MAX_SAFE_INTEGER)
@@ -903,17 +909,20 @@ export class Claims {
    * `limit`; the answer is the one gating every candidate gives. `page0` is the first reading,
    * every group's, rule 9's included, for a refusal's `stale-skills` check.
    */
-  private recommend(w: RunnerFacts, limit: number, out?: { page0?: Candidate[]; needsFullPrefix?: boolean }, all = false, only?: readonly string[], repository?: string): Recommendation[] {
-    const groups = new Map<string, { rows: (Candidate & { item: ItemFacts })[]; done: boolean; passed: [number, number]; cut: boolean }>();
+  private recommend(w: RunnerFacts, limit: number, out?: ClaimPrefix, all = false, only?: readonly string[], repository?: string, projected = false): Recommendation[] {
+    const groups = new Map<string, { rows: (Candidate & { item?: ItemFacts })[]; done: boolean; passed: [number, number]; cut: boolean }>();
     // B-127 (fail closed, unpenalised): no ticket of a repository whose required control has no
     // signed version is recommended — see unsignedControlBlocked.
     const unsignedBlocked = this.unsignedControlBlocked();
-    const full = this.expediteActive() >= EXPEDITE_BOUND;
+    const full = out?.full ?? (this.expediteActive() >= EXPEDITE_BOUND);
+    if (out) out.full = full;
     const lazy = !this.reference;
+    const facts = projected ? new Map(this.queueFacts(w).map((q) => [q.ticket_id, q])) : null;
     // B-239: for a small prefix, don't read 50 candidates before checking the first ten.
     // Keep the same 200-candidate horizon and full-lane pagination.
     const batch = lazy && !all && !full && limit <= 10 ? 10 : 50;
     const sortedPages = full && lazy && !all && limit <= 10;
+    const probe = full && limit === 1 ? out : undefined;
     for (let page = 0; all || page < 200 / batch; page++) {
       const wanted = page === 0 ? null : [...groups].filter(([, g]) => !g.done && (all
         ? !lazy || g.passed[0] < limit
@@ -921,20 +930,10 @@ export class Claims {
       if (wanted && !wanted.length) break;
       let read: Candidate[];
       if (page === 0 && lazy) {
-        const all = this.candidates(w, 0, false, null, undefined, batch, only, repository);
+        // A full lane uses the reference page size even for the short probe.
+        const all = (full ? out?.page0 : undefined) ?? this.candidates(w, 0, false, null, undefined, batch, only, repository);
         if (out) out.page0 = all;
         read = all.filter((r) => r.r9);
-        if (full && limit === 1 && out) {
-          // A full first page with no ordinary rows may hide a better ordinary ticket on
-          // a later page of the 50-result fallback. Don't conclude from that prefix.
-          const expedites = new Map<string, number>();
-          for (const r of read) if (r.expedite) {
-            const key = `${r.repository_id}\u0000${r.course_id}`;
-            expedites.set(key, (expedites.get(key) ?? 0) + 1);
-          }
-          out.needsFullPrefix = [...expedites.values()].includes(batch) || read.some((r) => r.rank === Number.MAX_SAFE_INTEGER);
-          if (out.needsFullPrefix) return [];
-        }
       } else {
         // With the lane full, expedited rows are the first sorted run. Once it cannot
         // contribute more to the merged prefix, page only the unexpedited run.
@@ -947,6 +946,14 @@ export class Claims {
       // Legacy sorting ties a missing rank with MAX_SAFE_INTEGER, while SQL puts nulls
       // last. Leave that rare case on the original per-run gating path.
       const sortedPage = sortedPages && !read.some((r) => r.rank === Number.MAX_SAFE_INTEGER);
+      const tails = new Map<string, Candidate>();
+      if (probe) {
+        for (const r of read) if (r.r9) tails.set(`${r.repository_id}\u0000${r.course_id}`, r);
+        if (!sortedPage || [...tails.values()].some((r) => r.expedite && r.n === (page + 1) * batch)) {
+          probe.needsFullPrefix = true;
+          return [];
+        }
+      }
       if (sortedPage) read.sort(ordinaryOrder);
       const counts = new Map<string, number>();
       const pagePassed = new Map<string, number>();
@@ -961,23 +968,26 @@ export class Claims {
         groups.set(key, g);
         if (sortedPage && (pagePassed.get(key) ?? 0) >= limit) continue;
         const run = full && c.expedite ? 1 : 0;
-        if (lazy && g.passed[run] >= limit) {
+        if (lazy && !(full && out && limit === 50) && g.passed[run] >= limit) {
           g.cut = true;
           continue;
         }
-        const item = this.item(c.id);
-        // R-BTN-76: a leg blocked on a resource — for the fleet, or for this runner by its own
-        // instances — is left out after the gate query: advice, never a refusal.
-        // R-BTN-79: so is a new ticket of a course whose intake is closed, so its queues drain.
-        if (c.r9 && item?.station?.next_leg) {
-          const leg = item.station.next_leg;
-          const v = this.gate(w, item, leg, 'claim');
-          const code = !v.ok ? v.code : this.resourceAdvice(item.id, leg).length ? 'resource'
-            : !out && !this.canOffer(item.id, w) ? 'floor-broken' : this.intakeClosed(item) ? 'intake' : null;
-          if (code !== null) continue;
-          g.rows.push({ ...c, item });
-          g.passed[run]++;
-          if (sortedPage) pagePassed.set(key, (pagePassed.get(key) ?? 0) + 1);
+        if (!c.r9) continue;
+        const fact = facts?.get(c.id);
+        const item = fact ? undefined : this.passingOffer(w, c.id, !out);
+        if (fact ? this.queueOfferExclusion(w, fact, this.c.now()) !== null : !item) continue;
+        g.rows.push(item ? { ...c, item } : c);
+        g.passed[run]++;
+        if (sortedPage) pagePassed.set(key, (pagePassed.get(key) ?? 0) + 1);
+      }
+      // The reference can read another page if fewer than 50 pass. We can stop
+      // only if the page is exhausted or its ordinary tail cannot beat the winner.
+      if (probe) for (const [key, tail] of tails) {
+        const group = groups.get(key);
+        const winner = group?.rows[0];
+        if (group && tail.n === batch && (!winner || ordinaryOrder(winner, tail) > 0)) {
+          probe.needsFullPrefix = true;
+          return [];
         }
       }
       for (const [key, g] of groups) if ((counts.get(key) ?? 0) < batch) g.done = true;
@@ -992,19 +1002,30 @@ export class Claims {
     });
     merged.sort((a, b) => Number(b.lane) - Number(a.lane) || b.weight - a.weight || a.place - b.place
       || a.to_end - b.to_end || (a.ready_since ?? 0) - (b.ready_since ?? 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-    return merged.slice(0, limit).map((r, i) => ({
-      ticket_id: r.id,
-      station: r.item.station!.station,
-      legs: [r.item.station!.next_leg!],
-      course: { id: r.item.course, data: opaque(r.item.courseFields) },
-      ...(all ? { order: { position: i + 1, group_position: r.place + 1, weight: r.weight, expedite: r.lane,
-        to_end: r.to_end, rank: r.rank, ready_since: r.ready_since } } : {}),
-      reasons: [...(r.lane ? ['expedite lane'] : []), `${r.to_end} leg${r.to_end === 1 ? '' : 's'} to an end`, `rank ${r.item.rank ?? '—'} in ${r.repository_id}`],
-      flags: r.waits ? ['expedite-bound'] : [],
-      handoff_url: r.item.station!.handoff_url,
-      ...(r.item.last_written_by ? { last_written_by: r.item.last_written_by } : {}),
-      ...(r.item.brief ? { brief: r.item.brief } : {}),
-    }));
+    return merged.slice(0, projected ? 1 : limit).map((r, i) => {
+      const item = r.item ?? this.passingOffer(w, r.id, false);
+      if (!item?.station?.next_leg) return null;
+      return {
+        ticket_id: r.id,
+        station: item.station.station,
+        legs: [item.station.next_leg],
+        course: { id: item.course, data: opaque(item.courseFields) },
+        ...(all ? { order: { position: i + 1, group_position: r.place + 1, weight: r.weight, expedite: r.lane,
+          to_end: r.to_end, rank: r.rank, ready_since: r.ready_since } } : {}),
+        reasons: [...(r.lane ? ['expedite lane'] : []), `${r.to_end} leg${r.to_end === 1 ? '' : 's'} to an end`, `rank ${item.rank ?? '—'} in ${r.repository_id}`],
+        flags: r.waits ? ['expedite-bound'] : [],
+        handoff_url: item.station.handoff_url,
+        ...(item.last_written_by ? { last_written_by: item.last_written_by } : {}),
+        ...(item.brief ? { brief: item.brief } : {}),
+      };
+    }).filter((r) => r !== null);
+  }
+
+  private passingOffer(w: RunnerFacts, id: string, checkFloor: boolean): ItemFacts | null {
+    const item = this.item(id);
+    const leg = item?.station?.next_leg;
+    return !!item && !!leg && this.gate(w, item, leg, 'claim').ok && !this.resourceAdvice(id, leg).length
+      && (!checkFloor || this.canOffer(id, w)) && !this.intakeClosed(item) ? item : null;
   }
 
   /** B-127 (fail closed, unpenalised — review round 1): the repositories that require signed
@@ -1143,6 +1164,48 @@ export class Claims {
     };
   }
 
+  private queueFacts(w: RunnerFacts): QueueFact[] {
+    const pages = this.rows<{ payload: string }>(`SELECT q.payload FROM repositories p
+      CROSS JOIN queue_observation_pages q ON q.repository_id = p.id
+      WHERE p.cutover_at IS NOT NULL AND p.retired_at IS NULL
+        AND (? IS NULL OR p.id IN (SELECT value FROM json_each(?)))`,
+      w.grants ? 1 : null, w.grants ? JSON.stringify(Object.keys(w.grants)) : '[]');
+    return pages.flatMap(({ payload }) => Object.values(JSON.parse(payload) as Record<string, QueueFact>));
+  }
+
+  /** The shared claim gates and advice, using packed queue facts as their inputs.
+   * Floor handling is separate: the 50-result reference counts stopped offers
+   * toward its page bound, then considers the floor when choosing the winner. */
+  private queueOfferExclusion(w: RunnerFacts, q: QueueFact, now: number): string | null {
+    const { ticket_id, repository_id, leg } = q;
+    const item = { id: ticket_id, repository: repository_id, course: q.course_id,
+      requires: q.requires, operator_only: false };
+    const posted = this.gateLeg(item, leg, 'claim', 'ready', q.bars);
+    const core = this;
+    const verdict = gatesFor({ ...w, holdings: this.holdingsIn(w, repository_id) }, item, posted, 'claim', {
+      now, ...this.courseGateFacts(item), lastEndObservation: q.last_end_observation,
+      claims: q.unconfirmed ? [{ status: 'completed', confirmed_at: null, fence_pending: 0 }]
+        : q.unfenced ? [{ status: 'reaped', confirmed_at: null, fence_pending: 1 }] : [],
+      override: q,
+      blocks: q.blocked ? [{ kind: 'ticket', leg }] : [],
+      get ranByKey() {
+        if (!posted.noChainFrom?.length) return [];
+        const g = core.stations.graph(item.repository, item.course);
+        // SQLite versions differ in whether the projection's scalar subquery preserves
+        // the JSON subtype. Already persisted pages can contain either representation.
+        const history = typeof q.history === 'string' ? JSON.parse(q.history) as [string, string][] : q.history;
+        return history.filter(([key]) => key === w.credential_id)
+          .map(([, name]) => (g ? resolveLeg(g, name) ?? name : name));
+      },
+      get seats() { return core.seatFacts(item, leg, null); },
+    });
+    if (!verdict.ok) return verdict.code;
+    if (q.resource_needs.length && (q.resource_blocked || q.resource_needs.some((resource) =>
+      this.resourceUnavailable(repository_id, resource)))) return 'resource';
+    if (!q.expedite && q.at_start && this.isIntakeClosed(item, q.station)) return 'intake';
+    return null;
+  }
+
   /** Sample the entire in-scope queue before inserting the holder. The matcher may stop at
    * its first passing prefix; the narrow projection avoids reloading every ticket and its
    * children just to learn which gate it reached. The alarm only aggregates these verdicts. */
@@ -1150,46 +1213,13 @@ export class Claims {
     return this.cached(() => {
       const unsigned = this.unsignedControlBlocked();
       const floorBroken = this.queueFloorCheck(w);
-      const pages = this.rows<{ payload: string }>(`SELECT q.payload FROM repositories p
-        CROSS JOIN queue_observation_pages q ON q.repository_id = p.id
-        WHERE p.cutover_at IS NOT NULL AND p.retired_at IS NULL
-          AND (? IS NULL OR p.id IN (SELECT value FROM json_each(?)))`,
-        w.grants ? 1 : null, w.grants ? JSON.stringify(Object.keys(w.grants)) : '[]');
       const diagnoses: Diagnosis[] = [];
-      for (const page of pages) for (const q of Object.values(JSON.parse(page.payload) as Record<string, QueueFact>)) {
+      for (const q of this.queueFacts(w)) {
         const { repository_id, ticket_id, leg, queued_since } = q;
         if (ticket_id === taken || (only && !only.includes(leg))) continue;
-        const code = (() => {
-          if (unsigned.has(repository_id)) return 'unsigned-control';
-          if (w.held >= this.claimBound(w, repository_id)) return 'max-claims';
-          const item = { id: ticket_id, repository: repository_id, course: q.course_id,
-            requires: q.requires, operator_only: false };
-          const posted = this.gateLeg(item, leg, 'claim', 'ready', q.bars);
-          const core = this;
-          const verdict = gatesFor(w, item, posted, 'claim', {
-            now, ...this.courseGateFacts(item), lastEndObservation: q.last_end_observation,
-            claims: q.unconfirmed ? [{ status: 'completed', confirmed_at: null, fence_pending: 0 }]
-              : q.unfenced ? [{ status: 'reaped', confirmed_at: null, fence_pending: 1 }] : [],
-            override: q,
-            blocks: q.blocked ? [{ kind: 'ticket', leg }] : [],
-            get ranByKey() {
-              if (!posted.noChainFrom?.length) return [];
-              const g = core.stations.graph(item.repository, item.course);
-              // SQLite versions differ in whether the projection's scalar subquery preserves
-              // the JSON subtype. Already persisted pages can contain either representation.
-              const history = typeof q.history === 'string' ? JSON.parse(q.history) as [string, string][] : q.history;
-              return history.filter(([key]) => key === w.credential_id)
-                .map(([, name]) => (g ? resolveLeg(g, name) ?? name : name));
-            },
-            get seats() { return core.seatFacts(item, leg, null); },
-          });
-          if (!verdict.ok) return verdict.code;
-          if (q.resource_needs.length && (q.resource_blocked || q.resource_needs.some((resource) =>
-            this.resourceUnavailable(repository_id, resource)))) return 'resource';
-          if (!q.expedite && q.at_start && this.isIntakeClosed(item, q.station)) return 'intake';
-          if (floorBroken(q)) return 'floor-broken';
-          return null;
-        })();
+        const code = unsigned.has(repository_id) ? 'unsigned-control'
+          : w.held >= this.claimBound(w, repository_id) ? 'max-claims'
+            : this.queueOfferExclusion(w, q, now) ?? (floorBroken(q) ? 'floor-broken' : null);
         diagnoses.push({ repository_id, ticket_id, leg, queued_since, code });
       }
       return diagnoses;
@@ -1243,12 +1273,21 @@ export class Claims {
       throw new BatonError('no-eligible-ticket', 'none of the preferred tickets can be claimed', { refusals });
     }
     if (wanted) return this.decideNamed(w, wanted);
-    const read: { page0?: Candidate[]; needsFullPrefix?: boolean } = {};
+    const read: ClaimPrefix = {};
     const canOffer = (r: Recommendation) => this.canOffer(r.ticket_id, w);
     // Don't gate 50 tickets to claim the first where the prefix is conclusive.
-    const prefix = this.reference ? null : this.recommend(w, 1, read, false, only);
-    const recs = prefix && !read.needsFullPrefix && (!prefix.length || canOffer(prefix[0]))
-      ? prefix : this.recommend(w, 50, read, false, only);
+    let recs = this.reference ? null : this.recommend(w, 1, read, false, only);
+    if (read.needsFullPrefix) {
+      // The reference's page stop depends on how many pass, not just who wins.
+      // Count with the packed offer facts; only the winner needs full hydration
+      // and an authoritative check. If it cannot be offered, use the full list.
+      recs = this.recommend(w, 50, read, false, only, undefined, true);
+      if (!recs.length || !canOffer(recs[0])) {
+        read.page0 = undefined; // Restart, rather than reuse the advanced keyset cursor.
+        recs = null;
+      }
+    }
+    if (!recs || (recs.length && !canOffer(recs[0]))) recs = this.recommend(w, 50, read, false, only);
     // §12.8 (B-145): a recommended ticket is offered only where the floor rule lets it be — the
     // first one that is not on a stopped repository.
     const first = recs.find(canOffer) ?? recs[0];

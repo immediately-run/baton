@@ -357,6 +357,46 @@ describe('S-BTN-243 bounded reads without changing matching', { timeout: 120_000
     }
   });
 
+  it.each([
+    { expedited: 49, blocked: 1, winner: 2 },
+    { expedited: 50, blocked: null, winner: 131 },
+    { expedited: 50, blocked: 180, winner: 1 },
+  ])('S-BTN-243: cold full-lane claim matches the 50-result reference ($expedited expedited, blocked rank $blocked)', async ({ expedited, blocked, winner }) => {
+    const now = Date.now() + 3_600_000;
+    await setClock(now);
+    const { git, idle } = await busyBoard();
+    await seedResource({ name: 'llm:limited', scope: 'service', detail_schema: '{}' });
+    for (let i = 1; i <= 180; i++) {
+      git.add(`T-${i}`, { rank: i, expedite: i > 180 - expedited }, placed('filed', [], [['implement', 'ready']], {
+        next: [{ leg: 'implement', state: 'ready', needs: i === blocked ? ['llm:limited'] : [] }],
+      }));
+    }
+    git.add('HOLD-1', { expedite: true }).add('HOLD-2', { expedite: true });
+    expect((await git.post()).status).toBe(200);
+    for (const [cred, id] of [['mac', 'HOLD-1'], ['test', 'HOLD-2']] as const) {
+      const holder = await register(cred);
+      expect(await claimItem(cred, holder.secret, { ticket_id: `docs:${id}` })).toMatchObject({ status: 200 });
+    }
+    if (blocked != null) {
+      await seedTicketBlock({ repository_id: 'docs', ticket_id: `docs:T-${blocked}`, leg: 'implement', kind: 'resource', ref: 'llm:limited', since: now });
+    }
+    const expected = `docs:T-${winner}`;
+    await withCore((c) => { c.claims.reference = true; });
+    try {
+      // Reference /next uses the same 50-result selection as a reference automatic claim,
+      // without changing the queue or memoizing a successful claim.
+      const reference = await runnerCall('/v1/runner/next', { secret: idle.secret });
+      expect(reference.status).toBe(200);
+      expect(await reference.json()).toMatchObject({ ticket_id: expected });
+    } finally { await withCore((c) => { c.claims.reference = false; }); }
+
+    const claim = await measure(() => claimItem('vm-a', idle.secret));
+    expect(claim.value).toMatchObject({ status: 200, json: { ticket_id: expected } });
+    if (HOST === 'cloudflare' && blocked == null) {
+      expect(claim.read, '50-expedited cold claim rows_read').toBeLessThanOrEqual(300);
+    }
+  });
+
   it('S-BTN-57: stops paging saturated runs in all-mode, even when the full lane merges two runs', async () => {
     const git = new Git().add('HOLD-1', { expedite: true }).add('HOLD-2', { expedite: true });
     for (let i = 1; i <= 650; i++) {
