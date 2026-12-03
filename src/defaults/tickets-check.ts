@@ -99,7 +99,7 @@ export interface CheckSettings {
  *    not a number), which the sync throws and a pull request must fail on instead;
  *  - the board post's validation, run locally (`checkPayload`, §4.4): ids, courses, paths, lists,
  *    and the dependency cycle the board refuses — once, against the first ticket's file;
- *  - a `depends_on` naming no live or closed ticket of this repository;
+ *  - a `depends_on` naming no ticket known to this repository's source;
  *  - with `check.depends_line` (the markdown source only), each body's `**Depends on:**` line
  *    against its `depends_on`, both ways.
  *  The `parent` edge is not read as a dependency: the markdown source turns a parent into its
@@ -186,10 +186,11 @@ export async function checkTickets(root: string, settings: MarkdownSettings = {}
   // nothing there, and saying so once beats a silent no-op for the operator who set it.
   if (check?.depends_line && ownSource) findings.push({ path: '.baton/tickets.mjs', message: 'check.depends_line is on, but this repository\'s tickets come from its own source — there is no markdown **Depends on:** line to compare' });
 
-  // Every dependency names a live or a closed ticket of this repository (all of these are). A
+  // Every dependency names a ticket known to this repository's source. Historical ids prove
+  // that a reference exists offline, not that Baton considers it done. A
   // source may post an id twice (the board says so), so the same sentence on the same file is
   // printed once, never once per posting.
-  const known = new Set([...liveIds, ...result.closed.map((c) => c.id)]);
+  const known = new Set([...liveIds, ...result.closed.map((c) => c.id), ...(result.historicalIds ?? [])]);
   const said = new Set(findings.map((f) => `${f.path}\u0000${f.message}`));
   const add = (f: TicketFinding): void => {
     const key = `${f.path}\u0000${f.message}`;
@@ -288,7 +289,7 @@ export async function checkTickets(root: string, settings: MarkdownSettings = {}
     try {
       const done = await opts.boardDone();
       for (const t of live) {
-        if (done.has(t.id) && t.path && existsSync(join(root, t.path))) notes.push(`${t.path}: ${t.id} is done on Baton's board but its file is still live (reported, not a finding)`);
+        if (done.has(t.id) && t.display?.status !== 'orchestrator' && t.display?.status !== 'done' && t.path && existsSync(join(root, t.path))) notes.push(`${t.path}: ${t.id} is done on Baton's board but its file is still live (reported, not a finding)`);
       }
     } catch (e) {
       notes.push(`baton tickets check: board-done report unavailable (${(e as Error).message}; not a finding)`);

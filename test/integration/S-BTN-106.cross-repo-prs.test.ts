@@ -56,7 +56,7 @@ beforeEach(async () => {
   keepLegacyPrPlacement(dir);
   mkdirSync(join(dir, 'tickets'), { recursive: true });
   writeFileSync(join(dir, 'tickets', 'a1.md'), '---\nid: A-1\ntitle: Change the site and the SDK\nrepos: [o/site, o/sdk]\n---\n');
-  writeFileSync(join(dir, 'tickets', 'b1.md'), '---\nid: B-1\ntitle: Done long ago\nstatus: done\nrepos: [o/old]\n---\n');
+  writeFileSync(join(dir, 'tickets', 'b1.md'), '---\nid: B-1\ntitle: Withdrawn\nstatus: withdrawn\nrepos: [o/old]\n---\n');
   commit();
   process.env.GITHUB_TOKEN = 't';
   asked.length = 0;

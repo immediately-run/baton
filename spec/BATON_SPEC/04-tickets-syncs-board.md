@@ -114,7 +114,7 @@ numbers.
     | field | posted as |
     |---|---|
     | `id`, `title`, `parent` (R-BTN-86), `not_before` (R-BTN-89) | the same |
-    | `status` | `done` → `closed` as done; `withdrawn`, `superseded`, `deferred` → `closed` as withdrawn; any other → live, in `display.status` |
+    | `status` | `withdrawn`, `superseded`, `deferred` → `closed` as withdrawn. All other values, including `orchestrator` and legacy `done`, are live source entries; `display.status` may report the file’s value as metadata, never as Baton’s state (R-BTN-39). |
     | `course` | `course_id` (default `default_course`, else `create-pr`) |
     | `requires` | capability names, expanded |
     | `tags` | `EXPEDITE` → `expedite`; `OP` → `human-operator` in `requires` |
@@ -142,7 +142,8 @@ numbers.
     line per finding, 0 with none, 2 for an unreadable root or a malformed `baton.json`. The
     `check` settings are in `.baton/baton.json`, each off by default. Findings:
     - the source's own refusals and the board post's validation (§4.4);
-    - a `depends_on` entry that names no live or closed ticket of this repository (another
+    - a `depends_on` entry that names no ticket known to this repository's source, including
+      historical ids an ejected source returns as `historicalIds` solely for this check (another
       repository's qualified id is the sync's to resolve, §4.4);
     - with `check.depends_line`, a markdown ticket whose `**Depends on:**` body line — it runs
       to the next blank line or `**Label:**` line — differs from its `depends_on`; a ticket
@@ -174,7 +175,9 @@ numbers.
     The `_filed` line, `tags: [request]` and the `rules re-read` notes are claims anyone who
     can push can write; the check verifies their form alone.
   - **`baton ticket check <id> --claimable [-i KEY] [--url URL] [--offline]`** reads what a
-    claim must know before Dibber writes it, and writes nothing. It reads the ticket at the
+    claim must know, and writes nothing. For a coordinated ticket it checks Baton’s state word:
+    only `ready` is claimable, with no offline fallback. Claim through a configured Baton runner.
+    The following git checks and Dibber claim advice apply to legacy uncoordinated tickets. It reads the ticket at the
     fetched default head and Baton's position of it (the board's station, ready leg and holders,
     the history's `resume`, the branch-holder query). It is not claimable, exit 1 naming why,
     when: another live claim holds it or its branch; it is not `available` in git, Baton's
@@ -190,10 +193,13 @@ numbers.
   - **Ticket files are Dibber's to write.** Baton's CLI files no ticket and writes no status:
     `baton ticket new | claim | set | done` are refused, each naming its `dibber` command. A
     ticket is filed with `dibber new`, under the number Dibber's coordinator gives (R-BTN-199),
-    and its status written with `dibber claim | set | done`.
+    with the coordinated store’s default `status: orchestrator`. A leg neither changes the
+    ticket’s status nor moves its file to close it. The store still owns withdrawal.
     - `baton repo init` writes `.dibber/config.json` beside `.baton/baton.json`: `store` from
       `items`, `prefix` from `ticket_prefix`, and `coordinator.next`,
-      `baton tickets next ticket-<prefix> --coordinator` run from the release's package. Over an existing file it adds what is
+      `baton tickets next ticket-<prefix> --coordinator`, and `coordinator.status`,
+      `baton tickets status <ids…> --coordinator`, run from the release’s package. Dibber
+      defaults new tickets to `orchestrator` when a coordinator is configured. Over an existing file it adds what is
       missing, never overwrites a value, and says what it changed.
     - A course leg that files or changes a ticket runs the `dibber` its stub pins, handed to its
       agent as `BATON_DIBBER`: the host's `BATON_DIBBER`, else the release version
@@ -201,8 +207,11 @@ numbers.
       branch names. The leg commits and pushes what Dibber wrote by its course's route: a
       `bug-report` filing alone, on `baton-ticket/<id>` — a reserved namespace no `branch_pattern`
       may match (R-BTN-190). A leg's close still writes its marker keys itself (R-BTN-83).
-  - A post whose ticket is `available` in git while placed past its course's start is logged
-      `position-disagrees` (R-BTN-85).
+  - **Coordinator status.** `baton tickets status <ids…> --coordinator` reads Baton's repository
+    ticket list (§11.4) and emits one JSON object with `tickets` keyed by requested local id.
+    Each known entry has `state` (the read's state word), `station` (or null), `closed` (true
+    for `closed`), and a one-line `reason`. Unknown ids are omitted. An unanswered read is
+    an error, never a guess from the ticket file.
   - **The "How tickets work" page.** `baton repo init` writes `HOW-TICKETS-WORK.md` into the
     items folder, the same text in every repository but for the id prefix, legacy patterns and
     default project read from its `.baton/baton.json`, and writes it again when it differs.
@@ -270,8 +279,8 @@ numbers.
     commits in the window above. A first snapshot has no window and reads no `mention`; outside
     work merged before it is found only by `baton repo sync --backfill-mentions <since>`, which
     widens one run's window to that date.
-  - **Closure is unchanged.** An archived file or `status: done` closes a ticket as the table
-    above says, claimed or not. A hand merge closes one through a fact leg or a reconcile leg the
+  - **Closure.** The markdown store can report withdrawal (R-BTN-74). A hand merge closes a
+    ticket through a fact leg or a reconcile leg the
     course lets reach an end, whatever station it is merged from and whatever the verdict on the
     merged head: Baton records what happened, and preventing it is the forge's job.
 
@@ -279,15 +288,17 @@ numbers.
 
 - **The sync run.** A run checks out with full history (ancestry needs it), then:
   1. `POST /v1/sync/observation` → `{sha, observation, bars, pushers, runner_pushers, verdict_refs, code_repos, repos_unlisted,
-     check_app_id, provisional, positions, versions, legs, unconfirmed}`, before it reads
+     check_app_id, provisional, positions, completed, versions, legs, unconfirmed}`, before it reads
      anything else: Baton's head (null before the first post); a fresh observation number
      (R-BTN-62); the owner bars in force or scheduled (R-BTN-67); the trust inputs (R-BTN-139,
      R-BTN-140), and R-BTN-203's `runner_pushers`, `verdict_refs` (each live ticket's verdict
      URLs its claims posted, from their evidence, R-BTN-8), `claim_prs` and `claim_shas` (the PRs
      and commits its claims reported) among them; `positions` also carry each ticket's
      `changed_at`, when Baton last changed its position; the commits provisional block rows wait for (R-BTN-126); `positions`, every
-     live ticket's `{station, path_len, path, next_leg, running?}` from Baton's course history
-     (R-BTN-39), a ticket absent from it being at its course's `start`; `versions`, each live
+     live ticket's `{station, path_len, path, next_leg, running?, terminal?}` from Baton's course history
+     (R-BTN-39), a live ticket absent from it being at its course's `start`; `completed`, local
+     ids Baton has recorded as `done` in its closed-ticket ledger (legacy station waits use these
+     as well as terminal live positions); `versions`, each live
      ticket's last accepted version; `legs`, the runs claims finished with evidence, newest
      first, each `{ticket, leg, claim_nonce, evidence, reached}`, by which a station function
      judges a marker; and `unconfirmed`, the live tickets' unconfirmed suspensions that named
@@ -512,7 +523,7 @@ The fingerprint stores no ticket content and is an optimization, never authority
     and takes body, exit criteria and PRs from that file. A leg of a course that keeps its
     record on the ticket's branch (R-BTN-131) reads the body and its inputs at that branch's
     fetched head instead, once it has checked that the branch maps to the ticket; filter fields and
-    closure still come from the default branch. No ticket content travels through Baton.
+    source-owned withdrawal still come from the default branch (R-BTN-74). No ticket content travels through Baton.
   - **Re-verification by version.** Before any leg runs, the runner reads the ticket through
     its source at the claim's snapshot (R-BTN-74). A **pinned** source reads it at its version
     (`read(id, {version})`), and a ticket that cannot be read there releases `stale-board`. A

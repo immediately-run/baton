@@ -128,24 +128,57 @@ export function checkKey(keyFile: string): void {
 
 /** Read terminal positions and explicit done closures for the informational ticket check. */
 export async function readDoneTickets(o: { url: string; keyFile: string; repository: string; fetchImpl?: typeof fetch }): Promise<Set<string>> {
-  checkKey(o.keyFile);
   const done = new Set<string>();
-  const cursors = new Set<string>();
-  let cursor = '';
-  do {
-    const path = `/v1/repositories/${encodeURIComponent(o.repository)}/tickets?state=closed${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
-    const page = await getJson({ ...o, path, which: `closed tickets of ${o.repository}` });
-    const prefix = `${o.repository}:`;
-    if (!Array.isArray(page?.tickets)) throw new Undetermined(path, 'invalid ticket list');
-    for (const row of page.tickets) {
+  const prefix = `${o.repository}:`;
+  for await (const rows of ticketPages(o, { state: 'closed' })) {
+    for (const row of rows) {
       if (typeof row?.ticket_id === 'string' && row.ticket_id.startsWith(prefix)
         && (row.detail?.end === 'done' || (row.detail?.at === null && typeof row.detail?.end === 'string'))) done.add(row.ticket_id.slice(prefix.length));
     }
+  }
+  return done;
+}
+
+type TicketRead = { url: string; keyFile: string; repository: string; fetchImpl?: typeof fetch };
+type StatusRow = { ticket_id: string; state: string; position?: { station?: string }; detail?: { at?: number | null; end?: string } };
+
+async function* ticketPages(o: TicketRead, filters: Record<string, string>): AsyncGenerator<StatusRow[]> {
+  checkKey(o.keyFile);
+  const cursors = new Set<string>();
+  let cursor = '';
+  do {
+    const query = new URLSearchParams(filters);
+    if (cursor) query.set('cursor', cursor);
+    const path = `/v1/repositories/${encodeURIComponent(o.repository)}/tickets${query.size ? `?${query}` : ''}`;
+    const page = await getJson({ ...o, path, which: `tickets of ${o.repository}` });
+    if (!Array.isArray(page?.tickets)) throw new Undetermined(path, 'invalid ticket list');
+    yield page.tickets;
     cursor = typeof page.next_cursor === 'string' ? page.next_cursor : '';
     if (cursor && cursors.has(cursor)) throw new Undetermined(path, 'repeated pagination cursor');
     cursors.add(cursor);
   } while (cursor);
-  return done;
+}
+
+/** DIB-35: unknown ids are omitted, not inferred from the file or reported as ready. */
+export async function readTicketStatuses(o: TicketRead, ids: string[]) {
+  const prefix = `${o.repository}:`;
+  const unique = [...new Set(ids)];
+  const tickets = new Map<string, { state: string; station: string | null; closed: boolean; reason: string }>();
+  // Bound the URL as well as the number of ids per request.
+  for (let i = 0; i < unique.length; i += 50) {
+    const batch = new Set(unique.slice(i, i + 50));
+    for await (const rows of ticketPages(o, { ids: [...batch].join(',') })) {
+      for (const row of rows) {
+        if (typeof row?.ticket_id !== 'string' || !row.ticket_id.startsWith(prefix) || typeof row.state !== 'string') continue;
+        const id = row.ticket_id.slice(prefix.length);
+        if (!batch.delete(id)) continue;
+        const station = row.position?.station ?? null;
+        const closed = row.state === 'closed';
+        tickets.set(id, { state: row.state, station, closed, reason: station ?? (closed ? row.detail?.end ?? '' : '') });
+      }
+    }
+  }
+  return { tickets: Object.fromEntries(tickets) };
 }
 
 /** Read where Baton holds `ticket` (a local id) in `repository` (Baton's id for it), with

@@ -44,7 +44,7 @@ fix.**
   ticket whose question is "which prevention for <class>?", with your options, and name it here.
   If it is "nothing", record that too. A class that keeps recurring while each instance is judged
   "nothing" is exactly what someone needs to see.
-- Set the bug ticket's `status:` to `done`. Commit the files together to the default branch.
+- Commit the files together to the default branch. Baton records closure.
 
 Your work lands under the ticket's own `## prevent` heading — write it if it is not there; the close checks it is.
 

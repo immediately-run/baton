@@ -49,12 +49,12 @@ export const TAGS: { tag: string; means: string }[] = [
 export const REQUIRES_MARKER = 'Requires:';
 
 /** The statuses a ticket file's `status:` takes, as the markdown source reads them (§4.2,
- *  tickets-markdown.ts's `CLOSED`). */
-export const STATUSES = ['available', 'in-progress', 'in-review', 'deferred', 'deprioritized', 'superseded', 'done'] as const;
+ *  tickets-markdown.ts's `WITHDRAWN`). */
+export const STATUSES = ['orchestrator', 'available', 'in-progress', 'in-review', 'deferred', 'deprioritized', 'superseded', 'withdrawn', 'done'] as const;
 export type Status = (typeof STATUSES)[number];
 
 /** The live statuses: every one but `done` — `deferred` and `superseded` included. */
-export const LIVE_STATUSES: readonly Status[] = ['available', 'in-progress', 'in-review', 'deferred', 'deprioritized', 'superseded'];
+export const LIVE_STATUSES: readonly Status[] = ['orchestrator', 'available', 'in-progress', 'in-review', 'deferred', 'deprioritized', 'superseded'];
 
 /** Whether `id` may be named — the ticket, `claim`'s dependency, `new`'s: under the allocating
  *  prefix, or under a legacy pattern the repository still accepts but never allocates. */

@@ -16,7 +16,7 @@ import { splitWords } from './agent-words';
 
 /** The Dibber release this Baton release pins (DIB-33: coordinator ids, `--body-file`,
  *  `--field`), when `.baton/baton.json` names none. */
-export const DIBBER_VERSION = '0.4.0';
+export const DIBBER_VERSION = '0.5.0';
 
 /** The package the pin names. */
 export const DIBBER_PACKAGE = '@immediately-run/dibber';
@@ -47,8 +47,12 @@ export function dibberWords(settings: { dibber?: unknown }, env: Record<string, 
 /** The coordinator `baton repo init` writes (R-BTN-199): Baton's `next` for the store's prefix,
  *  the number alone or a refusal. Dibber replaces `<prefix>` with the store's. */
 export function coordinatorNext(batonVersion: string): string[] {
+  return coordinatorCommand(batonVersion, 'next', 'ticket-<prefix>');
+}
+
+function coordinatorCommand(batonVersion: string, command: string, arg: string): string[] {
   const pkg = VERSION.test(batonVersion) ? `${BATON_PACKAGE}@${batonVersion}` : BATON_PACKAGE;
-  return ['npx', '--yes', pkg, 'tickets', 'next', 'ticket-<prefix>', '--coordinator'];
+  return ['npx', '--yes', pkg, 'tickets', command, arg, '--coordinator'];
 }
 
 /** `.dibber/config.json` as `baton repo init` leaves it: `existing` (null when there is none)
@@ -65,7 +69,7 @@ export function dibberConfig(
   const want: Record<string, unknown> = {
     store: (baton.items ?? 'tickets').replace(/\/$/, ''),
     prefix: baton.ticket_prefix ?? 'B',
-    coordinator: { next: coordinatorNext(batonVersion) },
+    coordinator: { next: coordinatorNext(batonVersion), status: coordinatorCommand(batonVersion, 'status', '<ids>') },
   };
   const changed: string[] = [];
   const disagrees: string[] = [];
@@ -73,6 +77,14 @@ export function dibberConfig(
     if (!(key in config)) {
       config[key] = value;
       changed.push(key);
+    } else if (key === 'coordinator' && config[key] && typeof config[key] === 'object' && !Array.isArray(config[key])) {
+      const coordinator = { ...config[key] } as Record<string, unknown>;
+      for (const [verb, words] of Object.entries(value as Record<string, unknown>)) {
+        if (verb in coordinator) continue;
+        coordinator[verb] = words;
+        changed.push(`coordinator.${verb}`);
+      }
+      config[key] = coordinator;
     } else if (key !== 'coordinator' && config[key] !== value) {
       disagrees.push(`${key} is ${JSON.stringify(config[key])}, .baton/baton.json says ${JSON.stringify(value)}`);
     }

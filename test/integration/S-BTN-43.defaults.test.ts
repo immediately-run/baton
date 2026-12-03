@@ -31,7 +31,7 @@ import { initMain, parseSyncArgs, syncMain } from '../../src/defaults/cli';
 const init = (root: string, ...argv: string[]) => initMain(argv, { root, log: () => {} });
 import type { PrFact } from '../../src/defaults/course-pr';
 import type { BranchCommit } from '../../src/defaults/pr-markers';
-import { ORIGIN, keyCall, register, restorePreUnrankedIn, rows, setAdminKeys, setClock, syncToken, seedClaim, seedClaimLeg, withCore } from '../helpers';
+import { ORIGIN, keyCall, register, restorePreUnrankedIn, rows, setAdminKeys, setClock, syncToken, seedClaim, seedClaimLeg, seedHistoricalDelivery, seedHistoricalWithdrawal, withCore } from '../helpers';
 import { makeKey } from '../lib/sshKeys';
 import { dibberWords } from '../../src/defaults/dibber';
 
@@ -43,13 +43,12 @@ class DefaultsBoard extends GitRepo {
   constructor() {
     super('baton-43-');
     mkdirSync(join(this.dir, 'tickets'), { recursive: true });
-    this.write('tickets/first.md', '---\nid: T-1\ntitle: First\ntier: routine\nmystery: unknown-field\n---\n');
-    this.write('tickets/second.md', '---\nid: T-2\ntitle: Second\ndepends_on: [T-1]\n---\n');
-    // T-3 depends on an archived done item, which the source reads from tickets/archive/.
-    this.write('tickets/third.md', '---\nid: T-3\ntitle: Third\ndepends_on: [T-0]\n---\n');
-    mkdirSync(join(this.dir, 'tickets', 'archive'), { recursive: true });
-    this.write('tickets/archive/zero.md', '---\nid: T-0\nstatus: done\n---\n');
-    this.write('tickets/done.md', '---\nid: T-9\nstatus: done\n---\n');
+    this.write('tickets/first.md', '---\nid: T-1\ntitle: First\nstatus: orchestrator\ntier: routine\nmystery: unknown-field\n---\n');
+    this.write('tickets/second.md', '---\nid: T-2\ntitle: Second\nstatus: orchestrator\ndepends_on: [T-1]\n---\n');
+    // T-3 depends on the legacy done file, which can no longer satisfy it.
+    this.write('tickets/third.md', '---\nid: T-3\ntitle: Third\nstatus: orchestrator\ndepends_on: [T-0]\n---\n');
+    this.write('tickets/zero.md', '---\nid: T-0\nstatus: done\norder: 10\n---\n');
+    this.write('tickets/withdrawn.md', '---\nid: T-9\nstatus: withdrawn\n---\n');
     this.write('tickets/noid.md', '---\ntitle: no id here\n---\n');
     this.write('tickets/notes.txt', 'not markdown\n');
   }
@@ -192,7 +191,7 @@ describe('S-BTN-43 a repository with no course code', () => {
 
   it('round-trips Dibber orders through both readers and reports missing orders with the repository reader', async () => {
     await init(repo.dir, '--own');
-    repo.write('tickets/first.md', '---\nid: T-1\norder: 0.00000001\n---\n');
+    repo.write('tickets/first.md', '---\nid: T-1\ntitle: First\nstatus: orchestrator\norder: 0.00000001\n---\n');
     repo.write('tickets/third.md', '---\nid: T-3\norder: 3\n---\n');
     const cli = join(process.cwd(), 'cli', 'baton.mjs');
     const inherited = execFileSync(process.execPath, [cli, 'tickets', 'filing-order', 'T-1'], { cwd: repo.dir, encoding: 'utf8' }).trim();
@@ -237,16 +236,15 @@ describe('S-BTN-43 a repository with no course code', () => {
     keepLegacyPrPlacement(repo.dir);
     repo.commit();
     await repo.sync();
-    // Four tickets from five items — the no-id file (and the .txt) are none; the done one is
-    // closed as done; the one with an unknown field (T-1) is a ticket like the rest.
+    // The coordinated tickets and the legacy done file are live; withdrawal still closes.
     expect(await rows('SELECT id, course_id FROM tickets ORDER BY id')).toEqual([
+      { id: 'docs:T-0', course_id: 'create-pr' },
       { id: 'docs:T-1', course_id: 'create-pr' },
       { id: 'docs:T-2', course_id: 'create-pr' },
       { id: 'docs:T-3', course_id: 'create-pr' },
     ]);
-    expect(await rows('SELECT ticket_id, closed_as FROM closed_tickets ORDER BY ticket_id')).toEqual([{ ticket_id: 'docs:T-0', closed_as: 'done' }, { ticket_id: 'docs:T-9', closed_as: 'done' }]);
-    // The archived done dependency counts: T-3's implement is ready.
-    expect((await nextOf('T-3'))[0]).toMatchObject({ leg: 'implement', state: 'ready' });
+    expect(await rows('SELECT ticket_id, closed_as FROM closed_tickets ORDER BY ticket_id')).toEqual([{ ticket_id: 'docs:T-9', closed_as: 'withdrawn' }]);
+    expect(await recommendable('T-3')).toHaveLength(0);
     // The dependent ticket is not ready until its dependency is done.
     expect((await stationOf('T-2'))[0]).toMatchObject({ station: 'filed', next_leg: 'implement' });
     expect(await recommendable('T-2')).toHaveLength(0);
@@ -303,21 +301,40 @@ describe('S-BTN-43 a repository with no course code', () => {
     await repo.sync();
     expect((await stationOf('T-1'))[0]).toMatchObject({ station: 'merged' });
 
-    // The item is marked done; the dependent ticket's implement turns ready.
-    repo.write('tickets/first.md', '---\nid: T-1\ntitle: First\nstatus: done\n---\n');
-    repo.commit();
+    // The dependent becomes ready without a status write.
+    expect(readFileSync(join(repo.dir, 'tickets/first.md'), 'utf8')).toContain('status: orchestrator');
     await repo.sync();
     expect((await stationOf('T-2'))[0]).toMatchObject({ station: 'filed', next_leg: 'implement' });
     expect((await nextOf('T-2'))[0]).toMatchObject({ state: 'ready', waiting_on: null });
     expect(await recommendable('T-2')).toHaveLength(1);
   }, 60_000);
 
+  it('unblocks a legacy station wait from a historical delivery, not a withdrawal', async () => {
+    expect(await init(repo.dir, '--own')).toBe(0);
+    keepLegacyPrPlacement(repo.dir);
+    // An ejected source keeps legacy depends_on; the built-in source uses core prerequisites.
+    expect(await init(repo.dir, '--eject', 'tickets')).toBe(0);
+    repo.write('tickets/second.md', '---\nid: T-2\nstatus: orchestrator\ndepends_on: [T-8]\n---\n');
+    repo.write('tickets/third.md', '---\nid: T-3\nstatus: orchestrator\ndepends_on: [T-9]\n---\n');
+    rmSync(join(repo.dir, 'tickets/withdrawn.md'));
+    repo.commit();
+    await repo.sync();
+    expect(await nextOf('T-2')).toEqual([{ leg: 'implement', state: 'waiting', waiting_on: 'dependencies' }]);
+    // Both dependencies are absent from this snapshot; only the recorded delivery counts.
+    const closedAt = T0 - 86_400_000;
+    await seedHistoricalDelivery('docs:T-8', closedAt);
+    await seedHistoricalWithdrawal('docs:T-9', closedAt);
+    await repo.sync();
+    expect(await nextOf('T-2')).toEqual([{ leg: 'implement', state: 'ready', waiting_on: null }]);
+    expect(await nextOf('T-3')).toEqual([{ leg: 'implement', state: 'waiting', waiting_on: 'dependencies' }]);
+  });
+
   it('--eject tickets, then an edit to the copy: the edited source’s tickets are posted', async () => {
     await init(repo.dir, '--own');
     keepLegacyPrPlacement(repo.dir);
     repo.commit();
     await repo.sync();
-    expect(await rows('SELECT count(*) AS n FROM tickets')).toEqual([{ n: 3 }]);
+    expect(await rows('SELECT count(*) AS n FROM tickets')).toEqual([{ n: 4 }]);
     await init(repo.dir, '--eject', 'tickets');
     const ejected = readFileSync(join(repo.dir, '.baton', 'tickets.mjs'), 'utf8');
     repo.write('.baton/tickets.mjs', ejected.replace(
@@ -486,11 +503,11 @@ describe('S-BTN-43 the sync refuses, posting nothing', () => {
     repo.write('tickets/fourth.md', '---\nid: T-4\ntitle: Fourth\n---\n');
     repo.commit();
     await repo.sync();
-    expect(await posted()).toEqual({ n: 4 });
+    expect(await posted()).toEqual({ n: 5 });
     execFileSync('git', ['-C', repo.dir, 'checkout', '-q', '--detach', older], { stdio: 'ignore' });
     await repo.sync();
-    // The older reading (no T-4) was not posted: the head and its four tickets stand.
-    expect(await posted()).toEqual({ n: 4 });
+    // The older reading (no T-4) was not posted: the head and its five tickets stand.
+    expect(await posted()).toEqual({ n: 5 });
   }, 60_000);
 });
 

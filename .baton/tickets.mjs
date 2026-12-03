@@ -215,7 +215,7 @@ function resolveTicketRepo(name, aliases) {
   const path = valid(name) ? name : aliases && Object.hasOwn(aliases, name) ? aliases[name] : void 0;
   return typeof path === "string" && valid(path) ? path : null;
 }
-var CLOSED = { done: "done", withdrawn: "withdrawn", superseded: "withdrawn", deferred: "withdrawn" };
+var WITHDRAWN = new Set(["withdrawn", "superseded", "deferred"]);
 function* markdownEntries(files) {
   for (const f of files) {
     if (!/\.mdx?$/i.test(f.path)) continue;
@@ -225,7 +225,7 @@ function* markdownEntries(files) {
     const order = fm.order == null || fm.order === "" ? null : typeof fm.order === "string" && /^-?\d+(\.\d+)?(e[+-]?\d+)?$/i.test(fm.order) ? Number(fm.order) : Number.NaN;
     if (order != null && !Number.isFinite(order)) throw new Error(`${f.path}: order ${JSON.stringify(fm.order)} is not a number`);
     const status = str(fm.status) ?? "";
-    yield { f, fm, id, order, as: Object.hasOwn(CLOSED, status) ? CLOSED[status] : void 0 };
+    yield { f, fm, id, order, withdrawn: WITHDRAWN.has(status) };
   }
 }
 function ticketsMarkdown(files, settings = {}) {
@@ -235,11 +235,11 @@ function ticketsMarkdown(files, settings = {}) {
   const closed = [];
   const byId = /* @__PURE__ */ new Map();
   const openChildren = /* @__PURE__ */ new Map();
-  for (const { f, fm, id, order, as } of markdownEntries(files)) {
+  for (const { f, fm, id, order, withdrawn } of markdownEntries(files)) {
     if (byId.has(id)) throw new Error(`${f.path}: id ${id} already appears in ${byId.get(id)}`);
     byId.set(id, f.path);
-    if (as) {
-      closed.push({ id, as });
+    if (withdrawn) {
+      closed.push({ id, as: "withdrawn" });
       continue;
     }
     const tags = strList(fm.tags);
@@ -421,7 +421,9 @@ var entry_default = {
   // This repository's tickets wiki holds more than tickets: `projects/` (Grove project
   // pages) and `home.mdx` are pages, not work items — every file under them with an
   // `id` would otherwise board as a claimable ticket. Tickets are the `*.mdx` files at
-  // the top of `tickets/` plus `tickets/archive/` (closed, kept for history).
+  // the top of `tickets/`. The archive is historical, not a source of live work:
+  // reposting its IDs as live would clear already recorded closures. Still post
+  // archived withdrawals; do not infer a delivery from an archive file.
   //
   // `repos:` stops naming docs. The tickets that moved here from the docs roadmap keep
   // it as heritage of where they came from, but their PRs live in this repository now —
@@ -438,10 +440,30 @@ var entry_default = {
   versions: "pinned",
   reportUnranked: true,
   async tickets(ctx) {
-    const files = readItems(ctx.root, ctx.settings.items).filter((f) => /^(\w[\w-]*\.mdx|archive\/\w[\w-]*\.mdx)$/.test(f.path));
+    const files = [];
+    const historicalIds = [];
+    const historicalPaths = new Map();
+    for (const f of readItems(ctx.root, ctx.settings.items)) {
+      if (/^\w[\w-]*\.mdx$/.test(f.path)) {
+        files.push(f);
+      } else if (/^archive\/\w[\w-]*\.mdx$/.test(f.path)) {
+        const fm = parseFrontmatter(f.text);
+        const id = str(fm?.id);
+        if (id == null || (fm.kind !== undefined && fm.kind !== 'ticket')) continue;
+        if (WITHDRAWN.has(str(fm.status))) files.push(f);
+        else {
+          if (historicalPaths.has(id)) throw new Error(`${f.path}: id ${id} already appears in ${historicalPaths.get(id)}`);
+          historicalPaths.set(id, f.path);
+          historicalIds.push(id);
+        }
+      }
+    }
     const result = stampMarkdownVersions(ctx.root, ticketsMarkdown(files, ctx.settings), ctx.settings.items);
+    for (const { id } of [...result.tickets, ...result.closed]) {
+      if (historicalPaths.has(id)) throw new Error(`${historicalPaths.get(id)}: id ${id} also appears in the board's ticket source`);
+    }
     for (const t of result.tickets) t.repos = (t.repos ?? []).filter((r) => !/^immediately-run\/docs$/i.test(r));
-    return observeMarkdownNeeds(result);
+    return observeMarkdownNeeds({ ...result, historicalIds });
   },
   // The ticket's blob at its version (§4.5): what the runner reads, exactly as it reads
   // the file at the claim's snapshot today. `checkout` is the runner's home checkout.

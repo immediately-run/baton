@@ -8,7 +8,7 @@
 // the CLI, which writes a real git checkout and bundles the command with esbuild.
 import { describe, it, expect, afterAll } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -53,6 +53,18 @@ describe('S-BTN-172 the ticket check', () => {
     const r = check(dir);
     expect(r).toMatchObject({ status: 0, stderr: '' });
     expect(r.lines).toEqual(['baton tickets check: 2 ticket(s), ✓ no findings']);
+  });
+
+  it('resolves archived dependency references without posting those tickets or hiding typos', () => {
+    const dir = repo({
+      'tickets/A-1.mdx': ticket('id: A-1\ndepends_on: [A-2, A-3]'),
+      'tickets/archive/A-2.mdx': ticket('id: A-2\nstatus: orchestrator'),
+    });
+    copyFileSync(join(ROOT, '.baton', 'tickets.mjs'), join(dir, '.baton', 'tickets.mjs'));
+    expect(check(dir)).toEqual({ status: 1, stderr: '', lines: [
+      'tickets/A-1.mdx: depends_on names A-3, which is neither live nor closed',
+      'baton tickets check: 1 ticket(s), 1 finding(s)',
+    ] });
   });
 
   it('a cycle: exit 1, the loop named once at its first ticket’s file, then the count', () => {

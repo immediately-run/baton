@@ -29,7 +29,7 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
 
   | The ticket source (R-BTN-74) and git: the home repository, and the repositories and PRs its course reads | Baton |
   |---|---|
-  | tickets: bodies, Status notes, ids, statuses, closure, tags | each live ticket's filter fields (R-BTN-33), as a cache; each ticket's course history and position (R-BTN-39) |
+  | tickets: bodies, Status notes, ids, source statuses, withdrawals (R-BTN-74), tags | each live ticket's filter fields (R-BTN-33), as a cache; each ticket's course history, position and closure at an end station (R-BTN-39) |
   | leg evidence: commits, branches, PRs, checks, reviews, closing markers, hand-off documents, a person's answer in git | claims, leases, activities, history, events; attestations (R-BTN-181) |
   | `.baton/`: courses, ticket source, station functions, ranking code, condition bindings; course data | the course registry and each course's opaque data, as posted |
   | transcripts | pointers to them |
@@ -68,9 +68,9 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
     each, so that a person can see why a leg was chosen or why none can be. A selector or a
     runner that puts ticket content there breaks this rule as an opaque blob's prose does.
 - **R-BTN-35 (Baton wins about what it owns; the ticket source and git about the rest).** `status: built` Baton
-  owns each ticket's course history and position (R-BTN-39), claims and leases, attestations
+  owns each ticket's course history, position and closure at an end station (R-BTN-39), claims and leases, attestations
   (R-BTN-181) and owner state (R-BTN-66). Every other ticket fact it holds (existence, filter
-  fields, version, closure) is a cache of what the source last posted, which Baton never edits:
+  fields, version, withdrawal) is a cache of what the source last posted, which Baton never edits:
   the next accepted snapshot overwrites it (a **Resync** that forces one is
   [proposed](../proposals/tickets-and-sources.md)). Where git states a value
   Baton also holds, Baton adopts it and logs the discrepancy (R-BTN-85). A runner acts on the
@@ -85,7 +85,8 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
     stay.
 - **R-BTN-39 (where a ticket is: Baton's course history).** `status: partly B-352` Baton is the one authority on a
   ticket's course history (R-BTN-81) and on its position: its station, its path (the legs run,
-  each with the station it reached) and its queued leg (R-BTN-83). No ticket file, marker, PR or
+  each with the station it reached) and its queued leg (R-BTN-83). The position at an end station
+  closes the ticket. No ticket file, marker, PR or
   snapshot places a ticket; a note a leg adds to its ticket is evidence for people, never a
   position. A leg's runs and a ticket's arrivals are counted from this record (R-BTN-63).
   - **Where a ticket starts.** A ticket a snapshot posts for the first time stands at its course's

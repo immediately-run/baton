@@ -78,18 +78,6 @@ describe('the standard courses (R-BTN-131)', () => {
         }
       });
 
-      it('every leg that can reach an end tells its agent to close the ticket: the sync reads only status: done (R-BTN-74)', () => {
-        for (const [leg, stub] of Object.entries(b.legs)) {
-          if (leg === 'reconcile') continue; // S-BTN-309 exercises its evidence-dependent results.
-          if (stub.tests) continue; // B-110: no agent runs the gate, and it reaches no end
-          const ends = (stub.ask?.values ?? [undefined]).some((answer) => {
-            const pos = positionOf(stub, answer, 1);
-            return b.course.end.includes(pos.reached);
-          });
-          if (ends) expect(readFileSync(join(instructionsDir(b.id), `${leg}.md`), 'utf8'), `${b.id}/${leg}`).toMatch(/`?status:`? to `?done`?/);
-        }
-      });
-
       it('its instructions carry none of the docs repository\'s machinery (§2a, R-BTN-50)', () => {
         for (const f of readdirSync(instructionsDir(b.id))) {
           const text = readFileSync(join(instructionsDir(b.id), f), 'utf8');

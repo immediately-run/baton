@@ -82,15 +82,18 @@ describe('S-BTN-189 the ticket commands', () => {
     const said: string[] = [];
     await initMain(['--course', 'create-pr'], { root: repo.dir, log: (l) => said.push(l) });
     expect(said).toContain('baton: tickets/HOW-TICKETS-WORK.md — how tickets work in this repository, generated');
-    expect(said).toContain('baton: .dibber/config.json — written: Dibber writes the ticket files, Baton gives their numbers (coordinator)');
-    expect(JSON.parse(readFileSync(join(repo.dir, '.dibber', 'config.json'), 'utf8'))).toMatchObject({ store: 'tickets', prefix: 'B', coordinator: { next: expect.arrayContaining(['tickets', 'next', 'ticket-<prefix>', '--coordinator']) } });
+    expect(said).toContain('baton: .dibber/config.json — written: Dibber writes the ticket files; Baton supplies numbers and state (coordinator)');
+    expect(JSON.parse(readFileSync(join(repo.dir, '.dibber', 'config.json'), 'utf8'))).toMatchObject({ store: 'tickets', prefix: 'B', coordinator: {
+      next: expect.arrayContaining(['tickets', 'next', 'ticket-<prefix>', '--coordinator']),
+      status: expect.arrayContaining(['tickets', 'status', '<ids>', '--coordinator']),
+    } });
     const page = join(repo.dir, 'tickets', 'HOW-TICKETS-WORK.md');
     const want = readFileSync(page, 'utf8');
     expect(want).toContain('# How tickets work');
     // The check passes on the repository as init left it, and on this repository's own tickets.
     expect(repo.tickets('check', '--repo', repo.dir).status).toBe(0);
     // An edited copy is one finding, exit 1.
-    writeFileSync(page, want.replace('dibber claim <id>', 'claim by hand'));
+    writeFileSync(page, `${want}\nAn edit to the generated guide.\n`);
     const edited = repo.tickets('check', '--repo', repo.dir);
     expect(edited.status).toBe(1);
     expect(edited.stdout).toContain('tickets/HOW-TICKETS-WORK.md: differs from the "How tickets work" page this release generates');

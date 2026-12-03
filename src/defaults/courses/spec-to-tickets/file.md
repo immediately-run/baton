@@ -39,8 +39,8 @@ with the options below. Never write a ticket file by hand.
   repository's `default_course` that the checkout's `.baton/baton.json` lists; never this course.
 - **The body** the draft's, verbatim, with its `### Trust` (every new input it adds, who may write it and how it is verified, or "no new input") and `### Invariants` (the rules it must not break, by id, and how the design keeps each) — write them if the draft lacks them — and ending in `## Status` with `_filed <today, YYYY-MM-DD>.`.
 
-Then add a `## file` section to the request naming each child, set the request's `status:` to `done`
-with `$BATON_DIBBER done <its id>`, and commit the children and the request together, with explicit paths, to the default branch.
+Then add a `## file` section to the request naming each child, and commit the children and the
+request together, with explicit paths, to the default branch. Baton records closure.
 
 Your work lands under the ticket's own `## file` heading — write it if it is not there; the close checks it is.
 

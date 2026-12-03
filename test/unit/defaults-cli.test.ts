@@ -77,14 +77,26 @@ const DIBBER_STAND_IN = join(ROOT, 'test', 'lib', 'dibberStandIn.mjs');
 const stubSourceOf = (root: string, course: string, leg: string): string =>
   readFileSync(join(root, '.baton', 'courses', course, 'legs', `${leg}.mjs`), 'utf8');
 
-it('S-BTN-232: an owner returns a delivery, then confirms the next one; the runner pushes and sync closes it', async () => {
+it('S-BTN-232: standard leg stubs and instructions do not write ticket status or archive files', () => {
+  const courses = join(ROOT, '.baton/courses');
+  for (const course of readdirSync(courses).filter((d) => d.startsWith('standard-') || d === 'create-pr')) {
+    const legs = join(courses, course, 'legs');
+    for (const file of readdirSync(legs).filter((f) => /\.(md|mjs)$/.test(f))) {
+      expect(readFileSync(join(legs, file), 'utf8'), `${course}/${file}`).not.toMatch(
+        /\bdibber\s+(?:claim|done)\b|\bdibber\s+set\b[^\n]*--status\b|\bgit\s+mv\b[^\n]*archive|["']done["'],\s*(?:id|ticket)\b|status:\s*(?:done|in-progress|in-review)\b/,
+      );
+    }
+  }
+});
+
+it('S-BTN-232: an owner returns a delivery, then confirms the next one; the runner closes it without touching git', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'baton-s232-'));
   const root = join(dir, 'home');
   const remote = join(dir, 'origin');
   const factsFile = join(dir, 'facts.json');
   const g = (...args: string[]) => execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   const logs: string[] = [];
-  // B-326: the archive's status write is the pinned dibber's — here a stand-in, as the host's BATON_DIBBER.
+  // No status write should reach this stand-in.
   const env = { BATON_DIBBER: process.env.BATON_DIBBER, DIBBER_LOG: process.env.DIBBER_LOG };
   process.env.BATON_DIBBER = `node ${JSON.stringify(DIBBER_STAND_IN)}`;
   process.env.DIBBER_LOG = join(dir, 'dibber.log');
@@ -97,7 +109,7 @@ it('S-BTN-232: an owner returns a delivery, then confirms the next one; the runn
       copyFileSync(join(ROOT, file), join(root, file));
     }
     mkdirSync(join(root, 'tickets/nested'), { recursive: true });
-    writeFileSync(join(root, 'tickets/nested/B-1.md'), '---\nid: B-1\ntitle: Delivery\nstatus: available\n---\nSee [work](../../evidence.txt).\n');
+    writeFileSync(join(root, 'tickets/nested/B-1.md'), '---\nid: B-1\ntitle: Delivery\nstatus: orchestrator\n---\nSee [work](../../evidence.txt).\n');
     writeFileSync(factsFile, '[]');
     const first = commitAll(root);
     g('push', '-q', 'origin', 'HEAD:refs/heads/main');
@@ -141,17 +153,14 @@ it('S-BTN-232: an owner returns a delivery, then confirms the next one; the runn
     });
     const outcome = await runner.runOnce();
     expect(outcome, logs.join('\n')).toMatchObject({ ticket: 'docs:B-1', end_reason: 'done' });
-    const archive = g('ls-remote', 'origin', 'refs/heads/main').split(/\s/)[0];
-    expect(g('rev-parse', `${archive}^`)).toBe(second);
-    expect(g('show', '-s', '--format=%B', archive)).toBe(`tickets: B-1 done (archived)\n\nDelivered by: ${second}`);
-    // Dibber wrote the status; the archive commit preserves the link to the delivery.
-    expect(g('show', `${archive}:tickets/archive/nested/B-1.md`)).toBe('---\nid: B-1\ntitle: Delivery\nstatus: done\n---\nSee [work](../../../evidence.txt).');
-    expect(readFileSync(join(dir, 'dibber.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as string[]).map((a) => a.slice(0, 2))).toEqual([['done', 'B-1']]);
+    expect(g('ls-remote', 'origin', 'refs/heads/main')).toContain(second);
+    expect(g('show', `${second}:tickets/nested/B-1.md`)).toContain('status: orchestrator');
+    expect(existsSync(join(dir, 'dibber.log'))).toBe(false);
     const [claim] = await rows<{ id: number; ended_at_sha: string; confirmed_at: number | null }>(
       `SELECT id, ended_at_sha, confirmed_at FROM claims WHERE ticket_id = ? AND end_reason = 'done'`, 'docs:B-1');
-    expect(claim).toMatchObject({ ended_at_sha: archive, confirmed_at: null });
+    expect(claim).toMatchObject({ ended_at_sha: second, confirmed_at: null });
     await sync();
-    expect(await rows('SELECT closed_as FROM closed_tickets WHERE ticket_id = ?', 'docs:B-1')).toEqual([{ closed_as: 'done' }]);
+    expect((await keyCall(owner, '/v1/repositories/docs/board')).json.closed).toContainEqual(expect.objectContaining({ ticket_id: 'docs:B-1', state: 'closed', position: expect.objectContaining({ station: 'archived' }) }));
     expect((await claimRow(claim.id)).confirmed_at).not.toBeNull();
   } finally {
     for (const [k, v] of Object.entries(env)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
@@ -1373,7 +1382,7 @@ exit 0
     }
   });
 
-  it.each([false, true])('archives only an owner-confirmed delivery, its status written by dibber (legacy truncation: %s, S-BTN-232, B-326)', async (legacy) => {
+  it.each([false, true])('verifies only an owner-confirmed delivery without writing status (legacy truncation: %s, S-BTN-232, B-326)', async (legacy) => {
     const dir = mkdtempSync(join(tmpdir(), 'baton-archive-fixture-'));
     const env = { BATON_DIBBER: process.env.BATON_DIBBER, DIBBER_LOG: process.env.DIBBER_LOG };
     const dibberLog = join(dir, 'dibber.log');
@@ -1392,18 +1401,8 @@ exit 0
       writeFileSync(join(checkout, '.baton/baton.json'), JSON.stringify({ items: 'tickets', ticket_prefix: 'B' }));
       const first = commitAll(checkout);
       mkdirSync(join(checkout, 'tickets/nested'), { recursive: true });
-      const path = 'tickets/nested/B-1.mdx';
-      const archived = 'tickets/archive/nested/B-1.mdx';
-      mkdirSync(join(checkout, 'spec'));
-      writeFileSync(join(checkout, 'spec/evidence.md'), '# Work\n');
-      const untouched = '[section](#delivery) [external](https://example.test/) `[code](./B-2.mdx)`\n\n```md\n[fenced](./B-2.mdx)\n```\n';
-      const ticket = '---\nid: B-1\ntitle: Delivery\nstatus: available\n---\n';
-      const links = '[work](../../spec/evidence.md#work "Proof") [sibling](./B-2.mdx) [old directory](./)';
-      const anchors = `<a title="Proof" href = '../../spec/evidence.md?view=full#work'>Work</a>\n\nInline <a href="./B-2.mdx ">sibling</a> and <a href={destination}>dynamic</a>.`;
-      writeFileSync(join(checkout, path), `${ticket}${links}\n\n${anchors}\n\n${untouched}`);
-      const sibling = 'tickets/nested/B-2.mdx';
-      const siblingHeader = '---\nid: B-2\ntitle: Sibling\nstatus: available\n---\n';
-      writeFileSync(join(checkout, sibling), `${siblingHeader}[delivery][d] [[other|./B-1.mdx#delivery]]\n\n<a href=" ./B-1.mdx#delivery ">Delivery</a>\n\n[d]: ./B-1.mdx#delivery\n`);
+      const path = 'tickets/nested/B-1.md';
+      writeFileSync(join(checkout, path), '---\nid: B-1\ntitle: Delivery\nstatus: orchestrator\n---\nSee [work](../../evidence.txt).\n');
       const second = commitAll(checkout);
       const commits = [first, second];
       for (let i = 2; legacy && i < 16; i++) {
@@ -1431,93 +1430,12 @@ exit 0
         await expect(Promise.resolve().then(() => stub.close({ ...ctx, person_answer: answer }, result))).rejects.toThrow('applied confirmed answer');
         expect(g('ls-remote', 'origin', 'refs/heads/main')).toContain(head);
       }
-      if (!legacy) {
-        // Dibber finds a ticket by its canonical name: a file named otherwise is refused, unwritten.
-        g('mv', path, 'tickets/nested/Delivery [1].MD');
-        const renamed = commitAll(checkout);
-        g('push', '-q', 'origin', 'HEAD:refs/heads/main');
-        await expect(Promise.resolve().then(() => stub.close({ ...ctx, ticket: { ...ctx.ticket, path: 'tickets/nested/Delivery [1].MD' } }, result))).rejects.toThrow('is not named B-1.md or B-1.mdx, so Dibber cannot write it');
-        expect(g('ls-remote', 'origin', 'refs/heads/main')).toContain(renamed);
-        g('revert', '--no-edit', renamed);
-        g('push', '-q', 'origin', 'HEAD:refs/heads/main');
-        writeFileSync(join(checkout, path), `---\nid: B-1\ntitle: Delivery\nstatus: available\nstatus: in-progress\n---\n`);
-        const duplicate = commitAll(checkout);
-        g('push', '-q', 'origin', 'HEAD:refs/heads/main');
-        await expect(Promise.resolve().then(() => stub.close(ctx, result))).rejects.toThrow('duplicate status fields');
-        expect(g('ls-remote', 'origin', 'refs/heads/main')).toContain(duplicate);
-        g('revert', '--no-edit', duplicate);
-        g('push', '-q', 'origin', 'HEAD:refs/heads/main');
-        // The parsed link resolves, but its source spelling cannot be located exactly.
-        for (const link of ['[delivery](./B&#45;1.mdx)', '<a href=" ./B&#45;1.mdx ">Delivery</a>']) {
-          writeFileSync(join(checkout, sibling), `${siblingHeader}${link}\n`);
-          const ambiguous = commitAll(checkout);
-          g('push', '-q', 'origin', 'HEAD:refs/heads/main');
-          await expect(Promise.resolve().then(() => stub.close(ctx, result))).rejects.toMatchObject({
-            type: 'error.spec', message: expect.stringContaining('destination spelling cannot be located exactly'),
-          });
-          expect(g('ls-remote', 'origin', 'refs/heads/main')).toContain(ambiguous);
-          g('revert', '--no-edit', ambiguous);
-        }
-        symlinkSync('spec', join(checkout, 'alias'));
-        writeFileSync(join(checkout, path), `${ticket}[work](../../alias/../spec/evidence.md)\n`);
-        const unsafe = commitAll(checkout);
-        g('push', '-q', 'origin', 'HEAD:refs/heads/main');
-        await expect(Promise.resolve().then(() => stub.close(ctx, result))).rejects.toThrow('target traverses a symlink');
-        expect(g('ls-remote', 'origin', 'refs/heads/main')).toContain(unsafe);
-        g('revert', '--no-edit', unsafe);
-        g('push', '-q', 'origin', 'HEAD:refs/heads/main');
-
-        // Simulate a target disappearing between the pre-move check and the push.
-        const removeTarget = join(dir, 'dibber-remove-target.mjs');
-        writeFileSync(removeTarget, `import { execFileSync } from 'node:child_process';
-import { unlinkSync } from 'node:fs';
-execFileSync(process.execPath, [${JSON.stringify(DIBBER_STAND_IN)}, ...process.argv.slice(2)], {
-  env: { ...process.env, DIBBER_LOG: '' }, stdio: 'inherit',
-});
-unlinkSync('spec/evidence.md');
-`);
-        const before = g('rev-parse', 'HEAD');
-        try {
-          process.env.BATON_DIBBER = `node ${JSON.stringify(removeTarget)}`;
-          await expect(Promise.resolve().then(() => stub.close(ctx, result))).rejects.toMatchObject({
-            type: 'error.spec', message: expect.stringContaining('previous target will not exist after the move'),
-          });
-          expect(g('ls-remote', 'origin', 'refs/heads/main')).toContain(before);
-          expect(readFileSync(join(checkout, 'spec/evidence.md'), 'utf8')).toBe('# Work\n');
-        } finally {
-          process.env.BATON_DIBBER = `node ${JSON.stringify(DIBBER_STAND_IN)}`;
-        }
-
-        // The last file moves out, leaving an empty worktree directory that Git won't commit.
-        g('rm', sibling);
-        const lastFile = commitAll(checkout);
-        g('push', '-q', 'origin', 'HEAD:refs/heads/main');
-        await expect(Promise.resolve().then(() => stub.close(ctx, result))).rejects.toMatchObject({
-          type: 'error.spec', message: expect.stringContaining('cannot rewrite archive link ./: previous target will not exist in the archive commit'),
-        });
-        expect(g('ls-remote', 'origin', 'refs/heads/main')).toBe(`${lastFile}\trefs/heads/main`);
-        g('revert', '--no-edit', lastFile);
-        g('push', '-q', 'origin', 'HEAD:refs/heads/main');
-      }
-      const beforeArchive = g('rev-parse', 'HEAD');
       const sha = await stub.close(ctx, result);
-      expect(g('ls-remote', 'origin', 'refs/heads/main')).toContain(sha);
-      expect(g('rev-parse', `${sha}^`)).toBe(beforeArchive);
-      const note = legacy ? '\n\nDelivery evidence incomplete: the legacy end record was truncated; unrecorded commits are not listed.' : '';
-      expect(g('log', '-1', '--format=%B', sha)).toBe(`tickets: B-1 done (archived)\n\nDelivered by: ${commits.slice(0, 15).join(', ')}${note}`);
-      expect(g('show', `${sha}:${archived}`)).toBe(`${ticket.replace('available', 'done')}[work](../../../spec/evidence.md#work "Proof") [sibling](../../nested/B-2.mdx) [old directory](../../nested/)\n\n<a title="Proof" href = '../../../spec/evidence.md?view=full#work'>Work</a>\n\nInline <a href="../../nested/B-2.mdx ">sibling</a> and <a href={destination}>dynamic</a>.\n\n${untouched.trimEnd()}`);
-      expect(g('show', `${sha}:${sibling}`)).toBe(`${siblingHeader}[delivery][d] [[other|../archive/nested/B-1.mdx#delivery]]\n\n<a href=" ../archive/nested/B-1.mdx#delivery ">Delivery</a>\n\n[d]: ../archive/nested/B-1.mdx#delivery`);
-      expect(g('show', `${sha}:spec/evidence.md`)).toBe('# Work');
-      const expectedCalls = Array.from({ length: legacy ? 1 : 2 }, () => ['done', 'B-1']);
-      expect(dibberCalls()).toEqual(expectedCalls);
-      expect(g('--literal-pathspecs', 'ls-tree', sha, '--', path)).toBe('');
-      expect(g('rev-parse', 'HEAD')).toBe(beforeArchive);
-      g('switch', '--detach', sha);
-      writeFileSync(join(checkout, archived), `${g('show', `${sha}:${archived}`)}\nA later edit.\n`);
-      commitAll(checkout);
-      g('push', '-q', 'origin', 'HEAD:refs/heads/main');
-      expect(await stub.close(ctx, result)).toBe(sha);
-      expect(dibberCalls()).toEqual(expectedCalls);
+      expect(sha).toBe(head);
+      expect(g('ls-remote', 'origin', 'refs/heads/main')).toContain(head);
+      expect(g('show', `${sha}:${path}`)).toContain('status: orchestrator');
+      expect(await stub.close(ctx, result)).toBe(head);
+      expect(dibberCalls()).toEqual([]);
     } finally {
       for (const [k, v] of Object.entries(env)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
       rmSync(dir, { recursive: true, force: true });
@@ -2964,8 +2882,8 @@ writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
     baton(root, 'repo', 'init', '--eject', 'tickets');
     writeFileSync(join(root, 'tickets', 'a.md'), '---\nid: A-1\ntitle: A\norder: 2\n---\n');
     execFileSync('mkdir', ['-p', join(root, 'tickets', 'archive')]);
-    // A done ticket archived in a subdirectory still closes its dependents' dependency.
-    writeFileSync(join(root, 'tickets', 'archive', 'b.md'), '---\nid: B-1\nstatus: done\n---\n');
+    // A withdrawal closes even if the file is in a subdirectory.
+    writeFileSync(join(root, 'tickets', 'archive', 'b.md'), '---\nid: B-1\nstatus: withdrawn\n---\n');
     const ctx = { root, settings: { items: 'tickets', default_course: 'create-pr' } };
     const files = ['README.md', 'a.md', 'archive/b.md'].map((f) => ({ path: f, text: readFileSync(join(root, 'tickets', f), 'utf8') }));
     const ejected = await load(join(root, '.baton', 'tickets.mjs'));
@@ -2973,7 +2891,7 @@ writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
     // The ejected source answers what the default answers, versions included (B-183: each
     // ticket's version is its file's blob id at the commit).
     expect(out).toEqual(stampMarkdownVersions(root, ticketsMarkdown(files, ctx.settings), ctx.settings.items));
-    expect(out.closed).toEqual([{ id: 'B-1', as: 'done' }]);
+    expect(out.closed).toEqual([{ id: 'B-1', as: 'withdrawn' }]);
     // Nothing is committed yet: a ticket whose file the commit does not hold carries NO version
     // field — a present-but-empty one fails §12.3's grammar and the whole post with it (review
     // round 1); it is posted with no version and the row stores ''.
@@ -4208,8 +4126,7 @@ describe('readBoard resolves qualified dependencies against their boards (B-113)
     expect(open.asked).toEqual([]);
     expect(open.tickets()).toContainEqual(expect.objectContaining({ id: 'T-1', depends_at: [{ ticket: 'docs:T-9', leg: 'implement', done: true }] }));
     expect(open.stations()['T-1'].next).toEqual([{ leg: 'implement', state: 'ready', waiting_on: null }]);
-    // T-9 closed done in this checkout's own reading: its qualified spelling is done here — the
-    // read's answer (still not done, one post behind) is never asked for.
+    // An edited legacy status still does not trigger a cross-repository lookup.
     writeFileSync(join(dir, 'tickets', 'T-9.mdx'), '---\nid: T-9\ntitle: Nine\nstatus: done\n---\n');
     commitAll(dir);
     const done = answering(false);

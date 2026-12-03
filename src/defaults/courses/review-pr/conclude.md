@@ -30,22 +30,7 @@ name can be reused. Write one comment on that PR:
 
 Keep it to one screen. The author and the maintainers read it in place of the threads.
 
-## Close the ticket
-
-The ticket is finished, and only its file's `status:` says so to the sync: until it is `done`,
-tickets that depend on it are not ready, and Baton keeps reading the PR. From the checkout:
-
-```
-git fetch origin <default branch>
-d="$(mktemp -d)/close"
-git worktree add --detach "$d" origin/<default branch>
-# in "$d": set the ticket file's status: to done, then
-git -C "$d" commit -am "close <ticket>"
-git -C "$d" push origin HEAD:<default branch>
-git worktree remove --force "$d"
-```
-
-The worktree is this run's own, in a fresh temporary directory. Remove it even when a step fails.
+Baton records the conclusion at the end station. Leave the ticket file unchanged.
 
 Print the exact PR URL alone as your last line, for a home PR or one in a repository named in
 `repos:`. Baton writes the conclusion line on that PR.

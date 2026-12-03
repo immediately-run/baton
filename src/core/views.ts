@@ -5,6 +5,7 @@ import { fileUrl, hiddenSessionLink } from './links';
 import { briefMark, writtenBy } from './provenance';
 import type { Repository } from './registry';
 import type { SqlValue } from './ports';
+import { ticketRows } from './tickets';
 
 type StateViewCore = Pick<BatonCore, 'sql' | 'now' | 'capacityFigures' | 'registry' | 'courses' | 'queues'
   | 'runners' | 'claims' | 'admin' | 'instance' | 'blocks' | 'notices' | 'stations' | 'cutover' | 'capacity'
@@ -96,6 +97,9 @@ export function boardView(core: BatonCore, repo: string, granted: string[] | nul
   return {
     repository,
     ready,
+    closed: ticketRows({ core, sql: core.sql.bind(core), now: () => now }, repo)
+      .filter((row) => row.state === 'closed')
+      .map(({ ticket_id, position, state, detail }) => ({ ticket_id, position, state, detail })),
     holders: core.claims.holdersOf(repo, sessionLink),
     granted_capabilities: granted,
     server_time: now,
@@ -108,7 +112,7 @@ export function boardView(core: BatonCore, repo: string, granted: string[] | nul
 function readyRows(core: Pick<BatonCore, 'sql'>, repositories: ReturnType<typeof uiRepo>[], repository_id?: string) {
   const byId = new Map(repositories.map((r) => [r.id, r]));
   const items = core.sql<Record<string, SqlValue>>(
-    `SELECT t.id, t.repository_id, t.local_id, t.path, t.title, t.project, t.status, t.node, t.queue, t.tags, t.requires_clause, t.operator_only, t.ord, t.rank,
+    `SELECT t.id, t.repository_id, t.local_id, t.path, t.title, t.project, t.node, t.queue, t.tags, t.requires_clause, t.operator_only, t.ord, t.rank,
             t.expedite, t.snapshot_sha, t.last_written_by, t.brief, s.station, s.next_leg, s.to_end
      FROM tickets t JOIN repositories p ON p.id = t.repository_id
      JOIN ticket_stations s ON s.ticket_id = t.id

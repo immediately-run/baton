@@ -34,6 +34,8 @@ export interface SourceTicket extends PostedTicket {
 export interface TicketsResult {
   tickets: SourceTicket[];
   closed: { id: string; as: 'done' | 'withdrawn' }[];
+  /** Existing historical records omitted from the board. Used only for offline reference checks. */
+  historicalIds?: string[];
 }
 
 /** A ticket source (R-BTN-74, §4.2): what a repository's `.baton/tickets.mjs` default-exports,
@@ -148,7 +150,7 @@ export function resolveTicketRepo(name: string, aliases?: Record<string, string>
   return typeof path === 'string' && valid(path) ? path : null;
 }
 
-const CLOSED: Record<string, 'done' | 'withdrawn'> = { done: 'done', withdrawn: 'withdrawn', superseded: 'withdrawn', deferred: 'withdrawn' };
+const WITHDRAWN = new Set(['withdrawn', 'superseded', 'deferred']);
 
 function* markdownEntries(files: MarkdownFile[]) {
   for (const f of files) {
@@ -165,7 +167,7 @@ function* markdownEntries(files: MarkdownFile[]) {
       : typeof fm.order === 'string' && /^-?\d+(\.\d+)?(e[+-]?\d+)?$/i.test(fm.order) ? Number(fm.order) : Number.NaN;
     if (order != null && !Number.isFinite(order)) throw new Error(`${f.path}: order ${JSON.stringify(fm.order)} is not a number`);
     const status = str(fm.status) ?? '';
-    yield { f, fm, id, order, as: Object.hasOwn(CLOSED, status) ? CLOSED[status] : undefined };
+    yield { f, fm, id, order, withdrawn: WITHDRAWN.has(status) };
   }
 }
 
@@ -175,7 +177,7 @@ export function filingOrder(files: MarkdownFile[], parent?: string): number {
   for (const entry of markdownEntries(files)) {
     if (entry.order == null) continue;
     if (entry.id === parent) return entry.order;
-    if (!entry.as) orders.push(entry.order);
+    if (!entry.withdrawn && entry.fm.status !== 'done') orders.push(entry.order);
   }
   orders.sort((a, b) => a - b);
   const mid = Math.floor(orders.length / 2);
@@ -190,14 +192,14 @@ export function ticketsMarkdown(files: MarkdownFile[], settings: MarkdownSetting
   const itemsDir = settings.items ?? 'tickets';
   const defaultCourse = settings.default_course ?? 'create-pr';
   const tickets: SourceTicket[] = [];
-  const closed: { id: string; as: 'done' | 'withdrawn' }[] = [];
+  const closed: { id: string; as: 'withdrawn' }[] = [];
   const byId = new Map<string, string>(); // id → file, for duplicate detection
   const openChildren = new Map<string, string[]>(); // parent id → its live children (R-BTN-86)
-  for (const { f, fm, id, order, as } of markdownEntries(files)) {
+  for (const { f, fm, id, order, withdrawn } of markdownEntries(files)) {
     if (byId.has(id)) throw new Error(`${f.path}: id ${id} already appears in ${byId.get(id)}`);
     byId.set(id, f.path);
-    if (as) {
-      closed.push({ id, as });
+    if (withdrawn) {
+      closed.push({ id, as: 'withdrawn' });
       continue;
     }
     const tags = strList(fm.tags);

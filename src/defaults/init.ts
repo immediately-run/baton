@@ -400,7 +400,7 @@ export async function initMain(argv: string[], io: { root?: string; log?: (l: st
   if (dibber.changed.length) {
     mkdirSync(dirname(dibberPath), { recursive: true });
     writeFileSync(dibberPath, `${JSON.stringify(dibber.config, null, 2)}\n`);
-    log(`baton: .dibber/config.json — ${dibberExisting ? `added ${dibber.changed.join(', ')}` : 'written'}: Dibber writes the ticket files, Baton gives their numbers (coordinator)`);
+    log(`baton: .dibber/config.json — ${dibberExisting ? `added ${dibber.changed.join(', ')}` : 'written'}: Dibber writes the ticket files; Baton supplies numbers and state (coordinator)`);
   }
   for (const d of dibber.disagrees) log(`baton: .dibber/config.json kept — its ${d}`);
   // B-95: the worked example of a leg wrapper, there to be copied and named; a repository already

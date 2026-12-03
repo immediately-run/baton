@@ -9,6 +9,14 @@
       "next",
       "ticket-<prefix>",
       "--coordinator"
+    ],
+    "status": [
+      "node",
+      "cli/baton.mjs",
+      "tickets",
+      "status",
+      "<ids>",
+      "--coordinator"
     ]
   }
 }

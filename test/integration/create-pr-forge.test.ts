@@ -645,7 +645,7 @@ git('--git-dir', ${JSON.stringify(remote)}, 'update-ref', 'refs/heads/main',
     expect((await end()).ended_at_sha).toBeNull();
   });
 
-  it('confirms the successful merge by ticket closure', async () => {
+  it('confirms the successful merge at the end station without closing from Markdown', async () => {
     await review('approve');
     vi.stubEnv('TEST_MERGE_BASE', 'main');
     const { outcome, log } = await run('merge');
@@ -656,7 +656,8 @@ git('--git-dir', ${JSON.stringify(remote)}, 'update-ref', 'refs/heads/main',
     expect(claim.confirmed_at).toBeNull();
     await sync();
     expect(await end()).toMatchObject({ id: claim.id, confirmed_at: time });
-    expect(board.closed).toContainEqual(expect.objectContaining({ id: 'T-1', as: 'done' }));
+    expect(board.closed).toEqual([]);
+    expect(await station()).toMatchObject({ station: 'merged' });
     expect(await rows(`SELECT actor FROM events WHERE kind = 'confirmed' AND claim_id = ?`, claim.id)).toEqual([{ actor: 'sync' }]);
   });
 

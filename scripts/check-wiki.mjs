@@ -22,7 +22,7 @@
 // the bundle's root or its archive/:
 //   - matches item.schema.json: its required keys, no other keys, the id pattern and the
 //     status enum;
-//   - is named after its id; is `done` in archive/ and never `done` outside it;
+//   - is named after its id;
 //   - depends only on tickets that exist, live or archived.
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { join, relative, dirname, resolve, sep } from 'node:path';
@@ -114,8 +114,6 @@ async function checkBundle(root) {
       for (const key of Object.keys(meta)) if (!schema.propertyNames.enum.includes(key)) fail(file, `ticket has an unknown key ${key}`);
       if (meta.id !== stem) fail(file, `id ${meta.id} does not match the file name`);
       if (!schema.properties.status.enum.includes(meta.status)) fail(file, `status ${meta.status} is not one of ${schema.properties.status.enum.join(', ')}`);
-      if (archived && meta.status !== 'done') fail(file, `an archived ticket is done, not ${meta.status}`);
-      if (live && meta.status === 'done') fail(file, 'a done ticket belongs in archive/');
       if (tickets.has(stem)) fail(file, `${stem} is also ${relative(REPO, tickets.get(stem).file)}`);
       tickets.set(stem, { file, meta });
     }

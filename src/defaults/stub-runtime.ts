@@ -302,7 +302,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
   // needs, as `builtin`. Baton resolves no route.
   const agentWords = splitWords(settingsCommand);
   const agentCommand = agentWords.join(' ');
-  // B-326: the `dibber` a leg that files or marks a ticket runs — the host's BATON_DIBBER, else
+  // B-326: the `dibber` a leg that files a ticket runs — the host's BATON_DIBBER, else
   // the version the snapshot's settings pin, else this release's; never a command a ticket or a
   // branch names. Handed to the agent as BATON_DIBBER.
   const dibberCommand = process.env.BATON_DIBBER?.trim() || dibberWords(settings).join(' ');

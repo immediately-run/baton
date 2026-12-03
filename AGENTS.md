@@ -8,18 +8,14 @@ in this checkout; no entry-point skill or second checkout is needed.
 1. Read `baton board baton` or `baton ticket history baton:<ID>` before claiming. Continue the
    recorded station and existing PR or branch; a stale `status:` field does not restart a ticket.
    Do not work a ticket another runner holds.
-2. Where git still owns the lock, use `node cli/baton.mjs tickets claim <ID>` (the legacy
-   ticket helper; run `node cli/baton.mjs tickets --help` for its options). It accepts both
-   `B-n` and imported `R3-NNNN` ids and takes the claim on the default branch. Do not edit the
-   lock by hand or use `--offline` to bypass a live Baton.
+2. Claim through Baton on a configured runner (`baton run --home . --course create-pr`).
+   Do not use a file status as a lock or bypass an existing lease.
 3. Read the ticket and cited spec sections. Fetch, continue `claude/<ID>-*` if it exists, or
    create that branch from the default branch's tip. Implement and test the ticket, push, and
    open the PR with the id at the start of its title. Add its URL to `prs:`. Follow the local
    [implement instructions](.baton/courses/create-pr/legs/implement.md) for checks and PR format.
-4. Another person or session reviews the pushed head; fix findings on the same branch. After
-   the PR lands, the legacy `tickets done <ID>` records completion. To release work instead,
-   use `tickets set <ID> available --note "<handoff>"`; keep the PRs so the next person continues.
-   These git-lock writes are only for the legacy workflow, not for a runner's active claim.
+4. Another person or session reviews the pushed head; fix findings on the same branch. Baton
+   records completion and release. Keep the PRs and hand-off so the next claimant can continue.
 
 ## Run the course with Baton
 

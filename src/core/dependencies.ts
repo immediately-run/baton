@@ -30,6 +30,10 @@ interface BoardSlice {
  * caller's transaction on either host. */
 export type Sql = <T = Record<string, unknown>>(q: string, ...a: unknown[]) => T[];
 
+/** In queries over tickets `t` and their positions `s`, a course end is a delivery. */
+export const terminalPositionSql = `EXISTS (SELECT 1 FROM courses c, json_each(c.course_json, '$.end') e
+  WHERE c.repository_id = t.repository_id AND c.id = t.course_id AND e.value = s.station)`;
+
 const sliceOf = (sql: Sql, repo: string): BoardSlice => ({
   live: sql<{ local: string; path: string; depends_on: string }>('SELECT local_id AS local, path, depends_on FROM tickets WHERE repository_id = ?', repo),
   closed: new Map(sql<{ ticket_id: string; closed_as: string }>(
@@ -216,13 +220,14 @@ export function resolveDependencies(sql: Sql, repo: string, ids: readonly string
     if (!atLeastAsVisible(sql, target, repo) && !hasConsent(sql, target, repo)) {
       throw new BatonError('forbidden', `depends_on names ${id}: ${consentAsk(target, repo)}`);
     }
-    const station = row ? sql<{ station: string | null }>('SELECT station FROM ticket_stations WHERE ticket_id = ?', qualify(target, local))[0]?.station ?? null : null;
+    const position = row ? sql<{ station: string | null; terminal: number }>(
+      `SELECT s.station, ${terminalPositionSql} AS terminal FROM tickets t JOIN ticket_stations s ON s.ticket_id = t.id WHERE t.id = ?`, qualify(target, local))[0] : null;
     return {
       ticket: id, repository: target, local,
-      done: closedAs === 'done',
+      done: closedAs === 'done' || (closedAs == null && !!position?.terminal),
       withdrawn: closedAs === 'withdrawn',
-      closed: closedAs != null,
-      station,
+      closed: closedAs != null || !!position?.terminal,
+      station: position?.station ?? null,
       url: row ? fileUrl(registration.forge, registration.web_base, registration.default_branch, row.path) : null,
     };
   });

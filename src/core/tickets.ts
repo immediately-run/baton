@@ -132,7 +132,7 @@ type Held = {
  *  (R-BTN-61 — the board read's own `ORDER BY`), then the others by state precedence and id,
  *  the tickets closed in the last 24 hours last. No `eligible_runners` yet: `withEligible` adds
  *  them to the rows a page serves. */
-export function ticketRows(cx: TicketsCtx, repo: string, sessionLink?: SessionLinkView): TicketRow[] {
+export function ticketRows(cx: TicketsCtx, repo: string, sessionLink?: SessionLinkView, ids?: ReadonlySet<string>): TicketRow[] {
   const now = cx.now();
   const lo = `${repo}:`;
   const hi = `${repo};`;
@@ -210,6 +210,7 @@ export function ticketRows(cx: TicketsCtx, repo: string, sessionLink?: SessionLi
   const rows: TicketRow[] = [];
   const seen = new Set<string>();
   for (const t of tickets) {
+    if (ids && !ids.has(t.id)) continue;
     seen.add(t.id);
     const c = claims.get(t.id) ?? {};
     const facts: StateFacts = {
@@ -242,7 +243,7 @@ export function ticketRows(cx: TicketsCtx, repo: string, sessionLink?: SessionLi
   }
   // A claim on a ticket git has dropped stays (R-BTN-35): its row is the claim alone.
   for (const [id, c] of claims) {
-    if (seen.has(id)) continue;
+    if (seen.has(id) || (ids && !ids.has(id))) continue;
     seen.add(id);
     const state: TicketState = c.unconfirmed ? 'unconfirmed' : 'running';
     rows.push({
@@ -253,11 +254,15 @@ export function ticketRows(cx: TicketsCtx, repo: string, sessionLink?: SessionLi
   const rank = (s: TicketState) => TICKET_STATES.indexOf(s);
   const ready = rows.filter((r) => r.state === 'ready').map((r, i) => ({ ...r, ready_position: i + 1 }));
   const rest = rows.filter((r) => r.state !== 'ready').sort((a, b) => rank(a.state) - rank(b.state) || (a.ticket_id < b.ticket_id ? -1 : a.ticket_id > b.ticket_id ? 1 : 0));
-  const closed: TicketRow[] = cx.sql<{ ticket_id: string; closed_as: string; closed_at: number; parent: string | null }>(
-    'SELECT ticket_id, closed_as, closed_at, parent FROM closed_tickets WHERE ticket_id >= ? AND ticket_id < ? AND closed_at > ? ORDER BY closed_at DESC, ticket_id', lo, hi, now - CLOSED_LISTED_MS)
+  const closed: TicketRow[] = cx.sql<{ ticket_id: string; closed_as: string; closed_at: number; parent: string | null; final_station: string | null; path_len: number }>(
+    `SELECT ticket_id, closed_as, closed_at, parent, final_station, COALESCE(json_array_length(final_path), 0) AS path_len
+     FROM closed_tickets WHERE ticket_id >= ? AND ticket_id < ?
+     AND ${ids ? 'ticket_id IN (SELECT value FROM json_each(?))' : 'closed_at > ?'} ORDER BY closed_at DESC, ticket_id`,
+    lo, hi, ids ? JSON.stringify([...ids]) : now - CLOSED_LISTED_MS)
     .filter((c) => !seen.has(c.ticket_id))
     .map((c) => ({
-      ticket_id: c.ticket_id, title: null, course: null, requires: [], requires_unmet: [], tags: [], order: null, rank: null, parent: c.parent, expedite: false, position: null,
+      ticket_id: c.ticket_id, title: null, course: null, requires: [], requires_unmet: [], tags: [], order: null, rank: null, parent: c.parent, expedite: false,
+      position: c.final_station == null ? null : { station: c.final_station, path_len: c.path_len, next_leg: null },
       state: 'closed' as const, reasons: [], detail: { at: c.closed_at, end: c.closed_as },
     }));
   return [...ready, ...rest, ...closed];

@@ -14,17 +14,20 @@
 // repository and runs git and the CLI.
 import { GitRepo } from '../lib/gitRepo';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { execFile, execFileSync } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { promisify } from 'node:util';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { Sequences } from '../../src/core/sequences';
 import type { Row } from '../../src/core/ports';
 import { call as hostCall, HOST } from '#host';
 import { initMain, parseSyncArgs, syncMain } from '../../src/defaults/cli';
 import { nextMain } from '../../src/defaults/sequences';
 import { ticketsMain } from '../../src/defaults/tickets';
-import { keyCall, makeApiKey, ORIGIN, rows, setAdminKeys, setClock, syncToken, TOKENS, withCore } from '../helpers';
+import { keyCall, makeApiKey, ORIGIN, rows, seedHistoricalDelivery, setAdminKeys, setClock, syncToken, TOKENS, withCore } from '../helpers';
 import { makeKey, signedRequest, type TestKey } from '../lib/sshKeys';
 
 const T0 = Date.parse('2026-11-13T12:00:00Z');
@@ -295,9 +298,69 @@ beforeEach(async () => {
 afterEach(() => {
   if (!repo) return;
   repo.dispose();
+  rmSync(dirname(keyFile), { recursive: true, force: true });
 });
 
 describe('S-BTN-234 the CLI half: Baton is Dibber\'s coordinator (B-176, B-326)', () => {
+  it.runIf(HOST === 'local')('adds status beside the existing next; batches Baton states including historical closures', async () => {
+    if (repo === null) return;
+    const configPath = join(repo.dir, '.dibber', 'config.json');
+    const existing = { store: 'tickets', prefix: 'B', coordinator: { next: ['custom-next'] } };
+    mkdirSync(dirname(configPath));
+    writeFileSync(configPath, JSON.stringify(existing));
+    expect(await initMain(['--course', 'create-pr'], { root: repo.dir, log: () => {} })).toBe(0);
+    const config = JSON.parse(readFileSync(configPath, 'utf8'));
+    expect(config).toMatchObject(existing);
+    expect(config.coordinator.status.slice(3)).toEqual(['tickets', 'status', '<ids>', '--coordinator']);
+    const settingsPath = join(repo.dir, '.baton', 'baton.json');
+    writeFileSync(settingsPath, JSON.stringify({ ...JSON.parse(readFileSync(settingsPath, 'utf8')), repos: { ops: repo.bare } }));
+    writeFileSync(join(repo.dir, 'tickets/B-1.mdx'), '---\nid: B-1\ntitle: First\nstatus: orchestrator\n---\n\nBody.\n');
+    writeFileSync(join(repo.dir, 'tickets/B-2.mdx'), '---\nid: B-2\ntitle: Second\nstatus: withdrawn\n---\n\nBody.\n');
+    repo.publish();
+    await later();
+    await repo.sync();
+    // The sync closed the ticket at T0 + 11 minutes; the CLI read advances the clock to now.
+    expect(await rows('SELECT closed_at FROM closed_tickets WHERE ticket_id = ?', 'ops:B-2')).toEqual([{ closed_at: T0 + 11 * 60_000 }]);
+    await seedHistoricalDelivery('ops:B-4', T0 - 86_400_000, 'merged');
+    const result = await repo.tickets('status', 'B-1', 'B-2', 'B-3', 'B-4', '--coordinator', '-i', keyFile, '--url', ORIGIN);
+    expect(result).toMatchObject({ code: 0, err: [] });
+    expect(result.out.map((line) => JSON.parse(line))).toEqual([{ tickets: {
+      'B-1': { state: 'blocked', station: 'filed', closed: false, reason: 'filed' },
+      'B-2': { state: 'closed', station: null, closed: true, reason: 'withdrawn' },
+      'B-4': { state: 'closed', station: 'merged', closed: true, reason: 'merged' },
+    } }]);
+
+    // Optional real-release check, without making the offline suite download a package.
+    const dibber = process.env.BATON_TEST_DIBBER_ENTRY;
+    if (!dibber) return;
+    const delegated = await makeApiKey('dibber status');
+    expect((await keyCall(opsOwner, '/v1/owner/ops/grants', {
+      public_key: delegated.line, hostname: 'dibber-test', capabilities: [],
+    })).status).toBe(200);
+    const bearerFile = join(dirname(keyFile), 'dibber-api-key');
+    writeFileSync(bearerFile, delegated.key, { mode: 0o600 });
+    const server = createServer(async (req, res) => {
+      const answer = await hostCall(new Request(`${ORIGIN}${req.url}`, { headers: req.headers as Record<string, string> }));
+      res.writeHead(answer.status);
+      res.end(await answer.text());
+    }).listen(0, '127.0.0.1');
+    try {
+      await once(server, 'listening');
+      const address = server.address();
+      if (!address || typeof address === 'string') throw new Error('expected a TCP socket');
+      config.coordinator.status = [process.execPath, CLI, 'tickets', 'status', '<ids>', '--coordinator', '-i', bearerFile, '--url', `http://127.0.0.1:${address.port}`];
+      writeFileSync(configPath, JSON.stringify(config));
+      await promisify(execFile)(process.execPath, config.coordinator.status.slice(1).map((arg: string) => arg === '<ids>' ? 'B-1' : arg), { cwd: repo.dir, timeout: 40_000 });
+      const { stdout, stderr } = await promisify(execFile)(process.execPath, [dibber, 'list', '--json'], { cwd: repo.dir, timeout: 40_000 });
+      expect(stderr).toBe('');
+      expect(JSON.parse(stdout)).toEqual(expect.arrayContaining([
+        expect.objectContaining({ id: 'B-1', status: 'orchestrator', ready: false, coordinator: { state: 'blocked', closed: false, reason: 'filed' } }),
+      ]));
+    } finally {
+      await new Promise<void>((done) => server.close(() => done()));
+    }
+  }, 120_000);
+
   it.runIf(HOST === 'local')('the coordinator prints the sequence\'s number alone; a filing landed alone on baton-ticket/<id> boards only when the branch merges', async () => {
     if (repo === null) return;
     expect(await initMain(['--course', 'create-pr'], { root: repo.dir, log: () => {} })).toBe(0);

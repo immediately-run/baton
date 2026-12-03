@@ -5,7 +5,7 @@ import { DEFAULT_COURSE, matchesPreTierDropHash, resolveParents, rowFor, rowForT
 import { BatonError } from './http';
 import { nonScheduling, schedulingVersion } from './stateVersion';
 import { checkConfirmations } from './validate';
-import { checkCrossBoardCycle, checkCrossRepository } from './dependencies';
+import { checkCrossBoardCycle, checkCrossRepository, terminalPositionSql } from './dependencies';
 import { qualify, type Repository } from './registry';
 import { DEFAULT_FORGE, FORGE_SHAPES } from './forges';
 import { canonicalJson, sha256HexSync } from './policy';
@@ -626,13 +626,15 @@ function applyBoardAttestations(core: Pick<BatonCore, 'questions' | 'outsideWork
   core.outsideWork.pending(repo);
 }
 
-/** B-311: Baton's own record the outside-work reading judges git against — positions, and
- *  the refs its claims reported, grouped by kind. */
+/** Baton's own record the sync reads: live positions, historical deliveries for legacy
+ *  station waits (B-406), and the refs its claims reported, grouped by kind (B-311). */
 export function outsideWorkRecord(core: Pick<BatonCore, 'sql' | 'now'>, repo: string, sha: string | null) {
-  const positions = core.sql<{ ticket: string; station: string; path: string; path_len: number; next_leg: string | null; changed_at: number }>(`
-    SELECT t.local_id AS ticket, s.station, s.path, s.path_len, s.next_leg, s.changed_at
+  const positions = core.sql<{ ticket: string; station: string; path: string; path_len: number; next_leg: string | null; changed_at: number; terminal: number }>(`
+    SELECT t.local_id AS ticket, s.station, s.path, s.path_len, s.next_leg, s.changed_at, ${terminalPositionSql} AS terminal
       FROM ticket_stations s JOIN tickets t ON t.id = s.ticket_id
       WHERE t.repository_id = ? AND NOT EXISTS (SELECT 1 FROM closed_tickets x WHERE x.ticket_id = t.id)`, repo);
+  const completed = core.sql<{ ticket_id: string }>(`SELECT ticket_id FROM closed_tickets
+    WHERE ticket_id >= ? AND ticket_id < ? AND closed_as = 'done'`, `${repo}:`, `${repo};`);
   const refs = core.sql<{ ticket: string; leg: string; ref: string }>(`
     SELECT t.local_id AS ticket, l.leg, l.evidence AS ref FROM claim_legs l JOIN claims c ON c.id = l.claim_id JOIN tickets t ON t.id = c.ticket_id
       WHERE t.repository_id = ? AND l.evidence IS NOT NULL
@@ -657,7 +659,8 @@ export function outsideWorkRecord(core: Pick<BatonCore, 'sql' | 'now'>, repo: st
     observed_at: core.now(),
     head_accepted_at: sha == null ? null : core.sql<{ received_at: number }>('SELECT received_at FROM board_snapshots WHERE repository_id = ? AND sha = ?', repo, sha)[0]?.received_at ?? null,
     runner_pushers: JSON.parse(core.sql<{ runner_pushers: string | null }>('SELECT runner_pushers FROM repositories WHERE id = ?', repo)[0]?.runner_pushers ?? 'null'),
-    positions: Object.fromEntries(positions.map(({ ticket, path, ...p }) => [ticket, { ...p, path: JSON.parse(path) }])),
+    positions: Object.fromEntries(positions.map(({ ticket, path, terminal, ...p }) => [ticket, { ...p, path: JSON.parse(path), terminal: !!terminal }])),
+    completed: completed.map(({ ticket_id }) => ticket_id.slice(repo.length + 1)),
     verdict_refs: group((r) => /#(?:issuecomment|pullrequestreview)-\d+$/.test(r.ref)),
     claim_prs: group((r) => /\/pull\/\d+$/.test(r.ref) && r.leg !== 'merge'),
     claim_shas: group((r) => /^[a-f0-9]{40}$/i.test(r.ref)),

@@ -29,7 +29,7 @@ ticket is closed.
 ## Record
 
 Add `## carry-out` to the ticket: the letter, what was done, links to what changed or what was
-filed. Set the ticket's `status:` to `done`. Commit to the default branch.
+filed. Commit to the default branch; Baton records closure.
 
 Your work lands under the ticket's own `## carry-out` heading — write it if it is not there; the close checks it is.
 

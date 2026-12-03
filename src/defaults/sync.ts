@@ -211,6 +211,14 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     if (t.rank == null && !closedIds.has(t.id)) log(`baton.unranked: ${t.id}${t.path ? ` (${t.path})` : ''} has no order`);
   }
   const doneIds = new Set(result.closed.filter((c) => c.as === 'done').map((c) => c.id));
+  // Legacy station functions take a snapshot of their waits. Use Baton's historical
+  // deliveries as well as its live end stations. A live repost clears a historical closure.
+  const liveIds = new Set(result.tickets.map((t) => t.id));
+  const delivered = new Set([
+    ...(record?.outside?.completed ?? []).filter((id) => !liveIds.has(id)),
+    ...Object.entries(record?.outside?.positions ?? {}).filter(([, p]) => p.terminal).map(([id]) => id),
+  ].filter((id) => !closedIds.has(id)));
+  if (delivered.size) for (const t of result.tickets) t.blocked_by = t.blocked_by.filter((id) => !delivered.has(id));
 
   // B-113: the qualified dependencies the live tickets name. Another repository's resolve
   // against its board — the dependencies read, after the number as everything this run posts is
@@ -225,7 +233,7 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   const qualified = [...new Set(result.tickets.filter((t) => !closedIds.has(t.id)).flatMap((t) => t.depends_on.filter((d) => d.includes(':'))))];
   if (ownRepoId != null && qualified.some((d) => d.startsWith(`${ownRepoId}:`))) {
     for (const d of qualified) {
-      if (d.startsWith(`${ownRepoId}:`) && doneIds.has(d.slice(ownRepoId.length + 1))) doneIds.add(d);
+    if (d.startsWith(`${ownRepoId}:`) && doneIds.has(d.slice(ownRepoId.length + 1))) doneIds.add(d);
     }
   }
   const foreign = qualified.filter((d) => ownRepoId == null || !d.startsWith(`${ownRepoId}:`));
@@ -233,6 +241,8 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     if (!resolveDeps) throw new Error(`tickets name cross-repository dependencies (${foreign.join(', ')}) that this run cannot resolve — the sync's dependencies read was not given (B-113)`);
     for (const d of await resolveDeps(foreign)) if (d.done) doneIds.add(d.ticket);
   }
+  const stationDone = new Set([...doneIds, ...delivered]);
+  if (ownRepoId != null) for (const id of delivered) stationDone.add(`${ownRepoId}:${id}`);
 
   // Every live ticket's course must be one this repository lists (R-BTN-74: a ticket on a course
   // with no station function fails the sync — nothing is posted).
@@ -386,7 +396,7 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
         .map((ticket) => ({ ticket, done: true, leg: start }));
     }
     const branchPatterns = [c.branch_pattern ?? DEFAULT_BRANCH_PATTERN, ...(c.previous_branch_pattern ? [c.previous_branch_pattern] : [])];
-    const fnCtx = { ...ctx, course: c.id, repository, defaultHead: at, tickets, closed: closedIds, done: doneIds, facts, branchPatterns, graph: course, ...(record ? { baton: record } : {}), positions: outside?.positions };
+    const fnCtx = { ...ctx, course: c.id, repository, defaultHead: at, tickets, closed: closedIds, done: stationDone, facts, branchPatterns, graph: course, ...(record ? { baton: record } : {}), positions: outside?.positions };
     const syncMjs = syncMjsOf(c.id);
     const standard = src ? src.standard : builtIn(c.id);
     let fn: StationFn;

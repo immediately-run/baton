@@ -122,7 +122,7 @@ async function request(dir: string, argv: string[], io: { date?: string } = {}):
 const SENTENCE = 'Decide the export format, so two implementations agree';
 
 describe('baton request: the ticket it files (B-98)', () => {
-  it('the file is the markdown source’s ticket: id, course, the sentence, available, tags [request], and it reads at the course’s start', async () => {
+  it('the file is the markdown source’s ticket: id, course, the sentence, orchestrator, tags [request], and it reads at the course’s start', async () => {
     const dir = repo();
     const r = await request(dir, ['--course', 'create-spec', SENTENCE, '--repo', dir]);
     expect(r.threw).toBeUndefined();
@@ -130,7 +130,7 @@ describe('baton request: the ticket it files (B-98)', () => {
     const text = atOrigin(dir, 'tickets/B-1.mdx')!;
     expect(text).not.toBeNull();
     const fm = parseFrontmatter(text)!;
-    expect(fm).toMatchObject({ id: 'B-1', course: 'create-spec', status: 'available', tags: ['request'], title: `B-1 — ${SENTENCE}`, description: SENTENCE });
+    expect(fm).toMatchObject({ id: 'B-1', course: 'create-spec', status: 'orchestrator', tags: ['request'], title: `B-1 — ${SENTENCE}`, description: SENTENCE });
     // The body names the course and the command; it is no **Depends on:** line and cites no id.
     expect(text).toContain('`baton request`');
     expect(text).toContain('`create-spec`');
@@ -143,7 +143,7 @@ describe('baton request: the ticket it files (B-98)', () => {
     execFileSync('tar', ['-xf', join(tree, 'a.tar'), '-C', tree], { stdio: 'ignore' });
     const synced = ticketsMarkdown(readItems(tree, 'tickets'));
     expect(synced.tickets.map((t) => ({ id: t.id, course_id: t.course_id, title: t.title, path: t.path, display: t.display }))).toEqual([
-      { id: 'B-1', course_id: 'create-spec', title: `B-1 — ${SENTENCE}`, path: 'tickets/B-1.mdx', display: { status: 'available' } },
+      { id: 'B-1', course_id: 'create-spec', title: `B-1 — ${SENTENCE}`, path: 'tickets/B-1.mdx', display: { status: 'orchestrator' } },
     ]);
     // At its course's start station, its start leg ready — the next claim starts `converse`.
     const placed = stationsSpec({ tickets: synced.tickets, facts: [], closed: new Set(), done: new Set(), branchPatterns: ['claude/{ticket}-*'], repository: null,
@@ -159,7 +159,7 @@ describe('baton request: the ticket it files (B-98)', () => {
     expect(r.out).toEqual(['baton request: filed B-1 (course build-app) — the next claim starts define at requested']);
     // build-app is a marker course: its station function reads the course file and no markers.
     const text = atOrigin(dir, 'tickets/B-1.mdx')!;
-    expect(parseFrontmatter(text)).toMatchObject({ course: 'build-app', status: 'available' });
+    expect(parseFrontmatter(text)).toMatchObject({ course: 'build-app', status: 'orchestrator' });
   });
 
   it('the sentence is quoted safely: a colon-and-space and a hash survive as the title and description', async () => {
@@ -390,10 +390,10 @@ describe('baton request: afterwards, the repository still checks (B-98)', () => 
     // The checkout levels with the branch it pushed to, as the next sync's does.
     git(dir, 'fetch', '-q', 'origin');
     git(dir, 'reset', '-q', '--hard', 'origin/main');
-    expect(await checkTickets(dir)).toEqual({ findings: [], counts: { tickets: 1, closed: 1 } });
+    expect(await checkTickets(dir)).toEqual({ findings: [], counts: { tickets: 2, closed: 0 } });
     // Through the CLI too, on the checkout: exit 0, no findings.
     const out = spawnSync(process.execPath, [CLI, 'tickets', 'check', '--repo', dir], { encoding: 'utf8', cwd: ROOT });
     expect(out.status).toBe(0);
-    expect(out.stdout).toBe('baton tickets check: 1 ticket(s), ✓ no findings\n');
+    expect(out.stdout).toBe('baton tickets check: 2 ticket(s), ✓ no findings\n');
   }, 60_000);
 });

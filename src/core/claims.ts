@@ -2163,7 +2163,11 @@ export class Claims {
     const reconcile = leg && g?.legs.get(leg)?.reconciles;
     const finished = reconcile ? e.end_reason === 'done' : traversed || (!!leg && !!g && modelsOutsideWork(g) && e.reached != null
       && e.status === 'completed' && g.legs.get(leg)?.to.includes(reached));
-    if (g && leg && modelsOutsideWork(g) && finished && e.status === 'completed') {
+    // The original create-pr graph has no outside-work edges. Its owner-confirmed
+    // archive leg now verifies the default head without writing a Git close marker.
+    const confirmedDelivery = c.course_id === 'create-pr' && leg === 'archive' && c.station === 'confirmed'
+      && reached === 'archived' && g?.ends.has(reached) && e.end_reason === 'done' && e.next === null;
+    if (g && leg && (modelsOutsideWork(g) || confirmedDelivery) && finished && e.status === 'completed') {
       this.checkPosition(c.ticket_id, g, leg, c.station, reached, e.next);
       this.c.outsideWork?.finish(c.ticket_id, c.id, g, { leg, reached }, e.next);
     }

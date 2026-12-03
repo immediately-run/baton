@@ -37,7 +37,7 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 - Chose to leave reviewer-independence seats and tags as cooperative checks (R-BTN-60, R-BTN-66).
 - Chose a Cloudflare Durable Object over SQLite on a home server (§2).
 - Chose one codebase with Cloudflare in production and a Node host for development and self-hosting over separate implementations (R-BTN-55, R-BTN-56).
-- Chose the ticket source as the home of a ticket's content and closure, git as the home of the work's evidence, and Baton as the one authority on the lease, positions, attestations and owner state (R-BTN-74, R-BTN-33, R-BTN-35, R-BTN-39).
+- Chose the ticket source as the home of a ticket's content and withdrawal, git as the home of the work's evidence, and Baton as the one authority on the lease, positions, attestations and owner state (R-BTN-74, R-BTN-33, R-BTN-35, R-BTN-39).
 - Chose a ticket that is a course of legs and can suspend at a station over one lease for its whole life (R-BTN-39).
 - Chose legs stateless at their boundaries over a lease per leg with affinity (R-BTN-44).
 - Chose a claim that goes stale only when git takes the ticket away over "stale when the leg is no longer ready" (R-BTN-35).

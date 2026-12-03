@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://github.com/immediately-run/baton/tickets/item.schema.json",
   "title": "Baton ticket \u2014 entry frontmatter",
-  "description": "A Baton ticket's frontmatter: the work-item keys Baton's ticket source reads (status, depends_on, order, tags, prs, repos, course). `status: done` is legal only in the archive. Tickets moved from the immediately.run docs roadmap keep their R3-NNNN ids; new tickets are B-n.",
+  "description": "A Baton ticket's frontmatter: the work-item keys Baton's ticket source reads (status, depends_on, order, tags, prs, repos, course). New tickets use `status: orchestrator`; withdrawal is recorded in the store. Tickets moved from the immediately.run docs roadmap keep their R3-NNNN ids; new tickets are B-n.",
   "type": "object",
   "definitions": {
     "itemId": {
@@ -27,6 +27,8 @@
     },
     "status": {
       "enum": [
+        "orchestrator",
+        "withdrawn",
         "available",
         "in-progress",
         "in-review",
