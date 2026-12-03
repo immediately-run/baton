@@ -209,16 +209,50 @@ Baton groups when it receives them.
 
 ### 5.5 What Baton accepts
 
-- A repository may report 600 occurrences a minute and a tenant 1,200. Past either, Baton still
-  adds each report to its atom's count from the batch, keeps no pointers, answers `throttled`, and
-  opens `alert.throttled` once an hour. Reports are aggregated per atom within a batch before any
+- A repository may report 600 entries a minute and a tenant 1,200 (an entry carries a count, §5.6).
+  Past either, Baton still adds each entry's count to its atom from the batch, keeps no pointers,
+  answers `throttled`, and opens `alert.throttled` once an hour. Reports are aggregated per atom within a batch before any
   write.
 - A repository may open 30 issues an hour and hold 1,000 open. Past either, new atoms count on
   `alert.overflow`, routed to the fallback target, until the rate falls.
 - A resolved issue's buckets are kept 30 days; its atoms' running totals for good.
 - Occurrence reports join the tenant capacity envelope (R-BTN-87) and `npm run test:load`.
 
-## 6. Correcting the grouping
+### 5.6 Reporting never overloads Baton
+
+The worst failures, a red `main` or a forge outage, make every runner fail at once, and a failing
+Baton makes them fail more. Reporting must not turn that into load on the object that serves
+claims and heartbeats: every request to a tenant is served in order by one object (§2).
+
+- **A runner sends counts, not occurrences.** It aggregates locally by local key (§4.2): at most one
+  report batch every 10 seconds, each entry a local key with its fields, `count`, first and last
+  time and one sample occurrence id. Ten thousand failures a minute on one runner are six requests a
+  minute. A batch holds at most 100 entries and 64 KiB; the rest wait for the next.
+- **A circuit breaker for Baton's own trouble.** While any call to Baton has answered 5xx,
+  `rate-limited` or not at all in the last minute, the runner sends no reports: it records and
+  aggregates locally, and probes once a minute with a single batch. Failures to reach Baton are
+  recorded with key `baton:unreachable` and reported once Baton answers. An overloaded Baton never
+  receives more reports because it is overloaded.
+- **It honours `rate-limited`** (R-BTN-135) with `retry_after_s` and jitter, keeping the reports
+  queued (§4.4).
+- **Ingest is isolated from claims** (§13, decision 8). Occurrence reports go to a separate
+  **issues object** per tenant, never to the object that serves claims, heartbeats and syncs. A
+  flood of reports can slow issues; it cannot delay a lease. The issues object tells the coordinator
+  only what changes a ticket (an episode registered, a stage reached), batched, at most once a
+  second.
+- **Refused cheaply, before any work.** The front checks each key's report budget (default 12
+  batches a minute) before the request reaches either object, and answers `rate-limited` without
+  parsing the body. A key that keeps exceeding it after `rate-limited` is a source-`alert` issue,
+  `alert.reporter-abusive`, naming the key and its version; its reports are refused for an hour.
+  Its claims are not affected.
+- **Grouping costs a constant per entry, not per occurrence.** An entry's fields are validated and
+  hashed once; the atom is found by that hash (cached); its running sums are updated by the entry's
+  count; the wake terms of its issue are evaluated once per batch. A batch is bounded work, and
+  §12.1's load test sets its budget.
+- **Core's own occurrences** are counted in memory and written by the alarm, once a minute, never
+  in the transaction of the request that found them.
+
+
 
 Grouping is imprecise by nature. Two mistakes are possible, and both are corrected the same way:
 by a **grouping rule** in `.baton/grouping.json`, reviewed by PR like a course file, posted by the
@@ -601,6 +635,8 @@ told, and the test that injects it (§12.1).
 | 25 | A backlog fakes a rise | `queued` reports leave rate terms | nothing is sent | `alerts-queue.test.ts` |
 | 26 | An issue registers before a binding is known | `unbound` | the fallback | `alerts-binding.test.ts` |
 | 27 | A budget holds a new issue | the digest names it | the next digest | `alerts-budget.test.ts` |
+| 28 | Reports overload Baton during a factory-wide failure | runner aggregation; the circuit breaker; the front's budget; the separate issues object | `alert.reporter-abusive`; claim latency unchanged | `alerts-load.test.ts` |
+| 29 | A runner ignores `rate-limited` | the front's per-key budget | `alert.reporter-abusive` | `alerts-load.test.ts` |
 
 ## 12. Verification and monitoring
 
@@ -629,7 +665,11 @@ on a schedule.
   normaliser or the base fingerprint that regroups any of it fails until the corpus or the change
   is fixed.
 - **Golden timelines** (§10.4), with each standard course's `expect` file.
-- **Load**: occurrence reports join `npm run test:load` at the tenant envelope.
+- **Load** (`alerts-load.test.ts` and `npm run test:load`): fifty runners in a failure storm, each
+  failing ten thousand times a minute while Baton answers 5xx for part of it. Claims' and heartbeats'
+  p99 latency stays within the envelope's (R-BTN-87); report requests stay within the runners'
+  budgets; one runner that ignores `rate-limited` is refused at the front and named; each batch
+  stays within its work budget.
 
 ### 12.2 Monitoring
 
@@ -686,13 +726,15 @@ test destinations); the runbook shows the `ntfy` channel as the worked example.
 5. **Alert policy is data Baton evaluates** (§7.2), an addition to the course file.
 6. **The numbers**: the defaults in §4, §5.5, §7.3, §9 and §10, and the ceilings in §9.2.
 7. **Scope**: issues per repository; storms and destination budgets across the tenant.
+8. **A second object per tenant** (§5.6): issues are served apart from claims, so ingest cannot
+   delay a lease. Today one object serves a tenant (§2).
 
 ## 14. Order of building
 
 No `notify`, `escalate`, `remind` or channel leg ships before §9's bounds, §9.5's outcomes, the
 fallback target, and §12.1's tests for them.
 
-1. **Records and issues** (B-472): §4, §5 and the Alerts screen's issue list, variants and records
+1. **Records and issues** (B-472): §4, §5 (§5.6's protections included, from the start) and the Alerts screen's issue list, variants and records
    health. The runner writes records; Baton groups and counts.
 2. **Grouping feedback**: §6. Before any channel: a grouping that cannot be corrected would make
    every later notification noisy or blind.
