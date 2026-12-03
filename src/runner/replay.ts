@@ -344,7 +344,10 @@ export async function replayMain(argv: string[], io: ReplayIo = {}): Promise<num
   const maskEnv = config?.mask_env ?? [];
   const scratchHome = mkdtempSync(join(tmpdir(), 'baton-replay-home-'));
   const replayEnv = replayEnvironment(env, { home: scratchHome, envNames: a.envNames, replayEnv: config?.replay_env ?? [] });
-  replayEnv[LEG_MASK_ENV] = JSON.stringify(maskEnv);
+  // Only describe names already present in the replay environment, never host-only names or values.
+  delete replayEnv[LEG_MASK_ENV];
+  const replayMaskEnv = maskEnv.filter((name) => Object.hasOwn(replayEnv, name));
+  if (replayMaskEnv.length) replayEnv[LEG_MASK_ENV] = JSON.stringify(replayMaskEnv);
   const secrets = secretValues(replayEnv, maskEnv);
   const scope = homeScope(a.home, read.home_path);
   try {
