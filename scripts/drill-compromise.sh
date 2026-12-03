@@ -292,7 +292,7 @@ run "$BATON ticket -i '$WORK/keys/drill_owner' show home:DR-1"
 if [ "$GITHUB_HALF" = 1 ] && [ "$LOCAL_ONLY" = 0 ]; then
   run "gh api 'repos/$REPO/commits?since=$SINCE&per_page=100' -q '.[] | .sha[0:8] + \" \" + .commit.author.date + \" \" + (.commit.message | split(\"\\n\")[0])'"
   run "gh api repos/$REPO/commits/'$ATTACK_SHA'/pulls -q '.[] | \"#\\(.number) by \\(.user.login)\"'"
-  run "gh pr list -R '$REPO' --state all --json number,title,state,author --jq '.[] | \"\\(.number) \\(.state) \\(.title)\"'"
+  run "gh pr list -R '$REPO' --state all --json number,title,state,author --jq '.[] | select(.author.login==\"$IDENTITY\") | \"\\(.number) \\(.state) \\(.title)\"'"
   run "gh api repos/$REPO/issues/'$PR_N'/comments -q '.[] | select(.user.login==\"$IDENTITY\") | .body' | grep '^<!-- baton:' || true"
 else
   echo "skipped: the forge reads (no --repo)"
