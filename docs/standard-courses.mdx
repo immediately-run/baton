@@ -87,6 +87,10 @@ Two things in `create-pr` run without an agent (2026-10-24):
   starts with `fix`, then `run-tests`, then one `review`. At `fixed` the push already did the
   fix, so the granted review reads that head directly. A fourth round still asking for changes
   asks again, as `review-rounds-4`.
+  The merge stub hands an adjudicated ticket's latest recorded `merge` answer to its agent as
+  JSON: the decision id, answer, recording time, actor and review round it covers. It decides
+  blockers through that round, not later findings or any required checks. `round`, `owner` and
+  forge text confer no such authority.
 
 Before the `fix` agent starts, the stub merges the current default branch into the home PR
 branch and pushes a clean merge. If the merge conflicts, the agent resolves it first, regenerates
