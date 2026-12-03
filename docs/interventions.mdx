@@ -3029,3 +3029,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** the drain of run-20261202-115952-r1 ended at 09:07 (B-470 reached pr-open, exit 0); the watcher's start line reached the pane with a stray character (íbash) and did not run
 - **Resolution:** cleared the pane line and started ~/factory/bin/start-runner-6ffa5c94-fh141b907-c4.sh: session run-20261203-090913-r1, PID 2832541, "cli at 6ffa5c9436 … pinned", executor sha256:3f94da87, concurrency 4. First claims: B-377 merge, B-380, B-381, B-382 implement. Helpers moved to the new session's log and state file
 - **Autonomous handling:** a start script that checks the pane is at a prompt before typing, or a systemd unit
+
+## 2026-12-03 10:00 — B-365's production criterion moved out on the owner's answer; retried
+
+- **Host:** bering
+- **Tickets:** B-365
+- **Why it was needed:** B-365's review round 3 asked the owner (std:review-question@1, lost as contract-output on 8cfa45d9) whether the production key-rotation criterion stays or moves to an executor ticket. The owner, 2026-12-03: "I agree with your proposed move"
+- **Resolution:** #616 (merged under the guard) rewrote B-365's third criterion to the runner's own path (loopback test) and noted the move; the merge's sync succeeded (a dispatched second one hit a GitHub GraphQL 502). owner resolve baton B-365 baton:retries retry (released CLI 0.1.4). A Fieldhouse ticket draft for the production criterion was handed to the owner to file. Also: the runner's startup warning that it lacks runner:claim-evidence is a false alarm — sidecar.ts adds it to the beat for create-pr v4, but the startup check reads only --capabilities
+- **Autonomous handling:** a review question that suspends (B-437, now on 6ffa5c94) and an owner answer that routes the ticket; the startup check to read the beat's own declaration
