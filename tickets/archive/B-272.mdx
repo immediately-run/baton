@@ -60,7 +60,9 @@ _filed 2026-11-19._
 
 _2026-11-27: closed in the 2026-11-27 sweep of tickets Baton held at merged with their files still open: #363 merged and the ticket file was never closed; review rounds archived in docs/review/B-272-round-*.mdx; findings open at merge carried by B-382, https://github.com/immediately-run/baton/pull/363._
 
-**B-382 criterion disposition (proposed for owner confirmation):** The two retargets beyond imports are
+**B-382 criterion disposition (accepted, option 2a):** The owner's
+[recorded decision](https://github.com/immediately-run/baton/pull/614#issuecomment-7390845950)
+accepts two exceptions to the import-only criterion:
 `test/unit/retired-routes.test.ts` scanning the moved administrator route in `routes/admin.ts`,
 and `test/unit/webhook-merge-sync.test.ts` calling the extracted `delivery` function. These
 retargets follow the moved code without introducing a production seam just for the old tests.
