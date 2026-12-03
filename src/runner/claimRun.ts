@@ -831,7 +831,9 @@ export class ClaimRun {
     const readsOnly = [...course.graph.legs.values()].some((leg) => leg.readsOnly);
     if (readsOnly && typeof versionCheck.ticket === 'string') this.verifiedTicketText = versionCheck.ticket;
     const ticketText = !claim.path ? versionCheck.ticket ?? this.verifiedTicketText : undefined;
-    const resumedFile = reattached && !course.graph.legs.get(reattached.leg)?.readsOnly
+    // Legacy read-only legs also saved the shared claim file. Only a dedicated review copy
+    // (removed when its review session stops) is ineligible for ordinary successors.
+    const resumedFile = reattached && !reattached.reviewTicketDir
       ? (reattached.ctx.ticket as { file?: unknown } | undefined)?.file : undefined;
     if (typeof ticketText === 'string') {
       ticketFile = join(scratch, 'ticket.md');
