@@ -17,6 +17,57 @@ const SOURCE = /^(src|cli|scripts)\/.*\.(?:[cm]?[jt]sx?|sql)$/;
 export const citedIds = (text) => new Set(text.match(/\bR-BTN-\d+\b/g));
 export const fileScenario = (name) => /^(S-BTN-\d+)\.(?:.*\.)?test\.[cm]?[jt]sx?$/.exec(name)?.[1] ?? null;
 
+const VITEST_NAMES = new Set(['test', 'it', 'describe']);
+const VITEST_MODIFIERS = new Set(['only', 'concurrent', 'sequential']);
+const VITEST_CASES = new Set(['each', 'for']);
+
+function vitestRegistrar(ts, source) {
+  // Bind just this file: no dependency resolution, ambient libraries, or test execution.
+  const options = { allowJs: true, noResolve: true, noLib: true, types: [] };
+  const host = ts.createCompilerHost(options);
+  host.getSourceFile = (name) => name === source.fileName ? source : undefined;
+  const checker = ts.createProgram([source.fileName], options, host).getTypeChecker();
+  const imports = new Map();
+  let hasVitestImport = false;
+  for (const statement of source.statements) {
+    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)
+      || statement.moduleSpecifier.text !== 'vitest') continue;
+    hasVitestImport = true;
+    const clause = statement.importClause;
+    const bindings = clause?.namedBindings;
+    if (!bindings || clause.isTypeOnly) continue;
+    if (ts.isNamespaceImport(bindings)) imports.set(bindings, '*');
+    else for (const binding of bindings.elements) {
+      if (!binding.isTypeOnly) imports.set(binding, (binding.propertyName ?? binding.name).text);
+    }
+  }
+
+  const importedName = (symbol) => symbol?.declarations?.length === 1 && imports.get(symbol.declarations[0]);
+  const api = (node) => {
+    if (ts.isIdentifier(node)) {
+      const symbol = checker.getSymbolAtLocation(node);
+      return VITEST_NAMES.has(symbol || hasVitestImport ? importedName(symbol) : node.text);
+    }
+    if (ts.isPropertyAccessExpression(node)) {
+      return (VITEST_MODIFIERS.has(node.name.text) && api(node.expression))
+        || (VITEST_NAMES.has(node.name.text) && ts.isIdentifier(node.expression)
+          && importedName(checker.getSymbolAtLocation(node.expression)) === '*');
+    }
+    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
+      const { name, expression } = node.expression;
+      return (name.text === 'runIf' || name.text === 'skipIf') && api(expression);
+    }
+    return ts.isParenthesizedExpression(node) && api(node.expression);
+  };
+
+  return (node) => {
+    if (api(node)) return true;
+    // each/for return a registrar, not another chainable test API.
+    const factory = ts.isCallExpression(node) ? node.expression : ts.isTaggedTemplateExpression(node) ? node.tag : null;
+    return factory && ts.isPropertyAccessExpression(factory) && VITEST_CASES.has(factory.name.text) && api(factory.expression);
+  };
+}
+
 function testScenarios(path, text) {
   const ids = new Set();
   const inName = fileScenario(path.split('/').at(-1));
@@ -24,12 +75,12 @@ function testScenarios(path, text) {
   if (!text.includes('S-BTN-')) return ids;
   // Read literal test/suite titles, not comments, fixtures, or expected values.
   const ts = createRequire(import.meta.url)('typescript');
-  const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest);
+  const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true);
+  const isRegistrar = vitestRegistrar(ts, source);
   const walk = (node) => {
     if (ts.isCallExpression(node)) {
       const { expression: callee, arguments: [title] } = node;
-      if (ts.isIdentifier(callee) && /^(test|it|describe)$/.test(callee.text)
-        && title && (ts.isStringLiteral(title) || ts.isNoSubstitutionTemplateLiteral(title))) {
+      if (title && (ts.isStringLiteral(title) || ts.isNoSubstitutionTemplateLiteral(title)) && isRegistrar(callee)) {
         for (const id of title.text.match(/\bS-BTN-\d+\b/g) ?? []) ids.add(id);
       }
     }
@@ -76,8 +127,35 @@ export function verificationRow(line) {
 }
 
 function scenarioRules(spec) {
-  const rows = spec.split('\n').map(verificationRow);
-  return new Map(rows.filter((row) => row?.id.startsWith('S-')).map(({ id, rules }) => [id, rules]));
+  const scenarios = new Map();
+  const lines = spec.split('\n');
+  let inScenarios = false;
+  let inTable = false;
+  let fence;
+  for (const [i, line] of lines.entries()) {
+    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (fence) {
+      if (marker && marker[1].startsWith(fence) && !marker[2].trim()) fence = undefined;
+      continue;
+    }
+    if (marker || /^ {0,3}#{1,6}\s/.test(line)) {
+      if (marker) fence = marker[1];
+      else inScenarios = line.trim() === '### Scenarios';
+      inTable = false;
+      continue;
+    }
+    if (!inScenarios) continue;
+    // Section 15 has two Scenario tables separated by prose. Require a real header
+    // and separator for each; a row after the table is not a definition.
+    if (/^\|\s*Scenario\s*\|/.test(line) && /^\|(?:\s*:?-+:?\s*\|){3}\s*$/.test(lines[i + 1] ?? '')) {
+      inTable = true;
+    } else if (inTable) {
+      const row = verificationRow(line);
+      if (row?.id.startsWith('S-')) scenarios.set(row.id, row.rules);
+      else if (!line.startsWith('|')) inTable = false;
+    }
+  }
+  return scenarios;
 }
 
 export const scenarioIds = (spec) => new Set(scenarioRules(spec).keys());

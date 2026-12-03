@@ -9,6 +9,8 @@ const SPEC = [
   '- **R-BTN-1 / R-BTN-2 (both).** `status: built B-276` `status: partly` Text.',
   '- **R-BTN-30 (coverage).** `status: specified B-50 B-276` Text.',
   '### Scenarios',
+  '| Scenario | Establishes | Rules |',
+  '|---|---|---|',
   '| S-BTN-907 scenario | steps | R-BTN-2 |',
   '| S-BTN-908 another scenario | steps | R-BTN-1',
   '### Gates',
@@ -64,6 +66,48 @@ describe('spec ledger (R-BTN-30)', () => {
     evidence[2][1] = "it('S-BTN-908 checks the result', () => {})";
     expect(ledgerProblems(ruleLedger(SPEC, evidence), new Set(), new Set(), base)).toEqual([]);
     expect(ruleLedger(SPEC, evidence).rules.get('R-BTN-1').tests).toEqual(['test/unit/one.test.ts']);
+  });
+
+  it.each([
+    'const it = x => x; it("S-BTN-907");',
+    'import { it } from "vitest"; function fixture(it) { it("S-BTN-907"); }',
+    'import { it } from "./fixture"; it.each([1])("S-BTN-907", () => {});',
+    'import { expect } from "vitest"; it("S-BTN-907", () => {});',
+    'import type { it } from "vitest"; it("S-BTN-907", () => {});',
+    'it.each("S-BTN-907");',
+    'it.unknown("S-BTN-907", () => {});',
+  ])('ignores titles that are not Vitest registrations: %s', (text) => {
+    expect(ruleLedger(SPEC, [['test/unit/one.test.ts', text]]).covered).toEqual(new Set());
+  });
+
+  it.each([
+    'it.each([1])("S-BTN-907 case %d", () => {});',
+    'import { it } from "vitest"; it.runIf(true)("S-BTN-907", () => {});',
+    'import { it as check } from "vitest"; check.concurrent.skipIf(false).only(`S-BTN-907`, () => {});',
+    'import * as v from "vitest"; v.describe.each([1])("S-BTN-907", () => {});',
+    'describe.each`n\n1`("S-BTN-907", () => {});',
+  ])('counts literal titles on Vitest chains: %s', (text) => {
+    expect(ruleLedger(SPEC, [['test/unit/one.test.ts', text]]).covered).toEqual(new Set(['S-BTN-907']));
+  });
+
+  it('reads scenario tables, not standalone rows or fenced examples under Gates', () => {
+    const spec = SPEC.replace('### Gates', [
+      '',
+      '| S-BTN-909 standalone | steps | R-BTN-1 |',
+      '',
+      '### Gates',
+      '```md',
+      '### Scenarios',
+      '| Scenario | Establishes | Rules |',
+      '|---|---|---|',
+      '| S-BTN-907 example | steps | R-BTN-1 |',
+      '```',
+    ].join('\n'));
+    const path = 'test/unit/one.test.ts';
+    const ledger = ruleLedger(spec, [[path, 'it("S-BTN-907", () => {});']]);
+    expect([...ledger.scenarios.keys()]).toEqual(['S-BTN-907', 'S-BTN-908']);
+    expect(ledger.rules.get('R-BTN-2').tests).toEqual([path]);
+    expect(ledger.rules.get('R-BTN-1').tests).toEqual([]);
   });
 
   it('lets the pending list grow only by an entry naming an open ticket (owner ruling 2026-11-26)', () => {
