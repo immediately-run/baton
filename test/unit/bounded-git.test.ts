@@ -65,7 +65,7 @@ describe('the defaults’ close is bounded and non-interactive (B-94)', () => {
     expect(3 * CLOSE_TIMEOUT_MS).toBeLessThan(900_000 - 240_000);
   });
 
-  it('the run-tests gate retries the same marker after two server failures within its close timeout (S-BTN-372)', async () => {
+  it('the run-tests gate retries the same marker after two server failures within its close timeout (S-BTN-376)', async () => {
     const calls: string[][] = [];
     const sha = 'a'.repeat(40);
     const marker = 'b'.repeat(40);

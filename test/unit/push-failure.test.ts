@@ -4,7 +4,7 @@ import { pushFailure, retryPush } from '../../src/defaults/push-failure';
 const rejected = (reason: string) => ` ! [remote rejected] HEAD -> claude/B-461-work (${reason})`;
 const failure = (stderr: string) => Object.assign(new Error('push failed'), { stderr });
 
-describe('S-BTN-372: classify only known forge server failures', () => {
+describe('S-BTN-376: classify only known forge server failures', () => {
   it.each([
     [rejected('fatal error in commit_refs_rules'), 'error.transient'],
     [rejected('Internal Server Error'), 'error.transient'],

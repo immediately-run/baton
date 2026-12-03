@@ -8,4 +8,4 @@ description: Finding and disposition for the first review of transient forge pus
 
 | Finding | Disposition |
 | --- | --- |
-| [A nonzero agent exit skips PR-head recovery](https://github.com/immediately-run/baton/pull/571#discussion_r4764611794) | Fixed. The stub checks for a PR even after an ordinary nonzero exit. If no PR exists, it can recover the matching branch without reporting a successful leg. S-BTN-372 covers successful recovery and persistent server refusal, which reports `error.transient` with the branch and full commit SHA. |
+| [A nonzero agent exit skips PR-head recovery](https://github.com/immediately-run/baton/pull/571#discussion_r4764611794) | Fixed. The stub checks for a PR even after an ordinary nonzero exit. If no PR exists, it can recover the matching branch without reporting a successful leg. S-BTN-376 covers successful recovery and persistent server refusal, which reports `error.transient` with the branch and full commit SHA. |

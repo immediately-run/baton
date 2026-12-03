@@ -1291,7 +1291,7 @@ describe('baton repo init, through the built CLI', () => {
     }
   });
 
-  it.each([false, true])('S-BTN-372: implement recovers unpushed work without claiming a PR (agent push fails: %s)', async (agentPushFails) => {
+  it.each([false, true])('S-BTN-376: implement recovers unpushed work without claiming a PR (agent push fails: %s)', async (agentPushFails) => {
     const dir = mkdtempSync(join(tmpdir(), 'baton-recover-pr-'));
     const checkout = join(dir, 'checkout');
     const remote = join(dir, 'remote.git');
