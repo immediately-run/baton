@@ -102,17 +102,41 @@ export class Stations {
     // once for the post; each ticket's writes touch only its own rows, so what was read for the
     // others stays true while the loop runs.
     const stored = this.storedOf(repo);
+    // Placement runs before confirmation. Keep an unconfirmed holder's recorded arrival
+    // through the post that settles it, even on courses that still accept legacy placement.
+    const pending = new Set(this.rows<{ ticket_id: string }>(
+      `SELECT c.ticket_id FROM claims c INDEXED BY claims_unconfirmed CROSS JOIN ticket_stations s ON s.ticket_id = c.ticket_id
+       WHERE c.status = 'completed' AND c.confirmed_at IS NULL AND c.ticket_id >= ? || ':' AND c.ticket_id < ? || ';'
+         AND s.next_source = 'baton' AND s.station = c.station`, repo, repo).map((c) => c.ticket_id));
     const required = this.c.requiredBars(repo);
-    for (const [local, given] of stations) {
+    for (const [local, postedStation] of stations) {
       const id = qualify(repo, local);
       const t = stored.get(id);
       if (!t) continue;
       const g = this.graph(repo, t.course_id);
+      let given = postedStation;
+      if (g?.legRenames.size) {
+        // R-BTN-64: placement and readiness must compare current leg names, not aliases.
+        const name = (leg: string) => resolveLeg(g, leg) ?? leg;
+        given = { ...given, next_leg: given.next_leg == null ? null : name(given.next_leg),
+          next: given.next.map((n) => ({ ...n, leg: name(n.leg) })) };
+      }
+      const outside = g != null && modelsOutsideWork(g);
       const prevRow = t.station;
       const prev = prevRow ? (JSON.parse(prevRow.path) as Step[]) : null;
-      // PR facts can describe readiness but cannot bypass the course's outside-work edges.
       let st = given;
-      if (g && modelsOutsideWork(g)) {
+      // A holder's terminal arrival stands even after confirmation. The post still supplies
+      // bars for judgement, but cannot queue a continuation at an ordinary terminal station.
+      if (g && !outside && prevRow?.next_source === 'baton' && g.ends.has(prevRow.station)) {
+        st = { ...given, station: prevRow.station, path: prev!, next_leg: null, next: [],
+          next_source: 'baton', handoff_url: null };
+      } else if (!outside && pending.has(id) && prevRow?.station === given.station
+        && prevRow.path === JSON.stringify(given.path)
+        && (prevRow.next_leg == null || given.next_leg === prevRow.next_leg)) {
+        // An exact echo can supply readiness and a hand-off, or fill an empty queue.
+        // If it proposes a different continuation, project readiness onto Baton's queue below.
+        st = { ...given, next_source: 'baton' };
+      } else if (g && (outside || pending.has(id))) {
         const station = prevRow?.station ?? g.start;
         const queued = prevRow ? prevRow.next_leg : g.startLeg;
         const waiting = queued == null ? undefined : g.legs.get(queued);
@@ -125,7 +149,7 @@ export class Stations {
           && prevRow.path === JSON.stringify(given.path) && runnerLeg && idle();
         // A station function can retire a queued runner leg and offer an alternative at
         // the same station. It still cannot supply a new station or amend Baton's path.
-        const switchExhausted = waiting && !waiting.arrives && !waiting.reconciles && !waiting.person
+        const switchExhausted = outside && waiting && !waiting.arrives && !waiting.reconciles && !waiting.person
           && runnerLeg && !prevRow?.handoff_url
           && !t.next.some((n) => n.leg === queued && ['routed', 'expired'].includes(n.waiting_on ?? ''))
           && given.next.some((n) => n.leg === queued && n.state === 'waiting' && n.waiting_on === 'exhausted')
@@ -254,7 +278,12 @@ export class Stations {
        FROM ticket_stations s LEFT JOIN board_head h ON h.repository_id = ? WHERE s.ticket_id = ?`, repositoryOf(id), id)[0];
   }
 
-  /** A ticket that left the board leaves the cache. */
+  /** A ticket that left the board leaves the cache. A missing station on a live ticket,
+   *  however, cannot erase a position Baton wrote. */
+  clearMissing(id: string) {
+    if (!this.rows("SELECT 1 FROM ticket_stations WHERE ticket_id = ? AND next_source = 'baton'", id).length) this.clear(id);
+  }
+
   clear(id: string) {
     this.exec('DELETE FROM ticket_stations WHERE ticket_id = ?', id);
     this.exec('DELETE FROM ticket_next_legs WHERE ticket_id = ?', id);
@@ -407,11 +436,8 @@ export class Stations {
   /** Store where a snapshot places the ticket, writing only what changed (R-BTN-70): the sync
    *  re-posts every live ticket on every push and every refresh, and rows rewritten unchanged
    *  are what spend a plan's rows written (R-BTN-2; S-BTN-188). */
-  private write(id: string, g: Graph, given: PostedStation, sha: string, observation: number, at: number, required: RequiredBar[], was: Stored) {
+  private write(id: string, g: Graph, st: PostedStation, sha: string, observation: number, at: number, required: RequiredBar[], was: Stored) {
     const course = was.course_id;
-    // R-BTN-64: legs the snapshot names by an old name are stored under the current one.
-    const name = (leg: string) => resolveLeg(g, leg) ?? leg;
-    const st = { ...given, next_leg: given.next_leg == null ? null : name(given.next_leg), next: given.next.map((n) => ({ ...n, leg: name(n.leg) })) };
     const before = new Map(was.next.map((r) => [r.leg, r]));
     const row = [st.station, JSON.stringify(st.path), st.path.length, g.toEnd.get(st.station) ?? 0, st.next_leg, st.next_source, st.handoff_url ?? null];
     const stored = was.station;

@@ -13,7 +13,8 @@ import { forgeClient } from './forges';
 import { fromRemote, targetOf, type RegisteredTargets } from './forges/targets';
 import { execFileSync } from 'node:child_process';
 import { GIT_NONINTERACTIVE_ENV } from '../client/git-env.mjs';
-import { git } from './git.mjs';
+import { git, GIT_TIMEOUT_MS } from './git.mjs';
+import { retryPush } from './push-failure';
 import { rmSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import type { PostedStation } from '../core/board';
@@ -61,7 +62,7 @@ export type Exec = (
   cmd: 'git' | 'gh',
   args: string[],
   cwd: string,
-  opts?: { env?: Record<string, string>; input?: string },
+  opts?: { env?: Record<string, string>; input?: string; timeoutMs?: number },
 ) => string;
 
 /** B-94: the bound on every git (or `gh`) call a standard course's `close` makes. A command
@@ -77,9 +78,8 @@ export const CLOSE_TIMEOUT_MS = 120_000;
  * script itself, never an agent. The run, like every leg's, is the leg's own process
  * (`legProcess.mjs`), so the runner keeps beating while it waits: unlike the close's git, it is
  * not under the lease's margin (round 1, finding 15 — the stub's own git reads run there too).
- * What blocks the runner's loop is the gate's close alone, one bounded push per attempt, which
- * CLOSE_TIMEOUT_MS's arithmetic (3 × CLOSE_TIMEOUT_MS under the margin) already covers, pinned by
- * test. A course whose suite needs longer raises this in its own copy of the leg script.
+ * The gate's close bounds its own pushes separately. A course whose suite needs longer raises
+ * this in its own copy of the leg script.
  * 30 minutes, not 4 (2026-11-11): baton's own suite outran 240 s in an E2B leg sandbox on
  * vltava2 (B-168's gate, `timed out after 240 s`; its CI test job takes about 6½ minutes), and a
  * sourced course has no copy of its own to raise it in. At 15 minutes B-169's first green gate
@@ -355,7 +355,7 @@ export async function closeTicket(
   const marker = outputLine(ctx, result.outputs);
   const state: MachineState = { station: result.reached, next_leg: result.next ?? null, claim: ctx.claim?.nonce ?? null };
   const branch = ticketsBranch(ctx.checkout, ctx.default_branch ?? null, run);
-  const git = (args: string[], opts: { env?: Record<string, string>; input?: string } = {}): string => run('git', args, ctx.checkout, opts);
+  const git = (args: string[], opts: Parameters<Exec>[3] = {}): string => run('git', args, ctx.checkout, opts);
   // R-BTN-82: the repository whose forge adapter witnesses the outputs — the registered home the
   // claim named, or (an older claim naming none) the origin's public forge; plain git, none.
   const witnessTo = marker ? (ctx.forge_home ? targetOf(ctx) : fromRemote(git(['remote', 'get-url', 'origin']))) : null;
@@ -403,10 +403,15 @@ export async function closeTicket(
       git(['update-index', '--add', '--cacheinfo', `100644,${blob},${ctx.ticket.path}`], { env });
       const tree = git(['write-tree'], { env });
       const commit = git(['commit-tree', tree, '-p', parent, '-m', `baton:close ${id} ${ctx.leg}`, ...(marker ? ['-m', marker] : [])]);
-      try {
-        git(['push', 'origin', `${commit}:refs/heads/${branch}`]);
-      } catch (e) {
-        if (!movedOnRemote(e) || tries >= PUSH_TRIES) throw e;
+      let moved = false;
+      await retryPush(() => {
+        try { git(['push', 'origin', `${commit}:refs/heads/${branch}`], { timeoutMs: GIT_TIMEOUT_MS }); }
+        catch (e) {
+          if (!movedOnRemote(e) || tries >= PUSH_TRIES) throw e;
+          moved = true;
+        }
+      });
+      if (moved) {
         continue;
       }
       // The forge authenticates the commenter. The comment only vouches for this SHA; outputs
