@@ -60,6 +60,10 @@ it('finds rowid aliases and legacy qualified quotes, not string values', () => {
   ].join('\n')).map(({ key, line }) => [key.split(' | ')[1], line])).toEqual(Array(5).fill(['rowid', 1]));
 });
 
+it('distinguishes named bind parameters from rowid aliases', () => {
+  expect(dialectUses('SELECT :oid, @oid, $oid, :rowid, @_rowid_, @changes, t.oid FROM t').uses).toEqual(['rowid']);
+});
+
 it('checks quoted function and dialect names and parenthesized parameters in syntax positions', () => {
   expect(dialectUses(`SELECT "changes"(), [last_insert_rowid](), \`max\`(a, b),
     a IS ((?)), b COLLATE 'NOCASE'; PRAGMA 'foreign_keys'`).uses).toEqual([
@@ -96,6 +100,35 @@ it('resolves same-file const fragments at the interpolation site and respects sh
     'const safe = `SELECT \'${alias}\'`;',
   ].join('\n'));
   expect(uses.map(({ key, line }) => [key.split(' | ')[1], line])).toEqual([['INSERT OR', 4]]);
+});
+
+it('resolves const fragments through runtime-transparent TypeScript wrappers', () => {
+  const uses = sourceUses('src/core/example.ts', [
+    'const conflict = "OR IGNORE" as const;',
+    'const alias = (<string>(conflict satisfies string))!;',
+    'const q = `INSERT ${conflict} INTO t VALUES (1)`;',
+    'const p = `INSERT ${alias} INTO t VALUES (1)`;',
+    'const safe = `SELECT \'${alias}\'`;',
+    'const dynamic = `INSERT ${input as string} INTO t VALUES (1)`;',
+  ].join('\n'));
+  expect(uses.map(({ key, line }) => [key.split(' | ')[1], line])).toEqual([
+    ['INSERT OR', 3], ['INSERT OR', 4], ['unresolved SQL interpolation', 6],
+  ]);
+});
+
+it('reports unresolved interpolations in transaction statements', () => {
+  const uses = sourceUses('src/core/example.ts', [
+    'store.exec(`BEGIN ${mode} TRANSACTION`);',
+    'store.exec(`SAVEPOINT ${name}`);',
+    'store.exec(`ROLLBACK TO ${name}`);',
+    'store.exec(`RELEASE ${name}`);',
+    'store.exec(`COMMIT TRANSACTION ${suffix}`);',
+    'store.exec(`END TRANSACTION ${suffix}`);',
+    'const note = `with ${name} attached`;',
+  ].join('\n'));
+  expect(uses.map(({ key, line }) => [key.split(' | ')[1], line])).toEqual(
+    [1, 2, 3, 4, 5, 6].map((line) => ['unresolved SQL interpolation', line]),
+  );
 });
 
 it('reports unresolved SQL interpolations, not opaque non-SQL templates', () => {

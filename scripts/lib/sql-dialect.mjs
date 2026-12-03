@@ -8,10 +8,13 @@ const rowidNames = new Set(['ROWID', '_ROWID_', 'OID']);
 const interpolation = /\0[0-9a-f]{16}\0/g;
 
 function sqlTokens(sql) {
-  return [...sql.matchAll(/--[^\r\n]*|\/\*[\s\S]*?\*\/|'(?:''|[^'])*'|"(?:""|[^"])*"|`(?:``|[^`])*`|\[[^\]]*\]|[\w$]+|[^\s]/g)]
+  return [...sql.matchAll(/--[^\r\n]*|\/\*[\s\S]*?\*\/|'(?:''|[^'])*'|"(?:""|[^"])*"|`(?:``|[^`])*`|\[[^\]]*\]|[:@][\w$]+|[\w$]+|[^\s]/g)]
     .map(([token]) => token)
     .filter((token) => !token.startsWith('--') && !token.startsWith('/*'));
 }
+
+// Match named parameters as units without changing the existing debt keys for those statements.
+const fingerprintTokens = (tokens) => tokens.flatMap((token) => /^[:@][\w$]/.test(token) ? [token[0], token.slice(1)] : [token]);
 
 /** This is a debt linter, not a SQL parser. Tokenize enough to ignore comments and string
  *  values, and to tell scalar MAX from aggregate MAX even with nested calls and subqueries. */
@@ -51,13 +54,15 @@ export function dialectUses(sql) {
       }
     }
   }
-  return { uses, fingerprint: fingerprintOf(tokens) };
+  return { uses, fingerprint: fingerprintOf(fingerprintTokens(tokens)) };
 }
 
 function looksLikeSql(tokens) {
   // Recognize statements and common clause fragments, not arbitrary TypeScript templates.
   const [first, ...rest] = tokens.map((token) => token.toUpperCase());
   if (first === 'WITH') return rest.some((word) => /^(AS|SELECT|INSERT|UPDATE|DELETE)$/.test(word));
+  if (first === 'END') return rest[0] === 'TRANSACTION';
+  if (/^(BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE)$/.test(first)) return true;
   return /^(SELECT|INSERT|UPDATE|DELETE|REPLACE|PRAGMA|CREATE|ALTER|DROP|VALUES|WHERE|FROM|JOIN|EXPLAIN|VACUUM|ATTACH|DETACH)$/.test(first);
 }
 
@@ -70,7 +75,7 @@ export function sourceUses(path, text) {
       const sql = variant.replace(interpolation, ' ');
       if (sql !== variant && looksLikeSql(sqlTokens(sql))) {
         // Include the opaque expression and its position in the debt fingerprint.
-        const fingerprint = fingerprintOf([sqlTokens(variant), variant.match(interpolation)]);
+        const fingerprint = fingerprintOf([fingerprintTokens(sqlTokens(variant)), variant.match(interpolation)]);
         if (!seen.has(fingerprint)) findings.push({ key: `${path} | unresolved SQL interpolation | ${fingerprint}`, line });
         seen.add(fingerprint);
       }
@@ -106,7 +111,8 @@ export function sourceUses(path, text) {
     };
     const fragments = (node, inTemplate = false) => {
       if (ts.isStringLiteralLike(node)) return [node.text];
-      if (ts.isParenthesizedExpression(node)) return fragments(node.expression, inTemplate);
+      if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isTypeAssertionExpression(node) ||
+          ts.isNonNullExpression(node) || ts.isSatisfiesExpression(node)) return fragments(node.expression, inTemplate);
       if (inTemplate && ts.isIdentifier(node)) {
         const decl = checker.getSymbolAtLocation(node)?.valueDeclaration;
         if (decl && ts.isVariableDeclaration(decl) && decl.initializer &&
