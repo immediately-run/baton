@@ -3181,3 +3181,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** The owner, 2026-12-03: '1-3: I'll take your recommendations; 4: yes, please file a ticket; 5. yes, restart; 6. I can't merge #604 due to conflicts'
 - **Resolution:** Decisions posted as PR comments: #617 grace when ambiguous (issuecomment-7390844404), #615 (a) (7390845370), #614 1b/2a (7390845950). B-381 and B-382 are open and their next fix legs read them; B-380 is closed at fixed (baton.missing-next) and the released CLI cannot reopen it (owner resolve: no open decision), so it waits for a route. B-481 filed by #627. #604: merged main into spec/needs-you-entries (one conflict in 05-courses.md, both bullets kept; index regenerated; check:spec, check:wiki, link-spec-refs OK), pushed 4d79e288. Bering: start script gains export BATON_RUN_TESTS_TIMEOUT_S=3600 (backup .bak-20261203b); a watcher sends SIGTERM to PID 2832541 once guard.sh exits 0, waits for the drain, then starts the script in tmux 0:1. A slip: a failed cd ran git merge origin/main in ~/git/baton (fast-forward of fix/confirm-suspension-without-sha to 377591e4); reset --keep to 5ade89aa at once, untracked file untouched
 - **Autonomous handling:** owner route for a closed ticket (B-447); never chain a cd with a git command without && 
+
+## 2026-12-03 21:20 — bering's drain started; the guard wait dropped
+
+- **Host:** bering
+- **Tickets:** B-379, B-382, B-384, B-385, B-365, B-381
+- **Why it was needed:** The restart watcher waited for guard.sh to exit 0 before its SIGTERM; vltava2's merge leg for B-470 kept it closed, and bering went on claiming (B-385 review), which only lengthens the drain. The guard protects hand merges; a drain merges nothing
+- **Resolution:** stopped the watcher, removed its guard wait, ran it again: SIGTERM to PID 2832541, 'draining: the current leg completes, then this runner exits'. Running at the drain: B-379 run-tests, B-382 fix, B-384 fix (62 min), B-385 review. The watcher starts the 3600 s script in tmux 0:1 when the process exits. A sync attested B-365's and B-381's ends
+- **Autonomous handling:** -
