@@ -149,6 +149,7 @@ describe('the registry', () => {
     ['plain text', () => new Response('<p>Workflow\r\n not found</p>', { status: 404 }), 'HTTP 404: Workflow not found'],
     ['bracket-prefixed plain text', () => new Response('[deploy] Invalid ref', { status: 422 }), 'HTTP 422: [deploy] Invalid ref'],
     ['JSON without a declared type', () => new Response(new TextEncoder().encode('{"message":"Invalid ref"}'), { status: 422 }), 'HTTP 422: Invalid ref'],
+    ['non-JSON without a declared type', () => new Response(new TextEncoder().encode('Invalid ref'), { status: 422 }), 'HTTP 422'],
     ['oversized body', () => new Response('x'.repeat(8193), { status: 404 }), 'HTTP 404'],
     ['malformed JSON', () => new Response('{', { status: 404, headers: { 'Content-Type': 'application/json' } }), 'HTTP 404'],
     ['no body', () => new Response(null, { status: 404 }), 'HTTP 404'],

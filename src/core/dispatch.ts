@@ -128,10 +128,15 @@ async function readDispatchBody(res: Response): Promise<string> {
 /** R-BTN-94: keep a short, single-line reason, not the forge's payload. */
 async function dispatchRefusal(res: Response, token: string): Promise<string> {
   try {
+    const mediaType = res.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase();
+    if (mediaType && mediaType !== 'text/plain' && !mediaType.endsWith('/json') && !mediaType.endsWith('+json')) {
+      void res.body?.cancel().catch(() => {});
+      return '';
+    }
     const body = await readDispatchBody(res);
     let reason = body;
-    const mediaType = res.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase();
-    if (mediaType?.endsWith('/json') || mediaType?.endsWith('+json') || (!mediaType && /^\s*[\[{]/.test(body))) {
+    // Undeclared bodies may still supply a JSON message, but not a raw text reason.
+    if (mediaType !== 'text/plain') {
       const data = JSON.parse(body) as { message?: unknown } | null;
       reason = typeof data?.message === 'string' ? data.message : '';
     }

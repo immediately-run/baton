@@ -57,6 +57,31 @@ describe('S-BTN-167 a merge dispatches the sync', () => {
     }
   });
 
+  it.each([
+    ['application/xml', '<error>Invalid ref</error><metadata>forge details</metadata>'],
+    ['text/html', '<h1>Invalid ref</h1><p>forge details</p>'],
+  ])('logs only HTTP status for a dispatch refusal with %s (R-BTN-94)', async (mediaType, body) => {
+    vi.stubGlobal('fetch', async () => new Response(body, { status: 422, headers: { 'Content-Type': mediaType } }));
+    try {
+      await withCore(async (c) => {
+        const { ports } = c as unknown as { ports: Pick<Ports, 'dispatch'> };
+        const deferred: Promise<unknown>[] = [];
+        ports.dispatch = {
+          send: (target) => dispatchWorkflow('test-dispatch-credential', target),
+          defer: (work) => { deferred.push(work); },
+        };
+        expect((await c.fetch(header(d({ id: 'unsupported-refusal-type' })))).status).toBe(204);
+        await Promise.all(deferred);
+        const events = c.store.exec<{ detail_json: string }>(`SELECT detail_json FROM events WHERE kind = 'discrepancy' AND repository_id = 'baton'`).toArray();
+        expect(events.map((event) => JSON.parse(event.detail_json))).toEqual([
+          { kind: 'dispatch-refused', repository: 'baton', workflow: 'sync', reason: 'HTTP 422' },
+        ]);
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('does not log a transport failure as a forge refusal (R-BTN-94)', async () => {
     vi.stubGlobal('fetch', async () => { throw new Error('Could not connect'); });
     try {
