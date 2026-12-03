@@ -3125,3 +3125,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-381 (#615) and B-382 (#614) followed B-380: review recorded an 'Owner decision — leave for the owner' blocking comment, the fix leg found no recorded answer, pushed nothing and ended at fixed with no next leg. The questions never went through std:review-question, so no suspension reached the owner. #615: (a) per-live-runner history budget (recommended) or (b) a fixed per-poll cap. #614: 1a uniform not-found or 1b keep unknown-repository refusals; 2a accept two test retargets or 2b restore import-only tests (reviewer recommends 1b/2a). B-468's merge leg declined #597 for .baton (CI green, review approved); held blocked. B-461 round 8 approved and its merge leg runs
 - **Resolution:** dispatched a sync (attested 3). Put the three decisions to the owner. #597, #611 and #571 wait for the guard to open for the hand rule
 - **Autonomous handling:** review putting owner decisions through std:review-question (suspending) instead of blocking comments; fix able to ask; an end with no next holding for the owner
+
+## 2026-12-03 16:25 — three .baton PRs declined by merge legs; only #571 can land by hand
+
+- **Host:** bering
+- **Tickets:** B-461, B-468, B-470
+- **Why it was needed:** B-461's merge leg declined #571 for .baton after round 8 approved 69ba15cc; B-468 (#597, aef00754) and B-470 (#611, 724d1c99) were declined the same way. Each last review approved its exact head and each carries Baton-Tests: green, but against fd98788e, 13 commits behind main (fc337537). Merging the three onto main: #571 merges cleanly and its create-pr legs differ from the standard ones only in adjudicate.md, merge.md and review.md; #597 and #611 then conflict with it and with each other (all the rebuilt .baton bundles, src/defaults/stub-runtime.ts, spec/BATON_SPEC.md)
+- **Resolution:** guard 0; full npm test on main + #571 running before the hand merge. #597 and #611 need a fix leg for the conflicts after #571 lands, so a new reviewed head; a sync attested B-467's end
+- **Autonomous handling:** the bundle gate and land leg (B-473, B-474); generated bundles that do not conflict on every src/defaults change
