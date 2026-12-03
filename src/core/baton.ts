@@ -372,22 +372,33 @@ export class BatonCore {
     if (current == null || at < current) await this.ports.scheduler.set(at);
   }
 
-  /** B-249 (S-BTN-2): a healthy request or reaper turn establishes that Baton could serve.
-   *  Stamp at most once a period. Record any recovery and its stamp in the same transaction;
-   *  only cache the stamp after commit so ordinary conditional polls need no extra read. */
+  /** B-249 / B-380 (S-BTN-2): keep the exact last service time in memory, but stamp
+   *  at most once a period. Commit a recovery with its stamp. */
+  private lastServedAt = -Infinity;
   private serviceStamp = -Infinity;
-  private recordServing(): number {
-    const now = this.now();
-    if (now - this.serviceStamp < ALARM_EVERY_MS) return this.serviceStamp;
+  private sampleServing(now: number): number {
     const last = this.sql<{ value: string }>(`SELECT value FROM baton_settings WHERE key = 'last_served_at'`)[0];
-    if (last && now - Number(last.value) < ALARM_EVERY_MS) return Number(last.value);
-    // A successful request inside the sampling period may not have moved the stamp.
-    if (last) this.claims.recoverLeases(now, now - Number(last.value) - ALARM_EVERY_MS);
+    if (last) {
+      const stamp = Number(last.value);
+      if (now - stamp < ALARM_EVERY_MS) return stamp;
+      // After a restart the stamp alone cannot rule out service during that period.
+      const lastPossibleService = stamp === this.serviceStamp ? this.lastServedAt : stamp + ALARM_EVERY_MS;
+      this.claims.recoverLeases(now, now - lastPossibleService);
+    }
     this.store.liveness(() => {
       this.store.exec(`INSERT INTO baton_settings (key, value) VALUES ('last_served_at', ?)
                        ON CONFLICT (key) DO UPDATE SET value = excluded.value`, String(now));
     });
     return now;
+  }
+
+  /** Apply recovery before dispatch so even the first read and its ETag see the new leases. */
+  recordRequestServing(): void {
+    const now = this.now();
+    if (now - this.serviceStamp >= ALARM_EVERY_MS) {
+      this.serviceStamp = this.store.transaction(() => this.sampleServing(now));
+    }
+    this.lastServedAt = now;
   }
 
   /** §3: the one alarm, every 60 seconds — earlier when a webhook's trailing dispatch or the
@@ -416,11 +427,13 @@ export class BatonCore {
     // everything else has run, so the tick's own work is never lost to it.
     let unreaped: string[] = [];
     try {
+      const servingAt = this.now();
       const reaper = this.store.transaction(() => {
-        const stamp = this.recordServing();
+        const stamp = servingAt - this.serviceStamp >= ALARM_EVERY_MS ? this.sampleServing(servingAt) : this.serviceStamp;
         return { stamp, unreaped: this.claims.alarm() };
       });
       this.serviceStamp = reaper.stamp;
+      this.lastServedAt = servingAt;
       unreaped = reaper.unreaped;
     } catch (e) {
       this.syncNow(dispatches);
@@ -560,15 +573,11 @@ export class BatonCore {
     this.requests.count(this.now());
     await this.keepAlarm(true);
     try {
-      const res = await dispatchRoute(this, req, url);
+      const res = await dispatchRoute(this, req, url, polling);
       // An error answer means its transaction rolled back: nothing changed to mirror.
       if (res.ok && !polling) {
         // R-BTN-77: the unblocked dispatches this request made due, coalesced per window.
-        this.serviceStamp = this.store.transaction(() => {
-          const stamp = this.recordServing();
-          this.takeUnblocked();
-          return stamp;
-        });
+        this.store.transaction(() => this.takeUnblocked());
         this.flushDispatch();
         const trailing = this.syncTrailingQueued ? this.webhooks.nextTrailing() : null;
         await this.armBy(this.blocks.nextDue());
@@ -576,9 +585,6 @@ export class BatonCore {
         await this.armBy(this.resources.nextLapse());
       } else {
         this.pendingDispatch.clear();
-        if (res.status === 304 && this.now() - this.serviceStamp >= ALARM_EVERY_MS) {
-          this.serviceStamp = this.store.transaction(() => this.recordServing());
-        }
       }
       // R-BTN-2 (R3-1258): the rows this request's transactions wrote, counted into the day's
       // usage — after the response is built, in a quiet write that never counts itself.

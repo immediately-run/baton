@@ -86,9 +86,20 @@ it('does not infer a full-lease outage from a sampled stamp alone', async () => 
   const { json: claim } = await claimItem('vm-a', w.secret, { ticket_id: 'docs:R3-9001' });
   await setClock(T0 + 59_000);
   expect((await syncCall('/v1/sync/head')).status).toBe(200);
+  expect(await rows("SELECT value FROM baton_settings WHERE key = 'last_served_at'")).toEqual([{ value: String(T0) }]);
   await setClock(T0 + LEASE + 1_000);
   await tick();
   expect(await claimRow(claim.claim_id)).toMatchObject({ status: 'reaped', end_reason: 'reaped:silent' });
+});
+
+it('lets a queued end land after a gap just over one lease', async () => {
+  const w = await register('vm-a');
+  const { json: claim } = await claimItem('vm-a', w.secret, { ticket_id: 'docs:R3-9001' });
+  await setClock(T0 + LEASE + 30_000);
+  await tick();
+  const end = await endClaim('vm-a', w.secret, claim.claim_id, { end_reason: 'done', ended_at_sha: board.shas.A });
+  expect(end.status, JSON.stringify(end.json)).toBe(200);
+  expect(await claimRow(claim.claim_id)).toMatchObject({ status: 'completed' });
 });
 
 it('counts conditional reads as service even without an alarm tick', async () => {
@@ -109,15 +120,14 @@ it('counts conditional reads as service even without an alarm tick', async () =>
   expect(await claimRow(claim.claim_id)).toMatchObject({ status: 'reaped', end_reason: 'reaped:silent' });
 });
 
-it('reports the effective claim deadline without refreshing runner liveness', async () => {
+it('reports the effective claim deadline on the first read without refreshing runner liveness', async () => {
   const admin = await makeKey('ssh-ed25519', 'recovery-admin');
   await setAdminKeys(admin);
   const w = await register('vm-a');
   const { json: claim } = await claimItem('vm-a', w.secret, { ticket_id: 'docs:R3-9001' });
-  const recovery = T0 + 10 * 3_600_000;
-  await setClock(recovery);
-  await tick();
   const cookie = await adminSession(admin);
+  const recovery = T0 + LEASE + 120_000;
+  await setClock(recovery);
   const read = async (path: string) => {
     const res = await sessionCall(cookie, `/v1/repositories/docs/${path}`);
     expect(res.status).toBe(200);

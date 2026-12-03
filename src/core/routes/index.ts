@@ -11,7 +11,7 @@ import { RegistrationTokens } from '../registrationTokens';
 import { requireOwnerWrite } from './kit';
 import { syncPrincipal, syncRoute } from './sync';
 
-export async function dispatchRoute(core: BatonCore, req: Request, url: URL): Promise<Response> {
+export async function dispatchRoute(core: BatonCore, req: Request, url: URL, polling: boolean): Promise<Response> {
   try {
     // R-BTN-88 (§4.8, R3-1258): a sealed Baton serves an administrator's reads alone — the
     // export among them — and refuses everything else `sealed` (503, retryable elsewhere).
@@ -19,6 +19,7 @@ export async function dispatchRoute(core: BatonCore, req: Request, url: URL): Pr
     if (sealedAt != null && !(req.method === 'GET' && url.pathname.startsWith('/v1/admin/'))) {
       throw new BatonError('sealed', `this Baton was sealed at ${new Date(sealedAt).toISOString()} for its move; an administrator's reads alone are served (R-BTN-88)`);
     }
+    if (sealedAt == null && !polling) core.recordRequestServing();
     // R-BTN-88: a frozen Baton refuses new claims (the claims' own gate) and owner writes —
     // lease upkeep, syncs and the administrator's own acts run on, so work drains and the
     // mirrors catch up before the seal. A person's attestation is an owner's write.
