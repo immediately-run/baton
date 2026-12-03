@@ -1717,10 +1717,15 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       vi.stubEnv('GH_TOKEN', '');
       vi.stubEnv('GITHUB_TOKEN', '');
       vi.stubEnv('BATON_FAKE_SECRET', 'synthetic-echoed-secret');
-      writeFileSync(gh, `#!/bin/sh\nprintf '%s\\n' "gh: $BATON_FAKE_SECRET" 'Bad Gateway (HTTP 502)' '${'x'.repeat(250)}' >&2\nexit 1\n`, { mode: 0o755 });
+      // This name is not recognized by the default policy, and the 200-character bound
+      // would remove part of the value before the runner could match it as a literal.
+      const vendorValue = `synthetic-vendor-prefix\n${'v'.repeat(250)}`;
+      vi.stubEnv('BATON_TEST_VENDOR', vendorValue);
+      vi.stubEnv('BATON_LEG_MASK_ENV', JSON.stringify(['BATON_TEST_VENDOR']));
+      writeFileSync(gh, `#!/bin/sh\nprintf '%s\\n' "gh: $BATON_FAKE_SECRET" 'Bad Gateway (HTTP 502)' "$BATON_TEST_VENDOR" '${'x'.repeat(250)}' >&2\nexit 1\n`, { mode: 0o755 });
       await expect(stub.run(ctx)).rejects.toMatchObject({
         type: 'error.transient',
-        message: expect.stringMatching(/^cannot accept dependency verdict: could not read PRs in o\/r: exit 1: gh: \*\*\* Bad Gateway \(HTTP 502\) x{1,199}…$/),
+        message: expect.stringMatching(/^cannot accept dependency verdict: could not read PRs in o\/r: exit 1: gh: \*\*\* Bad Gateway \(HTTP 502\) \*\*\* x{1,199}…$/),
       });
       const reply = [{ number: 42, state: 'closed', head: { ref: 'claude/B-166-deleted', sha, repo: { id: 1 } }, base: { repo: { id: 1 } }, updated_at: new Date().toISOString() }];
       writeFileSync(gh, `#!/bin/sh\necho '${JSON.stringify(reply)}'\n`);
@@ -1730,11 +1735,11 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
 
       const token = 'synthetic-rest-credential';
       vi.stubEnv('GH_TOKEN', token);
-      const fetchRest = vi.fn<typeof fetch>(async () => Response.json({ message: `Upstream unavailable for ${token}\n${'x'.repeat(250)}` }, { status: 502 }));
+      const fetchRest = vi.fn<typeof fetch>(async () => Response.json({ message: `Upstream unavailable for ${token}\n${vendorValue}\n${'x'.repeat(250)}` }, { status: 502 }));
       vi.stubGlobal('fetch', fetchRest);
       await expect(stub.run(ctx)).rejects.toMatchObject({
         type: 'error.transient',
-        message: expect.stringMatching(/^cannot accept dependency verdict: could not read PRs in o\/r: github answered 502 at \/repos\/o\/r\/pulls: Upstream unavailable for \*\*\* x{1,199}…$/),
+        message: expect.stringMatching(/^cannot accept dependency verdict: could not read PRs in o\/r: github answered 502 at \/repos\/o\/r\/pulls: Upstream unavailable for \*\*\* \*\*\* x{1,199}…$/),
       });
       expect(fetchRest).toHaveBeenCalledWith(expect.stringMatching(/^https:\/\/api\.github\.com\/repos\/o\/r\/pulls\?/), expect.anything());
       fetchRest.mockRejectedValueOnce(new TypeError('fetch failed', {

@@ -1069,6 +1069,17 @@ function maskKeys(text) {
 var SECRET_NAME_SUFFIXES = ["_KEY", "_TOKEN", "_SECRET", "_PASSWORD", "_PAT"];
 var SECRET_NAME_EXACT = "PGPASSWORD";
 var MIN_SECRET_BYTES = 8;
+var LEG_MASK_ENV = "BATON_LEG_MASK_ENV";
+function legMaskEnv(env) {
+  const raw = env[LEG_MASK_ENV];
+  if (raw === void 0) return [];
+  try {
+    const names = JSON.parse(raw);
+    return Array.isArray(names) && names.every((name) => typeof name === "string") ? names : null;
+  } catch {
+    return null;
+  }
+}
 var namesASecret = (name) => name === SECRET_NAME_EXACT || SECRET_NAME_SUFFIXES.some((suffix2) => name.endsWith(suffix2));
 function secretValues(env, maskEnv = []) {
   const named = new Set(maskEnv);
@@ -1137,9 +1148,11 @@ var maskLiteralsAndBearers = (text, secrets) => maskLiterals(text, secrets).repl
 // src/defaults/verification-cause.ts
 function verificationCause(error, extraSecrets = []) {
   const command = error;
-  const message = typeof command?.stderr === "string" && command.stderr.trim() || (error instanceof Error ? error.message : String(error));
+  const message = typeof command?.stderr === "string" && command.stderr.trim() ? command.stderr : error instanceof Error ? error.message : String(error);
   const status2 = command?.status != null ? `exit ${command.status}: ` : command?.code ? `${command.code}: ` : "";
-  const text = maskLegOutput(status2 + message, [...secretValues(process.env), ...extraSecrets]).replace(/[\s\u0000-\u001f\u007f-\u009f]+/g, " ").trim();
+  const maskEnv = legMaskEnv(process.env);
+  if (maskEnv === null) return "diagnostic withheld: invalid masking metadata";
+  const text = maskLegOutput(status2 + message, [...secretValues(process.env, maskEnv), ...extraSecrets]).replace(/[\s\u0000-\u001f\u007f-\u009f]+/g, " ").trim();
   return text.length > 200 ? `${text.slice(0, 199)}\u2026` : text;
 }
 
