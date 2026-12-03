@@ -84,7 +84,7 @@ describe('S-BTN-288 one course, joined (B-197)', () => {
     expect(first.every((t) => t.station === 'filed')).toBe(true);
     expect(first.slice(0, 4).map((t) => t.ticket_id)).toEqual(['docs:A1', 'docs:A2', 'docs:D1', 'docs:T-001']);
     expect(Object.keys(first[0]).sort()).toEqual(['backing_off_until', 'blocks', 'children', 'claim_legs', 'handoff', 'next_leg', 'parent', 'path', 'source', 'station', 'ticket_id', 'title', 'waits_for']);
-    expect(first[0]).toMatchObject({ title: 'A1 — a fixture ticket', path: [], claim_legs: [], waits_for: null, handoff: null, blocks: [], next_leg: 'implement', source: 'marker', parent: null, children: [] });
+    expect(first[0]).toMatchObject({ title: 'A1 — a fixture ticket', path: [], claim_legs: [], waits_for: null, handoff: null, blocks: [], next_leg: 'implement', source: 'course', parent: null, children: [] });
     expect(first[1].blocks).toEqual([{ leg: '', kind: 'ticket', ref: 'docs:A1', since: T0, until: null }]);
     expect(first[2].claim_legs).toEqual([{ claim_id: f.running.claim_id, leg: 'implement', run_id: expect.stringMatching(/^r_/), from: 'filed', reached: null, started_at: T0, outcome: 'running' }]);
     expect(typeof json.next_cursor).toBe('string');

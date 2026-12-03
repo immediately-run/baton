@@ -1,0 +1,15 @@
+---
+title: B-466 review round 1
+description: Findings and fixes for retiring regression detection without changing snapshot placement.
+---
+
+[Review of `dd456ca1`](https://github.com/immediately-run/baton/pull/601#pullrequestreview-6164453567)
+asked for changes.
+
+- [Blocking: an identical refresh missed the station hint after upgrade](https://github.com/immediately-run/baton/pull/601#discussion_r4780544652).
+  Migration 0167 invalidates the cached sync fingerprints. A test repeats a pinned sync's
+  reading after migration and verifies that the hint appears without changing Baton's position.
+- [Blocking: station-source validation admitted new values](https://github.com/immediately-run/baton/pull/601#discussion_r4780544659).
+  Board posts require one of the original four labels. The materialization boundary still
+  maps legacy labels to `course`; tests cover the accepted values and reject unknown,
+  server-only and missing sources.

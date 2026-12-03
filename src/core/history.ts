@@ -1,6 +1,6 @@
 // history.ts — each ticket's history and Baton's disagreements with git (BATON_SPEC §2h R-BTN-81,
 // R-BTN-85; R3-1257). The one writer of `ticket_history`: every transaction that changes what it
-// records — a leg started, finished or given up, git moving a ticket no claim moved, a regression,
+// records — a leg started, finished or given up, git moving a ticket no claim moved,
 // a block, a decision opened or answered, a discrepancy — calls `record` inside itself. It is a
 // running record for people and for replay, never an event-sourced log: nothing is rebuilt from
 // it, and git stays the truth. Rows hold names, ids, versions and pointers, never content (R-BTN-33).
@@ -10,19 +10,16 @@ import { repositoryOf } from './validate';
 import type { Store } from './ports';
 
 /** R-BTN-81: the kinds of row, as §4 lists them. `inputs`, `outputs`, `position-confirmed`,
- *  `position-replaced` and `re-routed` are written by B-38 and B-39; `spawned` by R3-1258;
+ *  `re-routed` is written by B-39; `spawned` by R3-1258;
  *  `fact-arrival`, `arrival-unapplied` and the person leg's question rows by B-7 (R-BTN-39,
  *  R-BTN-116). */
-export const HISTORY_KINDS = ['leg-started', 'leg-finished', 'leg-abandoned', 'position-confirmed', 'position-replaced', 'git-moved', 'regressed',
+export const HISTORY_KINDS = ['leg-started', 'leg-finished', 'leg-abandoned', 'position-confirmed', 'git-moved',
   're-routed', 'blocked', 'unblocked', 'decision-opened', 'decision-answered', 'inputs', 'outputs', 'discrepancy', 'spawned',
   'fact-arrival', 'arrival-unapplied', 'question-posted', 'question-answered', 'question-expired', 'condition', 'claimed', 'reconcile-queued'] as const;
 export type HistoryKind = (typeof HISTORY_KINDS)[number];
 
-/** R-BTN-85: the cases a discrepancy names, exactly. `position-replaced` and `route-overridden`
- *  arrive with B-38, `spawned-unposted` with R3-1258; `position-disagrees` is B-129's pickup
- *  side of the spec's amended table (B-120 retires `position-replaced`). */
-export const DISCREPANCY_SUBS = ['position-replaced', 'regressed', 'off-graph', 'bars-mismatch', 'foreign-write', 'closed-under-claim',
-  'spawned-unposted', 'route-overridden', 'position-disagrees'] as const;
+export const DISCREPANCY_SUBS = ['off-graph', 'bars-mismatch', 'foreign-write', 'closed-under-claim',
+  'spawned-unposted', 'position-disagrees'] as const;
 export type DiscrepancySub = (typeof DISCREPANCY_SUBS)[number];
 
 /** R-BTN-81: a row's `detail_json` is at most 2 KB; a larger one is replaced by a note saying so,
