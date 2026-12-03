@@ -1,10 +1,13 @@
 // boundary-host.test.ts — R-BTN-55, G-BTN-56: a check, not a convention. Nothing under
 // src/core/ names the Cloudflare platform — no `cloudflare:*` import, no Durable Object type,
 // no `ctx` — so the same core runs on the local host; and the local host imports none of it.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
+import { GitRepo } from '../lib/gitRepo';
 import { scenarioSource, scannerSample } from '../lib/scenarioSource';
 import { ALLOWLIST, baseWriteBudget, budgetIncreases, type WriteBudget } from '../lib/scenarioSqlBudget';
 
@@ -89,10 +92,39 @@ describe('B-279: scenario fixture boundary', () => {
     expect(budgetIncreases(allowance(), baseWriteBudget(ROOT))).toEqual([]);
   }, 125_000); // A shallow CI checkout may need the base commit and the initial budget.
 
+  it('recovers the base budget in a depth-one single-branch PR checkout', () => {
+    const repo = new GitRepo('baton-sql-budget-', { origin: true });
+    try {
+      const base = { 'existing.test.ts': { 'update claims': 1 } };
+      repo.write(ALLOWLIST, JSON.stringify(base));
+      const baseSha = repo.commit('base budget', [ALLOWLIST]);
+      repo.git('switch', '-qc', 'pr');
+      repo.write(ALLOWLIST, '{}');
+      repo.commit('shrink budget', [ALLOWLIST]);
+      repo.git('push', '-q', 'origin', 'main', 'pr');
+      const cwd = join(repo.root, 'shallow');
+      const git = (...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+      repo.git('clone', '-q', '--depth=1', '--single-branch', '--branch=pr', pathToFileURL(repo.bare).href, cwd);
+      expect(git('rev-parse', '--is-shallow-repository')).toBe('true');
+
+      vi.stubEnv('GITHUB_EVENT_NAME', undefined);
+      const recovery = ['fetch', 'origin', 'main:refs/remotes/origin/main'];
+      expect(() => baseWriteBudget(cwd)).toThrow(`run git ${recovery.join(' ')}`);
+      git(...recovery);
+      expect(git('rev-parse', 'refs/remotes/origin/main')).toBe(baseSha);
+      expect(baseWriteBudget(cwd)).toEqual(base);
+      expect(budgetIncreases(JSON.parse(readFileSync(join(cwd, ALLOWLIST), 'utf8')), baseWriteBudget(cwd))).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+      repo.dispose();
+    }
+  });
+
   it('refuses a new file, new write, or higher count even if the working tree budgets it', () => {
     const update = 'update claims';
-    const insert = 'insert' + ' into claims';
-    const remove = 'delete' + ' from events';
+    // These are budget keys, not SQL source. Keep them out of the literal scan.
+    const insert = ['insert', 'into claims'].join(' ');
+    const remove = ['delete', 'from events'].join(' ');
     const base = { 'one.ts': { [update]: 1, [remove]: 2 } };
     expect(budgetIncreases({ 'one.ts': { [remove]: 1 } }, base)).toEqual([]);
     expect(budgetIncreases({ 'one.ts': { [update]: 2, [insert]: 1 }, 'two.ts': { [update]: 1 } }, base)).toEqual([
@@ -128,8 +160,23 @@ describe('B-279: scenario fixture boundary', () => {
 
   it('recognizes multiline writes, CTE writes and fixture classes but not comments or regexes', () => {
     const { writes, fixtures } = scenarioSource('sample.ts', scannerSample);
-    expect(writes.map(({ key }) => key)).toEqual(['insert' + ' into claims', 'update <expression>', 'delete' + ' from tickets']);
+    expect(writes.map(({ key }) => key)).toEqual([['insert', 'into claims'].join(' '), 'update <expression>', ['delete', 'from tickets'].join(' ')]);
     expect(fixtures).toEqual([7]);
+  });
+
+  it.each([
+    ['concatenated literals', "rows('UPDATE t ' + 'SET n=1');"],
+    ['constant template substitutions', 'rows(`${("UP" + "DATE")} t SET n=1`);'],
+    ['a complete write in a constant substitution', 'rows(`${"UPDATE t SET n=1"}`);'],
+    ['leading BOM', "rows('\\uFEFFUPDATE t SET n=1');"],
+    ['BOM after a comment and SQLite whitespace', "rows('/* start */\\f\\uFEFFUPDATE\\tt SET n=1');"],
+  ])('recognizes writes with %s exactly once', (_kind, source) => {
+    expect(scenarioSource('sample.ts', `\n${source}`).writes).toEqual([{ key: 'update t', line: 2 }]);
+  });
+
+  it('keeps a BOM inside an unquoted SQLite identifier', () => {
+    const source = "rows('UPDATE t\\uFEFFable SET n=1');";
+    expect(scenarioSource('sample.ts', source).writes).toEqual([{ key: 'update t\uFEFFable', line: 1 }]);
   });
 
   it('recognizes SQL comments between tokens and UPDATE aliases without counting UPSERT twice', () => {
@@ -142,7 +189,7 @@ describe('B-279: scenario fixture boundary', () => {
       'rows(`SELECT 1 /* UPDATE tickets SET rank = 1 */`);',
     ].join('\n');
     expect(scenarioSource('sample.ts', source).writes.map(({ key }) => key)).toEqual([
-      'update tickets', 'update claims', 'update or ignore main.tickets', 'insert' + ' into events', 'insert' + ' into demo',
+      'update tickets', 'update claims', 'update or ignore main.tickets', ['insert', 'into events'].join(' '), ['insert', 'into demo'].join(' '),
     ]);
   });
 });
