@@ -46,6 +46,7 @@ function cursorOf<T>(rows: T[], from: { rowsRead?: number; rowsWritten?: number 
   return {
     rowsRead: from.rowsRead,
     rowsWritten: from.rowsWritten,
+    [Symbol.iterator]: () => rows[Symbol.iterator](),
     toArray: () => rows,
     one: () => {
       if (rows.length !== 1) throw new Error(`expected exactly one row, got ${rows.length}`);

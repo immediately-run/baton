@@ -15,19 +15,23 @@ const T0 = Date.parse('2026-11-19T12:00:00Z');
 beforeEach(() => setClock(T0));
 type Entry = { sql: string; params: unknown[]; cursor: { rowsRead?: number; rowsWritten?: number } };
 async function measure<T>(fn: () => Promise<T>) {
-  const log: Entry[] = [];
+  const entries: Entry[] = [];
   let restore: () => void = () => {};
   await withCore((c) => {
     const original = c.store.exec;
     c.store.exec = ((sql: string, ...params: unknown[]) => {
       const cursor = original.call(c.store, sql, ...params);
-      log.push({ sql, params, cursor });
+      entries.push({ sql, params, cursor });
       return cursor;
     }) as typeof original;
     restore = () => { c.store.exec = original; };
   });
   try {
     const value = await fn();
+    // Workerd's partially consumed cursors can only report counts inside the DO.
+    const log: Entry[] = await withCore(() => entries.map(({ sql, params, cursor }) => ({
+      sql, params, cursor: { rowsRead: cursor.rowsRead, rowsWritten: cursor.rowsWritten },
+    })));
     return { value, log, read: log.reduce((n, e) => n + (e.cursor.rowsRead ?? 0), 0), written: log.reduce((n, e) => n + (e.cursor.rowsWritten ?? 0), 0) };
   } finally { restore(); }
 }
@@ -362,6 +366,7 @@ describe('S-BTN-243 bounded reads without changing matching', { timeout: 120_000
     { expedited: 50, blocked: [], winner: 131 },
     { expedited: 50, blocked: [180], winner: 1 },
     { expedited: 50, blocked: [180, 1], winner: 2 },
+    { expedited: 50, blocked: [180, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10], winner: 11 },
     { expedited: 100, blocked: [130], winner: 81 },
   ])('S-BTN-243: cold full-lane claim matches the 50-result reference ($expedited expedited, blocked ranks $blocked)', async ({ expedited, blocked, winner }) => {
     const now = Date.now() + 3_600_000;
