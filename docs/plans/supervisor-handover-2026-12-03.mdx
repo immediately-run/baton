@@ -30,6 +30,13 @@ owner's approvals of 2026-11-30 and 2026-12-02, still apply.
 - **The restart's trap.** The watcher that typed the start command into the pane hit a stray
   character (`íbash`). Clear the line (`C-u`) before typing into a pane.
 
+## vltava2
+
+- **Its runner:** session `run-20261202-172854-r1`, pid 2423890, at `--concurrency 1` since 13:37 UTC on 2026-12-02. The owner drained it from 2 after the 1800 s timeouts.
+- **Pins:** CLI 6ffa5c94, Fieldhouse ee7f5c9, `BATON_RUN_TESTS_TIMEOUT_S=3600`.
+- **Supervision:** its own session, `vltava2-1202`, supervises it and sends its interventions here to record, with Host: vltava2.
+- **Restarts:** the overnight restart approval has lapsed, so any restart needs the owner's word.
+
 ## Pending by hand (the half-hourly check carries them)
 
 - **#594 (B-377).** The owner: "retry and accept the byte comparison". It was retried with the
