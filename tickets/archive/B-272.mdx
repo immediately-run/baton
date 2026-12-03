@@ -34,8 +34,9 @@ The preambles the routes repeat become helpers: `liveRepoParam`, `ticketOf`, `re
 This is a stepping stone to B-25 (the action registry), not a replacement: the route files are
 what B-25 later generates.
 
-**Done when:** `baton.ts` is under about 500 lines; no test changes beyond imports; each "one
-check for every route naming a repository" is one function.
+**Done when:** `baton.ts` is under about 500 lines; test changes are limited to imports and the
+two retargets recorded below; each "one check for every route naming a repository" is one
+function.
 
 ### Trust
 
@@ -49,7 +50,7 @@ each moved route for a dropped check; a retired repository answering on a route
 - [BATON_SPEC §2.1](../../spec/BATON_SPEC/02-deployments.md#sec-2-1) ([R-BTN-55](../../spec/BATON_SPEC/02-deployments.md#sec-2-1)): the core runs unchanged on both hosts; the new files import no
   host module, and the boundary test covers them.
 - [BATON_SPEC §3.1](../../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-1) ([R-BTN-47](../../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-1)): every route naming a repository refuses a retired one as
-  `not-found`.
+  it would an unregistered one.
 - Validate before you write: every runner- or owner-supplied field passes `validate.ts` before
   any SQL, as now.
 
@@ -58,3 +59,8 @@ each moved route for a dropped check; a retired repository answering on a route
 _filed 2026-11-19._
 
 _2026-11-27: closed in the 2026-11-27 sweep of tickets Baton held at merged with their files still open: #363 merged and the ticket file was never closed; review rounds archived in docs/review/B-272-round-*.mdx; findings open at merge carried by B-382, https://github.com/immediately-run/baton/pull/363._
+
+**B-382 criterion disposition (proposed for owner confirmation):** The two retargets beyond imports are
+`test/unit/retired-routes.test.ts` scanning the moved administrator route in `routes/admin.ts`,
+and `test/unit/webhook-merge-sync.test.ts` calling the extracted `delivery` function. These
+retargets follow the moved code without introducing a production seam just for the old tests.

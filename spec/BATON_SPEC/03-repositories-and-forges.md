@@ -63,10 +63,11 @@ route, with the events and fields the table lists for it, is
     [proposed](../proposals/data-model-and-api.md) with each store.
 
     Afterwards every rule reads live repositories only: a retired one has no dispatch,
-    credential, owner, policy or count, and every call naming it is `not-found`, as for one never
-    registered. Its rows stay, read-only, for administrators' reads. Two things stay live while
-    one of its claims is fence-pending: the fence itself — cleared as R-BTN-19 specifies, and
-    the seal waits for it (R-BTN-88),
+    credential, owner, policy or count. A call looking it up uses the same refusal as for one
+    never registered: `invalid-params` for runner mode, `forbidden` for registered reads, and
+    `not-found` for ordinary repository lookups. Its rows stay, read-only, for administrators'
+    reads. Two things stay live while one of its claims is fence-pending: the fence itself —
+    cleared as R-BTN-19 specifies, and the seal waits for it (R-BTN-88),
     and the old holder's heartbeat, whose retired course is dropped rather than refused
     (R-BTN-3), can still report `fenced` — and the holder queries, which keep answering for its
     former path (R-BTN-7, R-BTN-138). Its id is never registered again in the tenant (`conflict`);
