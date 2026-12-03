@@ -61,7 +61,7 @@ describe('S-BTN-261 the ticket’s read (B-218)', () => {
     for (const k of LEGACY) expect([k, json[k]]).toEqual([k, (before as Row)[k]]);
     expect(json.children).toEqual([{ ticket_id: 'docs:T-2', station: 'filed' }]);
     expect([json.state, json.reasons, json.detail]).toEqual(['ready', [], {}]);
-    expect(json.position).toEqual({ station: 'filed', path_len: 0, next_leg: 'implement', next_source: 'marker' });
+    expect(json.position).toEqual({ station: 'filed', path_len: 0, next_leg: 'implement', next_source: 'course' });
     expect([json.course, json.tags, json.claim, json.attempts, json.conditions, json.scope, json.fence, json.resume, json.allowed]).toEqual(['roadmap-pr', [], null, [], [], [], null, null, []]);
     expect(json.overrides).toEqual({ expedite: false, hold: null });
     // R-BTN-92: the ticket's file under the repository's `web_base`.

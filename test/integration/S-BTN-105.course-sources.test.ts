@@ -327,7 +327,7 @@ export async function run(ctx, standard) {
       writeFileSync(join(courseDir, 'course.json'), JSON.stringify({ start: 'filed', start_leg: 'implement', end: ['done'], stations: { filed: {}, done: {} }, legs: { implement: { from: ['filed'], to: 'done' } } }));
       writeFileSync(join(courseDir, 'entry.json'), '{"skill":"fetched-skill"}');
       writeFileSync(join(courseDir, 'sync.mjs'), `export function stations() {
-  return { stations: { 'T-1': { station: 'filed', path: [], next_leg: 'implement', next_source: 'marker', next: [{ leg: 'implement', state: 'ready' }], bars: {} } }, markers: [], course_data: null };
+  return { stations: { 'T-1': { station: 'filed', path: [], next_leg: 'implement', next_source: 'course', next: [{ leg: 'implement', state: 'ready' }], bars: {} } }, markers: [], course_data: null };
 }`);
       writeFileSync(join(courseDir, 'legs', 'implement.md'), 'source instructions');
       writeFileSync(join(courseDir, 'legs', 'implement.mjs'), `import { readFileSync } from 'node:fs';

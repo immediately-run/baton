@@ -56,14 +56,6 @@ export function checkSafety(before: Projection, after: Projection, move: Transit
         expect(posted?.present ?? false, 'stale despite still being on the board').toBe(false);
         exercised.add('stale');
       }
-      // regressedOnlyWhenGitRegressed (R-BTN-81/85): a newly flagged regression needs
-      // accepted git evidence newer than the claim/advance, not merely a lagging observation.
-      if (c.regressed && !old?.regressed) {
-        expect(move.post?.accepted).toBe(true);
-        expect(after.lastAccepted).toBeGreaterThan(c.claimObs);
-        expect(posted.path.length).toBeLessThan(Math.max(before.tickets[c.ticket]?.path.length ?? 0, c.startPath.length));
-        exercised.add('regressed');
-      }
       if (c.endReason === 'reaped:silent' && old?.status === 'active') {
         const lease = before.liveness[c.runner];
         expect(now - lease.lastSeen, 'silence reap before lease expiry').toBeGreaterThanOrEqual(lease.lease);

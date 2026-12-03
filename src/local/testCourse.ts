@@ -451,7 +451,7 @@ export async function coreViolations(k: KitInput): Promise<KitViolation[]> {
   const placedAt = (g: Graph, path: Step[], queued?: string) => {
     const at = path.length ? path[path.length - 1].reached : g.start;
     const next = [...g.legs].filter(([, l]) => l.from.includes(at)).map(([leg]) => ({ leg, state: 'ready' }));
-    return { station: at, path, next_leg: queued ?? next[0]?.leg ?? null, next_source: 'marker', next, bars: {} };
+    return { station: at, path, next_leg: queued ?? next[0]?.leg ?? null, next_source: 'course', next, bars: {} };
   };
   try {
     // The registry of each post: the other listed courses beside the one under test — their

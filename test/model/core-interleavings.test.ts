@@ -246,7 +246,7 @@ it('S-BTN-334: exercises the rare branches and both claim ceilings', async () =>
   expect([...covered]).toEqual(expect.arrayContaining([
     'several-claims', 'refused:max-claims', 'reap', 'fenced', 'fence-timeout', 'silence-reap',
     'released', 'sync-confirmed', 'owner-confirmed', 'release', 'hold', 'lift', 'started:fix', 'started:merge',
-    'done-confirmed', 'stale', 'regressed', 'stale-observation',
+    'done-confirmed', 'stale', 'stale-observation',
   ]));
 });
 

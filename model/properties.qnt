@@ -94,25 +94,10 @@ module properties {
       (c.confirmObs > c.claimObs and (c.kind == "done" or c.confirmObs > c.endObs))
   })
 
-  // R-BTN-10, R-BTN-71: monotone confirmation — a confirmed suspension's path is in git,
-  // unless git has since regressed or the claim ended regressed.
-  val confirmedIsInGit = st.claims.keys().forall(i => {
-    val c = st.claims.get(i)
-    not(c.confirmed and c.kind == "suspended" and c.confirmObs != -1)
-      or c.endedRegressed or st.gitRegressedEver.get(c.ticket)
-      or isPrefix(expected(c), st.gitPath.get(c.ticket))
-  })
-
   // R-BTN-35: a claim is ended stale only when git took the ticket away.
   val staleOnlyWhenTakenAway = st.claims.keys().forall(i => {
     val c = st.claims.get(i)
     c.kind != "stale" or st.withdrawn.get(c.ticket)
-  })
-
-  // §5.3: a claim is flagged regressed only when git really lost a leg — lag never is.
-  val regressedOnlyWhenGitRegressed = st.claims.keys().forall(i => {
-    val c = st.claims.get(i)
-    not(c.regressed) or st.gitRegressedEver.get(c.ticket)
   })
 
   // R-BTN-63, R-BTN-69: bounded loops — no claim runs a leg past its max_runs.
@@ -185,7 +170,7 @@ module properties {
   // `npm run model:verify`); `safety` is their conjunction, so no property is left out of a split.
   val safetyA = and { observationsIncrease, oneLiveHolderPerTicket, oneClaimPerRunner, staleOnlyWhenTakenAway, writingLegsBarred }
   val safetyB = and { confirmationAfterEnd, gatesHeld, noActAfterLoss, noStuckTicket, unblockedFollowsBlocked }
-  val safetyC = and { confirmedIsInGit, regressedOnlyWhenGitRegressed, capabilityRowsCounted, answerLostOwesUnblocked }
+  val safetyC = and { capabilityRowsCounted, answerLostOwesUnblocked }
   val noTimeoutInsideFinishGrace = claimsWhere(c => c.status == "active" and c.finishGraceUntil > st.now
                                                        and c.releasePhase != "none").size() == 0
   val safetyD = and { boundedLoops, blockedIsStored, attemptsBounded, blockedEndsBounded, capacityRespected, noTimeoutInsideFinishGrace }

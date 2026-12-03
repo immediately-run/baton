@@ -56,7 +56,7 @@ export async function board(core: BoardPostCore, repo: Repository, p: BoardPaylo
   }
 }
 
-// @model syncPost sha256:de22f143bc15
+// @model syncPost sha256:362c8c0ac008
 async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload, hashRows: typeof rowsFor, issuer: string | null) {
   const r = repo.id;
   // R-BTN-62: the post's number is used first, whatever becomes of the post; an older reading
@@ -143,7 +143,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
         if (relevant.length) for (const st of core.sql<{ ticket_id: string; station: string; path: string }>(
           'SELECT ticket_id, station, path FROM ticket_stations WHERE ticket_id IN (SELECT value FROM json_each(?))', ids)) {
           const posted = p.stations?.[st.ticket_id.slice(r.length + 1)];
-          if (posted) seen.set(st.ticket_id, { station: st.station, path: JSON.parse(st.path), prev: JSON.parse(st.path), bars: posted.bars });
+          if (posted) seen.set(st.ticket_id, { station: st.station, path: JSON.parse(st.path), bars: posted.bars });
         }
         nonScheduling(core.store, () => core.store.exec('UPDATE board_head SET stations_observation = ? WHERE repository_id = ?', n, r));
         settleSpawned(core, r, p, n, at);
