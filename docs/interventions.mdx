@@ -3037,3 +3037,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-365's review round 3 asked the owner (std:review-question@1, lost as contract-output on 8cfa45d9) whether the production key-rotation criterion stays or moves to an executor ticket. The owner, 2026-12-03: "I agree with your proposed move"
 - **Resolution:** #616 (merged under the guard) rewrote B-365's third criterion to the runner's own path (loopback test) and noted the move; the merge's sync succeeded (a dispatched second one hit a GitHub GraphQL 502). owner resolve baton B-365 baton:retries retry (released CLI 0.1.4). A Fieldhouse ticket draft for the production criterion was handed to the owner to file. Also: the runner's startup warning that it lacks runner:claim-evidence is a false alarm — sidecar.ts adds it to the beat for create-pr v4, but the startup check reads only --capabilities
 - **Autonomous handling:** a review question that suspends (B-437, now on 6ffa5c94) and an owner answer that routes the ticket; the startup check to read the beat's own declaration
+
+## 2026-12-03 10:03 — vltava2's overnight report; B-468 retried
+
+- **Host:** vltava2
+- **Tickets:** B-442, B-468, B-467
+- **Why it was needed:** vltava2's session reports: its runner (run-20261202-172854-r1, pid 2423890, --concurrency 1 since 13:37 UTC 2026-12-02 on the owner's drain from 2) ran all night without exiting. B-442's merge declined #577 (closed since by #600). B-468 went implement → run-tests red → fix → run-tests red → fix pushed nothing (B-231) and was released cannot-finish:blocked at fixed: the red was three S-BTN-12 variants in create-pr-forge.test.ts timing out at 30 s on vltava2, while #597's GitHub CI on 10fe669f passed; #597 now conflicts with main. B-467 is in run-tests
+- **Resolution:** owner resolve baton B-468 baton:retries retry (released CLI 0.1.4), from bering's supervising session: the next fix leg brings in main and run-tests runs again. Bering's notes and check prompt corrected to vltava2's concurrency 1 and session run-20261202-172854-r1
+- **Autonomous handling:** B-464's host-scaled test bound for vltava2's run-tests; B-468 itself keeps a red implement's work
