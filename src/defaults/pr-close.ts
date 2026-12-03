@@ -172,7 +172,7 @@ export function testsClose(
   // suspends at its station and the sync reads that CI.
   if (result?.tests === 'ci') {
     const next = result.reached === 'reviewed' || result.reached === 'adjudicated' ? 'merge' : 'review';
-    if (result.next !== next || typeof result.reached !== 'string' || result.reached === '') throw new LegError('error.contract-output', 'the run-tests gate deferred to CI without suspending at its station');
+    if ((result.next !== next && result.next !== null) || typeof result.reached !== 'string' || result.reached === '') throw new LegError('error.contract-output', 'the run-tests gate deferred to CI without suspending at its station');
     return null;
   }
   if (result?.tests !== 'green' && result?.tests !== 'red') {

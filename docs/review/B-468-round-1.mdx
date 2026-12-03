@@ -1,0 +1,14 @@
+---
+title: B-468 review round 1
+description: Findings and disposition for the first review of preserving unfinished implement work.
+---
+
+The [round 1 review](https://github.com/immediately-run/baton/pull/597#pullrequestreview-6168977758)
+of [Baton #597](https://github.com/immediately-run/baton/pull/597) at `d1e9a473f80bd112c9205404622a6b47adcb733c`
+returned **changes** with two blockers and one should-fix.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: a rejected implement verdict bypasses preservation](https://github.com/immediately-run/baton/pull/597#discussion_r4784097246) | Fixed: preserve eligible commits on a rejected verdict, leaving accepted verdicts unchanged. S-BTN-373 exercises the rejected dependency verdict against a bare origin. |
+| [Blocking: no automatic ready transition for sibling drafts](https://github.com/immediately-run/baton/pull/597#discussion_r4784097254) | Fixed: sync queues the write-capable gate to recheck CI and clear mapped drafts before review. S-BTN-373 covers sibling-only and mixed tickets. |
+| [Should-fix: long refs can hide the SHA in the end detail](https://github.com/immediately-run/baton/pull/597#discussion_r4784097264) | Fixed: retain the SHA in the bounded detail and the full ref in the leg log. S-BTN-373 checks both. |

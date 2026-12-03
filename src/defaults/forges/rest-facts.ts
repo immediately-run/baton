@@ -1,6 +1,6 @@
 import type { PrFact } from '../course-pr';
 import { markerOf, type BranchCommit } from '../pr-markers';
-import { field, immutableId, opened, sha, type rest } from './rest';
+import { field, immutableId, isDraft, opened, sha, type rest } from './rest';
 import type { FactContext, FactRead, ForgeRepo, OpenPrRef } from './types';
 
 /** How a REST forge's answers read as PR facts. Each reader takes the forge's untrusted JSON. */
@@ -57,6 +57,7 @@ export async function readRestFacts(repo: ForgeRepo, read: FactRead, ctx: FactCo
     const state = shape.state(p);
     if (!state) throw new Error(`${path} #${number}: invalid PR state`);
     const fact: PrFact = { number, head, state, repository: path, sameRepository, headOid: oid, url: opened(repo, field(p, adapter.url)), pushedAt: 0, reviews: [], checks: [] };
+    if (isDraft(repo.forge, p)) fact.draft = true;
     if (ctx.owns(fact)) {
       const raw = (await list(shape.commits(path, number))).map(shape.commit);
       const trees = new Map(raw.map((c) => [c.oid, c.tree]));

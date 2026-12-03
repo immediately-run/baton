@@ -1,4 +1,5 @@
 import { LegError } from '../runner/legClient.mjs';
+import { FAILURE_DETAIL_MAX } from '../runner/mask';
 import { branchMatches, matchPatterns } from './course-pr';
 import { fetchDefault } from './pr-merge-candidate';
 import { pushFailure } from './push-failure';
@@ -21,27 +22,34 @@ export function preserveImplementWork(ctx: CloseCtx, patterns: string[]): (failu
     const reason = failure instanceof Error ? failure.message : String(failure);
     const type = failure instanceof LegError ? failure.type : 'error.transient';
     let subject = 'implement work';
+    let ref = '', head = '';
+    const report = (errorType: string, label: string, outcome: string, why = '') => {
+      // The runner logs the full error, but keeps only its bounded last line in the end.
+      const short = head && label.length > FAILURE_DETAIL_MAX
+        ? `\n${outcome} ${head} (${ref}; full ref in leg log)` : '';
+      return new LegError(errorType, `${reason}\n${label}${why}${short}`);
+    };
     try {
       const current = git('branch', '--show-current');
       const branches = git('for-each-ref', '--format=%(refname:lstrip=2)', 'refs/heads').split('\n')
         .filter((branch) => branch && branch !== baseBranch && wanted.some((p) => branchMatches(p, branch)));
       const branch = branches.includes(current) ? current : branches.length === 1 ? branches[0] : null;
       if (!branch) return failure;
-      const ref = `refs/heads/${branch}`;
-      const head = git('rev-parse', '--verify', ref);
+      ref = `refs/heads/${branch}`;
+      head = git('rev-parse', '--verify', ref);
       subject = `${branch} at ${head}`;
       if (fetchUrl !== remote() || pushUrl !== remote(true)) throw new Error('origin changed during the leg');
       const base = fetchDefault(ctx.checkout, baseBranch);
       if (!git('rev-list', '-1', `${base}..${head}`)) return failure;
       if (git('ls-remote', '--heads', 'origin', ref).split('\t')[0] === head) {
-        return new LegError(type, `${reason}\nWork already on origin: ${subject}`);
+        return report(type, `Work already on origin: ${subject}`, 'Already on origin:');
       }
       try { git('push', '--no-force', '--no-follow-tags', 'origin', `${head}:${ref}`); }
       catch (e) { throw pushFailure(e); }
-      return new LegError(type, `${reason}\nPreserved ${subject} on origin`);
+      return report(type, `Preserved ${subject} on origin`, 'Preserved on origin:');
     } catch (e) {
       const why = e instanceof Error ? e.message.split('\n')[0] : String(e);
-      return new LegError(e instanceof LegError ? e.type : type, `${reason}\nCould not preserve ${subject}: ${why}`);
+      return report(e instanceof LegError ? e.type : type, `Could not preserve ${subject}`, 'Could not preserve', `: ${why}`);
     }
   };
 }

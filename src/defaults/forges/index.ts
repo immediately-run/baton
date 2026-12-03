@@ -1,7 +1,7 @@
 import { DEFAULT_FORGE, FORGE_SHAPES, hasPrs, PR_FORGES, type Forge, type PrForge } from '../../core/forges';
 import { isForgePath, isWebBase } from '../../core/links';
 import { githubFactReader } from './github-facts';
-import { field, immutableId, openRef, opened, prNumber, prState, rest, sameRepository, sha } from './rest';
+import { draftPrefix, field, immutableId, isDraft, openRef, opened, prNumber, prState, rest, sameRepository, sha } from './rest';
 import { readRestFacts, type RestFactShape } from './rest-facts';
 import type { FactContext, ForgeClient, ForgeOptions, ForgeRegistration, ForgeRepo, OpenPr, OpenPrRef } from './types';
 
@@ -59,7 +59,6 @@ const project = (path: string) => `/projects/${encodeURIComponent(path)}`;
 const mergeRequests = (path: string) => `${project(path)}/merge_requests`;
 const publicOrigin = FORGE_SHAPES[DEFAULT_FORGE].defaultOrigin;
 const publicApi = FORGE_SHAPES[DEFAULT_FORGE].dispatchOrigin;
-const draftPrefix = /^(?:(?:Draft|WIP):\s*|\[(?:Draft|WIP)\]\s*|\((?:Draft|WIP)\)\s*)/i;
 const readyTitle = (p: unknown): string => {
   const title = field(p, 'title');
   return typeof title === 'string' ? title.replace(draftPrefix, '') : '';
@@ -193,10 +192,7 @@ export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
   const host = new URL(repo.webBase).host;
   const cliApi = cli ? (endpoint: string, payload?: object) => githubCliRequest(cli, endpoint, host, payload) : null;
   const openHead = (p: unknown): OpenPrRef => {
-    const title = field(p, 'title');
-    const draft = repo.forge === 'gitea' ? typeof title === 'string' && draftPrefix.test(title)
-      : field(p, 'draft') === true || (repo.forge === 'gitlab' && field(p, 'work_in_progress') === true);
-    return { ...adapter.head(p), ...(draft ? { draft: true } : {}) };
+    return { ...adapter.head(p), ...(isDraft(repo.forge, p) ? { draft: true } : {}) };
   };
   const listOpenPrs = async (head?: string) => {
     const filter = repo.forge === 'github' && head != null ? `&head=${encodeURIComponent(`${path.split('/')[0]}:${head}`)}` : '';
@@ -216,11 +212,39 @@ export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
       return opened(repo, url);
     },
     listOpenPrs,
+    async verifyRepository(entry) {
+      const endpoint = adapter.restFacts?.identity(path) ?? `/repos/${path}`;
+      const raw = cliApi ? cliApi(endpoint) : await api.request(endpoint);
+      const owner = adapter.restFacts ? adapter.restFacts.ownerId(raw) : field(raw, 'owner', 'id');
+      if (String(field(raw, 'id')) !== entry.repo_id || String(owner) !== entry.owner_id) {
+        throw new Error(`${path}: forge ids differ from code_repos (R-BTN-138)`);
+      }
+    },
+    async headChecks(oid) {
+      if (!sha(oid)) throw new Error('invalid check head');
+      const shape = adapter.restFacts;
+      if (shape) return (await api.list(shape.checks(path, oid), adapter.pageSizeKey, shape.checkItems)).map(shape.conclusion);
+      const list = (endpoint: string, key: string) => {
+        const unpack = (body: unknown) => field(body, key);
+        return cliApi ? githubCliList((url) => unpack(cliApi(url)), endpoint) : api.list(endpoint, undefined, unpack);
+      };
+      try {
+        return (await list(`/repos/${path}/commits/${oid}/check-runs`, 'check_runs')).map(checkConclusion);
+      } catch (e) {
+        // As in the sync, fine-grained GitHub tokens may read Actions but not Checks.
+        const message = (e as Error).message;
+        const denied = cliApi ? /HTTP 403\b/.test(message) && !/rate limit|retry-after/i.test(message)
+          : (e as { status?: number; limited?: boolean }).status === 403 && !(e as { limited?: boolean }).limited;
+        if (!denied) throw e;
+        return (await list(`/repos/${path}/actions/runs?head_sha=${oid}`, 'workflow_runs'))
+          .map((run) => field(run, 'status') === 'completed' ? checkConclusion(run) : null);
+      }
+    },
     async ready(pr) {
       if (!prNumber(pr.number)) throw new Error('invalid PR number');
       const endpoint = `${pulls}/${pr.number}`;
-      const current = (await listOpenPrs(pr.headRefName)).find((p) => p.number === pr.number);
-      if (!current || !current.sameRepository || current.headRefOid !== pr.headRefOid) throw new Error('the tested PR is no longer current');
+      const current = (await listOpenPrs(pr.sameRepository ? pr.headRefName : undefined)).find((p) => p.number === pr.number && p.headRefName === pr.headRefName);
+      if (!current || current.sameRepository !== pr.sameRepository || current.headRefOid !== pr.headRefOid) throw new Error('the tested PR is no longer current');
       if (!current.draft) return;
       if (repo.forge === 'github') {
         if (!opts.run || !opts.checkout) throw new Error('no GitHub CLI to mark the draft ready');
@@ -228,7 +252,7 @@ export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
       } else {
         const raw = await api.request(endpoint);
         const head = openHead(raw);
-        if (head.headRefOid !== pr.headRefOid || !head.sameRepository || adapter.restFacts?.state(raw) !== 'open') {
+        if (head.headRefOid !== pr.headRefOid || head.headRefName !== pr.headRefName || head.sameRepository !== pr.sameRepository || adapter.restFacts?.state(raw) !== 'open') {
           throw new Error('the tested PR is no longer current');
         }
         if (!head.draft) return;
@@ -348,6 +372,11 @@ export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
   };
 }
 
+function checkConclusion(check: unknown): string | null {
+  const value = field(check, 'conclusion');
+  return typeof value === 'string' ? value : null;
+}
+
 const SHA = /^[0-9a-f]{40}$/;
 
 /** R-BTN-10: the forge reads the sync's `std:git.evidence@1` check makes, each through the adapter
@@ -386,7 +415,7 @@ export function githubCliRequest(run: (args: string[]) => string, endpoint: stri
 function githubCliList(request: (endpoint: string) => unknown, endpoint: string, stopAfter?: (page: unknown[]) => boolean): unknown[] {
   const out: unknown[] = [];
   for (let page = 1; page <= 50; page++) {
-    const got = request(`${endpoint}&per_page=100&page=${page}`);
+    const got = request(`${endpoint}${endpoint.includes('?') ? '&' : '?'}per_page=100&page=${page}`);
     if (!Array.isArray(got) || got.length > 100) throw new Error('GitHub answered a malformed PR page');
     out.push(...got);
     if (stopAfter?.(got) || got.length < 100) return out;

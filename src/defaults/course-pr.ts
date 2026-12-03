@@ -26,6 +26,7 @@ export interface PrFact {
   /** The immutable head a local commit read must match, where the forge exposes no tree IDs. */
   headOid?: string;
   state: 'open' | 'merged' | 'closed';
+  draft?: boolean;
   /** When the head commit was made, epoch ms (its committer date) — a head newer than the
    * verdict is a push after it: `fixed`. Never the PR's `updated_at`, which a comment moves. */
   pushedAt: number;
@@ -249,7 +250,7 @@ const CI_GREEN = new Set(['success', 'neutral', 'skipped']);
  *  each one's current head decide in its place. Any concluded red on any of them is `red`; else
  *  one still running, or one with no check reported yet, is `running` (a PR's CI registers after
  *  its push); else — every check on every PR concluded green — `green`. No PRs is `green`. */
-export function siblingCiOf(facts: PrFact[]): 'green' | 'red' | 'running' {
+export function siblingCiOf(facts: Pick<PrFact, 'checks'>[]): 'green' | 'red' | 'running' {
   if (facts.some((f) => f.checks.some((c) => c != null && !CI_GREEN.has(c.toLowerCase())))) return 'red';
   if (facts.some((f) => f.checks.length === 0 || f.checks.some((c) => c == null))) return 'running';
   return 'green';
@@ -1026,13 +1027,16 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
     const homeGate = home.length === 0 ? 'green' : home[0].commits
       ? gateOfBranch(home[0].commits, counted.get(home[0])!, ctx.defaultHead, preparations.get(home[0])!,
         (m) => !postFixGates || m.tests === 'red' || postFixGates.has(m.sha)) : 'open';
-    const ci = siblingCiOf(open.filter((f) => !isHome(f)));
+    const siblings = open.filter((f) => !isHome(f));
+    const ci = siblingCiOf(siblings);
+    const siblingDraft = siblings.some((f) => f.draft);
     const gate: PlaceInput['gate'] = answers.get(UNREACHABLE) === 'skip' ? 'green'
       : unreachable.length ? 'unreachable'
         : homeGate === 'red' || ci === 'red' ? 'red'
           : homeGate === 'open' ? 'open'
             : ci === 'running' ? 'ci'
-              : 'green';
+              // Sync only reads. Queue the write-capable gate to clear drafts on green CI.
+              : siblingDraft ? 'open' : 'green';
     // The PR the owner reads: the newest open one with a verdict asking for changes, else the
     // first open one.
     const withChanges = open.filter((f) => f.reviews.some((r) => verdictOf(r) === 'changes'));
@@ -1050,9 +1054,10 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
           ? at('fixed', position.path, [{ leg: 'run-tests', state: 'ready', waiting_on: null }]) : undefined;
     const placed = (fact.state === 'open' ? questionPlacement : undefined) ?? fixedPlacement ?? placeOf(fact, graph, bounds, false, input);
     const queued = position && recorded?.next_leg;
-    // A changed gate can retire a queued merge without moving the recorded station.
+    // A changed gate can retire a queued leg without moving the recorded station.
     if (!questionPlacement && queued && placed.station === position.station && placed.next_leg && placed.next_leg !== queued
       && (position.station === 'fixed' || isReplacementAtReviewed(position.station, reviews)
+        || (position.station === 'pr-open' && siblingDraft && (gate === 'open' || gate === 'red'))
         || (queued === 'merge' && (placed.next_leg === 'run-tests' || placed.next_leg === bounds.back))
         || queued === 'adjudicate' || placed.next_leg === 'adjudicate')) {
       placed.next.push({ leg: queued, state: 'waiting', waiting_on: 'exhausted' });

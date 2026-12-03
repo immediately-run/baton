@@ -3,7 +3,7 @@ import { pushChangesWork } from '../push-work';
 import type { BranchCommit } from '../pr-markers';
 import { uneditedGithubComment, type GithubCommentText } from './github-comment';
 import type { FactContext, FactRead, ForgeRepo } from './types';
-import { sameRepository, sha } from './rest';
+import { isDraft, sameRepository, sha } from './rest';
 
 /** How long one GitHub or token call may take before the sync fails (§6.3's bound). */
 const FETCH_TIMEOUT_MS = 30_000;
@@ -224,6 +224,7 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
     return Promise.all(listed.map(async (pr) => {
       const state: PrFact['state'] = pr.merged_at ? 'merged' : pr.state === 'closed' ? 'closed' : 'open';
       const fact: PrFact = { number: pr.number, head: pr.head.ref, state, ...(detail.get(pr.number) ?? { pushedAt: 0, checks: [], reviews: [] }), sameRepository: identity(pr), repository: repo, ...(typeof pr.html_url === 'string' ? { url: pr.html_url } : {}) };
+      if (isDraft('github', pr)) fact.draft = true;
       if (obs.outside) {
         const mergedAt = Date.parse(pr.merged_at ?? '');
         const mention = obs.mentionSince != null && mergedAt > obs.mentionSince && mergedAt <= obs.outside.observed_at;

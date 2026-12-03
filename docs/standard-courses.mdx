@@ -65,7 +65,9 @@ Two things in `create-pr` run without an agent (2026-10-24):
   to the review round; red routes straight to `fix` — never back to `implement` — and the
   marker it leaves on the branch, an empty commit on the original PR head, records the default
   branch commit and the reason for a red result. Drafts are open PRs for the gate and review.
-  A green home gate marks the tested draft ready; a red gate leaves it in draft.
+  A green home gate marks the tested draft ready; a red gate leaves it in draft. When a
+  sibling PR is a draft and the gate passes, sync queues `run-tests` to recheck the sibling
+  PR heads' CI using the leg's forge access and mark the drafts ready before review.
   Setup failures are not verdicts: dependencies
   declared and none installed, a command the script names not found (exit 127) or not
   executable (126), a missing script, or a run longer than the gate's bound fails the leg with no

@@ -1,4 +1,5 @@
 import { isPullRequestUrl } from '../../core/links';
+import type { PrForge } from '../../core/forges';
 import type { OpenPrRef, ForgeRepo } from './types';
 
 const MAX_PAGES = 50;
@@ -7,6 +8,12 @@ export const sha = (v: unknown): v is string => typeof v === 'string' && /^[a-f0
 export const prNumber = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v > 0 && v <= 999_999_999;
 export const immutableId = (id: unknown): id is number => typeof id === 'number' && Number.isSafeInteger(id) && id > 0;
 export const sameRepository = (head: unknown, base: unknown): boolean => immutableId(head) && head === base;
+export const draftPrefix = /^(?:(?:Draft|WIP):\s*|\[(?:Draft|WIP)\]\s*|\((?:Draft|WIP)\)\s*)/i;
+export function isDraft(forge: PrForge, p: unknown): boolean {
+  const title = field(p, 'title');
+  return forge === 'gitea' ? typeof title === 'string' && draftPrefix.test(title)
+    : field(p, 'draft') === true || (forge === 'gitlab' && field(p, 'work_in_progress') === true);
+}
 /** A forge's JSON answer is untrusted input: the value at `keys` under `v`, or undefined where a
  *  step along the way is not an object. Callers narrow what it answers before using it. */
 export function field(v: unknown, ...keys: (string | number)[]): unknown {
@@ -41,7 +48,8 @@ export function rest(api: string, name: string, token: () => string, fetchImpl: 
   };
   const checked = async (path: string, payload?: object, method?: string): Promise<Response> => {
     const res = await response(path, payload, method);
-    if (!res.ok) throw new Error(`${name} answered ${res.status} at ${path.split('?')[0]}`);
+    if (!res.ok) throw Object.assign(new Error(`${name} answered ${res.status} at ${path.split('?')[0]}`),
+      { status: res.status, limited: res.headers.get('x-ratelimit-remaining') === '0' || res.headers.has('retry-after') });
     return res;
   };
   const request = async (path: string, payload?: object, method?: string): Promise<unknown> => (await checked(path, payload, method)).json();

@@ -10,6 +10,7 @@ if (leg === 'implement') {
     writeFileSync('package.json', '{"scripts":{"test":"exit 1"}}');
     git('commit', '-m', 'Fail the test script', '--', 'package.json');
     console.log('The test script still fails');
+    if (process.env.TEST_IMPLEMENT_DEPENDENCY) console.log('dependency T-2 Required by the test script');
   } else {
     // The fake forge already has the agent's open PR; the shipped stub verifies it.
     console.log(pr);
