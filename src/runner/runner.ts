@@ -17,6 +17,7 @@ import { ageWords, msg, sleep, stampLine, withTimestamps } from './log';
 import { maskLegOutput } from './mask';
 import { idleReason } from './idle';
 import { Placement } from './placement';
+import type { AgentActivity } from './harness';
 
 export { BEAT_MS, declarationFrom } from './sidecar';
 export { SIGNAL_GRACE_MS, type ClaimOutcome } from './claimRun';
@@ -42,9 +43,8 @@ export interface RunnerOptions {
   harness: string;
   /** Host adapters' activity paths; defaults to the built-in adapters. */
   activityPaths?: (checkout: string) => string[];
-  /** S-BTN-41: when the selected adapter isn't bundled in stubs, pass its resolved paths
-   * with the command they belong to, for the claim's actual checkout. */
-  agentActivity?: (checkout: string) => { command: string; paths: string[] };
+  /** S-BTN-41: pass runtime path declarations for the stub to resolve inside the leg. */
+  agentActivity?: AgentActivity;
   session: string;
   /** B-86: what the heartbeat declares — `--capabilities`, which narrows. Absent, the runner asks
    *  once (a beat declaring nothing) and declares the grant the answer carries. */

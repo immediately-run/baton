@@ -11,7 +11,7 @@ import { capabilitiesOf } from '../../src/shared/vocabulary.mjs';
 import { asksHelp, declareCourses, fetchMain, hostMaskEnv, parseRunArgs, runMain, servedCourses } from '../../src/runner/main';
 import { drainLines, Runner, withTimestamps } from '../../src/runner/runner';
 import { BatonApi, BatonRefusal } from '../../src/runner/api';
-import { HARNESS_ADAPTERS, AGENT_PROMPT, selectHarness } from '../../src/runner/harness';
+import { HARNESS_ADAPTERS, AGENT_PROMPT, runtimeAgentActivityPaths, selectHarness } from '../../src/runner/harness';
 import { splitWords } from '../../src/defaults/agent-words';
 import { envAuth } from '../../src/runner/api';
 import { advanceHome, courseOf, dropCourse, freshSecret, holdHome, legNeeds, loadCourse, readHead } from '../../src/runner/home';
@@ -177,6 +177,16 @@ describe('the agent_command a runner runs (B-83)', () => {
     expect(selectHarness('opencode')?.usage(opencode)).toMatchObject({
       records: [{ id: 'o', model: 'zai/glm', input: 5, scope: 'main' }], children: [],
     });
+  });
+
+  it('only uses runtime store paths for matching argv and resolves them against the leg (S-BTN-41, B-390)', () => {
+    const activity = { command: 'node "agent.mjs"', paths: ['local.store', '/fixed.store', { env: 'STORE' }, { env: 'UNSET' }] };
+    const env = { STORE: '/leg/data/agent.store' };
+    expect(runtimeAgentActivityPaths(activity, ['node', 'agent.mjs'], '/checkout', env))
+      .toEqual(['/checkout/local.store', '/fixed.store', '/leg/data/agent.store']);
+    expect(runtimeAgentActivityPaths(activity, ['node', 'other.mjs'], '/checkout', env)).toBeNull();
+    expect(runtimeAgentActivityPaths(activity, ['node', 'agent.mjs', '--other'], '/checkout', env)).toBeNull();
+    expect(runtimeAgentActivityPaths({ ...activity, command: 'node "' }, ['node'], '/checkout', env)).toBeNull();
   });
 
   it('leaves completion criteria to the leg instructions in both briefings (B-317)', () => {
