@@ -3,12 +3,20 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import ts from 'typescript';
 
+const fingerprintOf = (tokens) => createHash('sha256').update(JSON.stringify(tokens)).digest('hex').slice(0, 16);
+const rowidNames = new Set(['ROWID', '_ROWID_', 'OID']);
+const interpolation = /\0[0-9a-f]{16}\0/g;
+
+function sqlTokens(sql) {
+  return [...sql.matchAll(/--[^\r\n]*|\/\*[\s\S]*?\*\/|'(?:''|[^'])*'|"(?:""|[^"])*"|`(?:``|[^`])*`|\[[^\]]*\]|[\w$]+|[^\s]/g)]
+    .map(([token]) => token)
+    .filter((token) => !token.startsWith('--') && !token.startsWith('/*'));
+}
+
 /** This is a debt linter, not a SQL parser. Tokenize enough to ignore comments and string
  *  values, and to tell scalar MAX from aggregate MAX even with nested calls and subqueries. */
 export function dialectUses(sql) {
-  const tokens = [...sql.matchAll(/--[^\r\n]*|\/\*[\s\S]*?\*\/|'(?:''|[^'])*'|"(?:""|[^"])*"|`(?:``|[^`])*`|\[[^\]]*\]|[\w$]+|[^\s]/g)]
-    .map(([token]) => token)
-    .filter((token) => !token.startsWith('--') && !token.startsWith('/*'));
+  const tokens = sqlTokens(sql);
   const words = tokens.map((token) => token.toUpperCase());
   const identifier = (word, legacyQuote = false) => {
     if (word == null || !/^[\w$"`\[']/.test(word)) return;
@@ -20,7 +28,7 @@ export function dialectUses(sql) {
   const uses = [];
   for (const [i, word] of words.entries()) {
     const next = words[i + 1];
-    if (identifier(word) === 'ROWID') uses.push('rowid');
+    if (rowidNames.has(identifier(word, words[i - 1] === '.'))) uses.push('rowid');
     if (word === 'PRAGMA' && identifier(next, true) !== undefined) uses.push('PRAGMA');
     if (word === 'INSERT' && next === 'OR') uses.push('INSERT OR');
     if (word === 'IS') {
@@ -43,7 +51,14 @@ export function dialectUses(sql) {
       }
     }
   }
-  return { uses, fingerprint: createHash('sha256').update(JSON.stringify(tokens)).digest('hex').slice(0, 16) };
+  return { uses, fingerprint: fingerprintOf(tokens) };
+}
+
+function looksLikeSql(tokens) {
+  // Recognize statements and common clause fragments, not arbitrary TypeScript templates.
+  const [first, ...rest] = tokens.map((token) => token.toUpperCase());
+  if (first === 'WITH') return rest.some((word) => /^(AS|SELECT|INSERT|UPDATE|DELETE)$/.test(word));
+  return /^(SELECT|INSERT|UPDATE|DELETE|REPLACE|PRAGMA|CREATE|ALTER|DROP|VALUES|WHERE|FROM|JOIN|EXPLAIN|VACUUM|ATTACH|DETACH)$/.test(first);
 }
 
 /** Check literals wherever defined, composing known fragments across interpolation boundaries. */
@@ -51,7 +66,14 @@ export function sourceUses(path, text) {
   const findings = [];
   const add = (variants, line) => {
     const seen = new Set();
-    for (const sql of variants) {
+    for (const variant of variants) {
+      const sql = variant.replace(interpolation, ' ');
+      if (sql !== variant && looksLikeSql(sqlTokens(sql))) {
+        // Include the opaque expression and its position in the debt fingerprint.
+        const fingerprint = fingerprintOf([sqlTokens(variant), variant.match(interpolation)]);
+        if (!seen.has(fingerprint)) findings.push({ key: `${path} | unresolved SQL interpolation | ${fingerprint}`, line });
+        seen.add(fingerprint);
+      }
       const { uses, fingerprint } = dialectUses(sql);
       if (seen.has(fingerprint)) continue;
       seen.add(fingerprint);
@@ -64,7 +86,16 @@ export function sourceUses(path, text) {
     add([text], 1);
   } else {
     const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true);
-    const opaque = (node) => { visit(node); return [' ']; };
+    // Let TypeScript bind lexical names, without loading imports, libraries or other files.
+    const options = { noLib: true, noResolve: true, allowJs: true, types: [] };
+    const host = ts.createCompilerHost(options);
+    host.getSourceFile = (name) => name === path ? source : undefined;
+    const checker = ts.createProgram([path], options, host).getTypeChecker();
+    const expanding = new Set();
+    const opaque = (node, inTemplate) => {
+      if (!expanding.size) visit(node);
+      return [inTemplate ? `\0${fingerprintOf(node.getText(source))}\0` : ' '];
+    };
     const combine = (left, right) => {
       const variants = new Set();
       for (const a of left) for (const b of right) {
@@ -73,26 +104,36 @@ export function sourceUses(path, text) {
       }
       return [...variants];
     };
-    const fragments = (node) => {
+    const fragments = (node, inTemplate = false) => {
       if (ts.isStringLiteralLike(node)) return [node.text];
-      if (ts.isParenthesizedExpression(node)) return fragments(node.expression);
+      if (ts.isParenthesizedExpression(node)) return fragments(node.expression, inTemplate);
+      if (inTemplate && ts.isIdentifier(node)) {
+        const decl = checker.getSymbolAtLocation(node)?.valueDeclaration;
+        if (decl && ts.isVariableDeclaration(decl) && decl.initializer &&
+            (decl.parent.flags & ts.NodeFlags.Const) && !expanding.has(decl)) {
+          expanding.add(decl);
+          const variants = fragments(decl.initializer, true) ?? opaque(decl.initializer, true);
+          expanding.delete(decl);
+          return variants;
+        }
+      }
       if (ts.isConditionalExpression(node)) {
-        const yes = fragments(node.whenTrue);
-        const no = fragments(node.whenFalse);
+        const yes = fragments(node.whenTrue, inTemplate);
+        const no = fragments(node.whenFalse, inTemplate);
         if (yes || no) {
-          visit(node.condition);
-          return [...new Set([...(yes ?? opaque(node.whenTrue)), ...(no ?? opaque(node.whenFalse))])];
+          if (!expanding.size) visit(node.condition);
+          return [...new Set([...(yes ?? opaque(node.whenTrue, inTemplate)), ...(no ?? opaque(node.whenFalse, inTemplate))])];
         }
       }
       if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken) {
-        const left = fragments(node.left);
-        const right = fragments(node.right);
-        if (left || right) return combine(left ?? opaque(node.left), right ?? opaque(node.right));
+        const left = fragments(node.left, inTemplate);
+        const right = fragments(node.right, inTemplate);
+        if (left || right) return combine(left ?? opaque(node.left, inTemplate), right ?? opaque(node.right, inTemplate));
       }
       if (ts.isTemplateExpression(node)) {
         let variants = [node.head.text];
         for (const { expression, literal } of node.templateSpans) {
-          variants = combine(variants, (fragments(expression) ?? opaque(expression)).map((part) => part + literal.text));
+          variants = combine(variants, (fragments(expression, true) ?? opaque(expression, true)).map((part) => part + literal.text));
         }
         return variants;
       }
