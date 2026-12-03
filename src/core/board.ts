@@ -139,6 +139,7 @@ export interface PostedDecisionOption {
   id: string;
   label?: string;
   recommended?: boolean;
+  hold?: 'parked';
   grants?: { leg: string; runs: number };
 }
 
@@ -707,6 +708,7 @@ function checkNormative(p: BoardPayload, repo?: string) {
               const option = o as Record<string, unknown>;
               if (option.label !== undefined && (typeof option.label !== 'string' || !DECISION_OPTION_LABEL.test(option.label))) fail(`${oat}.label`, 'must be one line of at most 100 characters');
               if (option.recommended !== undefined && typeof option.recommended !== 'boolean') fail(`${oat}.recommended`, 'must be a boolean');
+              if (option.hold !== undefined && (option.hold !== 'parked' || option.grants !== undefined)) fail(`${oat}.hold`, 'must be parked, without a grant');
               const oid = (o as Record<string, unknown>).id as string;
               if (seen.has(oid)) fail(`${oat}.id`, `${oid} appears twice`);
               seen.add(oid);
@@ -823,7 +825,7 @@ export function stationOf(st: PostedStation): PostedStation {
       id: d.id, leg: d.leg ?? null, asks: d.asks, url: d.url ?? null,
       // B-110: the question and the options, when posted — the owner's answer is one of these.
       ...(d.question != null ? { question: d.question } : {}),
-      ...(d.options?.length ? { options: d.options.map((o) => ({ id: o.id, ...(o.label !== undefined ? { label: o.label } : {}), ...(o.recommended ? { recommended: true } : {}), ...(o.grants ? { grants: { leg: o.grants.leg, runs: o.grants.runs } } : {}) })) } : {}),
+      ...(d.options?.length ? { options: d.options.map((o) => ({ id: o.id, ...(o.label !== undefined ? { label: o.label } : {}), ...(o.recommended ? { recommended: true } : {}), ...(o.hold ? { hold: o.hold } : {}), ...(o.grants ? { grants: { leg: o.grants.leg, runs: o.grants.runs } } : {}) })) } : {}),
     })),
     bars: Object.fromEntries(Object.entries(st.bars).map(([leg, tags]) => [leg, [...new Set(tags)].sort()])),
   };

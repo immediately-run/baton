@@ -1,0 +1,12 @@
+---
+title: B-449 review round 1
+description: Findings on the home graph, live decision evidence, owner-only verdicts and missing-next notices, and their fixes.
+---
+
+**Reviewed head:** `33886798b371b303f40e790c2456adaba5e80fd2`.
+**Verdict:** changes requested in [review round 1](https://github.com/immediately-run/baton/pull/570#pullrequestreview-6144559509).
+
+- **Blocking: the home graph never reaches the no-push wait.** [Finding](https://github.com/immediately-run/baton/pull/570#discussion_r4764567506). The home graph now records arrivals through the same reconcile support as the standard course. The scenario loads the checked-in graph and exercises all three answers.
+- **Blocking: journal turnover loses a live wait or its answer.** [Finding](https://github.com/immediately-run/baton/pull/570#discussion_r4764567515). Sync retains the relevant evidence and answers for the current fixed arrival outside the rolling window. The scenario fills both journals with another ticket's records.
+- **Blocking: a synthetic owner verdict starts another question after its answer.** [Finding](https://github.com/immediately-run/baton/pull/570#discussion_r4764567520). An answered owner-only verdict takes B-437's retest path; the scenario answers the owner question before completing a no-op fix.
+- **Should-fix: an intentional wait looks like a missing continuation.** [Finding](https://github.com/immediately-run/baton/pull/570#discussion_r4764567527). Missing-next notices are evaluated against the accepted decisions and hold, with no notice during the question or after parking.

@@ -109,7 +109,7 @@ export function decisionOptionActions(decision: string, options: readonly Posted
     id: o.id,
     ...(o.label !== undefined ? { label: o.label } : {}),
     ...(o.recommended ? { recommended: true } : {}),
-    action: `records this answer, closes the decision and its notices, and unblocks the ticket${o.grants ? `, granting the leg ‘${o.grants.leg}’ ${o.grants.runs} more run${o.grants.runs === 1 ? '' : 's'} beyond the course’s max_runs` : ''}`,
+    action: o.hold ? 'records this answer, closes the decision, and holds the ticket until an owner lifts the hold' : `records this answer, closes the decision and its notices, and unblocks the ticket${o.grants ? `, granting the leg ‘${o.grants.leg}’ ${o.grants.runs} more run${o.grants.runs === 1 ? '' : 's'} beyond the course’s max_runs` : ''}`,
   }));
 }
 /** R-BTN-78: a queued leg posted `waiting` this long without a break raises `baton:stalled`. */
@@ -658,7 +658,7 @@ export class Blocks {
         return false;
       }).map((d) => ({
         id: d.id, leg: d.leg && legs.has(d.leg) ? d.leg : '', asks: d.asks, url: d.url && repos().some((b) => underWebBase(d.url!, b.webBase)) ? d.url : null,
-        question: d.question ?? null, options: d.options?.length ? JSON.stringify(d.options.map((o) => ({ id: o.id, ...(o.label !== undefined ? { label: o.label } : {}), ...(o.recommended ? { recommended: true } : {}), ...(o.grants ? { grants: { leg: o.grants.leg, runs: o.grants.runs } } : {}) }))) : null,
+        question: d.question ?? null, options: d.options?.length ? JSON.stringify(d.options.map((o) => ({ id: o.id, ...(o.label !== undefined ? { label: o.label } : {}), ...(o.recommended ? { recommended: true } : {}), ...(o.hold ? { hold: o.hold } : {}), ...(o.grants ? { grants: { leg: o.grants.leg, runs: o.grants.runs } } : {}) }))) : null,
       }))
         .sort((a, b) => (a.id < b.id ? -1 : 1));
       const haveNeeds = (needsAll.get(id) ?? []).map((n) => `${n.leg}\u0000${n.resource}`).sort();
