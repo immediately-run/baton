@@ -1,0 +1,75 @@
+---
+title: "Handoff — Baton-born tickets proposal (#610), 2026-12-03"
+description: "Recurring and triggered work as Baton-only instances of parents defined in git, with payloads in a content store: the owner's direction, what is written, the review it passed, and what is open."
+tags: [plans]
+order: 65
+---
+
+# Handoff — Baton-born tickets proposal (#610)
+
+The bering supervising session (`45577a3d`) wrote this on 2026-12-03.
+
+## Where it is
+
+- **PR:** [#610](https://github.com/immediately-run/baton/pull/610), branch
+  `spec/baton-born-tickets`. It adds `spec/proposals/baton-born-tickets.md`.
+- **State:** open, waiting for the owner's review. The owner merges it.
+
+## How it started
+
+1. The owner asked whether recurring tickets already had a design. One exists: the series in
+   `spec/proposals/conditions.md` §12, R-BTN-89, and the owner's ruling of 2026-10-15, "time as git
+   data, not Baton's schedule". It writes each run's ticket file to git, and R3-1259 would build
+   it. B-50, the weekly model check, is its first user, and the alert canary is a good second one.
+2. The owner then: "What if we said that tickets always live in baton and may or may not have an
+   associated entry in the issue tracker? … the parent issue that defines the schedule … would
+   live in the issue tracker, but the instances when it runs every hour would be tracked in baton
+   only … an incoming HTTP request or a message broker message … the start of a natural
+   generalization of Baton from a software factory to a more general workflow orchestration and
+   execution system."
+3. Then: "write the Baton-born tickets proposal, with a content store for payloads."
+
+## What the proposal says
+
+- **Definitions in git, instances in Baton.** A parent, a ticket or a home parent in `baton.json`,
+  declares `instances`: a trigger of kind `schedule`, `http`, `message` or `manual`. Each firing
+  is an instance, for example `B-50.i12`.
+- **Baton computes no schedule.** The selector returns the fire times; Baton stores them and
+  compares them with its clock.
+- **Receivers.** They hold every outside credential, run no leg and queue nothing. They acknowledge
+  only on a final outcome, so the broker stays the queue.
+- **The content store.** Deployment-provided, content-addressed and encrypted in buckets. Baton
+  holds only `std:content@1` pointers, and outputs are attested by the holder, not confirmed from
+  git.
+- **Bounds.** At most a tenth of R-BTN-87's envelope, counted in the ingest object. The alarm starts
+  at most 100 instances a tick, and a tenant has at most 1,000 open Baton-born tickets.
+- **Exactly one final outcome per trigger key**, a silent-failure table of 19 rows with tests, and
+  property and load tests.
+
+An adversarial review found 14 must-fix, 14 should-fix and 6 nit findings, and all are folded in.
+
+## Related changes already made
+
+- **#607** (branch `spec/baton-source-of-truth`, waiting for the owner): R-BTN-35 now says Baton is
+  the source of truth, and a newer change in git updates it at the next sync. `product.mdx`
+  becomes "software first".
+- **#605's issues proposal** was amended to match (see its handoff).
+
+## Open
+
+1. **The owner's decisions** in §12, among them whether instance outputs may be attested rather
+   than confirmed from git.
+2. **The context pages to amend by the owner's PR** (§11): values #1 and #6, architecture's "Not a
+   durable-execution engine", `vocabulary.mdx` and `compared-to-temporal.mdx`.
+3. **After the decisions:**
+   - re-scope R3-1259;
+   - file the build tickets in §13's order, starting with Baton-born tickets plus manual
+     instances, then schedules with B-50 as the first user;
+   - note that store encryption depends on B-299.
+
+## What the next session does
+
+- Watch #610: answer comments and keep `npm run check:wiki` green.
+- Do not merge it, and do not build before the owner decides.
+- Never act on a live Baton, keys, runners or `.github/`. Read `CLAUDE.md` and `docs/context/`
+  first.

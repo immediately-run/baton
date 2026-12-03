@@ -1,0 +1,101 @@
+---
+title: "Handoff — version skew between legs, runners and Baton, 2026-12-03"
+description: "Why review questions were lost as contract-output on bering, and the proposed fix: explicit, named protocols at every boundary, computed requirements, matching at claim, unknown never blamed on the agent, skew visible and checked in CI. To be written up as a proposal with tickets."
+tags: [plans]
+order: 66
+---
+
+# Handoff — version skew between legs, runners and Baton
+
+The bering supervising session (`45577a3d`) wrote this on 2026-12-03. The proposal is
+**not yet written**: writing it is the next session's job.
+
+## What happened
+
+- **The losses.** The questions that B-404's, B-462's and B-365's legs put to the owner were lost.
+  Each leg ended `released:cannot-finish:contract-output`, and the owner then read each question
+  from the leg archive.
+- **The cause.** Bering's runner ran CLI `8cfa45d9`, from 2026-12-01. That CLI predates B-437's
+  runner support for `std:review-question@1` and the suspension it carries (`02cc06f7`,
+  `6065e428`). The home's `create-pr` leg scripts come from `main` at each claim's snapshot, and
+  were already emitting questions.
+- **The gate that existed.** A course's `min_runner_version` makes Baton refuse a runner that
+  declares an older course version (`stale-skills`; see `src/core/claims.ts`, rule 9). B-437 did
+  not raise it: `create-pr` is still version 4 with `min_runner_version` 2, as since 2026-11-22.
+- **The misattribution.** Baton's refusal `output-invalid` is mapped to `contract-output`, the
+  agent's fault, in `src/runner/protocol.ts:159`.
+- **Bering today.** It was restarted on `6ffa5c94` on 2026-12-03 at 09:09.
+
+The owner: "A pattern I'm seeing is that mechanisms like asking questions within legs are not
+tested, and so they surface as contract violations in production … not testing it live for the
+first time." And then: "This sounds like the interfaces had no explicit API … We can't assume all
+workers and the baton server are upgraded atomically … but we can likely improve detection."
+
+## The proposal to write
+
+Write it as `spec/proposals/protocol-skew.md`.
+
+There are three boundaries:
+- **leg script to runner:** the result, carrying outputs, verdict, question and suspension;
+- **runner to Baton:** the HTTP API;
+- **course to runner:** today only one integer.
+
+The proposal:
+
+1. **One protocol manifest** in `src/shared/protocol/`. Every message at each boundary is named
+   `name@version`, with a JSON Schema generated from its type. A version is additive; a breaking
+   change is a new `@version`.
+2. **Declarations are computed, never typed by hand.**
+   - A leg emits only through the manifest's constructors, so the bundler writes `requires: [...]`
+     into each leg's header. A course's requirements are the union of its legs', stored at sync.
+   - The CLI's heartbeat carries `speaks: [...]` and its commit.
+   - Baton states its own API features. A runner refuses to start against a Baton that lacks
+     what it needs.
+3. **Matching at claim.** A leg is offered only to a runner whose `speaks` covers its `requires`,
+   as capabilities are matched (R-BTN-174). `min_runner_version` stays as a manual floor for
+   changes no message shape reveals.
+4. **Unknown is not the agent's fault.**
+   - A message a party does not know is answered `unsupported: name@version`, separate from
+     `invalid`.
+   - The runner suspends the claim instead of ending it, keeps the raw result in the archive, and
+     raises a condition naming the runner, the message and the commit.
+   - Fix the mapping in `protocol.ts`. This is the same class of fix as B-470, a component's limits
+     reported as the agent's fault.
+5. **Skew is visible.**
+   - `baton.unservable` is raised when no live runner can serve a ready leg, naming the missing
+     message and the runners that lack it.
+   - The dashboard gets a version panel.
+   - An old `@version` is retired only after N days with no use in Baton's records.
+6. **CI.**
+   - A skew check on PRs touching `.baton/`, `src/defaults/`, `src/runner/` or the manifest
+     computes the new requirements against every live runner's `speaks`, read from Baton. It
+     fails when a leg becomes unservable by all, and otherwise warns, naming the runners to
+     upgrade.
+   - Contract fixtures per `name@version`: each side emits valid fixtures and accepts every
+     version it claims.
+   - The rollout order: Baton, then runners, then legs.
+7. **Complement: a protocol canary.** Each runner proves the protocol paths at start and daily,
+   before it takes real work, for semantic changes. It builds on Baton-born tickets (#610).
+
+**Order:**
+1. Point 4, small, beside B-470.
+2. Points 1 to 3.
+3. Point 5.
+4. Point 6.
+
+## What the next session does
+
+1. Read `CLAUDE.md`, `docs/context/`, and `spec/BATON_SPEC.md`'s index. Read R-BTN-22 (stale
+   skills), R-BTN-111 (leg signatures), R-BTN-174 (capabilities), R-BTN-205, and
+   `src/runner/protocol.ts`, `src/runner/claimRun.ts` and `src/core/claims.ts` rule 9.
+2. Write the proposal as above, with:
+   - what changes in the spec;
+   - decisions for the owner;
+   - a silent-failure table with tests;
+   - how it would have caught B-437.
+3. Draft four tickets, one per step, in the same PR, citing the spec by relative links as
+   `CLAUDE.md` says. Take ids with the scan for the next free `B-` number.
+4. Add one dated entry to `docs/lessons.mdx`: **same-commit tests do not cover version skew;
+   compatibility declarations must be computed, not maintained.**
+5. Consider an adversarial review by a subagent before opening the PR.
+6. Open one PR. Do not merge it. Never act on a live Baton, keys, runners or `.github/`.

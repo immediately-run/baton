@@ -1,0 +1,70 @@
+---
+title: "Handover — supervising bering's runner, from 2026-12-03"
+description: "Bering's runner on CLI 6ffa5c94 since 2026-12-03 09:09, the half-hourly check, pending hand merges, what waits on the owner, and which topics moved to their own sessions. Read with the 2026-12-02 handover."
+tags: [plans]
+order: 69
+---
+
+# Handover — supervising bering's runner, from 2026-12-03
+
+The bering supervising session (`45577a3d`) wrote this on 2026-12-03 at about 09:30. It updates
+[the 2026-12-02 handover](supervisor-handover-2026-12-02.mdx). The standing rules there, and the
+owner's approvals of 2026-11-30 and 2026-12-02, still apply.
+
+## The runner
+
+- **The process.** Session `run-20261203-090913-r1`, node PID 2832541, in tmux `0:1`, started by
+  `~/factory/bin/start-runner-6ffa5c94-fh141b907-c4.sh`.
+  - The CLI is pinned at `6ffa5c94`, in its own checkout, `~/factory/baton-cli-6ffa5c94`.
+  - The executor is unchanged (`fieldhouse-141b907`, `sha256:3f94da87…`), at concurrency 4.
+  - The log is `~/factory/logs/runner-run-20261203-090913-r1.log`.
+  - The old checkout `~/factory/baton-cli` and its 8cfa45d9 script are kept, for rolling back.
+- **Why it moved.** The owner, 2026-12-03: "Restarting bering on 6ffa5c94 - can you do this?".
+  8cfa45d9 lost review questions to the owner as `contract-output`, on B-404, B-462 and B-365.
+  Confirm that the first question on 6ffa5c94 suspends instead.
+- **For the owner: a capability.** The runner warns that it declares `create-pr, llm-call, key:zai`
+  without `runner:claim-evidence`, which the `archive` legs require
+  (`.baton/courses/*/sync.mjs`, `create-pr/course.json:141`). So it can never claim an archive
+  leg. Declaring it is a change to the start script's `--capabilities`, within the owner's grant.
+  The 8cfa45d9 runner had the same gap.
+- **The restart's trap.** The watcher that typed the start command into the pane hit a stray
+  character (`íbash`). Clear the line (`C-u`) before typing into a pane.
+
+## Pending by hand (the half-hourly check carries them)
+
+- **#594 (B-377).** The owner: "retry and accept the byte comparison". It was retried with the
+  owner key, and bering's merge leg claimed it at 09:09. Merge when:
+  - its preflight is green on `12dc9380` against current `main`;
+  - the guard is clear.
+
+  That stands in for a review of that head. Then close the ticket by PR.
+- **#571 (B-461).** A `.baton` PR, landed by the hand rule.
+
+## Waiting on the owner
+
+- **B-365's review question:** "Should B-365 retain the production no-restart criterion or move that
+  criterion to a separate executor ticket?" The reviewer recommends retaining it and blocking
+  B-365 on a separate executor prerequisite.
+- **B-462's direction:** plan its prerequisites (recommended), or pause it.
+- **B-404's sync-pin PR** (`.github/`), the bundle gate and the B-465 follow-up. See the landing
+  handoff.
+- **Merging #604, #605, #607 and #610.**
+- **Still open:** B-456; runner grants; publishing CLI 0.1.5.
+
+## Moved to their own sessions (2026-12-03)
+
+The owner asked for each topic to have its own session:
+- [issues and alerting, #605](handoff-2026-12-03-issues-alerting.mdx);
+- [Baton-born tickets, #610](handoff-2026-12-03-baton-born-tickets.mdx);
+- [version skew](handoff-2026-12-03-protocol-skew.mdx);
+- [landing `.baton` PRs](handoff-2026-12-03-baton-pr-landing.mdx);
+- [the PRs waiting for the owner, #604 and #607](handoff-2026-12-03-owner-review-prs.mdx).
+
+This session keeps only the runner, the hand merges and the records.
+
+## Records
+
+- Interventions go on branch `docs/interventions-1202i`, worktree `ny/` in the session scratchpad,
+  through `rec.sh`.
+- Open a records PR when convenient, after `npm run check:wiki` and
+  `node scripts/link-spec-refs.mjs --check`.
