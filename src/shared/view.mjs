@@ -366,9 +366,7 @@ function eventLine(kind, row) {
     case 'leg-finished': return `leg ${leg} finished${at}${next}`;
     case 'leg-abandoned': return `leg ${leg} abandoned${typeof d.end_reason === 'string' ? ` (${d.end_reason})` : ''}`;
     case 'position-confirmed': return `position confirmed${at}`;
-    case 'position-replaced': return `position replaced${at}`;
     case 'git-moved': return `git moved the ticket${typeof d.to === 'string' ? ` to ${d.to}` : at}`;
-    case 'regressed': return `git has the ticket back${at}`;
     case 're-routed': return `re-routed${typeof row.next_leg === 'string' && row.next_leg ? ` to ${row.next_leg}` : ''}`;
     case 'blocked': return `blocked${Array.isArray(d.blocks) ? ` (${d.blocks.length} block${d.blocks.length === 1 ? '' : 's'})` : ''}`;
     case 'unblocked': return `unblocked${Array.isArray(d.cleared) ? ` (${d.cleared.length} cleared)` : ''}`;

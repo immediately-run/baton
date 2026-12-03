@@ -516,7 +516,7 @@ function legsOut(graph: CourseGraph, station: string, runs: Map<string, number>)
  * edge from where the ticket stood (a close that is not one — a leg that does not leave that
  * station, a `reached` the leg cannot reach, a leg past its `max_runs` — is ignored, as
  * R-BTN-83's `locate` ignores one). The queued leg is the last close's `next` when that leaves
- * the station (`next_source: marker`), else the first leg the course file lists leaving it
+ * the station, else the first leg the course file lists leaving it
  * (`course`). With no close the ticket is at its frontmatter's `station` when it names one
  * (the migration's record), else `start`, its `start_leg` waiting while a dependency is not
  * closed done or an open child blocks it, as the `create-pr` course waits `implement`. */
@@ -569,7 +569,7 @@ export function stationsTickets(ctx: TicketsCtx): StationsResult {
       return ctx.waits?.(t, leg) ?? null;
     };
     stations[t.id] = {
-      station, path, next_leg: nextLeg, next_source: fromMarker ? 'marker' : 'course', handoff_url: null,
+      station, path, next_leg: nextLeg, next_source: 'course', handoff_url: null,
       next: out.map((leg) => {
         const w = waitOf(leg);
         return { leg, state: w ? 'waiting' : 'ready', waiting_on: w };
