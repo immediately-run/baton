@@ -2286,10 +2286,9 @@ async function mappedHomePr(ask, run2) {
   const [pr] = prs;
   return { branch: pr.headRefName, oid: pr.headRefOid, ...pr.draft ? { ready: () => forge.ready(pr) } : {} };
 }
-async function readySiblingDrafts(ask, run2, verifyHome) {
-  if (!ask.repositories?.length) return false;
+async function readyDrafts(ask, run2, homeGate) {
   const home = ask.forge_home?.path ?? originSlug(run2, ask.checkout);
-  const siblings = [...new Set(ask.repositories.map((repo) => repo.toLowerCase()))].filter((repo) => repo !== home?.toLowerCase());
+  const siblings = [...new Set((ask.repositories ?? []).map((repo) => repo.toLowerCase()))].filter((repo) => repo !== home?.toLowerCase());
   const mapped = [];
   for (const repo of siblings) {
     const target = ask.forge_home ? targetOf(ask, repo) : legacySibling(repo);
@@ -2300,10 +2299,11 @@ async function readySiblingDrafts(ask, run2, verifyHome) {
     }
   }
   const drafts = mapped.filter(({ pr }) => pr.draft);
-  if (!drafts.length) return false;
+  if (!drafts.length && !homeGate?.ready) return false;
   const checks = await Promise.all(mapped.map(async ({ forge, pr }) => ({ checks: await forge.headChecks(pr.headRefOid) })));
   if (siblingCiOf(checks) !== "green") return true;
-  verifyHome?.();
+  homeGate?.verify();
+  await homeGate?.ready?.();
   for (const { forge, pr, repo } of drafts) {
     try {
       const entry = ask.forge_repositories?.find((r) => r.path.toLowerCase() === repo);
@@ -2313,7 +2313,7 @@ async function readySiblingDrafts(ask, run2, verifyHome) {
       throw new LegError("error.transient", `could not mark ${repo}#${pr.number} ready: ${msg(e)}`);
     }
   }
-  return true;
+  return mapped.length > 0;
   function legacySibling(repo) {
     let remote;
     try {
@@ -3307,17 +3307,17 @@ async function runTests(ctx, course, leg, shipped) {
   const merged = await alreadyMerged(ctx, entry, siblings, ticketText);
   if (merged) return merged;
   const selected = await gateBranch(ctx, entry, siblings, ticketText);
-  const readySiblings = (verifyHome2) => readySiblingDrafts({
+  const draftAsk = {
     ...ctx,
     repositories: siblings,
     prRefs: ticketPrRefs(ticketText),
     branchPatterns: [entry.branch_pattern ?? DEFAULT_BRANCH_PATTERN, entry.previous_branch_pattern].filter((p) => !!p)
-  }, legRun, verifyHome2);
+  };
   if (!selected) {
     const home = (ctx.forge_home?.path ?? homeSlug(ctx.checkout))?.toLowerCase();
     const others = siblings.filter((repo) => repo.toLowerCase() !== home);
     if (others.length) {
-      const siblingDraftGate2 = await readySiblings();
+      const siblingDraftGate2 = await readyDrafts(draftAsk, legRun);
       if (process.env.BATON_VERBOSE) process.stderr.write(heading + "no PR branch at home; the gate is the CI of " + others.join(", ") + "\n");
       return { reached: station, next: siblingDraftGate2 ? null : reviewed ? "merge" : "review", suspend: true, tests: "ci", repositories: others };
     }
@@ -3332,15 +3332,17 @@ async function runTests(ctx, course, leg, shipped) {
     }
     fetchPrHead(ctx.checkout, branch, tested);
   };
-  if (verdict.tests === "green" && selected.ready) {
-    verifyHome();
-    try {
-      await selected.ready();
-    } catch (e) {
-      throw new LegError("error.transient", `could not mark the draft on ${branch} ready: ${e.message}`);
-    }
-  }
-  const siblingDraftGate = verdict.tests === "green" && await readySiblings(verifyHome);
+  const markHomeReady = selected.ready;
+  const siblingDraftGate = verdict.tests === "green" && await readyDrafts(draftAsk, legRun, {
+    verify: verifyHome,
+    ready: markHomeReady && (async () => {
+      try {
+        await markHomeReady();
+      } catch (e) {
+        throw new LegError("error.transient", `could not mark the draft on ${branch} ready: ${e.message}`);
+      }
+    })
+  });
   const conflict = reviewed && verdict.tests === "red" && candidateTree === "conflict";
   if (process.env.BATON_VERBOSE) process.stderr.write(heading + `${branch} at ${tested.slice(0, 10)} with default ${base.slice(0, 10)} (${station})
 `);
