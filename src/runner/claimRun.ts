@@ -131,6 +131,8 @@ type TicketVersionCheck = { why: string | null; read: { version: string; read_di
   | { startFailed: typeof HOST_PLACEMENT_END; why: null }
   | { hostCheck: HostCheck; why: null };
 
+type ProbeBrief = Pick<Brief, 'snapshot_sha' | 'needs' | 'passes'>;
+
 interface LegExecution {
   outcome: LegOutcome;
   pre: WorkedLeg | null;
@@ -164,24 +166,21 @@ interface ClaimHost {
 export class ClaimRun {
   hostCheck?: HostCheck;
 
-  private sessionCheck(kind: SessionKind, error: unknown, needs?: Brief['needs'], phase: 'start' | 'wrapper' | 'authentication' = 'start'): HostCheck {
+  private sessionCheck(kind: SessionKind, error: unknown, brief: ProbeBrief, phase: 'start' | 'wrapper' | 'authentication' = 'start'): HostCheck {
     const status = authStatus(error);
     return {
+      key: JSON.stringify([phase, kind, brief.needs ?? [], phase === 'authentication' ? null : brief.passes ?? 1]),
       cause: phase === 'wrapper' ? 'the leg wrapper could not start' : status ? `executor authentication refused (${status}) for ${kind}` : `the executor could not start a ${kind} session`,
-      probe: async (signal) => {
+      probe: async (signal, session) => {
         signal.throwIfAborted();
-        if (status && this.executor.authenticationHealth) return this.executor.authenticationHealth(needs ?? [], signal);
-        if (phase === 'authentication') return false; // An idle start does not prove request authentication.
-        const handle = await this.executor.start({ brief: {
+        // An idle start cannot show that an exec request authenticates again.
+        if (phase === 'authentication') return this.executor.authenticationHealth?.(brief.needs ?? [], signal) ?? false;
+        const scratch = claimScratch();
+        return session({
           kind, session_id: `${kind}-probe-${randomBytes(6).toString('hex')}`, checkout: this.checkout,
-          wrapper: LEG_PROCESS, paths: [], env: {}, ...(needs ? { needs } : {}),
-        } });
-        try {
-          signal.throwIfAborted();
-          return phase !== 'wrapper' || await this.wrapperHealthy(handle, signal);
-        } finally {
-          await this.executor.stop(handle, 'host-probe');
-        }
+          ...brief, wrapper: LEG_PROCESS, paths: [scratch], env: {}, scope: [...this.o.homeScope],
+        }, async (handle) => phase !== 'wrapper' || this.wrapperHealthy(handle, signal),
+        () => rmSync(scratch, { recursive: true, force: true }));
       },
     };
   }
@@ -201,13 +200,34 @@ export class ClaimRun {
 
   private sourceCheck(claim: ClaimAnswer): TicketVersionCheck {
     return { why: null, hostCheck: {
+      key: 'ticket-source',
       cause: 'the ticket source check could not run',
-      probe: async (signal) => {
+      probe: async (signal, session) => {
+        // The next claim will use the posted head, not necessarily the failed claim's blob
+        // or the tip of a branch that has not synced yet. Never move a live checkout to it.
+        const sha = await this.o.api.boardSnapshot(this.o.repository);
+        signal.throwIfAborted();
+        if (!sha || !ensureSha(this.o.home, sha, () => this.o.fetch?.(this.o.home))) return false;
         const scratch = claimScratch();
+        const checkout = join(scratch, 'checkout');
+        const dispose = () => rmSync(scratch, { recursive: true, force: true });
+        let ownedBySession = false;
         try {
-          const result = await this.verifyTicketVersion(claim, scratch, signal);
-          return !('hostCheck' in result || 'startFailed' in result);
-        } finally { rmSync(scratch, { recursive: true, force: true }); }
+          const file = extractTicketSource(this.o.home, sha, scratch);
+          await prepareClone(this.o.home, checkout, sha, claim.default_branch ?? null);
+          if (file == null) {
+            await this.readMarkdownVersion(claim, claim.version ?? '', checkout);
+            return true;
+          }
+          ownedBySession = true;
+          return await session({
+            kind: 'source', session_id: `source-probe-${randomBytes(6).toString('hex')}`, checkout,
+            snapshot_sha: sha, wrapper: LEG_PROCESS, paths: [scratch], env: {}, scope: [...this.o.homeScope],
+          }, async (handle) => {
+            await this.readBySource(handle, file, claim, claim.version ?? '', checkout, signal);
+            return true;
+          }, dispose);
+        } finally { if (!ownedBySession) dispose(); }
       },
     } };
   }
@@ -495,14 +515,14 @@ export class ClaimRun {
    *  at the call's end; every other call's stderr is the verbose drain, masked of classes 5 and
    *  6 and of the leg's class 7 set — those calls run in the leg's session, with the same
    *  environment its literals came from. */
-  private wrapperCall(h: Handle, call: string, script: string, args: unknown[], timeout_s?: number, sink?: () => ReturnType<ClaimRun['legSink']>): Running {
+  private wrapperCall(h: Handle, call: string, script: string, args: unknown[], timeout_s?: number, sink?: () => ReturnType<ClaimRun['legSink']>, cwd = this.checkout): Running {
     const leg = sink?.();
     // R-BTN-144 (S-BTN-119): the call's slot and its class 7 set are bound here, as the call
     // starts, not re-read as each line arrives: a set assigned or replaced while the
     // call streams (the slot's next leg) never masks this call's lines.
     const secrets = this.legSecrets;
     return this.executor.exec(h, ['node', LEG_PROCESS, call, script], {
-      cwd: this.checkout, stdin: `${JSON.stringify(args)}\n`, ...(timeout_s ? { timeout_s } : {}),
+      cwd, stdin: `${JSON.stringify(args)}\n`, ...(timeout_s ? { timeout_s } : {}),
       // R-BTN-144: what a leg's stderr carries leaves masked — class 5 and class 6 by the shared
       // pattern, the leg's own class 7 set with it while its run streams, and by the drain after.
       // B-108: a drained line is leg activity either way — the beat's liveness line counts it.
@@ -550,7 +570,7 @@ export class ClaimRun {
    *  B-190 (R-BTN-84): a read that succeeded is also the claim's recorded read — its digest
    *  joins the run's inputs (`leg_run_inputs`), so replay re-reads the same way and compares.
    *  B-252: the read's `ticket` rides back too, for a pathless ticket's leg file (below). */
-  private async verifyTicketVersion(claim: ClaimAnswer, scratch: string, probe?: AbortSignal): Promise<TicketVersionCheck> {
+  private async verifyTicketVersion(claim: ClaimAnswer, scratch: string): Promise<TicketVersionCheck> {
     const version = typeof claim.version === 'string' ? claim.version : '';
     const how = (claim.ticket_source ?? null) as { versions?: string | null } | null;
     if (version === '' || how?.versions == null) return { why: null, read: null };
@@ -559,81 +579,75 @@ export class ClaimRun {
     let file: string | null;
     try { file = extractTicketSource(this.o.home, claim.snapshot_sha as string, scratch); }
     catch { return this.sourceCheck(claim); }
-    if (file != null) return await this.verifyBySource(file, claim, version, scratch, probe);
+    if (file != null) return await this.verifyBySource(file, claim, version, scratch);
+    try { return await this.readMarkdownVersion(claim, version, this.checkout); }
+    catch { return this.sourceCheck(claim); }
+  }
+
+  private async readMarkdownVersion(claim: ClaimAnswer, version: string, checkout: string): Promise<TicketVersionCheck> {
     const src = MARKDOWN_SOURCE as unknown as Record<string, unknown>;
     // A source that declares neither `versions` nor `read` is read as declaring nothing (§4.2):
     // an existing custom source keeps working until it opts in.
     if (typeof src.versions !== 'string' || !['pinned', 'current'].includes(src.versions)) return { why: null, read: null };
-    if (typeof src.read !== 'function') return this.sourceCheck(claim);
+    if (typeof src.read !== 'function') throw new Error('markdown ticket source has no read');
     const read = src.read as (id: string, o: { version?: string; checkout?: string }) => Promise<{ version?: unknown; ticket?: unknown } | null>;
     const id = bareTicketId({ id: claim.ticket_id });
-    try {
-      if (src.versions === 'pinned') {
-        const out = await read(id, { version, checkout: this.checkout });
-        if (out == null || out.ticket == null) return { why: `the ticket cannot be read at its version ${version.slice(0, 16)}`, read: null };
-        return { why: null, read: { version, read_digest: digestOfRead(out.ticket) }, ticket: out.ticket };
-      }
-      const out = await read(id, { checkout: this.checkout });
-      if (out == null) return { why: 'the ticket source no longer reads the ticket', read: null };
-      if (out.version !== version) return { why: `the ticket's version is ${typeof out.version === 'string' && out.version !== '' ? out.version.slice(0, 16) : '(none)'}, the claim's ${version.slice(0, 16)}`, read: null };
+    if (src.versions === 'pinned') {
+      const out = await read(id, { version, checkout });
+      if (out == null || out.ticket == null) return { why: `the ticket cannot be read at its version ${version.slice(0, 16)}`, read: null };
       return { why: null, read: { version, read_digest: digestOfRead(out.ticket) }, ticket: out.ticket };
-    } catch {
-      return this.sourceCheck(claim);
     }
+    const out = await read(id, { checkout });
+    if (out == null) return { why: 'the ticket source no longer reads the ticket', read: null };
+    if (out.version !== version) return { why: `the ticket's version is ${typeof out.version === 'string' && out.version !== '' ? out.version.slice(0, 16) : '(none)'}, the claim's ${version.slice(0, 16)}`, read: null };
+    return { why: null, read: { version, read_digest: digestOfRead(out.ticket) }, ticket: out.ticket };
   }
 
   /** §4.5 (R-BTN-74) through the executor: the source's `versions` and `read`, each a wrapper call
    *  in one `source` session, stopped when the check ends. Same answers as the in-process check. */
-  private async verifyBySource(file: string, claim: ClaimAnswer, version: string, scratch: string, probe?: AbortSignal): Promise<TicketVersionCheck> {
+  private async verifyBySource(file: string, claim: ClaimAnswer, version: string, scratch: string): Promise<TicketVersionCheck> {
     let handle: Handle;
-    const brief = { session_id: `source-${probe ? 'probe-' : ''}${randomBytes(6).toString('hex')}`, snapshot_sha: String(claim.snapshot_sha ?? ''), paths: [scratch], env: this.baseEnv() };
+    const snapshot_sha = claim.snapshot_sha;
     try {
-      probe?.throwIfAborted();
-      handle = probe
-        ? await this.executor.start({ brief: { kind: 'source', ...brief, checkout: this.checkout, wrapper: LEG_PROCESS, scope: [...(this.o.homeScope ?? [])] } })
-        : await this.startSession('source', brief);
+      handle = await this.startSession('source', { session_id: `source-${randomBytes(6).toString('hex')}`, snapshot_sha, paths: [scratch], env: this.baseEnv() });
     } catch (e) {
       if (isPlacementFailure(e)) return { startFailed: HOST_PLACEMENT_END, why: null };
-      return { hostCheck: this.sessionCheck('source', e), why: null };
+      return { hostCheck: this.sessionCheck('source', e, { snapshot_sha }), why: null };
     }
     try {
-      const call = async (fn: string, args: unknown[]) => {
-        probe?.throwIfAborted();
-        const running = this.wrapperCall(handle, fn, file, args, probe ? 10 : 120);
-        const kill = () => running.kill();
-        probe?.addEventListener('abort', kill, { once: true });
-        try {
-          const out = wrapperOutcome((await running.result).stdout);
-          if (!out?.ok) throw new Error('ticket source call failed');
-          return out.result;
-        } finally { probe?.removeEventListener('abort', kill); }
-      };
-      let versions: unknown;
-      try {
-        versions = await call('describe', []);
-      } catch {
-        return this.sourceCheck(claim);
-      }
-      const v = (versions ?? {}) as { versions?: unknown; read?: boolean };
-      if (typeof v.versions !== 'string' || !['pinned', 'current'].includes(v.versions)) return { why: null, read: null };
-      if (!v.read) return this.sourceCheck(claim);
-      const id = bareTicketId({ id: claim.ticket_id });
-      try {
-        if (v.versions === 'pinned') {
-          const out = await call('read', [id, { version, checkout: this.checkout }]) as { ticket?: unknown } | null;
-          if (out == null || out.ticket == null) return { why: `the ticket cannot be read at its version ${version.slice(0, 16)}`, read: null };
-          return { why: null, read: { version, read_digest: digestOfRead(out.ticket) }, ticket: out.ticket };
-        }
-        const out = await call('read', [id, { checkout: this.checkout }]) as { version?: unknown; ticket?: unknown } | null;
-        if (out == null) return { why: 'the ticket source no longer reads the ticket', read: null };
-        if (out.version !== version) return { why: `the ticket's version is ${typeof out.version === 'string' && out.version !== '' ? out.version.slice(0, 16) : '(none)'}, the claim's ${version.slice(0, 16)}`, read: null };
-        return { why: null, read: { version, read_digest: digestOfRead(out.ticket) }, ticket: out.ticket };
-      } catch {
-        return this.sourceCheck(claim);
-      }
+      return await this.readBySource(handle, file, claim, version, this.checkout);
+    } catch {
+      return this.sourceCheck(claim);
     } finally {
       await this.executor.stop(handle, 'source-checked').catch(() => {});
     }
+  }
+
+  private async readBySource(handle: Handle, file: string, claim: ClaimAnswer, version: string, checkout: string, probe?: AbortSignal): Promise<TicketVersionCheck> {
+    const call = async (fn: string, args: unknown[]) => {
+      probe?.throwIfAborted();
+      const running = this.wrapperCall(handle, fn, file, args, probe ? 10 : 120, undefined, checkout);
+      const kill = () => running.kill();
+      probe?.addEventListener('abort', kill, { once: true });
+      try {
+        const out = wrapperOutcome((await running.result).stdout);
+        if (!out?.ok) throw new Error('ticket source call failed');
+        return out.result;
+      } finally { probe?.removeEventListener('abort', kill); }
+    };
+    const v = (await call('describe', []) ?? {}) as { versions?: unknown; read?: boolean };
+    if (v.versions !== 'pinned' && v.versions !== 'current') return { why: null, read: null };
+    if (!v.read) throw new Error('ticket source has no read');
+    const id = bareTicketId({ id: claim.ticket_id });
+    if (v.versions === 'pinned') {
+      const out = await call('read', [id, { version, checkout }]) as { ticket?: unknown } | null;
+      if (out == null || out.ticket == null) return { why: `the ticket cannot be read at its version ${version.slice(0, 16)}`, read: null };
+      return { why: null, read: { version, read_digest: digestOfRead(out.ticket) }, ticket: out.ticket };
+    }
+    const out = await call('read', [id, { checkout }]) as { version?: unknown; ticket?: unknown } | null;
+    if (out == null) return { why: 'the ticket source no longer reads the ticket', read: null };
+    if (out.version !== version) return { why: `the ticket's version is ${typeof out.version === 'string' && out.version !== '' ? out.version.slice(0, 16) : '(none)'}, the claim's ${version.slice(0, 16)}`, read: null };
+    return { why: null, read: { version, read_digest: digestOfRead(out.ticket) }, ticket: out.ticket };
   }
 
   /** B-127 (R-BTN-66 as amended, R-BTN-133's verified tree extended): the signed-control record
@@ -1453,18 +1467,19 @@ export class ClaimRun {
     const sink = this.legSink(legSecrets);
     if (this.claimLost()) return { kind: 'lease-lost' };
     const needs = (course.graph?.legs.get(leg)?.requires ?? []).filter(isInferenceNeed);
+    const probeBrief: ProbeBrief = {
+      snapshot_sha: String((ctx.snapshot as { sha?: string })?.sha ?? ''), needs,
+      ...(typeof ctx.passes === 'number' && ctx.passes > 1 ? { passes: ctx.passes } : {}),
+    };
     let handle: Handle;
     try {
       handle = await this.startSession('leg', {
         session_id: sessionId, ...(typeof ctx.run_id === 'string' ? { run_id: ctx.run_id } : {}), ticket: String((ctx.ticket as { id?: string })?.id ?? ''), leg,
-        snapshot_sha: String((ctx.snapshot as { sha?: string })?.sha ?? ''), paths: [scratch, course.scratch, ...(ctx.reads_only === true && this.o.home !== this.checkout ? [this.o.home] : [])], env,
+        ...probeBrief, paths: [scratch, course.scratch, ...(ctx.reads_only === true && this.o.home !== this.checkout ? [this.o.home] : [])], env,
         channel: channel ? channel.path : null,
         // R-BTN-107: the brief carries the leg's autonomy as a hint — the raise check below is
         // what enforces it, whatever the executor does with the hint.
         autonomous: course.graph?.legs.get(leg)?.autonomous === true,
-        needs,
-        // B-433: the run's blind passes, for the executor to provide each pass's model (R-BTN-107).
-        ...(typeof ctx.passes === 'number' && ctx.passes > 1 ? { passes: ctx.passes } : {}),
         ...(ctx.reads_only === true ? { reads_only: true } : {}),
       });
     } catch (e) {
@@ -1472,7 +1487,7 @@ export class ClaimRun {
       channel?.close();
       if (this.legChannel === channel) this.legChannel = null;
       if (isPlacementFailure(e)) return { kind: 'host-placement' };
-      return { kind: 'host-check', check: this.sessionCheck('leg', e, needs) };
+      return { kind: 'host-check', check: this.sessionCheck('leg', e, probeBrief) };
     }
     // R-BTN-113: an executor whose handle names its session's link — the runner reports it on
     // every beat and the raise check reads it as the run's link.
@@ -1508,11 +1523,11 @@ export class ClaimRun {
     }
     let running: Running;
     try { running = this.wrapperCall(handle, 'run', script, [{ ...runCtx, can_interact: canInteract }], undefined, () => sink); }
-    catch (e) { sink.release(); return { kind: 'host-check', check: this.sessionCheck('leg', e, needs, authStatus(e) == null ? 'wrapper' : 'authentication') }; }
-    return await this.awaitLeg(leg, handle, channel, running, sink, needs);
+    catch (e) { sink.release(); return { kind: 'host-check', check: this.sessionCheck('leg', e, probeBrief, authStatus(e) == null ? 'wrapper' : 'authentication') }; }
+    return await this.awaitLeg(leg, handle, channel, running, sink, probeBrief);
   }
 
-  private async awaitLeg(leg: string, handle: Handle, channel: LegChannel | null, running: Running, sink: ReturnType<ClaimRun['legSink']>, needs: Brief['needs']): Promise<LegOutcome> {
+  private async awaitLeg(leg: string, handle: Handle, channel: LegChannel | null, running: Running, sink: ReturnType<ClaimRun['legSink']>, probeBrief: ProbeBrief): Promise<LegOutcome> {
     const inflight = this.inflight!;
     inflight.child = { running };
     // The call is over: the stream's held tail may leave with the outcome the wrapper prints last.
@@ -1597,12 +1612,12 @@ export class ClaimRun {
     const exit = await exited;
     inflight.child = null;
     if (exit.authStatus === 401 || exit.authStatus === 403) {
-      return { kind: 'host-check', check: this.sessionCheck('leg', { status: exit.authStatus }, needs, 'authentication') };
+      return { kind: 'host-check', check: this.sessionCheck('leg', { status: exit.authStatus }, probeBrief, 'authentication') };
     }
     const out = wrapperOutcome(exit.stdout);
     if (out == null) {
       if (!this.abortSignal() && !await this.wrapperHealthy(handle)) {
-        return { kind: 'host-check', check: this.sessionCheck('leg', null, needs, 'wrapper') };
+        return { kind: 'host-check', check: this.sessionCheck('leg', null, probeBrief, 'wrapper') };
       }
       return { kind: 'crashed', error: 'the leg wrote no result' };
     }

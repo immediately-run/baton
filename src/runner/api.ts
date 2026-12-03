@@ -193,6 +193,11 @@ export class BatonApi {
   board(body: Record<string, unknown>): Promise<Record<string, unknown>> {
     return this.call('POST', '/v1/sync/board', body);
   }
+  async boardSnapshot(repository: string): Promise<string | null> {
+    const board = await this.call('GET', `/v1/repositories/${encodeURIComponent(repository)}/board`);
+    const sha: unknown = board.repository?.head?.sha;
+    return typeof sha === 'string' && /^[a-f0-9]{40}$/.test(sha) ? sha : null;
+  }
   claim(body: { request_id: string; ticket_id?: string; legs?: string[] }): Promise<ClaimAnswer> {
     return this.call('POST', '/v1/runner/claim', body, isClaimAnswer);
   }

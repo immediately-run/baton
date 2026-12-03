@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { LEG_PROCESS, type Executor, type Handle, type SessionKind } from './executor';
+import { LEG_PROCESS, type Executor, type Handle, type SessionKind, type Brief } from './executor';
 import { msg } from './log';
 
 export const HOST_PLACEMENT_END = 'released:host-placement';
@@ -7,8 +7,11 @@ export const HOST_CHECK_END = 'released:host-check';
 
 export interface HostCheck {
   cause: string;
-  probe(signal: AbortSignal): Promise<boolean>;
+  key: string;
+  probe(signal: AbortSignal, session: ProbeSession): Promise<boolean>;
 }
+
+export type ProbeSession = <T>(brief: Brief, run: (handle: Handle) => Promise<T>, dispose?: () => void) => Promise<T>;
 
 /** Called only at the host executor's start boundary, never on leg or source output. */
 export function isPlacementFailure(error: unknown): boolean {
@@ -55,7 +58,7 @@ export class Placement {
   private outage: { next: number; delay: number; kinds: Set<SessionKind>; checks: Map<string, HostCheck> } | null = null;
   private previous: string | undefined;
   private generation = 0;
-  private probeHandle: Handle | null = null;
+  private probeHandle: { handle: Handle; dispose?: () => void } | null = null;
   private probeCleanup: Promise<void> | null = null;
 
   constructor(
@@ -68,8 +71,8 @@ export class Placement {
   get nextProbe(): number { return this.outage?.next ?? Infinity; }
 
   claimEnded(check?: HostCheck): void {
-    const repeated = check != null && check.cause === this.previous;
-    this.previous = check?.cause;
+    const repeated = check != null && check.key === this.previous;
+    this.previous = check?.key;
     if (repeated || (check && this.outage)) this.unavailable(check.cause, undefined, check);
   }
 
@@ -77,16 +80,37 @@ export class Placement {
     this.generation++;
     if (this.outage) {
       if (kind) this.outage.kinds.add(kind);
-      if (check) this.outage.checks.set(check.cause, check);
+      if (check) this.outage.checks.set(check.key, check);
       return;
     }
-    this.outage = { next: this.now() + FIRST_PROBE_MS, delay: FIRST_PROBE_MS, kinds: new Set(kind ? [kind] : []), checks: new Map(check ? [[check.cause, check]] : []) };
+    this.outage = { next: this.now() + FIRST_PROBE_MS, delay: FIRST_PROBE_MS, kinds: new Set(kind ? [kind] : []), checks: new Map(check ? [[check.key, check]] : []) };
     this.log(`baton: ${reason}; not taking claims until ${check ? 'the host check passes' : 'executor placement recovers'}`);
   }
 
-  private async stopProbe(handle: Handle): Promise<void> {
-    await this.executor.stop(handle, 'placement-probe');
+  private async stopProbe(probe: NonNullable<Placement['probeHandle']>): Promise<void> {
+    await this.executor.stop(probe.handle, 'placement-probe');
     this.probeHandle = null;
+    probe.dispose?.();
+  }
+
+  private probeSession(signal: AbortSignal): ProbeSession {
+    return async (brief, run, dispose) => {
+      let handle: Handle;
+      try {
+        signal.throwIfAborted();
+        handle = await this.executor.start({ brief });
+      } catch (e) {
+        dispose?.();
+        throw e;
+      }
+      const probe = this.probeHandle = { handle, dispose };
+      try {
+        signal.throwIfAborted();
+        return await run(handle);
+      } finally {
+        await this.stopProbe(probe);
+      }
+    };
   }
 
   private trackCleanup<T>(cleanup: Promise<T>): Promise<T> {
@@ -103,11 +127,7 @@ export class Placement {
       kind, session_id: `${kind}-probe-${randomBytes(6).toString('hex')}`,
       checkout, paths: [], wrapper: LEG_PROCESS, env: {}, scope: [...homeScope],
     } }))();
-    // Own the allocation from start through stop, even if either bounded wait ends early.
-    const cleanup = this.trackCleanup(start.then((handle) => {
-      this.probeHandle = handle;
-      return this.stopProbe(handle);
-    }));
+    const cleanup = this.trackCleanup(start.then((handle) => this.stopProbe(this.probeHandle = { handle })));
     await bounded(signal, () => start);
     await bounded(signal, () => cleanup);
   }
@@ -152,7 +172,13 @@ export class Placement {
       }
       for (const check of outage?.checks.values() ?? []) {
         if (this.generation !== generation) return false;
-        if (!await bounded(signal, () => this.trackCleanup(check.probe(signal)))) return false;
+        // A timeout also cancels probe work that supports cancellation. Keep owning any late
+        // start/stop until it settles, and retry a rejected stop before probing again.
+        const deadline = new AbortController();
+        const probeSignal = AbortSignal.any([signal, deadline.signal]);
+        try {
+          if (!await bounded(probeSignal, () => this.trackCleanup(check.probe(probeSignal, this.probeSession(probeSignal))))) return false;
+        } finally { deadline.abort(); }
       }
       if (signal.aborted || this.generation !== generation) return false;
       if (outage) {

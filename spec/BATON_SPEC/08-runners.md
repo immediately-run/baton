@@ -381,9 +381,14 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   - **Repeated host checks (B-365).** Two consecutive claim ends for the same host check
     (source execution, wrapper startup, executor start or executor authentication) pause claims
     using the placement backoff and heartbeat above. The pause clears only after the failed
-    check passes without a claim. A source probe repeats the read from the recorded snapshot;
-    a wrapper probe loads only the runner wrapper. Probe starts have no claim proof or leg
-    channel. A read that reports the ticket absent or at another version is still staleness.
+    check passes without a claim. A source execution probe reads through the source at the
+    arena's latest posted snapshot; claim-time verification stays pinned under R-BTN-74. A
+    start probe carries the failed kind's snapshot and fresh scratch paths, and a wrapper probe
+    loads only the runner wrapper. Probe starts use only the home's scope, with no claim proof
+    or leg channel. A failed probe stop is retried on the same handle before another allocation
+    or any resumption. Authentication status is diagnostic; 401 and 403 do not split the streak
+    for the same check. A claim-time read that reports the ticket absent or at another version
+    is still staleness.
   - **What an executor provides.** An executor states `provides`, the capability names it can
     honour; the heartbeat carries them as `executor: {provides}`, at most 64, and Baton stores them
     and matches them by name as it does declared capabilities (R-BTN-174). A name beginning
