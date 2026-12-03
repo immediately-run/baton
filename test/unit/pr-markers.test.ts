@@ -125,7 +125,7 @@ class MarkerHistory extends GitRepo {
 describe('the plain-git variant (B-110)', () => {
   const ticket: PostedTicket = { id: 'B-1', course_id: 'create-pr', path: 'tickets/B-1.mdx', title: 'B-1', requires: [], operator_only: false, expedite: false, depends_on: [], blocked_by: [], repos: [] };
 
-  it('the close pushes the marker the run made to the branch it tested; a moved branch refuses it', () => {
+  it('the close pushes the marker the run made to the branch it tested; a moved branch refuses it', async () => {
     const repo = new MarkerHistory();
     try {
       repo.datedCommit(new Date(1_000_000), 'base');
@@ -134,17 +134,17 @@ describe('the plain-git variant (B-110)', () => {
       repo.git('push', '-q', 'origin', 'HEAD:refs/heads/claude/B-1-x');
       const marker = repo.marker(tested, 'red', 'n1');
       const ctx = { checkout: repo.dir, ticket: { id: 'docs:B-1', home: 'docs' }, leg: 'run-tests', claim: { nonce: 'n1' } };
-      expect(testsClose(ctx, { reached: 'pr-open', next: 'fix', tests: 'red', branch: 'claude/B-1-x', tested, marker })).toBe(marker);
+      await expect(testsClose(ctx, { reached: 'pr-open', next: 'fix', tests: 'red', branch: 'claude/B-1-x', tested, marker })).resolves.toBe(marker);
       expect(execFileSync('git', ['-C', repo.origin, 'rev-parse', 'refs/heads/claude/B-1-x'], { encoding: 'utf8' }).trim()).toBe(marker);
       // The home checkout's own branch never moved: the marker was made with commit-tree.
       expect(repo.git('rev-parse', 'HEAD')).toBe(tested);
       // A branch that moved since the fetch refuses the push: the leg fails rather than mark a head it did not test.
       const stale = repo.marker(tested, 'green', 'n2');
-      expect(() => testsClose(ctx, { reached: 'pr-open', next: 'review', tests: 'green', branch: 'claude/B-1-x', tested, marker: stale })).toThrow();
+      await expect(testsClose(ctx, { reached: 'pr-open', next: 'review', tests: 'green', branch: 'claude/B-1-x', tested, marker: stale })).rejects.toThrow();
       // A result missing its verdict, branch, head or marker fails the close naming it.
-      expect(() => testsClose(ctx, { reached: 'pr-open', next: 'fix' })).toThrow('neither green nor red');
-      expect(() => testsClose(ctx, { reached: 'pr-open', next: 'fix', tests: 'red', tested, marker })).toThrow('no PR branch');
-      expect(() => testsClose(ctx, { reached: 'pr-open', next: 'fix', tests: 'red', branch: 'claude/B-1-x', marker })).toThrow('no tested head');
+      await expect(testsClose(ctx, { reached: 'pr-open', next: 'fix' })).rejects.toThrow('neither green nor red');
+      await expect(testsClose(ctx, { reached: 'pr-open', next: 'fix', tests: 'red', tested, marker })).rejects.toThrow('no PR branch');
+      await expect(testsClose(ctx, { reached: 'pr-open', next: 'fix', tests: 'red', branch: 'claude/B-1-x', marker })).rejects.toThrow('no tested head');
     } finally {
       repo.dispose();
     }

@@ -1,0 +1,11 @@
+---
+title: B-461 review round 7
+description: Finding and disposition for the seventh review of transient forge push failures.
+---
+
+[Round 7 review](https://github.com/immediately-run/baton/pull/571#pullrequestreview-6170879689) on
+`0c1befc96a2d9c29df905197671e5a6138337339`: changes requested.
+
+| Finding | Disposition |
+| --- | --- |
+| [The push and host test-bound scenarios share an ID](https://github.com/immediately-run/baton/pull/571#discussion_r4785508716), first raised in [round 6](https://github.com/immediately-run/baton/pull/571#discussion_r4784769975). | Fixed. The host test-bound scenario keeps S-BTN-372. The push scenario and its test labels use S-BTN-376, so the coverage ledger tracks them separately. |
