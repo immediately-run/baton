@@ -96,12 +96,13 @@ function ticketAnswer(cx: ReadCtx, call: ReadCall) {
   if (!shown) throw new BatonError('not-found', `${id} is not on the board`);
   const row = withEligible(cx, ticketRows(cx, repo).filter((r) => r.ticket_id === id))[0];
   const detail = ticketDetail(cx, repo, id, typeof shown.path === 'string' ? shown.path : null, call.sessionLink);
-  const station = cx.sql<{ next_source: string }>('SELECT next_source FROM ticket_stations WHERE ticket_id = ?', id)[0];
+  const station = cx.sql<{ next_source: string; implied_station: string | null }>('SELECT next_source, implied_station FROM ticket_stations WHERE ticket_id = ?', id)[0];
   return {
     ...shown,
+    implied_station: station?.implied_station ?? null,
     ...(row ? {
       course: row.course, tags: row.tags, order: row.order, requires_unmet: row.requires_unmet,
-      // R-BTN-83: the position with where its queued leg came from (course, marker, holder, …).
+      // R-BTN-83: the position with where its queued leg came from.
       position: row.position ? { ...row.position, next_source: station?.next_source ?? null } : null,
       state: row.state, reasons: row.reasons, detail: row.detail,
       ...(row.eligible_runners ? { eligible_runners: row.eligible_runners, failed_rule: row.failed_rule ?? null } : {}),

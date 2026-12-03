@@ -1,6 +1,6 @@
 // history.test.ts — each ticket's history and Baton's disagreements with git (BATON_SPEC §2h R-BTN-81,
 // R-BTN-85, §2g R-BTN-78; R3-1257): the rows each transaction writes, paging, the 2 KB cap and the
-// 90-day purge; a discrepancy for each trigger that exists before B-38 (regressed, off-graph,
+// 90-day purge; a discrepancy for each trigger that exists before B-38 (off-graph,
 // bars-mismatch, closed-under-claim), logged in the transaction that adopts git's value; and
 // Baton's own decisions — raised, answered by `resolve`, closed with the hold, never raised for a
 // wait Baton stores itself or a ticket an owner holds.
@@ -117,29 +117,11 @@ describe('R-BTN-81: the rows, the reader and the purge', () => {
 });
 
 describe('R-BTN-85: a discrepancy before git wins', () => {
-  it('regressed: a claim whose path went backwards, beside the regressed event', async () => {
-    const w = await register('vm-a');
-    git.place('A', placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]));
-    await git.post();
-    const c = (await claimItem('vm-a', w.secret, { ticket_id: 'docs:A' })).json;
-    // The holder goes on past what git last posted: Baton's value is the claim's reckoning.
-    expect((await advance('vm-a', w.secret, c.claim_id, { leg: 'review' })).status).toBe(200);
-    expect((await advance('vm-a', w.secret, c.claim_id, { reached: 'reviewed', leg: 'merge' })).status).toBe(200);
-    git.place('A', placed('filed', [], [['implement', 'ready']]));
-    expect((await git.post()).status).toBe(200);
-    expect(await discrepancies('A')).toEqual([{ sub: 'regressed', baton: { path: [{ leg: 'implement', reached: 'pr-open' }, { leg: 'review', reached: 'reviewed' }], source: 'claim' }, git: { path: [] }, observation: expect.any(Number) }]);
-    expect(await rows(`SELECT kind FROM events WHERE ticket_id = 'docs:A' AND kind IN ('regressed','discrepancy') ORDER BY seq`)).toEqual([{ kind: 'regressed' }, { kind: 'discrepancy' }]);
-    // Newest first. Both moves are git's own, not the claim's: A's to pr-open before the claim, and
-    // the regression back to filed, a station the claim never reported; the legs between are the claim's.
-    expect((await history('A')).rows.map((r: { kind: string }) => r.kind)).toEqual(['discrepancy', 'regressed', 'git-moved', 'leg-started', 'leg-finished', 'leg-started', 'git-moved']);
-    expect(c.claim_id).toBeTruthy();
-  });
-
-  it('off-graph: a path that does not extend the last by edges, adopted all the same', async () => {
+  it('off-graph: a path that skips an edge, adopted all the same', async () => {
     git.place('B', placed('merged', [['implement', 'pr-open'], ['merge', 'merged']], []));
     expect((await git.post()).status).toBe(200);
-    expect(await discrepancies('B')).toEqual([{ sub: 'off-graph', baton: { path: [{ leg: 'implement', reached: 'pr-open' }], source: 'snapshot' },
-      git: { why: 'the path does not extend the previous one by edges', path: [{ leg: 'implement', reached: 'pr-open' }, { leg: 'merge', reached: 'merged' }] }, observation: expect.any(Number) }]);
+    expect(await discrepancies('B')).toEqual([{ sub: 'off-graph', baton: { path: null, source: 'snapshot' },
+      git: { why: 'the path does not follow the course file from its start', path: [{ leg: 'implement', reached: 'pr-open' }, { leg: 'merge', reached: 'merged' }] }, observation: expect.any(Number) }]);
     expect(await rows(`SELECT station FROM ticket_stations WHERE ticket_id = 'docs:B'`)).toEqual([{ station: 'merged' }]);
   });
 

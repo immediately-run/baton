@@ -153,7 +153,6 @@ function listingsOf(cx: ReadCtx, repository: string, now: number, administrator:
       .filter((m) => mine(m.payload.ticket_id)),
     fence_pending: (claims.fence_pending as Row[]).filter(byTicket),
     stale_skills: (claims.stale_skills as Row[]).filter(here),
-    regressed: (claims.regressed as Row[]).filter(byTicket),
     policy: (claims.policy as Row[]).filter(byTicket),
     bars_mismatch: (claims.bars_mismatch as Row[]).filter(byTicket).map(({ detail_json, ...e }) => ({ ...e, detail: parsed(detail_json) })),
     held_items: claims.held_items.filter((h) => mine(h.ticket_id)),

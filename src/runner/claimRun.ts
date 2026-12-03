@@ -2,7 +2,7 @@
 import { git } from '../defaults/git.mjs';
 import { randomBytes } from 'node:crypto';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { verifySignedCommit, nodeKeygen } from '../shared/commitSign.mjs';
 import { controlGroupsOf, groupUnchangedAt } from '../defaults/signed-control';
@@ -47,6 +47,7 @@ export interface Resume {
   seq: number | null;
   ctx: Record<string, unknown>;
   handle: Handle;
+  reviewTicketDir?: string;
 }
 
 /** The leg call in flight: its executor call, through which an abort line or a kill reaches it. */
@@ -77,7 +78,7 @@ export interface ClaimOutcome {
  * claim-level end it becomes; a regression names its station only when the leg settles, so it
  * carries none and the runner builds `suspended:<the leg's from>` then. */
 interface PendingAbort {
-  signal: 'release' | 'regressed' | 'course-changed';
+  signal: 'release' | 'course-changed';
   reason?: string;
   error?: { type: string; message: string };
 }
@@ -301,7 +302,10 @@ export class ClaimRun {
   /** B-188: the clone this claim holds (`<clonesDir>/<n>`), null in the home checkout. */
   cloneIndex: number | null = null;
   /** R-BTN-72 (B-188): the running leg's place, persisted for a restart's reattach. */
-  place: Pick<PersistedClaim, 'run_id' | 'seq' | 'leg' | 'at' | 'handle' | 'ctx'> = {};
+  place: Pick<PersistedClaim, 'run_id' | 'seq' | 'leg' | 'at' | 'handle' | 'ctx' | 'review_ticket_dir'> = {};
+  /** Kept separately from the running leg's context, which may omit the ticket file. */
+  verifiedTicketText?: string;
+  private reviewTicketDir?: string;
   /** R-BTN-202 (B-248): a leg run under a local order while Baton is unreachable — no claim (R-BTN-18), no
    *  lease: nothing fences it, and no beat reports it. */
   offline = false;
@@ -374,7 +378,7 @@ export class ClaimRun {
     return this.pendingAbort;
   }
 
-  /** Ask the claim to stop at its next safe point (§6.13's `release`/`regressed` signals): the
+  /** Ask the claim to stop at its next safe point (§6.13's `release` signal): the
    * signal is recorded whether or not a leg process is running — a release that lands in a
    * short wait or between legs is honoured just the same, never dropped. */
 
@@ -416,9 +420,8 @@ export class ClaimRun {
     if (!this.inflight) return;
     if (view === 'unknown') this.signalLeg('course-changed', 'released:course-changed');
     else if (view && typeof view === 'object') {
-      const { closed, regressed, next } = view as { closed?: string; regressed?: boolean; next?: NextLegs | null };
+      const { closed, next } = view as { closed?: string; next?: NextLegs | null };
       if (closed === 'done') this.closedDone = true;
-      else if (regressed) this.signalLeg('regressed');
       for (const w of this.inflight.waiters.splice(0)) w(next ?? []);
     }
   }
@@ -468,6 +471,9 @@ export class ClaimRun {
     if (this.claimLost()) return null;
     if (this.session) return this.session.handle;
     const paths = this.inflight ? [this.inflight.course.scratch] : [];
+    if (this.reviewTicketDir && ctx.reads_only === true && (ctx.ticket as { file?: string })?.file === join(this.reviewTicketDir, 'ticket.md')) {
+      paths.push(this.reviewTicketDir);
+    }
     const handle = await this.startSession('leg', { session_id: `leg-${randomBytes(6).toString('hex')}`, ...(run ? { run_id: run } : {}), ...(typeof ctx.leg === 'string' ? { leg: ctx.leg } : {}), paths, env: this.baseEnv() });
     this.session = { handle, checkout: this.checkout };
     if (this.claimLost()) {
@@ -492,6 +498,12 @@ export class ClaimRun {
       this.host.savePlace(this);
     }
     if (s) await this.executor.stop(s.handle, reason).catch((e) => this.o.log(`baton: the executor's stop failed (${msg(e)})`));
+  }
+
+  private dropReviewTicket(): void {
+    if (this.reviewTicketDir == null) return;
+    rmSync(this.reviewTicketDir, { recursive: true, force: true });
+    this.reviewTicketDir = undefined;
   }
 
   /** R-BTN-144 (B-170): one leg's class 7 masked stream sink — the leg's `run` call's stderr. The
@@ -783,6 +795,7 @@ export class ClaimRun {
   async runClaim(claim: ClaimAnswer, reattached?: Resume): Promise<ClaimOutcome> {
     const prepared = await this.prepareClaim(claim, reattached);
     if ('end_reason' in prepared) return prepared;
+    this.reviewTicketDir = reattached?.reviewTicketDir;
     try {
       return await this.legLoop(claim, prepared, reattached);
     } finally {
@@ -890,15 +903,22 @@ export class ClaimRun {
     // B-252 (R-BTN-74): a ticket with no `path` has no file in the checkout for the legs to read.
     // When the source's read handed its ticket back as text — the markdown a pathless source
     // returns, its frontmatter the markdown source's keys — that text is the legs' ticket file:
-    // written once, mode 0600, into the claim's scratch (every leg session's path, removed at
-    // the claim's end). A read-only leg also uses the verified text for tickets with a path;
-    // ordinary legs with a path still see the checkout copy.
+    // written mode 0600 into the claim's scratch (every leg session's path, removed at the
+    // claim's end). This copy is for ordinary legs only. In-flight claims from before B-377
+    // may only have their ordinary pathless file in the saved context.
     let ticketFile: string | null = null;
-    const resumedFile = (reattached?.ctx.ticket as { file?: unknown } | undefined)?.file;
-    if (typeof resumedFile === 'string') ticketFile = resumedFile;
-    else if (typeof versionCheck.ticket === 'string' && (!claim.path || [...course.graph.legs.values()].some((leg) => leg.readsOnly))) {
+    const readsOnly = [...course.graph.legs.values()].some((leg) => leg.readsOnly);
+    if (readsOnly && typeof versionCheck.ticket === 'string') this.verifiedTicketText = versionCheck.ticket;
+    const ticketText = !claim.path ? versionCheck.ticket ?? this.verifiedTicketText : undefined;
+    // Legacy read-only legs also saved the shared claim file. Only a dedicated review copy
+    // (removed when its review session stops) is ineligible for ordinary successors.
+    const resumedFile = reattached && !reattached.reviewTicketDir
+      ? (reattached.ctx.ticket as { file?: unknown } | undefined)?.file : undefined;
+    if (typeof ticketText === 'string') {
       ticketFile = join(scratch, 'ticket.md');
-      writeFileSync(ticketFile, versionCheck.ticket, { mode: 0o600 });
+      writeFileSync(ticketFile, ticketText, { mode: 0o600 });
+    } else if (!claim.path && typeof resumedFile === 'string') {
+      ticketFile = resumedFile;
     }
     this.inflight = { claimId, ticket, course, leg: null, legAt: this.o.now(), child: null, waiters: [] };
     // B-134: the claim answer's scope — the ticket's home and its `repos:` — against which each
@@ -1038,9 +1058,10 @@ export class ClaimRun {
     } catch (e) {
       return { outcome: { kind: 'contract-input', detail: failureDetail(msg(e), this.legSecrets) }, pre: null, ctx: {}, script: null, run };
     }
+    const ordinaryFile = course.graph.legs.get(legName)?.readsOnly ? null : ticketFile;
     const ctx: Record<string, unknown> = resuming ? resuming.ctx : {
       inputs,
-      ticket: { id: ticket, path: claim.path ?? null, home: this.o.repository, ...(typeof claim.version === 'string' && claim.version !== '' ? { version: claim.version } : {}), ...(ticketFile != null && (!claim.path || course.graph.legs.get(legName)?.readsOnly) ? { file: ticketFile } : {}) },
+      ticket: { id: ticket, path: claim.path ?? null, home: this.o.repository, ...(typeof claim.version === 'string' && claim.version !== '' ? { version: claim.version } : {}), ...(ordinaryFile != null ? { file: ordinaryFile } : {}) },
       claim: { id: claimId, nonce: claim.nonce, station: at, offered_leg: claim.legs[0] },
       // B-311: a reconcile leg's displaced leg and the evidence Baton captured for it.
       ...(typeof claim.displaced === 'string' ? { displaced: claim.displaced, evidence: claim.evidence ?? [] } : {}),
@@ -1297,6 +1318,7 @@ export class ClaimRun {
   private async cleanupClaim(prepared: PreparedClaim): Promise<void> {
     for (const w of this.inflight?.waiters.splice(0) ?? []) w([]);
     await this.stopSession('claim-ended');
+    this.dropReviewTicket();
     this.legChannel?.close();
     this.legChannel = null;
     this.legSessionUrl = null;
@@ -1400,7 +1422,6 @@ export class ClaimRun {
       ctx.review_store = this.o.home;
     }
     const agentActivity = this.o.agentActivity?.(this.checkout);
-    const runCtx = agentActivity ? { ...ctx, agent_activity: agentActivity } : ctx;
     const tag = randomBytes(4).toString('hex');
     // R-BTN-107 (B-184): the session key — its run id's first session, or a tag when the advance
     // named none.
@@ -1450,6 +1471,7 @@ export class ClaimRun {
     // R-BTN-107 (B-184): the leg runs in a session of the executor the host chose, keyed by its
     // run id's first session; the previous leg's session goes first (its close and hand-off ran).
     await this.stopSession('next-leg');
+    this.dropReviewTicket();
     if (this.pastRunDeadline()) return { kind: 'past-deadline' };
     const env = Object.fromEntries(Object.entries(childEnv).filter((e): e is [string, string] => typeof e[1] === 'string'));
     // R-BTN-144 class 7 (B-170): the leg's masked set is computed once, here, from the environment
@@ -1477,9 +1499,26 @@ export class ClaimRun {
     };
     let handle: Handle;
     try {
+      // R-BTN-183: ordinary sessions can write claim scratch. Give only this review session
+      // a fresh directory, populated from the runner's private bytes after its predecessor stops.
+      if (ctx.reads_only === true && typeof this.verifiedTicketText === 'string') {
+        this.reviewTicketDir = claimScratch();
+        const file = join(this.reviewTicketDir, 'ticket.md');
+        writeFileSync(file, this.verifiedTicketText, { mode: 0o600 });
+        ctx.ticket = { ...ctx.ticket as object, file };
+      }
+      const paths = [scratch, course.scratch];
+      if (ctx.reads_only === true) {
+        if (this.reviewTicketDir) paths.push(this.reviewTicketDir);
+        if (this.o.home !== this.checkout) paths.push(this.o.home);
+      } else {
+        // An upgraded pathless claim can still refer to its original ordinary scratch directory.
+        const ticketFile = (ctx.ticket as { file?: string })?.file;
+        if (ticketFile && dirname(ticketFile) !== scratch) paths.push(dirname(ticketFile));
+      }
       handle = await this.startSession('leg', {
         session_id: sessionId, ...(typeof ctx.run_id === 'string' ? { run_id: ctx.run_id } : {}), ticket: String((ctx.ticket as { id?: string })?.id ?? ''), leg,
-        ...probeBrief, paths: [scratch, course.scratch, ...(ctx.reads_only === true && this.o.home !== this.checkout ? [this.o.home] : [])], env,
+        ...probeBrief, paths, env,
         channel: channel ? channel.path : null,
         // R-BTN-107: the brief carries the leg's autonomy as a hint — the raise check below is
         // what enforces it, whatever the executor does with the hint.
@@ -1487,12 +1526,14 @@ export class ClaimRun {
         ...(ctx.reads_only === true ? { reads_only: true } : {}),
       });
     } catch (e) {
+      this.dropReviewTicket();
       // The leg's own failure text leaves masked, whatever of it the executor quoted.
       channel?.close();
       if (this.legChannel === channel) this.legChannel = null;
       if (isPlacementFailure(e)) return { kind: 'host-placement' };
       return { kind: 'host-check', check: this.sessionCheck('leg', e, probeBrief) };
     }
+    const runCtx = agentActivity ? { ...ctx, agent_activity: agentActivity } : ctx;
     // R-BTN-113: an executor whose handle names its session's link — the runner reports it on
     // every beat and the raise check reads it as the run's link.
     if (typeof handle.link === 'string' && handle.link !== '') {
@@ -1641,6 +1682,7 @@ export class ClaimRun {
     this.place = {
       run_id: typeof ctx.run_id === 'string' ? ctx.run_id : null, seq: this.legSeq, leg,
       at: String((ctx.claim as { station?: unknown } | undefined)?.station ?? ''), handle: data, ctx,
+      ...(this.reviewTicketDir ? { review_ticket_dir: this.reviewTicketDir } : {}),
     };
     this.host.savePlace(this);
   }
@@ -2009,6 +2051,7 @@ export class ClaimRun {
       this.o.log(`baton: ${ticket}'s offline ${leg} finished: reached ${verdict.reached} — kept for Baton, and reported through a claim when it answers (R-BTN-202)`);
     } finally {
       await this.stopSession('offline-ended');
+      this.dropReviewTicket();
       this.legChannel?.close();
       this.legChannel = null;
       this.legSessionUrl = null;

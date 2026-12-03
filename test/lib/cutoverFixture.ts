@@ -8,7 +8,7 @@
 //          B  requires a capability no runner declares
 //          C  held by an administrator
 //          D  waiting on its person leg, its question posted
-//          a force post held; a `regressed` discrepancy on A
+//          a force post held; a `off-graph` discrepancy on A
 //   ops    P  claimed by K, a key its owner granted there
 //          Q  ready; an `off-graph` discrepancy on it
 //   the instance: a runner that declares no course (granted nowhere), a resource with one
@@ -53,7 +53,7 @@ export async function cutoverFixture(): Promise<CutoverFixture> {
 
   expect((await postSession(f.cookie, '/v1/ui/overrides/docs:C', { hold: true })).status).toBe(200);
   await withCore((c) => c.store.transaction(() => {
-    c.history.discrepancy('docs:A', 'regressed', { station: 'pr-open' }, { station: 'filed' }, 7);
+    c.history.discrepancy('docs:A', 'off-graph', { station: 'pr-open' }, { station: 'filed' }, 7);
     c.history.discrepancy('ops:Q', 'off-graph', { station: 'x' }, { station: 'y' }, 3);
   }));
 
