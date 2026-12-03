@@ -672,6 +672,15 @@ export interface Output {
 
 export const REVIEW_QUESTION_SCHEMA = 'std:review-question@1';
 const displayLine = (limit: number) => new RegExp(`^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]{1,${limit}}$`, 'u');
+const DEPENDENCY_EVIDENCE = displayLine(200);
+
+export function checkTicketDependency(raw: unknown) {
+  const b = registrationObject(raw, ['ticket', 'evidence']);
+  const ticket = matches(LOCAL_ID, 'ticket')(b.ticket);
+  const evidence = matches(DEPENDENCY_EVIDENCE, 'evidence')(b.evidence);
+  if (evidence.trim() !== evidence) return bad('evidence', 'must be a trimmed line of at most 200 characters');
+  return { ticket, evidence };
+}
 export const DECISION_OPTION_LABEL = displayLine(100);
 export interface ReviewQuestion {
   finding: string;

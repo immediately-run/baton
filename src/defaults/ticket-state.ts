@@ -86,6 +86,37 @@ export const CLOSE_TIMEOUT_MS = 120_000;
  * took about 14½ (2 vCPUs), too close to the bound for a suite that only grows. */
 export const RUN_TESTS_TIMEOUT_MS = 1_800_000;
 
+/** B-464: the host's raise of the bound above, in seconds: an operator setting in the runner
+ * host's environment, as `BATON_AGENT_WRAPPER` is, which the leg process inherits. It only
+ * lengthens the wait: it never skips a test or changes a verdict, and a repository cannot set it. */
+export const RUN_TESTS_TIMEOUT_ENV = 'BATON_RUN_TESTS_TIMEOUT_S';
+
+/** B-464: the most a host may raise the bound to — the leg's own five-hour ceiling (the stub's
+ * LEG_CEILING_MS), so a typo cannot hold a claim for days. */
+export const RUN_TESTS_HOST_CEILING_MS = 18_000_000;
+
+/** The bound one run uses, and where it came from (B-464). `ignored` says why a host value
+ * that was set did not apply: below or equal to the leg's bound, past the ceiling, or not a
+ * positive whole number of seconds. The larger of the two always wins; a host never shortens. */
+export type TestsBound = { ms: number; source: 'leg' | 'host'; ignored?: string };
+
+export function runTestsBound(env: Record<string, string | undefined> = process.env, legMs: number = RUN_TESTS_TIMEOUT_MS): TestsBound {
+  const raw = env[RUN_TESTS_TIMEOUT_ENV];
+  if (raw == null || raw.trim() === '') return { ms: legMs, source: 'leg' };
+  const v = raw.trim();
+  const say = (why: string): TestsBound => ({ ms: legMs, source: 'leg', ignored: `${RUN_TESTS_TIMEOUT_ENV}=${JSON.stringify(v.slice(0, 32))} ignored: ${why}; the leg's bound of ${Math.round(legMs / 1000)} s stands` });
+  if (!/^[1-9][0-9]{0,8}$/.test(v)) return say('not a positive whole number of seconds');
+  const ms = Number(v) * 1000;
+  if (ms > RUN_TESTS_HOST_CEILING_MS) return say(`past the ceiling of ${RUN_TESTS_HOST_CEILING_MS / 1000} s`);
+  if (ms < legMs) return say('a host may raise the bound, never lower it');
+  if (ms === legMs) return { ms: legMs, source: 'leg' };
+  return { ms, source: 'host' };
+}
+
+/** How a timeout names the bound it ran under (B-464). */
+export const boundWords = (b: TestsBound): string =>
+  `${Math.round(b.ms / 1000)} s (${b.source === 'host' ? `the host's ${RUN_TESTS_TIMEOUT_ENV}` : 'the leg\'s'})`;
+
 /** The real command runner every standard course's `close` uses; tests inject their own. B-94: it
  * is bounded — a command still running at its bound is killed with SIGKILL and its failure
  * thrown (Node reports it as a timeout error) — and never interactive. */
@@ -489,7 +520,7 @@ function legsOut(graph: CourseGraph, station: string, runs: Map<string, number>)
  * edge from where the ticket stood (a close that is not one — a leg that does not leave that
  * station, a `reached` the leg cannot reach, a leg past its `max_runs` — is ignored, as
  * R-BTN-83's `locate` ignores one). The queued leg is the last close's `next` when that leaves
- * the station (`next_source: marker`), else the first leg the course file lists leaving it
+ * the station, else the first leg the course file lists leaving it
  * (`course`). With no close the ticket is at its frontmatter's `station` when it names one
  * (the migration's record), else `start`, its `start_leg` waiting while a dependency is not
  * closed done or an open child blocks it, as the `create-pr` course waits `implement`. */
@@ -542,7 +573,7 @@ export function stationsTickets(ctx: TicketsCtx): StationsResult {
       return ctx.waits?.(t, leg) ?? null;
     };
     stations[t.id] = {
-      station, path, next_leg: nextLeg, next_source: fromMarker ? 'marker' : 'course', handoff_url: null,
+      station, path, next_leg: nextLeg, next_source: 'course', handoff_url: null,
       next: out.map((leg) => {
         const w = waitOf(leg);
         return { leg, state: w ? 'waiting' : 'ready', waiting_on: w };

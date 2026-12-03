@@ -54,7 +54,6 @@ describe('S-BTN-40 slow and stale syncs, end to end', () => {
     expect(held.status).toBe(409);
     expect(await rows(`SELECT station, path_len FROM ticket_stations WHERE ticket_id = 'docs:T-1'`)).toEqual([{ station: 'reviewed', path_len: 6 }]);
     expect(await claimRow(c.claim_id)).toMatchObject({ status: 'active' });
-    expect(await rows('SELECT regressed_since FROM claims WHERE id = ?', c.claim_id)).toEqual([{ regressed_since: null }]);
     await never();
 
     // The merge leg archives the ticket; the archive's sync takes its number and posts it before

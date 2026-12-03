@@ -13,13 +13,13 @@
 // 2026-10-21) validated the same words before B-84 moved the spawn.
 
 import { createHash } from 'node:crypto';
-import { readdirSync } from 'node:fs';
+import { readdirSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import { claudeRecords, opencodeRecords } from '../shared/sessionUsage.mjs';
 import { splitWords } from '../defaults/agent-words';
 
-const activityIO = { createHash, readdirSync, homedir, join };
+const activityIO = { createHash, readdirSync, realpathSync, homedir, join };
 
 export interface HarnessAdapter {
   name: string;
@@ -76,9 +76,25 @@ export const HARNESS_ADAPTERS: readonly HarnessAdapter[] = [
   {
     name: 'claude-code',
     agentCommand: `claude -p --permission-mode bypassPermissions --model sonnet ${quotedBriefing}`,
-    activityPaths: (checkout, { homedir, join, env }) => [
-      join(env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects', checkout.split('/').join('-')),
-    ],
+    activityPaths(checkout, { homedir, join, readdirSync, realpathSync, env }) {
+      const projects = join(env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects');
+      const override = env.CLAUDE_CODE_PROJECT_DIR_NAME;
+      // An explicit key is literal, but must name one directory within the store.
+      if (override && override !== '.' && override !== '..' && !/[\\/]/.test(override)) {
+        return [join(projects, override)];
+      }
+      let cwd = checkout;
+      try { cwd = realpathSync(checkout); } catch { /* The checkout may not exist yet. */ }
+      const key = cwd.replace(/[^a-zA-Z0-9]/g, '-');
+      if (key.length <= 200) return [join(projects, key)];
+      // The suffix is the binary's own hash. Match its prefix without guessing the hash.
+      const prefix = key.slice(0, 200) + '-';
+      try {
+        return readdirSync(projects, { withFileTypes: true })
+          .filter((entry) => entry.isDirectory() && entry.name.startsWith(prefix))
+          .map((entry) => join(projects, entry.name));
+      } catch { return []; } // The harness may not have created its store yet.
+    },
     usage: (transcript, scope) => ({ records: claudeRecords(transcript, scope), children: [] }),
   },
 ];
@@ -124,12 +140,12 @@ export function readOnlyHarness(words: string[], prompt: string, readConfig: (pa
     for (const path of ['opencode.json', 'opencode.jsonc', '.opencode/opencode.json', '.opencode/opencode.jsonc']) {
       const snapshot = configObject(readConfig(path), path);
       for (const field of ['model', 'default_agent'] as const) if (typeof snapshot[field] === 'string') config[field] = snapshot[field];
-      config.providers = { ...object(config.providers), ...object(snapshot.providers) };
-      const agents = Object.fromEntries(Object.entries(object(snapshot.agents)).map(([id, value]) => [id,
-        Object.fromEntries(Object.entries(object(value)).filter(([key]) => ['description', 'mode', 'model', 'system', 'hidden', 'temperature', 'top_p'].includes(key))),
-      ]));
-      config.agents = { ...object(config.agents), ...agents };
+      config.providers = mergeConfig(object(config.providers), object(snapshot.providers));
+      config.agents = mergeConfig(object(config.agents), object(snapshot.agents));
     }
+    config.agents = Object.fromEntries(Object.entries(object(config.agents)).map(([id, value]) => [id,
+      Object.fromEntries(Object.entries(object(value)).filter(([key]) => ['description', 'mode', 'model', 'system', 'hidden', 'temperature', 'top_p'].includes(key))),
+    ]));
     const readTools = ['read', 'glob', 'grep'];
     env.OPENCODE_CONFIG_CONTENT = JSON.stringify({
       ...config,
@@ -156,8 +172,20 @@ export function readOnlyHarness(words: string[], prompt: string, readConfig: (pa
   };
 }
 
+function isConfigObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
 function object(value: unknown): Record<string, unknown> {
-  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+  return isConfigObject(value) ? value : {};
+}
+
+/** Merge JSON objects by field; arrays and scalars are replaced, not combined. */
+function mergeConfig(base: Record<string, unknown>, later: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries([...Object.entries(base), ...Object.entries(later).map(([key, value]) => {
+    const before = Object.hasOwn(base, key) ? base[key] : undefined;
+    return [key, isConfigObject(before) && isConfigObject(value) ? mergeConfig(before, value) : value];
+  })]);
 }
 
 function configObject(text: string | null, path: string): Record<string, unknown> {
@@ -168,8 +196,8 @@ function configObject(text: string | null, path: string): Record<string, unknown
       .replace(/"(?:[^"\\]|\\.)*"|\/\/[^\r\n]*|\/\*[\s\S]*?\*\//g, (token) => token.startsWith('"') ? token : ' ')
       .replace(/"(?:[^"\\]|\\.)*"|,(?=\s*[}\]])/g, (token) => token === ',' ? '' : token) : text;
     const parsed: unknown = JSON.parse(clean);
-    if (object(parsed) !== parsed) throw new Error('expected an object');
-    return parsed as Record<string, unknown>;
+    if (!isConfigObject(parsed)) throw new Error('expected an object');
+    return parsed;
   } catch {
     throw new Error(`invalid reads_only snapshot configuration: ${path}`);
   }

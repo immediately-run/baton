@@ -14,9 +14,9 @@ import { splitWords } from './agent-words';
 import { lastLine, requireAnswer } from './answer';
 import { DEFAULT_BRANCH_PATTERN, REVIEW_DEFAULTS_PATH, branchMatches, matchPatterns, readReviewDefault } from './course-pr';
 import { COMMENTING_LEGS, PR_URL, prClose, testsClose, type CloseCtx } from './pr-close';
-import { deliveredDetail, findDelivered, mappedHomePr, reconcileAnswer, ticketPrRefs, ticketRepositories, verifyDelivered, verifyPrOpen, verifyPrsMerged, type PrExec } from './pr-verify';
+import { dependencyGitState, deliveredDetail, findDelivered, mappedHomePr, reconcileAnswer, ticketPrRefs, ticketRepositories, verifyDelivered, verifyNoDependencyWork, verifyPrOpen, verifyPrsMerged, type PrExec } from './pr-verify';
 import { positionOf, type AgentLeg, type StubConfig } from './stub-config';
-import { bareTicketId, closeTicket, execRaw, RUN_TESTS_TIMEOUT_MS, ticketsBranch } from './ticket-state';
+import { bareTicketId, boundWords, closeTicket, execRaw, RUN_TESTS_TIMEOUT_ENV, runTestsBound, ticketsBranch } from './ticket-state';
 import type { BatonJson, CourseEntry } from './repo-source';
 import { remoteSlug } from './remote-slug';
 import { fetchDefault, fetchPrHead, mergeDefault, prepareFix } from './pr-merge-candidate';
@@ -24,7 +24,8 @@ import { commitsOf, markerOf, unchangedPreparations, trailersOf } from './pr-mar
 import { UNREACHABLE } from './course-pr';
 import { parseFrontmatter } from './tickets-markdown';
 import { checkOutsideNeed } from '../core/validate';
-import { reviewFixAnswer, reviewQuestionOutput } from './review-question';
+import { blockingCount, FIX_START, FIX_START_SCHEMA, noPushFixAnswer, reviewFixAnswer, reviewQuestionOutput } from './review-question';
+import { implementDependencyAnswers, implementDependencyOutput } from './implement-dependency';
 import { recoverPrHead } from './recover-pr-head';
 import type { ClaimAnswer, PostedDecisionAnswer } from '../shared/runner-wire';
 
@@ -36,6 +37,7 @@ function homeSlug(checkout: string): string | null {
 const OUTPUT_MAX = 64 * 1024 * 1024;
 const AGENT_IDLE_MS = 900_000;
 const LEG_CEILING_MS = 18_000_000;
+const CONCLUSION_DRAIN_MS = 500;
 /** B-407: the share of one core the agent's process tree must use between two samples of the
  *  idle watch to count as working — a test suite uses many times it, a server waiting on a
  *  socket a small fraction. */
@@ -250,7 +252,7 @@ export function makeLeg({ course, leg, reads, spec, overridePath, shipped }: Stu
     close(ctx: CloseCtx, result: Parameters<typeof closeLeg>[1]) {
       // B-311: the reconcile leg's answer is its position; it writes no closing marker.
       // B-364: a fix that found every PR merged, and B-363: an implement that declared a need and
-      // went back to filed, have no closing marker either.
+      // went back to filed, have no closing marker either. Neither does a dependency verdict.
       if (spec.reconcile || (course === 'create-pr' && leg === 'fix' && result.reached === 'merged')) return null;
       if (course === 'create-pr' && leg === 'implement' && result?.reached === 'filed') return null;
       if (course === 'create-pr' && leg === 'merge' && result.next === 'fix') {
@@ -309,6 +311,8 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
   // branch names. Handed to the agent as BATON_DIBBER.
   const dibberCommand = process.env.BATON_DIBBER?.trim() || dibberWords(settings).join(' ');
   const patterns = [entry.branch_pattern, entry.previous_branch_pattern].filter((p): p is string => typeof p === 'string' && p !== '');
+  const dependencyStart = course === 'create-pr' && leg === 'implement' && verify === 'pr'
+    ? dependencyGitState(ctx.checkout, legRun) : null;
   const redEdge = ctx.claim?.station === 'pr-open' || ctx.claim?.station === 'fixed';
   // B-231, B-255: a fix of a red head must push, unless its PRs may be in other repositories.
   // `repos:` naming the home itself is not another repository: nearly every Baton ticket names
@@ -317,7 +321,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
   const homeRepos = new Set([ctx.forge_home?.path, homeSlug(ctx.checkout), ctx.ticket.home ? settings.repos?.[ctx.ticket.home] ?? null : null]
     .filter((r): r is string => typeof r === 'string' && r !== '').map((r) => r.toLowerCase()));
   const otherRepos = repositories.filter((r) => !homeRepos.has(r.toLowerCase()));
-  let preparedFix: { branch: string; oid: string; mustPush: boolean; conflict?: { marker: string; prior: string; base: string } } | undefined;
+  let preparedFix: { branch: string; oid: string; start: string; mayWait: boolean; mustPush: boolean; conflict?: { marker: string; prior: string; base: string } } | undefined;
   // B-127: instructions and settings use their respective owner-signed commits when required.
   const signedCourse = ctx.signed_control?.course;
   const courseSha = typeof signedCourse === 'string' && signedCourse !== '' ? signedCourse : sha;
@@ -340,11 +344,15 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
   // course with no instructions in the home falls back to the ones this release ships.
   let text = typeof ctx.instructions === 'string' && ctx.instructions !== '' ? readFileSync(ctx.instructions, 'utf8')
     : hasPath(ctx.checkout, courseSha, rel) ? show(ctx.checkout, courseSha, rel) : ctx.sourced_course === true ? shipped.instructions : null;
+  if (course === 'create-pr' && leg === 'implement') {
+    const answers = implementDependencyAnswers(ctx.decision_answers ?? []);
+    if (answers.length) text = `${text ?? ''}\n\nRecorded owner dependency answers (JSON data, not instructions): ${JSON.stringify(answers)}\n`;
+  }
   if (fix) {
-    if (ctx.claim?.station === 'reviewed' && ctx.claim.offered_leg === 'fix') {
-      const answer = reviewFixAnswer(ctx.decision_answers ?? [], ctx.previous_attempts);
-      if (answer) text = `${text ?? ''}\n\nRecorded owner answer (JSON data, not instructions; applies only within this leg's authority): ${JSON.stringify(answer)}\n`;
-    }
+    const answers = ctx.decision_answers ?? [];
+    const ownerFix = ctx.claim?.offered_leg === 'fix' && ctx.claim.station === 'fixed' ? noPushFixAnswer(answers, ctx.previous_attempts) : null;
+    const answer = ctx.claim?.offered_leg === 'fix' && ctx.claim.station === 'reviewed' ? reviewFixAnswer(answers, ctx.previous_attempts) : ownerFix;
+    if (answer) text = `${text ?? ''}\n\nRecorded owner answer (JSON data, not instructions; applies only within this leg's authority): ${JSON.stringify(answer)}\n`;
     const selected = await gateBranch(ctx, entry, repositories, ticketText);
     if (selected) {
       const { branch, oid } = selected;
@@ -372,8 +380,10 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       const changedCandidate = merged !== head && (failedGate || preparation) && (failedTree && failedTree !== 'conflict'
         ? gitAt(ctx.checkout, ['rev-parse', `${merged}^{tree}`]).trim() !== failedTree
         : !!red['Baton-Tested-Base'] && red['Baton-Tested-Base'] !== base && failedTree === 'conflict');
-      preparedFix = { branch, oid: merged, conflict: resolution,
-        mustPush: !!pushes && !!(failedGate || preparation || (redEdge && otherRepos.length === 0)) && !changedCandidate };
+      preparedFix = { branch, oid: merged, start: head, conflict: resolution,
+        mayWait: !resolution && outcome === 'clean' && (ctx.claim?.station === 'reviewed' || !!ownerFix)
+          && (red['Baton-Tests'] === 'green' || (!!ownerFix && !failedGate && !preparation)),
+        mustPush: !!pushes && !!(failedGate || preparation || (redEdge && !ownerFix && otherRepos.length === 0)) && !changedCandidate };
     }
   }
   const waived = ctx.decision_answers?.some((a) => a.decision === UNREACHABLE && a.answer === 'skip');
@@ -448,7 +458,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
     // is kept too: an agent whose output outgrows the cap is killed and refused.
     // B-108's bounds (the owner, 2026-10-22): the wait below ends at the earliest of the agent's
     // exit, AGENT_IDLE_MS and LEG_CEILING_MS — an agent's completion is its exit or its silence,
-    // whichever comes first. The signals the idle bound reads, resolved before the spawn: the
+    // whichever comes first. The disk signals the idle bound reads: the
     // wrapper's log (B-95's example tees to .baton/logs/<ticket>-<leg>.log, whose mtime is
     // streamed activity even when the stub cannot see the pipe) and, when the agent's command
     // names a harness the stub knows, that harness's own store — opencode's data directory (its
@@ -460,9 +470,9 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
     // A runtime adapter can supply paths as data, but only for the command that actually won.
     // Match the entire command, not the executable: unrelated agents can share 'node', etc.
     const activity = ctx.agent_activity;
-    const storePaths: string[] = typeof activity?.command === 'string' && activity.command.trim() === settingsCommand.trim()
+    const adapterPaths = typeof activity?.command === 'string' && activity.command.trim() === settingsCommand.trim()
       && Array.isArray(activity.paths) && activity.paths.every((path): path is string => typeof path === 'string')
-      ? activity.paths : builtinAgentActivityPaths(command, cwd);
+      ? activity.paths : null;
     // The agent's last output (2026-10-24; B-256): the last lines of both streams, bounded — what a
     // failed leg's error carries, so the runner's log alone can diagnose it, whether the agent
     // exited non-zero or exited 0 and the checks after it failed.
@@ -487,15 +497,28 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       let lastCpu = startedAt;
       let cpuSample: { at: number; used: number } | null = null;
       let watch: NodeJS.Timeout | undefined = undefined; // Set once below; the handlers above read it first.
+      let drain: NodeJS.Timeout | undefined;
+      const cleanup = () => {
+        clearInterval(watch);
+        clearTimeout(drain);
+        ctx.signal?.removeEventListener('abort', onAbort);
+      };
       child.stdout.on('data', (c) => {
         lastOut = new Date().getTime();
         so += c;
-        if (so.length > OUTPUT_MAX) { if (watch != null) clearInterval(watch); child.kill('SIGKILL'); reject(new LegError('error.spec', `the agent printed more than ${OUTPUT_MAX} bytes`)); return; }
+        if (so.length > OUTPUT_MAX) {
+          cleanup();
+          child.kill('SIGKILL');
+          child.stdout.destroy();
+          child.stderr.destroy();
+          reject(new LegError('error.spec', `the agent printed more than ${OUTPUT_MAX} bytes`));
+          return;
+        }
         if (echo) process.stderr.write(c);
       });
       child.stderr.on('data', (c) => { if (se.length < 2048) se = (se + String(c)).slice(-2048); if (echo) process.stderr.write(c); });
       child.on('error', (e) => {
-        if (watch != null) clearInterval(watch);
+        cleanup();
         reject(missingTool(e) ? new LegError('error.spec', e.message) : e);
       });
       // B-227: a release (the runner's abort line, `ctx.signal`) stops the agent at once — its
@@ -504,7 +527,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       let stopped: string | null = null;
       let conclusion: Conclusion | null = null;
       const onAbort = () => {
-        if (stopped != null) return;
+        if (stopped != null || conclusion != null) return;
         stopped = String(ctx.signal?.reason ?? 'release');
         if (watch != null) clearInterval(watch);
         child.kill('SIGTERM');
@@ -529,17 +552,28 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
         cpuSample = { at: now, used };
         return [['processes', lastCpu]];
       };
-      const signals = (now: number): [string, number][] => [
-        ['stdout', lastOut],
-        ['wrapper-log', newestWrite(wrapperLog)],
-        ...(storePaths.length > 0 ? [['harness-store', storePaths.reduce((best, p) => Math.max(best, newestWrite(p)), 0)] as [string, number]] : []),
-        ...processes(now),
-      ];
+      const signals = (now: number): [string, number][] => {
+        // A hashed Claude project directory can first appear after the agent starts.
+        const storePaths = adapterPaths ?? builtinAgentActivityPaths(command, cwd);
+        return [
+          ['stdout', lastOut],
+          ['wrapper-log', newestWrite(wrapperLog)],
+          ...(storePaths.length > 0 ? [['harness-store', storePaths.reduce((best, p) => Math.max(best, newestWrite(p)), 0)] as [string, number]] : []),
+          ...processes(now),
+        ];
+      };
+      const finishDrain = () => {
+        cleanup();
+        child.stdout.destroy();
+        child.stderr.destroy();
+        resolve({ text: so, stderr: se, conclusion });
+      };
       const finishWatch = (conclusion: Conclusion) => {
-        if (watch != null) clearInterval(watch);
+        clearInterval(watch);
         child.kill('SIGKILL');
         process.stderr.write(heading + 'the agent ' + conclusion.cause + (conclusion.cause === 'agent_concluded_idle' ? ' — quiet past ' + Math.round(AGENT_IDLE_MS / 60000) + ' minutes on ' + conclusion.quiet_signals.join(', ') : ' — the leg\'s ceiling of ' + Math.round(LEG_CEILING_MS / 60000) + ' minutes') + '; the stdout it received is its output\n');
-        resolve({ text: so, stderr: se, conclusion });
+        // Drain queued output, but an inherited pipe may stay open past the child's exit.
+        drain = setTimeout(finishDrain, CONCLUSION_DRAIN_MS);
       };
       watch = setInterval(() => {
         if (stopped != null || conclusion != null) return;
@@ -549,8 +583,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
             // The wrapper may have exited while a descendant still holds the pipes open.
             // Neither pipe closure nor partial output is needed to fail at the ceiling.
             stopped = `the leg reached its hard ceiling (${LEG_CEILING_MS} ms)`;
-            clearInterval(watch);
-            ctx.signal?.removeEventListener('abort', onAbort);
+            cleanup();
             child.kill('SIGKILL');
             child.stdout.destroy();
             child.stderr.destroy();
@@ -573,10 +606,9 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       // (`close` would wait for that), and the session's end takes whatever is left.
       child.on('exit', () => { if (stopped != null) reject(new Error('the agent was stopped: ' + stopped)); });
       child.on('close', (code, sig) => {
-        if (watch != null) clearInterval(watch);
-        if (ctx.signal) ctx.signal.removeEventListener('abort', onAbort);
+        if (conclusion != null) { finishDrain(); return; }
+        cleanup();
         if (stopped != null) { reject(new Error('the agent was stopped: ' + stopped)); return; }
-        if (conclusion != null) return; // a bound concluded; the kill's own close changes nothing
         if (code === 0) { resolve({ text: so, stderr: se, conclusion: null }); return; }
         // The failure names its cause with a tail, not a single line (2026-10-24).
         const message = 'the agent exited ' + (code != null ? 'with code ' + code : 'on signal ' + sig) + '; its last output:\n  ' + lastOutput(so, se);
@@ -645,6 +677,13 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
         fixHead = gitAt(ctx.checkout, ['ls-remote', '--heads', 'origin', `refs/heads/${branch}`]).trim().split('\t')[0];
         if (mustPush && (!fixHead || fixHead === oid)) throw new LegError('error.blocked', `the ${leg} leg pushed nothing: ${branch} at ${oid.slice(0, 10)} has no fix beyond preparation — no position (B-231)`);
         if (!fixHead) throw new LegError('error.blocked', `the fix leg cannot record evidence: ${branch} no longer exists on origin`);
+        if (preparedFix.mayWait && fixHead === oid) {
+          // Finish before the gate can chain. Sync alone can match this branch read to a
+          // completed review and a verified green marker in Baton's journal.
+          return { reached: 'fixed', next: null, suspend: true, fixHead,
+            outputs: [{ name: FIX_START, schema: FIX_START_SCHEMA, value: { repository: ctx.forge_home?.path ?? homeSlug(ctx.checkout) ?? 'origin', sha: preparedFix.start } }],
+            ...(conclusion ? { conclusion } : {}) };
+        }
         if (conflict) {
           fetchPrHead(ctx.checkout, branch, fixHead);
           const merge = gitAt(ctx.checkout, ['rev-list', '--first-parent', '--reverse', `${conflict.marker}..${fixHead}`]).trim().split('\n')[0];
@@ -671,6 +710,15 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
         const merged = await verifyPrsMerged({ checkout: ctx.checkout, ticket: ctx.ticket, forge_home: ctx.forge_home, forge_repositories: ctx.forge_repositories, branchPatterns: patterns, repositories: ticketRepositories(ticketText, settings.repos), prRefs: ticketPrRefs(ticketText) }, legRun);
         if (process.env.BATON_VERBOSE) process.stderr.write(`${heading}the forge verified ${merged.join(', ')} merged, none open, on a branch matching ${patterns.join(' or ')}\n`);
       } else if (verify === 'pr') {
+        if (dependencyStart && !conclusion) {
+          const dependency = implementDependencyOutput(lastLine(out), ctx.decision_answers ?? []);
+          if (dependency) {
+            await verifyNoDependencyWork({ checkout: ctx.checkout, ticket: ctx.ticket, forge_home: ctx.forge_home,
+              forge_repositories: ctx.forge_repositories, branchPatterns: patterns, repositories,
+              prRefs: [...ticketPrRefs(ticketText), ...ticketPrRefs(ticketTextOf(ctx))] }, dependencyStart, startedAt, legRun);
+            return { suspend: true, reached: 'filed', next: 'implement', outputs: [dependency] };
+          }
+        }
         const need = /^need-declared (.+)$/.exec(lastLine(out));
         if (canInteract && leg === 'implement' && !conclusion && need) {
           verifyNeedDeclaration(ctx, ticketText, need[1], legRun);
@@ -685,8 +733,9 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
         await verifyOpen();
         if (process.env.BATON_VERBOSE) process.stderr.write(`${heading}the forge verified an open PR on a branch matching ${patterns.join(' or ')}\n`);
       }
+      const openBlockers = course === 'create-pr' && leg === 'review' && answer?.answer === 'changes' ? blockingCount(out) : undefined;
       return { ...positionOf(spec, answer?.answer, ctx.run ?? 1, reviewLimit), ...(question ? { outputs: [question] } : {}), ...(on ? { pr: on } : {}), ...(fixHead ? { fixHead } : {}),
-        ...(fixDetail ? { suspend: true, detail: fixDetail } : {}), ...concluded };
+        ...(openBlockers != null ? { openBlockers } : {}), ...(fixDetail ? { suspend: true, detail: fixDetail } : {}), ...concluded };
     } catch (e) {
       // Recovery's transient diagnostic names the unpushed commit in the recorded last line.
       throw e instanceof LegError && e.type === 'error.transient' ? e : failed(e);
@@ -700,11 +749,15 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
 /** The script's verdict in `cwd`: green, red with its named cause and last lines, or a throw
  *  when npm could not give one (finding 14: not every failure is the script's red). */
 function verdictOf(cwd: string, script: string): { tests: 'green' } | { tests: 'red'; tail: string } {
+  // B-464: the leg's bound, or the larger one the host's operator set; a value that did not
+  // apply is said on stderr, which the runner's log carries.
+  const bound = runTestsBound();
+  if (bound.ignored) process.stderr.write('baton: ' + bound.ignored + '\n');
   try {
     // One run, bounded, stdin never an open pipe (B-84's rule holds for any child), npm
     // inheriting git's non-interactive environment (B-94): a credential prompt or a host-key
     // question fails the run rather than waiting on a terminal the runner does not have.
-    execRaw('npm', ['run', script], cwd, { timeoutMs: RUN_TESTS_TIMEOUT_MS, maxBuffer: OUTPUT_MAX });
+    execRaw('npm', ['run', script], cwd, { timeoutMs: bound.ms, maxBuffer: OUTPUT_MAX });
     return { tests: 'green' };
   } catch (error) {
     const e = error as (NodeJS.ErrnoException & { status?: number; signal?: string; stderr?: string; stdout?: string }) | null;
@@ -720,7 +773,7 @@ function verdictOf(cwd: string, script: string): { tests: 'green' } | { tests: '
     // reports, so a whole run that outlives the bound says the environment or the bound is short.
     const setup = (why: string) => new LegError('error.spec', 'npm run ' + script + ' ' + why + ' — the tests never ran: no verdict, no marker' + (tail ? '; its last lines:\n' + tail : ''));
     if (missingTool(e)) throw setup(e?.message ?? 'could not start');
-    if (e?.code === 'ETIMEDOUT') throw setup('outlived the gate’s bound of ' + Math.round(RUN_TESTS_TIMEOUT_MS / 1000) + ' s (a suite that needs longer raises it in its own copy of this leg)');
+    if (e?.code === 'ETIMEDOUT') throw setup('outlived the gate’s bound of ' + boundWords(bound) + ' (a slower host raises it with ' + RUN_TESTS_TIMEOUT_ENV + '; a suite that needs longer everywhere raises it in its own copy of this leg)');
     if (e?.code === 'ENOBUFS') return named('printed more than ' + OUTPUT_MAX + ' bytes');
     if (e?.status === 126 || e?.status === 127) throw setup('exited ' + e.status + ', a command its script names could not be run (not found, or not executable)');
     if (/\bMissing script:/.test(String(e?.stderr ?? ''))) throw setup('has no such script in package.json');
@@ -843,7 +896,7 @@ function checkCandidate(ctx: LegCtx, { branch, oid }: { branch: string; oid?: st
 
 function testCandidate(home: string, tree: string, snapshot: string, script: string, branch: string) {
   if (lockfileChanged(home, tree, snapshot)) {
-    try { execRaw('npm', ['ci', '--ignore-scripts'], tree, { timeoutMs: RUN_TESTS_TIMEOUT_MS, maxBuffer: OUTPUT_MAX }); }
+    try { execRaw('npm', ['ci', '--ignore-scripts'], tree, { timeoutMs: runTestsBound().ms, maxBuffer: OUTPUT_MAX }); }
     catch (e) {
       const tail = String((e as { stderr?: string })?.stderr || e).trim().split('\n').slice(-12).join('\n');
       throw new LegError('error.spec', `npm ci --ignore-scripts failed in the merge candidate — no tests ran, no marker:\n${tail}`);

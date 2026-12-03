@@ -1,9 +1,9 @@
 ---
 id: B-377
-status: available
+status: done
 topics: [baton]
 owns: {}
-prs: []
+prs: [https://github.com/immediately-run/baton/pull/594]
 title: B-377 — A read-only review leg keeps its verified ticket text across a runner restart and merges layered snapshot settings by field
 depends_on: []
 order: 92
@@ -13,9 +13,9 @@ description: "Two blocking findings left open when B-141's PR merged: a reattach
 repos: [baton]
 ---
 
-**Found by:** the review of B-141's PR, round 2 ([`docs/review/B-141-round-2.mdx`](../docs/review/B-141-round-2.mdx)). #334 was merged on 2026-11-25 with these findings open. This is a defect report, not an owner brief.
+**Found by:** the review of B-141's PR, round 2 ([`docs/review/B-141-round-2.mdx`](../../docs/review/B-141-round-2.mdx)). #334 was merged on 2026-11-25 with these findings open. This is a defect report, not an owner brief.
 
-**Spec:** [BATON_SPEC §12.8](../spec/BATON_SPEC/12-security.md#sec-12-8) ([R-BTN-183](../spec/BATON_SPEC/12-security.md#sec-12-8): a `reads_only` leg's review input and configuration come from the verified source and the default-branch snapshot).
+**Spec:** [BATON_SPEC §12.8](../../spec/BATON_SPEC/12-security.md#sec-12-8) ([R-BTN-183](../../spec/BATON_SPEC/12-security.md#sec-12-8): a `reads_only` leg's review input and configuration come from the verified source and the default-branch snapshot).
 
 **Depends on:** none.
 
@@ -50,3 +50,7 @@ No new input: the verified ticket text and the snapshot's configuration are alre
 _filed 2026-11-27._
 
 _2026-12-01: the merge depth and where the text is kept were open. The corrections are the supervisor's, from an adversarial read against the code, written at the owner's word: the owner, 2026-12-01 (in a Claude Code session on bering): "A,b,c: yes you may."_
+
+_2026-12-02: available, https://github.com/immediately-run/baton/pull/594._
+
+_2026-12-03: done. Merged by hand as [#594](https://github.com/immediately-run/baton/pull/594) (`aa8c8aa6`), at `12dc9380`. Review round 4 approved `e2be808b`; the supervisor then rebuilt the home's create-pr leg bundles onto the branch (`12dc9380`), which the merge leg declined as a change to `.baton/` without an approval of that head. The owner, 2026-12-03: "retry and accept the byte comparison" in place of a review of `12dc9380`. CI passed on it; the full suite on it merged with `main` at `5551e512` passed but for three S-BTN-12 tests timing out at 30 s under a load average of 24, which then passed on their own (27/27); Baton's create-pr legs equal the standard ones on the merge but for the known three `.md`._

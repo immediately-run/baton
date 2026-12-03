@@ -142,6 +142,7 @@ export class Runner {
   private readonly slots = new Set<ClaimRun>();
   private readonly concurrency: number;
   private readonly placement: Placement;
+  private readonly stopClaiming = new AbortController();
   /** Claim requests out, unanswered: a beat built or answered meanwhile cannot tell a claim
    *  Baton just granted from one this runner does not hold. */
   private claimsOut = 0;
@@ -214,6 +215,7 @@ export class Runner {
 
   stop(): void {
     this.stopped = true;
+    this.stopClaiming.abort();
     this.sidecar.stop();
     // B-106 (R-BTN-178): the locks die with the process, but released here they free at once.
     this.locks?.releaseAll();
@@ -246,6 +248,7 @@ export class Runner {
       ...[...this.slots].filter((x) => x.claimId != null && !x.ended).map((x) => ({
         id: x.claimId!, ticket_id: x.ticket, nonce: x.nonce,
         ...(x.requestId ? { request_id: x.requestId } : {}), checkout: x.checkout, ...x.place,
+        ...(x.verifiedTicketText === undefined ? {} : { verified_ticket_text: x.verifiedTicketText }),
       })),
     ];
     this.state.set({ claims: held, claim: held[0] ? { id: held[0].id, ticket_id: held[0].ticket_id, nonce: held[0].nonce } : null });
@@ -257,12 +260,17 @@ export class Runner {
   drain(why: string): void {
     if (this.draining) return;
     this.draining = true;
+    this.stopClaiming.abort();
     this.log(`baton: draining (${why}) — the current leg completes, the claim ends at its boundary, then this runner exits without claiming again`);
   }
 
   /** Whether a drain has been asked (a signal's or a wind-down message's) — B-109's test seam. */
   isDraining(): boolean {
     return this.draining;
+  }
+
+  finishProbeCleanup(timeout: number): Promise<boolean> {
+    return this.placement.finishProbeCleanup(timeout);
   }
 
   /** B-109: kill the leg in flight's whole process group — the lease-loss mechanism
@@ -292,6 +300,7 @@ export class Runner {
    *  group with no hand-off — the very abandonment this path exists to prevent (SIGINT, SIGHUP,
    *  a second SIGTERM). */
   stopNow(): void {
+    this.stopClaiming.abort();
     if (!this.draining) {
       this.draining = true;
       this.log('baton: stopping at once (the immediate stop) — the leg in flight is released at its next safe point with its hand-off, the claim ends released, and this runner exits without claiming again');
@@ -481,7 +490,9 @@ export class Runner {
     const placing = sandboxed && [...this.slots].some((slot) => !slot.ended && !slot.placedLeg);
     if (placing && !this.placement.paused) return null;
     if (sandboxed) {
-      if (!await this.placement.canClaim(this.o.home, this.homeScope())) {
+      const ready = await this.placement.canClaim(this.o.home, this.homeScope(), this.stopClaiming.signal);
+      if (this.stopClaiming.signal.aborted) return null;
+      if (!ready) {
         if (!this.sidecar.placementSettled) await this.tick();
         return null;
       }
@@ -777,6 +788,7 @@ export class Runner {
         slot.ticket = p.ticket_id;
         slot.nonce = p.nonce;
         slot.requestId = p.request_id;
+        slot.verifiedTicketText = p.verified_ticket_text;
         this.epoch++;
         this.slots.add(slot);
         this.persisted = this.persisted.filter((x) => x.id !== p.id);
@@ -784,6 +796,7 @@ export class Runner {
         this.log(`baton: reattached to claim ${p.id} on ${p.ticket_id}'s ${p.leg} (session ${String(p.handle?.session_id ?? '?')}) after the restart — it carries on (R-BTN-72)`);
         const task = this.track(this.runInSlot(reattached.claim, slot, {
           leg: p.leg!, at: p.at!, runId: p.run_id ?? null, seq: p.seq ?? null, ctx: p.ctx!, handle: reattached.handle,
+          reviewTicketDir: p.review_ticket_dir,
         }));
         if (this.concurrency === 1) this.resumed.push(task);
         continue;
@@ -866,8 +879,8 @@ export class Runner {
     return new ClaimRun(checkout, { ...this.o, homeScope: this.homeScope(), now: this.now, verbose: this.verbose, log: this.log },
       this.state, this.executor, this.sidecar, {
         homeAdvanced: () => this.refreshCourses(),
-        placementFailed: () => {
-          this.placement.unavailable('the executor could not place a sandbox on its host');
+        placementFailed: (kind) => {
+          this.placement.unavailable('the executor could not place a sandbox on its host', kind);
           this.roomMade = true;
         },
         legPlaced: () => { if (this.concurrency > 1 && this.executor.source !== 'builtin') this.roomMade = true; },

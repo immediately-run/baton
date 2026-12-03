@@ -320,7 +320,7 @@ type NextLeg = [string, 'ready' | 'waiting'] | [string, 'waiting', string];
 export function placed(station: string, path: [string, string][], next: NextLeg[], over: Record<string, unknown> = {}) {
   return {
     station, path: path.map(([leg, reached]) => ({ leg, reached })),
-    next_leg: next.find((n) => n[1] === 'ready')?.[0] ?? next[0]?.[0] ?? null, next_source: 'marker',
+    next_leg: next.find((n) => n[1] === 'ready')?.[0] ?? next[0]?.[0] ?? null, next_source: 'course',
     next: next.map(([leg, state, waiting_on]) => ({ leg, state, ...(waiting_on ? { waiting_on } : {}) })), bars: {}, ...over,
   };
 }

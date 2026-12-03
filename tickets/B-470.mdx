@@ -1,0 +1,50 @@
+---
+id: B-470
+status: available
+topics: [baton]
+owns: {}
+prs: []
+title: "B-470 — A check that fails closed keeps its cause, and a forge read it could not make is transient"
+depends_on: []
+updated: 2026-12-03
+tags: [roadmap-item]
+project: baton
+order: 3
+description: "The dependency-verdict check dropped the error behind \"could not read PRs\" and ended the leg contract-output, blaming the agent for a forge read that failed. Every refusal keeps the error it caught, and a failed forge read ends the leg transient."
+repos: [baton]
+---
+
+**Brief:** the owner, 2026-12-03 (in a Claude Code session on bering), on the proposal to file "dependency-verdict failures keep their cause and end transient when the forge read fails": "Yes".
+
+**Spec:** [BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) (the standard courses).
+
+**Depends on:** none. **Related:** B-442 (the dependency verdict), B-403 (the first leg it stopped), B-461 (transient forge pushes).
+
+### What is wrong today
+
+On 2026-12-03 B-403's implement agent ended with a dependency verdict, and the stub's check refused it: "cannot accept dependency verdict: could not read PRs in immediately-run/baton". `verifyNoDependencyWork` (`src/defaults/pr-verify.ts`) wraps the forge reads in a bare `catch` that drops the error, so nobody can tell whether the read hit a 5xx, the read budget or a token problem. It throws `error.contract-output`, so the claim ends as the agent's fault and the ticket is held behind `baton:retries`.
+
+### What to build
+
+1. **Keep the cause.** Every refusal in `pr-verify.ts` that turns a caught error into a `LegError` names the error it caught: the forge's status and message, or git's exit and stderr, truncated, with secrets masked as the stub masks them.
+2. **Classify it.** A read the stub could not make (a forge 5xx, a timeout, a rate limit, a budget exhausted) ends `error.transient`, so the claim retries with backoff. A read the forge answered and that proves work exists stays `error.contract-output`.
+3. **The same elsewhere.** List every other bare `catch` in `src/defaults/` that turns a failed forge or git call into a non-transient refusal, and fix it here or file it.
+
+### Trust
+
+The cause is text from the forge or git, shown to the owner as data. It never changes a verdict: a check that cannot run still refuses.
+
+### Invariants
+
+- No check accepts what it could not verify.
+- A refusal's message names why, not only where.
+
+### Exit criteria
+
+- [ ] A test: a forge read that throws a 502 during the dependency check ends the leg `error.transient`, and its message carries the status.
+- [ ] A test: a mapped PR found by the check still ends `error.contract-output`.
+- [ ] The scenario is named in §15 and `npm test` is green.
+
+## Status
+
+_filed 2026-12-03. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._

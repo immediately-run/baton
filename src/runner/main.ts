@@ -21,6 +21,7 @@ import { Runner, stampLine, withTimestamps, type RunnerOptions } from './runner'
 import { LEG_PROCESS as LEG_WRAPPER, loadExecutor } from './executor';
 import { readMaskEnv, runnerConfigPath, underBatonDirectory } from './mask';
 import { runnerHome } from '../defaults/homes';
+import { RUN_TESTS_TIMEOUT_ENV, RUN_TESTS_TIMEOUT_MS, runTestsBound } from '../defaults/ticket-state';
 import { LocalQueue, queueMain, queuePath } from './queue';
 import { fileURLToPath } from 'node:url';
 import { capabilityChecks } from './capabilityChecks';
@@ -683,6 +684,13 @@ export async function runMain(argv: string[], io: { log?: (l: string) => void; f
     const head = gitText(home, 'rev-parse', '--short', 'HEAD');
     say(`baton: runner starting: home ${home} @ ${head}, capabilities ${declared}, course${courses.length === 1 ? '' : 's'} ${courses.map((c) => `${c.course}@${c.version}`).join(', ')}, host ${a.hostname}, session ${a.session}`);
   } catch { /* a home with no git yet: the rest of the banner still names the run */ }
+  // B-464: the host's raise of the test gate's bound, said once at start beside the banner — the
+  // value every leg this runner starts inherits, or why a value set is ignored.
+  {
+    const tb = runTestsBound(io.env ?? process.env);
+    if (tb.ignored) say('baton: ' + tb.ignored);
+    else if (tb.source === 'host') say(`baton: the test gate's bound is ${Math.round(tb.ms / 1000)} s on this host (${RUN_TESTS_TIMEOUT_ENV}; the leg's own is ${Math.round(RUN_TESTS_TIMEOUT_MS / 1000)} s)`);
+  }
   // One runner per home checkout: its legs run in the working tree (R-BTN-131). Node's default
   // SIGINT/SIGTERM exit skips \`finally\`, so the lock is released on those signals too.
   const release = holdHome(home);
@@ -795,6 +803,12 @@ export async function runMain(argv: string[], io: { log?: (l: string) => void; f
     if (!exitCode) exitCode = result;
   } finally {
     runner.stop();
+    // The CLI forces exit once this returns. Give a late placement handle time to be stopped
+    // without holding the claim loop or letting a hung executor hold the process indefinitely.
+    // Leave the signal handlers in place so a forced stop can still cut this short.
+    if (!await runner.finishProbeCleanup(HARD_STOP_MS)) {
+      syncLogStamped(a.verbose, 'baton: placement probe cleanup did not complete before shutdown; the executor owns any remaining session');
+    }
     process.off('SIGINT', onSignal);
     process.off('SIGTERM', onSignal);
     process.off('SIGHUP', onSignal);

@@ -117,6 +117,7 @@ Designs for this section that are not built are on the proposal page
   | `max_runs` | leg | how often one ticket may run it without a person | R-BTN-63 |
   | `max_queue` | leg | queue depth that raises a warning | R-BTN-79 |
   | `version`, `inputs`, `outputs` | leg | its contract | R-BTN-82 |
+  | `suspend_output` | runner leg | `{name, schema}`: opt in to an owner dependency question without completing the leg | R-BTN-71 |
   | `replay_safe` | leg | `false` when it has side effects outside git and its forge | R-BTN-82, R-BTN-84 |
   | `requires` | leg | prerequisites: `{capabilities, tickets, resources}` | R-BTN-120 |
   | `host` | runner leg | `{memory_mb?, capabilities?}`: what the default selector asks of a runner for it (R-BTN-205, R-BTN-174) | R-BTN-174 |
@@ -351,6 +352,15 @@ Designs for this section that are not built are on the proposal page
   that arrival's finishing `advance` (R-BTN-63) and carries the holder's verdict for it (§9.4);
   without one, the arrival's selection is a want when the claim ends (R-BTN-205).
   The next claimant starts at Baton's station.
+  - **Dependency suspensions.** An ordinary, non-autonomous runner leg may declare
+    `suspend_output: {name, schema: "std:ticket-dependency@1"}` (R-BTN-110). This is separate from
+    its completed-run outputs. The running leg may suspend at its current station with itself next,
+    no end evidence, and only the declared output. Baton checks that the target is another live
+    ticket in the same arena. It opens an owner decision (`implement-dependency-<n>`) without
+    finishing the run, and offers no leg until answered. `depend` requires the dependency already
+    declared in the synced ticket; `go-on` allows retry and prevents another dependency suspension
+    for that target; `park` holds the ticket until unparked. Neither the output nor an answer edits
+    the ticket source.
 - **Disagreement, not movement.** A ticket moves only along edges. A snapshot whose facts
   disagree with Baton's position moves nothing: its arrival is recorded unapplied (R-BTN-39),
   and the selector sees the facts (R-BTN-205); the owner's adopt and route that would settle it
@@ -475,6 +485,7 @@ Designs for this section that are not built are on the proposal page
   | `std:effect@1` | `{kind, ref?, at}` |
   | `std:decision@1` | `{id, leg, option, reached, ref?, answered_by?, commit?}`, a person's answer (R-BTN-116) |
   | `std:review-question@1` | `{finding, question, options, recommended}`: bounded display text and the zero-based index of the recommended option; see [the standard courses](../../docs/standard-courses.mdx) |
+  | `std:ticket-dependency@1` | `{ticket, evidence}`: a local ticket id and bounded one-line evidence of a missing prerequisite |
   | `std:arrival@1` | `{leg, reached, next?, ref?}`: a leg's arrival at one of its outcomes (R-BTN-39, R-BTN-191) |
   | `std:evidence@1` | `{ref, kind}`: work a ticket may have had done outside Baton, `kind` `merged-early` or `mention` (R-BTN-203); Baton also keeps a refused arrival as `fact` (R-BTN-39) |
   | `std:git.implied@1`, `std:git.output@1` | the sync's attestations (R-BTN-191) |
@@ -657,7 +668,7 @@ Designs for this section that are not built are on the proposal page
 
 ### 5.8 The standard courses
 
-- **R-BTN-131 (the standard courses).** `status: partly B-28 B-356` A standard course is one the baton repository ships
+- **R-BTN-131 (the standard courses).** `status: partly B-28 B-356 B-464` A standard course is one the baton repository ships
   with the CLI, under `src/defaults/`: `create-pr` (the default), `review-pr`, `bug-report`,
   `draft-ticket`, `decision`, `build-app`, `create-spec` and `spec-to-tickets`. A repository
   scaffolds one with `baton repo init --course <id>` and needs no course code of its own.
@@ -722,6 +733,15 @@ Designs for this section that are not built are on the proposal page
       alone posts, and its answer is the run's one answer. A pass that fails, or leaves no
       list, fails the run and no merge runs. The idle watch and the ceiling cover every pass.
       Which model a pass uses is the executor's, by its ordinal (R-BTN-107).
+  - **The test gate's bound is the leg's, or the host's when larger** (B-464). A standard leg's
+    `npm run <test_script>`, its merge preflight and its `npm ci` are bounded at 1,800 s, the
+    leg's own bound. The runner host's operator may raise it, never lower it, with
+    `BATON_RUN_TESTS_TIMEOUT_S` (whole seconds) in the environment the leg inherits, as with
+    `BATON_AGENT_WRAPPER`; a repository cannot set it. A value below the leg's bound, past
+    the leg's five-hour ceiling, or not a positive whole number is ignored, and the runner says
+    so at its start, as the leg does on its stderr. The runner prints a value in force beside its
+    banner. A run that outlives its bound names the bound and its source, the leg or the host.
+    The bound only lengthens a wait: it never skips a test or changes a verdict.
   - **Overrides replace `run`, never `close`.** A home's `legs/<leg>.run.<ext>` exports
     `run(ctx, standard)`; the leg script loads it at the claim's snapshot and calls it instead
     of its own `run`, keeping its own `close`. Its position must be an edge. An override keeps

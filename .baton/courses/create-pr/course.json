@@ -48,7 +48,11 @@
         "delivered"
       ],
       "max_duration": 10800,
-      "label": "Implement it and open the PR, or find it delivered"
+      "label": "Implement it and open the PR, or find it delivered",
+      "suspend_output": {
+        "name": "implement-dependency",
+        "schema": "std:ticket-dependency@1"
+      }
     },
     "run-tests": {
       "from": [
@@ -136,6 +140,19 @@
       "to": "archived",
       "requires": { "capabilities": ["runner:claim-evidence"] },
       "label": "Archive the confirmed ticket"
+    },
+    "reconcile": {
+      "from": ["filed", "pr-open", "fixed", "reviewed", "adjudicated"],
+      "max_runs": 3,
+      "reconciles": {
+        "to": {
+          "pr-open": "run-tests",
+          "fixed": "run-tests",
+          "reviewed": "merge",
+          "merged": null,
+          "delivered": "confirm"
+        }
+      }
     }
   }
 }

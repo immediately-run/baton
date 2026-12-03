@@ -50,6 +50,8 @@ export interface ForgeClient {
   openPr(pr: OpenPr): Promise<string>;
   listOpenPrs(head?: string): Promise<OpenPrRef[]>;
   listPrs(head?: string): Promise<OpenPrRef[]>;
+  listPrsUpdatedSince(since: number): Promise<OpenPrRef[]>;
+  readPr(number: number): Promise<OpenPrRef>;
   defaultBranch(): Promise<string>;
   comment(number: number, body: string): Promise<string>;
   facts(read: FactRead): Promise<PrFact[]>;

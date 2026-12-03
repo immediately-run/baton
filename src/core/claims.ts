@@ -17,7 +17,7 @@ import { capabilitiesOf } from '../shared/vocabulary.mjs';
 import { afterFailure, countsAsFailed, lineageOf, nonRetryableClass, presentId, replayRetry, resumeRecord, retryHistory, type Lineage, type ResumeActivity } from './attempts';
 import { executorTypes, uncounted } from './executorCaps';
 import { legacyExhaustion } from './retryState';
-import { type ClaimPreference, checkAccept, checkAdvance, checkClaim, checkConfirm, checkDecisionAnswer, checkEnd, checkOutputs, checkOverride, checkResolve, checkRetryDecisions, isGrantedKey, REVIEW_QUESTION_SCHEMA, type End, type Output, type ReviewQuestion } from './validate';
+import { type ClaimPreference, checkAccept, checkAdvance, checkClaim, checkConfirm, checkDecisionAnswer, checkEnd, checkOutputs, checkOverride, checkResolve, checkRetryDecisions, checkTicketDependency, isGrantedKey, localOf, REVIEW_QUESTION_SCHEMA, type End, type Output, type ReviewQuestion } from './validate';
 import { declaredOutputFault, pointerReach, ticketInputs } from './contracts';
 import { pointerAllowed } from './contractPointers';
 import { GIT_EVIDENCE_TYPE, type BoardPayload, type PostedAttestation } from './board';
@@ -36,7 +36,7 @@ import { fleetSummary, instanceView, opaque, REPORT_AGE_FROM, REPORTS_FROM, requ
 import type { Resources } from './resources';
 import { clampLease, REPORT_HORIZON_MS } from './validate';
 import type { Blocks } from './blocks';
-import { NO_PROGRESS } from './decisionTypes';
+import { dependLabel, goOnLabel, IMPLEMENT_DEPENDENCY, isImplementDependencyDecision, NO_PROGRESS, TICKET_DEPENDENCY_SCHEMA } from './decisionTypes';
 import { atRunLimit, type NoProgress } from './noProgress';
 import type { Conditions } from './conditions';
 import type { History } from './history';
@@ -44,8 +44,6 @@ import type { RunnerFaults } from './runnerFaults';
 import type { IdleDetail, IdleGate } from './idleReasons';
 import type { Diagnosis, QueueHealth, Queued } from './queueHealth';
 const EXPEDITE_BOUND = 2; // §7.2 rule 2, advice
-/** §2e: a claim regressed this long is listed under Needs you. */
-export const REGRESSED_FLAG_MS = 30 * 60_000;
 /** §14 Needs you: how long a bars-mismatch stays listed (spec-silent, recorded on R3-1232). */
 const BARS_MISMATCH_LISTED_MS = 24 * 3_600_000;
 const RELEASE_ACK_MS = 2 * 3_600_000; // §9: a delivered release unacknowledged for 2 h reaps the claim
@@ -232,7 +230,6 @@ interface HeldClaim {
   start_path: string;
   offered_leg: string | null;
   claim_observation: number;
-  regressed_since: number | null;
 }
 
 /** A course with no registry row maps branches the default way (R-BTN-51). */
@@ -620,11 +617,12 @@ export class Claims {
       get ranByKey() { return w ? core.ranByKey(item, w.credential_id) : []; },
       // R-BTN-78: Baton's own decisions refuse nothing advice would not — `baton:retries` sits on a
       // ticket its hold keeps (rule 3), `baton:stalled` on a queued leg posted waiting (rule 1) — so
-      // they are left to those rules. The no-progress decision is itself a claim block.
+      // they are left to those rules. No-progress and implement dependency decisions are gates.
       blocks: this.rows<{ kind: string; leg: string }>(
         `SELECT b.kind, b.leg FROM ticket_blocks b WHERE b.ticket_id = ? AND b.kind IN ('ticket', 'decision', 'need')
-           AND NOT (b.kind = 'decision' AND EXISTS (SELECT 1 FROM ticket_decisions d WHERE d.ticket_id = b.ticket_id AND d.decision_id = b.ref AND d.source = 'baton' AND NOT (? = 'claim' AND d.decision_id = ?)))
-           AND (? = 'claim' OR b.kind <> 'ticket' OR instr(b.ref, '@') > 0)`, item.id, phase, NO_PROGRESS, phase),
+           AND NOT (b.kind = 'decision' AND EXISTS (SELECT 1 FROM ticket_decisions d WHERE d.ticket_id = b.ticket_id AND d.decision_id = b.ref AND d.source = 'baton'
+             AND d.decision_id NOT GLOB ? AND NOT (? = 'claim' AND d.decision_id = ?)))
+           AND (? = 'claim' OR b.kind <> 'ticket' OR instr(b.ref, '@') > 0)`, item.id, `${IMPLEMENT_DEPENDENCY}*`, phase, NO_PROGRESS, phase),
       // R-BTN-178: rule 11's fact — the seats claims other than the asking one hold (a claim's
       // own seat never counts against it, so an advance excludes the advancing claim here).
       get seats() { return core.seatFacts(item, leg, opts.except ?? null); },
@@ -1597,7 +1595,7 @@ export class Claims {
 
   /** `POST /v1/runner/claim` (§6.2): idempotent by `request_id`; the lock is the index. The claim
    *  is at the ticket's posted station, running nothing, its path recorded (R-BTN-63). */
-  // @model claim sha256:e1abff2cbb15
+  // @model claim sha256:f266fc2f6ef2
   claim(runnerId: number, body: unknown, beforeClaim?: (ticket: string, evidence: readonly Diagnosis[]) => void) {
     const b = checkClaim(body);
     // R-BTN-47 (B-173): a wanted ticket of a repository not registered — retired, or never
@@ -1875,7 +1873,7 @@ export class Claims {
   /** An active claim of this runner, for `advance` and `end`. */
   private held(runnerId: number, claimId: number) {
     const c = this.rows<HeldClaim>(
-      `SELECT id, runner_id, ticket_id, status, end_reason, station, leg, course_id, start_path, offered_leg, claim_observation, regressed_since
+      `SELECT id, runner_id, ticket_id, status, end_reason, station, leg, course_id, start_path, offered_leg, claim_observation
        FROM claims WHERE id = ?`, claimId)[0];
     if (!c && !this.anyCutOver()) throw new BatonError('not-cut-over', 'claims go through git until cutover (R-BTN-28)');
     if (c && !this.cutOver(c.ticket_id)) throw new BatonError('not-cut-over', `${repositoryOf(c.ticket_id)}'s claims go through git until its cutover (R-BTN-28)`);
@@ -1899,8 +1897,8 @@ export class Claims {
    * state. The first advance starts the leg the claim was offered (R-BTN-83). A refusal changes
    * nothing. The answer carries the latest snapshot's next legs and the run's id and number (B-335).
    */
-  // @model advance sha256:6b47a79f6b67
-  // @model advanceRun sha256:b6172c27f111
+  // @model advance sha256:0194dc6a0317
+  // @model advanceRun sha256:c99c69744bfb
   advance(runnerId: number, claimId: number, body: unknown): AdvanceAnswer {
     const b = checkAdvance(body);
     const c = this.held(runnerId, claimId);
@@ -2086,7 +2084,7 @@ export class Claims {
   }
 
   /** `POST /v1/runner/claims/{id}/end` (§6.5, R-BTN-8, R-BTN-71). A retried identical end is a no-op. */
-  // @model endClaim sha256:8ad0f1f4ce17
+  // @model endClaim sha256:694f876dee49
   end(runnerId: number, claimId: number, body: unknown) {
     const e = checkEnd(body);
     const c = this.held(runnerId, claimId);
@@ -2127,6 +2125,22 @@ export class Claims {
     }
     if (e.end_reason !== 'released:leg-timeout') this.refuseDeliveredTimeout(runnerId, c.ticket_id);
     const { reached, finished: traversed } = this.restingAt(c, e);
+    const g = c.course_id ? this.stations.graph(repositoryOf(c.ticket_id), c.course_id) : null;
+    const endingRun = this.runningLeg(c.id);
+    const leg = g && endingRun ? resolveLeg(g, endingRun.leg) : null;
+    const dependency = e.outputs.find((o) => o.schema === TICKET_DEPENDENCY_SCHEMA);
+    if (dependency) {
+      const contract = g ? this.contract(c.id, g).graph : null;
+      const runName = endingRun && (endingRun.contract_leg ?? endingRun.leg);
+      const declared = contract && runName ? contract.legs.get(runName)?.suspendOutput : null;
+      const queued = this.item(c.ticket_id)?.station?.next_leg;
+      if (!g || !leg || declared?.name !== dependency.name || declared.schema !== dependency.schema
+        || e.outputs.length !== 1 || e.end_reason !== `suspended:${reached}` || traversed || e.ended_at_sha != null || e.verdict_ref != null
+        || !leaves(g, leg, reached) || !e.next || resolveLeg(g, e.next) !== leg || !queued || resolveLeg(g, queued) !== leg) {
+        throw new BatonError('not-eligible', 'dependency verdict must be declared by the running leg and suspend it in place without end evidence', { rule_code: 'output-invalid' });
+      }
+      this.askTicketDependency(c.ticket_id, dependency.value);
+    }
     // R-BTN-113 (B-4): the end may carry the session link of the leg it finishes — stored on the
     // running run's row as a heartbeat's is; one that fails the rule, or one carried by an end
     // that runs no leg, is dropped and logged, never a refused end.
@@ -2143,9 +2157,6 @@ export class Claims {
     }
     // R-BTN-109: a completed end that finishes its leg arrives at `reached` and meets its entry. A
     // release is not checked: it is how the runner gives up a leg whose outputs fail (R-BTN-82).
-    const g = c.course_id ? this.stations.graph(repositoryOf(c.ticket_id), c.course_id) : null;
-    const endingRun = this.runningLeg(c.id);
-    const leg = g && endingRun ? resolveLeg(g, endingRun.leg) : null;
     const reconcile = leg && g?.legs.get(leg)?.reconciles;
     const finished = reconcile ? e.end_reason === 'done' : traversed || (!!leg && !!g && modelsOutsideWork(g) && e.reached != null
       && e.status === 'completed' && g.legs.get(leg)?.to.includes(reached));
@@ -2207,6 +2218,28 @@ export class Claims {
         || (Object.hasOwn(d.reconciles, reached) && d.reconciles[reached] === next))) return;
     }
     throw new BatonError('not-eligible', `${leg} cannot queue ${next ?? 'an end'} at ${reached}`, { rule: 1, rule_code: 'off-graph' });
+  }
+
+  private askTicketDependency(ticket: string, raw: unknown) {
+    const refusal = (why: string): never => { throw new BatonError('not-eligible', why, { rule_code: 'output-invalid' }); };
+    const { ticket: local, evidence } = (() => {
+      try { return checkTicketDependency(raw); }
+      catch (e) { return refusal((e as Error).message); }
+    })();
+    const target = `${repositoryOf(ticket)}:${local}`;
+    if (target === ticket) refusal('a ticket cannot depend on itself');
+    const closed = this.rows<{ closed_as: string }>('SELECT closed_as FROM closed_tickets WHERE ticket_id = ?', target)[0];
+    const live = this.rows<{ status: string }>('SELECT status FROM tickets WHERE id = ?', target)[0];
+    if (closed?.closed_as === 'done' || live?.status === 'done') refusal(`${local} is already done in Baton`);
+    if (closed || !live) refusal(`${local} is not a live ticket in this repository`);
+    const answers = this.rows<{ answer: string; answer_label: string | null }>(
+      'SELECT answer, answer_label FROM decision_answers WHERE ticket_id = ? AND decision_id GLOB ?', ticket, `${IMPLEMENT_DEPENDENCY}*`);
+    if (answers.some((a) => a.answer === 'go-on' && a.answer_label === goOnLabel(local))) refusal(`the owner already answered go on without ${local}`);
+    if (!this.c.blocks.raise(ticket, `${IMPLEMENT_DEPENDENCY}${answers.length + 1}`, `Does this ticket depend on ${local}? Evidence: ${evidence}`, undefined, [
+      { id: 'depend', label: dependLabel(local), recommended: true },
+      { id: 'go-on', label: goOnLabel(local) },
+      { id: 'park', label: 'Park this ticket' },
+    ])) refusal('an implement dependency decision is already open');
   }
 
   /** R-BTN-126 (round 1, B9): the invalid blocked end, recorded in its own committed
@@ -2429,8 +2462,8 @@ export class Claims {
   private finish(claimId: number, ticketId: string, status: 'completed' | 'released' | 'reaped', reason: string, actor: string,
     opts: { ended_at_sha?: string | null; fence?: { incarnation: number; deadline?: number } | null; detail?: string | null; error?: End['error']; reached?: string | null; finished?: boolean; evidence?: string | null; next?: string | null; localOrder?: { leg: string | null; by: string; ran_at: string } | null } = {}) {
     const now = this.c.now();
-    const c = this.rows<{ station: string; runner_id: number; regressed_since: number | null; credential_id: string; course_id: string | null; fence_deadline: number | null }>(
-      `SELECT c.station, c.runner_id, c.regressed_since, c.course_id, c.fence_deadline, r.credential_id FROM claims c JOIN runners r ON r.id = c.runner_id WHERE c.id = ?`, claimId)[0];
+    const c = this.rows<{ station: string; runner_id: number; credential_id: string; course_id: string | null; fence_deadline: number | null }>(
+      `SELECT c.station, c.runner_id, c.course_id, c.fence_deadline, r.credential_id FROM claims c JOIN runners r ON r.id = c.runner_id WHERE c.id = ?`, claimId)[0];
     // S-BTN-52: a leg-timeout reap starts its own fixed fence. Only a heartbeat-based
     // fence inherits the last authorized heartbeat deadline frozen by API-key policy.
     const fenceDeadline = opts.fence?.deadline ?? c.fence_deadline;
@@ -2455,14 +2488,11 @@ export class Claims {
       const shown = opts.finished && opts.detail ? { end_detail: opts.detail, ...(opts.evidence ? { evidence: opts.evidence } : {}) } : {};
       this.c.history.record(f.ticket, { kind: opts.finished ? 'leg-finished' : 'leg-abandoned', ...f.row, reached, next_leg: opts.next ?? null, detail: { end_reason: reason, ...shown } });
     }
-    // R-BTN-62: only a reading numbered above the counter's value now can confirm this end. §2e:
-    // regressed_since clears with the end; a suspension made while regressed is confirmed by any
-    // later snapshot, which `ended_regressed` remembers. R-BTN-90: the claim's deadline dies
-    // with it.
+    // R-BTN-62: only a later reading can confirm this end. R-BTN-90: the deadline dies with it.
     this.exec(`UPDATE claims SET status = ?, ended_at = ?, end_reason = ?, end_detail = ?, ended_at_sha = ?, fence_pending = ?, fence_incarnation = ?, fence_deadline = ?, end_observation = ?,
-                 station = ?, leg = NULL, ended_regressed = ?, regressed_since = NULL, deadline_at = NULL WHERE id = ?`,
+                 station = ?, leg = NULL, deadline_at = NULL WHERE id = ?`,
       status, now, reason, opts.detail ?? null, status === 'completed' ? opts.ended_at_sha ?? '' : null, fence ? 1 : 0, fence?.incarnation ?? null, fence ? fenceDeadline : null,
-      this.handedOut(repositoryOf(ticketId)), reached, c.regressed_since != null ? 1 : 0, claimId);
+      this.handedOut(repositoryOf(ticketId)), reached, claimId);
     this.settleDeadlineRelease(c.runner_id, ticketId, reason === 'released:leg-timeout' ? 'acknowledge' : 'end', now);
     this.exec(`UPDATE activities SET ended_at = ?, outcome = 'abandoned' WHERE claim_id = ? AND ended_at IS NULL`, now, claimId);
     // R-BTN-178: the claim's seats release at its end — except a fence-pending reap's, which a
@@ -2666,7 +2696,7 @@ export class Claims {
 
   /** `POST /v1/ui/overrides/{item}` (§8, §11): `{expedite?, hold?}`. Lifting a hold clears its
    *  reason and any backoff, and resets the attempt count (§6.10). */
-  // @model setHold sha256:931209b289a9
+  // @model setHold sha256:9383ad3dfad9
   setOverride(owner: string, item: string, body: unknown) {
     const o = checkOverride(body);
     const actor = `owner:${owner}`;
@@ -2703,20 +2733,55 @@ export class Claims {
          SELECT a.id FROM claims c JOIN claim_legs a ON a.claim_id = c.id
          WHERE c.ticket_id = t.id AND a.finished_at IS NOT NULL AND a.to_station != a.from_station
          ORDER BY c.id DESC, a.seq DESC LIMIT 1)`, repo, REVIEW_QUESTION_SCHEMA);
+    // At fixed, the gate and review leading into this series of fixes are live placement
+    // evidence. Keep that suffix even if other tickets fill the repository journal.
+    const fixedWindow = `fixed AS (
+      SELECT t.id, s.path, (SELECT l.id FROM claims c JOIN claim_legs l ON l.claim_id = c.id
+        WHERE c.ticket_id = t.id AND l.leg = 'fix' AND l.to_station = s.station
+          AND l.finished_at IS NOT NULL AND l.evidence IS NOT NULL ORDER BY l.id DESC LIMIT 1) AS fix_id
+      FROM tickets t JOIN ticket_stations s ON s.ticket_id = t.id
+      WHERE ${live} AND s.station = 'fixed' AND json_extract(s.path, '$[#-1].leg') IN ('fix', 'run-tests')
+    )`;
     const answers = this.rows<{ ticket_id: string; decision_id: string; answer: string; answered_at: number }>(
-      `SELECT * FROM (
+      `WITH ${fixedWindow}
+       SELECT * FROM (
          SELECT a.ticket_id, a.decision_id, a.answer, a.answered_at FROM decision_answers a CROSS JOIN tickets t ON t.id = a.ticket_id
          WHERE ${live} ORDER BY a.answered_at DESC LIMIT ${SYNC_RECORD_MAX})
        UNION SELECT a.ticket_id, a.decision_id, a.answer, a.answered_at FROM decision_answers a
-       JOIN json_each(?) q ON q.value = a.ticket_id ORDER BY answered_at DESC`, repo, JSON.stringify(questions.map((q) => q.ticket_id)));
+       WHERE a.ticket_id IN (SELECT value FROM json_each(?))
+       UNION SELECT a.ticket_id, a.decision_id, a.answer, a.answered_at FROM fixed f JOIN decision_answers a ON a.ticket_id = f.id
+       WHERE f.fix_id IS NOT NULL AND a.decision_id IN (
+         'fix-question-' || (SELECT COUNT(*) FROM json_each(f.path) WHERE json_extract(value, '$.leg') = 'fix'),
+         'review-question-' || (SELECT COUNT(*) FROM json_each(f.path) WHERE json_extract(value, '$.leg') = 'review'))
+       ORDER BY answered_at DESC`, repo, repo, JSON.stringify(questions.map((q) => q.ticket_id)));
     // B-257: each with the station it reached, so a station function tells an implement run that
     // opened a PR from one that answered `delivered` by Baton's record, not by git.
     const legs = this.rows<{ ticket_id: string; leg: string; nonce: string; evidence: string; reached: string; from_station: string; finished_at: number; outputs: string }>(
-      `SELECT c.ticket_id, l.leg, c.nonce, l.evidence, l.to_station AS reached, l.from_station, l.finished_at,
+      `WITH ${fixedWindow}, reviewed AS (
+         SELECT f.id, COALESCE((SELECT l.id FROM claims c JOIN claim_legs l ON l.claim_id = c.id
+           WHERE c.ticket_id = f.id AND l.leg = 'review' AND l.id < f.fix_id
+             AND l.finished_at IS NOT NULL AND l.evidence IS NOT NULL ORDER BY l.id DESC LIMIT 1), f.fix_id) AS review_id
+         FROM fixed f WHERE f.fix_id IS NOT NULL
+       ), anchors AS (
+         SELECT r.id, COALESCE((SELECT l.id FROM claims c JOIN claim_legs l ON l.claim_id = c.id
+           WHERE c.ticket_id = r.id AND l.leg = 'run-tests' AND l.id < r.review_id
+             AND l.finished_at IS NOT NULL AND l.evidence IS NOT NULL ORDER BY l.id DESC LIMIT 1), r.review_id) AS first_id
+         FROM reviewed r
+       ), recent AS (
+         SELECT l.id FROM claim_legs l JOIN claims c ON c.id = l.claim_id JOIN tickets t ON t.id = c.ticket_id
+         WHERE ${live} AND l.evidence IS NOT NULL AND l.finished_at IS NOT NULL
+         ORDER BY l.finished_at DESC, l.claim_id DESC, l.seq DESC LIMIT ${SYNC_RECORD_MAX}
+       ), retained AS (
+         SELECT l.id FROM anchors a JOIN claims c ON c.ticket_id = a.id JOIN claim_legs l ON l.claim_id = c.id
+         WHERE l.id >= a.first_id AND l.leg IN ('run-tests', 'review', 'fix')
+           AND l.evidence IS NOT NULL AND l.finished_at IS NOT NULL
+       )
+       SELECT c.ticket_id, l.leg, c.nonce, l.evidence, l.to_station AS reached, l.from_station, l.finished_at,
           (SELECT json_group_array(json_object('name', o.name, 'schema', o.schema, 'value', json(o.value_json)))
            FROM leg_outputs o WHERE o.run_id = l.run_id AND o.value_json IS NOT NULL AND o.ticket_id = c.ticket_id) AS outputs
-       FROM claim_legs l JOIN claims c ON c.id = l.claim_id JOIN tickets t ON t.id = c.ticket_id
-       WHERE ${live} AND l.evidence IS NOT NULL AND l.finished_at IS NOT NULL ORDER BY l.finished_at DESC, l.claim_id DESC, l.seq DESC LIMIT ${SYNC_RECORD_MAX}`, repo);
+       FROM (SELECT id FROM recent UNION SELECT id FROM retained) picked
+       JOIN claim_legs l ON l.id = picked.id JOIN claims c ON c.id = l.claim_id
+       ORDER BY l.finished_at DESC, l.claim_id DESC, l.seq DESC`, repo, repo);
     // R-BTN-10 (§4.3): every unconfirmed end that named evidence, with what it named — what the
     // sync attests `std:git.evidence@1` for. A `done` is confirmed by closure whatever it named, so
     // it is not listed. Oldest first, as many as one post's attestations may carry.
@@ -2934,12 +2999,22 @@ export class Claims {
       // could write (the owner, 2026-11-03, "Through Baton, not git"). The answer is one of the
       // decision's options; an option's grant is applied here, in the answer's own transaction
       // (the owner, 2026-11-03, "The answer carries the grant"): no separate grant step.
+      const dependency = isImplementDependencyDecision(a.decision);
       const d = this.c.blocks.postedDecision(ticket, a.decision);
       if (!d) throw new BatonError('not-found', `${ticket} has no open ${a.decision} decision`);
       const option = d.options.find((o) => o.id === a.answer);
       if (!option) throw new BatonError('invalid-params', `${a.decision} offers ${d.options.length ? d.options.map((o) => o.id).join(', ') : 'no options'}, not ${a.answer}`);
+      if (dependency && a.answer === 'depend') {
+        const deps = this.rows<{ depends_on: string }>('SELECT depends_on FROM tickets WHERE id = ?', ticket)[0]?.depends_on;
+        if (!(JSON.parse(deps ?? '[]') as string[]).some((id) => (!id.includes(':') || repositoryOf(id) === repositoryOf(ticket))
+          && dependLabel(id.includes(':') ? localOf(id) : id) === option.label)) {
+          throw new BatonError('conflict', `land and sync the dependency before answering depend: ${option.label}`);
+        }
+      }
+      if (dependency && a.answer === 'park') this.hold(ticket, 'parked', actor);
       this.c.blocks.answerPosted(ticket, a.decision, a.answer, owner, this.c.now(), option.label);
       if (option.grants) this.grantRuns(ticket, actor, option.grants.leg, option.grants.runs);
+      if (option.hold) this.hold(ticket, option.hold, actor);
       this.c.noProgress?.settle(ticket);
       this.event('admin', actor, { act: 'resolve', decision: a.decision, answer: a.answer, ...(option.grants ? { grants: option.grants } : {}) }, ticket);
       return { ok: true };
@@ -3077,12 +3152,12 @@ export class Claims {
   }
 
   /** The heartbeat's view of an active claim (§11): its station and running leg, and `git` —
-   *  where the head snapshot places the ticket, with `regressed` (§2e); `{closed}` once a snapshot
+   *  where the head snapshot places the ticket; `{closed}` once a snapshot
    *  recorded it closed; `unknown` when the course file no longer has the claim's station or leg
    *  (R-BTN-64); null when no snapshot places it. */
   holderView(claimId: number) {
-    const c = this.rows<{ ticket_id: string; station: string; leg: string | null; course_id: string | null; regressed_since: number | null; deadline_at: number | null }>(
-      'SELECT ticket_id, station, leg, course_id, regressed_since, deadline_at FROM claims WHERE id = ?', claimId)[0];
+    const c = this.rows<{ ticket_id: string; station: string; leg: string | null; course_id: string | null; deadline_at: number | null }>(
+      'SELECT ticket_id, station, leg, course_id, deadline_at FROM claims WHERE id = ?', claimId)[0];
     if (!c) return {};
     const g = c.course_id ? this.stations.graph(repositoryOf(c.ticket_id), c.course_id) : null;
     const live = this.rows('SELECT 1 FROM tickets WHERE id = ?', c.ticket_id).length > 0;
@@ -3092,7 +3167,7 @@ export class Claims {
     if (!live && closed) git = { closed: closed.closed_as };
     else if (g && c.station !== '' && (!resolveStation(g, c.station) || (c.leg != null && !resolveLeg(g, c.leg)))) git = 'unknown';
     else if (st) {
-      git = { station: st.station, path: JSON.parse(st.path), path_len: st.path_len, regressed: c.regressed_since != null,
+      git = { station: st.station, path: JSON.parse(st.path), path_len: st.path_len,
         next: this.rows<{ leg: string; state: string; waiting_on: string | null }>('SELECT leg, state, waiting_on FROM ticket_next_legs WHERE ticket_id = ? ORDER BY leg', c.ticket_id)
           .map((n) => (n.waiting_on ? { ...n, waiting_on: n.waiting_on } : { leg: n.leg, state: n.state })) };
     }
@@ -3101,8 +3176,8 @@ export class Claims {
 
   /** The heartbeat's `fenced` report (R-BTN-19): clears the fence of a claim reaped while this
    *  runner was alive — only in the incarnation it was reaped in, since a re-key never clears one. */
-  // @model fenceCleared sha256:9afb4a0b5bf8
-  // @model heartbeat sha256:576daa5cf97c
+  // @model fenceCleared sha256:beeb937bc5c6
+  // @model heartbeat sha256:fe97e3dcefad
   fenced(runnerId: number, incarnation: number, claimId: number) {
     const c = this.rows<{ ticket_id: string }>(
       `SELECT ticket_id FROM claims WHERE id = ? AND runner_id = ? AND status = 'reaped' AND fence_pending = 1 AND fence_incarnation = ?`,
@@ -3121,7 +3196,7 @@ export class Claims {
   /** `POST /v1/ui/claims/{id}/reap`: any active claim. A live runner's claim is fence-pending
    *  (R-BTN-19) and the runner is not reaped, so its sidecar can still report the fence; a
    *  silent runner's is reaped as the alarm would. */
-  // @model forceReap sha256:d1ff28fc20e8
+  // @model forceReap sha256:cb53800a9cc7
   forceReap(owner: string, claimId: number, body: unknown) {
     checkConfirm(body);
     const c = this.rows<{ id: number; ticket_id: string; runner_id: number; status: string; fence_deadline: number | null }>('SELECT id, ticket_id, runner_id, status, fence_deadline FROM claims WHERE id = ?', claimId)[0];
@@ -3144,7 +3219,7 @@ export class Claims {
    *  not pending is `conflict`; a freeze never refuses it (R-BTN-88), so a seal waiting on the
    *  claim proceeds after it. The runner is not reaped: it may still be alive, its own lease
    *  check (R-BTN-26) the bound on what it can push. */
-  // @model adminFenceClear sha256:d89adbb0a97c
+  // @model adminFenceClear sha256:3635c8f6e431
   fenceClear(admin: string, claimId: number, body: unknown) {
     checkConfirm(body);
     const c = this.rows<{ ticket_id: string }>('SELECT ticket_id FROM claims WHERE id = ?', claimId)[0];
@@ -3179,7 +3254,7 @@ export class Claims {
 
   /** `POST /v1/ui/claims/{id}/confirm` and `…/release` (R-BTN-10): the administrator
    *  resolves an end still waiting on evidence. The evidence it named stays in the event. */
-  // @model ownerResolve sha256:70b8eaf75df7
+  // @model ownerResolve sha256:167565fbcf63
   resolve(owner: string, claimId: number, body: unknown) {
     const { action } = checkResolve(body);
     const c = this.rows<{ ticket_id: string; end_reason: string; ended_at_sha: string }>(
@@ -3225,7 +3300,7 @@ export class Claims {
    * a failed attempt (§6.10); this only takes the claim back, it ends nothing itself. The
    * caller's transaction (the alarm's).
    */
-  // @model queueTimeout sha256:71d450c92eb7
+  // @model queueTimeout sha256:2c6b3646d21f
   deadlineDue(now: number): number {
     const due = this.rows<{ id: number; ticket_id: string; runner_id: number; deadline_at: number }>(
       `SELECT id, ticket_id, runner_id, deadline_at FROM claims WHERE status = 'active' AND deadline_at IS NOT NULL AND deadline_at <= ? ORDER BY deadline_at`, now);
@@ -3272,7 +3347,7 @@ export class Claims {
    * (the heartbeat's). A seq that names no running run of this runner's active claim — a beat
    * retried past the advance that finished the run — changes nothing.
    */
-  // @model legFinished sha256:1d22a1accbb0
+  // @model legFinished sha256:1099281c0195
   legFinished(runnerId: number, claimId: number, seq: number): void {
     const now = this.c.now();
     const c = this.rows<{ ticket_id: string; status: string; runner_id: number; deadline_at: number | null }>(
@@ -3336,18 +3411,6 @@ export class Claims {
     return n;
   }
 
-  /** R-BTN-71: the path an end or a claim is expected at — its `start_path` followed by the legs
-   *  it finished, each with the station it reached. A run of a self-loop (it ends where it began)
-   *  is left out: from the holder's word Baton cannot tell a loop it pushed from one it gave up,
-   *  and without the step both readings of git confirm — a path that shows the run extends the
-   *  expected one by an edge, and one that does not equals it (round 3, 3-A-1, adjudication). */
-  private expectedPath(claimId: number, startPath: string): Step[] {
-    return [...(JSON.parse(startPath) as Step[]),
-      ...this.rows<{ leg: string; to_station: string }>(
-        'SELECT leg, to_station FROM claim_legs WHERE claim_id = ? AND finished_at IS NOT NULL AND to_station != from_station ORDER BY seq', claimId)
-        .map((l) => ({ leg: l.leg, reached: l.to_station }))];
-  }
-
   /** R-BTN-10: a `done` end is confirmed by the closure a snapshot reported, or the end station it
    *  placed the ticket at, when that snapshot's observation is greater than the claim's own (its
    *  claim or latest advance) — usually before the end call, since the holder pushes first (R-BTN-8). */
@@ -3385,12 +3448,10 @@ export class Claims {
    * - R-BTN-35: an active claim from before the reading whose ticket git took away — withdrawn,
    *   gone without a `done` closure, or (the interim post)
    *   at a status that ends the item — ends `released:stale-board`; a station that lags never does;
-   * - §2e: a path shorter than git's last or the claim's `start_path` sets `regressed_since`, and
-   *   a later path that extends the expected one clears it;
    * - R-BTN-63: a holder's declared bars the snapshot posts that leg's bars without log
    *   `bars-mismatch`.
    */
-  // @model syncPost sha256:de22f143bc15
+  // @model syncPost sha256:362c8c0ac008
   judge(repo: string, observation: number, seen: Map<string, Seen>, evidence: PostedEvidence, readTickets = false) {
     let confirmed = 0;
     // A `done` is also confirmed by a reading numbered after the claim's latest advance that shows
@@ -3416,28 +3477,6 @@ export class Claims {
       }
     }
     const stale = this.staleBoard(repo, observation);
-    const now = this.c.now();
-    // R-BTN-62: like staleness, a regression is judged only by a reading numbered after the
-    // claim's latest claim or advance — an older one never saw that progress (found by R3-1244's
-    // model-based tests: the model gates the whole judgement on the number).
-    for (const c of this.rows<{ id: number; ticket_id: string; start_path: string; regressed_since: number | null; course_id: string | null }>(
-      `SELECT id, ticket_id, start_path, regressed_since, course_id FROM claims
-       WHERE status = 'active' AND claim_observation < ? AND substr(ticket_id, 1, length(?) + 1) = ? || ':'`, observation, repo, repo)) {
-      const s = seen.get(c.ticket_id);
-      const g = c.course_id ? this.stations.graph(repo, c.course_id) : null;
-      if (!s || !g) continue;
-      const start = JSON.parse(c.start_path) as Step[];
-      const backwards = (s.prev != null && s.path.length < s.prev.length) || s.path.length < start.length;
-      if (backwards && c.regressed_since == null) {
-        this.exec('UPDATE claims SET regressed_since = ? WHERE id = ?', now, c.id);
-        this.event('regressed', 'sync', { observation, path: s.path }, c.ticket_id, c.id);
-        // R-BTN-81, R-BTN-85: git's shorter path wins; the claim's reckoning is logged beside it.
-        this.c.history.record(c.ticket_id, { kind: 'regressed', claim_id: c.id, detail: { observation, path: s.path } });
-        this.c.history.discrepancy(c.ticket_id, 'regressed', { path: this.expectedPath(c.id, c.start_path), source: 'claim' }, { path: s.path }, observation, c.id);
-      } else if (!backwards && c.regressed_since != null && extendsPath(g, this.expectedPath(c.id, c.start_path), s.path, g.start)) {
-        this.exec('UPDATE claims SET regressed_since = NULL WHERE id = ?', c.id);
-      }
-    }
     // R-BTN-63: the sync's reading of a leg's bars binds; a tag a holder declared that a later
     // snapshot's bars for that leg lack is logged once per leg run — whether the claim is still
     // active or has ended, typically at the snapshot that confirms its suspension (round 1, 1-A-1).
@@ -3533,7 +3572,7 @@ export class Claims {
    *  or at an interim status that ends the item — ends `released:stale-board`, and the holder is
    *  told. A station that lags the holder's advances is never staleness (§2e). Before cutover git
    *  decides alone and the shadow reports end claims. */
-  // @model syncPost sha256:de22f143bc15
+  // @model syncPost sha256:362c8c0ac008
   private staleBoard(repo: string, observation: number) {
     if (!this.rows('SELECT 1 FROM repositories WHERE id = ? AND cutover_at IS NOT NULL', repo).length) return 0;
     const active = this.rows<{ id: number; ticket_id: string; runner_id: number; kind: string }>(
@@ -3583,8 +3622,8 @@ export class Claims {
     )`, now, now, gap);
   }
 
-  // @model alarmReap sha256:0d265c57f66c
-  // @model fenceTimeout sha256:009fc7e44d7d
+  // @model alarmReap sha256:6f67e08fb97e
+  // @model fenceTimeout sha256:51846d00c138
   alarm(): string[] {
     const now = this.c.now();
     // B-229 (R-BTN-9): each reap is its own savepoint, and one that throws is named and passed
@@ -3642,7 +3681,7 @@ export class Claims {
   }
 
   /** §9.5: give an unacknowledged leg-timeout priority over a general release for the same claim. */
-  // @model timeoutReap sha256:e8e3a859037d
+  // @model timeoutReap sha256:ebbbe4a04fbe
   private reapUnacknowledged(now: number, each: (claimId: number, ticketId: string, fn: () => void) => void) {
     const stale = this.rows<{ id: number; ticket_id: string; runner_id: number; incarnation: number; lease_timeout_ms: number; timeout: number }>(
       `SELECT c.id, c.ticket_id, c.runner_id, w.incarnation, w.lease_timeout_ms,
@@ -3808,9 +3847,6 @@ export class Claims {
                                WHERE ${liveDeclaringRunnerSql}
                                  AND NOT EXISTS (SELECT 1 FROM runner_courses f WHERE f.runner_id = w.id) AND EXISTS (SELECT 1 FROM courses)
                                ORDER BY 1, 4, 5`, now, now),
-      // §2e: a claim git has shown going backwards for 30 minutes.
-      regressed: this.rows(`SELECT c.id, c.ticket_id, c.runner_id, c.regressed_since, s.path FROM claims c LEFT JOIN ticket_stations s ON s.ticket_id = c.ticket_id
-                            WHERE c.status = 'active' AND c.regressed_since IS NOT NULL AND c.regressed_since <= ? ORDER BY c.regressed_since`, now - REGRESSED_FLAG_MS),
       // R-BTN-67: a leg an owner's required bar covers that the sync posts without the prefix.
       policy: this.rows(`SELECT n.ticket_id, n.leg, n.waiting_since FROM ticket_next_legs n WHERE n.state = 'waiting' AND n.waiting_on = 'policy' ORDER BY n.ticket_id, n.leg`),
       // R-BTN-63: the holder and the sync read a leg's bars differently; the sync's reading binds.

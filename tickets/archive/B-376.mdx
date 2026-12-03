@@ -1,9 +1,9 @@
 ---
 id: B-376
-status: available
+status: done
 topics: [baton]
 owns: {}
-prs: []
+prs: [https://github.com/immediately-run/baton/pull/591]
 title: B-376 — Make the compromised-runner runbook's policy block, stop instruction and drill checks work as written
 depends_on: []
 order: 91
@@ -11,11 +11,12 @@ tags: [roadmap-item]
 project: baton
 description: The B-125 runbook's step-1 policy commands fail when followed literally, its drill passes on refused worker calls, and it points the graceful stop at a dashboard view that does not exist.
 repos: [baton]
+updated: 2026-12-03
 ---
 
-**Found by:** the review of B-125's PR, round 1 ([`docs/review/B-125-round-1.mdx`](../docs/review/B-125-round-1.mdx)). #248 was merged on 2026-11-16 with these findings open. This is a defect report, not an owner brief.
+**Found by:** the review of B-125's PR, round 1 ([`docs/review/B-125-round-1.mdx`](../../docs/review/B-125-round-1.mdx)). #248 was merged on 2026-11-16 with these findings open. This is a defect report, not an owner brief.
 
-**Spec:** [BATON_SPEC §12.8](../spec/BATON_SPEC/12-security.md#sec-12-8) ([R-BTN-188](../spec/BATON_SPEC/12-security.md#sec-12-8), the policy read and write), [BATON_SPEC §8.4](../spec/BATON_SPEC/08-runners.md#sec-8-4) ([R-BTN-119](../spec/BATON_SPEC/08-runners.md#sec-8-4), stopping a running leg), [BATON_SPEC §5.6](../spec/BATON_SPEC/05-courses.md#sec-5-6) ([R-BTN-67](../spec/BATON_SPEC/05-courses.md#sec-5-6), owner bars).
+**Spec:** [BATON_SPEC §12.8](../../spec/BATON_SPEC/12-security.md#sec-12-8) ([R-BTN-188](../../spec/BATON_SPEC/12-security.md#sec-12-8), the policy read and write), [BATON_SPEC §8.4](../../spec/BATON_SPEC/08-runners.md#sec-8-4) ([R-BTN-119](../../spec/BATON_SPEC/08-runners.md#sec-8-4), stopping a running leg), [BATON_SPEC §5.6](../../spec/BATON_SPEC/05-courses.md#sec-5-6) ([R-BTN-67](../../spec/BATON_SPEC/05-courses.md#sec-5-6), owner bars).
 
 **Depends on:** none.
 
@@ -50,3 +51,7 @@ The runbook is followed by a person during an incident and the drill uses throwa
 _filed 2026-11-27._
 
 _2026-12-01: "verbatim" could not be met: the blocks hold placeholders, real key paths, a released CLI and a person's acts. The Stop control exists. The released-package line is B-392's and `GITHUB_DISPATCH_TOKEN` is B-400's; this ticket touches neither. The corrections are the supervisor's, from an adversarial read against the code, written at the owner's word: the owner, 2026-12-01 (in a Claude Code session on bering): "A,b,c: yes you may."_
+
+_2026-12-02: available, https://github.com/immediately-run/baton/pull/591._
+
+_2026-12-03: done, https://github.com/immediately-run/baton/pull/591._
