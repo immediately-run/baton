@@ -2981,3 +2981,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-365's run-tests passed at e9d1100e and the claim ended suspended:fixed; Baton holds it unconfirmed with no reasons, and the last sync (07:30) predates its fix
 - **Resolution:** dispatched baton-sync.yml on main (the owner's approval, 2026-12-02)
 - **Autonomous handling:** B-467 confirms an end by its evidence, so no sync is needed
+
+## 2026-12-03 08:26 — B-377 not merged by hand: its PR leaves Baton's create-pr legs behind the standard ones
+
+- **Host:** bering
+- **Tickets:** B-377
+- **Why it was needed:** B-377's merge leg declined #594 (".baton/courses/ … require a human to land") and ended released:cannot-finish:blocked at reviewed. The last review approved e2be808b and CI passed; main moved only by tickets (#603). But #594 rebuilds the standard-* bundles (readOnlyHarness's config merge) and not .baton/courses/create-pr/legs: after it, fix, implement, run-tests, reconcile, review-resolution and adjudicate/merge/review .mjs would differ from standard-create-pr, where main differs only in adjudicate.md, merge.md and review.md. The hand-merge condition (create-pr legs equal the standard ones) fails
+- **Resolution:** not merged; put to the owner: route B-377 to fix to rebuild the home create-pr bundles, or rule the divergence intended
+- **Autonomous handling:** a stub check that a PR rebuilding standard-create-pr also rebuilds the home create-pr, as the run-tests gate
