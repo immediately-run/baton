@@ -222,6 +222,39 @@ async function review(verdict: 'approve' | 'changes') {
 
 describe('shipped create-pr against a fake forge', () => {
   beforeEach(() => setup());
+  it('S-BTN-373 preserves a failing commit and names it in the failed implement end', async () => {
+    forge!.pr.state = 'closed';
+    await sync();
+    const { outcome, log } = await run('implement');
+    expect(outcome, log.join('\n')).toMatchObject({ end_reason: 'released:cannot-finish:contract-output' });
+    const ref = 'claude/T-1-unpublished';
+    const oid = gitText(remote, 'rev-parse', `refs/heads/${ref}`);
+    expect(gitText(remote, 'show', `${oid}:package.json`)).toContain('exit 1');
+    expect((await end()).end_detail).toContain(`${ref} at ${oid}`);
+    expect(forge!.prs.filter((pr) => pr.state === 'open')).toHaveLength(0);
+  });
+
+  it('S-BTN-373 does not preserve commits on another ticket’s branch', async () => {
+    forge!.pr.state = 'closed';
+    const ref = 'claude/T-2-unpublished';
+    vi.stubEnv('TEST_IMPLEMENT_BRANCH', ref);
+    await sync();
+    const { outcome } = await run('implement');
+    expect(outcome).toMatchObject({ end_reason: 'released:cannot-finish:contract-output' });
+    expect(gitText(remote, 'branch', '--list', ref)).toBe('');
+  });
+
+  it('S-BTN-373 does not overwrite a divergent remote head', async () => {
+    forge!.pr.state = 'closed';
+    const ref = 'claude/T-1-unpublished';
+    gitText(home, 'push', 'origin', `refs/remotes/origin/${branch}:refs/heads/${ref}`);
+    const previous = gitText(remote, 'rev-parse', ref);
+    await sync();
+    const { outcome, log } = await run('implement');
+    expect(outcome, log.join('\n')).toMatchObject({ end_reason: 'released:cannot-finish:blocked' });
+    expect(gitText(remote, 'rev-parse', ref)).toBe(previous);
+    expect((await end()).end_detail).toContain(`Could not preserve ${ref}`);
+  });
   it('confirms the review comment URL through the forge evidence read', async () => {
     await review('approve');
     expect(forge!.calls).toContain(`/repos/${CODE_REPO}/issues/comments/${forge!.comments[0].id}`);
@@ -467,6 +500,25 @@ describe('merge preflight against a fake home forge', () => {
     await run('run-tests');
     readPrHead();
   }
+
+  it('S-BTN-373 routes a failing draft to fix and clears draft after a green gate', async () => {
+    forge!.pr.draft = true;
+    pushFiles(branch, { 'package.json': '{"scripts":{"test":"exit 1"}}' });
+    readPrHead();
+    await sync();
+    expect(await station()).toEqual({ station: 'pr-open', next_leg: 'run-tests' });
+    await testHead();
+    await sync();
+    expect(await station()).toEqual({ station: 'pr-open', next_leg: 'fix' });
+    expect(forge!.pr.draft).toBe(true);
+    pushFiles(branch, { 'package.json': '{"scripts":{"test":"exit 0"}}' });
+    readPrHead();
+    await sync();
+    await testHead();
+    await sync();
+    expect(forge!.pr.draft).toBe(false);
+    expect((await station()).next_leg).toBe('review');
+  });
 
   it('S-BTN-7: still blocks if tests fail on the live merge candidate', async () => {
     await sync();

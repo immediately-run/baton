@@ -2,8 +2,8 @@
 
 You are running the `implement` leg of the `create-pr` course for one ticket. The ticket's file
 is `$BATON_TICKET_FILE`; you are in a checkout of the repository. When you finish, a PR for the
-ticket is open and its checks are running. Baton's closing marker is written for you after you
-return; do not write it.
+ticket is open (as a draft if your change still fails checks). Baton's closing marker is
+written for you after you return; do not write it.
 
 The model you run on is the repository's own choice (§6.10, R-BTN-131): the stub runs this
 repository's `agent_command` exactly as `.baton/baton.json` writes it, and Baton delivers no
@@ -132,9 +132,13 @@ Fix whatever the answers expose before you push.
   An earlier attempt's branch for this ticket is continued, not replaced.
 - Implement what the ticket says, with its tests. A behaviour change without a test that would
   fail without it is not finished.
-- Run the repository's checks yourself. Compare individual failures, not the check's exit status.
-  Fix failures your change causes before you push, even if the same check also reports a
-  pre-existing failure.
+- Run the tests and checks your change touches. Run the full suite only if the repository asks
+  for it; the `run-tests` leg is the gate. Compare individual failures, not the check's exit
+  status. Try to fix failures your change causes, even if the same check reports a pre-existing
+  failure. If your change still fails, commit and push it and open a **draft** PR (or convert
+  the existing PR to draft). Under **Known failures**, name the failing tests, your diagnosis,
+  and any checks you could not complete, so `fix` can continue from the pushed work. On a forge
+  with title-based drafts, use its draft title prefix.
 - **A failure that also fails on the base is not yours.** Re-run the same command with the same
   install in a clean checkout of the base (`git worktree add --detach <tmp> origin/<default branch>`),
   never in your own tree. If the same failure occurs there, push and open the PR anyway.
@@ -193,7 +197,7 @@ child. The command inherits the parent's order or uses the median of ranked open
 - Hold back a push because a check fails on the base too: the run-tests leg is the gate, and
   unpushed work is lost when the leg's environment ends.
 - Exit without a PR and without saying why. Whatever stops you — the ticket already delivered,
-  a stop the repository's rules name, a failure your change causes that you cannot fix, a push or PR creation
+  a stop the repository's rules name, a push or PR creation
   that fails, a model or provider that refuses (balance, quota, rate limit) — your last lines
   say what it was, in plain words: an exit with no PR fails the leg, and those lines are all
   that is kept of it (B-256). Your process exits 0 whatever you say, so saying it is the only

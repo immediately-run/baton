@@ -1013,12 +1013,12 @@ function opened(repo, url) {
 }
 function rest(api, name, token, fetchImpl, auth = "Bearer", budget = () => {
 }) {
-  const response = async (path, payload) => {
+  const response = async (path, payload, method = "POST") => {
     budget();
     const authorization = `${auth} ${token()}`;
     const res = await fetchImpl(`${api}${path}`, {
       headers: { Authorization: authorization, Accept: "application/json", "Content-Type": "application/json", "User-Agent": "baton-cli" },
-      ...payload ? { method: "POST", body: JSON.stringify(payload) } : {},
+      ...payload ? { method, body: JSON.stringify(payload) } : {},
       redirect: "error",
       signal: AbortSignal.timeout(3e4)
     }).catch(() => {
@@ -1026,12 +1026,12 @@ function rest(api, name, token, fetchImpl, auth = "Bearer", budget = () => {
     });
     return res;
   };
-  const checked = async (path, payload) => {
-    const res = await response(path, payload);
+  const checked = async (path, payload, method) => {
+    const res = await response(path, payload, method);
     if (!res.ok) throw new Error(`${name} answered ${res.status} at ${path.split("?")[0]}`);
     return res;
   };
-  const request = async (path, payload) => (await checked(path, payload)).json();
+  const request = async (path, payload, method) => (await checked(path, payload, method)).json();
   const list = async (path, sizeKey = "per_page", unpack = (body) => body) => {
     const out = [];
     for (let page = 1; page <= MAX_PAGES; page++) {
@@ -1154,6 +1154,11 @@ var project = (path) => `/projects/${encodeURIComponent(path)}`;
 var mergeRequests = (path) => `${project(path)}/merge_requests`;
 var publicOrigin = FORGE_SHAPES[DEFAULT_FORGE].defaultOrigin;
 var publicApi = FORGE_SHAPES[DEFAULT_FORGE].dispatchOrigin;
+var draftPrefix = /^(?:(?:Draft|WIP):\s*|\[(?:Draft|WIP)\]\s*|\((?:Draft|WIP)\)\s*)/i;
+var readyTitle = (p) => {
+  const title = field(p, "title");
+  return typeof title === "string" ? title.replace(draftPrefix, "") : "";
+};
 var ADAPTERS = {
   github: {
     publicHost: new URL(publicOrigin).host,
@@ -1277,16 +1282,43 @@ function forgeClient(repo, opts = {}, reader) {
   const cli = adapter.cli && !given && opts.run && opts.checkout ? (args) => opts.run("gh", args, opts.checkout).trim() : null;
   const host = new URL(repo.webBase).host;
   const cliApi = cli ? (endpoint, payload) => githubCliRequest(cli, endpoint, host, payload) : null;
+  const openHead = (p) => {
+    const title = field(p, "title");
+    const draft = repo.forge === "gitea" ? typeof title === "string" && draftPrefix.test(title) : field(p, "draft") === true || repo.forge === "gitlab" && field(p, "work_in_progress") === true;
+    return { ...adapter.head(p), ...draft ? { draft: true } : {} };
+  };
+  const listOpenPrs = async (head) => {
+    const filter = repo.forge === "github" && head != null ? `&head=${encodeURIComponent(`${path.split("/")[0]}:${head}`)}` : "";
+    const prs = cliApi ? githubCliList(cliApi, `${pulls2}?${adapter.openQuery}${filter}`) : await all(`${pulls2}?${adapter.openQuery}${filter}`);
+    return prs.map(openHead).filter((pr) => head == null || pr.headRefName === head);
+  };
   return {
     async openPr(pr) {
       const payload = adapter.openBody(pr);
       const url = field(cliApi ? cliApi(pulls2, payload) : await api.request(pulls2, payload), adapter.url);
       return opened(repo, url);
     },
-    async listOpenPrs(head) {
-      const filter = repo.forge === "github" && head != null ? `&head=${encodeURIComponent(`${path.split("/")[0]}:${head}`)}` : "";
-      const prs = cliApi ? githubCliList(cliApi, `${pulls2}?${adapter.openQuery}${filter}`) : await all(`${pulls2}?${adapter.openQuery}${filter}`);
-      return prs.map(adapter.head).filter((pr) => head == null || pr.headRefName === head);
+    listOpenPrs,
+    async ready(pr) {
+      if (!prNumber(pr.number)) throw new Error("invalid PR number");
+      const endpoint = `${pulls2}/${pr.number}`;
+      const current = (await listOpenPrs(pr.headRefName)).find((p) => p.number === pr.number);
+      if (!current || !current.sameRepository || current.headRefOid !== pr.headRefOid) throw new Error("the tested PR is no longer current");
+      if (!current.draft) return;
+      if (repo.forge === "github") {
+        if (!opts.run || !opts.checkout) throw new Error("no GitHub CLI to mark the draft ready");
+        opts.run("gh", ["pr", "ready", `${repo.webBase}/pull/${pr.number}`], opts.checkout);
+      } else {
+        const raw = await api.request(endpoint);
+        const head = openHead(raw);
+        if (head.headRefOid !== pr.headRefOid || !head.sameRepository || adapter.restFacts?.state(raw) !== "open") {
+          throw new Error("the tested PR is no longer current");
+        }
+        if (!head.draft) return;
+        const title = readyTitle(raw);
+        if (!title) throw new Error("the forge answered no ready title");
+        await api.request(endpoint, { title }, repo.forge === "gitlab" ? "PUT" : "PATCH");
+      }
     },
     async listPrs(head) {
       const query = adapter.allQuery ?? (adapter.cli ? "state=all" : "");
@@ -2061,11 +2093,13 @@ async function mappedHomePr(ask, run2) {
     target = fromRemote(remote, true);
   }
   if (!target) return void 0;
-  const prs = (await forgeClient(target, { run: run2, checkout: ask.checkout }).listOpenPrs()).filter((pr) => owns(ask, target.path, null, pr));
+  const forge = forgeClient(target, { run: run2, checkout: ask.checkout });
+  const prs = (await forge.listOpenPrs()).filter((pr2) => owns(ask, target.path, null, pr2));
   if (prs.length > 1) throw new LegError("error.blocked", "cannot choose between several mapped open PRs in the home repository");
   if (!prs.length) return null;
   if (prs[0].sameRepository !== true) throw new LegError("error.blocked", `mapped PR #${prs[0].number} does not have its head in the home repository`);
-  return { branch: prs[0].headRefName, oid: prs[0].headRefOid };
+  const [pr] = prs;
+  return { branch: pr.headRefName, oid: pr.headRefOid, ...pr.draft ? { ready: () => forge.ready(pr) } : {} };
 }
 async function verifyPrsMerged(ask, run2) {
   const id = bareId(ask.ticket);
@@ -2264,6 +2298,54 @@ function prepareFix(checkout, branch, defaultBranch2, oid) {
   return { outcome, head, base, merged };
 }
 
+// src/defaults/implement-preserve.ts
+function preserveImplementWork(ctx, patterns) {
+  const git2 = (...args) => execRaw("git", args, ctx.checkout).trim();
+  const remote = (push = false) => git2("remote", "get-url", ...push ? ["--push"] : [], "--all", "origin");
+  let baseBranch, fetchUrl, pushUrl;
+  try {
+    baseBranch = ticketsBranch(ctx.checkout, ctx.default_branch);
+    fetchUrl = remote();
+    pushUrl = remote(true);
+  } catch {
+    return (failure) => failure;
+  }
+  if ([fetchUrl, pushUrl].some((url) => !url || url.includes("\n"))) return (failure) => failure;
+  const wanted = matchPatterns(patterns).map((p) => p.replace(/\{ticket\}/g, bareTicketId(ctx.ticket)));
+  return (failure) => {
+    const reason = failure instanceof Error ? failure.message : String(failure);
+    const type = failure instanceof LegError ? failure.type : "error.transient";
+    let subject = "implement work";
+    try {
+      const current = git2("branch", "--show-current");
+      const branches = git2("for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads").split("\n").filter((branch2) => branch2 && branch2 !== baseBranch && wanted.some((p) => branchMatches(p, branch2)));
+      const branch = branches.includes(current) ? current : branches.length === 1 ? branches[0] : null;
+      if (!branch) return failure;
+      const ref = `refs/heads/${branch}`;
+      const head = git2("rev-parse", "--verify", ref);
+      subject = `${branch} at ${head}`;
+      if (fetchUrl !== remote() || pushUrl !== remote(true)) throw new Error("origin changed during the leg");
+      const base = fetchDefault(ctx.checkout, baseBranch);
+      if (!git2("rev-list", "-1", `${base}..${head}`)) return failure;
+      if (git2("ls-remote", "--heads", "origin", ref).split("	")[0] === head) {
+        return new LegError(type, `${reason}
+Work already on origin: ${subject}`);
+      }
+      try {
+        git2("push", "--no-force", "--no-follow-tags", "origin", `${head}:${ref}`);
+      } catch (e) {
+        throw pushFailure(e);
+      }
+      return new LegError(type, `${reason}
+Preserved ${subject} on origin`);
+    } catch (e) {
+      const why = e instanceof Error ? e.message.split("\n")[0] : String(e);
+      return new LegError(e instanceof LegError ? e.type : type, `${reason}
+Could not preserve ${subject}: ${why}`);
+    }
+  };
+}
+
 // src/defaults/stub-runtime.ts
 function homeSlug(checkout) {
   try {
@@ -2389,7 +2471,7 @@ async function gateBranch(ctx, entry, repositories, ticketText) {
   if (!gitAt(ctx.checkout, ["remote"]).split("\n").includes("origin")) return null;
   const heads = matchingHeads(ctx, entry);
   if (heads.length > 1) throw new LegError("error.blocked", "cannot choose between several PR branches in the home repository");
-  return heads.length ? { branch: branchOf(heads[0]) } : null;
+  return heads.length ? { branch: branchOf(heads[0]), ready: void 0 } : null;
 }
 var legRun = (cmd, args, cwd) => {
   try {
@@ -2749,7 +2831,11 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
         rmSync3(outDir, { recursive: true, force: true });
       }
     };
-    const received = passCount > 1 ? await runPasses() : await runOnce({});
+    const preserve = course === "create-pr" && leg === "implement" ? preserveImplementWork({ ...ctx, default_branch: defaultBranch(ctx) }, patterns) : (e) => e;
+    const onFailure = (e) => ctx.signal?.aborted ? e : preserve(e);
+    const received = await (passCount > 1 ? runPasses() : runOnce({})).catch((e) => {
+      throw onFailure(e);
+    });
     const { text: out, stderr, conclusion } = received;
     const said = lastOutput(out, stderr);
     const failed = (e) => {
@@ -2776,6 +2862,7 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
         throw failed(e);
       }
     }
+    let checkingOpenPr = false;
     try {
       let fixHead;
       let fixDetail;
@@ -2823,7 +2910,9 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
 `);
           return { suspend: true, reached: "delivered", next: "confirm", delivered: shas[0], detail: deliveredDetail(shas, claimed.evidence), ...concluded };
         }
-        await verifyPrOpen({ checkout: ctx.checkout, ticket: ctx.ticket, forge_home: ctx.forge_home, forge_repositories: ctx.forge_repositories, branchPatterns: patterns, repositories: ticketRepositories(ticketText, settings.repos), prRefs: ticketPrRefs(ticketText) }, legRun);
+        checkingOpenPr = true;
+        await verifyPrOpen({ checkout: ctx.checkout, ticket: ctx.ticket, forge_home: ctx.forge_home, forge_repositories: ctx.forge_repositories, branchPatterns: patterns, repositories, prRefs: ticketPrRefs(ticketText) }, legRun);
+        checkingOpenPr = false;
         if (process.env.BATON_VERBOSE) process.stderr.write(`${heading}the forge verified an open PR on a branch matching ${patterns.join(" or ")}
 `);
       }
@@ -2836,7 +2925,7 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
         ...concluded
       };
     } catch (e) {
-      throw failed(e);
+      throw checkingOpenPr ? onFailure(failed(e)) : failed(e);
     }
   } finally {
     workspace?.cleanup();
@@ -2921,6 +3010,17 @@ async function runTests(ctx, course, leg, shipped) {
   const { branch } = selected;
   const candidate = checkCandidate(ctx, selected, sha2, script);
   const { base, tested, verdict, candidateTree } = candidate;
+  if (verdict.tests === "green" && selected.ready) {
+    if (fetchDefault(ctx.checkout, defaultBranch(ctx)) !== base) {
+      throw new LegError("error.transient", "the default branch moved while testing; retest before marking the draft ready");
+    }
+    fetchPrHead(ctx.checkout, branch, tested);
+    try {
+      await selected.ready();
+    } catch (e) {
+      throw new LegError("error.transient", `could not mark the draft on ${branch} ready: ${e.message}`);
+    }
+  }
   const conflict = reviewed && verdict.tests === "red" && candidateTree === "conflict";
   if (process.env.BATON_VERBOSE) process.stderr.write(heading + `${branch} at ${tested.slice(0, 10)} with default ${base.slice(0, 10)} (${station})
 `);

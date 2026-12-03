@@ -11,7 +11,7 @@ const ids = { id: 7001, owner: { id: 31 }, default_branch: 'main' };
 /** One in-memory forge. gh and the sync see the same comments, PR and merge state. */
 export async function createPrForge(sha: string, now: () => number) {
   const pr = {
-    number: 7, html_url: PR_URL, state: 'open', merged_at: null as string | null, merge_commit_sha: null as string | null,
+    number: 7, html_url: PR_URL, state: 'open', draft: false, merged_at: null as string | null, merge_commit_sha: null as string | null,
     head: { ref: 'claude/T-1-fixture', sha, repo: { id: ids.id } },
     base: { ref: 'main', repo: { id: ids.id } },
   };
@@ -45,6 +45,9 @@ export async function createPrForge(sha: string, now: () => number) {
         comments.push(comment);
         routes[`${api}/issues/comments/${id}`] = comment;
         answer = Response.json(comment, { status: 201 });
+      } else if (req.method === 'POST' && path === `${api}/pulls/7/ready`) {
+        pr.draft = false;
+        answer = Response.json(pr);
       } else if (req.method === 'PUT' && path === `${api}/pulls/7/merge`) {
         merge.attempts++;
         const refusal = merge.refusal ?? (checks.some((run) => run.conclusion !== 'success') ? 'required check did not pass' : null);

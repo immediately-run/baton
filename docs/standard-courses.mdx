@@ -34,6 +34,13 @@ The default order within a course and repository is expedite, then fewer legs to
 
 ## `create-pr`'s test gate and its owner round
 
+`implement` runs checks relevant to its change and the full suite only when the repository
+requires it. If the change still fails, the agent commits and pushes it and opens a draft PR
+with the failing tests and diagnosis under **Known failures**. If the stub cannot verify an
+open PR, it salvages commits on the current matching branch (or the sole local matching branch)
+to the checkout's original `origin`, without forcing or opening a PR. The leg still reports
+failure, naming the preserved branch and commit.
+
 Two things in `create-pr` run without an agent (2026-10-24):
 
 - **`run-tests` — the gate before every review round.** After `implement` pushes, and after
@@ -47,7 +54,9 @@ Two things in `create-pr` run without an agent (2026-10-24):
   the reason; no test runs. No model runs, so the outcome never depends on one: green advances
   to the review round; red routes straight to `fix` — never back to `implement` — and the
   marker it leaves on the branch, an empty commit on the original PR head, records the default
-  branch commit and the reason for a red result. Setup failures are not verdicts: dependencies
+  branch commit and the reason for a red result. Drafts are open PRs for the gate and review.
+  A green home gate marks the tested draft ready; a red gate leaves it in draft.
+  Setup failures are not verdicts: dependencies
   declared and none installed, a command the script names not found (exit 127) or not
   executable (126), a missing script, or a run longer than the gate's bound fails the leg with no
   marker, and the ticket goes back to the board as an environment failure rather than to `fix`

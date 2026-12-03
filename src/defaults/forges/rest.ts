@@ -29,22 +29,22 @@ export function opened(repo: ForgeRepo, url: unknown): string {
 }
 
 export function rest(api: string, name: string, token: () => string, fetchImpl: typeof fetch, auth = 'Bearer', budget = () => {}) {
-  const response = async (path: string, payload?: object): Promise<Response> => {
+  const response = async (path: string, payload?: object, method = 'POST'): Promise<Response> => {
     budget();
     const authorization = `${auth} ${token()}`;
     const res = await fetchImpl(`${api}${path}`, {
       headers: { Authorization: authorization, Accept: 'application/json', 'Content-Type': 'application/json', 'User-Agent': 'baton-cli' },
-      ...(payload ? { method: 'POST', body: JSON.stringify(payload) } : {}),
+      ...(payload ? { method, body: JSON.stringify(payload) } : {}),
       redirect: 'error', signal: AbortSignal.timeout(30_000),
     }).catch(() => { throw new Error(`${name} was not reached`); });
     return res;
   };
-  const checked = async (path: string, payload?: object): Promise<Response> => {
-    const res = await response(path, payload);
+  const checked = async (path: string, payload?: object, method?: string): Promise<Response> => {
+    const res = await response(path, payload, method);
     if (!res.ok) throw new Error(`${name} answered ${res.status} at ${path.split('?')[0]}`);
     return res;
   };
-  const request = async (path: string, payload?: object): Promise<unknown> => (await checked(path, payload)).json();
+  const request = async (path: string, payload?: object, method?: string): Promise<unknown> => (await checked(path, payload, method)).json();
   const list = async (path: string, sizeKey = 'per_page', unpack: (body: unknown) => unknown = (body) => body): Promise<unknown[]> => {
     const out: unknown[] = [];
     for (let page = 1; page <= MAX_PAGES; page++) {

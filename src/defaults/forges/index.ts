@@ -3,7 +3,7 @@ import { isForgePath, isWebBase } from '../../core/links';
 import { githubFactReader } from './github-facts';
 import { field, immutableId, openRef, opened, prNumber, prState, rest, sameRepository, sha } from './rest';
 import { readRestFacts, type RestFactShape } from './rest-facts';
-import type { FactContext, ForgeClient, ForgeOptions, ForgeRegistration, ForgeRepo, OpenPr } from './types';
+import type { FactContext, ForgeClient, ForgeOptions, ForgeRegistration, ForgeRepo, OpenPr, OpenPrRef } from './types';
 
 interface Adapter {
   publicHost: string;
@@ -59,6 +59,11 @@ const project = (path: string) => `/projects/${encodeURIComponent(path)}`;
 const mergeRequests = (path: string) => `${project(path)}/merge_requests`;
 const publicOrigin = FORGE_SHAPES[DEFAULT_FORGE].defaultOrigin;
 const publicApi = FORGE_SHAPES[DEFAULT_FORGE].dispatchOrigin;
+const draftPrefix = /^(?:(?:Draft|WIP):\s*|\[(?:Draft|WIP)\]\s*|\((?:Draft|WIP)\)\s*)/i;
+const readyTitle = (p: unknown): string => {
+  const title = field(p, 'title');
+  return typeof title === 'string' ? title.replace(draftPrefix, '') : '';
+};
 
 /** Runner-owned credentials and wire formats. Core never imports these clients. */
 const ADAPTERS: Record<PrForge, Adapter> = {
@@ -187,17 +192,45 @@ export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
     ? (args: string[]) => opts.run!('gh', args, opts.checkout!).trim() : null;
   const host = new URL(repo.webBase).host;
   const cliApi = cli ? (endpoint: string, payload?: object) => githubCliRequest(cli, endpoint, host, payload) : null;
+  const openHead = (p: unknown): OpenPrRef => {
+    const title = field(p, 'title');
+    const draft = repo.forge === 'gitea' ? typeof title === 'string' && draftPrefix.test(title)
+      : field(p, 'draft') === true || (repo.forge === 'gitlab' && field(p, 'work_in_progress') === true);
+    return { ...adapter.head(p), ...(draft ? { draft: true } : {}) };
+  };
+  const listOpenPrs = async (head?: string) => {
+    const filter = repo.forge === 'github' && head != null ? `&head=${encodeURIComponent(`${path.split('/')[0]}:${head}`)}` : '';
+    const prs = cliApi ? githubCliList(cliApi, `${pulls}?${adapter.openQuery}${filter}`)
+      : await all(`${pulls}?${adapter.openQuery}${filter}`);
+    return prs.map(openHead).filter((pr) => head == null || pr.headRefName === head);
+  };
   return {
     async openPr(pr) {
       const payload = adapter.openBody(pr);
       const url = field(cliApi ? cliApi(pulls, payload) : await api.request(pulls, payload), adapter.url);
       return opened(repo, url);
     },
-    async listOpenPrs(head) {
-      const filter = repo.forge === 'github' && head != null ? `&head=${encodeURIComponent(`${path.split('/')[0]}:${head}`)}` : '';
-      const prs = cliApi ? githubCliList(cliApi, `${pulls}?${adapter.openQuery}${filter}`)
-        : await all(`${pulls}?${adapter.openQuery}${filter}`);
-      return prs.map(adapter.head).filter((pr) => head == null || pr.headRefName === head);
+    listOpenPrs,
+    async ready(pr) {
+      if (!prNumber(pr.number)) throw new Error('invalid PR number');
+      const endpoint = `${pulls}/${pr.number}`;
+      const current = (await listOpenPrs(pr.headRefName)).find((p) => p.number === pr.number);
+      if (!current || !current.sameRepository || current.headRefOid !== pr.headRefOid) throw new Error('the tested PR is no longer current');
+      if (!current.draft) return;
+      if (repo.forge === 'github') {
+        if (!opts.run || !opts.checkout) throw new Error('no GitHub CLI to mark the draft ready');
+        opts.run('gh', ['pr', 'ready', `${repo.webBase}/pull/${pr.number}`], opts.checkout);
+      } else {
+        const raw = await api.request(endpoint);
+        const head = openHead(raw);
+        if (head.headRefOid !== pr.headRefOid || !head.sameRepository || adapter.restFacts?.state(raw) !== 'open') {
+          throw new Error('the tested PR is no longer current');
+        }
+        if (!head.draft) return;
+        const title = readyTitle(raw);
+        if (!title) throw new Error('the forge answered no ready title');
+        await api.request(endpoint, { title }, repo.forge === 'gitlab' ? 'PUT' : 'PATCH');
+      }
     },
     async listPrs(head) {
       const query = adapter.allQuery ?? (adapter.cli ? 'state=all' : '');

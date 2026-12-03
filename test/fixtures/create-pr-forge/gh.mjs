@@ -24,6 +24,8 @@ try {
     console.log(JSON.stringify(await request(endpoint.slice(root.length - 1), option('-X'), body == null ? undefined : { body })));
   } else if (group === 'pr' && command === 'merge' && pr) {
     await request(`/pulls/${pr}/merge`, 'PUT');
+  } else if (group === 'pr' && command === 'ready' && pr) {
+    await request(`/pulls/${pr}/ready`, 'POST');
   } else {
     throw new Error(`unsupported fake gh: ${process.argv.slice(2).join(' ')}`);
   }

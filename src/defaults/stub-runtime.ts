@@ -25,6 +25,7 @@ import { UNREACHABLE } from './course-pr';
 import { parseFrontmatter } from './tickets-markdown';
 import { checkOutsideNeed } from '../core/validate';
 import { reviewFixAnswer, reviewQuestionOutput } from './review-question';
+import { preserveImplementWork } from './implement-preserve';
 import type { ClaimAnswer, PostedDecisionAnswer } from '../shared/runner-wire';
 
 /** The checkout's own repository (`owner/name`), or null when its origin names none. */
@@ -193,7 +194,7 @@ async function gateBranch(ctx: LegCtx, entry: Partial<CourseEntry>, repositories
   if (!gitAt(ctx.checkout, ['remote']).split('\n').includes('origin')) return null;
   const heads = matchingHeads(ctx, entry);
   if (heads.length > 1) throw new LegError('error.blocked', 'cannot choose between several PR branches in the home repository');
-  return heads.length ? { branch: branchOf(heads[0]) } : null;
+  return heads.length ? { branch: branchOf(heads[0]), ready: undefined } : null;
 }
 
 const legRun: PrExec = (cmd, args, cwd) => {
@@ -602,7 +603,10 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
         rmSync(outDir, { recursive: true, force: true });
       }
     };
-    const received = passCount > 1 ? await runPasses() : await runOnce({});
+    const preserve = course === 'create-pr' && leg === 'implement'
+      ? preserveImplementWork({ ...ctx, default_branch: defaultBranch(ctx) }, patterns) : (e: unknown) => e;
+    const onFailure = (e: unknown) => ctx.signal?.aborted ? e : preserve(e);
+    const received = await (passCount > 1 ? runPasses() : runOnce({})).catch((e) => { throw onFailure(e); });
     const { text: out, stderr, conclusion } = received;
     const said = lastOutput(out, stderr);
     const failed = (e: unknown) => {
@@ -617,6 +621,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
           branch: ticketsBranch(ctx.checkout, ctx.default_branch ?? null), from: ctx.claim?.station ?? '', displaced: ctx.displaced ?? '', to: graph.legs.reconcile.reconciles.to }, legRun);
       } catch (e) { throw failed(e); }
     }
+    let checkingOpenPr = false;
     try {
       let fixHead: string | undefined;
       let fixDetail: string | undefined;
@@ -662,13 +667,15 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
           if (process.env.BATON_VERBOSE) process.stderr.write(`${heading}delivered at ${shas.join(', ')}, on the default branch — a person confirms\n`);
           return { suspend: true, reached: 'delivered', next: 'confirm', delivered: shas[0], detail: deliveredDetail(shas, claimed.evidence), ...concluded };
         }
-        await verifyPrOpen({ checkout: ctx.checkout, ticket: ctx.ticket, forge_home: ctx.forge_home, forge_repositories: ctx.forge_repositories, branchPatterns: patterns, repositories: ticketRepositories(ticketText, settings.repos), prRefs: ticketPrRefs(ticketText) }, legRun);
+        checkingOpenPr = true;
+        await verifyPrOpen({ checkout: ctx.checkout, ticket: ctx.ticket, forge_home: ctx.forge_home, forge_repositories: ctx.forge_repositories, branchPatterns: patterns, repositories, prRefs: ticketPrRefs(ticketText) }, legRun);
+        checkingOpenPr = false;
         if (process.env.BATON_VERBOSE) process.stderr.write(`${heading}the forge verified an open PR on a branch matching ${patterns.join(' or ')}\n`);
       }
       return { ...positionOf(spec, answer?.answer, ctx.run ?? 1, reviewLimit), ...(question ? { outputs: [question] } : {}), ...(on ? { pr: on } : {}), ...(fixHead ? { fixHead } : {}),
         ...(fixDetail ? { suspend: true, detail: fixDetail } : {}), ...concluded };
     } catch (e) {
-      throw failed(e);
+      throw checkingOpenPr ? onFailure(failed(e)) : failed(e);
     }
   } finally {
     workspace?.cleanup();
@@ -781,6 +788,14 @@ async function runTests(ctx: LegCtx, course: string, leg: string, shipped: StubC
   const { branch } = selected;
   const candidate = checkCandidate(ctx, selected, sha, script);
   const { base, tested, verdict, candidateTree } = candidate;
+  if (verdict.tests === 'green' && selected.ready) {
+    if (fetchDefault(ctx.checkout, defaultBranch(ctx)) !== base) {
+      throw new LegError('error.transient', 'the default branch moved while testing; retest before marking the draft ready');
+    }
+    fetchPrHead(ctx.checkout, branch, tested);
+    try { await selected.ready(); }
+    catch (e) { throw new LegError('error.transient', `could not mark the draft on ${branch} ready: ${(e as Error).message}`); }
+  }
   const conflict = reviewed && verdict.tests === 'red' && candidateTree === 'conflict';
   if (process.env.BATON_VERBOSE) process.stderr.write(heading + `${branch} at ${tested.slice(0, 10)} with default ${base.slice(0, 10)} (${station})\n`);
   return { reached: station, next: verdict.tests === 'red' ? 'fix' : reviewed ? 'merge' : 'review',
