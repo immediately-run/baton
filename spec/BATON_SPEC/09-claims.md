@@ -153,8 +153,9 @@ finishing its running leg at an end station only), `detail`, `ended_at_sha` (R-B
   and shown, never read; R-BTN-33 names it among its exceptions. A `detail` on a suspension or a
   done end is the end's `detail`, stored on the claim and on the finished run's history row
   beside its evidence (R-BTN-81). A claim the runner releases `cannot-finish:transient` because its leg
-  failed carries the failure's last line — for an agent's leg, the agent's own last line of
-  output — masked (R-BTN-144).
+  failed carries the failure's last line — for an agent's failure, the agent's own last line of
+  output; for a stub failure recovering a PR head, the stub's diagnostic (R-BTN-131) — masked
+  (R-BTN-144).
 - Repeating the same end is answered `ok`; a different end on an ended claim is refused
   `claim-ended`.
 
@@ -277,7 +278,9 @@ finishing its running leg at an end station only), `detail`, `ended_at_sha` (R-B
 - **Claimable again** (unnumbered). A ticket is claimable only after a snapshot observed after
   its last claim ended (`end_observation`), and never while a completion is unconfirmed. A
   completion unconfirmed 6 hours after `ended_at` (its named evidence attested `found: false`
-  or never attested) raises `baton.unconfirmed`. An administrator may confirm or release it from
+  or never attested) raises the ticket’s `notify` condition `baton.unconfirmed` on the alarm.
+  This does not change confirmation; the condition closes when the end is confirmed or released.
+  An administrator may confirm or release it from
   the dashboard (R-BTN-155); a row without a ticket page offers those controls in the list itself.
 
 ### 9.7 Attempts
