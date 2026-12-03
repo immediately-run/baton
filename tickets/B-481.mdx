@@ -1,0 +1,52 @@
+---
+id: B-481
+status: available
+topics: [baton]
+owns: {}
+prs: []
+title: "B-481 — S-BTN-12's merge-preflight tests fit the host's per-test bound"
+description: "Three S-BTN-12 tests in create-pr-forge.test.ts take close to vitest's 30 s per-test bound when they run alone, and pass it on a loaded runner host, even on main. Each red sends a ticket to fix with nothing to fix."
+depends_on: []
+order: 1110
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+---
+
+**Brief:** the owner, 2026-12-03, in the bering supervising session: "yes, please file a ticket".
+
+### What is wrong
+
+`test/integration/create-pr-forge.test.ts`, *merge preflight against a fake home forge*, runs
+`S-BTN-12: reviews a last-round conflict found by %s (%s)` three times (merge/approve,
+merge/changes, run-tests/approve). Each case drives several legs against git and a fake forge.
+`vitest.config.ts` gives every test 30 s (`testTimeout`).
+
+On 2026-12-03 these cases alone turned run-tests red for B-467, B-468 and B-379 on vltava2, and
+failed the full suite on bering for B-377's and B-461's hand merges, each time with
+`Test timed out in 30000ms` and nothing else failing. B-379's fix leg reproduced all three on `main`
+at `fc337537` on vltava2. On bering the file passes alone (27/27, about 230 s at load 15). Each red
+cost a run-tests of up to an hour and a fix leg that found nothing to fix.
+
+### What to build
+
+- Measure the three cases alone and in the full suite, and say where their time goes.
+- Make them fit: cut work the scenario does not need (the slowest steps first), or give this
+  `describe` a bound that scales with the host, as B-464 lets a host raise the run-tests leg's
+  bound. Prefer the first; a larger bound alone must still fail a hung test.
+- Do not weaken what S-BTN-12 asserts.
+
+### Exit criteria
+
+- [ ] The three cases pass in the full `npm test` on a host at load 20 or more, three runs in a
+  row, or the PR shows the measured time per case before and after.
+- [ ] A hung case still fails, within a bound the PR states.
+- [ ] S-BTN-12's assertions are unchanged.
+
+### Trust
+
+Test code and test configuration only; no runtime input.
+
+## Status
+
+_filed 2026-12-03. The id is the next free number by the scan._
