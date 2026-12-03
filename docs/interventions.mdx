@@ -3157,3 +3157,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** vltava2's session reports B-379's fix leg ended released:cannot-finish:blocked at fixed, about 15:50 UTC, after about 110 minutes: 'the fix leg pushed nothing'. The agent reproduced all three create-pr-forge.test.ts S-BTN-12 30 s timeouts on main at fc337537 on vltava2; no failure is B-379's (hand-off on #609, issuecomment-7384013266)
 - **Resolution:** baton owner resolve (released CLI, owner key) baton B-379 baton:retries retry: ok. The retry resumes at fix, not run-tests, so another fix leg will likely push nothing and end the same; no sync dispatched for it. B-379 really needs a fresh run-tests on a host where S-BTN-12 passes, or the owner's call on the per-test bound
 - **Autonomous handling:** owner route back to run-tests (B-447); S-BTN-12's bound scaled to the host
+
+## 2026-12-03 17:25 — B-468 and B-470 retried so merge preflight routes their conflicts to fix
+
+- **Host:** bering
+- **Tickets:** B-468, B-470, B-365
+- **Why it was needed:** #597 and #611 were held blocked after their merge legs declined .baton, and after #571 merged both are CONFLICTING with main. B-365's merge leg (#599) also met a new conflict and suspended:reviewed, next fix. A dispatched sync failed again on GitHub GraphQL 502 (the sixth today)
+- **Resolution:** baton owner resolve (released CLI, owner key) retry for B-468 and B-470: both ready at merge, whose preflight sends a conflict to fix; a new review then precedes any hand merge. B-365 waits for the next push sync. The half-hourly prompt now carries #597 and #611 instead of #571
+- **Autonomous handling:** the bundle gate (B-473) so rebuilt bundles stop conflicting
