@@ -269,7 +269,7 @@ const ancestor = (a: string, b: string, run: PrExec, checkout: string): boolean 
  * forge nothing answers fails the leg: what cannot be verified is not reported. Reading the
  * forge over `gh` — the credentials the agent itself opened the PR with — this is course code's
  * own read of the forge, never core's (§2b). */
-export async function verifyPrOpen(ask: PrOpenAsk, run: PrExec): Promise<void> {
+export async function verifyPrOpen(ask: PrOpenAsk, run: PrExec, onMissing?: () => Promise<void>): Promise<void> {
   const id = bareId(ask.ticket);
   const patterns = matchPatterns(ask.branchPatterns).map((p) => p.replace(/\{ticket\}/g, id));
   const slug = ask.forge_home?.path ?? originSlug(run, ask.checkout);
@@ -325,6 +325,7 @@ export async function verifyPrOpen(ask: PrOpenAsk, run: PrExec): Promise<void> {
   if (unread.length > 0) {
     throw new Error(`cannot verify ${id}’s PR — ${read.length ? 'not all repositories the ticket reads could be read' : 'no repository the ticket reads could be read'}: ${unread.map((f) => `${label(f.repo)} (${f.error})`).join('; ')}`);
   }
+  await onMissing?.();
   throw new LegError('error.contract-output', `the implement agent exited 0, but no open PR on a branch matching ${patterns.join(' or ')} for ticket ${id} exists in ${read.join(' or ')} — open one from a matching branch with its head pushed, or the leg fails here`);
 }
 
