@@ -386,6 +386,7 @@ function dibberWords(settings, env = process.env) {
 
 // src/defaults/git.mjs
 import { execFile, execFileSync } from "node:child_process";
+import { devNull } from "node:os";
 
 // src/client/git-env.mjs
 var GIT_NONINTERACTIVE_ENV = {
@@ -411,7 +412,9 @@ function sshProbe(root, args) {
   while (args[i] === "-c" || args[i] === "--config-env" || args[i] === "-C" || args[i]?.startsWith("--config-env=")) {
     i += args[i].startsWith("--config-env=") ? 1 : 2;
   }
-  return argv(root, [...args.slice(0, i), "config", "--get", "core.sshCommand"]);
+  const prefix = args.slice(0, i);
+  if (args[i] === "clone") prefix.push(`--git-dir=${devNull}`);
+  return argv(root, [...prefix, "config", "--get", "core.sshCommand"]);
 }
 function gitSync(root, args, limitsOpts, output) {
   const opts = limits(limitsOpts);
