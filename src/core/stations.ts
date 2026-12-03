@@ -102,19 +102,33 @@ export class Stations {
     // once for the post; each ticket's writes touch only its own rows, so what was read for the
     // others stays true while the loop runs.
     const stored = this.storedOf(repo);
+    // Placement runs before confirmation. Keep an unconfirmed holder's recorded arrival
+    // through the post that settles it, even on courses that still accept legacy placement.
+    const pending = new Set(this.rows<{ ticket_id: string }>(
+      `SELECT c.ticket_id FROM claims c INDEXED BY claims_unconfirmed CROSS JOIN ticket_stations s ON s.ticket_id = c.ticket_id
+       WHERE c.status = 'completed' AND c.confirmed_at IS NULL AND c.ticket_id >= ? || ':' AND c.ticket_id < ? || ';'
+         AND s.next_source = 'baton' AND s.station = c.station`, repo, repo).map((c) => c.ticket_id));
     const required = this.c.requiredBars(repo);
     for (const [local, given] of stations) {
       const id = qualify(repo, local);
       const t = stored.get(id);
       if (!t) continue;
       const g = this.graph(repo, t.course_id);
+      const outside = g != null && modelsOutsideWork(g);
       const prevRow = t.station;
       const prev = prevRow ? (JSON.parse(prevRow.path) as Step[]) : null;
-      // A holder's terminal arrival on an ordinary course stands just as one on a
-      // course with outside-work edges does. The post still supplies bars for judgement.
-      // PR facts can describe readiness but cannot bypass the course's outside-work edges.
       let st = given;
-      if (g && modelsOutsideWork(g)) {
+      // A holder's terminal arrival stands even after confirmation. The post still supplies
+      // bars for judgement, but cannot queue a continuation at an ordinary terminal station.
+      if (g && !outside && prevRow?.next_source === 'baton' && g.ends.has(prevRow.station)) {
+        st = { ...given, station: prevRow.station, path: prev!, next_leg: null, next: [],
+          next_source: 'baton', handoff_url: null };
+      } else if (!outside && pending.has(id) && prevRow?.station === given.station
+        && prevRow.path === JSON.stringify(given.path) && (given.next_leg != null || prevRow.next_leg == null)) {
+        // An exact echo can still provide the ordinary course's queue and hand-off. Keep
+        // the position Baton-owned: a later post may disagree before the end is confirmed.
+        st = { ...given, next_source: 'baton' };
+      } else if (g && (outside || pending.has(id))) {
         const station = prevRow?.station ?? g.start;
         const queued = prevRow ? prevRow.next_leg : g.startLeg;
         const waiting = queued == null ? undefined : g.legs.get(queued);
@@ -127,7 +141,7 @@ export class Stations {
           && prevRow.path === JSON.stringify(given.path) && runnerLeg && idle();
         // A station function can retire a queued runner leg and offer an alternative at
         // the same station. It still cannot supply a new station or amend Baton's path.
-        const switchExhausted = waiting && !waiting.arrives && !waiting.reconciles && !waiting.person
+        const switchExhausted = outside && waiting && !waiting.arrives && !waiting.reconciles && !waiting.person
           && runnerLeg && !prevRow?.handoff_url
           && !t.next.some((n) => n.leg === queued && ['routed', 'expired'].includes(n.waiting_on ?? ''))
           && given.next.some((n) => n.leg === queued && n.state === 'waiting' && n.waiting_on === 'exhausted')
@@ -141,9 +155,6 @@ export class Stations {
           handoff_url: prevRow?.handoff_url ?? null, next: next_leg == null ? [] : [posted ?? {
             leg: next_leg, state: old?.state === 'waiting' ? 'waiting' : 'ready', waiting_on: old?.waiting_on ?? null,
           }] };
-      } else if (g && prevRow?.next_source === 'baton' && g.ends.has(prevRow.station)) {
-        st = { ...given, station: prevRow.station, path: prev!, next_leg: null, next: [],
-          next_source: prevRow.next_source as PostedStation['next_source'], handoff_url: null };
       }
       const unknown = !g ? 'no course in force' : this.unknownNames(g, st);
       if (unknown) {

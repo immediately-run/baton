@@ -103,4 +103,30 @@ describe('S-BTN-40 slow and stale syncs, end to end', () => {
     expect(await git.refresh(evidenceFound(c.claim_id, sha))).toMatchObject({ status: 200, confirmed: 1 });
     expect(await position()).toEqual(merged);
   });
+
+  it('a confirming post cannot extend an ordinary course’s suspended path', async () => {
+    const w = await register('vm-a');
+    const { json: c } = await claimItem('vm-a', w.secret);
+    expect((await advance('vm-a', w.secret, c.claim_id, { leg: 'implement' })).status).toBe(200);
+    const sha = 'a'.repeat(40);
+    expect((await endClaim('vm-a', w.secret, c.claim_id, {
+      end_reason: 'suspended:pr-open', reached: 'pr-open', next: 'review', ended_at_sha: sha,
+    })).status).toBe(200);
+    const position = () => rows(`SELECT station, path, next_leg FROM ticket_stations WHERE ticket_id = 'docs:T-1'`);
+    const arrival = [{ station: 'pr-open', path: JSON.stringify([{ leg: 'implement', reached: 'pr-open' }]), next_leg: 'review' }];
+    expect(await position()).toEqual(arrival);
+
+    // At the actual station the sync can still update the queued leg's readiness.
+    git.place('T-1', placed('pr-open', [['implement', 'pr-open']], [['review', 'waiting', 'ci']]));
+    expect(await git.refresh()).toMatchObject({ status: 200, confirmed: 0 });
+    expect(await position()).toEqual(arrival);
+    const readiness = () => rows(`SELECT leg, state, waiting_on FROM ticket_next_legs WHERE ticket_id = 'docs:T-1'`);
+    expect(await readiness()).toEqual([{ leg: 'review', state: 'waiting', waiting_on: 'ci' }]);
+
+    // Git posts a valid extension, but it does not belong to this end.
+    git.place('T-1', placed('reviewed', [['implement', 'pr-open'], ['review', 'reviewed']], [['merge', 'ready']]));
+    expect(await git.refresh(evidenceFound(c.claim_id, sha))).toMatchObject({ status: 200, confirmed: 1 });
+    expect(await position()).toEqual(arrival);
+    expect(await readiness()).toEqual([{ leg: 'review', state: 'waiting', waiting_on: 'ci' }]);
+  });
 });
