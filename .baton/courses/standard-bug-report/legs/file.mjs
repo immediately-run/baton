@@ -1243,7 +1243,7 @@ var ADAPTERS = {
         const level = field(p, "access_level");
         return field(p, "id") === id && typeof level === "number" && Number.isSafeInteger(level) && level >= 30;
       },
-      scopeRefusal: (msg2) => /insufficient_scope/i.test(msg2),
+      scopeRefusal: (msg) => /insufficient_scope/i.test(msg),
       gitTrees: true
     }
   },
@@ -1286,7 +1286,7 @@ var ADAPTERS = {
         const permission = field(p, "permission");
         return field(p, "user", "id") === id && typeof permission === "string" && ["write", "admin", "owner"].includes(permission);
       },
-      scopeRefusal: (msg2) => /token.*scope|Only admins can query all permissions/i.test(msg2)
+      scopeRefusal: (msg) => /token.*scope|Only admins can query all permissions/i.test(msg)
     }
   }
 };
@@ -1408,8 +1408,8 @@ function forgeClient(repo, opts = {}, reader) {
           if (res.ok) return shape.canPush(await res.json(), id);
           if (res.status === 404) return false;
           if (res.status === 403 && !res.headers.has("retry-after") && res.headers.get("x-ratelimit-remaining") !== "0") {
-            const msg2 = await res.text();
-            if (shape.scopeRefusal(msg2) || /insufficient_scope/i.test(res.headers.get("www-authenticate") ?? "")) {
+            const msg = await res.text();
+            if (shape.scopeRefusal(msg) || /insufficient_scope/i.test(res.headers.get("www-authenticate") ?? "")) {
               if (!reader.degraded.has(repo.webBase)) reader.facts.log(`baton.pushers-degraded: ${repo.path}: token cannot read push permissions; only listed pushers count`);
               reader.degraded.add(repo.webBase);
               return false;
@@ -1632,6 +1632,108 @@ function resolveTicketRepo(name, aliases) {
   return typeof path === "string" && valid(path) ? path : null;
 }
 
+// src/shared/mask.mjs
+var BEARER_TOKEN = /(?<![A-Za-z0-9_])(brt|bak|bmcp|bps|bds|bmo|bmr|bor)_[A-Za-z0-9_-]*/g;
+var KEY_BEGIN = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/;
+var KEY_END = /-----END [A-Z0-9 ]*-----/;
+var KEY_HOLD = 16 * 1024;
+function maskKeys(text) {
+  const lines = text.split("\n");
+  let held = false;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (!held) {
+      const open = line.search(KEY_BEGIN);
+      if (open < 0) continue;
+      const before = line.slice(0, open);
+      lines[i] = `${before}***`;
+      held = !KEY_END.test(line.slice(open));
+      continue;
+    }
+    lines[i] = "***";
+    if (KEY_END.test(line)) held = false;
+  }
+  return lines.join("\n");
+}
+
+// src/runner/mask.ts
+var SECRET_NAME_SUFFIXES = ["_KEY", "_TOKEN", "_SECRET", "_PASSWORD", "_PAT"];
+var SECRET_NAME_EXACT = "PGPASSWORD";
+var MIN_SECRET_BYTES = 8;
+var namesASecret = (name) => name === SECRET_NAME_EXACT || SECRET_NAME_SUFFIXES.some((suffix2) => name.endsWith(suffix2));
+function secretValues(env, maskEnv = []) {
+  const named = new Set(maskEnv);
+  const out = /* @__PURE__ */ new Set();
+  for (const [name, value] of Object.entries(env)) {
+    if (typeof value !== "string" || !(named.has(name) || namesASecret(name))) continue;
+    if (Buffer.byteLength(value, "utf8") >= MIN_SECRET_BYTES) out.add(value);
+  }
+  return [...out];
+}
+var prefixTable = (length, charAt) => {
+  const fail = new Array(length + 1).fill(0);
+  for (let i = 1, k = 0; i < length; i++) {
+    const c = charAt(i);
+    while (k > 0 && c !== charAt(k)) k = fail[k];
+    if (c === charAt(k)) k++;
+    fail[i + 1] = k;
+  }
+  return fail;
+};
+function literalSpans(text, literals) {
+  const found = [];
+  for (const literal of literals) {
+    const n = literal.length;
+    if (n === 0) continue;
+    const p = n - prefixTable(n, (i) => literal.charCodeAt(i))[n];
+    let from = 0;
+    while (from <= text.length - n) {
+      const i = text.indexOf(literal, from);
+      if (i < 0) break;
+      let j = i + n;
+      while (j < text.length && text.charCodeAt(j) === text.charCodeAt(j - p)) j++;
+      const end = i + n + Math.floor((j - i - n) / p) * p;
+      const last = found.length > 0 && found[found.length - 1][0] <= i ? found[found.length - 1] : null;
+      if (last && i < last[1]) last[1] = Math.max(last[1], end);
+      else found.push([i, end]);
+      from = Math.max(i + 1, end - n + 1);
+    }
+  }
+  return mergeSpans(found);
+}
+function mergeSpans(found) {
+  found.sort((a, b) => a[0] - b[0]);
+  const runs = [];
+  for (const [s, e] of found) {
+    const last = runs[runs.length - 1];
+    if (last && s < last[1]) last[1] = Math.max(last[1], e);
+    else runs.push([s, e]);
+  }
+  return runs;
+}
+var maskLiterals = (text, literals) => {
+  let out = "";
+  let at = 0;
+  for (const [s, e] of literalSpans(text, literals)) {
+    out += `${text.slice(at, s)}***`;
+    at = e;
+  }
+  return out + text.slice(at);
+};
+function maskLegOutput(text, secrets) {
+  return maskLiteralsAndBearers(maskKeys(text), secrets);
+}
+var maskLiteralsAndBearers = (text, secrets) => maskLiterals(text, secrets).replace(new RegExp(BEARER_TOKEN.source, "g"), "***");
+
+// src/defaults/verification-cause.ts
+function verificationCause(error) {
+  const command = error;
+  const message = typeof command?.stderr === "string" && command.stderr.trim() || (error instanceof Error ? error.message : String(error));
+  const status2 = command?.status != null ? `exit ${command.status}: ` : command?.code ? `${command.code}: ` : "";
+  const text = maskLegOutput(status2 + message, secretValues(process.env)).replace(/\s+/g, " ").trim();
+  return text.length > 200 ? `${text.slice(0, 199)}\u2026` : text;
+}
+
 // src/defaults/ticket-state.ts
 var MACHINE_KEYS = ["station", "next_leg", "claim"];
 var CLOSE_TIMEOUT_MS = 12e4;
@@ -1800,8 +1902,8 @@ async function closeTicket(ctx, result, run2 = exec) {
       let text;
       try {
         text = git2(["show", `${ref}:${ctx.ticket.path}`]);
-      } catch {
-        throw new Error(`the ticket file ${ctx.ticket.path} is not on ${branch} \u2014 the leg cannot write it`);
+      } catch (e) {
+        throw new Error(`the leg cannot read ${ctx.ticket.path} on ${branch}: ${verificationCause(e)}`);
       }
       const fm = parseFrontmatter(text);
       if (fm == null) throw new Error(`the ticket file ${ctx.ticket.path} has no frontmatter block`);
@@ -2040,7 +2142,9 @@ var bareId = (t) => {
   const colon = t.id.indexOf(":");
   return colon < 0 ? t.id : t.id.slice(colon + 1);
 };
-var msg = (e) => e instanceof Error ? e.message : String(e);
+function unread(what, error) {
+  return new LegError(error instanceof LegError ? error.type : "error.transient", `${what}: ${verificationCause(error)}`);
+}
 function ticketRepositories(text, reposMap) {
   const fm = text == null ? null : parseFrontmatter(text);
   return strList(fm?.repos).map((r) => resolveTicketRepo(r, reposMap)).filter((r) => r !== null);
@@ -2055,7 +2159,13 @@ var owns = (ask, home, repo, pr) => ticketOwns(
   home
 );
 function dependencyGitState(checkout, run2) {
-  const git2 = (args) => run2("git", args, checkout);
+  const git2 = (args) => {
+    try {
+      return run2("git", args, checkout);
+    } catch (e) {
+      throw unread(`cannot verify dependency verdict: could not read local git state (${args[0]})`, e);
+    }
+  };
   return {
     origin: git2(["remote"]).split("\n").includes("origin") ? git2(["remote", "get-url", "origin"]) : null,
     head: git2(["rev-parse", "HEAD"]),
@@ -2089,8 +2199,8 @@ async function verifyNoDependencyWork(ask, before, startedAt, run2) {
     let remoteHeads;
     try {
       remoteHeads = remote ? run2("git", ["ls-remote", "--heads", "--", remote], ask.checkout) : "";
-    } catch {
-      return refuse(`could not read branches in ${label}`);
+    } catch (e) {
+      throw unread(`cannot accept dependency verdict: could not read branches in ${label}`, e);
     }
     if (mappedRef(remoteHeads)) refuse(`a mapped remote work branch exists in ${label}`);
     if (!target) continue;
@@ -2105,8 +2215,8 @@ async function verifyNoDependencyWork(ask, before, startedAt, run2) {
         const prs = await client.listPrsUpdatedSince(startedAt - 6e4);
         mappedPr = prs.some((pr) => owns(ask, home, repo, pr));
       }
-    } catch {
-      return refuse(`could not read PRs in ${label}`);
+    } catch (e) {
+      throw unread(`cannot accept dependency verdict: could not read PRs in ${label}`, e);
     }
     if (mappedPr) refuse(`a mapped PR exists in ${label}`);
   }
@@ -2131,8 +2241,9 @@ var ancestor = (a, b, run2, checkout) => {
   try {
     run2("git", ["merge-base", "--is-ancestor", a, b], checkout);
     return true;
-  } catch {
-    return false;
+  } catch (e) {
+    if (e?.status === 1) return false;
+    throw unread("could not check git ancestry", e);
   }
 };
 async function verifyPrOpen(ask, run2) {
@@ -2151,7 +2262,7 @@ async function verifyPrOpen(ask, run2) {
     try {
       found.push({ repo, prs: await of(repo), error: null });
     } catch (e) {
-      found.push({ repo, prs: null, error: msg(e) });
+      found.push({ repo, prs: null, error: verificationCause(e) });
     }
   }
   let branch = "";
@@ -2177,10 +2288,10 @@ async function verifyPrOpen(ask, run2) {
     }
   }
   if (found.some((f) => (f.prs ?? []).length > 0)) return;
-  const unread = found.filter((f) => f.error != null);
+  const unread2 = found.filter((f) => f.error != null);
   const read = found.filter((f) => f.prs != null).map((f) => label(f.repo));
-  if (unread.length > 0) {
-    throw new Error(`cannot verify ${id}\u2019s PR \u2014 ${read.length ? "not all repositories the ticket reads could be read" : "no repository the ticket reads could be read"}: ${unread.map((f) => `${label(f.repo)} (${f.error})`).join("; ")}`);
+  if (unread2.length > 0) {
+    throw new LegError("error.transient", `cannot verify ${id}\u2019s PR \u2014 ${read.length ? "not all repositories the ticket reads could be read" : "no repository the ticket reads could be read"}: ${unread2.map((f) => `${label(f.repo)} (${f.error})`).join("; ")}`);
   }
   throw new LegError("error.contract-output", `the implement agent exited 0, but no open PR on a branch matching ${patterns.join(" or ")} for ticket ${id} exists in ${read.join(" or ")} \u2014 open one from a matching branch with its head pushed, or the leg fails here`);
 }
@@ -2232,13 +2343,13 @@ async function verifyPrsMerged(ask, run2) {
       }
     } catch (e) {
       if (e instanceof LegError) throw e;
-      found.push({ repo, open: null, merged: null, error: msg(e) });
+      found.push({ repo, open: null, merged: null, error: verificationCause(e) });
     }
   }
   const name = (f, p) => `${f.repo ? f.repo : ""}#${String(p.number)} (${String(p.headRefName)})`;
-  const unread = found.filter((f) => f.error != null);
-  if (unread.length > 0) {
-    throw new Error(`cannot verify ${id}\u2019s PRs merged \u2014 ${unread.map((f) => `${label(f.repo)} (${f.error})`).join("; ")} could not be read: the leg reports merged only when the forge shows every PR merged`);
+  const unread2 = found.filter((f) => f.error != null);
+  if (unread2.length > 0) {
+    throw new LegError("error.transient", `cannot verify ${id}\u2019s PRs merged \u2014 ${unread2.map((f) => `${label(f.repo)} (${f.error})`).join("; ")} could not be read: the leg reports merged only when the forge shows every PR merged`);
   }
   const open = found.flatMap((f) => (f.open ?? []).map((p) => name(f, p)));
   if (open.length > 0) {
@@ -2300,7 +2411,7 @@ function verifyDelivered(ask, run2) {
   try {
     run2("git", ["fetch", "-q", "origin", `+refs/heads/${branch}:${tracking}`], ask.checkout);
   } catch (e) {
-    throw new Error(`cannot verify the delivered answer \u2014 fetching ${branch} from origin failed: ${msg(e)}`);
+    throw unread(`cannot verify the delivered answer \u2014 fetching ${branch} from origin failed`, e);
   }
   return resolveDelivered(ask.shas, tracking, ask.checkout, run2);
 }
@@ -2310,8 +2421,9 @@ function resolveDelivered(shas, ref, checkout, run2) {
     let full;
     try {
       full = run2("git", ["rev-parse", "--verify", "--quiet", `${sha2}^{commit}`], checkout).trim();
-    } catch {
-      throw new LegError("error.contract-output", `the implement agent answered delivered at ${sha2}, which names no commit this checkout knows \u2014 refused`);
+    } catch (e) {
+      if (e?.status !== 1) throw unread(`could not resolve delivered commit ${sha2}`, e);
+      throw new LegError("error.contract-output", `the implement agent answered delivered at ${sha2}, which names no commit this checkout knows \u2014 refused: ${verificationCause(e)}`);
     }
     if (!/^[0-9a-f]{40}$/.test(full) || !full.startsWith(sha2)) throw new LegError("error.contract-output", `the implement agent answered delivered at ${sha2}, which names no commit this checkout knows \u2014 refused`);
     if (!ancestor(full, ref, run2, checkout)) {
@@ -2553,11 +2665,8 @@ var legRun = (cmd, args, cwd) => {
   try {
     return execRaw(cmd, args, cwd, { maxBuffer: OUTPUT_MAX }).trim();
   } catch (e) {
-    const stderr = e?.stderr;
-    const why = (typeof stderr === "string" ? stderr.trim().split("\n")[0] : "") || (e instanceof Error ? e.message : String(e));
-    const message = `${cmd} ${args.join(" ")} failed: ${why}`;
-    if (missingTool(e)) throw new LegError("error.spec", message);
-    throw new Error(message);
+    if (missingTool(e)) throw new LegError("error.spec", `${cmd} ${args[0]} failed: ${verificationCause(e)}`);
+    throw e;
   }
 };
 var missingTool = (error) => ["ENOENT", "EACCES"].includes(error?.code ?? "");
@@ -2939,6 +3048,7 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
     const { text: out, stderr, conclusion } = received;
     const said = lastOutput(out, stderr);
     const failed = (e) => {
+      if (e instanceof LegError && e.type === "error.transient") return e;
       const reason = e instanceof Error ? e.message : String(e);
       const message = reason + (said !== "" ? `; the agent's last output:
   ${said}` : "; the agent printed nothing");

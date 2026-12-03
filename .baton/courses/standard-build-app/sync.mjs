@@ -1115,6 +1115,9 @@ var GIT_NONINTERACTIVE_ENV = {
 // src/defaults/git.mjs
 var { GIT_SSH_COMMAND: defaultSsh, ...noPrompts } = GIT_NONINTERACTIVE_ENV;
 
+// src/shared/mask.mjs
+var KEY_HOLD = 16 * 1024;
+
 // src/defaults/ticket-state.ts
 function machineOf(fm) {
   if (fm == null) return {};
