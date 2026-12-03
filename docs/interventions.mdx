@@ -3085,3 +3085,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** vltava2's session reports B-467's run-tests (run 2 of 30, about 37 min) ended suspended:fixed at fixed with marker Baton-Tests: red (351af90b). The only failures: two S-BTN-12 variants in create-pr-forge.test.ts, 'Test timed out in 30000ms' — the third ticket in a day held up by them (B-468 on vltava2, B-377's preflight on bering). The ticket sat unconfirmed, next fix
 - **Resolution:** on bering, create-pr-forge.test.ts on B-467's head 2c87ee59 passed 27/27 (228 s, load 15), so the red is the host, not B-467. Dispatched a sync (the owner's 2026-12-02 approval) to attest the end so the fix leg can run. The fix leg will find nothing B-467 caused; the timeout itself goes to the owner
 - **Autonomous handling:** S-BTN-12's per-test bound scaled to the host, as B-464 did for the run-tests leg
+
+## 2026-12-03 12:57 — two dispatched syncs fail on GitHub GraphQL 502s; B-461 waits unconfirmed
+
+- **Host:** bering
+- **Tickets:** B-461
+- **Why it was needed:** B-461's run-tests ended without a push and left it unconfirmed with review next. Today 4 of 6 dispatched syncs failed on GitHub: 'GitHub https://api.github.com/graphql (immediately-run/baton): 502' (08:57, now twice) and 'Unexpected end of JSON input' (11:22). Small GraphQL queries from bering answer at the same time, so the sync's large board query is the one failing; push-triggered syncs have succeeded in between
+- **Resolution:** two dispatches, both 502; left for the next sync rather than looping. Unconfirmed ends now depend on the sync, so a failing sync stalls tickets
+- **Autonomous handling:** B-467 (an end stands at once); the sync retrying a 502 with backoff, or reading the board in smaller pages
