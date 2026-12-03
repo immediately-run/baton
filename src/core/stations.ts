@@ -124,17 +124,22 @@ export class Stations {
         const queued = prevRow ? prevRow.next_leg : g.startLeg;
         const waiting = queued == null ? undefined : g.legs.get(queued);
         const replacement = given.next_leg == null ? undefined : g.legs.get(given.next_leg);
+        const runnerLeg = replacement?.from.includes(station) && !replacement.arrives && !replacement.reconciles && !replacement.person;
+        const idle = () => !this.rows("SELECT 1 FROM claims WHERE ticket_id = ? AND status = 'active'", id).length;
+        // A completed leg can suspend without a continuation. A course observation
+        // may queue the next runner leg, but only on the exact accepted arrival.
+        const resume = queued == null && prevRow?.next_source === 'baton' && given.station === station
+          && prevRow.path === JSON.stringify(given.path) && runnerLeg && idle();
         // A station function can retire a queued runner leg and offer an alternative at
         // the same station. It still cannot supply a new station or amend Baton's path.
         const switchExhausted = waiting && !waiting.arrives && !waiting.reconciles && !waiting.person
-          && replacement?.from.includes(station)
-          && !replacement.arrives && !replacement.reconciles && !replacement.person && !prevRow?.handoff_url
+          && runnerLeg && !prevRow?.handoff_url
           && !t.next.some((n) => n.leg === queued && ['routed', 'expired'].includes(n.waiting_on ?? ''))
           && given.next.some((n) => n.leg === queued && n.state === 'waiting' && n.waiting_on === 'exhausted')
           && given.next.some((n) => n.leg === given.next_leg && (n.state === 'ready'
             || (given.station === station && (n.waiting_on === 'owner' || n.waiting_on === 'ci'))))
-          && !this.rows("SELECT 1 FROM claims WHERE ticket_id = ? AND status = 'active'", id).length;
-        const next_leg = switchExhausted ? given.next_leg : queued;
+          && idle();
+        const next_leg = resume || switchExhausted ? given.next_leg : queued;
         const old = t.next.find((n) => n.leg === next_leg);
         const posted = switchExhausted || given.station === station ? given.next.find((n) => n.leg === next_leg) : undefined;
         st = { ...given, station, next_leg, path: prev ?? [], next_source: (prevRow?.next_source ?? 'course') as PostedStation['next_source'],
@@ -210,7 +215,9 @@ export class Stations {
     for (const row of this.rows<{ id: string; course_id: string; station: string; next_leg: null }>(
       `SELECT t.id, t.course_id, s.station, s.next_leg FROM tickets t JOIN ticket_stations s ON s.ticket_id = t.id
        WHERE t.repository_id = ? AND s.next_leg IS NULL
-         AND NOT EXISTS (SELECT 1 FROM closed_tickets c WHERE c.ticket_id = t.id)`, repo)) {
+         AND NOT EXISTS (SELECT 1 FROM closed_tickets c WHERE c.ticket_id = t.id)
+         AND NOT EXISTS (SELECT 1 FROM ticket_decisions d WHERE d.ticket_id = t.id AND d.source = 'sync' AND d.leg = '')
+         AND NOT EXISTS (SELECT 1 FROM ticket_overrides o WHERE o.ticket_id = t.id AND o.hold_reason = 'parked')`, repo)) {
       const g = this.graph(repo, row.course_id);
       if (g?.stations.has(row.station) && missingQueuedLeg(row, g.ends)) missing.add(row.id);
     }

@@ -1,0 +1,12 @@
+---
+title: B-454 review round 6
+description: Review findings and disposition for round 6 of executor placement recovery.
+---
+
+Reviewed `23db0c45c73fcf8e0a9b069973072cbce9f957d8` in [Baton #557](https://github.com/immediately-run/baton/pull/557#pullrequestreview-6142276769). Verdict: **changes**.
+
+The [blocking finding](https://github.com/immediately-run/baton/pull/557#discussion_r4762682333) was that the CLI can exit after the ten-second cleanup grace period, before an outstanding probe start returns the handle needed to stop its session. Executor API 1 cannot cancel that start. A child-process check reproduced the gap.
+
+This was carried forward from [round 2](./B-454-round-2.mdx); no new findings were reported.
+
+**Final disposition:** The [owner's adjudication](https://github.com/immediately-run/baton/pull/557#issuecomment-7342229236) was **merge**. The owner accepted bounded shutdown without guaranteed in-process cleanup after CLI exit. The executor's orphan sweep is responsible for a stranded sandbox when an executor next starts. The review finding was accepted, not fixed.

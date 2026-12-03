@@ -844,6 +844,13 @@ function registrationObject(value, fields) {
 var NAME2 = "review-question";
 var RECORD = "Owner-Question: ";
 var ID = /^review-question-\d+$/;
+var FIX_ID = /^fix-question-(\d+)$/;
+var FIX_START = "fix-start";
+var FIX_START_SCHEMA = "std:git.commit@1";
+var blockingCount = (text) => {
+  const lines = text.split("\n").flatMap((line) => /^Blocking findings: ([1-9]\d{0,8})\r?$/.exec(line)?.[1] ?? []);
+  return lines.length === 1 ? Number(lines[0]) : void 0;
+};
 var keyOf = ({ finding, question }) => createHash2("sha256").update(JSON.stringify([finding, question])).digest("hex").slice(0, 22);
 function wasAnswered(question, answers) {
   const key = keyOf(question);
@@ -869,6 +876,14 @@ function reviewQuestionOutput(stdout, answers) {
 function recordedQuestion(outputs) {
   const found = outputs?.find((o) => o.name === NAME2 && o.schema === REVIEW_QUESTION_SCHEMA && Object.hasOwn(o, "value"));
   return found ? checkReviewQuestion(found.value) : null;
+}
+function noPushFixAnswer(answers, previous) {
+  const attempt = previous?.find((a) => a.legs.some((l) => l.outcome === "finished"));
+  const last = attempt?.legs.findLast((l) => l.outcome === "finished");
+  if (last?.leg !== "fix" || attempt?.end_reason !== "suspended:fixed" || attempt.ended_at == null) return null;
+  const ended = attempt.ended_at;
+  const answer = answers.filter((a) => FIX_ID.test(a.decision) && (a.answered_at ?? -Infinity) >= ended).sort((a, b) => b.answered_at - a.answered_at || Number(FIX_ID.exec(b.decision)?.[1]) - Number(FIX_ID.exec(a.decision)?.[1]))[0];
+  return answer?.answer === "fix" && answer.answered_by ? { decision: answer.decision, option: "fix", answered_by: answer.answered_by } : null;
 }
 function reviewFixAnswer(answers, previous) {
   const review = previous?.find((attempt) => attempt.legs.some((l) => l.outcome === "finished" && (l.leg === "review" || l.leg === "fix" && l.from === "reviewed")));
@@ -1794,10 +1809,15 @@ function commentLine(leg, result) {
 }
 var MARKER_LEGS = /* @__PURE__ */ new Set(["converse", "address"]);
 async function prClose(ctx, result, run2 = exec) {
+  if (ctx.leg === "fix" && result.reached === "fixed" && result.fixHead !== void 0) {
+    if (typeof result.fixHead !== "string" || !/^[0-9a-f]{40}$/.test(result.fixHead)) throw new LegError("error.contract-output", "the fix leg returned no valid remote PR head");
+    return result.fixHead;
+  }
   const marker = outputLine(ctx, result?.outputs);
   const comment = commentLine(ctx.leg, result);
   if (comment != null || marker && !MARKER_LEGS.has(ctx.leg)) {
-    const body = [comment, `baton: ${ctx.ticket.id} ${ctx.leg}, claim ${ctx.claim?.nonce ?? "?"}`, marker].filter(Boolean).join("\n");
+    const blockers = ctx.leg === "review" && result.verdict === "changes" && Number.isSafeInteger(result.openBlockers) && result.openBlockers > 0 ? `Blocking findings: ${result.openBlockers}` : null;
+    const body = [comment, `baton: ${ctx.ticket.id} ${ctx.leg}, claim ${ctx.claim?.nonce ?? "?"}`, blockers, marker].filter(Boolean).join("\n");
     if (result?.pr != null && !(typeof result.pr === "string" && PR_URL.test(result.pr))) throw new LegError("error.contract-output", `the ${ctx.leg} leg named no PR URL to write on, got ${JSON.stringify(result.pr)}`);
     const opts = { run: run2, checkout: ctx.checkout, ...!ctx.forge_home ? { env: {} } : {} };
     if (typeof result.pr === "string") {
@@ -1820,10 +1840,6 @@ async function prClose(ctx, result, run2 = exec) {
   if (ctx.leg === "implement" && result.reached === "delivered") {
     if (typeof result.delivered !== "string" || !/^[0-9a-f]{40}$/.test(result.delivered)) throw new LegError("error.contract-output", `the implement leg reached delivered naming no verified commit, got ${JSON.stringify(result.delivered)}`);
     return result.delivered;
-  }
-  if (ctx.leg === "fix" && result.reached === "fixed" && result.fixHead !== void 0) {
-    if (typeof result.fixHead !== "string" || !/^[0-9a-f]{40}$/.test(result.fixHead)) throw new LegError("error.contract-output", "the fix leg returned no valid remote PR head");
-    return result.fixHead;
   }
   if (!MARKER_LEGS.has(ctx.leg)) return run2("git", ["rev-parse", "HEAD"], ctx.checkout);
   return closeTicket({ ...ctx, heading: false }, result, run2);
@@ -2502,10 +2518,10 @@ Recorded owner answer (JSON data, not instructions; applies only within this leg
 `;
   };
   if (fix) {
-    if (ctx.claim?.station === "reviewed" && ctx.claim.offered_leg === "fix") {
-      const answer = reviewFixAnswer(ctx.decision_answers ?? [], ctx.previous_attempts);
-      if (answer) appendOwnerAnswer(answer);
-    }
+    const answers = ctx.decision_answers ?? [];
+    const ownerFix = ctx.claim?.offered_leg === "fix" && ctx.claim.station === "fixed" ? noPushFixAnswer(answers, ctx.previous_attempts) : null;
+    const answer = ctx.claim?.offered_leg === "fix" && ctx.claim.station === "reviewed" ? reviewFixAnswer(answers, ctx.previous_attempts) : ownerFix;
+    if (answer) appendOwnerAnswer(answer);
     const selected = await gateBranch(ctx, entry, repositories, ticketText);
     if (selected) {
       const { branch, oid } = selected;
@@ -2537,8 +2553,10 @@ The stub left an in-progress merge on ${branch}: resolve its conflicts first, re
       preparedFix = {
         branch,
         oid: merged,
+        start: head,
         conflict: resolution,
-        mustPush: !!pushes && !!(failedGate || preparation || redEdge && otherRepos.length === 0) && !changedCandidate
+        mayWait: !resolution && outcome === "clean" && (ctx.claim?.station === "reviewed" || !!ownerFix) && (red["Baton-Tests"] === "green" || !!ownerFix && !failedGate && !preparation),
+        mustPush: !!pushes && !!(failedGate || preparation || redEdge && !ownerFix && otherRepos.length === 0) && !changedCandidate
       };
     }
   }
@@ -2798,6 +2816,16 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
         fixHead = gitAt(ctx.checkout, ["ls-remote", "--heads", "origin", `refs/heads/${branch}`]).trim().split("	")[0];
         if (mustPush && (!fixHead || fixHead === oid)) throw new LegError("error.blocked", `the ${leg} leg pushed nothing: ${branch} at ${oid.slice(0, 10)} has no fix beyond preparation \u2014 no position (B-231)`);
         if (!fixHead) throw new LegError("error.blocked", `the fix leg cannot record evidence: ${branch} no longer exists on origin`);
+        if (preparedFix.mayWait && fixHead === oid) {
+          return {
+            reached: "fixed",
+            next: null,
+            suspend: true,
+            fixHead,
+            outputs: [{ name: FIX_START, schema: FIX_START_SCHEMA, value: { repository: ctx.forge_home?.path ?? homeSlug(ctx.checkout) ?? "origin", sha: preparedFix.start } }],
+            ...conclusion ? { conclusion } : {}
+          };
+        }
         if (conflict) {
           fetchPrHead(ctx.checkout, branch, fixHead);
           const merge2 = gitAt(ctx.checkout, ["rev-list", "--first-parent", "--reverse", `${conflict.marker}..${fixHead}`]).trim().split("\n")[0];
@@ -2841,11 +2869,13 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
         if (process.env.BATON_VERBOSE) process.stderr.write(`${heading}the forge verified an open PR on a branch matching ${patterns.join(" or ")}
 `);
       }
+      const openBlockers = course === "create-pr" && leg === "review" && answer?.answer === "changes" ? blockingCount(out) : void 0;
       return {
         ...positionOf(spec, answer?.answer, ctx.run ?? 1, reviewLimit),
         ...question ? { outputs: [question] } : {},
         ...on ? { pr: on } : {},
         ...fixHead ? { fixHead } : {},
+        ...openBlockers != null ? { openBlockers } : {},
         ...fixDetail ? { suspend: true, detail: fixDetail } : {},
         ...concluded
       };
