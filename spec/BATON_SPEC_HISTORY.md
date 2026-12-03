@@ -18,16 +18,12 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
-- **2026-12-03 — R-BTN-163: what a Needs-you entry says; R-BTN-131: a check the stub cannot complete is transient (B-472, B-470).**
-  Rules changed: R-BTN-163 (entries carry `cause`, `blocks` and `urgency`, a hold names its run and session
-  link, and `baton.recurring` groups ends by cause; delivery runners send `now` entries at once) and R-BTN-131
-  (a failed forge or git read in a stub's check ends the leg transient with its cause). Scenarios S-BTN-373 and
-  S-BTN-374 added. On 2026-12-03 B-403's dependency verdict was refused with "could not read PRs", the cause
-  dropped and the end blamed on the agent, and Needs you offered only `retry`; two review questions to the owner
-  were lost the same way, and two red-`main` episodes on 2026-12-02 reached a person only through a supervising
-  session reading the runner's log. The owner, 2026-12-02: "\"Needs you\" has unclear semantics … Which of
-  these should be sent immediately via ntfy … and which ones are not-to-have"; 2026-12-03, on folding the
-  unverified dependency verdict into this change: "Yes".
+- **2026-12-03 — R-BTN-131: a check the stub cannot complete is transient (B-470).** Rule changed: R-BTN-131 (a
+  standard stub's failed forge or git read in a pre-report check ends the leg `error.transient` with the read and
+  its error); scenario S-BTN-374 added. On 2026-12-03 B-403's dependency verdict was refused with "could not read
+  PRs": the stub's bare `catch` dropped the error and ended the leg `error.contract-output`, blaming the agent for a
+  forge read, and Needs you offered only `retry`. The owner, 2026-12-03 (in a Claude Code session on bering), on
+  filing it: "Yes".
 - **2026-12-02 — R-BTN-131: a host may raise the test gate's bound (B-464).** Rule changed: R-BTN-131 (a bullet
   on the test gate's bound); scenario S-BTN-372 added. The `run-tests` gate's 1,800 s bound was a constant in the
   leg scripts, and vltava2 (4 vCPUs, also running E2B's own services) outlived it on five merge legs on
