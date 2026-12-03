@@ -22,7 +22,7 @@ import { join as join2 } from "node:path";
 
 // src/runner/harness.ts
 import { createHash } from "node:crypto";
-import { readdirSync } from "node:fs";
+import { readdirSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 
@@ -154,7 +154,7 @@ function splitWords(command) {
 }
 
 // src/runner/harness.ts
-var activityIO = { createHash, readdirSync, homedir, join };
+var activityIO = { createHash, readdirSync, realpathSync, homedir, join };
 var AGENT_PROMPT = `You are a Baton leg agent. The file named by the BATON_INSTRUCTIONS environment variable holds your instructions for this leg: read them and follow them exactly. The environment names your course (BATON_COURSE), your leg (BATON_LEG), the ticket's file (BATON_TICKET_FILE) and the answer rule for your last line (BATON_ANSWER, when one is set); the arguments after this message are the ticket id, your leg and the repository checkout. Work in the current repository checkout. When BATON_ANSWER is set, a machine parses the LAST line of your output: exactly the value word (optionally followed by one PR URL) and nothing else after it. Your process's exit is the leg's completion, and nothing resumes it: no scheduler, no wake-up, stdin is closed for good. If your leg instructions allow it and only the owner can unblock you, ask through the harness's question tool and wait for the answer in the foreground. That wait is not work pending; if nobody answers, let Baton take the claim back at the leg deadline. Never exit with work pending \u2014 wait for every test, subagent and verification in the foreground before your final line. Do not leave "background jobs" or say you will resume later. When you have met the completion criteria in the leg instructions, exit immediately.`;
 var quotedBriefing = `"${AGENT_PROMPT.replaceAll('"', '\\"')}"`;
 var HARNESS_ADAPTERS = [
@@ -178,9 +178,18 @@ var HARNESS_ADAPTERS = [
   {
     name: "claude-code",
     agentCommand: `claude -p --permission-mode bypassPermissions --model sonnet ${quotedBriefing}`,
-    activityPaths(checkout, { homedir: homedir2, join: join6, readdirSync: readdirSync3, env }) {
+    activityPaths(checkout, { homedir: homedir2, join: join6, readdirSync: readdirSync3, realpathSync: realpathSync3, env }) {
       const projects = join6(env.CLAUDE_CONFIG_DIR || join6(homedir2(), ".claude"), "projects");
-      const key = checkout.replace(/[^a-zA-Z0-9]/g, "-");
+      const override = env.CLAUDE_CODE_PROJECT_DIR_NAME;
+      if (override && override !== "." && override !== ".." && !/[\\/]/.test(override)) {
+        return [join6(projects, override)];
+      }
+      let cwd = checkout;
+      try {
+        cwd = realpathSync3(checkout);
+      } catch {
+      }
+      const key = cwd.replace(/[^a-zA-Z0-9]/g, "-");
       if (key.length <= 200) return [join6(projects, key)];
       const prefix = key.slice(0, 200) + "-";
       try {
@@ -421,7 +430,7 @@ function gitBuffer(root, args, options = {}) {
 }
 
 // src/defaults/read-only-workspace.ts
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync as readFileSync2, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync as readFileSync2, realpathSync as realpathSync2, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join as join3, relative, sep } from "node:path";
 var OBJECT_ID = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
@@ -449,9 +458,9 @@ function readOnlyWorkspace(ctx, instructions, git2, byteLimit) {
   }
   const base = git2(["merge-base", sha2, head]).toString().trim();
   const diff = ["diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--no-relative", "--ignore-submodules=none"];
-  const tmp = realpathSync(tmpdir());
+  const tmp = realpathSync2(tmpdir());
   for (const checkout of [ctx.checkout, ctx.review_store]) {
-    const fromCheckout = relative(realpathSync(checkout), tmp);
+    const fromCheckout = relative(realpathSync2(checkout), tmp);
     if (fromCheckout === "" || fromCheckout !== ".." && !fromCheckout.startsWith(`..${sep}`)) {
       throw new Error("reads_only needs a temporary directory outside the checkout");
     }

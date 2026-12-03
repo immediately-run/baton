@@ -13,13 +13,13 @@
 // 2026-10-21) validated the same words before B-84 moved the spawn.
 
 import { createHash } from 'node:crypto';
-import { readdirSync } from 'node:fs';
+import { readdirSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import { claudeRecords, opencodeRecords } from '../shared/sessionUsage.mjs';
 import { splitWords } from '../defaults/agent-words';
 
-const activityIO = { createHash, readdirSync, homedir, join };
+const activityIO = { createHash, readdirSync, realpathSync, homedir, join };
 
 export interface HarnessAdapter {
   name: string;
@@ -76,9 +76,16 @@ export const HARNESS_ADAPTERS: readonly HarnessAdapter[] = [
   {
     name: 'claude-code',
     agentCommand: `claude -p --permission-mode bypassPermissions --model sonnet ${quotedBriefing}`,
-    activityPaths(checkout, { homedir, join, readdirSync, env }) {
+    activityPaths(checkout, { homedir, join, readdirSync, realpathSync, env }) {
       const projects = join(env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects');
-      const key = checkout.replace(/[^a-zA-Z0-9]/g, '-');
+      const override = env.CLAUDE_CODE_PROJECT_DIR_NAME;
+      // An explicit key is literal, but must name one directory within the store.
+      if (override && override !== '.' && override !== '..' && !/[\\/]/.test(override)) {
+        return [join(projects, override)];
+      }
+      let cwd = checkout;
+      try { cwd = realpathSync(checkout); } catch { /* The checkout may not exist yet. */ }
+      const key = cwd.replace(/[^a-zA-Z0-9]/g, '-');
       if (key.length <= 200) return [join(projects, key)];
       // The suffix is the binary's own hash. Match its prefix without guessing the hash.
       const prefix = key.slice(0, 200) + '-';

@@ -8,7 +8,7 @@ import { outputLine, syncAttestationBatch } from '../../src/defaults/output-evid
 // Node only: init writes a real tree and runs git.
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
 import { ChildProcess, execFile, execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -2270,17 +2270,22 @@ esac
     }
   }, 60_000);
 
-  it.each(['wide store', 'punctuated checkout', 'long checkout'])('S-BTN-337: Claude Code is live on store writes alone (%s, B-375)', async (mode) => {
-    const dir = mkdtempSync(join(tmpdir(), 'baton-b375-'));
+  it.each(['wide store', 'punctuated checkout', 'long checkout', 'symlinked checkout', 'explicit project key'])('S-BTN-337: Claude Code is live on store writes alone (%s, B-375)', async (mode) => {
+    const dir = mkdtempSync(join(realpathSync(tmpdir()), 'baton-b375-'));
     const checkout = join(dir, mode === 'long checkout' ? 'a'.repeat(210) : mode === 'punctuated checkout' ? 'a_b.c d' : 'home');
+    const launchPath = mode === 'symlinked checkout' ? join(dir, 'alias') : checkout;
     const projects = join(dir, 'config', 'projects');
     const key = checkout.replace(/[^a-zA-Z0-9]/g, '-');
-    const project = join(projects, mode === 'long checkout' ? `${key.slice(0, 200)}-binaryhash` : key);
+    const override = mode === 'explicit project key' ? 'explicit_project.key' : undefined;
+    const project = join(projects, override ?? (mode === 'long checkout' ? `${key.slice(0, 200)}-binaryhash` : key));
     const agent = join(dir, 'claude');
     const fix = join(root, '.baton', 'courses', 'create-pr', 'legs', 'fix.mjs');
     const restore = shrinkBounds(fix, 800, 8_000);
     const configDir = process.env.CLAUDE_CONFIG_DIR;
+    const projectDirName = process.env.CLAUDE_CODE_PROJECT_DIR_NAME;
     process.env.CLAUDE_CONFIG_DIR = dirname(projects);
+    if (override == null) delete process.env.CLAUDE_CODE_PROJECT_DIR_NAME;
+    else process.env.CLAUDE_CODE_PROJECT_DIR_NAME = override;
     try {
       // Only the store can keep this agent alive, regardless of procfs or sampling jitter.
       writeFileSync(fix, readFileSync(fix, 'utf8').replace(/CPU_ACTIVE_SHARE = [\d.]+/, 'CPU_ACTIVE_SHARE = 1e9'));
@@ -2289,23 +2294,31 @@ esac
         for (let i = 0; i < 600; i++) writeFileSync(join(project, `${i}.jsonl`), '');
       }
       // Pick the actual listing's last entry, not a filename assumed to sort last.
-      const session = join(project, mode === 'wide store' ? readdirSync(project).at(-1)! : 'session.jsonl');
+      const session = mode === 'wide store' ? readdirSync(project).at(-1)! : 'session.jsonl';
+      const agentProject = mode === 'symlinked checkout'
+        ? "join(process.env.CLAUDE_CONFIG_DIR, 'projects', process.cwd().replace(/[^a-zA-Z0-9]/g, '-'))"
+        : mode === 'explicit project key'
+          ? "join(process.env.CLAUDE_CONFIG_DIR, 'projects', process.env.CLAUDE_CODE_PROJECT_DIR_NAME)"
+          : JSON.stringify(project);
       writeFileSync(agent, `#!${process.execPath}
 const { appendFileSync, mkdirSync } = require('node:fs');
-mkdirSync(${JSON.stringify(project)}, { recursive: true });
+const { join } = require('node:path');
+const project = ${agentProject};
+mkdirSync(project, { recursive: true });
 let n = 0;
 const timer = setInterval(() => {
-  appendFileSync(${JSON.stringify(session)}, 'write\\n');
+  appendFileSync(join(project, ${JSON.stringify(session)}), 'write\\n');
   if (++n === 20) clearInterval(timer);
 }, 100);
 `, { mode: 0o755 });
       gitInit(checkout);
+      if (launchPath !== checkout) symlinkSync(checkout, launchPath, 'dir');
       mkdirSync(join(checkout, '.baton'), { recursive: true });
       writeFileSync(join(checkout, '.baton', 'baton.json'), JSON.stringify({ agent_command: `${JSON.stringify(agent)} -p --model sonnet` }));
       const snapshot = { sha: commitAll(checkout) };
       if (mode === 'long checkout') expect(builtinAgentActivityPaths(agent, checkout)).toEqual([]);
-      expect(await (await load(fix)).run({ ticket: { id: 'A-1' }, checkout, snapshot })).toEqual({ reached: 'fixed', next: 'run-tests' });
-      expect(readFileSync(session, 'utf8')).toBe('write\n'.repeat(20));
+      expect(await (await load(fix)).run({ ticket: { id: 'A-1' }, checkout: launchPath, snapshot })).toEqual({ reached: 'fixed', next: 'run-tests' });
+      expect(readFileSync(join(project, session), 'utf8')).toBe('write\n'.repeat(20));
       if (mode === 'long checkout') {
         const second = join(projects, `${key.slice(0, 200)}-otherhash`);
         mkdirSync(second);
@@ -2316,6 +2329,8 @@ const timer = setInterval(() => {
       restore();
       if (configDir == null) delete process.env.CLAUDE_CONFIG_DIR;
       else process.env.CLAUDE_CONFIG_DIR = configDir;
+      if (projectDirName == null) delete process.env.CLAUDE_CODE_PROJECT_DIR_NAME;
+      else process.env.CLAUDE_CODE_PROJECT_DIR_NAME = projectDirName;
       rmSync(dir, { recursive: true, force: true });
     }
   }, 30_000);
