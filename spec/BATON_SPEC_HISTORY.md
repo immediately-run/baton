@@ -19,7 +19,7 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 ## Changelog
 
 - **2026-12-03 — R-BTN-35: Baton is the source of truth.** Rule changed: R-BTN-35 (its statement and framing,
-  and §1's and §4's openings, R-BTN-85's wording and the Decisions line). The rule had read "Baton wins about
+  and §1's and §4's openings, R-BTN-1's table, R-BTN-85's wording and the Decisions line). The rule had read "Baton wins about
   what it owns; the ticket source and git about the rest", and the context and comparison pages "Baton's board is
   a cache of git … if Baton and git disagree, git wins". Behaviour is unchanged: a ticket source's fields still
   change only in the source and reach Baton with the next accepted snapshot, and no snapshot moves a position
