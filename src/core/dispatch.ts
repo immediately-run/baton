@@ -125,11 +125,17 @@ async function readDispatchBody(res: Response): Promise<string> {
   }
 }
 
+// Fetch can combine repeated Content-Type fields with commas. Match one complete media type
+// so a second value can't be hidden after a parameter, but allow commas inside quoted values.
+const httpToken = "[!#$%&'*+.^_`|~0-9A-Za-z-]+";
+const singleContentType = new RegExp(String.raw`^(${httpToken}/${httpToken})(?:[ \t]*;[ \t]*(?:${httpToken}=(?:${httpToken}|"(?:[^"\\]|\\.)*"))?)*$`);
+
 /** R-BTN-94: keep a short, single-line reason, not the forge's payload. */
 async function dispatchRefusal(res: Response, token: string): Promise<string> {
   try {
-    const mediaType = res.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase();
-    if (mediaType && mediaType !== 'text/plain' && !mediaType.endsWith('/json') && !mediaType.endsWith('+json')) {
+    const contentType = res.headers.get('Content-Type');
+    const mediaType = contentType?.match(singleContentType)?.[1].toLowerCase();
+    if (contentType !== null && (!mediaType || (mediaType !== 'text/plain' && !mediaType.endsWith('/json') && !mediaType.endsWith('+json')))) {
       void res.body?.cancel().catch(() => {});
       return '';
     }

@@ -60,6 +60,8 @@ describe('S-BTN-167 a merge dispatches the sync', () => {
   it.each([
     ['application/xml', '<error>Invalid ref</error><metadata>forge details</metadata>'],
     ['text/html', '<h1>Invalid ref</h1><p>forge details</p>'],
+    ['text/plain; charset=UTF-8, text/html', '<h1>Invalid ref</h1><p>forge details</p>'],
+    ['text/html, application/json', '{"message":"Invalid ref","metadata":"forge details"}'],
   ])('logs only HTTP status for a dispatch refusal with %s (R-BTN-94)', async (mediaType, body) => {
     vi.stubGlobal('fetch', async () => new Response(body, { status: 422, headers: { 'Content-Type': mediaType } }));
     try {
