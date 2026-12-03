@@ -278,6 +278,29 @@ console.log('approve');
     }
   }
   it('runs the stub on diff data with snapshot settings and a read-only tool policy', () => review());
+  it('merges layered snapshot agents and providers by field before applying the read-only policy', () => {
+    const files: Record<string, string> = {
+      'opencode.json': JSON.stringify({
+        agents: { reviewer: { description: 'original', model: 'test/review', mode: 'primary', permissions: 'allow' } },
+        providers: { test: { name: 'Test provider', options: { nested: { retained: true, value: 'original' }, list: ['old', 'entries'], shape: { old: true } } } },
+      }),
+      'opencode.jsonc': '{"agents": {"reviewer": {"description": "root JSONC"}},}',
+      '.opencode/opencode.json': '{"agents": {"reviewer": {"description": "directory JSON"}}}',
+      '.opencode/opencode.jsonc': JSON.stringify({
+        agents: { reviewer: { description: 'directory JSONC' } },
+        providers: { test: { options: { nested: { value: 'override', added: true }, list: ['new'], shape: false } } },
+        permissions: [{ action: '*', resource: '*', effect: 'allow' }], policies: [],
+      }),
+    };
+    const { env } = readOnlyHarness(['opencode', 'run'], 'review', (path) => files[path] ?? null);
+    const config = JSON.parse(env.OPENCODE_CONFIG_CONTENT!);
+    expect(config.agents).toEqual({ reviewer: { description: 'directory JSONC', model: 'test/review', mode: 'primary' } });
+    expect(config.providers).toEqual({ test: { name: 'Test provider', options: {
+      nested: { retained: true, value: 'override', added: true }, list: ['new'], shape: false,
+    } } });
+    expect(config.permissions[0]).toEqual({ action: '*', resource: '*', effect: 'deny' });
+    expect(config.policies[0]).toEqual({ action: 'tool.use', resource: '*', effect: 'deny' });
+  });
   it.skipIf(!realHarness)('loads the policy in an installed standalone OpenCode without discovering the branch plugin', () => {
     expect(readOnlyVersionSupported(execFileSync(realHarness!, ['--version'], { encoding: 'utf8' }))).toBe(true);
     return review(realHarness);
