@@ -3109,3 +3109,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** #571's merge from main put main's host-test-bound scenario and B-461's push scenario under the same id, S-BTN-372. Round 6 asked for a new id for B-461's; round 7's fix only brought in main again, and round 7 repeated the finding. One review round is left. The collision passes npm run check:spec: scripts/spec-ledger.mjs keys scenario rows in a Map, so a duplicate id silently overwrites a row. Separately, the sync dispatched for B-468's unconfirmed end failed with GitHub GraphQL 502 (the fifth today)
 - **Resolution:** none on the branch: bering holds B-461's fix claim. If round 8 blocks on the same id, the ticket has no rounds left; renaming the scenario by hand would make an unreviewed head, so the owner is told now. B-468 left for the next sync
 - **Autonomous handling:** check:spec failing on a duplicate scenario id; the sync retrying a GraphQL 502
+
+## 2026-12-03 15:23 — B-470's merge leg declines #611 for .baton and #604; B-470 held
+
+- **Host:** bering
+- **Tickets:** B-470
+- **Why it was needed:** B-470's merge leg ended released:cannot-finish:blocked: #611 (head 724d1c99, CI green, review approved) rebuilds every course's .baton legs from src/, which a merge leg may not land, and the ticket also lists #604, the owner's spec PR, still open. Baton holds B-470 (non-retryable:blocked)
+- **Resolution:** none yet: a merge leg (B-468) runs, so the guard is closed. #611 qualifies for the hand rule once the guard opens and the legs check holds; B-470 closes only when #604 is merged too, which is the owner's
+- **Autonomous handling:** the bundle gate and land leg (B-473, B-474, #613)
