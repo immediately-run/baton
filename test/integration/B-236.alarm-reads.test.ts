@@ -145,19 +145,20 @@ describe('B-236 the alarm reads through indexes', () => {
       expect(scans, `${sql}\n${detail.join('\n')}`).toEqual([]);
     }
     for (const index of ['claims_fence_pending', 'claims_deadline', 'runners_live', 'next_legs_waiting_since', 'messages_by_status',
-      'events_retention', 'board_snapshots_received', 'runners_last_seen', 'closed_claims_due']) {
+      'events_retention', 'board_snapshots_received', 'runners_last_seen', 'closed_claims_due', 'claims_unconfirmed_by_end']) {
       expect([...used], index).toContain(index);
     }
   });
 
-  it.runIf(HOST === 'cloudflare')("a tick's rows_read is at most 100 on a production-sized state", async () => {
+  it.runIf(HOST === 'cloudflare')("a tick's rows_read is at most 101 on a production-sized state", async () => {
     await setClock(T0 + 180_000);
     const log = await capture(() => tick());
     const queue = (sql: string) => /queue_claim_observations|queue_refusals|runner_starvation|baton\.no-runner|baton\.unclaimable/.test(sql);
     const read = log.filter((l) => !queue(l.sql)).reduce((n, l) => n + (l.cursor.rowsRead ?? 0), 0);
     const queueReads = log.filter((l) => queue(l.sql)).reduce((n, l) => n + (l.cursor.rowsRead ?? 0), 0);
     const top = log.filter((l) => (l.cursor.rowsRead ?? 0) > 0).map((l) => `${l.cursor.rowsRead} ${l.sql.replace(/\s+/g, ' ').slice(0, 220)}`);
-    expect(read, top.join('\n')).toBeLessThanOrEqual(100);
+    // The R-BTN-10 overdue-end range adds one index probe when nothing is due.
+    expect(read, top.join('\n')).toBeLessThanOrEqual(101);
     // Queue-health reconciliation has a separate steady-state budget: no evidence and a live fleet.
     expect(queueReads, top.join('\n')).toBeLessThanOrEqual(15);
   });
