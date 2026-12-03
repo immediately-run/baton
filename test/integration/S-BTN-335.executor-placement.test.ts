@@ -308,6 +308,44 @@ describe('S-BTN-373 repeated host checks', () => {
     expect(lines.filter((l) => l.includes('not taking claims'))).toHaveLength(1);
   });
 
+  it.each([true, false])('requires an auth probe after a structured start refusal (hook: %s)', async (hook) => {
+    const builtin = builtinExecutor();
+    let down = true;
+    let refusals = 0;
+    let idleStarts = 0;
+    let authProbes = 0;
+    const r = await setup({ ...builtin, source: 'pinned', async start(o) {
+      if (o.brief.kind === 'leg') {
+        // Only a claimed leg start reaches the authenticated request.
+        if (o.brief.session_id.includes('-probe-')) idleStarts++;
+        else if (down) throw Object.assign(new Error('authentication refused'), { status: refusals++ === 0 ? 401 : 403 });
+      }
+      return builtin.start(o);
+    }, ...(hook ? { async authenticationHealth() { authProbes++; return !down; } } : {}) }, () => {});
+
+    expect(await r.runOnce()).toMatchObject({ end_reason: 'released:host-check' });
+    expect(await r.runOnce()).toMatchObject({ end_reason: 'released:host-check' });
+    expect(await r.runOnce()).toBeNull();
+    await clock.set(T0 + 5_000);
+    expect(await r.runOnce()).toBeNull();
+    expect(await concurrency()).toBe(0);
+    expect(await claims()).toEqual(Array(2).fill({ end_reason: 'released:host-check', failed_attempt: 0, station: 'built' }));
+    expect(idleStarts).toBe(0);
+    expect(authProbes).toBe(hook ? 1 : 0);
+
+    down = false;
+    await clock.set(T0 + 15_000);
+    if (hook) {
+      expect(await r.runOnce()).toMatchObject({ end_reason: 'suspended:checked' });
+      expect(await concurrency()).toBe(2);
+      expect(authProbes).toBe(2);
+    } else {
+      expect(await r.runOnce()).toBeNull();
+      expect(await concurrency()).toBe(0);
+    }
+    expect(idleStarts).toBe(0);
+  });
+
   it('probes a source start with its snapshot and a fresh scratch path, under home scope', async () => {
     const builtin = builtinExecutor();
     const starts: Parameters<Executor['start']>[0][] = [];

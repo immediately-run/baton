@@ -357,9 +357,10 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
       another session before the runner claims. A reported zero free slots also means no
       placement capacity. A `start` failure for host placement may carry `code: 'HOST_PLACEMENT'`.
     - `authenticationHealth(needs, signal) → boolean`, optional, verifies executor-side request
-      authentication without a leg. An executor that reports a pre-leg `exec` authentication
-      refusal via `result.authStatus` supplies this check; starting a session alone cannot prove
-      that such a request now authenticates. A `start` refusal may carry a numeric HTTP `status`.
+      authentication without a leg. An executor that reports a pre-leg authentication refusal
+      (`start` throws with HTTP `status` 401 or 403, or `exec` reports `result.authStatus`)
+      supplies this check for recovery. An idle start does not prove that the rejected request
+      now authenticates; without the check, an authentication pause does not clear on its own.
       The pinned factory's host context supplies `withKeyFile(path, request)`: use it at the
       gateway or provider request boundary. It reads the configured file, rereads on 401 or 403,
       and retries the request once. It reports only the status and file, not credential material

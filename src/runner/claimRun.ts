@@ -168,13 +168,17 @@ export class ClaimRun {
 
   private sessionCheck(kind: SessionKind, error: unknown, brief: ProbeBrief, phase: 'start' | 'wrapper' | 'authentication' = 'start'): HostCheck {
     const status = authStatus(error);
+    const authenticating = phase === 'authentication' || (phase === 'start' && status != null);
+    const authHealth = this.executor.authenticationHealth;
     return {
-      key: JSON.stringify([phase, kind, brief.needs ?? [], phase === 'authentication' ? null : brief.passes ?? 1]),
-      cause: phase === 'wrapper' ? 'the leg wrapper could not start' : status ? `executor authentication refused (${status}) for ${kind}` : `the executor could not start a ${kind} session`,
+      key: JSON.stringify([phase, kind, authenticating, brief.needs ?? [], phase === 'authentication' ? null : brief.passes ?? 1]),
+      cause: authenticating
+        ? `executor authentication refused (${status}) for ${kind}${authHealth ? '' : '; executor has no authenticationHealth probe'}`
+        : phase === 'wrapper' ? 'the leg wrapper could not start' : `the executor could not start a ${kind} session`,
       probe: async (signal, session) => {
         signal.throwIfAborted();
-        // An idle start cannot show that an exec request authenticates again.
-        if (phase === 'authentication') return this.executor.authenticationHealth?.(brief.needs ?? [], signal) ?? false;
+        // An unclaimed session may never make the authenticated request, even at start.
+        if (authenticating) return authHealth?.call(this.executor, brief.needs ?? [], signal) ?? false;
         const scratch = claimScratch();
         return session({
           kind, session_id: `${kind}-probe-${randomBytes(6).toString('hex')}`, checkout: this.checkout,
