@@ -190,13 +190,7 @@
       }
     },
     "reconcile": {
-      "from": [
-        "filed",
-        "pr-open",
-        "fixed",
-        "reviewed",
-        "adjudicated"
-      ],
+      "from": ["filed", "pr-open", "fixed", "reviewed", "adjudicated"],
       "max_runs": 3,
       "reconciles": {
         "to": {
