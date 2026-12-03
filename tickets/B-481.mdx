@@ -47,6 +47,12 @@ cost a run-tests of up to an hour and a fix leg that found nothing to fix.
 
 Test code and test configuration only; no runtime input.
 
+### Invariants
+
+- S-BTN-12's assertions stay as they are: a last-round conflict found by merge or run-tests is
+  reviewed, and the verdict decides the next leg.
+- Every test keeps a finite bound, so a hung test still fails the gate.
+
 ## Status
 
 _filed 2026-12-03. The id is the next free number by the scan._
