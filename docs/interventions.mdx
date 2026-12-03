@@ -2933,3 +2933,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** the merge leg declined #570 (a .baton/courses/ change, reserved for a human)
 - **Resolution:** checked: round 5 approved the exact head 815a8f55; the leg's preflight passed it against c5cf1e77, still main; every create-pr leg script equals the standard one (the .md differences are main's own). Merged with the guard clear (69d172ff); #596 closes the ticket and archives rounds 4 and 5
 - **Autonomous handling:** the merge leg could merge a .baton PR once the stub decides the merge in code (B-465)
+
+## 2026-12-03 02:25 — B-442's merge declined; #577 now conflicts with main
+
+- **Host:** vltava2
+- **Tickets:** B-442 (#577)
+- **Why it was needed:** vltava2's merge leg for B-442 ended released:cannot-finish:blocked at reviewed (about 01:30 CET); #577 changes 58 files under .baton/, reserved for a human merge. Checked for a hand merge: the last review approved head 9510a6e5, but the PR now conflicts with main (test/integration/S-BTN-309.outside-work.test.ts, after B-449's #570) and its create-pr reconcile.mjs differs from the standard one
+- **Resolution:** not merged by hand. Retried with the owner key and the released CLI: the merge preflight finds the conflict and queues fix to bring main in
+- **Autonomous handling:** a .baton PR's merge leg always ends blocked: B-465 (the stub merges in code) removes the hand step
