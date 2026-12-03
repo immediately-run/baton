@@ -1,10 +1,9 @@
 // S-BTN-12 completion confirmation (BATON_SPEC §15, §9.6): a runner completes before its push's
-// sync arrives, and a push that never lands. Must hold: unclaimable until confirmed by ancestry;
-// the never-landed one is flagged at 6 h and never re-issued. The sync is the real decision code
-// (scripts/lib/batonSync.mjs, vendored) over the fixture repository's real ancestry.
+// sync arrives, and a push that never lands. Must hold: unclaimable until the sync attests the
+// commit found; the never-landed one is flagged at 6 h and never re-issued.
 import { describe, it, expect, inject, beforeEach } from 'vitest';
 import { syncOnce, type PostResult, type Head } from '../../src/shared/batonSync.mjs';
-import { claimItem, claimRow, cutover, endClaim, observe, ownerCall, payload, register, setClock, syncCall , tick, stateView } from '../helpers';
+import { claimItem, claimRow, cutover, endClaim, evidenceFound, observe, payload, register, setClock, syncCall, tick, stateView } from '../helpers';
 
 const board = inject('board');
 const sha = board.shas;
@@ -14,23 +13,30 @@ const labelOf = (s: string) => Object.entries(sha).find(([, v]) => v === s)?.[0]
 const items = (l: Label) => board.states[l].state.items as { id: string; status: string }[];
 
 /** The real sync, run for a push of `next`. */
-const sync = (next: Label) => syncOnce(sha[next], {
-  // R-BTN-62: the run's number first, from the real route.
-  observe: async () => {
-    const o = await observe();
-    return o.status === 200 ? o.json : { ok: false, code: o.json.code ?? `HTTP ${o.status}` };
-  },
-  readHead: async (): Promise<Head> => (await syncCall('/v1/sync/head')).json(),
-  post: async (body: unknown) => {
-    const res = await syncCall('/v1/sync/board', body);
-    const json = (await res.json()) as Record<string, unknown>;
-    return (res.ok ? { ok: true, ...json } : json) as PostResult;
-  },
-  isAncestor: async (a: string, b: string) => board.ancestry[`${labelOf(a)}<${labelOf(b)}`] === true,
-  buildPayload: async () => board.states[next],
-  statusOf: (id: string) => items(next).find((i) => i.id === id)?.status ?? null,
-  sleep: async () => {},
-});
+const sync = (next: Label) => {
+  let pending: { claim: number; ticket: string; evidence: string }[] = [];
+  const isAncestor = (a: string, b: string) => board.ancestry[`${labelOf(a)}<${labelOf(b)}`] === true;
+  return syncOnce(sha[next], {
+    // R-BTN-62: the run's number first, from the real route.
+    observe: async () => {
+      const o = await observe();
+      pending = o.json.unconfirmed ?? [];
+      return o.status === 200 ? o.json : { ok: false, code: o.json.code ?? `HTTP ${o.status}` };
+    },
+    readHead: async (): Promise<Head> => (await syncCall('/v1/sync/head')).json(),
+    post: async (body: unknown) => {
+      const res = await syncCall('/v1/sync/board', body);
+      const json = (await res.json()) as Record<string, unknown>;
+      return (res.ok ? { ok: true, ...json } : json) as PostResult;
+    },
+    isAncestor: async (a: string, b: string) => isAncestor(a, b),
+    buildPayload: async () => ({ ...board.states[next], attestations: pending
+      .filter((u) => u.evidence === sha[next] || isAncestor(u.evidence, sha[next]))
+      .flatMap((u) => evidenceFound(u.claim, u.evidence, u.ticket).attestations) }),
+    statusOf: (id: string) => items(next).find((i) => i.id === id)?.status ?? null,
+    sleep: async () => {},
+  });
+};
 
 beforeEach(async () => {
   await setClock(T0);
@@ -46,7 +52,7 @@ describe('S-BTN-12 completion confirmation', () => {
     // The runner pushed A's history (git first, R-BTN-8) and ends before any sync has run.
     await endClaim('vm-a', a.secret, c.claim_id, { end_reason: 'done', ended_at_sha: sha.A });
     expect((await claimItem('vm-b', b.secret, { ticket_id: 'docs:R3-9001' })).json.rule).toBe(3);
-    // The sync for D: A is an ancestor and the item is no longer in-progress there.
+    // The sync for D finds A in its history and attests the named commit.
     expect(await sync('D')).toMatchObject({ outcome: 'advanced' });
     expect((await claimRow(c.claim_id)).confirmed_at).toBe(T0);
     expect((await claimItem('vm-b', b.secret, { ticket_id: 'docs:R3-9001' })).status).toBe(200);
@@ -58,8 +64,7 @@ describe('S-BTN-12 completion confirmation', () => {
     const { json: c } = await claimItem('vm-a', a.secret, { ticket_id: 'docs:R3-9001' });
     // It names C — a commit main will never carry once D rewrites it.
     await endClaim('vm-a', a.secret, c.claim_id, { end_reason: 'done', ended_at_sha: sha.C });
-    // The sync runs with main still at A, where the item is ready: C is not an ancestor of A, so
-    // nothing is confirmed and nothing is posted.
+    // The sync refreshes A without finding C. Nothing is confirmed.
     expect(await sync('A')).toMatchObject({ outcome: 'confirmed' });
     expect((await claimRow(c.claim_id)).confirmed_at).toBeNull();
     const needs = async () => ((await stateView()) as { needs_you: { unconfirmed: { id: number }[] } }).needs_you.unconfirmed;

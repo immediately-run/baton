@@ -55,13 +55,13 @@ describe('S-BTN-18 git wins', () => {
     const { json: c } = await claimItem('vm-a', w1.secret);
     await advance('vm-a', w1.secret, c.claim_id, { leg: 'review' });
     // A review leg pushes nothing: its end names no ended_at_sha.
-    await endClaim('vm-a', w1.secret, c.claim_id, { end_reason: 'suspended:reviewed', reached: 'reviewed' });
+    expect((await endClaim('vm-a', w1.secret, c.claim_id, { end_reason: 'suspended:reviewed', reached: 'reviewed', next: 'fix' })).status).toBe(200);
     expect((await claimRow(c.claim_id)).confirmed_at).toBeNull();
     // Git carries no position (R-BTN-39): it still shows pr-open, yet the end is confirmed.
     expect(await git.refresh()).toMatchObject({ status: 200, confirmed: 1 });
     expect((await claimRow(c.claim_id)).confirmed_at).toBe(T0);
     expect(await recommended(w2.id)).toEqual(['docs:T-1']);
-    expect((await claimItem('vm-b', w2.secret, { ticket_id: 'docs:T-1' })).json).toMatchObject({ claim_id: expect.any(Number) });
+    expect((await claimItem('vm-b', w2.secret, { ticket_id: 'docs:T-1' })).json).toMatchObject({ claim_id: expect.any(Number), station: 'reviewed', legs: ['fix'] });
   });
 
   it('a suspension that named evidence is listed by the observation and confirmed only by the sync attesting that evidence found; never by a git path, the clock, found: false or another claim’s word', async () => {

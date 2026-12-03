@@ -37,16 +37,28 @@ describe('S-BTN-36 (observation half)', () => {
     expect(await rows('SELECT id, row_hash FROM tickets ORDER BY id')).toEqual(before);
   });
 
-  it('an end is confirmed by the interim post’s confirmations only in a reading numbered after it', async () => {
+  it('interim posts also require matching evidence in a reading numbered after the end', async () => {
     const { secret } = await register('vm-a');
     const { json: c } = await claimItem('vm-a', secret, { ticket_id: 'docs:R3-9001' });
     const n = (await observe()).json.observation; // the sync's run starts reading…
     await endClaim('vm-a', secret, c.claim_id, { end_reason: 'done', ended_at_sha: sha.A }); // …and the runner ends meanwhile
-    const confirm = [{ claim_id: c.claim_id, sha: sha.A }];
-    expect(await (await syncCall('/v1/sync/board', { ...payload(sha.A, sha.A, board.states.A, { confirmations: confirm }), observation: n })).json()).toMatchObject({ ok: true, confirmed: 0 });
+    const evidence = evidenceFound(c.claim_id, sha.A, 'R3-9001');
+    const refresh = (extra: Record<string, unknown> = {}) => syncCall('/v1/sync/board', payload(sha.A, sha.A, board.states.A, extra));
+    expect(await (await refresh({ ...evidence, observation: n })).json()).toMatchObject({ ok: true, confirmed: 0 });
+    const legacy = { confirmations: [{ claim_id: c.claim_id, sha: sha.A }] };
+    expect(await (await refresh(legacy)).json()).toMatchObject({ ok: true, confirmed: 0 });
+    expect(await (await refresh(evidenceFound(c.claim_id, sha.B, 'R3-9001'))).json()).toMatchObject({ ok: true, confirmed: 0 });
     expect((await claimRow(c.claim_id)).confirmed_at).toBeNull();
-    // The next run's number is above the end's: it may judge it.
-    expect(await (await syncCall('/v1/sync/board', payload(sha.A, sha.A, board.states.A, { confirmations: confirm }))).json()).toMatchObject({ ok: true, confirmed: 1 });
+    expect(await (await refresh(evidence)).json()).toMatchObject({ ok: true, confirmed: 1 });
+    expect((await claimRow(c.claim_id)).confirmed_at).toBe(T0);
+  });
+
+  it('the first later interim post confirms an evidence-free end on a still-live ticket', async () => {
+    const { secret } = await register('vm-a');
+    const { json: c } = await claimItem('vm-a', secret, { ticket_id: 'docs:R3-9001' });
+    expect((await endClaim('vm-a', secret, c.claim_id, { end_reason: 'suspended:filed' })).status).toBe(200);
+    expect((await claimRow(c.claim_id)).confirmed_at).toBeNull();
+    expect(await (await syncCall('/v1/sync/board', payload(sha.A, sha.A, board.states.A))).json()).toMatchObject({ ok: true, confirmed: 1 });
     expect((await claimRow(c.claim_id)).confirmed_at).toBe(T0);
   });
 

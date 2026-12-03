@@ -93,11 +93,15 @@ describe('S-BTN-40 slow and stale syncs, end to end', () => {
     const older = (await observe()).json.observation;
     const sha = 'a'.repeat(40);
     expect((await endClaim('vm-a', w1.secret, c.claim_id, { end_reason: 'done', reached: 'merged', ended_at_sha: sha })).status).toBe(200);
+    const position = () => rows(`SELECT station, path_len, next_leg FROM ticket_stations WHERE ticket_id = 'docs:T-1'`);
+    const merged = [{ station: 'merged', path_len: 3, next_leg: null }];
+    expect(await position()).toEqual(merged);
     git.place('T-1', placed('merged', [...loop, ['merge', 'merged']], []));
     expect(await git.refresh({ observation: older, ...evidenceFound(c.claim_id, sha) })).toMatchObject({ status: 200, confirmed: 0 });
     expect(await git.refresh()).toMatchObject({ status: 200, confirmed: 0 });
     expect((await claimRow(c.claim_id)).confirmed_at).toBeNull();
     git.place('T-1', placed('reviewed', loop, [['merge', 'ready']]));
     expect(await git.refresh(evidenceFound(c.claim_id, sha))).toMatchObject({ status: 200, confirmed: 1 });
+    expect(await position()).toEqual(merged);
   });
 });

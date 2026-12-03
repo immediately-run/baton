@@ -117,6 +117,8 @@ export class Stations {
       const g = this.graph(repo, t.course_id);
       const prevRow = t.station;
       const prev = prevRow ? (JSON.parse(prevRow.path) as Step[]) : null;
+      // A holder's terminal arrival on an ordinary course stands just as one on a
+      // course with outside-work edges does. The post still supplies bars for judgement.
       // PR facts can describe readiness but cannot bypass the course's outside-work edges.
       let st = given;
       if (g && modelsOutsideWork(g)) {
@@ -146,6 +148,9 @@ export class Stations {
           handoff_url: prevRow?.handoff_url ?? null, next: next_leg == null ? [] : [posted ?? {
             leg: next_leg, state: old?.state === 'waiting' ? 'waiting' : 'ready', waiting_on: old?.waiting_on ?? null,
           }] };
+      } else if (g && prevRow?.next_source === 'baton' && g.ends.has(prevRow.station)) {
+        st = { ...given, station: prevRow.station, path: prev!, next_leg: null, next: [],
+          next_source: prevRow.next_source as PostedStation['next_source'], handoff_url: null };
       }
       const unknown = !g ? 'no course in force' : this.unknownNames(g, st);
       if (unknown) {
@@ -259,7 +264,12 @@ export class Stations {
        FROM ticket_stations s LEFT JOIN board_head h ON h.repository_id = ? WHERE s.ticket_id = ?`, repositoryOf(id), id)[0];
   }
 
-  /** A ticket that left the board leaves the cache. */
+  /** A ticket that left the board leaves the cache. A missing station on a live ticket,
+   *  however, cannot erase a position Baton wrote. */
+  clearMissing(id: string) {
+    if (!this.rows("SELECT 1 FROM ticket_stations WHERE ticket_id = ? AND next_source = 'baton'", id).length) this.clear(id);
+  }
+
   clear(id: string) {
     this.exec('DELETE FROM ticket_stations WHERE ticket_id = ?', id);
     this.exec('DELETE FROM ticket_next_legs WHERE ticket_id = ?', id);

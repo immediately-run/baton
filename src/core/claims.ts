@@ -2162,13 +2162,19 @@ export class Claims {
     const reconcile = leg && g?.legs.get(leg)?.reconciles;
     const finished = reconcile ? e.end_reason === 'done' : traversed || (!!leg && !!g && modelsOutsideWork(g) && e.reached != null
       && e.status === 'completed' && g.legs.get(leg)?.to.includes(reached));
-    if (g && leg && modelsOutsideWork(g) && finished && e.status === 'completed') {
-      this.checkPosition(c.ticket_id, g, leg, c.station, reached, e.next);
-      this.c.outsideWork?.finish(c.ticket_id, c.id, g, { leg, reached }, e.next);
-    }
     if (e.status === 'completed' && finished && g) {
+      const outside = modelsOutsideWork(g);
+      if (leg && outside) this.checkPosition(c.ticket_id, g, leg, c.station, reached, e.next);
       this.checkEntry(repositoryOf(c.ticket_id), g, reached, e.outputs);
       if (endingRun) this.recordOutputs(c.ticket_id, c.id, endingRun, this.contract(c.id, g).graph, e.outputs);
+      if (leg) {
+        // Ordinary courses still take intermediate placement from sync. Use the holder's
+        // completed path, not the snapshot's possibly lagging prefix, for the finishing arrival.
+        const path = outside ? undefined : this.expectedPath(c.id, c.start_path, true);
+        const candidate = e.next && resolveLeg(g, e.next);
+        const next = outside ? e.next : candidate && !g.ends.has(reached) && leaves(g, candidate, reached) ? candidate : null;
+        this.c.outsideWork?.finish(c.ticket_id, c.id, g, { leg, reached }, next, path);
+      }
     }
     else if (e.status === 'completed') this.checkOutputValues(repositoryOf(c.ticket_id), e.outputs);
     // R-BTN-153 (B-175): a `done` end's `reached` is what the owners' conclusions map reads
@@ -3386,28 +3392,6 @@ export class Claims {
     return this.rows('SELECT 1 FROM held_snapshots WHERE repository_id = ? AND accepted_at IS NOT NULL AND head_sha IS ?', repo, head).length > 0;
   }
 
-  /** A sync's confirmations, only those of claims on its own repository's tickets (R-BTN-47):
-   *  one repository's sync never confirms another's completion. */
-  ownConfirmations(repo: string, confirmations: { claim_id: number; sha: string }[]) {
-    return confirmations.filter((k) => this.rows<{ ticket_id: string }>('SELECT ticket_id FROM claims WHERE id = ?', k.claim_id)
-      .some((c) => repositoryOf(c.ticket_id) === repo));
-  }
-
-  /** §6.7: the sync confirms a completion once git carries it (it checked the ancestry and the
-   *  status); anything but an unconfirmed completion is ignored. */
-  confirm(confirmations: { claim_id: number; sha: string }[], observation: number) {
-    let n = 0;
-    for (const k of confirmations) {
-      // R-BTN-62: a reading confirms an end only if it was numbered after the end happened.
-      const c = this.rows<{ ticket_id: string }>(`SELECT ticket_id FROM claims WHERE id = ? AND status = 'completed' AND confirmed_at IS NULL
-                                                  AND COALESCE(end_observation, 0) < ?`, k.claim_id, observation)[0];
-      if (!c) continue;
-      this.recordConfirmation(k.claim_id, c.ticket_id, 'sync', { sha: k.sha });
-      n++;
-    }
-    return n;
-  }
-
   private recordConfirmation(claim: number, ticket: string, actor: string, detail: Record<string, unknown>) {
     this.exec('UPDATE claims SET confirmed_at = ? WHERE id = ?', this.c.now(), claim);
     this.c.conditions.closeUnconfirmed(claim);
@@ -3420,10 +3404,10 @@ export class Claims {
    *  is left out: from the holder's word Baton cannot tell a loop it pushed from one it gave up,
    *  and without the step both readings of git confirm — a path that shows the run extends the
    *  expected one by an edge, and one that does not equals it (round 3, 3-A-1, adjudication). */
-  private expectedPath(claimId: number, startPath: string): Step[] {
+  private expectedPath(claimId: number, startPath: string, includeLoops = false): Step[] {
     return [...(JSON.parse(startPath) as Step[]),
       ...this.rows<{ leg: string; to_station: string }>(
-        'SELECT leg, to_station FROM claim_legs WHERE claim_id = ? AND finished_at IS NOT NULL AND to_station != from_station ORDER BY seq', claimId)
+        'SELECT leg, to_station FROM claim_legs WHERE claim_id = ? AND finished_at IS NOT NULL AND (? OR to_station != from_station) ORDER BY seq', claimId, +includeLoops)
         .map((l) => ({ leg: l.leg, reached: l.to_station }))];
   }
 
@@ -3442,7 +3426,7 @@ export class Claims {
    *   `bars-mismatch`.
    */
   // @model syncPost sha256:de22f143bc15
-  judge(repo: string, observation: number, seen: Map<string, Seen>, evidence: PostedEvidence, { readTickets = false, held = false, interim = false } = {}) {
+  judge(repo: string, observation: number, seen: Map<string, Seen>, evidence: PostedEvidence, { readTickets = false, held = false } = {}) {
     let confirmed = 0;
     if (!held) for (const c of this.rows<{ id: number; ticket_id: string; end_reason: string; ended_at_sha: string | null; ticket_gone: number }>(
       `SELECT id, ticket_id, end_reason, ended_at_sha,
@@ -3456,7 +3440,7 @@ export class Claims {
       }
       const attested = evidence.get(c.id);
       const found = attested?.found && attested.evidence === c.ended_at_sha && attested.ticket === c.ticket_id;
-      if (found || (c.ticket_gone && c.end_reason === 'done') || (!c.ended_at_sha && !interim)) {
+      if (found || (c.ticket_gone && c.end_reason === 'done') || !c.ended_at_sha) {
         this.recordConfirmation(c.id, c.ticket_id, 'sync', { observation });
         confirmed++;
       }
