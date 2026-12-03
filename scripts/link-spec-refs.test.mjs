@@ -231,6 +231,19 @@ describe('link-spec-refs (B-378)', () => {
     expect(text).toContain('docs/R-BTN-99/R-BTN-100');
   });
 
+  it('leaves slash-joined IDs alone when the slash run continues as a path', () => {
+    const section = '../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-7';
+    for (const first of ['R-BTN-99', `[R-BTN-99](${section})`, 'R-BTN-' + '99999']) {
+      for (const tail of ['/guide.md', '.md']) {
+        const path = `${first}/R-BTN-100${tail}`;
+        const { text, linked, unmapped } = rewriteTwice('tickets/example.mdx', `**Spec:** ${path}; §1`);
+        expect(text).toContain(`**Spec:** ${path};`);
+        expect(linked.map((l) => l.ref)).toEqual(['§1']);
+        expect(unmapped).toEqual([]);
+      }
+    }
+  });
+
   it("leaves R3-1235's document citations and other specs alone", () => {
     const roadmap = ['docs', 'content', 'specs', 'BATON_ROADMAP_PR_COURSE.mdx'].join('/');
     const otherRule = '(R-BTN-42)';
@@ -244,6 +257,15 @@ describe('link-spec-refs (B-378)', () => {
       const { text, linked, unmapped } = rewriteTwice('tickets/R3-1235.mdx', source);
       expect(text).toContain(`**Spec:** ${other};`);
       expect(linked.map((l) => l.ref)).toEqual(['§1', 'R-BTN-98']);
+      expect(unmapped).toEqual([]);
+    }
+  });
+
+  it('ends a run at a document path even when its section is formatted', () => {
+    for (const other of ['`docs/guide.md` **§1**, §2', '*`docs/guide.md`* ***§1***, §2']) {
+      const { text, linked, unmapped } = rewriteTwice('tickets/example.mdx', `**Spec:** ${other}; BATON_SPEC §3`);
+      expect(text).toContain(`**Spec:** ${other};`);
+      expect(linked.map((l) => l.ref)).toEqual(['§3']);
       expect(unmapped).toEqual([]);
     }
   });

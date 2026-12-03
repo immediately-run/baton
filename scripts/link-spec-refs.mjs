@@ -165,6 +165,33 @@ export function rewrite(text, page, targets) {
       if (o && !o.named && /^[\s:(]*$/.test(body.slice(o.end, at))) o.named = true;
     };
     const items = leaves(nodes);
+    const linkedIdEnds = new Map(items.filter((leaf) => leaf.kind === 'link' &&
+      SPEC_LINK.test(leaf.url) && leaf.label.match(ID)?.[0] === leaf.label)
+      .map((leaf) => [leaf.start, leaf.end]));
+    const slashId = /\/[RSG]-BTN-\d+(?![\w-]|\.\w)/y;
+    let checkedThrough = -1;
+    // Validate the entire slash run before touching its first id. A previously linked id
+    // counts too, so unmapped partners are still reported on the second run.
+    const endsAsCitation = (end) => {
+      if (end <= checkedThrough) return true;
+      while (body[end] === '/') {
+        const linkedEnd = linkedIdEnds.get(end + 1);
+        if (linkedEnd != null) { end = linkedEnd; continue; }
+        slashId.lastIndex = end;
+        if (!slashId.test(body)) return false;
+        end = slashId.lastIndex;
+      }
+      checkedThrough = end;
+      return true;
+    };
+    const sectionFollows = (i) => {
+      // Formatting delimiters lie between the flattened leaves, not in their text.
+      for (let j = i + 1; items[j]?.kind === 'text'; j++) {
+        const text = body.slice(items[j].start, items[j].end).trimStart();
+        if (text) return text.startsWith('§');
+      }
+      return false;
+    };
     items.forEach((leaf, i) => {
       // Start at the label, not at an earlier Brief line in the same paragraph.
       if (pendingSpec != null && leaf.start >= pendingSpec) {
@@ -174,7 +201,7 @@ export function rewrite(text, page, targets) {
       if (leaf.kind === 'link') {
         if (SPEC_LINK.test(leaf.url)) {
           active = true;
-          if (leaf.label.match(ID)?.[0] === leaf.label) idEnd = leaf.end;
+          if (linkedIdEnds.has(leaf.start)) idEnd = leaf.end;
         }
         return;
       }
@@ -195,8 +222,7 @@ export function rewrite(text, page, targets) {
           }
           if (!consumed && leaf.value.trim() === 'spec/BATON_SPEC.md') opened.push({ start: leaf.start, end: leaf.end, edits: edits.length, named: false });
         } else if (OTHER_CODE.test(leaf.value) || (
-          /\.mdx?$/i.test(leaf.value.trim()) && next?.kind === 'text' &&
-          next.start === leaf.end && /^\s*§/.test(body.slice(next.start, next.end))
+          /\.mdx?$/i.test(leaf.value.trim()) && sectionFollows(i)
         )) active = false;
         return;
       }
@@ -221,11 +247,13 @@ export function rewrite(text, page, targets) {
         if (m[2]) {
           if (at < skipTo || !active) continue;
           if (body[at - 1] === '/' && idEnd !== at - 1) continue;
-          idEnd = at + m[2].length;
+          const end = at + m[2].length;
+          if (!endsAsCitation(end)) continue;
+          idEnd = end;
           const t = targets.get(m[2]);
           if (!t) { unmapped.push({ line: lineOf(at), ref: m[2] }); continue; }
           cited(at);
-          edits.push({ start: at, end: at + m[2].length, replacement: `[${m[2]}](${url(t)})` });
+          edits.push({ start: at, end, replacement: `[${m[2]}](${url(t)})` });
           linked.push({ line: lineOf(at), ref: m[2] });
           continue;
         }
