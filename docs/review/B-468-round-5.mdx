@@ -1,0 +1,14 @@
+---
+title: B-468 review round 5
+description: Findings and dispositions for the fifth review of preserving unfinished implement work.
+---
+
+The [round 5 review](https://github.com/immediately-run/baton/pull/597#pullrequestreview-6180202383)
+of [Baton #597](https://github.com/immediately-run/baton/pull/597) at `38dc8d419da3b486155a1e523e4444b5eb3ed06e`
+returned **changes** with two blockers carried over from
+[round 4](https://github.com/immediately-run/baton/pull/597#pullrequestreview-6177943037), which reviewed `3242b5757fb214b5f457be4bf927c24defbf2979`.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: a nonzero exit loses committed work when the forge is unreadable](https://github.com/immediately-run/baton/pull/597#discussion_r4792812051) ([round 4](https://github.com/immediately-run/baton/pull/597#discussion_r4791038581)) | Fixed: a verification failure now triggers branch-only recovery, retaining the failed exit. S-BTN-373 checks the pushed SHA, the failed end detail and that no PR was opened. |
+| [Blocking: the configured base does not reach recovery](https://github.com/immediately-run/baton/pull/597#discussion_r4792812060) ([round 4](https://github.com/immediately-run/baton/pull/597#discussion_r4791038592)) | Fixed: compare against the configured base and still protect both default refs from writes. S-BTN-373 uses `release` as the base while symbolic `HEAD` points to `main`, and covers both protected refs. |

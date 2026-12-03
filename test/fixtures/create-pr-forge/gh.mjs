@@ -19,6 +19,7 @@ async function request(path, method = 'GET', body) {
   return json;
 }
 try {
+  if (process.env.TEST_FORGE_UNREADABLE) throw new Error('fixture forge unavailable');
   if (group === 'api') {
     const args = process.argv.slice(2);
     const endpoint = args.find((arg) => arg.startsWith(`repos/${repo}`));

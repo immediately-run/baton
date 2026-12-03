@@ -46,7 +46,8 @@ export function preserveImplementWork(ctx: CloseCtx & { signal?: AbortSignal }, 
       head = git('rev-parse', '--verify', `${ref}^{commit}`);
       subject = `${branch} at ${head}`;
       checkOrigin();
-      const recovered = await recoverPrHead(ctx.checkout, ref, head, checkOrigin, ctx.signal);
+      const configuredBase = ctx.default_branch ? `refs/heads/${baseBranch}` : undefined;
+      const recovered = await recoverPrHead(ctx.checkout, ref, head, checkOrigin, ctx.signal, configuredBase);
       if (!recovered) return failure;
       if (recovered === 'already') {
         return report(type, `Work already on origin: ${subject}`, 'Already on origin:');

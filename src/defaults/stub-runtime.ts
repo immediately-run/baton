@@ -638,17 +638,18 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
     };
     const preserve = verify === 'pr'
       ? preserveImplementWork({ ...ctx, default_branch: defaultBranch(ctx) }, patterns) : async (e: unknown) => e;
-    const verifyOpen = (onMissing?: () => Promise<void>) => verifyPrOpen({ checkout: ctx.checkout, ticket: ctx.ticket,
-      forge_home: ctx.forge_home, forge_repositories: ctx.forge_repositories, branchPatterns: patterns, repositories, prRefs: ticketPrRefs(ticketText) }, legRun, onMissing);
+    const verifyOpen = () => verifyPrOpen({ checkout: ctx.checkout, ticket: ctx.ticket,
+      forge_home: ctx.forge_home, forge_repositories: ctx.forge_repositories, branchPatterns: patterns, repositories, prRefs: ticketPrRefs(ticketText) }, legRun);
     let received: Received;
     try {
       received = passCount > 1 ? await runPasses() : await runOnce({});
     } catch (e) {
       if (verify === 'pr' && e instanceof AgentExitError && !ctx.signal?.aborted) {
-        // Recovery can preserve a commit, but cannot turn a failed exit into an arrival.
-        let failure: unknown = e;
-        await verifyOpen(async () => { failure = await preserve(e); }).catch(() => undefined);
-        throw failure;
+        // If the forge cannot verify an open PR, Git can still recover the commit.
+        // Neither result changes the failed agent exit into an arrival.
+        try { await verifyOpen(); }
+        catch { throw await preserve(e); }
+        throw e;
       }
       throw await preserve(e);
     }

@@ -54,9 +54,9 @@ function pushFiles(ref: string, files: Record<string, string>) {
 }
 
 // Use the shipped standard stub in a child so fake gh can talk to the forge in this process.
-async function stub(leg: 'run-tests' | 'fix' | 'merge', station = 'pr-open', forgeAtHome = false, decision_answers?: { decision: string; answer: string }[]) {
+async function stub(leg: 'implement' | 'run-tests' | 'fix' | 'merge', station = 'pr-open', forgeAtHome = false, decision_answers?: { decision: string; answer: string }[], base = 'main') {
   const ctx = { checkout: home, leg, ticket: { id: ticket, path: file }, claim: { station, nonce: 'fixture-claim' },
-    snapshot: { sha: gitText(home, 'rev-parse', 'HEAD') }, default_branch: 'main', decision_answers,
+    snapshot: { sha: gitText(home, 'rev-parse', 'HEAD') }, default_branch: base, decision_answers,
     forge_home: forgeAtHome ? { forge: 'github', path: CODE_REPO, webBase: `https://github.com/${CODE_REPO}` }
       : { forge: 'git', path: 'acme/home', webBase: null },
     forge_repositories: [{ path: CODE_REPO, forge: 'github', web_base: `https://github.com/${CODE_REPO}` }] };
@@ -260,6 +260,49 @@ describe('shipped create-pr against a fake forge', () => {
     const { outcome } = await run('implement');
     expect(outcome).toMatchObject({ end_reason: 'released:cannot-finish:contract-output' });
     expect(gitText(remote, 'branch', '--list', ref)).toBe('');
+  });
+
+  it('S-BTN-373 preserves a nonzero agent exit when the forge cannot be read', async () => {
+    forge!.pr.state = 'closed';
+    const ref = 'claude/T-1-unpublished';
+    vi.stubEnv('TEST_IMPLEMENT_BRANCH', ref);
+    vi.stubEnv('TEST_IMPLEMENT_FAIL', '1');
+    await sync();
+    vi.stubEnv('TEST_FORGE_UNREADABLE', '1');
+    const { outcome, log } = await run('implement');
+    expect(outcome, log.join('\n')).toMatchObject({ end_reason: 'released:cannot-finish:transient' });
+    expect(log.join('\n')).toContain('the agent exited with code 1');
+    expect(gitText(remote, 'branch', '--list', ref)).toBe(ref);
+    const oid = gitText(remote, 'rev-parse', `refs/heads/${ref}`);
+    expect((await end()).end_detail).toContain(`Preserved ${ref} at ${oid} on origin`);
+    expect(forge!.prs.filter((pr) => pr.state === 'open')).toHaveLength(0);
+  });
+
+  it('S-BTN-373 compares work to the configured base, not origin HEAD', async () => {
+    forge!.pr.state = 'closed';
+    gitText(home, 'push', '-q', 'origin', 'main:refs/heads/release');
+    const oid = pushFiles('main', { 'work.txt': 'Work not on release\n' });
+    expect(gitText(remote, 'symbolic-ref', 'HEAD')).toBe('refs/heads/main');
+    const ref = 'claude/T-1-unpublished';
+    gitText(home, 'switch', '-qc', ref, oid);
+    await expect(stub('implement', 'filed', false, undefined, 'release')).rejects.toMatchObject({
+      stderr: expect.stringContaining(`Preserved ${ref} at ${oid} on origin`),
+    });
+    expect(gitText(remote, 'rev-parse', `refs/heads/${ref}`)).toBe(oid);
+  });
+
+  it.each(['configured', 'symbolic'] as const)('S-BTN-373 never pushes to the %s default, even if it matches the ticket', async (which) => {
+    forge!.pr.state = 'closed';
+    const ref = 'claude/T-1-default';
+    const oid = gitText(home, 'rev-parse', 'main');
+    gitText(home, 'push', '-q', 'origin', `main:refs/heads/${ref}`);
+    if (which === 'symbolic') gitText(remote, 'symbolic-ref', 'HEAD', `refs/heads/${ref}`);
+    vi.stubEnv('TEST_IMPLEMENT_BRANCH', ref);
+    await expect(stub('implement', 'filed', false, undefined, which === 'configured' ? ref : 'main')).rejects.toMatchObject({
+      stderr: expect.stringContaining('no open PR'),
+    });
+    expect(gitText(home, 'rev-parse', 'HEAD')).not.toBe(oid);
+    expect(gitText(remote, 'rev-parse', `refs/heads/${ref}`)).toBe(oid);
   });
 
   it('S-BTN-373 preserves work after rejecting a dependency verdict, with a SHA even for a long ref', async () => {

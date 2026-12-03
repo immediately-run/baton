@@ -2426,7 +2426,7 @@ var ancestor = (a, b, run2, checkout) => {
     throw unread("could not check git ancestry", e);
   }
 };
-async function verifyPrOpen(ask, run2, onMissing) {
+async function verifyPrOpen(ask, run2) {
   const id = bareId(ask.ticket);
   const patterns = matchPatterns(ask.branchPatterns).map((p) => p.replace(/\{ticket\}/g, id));
   const slug = ask.forge_home?.path ?? originSlug(run2, ask.checkout);
@@ -2466,7 +2466,6 @@ async function verifyPrOpen(ask, run2, onMissing) {
   if (unread2.length > 0) {
     throw new LegError("error.transient", `cannot verify ${id}\u2019s PR \u2014 ${read.length ? "not all repositories the ticket reads could be read" : "no repository the ticket reads could be read"}: ${unread2.map((f) => `${label(f.repo)} (${f.error})`).join("; ")}`);
   }
-  await onMissing?.();
   throw new LegError("error.contract-output", `the implement agent exited 0, but no open PR on a branch matching ${patterns.join(" or ")} for ticket ${id} exists in ${read.join(" or ")} \u2014 open one from a matching branch with its head pushed, or the leg fails here`);
 }
 async function mappedHomePr(ask, run2) {
@@ -2729,16 +2728,18 @@ async function prepareFix(checkout, branch, defaultBranch2, oid2, signal) {
 
 // src/defaults/recover-pr-head.ts
 var oid = /^[0-9a-f]{40}$/;
-async function recoverPrHead(checkout, ref, head, checkOrigin, signal) {
+async function recoverPrHead(checkout, ref, head, checkOrigin, signal, configuredBase) {
   const git2 = (...args) => exec("git", args, checkout, { timeoutMs: GIT_TIMEOUT_MS });
-  const refs = new Map(git2("ls-remote", "--symref", "origin", "HEAD", ref).split("\n").map((line) => {
+  const refs = new Map(git2("ls-remote", "--symref", "origin", "HEAD", ref, ...configuredBase ? [configuredBase] : []).split("\n").map((line) => {
     const [value, name] = line.split("	");
     return [name === "HEAD" && value.startsWith("ref: ") ? "default" : name, value];
   }));
-  const baseRef = refs.get("default")?.slice("ref: ".length);
-  const base = refs.get("HEAD");
+  const remoteDefault = refs.get("default")?.slice("ref: ".length);
+  if (!remoteDefault?.startsWith("refs/heads/") || remoteDefault === ref) return;
+  const baseRef = configuredBase ?? remoteDefault;
+  const base = configuredBase ? refs.get(configuredBase) : refs.get("HEAD");
   const tip = refs.get(ref);
-  if (!baseRef?.startsWith("refs/heads/") || baseRef === ref || !base || !oid.test(base) || head === base) return;
+  if (baseRef === ref || !base || !oid.test(base) || head === base) return;
   if (!oid.test(head) || tip != null && !oid.test(tip)) return;
   const remoteHeads = [base, ...tip ? [tip] : []];
   for (const [i, sha2] of remoteHeads.entries()) {
@@ -2797,7 +2798,8 @@ ${label}${why}${short}`);
       head = git2("rev-parse", "--verify", `${ref}^{commit}`);
       subject = `${branch} at ${head}`;
       checkOrigin();
-      const recovered = await recoverPrHead(ctx.checkout, ref, head, checkOrigin, ctx.signal);
+      const configuredBase = ctx.default_branch ? `refs/heads/${baseBranch}` : void 0;
+      const recovered = await recoverPrHead(ctx.checkout, ref, head, checkOrigin, ctx.signal, configuredBase);
       if (!recovered) return failure;
       if (recovered === "already") {
         return report(type, `Work already on origin: ${subject}`, "Already on origin:");
@@ -3350,7 +3352,7 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
       }
     };
     const preserve = verify === "pr" ? preserveImplementWork({ ...ctx, default_branch: defaultBranch(ctx) }, patterns) : async (e) => e;
-    const verifyOpen = (onMissing) => verifyPrOpen({
+    const verifyOpen = () => verifyPrOpen({
       checkout: ctx.checkout,
       ticket: ctx.ticket,
       forge_home: ctx.forge_home,
@@ -3358,17 +3360,18 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
       branchPatterns: patterns,
       repositories,
       prRefs: ticketPrRefs(ticketText)
-    }, legRun, onMissing);
+    }, legRun);
     let received;
     try {
       received = passCount > 1 ? await runPasses() : await runOnce({});
     } catch (e) {
       if (verify === "pr" && e instanceof AgentExitError && !ctx.signal?.aborted) {
-        let failure = e;
-        await verifyOpen(async () => {
-          failure = await preserve(e);
-        }).catch(() => void 0);
-        throw failure;
+        try {
+          await verifyOpen();
+        } catch {
+          throw await preserve(e);
+        }
+        throw e;
       }
       throw await preserve(e);
     }
