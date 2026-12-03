@@ -1,0 +1,15 @@
+---
+title: B-376 review round 2
+description: Final approval of the compromised-runner runbook and drill changes.
+---
+
+Reviewed [Baton #591](https://github.com/immediately-run/baton/pull/591) at
+`2ba4759a882bd78c99126c2d546f1aebea288a51`
+([review](https://github.com/immediately-run/baton/pull/591#pullrequestreview-6162367002)).
+Verdict: [approved](https://github.com/immediately-run/baton/pull/591#issuecomment-7364884655).
+
+The [round 1 blocker](https://github.com/immediately-run/baton/pull/591#discussion_r4778228090)
+was [fixed in `4983e8a05`](https://github.com/immediately-run/baton/pull/591#discussion_r4778616487).
+The reviewer checked both PR queries with an offline fixture containing matching, unrelated,
+and null authors; both returned only the matching PR. No findings remained. GitHub CI passed
+on the reviewed head. The live GitHub drill was not run.

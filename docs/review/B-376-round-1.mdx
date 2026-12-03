@@ -1,0 +1,13 @@
+---
+title: B-376 review round 1
+description: Finding and disposition for the compromised-runner drill's first review.
+---
+
+Reviewed [Baton #591](https://github.com/immediately-run/baton/pull/591) at
+`afe05a672b08eae9a63f0914d07d45050c18bd9e`
+([review](https://github.com/immediately-run/baton/pull/591#pullrequestreview-6161658444)).
+Verdict: changes requested.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: the forge drill omitted the runbook's author filter](https://github.com/immediately-run/baton/pull/591#discussion_r4778228090), so an unrelated PR appeared in the results. | Restored the same author predicate with the drill's substituted identity. Both commands were checked offline against a two-author fixture: the matching PR was printed and the unrelated PR was excluded. |
