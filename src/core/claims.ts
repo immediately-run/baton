@@ -3808,7 +3808,8 @@ export class Claims {
   /** R-BTN-10: the alarm notifies once per overdue end that named evidence. */
   flagUnconfirmed(now: number) {
     for (const c of this.rows<{ id: number; ticket_id: string }>(
-      `SELECT id, ticket_id FROM claims WHERE status = 'completed' AND confirmed_at IS NULL
+      `SELECT id, ticket_id FROM claims INDEXED BY claims_unconfirmed_by_end
+         WHERE status = 'completed' AND confirmed_at IS NULL
          AND ended_at <= ? AND COALESCE(ended_at_sha, '') != ''`, now - UNCONFIRMED_FLAG_MS)) {
       this.c.conditions.unconfirmed(c.ticket_id, c.id, now);
     }
