@@ -24,6 +24,7 @@ it('S-BTN-309 / B-442: dependency waits require a complete ref and PR check of m
     prRefs: ['https://github.com/org/sibling/pull/42'], branchPatterns: ['work/{ticket}-*'] };
   const sha = 'a'.repeat(40);
   let branch = '';
+  let branchError: Error | undefined;
   let explicit: unknown = { number: 42, state: 'closed', head: { ref: 'deleted', sha }, base: { ref: 'main' } };
   const read: PrExec = (cmd, args) => {
     if (cmd === 'gh') {
@@ -31,7 +32,10 @@ it('S-BTN-309 / B-442: dependency waits require a complete ref and PR check of m
       expect(args.at(-1)).toMatch(/pulls\?state=all&sort=updated&direction=desc/);
       return '[]';
     }
-    if (args[0] === 'ls-remote') return args.at(-1)?.endsWith('sibling.git') ? branch : '';
+    if (args[0] === 'ls-remote' && args.at(-1)?.endsWith('sibling.git')) {
+      if (branchError) throw branchError;
+      return branch;
+    }
     if (args[0] === 'remote') return args.length === 1 ? 'origin' : 'https://github.com/org/home.git';
     return args[0] === 'rev-parse' ? sha : '';
   };
@@ -44,6 +48,11 @@ it('S-BTN-309 / B-442: dependency waits require a complete ref and PR check of m
   await expect(check(ask.prRefs)).rejects.toThrow('mapped PR exists in org/sibling');
   explicit = { message: 'unreadable' };
   await expect(check(ask.prRefs)).rejects.toThrow('could not read PRs in org/sibling');
+  branchError = Object.assign(new Error('git failed'), { status: 128, stderr: 'fatal: connection reset' });
+  await expect(check()).rejects.toMatchObject({
+    type: 'error.transient',
+    message: 'cannot accept dependency verdict: could not read branches in org/sibling: exit 128: fatal: connection reset',
+  });
 });
 
 it('S-BTN-309 / B-442: dependency waits ignore large unrelated history but need a complete recent PR reading', async () => {
