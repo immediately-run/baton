@@ -2941,3 +2941,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** vltava2's merge leg for B-442 ended released:cannot-finish:blocked at reviewed (about 01:30 CET); #577 changes 58 files under .baton/, reserved for a human merge. Checked for a hand merge: the last review approved head 9510a6e5, but the PR now conflicts with main (test/integration/S-BTN-309.outside-work.test.ts, after B-449's #570) and its create-pr reconcile.mjs differs from the standard one
 - **Resolution:** not merged by hand. Retried with the owner key and the released CLI: the merge preflight finds the conflict and queues fix to bring main in
 - **Autonomous handling:** a .baton PR's merge leg always ends blocked: B-465 (the stub merges in code) removes the hand step
+
+## 2026-12-03 03:42 — B-375 merged by hand and closed
+
+- **Host:** bering
+- **Tickets:** B-375 (#588, #598)
+- **Why it was needed:** the merge leg declined #588 (it changes .baton course launchers, reserved for a human); B-376's merge then moved main past its preflight
+- **Resolution:** checked: round 2 approved the exact head a1fb4b69; npm test on it merged with main 4f342190 passed apart from three S-BTN-12 tests in create-pr-forge.test.ts that timed out at 30 s under four running legs and passed on rerun, on the PR and on main; the checks after vitest passed; leg scripts equal the standard ones. Merged with the guard clear (3e2d6dd9); #598 closes the ticket and archives round 2
+- **Autonomous handling:** B-465 would let the merge leg do this
