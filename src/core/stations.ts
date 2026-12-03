@@ -109,11 +109,18 @@ export class Stations {
        WHERE c.status = 'completed' AND c.confirmed_at IS NULL AND c.ticket_id >= ? || ':' AND c.ticket_id < ? || ';'
          AND s.next_source = 'baton' AND s.station = c.station`, repo, repo).map((c) => c.ticket_id));
     const required = this.c.requiredBars(repo);
-    for (const [local, given] of stations) {
+    for (const [local, postedStation] of stations) {
       const id = qualify(repo, local);
       const t = stored.get(id);
       if (!t) continue;
       const g = this.graph(repo, t.course_id);
+      let given = postedStation;
+      if (g?.legRenames.size) {
+        // R-BTN-64: placement and readiness must compare current leg names, not aliases.
+        const name = (leg: string) => resolveLeg(g, leg) ?? leg;
+        given = { ...given, next_leg: given.next_leg == null ? null : name(given.next_leg),
+          next: given.next.map((n) => ({ ...n, leg: name(n.leg) })) };
+      }
       const outside = g != null && modelsOutsideWork(g);
       const prevRow = t.station;
       const prev = prevRow ? (JSON.parse(prevRow.path) as Step[]) : null;
@@ -429,11 +436,8 @@ export class Stations {
   /** Store where a snapshot places the ticket, writing only what changed (R-BTN-70): the sync
    *  re-posts every live ticket on every push and every refresh, and rows rewritten unchanged
    *  are what spend a plan's rows written (R-BTN-2; S-BTN-188). */
-  private write(id: string, g: Graph, given: PostedStation, sha: string, observation: number, at: number, required: RequiredBar[], was: Stored) {
+  private write(id: string, g: Graph, st: PostedStation, sha: string, observation: number, at: number, required: RequiredBar[], was: Stored) {
     const course = was.course_id;
-    // R-BTN-64: legs the snapshot names by an old name are stored under the current one.
-    const name = (leg: string) => resolveLeg(g, leg) ?? leg;
-    const st = { ...given, next_leg: given.next_leg == null ? null : name(given.next_leg), next: given.next.map((n) => ({ ...n, leg: name(n.leg) })) };
     const before = new Map(was.next.map((r) => [r.leg, r]));
     const row = [st.station, JSON.stringify(st.path), st.path.length, g.toEnd.get(st.station) ?? 0, st.next_leg, st.next_source, st.handoff_url ?? null];
     const stored = was.station;

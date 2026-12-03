@@ -6,7 +6,8 @@
 // another runner in between. (A stale checkout posting nothing, and the schedule covering a lost
 // delivery, are the CLI's and the workflow's: S-BTN-13 and R-BTN-73.) Runs on both hosts.
 import { describe, it, expect, beforeEach } from 'vitest';
-import { advance, claimItem, claimRow, cutover, endClaim, evidenceFound, Git, observe, placed, recommended, register, rows, setClock, syncCall } from '../helpers';
+import { advance, claimItem, claimRow, course, cutover, endClaim, evidenceFound, Git, observe, placed, recommended, register, rows, setClock, syncCall } from '../helpers';
+import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
 
 const T0 = Date.parse('2026-10-16T12:00:00Z');
 let git: Git;
@@ -130,10 +131,17 @@ describe('S-BTN-40 slow and stale syncs, end to end', () => {
     expect(await readiness()).toEqual([{ leg: 'review', state: 'waiting', waiting_on: 'ci' }]);
   });
 
-  it('a confirming post that echoes the suspended path cannot replace the queued leg', async () => {
+  it.each([
+    { postedLeg: 'merge', fixName: 'fix' },
+    { postedLeg: 'old-fix', fixName: 'old-fix' },
+    { postedLeg: 'merge', fixName: 'old-fix' },
+  ])('confirmation keeps fix queued when the post queues $postedLeg and marks $fixName waiting', async ({ postedLeg, fixName }) => {
     const loop: [string, string][] = [['implement', 'pr-open'], ['review', 'reviewed']];
+    git.registry = [course(4, 3, { course: { ...roadmapPr, legs: { ...roadmapPr.legs,
+      fix: { ...roadmapPr.legs.fix, renamed_from: 'old-fix' },
+    } } })];
     git.place('T-1', placed('pr-open', loop.slice(0, 1), [['review', 'ready']]));
-    await git.refresh();
+    expect(await git.post()).toMatchObject({ status: 200 });
     const w = await register('vm-a');
     const { json: c } = await claimItem('vm-a', w.secret);
     expect((await advance('vm-a', w.secret, c.claim_id, { leg: 'review' })).status).toBe(200);
@@ -145,10 +153,11 @@ describe('S-BTN-40 slow and stale syncs, end to end', () => {
     const arrival = [{ station: 'reviewed', path: JSON.stringify(placed('reviewed', loop, []).path), next_leg: 'fix' }];
     expect(await position()).toEqual(arrival);
 
-    git.place('T-1', placed('reviewed', loop, [['merge', 'ready'], ['fix', 'waiting', 'ci']]));
+    git.place('T-1', placed('reviewed', loop, [['merge', 'ready'], [fixName, 'waiting', 'ci']], { next_leg: postedLeg }));
     expect(await git.refresh(evidenceFound(c.claim_id, sha))).toMatchObject({ status: 200, confirmed: 1 });
     expect(await position()).toEqual(arrival);
-    expect(await rows(`SELECT leg, state, waiting_on FROM ticket_next_legs WHERE ticket_id = 'docs:T-1'`))
-      .toEqual([{ leg: 'fix', state: 'waiting', waiting_on: 'ci' }]);
+    expect(await rows(`SELECT leg, state, waiting_on FROM ticket_next_legs WHERE ticket_id = 'docs:T-1' ORDER BY leg`))
+      .toEqual([{ leg: 'fix', state: 'waiting', waiting_on: 'ci' },
+        ...(postedLeg === fixName ? [{ leg: 'merge', state: 'ready', waiting_on: null }] : [])]);
   });
 });

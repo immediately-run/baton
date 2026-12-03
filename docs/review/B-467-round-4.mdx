@@ -1,0 +1,12 @@
+---
+title: B-467 review round 4
+description: Disposition of the fourth review of end confirmation by evidence.
+---
+
+[Round 4](https://github.com/immediately-run/baton/pull/602#pullrequestreview-6171786561)
+reviewed `63b79302` and requested changes.
+
+- [Blocking: a renamed continuation loses its posted CI wait](https://github.com/immediately-run/baton/pull/602#discussion_r4786223512).
+  Fixed: placement resolves posted continuation and readiness leg names before comparing them
+  to the recorded queue. S-BTN-40 covers an alias for the queued leg and an alias in the
+  readiness rows when the post proposes a different continuation.
