@@ -3101,3 +3101,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** vltava2's session reports B-379's run-tests (after its first fix) ended red at about 13:52 UTC, next fix (run 2 of 30). Its marker on claude/B-379-claim-prefix-parity shows one failure: create-pr-forge.test.ts, 'S-BTN-12: reviews a last-round conflict found by run-tests (approve)', 'Test timed out in 30000ms'; all else passed. The fourth ticket held up by this bound today (B-467, B-468 and B-379 on vltava2; B-377's preflight on bering)
 - **Resolution:** none yet: the next fix leg will likely find nothing B-379 caused. Raising the per-test bound, or resizing vltava2, is put to the owner
 - **Autonomous handling:** S-BTN-12's per-test bound scaled to the host
+
+## 2026-12-03 14:55 — B-461 at review round 7 of 8 on one unfixed finding; another sync 502
+
+- **Host:** bering
+- **Tickets:** B-461, B-468
+- **Why it was needed:** #571's merge from main put main's host-test-bound scenario and B-461's push scenario under the same id, S-BTN-372. Round 6 asked for a new id for B-461's; round 7's fix only brought in main again, and round 7 repeated the finding. One review round is left. The collision passes npm run check:spec: scripts/spec-ledger.mjs keys scenario rows in a Map, so a duplicate id silently overwrites a row. Separately, the sync dispatched for B-468's unconfirmed end failed with GitHub GraphQL 502 (the fifth today)
+- **Resolution:** none on the branch: bering holds B-461's fix claim. If round 8 blocks on the same id, the ticket has no rounds left; renaming the scenario by hand would make an unreviewed head, so the owner is told now. B-468 left for the next sync
+- **Autonomous handling:** check:spec failing on a duplicate scenario id; the sync retrying a GraphQL 502
