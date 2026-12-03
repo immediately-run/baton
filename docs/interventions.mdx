@@ -3149,3 +3149,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-382's run-tests failed: 'npm run test outlived the gate's bound of 1800 s (the leg's) … the tests never ran: no verdict, no marker', then error.spec, released:cannot-finish:spec, held non-retryable:spec. Bering's load ran 15 to 24 today; bering's start script sets no BATON_RUN_TESTS_TIMEOUT_S (vltava2 has 3600). Also: #622, B-461's closing PR, was merged at about 16:45 before its CI finished: the gh pr checks --watch call ended on a GraphQL error and the merge command did not wait on it. #622 only archives the ticket and adds a review note; check:wiki and link-spec-refs --check passed locally; its CI run 47141773736 is being watched
 - **Resolution:** baton owner resolve (released CLI 0.1.4, owner key) baton B-382 baton:retries retry: ok; then a sync (B-382 ready at run-tests). Raising bering's bound to 3600 s is a start-script change and a restart, so the owner's
 - **Autonomous handling:** a host-scaled run-tests bound; the merge helper waiting on the checks' result, not the watch's exit
+
+## 2026-12-03 16:59 — B-379's fix found nothing to fix; S-BTN-12 times out on main too; retried
+
+- **Host:** vltava2
+- **Tickets:** B-379
+- **Why it was needed:** vltava2's session reports B-379's fix leg ended released:cannot-finish:blocked at fixed, about 15:50 UTC, after about 110 minutes: 'the fix leg pushed nothing'. The agent reproduced all three create-pr-forge.test.ts S-BTN-12 30 s timeouts on main at fc337537 on vltava2; no failure is B-379's (hand-off on #609, issuecomment-7384013266)
+- **Resolution:** baton owner resolve (released CLI, owner key) baton B-379 baton:retries retry: ok. The retry resumes at fix, not run-tests, so another fix leg will likely push nothing and end the same; no sync dispatched for it. B-379 really needs a fresh run-tests on a host where S-BTN-12 passes, or the owner's call on the per-test bound
+- **Autonomous handling:** owner route back to run-tests (B-447); S-BTN-12's bound scaled to the host
