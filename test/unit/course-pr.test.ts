@@ -77,10 +77,10 @@ it('S-BTN-309 / B-442: dependency waits ignore large unrelated history but need 
   await expect(check()).resolves.toBeUndefined();
   expect(pages).toEqual([1, 2]);
   mapped = true;
-  await expect(check()).rejects.toThrow('mapped PR exists in org/home');
+  await expect(check()).rejects.toMatchObject({ type: 'error.contract-output', message: expect.stringContaining('mapped PR exists in org/home') });
   mapped = false;
   allRecent = true;
-  await expect(check()).rejects.toThrow('could not read PRs in org/home');
+  await expect(check()).rejects.toMatchObject({ type: 'error.transient', message: expect.stringContaining('GitHub exceeded the bounded PR list') });
 });
 
 it('S-BTN-64: the shipped course leaves models to the executor, and its agent legs need a class of one', () => {
@@ -810,7 +810,9 @@ describe('the implement stub\'s PR verification (B-81)', () => {
     // a PR that holds the checkout's work — it moved past it
     await expect(verifyPrOpen(ask(), at(''))).resolves.toBeUndefined();
     // work the forge lacks: ahead of the PR, or diverged from it — the one query cannot tell, and need not
-    await expect(verifyPrOpen(ask(), at(new Error('no')))).rejects.toThrow(`the checkout’s branch claude/B-81-x is at ${HEAD_B.slice(0, 10)}, but its open PR #7 is at ${HEAD_A.slice(0, 10)} — push the branch: the review reads what is pushed`);
+    await expect(verifyPrOpen(ask(), at(Object.assign(new Error('not an ancestor'), { status: 1 })))).rejects.toThrow(`the checkout’s branch claude/B-81-x is at ${HEAD_B.slice(0, 10)}, but its open PR #7 is at ${HEAD_A.slice(0, 10)} — push the branch: the review reads what is pushed`);
+    await expect(verifyPrOpen(ask(), at(Object.assign(new Error('git failed'), { status: 128, stderr: 'fatal: bad object' }))))
+      .rejects.toMatchObject({ type: 'error.transient', message: 'could not check git ancestry: exit 128: fatal: bad object' });
   });
 
   it('a PR whose head the checkout never saw is compared against nothing: someone else pushed it', async () => {
@@ -920,6 +922,9 @@ describe('the delivered answer, read and verified (B-257)', () => {
     if (line === 'rev-parse --verify --quiet 8565aa7^{commit}') return `${FULL}\n`;
     if (line === 'rev-parse --verify --quiet deadbee^{commit}') return `${OFF}\n`;
     if (line === `merge-base --is-ancestor ${FULL} refs/remotes/origin/main`) return '';
+    if (line === `merge-base --is-ancestor ${OFF} refs/remotes/origin/main` || line === 'rev-parse --verify --quiet 0000000^{commit}') {
+      throw Object.assign(new Error('git answered no'), { status: 1 });
+    }
     throw new Error(`${cmd} ${line}: not in the fixture`);
   };
 

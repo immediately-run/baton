@@ -21,6 +21,7 @@ import type { Step } from '../core/graph';
 import type { SourceTicket } from './tickets-markdown';
 import { parseFrontmatter } from './tickets-markdown';
 import type { StationsResult } from './course-pr';
+import { verificationCause } from './verification-cause';
 
 /** One finished leg's record, as the ticket's git history holds it and the station function
  * folds it: the same shape a marker line carried (R-BTN-83's pair plus the claim). */
@@ -372,8 +373,8 @@ export async function closeTicket(
       let text: string;
       try {
         text = git(['show', `${ref}:${ctx.ticket.path}`]);
-      } catch {
-        throw new Error(`the ticket file ${ctx.ticket.path} is not on ${branch} — the leg cannot write it`);
+      } catch (e) {
+        throw new Error(`the leg cannot read ${ctx.ticket.path} on ${branch}: ${verificationCause(e)}`);
       }
       // The boundary check, before anything is written: the ticket the agent left, the schema
       // beside it, and this leg's own heading. The machine fields are the close's to write.

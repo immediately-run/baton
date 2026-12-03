@@ -1657,6 +1657,47 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
     }
   });
 
+  it('S-BTN-373: the implement stub distinguishes an unread forge from a mapped PR', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-dependency-read-'));
+    const checkout = join(dir, 'checkout');
+    const remote = join(dir, 'remote');
+    const gh = join(dir, 'gh');
+    const url = 'https://github.com/o/r.git';
+    const g = (...args: string[]) => execFileSync('git', ['-C', checkout, ...args], { stdio: 'pipe' });
+    try {
+      gitInit(checkout);
+      execFileSync('git', ['init', '-q', '--bare', remote]);
+      g('remote', 'add', 'origin', url);
+      g('config', `url.${remote}.insteadOf`, url);
+      // Only rewrite ls-remote's transport; the verifier still sees GitHub coordinates.
+      const git = join(dir, 'git');
+      writeFileSync(git, `#!/bin/sh\nif [ "$1" = remote ] && [ "$2" = get-url ]; then echo '${url}'; exit 0; fi\nPATH="$BATON_TEST_ORIGINAL_PATH" exec git "$@"\n`, { mode: 0o755 });
+      mkdirSync(join(checkout, '.baton'));
+      writeFileSync(join(checkout, '.baton', 'baton.json'), JSON.stringify({ agent_command: 'echo dependency B-167 Missing parser' }));
+      const sha = commitAll(checkout);
+      const stub = await load(join(ROOT, '.baton/courses/create-pr/legs/implement.mjs'));
+      const ctx = { checkout, ticket: { id: 'B-166' }, leg: 'implement', snapshot: { sha }, claim: { station: 'filed' } };
+      vi.stubEnv('BATON_TEST_ORIGINAL_PATH', process.env.PATH);
+      vi.stubEnv('PATH', `${dir}:${process.env.PATH}`);
+      vi.stubEnv('GH_TOKEN', '');
+      vi.stubEnv('GITHUB_TOKEN', '');
+      vi.stubEnv('BATON_FAKE_SECRET', 'synthetic-echoed-secret');
+      writeFileSync(gh, `#!/bin/sh\nprintf '%s\\n' "gh: $BATON_FAKE_SECRET" 'Bad Gateway (HTTP 502)' '${'x'.repeat(250)}' >&2\nexit 1\n`, { mode: 0o755 });
+      await expect(stub.run(ctx)).rejects.toMatchObject({
+        type: 'error.transient',
+        message: /^cannot accept dependency verdict: could not read PRs in o\/r: exit 1: gh: \*\*\* Bad Gateway \(HTTP 502\) x{1,199}…$/,
+      });
+      const reply = [{ number: 42, state: 'closed', head: { ref: 'claude/B-166-deleted', sha, repo: { id: 1 } }, base: { repo: { id: 1 } }, updated_at: new Date().toISOString() }];
+      writeFileSync(gh, `#!/bin/sh\necho '${JSON.stringify(reply)}'\n`);
+      await expect(stub.run(ctx)).rejects.toMatchObject({
+        type: 'error.contract-output', message: expect.stringContaining('a mapped PR exists in o/r'),
+      });
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('S-BTN-72: an interactive implement hands back a newly declared need, with no PR', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'baton-need-handoff-'));
     const checkout = join(dir, 'checkout');
