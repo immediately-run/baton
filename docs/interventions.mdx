@@ -3197,3 +3197,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** The owner, 2026-12-03: 'yes, restart' (B-382's run-tests outlived 1800 s under load)
 - **Resolution:** the drain took 28 minutes: all four legs finished and released:requested (B-385 review, next fix; B-379 run-tests, next review; B-384 fix, next run-tests; B-382 fix, next run-tests); the runner exited code 0 at 21:45:44. The watcher started the script in tmux 0:1: session run-20261203-214558-r1, PID 159852, its environment carrying BATON_RUN_TESTS_TIMEOUT_S=3600; it claimed B-389 and B-390 (implement) at once
 - **Autonomous handling:** -
+
+## 2026-12-03 22:25 — relayed owner decisions are not answers to a fix leg; #627 merged; #611 tested for a hand merge
+
+- **Host:** bering
+- **Tickets:** B-381, B-382, B-380, B-481, B-470
+- **Why it was needed:** B-381's fix leg on vltava2 (ended 20:33 UTC) read the relayed decision on #615 and declined it: 'Baton did not supply a recorded owner answer to this fix leg, so the owner-decision finding remains open.' A fix leg reads an owner's answer only from ctx.decision_answers (src/defaults/review-question.ts, reviewFixAnswer and noPushFixAnswer), which exist only for a std:review-question decision a review leg raised. These reviews raised none (blocking PR comments instead), so there is no decision for owner resolve to answer; a supervisor's PR comment is rightly a claim, not the owner
+- **Resolution:** none possible for the answers with the released CLI; the owner is told. #627 (B-481) merged at guard 0 with CI green. #611 (B-470): the last review approved head 1681b1db; merges cleanly onto main ad0aa71b; legs differ only in adjudicate.md, merge.md, review.md; full npm test running before a hand merge. A sync attested 2 ends; chk.sh now reads the new session's log and state file
+- **Autonomous handling:** review legs raising std:review-question for owner decisions; owner-question routing (design)
