@@ -1,0 +1,51 @@
+---
+id: B-472
+status: available
+topics: [baton]
+owns: {}
+prs: []
+title: "B-472 — Each Needs-you entry says its cause, what it blocks and its urgency"
+depends_on: []
+updated: 2026-12-03
+tags: [roadmap-item]
+project: baton
+order: 3
+description: "Needs you lists every open condition and person leg alike, so a forge outage, an agent's broken output and a question only the owner can answer all read as \"retry?\". Each entry carries cause, blocks and urgency; a hold names its run and session link; baton.recurring groups ends by cause across tickets."
+repos: [baton]
+---
+
+**Brief:** the owner, 2026-12-02 (in a Claude Code session on bering): "\"Needs you\" has unclear semantics … Which of these should be sent immediately via ntfy … and which ones are not-to-have"; 2026-12-03, on folding "an unverified dependency verdict becomes a decision for you, with the agent's text" into the needs-you spec PR: "Yes".
+
+**Spec:** [BATON_SPEC §7.3](../spec/BATON_SPEC/07-conditions.md#sec-7-3) ([R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3)), the needs-you route in [§14](../spec/BATON_SPEC/14-api.md).
+
+**Depends on:** none. **Related:** B-470 (a failed forge read is transient), B-471, B-403.
+
+### What is wrong today
+
+On 2026-12-03 B-403's dependency verdict was refused for a forge read and held behind `baton:retries`; B-404's and B-462's review questions to the owner ended `contract-output` on a runner older than B-437 and were held the same way. Each Needs-you entry offered `retry`, said nothing of its cause, and carried none of the agent's words. On 2026-12-02 two red-`main` episodes failed several tickets alike and reached a person only through a supervising session reading the runner's log.
+
+### What to build
+
+As R-BTN-163 now states:
+
+1. **`cause`, `blocks`, `urgency`** on every condition and question in `GET …/needs-you`, the conditions list and the dashboard's Conditions screen, derived by Baton; a hold's cause from `leg_attempts.last_error_type`.
+2. **The run behind a hold.** A `baton.retries` or `baton.contract` entry names the run whose end raised it and its session link where Baton holds one.
+3. **`baton.recurring`**: one notice per repository when one end reason and error type end three different tickets within an hour.
+4. **The dashboard** sorts and badges entries by `urgency`, then severity and age, under the UX rules.
+
+### Trust
+
+Every field is derived from Baton's own record; no leg or runner supplies one. No leg text is stored (R-BTN-33).
+
+### Invariants
+
+- An `infrastructure` hold is never `now` by itself.
+
+### Exit criteria
+
+- [ ] S-BTN-373 is tested on both hosts.
+- [ ] The dashboard shows the three fields; `npm run typecheck` and `npm test` are green.
+
+## Status
+
+_filed 2026-12-03. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._

@@ -159,7 +159,7 @@ Not built either, each a design its rule below still states:
 
 ### 7.3 The debugger and Baton's own conditions
 
-- **R-BTN-163 (the debugger: unhandled conditions, waiting people, and core's own).** `status: partly B-56 B-57 B-195 B-352`
+- **R-BTN-163 (the debugger: unhandled conditions, waiting people, and core's own).** `status: partly B-56 B-57 B-195 B-352 B-472`
   - **Needs you is the debugger.** **Needs you**, which the dashboard's Conditions screen draws
     (§11.4), lists, until each closes:
     - every open condition, with its type, restarts, default, detail and `url`;
@@ -167,6 +167,24 @@ Not built either, each a design its rule below still states:
 
     Entries are ordered by severity, then by age. No rule outside §7 has its own Needs-you
     listing: a rule raises a condition `baton.<sub>`.
+  - **What an entry says** (B-472, not built). Every entry carries three fields Baton derives,
+    never a leg:
+    - `cause`: `person` for a question only a person answers (a `suspend` condition, a queued
+      person leg, an owner decision, `interact`); `agent` for a leg's own failure (an `error`
+      class other than `error.transient`); `infrastructure` for what neither the leg nor a person
+      on the ticket caused (`error.transient`, and core notices of a forge, sync, executor or
+      runner fault); `report` for any other `notify` condition. A `baton.retries` or
+      `baton.contract` entry takes the cause of the end that raised it, its
+      `leg_attempts.last_error_type` (R-BTN-122).
+    - `blocks`: `ticket` when no leg of the ticket is offered until the entry is answered or
+      closes, `run` when a running leg waits on it (`interact`), else `nothing`.
+    - `urgency`: `now` for an entry that blocks a ticket or a run and whose cause is `person` or
+      `agent`, and for `baton.recurring`; `later` for every other. A hold whose cause is
+      `infrastructure` is `later`: the retry policy owns it until the same cause recurs.
+
+    A `baton.retries` or `baton.contract` entry also names the run whose end raised it, and
+    that run's session link when Baton holds one (R-BTN-113): the leg's own last words are there,
+    and Baton stores none of them (R-BTN-33).
   - **Core's own conditions** (`baton.*`) are raised by Baton, with no leg, in the transaction
     that finds the cause. They sit on the ticket, repository or runner concerned, or on the tenant
     when none applies.
@@ -200,6 +218,11 @@ Not built either, each a design its rule below still states:
       - It closes when its cause ends, including the queue-health reports (R-BTN-75, R-BTN-72). One raised within an hour of an earlier one of the same
         `(type, ticket, ref)` closing is the same entry, its `detail` counting the raises
         (`reraised`).
+      - `baton.recurring` is one notice per repository when ends with the same end reason and
+        error type reach three different tickets within an hour; its `detail` names the type and
+        the tickets, and it closes when an hour passes with no further such end. Where
+        `baton.fleet-faulting` groups ends by runner key, this groups them by cause (B-472, not
+        built).
       - `baton.runner-faulting` is one notice per runner key in each repository with an
         attributed end (R-BTN-122); a leg outcome on the key closes its notices. On attribution
         or recovery, Baton evaluates `baton.fleet-faulting` in those repositories: one notice
@@ -217,7 +240,8 @@ Not built either, each a design its rule below still states:
     Nothing in git is read for a `baton.*` condition, and Baton files no ticket for it.
   - **Delivery runners.** How a person learns of an entry is a delivery runner's: any runner, or
     a process with a key granted on the repository, that polls the list and sends each entry it
-    has not yet sent by whatever channel it has, outside Baton. An `interact` entry is sent as its
+    has not yet sent by whatever channel it has, outside Baton. It sends an entry whose
+    `urgency` is `now` as it appears and may hold `later` entries for a digest. An `interact` entry is sent as its
     ticket, leg and `url`, and nothing the leg wrote. Core names no channel and records no
     delivery. The delivery poll for session capabilities (R-BTN-113) is
     `GET …/conditions?open=1&type=interact`, which includes open interaction subtypes. Only a
