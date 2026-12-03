@@ -1,14 +1,14 @@
 ---
 title: "Proposal — version skew between legs, runners and Baton"
-description: "A runner older than the legs it ran lost three owner questions as the agent's fault. Name every message at the leg–runner boundary, compute what each leg requires from the course file and match it with the runner capabilities Baton already has, never blame the agent for a message its runner does not know, and test skew before merge."
+description: "A runner older than the legs it ran lost three owner questions as the agent's fault. Name every message legs and runners exchange, compute each leg's needs from what its runtime uses and each runner's declarations from its code, match them with the runner capabilities Baton already has, stop blaming the agent for its runner's age, and test against the previous runner before merge."
 ---
 
 # Proposal — version skew between legs, runners and Baton
 
 **Status:** proposed, not built. Drafted on 2026-12-03 from the protocol-skew handoff
 ([#612](https://github.com/immediately-run/baton/pull/612),
-`docs/plans/handoff-2026-12-03-protocol-skew.mdx`). The four tickets are
-[B-476](../../tickets/B-476.mdx), [B-477](../../tickets/B-477.mdx),
+`docs/plans/handoff-2026-12-03-protocol-skew.mdx`) and revised after two adversarial reviews.
+The four tickets are [B-476](../../tickets/B-476.mdx), [B-477](../../tickets/B-477.mdx),
 [B-478](../../tickets/B-478.mdx) and [B-479](../../tickets/B-479.mdx). Nothing here amends
 BATON_SPEC until a ticket lands it.
 
@@ -19,19 +19,30 @@ BATON_SPEC until a ticket lands it.
   attempt that holds the ticket for an owner decision
   ([§9.4](../BATON_SPEC/09-claims.md#sec-9-4); `nonRetryableClass` in `src/core/attempts.ts`).
   The questions survived only in the leg archive.
-- **The cause.** Bering's runner ran CLI `8cfa45d9` (2026-12-01, before
-  [#529](https://github.com/immediately-run/baton/pull/529) merged as `b3b9123`). B-437 added
-  the schema `std:review-question@1` to `src/shared/std.mjs`. The runner resolves every `std:`
-  id from its **own** copy of that file (`src/runner/home.ts`, `schema()`), so the old runner
-  did not know the id. The leg scripts came from `main` at each claim's snapshot, so they
+- **The cause.** Bering's runner ran CLI `8cfa45d9` (2026-12-01; package version `0.1.5`).
+  B-437 ([#529](https://github.com/immediately-run/baton/pull/529), merged as `b3b9123` on
+  2026-12-02) added `std:review-question@1` to `src/shared/std.mjs`. The runner resolves every
+  `std:` id from its **own** copy of that file (`src/runner/home.ts`, `schema()`), so the old
+  runner did not know the id. The leg scripts came from `main` at each claim's snapshot, so they
   already emitted it.
-- **Two paths, one verdict.** An unknown `std:` id fails the runner's own output check
-  (`checkLegOutputs` in `src/runner/contracts.ts`, ending at `src/runner/claimRun.ts:1110`), or,
-  if it gets past that check, Baton refuses it with `rule_code: output-invalid` and
-  `refusalKind` (`src/runner/protocol.ts:159`) maps that to `contract-output`. Either way the
-  agent is blamed for its runner's age. The refusal path also drops Baton's message
-  (`claimRun.ts:1268` settles with no `detail`), the class of fault B-470 fixes for the
-  dependency verdict.
+- **Where it failed.** The `review` leg declares no outputs. The standard runtime adds the
+  question as an undeclared output when the review asks (`src/defaults/stub-runtime.ts`,
+  `reviewQuestionOutput`), which `declaredOutputFault` (`src/core/contracts.ts`) allows. The old
+  runner's own output check (`checkLegOutputs`, `src/runner/contracts.ts`) then found no schema
+  for the id: `unboundedAt` reported it unknown, and the runner threw
+  `output review-question must be given by pointer`, a message that names neither the schema nor
+  the runner's age. It ended the claim `contract-output` (`src/runner/claimRun.ts`, line 1109 at
+  `8cfa45d9`, 1110 at the time of writing). Baton never saw the output, and it would have
+  accepted it, since it deploys from `main`.
+- **The other direction.** A runner **ahead** of Baton meets the same verdict by another path:
+  Baton refuses an unknown `std:` id `output-invalid`, and `refusalKind` maps that to
+  `contract-output` (`src/runner/protocol.ts`, line 162 at the time of writing). That settle,
+  and the refused-end path in `finish` (line 1832), drop Baton's message, the class of fault
+  B-470 fixes for the dependency verdict.
+- **Silent siblings.** `review`, `fix`, `implement` and `adjudicate` read `ctx.decision_answers`
+  (`stub-runtime.ts`), which the runner fills from Baton's claim answer. A runner that does not pass a field leaves
+  the leg reading an empty list: the owner's answer is ignored, or the question is asked again,
+  and nothing fails.
 
 The owner's diagnosis, as the handoff quotes it: mechanisms like asking questions within legs
 "are not tested, and so they surface as contract violations in production", and "We can't
@@ -40,112 +51,137 @@ detection."
 
 ## What the gates in place measure
 
-Three mechanisms exist. None of them caught this, and two could not have.
+Three mechanisms exist. None caught this, and two could not have.
 
 - **Course versions (rule 9,
   [R-BTN-22](../BATON_SPEC/05-courses.md#sec-5-7)).** The runner declares the `version` its
   **home checkout** names (`src/runner/main.ts`, `explicitCourses`), not anything about its own
   code. Bering refreshes its home at every claim, so it would have declared create-pr's newest
-  version even if B-437 had raised `min_runner_version`. Rule 9 measures how fresh the home is,
-  and the rule itself says so: "It gates a course's protocol, never runner features, which are
-  `runner:` capabilities (R-BTN-133)."
+  version even if B-437 had raised `min_runner_version`. The rule says so itself: "It gates a
+  course's protocol, never runner features, which are `runner:` capabilities (R-BTN-133)."
 - **Client versions ([R-BTN-197](../BATON_SPEC/11-people.md#sec-11-3)).** `Baton-Client`
-  carries semver, and a runner built from a working tree sends `+dev`, with no commit. Every
-  commit between two releases reads as the same client.
+  carries the package version, and a working-tree build adds `+dev` with no commit.
+  `8cfa45d9` and every later commit up to the next bump report `0.1.5+dev`, and `min` is
+  `0.0.0` (`MIN_CLIENT`, `src/core/http.ts`).
 - **`runner:` capabilities ([R-BTN-133](../BATON_SPEC/08-runners.md#sec-8-4)).** This is
   the right mechanism. A runner declares `runner:<feature>` from its own code, rule 4 refuses a
-  claim that lacks a required one, and Baton leaves such legs out of its recommendations.
-  `runner:claim-evidence` works this way today (`src/runner/sidecar.ts`, create-pr's `archive`
-  leg). B-437 needed a `runner:` requirement on `review`, and nobody typed one.
+  claim or an `advance` that lacks a required one (`src/core/gates.ts`), and Baton leaves such
+  legs out of its recommendations. `runner:claim-evidence` works this way today
+  (`src/runner/sidecar.ts`, create-pr's `archive` leg). B-437 needed a `runner:` requirement on
+  `review` and `fix`, and nobody typed one.
 
-**So the gap is not a missing gate. The declaration was maintained by hand, and the hand
-forgot.** This proposal keeps the gate Baton has and computes both sides of it.
+**So the gap is not a missing gate. Both sides of the declaration were maintained by hand, and
+the hand forgot.** This proposal keeps the gate Baton has and computes both sides of it.
 
 ## The design
 
 ### 1. One protocol manifest
 
-`src/shared/protocol.mjs` lists every message at the leg–runner boundary as `name@version`:
+`src/shared/protocol.mjs` names every message legs and runners exchange, as `name@version`:
 
-- every `std:` schema (the library in `src/shared/std.mjs` stays where it is; the manifest
-  names its ids);
-- the four result shapes (`LegResult` in `src/runner/protocol.ts`) and the fields each carries;
-- the channel's requests (`raise`, `output`, `done`, `release`, `suspend`, R-BTN-106).
+- **what a leg sends:** each `std:` schema a leg may emit or read (the schemas stay in
+  `src/shared/std.mjs`); each result field the runner reads, those of `LegResult` and the extras
+  it reads today (`conclusion`, `claimRun.ts`); each channel request (`raise`, `status`,
+  `output`, `done`, `release`, `suspend`, R-BTN-106);
+- **what a leg receives:** each `ctx` field the runner fills (`decision_answers`, `claim`,
+  `inputs`, …) and each field of Baton's answers it passes through.
 
-Each entry has a JSON Schema, and the TypeScript type is checked against it by a test, so the
-schema and the type cannot drift. Each entry also has a `since`: `baseline` for everything the
-manifest's first version holds, or the manifest version that added it. **A version is
-additive only where the reader ignores what it does not know.** The runner's channel refuses
-unknown result fields (`unexpected field in channel result`) and Baton's validators are strict,
-so on this boundary every new field or schema is a new `name@version`, never a silent addition.
+Each entry has a JSON Schema and a `since`: `baseline` for everything in the manifest's first
+version, or the manifest version that added it. A test checks the TypeScript types that carry
+these messages against the schemas; where a type is an open record today (`ChannelRequest`), the
+ticket narrows it first. **A changed message is a new entry, never a silent addition:** the
+runner's channel refuses unknown result fields (`unexpected field in channel result`), and a
+field one side starts sending is useless to a reader that ignores it.
 
-The runner–Baton HTTP API stays under R-BTN-197's semver and is covered by fixtures (part 6), not
-by named messages per endpoint (decision D5).
+The runner–Baton HTTP API keeps R-BTN-197's semver plus fixtures (part 6), with one change:
+Baton's refusals add fields rather than codes (part 4), because a runner meeting a `rule_code`
+it does not know rethrows and is reaped (`finish`, `claimRun.ts`).
 
-### 2. Requirements and declarations are computed
+### 2. Needs and declarations are computed
 
-- **A runner declares what its code speaks.** For each non-baseline manifest entry it speaks,
-  the runner declares a `runner:` capability, `runner:` + the id with `:` and `@` written as `.`
-  (`runner:std.review-question.1`). It declares only those Baton accepts too: the heartbeat
-  answer lists the non-baseline ids Baton's own library holds, so a runner ahead of Baton takes
-  no leg whose result Baton would refuse.
-- **A leg's requirement comes from its course file.** A leg requires the `runner:` capability
-  of every non-baseline `std:` schema it declares as an input or output (R-BTN-82), and of the
-  result shapes and channel requests its script's runtime uses. The standard courses' runtime
-  (`src/defaults/stub-runtime.ts`) is built against one manifest version, which the generator
-  stamps on each leg bundle's first line.
-- **Who writes it** (decision D1): the generator that regenerates the standard trees
-  (`src/defaults/stubs.ts`) writes the computed `runner:` capabilities into each leg's
-  `requires.capabilities` in `course.json`. `baton course test` computes the same set for any
-  course, generated or hand-written, and fails when the course file lacks one. Core is
-  unchanged: it matches what the file says, as it does now.
+- **A runner declares what its code speaks.** For each non-baseline entry its code implements,
+  the runner declares the `runner:` capability whose value is the id with `@` written as `.`
+  (`runner:std:review-question.1`; R-BTN-121's course pattern admits `:` and refuses `@`).
+  To keep the list short, the heartbeat answer lists the protocol capabilities that the course
+  files Baton holds for the runner's arenas require, and the runner declares the ones it
+  speaks among them. An answer without the list means none are required.
+- **A leg's needs come from its runtime, not from its course file.** A course file says little:
+  `review` declares no outputs, yet emits a `std:` output and reads a `ctx` field. So the
+  standard runtime (`src/defaults/`) touches a manifest entry only through accessors
+  (`protocolOutput(leg, id, value)`, `protocolCtx(leg, name)`), and a table beside it lists the
+  entries each leg uses. A unit test drives every leg's runtime paths with a recording accessor
+  and fails when a path uses an entry its leg's row omits. A static check fails on a `std:` id
+  literal, or a `ctx` read of a manifest field, outside the accessors.
+- **The generator writes it everywhere the scripts go.** Building the leg bundles
+  (`src/defaults/stubs.ts`) stamps each bundle's first line with its leg's entries
+  (`// baton-protocol: …`) and writes the matching capabilities into that leg's
+  `requires.capabilities` in every course file that ships the bundle: the `standard-*` trees and
+  the home's hand-kept `.baton/courses/create-pr`.
+- **Any course is checked.** `baton course test` reads each leg script's stamp, adds the `std:`
+  schemas the course file declares together with their bases (`x-baton-base`, followed through
+  `baseChain`), and fails when the course file lacks a capability for a non-baseline entry. A
+  script with no stamp is reported as unchecked, by name; that is a warning, since an arena's
+  own scripts may never use the standard runtime.
 - **The CLI says which build it is.** A working-tree build sends
-  `Baton-Client: baton/<version>+dev.<12-hex commit>`. Semver build metadata takes no part in
-  precedence, so R-BTN-197's comparison does not change.
+  `Baton-Client: baton/<version>+dev.<12-hex commit>`. Build metadata takes no part in
+  precedence (`src/shared/versions.mjs`), so R-BTN-197's comparison does not change.
 
-### 3. Matching at claim: rule 4, no new gate
+### 3. Matching: rule 4, no new gate
 
-A leg that requires `runner:std.review-question.1` is offered only to a runner that declares
-it ([§6.6](../BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6) rule 4; R-BTN-133;
-[R-BTN-174](../BATON_SPEC/05-courses.md#sec-5-9)). **A runner that predates the manifest
-declares none of these, so it never takes such a leg.** The protection does not depend on the
-old runner having the new code. `min_runner_version` stays a manual floor for changes of
-meaning that no message shape shows.
+A leg that requires `runner:std:review-question.1` is offered only to a runner that declares it
+([§6.6](../BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6) rule 4, at claim and at
+`advance`; R-BTN-133; [R-BTN-174](../BATON_SPEC/05-courses.md#sec-5-9)). **A runner that
+predates the manifest declares none of these, so it never takes such a leg, nor advances into
+one.** The protection does not need the old runner to have the new code.
 
-The heartbeat carries at most 64 capabilities (`src/core/validate.ts`). The manifest holds at
-most 24 non-baseline entries, and the kit fails past that. Entries fold into a new baseline as
-releases retire old clients (decision D4).
+What rule 4 does not cover, a runner with this change checks itself, and an older runner does
+not:
+
+- **Offline orders** (R-BTN-202) start a leg without a claim. A runner checks the leg's stamp
+  against what it speaks before it runs one, and leaves the order queued when it lacks an
+  entry.
+- **Course scripts that are not legs** (`select`, `rank`, `close`, `handoff`, station
+  functions, and the sync's bundled course code) run ungated. The runner checks their stamps as
+  it loads them. The sync runs from a pinned workflow, so its skew is the workflow pin's.
 
 ### 4. Unknown is not the agent's fault
 
-- **At the runner.** An output whose `std:` id the runner's library lacks, a result field it
-  does not know, or a channel request it does not know ends the claim `released:unsupported`
-  (decision D2). The runner does not count it as a failed attempt, keeps the leg's raw result
-  (masked, bounded) in the hand-off, and puts the unknown `name@version` and its own
-  `Baton-Client` in the end's `detail`.
-- **At Baton.** An output whose `std:` id Baton's library lacks is refused
-  `rule_code: unsupported`, separate from `output-invalid`, which keeps meaning a value that
-  fails a schema Baton knows. `refusalKind` maps `unsupported` to `released:unsupported`.
-- **Every refusal keeps its cause.** A `contract-output` settle carries Baton's refusal message
-  as its `detail`, as B-470 does for the dependency verdict.
-- **Baton raises `baton.unsupported`** on the ticket, naming the runner, its client build and
-  the message, and holds the ticket until a person lifts the hold. With requirements computed,
-  this end means a declaration gap or a runner that lies, so it should be rare and loud.
+- **The runner checks before it runs.** At a leg's start, a runner whose code lacks an entry the
+  bundle's stamp names does not run the leg. It ends the claim `released:unsupported`, with the
+  entry and its own `Baton-Client` in the `detail`. This happens only when a course file lacks a
+  requirement its script's stamp has: a declaration gap.
+- **What stays the script's fault.** An output whose `std:` id is in neither the runner's
+  library nor the stamp is a script fault, so a typo stays `contract-output`.
+  `released:unsupported` is not in `SCRIPT_RELEASE_REASONS`: a script cannot choose it.
+- **Baton names what it lacks.** When Baton refuses an output whose `std:` id its library lacks,
+  the refusal keeps `rule_code: output-invalid` and adds `unsupported: "<id>"`. A runner with
+  this change reads the field and ends `released:unsupported`. An older runner sees the code it
+  knows.
+- **Every refusal keeps its cause.** Both places that end `contract-output` on a refusal, the
+  `advance` settle and the refused end in `finish`, carry Baton's message as the `detail`.
+- **How it is counted** (decision D2). `released:unsupported` counts as a failed attempt of the
+  retried class, as `cannot-finish:transient` does (backoff, then the hold at the third,
+  R-BTN-23), never as `contract-output`'s immediate hold. Baton raises `baton.unsupported`,
+  naming the runner, its client build and the entry. An upgraded runner takes the leg after the
+  backoff.
 
 ### 5. Skew is visible
 
-- **The block says what to upgrade.** A ticket blocked on a `runner:` protocol capability
-  already gets a capability block when no live runner declares it
-  ([§6.2](../BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2)), `baton.unclaimable`
+- **The block says what to upgrade.** When no live runner declares a protocol capability that a
+  ready leg needs, the ticket already gets a capability block
+  ([§6.2](../BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2)), with `baton.unclaimable`
   after 15 minutes and `baton.capability-missing` after 24 hours. The block's text names the
-  message (`std:review-question@1`), says it is a runner build that lacks it, and lists the
-  live runners granted on the repository with their client builds. No new condition is needed:
-  the handoff's `baton.unservable` is the capability block already there.
-- **Runners show their build.** The runner cards (`src/dashboard/screens/runners`) show each runner's client build and the
-  protocol capabilities it declares, and marks a runner that lacks one a ready ticket needs.
-- **Folding.** A non-baseline entry folds into the baseline once R-BTN-197's `min` is a release
-  that speaks it (decision D4). Raising `min` already needs 14 days of notice, so no runner that
-  Baton still serves lacks a folded entry.
+  message (`std:review-question@1`), says a runner build lacks it, and lists the live runners
+  granted on the repository with their client builds. No new condition is needed: the handoff's
+  `baton.unservable` is this block.
+- **Runners show their build.** The runner cards (`src/dashboard/screens/runners`) show each
+  runner's client build and the protocol capabilities it declares, and mark a runner that lacks
+  one a ready ticket needs. Today a runner's `client_version` shows only on Needs you, and only
+  below `recommended`.
+- **No folding step.** Since a runner declares only what course files require, an entry that no
+  course file requires any more drops out of every declaration by itself. Runners never stop
+  declaring an entry they speak while a course file requires it, so a home pinned to an older
+  Baton commit keeps working.
 
 ### 6. Checks before merge
 
@@ -153,109 +189,123 @@ All of these run offline, with no production access and no credential in CI (dec
 
 - **Contract fixtures per `name@version`.** Each manifest entry has valid and invalid
   fixtures. The runner's checks, Baton's validators and the standard runtime each accept every
-  valid fixture of every entry they claim, and refuse the invalid ones.
-- **The kit's computed requirements** (part 2) fail a course file that lacks one.
-- **An N-1 skew scenario.** The last released `@immediately-run/baton` CLI's runner runs
-  against this commit's Baton and standard courses. It must never be offered a leg that
-  requires an entry it does not declare, and none of its claims may end `contract-output` for a
-  message it does not know. This is the test that same-commit tests cannot be.
-- **`npm run check:skew`** prints the entries a change adds and the requirement each puts on
-  which legs, and warns when no released CLI speaks an entry a leg now requires: such legs wait
-  until a runner is upgraded. Wiring it into `.github/` is the owner's step.
+  valid fixture of every entry they speak and refuse each invalid one.
+- **The kit's computed needs** (part 2) fail a course file that lacks one.
+- **A merge-base skew scenario.** The runner built from the PR's merge base on `main` (from git,
+  in a scratch directory) runs against this commit's Baton on the local host
+  (`src/local/server.ts`) and this commit's course files. It is never offered, and never
+  advances into, a leg that needs an entry it does not declare, and none of its claims ends
+  `contract-output` for a message it does not know. On a PR that adds an entry, this is the test
+  that same-commit tests cannot be; where nothing is added, it still guards the runtime against
+  the runner it replaces.
+- **`npm run check:skew`** prints the entries a change adds and the legs each new need lands
+  on, and warns that runners must be upgraded before those legs run. Wiring it into `.github/`
+  is the owner's step.
 - **Rollout order**, written in `DEVELOPMENT.md`: Baton, then runners, then legs. Matching makes
   the wrong order wait, not fail.
 
 ### 7. Later: a protocol canary
 
 A runner proves the protocol paths at start and daily with a Baton-born ticket
-([#610](https://github.com/immediately-run/baton/pull/610)) before it takes real work. This
-catches changes of meaning that no shape shows. It is not ticketed here: it waits for
-Baton-born tickets.
+([#610](https://github.com/immediately-run/baton/pull/610)) before it takes real work. Nothing
+else here sees a **change of meaning** that keeps a message's shape. Until the canary exists,
+such a change needs a hand-declared `runner:` feature, as `runner:claim-evidence` is.
+`min_runner_version` cannot carry it, because rule 9 reads the home, not the runner's code.
+The canary is not ticketed here: it waits for Baton-born tickets.
 
 ## What changes in the spec
 
 | Rule | Change | Ticket |
 |---|---|---|
-| [§9.4](../BATON_SPEC/09-claims.md#sec-9-4) end reasons | add `released:unsupported`: the runner or Baton does not know a message the leg used; the claim rests where the leg started; not a failed attempt | B-476 |
-| [R-BTN-163](../BATON_SPEC/07-conditions.md#sec-7-3) | add `baton.unsupported` to core's conditions, holding the ticket | B-476 |
-| [§14](../BATON_SPEC/14-api.md) error codes | `unsupported` as a `rule_code` on an `advance` or end refusal | B-476 |
+| [§9.4](../BATON_SPEC/09-claims.md#sec-9-4) end reasons | add `released:unsupported`: the runner's code lacks an entry the leg's stamp names, or Baton's refusal names an id it lacks; the claim rests where the leg started; a failed attempt of the retried class | B-476 |
+| [R-BTN-163](../BATON_SPEC/07-conditions.md#sec-7-3) | add `baton.unsupported` to core's conditions | B-476 |
+| [§14](../BATON_SPEC/14-api.md) refusal body | `unsupported: "<id>"` beside `rule_code: output-invalid` | B-476 |
 | [R-BTN-197](../BATON_SPEC/11-people.md#sec-11-3) | a working-tree build appends its commit as build metadata | B-476 |
-| [R-BTN-133](../BATON_SPEC/08-runners.md#sec-8-4) | protocol capabilities: the runner computes its `runner:` declarations from the manifest, within what Baton accepts | B-477 |
-| [R-BTN-82](../BATON_SPEC/05-courses.md#sec-5-5) | a leg requires the `runner:` capability of each non-baseline schema it declares; the kit checks it | B-477 |
-| [R-BTN-22](../BATON_SPEC/05-courses.md#sec-5-7) | rule 9 reads the home's course version; a leg's protocol needs are R-BTN-133's, and `min_runner_version` covers only changes of meaning | B-477 |
-| §14 heartbeat answer | lists the non-baseline protocol ids Baton accepts | B-477 |
+| [R-BTN-133](../BATON_SPEC/08-runners.md#sec-8-4) | protocol capabilities, the one home of the name mapping: the runner computes its declarations from the manifest, among those required, and checks stamps on offline orders and on scripts that are not legs | B-477 |
+| [R-BTN-82](../BATON_SPEC/05-courses.md#sec-5-5) | a leg's protocol needs, from its script's stamp and its declared schemas, are R-BTN-133's; the kit checks them | B-477 |
+| [R-BTN-22](../BATON_SPEC/05-courses.md#sec-5-7) | rule 9 reads the home's course version and sees no runner code; runner needs are R-BTN-133's | B-477 |
+| §14 heartbeat answer | lists the protocol capabilities the arena's course files require | B-477 |
 | [§6.2](../BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2) capability rows | a protocol capability's block names the message and the runners lacking it | B-478 |
-| [§11.4](../BATON_SPEC/11-people.md#sec-11-4) runner cards (`src/dashboard/screens/runners`) | client build and protocol capabilities | B-478 |
-| §15 scenarios | contract fixtures; the N-1 skew scenario | B-479 |
+| [§11.4](../BATON_SPEC/11-people.md#sec-11-4) runner cards | client build and protocol capabilities | B-478 |
+| §15 scenarios | contract fixtures; the merge-base skew scenario | B-479 |
 
 Each amendment runs `npm run spec:impact` on the ids it touches, as
-[spec writing](../../docs/context/spec-writing.mdx) requires.
+[spec writing](../../docs/context/spec-writing.mdx) requires. Core changes in four places (the
+heartbeat answer's list, the refusal's field, the new condition and the block's text), and its
+matching does not change.
 
 ## Decisions for the owner
 
 Each has a recommendation. The tickets are written to the recommendation, and a different
 answer changes only the ticket named.
 
-- **D1 — who writes a leg's requirement** (B-477). **(a, recommended)** The generator writes it
-  into `course.json`, and the kit fails a course file that lacks one; core is unchanged.
-  (b) Core derives the requirement from a course's declared `std:` schemas when it accepts the
-  file, so nobody writes it, but core learns a mapping and the course file no longer says
-  everything a leg needs. Reversible.
-- **D2 — what an unknown message ends as** (B-476). **(a, recommended)** `released:unsupported`,
-  not a failed attempt, the ticket held with `baton.unsupported`: rare by construction, loud, and
-  no loop. (b) The handoff's suspension in place: the same runner can take the leg again and
-  fail the same way. (c) A per-runner exclusion from the leg until its client build changes: no
-  person needed, but new core state. Reversible.
+- **D1 — where a leg's needs are written** (B-477). **(a, recommended)** The generator writes
+  them into every course file that ships its bundles, and the kit fails a file that lacks one:
+  the course file still says everything a leg needs. (b) Core reads the stamps at sync and adds
+  the needs itself: nobody writes them, but core learns to read leg scripts, which
+  [value 4](../../docs/context/values.mdx) keeps out of core. Reversible.
+- **D2 — how `released:unsupported` is counted** (B-476). **(a, recommended)** As a retried
+  failed attempt (backoff, then the hold at the third), with `baton.unsupported` naming the
+  cause: no new state, and it cannot loop. (b) Not counted at all, with a runner-local record
+  that keeps that runner off the leg until it restarts: no backoff for an upgraded runner, but
+  new runner state, and a restart without an upgrade loops once more. (c) The handoff's
+  suspension in place: the same runner can take the leg again at once. Reversible.
 - **D3 — whether CI reads the live fleet** (B-479). **(a, recommended)** No. CI runs offline
-  checks and the N-1 scenario, and Baton reports the live gap after the sync (part 5).
-  (b) CI reads the runners from Baton with a read-only key, naming the runners to upgrade before
-  merge, but that puts a credential in CI and needs a `.github/` change, both the owner's.
+  checks and the merge-base scenario, and Baton shows the live gap after the sync (part 5).
+  (b) CI reads the runners from Baton with a read-only key and names the runners to upgrade
+  before merge, which puts a credential in CI and needs a `.github/` change, both the owner's.
   Reversible.
-- **D4 — when an entry folds into the baseline** (B-478). **(a, recommended)** When R-BTN-197's
-  `min` is a release that speaks it, reusing its 14-day notice. (b) After N days with no use in
-  Baton's records, as the handoff proposed, which needs a new usage record. Reversible.
-- **D5 — the runner–Baton HTTP boundary** (B-477). **(a, recommended)** It stays under
-  R-BTN-197's semver plus fixtures. Baton deploys from `main` and is usually the newest party,
-  and the runner's parsers of its replies already ignore unknown fields (`src/runner/replies.ts`). (b) A named
-  `name@version` per endpoint, which is more to maintain for a boundary that has not failed
-  this way.
+- **D4 — how the declared list stays short** (B-477). **(a, recommended)** Runners declare only
+  the protocol capabilities that course files require, from the heartbeat answer: no folding
+  step, and nothing breaks for a home pinned to an older Baton. (b) Runners declare every entry
+  they speak, with a heartbeat bound and a hand-run fold; that needs releases that retire old
+  clients, which the fleet's `+dev` builds do not mark. Reversible.
 
 ## Silent failures, and the test that catches each
 
 | What goes wrong | Today | After | Test |
 |---|---|---|---|
-| A leg emits a `std:` schema its runner's library lacks | `released:cannot-finish:contract-output`, the agent blamed, the ticket held | never offered to that runner (part 3); if it gets through, `released:unsupported` and `baton.unsupported` | unit: `checkLegOutputs` with an unknown `std:` id; the N-1 scenario |
-| Baton lacks a `std:` schema a newer runner or leg uses | `output-invalid`, then `contract-output` | refused `unsupported`; the runner declares only what Baton accepts | integration: an advance with an unknown `std:` id answers `unsupported` |
-| A leg needs a runner feature and nobody declares the requirement | silent until production | the generator writes it; the kit fails a course file that lacks it | unit: the kit on a fixture course missing one |
-| `min_runner_version` raised, or not, for a runner-code change | no effect: rule 9 reads the home | protocol needs are matched as capabilities; rule 9 is for changes of meaning | the N-1 scenario |
-| A refused `contract-output` drops Baton's reason | the end has no `detail` | the refusal message is the `detail` | unit: `advance`'s settle carries it |
-| Two runners on different commits both send `+dev` | indistinguishable | the commit is in the build metadata | S-BTN-227's runner half extended |
-| A new optional field in a leg result | the old runner refuses the whole result as malformed | a new field is a new entry with a requirement | fixtures: an old reader given a new entry's fixture is never offered it |
-| No live runner speaks what a ready leg needs | (once required) a capability block whose text names only a capability | the block names the message and the runners to upgrade | integration: a block's text and runner list |
-| A runner ahead of Baton | its results refused as invalid | it does not declare what Baton lacks | integration: the heartbeat answer's list narrows the declaration |
-| A change of meaning with the same shape | silent | still silent; `min_runner_version` by hand, then the canary (part 7) | none automatic: the residual risk |
+| A leg's runtime emits a `std:` schema its runner's library lacks | `contract-output` with a message about pointers; the agent blamed, the ticket held | never offered to that runner (part 3); on a declaration gap, `released:unsupported` before the leg runs | the merge-base scenario; unit: a stamp entry the runner lacks |
+| A leg reads a `ctx` field an older runner does not fill | the owner's answer ignored, or the question asked again, with no fault | never offered to that runner | the recording-accessor test; the merge-base scenario |
+| A runtime path uses an entry its leg's row omits | silent until production | the recording-accessor test fails | the test itself |
+| A course file lacks a need its script's stamp has | silent | `baton course test` fails | unit: the kit on a fixture course |
+| A schema inherits a new `std:` base | silent | its course's legs need the base's capability | unit: the kit follows `x-baton-base` |
+| Baton lacks a `std:` schema a newer runner or leg uses | `output-invalid`, then `contract-output` with no `detail` | `output-invalid` with `unsupported`, then `released:unsupported` | integration: an advance with an unknown `std:` id |
+| A refusal ends `contract-output` | its message is dropped | the message is the `detail` | unit: both settle paths carry it |
+| Two runners on different commits report `0.1.5+dev` | indistinguishable | the commit is in the build metadata | S-BTN-227's runner half |
+| An offline order runs a leg its runner cannot speak | the result is lost | a runner with this change leaves the order queued | unit: an order whose stamp names a missing entry |
+| No live runner speaks what a ready leg needs | a capability block naming only a capability | the block names the message and the runners to upgrade | integration: the block's text and runner list |
+| A change of meaning with the same shape | silent | a hand-declared `runner:` feature, then the canary (part 7) | none automatic: the residual risk |
+| An older runner meets a course script that is not a leg | ungated | still ungated for that runner | none: the residual risk |
 
 ## How this would have caught B-437
 
-1. B-437 adds `std:review-question@1` to the library, and the manifest gives it `since: 2`.
-2. `review` declares the output `review-question` with that schema, so regenerating the
-   standard trees writes `runner:std.review-question.1` into its `requires.capabilities`. Had
-   the generator not run, `baton course test` on the PR would have failed.
-3. The N-1 scenario runs the last release's runner: it is never offered `review`, the test
-   passes, and `check:skew` warns that no released CLI speaks the entry.
-4. After merge and sync, bering (`8cfa45d9`, which predates the manifest) declares no
-   `runner:std.*` capability. It keeps running every other leg, and the `review` legs go to an
-   upgraded runner. If none is live, each ticket shows a capability block naming
-   `std:review-question@1` and bering's build, and `baton.unclaimable` follows at 15 minutes.
+1. B-437 adds `std:review-question@1` to the library and fields to the decision answers, and
+   the manifest adds both entries with `since: 2`.
+2. B-437's runtime emits the question through `protocolOutput('review', …)` and reads the
+   answers through `protocolCtx`. The recording-accessor test fails until the table lists
+   both. The generator then stamps the bundles and writes `runner:std:review-question.1` into
+   `review`'s requirements in `create-pr` and `standard-create-pr`, and the answers' capability
+   into each leg that reads them. Had the generator not run,
+   `baton course test` on the PR would have failed.
+3. The merge-base scenario runs the runner built from the merge base, which does not declare the
+   new capabilities: it is never offered `review` or `fix`, and the scenario passes.
+   `check:skew` warns that runners must be upgraded before these legs run.
+4. After merge and sync, bering (`8cfa45d9`, which predates the manifest) declares no protocol
+   capability. It keeps running every other leg, and `review` and `fix` go to an upgraded
+   runner. If none is live, each ticket shows a capability block naming `std:review-question@1`
+   and bering's build, and `baton.unclaimable` follows at 15 minutes.
 5. No question is lost and no agent is blamed. The supervising session restarts bering on a
    newer commit, as it did on 2026-12-03.
 
 ## Order
 
-1. [B-476](../../tickets/B-476.mdx): unknown is not the agent's fault (part 4). Small, and it pairs
-   with B-470.
-2. [B-477](../../tickets/B-477.mdx): the manifest, computed declarations and matching (parts 1 to 3).
+1. [B-476](../../tickets/B-476.mdx): unknown is not the agent's fault (part 4). It pairs with
+   B-470.
+2. [B-477](../../tickets/B-477.mdx): the manifest, computed needs and declarations, and
+   matching (parts 1 to 3).
 3. [B-478](../../tickets/B-478.mdx): skew made visible (part 5).
 4. [B-479](../../tickets/B-479.mdx): checks before merge (part 6).
 
-B-478 and B-479 depend on B-477; B-476 depends on nothing.
+B-478 and B-479 depend on B-477. B-476 depends on nothing; its pre-start stamp check (part 4)
+lands with B-477, which makes the stamps.

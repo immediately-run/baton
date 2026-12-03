@@ -4,17 +4,17 @@ status: available
 topics: [baton]
 owns: {}
 prs: []
-title: "B-479 — Test version skew before merge: fixtures per message and an N-1 runner"
+title: "B-479 — Test version skew before merge: fixtures per message and the merge base's runner"
 depends_on: [B-477]
 updated: 2026-12-03
 order: 7
 tags: [roadmap-item]
 project: baton
 repos: [baton]
-description: Same-commit tests cannot see a runner older than its legs. Contract fixtures per name@version on both sides, a scenario running the last released runner against this commit's Baton and courses, and an offline check:skew that names the legs a new requirement lands on.
+description: "Same-commit tests cannot see a runner older than its legs. Contract fixtures per name@version on both sides, a scenario running the merge base's runner against this commit's Baton and courses, and an offline check:skew."
 ---
 
-**Brief:** asked for in a Claude Code session on 2026-12-03: write the protocol-skew proposal with four draft tickets, from the handoff in [#612](https://github.com/immediately-run/baton/pull/612). The owner quotes in that handoff reached git in a runner's unsigned commit, so they are context here, not authority.
+**Brief:** asked for in a Claude Code session on 2026-12-03: write the protocol-skew proposal with four draft tickets, from the handoff in [#612](https://github.com/immediately-run/baton/pull/612). The owner quotes in that handoff reached git in an unsigned commit by the `immediately-run-worker` account, so they are context here, not authority.
 
 **Spec:** [BATON_SPEC §15](../spec/BATON_SPEC/15-verification.md) (scenarios), [§5.7](../spec/BATON_SPEC/05-courses.md#sec-5-7) (the test kit); the proposal [`spec/proposals/protocol-skew.md`](../spec/proposals/protocol-skew.md), part 6 and decision D3.
 
@@ -24,19 +24,19 @@ description: Same-commit tests cannot see a runner older than its legs. Contract
 
 ### What is wrong today
 
-Every test runs the runner, the legs and Baton from the same commit, so none of them can see a runner older than the legs it runs. B-437's scenarios passed, and the first run on an older runner was in production.
+Every test runs the runner, the legs and Baton from one tree, so none of them can see a runner older than the legs it runs. B-437's scenarios passed, and the first run on an older runner was in production. The last published CLI (0.1.4) is older than any runner in the fleet, which runs `+dev` builds, so a test against a release would not model the skew the fleet has.
 
 ### What to build
 
-1. **Contract fixtures per `name@version`.** Each manifest entry (B-477) has valid and invalid fixtures under `test/fixtures/protocol/`. The runner's output checks and channel, Baton's validators and the standard runtime each accept every valid fixture of every entry they claim to speak, and refuse each invalid one. A test fails when an entry has no fixtures.
-2. **The N-1 skew scenario.** The last released `@immediately-run/baton` CLI's runner, installed from npm into a scratch directory, runs against this commit's Baton (the local host) and this commit's standard courses. It is never offered a leg that requires an entry it does not declare, and none of its claims ends `contract-output` for a message it does not know. The scenario names the release it ran.
-3. **`npm run check:skew`.** Offline, against the merge base: it prints the manifest entries a change adds and the legs each new requirement lands on, and warns, naming them, when no released CLI speaks an entry a leg now requires. Such legs wait until a runner is upgraded. Exit 0 on a warning.
+1. **Contract fixtures per `name@version`.** Each manifest entry (B-477) has valid and invalid fixtures under `test/fixtures/protocol/`. The runner's output checks and channel, Baton's validators and the standard runtime each accept every valid fixture of every entry they speak, and refuse each invalid one. A test fails when an entry has no fixtures.
+2. **The merge-base skew scenario.** The test builds the CLI from the merge base of `HEAD` and `origin/main` (`git worktree` or `git archive` into a scratch directory, offline) and runs its runner against this commit's Baton on the local host (`src/local/server.ts`) and this commit's course files. The runner is never offered, and never advances into, a leg that needs an entry it does not declare, and none of its claims ends `contract-output` for a message it does not know. The scenario names the commit it built.
+3. **`npm run check:skew`.** Offline, against the merge base: it prints the manifest entries a change adds and the legs each new need lands on, and warns that runners must be upgraded before those legs run. Exit 0 on a warning.
 4. **Rollout order.** `DEVELOPMENT.md` says it: Baton, then runners, then legs, and that matching makes the wrong order wait, not fail.
-5. **CI (D3, recommended).** Nothing here reads the live fleet or needs a credential. Running `check:skew` and the N-1 scenario in CI is a `.github/` change: the implementer leaves it out of the PR and names it there as the owner's step.
+5. **CI (D3, recommended).** Nothing here reads the live fleet or needs a credential. Running `check:skew` and the scenario in CI is a `.github/` change: leave it out of the PR and name it there as the owner's step.
 
 ### Trust
 
-The N-1 scenario runs a published package from npm in the test's own scratch directory, against a local Baton with test keys; it touches no live Baton, runner or key.
+The scenario builds code from this repository's own history and runs it against a local Baton with test keys; it touches no live Baton, runner or key.
 
 ### Invariants
 
@@ -46,10 +46,10 @@ The N-1 scenario runs a published package from npm in the test's own scratch dir
 ### Exit criteria
 
 - [ ] The fixtures test: removing an entry's fixtures, or making a side refuse a valid one, fails it.
-- [ ] The N-1 scenario passes against `main`, and fails on a branch where a leg uses a non-baseline entry without the requirement (B-477's kit check disabled for the test).
+- [ ] The merge-base scenario passes on a branch that adds an entry with its computed needs, and fails on one where a leg uses the new entry without the need (B-477's kit and accessor checks disabled for that test).
 - [ ] `npm run check:skew` on a fixture change that adds an entry prints it and the legs it lands on, and warns.
 - [ ] `DEVELOPMENT.md` amended; the scenarios named in §15; `npm test` and `npm run typecheck` green.
 
 ## Status
 
-_filed 2026-12-03 as a draft with [`spec/proposals/protocol-skew.md`](../spec/proposals/protocol-skew.md). The id is the next free number by a scan of every branch and open PR; Baton's coordinator was not asked, so check it before claiming._
+_filed 2026-12-03 as a draft with [`spec/proposals/protocol-skew.md`](../spec/proposals/protocol-skew.md), and revised after two adversarial reviews. The id is the next free number by a scan of every branch and open PR; Baton's coordinator was not asked, so check it before claiming._

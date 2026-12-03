@@ -908,10 +908,11 @@ run on a new host before letting it claim test or merge legs.** What changed: th
 
 Evidence: on bering, the `review` legs of B-404, B-462 and B-365 each put a question to the owner, and each claim ended
 `released:cannot-finish:contract-output`, which holds the ticket for an owner decision. The owner read the questions from
-the leg archive. Bering's runner ran CLI `8cfa45d9` (2026-12-01), from before B-437 ([#529](https://github.com/immediately-run/baton/pull/529))
+the leg archive, as the supervising session's handoff records ([#612](https://github.com/immediately-run/baton/pull/612)). Bering's runner ran CLI `8cfa45d9` (2026-12-01), from before B-437 ([#529](https://github.com/immediately-run/baton/pull/529))
 added `std:review-question@1` to `src/shared/std.mjs`. The runner resolves `std:` ids from its own copy of that file, while
-the leg scripts came from `main` at each claim's snapshot. B-437's tests passed, because the runner, the legs and Baton all
-ran from one commit. Neither gate in place could have caught it: rule 9's `min_runner_version` compares the course version
+the leg scripts came from `main` at each claim's snapshot. Its runner threw `output review-question must be given by
+pointer`, which names neither the schema nor its own age. B-437's tests could not see this: every test runs the runner,
+the legs and Baton from one tree. Neither gate in place could have caught it: rule 9's `min_runner_version` compares the course version
 the runner's home checkout names, not the runner's code (`src/runner/main.ts`), and `Baton-Client` reads `+dev` for every
 commit between releases. The `runner:` capability that would have kept those legs from bering (R-BTN-133) is typed by
 hand, and B-437 typed none. Bering was restarted on `6ffa5c94` at 09:09.
