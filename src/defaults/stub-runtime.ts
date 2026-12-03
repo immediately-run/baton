@@ -36,6 +36,7 @@ function homeSlug(checkout: string): string | null {
 const OUTPUT_MAX = 64 * 1024 * 1024;
 const AGENT_IDLE_MS = 900_000;
 const LEG_CEILING_MS = 18_000_000;
+const CONCLUSION_DRAIN_MS = 500;
 /** B-407: the share of one core the agent's process tree must use between two samples of the
  *  idle watch to count as working — a test suite uses many times it, a server waiting on a
  *  socket a small fraction. */
@@ -453,7 +454,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
     // is kept too: an agent whose output outgrows the cap is killed and refused.
     // B-108's bounds (the owner, 2026-10-22): the wait below ends at the earliest of the agent's
     // exit, AGENT_IDLE_MS and LEG_CEILING_MS — an agent's completion is its exit or its silence,
-    // whichever comes first. The signals the idle bound reads, resolved before the spawn: the
+    // whichever comes first. The disk signals the idle bound reads: the
     // wrapper's log (B-95's example tees to .baton/logs/<ticket>-<leg>.log, whose mtime is
     // streamed activity even when the stub cannot see the pipe) and, when the agent's command
     // names a harness the stub knows, that harness's own store — opencode's data directory (its
@@ -465,9 +466,9 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
     // A runtime adapter can supply paths as data, but only for the command that actually won.
     // Match the entire command, not the executable: unrelated agents can share 'node', etc.
     const activity = ctx.agent_activity;
-    const storePaths: string[] = typeof activity?.command === 'string' && activity.command.trim() === settingsCommand.trim()
+    const adapterPaths = typeof activity?.command === 'string' && activity.command.trim() === settingsCommand.trim()
       && Array.isArray(activity.paths) && activity.paths.every((path): path is string => typeof path === 'string')
-      ? activity.paths : builtinAgentActivityPaths(command, cwd);
+      ? activity.paths : null;
     // The agent's last output (2026-10-24; B-256): the last lines of both streams, bounded — what a
     // failed leg's error carries, so the runner's log alone can diagnose it, whether the agent
     // exited non-zero or exited 0 and the checks after it failed.
@@ -492,15 +493,28 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       let lastCpu = startedAt;
       let cpuSample: { at: number; used: number } | null = null;
       let watch: NodeJS.Timeout | undefined = undefined; // Set once below; the handlers above read it first.
+      let drain: NodeJS.Timeout | undefined;
+      const cleanup = () => {
+        clearInterval(watch);
+        clearTimeout(drain);
+        ctx.signal?.removeEventListener('abort', onAbort);
+      };
       child.stdout.on('data', (c) => {
         lastOut = new Date().getTime();
         so += c;
-        if (so.length > OUTPUT_MAX) { if (watch != null) clearInterval(watch); child.kill('SIGKILL'); reject(new LegError('error.spec', `the agent printed more than ${OUTPUT_MAX} bytes`)); return; }
+        if (so.length > OUTPUT_MAX) {
+          cleanup();
+          child.kill('SIGKILL');
+          child.stdout.destroy();
+          child.stderr.destroy();
+          reject(new LegError('error.spec', `the agent printed more than ${OUTPUT_MAX} bytes`));
+          return;
+        }
         if (echo) process.stderr.write(c);
       });
       child.stderr.on('data', (c) => { if (se.length < 2048) se = (se + String(c)).slice(-2048); if (echo) process.stderr.write(c); });
       child.on('error', (e) => {
-        if (watch != null) clearInterval(watch);
+        cleanup();
         reject(missingTool(e) ? new LegError('error.spec', e.message) : e);
       });
       // B-227: a release (the runner's abort line, `ctx.signal`) stops the agent at once — its
@@ -509,7 +523,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       let stopped: string | null = null;
       let conclusion: Conclusion | null = null;
       const onAbort = () => {
-        if (stopped != null) return;
+        if (stopped != null || conclusion != null) return;
         stopped = String(ctx.signal?.reason ?? 'release');
         if (watch != null) clearInterval(watch);
         child.kill('SIGTERM');
@@ -534,17 +548,28 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
         cpuSample = { at: now, used };
         return [['processes', lastCpu]];
       };
-      const signals = (now: number): [string, number][] => [
-        ['stdout', lastOut],
-        ['wrapper-log', newestWrite(wrapperLog)],
-        ...(storePaths.length > 0 ? [['harness-store', storePaths.reduce((best, p) => Math.max(best, newestWrite(p)), 0)] as [string, number]] : []),
-        ...processes(now),
-      ];
+      const signals = (now: number): [string, number][] => {
+        // A hashed Claude project directory can first appear after the agent starts.
+        const storePaths = adapterPaths ?? builtinAgentActivityPaths(command, cwd);
+        return [
+          ['stdout', lastOut],
+          ['wrapper-log', newestWrite(wrapperLog)],
+          ...(storePaths.length > 0 ? [['harness-store', storePaths.reduce((best, p) => Math.max(best, newestWrite(p)), 0)] as [string, number]] : []),
+          ...processes(now),
+        ];
+      };
+      const finishDrain = () => {
+        cleanup();
+        child.stdout.destroy();
+        child.stderr.destroy();
+        resolve({ text: so, stderr: se, conclusion });
+      };
       const finishWatch = (conclusion: Conclusion) => {
-        if (watch != null) clearInterval(watch);
+        clearInterval(watch);
         child.kill('SIGKILL');
         process.stderr.write(heading + 'the agent ' + conclusion.cause + (conclusion.cause === 'agent_concluded_idle' ? ' — quiet past ' + Math.round(AGENT_IDLE_MS / 60000) + ' minutes on ' + conclusion.quiet_signals.join(', ') : ' — the leg\'s ceiling of ' + Math.round(LEG_CEILING_MS / 60000) + ' minutes') + '; the stdout it received is its output\n');
-        resolve({ text: so, stderr: se, conclusion });
+        // Drain queued output, but an inherited pipe may stay open past the child's exit.
+        drain = setTimeout(finishDrain, CONCLUSION_DRAIN_MS);
       };
       watch = setInterval(() => {
         if (stopped != null || conclusion != null) return;
@@ -554,8 +579,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
             // The wrapper may have exited while a descendant still holds the pipes open.
             // Neither pipe closure nor partial output is needed to fail at the ceiling.
             stopped = `the leg reached its hard ceiling (${LEG_CEILING_MS} ms)`;
-            clearInterval(watch);
-            ctx.signal?.removeEventListener('abort', onAbort);
+            cleanup();
             child.kill('SIGKILL');
             child.stdout.destroy();
             child.stderr.destroy();
@@ -578,10 +602,9 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       // (`close` would wait for that), and the session's end takes whatever is left.
       child.on('exit', () => { if (stopped != null) reject(new Error('the agent was stopped: ' + stopped)); });
       child.on('close', (code, sig) => {
-        if (watch != null) clearInterval(watch);
-        if (ctx.signal) ctx.signal.removeEventListener('abort', onAbort);
+        if (conclusion != null) { finishDrain(); return; }
+        cleanup();
         if (stopped != null) { reject(new Error('the agent was stopped: ' + stopped)); return; }
-        if (conclusion != null) return; // a bound concluded; the kill's own close changes nothing
         if (code === 0) { resolve({ text: so, stderr: se, conclusion: null }); return; }
         // The failure names its cause with a tail, not a single line (2026-10-24).
         const message = 'the agent exited ' + (code != null ? 'with code ' + code : 'on signal ' + sig) + '; its last output:\n  ' + lastOutput(so, se);

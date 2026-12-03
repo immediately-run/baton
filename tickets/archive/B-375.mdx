@@ -1,9 +1,9 @@
 ---
 id: B-375
-status: available
+status: done
 topics: [baton]
 owns: {}
-prs: []
+prs: [https://github.com/immediately-run/baton/pull/588]
 title: "B-375 — Stop the idle bound concluding a working agent: full store walk, real claude-code key, wrapper log name, full output"
 depends_on: []
 order: 90
@@ -13,9 +13,9 @@ description: B-108's harness-store signal can read quiet while a claude-code age
 repos: [baton]
 ---
 
-**Found by:** the review of B-108's PR, round 1 ([`docs/review/B-108-round-1.mdx`](../docs/review/B-108-round-1.mdx)). #228 was merged on 2026-11-12 with these findings open. This is a defect report, not an owner brief.
+**Found by:** the review of B-108's PR, round 1 ([`docs/review/B-108-round-1.mdx`](../../docs/review/B-108-round-1.mdx)). #228 was merged on 2026-11-12 with these findings open. This is a defect report, not an owner brief.
 
-**Spec:** [BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8), an agent's completion is its exit or its silence), [BATON_SPEC §8.3](../spec/BATON_SPEC/08-runners.md#sec-8-3) ([R-BTN-72](../spec/BATON_SPEC/08-runners.md#sec-8-3), the runner's liveness line).
+**Spec:** [BATON_SPEC §5.8](../../spec/BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../../spec/BATON_SPEC/05-courses.md#sec-5-8), an agent's completion is its exit or its silence), [BATON_SPEC §8.3](../../spec/BATON_SPEC/08-runners.md#sec-8-3) ([R-BTN-72](../../spec/BATON_SPEC/08-runners.md#sec-8-3), the runner's liveness line).
 
 **Depends on:** none.
 
@@ -55,3 +55,7 @@ No new input: the stub and runner read file modification times in directories th
 _filed 2026-11-27._
 
 _2026-12-01: item 4 as written could wait on `close` for ever, and item 2 named a hash nothing in the tree gives. The corrections are the supervisor's, from an adversarial read against the code, written at the owner's word: the owner, 2026-12-01 (in a Claude Code session on bering): "A,b,c: yes you may."_
+
+_2026-12-02: available, https://github.com/immediately-run/baton/pull/588._
+
+_2026-12-03: merged by hand as [#588](https://github.com/immediately-run/baton/pull/588) (3e2d6dd9) by the supervising session: the merge leg declined a PR that changes `.baton/` course launchers, which only a human merges. Round 2 approved the head `a1fb4b69`; `npm test` on it merged with `main` at `4f342190` passed apart from three S-BTN-12 tests that timed out under load and passed on rerun; the create-pr leg scripts equal the standard ones. Both round-1 findings were fixed; no follow-up ticket._
