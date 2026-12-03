@@ -1,0 +1,49 @@
+---
+id: B-471
+status: available
+topics: [baton]
+owns: {}
+prs: []
+title: "B-471 — A service key a policy names posts std:arrival@1"
+depends_on: [B-452]
+updated: 2026-12-03
+tags: [roadmap-item]
+project: baton
+order: 81
+description: "B-403's fact reader attests pr-merged as its service key, but the work-attestation route takes only std:decision@1 from owner or human-only keys, and B-452 defers who may post fact arrivals. Baton accepts std:arrival@1 from a service key the repository's policy names in its attestations entry."
+repos: [baton]
+---
+
+**Brief:** the owner, 2026-12-03 (in a Claude Code session on bering), on the proposal to file "a ticket for accepting `std:arrival@1` from a service key, which is the gap the agent found, with B-403 depending on it": "Yes".
+
+**Spec:** [R-BTN-203](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2) (`std:arrival@1`), [R-BTN-181](../spec/BATON_SPEC/12-security.md#sec-12-8) (service keys), [R-BTN-191](../spec/BATON_SPEC/12-security.md#sec-12-8) (which writers count).
+
+**Depends on:** B-452 (the work-attestation store and routes). **Related:** B-403, which needs this; B-401.
+
+### What is wrong today
+
+B-403's implement agent stopped on 2026-12-03: "B-403 is blocked on B-452's work-attestation API … `checkAttestation` accepts only `std:decision@1`, and the POST route admits only owner or human-only keys. The reader cannot submit `std:arrival@1` as its service key." B-452's item 5 defers "who can post fact arrivals", so no ticket builds it.
+
+### What to build
+
+1. **The writer.** The attestation route accepts `std:arrival@1` from a `service:` key (R-BTN-181) that the repository's policy names in its `attestations` entry for arrivals, and from no other key class.
+2. **The record.** The value is validated as R-BTN-203's `std:arrival@1`; the subject is the ticket Baton holds, never one the caller supplies without a match.
+3. **Supersession and idempotency** as B-452 gives the store: one arrival per PR (R-BTN-39's `ref` rule).
+
+### Trust
+
+Only a key the owner's policy names may write arrivals, and only for its repository. A board-posting credential is not, by itself, one (B-452 item 5).
+
+### Invariants
+
+- An arrival from a key the policy does not name is refused, and nothing moves.
+
+### Exit criteria
+
+- [ ] A test: a named service key posts a `pr-merged` arrival and it is accepted once; a second post of the same PR is idempotent.
+- [ ] A test: an unnamed service key, a runner key and an owner key posting an arrival are refused.
+- [ ] The scenario is named in §15 and `npm test` is green.
+
+## Status
+
+_filed 2026-12-03. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._
