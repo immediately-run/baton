@@ -145,7 +145,18 @@ export function legacyRoutes(source) {
       return null;
     }
     const returnsNull = (n) => ts.isReturnStatement(n) && !!n.expression && unwrap(n.expression).kind === ts.SyntaxKind.NullKeyword;
-    const blockReturnsNull = (n) => returnsNull(n) || ts.isBlock(n) && n.statements.some(blockReturnsNull);
+    const simpleNullBody = (n) => returnsNull(ts.isBlock(n) && n.statements.length === 1 ? n.statements[0] : n);
+    function hasNullExit(n) {
+      // A return in a callback or local function does not exit the router.
+      return !ts.isFunctionLike(n) && (returnsNull(n) || ts.forEachChild(n, (child) => hasNullExit(child) || undefined));
+    }
+    function unsupportedNullBody(body, scoped) {
+      if (!scoped || !ts.isBlock(body)) return hasNullExit(body);
+      // A modeled positive scope may contain sequential guards of its own. Visit those
+      // normally so their constraints apply within the block, not outside it.
+      return body.statements.some((s) => hasNullExit(s) && !(ts.isIfStatement(s)
+        && !s.elseStatement && simpleNullBody(s.thenStatement) && routePredicate(s.expression)));
+    }
     function visit(n, scope) {
       if (ts.isBlock(n)) {
         let current = scope;
@@ -163,8 +174,12 @@ export function legacyRoutes(source) {
       if (ts.isIfStatement(n)) {
         const paths = [];
         const then = n.thenStatement;
-        const exit = ts.isBlock(then) && then.statements.length === 1 ? then.statements[0] : then;
-        if (returnsNull(exit)) {
+        if (simpleNullBody(then)) {
+          // An else-side guard can constrain fallthrough too. Require sequential guards
+          // rather than inventorying the next sibling with only the first guard's scope.
+          if (n.elseStatement && hasNullExit(n.elseStatement)) {
+            throw new Error(`unsupported route guard chain: ${n.expression.getText(file)}; use sequential guards`);
+          }
           const accepted = guard(n.expression);
           const next = accepted ? {
             methods: accepted.method ? (scope.methods ?? [accepted.method]).filter((m) => m === accepted.method) : scope.methods,
@@ -175,7 +190,7 @@ export function legacyRoutes(source) {
           return next;
         }
         const branchPrefix = pathPrefix(n.expression);
-        if (blockReturnsNull(then) && routePredicate(n.expression)) {
+        if (routePredicate(n.expression) && unsupportedNullBody(then, branchPrefix !== null || methodOnly(n.expression))) {
           throw new Error(`unsupported route guard body: ${n.expression.getText(file)}`);
         }
         const ownMethods = positiveMethods(n.expression);

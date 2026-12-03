@@ -62,6 +62,28 @@ describe('check:api', () => {
       .toThrow(/unsupported route guard body/);
   });
 
+  it('rejects null exits nested in other statements, but not inside callbacks', () => {
+    const router = (body) => `function widgetRoute(req, url) {
+      if ((!url.pathname.startsWith('/v1/widgets') || req.method !== 'POST') || ['POST'].includes(req.method)) ${body}
+      if (req.method === 'POST' && url.pathname === '/v1/widgets') return json({});
+    }`;
+    expect(() => legacyRoutes(router('{ try { return null; } finally { log(); } }')))
+      .toThrow(/unsupported route guard body/);
+    expect([...legacyRoutes(router('{ log(() => { return null; }); }'))]).toEqual(['POST /v1/widgets']);
+  });
+
+  it('rejects chained null guards instead of discarding the surviving prefix', () => {
+    const router = (guards) => `function widgetRoute(req, url) {
+      ${guards}
+      if (url.pathname === '/v1/widgets') return json({});
+    }`;
+    const method = "if (req.method !== 'POST') return null;";
+    const prefix = "if (!url.pathname.startsWith('/v1/other/')) return null;";
+    expect(() => legacyRoutes(router(`${method} else ${prefix}`))).toThrow(/unsupported route guard chain/);
+    expect(() => legacyRoutes(router(`${method} else { ${prefix} }`))).toThrow(/unsupported route guard chain/);
+    expect(() => legacyRoutes(router(`${method} ${prefix}`))).toThrow(/cannot inventory/);
+  });
+
   it('requires the complete early-return method guard to match', () => {
     const router = (guard) => `function widgetRoute(req, url) {
       const hit = /^\\/v1\\/widgets$/.exec(url.pathname);
