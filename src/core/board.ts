@@ -112,7 +112,7 @@ export interface PostedStation {
   station: string;
   path: Step[];
   next_leg: string | null;
-  next_source?: string;
+  next_source: string;
   handoff_url: string | null;
   next: { leg: string; state: 'ready' | 'waiting'; waiting_on: string | null; needs?: string[] }[];
   /** R-BTN-78: the ticket's open decisions as its sync posts them; checked for shape here, each
@@ -677,7 +677,8 @@ function checkNormative(p: BoardPayload, repo?: string) {
         if (!isObj(step) || typeof step.leg !== 'string' || !LEG_ID.test(step.leg) || typeof step.reached !== 'string' || !LEG_ID.test(step.reached)) fail(`${at}.path[${j}]`, 'must be {leg, reached}');
       }
       if (st.next_leg !== null && (typeof st.next_leg !== 'string' || !LEG_ID.test(st.next_leg))) fail(`${at}.next_leg`, 'must be a leg id or null');
-      if (st.next_source !== undefined && (typeof st.next_source !== 'string' || !LEG_ID.test(st.next_source))) fail(`${at}.next_source`, 'must be a short label');
+      // Pinned syncs may still send the two legacy labels; stationOf normalizes them.
+      if (!['course', 'holder', 'marker', 'inferred'].includes(st.next_source)) fail(`${at}.next_source`, 'must be course, holder, marker or inferred');
       if (st.handoff_url != null && !isHttpsPointer(st.handoff_url)) fail(`${at}.handoff_url`, 'must be an https URL of at most 1000 characters');
       if (!isObjArr(st.next, NEXT_MAX)) fail(`${at}.next`, `must be a list of at most ${NEXT_MAX}`);
       const legs = new Set<string>();

@@ -27,6 +27,8 @@ import { call as hostCall } from '#host';
 import { makeKey, sshsig, signedRequest, type TestKey } from '../lib/sshKeys';
 import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
 import { Questions } from '../../src/core/questions';
+import { liveness } from '../../src/core/stateVersion';
+import { MIGRATIONS } from '../../src/migrations';
 
 const T0 = Date.parse('2026-11-04T12:00:00Z');
 const REVIEWED: [string, string][] = [['implement', 'pr-open'], ['review', 'reviewed']];
@@ -228,6 +230,30 @@ describe('R-BTN-116, R-BTN-39: the answer', () => {
 });
 
 describe('R-BTN-39: the answer\'s aftermath', () => {
+  it('fills the S-BTN-34 station hint on the first identical refresh after migration 0167', async () => {
+    expect((await answer(owner, { option: 'b' })).json).toMatchObject({ ok: true, reached: 'parked' });
+    // A pinned sync still posts the same reading, including its legacy source label.
+    git.place('Q', placed('reviewed', REVIEWED, [['decide', 'ready']], { next_source: 'marker' }));
+    expect((await git.refresh()).status).toBe(200);
+    expect(await git.refresh()).toMatchObject({ status: 200, unchanged: true });
+    const before = await station('Q');
+    expect(before).toEqual([expect.objectContaining({ station: 'parked', next_leg: 'merge', next_source: 'baton' })]);
+
+    await withCore(({ store }) => {
+      // Startup applies migrations before scheduling-version tracking begins.
+      liveness(store, () => store.transaction(() => {
+        store.exec('ALTER TABLE ticket_stations DROP COLUMN implied_station');
+        store.script(MIGRATIONS.find((m) => m.id === 167)!.sql);
+      }));
+    });
+    expect(await rows('SELECT implied_station FROM ticket_stations WHERE ticket_id = ?', 'docs:Q')).toEqual([{ implied_station: null }]);
+    expect((await git.refresh()).status).toBe(200);
+    const shown = await keyCall(owner, '/v1/repositories/docs/tickets/Q');
+    expect(shown.json).toMatchObject({ implied_station: 'reviewed', position: { station: 'parked' } });
+    expect(await station('Q')).toEqual(before);
+    expect(await git.refresh()).toMatchObject({ status: 200, unchanged: true });
+  });
+
   it('re-attesting the applied answer is silent once the ticket has moved past it', async () => {
     expect((await git.post({ attestations: [DECISION('a')] })).status).toBe(200);
     // Two refreshes re-attesting the applied ref while the snapshot is still stale: no
