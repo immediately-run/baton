@@ -1,0 +1,95 @@
+---
+id: B-474
+status: deferred
+topics: [baton]
+owns: {}
+prs: []
+title: "B-474 — A PR that changes a control path waits on a person's land leg that shows the landing conditions, instead of a declined merge"
+depends_on: [B-465, B-473]
+updated: 2026-12-03
+tags: [roadmap-item]
+project: baton
+order: 84
+description: "The merge agent declines every PR that changes .baton/, because the home's merge.md reserves control paths for a human, and a person then merges by a hand rule checked by hand. After B-465 the merge stub decides in code; this follows it: for a PR that touches a control path, the stub checks the same landing conditions, merges nothing, and queues a person leg, land, whose question shows them, so the person merges the exact head with the conditions already checked."
+repos: [baton]
+---
+
+**Brief:** the owner, 2026-12-03 (in a Claude Code session on bering), on PRs that change `.baton/` and need a hand merge, and a fix pushed after the approval that voids it: "This seems like a general, potentially recurring problem … What's the systematic fix?" (as quoted in the supervisor's handoff, `docs/plans/handoff-2026-12-03-baton-pr-landing.mdx`, #612). This ticket is fix C of that handoff, a follow-up to B-465. **The owner has not said yes to it yet.**
+
+**Spec:** [BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8): the standard courses, `merge`), [§6.4](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-4) ([R-BTN-116](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-4): a person's leg), [§12.8](../spec/BATON_SPEC/12-security.md#sec-12-8) ([R-BTN-184](../spec/BATON_SPEC/12-security.md#sec-12-8): control paths), [§4.2](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2) ([R-BTN-203](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2): fact legs), [§1](../spec/BATON_SPEC/01-what-baton-is.md#sec-1) ([R-BTN-39](../spec/BATON_SPEC/01-what-baton-is.md#sec-1)).
+
+**Depends on:** B-465 (the merge stub decides in code whether a head may merge), B-473 (the gate that makes "the home's legs equal the standard ones" part of the tests). **Related:** B-404 (#587: the fact legs, among them `fixed-by-hand`, which sends a hand push back through tests and review), B-447 (the owner's adopt), B-120, B-475.
+
+### What is wrong today
+
+- **The merge leg declines.** This home's `create-pr/legs/merge.md` tells the agent: "do not merge your own implementation or land control-path changes reserved for a human." A PR that changes `.baton/` therefore ends its merge leg declined, whatever its reviews say. In two days that happened to B-460 (#569), B-461 (#571), B-466 (#601) and B-377 (#594).
+- **A person lands it by a rule checked by hand.** The supervisor merges such a PR only when all three hold, then closes the ticket by PR (#596, #598, #600, #608):
+  - the last review approved that exact head;
+  - CI passed against current `main`;
+  - Baton's `create-pr` legs equal the standard ones, except `adjudicate.md`, `merge.md` and `review.md`.
+
+  Each condition is read from the forge and the files by a person. None is checked by code.
+- **A push after the review breaks the rule.** When the hand check finds something to fix and the person pushes it (B-377: `12dc9380` over the approved `e2be808b`), the approval no longer covers the head. No Baton command sends the ticket back to `fix`, or through tests and review. Adopt and route are not built (B-447, B-120), and a snapshot never moves a position (R-BTN-39).
+- **The control-path rule is prose.** Which paths are reserved for a human is a sentence an agent interprets, not data any code reads.
+
+### What to build
+
+1. **Control paths are data.** The merge stub reads the paths a human must land from data, never from leg instructions. That data is the repository policy's `paths` once R-BTN-184 is built (B-140). Until then it is a field the implementer proposes in `.baton/baton.json` or the course file, holding `.baton/` and `.github/` for this home.
+2. **The stub decides, as B-465 has it, then routes.** For a PR whose diff against its base touches a control path, the merge stub computes B-465's conditions from Baton's record:
+   - the preflight is green on the exact head against the current default branch, which, with B-473, includes the legs gate;
+   - the latest review of that head approved it, or the owner's recorded `merge` answer covers it.
+
+   On a yes it merges nothing and ends the leg with a person leg, `land`, queued. On a no it ends `error.blocked`, naming the failed condition, as B-465 says. Nothing is declined by a model.
+3. **The `land` person leg** (R-BTN-116: `kind: person`, `asks: owner`), from `reviewed` and `adjudicated`. Its question carries what the stub checked, from Baton's record:
+   - the PR and the exact head and base it tested;
+   - the approving review, or the owner's answer;
+   - the test marker;
+   - the control paths the PR changes;
+   - the one command that merges that head and no other (`gh pr merge <n> --merge --match-head-commit <sha>`, or the forge's equivalent).
+
+   The question never carries text copied from the PR or its comments.
+4. **How the land ends, for the owner to choose:**
+   - (a) The person merges at the forge, and B-404's `merged-by-hand` fact leg brings the ticket to `merged`. This needs B-404 and the sync pin below. Closing the ticket (the review archive, `status: done`) stays a person's or the supervisor's task, as today.
+   - (b) The person answers `landed`, and `merge` is queued again. Its stub finds the PR merged at the tested head and delivered to the default branch, and starts the agent only to close the ticket, as B-465 item 3 has it. This keeps the close in the course, but needs a decision on how the `merged-by-hand` arrival and the person's answer interact. R-BTN-39 decides which one Baton applies.
+5. **A head that moves voids the land.** If the head or base moves after the stub's check, `land`'s question no longer applies: the merge command's expected-head check refuses it. A hand push (`fixed-by-hand`, with B-404) sends the ticket to `fixed`, then `run-tests` and review, so it is gated and reviewed again before a new `land`.
+6. **This home's `merge.md` loses the control-path sentence.** The stub's routing replaces it. The `create-pr` copies follow B-473's gate.
+
+### The sync pin B-404 needs (the owner's change, not this ticket's)
+
+B-404's fact legs (`fixed-by-hand`, `merged-by-hand`) arrive only if the sync's CLI reads forge facts and posts outside attestations: `readForgeFacts` and `outsideAttestations` in `src/defaults/facts.ts`, `src/defaults/forges/facts.ts` and `src/defaults/outside-work.ts`. The sync workflow runs the CLI pinned in `.github/workflows/baton-sync.yml`:
+
+```yaml
+      - uses: actions/checkout@v4
+        with:
+          repository: immediately-run/baton
+          ref: d8f10fc047785fb2fa4e7794b6a71eab937edd0a
+          path: .baton-cli
+```
+
+`d8f10fc0` (#415, 2026-11-24) has neither function. `8cfa45d997422034a9fbf8c3e30909f0e5bd13fe` (#543, 2026-12-01) has both, and contains #375 (`b0a097f8`). `.github/` is the owner's to change, so no agent makes this edit. The steps:
+
+1. **A PR that moves that `ref:`** to `8cfa45d997422034a9fbf8c3e30909f0e5bd13fe` or a later commit on `main`, merged by the owner. `npm run check:pins` (`scripts/check-pins.mjs`) wants more. On 2026-12-03 it fails on the current pin: "does not contain origin/main's latest sync protocol change `101b99df…`" (#601, B-466). A pin at or after `101b99df8b0da5f4afaf183336c20730c38a2e73` satisfies it as well. Which commit to choose depends on the server deployed at `baton.immediately.run`, which the owner knows and no agent may read for this. The lesson of 2026-11-25 (`docs/lessons.mdx`) applies: a sync-side change is live only when the pin includes it.
+2. **Dispatch one sync and read its log** for the outcome line (`baton: advanced|confirmed at <sha>`) and the evidence lines.
+3. **Retry B-404:** `baton owner resolve … B-404 baton:retries retry`, with B-404's PR (#587) at the state the owner wants.
+4. **Test a hand merge** against the new fact legs before relying on them for (a) above.
+
+### Exit criteria
+
+- [ ] A test: a ticket at `reviewed` whose approved, tested-green PR changes `.baton/` ends its merge leg with `land` queued, merges nothing, and starts no agent. The `land` question names the head, the base, the approval and the merge command.
+- [ ] A test: the same PR with no approval of its head, or a red marker, ends `error.blocked` naming the condition, with no `land` queued.
+- [ ] A test: a PR that changes no control path merges as B-465 has it, with no `land`.
+- [ ] A test of the chosen ending (item 4): the person's merge of the named head brings the ticket to `merged`; a different head does not.
+- [ ] `merge.md` changed in this home's copy; B-473's gate green; the scenario named in §15; `npm test` and `npm run typecheck` green.
+
+### Trust
+
+The stub's decision reads only Baton's record and the checkout's diff, as B-465's does, so no forge text can land or stop a PR. The stub never merges a control-path change. The person merges, and the forge's own rules (branch protection, R-BTN-185's human identity) stay what enforce that. The `land` question is advice to the person and lands nothing. A runner's key cannot answer it (R-BTN-116).
+
+### Invariants
+
+- A model never decides whether a control-path PR may land, and code never lands one.
+- `land` names one head. A merge of any other head is not the landing it describes.
+
+## Status
+
+_filed 2026-12-03 as `deferred`: it waits for the owner's yes to proceed. The owner asked "What's the systematic fix?" (2026-12-03), and this is part C of the answer proposed in `docs/plans/handoff-2026-12-03-baton-pr-landing.mdx`. The sync-pin steps above are the owner's to take, and are not part of this ticket's build. When the owner agrees, set `status: available`; item 4 needs the owner's choice of (a) or (b) first. The id is the next free number by the scan._
