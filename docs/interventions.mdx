@@ -3213,3 +3213,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-470's merge legs decline #611 for .baton; the last review (19:52 UTC) approved head 1681b1db
 - **Resolution:** on main ad0aa71b plus #611: full npm test 4183 passed, only S-BTN-12's three 30 s timeouts (load 20); the file alone then 27/27. Legs differ only in adjudicate.md, merge.md, review.md. Guard 0, main unchanged: gh pr merge 611 --merge --match-head-commit (4a08f19b). B-470 is not closed: its ticket also lists #604, the owner's spec PR, now mergeable
 - **Autonomous handling:** the land leg (B-474)
+
+## 2026-12-03 22:45 — #604 brought up to main again after #611
+
+- **Host:** bering
+- **Tickets:** B-470
+- **Why it was needed:** #611's merge made #604 conflict in 15-verification.md: #604's pending S-BTN-374 and #611's built S-BTN-375 describe the same check
+- **Resolution:** merged main into spec/needs-you-entries: kept S-BTN-375, dropped the pending S-BTN-374 (row and scenarios-pending.json), the history entry now names S-BTN-375; index regenerated; check:spec, check:wiki and link-spec-refs OK; #604 MERGEABLE, for the owner
+- **Autonomous handling:** -
