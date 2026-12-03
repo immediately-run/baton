@@ -1,0 +1,59 @@
+---
+id: B-477
+status: available
+topics: [baton]
+owns: {}
+prs: []
+title: B-477 — Name every leg–runner message and compute who speaks and who needs it
+depends_on: []
+updated: 2026-12-03
+order: 5
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: "The runner: capability already keeps a leg from a runner that lacks a feature, but both sides are typed by hand, and B-437 typed neither. A protocol manifest names every message name@version; the runner declares what it speaks and Baton accepts, and each leg's requirement is computed from its course file and checked by the kit."
+---
+
+**Brief:** asked for in a Claude Code session on 2026-12-03: write the protocol-skew proposal with four draft tickets, from the handoff in [#612](https://github.com/immediately-run/baton/pull/612). The owner quotes in that handoff reached git in a runner's unsigned commit, so they are context here, not authority.
+
+**Spec:** [BATON_SPEC §8.4](../spec/BATON_SPEC/08-runners.md#sec-8-4) ([R-BTN-133](../spec/BATON_SPEC/08-runners.md#sec-8-4)), [§5.5](../spec/BATON_SPEC/05-courses.md#sec-5-5) ([R-BTN-82](../spec/BATON_SPEC/05-courses.md#sec-5-5)), [§5.7](../spec/BATON_SPEC/05-courses.md#sec-5-7) ([R-BTN-22](../spec/BATON_SPEC/05-courses.md#sec-5-7)), [§5.9](../spec/BATON_SPEC/05-courses.md#sec-5-9) ([R-BTN-174](../spec/BATON_SPEC/05-courses.md#sec-5-9)), [§6.6](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6) rule 4; the proposal [`spec/proposals/protocol-skew.md`](../spec/proposals/protocol-skew.md), parts 1 to 3 and decisions D1 and D5.
+
+**Depends on:** none.
+
+**Related:** B-476 (unknown is not the agent's fault), B-478, B-479.
+
+### What is wrong today
+
+The `runner:` capability type (R-BTN-133) already keeps a leg from a runner that lacks a feature, and rule 9's own text sends runner features there. But both sides are typed by hand: a runner declares `runner:claim-evidence` in `src/runner/sidecar.ts`, and create-pr's `archive` leg requires it in `src/defaults/course-pr.ts`. B-437 added a message the runner must know and typed no requirement. `min_runner_version` could not have stood in: the runner declares the course version its home checkout names (`src/runner/main.ts`, `explicitCourses`), not anything about its own code.
+
+### What to build
+
+1. **The manifest.** `src/shared/protocol.mjs` lists every message at the leg–runner boundary as `name@version`: each `std:` schema (its JSON Schema stays in `src/shared/std.mjs`), each of the four result shapes with its fields, and each channel request (R-BTN-106). Each entry has a JSON Schema and a `since`: `baseline` for every entry in the first version, else the manifest version that added it. A test checks the TypeScript types (`LegResult`, `ChannelRequest`) against the schemas. At most 24 entries are non-baseline.
+2. **The capability name.** A non-baseline entry's capability is `runner:` + its id with `:` and `@` written as `.` (`std:review-question@1` is `runner:std.review-question.1`), which fits R-BTN-121's capability pattern.
+3. **What the runner declares.** The runner declares the capability of each non-baseline entry it speaks and Baton accepts. The heartbeat answer lists the non-baseline ids Baton's library holds (§14). A runner that has not heard the answer yet declares none.
+4. **What a leg requires.** A leg requires the capability of every non-baseline `std:` schema it declares as an input or output, and of every non-baseline entry its runtime uses. The standard runtime (`src/defaults/stub-runtime.ts`) is built against one manifest version, and the generator (`src/defaults/stubs.ts`) stamps it on each leg bundle's first line.
+5. **Who writes it (D1, recommended).** Regenerating the standard trees writes each leg's computed capabilities into its `requires.capabilities` in `course.json`. `baton course test` computes the set for any course and fails, naming the leg and the capability, when the course file lacks one or the manifest has more than 24 non-baseline entries. Core's matching is unchanged.
+6. **The HTTP boundary (D5, recommended)** stays under R-BTN-197's semver. B-479's fixtures cover it.
+7. **The spec.** Amend R-BTN-133 (protocol capabilities, computed), R-BTN-82 (a leg's protocol requirement, checked by the kit), R-BTN-22 (rule 9 reads the home's course version; protocol needs are R-BTN-133's; `min_runner_version` is for changes of meaning only) and §14 (the heartbeat answer's list). Add the manifest's words to the vocabulary.
+
+### Trust
+
+A `runner:` capability is the runner's own statement (R-BTN-174): a runner that declares what it does not speak is offered legs it cannot finish, and B-476 ends those `released:unsupported`. Nothing here grants anything. The heartbeat answer's list is Baton's own data, at most 24 ids.
+
+### Invariants
+
+- A runner that predates the manifest declares no protocol capability, so it is never offered a leg that needs one.
+- No requirement or declaration is typed by hand where the manifest can compute it.
+- Baseline entries require nothing, so landing the manifest takes no leg from any runner.
+
+### Exit criteria
+
+- [ ] A unit test: a course whose leg declares a non-baseline `std:` output without its capability fails `baton course test`, naming both.
+- [ ] A unit test: the regenerated standard trees match the computed requirements (`create-pr`'s `review` requires `runner:std.review-question.1`).
+- [ ] An integration test: a runner that does not declare the capability is not offered that leg (rule 4, `missing-capability`), and one that does is.
+- [ ] An integration test: a runner whose heartbeat answer lacks an id does not declare that id's capability.
+- [ ] R-BTN-133, R-BTN-82, R-BTN-22 and §14 amended, with `npm run spec:impact` on each and the vocabulary updated; a new scenario named in §15; `npm test` and `npm run typecheck` green.
+
+## Status
+
+_filed 2026-12-03 as a draft with [`spec/proposals/protocol-skew.md`](../spec/proposals/protocol-skew.md). The id is the next free number by a scan of every branch and open PR; Baton's coordinator was not asked, so check it before claiming._

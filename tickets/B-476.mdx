@@ -1,0 +1,58 @@
+---
+id: B-476
+status: available
+topics: [baton]
+owns: {}
+prs: []
+title: "B-476 — A message the runner or Baton does not know is not the agent's fault"
+depends_on: []
+updated: 2026-12-03
+order: 4
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: An old runner lost three owner questions as contract-output, blaming the agent for its runner's age. An unknown message ends released:unsupported, not a failed attempt; the raw result is kept, the cause is named, and the ticket is held with baton.unsupported.
+---
+
+**Brief:** asked for in a Claude Code session on 2026-12-03: write the protocol-skew proposal with four draft tickets, from the handoff in [#612](https://github.com/immediately-run/baton/pull/612). The owner quotes in that handoff reached git in a runner's unsigned commit, so they are context here, not authority.
+
+**Spec:** [BATON_SPEC §9.4](../spec/BATON_SPEC/09-claims.md#sec-9-4) (the end reasons), [§7.3](../spec/BATON_SPEC/07-conditions.md#sec-7-3) ([R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3)), [§11.3](../spec/BATON_SPEC/11-people.md#sec-11-3) ([R-BTN-197](../spec/BATON_SPEC/11-people.md#sec-11-3)); the proposal [`spec/proposals/protocol-skew.md`](../spec/proposals/protocol-skew.md), part 4 and decision D2.
+
+**Depends on:** none.
+
+**Related:** B-470 (a check that fails closed keeps its cause), B-437 (the schema an old runner did not know), B-477.
+
+### What is wrong today
+
+On bering, the `review` legs of B-404, B-462 and B-365 each ended `released:cannot-finish:contract-output`, a failed attempt that holds the ticket for the owner. The runner, CLI `8cfa45d9`, predated `std:review-question@1` in `src/shared/std.mjs`. It resolves every `std:` id from its own copy of that file (`src/runner/home.ts`), so its output check failed (`src/runner/contracts.ts`, ending at `src/runner/claimRun.ts:1110`). Had the output reached Baton, Baton would have refused it `output-invalid`, which `refusalKind` (`src/runner/protocol.ts:159`) also maps to `contract-output`. Either way, the agent is blamed for its runner's age. The refusal path also settles with no `detail` (`claimRun.ts:1268`), so Baton's reason is lost. A working-tree runner sends `Baton-Client: baton/<version>+dev`, so nobody can tell which commit it runs.
+
+### What to build
+
+1. **The end.** Add `released:unsupported` to §9.4's end reasons and `RELEASE_END_REASONS`: a message the leg used is one its runner or Baton does not know. The claim rests where the leg started. It is not a failed attempt (`countsAsFailed` in `src/core/attempts.ts`), and its `detail` names the unknown `name@version` and the runner's `Baton-Client`.
+2. **The runner.** An output whose `std:` id the runner's library lacks ends `released:unsupported`, in both `checkLegOutputs` and the channel's `output` and `done` paths. Any other output fault stays `contract-output`. The hand-off keeps the leg's raw result, masked (R-BTN-144) and bounded to 16 KB, so a question is never lost.
+3. **Baton.** An output whose `std:` id Baton's library lacks is refused `rule_code: unsupported` at an `advance` or an end. `output-invalid` keeps meaning a value that fails a schema Baton knows. `refusalKind` maps `unsupported` to `released:unsupported`.
+4. **The cause is kept.** Every settle `refusalKind` produces carries the refusal's message as its `detail`, masked and bounded to §9.4's 200 characters.
+5. **The condition.** Baton raises `baton.unsupported` on the ticket at a `released:unsupported` end, naming the runner, its client build and the message, and holds the ticket until a person lifts the hold (D2's recommendation: the end should be rare once B-477 lands, and the hold stops a loop).
+6. **The build.** A working-tree CLI sends `Baton-Client: baton/<version>+dev.<first 12 hex of HEAD>`. Build metadata takes no part in R-BTN-197's comparison. A released CLI's header is unchanged.
+
+### Trust
+
+The unknown id and the raw result are a leg's text: bounded, masked, shown as text (§12.3), never read for meaning. `released:unsupported` cannot be used to dodge a failed attempt without a trace: Baton raises the condition and holds the ticket, which a person sees.
+
+### Invariants
+
+- A message the agent wrote correctly is never recorded as the agent's fault because its runner or Baton is older.
+- A value that fails a schema its reader knows is still `contract-output`.
+- No refusal's reason is dropped on the way to the end's `detail`.
+
+### Exit criteria
+
+- [ ] A unit test: `checkLegOutputs` with an unknown `std:` id throws an unsupported fault, and the claim ends `released:unsupported` with the id in its `detail`.
+- [ ] An integration test: an `advance` carrying an output with an unknown `std:` id is refused `unsupported`, not `output-invalid`; the end counts as no failed attempt, raises `baton.unsupported` and holds the ticket.
+- [ ] A unit test: a `contract-output` settle from a refused `advance` carries Baton's message as its `detail`.
+- [ ] S-BTN-227's runner half: a working-tree runner's header carries `+dev.<commit>`, and the comparison ignores it.
+- [ ] §9.4, R-BTN-163, R-BTN-197 and §14's codes amended, with `npm run spec:impact` on each; a new scenario named in §15; `npm test` and `npm run typecheck` green.
+
+## Status
+
+_filed 2026-12-03 as a draft with [`spec/proposals/protocol-skew.md`](../spec/proposals/protocol-skew.md). The id is the next free number by a scan of every branch and open PR; Baton's coordinator was not asked, so check it before claiming._
