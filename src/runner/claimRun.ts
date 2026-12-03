@@ -15,7 +15,7 @@ import { sourceContext, advanceHome, claimScratch, courseOf, dropCourse, ensureS
 import { LEG_PROCESS, type Brief, type ExecOptions, type Executor, type Handle, type Running, type SessionKind } from './executor';
 import { HOST_PLACEMENT_END, isPlacementFailure } from './placement';
 import { LegChannel, channelPath, type ChannelAnswer, type ChannelRequest } from './channel';
-import { MIN_SECRET_BYTES, createLegMasker, failureDetail, maskLegOutput, maskStderrLine, namesASecret, secretValues } from './mask';
+import { LEG_MASK_ENV, MIN_SECRET_BYTES, createLegMasker, failureDetail, maskLegOutput, maskStderrLine, namesASecret, secretValues } from './mask';
 import { checkEnd, type Output } from '../core/validate';
 import { checkedOutputs, checkMoveOutputs, decide, refusalKind, runNumber, shortWaitSpent, waitState } from './protocol';
 import { passesOf } from '../core/graph';
@@ -1364,8 +1364,11 @@ export class ClaimRun {
     // (§6.13) without touching the runner. The env names the parent every leg session checks
     // (BATON_PARENT — such a session never claims; BATON_STATE — the fence and the spool). B-97
     // dropped the transition's IR_BATON_* spellings: these two names are the only ones set.
+    const maskEnv = this.o.maskEnv ?? [];
     const childEnv: Record<string, string | undefined> = {
       ...this.baseEnv(),
+      // Stubs that bound diagnostics must mask before truncating, not only at the runner sink.
+      [LEG_MASK_ENV]: JSON.stringify(maskEnv),
       // R-BTN-144 (B-185): the run's id, and its session — `<run_id>.r0`, the first session;
       // a refresh (R-BTN-123, B-12) counts on from there. Absent when the advance named none.
       ...(typeof ctx.run_id === 'string' ? { BATON_RUN_ID: ctx.run_id, BATON_SESSION_ID: `${ctx.run_id}.r0` } : {}),
@@ -1396,7 +1399,6 @@ export class ClaimRun {
     // value under 8 bytes is not masked at all (said once under --verbose). The set is the
     // Runner's, not the call's: the close and handoff that follow run in the leg's session, and
     // what a leg's own failure says reaches this log after its stream closed.
-    const maskEnv = this.o.maskEnv ?? [];
     // `mask_env` names every other environment it reaches: a name the host keeps under no
     // ending (a provider's key in `ANTHROPIC_API_KEY`, say) stays masked when a repository's
     // environment spells it too.

@@ -13,7 +13,10 @@ const root = resolve(import.meta.dirname, '..');
 function coverageProblems(sources, projects) {
   const owners = new Map(sources.map((path) => [path, []]));
   for (const [project, files] of projects) {
-    for (const file of files) owners.get(file)?.push(project);
+    for (const file of files) {
+      if (!owners.has(file)) owners.set(file, []);
+      owners.get(file).push(project);
+    }
   }
   return [...owners].flatMap(([path, names]) => names.length === 1 ? [] : [
     `${path}: ${names.length ? `included by ${names.join(', ')}` : 'not included by any tsconfig'}`,
@@ -22,6 +25,19 @@ function coverageProblems(sources, projects) {
 
 function compiledRoots(directory) {
   return [...readProjects(directory)].map(([name, config]) => [name, config.fileNames.map((file) => relative(directory, file))]);
+}
+
+function withProjectFixture(check) {
+  const scratch = mkdtempSync(resolve(tmpdir(), 'baton-tsconfig-'));
+  try {
+    for (const [project] of compiledRoots(root)) {
+      writeFileSync(resolve(scratch, project), JSON.stringify({ files: [`${project}.ts`] }));
+      writeFileSync(resolve(scratch, `${project}.ts`), 'export {};');
+    }
+    check(scratch);
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
 }
 
 describe('TypeScript project coverage (B-282)', () => {
@@ -35,18 +51,22 @@ describe('TypeScript project coverage (B-282)', () => {
   });
 
   it('does not count a file owned only by a config that typecheck does not run', () => {
-    const scratch = mkdtempSync(resolve(tmpdir(), 'baton-tsconfig-'));
-    try {
-      for (const [project] of compiledRoots(root)) {
-        writeFileSync(resolve(scratch, project), JSON.stringify({ files: [`${project}.ts`] }));
-        writeFileSync(resolve(scratch, `${project}.ts`), 'export {};');
-      }
+    withProjectFixture((scratch) => {
       writeFileSync(resolve(scratch, 'tsconfig.probe.json'), '{"files":["probe.ts"]}');
       writeFileSync(resolve(scratch, 'probe.ts'), 'const value: number = "wrong";');
       expect(coverageProblems(['probe.ts'], compiledRoots(scratch))).toEqual(['probe.ts: not included by any tsconfig']);
-    } finally {
-      rmSync(scratch, { recursive: true, force: true });
-    }
+    });
+  });
+
+  it('reports a root resolved by both test projects', () => {
+    withProjectFixture((scratch) => {
+      writeFileSync(resolve(scratch, 'shared.ts'), 'export {};');
+      writeFileSync(resolve(scratch, 'tsconfig.test-node.json'), '{"files":["shared.ts"]}');
+      writeFileSync(resolve(scratch, 'tsconfig.test.json'), '{"include":["shared.ts"]}');
+      expect(coverageProblems(['shared.ts'], compiledRoots(scratch))).toEqual([
+        'shared.ts: included by tsconfig.test-node.json, tsconfig.test.json',
+      ]);
+    });
   });
 
   it('reports both missing files and duplicate owners', () => {
