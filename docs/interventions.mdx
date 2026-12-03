@@ -3133,3 +3133,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-461's merge leg declined #571 for .baton after round 8 approved 69ba15cc; B-468 (#597, aef00754) and B-470 (#611, 724d1c99) were declined the same way. Each last review approved its exact head and each carries Baton-Tests: green, but against fd98788e, 13 commits behind main (fc337537). Merging the three onto main: #571 merges cleanly and its create-pr legs differ from the standard ones only in adjudicate.md, merge.md and review.md; #597 and #611 then conflict with it and with each other (all the rebuilt .baton bundles, src/defaults/stub-runtime.ts, spec/BATON_SPEC.md)
 - **Resolution:** guard 0; full npm test on main + #571 running before the hand merge. #597 and #611 need a fix leg for the conflicts after #571 lands, so a new reviewed head; a sync attested B-467's end
 - **Autonomous handling:** the bundle gate and land leg (B-473, B-474); generated bundles that do not conflict on every src/defaults change
+
+## 2026-12-03 16:42 — #571 merged by hand; B-461 closed
+
+- **Host:** bering
+- **Tickets:** B-461
+- **Why it was needed:** B-461's merge leg declined #571 for .baton; round 8 had approved 69ba15cc
+- **Resolution:** full npm test on main fc337537 plus #571: 4152 passed, only S-BTN-12's three 30 s timeouts failed (load 20); that file alone then passed 27/27. Legs cmp held. Guard 0, main unchanged: gh pr merge 571 --merge --match-head-commit (83c23b0a). Closed by #622 (archive, status done, links fixed, docs/review/B-461-round-8.mdx). #597 and #611 now need fix legs for their conflicts
+- **Autonomous handling:** a land leg (B-474)
