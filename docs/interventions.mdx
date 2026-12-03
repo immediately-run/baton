@@ -3205,3 +3205,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-381's fix leg on vltava2 (ended 20:33 UTC) read the relayed decision on #615 and declined it: 'Baton did not supply a recorded owner answer to this fix leg, so the owner-decision finding remains open.' A fix leg reads an owner's answer only from ctx.decision_answers (src/defaults/review-question.ts, reviewFixAnswer and noPushFixAnswer), which exist only for a std:review-question decision a review leg raised. These reviews raised none (blocking PR comments instead), so there is no decision for owner resolve to answer; a supervisor's PR comment is rightly a claim, not the owner
 - **Resolution:** none possible for the answers with the released CLI; the owner is told. #627 (B-481) merged at guard 0 with CI green. #611 (B-470): the last review approved head 1681b1db; merges cleanly onto main ad0aa71b; legs differ only in adjudicate.md, merge.md, review.md; full npm test running before a hand merge. A sync attested 2 ends; chk.sh now reads the new session's log and state file
 - **Autonomous handling:** review legs raising std:review-question for owner decisions; owner-question routing (design)
+
+## 2026-12-03 22:43 — #611 merged by hand
+
+- **Host:** bering
+- **Tickets:** B-470
+- **Why it was needed:** B-470's merge legs decline #611 for .baton; the last review (19:52 UTC) approved head 1681b1db
+- **Resolution:** on main ad0aa71b plus #611: full npm test 4183 passed, only S-BTN-12's three 30 s timeouts (load 20); the file alone then 27/27. Legs differ only in adjudicate.md, merge.md, review.md. Guard 0, main unchanged: gh pr merge 611 --merge --match-head-commit (4a08f19b). B-470 is not closed: its ticket also lists #604, the owner's spec PR, now mergeable
+- **Autonomous handling:** the land leg (B-474)
