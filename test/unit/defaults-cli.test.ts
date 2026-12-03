@@ -7,8 +7,8 @@ import { outputLine, syncAttestationBatch } from '../../src/defaults/output-evid
 // imported and called, answering what the defaults answer; and `prClose` in a real git repo.
 // Node only: init writes a real tree and runs git.
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
-import { execFile, execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { ChildProcess, execFile, execFileSync, spawnSync } from 'node:child_process';
+import { chmodSync, copyFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -19,7 +19,7 @@ import { treeCpuMs } from '../../src/runner/log';
 import { call as hostCall } from '#host';
 import { advance, claimItem, claimRow, cutover, endClaim, keyCall, ORIGIN, register, rows, setAdminKeys, setClock, syncToken, TOKENS } from '../helpers';
 import { makeKey } from '../lib/sshKeys';
-import { readOnlyHarness, readOnlyVersionSupported, selectHarness } from '../../src/runner/harness';
+import { builtinAgentActivityPaths, readOnlyHarness, readOnlyVersionSupported, selectHarness } from '../../src/runner/harness';
 import { validateCourse } from '../../src/core/course';
 import { createHash } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
@@ -1651,6 +1651,44 @@ esac
     }
   });
 
+  it('S-BTN-309 / B-442: the implement stub returns a typed dependency verdict without a PR, ref, or closing marker', async () => {
+    const checkout = mkdtempSync(join(tmpdir(), 'baton-implement-dependency-'));
+    try {
+      gitInit(checkout);
+      mkdirSync(join(checkout, '.baton'));
+      const agent = join(checkout, 'agent.mjs');
+      writeFileSync(join(checkout, '.baton', 'baton.json'), JSON.stringify({ agent_command: `node ${JSON.stringify(agent)}` }));
+      writeFileSync(agent, `console.log('dependency B-167 Default branch lacks the parser')\n`);
+      const sha = commitAll(checkout);
+      const stub = await load(join(ROOT, '.baton/courses/create-pr/legs/implement.mjs'));
+      const ctx = { checkout, ticket: { id: 'B-166' }, leg: 'implement', snapshot: { sha }, claim: { station: 'filed' } };
+      const refs = () => execFileSync('git', ['for-each-ref'], { cwd: checkout, encoding: 'utf8' });
+      const before = refs();
+      const result = await stub.run(ctx);
+      expect(decide(result, graphOf(CREATE_PR_COURSE), 'implement', 'filed')).toMatchObject({
+        kind: 'suspend', reached: 'filed', next: 'implement',
+        outputs: [{ name: 'implement-dependency', schema: 'std:ticket-dependency@1', value: { ticket: 'B-167', evidence: 'Default branch lacks the parser' } }],
+      });
+      expect(await stub.close(ctx, result)).toBeNull();
+      expect(refs()).toBe(before);
+      const decision_answers = [{ decision: 'implement-dependency-1', answer: 'go-on', label: 'Go on without B-167', answered_by: 'owner' }];
+      writeFileSync(agent, `import { readFileSync } from 'node:fs';
+if (!readFileSync(process.env.BATON_INSTRUCTIONS, 'utf8').includes('"option":"Go on without B-167","answered_by":"owner"')) throw new Error('answer was not passed');
+console.log('dependency B-167 Reworded evidence');\n`);
+      await expect(stub.run({ ...ctx, decision_answers })).rejects.toThrow('the owner already answered go on without B-167');
+      writeFileSync(agent, `console.log('dependency other:B-167 Default branch lacks the parser')\n`);
+      await expect(stub.run(ctx)).rejects.toThrow('report qualified ticket other:B-167 in prose');
+      writeFileSync(agent, `console.log('dependency B-167 ' + 'x'.repeat(201))\n`);
+      await expect(stub.run(ctx)).rejects.toThrow('evidence: must match');
+      writeFileSync(agent, `import { execFileSync } from 'node:child_process';
+execFileSync('git', ['branch', 'claude/B-166-wip']);
+console.log('dependency B-167 Default branch lacks the parser');\n`);
+      await expect(stub.run(ctx)).rejects.toThrow('local checkout HEAD, branch refs or origin changed');
+    } finally {
+      rmSync(checkout, { recursive: true, force: true });
+    }
+  });
+
   it('S-BTN-72: an interactive implement hands back a newly declared need, with no PR', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'baton-need-handoff-'));
     const checkout = join(dir, 'checkout');
@@ -2302,6 +2340,71 @@ esac
     }
   }, 60_000);
 
+  it.each(['wide store', 'punctuated checkout', 'long checkout', 'symlinked checkout', 'explicit project key'])('S-BTN-337: Claude Code is live on store writes alone (%s, B-375)', async (mode) => {
+    const dir = mkdtempSync(join(realpathSync(tmpdir()), 'baton-b375-'));
+    const checkout = join(dir, mode === 'long checkout' ? 'a'.repeat(210) : mode === 'punctuated checkout' ? 'a_b.c d' : 'home');
+    const launchPath = mode === 'symlinked checkout' ? join(dir, 'alias') : checkout;
+    const projects = join(dir, 'config', 'projects');
+    const key = checkout.replace(/[^a-zA-Z0-9]/g, '-');
+    const override = mode === 'explicit project key' ? 'explicit_project.key' : undefined;
+    const project = join(projects, override ?? (mode === 'long checkout' ? `${key.slice(0, 200)}-binaryhash` : key));
+    const agent = join(dir, 'claude');
+    const fix = join(root, '.baton', 'courses', 'create-pr', 'legs', 'fix.mjs');
+    const restore = shrinkBounds(fix, 800, 8_000);
+    const configDir = process.env.CLAUDE_CONFIG_DIR;
+    const projectDirName = process.env.CLAUDE_CODE_PROJECT_DIR_NAME;
+    process.env.CLAUDE_CONFIG_DIR = dirname(projects);
+    if (override == null) delete process.env.CLAUDE_CODE_PROJECT_DIR_NAME;
+    else process.env.CLAUDE_CODE_PROJECT_DIR_NAME = override;
+    try {
+      // Only the store can keep this agent alive, regardless of procfs or sampling jitter.
+      writeFileSync(fix, readFileSync(fix, 'utf8').replace(/CPU_ACTIVE_SHARE = [\d.]+/, 'CPU_ACTIVE_SHARE = 1e9'));
+      if (mode === 'wide store') {
+        mkdirSync(project, { recursive: true });
+        for (let i = 0; i < 600; i++) writeFileSync(join(project, `${i}.jsonl`), '');
+      }
+      // Pick the actual listing's last entry, not a filename assumed to sort last.
+      const session = mode === 'wide store' ? readdirSync(project).at(-1)! : 'session.jsonl';
+      const agentProject = mode === 'symlinked checkout'
+        ? "join(process.env.CLAUDE_CONFIG_DIR, 'projects', process.cwd().replace(/[^a-zA-Z0-9]/g, '-'))"
+        : mode === 'explicit project key'
+          ? "join(process.env.CLAUDE_CONFIG_DIR, 'projects', process.env.CLAUDE_CODE_PROJECT_DIR_NAME)"
+          : JSON.stringify(project);
+      writeFileSync(agent, `#!${process.execPath}
+const { appendFileSync, mkdirSync } = require('node:fs');
+const { join } = require('node:path');
+const project = ${agentProject};
+mkdirSync(project, { recursive: true });
+let n = 0;
+const timer = setInterval(() => {
+  appendFileSync(join(project, ${JSON.stringify(session)}), 'write\\n');
+  if (++n === 20) clearInterval(timer);
+}, 100);
+`, { mode: 0o755 });
+      gitInit(checkout);
+      if (launchPath !== checkout) symlinkSync(checkout, launchPath, 'dir');
+      mkdirSync(join(checkout, '.baton'), { recursive: true });
+      writeFileSync(join(checkout, '.baton', 'baton.json'), JSON.stringify({ agent_command: `${JSON.stringify(agent)} -p --model sonnet` }));
+      const snapshot = { sha: commitAll(checkout) };
+      if (mode === 'long checkout') expect(builtinAgentActivityPaths(agent, checkout)).toEqual([]);
+      expect(await (await load(fix)).run({ ticket: { id: 'A-1' }, checkout: launchPath, snapshot })).toEqual({ reached: 'fixed', next: 'run-tests' });
+      expect(readFileSync(join(project, session), 'utf8')).toBe('write\n'.repeat(20));
+      if (mode === 'long checkout') {
+        const second = join(projects, `${key.slice(0, 200)}-otherhash`);
+        mkdirSync(second);
+        mkdirSync(join(projects, `${key.slice(0, 200)}unrelated`));
+        expect(builtinAgentActivityPaths(agent, checkout).sort()).toEqual([project, second].sort());
+      }
+    } finally {
+      restore();
+      if (configDir == null) delete process.env.CLAUDE_CONFIG_DIR;
+      else process.env.CLAUDE_CONFIG_DIR = configDir;
+      if (projectDirName == null) delete process.env.CLAUDE_CODE_PROJECT_DIR_NAME;
+      else process.env.CLAUDE_CODE_PROJECT_DIR_NAME = projectDirName;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
+
   it.skipIf(!existsSync('/proc/self/stat'))('S-BTN-337: a tool the agent runs keeps the wait up while it works — silent on stdout, the store and the log, but burning CPU under the agent (B-407)', async () => {
     // The 2026-11-28 shape: a fix agent's tool call ran the test suite with its output sent to a
     // file, and the stub concluded it idle mid-suite. Here a grandchild of the stub spins, silent.
@@ -2453,6 +2556,70 @@ esac
       commitAll(root);
     }
   }, 60_000);
+
+  it.each([false, true])('S-BTN-337: the ceiling drains a queued answer (inherited pipes: %s, B-375)', async (inherited) => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-b375-drain-'));
+    const agent = join(dir, 'agent.mjs');
+    const send = join(dir, 'send');
+    const queued = join(dir, 'queued');
+    const release = join(dir, 'release');
+    const closed = join(dir, 'closed');
+    const descendant = `const { existsSync, writeFileSync } = require('node:fs');
+const limit = Date.now() + 5000;
+const timer = setInterval(() => {
+  if (Date.now() < limit && !existsSync(${JSON.stringify(release)})) return;
+  clearInterval(timer);
+  writeFileSync(${JSON.stringify(closed)}, 'closing');
+}, 10);`;
+    writeFileSync(agent, `import { spawn } from 'node:child_process';
+import { existsSync, writeFileSync, writeSync } from 'node:fs';
+${inherited ? `spawn(process.execPath, ['-e', ${JSON.stringify(descendant)}], { stdio: 'inherit' }).unref();` : ''}
+writeSync(1, 'changes\\n');
+let sent = false;
+const timer = setInterval(() => {
+  if (sent || !existsSync(${JSON.stringify(send)})) return;
+  sent = true;
+  writeSync(1, 'the final verdict\\napprove\\n');
+  writeFileSync(${JSON.stringify(queued)}, 'queued');
+}, 5);
+setTimeout(() => clearInterval(timer), 5000);
+`);
+    const settingsFile = join(root, '.baton', 'baton.json');
+    const before = readFileSync(settingsFile, 'utf8');
+    const review = join(root, '.baton', 'courses', 'create-pr', 'legs', 'review.mjs');
+    const restore = shrinkBounds(review, 1_000, 750);
+    const kill = ChildProcess.prototype.kill;
+    const pause = new Int32Array(new SharedArrayBuffer(4));
+    const hook = vi.spyOn(ChildProcess.prototype, 'kill').mockImplementation(function (this: ChildProcess, signal) {
+      if (signal === 'SIGKILL' && this.spawnargs.includes(agent)) {
+        // Put bytes on the real pipe before SIGKILL, without letting the stub read them yet.
+        writeFileSync(send, 'send');
+        const until = Date.now() + 1_500;
+        while (!existsSync(queued) && Date.now() < until) Atomics.wait(pause, 0, 0, 5);
+      }
+      return kill.call(this, signal);
+    });
+    try {
+      writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(before), agent_command: `${JSON.stringify(process.execPath)} ${JSON.stringify(agent)}` }));
+      const snapshot = { sha: commitAll(root) };
+      expect(await (await load(review)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot })).toEqual({
+        reached: 'reviewed', next: 'merge', verdict: 'approve',
+        conclusion: { cause: 'agent_concluded_absolute', ceiling_ms: 750 },
+      });
+      expect(existsSync(queued)).toBe(true);
+      expect(existsSync(closed), 'conclusion does not wait for inherited pipes to close').toBe(false);
+    } finally {
+      hook.mockRestore();
+      if (inherited && existsSync(queued)) {
+        writeFileSync(release, 'release');
+        await vi.waitFor(() => expect(existsSync(closed)).toBe(true), { timeout: 5000 });
+      }
+      restore();
+      writeFileSync(settingsFile, before);
+      rmSync(dir, { recursive: true, force: true });
+      commitAll(root);
+    }
+  }, 30_000);
 
   it('the ask-leg contract over concluded output: the last received line is the answer, or the leg fails naming what it read (B-108)', async () => {
     const quiet = join(root, 'answered-then-quiet.sh');
@@ -2681,8 +2848,11 @@ writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
       const example = join(root, '.baton', 'leg-wrapper.example');
       chmodSync(example, 0o755);
       delete process.env.BATON_AGENT_WRAPPER;
-      writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(before), agent_command: `${join(root, 'noisy-agent.sh')}`, agent_wrapper: example }));
-      writeFileSync(join(root, 'noisy-agent.sh'), '#!/bin/sh\necho "working on $1"\nprintf \'last line, with a trailing space \\n\'\necho changes\n');
+      const [bin, ...args] = splitWords(selectHarness('opencode')!.agentCommand);
+      expect(bin).toBe('opencode');
+      const agent = join(root, 'noisy-agent.sh');
+      writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(before), agent_command: [agent, ...args].map((arg) => JSON.stringify(arg)).join(' '), agent_wrapper: example }));
+      writeFileSync(agent, `#!/bin/sh\nshift ${args.length}\necho "working on $1"\nprintf 'last line, with a trailing space \\n'\necho changes\n`);
       chmodSync(join(root, 'noisy-agent.sh'), 0o755);
       snapshot = { sha: commitAll(root) };
       expect(await (await load(review)).run({ ticket: { id: 'B-2' }, checkout: root, snapshot })).toEqual({ reached: 'reviewed', next: 'fix', verdict: 'changes' });
