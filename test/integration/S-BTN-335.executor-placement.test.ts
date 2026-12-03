@@ -137,13 +137,13 @@ describe('S-BTN-335 executor placement', () => {
     expect(await concurrency()).toBe(2);
   });
 
-  it('ends an ordinary source startup failure as transient, not stale-board', async () => {
+  it('ends a source startup failure without spending a retry or pausing on the first failure', async () => {
     const r = await setup({ ...builtinExecutor(), source: 'pinned', async start() {
       throw new Error('executor configuration unavailable');
     } }, () => {}, true);
-    expect(await r.runOnce()).toMatchObject({ end_reason: 'released:cannot-finish:transient' });
+    expect(await r.runOnce()).toMatchObject({ end_reason: 'released:host-check' });
     expect(await claims()).toEqual([
-      { end_reason: 'released:cannot-finish:transient', failed_attempt: 1, station: 'built' },
+      { end_reason: 'released:host-check', failed_attempt: 0, station: 'built' },
     ]);
     expect(await concurrency()).toBe(2);
   });
@@ -259,6 +259,47 @@ describe('S-BTN-335 executor placement', () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   }, 35_000);
+});
+
+describe('S-BTN-373 repeated host checks', () => {
+  it.each(['source', 'wrapper', 'start', 'authentication'] as const)('releases two %s failures without retries, then probes until recovery', async (check) => {
+    const builtin = builtinExecutor();
+    const lines: string[] = [];
+    let down = true;
+    let probes = 0;
+    const r = await setup({ ...builtin, source: 'pinned', async start(o) {
+      if (o.brief.session_id.includes('-probe-')) probes++;
+      if (check === 'start' && down) throw new Error('test executor start failure');
+      return builtin.start(o);
+    }, exec(h, argv, o) {
+      if (down && check === 'authentication' && argv[2] === 'run') {
+        return { result: Promise.resolve({ status: null, stdout: '', stderr: '', authStatus: 403 }), kill() {}, write() {} };
+      }
+      if (down && (check === 'source' ? argv[2] === 'describe' : check === 'wrapper' && ['run', 'health'].includes(argv[2]))) {
+        return { result: Promise.resolve({ status: 1, stdout: '', stderr: '' }), kill() {}, write() {} };
+      }
+      return builtin.exec(h, argv, o);
+    }, async authenticationHealth() { probes++; return !down; } }, (line) => lines.push(line), check === 'source');
+
+    expect(await r.runOnce()).toMatchObject({ end_reason: 'released:host-check' });
+    expect(await r.runOnce()).toMatchObject({ end_reason: 'released:host-check' });
+    expect(await r.runOnce()).toBeNull();
+    expect(await concurrency()).toBe(0);
+    expect(probes).toBe(0);
+    expect(await claims()).toEqual(Array(2).fill({ end_reason: 'released:host-check', failed_attempt: 0, station: 'built' }));
+    await clock.set(T0 + 5_000);
+    expect(await r.runOnce()).toBeNull();
+    expect(probes).toBe(1);
+    down = false;
+    await clock.set(T0 + 14_999);
+    expect(await r.runOnce()).toBeNull();
+    expect(probes).toBe(1);
+    await clock.set(T0 + 15_000);
+    expect(await r.runOnce()).toMatchObject({ end_reason: 'suspended:checked' });
+    expect(await concurrency()).toBe(2);
+    expect(probes).toBe(2);
+    expect(lines.filter((l) => l.includes('not taking claims'))).toHaveLength(1);
+  });
 });
 
 async function expectWorkStopped(running: Promise<number>) {

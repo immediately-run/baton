@@ -488,7 +488,7 @@ export class Runner {
     const sandboxed = this.executor.source !== 'builtin' || this.executor.placementHealth != null;
     const placing = sandboxed && [...this.slots].some((slot) => !slot.ended && !slot.placedLeg);
     if (placing && !this.placement.paused) return null;
-    if (sandboxed) {
+    if (sandboxed || this.placement.paused || !this.sidecar.placementSettled) {
       const ready = await this.placement.canClaim(this.o.home, this.homeScope(), this.stopClaiming.signal);
       if (this.stopClaiming.signal.aborted) return null;
       if (!ready) {
@@ -733,7 +733,9 @@ export class Runner {
   private async runInSlot(claim: ClaimAnswer, slot: ClaimRun, resume?: Resume): Promise<ClaimOutcome> {
     if (resume) slot.placedLeg = true;
     try {
-      return await slot.runClaim(claim, resume);
+      const outcome = await slot.runClaim(claim, resume);
+      this.placement.claimEnded(slot.hostCheck);
+      return outcome;
     } finally {
       slot.ended = true;
       this.slots.delete(slot);

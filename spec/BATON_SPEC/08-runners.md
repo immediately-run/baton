@@ -356,6 +356,14 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     - `placementHealth() → {ready, freeSlots?}`, optional, reports whether the host can place
       another session before the runner claims. A reported zero free slots also means no
       placement capacity. A `start` failure for host placement may carry `code: 'HOST_PLACEMENT'`.
+    - `authenticationHealth(needs, signal) → boolean`, optional, verifies executor-side request
+      authentication without a leg. An executor that reports a pre-leg `exec` authentication
+      refusal via `result.authStatus` supplies this check; starting a session alone cannot prove
+      that such a request now authenticates. A `start` refusal may carry a numeric HTTP `status`.
+      The pinned factory's host context supplies `withKeyFile(path, request)`: use it at the
+      gateway or provider request boundary. It reads the configured file, rereads on 401 or 403,
+      and retries the request once. It reports only the status and file, not credential material
+      or response bodies. It never retries a session or leg.
 
     A leg session's handle is keyed by its session id (R-BTN-123), and any other session's by one
     the runner mints, `<kind>-<random>`, recorded only in the runner's log.
@@ -370,6 +378,12 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     Each capacity, start and stop wait has a 30-second bound and ends immediately when the runner
     drains or stops, including on a signal. If a probe start returns a handle after the runner has
     stopped waiting for it, the runner calls `stop` on that handle. Other held claims are not stopped.
+  - **Repeated host checks (B-365).** Two consecutive claim ends for the same host check
+    (source execution, wrapper startup, executor start or executor authentication) pause claims
+    using the placement backoff and heartbeat above. The pause clears only after the failed
+    check passes without a claim. A source probe repeats the read from the recorded snapshot;
+    a wrapper probe loads only the runner wrapper. Probe starts have no claim proof or leg
+    channel. A read that reports the ticket absent or at another version is still staleness.
   - **What an executor provides.** An executor states `provides`, the capability names it can
     honour; the heartbeat carries them as `executor: {provides}`, at most 64, and Baton stores them
     and matches them by name as it does declared capabilities (R-BTN-174). A name beginning
@@ -378,6 +392,9 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     leg requiring it.
   - **The source is the runner host's choice**: `runner.json` `executor`, or `baton runner start
     --executor <source>`, never a repository file.
+    On a digest mismatch the refusal gives the replacement pin command. It also names the
+    commit that produced the pinned digest if the local build checkout recorded it in
+    `refs/notes/baton-executor-builds` as a note containing the single `sha256:<digest>` line.
     - **`builtin`** (the default, no configuration): every call is a detached child of the
       runner in its own process group, as the runner's OS user, stopped by signals to the group;
       the channel is a Unix socket in the runner's state directory, mode 0600; it offers no
