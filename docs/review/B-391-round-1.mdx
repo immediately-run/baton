@@ -1,0 +1,12 @@
+---
+title: B-391 review round 1
+description: The moved-departure finding on the stale self-loop end and its disposition.
+---
+
+[Baton #630](https://github.com/immediately-run/baton/pull/630) was reviewed at `056eead4`
+([review](https://github.com/immediately-run/baton/pull/630#pullrequestreview-6180124862)).
+The verdict was changes.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: a sync that removes the self-loop and moves the leg's departure still strands the claim](https://github.com/immediately-run/baton/pull/630#discussion_r4792750126) | Fixed: the pinned loop can settle as a suspension at the claim's station even when the leg no longer leaves it. Both hosts check that the claim ends without recording a finish and capacity is reusable; the Node runner checks the race after a git close and reuses its slot. |

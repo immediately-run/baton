@@ -2455,9 +2455,10 @@ export class Claims {
       reached = outcomes[0];
     }
     // S-BTN-63 / S-BTN-37: a closed loop counts only in the current graph. If a sync
-    // removed just the outcome, accept the pinned loop's report as a suspension at `from`.
+    // removed the outcome, the pinned loop can still suspend where it started, even if
+    // the current leg now leaves a different station.
     if (e.finished_self_loop && (reached !== station || !outcomes.includes(reached))) {
-      if (reached === station && run && leg && leaves(g, leg, station)) {
+      if (reached === station && run && leg && g.stations.has(station)) {
         const { graph: pinned } = this.contract(c.id, g);
         const oldLeg = pinned.legs.get(run.contract_leg ?? run.leg);
         if (oldLeg?.from.some((from) => resolveStation(g, from) === station && oldLeg.to.includes(from))) {

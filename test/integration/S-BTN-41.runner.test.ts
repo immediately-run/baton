@@ -319,7 +319,7 @@ describe('S-BTN-41 the runner', () => {
     ]);
   }, 30_000);
 
-  it('S-BTN-37: a sync after close can remove the self-loop without stranding the claim or the slot', async () => {
+  it.each(['built', 'filed'])('S-BTN-37: removing a self-loop with check now leaving %s frees the claim and slot', async (from) => {
     const loop = { ...relay, legs: { ...relay.legs,
       check: { from: ['built'], to: ['built', 'checked'], max_runs: 2 },
       merge: { ...relay.legs.merge, from: ['built', 'checked'] },
@@ -332,10 +332,12 @@ describe('S-BTN-41 the runner', () => {
     await home.post({ 'T-1': atCheck }, undefined, { course: loop });
     const runner = makeRunner({ bounds: { maxLegs: 1 } }, async (req) => {
       if (new URL(req.url).pathname.endsWith('/end') && (await req.clone().json()).finished_self_loop) {
-        // The closing commit exists; the snapshot drops only the self-loop outcome.
+        // The closing commit exists before the snapshot drops the loop and possibly moves check.
         expect(home.git('log', '-1', '--format=%s')).toBe('baton:close check');
+        const changed = { ...loop, legs: { ...loop.legs, check: { ...loop.legs.check, from: [from], to: ['checked'] } } };
         await home.post({ 'T-1': atCheck, 'T-2': placed('filed', [], [['build', 'ready']]) },
-          [ticket('T-1', { course_id: 'relay' }), ticket('T-2', { course_id: 'relay' })], { version: 4 });
+          [ticket('T-1', { course_id: 'relay' }), ticket('T-2', { course_id: 'relay' })], { version: 4, course: changed });
+        expect(await rows('SELECT version FROM courses WHERE id = ?', 'relay')).toEqual([{ version: 4 }]);
       }
       return hostCall(req);
     });

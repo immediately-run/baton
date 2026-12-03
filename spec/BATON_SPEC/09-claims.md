@@ -141,9 +141,10 @@ finishing its running leg at an end station only), `detail`, `ended_at_sha` (R-B
 
 - **`finished_self_loop`** may only be `true`, on a suspension carrying `ended_at_sha` at the
   claim's current station. It reports a completed run when the running leg has that station as
-  an outcome in the current graph. If only the pinned graph had that self-loop and the leg
-  still leaves the station in the current graph, Baton accepts an ordinary suspension at `from`
-  (R-BTN-71), without recording the run as finished. Other reports of a loop are refused.
+  an outcome in the current graph. If only the pinned graph had that self-loop and the station
+  and leg still exist in the current graph, Baton accepts an ordinary suspension at the claim's
+  station (R-BTN-71), without recording the run as finished, even if the leg now leaves a
+  different station. Other reports of a loop are refused.
 - **An end records no arrival that needs a selection** (R-BTN-83). A suspension or release
   rests at the running leg's `from`, or at the station the claim's last finishing `advance`
   reached; an `end: done` finishes the running leg at an end station, follows a finishing
