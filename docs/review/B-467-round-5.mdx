@@ -1,0 +1,17 @@
+---
+title: B-467 review round 5
+description: Final approval of evidence-based end confirmation and verification of the queued-leg alias fix.
+---
+
+**Reviewed head:** `9e604265ede44f17ce5b10bdc517660c093d369e`.
+**Verdict:** [approved](https://github.com/immediately-run/baton/pull/602#issuecomment-7384113520)
+in [round 5](https://github.com/immediately-run/baton/pull/602#pullrequestreview-6173430195).
+
+No new findings. The reviewer verified that the round 4 blocker was fixed in `ba0e86a8`:
+placement resolves the posted leg names before comparing continuations and looking up readiness.
+S-BTN-40 covers both alias cases and confirms that the canonical `fix` leg keeps its CI wait.
+No blocking or should-fix findings remained open.
+
+The focused tests and typecheck passed in review, and the forge's `test` check passed on the
+reviewed head. [PR #602](https://github.com/immediately-run/baton/pull/602) landed on `main`
+as `48e50af26a93cbc2057c0218992e025f29911707`.

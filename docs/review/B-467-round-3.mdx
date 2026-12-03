@@ -1,0 +1,12 @@
+---
+title: B-467 review round 3
+description: Disposition of the third review of end confirmation by evidence.
+---
+
+[Round 3](https://github.com/immediately-run/baton/pull/602#pullrequestreview-6170817684)
+reviewed `ee97393c` and requested changes.
+
+- [Blocking: a confirming post could replace the queued leg](https://github.com/immediately-run/baton/pull/602#discussion_r4785464071).
+  Fixed: an exact echo of the station and path cannot replace a recorded continuation. The
+  snapshot can still update readiness for that leg. S-BTN-40 covers a post that confirms the
+  evidence and proposes `merge` while Baton has `fix` queued.
