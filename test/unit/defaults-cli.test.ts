@@ -30,7 +30,8 @@ import { decide } from '../../src/runner/protocol';
 import { replayMain } from '../../src/runner/replay';
 import { CREATE_PR_COURSE, stationsPr, stationsReviewPr, ticketOwns, verdictOf, type PrFact } from '../../src/defaults/course-pr';
 import { forgeReader } from '../../src/defaults/forges';
-import { prClose, verdictLine, type Exec } from '../../src/defaults/pr-close';
+import { prClose, verdictLine } from '../../src/defaults/pr-close';
+import type { Exec } from '../../src/defaults/ticket-state';
 import { splitWords } from '../../src/defaults/agent-words';
 import { ticketsMarkdown } from '../../src/defaults/tickets-markdown';
 import { stampMarkdownVersions } from '../../src/defaults/ticket-versions';
@@ -1290,6 +1291,76 @@ describe('baton repo init, through the built CLI', () => {
     }
   });
 
+  it.each([false, true])('S-BTN-376: implement recovers unpushed work without claiming a PR (agent push fails: %s)', async (agentPushFails) => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-recover-pr-'));
+    const checkout = join(dir, 'checkout');
+    const remote = join(dir, 'remote.git');
+    const branch = 'old/A-1-work';
+    const ref = `refs/heads/${branch}`;
+    const attempts = join(dir, 'attempts');
+    const reject = join(dir, 'reject');
+    const realGit = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+    const git = (...args: string[]) => execFileSync(realGit, args, { encoding: 'utf8' }).trim();
+    const co = (...args: string[]) => git('-C', checkout, ...args);
+    try {
+      git('init', '-q', '--bare', '-b', 'main', remote);
+      git('clone', '-q', '--no-local', root, checkout);
+      co('config', 'user.email', 'agent@example.invalid');
+      co('config', 'user.name', 'Agent');
+      co('remote', 'set-url', 'origin', remote);
+      const settings = join(checkout, '.baton', 'baton.json');
+      const config = JSON.parse(readFileSync(settings, 'utf8'));
+      config.agent_command = agentPushFails
+        ? 'sh -c "git commit --allow-empty -qm work && git push origin HEAD"'
+        : 'sh -c "git commit --allow-empty -qm work; echo no PR"';
+      config.courses.find((entry: { id: string }) => entry.id === 'create-pr').previous_branch_pattern = 'old/{ticket}-*';
+      writeFileSync(settings, JSON.stringify(config));
+      const snapshot = { sha: commitAll(checkout) };
+      co('push', '-q', 'origin', 'HEAD:refs/heads/main');
+      co('switch', '-qc', branch);
+      writeFileSync(join(dir, 'gh'), '#!/bin/sh\necho "[]"\n', { mode: 0o755 });
+      writeFileSync(join(dir, 'git'), `#!/bin/sh
+if [ "$1" = push ]; then
+  printf '%s\\n' "$*" >> ${JSON.stringify(attempts)}
+  if [ "$2" = origin ] || [ -f ${JSON.stringify(reject)} ]; then
+    echo ' ! [remote rejected] HEAD -> ${branch} (fatal error in commit_refs_rules)' >&2
+    exit 1
+  fi
+fi
+exec ${JSON.stringify(realGit)} "$@"
+`, { mode: 0o755 });
+      vi.stubEnv('PATH', `${dir}:${process.env.PATH}`);
+      const stub = await load(join(checkout, '.baton', 'courses', 'create-pr', 'legs', 'implement.mjs'));
+      const ctx = { ticket: { id: 'A-1' }, checkout, snapshot };
+      writeFileSync(reject, '');
+      const err = await stub.run(ctx).catch((e: unknown) => e);
+      const head = co('rev-parse', 'HEAD');
+      expect(err).toMatchObject({ type: 'error.transient', message: `${head} on ${branch}: git push failed: fatal error in commit_refs_rules` });
+      const readAttempts = () => readFileSync(attempts, 'utf8').trim().split('\n');
+      const agentAttempt = agentPushFails ? ['push origin HEAD'] : [];
+      expect(readAttempts()).toEqual([...agentAttempt, ...Array(3).fill(`push --no-follow-tags origin ${head}:${ref}`)]);
+      expect(co('ls-remote', 'origin', ref)).toBe('');
+      rmSync(reject);
+      const recovered = stub.run(ctx);
+      if (agentPushFails) {
+        await expect(recovered).rejects.toThrow(/the agent exited with code 1;.*\n.*fatal error in commit_refs_rules/);
+      } else {
+        await expect(recovered).rejects.toMatchObject({ type: 'error.contract-output', message: expect.stringContaining('no open PR') });
+      }
+      const recoveredHead = co('rev-parse', 'HEAD');
+      expect(co('ls-remote', 'origin', ref)).toBe(`${recoveredHead}\t${ref}`);
+      const afterRecovery = readAttempts();
+      expect(afterRecovery.slice(3 + agentAttempt.length)).toEqual([...agentAttempt, `push --no-follow-tags origin ${recoveredHead}:${ref}`]);
+
+      co('switch', '-qc', 'old/A-2-work');
+      await expect(stub.run(ctx)).rejects.toThrow(agentPushFails ? 'the agent exited with code 1' : 'no open PR');
+      expect(readAttempts()).toEqual([...afterRecovery, ...agentAttempt]);
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('S-BTN-230, S-BTN-115: create-pr reads red CI, its successful retry and the posted verdict on Gitea without gh', async () => {
     const settingsFile = join(root, '.baton', 'baton.json');
     const scaffolded = readFileSync(settingsFile, 'utf8');
@@ -1833,7 +1904,7 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       expect(message.trim().split('\n').slice(-5)).toEqual(['Baton-Tests: red', `Baton-Tested: ${tested}`, `Baton-Tested-Base: ${main}`,
         `Baton-Tested-Tree: ${g('rev-parse', `${tested}^{tree}`)}`, 'Baton-Claim: n1']);
       // The close pushes it to the branch it tested; its sha is the leg's evidence.
-      expect(stub.close(ctx('pr-open'), red)).toBe(red.marker);
+      expect(await stub.close(ctx('pr-open'), red)).toBe(red.marker);
       expect(execFileSync('git', ['-C', origin, 'rev-parse', 'refs/heads/claude/A-1-gate'], { encoding: 'utf8' }).trim()).toBe(red.marker);
       // The fix lands on the branch (after the marker): green at fixed, review queued.
       g('fetch', '-q', 'origin');
@@ -1888,7 +1959,7 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       writeFileSync(ticketFile, '---\nid: A-2\ntitle: In the monorepo\nrepos: [acme/monorepo]\n---\n');
       const deferred = await stub.run({ ...ctx('fixed'), ticket: { id: 'A-2', file: ticketFile } });
       expect(deferred).toEqual({ reached: 'fixed', next: 'review', suspend: true, tests: 'ci', repositories: ['acme/monorepo'] });
-      expect(stub.close(ctx('fixed'), deferred)).toBeNull();
+      expect(await stub.close(ctx('fixed'), deferred)).toBeNull();
       // No worktree is left behind.
       expect(g('worktree', 'list').split('\n')).toHaveLength(1);
     } finally {

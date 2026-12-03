@@ -6922,10 +6922,47 @@ var LegError = class extends Error {
 };
 
 // src/defaults/push-failure.ts
+import { setTimeout as wait } from "node:timers/promises";
+var SERVER_ERRORS = [
+  /^fatal error in commit_refs_rules$/i,
+  // GitHub, B-443's implement (2026-12-01).
+  /^internal (?:server )?error$/i,
+  // Forge receive-pack status, or `remote:` diagnostic.
+  /^(?:HTTP(?:\/\d+(?:\.\d+)?)? )?5\d\d(?: [\w -]+)?$/i,
+  // HTTP status reason.
+  /\bThe requested URL returned error: 5\d\d\b/i
+  // Git's curl error (HTTP push).
+];
+var serverError = (reason) => SERVER_ERRORS.some((p) => p.test(reason));
 function pushFailure(error) {
-  const stderr = error?.stderr ?? "";
-  const refusal = stderr.split("\n").find((line) => /\[(?:remote )?rejected\]|Permission denied|Authentication failed|returned error: 40[13]\b/i.test(line));
-  return refusal ? new LegError("error.blocked", `git push refused: ${refusal.trim()}`) : error;
+  const stderr = String(error?.stderr ?? "");
+  let transient;
+  for (const raw of stderr.split("\n")) {
+    const line = raw.trim();
+    const rejected = /\[(remote )?rejected\]/.exec(line);
+    const reason = rejected ? /\(([^()]*)\)$/.exec(line)?.[1] : line.replace(/^remote:\s*/i, "");
+    if ((!rejected || rejected[1]) && reason && serverError(reason)) {
+      transient ??= reason;
+    } else if (rejected || /Permission denied|Authentication failed|returned error: 40[13]\b/i.test(line)) {
+      return new LegError("error.blocked", `git push refused: ${line}`);
+    }
+  }
+  return transient ? new LegError("error.transient", `git push failed: ${transient}`) : error;
+}
+var RETRY_MS = [250, 1e3];
+async function retryPush(push2, signal) {
+  for (let attempt = 0; ; attempt++) {
+    signal?.throwIfAborted();
+    try {
+      push2();
+      return;
+    } catch (e) {
+      const failure = pushFailure(e);
+      const delay = RETRY_MS[attempt];
+      if (!(failure instanceof LegError) || failure.type !== "error.transient" || delay == null) throw failure;
+      await wait(delay, void 0, { signal });
+    }
+  }
 }
 
 // src/core/forges.ts
@@ -30469,7 +30506,7 @@ function archiveLinkEdits(root3, move, file) {
 }
 
 // src/defaults/pr-archive.ts
-function archiveClose(ctx, result) {
+async function archiveClose(ctx, result) {
   const answer = ctx.person_answer;
   if (ctx.leg !== "archive" || ctx.claim?.station !== "confirmed" || result?.reached !== "archived" || answer?.leg !== "confirm" || answer.option !== "confirmed" || !/^(owner|human):/.test(answer.answered_by)) {
     throw new LegError("error.spec", "archive requires the owner's applied confirmed answer");
@@ -30506,7 +30543,7 @@ function regularDirs(root3, path, missingOk = false) {
     if (!stat?.isDirectory()) throw new LegError("error.spec", `not a regular ticket directory: ${path}`);
   }
 }
-function archiveTicket(root3, branch, id, delivered) {
+async function archiveTicket(root3, branch, id, delivered) {
   if (!/^[A-Za-z0-9]+-[A-Za-z0-9]+$/.test(id)) throw new LegError("error.spec", `${id}: invalid archive ticket id`);
   const describe = `${id} \u2192 done`;
   for (let attempt = 1; attempt <= TRIES; attempt++) {
@@ -30522,11 +30559,12 @@ function archiveTicket(root3, branch, id, delivered) {
 
 ${trailers}` : done.message);
       try {
-        gitText(dir, "push", "-q", "origin", `HEAD:refs/heads/${branch}`);
-        return gitText(dir, "rev-parse", "HEAD");
+        const commit = gitText(dir, "rev-parse", "HEAD");
+        await retryPush(() => gitText(dir, "push", "-q", "origin", `${commit}:refs/heads/${branch}`));
+        return commit;
       } catch (e) {
         const detail = String(e.stderr || e.message);
-        if (!movedOnPush(detail)) throw pushFailure(e);
+        if (!movedOnPush(detail)) throw e;
         if (attempt === TRIES) throw new Error(`${describe}: push refused ${TRIES} times: ${detail.trim().split("\n").at(-1)}`);
       }
     } finally {
