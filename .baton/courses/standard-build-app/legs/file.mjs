@@ -202,7 +202,7 @@ var HARNESS_ADAPTERS = [
   }
 ];
 function harnessActivityPaths(checkout, adapters = HARNESS_ADAPTERS) {
-  return adapters.flatMap(({ activityPaths }) => typeof activityPaths === "function" ? activityPaths(checkout, { ...activityIO, env: process.env }) : resolveActivityPaths(activityPaths, checkout, process.env));
+  return adapters.flatMap((adapter) => typeof adapter.activityPaths === "function" ? adapter.activityPaths(checkout, { ...activityIO, env: process.env }) : resolveActivityPaths(adapter.activityPaths, checkout, process.env));
 }
 function resolveActivityPaths(paths, cwd, env) {
   return paths.flatMap((entry) => {
