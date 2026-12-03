@@ -231,8 +231,9 @@ describe('link-spec-refs (B-378)', () => {
   });
 
   it("leaves R3-1235's document citations and other specs alone", () => {
+    const roadmap = ['docs', 'content', 'specs', 'BATON_ROADMAP_PR_COURSE.mdx'].join('/');
     for (const other of [
-      "`docs/content/specs/BATON_ROADMAP_PR_COURSE.mdx` §1 (the ranking code's row), §2, §3 (R-BTN-42)",
+      `\`${roadmap}\` §1 (the ranking code's row), §2, §3 (R-BTN-42)`,
       '`docs/guide.md` §1 (R-BTN-42)',
       'BATON_MCP_OAUTH_SPEC §6 (R-BTN-42)',
       '`BATON_MCP_OAUTH_SPEC` §6 (R-BTN-42)',
