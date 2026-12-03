@@ -294,12 +294,12 @@ describe('S-BTN-47 positions, course changes and the dead-ticket queue', () => {
 
   it('work git shows without a marker is posted inferred and recorded as git moving the ticket', async () => {
     await setClock(T0 + MIN);
-    git.place('A', placed('reviewed', REVIEWED, [['merge', 'ready']], { next_source: 'inferred' }));
+    git.place('A', placed('reviewed', REVIEWED, [['merge', 'ready']], { next_source: 'course' }));
     expect((await git.post()).status).toBe(200);
-    expect(await queued('A')).toEqual([{ next_leg: 'merge', next_source: 'inferred' }]);
+    expect(await queued('A')).toEqual([{ next_leg: 'merge', next_source: 'course' }]);
     expect((await history('A')).rows).toEqual([expect.objectContaining({
       kind: 'git-moved', reached: 'reviewed', next_leg: 'merge', at: T0 + MIN,
-      detail: { from: 'pr-open', to: 'reviewed', path: REVIEWED.map(([leg, reached]) => ({ leg, reached })), observation: expect.any(Number), next_source: 'inferred' },
+      detail: { from: 'pr-open', to: 'reviewed', path: REVIEWED.map(([leg, reached]) => ({ leg, reached })), observation: expect.any(Number), next_source: 'course' },
     })]);
   });
 
@@ -308,7 +308,7 @@ describe('S-BTN-47 positions, course changes and the dead-ticket queue', () => {
     const ADDED = { ...roadmapPr, legs: { ...roadmapPr.legs, 'squash-merge': { from: ['reviewed'], to: 'merged' } } };
     git.registry = [course(4, 3, { course: ADDED })];
     expect((await git.post()).status).toBe(200);
-    expect(await queued('M')).toEqual([{ next_leg: 'merge', next_source: 'marker' }]);
+    expect(await queued('M')).toEqual([{ next_leg: 'merge', next_source: 'course' }]);
     expect(await nextLegs('M')).toEqual([{ leg: 'merge', state: 'ready', waiting_on: null }]);
 
     // It then removes adjudicate (and the station it reaches) while J is queued for it. The file is
@@ -320,7 +320,7 @@ describe('S-BTN-47 positions, course changes and the dead-ticket queue', () => {
     const REMOVED = { ...ADDED, stations, legs: { ...legs, merge: { ...legs.merge, from: ['reviewed'] } } };
     git.registry = [course(5, 5, { course: REMOVED })];
     expect((await git.post()).status).toBe(200);
-    expect(await queued('J')).toEqual([{ next_leg: 'adjudicate', next_source: 'marker' }]);
+    expect(await queued('J')).toEqual([{ next_leg: 'adjudicate', next_source: 'course' }]);
     expect(await nextLegs('J')).toEqual([{ leg: 'adjudicate', state: 'waiting', waiting_on: 'course-changed' }]);
     expect(await rows(`SELECT kind FROM events WHERE ticket_id = 'docs:J' AND kind = 'off-graph'`)).toEqual([]);
     expect((await needsYou()).course_changed).toEqual([{ ticket_id: 'docs:J', leg: 'adjudicate', waiting_since: T0 + 2 * MIN }]);

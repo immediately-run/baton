@@ -77,3 +77,12 @@ export function rewindRunnerFaultMigration(store: Store, migration: number) {
   store.exec('ALTER TABLE repositories DROP COLUMN runner_faults');
   store.exec('DELETE FROM _baton_migrations WHERE id = ?', migration);
 }
+
+/** Represent a pre-0167 board with a flagged live claim and each old source. */
+export function seedRegressionState(sql: Pick<Store, 'exec'>): void {
+  sql.exec('ALTER TABLE ticket_stations DROP COLUMN implied_station');
+  sql.exec("UPDATE claims SET regressed_since = 2 WHERE ticket_id = 'docs:A'");
+  for (const [id, source] of [['A', 'marker'], ['B', 'inferred'], ['C', 'baton']]) {
+    sql.exec('UPDATE ticket_stations SET next_source = ? WHERE ticket_id = ?', source, `docs:${id}`);
+  }
+}

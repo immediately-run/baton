@@ -19,8 +19,6 @@ module witnesses {
 
   val noConfirmedSuspension = st.claims.keys().forall(i =>
     not(st.claims.get(i).confirmed and st.claims.get(i).kind == "suspended" and st.claims.get(i).confirmObs > 0))
-  // reached deterministically by regressions.qnt (regressedSuspensionIsConfirmedTest)
-  val noRegressedClaim = st.claims.keys().forall(i => not(st.claims.get(i).regressed))
   val noResumedClaim = st.claims.keys().forall(i => st.claims.get(i).startPath.length() == 0)
   val noFence = TICKETS.forall(t => fencedOf(t).size() == 0)
   // the deep states (progressStep reaches them; the safety run must, or it is vacuous)

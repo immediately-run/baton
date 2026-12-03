@@ -5,8 +5,30 @@
 // repository's own id spelled out) reads as its local id in the one-board graph, so a loop
 // however spelled is refused. Pure and host-neutral: the validator, no route.
 import { describe, it, expect } from 'vitest';
-import { bodyDependencies, checkPayload, dependsCycles } from '../../src/core/board';
-import { ticket } from '../helpers';
+import { bodyDependencies, checkPayload, dependsCycles, stationOf } from '../../src/core/board';
+import { placed, ticket } from '../helpers';
+
+// B-466 / S-BTN-34: pinned syncs can still post the old labels, but they no longer
+// participate in placement or regression detection.
+describe('board post station sources', () => {
+  const postStation = (over: Record<string, unknown>, omitSource = false) => {
+    const station: Record<string, unknown> = placed('filed', [], [['implement', 'ready']], over);
+    if (omitSource) delete station.next_source;
+    return checkPayload({ sha: '0'.repeat(40), parent_sha: null, observation: 1,
+      tickets: [ticket('A')], stations: { A: station } }).stations!.A;
+  };
+
+  it.each([['marker', 'course'], ['inferred', 'course'], ['course', 'course'], ['holder', 'holder']])(
+    'accepts %s and materializes it as %s', (posted, materialized) => {
+      expect(stationOf(postStation({ next_source: posted })).next_source).toBe(materialized);
+    });
+
+  it('refuses unknown, server-only, and missing sources', () => {
+    expect(() => postStation({ next_source: 'nonsense' })).toThrow('stations.A.next_source');
+    expect(() => postStation({ next_source: 'baton' })).toThrow('stations.A.next_source');
+    expect(() => postStation({}, true)).toThrow('stations.A.next_source');
+  });
+});
 
 /** A normative post of `tickets`, with `closed` as given: what `checkPayload` reads. The
  *  posting repository's id (B-113 round 1), when the caller knows it, reads a self-qualified

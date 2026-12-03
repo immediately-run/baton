@@ -331,7 +331,7 @@
   },
   "test/model/replay.test.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 12
+      "count": 11
     }
   },
   "test/unit/admin.test.ts": {
