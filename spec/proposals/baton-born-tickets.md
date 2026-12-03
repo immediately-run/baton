@@ -74,8 +74,8 @@ of truth, and a newer change in the ticket source or git updates it at the next 
 | **outcome** | What became of one trigger key (§8.4). |
 
 The issues proposal's episodes are **Baton-born tickets but not instances**: Baton starts them
-from occurrences, with ids from the issue series, and no parent. Its canary episodes are the
-exception: each is an instance of a home parent (§11).
+from occurrences, with ids from the issue series, and no parent. A canary episode is the one
+exception: it is an instance of its home parent (the issues proposal §10.1, and §11 here).
 
 ## 4. Baton-born tickets
 
@@ -112,9 +112,14 @@ exception: each is an instance of a home parent (§11).
   `file(ticket)` export, one of the writing exports R-BTN-74 leaves to the
   [tickets and sources proposal](tickets-and-sources.md). No leg waits on it. A file not written
   within 6 hours is reported (§9, row 12).
-- **After it is written.** The file is the ticket source's. A later change to its fields there
-  updates Baton at the next sync (R-BTN-35). No file, and no change to one, moves a position
-  (R-BTN-39).
+- **After it is written.** The file is the ticket source's. A later change there to a field the
+  ticket source owns (R-BTN-35) updates Baton at the next sync. No file, and no change to one,
+  moves a position (R-BTN-39), and none changes what Baton's own record holds.
+- **Issue tickets are the case where the file holds only Baton's record.** Their fields, counts and
+  episode history are written from what Baton grouped (the issues proposal, §5.4), so an edit to
+  one is shown and changes nothing: no station, no count, no field. Neither proposal yet says
+  whether a person may edit any field of an issue ticket's file, for example its title or tags,
+  and have Baton take it; §12's decision 8 asks the owner.
 - **The sync never posts, closes or drops a Baton-born ticket.** A board without one leaves it as
   it is.
 - **Closed by its course.** An instance that reaches an end station is closed by Baton, with no
@@ -376,10 +381,10 @@ share (its §5.5 and §5.6).
   - Per parent: 30 trigger requests a minute by default, 120 at most.
   - Per tenant: 120 a minute, alarm starts included.
 - **Where they are counted.** Trigger requests are counted and refused `rate-limited`, with
-  `retry_after_s` (R-BTN-135), at the front. The counts are kept in the tenant's **issues object**,
+  `retry_after_s` (R-BTN-135), at the front. The counts are kept in the tenant's **ingest object**,
   the one the issues proposal's reports use (its §5.6 and decision 8), not in the object that
   serves claims and leases. A refused request costs no body read and no turn of that object.
-- **Batching.** The issues object passes accepted triggers to the coordinator in batches, at most
+- **Batching.** The ingest object passes accepted triggers to the coordinator in batches, at most
   one batch a second.
 
 R-BTN-87 is amended to count trigger requests in its envelope.
@@ -514,9 +519,10 @@ The parent's page always shows:
   - its canary (§10.1) is a home parent per bound alert course, whose fire times come from a
     selector as in §5.4, not from Baton's alarm alone. A canary never started, because no runner
     extended the list, is already `failing` by its age;
-  - episodes are Baton-born tickets, not instances, the canary's excepted;
+  - episodes are Baton-born tickets, not instances, except a canary episode, which is an instance
+    of its home parent;
   - decision 1 is a case of §12's decision 1;
-  - its issues object also counts triggers (§8.1).
+  - its ingest object also counts triggers (§8.1).
 
 ## 12. Decisions this needs
 
@@ -531,12 +537,17 @@ The parent's page always shows:
 6. **The numbers** in §5, §6, §7 and §8, and the tenth of the envelope.
 7. **Scope.** This proposal builds orchestration for any work, but the standard courses stay
    software's (the owner, 2026-12-03, on `product.mdx`: "software first").
+8. **Edits to a file that holds only Baton's record** (§4.2). An issue ticket's file is written
+   from Baton's record, and an edit to it changes no station and no count (the issues proposal,
+   §5.4). Either every edit to such a file is ignored, or the ticket source's fields a person may
+   edit (a title, tags) are taken as for any other ticket and the rest ignored.
 
 ## 13. Order of building
 
 1. **Baton-born tickets and manual instances.** §4, the trigger request (§5.3) with `manual`,
-   outcomes (§8.4), the bounds and the issues object (§8; built here if the issues proposal has not
-   built it), retention and export. The parent's page.
+   outcomes (§8.4), the bounds and the ingest object (§8), retention and export. The parent's
+   page. The issues proposal's first build ticket (B-472) builds the ingest object too: whichever
+   of the two lands second reuses the object the first built, and adds its own counts to it.
 2. **Schedules.** The verdict, the stored fire list, the bounded alarm, overdue, `missed` (§5.4).
    The first user is B-50's weekly model check, then the alert canaries.
 3. **The content store.** `std:content@1`, encryption, the CLI's `--input`, leg access, outputs
