@@ -2949,3 +2949,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** the merge leg declined #588 (it changes .baton course launchers, reserved for a human); B-376's merge then moved main past its preflight
 - **Resolution:** checked: round 2 approved the exact head a1fb4b69; npm test on it merged with main 4f342190 passed apart from three S-BTN-12 tests in create-pr-forge.test.ts that timed out at 30 s under four running legs and passed on rerun, on the PR and on main; the checks after vitest passed; leg scripts equal the standard ones. Merged with the guard clear (3e2d6dd9); #598 closes the ticket and archives round 2
 - **Autonomous handling:** B-465 would let the merge leg do this
+
+## 2026-12-03 04:56 — B-442 merged by hand and closed; B-404 retried
+
+- **Host:** bering
+- **Tickets:** B-442 (#577, #600), B-404 (#587)
+- **Why it was needed:** B-442's merge leg ended blocked without merging #577 (a .baton change; its last output only echoed its instructions). B-404's fix leg pushed nothing: its red gate was a fixture timeout that did not recur (npm test passed on the PR and main)
+- **Resolution:** B-442: the leg's preflight passed head d575f3e4 against 2e3bc5b8, still main; the last review approved that head; leg scripts equal the standard ones. Merged with the guard clear (39e2458f); #600 closes the ticket and archives round 3 and its follow-ups. B-404 retried with the owner key and the released CLI
+- **Autonomous handling:** B-465 for the .baton merges; a timeout-only red gate should rerun rather than send a no-op fix
