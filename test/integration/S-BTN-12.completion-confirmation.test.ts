@@ -20,7 +20,7 @@ const sync = (next: Label) => {
     // R-BTN-62: the run's number first, from the real route.
     observe: async () => {
       const o = await observe();
-      pending = o.json.unconfirmed ?? [];
+      pending = (o.json as { unconfirmed?: typeof pending }).unconfirmed ?? [];
       return o.status === 200 ? o.json : { ok: false, code: o.json.code ?? `HTTP ${o.status}` };
     },
     readHead: async (): Promise<Head> => (await syncCall('/v1/sync/head')).json(),
