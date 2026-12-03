@@ -127,7 +127,8 @@ interface LegProgress {
 
 type LegOutcome = { kind: 'contract-input'; detail: string | null } | { kind: 'ok'; result: unknown } | { kind: 'crashed'; error: string; errorType?: unknown } | { kind: 'missing' } | { kind: 'lease-lost' } | { kind: 'past-deadline' } | { kind: 'host-placement' };
 
-type TicketVersionCheck = { why: string | null; read: { version: string; read_digest: string } | null; ticket?: unknown; placementFailed?: true };
+type TicketVersionCheck = { why: string | null; read: { version: string; read_digest: string } | null; ticket?: unknown }
+  | { startFailed: typeof HOST_PLACEMENT_END | 'released:cannot-finish:transient'; why: string | null };
 
 interface LegExecution {
   outcome: LegOutcome;
@@ -154,7 +155,7 @@ interface ClaimHost {
   isStopping(): boolean;
   isDraining(): boolean;
   homeAdvanced?(): void;
-  placementFailed?(): void;
+  placementFailed?(kind: SessionKind): void;
   legPlaced?(): void;
 }
 
@@ -382,7 +383,7 @@ export class ClaimRun {
       }
       return handle;
     } catch (e) {
-      if (isPlacementFailure(e)) this.host.placementFailed?.();
+      if (isPlacementFailure(e)) this.host.placementFailed?.(kind);
       throw e;
     }
   }
@@ -536,8 +537,8 @@ export class ClaimRun {
     try {
       handle = await this.startSession('source', { session_id: `source-${randomBytes(6).toString('hex')}`, snapshot_sha: String(claim.snapshot_sha ?? ''), paths: [scratch], env: this.baseEnv() });
     } catch (e) {
-      if (isPlacementFailure(e)) return { why: null, read: null, placementFailed: true };
-      return { why: `the executor could not start the ticket source's session (${msg(e)})`, read: null };
+      if (isPlacementFailure(e)) return { startFailed: HOST_PLACEMENT_END, why: null };
+      return { startFailed: 'released:cannot-finish:transient', why: `the executor could not start the ticket source's session (${msg(e)})` };
     }
     try {
       const call = async (fn: string, args: unknown[]) => {
@@ -794,10 +795,11 @@ export class ClaimRun {
     // against Baton's record as before. B-190: a read that succeeded is the claim's recorded
     // read — its digest joins every run's inputs (R-BTN-84), reported on each advance.
     const versionCheck: TicketVersionCheck = reattached ? { why: null, read: null } : await this.verifyTicketVersion(claim, course.scratch);
-    if (versionCheck.placementFailed) {
+    if ('startFailed' in versionCheck) {
+      if (versionCheck.why != null) this.o.log(`baton: ${ticket} — ${versionCheck.why}`);
       dropCourse(course.scratch);
       rmSync(scratch, { recursive: true, force: true });
-      return await this.finish(claimId, { end_reason: HOST_PLACEMENT_END, reached: claim.station, ...(claim.legs?.[0] ? { next: claim.legs[0] } : {}) }, null);
+      return await this.finish(claimId, { end_reason: versionCheck.startFailed, reached: claim.station, ...(claim.legs?.[0] ? { next: claim.legs[0] } : {}) }, null);
     }
     if (versionCheck.why != null) {
       this.o.log(`baton: ${ticket}'s ticket moved under the claim — ${versionCheck.why}`);
