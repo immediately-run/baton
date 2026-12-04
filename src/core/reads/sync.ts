@@ -71,12 +71,12 @@ export const SYNC_READS: ReadRoute[] = [
 
       const h = cx.sql<{ sha: string | null; observation: number; last_handed_out: number; handed_out_at: number | null; source_kind: string | null; source_versions: string | null;
         sync_cli_version: string | null; sync_missing_evidence: number;
-        parent_sha: string | null; received_at: number | null; ticket_count: number | null; course_sources_json: string | null }>(
+        parent_sha: string | null; received_at: number | null; ticket_count: number | null; course_sources_json: string | null; posted_by: string | null }>(
         `SELECT h.sha, h.observation, h.last_handed_out, h.handed_out_at, h.source_kind, h.source_versions, h.sync_cli_version, h.sync_missing_evidence,
-           s.parent_sha, s.received_at, s.ticket_count, s.course_sources_json
+           s.parent_sha, s.received_at, s.ticket_count, s.course_sources_json, s.posted_by
          FROM board_head h LEFT JOIN board_snapshots s ON s.repository_id = h.repository_id AND s.sha = h.sha WHERE h.repository_id = ?`, repository)[0] ?? null;
       const head = h?.sha
-        ? { sha: h.sha, parent_sha: h.parent_sha, received_at: h.received_at, ticket_count: h.ticket_count, observation: h.observation,
+        ? { sha: h.sha, parent_sha: h.parent_sha, received_at: h.received_at, ticket_count: h.ticket_count, observation: h.observation, posted_by: h.posted_by,
             source: h.source_kind ? { kind: h.source_kind, versions: h.source_versions } : null,
             // B-315 (R-BTN-134): each branch source, the commit read, and the owner's warning.
             ...(h.course_sources_json ? { course_sources: Object.fromEntries(Object.entries(JSON.parse(h.course_sources_json) as Record<string, { branch: string; sha: string }>)
@@ -108,7 +108,7 @@ export const SYNC_READS: ReadRoute[] = [
         since, repository)[0] ?? null;
 
       const held = cx.sql<Row>(
-        `SELECT sha, parent_sha, head_sha, ticket_count, received_at, auto_accept_at, accepted_at FROM held_snapshots
+        `SELECT sha, parent_sha, head_sha, ticket_count, received_at, auto_accept_at, accepted_at, posted_by FROM held_snapshots
          WHERE repository_id = ? ORDER BY received_at`, repository);
       const waiting = held.filter((x) => x.accepted_at == null).length;
 
