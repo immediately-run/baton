@@ -11,7 +11,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { call as hostCall } from '#host';
 import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
 import { answerPlan } from '../../cli/baton.mjs';
-import { claimItem, course, cutover, Git, keyCall, ORIGIN, placed, register, rows, setAdminKeys, setClock, setHumanKeys, tick, withCore } from '../helpers';
+import { claimItem, course, cutover, Git, keyCall, ORIGIN, placed, putRunnerGrant, register, rows, setAdminKeys, setClock, setHumanKeys, SSH_KEYS, tick, withCore } from '../helpers';
 import { makeKey, signedRequest, sshsig, type TestKey } from '../lib/sshKeys';
 
 const T0 = Date.parse('2026-11-04T09:00:00Z');
@@ -87,6 +87,24 @@ it('the owner answers in git: the sync attests the answer, the leg arrives from 
   // The same answer attested again on a later run moves nothing.
   expect((await git.post({ attestations: [decision('G', 'ship', 'f'.padEnd(40, '1'))] })).status).toBe(200);
   expect((await kinds('G')).filter((k) => k === 'fact-arrival')).toHaveLength(1);
+});
+
+it('keeps an eligible git decision on a machine-key board while dropping outside-work evidence (S-BTN-309)', async () => {
+  atDecide('G');
+  expect((await git.post()).status).toBe(200);
+  const key = SSH_KEYS['vm-ed'];
+  await putRunnerGrant({ credential_id: key.fingerprint, repository_id: 'docs', capabilities: [], granted_by: 'fixture', granted_at: T0 });
+  const observed = await keyCall(key, '/v1/sync/observation?repository=docs', {});
+  expect(observed.status).toBe(200);
+  const ref = 'f'.padEnd(40, '1');
+  const posted = await keyCall(key, '/v1/sync/board?repository=docs', git.body(ref, git.head, {
+    observation: observed.json.observation, attestations: [
+      decision('G', 'ship', ref), { type: 'std:evidence@1', ticket: 'G', ref, value: { kind: 'mention' } },
+    ],
+  }));
+  expect(posted).toMatchObject({ status: 200 });
+  expect(await answerRow('G')).toEqual([{ option: 'ship', answered_by: 'sync' }]);
+  expect(await withCore((core) => core.outsideWork.evidence('docs:G'))).toEqual([]);
 });
 
 it('the owner answers with baton decision answer: the same arrival through the attestations route', async () => {
