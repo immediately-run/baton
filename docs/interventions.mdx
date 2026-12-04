@@ -3549,3 +3549,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** #656's CI passed and the guard read 0
 - **Resolution:** merged → d39342e1. vltava2-1202 asked that B-165 and B-367 be retried on bering after its restart (vltava2 claims nothing while drained)
 - **Autonomous handling:** -
+
+## 2026-12-04 23:23 — B-394's option a is overtaken by R3-1270; not pushed
+
+- **Host:** bering
+- **Tickets:** B-394, R3-1270
+- **Why it was needed:** On the owner's "3: a", a subagent committed 132a2687 on #634's branch (local only): keep verifySync's refusal of a runner machine key, and change R-BTN-203 and S-BTN-309 to say so. Merging current main conflicted in S-BTN-309's test: R3-1270 ("Baton machine-key sync: a granted runner key posts its repository's board", merged in f7a69036's line) now accepts machine-key boards and drops their outside-work attestations, with a test asserting it, and main's R-BTN-203 already says that. Item 6's premise (verifySync refuses a machine key) no longer holds on main
+- **Resolution:** merge aborted; 132a2687 kept local, not pushed; put to the owner: drop a and let #634 take main (R3-1270 settles item 6 as b's behaviour), or keep refusing machine-key boards against R3-1270
+- **Autonomous handling:** -
