@@ -1,0 +1,15 @@
+---
+title: B-391 review round 3
+description: Approval of the course-change fallback for a closed self-loop whose leg was removed.
+---
+
+[Baton #630](https://github.com/immediately-run/baton/pull/630) was reviewed at
+`b3f2eea435a4b4715c8c2bf041140e6f1f7b252e`
+([review](https://github.com/immediately-run/baton/pull/630#pullrequestreview-6183167117)).
+The verdict was [approve](https://github.com/immediately-run/baton/pull/630#issuecomment-7401091038).
+
+No findings remained open. The removed-leg race now releases the claim without recording a finish
+or a failed attempt. Both HTTP hosts verify that capacity returns, and the Node runner verifies
+hand-off and slot reuse after a git close. The unchanged and moved departures still settle as
+suspensions. The review also confirmed that the end payload documents the field, its release
+fallback, and the run's departure station.
