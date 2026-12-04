@@ -3043,10 +3043,10 @@ export class Claims {
       `SELECT t.id, t.course_id AS course, t.repository_id AS repository, s.station, s.next_leg AS leg,
         json_extract(o.exhausted_retry_position, '$.leg') AS failed_leg,
         json_extract(o.exhausted_retry_position, '$.held_at') AS held_at, r.exhausted_retry_s
-       FROM ticket_overrides o JOIN tickets t ON t.id = o.ticket_id JOIN repositories r ON r.id = t.repository_id
+       FROM conditions d CROSS JOIN ticket_overrides o ON o.ticket_id = d.ticket_id
+       JOIN tickets t ON t.id = o.ticket_id JOIN repositories r ON r.id = t.repository_id
        JOIN ticket_stations s ON s.ticket_id = t.id
-       JOIN conditions d ON d.ticket_id = t.id AND d.type = 'baton.retries' AND d.outcome = 'open'
-       WHERE o.hold = 1 AND o.hold_reason = 'attempts-exhausted'
+       WHERE d.type = 'baton.retries' AND d.outcome = 'open' AND o.hold = 1 AND o.hold_reason = 'attempts-exhausted'
          AND (o.exhausted_retry_position IS NULL OR json_extract(o.exhausted_retry_position, '$.awaiting_alarm') = 1)
          AND r.retired_at IS NULL AND (held_at IS NULL OR held_at + 1000 * r.exhausted_retry_s <= ?) AND s.next_leg IS NOT NULL
          AND t.status NOT IN ('done', 'withdrawn', 'superseded')

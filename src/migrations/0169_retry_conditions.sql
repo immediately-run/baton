@@ -1,4 +1,9 @@
 -- S-BTN-131: old retry, contract and stall decisions become non-blocking conditions.
+CREATE INDEX IF NOT EXISTS conditions_open_by_type ON conditions(type, ticket_id) WHERE outcome = 'open';
+-- The alarm reconciles these together; do not visit unrelated open conditions on every tick.
+CREATE INDEX IF NOT EXISTS conditions_open_queue_health ON conditions(id)
+  WHERE outcome = 'open' AND type IN ('baton.unclaimable', 'baton.runner-starved', 'baton.no-runner');
+
 INSERT INTO conditions (repository_id, ticket_id, type, disposition, severity, raised_at, detail_json, restarts_json)
 SELECT t.repository_id, d.ticket_id, replace(d.decision_id, ':', '.'), 'suspend',
   CASE WHEN d.decision_id = 'baton.contract' THEN 'high' ELSE 'normal' END,

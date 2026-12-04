@@ -343,7 +343,7 @@ export class Conditions {
 
   closeCore(repo: string, type: string, ref: string | null, ticket: string | null = null) {
     this.exec(`UPDATE conditions SET outcome = 'closed', closed_at = ?, closed_how = 'cause-ended'
-      WHERE repository_id = ? AND type = ? AND ticket_id IS ? AND COALESCE(ref, '') = ? AND outcome = 'open'`, this.c.now(), repo, type, ticket, ref ?? '');
+      WHERE repository_id = ? AND type = ? AND COALESCE(ticket_id, '') = ? AND COALESCE(ref, '') = ? AND outcome = 'open'`, this.c.now(), repo, type, ticket ?? '', ref ?? '');
   }
 
   /** S-BTN-131: core suspends sit on the ticket, but do not gate it. */

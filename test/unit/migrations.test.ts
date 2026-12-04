@@ -14,7 +14,7 @@ import type { Baton } from '../../src/cloudflare/baton';
 import { claimItem, cutover, Git, hbBody, ORIGIN, register, sha256, syncToken, withCore } from '../helpers';
 import { makeKey, signedRequest } from '../lib/sshKeys';
 
-import { clearImportTarget, dropDerivedSchema, rewindOutsideNeeds, seedPendingPersonNeed, seedSoakPosition, seedPreTierDropBoard, seedRegressionState, setTierDropReady, setTierDropRank, TIER_DROP_FORGE_REPO } from '../lib/migrationRewind';
+import { clearImportTarget, dropDerivedSchema, rewindOutsideNeeds, seedPendingPersonNeed, seedSoakPosition, seedPreTierDropBoard, seedRegressionState, seedRetryDecisionMigration, setTierDropReady, setTierDropRank, TIER_DROP_FORGE_REPO } from '../lib/migrationRewind';
 import { seedAdminRunnerSql, seedLegacyReviewerSql, seedSettingsSql } from '../helpers';
 
 describe('migration 0169: S-BTN-131 core suspends', () => {
@@ -22,8 +22,7 @@ describe('migration 0169: S-BTN-131 core suspends', () => {
     expect((await new Git().add('A').post()).status).toBe(200);
     await withCore((core) => {
       const sql = core.store;
-      sql.exec(`INSERT INTO ticket_decisions (ticket_id, decision_id, asks, source) VALUES
-        ('docs:A', 'baton:retries', 'owner', 'baton'), ('docs:A', 'legacy', 'owner', 'sync')`);
+      seedRetryDecisionMigration(sql);
       core.blocks.write(['docs:A'], ['decision']);
       sql.exec(MIGRATIONS.find((m) => m.id === 169)!.sql);
       expect(sql.exec(`SELECT type, disposition, outcome, default_restart FROM conditions WHERE ticket_id = 'docs:A' AND type = 'baton.retries'`).toArray())
