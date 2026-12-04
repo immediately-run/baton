@@ -1,0 +1,10 @@
+---
+title: B-388 review round 6
+description: Generated legs keep batch SSH without writable scratch and preserve Git's system include budget.
+---
+
+**Reviewed head:** `836eb13535d1b1d126303f5f8475ee70112385b4`.
+**Verdict:** [changes](https://github.com/immediately-run/baton/pull/633#pullrequestreview-6184668956).
+
+- [Blocking: default SSH fails without writable TMPDIR](https://github.com/immediately-run/baton/pull/633#discussion_r4796448617). Generated-leg closes now check for a configured SSH command in Git's existing configuration and supply the batch default only when it is absent. The staged-wrapper regression pushes with a nonexistent TMPDIR and no executable scratch.
+- [Blocking: system config overlay spends one include level](https://github.com/immediately-run/baton/pull/633#discussion_r4796448629). The generated-leg push no longer overlays system config. The fixture pushes both directly and through the staged wrapper with ten relative include edges to the configured transport.

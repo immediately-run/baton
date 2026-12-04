@@ -1,8 +1,8 @@
 // src/defaults/stub-runtime.ts
-import { execFileSync as execFileSync3, spawn } from "node:child_process";
-import { existsSync, lstatSync as lstatSync2, mkdtempSync as mkdtempSync2, readFileSync as readFileSync3, rmSync as rmSync3, symlinkSync, writeFileSync as writeFileSync2 } from "node:fs";
-import { tmpdir as tmpdir2 } from "node:os";
-import { basename as basename2, join as join5 } from "node:path";
+import { execFileSync as execFileSync3, spawn as spawn2 } from "node:child_process";
+import { existsSync, lstatSync as lstatSync2, mkdtempSync as mkdtempSync3, readFileSync as readFileSync3, rmSync as rmSync4, symlinkSync, writeFileSync as writeFileSync3 } from "node:fs";
+import { tmpdir as tmpdir3 } from "node:os";
+import { basename as basename2, join as join6 } from "node:path";
 import { pathToFileURL } from "node:url";
 
 // src/runner/legClient.mjs
@@ -161,14 +161,14 @@ var HARNESS_ADAPTERS = [
   {
     name: "opencode",
     agentCommand: `opencode run --auto --model zai-coding-plan/glm-5.3 ${quotedBriefing}`,
-    activityPaths(checkout, { createHash: createHash3, readdirSync: readdirSync3, homedir: homedir2, join: join6, env }) {
-      const root = join6(env.XDG_DATA_HOME || join6(homedir2(), ".local", "share"), "opencode");
+    activityPaths(checkout, { createHash: createHash3, readdirSync: readdirSync3, homedir: homedir2, join: join7, env }) {
+      const root = join7(env.XDG_DATA_HOME || join7(homedir2(), ".local", "share"), "opencode");
       const dashed = checkout.split("/").join("-");
-      const paths = [join6(root, "opencode.db"), join6(root, "opencode.db-wal"), join6(root, "opencode.db-shm"), join6(root, "project", dashed)];
-      const snapshots = join6(root, "snapshot");
+      const paths = [join7(root, "opencode.db"), join7(root, "opencode.db-wal"), join7(root, "opencode.db-shm"), join7(root, "project", dashed)];
+      const snapshots = join7(root, "snapshot");
       const key = createHash3("sha1").update(checkout).digest("hex");
       try {
-        for (const instance of readdirSync3(snapshots)) paths.push(join6(snapshots, instance, key));
+        for (const instance of readdirSync3(snapshots)) paths.push(join7(snapshots, instance, key));
       } catch {
       }
       return paths;
@@ -178,11 +178,11 @@ var HARNESS_ADAPTERS = [
   {
     name: "claude-code",
     agentCommand: `claude -p --permission-mode bypassPermissions --model sonnet ${quotedBriefing}`,
-    activityPaths(checkout, { homedir: homedir2, join: join6, readdirSync: readdirSync3, realpathSync: realpathSync3, env }) {
-      const projects = join6(env.CLAUDE_CONFIG_DIR || join6(homedir2(), ".claude"), "projects");
+    activityPaths(checkout, { homedir: homedir2, join: join7, readdirSync: readdirSync3, realpathSync: realpathSync3, env }) {
+      const projects = join7(env.CLAUDE_CONFIG_DIR || join7(homedir2(), ".claude"), "projects");
       const override = env.CLAUDE_CODE_PROJECT_DIR_NAME;
       if (override && override !== "." && override !== ".." && !/[\\/]/.test(override)) {
-        return [join6(projects, override)];
+        return [join7(projects, override)];
       }
       let cwd = checkout;
       try {
@@ -190,10 +190,10 @@ var HARNESS_ADAPTERS = [
       } catch {
       }
       const key = cwd.replace(/[^a-zA-Z0-9]/g, "-");
-      if (key.length <= 200) return [join6(projects, key)];
+      if (key.length <= 200) return [join7(projects, key)];
       const prefix = key.slice(0, 200) + "-";
       try {
-        return readdirSync3(projects, { withFileTypes: true }).filter((entry) => entry.isDirectory() && entry.name.startsWith(prefix)).map((entry) => join6(projects, entry.name));
+        return readdirSync3(projects, { withFileTypes: true }).filter((entry) => entry.isDirectory() && entry.name.startsWith(prefix)).map((entry) => join7(projects, entry.name));
       } catch {
         return [];
       }
@@ -404,7 +404,11 @@ function dibberWords(settings, env = process.env) {
 }
 
 // src/defaults/git.mjs
-import { execFile, execFileSync } from "node:child_process";
+import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
+import { accessSync, constants, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join as join3, resolve as resolve2 } from "node:path";
+import { fileURLToPath } from "node:url";
 
 // src/client/git-env.mjs
 var GIT_NONINTERACTIVE_ENV = {
@@ -418,6 +422,10 @@ var GIT_NONINTERACTIVE_ENV = {
 var GIT_TIMEOUT_MS = 3e4;
 var argv = (root, args) => root == null ? args : ["-C", root, ...args];
 var { GIT_SSH_COMMAND: defaultSsh, ...noPrompts } = GIT_NONINTERACTIVE_ENV;
+var installedSsh = () => {
+  const asset = true ? false : "./baton-transport/ssh";
+  return asset && fileURLToPath(new URL(asset, import.meta.url));
+};
 var limits = ({ timeoutMs = GIT_TIMEOUT_MS, cwd, env, maxBuffer = 16 << 20 }) => ({
   cwd,
   timeout: timeoutMs,
@@ -425,27 +433,101 @@ var limits = ({ timeoutMs = GIT_TIMEOUT_MS, cwd, env, maxBuffer = 16 << 20 }) =>
   maxBuffer,
   env: { ...process.env, LC_ALL: "C", ...noPrompts, ...env }
 });
-function sshProbe(root, args) {
-  let i = 0;
-  while (args[i] === "-c" || args[i] === "--config-env" || args[i] === "-C" || args[i]?.startsWith("--config-env=")) {
-    i += args[i].startsWith("--config-env=") ? 1 : 2;
+function needsPortableSsh(env) {
+  if (env.GIT_SSH_COMMAND != null || env.GIT_SSH != null) return false;
+  const installed = installedSsh();
+  if (installed) {
+    try {
+      accessSync(installed, constants.X_OK);
+      env.GIT_SSH = installed;
+      return false;
+    } catch (e) {
+      if (!e?.code) throw e;
+    }
   }
-  return argv(root, [...args.slice(0, i), "config", "--get", "core.sshCommand"]);
+  env.GIT_SSH = "/dev/null/baton-batch-ssh-unavailable";
+  return true;
+}
+var noCleanup = () => {
+};
+function portableSsh(root, args, opts, probe) {
+  const { env } = opts;
+  let i = 0;
+  let cwd = resolve2(opts.cwd ?? process.cwd(), root ?? ".");
+  for (; args[i]?.startsWith("-"); i++) {
+    if (args[i] === "-C" && args[i + 1]) cwd = resolve2(cwd, args[i + 1]);
+    if (["-C", "-c", "--config-env", "--git-dir", "--work-tree", "--namespace"].includes(args[i])) i++;
+  }
+  if (args[i] == null || args[i] === "config" || args[i] === "var") return noCleanup;
+  if (args[i] !== "clone") {
+    const configEnv = { ...env };
+    delete configEnv.GIT_CONFIG;
+    const result = probe(argv(root, [...args.slice(0, i), "config", "--includes", "--get", "core.sshCommand"]), opts.cwd, configEnv, false);
+    const useDefaultIfMissing = ({ status: status2 }) => {
+      if (status2 === 1) env.GIT_SSH_COMMAND = defaultSsh;
+      return noCleanup;
+    };
+    return typeof result?.then === "function" ? result.then(useDefaultIfMissing) : useDefaultIfMissing(result);
+  }
+  let system;
+  if (env.GIT_CONFIG_NOSYSTEM != null && !/^(?:|false|no|off|0)$/i.test(env.GIT_CONFIG_NOSYSTEM)) {
+    if (!/^(?:true|yes|on|1)$/i.test(env.GIT_CONFIG_NOSYSTEM)) return noCleanup;
+  } else if (env.GIT_CONFIG_SYSTEM != null) {
+    if (env.GIT_CONFIG_SYSTEM) system = resolve2(cwd, env.GIT_CONFIG_SYSTEM);
+  } else {
+    const fromProbe = ({ status: status2, stdout, stderr }) => {
+      const origin = parseSystemOrigin(status2, stdout, stderr);
+      return origin == null ? noCleanup : writePortableConfig(env, origin && resolve2(cwd, origin));
+    };
+    const result = probe(SYSTEM_ORIGIN, cwd, env, true);
+    return typeof result?.then === "function" ? result.then(fromProbe) : fromProbe(result);
+  }
+  return writePortableConfig(env, system);
+}
+function writePortableConfig(env, system) {
+  let dir;
+  try {
+    dir = mkdtempSync(join3(resolve2(tmpdir()), "baton-git-config-"));
+    const config = join3(dir, "config");
+    const include = system ? `[include]
+	path = "${system.replace(/[\\"\n\t\b]/g, (char) => JSON.stringify(char).slice(1, -1))}"
+` : "";
+    writeFileSync(config, `[core]
+	sshCommand = ${defaultSsh}
+${include}`, { mode: 384 });
+    env.GIT_CONFIG_SYSTEM = config;
+    delete env.GIT_CONFIG_NOSYSTEM;
+    return () => removeScratch(dir);
+  } catch (e) {
+    if (dir != null) removeScratch(dir);
+    if (!e?.code) throw e;
+    return noCleanup;
+  }
+}
+var SYSTEM_ORIGIN = ["config", "--system", "--no-includes", "--null", "--show-origin", "--name-only", "--list"];
+function parseSystemOrigin(status2, stdout, stderr) {
+  if (status2 !== 0) return status2 === 128 && stderr?.includes("No such file or directory") ? "" : null;
+  const origin = stdout.split("\0", 1)[0];
+  return !origin ? "" : origin.startsWith("file:") ? origin.slice("file:".length) : null;
+}
+function removeScratch(dir) {
+  try {
+    rmSync(dir, { recursive: true, force: true });
+  } catch (e) {
+    if (!e?.code) throw e;
+  }
 }
 function gitSync(root, args, limitsOpts, output) {
   const opts = limits(limitsOpts);
   const start = performance.now();
-  if (opts.env.GIT_SSH_COMMAND == null && opts.env.GIT_SSH == null) {
-    try {
-      execFileSync("git", sshProbe(root, args), { ...opts, stdio: ["ignore", "ignore", "pipe"] });
-    } catch (e) {
-      if (e.status !== 1) throw e;
-      opts.env.GIT_SSH_COMMAND = defaultSsh;
-    }
+  const cleanup = needsPortableSsh(opts.env) ? portableSsh(root, args, opts, (probeArgs, cwd, env, capture) => spawnSync("git", probeArgs, { ...opts, cwd, env, encoding: "utf8", stdio: capture ? ["ignore", "pipe", "pipe"] : "ignore" })) : noCleanup;
+  try {
+    opts.timeout -= Math.ceil(performance.now() - start);
+    if (opts.timeout <= 0) throw Object.assign(new Error("git timed out before dispatch"), { code: "ETIMEDOUT" });
+    return execFileSync("git", argv(root, args), { ...opts, ...output });
+  } finally {
+    cleanup();
   }
-  opts.timeout -= Math.ceil(performance.now() - start);
-  if (opts.timeout <= 0) throw Object.assign(new Error("git timed out before dispatch"), { code: "ETIMEDOUT" });
-  return execFileSync("git", argv(root, args), { ...opts, ...output });
 }
 function git(root, args, options = {}) {
   const { input, stdio = [input == null ? "ignore" : "pipe", "pipe", "pipe"] } = options;
@@ -458,9 +540,9 @@ function gitBuffer(root, args, options = {}) {
 }
 
 // src/defaults/read-only-workspace.ts
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync as readFileSync2, realpathSync as realpathSync2, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join as join3, relative, sep } from "node:path";
+import { lstatSync, mkdirSync, mkdtempSync as mkdtempSync2, readFileSync as readFileSync2, realpathSync as realpathSync2, rmSync as rmSync2, writeFileSync as writeFileSync2 } from "node:fs";
+import { tmpdir as tmpdir2 } from "node:os";
+import { dirname, join as join4, relative, sep } from "node:path";
 var OBJECT_ID = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
 var CONTROL = /* @__PURE__ */ new Set([
   ".git",
@@ -486,24 +568,24 @@ function readOnlyWorkspace(ctx, instructions, git2, byteLimit) {
   }
   const base = git2(["merge-base", sha2, head]).toString().trim();
   const diff = ["diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--no-relative", "--ignore-submodules=none"];
-  const tmp = realpathSync2(tmpdir());
+  const tmp = realpathSync2(tmpdir2());
   for (const checkout of [ctx.checkout, ctx.review_store]) {
     const fromCheckout = relative(realpathSync2(checkout), tmp);
     if (fromCheckout === "" || fromCheckout !== ".." && !fromCheckout.startsWith(`..${sep}`)) {
       throw new Error("reads_only needs a temporary directory outside the checkout");
     }
   }
-  const cwd = mkdtempSync(join3(tmp, "baton-review-"));
-  const cleanup = () => rmSync(cwd, { recursive: true, force: true });
+  const cwd = mkdtempSync2(join4(tmp, "baton-review-"));
+  const cleanup = () => rmSync2(cwd, { recursive: true, force: true });
   let bytes = 0;
   const save = (path, content) => {
     bytes += Buffer.byteLength(content);
     if (bytes > byteLimit) throw new Error("reads_only review data exceeds the workspace limit");
     mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, content, { mode: 384, flag: "wx" });
+    writeFileSync2(path, content, { mode: 384, flag: "wx" });
   };
   try {
-    save(join3(cwd, "review.diff"), git2([...diff, base, head, "--"]));
+    save(join4(cwd, "review.diff"), git2([...diff, base, head, "--"]));
     const raw = git2([...diff, "--raw", "-z", "--no-abbrev", base, head, "--"]);
     const decoded = raw.toString("utf8");
     if (!raw.equals(Buffer.from(decoded))) throw new Error("reads_only needs UTF-8 Git paths");
@@ -514,20 +596,20 @@ function readOnlyWorkspace(ctx, instructions, git2, byteLimit) {
       const parts = records[i + 1].split("/");
       if (parts.some((name) => !name || name === "." || name === ".." || name.includes("\\") || CONTROL.has(name.toLowerCase()))) continue;
       if (!OBJECT_ID.test(oid2)) throw new Error("invalid blob id in reads_only diff");
-      save(join3(cwd, "changes", ...parts), git2(["cat-file", "blob", oid2]));
+      save(join4(cwd, "changes", ...parts), git2(["cat-file", "blob", oid2]));
     }
-    const instructionFile = instructions == null ? "" : join3(cwd, "instructions.md");
+    const instructionFile = instructions == null ? "" : join4(cwd, "instructions.md");
     if (instructions != null) save(instructionFile, instructions);
     let ticket = "";
     if (ctx.ticket.file) {
       const stat = lstatSync(ctx.ticket.file);
       if (!stat.isFile() || stat.size > byteLimit - bytes) throw new Error("invalid reads_only ticket file");
-      ticket = join3(cwd, "ticket.md");
+      ticket = join4(cwd, "ticket.md");
       save(ticket, readFileSync2(ctx.ticket.file));
     } else if (ctx.ticket.version) {
       throw new Error("reads_only needs verified ticket text from the ticket source");
     } else if (ctx.ticket.path && git2(["--literal-pathspecs", "ls-tree", "-z", sha2, "--", ctx.ticket.path]).length) {
-      ticket = join3(cwd, "ticket.md");
+      ticket = join4(cwd, "ticket.md");
       save(ticket, git2(["cat-file", "blob", `${sha2}:${ctx.ticket.path}`]));
     }
     return { cwd, instructions: instructionFile, ticket, cleanup };
@@ -1846,8 +1928,8 @@ async function retryPush(push, signal) {
 }
 
 // src/defaults/ticket-state.ts
-import { rmSync as rmSync2 } from "node:fs";
-import { join as join4 } from "node:path";
+import { rmSync as rmSync3 } from "node:fs";
+import { join as join5 } from "node:path";
 
 // src/defaults/tickets-markdown.ts
 function parseFrontmatter(text) {
@@ -1985,7 +2067,7 @@ function ticketsBranch(checkout, named, run2 = exec) {
 var tmpIndexName = "baton-ticket-index";
 function tmpIndex(checkout, run2 = exec) {
   const rel = run2("git", ["rev-parse", "--git-path", tmpIndexName], checkout).trim();
-  return /^\//.test(rel) ? rel : join4(checkout, rel);
+  return /^\//.test(rel) ? rel : join5(checkout, rel);
 }
 function itemSchemaPath(ticketPath) {
   const dir = ticketPath.split("/").slice(0, -1).join("/");
@@ -2118,7 +2200,7 @@ async function closeTicket(ctx, result, run2 = exec) {
       const next = text.endsWith("\n") ? setMachineKeys(text, state) : `${setMachineKeys(text, state)}
 `;
       const blob = git2(["hash-object", "-w", "--stdin"], { input: next });
-      rmSync2(index, { force: true });
+      rmSync3(index, { force: true });
       git2(["read-tree", parent], { env });
       git2(["update-index", "--add", "--cacheinfo", `100644,${blob},${ctx.ticket.path}`], { env });
       const tree = git2(["write-tree"], { env });
@@ -2139,8 +2221,8 @@ async function closeTicket(ctx, result, run2 = exec) {
       return commit;
     }
   } finally {
-    rmSync2(index, { force: true });
-    rmSync2(`${index}.lock`, { force: true });
+    rmSync3(index, { force: true });
+    rmSync3(`${index}.lock`, { force: true });
   }
 }
 
@@ -2919,7 +3001,7 @@ function hasPath(checkout, sha2, rel) {
 }
 function ticketTextOf({ ticket, checkout }) {
   try {
-    return ticket.file ? readFileSync3(ticket.file, "utf8") : ticket.path ? readFileSync3(join5(checkout, ticket.path), "utf8") : null;
+    return ticket.file ? readFileSync3(ticket.file, "utf8") : ticket.path ? readFileSync3(join6(checkout, ticket.path), "utf8") : null;
   } catch (e) {
     if (e.code !== "ENOENT") throw e;
     throw new LegError("error.spec", `the leg cannot read its ticket file: ${e.message}`);
@@ -3015,15 +3097,15 @@ function makeLeg({ course, leg, reads, spec, overridePath, shipped }) {
       const overrideSha = ctx.signed_control?.overrides;
       const readSha = !spec.tests && typeof overrideSha === "string" && overrideSha !== "" ? overrideSha : sha2;
       if (!hasPath(ctx.checkout, readSha, overridePath)) return standard2(ctx);
-      const dir = mkdtempSync2(join5(tmpdir2(), "baton-override-"));
+      const dir = mkdtempSync3(join6(tmpdir3(), "baton-override-"));
       try {
-        const file = join5(dir, basename2(overridePath));
-        writeFileSync2(file, show(ctx.checkout, readSha, overridePath));
+        const file = join6(dir, basename2(overridePath));
+        writeFileSync3(file, show(ctx.checkout, readSha, overridePath));
         const mod = await import(pathToFileURL(file).href);
         if (typeof mod.run !== "function") throw new LegError("error.spec", overridePath + " exports no run(ctx, standard)");
         return await mod.run(ctx, standard2);
       } finally {
-        rmSync3(dir, { recursive: true, force: true });
+        rmSync4(dir, { recursive: true, force: true });
       }
     },
     close(ctx, result) {
@@ -3188,10 +3270,10 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
     OUTPUT_MAX
   ) : null;
   const cwd = workspace?.cwd ?? ctx.checkout;
-  const dir = workspace || text == null ? null : mkdtempSync2(join5(tmpdir2(), "baton-leg-"));
-  const instructions = workspace?.instructions ?? (dir == null ? "" : join5(dir, `${leg}.md`));
+  const dir = workspace || text == null ? null : mkdtempSync3(join6(tmpdir3(), "baton-leg-"));
+  const instructions = workspace?.instructions ?? (dir == null ? "" : join6(dir, `${leg}.md`));
   try {
-    if (dir != null && text != null) writeFileSync2(instructions, text);
+    if (dir != null && text != null) writeFileSync3(instructions, text);
     const [command, ...words] = agentWords;
     if (command === void 0) throw new LegError("error.spec", ".baton/baton.json names no agent_command to run");
     const envWrapper = process.env.BATON_AGENT_WRAPPER;
@@ -3205,13 +3287,13 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
     }
     if (process.env.BATON_VERBOSE) process.stderr.write(heading + "agent_command: " + agentCommand + (wrapper != null ? "; wrapper: " + wrapper : "") + "; argv: " + argv2.join(" ") + "\n");
     const startedAt = (/* @__PURE__ */ new Date()).getTime();
-    const wrapperLog = join5(ctx.checkout, ".baton", "logs", `${ctx.ticket.id}-${leg}.log`);
+    const wrapperLog = join6(ctx.checkout, ".baton", "logs", `${ctx.ticket.id}-${leg}.log`);
     const adapterPaths = runtimeAgentActivityPaths(ctx.agent_activity, agentWords, cwd, restricted ? restricted.env : process.env);
     const lastOutput = (so, se) => (so + "\n" + se).split("\n").map((l) => l.trimEnd()).filter((l) => l.trim() !== "").slice(-20).join("\n  ");
     const answerRule = ask && `print ${ask.values.join(" or ")} as your last line${names ? ", then the URL of the PR to write it on when it is not the checkout branch's" : ""}`;
-    const runOnce = (extra) => new Promise((resolve2, reject) => {
+    const runOnce = (extra) => new Promise((resolve3, reject) => {
       const echo = process.env.BATON_VERBOSE === "1";
-      const child = spawn(argv2[0], argv2.slice(1), {
+      const child = spawn2(argv2[0], argv2.slice(1), {
         cwd,
         stdio: ["ignore", "pipe", "pipe"],
         env: {
@@ -3291,7 +3373,7 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
         cleanup();
         child.stdout.destroy();
         child.stderr.destroy();
-        resolve2({ text: so, stderr: se, conclusion: conclusion2 });
+        resolve3({ text: so, stderr: se, conclusion: conclusion2 });
       };
       const finishWatch = (conclusion3) => {
         clearInterval(watch);
@@ -3338,7 +3420,7 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
           return;
         }
         if (code === 0) {
-          resolve2({ text: so, stderr: se, conclusion: null });
+          resolve3({ text: so, stderr: se, conclusion: null });
           return;
         }
         const message = "the agent exited " + (code != null ? "with code " + code : "on signal " + sig) + "; its last output:\n  " + lastOutput(so, se);
@@ -3347,9 +3429,9 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
     });
     const passCount = Number.isInteger(ctx.passes) && ctx.passes > 1 ? Math.min(ctx.passes, 4) : 1;
     const runPasses = async () => {
-      const outDir = mkdtempSync2(join5(tmpdir2(), "baton-passes-"));
+      const outDir = mkdtempSync3(join6(tmpdir3(), "baton-passes-"));
       try {
-        const files = Array.from({ length: passCount }, (_, n) => join5(outDir, `pass-${n}.json`));
+        const files = Array.from({ length: passCount }, (_, n) => join6(outDir, `pass-${n}.json`));
         if (process.env.BATON_VERBOSE) process.stderr.write(heading + `${passCount} blind passes in parallel, then a merge (B-433)
 `);
         await Promise.all(files.map((file, n) => runOnce({ BATON_PASS: String(n), BATON_REVIEW_MODE: "pass", BATON_PASS_OUTPUT: file }).catch((e) => {
@@ -3366,7 +3448,7 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
         }
         return await runOnce({ BATON_PASS: "0", BATON_REVIEW_MODE: "merge", BATON_PASS_OUTPUTS: files.join(":") });
       } finally {
-        rmSync3(outDir, { recursive: true, force: true });
+        rmSync4(outDir, { recursive: true, force: true });
       }
     };
     const preserve = verify === "pr" ? preserveImplementWork({ ...ctx, default_branch: defaultBranch(ctx) }, patterns) : async (e) => e;
@@ -3511,7 +3593,7 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
     }
   } finally {
     workspace?.cleanup();
-    if (dir != null) rmSync3(dir, { recursive: true, force: true });
+    if (dir != null) rmSync4(dir, { recursive: true, force: true });
   }
 }
 function verdictOf2(cwd, script) {
@@ -3540,7 +3622,7 @@ function lockfileChanged(home, tree, snapshot) {
   const names = ["package-lock.json", "npm-shrinkwrap.json"];
   if (gitAt(tree, ["diff", "--name-only", snapshot, "HEAD", "--", ...names]).trim()) return true;
   const lock = (root, name) => {
-    const path = join5(root, name);
+    const path = join6(root, name);
     return lstatSync2(path, { throwIfNoEntry: false })?.isFile() ? readFileSync3(path) : null;
   };
   return names.some((name) => {
@@ -3644,8 +3726,8 @@ function checkCandidate(ctx, { branch, oid: oid2 }, sha2, script) {
   const base = fetchDefault(ctx.checkout, defaultBranch(ctx));
   const tested = fetchPrHead(ctx.checkout, branch, oid2);
   const git2 = (...args) => gitAt(ctx.checkout, args);
-  const dir = mkdtempSync2(join5(tmpdir2(), "baton-run-tests-"));
-  const tree = join5(dir, "tree");
+  const dir = mkdtempSync3(join6(tmpdir3(), "baton-run-tests-"));
+  const tree = join6(dir, "tree");
   let verdict;
   let candidateTree = "conflict";
   try {
@@ -3661,7 +3743,7 @@ function checkCandidate(ctx, { branch, oid: oid2 }, sha2, script) {
       git2("worktree", "remove", "--force", tree);
     } catch {
     }
-    rmSync3(dir, { recursive: true, force: true });
+    rmSync4(dir, { recursive: true, force: true });
   }
   return { base, tested, verdict, candidateTree };
 }
@@ -3675,16 +3757,16 @@ function testCandidate(home, tree, snapshot, script, branch) {
 ${tail}`);
     }
   } else {
-    const modules = join5(home, "node_modules");
-    if (existsSync(modules) && !existsSync(join5(tree, "node_modules"))) symlinkSync(modules, join5(tree, "node_modules"), "dir");
+    const modules = join6(home, "node_modules");
+    if (existsSync(modules) && !existsSync(join6(tree, "node_modules"))) symlinkSync(modules, join6(tree, "node_modules"), "dir");
   }
   let pkg = {};
   try {
-    pkg = JSON.parse(readFileSync3(join5(tree, "package.json"), "utf8"));
+    pkg = JSON.parse(readFileSync3(join6(tree, "package.json"), "utf8"));
   } catch {
   }
   const declared = [pkg?.dependencies, pkg?.devDependencies].some((deps) => deps !== null && typeof deps === "object" && Object.keys(deps).length > 0);
-  if (declared && !existsSync(join5(tree, "node_modules"))) {
+  if (declared && !existsSync(join6(tree, "node_modules"))) {
     throw new LegError("error.spec", "npm run " + script + " cannot run: " + branch + " declares dependencies and neither the tested tree nor the home checkout has node_modules \u2014 install them where the leg runs (npm ci); the tests never ran: no verdict, no marker");
   }
   return verdictOf2(tree, script);
