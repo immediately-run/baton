@@ -34,3 +34,46 @@ it('S-BTN-48: the builtin executor collects the wrapper result even when exit pr
     kill.mockRestore();
   }
 });
+
+it.skipIf(process.platform === 'win32')('S-BTN-200: a timed-out call drains output without waiting for a helper outside its group', async () => {
+  const real = await vi.importActual<typeof import('node:child_process')>('node:child_process');
+  vi.mocked(spawn).mockImplementationOnce(real.spawn);
+  const executor = builtinExecutor();
+  const handle = await executor.start({ brief: {
+    kind: 'leg', session_id: 'replay', checkout: '.', paths: [], wrapper: 'legProcess.mjs', env: {},
+  } });
+  const timeout_s = 1;
+  // The helper inherits the real pipes but starts a separate group. Its fallback timer
+  // keeps a broken test finite and is well beyond the executor's one-second drain cap.
+  const helper = `
+    console.log('helper stdout');
+    console.error(process.pid);
+    setTimeout(() => {}, 5000);
+  `;
+  let helperPid: number | undefined;
+  const started = performance.now();
+  const call = executor.exec(handle, ['node', '-e', `
+    const { spawn } = require('node:child_process');
+    const helper = spawn(process.execPath, ['-e', ${JSON.stringify(helper)}], {
+      detached: true, stdio: ['ignore', 'inherit', 'inherit'],
+    });
+    helper.unref();
+    setTimeout(() => {}, 4000);
+  `], { cwd: '.', timeout_s, onStderr: (line) => {
+    if (/^[1-9]\d*$/.test(line)) helperPid = Number(line);
+  } });
+  try {
+    const result = await call.result;
+    // Allow half a second of scheduling slack, not the helper's full lifetime.
+    expect(performance.now() - started).toBeLessThan(timeout_s * 1000 + 1000 + 500);
+    expect(helperPid).toBeDefined();
+    expect(result).toEqual({ status: null, stdout: 'helper stdout\n', stderr: `${helperPid}\n` });
+    expect(process.kill(helperPid!, 0)).toBe(true);
+  } finally {
+    await executor.stop(handle, 'test-ended');
+    if (helperPid !== undefined) {
+      try { process.kill(helperPid, 'SIGKILL'); }
+      catch (err) { if ((err as NodeJS.ErrnoException).code !== 'ESRCH') throw err; }
+    }
+  }
+}, 10_000);
