@@ -3253,3 +3253,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-385's merge leg ended released:cannot-finish:blocked at reviewed: 'The exact head passed CI and the final review reported no remaining findings. Merging would trigger Baton's production deployment, so I left the merge to the owner.' #623 changes src/core/baton.ts, src/core/routes/index.ts and src/core/routes/runner.ts, and adds two dependencies (mdast-util-gfm-table 2.0.0, micromark-extension-gfm-table 2.1.1) besides its check scripts. Held blocked
 - **Resolution:** not merged by hand: the hand rule in this session covers .baton PRs, and a PR the merge leg declined for deploying production with new dependencies is put to the owner
 - **Autonomous handling:** -
+
+## 2026-12-04 06:24 — B-392 stalls on an owner decision and a shared-file edit; a sync 502
+
+- **Host:** bering
+- **Tickets:** B-392, B-391
+- **Why it was needed:** B-392 (#628) went review, then fix, which ended suspended:fixed with next none (the B-380 pattern). Review posted two blockers as PR comments: an owner decision (a: bring both transport refusals into B-392, or b: leave them with B-46, recommended), and a one-line correction to spec/BATON_SPEC_HISTORY.md (add R-BTN-138 after R-BTN-16 on the B-300 entry's Rules changed line) that the fix leg says is outside its authority as a shared aggregate. Again no std:review-question. A dispatched sync failed on a GitHub GraphQL 502; B-391 and B-392 wait for the next push sync
+- **Resolution:** put to the owner; nothing pushed
+- **Autonomous handling:** owner-question routing (the new handoff); a route for a fix leg's shared-file edit
