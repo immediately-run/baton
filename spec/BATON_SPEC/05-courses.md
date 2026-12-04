@@ -718,7 +718,12 @@ Designs for this section that are not built are on the proposal page
       values as a whole word, with at most one PR URL after it. No such line fails the leg.
     - A stub whose leg claims a PR verifies it on the forge before it reports a position: an
       opened PR open, a merged change every PR of the ticket merged and none open. It does not
-      retry the agent or turn a failed verification into an arrival.
+      retry the agent or turn a failed verification into an arrival. A verification the stub
+      cannot complete, because a forge or git read failed, ends the leg `error.transient` with the
+      failed read and the error it returned; only a read that answered and disproves the leg's
+      claim ends it `error.contract-output`. This holds for every check a standard stub makes
+      before it reports, the dependency suspension's check that the leg left no work (R-BTN-71)
+      included (B-470).
     - A standard stub retries a push rejected with a known forge server error twice, with waits,
       pushing the same commit each time. If those attempts fail with a server error, the leg
       ends `cannot-finish:transient` (§9.4). Policy, permission and unknown rejections are not
