@@ -372,13 +372,18 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   const attestations: ReturnType<typeof outsideAttestations> = [];
   for (const c of courses) {
     const src = sources.get(c.id);
-    const courseFile = join(root, '.baton', 'courses', c.id, 'course.json');
-    if (!src && !existsSync(courseFile)) throw new Error(`.baton/courses/${c.id}/course.json is missing — run \`baton repo init --course ${c.id}\``);
-    const course = JSON.parse(src?.graph ?? readFileSync(courseFile, 'utf8')) as { start_leg?: string; legs?: Record<string, { max_runs?: number }> };
-    if (!src && c.id === 'create-pr' && course.legs?.review && course.legs.review.max_runs == null) {
-      const defaults = join(root, REVIEW_DEFAULTS_PATH);
-      // Older scaffolds have no fallback file, and use the same legacy default in their stub.
-      course.legs.review.max_runs = existsSync(defaults) ? readReviewDefault(readFileSync(defaults, 'utf8')) : DEFAULT_CREATE_PR_REVIEW_ROUNDS;
+    const courseFile = `.baton/courses/${c.id}/course.json`;
+    // B-395: local create-pr's graph and fallback come from the snapshot the review stub reads.
+    const snapshotFiles = !src && c.id === 'create-pr'
+      ? gitText(root, 'ls-tree', '--name-only', at, '--', courseFile, REVIEW_DEFAULTS_PATH).split('\n') : null;
+    if (!src && !(snapshotFiles ? snapshotFiles.includes(courseFile) : existsSync(join(root, courseFile)))) {
+      throw new Error(`${courseFile} is missing${snapshotFiles ? ` at ${at}` : ''} — run \`baton repo init --course ${c.id}\`${snapshotFiles ? ' and commit it' : ''}`);
+    }
+    const course = JSON.parse(src?.graph ?? (snapshotFiles ? gitRaw(root, 'show', `${at}:${courseFile}`) : readFileSync(join(root, courseFile), 'utf8'))) as { start_leg?: string; legs?: Record<string, { max_runs?: number }> };
+    if (snapshotFiles && course.legs?.review && course.legs.review.max_runs == null) {
+      // Older scaffolds have no fallback file; retain the legacy default in the posted graph.
+      course.legs.review.max_runs = snapshotFiles.includes(REVIEW_DEFAULTS_PATH)
+        ? readReviewDefault(gitRaw(root, 'show', `${at}:${REVIEW_DEFAULTS_PATH}`)) : DEFAULT_CREATE_PR_REVIEW_ROUNDS;
     }
     const tickets = result.tickets.filter((t) => t.course_id === c.id);
     const start = course.start_leg;

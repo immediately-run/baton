@@ -2156,6 +2156,60 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
     }
   });
 
+  it.each([
+    { dirtyFile: 'review-defaults.json', committed: 3, dirty: 5, next: 'adjudicate' },
+    { dirtyFile: 'course.json', committed: 3, dirty: 5, next: 'adjudicate' },
+    { dirtyFile: 'review-defaults.json', committed: 5, dirty: 3, next: 'fix' },
+  ])('sync and review agree at round three with $dirtyFile dirty and $committed committed (S-BTN-43, B-395)', async ({ dirtyFile, committed, dirty, next }) => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-review-snapshot-'));
+    try {
+      const checkout = join(dir, 'home');
+      gitInit(checkout);
+      const agent = join(dir, 'agent.sh');
+      writeFileSync(agent, '#!/bin/sh\necho changes\n', { mode: 0o755 });
+      await initMain(['--own', '--agent-command', agent], { root: checkout, log: () => {} });
+      const courseDir = join(checkout, '.baton', 'courses', 'create-pr');
+      const courseFile = join(courseDir, 'course.json');
+      const defaultsFile = join(courseDir, 'review-defaults.json');
+      const graph = JSON.parse(readFileSync(courseFile, 'utf8'));
+      delete graph.legs.review.max_runs;
+      writeFileSync(courseFile, JSON.stringify(graph));
+      writeFileSync(defaultsFile, JSON.stringify({ rounds: committed }));
+      writeFileSync(join(checkout, 'tickets', 'A-1.md'), '---\nid: A-1\ntitle: Test review routing\nstatus: available\n---\n');
+      const sha = commitAll(checkout);
+      if (dirtyFile === 'review-defaults.json') writeFileSync(defaultsFile, JSON.stringify({ rounds: dirty }));
+      else {
+        graph.legs.review.max_runs = dirty;
+        writeFileSync(courseFile, JSON.stringify(graph));
+      }
+
+      const url = 'https://github.com/o/home/pull/1';
+      const reviews = [10, 30, 50].map((at, i) => ({ author: 'reviewer', state: 'CHANGES_REQUESTED', submittedAt: at, url: `${url}#issuecomment-${i + 1}` }));
+      const facts = join(dir, 'facts.json');
+      writeFileSync(facts, JSON.stringify([{ number: 1, head: 'claude/A-1-test', state: 'open', pushedAt: 40, pushes: [0, 20, 40], checks: [], reviews, url }]));
+      const legs = reviews.toReversed().map((r) => ({ ticket: 'A-1', leg: 'review', reached: 'reviewed', evidence: r.url }));
+      const posted: unknown[] = [];
+      const transport: Transport = async (req) => {
+        const path = new URL(req.url).pathname;
+        if (path.endsWith('/observation')) return Response.json({ sha: null, observation: 1, legs });
+        if (path.endsWith('/head')) return Response.json({ sha: null });
+        posted.push(await req.json());
+        return Response.json({ outcome: 'accepted' });
+      };
+      expect(await syncMain({ root: checkout, url: 'https://baton.test', factsFile: facts, token: 'test', transport, log: () => {} })).toBe(0);
+      const stub = await load(join(courseDir, 'legs', 'review.mjs'));
+      const routed = await stub.run({ ticket: { id: 'A-1' }, checkout, snapshot: { sha }, run: 3 });
+      expect(routed).toEqual({ ...(next === 'adjudicate' ? { suspend: true } : {}), reached: 'reviewed', next, verdict: 'changes' });
+      expect(posted).toMatchObject([{
+        sha,
+        registry: [{ course: { legs: { review: { max_runs: committed } } } }],
+        stations: { 'A-1': { station: routed.reached, next_leg: routed.next } },
+      }]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
+
   it('sync, signed review and comparison replay agree on graph-only updates (S-BTN-43, S-BTN-219, S-BTN-48, B-324)', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'baton-signed-review-'));
     const scratch = mkdtempSync(join(tmpdir(), 'baton-signed-fixtures-'));
