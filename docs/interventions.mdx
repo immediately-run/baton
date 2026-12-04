@@ -3501,3 +3501,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-400's second implement was released leg-timeout at about 3 h (as B-288 and B-290 earlier); backing off, attempt 2 of 3, awaiting-sync
 - **Resolution:** dispatched baton-sync (run 47421620090)
 - **Autonomous handling:** -
+
+## 2026-12-04 22:16 — Green run-tests fail marking the draft ready after a long run
+
+- **Host:** bering
+- **Tickets:** B-291, B-371
+- **Why it was needed:** B-291 (#650, three times) and B-371 (#653, twice) ran green run-tests and then failed in readyDrafts: "could not mark the draft … ready: github was not reached: fetch failed (UND_ERR_SOCKET: other side closed)". The failing call is forge.ready's listOpenPrs (.baton/courses/create-pr/legs/run-tests.mjs, B-468's draft gate), the first GitHub request after 20 to 60 minutes of tests; GraphQL and REST answer from this host. Likely an idle pooled keep-alive socket that GitHub closed, with no retry on UND_ERR_SOCKET. Each failure costs a full run-tests. B-291 reached attempts-exhausted
+- **Resolution:** dispatched baton-sync (run 47426692817); retried B-291 with the owner key; proposed a ticket to the owner: retry a forge request once on a closed socket (or open a fresh connection after the tests)
+- **Autonomous handling:** a one-retry on UND_ERR_SOCKET in the forge client
