@@ -266,7 +266,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
     // one it does not post is dropped with discrepancy `spawned-unposted` (R-BTN-85); and the
     // import's pending ticket-scoped rows, applied to the tickets this post creates.
     settleSpawned(core, r, p, n, at);
-    core.ownerState.applyPending(r, new Set(rows.map(({ row }) => row.id)), stations, at, true);
+    restorePendingPositions(core, r, new Set(rows.map(({ row }) => row.id)), stations, n, at, true);
     core.claims.confirmOutputs(r, p.attestations ?? []);
     const seen = core.stations.apply(r, p.sha, n, stations, p.closed ?? [], at, wrote.closingPositions);
     // R-BTN-116: the questions the post carries for its queued person legs (§4.4), then the
@@ -660,6 +660,18 @@ export function outsideWorkRecord(core: Pick<BatonCore, 'sql' | 'now'>, repo: st
   };
 }
 
+/** Restore imported positions before judging valid placements. An invalid first placement
+ *  leaves the ticket unplaced and the import pending; only a materializing post drops absences. */
+function restorePendingPositions(core: Pick<BoardPostCore, 'ownerState' | 'stations'>, r: string, live: ReadonlySet<string>, stations: Map<string, PostedStation>, observation: number, at: number, dropAbsent: boolean): void {
+  core.ownerState.applyPending(r, live, (id) => {
+    const st = stations.get(id);
+    if (!st) return false;
+    if (core.stations.canRestorePlacement(r, id, st, observation)) return true;
+    stations.delete(id);
+    return false;
+  }, at, dropAbsent);
+}
+
 /** A refresh's stations (§4.3, R-BTN-62): the head's tickets as the refresh materialized them,
  *  where each is replaced. `wrote` is the refresh's own materialization (B-183) — null on a
  *  held history's refresh, which changes no ticket. */
@@ -669,9 +681,12 @@ function refreshStations(core: BoardPostCore, r: string, p: BoardPayload, n: num
   // As on a new head: never offer an omitted ticket on a stale snapshot placement.
   const legsBefore = queuedLegs(core, r);
   for (const id of live) if (!stations.has(id)) core.stations.clearMissing(qualify(r, id));
-  // R-BTN-88: a refresh can supply the first placement, but only a materializing read
-  // decides which tickets are absent. A held history cannot consume a pending position.
-  if (!held) core.ownerState.applyPending(r, live, stations, at, wrote != null);
+  // A held history cannot consume or queue over a pending position (R-BTN-88, S-BTN-50).
+  if (held) {
+    for (const id of core.ownerState.pendingPositions(r)) stations.delete(id);
+  } else {
+    restorePendingPositions(core, r, live, stations, n, at, wrote != null);
+  }
   // A held history's closures stand even for tickets the current head still has: the holder's
   // archive may be in the rewritten history alone, and its done end must not wait the hold's
   // 24 hours (R-BTN-62; round 2, 2-A-0). A plain refresh's own closures are applied as they
