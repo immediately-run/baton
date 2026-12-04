@@ -3341,3 +3341,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** #641's CI passed and guard 0: merged, B-385 off the board. baton-deploy for da26dbe5 (carrying #623) concluded success. A dispatched sync confirmed B-394, B-396 and B-468's waiting ends. B-472's implement (first leg on ee7f5c9) ended contract-output, held blocked: 'B-472 requires complete R-BTN-144 masking before failure records are written to disk. B-299 owns the missing runner-secret and Baton credential masking. No branch or PR was created.' B-299 is available, not done, and B-472 does not depend on it
 - **Resolution:** left held for the owner: adding depends_on B-299 to B-472 is a planning decision
 - **Autonomous handling:** a dependency an implement leg finds ends as contract-output, not as a recorded dependency or question
+
+## 2026-12-04 11:15 — B-380 back on the board after the hand push; review finds the stated tradeoff understated
+
+- **Host:** bering
+- **Tickets:** B-380, B-384
+- **Why it was needed:** The push of e165b645 put B-380 back through run-tests and review. Review (2026-12-04 10:00Z) blocks for the owner: an ambiguous cold sub-lease gap gets a fresh full lease from recovery (RECOVERED_LEASE_END_SQL), so a dead runner's claim can be reaped up to one lease late, not one sampling period as the supervisor's text in §9.5 and B-380 said (cold case: deadline T0+15m becomes T0+30m01s). A sync confirmed B-380's and B-384's ends
+- **Resolution:** put to the owner: keep full-lease grace and correct the text to 'up to one lease late' with the deadline asserted in S-BTN-2 (recommended), or cap the ambiguous grace, which would leave a true just-over-lease outage about one minute
+- **Autonomous handling:** -
