@@ -10,6 +10,7 @@ import type { Delivery } from '../webhook';
 import { forgeCoordinates, type Repository } from '../registry';
 import { verifySigned } from './principal';
 import { liveRepoParam, requireGrant } from './kit';
+import { isOutsideWork } from '../outsideWork';
 import { SYNC_EVIDENCE } from '../../shared/syncProtocol';
 
 type SyncCore = Parameters<typeof verifySigned>[0] & Pick<BatonCore, 'registry' | 'store' | 'webhooks' | 'syncNow' | 'armBy' | 'observations' | 'claims' | 'admin' | 'sql' | 'deprecated' | 'board' | 'mirror' | 'policies' | 'syncWants' | 'requestSync'>;
@@ -67,7 +68,7 @@ export async function syncRoute(core: SyncCore, req: Request, url: URL, principa
       return json({ ...observation, home: forgeCoordinates(home), ...(request?.outside_work === true ? outsideWorkRecord(core, repo, observation.sha) : {}), bars: core.admin.bars([repo], core.now(), true).map(({ repository_id: _r, ...b }) => b), code_repos: codeReposOf(core.store, repo), pushers: pushersOf(core.store, repo), ...record, ...(expectsEvidence ? { required_features: [SYNC_EVIDENCE] } : {}), versions: ticketVersions(core, repo), signing_keys: await core.admin.signingKeys(repo), require_signed_control: !!core.sql<{ flag: number }>('SELECT require_signed_control AS flag FROM repositories WHERE id = ?', repo)[0]?.flag });
     }
     if (req.method === 'POST' && url.pathname === '/v1/sync/board') {
-      const { repo, req: signed, issuer, actor } = await principal('sync');
+      const { repo, req: signed, issuer, actor, kind } = await principal('sync');
       const release = (body: unknown) => {
         const n = (body as { observation?: unknown } | null)?.observation;
         if (Number.isSafeInteger(n)) core.observations.release(repo.id, n as number, issuer);
@@ -101,6 +102,8 @@ export async function syncRoute(core: SyncCore, req: Request, url: URL, principa
       // …read as absent, and logged once per repository's sync credential, field and day
       // (the history's Migrations entry).
       if (retired.length) core.store.transaction(() => { for (const f of retired) core.deprecated.note(core.now(), `sync:${repo.id}`, f, 'board', repo.id); });
+      // R-BTN-203: only dedicated sync keys and CI identities attest outside work.
+      if (kind === 'runner' && p.attestations) p.attestations = p.attestations.filter((a) => !isOutsideWork(a));
       return json(await core.board(repo, p, issuer));
     }
     // B-113 (§4.3): the sync's dependencies read — each qualified `depends_on` entry of
@@ -139,7 +142,7 @@ export async function syncRoute(core: SyncCore, req: Request, url: URL, principa
 
 /** R-BTN-93's one verifier: bind a sync key, a granted SSH runner key, or a verified CI
  *  identity to its repository and role. Returns the request with a signed body put back. */
-async function verifySync(core: SyncCore, req: Request, role?: 'sync' | 'mirror'): Promise<{ repo: Repository; req: Request; role: 'sync' | 'mirror'; issuer: string; actor: string }> {
+async function verifySync(core: SyncCore, req: Request, role?: 'sync' | 'mirror'): Promise<{ repo: Repository; req: Request; role: 'sync' | 'mirror'; issuer: string; actor: string; kind: 'runner' | 'sync-key' | 'ci-identity' }> {
   if (req.headers.has('X-Baton-Signed')) {
     const admins = await core.admin.adminFingerprints();
     const { req: signed, cred } = await verifySigned(core, req, (fp) =>
@@ -156,12 +159,12 @@ async function verifySync(core: SyncCore, req: Request, role?: 'sync' | 'mirror'
       if (ids.length !== 1 || !ids[0]) throw new BatonError('forbidden', 'a machine key must sign exactly one repository query parameter (R-BTN-102)');
       const repo = liveRepoParam(core.registry, ids[0], (id) => ['forbidden', `no live repository ${id}`]);
       requireGrant(core.store, cred, repo.id);
-      return { repo, req: signed, role: 'sync', issuer: cred, actor: `runner:${cred}` };
+      return { repo, req: signed, role: 'sync', issuer: cred, actor: `runner:${cred}`, kind: 'runner' };
     }
     if (role && key.role !== role) throw new BatonError('forbidden', `this sync key serves its repository's ${key.role}, not its ${role}`);
     const repo = liveRepoParam(core.registry, key.repository);
     if (key.role === 'sync') requireBoardInput(core, repo.id, 'sync-key');
-    return { repo, req: signed, role: key.role, issuer: cred, actor: `sync:${cred}` };
+    return { repo, req: signed, role: key.role, issuer: cred, actor: `sync:${cred}`, kind: 'sync-key' };
   }
   const raw = req.headers.get('X-Baton-Sync');
   if (!raw) throw new BatonError('unauthenticated', 'no sync principal');
@@ -173,7 +176,7 @@ async function verifySync(core: SyncCore, req: Request, role?: 'sync' | 'mirror'
   } else if (role) bound = { repo: core.registry.forSync(claims, role), role };
   else bound = core.registry.bindGithubSync(claims);
   if (bound.role === 'sync') requireBoardInput(core, bound.repo.id, 'ci-identity');
-  return { ...bound, req, issuer: `ci:${bound.repo.id}`, actor: `sync:${bound.repo.id}` };
+  return { ...bound, req, issuer: `ci:${bound.repo.id}`, actor: `sync:${bound.repo.id}`, kind: 'ci-identity' };
 }
 
 function requireBoardInput(core: SyncCore, repo: string, input: 'sync-key' | 'ci-identity') {
