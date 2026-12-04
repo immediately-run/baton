@@ -1594,6 +1594,35 @@ it('S-BTN-229: a finishing heartbeat fences only the omitted claim and skips its
 
 
 const replyApi = (response: Response) => new BatonApi({ url: 'https://baton.test', auth: () => ({}), transport: async () => response });
+
+describe('S-BTN-125: runner bearer transport', () => {
+  it.each([
+    envAuth({ BATON_TOKEN: 'fixture' }),
+    envAuth({ BATON_KEY: `bak_${'a'.repeat(16)}_${'b'.repeat(64)}` }),
+    () => ({ Signature: 'fixture', 'x-runner-secret': 'fixture' }),
+  ])('refuses cleartext beyond loopback and never follows redirects with reusable credentials (%#)', async (auth) => {
+    const transport = vi.fn(async (request: Request) => {
+      expect(request.redirect).toBe('error');
+      return Response.json({ ok: true });
+    });
+    const api = (url: string) => new BatonApi({ url, auth, transport });
+    await expect(api('http://192.0.2.1').recommendations()).rejects.toThrow(/bearer credentials require HTTPS or loopback HTTP/);
+    expect(transport).not.toHaveBeenCalled();
+    for (const url of ['https://baton.test', 'http://127.0.0.1', 'http://[::1]']) {
+      await expect(api(url).recommendations()).resolves.toEqual({ ok: true });
+    }
+  });
+
+  it('leaves SSH-signed requests without a runner secret unchanged', async () => {
+    const transport = vi.fn(async (request: Request) => {
+      expect(request.headers.get('Signature')).toBe('fixture');
+      return Response.json({ ok: true });
+    });
+    const api = new BatonApi({ url: 'http://192.0.2.1', auth: () => ({ Signature: 'fixture' }), transport });
+    await expect(api.recommendations()).resolves.toEqual({ ok: true });
+  });
+});
+
 const minimalClaim = { claim_id: 1, ticket_id: 'docs:T-1', station: 'filed', legs: ['implement'], nonce: 'nonce', snapshot_sha: 'sha' };
 const legacyBeat = {
   runner_id: 1, incarnation: 1, bars: [], stale_courses: [], mode: {}, server_time: 10,
