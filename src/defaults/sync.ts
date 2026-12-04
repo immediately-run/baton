@@ -12,6 +12,7 @@ import { API_KEY, signingKey } from '../client/sign.mjs';
 import { DEFAULT_BRANCH_PATTERN, DEFAULT_CREATE_PR_REVIEW_ROUNDS, REVIEW_DEFAULTS_PATH, readReviewDefault, isReviewRound, matchPatterns, sameRepo as sameRepoName, ticketOwns, type BatonRecord, type PrFact, type StationsResult } from './course-pr';
 import { readHomePrCommits } from './pr-markers';
 import { parseSource, unpinnedWarning } from './course-source';
+import { verificationCause } from './verification-cause';
 import type { BoardPayload } from '../core/board';
 import { stampMarkdownVersions } from './ticket-versions';
 import { closeTicket, closesByTicket, closesOfCommits, exec, machineOf, setMachineKeys, stationsTickets, ticketsBranch, CLOSE_TIMEOUT_MS } from './ticket-state';
@@ -660,8 +661,8 @@ export async function migrateMarkersMain(argv: string[], io: { root?: string; lo
   gitRun(['commit', '--no-gpg-sign', '-qm', 'baton: markers.jsonl folded into the tickets (B-100)', '--', MARKERS_FILE_RETIRED, ...changedPaths]);
   try {
     gitRun(['push', 'origin', `HEAD:${branch}`]);
-  } catch {
-    log(`baton: the push was refused — the branch moved. The migration commits are local on ${branch}: pull --rebase, push, and the board's next sync reads the tickets.`);
+  } catch (e) {
+    log(`baton: the push was refused: ${verificationCause(e)}. The migration commits are local on ${branch}; the board reads the tickets after a successful push.`);
     return 1;
   }
   log(`baton: ${changed.length} ticket(s) folded, ${dropped.length} dropped — .baton/markers.jsonl is gone`);
