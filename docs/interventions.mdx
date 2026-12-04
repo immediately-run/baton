@@ -3429,3 +3429,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** #648's CI passed and the guard read 0: merged → 221371a5 by watcher. #649's CI passed: merged with the guard open
 - **Resolution:** done
 - **Autonomous handling:** -
+
+## 2026-12-04 16:08 — B-380's cap and B-392's decision pushed by hand; both retried
+
+- **Host:** bering
+- **Tickets:** B-380, B-392
+- **Why it was needed:** Watchers pushed each once no runner held the claim: #617 → f8eeca75 (19afa00a capped grace, d800af70 portable SQL, merged with the branch tip), #628 → fcfb5f51 (3604d402, the subagent's commit: the owner's a recorded, R-BTN-138 on B-300's history line). Both fix legs had just ended released:cannot-finish:blocked (they cannot act on a relayed answer). Explained each push in a PR comment (#617 issuecomment-7415354720, #628 issuecomment-7415395004), dispatched a sync, and retried both with the owner key so they run tests and review on the new heads
+- **Resolution:** B-380 back in fix, B-392 ready
+- **Autonomous handling:** -
