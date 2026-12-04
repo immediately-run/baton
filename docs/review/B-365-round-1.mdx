@@ -1,0 +1,13 @@
+---
+title: B-365 review round 1
+description: Disposition of the five findings on repeated host failures and key rotation.
+---
+
+**Reviewed head:** `aeb2ef9d246df51c23bd186e209972379f7c9252`.
+**Verdict:** changes requested in [review round 1](https://github.com/immediately-run/baton/pull/599#pullrequestreview-6163395051).
+
+- [Key rotation](https://github.com/immediately-run/baton/pull/599#discussion_r4779663146): S-BTN-373 now exercises two legs on one runner with a loaded pinned executor, a disposable key file and a loopback gateway. The deployed executor must adopt the request helper; production rotation is an unmet prerequisite outside this PR, not a passed exit criterion.
+- [Source start context](https://github.com/immediately-run/baton/pull/599#discussion_r4779663157): start probes carry the snapshot, a fresh scratch path and home-only scope, with no claim proof or leg channel.
+- [Immutable source recovery](https://github.com/immediately-run/baton/pull/599#discussion_r4779663168): source probes use the latest posted snapshot in a private checkout. The regression test stays paused after a local fix and resumes after the fixed snapshot is posted. Verification of a live claim stays pinned.
+- [Alternating auth statuses](https://github.com/immediately-run/baton/pull/599#discussion_r4779663175): the check key excludes HTTP status and retains the phase, session kind and routing needs. The scenario pauses on consecutive 401 and 403 refusals.
+- [Rejected probe stop](https://github.com/immediately-run/baton/pull/599#discussion_r4779663179): the placement controller retains the probe handle and its scratch path until stop succeeds; a regression test requires cleanup before allocating again or resuming claims.
