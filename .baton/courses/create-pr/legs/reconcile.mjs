@@ -1,8 +1,14 @@
+var __defProp = Object.defineProperty;
+var __export = (target, all) => {
+  for (var name in all)
+    __defProp(target, name, { get: all[name], enumerable: true });
+};
+
 // src/defaults/stub-runtime.ts
-import { execFileSync as execFileSync3, spawn } from "node:child_process";
-import { existsSync, lstatSync as lstatSync2, mkdtempSync as mkdtempSync2, readFileSync as readFileSync3, rmSync as rmSync3, symlinkSync, writeFileSync as writeFileSync2 } from "node:fs";
-import { tmpdir as tmpdir2 } from "node:os";
-import { basename as basename2, join as join5 } from "node:path";
+import { execFileSync as execFileSync3, spawn as spawn2 } from "node:child_process";
+import { existsSync, lstatSync as lstatSync2, mkdtempSync as mkdtempSync3, readFileSync as readFileSync3, rmSync as rmSync4, symlinkSync, writeFileSync as writeFileSync3 } from "node:fs";
+import { tmpdir as tmpdir3 } from "node:os";
+import { basename as basename2, join as join6 } from "node:path";
 import { pathToFileURL } from "node:url";
 
 // src/runner/legClient.mjs
@@ -161,14 +167,14 @@ var HARNESS_ADAPTERS = [
   {
     name: "opencode",
     agentCommand: `opencode run --auto --model zai-coding-plan/glm-5.3 ${quotedBriefing}`,
-    activityPaths(checkout, { createHash: createHash3, readdirSync: readdirSync3, homedir: homedir2, join: join6, env }) {
-      const root = join6(env.XDG_DATA_HOME || join6(homedir2(), ".local", "share"), "opencode");
+    activityPaths(checkout, { createHash: createHash3, readdirSync: readdirSync3, homedir: homedir2, join: join7, env }) {
+      const root = join7(env.XDG_DATA_HOME || join7(homedir2(), ".local", "share"), "opencode");
       const dashed = checkout.split("/").join("-");
-      const paths = [join6(root, "opencode.db"), join6(root, "opencode.db-wal"), join6(root, "opencode.db-shm"), join6(root, "project", dashed)];
-      const snapshots = join6(root, "snapshot");
+      const paths = [join7(root, "opencode.db"), join7(root, "opencode.db-wal"), join7(root, "opencode.db-shm"), join7(root, "project", dashed)];
+      const snapshots = join7(root, "snapshot");
       const key = createHash3("sha1").update(checkout).digest("hex");
       try {
-        for (const instance of readdirSync3(snapshots)) paths.push(join6(snapshots, instance, key));
+        for (const instance of readdirSync3(snapshots)) paths.push(join7(snapshots, instance, key));
       } catch {
       }
       return paths;
@@ -178,11 +184,11 @@ var HARNESS_ADAPTERS = [
   {
     name: "claude-code",
     agentCommand: `claude -p --permission-mode bypassPermissions --model sonnet ${quotedBriefing}`,
-    activityPaths(checkout, { homedir: homedir2, join: join6, readdirSync: readdirSync3, realpathSync: realpathSync3, env }) {
-      const projects = join6(env.CLAUDE_CONFIG_DIR || join6(homedir2(), ".claude"), "projects");
+    activityPaths(checkout, { homedir: homedir2, join: join7, readdirSync: readdirSync3, realpathSync: realpathSync3, env }) {
+      const projects = join7(env.CLAUDE_CONFIG_DIR || join7(homedir2(), ".claude"), "projects");
       const override = env.CLAUDE_CODE_PROJECT_DIR_NAME;
       if (override && override !== "." && override !== ".." && !/[\\/]/.test(override)) {
-        return [join6(projects, override)];
+        return [join7(projects, override)];
       }
       let cwd = checkout;
       try {
@@ -190,10 +196,10 @@ var HARNESS_ADAPTERS = [
       } catch {
       }
       const key = cwd.replace(/[^a-zA-Z0-9]/g, "-");
-      if (key.length <= 200) return [join6(projects, key)];
+      if (key.length <= 200) return [join7(projects, key)];
       const prefix = key.slice(0, 200) + "-";
       try {
-        return readdirSync3(projects, { withFileTypes: true }).filter((entry) => entry.isDirectory() && entry.name.startsWith(prefix)).map((entry) => join6(projects, entry.name));
+        return readdirSync3(projects, { withFileTypes: true }).filter((entry) => entry.isDirectory() && entry.name.startsWith(prefix)).map((entry) => join7(projects, entry.name));
       } catch {
         return [];
       }
@@ -404,7 +410,11 @@ function dibberWords(settings, env = process.env) {
 }
 
 // src/defaults/git.mjs
-import { execFile, execFileSync } from "node:child_process";
+import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
+import { accessSync, constants, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join as join3, resolve as resolve2 } from "node:path";
+import { fileURLToPath } from "node:url";
 
 // src/client/git-env.mjs
 var GIT_NONINTERACTIVE_ENV = {
@@ -418,6 +428,10 @@ var GIT_NONINTERACTIVE_ENV = {
 var GIT_TIMEOUT_MS = 3e4;
 var argv = (root, args) => root == null ? args : ["-C", root, ...args];
 var { GIT_SSH_COMMAND: defaultSsh, ...noPrompts } = GIT_NONINTERACTIVE_ENV;
+var installedSsh = () => {
+  const asset = true ? false : "./baton-transport/ssh";
+  return asset && fileURLToPath(new URL(asset, import.meta.url));
+};
 var limits = ({ timeoutMs = GIT_TIMEOUT_MS, cwd, env, maxBuffer = 16 << 20 }) => ({
   cwd,
   timeout: timeoutMs,
@@ -425,27 +439,101 @@ var limits = ({ timeoutMs = GIT_TIMEOUT_MS, cwd, env, maxBuffer = 16 << 20 }) =>
   maxBuffer,
   env: { ...process.env, LC_ALL: "C", ...noPrompts, ...env }
 });
-function sshProbe(root, args) {
-  let i = 0;
-  while (args[i] === "-c" || args[i] === "--config-env" || args[i] === "-C" || args[i]?.startsWith("--config-env=")) {
-    i += args[i].startsWith("--config-env=") ? 1 : 2;
+function needsPortableSsh(env) {
+  if (env.GIT_SSH_COMMAND != null || env.GIT_SSH != null) return false;
+  const installed = installedSsh();
+  if (installed) {
+    try {
+      accessSync(installed, constants.X_OK);
+      env.GIT_SSH = installed;
+      return false;
+    } catch (e) {
+      if (!e?.code) throw e;
+    }
   }
-  return argv(root, [...args.slice(0, i), "config", "--get", "core.sshCommand"]);
+  env.GIT_SSH = "/dev/null/baton-batch-ssh-unavailable";
+  return true;
+}
+var noCleanup = () => {
+};
+function portableSsh(root, args, opts, probe) {
+  const { env } = opts;
+  let i = 0;
+  let cwd = resolve2(opts.cwd ?? process.cwd(), root ?? ".");
+  for (; args[i]?.startsWith("-"); i++) {
+    if (args[i] === "-C" && args[i + 1]) cwd = resolve2(cwd, args[i + 1]);
+    if (["-C", "-c", "--config-env", "--git-dir", "--work-tree", "--namespace"].includes(args[i])) i++;
+  }
+  if (args[i] == null || args[i] === "config" || args[i] === "var") return noCleanup;
+  if (args[i] !== "clone") {
+    const configEnv = { ...env };
+    delete configEnv.GIT_CONFIG;
+    const result = probe(argv(root, [...args.slice(0, i), "config", "--includes", "--get", "core.sshCommand"]), opts.cwd, configEnv, false);
+    const useDefaultIfMissing = ({ status: status2 }) => {
+      if (status2 === 1) env.GIT_SSH_COMMAND = defaultSsh;
+      return noCleanup;
+    };
+    return typeof result?.then === "function" ? result.then(useDefaultIfMissing) : useDefaultIfMissing(result);
+  }
+  let system;
+  if (env.GIT_CONFIG_NOSYSTEM != null && !/^(?:|false|no|off|0)$/i.test(env.GIT_CONFIG_NOSYSTEM)) {
+    if (!/^(?:true|yes|on|1)$/i.test(env.GIT_CONFIG_NOSYSTEM)) return noCleanup;
+  } else if (env.GIT_CONFIG_SYSTEM != null) {
+    if (env.GIT_CONFIG_SYSTEM) system = resolve2(cwd, env.GIT_CONFIG_SYSTEM);
+  } else {
+    const fromProbe = ({ status: status2, stdout, stderr }) => {
+      const origin = parseSystemOrigin(status2, stdout, stderr);
+      return origin == null ? noCleanup : writePortableConfig(env, origin && resolve2(cwd, origin));
+    };
+    const result = probe(SYSTEM_ORIGIN, cwd, env, true);
+    return typeof result?.then === "function" ? result.then(fromProbe) : fromProbe(result);
+  }
+  return writePortableConfig(env, system);
+}
+function writePortableConfig(env, system) {
+  let dir;
+  try {
+    dir = mkdtempSync(join3(resolve2(tmpdir()), "baton-git-config-"));
+    const config = join3(dir, "config");
+    const include = system ? `[include]
+	path = "${system.replace(/[\\"\n\t\b]/g, (char) => JSON.stringify(char).slice(1, -1))}"
+` : "";
+    writeFileSync(config, `[core]
+	sshCommand = ${defaultSsh}
+${include}`, { mode: 384 });
+    env.GIT_CONFIG_SYSTEM = config;
+    delete env.GIT_CONFIG_NOSYSTEM;
+    return () => removeScratch(dir);
+  } catch (e) {
+    if (dir != null) removeScratch(dir);
+    if (!e?.code) throw e;
+    return noCleanup;
+  }
+}
+var SYSTEM_ORIGIN = ["config", "--system", "--no-includes", "--null", "--show-origin", "--name-only", "--list"];
+function parseSystemOrigin(status2, stdout, stderr) {
+  if (status2 !== 0) return status2 === 128 && stderr?.includes("No such file or directory") ? "" : null;
+  const origin = stdout.split("\0", 1)[0];
+  return !origin ? "" : origin.startsWith("file:") ? origin.slice("file:".length) : null;
+}
+function removeScratch(dir) {
+  try {
+    rmSync(dir, { recursive: true, force: true });
+  } catch (e) {
+    if (!e?.code) throw e;
+  }
 }
 function gitSync(root, args, limitsOpts, output) {
   const opts = limits(limitsOpts);
   const start = performance.now();
-  if (opts.env.GIT_SSH_COMMAND == null && opts.env.GIT_SSH == null) {
-    try {
-      execFileSync("git", sshProbe(root, args), { ...opts, stdio: ["ignore", "ignore", "pipe"] });
-    } catch (e) {
-      if (e.status !== 1) throw e;
-      opts.env.GIT_SSH_COMMAND = defaultSsh;
-    }
+  const cleanup = needsPortableSsh(opts.env) ? portableSsh(root, args, opts, (probeArgs, cwd, env, capture) => spawnSync("git", probeArgs, { ...opts, cwd, env, encoding: "utf8", stdio: capture ? ["ignore", "pipe", "pipe"] : "ignore" })) : noCleanup;
+  try {
+    opts.timeout -= Math.ceil(performance.now() - start);
+    if (opts.timeout <= 0) throw Object.assign(new Error("git timed out before dispatch"), { code: "ETIMEDOUT" });
+    return execFileSync("git", argv(root, args), { ...opts, ...output });
+  } finally {
+    cleanup();
   }
-  opts.timeout -= Math.ceil(performance.now() - start);
-  if (opts.timeout <= 0) throw Object.assign(new Error("git timed out before dispatch"), { code: "ETIMEDOUT" });
-  return execFileSync("git", argv(root, args), { ...opts, ...output });
 }
 function git(root, args, options = {}) {
   const { input, stdio = [input == null ? "ignore" : "pipe", "pipe", "pipe"] } = options;
@@ -458,9 +546,9 @@ function gitBuffer(root, args, options = {}) {
 }
 
 // src/defaults/read-only-workspace.ts
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync as readFileSync2, realpathSync as realpathSync2, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join as join3, relative, sep } from "node:path";
+import { lstatSync, mkdirSync, mkdtempSync as mkdtempSync2, readFileSync as readFileSync2, realpathSync as realpathSync2, rmSync as rmSync2, writeFileSync as writeFileSync2 } from "node:fs";
+import { tmpdir as tmpdir2 } from "node:os";
+import { dirname, join as join4, relative, sep } from "node:path";
 var OBJECT_ID = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
 var CONTROL = /* @__PURE__ */ new Set([
   ".git",
@@ -476,34 +564,34 @@ var CONTROL = /* @__PURE__ */ new Set([
   ".mcp.json"
 ]);
 function readOnlyWorkspace(ctx, instructions, git2, byteLimit) {
-  const { sha: sha2 } = ctx.snapshot;
+  const { sha: sha3 } = ctx.snapshot;
   const head = ctx.review_head;
-  if (typeof head !== "string" || !OBJECT_ID.test(head) || !OBJECT_ID.test(sha2)) {
+  if (typeof head !== "string" || !OBJECT_ID.test(head) || !OBJECT_ID.test(sha3)) {
     throw new Error("reads_only needs ctx.review_head: the exact review commit in the home object store (R-BTN-183)");
   }
-  for (const commit of [sha2, head]) {
+  for (const commit of [sha3, head]) {
     if (git2(["cat-file", "-t", commit]).toString().trim() !== "commit") throw new Error("reads_only expects a commit");
   }
-  const base = git2(["merge-base", sha2, head]).toString().trim();
+  const base = git2(["merge-base", sha3, head]).toString().trim();
   const diff = ["diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--no-relative", "--ignore-submodules=none"];
-  const tmp = realpathSync2(tmpdir());
+  const tmp = realpathSync2(tmpdir2());
   for (const checkout of [ctx.checkout, ctx.review_store]) {
     const fromCheckout = relative(realpathSync2(checkout), tmp);
     if (fromCheckout === "" || fromCheckout !== ".." && !fromCheckout.startsWith(`..${sep}`)) {
       throw new Error("reads_only needs a temporary directory outside the checkout");
     }
   }
-  const cwd = mkdtempSync(join3(tmp, "baton-review-"));
-  const cleanup = () => rmSync(cwd, { recursive: true, force: true });
+  const cwd = mkdtempSync2(join4(tmp, "baton-review-"));
+  const cleanup = () => rmSync2(cwd, { recursive: true, force: true });
   let bytes = 0;
   const save = (path, content) => {
     bytes += Buffer.byteLength(content);
     if (bytes > byteLimit) throw new Error("reads_only review data exceeds the workspace limit");
     mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, content, { mode: 384, flag: "wx" });
+    writeFileSync2(path, content, { mode: 384, flag: "wx" });
   };
   try {
-    save(join3(cwd, "review.diff"), git2([...diff, base, head, "--"]));
+    save(join4(cwd, "review.diff"), git2([...diff, base, head, "--"]));
     const raw = git2([...diff, "--raw", "-z", "--no-abbrev", base, head, "--"]);
     const decoded = raw.toString("utf8");
     if (!raw.equals(Buffer.from(decoded))) throw new Error("reads_only needs UTF-8 Git paths");
@@ -514,21 +602,21 @@ function readOnlyWorkspace(ctx, instructions, git2, byteLimit) {
       const parts = records[i + 1].split("/");
       if (parts.some((name) => !name || name === "." || name === ".." || name.includes("\\") || CONTROL.has(name.toLowerCase()))) continue;
       if (!OBJECT_ID.test(oid2)) throw new Error("invalid blob id in reads_only diff");
-      save(join3(cwd, "changes", ...parts), git2(["cat-file", "blob", oid2]));
+      save(join4(cwd, "changes", ...parts), git2(["cat-file", "blob", oid2]));
     }
-    const instructionFile = instructions == null ? "" : join3(cwd, "instructions.md");
+    const instructionFile = instructions == null ? "" : join4(cwd, "instructions.md");
     if (instructions != null) save(instructionFile, instructions);
     let ticket = "";
     if (ctx.ticket.file) {
       const stat = lstatSync(ctx.ticket.file);
       if (!stat.isFile() || stat.size > byteLimit - bytes) throw new Error("invalid reads_only ticket file");
-      ticket = join3(cwd, "ticket.md");
+      ticket = join4(cwd, "ticket.md");
       save(ticket, readFileSync2(ctx.ticket.file));
     } else if (ctx.ticket.version) {
       throw new Error("reads_only needs verified ticket text from the ticket source");
-    } else if (ctx.ticket.path && git2(["--literal-pathspecs", "ls-tree", "-z", sha2, "--", ctx.ticket.path]).length) {
-      ticket = join3(cwd, "ticket.md");
-      save(ticket, git2(["cat-file", "blob", `${sha2}:${ctx.ticket.path}`]));
+    } else if (ctx.ticket.path && git2(["--literal-pathspecs", "ls-tree", "-z", sha3, "--", ctx.ticket.path]).length) {
+      ticket = join4(cwd, "ticket.md");
+      save(ticket, git2(["cat-file", "blob", `${sha3}:${ctx.ticket.path}`]));
     }
     return { cwd, instructions: instructionFile, ticket, cleanup };
   } catch (error) {
@@ -636,15 +724,15 @@ function unchangedPreparations(commits, markers, fixed) {
 function commitsOf(run2, range = ["HEAD"]) {
   const log = run2(["log", "--topo-order", "--format=%H%x1f%P%x1f%T%x1f%ct%x1f%B%x1e", ...range]);
   const rows = log.split("").map((entry) => entry.replace(/^\s+/, "").trimEnd()).filter((entry) => entry !== "").reverse().map((entry) => {
-    const [sha2, parents, tree, at, ...message] = entry.split("");
-    return { sha: sha2.trim(), parent: parents.trim().split(/\s+/)[0] || null, tree: tree.trim(), at: Number(at) * 1e3, message: message.join("") };
+    const [sha3, parents, tree, at, ...message] = entry.split("");
+    return { sha: sha3.trim(), parent: parents.trim().split(/\s+/)[0] || null, tree: tree.trim(), at: Number(at) * 1e3, message: message.join("") };
   });
   const trees = new Map(rows.map((r) => [r.sha, r.tree]));
-  const treeOf = (sha2) => {
-    if (trees.has(sha2)) return trees.get(sha2);
+  const treeOf = (sha3) => {
+    if (trees.has(sha3)) return trees.get(sha3);
     try {
-      const t = run2(["rev-parse", `${sha2}^{tree}`]).trim();
-      trees.set(sha2, t);
+      const t = run2(["rev-parse", `${sha3}^{tree}`]).trim();
+      trees.set(sha3, t);
       return t;
     } catch {
       return null;
@@ -976,6 +1064,12 @@ function verdictOf(r) {
 function latestHeadVerdict(f, pushedAt) {
   return f.reviews.filter((v) => verdictOf(v) && (v.headSha != null ? v.headSha === f.headSha : v.submittedAt > pushedAt)).sort((a, b) => b.submittedAt - a.submittedAt || Number(verdictOf(b) === "changes") - Number(verdictOf(a) === "changes"))[0];
 }
+var CI_GREEN = /* @__PURE__ */ new Set(["success", "neutral", "skipped"]);
+function siblingCiOf(facts) {
+  if (facts.some((f) => f.checks.some((c) => c != null && !CI_GREEN.has(c.toLowerCase())))) return "red";
+  if (facts.some((f) => f.checks.length === 0 || f.checks.some((c) => c == null))) return "running";
+  return "green";
+}
 var UNREACHABLE = "run-tests-unreachable";
 function branchMatches(pattern, branch) {
   const p = pattern.toLowerCase();
@@ -1031,9 +1125,9 @@ var readsRepo = (t, f, home) => {
   const repo = f.repository ?? home ?? null;
   return repo == null || home == null || sameRepo(repo, home) || (t.repos ?? []).some((r) => sameRepo(r, repo));
 };
-function ticketOwns(t, pr, patterns, repository) {
-  if (!readsRepo(t, pr, repository)) return false;
-  return prRefs(t.course?.prs ?? [], repository).some((r) => refNames(r, pr, repository)) || pr.sameRepository !== false && patterns.some((p) => branchMatches(p.replace(/\{ticket\}/g, t.id), pr.head));
+function ticketOwns(t, pr, patterns, repository2) {
+  if (!readsRepo(t, pr, repository2)) return false;
+  return prRefs(t.course?.prs ?? [], repository2).some((r) => refNames(r, pr, repository2)) || pr.sameRepository !== false && patterns.some((p) => branchMatches(p.replace(/\{ticket\}/g, t.id), pr.head));
 }
 
 // src/core/links.ts
@@ -1163,12 +1257,13 @@ function maskLegOutput(text, secrets) {
   return maskLiteralsAndBearers(maskKeys(text), secrets);
 }
 var maskLiteralsAndBearers = (text, secrets) => maskLiterals(text, secrets).replace(new RegExp(BEARER_TOKEN.source, "g"), "***");
+var FAILURE_DETAIL_MAX = 200;
 
 // src/defaults/verification-cause.ts
 function verificationCause(error, extraSecrets = []) {
   const command = error;
   const message = typeof command?.stderr === "string" && command.stderr.trim() ? command.stderr : error instanceof Error ? error.message : String(error);
-  const status2 = command?.status != null ? `exit ${command.status}: ` : command?.code ? `${command.code}: ` : "";
+  const status2 = command?.status != null && typeof command.stderr === "string" ? `exit ${command.status}: ` : command?.code ? `${command.code}: ` : "";
   const maskEnv = legMaskEnv(process.env);
   if (maskEnv === null) return "diagnostic withheld: invalid masking metadata";
   const text = maskLegOutput(status2 + message, [...secretValues(process.env, maskEnv), ...extraSecrets]).replace(/[\s\u0000-\u001f\u007f-\u009f]+/g, " ").trim();
@@ -1182,6 +1277,11 @@ var sha = (v) => typeof v === "string" && /^[a-f0-9]{40}$/.test(v);
 var prNumber = (v) => typeof v === "number" && Number.isInteger(v) && v > 0 && v <= 999999999;
 var immutableId = (id) => typeof id === "number" && Number.isSafeInteger(id) && id > 0;
 var sameRepository = (head, base) => immutableId(head) && head === base;
+var draftPrefix = /^(?:(?:Draft|WIP):\s*|\[(?:Draft|WIP)\]\s*|\((?:Draft|WIP)\)\s*)/i;
+function isDraft(forge, p) {
+  const title = field(p, "title");
+  return forge === "gitea" ? typeof title === "string" && draftPrefix.test(title) : field(p, "draft") === true || forge === "gitlab" && field(p, "work_in_progress") === true;
+}
 function field(v, ...keys) {
   let at = v;
   for (const key of keys) {
@@ -1227,13 +1327,13 @@ async function errorMessage(res) {
 }
 function rest(api, name, token, fetchImpl, auth = "Bearer", budget = () => {
 }) {
-  const send = async (path, payload) => {
+  const send = async (path, payload, method = "POST") => {
     budget();
     const credential = token();
     try {
       const res = await fetchImpl(`${api}${path}`, {
         headers: { Authorization: `${auth} ${credential}`, Accept: "application/json", "Content-Type": "application/json", "User-Agent": "baton-cli" },
-        ...payload ? { method: "POST", body: JSON.stringify(payload) } : {},
+        ...payload ? { method, body: JSON.stringify(payload) } : {},
         redirect: "error",
         signal: AbortSignal.timeout(3e4)
       });
@@ -1245,16 +1345,19 @@ function rest(api, name, token, fetchImpl, auth = "Bearer", budget = () => {
       throw new Error(`${name} was not reached: ${detail}`);
     }
   };
-  const response = async (path, payload) => (await send(path, payload)).res;
-  const checked = async (path, payload) => {
-    const { res, credential } = await send(path, payload);
+  const response = async (path, payload, method) => (await send(path, payload, method)).res;
+  const checked = async (path, payload, method) => {
+    const { res, credential } = await send(path, payload, method);
     if (!res.ok) {
       const message = verificationCause(await errorMessage(res), [credential]);
-      throw new Error(`${name} answered ${res.status} at ${path.split("?")[0]}${message ? `: ${message}` : ""}`);
+      throw Object.assign(
+        new Error(`${name} answered ${res.status} at ${path.split("?")[0]}${message ? `: ${message}` : ""}`),
+        { status: res.status, limited: res.headers.get("x-ratelimit-remaining") === "0" || res.headers.has("retry-after") }
+      );
     }
     return res;
   };
-  const request = async (path, payload) => (await checked(path, payload)).json();
+  const request = async (path, payload, method) => (await checked(path, payload, method)).json();
   const list = async (path, sizeKey = "per_page", unpack = (body) => body, stopAfter) => {
     const out = [];
     for (let page = 1; page <= MAX_PAGES; page++) {
@@ -1279,6 +1382,9 @@ function rest(api, name, token, fetchImpl, auth = "Bearer", budget = () => {
   return { request, list, unpaged, response };
 }
 
+// src/defaults/forges/github-facts.ts
+var githubHeadInBase = (pr) => sameRepository(pr.head?.repo?.id, pr.base?.repo?.id) || typeof pr.head?.repo?.node_id === "string" && pr.head.repo.node_id !== "" && pr.head.repo.node_id === pr.base?.repo?.node_id;
+
 // src/defaults/forges/rest-facts.ts
 var time = (v) => Date.parse(String(v));
 async function readRestFacts(repo, read, ctx, adapter, api, pageSizeKey, canPush) {
@@ -1299,6 +1405,7 @@ async function readRestFacts(repo, read, ctx, adapter, api, pageSizeKey, canPush
     const state = shape.state(p);
     if (!state) throw new Error(`${path} #${number2}: invalid PR state`);
     const fact = { number: number2, head, state, repository: path, sameRepository: sameRepository2, headOid: oid2, url: opened(repo, field(p, adapter.url)), pushedAt: 0, reviews: [], checks: [] };
+    if (isDraft(repo.forge, p)) fact.draft = true;
     if (ctx.owns(fact)) {
       const raw = (await list(shape.commits(path, number2))).map(shape.commit);
       const trees = new Map(raw.map((c) => [c.oid, c.tree]));
@@ -1378,6 +1485,10 @@ var project = (path) => `/projects/${encodeURIComponent(path)}`;
 var mergeRequests = (path) => `${project(path)}/merge_requests`;
 var publicOrigin = FORGE_SHAPES[DEFAULT_FORGE].defaultOrigin;
 var publicApi = FORGE_SHAPES[DEFAULT_FORGE].dispatchOrigin;
+var readyTitle = (p) => {
+  const title = field(p, "title");
+  return typeof title === "string" ? title.replace(draftPrefix, "") : "";
+};
 var ADAPTERS = {
   github: {
     publicHost: new URL(publicOrigin).host,
@@ -1389,7 +1500,7 @@ var ADAPTERS = {
     head: (p) => pullHead(p),
     openQuery: "state=open",
     cli: true,
-    attest: { commit: (path, sha2) => `/repos/${path}/commits/${sha2}`, evidence: githubEvidence, witness: (path, sha2) => `/repos/${path}/commits/${sha2}/comments` },
+    attest: { commit: (path, sha3) => `/repos/${path}/commits/${sha3}`, evidence: githubEvidence, witness: (path, sha3) => `/repos/${path}/commits/${sha3}/comments` },
     protectedRefusal: (s) => /GH006/i.test(s) || /GH013/i.test(s) && !/secret|push protection/i.test(s) && /pull request|update rule|required status check/i.test(s)
   },
   gitlab: {
@@ -1501,6 +1612,14 @@ function forgeClient(repo, opts = {}, reader) {
   const cli = adapter.cli && !given && opts.run && opts.checkout ? (args) => opts.run("gh", args, opts.checkout).trim() : null;
   const host = new URL(repo.webBase).host;
   const cliApi = cli ? (endpoint, payload) => githubCliRequest(cli, endpoint, host, payload) : null;
+  const openHead = (p) => {
+    return { ...adapter.head(p), ...isDraft(repo.forge, p) ? { draft: true } : {} };
+  };
+  const listOpenPrs = async (head) => {
+    const filter = repo.forge === "github" && head != null ? `&head=${encodeURIComponent(`${path.split("/")[0]}:${head}`)}` : "";
+    const prs = cliApi ? githubCliList(cliApi, `${pulls2}?${adapter.openQuery}${filter}`) : await all(`${pulls2}?${adapter.openQuery}${filter}`);
+    return prs.map(openHead).filter((pr) => head == null || pr.headRefName === head);
+  };
   const recentQuery = {
     github: "state=all&sort=updated&direction=desc",
     gitlab: "scope=all&order_by=updated_at&sort=desc",
@@ -1513,10 +1632,52 @@ function forgeClient(repo, opts = {}, reader) {
       const url = field(cliApi ? cliApi(pulls2, payload) : await api.request(pulls2, payload), adapter.url);
       return opened(repo, url);
     },
-    async listOpenPrs(head) {
-      const filter = repo.forge === "github" && head != null ? `&head=${encodeURIComponent(`${path.split("/")[0]}:${head}`)}` : "";
-      const prs = cliApi ? githubCliList(cliApi, `${pulls2}?${adapter.openQuery}${filter}`) : await all(`${pulls2}?${adapter.openQuery}${filter}`);
-      return prs.map(adapter.head).filter((pr) => head == null || pr.headRefName === head);
+    listOpenPrs,
+    async verifyRepository(entry) {
+      const endpoint = adapter.restFacts?.identity(path) ?? `/repos/${path}`;
+      const raw = cliApi ? cliApi(endpoint) : await api.request(endpoint);
+      const owner = adapter.restFacts ? adapter.restFacts.ownerId(raw) : field(raw, "owner", "id");
+      if (String(field(raw, "id")) !== entry.repo_id || String(owner) !== entry.owner_id) {
+        throw new Error(`${path}: forge ids differ from code_repos (R-BTN-138)`);
+      }
+    },
+    async headChecks(oid2) {
+      if (!sha(oid2)) throw new Error("invalid check head");
+      const shape = adapter.restFacts;
+      if (shape) return (await api.list(shape.checks(path, oid2), adapter.pageSizeKey, shape.checkItems)).map(shape.conclusion);
+      const list = (endpoint, key) => {
+        const unpack = (body) => field(body, key);
+        return cliApi ? githubCliList((url) => unpack(cliApi(url)), endpoint) : api.list(endpoint, void 0, unpack);
+      };
+      try {
+        return (await list(`/repos/${path}/commits/${oid2}/check-runs`, "check_runs")).map(checkConclusion);
+      } catch (e) {
+        const message = e.message;
+        const denied = cliApi ? /HTTP 403\b/.test(message) && !/rate limit|retry-after/i.test(message) : e.status === 403 && !e.limited;
+        if (!denied) throw e;
+        return (await list(`/repos/${path}/actions/runs?head_sha=${oid2}`, "workflow_runs")).map((run2) => field(run2, "status") === "completed" ? checkConclusion(run2) : null);
+      }
+    },
+    async ready(pr) {
+      if (!prNumber(pr.number)) throw new Error("invalid PR number");
+      const endpoint = `${pulls2}/${pr.number}`;
+      const current = (await listOpenPrs(pr.sameRepository ? pr.headRefName : void 0)).find((p) => p.number === pr.number && p.headRefName === pr.headRefName);
+      if (!current || current.sameRepository !== pr.sameRepository || current.headRefOid !== pr.headRefOid) throw new Error("the tested PR is no longer current");
+      if (!current.draft) return;
+      if (repo.forge === "github") {
+        if (!opts.run || !opts.checkout) throw new Error("no GitHub CLI to mark the draft ready");
+        opts.run("gh", ["pr", "ready", `${repo.webBase}/pull/${pr.number}`], opts.checkout);
+      } else {
+        const raw = await api.request(endpoint);
+        const head = openHead(raw);
+        if (head.headRefOid !== pr.headRefOid || head.headRefName !== pr.headRefName || head.sameRepository !== pr.sameRepository || adapter.restFacts?.state(raw) !== "open") {
+          throw new Error("the tested PR is no longer current");
+        }
+        if (!head.draft) return;
+        const title = readyTitle(raw);
+        if (!title) throw new Error("the forge answered no ready title");
+        await api.request(endpoint, { title }, repo.forge === "gitlab" ? "PUT" : "PATCH");
+      }
     },
     async listPrs(head) {
       const query = adapter.allQuery ?? (adapter.cli ? "state=all" : "");
@@ -1599,11 +1760,11 @@ function forgeClient(repo, opts = {}, reader) {
       };
       return readRestFacts(repo, read, reader.facts, adapter, api, adapter.pageSizeKey, canPush);
     },
-    async witness(sha2, body) {
+    async witness(sha3, body) {
       const attest = adapter.attest;
-      if (!attest || !SHA2.test(sha2)) return false;
-      if (cli) cli(["api", "--hostname", new URL(repo.webBase).host, "-X", "POST", attest.witness(path, sha2).slice(1), "-f", `body=${body}`]);
-      else await api.request(attest.witness(path, sha2), { body });
+      if (!attest || !SHA2.test(sha3)) return false;
+      if (cli) cli(["api", "--hostname", new URL(repo.webBase).host, "-X", "POST", attest.witness(path, sha3).slice(1), "-f", `body=${body}`]);
+      else await api.request(attest.witness(path, sha3), { body });
       return true;
     },
     evidence(ref) {
@@ -1633,6 +1794,10 @@ function forgeClient(repo, opts = {}, reader) {
     protectedRefusal: adapter.protectedRefusal
   };
 }
+function checkConclusion(check) {
+  const value = field(check, "conclusion");
+  return typeof value === "string" ? value : null;
+}
 var SHA2 = /^[0-9a-f]{40}$/;
 function githubCliRequest(run2, endpoint, host, payload) {
   const args = ["api", ...host ? ["--hostname", host] : [], endpoint.slice(1)];
@@ -1642,7 +1807,7 @@ function githubCliRequest(run2, endpoint, host, payload) {
 function githubCliList(request, endpoint, stopAfter) {
   const out = [];
   for (let page = 1; page <= 50; page++) {
-    const got = request(`${endpoint}&per_page=100&page=${page}`);
+    const got = request(`${endpoint}${endpoint.includes("?") ? "&" : "?"}per_page=100&page=${page}`);
     if (!Array.isArray(got) || got.length > 100) throw new Error("GitHub answered a malformed PR page");
     out.push(...got);
     if (stopAfter?.(got) || got.length < 100) return out;
@@ -1650,14 +1815,14 @@ function githubCliList(request, endpoint, stopAfter) {
   throw new Error("GitHub exceeded the bounded PR list; refusing a partial reading");
 }
 var githubPrState = (p) => field(p, "merged_at") ? "merged" : prState(field(p, "state"));
-function listCli(run2, repository = "{owner}/{repo}", state = "open", host) {
-  return githubCliList((endpoint) => githubCliRequest(run2, endpoint, host), `${pulls(repository)}?state=${state === "merged" ? "all" : state}`).map((p) => ({ ...pullHead(p), state: githubPrState(p), ...mergeRefs(field(p, "base", "ref"), field(p, "merge_commit_sha")) })).filter((p) => state !== "merged" || p.state === "merged");
+function listCli(run2, repository2 = "{owner}/{repo}", state = "open", host) {
+  return githubCliList((endpoint) => githubCliRequest(run2, endpoint, host), `${pulls(repository2)}?state=${state === "merged" ? "all" : state}`).map((p) => ({ ...pullHead(p), state: githubPrState(p), ...mergeRefs(field(p, "base", "ref"), field(p, "merge_commit_sha")) })).filter((p) => state !== "merged" || p.state === "merged");
 }
 function mergeRefs(base, oid2) {
   return { ...typeof base === "string" && base ? { baseRefName: base } : {}, ...sha(oid2) ? { mergeSha: oid2 } : {} };
 }
-function cliDefaultBranch(run2, repository = "{owner}/{repo}", host) {
-  const branch = field(githubCliRequest(run2, `/repos/${repository}`, host), "default_branch");
+function cliDefaultBranch(run2, repository2 = "{owner}/{repo}", host) {
+  const branch = field(githubCliRequest(run2, `/repos/${repository2}`, host), "default_branch");
   if (typeof branch !== "string" || !branch) throw new Error("forge answered no default branch");
   return branch;
 }
@@ -1711,6 +1876,337 @@ function targetPr(ctx, url) {
   if (!repo || !isPullRequestUrl(repo.forge, url, repo.webBase)) return null;
   return { repo, number: Number(ref.number) };
 }
+
+// node_modules/jose/dist/webapi/util/errors.js
+var errors_exports = {};
+__export(errors_exports, {
+  JOSEAlgNotAllowed: () => JOSEAlgNotAllowed,
+  JOSEError: () => JOSEError,
+  JOSENotSupported: () => JOSENotSupported,
+  JWEDecryptionFailed: () => JWEDecryptionFailed,
+  JWEInvalid: () => JWEInvalid,
+  JWKInvalid: () => JWKInvalid,
+  JWKSInvalid: () => JWKSInvalid,
+  JWKSMultipleMatchingKeys: () => JWKSMultipleMatchingKeys,
+  JWKSNoMatchingKey: () => JWKSNoMatchingKey,
+  JWKSTimeout: () => JWKSTimeout,
+  JWSInvalid: () => JWSInvalid,
+  JWSSignatureVerificationFailed: () => JWSSignatureVerificationFailed,
+  JWTClaimValidationFailed: () => JWTClaimValidationFailed,
+  JWTExpired: () => JWTExpired,
+  JWTInvalid: () => JWTInvalid
+});
+var JOSEError = class extends Error {
+  static code = "ERR_JOSE_GENERIC";
+  code = "ERR_JOSE_GENERIC";
+  constructor(message, options) {
+    super(message, options), this.name = this.constructor.name, Error.captureStackTrace?.(this, this.constructor);
+  }
+};
+var JWTClaimValidationFailed = class extends JOSEError {
+  static code = "ERR_JWT_CLAIM_VALIDATION_FAILED";
+  code = "ERR_JWT_CLAIM_VALIDATION_FAILED";
+  claim;
+  reason;
+  payload;
+  constructor(message, payload, claim = "unspecified", reason = "unspecified") {
+    super(message, { cause: { claim, reason, payload } }), this.claim = claim, this.reason = reason, this.payload = payload;
+  }
+};
+var JWTExpired = class extends JOSEError {
+  static code = "ERR_JWT_EXPIRED";
+  code = "ERR_JWT_EXPIRED";
+  claim;
+  reason;
+  payload;
+  constructor(message, payload, claim = "unspecified", reason = "unspecified") {
+    super(message, { cause: { claim, reason, payload } }), this.claim = claim, this.reason = reason, this.payload = payload;
+  }
+};
+var JOSEAlgNotAllowed = class extends JOSEError {
+  static code = "ERR_JOSE_ALG_NOT_ALLOWED";
+  code = "ERR_JOSE_ALG_NOT_ALLOWED";
+};
+var JOSENotSupported = class extends JOSEError {
+  static code = "ERR_JOSE_NOT_SUPPORTED";
+  code = "ERR_JOSE_NOT_SUPPORTED";
+};
+var JWEDecryptionFailed = class extends JOSEError {
+  static code = "ERR_JWE_DECRYPTION_FAILED";
+  code = "ERR_JWE_DECRYPTION_FAILED";
+  constructor(message = "decryption operation failed", options) {
+    super(message, options);
+  }
+};
+var JWEInvalid = class extends JOSEError {
+  static code = "ERR_JWE_INVALID";
+  code = "ERR_JWE_INVALID";
+};
+var JWSInvalid = class extends JOSEError {
+  static code = "ERR_JWS_INVALID";
+  code = "ERR_JWS_INVALID";
+};
+var JWTInvalid = class extends JOSEError {
+  static code = "ERR_JWT_INVALID";
+  code = "ERR_JWT_INVALID";
+};
+var JWKInvalid = class extends JOSEError {
+  static code = "ERR_JWK_INVALID";
+  code = "ERR_JWK_INVALID";
+};
+var JWKSInvalid = class extends JOSEError {
+  static code = "ERR_JWKS_INVALID";
+  code = "ERR_JWKS_INVALID";
+};
+var JWKSNoMatchingKey = class extends JOSEError {
+  static code = "ERR_JWKS_NO_MATCHING_KEY";
+  code = "ERR_JWKS_NO_MATCHING_KEY";
+  constructor(message = "no applicable key found in the JSON Web Key Set", options) {
+    super(message, options);
+  }
+};
+var JWKSMultipleMatchingKeys = class extends JOSEError {
+  [Symbol.asyncIterator] = async function* () {
+  };
+  static code = "ERR_JWKS_MULTIPLE_MATCHING_KEYS";
+  code = "ERR_JWKS_MULTIPLE_MATCHING_KEYS";
+  constructor(message = "multiple matching keys found in the JSON Web Key Set", options) {
+    super(message, options);
+  }
+};
+var JWKSTimeout = class extends JOSEError {
+  static code = "ERR_JWKS_TIMEOUT";
+  code = "ERR_JWKS_TIMEOUT";
+  constructor(message = "request timed out", options) {
+    super(message, options);
+  }
+};
+var JWSSignatureVerificationFailed = class extends JOSEError {
+  static code = "ERR_JWS_SIGNATURE_VERIFICATION_FAILED";
+  code = "ERR_JWS_SIGNATURE_VERIFICATION_FAILED";
+  constructor(message = "signature verification failed", options) {
+    super(message, options);
+  }
+};
+
+// src/core/auth.ts
+var TOKEN_FAULTS = [
+  errors_exports.JWTExpired,
+  errors_exports.JWTClaimValidationFailed,
+  errors_exports.JWTInvalid,
+  errors_exports.JWSInvalid,
+  errors_exports.JWSSignatureVerificationFailed,
+  errors_exports.JWKSNoMatchingKey,
+  errors_exports.JWKSMultipleMatchingKeys,
+  errors_exports.JOSEAlgNotAllowed,
+  errors_exports.JOSENotSupported
+];
+var SIGNATURE_WINDOW_MS = 5 * 6e4;
+var NONCE_TTL_MS = 2 * SIGNATURE_WINDOW_MS + 6e4;
+var MAX_SIGNED_BODY = 1 << 20;
+var SSHSIG_MAGIC = new TextEncoder().encode("SSHSIG");
+
+// src/core/policy.ts
+var COOPERATIVE = {
+  approvers: { members: ["owner"], trust: ["owner"], policy: ["owner"] },
+  human_key: "any",
+  grants: { default_trust: "trusted", one_per_domain: false, trusted_domain: "shared" },
+  refs: {
+    default_branch: ["runner", "trusted-runner", "courier", "mirror", "human"],
+    tags: ["runner", "trusted-runner", "courier", "mirror", "human"],
+    other: ["runner", "trusted-runner", "courier", "mirror", "human"],
+    baton: ["runner", "trusted-runner", "courier", "mirror", "human"],
+    legs: ["runner", "trusted-runner", "human"]
+  },
+  paths: { protected: [], control: "any", tickets: "any" },
+  merge: { trusted: false, reviews: { count: 0, distinct: [] }, checks: "optional" },
+  authorship: "any",
+  tickets: { created: "filed" },
+  outbox: {
+    git: { deliverers: ["courier"], trust: "any" },
+    "forge-check": { deliverers: ["courier"], trust: "any" }
+  },
+  inputs: { board: ["sync-key", "ci-identity", "machine"], answers: "git" },
+  // R-BTN-181's standard writers, `std:checks@1` alone absent until the owner names the trusted
+  // executor's `service:` key.
+  attestations: {
+    "std:wrote@1": ["baton"],
+    "std:ran@1": ["baton"],
+    "std:review@1": ["baton"],
+    "std:approval@1": ["human"],
+    "std:branch-deletion@1": ["baton"],
+    "std:arrival@1": ["runner", "sync"],
+    "std:evidence@1": ["sync"]
+  },
+  readings: { "*": { writers: ["admin", "instrument", "runner"] } }
+};
+var PROTECTED = {
+  ...COOPERATIVE,
+  repos: { unlisted: "none" },
+  approvers: { members: ["human"], trust: ["human"], policy: ["human"] },
+  grants: { default_trust: "untrusted", one_per_domain: true, trusted_domain: "separate" },
+  refs: {
+    ...COOPERATIVE.refs,
+    default_branch: ["trusted-runner", "human"],
+    tags: ["trusted-runner", "human"],
+    other: ["trusted-runner", "human"]
+  },
+  paths: { protected: [], control: "human", tickets: "approval" },
+  merge: { trusted: true, reviews: { count: 2, distinct: ["trust_domain", "model_family"] }, checks: "required" },
+  tickets: { created: "proposed" },
+  outbox: {
+    git: { deliverers: ["trusted-runner"], trust: "trusted" },
+    "forge-check": { deliverers: ["courier"], trust: "trusted" }
+  },
+  inputs: { board: ["sync-key", "ci-identity"], answers: "attestation" },
+  attestations: { ...COOPERATIVE.attestations, "std:arrival@1": ["runner"] }
+};
+var PROTECTED_SIGNED = { ...PROTECTED, human_key: "hardware", authorship: "signed" };
+var PLAIN_GIT = {
+  ...COOPERATIVE,
+  inputs: { board: ["sync-key", "machine"], answers: "git" },
+  outbox: { ...COOPERATIVE.outbox, "forge-check": { deliverers: [], trust: "any" } }
+};
+var PROTECTION_WINDOW_MS = 24 * 36e5;
+
+// src/shared/std.mjs
+var str = (extra = {}) => ({ type: "string", minLength: 1, maxLength: 256, ...extra });
+var sha2 = str({ pattern: "^[0-9a-f]{40}([0-9a-f]{24})?$" });
+var repository = str({ description: "the repository as the course names it" });
+var closed = (properties, required) => ({ type: "object", additionalProperties: false, properties, required });
+var STD = Object.freeze({
+  "std:git.commit@1": {
+    ...closed({ repository, sha: sha2 }, ["repository", "sha"]),
+    "x-baton-view": { title: "a commit in {/repository}", summary: "{/sha}", fields: [{ label: "sha", pointer: "/sha", as: "text" }] }
+  },
+  "std:git.file@1": {
+    ...closed({ repository, commit: sha2, path: str(), blob: sha2 }, ["repository", "commit", "path"]),
+    "x-baton-view": { title: "{/path}", summary: "at {/commit} in {/repository}", fields: [{ label: "path", pointer: "/path", as: "text" }] }
+  },
+  "std:forge.change@1": {
+    ...closed({
+      repository,
+      number: { type: "integer", minimum: 1 },
+      url: str({ format: "uri" }),
+      head_sha: sha2,
+      state: { type: "string", enum: ["open", "closed", "merged", "draft"] }
+    }, ["repository", "number", "url", "head_sha", "state"]),
+    "x-baton-view": {
+      title: "change #{/number} in {/repository}",
+      fields: [
+        { label: "state", pointer: "/state", as: "status", tones: { open: "info", merged: "ok", closed: "warn", draft: "info" } },
+        { label: "url", pointer: "/url", as: "link" },
+        { label: "head", pointer: "/head_sha", as: "text" }
+      ]
+    }
+  },
+  "std:forge.comment@1": {
+    ...closed({ url: str({ format: "uri" }), change: str({ format: "uri" }), author: str() }, ["url"]),
+    "x-baton-view": { title: "a comment", fields: [{ label: "url", pointer: "/url", as: "link" }, { label: "author", pointer: "/author", as: "text" }] }
+  },
+  "std:forge.check@1": {
+    ...closed({
+      repository,
+      sha: sha2,
+      name: str(),
+      conclusion: { type: "string", enum: ["success", "failure", "neutral", "cancelled", "skipped", "timed_out", "action_required"] },
+      check_id: str()
+    }, ["repository", "sha", "name", "conclusion"]),
+    "x-baton-view": {
+      title: "{/name}",
+      summary: "a check in {/repository} at {/sha}",
+      fields: [{ label: "conclusion", pointer: "/conclusion", as: "status", tones: {
+        success: "ok",
+        failure: "bad",
+        timed_out: "bad",
+        action_required: "warn",
+        cancelled: "warn",
+        skipped: "info",
+        neutral: "info"
+      } }]
+    }
+  },
+  "std:object@1": {
+    ...closed({
+      uri: str({ format: "uri" }),
+      digest: str({ pattern: "^sha256:[0-9a-f]{64}$" }),
+      media_type: str(),
+      size: { type: "integer", minimum: 0 }
+    }, ["uri", "digest", "media_type", "size"]),
+    "x-baton-view": {
+      title: "{/media_type}",
+      summary: "{/digest}",
+      fields: [{ label: "size", pointer: "/size", as: "number", unit: "bytes" }, { label: "uri", pointer: "/uri", as: "link" }]
+    }
+  },
+  "std:url@1": {
+    ...closed({ url: str({ format: "uri" }) }, ["url"]),
+    "x-baton-view": { title: "a url", fields: [{ label: "url", pointer: "/url", as: "link" }] }
+  },
+  "std:effect@1": {
+    ...closed({ kind: str(), ref: str(), at: str({ format: "date-time" }) }, ["kind", "at"]),
+    "x-baton-view": { title: "{/kind}", fields: [{ label: "at", pointer: "/at", as: "time" }, { label: "ref", pointer: "/ref", as: "text" }] }
+  },
+  // R-BTN-116: a person's answer to a person leg — `{id, leg, option, reached, ref?, answered_by?,
+  // commit?}`. `ref` names the answer for R-BTN-39's idempotence and is required of a sync
+  // attestation (the commit that wrote it), optional of a person's own; the fields are checked
+  // against the leg's question and options when the answer is applied, not by this shape.
+  "std:decision@1": {
+    ...closed({
+      id: str(),
+      leg: str(),
+      option: str(),
+      reached: str(),
+      ref: str(),
+      answered_by: str(),
+      commit: sha2
+    }, ["id", "leg", "option", "reached"]),
+    "x-baton-view": { title: "{/option}", summary: "decision {/id}", fields: [{ label: "answered by", pointer: "/answered_by", as: "text" }, { label: "reached", pointer: "/reached", as: "text" }, { label: "leg", pointer: "/leg", as: "text" }] }
+  },
+  "std:review-question@1": {
+    ...closed({
+      finding: str({ maxLength: 300 }),
+      question: str({ maxLength: 300 }),
+      options: { type: "array", minItems: 2, maxItems: 4, items: str({ maxLength: 100 }) },
+      recommended: { type: "integer", minimum: 0, maximum: 3 }
+    }, ["finding", "question", "options", "recommended"]),
+    "x-baton-view": { title: "{/question}", fields: [{ label: "finding", pointer: "/finding", as: "text" }] }
+  },
+  "std:ticket-dependency@1": {
+    ...closed({ ticket: str({ maxLength: 64 }), evidence: str({ maxLength: 200 }) }, ["ticket", "evidence"]),
+    "x-baton-view": { title: "Missing prerequisite {/ticket}", fields: [{ label: "evidence", pointer: "/evidence", as: "text" }] }
+  },
+  // B-105: the base an API-capacity resource's schema refines. Not an output schema: a DETAIL
+  // schema in R-BTN-76's subset, which an external resource's readings carry — so it uses only
+  // that subset's keywords (no `pattern`, no `format`) and a fraction in fixed point
+  // (`remaining_permille`). The library's one OPEN schema: a provider's resource schema refines
+  // it by adding fields, so `additionalProperties` is not false and a refinement must restate
+  // the base's own bounds (R-BTN-108).
+  "std:api-capacity@1": {
+    type: "object",
+    properties: {
+      window_s: { type: "integer", minimum: 1 },
+      remaining_permille: { type: "integer", minimum: 0, maximum: 1e3 },
+      resets_at_min: { type: "integer", minimum: 0 }
+    },
+    required: ["window_s", "remaining_permille"],
+    "x-baton-view": {
+      title: "API capacity",
+      fields: [
+        { label: "remaining", pointer: "/remaining_permille", as: "gauge", max: 1e3, unit: "\u2030" },
+        { label: "window", pointer: "/window_s", as: "number", unit: "s" },
+        { label: "resets at", pointer: "/resets_at_min", as: "number", unit: "min" }
+      ]
+    }
+  }
+});
+
+// src/core/courses.ts
+var COURSE_FILE_MAX_BYTES = 64 * 1024;
+var REGISTRY_SCHEMA_BYTES_MAX = 2 * 1024 * 1024;
+
+// src/core/board.ts
+var SYNC_ATTESTATION_BYTES = 1 << 20;
 
 // src/defaults/output-evidence.ts
 var PREFIX = "Baton-Output: ";
@@ -1772,8 +2268,8 @@ async function retryPush(push, signal) {
 }
 
 // src/defaults/ticket-state.ts
-import { rmSync as rmSync2 } from "node:fs";
-import { join as join4 } from "node:path";
+import { rmSync as rmSync3 } from "node:fs";
+import { join as join5 } from "node:path";
 
 // src/defaults/tickets-markdown.ts
 function parseFrontmatter(text) {
@@ -1848,8 +2344,8 @@ function inlineList(text) {
   items.push(unquote(text.slice(start)));
   return items.filter(Boolean);
 }
-var str = (v) => typeof v === "string" && v !== "" ? v : null;
-var strList = (v) => (Array.isArray(v) ? v : v == null || v === "" ? [] : [v]).map(str).filter((x) => x != null);
+var str2 = (v) => typeof v === "string" && v !== "" ? v : null;
+var strList = (v) => (Array.isArray(v) ? v : v == null || v === "" ? [] : [v]).map(str2).filter((x) => x != null);
 function resolveTicketRepo(name, aliases) {
   const valid = (path2) => FORGES.some((f) => isForgePath(f, path2));
   const path = valid(name) ? name : aliases && Object.hasOwn(aliases, name) ? aliases[name] : void 0;
@@ -1911,7 +2407,7 @@ function ticketsBranch(checkout, named, run2 = exec) {
 var tmpIndexName = "baton-ticket-index";
 function tmpIndex(checkout, run2 = exec) {
   const rel = run2("git", ["rev-parse", "--git-path", tmpIndexName], checkout).trim();
-  return /^\//.test(rel) ? rel : join4(checkout, rel);
+  return /^\//.test(rel) ? rel : join5(checkout, rel);
 }
 function itemSchemaPath(ticketPath) {
   const dir = ticketPath.split("/").slice(0, -1).join("/");
@@ -2044,7 +2540,7 @@ async function closeTicket(ctx, result, run2 = exec) {
       const next = text.endsWith("\n") ? setMachineKeys(text, state) : `${setMachineKeys(text, state)}
 `;
       const blob = git2(["hash-object", "-w", "--stdin"], { input: next });
-      rmSync2(index, { force: true });
+      rmSync3(index, { force: true });
       git2(["read-tree", parent], { env });
       git2(["update-index", "--add", "--cacheinfo", `100644,${blob},${ctx.ticket.path}`], { env });
       const tree = git2(["write-tree"], { env });
@@ -2065,8 +2561,8 @@ async function closeTicket(ctx, result, run2 = exec) {
       return commit;
     }
   } finally {
-    rmSync2(index, { force: true });
-    rmSync2(`${index}.lock`, { force: true });
+    rmSync3(index, { force: true });
+    rmSync3(`${index}.lock`, { force: true });
   }
 }
 
@@ -2133,17 +2629,17 @@ async function testsClose(ctx, result, run2 = exec) {
   if (result?.reached === "merged" && result.next === null && result.tests === void 0) return null;
   if (result?.tests === "ci") {
     const next = result.reached === "reviewed" || result.reached === "adjudicated" ? "merge" : "review";
-    if (result.next !== next || typeof result.reached !== "string" || result.reached === "") throw new LegError("error.contract-output", "the run-tests gate deferred to CI without suspending at its station");
+    if (result.next !== next && result.next !== null || typeof result.reached !== "string" || result.reached === "") throw new LegError("error.contract-output", "the run-tests gate deferred to CI without suspending at its station");
     return null;
   }
   if (result?.tests !== "green" && result?.tests !== "red") {
     throw new LegError("error.contract-output", `the run-tests gate returned neither green nor red, got ${JSON.stringify(result?.tests)}`);
   }
   if (typeof result?.reached !== "string" || result.reached === "") throw new LegError("error.contract-output", "the run-tests gate returned no station reached");
-  const sha2 = /^[0-9a-f]{40}$/;
+  const sha3 = /^[0-9a-f]{40}$/;
   if (typeof result.branch !== "string" || result.branch === "" || result.branch.startsWith("-")) throw new LegError("error.contract-output", "the run-tests gate returned no PR branch it tested");
-  if (typeof result.tested !== "string" || !sha2.test(result.tested)) throw new LegError("error.contract-output", "the run-tests gate returned no tested head");
-  if (typeof result.marker !== "string" || !sha2.test(result.marker)) throw new LegError("error.contract-output", "the run-tests gate returned no marker commit");
+  if (typeof result.tested !== "string" || !sha3.test(result.tested)) throw new LegError("error.contract-output", "the run-tests gate returned no tested head");
+  if (typeof result.marker !== "string" || !sha3.test(result.marker)) throw new LegError("error.contract-output", "the run-tests gate returned no marker commit");
   await retryPush(() => run2("git", ["push", "origin", `${result.marker}:refs/heads/${result.branch}`], ctx.checkout, { timeoutMs: GIT_TIMEOUT_MS }));
   return result.marker;
 }
@@ -2165,7 +2661,13 @@ function reconcileAnswer(out, ask, run2) {
   const repos = [home, ...ask.repositories ?? []].map((r) => r?.toLowerCase());
   const prs = parseFrontmatter(ask.ticketText ?? "")?.prs;
   const ticket = { id: bareId(ask.ticket), repos: ask.repositories ?? [], course: { prs: Array.isArray(prs) ? prs : [] } };
-  const owns2 = (number2, head, repository) => ticketOwns(ticket, { number: number2, head, repository }, matchPatterns(ask.branchPatterns), home);
+  const patterns = matchPatterns(ask.branchPatterns);
+  const owns2 = (pr2, repository2) => ticketOwns(
+    ticket,
+    { number: pr2.number, head: pr2.head.ref, repository: repository2, sameRepository: githubHeadInBase(pr2) },
+    patterns,
+    home
+  );
   const apiRun = (host, repo, path) => run2("gh", ["api", "--hostname", host, `repos/${repo}${path ? `/${path}` : ""}`], ask.checkout);
   const list = (host, repo, path) => {
     const pages = JSON.parse(run2("gh", ["api", "--hostname", host, "--paginate", "--slurp", `repos/${repo}/${path}`], ask.checkout));
@@ -2188,7 +2690,7 @@ function reconcileAnswer(out, ask, run2) {
       mergeCommit: { oid: raw.merge_commit_sha }
     };
     if (pr2.baseRefName !== api2("").default_branch) throw new LegError("error.contract-output", "PR does not target the default branch");
-    if (owned && !owns2(Number(m2[3]), pr2.headRefName, m2[2])) throw new LegError("error.contract-output", "PR is not mapped to this ticket");
+    if (owned && !owns2(raw, m2[2])) throw new LegError("error.contract-output", "PR is not mapped to this ticket");
     return { pr: pr2, m: m2, api: api2 };
   };
   const delivered = /^delivered\s+(\S+)\s+(\S.*)$/.exec(line);
@@ -2199,7 +2701,7 @@ function reconcileAnswer(out, ask, run2) {
       if (m2[4] || pr2.state !== "MERGED" || !pr2.mergeCommit?.oid) throw new LegError("error.contract-output", "delivered requires a merged PR or commit");
       if (m2[2].toLowerCase() !== home?.toLowerCase()) return null;
       return String(pr2.mergeCommit.oid);
-    }).filter((sha2) => sha2 != null);
+    }).filter((sha3) => sha3 != null);
     const checked = shas.length ? verifyDelivered({ checkout: ask.checkout, branch: ask.branch, shas }, run2) : [];
     return { end: "done", reached: "delivered", next: "confirm", detail: deliveredDetail(checked.length ? checked : delivered[1].split(","), delivered[2]) };
   }
@@ -2210,11 +2712,11 @@ function reconcileAnswer(out, ask, run2) {
   if (station === "merged" ? pr.state !== "MERGED" : station !== "concluded" && pr.state !== "OPEN") throw new LegError("error.contract-output", `PR does not support ${station}`);
   if (station === "concluded" && pr.state === "OPEN") throw new LegError("error.contract-output", "PR is still open");
   if (station === "merged") {
-    const mapped = [...new Set(repos.filter((r) => r != null))].flatMap((repository) => {
-      const defaultBranch2 = JSON.parse(apiRun(m[1], repository, "")).default_branch;
+    const mapped = [...new Set(repos.filter((r) => r != null))].flatMap((repository2) => {
+      const defaultBranch2 = JSON.parse(apiRun(m[1], repository2, "")).default_branch;
       if (typeof defaultBranch2 !== "string" || !defaultBranch2) throw new Error("cannot verify the default branch");
-      return list(m[1], repository, "pulls?state=all&per_page=100").filter((p) => owns2(p.number, p.head.ref, repository)).map((p) => ({
-        repository,
+      return list(m[1], repository2, "pulls?state=all&per_page=100").filter((p) => owns2(p, repository2)).map((p) => ({
+        repository: repository2,
         state: p.merged_at ? "merged" : p.state === "open" ? "open" : "closed",
         base: p.base.ref,
         defaultBranch: defaultBranch2,
@@ -2371,7 +2873,7 @@ var ancestor = (a, b, run2, checkout) => {
     throw unread("could not check git ancestry", e);
   }
 };
-async function verifyPrOpen(ask, run2, onMissing) {
+async function verifyPrOpen(ask, run2) {
   const id = bareId(ask.ticket);
   const patterns = matchPatterns(ask.branchPatterns).map((p) => p.replace(/\{ticket\}/g, id));
   const slug = ask.forge_home?.path ?? originSlug(run2, ask.checkout);
@@ -2411,7 +2913,6 @@ async function verifyPrOpen(ask, run2, onMissing) {
   if (unread2.length > 0) {
     throw new LegError("error.transient", `cannot verify ${id}\u2019s PR \u2014 ${read.length ? "not all repositories the ticket reads could be read" : "no repository the ticket reads could be read"}: ${unread2.map((f) => `${label(f.repo)} (${f.error})`).join("; ")}`);
   }
-  await onMissing?.();
   throw new LegError("error.contract-output", `the implement agent exited 0, but no open PR on a branch matching ${patterns.join(" or ")} for ticket ${id} exists in ${read.join(" or ")} \u2014 open one from a matching branch with its head pushed, or the leg fails here`);
 }
 async function mappedHomePr(ask, run2) {
@@ -2426,11 +2927,52 @@ async function mappedHomePr(ask, run2) {
     target = fromRemote(remote, true);
   }
   if (!target) return void 0;
-  const prs = (await forgeClient(target, { run: run2, checkout: ask.checkout }).listOpenPrs()).filter((pr) => owns(ask, target.path, null, pr));
+  const forge = forgeClient(target, { run: run2, checkout: ask.checkout });
+  const prs = (await forge.listOpenPrs()).filter((pr2) => owns(ask, target.path, null, pr2));
   if (prs.length > 1) throw new LegError("error.blocked", "cannot choose between several mapped open PRs in the home repository");
   if (!prs.length) return null;
   if (prs[0].sameRepository !== true) throw new LegError("error.blocked", `mapped PR #${prs[0].number} does not have its head in the home repository`);
-  return { branch: prs[0].headRefName, oid: prs[0].headRefOid };
+  const [pr] = prs;
+  return { branch: pr.headRefName, oid: pr.headRefOid, ...pr.draft ? { ready: () => forge.ready(pr) } : {} };
+}
+async function readyDrafts(ask, run2, homeGate) {
+  const home = ask.forge_home?.path ?? originSlug(run2, ask.checkout);
+  const siblings = [...new Set((ask.repositories ?? []).map((repo) => repo.toLowerCase()))].filter((repo) => repo !== home?.toLowerCase());
+  const mapped = [];
+  for (const repo of siblings) {
+    const target = ask.forge_home ? targetOf(ask, repo) : legacySibling(repo);
+    if (!target) continue;
+    const forge = forgeClient(target, { run: run2, checkout: ask.checkout });
+    for (const pr of await forge.listOpenPrs()) {
+      if (owns(ask, home, repo, pr)) mapped.push({ forge, pr, repo });
+    }
+  }
+  const drafts = mapped.filter(({ pr }) => pr.draft);
+  if (!drafts.length && !homeGate?.ready) return false;
+  const checks = await Promise.all(mapped.map(async ({ forge, pr }) => ({ checks: await forge.headChecks(pr.headRefOid) })));
+  if (siblingCiOf(checks) !== "green") return true;
+  homeGate?.verify();
+  await homeGate?.ready?.();
+  for (const { forge, pr, repo } of drafts) {
+    try {
+      const entry = ask.forge_repositories?.find((r) => r.path.toLowerCase() === repo);
+      if (entry) await forge.verifyRepository(entry);
+      await forge.ready(pr);
+    } catch (e) {
+      throw new LegError("error.transient", `could not mark ${repo}#${pr.number} ready: ${verificationCause(e)}`);
+    }
+  }
+  return mapped.length > 0;
+  function legacySibling(repo) {
+    let remote;
+    try {
+      remote = run2("git", ["remote", "get-url", "origin"], ask.checkout);
+    } catch {
+      return null;
+    }
+    const target = fromRemote(remote, true);
+    return target ? fromRemote(`${new URL(target.webBase).origin}/${repo}`, true) : null;
+  }
 }
 async function verifyPrsMerged(ask, run2) {
   const id = bareId(ask.ticket);
@@ -2540,19 +3082,19 @@ function verifyDelivered(ask, run2) {
   return resolveDelivered(ask.shas, tracking, ask.checkout, run2);
 }
 function resolveDelivered(shas, ref, checkout, run2) {
-  return shas.map((sha2) => {
-    if (!/^[0-9a-f]{7,40}$/.test(sha2)) throw new LegError("error.contract-output", "invalid delivered commit id");
+  return shas.map((sha3) => {
+    if (!/^[0-9a-f]{7,40}$/.test(sha3)) throw new LegError("error.contract-output", "invalid delivered commit id");
     let full;
     try {
-      full = run2("git", ["rev-parse", "--verify", "--quiet", `${sha2}^{commit}`], checkout).trim();
+      full = run2("git", ["rev-parse", "--verify", "--quiet", `${sha3}^{commit}`], checkout).trim();
     } catch (e) {
-      if (e?.status !== 1) throw unread(`could not resolve delivered commit ${sha2}`, e);
-      throw new LegError("error.contract-output", `the implement agent answered delivered at ${sha2}, which names no commit this checkout knows \u2014 refused: ${verificationCause(e)}`);
+      if (e?.status !== 1) throw unread(`could not resolve delivered commit ${sha3}`, e);
+      throw new LegError("error.contract-output", `the implement agent answered delivered at ${sha3}, which names no commit this checkout knows \u2014 refused: ${verificationCause(e)}`);
     }
-    if (!/^[0-9a-f]{40}$/.test(full) || !full.startsWith(sha2)) throw new LegError("error.contract-output", `the implement agent answered delivered at ${sha2}, which names no commit this checkout knows \u2014 refused`);
+    if (!/^[0-9a-f]{40}$/.test(full) || !full.startsWith(sha3)) throw new LegError("error.contract-output", `the implement agent answered delivered at ${sha3}, which names no commit this checkout knows \u2014 refused`);
     if (!ancestor(full, ref, run2, checkout)) {
       const branch = ref.replace(/^refs\/remotes\/origin\//, "");
-      throw new LegError("error.contract-output", `the implement agent answered delivered at ${sha2}, which is not on ${branch} \u2014 refused: the commit a delivered answer names is on the default branch`);
+      throw new LegError("error.contract-output", `the implement agent answered delivered at ${sha3}, which is not on ${branch} \u2014 refused: the commit a delivered answer names is on the default branch`);
     }
     return full;
   });
@@ -2631,6 +3173,96 @@ async function prepareFix(checkout, branch, defaultBranch2, oid2, signal) {
   return { outcome, head, base, merged };
 }
 
+// src/defaults/recover-pr-head.ts
+var oid = /^[0-9a-f]{40}$/;
+async function recoverPrHead(checkout, ref, head, checkOrigin, signal, configuredBase) {
+  const git2 = (...args) => exec("git", args, checkout, { timeoutMs: GIT_TIMEOUT_MS });
+  const refs = new Map(git2("ls-remote", "--symref", "origin", "HEAD", ref, ...configuredBase ? [configuredBase] : []).split("\n").map((line) => {
+    const [value, name] = line.split("	");
+    return [name === "HEAD" && value.startsWith("ref: ") ? "default" : name, value];
+  }));
+  const remoteDefault = refs.get("default")?.slice("ref: ".length);
+  if (!remoteDefault?.startsWith("refs/heads/") || remoteDefault === ref) return;
+  const baseRef = configuredBase ?? remoteDefault;
+  const base = configuredBase ? refs.get(configuredBase) : refs.get("HEAD");
+  const tip = refs.get(ref);
+  if (baseRef === ref || !base || !oid.test(base) || head === base) return;
+  if (!oid.test(head) || tip != null && !oid.test(tip)) return;
+  const remoteHeads = [base, ...tip ? [tip] : []];
+  for (const [i, sha3] of remoteHeads.entries()) {
+    try {
+      git2("cat-file", "-e", `${sha3}^{commit}`);
+    } catch {
+      git2("fetch", "-q", "--no-tags", "--no-write-fetch-head", "--refmap=", "origin", i === 0 ? baseRef : ref);
+    }
+  }
+  if (!git2("rev-list", "--max-count=1", head, "--not", base)) return;
+  if (tip && !git2("rev-list", "--max-count=1", head, "--not", ...remoteHeads)) return "already";
+  await retryPush(() => {
+    checkOrigin();
+    git2("push", "--no-follow-tags", "origin", `${head}:${ref}`);
+  }, signal);
+  return "preserved";
+}
+
+// src/defaults/implement-preserve.ts
+function preserveImplementWork(ctx, patterns) {
+  const git2 = (...args) => execRaw("git", args, ctx.checkout).trim();
+  const remote = (push = false) => git2("remote", "get-url", ...push ? ["--push"] : [], "--all", "origin");
+  let baseBranch, fetchUrl, pushUrl;
+  try {
+    baseBranch = ticketsBranch(ctx.checkout, ctx.default_branch);
+    fetchUrl = remote();
+    pushUrl = remote(true);
+  } catch {
+    return async (failure) => failure;
+  }
+  if ([fetchUrl, pushUrl].some((url) => !url || url.includes("\n"))) return async (failure) => failure;
+  const checkOrigin = () => {
+    if (fetchUrl !== remote() || pushUrl !== remote(true)) throw new Error("origin changed during the leg");
+  };
+  const id = bareTicketId(ctx.ticket);
+  const home = ctx.ticket.home ?? "";
+  const wanted = /^[\w.-]+$/.test(id) ? matchPatterns(patterns).filter((p) => p.includes("{ticket}") && (!p.includes("{repository}") || /^[\w./-]+$/.test(home))).map((p) => p.replaceAll("{ticket}", id).replaceAll("{repository}", home)) : [];
+  return async (failure) => {
+    if (ctx.signal?.aborted) return failure;
+    const reason = failure instanceof Error ? failure.message : String(failure);
+    const type = failure instanceof LegError ? failure.type : "error.transient";
+    let subject = "implement work";
+    let ref = "", head = "";
+    const report = (errorType, label, outcome, why = "") => {
+      const short = head && label.length > FAILURE_DETAIL_MAX ? `
+${outcome} ${head} (${ref}; full ref in leg log)` : "";
+      return new LegError(errorType, `${reason}
+${label}${why}${short}`);
+    };
+    try {
+      const current = git2("branch", "--show-current");
+      const branches = git2("for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads").split("\n").filter((branch2) => branch2 && branch2 !== baseBranch && wanted.some((p) => branchMatches(p, branch2)));
+      const branch = branches.includes(current) ? current : branches.length === 1 ? branches[0] : null;
+      if (!branch) return failure;
+      ref = `refs/heads/${branch}`;
+      head = git2("rev-parse", "--verify", `${ref}^{commit}`);
+      subject = `${branch} at ${head}`;
+      checkOrigin();
+      const configuredBase = ctx.default_branch ? `refs/heads/${baseBranch}` : void 0;
+      const recovered = await recoverPrHead(ctx.checkout, ref, head, checkOrigin, ctx.signal, configuredBase);
+      if (!recovered) return failure;
+      if (recovered === "already") {
+        return report(type, `Work already on origin: ${subject}`, "Already on origin:");
+      }
+      return report(type, `Preserved ${subject} on origin`, "Preserved on origin:");
+    } catch (e) {
+      if (ctx.signal?.aborted) return failure;
+      if (head && e instanceof LegError && e.type === "error.transient") {
+        return new LegError(e.type, `${head} on ${ref.slice("refs/heads/".length)}: ${e.message}`);
+      }
+      const why = e instanceof Error ? e.message.split("\n")[0] : String(e);
+      return report(e instanceof LegError ? e.type : type, `Could not preserve ${subject}`, "Could not preserve", `: ${why}`);
+    }
+  };
+}
+
 // src/defaults/implement-dependency.ts
 var VERDICT2 = /^dependency\s+(\S+) (.+)$/;
 function implementDependencyOutput(line, answers) {
@@ -2651,47 +3283,6 @@ function implementDependencyOutput(line, answers) {
 }
 function implementDependencyAnswers(answers) {
   return answers.filter((a) => isImplementDependencyDecision(a.decision) && a.answer === "go-on").map(({ decision, label, answered_by }) => ({ decision, option: label, answered_by }));
-}
-
-// src/defaults/recover-pr-head.ts
-var oid = /^[0-9a-f]{40}$/;
-async function recoverPrHead(ask, run2 = exec) {
-  const { checkout, ticket, signal } = ask;
-  const git2 = (...args) => run2("git", args, checkout, { timeoutMs: GIT_TIMEOUT_MS });
-  const branch = git2("branch", "--show-current");
-  const id = bareTicketId(ticket);
-  if (!branch || branch === ask.defaultBranch || !/^[\w.-]+$/.test(id)) return;
-  const patterns = ask.branchPatterns?.length ? ask.branchPatterns : [DEFAULT_BRANCH_PATTERN];
-  if (!patterns.some((p) => p.includes("{ticket}") && (!p.includes("{repository}") || ticket.home && /^[\w./-]+$/.test(ticket.home)) && branchMatches(p.replaceAll("{ticket}", id).replaceAll("{repository}", ticket.home ?? ""), branch))) return;
-  if (!git2("remote").split("\n").includes("origin")) return;
-  const ref = `refs/heads/${branch}`;
-  const head = git2("rev-parse", "--verify", `${ref}^{commit}`);
-  const refs = new Map(git2("ls-remote", "--symref", "origin", "HEAD", ref).split("\n").map((line) => {
-    const [value, name] = line.split("	");
-    return [name === "HEAD" && value.startsWith("ref: ") ? "default" : name, value];
-  }));
-  const baseRef = refs.get("default")?.slice("ref: ".length);
-  const base = refs.get("HEAD");
-  const tip = refs.get(ref);
-  if (!baseRef?.startsWith("refs/heads/") || baseRef === ref || !base || !oid.test(base) || head === base || head === tip) return;
-  if (!oid.test(head) || tip != null && !oid.test(tip)) return;
-  const remoteHeads = [base, ...tip ? [tip] : []];
-  for (const [i, sha2] of remoteHeads.entries()) {
-    try {
-      git2("cat-file", "-e", `${sha2}^{commit}`);
-    } catch {
-      git2("fetch", "-q", "--no-tags", "--no-write-fetch-head", "--refmap=", "origin", i === 0 ? baseRef : ref);
-    }
-  }
-  if (!git2("rev-list", "--max-count=1", head, "--not", ...remoteHeads)) return;
-  try {
-    await retryPush(() => git2("push", "--no-follow-tags", "origin", `${head}:${ref}`), signal);
-  } catch (e) {
-    if (e instanceof LegError && e.type === "error.transient") {
-      throw new LegError(e.type, `${head} on ${branch}: ${e.message}`);
-    }
-    throw e;
-  }
 }
 
 // src/defaults/stub-runtime.ts
@@ -2748,15 +3339,15 @@ function isAncestor(checkout, ancestor2, head) {
     throw error;
   }
 }
-function show(checkout, sha2, rel, maxBuffer = OUTPUT_MAX) {
-  return gitAt(checkout, ["show", `${sha2}:${rel}`], { maxBuffer });
+function show(checkout, sha3, rel, maxBuffer = OUTPUT_MAX) {
+  return gitAt(checkout, ["show", `${sha3}:${rel}`], { maxBuffer });
 }
-function hasPath(checkout, sha2, rel) {
-  return gitAt(checkout, ["ls-tree", "--name-only", sha2, "--", rel]).trim() !== "";
+function hasPath(checkout, sha3, rel) {
+  return gitAt(checkout, ["ls-tree", "--name-only", sha3, "--", rel]).trim() !== "";
 }
 function ticketTextOf({ ticket, checkout }) {
   try {
-    return ticket.file ? readFileSync3(ticket.file, "utf8") : ticket.path ? readFileSync3(join5(checkout, ticket.path), "utf8") : null;
+    return ticket.file ? readFileSync3(ticket.file, "utf8") : ticket.path ? readFileSync3(join6(checkout, ticket.path), "utf8") : null;
   } catch (e) {
     if (e.code !== "ENOENT") throw e;
     throw new LegError("error.spec", `the leg cannot read its ticket file: ${e.message}`);
@@ -2822,7 +3413,7 @@ async function gateBranch(ctx, entry, repositories, ticketText) {
   if (!gitAt(ctx.checkout, ["remote"]).split("\n").includes("origin")) return null;
   const heads = matchingHeads(ctx, entry);
   if (heads.length > 1) throw new LegError("error.blocked", "cannot choose between several PR branches in the home repository");
-  return heads.length ? { branch: branchOf(heads[0]) } : null;
+  return heads.length ? { branch: branchOf(heads[0]), ready: void 0 } : null;
 }
 var legRun = (cmd, args, cwd) => {
   try {
@@ -2842,25 +3433,25 @@ function makeLeg({ course, leg, reads, spec, overridePath, shipped }) {
     readsOnly: readsOnly2,
     standard: standard2,
     async run(ctx) {
-      const sha2 = ctx.snapshot?.sha;
-      if (typeof sha2 !== "string" || sha2 === "") throw new LegError("error.spec", "the leg has no snapshot to read its override at");
-      const graphSha = ctx.signed_control?.course || sha2;
+      const sha3 = ctx.snapshot?.sha;
+      if (typeof sha3 !== "string" || sha3 === "") throw new LegError("error.spec", "the leg has no snapshot to read its override at");
+      const graphSha = ctx.signed_control?.course || sha3;
       const graphPath = `.baton/courses/${course}/course.json`;
       if (!spec.tests && (!ctx.reads_only || !ctx.review_store) && hasPath(ctx.checkout, graphSha, graphPath) && JSON.parse(show(ctx.checkout, graphSha, graphPath)).legs?.[leg]?.reads_only === true) {
         throw new LegError("error.spec", "this runner cannot enforce reads_only (R-BTN-183)");
       }
       const overrideSha = ctx.signed_control?.overrides;
-      const readSha = !spec.tests && typeof overrideSha === "string" && overrideSha !== "" ? overrideSha : sha2;
+      const readSha = !spec.tests && typeof overrideSha === "string" && overrideSha !== "" ? overrideSha : sha3;
       if (!hasPath(ctx.checkout, readSha, overridePath)) return standard2(ctx);
-      const dir = mkdtempSync2(join5(tmpdir2(), "baton-override-"));
+      const dir = mkdtempSync3(join6(tmpdir3(), "baton-override-"));
       try {
-        const file = join5(dir, basename2(overridePath));
-        writeFileSync2(file, show(ctx.checkout, readSha, overridePath));
+        const file = join6(dir, basename2(overridePath));
+        writeFileSync3(file, show(ctx.checkout, readSha, overridePath));
         const mod = await import(pathToFileURL(file).href);
         if (typeof mod.run !== "function") throw new LegError("error.spec", overridePath + " exports no run(ctx, standard)");
         return await mod.run(ctx, standard2);
       } finally {
-        rmSync3(dir, { recursive: true, force: true });
+        rmSync4(dir, { recursive: true, force: true });
       }
     },
     close(ctx, result) {
@@ -2879,8 +3470,8 @@ function makeLeg({ course, leg, reads, spec, overridePath, shipped }) {
 async function runAgent(ctx, { course, leg, names, spec, readsOnly: readsOnly2, shipped }) {
   const { ask, verify, pushes, delivered, reconcile } = spec;
   const heading = `baton: ${course}/${leg} ticket ${ctx.ticket.id}: `;
-  const sha2 = ctx.snapshot?.sha;
-  if (typeof sha2 !== "string" || sha2 === "") throw new LegError("error.spec", "the leg has no snapshot to read .baton/baton.json at");
+  const sha3 = ctx.snapshot?.sha;
+  if (typeof sha3 !== "string" || sha3 === "") throw new LegError("error.spec", "the leg has no snapshot to read .baton/baton.json at");
   if (course === "create-pr" && leg === "adjudicate") {
     const round = (id) => Number(/^review-rounds-(\d+)$/.exec(id)?.[1] ?? 0);
     const latest = ctx.decision_answers?.filter((a) => round(a.decision) > 0).sort((a, b) => round(b.decision) - round(a.decision))[0];
@@ -2889,7 +3480,7 @@ async function runAgent(ctx, { course, leg, names, spec, readsOnly: readsOnly2, 
   }
   if (ctx.reads_only && (!readsOnly2 || !ctx.review_store)) throw new LegError("error.spec", "reads_only requires a compatible runner and non-writing stub (R-BTN-183)");
   const canInteract = course === "create-pr" && (leg === "implement" || leg === "fix") && ctx.can_interact === true;
-  const settingsSha = typeof ctx.signed_control?.agent_command === "string" && ctx.signed_control.agent_command !== "" ? ctx.signed_control.agent_command : sha2;
+  const settingsSha = typeof ctx.signed_control?.agent_command === "string" && ctx.signed_control.agent_command !== "" ? ctx.signed_control.agent_command : sha3;
   const settings = JSON.parse(show(ctx.checkout, settingsSha, ".baton/baton.json"));
   const entry = courseEntry(settings, course);
   const ticketText = verify || pushes || reconcile ? ticketTextOf(ctx) : null;
@@ -2912,10 +3503,10 @@ async function runAgent(ctx, { course, leg, names, spec, readsOnly: readsOnly2, 
   const otherRepos = repositories.filter((r) => !homeRepos.has(r.toLowerCase()));
   let preparedFix;
   const signedCourse = ctx.signed_control?.course;
-  const courseSha = typeof signedCourse === "string" && signedCourse !== "" ? signedCourse : sha2;
+  const courseSha = typeof signedCourse === "string" && signedCourse !== "" ? signedCourse : sha3;
   let reviewLimit;
   if (course === "create-pr" && leg === "review") {
-    const graphSha = ctx.replay?.against ?? sha2;
+    const graphSha = ctx.replay?.against ?? sha3;
     const graph = ctx.graph ?? (ctx.sourced_course === true ? { legs: shipped.reviewMaxRuns != null ? { review: { max_runs: shipped.reviewMaxRuns } } : {} } : JSON.parse(show(ctx.checkout, graphSha, `.baton/courses/${course}/course.json`)));
     const limits2 = graph.legs;
     reviewLimit = (limits2 instanceof Map ? limits2.get("review")?.maxRuns : limits2?.review?.max_runs) ?? (ctx.sourced_course === true ? void 0 : readReviewDefault(show(ctx.checkout, graphSha, REVIEW_DEFAULTS_PATH)));
@@ -2979,8 +3570,8 @@ The stub left an in-progress merge on ${branch}: resolve its conflicts first, re
   if (merge && !waived && (ctx.claim?.station === "reviewed" || ctx.claim?.station === "adjudicated")) {
     const selected = await gateBranch(ctx, entry, repositories, ticketText);
     if (selected) {
-      const script = gateScript(ctx, course, shipped, sha2);
-      const candidate = checkCandidate(ctx, selected, sha2, script);
+      const script = gateScript(ctx, course, shipped, sha3);
+      const candidate = checkCandidate(ctx, selected, sha3, script);
       const { base, tested, verdict, candidateTree } = candidate;
       fetchPrHead(ctx.checkout, selected.branch, tested);
       if (fetchDefault(ctx.checkout, defaultBranch(ctx)) !== base) {
@@ -3019,16 +3610,16 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
     }
   );
   const workspace = reviewStore ? readOnlyWorkspace(
-    { ...ctx, snapshot: { sha: sha2 }, review_store: reviewStore, ticket: { ...ctx.ticket, file: ctx.ticket.file ?? void 0 } },
+    { ...ctx, snapshot: { sha: sha3 }, review_store: reviewStore, ticket: { ...ctx.ticket, file: ctx.ticket.file ?? void 0 } },
     text,
     (args) => gitBuffer(reviewStore, ["--no-replace-objects", ...args], { maxBuffer: OUTPUT_MAX }),
     OUTPUT_MAX
   ) : null;
   const cwd = workspace?.cwd ?? ctx.checkout;
-  const dir = workspace || text == null ? null : mkdtempSync2(join5(tmpdir2(), "baton-leg-"));
-  const instructions = workspace?.instructions ?? (dir == null ? "" : join5(dir, `${leg}.md`));
+  const dir = workspace || text == null ? null : mkdtempSync3(join6(tmpdir3(), "baton-leg-"));
+  const instructions = workspace?.instructions ?? (dir == null ? "" : join6(dir, `${leg}.md`));
   try {
-    if (dir != null && text != null) writeFileSync2(instructions, text);
+    if (dir != null && text != null) writeFileSync3(instructions, text);
     const [command, ...words] = agentWords;
     if (command === void 0) throw new LegError("error.spec", ".baton/baton.json names no agent_command to run");
     const envWrapper = process.env.BATON_AGENT_WRAPPER;
@@ -3042,13 +3633,13 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
     }
     if (process.env.BATON_VERBOSE) process.stderr.write(heading + "agent_command: " + agentCommand + (wrapper != null ? "; wrapper: " + wrapper : "") + "; argv: " + argv2.join(" ") + "\n");
     const startedAt = (/* @__PURE__ */ new Date()).getTime();
-    const wrapperLog = join5(ctx.checkout, ".baton", "logs", `${ctx.ticket.id}-${leg}.log`);
+    const wrapperLog = join6(ctx.checkout, ".baton", "logs", `${ctx.ticket.id}-${leg}.log`);
     const adapterPaths = runtimeAgentActivityPaths(ctx.agent_activity, agentWords, cwd, restricted ? restricted.env : process.env);
     const lastOutput = (so, se) => (so + "\n" + se).split("\n").map((l) => l.trimEnd()).filter((l) => l.trim() !== "").slice(-20).join("\n  ");
     const answerRule = ask && `print ${ask.values.join(" or ")} as your last line${names ? ", then the URL of the PR to write it on when it is not the checkout branch's" : ""}`;
-    const runOnce = (extra) => new Promise((resolve2, reject) => {
+    const runOnce = (extra) => new Promise((resolve3, reject) => {
       const echo = process.env.BATON_VERBOSE === "1";
-      const child = spawn(argv2[0], argv2.slice(1), {
+      const child = spawn2(argv2[0], argv2.slice(1), {
         cwd,
         stdio: ["ignore", "pipe", "pipe"],
         env: {
@@ -3128,7 +3719,7 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
         cleanup();
         child.stdout.destroy();
         child.stderr.destroy();
-        resolve2({ text: so, stderr: se, conclusion: conclusion2 });
+        resolve3({ text: so, stderr: se, conclusion: conclusion2 });
       };
       const finishWatch = (conclusion3) => {
         clearInterval(watch);
@@ -3175,7 +3766,7 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
           return;
         }
         if (code === 0) {
-          resolve2({ text: so, stderr: se, conclusion: null });
+          resolve3({ text: so, stderr: se, conclusion: null });
           return;
         }
         const message = "the agent exited " + (code != null ? "with code " + code : "on signal " + sig) + "; its last output:\n  " + lastOutput(so, se);
@@ -3184,9 +3775,9 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
     });
     const passCount = Number.isInteger(ctx.passes) && ctx.passes > 1 ? Math.min(ctx.passes, 4) : 1;
     const runPasses = async () => {
-      const outDir = mkdtempSync2(join5(tmpdir2(), "baton-passes-"));
+      const outDir = mkdtempSync3(join6(tmpdir3(), "baton-passes-"));
       try {
-        const files = Array.from({ length: passCount }, (_, n) => join5(outDir, `pass-${n}.json`));
+        const files = Array.from({ length: passCount }, (_, n) => join6(outDir, `pass-${n}.json`));
         if (process.env.BATON_VERBOSE) process.stderr.write(heading + `${passCount} blind passes in parallel, then a merge (B-433)
 `);
         await Promise.all(files.map((file, n) => runOnce({ BATON_PASS: String(n), BATON_REVIEW_MODE: "pass", BATON_PASS_OUTPUT: file }).catch((e) => {
@@ -3203,23 +3794,32 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
         }
         return await runOnce({ BATON_PASS: "0", BATON_REVIEW_MODE: "merge", BATON_PASS_OUTPUTS: files.join(":") });
       } finally {
-        rmSync3(outDir, { recursive: true, force: true });
+        rmSync4(outDir, { recursive: true, force: true });
       }
     };
-    const verifyOpen = () => {
-      const pr = { checkout: ctx.checkout, ticket: ctx.ticket, forge_home: ctx.forge_home, forge_repositories: ctx.forge_repositories, branchPatterns: patterns, repositories: ticketRepositories(ticketText, settings.repos), prRefs: ticketPrRefs(ticketText) };
-      return verifyPrOpen(pr, legRun, () => recoverPrHead({ ...pr, defaultBranch: defaultBranch(ctx), signal: ctx.signal }));
-    };
+    const preserve = verify === "pr" ? preserveImplementWork({ ...ctx, default_branch: defaultBranch(ctx) }, patterns) : async (e) => e;
+    const verifyOpen = () => verifyPrOpen({
+      checkout: ctx.checkout,
+      ticket: ctx.ticket,
+      forge_home: ctx.forge_home,
+      forge_repositories: ctx.forge_repositories,
+      branchPatterns: patterns,
+      repositories,
+      prRefs: ticketPrRefs(ticketText)
+    }, legRun);
     let received;
     try {
       received = passCount > 1 ? await runPasses() : await runOnce({});
     } catch (e) {
       if (verify === "pr" && e instanceof AgentExitError && !ctx.signal?.aborted) {
-        await verifyOpen().catch((failure) => {
-          if (failure instanceof LegError && (failure.type === "error.transient" || failure.type === "error.blocked")) throw failure;
-        });
+        try {
+          await verifyOpen();
+        } catch {
+          throw await preserve(e);
+        }
+        throw e;
       }
-      throw e;
+      throw await preserve(e);
     }
     const { text: out, stderr, conclusion } = received;
     const said = lastOutput(out, stderr);
@@ -3335,11 +3935,11 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
         ...concluded
       };
     } catch (e) {
-      throw failed(e);
+      throw await preserve(failed(e));
     }
   } finally {
     workspace?.cleanup();
-    if (dir != null) rmSync3(dir, { recursive: true, force: true });
+    if (dir != null) rmSync4(dir, { recursive: true, force: true });
   }
 }
 function verdictOf2(cwd, script) {
@@ -3368,7 +3968,7 @@ function lockfileChanged(home, tree, snapshot) {
   const names = ["package-lock.json", "npm-shrinkwrap.json"];
   if (gitAt(tree, ["diff", "--name-only", snapshot, "HEAD", "--", ...names]).trim()) return true;
   const lock = (root, name) => {
-    const path = join5(root, name);
+    const path = join6(root, name);
     return lstatSync2(path, { throwIfNoEntry: false })?.isFile() ? readFileSync3(path) : null;
   };
   return names.some((name) => {
@@ -3377,10 +3977,10 @@ function lockfileChanged(home, tree, snapshot) {
     return a === null ? b !== null : b === null || !a.equals(b);
   });
 }
-function gateScript(ctx, course, shipped, sha2) {
+function gateScript(ctx, course, shipped, sha3) {
   let script = "test";
   try {
-    const file = ctx.sourced_course === true ? { test_script: shipped.testScript } : JSON.parse(show(ctx.checkout, sha2, `.baton/courses/${course}/course.json`, 1024 * 1024));
+    const file = ctx.sourced_course === true ? { test_script: shipped.testScript } : JSON.parse(show(ctx.checkout, sha3, `.baton/courses/${course}/course.json`, 1024 * 1024));
     if (file && typeof file.test_script === "string" && /^[\w:.+-]{1,64}$/.test(file.test_script)) script = file.test_script;
   } catch {
   }
@@ -3392,13 +3992,13 @@ async function runTests(ctx, course, leg, shipped) {
   if (station !== "pr-open" && station !== "fixed" && !reviewed) {
     throw new LegError("error.spec", "the run-tests gate runs at pr-open, fixed, reviewed or adjudicated, not " + JSON.stringify(station ?? null));
   }
-  const sha2 = ctx.snapshot?.sha;
-  if (typeof sha2 !== "string" || sha2 === "") throw new LegError("error.spec", "the leg has no snapshot to read the course file at");
-  const script = gateScript(ctx, course, shipped, sha2);
+  const sha3 = ctx.snapshot?.sha;
+  if (typeof sha3 !== "string" || sha3 === "") throw new LegError("error.spec", "the leg has no snapshot to read the course file at");
+  const script = gateScript(ctx, course, shipped, sha3);
   const heading = `baton: ${course}/${leg} ticket ${ctx.ticket.id}: `;
   let settings = {};
   try {
-    settings = JSON.parse(show(ctx.checkout, sha2, ".baton/baton.json", 1024 * 1024));
+    settings = JSON.parse(show(ctx.checkout, sha3, ".baton/baton.json", 1024 * 1024));
   } catch {
   }
   const id = bareTicketId(ctx.ticket);
@@ -3408,26 +4008,50 @@ async function runTests(ctx, course, leg, shipped) {
   const merged = await alreadyMerged(ctx, entry, siblings, ticketText);
   if (merged) return merged;
   const selected = await gateBranch(ctx, entry, siblings, ticketText);
+  const draftAsk = {
+    ...ctx,
+    repositories: siblings,
+    prRefs: ticketPrRefs(ticketText),
+    branchPatterns: [entry.branch_pattern ?? DEFAULT_BRANCH_PATTERN, entry.previous_branch_pattern].filter((p) => !!p)
+  };
   if (!selected) {
     const home = (ctx.forge_home?.path ?? homeSlug(ctx.checkout))?.toLowerCase();
     const others = siblings.filter((repo) => repo.toLowerCase() !== home);
     if (others.length) {
+      const siblingDraftGate2 = await readyDrafts(draftAsk, legRun);
       if (process.env.BATON_VERBOSE) process.stderr.write(heading + "no PR branch at home; the gate is the CI of " + others.join(", ") + "\n");
-      return { reached: station, next: reviewed ? "merge" : "review", suspend: true, tests: "ci", repositories: others };
+      return { reached: station, next: siblingDraftGate2 ? null : reviewed ? "merge" : "review", suspend: true, tests: "ci", repositories: others };
     }
     throw new LegError("error.blocked", `no mapped PR branch in the home repository for ${id} \u2014 the gate tests the PR branch it can reach`);
   }
   const { branch } = selected;
-  const candidate = checkCandidate(ctx, selected, sha2, script);
+  const candidate = checkCandidate(ctx, selected, sha3, script);
   const { base, tested, verdict, candidateTree } = candidate;
+  const verifyHome = () => {
+    if (fetchDefault(ctx.checkout, defaultBranch(ctx)) !== base) {
+      throw new LegError("error.transient", "the default branch moved while testing; retest before marking the draft ready");
+    }
+    fetchPrHead(ctx.checkout, branch, tested);
+  };
+  const markHomeReady = selected.ready;
+  const siblingDraftGate = verdict.tests === "green" && await readyDrafts(draftAsk, legRun, {
+    verify: verifyHome,
+    ready: markHomeReady && (async () => {
+      try {
+        await markHomeReady();
+      } catch (e) {
+        throw new LegError("error.transient", `could not mark the draft on ${branch} ready: ${e.message}`);
+      }
+    })
+  });
   const conflict = reviewed && verdict.tests === "red" && candidateTree === "conflict";
   if (process.env.BATON_VERBOSE) process.stderr.write(heading + `${branch} at ${tested.slice(0, 10)} with default ${base.slice(0, 10)} (${station})
 `);
   return {
     reached: station,
-    next: verdict.tests === "red" ? "fix" : reviewed ? "merge" : "review",
+    next: siblingDraftGate ? null : verdict.tests === "red" ? "fix" : reviewed ? "merge" : "review",
     // Let sync choose the review edge from the verified markers and the spent round count.
-    ...conflict || (reviewed || station === "fixed" && previousConflict(ctx)) && verdict.tests === "green" ? { suspend: true, finished_self_loop: true } : {},
+    ...conflict || siblingDraftGate || (reviewed || station === "fixed" && previousConflict(ctx)) && verdict.tests === "green" ? { suspend: true, finished_self_loop: true } : {},
     ...conflict ? { detail: `${PREFLIGHT_CONFLICT} ${verdict.tail}` } : {},
     ...candidateMarker(ctx, branch, candidate, script)
   };
@@ -3444,12 +4068,12 @@ function candidateMarker(ctx, branch, { base, tested, verdict, candidateTree }, 
   const marker = gitAt(ctx.checkout, ["commit-tree", tested + "^{tree}", "-p", tested, ...paragraphs.flatMap((m) => ["-m", m])]).trim();
   return { tests: verdict.tests, script, branch, tested, marker, ...verdict.tests === "red" ? { tail: verdict.tail } : {} };
 }
-function checkCandidate(ctx, { branch, oid: oid2 }, sha2, script) {
+function checkCandidate(ctx, { branch, oid: oid2 }, sha3, script) {
   const base = fetchDefault(ctx.checkout, defaultBranch(ctx));
   const tested = fetchPrHead(ctx.checkout, branch, oid2);
   const git2 = (...args) => gitAt(ctx.checkout, args);
-  const dir = mkdtempSync2(join5(tmpdir2(), "baton-run-tests-"));
-  const tree = join5(dir, "tree");
+  const dir = mkdtempSync3(join6(tmpdir3(), "baton-run-tests-"));
+  const tree = join6(dir, "tree");
   let verdict;
   let candidateTree = "conflict";
   try {
@@ -3458,14 +4082,14 @@ function checkCandidate(ctx, { branch, oid: oid2 }, sha2, script) {
       verdict = { tests: "red", tail: `${branch} conflicts with the default branch (${base.slice(0, 10)}); no tests ran` };
     } else {
       candidateTree = gitAt(tree, ["rev-parse", "HEAD^{tree}"]).trim();
-      verdict = testCandidate(ctx.checkout, tree, sha2, script, branch);
+      verdict = testCandidate(ctx.checkout, tree, sha3, script, branch);
     }
   } finally {
     try {
       git2("worktree", "remove", "--force", tree);
     } catch {
     }
-    rmSync3(dir, { recursive: true, force: true });
+    rmSync4(dir, { recursive: true, force: true });
   }
   return { base, tested, verdict, candidateTree };
 }
@@ -3479,16 +4103,16 @@ function testCandidate(home, tree, snapshot, script, branch) {
 ${tail}`);
     }
   } else {
-    const modules = join5(home, "node_modules");
-    if (existsSync(modules) && !existsSync(join5(tree, "node_modules"))) symlinkSync(modules, join5(tree, "node_modules"), "dir");
+    const modules = join6(home, "node_modules");
+    if (existsSync(modules) && !existsSync(join6(tree, "node_modules"))) symlinkSync(modules, join6(tree, "node_modules"), "dir");
   }
   let pkg = {};
   try {
-    pkg = JSON.parse(readFileSync3(join5(tree, "package.json"), "utf8"));
+    pkg = JSON.parse(readFileSync3(join6(tree, "package.json"), "utf8"));
   } catch {
   }
   const declared = [pkg?.dependencies, pkg?.devDependencies].some((deps) => deps !== null && typeof deps === "object" && Object.keys(deps).length > 0);
-  if (declared && !existsSync(join5(tree, "node_modules"))) {
+  if (declared && !existsSync(join6(tree, "node_modules"))) {
     throw new LegError("error.spec", "npm run " + script + " cannot run: " + branch + " declares dependencies and neither the tested tree nor the home checkout has node_modules \u2014 install them where the leg runs (npm ci); the tests never ran: no verdict, no marker");
   }
   return verdictOf2(tree, script);
