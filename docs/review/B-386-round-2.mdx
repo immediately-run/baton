@@ -1,0 +1,14 @@
+---
+title: B-386 review round 2
+description: Findings and fixes for the second review of the SQL dialect lint changes.
+---
+
+Reviewed [Baton #624](https://github.com/immediately-run/baton/pull/624) at `e30db1f9`
+([review](https://github.com/immediately-run/baton/pull/624#pullrequestreview-6175937399),
+[verdict](https://github.com/immediately-run/baton/pull/624#issuecomment-7388140678)). The verdict
+was changes: one blocker and one should-fix.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: opaque suffix after `END` goes unreported](https://github.com/immediately-run/baton/pull/624#discussion_r4789452585) | Fixed: recognize opaque tokens in the optional `TRANSACTION` position, with regressions for `END` and a prose negative. |
+| [Should-fix: parenthesized bind parameter suffixes look like rowid references](https://github.com/immediately-run/baton/pull/624#discussion_r4789452600) | Fixed: tokenize the full parameter for matching, including namespace and parenthesized suffix, without changing the existing debt keys. |
