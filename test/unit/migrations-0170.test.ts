@@ -10,7 +10,7 @@ it('clears resource-only block ages silently and preserves surviving blocks and 
     rewindOutsideNeeds(sql);
     for (const m of MIGRATIONS.filter(({ id }) => id > 155 && id < 170)) sql.exec(m.sql);
     sql.exec('PRAGMA foreign_keys = ON');
-    sql.exec(`INSERT OR IGNORE INTO repositories (id, github, default_branch, sync_workflow) VALUES ('docs', 'immediately-run/docs', 'main', 'sync.yml')`);
+    sql.exec(`INSERT OR IGNORE INTO repositories (id, github, default_branch, sync_workflow) VALUES ('docs', 'fixture/migration', 'main', 'sync.yml')`);
     const all = (q: string) => sql.exec(q).toArray();
     for (const id of ['A', 'B', 'C']) {
       const ticket = `docs:${id}`;
