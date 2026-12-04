@@ -6,8 +6,8 @@
 export type SqlValue = ArrayBuffer | string | number | null;
 export type Row = Record<string, SqlValue>;
 
-/** One statement's result: every row, or exactly one (`one` throws on any other count). */
-export interface Cursor<T> {
+/** One statement's result: iterate rows, collect them all, or require exactly one. */
+export interface Cursor<T> extends Iterable<T> {
   toArray(): T[];
   one(): T;
   /** Host write count once the cursor is drained. Durable Object SQLite counts index writes;
