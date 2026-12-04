@@ -3437,3 +3437,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** Watchers pushed each once no runner held the claim: #617 → f8eeca75 (19afa00a capped grace, d800af70 portable SQL, merged with the branch tip), #628 → fcfb5f51 (3604d402, the subagent's commit: the owner's a recorded, R-BTN-138 on B-300's history line). Both fix legs had just ended released:cannot-finish:blocked (they cannot act on a relayed answer). Explained each push in a PR comment (#617 issuecomment-7415354720, #628 issuecomment-7415395004), dispatched a sync, and retried both with the owner key so they run tests and review on the new heads
 - **Resolution:** B-380 back in fix, B-392 ready
 - **Autonomous handling:** -
+
+## 2026-12-04 16:44 — A green fix leg cannot route a ticket back to run-tests
+
+- **Host:** bering
+- **Tickets:** B-380, B-392
+- **Why it was needed:** After the hand pushes and retries, B-380's fix leg (on 8aa40e57, after merging main) found nothing to fix: its last run-tests was red only on S-BTN-12 timeouts, and the full suite now passed on the PR (4,330 tests) and on main. It pushed nothing beyond preparation, so B-231 ended it blocked again; the retry keeps the next leg at fix, and no command sends a ticket to run-tests (B-447's owner adopt and route is not built). B-392's fix leg is on the same path
+- **Resolution:** put to the owner: route them (or say how); no further retries, which would loop
+- **Autonomous handling:** a fix leg that finds its red was the host's could hand back to run-tests instead of blocking
