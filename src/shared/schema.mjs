@@ -491,7 +491,7 @@ function canonical(v) {
 const DATE_TIME = /^(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(\.\d+)?([Zz]|[+-](\d{2}):(\d{2}))$/;
 /** RFC 3339 §5.6, in range: month, the month's days (leap years too), hour, minute, second (60
  *  for a leap second) and the offset's hour and minute. */
-function isDateTime(s) {
+export function isDateTime(s) {
   const m = DATE_TIME.exec(s);
   if (!m) return false;
   const [y, mo, d, h, mi, se] = m.slice(1, 7).map(Number);
