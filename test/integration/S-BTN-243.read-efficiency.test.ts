@@ -7,7 +7,7 @@ import {
   setAdminKeys, setClock, tick, ticket, webhookCall, withCore, clearTicketRequirements, setTicketRankIn, seedClaim, seedMessage,
   seedTicketOverride, seedTicketOverrideIn, setCourseLegCapabilities, setCredentialAllowedCapabilities, putRunnerGrant,
   setCoursePersonLegs, setCredentialCreatedBy, revokeRunnerGrants, removeRunnerCapability, revokeCredentialIn, seedHistoricalChainRuns,
-  seedCapabilityCapacity, seedPolicyFloor,
+  seedCapabilityCapacity, seedPolicyFloor, seedHistoricalFixRuns,
 } from '../helpers';
 import { makeKey } from '../lib/sshKeys';
 
@@ -339,12 +339,7 @@ describe('S-BTN-243 bounded reads without changing matching', { timeout: 120_000
     // Chain exclusions, unlike bars, still occupy a slot in the first candidate page.
     if (blocked.length) {
       const past = await register('vm-a', { session_name: 'previous' });
-      const ids = await rows<{ id: number }>(`SELECT MIN(id) AS id FROM claims WHERE request_id LIKE 'old-%'
-        AND ticket_id IN (SELECT value FROM json_each(?)) GROUP BY ticket_id`, JSON.stringify(blocked.map((rank) => `docs:T-${rank}`)));
-      const claims = JSON.stringify(ids.map(({ id }) => id));
-      await rows(`UPDATE claims SET runner_id = ? WHERE id IN (SELECT value FROM json_each(?))`, past.id, claims);
-      await rows(`INSERT INTO claim_legs (claim_id, seq, leg, from_station, started_at, started_observation)
-        SELECT id, 1, 'fix', 'reviewed', claimed_at, 0 FROM claims WHERE id IN (SELECT value FROM json_each(?))`, claims);
+      await seedHistoricalFixRuns(past.id, blocked.map((rank) => `docs:T-${rank}`));
     }
     for (const [cred, id] of [['mac', 'HOLD-1'], ['test', 'HOLD-2']] as const) {
       const holder = await register(cred);

@@ -26,6 +26,23 @@ export function seedSoakPosition(sql: SqlStorage): void {
   sql.exec('INSERT INTO soak_positions (repository_id, at) VALUES (?, ?)', 'docs', 10);
 }
 
+/** S-BTN-91: legacy resource blocks alone, with a matching ticket block, and with an off-leg block. */
+export function seedLegacyResourceBlocks(sql: SqlStorage): void {
+  sql.exec(`INSERT OR IGNORE INTO repositories (id, github, default_branch, sync_workflow) VALUES ('docs', 'fixture/migration', 'main', 'sync.yml')`);
+  for (const id of ['A', 'B', 'C']) {
+    const ticket = `docs:${id}`;
+    sql.exec(`INSERT INTO tickets (id, repository_id, local_id, path, title, status, node, queue, tags, requires_clause, depends_on, blocked_by, repos, snapshot_sha, row_hash, course_id, blocked_since)
+      VALUES (?, 'docs', ?, ?, ?, '', '', '', '[]', 'none', '[]', '[]', '[]', '', '', 'roadmap-pr', 10)`, ticket, id, `tickets/${id}.md`, id);
+    sql.exec(`INSERT INTO ticket_stations (ticket_id, station, path, path_len, to_end, next_leg, next_source, snapshot_sha, observation)
+      VALUES (?, 'filed', '[]', 0, 1, 'implement', 'course', '', 1)`, ticket);
+    sql.exec(`INSERT INTO ticket_next_legs (ticket_id, leg, state, ready_since) VALUES (?, 'implement', 'ready', 1)`, ticket);
+    sql.exec(`INSERT INTO ticket_blocks (repository_id, ticket_id, leg, kind, ref, since)
+      VALUES ('docs', ?, 'implement', 'resource', 'quota:model', 10)`, ticket);
+  }
+  sql.exec(`INSERT INTO ticket_blocks (repository_id, ticket_id, leg, kind, ref, since) VALUES
+    ('docs', 'docs:B', '', 'ticket', 'docs:A', 20), ('docs', 'docs:C', 'review', 'ticket', 'docs:A', 30)`);
+}
+
 /** Clear the repository and credentials seeded by historical migrations. */
 export function clearImportTarget(sql: SqlStorage): void {
   sql.exec("DELETE FROM repository_owners; DELETE FROM repositories; DELETE FROM credentials WHERE kind != 'legacy'");
