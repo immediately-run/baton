@@ -3245,3 +3245,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-468's merge leg declined #597 for .baton; review approved its head 1a8f2749 at 00:03 UTC, and it merges cleanly onto main f2f00d1c. But the legs check fails on the merged tree: adjudicate.mjs, fix.mjs, implement.mjs, merge.mjs, reconcile.mjs, review-resolution.mjs, review.mjs, run-tests.mjs differ between .baton/courses/create-pr/legs and standard-create-pr/legs. #597's head alone has none differing; main alone has the same divergence. Cause: B-390 (merged by its merge leg at about 00:00, 'Regenerate standard stubs for callback invocation', 68ec40d0) rebuilt the standard course's bundles but not the home's create-pr copies, so the home course runs stubs older than the standard. Also: B-379's review ended cannot-finish:transient (agent exit 1); Baton retries it
 - **Resolution:** #597 not merged: the hand rule's legs condition fails on main, not on #597. Put to the owner: regenerate the home create-pr legs from the standard ones on main (a .baton PR, by hand), then merge #597
 - **Autonomous handling:** the bundle gate (B-473): a PR that regenerates the standard bundles fails CI unless the home copies match
+
+## 2026-12-04 05:22 — B-385's merge leg leaves #623 to the owner: merging deploys production
+
+- **Host:** bering
+- **Tickets:** B-385
+- **Why it was needed:** B-385's merge leg ended released:cannot-finish:blocked at reviewed: 'The exact head passed CI and the final review reported no remaining findings. Merging would trigger Baton's production deployment, so I left the merge to the owner.' #623 changes src/core/baton.ts, src/core/routes/index.ts and src/core/routes/runner.ts, and adds two dependencies (mdast-util-gfm-table 2.0.0, micromark-extension-gfm-table 2.1.1) besides its check scripts. Held blocked
+- **Resolution:** not merged by hand: the hand rule in this session covers .baton PRs, and a PR the merge leg declined for deploying production with new dependencies is put to the owner
+- **Autonomous handling:** -
