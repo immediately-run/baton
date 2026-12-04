@@ -3405,3 +3405,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** From about 14:40 the host had 1-2 GB available of 30: the hugepage pool holds about 17.5 GB, the scratchpad sits on /tmp (tmpfs, 9 GB of worktrees with node_modules), and two full vitest suites ran at once (B-380's and the B-392 subagent's, about 6 GB). Kernel I/O errors on sandbox nbd devices; B-394's fix failed (handoff EIO, transient, backing off); B-288's implement wrote no result (attempts-exhausted); one heartbeat got a malformed reply; placement capacity dropped three times. Removed eleven finished worktrees (tmpfs 9.0 → 6.0 GB), stopped B-380's suite; memory recovered to 4 GB available. Retried B-288 with the owner key. B-452's implement stopped on a real dependency cycle: it needs B-140's approves field, and B-140 depends on B-452
 - **Resolution:** one full suite at a time from now; B-452 put to the owner
 - **Autonomous handling:** -
+
+## 2026-12-04 15:18 — A leaked sandbox holds a leg slot
+
+- **Host:** bering
+- **Tickets:** B-398
+- **Why it was needed:** B-398's merge leg sandbox iys3tmoaiowcgzja8zbis (started 14:10:35) was logged 'killed (claim-ended)' after B-398 merged, but its firecracker VM (root, pid 2530979) still runs and holds about 2098 hugepages. The pool reads four legs while three run (B-400, B-380, B-392); placement reported no capacity eight times since the restart, and B-288 and B-394 wait. The kill likely failed during the 14:40 memory squeeze
+- **Resolution:** not killed: the VM is root's and the E2B API needs a credential this session does not use; put to the owner
+- **Autonomous handling:** the executor could verify a kill and retry it
