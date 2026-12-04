@@ -17,14 +17,14 @@ import { makeKey, signedRequest } from '../lib/sshKeys';
 import { clearImportTarget, dropDerivedSchema, rewindOutsideNeeds, seedPendingPersonNeed, seedSoakPosition, seedPreTierDropBoard, seedRegressionState, seedRetryDecisionMigration, setTierDropReady, setTierDropRank, TIER_DROP_FORGE_REPO } from '../lib/migrationRewind';
 import { seedAdminRunnerSql, seedLegacyReviewerSql, seedSettingsSql } from '../helpers';
 
-describe('migration 0169: S-BTN-131 core suspends', () => {
+describe('migration 0171: S-BTN-131 core suspends', () => {
   it('converts an open retry decision and drops only its block', async () => {
     expect((await new Git().add('A').post()).status).toBe(200);
     await withCore((core) => {
       const sql = core.store;
       seedRetryDecisionMigration(sql);
       core.blocks.write(['docs:A'], ['decision']);
-      sql.exec(MIGRATIONS.find((m) => m.id === 169)!.sql);
+      sql.exec(MIGRATIONS.find((m) => m.id === 171)!.sql);
       expect(sql.exec(`SELECT type, disposition, outcome, default_restart FROM conditions WHERE ticket_id = 'docs:A' AND type = 'baton.retries'`).toArray())
         .toEqual([{ type: 'baton.retries', disposition: 'suspend', outcome: 'open', default_restart: null }]);
       expect(sql.exec(`SELECT decision_id FROM ticket_decisions WHERE ticket_id = 'docs:A'`).toArray()).toEqual([{ decision_id: 'legacy' }]);
