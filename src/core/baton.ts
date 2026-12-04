@@ -391,9 +391,12 @@ export class BatonCore {
 
     const rollsOver = !previous || now - previous.at >= ALARM_EVERY_MS;
     if (previous && rollsOver) {
-      const lastPossibleService = previous.at === this.serviceSample?.at ? this.lastServedAt
-        : previous.exact ? previous.at : previous.at + ALARM_EVERY_MS;
-      this.claims.recoverLeases(now, now - lastPossibleService);
+      // The owner, 2026-12-03 (#617): grace when ambiguous. After a restart an uncertain sample
+      // could hide service anywhere in its window; assume the earliest, the sample itself, so an
+      // outage over one lease is always protected. A gap under one lease but within one sampling
+      // period of it may get grace too: a dead runner's claim is then reaped up to a period late.
+      const lastKnownService = previous.at === this.serviceSample?.at ? this.lastServedAt : previous.at;
+      this.claims.recoverLeases(now, now - lastKnownService);
     }
     const sample = rollsOver ? { at: now, exact: true } : { at: previous.at, exact: false };
     this.store.liveness(() => {

@@ -207,11 +207,13 @@ finishing its running leg at an end station only), `detail`, `ended_at_sha` (R-B
 - **Reaping** (unnumbered). Baton tracks the exact last service time in memory, from requests
   reaching an unsealed Baton's routes (other than sync-wanted polls) and committed reaper turns.
   It persists a timestamp sample at most once per alarm period and marks it uncertain once,
-  on the first newer service in that window. After a restart, Baton uses the sample as exact
-  unless it was marked uncertain or predates this tracking; in those cases it allows for
-  unrecorded service through the end of the sampling window. When the known gap exceeds the
-  runner's lease, Baton gives its active non-legacy claims a full lease from recovery, before
-  serving the request or running the reaper. That grace applies to silence
+  on the first newer service in that window. After a restart, Baton measures the gap from the
+  sample, whether exact or marked uncertain: when uncertain, it grants grace when ambiguous
+  (the owner, 2026-12-03). So an outage over one lease is always protected; the accepted
+  tradeoff is that a gap under one lease but within one sampling period of it may also get
+  grace after a restart, and a dead runner's claim is then reaped up to one sampling period
+  late. When the gap exceeds the runner's lease, Baton gives its active non-legacy claims a full
+  lease from recovery, before serving the request or running the reaper. That grace applies to silence
   reaping. The alarm reaps once a full lease has passed since the later of the runner's
   `last_seen_at` and the claim's recovery, if any. Recovery does not record a heartbeat or
   change a pending fence. A silence reap makes the claim `reaped` and its pending and delivered

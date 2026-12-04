@@ -93,7 +93,10 @@ it.each(['force-reap', 'retirement'])('keeps a sibling claim usable after %s dur
   expect(end.status, JSON.stringify(end.json)).toBe(200);
 });
 
-it.each(['warm', 'cold'])('does not infer a full-lease outage from a sampled stamp alone (%s)', async (mode) => {
+// A 14m02s gap after service at T0+59s. Warm, the exact last service is known and the claim is
+// reaped. Cold, the sample is uncertain and the owner's rule (#617, grace when ambiguous) assumes
+// service at T0: the sub-lease gap within one sampling period of a lease gets grace.
+it.each([['warm', 'reaped'], ['cold', 'active']])('a sub-lease gap after an uncertain sample (%s) leaves the claim %s', async (mode, status) => {
   const w = await register('vm-a');
   const { json: claim } = await claimItem('vm-a', w.secret, { ticket_id: 'docs:R3-9001' });
   await setClock(T0 + 59_000);
@@ -101,7 +104,34 @@ it.each(['warm', 'cold'])('does not infer a full-lease outage from a sampled sta
   expect(await rows("SELECT value FROM baton_settings WHERE key = 'last_served_at'")).toEqual([{ value: String(T0) }]);
   await setClock(T0 + LEASE + 1_000);
   await (mode === 'cold' ? afterRestart((core) => core.alarm()) : tick());
+  expect(await claimRow(claim.claim_id)).toMatchObject({ status });
+});
+
+// An exact sample bounds the gap on both hosts: under one lease, no grace.
+it.each(['warm', 'cold'])('reaps after a sub-lease gap from an exact sample (%s)', async (mode) => {
+  const w = await register('vm-a');
+  const { json: claim } = await claimItem('vm-a', w.secret, { ticket_id: 'docs:R3-9001' });
+  await setClock(T0 + 60_000);
+  await tick();
+  expect(await rows("SELECT value FROM baton_settings WHERE key = 'last_served_at'")).toEqual([{ value: `+${T0 + 60_000}` }]);
+  await setClock(T0 + 60_000 + LEASE - 1_000);
+  await (mode === 'cold' ? afterRestart((core) => core.alarm()) : tick());
   expect(await claimRow(claim.claim_id)).toMatchObject({ status: 'reaped', end_reason: 'reaped:silent' });
+});
+
+// The review's counterexample (#617, round 2): service at T0+1s invalidates the T0 sample, then a
+// 15m30s outage. Over one lease is always protected, cold included.
+it.each(['warm', 'cold'])('lets a queued end land after a gap just over one lease from an uncertain sample (%s)', async (mode) => {
+  const w = await register('vm-a');
+  const { json: claim } = await claimItem('vm-a', w.secret, { ticket_id: 'docs:R3-9001' });
+  await setClock(T0 + 1_000);
+  expect((await syncCall('/v1/sync/head')).status).toBe(200);
+  expect(await rows("SELECT value FROM baton_settings WHERE key = 'last_served_at'")).toEqual([{ value: String(T0) }]);
+  await setClock(T0 + 1_000 + LEASE + 30_000);
+  await (mode === 'cold' ? afterRestart((core) => core.alarm()) : tick());
+  const end = await endClaim('vm-a', w.secret, claim.claim_id, { end_reason: 'done', ended_at_sha: board.shas.A });
+  expect(end.status, JSON.stringify(end.json)).toBe(200);
+  expect(await claimRow(claim.claim_id)).toMatchObject({ status: 'completed' });
 });
 
 it.each(['warm', 'cold'])('lets a queued end land after a gap just over one lease (%s)', async (mode) => {
