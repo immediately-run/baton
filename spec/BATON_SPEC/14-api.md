@@ -136,6 +136,7 @@ here; every other cause is its rule's.
 | `GET/HEAD /v1/repositories/{repository}/blocked` | reader | `?on=<kind>:<ref or *>&transitive=1?`, or `?cursor=` | `{tickets: [{ticket_id, blocks}]}`; with no `on`, blocked tickets grouped by kind and `ref`, 100 a page, `next_cursor` | R-BTN-75, R-BTN-79 |
 | `GET/HEAD /v1/repositories/{repository}/conditions` | reader | `?open=1`, `?person=1`, `?type=<prefix>`, `?ticket=`, `?cursor=` | `{conditions: [{condition_id, ticket?, leg?, type, disposition, restarts, default?, severity, url?, session_link?, detail?, resolve_url, raised_at, closed_at?, outcome?}], questions?: [{ticket, leg, asks, options: [{id, reached}], queued_at, question_id?, url?, severity?, posted_at?}], next_cursor?}`, 100 a page; `questions`, the queued person legs, only with `person=1` | R-BTN-116, R-BTN-163, R-BTN-113 |
 | `GET/HEAD /v1/repositories/{repository}/conditions/{condition}` | reader | — | `{condition_id, repository, ticket_id, leg, run_id, claim_id, type, disposition, severity, url, session_link?, restarts, default, raised_at, outcome, closed_at, closed_how, resolve_url, ticket: {ticket_id, title, course_id, station, next_leg} \| null, unblocks: [ticket id], allowed: [action id], not_built}` (`condition.show`): `unblocks` the tickets with a `ticket` block on the condition's ticket; `allowed` is empty while no resolve is built; `not-found` for another repository's id, as for none | R-BTN-160, R-BTN-163 |
+| `GET /v1/needs-you?due=1` | notifier | — | Due entries, verification work, recipient and channel projection; no cursor | R-BTN-209 (not built, B-487) |
 | `GET/HEAD /v1/repositories/{repository}/needs-you` | reader | — | `{repository, conditions: [a condition, with outcome, resolve_url, allowed], questions: [{ticket_id, leg, asks, title, question_id, url, severity, options: [{id, reached, action}], expires_at?, answerable, why, human_only}], listings: {<name>: [...]}, held_posts, elsewhere: [name], not_built, server_time}` (`repo.needs-you`): the repository's open conditions by severity then age, its queued person legs with whether the caller may answer, and the state read's Needs-you listings narrowed to it (`adoptions` for an administrator); `elsewhere` names the instance-wide listings it leaves out | R-BTN-116, R-BTN-163 |
 | `GET/HEAD /v1/conditions/{condition}` | session | — | `{condition_id, repository, path}` (`condition.locate`), within the session's repositories; `not-found` otherwise. The front answers `GET /conditions/{id}` with `302` to `path` on it, and the shell otherwise | R-BTN-163, R-BTN-16 |
 | `GET/HEAD /v1/repositories/{repository}/attestations` | reader | `?subject=<ticket>`, `?type=`, `?live=1`, `?cursor=` | `{attestations: [{id, type, subject: {ticket}, value, writer: {credential, classes[], touched}, at, lapses_at, revoked_at}], next_cursor?, writable_types: [type], writable_why, types, not_built}` (`attestation.list`), newest first, 100 a page: each applied answer to a person leg and each fact arrival and piece of evidence R-BTN-203 brings, the attestation held; `writable_types` the types the caller may write on `POST …/attestations` | R-BTN-116, R-BTN-181, R-BTN-185 |
@@ -239,3 +240,20 @@ webhook ignores; and lagging mirrors among what a seal's `conflict` names.
 | `POST /v1/admin/cutover` | administrator | same as the session route above | same as the session route above |
 | `POST /v1/ui/adoptions/{ticket}/confirm` | session (administrator) | `{confirm: true}` | `{ok: true}` |
 | `POST /v1/admin/adoptions/{ticket}/confirm` | administrator | same as the session route above | same as the session route above |
+
+### Personal records and delivery (not built)
+
+| Route | Caller | Input | Result | Rule |
+|---|---|---|---|---|
+| `GET /v1/login/forge/{host}`, `GET /v1/login/forge/{host}/callback` | public | sign-in request; OAuth callback for that request | provider redirect; roleless tab session after verification | R-BTN-155 |
+| `GET /v1/person`, `POST /v1/person/attach-codes`, `POST /v1/person/keys` | person key or its session for self-read and mint; eligible forge session or administrator for first-key mint; new SSH key signs redemption | attach code on redemption | own record; one-time code; attachment | R-BTN-206 |
+| `GET`, `PUT /v1/notify/preferences` | person SSH key | preferences on write | own preferences | R-BTN-207 |
+| `GET`, `PUT`, `DELETE /v1/notify/channels/{channel}` | person SSH key | channel properties on write | own channel metadata or acknowledgement | R-BTN-207 |
+| `POST /v1/notify/verifications` | notifier | person, repository, channel, version and code hash | verification record | R-BTN-207 |
+| `POST /v1/notify/channels/{channel}/verify`, `POST /v1/notify/channels/{channel}/test` | person SSH key | code on verify | verification or test request acknowledgement | R-BTN-207 |
+| `GET /v1/repositories/{repository}/secrets` | person SSH key | — | own secret metadata only | R-BTN-208 |
+| `PUT`, `DELETE /v1/repositories/{repository}/secrets/{name}` | person SSH key | sealed upload or delete | version metadata | R-BTN-208 |
+| `GET /v1/repositories/{repository}/notifier-keys` | person eligible to seal there, notifier or owner | — | current notifier public keys | R-BTN-208 |
+| `PUT /v1/owner/{repository}/notifier-keys` | `approvers.members` | notifier public keys | acknowledgement and event | R-BTN-188, R-BTN-208 |
+| `GET`, `PUT /v1/repositories/{repository}/notification-secrets/{person}/{name}` | notifier | rewrap on write | ciphertext and metadata on read; acknowledgement on write | R-BTN-208 |
+| `POST /v1/repositories/{repository}/attestations` | notifier, sync or CI for the respective standard type | attestation | acknowledgement | R-BTN-181 |

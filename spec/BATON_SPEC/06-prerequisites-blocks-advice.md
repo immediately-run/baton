@@ -341,7 +341,8 @@ Not built, each a design its rule below still states:
     (R-BTN-39).
   - A leg never waits on a delivery, only on an effect: an answer attested in Baton, an answer in
     git the sync reads, or a forge effect (R-BTN-114). How a person learns of the question is a
-    delivery runner's (R-BTN-163), never core's.
+    deliverer's (R-BTN-163, R-BTN-209), never core's. The leg's `asks` is authority to
+    answer, not destination routing.
 
 ### 6.5 Waiting for a time
 
@@ -488,7 +489,8 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
     sends the holder a `release` with reason `owner-cancel`.
   - Owners set and clear both with `POST /v1/owner/{repository}/overrides/{ticket}` or `baton
     ticket hold | unhold | expedite | cancel` (R-BTN-127), as does the dashboard; a delegated key
-    sets a hold and lifts only its own (R-BTN-186). Lifting a hold resets the leg's attempt
+    sets a hold and lifts only its own (R-BTN-186). An interactive grant acts within its
+    consent and session's live authority (R-BTN-130). Lifting a hold resets the leg's attempt
     (R-BTN-122) and blocked-end counts.
   - Each change is logged `override`; each hold also `held` with its `hold_reason`.
   - An accepted snapshot that shows a source closure or places the ticket at an end station

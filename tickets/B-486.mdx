@@ -1,0 +1,40 @@
+---
+id: B-486
+status: available
+topics: [baton]
+owns: {}
+prs: []
+title: B-486 — Verified channels, preferences and sealed-secret storage
+description: Verified channels, preferences and sealed-secret storage.
+depends_on: [B-371, B-483]
+parent: B-371
+order: 270
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+---
+
+**Spec:** [R-BTN-207](../spec/BATON_SPEC/07-conditions.md#sec-7-3), [R-BTN-208](../spec/BATON_SPEC/12-security.md#sec-12-10), [R-BTN-188](../spec/BATON_SPEC/12-security.md#sec-12-8).
+
+### What to build
+
+Build channel and preferences writes, verification state, sealed-secret persistence and current-version rewrap checks. Keep provider sends outside the server.
+
+### Verification
+
+S-BTN-192 and S-BTN-310 extensions: guarded notifier list changes, metadata-only self-reads, principal isolation, per-version verification, five tries, stale upload and rewrap refusals, retirement tombstones and redacted events.
+
+### Exit criteria
+
+- The named rule's new behavior passes the listed cases on both hosts where applicable.
+- Existing role, repository and proof boundaries still pass their regression tests.
+- Update the corresponding spec statuses and regenerate the spec index.
+
+### Invariants
+
+- A person confers no role. Roles remain on keys; Baton keeps no groups.
+- A notification neither authorizes an answer nor advances a ticket.
+
+## Status
+
+_filed 2026-12-04._

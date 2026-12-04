@@ -33,7 +33,8 @@ doorbell. Today Baton's only outbound act is a workflow dispatch, and runners wr
 - **One outbound path for effects.** Baton holds no credential that writes git or posts a check:
   a git write and a check run are to be outbox entries (proposed, above), delivered by runners that hold the credentials
   and confirmed by reading the effect back. A workflow dispatch is Baton's own call, with the App
-  key it holds: Baton's server is trusted, and its compromise is recovered, not resisted
+  key it holds. For identity verification, the server also calls registered OAuth providers
+  (R-BTN-155, R-BTN-206); it sends no notifications itself (R-BTN-209). Baton's server is trusted, and its compromise is recovered, not resisted
   ([BATON_SPEC §12.8](../../spec/BATON_SPEC/12-security.md#sec-12-8), the owner, 2026-11-01).
 - **Replies stay replies.** The doorbell's ring, a recommendation and a policy read go to whoever
   asked or holds the socket, and carry no effect.
