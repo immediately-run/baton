@@ -154,6 +154,26 @@ describe('S-BTN-77: host allowlists (R-BTN-113)', () => {
     expect((await beat('vm-a', w.secret, { session_url: OTHER })).json.session_url_dropped).toContain('session_hosts');
   });
 
+  it('clearing link_hosts through the settings route stores and serves an empty list', async () => {
+    expect((await keyCall(admin, '/v1/admin/settings', { link_hosts: ['links.example'] }, 'PUT')).status).toBe(200);
+    expect((await keyCall(admin, '/v1/admin/settings', { link_hosts: null }, 'PUT')).status).toBe(200);
+
+    const state = await keyCall(admin, '/v1/admin/state');
+    expect(state.status).toBe(200);
+    expect(state.json.instance.link_hosts).toEqual([]);
+    expect(await rows('SELECT link_hosts FROM instance_settings WHERE id = 1')).toEqual([{ link_hosts: '[]' }]);
+  });
+
+  it('the state read serves an empty list for legacy JSON null in link_hosts', async () => {
+    await withCore((c) => {
+      c.store.exec('UPDATE instance_settings SET link_hosts = ? WHERE id = 1', 'null');
+    });
+
+    const state = await keyCall(admin, '/v1/admin/state');
+    expect(state.status).toBe(200);
+    expect(state.json.instance.link_hosts).toEqual([]);
+  });
+
   it('the run list serves a session link, but the export does not', async () => {
     const w = await register('vm-a');
     const { json: c } = await claimItem('vm-a', w.secret, { ticket_id: 'docs:A' });
