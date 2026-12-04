@@ -36,6 +36,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { DEFAULT_URL } from '../client/config.mjs';
 import { requestCredential, signHeaders } from '../client/sign.mjs';
+import { checkBearerTransport } from '../client/transport.mjs';
 import { bareTicketId } from '../defaults/ticket-state';
 import { digestOfRead, MARKDOWN_SOURCE } from '../defaults/ticket-versions';
 import { dropCourse, homeScope, loadCourse, extractTicketSource, sourceContext, type CourseLoad } from './home';
@@ -441,11 +442,12 @@ export async function replayMain(argv: string[], io: ReplayIo = {}): Promise<num
 /** The run's record and the repository's default branch, read with the caller's key (§14). */
 async function readRuns(a: ReplayArgs, io: ReplayIo): Promise<RunsRead> {
   const path = `/v1/repositories/${encodeURIComponent(a.repository)}/tickets/${encodeURIComponent(a.ticket)}/legs/${encodeURIComponent(a.leg)}/runs`;
-  const target = new URL(path, a.url).toString();
+  const target = new URL(path, a.url);
   const cred = requestCredential(a.key);
-  const headers = cred.bearer !== undefined ? { Authorization: `Bearer ${cred.bearer}` } : signHeaders({ method: 'GET', url: target, body: '', key: cred.key });
+  const headers = new Headers(cred.bearer !== undefined ? { Authorization: `Bearer ${cred.bearer}` } : signHeaders({ method: 'GET', url: target.href, body: '', key: cred.key }));
+  const bearer = checkBearerTransport(target, headers);
   const transport = io.transport ?? ((req) => fetch(req));
-  const res = await transport(new Request(target, { method: 'GET', headers, signal: AbortSignal.timeout(30_000) }));
+  const res = await transport(new Request(target, { method: 'GET', headers, redirect: bearer ? 'error' : 'follow', signal: AbortSignal.timeout(30_000) }));
   const json = await res.json().catch(() => null) as (Partial<RunsRead> & { message?: string }) | null;
   if (!res.ok) throw new Error(`reading the leg's runs failed (${res.status}: ${json?.message ?? 'no message'}) — the key must be an owner's or an administrator's (§14)`);
   return { runs: json?.runs ?? [], default_branch: json?.default_branch, pointer_reach: json?.pointer_reach, home_path: json?.home_path };
