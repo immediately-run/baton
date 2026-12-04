@@ -3397,3 +3397,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-380 19afa00a on the branch tip 4c4916ce: recoverLeases takes a certain and a possible gap and a cap; a runner whose lease lies between gets lease_recovered_at = recovery + one period − lease (never lowered). S-BTN-2 asserts the reap at recovery + 60 s cold and the full lease for a certain outage; the capped case fails on the old code. §9.5, B-380 and the history entry rewritten; check:spec, check:wiki, link-spec-refs and typecheck green; the full suite running. #633: main + #633 + the legs resync (924b2633, branch fix/resync-legs-after-633) under the full suite. B-392's option a is being built in a worktree by a subagent, unpushed
 - **Resolution:** push each when its suite passes and no runner holds the ticket
 - **Autonomous handling:** -
+
+## 2026-12-04 14:51 — The supervisor's own test runs starved the host; legs failed
+
+- **Host:** bering
+- **Tickets:** B-288, B-394, B-452
+- **Why it was needed:** From about 14:40 the host had 1-2 GB available of 30: the hugepage pool holds about 17.5 GB, the scratchpad sits on /tmp (tmpfs, 9 GB of worktrees with node_modules), and two full vitest suites ran at once (B-380's and the B-392 subagent's, about 6 GB). Kernel I/O errors on sandbox nbd devices; B-394's fix failed (handoff EIO, transient, backing off); B-288's implement wrote no result (attempts-exhausted); one heartbeat got a malformed reply; placement capacity dropped three times. Removed eleven finished worktrees (tmpfs 9.0 → 6.0 GB), stopped B-380's suite; memory recovered to 4 GB available. Retried B-288 with the owner key. B-452's implement stopped on a real dependency cycle: it needs B-140's approves field, and B-140 depends on B-452
+- **Resolution:** one full suite at a time from now; B-452 put to the owner
+- **Autonomous handling:** -
