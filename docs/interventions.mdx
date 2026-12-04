@@ -3261,3 +3261,27 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-392 (#628) went review, then fix, which ended suspended:fixed with next none (the B-380 pattern). Review posted two blockers as PR comments: an owner decision (a: bring both transport refusals into B-392, or b: leave them with B-46, recommended), and a one-line correction to spec/BATON_SPEC_HISTORY.md (add R-BTN-138 after R-BTN-16 on the B-300 entry's Rules changed line) that the fix leg says is outside its authority as a shared aggregate. Again no std:review-question. A dispatched sync failed on a GitHub GraphQL 502; B-391 and B-392 wait for the next push sync
 - **Resolution:** put to the owner; nothing pushed
 - **Autonomous handling:** owner-question routing (the new handoff); a route for a fix leg's shared-file edit
+
+## 2026-12-04 08:50 — The owner's answers of 2026-12-04, and B-392's decision posted
+
+- **Host:** bering
+- **Tickets:** B-392, B-385, B-468, B-380
+- **Why it was needed:** The owner answered the open list: B-392 a; #623 'you merge please'; the legs-resync PR 'yes'; bering's executor to ee7f5c9 'yes'; B-380 'push (A)'; #604 merged by the owner. B-392's decision went to #628 as a comment (issuecomment-7404909724); a fix leg may refuse it as a relayed answer, as B-381's did
+- **Resolution:** acting on each in turn
+- **Autonomous handling:** owner-question routing (handoff #612)
+
+## 2026-12-04 08:50 — Home create-pr legs resynced with the standard bundles (#637)
+
+- **Host:** bering
+- **Tickets:** B-468
+- **Why it was needed:** B-390 regenerated the standard-create-pr .mjs bundles but not the home course's; eight files differed on main, holding #597. Opened #637 copying the standard bundles over .baton/courses/create-pr/legs (adjudicate.md, merge.md, review.md kept), on the owner's yes
+- **Resolution:** merge by hand once CI is green and the guard is open, then #597
+- **Autonomous handling:** the bundle gate (landing handoff, A)
+
+## 2026-12-04 08:50 — Bering drained for the executor move to Fieldhouse ee7f5c9
+
+- **Host:** bering
+- **Tickets:** -
+- **Why it was needed:** Executor 141b907 does not pass BATON_RUN_TESTS_TIMEOUT_S into legs. Built ee7f5c9 in a worktree at ~/factory/fieldhouse-ee7f5c9 (npm ci --omit=dev in sandbox/e2b/executor); bundleDigest reproduces 141b907's 3f94da87…, and ee7f5c9 gives 7fde2a58…. Leg memory unchanged (4096 MiB). New script start-runner-6ffa5c94-fhee7f5c9-c4.sh; SIGTERM to 159852 at 08:40, restart by watcher on exit. Asked vltava2-1202 to confirm its digest
+- **Resolution:** pending the restart
+- **Autonomous handling:** -
