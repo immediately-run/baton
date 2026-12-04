@@ -1,10 +1,10 @@
 ---
-title: "Proposal — Baton-born tickets: definitions in git, instances in Baton, payloads in a content store"
-description: "Every ticket lives in Baton; a ticket-source file is optional. A parent defined in git (a ticket, or the arena's configuration) declares a trigger — a schedule, an HTTP request, a broker message, a person's start — and each firing is an instance Baton creates, with its input in a content store Baton points to and never holds. Every trigger key ends with exactly one final outcome, and every bound is set from the start."
+title: "Proposal — Baton-born tickets: definitions in git, jobs in Baton, payloads in a content store"
+description: "Every ticket lives in Baton; a ticket-source file is optional. A parent defined in git (a ticket, or the arena's configuration) declares a trigger — a schedule, an HTTP request, a broker message, a person's start — and each firing is a job Baton creates, with its input in a content store Baton points to and never holds. Every trigger key ends with exactly one final outcome, and every bound is set from the start."
 ---
-# Proposal — Baton-born tickets: definitions in git, instances in Baton, payloads in a content store
+# Proposal — Baton-born tickets: definitions in git, jobs in Baton, payloads in a content store
 
-**Status:** proposal, not built. When built, its parts join:
+**Status:** proposal, not built; the owner decided §12's decisions 1 to 9 on 2026-12-04. When built, its parts join:
 - [BATON_SPEC §4](../BATON_SPEC/04-tickets-syncs-board.md#sec-4) (tickets and the ticket source);
 - [§5](../BATON_SPEC/05-courses.md#sec-5) (the selector, R-BTN-205; outputs, R-BTN-82);
 - [§6.5](../BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-5) (waiting for a time, R-BTN-89);
@@ -30,6 +30,12 @@ session on bering):
   workflow orchestration and execution system". And: "write the Baton-born tickets proposal, with a
   content store for payloads."
 
+The owner, 2026-12-04 (in a Claude Code session), deciding §12: decisions 1 to 7 accepted as
+written; on decision 8, "Tickets first created in baton should behave identically to tickets
+[that] originate from the issue tracker. In other words, creation order should not make a
+difference. If a ticket was created in [Baton] and later … appears in the … issue tracker as a
+file … then it should sync its fields like any other ticket"; and on decision 9, "job".
+
 It builds on R-BTN-35 as amended the same day
 ([#607](https://github.com/immediately-run/baton/pull/607), not yet merged): Baton is the source
 of truth, and a newer change in the ticket source or git updates it at the next sync.
@@ -45,10 +51,10 @@ of truth, and a newer change in the ticket source or git updates it at the next 
 
 ## 2. Principles
 
-1. **Definitions in git, instances in Baton.** What may happen is in git, changed by a reviewed
+1. **Definitions in git, jobs in Baton.** What may happen is in git, changed by a reviewed
    commit, and only the default branch counts (R-BTN-143). That covers a course, a parent and its
-   trigger, and their bounds. Each firing is an **instance**: a ticket Baton creates and owns.
-2. **Baton holds no content** (R-BTN-33, unchanged). An instance's input and outputs are in a
+   trigger, and their bounds. Each firing is a **job**: a ticket Baton creates and owns.
+2. **Baton holds no content** (R-BTN-33, unchanged). A job's input and outputs are in a
    **content store** the deployment provides. Baton holds their digests and pointers.
 3. **Baton computes no schedule** (the owner's ruling of 2026-10-15, kept). A parent's selector
    computes fire times; Baton compares them with its clock (R-BTN-32).
@@ -56,11 +62,11 @@ of truth, and a newer change in the ticket source or git updates it at the next 
    webhook and store credentials stay on the receiver and runner hosts that need them.
 5. **Every trigger is accounted for.** Each trigger key ends with exactly one **final outcome**
    (§8.4), shown on the parent. Refusals made before a key is read are counted.
-6. **Bounded from the start, inside the envelope.** Rates, open instances, overlap, backlog, payload
+6. **Bounded from the start, inside the envelope.** Rates, open jobs, overlap, backlog, payload
    size and retention have defaults and ceilings before any trigger kind ships. Their sum stays
    inside R-BTN-87's capacity envelope (§8).
-7. **A trigger's input is data, never authority.** Whoever can send a webhook can make an instance
-   start. Nothing in the payload can change what the instance is allowed to do, and an instance
+7. **A trigger's input is data, never authority.** Whoever can send a webhook can make a job
+   start. Nothing in the payload can change what the job is allowed to do, and a job
    from outside is marked so (§6.4).
 
 ## 3. Terms
@@ -69,20 +75,21 @@ of truth, and a newer change in the ticket source or git updates it at the next 
 |---|---|
 | **Baton-born ticket** | A ticket Baton creates, with no ticket-source file unless its course asks for one (§4). |
 | **file** | A ticket's file or record in the ticket source (R-BTN-74). Optional for a Baton-born ticket. |
-| **parent** | A definition, in git, of a trigger and the instances it makes (§5). It is a ticket in the ticket source, or an **arena parent**, which the arena's `.baton/baton.json` declares (§5.1). |
-| **instance** | A Baton-born child of a parent (R-BTN-86): one firing. ("Run" stays core's word for one execution of a leg, R-BTN-63.) |
-| **trigger** | What starts an instance: a fire time, an HTTP request, a broker message, or a person's start (§5.2). |
+| **parent** | A definition, in git, of a trigger and the jobs it makes (§5). It is a ticket in the ticket source, or an **arena parent**, which the arena's `.baton/baton.json` declares (§5.1). |
+| **job** | A Baton-born child of a parent (R-BTN-86): one firing. ("Run" stays core's word for one execution of a leg, R-BTN-63.) |
+| **trigger** | What starts a job: a fire time, an HTTP request, a broker message, or a person's start (§5.2). |
 | **trigger key** | The idempotency key of one trigger, scoped to its parent and source (§5.3). |
-| **receiver** | A process that accepts HTTP requests or broker messages and asks Baton for instances. It runs no leg (§6). |
-| **payload** | An instance's input in the content store, named by a `std:content@1` pointer (§7). |
+| **receiver** | A process that accepts HTTP requests or broker messages and asks Baton for jobs. It runs no leg (§6). |
+| **payload** | A job's input in the content store, named by a `std:content@1` pointer (§7). |
 | **outcome** | What became of one trigger key (§8.4). |
 
-"Instance" already names a resource's instance (R-BTN-76, `resource_instances`); `vocabulary.mdx`
-must tell the two apart, or the owner picks another word (§12, decision 9).
+"Job" is the owner's word (§12, decision 9), chosen over "instance", which already names a
+resource's instance (R-BTN-76, `resource_instances`). A forge's CI job stays the forge's word, and
+`vocabulary.mdx` tells the two apart.
 
-The issues proposal's episodes are **Baton-born tickets but not instances**: Baton starts them
+The issues proposal's episodes are **Baton-born tickets but not jobs**: Baton starts them
 from occurrences, with ids from the issue series, and no parent. A canary episode is the one
-exception: it is an instance of its canary parent, an arena parent (the issues proposal §10.1, and §11 here).
+exception: it is a job of its canary parent, an arena parent (the issues proposal §10.1, and §11 here).
 
 ## 4. Baton-born tickets
 
@@ -90,17 +97,17 @@ exception: it is an instance of its canary parent, an arena parent (the issues p
 
 - **Created by Baton** in one transaction, from a trigger (§5) or an occurrence (the issues
   proposal).
-- **Ids.** An instance's id is the parent's id, `.i` and the instance's number, for example
-  `B-50.i12`. When that would pass the ticket-id rule's 64 characters (§12.3), the id is the
+- **Ids.** A job's id is the parent's id, `.j` and the job's number, for example
+  `B-50.j12`. When that would pass the ticket-id rule's 64 characters (§12.3), the id is the
   parent's id cut to 40 characters, `_`, the first 8 hex characters of the parent id's SHA-256,
-  then `.i<n>`, which leaves 13 digits for `n`. Every character is one the rule admits.
-- **Numbers.** Baton numbers a parent's instances itself, in the transaction that creates one, from
-  a per-parent sequence of R-BTN-199's kind `instance-<h>`, `h` the first 16 hex characters of the
+  then `.j<n>`, which leaves 13 digits for `n`. Every character is one the rule admits.
+- **Numbers.** Baton numbers a parent's jobs itself, in the transaction that creates one, from
+  a per-parent sequence of R-BTN-199's kind `job-<h>`, `h` the first 16 hex characters of the
   parent id's SHA-256 (a kind is lower-case and at most 32 characters, so it cannot hold the id
-  itself). No caller takes the number. Its floor is the highest instance number of that parent
+  itself). No caller takes the number. Its floor is the highest job number of that parent
   among the files the last accepted snapshot posted (§4.2), so a fresh Baton never reissues a
   number a recorded file holds.
-- **Reserved ids.** Baton refuses a board post carrying a ticket id that matches `.i<digits>$`
+- **Reserved ids.** Baton refuses a board post carrying a ticket id that matches `.j<digits>$`
   and is not a Baton-born ticket it created, with `refused: reserved-id`; a recorded file (§4.2)
   is posted under its own id. A migration lists any existing ids of that form for the owner
   before the rule is enforced.
@@ -111,7 +118,7 @@ exception: it is an instance of its canary parent, an arena parent (the issues p
   its trigger supplies (§5.3).
 - **What a runner reads.** A Baton-born ticket is read from Baton's record, not through the
   ticket source's `read` (R-BTN-74): the parent's body (from the parent's file at the claim's
-  snapshot; none for an arena parent), the instance's fields and its payload pointer. Its claim
+  snapshot; none for an arena parent), the job's fields and its payload pointer. Its claim
   response names no `path`, and the runner reads no file from the default branch (R-BTN-5).
 - **Its version** is Baton's `v<n>`: `n` starts at 1 and rises in the transaction that changes a
   field Baton holds for the ticket, a recorded file's source-owned field included (§4.2). An
@@ -124,7 +131,7 @@ exception: it is an instance of its canary parent, an arena parent (the issues p
 
 - **When a file is written.** A course may declare
   `"record": "never" | "on-failure" | "always"` (default `never`).
-- **Who writes it.** A runner writes the file, as a side job, through the ticket source's
+- **Who writes it.** A runner writes the file, as a side task, through the ticket source's
   `file(ticket)` export, one of the writing exports R-BTN-74 leaves to the
   [tickets and sources proposal](tickets-and-sources.md). No leg waits on it. A file not written
   within 6 hours is reported (§9, row 12); for an issue ticket, that report is the issues
@@ -134,34 +141,39 @@ exception: it is an instance of its canary parent, an arena parent (the issues p
 - **After it is written.** The file is the ticket source's. A later change there to a field the
   ticket source owns (R-BTN-35) updates Baton at the next sync. No file, and no change to one,
   moves a position (R-BTN-39), and none changes what Baton's own record holds.
-- **Issue tickets are the case where the file holds only Baton's record.** Their fields, counts and
-  episode history are written from what Baton grouped (the issues proposal, §5.4), so an edit to
-  one is shown and changes no station and no count. Neither proposal yet says
-  whether a person may edit any field of an issue ticket's file, for example its title or tags,
-  and have Baton take it; §12's decision 8 asks the owner.
-- **The sync never creates, closes or drops a Baton-born ticket.** A board that posts a recorded
+- **Creation order makes no difference** (§12, decision 8). Once a Baton-born ticket has a file,
+  issue tickets included, its fields sync as any ticket's do: a change in the file to a field the
+  ticket source owns (`title`, `course`, `tags`, `requires`, `depends_on`, `needs`, `not_before`,
+  `order`) updates Baton at the next sync, as it would for a ticket first filed there. Baton's own
+  record stays Baton's, as for any ticket (R-BTN-35): the position and history, claims and leases,
+  and an episode's counts, which are not fields (§4.1). What the file says of them is shown, never
+  taken. For an open episode, a pushed change that would delay or stop its stages is a
+  narrowing (the issues proposal, §7.5). Closure is not a field: whether a file's `status` closes
+  a Baton-born ticket, as it closes any other, is §12's decision 10.
+- **The sync never creates, closes or drops a Baton-born ticket** (until §12's decision 10 says
+  otherwise for closing). A board that posts a recorded
   file changes only the fields the ticket source owns (R-BTN-35, above); a board without one leaves
   the ticket as it is.
-- **Closed by its course.** An instance that reaches an end station is closed by Baton, with no
+- **Closed by its course.** A job that reaches an end station is closed by Baton, with no
   git.
 
 ### 4.3 Outputs without git
 
 - R-BTN-82 confirms an output from git, through the sync, with a claim nonce, and R-BTN-83 keeps the
-  evidence in git. An instance with no file has neither.
-- **An instance's outputs are `std:content@1` pointers** (§7). The leg's holder attests them at the
+  evidence in git. A job with no file has neither.
+- **A job's outputs are `std:content@1` pointers** (§7). The leg's holder attests them at the
   end, and the runner checks each digest against the store before the end is posted. Baton
   records them at the end, and R-BTN-109's entry checks and selectors read them as they read
   confirmed outputs.
-- **Trust consequence.** Without a sync's confirmation, an instance's outputs are as trustworthy as
+- **Trust consequence.** Without a sync's confirmation, a job's outputs are as trustworthy as
   the runner that held it. A course whose outputs another repository's work depends on declares
   `"record": "always"`, so they are confirmed from git as usual.
 
 ### 4.4 Durability and export
 
-- **Instances live only in Baton.** Losing Baton's state fails closed (the owner, 2026-10-28): the
-  parents and their definitions survive in git, but open instances are lost and are not restored
-  from git. A course whose instances must not be lost declares `"record": "always"`, or writes its
+- **Jobs live only in Baton.** Losing Baton's state fails closed (the owner, 2026-10-28): the
+  parents and their definitions survive in git, but open jobs are lost and are not restored
+  from git. A course whose jobs must not be lost declares `"record": "always"`, or writes its
   effects where it can find them again.
 - **Export.** R-BTN-88 gains these sections:
   - `born_tickets`: Baton-born tickets with their history and pointers;
@@ -181,16 +193,16 @@ A parent is either:
 - **a ticket in the ticket source** on a **parent course**; or
 - **an arena parent**: one the arena's `.baton/baton.json` declares under `parents`, with no
   ticket. Its id is the key it is declared under, by the ticket-id rule (§12.3), and Baton refuses a
-  board post carrying a ticket with that id, `refused: reserved-id`, as it does an instance's
-  (§4.1), so its instances' ids (`<parent id>.i<n>`) never collide. The issues proposal's canary
+  board post carrying a ticket with that id, `refused: reserved-id`, as it does a job's
+  (§4.1), so its jobs' ids (`<parent id>.j<n>`) never collide. The issues proposal's canary
   parents are arena parents (§11).
 
-A parent course declares `instances` and no legs. It is validated with the course file (an
+A parent course declares `jobs` and no legs. It is validated with the course file (an
 addition to R-BTN-69). R-BTN-111's leg `spawns` is different: it is a leg that files children as
-its work. `instances` makes Baton-born children from triggers.
+its work. `jobs` makes Baton-born children from triggers.
 
 ```json
-"instances": {
+"jobs": {
   "course": "model-check",
   "trigger": {"kind": "schedule", "cron": "0 3 * * 1", "tz": "Europe/Paris"},
   "fields": ["suite"],
@@ -199,18 +211,18 @@ its work. `instances` makes Baton-born children from triggers.
   "on_hold": "defer",
   "max_payload": "1MiB",
   "key_window": "7d",
-  "retention": {"instances": 100, "failed_days": 30},
+  "retention": {"jobs": 100, "failed_days": 30},
   "expect_every": "8d"
 }
 ```
 
-- **`course`** is the instances' course, which the arena declares. A trigger's payload must meet that
+- **`course`** is the jobs' course, which the arena declares. A trigger's payload must meet that
   course's start-station `entry` (R-BTN-111). The kit checks the pair at sync.
 - **`trigger`** holds the trigger's data. A parent ticket may override `cron` and `tz` through
   filter fields of the same names, so two parents on one course can have two schedules.
-- **`fields`** names the filter fields an instance may carry, from the parent or the trigger.
+- **`fields`** names the filter fields a job may carry, from the parent or the trigger.
 - **`overlap`** is one of:
-  - `skip`: a trigger while an instance is open is not started;
+  - `skip`: a trigger while a job is open is not started;
   - `queue`: it waits, up to `backlog.max`;
   - `{"parallel": n}`, with n at most 20.
 
@@ -222,7 +234,7 @@ its work. `instances` makes Baton-born children from triggers.
     unacknowledged (§6.2), and a fire time waits;
   - `refuse`: the trigger is refused `held` and its outcome recorded.
 
-  Closing the parent refuses every trigger `closed` and leaves open instances to finish.
+  Closing the parent refuses every trigger `closed` and leaves open jobs to finish.
 - **`key_window`** is how long a trigger key is remembered: at least 2 days and the broker's
   maximum retention (§6.2), at most 30 days. (`too-old`, §5.3, refuses a trigger older than the
   window less a day, so a shorter window would refuse everything.)
@@ -232,8 +244,8 @@ its work. `instances` makes Baton-born children from triggers.
 - **A change takes effect at the next sync.** A parent's change (a new course version, R-BTN-64, or
   a new parent ticket version) voids its stored fire list and its open selection. Fires stop until
   a new verdict arrives, and the parent shows `schedule-pending` (§9, row 15).
-- **Open instances follow a course change** as any ticket does (R-BTN-64): no instance records the
-  course version it started under. When a course change makes wants for open instances, Baton
+- **Open jobs follow a course change** as any ticket does (R-BTN-64): no job records the
+  course version it started under. When a course change makes wants for open jobs, Baton
   paces them, at most 50 a minute per course.
 
 ### 5.2 Trigger kinds
@@ -243,7 +255,7 @@ its work. `instances` makes Baton-born children from triggers.
 | `schedule` | Baton's alarm, at the times the parent's selector gave (§5.4) | nothing from outside |
 | `http` | a receiver (§6) | a trigger request with the payload's pointer |
 | `message` | a receiver (§6) | the same |
-| `manual` | a person: `baton instance start <parent> [--input <file>]`, or the parent's page | the same; the CLI puts the input in the store |
+| `manual` | a person: `baton job start <parent> [--input <file>]`, or the parent's page | the same; the CLI puts the input in the store |
 
 ### 5.3 The trigger request
 
@@ -263,7 +275,7 @@ its work. `instances` makes Baton-born children from triggers.
   `refused: key-conflict` and reports an occurrence. It is never answered as `duplicate`.
 - **`first_seen_at`** is the receiver's statement of when the trigger arrived, recorded as the
   receiver's, not Baton's (R-BTN-32). A trigger older than `key_window` minus one day is
-  `refused: too-old`, so a redelivery past the window never makes a second instance.
+  `refused: too-old`, so a redelivery past the window never makes a second job.
 - **`fields`** are checked against the parent's `fields` and through `src/core/validate.ts`.
 - **Who may send one.**
   - A runner key whose grant carries the capability `receiver:<parent>` (R-BTN-58), for that parent
@@ -273,28 +285,28 @@ its work. `instances` makes Baton-born children from triggers.
     `{"kind": "manual", "asks": <label>}` (a label as R-BTN-116's `asks`; a parent course has no
     person leg to carry one).
   - Never a delegated key (R-BTN-186), and never a runner that holds a claim.
-- **The answer is the outcome** (§8.4) and, when an instance started, its id. Results are never
-  returned in the answer. An instance's course reports them through its own legs, for example a
+- **The answer is the outcome** (§8.4) and, when a job started, its id. Results are never
+  returned in the answer. A job's course reports them through its own legs, for example a
   callback through the outbox.
 
 ### 5.4 Schedules: the selector gives the times, Baton keeps them
 
 - **The verdict.** A schedule parent's selector (R-BTN-205) runs on a runner, as every selector
-  does. Its `ctx.instances` holds the parent's `{trigger, last_fired_at, stored_until}`. Its
-  verdict is `{"wait": {"until": <t>}, "instances": {"at": [<instant>, …]}}`:
+  does. Its `ctx.jobs` holds the parent's `{trigger, last_fired_at, stored_until}`. Its
+  verdict is `{"wait": {"until": <t>}, "jobs": {"at": [<instant>, …]}}`:
   - up to the next 100 fire times within 30 days, computed with `nextFire(cron, tz, after)`, which
     the default selector calls;
   - `until` at the point where a quarter of the list remains, when Baton asks for the next verdict.
 
   A parent's wait never raises `baton.stalled` (R-BTN-167). The parent itself is never claimed.
-- **Firing.** At each stored instant the alarm starts an instance, with no runner needed. The
+- **Firing.** At each stored instant the alarm starts a job, with no runner needed. The
   trigger key is the instant, so an alarm that retries never fires twice.
-- **The alarm is bounded.** It starts at most 100 instances in a tick, oldest instant first. The rest
+- **The alarm is bounded.** It starts at most 100 jobs in a tick, oldest instant first. The rest
   carry over to the next tick with `delay_s`, and count toward the tenant's rate (§8.1).
 - **Late and missed fires.** A fire within `grace` of its instant (5 minutes by default) is
   `started` with `delay_s`. One later than that is `missed`, with one outcome row for a run of
   consecutive missed instants and their count. After an outage, if the parent declares
-  `"catch_up": "one"`, one instance starts for the missed instants, marked `caught_up: n`. The
+  `"catch_up": "one"`, one job starts for the missed instants, marked `caught_up: n`. The
   default is `none`.
 - **A list that runs out.** A list that runs out because no runner answered makes the parent
   overdue (§9) at its next expected fire, so a schedule never stops without a word.
@@ -316,7 +328,7 @@ its work. `instances` makes Baton-born children from triggers.
      the signed material. A parent may declare `"signature": "none"` only explicitly, and its page
      then says so;
   3. it applies a local per-parent rate, the parent's front rate (§8.1);
-  4. it validates the payload against the instances' course start `entry`. An invalid payload is
+  4. it validates the payload against the jobs' course start `entry`. An invalid payload is
      answered with `refused: invalid-payload` and recorded, and nothing is written to the store;
   5. it writes the payload to the store (§7);
   6. it sends the trigger request, and answers the sender per §6.2's table.
@@ -336,7 +348,7 @@ its work. `instances` makes Baton-born children from triggers.
 
 | Baton's answer | Final? | HTTP | Message |
 |---|---|---|---|
-| `started`, `duplicate` | yes | 202, with the instance id | ack |
+| `started`, `duplicate` | yes | 202, with the job id | ack |
 | `skipped`, `dropped`, and `refused` for any reason but `capacity` (§8.4) | yes | 202 (409 for `key-conflict`) | ack |
 | `queued` | not final, but held and remembered by Baton; it ends `started` or `dropped` | 202 | ack |
 | `deferred` (parent held), `refused: capacity` | no | 503, `Retry-After` | nack, with backoff |
@@ -353,14 +365,14 @@ when none has registered by 5 minutes after the parent goes live. This is shorte
 R-BTN-9's shortest lease, 900 seconds, because a receiver holds no claim. `expect_every` catches a
 receiver that is up but receives nothing.
 
-### 6.4 The payload is data, and an outside instance is marked
+### 6.4 The payload is data, and an outside job is marked
 
-- **The payload is input, nothing more.** It is input to the instance's legs. It never names a leg,
+- **The payload is input, nothing more.** It is input to the job's legs. It never names a leg,
   a course, a grant, a credential or a capability. A leg's brief hands it over as data (security
   model, *Authority and data*), as it does a ticket's body, and an agent leg reads it as untrusted
   text.
-- **Instances of `http` and `message` parents are marked `origin: external`.** The policy
-  (R-BTN-188) may restrict the courses and runner classes that serve them. Such an instance may
+- **Jobs of `http` and `message` parents are marked `origin: external`.** The policy
+  (R-BTN-188) may restrict the courses and runner classes that serve them. Such a job may
   not file children (R-BTN-86) or send trigger requests unless its course declares
   `"external_may_spawn": true`. Its chains are bounded by R-BTN-149's generations.
 
@@ -399,7 +411,7 @@ receiver that is up but receives nothing.
 
 R-BTN-87's envelope (20 requests a second, 5,000 live tickets per tenant) is shared with claims and
 heartbeats. Triggers take at most a tenth of its request rate (120 a minute of 20 a second, §8.1)
-and a fifth of its live tickets (1,000 open instances of 5,000, §8.2), and the issues proposal's
+and a fifth of its live tickets (1,000 open jobs of 5,000, §8.2), and the issues proposal's
 reports and episodes take their own share (its §5.5 and §5.6).
 
 ### 8.1 Rates, counted outside the object that serves claims
@@ -417,21 +429,21 @@ reports and episodes take their own share (its §5.5 and §5.6).
 
 R-BTN-87 is amended to count trigger requests in its envelope.
 
-### 8.2 Instances in flight
+### 8.2 Jobs in flight
 
 - Overlap and backlog per parent (§5.1).
-- **Open instances per tenant: at most 1,000, inside the 5,000.** Past that, triggers
+- **Open jobs per tenant: at most 1,000, inside the 5,000.** Past that, triggers
   answer `refused: capacity`, which is transient (§6.2), and the parent shows it. The issues
-  proposal's episodes, Baton-born tickets that are not instances (§3), are capped apart (its §5.5),
-  and a canary episode counts there, not here, though it is an instance.
-- Instances count toward R-BTN-149's caps like any ticket. An instance is one generation below its
+  proposal's episodes, Baton-born tickets that are not jobs (§3), are capped apart (its §5.5),
+  and a canary episode counts there, not here, though it is a job.
+- Jobs count toward R-BTN-149's caps like any ticket. A job is one generation below its
   parent.
 
 ### 8.3 Retention
 
-- A parent keeps its last `retention.instances` instances in full, with their histories (default
+- A parent keeps its last `retention.jobs` jobs in full, with their histories (default
   100, at most 1,000), and failed ones for `failed_days` (default 30).
-- Older instances leave their counts, per day, by outcome and end station, for a year.
+- Older jobs leave their counts, per day, by outcome and end station, for a year.
 - Trigger keys are kept for `key_window`.
 
 ### 8.4 Outcomes, states and flags
@@ -440,7 +452,7 @@ R-BTN-87 is amended to count trigger requests in its envelope.
 
 | Outcome | Meaning |
 |---|---|
-| `started` | an instance was created |
+| `started` | a job was created |
 | `duplicate` | the key was already final |
 | `skipped` | blocked by overlap |
 | `dropped` | the backlog was full |
@@ -467,30 +479,30 @@ issues proposal §10.1), so one outage is told once.
 
 | # | Failure | Detected by | Test |
 |---|---|---|---|
-| 1 | A schedule's list runs out because no runner extends it | `expect_every`: overdue | `instances-schedule.test.ts` |
-| 2 | Baton's alarm stops firing | not by Baton itself (the alarm computes overdue): the issues proposal's outside watcher (§10.3) | `instances-schedule.test.ts` |
-| 3 | A receiver is down, or never registered | `receiver-down` (§6.3) | `instances-receiver.test.ts` |
-| 4 | A receiver is up but nothing arrives (a wrong URL, a lost subscription) | `expect_every`: overdue | `instances-receiver.test.ts` |
-| 5 | A webhook sender is refused for its signature | the receiver's count of refused requests, reported | `instances-receiver.test.ts` |
-| 6 | Triggers are dropped by a full backlog | `dropped` outcomes | `instances-bounds.test.ts` |
-| 7 | Triggers are rate-limited or deferred for long | the transient counts for 10 minutes | `instances-bounds.test.ts` |
-| 8 | Instances fail repeatedly | their ends, grouped by the issues proposal | `instances-failures.test.ts` |
-| 9 | Instances never finish | R-BTN-167's deadline and stalled notice | `instances-failures.test.ts` |
-| 10 | The store is unreachable, or a payload corrupt, expired or undecryptable | §7's ends, then an issue naming the pointer | `instances-store.test.ts` |
-| 11 | The store's lifecycle is shorter than the retention | the check at configuration and at the receiver's start | `instances-store.test.ts` |
-| 12 | A file is never written | the not-written age (§4.2) | `instances-record.test.ts` |
-| 13 | The same payload arrives under a new key, past the window or from a sender's bug | `started` flagged `same_payload_as`, from `(parent, digest)` kept for the retained instances | `instances-keys.test.ts` |
-| 14 | `key-conflict` | the outcome, reported | `instances-keys.test.ts` |
-| 15 | A fire list voided and not refreshed | `schedule-pending` past 10 minutes | `instances-schedule.test.ts` |
-| 16 | Extending a schedule fails (the selector throws) | a failed selection (R-BTN-205) | `instances-schedule.test.ts` |
-| 17 | Alarm starts carried over for more than 10 ticks | the carry-over count | `instances-bounds.test.ts` |
-| 18 | A parent is closed, held or removed | one occurrence at the change; triggers counted while it lasts | `instances-parent.test.ts` |
-| 19 | Missed fires | `missed` outcomes | `instances-schedule.test.ts` |
+| 1 | A schedule's list runs out because no runner extends it | `expect_every`: overdue | `jobs-schedule.test.ts` |
+| 2 | Baton's alarm stops firing | not by Baton itself (the alarm computes overdue): the issues proposal's outside watcher (§10.3) | `jobs-schedule.test.ts` |
+| 3 | A receiver is down, or never registered | `receiver-down` (§6.3) | `jobs-receiver.test.ts` |
+| 4 | A receiver is up but nothing arrives (a wrong URL, a lost subscription) | `expect_every`: overdue | `jobs-receiver.test.ts` |
+| 5 | A webhook sender is refused for its signature | the receiver's count of refused requests, reported | `jobs-receiver.test.ts` |
+| 6 | Triggers are dropped by a full backlog | `dropped` outcomes | `jobs-bounds.test.ts` |
+| 7 | Triggers are rate-limited or deferred for long | the transient counts for 10 minutes | `jobs-bounds.test.ts` |
+| 8 | Jobs fail repeatedly | their ends, grouped by the issues proposal | `jobs-failures.test.ts` |
+| 9 | Jobs never finish | R-BTN-167's deadline and stalled notice | `jobs-failures.test.ts` |
+| 10 | The store is unreachable, or a payload corrupt, expired or undecryptable | §7's ends, then an issue naming the pointer | `jobs-store.test.ts` |
+| 11 | The store's lifecycle is shorter than the retention | the check at configuration and at the receiver's start | `jobs-store.test.ts` |
+| 12 | A file is never written | the not-written age (§4.2) | `jobs-record.test.ts` |
+| 13 | The same payload arrives under a new key, past the window or from a sender's bug | `started` flagged `same_payload_as`, from `(parent, digest)` kept for the retained jobs | `jobs-keys.test.ts` |
+| 14 | `key-conflict` | the outcome, reported | `jobs-keys.test.ts` |
+| 15 | A fire list voided and not refreshed | `schedule-pending` past 10 minutes | `jobs-schedule.test.ts` |
+| 16 | Extending a schedule fails (the selector throws) | a failed selection (R-BTN-205) | `jobs-schedule.test.ts` |
+| 17 | Alarm starts carried over for more than 10 ticks | the carry-over count | `jobs-bounds.test.ts` |
+| 18 | A parent is closed, held or removed | one occurrence at the change; triggers counted while it lasts | `jobs-parent.test.ts` |
+| 19 | Missed fires | `missed` outcomes | `jobs-schedule.test.ts` |
 
 The parent's page always shows:
 - its next fire times or its receivers;
 - the age of its last trigger against `expect_every`;
-- open instances;
+- open jobs;
 - outcomes per hour and day, with the transient counts;
 - failures.
 
@@ -503,10 +515,10 @@ The parent's page always shows:
   - a fake broker that redelivers, including past `key_window`.
 - **Properties, over random trigger timelines:**
   - every trigger key ends with exactly one final outcome;
-  - no two instances share a key within its window;
+  - no two jobs share a key within its window;
   - `overlap` and `backlog.max` hold at every instant;
   - rates hold in every window;
-  - a receiver crash at any step yields one instance or a recorded refusal, never two instances and
+  - a receiver crash at any step yields one job or a recorded refusal, never two jobs and
     never silence;
   - a held parent with `defer` loses no message.
 - **Load.** A parent receiving 10,000 webhooks a minute leaves claims' and heartbeats' latency
@@ -518,7 +530,7 @@ The parent's page always shows:
 
 ## 11. What this changes
 
-- **R-BTN-69**: a parent course declares `instances` and no legs (§5.1).
+- **R-BTN-69**: a parent course declares `jobs` and no legs (§5.1).
 - **R-BTN-74**: the ticket source holds the files of tickets that have one. A Baton-born ticket may
   have none, and is read from Baton's record, not through `read`, with Baton's version (§4.1).
 - **R-BTN-5, R-BTN-34**: a Baton-born ticket is claimable from its creation, with no post; its
@@ -529,21 +541,21 @@ The parent's page always shows:
   without the ticket source; a recorded file's source-owned fields still win at the next sync (§4.2).
 - **§9.1's claim response**: no `path` for a Baton-born ticket, and its payload pointer.
 - **R-BTN-108, R-BTN-82's schemes**: the `std:content@1` envelope and its pointer (§7).
-- **R-BTN-127, R-BTN-129**: `baton instance start`, `baton receive` and the trigger route, as
+- **R-BTN-127, R-BTN-129**: `baton job start`, `baton receive` and the trigger route, as
   registry entries (§5.3, §6).
-- **R-BTN-82, R-BTN-83**: an instance's outputs are attested by its holder and digest-checked, not
+- **R-BTN-82, R-BTN-83**: a job's outputs are attested by its holder and digest-checked, not
   confirmed from git (§4.3).
-- **R-BTN-86**: children with no file, created by Baton; an `origin: external` instance files none
+- **R-BTN-86**: children with no file, created by Baton; an `origin: external` job files none
   unless its course allows it (§6.4).
 - **R-BTN-87, R-BTN-149**: the envelope counts trigger requests, and a tenant-wide cap, the 1,000
-  open instances answering `refused: capacity`, joins R-BTN-149's per-repository caps (§8). §2.3's
+  open jobs answering `refused: capacity`, joins R-BTN-149's per-repository caps (§8). §2.3's
   *Admission*, whose rate limits are not built, gains the front's trigger rates (§8.1).
 - **R-BTN-88**: the new export sections (§4.4).
-- **R-BTN-199**: a per-parent kind, `instance-<h>`, which Baton takes itself (§4.1).
-- **R-BTN-205**: a parent course's verdict carries `instances` beside `wait`, and its `ctx` carries
-  `instances` (§5.4).
+- **R-BTN-199**: a per-parent kind, `job-<h>`, which Baton takes itself (§4.1).
+- **R-BTN-205**: a parent course's verdict carries `jobs` beside `wait`, and its `ctx` carries
+  `jobs` (§5.4).
 - **R-BTN-167**: a parent's wait raises no `baton.stalled` (§5.4).
-- **R-BTN-89** and the conditions proposal §12: a series becomes a schedule parent, whose instances
+- **R-BTN-89** and the conditions proposal §12: a series becomes a schedule parent, whose jobs
   are Baton-born. S-BTN-51 and G-BTN-79 ("`not_before` comes only from git") and the Decisions
   entry that chose `not_before` in git change with it; a fire time is not a `not_before`.
   `writeSuccessor` is not built; `nextFire` stays, in the selector. R3-1259 is re-scoped to this.
@@ -552,9 +564,9 @@ The parent's page always shows:
     clock; the cron and time zone are data in git (the parent course or ticket, §5.1), and fire
     times are computed by the selector. But fire times are no longer written to git: Baton stores
     the selector's list (§5.4).
-  - Its second half is replaced: recurring jobs were to be series of child tickets written to git,
+  - Its second half is replaced: recurring work was to be a series of child tickets written to git,
     and "a worker-less wait leg Baton completes, which moves a ticket without git" was rejected.
-    Instances are created and moved by Baton, without git.
+    Jobs are created and moved by Baton, without git.
 - **The context pages**, by the owner's PR:
   - [values](../../docs/context/values.mdx):
     - #1, "every ticket lives in its ticket source";
@@ -562,44 +574,58 @@ The parent's page always shows:
       syncs, and triggers reach Baton only through receivers;
   - [architecture](../../docs/context/architecture.mdx): "Not a durable-execution engine", and
     *The source of truth*;
-  - `vocabulary.mdx` (parent, instance, receiver, trigger) and `compared-to-temporal.mdx`.
-- **The issues proposal**, amended in its own PR to match:
+  - `vocabulary.mdx` (parent, job, receiver, trigger) and `compared-to-temporal.mdx`.
+- **The issues proposal**, amended to match ([#605](https://github.com/immediately-run/baton/pull/605)):
   - its canary (§10.1) is an arena parent per bound alert course that notifies, whose fire times come from a
     selector as in §5.4, not from Baton's alarm alone. A canary never started, because no runner
     extended the list, is already `failing` by its age;
-  - episodes are Baton-born tickets, not instances, except a canary episode, which is an instance
+  - episodes are Baton-born tickets, not jobs, except a canary episode, which is a job
     of its canary parent;
   - decision 1 is a case of §12's decision 1;
   - its ingest object also counts triggers (§8.1), and its episode changes ride the same batches;
-  - open episodes, canary episodes included, are capped apart from instances, and canary fires are
+  - open episodes, canary episodes included, are capped apart from jobs, and canary fires are
     outside the tenant trigger rate (its §5.5, and §8.1 and §8.2 here). Its §5.5 and decision 1
-    should call §8.2's cap "1,000 open instances";
+    should call §8.2's cap "1,000 open jobs";
   - a canary episode is never written to the issue store, whatever its course's `record` says (its
     §5.4);
-  - a receiver reports its own failures with source `receiver` (its §4.1).
+  - a receiver reports its own failures with source `receiver` (its §4.1);
+  - an issue ticket's file syncs its fields as any ticket's does, and a pushed change that would
+    quieten an open episode is a narrowing (its §5.4 and §7.5; §12's decision 8).
 
-## 12. Decisions this needs
+## 12. Decisions
 
-1. **Every ticket lives in Baton; a file is optional** (§4). Open instances are lost if Baton's
-   state is lost, and `"record": "always"` keeps them.
-2. **The 2026-10-15 ruling's second half is replaced** (§11).
-3. **Instance outputs are attested, not confirmed from git** (§4.3).
+The owner decided the first nine on 2026-12-04 (the quotes at the top of this page).
+
+1. **Every ticket lives in Baton; a file is optional** (§4). Open jobs are lost if Baton's
+   state is lost, and `"record": "always"` keeps them. *Accepted.*
+2. **The 2026-10-15 ruling's second half is replaced** (§11). *Accepted.*
+3. **Job outputs are attested, not confirmed from git** (§4.3). *Accepted.*
 4. **The content store** is the deployment's, content-addressed, encrypted in buckets, with Baton
    holding pointers only (§7). The alternatives were storing payloads in Baton or on receivers.
+   *Accepted.*
 5. **Receivers hold all outside credentials, run no leg, and queue nothing** (§6). The alternative
-   was an HTTP endpoint on Baton itself.
-6. **The numbers** in §5, §6, §7 and §8, and the shares of the envelope.
+   was an HTTP endpoint on Baton itself. *Accepted.*
+6. **The numbers** in §5, §6, §7 and §8, and the shares of the envelope, as starting defaults,
+   revisited after the first load test. *Accepted.*
 7. **Scope.** This proposal builds orchestration for any work, but the standard courses stay
-   software's (the owner, 2026-12-03, on `product.mdx`: "software first").
-8. **Edits to a file that holds only Baton's record** (§4.2). An issue ticket's file is written
-   from Baton's record, and an edit to it changes no station and no count (the issues proposal,
-   §5.4). Either every edit to such a file is ignored, or the ticket source's fields a person may
-   edit (a title, tags) are taken as for any other ticket and the rest ignored.
-9. **The word "instance"**, beside R-BTN-76's resource instances (§3), or another word.
+   software's (the owner, 2026-12-03, on `product.mdx`: "software first"). *Accepted.*
+8. **Edits to a Baton-born ticket's file** (§4.2). *Decided: creation order makes no difference.*
+   Once a Baton-born ticket has a file, an issue ticket's included, the fields the ticket source
+   owns sync as any ticket's do. Baton's own record (position, history, claims, leases, an
+   episode's counts) stays Baton's, as for any ticket. The rejected alternatives were ignoring
+   every edit to an issue ticket's file, and taking only a title and tags.
+9. **The word.** *Decided: "job"* (§3), not "instance", which R-BTN-76's resource instances
+   already use.
+10. **Closing through the file** (§4.2). *Open.* R-BTN-35 lists closure apart from fields. A file's
+    `status: done` or `withdrawn` closes a ticket first filed in the ticket source. Decision 8's
+    "creation order should not make a difference" would let it close a Baton-born ticket too.
+    Decision 1, as the issues proposal wrote it, has the sync never close one. For a job, closing it
+    through its file is a withdrawal. For an open episode, it would end its stages with no
+    resolution. If it is taken, that is a narrowing under the issues proposal's §7.5.
 
 ## 13. Order of building
 
-1. **Baton-born tickets and manual instances.** §4, the trigger request (§5.3) with `manual`,
+1. **Baton-born tickets and manual jobs.** §4, the trigger request (§5.3) with `manual`,
    outcomes (§8.4), the bounds and the ingest object (§8), retention and export. The parent's
    page. The issues proposal's first build ticket (B-472) builds the ingest object too: whichever
    of the two lands second reuses the object the first built, and adds its own counts to it.
@@ -613,11 +639,11 @@ The parent's page always shows:
 ## 14. An example: a weekly check and a webhook
 
 1. **The arena** declares two courses:
-   - `model-check`, the instances' course: legs `run`, `report`;
+   - `model-check`, the jobs' course: legs `run`, `report`;
    - `weekly`, a parent course with
-     `"instances": {"course": "model-check", "trigger": {"kind": "schedule", "cron": "0 3 * * 1", "tz": "Europe/Paris"}, "expect_every": "8d"}`.
+     `"jobs": {"course": "model-check", "trigger": {"kind": "schedule", "cron": "0 3 * * 1", "tz": "Europe/Paris"}, "expect_every": "8d"}`.
 2. **The ticket source** holds `B-50.mdx` on course `weekly`. After the merge and the next sync,
-   a runner's selector returns the next 100 Mondays at 03:00. Baton starts `B-50.i1` on the first,
+   a runner's selector returns the next 100 Mondays at 03:00. Baton starts `B-50.j1` on the first,
    and a runner claims its `run` leg like any other.
 3. **A webhook.**
    - The arena declares a parent course `on-deploy`, with
@@ -625,4 +651,4 @@ The parent's page always shows:
    - The owner grants a runner key `receiver:OPS-3`, and starts `baton receive OPS-3` on a host
      with no agent legs, with the webhook secret and the store credential in that host's
      environment.
-   - Each signed POST becomes `OPS-3.i<n>`, answered 202 with its id.
+   - Each signed POST becomes `OPS-3.j<n>`, answered 202 with its id.
