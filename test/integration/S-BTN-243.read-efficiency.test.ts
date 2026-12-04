@@ -498,7 +498,7 @@ describe('S-BTN-243 bounded reads without changing matching', { timeout: 120_000
       expect(warm.read).toBeLessThan(60);
       expect(sync.read).toBeLessThan(350);
       // R-BTN-102 adds one audit event (and its indexes) even for an identical post.
-      const audit = sync.log.filter((e) => e.sql.startsWith('INSERT INTO events') && e.params.includes('snapshot-accepted'));
+      const audit = sync.log.filter((e) => e.params[1] === 'snapshot-accepted' && e.params[2] === 'sync');
       expect(audit).toHaveLength(1);
       expect(sync.written - (audit[0].cursor.rowsWritten ?? 0)).toBeLessThan(20);
       expect(sync.log.some((e) => e.sql.includes('FROM tickets t LEFT JOIN ticket_stations'))).toBe(false);
