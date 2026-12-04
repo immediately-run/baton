@@ -13,6 +13,7 @@ import type { Store } from './ports';
 import { COURSE_ID, COURSE_VERSION_MAX, COURSES_MAX } from './validate';
 import { checkSchema, checkSchemaSet, parseSchemaId, POST_STATES_MAX, SCHEMA_MAX_BYTES, type Schema } from '../shared/schema.mjs';
 import { stdSchema } from '../shared/std.mjs';
+import { inert } from '../shared/terminalText.mjs';
 
 export { COURSE_ID };
 
@@ -47,9 +48,9 @@ export interface PostedSchema {
 export const REFUSAL_VIOLATIONS_MAX = 20;
 
 /** A violation as stored and shown (§10.4): its path and message repeat the file's own keys, so
- *  each is cut to free-text length with every control, bidi, `<`, `>`, `{` and `}` replaced. */
+ *  each is cut to free-text length, drawn inert and stripped of markup delimiters. */
 function safeText(v: string): string {
-  return [...v].slice(0, FREE_TEXT_MAX).map((ch) => (/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069<>{}]/.test(ch) ? '?' : ch)).join('');
+  return inert([...v].slice(0, FREE_TEXT_MAX).join('')).replace(/[<>{}]/g, '?');
 }
 export const storedViolations = (vs: CourseViolation[]) =>
   vs.slice(0, REFUSAL_VIOLATIONS_MAX).map((v) => ({ rule: v.rule, path: safeText(v.path), message: safeText(v.message) }));

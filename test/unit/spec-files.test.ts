@@ -138,7 +138,17 @@ describe('spec-files (B-179)', () => {
   it('renders per-rule status, tickets, citing modules and scenario tests in the index', () => {
     const root = fixture({
       '00-front.md': FRONT,
-      '01-one.md': '## 1. One\n\n- **R-BTN-1 / R-BTN-2 (both).** `status: built B-276` `status: partly` Text.\n\n### Scenarios\n\n| S-BTN-907 a scenario | steps | R-BTN-2 |\n',
+      '01-one.md': '## 1. One\n\n- **R-BTN-1 / R-BTN-2 (both).** `status: built B-276` `status: partly` Text.\n',
+      '15-verification.md': [
+        '## 15. Verification',
+        '',
+        '### Scenarios',
+        '',
+        '| Scenario | Establishes | Rules |',
+        '|---|---|---|',
+        '| S-BTN-907 a scenario | steps | R-BTN-2 |',
+        '',
+      ].join('\n'),
     });
     const parts = specParts(root);
     const evidence = [['src/a.ts', '// R-BTN-1'], ['test/unit/one.test.ts', "it('S-BTN-907 a scenario', () => {})"]];
