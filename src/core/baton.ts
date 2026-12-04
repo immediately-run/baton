@@ -392,7 +392,7 @@ export class BatonCore {
 
   /** §3: the one alarm, every 60 seconds — earlier when a webhook's trailing dispatch or the
    *  webhook path's own backstop is due. */
-  // @model alarmLive sha256:37db41ac0428
+  // @model alarmLive sha256:df5136199169
   async alarm(): Promise<void> {
     // R-BTN-88 (§4.8, R3-1258): a sealed Baton's alarm idles — it logs nothing and touches
     // nothing; the next period is kept armed (B-229), so the instance that imports this state
@@ -453,7 +453,7 @@ export class BatonCore {
           live = liveClaimRunners(this.store, this.now());
           if (this.blocks.liveChanged(live.map((r) => r.id))) this.blocks.recount();
           if (this.ownerState.frozenAt() == null) this.claims.retryExhausted(this.now());
-          this.blocks.raiseStalled(this.now());
+          this.conditions.raiseStalled(this.now());
           return next;
         });
         stage = 'blocks.expireMessages';
@@ -630,7 +630,7 @@ export class BatonCore {
 
   private rowsFor = rowsFor;
 
-  // @model syncPost sha256:362c8c0ac008
+  // @model syncPost sha256:31ef698eae3a
   async board(repo: Repository, p: BoardPayload, issuer: string | null = null) {
     return board(this, repo, p, this.rowsFor, issuer);
   }

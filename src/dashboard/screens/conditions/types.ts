@@ -20,8 +20,9 @@ export interface Condition {
   closed_how?: string | null;
   resolve_url?: string;
   allowed?: string[];
+  unblocks?: string[];
   runner_id?: number;
-  detail?: { count?: number; ids?: string[]; codes?: { code: string; count: number }[]; runner?: string; runners?: number; reasons?: { end_reason: string; error_type: string | null; count: number }[] };
+  detail?: { reason?: string; count?: number; ids?: string[]; codes?: { code: string; count: number }[]; runner?: string; runners?: number; reasons?: { end_reason: string; error_type: string | null; count: number }[] };
 }
 
 /** `condition.show`: the condition with its ticket's position and what waits on its ticket. */
