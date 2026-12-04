@@ -13,7 +13,7 @@ import { LegError } from '../runner/legClient.mjs';
 import { cliDefaultBranch, forgeClient, githubPrState, listCli } from './forges';
 import { uneditedGithubComment, type GithubCommentText } from './forges/github-comment';
 import { fromRemote, targetOf, type RegisteredTargets } from './forges/targets';
-import { branchMatches, latestHeadVerdict, matchPatterns, prRefs, ticketOwns, verdictOf, type PrFact } from './course-pr';
+import { branchMatches, latestHeadVerdict, matchPatterns, prRefs, siblingCiOf, ticketOwns, verdictOf, type PrFact } from './course-pr';
 import { mappedMerges } from './outside-work';
 import type { OpenPrRef } from './forges/types';
 import { parseFrontmatter, resolveTicketRepo, strList } from './tickets-markdown';
@@ -283,7 +283,7 @@ const ancestor = (a: string, b: string, run: PrExec, checkout: string): boolean 
  * forge nothing answers fails the leg: what cannot be verified is not reported. Reading the
  * forge over `gh` — the credentials the agent itself opened the PR with — this is course code's
  * own read of the forge, never core's (§2b). */
-export async function verifyPrOpen(ask: PrOpenAsk, run: PrExec, onMissing?: () => Promise<void>): Promise<void> {
+export async function verifyPrOpen(ask: PrOpenAsk, run: PrExec): Promise<void> {
   const id = bareId(ask.ticket);
   const patterns = matchPatterns(ask.branchPatterns).map((p) => p.replace(/\{ticket\}/g, id));
   const slug = ask.forge_home?.path ?? originSlug(run, ask.checkout);
@@ -332,7 +332,6 @@ export async function verifyPrOpen(ask: PrOpenAsk, run: PrExec, onMissing?: () =
   if (unread.length > 0) {
     throw new LegError('error.transient', `cannot verify ${id}’s PR — ${read.length ? 'not all repositories the ticket reads could be read' : 'no repository the ticket reads could be read'}: ${unread.map((f) => `${label(f.repo)} (${f.error})`).join('; ')}`);
   }
-  await onMissing?.();
   throw new LegError('error.contract-output', `the implement agent exited 0, but no open PR on a branch matching ${patterns.join(' or ')} for ticket ${id} exists in ${read.join(' or ')} — open one from a matching branch with its head pushed, or the leg fails here`);
 }
 
@@ -347,7 +346,7 @@ interface MergedRead {
   remote?: string;
 }
 
-export async function mappedHomePr(ask: PrOpenAsk, run: PrExec): Promise<{ branch: string; oid?: string } | null | undefined> {
+export async function mappedHomePr(ask: PrOpenAsk, run: PrExec): Promise<{ branch: string; oid?: string; ready?: () => Promise<void> } | null | undefined> {
   let target = targetOf(ask);
   if (!ask.forge_home) {
     let remote: string;
@@ -356,12 +355,56 @@ export async function mappedHomePr(ask: PrOpenAsk, run: PrExec): Promise<{ branc
     target = fromRemote(remote, true);
   }
   if (!target) return undefined; // Plain git: the course's branch patterns are the only mapping.
-  const prs = (await forgeClient(target, { run, checkout: ask.checkout }).listOpenPrs())
+  const forge = forgeClient(target, { run, checkout: ask.checkout });
+  const prs = (await forge.listOpenPrs())
     .filter((pr) => owns(ask, target.path, null, pr));
   if (prs.length > 1) throw new LegError('error.blocked', 'cannot choose between several mapped open PRs in the home repository');
   if (!prs.length) return null; // Forge answered: do not fall back to stale matching refs.
   if (prs[0].sameRepository !== true) throw new LegError('error.blocked', `mapped PR #${prs[0].number} does not have its head in the home repository`);
-  return { branch: prs[0].headRefName, oid: prs[0].headRefOid };
+  const [pr] = prs;
+  return { branch: pr.headRefName, oid: pr.headRefOid, ...(pr.draft ? { ready: () => forge.ready(pr) } : {}) };
+}
+
+/** Promote drafts only after both parts of the gate pass. Return true for a draft handoff
+ * involving sibling CI, so sync re-places the ticket from the marker and forge readings. */
+export async function readyDrafts(ask: PrOpenAsk, run: PrExec, homeGate?: {
+  verify: () => void; ready?: () => Promise<void>;
+}): Promise<boolean> {
+  const home = ask.forge_home?.path ?? originSlug(run, ask.checkout);
+  const siblings = [...new Set((ask.repositories ?? []).map((repo) => repo.toLowerCase()))].filter((repo) => repo !== home?.toLowerCase());
+  const mapped = [];
+  for (const repo of siblings) {
+    const target = ask.forge_home ? targetOf(ask, repo) : legacySibling(repo);
+    if (!target) continue; // Outside the effective forge repository registry.
+    const forge = forgeClient(target, { run, checkout: ask.checkout });
+    for (const pr of await forge.listOpenPrs()) {
+      if (owns(ask, home, repo, pr)) mapped.push({ forge, pr, repo });
+    }
+  }
+  const drafts = mapped.filter(({ pr }) => pr.draft);
+  if (!drafts.length && !homeGate?.ready) return false;
+  // A sibling that is already ready still gates promotion of the remaining drafts.
+  const checks = await Promise.all(mapped.map(async ({ forge, pr }) => ({ checks: await forge.headChecks(pr.headRefOid) })));
+  if (siblingCiOf(checks) !== 'green') return true;
+  homeGate?.verify();
+  await homeGate?.ready?.();
+  for (const { forge, pr, repo } of drafts) {
+    try {
+      const entry = ask.forge_repositories?.find((r) => r.path.toLowerCase() === repo);
+      if (entry) await forge.verifyRepository(entry);
+      await forge.ready(pr);
+    }
+    catch (e) { throw new LegError('error.transient', `could not mark ${repo}#${pr.number} ready: ${verificationCause(e)}`); }
+  }
+  return mapped.length > 0;
+
+  function legacySibling(repo: string) {
+    let remote: string;
+    try { remote = run('git', ['remote', 'get-url', 'origin'], ask.checkout); }
+    catch { return null; }
+    const target = fromRemote(remote, true);
+    return target ? fromRemote(`${new URL(target.webBase).origin}/${repo}`, true) : null;
+  }
 }
 
 /** Verify what the merge leg is about to claim (R-BTN-131: a stub whose leg claims a PR verifies
