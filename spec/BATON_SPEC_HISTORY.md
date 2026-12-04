@@ -18,6 +18,12 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
+- **2026-12-03 — R-BTN-131: a check the stub cannot complete is transient (B-470).** Rule changed: R-BTN-131 (a
+  standard stub's failed forge or git read in a pre-report check ends the leg `error.transient` with the read and
+  its error); scenario S-BTN-375 (B-470) covers it. On 2026-12-03 B-403's dependency verdict was refused with "could not read
+  PRs": the stub's bare `catch` dropped the error and ended the leg `error.contract-output`, blaming the agent for a
+  forge read, and Needs you offered only `retry`. The owner, 2026-12-03 (in a Claude Code session on bering), on
+  filing it: "Yes".
 - **2026-12-02 — R-BTN-131: a host may raise the test gate's bound (B-464).** Rule changed: R-BTN-131 (a bullet
   on the test gate's bound); scenario S-BTN-372 added. The `run-tests` gate's 1,800 s bound was a constant in the
   leg scripts, and vltava2 (4 vCPUs, also running E2B's own services) outlived it on five merge legs on
