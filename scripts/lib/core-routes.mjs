@@ -94,13 +94,25 @@ export function legacyRoutes(source) {
       }
       return null;
     }
-    function addPaths(paths, { methods, prefixes }) {
+    function addPaths(paths, { methods, prefixes, priorNullBranches }) {
       for (const path of paths.filter((p) => p.startsWith('/v1/'))) {
         for (const required of prefixes) {
           if (!path.startsWith(required)) throw new Error(`cannot inventory ${path} under route prefix ${required}`);
         }
         if (!methods) throw new Error(`cannot determine HTTP method for ${path}`);
-        for (const method of methods) routes.add(routeKey(method, path));
+        for (const method of methods) {
+          const route = routeKey(method, path);
+          // A parameter may match the guarded prefix. Only use the literal portion
+          // of either path to prove that the branch and this route are disjoint.
+          const literal = path.split('{', 1)[0];
+          const overlap = priorNullBranches.find((branch) => (!branch.methods || branch.methods.includes(method))
+            && branch.prefixes.every((p) => {
+              const required = p.split('{', 1)[0];
+              return literal.startsWith(required) || (literal !== path && required.startsWith(literal));
+            }));
+          if (overlap) throw new Error(`unsupported route guard fallthrough: ${route} may exit in ${overlap.condition}`);
+          routes.add(route);
+        }
       }
     }
     function rejectedPath(expr) {
@@ -153,7 +165,8 @@ export function legacyRoutes(source) {
     function unsupportedNullBody(body, scoped) {
       if (!scoped || !ts.isBlock(body)) return hasNullExit(body);
       // A modeled positive scope may contain sequential guards of its own. Visit those
-      // normally so their constraints apply within the block, not outside it.
+      // normally so their constraints apply within the block. The caller checks
+      // whether any later route may also be affected by those exits.
       return body.statements.some((s) => hasNullExit(s) && !(ts.isIfStatement(s)
         && !s.elseStatement && simpleNullBody(s.thenStatement) && routePredicate(s.expression)));
     }
@@ -161,7 +174,7 @@ export function legacyRoutes(source) {
       if (ts.isBlock(n)) {
         let current = scope;
         for (const statement of n.statements) current = visit(statement, current) ?? current;
-        return;
+        return current;
       }
       if (ts.isVariableDeclaration(n) && n.initializer && ts.isCallExpression(n.initializer)) {
         const call = n.initializer;
@@ -182,6 +195,7 @@ export function legacyRoutes(source) {
           }
           const accepted = guard(n.expression);
           const next = accepted ? {
+            ...scope,
             methods: accepted.method ? (scope.methods ?? [accepted.method]).filter((m) => m === accepted.method) : scope.methods,
             prefixes: accepted.required === undefined ? scope.prefixes : [...scope.prefixes, accepted.required],
           } : scope;
@@ -195,6 +209,7 @@ export function legacyRoutes(source) {
         }
         const ownMethods = positiveMethods(n.expression);
         const branch = {
+          ...scope,
           methods: scope.methods && ownMethods ? scope.methods.filter((m) => ownMethods.includes(m)) : ownMethods ?? scope.methods,
           prefixes: branchPrefix === null ? scope.prefixes : [...scope.prefixes, branchPrefix],
         };
@@ -219,13 +234,19 @@ export function legacyRoutes(source) {
         }
         condition(n.expression);
         addPaths(paths, branch);
-        visit(n.thenStatement, branch);
+        const afterThen = visit(n.thenStatement, branch);
         if (n.elseStatement) visit(n.elseStatement, scope);
+        if (afterThen && afterThen !== branch) {
+          // A guard inside the branch can return from the router. We don't model
+          // its path-dependent fallthrough, so reject later routes that may enter it.
+          const { methods, prefixes } = branch;
+          return { ...scope, priorNullBranches: [...scope.priorNullBranches, { methods, prefixes, condition: n.expression.getText(file) }] };
+        }
       } else {
         ts.forEachChild(n, (child) => { visit(child, scope); });
       }
     }
-    visit(node.body, { prefixes: [] });
+    visit(node.body, { prefixes: [], priorNullBranches: [] });
   }
   function walk(node) {
     // B-272: the dispatchers are functions in src/core/routes/, beside any left as methods.

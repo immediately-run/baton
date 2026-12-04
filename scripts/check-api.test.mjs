@@ -51,6 +51,22 @@ describe('check:api', () => {
     expect(() => legacyRoutes(router('/v1/widgets/specific'))).toThrow(/cannot inventory/);
   });
 
+  it('rejects a later route that overlaps a positive block with a null guard', () => {
+    const router = (scope, method, path) => `function widgetRoute(req, url) {
+      if (${scope}) {
+        if (!url.pathname.startsWith('/v1/other/')) return null;
+      }
+      if (req.method === '${method}' && url.pathname === '${path}') return json({});
+    }`;
+    expect(() => legacyRoutes(router("req.method === 'POST'", 'POST', '/v1/widgets')))
+      .toThrow(/unsupported route guard fallthrough.*POST \/v1\/widgets/);
+    const pathScope = "url.pathname.startsWith('/v1/widgets/')";
+    expect(() => legacyRoutes(router(pathScope, 'POST', '/v1/widgets/new')))
+      .toThrow(/unsupported route guard fallthrough.*POST \/v1\/widgets\/new/);
+    expect([...legacyRoutes(router(pathScope, 'POST', '/v1/items'))]).toEqual(['POST /v1/items']);
+    expect([...legacyRoutes(router(pathScope, 'POST', '/v1/widgets'))]).toEqual(['POST /v1/widgets']);
+  });
+
   it('rejects a route guard block with statements before its null return', () => {
     const router = (body, extra = '') => `function widgetRoute(req, url) {
       if ((!url.pathname.startsWith('/v1/widgets') || req.method !== 'POST')${extra}) ${body}
