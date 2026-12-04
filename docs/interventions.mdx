@@ -3413,3 +3413,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-398's merge leg sandbox iys3tmoaiowcgzja8zbis (started 14:10:35) was logged 'killed (claim-ended)' after B-398 merged, but its firecracker VM (root, pid 2530979) still runs and holds about 2098 hugepages. The pool reads four legs while three run (B-400, B-380, B-392); placement reported no capacity eight times since the restart, and B-288 and B-394 wait. The kill likely failed during the 14:40 memory squeeze
 - **Resolution:** not killed: the VM is root's and the E2B API needs a credential this session does not use; put to the owner
 - **Autonomous handling:** the executor could verify a kill and retry it
+
+## 2026-12-04 15:34 — #633 (B-388) merged by hand; legs resync #648; close #649
+
+- **Host:** bering
+- **Tickets:** B-388
+- **Why it was needed:** On the owner's yes (merge then resync). Review round 7 approved exact head e846d802. The full suite on main 198a71bd plus #633 plus the resync, run alone after the memory squeeze, failed only in five files (S-BTN-12's timeouts and four integration files that differed from the squeezed run's); those and the squeezed run's failing files passed alone, 14 files and 163 tests; every check green. Guard 0, head and main unchanged: merged → e3c94e83. Opened #648 (resync, merge on green CI and guard 0 by watcher) and #649 (archive B-388, round 7)
+- **Resolution:** merge #649 after #648 and its CI
+- **Autonomous handling:** the bundle gate would catch this in #633's own CI
