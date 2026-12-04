@@ -927,3 +927,14 @@ of 1800 s (the leg's)". The leg reads the variable from its own environment (`ru
 **A host setting the runner reads is not a setting its legs see: check the executor pin carries it, and check the first
 leg's own log line, not the runner's start line.** What changed: B-392 retried; moving bering's executor to a Fieldhouse
 commit with `42b92f3` is put to the owner. *Status: still true.*
+
+## 2026-12-04 — The supervisor's own test runs compete with the legs for memory
+
+Evidence: from about 14:40 bering had 1–2 GB of its 30 GB available. The hugepage pool holds about 17.5 GB for the
+legs; the supervising session's scratchpad is on `/tmp`, a tmpfs, and held 9 GB of worktrees, each with its own
+`node_modules`; and two full `npm test` runs (about 6 GB of vitest and workerd) ran at once. The kernel logged I/O
+errors on sandbox `nbd` devices, a leg's handoff failed with `EIO`, another wrote no result, and placement capacity
+dropped three times.
+
+**On a runner host, run one full suite at a time, and remove a worktree once its merge is done: the scratchpad is
+RAM.** What changed: eleven worktrees removed (tmpfs 9 → 6 GB), one suite stopped, B-288 retried. *Status: still true.*
