@@ -190,6 +190,12 @@ describe('baton request: the ticket it files (B-98)', () => {
     expect(text.trimEnd().endsWith('## Status\n\n_filed 2026-10-28._')).toBe(true);
     expect(sectionsExempt(parseFrontmatter(text))).toBe('request');
   });
+
+  it('B-482: a project page is exempt by page: project as by the older kind: project', () => {
+    expect(sectionsExempt({ id: 'baton', status: 'active', page: 'project' })).toBe('project');
+    expect(sectionsExempt({ id: 'baton', status: 'active', kind: 'project' })).toBe('project');
+    expect(sectionsExempt({ id: 'B-1', status: 'available', page: 'doc' })).toBeNull();
+  });
 });
 
 describe('baton request: what it refuses (B-98)', () => {

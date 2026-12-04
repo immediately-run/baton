@@ -106,7 +106,8 @@ numbers.
     Defaults are CLI code run in the sync, never core: `src/core/` may not import
     `src/defaults/`.
   - **The markdown source.** Every `*.md` or `*.mdx` under `items` (default `tickets/`) whose
-    frontmatter has an `id` and either omits `kind` or sets it to `ticket` is a ticket. It is
+    frontmatter has an `id`, no `page` (Dibber's page marker), and either omits `kind` or sets it
+    to `ticket` is a ticket. It is
     **pinned**: a live ticket's `version` is its
     file's blob id at the posted commit, its `key` is its `path`, and its `read` is that blob;
     a ticket whose file is not at the commit is posted with no version. Its frontmatter:
@@ -149,7 +150,7 @@ numbers.
       with no such line is not compared;
     - with `check.sections_since: "<YYYY-MM-DD>"`, a live ticket filed on or after that day
       whose `### Trust` or `### Invariants` section is absent, empty or a `_(…)_` placeholder.
-      Not judged: a `kind: project` page, a request ticket (`tags: [request]`), and a ticket
+      Not judged: a project page (`page: project`, or the older `kind: project`), a request ticket (`tags: [request]`), and a ticket
       carrying `handles:` or `called_by:`;
     - with `check.sections_from_id: "<prefix>-<n>"` beside it, a live ticket under that prefix
       numbered `n` or above that has no `_filed` line;
