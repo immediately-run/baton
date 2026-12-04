@@ -3365,3 +3365,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-468's merge leg declined #597 (.baton). Its last review approved exact head f5e907f3 (10:57Z), CI test passed, it merges cleanly with main 2fa8dedb, and the create-pr legs equal the standard ones but for adjudicate.md, merge.md and review.md (cmp). The full npm test on that merge is running. B-380's round 4 repeats the one-lease finding for the owner. A dispatched sync failed on a GitHub GraphQL 502; B-380, B-392 and B-468 wait for the next push sync
 - **Resolution:** merge #597 when the suite passes and guard.sh exits 0, then close B-468 by PR
 - **Autonomous handling:** -
+
+## 2026-12-04 14:01 — #597 (B-468) merged by hand; closed by PR #646
+
+- **Host:** bering
+- **Tickets:** B-468, B-393
+- **Why it was needed:** Main moved twice during the hand-rule test (bf401633 after B-397, 9a02fa09 after B-396), so the watcher refused and the suite ran again each time. On 9a02fa09 plus #597: only S-BTN-12's three timeouts, that file alone 40/40, every check green; legs cmp equal; guard 0; main and head unchanged. Merged at f5e907f3 → df527ed3 (14:00). Opened #646 (archive, done, round 7). B-393's fix on vltava2 ended held blocked; left to vltava2-1202
+- **Resolution:** merge #646 after its CI
+- **Autonomous handling:** -
