@@ -650,7 +650,7 @@ esac
     }
   }, 240_000);
 
-  it('the channel refuses invalid raises and honors standard create-pr\'s question policy (B-325)', async () => {
+  it('S-BTN-130: the channel refuses narrowed and other invalid raises and honors standard create-pr\'s question policy (B-325)', async () => {
     const { home } = writeHome(legScripts(join(tmpdir(), `baton-222-rec-${process.pid}.jsonl`)));
     try {
       let reported = 0;
@@ -675,7 +675,7 @@ esac
       expect(await ask({ op: 'raise', type: 'unheard-of', subject: 'x' })).toMatchObject({ ok: false, error: expect.stringContaining('declares') });
       expect(await ask({ op: 'raise', type: 'warning', subject: 'x', severity: 'loud' })).toMatchObject({ ok: false, error: expect.stringContaining('severity') });
       const narrowed = { ...course, graph: graphOf({ ...COURSE, legs: { ...roadmapPr.legs, implement: { ...roadmapPr.legs.implement, conditions: [] } } }) };
-      expect(await ask({ op: 'raise', type: 'warning', subject: 'x' }, narrowed)).toMatchObject({ ok: false, error: expect.stringContaining('narrow') }); // S-BTN-130
+      expect(await ask({ op: 'raise', type: 'warning', subject: 'x' }, narrowed)).toMatchObject({ ok: false, error: expect.stringContaining('narrow') });
       expect(await ask({ op: 'raise', type: 'ask.owner', subject: 'x', restarts: { park: 'park' } })).toMatchObject({ ok: false, error: expect.stringContaining('subset') });
       expect(await ask({ op: 'raise', type: 'ask.owner', subject: 'x', default: 'park' })).toMatchObject({ ok: false, error: expect.stringContaining('default') });
       expect(reported).toBe(0); // nothing reached Baton
