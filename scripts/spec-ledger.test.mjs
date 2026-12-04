@@ -3,9 +3,11 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { joinParts, part } from './spec-files.mjs';
 import { basePending, codeTexts, ledgerProblems, pendingBaseRef, pendingIds, PENDING, ruleLedger } from './spec-ledger.mjs';
 
 const SPEC = [
+  '## 15. Verification',
   '- **R-BTN-1 / R-BTN-2 (both).** `status: built B-276` `status: partly` Text.',
   '- **R-BTN-30 (coverage).** `status: specified B-50 B-276` Text.',
   '### Scenarios',
@@ -76,6 +78,9 @@ describe('spec ledger (R-BTN-30)', () => {
     'import type { it } from "vitest"; it("S-BTN-907", () => {});',
     'it.each("S-BTN-907");',
     'it.unknown("S-BTN-907", () => {});',
+    'it.shuffle("S-BTN-907", () => {});',
+    'const it = { each: () => x => x }; (it["each"]([1]))("S-BTN-907");',
+    'import * as v from "vitest"; function fixture(v) { v["describe"].shuffle("S-BTN-907", () => {}); }',
   ])('ignores titles that are not Vitest registrations: %s', (text) => {
     expect(ruleLedger(SPEC, [['test/unit/one.test.ts', text]]).covered).toEqual(new Set());
   });
@@ -86,6 +91,10 @@ describe('spec ledger (R-BTN-30)', () => {
     'import { it as check } from "vitest"; check.concurrent.skipIf(false).only(`S-BTN-907`, () => {});',
     'import * as v from "vitest"; v.describe.each([1])("S-BTN-907", () => {});',
     'describe.each`n\n1`("S-BTN-907", () => {});',
+    'it["each"]([1])("S-BTN-907 case %d", () => {});',
+    '(it.each([1]))("S-BTN-907 case %d", () => {});',
+    'describe.shuffle("S-BTN-907", () => {});',
+    'import * as v from "vitest"; ((v)["it"][`runIf`](true))["only"]("S-BTN-907", () => {});',
   ])('counts literal titles on Vitest chains: %s', (text) => {
     expect(ruleLedger(SPEC, [['test/unit/one.test.ts', text]]).covered).toEqual(new Set(['S-BTN-907']));
   });
@@ -106,6 +115,30 @@ describe('spec ledger (R-BTN-30)', () => {
     const path = 'test/unit/one.test.ts';
     const ledger = ruleLedger(spec, [[path, 'it("S-BTN-907", () => {});']]);
     expect([...ledger.scenarios.keys()]).toEqual(['S-BTN-907', 'S-BTN-908']);
+    expect(ledger.rules.get('R-BTN-2').tests).toEqual([path]);
+    expect(ledger.rules.get('R-BTN-1').tests).toEqual([]);
+  });
+
+  it('reads only section 15 scenarios in the joined spec', () => {
+    const otherScenarios = [
+      '### Scenarios',
+      '| Scenario | Establishes | Rules |',
+      '|---|---|---|',
+      '| S-BTN-907 duplicate | steps | R-BTN-1 |',
+      '| S-BTN-909 unrelated | steps | R-BTN-1 |',
+      '',
+    ].join('\n');
+    const spec = joinParts([
+      part('14-earlier.md', '14-earlier.md', `## 14. Earlier\n${otherScenarios}`),
+      part('15-verification.md', '15-verification.md', `${SPEC}\n`),
+      part('16-later.md', '16-later.md', `## 16. Later\n${otherScenarios}`),
+    ]);
+    const path = 'test/unit/one.test.ts';
+    const ledger = ruleLedger(spec, [[path, 'it("S-BTN-907", () => {});']]);
+    expect(ledger.scenarios).toEqual(new Map([
+      ['S-BTN-907', new Set(['R-BTN-2'])],
+      ['S-BTN-908', new Set(['R-BTN-1'])],
+    ]));
     expect(ledger.rules.get('R-BTN-2').tests).toEqual([path]);
     expect(ledger.rules.get('R-BTN-1').tests).toEqual([]);
   });

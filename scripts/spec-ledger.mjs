@@ -43,28 +43,49 @@ function vitestRegistrar(ts, source) {
   }
 
   const importedName = (symbol) => symbol?.declarations?.length === 1 && imports.get(symbol.declarations[0]);
+  const ungroup = (node) => {
+    while (ts.isParenthesizedExpression(node)) node = node.expression;
+    return node;
+  };
+  const member = (node) => {
+    node = ungroup(node);
+    if (ts.isPropertyAccessExpression(node)) return { name: node.name.text, receiver: ungroup(node.expression) };
+    if (ts.isElementAccessExpression(node)) {
+      const key = ungroup(node.argumentExpression);
+      if (ts.isStringLiteral(key) || ts.isNoSubstitutionTemplateLiteral(key)) {
+        return { name: key.text, receiver: ungroup(node.expression) };
+      }
+    }
+    return null;
+  };
   const api = (node) => {
+    node = ungroup(node);
     if (ts.isIdentifier(node)) {
       const symbol = checker.getSymbolAtLocation(node);
-      return VITEST_NAMES.has(symbol || hasVitestImport ? importedName(symbol) : node.text);
+      const name = symbol || hasVitestImport ? importedName(symbol) : node.text;
+      return VITEST_NAMES.has(name) ? name : null;
     }
-    if (ts.isPropertyAccessExpression(node)) {
-      return (VITEST_MODIFIERS.has(node.name.text) && api(node.expression))
-        || (VITEST_NAMES.has(node.name.text) && ts.isIdentifier(node.expression)
-          && importedName(checker.getSymbolAtLocation(node.expression)) === '*');
+    const access = member(node);
+    if (access) {
+      const { name, receiver } = access;
+      if (VITEST_MODIFIERS.has(name)) return api(receiver);
+      if (name === 'shuffle') return api(receiver) === 'describe' ? 'describe' : null;
+      if (VITEST_NAMES.has(name) && ts.isIdentifier(receiver)
+        && importedName(checker.getSymbolAtLocation(receiver)) === '*') return name;
     }
-    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
-      const { name, expression } = node.expression;
-      return (name.text === 'runIf' || name.text === 'skipIf') && api(expression);
+    if (ts.isCallExpression(node)) {
+      const factory = member(node.expression);
+      if (factory?.name === 'runIf' || factory?.name === 'skipIf') return api(factory.receiver);
     }
-    return ts.isParenthesizedExpression(node) && api(node.expression);
+    return null;
   };
 
   return (node) => {
+    node = ungroup(node);
     if (api(node)) return true;
     // each/for return a registrar, not another chainable test API.
-    const factory = ts.isCallExpression(node) ? node.expression : ts.isTaggedTemplateExpression(node) ? node.tag : null;
-    return factory && ts.isPropertyAccessExpression(factory) && VITEST_CASES.has(factory.name.text) && api(factory.expression);
+    const factory = ts.isCallExpression(node) ? member(node.expression) : ts.isTaggedTemplateExpression(node) ? member(node.tag) : null;
+    return factory && VITEST_CASES.has(factory.name) && api(factory.receiver);
   };
 }
 
@@ -129,6 +150,7 @@ export function verificationRow(line) {
 function scenarioRules(spec) {
   const scenarios = new Map();
   const lines = spec.split('\n');
+  let inVerification = false;
   let inScenarios = false;
   let inTable = false;
   let fence;
@@ -138,9 +160,14 @@ function scenarioRules(spec) {
       if (marker && marker[1].startsWith(fence) && !marker[2].trim()) fence = undefined;
       continue;
     }
-    if (marker || /^ {0,3}#{1,6}\s/.test(line)) {
+    const heading = /^ {0,3}(#{1,6})\s+(.+?)\s*$/.exec(line);
+    if (marker || heading) {
       if (marker) fence = marker[1];
-      else inScenarios = line.trim() === '### Scenarios';
+      else {
+        const [, level, title] = heading;
+        if (level.length <= 2) inVerification = level === '##' && /^15\.\s/.test(title);
+        inScenarios = inVerification && level === '###' && title === 'Scenarios';
+      }
       inTable = false;
       continue;
     }
