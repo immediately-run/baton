@@ -1,9 +1,9 @@
 ---
 id: B-391
-status: available
+status: done
 topics: [baton]
 owns: {}
-prs: []
+prs: [https://github.com/immediately-run/baton/pull/630]
 title: B-391 — Keep a finished_self_loop end from stranding a claim after a course change, and specify the field in the end's body
 depends_on: []
 order: 106
@@ -11,11 +11,12 @@ tags: [roadmap-item]
 project: baton
 description: B-30's second review found that a sync dropping the self-loop before the end makes core refuse finished_self_loop while the claim stays active, and §9.4 does not name the field.
 repos: [baton]
+updated: 2026-12-04
 ---
 
-**Found by:** the review of B-30's PR, round 2 ([`docs/review/B-30-round-2.mdx`](../docs/review/B-30-round-2.mdx)). #347 was merged on 2026-11-25 with these findings open. This is a defect report, not an owner brief.
+**Found by:** the review of B-30's PR, round 2 ([`docs/review/B-30-round-2.mdx`](../../docs/review/B-30-round-2.mdx)). #347 was merged on 2026-11-25 with these findings open. This is a defect report, not an owner brief.
 
-**Spec:** [BATON_SPEC §9.3](../spec/BATON_SPEC/09-claims.md#sec-9-3) (suspending), [§9.4](../spec/BATON_SPEC/09-claims.md#sec-9-4) (the end's body, stated once), [§5.7](../spec/BATON_SPEC/05-courses.md#sec-5-7) ([R-BTN-64](../spec/BATON_SPEC/05-courses.md#sec-5-7), a course change under a claim).
+**Spec:** [BATON_SPEC §9.3](../../spec/BATON_SPEC/09-claims.md#sec-9-3) (suspending), [§9.4](../../spec/BATON_SPEC/09-claims.md#sec-9-4) (the end's body, stated once), [§5.7](../../spec/BATON_SPEC/05-courses.md#sec-5-7) ([R-BTN-64](../../spec/BATON_SPEC/05-courses.md#sec-5-7), a course change under a claim).
 
 **Depends on:** none.
 
@@ -49,3 +50,7 @@ No new input: the flag is a runner's report about its own claim, still checked a
 ## Status
 
 _filed 2026-11-27._
+
+_2026-12-03: available, https://github.com/immediately-run/baton/pull/630._
+
+_2026-12-04: done, https://github.com/immediately-run/baton/pull/630._

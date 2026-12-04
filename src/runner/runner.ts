@@ -17,6 +17,7 @@ import { ageWords, msg, sleep, stampLine, withTimestamps } from './log';
 import { maskLegOutput } from './mask';
 import { idleReason } from './idle';
 import { Placement } from './placement';
+import type { AgentActivity } from './harness';
 
 export { BEAT_MS, declarationFrom } from './sidecar';
 export { SIGNAL_GRACE_MS, type ClaimOutcome } from './claimRun';
@@ -42,9 +43,8 @@ export interface RunnerOptions {
   harness: string;
   /** Host adapters' activity paths; defaults to the built-in adapters. */
   activityPaths?: (checkout: string) => string[];
-  /** S-BTN-41: when the selected adapter isn't bundled in stubs, pass its resolved paths
-   * with the command they belong to, for the claim's actual checkout. */
-  agentActivity?: (checkout: string) => { command: string; paths: string[] };
+  /** S-BTN-41: pass path declarations to the leg, or evaluate a legacy callback for a builtin checkout. */
+  agentActivity?: (checkout: string) => AgentActivity;
   session: string;
   /** B-86: what the heartbeat declares — `--capabilities`, which narrows. Absent, the runner asks
    *  once (a beat declaring nothing) and declares the grant the answer carries. */
@@ -489,7 +489,7 @@ export class Runner {
     const sandboxed = this.executor.source !== 'builtin' || this.executor.placementHealth != null;
     const placing = sandboxed && [...this.slots].some((slot) => !slot.ended && !slot.placedLeg);
     if (placing && !this.placement.paused) return null;
-    if (sandboxed) {
+    if (sandboxed || this.placement.paused || !this.sidecar.placementSettled) {
       const ready = await this.placement.canClaim(this.o.home, this.homeScope(), this.stopClaiming.signal);
       if (this.stopClaiming.signal.aborted) return null;
       if (!ready) {
@@ -734,7 +734,9 @@ export class Runner {
   private async runInSlot(claim: ClaimAnswer, slot: ClaimRun, resume?: Resume): Promise<ClaimOutcome> {
     if (resume) slot.placedLeg = true;
     try {
-      return await slot.runClaim(claim, resume);
+      const outcome = await slot.runClaim(claim, resume);
+      this.placement.claimEnded(slot.hostCheck);
+      return outcome;
     } finally {
       slot.ended = true;
       this.slots.delete(slot);

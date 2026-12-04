@@ -6,7 +6,7 @@ import { basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { LegError } from '../runner/legClient.mjs';
 import { newestWrite, treeCpuMs } from '../runner/log';
-import { builtinAgentActivityPaths, readOnlyHarness, readOnlyVersionSupported } from '../runner/harness';
+import { builtinAgentActivityPaths, readOnlyHarness, readOnlyVersionSupported, runtimeAgentActivityPaths } from '../runner/harness';
 import { dibberWords } from './dibber';
 import { gitBuffer } from './git.mjs';
 import { readOnlyWorkspace } from './read-only-workspace';
@@ -465,12 +465,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
     // the agent's activity.
     const startedAt = new Date().getTime();
     const wrapperLog = join(ctx.checkout, '.baton', 'logs', `${ctx.ticket.id}-${leg}.log`);
-    // A runtime adapter can supply paths as data, but only for the command that actually won.
-    // Match the entire command, not the executable: unrelated agents can share 'node', etc.
-    const activity = ctx.agent_activity;
-    const adapterPaths = typeof activity?.command === 'string' && activity.command.trim() === settingsCommand.trim()
-      && Array.isArray(activity.paths) && activity.paths.every((path): path is string => typeof path === 'string')
-      ? activity.paths : null;
+    const adapterPaths = runtimeAgentActivityPaths(ctx.agent_activity, agentWords, cwd, restricted ? restricted.env : process.env);
     // The agent's last output (2026-10-24; B-256): the last lines of both streams, bounded — what a
     // failed leg's error carries, so the runner's log alone can diagnose it, whether the agent
     // exited non-zero or exited 0 and the checks after it failed.

@@ -237,7 +237,7 @@ describe('the standard courses (R-BTN-131)', () => {
     expect(fix).toContain('Fix a failure that also fails on the base inside this PR');
   });
 
-  it('S-BTN-373 tells implement to push and open a draft if its focused checks stay red', () => {
+  it('S-BTN-377 tells implement to push and open a draft if its focused checks stay red', () => {
     const text = readFileSync(join(instructionsDir('create-pr'), 'implement.md'), 'utf8');
     expect(text).toMatch(/Run the tests and checks your change touches\. Run the full suite only if the repository asks\s+for it/);
     expect(text).toMatch(/If your change still fails, commit and push it and open a \*\*draft\*\* PR/);

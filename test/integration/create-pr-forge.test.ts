@@ -239,7 +239,7 @@ async function review(verdict: 'approve' | 'changes', prepare = openForReview) {
 
 describe('shipped create-pr against a fake forge', () => {
   beforeEach(() => setup());
-  it('S-BTN-373 preserves a failing commit and names it in the failed implement end', async () => {
+  it('S-BTN-377 preserves a failing commit and names it in the failed implement end', async () => {
     forge!.pr.state = 'closed';
     const ref = 'claude/T-1-unpublished';
     vi.stubEnv('TEST_IMPLEMENT_BRANCH', ref);
@@ -252,7 +252,7 @@ describe('shipped create-pr against a fake forge', () => {
     expect(forge!.prs.filter((pr) => pr.state === 'open')).toHaveLength(0);
   });
 
-  it('S-BTN-373 does not preserve commits on another ticket’s branch', async () => {
+  it('S-BTN-377 does not preserve commits on another ticket’s branch', async () => {
     forge!.pr.state = 'closed';
     const ref = 'claude/T-2-unpublished';
     vi.stubEnv('TEST_IMPLEMENT_BRANCH', ref);
@@ -262,7 +262,7 @@ describe('shipped create-pr against a fake forge', () => {
     expect(gitText(remote, 'branch', '--list', ref)).toBe('');
   });
 
-  it('S-BTN-373 preserves a nonzero agent exit when the forge cannot be read', async () => {
+  it('S-BTN-377 preserves a nonzero agent exit when the forge cannot be read', async () => {
     forge!.pr.state = 'closed';
     const ref = 'claude/T-1-unpublished';
     vi.stubEnv('TEST_IMPLEMENT_BRANCH', ref);
@@ -278,7 +278,7 @@ describe('shipped create-pr against a fake forge', () => {
     expect(forge!.prs.filter((pr) => pr.state === 'open')).toHaveLength(0);
   });
 
-  it('S-BTN-373 compares work to the configured base, not origin HEAD', async () => {
+  it('S-BTN-377 compares work to the configured base, not origin HEAD', async () => {
     forge!.pr.state = 'closed';
     gitText(home, 'push', '-q', 'origin', 'main:refs/heads/release');
     const oid = pushFiles('main', { 'work.txt': 'Work not on release\n' });
@@ -291,7 +291,7 @@ describe('shipped create-pr against a fake forge', () => {
     expect(gitText(remote, 'rev-parse', `refs/heads/${ref}`)).toBe(oid);
   });
 
-  it.each(['configured', 'symbolic'] as const)('S-BTN-373 never pushes to the %s default, even if it matches the ticket', async (which) => {
+  it.each(['configured', 'symbolic'] as const)('S-BTN-377 never pushes to the %s default, even if it matches the ticket', async (which) => {
     forge!.pr.state = 'closed';
     const ref = 'claude/T-1-default';
     const oid = gitText(home, 'rev-parse', 'main');
@@ -305,7 +305,7 @@ describe('shipped create-pr against a fake forge', () => {
     expect(gitText(remote, 'rev-parse', `refs/heads/${ref}`)).toBe(oid);
   });
 
-  it('S-BTN-373 preserves work after rejecting a dependency verdict, with a SHA even for a long ref', async () => {
+  it('S-BTN-377 preserves work after rejecting a dependency verdict, with a SHA even for a long ref', async () => {
     forge!.pr.state = 'closed';
     const ref = `claude/T-1-${'long'.repeat(45)}`;
     vi.stubEnv('TEST_IMPLEMENT_BRANCH', ref);
@@ -320,7 +320,7 @@ describe('shipped create-pr against a fake forge', () => {
     expect((await end()).end_detail).toContain(`Preserved on origin: ${oid}`);
   });
 
-  it('S-BTN-373 keeps a sibling-only draft until its current CI passes, then queues review', async () => {
+  it('S-BTN-377 keeps a sibling-only draft until its current CI passes, then queues review', async () => {
     gitText(home, 'push', 'origin', `:refs/heads/${branch}`);
     forge!.pr.draft = true;
     forge!.checks[0].conclusion = 'failure';
@@ -344,7 +344,7 @@ describe('shipped create-pr against a fake forge', () => {
     expect(await station()).toEqual({ station: 'pr-open', next_leg: 'review' });
   });
 
-  it('S-BTN-373 does not overwrite a divergent remote head', async () => {
+  it('S-BTN-377 does not overwrite a divergent remote head', async () => {
     forge!.pr.state = 'closed';
     const ref = 'claude/T-1-unpublished';
     vi.stubEnv('TEST_IMPLEMENT_BRANCH', ref);
@@ -615,7 +615,7 @@ describe('merge preflight against a fake home forge', () => {
     readPrHead();
   }
 
-  it('S-BTN-373 routes a failing draft to fix and clears draft after a green gate', async () => {
+  it('S-BTN-377 routes a failing draft to fix and clears draft after a green gate', async () => {
     forge!.pr.draft = true;
     pushFiles(branch, { 'package.json': '{"scripts":{"test":"exit 1"}}' });
     readPrHead();
@@ -742,7 +742,7 @@ it.each([
   { siblingDraft: true, conclusion: null },
   { siblingDraft: true, conclusion: 'failure' },
   { siblingDraft: false, conclusion: null },
-])('S-BTN-373 waits for the combined gate (sibling draft: $siblingDraft, CI: $conclusion)', async ({ siblingDraft, conclusion }) => {
+])('S-BTN-377 waits for the combined gate (sibling draft: $siblingDraft, CI: $conclusion)', async ({ siblingDraft, conclusion }) => {
   await setup(true, 3, true);
   forge!.pr.draft = true;
   sibling!.pr.draft = siblingDraft;
