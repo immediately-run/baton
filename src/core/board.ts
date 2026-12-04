@@ -338,20 +338,20 @@ export function checkAttestations(value: unknown): PostedAttestation[] {
   let other = 0;
   for (const [i, a] of value.entries()) {
     const at = `attestations[${i}]`;
-    if (!isObj(a) || typeof (a as PostedAttestation).type !== 'string' || !/^[a-z][a-z0-9.-]*(:[a-z][a-z0-9.-]*)?@\d+$/.test((a as PostedAttestation).type)) {
+    if (!isObj(a) || typeof a.type !== 'string' || !/^[a-z][a-z0-9.-]*(:[a-z][a-z0-9.-]*)?@\d+$/.test(a.type)) {
       throw new BatonError('invalid-params', `${at}.type must be a schema id <id>@<version>`);
     }
-    if (typeof (a as PostedAttestation).ticket !== 'string' || !LOCAL_ID.test((a as PostedAttestation).ticket)) throw new BatonError('invalid-params', `${at}.ticket must be a local ticket id`);
-    const ref = (a as PostedAttestation).ref;
+    if (typeof a.ticket !== 'string' || !LOCAL_ID.test(a.ticket)) throw new BatonError('invalid-params', `${at}.ticket must be a local ticket id`);
+    const ref = a.ref;
     if (ref !== undefined && ref !== null && (typeof ref !== 'string' || ref.length > 200)) {
       throw new BatonError('invalid-params', `${at}.ref must be a short string or null`);
     }
-    if (!isObj((a as PostedAttestation).value)) throw new BatonError('invalid-params', `${at}.value must be an object`);
+    if (!isObj(a.value)) throw new BatonError('invalid-params', `${at}.value must be an object`);
     if (a.type !== 'std:arrival@1' && a.type !== 'std:evidence@1' && a.type !== GIT_EVIDENCE_TYPE && ++other > 100) throw new BatonError('invalid-params', 'at most 100 other attestations are allowed');
     // R-BTN-10: the sync's word on the evidence an unconfirmed end named — `{claim, evidence,
     // found}`, the evidence exactly as the observation listed it.
-    if ((a as PostedAttestation).type === GIT_EVIDENCE_TYPE) {
-      const v = (a as PostedAttestation).value as Record<string, unknown>;
+    if (a.type === GIT_EVIDENCE_TYPE) {
+      const v = a.value;
       if (!Number.isSafeInteger(v.claim) || (v.claim as number) <= 0) throw new BatonError('invalid-params', `${at}.value.claim must be a claim id`);
       if (typeof v.evidence !== 'string' || v.evidence === '' || v.evidence.length > 1000) throw new BatonError('invalid-params', `${at}.value.evidence must be the commit sha or URL the end named`);
       if (typeof v.found !== 'boolean') throw new BatonError('invalid-params', `${at}.value.found must be true or false`);

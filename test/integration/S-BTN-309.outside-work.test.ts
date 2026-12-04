@@ -586,13 +586,13 @@ it('accepts an outside-work window over 1 MiB only with its complete board', asy
     const res = await syncCall('/v1/sync/board', part);
     if ('attestation_part' in part) {
       expect(res.status).toBe(200);
-      expect((await (await syncCall('/v1/sync/head')).json()).sha).toBe(shaBefore);
+      expect(await (await syncCall('/v1/sync/head')).json()).toMatchObject({ sha: shaBefore });
       expect(await withCore((core) => core.outsideWork.evidence('docs:B-166'))).toEqual([]);
     }
     return { ok: res.ok, status: res.status };
   };
   expect(await postAttestationParts(board, post)).toEqual({ ok: true, status: 200 });
-  expect((await (await syncCall('/v1/sync/head')).json()).sha).toBe(headAfter);
+  expect(await (await syncCall('/v1/sync/head')).json()).toMatchObject({ sha: headAfter });
   expect(await rows('SELECT count(*) AS n FROM ticket_evidence WHERE ticket_id = ?', 'docs:B-166')).toEqual([{ n: attestations.length }]);
 });
 
