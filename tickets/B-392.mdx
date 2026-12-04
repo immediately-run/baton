@@ -31,10 +31,18 @@ repos: [baton]
 2. Add R-BTN-138 to the B-300 history entry's `Rules changed:` line and run `npm run spec:index`.
 3. Put to the owner as a one-letter decision in this ticket's PR: (a) build the two small refusals now, here; or (b) leave them to B-46 as marked. Build what the owner picks.
 
+   **The owner's decision, 2026-12-04: a.** Built here, under [R-BTN-158](../spec/BATON_SPEC/12-security.md#sec-12-5) and [S-BTN-125](../spec/BATON_SPEC/15-verification.md#scenarios):
+   - the CLI (`src/client/send.mjs`, `baton leg replay`'s run read in `src/runner/replay.ts`) and the runner (`src/runner/api.ts`) refuse, before sending, a bearer credential (an `Authorization` header, a registration token or a runner secret) to any destination but `https` or loopback `http`, through `src/client/transport.mjs`, and follow no redirect with one;
+   - `baton server start` (`src/local/main.ts`) refuses a non-loopback `--host` without an explicit `https` `--origin`, before it opens the database.
+
+   The server's refusal and revocation of a bearer that arrives over `http`, the trusted proxy and the file modes stay with B-46.
+
 ### Exit criteria
 
 - `node scripts/link-spec-refs.mjs --check` and `npm run check:spec` green, and the stale-rule guard reads R-BTN-138 from the B-300 entry.
 - The runbooks name one exact release version that sends `confirm: true` (the owner publishes it).
+- The CLI and the runner refuse to send a bearer to a non-loopback `http` destination and follow no redirect with one; loopback `http` and `https` still work; the local host refuses a non-loopback `--host` without an `https` `--origin` (S-BTN-125).
+- [R-BTN-158](../spec/BATON_SPEC/12-security.md#sec-12-5) states both refusals as built, and `tickets/B-46.mdx` no longer holds them.
 - `npm test` and `npm run typecheck` green.
 
 ### Trust
@@ -51,3 +59,5 @@ No new input from this ticket's code; publishing and deploying stay the owner's 
 _filed 2026-11-27._
 
 _2026-12-03: available, https://github.com/immediately-run/baton/pull/628._
+
+_2026-12-04: the owner chose **a**; both refusals are built in this ticket's PR, and B-300's history entry names R-BTN-138._

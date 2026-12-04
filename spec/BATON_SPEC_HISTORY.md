@@ -18,6 +18,16 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
+- **2026-12-04 — R-BTN-158: the clients' bearer transport and the local host's `https` origin are built (B-392).**
+  Rules changed: R-BTN-158, R-BTN-159; S-BTN-124, S-BTN-125, G-BTN-145. B-300's review asked whether two of R-BTN-158's
+  refusals should come ahead of B-46; the owner, 2026-12-04 (to the supervising session), chose B-392's option a:
+  build them in B-392. The CLI (`send`, and `baton leg replay`'s run read) and the runner refuse, before sending, a
+  bearer credential (an `Authorization` header, a registration token or a runner secret) to anything but `https` or
+  loopback `http`, and follow no redirect with one; `baton server start` refuses a non-loopback `--host` without an
+  explicit `https` `--origin`. R-BTN-158's *Bearer transport* bullet and *Binding*'s origin clause say so, S-BTN-125
+  leaves the pending list, R-BTN-159's API-key bullet sends under that rule, and S-BTN-124's and G-BTN-145's text
+  no longer call the client refusal unbuilt. The server's detection and revocation, the trusted proxy and the file
+  modes stay B-46's. The same PR adds R-BTN-138, which B-300 amended, to the 2026-11-22 B-300 entry's `Rules changed:` line, so the stale-rule guard reads it.
 - **2026-12-03 — R-BTN-131: a check the stub cannot complete is transient (B-470).** Rule changed: R-BTN-131 (a
   standard stub's failed forge or git read in a pre-report check ends the leg `error.transient` with the read and
   its error); scenario S-BTN-375 (B-470) covers it. On 2026-12-03 B-403's dependency verdict was refused with "could not read
@@ -938,7 +948,7 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
   against the text and code, and fixed.
 
 - **2026-11-22 — Dashboard headers and destructive actions (B-300).**
-  Rules changed: R-BTN-16, R-BTN-158, R-BTN-159; S-BTN-124, S-BTN-125, S-BTN-311, G-BTN-145. The shared front's session checks apply to API
+  Rules changed: R-BTN-16, R-BTN-138, R-BTN-158, R-BTN-159; S-BTN-124, S-BTN-125, S-BTN-311, G-BTN-145. The shared front's session checks apply to API
   requests, not public navigations. The local host keeps `--host`; B-46 still owns the unbuilt
   network and file-mode protections. Stop now asks for confirmation rather than sending on the
   first click (supersedes Decision 3a for Stop). §12.2 lists the live confirmed actions and
