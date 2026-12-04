@@ -3421,3 +3421,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** On the owner's yes (merge then resync). Review round 7 approved exact head e846d802. The full suite on main 198a71bd plus #633 plus the resync, run alone after the memory squeeze, failed only in five files (S-BTN-12's timeouts and four integration files that differed from the squeezed run's); those and the squeezed run's failing files passed alone, 14 files and 163 tests; every check green. Guard 0, head and main unchanged: merged → e3c94e83. Opened #648 (resync, merge on green CI and guard 0 by watcher) and #649 (archive B-388, round 7)
 - **Resolution:** merge #649 after #648 and its CI
 - **Autonomous handling:** the bundle gate would catch this in #633's own CI
+
+## 2026-12-04 15:56 — #648 (legs resync) and #649 (close B-388) merged
+
+- **Host:** bering
+- **Tickets:** B-388
+- **Why it was needed:** #648's CI passed and the guard read 0: merged → 221371a5 by watcher. #649's CI passed: merged with the guard open
+- **Resolution:** done
+- **Autonomous handling:** -
