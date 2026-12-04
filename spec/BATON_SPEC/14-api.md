@@ -52,7 +52,7 @@ here; every other cause is its rule's.
 | `unauthenticated` | | no valid credential, or a bearer on a route its kind never reaches (§12.1) |
 | `client-too-old` | 426; `client`, `min`, `recommended` | R-BTN-197 |
 | `forbidden` | | a valid credential without the power (§12) |
-| `not-found` | | no such route; a repository not registered or retired (R-BTN-47); an unknown or used sign-in token (R-BTN-155) |
+| `not-found` | | no such route; a repository absent from an ordinary lookup (R-BTN-47); an unknown or used sign-in token (R-BTN-155) |
 | `invalid-params` | | a body or query that fails validation |
 | `invalid-prerequisite` | | R-BTN-126 |
 | `confirm-required` | | §12.2 |
