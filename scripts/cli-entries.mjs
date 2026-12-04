@@ -9,6 +9,7 @@ export const CLI_ENTRIES = {
   'baton-leg.mjs': [{ entry: 'src/runner/leg.ts', exports: ['legMain', 'raiseMain'] }],
   'baton-run.mjs': [
     { entry: 'src/runner/main.ts', exports: ['runMain', 'queueCommand'] },
+    { entry: 'src/runner/doctor.ts', exports: ['doctorMain'] },
     { entry: 'src/runner/replay.ts', exports: ['replayMain'] },
   ],
 };

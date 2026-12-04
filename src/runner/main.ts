@@ -10,7 +10,7 @@
 import { git, gitBuffer, gitText } from '../defaults/git.mjs';
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync, writeSync } from 'node:fs';
 import { homedir, hostname } from 'node:os';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { DEFAULT_URL } from '../client/config.mjs';
 import { checkDeclaredCourses } from '../core/validate';
 import { BatonApi, envAuth } from './api';
@@ -490,13 +490,23 @@ export function courseReader(home: string, repository: string, chosen?: string):
  *  and no repository may name what its runner must mask. `BATON_CONFIG` names the file in tests
  *  and in a deployment that keeps its configuration elsewhere; absent, `runner.json` sits at the
  *  default §5.6 gives. A `mask_env` that is not a list of names refuses the runner at start. */
-export function hostMaskEnv(log: (line: string) => void, env: NodeJS.ProcessEnv = process.env): string[] {
-  const path = runnerConfigPath(env);
+export function hostMaskEnv(log: (line: string) => void, env: NodeJS.ProcessEnv = process.env, path = runnerConfigPath(env)): string[] {
   if (underBatonDirectory(path)) throw new Error(`${path}: runner.json is this host's configuration, never a repository's (it lies under .baton/, R-BTN-144)`);
   const maskEnv = readMaskEnv(path);
   if (maskEnv == null) return [];
   if (maskEnv.length) log(`baton: masking ${maskEnv.length} more name${maskEnv.length === 1 ? '' : 's'} by runner.json's mask_env: ${maskEnv.join(', ')} (R-BTN-144)`);
   return maskEnv;
+}
+
+export function hostCapabilityChecks(path: string, home: string, env: NodeJS.ProcessEnv, required = false) {
+  if (!required && !existsSync(path)) return undefined;
+  const file = realpathSync(path);
+  if (underBatonDirectory(file)) throw new Error('runner capability checks must be configured outside .baton');
+  const config: unknown = JSON.parse(readFileSync(file, 'utf8'));
+  if (!config || typeof config !== 'object' || !('capabilities' in config)) return undefined;
+  const fromCheckout = relative(realpathSync(home), file);
+  if (!isAbsolute(fromCheckout) && fromCheckout !== '..' && !fromCheckout.startsWith(`..${sep}`)) throw new Error('runner capability checks must be configured outside the checkout');
+  return capabilityChecks(config, dirname(file), env);
 }
 
 /** The one place `~/.cache/immediately-run` is materialised for a cloud key (§6.4). */
@@ -553,7 +563,7 @@ export function refreshHome(home: string, log: (l: string) => void): boolean {
 
 /** The `agent_command` the home checkout's `.baton/baton.json` names ('' when it names none,
  * has no file, or is not JSON — `declareCourses` names that failure its own way). */
-function namedAgentCommand(home: string): string {
+export function namedAgentCommand(home: string): string {
   try {
     const v = (JSON.parse(readFileSync(join(home, '.baton', 'baton.json'), 'utf8')) as { agent_command?: unknown }).agent_command;
     return typeof v === 'string' ? v : '';
@@ -617,15 +627,7 @@ export async function runMain(argv: string[], io: { log?: (l: string) => void; f
   // none. A path (a value with `/` or naming an existing directory) keeps R-BTN-131's meaning.
   const home = runnerHome(a.home);
   const configPath = a.config ?? runnerConfigPath();
-  const checks = a.config || existsSync(configPath) ? (() => {
-    const file = realpathSync(configPath);
-    if (underBatonDirectory(file)) throw new Error('runner capability checks must be configured outside .baton');
-    const config: unknown = JSON.parse(readFileSync(file, 'utf8'));
-    if (!config || typeof config !== 'object' || !('capabilities' in config)) return undefined;
-    const fromCheckout = relative(realpathSync(home), file);
-    if (!isAbsolute(fromCheckout) && !fromCheckout.startsWith('..')) throw new Error('runner capability checks must be configured outside the checkout');
-    return capabilityChecks(config, dirname(file), io.env ?? process.env);
-  })() : undefined;
+  const checks = hostCapabilityChecks(configPath, home, io.env ?? process.env, !!a.config);
   if (checks) {
     if (checks.origin && !process.env.BATON_URL && !argv.includes('--url')) a.url = checks.origin;
     a.capabilities = a.capabilities?.filter((name) => checks.names.includes(name)) ?? checks.names;
@@ -674,7 +676,7 @@ export async function runMain(argv: string[], io: { log?: (l: string) => void; f
   // with the ones that say a secret by their ending. A repository's own settings file is never
   // read for it: only the runner host's configuration names what its legs must not print. The
   // env comes from `io` so a test's runMain reads a configuration it chose, not the machine's.
-  const maskEnv = hostMaskEnv(say, io.env ?? process.env);
+  const maskEnv = hostMaskEnv(say, io.env ?? process.env, a.config);
   // B-86: no `--capabilities` asks for nothing — the grant speaks, and each answer's
   // `grant.capabilities` is what the runner declares. The flag narrows that.
   if (a.capabilities == null) say('baton: no --capabilities given — the runner declares what the grant allows (narrow it with --capabilities, e.g. a machine without a browser)');

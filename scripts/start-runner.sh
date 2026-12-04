@@ -100,15 +100,8 @@ fi
 # baton leg (an agent shell carries BATON_PARENT) — the runner would refuse itself anyway.
 [ -z "${BATON_PARENT:-}" ] || die "this shell is a baton leg session (BATON_PARENT is set): a leg never claims — run the script from your own terminal"
 
-# The credential (§6.4): a worker key the owner granted, or a token.
-if [ -n "${BATON_KEY_FILE:-}" ]; then
-  [ -f "$BATON_KEY_FILE" ] || die "BATON_KEY_FILE ($BATON_KEY_FILE) does not exist — runbook step 5 makes one (ssh-keygen -t ed25519 -f ~/.ssh/baton_worker) and the owner grants it"
-  CRED="BATON_KEY_FILE=$BATON_KEY_FILE"
-elif [ -n "${BATON_KEY:-}" ]; then CRED="BATON_KEY"
-elif [ -n "${BATON_TOKEN:-}" ]; then CRED="BATON_TOKEN"
-else
-  die "no credential: set BATON_KEY_FILE (~/.ssh/baton_worker; runbook step 5: ssh-keygen, then the owner runs 'npx --yes @immediately-run/baton@<version> owner grant baton --key worker.pub --hostname <hostname> --capabilities create-pr,llm-call,agent-venue')"
-fi
+# Doctor verifies the credential; the banner prints only its source.
+CRED="BATON_KEY_FILE / BATON_KEY / BATON_TOKEN"
 
 # ---- the CLI the runner runs (B-138): a pinned release, never a working tree -------------
 # The finding (2026-10-27, 5): this script used to run node "$ROOT/cli/baton.mjs" — the checkout
@@ -197,8 +190,6 @@ SETTINGS="$HOME_DIR/.baton/baton.json"
 [ -f "$SETTINGS" ] || die "$HOME_DIR has no .baton/baton.json — run: npx --yes @immediately-run/baton@<version> repo init"
 AGENT_COMMAND="$(node -e 'const s = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); process.stdout.write(typeof s.agent_command === "string" && s.agent_command !== "" ? s.agent_command : "echo")' "$SETTINGS")"
 [ "$AGENT_COMMAND" != "echo" ] || die ".baton/baton.json names agent_command \"echo\" — the no-op stub: run: npx --yes @immediately-run/baton@<version> repo init --agent opencode"
-AGENT_BIN="$(printf '%s' "$AGENT_COMMAND" | awk '{print $1}')"
-command -v "$AGENT_BIN" >/dev/null 2>&1 || note "WARNING: '$AGENT_BIN' (the agent_command) is not on PATH — every leg would fail until it is (and authenticated)"
 
 # One runner per home checkout (R-BTN-131): refuse a held one.
 LOCK="$GIT_DIR/baton-runner.lock"
@@ -237,20 +228,11 @@ RUN_ARGS=(run --harness "$HARNESS" --home "$HOME_DIR" --session "$SESSION")
 [ -n "$URL" ] && RUN_ARGS+=(--url "$URL")
 [ -n "$CAPABILITIES" ] && RUN_ARGS+=(--capabilities "$CAPABILITIES")
 
-# The probe (round 1): prove the run path, not merely that node loads the file. The CLI runs
-# `run` with exactly the arguments the launch would pass, every credential variable (today's
-# BATON_* spellings and the transition's IR_BATON_* ones) stripped from its environment — a
-# release that speaks this script's interface parses those flags and stops at its credential
-# check (`no credential: BATON_KEY_FILE`, §6.4) before any network, so the probe is hermetic:
-# no Baton is contacted, nothing claims. A pin that predates the interface — 0.1.2, which reads
-# IR_BATON_* and knows no --verbose — fails here, loudly, instead of at 2am mid-leg.
-PROBE_ERR="$(env -u BATON_KEY_FILE -u BATON_KEY -u BATON_TOKEN \
-    -u IR_BATON_KEY_FILE -u IR_BATON_KEY -u IR_BATON_TOKEN \
-    node "$CLI" "${RUN_ARGS[@]}" 2>&1 1>/dev/null || true)"
-case "$PROBE_ERR" in
-  *"no credential: BATON_KEY_FILE"*) : ;;
-  *) die "the CLI to run ($CLI — $CLI_WHERE) does not speak this start script's interface: its 'run' did not reach today's credential check (BATON_KEY_FILE) — pin a release that carries it (--cli-version <version>; npm view @immediately-run/baton versions). It said: ${PROBE_ERR:-"(no output)"}" ;;
-esac
+DOCTOR_ARGS=(--home "$HOME_DIR" --harness "$HARNESS" --repository "$REPOSITORY")
+[ -n "$URL" ] && DOCTOR_ARGS+=(--url "$URL")
+[ -n "$CAPABILITIES" ] && DOCTOR_ARGS+=(--capabilities "$CAPABILITIES")
+node "$CLI" doctor --role runner "${DOCTOR_ARGS[@]}" ||
+  die "runner preflight failed — see the doctor report; pin a release with doctor (--cli-version <version>)"
 
 note "credential:   $CRED"
 note "url:          ${URL:-default (https://baton.immediately.run)}"

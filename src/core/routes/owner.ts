@@ -8,8 +8,9 @@ import { acceptsUnattestedHumanKey, type HumanKeyMinimum } from '../policy';
 import { RegistrationTokens } from '../registrationTokens';
 import { requireOwnerWrite, liveRepoParam, pathSegment, qualifiedTicket, ticketOf } from './kit';
 import { authenticated, verifySigned, type PersonPrincipal } from './principal';
+import { forgeSecrets } from '../forgeSecrets';
 
-type OwnerCore = Pick<BatonCore, 'registry' | 'admin' | 'store' | 'now' | 'policies' | 'claims' | 'humanBreakGlass' | 'questions' | 'blocks' | 'requestSync' | 'ownerState'>;
+type OwnerCore = Pick<BatonCore, 'registry' | 'admin' | 'store' | 'now' | 'policies' | 'claims' | 'humanBreakGlass' | 'questions' | 'blocks' | 'requestSync' | 'ownerState' | 'config' | 'sql'>;
 
 export function admitsBreakGlass(method: string, pathname: string): boolean {
   return (method === 'PUT' && /^\/v1\/owner\/[^/]+\/policy$/.test(pathname))
@@ -33,6 +34,16 @@ export async function ownerRoute(core: OwnerCore, req: Request, url: URL, princi
   if (!principal.breakGlass && !core.admin.owns(fp, repo)) throw new BatonError('forbidden', `this key does not own ${repo}`);
   const actor = `owner:${fp}`;
   const rest = o[2];
+  if (m === 'GET' && rest === 'doctor') {
+    const posted = core.sql<{ last_posted_at: number | null }>('SELECT last_posted_at FROM board_head WHERE repository_id = ?', repo)[0]?.last_posted_at;
+    const secret = forgeSecrets(core.config)[repo];
+    const github = forge === 'github' && (core.config.BATON_GITHUB_APP_ID || core.config.BATON_GITHUB_WEBHOOK_SECRET);
+    return json({
+      sync_age_s: posted == null ? null : Math.max(0, (core.now() - posted) / 1000),
+      webhook: github ? 'github-app' : secret && Object.hasOwn(secret, 'webhook') ? 'forge' : null,
+      broken_floors: core.policies.brokenUnderFloors(repo),
+    });
+  }
   if (m === 'POST' && rest === 'tokens') {
     const b = await body();
     const authorize = await core.admin.tokenAuthorizer(repo, fp);

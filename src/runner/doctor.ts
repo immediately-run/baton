@@ -1,0 +1,250 @@
+import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { parseArgs as parseDoctorArgs } from 'node:util';
+import { DEFAULT_URL } from '../client/config.mjs';
+import { clientVersion, workingTreeOf } from '../client/version.mjs';
+import { signingKey } from '../client/sign.mjs';
+import { parseApiKeyLine } from '../core/auth';
+import { compareVersions, parseClientVersions, parseVersion } from '../shared/versions.mjs';
+import { runnerHome } from '../defaults/homes';
+import { splitWords } from '../defaults/agent-words';
+import { envAuth } from './api';
+import { LEG_PROCESS, loadExecutor } from './executor';
+import { hostCapabilityChecks, hostMaskEnv, namedAgentCommand, parseRunArgs } from './main';
+import { maskLegOutput, namesASecret, runnerConfigPath, secretValues } from './mask';
+
+const GUIDE = 'docs/runbooks/baton-doctor.mdx';
+const USAGE = 'Usage: baton doctor [--role admin|owner|runner|sync] [--json] [-i KEY] [--url URL] [--home DIR] [--repository ID]\n';
+type Row = { check: string; status: 'pass' | 'fail' | 'unchecked'; detail?: string; fix?: string };
+type Add = (check: string, ok: boolean | undefined, detail?: string, fix?: string) => void;
+
+function command(file: string, args: string[], cwd: string, env: NodeJS.ProcessEnv, requireOutput = false) {
+  return new Promise<boolean>((resolve) => {
+    execFile(file, args, { cwd, env, timeout: 60_000, killSignal: 'SIGKILL' }, (error, stdout) => resolve(!error && (!requireOutput || !!stdout.trim()))).stdin?.end();
+  });
+}
+
+async function probe<T>(run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([run(controller.signal), new Promise<never>((_, reject) => {
+      timer = setTimeout(() => { controller.abort(); reject(new Error('probe timed out')); }, 30_000);
+    })]);
+  } finally { clearTimeout(timer); }
+}
+
+function promptProbeArgs(configured: string) {
+  const [file, ...args] = splitWords(configured);
+  const prompt = 'Answer with the single word: ready';
+  // Never run an arbitrary checkout command with the operator's environment.
+  if (file !== 'claude' && file !== 'opencode') return undefined;
+  const modelFlag = args.findIndex((arg) => arg === '--model' || arg.startsWith('--model=') || (file === 'opencode' && arg === '-m'));
+  const model = modelFlag < 0 ? undefined : args[modelFlag].startsWith('--model=') ? args[modelFlag].slice(8) : args[modelFlag + 1];
+  if (modelFlag >= 0 && (!model || !/^[A-Za-z0-9][A-Za-z0-9._:/@-]*$/.test(model))) return undefined;
+  return { file, args: [...(file === 'claude' ? ['-p'] : ['run', '--standalone']), ...(model ? ['--model', model] : []), prompt] };
+}
+
+async function runnerChecks(add: Add, options: ReturnType<typeof parseRunArgs>, home: string, scratch: string,
+  env: NodeJS.ProcessEnv, checks: ReturnType<typeof hostCapabilityChecks>, capabilities: string[]) {
+  const failures: { file: string; status: number | null }[] = [];
+  const executor = await probe(() => loadExecutor(options.executor, {
+    log: () => {}, wrapper: LEG_PROCESS, node: process.execPath,
+    authenticationFailure: (file, status) => { failures.push({ file, status }); },
+  })).catch(() => undefined);
+  add('executor pin', !!executor, undefined, `Verify the bundle and its sha256 pin; see ${GUIDE}`);
+  const selected = new Set(capabilities);
+  const hostNames = new Set(capabilities.filter((name) => !executor?.provides.includes(name)));
+  await checks?.refresh(() => performance.now(), true, hostNames);
+  for (const name of selected) {
+    let ok: boolean | undefined;
+    let detail: string | undefined;
+    let fix: string | undefined;
+    failures.length = 0;
+    if (executor?.provides.includes(name)) {
+      try {
+        if (executor.checkProvides) ok = await probe((signal) => executor.checkProvides!(name, signal));
+        if (ok === undefined && executor.authenticationHealth && /^(inference|key|gateway):/.test(name)) {
+          ok = await probe((signal) => executor.authenticationHealth!([name], signal));
+        }
+        if (ok === undefined && /^sandbox(?::|$)/.test(name)) {
+          const cleanup = executor.start({ brief: { kind: 'leg', session_id: `leg-doctor-${randomUUID()}`, checkout: scratch,
+            paths: [], wrapper: LEG_PROCESS, env: {}, scope: [] } }).then((handle) => executor.stop(handle, 'doctor'));
+          try { await probe(() => cleanup); ok = true; }
+          catch {
+            ok = false;
+            // Executor API 1 cannot cancel start/stop; wait once more for a late handle.
+            await probe(() => cleanup).catch(() => { detail = 'Sandbox cleanup not confirmed; inspect the executor'; });
+          }
+        }
+      } catch { ok = false; }
+      const auth = failures.at(-1);
+      if (ok === false && auth) detail = `key file ${auth.file}${auth.status === null ? ' unreadable' : ` (HTTP ${auth.status})`}`;
+    }
+    if (ok === undefined && checks?.hasCheck(name)) {
+      if (!hostNames.has(name)) await checks.refresh(() => performance.now(), true, new Set([name]));
+      ok = checks.passes(name);
+      fix = `Check the command for this name in runner.json; see ${GUIDE}`;
+    } else if (ok === undefined && executor?.source === 'builtin') {
+      if (name === 'llm-call') {
+        let invocation;
+        try { invocation = promptProbeArgs(namedAgentCommand(home) || options.harness.agentCommand); } catch { /* Custom command. */ }
+        if (invocation) ok = await command(invocation.file, invocation.args, scratch, env, true);
+        else detail = 'Configure a runner.json check for this agent command';
+        fix = `Check the harness login and model; see ${GUIDE}`;
+      }
+      if (name === 'create-pr') {
+        const gitEnv = { ...env, GH_PROMPT_DISABLED: '1', GIT_TERMINAL_PROMPT: '0' };
+        const forge = await command('gh', ['auth', 'status'], home, gitEnv);
+        add('create-pr: forge login', forge, undefined, 'Run gh auth status and configure the forge credential');
+        const push = await command('git', ['push', '--dry-run', '--no-verify', 'origin', `HEAD:refs/baton/doctor-${randomUUID()}`], home, gitEnv);
+        add('create-pr: dry-run push', push, undefined, `Check origin and its Git push credential; see ${GUIDE}`);
+        ok = forge && push;
+      }
+    }
+    add(`capability ${name}`, ok, detail, fix);
+  }
+}
+
+function seedMatches(seedFile: string, owners: { repository_id: string; fingerprint: string }[], scratch: string) {
+  const seed = JSON.parse(readFileSync(seedFile, 'utf8'));
+  if (!Array.isArray(seed) || !seed.length) return false;
+  const expected = new Set<string>();
+  for (const row of seed) {
+    if (typeof row?.id !== 'string' || !Array.isArray(row.owner_keys) || !row.owner_keys.length) return false;
+    const actual = new Set(owners.filter((owner) => owner.repository_id === row.id).map((owner) => owner.fingerprint));
+    expected.clear();
+    for (const key of row.owner_keys) {
+      if (typeof key !== 'string' || /[\r\n]/.test(key)) return false;
+      const api = parseApiKeyLine(key);
+      if (api) { expected.add(api.fingerprint); continue; }
+      if (!/^(ssh-|ecdsa-|sk-)/.test(key)) return false;
+      const file = join(scratch, 'owner.pub');
+      writeFileSync(file, `${key}\n`, { mode: 0o600 });
+      expected.add(signingKey(file).fingerprint);
+    }
+    if (expected.size !== actual.size || [...expected].some((key) => !actual.has(key))) return false;
+  }
+  return true;
+}
+
+export async function doctorMain(argv: string[], fetchImpl = fetch, env = process.env,
+  out: (line: string) => void = (line) => { process.stdout.write(`${line}\n`); }): Promise<number> {
+  let flags;
+  try {
+    flags = parseDoctorArgs({ args: argv, options: {
+      role: { type: 'string', default: 'runner' }, json: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
+      identity: { type: 'string', short: 'i' }, url: { type: 'string' }, repository: { type: 'string' }, home: { type: 'string' },
+      hostname: { type: 'string' }, harness: { type: 'string' }, capabilities: { type: 'string' }, config: { type: 'string' },
+      executor: { type: 'string' }, 'sync-interval-s': { type: 'string' }, 'seed-file': { type: 'string' }, dev: { type: 'boolean' },
+    } }).values;
+  } catch { out(USAGE.trim()); return 2; }
+  if (flags.help) { out(USAGE.trim()); return 0; }
+  const role = flags.role;
+  if (!['admin', 'owner', 'runner', 'sync'].includes(role)) { out(USAGE.trim()); return 2; }
+  const rows: Row[] = [];
+  const add: Add = (check, ok, detail, fix = `See ${GUIDE}`) => rows.push({ check, status: ok === undefined ? 'unchecked' : ok ? 'pass' : 'fail',
+    ...(detail ? { detail } : {}), ...(ok === false ? { fix } : {}) });
+  let maskEnv: string[] = [];
+  const scratch = mkdtempSync(join(tmpdir(), 'baton-doctor-'));
+  try {
+    const options = parseRunArgs((['url', 'repository', 'home', 'hostname', 'harness', 'capabilities', 'config', 'executor'] as const)
+      .flatMap((key) => { const value = flags[key]; return value === undefined ? [] : [`--${key}`, value]; }), env);
+    const repository = options.repository;
+    const config = options.config ?? runnerConfigPath(env);
+    let checks: ReturnType<typeof hostCapabilityChecks>;
+    let home = options.home;
+    if (role === 'runner') {
+      try {
+        home = runnerHome(home, env);
+        maskEnv = hostMaskEnv(() => {}, env, config);
+        checks = hostCapabilityChecks(config, home, env, !!options.config);
+        add('runner config', true);
+        const missing = Object.keys(env).filter((name) => env[name] && namesASecret(name) && !maskEnv.includes(name)).sort();
+        add('mask_env', !missing.length, missing.join(', '), `List these names in runner.json mask_env; see ${GUIDE}`);
+      } catch { add('runner config', false, undefined, `Check that runner.json is valid and outside the checkout; see ${GUIDE}`); }
+    }
+
+    const origin = flags.url ?? env.BATON_URL ?? checks?.origin ?? DEFAULT_URL;
+    const path = role === 'owner' ? `/v1/owner/${encodeURIComponent(repository)}/doctor` : `/v1/${role}/doctor`;
+    let url: URL | undefined;
+    try {
+      const u = new URL(origin);
+      if (['http:', 'https:'].includes(u.protocol) && (origin === u.origin || origin === `${u.origin}/`)) url = new URL(path, u);
+      if (role === 'runner') url?.searchParams.set('repository', repository);
+    } catch { /* Named by the origin row. */ }
+    const keyFile = flags.identity ?? env.BATON_KEY_FILE;
+    const credentialEnv = { ...env, BATON_KEY_FILE: keyFile };
+    // Owner/admin keys retain the same released-CLI guard as the administrative commands.
+    const maySign = !['owner', 'admin'].includes(role) || flags.dev || !workingTreeOf();
+    const client = clientVersion();
+    let headers: Record<string, string> | undefined;
+    try {
+      if (maySign && url) headers = envAuth(credentialEnv, (material) => {
+        const file = join(scratch, 'identity');
+        writeFileSync(file, `${material.trim()}\n`, { mode: 0o600 });
+        return file;
+      })('GET', url.href, '', null);
+    } catch { /* Never print a signing error; a child could echo credential material. */ }
+    let response: Response | undefined;
+    try {
+      if (url) response = await fetchImpl(url, { headers: { ...headers, 'Baton-Client': client }, redirect: 'manual', signal: AbortSignal.timeout(30_000) });
+    } catch { /* Named by the origin row. */ }
+    const served = parseClientVersions(response?.headers.get('Baton-Client-Versions') ?? null);
+    const versions = served && parseVersion(served.min) && parseVersion(served.recommended) ? served : null;
+    const reachable = !!versions && !!response && !(response.status >= 300 && response.status < 400) && response.status < 500;
+    add('origin', reachable, response && `HTTP ${response.status}`, `Check BATON_URL and its network or proxy; see ${GUIDE}`);
+    add('CLI version', !!versions && compareVersions(client.replace(/^baton\//, ''), versions.recommended) >= 0,
+      versions ? `${client}; recommended ${versions.recommended}` : undefined, `Use the recommended @immediately-run/baton release; see ${GUIDE}`);
+    const target = keyFile ?? (env.BATON_KEY ? 'BATON_KEY' : env.BATON_TOKEN ? 'BATON_TOKEN' : 'BATON_KEY_FILE');
+    add('key readable', !!headers, target, maySign ? `Check -i KEY or BATON_KEY_FILE and its signer; see ${GUIDE}` : 'Run a released CLI (or pass --dev for development)');
+    const data = await response?.json().catch(() => null);
+    const known = !!headers && response?.status === 200 && !!data && (role === 'runner' ? typeof data.hostname === 'string' && Array.isArray(data.capabilities)
+      : role === 'sync' ? data.repository === repository : role === 'owner' ? Array.isArray(data.broken_floors) : !!data.settings && Array.isArray(data.owners));
+    add(`${role} key known`, known, response && `HTTP ${response.status}`, `Check the key's role and arena in Baton's registration; see ${GUIDE}`);
+
+    if (role === 'runner') {
+      if (known) {
+        add('runner hostname', options.hostname === data.hostname, undefined, `Set BATON_HOSTNAME to the grant's hostname; see ${GUIDE}`);
+        const ungranted = options.capabilities?.filter((name) => /^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,127}$/.test(name) && !data.capabilities.includes(name));
+        if (ungranted?.length) add('runner declaration', false, ungranted.join(', '), `Narrow --capabilities to the grant or ask the owner to update it; see ${GUIDE}`);
+      }
+      if (!rows.some((row) => row.check === 'runner config' && row.status === 'fail')) {
+        await runnerChecks(add, options, home, scratch, env, checks, known ? data.capabilities.filter((name: unknown) => typeof name === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,127}$/.test(name)) : []);
+      }
+    } else if (known && role === 'owner') {
+      const interval = Number(flags['sync-interval-s'] ?? env.BATON_SYNC_INTERVAL_S ?? 900);
+      add('sync freshness', interval > 0 && Number.isSafeInteger(interval) && typeof data.sync_age_s === 'number' && data.sync_age_s <= interval,
+        Number.isFinite(data.sync_age_s) ? `last post ${Math.floor(data.sync_age_s)}s ago` : undefined,
+        `Check the sync schedule (--sync-interval-s) and latest sync run; see ${GUIDE}`);
+      add('policy floors', data.broken_floors.length === 0, undefined, 'Run baton owner policy show and check the arena protection report');
+      if (data.webhook === 'github-app' || data.webhook === 'forge') {
+        const hook = data.webhook === 'github-app' ? '/v1/github/webhook' : `/v1/forges/${encodeURIComponent(repository)}/notify`;
+        const res = await fetchImpl(new URL(hook, origin), { method: 'POST', headers: { 'Baton-Client': client, 'Content-Type': 'application/json' },
+          body: '{}', redirect: 'manual', signal: AbortSignal.timeout(30_000) }).catch(() => undefined);
+        const body = await res?.json().catch(() => null);
+        add('webhook probe', res?.status === 401 && body?.code === 'unauthenticated' && !!parseClientVersions(res.headers.get('Baton-Client-Versions')),
+          res && `HTTP ${res.status}`, 'See docs/runbooks/register-baton.mdx, step 4');
+      }
+    } else if (known && role === 'admin') {
+      for (const [name, present] of Object.entries(data.settings)) {
+        if (/^[A-Z][A-Z0-9_]*$/.test(name)) add(`setting ${name}`, present === true, undefined, 'See docs/runbooks/register-baton.mdx, steps 1-4');
+      }
+      const seed = flags['seed-file'] ?? env.BATON_SEED_FILE;
+      let matches = false;
+      try { matches = !!seed && seedMatches(seed, data.owners, scratch); } catch { /* Only name the seed file. */ }
+      add('seed owner keys', matches, seed, `Supply --seed-file with the BATON_REPOSITORIES JSON and compare active owners; see ${GUIDE}`);
+    }
+  } catch { add('preflight', false); }
+  finally { rmSync(scratch, { recursive: true, force: true }); }
+
+  const secrets = secretValues(env, maskEnv);
+  const safe = (text: string) => Array.from(maskLegOutput(text, secrets), (c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127 ? ' ' : c).join('');
+  const report = rows.map(({ status, check, detail, fix }) => ({ status, check: safe(check), ...(detail && { detail: safe(detail) }), ...(fix && { fix: safe(fix) }) }));
+  if (flags.json) out(JSON.stringify({ version: 1, role, checks: report }));
+  else for (const { status, check, detail, fix } of report) out(`${status} ${check}${detail ? `: ${detail}` : ''}${fix ? ` - ${fix}` : ''}`);
+  return rows.some((row) => row.status === 'fail') ? 1 : 0;
+}

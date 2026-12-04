@@ -17,9 +17,9 @@ export function capabilityChecks(config: unknown, cwd: string, env: NodeJS.Proce
       || (c.every_s !== undefined && (!Number.isSafeInteger(c.every_s) || c.every_s < 1))) throw new Error('invalid runner capability check');
     entries.set(c.name, c);
   }
-  const refresh = async (now: () => number, force = false) => {
+  const refresh = async (now: () => number, force = false, only?: ReadonlySet<string>) => {
     await Promise.all([...entries.values()].map(async ({ name, check, every_s = 300 }) => {
-      if (!check) return;
+      if (!check || (only && !only.has(name))) return;
       if (pending.has(name)) return pending.get(name);
       const last = results.get(name);
       if (last && (!force || !last.ok) && now() - last.at < every_s * 1000) return;
@@ -28,11 +28,12 @@ export function capabilityChecks(config: unknown, cwd: string, env: NodeJS.Proce
         execFile(file, args, { cwd, env, timeout: 60_000, killSignal: 'SIGKILL', windowsHide: true }, (error) => {
           results.set(name, { at: now(), ok: !error });
           resolve();
-        });
+        }).stdin?.end();
       }).finally(() => pending.delete(name));
       pending.set(name, run);
       await run;
     }));
   };
-  return { origin, names: [...entries.keys()], refresh, passes: (name: string) => !entries.get(name)?.check || results.get(name)?.ok === true };
+  return { origin, names: [...entries.keys()], refresh, hasCheck: (name: string) => !!entries.get(name)?.check,
+    passes: (name: string) => !entries.get(name)?.check || results.get(name)?.ok === true };
 }

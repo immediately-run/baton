@@ -152,6 +152,7 @@ here; every other cause is its rule's.
 | `POST /v1/admin/repositories/{repository}/resolve` | administrator | same batch and confirmation as the dashboard | same result; key equivalent of the dashboard action | R-BTN-186 |
 | `POST /v1/repositories/{repository}/attestations` | an owner key, a member key or a `human_only` key | `{type, subject, value, nonce, lapses_at?}`; the writer is the credential, a session's its key's role; who may write a person's answer is R-BTN-181's | `{id}` | R-BTN-116, R-BTN-181, R-BTN-185, R-BTN-191, R-BTN-204 |
 | `POST /v1/owner/{repository}/grants` | owner | `{public_key, hostname?, label?, capabilities?, add_capabilities?, remove_capabilities?, max_claims?, deliver_interactions?}`, or `{name, api_key: true, capabilities[], max_claims?}` | `{ok, fingerprint, before, after}` for a signed key request; the snapshots carry hostname, label, capabilities, max_claims and deliver_interactions; `{ok, pending: true}` for session confirmation; `{api_key}` once for the second form; `conflict` | R-BTN-4, R-BTN-58, R-BTN-117, R-BTN-146, R-BTN-163 |
+| `GET /v1/owner/{repository}/doctor` | owner | — | `{sync_age_s, webhook, broken_floors}`; sync age is null before the first post, webhook names a configured adapter or is null |
 | `POST /v1/owner/{repository}/tokens` | `approvers.members` owner | `{role: "runner", capabilities?, ttl_s?, uses?, grant_ttl_s?}` | `{id, token}`, shown once | R-BTN-117 |
 | `POST /v1/owner/{repository}/tokens/{id}/revoke` | `approvers.members` owner | `{confirm: true}` | `{ok: true}` | R-BTN-117 |
 | `POST /v1/register` | `Authorization: Baton-Token <token>`; to re-key, the current key and `Baton-Registration-Token` | `{name, public_key}` or `{name, api_key: true}` | `{credential_id, grant, api_key?}`; `unauthenticated` for an unknown, spent, expired or revoked token; `conflict` for a bound name | R-BTN-117 |
@@ -167,6 +168,7 @@ here; every other cause is its rule's.
 | `POST /v1/human-keys` | a `human_only` key | `{public_key, signature}`, `signature` the new key's SSHSIG over its own public line; `{webauthn: {for_key, credential_id, public_key, attestation}}`, registering a security key for a person's key (R-BTN-185; not built, B-340); or `{fingerprint, revoke: true, confirm: true}` | `{ok: true}`; `conflict`; `unsatisfiable-approvers` | R-BTN-185, R-BTN-188 |
 | **Sync and forges** | | | | |
 | `GET /v1/sync/wanted` | sync or mirror | — | `{wanted, since?, head_sha}` for the caller's repository and role; `head_sha` is null before the first post | R-BTN-94 |
+| `GET /v1/sync/doctor` | sync | — | `{repository}` bound to the sync credential |
 | `POST /v1/sync/want` | sync | — | `{ok: true}` | R-BTN-94 |
 | `POST /v1/owner/{repository}/sync-want` | owner key | — | `{ok: true}` | R-BTN-94 |
 | `POST /v1/sync/observation` | sync | an empty body, or `{release: <number>, failure?: "read-failed"}` | §4.3's observation; a release `{released: <number>}` | R-BTN-11, R-BTN-62, R-BTN-126, R-BTN-139, R-BTN-140, R-BTN-150, R-BTN-203 |
@@ -194,6 +196,7 @@ here; every other cause is its rule's.
 | `POST /v1/admin/login-links` | admin | — | `{url}`, the one-time link | R-BTN-155 |
 | `POST /v1/admin/freeze`, `…/unfreeze`, `…/seal` | admin | — | `{ok: true}`; seal `conflict` naming active or fence-pending claims | R-BTN-88 |
 | `GET /v1/admin/state` | admin | — | the state in one request for a terminal, built by the functions the entity reads use (`stateView()`): `{server_time, repositories, ready, held, runners, running, timeline, limits, instance, needs_you, blocked, discrepancies, resources, capacity}`; `runners` keeps every runner row; a session's cookie does not open it | R-BTN-57, R-BTN-179, R-BTN-3 |
+| `GET /v1/admin/doctor` | admin | — | `{settings, owners}`; settings are name-to-presence booleans, owners are active `{repository_id, fingerprint}` rows |
 | `GET /v1/admin/export` | admin | `?with_history=1` | `baton.owner-state/v1` | R-BTN-88 |
 | `POST /v1/admin/import` | admin | an export | `{ok: true}`; `conflict`, `invalid-params` | R-BTN-88, R-BTN-158 |
 | **Dashboard** | | | | |
@@ -232,6 +235,7 @@ webhook ignores; and lagging mirrors among what a seal's `conflict` names.
 | Route | Caller | Body or query | Response |
 |---|---|---|---|
 | `GET /v1/runner/mode` | machine | `?repository=` | `{mode: "shadow" \| "cut-over", cutover_at?}` |
+| `GET /v1/runner/doctor` | runner credential | `?repository=` | `{hostname, capabilities}` for that credential and arena; no runner session needed | R-BTN-107 |
 | `POST /v1/runner/adopt` | machine | `{ticket_id}` | `{pending: true}` until an administrator confirms this runner's request, then `{claim_id, nonce, station, path, next}`; `forbidden` once another runner's request is confirmed |
 | `POST /v1/runner/shadow-report` | machine | `{transition: "claim" \| "set", ticket_id, status, nonce, at}` | `{ok}`, or a logged `shadow-conflict` |
 | `GET /v1/sync/events` | mirror | `?after=<seq>`, which acknowledges up to the lesser of `after` and the last `seq` a read returned to the mirror | `{events[], next}` |

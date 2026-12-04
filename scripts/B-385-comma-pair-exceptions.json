@@ -89,7 +89,6 @@
   "test/unit/mirror.test.ts §10.3 R-BTN-36": "B-385",
   "test/unit/runner-main.test.ts §6.4 R-BTN-13": "B-385",
   "test/unit/standard-courses.test.ts §2a R-BTN-50": "B-385",
-  "test/unit/start-runner.test.ts §6.4 R-BTN-13": "B-385",
   "test/unit/test-course.test.ts §2d R-BTN-64": "B-385",
   "test/unit/ticket-state.test.ts §5.8 R-BTN-83": "B-385",
   "tickets/B-107.mdx §6.10 R-BTN-174": "B-385",
