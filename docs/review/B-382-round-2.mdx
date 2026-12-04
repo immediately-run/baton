@@ -1,0 +1,13 @@
+---
+title: B-382 round 2 review
+description: Records the resync fix and the two owner decisions that were still pending.
+---
+
+- **Reviewed head:** `bc1c91da5afebbb327f1fe00f16d145fd62002d1`
+- **Review:** [PR #614, round 2](https://github.com/immediately-run/baton/pull/614#pullrequestreview-6167863445)
+- **Verdict:** Changes requested.
+
+The resync blocker from round 1 was closed by `ec7c7260`: R-BTN-47 names the resync refusal, and S-BTN-281 checks that retired and unknown repository IDs are refused without dispatch or an event.
+
+- [Refusal codes](https://github.com/immediately-run/baton/pull/614#discussion_r4783228941) (blocking): The draft kept the unknown-repository codes without a recorded ruling. [Decision 1b](https://github.com/immediately-run/baton/pull/614#issuecomment-7390845950) accepted the existing codes as documented in R-BTN-47 and its scenarios.
+- [Test retargets](https://github.com/immediately-run/baton/pull/614#discussion_r4783228973) (blocking): The two exceptions to B-272's import-only criterion were provisional. The same ruling accepted both under 2a, and `f146cbd9` finalized their disposition in the B-272 archive.
