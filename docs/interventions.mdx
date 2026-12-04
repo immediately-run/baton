@@ -3325,3 +3325,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** run-tests failed: npm run test outlived the gate's bound of 1800 s (the leg's), held non-retryable:spec. Executor 141b907 does not carry BATON_RUN_TESTS_TIMEOUT_S into the leg; bering is draining to move to ee7f5c9
 - **Resolution:** retried with the owner key (baton:retries retry)
 - **Autonomous handling:** -
+
+## 2026-12-04 09:34 — Bering restarted on Fieldhouse ee7f5c9
+
+- **Host:** bering
+- **Tickets:** -
+- **Why it was needed:** The drain begun at 08:40 ended at 09:33:25. The watcher started start-runner-6ffa5c94-fhee7f5c9-c4.sh: session run-20261204-093326-r1, PID 1681795. The runner reports 'executor pinned sha256:7fde2a58…', CLI 6ffa5c94 pinned; legs started at once. chk.sh moved to the new log and state file
+- **Resolution:** done, on the owner's yes
+- **Autonomous handling:** -
