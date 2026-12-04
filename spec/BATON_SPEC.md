@@ -116,7 +116,6 @@ is stale. Never edit it by hand.
 | | 13.7 Resources | — |
 | | 13.8 Events, messages and the outbox | — |
 | [`14-api.md`](BATON_SPEC/14-api.md) | **14. API** | — |
-| | Personal records and delivery (not built) | — |
 | [`15-verification.md`](BATON_SPEC/15-verification.md) | **15. Verification: the model, the harness, scenarios and gates** | R-BTN-29, R-BTN-30, R-BTN-31, R-BTN-68 |
 | | Scenarios | — |
 | | Gates | — |
