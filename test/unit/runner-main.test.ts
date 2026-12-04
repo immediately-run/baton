@@ -1680,10 +1680,11 @@ describe('S-BTN-370 role preflight', () => {
       const wrongKey = 'wrong-gateway-test-key';
       writeFileSync(keyFile, wrongKey);
       writeFileSync(join(bundle, 'executor.mjs'), `export function createExecutor(host) {
-        return { api: 1, provides: ['gateway:models', 'agent-venue', 'sandbox'],
+        return { api: 1, provides: ['gateway:models', 'agent-venue', 'sandbox', 'executor-ok'],
           async start({brief}) { return { session_id: brief.session_id }; },
           async stop(handle, reason) { if (!handle.session_id.startsWith('leg-doctor-') || reason !== 'doctor') throw Error('bad cleanup'); },
           exec() {}, end() {},
+          async checkProvides(name, signal) { return name === 'executor-ok' ? !signal.aborted : undefined; },
           async authenticationHealth([name], signal) {
             if (name !== 'gateway:models') throw Error('wrong capability');
             return (await host.withKeyFile(${JSON.stringify(keyFile)}, (key) => {
@@ -1699,7 +1700,7 @@ describe('S-BTN-370 role preflight', () => {
         { name: 'host-ok', check: [process.execPath, '-e', `process.exit(process.cwd() === ${JSON.stringify(dir)} ? 0 : 1)`] },
         { name: 'ungranted', check: [process.execPath, '-e', 'throw Error("should not run")'] },
       ] }));
-      const baton = vi.fn(async () => Response.json({ hostname: 'vm-a', capabilities: ['gateway:models', 'agent-venue', 'sandbox', 'host-ok'] }, { headers: versions }));
+      const baton = vi.fn(async () => Response.json({ hostname: 'vm-a', capabilities: ['gateway:models', 'agent-venue', 'sandbox', 'host-ok', 'executor-ok'] }, { headers: versions }));
       const output: string[] = [];
       expect(await doctorMain(['--json', '--home', checkout, '--config', config, '--executor', `pinned:${bundle}@sha256:${bundleDigest(bundle)}`],
         baton, { BATON_URL: 'https://baton.invalid', BATON_TOKEN: 'synthetic-baton-token', BATON_HOSTNAME: 'vm-a' }, (line) => output.push(line))).toBe(1);
@@ -1712,6 +1713,7 @@ describe('S-BTN-370 role preflight', () => {
         expect.objectContaining({ check: 'capability agent-venue', status: 'unchecked' }),
         expect.objectContaining({ check: 'capability sandbox', status: 'pass' }),
         expect.objectContaining({ check: 'capability host-ok', status: 'pass' }),
+        expect.objectContaining({ check: 'capability executor-ok', status: 'pass' }),
       ]) });
     } finally { vi.unstubAllGlobals(); rmSync(dir, { recursive: true, force: true }); }
   });
@@ -1719,13 +1721,16 @@ describe('S-BTN-370 role preflight', () => {
   it('probes the configured builtin harness and model, not the flag default', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'baton-doctor-harness-'));
     try {
-      mkdirSync(join(dir, '.baton'));
-      writeFileSync(join(dir, '.baton', 'baton.json'), JSON.stringify({ agent_command: 'claude -p --model chosen-model repo-prompt' }));
+      const checkout = join(dir, 'checkout');
+      const config = join(dir, 'runner.json');
+      mkdirSync(join(checkout, '.baton'), { recursive: true });
+      writeFileSync(join(checkout, '.baton', 'baton.json'), JSON.stringify({ agent_command: 'claude -p --model chosen-model repo-prompt' }));
+      writeFileSync(config, JSON.stringify({ mask_env: ['BATON_TOKEN'] }));
       writeFileSync(join(dir, 'claude'), '#!/bin/sh\n[ "$1 $2 $3" = "-p --model chosen-model" ] && echo ready\n', { mode: 0o700 });
       const baton = vi.fn(async () => Response.json({ hostname: 'vm-a', capabilities: ['llm-call'] }, { headers: versions }));
       const output: string[] = [];
-      expect(await doctorMain(['--home', dir], baton, { PATH: dir, BATON_CONFIG: join(dir, 'runner.json'),
-        BATON_URL: 'https://baton.invalid', BATON_HOSTNAME: 'vm-a', BATON_TOKEN: 'synthetic-baton-token' }, (line) => output.push(line))).toBe(1);
+      expect(await doctorMain(['--home', checkout, '--config', config], baton, { PATH: dir,
+        BATON_URL: 'https://baton.invalid', BATON_HOSTNAME: 'vm-a', BATON_TOKEN: 'synthetic-baton-token' }, (line) => output.push(line))).toBe(0);
       expect(output).toContain('pass capability llm-call');
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
