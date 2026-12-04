@@ -1,6 +1,6 @@
 // R-BTN-82 / S-BTN-48: the same bounded record goes in a close and comes back in sync.
 import { checkOutputs, LOCAL_ID } from '../core/validate';
-import type { PostedAttestation } from '../core/board';
+import { SYNC_ATTESTATION_BYTES, type PostedAttestation } from '../core/board';
 
 const PREFIX = 'Baton-Output: ';
 const MAX = 256 * 1024;
@@ -8,9 +8,9 @@ const MAX = 256 * 1024;
 /** A forge comment vouches for the immutable commit it is attached to, not arbitrary Git authorship. */
 export const TICKET_OUTPUT_WITNESS = 'baton: ticket close outputs';
 
-export function syncAttestationBatch(confirmation: PostedAttestation[], outputs: PostedAttestation[], observation: number): PostedAttestation[] {
+export function syncAttestations(outside: PostedAttestation[], confirmation: PostedAttestation[], outputs: PostedAttestation[], observation: number): PostedAttestation[] {
   const limit = 100;
-  if (confirmation.length + outputs.length <= limit) return [...confirmation, ...outputs];
+  if (confirmation.length + outputs.length <= limit) return [...outside, ...confirmation, ...outputs];
   // Both streams get room. Consecutive observations page through the same evidence instead of
   // taking its first page forever; a later sweep can revisit a marker seen while its claim lived.
   const capacity = Math.min(confirmation.length, limit - Math.min(outputs.length, limit / 2));
@@ -19,7 +19,40 @@ export function syncAttestationBatch(confirmation: PostedAttestation[], outputs:
     const start = ((observation - 1) % Math.ceil(items.length / size)) * size;
     return items.slice(start, start + size);
   };
-  return [...page(confirmation, capacity), ...page(outputs, limit - capacity)];
+  return [...outside, ...page(confirmation, capacity), ...page(outputs, limit - capacity)];
+}
+
+/** S-BTN-309: pack one complete reading, in order, without exceeding a post's UTF-8 limit.
+ * The final part rides the board so small readings still use one request. */
+export function attestationParts(attestations: PostedAttestation[]): PostedAttestation[][] {
+  const parts: PostedAttestation[][] = [];
+  let part: PostedAttestation[] = [];
+  let bytes = 2; // JSON array brackets
+  for (const a of attestations) {
+    const size = Buffer.byteLength(JSON.stringify(a));
+    if (size + 2 > SYNC_ATTESTATION_BYTES) throw new Error('one sync attestation exceeds 1 MiB');
+    if (bytes + size + Number(part.length > 0) > SYNC_ATTESTATION_BYTES) {
+      parts.push(part);
+      part = [];
+      bytes = 2;
+    }
+    bytes += size + Number(part.length > 0);
+    part.push(a);
+  }
+  return [...parts, part];
+}
+
+export async function postAttestationParts<T extends { ok: boolean }>(
+  body: Record<string, unknown>, post: (body: Record<string, unknown>) => Promise<T>,
+): Promise<T> {
+  const parts = attestationParts((body.attestations as PostedAttestation[] | undefined) ?? []);
+  if (parts.length === 1) return post(body);
+  const extra = parts.length - 1;
+  for (let i = 0; i < extra; i++) {
+    const ack = await post({ observation: body.observation, attestation_part: i + 1, attestations: parts[i] });
+    if (!ack.ok) return ack;
+  }
+  return post({ ...body, attestation_parts: extra, attestations: parts[extra] });
 }
 
 interface OutputContext {

@@ -1184,7 +1184,7 @@ export function stationsReviewPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]
     const verdicts = verdictsOf(fact);
     const path: Step[] = verdicts.map((v) => ({ leg: 'review', reached: verdictOf(v) === 'approve' ? 'approved' : 'changes-requested' }));
     const station = path.at(-1)?.reached ?? 'requested';
-    if (station === 'approved') {
+    if (station === 'approved' && fact.state === 'open') {
       stations[t.id] = at('approved', path, []);
       continue;
     }

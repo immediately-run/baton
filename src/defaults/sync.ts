@@ -43,7 +43,7 @@ import { OVERRIDE_SUFFIX } from './stub-config';
 import { hostOf } from './forges/remote';
 import { git, gitText } from './git.mjs';
 import { attestEvidence, type EvidenceAttestation, type EvidencePorts, type UnconfirmedEnd } from './evidence';
-import { outputAttestation, syncAttestationBatch } from './output-evidence';
+import { outputAttestation, postAttestationParts, syncAttestations } from './output-evidence';
 import { SYNC_EVIDENCE, SYNC_UNRANKED } from '../shared/syncProtocol';
 
 const MARKERS_FILE_RETIRED = join('.baton', 'markers.jsonl');
@@ -817,10 +817,10 @@ async function syncWithSources(args: SyncArgs & { sourceCache: string }): Promis
       return at;
     },
     readHead: () => asResult(() => api.head()),
-    post: (body: Record<string, unknown>) => {
-      held = null;
-      return asResult(() => api.board(body));
-    },
+    post: (body: Record<string, unknown>) => postAttestationParts(body, (part) => {
+      if (!('attestation_part' in part)) held = null;
+      return asResult(() => api.board(part));
+    }),
     isAncestor: async (a: string, b: string) => {
       try {
         git(root, ['merge-base', '--is-ancestor', a, b], { stdio: 'ignore' });
@@ -831,7 +831,7 @@ async function syncWithSources(args: SyncArgs & { sourceCache: string }): Promis
     },
     buildPayload: async () => {
       const outputs = board!.outputEvidence.toSorted((a, b) => a.ticket.localeCompare(b.ticket) || a.ref!.localeCompare(b.ref!));
-      const attestations = syncAttestationBatch(evidence, outputs, observation);
+      const attestations = syncAttestations(board!.payload.attestations ?? [], evidence, outputs, observation);
       return { ...board!.payload, sync_features: [SYNC_EVIDENCE, ...(board!.reportUnranked ? [SYNC_UNRANKED] : [])], ...(attestations.length ? { attestations } : {}) };
     },
     statusOf: (id: string) => board!.statusOf(id),

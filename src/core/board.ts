@@ -330,6 +330,36 @@ export function stripBoardTier(body: unknown): boolean {
   return found;
 }
 
+export const SYNC_ATTESTATION_BYTES = 1 << 20;
+
+export function checkAttestations(value: unknown): PostedAttestation[] {
+  if (!Array.isArray(value)) throw new BatonError('invalid-params', 'attestations must be a list');
+  if (new TextEncoder().encode(JSON.stringify(value)).length > SYNC_ATTESTATION_BYTES) throw new BatonError('invalid-params', 'attestations exceed 1 MiB');
+  let other = 0;
+  for (const [i, a] of value.entries()) {
+    const at = `attestations[${i}]`;
+    if (!isObj(a) || typeof (a as PostedAttestation).type !== 'string' || !/^[a-z][a-z0-9.-]*(:[a-z][a-z0-9.-]*)?@\d+$/.test((a as PostedAttestation).type)) {
+      throw new BatonError('invalid-params', `${at}.type must be a schema id <id>@<version>`);
+    }
+    if (typeof (a as PostedAttestation).ticket !== 'string' || !LOCAL_ID.test((a as PostedAttestation).ticket)) throw new BatonError('invalid-params', `${at}.ticket must be a local ticket id`);
+    const ref = (a as PostedAttestation).ref;
+    if (ref !== undefined && ref !== null && (typeof ref !== 'string' || ref.length > 200)) {
+      throw new BatonError('invalid-params', `${at}.ref must be a short string or null`);
+    }
+    if (!isObj((a as PostedAttestation).value)) throw new BatonError('invalid-params', `${at}.value must be an object`);
+    if (a.type !== 'std:arrival@1' && a.type !== 'std:evidence@1' && a.type !== GIT_EVIDENCE_TYPE && ++other > 100) throw new BatonError('invalid-params', 'at most 100 other attestations are allowed');
+    // R-BTN-10: the sync's word on the evidence an unconfirmed end named — `{claim, evidence,
+    // found}`, the evidence exactly as the observation listed it.
+    if ((a as PostedAttestation).type === GIT_EVIDENCE_TYPE) {
+      const v = (a as PostedAttestation).value as Record<string, unknown>;
+      if (!Number.isSafeInteger(v.claim) || (v.claim as number) <= 0) throw new BatonError('invalid-params', `${at}.value.claim must be a claim id`);
+      if (typeof v.evidence !== 'string' || v.evidence === '' || v.evidence.length > 1000) throw new BatonError('invalid-params', `${at}.value.evidence must be the commit sha or URL the end named`);
+      if (typeof v.found !== 'boolean') throw new BatonError('invalid-params', `${at}.value.found must be true or false`);
+    }
+  }
+  return value;
+}
+
 /** Validate the snapshot's shape before anything is written; refuses rather than guesses. A post
  *  is the normative shape (`tickets`, `closed`, `stations`, §7.1) or the interim one docs posts
  *  until R3-1233 (`state.items`, `ready`), never both. `repo`, the posting repository's id,
@@ -395,34 +425,7 @@ export function checkPayload(body: unknown, repo?: string): BoardPayload {
   // R-BTN-191's envelope (§4.4): a typed fact about one ticket of the post. The shape here; each
   // type's own validation — and whether Baton applies the fact — is where the type is read
   // (R-BTN-116 reads `std:decision@1`; the other types arrive with B-146 and B-120).
-  if (p.attestations !== undefined) {
-    if (!Array.isArray(p.attestations)) throw new BatonError('invalid-params', 'attestations must be a list');
-    // Outside work can report many refs in one observation. Keep the complete window atomic,
-    // bounded by bytes rather than by the old person-answer count.
-    if (new TextEncoder().encode(JSON.stringify(p.attestations)).length > (1 << 20)) throw new BatonError('invalid-params', 'attestations exceed 1 MiB');
-    let other = 0;
-    for (const [i, a] of p.attestations.entries()) {
-      const at = `attestations[${i}]`;
-      if (!isObj(a) || typeof (a as PostedAttestation).type !== 'string' || !/^[a-z][a-z0-9.-]*(:[a-z][a-z0-9.-]*)?@\d+$/.test((a as PostedAttestation).type)) {
-        throw new BatonError('invalid-params', `${at}.type must be a schema id <id>@<version>`);
-      }
-      if (typeof (a as PostedAttestation).ticket !== 'string' || !LOCAL_ID.test((a as PostedAttestation).ticket)) throw new BatonError('invalid-params', `${at}.ticket must be a local ticket id`);
-      const ref = (a as PostedAttestation).ref;
-      if (ref !== undefined && ref !== null && (typeof ref !== 'string' || ref.length > 200)) {
-        throw new BatonError('invalid-params', `${at}.ref must be a short string or null`);
-      }
-      if (!isObj((a as PostedAttestation).value)) throw new BatonError('invalid-params', `${at}.value must be an object`);
-      if (a.type !== 'std:arrival@1' && a.type !== 'std:evidence@1' && a.type !== GIT_EVIDENCE_TYPE && ++other > 100) throw new BatonError('invalid-params', 'at most 100 other attestations are allowed');
-      // R-BTN-10: the sync's word on the evidence an unconfirmed end named — `{claim, evidence,
-      // found}`, the evidence exactly as the observation listed it.
-      if ((a as PostedAttestation).type === GIT_EVIDENCE_TYPE) {
-        const v = (a as PostedAttestation).value as Record<string, unknown>;
-        if (!Number.isSafeInteger(v.claim) || (v.claim as number) <= 0) throw new BatonError('invalid-params', `${at}.value.claim must be a claim id`);
-        if (typeof v.evidence !== 'string' || v.evidence === '' || v.evidence.length > 1000) throw new BatonError('invalid-params', `${at}.value.evidence must be the commit sha or URL the end named`);
-        if (typeof v.found !== 'boolean') throw new BatonError('invalid-params', `${at}.value.found must be true or false`);
-      }
-    }
-  }
+  if (p.attestations !== undefined) checkAttestations(p.attestations);
   // B-127 (R-BTN-66 as amended): the post's signed-control record. The shape and bounds here;
   //  whose keys may sign is Baton's own fact (the repository's human-only owner keys), which the
   //  sync reads from Baton and every runner re-checks against the commit objects themselves.

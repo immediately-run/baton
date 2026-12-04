@@ -2590,7 +2590,7 @@ export class Claims {
     return this.rows<{ id: number; runner_id: number; end_reason: string; failed_attempt: number; course_id: string | null; last_leg: string | null }>(
       `SELECT id, runner_id, end_reason, failed_attempt, course_id, last_leg FROM (
          SELECT c.id, c.runner_id, c.end_reason, c.failed_attempt, c.course_id,
-                (SELECT l.leg FROM claim_legs l WHERE l.claim_id = c.id ORDER BY l.seq DESC LIMIT 1) AS last_leg,
+                COALESCE((SELECT l.leg FROM claim_legs l WHERE l.claim_id = c.id ORDER BY l.seq DESC LIMIT 1), c.offered_leg) AS last_leg,
                 (SELECT max(e.seq) FROM events e WHERE e.claim_id = c.id AND e.kind IN ('completed', 'released', 'reaped')) AS end_seq,
                 json_extract(s.value, '$.from') AS from_seq, json_extract(s.value, '$.to') AS to_seq
          FROM json_each(?) s CROSS JOIN claims c ON c.ticket_id = json_extract(s.value, '$.id') WHERE c.status != 'active')
@@ -2619,7 +2619,8 @@ export class Claims {
    *  is retired: a review with no capacity is simply not ready, §6.5.) */
   private applyRetryPolicy(claimId: number, item: string, reason: string, now: number, leg?: string, detail?: string) {
     const ended = this.endedSinceLift(item);
-    const c = this.rows<{ runner_id: number; course_id: string | null }>('SELECT runner_id, course_id FROM claims WHERE id = ?', claimId)[0];
+    const c = this.rows<{ runner_id: number; course_id: string | null; offered_leg: string | null }>('SELECT runner_id, course_id, offered_leg FROM claims WHERE id = ?', claimId)[0];
+    leg ??= ended.find((e) => e.id === claimId)?.last_leg ?? c.offered_leg ?? undefined;
     const repo = repositoryOf(item);
     const reconcile = (course: string | null, name: string | null) => {
       const g = course && name ? this.stations.graph(repo, course) : null;

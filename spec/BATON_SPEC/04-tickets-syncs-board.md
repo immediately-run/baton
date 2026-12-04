@@ -322,6 +322,7 @@ numbers.
     the post carries it back. A post is accepted or refused **whole**, and refused
     `stale-observation` unless its number is the outstanding one and greater than the last
     accepted one's. A number is used once, by the post that carries it, accepted or refused.
+    Staging a fragment of that post (§4.4) does not use or extend its number.
   - A snapshot confirms an end (R-BTN-10) or makes a claim stale (R-BTN-35) only when its number
     is **strictly greater** than the counter's last handed-out value recorded at that end,
     claim or `advance`.
@@ -437,6 +438,14 @@ The fingerprint stores no ticket content and is an optimization, never authority
   named must be in the course file. Each attestation is validated by its type's schema and
   accepted with the post (R-BTN-191), and an arrival Baton does not apply is recorded unapplied (R-BTN-39). Confirmations are not
   posted; Baton derives them from the run's attestations (R-BTN-10).
+- **Attestation transport.** The UTF-8 JSON encoding of the `attestations` list is at most
+  1 MiB per request. A larger reading sends its earlier parts to the board endpoint as
+  `{observation, attestation_part, attestations}`, numbered consecutively from one, in order,
+  by that observation's issuer. An identical retry is allowed. The final board names the count
+  of staged parts with `attestation_parts` and carries the last part in `attestations`. Baton
+  joins those lists in order and judges them with the board, never moving the head or applying
+  evidence for a fragment alone. Consuming, releasing or voiding the observation discards its
+  staged parts (R-BTN-62); a failed upload leaves the window available to read again.
 - **The source declaration.** `source` names the ticket source — `markdown`, the CLI's
   default, or `custom`, the repository's own — and its `versions`, when it declares one
   (R-BTN-74). Baton keeps the last accepted declaration and hands it to the claim answer

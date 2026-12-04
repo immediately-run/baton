@@ -2,7 +2,7 @@ import type { BatonCore } from '../baton';
 import { BatonError, json, readJson } from '../http';
 import { parseSshKey, type SyncCredential } from '../auth';
 import { head, outsideWorkRecord, ticketVersions } from '../sync';
-import { checkPayload, retiredBoardFields, stripBoardTier, type BoardPayload } from '../board';
+import { checkAttestations, checkPayload, retiredBoardFields, stripBoardTier, type BoardPayload } from '../board';
 import { checkDependenciesRead } from '../validate';
 import { resolveDependencies } from '../dependencies';
 import { codeReposOf, pushersOf } from '../codeRepos';
@@ -89,10 +89,27 @@ export async function syncRoute(core: SyncCore, req: Request, url: URL, principa
       const retired = retiredBoardFields(body);
       let p: BoardPayload;
       try {
+        const parts = body as { observation?: number; attestation_part?: number; attestation_parts?: number; attestations?: unknown } | null;
+        if (parts?.attestation_part !== undefined) {
+          const { observation, attestation_part: part } = parts;
+          if (!Number.isSafeInteger(observation) || !Number.isSafeInteger(part) || part < 1 ||
+            Object.keys(parts).some((k) => !['observation', 'attestation_part', 'attestations'].includes(k))) {
+            throw new BatonError('invalid-params', 'expected an observation, positive attestation part and attestations');
+          }
+          const attestations = checkAttestations(parts.attestations);
+          if (!attestations.length) throw new BatonError('invalid-params', 'attestation part must not be empty');
+          core.observations.stageAttestations(repo.id, observation!, issuer, part, attestations);
+          return json({ ok: true, staged: part });
+        }
         // The posting repository's id reads a self-qualified `depends_on` entry as the local
         // id alone in the one-board cycle graph (§3.1, B-113 round 1).
         if (stripBoardTier(body)) core.deprecated.tierFields(core.now(), actor, ['ticket.tier'], 'board', repo.id);
         p = checkPayload(body, repo.id);
+        const count = parts?.attestation_parts === undefined ? 0 : parts.attestation_parts;
+        if (!Number.isSafeInteger(count) || count < 0) throw new BatonError('invalid-params', 'attestation_parts must be a nonnegative integer');
+        const staged = core.observations.stagedAttestations(repo.id, p.observation, issuer, count);
+        delete (p as BoardPayload & { attestation_parts?: number }).attestation_parts;
+        if (staged.length) p.attestations = [...staged, ...(p.attestations ?? [])];
       } catch (e) {
         // A refused post uses its number too (R-BTN-62), malformed or not, so the sync's
         // next run is not held off as busy for ten minutes.

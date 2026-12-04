@@ -12,6 +12,7 @@
 import { LegError } from '../runner/legClient.mjs';
 import { cliDefaultBranch, forgeClient, githubPrState, listCli } from './forges';
 import { uneditedGithubComment, type GithubCommentText } from './forges/github-comment';
+import { githubHeadInBase } from './forges/github-facts';
 import { fromRemote, targetOf, type RegisteredTargets } from './forges/targets';
 import { branchMatches, latestHeadVerdict, matchPatterns, prRefs, ticketOwns, verdictOf, type PrFact } from './course-pr';
 import { mappedMerges } from './outside-work';
@@ -21,7 +22,8 @@ import { hostOf } from './forges/remote';
 import { verificationCause } from './verification-cause';
 
 type ReconcilePr = {
-  number: number; head: { ref: string; sha: string }; base: { ref: string }; state: string;
+  number: number; head: { ref: string; sha: string; repo?: { id?: number; node_id?: string } | null };
+  base: { ref: string; repo?: { id?: number; node_id?: string } | null }; state: string;
   merged_at: string | null; merge_commit_sha?: string;
 };
 type ReconcileReview = {
@@ -39,7 +41,9 @@ export function reconcileAnswer(out: string, ask: PrOpenAsk & {
   const repos = [home, ...(ask.repositories ?? [])].map((r) => r?.toLowerCase());
   const prs = parseFrontmatter(ask.ticketText ?? '')?.prs;
   const ticket = { id: bareId(ask.ticket), repos: ask.repositories ?? [], course: { prs: Array.isArray(prs) ? prs : [] } };
-  const owns = (number: number, head: string, repository: string) => ticketOwns(ticket, { number, head, repository }, matchPatterns(ask.branchPatterns), home);
+  const patterns = matchPatterns(ask.branchPatterns);
+  const owns = (pr: ReconcilePr, repository: string) => ticketOwns(ticket,
+    { number: pr.number, head: pr.head.ref, repository, sameRepository: githubHeadInBase(pr) }, patterns, home);
   const apiRun = (host: string, repo: string, path: string) => run('gh', ['api', '--hostname', host, `repos/${repo}${path ? `/${path}` : ''}`], ask.checkout);
   const list = <T>(host: string, repo: string, path: string): T[] => {
     const pages: unknown = JSON.parse(run('gh', ['api', '--hostname', host, '--paginate', '--slurp', `repos/${repo}/${path}`], ask.checkout));
@@ -57,7 +61,7 @@ export function reconcileAnswer(out: string, ask: PrOpenAsk & {
     const pr = { state: githubPrState(raw)?.toUpperCase(), headRefName: raw.head.ref, headRefOid: raw.head.sha,
       baseRefName: raw.base.ref, mergeCommit: { oid: raw.merge_commit_sha } };
     if (pr.baseRefName !== api('').default_branch) throw new LegError('error.contract-output', 'PR does not target the default branch');
-    if (owned && !owns(Number(m[3]), pr.headRefName, m[2])) throw new LegError('error.contract-output', 'PR is not mapped to this ticket');
+    if (owned && !owns(raw, m[2])) throw new LegError('error.contract-output', 'PR is not mapped to this ticket');
     return { pr, m, api };
   };
   const delivered = /^delivered\s+(\S+)\s+(\S.*)$/.exec(line);
@@ -82,7 +86,7 @@ export function reconcileAnswer(out: string, ask: PrOpenAsk & {
     const mapped = [...new Set(repos.filter((r): r is string => r != null))].flatMap((repository) => {
       const defaultBranch = JSON.parse(apiRun(m[1], repository, '')).default_branch;
       if (typeof defaultBranch !== 'string' || !defaultBranch) throw new Error('cannot verify the default branch');
-      return list<ReconcilePr>(m[1], repository, 'pulls?state=all&per_page=100').filter((p) => owns(p.number, p.head.ref, repository))
+      return list<ReconcilePr>(m[1], repository, 'pulls?state=all&per_page=100').filter((p) => owns(p, repository))
         .map((p) => ({ repository, state: p.merged_at ? 'merged' as const : p.state === 'open' ? 'open' as const : 'closed' as const,
           base: p.base.ref, defaultBranch, mergeSha: p.merge_commit_sha, number: p.number }));
     });

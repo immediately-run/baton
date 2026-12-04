@@ -87,20 +87,23 @@ export function outsideAttestations(input: {
       if (!mergeArrived) postEvidence(last.mergeSha, 'merged-early');
     }
     if (runners.size && !mergeArrived) {
-      const heads = new Set<string>();
+      const verdictHeads = new Set<string>();
       for (const f of mine) {
         if (f.state !== 'open' || f.pusher !== true) continue;
         if (f.url && f.author && !runners.has(lower(f.author)) && !claimPrs.has(f.url)) arrive({ fact: 'pr-opened' }, f.url);
         const push = f.headPush;
         const latest = latestHeadVerdict(f, push?.at ?? f.pushedAt);
         if (latest?.url && push && latest.submittedAt > (position?.changed_at ?? 0)
-          && latest.submittedAt >= push.at && f.headSha && !heads.has(f.headSha) && !verdictRefs.has(latest.url)
+          && latest.submittedAt >= push.at && f.headSha && !verdictHeads.has(f.headSha) && !verdictRefs.has(latest.url)
           && !runners.has(lower(latest.author)) && lower(latest.author) !== lower(f.author) && lower(latest.author) !== lower(push.actor)) {
-          heads.add(f.headSha);
-          arrive({ fact: 'pr-verdict' }, latest.url, verdictOf(latest)!);
+          if (arrive({ fact: 'pr-verdict' }, latest.url, verdictOf(latest)!)) verdictHeads.add(f.headSha);
         }
+      }
+      for (const f of mine) {
+        if (f.state !== 'open' || f.pusher !== true) continue;
+        const push = f.headPush;
         const changes = f.reviews.filter((v) => verdictOf(v) === 'changes').sort((a, b) => b.submittedAt - a.submittedAt)[0];
-        if (changes && push && f.headSha && push.at > changes.submittedAt && (!latest || latest.submittedAt < push.at)
+        if (changes && push && f.headSha && push.at > changes.submittedAt && !verdictHeads.has(f.headSha)
           && !runners.has(lower(push.actor)) && !claimShas.has(f.headSha) && push.changesWork) {
           arrive({ fact: 'pr-pushed' }, f.headSha);
         }
