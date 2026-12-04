@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { bundleDigest, loadExecutor, parseSource } from '../../src/runner/executor';
 import { parseRunArgs } from '../../src/runner/main';
+import { GitRepo } from '../lib/gitRepo';
 
 const host = { log: () => {}, wrapper: '/x/legProcess.mjs', node: process.execPath };
 vi.mock('node:child_process', { spy: true });
@@ -121,5 +122,52 @@ try { await loadExecutor('pinned:' + d + '@sha256:' + bundleDigest(d), { log() {
     } finally {
       for (const d of [outside, importing, runnerName]) rmSync(d, { recursive: true, force: true });
     }
+  });
+});
+
+describe('S-BTN-373 executor host diagnostics', () => {
+  it('names the known build commit and the command for a replacement pin', async () => {
+    const repo = new GitRepo('baton-373-pin-');
+    try {
+      repo.write('bundle/executor.mjs', EXECUTOR);
+      const commit = repo.commit('known build');
+      const dir = join(repo.dir, 'bundle');
+      const pinned = bundleDigest(dir);
+      childProcess.execFileSync('git', ['-C', repo.dir, 'notes', '--ref=baton-executor-builds', 'add', '-m', `sha256:${pinned}`, commit]);
+      repo.write('bundle/executor.mjs', '// changed\n');
+      const result = loadExecutor(`pinned:${dir}@sha256:${pinned}`, host);
+      await expect(result).rejects.toThrow(commit);
+      await expect(result).rejects.toThrow(`baton run --executor 'pinned:${dir}@sha256:${bundleDigest(dir)}'`);
+    } finally { rmSync(repo.dir, { recursive: true, force: true }); }
+  });
+
+  it.each([401, 403])('rereads a rotated key on %s and never logs its bytes', async (status) => {
+    const dir = bundle({ 'executor.mjs': `export function createExecutor(host) { return {
+      api: 1, useKey: host.withKeyFile, async start() {}, exec() {}, async stop() {}, async end() {}
+    }; }` });
+    try {
+      const lines: string[] = [];
+      const file = join(dir, '../', `${dir.split('/').pop()}.key`);
+      const ex = await loadExecutor(`pinned:${dir}@sha256:${bundleDigest(dir)}`, { ...host, log: (line) => lines.push(line) }) as unknown as {
+        useKey(file: string, request: (key: string) => Promise<Response>): Promise<Response>;
+      };
+      try {
+        writeFileSync(file, 'fixture-old-key');
+        const request = vi.fn(async (key: string) => {
+          if (key === 'fixture-new-key') return new Response(null, { status: 204 });
+          writeFileSync(file, 'fixture-new-key');
+          return new Response(key, { status });
+        });
+        expect((await ex.useKey(file, request)).status).toBe(204);
+        expect(request.mock.calls).toEqual([['fixture-old-key'], ['fixture-new-key']]);
+        const refuse = vi.fn(async (key: string) => new Response(key, { status }));
+        const failure = ex.useKey(file, refuse);
+        await expect(failure).rejects.toThrow(`authentication refused (${status})`);
+        await expect(failure).rejects.not.toThrow('fixture-new-key');
+        expect(refuse).toHaveBeenCalledTimes(2);
+        expect(lines).toHaveLength(2);
+        expect(lines.join('\n')).not.toContain('fixture-');
+      } finally { rmSync(file, { force: true }); }
+    } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });
