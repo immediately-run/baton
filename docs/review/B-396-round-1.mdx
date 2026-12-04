@@ -1,0 +1,20 @@
+---
+title: B-396 review round 1
+description: Approval and verification for the fix that clears link_hosts to an empty list.
+---
+
+Reviewed [Baton #642](https://github.com/immediately-run/baton/pull/642) at
+`f059b3600954e67e029fc2bbd8a3824d1b2b9fc8`
+([review](https://github.com/immediately-run/baton/pull/642#pullrequestreview-6188573771),
+[verdict comment](https://github.com/immediately-run/baton/pull/642#issuecomment-7410914507)).
+
+**Verdict:** Approve. **Findings and disposition:** None; no changes or follow-up needed.
+
+The reviewer verified that clearing `link_hosts` stores `[]`, omitting it leaves the stored
+value unchanged, and the settings and state reads treat legacy JSON `null` as `[]`.
+Authorization, validation, and transaction behavior were unchanged.
+
+S-BTN-77 and S-BTN-50 passed on Local and Cloudflare (30 tests), and the type check and diff
+check passed. The reviewer's full `npm test` run timed out; Baton's run-tests leg recorded green,
+and the forge's `test` check passed on the reviewed head. The authoring model was unknown to
+the reviewer, so model independence was not verified.
