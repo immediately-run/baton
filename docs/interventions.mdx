@@ -3333,3 +3333,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** The drain begun at 08:40 ended at 09:33:25. The watcher started start-runner-6ffa5c94-fhee7f5c9-c4.sh: session run-20261204-093326-r1, PID 1681795. The runner reports 'executor pinned sha256:7fde2a58…', CLI 6ffa5c94 pinned; legs started at once. chk.sh moved to the new log and state file
 - **Resolution:** done, on the owner's yes
 - **Autonomous handling:** -
+
+## 2026-12-04 09:46 — #641 merged, B-385 closed; deploy confirmed; a sync; B-472 stops on B-299
+
+- **Host:** bering
+- **Tickets:** B-385, B-394, B-396, B-468, B-472
+- **Why it was needed:** #641's CI passed and guard 0: merged, B-385 off the board. baton-deploy for da26dbe5 (carrying #623) concluded success. A dispatched sync confirmed B-394, B-396 and B-468's waiting ends. B-472's implement (first leg on ee7f5c9) ended contract-output, held blocked: 'B-472 requires complete R-BTN-144 masking before failure records are written to disk. B-299 owns the missing runner-secret and Baton credential masking. No branch or PR was created.' B-299 is available, not done, and B-472 does not depend on it
+- **Resolution:** left held for the owner: adding depends_on B-299 to B-472 is a planning decision
+- **Autonomous handling:** a dependency an implement leg finds ends as contract-output, not as a recorded dependency or question
