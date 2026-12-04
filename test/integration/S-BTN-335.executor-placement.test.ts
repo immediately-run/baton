@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { builtinExecutor, bundleDigest, type Executor, type Handle, type PlacementHealth, type SessionKind } from '../../src/runner/executor';
+import { builtinExecutor, bundleDigest, loadExecutor, LEG_PROCESS, type Executor, type Handle, type PlacementHealth, type SessionKind } from '../../src/runner/executor';
 import { isPlacementFailure, Placement } from '../../src/runner/placement';
 import type { Runner } from '../../src/runner/runner';
 import { GitRepo } from '../lib/gitRepo';
@@ -34,24 +34,30 @@ afterEach(async () => {
   }
 });
 
-async function seedHome(source: boolean): Promise<void> {
+const WORKING_SOURCE = "export const versions = 'pinned'; export const read = () => ({ ticket: { id: 'T-1' } });\n";
+
+async function seedHome(source: boolean | string): Promise<void> {
   const home = new GitRepo('baton-placement-home-', { dir: join(dir, 'home') });
   home.write('.baton/baton.json', JSON.stringify({ course: 'relay', skills_version: 3 }));
   home.write('.baton/courses/relay/course.json', JSON.stringify(relay));
   home.write('.baton/courses/relay/legs/check.mjs', "export const run = () => ({ suspend: true, reached: 'checked' }); export const close = () => null;\n");
-  if (source) home.write('.baton/tickets.mjs', "export const versions = 'pinned'; export const read = () => ({ ticket: { id: 'T-1' } });\n");
+  if (source) home.write('.baton/tickets.mjs', typeof source === 'string' ? source : WORKING_SOURCE);
   const sha = home.commit('placement fixture');
+  await postBoard(sha, null, Boolean(source));
+}
+
+async function postBoard(sha: string, parent_sha: string | null, source: boolean): Promise<void> {
   const ids = ['T-1', 'T-2', 'T-3'];
   const res = await syncCall('/v1/sync/board', {
     registry: [course(3, 3, { id: 'relay', course: relay as unknown as Record<string, unknown> })],
-    sha, parent_sha: null, tickets: ids.map((id) => ticket(id, { course_id: 'relay', ...(source ? { version: sha } : {}) })), closed: [],
+    sha, parent_sha, tickets: ids.map((id) => ticket(id, { course_id: 'relay', ...(source ? { version: sha } : {}) })), closed: [],
     ...(source ? { source: { kind: 'custom', versions: 'pinned', cli: '0.0.0-test' } } : {}),
     stations: Object.fromEntries(ids.map((id) => [id, placed('built', [['build', 'built']], [['check', 'ready']])])),
   });
   expect(res.status, await res.text()).toBe(200);
 }
 
-async function setup(executor: Executor, log: (line: string) => void, source = false): Promise<Runner> {
+async function setup(executor: Executor, log: (line: string) => void, source: boolean | string = false): Promise<Runner> {
   await seedHome(source);
   runner = testRunner({
     home: join(dir, 'home'), session: 'placement', courses: [{ course: 'relay', version: 3 }],
@@ -137,13 +143,13 @@ describe('S-BTN-335 executor placement', () => {
     expect(await concurrency()).toBe(2);
   });
 
-  it('ends an ordinary source startup failure as transient, not stale-board', async () => {
+  it('ends a source startup failure without spending a retry or pausing on the first failure', async () => {
     const r = await setup({ ...builtinExecutor(), source: 'pinned', async start() {
       throw new Error('executor configuration unavailable');
     } }, () => {}, true);
-    expect(await r.runOnce()).toMatchObject({ end_reason: 'released:cannot-finish:transient' });
+    expect(await r.runOnce()).toMatchObject({ end_reason: 'released:host-check' });
     expect(await claims()).toEqual([
-      { end_reason: 'released:cannot-finish:transient', failed_attempt: 1, station: 'built' },
+      { end_reason: 'released:host-check', failed_attempt: 0, station: 'built' },
     ]);
     expect(await concurrency()).toBe(2);
   });
@@ -259,6 +265,206 @@ describe('S-BTN-335 executor placement', () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   }, 35_000);
+});
+
+describe('S-BTN-373 repeated host checks', () => {
+  it.each(['source', 'wrapper', 'start', 'authentication'] as const)('releases two %s failures without retries, then probes until recovery', async (check) => {
+    const builtin = builtinExecutor();
+    const lines: string[] = [];
+    let down = true;
+    let probes = 0;
+    let refusals = 0;
+    const r = await setup({ ...builtin, source: 'pinned', async start(o) {
+      if (o.brief.session_id.includes('-probe-')) probes++;
+      if (check === 'start' && down) throw new Error('test executor start failure');
+      return builtin.start(o);
+    }, exec(h, argv, o) {
+      if (down && check === 'authentication' && argv[2] === 'run') {
+        return { result: Promise.resolve({ status: null, stdout: '', stderr: '', authStatus: refusals++ % 2 === 0 ? 401 : 403 }), kill() {}, write() {} };
+      }
+      if (down && (check === 'source' ? argv[2] === 'describe' : check === 'wrapper' && ['run', 'health'].includes(argv[2]))) {
+        return { result: Promise.resolve({ status: 1, stdout: '', stderr: '' }), kill() {}, write() {} };
+      }
+      return builtin.exec(h, argv, o);
+    }, async authenticationHealth() { probes++; return !down; } }, (line) => lines.push(line), check === 'source');
+
+    expect(await r.runOnce()).toMatchObject({ end_reason: 'released:host-check' });
+    expect(await r.runOnce()).toMatchObject({ end_reason: 'released:host-check' });
+    expect(await r.runOnce()).toBeNull();
+    expect(await concurrency()).toBe(0);
+    expect(probes).toBe(0);
+    expect(await claims()).toEqual(Array(2).fill({ end_reason: 'released:host-check', failed_attempt: 0, station: 'built' }));
+    await clock.set(T0 + 5_000);
+    expect(await r.runOnce()).toBeNull();
+    expect(probes).toBe(1);
+    down = false;
+    await clock.set(T0 + 14_999);
+    expect(await r.runOnce()).toBeNull();
+    expect(probes).toBe(1);
+    await clock.set(T0 + 15_000);
+    expect(await r.runOnce()).toMatchObject({ end_reason: 'suspended:checked' });
+    expect(await concurrency()).toBe(2);
+    expect(probes).toBe(2);
+    expect(lines.filter((l) => l.includes('not taking claims'))).toHaveLength(1);
+  });
+
+  it.each([true, false])('requires an auth probe after a structured start refusal (hook: %s)', async (hook) => {
+    const builtin = builtinExecutor();
+    let down = true;
+    let refusals = 0;
+    let idleStarts = 0;
+    let authProbes = 0;
+    const r = await setup({ ...builtin, source: 'pinned', async start(o) {
+      if (o.brief.kind === 'leg') {
+        // Only a claimed leg start reaches the authenticated request.
+        if (o.brief.session_id.includes('-probe-')) idleStarts++;
+        else if (down) throw Object.assign(new Error('authentication refused'), { status: refusals++ === 0 ? 401 : 403 });
+      }
+      return builtin.start(o);
+    }, ...(hook ? { async authenticationHealth() { authProbes++; return !down; } } : {}) }, () => {});
+
+    expect(await r.runOnce()).toMatchObject({ end_reason: 'released:host-check' });
+    expect(await r.runOnce()).toMatchObject({ end_reason: 'released:host-check' });
+    expect(await r.runOnce()).toBeNull();
+    await clock.set(T0 + 5_000);
+    expect(await r.runOnce()).toBeNull();
+    expect(await concurrency()).toBe(0);
+    expect(await claims()).toEqual(Array(2).fill({ end_reason: 'released:host-check', failed_attempt: 0, station: 'built' }));
+    expect(idleStarts).toBe(0);
+    expect(authProbes).toBe(hook ? 1 : 0);
+
+    down = false;
+    await clock.set(T0 + 15_000);
+    if (hook) {
+      expect(await r.runOnce()).toMatchObject({ end_reason: 'suspended:checked' });
+      expect(await concurrency()).toBe(2);
+      expect(authProbes).toBe(2);
+    } else {
+      expect(await r.runOnce()).toBeNull();
+      expect(await concurrency()).toBe(0);
+    }
+    expect(idleStarts).toBe(0);
+  });
+
+  it('probes a source start with its snapshot and a fresh scratch path, under home scope', async () => {
+    const builtin = builtinExecutor();
+    const starts: Parameters<Executor['start']>[0][] = [];
+    let down = true;
+    const r = await setup({ ...builtin, source: 'pinned', async start(o) {
+      if (o.brief.kind === 'source') {
+        starts.push(o);
+        if (down || !o.brief.snapshot_sha || !o.brief.paths.some(existsSync) || !Array.isArray(o.brief.scope)) throw new Error('source start refused');
+      }
+      return builtin.start(o);
+    } }, () => {}, true);
+    expect(await r.runOnce()).toMatchObject({ end_reason: 'released:host-check' });
+    expect(await r.runOnce()).toMatchObject({ end_reason: 'released:host-check' });
+    expect(await r.runOnce()).toBeNull();
+    down = false;
+    await clock.set(T0 + 5_000);
+    expect(await r.runOnce()).toMatchObject({ end_reason: 'suspended:checked' });
+    expect(starts).toHaveLength(4);
+    expect(starts[2]).toEqual({ brief: expect.objectContaining({ snapshot_sha: starts[1].brief.snapshot_sha, env: {}, scope: expect.any(Array), session_id: expect.stringContaining('-probe-') }) });
+    expect(starts[2].brief.paths).not.toEqual(starts[1].brief.paths);
+    expect(existsSync(starts[2].brief.paths[0])).toBe(false);
+  });
+
+  it('recovers a broken source only after the fixed snapshot is posted', async () => {
+    const r = await setup(builtinExecutor(), () => {}, "throw new Error('broken source');\n");
+    expect(await r.runOnce()).toMatchObject({ end_reason: 'released:host-check' });
+    expect(await r.runOnce()).toMatchObject({ end_reason: 'released:host-check' });
+    expect(await r.runOnce()).toBeNull();
+    const home = new GitRepo('unused', { dir: join(dir, 'home') });
+    const parent = home.sha();
+    home.write('.baton/tickets.mjs', WORKING_SOURCE);
+    const fixed = home.commit('fix source');
+    await clock.set(T0 + 5_000);
+    expect(await r.runOnce()).toBeNull();
+    expect(await claims()).toHaveLength(2);
+    await postBoard(fixed, parent, true);
+    await clock.set(T0 + 15_000);
+    expect(await r.runOnce()).toMatchObject({ end_reason: 'suspended:checked' });
+  });
+
+  it('retries a rejected wrapper probe stop before allocating or resuming', async () => {
+    const builtin = builtinExecutor();
+    const events: string[] = [];
+    let wrapperDown = true;
+    let stopDown = true;
+    const r = await setup({ ...builtin, source: 'pinned', async start(o) {
+      if (o.brief.session_id.includes('-probe-')) events.push(`start ${o.brief.session_id}`);
+      return builtin.start(o);
+    }, exec(h, argv, o) {
+      if (wrapperDown && ['run', 'health'].includes(argv[2])) return { result: Promise.resolve({ status: 1, stdout: '', stderr: '' }), kill() {}, write() {} };
+      return builtin.exec(h, argv, o);
+    }, async stop(h, reason) {
+      if (h.session_id.includes('-probe-')) {
+        events.push(`stop ${h.session_id}`);
+        if (stopDown) throw new Error('stop unavailable');
+      }
+      return builtin.stop(h, reason);
+    } }, () => {});
+    expect(await r.runOnce()).toMatchObject({ end_reason: 'released:host-check' });
+    expect(await r.runOnce()).toMatchObject({ end_reason: 'released:host-check' });
+    expect(await r.runOnce()).toBeNull();
+    wrapperDown = false;
+    await clock.set(T0 + 5_000);
+    expect(await r.runOnce()).toBeNull();
+    await clock.set(T0 + 15_000);
+    expect(await r.runOnce()).toBeNull();
+    expect(await claims()).toHaveLength(2);
+    stopDown = false;
+    await clock.set(T0 + 35_000);
+    expect(await r.runOnce()).toMatchObject({ end_reason: 'suspended:checked' });
+    const first = events[0].slice('start '.length);
+    expect(events).toHaveLength(6);
+    expect(events.slice(1, 4)).toEqual(Array(3).fill(`stop ${first}`));
+    expect(events[4]).not.toBe(events[0]);
+  });
+
+  it('runs two legs on one pinned executor across local gateway key rotation', async () => {
+    const keyFile = join(dir, 'gateway.key');
+    const bundle = join(dir, 'bundle');
+    mkdirSync(bundle);
+    writeFileSync(keyFile, 'fixture-first-key');
+    let rotated = false;
+    const statuses: number[] = [];
+    const gateway = createServer((req, res) => {
+      const current = rotated ? 'fixture-second-key' : 'fixture-first-key';
+      const status = req.headers.authorization === `Bearer ${current}` ? 204 : 401;
+      if (status === 401) writeFileSync(keyFile, current);
+      statuses.push(status);
+      res.writeHead(status).end();
+    });
+    gateway.listen(0, '127.0.0.1');
+    try {
+      await once(gateway, 'listening');
+      const address = gateway.address();
+      if (!address || typeof address === 'string') throw new Error('missing fixture gateway address');
+      writeFileSync(join(bundle, 'executor.mjs'), `export function createExecutor(host) {
+        return { api: 1, async start({ brief }) {
+          if (brief.kind === 'leg') await host.withKeyFile(${JSON.stringify(keyFile)}, (key) =>
+            fetch('http://127.0.0.1:${address.port}', { headers: { authorization: 'Bearer ' + key } }));
+          return { session_id: brief.session_id };
+        }, exec() { throw new Error('fixture delegates wrapper execution'); },
+        async stop() {}, async end() { return { status: 'ended', result: null }; } };
+      }`);
+      // The fixture uses the runner's regular wrapper calls, after gateway authentication at start.
+      const builtin = builtinExecutor();
+      const lines: string[] = [];
+      const ex = await loadExecutor(`pinned:${bundle}@sha256:${bundleDigest(bundle)}`, { wrapper: LEG_PROCESS, node: process.execPath, log: (line) => lines.push(line) });
+      const r = await setup({ ...ex, async start(o) {
+        await ex.start(o);
+        return builtin.start(o);
+      }, exec: builtin.exec, stop: builtin.stop }, (line) => lines.push(line));
+      expect(await r.runOnce()).toMatchObject({ end_reason: 'suspended:checked' });
+      rotated = true;
+      expect(await r.runOnce()).toMatchObject({ end_reason: 'suspended:checked' });
+      expect(statuses).toEqual([204, 401, 204]);
+      expect(lines.filter((line) => line.includes('re-reading'))).toHaveLength(1);
+      expect(lines.join('\n')).not.toMatch(/fixture-(first|second)-key/);
+    } finally { await new Promise<void>((resolve) => gateway.close(() => resolve())); }
+  });
 });
 
 async function expectWorkStopped(running: Promise<number>) {

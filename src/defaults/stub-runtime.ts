@@ -6,7 +6,7 @@ import { basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { LegError } from '../runner/legClient.mjs';
 import { newestWrite, treeCpuMs } from '../runner/log';
-import { builtinAgentActivityPaths, readOnlyHarness, readOnlyVersionSupported } from '../runner/harness';
+import { builtinAgentActivityPaths, readOnlyHarness, readOnlyVersionSupported, runtimeAgentActivityPaths } from '../runner/harness';
 import { dibberWords } from './dibber';
 import { gitBuffer } from './git.mjs';
 import { readOnlyWorkspace } from './read-only-workspace';
@@ -26,6 +26,7 @@ import { parseFrontmatter } from './tickets-markdown';
 import { checkOutsideNeed } from '../core/validate';
 import { blockingCount, FIX_START, FIX_START_SCHEMA, noPushFixAnswer, reviewFixAnswer, reviewQuestionOutput } from './review-question';
 import { implementDependencyAnswers, implementDependencyOutput } from './implement-dependency';
+import { verificationCause } from './verification-cause';
 import { recoverPrHead } from './recover-pr-head';
 import type { ClaimAnswer, PostedDecisionAnswer } from '../shared/runner-wire';
 
@@ -205,11 +206,8 @@ async function gateBranch(ctx: LegCtx, entry: Partial<CourseEntry>, repositories
 const legRun: PrExec = (cmd, args, cwd) => {
   try { return execRaw(cmd, args, cwd, { maxBuffer: OUTPUT_MAX }).trim(); }
   catch (e) {
-    const stderr = (e as { stderr?: string } | null)?.stderr;
-    const why = (typeof stderr === 'string' ? stderr.trim().split('\n')[0] : '') || (e instanceof Error ? e.message : String(e));
-    const message = `${cmd} ${args.join(' ')} failed: ${why}`;
-    if (missingTool(e)) throw new LegError('error.spec', message);
-    throw new Error(message);
+    if (missingTool(e)) throw new LegError('error.spec', `${cmd} ${args[0]} failed: ${verificationCause(e)}`);
+    throw e;
   }
 };
 
@@ -467,12 +465,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
     // the agent's activity.
     const startedAt = new Date().getTime();
     const wrapperLog = join(ctx.checkout, '.baton', 'logs', `${ctx.ticket.id}-${leg}.log`);
-    // A runtime adapter can supply paths as data, but only for the command that actually won.
-    // Match the entire command, not the executable: unrelated agents can share 'node', etc.
-    const activity = ctx.agent_activity;
-    const adapterPaths = typeof activity?.command === 'string' && activity.command.trim() === settingsCommand.trim()
-      && Array.isArray(activity.paths) && activity.paths.every((path): path is string => typeof path === 'string')
-      ? activity.paths : null;
+    const adapterPaths = runtimeAgentActivityPaths(ctx.agent_activity, agentWords, cwd, restricted ? restricted.env : process.env);
     // The agent's last output (2026-10-24; B-256): the last lines of both streams, bounded — what a
     // failed leg's error carries, so the runner's log alone can diagnose it, whether the agent
     // exited non-zero or exited 0 and the checks after it failed.
@@ -658,6 +651,9 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
     const { text: out, stderr, conclusion } = received;
     const said = lastOutput(out, stderr);
     const failed = (e: unknown) => {
+      // The runner records the last line. For an unread check, that should be its cause,
+      // not the already-parsed answer the agent gave before verification.
+      if (e instanceof LegError && e.type === 'error.transient') return e;
       const reason = e instanceof Error ? e.message : String(e);
       const message = reason + (said !== '' ? `; the agent's last output:\n  ${said}` : '; the agent printed nothing');
       return e instanceof LegError ? new LegError(e.type, message) : new Error(message);
@@ -737,8 +733,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       return { ...positionOf(spec, answer?.answer, ctx.run ?? 1, reviewLimit), ...(question ? { outputs: [question] } : {}), ...(on ? { pr: on } : {}), ...(fixHead ? { fixHead } : {}),
         ...(openBlockers != null ? { openBlockers } : {}), ...(fixDetail ? { suspend: true, detail: fixDetail } : {}), ...concluded };
     } catch (e) {
-      // Recovery's transient diagnostic names the unpushed commit in the recorded last line.
-      throw e instanceof LegError && e.type === 'error.transient' ? e : failed(e);
+      throw failed(e);
     }
   } finally {
     workspace?.cleanup();
