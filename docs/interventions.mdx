@@ -3525,3 +3525,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** R3-1270 merged (main f7a69036); B-291's run-tests then failed "the default branch moved while testing" (transient, awaiting-sync); B-371 and B-56 found their branches conflicting with f7a69036 and went to fix, as designed
 - **Resolution:** dispatched baton-sync (run 47436285452)
 - **Autonomous handling:** -
+
+## 2026-12-04 23:19 — The owner's four answers: B-489 filed, CLI pin move to f7a69036, B-394 a, retries
+
+- **Host:** bering
+- **Tickets:** B-489, B-394, B-290, B-288, B-400, B-156, B-158, R3-1264, B-369, B-452
+- **Why it was needed:** The owner, 2026-12-04: "1: yes 2: yes 3: a 4: retry" (file the forge-retry ticket; move bering and vltava2 to a main with B-442; B-394 item 6 option a; retry B-290, and B-288 and B-400 if they time out)
+- **Resolution:** 1: filed B-489 (#656, merge on green CI and guard 0). 2: cloned ~/factory/baton-cli-f7a69036 at f7a69036 (main, has B-442 20e6cfc3), npm ci (the same three install scripts skipped as 6ffa5c94); new ~/factory/bin/start-runner-f7a69036-fhee7f5c9-c4.sh (only BATON_CLI_PIN and CLI changed; executor and the 3600 s bound unchanged); SIGTERM to 1681795 to drain, restart-f7a.sh starts the new script when it exits; relayed the owner's yes to vltava2-1202. After the restart: retry B-156, B-158, R3-1264, B-369 and B-452 so each opens its dependency decision. 3: a subagent implements a on #634's branch locally; push after review of the commit (B-394 is closed at fixed, so it also needs reopening). 4: retried B-290 with the owner key
+- **Autonomous handling:** -
