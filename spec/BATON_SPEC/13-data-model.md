@@ -92,25 +92,8 @@ checked in the transaction that adds or first accepts a key (§12.1).
 | `push_deliveries` | `delivery_id` | `repository` (forge path, lowercase), `ref` (`refs/heads/<branch>`), `before_sha`, `after_sha`, `sender_id` (NULL when none came), `sender_login`, `commits_json` `[{sha, paths}]`, `truncated` | A push delivery's record (R-BTN-73), read by R-BTN-194's provenance |
 | `webhook_syncs` | `(repository_id, workflow)` | `last_dispatch_at`, `window_until`, `trailing_wanted` | When the webhook path last dispatched the workflow, and its coalescing window (R-BTN-73, R-BTN-94) |
 
-**Personal records and notification** (not built; R-BTN-206, R-BTN-207, R-BTN-208, R-BTN-209).
-A roleless dashboard session records its person and provider, not a key fingerprint or a key role.
-Key-opened sessions record the attached person when known, separately from the opening key.
-
-| Table | Key | Other fields / meaning |
-|---|---|---|
-| `people` | `id` | display name, retirement |
-| `person_keys` | `fingerprint` | person, SSH public key reference, attachment path and time; not a role |
-| `linked_identities` | `(issuer, subject)` | person, kind, verification and attribution |
-| `attach_codes` | code hash | person, expiry, minting principal, used time |
-| `notifier_keys` | `(repository_id, fingerprint)` | public key and lifecycle |
-| `personal_channels` | `(person_id, channel_id)` | kind, identifier or secret reference, verification state |
-| `notification_preferences` | `person_id` | event routing and quiet hours |
-| `notification_verifications` | `(person_id, channel_id, repository_id, version)` | code hash, expiry and attempts |
-| `sealed_secrets` | `(person_id, repository_id, name)` | purpose, version, recipient fingerprints, inner hash, ciphertext, update time |
-| `sealed_secret_versions` | `(person_id, repository_id, name)` | high-water version, including tombstones |
-
-Roster and notification delivery records are attestations (R-BTN-181), not another membership
-or delivery ledger.
+**Personal records and notification:** see [the pending tables](../proposals/people-notification-contracts.md#pending-tables)
+for R-BTN-206 through R-BTN-209.
 
 ### 13.3 Runners
 
