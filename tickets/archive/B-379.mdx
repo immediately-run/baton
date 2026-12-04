@@ -1,6 +1,6 @@
 ---
 id: B-379
-status: available
+status: done
 topics: [baton]
 owns: {}
 prs: [https://github.com/immediately-run/baton/pull/609]
@@ -11,11 +11,12 @@ tags: [roadmap-item]
 project: baton
 description: "Two open findings from B-239's second review: the one-result claim prefix can pick a different ticket than the 50-result reference, and a full lane of 50 expedited tickets reads 507 rows on a cold claim."
 repos: [baton]
+updated: 2026-12-04
 ---
 
-**Found by:** the review of B-239's PR, round 2 ([`docs/review/B-239-round-2.mdx`](../docs/review/B-239-round-2.mdx)). #359 was merged on 2026-11-25 with these findings open. This is a defect report, not an owner brief.
+**Found by:** the review of B-239's PR, round 2 ([`docs/review/B-239-round-2.mdx`](../../docs/review/B-239-round-2.mdx)). #359 was merged on 2026-11-25 with these findings open. This is a defect report, not an owner brief.
 
-**Spec:** [BATON_SPEC §6.6](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6) (matching: gates and advice, the candidate order and its page bound).
+**Spec:** [BATON_SPEC §6.6](../../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6) (matching: gates and advice, the candidate order and its page bound).
 
 **Depends on:** none.
 
@@ -49,3 +50,5 @@ No new input: reads and orders over rows Baton already stores; nothing a writer 
 _filed 2026-11-27._
 
 _2026-12-03: available, https://github.com/immediately-run/baton/pull/609._
+
+_2026-12-04: done, https://github.com/immediately-run/baton/pull/609._
