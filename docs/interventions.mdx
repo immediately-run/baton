@@ -3285,3 +3285,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** Executor 141b907 does not pass BATON_RUN_TESTS_TIMEOUT_S into legs. Built ee7f5c9 in a worktree at ~/factory/fieldhouse-ee7f5c9 (npm ci --omit=dev in sandbox/e2b/executor); bundleDigest reproduces 141b907's 3f94da87…, and ee7f5c9 gives 7fde2a58…. Leg memory unchanged (4096 MiB). New script start-runner-6ffa5c94-fhee7f5c9-c4.sh; SIGTERM to 159852 at 08:40, restart by watcher on exit. Asked vltava2-1202 to confirm its digest
 - **Resolution:** pending the restart
 - **Autonomous handling:** -
+
+## 2026-12-04 09:07 — #623 (B-385) merged by hand, deploying production, on the owner's word
+
+- **Host:** bering
+- **Tickets:** B-385
+- **Why it was needed:** B-385's merge leg left #623 to the owner because merging deploys production. The owner, 2026-12-04: 'you merge please'. The last review approved head 7e08e74d; the full npm test on current main (fcb24091) plus #623 failed only four create-pr-forge timeouts (three S-BTN-12, one 'Hook timed out in 10000ms'), and that file passed alone, 27 of 27. Guard 0
+- **Resolution:** gh pr merge 623 --merge --match-head-commit 7e08e74d → 52e29e4b; baton-deploy run 47293373802 watched; B-385 to close by PR
+- **Autonomous handling:** -
