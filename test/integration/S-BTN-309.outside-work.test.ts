@@ -657,7 +657,7 @@ it.each(['oversized list', 'oversized envelope'])('accepts a signed outside-work
 });
 
 it.skipIf(HOST !== 'local')('posts a CI bearer board larger than the signed body limit without attestation parts', async () => {
-  const repo = new GitRepo('baton-309-ci-', { origin: 'https://github.com/immediately-run/docs.git' });
+  const repo = new GitRepo('baton-309-ci-');
   try {
     repo.write('.baton/baton.json', JSON.stringify({ courses: [{ id: 'create-pr', version: 3 }] }));
     repo.write('.baton/courses/create-pr/course.json', JSON.stringify(CREATE_PR_COURSE));
