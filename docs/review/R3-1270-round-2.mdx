@@ -1,0 +1,16 @@
+---
+title: R3-1270 review round 2
+description: Final approval and disposition of the machine-key sync findings.
+---
+
+[Round 2](https://github.com/immediately-run/baton/pull/654#pullrequestreview-6197110124)
+reviewed head `42f9680492e4ebd654c2091063719bdf2c7533f4`. Verdict:
+[approve](https://github.com/immediately-run/baton/pull/654#issuecomment-7424761332).
+
+No new or open findings. The reviewer verified all three round-one fixes:
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: machine-key attestation boundary](https://github.com/immediately-run/baton/pull/654#discussion_r4805538178) | Fixed in `6775621a`. Machine-key board posts omit outside-work attestations and preserve eligible Git decisions. |
+| [Blocking: two distinct posters](https://github.com/immediately-run/baton/pull/654#discussion_r4805538194) | Fixed in `6775621a`. S-BTN-59 verifies one snapshot with the latest fingerprint and an acceptance event for each poster. |
+| [Should-fix: machine-key principal documentation](https://github.com/immediately-run/baton/pull/654#discussion_r4805538204) | Fixed in `6775621a`. The principals table lists the sync routes and the signed SSH exception to the runner-secret requirement. |

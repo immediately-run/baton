@@ -73,9 +73,10 @@ export class InstanceSettings {
     return this.hostsOf(this.row()?.session_hosts ?? null);
   }
 
-  /** R-BTN-112's hosts, whose links a view may draw (§12.3's `link_hosts`; default empty). */
-  linkHosts(): string[] {
-    return JSON.parse(this.row()?.link_hosts ?? '[]') as string[];
+  /** R-BTN-112's hosts, whose links a view may draw (§12.3's `link_hosts`; default empty).
+   *  Older clears stored JSON null instead of the empty list. */
+  linkHosts(raw = this.row()?.link_hosts ?? '[]'): string[] {
+    return (JSON.parse(raw) as string[] | null) ?? [];
   }
 
   /** §12.7 R-BTN-115: the check App's id, when an administrator set one. */
@@ -97,7 +98,7 @@ export class InstanceSettings {
   set(actor: string, body: unknown): { ok: true } {
     const { link, session, app, recommended } = checkInstanceSettings(body);
     return this.c.store.transaction(() => {
-      if (link !== undefined) this.c.store.exec('UPDATE instance_settings SET link_hosts = ? WHERE id = 1', JSON.stringify(link));
+      if (link !== undefined) this.c.store.exec('UPDATE instance_settings SET link_hosts = ? WHERE id = 1', JSON.stringify(link ?? []));
       if (session !== undefined) this.c.store.exec('UPDATE instance_settings SET session_hosts = ? WHERE id = 1', session === null ? null : JSON.stringify(session));
       if (app !== undefined) this.c.store.exec('UPDATE instance_settings SET check_app_id = ? WHERE id = 1', app);
       if (recommended !== undefined) this.c.store.exec('UPDATE instance_settings SET recommended_client = ? WHERE id = 1', recommended);
@@ -114,7 +115,7 @@ export class InstanceSettings {
   view(): { link_hosts: string[]; session_hosts: string[]; check_app_id: string | null; recommended_client: string } {
     const r = this.row();
     return {
-      link_hosts: r ? JSON.parse(r.link_hosts) as string[] : [],
+      link_hosts: this.linkHosts(r?.link_hosts ?? '[]'),
       session_hosts: this.hostsOf(r?.session_hosts ?? null),
       check_app_id: r?.check_app_id ?? null,
       recommended_client: this.recommendedClient(),

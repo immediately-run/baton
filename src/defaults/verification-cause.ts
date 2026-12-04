@@ -5,7 +5,9 @@ export function verificationCause(error: unknown, extraSecrets: readonly string[
   const command = error as { status?: number | null; stderr?: string; code?: string } | null;
   const message = typeof command?.stderr === 'string' && command.stderr.trim() ? command.stderr
     : error instanceof Error ? error.message : String(error);
-  const status = command?.status != null ? `exit ${command.status}: ` : command?.code ? `${command.code}: ` : '';
+  // HTTP errors also carry a status; only command errors carry stderr.
+  const status = command?.status != null && typeof command.stderr === 'string'
+    ? `exit ${command.status}: ` : command?.code ? `${command.code}: ` : '';
   const maskEnv = legMaskEnv(process.env);
   if (maskEnv === null) return 'diagnostic withheld: invalid masking metadata';
   const text = maskLegOutput(status + message, [...secretValues(process.env, maskEnv), ...extraSecrets])
