@@ -1,5 +1,5 @@
 // One argv-only git seam for the CLI, defaults and runner (B-94, S-BTN-41).
-import { execFile, execFileSync, spawnSync } from 'node:child_process';
+import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
 import { accessSync, constants, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -45,34 +45,52 @@ function needsPortableSsh(env) {
   return true;
 }
 
-// A portable leg has no executable of its own. Give Git a
-// system-scope default, then include its real system config at the same scope.
-// Git still resolves all higher-priority config itself, including clone-local -c
-// and conditional includes based on the destination. Scratch only holds data.
-function portableSsh(root, args, opts, systemOrigin) {
+const noCleanup = () => {};
+
+// Generated legs have no executable helper. Ask Git whether it already has a
+// transport, without executing the command or changing any of its config files.
+function portableSsh(root, args, opts, probe) {
   const { env } = opts;
   let i = 0;
   let cwd = resolve(opts.cwd ?? process.cwd(), root ?? '.');
   for (; args[i]?.startsWith('-'); i++) {
     if (args[i] === '-C' && args[i + 1]) cwd = resolve(cwd, args[i + 1]);
-    if (['-C', '-c', '--config-env'].includes(args[i])) i++;
+    if (['-C', '-c', '--config-env', '--git-dir', '--work-tree', '--namespace'].includes(args[i])) i++;
   }
   // Don't change the target of an explicit system config read or write. Other
   // commands can use SSH indirectly, e.g. while reading a missing promisor blob.
-  if (args[i] == null || args[i] === 'config' || args[i] === 'var') return () => {};
+  if (args[i] == null || args[i] === 'config' || args[i] === 'var') return noCleanup;
 
+  if (args[i] !== 'clone') {
+    // GIT_CONFIG redirects `git config` only, not the command we are probing for.
+    const configEnv = { ...env };
+    delete configEnv.GIT_CONFIG;
+    const result = probe(argv(root, [...args.slice(0, i), 'config', '--includes', '--get', 'core.sshCommand']), opts.cwd, configEnv, false);
+    const useDefaultIfMissing = ({ status }) => {
+      if (status === 1) env.GIT_SSH_COMMAND = defaultSsh;
+      return noCleanup;
+    };
+    return typeof result?.then === 'function' ? result.then(useDefaultIfMissing) : useDefaultIfMissing(result);
+  }
+
+  // The installed clone callers normally have the SSH helper. Without it, let
+  // clone resolve destination-conditional configuration over a system default;
+  // the probe above would instead see the calling checkout.
   let system;
   if (env.GIT_CONFIG_NOSYSTEM != null && !/^(?:|false|no|off|0)$/i.test(env.GIT_CONFIG_NOSYSTEM)) {
     // Let Git handle malformed booleans rather than silently accepting them.
-    if (!/^(?:true|yes|on|1)$/i.test(env.GIT_CONFIG_NOSYSTEM)) return () => {};
+    if (!/^(?:true|yes|on|1)$/i.test(env.GIT_CONFIG_NOSYSTEM)) return noCleanup;
   } else if (env.GIT_CONFIG_SYSTEM != null) {
     if (env.GIT_CONFIG_SYSTEM) system = resolve(cwd, env.GIT_CONFIG_SYSTEM);
   } else {
     // Ask Git for the compiled-in path, not the contents. --no-includes ensures
     // the origin names the top-level file, even when it only contains includes.
-    const fromProbe = (origin) => origin == null ? () => {} : writePortableConfig(env, origin && resolve(cwd, origin));
-    const origin = systemOrigin(cwd);
-    return typeof origin?.then === 'function' ? origin.then(fromProbe) : fromProbe(origin);
+    const fromProbe = ({ status, stdout, stderr }) => {
+      const origin = parseSystemOrigin(status, stdout, stderr);
+      return origin == null ? noCleanup : writePortableConfig(env, origin && resolve(cwd, origin));
+    };
+    const result = probe(SYSTEM_ORIGIN, cwd, env, true);
+    return typeof result?.then === 'function' ? result.then(fromProbe) : fromProbe(result);
   }
   return writePortableConfig(env, system);
 }
@@ -90,7 +108,7 @@ function writePortableConfig(env, system) {
   } catch (e) {
     if (dir != null) removeScratch(dir);
     if (!e?.code) throw e;
-    return () => {};
+    return noCleanup;
   }
 }
 
@@ -109,10 +127,8 @@ function removeScratch(dir) {
 function gitSync(root, args, limitsOpts, output) {
   const opts = limits(limitsOpts);
   const start = performance.now();
-  const cleanup = needsPortableSsh(opts.env) ? portableSsh(root, args, opts, (cwd) => {
-    const probe = spawnSync('git', SYSTEM_ORIGIN, { ...opts, cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-    return parseSystemOrigin(probe.status, probe.stdout, probe.stderr);
-  }) : () => {};
+  const cleanup = needsPortableSsh(opts.env) ? portableSsh(root, args, opts, (probeArgs, cwd, env, capture) =>
+    spawnSync('git', probeArgs, { ...opts, cwd, env, encoding: 'utf8', stdio: capture ? ['ignore', 'pipe', 'pipe'] : 'ignore' })) : noCleanup;
   try {
     opts.timeout -= Math.ceil(performance.now() - start);
     if (opts.timeout <= 0) throw Object.assign(new Error('git timed out before dispatch'), { code: 'ETIMEDOUT' });
@@ -139,14 +155,18 @@ export function gitBuffer(root, args, options = {}) {
 export async function gitAsync(root, args, timeoutMs) {
   const opts = limits({ timeoutMs });
   const start = performance.now();
-  const run = (args, cwd = opts.cwd) => new Promise((resolve) => {
-    const child = execFile('git', args, { ...opts, cwd, encoding: 'utf8' }, (error, stdout, stderr) => resolve({ error, stdout, stderr }));
+  const run = (args, cwd = opts.cwd, env = opts.env, capture = true) => new Promise((resolve) => {
+    if (!capture) {
+      const child = spawn('git', args, { ...opts, cwd, env, stdio: 'ignore' });
+      child.once('error', () => resolve({ status: null }));
+      child.once('close', (status) => resolve({ status }));
+      return;
+    }
+    const child = execFile('git', args, { ...opts, cwd, env, encoding: 'utf8' },
+      (error, stdout, stderr) => resolve({ error, status: error == null ? 0 : error.code, stdout, stderr }));
     child.stdin?.end();
   });
-  const cleanup = needsPortableSsh(opts.env) ? await portableSsh(root, args, opts, async (cwd) => {
-    const { error, stdout, stderr } = await run(SYSTEM_ORIGIN, cwd);
-    return parseSystemOrigin(error?.code ?? 0, stdout, stderr);
-  }) : () => {};
+  const cleanup = needsPortableSsh(opts.env) ? await portableSsh(root, args, opts, run) : noCleanup;
   try {
     opts.timeout -= Math.ceil(performance.now() - start);
     if (opts.timeout <= 0) throw new Error('git timed out before dispatch');

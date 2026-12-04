@@ -328,6 +328,7 @@ syncBuiltinESMExports();
         expect(fixtureGit('-C', remote, 'rev-parse', `refs/heads/${branch}`).trim()).toBe(marker);
       };
       close('batch');
+      close('batch-without-tmpdir', { TMPDIR: join(dir, 'missing-temp') });
       fakeSsh('ssh', 'false');
       fakeSsh('system-ssh', '[ "$1" = system ]');
       const system = join(dir, 'system config');
@@ -335,6 +336,16 @@ syncBuiltinESMExports();
       writeFileSync(join(dir, 'system-included'), '[core]\n\tsshCommand = system-ssh system\n');
       const systemEnv = { GIT_CONFIG_SYSTEM: system, GIT_CONFIG_NOSYSTEM: undefined };
       close('system', systemEnv);
+      // The top-level file plus ten include edges is valid in Git. Its relative
+      // includes must retain both their base directory and their depth budget.
+      for (let i = 0; i < 10; i++) {
+        writeFileSync(i === 0 ? system : join(dir, `system-${i}`), `[include]\n\tpath = system-${i + 1}\n`);
+      }
+      writeFileSync(join(dir, 'system-10'), '[core]\n\tsshCommand = system-ssh system\n');
+      execFileSync('git', ['-C', repo, 'push', '-q', 'origin', `${marker}:refs/heads/direct-system-limit`], {
+        env: { ...env, ...systemEnv, BATON_FIXTURE_REMOTE: remote }, timeout: 10_000,
+      });
+      close('system-at-include-limit', systemEnv);
       fakeSsh('configured-ssh', '[ "$1" = configured ]');
       fixtureGit('-C', repo, 'config', 'core.sshCommand', 'configured-ssh configured');
       close('configured', systemEnv);

@@ -6861,7 +6861,7 @@ function dibberWords(settings, env2 = process.env) {
 }
 
 // src/defaults/git.mjs
-import { execFile, execFileSync, spawnSync } from "node:child_process";
+import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
 import { accessSync, constants, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -6905,27 +6905,39 @@ function needsPortableSsh(env2) {
   env2.GIT_SSH = "/dev/null/baton-batch-ssh-unavailable";
   return true;
 }
-function portableSsh(root3, args, opts, systemOrigin) {
+var noCleanup = () => {
+};
+function portableSsh(root3, args, opts, probe) {
   const { env: env2 } = opts;
   let i2 = 0;
   let cwd = resolve(opts.cwd ?? process.cwd(), root3 ?? ".");
   for (; args[i2]?.startsWith("-"); i2++) {
     if (args[i2] === "-C" && args[i2 + 1]) cwd = resolve(cwd, args[i2 + 1]);
-    if (["-C", "-c", "--config-env"].includes(args[i2])) i2++;
+    if (["-C", "-c", "--config-env", "--git-dir", "--work-tree", "--namespace"].includes(args[i2])) i2++;
   }
-  if (args[i2] == null || args[i2] === "config" || args[i2] === "var") return () => {
-  };
+  if (args[i2] == null || args[i2] === "config" || args[i2] === "var") return noCleanup;
+  if (args[i2] !== "clone") {
+    const configEnv = { ...env2 };
+    delete configEnv.GIT_CONFIG;
+    const result = probe(argv(root3, [...args.slice(0, i2), "config", "--includes", "--get", "core.sshCommand"]), opts.cwd, configEnv, false);
+    const useDefaultIfMissing = ({ status: status2 }) => {
+      if (status2 === 1) env2.GIT_SSH_COMMAND = defaultSsh;
+      return noCleanup;
+    };
+    return typeof result?.then === "function" ? result.then(useDefaultIfMissing) : useDefaultIfMissing(result);
+  }
   let system;
   if (env2.GIT_CONFIG_NOSYSTEM != null && !/^(?:|false|no|off|0)$/i.test(env2.GIT_CONFIG_NOSYSTEM)) {
-    if (!/^(?:true|yes|on|1)$/i.test(env2.GIT_CONFIG_NOSYSTEM)) return () => {
-    };
+    if (!/^(?:true|yes|on|1)$/i.test(env2.GIT_CONFIG_NOSYSTEM)) return noCleanup;
   } else if (env2.GIT_CONFIG_SYSTEM != null) {
     if (env2.GIT_CONFIG_SYSTEM) system = resolve(cwd, env2.GIT_CONFIG_SYSTEM);
   } else {
-    const fromProbe = (origin2) => origin2 == null ? () => {
-    } : writePortableConfig(env2, origin2 && resolve(cwd, origin2));
-    const origin = systemOrigin(cwd);
-    return typeof origin?.then === "function" ? origin.then(fromProbe) : fromProbe(origin);
+    const fromProbe = ({ status: status2, stdout, stderr }) => {
+      const origin = parseSystemOrigin(status2, stdout, stderr);
+      return origin == null ? noCleanup : writePortableConfig(env2, origin && resolve(cwd, origin));
+    };
+    const result = probe(SYSTEM_ORIGIN, cwd, env2, true);
+    return typeof result?.then === "function" ? result.then(fromProbe) : fromProbe(result);
   }
   return writePortableConfig(env2, system);
 }
@@ -6946,8 +6958,7 @@ ${include}`, { mode: 384 });
   } catch (e) {
     if (dir != null) removeScratch(dir);
     if (!e?.code) throw e;
-    return () => {
-    };
+    return noCleanup;
   }
 }
 var SYSTEM_ORIGIN = ["config", "--system", "--no-includes", "--null", "--show-origin", "--name-only", "--list"];
@@ -6966,11 +6977,7 @@ function removeScratch(dir) {
 function gitSync(root3, args, limitsOpts, output) {
   const opts = limits(limitsOpts);
   const start2 = performance.now();
-  const cleanup = needsPortableSsh(opts.env) ? portableSsh(root3, args, opts, (cwd) => {
-    const probe = spawnSync("git", SYSTEM_ORIGIN, { ...opts, cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
-    return parseSystemOrigin(probe.status, probe.stdout, probe.stderr);
-  }) : () => {
-  };
+  const cleanup = needsPortableSsh(opts.env) ? portableSsh(root3, args, opts, (probeArgs, cwd, env2, capture) => spawnSync("git", probeArgs, { ...opts, cwd, env: env2, encoding: "utf8", stdio: capture ? ["ignore", "pipe", "pipe"] : "ignore" })) : noCleanup;
   try {
     opts.timeout -= Math.ceil(performance.now() - start2);
     if (opts.timeout <= 0) throw Object.assign(new Error("git timed out before dispatch"), { code: "ETIMEDOUT" });
