@@ -3541,3 +3541,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** Reported by the vltava2-1202 session. Three create-pr-forge tests (S-BTN-12) time out at 30 s on vltava2's 2 physical cores even on main (fc337537), so every run-tests is red and the fix legs push nothing (B-467, B-379, B-393, B-468, B-377). On the owner's word in that session ("Drain until fixed"), one SIGTERM at 22:20 UTC to session run-20261202-172854-r1, pid 2423890; B-370's fix leg finishes, then the runner exits. vltava2 confirms its executor pin, Fieldhouse ee7f5c9 sandbox/e2b/executor sha256:7fde2a5866a9150b11bde614fcfd7639ecf30260de75f0c0cd307d265882cdad, matches bering's build. It saw the same contract-output failures on CLI 6ffa5c94 (B-165 and B-367 implement legs released cannot-finish:contract-output at filed), so it needs f7a69036 too
 - **Resolution:** drained; stopped until the VM is resized or the S-BTN-12 per-test bound is raised (B-481). The CLI move to f7a69036 waits for vltava2's return, with the owner's confirmation in that session
 - **Autonomous handling:** -
+
+## 2026-12-04 23:21 — B-489 filed: #656 merged
+
+- **Host:** bering
+- **Tickets:** B-489
+- **Why it was needed:** #656's CI passed and the guard read 0
+- **Resolution:** merged → d39342e1. vltava2-1202 asked that B-165 and B-367 be retried on bering after its restart (vltava2 claims nothing while drained)
+- **Autonomous handling:** -
