@@ -23,6 +23,7 @@ import { dirname, join, resolve } from 'node:path';
 import { BatonApi, BatonRefusal } from '../../src/runner/api';
 import { Runner, legActivity, newestWrite } from '../../src/runner/runner';
 import { runMain } from '../../src/runner/main';
+import { bundleDigest } from '../../src/runner/executor';
 import { HARNESS_ADAPTERS, type HarnessAdapter } from '../../src/runner/harness';
 import { stubSource } from '../../src/defaults/stubs';
 import { builtIn } from '../../src/defaults/courses';
@@ -163,11 +164,20 @@ afterEach(async () => {
 });
 
 describe('S-BTN-41 the runner', () => {
-  it('claims and runs a standard stub with a third harness that stays active only in its store (B-284)', async () => {
-    const store = '.baton/third harness.store';
+  it.each([
+    ['builtin', 'declarative'],
+    ['pinned', 'declarative'],
+    ['builtin', 'callback'],
+  ])('runs a differently quoted third harness on %s with %s store paths (B-390)', async (executorKind, pathKind) => {
+    const store = 'third harness.store';
+    const runnerData = join(home.dir, 'runner-data');
+    const executorData = executorKind === 'builtin' ? runnerData : join(home.dir, 'executor-data');
+    mkdirSync(executorData);
+    home.write('.baton/baton.json', JSON.stringify({ course: 'relay', skills_version: 3, agent_command: 'node  ".baton/third-agent.mjs"' }));
     home.write('.baton/third-agent.mjs', `import { appendFileSync } from 'node:fs';
+      import { join } from 'node:path';
       for (let i = 0; i < 24; i++) {
-        appendFileSync(${JSON.stringify(store)}, 'active\\n');
+        appendFileSync(join(process.env.THIRD_HARNESS_DATA, ${JSON.stringify(store)}), 'active\\n');
         await new Promise((resolve) => setTimeout(resolve, 100));
       }
       console.log('built');`);
@@ -186,7 +196,9 @@ describe('S-BTN-41 the runner', () => {
           b.onLoad({ filter: /stub-runtime\.ts$/ }, (args) => {
             const text = readFileSync(args.path, 'utf8');
             expect(text).toContain(idle);
-            return { contents: text.replace(idle, 'const AGENT_IDLE_MS = 1000;'), loader: 'ts' };
+            // Hold B-407's CPU signal quiet so only store writes can keep the agent alive.
+            expect(text).toContain('treeCpuMs(child.pid)');
+            return { contents: text.replace(idle, 'const AGENT_IDLE_MS = 1000;').replaceAll('treeCpuMs(child.pid)', 'null'), loader: 'ts' };
           });
         },
       }],
@@ -195,9 +207,27 @@ describe('S-BTN-41 the runner', () => {
     home.write('.baton/courses/relay/legs/build.mjs', `${legFile(null)}\nexport { run } from './standard.mjs';\n`);
     home.commit();
     await home.post({ 'T-1': placed('filed', [], [['build', 'ready']]) });
+    let executor = 'builtin';
+    if (executorKind === 'pinned') {
+      const dir = join(home.dir, 'executor');
+      await build({
+        stdin: { resolveDir: process.cwd(), contents: `
+          import { builtinExecutor } from './src/runner/executor';
+          export function createExecutor() {
+            const inner = builtinExecutor();
+            return { ...inner, exec(handle, argv, options) {
+              return inner.exec(handle, argv, { ...options, env: { ...options.env, THIRD_HARNESS_DATA: ${JSON.stringify(executorData)} } });
+            } };
+          }` },
+        bundle: true, platform: 'node', format: 'esm', outfile: join(dir, 'executor.mjs'),
+      });
+      executor = `pinned:${dir}@sha256:${bundleDigest(dir)}`;
+    }
     const third: HarnessAdapter = {
       name: 'third-agent', agentCommand: 'node .baton/third-agent.mjs',
-      activityPaths(checkout) { return [join(checkout, store)]; },
+      activityPaths: pathKind === 'callback'
+        ? (_checkout, { env }) => env.THIRD_HARNESS_DATA ? [join(env.THIRD_HARNESS_DATA, store)] : []
+        : [{ env: 'THIRD_HARNESS_DATA', path: store }],
       usage: () => ({ records: [], children: [] }),
     };
     vi.stubEnv('BATON_PARENT', undefined);
@@ -205,11 +235,13 @@ describe('S-BTN-41 the runner', () => {
     vi.stubEnv('BATON_KEY', undefined);
     vi.stubEnv('BATON_KEY_FILE', undefined);
     vi.stubEnv('HOME', home.dir);
+    vi.stubEnv('THIRD_HARNESS_DATA', runnerData);
+    vi.stubEnv('BATON_AGENT_WRAPPER', undefined);
     const handlers = new Set(process.listeners('SIGTERM'));
     let finished = false;
     const running = runMain([
       '--harness', third.name, '--home', home.dir, '--hostname', 'vm-a', '--session', 'third-harness',
-      '--url', ORIGIN, '--repository', 'docs', '--executor', 'builtin', '--beat-every', '50',
+      '--url', ORIGIN, '--repository', 'docs', '--executor', executor, '--beat-every', '50',
     ], { harnesses: [...HARNESS_ADAPTERS, third], transport: hostCall, fetch: () => {}, log: () => {} })
       .then((code) => ({ code }), (error: unknown) => ({ error }))
       .finally(() => { finished = true; });
@@ -222,7 +254,8 @@ describe('S-BTN-41 the runner', () => {
       }, (values) => values.length > 0, 'the leg to end');
       expect(await rows('SELECT end_reason FROM claims')).toEqual([{ end_reason: 'suspended:built' }]);
       expect(await rows('SELECT harness FROM runners WHERE session_name = ?', 'third-harness')).toEqual([{ harness: third.name }]);
-      expect(readFileSync(join(home.dir, store), 'utf8')).toBe('active\n'.repeat(24));
+      expect(readFileSync(join(executorData, store), 'utf8')).toBe('active\n'.repeat(24));
+      if (executorKind === 'pinned') expect(existsSync(join(runnerData, store))).toBe(false);
     } finally {
       if (!finished) drain?.('SIGTERM');
       try { expect(await running).toEqual({ code: 0 }); } finally { vi.unstubAllEnvs(); }
