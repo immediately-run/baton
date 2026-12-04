@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parseArgs } from 'node:util';
+import { parseArgs as parseDoctorArgs } from 'node:util';
 import { DEFAULT_URL } from '../client/config.mjs';
 import { clientVersion, workingTreeOf } from '../client/version.mjs';
 import { signingKey } from '../client/sign.mjs';
@@ -135,7 +135,7 @@ export async function doctorMain(argv: string[], fetchImpl = fetch, env = proces
   out: (line: string) => void = (line) => { process.stdout.write(`${line}\n`); }): Promise<number> {
   let flags;
   try {
-    flags = parseArgs({ args: argv, options: {
+    flags = parseDoctorArgs({ args: argv, options: {
       role: { type: 'string', default: 'runner' }, json: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
       identity: { type: 'string', short: 'i' }, url: { type: 'string' }, repository: { type: 'string' }, home: { type: 'string' },
       hostname: { type: 'string' }, harness: { type: 'string' }, capabilities: { type: 'string' }, config: { type: 'string' },
