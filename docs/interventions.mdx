@@ -3533,3 +3533,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** The owner, 2026-12-04: "1: yes 2: yes 3: a 4: retry" (file the forge-retry ticket; move bering and vltava2 to a main with B-442; B-394 item 6 option a; retry B-290, and B-288 and B-400 if they time out)
 - **Resolution:** 1: filed B-489 (#656, merge on green CI and guard 0). 2: cloned ~/factory/baton-cli-f7a69036 at f7a69036 (main, has B-442 20e6cfc3), npm ci (the same three install scripts skipped as 6ffa5c94); new ~/factory/bin/start-runner-f7a69036-fhee7f5c9-c4.sh (only BATON_CLI_PIN and CLI changed; executor and the 3600 s bound unchanged); SIGTERM to 1681795 to drain, restart-f7a.sh starts the new script when it exits; relayed the owner's yes to vltava2-1202. After the restart: retry B-156, B-158, R3-1264, B-369 and B-452 so each opens its dependency decision. 3: a subagent implements a on #634's branch locally; push after review of the commit (B-394 is closed at fixed, so it also needs reopening). 4: retried B-290 with the owner key
 - **Autonomous handling:** -
+
+## 2026-12-04 23:20 — vltava2 drained: S-BTN-12 30 s timeouts on every test run
+
+- **Host:** vltava2
+- **Tickets:** B-467, B-379, B-393, B-468, B-377, B-370, B-165, B-367
+- **Why it was needed:** Reported by the vltava2-1202 session. Three create-pr-forge tests (S-BTN-12) time out at 30 s on vltava2's 2 physical cores even on main (fc337537), so every run-tests is red and the fix legs push nothing (B-467, B-379, B-393, B-468, B-377). On the owner's word in that session ("Drain until fixed"), one SIGTERM at 22:20 UTC to session run-20261202-172854-r1, pid 2423890; B-370's fix leg finishes, then the runner exits. vltava2 confirms its executor pin, Fieldhouse ee7f5c9 sandbox/e2b/executor sha256:7fde2a5866a9150b11bde614fcfd7639ecf30260de75f0c0cd307d265882cdad, matches bering's build. It saw the same contract-output failures on CLI 6ffa5c94 (B-165 and B-367 implement legs released cannot-finish:contract-output at filed), so it needs f7a69036 too
+- **Resolution:** drained; stopped until the VM is resized or the S-BTN-12 per-test bound is raised (B-481). The CLI move to f7a69036 waits for vltava2's return, with the owner's confirmation in that session
+- **Autonomous handling:** -
