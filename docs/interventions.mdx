@@ -3485,3 +3485,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-291's run-tests failed marking its draft ready (github fetch failed, socket closed): released transient, awaiting-sync. B-369's implement output std:ticket-dependency on B-45 ("R-BTN-136 secret sink is assigned to B-45 item 6"; no sink on main f9e03514) and was released contract-output, held. B-369's own title says it builds R-BTN-136's sink, so the two tickets overlap: which one builds it is the owner's
 - **Resolution:** dispatched baton-sync (run 47400999806); put B-369's scope to the owner
 - **Autonomous handling:** a dependency output could suspend for the owner instead of failing contract-output (as B-452)
+
+## 2026-12-04 20:44 — Dependency stops refused as contract-output: the pinned CLI predates B-442
+
+- **Host:** bering
+- **Tickets:** B-156, B-158, R3-1264, B-369, B-452, B-290, B-291, B-371
+- **Why it was needed:** Implement legs for B-156 (needs B-422), R3-1264 (B-45) and B-158 (B-77), like B-369 (B-45) and B-452 (B-140) before them, ended with a std:ticket-dependency@1 output, the dependency stop of R-BTN-110 (§5.4) that B-442 (20e6cfc3, 2026-12-02) declared in the course graph. Bering's CLI 6ffa5c94 lacks B-442 (no std:ticket-dependency in src/shared/std.mjs), so the runner rejects the output as contract-output and holds each ticket instead of opening an implement-dependency owner decision. Also: B-288 and B-290 implement released leg-timeout at about 3 h (B-290 attempts-exhausted, held; B-288 reclaimed); B-291 (twice) and B-371 run-tests failed marking the draft ready (github fetch failed, socket closed) though GraphQL answers from this host; B-291 backing off, attempt 2 of 3
+- **Resolution:** put to the owner: move bering's (and vltava2's) CLI pin to a main that has B-442, then retry the five held tickets so each opens its dependency decision
+- **Autonomous handling:** the version skew proposal (handoff 2026-12-03) is meant to catch a course output a runner cannot carry before deployment
