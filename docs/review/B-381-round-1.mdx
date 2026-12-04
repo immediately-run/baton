@@ -1,0 +1,9 @@
+---
+title: B-381 review round 1
+description: Records the owner decision needed to settle the runner history read budget.
+---
+
+**Reviewed head:** `7cd556a720c98f09860378929b32803d8dca4300`.
+**Verdict:** [changes](https://github.com/immediately-run/baton/pull/615#issuecomment-7375094572) in [round 1](https://github.com/immediately-run/baton/pull/615#pullrequestreview-6167813387).
+
+- [Owner-only blocker](https://github.com/immediately-run/baton/pull/615#discussion_r4783189568): The three history lookups scaled with the live fleet, while the B-270 Brief called for a constant budget per poll. The choice was unresolved in this round. A later [PR comment relayed option (a)](https://github.com/immediately-run/baton/pull/615#issuecomment-7390845370), accepting the per-live-runner budget, and `7311fa72` reconciled the Brief and spec.
