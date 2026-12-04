@@ -30,6 +30,11 @@ S-BTN-276 and S-BTN-310 extensions: notices resolve only verified eligible recip
 - Existing role, repository and proof boundaries still pass their regression tests.
 - Update the corresponding spec statuses and regenerate the spec index.
 
+### Trust
+
+- An assignee from the ticket source is routing data, not identity proof (security model reaches 3 and 7). Resolve through verified links and current arena eligibility, and use only channels verified for their current version, apart from the verification codes themselves.
+- Authenticate due reads and delivery attestations against the arena's current notifier list, and check that each reported delivery refers to the relevant entry and recipient. Treat that report as evidence of delivery only, not a person's answer. Before using a decrypted secret, the notifier checks the person's signature, signed fields and version under R-BTN-208; apply R-BTN-207's destination restrictions before sending.
+
 ### Invariants
 
 - A person confers no role. Roles remain on keys; Baton keeps no groups.

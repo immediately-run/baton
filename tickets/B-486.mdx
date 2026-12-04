@@ -30,6 +30,11 @@ S-BTN-192 and S-BTN-310 extensions: guarded notifier list changes, metadata-only
 - Existing role, repository and proof boundaries still pass their regression tests.
 - Update the corresponding spec statuses and regenerate the spec index.
 
+### Trust
+
+- The authenticated person writes only their own channels and preferences. Only their SSH key can set a sealed secret. Validate metadata, strictly increasing versions and the current recipient list before storage; the server cannot verify the encrypted contents. Only a current arena notifier can rewrap the current version with its existing hash and the current recipients.
+- Only a current arena notifier registers a verification hash for the relevant channel and version. The person's signed confirmation must match that version and pass expiry and attempt checks. Only the authenticated `approvers.members` action changes the notifier list. Ticket text cannot authorize any of these writes (security model reach 3).
+
 ### Invariants
 
 - A person confers no role. Roles remain on keys; Baton keeps no groups.

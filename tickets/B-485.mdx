@@ -30,6 +30,11 @@ S-BTN-124, S-BTN-137 and S-BTN-321 extensions: self-consent, narrow scopes, shor
 - Existing role, repository and proof boundaries still pass their regression tests.
 - Update the corresponding spec statuses and regenerate the spec index.
 
+### Trust
+
+- The authenticated dashboard session approves the grant for its own person. Client-supplied scopes may narrow that session's permissions, not add a role or proof. Validate code and token bindings, expiry, refresh cap and inactivity before accepting a request, and obtain key confirmation where R-BTN-155 requires it.
+- A caller proposing an attestation or claim action cannot set the actor, writer role or claim holder. Derive those from the validated grant and Baton's claim record, not from ticket or client text (security model reach 3).
+
 ### Invariants
 
 - A person confers no role. Roles remain on keys; Baton keeps no groups.

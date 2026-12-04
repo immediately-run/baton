@@ -30,6 +30,11 @@ S-BTN-186 and S-BTN-310 extensions: notify preferences, verification and test di
 - Existing role, repository and proof boundaries still pass their regression tests.
 - Update the corresponding spec statuses and regenerate the spec index.
 
+### Trust
+
+- The local operator supplies the secret over stdin and chooses the channel, preferences or test request. Use the person's SSH key and authenticated routes; Baton verifies ownership and channel state rather than trusting CLI arguments as proof.
+- Use notifier keys from the authenticated Baton instance's current arena list, never from ticket or repository text (security model reach 3). Sign the canonical bundle locally and send only its metadata and ciphertext. Trust in that list, including the risk of an owner-added notifier, is bounded by R-BTN-208.
+
 ### Invariants
 
 - A person confers no role. Roles remain on keys; Baton keeps no groups.
