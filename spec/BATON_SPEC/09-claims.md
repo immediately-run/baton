@@ -136,11 +136,19 @@ is `active` until it ends `completed`, `released` or `reaped`.
 A claim ends with `POST /v1/runner/claims/{id}/end`. Its body, stated here once: `end_reason`,
 `reached`, `verdict?`, and as applicable `spawned` (R-BTN-86), `outputs` (an `end: done`
 finishing its running leg at an end station only), `detail`, `ended_at_sha` (R-BTN-8; a completed end's only),
-`prerequisite` (R-BTN-126), `exit_status` (R-BTN-153), `scope_exceeded` (§12.9), `session_url`
+`finished_self_loop`, `prerequisite` (R-BTN-126), `exit_status` (R-BTN-153), `scope_exceeded` (§12.9), `session_url`
 (R-BTN-113) and `local_order` (R-BTN-202).
 
+- **`finished_self_loop`** may only be `true`, on a suspension carrying `ended_at_sha` at the
+  claim's current station. It reports a completed run when the running leg has that station as
+  an outcome in the current graph. If only the pinned graph had that self-loop and the station
+  and leg still exist in the current graph, Baton accepts an ordinary suspension at the claim's
+  station (R-BTN-71), without recording the run as finished, even if the leg now leaves a
+  different station. If a course change removes the running leg or its station before this end,
+  Baton refuses the report as `off-graph` and the runner retries as a `released:course-changed`
+  end under R-BTN-64, without the flag or completion evidence. Other reports of a loop are refused.
 - **An end records no arrival that needs a selection** (R-BTN-83). A suspension or release
-  rests at the running leg's `from`, or at the station the claim's last finishing `advance`
+  rests at the running leg's departure station (R-BTN-71), or at the station the claim's last finishing `advance`
   reached; an `end: done` finishes the running leg at an end station, follows a finishing
   `advance` that reached one, or ends a claim on a ticket the latest snapshot shows closed as
   done (R-BTN-10).
