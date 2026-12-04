@@ -380,7 +380,8 @@ describe('S-BTN-243 bounded reads without changing matching', { timeout: 120_000
     { expedited: 50, blocked: [180, ...Array.from({ length: 50 }, (_, i) => i + 1)], winner: 51 },
     { expedited: 50, blocked: [180, ...Array.from({ length: 130 }, (_, i) => i + 1)], winner: 131 },
     { expedited: 100, blocked: [130], winner: 81 },
-  ])('S-BTN-243: cold full-lane claim matches the 50-result reference ($expedited expedited, blocked ranks $blocked)', async ({ expedited, blocked, winner }) => {
+    { expedited: 51, blocked: [131, ...Array.from({ length: 49 }, (_, i) => i + 1)], expires: 130, winner: 50 },
+  ])('S-BTN-243: cold full-lane claim matches the 50-result reference ($expedited expedited, blocked ranks $blocked)', async ({ expedited, blocked, winner, expires }) => {
     const now = Date.now() + 3_600_000;
     await setClock(now);
     const { git, idle } = await busyBoard();
@@ -399,6 +400,7 @@ describe('S-BTN-243 bounded reads without changing matching', { timeout: 120_000
     for (const rank of blocked) {
       await seedTicketBlock({ repository_id: 'docs', ticket_id: `docs:T-${rank}`, leg: 'implement', kind: 'resource', ref: 'llm:limited', since: now });
     }
+    if (expires) await seedTicketOverride({ ticket_id: `docs:T-${expires}`, hold: 0, retry_after: now + 1, set_by: 'test', set_at: now });
     const expected = `docs:T-${winner}`;
     await withCore((c) => { c.claims.reference = true; });
     try {
@@ -409,9 +411,29 @@ describe('S-BTN-243 bounded reads without changing matching', { timeout: 120_000
       expect(await reference.json()).toMatchObject({ ticket_id: expected });
     } finally { await withCore((c) => { c.claims.reference = false; }); }
 
-    const claim = await measure(() => claimItem('vm-a', idle.secret));
+    let advanceCount = 0;
+    const restore = expires ? await withCore((c) => {
+      const { candidates } = c.claims;
+      const originalClock = c.now;
+      c.claims.candidates = (...args) => {
+        const page = candidates.call(c.claims, ...args);
+        if (args[1] === 0 && advanceCount++ === 0) {
+          expect(page).toHaveLength(50);
+          expect(page.at(-1)?.id).toBe('docs:T-180');
+          // T-130 is now ready, but sorts before the tail of the page already read.
+          c.now = () => now + 1;
+        }
+        return page;
+      };
+      return () => { c.claims.candidates = candidates; c.now = originalClock; };
+    }) : undefined;
+    const claim = await (async () => {
+      try { return await measure(() => claimItem('vm-a', idle.secret)); }
+      finally { if (restore) await withCore(restore); }
+    })();
+    if (expires) expect(advanceCount).toBe(1);
     expect(claim.value).toMatchObject({ status: 200, json: { ticket_id: expected } });
-    if (HOST === 'cloudflare' && expedited === 50) {
+    if (HOST === 'cloudflare' && (expedited === 50 || expires)) {
       expect(claim.read, '50-expedited cold claim rows_read').toBeLessThanOrEqual(300);
     }
   });

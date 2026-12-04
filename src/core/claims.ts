@@ -171,11 +171,34 @@ interface Candidate {
 }
 
 type CandidateGroup = { repository_id: string; course_id: string; weight: number; min_runner_version: number; observation: number };
+type CandidateKey = [number, number, number, number, number, string];
+type CandidatePage = { cursor: CandidateKey; count: number };
+type PackedCandidate = { row: Candidate; key: CandidateKey; retryAfter: number | null };
+
+/** The ready_tickets_order index key within a group, including SQLite's null sentinels. */
+function candidateKey(c: Candidate): CandidateKey {
+  return [-c.expedite, c.to_end, Number(c.rank == null), c.rank ?? 0, c.ready_since ?? -1, c.id];
+}
+
+function compareCandidateKeys(a: CandidateKey, b: CandidateKey): number {
+  // Ticket IDs are ASCII, so JS and SQLite BINARY order agree on the tie-break.
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] < b[i]) return -1;
+    if (a[i] > b[i]) return 1;
+  }
+  return 0;
+}
+
+function rememberCandidatePage(pages: Map<string, CandidatePage> | undefined, group: string, rows: Candidate[]) {
+  const last = rows.at(-1);
+  if (last) pages?.set(group, { cursor: candidateKey(last), count: last.n });
+}
 
 interface CandidateRead {
   // The runner, repository scope and leg filter stay fixed across one claim decision.
   groups?: CandidateGroup[];
   filters: Map<string, { allowed: string[]; caps: string } | null>;
+  pages: Map<string, CandidatePage>;
 }
 
 interface ClaimPrefix {
@@ -204,7 +227,7 @@ interface RequestCache {
   unsigned: Set<string> | null;
   intake: Map<string, 'open' | 'closed'>;
   item: Map<string, ItemFacts | null>;
-  candidatePages: Map<string, { cursor: [number, number, number, number, number, string]; count: number }>;
+  candidatePages: Map<string, CandidatePage>;
   override: Map<string, { expedite: number; hold: number; hold_reason: string | null; retry_after: number | null } | null>;
 }
 
@@ -854,6 +877,7 @@ export class Claims {
        WHERE p.cutover_at IS NOT NULL AND p.retired_at IS NULL${repository ? " AND k.repository_id = ?" : ""}
        ORDER BY k.repository_id, k.id`, ...(repository ? [repository] : []));
     if (scan) scan.groups = groups;
+    const pages = scan?.pages ?? this.cache?.candidatePages;
     const out: Candidate[] = [];
     const effectiveCaps = `SELECT capability FROM runner_effective_caps WHERE runner_id = ? AND repository_id IN ('', ?)
       AND capability NOT IN (SELECT value FROM json_each(?))`;
@@ -880,7 +904,7 @@ export class Claims {
       if (!filters) continue;
       // The first read still supplies the full stale-skills probe for an old course.
       const size = r9 ? batch : 50;
-      const prior = page > 0 ? this.cache?.candidatePages.get(key) : undefined;
+      const prior = page > 0 ? pages?.get(key) : undefined;
       if (prior && prior.count < page * size) continue;
       const cursor = prior?.cursor;
       const after = cursor ? `AND (-q.expedite, q.to_end, q.rank IS NULL, COALESCE(q.rank, 0), COALESCE(q.ready_since, -1), q.ticket_id) > (?, ?, ?, ?, ?, ?)` : '';
@@ -899,45 +923,50 @@ export class Claims {
         g.repository_id, g.course_id, g.observation, this.c.now(),
         JSON.stringify(filters.allowed), filters.caps, w.id, ...(cursor ?? []), size, ...(page > 0 && !prior ? [page * size] : []));
       const found = result.map((r, i) => ({ ...r, weight: g.weight, r9, n: page * size + i + 1 }));
-      const last = found.at(-1);
-      if (last) this.cache?.candidatePages.set(key, {
-        cursor: [-last.expedite, last.to_end, Number(last.rank == null), last.rank ?? 0, last.ready_since ?? -1, last.id],
-        count: page * size + found.length,
-      });
+      rememberCandidatePage(pages, key, found);
       out.push(...found);
     }
     return out;
   }
 
-  /** Reconstruct the indexed candidate pages, before applying offer gates. Rejections
-   * still occupy a slot on their original page, exactly as they do in the index walk. */
-  private packedCandidateGroups(w: RunnerFacts, scan: CandidateRead, facts: Iterable<QueueFact>): Map<string, Candidate[]> {
+  /** Reconstruct the static part of the indexed candidate filter and order. */
+  private packedCandidateGroups(w: RunnerFacts, scan: CandidateRead, facts: Iterable<QueueFact>): Map<string, PackedCandidate[]> {
     const groups = new Map((scan.groups ?? []).map((g) => [`${g.repository_id}\0${g.course_id}`, g]));
     const filters = new Map([...scan.filters].flatMap(([key, f]) => f ? [[key, {
       legs: new Set(f.allowed), caps: new Set(Object.keys(JSON.parse(f.caps) as Record<string, number>)),
     }] as const] : []));
     const tags = new Set(w.tags);
-    const now = this.c.now();
-    const out = new Map<string, Candidate[]>();
+    const out = new Map<string, PackedCandidate[]>();
     for (const q of facts) {
       const key = `${q.repository_id}\0${q.course_id}`;
       const g = groups.get(key);
       const f = filters.get(key);
-      if (!g || !f || !q.candidate || q.last_end_observation >= g.observation || (q.retry_after != null && q.retry_after > now)
+      if (!g || !f || !q.candidate || q.last_end_observation >= g.observation
         || !f.legs.has(q.leg) || q.candidate.required_caps.some((cap) => !f.caps.has(cap)) || q.bars.some((tag) => tags.has(tag))) continue;
       const { to_end, rank, ready_since, expedite } = q.candidate;
       const rows = out.get(key) ?? [];
-      rows.push({ id: q.ticket_id, repository_id: q.repository_id, course_id: q.course_id, weight: g.weight,
-        to_end, rank, ready_since, expedite, r9: 1, n: 0 });
+      const row = { id: q.ticket_id, repository_id: q.repository_id, course_id: q.course_id, weight: g.weight,
+        to_end, rank, ready_since, expedite, r9: 1, n: 0 };
+      rows.push({ row, key: candidateKey(row), retryAfter: q.retry_after });
       out.set(key, rows);
     }
-    for (const rows of out.values()) {
-      // This is the index order, not the saturated lane's final ordinaryOrder.
-      // Ticket IDs are ASCII, so JS and SQLite BINARY order agree on the tie-break.
-      rows.sort((a, b) => b.expedite - a.expedite || a.to_end - b.to_end || Number(a.rank == null) - Number(b.rank == null)
-        || (a.rank ?? 0) - (b.rank ?? 0) || (a.ready_since ?? -1) - (b.ready_since ?? -1) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-      rows.forEach((row, i) => { row.n = i + 1; });
+    for (const rows of out.values()) rows.sort((a, b) => compareCandidateKeys(a.key, b.key));
+    return out;
+  }
+
+  /** Continue after the actual tail, not an offset into today's eligible rows: a backoff
+   * can expire between pages. Offer rejections still occupy a slot, as in the index walk. */
+  private packedCandidatePage(rows: readonly PackedCandidate[], pages: Map<string, CandidatePage>, group: string, batch: number): Candidate[] {
+    const prior = pages.get(group);
+    if (!prior) return [];
+    const now = this.c.now();
+    const out: Candidate[] = [];
+    for (const { row, key, retryAfter } of rows) {
+      if (compareCandidateKeys(key, prior.cursor) <= 0 || (retryAfter != null && retryAfter > now)) continue;
+      out.push({ ...row, n: prior.count + out.length + 1 });
+      if (out.length === batch) break;
     }
+    rememberCandidatePage(pages, group, out);
     return out;
   }
 
@@ -964,7 +993,7 @@ export class Claims {
     if (out) out.full = full;
     const lazy = !this.reference;
     const facts = projected ? new Map(this.queueFacts(w).map((q) => [q.ticket_id, q])) : null;
-    let packedGroups: Map<string, Candidate[]> | undefined;
+    let packedGroups: Map<string, PackedCandidate[]> | undefined;
     const packedPass = new Map<string, boolean>();
     const passes = (q: QueueFact) => this.memo(packedPass, q.ticket_id, () => this.queueOfferExclusion(w, q, this.c.now()) === null);
     // B-239: for a small prefix, don't read 50 candidates before checking the first ten.
@@ -980,13 +1009,14 @@ export class Claims {
       let read: Candidate[];
       if (page === 0 && lazy) {
         // A full lane uses the reference page size even for the short probe.
-        if (probe) probe.scan = { filters: new Map() };
+        if (probe) probe.scan = { filters: new Map(), pages: new Map() };
         const all = (full ? out?.page0 : undefined) ?? this.candidates(w, 0, false, null, undefined, batch, only, repository, out?.scan);
         if (out) out.page0 = all;
         read = all.filter((r) => r.r9);
       } else if (facts && out?.scan && wanted) {
-        packedGroups ??= this.packedCandidateGroups(w, out.scan, facts.values());
-        read = wanted.flatMap((key) => packedGroups!.get(key)?.slice(page * batch, (page + 1) * batch) ?? []);
+        const scan = out.scan;
+        const packed = packedGroups ??= this.packedCandidateGroups(w, scan, facts.values());
+        read = wanted.flatMap((key) => this.packedCandidatePage(packed.get(key) ?? [], scan.pages, key, batch));
       } else {
         // With the lane full, expedited rows are the first sorted run. Once it cannot
         // contribute more to the merged prefix, page only the unexpedited run.
