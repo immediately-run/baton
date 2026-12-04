@@ -41,6 +41,13 @@ const observedCode = (ticketId: string) => rows(`SELECT d.value->>'code' AS code
 const sameProjection = async () => {
   expect(await rows('SELECT * FROM ready_ticket_source EXCEPT SELECT * FROM ready_tickets')).toEqual([]);
   expect(await rows('SELECT * FROM ready_tickets EXCEPT SELECT * FROM ready_ticket_source')).toEqual([]);
+  const packed = `SELECT f.value->>'ticket_id', f.value->>'repository_id', f.value->>'course_id', f.value->>'leg',
+    f.value->>'$.candidate.expedite', f.value->>'$.candidate.to_end', f.value->>'$.candidate.rank',
+    f.value->>'$.candidate.ready_since', f.value->>'retry_after', f.value->>'last_end_observation',
+    f.value->>'$.candidate.required_caps'
+    FROM queue_observation_pages p, json_each(p.payload) f WHERE json_type(f.value, '$.candidate') = 'object'`;
+  expect(await rows(`${packed} EXCEPT SELECT * FROM ready_tickets`)).toEqual([]);
+  expect(await rows(`SELECT * FROM ready_tickets EXCEPT ${packed}`)).toEqual([]);
 };
 
 async function busyBoard() {
@@ -72,6 +79,7 @@ describe('S-BTN-243 bounded reads without changing matching', { timeout: 120_000
       .add('RUNNER', { requires: ['runner:demo'] }).add('MISSES', { requires: ['key:other'] });
     expect((await git.post()).status).toBe(200);
     await cutover();
+    await sameProjection();
     const w = await register('vm-a', { capabilities: ['key:one', 'runner:demo'] });
     const agreement = async (ids: string[]) => {
       await withCore((c) => {
@@ -367,6 +375,10 @@ describe('S-BTN-243 bounded reads without changing matching', { timeout: 120_000
     { expedited: 50, blocked: [180], winner: 1 },
     { expedited: 50, blocked: [180, 1], winner: 2 },
     { expedited: 50, blocked: [180, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10], winner: 11 },
+    { expedited: 50, blocked: [180, ...Array.from({ length: 20 }, (_, i) => i + 1)], winner: 21 },
+    { expedited: 50, blocked: [180, ...Array.from({ length: 49 }, (_, i) => i + 1)], winner: 50 },
+    { expedited: 50, blocked: [180, ...Array.from({ length: 50 }, (_, i) => i + 1)], winner: 51 },
+    { expedited: 50, blocked: [180, ...Array.from({ length: 130 }, (_, i) => i + 1)], winner: 131 },
     { expedited: 100, blocked: [130], winner: 81 },
   ])('S-BTN-243: cold full-lane claim matches the 50-result reference ($expedited expedited, blocked ranks $blocked)', async ({ expedited, blocked, winner }) => {
     const now = Date.now() + 3_600_000;

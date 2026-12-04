@@ -144,12 +144,14 @@ interface ItemFacts {
   station: { station: string; path: Step[]; next_leg: string | null; to_end: number; handoff_url: string | null } | null;
 }
 
-type QueueFact = Queued & {
+type QueueFact = Omit<Queued, 'queued_since'> & {
+  queued_since: number | null;
   course_id: string; station: string; at_start: number; expedite: number; hold: number; retry_after: number | null;
   last_end_observation: number; unconfirmed: number; unfenced: number; blocked: number;
   requires: string[] | null; bars: string[]; resource_needs: string[]; resource_blocked: number;
   repos: string[];
   history: [credential: string, leg: string][] | string;
+  candidate: Pick<Candidate, 'to_end' | 'rank' | 'ready_since' | 'expedite'> & { required_caps: string[] } | null;
 };
 
 /** A row of the candidate query (§7.2). */
@@ -174,7 +176,6 @@ interface CandidateRead {
   // The runner, repository scope and leg filter stay fixed across one claim decision.
   groups?: CandidateGroup[];
   filters: Map<string, { allowed: string[]; caps: string } | null>;
-  ordinaryNext: Set<string>;
 }
 
 interface ClaimPrefix {
@@ -845,7 +846,7 @@ export class Claims {
    * The projection contains runner-independent facts; all runner gates remain authoritative.
    * JSON parameters below are small request-local sets, expanded once, never stored documents
    * expanded for every candidate. Page cursors live only for this synchronous decision. */
-  candidates(w: RunnerFacts, page = 0, rule9 = true, wanted: string[] | null = null, skipExpedited?: ReadonlySet<string>, batch = 50, only?: readonly string[], repository?: string, scan?: CandidateRead, settle?: (key: string, row: Candidate) => boolean): Candidate[] {
+  candidates(w: RunnerFacts, page = 0, rule9 = true, wanted: string[] | null = null, skipExpedited?: ReadonlySet<string>, batch = 50, only?: readonly string[], repository?: string, scan?: CandidateRead): Candidate[] {
     if (this.reference) return this.referenceCandidates(w, page, rule9, only, repository);
     const groups = scan?.groups ?? this.rows<CandidateGroup>(
       `SELECT k.repository_id, k.id AS course_id, p.weight, k.min_runner_version, h.observation
@@ -881,14 +882,9 @@ export class Claims {
       const size = r9 ? batch : 50;
       const prior = page > 0 ? this.cache?.candidatePages.get(key) : undefined;
       if (prior && prior.count < page * size) continue;
-      // When the boundary straddles the two runs, seek directly to the ordinary
-      // run. The tuple comparison alone can rescan the entire expedited prefix.
-      const seekOrdinary = page === 1 && prior?.cursor[0] === -1 && scan?.ordinaryNext.has(key);
-      const ordinaryOnly = seekOrdinary || skipExpedited?.has(key);
-      const cursor = seekOrdinary ? undefined : prior?.cursor;
+      const cursor = prior?.cursor;
       const after = cursor ? `AND (-q.expedite, q.to_end, q.rank IS NULL, COALESCE(q.rank, 0), COALESCE(q.ready_since, -1), q.ticket_id) > (?, ?, ?, ?, ?, ?)` : '';
-      const peek = page === 0 && r9 && scan ? 1 : 0;
-      const result = this.exec<Omit<Candidate, 'n' | 'r9' | 'weight'>>(
+      const result = this.rows<Omit<Candidate, 'n' | 'r9' | 'weight'>>(
         `SELECT q.ticket_id AS id, q.repository_id, q.course_id, q.expedite, q.to_end, q.rank, q.ready_since
          FROM ready_tickets q INDEXED BY ready_tickets_order
          WHERE q.repository_id = ? AND q.course_id = ?
@@ -897,27 +893,50 @@ export class Claims {
            AND NOT EXISTS (SELECT 1 FROM json_each(q.required_caps) r WHERE json_extract(?, '$.' || json_quote(r.value)) IS NULL)
            AND NOT EXISTS (SELECT 1 FROM ticket_bars b JOIN runner_tags t ON t.tag = b.tag
              WHERE b.ticket_id = q.ticket_id AND b.leg = q.leg AND t.runner_id = ?)
-           ${ordinaryOnly ? 'AND -q.expedite = 0' : ''} ${after}
-         ORDER BY ${seekOrdinary ? '' : '-q.expedite, '}q.to_end, q.rank IS NULL, COALESCE(q.rank, 0), COALESCE(q.ready_since, -1), q.ticket_id
+           ${skipExpedited?.has(key) ? 'AND -q.expedite = 0' : ''} ${after}
+         ORDER BY -q.expedite, q.to_end, q.rank IS NULL, COALESCE(q.rank, 0), COALESCE(q.ready_since, -1), q.ticket_id
          LIMIT ?${page > 0 && !prior ? ' OFFSET ?' : ''}`,
         g.repository_id, g.course_id, g.observation, this.c.now(),
-        JSON.stringify(filters.allowed), filters.caps, w.id, ...(cursor ?? []), size + peek, ...(page > 0 && !prior ? [page * size] : []));
-      const found: Candidate[] = [];
-      for (const r of settle ? result : result.toArray()) {
-        if (found.length === size) {
-          if (!r.expedite) scan?.ordinaryNext.add(key);
-          break;
-        }
-        const row = { ...r, weight: g.weight, r9, n: page * size + found.length + 1 };
-        found.push(row);
-        if (settle?.(key, row)) break;
-      }
+        JSON.stringify(filters.allowed), filters.caps, w.id, ...(cursor ?? []), size, ...(page > 0 && !prior ? [page * size] : []));
+      const found = result.map((r, i) => ({ ...r, weight: g.weight, r9, n: page * size + i + 1 }));
       const last = found.at(-1);
       if (last) this.cache?.candidatePages.set(key, {
         cursor: [-last.expedite, last.to_end, Number(last.rank == null), last.rank ?? 0, last.ready_since ?? -1, last.id],
         count: page * size + found.length,
       });
       out.push(...found);
+    }
+    return out;
+  }
+
+  /** Reconstruct the indexed candidate pages, before applying offer gates. Rejections
+   * still occupy a slot on their original page, exactly as they do in the index walk. */
+  private packedCandidateGroups(w: RunnerFacts, scan: CandidateRead, facts: Iterable<QueueFact>): Map<string, Candidate[]> {
+    const groups = new Map((scan.groups ?? []).map((g) => [`${g.repository_id}\0${g.course_id}`, g]));
+    const filters = new Map([...scan.filters].flatMap(([key, f]) => f ? [[key, {
+      legs: new Set(f.allowed), caps: new Set(Object.keys(JSON.parse(f.caps) as Record<string, number>)),
+    }] as const] : []));
+    const tags = new Set(w.tags);
+    const now = this.c.now();
+    const out = new Map<string, Candidate[]>();
+    for (const q of facts) {
+      const key = `${q.repository_id}\0${q.course_id}`;
+      const g = groups.get(key);
+      const f = filters.get(key);
+      if (!g || !f || !q.candidate || q.last_end_observation >= g.observation || (q.retry_after != null && q.retry_after > now)
+        || !f.legs.has(q.leg) || q.candidate.required_caps.some((cap) => !f.caps.has(cap)) || q.bars.some((tag) => tags.has(tag))) continue;
+      const { to_end, rank, ready_since, expedite } = q.candidate;
+      const rows = out.get(key) ?? [];
+      rows.push({ id: q.ticket_id, repository_id: q.repository_id, course_id: q.course_id, weight: g.weight,
+        to_end, rank, ready_since, expedite, r9: 1, n: 0 });
+      out.set(key, rows);
+    }
+    for (const rows of out.values()) {
+      // This is the index order, not the saturated lane's final ordinaryOrder.
+      // Ticket IDs are ASCII, so JS and SQLite BINARY order agree on the tie-break.
+      rows.sort((a, b) => b.expedite - a.expedite || a.to_end - b.to_end || Number(a.rank == null) - Number(b.rank == null)
+        || (a.rank ?? 0) - (b.rank ?? 0) || (a.ready_since ?? -1) - (b.ready_since ?? -1) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+      rows.forEach((row, i) => { row.n = i + 1; });
     }
     return out;
   }
@@ -945,7 +964,7 @@ export class Claims {
     if (out) out.full = full;
     const lazy = !this.reference;
     const facts = projected ? new Map(this.queueFacts(w).map((q) => [q.ticket_id, q])) : null;
-    const settled = new Set<string>();
+    let packedGroups: Map<string, Candidate[]> | undefined;
     const packedPass = new Map<string, boolean>();
     const passes = (q: QueueFact) => this.memo(packedPass, q.ticket_id, () => this.queueOfferExclusion(w, q, this.c.now()) === null);
     // B-239: for a small prefix, don't read 50 candidates before checking the first ten.
@@ -961,25 +980,18 @@ export class Claims {
       let read: Candidate[];
       if (page === 0 && lazy) {
         // A full lane uses the reference page size even for the short probe.
-        if (probe) probe.scan = { filters: new Map(), ordinaryNext: new Set() };
+        if (probe) probe.scan = { filters: new Map() };
         const all = (full ? out?.page0 : undefined) ?? this.candidates(w, 0, false, null, undefined, batch, only, repository, out?.scan);
         if (out) out.page0 = all;
         read = all.filter((r) => r.r9);
+      } else if (facts && out?.scan && wanted) {
+        packedGroups ??= this.packedCandidateGroups(w, out.scan, facts.values());
+        read = wanted.flatMap((key) => packedGroups!.get(key)?.slice(page * batch, (page + 1) * batch) ?? []);
       } else {
         // With the lane full, expedited rows are the first sorted run. Once it cannot
         // contribute more to the merged prefix, page only the unexpedited run.
         const skipExpedited = all && full && lazy ? new Set(wanted?.filter((k) => groups.get(k)!.passed[1] >= limit)) : undefined;
-        // The reference has already decided to visit this page. Once an ordinary
-        // row passes, the rest of the run cannot beat it. Only stop on keys where
-        // SQL and ordinaryOrder agree (null rank and ready time use different sentinels).
-        const settle = facts ? (key: string, row: Candidate) => {
-          if (row.expedite || row.rank == null || row.rank >= Number.MAX_SAFE_INTEGER || (row.ready_since ?? 0) <= 0) return false;
-          const fact = facts.get(row.id);
-          if (!fact || !passes(fact)) return false;
-          settled.add(key);
-          return true;
-        } : undefined;
-        read = this.candidates(w, page, false, wanted, skipExpedited, batch, only, repository, out?.scan, settle);
+        read = this.candidates(w, page, false, wanted, skipExpedited, batch, only, repository, out?.scan);
       }
       // Keep page membership and the existing stopping point, but gate a small prefix in
       // the order we'll actually return it. At most `limit` passes from any one page can
@@ -1031,7 +1043,7 @@ export class Claims {
           return [];
         }
       }
-      for (const [key, g] of groups) if (settled.has(key) || (counts.get(key) ?? 0) < batch) g.done = true;
+      for (const [key, g] of groups) if ((counts.get(key) ?? 0) < batch) g.done = true;
     }
     // Rule 2 (advice): past the lane's bound an expedited ticket loses its lane — it sorts as an
     // unexpedited one in the default order — before its group's places are numbered, so R-BTN-61's
@@ -1257,7 +1269,7 @@ export class Claims {
       const diagnoses: Diagnosis[] = [];
       for (const q of this.queueFacts(w)) {
         const { repository_id, ticket_id, leg, queued_since } = q;
-        if (ticket_id === taken || (only && !only.includes(leg))) continue;
+        if (queued_since == null || ticket_id === taken || (only && !only.includes(leg))) continue;
         const code = unsigned.has(repository_id) ? 'unsigned-control'
           : w.held >= this.claimBound(w, repository_id) ? 'max-claims'
             : this.queueOfferExclusion(w, q, now) ?? (floorBroken(q) ? 'floor-broken' : null);
