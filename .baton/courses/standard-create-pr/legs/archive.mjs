@@ -6863,8 +6863,9 @@ function dibberWords(settings, env2 = process.env) {
 // src/defaults/git.mjs
 import { execFile, execFileSync } from "node:child_process";
 import { accessSync, constants, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { homedir, platform, tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 // src/client/git-env.mjs
 var GIT_NONINTERACTIVE_ENV = {
@@ -6878,6 +6879,10 @@ var GIT_NONINTERACTIVE_ENV = {
 var GIT_TIMEOUT_MS = 3e4;
 var argv = (root3, args) => root3 == null ? args : ["-C", root3, ...args];
 var { GIT_SSH_COMMAND: defaultSsh, ...noPrompts } = GIT_NONINTERACTIVE_ENV;
+var installedSsh = () => {
+  const asset = true ? false : "./baton-transport/ssh";
+  return asset && fileURLToPath(new URL(asset, import.meta.url));
+};
 var limits = ({ timeoutMs = GIT_TIMEOUT_MS, cwd, env: env2, maxBuffer = 16 << 20 }) => ({
   cwd,
   timeout: timeoutMs,
@@ -6888,10 +6893,21 @@ var limits = ({ timeoutMs = GIT_TIMEOUT_MS, cwd, env: env2, maxBuffer = 16 << 20
 function prepareSshFallback(env2) {
   if (env2.GIT_SSH_COMMAND != null || env2.GIT_SSH != null) return () => {
   };
-  for (const location of [() => resolve(tmpdir()), homedir]) {
+  const installed = installedSsh();
+  if (installed) {
+    try {
+      accessSync(installed, constants.X_OK);
+      env2.GIT_SSH = installed;
+      return () => {
+      };
+    } catch (e) {
+      if (!e?.code) throw e;
+    }
+  }
+  const locations = /* @__PURE__ */ new Set([resolve(tmpdir()), homedir(), ...platform() === "win32" ? [] : ["/tmp"]]);
+  for (const base of locations) {
     let dir;
     try {
-      const base = location();
       if (!isAbsolute(base)) continue;
       dir = mkdtempSync(join(base, "baton-ssh-"));
       const path = join(dir, "ssh");
@@ -7723,7 +7739,7 @@ import { default as default2 } from "node:path";
 import { default as default3 } from "node:process";
 
 // node_modules/vfile/lib/minurl.js
-import { fileURLToPath } from "node:url";
+import { fileURLToPath as fileURLToPath2 } from "node:url";
 
 // node_modules/vfile/lib/minurl.shared.js
 function isUrl(fileUrlOrPath) {
@@ -7907,7 +7923,7 @@ var VFile = class {
    */
   set path(path) {
     if (isUrl(path)) {
-      path = fileURLToPath(path);
+      path = fileURLToPath2(path);
     }
     assertNonEmpty(path, "path");
     if (this.path !== path) {

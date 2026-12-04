@@ -406,8 +406,9 @@ function dibberWords(settings, env = process.env) {
 // src/defaults/git.mjs
 import { execFile, execFileSync } from "node:child_process";
 import { accessSync, constants, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { homedir as homedir2, tmpdir } from "node:os";
+import { homedir as homedir2, platform, tmpdir } from "node:os";
 import { isAbsolute, join as join3, resolve as resolve2 } from "node:path";
+import { fileURLToPath } from "node:url";
 
 // src/client/git-env.mjs
 var GIT_NONINTERACTIVE_ENV = {
@@ -421,6 +422,10 @@ var GIT_NONINTERACTIVE_ENV = {
 var GIT_TIMEOUT_MS = 3e4;
 var argv = (root, args) => root == null ? args : ["-C", root, ...args];
 var { GIT_SSH_COMMAND: defaultSsh, ...noPrompts } = GIT_NONINTERACTIVE_ENV;
+var installedSsh = () => {
+  const asset = true ? false : "./baton-transport/ssh";
+  return asset && fileURLToPath(new URL(asset, import.meta.url));
+};
 var limits = ({ timeoutMs = GIT_TIMEOUT_MS, cwd, env, maxBuffer = 16 << 20 }) => ({
   cwd,
   timeout: timeoutMs,
@@ -431,10 +436,21 @@ var limits = ({ timeoutMs = GIT_TIMEOUT_MS, cwd, env, maxBuffer = 16 << 20 }) =>
 function prepareSshFallback(env) {
   if (env.GIT_SSH_COMMAND != null || env.GIT_SSH != null) return () => {
   };
-  for (const location of [() => resolve2(tmpdir()), homedir2]) {
+  const installed = installedSsh();
+  if (installed) {
+    try {
+      accessSync(installed, constants.X_OK);
+      env.GIT_SSH = installed;
+      return () => {
+      };
+    } catch (e) {
+      if (!e?.code) throw e;
+    }
+  }
+  const locations = /* @__PURE__ */ new Set([resolve2(tmpdir()), homedir2(), ...platform() === "win32" ? [] : ["/tmp"]]);
+  for (const base of locations) {
     let dir;
     try {
-      const base = location();
       if (!isAbsolute(base)) continue;
       dir = mkdtempSync(join3(base, "baton-ssh-"));
       const path = join3(dir, "ssh");

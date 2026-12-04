@@ -51,6 +51,7 @@ async function bundleSource(contents: string): Promise<Buffer> {
     absWorkingDir: packageRoot(), stdin: { contents, sourcefile: 'baton-default-entry.ts', resolveDir: packageRoot() },
     // Keep dependency paths relative to this checkout even when the test gate links node_modules.
     preserveSymlinks: true,
+    define: { __BATON_SSH_ASSET__: 'false' },
     write: false, bundle: true, platform: 'node', format: 'esm', target: 'node22', logLevel: 'warning',
   });
   return Buffer.from(result.outputFiles[0].contents);

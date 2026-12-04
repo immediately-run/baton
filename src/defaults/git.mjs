@@ -1,14 +1,23 @@
 // One argv-only git seam for the CLI, defaults and runner (B-94, S-BTN-41).
 import { execFile, execFileSync } from 'node:child_process';
 import { accessSync, constants, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { homedir, platform, tmpdir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { GIT_NONINTERACTIVE_ENV } from '../client/git-env.mjs';
 
 export const GIT_TIMEOUT_MS = 30_000;
 
 const argv = (root, args) => root == null ? args : ['-C', root, ...args];
 const { GIT_SSH_COMMAND: defaultSsh, ...noPrompts } = GIT_NONINTERACTIVE_ENV;
+// Checkout bundles sit one level below the package root; the installed CLI and
+// direct source import have the helper beside the module. Portable course bundles
+// have no accompanying executable and keep the self-contained fallback below.
+/* global __BATON_SSH_ASSET__ */
+const installedSsh = () => {
+  const asset = typeof __BATON_SSH_ASSET__ !== 'undefined' ? __BATON_SSH_ASSET__ : './baton-transport/ssh';
+  return asset && fileURLToPath(new URL(asset, import.meta.url));
+};
 const limits = ({ timeoutMs = GIT_TIMEOUT_MS, cwd, env, maxBuffer = 16 << 20 }) => ({
   cwd,
   timeout: timeoutMs,
@@ -23,10 +32,22 @@ const limits = ({ timeoutMs = GIT_TIMEOUT_MS, cwd, env, maxBuffer = 16 << 20 }) 
 // "ssh" so Git recognizes the OpenSSH variant without probing it.
 function prepareSshFallback(env) {
   if (env.GIT_SSH_COMMAND != null || env.GIT_SSH != null) return () => {};
-  for (const location of [() => resolve(tmpdir()), homedir]) {
+  const installed = installedSsh();
+  if (installed) {
+    try {
+      accessSync(installed, constants.X_OK);
+      env.GIT_SSH = installed;
+      return () => {};
+    } catch (e) {
+      if (!e?.code) throw e;
+    }
+  }
+  // Standalone stubs can also try the OS default on Unix when TMPDIR has
+  // been redirected to a mount unsuitable for an executable.
+  const locations = new Set([resolve(tmpdir()), homedir(), ...(platform() === 'win32' ? [] : ['/tmp'])]);
+  for (const base of locations) {
     let dir;
     try {
-      const base = location();
       if (!isAbsolute(base)) continue;
       dir = mkdtempSync(join(base, 'baton-ssh-'));
       const path = join(dir, 'ssh');
