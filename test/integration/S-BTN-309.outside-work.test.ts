@@ -1,7 +1,8 @@
 // S-BTN-309 work done outside Baton (BATON_SPEC §15): the sync finds, and core places.
 import { expect, it } from 'vitest';
 import homeCreatePr from '../../.baton/courses/create-pr/course.json';
-import { INFERS, course, Git, cutover, rows, claimItem, claimRow, register, advance, endClaim, withCore, seedClaim, seedSyncJournal, setClock, seedRepositoryPolicyIn, setRepositoryRetry, evidenceFound, recommended, placed, syncCall, observe } from '../helpers';
+import { INFERS, course, Git, cutover, rows, claimItem, claimRow, register, advance, endClaim, withCore, seedClaim, seedSyncJournal, setClock, seedRepositoryPolicyIn, setRepositoryRetry, evidenceFound, recommended, placed, syncCall, observe, keyCall } from '../helpers';
+import { makeKey } from '../lib/sshKeys';
 import { CREATE_PR_COURSE, CREATE_SPEC_COURSE, REVIEW_PR_COURSE, stationsPr, stationsReviewPr, type PrFact } from '../../src/defaults/course-pr';
 import { graphOf } from '../../src/core/graph';
 import { validateCourse } from '../../src/core/course';
@@ -420,6 +421,46 @@ it('keeps a partial merge as evidence without suppressing the current-head verdi
     .toMatchObject([{ leg: 'pushed-by-hand', reached: 'spec-open', next: 'review' }]);
 });
 
+it.each(['verdict', 'continuation'])('applies a hand push even when the newer verdict has an exhausted %s', async (exhausted) => {
+  const graph = structuredClone(CREATE_PR_COURSE);
+  if (exhausted === 'continuation') graph.legs.merge.max_runs = 1;
+  const git = await setup(graph);
+  const open = pr(1, { head: 'work/B-166', state: 'open', author: 'author' });
+  expect(await git.post({ attestations: classify([open]) })).toMatchObject({ status: 200 });
+  const count = exhausted === 'verdict' ? 3 : 1;
+  for (let i = 1; i <= count; i++) {
+    const ref = `${open.url}#pullrequestreview-${i}`;
+    expect(await git.refresh({ attestations: [{ type: 'std:arrival@1', ticket: 'B-166', ref,
+      value: { leg: 'reviewed-by-hand', reached: 'reviewed', next: 'merge' } }] })).toMatchObject({ status: 200 });
+  }
+  if (exhausted === 'continuation') {
+    const runner = await register('vm-a', { ...INFERS, courses: [{ repository: 'docs', course: 'roadmap-pr', version: 3 }] });
+    const { json: { claim_id: id } } = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:B-166' });
+    expect(await advance('vm-a', runner.secret, id, { leg: 'merge' })).toMatchObject({ status: 200 });
+    expect(await endClaim('vm-a', runner.secret, id, { reached: 'reviewed', end_reason: 'suspended:reviewed', next: 'fix',
+      ended_at_sha: sha(2), finished_self_loop: true })).toMatchObject({ status: 200 });
+    expect(await git.refresh(evidenceFound(id, sha(2), 'B-166'))).toMatchObject({ status: 200 });
+  }
+  const baton = await withCore((core) => outsideWorkRecord(core, 'docs', git.head));
+  const at = baton.observed_at;
+  const headSha = sha(8);
+  const approval = `${open.url}#pullrequestreview-5`;
+  const attestations = classify([{ ...open, headSha, headPush: { at: at + 2, actor: 'fixer', changesWork: true }, reviews: [
+    { author: 'reviewer', state: 'CHANGES_REQUESTED', submittedAt: at + 1, headSha: sha(4) },
+    { author: 'reviewer', state: 'APPROVED', submittedAt: at + 3, headSha, url: approval },
+  ] }], { graph, record: { ...baton, sha: git.head, runner_pushers: ['runner'] } });
+  expect(attestations.map((a) => a.ref)).toEqual([approval, headSha]);
+  expect(await git.refresh({ attestations })).toMatchObject({ status: 200 });
+  if (exhausted === 'verdict') {
+    expect(await placement()).toEqual([{ station: 'fixed', next_leg: 'reconcile' }]);
+    expect(await withCore((core) => core.outsideWork.displaced('docs:B-166'))).toEqual({ station: 'fixed', leg: 'run-tests' });
+    expect(await withCore((core) => core.outsideWork.evidence('docs:B-166'))).toContainEqual({ ref: approval, kind: 'fact' });
+  } else {
+    expect(await placement()).toEqual([{ station: 'fixed', next_leg: 'run-tests' }]);
+    expect(await rows("SELECT 1 FROM ticket_history WHERE ticket_id = ? AND kind = 'arrival-unapplied' AND json_extract(detail_json, '$.ref') = ?", 'docs:B-166', approval)).toHaveLength(1);
+  }
+});
+
 it('posts merged-early to a narrowed course and queues its reconcile leg', async () => {
   const graph = { ...CREATE_PR_COURSE, legs: { ...CREATE_PR_COURSE.legs, 'merged-by-hand': { ...CREATE_PR_COURSE.legs['merged-by-hand'], from: ['reviewed'] } } };
   const git = await setup(graph);
@@ -574,25 +615,39 @@ it('accepts and keeps the entire outside-work window above the old 100-attestati
   expect(await withCore((core) => core.outsideWork.evidence('docs:B-166'))).toHaveLength(120);
 });
 
-it('accepts an outside-work window over 1 MiB only with its complete board', async () => {
+it.each(['oversized list', 'oversized envelope'])('accepts a signed outside-work window with an %s only with its complete board', async (size) => {
   const git = await setup();
-  const attestations = classify([], { commits: Array.from({ length: 7200 }, (_, i) => ({ sha: sha(i), message: 'Deliver B-166', paths: ['src/change.ts'] })) });
-  expect(new TextEncoder().encode(JSON.stringify(attestations)).length).toBeGreaterThan(1 << 20);
+  const syncKey = await makeKey('ssh-ed25519', 'docs-sync');
+  await withCore((core) => core.registry.addSyncKey('docs', syncKey.publicKey, 'sync', 'admin:test', []));
+  const limit = 1 << 20;
+  const reading = classify(Array.from({ length: 7200 }, (_, i) => pr(i + 1, { title: 'Deliver B-166',
+    url: `https://github.com/org/repo/pull/${String(i).padStart(4, '0')}#\u00e9` })));
+  const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
+  const fit = Math.floor((limit - 1) / (bytes(reading[0]) + 1));
+  const attestations = reading.slice(0, size === 'oversized list' ? fit + 500 : fit);
+  expect(bytes(attestations) > limit).toBe(size === 'oversized list');
   const shaBefore = git.head;
-  const observation = (await observe()).json.observation;
+  const reservation = await keyCall(syncKey, '/v1/sync/observation', {});
+  expect(reservation.status).toBe(200);
+  const { observation } = reservation.json;
   const headAfter = sha(8);
   const board = git.body(headAfter, shaBefore, { observation, attestations });
+  expect(bytes(board)).toBeGreaterThan(limit);
+  let staged = 0;
   const post = async (part: Record<string, unknown>) => {
-    const res = await syncCall('/v1/sync/board', part);
+    expect(bytes(part)).toBeLessThanOrEqual(limit);
+    const res = await keyCall(syncKey, '/v1/sync/board', part);
     if ('attestation_part' in part) {
+      staged++;
       expect(res.status).toBe(200);
-      expect(await (await syncCall('/v1/sync/head')).json()).toMatchObject({ sha: shaBefore });
+      expect((await keyCall(syncKey, '/v1/sync/head')).json).toMatchObject({ sha: shaBefore });
       expect(await withCore((core) => core.outsideWork.evidence('docs:B-166'))).toEqual([]);
     }
-    return { ok: res.ok, status: res.status };
+    return { ok: res.status === 200, status: res.status };
   };
   expect(await postAttestationParts(board, post)).toEqual({ ok: true, status: 200 });
-  expect(await (await syncCall('/v1/sync/head')).json()).toMatchObject({ sha: headAfter });
+  expect(staged).toBeGreaterThan(0);
+  expect((await keyCall(syncKey, '/v1/sync/head')).json).toMatchObject({ sha: headAfter });
   expect(await rows('SELECT count(*) AS n FROM ticket_evidence WHERE ticket_id = ?', 'docs:B-166')).toEqual([{ n: attestations.length }]);
 });
 

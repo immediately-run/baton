@@ -1,6 +1,7 @@
 // R-BTN-82 / S-BTN-48: the same bounded record goes in a close and comes back in sync.
 import { checkOutputs, LOCAL_ID } from '../core/validate';
 import { SYNC_ATTESTATION_BYTES, type PostedAttestation } from '../core/board';
+import { MAX_SIGNED_BODY } from '../core/auth';
 
 const PREFIX = 'Baton-Output: ';
 const MAX = 256 * 1024;
@@ -22,37 +23,43 @@ export function syncAttestations(outside: PostedAttestation[], confirmation: Pos
   return [...outside, ...page(confirmation, capacity), ...page(outputs, limit - capacity)];
 }
 
-/** S-BTN-309: pack one complete reading, in order, without exceeding a post's UTF-8 limit.
- * The final part rides the board so small readings still use one request. */
-export function attestationParts(attestations: PostedAttestation[]): PostedAttestation[][] {
-  const parts: PostedAttestation[][] = [];
-  let part: PostedAttestation[] = [];
-  let bytes = 2; // JSON array brackets
-  for (const a of attestations) {
-    const size = Buffer.byteLength(JSON.stringify(a));
-    if (size + 2 > SYNC_ATTESTATION_BYTES) throw new Error('one sync attestation exceeds 1 MiB');
-    if (bytes + size + Number(part.length > 0) > SYNC_ATTESTATION_BYTES) {
-      parts.push(part);
-      part = [];
-      bytes = 2;
-    }
-    bytes += size + Number(part.length > 0);
-    part.push(a);
-  }
-  return [...parts, part];
-}
-
+/** S-BTN-309: plan the whole reading before posting, including each signed JSON envelope. */
 export async function postAttestationParts<T extends { ok: boolean }>(
   body: Record<string, unknown>, post: (body: Record<string, unknown>) => Promise<T>,
 ): Promise<T> {
-  const parts = attestationParts((body.attestations as PostedAttestation[] | undefined) ?? []);
-  if (parts.length === 1) return post(body);
-  const extra = parts.length - 1;
-  for (let i = 0; i < extra; i++) {
-    const ack = await post({ observation: body.observation, attestation_part: i + 1, attestations: parts[i] });
+  const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
+  const attestations = (body.attestations as PostedAttestation[] | undefined) ?? [];
+  if (bytes(body) <= MAX_SIGNED_BODY && bytes(attestations) <= SYNC_ATTESTATION_BYTES) return post(body);
+
+  // Charge one comma per entry; a nonempty array uses one fewer comma.
+  const sizes = attestations.map((a) => bytes(a) + 1);
+  let remaining = sizes.reduce((sum, size) => sum + size, 0);
+  const capacity = (envelope: Record<string, unknown>) => Math.min(SYNC_ATTESTATION_BYTES - 2, MAX_SIGNED_BODY - bytes(envelope));
+  const parts: Record<string, unknown>[] = [];
+  let start = 0;
+  const { attestations: _attestations, ...board } = body;
+  const final = { ...board, attestation_parts: 0 };
+  while (true) {
+    final.attestation_parts = parts.length;
+    if (bytes(final) > MAX_SIGNED_BODY) throw new Error('sync board without attestations exceeds the signed body limit');
+    if (remaining === 0 || remaining - 1 <= capacity({ ...final, attestations: [] })) break;
+
+    const part = { observation: body.observation, attestation_part: parts.length + 1, attestations: [] as PostedAttestation[] };
+    const limit = capacity(part);
+    let end = start;
+    let used = 0;
+    while (end < sizes.length && used + sizes[end] - 1 <= limit) used += sizes[end++];
+    if (end === start) throw new Error('one sync attestation exceeds the signed body limit');
+    part.attestations = attestations.slice(start, end);
+    parts.push(part);
+    remaining -= used;
+    start = end;
+  }
+  for (const part of parts) {
+    const ack = await post(part);
     if (!ack.ok) return ack;
   }
-  return post({ ...body, attestation_parts: extra, attestations: parts[extra] });
+  return post(remaining ? { ...final, attestations: attestations.slice(start) } : final);
 }
 
 interface OutputContext {

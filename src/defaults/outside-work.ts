@@ -1,6 +1,6 @@
 // S-BTN-309: the sync filters forge and git facts to pointers; it never chooses a position.
 import type { PostedAttestation } from '../core/board';
-import type { Graph, Step } from '../core/graph';
+import { runsOf, type Graph, type Step } from '../core/graph';
 import { LOCAL_ID } from '../core/validate';
 import { latestHeadVerdict, ticketOwns, verdictOf, type PrFact } from './course-pr';
 import type { SourceTicket } from './tickets-markdown';
@@ -66,6 +66,8 @@ export function outsideAttestations(input: {
     const claimShas = new Set(record.claim_shas[ticket.id]);
     const mergeRefs = new Set(record.merge_refs[ticket.id]);
     const verdictRefs = new Set(record.verdict_refs[ticket.id]);
+    const path = position?.path?.map((step) => step.leg) ?? [];
+    const canRun = (leg: string, maxRuns: number | null) => maxRuns == null || runsOf(graph, leg, path) < maxRuns;
     const postEvidence = (ref: string, kind: 'mention' | 'merged-early') => out.push({ type: 'std:evidence@1', ticket: ticket.id, ref, value: { ref, kind } });
     const arrive = (fact: NonNullable<ReturnType<Graph['legs']['get']>>['arrives'], ref: string, verdict?: 'approve' | 'changes') => {
       let found = false;
@@ -74,7 +76,10 @@ export function outsideAttestations(input: {
         if (!a || a.fact !== fact?.fact || !def.from.includes(station) || (a.verdict != null && a.verdict !== verdict)) continue;
         const next = typeof a.next === 'string' ? a.next : verdict ? a.next?.[verdict] : undefined;
         out.push({ type: 'std:arrival@1', ticket: ticket.id, ref, value: { ref, leg, reached: def.to[0], ...(next ? { next } : {}) } });
-        found = true;
+        // Even a spent verdict is posted for Baton's record, but it cannot supersede a push.
+        const continuation = next ? graph.legs.get(next) : undefined;
+        if (!verdict || (canRun(leg, def.maxRuns) && (!next || (continuation && !continuation.arrives && !continuation.reconciles
+          && continuation.from.includes(def.to[0]) && canRun(next, continuation.maxRuns))))) found = true;
       }
       return found;
     };

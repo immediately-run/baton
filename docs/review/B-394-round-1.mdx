@@ -1,0 +1,10 @@
+---
+title: B-394 review round 1
+description: Disposition of two implementation blockers and the pending machine-key decision.
+---
+
+**Round 1:** [review of `46513fb1`](https://github.com/immediately-run/baton/pull/634#issuecomment-7409674896) requested changes.
+
+- [Signed requests exceeded the body limit](https://github.com/immediately-run/baton/pull/634#discussion_r4798977173): fixed. Size each staged part and the final board with its exact UTF-8 envelope. Signed tests cover a list over 1 MiB and a list that fits until the board envelope is counted.
+- [An exhausted verdict suppressed a usable hand push](https://github.com/immediately-run/baton/pull/634#discussion_r4798977190): fixed. Post the verdict for Baton's record, but don't suppress the push when the verdict edge or its required continuation is exhausted. Both cases now verify the push changes the station to `fixed`.
+- [Owner decision on machine-key boards](https://github.com/immediately-run/baton/pull/634#discussion_r4798977202): pending. The current authorization boundary and the scenario's machine-key case remain unchanged.
