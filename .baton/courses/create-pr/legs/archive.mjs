@@ -5546,9 +5546,9 @@ var require_acorn = __commonJS({
         this.raise(this.pos, "Unexpected character '" + codePointToString2(code2) + "'");
       };
       pp2.finishOp = function(type, size) {
-        var str = this.input.slice(this.pos, this.pos + size);
+        var str2 = this.input.slice(this.pos, this.pos + size);
         this.pos += size;
-        return this.finishToken(type, str);
+        return this.finishToken(type, str2);
       };
       pp2.readRegexp = function() {
         var escaped, inClass, start2 = this.pos;
@@ -5634,17 +5634,17 @@ var require_acorn = __commonJS({
         }
         return total;
       };
-      function stringToNumber2(str, isLegacyOctalNumericLiteral) {
+      function stringToNumber2(str2, isLegacyOctalNumericLiteral) {
         if (isLegacyOctalNumericLiteral) {
-          return parseInt(str, 8);
+          return parseInt(str2, 8);
         }
-        return parseFloat(str.replace(/_/g, ""));
+        return parseFloat(str2.replace(/_/g, ""));
       }
-      function stringToBigInt2(str) {
+      function stringToBigInt2(str2) {
         if (typeof BigInt !== "function") {
           return null;
         }
-        return BigInt(str.replace(/_/g, ""));
+        return BigInt(str2.replace(/_/g, ""));
       }
       pp2.readRadixNumber = function(radix) {
         var start2 = this.pos;
@@ -6207,7 +6207,7 @@ var require_acorn_jsx = __commonJS({
           return this.finishToken(tt.string, out);
         }
         jsx_readEntity() {
-          let str = "", count = 0, entity;
+          let str2 = "", count = 0, entity;
           let ch = this.input[this.pos];
           if (ch !== "&")
             this.raise(this.pos, "Entity must start with an ampersand");
@@ -6215,22 +6215,22 @@ var require_acorn_jsx = __commonJS({
           while (this.pos < this.input.length && count++ < 10) {
             ch = this.input[this.pos++];
             if (ch === ";") {
-              if (str[0] === "#") {
-                if (str[1] === "x") {
-                  str = str.substr(2);
-                  if (hexNumber.test(str))
-                    entity = String.fromCharCode(parseInt(str, 16));
+              if (str2[0] === "#") {
+                if (str2[1] === "x") {
+                  str2 = str2.substr(2);
+                  if (hexNumber.test(str2))
+                    entity = String.fromCharCode(parseInt(str2, 16));
                 } else {
-                  str = str.substr(1);
-                  if (decimalNumber.test(str))
-                    entity = String.fromCharCode(parseInt(str, 10));
+                  str2 = str2.substr(1);
+                  if (decimalNumber.test(str2))
+                    entity = String.fromCharCode(parseInt(str2, 10));
                 }
               } else {
-                entity = XHTMLEntities[str];
+                entity = XHTMLEntities[str2];
               }
               break;
             }
-            str += ch;
+            str2 += ch;
           }
           if (!entity) {
             this.pos = startPos;
@@ -6483,11 +6483,11 @@ var require_cjs = __commonJS({
       options = options || {};
       var lineno = 1;
       var column = 1;
-      function updatePosition(str) {
-        var lines = str.match(NEWLINE_REGEX);
+      function updatePosition(str2) {
+        var lines = str2.match(NEWLINE_REGEX);
         if (lines) lineno += lines.length;
-        var i2 = str.lastIndexOf(NEWLINE);
-        column = ~i2 ? str.length - i2 : column + str.length;
+        var i2 = str2.lastIndexOf(NEWLINE);
+        column = ~i2 ? str2.length - i2 : column + str2.length;
       }
       function position3() {
         var start2 = { line: lineno, column };
@@ -6520,9 +6520,9 @@ var require_cjs = __commonJS({
       function match(re2) {
         var m = re2.exec(style);
         if (!m) return;
-        var str = m[0];
-        updatePosition(str);
-        style = style.slice(str.length);
+        var str2 = m[0];
+        updatePosition(str2);
+        style = style.slice(str2.length);
         return m;
       }
       function whitespace2() {
@@ -6549,14 +6549,14 @@ var require_cjs = __commonJS({
         if (EMPTY_STRING === style.charAt(i2 - 1)) {
           return error("End of comment missing");
         }
-        var str = style.slice(2, i2 - 2);
+        var str2 = style.slice(2, i2 - 2);
         column += 2;
-        updatePosition(str);
+        updatePosition(str2);
         style = style.slice(i2);
         column += 2;
         return pos({
           type: TYPE_COMMENT,
-          comment: str
+          comment: str2
         });
       }
       function declaration() {
@@ -6589,8 +6589,8 @@ var require_cjs = __commonJS({
       whitespace2();
       return declarations();
     }
-    function trim(str) {
-      return str ? str.replace(TRIM_REGEX, EMPTY_STRING) : EMPTY_STRING;
+    function trim(str2) {
+      return str2 ? str2.replace(TRIM_REGEX, EMPTY_STRING) : EMPTY_STRING;
     }
     module.exports = index2;
   }
@@ -7324,7 +7324,7 @@ var ADAPTERS = {
     head: (p) => pullHead(p),
     openQuery: "state=open",
     cli: true,
-    attest: { commit: (path, sha2) => `/repos/${path}/commits/${sha2}`, evidence: githubEvidence, witness: (path, sha2) => `/repos/${path}/commits/${sha2}/comments` },
+    attest: { commit: (path, sha3) => `/repos/${path}/commits/${sha3}`, evidence: githubEvidence, witness: (path, sha3) => `/repos/${path}/commits/${sha3}/comments` },
     protectedRefusal: (s) => /GH006/i.test(s) || /GH013/i.test(s) && !/secret|push protection/i.test(s) && /pull request|update rule|required status check/i.test(s)
   },
   gitlab: {
@@ -7497,19 +7497,19 @@ var ancestor = (a, b, run2, checkout) => {
   }
 };
 function resolveDelivered(shas, ref2, checkout, run2) {
-  return shas.map((sha2) => {
-    if (!/^[0-9a-f]{7,40}$/.test(sha2)) throw new LegError("error.contract-output", "invalid delivered commit id");
+  return shas.map((sha3) => {
+    if (!/^[0-9a-f]{7,40}$/.test(sha3)) throw new LegError("error.contract-output", "invalid delivered commit id");
     let full;
     try {
-      full = run2("git", ["rev-parse", "--verify", "--quiet", `${sha2}^{commit}`], checkout).trim();
+      full = run2("git", ["rev-parse", "--verify", "--quiet", `${sha3}^{commit}`], checkout).trim();
     } catch (e) {
-      if (e?.status !== 1) throw unread(`could not resolve delivered commit ${sha2}`, e);
-      throw new LegError("error.contract-output", `the implement agent answered delivered at ${sha2}, which names no commit this checkout knows \u2014 refused: ${verificationCause(e)}`);
+      if (e?.status !== 1) throw unread(`could not resolve delivered commit ${sha3}`, e);
+      throw new LegError("error.contract-output", `the implement agent answered delivered at ${sha3}, which names no commit this checkout knows \u2014 refused: ${verificationCause(e)}`);
     }
-    if (!/^[0-9a-f]{40}$/.test(full) || !full.startsWith(sha2)) throw new LegError("error.contract-output", `the implement agent answered delivered at ${sha2}, which names no commit this checkout knows \u2014 refused`);
+    if (!/^[0-9a-f]{40}$/.test(full) || !full.startsWith(sha3)) throw new LegError("error.contract-output", `the implement agent answered delivered at ${sha3}, which names no commit this checkout knows \u2014 refused`);
     if (!ancestor(full, ref2, run2, checkout)) {
       const branch = ref2.replace(/^refs\/remotes\/origin\//, "");
-      throw new LegError("error.contract-output", `the implement agent answered delivered at ${sha2}, which is not on ${branch} \u2014 refused: the commit a delivered answer names is on the default branch`);
+      throw new LegError("error.contract-output", `the implement agent answered delivered at ${sha3}, which is not on ${branch} \u2014 refused: the commit a delivered answer names is on the default branch`);
     }
     return full;
   });
@@ -7523,6 +7523,337 @@ function readItems(root3, items = "tickets") {
   if (!existsSync(dir)) return [];
   return readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => relative(dir, join2(e.parentPath, e.name)).split(sep).join("/")).sort().map((path) => ({ path, text: readFileSync(join2(dir, path), "utf8") }));
 }
+
+// node_modules/jose/dist/webapi/util/errors.js
+var errors_exports = {};
+__export(errors_exports, {
+  JOSEAlgNotAllowed: () => JOSEAlgNotAllowed,
+  JOSEError: () => JOSEError,
+  JOSENotSupported: () => JOSENotSupported,
+  JWEDecryptionFailed: () => JWEDecryptionFailed,
+  JWEInvalid: () => JWEInvalid,
+  JWKInvalid: () => JWKInvalid,
+  JWKSInvalid: () => JWKSInvalid,
+  JWKSMultipleMatchingKeys: () => JWKSMultipleMatchingKeys,
+  JWKSNoMatchingKey: () => JWKSNoMatchingKey,
+  JWKSTimeout: () => JWKSTimeout,
+  JWSInvalid: () => JWSInvalid,
+  JWSSignatureVerificationFailed: () => JWSSignatureVerificationFailed,
+  JWTClaimValidationFailed: () => JWTClaimValidationFailed,
+  JWTExpired: () => JWTExpired,
+  JWTInvalid: () => JWTInvalid
+});
+var JOSEError = class extends Error {
+  static code = "ERR_JOSE_GENERIC";
+  code = "ERR_JOSE_GENERIC";
+  constructor(message, options) {
+    super(message, options), this.name = this.constructor.name, Error.captureStackTrace?.(this, this.constructor);
+  }
+};
+var JWTClaimValidationFailed = class extends JOSEError {
+  static code = "ERR_JWT_CLAIM_VALIDATION_FAILED";
+  code = "ERR_JWT_CLAIM_VALIDATION_FAILED";
+  claim;
+  reason;
+  payload;
+  constructor(message, payload, claim = "unspecified", reason = "unspecified") {
+    super(message, { cause: { claim, reason, payload } }), this.claim = claim, this.reason = reason, this.payload = payload;
+  }
+};
+var JWTExpired = class extends JOSEError {
+  static code = "ERR_JWT_EXPIRED";
+  code = "ERR_JWT_EXPIRED";
+  claim;
+  reason;
+  payload;
+  constructor(message, payload, claim = "unspecified", reason = "unspecified") {
+    super(message, { cause: { claim, reason, payload } }), this.claim = claim, this.reason = reason, this.payload = payload;
+  }
+};
+var JOSEAlgNotAllowed = class extends JOSEError {
+  static code = "ERR_JOSE_ALG_NOT_ALLOWED";
+  code = "ERR_JOSE_ALG_NOT_ALLOWED";
+};
+var JOSENotSupported = class extends JOSEError {
+  static code = "ERR_JOSE_NOT_SUPPORTED";
+  code = "ERR_JOSE_NOT_SUPPORTED";
+};
+var JWEDecryptionFailed = class extends JOSEError {
+  static code = "ERR_JWE_DECRYPTION_FAILED";
+  code = "ERR_JWE_DECRYPTION_FAILED";
+  constructor(message = "decryption operation failed", options) {
+    super(message, options);
+  }
+};
+var JWEInvalid = class extends JOSEError {
+  static code = "ERR_JWE_INVALID";
+  code = "ERR_JWE_INVALID";
+};
+var JWSInvalid = class extends JOSEError {
+  static code = "ERR_JWS_INVALID";
+  code = "ERR_JWS_INVALID";
+};
+var JWTInvalid = class extends JOSEError {
+  static code = "ERR_JWT_INVALID";
+  code = "ERR_JWT_INVALID";
+};
+var JWKInvalid = class extends JOSEError {
+  static code = "ERR_JWK_INVALID";
+  code = "ERR_JWK_INVALID";
+};
+var JWKSInvalid = class extends JOSEError {
+  static code = "ERR_JWKS_INVALID";
+  code = "ERR_JWKS_INVALID";
+};
+var JWKSNoMatchingKey = class extends JOSEError {
+  static code = "ERR_JWKS_NO_MATCHING_KEY";
+  code = "ERR_JWKS_NO_MATCHING_KEY";
+  constructor(message = "no applicable key found in the JSON Web Key Set", options) {
+    super(message, options);
+  }
+};
+var JWKSMultipleMatchingKeys = class extends JOSEError {
+  [Symbol.asyncIterator] = async function* () {
+  };
+  static code = "ERR_JWKS_MULTIPLE_MATCHING_KEYS";
+  code = "ERR_JWKS_MULTIPLE_MATCHING_KEYS";
+  constructor(message = "multiple matching keys found in the JSON Web Key Set", options) {
+    super(message, options);
+  }
+};
+var JWKSTimeout = class extends JOSEError {
+  static code = "ERR_JWKS_TIMEOUT";
+  code = "ERR_JWKS_TIMEOUT";
+  constructor(message = "request timed out", options) {
+    super(message, options);
+  }
+};
+var JWSSignatureVerificationFailed = class extends JOSEError {
+  static code = "ERR_JWS_SIGNATURE_VERIFICATION_FAILED";
+  code = "ERR_JWS_SIGNATURE_VERIFICATION_FAILED";
+  constructor(message = "signature verification failed", options) {
+    super(message, options);
+  }
+};
+
+// src/core/auth.ts
+var TOKEN_FAULTS = [
+  errors_exports.JWTExpired,
+  errors_exports.JWTClaimValidationFailed,
+  errors_exports.JWTInvalid,
+  errors_exports.JWSInvalid,
+  errors_exports.JWSSignatureVerificationFailed,
+  errors_exports.JWKSNoMatchingKey,
+  errors_exports.JWKSMultipleMatchingKeys,
+  errors_exports.JOSEAlgNotAllowed,
+  errors_exports.JOSENotSupported
+];
+var SIGNATURE_WINDOW_MS = 5 * 6e4;
+var NONCE_TTL_MS = 2 * SIGNATURE_WINDOW_MS + 6e4;
+var MAX_SIGNED_BODY = 1 << 20;
+var SSHSIG_MAGIC = new TextEncoder().encode("SSHSIG");
+
+// src/core/policy.ts
+var COOPERATIVE = {
+  approvers: { members: ["owner"], trust: ["owner"], policy: ["owner"] },
+  human_key: "any",
+  grants: { default_trust: "trusted", one_per_domain: false, trusted_domain: "shared" },
+  refs: {
+    default_branch: ["runner", "trusted-runner", "courier", "mirror", "human"],
+    tags: ["runner", "trusted-runner", "courier", "mirror", "human"],
+    other: ["runner", "trusted-runner", "courier", "mirror", "human"],
+    baton: ["runner", "trusted-runner", "courier", "mirror", "human"],
+    legs: ["runner", "trusted-runner", "human"]
+  },
+  paths: { protected: [], control: "any", tickets: "any" },
+  merge: { trusted: false, reviews: { count: 0, distinct: [] }, checks: "optional" },
+  authorship: "any",
+  tickets: { created: "filed" },
+  outbox: {
+    git: { deliverers: ["courier"], trust: "any" },
+    "forge-check": { deliverers: ["courier"], trust: "any" }
+  },
+  inputs: { board: ["sync-key", "ci-identity", "machine"], answers: "git" },
+  // R-BTN-181's standard writers, `std:checks@1` alone absent until the owner names the trusted
+  // executor's `service:` key.
+  attestations: {
+    "std:wrote@1": ["baton"],
+    "std:ran@1": ["baton"],
+    "std:review@1": ["baton"],
+    "std:approval@1": ["human"],
+    "std:branch-deletion@1": ["baton"],
+    "std:arrival@1": ["runner", "sync"],
+    "std:evidence@1": ["sync"]
+  },
+  readings: { "*": { writers: ["admin", "instrument", "runner"] } }
+};
+var PROTECTED = {
+  ...COOPERATIVE,
+  repos: { unlisted: "none" },
+  approvers: { members: ["human"], trust: ["human"], policy: ["human"] },
+  grants: { default_trust: "untrusted", one_per_domain: true, trusted_domain: "separate" },
+  refs: {
+    ...COOPERATIVE.refs,
+    default_branch: ["trusted-runner", "human"],
+    tags: ["trusted-runner", "human"],
+    other: ["trusted-runner", "human"]
+  },
+  paths: { protected: [], control: "human", tickets: "approval" },
+  merge: { trusted: true, reviews: { count: 2, distinct: ["trust_domain", "model_family"] }, checks: "required" },
+  tickets: { created: "proposed" },
+  outbox: {
+    git: { deliverers: ["trusted-runner"], trust: "trusted" },
+    "forge-check": { deliverers: ["courier"], trust: "trusted" }
+  },
+  inputs: { board: ["sync-key", "ci-identity"], answers: "attestation" },
+  attestations: { ...COOPERATIVE.attestations, "std:arrival@1": ["runner"] }
+};
+var PROTECTED_SIGNED = { ...PROTECTED, human_key: "hardware", authorship: "signed" };
+var PLAIN_GIT = {
+  ...COOPERATIVE,
+  inputs: { board: ["sync-key", "machine"], answers: "git" },
+  outbox: { ...COOPERATIVE.outbox, "forge-check": { deliverers: [], trust: "any" } }
+};
+var PROTECTION_WINDOW_MS = 24 * 36e5;
+
+// src/shared/std.mjs
+var str = (extra = {}) => ({ type: "string", minLength: 1, maxLength: 256, ...extra });
+var sha2 = str({ pattern: "^[0-9a-f]{40}([0-9a-f]{24})?$" });
+var repository = str({ description: "the repository as the course names it" });
+var closed = (properties, required) => ({ type: "object", additionalProperties: false, properties, required });
+var STD = Object.freeze({
+  "std:git.commit@1": {
+    ...closed({ repository, sha: sha2 }, ["repository", "sha"]),
+    "x-baton-view": { title: "a commit in {/repository}", summary: "{/sha}", fields: [{ label: "sha", pointer: "/sha", as: "text" }] }
+  },
+  "std:git.file@1": {
+    ...closed({ repository, commit: sha2, path: str(), blob: sha2 }, ["repository", "commit", "path"]),
+    "x-baton-view": { title: "{/path}", summary: "at {/commit} in {/repository}", fields: [{ label: "path", pointer: "/path", as: "text" }] }
+  },
+  "std:forge.change@1": {
+    ...closed({
+      repository,
+      number: { type: "integer", minimum: 1 },
+      url: str({ format: "uri" }),
+      head_sha: sha2,
+      state: { type: "string", enum: ["open", "closed", "merged", "draft"] }
+    }, ["repository", "number", "url", "head_sha", "state"]),
+    "x-baton-view": {
+      title: "change #{/number} in {/repository}",
+      fields: [
+        { label: "state", pointer: "/state", as: "status", tones: { open: "info", merged: "ok", closed: "warn", draft: "info" } },
+        { label: "url", pointer: "/url", as: "link" },
+        { label: "head", pointer: "/head_sha", as: "text" }
+      ]
+    }
+  },
+  "std:forge.comment@1": {
+    ...closed({ url: str({ format: "uri" }), change: str({ format: "uri" }), author: str() }, ["url"]),
+    "x-baton-view": { title: "a comment", fields: [{ label: "url", pointer: "/url", as: "link" }, { label: "author", pointer: "/author", as: "text" }] }
+  },
+  "std:forge.check@1": {
+    ...closed({
+      repository,
+      sha: sha2,
+      name: str(),
+      conclusion: { type: "string", enum: ["success", "failure", "neutral", "cancelled", "skipped", "timed_out", "action_required"] },
+      check_id: str()
+    }, ["repository", "sha", "name", "conclusion"]),
+    "x-baton-view": {
+      title: "{/name}",
+      summary: "a check in {/repository} at {/sha}",
+      fields: [{ label: "conclusion", pointer: "/conclusion", as: "status", tones: {
+        success: "ok",
+        failure: "bad",
+        timed_out: "bad",
+        action_required: "warn",
+        cancelled: "warn",
+        skipped: "info",
+        neutral: "info"
+      } }]
+    }
+  },
+  "std:object@1": {
+    ...closed({
+      uri: str({ format: "uri" }),
+      digest: str({ pattern: "^sha256:[0-9a-f]{64}$" }),
+      media_type: str(),
+      size: { type: "integer", minimum: 0 }
+    }, ["uri", "digest", "media_type", "size"]),
+    "x-baton-view": {
+      title: "{/media_type}",
+      summary: "{/digest}",
+      fields: [{ label: "size", pointer: "/size", as: "number", unit: "bytes" }, { label: "uri", pointer: "/uri", as: "link" }]
+    }
+  },
+  "std:url@1": {
+    ...closed({ url: str({ format: "uri" }) }, ["url"]),
+    "x-baton-view": { title: "a url", fields: [{ label: "url", pointer: "/url", as: "link" }] }
+  },
+  "std:effect@1": {
+    ...closed({ kind: str(), ref: str(), at: str({ format: "date-time" }) }, ["kind", "at"]),
+    "x-baton-view": { title: "{/kind}", fields: [{ label: "at", pointer: "/at", as: "time" }, { label: "ref", pointer: "/ref", as: "text" }] }
+  },
+  // R-BTN-116: a person's answer to a person leg — `{id, leg, option, reached, ref?, answered_by?,
+  // commit?}`. `ref` names the answer for R-BTN-39's idempotence and is required of a sync
+  // attestation (the commit that wrote it), optional of a person's own; the fields are checked
+  // against the leg's question and options when the answer is applied, not by this shape.
+  "std:decision@1": {
+    ...closed({
+      id: str(),
+      leg: str(),
+      option: str(),
+      reached: str(),
+      ref: str(),
+      answered_by: str(),
+      commit: sha2
+    }, ["id", "leg", "option", "reached"]),
+    "x-baton-view": { title: "{/option}", summary: "decision {/id}", fields: [{ label: "answered by", pointer: "/answered_by", as: "text" }, { label: "reached", pointer: "/reached", as: "text" }, { label: "leg", pointer: "/leg", as: "text" }] }
+  },
+  "std:review-question@1": {
+    ...closed({
+      finding: str({ maxLength: 300 }),
+      question: str({ maxLength: 300 }),
+      options: { type: "array", minItems: 2, maxItems: 4, items: str({ maxLength: 100 }) },
+      recommended: { type: "integer", minimum: 0, maximum: 3 }
+    }, ["finding", "question", "options", "recommended"]),
+    "x-baton-view": { title: "{/question}", fields: [{ label: "finding", pointer: "/finding", as: "text" }] }
+  },
+  "std:ticket-dependency@1": {
+    ...closed({ ticket: str({ maxLength: 64 }), evidence: str({ maxLength: 200 }) }, ["ticket", "evidence"]),
+    "x-baton-view": { title: "Missing prerequisite {/ticket}", fields: [{ label: "evidence", pointer: "/evidence", as: "text" }] }
+  },
+  // B-105: the base an API-capacity resource's schema refines. Not an output schema: a DETAIL
+  // schema in R-BTN-76's subset, which an external resource's readings carry — so it uses only
+  // that subset's keywords (no `pattern`, no `format`) and a fraction in fixed point
+  // (`remaining_permille`). The library's one OPEN schema: a provider's resource schema refines
+  // it by adding fields, so `additionalProperties` is not false and a refinement must restate
+  // the base's own bounds (R-BTN-108).
+  "std:api-capacity@1": {
+    type: "object",
+    properties: {
+      window_s: { type: "integer", minimum: 1 },
+      remaining_permille: { type: "integer", minimum: 0, maximum: 1e3 },
+      resets_at_min: { type: "integer", minimum: 0 }
+    },
+    required: ["window_s", "remaining_permille"],
+    "x-baton-view": {
+      title: "API capacity",
+      fields: [
+        { label: "remaining", pointer: "/remaining_permille", as: "gauge", max: 1e3, unit: "\u2030" },
+        { label: "window", pointer: "/window_s", as: "number", unit: "s" },
+        { label: "resets at", pointer: "/resets_at_min", as: "number", unit: "min" }
+      ]
+    }
+  }
+});
+
+// src/core/courses.ts
+var COURSE_FILE_MAX_BYTES = 64 * 1024;
+var REGISTRY_SCHEMA_BYTES_MAX = 2 * 1024 * 1024;
+
+// src/core/board.ts
+var SYNC_ATTESTATION_BYTES = 1 << 20;
 
 // src/defaults/output-evidence.ts
 var MAX = 256 * 1024;
@@ -7572,18 +7903,18 @@ function readTicketSettings(root3, where = root3) {
     throw new Error(`.baton/baton.json is not JSON: ${e.message.split("\n")[0]}`);
   }
   const texts = (v) => (Array.isArray(v) ? v : typeof v === "string" && v !== "" ? [v] : []).filter((x) => typeof x === "string" && x.trim() !== "").map((x) => x.trim());
-  const str = (v) => typeof v === "string" && v.trim() !== "" ? v.trim() : void 0;
-  const project2 = str(json.project);
+  const str2 = (v) => typeof v === "string" && v.trim() !== "" ? v.trim() : void 0;
+  const project2 = str2(json.project);
   if (json.project != null && project2 === void 0) throw new Error(".baton/baton.json: project is a project id, not an empty value");
   const legacy_ids = texts(json.legacy_ids);
   return {
-    items: str(json.items),
-    ticket_prefix: str(json.ticket_prefix),
+    items: str2(json.items),
+    ticket_prefix: str2(json.ticket_prefix),
     legacy_ids,
     project: project2,
-    prefixes: prefixesOf(json.prefixes, legacy_ids, str(json.ticket_prefix)),
+    prefixes: prefixesOf(json.prefixes, legacy_ids, str2(json.ticket_prefix)),
     tags: tagsOf(json),
-    projects: str(json.projects) ?? "projects"
+    projects: str2(json.projects) ?? "projects"
   };
 }
 function tagsOf(json) {
@@ -20335,9 +20666,9 @@ pp.getTokenFromCode = function(code2) {
   this.raise(this.pos, "Unexpected character '" + codePointToString(code2) + "'");
 };
 pp.finishOp = function(type, size) {
-  var str = this.input.slice(this.pos, this.pos + size);
+  var str2 = this.input.slice(this.pos, this.pos + size);
   this.pos += size;
-  return this.finishToken(type, str);
+  return this.finishToken(type, str2);
 };
 pp.readRegexp = function() {
   var escaped, inClass, start2 = this.pos;
@@ -20423,17 +20754,17 @@ pp.readInt = function(radix, len, maybeLegacyOctalNumericLiteral) {
   }
   return total;
 };
-function stringToNumber(str, isLegacyOctalNumericLiteral) {
+function stringToNumber(str2, isLegacyOctalNumericLiteral) {
   if (isLegacyOctalNumericLiteral) {
-    return parseInt(str, 8);
+    return parseInt(str2, 8);
   }
-  return parseFloat(str.replace(/_/g, ""));
+  return parseFloat(str2.replace(/_/g, ""));
 }
-function stringToBigInt(str) {
+function stringToBigInt(str2) {
   if (typeof BigInt !== "function") {
     return null;
   }
-  return BigInt(str.replace(/_/g, ""));
+  return BigInt(str2.replace(/_/g, ""));
 }
 pp.readRadixNumber = function(radix) {
   var start2 = this.pos;
