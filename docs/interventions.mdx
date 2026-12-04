@@ -3349,3 +3349,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** The push of e165b645 put B-380 back through run-tests and review. Review (2026-12-04 10:00Z) blocks for the owner: an ambiguous cold sub-lease gap gets a fresh full lease from recovery (RECOVERED_LEASE_END_SQL), so a dead runner's claim can be reaped up to one lease late, not one sampling period as the supervisor's text in §9.5 and B-380 said (cold case: deadline T0+15m becomes T0+30m01s). A sync confirmed B-380's and B-384's ends
 - **Resolution:** put to the owner: keep full-lease grace and correct the text to 'up to one lease late' with the deadline asserted in S-BTN-2 (recommended), or cap the ambiguous grace, which would leave a true just-over-lease outage about one minute
 - **Autonomous handling:** -
+
+## 2026-12-04 11:45 — #633 (B-388) declined for .baton; the hand rule fails on the legs again
+
+- **Host:** bering
+- **Tickets:** B-388, B-380, B-468
+- **Why it was needed:** B-388's merge leg declined #633: round 7 approved exact head e846d802, CI passed, but it changes .baton/courses/. #633 regenerates 38 standard-course bundles (all nine standard-create-pr .mjs) but not .baton/courses/create-pr/legs, so main plus #633 differs in nine home legs (cmp), the same divergence #637 fixed after B-390. Not merged. A dispatched sync confirmed the waiting ends of B-380 (fix pushed nothing, next none: waits for the owner's a/b) and B-468
+- **Resolution:** put to the owner: merge #633 by hand followed at once by a resync PR as #637, or have B-388 regenerate the home legs too
+- **Autonomous handling:** the bundle gate (landing handoff, A) would fail #633 in CI instead
