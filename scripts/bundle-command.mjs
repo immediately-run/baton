@@ -25,6 +25,7 @@ export async function bundleCommand(name, { legProcess = false } = {}) {
       target: 'node22',
       packages: 'external',
       loader: { '.json': 'json', '.txt': 'text' },
+      define: { __BATON_SSH_ASSET__: JSON.stringify('../src/defaults/baton-transport/ssh') },
       logLevel: 'warning',
     });
     return await import(pathToFileURL(outfile).href);
