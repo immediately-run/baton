@@ -1,0 +1,10 @@
+---
+title: B-468 review round 7
+description: Approved; merged by hand because it changes .baton/.
+---
+
+**Round 7:** [review of `f5e907f3`](https://github.com/immediately-run/baton/pull/597#pullrequestreview-6187733654) approved.
+
+- No open findings.
+
+**Final disposition:** merged by hand as [#597](https://github.com/immediately-run/baton/pull/597) on 2026-12-04, at `f5e907f3` (`df527ed3`). The merge leg declined it because it changes `.baton/`. Before merging: the full `npm test` on `main` (`9a02fa09`) plus #597 passed except S-BTN-12's three 30 s timeouts under load, and that file alone then passed 40/40; the `create-pr` legs equal the standard ones but for `adjudicate.md`, `merge.md` and `review.md`. #637 had first resynced the home legs on `main`.
