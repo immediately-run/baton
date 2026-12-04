@@ -976,6 +976,12 @@ function verdictOf(r) {
 function latestHeadVerdict(f, pushedAt) {
   return f.reviews.filter((v) => verdictOf(v) && (v.headSha != null ? v.headSha === f.headSha : v.submittedAt > pushedAt)).sort((a, b) => b.submittedAt - a.submittedAt || Number(verdictOf(b) === "changes") - Number(verdictOf(a) === "changes"))[0];
 }
+var CI_GREEN = /* @__PURE__ */ new Set(["success", "neutral", "skipped"]);
+function siblingCiOf(facts) {
+  if (facts.some((f) => f.checks.some((c) => c != null && !CI_GREEN.has(c.toLowerCase())))) return "red";
+  if (facts.some((f) => f.checks.length === 0 || f.checks.some((c) => c == null))) return "running";
+  return "green";
+}
 var UNREACHABLE = "run-tests-unreachable";
 function branchMatches(pattern, branch) {
   const p = pattern.toLowerCase();
@@ -1163,12 +1169,13 @@ function maskLegOutput(text, secrets) {
   return maskLiteralsAndBearers(maskKeys(text), secrets);
 }
 var maskLiteralsAndBearers = (text, secrets) => maskLiterals(text, secrets).replace(new RegExp(BEARER_TOKEN.source, "g"), "***");
+var FAILURE_DETAIL_MAX = 200;
 
 // src/defaults/verification-cause.ts
 function verificationCause(error, extraSecrets = []) {
   const command = error;
   const message = typeof command?.stderr === "string" && command.stderr.trim() ? command.stderr : error instanceof Error ? error.message : String(error);
-  const status2 = command?.status != null ? `exit ${command.status}: ` : command?.code ? `${command.code}: ` : "";
+  const status2 = command?.status != null && typeof command.stderr === "string" ? `exit ${command.status}: ` : command?.code ? `${command.code}: ` : "";
   const maskEnv = legMaskEnv(process.env);
   if (maskEnv === null) return "diagnostic withheld: invalid masking metadata";
   const text = maskLegOutput(status2 + message, [...secretValues(process.env, maskEnv), ...extraSecrets]).replace(/[\s\u0000-\u001f\u007f-\u009f]+/g, " ").trim();
@@ -1182,6 +1189,11 @@ var sha = (v) => typeof v === "string" && /^[a-f0-9]{40}$/.test(v);
 var prNumber = (v) => typeof v === "number" && Number.isInteger(v) && v > 0 && v <= 999999999;
 var immutableId = (id) => typeof id === "number" && Number.isSafeInteger(id) && id > 0;
 var sameRepository = (head, base) => immutableId(head) && head === base;
+var draftPrefix = /^(?:(?:Draft|WIP):\s*|\[(?:Draft|WIP)\]\s*|\((?:Draft|WIP)\)\s*)/i;
+function isDraft(forge, p) {
+  const title = field(p, "title");
+  return forge === "gitea" ? typeof title === "string" && draftPrefix.test(title) : field(p, "draft") === true || forge === "gitlab" && field(p, "work_in_progress") === true;
+}
 function field(v, ...keys) {
   let at = v;
   for (const key of keys) {
@@ -1227,13 +1239,13 @@ async function errorMessage(res) {
 }
 function rest(api, name, token, fetchImpl, auth = "Bearer", budget = () => {
 }) {
-  const send = async (path, payload) => {
+  const send = async (path, payload, method = "POST") => {
     budget();
     const credential = token();
     try {
       const res = await fetchImpl(`${api}${path}`, {
         headers: { Authorization: `${auth} ${credential}`, Accept: "application/json", "Content-Type": "application/json", "User-Agent": "baton-cli" },
-        ...payload ? { method: "POST", body: JSON.stringify(payload) } : {},
+        ...payload ? { method, body: JSON.stringify(payload) } : {},
         redirect: "error",
         signal: AbortSignal.timeout(3e4)
       });
@@ -1245,16 +1257,19 @@ function rest(api, name, token, fetchImpl, auth = "Bearer", budget = () => {
       throw new Error(`${name} was not reached: ${detail}`);
     }
   };
-  const response = async (path, payload) => (await send(path, payload)).res;
-  const checked = async (path, payload) => {
-    const { res, credential } = await send(path, payload);
+  const response = async (path, payload, method) => (await send(path, payload, method)).res;
+  const checked = async (path, payload, method) => {
+    const { res, credential } = await send(path, payload, method);
     if (!res.ok) {
       const message = verificationCause(await errorMessage(res), [credential]);
-      throw new Error(`${name} answered ${res.status} at ${path.split("?")[0]}${message ? `: ${message}` : ""}`);
+      throw Object.assign(
+        new Error(`${name} answered ${res.status} at ${path.split("?")[0]}${message ? `: ${message}` : ""}`),
+        { status: res.status, limited: res.headers.get("x-ratelimit-remaining") === "0" || res.headers.has("retry-after") }
+      );
     }
     return res;
   };
-  const request = async (path, payload) => (await checked(path, payload)).json();
+  const request = async (path, payload, method) => (await checked(path, payload, method)).json();
   const list = async (path, sizeKey = "per_page", unpack = (body) => body, stopAfter) => {
     const out = [];
     for (let page = 1; page <= MAX_PAGES; page++) {
@@ -1299,6 +1314,7 @@ async function readRestFacts(repo, read, ctx, adapter, api, pageSizeKey, canPush
     const state = shape.state(p);
     if (!state) throw new Error(`${path} #${number2}: invalid PR state`);
     const fact = { number: number2, head, state, repository: path, sameRepository: sameRepository2, headOid: oid2, url: opened(repo, field(p, adapter.url)), pushedAt: 0, reviews: [], checks: [] };
+    if (isDraft(repo.forge, p)) fact.draft = true;
     if (ctx.owns(fact)) {
       const raw = (await list(shape.commits(path, number2))).map(shape.commit);
       const trees = new Map(raw.map((c) => [c.oid, c.tree]));
@@ -1378,6 +1394,10 @@ var project = (path) => `/projects/${encodeURIComponent(path)}`;
 var mergeRequests = (path) => `${project(path)}/merge_requests`;
 var publicOrigin = FORGE_SHAPES[DEFAULT_FORGE].defaultOrigin;
 var publicApi = FORGE_SHAPES[DEFAULT_FORGE].dispatchOrigin;
+var readyTitle = (p) => {
+  const title = field(p, "title");
+  return typeof title === "string" ? title.replace(draftPrefix, "") : "";
+};
 var ADAPTERS = {
   github: {
     publicHost: new URL(publicOrigin).host,
@@ -1501,6 +1521,14 @@ function forgeClient(repo, opts = {}, reader) {
   const cli = adapter.cli && !given && opts.run && opts.checkout ? (args) => opts.run("gh", args, opts.checkout).trim() : null;
   const host = new URL(repo.webBase).host;
   const cliApi = cli ? (endpoint, payload) => githubCliRequest(cli, endpoint, host, payload) : null;
+  const openHead = (p) => {
+    return { ...adapter.head(p), ...isDraft(repo.forge, p) ? { draft: true } : {} };
+  };
+  const listOpenPrs = async (head) => {
+    const filter = repo.forge === "github" && head != null ? `&head=${encodeURIComponent(`${path.split("/")[0]}:${head}`)}` : "";
+    const prs = cliApi ? githubCliList(cliApi, `${pulls2}?${adapter.openQuery}${filter}`) : await all(`${pulls2}?${adapter.openQuery}${filter}`);
+    return prs.map(openHead).filter((pr) => head == null || pr.headRefName === head);
+  };
   const recentQuery = {
     github: "state=all&sort=updated&direction=desc",
     gitlab: "scope=all&order_by=updated_at&sort=desc",
@@ -1513,10 +1541,52 @@ function forgeClient(repo, opts = {}, reader) {
       const url = field(cliApi ? cliApi(pulls2, payload) : await api.request(pulls2, payload), adapter.url);
       return opened(repo, url);
     },
-    async listOpenPrs(head) {
-      const filter = repo.forge === "github" && head != null ? `&head=${encodeURIComponent(`${path.split("/")[0]}:${head}`)}` : "";
-      const prs = cliApi ? githubCliList(cliApi, `${pulls2}?${adapter.openQuery}${filter}`) : await all(`${pulls2}?${adapter.openQuery}${filter}`);
-      return prs.map(adapter.head).filter((pr) => head == null || pr.headRefName === head);
+    listOpenPrs,
+    async verifyRepository(entry) {
+      const endpoint = adapter.restFacts?.identity(path) ?? `/repos/${path}`;
+      const raw = cliApi ? cliApi(endpoint) : await api.request(endpoint);
+      const owner = adapter.restFacts ? adapter.restFacts.ownerId(raw) : field(raw, "owner", "id");
+      if (String(field(raw, "id")) !== entry.repo_id || String(owner) !== entry.owner_id) {
+        throw new Error(`${path}: forge ids differ from code_repos (R-BTN-138)`);
+      }
+    },
+    async headChecks(oid2) {
+      if (!sha(oid2)) throw new Error("invalid check head");
+      const shape = adapter.restFacts;
+      if (shape) return (await api.list(shape.checks(path, oid2), adapter.pageSizeKey, shape.checkItems)).map(shape.conclusion);
+      const list = (endpoint, key) => {
+        const unpack = (body) => field(body, key);
+        return cliApi ? githubCliList((url) => unpack(cliApi(url)), endpoint) : api.list(endpoint, void 0, unpack);
+      };
+      try {
+        return (await list(`/repos/${path}/commits/${oid2}/check-runs`, "check_runs")).map(checkConclusion);
+      } catch (e) {
+        const message = e.message;
+        const denied = cliApi ? /HTTP 403\b/.test(message) && !/rate limit|retry-after/i.test(message) : e.status === 403 && !e.limited;
+        if (!denied) throw e;
+        return (await list(`/repos/${path}/actions/runs?head_sha=${oid2}`, "workflow_runs")).map((run2) => field(run2, "status") === "completed" ? checkConclusion(run2) : null);
+      }
+    },
+    async ready(pr) {
+      if (!prNumber(pr.number)) throw new Error("invalid PR number");
+      const endpoint = `${pulls2}/${pr.number}`;
+      const current = (await listOpenPrs(pr.sameRepository ? pr.headRefName : void 0)).find((p) => p.number === pr.number && p.headRefName === pr.headRefName);
+      if (!current || current.sameRepository !== pr.sameRepository || current.headRefOid !== pr.headRefOid) throw new Error("the tested PR is no longer current");
+      if (!current.draft) return;
+      if (repo.forge === "github") {
+        if (!opts.run || !opts.checkout) throw new Error("no GitHub CLI to mark the draft ready");
+        opts.run("gh", ["pr", "ready", `${repo.webBase}/pull/${pr.number}`], opts.checkout);
+      } else {
+        const raw = await api.request(endpoint);
+        const head = openHead(raw);
+        if (head.headRefOid !== pr.headRefOid || head.headRefName !== pr.headRefName || head.sameRepository !== pr.sameRepository || adapter.restFacts?.state(raw) !== "open") {
+          throw new Error("the tested PR is no longer current");
+        }
+        if (!head.draft) return;
+        const title = readyTitle(raw);
+        if (!title) throw new Error("the forge answered no ready title");
+        await api.request(endpoint, { title }, repo.forge === "gitlab" ? "PUT" : "PATCH");
+      }
     },
     async listPrs(head) {
       const query = adapter.allQuery ?? (adapter.cli ? "state=all" : "");
@@ -1633,6 +1703,10 @@ function forgeClient(repo, opts = {}, reader) {
     protectedRefusal: adapter.protectedRefusal
   };
 }
+function checkConclusion(check) {
+  const value = field(check, "conclusion");
+  return typeof value === "string" ? value : null;
+}
 var SHA2 = /^[0-9a-f]{40}$/;
 function githubCliRequest(run2, endpoint, host, payload) {
   const args = ["api", ...host ? ["--hostname", host] : [], endpoint.slice(1)];
@@ -1642,7 +1716,7 @@ function githubCliRequest(run2, endpoint, host, payload) {
 function githubCliList(request, endpoint, stopAfter) {
   const out = [];
   for (let page = 1; page <= 50; page++) {
-    const got = request(`${endpoint}&per_page=100&page=${page}`);
+    const got = request(`${endpoint}${endpoint.includes("?") ? "&" : "?"}per_page=100&page=${page}`);
     if (!Array.isArray(got) || got.length > 100) throw new Error("GitHub answered a malformed PR page");
     out.push(...got);
     if (stopAfter?.(got) || got.length < 100) return out;
@@ -2133,7 +2207,7 @@ async function testsClose(ctx, result, run2 = exec) {
   if (result?.reached === "merged" && result.next === null && result.tests === void 0) return null;
   if (result?.tests === "ci") {
     const next = result.reached === "reviewed" || result.reached === "adjudicated" ? "merge" : "review";
-    if (result.next !== next || typeof result.reached !== "string" || result.reached === "") throw new LegError("error.contract-output", "the run-tests gate deferred to CI without suspending at its station");
+    if (result.next !== next && result.next !== null || typeof result.reached !== "string" || result.reached === "") throw new LegError("error.contract-output", "the run-tests gate deferred to CI without suspending at its station");
     return null;
   }
   if (result?.tests !== "green" && result?.tests !== "red") {
@@ -2371,7 +2445,7 @@ var ancestor = (a, b, run2, checkout) => {
     throw unread("could not check git ancestry", e);
   }
 };
-async function verifyPrOpen(ask, run2, onMissing) {
+async function verifyPrOpen(ask, run2) {
   const id = bareId(ask.ticket);
   const patterns = matchPatterns(ask.branchPatterns).map((p) => p.replace(/\{ticket\}/g, id));
   const slug = ask.forge_home?.path ?? originSlug(run2, ask.checkout);
@@ -2411,7 +2485,6 @@ async function verifyPrOpen(ask, run2, onMissing) {
   if (unread2.length > 0) {
     throw new LegError("error.transient", `cannot verify ${id}\u2019s PR \u2014 ${read.length ? "not all repositories the ticket reads could be read" : "no repository the ticket reads could be read"}: ${unread2.map((f) => `${label(f.repo)} (${f.error})`).join("; ")}`);
   }
-  await onMissing?.();
   throw new LegError("error.contract-output", `the implement agent exited 0, but no open PR on a branch matching ${patterns.join(" or ")} for ticket ${id} exists in ${read.join(" or ")} \u2014 open one from a matching branch with its head pushed, or the leg fails here`);
 }
 async function mappedHomePr(ask, run2) {
@@ -2426,11 +2499,52 @@ async function mappedHomePr(ask, run2) {
     target = fromRemote(remote, true);
   }
   if (!target) return void 0;
-  const prs = (await forgeClient(target, { run: run2, checkout: ask.checkout }).listOpenPrs()).filter((pr) => owns(ask, target.path, null, pr));
+  const forge = forgeClient(target, { run: run2, checkout: ask.checkout });
+  const prs = (await forge.listOpenPrs()).filter((pr2) => owns(ask, target.path, null, pr2));
   if (prs.length > 1) throw new LegError("error.blocked", "cannot choose between several mapped open PRs in the home repository");
   if (!prs.length) return null;
   if (prs[0].sameRepository !== true) throw new LegError("error.blocked", `mapped PR #${prs[0].number} does not have its head in the home repository`);
-  return { branch: prs[0].headRefName, oid: prs[0].headRefOid };
+  const [pr] = prs;
+  return { branch: pr.headRefName, oid: pr.headRefOid, ...pr.draft ? { ready: () => forge.ready(pr) } : {} };
+}
+async function readyDrafts(ask, run2, homeGate) {
+  const home = ask.forge_home?.path ?? originSlug(run2, ask.checkout);
+  const siblings = [...new Set((ask.repositories ?? []).map((repo) => repo.toLowerCase()))].filter((repo) => repo !== home?.toLowerCase());
+  const mapped = [];
+  for (const repo of siblings) {
+    const target = ask.forge_home ? targetOf(ask, repo) : legacySibling(repo);
+    if (!target) continue;
+    const forge = forgeClient(target, { run: run2, checkout: ask.checkout });
+    for (const pr of await forge.listOpenPrs()) {
+      if (owns(ask, home, repo, pr)) mapped.push({ forge, pr, repo });
+    }
+  }
+  const drafts = mapped.filter(({ pr }) => pr.draft);
+  if (!drafts.length && !homeGate?.ready) return false;
+  const checks = await Promise.all(mapped.map(async ({ forge, pr }) => ({ checks: await forge.headChecks(pr.headRefOid) })));
+  if (siblingCiOf(checks) !== "green") return true;
+  homeGate?.verify();
+  await homeGate?.ready?.();
+  for (const { forge, pr, repo } of drafts) {
+    try {
+      const entry = ask.forge_repositories?.find((r) => r.path.toLowerCase() === repo);
+      if (entry) await forge.verifyRepository(entry);
+      await forge.ready(pr);
+    } catch (e) {
+      throw new LegError("error.transient", `could not mark ${repo}#${pr.number} ready: ${verificationCause(e)}`);
+    }
+  }
+  return mapped.length > 0;
+  function legacySibling(repo) {
+    let remote;
+    try {
+      remote = run2("git", ["remote", "get-url", "origin"], ask.checkout);
+    } catch {
+      return null;
+    }
+    const target = fromRemote(remote, true);
+    return target ? fromRemote(`${new URL(target.webBase).origin}/${repo}`, true) : null;
+  }
 }
 async function verifyPrsMerged(ask, run2) {
   const id = bareId(ask.ticket);
@@ -2631,6 +2745,96 @@ async function prepareFix(checkout, branch, defaultBranch2, oid2, signal) {
   return { outcome, head, base, merged };
 }
 
+// src/defaults/recover-pr-head.ts
+var oid = /^[0-9a-f]{40}$/;
+async function recoverPrHead(checkout, ref, head, checkOrigin, signal, configuredBase) {
+  const git2 = (...args) => exec("git", args, checkout, { timeoutMs: GIT_TIMEOUT_MS });
+  const refs = new Map(git2("ls-remote", "--symref", "origin", "HEAD", ref, ...configuredBase ? [configuredBase] : []).split("\n").map((line) => {
+    const [value, name] = line.split("	");
+    return [name === "HEAD" && value.startsWith("ref: ") ? "default" : name, value];
+  }));
+  const remoteDefault = refs.get("default")?.slice("ref: ".length);
+  if (!remoteDefault?.startsWith("refs/heads/") || remoteDefault === ref) return;
+  const baseRef = configuredBase ?? remoteDefault;
+  const base = configuredBase ? refs.get(configuredBase) : refs.get("HEAD");
+  const tip = refs.get(ref);
+  if (baseRef === ref || !base || !oid.test(base) || head === base) return;
+  if (!oid.test(head) || tip != null && !oid.test(tip)) return;
+  const remoteHeads = [base, ...tip ? [tip] : []];
+  for (const [i, sha2] of remoteHeads.entries()) {
+    try {
+      git2("cat-file", "-e", `${sha2}^{commit}`);
+    } catch {
+      git2("fetch", "-q", "--no-tags", "--no-write-fetch-head", "--refmap=", "origin", i === 0 ? baseRef : ref);
+    }
+  }
+  if (!git2("rev-list", "--max-count=1", head, "--not", base)) return;
+  if (tip && !git2("rev-list", "--max-count=1", head, "--not", ...remoteHeads)) return "already";
+  await retryPush(() => {
+    checkOrigin();
+    git2("push", "--no-follow-tags", "origin", `${head}:${ref}`);
+  }, signal);
+  return "preserved";
+}
+
+// src/defaults/implement-preserve.ts
+function preserveImplementWork(ctx, patterns) {
+  const git2 = (...args) => execRaw("git", args, ctx.checkout).trim();
+  const remote = (push = false) => git2("remote", "get-url", ...push ? ["--push"] : [], "--all", "origin");
+  let baseBranch, fetchUrl, pushUrl;
+  try {
+    baseBranch = ticketsBranch(ctx.checkout, ctx.default_branch);
+    fetchUrl = remote();
+    pushUrl = remote(true);
+  } catch {
+    return async (failure) => failure;
+  }
+  if ([fetchUrl, pushUrl].some((url) => !url || url.includes("\n"))) return async (failure) => failure;
+  const checkOrigin = () => {
+    if (fetchUrl !== remote() || pushUrl !== remote(true)) throw new Error("origin changed during the leg");
+  };
+  const id = bareTicketId(ctx.ticket);
+  const home = ctx.ticket.home ?? "";
+  const wanted = /^[\w.-]+$/.test(id) ? matchPatterns(patterns).filter((p) => p.includes("{ticket}") && (!p.includes("{repository}") || /^[\w./-]+$/.test(home))).map((p) => p.replaceAll("{ticket}", id).replaceAll("{repository}", home)) : [];
+  return async (failure) => {
+    if (ctx.signal?.aborted) return failure;
+    const reason = failure instanceof Error ? failure.message : String(failure);
+    const type = failure instanceof LegError ? failure.type : "error.transient";
+    let subject = "implement work";
+    let ref = "", head = "";
+    const report = (errorType, label, outcome, why = "") => {
+      const short = head && label.length > FAILURE_DETAIL_MAX ? `
+${outcome} ${head} (${ref}; full ref in leg log)` : "";
+      return new LegError(errorType, `${reason}
+${label}${why}${short}`);
+    };
+    try {
+      const current = git2("branch", "--show-current");
+      const branches = git2("for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads").split("\n").filter((branch2) => branch2 && branch2 !== baseBranch && wanted.some((p) => branchMatches(p, branch2)));
+      const branch = branches.includes(current) ? current : branches.length === 1 ? branches[0] : null;
+      if (!branch) return failure;
+      ref = `refs/heads/${branch}`;
+      head = git2("rev-parse", "--verify", `${ref}^{commit}`);
+      subject = `${branch} at ${head}`;
+      checkOrigin();
+      const configuredBase = ctx.default_branch ? `refs/heads/${baseBranch}` : void 0;
+      const recovered = await recoverPrHead(ctx.checkout, ref, head, checkOrigin, ctx.signal, configuredBase);
+      if (!recovered) return failure;
+      if (recovered === "already") {
+        return report(type, `Work already on origin: ${subject}`, "Already on origin:");
+      }
+      return report(type, `Preserved ${subject} on origin`, "Preserved on origin:");
+    } catch (e) {
+      if (ctx.signal?.aborted) return failure;
+      if (head && e instanceof LegError && e.type === "error.transient") {
+        return new LegError(e.type, `${head} on ${ref.slice("refs/heads/".length)}: ${e.message}`);
+      }
+      const why = e instanceof Error ? e.message.split("\n")[0] : String(e);
+      return report(e instanceof LegError ? e.type : type, `Could not preserve ${subject}`, "Could not preserve", `: ${why}`);
+    }
+  };
+}
+
 // src/defaults/implement-dependency.ts
 var VERDICT2 = /^dependency\s+(\S+) (.+)$/;
 function implementDependencyOutput(line, answers) {
@@ -2651,47 +2855,6 @@ function implementDependencyOutput(line, answers) {
 }
 function implementDependencyAnswers(answers) {
   return answers.filter((a) => isImplementDependencyDecision(a.decision) && a.answer === "go-on").map(({ decision, label, answered_by }) => ({ decision, option: label, answered_by }));
-}
-
-// src/defaults/recover-pr-head.ts
-var oid = /^[0-9a-f]{40}$/;
-async function recoverPrHead(ask, run2 = exec) {
-  const { checkout, ticket, signal } = ask;
-  const git2 = (...args) => run2("git", args, checkout, { timeoutMs: GIT_TIMEOUT_MS });
-  const branch = git2("branch", "--show-current");
-  const id = bareTicketId(ticket);
-  if (!branch || branch === ask.defaultBranch || !/^[\w.-]+$/.test(id)) return;
-  const patterns = ask.branchPatterns?.length ? ask.branchPatterns : [DEFAULT_BRANCH_PATTERN];
-  if (!patterns.some((p) => p.includes("{ticket}") && (!p.includes("{repository}") || ticket.home && /^[\w./-]+$/.test(ticket.home)) && branchMatches(p.replaceAll("{ticket}", id).replaceAll("{repository}", ticket.home ?? ""), branch))) return;
-  if (!git2("remote").split("\n").includes("origin")) return;
-  const ref = `refs/heads/${branch}`;
-  const head = git2("rev-parse", "--verify", `${ref}^{commit}`);
-  const refs = new Map(git2("ls-remote", "--symref", "origin", "HEAD", ref).split("\n").map((line) => {
-    const [value, name] = line.split("	");
-    return [name === "HEAD" && value.startsWith("ref: ") ? "default" : name, value];
-  }));
-  const baseRef = refs.get("default")?.slice("ref: ".length);
-  const base = refs.get("HEAD");
-  const tip = refs.get(ref);
-  if (!baseRef?.startsWith("refs/heads/") || baseRef === ref || !base || !oid.test(base) || head === base || head === tip) return;
-  if (!oid.test(head) || tip != null && !oid.test(tip)) return;
-  const remoteHeads = [base, ...tip ? [tip] : []];
-  for (const [i, sha2] of remoteHeads.entries()) {
-    try {
-      git2("cat-file", "-e", `${sha2}^{commit}`);
-    } catch {
-      git2("fetch", "-q", "--no-tags", "--no-write-fetch-head", "--refmap=", "origin", i === 0 ? baseRef : ref);
-    }
-  }
-  if (!git2("rev-list", "--max-count=1", head, "--not", ...remoteHeads)) return;
-  try {
-    await retryPush(() => git2("push", "--no-follow-tags", "origin", `${head}:${ref}`), signal);
-  } catch (e) {
-    if (e instanceof LegError && e.type === "error.transient") {
-      throw new LegError(e.type, `${head} on ${branch}: ${e.message}`);
-    }
-    throw e;
-  }
 }
 
 // src/defaults/stub-runtime.ts
@@ -2822,7 +2985,7 @@ async function gateBranch(ctx, entry, repositories, ticketText) {
   if (!gitAt(ctx.checkout, ["remote"]).split("\n").includes("origin")) return null;
   const heads = matchingHeads(ctx, entry);
   if (heads.length > 1) throw new LegError("error.blocked", "cannot choose between several PR branches in the home repository");
-  return heads.length ? { branch: branchOf(heads[0]) } : null;
+  return heads.length ? { branch: branchOf(heads[0]), ready: void 0 } : null;
 }
 var legRun = (cmd, args, cwd) => {
   try {
@@ -3206,20 +3369,29 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
         rmSync3(outDir, { recursive: true, force: true });
       }
     };
-    const verifyOpen = () => {
-      const pr = { checkout: ctx.checkout, ticket: ctx.ticket, forge_home: ctx.forge_home, forge_repositories: ctx.forge_repositories, branchPatterns: patterns, repositories: ticketRepositories(ticketText, settings.repos), prRefs: ticketPrRefs(ticketText) };
-      return verifyPrOpen(pr, legRun, () => recoverPrHead({ ...pr, defaultBranch: defaultBranch(ctx), signal: ctx.signal }));
-    };
+    const preserve = verify === "pr" ? preserveImplementWork({ ...ctx, default_branch: defaultBranch(ctx) }, patterns) : async (e) => e;
+    const verifyOpen = () => verifyPrOpen({
+      checkout: ctx.checkout,
+      ticket: ctx.ticket,
+      forge_home: ctx.forge_home,
+      forge_repositories: ctx.forge_repositories,
+      branchPatterns: patterns,
+      repositories,
+      prRefs: ticketPrRefs(ticketText)
+    }, legRun);
     let received;
     try {
       received = passCount > 1 ? await runPasses() : await runOnce({});
     } catch (e) {
       if (verify === "pr" && e instanceof AgentExitError && !ctx.signal?.aborted) {
-        await verifyOpen().catch((failure) => {
-          if (failure instanceof LegError && (failure.type === "error.transient" || failure.type === "error.blocked")) throw failure;
-        });
+        try {
+          await verifyOpen();
+        } catch {
+          throw await preserve(e);
+        }
+        throw e;
       }
-      throw e;
+      throw await preserve(e);
     }
     const { text: out, stderr, conclusion } = received;
     const said = lastOutput(out, stderr);
@@ -3335,7 +3507,7 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
         ...concluded
       };
     } catch (e) {
-      throw failed(e);
+      throw await preserve(failed(e));
     }
   } finally {
     workspace?.cleanup();
@@ -3408,26 +3580,50 @@ async function runTests(ctx, course, leg, shipped) {
   const merged = await alreadyMerged(ctx, entry, siblings, ticketText);
   if (merged) return merged;
   const selected = await gateBranch(ctx, entry, siblings, ticketText);
+  const draftAsk = {
+    ...ctx,
+    repositories: siblings,
+    prRefs: ticketPrRefs(ticketText),
+    branchPatterns: [entry.branch_pattern ?? DEFAULT_BRANCH_PATTERN, entry.previous_branch_pattern].filter((p) => !!p)
+  };
   if (!selected) {
     const home = (ctx.forge_home?.path ?? homeSlug(ctx.checkout))?.toLowerCase();
     const others = siblings.filter((repo) => repo.toLowerCase() !== home);
     if (others.length) {
+      const siblingDraftGate2 = await readyDrafts(draftAsk, legRun);
       if (process.env.BATON_VERBOSE) process.stderr.write(heading + "no PR branch at home; the gate is the CI of " + others.join(", ") + "\n");
-      return { reached: station, next: reviewed ? "merge" : "review", suspend: true, tests: "ci", repositories: others };
+      return { reached: station, next: siblingDraftGate2 ? null : reviewed ? "merge" : "review", suspend: true, tests: "ci", repositories: others };
     }
     throw new LegError("error.blocked", `no mapped PR branch in the home repository for ${id} \u2014 the gate tests the PR branch it can reach`);
   }
   const { branch } = selected;
   const candidate = checkCandidate(ctx, selected, sha2, script);
   const { base, tested, verdict, candidateTree } = candidate;
+  const verifyHome = () => {
+    if (fetchDefault(ctx.checkout, defaultBranch(ctx)) !== base) {
+      throw new LegError("error.transient", "the default branch moved while testing; retest before marking the draft ready");
+    }
+    fetchPrHead(ctx.checkout, branch, tested);
+  };
+  const markHomeReady = selected.ready;
+  const siblingDraftGate = verdict.tests === "green" && await readyDrafts(draftAsk, legRun, {
+    verify: verifyHome,
+    ready: markHomeReady && (async () => {
+      try {
+        await markHomeReady();
+      } catch (e) {
+        throw new LegError("error.transient", `could not mark the draft on ${branch} ready: ${e.message}`);
+      }
+    })
+  });
   const conflict = reviewed && verdict.tests === "red" && candidateTree === "conflict";
   if (process.env.BATON_VERBOSE) process.stderr.write(heading + `${branch} at ${tested.slice(0, 10)} with default ${base.slice(0, 10)} (${station})
 `);
   return {
     reached: station,
-    next: verdict.tests === "red" ? "fix" : reviewed ? "merge" : "review",
+    next: siblingDraftGate ? null : verdict.tests === "red" ? "fix" : reviewed ? "merge" : "review",
     // Let sync choose the review edge from the verified markers and the spent round count.
-    ...conflict || (reviewed || station === "fixed" && previousConflict(ctx)) && verdict.tests === "green" ? { suspend: true, finished_self_loop: true } : {},
+    ...conflict || siblingDraftGate || (reviewed || station === "fixed" && previousConflict(ctx)) && verdict.tests === "green" ? { suspend: true, finished_self_loop: true } : {},
     ...conflict ? { detail: `${PREFLIGHT_CONFLICT} ${verdict.tail}` } : {},
     ...candidateMarker(ctx, branch, candidate, script)
   };
