@@ -5,7 +5,7 @@
 // (`instance_settings`, §13.1) is kept from then on. The settings row carries `link_hosts` and
 // `check_app_id` beside `session_hosts`; the dashboard session can read the stored link.
 import { describe, it, expect, beforeEach } from 'vitest';
-import { adminSession, sessionCall, advance, beat, claimItem, course, cutover, endClaim, Git, keyCall, register, rows, setAdminKeys, setClock, withCore } from '../helpers';
+import { adminSession, sessionCall, advance, beat, claimItem, course, cutover, endClaim, Git, keyCall, register, rows, seedInstanceSettings, setAdminKeys, setClock, withCore } from '../helpers';
 import { makeKey, type TestKey } from '../lib/sshKeys';
 
 const T0 = Date.parse('2026-11-14T09:00:00Z');
@@ -165,9 +165,7 @@ describe('S-BTN-77: host allowlists (R-BTN-113)', () => {
   });
 
   it('the state read serves an empty list for legacy JSON null in link_hosts', async () => {
-    await withCore((c) => {
-      c.store.exec('UPDATE instance_settings SET link_hosts = ? WHERE id = 1', 'null');
-    });
+    await seedInstanceSettings({ id: 1, link_hosts: 'null' });
 
     const state = await keyCall(admin, '/v1/admin/state');
     expect(state.status).toBe(200);
