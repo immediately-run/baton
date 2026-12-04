@@ -3357,3 +3357,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-388's merge leg declined #633: round 7 approved exact head e846d802, CI passed, but it changes .baton/courses/. #633 regenerates 38 standard-course bundles (all nine standard-create-pr .mjs) but not .baton/courses/create-pr/legs, so main plus #633 differs in nine home legs (cmp), the same divergence #637 fixed after B-390. Not merged. A dispatched sync confirmed the waiting ends of B-380 (fix pushed nothing, next none: waits for the owner's a/b) and B-468
 - **Resolution:** put to the owner: merge #633 by hand followed at once by a resync PR as #637, or have B-388 regenerate the home legs too
 - **Autonomous handling:** the bundle gate (landing handoff, A) would fail #633 in CI instead
+
+## 2026-12-04 12:45 — #597 (B-468) declined for .baton; hand-rule checks begun; a sync 502
+
+- **Host:** bering
+- **Tickets:** B-468, B-380, B-392
+- **Why it was needed:** B-468's merge leg declined #597 (.baton). Its last review approved exact head f5e907f3 (10:57Z), CI test passed, it merges cleanly with main 2fa8dedb, and the create-pr legs equal the standard ones but for adjudicate.md, merge.md and review.md (cmp). The full npm test on that merge is running. B-380's round 4 repeats the one-lease finding for the owner. A dispatched sync failed on a GitHub GraphQL 502; B-380, B-392 and B-468 wait for the next push sync
+- **Resolution:** merge #597 when the suite passes and guard.sh exits 0, then close B-468 by PR
+- **Autonomous handling:** -
