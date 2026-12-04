@@ -9,7 +9,7 @@ import { BatonApi, BatonRefusal, envAuth, type Auth, type Transport } from '../r
 import { syncOnce } from '../shared/batonSync.mjs';
 import { DEFAULT_URL } from '../client/config.mjs';
 import { API_KEY, signingKey } from '../client/sign.mjs';
-import { DEFAULT_BRANCH_PATTERN, DEFAULT_CREATE_PR_REVIEW_ROUNDS, REVIEW_DEFAULTS_PATH, readReviewDefault, isReviewRound, matchPatterns, sameRepo as sameRepoName, ticketOwns, type BatonRecord, type PrFact, type StationsResult } from './course-pr';
+import { DEFAULT_BRANCH_PATTERN, REVIEW_DEFAULTS_PATH, readReviewDefault, isReviewRound, matchPatterns, sameRepo as sameRepoName, ticketOwns, type BatonRecord, type PrFact, type StationsResult } from './course-pr';
 import { readHomePrCommits } from './pr-markers';
 import { parseSource, unpinnedWarning } from './course-source';
 import { verificationCause } from './verification-cause';
@@ -381,9 +381,10 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     }
     const course = JSON.parse(src?.graph ?? (snapshotFiles ? gitRaw(root, 'show', `${at}:${courseFile}`) : readFileSync(join(root, courseFile), 'utf8'))) as { start_leg?: string; legs?: Record<string, { max_runs?: number }> };
     if (snapshotFiles && course.legs?.review && course.legs.review.max_runs == null) {
-      // Older scaffolds have no fallback file; retain the legacy default in the posted graph.
-      course.legs.review.max_runs = snapshotFiles.includes(REVIEW_DEFAULTS_PATH)
-        ? readReviewDefault(gitRaw(root, 'show', `${at}:${REVIEW_DEFAULTS_PATH}`)) : DEFAULT_CREATE_PR_REVIEW_ROUNDS;
+      if (!snapshotFiles.includes(REVIEW_DEFAULTS_PATH)) {
+        throw new Error(`${courseFile} omits legs.review.max_runs and ${REVIEW_DEFAULTS_PATH} is missing at ${at} — commit an explicit review limit or the fallback file`);
+      }
+      course.legs.review.max_runs = readReviewDefault(gitRaw(root, 'show', `${at}:${REVIEW_DEFAULTS_PATH}`));
     }
     const tickets = result.tickets.filter((t) => t.course_id === c.id);
     const start = course.start_leg;
