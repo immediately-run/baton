@@ -2432,6 +2432,11 @@ export class Claims {
       return { reached: station, finished: false };
     }
     const run = this.runningLeg(c.id);
+    // R-BTN-64 / S-BTN-37: a close can race a sync that removes the running leg or its
+    // station. Refuse the loop as off-graph so the runner can release without claiming a finish.
+    if (e.finished_self_loop && run && (!g || !resolveStation(g, c.station) || !resolveLeg(g, run.leg))) {
+      throw new BatonError('not-eligible', 'off-graph: the running leg or its station is no longer in force', { rule: 1, rule_code: 'off-graph' });
+    }
     // A course no longer in force: nothing to check against; a named outcome finishes the leg.
     if (!g) {
       if (e.finished_self_loop) throw new BatonError('invalid-params', 'finished_self_loop: no course in force');

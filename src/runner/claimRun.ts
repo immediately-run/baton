@@ -1854,7 +1854,8 @@ export class ClaimRun {
     if (this.localOrder && body.local_order === undefined) body = { ...body, local_order: this.localOrder };
     this.localOrder = null;
     try {
-      await this.o.api.end(claimId, body);
+      const reply = await this.o.api.end(claimId, body);
+      if (reply?.end_reason === 'released:course-changed') body = { ...body, end_reason: reply.end_reason };
     } catch (e) {
       if (e instanceof BatonRefusal && e.code === 'claim-ended') {
         // Baton already ended it (a stale-board release under a sync, §6.5) — its end stands.

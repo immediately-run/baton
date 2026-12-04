@@ -352,7 +352,7 @@ describe('S-BTN-41 the runner', () => {
     ]);
   }, 30_000);
 
-  it.each(['built', 'filed'])('S-BTN-37: removing a self-loop with check now leaving %s frees the claim and slot', async (from) => {
+  it.each(['built', 'filed', 'removed'])('S-BTN-37: removing a self-loop with check at %s frees the claim and slot', async (from) => {
     const loop = { ...relay, legs: { ...relay.legs,
       check: { from: ['built'], to: ['built', 'checked'], max_runs: 2 },
       merge: { ...relay.legs.merge, from: ['built', 'checked'] },
@@ -363,19 +363,25 @@ describe('S-BTN-41 the runner', () => {
     home.commit();
     const atCheck = placed('built', [['build', 'built']], [['check', 'ready']]);
     await home.post({ 'T-1': atCheck }, undefined, { course: loop });
-    const runner = makeRunner({ bounds: { maxLegs: 1 } }, async (req) => {
+    const removed = from === 'removed';
+    const runner = makeRunner({ bounds: { maxLegs: 1 }, courses: [{ course: 'relay', version: 4 }] }, async (req) => {
       if (new URL(req.url).pathname.endsWith('/end') && (await req.clone().json()).finished_self_loop) {
-        // The closing commit exists before the snapshot drops the loop and possibly moves check.
+        // The closing commit exists before the snapshot changes or removes check.
         expect(home.git('log', '-1', '--format=%s')).toBe('baton:close check');
-        const changed = { ...loop, legs: { ...loop.legs, check: { ...loop.legs.check, from: [from], to: ['checked'] } } };
+        const { check, ...others } = loop.legs;
+        const changed = { ...loop, legs: { ...others, [removed ? 'verify' : 'check']: { ...check, from: [removed ? 'built' : from], to: ['checked'] } } };
         await home.post({ 'T-1': atCheck, 'T-2': placed('filed', [], [['build', 'ready']]) },
-          [ticket('T-1', { course_id: 'relay' }), ticket('T-2', { course_id: 'relay' })], { version: 4, course: changed });
-        expect(await rows('SELECT version FROM courses WHERE id = ?', 'relay')).toEqual([{ version: 4 }]);
+          [ticket('T-1', { course_id: 'relay' }), ticket('T-2', { course_id: 'relay' })],
+          { version: 4, min_runner_version: removed ? 4 : 3, course: changed });
       }
       return hostCall(req);
     });
-    expect(await runner.runOnce()).toMatchObject({ ticket: 'docs:T-1', end_reason: 'suspended:built' });
-    expect(await rows('SELECT id FROM claims WHERE status = ?', 'active')).toEqual([]);
+    const end_reason = removed ? 'released:course-changed' : 'suspended:built';
+    expect(await runner.runOnce()).toMatchObject({ ticket: 'docs:T-1', end_reason, handoff: 'https://example.test/handoff/check' });
+    expect(await rows('SELECT version FROM courses WHERE id = ?', 'relay')).toEqual([{ version: 4 }]);
+    expect(await rows('SELECT status, end_reason, failed_attempt FROM claims')).toEqual([
+      { status: removed ? 'released' : 'completed', end_reason, failed_attempt: 0 },
+    ]);
     expect(await runner.runOnce()).toMatchObject({ ticket: 'docs:T-2', end_reason: 'suspended:built' });
   });
 

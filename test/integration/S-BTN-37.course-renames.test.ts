@@ -43,7 +43,7 @@ beforeEach(async () => {
 });
 
 describe('S-BTN-37 a course changes under a claim (renames)', () => {
-  it.each(['reviewed', 'pr-open'])('settles a removed self-loop with fix now leaving %s (B-391)', async (from) => {
+  it.each(['reviewed', 'pr-open', 'removed'])('settles a removed self-loop when fix is at %s (B-391)', async (from) => {
     const graph = (to: string | string[], departure = 'reviewed') => ({ ...roadmapPr, legs: { ...roadmapPr.legs,
       fix: { ...fix, from: [departure], to },
     } });
@@ -54,17 +54,26 @@ describe('S-BTN-37 a course changes under a claim (renames)', () => {
     expect(await advance('vm-a', runner.secret, c.claim_id, { leg: 'fix' })).toMatchObject({ status: 200 });
     const end = { end_reason: 'suspended:reviewed', reached: 'reviewed', finished_self_loop: true, ended_at_sha: 'a'.repeat(40) };
 
-    git.registry = [course(5, 3, { course: graph('fixed', from) })];
+    const removed = from === 'removed';
+    const changed = removed ? { ...roadmapPr, legs: { ...others, repair: fix } } : graph('fixed', from);
+    git.registry = [course(5, removed ? 5 : 3, { course: changed })];
     git.add('T-3', { rank: 3 });
     expect(await git.post()).toMatchObject({ status: 200 });
     expect(await rows('SELECT version FROM courses WHERE id = ?', 'roadmap-pr')).toEqual([{ version: 5 }]);
-    expect(await endClaim('vm-a', runner.secret, c.claim_id, end)).toMatchObject({ status: 200 });
-    expect(await rows('SELECT status, end_reason FROM claims WHERE id = ?', c.claim_id)).toEqual([
-      { status: 'completed', end_reason: 'suspended:reviewed' },
+    if (removed) {
+      expect(await endClaim('vm-a', runner.secret, c.claim_id, end)).toMatchObject({ json: { rule_code: 'off-graph' } });
+      expect(await endClaim('vm-a', runner.secret, c.claim_id, { end_reason: 'released:course-changed' })).toMatchObject({ status: 200 });
+    } else {
+      expect(await endClaim('vm-a', runner.secret, c.claim_id, end)).toMatchObject({ status: 200 });
+    }
+    expect(await rows('SELECT status, end_reason, failed_attempt, ended_at_sha FROM claims WHERE id = ?', c.claim_id)).toEqual([
+      removed ? { status: 'released', end_reason: 'released:course-changed', failed_attempt: 0, ended_at_sha: null }
+        : { status: 'completed', end_reason: 'suspended:reviewed', failed_attempt: 0, ended_at_sha: end.ended_at_sha },
     ]);
     expect(await rows('SELECT to_station, abandoned_at FROM claim_legs WHERE claim_id = ?', c.claim_id)).toEqual([
       { to_station: null, abandoned_at: T0 },
     ]);
+    if (removed) expect((await beat('vm-a', runner.secret, { courses: [{ repository: 'docs', course: 'roadmap-pr', version: 5 }] })).status).toBe(200);
     expect(await claimItem('vm-a', runner.secret, { ticket_id: 'docs:T-3' })).toMatchObject({ status: 200 });
   });
 

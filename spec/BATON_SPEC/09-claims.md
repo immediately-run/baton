@@ -144,9 +144,11 @@ finishing its running leg at an end station only), `detail`, `ended_at_sha` (R-B
   an outcome in the current graph. If only the pinned graph had that self-loop and the station
   and leg still exist in the current graph, Baton accepts an ordinary suspension at the claim's
   station (R-BTN-71), without recording the run as finished, even if the leg now leaves a
-  different station. Other reports of a loop are refused.
+  different station. If a course change removes the running leg or its station before this end,
+  Baton refuses the report as `off-graph` and the runner retries as a `released:course-changed`
+  end under R-BTN-64, without the flag or completion evidence. Other reports of a loop are refused.
 - **An end records no arrival that needs a selection** (R-BTN-83). A suspension or release
-  rests at the running leg's `from`, or at the station the claim's last finishing `advance`
+  rests at the running leg's departure station (R-BTN-71), or at the station the claim's last finishing `advance`
   reached; an `end: done` finishes the running leg at an end station, follows a finishing
   `advance` that reached one, or ends a claim on a ticket the latest snapshot shows closed as
   done (R-BTN-10).
