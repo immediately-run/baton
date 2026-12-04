@@ -3477,3 +3477,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-394's review round 3 on 5c5d373a left item 6 as "Owner decision — leave for the owner" (#634 discussion_r4802458646: verifySync refuses a runner machine key, S-BTN-309 wants acceptance with outside-work attestations stripped; a recommended / b). Its next fix leg ended suspended:fixed with next none in a minute, unconfirmed. The leaked B-398 sandbox VM (pid 2530979) is no longer running
 - **Resolution:** dispatched baton-sync (47390286469); put item 6 to the owner. Placement has a fourth slot again
 - **Autonomous handling:** the owner-questions proposal (handoff 2026-12-03) covers this
+
+## 2026-12-04 19:46 — B-369 stops on B-45's secret sink; sync for B-291
+
+- **Host:** bering
+- **Tickets:** B-291, B-369
+- **Why it was needed:** B-291's run-tests failed marking its draft ready (github fetch failed, socket closed): released transient, awaiting-sync. B-369's implement output std:ticket-dependency on B-45 ("R-BTN-136 secret sink is assigned to B-45 item 6"; no sink on main f9e03514) and was released contract-output, held. B-369's own title says it builds R-BTN-136's sink, so the two tickets overlap: which one builds it is the owner's
+- **Resolution:** dispatched baton-sync (run 47400999806); put B-369's scope to the owner
+- **Autonomous handling:** a dependency output could suspend for the owner instead of failing contract-output (as B-452)
