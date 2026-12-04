@@ -3557,3 +3557,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** On the owner's "3: a", a subagent committed 132a2687 on #634's branch (local only): keep verifySync's refusal of a runner machine key, and change R-BTN-203 and S-BTN-309 to say so. Merging current main conflicted in S-BTN-309's test: R3-1270 ("Baton machine-key sync: a granted runner key posts its repository's board", merged in f7a69036's line) now accepts machine-key boards and drops their outside-work attestations, with a test asserting it, and main's R-BTN-203 already says that. Item 6's premise (verifySync refuses a machine key) no longer holds on main
 - **Resolution:** merge aborted; 132a2687 kept local, not pushed; put to the owner: drop a and let #634 take main (R3-1270 settles item 6 as b's behaviour), or keep refusing machine-key boards against R3-1270
 - **Autonomous handling:** -
+
+## 2026-12-04 23:45 — Bering draining for the pin move
+
+- **Host:** bering
+- **Tickets:** B-371, B-56, B-288, B-400, B-370
+- **Why it was needed:** SIGTERM to 1681795 at 23:17 CET; the runner drains. B-371's and B-56's fix legs finished and were released at their boundary (both ready for run-tests). B-288's second implement released leg-timeout (backing off, attempt 2 of 3, awaiting-sync). Only B-400's last implement attempt runs. B-370 (vltava2) held blocked, awaiting-sync
+- **Resolution:** dispatched baton-sync (run 47440795424); restart-f7a.sh starts f7a69036 when B-400's leg ends
+- **Autonomous handling:** -
