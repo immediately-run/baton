@@ -3293,3 +3293,19 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-385's merge leg left #623 to the owner because merging deploys production. The owner, 2026-12-04: 'you merge please'. The last review approved head 7e08e74d; the full npm test on current main (fcb24091) plus #623 failed only four create-pr-forge timeouts (three S-BTN-12, one 'Hook timed out in 10000ms'), and that file passed alone, 27 of 27. Guard 0
 - **Resolution:** gh pr merge 623 --merge --match-head-commit 7e08e74d → 52e29e4b; baton-deploy run 47293373802 watched; B-385 to close by PR
 - **Autonomous handling:** -
+
+## 2026-12-04 09:10 — #637 merged by hand; #623's deploy folds into the next run; B-385 closed by PR
+
+- **Host:** bering
+- **Tickets:** B-385, B-468
+- **Why it was needed:** #637 (legs resync) CI green, guard 0, merged at 8663962a → da26dbe5 on the owner's yes. #623's baton-deploy run 47293373802 was cancelled as superseded (the workflow keeps only the newest pending run); da26dbe5's run 47295091854 carries #623. Opened #641 closing B-385 (archive, done, round 5)
+- **Resolution:** merge #641 after its CI
+- **Autonomous handling:** -
+
+## 2026-12-04 09:10 — B-468 retried instead of a hand push
+
+- **Host:** bering
+- **Tickets:** B-468
+- **Why it was needed:** After #637, #597 still conflicts with main, in the generated spec/BATON_SPEC.md only (regenerating it resolves the conflict, check:spec OK). A hand push would move the head off the approved 1a8f2749, so the hand rule could not apply. Retried with the owner key (baton:retries retry): the legs bring in main, test and review it, and the merge leg's decline leaves an approved exact head
+- **Resolution:** hand-merge #597 after the next decline, by the rule
+- **Autonomous handling:** -
