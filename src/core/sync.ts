@@ -666,9 +666,13 @@ function restorePendingPositions(core: Pick<BoardPostCore, 'ownerState' | 'stati
   core.ownerState.applyPending(r, live, (id) => {
     const st = stations.get(id);
     if (!st) return false;
-    if (core.stations.canRestorePlacement(r, id, st, observation)) return true;
-    stations.delete(id);
-    return false;
+    if (!core.stations.canRestorePlacement(r, id, st, observation)) {
+      stations.delete(id);
+      return false;
+    }
+    // Older held posts could leave a station and its queue beside the pending import.
+    core.stations.clear(qualify(r, id));
+    return true;
   }, at, dropAbsent);
 }
 
