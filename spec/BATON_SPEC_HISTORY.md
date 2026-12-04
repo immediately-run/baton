@@ -18,6 +18,14 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
+- **2026-12-04 — §9.5 reaping: recovery grace when the last service is ambiguous (B-380, [#617](https://github.com/immediately-run/baton/pull/617)).**
+  Rules changed: none; §9.5's unnumbered reaping paragraph changes, and scenario S-BTN-2 gains cases. After a restart Baton measures a
+  service gap from its persisted sample even when that sample was marked uncertain. B-380's
+  review showed that the bounded record cannot tell a just-over-lease outage from a sub-lease
+  gap after a restart. The owner, 2026-12-03: "grace when ambiguous". An outage over one lease
+  is always protected; a sub-lease gap within one sampling period of a lease may get grace, so a
+  dead runner's claim can be reaped up to one sampling period late. The write bound stays.
+
 - **2026-12-03 — R-BTN-131: a check the stub cannot complete is transient (B-470).** Rule changed: R-BTN-131 (a
   standard stub's failed forge or git read in a pre-report check ends the leg `error.transient` with the read and
   its error); scenario S-BTN-375 (B-470) covers it. On 2026-12-03 B-403's dependency verdict was refused with "could not read

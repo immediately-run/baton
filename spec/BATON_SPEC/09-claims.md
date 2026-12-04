@@ -218,8 +218,8 @@ finishing its running leg at an end station only), `detail`, `ended_at_sha` (R-B
   reaching an unsealed Baton's routes (other than sync-wanted polls) and committed reaper turns.
   It persists a timestamp sample at most once per alarm period and marks it uncertain once,
   on the first newer service in that window. After a restart, Baton measures the gap from the
-  sample, whether exact or marked uncertain: when uncertain, it grants grace when ambiguous
-  (the owner, 2026-12-03). So an outage over one lease is always protected; the accepted
+  sample, whether exact or marked uncertain: when uncertain, it grants grace when ambiguous.
+  So an outage over one lease is always protected; the accepted
   tradeoff is that a gap under one lease but within one sampling period of it may also get
   grace after a restart, and a dead runner's claim is then reaped up to one sampling period
   late. When the gap exceeds the runner's lease, Baton gives its active non-legacy claims a full
