@@ -33,7 +33,7 @@ repos: [baton]
 ### Exit criteria
 
 - `test/integration/B-249.lease-recovery.test.ts` (S-BTN-2) gains a case where an outage just over one lease, with no service in between, still lets the queued end land, beside the existing sampled-stamp case that grants no grace.
-- **The owner's decision, 2026-12-03 (#617): grace when ambiguous.** After a restart, an outage over one lease is always protected, from an exact or an uncertain sample alike. A gap under one lease is refused grace from an exact sample; from an uncertain one it may get grace when it lies within one sampling period of a lease, so a dead runner's claim can be reaped up to one sampling period late. The write bound stays. S-BTN-2 covers both samples on both sides.
+- **The owner's decisions (#617).** 2026-12-03: grace when ambiguous. 2026-12-04, once review showed that a full lease from recovery made a dead runner's claim up to one lease late: **b**, cap the ambiguous grace at one sampling period from recovery. After a restart, a gap certainly over one lease (an exact sample, or an uncertain one with the whole sampling period counted as service) gets a full lease from recovery; a gap that only may be over one lease gets one sampling period; a gap certainly under one lease gets none. The write bound stays. S-BTN-2 asserts each deadline, warm and cold.
 - A case where a board read is the first request after the outage serves the recovered `lease_ends_at`.
 - `npm test` and `npm run typecheck` green.
 
