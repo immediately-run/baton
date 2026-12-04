@@ -3695,13 +3695,14 @@ export class Claims {
     if (possibleGap <= gap) return;
     // The lease end is MAX(last_seen_at, lease_recovered_at) + lease: a stamp one lease less the
     // cap before recovery ends the lease `capMs` after it.
-    this.exec(`UPDATE claims SET lease_recovered_at = MAX(COALESCE(lease_recovered_at, 0),
-        ? + ? - (SELECT w.lease_timeout_ms FROM runners w WHERE w.id = claims.runner_id))
+    // A capped stamp never lowers an earlier, longer grace.
+    this.exec(`UPDATE claims SET lease_recovered_at = ? + ? - (SELECT w.lease_timeout_ms FROM runners w WHERE w.id = claims.runner_id)
       WHERE id IN (
       SELECT c.id FROM claims c JOIN runners w ON w.id = c.runner_id
       WHERE c.status = 'active' AND w.kind != 'legacy' AND w.last_seen_at < ?
         AND w.lease_timeout_ms >= ? AND w.lease_timeout_ms < ?
-    )`, now, capMs, now, gap, possibleGap);
+        AND (c.lease_recovered_at IS NULL OR c.lease_recovered_at < ? + ? - w.lease_timeout_ms)
+    )`, now, capMs, now, gap, possibleGap, now, capMs);
   }
 
   // @model alarmReap sha256:6f67e08fb97e
