@@ -15,19 +15,23 @@ const T0 = Date.parse('2026-11-19T12:00:00Z');
 beforeEach(() => setClock(T0));
 type Entry = { sql: string; params: unknown[]; cursor: { rowsRead?: number; rowsWritten?: number } };
 async function measure<T>(fn: () => Promise<T>) {
-  const log: Entry[] = [];
+  const entries: Entry[] = [];
   let restore: () => void = () => {};
   await withCore((c) => {
     const original = c.store.exec;
     c.store.exec = ((sql: string, ...params: unknown[]) => {
       const cursor = original.call(c.store, sql, ...params);
-      log.push({ sql, params, cursor });
+      entries.push({ sql, params, cursor });
       return cursor;
     }) as typeof original;
     restore = () => { c.store.exec = original; };
   });
   try {
     const value = await fn();
+    // Workerd's partially consumed cursors can only report counts inside the DO.
+    const log: Entry[] = await withCore(() => entries.map(({ sql, params, cursor }) => ({
+      sql, params, cursor: { rowsRead: cursor.rowsRead, rowsWritten: cursor.rowsWritten },
+    })));
     return { value, log, read: log.reduce((n, e) => n + (e.cursor.rowsRead ?? 0), 0), written: log.reduce((n, e) => n + (e.cursor.rowsWritten ?? 0), 0) };
   } finally { restore(); }
 }
@@ -37,6 +41,13 @@ const observedCode = (ticketId: string) => rows(`SELECT d.value->>'code' AS code
 const sameProjection = async () => {
   expect(await rows('SELECT * FROM ready_ticket_source EXCEPT SELECT * FROM ready_tickets')).toEqual([]);
   expect(await rows('SELECT * FROM ready_tickets EXCEPT SELECT * FROM ready_ticket_source')).toEqual([]);
+  const packed = `SELECT f.value->>'ticket_id', f.value->>'repository_id', f.value->>'course_id', f.value->>'leg',
+    f.value->>'$.candidate.expedite', f.value->>'$.candidate.to_end', f.value->>'$.candidate.rank',
+    f.value->>'$.candidate.ready_since', f.value->>'retry_after', f.value->>'last_end_observation',
+    f.value->>'$.candidate.required_caps'
+    FROM queue_observation_pages p, json_each(p.payload) f WHERE json_type(f.value, '$.candidate') = 'object'`;
+  expect(await rows(`${packed} EXCEPT SELECT * FROM ready_tickets`)).toEqual([]);
+  expect(await rows(`SELECT * FROM ready_tickets EXCEPT ${packed}`)).toEqual([]);
 };
 
 async function busyBoard() {
@@ -68,6 +79,7 @@ describe('S-BTN-243 bounded reads without changing matching', { timeout: 120_000
       .add('RUNNER', { requires: ['runner:demo'] }).add('MISSES', { requires: ['key:other'] });
     expect((await git.post()).status).toBe(200);
     await cutover();
+    await sameProjection();
     const w = await register('vm-a', { capabilities: ['key:one', 'runner:demo'] });
     const agreement = async (ids: string[]) => {
       await withCore((c) => {
@@ -354,6 +366,75 @@ describe('S-BTN-243 bounded reads without changing matching', { timeout: 120_000
     if (HOST === 'cloudflare') {
       expect(read.read, 'full lane recommendation rows_read').toBeLessThanOrEqual(300);
       expect(claim.read, 'full lane claim rows_read').toBeLessThanOrEqual(300);
+    }
+  });
+
+  it.each([
+    { expedited: 49, blocked: [1], winner: 2 },
+    { expedited: 50, blocked: [], winner: 131 },
+    { expedited: 50, blocked: [180], winner: 1 },
+    { expedited: 50, blocked: [180, 1], winner: 2 },
+    { expedited: 50, blocked: [180, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10], winner: 11 },
+    { expedited: 50, blocked: [180, ...Array.from({ length: 20 }, (_, i) => i + 1)], winner: 21 },
+    { expedited: 50, blocked: [180, ...Array.from({ length: 49 }, (_, i) => i + 1)], winner: 50 },
+    { expedited: 50, blocked: [180, ...Array.from({ length: 50 }, (_, i) => i + 1)], winner: 51 },
+    { expedited: 50, blocked: [180, ...Array.from({ length: 130 }, (_, i) => i + 1)], winner: 131 },
+    { expedited: 100, blocked: [130], winner: 81 },
+    { expedited: 51, blocked: [131, ...Array.from({ length: 49 }, (_, i) => i + 1)], expires: 130, winner: 50 },
+  ])('S-BTN-243: cold full-lane claim matches the 50-result reference ($expedited expedited, blocked ranks $blocked)', async ({ expedited, blocked, winner, expires }) => {
+    const now = Date.now() + 3_600_000;
+    await setClock(now);
+    const { git, idle } = await busyBoard();
+    await seedResource({ name: 'llm:limited', scope: 'service', detail_schema: '{}' });
+    for (let i = 1; i <= 180; i++) {
+      git.add(`T-${i}`, { rank: i, expedite: i > 180 - expedited }, placed('filed', [], [['implement', 'ready']], {
+        next: [{ leg: 'implement', state: 'ready', needs: blocked.includes(i) ? ['llm:limited'] : [] }],
+      }));
+    }
+    git.add('HOLD-1', { expedite: true }).add('HOLD-2', { expedite: true });
+    expect((await git.post()).status).toBe(200);
+    for (const [cred, id] of [['mac', 'HOLD-1'], ['test', 'HOLD-2']] as const) {
+      const holder = await register(cred);
+      expect(await claimItem(cred, holder.secret, { ticket_id: `docs:${id}` })).toMatchObject({ status: 200 });
+    }
+    for (const rank of blocked) {
+      await seedTicketBlock({ repository_id: 'docs', ticket_id: `docs:T-${rank}`, leg: 'implement', kind: 'resource', ref: 'llm:limited', since: now });
+    }
+    if (expires) await seedTicketOverride({ ticket_id: `docs:T-${expires}`, hold: 0, retry_after: now + 1, set_by: 'test', set_at: now });
+    const expected = `docs:T-${winner}`;
+    await withCore((c) => { c.claims.reference = true; });
+    try {
+      // Reference /next uses the same 50-result selection as a reference automatic claim,
+      // without changing the queue or memoizing a successful claim.
+      const reference = await runnerCall('/v1/runner/next', { secret: idle.secret });
+      expect(reference.status).toBe(200);
+      expect(await reference.json()).toMatchObject({ ticket_id: expected });
+    } finally { await withCore((c) => { c.claims.reference = false; }); }
+
+    let advanceCount = 0;
+    const restore = expires ? await withCore((c) => {
+      const { candidates } = c.claims;
+      const originalClock = c.now;
+      c.claims.candidates = (...args) => {
+        const page = candidates.call(c.claims, ...args);
+        if (args[1] === 0 && advanceCount++ === 0) {
+          expect(page).toHaveLength(50);
+          expect(page.at(-1)?.id).toBe('docs:T-180');
+          // T-130 is now ready, but sorts before the tail of the page already read.
+          c.now = () => now + 1;
+        }
+        return page;
+      };
+      return () => { c.claims.candidates = candidates; c.now = originalClock; };
+    }) : undefined;
+    const claim = await (async () => {
+      try { return await measure(() => claimItem('vm-a', idle.secret)); }
+      finally { if (restore) await withCore(restore); }
+    })();
+    if (expires) expect(advanceCount).toBe(1);
+    expect(claim.value).toMatchObject({ status: 200, json: { ticket_id: expected } });
+    if (HOST === 'cloudflare' && (expedited === 50 || expires)) {
+      expect(claim.read, '50-expedited cold claim rows_read').toBeLessThanOrEqual(300);
     }
   });
 

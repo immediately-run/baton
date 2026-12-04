@@ -1,6 +1,6 @@
 ---
 title: "Proposal — Baton-born tickets: definitions in git, instances in Baton, payloads in a content store"
-description: "Every ticket lives in Baton; a ticket-source file is optional. A parent defined in git (a ticket, or the home's course configuration) declares a trigger — a schedule, an HTTP request, a broker message, a person's start — and each firing is an instance Baton creates, with its input in a content store Baton points to and never holds. Every trigger key ends with exactly one final outcome, and every bound is set from the start."
+description: "Every ticket lives in Baton; a ticket-source file is optional. A parent defined in git (a ticket, or the arena's configuration) declares a trigger — a schedule, an HTTP request, a broker message, a person's start — and each firing is an instance Baton creates, with its input in a content store Baton points to and never holds. Every trigger key ends with exactly one final outcome, and every bound is set from the start."
 ---
 # Proposal — Baton-born tickets: definitions in git, instances in Baton, payloads in a content store
 
@@ -69,7 +69,7 @@ of truth, and a newer change in the ticket source or git updates it at the next 
 |---|---|
 | **Baton-born ticket** | A ticket Baton creates, with no ticket-source file unless its course asks for one (§4). |
 | **file** | A ticket's file or record in the ticket source (R-BTN-74). Optional for a Baton-born ticket. |
-| **parent** | A definition, in git, of a trigger and the instances it makes (§5). It is a ticket in the ticket source, or a parent the home's configuration declares. |
+| **parent** | A definition, in git, of a trigger and the instances it makes (§5). It is a ticket in the ticket source, or an **arena parent**, which the arena's `.baton/baton.json` declares (§5.1). |
 | **instance** | A Baton-born child of a parent (R-BTN-86): one firing. ("Run" stays core's word for one execution of a leg, R-BTN-63.) |
 | **trigger** | What starts an instance: a fire time, an HTTP request, a broker message, or a person's start (§5.2). |
 | **trigger key** | The idempotency key of one trigger, scoped to its parent and source (§5.3). |
@@ -82,7 +82,7 @@ must tell the two apart, or the owner picks another word (§12, decision 9).
 
 The issues proposal's episodes are **Baton-born tickets but not instances**: Baton starts them
 from occurrences, with ids from the issue series, and no parent. A canary episode is the one
-exception: it is an instance of its home parent (the issues proposal §10.1, and §11 here).
+exception: it is an instance of its canary parent, an arena parent (the issues proposal §10.1, and §11 here).
 
 ## 4. Baton-born tickets
 
@@ -111,10 +111,11 @@ exception: it is an instance of its home parent (the issues proposal §10.1, and
   its trigger supplies (§5.3).
 - **What a runner reads.** A Baton-born ticket is read from Baton's record, not through the
   ticket source's `read` (R-BTN-74): the parent's body (from the parent's file at the claim's
-  snapshot; none for a home parent), the instance's fields and its payload pointer. Its claim
+  snapshot; none for an arena parent), the instance's fields and its payload pointer. Its claim
   response names no `path`, and the runner reads no file from the default branch (R-BTN-5).
 - **Its version** is Baton's `v<n>`: `n` starts at 1 and rises in the transaction that changes a
-  field Baton holds for the ticket, a recorded file's source-owned field included (§4.2). There is
+  field Baton holds for the ticket, a recorded file's source-owned field included (§4.2). An
+  episode's counts are not fields, so a report never moves its version (the issues proposal, §5.4). There is
   no source record to compare it with, so R-BTN-34's re-verification checks it against Baton's
   record, and a Baton-born ticket is one of the claims the conditions proposal's `ticket.changed`
   (§10, R-BTN-198) exempts: no event is rung for it.
@@ -126,7 +127,8 @@ exception: it is an instance of its home parent (the issues proposal §10.1, and
 - **Who writes it.** A runner writes the file, as a side job, through the ticket source's
   `file(ticket)` export, one of the writing exports R-BTN-74 leaves to the
   [tickets and sources proposal](tickets-and-sources.md). No leg waits on it. A file not written
-  within 6 hours is reported (§9, row 12).
+  within 6 hours is reported (§9, row 12); for an issue ticket, that report is the issues
+  proposal's `alert.store-late` (its §5.4), never a second one.
 - **An exception for canaries.** A canary episode (the issues proposal, §10.1) is never written,
   whatever its course's `record` says, so it never reaches row 12 (the issues proposal, §5.4).
 - **After it is written.** The file is the ticket source's. A later change there to a field the
@@ -177,8 +179,11 @@ exception: it is an instance of its home parent (the issues proposal §10.1, and
 A parent is either:
 
 - **a ticket in the ticket source** on a **parent course**; or
-- **a home parent**: one the home's `baton.json` declares, with no ticket. The issues proposal's
-  canaries are home parents (§11).
+- **an arena parent**: one the arena's `.baton/baton.json` declares under `parents`, with no
+  ticket. Its id is the key it is declared under, by the ticket-id rule (§12.3), and Baton refuses a
+  board post carrying a ticket with that id, `refused: reserved-id`, as it does an instance's
+  (§4.1), so its instances' ids (`<parent id>.i<n>`) never collide. The issues proposal's canary
+  parents are arena parents (§11).
 
 A parent course declares `instances` and no legs. It is validated with the course file (an
 addition to R-BTN-69). R-BTN-111's leg `spawns` is different: it is a leg that files children as
@@ -199,7 +204,7 @@ its work. `instances` makes Baton-born children from triggers.
 }
 ```
 
-- **`course`** is the instances' course, which the home declares. A trigger's payload must meet that
+- **`course`** is the instances' course, which the arena declares. A trigger's payload must meet that
   course's start-station `entry` (R-BTN-111). The kit checks the pair at sync.
 - **`trigger`** holds the trigger's data. A parent ticket may override `cron` and `tz` through
   filter fields of the same names, so two parents on one course can have two schedules.
@@ -302,7 +307,8 @@ its work. `instances` makes Baton-born children from triggers.
   grant carries `receiver:<parent>` for each parent. It holds the broker's or the webhook's
   credential and the content store's write credential; Baton holds neither.
 - **What it runs.** It declares no course and runs no leg. It runs on a host that runs no agent leg,
-  as the issues proposal's delivery runners do. It heartbeats like a runner (R-BTN-3).
+  as the issues proposal's delivery runners do. It heartbeats like a runner (R-BTN-3), and writes
+  and reports its own failures as the issues proposal's §4.1 says (source `receiver`).
 - **HTTP.** It listens on the address the host's configuration gives. For each request, in order:
   1. it refuses a body over the parent's `max_payload`, by Content-Length, before reading it;
   2. it checks the signature with the parent's webhook secret, which is on the host. The signature
@@ -392,8 +398,9 @@ receiver that is up but receives nothing.
 ## 8. Bounds
 
 R-BTN-87's envelope (20 requests a second, 5,000 live tickets per tenant) is shared with claims and
-heartbeats. Triggers take at most a tenth of it, and the issues proposal's reports take their own
-share (its §5.5 and §5.6).
+heartbeats. Triggers take at most a tenth of its request rate (120 a minute of 20 a second, §8.1)
+and a fifth of its live tickets (1,000 open instances of 5,000, §8.2), and the issues proposal's
+reports and episodes take their own share (its §5.5 and §5.6).
 
 ### 8.1 Rates, counted outside the object that serves claims
 
@@ -451,10 +458,12 @@ beside them.
 
 ## 9. Monitoring and silent failures
 
-Every row is reported as an occurrence to the issues proposal, so it reaches a channel, and is shown
-on the parent's page. Failures for a canary parent or for any ticket on an alert course, episodes
+Every row is shown on the parent's page, and reported as an occurrence to the issues proposal, so it
+reaches a channel. Failures for a canary parent or for any ticket on an alert course, episodes
 included, are source `alert` and go to the fallback target only, never starting an episode (the
-issues proposal §7.6), so a failing alert path cannot feed itself.
+issues proposal §7.6), so a failing alert path cannot feed itself. A canary parent's overdue (rows
+1 and 4) and `missed` (row 19) are shown and not reported: the canary's health age tells them (the
+issues proposal §10.1), so one outage is told once.
 
 | # | Failure | Detected by | Test |
 |---|---|---|---|
@@ -504,7 +513,7 @@ The parent's page always shows:
   within R-BTN-87's budgets, and refused requests cost no body read and no coordinator turn.
 - **End to end.**
   - B-50's weekly check as the first schedule (§13);
-  - the alert canaries as home parents;
+  - the alert canaries as arena parents;
   - a webhook receiver against a local HTTP sender as the first `http` parent.
 
 ## 11. What this changes
@@ -555,11 +564,11 @@ The parent's page always shows:
     *The source of truth*;
   - `vocabulary.mdx` (parent, instance, receiver, trigger) and `compared-to-temporal.mdx`.
 - **The issues proposal**, amended in its own PR to match:
-  - its canary (§10.1) is a home parent per bound alert course, whose fire times come from a
+  - its canary (§10.1) is an arena parent per bound alert course that notifies, whose fire times come from a
     selector as in §5.4, not from Baton's alarm alone. A canary never started, because no runner
     extended the list, is already `failing` by its age;
   - episodes are Baton-born tickets, not instances, except a canary episode, which is an instance
-    of its home parent;
+    of its canary parent;
   - decision 1 is a case of §12's decision 1;
   - its ingest object also counts triggers (§8.1), and its episode changes ride the same batches;
   - open episodes, canary episodes included, are capped apart from instances, and canary fires are
@@ -579,7 +588,7 @@ The parent's page always shows:
    holding pointers only (§7). The alternatives were storing payloads in Baton or on receivers.
 5. **Receivers hold all outside credentials, run no leg, and queue nothing** (§6). The alternative
    was an HTTP endpoint on Baton itself.
-6. **The numbers** in §5, §6, §7 and §8, and the tenth of the envelope.
+6. **The numbers** in §5, §6, §7 and §8, and the shares of the envelope.
 7. **Scope.** This proposal builds orchestration for any work, but the standard courses stay
    software's (the owner, 2026-12-03, on `product.mdx`: "software first").
 8. **Edits to a file that holds only Baton's record** (§4.2). An issue ticket's file is written
@@ -603,7 +612,7 @@ The parent's page always shows:
 
 ## 14. An example: a weekly check and a webhook
 
-1. **The home** declares two courses:
+1. **The arena** declares two courses:
    - `model-check`, the instances' course: legs `run`, `report`;
    - `weekly`, a parent course with
      `"instances": {"course": "model-check", "trigger": {"kind": "schedule", "cron": "0 3 * * 1", "tz": "Europe/Paris"}, "expect_every": "8d"}`.
@@ -611,7 +620,7 @@ The parent's page always shows:
    a runner's selector returns the next 100 Mondays at 03:00. Baton starts `B-50.i1` on the first,
    and a runner claims its `run` leg like any other.
 3. **A webhook.**
-   - The home declares a parent course `on-deploy`, with
+   - The arena declares a parent course `on-deploy`, with
      `"trigger": {"kind": "http"}, "expect_every": "never"`, and the ticket `OPS-3` on it.
    - The owner grants a runner key `receiver:OPS-3`, and starts `baton receive OPS-3` on a host
      with no agent legs, with the webhook secret and the store credential in that host's
