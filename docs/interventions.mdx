@@ -3309,3 +3309,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** After #637, #597 still conflicts with main, in the generated spec/BATON_SPEC.md only (regenerating it resolves the conflict, check:spec OK). A hand push would move the head off the approved 1a8f2749, so the hand rule could not apply. Retried with the owner key (baton:retries retry): the legs bring in main, test and review it, and the merge leg's decline leaves an approved exact head
 - **Resolution:** hand-merge #597 after the next decline, by the rule
 - **Autonomous handling:** -
+
+## 2026-12-04 09:22 — B-380's grace-when-ambiguous change pushed by hand (route A)
+
+- **Host:** bering
+- **Tickets:** B-380
+- **Why it was needed:** B-380 was closed at fixed with baton.missing-next and no leg could carry the owner's 2026-12-03 decision. The owner, 2026-12-04: 'push (A)'. Pushed e165b645 to claude/B-380-lease-recovery: recovery from an uncertain sample measures from the sample; S-BTN-2 gains exact/uncertain cases on both sides (both new cold cases fail on cef5a34a); §9.5, B-380's criteria and a history entry state the tradeoff; merged with main. Full npm test: only S-BTN-12's three timeouts, that file alone 27/27; all checks green. No claim held B-380
+- **Resolution:** #617 has no review of e165b645 and Baton will not review it (closed); the merge is left to the owner
+- **Autonomous handling:** -
