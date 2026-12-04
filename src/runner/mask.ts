@@ -21,6 +21,20 @@ export const SECRET_NAME_EXACT = 'PGPASSWORD';
  *  the leg's output, and is logged once instead. */
 export const MIN_SECRET_BYTES = 8;
 
+/** Host-to-leg masking metadata: only names, never additional credential values. */
+export const LEG_MASK_ENV = 'BATON_LEG_MASK_ENV';
+
+export function legMaskEnv(env: NodeJS.ProcessEnv): string[] | null {
+  const raw = env[LEG_MASK_ENV];
+  if (raw === undefined) return [];
+  try {
+    const names: unknown = JSON.parse(raw);
+    return Array.isArray(names) && names.every((name) => typeof name === 'string') ? names : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Whether `name` is one R-BTN-144 class 7 masks by its spelling alone. */
 export const namesASecret = (name: string): boolean =>
   name === SECRET_NAME_EXACT || SECRET_NAME_SUFFIXES.some((suffix) => name.endsWith(suffix));

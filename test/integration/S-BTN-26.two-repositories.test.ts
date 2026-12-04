@@ -9,7 +9,7 @@
 // hook's or default order, the per-group limit with 60 ready docs legs — are R3-1232's.
 import { describe, it, expect, inject, beforeEach } from 'vitest';
 import {
-  beat, captureDispatches, claimItem, claimRow, course, cutover, endClaim, ORIGIN, ownerCall, payload,
+  beat, captureDispatches, claimItem, claimRow, course, cutover, endClaim, evidenceFound, ORIGIN, ownerCall, payload,
   recommended, register, rows, setClock, syncCall, syncToken, withCore, runnerCall, stateView,
   setRepositoryWeight, setTranscriptRepositories,
 } from '../helpers';
@@ -123,13 +123,13 @@ describe('S-BTN-26 two repositories (registry half)', () => {
     await cutover(1, 'docs');
     const { json: c } = await claimItem('vm-a', secret, { ticket_id: 'docs:R3-9001' });
     await endClaim('vm-a', secret, c.claim_id, { end_reason: 'done', ended_at_sha: sha.A });
-    const confirm = { claim_id: c.claim_id, sha: OPS_SHA };
-    expect((await opsCall('/v1/sync/board', payload(OPS_SHA, null, opsBoard, { confirmations: [confirm] }))).status).toBe(200);
+    const evidence = evidenceFound(c.claim_id, sha.A, 'R3-9001');
+    expect(await (await opsCall('/v1/sync/board', payload(OPS_SHA, null, opsBoard, evidence))).json()).toMatchObject({ ok: true, confirmed: 0 });
     expect((await claimRow(c.claim_id)).confirmed_at).toBeNull();
     // ops' head lists none of docs' unconfirmed completions; docs' does, and docs' sync confirms it.
     expect(await (await opsCall('/v1/sync/head')).json()).toEqual({ sha: OPS_SHA, unconfirmed: [] });
     expect(((await (await syncCall('/v1/sync/head')).json()) as { unconfirmed: { claim_id: number }[] }).unconfirmed.map((u) => u.claim_id)).toEqual([c.claim_id]);
-    await syncCall('/v1/sync/board', payload(sha.A, null, board.states.A, { confirmations: [{ claim_id: c.claim_id, sha: sha.A }] }));
+    expect(await (await syncCall('/v1/sync/board', payload(sha.A, null, board.states.A, evidence))).json()).toMatchObject({ ok: true, confirmed: 1 });
     expect((await claimRow(c.claim_id)).confirmed_at).toBe(T0);
   });
 

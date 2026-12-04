@@ -1,0 +1,35 @@
+---
+id: B-480
+status: available
+topics: [baton]
+owns: {}
+prs: []
+title: B-480 — Fold signed numeric literals in scenario SQL templates
+description: The scenario SQL scanner does not fold signed numeric literals in template substitutions.
+depends_on: []
+order: 1109
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+---
+
+**Found by:** [B-387](./archive/B-387.mdx), [PR #625 review round 2](https://github.com/immediately-run/baton/pull/625#discussion_r4789457356).
+
+The scenario SQL scanner treats signed numeric template substitutions as opaque because TypeScript represents them as prefix-unary expressions rather than bare numeric literals.
+
+### Exit criteria
+
+- Fold unary plus and minus on numeric literals in SQL template substitutions, without evaluating arbitrary expressions.
+- Add a boundary-host regression that counts a write containing a signed numeric substitution exactly once.
+
+### Trust
+
+No new runtime input; this changes only test-source analysis.
+
+### Invariants
+
+The scenario SQL write allowlist may only shrink against the base; comments and regular expressions do not count as writes.
+
+## Status
+
+_filed 2026-12-03._

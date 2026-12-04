@@ -1,0 +1,12 @@
+---
+title: B-389 review round 1
+description: Approval of disjoint TypeScript test roots and two-element trace expectations.
+---
+
+**Reviewed head:** `166365512986b531d7601cbeb3b5df55e08982ba`.
+**Verdict:** [approved](https://github.com/immediately-run/baton/pull/629#issuecomment-7393828912) in [round 1](https://github.com/immediately-run/baton/pull/629#pullrequestreview-6179478149).
+**Findings:** None; no follow-up needed.
+
+The reviewer confirmed that the compiler resolved 80 Node roots and 242 Worker roots with no overlap, that the Node project did not expose Worker globals, and that TypeScript rejected a label-only expectation. Typecheck and the focused tests passed. The reviewer's local full suite timed out, but Baton's test gate and the forge's `test` check passed. The reviewer could not confirm model independence.
+
+[PR #629](https://github.com/immediately-run/baton/pull/629) landed on `main` as `552734788ca83179ce425a12b8f9c6aa0215f6cc`.

@@ -290,8 +290,8 @@ numbers.
      (R-BTN-39), a ticket absent from it being at its course's `start`; `versions`, each live
      ticket's last accepted version; `legs`, the runs claims finished with evidence, newest
      first, each `{ticket, leg, claim_nonce, evidence, reached}`, by which a station function
-     judges a marker; and `unconfirmed`, the live tickets' unconfirmed suspensions that named
-     evidence, as `{ticket, claim, evidence}` with the `ended_at_sha` each named (R-BTN-10);
+     judges a marker; and `unconfirmed`, the unconfirmed completed ends that named evidence,
+     as `{ticket, claim, evidence}` with the `ended_at_sha` each named (R-BTN-10);
   2. fetches and sets `new` to `origin/<default branch>` (the registered branch), then reads
      the ticket source, PRs and code repositories, so everything posted was read after the
      number was handed out; confirmation's every-input rule (R-BTN-10, R-BTN-62) relies on it;
@@ -354,8 +354,8 @@ The fingerprint stores no ticket content and is an optimization, never authority
   when 24 hours have elapsed since its first post against that head. Acceptance admits the
   rewritten line for that repository and previous head; it does not move the head. The next
   otherwise eligible `force` post against that head moves it, even if the posted sha differs
-  from the held sha. A held post's stations and
-  confirmations are applied as a refresh. Which of two posts is newer never depends on a clock.
+  from the held sha. A held post refreshes stations but does not settle completed ends
+  (R-BTN-10). Which of two posts is newer never depends on a clock.
   An administrator's adoption of a rewritten default branch
   (a forced Resync) is proposed in [tickets and sources](../proposals/tickets-and-sources.md).
 

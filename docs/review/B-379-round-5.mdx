@@ -1,0 +1,13 @@
+---
+title: B-379 review round 5
+description: Final approval of the automatic claim ordering and read-budget fix.
+---
+
+[Baton #609, round 5](https://github.com/immediately-run/baton/pull/609#pullrequestreview-6184080754)
+reviewed head `37bfe7f5d891060590ea05bb439120b52ec645ad`. Verdict: approve.
+
+No new findings. The reviewer verified that the packed continuation starts strictly after the
+previous page's actual tail and checks backoff at each page read, closing the round 4 blocker.
+The controlled-clock regression selected `docs:T-50` on both hosts and stayed within the
+300-row workerd budget. The prior continuation-budget cases and existing S-BTN-243 budgets
+also passed. The forge's `test` check subsequently passed on the reviewed head.

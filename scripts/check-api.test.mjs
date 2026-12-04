@@ -6,14 +6,128 @@ import { comparisonProblems, migratedTables, registeredReadRoutes, specifiedRout
 import { openTickets } from './lib/check-exceptions.mjs';
 import { legacyRoutes, readMethods } from './lib/core-routes.mjs';
 
+const routeTable = (row) => `| Route | Caller |\n|---|---|\n${row}`;
+
 // B-277 exercises the repository verification under R-BTN-31, not a runtime API change.
 describe('check:api', () => {
   it.each(['', '  '])('accepts padded and unpadded Markdown cells (%j)', (pad) => {
     const table = `|${pad}Table${pad}| Key |\n|---|---|\n|${pad}\`widgets\`${pad}| id |`;
     expect([...specifiedTables(table)]).toEqual(['widgets']);
-    expect([...specifiedRoutes(`|${pad}\`GET/HEAD /v1/widgets\`${pad}| reader |`)]).toEqual([
+    expect([...specifiedRoutes(routeTable(`|${pad}\`GET/HEAD /v1/widgets\`${pad}| reader |`))]).toEqual([
       'GET /v1/widgets', 'HEAD /v1/widgets',
     ]);
+  });
+
+  it('reads tables without leading pipes and ignores fenced table examples', () => {
+    const example = '\n\n```md\n| Route | Caller |\n|---|---|\n| `GET /v1/example` | reader |\n\n| Table | Key |\n|---|---|\n| `example` | id |\n```';
+    expect([...specifiedRoutes('Route | Caller\n---|---\n`GET /v1/widgets` | reader' + example)]).toEqual(['GET /v1/widgets']);
+    expect([...specifiedTables('Table | Key\n---|---\n`widgets` | id' + example)]).toEqual(['widgets']);
+  });
+
+  it('recognizes inventory headers with Markdown formatting', () => {
+    expect([...specifiedRoutes('**Route** | Caller\n---|---\n`GET /v1/widgets` | reader')]).toEqual(['GET /v1/widgets']);
+    expect([...specifiedTables('_**Table**_ | Key\n---|---\n`widgets` | id')]).toEqual(['widgets']);
+  });
+
+  it('checks path prefixes before inventorying routes in the same scope', () => {
+    const router = (prefix) => `function widgetRoute(req, url) {
+      if (req.method !== 'POST' || !url.pathname.startsWith('${prefix}')) return null;
+      if (url.pathname === '/v1/widgets') return json({});
+    }`;
+    expect([...legacyRoutes(router('/v1/widget'))]).toEqual(['POST /v1/widgets']);
+    expect(() => legacyRoutes(router('/v1/other/'))).toThrow(/\/v1\/widgets.*\/v1\/other\//);
+  });
+
+  it('keeps a standalone prefix guard local to its block', () => {
+    const router = (prefix) => `function widgetRoute(req, url) {
+      if (req.method === 'POST') {
+        if (!url.pathname.startsWith('${prefix}')) return null;
+        const hit = /^\\/v1\\/widgets\\/([^/]+)$/.exec(url.pathname);
+        if (hit) return json({});
+      }
+      if (req.method === 'GET' && url.pathname === '/v1/items') return json({});
+    }`;
+    expect([...legacyRoutes(router('/v1/widgets/'))]).toEqual(['POST /v1/widgets/{}', 'GET /v1/items']);
+    expect(() => legacyRoutes(router('/v1/widgets/specific'))).toThrow(/cannot inventory/);
+  });
+
+  it('rejects a later route that overlaps a positive block with a null guard', () => {
+    const router = (scope, method, path) => `function widgetRoute(req, url) {
+      if (${scope}) {
+        if (!url.pathname.startsWith('/v1/other/')) return null;
+      }
+      if (req.method === '${method}' && url.pathname === '${path}') return json({});
+    }`;
+    expect(() => legacyRoutes(router("req.method === 'POST'", 'POST', '/v1/widgets')))
+      .toThrow(/unsupported route guard fallthrough.*POST \/v1\/widgets/);
+    const pathScope = "url.pathname.startsWith('/v1/widgets/')";
+    expect(() => legacyRoutes(router(pathScope, 'POST', '/v1/widgets/new')))
+      .toThrow(/unsupported route guard fallthrough.*POST \/v1\/widgets\/new/);
+    expect([...legacyRoutes(router(pathScope, 'POST', '/v1/items'))]).toEqual(['POST /v1/items']);
+    expect([...legacyRoutes(router(pathScope, 'POST', '/v1/widgets'))]).toEqual(['POST /v1/widgets']);
+  });
+
+  it('rejects null exits in an else arm rather than discarding their fallthrough constraints', () => {
+    const router = (body) => `function widgetRoute(req, url) {
+      if (req.method === 'GET') {
+        log();
+      } else ${body}
+      if (req.method === 'POST' && url.pathname === '/v1/widgets') return json({});
+    }`;
+    const guard = "if (!url.pathname.startsWith('/v1/other/')) return null;";
+    expect(() => legacyRoutes(router(`{ ${guard} }`))).toThrow(/unsupported route guard fallthrough in else arm/);
+    expect(() => legacyRoutes(router(guard))).toThrow(/unsupported route guard fallthrough in else arm/);
+    expect([...legacyRoutes(router('{ log(() => { return null; }); }'))]).toEqual(['POST /v1/widgets']);
+  });
+
+  it('rejects a route guard block with statements before its null return', () => {
+    const router = (body, extra = '') => `function widgetRoute(req, url) {
+      if ((!url.pathname.startsWith('/v1/widgets') || req.method !== 'POST')${extra}) ${body}
+      if (req.method === 'POST' && url.pathname === '/v1/widgets') return json({});
+    }`;
+    expect([...legacyRoutes(router('{ return null; }'))]).toEqual(['POST /v1/widgets']);
+    expect(() => legacyRoutes(router('{ log(); return null; }'))).toThrow(/unsupported route guard body/);
+    expect(() => legacyRoutes(router('{ log(); return null; }', " || ['POST'].includes(req.method)")))
+      .toThrow(/unsupported route guard body/);
+  });
+
+  it('rejects null exits nested in other statements, but not inside callbacks', () => {
+    const router = (body) => `function widgetRoute(req, url) {
+      if ((!url.pathname.startsWith('/v1/widgets') || req.method !== 'POST') || ['POST'].includes(req.method)) ${body}
+      if (req.method === 'POST' && url.pathname === '/v1/widgets') return json({});
+    }`;
+    expect(() => legacyRoutes(router('{ try { return null; } finally { log(); } }')))
+      .toThrow(/unsupported route guard body/);
+    expect([...legacyRoutes(router('{ log(() => { return null; }); }'))]).toEqual(['POST /v1/widgets']);
+  });
+
+  it('rejects chained null guards instead of discarding the surviving prefix', () => {
+    const router = (guards) => `function widgetRoute(req, url) {
+      ${guards}
+      if (url.pathname === '/v1/widgets') return json({});
+    }`;
+    const method = "if (req.method !== 'POST') return null;";
+    const prefix = "if (!url.pathname.startsWith('/v1/other/')) return null;";
+    expect(() => legacyRoutes(router(`${method} else ${prefix}`))).toThrow(/unsupported route guard chain/);
+    expect(() => legacyRoutes(router(`${method} else { ${prefix} }`))).toThrow(/unsupported route guard chain/);
+    expect(() => legacyRoutes(router(`${method} ${prefix}`))).toThrow(/cannot inventory/);
+  });
+
+  it('requires the complete early-return method guard to match', () => {
+    const router = (guard) => `function widgetRoute(req, url) {
+      const hit = /^\\/v1\\/widgets$/.exec(url.pathname);
+      if (${guard}) return null;
+      if (url.pathname === '/v1/widgets') return json({});
+    }`;
+    for (const guard of ["!hit || req.method !== 'POST'", "req.method !== 'POST' || (!hit)",
+      "!url.pathname.startsWith('/v1/') || req.method !== 'POST'", "req.method !== 'POST' || url.pathname !== '/v1/widgets'"]) {
+      expect([...legacyRoutes(router(guard))]).toEqual(['POST /v1/widgets']);
+    }
+    for (const guard of ["(!hit || req.method === 'HEAD') || req.method !== 'POST'",
+      "(!url.pathname.startsWith('/v1/') || req.method === 'HEAD') || req.method !== 'POST'",
+      "!hit || (req.method !== 'POST' && req.method === 'GET')", "!hit || !allowed || req.method !== 'POST'"]) {
+      expect(() => legacyRoutes(router(guard))).toThrow(/unsupported route method guard/);
+    }
   });
 
   it('expands the methods admitted by the registered read dispatcher', () => {
@@ -80,7 +194,7 @@ describe('check:api', () => {
   });
 
   it('compares methods and path shapes, including abbreviated routes and regex alternatives', () => {
-    const spec = '| `POST /v1/ui/claims/{id}/confirm`, `…/release` | session |';
+    const spec = routeTable('| `POST /v1/ui/claims/{id}/confirm`, `…/release` | session |');
     const core = `class Fixture {
       runnerRoute(req, url) {
         const p = url.pathname, m = req.method;

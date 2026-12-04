@@ -73,7 +73,7 @@ export function checkSafety(before: Projection, after: Projection, move: Transit
       }
 
       // confirmationAfterEnd (R-BTN-10/62): owner confirmation is explicit; otherwise
-      // suspensions need a later observation and done can also use a newer recorded closure.
+      // every end needs a later accepted observation, independent of the posted station.
       if (c.confirmed && !old?.confirmed) {
         const event = events.findLast((e) => e.claim_id === Number(id) && e.kind === 'confirmed');
         expect(event, 'confirmation without an event').toBeDefined();
@@ -84,13 +84,11 @@ export function checkSafety(before: Projection, after: Projection, move: Transit
           exercised.add('owner-confirmed');
         } else {
           expect(event!.actor).toBe('sync');
-          expect(detail.observation ?? after.lastAccepted).toBeGreaterThan(c.claimObs);
+          expect(move.post).toEqual({ number: detail.observation, accepted: true });
+          expect(detail.observation).toBeGreaterThan(c.endObs);
           if (c.endReason === 'done') {
-            expect(!posted?.present || posted.path.at(-1) === 'merge', 'done without closure or end station').toBe(true);
             exercised.add('done-confirmed');
           } else {
-            expect(move.post).toEqual({ number: detail.observation, accepted: true });
-            expect(detail.observation).toBeGreaterThan(c.endObs);
             // No trace attests named evidence; a bare suspension does not need a git path.
             expect(ended.get(Number(id))?.ended_at_sha ?? '').toBe('');
             exercised.add('sync-confirmed');

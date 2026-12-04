@@ -173,6 +173,10 @@ process for development and CI. Nothing crosses a tenant.
   - **Latency budgets** (p99 at the Worker): heartbeat, ends and reads 300 ms; claim and
     `advance` 500 ms; an observation number 300 ms; a 5,000-ticket board post 5 s, within the
     object's CPU limit.
+  - **Runner history read budget.** On each poll of the runner reads (§14), the three history
+    lookups read at most a constant number of rows per live runner in the requested roster,
+    independent of retained history size. The budget scales with the live fleet; it does not cap
+    how many live runners receive their history fields or bound the cost of the roster itself.
   - The dashboard shows each figure against the envelope (current counts, rates as 5-minute means).
     The alarm logs `capacity` when a figure crosses 80% upward and again when it falls back,
     and raises `baton.capacity` while it is over. The envelope refuses nothing; R-BTN-149's

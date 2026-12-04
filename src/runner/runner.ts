@@ -17,6 +17,7 @@ import { ageWords, msg, sleep, stampLine, withTimestamps } from './log';
 import { maskLegOutput } from './mask';
 import { idleReason } from './idle';
 import { Placement } from './placement';
+import type { AgentActivity } from './harness';
 
 export { BEAT_MS, declarationFrom } from './sidecar';
 export { SIGNAL_GRACE_MS, type ClaimOutcome } from './claimRun';
@@ -42,9 +43,8 @@ export interface RunnerOptions {
   harness: string;
   /** Host adapters' activity paths; defaults to the built-in adapters. */
   activityPaths?: (checkout: string) => string[];
-  /** S-BTN-41: when the selected adapter isn't bundled in stubs, pass its resolved paths
-   * with the command they belong to, for the claim's actual checkout. */
-  agentActivity?: (checkout: string) => { command: string; paths: string[] };
+  /** S-BTN-41: pass path declarations to the leg, or evaluate a legacy callback for a builtin checkout. */
+  agentActivity?: (checkout: string) => AgentActivity;
   session: string;
   /** B-86: what the heartbeat declares — `--capabilities`, which narrows. Absent, the runner asks
    *  once (a beat declaring nothing) and declares the grant the answer carries. */
@@ -248,6 +248,7 @@ export class Runner {
       ...[...this.slots].filter((x) => x.claimId != null && !x.ended).map((x) => ({
         id: x.claimId!, ticket_id: x.ticket, nonce: x.nonce,
         ...(x.requestId ? { request_id: x.requestId } : {}), checkout: x.checkout, ...x.place,
+        ...(x.verifiedTicketText === undefined ? {} : { verified_ticket_text: x.verifiedTicketText }),
       })),
     ];
     this.state.set({ claims: held, claim: held[0] ? { id: held[0].id, ticket_id: held[0].ticket_id, nonce: held[0].nonce } : null });
@@ -488,7 +489,7 @@ export class Runner {
     const sandboxed = this.executor.source !== 'builtin' || this.executor.placementHealth != null;
     const placing = sandboxed && [...this.slots].some((slot) => !slot.ended && !slot.placedLeg);
     if (placing && !this.placement.paused) return null;
-    if (sandboxed) {
+    if (sandboxed || this.placement.paused || !this.sidecar.placementSettled) {
       const ready = await this.placement.canClaim(this.o.home, this.homeScope(), this.stopClaiming.signal);
       if (this.stopClaiming.signal.aborted) return null;
       if (!ready) {
@@ -733,7 +734,9 @@ export class Runner {
   private async runInSlot(claim: ClaimAnswer, slot: ClaimRun, resume?: Resume): Promise<ClaimOutcome> {
     if (resume) slot.placedLeg = true;
     try {
-      return await slot.runClaim(claim, resume);
+      const outcome = await slot.runClaim(claim, resume);
+      this.placement.claimEnded(slot.hostCheck);
+      return outcome;
     } finally {
       slot.ended = true;
       this.slots.delete(slot);
@@ -787,6 +790,7 @@ export class Runner {
         slot.ticket = p.ticket_id;
         slot.nonce = p.nonce;
         slot.requestId = p.request_id;
+        slot.verifiedTicketText = p.verified_ticket_text;
         this.epoch++;
         this.slots.add(slot);
         this.persisted = this.persisted.filter((x) => x.id !== p.id);
@@ -794,6 +798,7 @@ export class Runner {
         this.log(`baton: reattached to claim ${p.id} on ${p.ticket_id}'s ${p.leg} (session ${String(p.handle?.session_id ?? '?')}) after the restart — it carries on (R-BTN-72)`);
         const task = this.track(this.runInSlot(reattached.claim, slot, {
           leg: p.leg!, at: p.at!, runId: p.run_id ?? null, seq: p.seq ?? null, ctx: p.ctx!, handle: reattached.handle,
+          reviewTicketDir: p.review_ticket_dir,
         }));
         if (this.concurrency === 1) this.resumed.push(task);
         continue;

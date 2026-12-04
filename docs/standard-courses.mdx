@@ -34,13 +34,22 @@ The default order within a course and repository is expedite, then fewer legs to
 
 ## `create-pr`'s test gate and its owner round
 
+`implement` runs checks relevant to its change and the full suite only when the repository
+requires it. If the change still fails, the agent commits and pushes it and opens a draft PR
+with the failing tests and diagnosis under **Known failures**. If the stub cannot verify an
+open PR, it salvages commits on the current matching branch (or the sole local matching branch)
+to the checkout's original `origin`, without forcing or opening a PR. The leg still reports
+failure, naming the preserved branch and commit.
+
 Before creating a branch, `implement` checks the default branch for each exit criterion's
 prerequisites. If missing work belongs to another ticket in this repository, its last line may
 be `dependency <local-ticket-id> <evidence>` (one line, at most 200 characters of evidence).
 Before returning the course's declared dependency suspension, the stub checks for unchanged
 local branch refs, mapped remote branches, PRs explicitly named in the ticket, and mapped
 PRs opened or updated during the leg (even if now closed) in the ticket's repositories. It
-refuses an incomplete reading rather than scanning unrelated PR history
+refuses an incomplete reading rather than scanning unrelated PR history. A failed read
+ends `error.transient` with the masked, bounded cause; a successful read showing mapped
+work still ends `error.contract-output`
 ([R-BTN-71](../spec/BATON_SPEC/05-courses.md#sec-5-3)). The ticket rests at `filed` with
 `implement` next once the owner question is answered and any remaining blockers clear.
 
@@ -57,7 +66,11 @@ Two things in `create-pr` run without an agent (2026-10-24):
   the reason; no test runs. No model runs, so the outcome never depends on one: green advances
   to the review round; red routes straight to `fix` — never back to `implement` — and the
   marker it leaves on the branch, an empty commit on the original PR head, records the default
-  branch commit and the reason for a red result. Setup failures are not verdicts: dependencies
+  branch commit and the reason for a red result. Drafts are open PRs for the gate and review.
+  Drafts stay in draft until both the home tests (if applicable) and CI on every mapped sibling
+  PR head pass. Sync queues `run-tests` to recheck those heads using the leg's forge access and
+  mark the drafts ready before review.
+  Setup failures are not verdicts: dependencies
   declared and none installed, a command the script names not found (exit 127) or not
   executable (126), a missing script, or a run longer than the gate's bound fails the leg with no
   marker, and the ticket goes back to the board as an environment failure rather than to `fix`

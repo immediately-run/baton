@@ -18,6 +18,7 @@ import { dirname, join, resolve } from 'node:path';
 import { callChannel, channelPath } from '../../src/runner/channel';
 import { Runner } from '../../src/runner/runner';
 import { builtinExecutor, type Executor, type Handle } from '../../src/runner/executor';
+import type { RunnerState } from '../../src/runner/state';
 import { call as hostCall } from '#host';
 import {
   course, cutover, ORIGIN, ownerCall, placed, rows, setClock, syncCall, ticket, TOKENS, claimRows,
@@ -328,6 +329,125 @@ describe('S-BTN-229 (the runner half): a runner holds several claims (R-BTN-4, R
     expect(said()).toContainEqual({ ev: 'close', ticket: 'docs:T-2' });
     expect(lines.some((l) => l.includes(`reattached to claim ${two} on docs:T-2`))).toBe(true);
   }, 120_000);
+
+  it.each([
+    { name: 'review gets verified text outside ordinary scratch', legacy: false, reviewNext: true },
+    { name: 'legacy pathless resume keeps the ordinary file', legacy: true, reviewNext: false },
+    { name: 'legacy pathless resume does not pass the ordinary file to review', legacy: true, reviewNext: true },
+    { name: 'legacy read-only resume keeps the ordinary file', legacy: true, reviewStart: true, reviewNext: false },
+    { name: 'legacy read-only resume does not pass its saved file to another review', legacy: true, reviewStart: true, reviewNext: true },
+  ])('reattaches a leg: $name', async ({ legacy, reviewStart = false, reviewNext }) => {
+    const graph = { ...relay, legs: { ...relay.legs, check: { ...relay.legs.check, reads_only: reviewStart }, gate: { ...relay.legs.gate, reads_only: reviewNext }, adjudicate: { ...relay.legs.adjudicate, reads_only: true } } };
+    const home = new GitRepo('baton-229-resume-', { dir: homeDir });
+    const path = legacy ? null : 'tickets/T-1.mdx';
+    const verified = '# Verified source ticket\n';
+    const ordinary = '# Ordinary scratch content\n';
+    const sourceReads = join(dir, 'source-reads');
+    const versions = legacy ? 'current' : 'pinned';
+    if (path) home.write(path, 'checkout ticket, not the verified source');
+    home.write('.baton/tickets.mjs', `import { appendFileSync } from 'node:fs';
+export const versions = ${JSON.stringify(versions)};
+export function read() {
+  appendFileSync(${JSON.stringify(sourceReads)}, 'read\\n');
+  return { version: 'v1', ticket: ${JSON.stringify(verified)} };
+}`);
+    home.write('.baton/courses/relay/course.json', JSON.stringify(graph));
+    if (reviewStart) home.write('.baton/courses/relay/legs/check.mjs', `${checkLeg(log, gates)}\nexport const readsOnly = true;\n`);
+    const received = join(dir, 'gate-ticket.json');
+    home.write('.baton/courses/relay/legs/gate.mjs', `import { readFileSync, writeFileSync } from 'node:fs';
+export const readsOnly = ${reviewNext};
+export function run(ctx) {
+  const { file, version } = ctx.ticket;
+  writeFileSync(${JSON.stringify(received)}, JSON.stringify({ file, version, text: file && readFileSync(file, 'utf8') }));
+  return { suspend: true, reached: 'adjudicated' };
+}
+export const close = () => null;
+export const handoff = () => null;`);
+    head = home.commit('versioned ticket and read-only successor');
+    const posted = await syncCall('/v1/sync/board', {
+      registry: [course(3, 3, { id: 'relay', course: graph })], sha: head, parent_sha: null,
+      source: { kind: 'custom', versions, cli: '0.0.0-test' },
+      tickets: [ticket('T-1', { course_id: 'relay', path: path ?? undefined, version: 'v1', ...(legacy ? { key: 'tracker:T-1' } : {}) })], closed: [],
+      stations: { 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) },
+    });
+    expect(posted.status, await posted.text()).toBe(200);
+
+    const stateFile = join(dir, 'state', 'restart.json');
+    const session = 'read-only-restart';
+    let interrupted = false;
+    let gatePaths: string[] | undefined;
+    let interruptedBrief: Parameters<Executor['start']>[0] | undefined;
+    const base = builtinExecutor();
+    const executor: Executor = {
+      ...base,
+      async start(o) {
+        if (o.brief.leg === 'check') {
+          interruptedBrief = o;
+        }
+        if (o.brief.leg === 'gate') gatePaths = o.brief.paths;
+        return base.start(o);
+      },
+      async reattach(saved) {
+        expect(saved.session_id).toBe(interruptedBrief?.brief.session_id);
+        return base.start(interruptedBrief!);
+      },
+      async end() { return { status: 'ended', result: { reached: 'checked', next: 'gate' } }; },
+    };
+    const api = runnerApi({ transport: async (req) => {
+      if (interrupted) throw new Error('first runner interrupted');
+      return hostCall(req);
+    } });
+    const first = makeRunner({ session, stateFile, executor, api });
+    const running = first.runOnce();
+    work.push(running);
+    await until(said, (v) => v.some((x) => x.ev === 'start'), 'the interrupted leg starts');
+    const saved = readFileSync(stateFile, 'utf8');
+    const view = readFileSync(`${stateFile}.view`, 'utf8');
+    const state = JSON.parse(saved) as RunnerState;
+    const savedClaim = state.claims![0];
+    const oldFile = join(interruptedBrief!.brief.paths[0], 'ticket.md');
+    expect(savedClaim.ctx?.ticket).toEqual({ id: 'docs:T-1', path: path ?? '', home: 'docs', version: 'v1', ...(legacy ? { file: reviewStart ? join(savedClaim.review_ticket_dir!, 'ticket.md') : oldFile } : {}) });
+    expect(existsSync(oldFile)).toBe(legacy);
+    expect(savedClaim.verified_ticket_text).toBe(verified);
+    expect(view).not.toContain('verified_ticket_text');
+    writeFileSync(oldFile, ordinary);
+
+    // Keep the state at interruption, then drain the first instance locally without reporting its
+    // teardown to Baton. The executor supplies the interrupted session's result on reattach.
+    interrupted = true;
+    first.stop();
+    await running;
+    if (legacy) delete savedClaim.verified_ticket_text;
+    // Before B-377 a read-only leg also saved the claim scratch file, not a dedicated copy.
+    if (reviewStart) {
+      delete savedClaim.review_ticket_dir;
+      savedClaim.ctx!.ticket = { ...savedClaim.ctx!.ticket as object, file: oldFile };
+    }
+    writeFileSync(stateFile, JSON.stringify(state));
+    // The test drains the first process, which removes its scratch; a real interruption leaves it.
+    mkdirSync(dirname(oldFile), { recursive: true });
+    writeFileSync(oldFile, ordinary);
+    if (path) writeFileSync(join(homeDir, path), 'checkout changed while the runner was stopped');
+    const lines: string[] = [];
+    const resumed = makeRunner({ session, stateFile, executor, log: (line: string) => lines.push(line) });
+    const out = await resumed.runOnce().finally(() => rmSync(dirname(oldFile), { recursive: true, force: true }));
+    expect(out, lines.join('\n')).toMatchObject({ end_reason: 'suspended:adjudicated' });
+    const gate = JSON.parse(readFileSync(received, 'utf8'));
+    if (!legacy) {
+      expect(gate).toEqual({ file: expect.any(String), version: 'v1', text: verified });
+      expect(gatePaths).toContain(dirname(gate.file));
+      expect(interruptedBrief!.brief.paths).not.toContain(dirname(gate.file));
+      expect(gatePaths!.slice(0, 2)).not.toContain(dirname(gate.file));
+      expect(existsSync(gate.file)).toBe(false);
+    } else if (reviewNext) {
+      expect(gate).toEqual({ version: 'v1' });
+      expect(gatePaths).not.toContain(dirname(oldFile));
+    } else {
+      expect(gate).toEqual({ file: oldFile, version: 'v1', text: ordinary });
+      expect(gatePaths).toContain(dirname(oldFile));
+    }
+    expect(readFileSync(sourceReads, 'utf8')).toBe('read\n');
+  }, 60_000);
 
   it('a pinned session reattached after a restart ends at its run\'s advance, its forge proof counted as asked for (B-131)', async () => {
     await post(['T-1']);

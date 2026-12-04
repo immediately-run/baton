@@ -24,6 +24,7 @@ it('S-BTN-309 / B-442: dependency waits require a complete ref and PR check of m
     prRefs: ['https://github.com/org/sibling/pull/42'], branchPatterns: ['work/{ticket}-*'] };
   const sha = 'a'.repeat(40);
   let branch = '';
+  let branchReadFails = false;
   let explicit: unknown = { number: 42, state: 'closed', head: { ref: 'deleted', sha }, base: { ref: 'main' } };
   const read: PrExec = (cmd, args) => {
     if (cmd === 'gh') {
@@ -31,7 +32,10 @@ it('S-BTN-309 / B-442: dependency waits require a complete ref and PR check of m
       expect(args.at(-1)).toMatch(/pulls\?state=all&sort=updated&direction=desc/);
       return '[]';
     }
-    if (args[0] === 'ls-remote') return args.at(-1)?.endsWith('sibling.git') ? branch : '';
+    if (args[0] === 'ls-remote' && args.at(-1)?.endsWith('sibling.git')) {
+      if (branchReadFails) throw Object.assign(new Error('git failed'), { status: 128, stderr: 'fatal: connection reset' });
+      return branch;
+    }
     if (args[0] === 'remote') return args.length === 1 ? 'origin' : 'https://github.com/org/home.git';
     return args[0] === 'rev-parse' ? sha : '';
   };
@@ -44,6 +48,11 @@ it('S-BTN-309 / B-442: dependency waits require a complete ref and PR check of m
   await expect(check(ask.prRefs)).rejects.toThrow('mapped PR exists in org/sibling');
   explicit = { message: 'unreadable' };
   await expect(check(ask.prRefs)).rejects.toThrow('could not read PRs in org/sibling');
+  branchReadFails = true;
+  await expect(check()).rejects.toMatchObject({
+    type: 'error.transient',
+    message: 'cannot accept dependency verdict: could not read branches in org/sibling: exit 128: fatal: connection reset',
+  });
 });
 
 it('S-BTN-309 / B-442: dependency waits ignore large unrelated history but need a complete recent PR reading', async () => {
@@ -77,10 +86,10 @@ it('S-BTN-309 / B-442: dependency waits ignore large unrelated history but need 
   await expect(check()).resolves.toBeUndefined();
   expect(pages).toEqual([1, 2]);
   mapped = true;
-  await expect(check()).rejects.toThrow('mapped PR exists in org/home');
+  await expect(check()).rejects.toMatchObject({ type: 'error.contract-output', message: expect.stringContaining('mapped PR exists in org/home') });
   mapped = false;
   allRecent = true;
-  await expect(check()).rejects.toThrow('could not read PRs in org/home');
+  await expect(check()).rejects.toMatchObject({ type: 'error.transient', message: expect.stringContaining('GitHub exceeded the bounded PR list') });
 });
 
 it('S-BTN-64: the shipped course leaves models to the executor, and its agent legs need a class of one', () => {
@@ -810,12 +819,26 @@ describe('the implement stub\'s PR verification (B-81)', () => {
     // a PR that holds the checkout's work — it moved past it
     await expect(verifyPrOpen(ask(), at(''))).resolves.toBeUndefined();
     // work the forge lacks: ahead of the PR, or diverged from it — the one query cannot tell, and need not
-    await expect(verifyPrOpen(ask(), at(new Error('no')))).rejects.toThrow(`the checkout’s branch claude/B-81-x is at ${HEAD_B.slice(0, 10)}, but its open PR #7 is at ${HEAD_A.slice(0, 10)} — push the branch: the review reads what is pushed`);
+    await expect(verifyPrOpen(ask(), at(Object.assign(new Error('not an ancestor'), { status: 1 })))).rejects.toThrow(`the checkout’s branch claude/B-81-x is at ${HEAD_B.slice(0, 10)}, but its open PR #7 is at ${HEAD_A.slice(0, 10)} — push the branch: the review reads what is pushed`);
+    await expect(verifyPrOpen(ask(), at(Object.assign(new Error('git failed'), { status: 128, stderr: 'fatal: bad object' }))))
+      .rejects.toMatchObject({ type: 'error.transient', message: 'could not check git ancestry: exit 128: fatal: bad object' });
   });
 
   it('a PR whose head the checkout never saw is compared against nothing: someone else pushed it', async () => {
-    const run = bound({ '': pr(7, 'claude/B-81-x') }, { 'branch --show-current': 'claude/B-81-x', 'rev-parse HEAD': HEAD_B, [`cat-file -e ${HEAD_A}`]: new Error('no such object') }).run;
+    const run = bound({ '': pr(7, 'claude/B-81-x') }, { 'branch --show-current': 'claude/B-81-x', 'rev-parse HEAD': HEAD_B, [`cat-file -e ${HEAD_A}`]: Object.assign(new Error('no such object'), { status: 1 }) }).run;
     await expect(verifyPrOpen(ask(), run)).resolves.toBeUndefined();
+  });
+
+  it.each([
+    ['branch --show-current', 'could not read the checkout branch to verify the open PR'],
+    ['rev-parse HEAD', 'could not read the checkout HEAD to verify the open PR'],
+    [`cat-file -e ${HEAD_A}`, 'could not check whether git knows the PR head'],
+  ])('S-BTN-375: an open home PR does not pass when git cannot run %s', async (command, refusal) => {
+    const { run } = bound({ '': pr(7, 'claude/B-81-x') }, {
+      'branch --show-current': 'claude/B-81-x', 'rev-parse HEAD': HEAD_B,
+      [command]: Object.assign(new Error('git read timed out'), { code: 'ETIMEDOUT' }),
+    });
+    await expect(verifyPrOpen(ask(), run)).rejects.toMatchObject({ type: 'error.transient', message: `${refusal}: ETIMEDOUT: git read timed out` });
   });
 
   it('the repositories a ticket\'s repos: names, resolved as the markdown source resolves them', () => {
@@ -873,6 +896,18 @@ describe('the merge stub\'s merged verification (R-BTN-131)', async () => {
     await expect(verifyPrsMerged(ask({ repositories: ['immediately-run/site'] }), forge({ '': { open: [], merged: [pr(357)] } }))).rejects.toThrow(/cannot verify B-259’s PRs merged — immediately-run\/site \(gh: cannot read immediately-run\/site\) could not be read/);
     await expect(verifyPrsMerged(ask(), () => 'not JSON')).rejects.toThrow(/not valid JSON/);
   });
+
+  it.each([
+    ['fetch', 'could not fetch the default branch for #357'],
+    ['rev-parse', 'could not read FETCH_HEAD for #357'],
+  ])('S-BTN-375: a merged PR does not pass when git cannot run %s', async (command, refusal) => {
+    const answer = forge({ '': { open: [], merged: [pr(357)] } });
+    const run: PrExec = (cmd, args, cwd) => {
+      if (cmd === 'git' && args[0] === command) throw Object.assign(new Error('git failed'), { status: 128, stderr: 'fatal: repository could not be read' });
+      return answer(cmd, args, cwd);
+    };
+    await expect(verifyPrsMerged(ask(), run)).rejects.toMatchObject({ type: 'error.transient', message: `${refusal}: exit 128: fatal: repository could not be read` });
+  });
 });
 
 // B-257 (S-BTN-232): an implement run that answered `delivered` places the ticket at
@@ -920,6 +955,9 @@ describe('the delivered answer, read and verified (B-257)', () => {
     if (line === 'rev-parse --verify --quiet 8565aa7^{commit}') return `${FULL}\n`;
     if (line === 'rev-parse --verify --quiet deadbee^{commit}') return `${OFF}\n`;
     if (line === `merge-base --is-ancestor ${FULL} refs/remotes/origin/main`) return '';
+    if (line === `merge-base --is-ancestor ${OFF} refs/remotes/origin/main` || line === 'rev-parse --verify --quiet 0000000^{commit}') {
+      throw Object.assign(new Error('git answered no'), { status: 1 });
+    }
     throw new Error(`${cmd} ${line}: not in the fixture`);
   };
 

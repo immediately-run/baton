@@ -25,6 +25,7 @@ export const DAILY_CONDITIONS_MAX = 200;
 export const CONDITIONS_PAGE_MAX = 100;
 const MISSING_NEXT = 'baton.missing-next';
 const UNRANKED = 'baton.unranked';
+const UNCONFIRMED = 'baton.unconfirmed';
 const HOUR = 3_600_000;
 
 export interface Ctx {
@@ -298,6 +299,22 @@ export class Conditions {
     for (const o of open) {
       logEvent(this.c.store, now, 'condition', 'baton', { ticket: o.ticket_id, condition: o.id, type: o.type, closed: 'retired' }, o.ticket_id, o.claim_id, repository);
     }
+  }
+
+  /** R-BTN-10: one notification for an end whose evidence is still missing. */
+  unconfirmed(ticket: string, claim: number, at: number): void {
+    if (this.rows('SELECT 1 FROM conditions WHERE claim_id = ? AND type = ?', claim, UNCONFIRMED).length) return;
+    const repo = repositoryOf(ticket);
+    this.exec(`INSERT INTO conditions (repository_id, ticket_id, claim_id, type, disposition, raised_at)
+               VALUES (?, ?, ?, ?, 'notify', ?)`, repo, ticket, claim, UNCONFIRMED, at);
+    const detail = { type: UNCONFIRMED, disposition: 'notify' };
+    logEvent(this.c.store, at, 'condition', 'baton', detail, ticket, claim, repo);
+    this.c.history.record(ticket, { kind: 'condition', claim_id: claim, detail });
+  }
+
+  closeUnconfirmed(claim: number): void {
+    this.exec(`UPDATE conditions SET outcome = 'closed', closed_at = ?, closed_how = 'cause-ended'
+               WHERE claim_id = ? AND type = ? AND outcome = 'open'`, this.c.now(), claim, UNCONFIRMED);
   }
 
   /** R-BTN-163: refresh an open repository/runner notice or reopen its recent entry. */

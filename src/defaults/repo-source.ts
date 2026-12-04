@@ -7,6 +7,7 @@ import type { BuiltIn } from './courses';
 import { remoteSlug } from './remote-slug';
 import { DEFAULT_BRANCH_PATTERN } from './course-pr';
 import { gitText } from './git.mjs';
+import { verificationCause } from './verification-cause';
 
 /** The baton package's root: the nearest directory above this module whose package.json is
  * `@immediately-run/baton`. Found by walking up, because this module runs both as source
@@ -97,8 +98,8 @@ export function cliPin(): string {
   let sha: string | null = null;
   try {
     sha = gitText(root, 'rev-parse', 'HEAD');
-  } catch {
-    sha = null;
+  } catch (e) {
+    throw new Error(`the CLI cannot read its own HEAD — pass --pin owner/name@<commit>: ${verificationCause(e)}`);
   }
   if (slug == null || sha == null) throw new Error('the CLI is not a git checkout with an origin, so it cannot pin itself — pass --pin owner/name@<commit>');
   return `${slug}@${sha}`;

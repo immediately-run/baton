@@ -24,8 +24,8 @@ depends_on:
 **Brief:** the owner, 2026-10-31: leg-to-leg state must never reach the default branch, with a
 convention a check can verify; after two adversarial reviews of an in-branch design, "per-ticket
 side branch is fine". Recorded in `spec/BATON_SPEC_HISTORY.md` (baton#148).
-**Spec:** R-BTN-190 (leg state on a per-ticket side branch), R-BTN-131 (the standard courses),
-R-BTN-163 (core `notify` conditions), §12.3 (untrusted text); S-BTN-193, G-BTN-166.
+**Spec:** [R-BTN-190](../spec/BATON_SPEC/05-courses.md#sec-5-8) (leg state on a per-ticket side branch), [R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8) (the standard courses),
+[R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3) (core `notify` conditions), [§12.3](../spec/BATON_SPEC/12-security.md#sec-12-3) (untrusted text); S-BTN-193, G-BTN-166.
 **Depends on:** B-145 (the `leg_state` knob and `refs.legs`, carried on the claim response),
 B-140 (the merge runner's refusal and the `pre-receive` rule ~~, and the protection checker's reading~~).
 B-101 writes the review rounds through what this builds.

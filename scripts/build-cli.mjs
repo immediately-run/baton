@@ -60,6 +60,8 @@ await build({
 });
 // The runner spawns its leg process by path (src/runner/claimRun.ts LEG_PROCESS), beside the bundle.
 await buildLegProcess(OUT);
+mkdirSync(join(OUT, 'baton-transport'));
+copyFileSync(join(ROOT, 'src', 'defaults', 'baton-transport', 'ssh'), join(OUT, 'baton-transport', 'ssh'));
 // The package's `./leg` export (package.json), for scripts that resolve Baton themselves.
 copyFileSync(join(ROOT, 'src/runner/legClient.mjs'), join(OUT, 'legClient.mjs'));
 copyFileSync(join(ROOT, 'src/runner/legClient.d.mts'), join(OUT, 'legClient.d.mts'));

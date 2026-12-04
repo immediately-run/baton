@@ -1,0 +1,11 @@
+---
+title: B-378 review round 2
+description: Fixed the document citation boundary across Markdown whitespace.
+---
+
+[Review of Baton #606](https://github.com/immediately-run/baton/pull/606#pullrequestreview-6169833574)
+at `4e9c8a8a3a780609b15861ca421e012c4033cdb9`. Verdict: changes requested.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: Markdown hard breaks and encoded spaces hide the other-document boundary](https://github.com/immediately-run/baton/pull/606#discussion_r4784681390) | Fixed. The lookahead skips Markdown break nodes and reads decoded text for whitespace without editing the source. Regression coverage preserves the other document's citations, links only the later explicit Baton citation, and verifies that a second pass changes nothing. |

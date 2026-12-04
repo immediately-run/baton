@@ -139,13 +139,13 @@ describe('§7.1: accepting a held history accepts the line', () => {
     expect(((await (await syncCall('/v1/sync/head')).json()) as { sha: string }).sha).toBe(sha.D);
   });
 
-  it('a held post still applies its confirmations', async () => {
+  it('a held post does not apply its interim confirmations', async () => {
     const { secret } = await register('vm-a');
     const { json: c } = await claimItem('vm-a', secret);
     await endClaim('vm-a', secret, c.claim_id, { end_reason: 'done', ended_at_sha: sha.A });
     const res = await syncCall('/v1/sync/board', payload(sha.D, fake('9'), board.states.D, { force: true, confirmations: [{ claim_id: c.claim_id, sha: sha.D }] }));
     expect(res.status).toBe(409);
-    expect((await claimRow(c.claim_id)).confirmed_at).toBe(T0);
+    expect((await claimRow(c.claim_id)).confirmed_at).toBeNull();
   });
 });
 

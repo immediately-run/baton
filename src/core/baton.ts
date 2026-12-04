@@ -163,8 +163,8 @@ export class BatonCore {
     this.notices = new Notices({ store, now: () => this.now() });
     this.history = new History({ store, now: () => this.now() });
     this.retention = new Retention({ store, now: () => this.now(), sealed: () => this.ownerState.sealedAt() != null, outside: this.outside });
-    // B-4 (§13.1, R-BTN-113): the instance settings, before the runner calls and the claims that
-    // read the session-host allowlist.
+    // B-4: initialize the instance settings before the runner calls and claims that read the
+    // session-host allowlist (R-BTN-113).
     this.instance = new InstanceSettings({ store, now: () => this.now(), config: ports.config });
     // B-126 (R-BTN-194): ticket provenance, read from the push deliveries the webhooks record.
     this.provenance = new Provenance({ store });
@@ -470,6 +470,7 @@ export class BatonCore {
         this.takeUnblocked();
         // R-BTN-80: lapsed leases and due reminders queue again; old closed notices go.
         stage = 'notices';
+        this.claims.flagUnconfirmed(this.now());
         this.notices.alarm();
         this.observations.alarm();
         stage = 'queue health';

@@ -1,7 +1,7 @@
 // B-364: prepare the same PR + default branch tree for the test gate and for fix (S-BTN-230).
 import { LegError } from '../runner/legClient.mjs';
 import { execRaw, ticketsBranch } from './ticket-state';
-import { pushFailure } from './push-failure';
+import { retryPush } from './push-failure';
 
 const checkoutGit = (cwd: string, ...args: string[]): string => execRaw('git', args, cwd).trim();
 
@@ -30,7 +30,7 @@ export function fetchPrHead(checkout: string, branch: string, oid?: string): str
   return head;
 }
 
-export function prepareFix(checkout: string, branch: string, defaultBranch: string | null | undefined, oid?: string) {
+export async function prepareFix(checkout: string, branch: string, defaultBranch: string | null | undefined, oid?: string, signal?: AbortSignal) {
   const base = fetchDefault(checkout, defaultBranch);
   const head = fetchPrHead(checkout, branch, oid);
   if (checkoutGit(checkout, 'branch', '--show-current') !== branch) {
@@ -44,8 +44,7 @@ export function prepareFix(checkout: string, branch: string, defaultBranch: stri
   const outcome = mergeDefault(checkout, base);
   const merged = checkoutGit(checkout, 'rev-parse', 'HEAD');
   if (outcome === 'clean' && merged !== head) {
-    try { checkoutGit(checkout, 'push', 'origin', `${merged}:refs/heads/${branch}`); }
-    catch (e) { throw pushFailure(e); }
+    await retryPush(() => checkoutGit(checkout, 'push', 'origin', `${merged}:refs/heads/${branch}`), signal);
   }
   return { outcome, head, base, merged };
 }

@@ -1,0 +1,8 @@
+---
+title: B-470 review round 4
+description: Final approval of the merge resolution and retained transient diagnostics.
+---
+
+**Round 4:** [Review of `1681b1dbed376a9e1eb9caa1a0da1d292796999e`](https://github.com/immediately-run/baton/pull/611#pullrequestreview-6177326724). Verdict: [approve](https://github.com/immediately-run/baton/pull/611#issuecomment-7390364505).
+
+No findings remained. The review confirmed that verification and unpushed-head recovery both retain typed transient diagnostics instead of substituting the agent's last output. S-BTN-375 still covers the masked 502 and mapped-PR verdicts; S-BTN-376 covers both recovery paths. The reviewer reported 97 focused tests passed and confirmed that [forge CI](https://github.com/immediately-run/baton/actions/runs/47183679890/job/144529609233) passed on the reviewed head.
