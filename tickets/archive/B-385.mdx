@@ -1,6 +1,6 @@
 ---
 id: B-385
-status: available
+status: done
 topics: [baton]
 owns: {}
 prs: [https://github.com/immediately-run/baton/pull/623]
@@ -13,9 +13,9 @@ description: B-277's second review found seven cases the merged check:api, check
 repos: [baton]
 ---
 
-**Found by:** the review of B-277's PR, round 2 ([`docs/review/B-277-round-2.mdx`](../docs/review/B-277-round-2.mdx)). #370 was merged on 2026-11-25 with these findings open. This is a defect report, not an owner brief.
+**Found by:** the review of B-277's PR, round 2 ([`docs/review/B-277-round-2.mdx`](../../docs/review/B-277-round-2.mdx)). #370 was merged on 2026-11-25 with these findings open. This is a defect report, not an owner brief.
 
-**Spec:** [BATON_SPEC §14](../spec/BATON_SPEC/14-api.md#sec-14) (the GET/HEAD sentence), [§15](../spec/BATON_SPEC/15-verification.md#sec-15) ([R-BTN-30](../spec/BATON_SPEC/15-verification.md#sec-15), shrink-only lists).
+**Spec:** [BATON_SPEC §14](../../spec/BATON_SPEC/14-api.md#sec-14) (the GET/HEAD sentence), [§15](../../spec/BATON_SPEC/15-verification.md#sec-15) ([R-BTN-30](../../spec/BATON_SPEC/15-verification.md#sec-15), shrink-only lists).
 
 **Depends on:** none.
 
@@ -51,7 +51,7 @@ No new input: every check reads the repository's own files and git history. Each
 ### Invariants
 
 - One home per statement: the spec's tables and the code's routes and migrations are compared, not copied.
-- [R-BTN-31](../spec/BATON_SPEC/15-verification.md#sec-15): the checks stay in `npm test`, which stays green.
+- [R-BTN-31](../../spec/BATON_SPEC/15-verification.md#sec-15): the checks stay in `npm test`, which stays green.
 
 ## Status
 
