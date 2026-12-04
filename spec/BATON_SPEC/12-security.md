@@ -202,13 +202,15 @@ Every value below is validated on write; a value over its cap is refused `invali
 
 ### 12.5 The local host and bearers
 
-- **R-BTN-158 (the local host, and bearers over `http`).** `status: partly B-46 B-300`
+- **R-BTN-158 (the local host, and bearers over `http`).** `status: partly B-46 B-300 B-392`
   - **Binding.** `baton server start` binds `127.0.0.1` unless `--host <address>` says otherwise.
     TLS is the operator's: a front (a reverse proxy, Tailscale serve) terminates it, and
     `--origin` names the front's origin, against which R-BTN-135's host check holds. A
-    non-loopback `http` origin gets no dashboard, because its cookie is `Secure`.
-  - **Bearers never cross `http` (not built, B-46).** The CLI and the runner refuse to send a
-    bearer to a non-loopback `http` origin; that is the control. The server detects:
+    non-loopback `--host` requires an explicit `https` `--origin`. A non-loopback `http`
+    origin gets no dashboard, because its cookie is `Secure`.
+  - **Bearer transport.** The CLI and the runner send bearer credentials only to `https`
+    or loopback `http` destinations and never follow redirects with them.
+  - **Server-side detection (not built, B-46).**
     - the Cloudflare host refuses a bearer on a plain-`http` URL as `unauthenticated`;
     - an `http` listener refuses every bearer (API keys, MCP keys, registration tokens, the
       dashboard cookie) as `unauthenticated` when the connection's peer is neither loopback nor
