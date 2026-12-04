@@ -593,10 +593,13 @@ export function seedInstanceState(fields: InstanceStateSeed): Promise<void> {
   return withCore((core) => insertFixture(core.store, 'instance_states', fields));
 }
 
-/** The instance's one settings row (id 1), as a fresh Baton holds it before an import (§4.8). */
+/** Seed the instance's settings row after a wipe, or its stored link_hosts after an upgrade. */
 type InstanceSettingsSeed = { id: 1; link_hosts: string };
 export function seedInstanceSettings(fields: InstanceSettingsSeed): Promise<void> {
-  return withCore((core) => insertFixture(core.store, 'instance_settings', fields));
+  return withCore((core) => {
+    core.store.exec(`INSERT INTO instance_settings (id, link_hosts) VALUES (?, ?)
+      ON CONFLICT (id) DO UPDATE SET link_hosts = excluded.link_hosts`, fields.id, fields.link_hosts);
+  });
 }
 
 type LegQueueSeed = {
