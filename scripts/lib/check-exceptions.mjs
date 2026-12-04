@@ -30,28 +30,44 @@ export function growthProblem(ticket, open) {
 // The first inventory predates the gate. Use it only until the target branch has the lists.
 const BOOTSTRAP = 'ec8a5243cf2a02591b830fed0b5b061472b43825';
 
-export function priorExceptions(root, path) {
+export function priorExceptions(root, path, env = process.env, seed) {
   const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-  const github = process.env.GITHUB_ACTIONS === 'true';
+  const github = env.GITHUB_ACTIONS === 'true';
+  const publishedMain = () => git('for-each-ref', '--format=%(objectname)', 'refs/remotes/origin/main')
+    || git('for-each-ref', '--format=%(objectname)', 'refs/heads/main');
   function ensureCommit(sha) {
     try { git('cat-file', '-e', `${sha}^{commit}`); }
     catch (error) {
       if (!github) throw new Error(`exception baseline ${sha} is not present; fetch origin main and its history`, { cause: error });
-      // Hosted checkout is depth one. Fetch the immutable parent, not the moving main ref.
+      // Hosted checkouts can be depth one. Fetch the immutable event baseline.
       git('fetch', '--no-tags', '--no-write-fetch-head', '--depth=1', 'origin', sha);
     }
   }
-  let base = '';
-  if (github && ['pull_request', 'push'].includes(process.env.GITHUB_EVENT_NAME)) {
-    base = /^parent ([a-f0-9]{40})$/m.exec(git('cat-file', 'commit', 'HEAD').split('\n\n')[0])?.[1] ?? '';
-    if (!base) throw new Error('cannot determine the hosted checkout’s first parent for exception checks');
-    ensureCommit(base);
+  let base;
+  if (github && ['pull_request', 'push'].includes(env.GITHUB_EVENT_NAME)) {
+    const event = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, 'utf8'));
+    const push = env.GITHUB_EVENT_NAME === 'push';
+    base = push ? event.before : event.pull_request?.base?.sha;
+    if (typeof base !== 'string' || !/^[a-f0-9]{40}$/.test(base) || (!push && /^0+$/.test(base))) {
+      throw new Error(`invalid ${env.GITHUB_EVENT_NAME} baseline SHA for exception checks`);
+    }
+    if (/^0+$/.test(base)) {
+      // A new branch has no previous tip. Never compare a newly created main to itself.
+      const ref = event.ref ?? env.GITHUB_REF;
+      if (!ref) throw new Error('missing ref for new-branch exception baseline');
+      base = ref === 'refs/heads/main' ? BOOTSTRAP : publishedMain();
+      if (!base) {
+        git('fetch', '--no-tags', '--depth=1', 'origin', 'refs/heads/main');
+        base = git('rev-parse', 'FETCH_HEAD');
+      }
+    }
   } else {
     // Main's published lists are the ceiling for branch and working-tree edits.
-    base = git('for-each-ref', '--format=%(objectname)', 'refs/remotes/origin/main')
-      || git('for-each-ref', '--format=%(objectname)', 'refs/heads/main');
+    base = publishedMain();
   }
+  if (base) ensureCommit(base);
   if (!base || !git('ls-tree', base, '--', path)) {
+    if (seed) return seed((file) => base && git('ls-tree', base, '--', file) ? git('show', `${base}:${file}`) : '');
     base = BOOTSTRAP;
     ensureCommit(base);
   }

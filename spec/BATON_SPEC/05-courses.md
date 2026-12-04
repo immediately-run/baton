@@ -344,10 +344,12 @@ Designs for this section that are not built are on the proposal page
     against the newest snapshot's course file.
 - **R-BTN-71 (a suspension rests at a station).** `status: partly B-352 B-353` A claim that stops ends
   `suspended:<station>`: the outcome its running leg reached if that leg finished, else the
-  leg's `from`; any other station is refused. Baton records the station as the ticket's position
-  at once; the end is confirmed as R-BTN-10 says. A suspension at the leg's `from` records no
-  arrival and queues that leg again (`next_source: baton`) if the ticket has runs of it left
-  (R-BTN-63). A ready leg with its run allowance used is not offered (R-BTN-163); the
+  station it started that run at; any other station is refused. Baton records the station as the
+  ticket's position at once; the end is confirmed as R-BTN-10 says. A suspension at the run's
+  departure records no arrival and queues that leg again (`next_source: baton`) if it still leaves
+  that station (R-BTN-64) and the ticket has runs of it left (R-BTN-63); §9.4 defines how an end
+  reports a finished self-loop instead. A ready leg with its
+  run allowance used is not offered (R-BTN-163); the
   selection want for that case is R-BTN-205's. A suspension at an outcome follows
   that arrival's finishing `advance` (R-BTN-63) and carries the holder's verdict for it (§9.4);
   without one, the arrival's selection is a want when the claim ends (R-BTN-205).
@@ -716,7 +718,12 @@ Designs for this section that are not built are on the proposal page
       values as a whole word, with at most one PR URL after it. No such line fails the leg.
     - A stub whose leg claims a PR verifies it on the forge before it reports a position: an
       opened PR open, a merged change every PR of the ticket merged and none open. It does not
-      retry the agent or turn a failed verification into an arrival.
+      retry the agent or turn a failed verification into an arrival. A verification the stub
+      cannot complete, because a forge or git read failed, ends the leg `error.transient` with the
+      failed read and the error it returned; only a read that answered and disproves the leg's
+      claim ends it `error.contract-output`. This holds for every check a standard stub makes
+      before it reports, the dependency suspension's check that the leg left no work (R-BTN-71)
+      included (B-470).
     - A standard stub retries a push rejected with a known forge server error twice, with waits,
       pushing the same commit each time. If those attempts fail with a server error, the leg
       ends `cannot-finish:transient` (§9.4). Policy, permission and unknown rejections are not

@@ -13,6 +13,11 @@ by [`spec/BATON_SPEC.md`](spec/BATON_SPEC.md); the work is the tickets in [`tick
 See [AGENTS.md](AGENTS.md) to work a ticket and [the deployment guide](docs/DEPLOY.md) to run
 Baton on Cloudflare. No other checkout is needed.
 
+In prose checked by `npm run check:wiki`, mark repository files with a relative link whose
+code-span label is the filename (for example, `` [`manifest.txt`](./manifest.txt) ``), or use
+an explicit relative path in the code span. Both forms work regardless of suffix and distinguish
+files from bare dotted identifiers such as `ui.view`.
+
 ## The CLI on npm
 
 `@immediately-run/baton` is the `baton` command, published from this repository:
