@@ -1,0 +1,11 @@
+---
+title: B-379 review round 2
+description: Disposition of the cold claim read-budget finding past the speculative window.
+---
+
+[Baton #609, round 2](https://github.com/immediately-run/baton/pull/609#pullrequestreview-6180153922)
+reviewed head `26e44fcd1a2968806e5ea0fe64d8979414e1841d`. Verdict: changes.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: a cold claim read 407 rows when the first ten ordinary candidates failed resource advice](https://github.com/immediately-run/baton/pull/609#discussion_r4792774302) | Fixed. The next-page read reuses the group's filters and seeks directly into the ordinary run when the page boundary separates the two runs. It streams the reference page up to the first passing ordinary row that settles the winner instead of guessing a lookahead size. S-BTN-243 verifies reference parity on both hosts and the 300-row ceiling on workerd for the reproduced case. |
