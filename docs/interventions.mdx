@@ -3517,3 +3517,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-56's first run-tests failed marking its draft ready with "fetch failed (EPIPE: write EPIPE)", a write to a dead socket: the same stale-connection failure as B-291 and B-371, now on three tickets. Backing off, attempt 1 of 3, awaiting-sync
 - **Resolution:** dispatched baton-sync (run 47431504480); the one-retry fix waits for the owner's word
 - **Autonomous handling:** -
+
+## 2026-12-04 23:15 — Sync for B-291 after main moved
+
+- **Host:** bering
+- **Tickets:** B-291
+- **Why it was needed:** R3-1270 merged (main f7a69036); B-291's run-tests then failed "the default branch moved while testing" (transient, awaiting-sync); B-371 and B-56 found their branches conflicting with f7a69036 and went to fix, as designed
+- **Resolution:** dispatched baton-sync (run 47436285452)
+- **Autonomous handling:** -
