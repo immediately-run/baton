@@ -109,7 +109,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
 
 ### 8.2 Keys and grants
 
-- **R-BTN-102 (a machine key is trusted with everything a machine does).** `status: partly B-137` A machine key
+- **R-BTN-102 (a machine key is trusted with everything a machine does).** `status: built` A machine key
   (credential kind `runner`, SSH) may, on each repository where it holds a grant (R-BTN-146),
   with ordinary signed requests:
   - **work** (R-BTN-58);
@@ -117,12 +117,10 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     runner secret;
   - **report readings** (R-BTN-101).
 
-  **Sync is not built for machine keys.** The **sync** input above is specified, with an
-  active grant; a runner key does not yet sync.
-
-  Every snapshot records its credential (`board_snapshots.posted_by`). A machine key is never an
-  owner or administrator key, and neither is a machine key. API-key runners (R-BTN-159) work
-  and report readings but never sync.
+  A granted SSH runner needs no additional policy opt-in. Accepted and held snapshots record
+  the posting credential (`posted_by`); acceptance events include it. A machine key is never
+  an owner or administrator key. API-key runners (R-BTN-159) work and report readings but
+  never sync.
 - **R-BTN-146 (a repository's grants).** `status: built` A grant is in force from its creation until it is
   revoked. `GET /v1/owner/{repository}/grants` lists the grants in force on the repository. The
   holder's acceptance of a grant is not built

@@ -67,10 +67,10 @@ describe('the forge path and web_base (R-BTN-92)', () => {
 
 describe('registrations off GitHub (R-BTN-92, R-BTN-93)', () => {
   const key = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl';
-  it('a git repository needs a sync key and has no web_base; a gitlab one names its issuer', () => {
+  it('S-BTN-59: git can register without a sync key and has no web_base; GitLab names its issuer', () => {
     expect(checkRegistration({ id: 'plain', github: 'server/plain', forge: 'git', remote: 'ssh://git@h/plain.git', default_branch: 'main', sync_keys: [{ public_key: key, role: 'sync' }] }))
       .toMatchObject({ forge: 'git', web_base: null, ci_identity: null, sync_workflow: '' });
-    expect(() => checkRegistration({ id: 'plain', github: 'server/plain', forge: 'git', remote: 'ssh://git@h/plain.git', default_branch: 'main' })).toThrow(/CI identity or a sync key/);
+    expect(checkRegistration({ id: 'plain', github: 'server/plain', forge: 'git', remote: 'ssh://git@h/plain.git', default_branch: 'main' })).toMatchObject({ sync_keys: [], ci_identity: null });
     expect(() => checkRegistration({ id: 'plain', github: 'server/plain', forge: 'git', remote: 'ssh://h/p', web_base: 'https://h/server/plain', default_branch: 'main', sync_keys: [{ public_key: key, role: 'sync' }] })).toThrow(/web_base/);
     expect(checkRegistration({ id: 'lab', github: 'group/lab', forge: 'gitlab', remote: 'https://gitlab.test/group/lab.git', web_base: 'https://gitlab.test/group/lab', default_branch: 'main', ci_identity: { kind: 'gitlab-ci', issuer: 'https://gitlab.test' } }))
       .toMatchObject({ ci_identity: { kind: 'gitlab-ci', issuer: 'https://gitlab.test', mirror: false } });
