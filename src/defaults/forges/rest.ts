@@ -1,4 +1,5 @@
 import { isPullRequestUrl } from '../../core/links';
+import type { PrForge } from '../../core/forges';
 import { verificationCause } from '../verification-cause';
 import type { OpenPrRef, ForgeRepo } from './types';
 
@@ -8,6 +9,12 @@ export const sha = (v: unknown): v is string => typeof v === 'string' && /^[a-f0
 export const prNumber = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v > 0 && v <= 999_999_999;
 export const immutableId = (id: unknown): id is number => typeof id === 'number' && Number.isSafeInteger(id) && id > 0;
 export const sameRepository = (head: unknown, base: unknown): boolean => immutableId(head) && head === base;
+export const draftPrefix = /^(?:(?:Draft|WIP):\s*|\[(?:Draft|WIP)\]\s*|\((?:Draft|WIP)\)\s*)/i;
+export function isDraft(forge: PrForge, p: unknown): boolean {
+  const title = field(p, 'title');
+  return forge === 'gitea' ? typeof title === 'string' && draftPrefix.test(title)
+    : field(p, 'draft') === true || (forge === 'gitlab' && field(p, 'work_in_progress') === true);
+}
 /** A forge's JSON answer is untrusted input: the value at `keys` under `v`, or undefined where a
  *  step along the way is not an object. Callers narrow what it answers before using it. */
 export function field(v: unknown, ...keys: (string | number)[]): unknown {
@@ -59,13 +66,13 @@ async function errorMessage(res: Response): Promise<string> {
 }
 
 export function rest(api: string, name: string, token: () => string, fetchImpl: typeof fetch, auth = 'Bearer', budget = () => {}) {
-  const send = async (path: string, payload?: object) => {
+  const send = async (path: string, payload?: object, method = 'POST') => {
     budget();
     const credential = token();
     try {
       const res = await fetchImpl(`${api}${path}`, {
         headers: { Authorization: `${auth} ${credential}`, Accept: 'application/json', 'Content-Type': 'application/json', 'User-Agent': 'baton-cli' },
-        ...(payload ? { method: 'POST', body: JSON.stringify(payload) } : {}),
+        ...(payload ? { method, body: JSON.stringify(payload) } : {}),
         redirect: 'error', signal: AbortSignal.timeout(30_000),
       });
       return { res, credential };
@@ -77,16 +84,17 @@ export function rest(api: string, name: string, token: () => string, fetchImpl: 
       throw new Error(`${name} was not reached: ${detail}`);
     }
   };
-  const response = async (path: string, payload?: object): Promise<Response> => (await send(path, payload)).res;
-  const checked = async (path: string, payload?: object): Promise<Response> => {
-    const { res, credential } = await send(path, payload);
+  const response = async (path: string, payload?: object, method?: string): Promise<Response> => (await send(path, payload, method)).res;
+  const checked = async (path: string, payload?: object, method?: string): Promise<Response> => {
+    const { res, credential } = await send(path, payload, method);
     if (!res.ok) {
       const message = verificationCause(await errorMessage(res), [credential]);
-      throw new Error(`${name} answered ${res.status} at ${path.split('?')[0]}${message ? `: ${message}` : ''}`);
+      throw Object.assign(new Error(`${name} answered ${res.status} at ${path.split('?')[0]}${message ? `: ${message}` : ''}`),
+        { status: res.status, limited: res.headers.get('x-ratelimit-remaining') === '0' || res.headers.has('retry-after') });
     }
     return res;
   };
-  const request = async (path: string, payload?: object): Promise<unknown> => (await checked(path, payload)).json();
+  const request = async (path: string, payload?: object, method?: string): Promise<unknown> => (await checked(path, payload, method)).json();
   const list = async (path: string, sizeKey = 'per_page', unpack: (body: unknown) => unknown = (body) => body,
     stopAfter?: (page: unknown[]) => boolean): Promise<unknown[]> => {
     const out: unknown[] = [];
