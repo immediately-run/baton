@@ -24,7 +24,7 @@ import { join as join2 } from "node:path";
 import { createHash } from "node:crypto";
 import { readdirSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, join, resolve } from "node:path";
 
 // src/shared/sessionUsage.mjs
 function claudeRecords(text, scope = "main") {
@@ -202,7 +202,26 @@ var HARNESS_ADAPTERS = [
   }
 ];
 function harnessActivityPaths(checkout, adapters = HARNESS_ADAPTERS) {
-  return adapters.flatMap((adapter) => adapter.activityPaths(checkout, { ...activityIO, env: process.env }));
+  return adapters.flatMap((adapter) => typeof adapter.activityPaths === "function" ? adapter.activityPaths(checkout, { ...activityIO, env: process.env }) : resolveActivityPaths(adapter.activityPaths, checkout, process.env));
+}
+function resolveActivityPaths(paths, cwd, env) {
+  return paths.flatMap((entry) => {
+    if (typeof entry === "string") return entry ? [resolve(cwd, entry)] : [];
+    if (entry == null || typeof entry !== "object" || !("env" in entry) || typeof entry.env !== "string") return [];
+    const base = Object.hasOwn(env, entry.env) ? env[entry.env] : void 0;
+    const suffix2 = "path" in entry ? entry.path : "";
+    return base && typeof suffix2 === "string" ? [resolve(cwd, join(base, suffix2))] : [];
+  });
+}
+function runtimeAgentActivityPaths(activity, argv2, cwd, env) {
+  if (typeof activity?.command !== "string" || !Array.isArray(activity.paths)) return null;
+  let declared;
+  try {
+    declared = splitWords(activity.command);
+  } catch {
+    return null;
+  }
+  return declared.length === argv2.length && declared.every((word, i) => word === argv2[i]) ? resolveActivityPaths(activity.paths, cwd, env) : null;
 }
 function builtinAgentActivityPaths(command, checkout) {
   const adapter = HARNESS_ADAPTERS.find((entry) => basename(splitWords(entry.agentCommand)[0]) === basename(command));
@@ -3024,11 +3043,10 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
     if (process.env.BATON_VERBOSE) process.stderr.write(heading + "agent_command: " + agentCommand + (wrapper != null ? "; wrapper: " + wrapper : "") + "; argv: " + argv2.join(" ") + "\n");
     const startedAt = (/* @__PURE__ */ new Date()).getTime();
     const wrapperLog = join5(ctx.checkout, ".baton", "logs", `${ctx.ticket.id}-${leg}.log`);
-    const activity = ctx.agent_activity;
-    const adapterPaths = typeof activity?.command === "string" && activity.command.trim() === settingsCommand.trim() && Array.isArray(activity.paths) && activity.paths.every((path) => typeof path === "string") ? activity.paths : null;
+    const adapterPaths = runtimeAgentActivityPaths(ctx.agent_activity, agentWords, cwd, restricted ? restricted.env : process.env);
     const lastOutput = (so, se) => (so + "\n" + se).split("\n").map((l) => l.trimEnd()).filter((l) => l.trim() !== "").slice(-20).join("\n  ");
     const answerRule = ask && `print ${ask.values.join(" or ")} as your last line${names ? ", then the URL of the PR to write it on when it is not the checkout branch's" : ""}`;
-    const runOnce = (extra) => new Promise((resolve, reject) => {
+    const runOnce = (extra) => new Promise((resolve2, reject) => {
       const echo = process.env.BATON_VERBOSE === "1";
       const child = spawn(argv2[0], argv2.slice(1), {
         cwd,
@@ -3110,7 +3128,7 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
         cleanup();
         child.stdout.destroy();
         child.stderr.destroy();
-        resolve({ text: so, stderr: se, conclusion: conclusion2 });
+        resolve2({ text: so, stderr: se, conclusion: conclusion2 });
       };
       const finishWatch = (conclusion3) => {
         clearInterval(watch);
@@ -3157,7 +3175,7 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
           return;
         }
         if (code === 0) {
-          resolve({ text: so, stderr: se, conclusion: null });
+          resolve2({ text: so, stderr: se, conclusion: null });
           return;
         }
         const message = "the agent exited " + (code != null ? "with code " + code : "on signal " + sig) + "; its last output:\n  " + lastOutput(so, se);
