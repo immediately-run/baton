@@ -3453,3 +3453,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-380 held blocked with awaiting-sync after its fix leg pushed nothing
 - **Resolution:** dispatched baton-sync (run 47373647672, success); awaiting-sync cleared; blocked stays for the owner's routing
 - **Autonomous handling:** -
+
+## 2026-12-04 17:45 — Sync failed on a GraphQL 502; B-392 joins B-380 blocked
+
+- **Host:** bering
+- **Tickets:** B-392, B-394, B-399, B-400
+- **Why it was needed:** B-400's implement was released leg-timeout after about 3 h and sits awaiting-sync; B-394 unconfirmed after review; B-392's fix leg on fcfb5f51 found nothing to change and ended blocked (as B-380), awaiting-sync; B-399 (vltava2) blocked, awaiting-sync
+- **Resolution:** dispatched baton-sync (run 47379280315): GraphQL 502, left for the next push sync; B-380 and B-392 wait for the owner's routing
+- **Autonomous handling:** -
