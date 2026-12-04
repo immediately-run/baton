@@ -3469,3 +3469,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** Still awaiting-sync or unconfirmed after the 502'd sync
 - **Resolution:** dispatched baton-sync (run 47384774270, success): B-394 ready for fix, B-400 ready for implement; B-392 and B-399 stay blocked
 - **Autonomous handling:** -
+
+## 2026-12-04 18:46 — B-394 stops on an owner decision; the leaked sandbox is gone
+
+- **Host:** bering
+- **Tickets:** B-394, B-398
+- **Why it was needed:** B-394's review round 3 on 5c5d373a left item 6 as "Owner decision — leave for the owner" (#634 discussion_r4802458646: verifySync refuses a runner machine key, S-BTN-309 wants acceptance with outside-work attestations stripped; a recommended / b). Its next fix leg ended suspended:fixed with next none in a minute, unconfirmed. The leaked B-398 sandbox VM (pid 2530979) is no longer running
+- **Resolution:** dispatched baton-sync (47390286469); put item 6 to the owner. Placement has a fourth slot again
+- **Autonomous handling:** the owner-questions proposal (handoff 2026-12-03) covers this
