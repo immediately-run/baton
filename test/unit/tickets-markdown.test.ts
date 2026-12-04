@@ -56,7 +56,7 @@ describe('ticketsMarkdown', () => {
     expect(tickets.map((t) => t.id).sort()).toEqual(['C', 'O', 'S', 'U']);
   });
 
-  it('a page is not a ticket: page: project with a status, and the older kind: project (B-482)', () => {
+  it('S-BTN-43: a page is not a ticket: page: project with a status, and the older kind: project (B-482)', () => {
     const { tickets, closed } = ticketsMarkdown([
       file('projects/new.md', 'id: new\nstatus: active\npage: project'),
       file('projects/both.md', 'id: both\nstatus: active\npage: project\nkind: project'),

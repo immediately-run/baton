@@ -23,8 +23,11 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
   `page: project` (its R-DIB-1); a file with an `id`, a `status` and no `page` is a ticket. Baton's two project
   pages said only the older `kind: project` with `status: active`, so `dibber check` read them as tickets and failed,
   and every ticket naming them warned (R-DIB-10). The markdown source now skips a file with a `page` key, and
-  still skips the older `kind` marker, so a sync pinned before this change keeps skipping the pages, which carry both.
-  The owner, 2026-12-04 (in a Claude Code session): "yes, file the ticket and open the PR".
+  still skips the older `kind` marker; the pages carry both, for a source from before this change. The sections
+  check exempts any page. This repository's ejected `.baton/tickets.mjs` gets the same filter. Unchanged: a file
+  whose `kind` is set and is not `ticket` is still not a ticket, so a Dibber ticket carrying another `kind` (such as
+  `kind: bug`) is still not posted. Scenario S-BTN-43 covers it. The owner, 2026-12-04 (in a Claude Code session):
+  "yes, file the ticket and open the PR".
 - **2026-12-03 — R-BTN-131: a check the stub cannot complete is transient (B-470).** Rule changed: R-BTN-131 (a
   standard stub's failed forge or git read in a pre-report check ends the leg `error.transient` with the read and
   its error); scenario S-BTN-375 (B-470) covers it. On 2026-12-03 B-403's dependency verdict was refused with "could not read

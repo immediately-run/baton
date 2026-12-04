@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import { bodyDependencies, checkPayload, dependsCycle } from '../../src/core/board';
 
 import { checkTickets, checkTicketsMain, dependsLine } from '../../src/defaults/tickets-check';
+import { sectionsExempt } from '../../src/defaults/tickets-rules';
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -671,5 +672,14 @@ describe('checkTickets: Trust and Invariants after check.sections_since (2026-11
   it('a sections_since that is not a day is the operator’s error', async () => {
     const dir = repo({ 'tickets/A-1.md': ticket('id: A-1') }, { check: { sections_since: 'yesterday' } });
     await expect(checkTicketsMain(['--repo', dir], { log: () => {} })).rejects.toThrow('check.sections_since is a day, YYYY-MM-DD, not "yesterday"');
+  });
+});
+
+describe('sectionsExempt: a page is not judged (B-482, S-BTN-43)', () => {
+  it('exempts page: project as the older kind: project, and any other page', () => {
+    expect(sectionsExempt({ id: 'baton', status: 'active', page: 'project' })).toBe('project');
+    expect(sectionsExempt({ id: 'baton', status: 'active', kind: 'project' })).toBe('project');
+    expect(sectionsExempt({ id: 'guide', status: 'active', page: 'doc' })).toBe('page');
+    expect(sectionsExempt({ id: 'B-1', status: 'available' })).toBeNull();
   });
 });
