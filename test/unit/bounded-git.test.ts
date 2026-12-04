@@ -7,7 +7,7 @@
 // Node only: it spawns processes and drives the production seams with a real hanging git.
 import { afterAll, afterEach, describe, it, expect, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { accessSync, chmodSync, constants, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { accessSync, chmodSync, constants, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildLegProcess } from '../../scripts/build-leg-process.mjs';
@@ -280,7 +280,7 @@ describe('the runner’s own git is bounded and non-interactive (B-94)', () => {
     }
   });
 
-  it('the generated run-tests leg uses the runner SSH helper without executable scratch (S-BTN-41)', async () => {
+  it('the generated run-tests leg needs only the staged wrapper and no executable scratch (S-BTN-41)', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'baton-generated-ssh-'));
     const repo = join(dir, 'repo');
     const remote = join(dir, 'remote');
@@ -289,16 +289,16 @@ describe('the runner’s own git is bounded and non-interactive (B-94)', () => {
     const runtime = join(dir, 'runtime');
     const wrapper = join(runtime, 'legProcess.mjs');
     try {
-      mkdirSync(join(runtime, 'baton-transport'), { recursive: true });
-      copyFileSync(new URL('../../src/defaults/baton-transport/ssh', import.meta.url), join(runtime, 'baton-transport', 'ssh'));
+      mkdirSync(runtime);
       await buildLegProcess(runtime);
+      expect(readdirSync(runtime)).toEqual(['legProcess.mjs']);
       writeFileSync(script, await stubBytes(builtIn('create-pr')!, 'run-tests'));
-      // Simulate noexec for scratch helpers on any host, including the /tmp fallback.
+      // Simulate noexec for executable helpers anywhere, including /tmp.
       writeFileSync(deny, `import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 const access = fs.accessSync;
 fs.accessSync = (path, mode) => {
-  if ((mode & fs.constants.X_OK) && /\\/baton-ssh-[^/]+\\/ssh$/.test(String(path))) {
+  if ((mode & fs.constants.X_OK) && /\\/ssh$/.test(String(path))) {
     throw Object.assign(new Error('scratch is noexec'), { code: 'EACCES' });
   }
   return access(path, mode);
@@ -318,9 +318,9 @@ syncBuiltinESMExports();
       const fakeSsh = (name: string, check: string) => writeFileSync(join(dir, name),
         `#!/bin/sh\n${check} || exit 1\nexec git-receive-pack "$BATON_FIXTURE_REMOTE"\n`, { mode: 0o755 });
       fakeSsh('ssh', '[ "$1 $2 $3 $4" = "-o BatchMode=yes -o ConnectTimeout=20" ]');
-      const close = (branch: string) => {
+      const close = (branch: string, extraEnv: NodeJS.ProcessEnv = {}) => {
         const out = execFileSync(process.execPath, ['--import', deny, wrapper, 'close', script], {
-          cwd: repo, env: { ...env, BATON_FIXTURE_REMOTE: remote }, encoding: 'utf8', timeout: 10_000,
+          cwd: repo, env: { ...env, ...extraEnv, BATON_FIXTURE_REMOTE: remote }, encoding: 'utf8', timeout: 10_000,
           input: `${JSON.stringify([{ checkout: repo, ticket: { id: 'B-388' }, leg: 'run-tests' },
             { reached: 'pr-open', next: 'review', tests: 'green', branch, tested: marker, marker }])}\n`,
         });
@@ -329,9 +329,15 @@ syncBuiltinESMExports();
       };
       close('batch');
       fakeSsh('ssh', 'false');
+      fakeSsh('system-ssh', '[ "$1" = system ]');
+      const system = join(dir, 'system config');
+      writeFileSync(system, '[include]\n\tpath = system-included\n');
+      writeFileSync(join(dir, 'system-included'), '[core]\n\tsshCommand = system-ssh system\n');
+      const systemEnv = { GIT_CONFIG_SYSTEM: system, GIT_CONFIG_NOSYSTEM: undefined };
+      close('system', systemEnv);
       fakeSsh('configured-ssh', '[ "$1" = configured ]');
       fixtureGit('-C', repo, 'config', 'core.sshCommand', 'configured-ssh configured');
-      close('configured');
+      close('configured', systemEnv);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

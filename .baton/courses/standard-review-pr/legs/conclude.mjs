@@ -161,8 +161,8 @@ var HARNESS_ADAPTERS = [
   {
     name: "opencode",
     agentCommand: `opencode run --auto --model zai-coding-plan/glm-5.3 ${quotedBriefing}`,
-    activityPaths(checkout, { createHash: createHash3, readdirSync: readdirSync3, homedir: homedir3, join: join7, env }) {
-      const root = join7(env.XDG_DATA_HOME || join7(homedir3(), ".local", "share"), "opencode");
+    activityPaths(checkout, { createHash: createHash3, readdirSync: readdirSync3, homedir: homedir2, join: join7, env }) {
+      const root = join7(env.XDG_DATA_HOME || join7(homedir2(), ".local", "share"), "opencode");
       const dashed = checkout.split("/").join("-");
       const paths = [join7(root, "opencode.db"), join7(root, "opencode.db-wal"), join7(root, "opencode.db-shm"), join7(root, "project", dashed)];
       const snapshots = join7(root, "snapshot");
@@ -178,8 +178,8 @@ var HARNESS_ADAPTERS = [
   {
     name: "claude-code",
     agentCommand: `claude -p --permission-mode bypassPermissions --model sonnet ${quotedBriefing}`,
-    activityPaths(checkout, { homedir: homedir3, join: join7, readdirSync: readdirSync3, realpathSync: realpathSync3, env }) {
-      const projects = join7(env.CLAUDE_CONFIG_DIR || join7(homedir3(), ".claude"), "projects");
+    activityPaths(checkout, { homedir: homedir2, join: join7, readdirSync: readdirSync3, realpathSync: realpathSync3, env }) {
+      const projects = join7(env.CLAUDE_CONFIG_DIR || join7(homedir2(), ".claude"), "projects");
       const override = env.CLAUDE_CODE_PROJECT_DIR_NAME;
       if (override && override !== "." && override !== ".." && !/[\\/]/.test(override)) {
         return [join7(projects, override)];
@@ -404,10 +404,10 @@ function dibberWords(settings, env = process.env) {
 }
 
 // src/defaults/git.mjs
-import { execFile, execFileSync } from "node:child_process";
+import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { accessSync, constants, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { homedir as homedir2, platform, tmpdir } from "node:os";
-import { isAbsolute, join as join3, resolve as resolve2 } from "node:path";
+import { tmpdir } from "node:os";
+import { join as join3, resolve as resolve2 } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // src/client/git-env.mjs
@@ -418,16 +418,13 @@ var GIT_NONINTERACTIVE_ENV = {
   GIT_SSH_COMMAND: "ssh -o BatchMode=yes -o ConnectTimeout=20"
 };
 
-// src/defaults/ssh-asset.mjs
-var runtimeSshAsset = /* @__PURE__ */ Symbol.for("baton.runtime.batch-ssh");
-
 // src/defaults/git.mjs
 var GIT_TIMEOUT_MS = 3e4;
 var argv = (root, args) => root == null ? args : ["-C", root, ...args];
 var { GIT_SSH_COMMAND: defaultSsh, ...noPrompts } = GIT_NONINTERACTIVE_ENV;
 var installedSsh = () => {
   const asset = true ? false : "./baton-transport/ssh";
-  return asset ? fileURLToPath(new URL(asset, import.meta.url)) : globalThis[runtimeSshAsset];
+  return asset && fileURLToPath(new URL(asset, import.meta.url));
 };
 var limits = ({ timeoutMs = GIT_TIMEOUT_MS, cwd, env, maxBuffer = 16 << 20 }) => ({
   cwd,
@@ -436,43 +433,73 @@ var limits = ({ timeoutMs = GIT_TIMEOUT_MS, cwd, env, maxBuffer = 16 << 20 }) =>
   maxBuffer,
   env: { ...process.env, LC_ALL: "C", ...noPrompts, ...env }
 });
-function prepareSshFallback(env) {
-  if (env.GIT_SSH_COMMAND != null || env.GIT_SSH != null) return () => {
-  };
+function needsPortableSsh(env) {
+  if (env.GIT_SSH_COMMAND != null || env.GIT_SSH != null) return false;
   const installed = installedSsh();
   if (installed) {
     try {
       accessSync(installed, constants.X_OK);
       env.GIT_SSH = installed;
-      return () => {
-      };
+      return false;
     } catch (e) {
-      if (!e?.code) throw e;
-    }
-  }
-  const locations = /* @__PURE__ */ new Set([resolve2(tmpdir()), homedir2(), ...platform() === "win32" ? [] : ["/tmp"]]);
-  for (const base of locations) {
-    let dir;
-    try {
-      if (!isAbsolute(base)) continue;
-      dir = mkdtempSync(join3(base, "baton-ssh-"));
-      const path = join3(dir, "ssh");
-      writeFileSync(path, `#!/bin/sh
-exec ${defaultSsh} "$@"
-`, { mode: 448 });
-      accessSync(path, constants.X_OK);
-      env.GIT_SSH = path;
-      return () => removeHelper(dir);
-    } catch (e) {
-      if (dir != null) removeHelper(dir);
       if (!e?.code) throw e;
     }
   }
   env.GIT_SSH = "/dev/null/baton-batch-ssh-unavailable";
-  return () => {
-  };
+  return true;
 }
-function removeHelper(dir) {
+function portableSsh(root, args, opts, systemOrigin) {
+  const { env } = opts;
+  let i = 0;
+  let cwd = resolve2(opts.cwd ?? process.cwd(), root ?? ".");
+  for (; args[i]?.startsWith("-"); i++) {
+    if (args[i] === "-C" && args[i + 1]) cwd = resolve2(cwd, args[i + 1]);
+    if (["-C", "-c", "--config-env"].includes(args[i])) i++;
+  }
+  if (args[i] == null || args[i] === "config" || args[i] === "var") return () => {
+  };
+  let system;
+  if (env.GIT_CONFIG_NOSYSTEM != null && !/^(?:|false|no|off|0)$/i.test(env.GIT_CONFIG_NOSYSTEM)) {
+    if (!/^(?:true|yes|on|1)$/i.test(env.GIT_CONFIG_NOSYSTEM)) return () => {
+    };
+  } else if (env.GIT_CONFIG_SYSTEM != null) {
+    if (env.GIT_CONFIG_SYSTEM) system = resolve2(cwd, env.GIT_CONFIG_SYSTEM);
+  } else {
+    const fromProbe = (origin2) => origin2 == null ? () => {
+    } : writePortableConfig(env, origin2 && resolve2(cwd, origin2));
+    const origin = systemOrigin(cwd);
+    return typeof origin?.then === "function" ? origin.then(fromProbe) : fromProbe(origin);
+  }
+  return writePortableConfig(env, system);
+}
+function writePortableConfig(env, system) {
+  let dir;
+  try {
+    dir = mkdtempSync(join3(resolve2(tmpdir()), "baton-git-config-"));
+    const config = join3(dir, "config");
+    const include = system ? `[include]
+	path = "${system.replace(/[\\"\n\t\b]/g, (char) => JSON.stringify(char).slice(1, -1))}"
+` : "";
+    writeFileSync(config, `[core]
+	sshCommand = ${defaultSsh}
+${include}`, { mode: 384 });
+    env.GIT_CONFIG_SYSTEM = config;
+    delete env.GIT_CONFIG_NOSYSTEM;
+    return () => removeScratch(dir);
+  } catch (e) {
+    if (dir != null) removeScratch(dir);
+    if (!e?.code) throw e;
+    return () => {
+    };
+  }
+}
+var SYSTEM_ORIGIN = ["config", "--system", "--no-includes", "--null", "--show-origin", "--name-only", "--list"];
+function parseSystemOrigin(status2, stdout, stderr) {
+  if (status2 !== 0) return status2 === 128 && stderr?.includes("No such file or directory") ? "" : null;
+  const origin = stdout.split("\0", 1)[0];
+  return !origin ? "" : origin.startsWith("file:") ? origin.slice("file:".length) : null;
+}
+function removeScratch(dir) {
   try {
     rmSync(dir, { recursive: true, force: true });
   } catch (e) {
@@ -482,7 +509,11 @@ function removeHelper(dir) {
 function gitSync(root, args, limitsOpts, output) {
   const opts = limits(limitsOpts);
   const start = performance.now();
-  const cleanup = prepareSshFallback(opts.env);
+  const cleanup = needsPortableSsh(opts.env) ? portableSsh(root, args, opts, (cwd) => {
+    const probe = spawnSync("git", SYSTEM_ORIGIN, { ...opts, cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    return parseSystemOrigin(probe.status, probe.stdout, probe.stderr);
+  }) : () => {
+  };
   try {
     opts.timeout -= Math.ceil(performance.now() - start);
     if (opts.timeout <= 0) throw Object.assign(new Error("git timed out before dispatch"), { code: "ETIMEDOUT" });

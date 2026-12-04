@@ -15,7 +15,7 @@ export async function bundleCommand(name, { legProcess = false } = {}) {
   mkdirSync(dir, { recursive: true });
   const outfile = join(dir, `${name.slice(0, -4)}-${process.pid}.mjs`);
   try {
-    if (legProcess) await buildLegProcess(dir, '../src/defaults/baton-transport/ssh');
+    if (legProcess) await buildLegProcess(dir);
     await build({
       stdin: { contents: entryExports(CLI_ENTRIES[name]), resolveDir: root },
       outfile,

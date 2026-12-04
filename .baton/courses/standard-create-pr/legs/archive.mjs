@@ -6861,10 +6861,10 @@ function dibberWords(settings, env2 = process.env) {
 }
 
 // src/defaults/git.mjs
-import { execFile, execFileSync } from "node:child_process";
+import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { accessSync, constants, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, platform, tmpdir } from "node:os";
-import { isAbsolute, join, resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // src/client/git-env.mjs
@@ -6875,16 +6875,13 @@ var GIT_NONINTERACTIVE_ENV = {
   GIT_SSH_COMMAND: "ssh -o BatchMode=yes -o ConnectTimeout=20"
 };
 
-// src/defaults/ssh-asset.mjs
-var runtimeSshAsset = /* @__PURE__ */ Symbol.for("baton.runtime.batch-ssh");
-
 // src/defaults/git.mjs
 var GIT_TIMEOUT_MS = 3e4;
 var argv = (root3, args) => root3 == null ? args : ["-C", root3, ...args];
 var { GIT_SSH_COMMAND: defaultSsh, ...noPrompts } = GIT_NONINTERACTIVE_ENV;
 var installedSsh = () => {
   const asset = true ? false : "./baton-transport/ssh";
-  return asset ? fileURLToPath(new URL(asset, import.meta.url)) : globalThis[runtimeSshAsset];
+  return asset && fileURLToPath(new URL(asset, import.meta.url));
 };
 var limits = ({ timeoutMs = GIT_TIMEOUT_MS, cwd, env: env2, maxBuffer = 16 << 20 }) => ({
   cwd,
@@ -6893,43 +6890,73 @@ var limits = ({ timeoutMs = GIT_TIMEOUT_MS, cwd, env: env2, maxBuffer = 16 << 20
   maxBuffer,
   env: { ...process.env, LC_ALL: "C", ...noPrompts, ...env2 }
 });
-function prepareSshFallback(env2) {
-  if (env2.GIT_SSH_COMMAND != null || env2.GIT_SSH != null) return () => {
-  };
+function needsPortableSsh(env2) {
+  if (env2.GIT_SSH_COMMAND != null || env2.GIT_SSH != null) return false;
   const installed = installedSsh();
   if (installed) {
     try {
       accessSync(installed, constants.X_OK);
       env2.GIT_SSH = installed;
-      return () => {
-      };
+      return false;
     } catch (e) {
-      if (!e?.code) throw e;
-    }
-  }
-  const locations = /* @__PURE__ */ new Set([resolve(tmpdir()), homedir(), ...platform() === "win32" ? [] : ["/tmp"]]);
-  for (const base of locations) {
-    let dir;
-    try {
-      if (!isAbsolute(base)) continue;
-      dir = mkdtempSync(join(base, "baton-ssh-"));
-      const path = join(dir, "ssh");
-      writeFileSync(path, `#!/bin/sh
-exec ${defaultSsh} "$@"
-`, { mode: 448 });
-      accessSync(path, constants.X_OK);
-      env2.GIT_SSH = path;
-      return () => removeHelper(dir);
-    } catch (e) {
-      if (dir != null) removeHelper(dir);
       if (!e?.code) throw e;
     }
   }
   env2.GIT_SSH = "/dev/null/baton-batch-ssh-unavailable";
-  return () => {
-  };
+  return true;
 }
-function removeHelper(dir) {
+function portableSsh(root3, args, opts, systemOrigin) {
+  const { env: env2 } = opts;
+  let i2 = 0;
+  let cwd = resolve(opts.cwd ?? process.cwd(), root3 ?? ".");
+  for (; args[i2]?.startsWith("-"); i2++) {
+    if (args[i2] === "-C" && args[i2 + 1]) cwd = resolve(cwd, args[i2 + 1]);
+    if (["-C", "-c", "--config-env"].includes(args[i2])) i2++;
+  }
+  if (args[i2] == null || args[i2] === "config" || args[i2] === "var") return () => {
+  };
+  let system;
+  if (env2.GIT_CONFIG_NOSYSTEM != null && !/^(?:|false|no|off|0)$/i.test(env2.GIT_CONFIG_NOSYSTEM)) {
+    if (!/^(?:true|yes|on|1)$/i.test(env2.GIT_CONFIG_NOSYSTEM)) return () => {
+    };
+  } else if (env2.GIT_CONFIG_SYSTEM != null) {
+    if (env2.GIT_CONFIG_SYSTEM) system = resolve(cwd, env2.GIT_CONFIG_SYSTEM);
+  } else {
+    const fromProbe = (origin2) => origin2 == null ? () => {
+    } : writePortableConfig(env2, origin2 && resolve(cwd, origin2));
+    const origin = systemOrigin(cwd);
+    return typeof origin?.then === "function" ? origin.then(fromProbe) : fromProbe(origin);
+  }
+  return writePortableConfig(env2, system);
+}
+function writePortableConfig(env2, system) {
+  let dir;
+  try {
+    dir = mkdtempSync(join(resolve(tmpdir()), "baton-git-config-"));
+    const config = join(dir, "config");
+    const include = system ? `[include]
+	path = "${system.replace(/[\\"\n\t\b]/g, (char) => JSON.stringify(char).slice(1, -1))}"
+` : "";
+    writeFileSync(config, `[core]
+	sshCommand = ${defaultSsh}
+${include}`, { mode: 384 });
+    env2.GIT_CONFIG_SYSTEM = config;
+    delete env2.GIT_CONFIG_NOSYSTEM;
+    return () => removeScratch(dir);
+  } catch (e) {
+    if (dir != null) removeScratch(dir);
+    if (!e?.code) throw e;
+    return () => {
+    };
+  }
+}
+var SYSTEM_ORIGIN = ["config", "--system", "--no-includes", "--null", "--show-origin", "--name-only", "--list"];
+function parseSystemOrigin(status2, stdout, stderr) {
+  if (status2 !== 0) return status2 === 128 && stderr?.includes("No such file or directory") ? "" : null;
+  const origin = stdout.split("\0", 1)[0];
+  return !origin ? "" : origin.startsWith("file:") ? origin.slice("file:".length) : null;
+}
+function removeScratch(dir) {
   try {
     rmSync(dir, { recursive: true, force: true });
   } catch (e) {
@@ -6939,7 +6966,11 @@ function removeHelper(dir) {
 function gitSync(root3, args, limitsOpts, output) {
   const opts = limits(limitsOpts);
   const start2 = performance.now();
-  const cleanup = prepareSshFallback(opts.env);
+  const cleanup = needsPortableSsh(opts.env) ? portableSsh(root3, args, opts, (cwd) => {
+    const probe = spawnSync("git", SYSTEM_ORIGIN, { ...opts, cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    return parseSystemOrigin(probe.status, probe.stdout, probe.stderr);
+  }) : () => {
+  };
   try {
     opts.timeout -= Math.ceil(performance.now() - start2);
     if (opts.timeout <= 0) throw Object.assign(new Error("git timed out before dispatch"), { code: "ETIMEDOUT" });

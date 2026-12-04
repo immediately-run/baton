@@ -20,8 +20,7 @@ import { lstatSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { register } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { runtimeSshAsset } from '../defaults/ssh-asset.mjs';
+import { pathToFileURL } from 'node:url';
 import { legErrorType, raise } from './legClient.mjs';
 
 const [, , call, script] = process.argv;
@@ -165,12 +164,6 @@ try {
     }`;
     register(`data:text/javascript,${encodeURIComponent(hook)}`);
   }
-  // An executor can still stage the wrapper alone. Where the Baton runtime is installed,
-  // use its helper instead of trying to execute anything extracted into the leg's scratch.
-  /* global __BATON_LEG_SSH_ASSET__ */
-  const asset = typeof __BATON_LEG_SSH_ASSET__ === 'string'
-    ? __BATON_LEG_SSH_ASSET__ : '../defaults/baton-transport/ssh';
-  globalThis[runtimeSshAsset] = fileURLToPath(new URL(asset, import.meta.url));
   const mod = await import(pathToFileURL(script).href);
   const holder = mod.default != null && typeof mod.default === 'object' ? mod.default : null;
   // `describe`: what a ticket source declares (§4.2) — its `versions`, and whether it reads.
