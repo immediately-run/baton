@@ -3237,3 +3237,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-365's review: 'the agent agent_concluded_idle — quiet past 15 minutes on stdout, wrapper-log, harness-store, processes', then 'printed no verdict … its output was empty', released:cannot-finish:contract-output, held non-retryable:contract-output. An agent that produced nothing is a stall, not a finding
 - **Resolution:** baton owner resolve (released CLI, owner key) baton B-365 baton:retries retry: ok
 - **Autonomous handling:** an idle agent with empty output ending transient, not contract-output (the B-470 class)
+
+## 2026-12-04 01:53 — #597's hand merge held: main's home create-pr legs no longer equal the standard ones
+
+- **Host:** bering
+- **Tickets:** B-468, B-390, B-379
+- **Why it was needed:** B-468's merge leg declined #597 for .baton; review approved its head 1a8f2749 at 00:03 UTC, and it merges cleanly onto main f2f00d1c. But the legs check fails on the merged tree: adjudicate.mjs, fix.mjs, implement.mjs, merge.mjs, reconcile.mjs, review-resolution.mjs, review.mjs, run-tests.mjs differ between .baton/courses/create-pr/legs and standard-create-pr/legs. #597's head alone has none differing; main alone has the same divergence. Cause: B-390 (merged by its merge leg at about 00:00, 'Regenerate standard stubs for callback invocation', 68ec40d0) rebuilt the standard course's bundles but not the home's create-pr copies, so the home course runs stubs older than the standard. Also: B-379's review ended cannot-finish:transient (agent exit 1); Baton retries it
+- **Resolution:** #597 not merged: the hand rule's legs condition fails on main, not on #597. Put to the owner: regenerate the home create-pr legs from the standard ones on main (a .baton PR, by hand), then merge #597
+- **Autonomous handling:** the bundle gate (B-473): a PR that regenerates the standard bundles fails CI unless the home copies match
