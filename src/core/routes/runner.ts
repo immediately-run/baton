@@ -51,6 +51,15 @@ export async function runnerRoute(core: RunnerCore, req: Request, url: URL, prin
       return json(await core.runners.heartbeat(cred, secret, body, client, legacyName));
     }
     const view = p.slice('/v1/runner/'.length);
+    if (m === 'GET' && view === 'doctor') {
+      const { id } = liveRepoParam(core.registry, url.searchParams.get('repository'));
+      const credential = core.runners.credential(cred);
+      if (!['runner', 'token', 'legacy'].includes(credential.kind)) throw new BatonError('forbidden', 'a runner credential is required');
+      requireRunnerKeyPolicy(core.store, cred, id);
+      if (credential.granted) requireGrant(core.store, cred, id);
+      const capabilities = credential.granted ? core.runners.grantedCapabilities(cred, id) : credential.allowed;
+      return json({ hostname: credential.hostname, capabilities: capabilities.filter((name) => name !== 'none') });
+    }
     if (m === 'GET' && (view === 'fleet' || view === 'instances' || view === 'launch-candidates')) {
       const credential = core.runners.credential(cred);
       if (credential.kind !== 'runner' || !(req.headers.has('X-Baton-Signed') || req.headers.has('X-Baton-Api-Key'))) throw new BatonError('forbidden', 'the view requires a machine key');

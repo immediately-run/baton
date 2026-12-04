@@ -1,0 +1,44 @@
+---
+title: Baton doctor
+description: Check a runner, sync, arena owner or administrator before doing work.
+---
+
+Run the preflight on the machine that will do the work, with that role's own credential:
+
+```sh
+baton doctor --role runner --repository my-arena --home /path/to/checkout
+baton doctor --role sync --repository my-arena -i /path/to/sync-key
+baton doctor --role owner --repository my-arena -i /path/to/owner-key --sync-interval-s 900
+baton doctor --role admin -i /path/to/admin-key --seed-file /path/to/repositories.json
+```
+
+`--json` returns one versioned report. A failed check exits nonzero. `unchecked` means there
+is no probe and is not a pass. Doctor does not claim work, change grants, or post a sync.
+Use the released CLI with owner and administrator keys.
+
+Doctor checks the runner's arena grant, not the capabilities of an already running session.
+List the names of all secret-shaped environment variables in the host's `runner.json` `mask_env`
+(not their values). Both runner launch scripts use this preflight; `--check` does not start a runner.
+
+An executor can implement `checkProvides(name, signal)` for an exact provided name, returning
+`true`, `false` or `undefined` (no check). Inference, key and gateway names may also use the
+existing `authenticationHealth` hook. Use the executor host's `withKeyFile` around the gateway
+request (for example `GET /v1/models`) so doctor can name the file on refusal. A provided
+`sandbox` or `sandbox:*` without a dedicated check is probed by starting and stopping an empty
+session. Probes must honor cancellation where supported and use the host logger for diagnostics.
+Doctor discards executor log text and child output.
+
+For other names, set `capabilities[].check` in `runner.json` to an argument vector. It runs
+without a shell in the config directory, outside the checkout. The builtin `llm-call` check
+prompts Claude or OpenCode with the configured model flag, if one is present. For custom
+agent commands or models resolved by a wrapper, supply a named host check. The builtin
+`create-pr` check runs `gh auth status` and tries a dry-run push
+without creating the scratch ref.
+
+The owner's freshness limit defaults to 900 seconds; set `--sync-interval-s` to the actual
+schedule. The unsigned webhook probe checks Baton's route, not end-to-end forge delivery.
+See [Register Baton](register-baton.mdx) for delivery verification and deployment settings.
+
+The administrator's `--seed-file` (or `BATON_SEED_FILE`) is JSON in the same format as
+`BATON_REPOSITORIES`. For each repository it names, the set of `owner_keys` fingerprints must
+match its active owners in Baton. Deployment settings are reported by name and presence only.

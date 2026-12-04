@@ -301,6 +301,7 @@ Scenarios for designs that are not built are in
 | Scenario | Must hold | Rule |
 |---|---|---|
 | S-BTN-368 release soak | With one claimable ticket among 77 ready, report idle slot-minutes and the remaining refusal codes. An owner resolve and an outside closure count; an answer to a person leg does not. A claim taking the second offer is an inversion, but a recorded advice override is not. Repeated ends without a changed head and stale tickets are reported, not declared prerequisite waits. Fixed bounds give stable JSON and the CLI's text ends with its verdict. | R-BTN-368 |
+| S-BTN-370 role preflight | A wrong gateway key fails its granted capability check and names the file, never the key. A grant name with no check is unchecked. The runner read requires the arena grant and creates no session. | R-BTN-107, R-BTN-144, R-BTN-197 |
 
 ### Gates
 

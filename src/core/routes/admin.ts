@@ -5,7 +5,7 @@ import { stateView } from '../views';
 import { pathSegment } from './kit';
 import type { PersonPrincipal } from './principal';
 
-type AdminCore = Parameters<typeof stateView>[0] & Pick<BatonCore, 'ownerState' | 'store' | 'flushDispatch' | 'admin'>;
+type AdminCore = Parameters<typeof stateView>[0] & Pick<BatonCore, 'ownerState' | 'store' | 'flushDispatch' | 'admin' | 'config'>;
 
 export async function adminRoute(core: AdminCore, req: Request, url: URL, principal: PersonPrincipal): Promise<Response | null> {
   const { cred: fp, administrator } = principal;
@@ -22,6 +22,18 @@ export async function adminRoute(core: AdminCore, req: Request, url: URL, princi
   // B-118, B-216 (R-BTN-57, R-BTN-179): the state in one request for a terminal —
   // `stateView()`, built by the functions the entity reads use, so the two cannot drift.
   if (m === 'GET' && p === '/v1/admin/state') return json(stateView(core));
+  if (m === 'GET' && p === '/v1/admin/doctor') {
+    const config = core.config;
+    const names = ['BATON_ORIGIN', 'OIDC_ISSUER', 'OIDC_JWKS_URL'] as const;
+    const settings: Record<string, boolean> = Object.fromEntries(names.map((name) => [name, !!config[name]?.trim()]));
+    if (config.BATON_GITHUB_APP_ID || config.BATON_GITHUB_APP_KEY || config.BATON_GITHUB_WEBHOOK_SECRET) {
+      for (const name of ['BATON_GITHUB_APP_ID', 'BATON_GITHUB_APP_KEY', 'BATON_GITHUB_WEBHOOK_SECRET'] as const) settings[name] = !!config[name]?.trim();
+    }
+    if (config.ACCESS_AUD || config.ACCESS_TEAM_DOMAIN) {
+      for (const name of ['ACCESS_AUD', 'ACCESS_TEAM_DOMAIN'] as const) settings[name] = !!config[name]?.trim();
+    }
+    return json({ settings, owners: core.sql<{ repository_id: string; fingerprint: string }>('SELECT repository_id, fingerprint FROM repository_owners WHERE revoked_at IS NULL') });
+  }
   if (m === 'POST' && p === '/v1/admin/repositories') return json(await core.admin.repositories(actor, await body()));
   if (m === 'POST' && p === '/v1/admin/probes') return json(await core.admin.addProbe(actor, await body()));
   // R-BTN-76: external resources, their account instances, and a reading by hand.

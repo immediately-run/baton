@@ -1,20 +1,5 @@
 // start-runner.test.ts — B-138: the runner's own CLI is a pinned release installed outside
-// every checkout, never a checkout's cli/ — the finding (2026-10-27, 5) was a branch a leg
-// checks out changing the runner's code at the next restart. The preflight installs
-// @immediately-run/baton@<version> (the version this checkout's package.json names — the
-// release this tree is) into ~/.local/share/immediately-run/baton/cli (outside every
-// checkout, its version and a sha256 of its CLI re-verified at every start), probes it with
-// the run itself — `run` under exactly the launch arguments, every credential variable
-// stripped, must stop at today's credential check (`no credential: BATON_KEY_FILE`) — and
-// refuses — exit 2, naming B-138 — any CLI that lives inside a git working tree, whichever way
-// it was named (through symlinks; a `.git` above a node_modules boundary owns nothing below
-// it, so a released copy under a `$HOME` that is itself a repository stays released). A
-// --cli-version that is not one version is refused before anything installs.
-//
-// Hermetic: npm is a stub on PATH (it records its argv and lays down the release it was asked
-// to install, complete with the package.json whose version the start re-verifies); git runs
-// real, against a throwaway checkout; node runs real, so the probe, the realpath, the version
-// read and the hash are the script's actual path. Nothing contacts a Baton.
+// The start script pins the release outside the checkout and delegates preflight to doctor.
 import { describe, it, expect } from 'vitest';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -45,15 +30,7 @@ function world(stale = false) {
     writeFileSync(file, `#!/bin/sh\n${body}\n`);
     chmodSync(file, 0o755);
   };
-  // The credential line the laid-down CLI's `run` stops at when no credential is handed it —
-  // the probe demands today's BATON_KEY_FILE spelling, so a `stale` release fails it exactly
-  // as the registry's 0.1.2 would.
-  const cred = stale
-    ? 'no credential: IR_BATON_KEY_FILE, IR_BATON_KEY or IR_BATON_TOKEN (a stale release)'
-    : 'no credential: BATON_KEY_FILE, BATON_KEY or BATON_TOKEN (§6.4, R-BTN-13)';
-  // The install the script asks for, laid down as the release would be: package.json naming
-  // the version (re-read at every start) and a dist/baton.mjs whose `run` stops at the
-  // credential check before any network — what the probe runs.
+  const doctor = stale ? 'process.exit(2);' : 'console.log("pass doctor " + process.argv.slice(3).join(" "));';
   stub('npm', `LOG=${JSON.stringify(npmLog)}
 echo "npm $*" >>"$LOG"
 DEST=""
@@ -66,7 +43,7 @@ done
 V="\${PKG##*@}"
 mkdir -p "$DEST/node_modules/@immediately-run/baton/dist"
 echo "{\\"name\\":\\"@immediately-run/baton\\",\\"version\\":\\"$V\\"}" >"$DEST/node_modules/@immediately-run/baton/package.json"
-echo 'if (process.argv[2] === "run") { process.stderr.write("baton: ${cred}\\n"); process.exit(2); }' >"$DEST/node_modules/@immediately-run/baton/dist/baton.mjs"`);
+echo 'if (process.argv[2] !== "doctor") process.exit(2); ${doctor}' >"$DEST/node_modules/@immediately-run/baton/dist/baton.mjs"`);
   stub('opencode', 'exit 0');
   execFileSync('git', ['init', '-q', '-b', 'main', checkout], { stdio: 'ignore' });
   const git = (...args: string[]) => execFileSync('git', ['-C', checkout, ...args], { stdio: ['ignore', 'ignore', 'inherit'] });
@@ -103,6 +80,7 @@ describe('start-runner runs a pinned released CLI, never a working tree\'s (B-13
     const w = world();
     try {
       const out = run(w, ['--check']);
+      expect(out.stdout).toContain(`pass doctor --role runner --home ${w.checkout}`);
       expect(out.stderr).toBe('');
       expect(out.status).toBe(0);
       const cli = installedCli(w);
@@ -184,7 +162,7 @@ describe('start-runner runs a pinned released CLI, never a working tree\'s (B-13
       // would strand.
       const cli = join(w.dir, 'rel', 'node_modules', '@immediately-run', 'baton', 'dist', 'baton.mjs');
       mkdirSync(dirname(cli), { recursive: true });
-      writeFileSync(cli, 'if (process.argv[2] === "run") { process.stderr.write("baton: no credential: BATON_KEY_FILE, BATON_KEY or BATON_TOKEN (probe)\\n"); process.exit(2); }\n');
+      writeFileSync(cli, 'process.exit(process.argv[2] === "doctor" ? 0 : 2);');
       const out = run(w, ['--check', '--cli', relative(process.cwd(), cli)]);
       expect(out.stderr).toBe('');
       expect(out.status).toBe(0);
@@ -197,13 +175,9 @@ describe('start-runner runs a pinned released CLI, never a working tree\'s (B-13
   it('a pin that predates the interface is refused by the probe, not discovered at 2am', () => {
     const w = world(true);
     try {
-      // 0.1.2's shape: the release installs, loads and runs — and its `run` reads the
-      // transition's IR_BATON_* names, so it never reaches today's credential check. The
-      // probe refuses it at --check, naming the release and the remedy.
       const out = run(w, ['--check']);
       expect(out.status).toBe(2);
-      expect(out.stderr).toMatch(/does not speak this start script's interface/);
-      expect(out.stderr).toContain('no credential: IR_BATON_KEY_FILE');
+      expect(out.stderr).toMatch(/pin a release with doctor/);
       expect(out.stderr).toContain('--cli-version <version>');
     } finally {
       w.cleanup();

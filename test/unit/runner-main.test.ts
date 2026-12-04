@@ -2,6 +2,8 @@
 // the course declarations a heartbeat needs (rule 9), the credential the environment names and
 // the runner secret's shape. Node only: it writes temp checkouts and runs ssh-keygen.
 import { capabilityChecks } from '../../src/runner/capabilityChecks';
+import { doctorMain } from '../../src/runner/doctor';
+import { bundleDigest } from '../../src/runner/executor';
 import { describe, it, expect, vi } from 'vitest';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -1662,5 +1664,80 @@ describe('S-BTN-41 runner reply boundary', () => {
     await expect(replyApi(Response.json(legacyBeat)).heartbeat({})).resolves.toEqual(legacyBeat);
     await expect(replyApi(Response.json(minimalClaim)).claim({ request_id: 'test' })).resolves.toEqual(minimalClaim);
     await expect(replyApi(Response.json({ ok: true, station: 'filed' })).advance(1, { leg: 'implement' })).resolves.toEqual({ ok: true, station: 'filed' });
+  });
+});
+
+describe('S-BTN-370 role preflight', () => {
+  const versions = { 'Baton-Client-Versions': 'min=0.0.0, recommended=0.1.5' };
+  it('fails a rejected gateway key by file, reports unchecked names, and reuses host checks', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-doctor-test-'));
+    try {
+      const checkout = join(dir, 'checkout');
+      const bundle = join(dir, 'bundle');
+      mkdirSync(checkout);
+      mkdirSync(bundle);
+      const keyFile = join(dir, 'gateway.key');
+      const wrongKey = 'wrong-gateway-test-key';
+      writeFileSync(keyFile, wrongKey);
+      writeFileSync(join(bundle, 'executor.mjs'), `export function createExecutor(host) {
+        return { api: 1, provides: ['gateway:models', 'agent-venue', 'sandbox'],
+          async start({brief}) { return { session_id: brief.session_id }; },
+          async stop(handle, reason) { if (!handle.session_id.startsWith('leg-doctor-') || reason !== 'doctor') throw Error('bad cleanup'); },
+          exec() {}, end() {},
+          async authenticationHealth([name], signal) {
+            if (name !== 'gateway:models') throw Error('wrong capability');
+            return (await host.withKeyFile(${JSON.stringify(keyFile)}, (key) => {
+              host.log(key);
+              return fetch('https://gateway.invalid/v1/models', { headers: { Authorization: 'Bearer ' + key }, signal });
+            })).ok;
+          } };
+      }`);
+      const gateway = vi.fn(async () => new Response(wrongKey, { status: 401 }));
+      vi.stubGlobal('fetch', gateway);
+      const config = join(dir, 'runner.json');
+      writeFileSync(config, JSON.stringify({ mask_env: ['BATON_TOKEN'], capabilities: [
+        { name: 'host-ok', check: [process.execPath, '-e', `process.exit(process.cwd() === ${JSON.stringify(dir)} ? 0 : 1)`] },
+        { name: 'ungranted', check: [process.execPath, '-e', 'throw Error("should not run")'] },
+      ] }));
+      const baton = vi.fn(async () => Response.json({ hostname: 'vm-a', capabilities: ['gateway:models', 'agent-venue', 'sandbox', 'host-ok'] }, { headers: versions }));
+      const output: string[] = [];
+      expect(await doctorMain(['--json', '--home', checkout, '--config', config, '--executor', `pinned:${bundle}@sha256:${bundleDigest(bundle)}`],
+        baton, { BATON_URL: 'https://baton.invalid', BATON_TOKEN: 'synthetic-baton-token', BATON_HOSTNAME: 'vm-a' }, (line) => output.push(line))).toBe(1);
+      expect(baton).toHaveBeenCalledOnce();
+      expect(gateway).toHaveBeenCalledTimes(2);
+      expect(output.join('')).not.toContain(wrongKey);
+      expect(output.join('')).not.toContain('synthetic-baton-token');
+      expect(JSON.parse(output[0])).toMatchObject({ role: 'runner', checks: expect.arrayContaining([
+        expect.objectContaining({ check: 'capability gateway:models', status: 'fail', detail: `key file ${keyFile} (HTTP 401)` }),
+        expect.objectContaining({ check: 'capability agent-venue', status: 'unchecked' }),
+        expect.objectContaining({ check: 'capability sandbox', status: 'pass' }),
+        expect.objectContaining({ check: 'capability host-ok', status: 'pass' }),
+      ]) });
+    } finally { vi.unstubAllGlobals(); rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it('probes the configured builtin harness and model, not the flag default', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-doctor-harness-'));
+    try {
+      mkdirSync(join(dir, '.baton'));
+      writeFileSync(join(dir, '.baton', 'baton.json'), JSON.stringify({ agent_command: 'claude -p --model chosen-model repo-prompt' }));
+      writeFileSync(join(dir, 'claude'), '#!/bin/sh\n[ "$1 $2 $3" = "-p --model chosen-model" ] && echo ready\n', { mode: 0o700 });
+      const baton = vi.fn(async () => Response.json({ hostname: 'vm-a', capabilities: ['llm-call'] }, { headers: versions }));
+      const output: string[] = [];
+      expect(await doctorMain(['--home', dir], baton, { PATH: dir, BATON_CONFIG: join(dir, 'runner.json'),
+        BATON_URL: 'https://baton.invalid', BATON_HOSTNAME: 'vm-a', BATON_TOKEN: 'synthetic-baton-token' }, (line) => output.push(line))).toBe(1);
+      expect(output).toContain('pass capability llm-call');
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it('reports stale sync and failed floors separately from a successful unsigned webhook probe', async () => {
+    const output: string[] = [];
+    const fake = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({ sync_age_s: 901, webhook: 'github-app', broken_floors: [{}] }, { headers: versions }))
+      .mockResolvedValueOnce(Response.json({ code: 'unauthenticated' }, { headers: versions, status: 401 }));
+    expect(await doctorMain(['--role', 'owner', '--dev'], fake, { BATON_URL: 'https://baton.invalid', BATON_TOKEN: 'fake-token' }, (line) => output.push(line))).toBe(1);
+    expect(output.join('\n')).toMatch(/fail sync freshness/);
+    expect(output.join('\n')).toMatch(/fail policy floors/);
+    expect(output.join('\n')).toMatch(/pass webhook probe/);
+    expect(fake.mock.calls[1][1]?.headers).not.toHaveProperty('Authorization');
   });
 });
