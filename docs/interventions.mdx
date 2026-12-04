@@ -3509,3 +3509,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-291 (#650, three times) and B-371 (#653, twice) ran green run-tests and then failed in readyDrafts: "could not mark the draft … ready: github was not reached: fetch failed (UND_ERR_SOCKET: other side closed)". The failing call is forge.ready's listOpenPrs (.baton/courses/create-pr/legs/run-tests.mjs, B-468's draft gate), the first GitHub request after 20 to 60 minutes of tests; GraphQL and REST answer from this host. Likely an idle pooled keep-alive socket that GitHub closed, with no retry on UND_ERR_SOCKET. Each failure costs a full run-tests. B-291 reached attempts-exhausted
 - **Resolution:** dispatched baton-sync (run 47426692817); retried B-291 with the owner key; proposed a ticket to the owner: retry a forge request once on a closed socket (or open a fresh connection after the tests)
 - **Autonomous handling:** a one-retry on UND_ERR_SOCKET in the forge client
+
+## 2026-12-04 22:45 — The draft-ready socket failure reaches B-56
+
+- **Host:** bering
+- **Tickets:** B-56
+- **Why it was needed:** B-56's first run-tests failed marking its draft ready with "fetch failed (EPIPE: write EPIPE)", a write to a dead socket: the same stale-connection failure as B-291 and B-371, now on three tickets. Backing off, attempt 1 of 3, awaiting-sync
+- **Resolution:** dispatched baton-sync (run 47431504480); the one-retry fix waits for the owner's word
+- **Autonomous handling:** -
