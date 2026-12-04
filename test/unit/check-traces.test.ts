@@ -211,6 +211,13 @@ describe('check-traces rejects each step round 1 found accepted (round 2, 2-r2-1
       [req('POST', '/v1/runner/heartbeat', { legs_finished: [finished] }),
         claimed({ ...running, deadlineAt: 40 * 60_000 })]], 'finishing beat did not name its current run');
   });
+  it('rejects a finishing beat that names the run only after the validator cap (S-BTN-52)', async () => {
+    const running = { leg: 'implement', runningSeq: 1 };
+    await rejected('finishing-run-past-cap', [[claimReq, claimed()],
+      [req('POST', '/v1/runner/claims/1/advance', { leg: 'implement' }), claimed({ ...running, deadlineAt: 30 * 60_000 })],
+      [req('POST', '/v1/runner/heartbeat', { legs_finished: [...Array(32).fill(null), { claim_id: 1, seq: 1 }] }),
+        claimed({ ...running, deadlineAt: 40 * 60_000 })]], 'finishing beat did not name its current run');
+  });
   it('an advance whose stored bars are not the ones the holder sent', async () => {
     await rejected('bars-not-sent', [[claimReq, claimed()],
       [req('POST', '/v1/runner/claims/1/advance', { leg: 'implement', bars: ['family:a'] }), claimed({ leg: 'implement', legBars: ['family:b'] })]], 'not the ["family:a"] the holder sent');

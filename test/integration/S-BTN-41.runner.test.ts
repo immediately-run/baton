@@ -412,7 +412,7 @@ describe('S-BTN-41 the runner', () => {
     expect(await rows('SELECT leg FROM claim_legs')).toEqual([{ leg: 'build' }]);
   }, 30_000);
 
-  it('S-BTN-52: a timeout delivered during terminal close refuses done and writes a hand-off', async () => {
+  it.each(['during terminal close', 'after the terminal end is parked'])('S-BTN-52: a timeout delivered %s refuses done and writes a hand-off', async (when) => {
     const timed = { ...relay, legs: { ...relay.legs, merge: { ...relay.legs.merge, max_duration: 60 } } };
     home.write('.baton/courses/relay/course.json', JSON.stringify(timed));
     home.write('.baton/courses/relay/legs/merge.mjs', legFile(`return { reached: 'merged' };`).replace(
@@ -422,9 +422,19 @@ describe('S-BTN-41 the runner', () => {
     ));
     home.commit();
     await home.post({ 'T-1': placed('checked', [['build', 'built'], ['check', 'checked']], [['merge', 'ready']]) }, undefined, { course: timed });
+    const parkEnd = when === 'after the terminal end is parked';
+    const ends: string[] = [];
     let sendBeat: (() => Promise<Response>) | undefined;
     const runner = makeRunner({ beatEvery: 60_000 }, async (req) => {
-      if (new URL(req.url).pathname === '/v1/runner/heartbeat') {
+      const path = new URL(req.url).pathname;
+      if (path.endsWith('/end')) {
+        const { end_reason } = await req.clone().json();
+        const first = !ends.includes(end_reason);
+        ends.push(end_reason);
+        // Drop the original done and the first attempt at sending its replacement.
+        if (parkEnd && first) throw new Error('dropped end request');
+      }
+      if (path === '/v1/runner/heartbeat') {
         const body = await req.clone().json();
         if (body.legs_finished?.length) {
           delete body.legs_finished;
@@ -438,6 +448,10 @@ describe('S-BTN-41 the runner', () => {
     try {
       await until(() => home.evidence().filter(line => line === 'close merge'), (values) => values.length > 0);
       expect(sendBeat).toBeDefined();
+      if (parkEnd) {
+        home.write('.baton/resume-close', '');
+        await until(() => ends.length, (n) => n === 1);
+      }
       const [{ deadline_at }] = await rows<{ deadline_at: number }>('SELECT deadline_at FROM claims');
       expect(deadline_at).toBe(T0 + 40 * 60_000);
       // Move in steps shorter than the lease while the close is blocked.
@@ -450,8 +464,16 @@ describe('S-BTN-41 the runner', () => {
       const delivery = await (await sendBeat!()).json();
       // Leave the heartbeat reply outside the runner: the end refusal is how it learns of delivery.
       expect(delivery.messages).toEqual([expect.objectContaining({ payload: expect.objectContaining({ reason: 'leg-timeout' }) })]);
+      if (parkEnd) {
+        await runner.tick(); // refuses the parked done and runs the hand-off
+        await runner.tick(); // the first timeout end is dropped
+        expect(await rows("SELECT status FROM messages WHERE kind = 'release'")).toEqual([{ status: 'delivered' }]);
+        await runner.tick(); // retries the replacement, not the refused done
+        expect(ends).toEqual(['done', 'done', 'released:leg-timeout', 'released:leg-timeout']);
+      }
     } finally {
       home.write('.baton/resume-close', '');
+      if (parkEnd) runner.stop();
       await result;
     }
     expect(await result).toMatchObject({ end_reason: 'released:leg-timeout', handoff: 'https://example.test/handoff/merge' });

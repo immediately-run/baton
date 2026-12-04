@@ -21,6 +21,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stripVTControlCharacters } from 'node:util';
+import { MAX_CLAIMS_CAP } from '../src/shared/runnerLimits.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = join(ROOT, 'test', '.traces', '.qnt');
@@ -392,7 +393,8 @@ function translateStep(step, P, env, k) {
       } else if ((c.timeoutRelease && !d.timeoutRelease) || d.deadlineAt !== c.deadlineAt) {
         if (origin !== '/v1/runner/heartbeat') return { reject: `claim ${id}'s deadline changed outside a finishing beat` };
         const finished = step.body?.legs_finished;
-        const namedRun = Array.isArray(finished) && finished.some((f) => Number.isInteger(f?.claim_id) && f.claim_id === Number(id) && f.seq === c.runningSeq);
+        const namedRun = Array.isArray(finished) && finished.slice(0, MAX_CLAIMS_CAP)
+          .some((f) => Number.isInteger(f?.claim_id) && f.claim_id === Number(id) && f.seq === c.runningSeq);
         const loneRun = step.body?.leg_finished === c.runningSeq && Object.values(P.claims)
           .filter((x) => x.runner === c.runner && x.status === 'active').length === 1;
         if (c.runningSeq == null || !(namedRun || loneRun)) return { reject: `claim ${id}'s finishing beat did not name its current run` };
