@@ -1,0 +1,9 @@
+---
+title: B-388 review round 5
+description: Generated standard legs work with a wrapper staged alone, without executable scratch.
+---
+
+**Reviewed head:** `0a38a7166e2761fc5e6d45da65571540cf6363a1`.
+**Verdict:** [changes](https://github.com/immediately-run/baton/pull/633#pullrequestreview-6183738583).
+
+- [Blocking: staging only the wrapper leaves no SSH helper](https://github.com/immediately-run/baton/pull/633#discussion_r4795670597). Removed the wrapper's sibling-helper dependency. Portable legs supply batch SSH as a system-scope default, below the host's system settings and Git's other configuration. Scratch holds configuration data only. The S-BTN-41 regression stages the wrapper alone and verifies real Git pushes through the batch fallback, a system include, and a repository override.
