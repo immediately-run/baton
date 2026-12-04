@@ -3373,3 +3373,27 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** Main moved twice during the hand-rule test (bf401633 after B-397, 9a02fa09 after B-396), so the watcher refused and the suite ran again each time. On 9a02fa09 plus #597: only S-BTN-12's three timeouts, that file alone 40/40, every check green; legs cmp equal; guard 0; main and head unchanged. Merged at f5e907f3 → df527ed3 (14:00). Opened #646 (archive, done, round 7). B-393's fix on vltava2 ended held blocked; left to vltava2-1202
 - **Resolution:** merge #646 after its CI
 - **Autonomous handling:** -
+
+## 2026-12-04 14:45 — The owner's answers of 2026-12-04 afternoon
+
+- **Host:** bering
+- **Tickets:** B-388, B-380, B-392, B-472
+- **Why it was needed:** The owner: '1 yes 2 b 3 yes 4 depend on B-299' — #633 merged by hand then the home legs resynced at once; B-380 caps the ambiguous grace at one sampling period from recovery; push B-392's option a and the R-BTN-138 history line; B-472 depends on B-299
+- **Resolution:** acting on each
+- **Autonomous handling:** -
+
+## 2026-12-04 14:45 — B-472 depends on B-299 (#647); B-468 closed (#646)
+
+- **Host:** bering
+- **Tickets:** B-472, B-468
+- **Why it was needed:** #647 set depends_on [B-299] with the reason; #646 archived B-468. Both CI green, guard 0 (a watcher's second guard read failed once, so the merges went by hand moments later): #646 → 67916566, #647 → 198a71bd. After the push sync B-468 left the board; B-472's contract-output hold was released with the owner key and it now waits for dependencies
+- **Resolution:** done
+- **Autonomous handling:** -
+
+## 2026-12-04 14:45 — B-380's capped grace written; #633 and B-392 in progress
+
+- **Host:** bering
+- **Tickets:** B-380, B-388, B-392
+- **Why it was needed:** B-380 19afa00a on the branch tip 4c4916ce: recoverLeases takes a certain and a possible gap and a cap; a runner whose lease lies between gets lease_recovered_at = recovery + one period − lease (never lowered). S-BTN-2 asserts the reap at recovery + 60 s cold and the full lease for a certain outage; the capped case fails on the old code. §9.5, B-380 and the history entry rewritten; check:spec, check:wiki, link-spec-refs and typecheck green; the full suite running. #633: main + #633 + the legs resync (924b2633, branch fix/resync-legs-after-633) under the full suite. B-392's option a is being built in a worktree by a subagent, unpushed
+- **Resolution:** push each when its suite passes and no runner holds the ticket
+- **Autonomous handling:** -
