@@ -1,0 +1,11 @@
+---
+title: B-387 review round 1
+description: Disposition of the first review of static SQL folding in the scenario source gate.
+---
+
+[Round 1](https://github.com/immediately-run/baton/pull/625#pullrequestreview-6174977969)
+reviewed `1949b61b6bc9bbe711f3cfebb876d743363e2a8f` and requested changes.
+
+- [Blocking: template folding missed erased assertions and literal primitive substitutions](https://github.com/immediately-run/baton/pull/625#discussion_r4788694562).
+  Fixed: unwrap type-only expressions and apply JavaScript string coercion to primitive literals in templates without evaluating arbitrary expressions.
+  The boundary-host regressions assert one write per composed query.

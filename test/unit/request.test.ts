@@ -220,8 +220,20 @@ describe('baton request: what it refuses (B-98)', () => {
   it('a directory that is no checkout, and a flag it does not take', async () => {
     const dir = repo();
     const plain = tmp('baton-b98-plain-');
-    expect((await request(plain, ['--course', 'create-spec', SENTENCE])).threw).toMatch(/is not a git checkout/);
+    expect((await request(plain, ['--course', 'create-spec', SENTENCE])).threw).toMatch(/^cannot read the git checkout at .*: exit 128: fatal: not a git repository/);
     expect((await request(dir, ['--course', 'create-spec', SENTENCE, '--bogus', 'x'])).threw).toBe('--bogus: not a flag of baton request');
+  });
+
+  it('retains the masked git error when the request CLI cannot read the checkout', () => {
+    const dir = repo();
+    const bin = tmp('baton-request-fake-git-');
+    const token = 'synthetic-request-credential';
+    writeFileSync(join(bin, 'git'), '#!/bin/sh\ncase "$*" in\n  *"rev-parse --show-toplevel") echo "fatal: repository could not be read ($BATON_FAKE_SECRET)" >&2; exit 128 ;;\nesac\nPATH="$BATON_TEST_ORIGINAL_PATH" exec git "$@"\n', { mode: 0o755 });
+    const out = spawnSync(process.execPath, [CLI, 'request', '--course', 'create-spec', SENTENCE], {
+      cwd: dir, encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, BATON_TEST_ORIGINAL_PATH: process.env.PATH, BATON_FAKE_SECRET: token },
+    });
+    expect(out.status).toBe(2);
+    expect(out.stderr.trim()).toMatch(/^baton: cannot read the git checkout at .*: exit 128: fatal: repository could not be read \(\*\*\*\)$/);
   });
 });
 
