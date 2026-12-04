@@ -6862,9 +6862,9 @@ function dibberWords(settings, env2 = process.env) {
 
 // src/defaults/git.mjs
 import { execFile, execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { accessSync, constants, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { isAbsolute, join, resolve } from "node:path";
 
 // src/client/git-env.mjs
 var GIT_NONINTERACTIVE_ENV = {
@@ -6888,18 +6888,33 @@ var limits = ({ timeoutMs = GIT_TIMEOUT_MS, cwd, env: env2, maxBuffer = 16 << 20
 function prepareSshFallback(env2) {
   if (env2.GIT_SSH_COMMAND != null || env2.GIT_SSH != null) return () => {
   };
-  const dir = mkdtempSync(resolve(tmpdir(), "baton-ssh-"));
-  const path = join(dir, "ssh");
-  const cleanup = () => rmSync(dir, { recursive: true, force: true });
-  try {
-    writeFileSync(path, `#!/bin/sh
+  for (const location of [() => resolve(tmpdir()), homedir]) {
+    let dir;
+    try {
+      const base = location();
+      if (!isAbsolute(base)) continue;
+      dir = mkdtempSync(join(base, "baton-ssh-"));
+      const path = join(dir, "ssh");
+      writeFileSync(path, `#!/bin/sh
 exec ${defaultSsh} "$@"
 `, { mode: 448 });
-    env2.GIT_SSH = path;
-    return cleanup;
+      accessSync(path, constants.X_OK);
+      env2.GIT_SSH = path;
+      return () => removeHelper(dir);
+    } catch (e) {
+      if (dir != null) removeHelper(dir);
+      if (!e?.code) throw e;
+    }
+  }
+  env2.GIT_SSH = "/dev/null/baton-batch-ssh-unavailable";
+  return () => {
+  };
+}
+function removeHelper(dir) {
+  try {
+    rmSync(dir, { recursive: true, force: true });
   } catch (e) {
-    cleanup();
-    throw e;
+    if (!e?.code) throw e;
   }
 }
 function gitSync(root3, args, limitsOpts, output) {

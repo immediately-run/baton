@@ -7,7 +7,7 @@
 // Node only: it spawns processes and drives the production seams with a real hanging git.
 import { afterAll, afterEach, describe, it, expect, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { exec, execRaw, closeTicket, boundWords, runTestsBound, CLOSE_TIMEOUT_MS, RUN_TESTS_HOST_CEILING_MS, RUN_TESTS_TIMEOUT_ENV, RUN_TESTS_TIMEOUT_MS } from '../../src/defaults/ticket-state';
@@ -196,12 +196,14 @@ describe('the runner’s own git is bounded and non-interactive (B-94)', () => {
 
   it('preserves configured SSH transports and uses batch mode only for the default (S-BTN-41)', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'baton-ssh-transport-'));
+    const tmpdirBefore = process.env.TMPDIR;
     const repo = join(dir, 'repo');
     const ssh = (file: string, expected: string) => writeFileSync(file,
       `#!/bin/sh\n${expected}\nexec git-upload-pack '${repo}'\n`, { mode: 0o755 });
     const transport = join(dir, 'configured-ssh');
     const remote = ['ls-remote', 'ssh://example.invalid/repo'];
     try {
+      vi.stubEnv('HOME', dir);
       vi.stubEnv('PATH', `${dir}:${process.env.PATH}`);
       vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1');
       vi.stubEnv('GIT_CONFIG_GLOBAL', '/dev/null');
@@ -220,6 +222,12 @@ describe('the runner’s own git is bounded and non-interactive (B-94)', () => {
       const clone = ['clone', '-q', remote[1]];
       expect(git(repo, [...clone, join(dir, 'sync-clone')])).toBe('');
       await expect(gitAsync(repo, [...clone, join(dir, 'async-clone')], 5_000)).resolves.toBe('');
+      // Git's fallback must work even when there is no temp directory to put a helper in.
+      vi.stubEnv('TMPDIR', join(dir, 'missing-temp'));
+      expect.soft(() => git(repo, [...clone, join(dir, 'no-temp-sync')])).not.toThrow();
+      await expect.soft(gitAsync(repo, [...clone, join(dir, 'no-temp-async')], 5_000)).resolves.toBe('');
+      expect(readdirSync(dir).filter((entry) => entry.startsWith('baton-ssh-'))).toEqual([]);
+      vi.stubEnv('TMPDIR', tmpdirBefore);
       expect.soft(() => git(repo, ['--no-optional-locks', ...clone, join(dir, 'no-locks-clone')])).not.toThrow();
       writeFileSync(join(dir, 'ssh'), '#!/bin/sh\nexit 1\n');
       expect(git(repo, ['-c', `core.sshCommand=${transport} configured`, ...clone, join(dir, 'override-clone')])).toBe('');
@@ -243,6 +251,26 @@ describe('the runner’s own git is bounded and non-interactive (B-94)', () => {
       ssh(transport, '[ "$1" = example.invalid ] || exit 1');
       vi.stubEnv('GIT_SSH', transport);
       expect(git(dir, remote)).toBe('');
+      vi.stubEnv('GIT_SSH', undefined);
+      vi.stubEnv('HOME', join(dir, 'missing-home'));
+      vi.stubEnv('TMPDIR', join(dir, 'missing-temp'));
+      expect(git(repo, ['-c', `core.sshCommand=${transport}`, ...remote])).toBe('');
+      expect(() => git(dir, remote)).toThrow(/baton-batch-ssh-unavailable/);
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('can run local Git when neither home nor temp storage is available (S-BTN-41)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-no-ssh-storage-'));
+    try {
+      vi.stubEnv('GIT_SSH_COMMAND', undefined);
+      vi.stubEnv('GIT_SSH', undefined);
+      vi.stubEnv('HOME', join(dir, 'missing-home'));
+      vi.stubEnv('TMPDIR', join(dir, 'missing-temp'));
+      expect(git(null, ['--version'])).toMatch(/^git version /);
+      await expect(gitAsync(null, ['--version'], 5_000)).resolves.toMatch(/^git version /);
     } finally {
       vi.unstubAllEnvs();
       rmSync(dir, { recursive: true, force: true });

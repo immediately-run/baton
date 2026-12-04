@@ -161,8 +161,8 @@ var HARNESS_ADAPTERS = [
   {
     name: "opencode",
     agentCommand: `opencode run --auto --model zai-coding-plan/glm-5.3 ${quotedBriefing}`,
-    activityPaths(checkout, { createHash: createHash3, readdirSync: readdirSync3, homedir: homedir2, join: join7, env }) {
-      const root = join7(env.XDG_DATA_HOME || join7(homedir2(), ".local", "share"), "opencode");
+    activityPaths(checkout, { createHash: createHash3, readdirSync: readdirSync3, homedir: homedir3, join: join7, env }) {
+      const root = join7(env.XDG_DATA_HOME || join7(homedir3(), ".local", "share"), "opencode");
       const dashed = checkout.split("/").join("-");
       const paths = [join7(root, "opencode.db"), join7(root, "opencode.db-wal"), join7(root, "opencode.db-shm"), join7(root, "project", dashed)];
       const snapshots = join7(root, "snapshot");
@@ -178,8 +178,8 @@ var HARNESS_ADAPTERS = [
   {
     name: "claude-code",
     agentCommand: `claude -p --permission-mode bypassPermissions --model sonnet ${quotedBriefing}`,
-    activityPaths(checkout, { homedir: homedir2, join: join7, readdirSync: readdirSync3, realpathSync: realpathSync3, env }) {
-      const projects = join7(env.CLAUDE_CONFIG_DIR || join7(homedir2(), ".claude"), "projects");
+    activityPaths(checkout, { homedir: homedir3, join: join7, readdirSync: readdirSync3, realpathSync: realpathSync3, env }) {
+      const projects = join7(env.CLAUDE_CONFIG_DIR || join7(homedir3(), ".claude"), "projects");
       const override = env.CLAUDE_CODE_PROJECT_DIR_NAME;
       if (override && override !== "." && override !== ".." && !/[\\/]/.test(override)) {
         return [join7(projects, override)];
@@ -386,9 +386,9 @@ function dibberWords(settings, env = process.env) {
 
 // src/defaults/git.mjs
 import { execFile, execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join as join3, resolve } from "node:path";
+import { accessSync, constants, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { homedir as homedir2, tmpdir } from "node:os";
+import { isAbsolute, join as join3, resolve } from "node:path";
 
 // src/client/git-env.mjs
 var GIT_NONINTERACTIVE_ENV = {
@@ -412,18 +412,33 @@ var limits = ({ timeoutMs = GIT_TIMEOUT_MS, cwd, env, maxBuffer = 16 << 20 }) =>
 function prepareSshFallback(env) {
   if (env.GIT_SSH_COMMAND != null || env.GIT_SSH != null) return () => {
   };
-  const dir = mkdtempSync(resolve(tmpdir(), "baton-ssh-"));
-  const path = join3(dir, "ssh");
-  const cleanup = () => rmSync(dir, { recursive: true, force: true });
-  try {
-    writeFileSync(path, `#!/bin/sh
+  for (const location of [() => resolve(tmpdir()), homedir2]) {
+    let dir;
+    try {
+      const base = location();
+      if (!isAbsolute(base)) continue;
+      dir = mkdtempSync(join3(base, "baton-ssh-"));
+      const path = join3(dir, "ssh");
+      writeFileSync(path, `#!/bin/sh
 exec ${defaultSsh} "$@"
 `, { mode: 448 });
-    env.GIT_SSH = path;
-    return cleanup;
+      accessSync(path, constants.X_OK);
+      env.GIT_SSH = path;
+      return () => removeHelper(dir);
+    } catch (e) {
+      if (dir != null) removeHelper(dir);
+      if (!e?.code) throw e;
+    }
+  }
+  env.GIT_SSH = "/dev/null/baton-batch-ssh-unavailable";
+  return () => {
+  };
+}
+function removeHelper(dir) {
+  try {
+    rmSync(dir, { recursive: true, force: true });
   } catch (e) {
-    cleanup();
-    throw e;
+    if (!e?.code) throw e;
   }
 }
 function gitSync(root, args, limitsOpts, output) {
