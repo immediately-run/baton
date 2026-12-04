@@ -7,7 +7,7 @@ import { dirname, join, resolve } from 'node:path';
 
 const ROOT = resolve(import.meta.dirname, '..');
 
-export async function buildLegProcess(dir) {
+export async function buildLegProcess(dir, sshAsset = './baton-transport/ssh') {
   const client = readFileSync(join(ROOT, 'src/runner/legClient.mjs'), 'utf8');
   const { outputFiles } = await build({
     entryPoints: [join(ROOT, 'src/runner/legProcess.mjs')],
@@ -16,7 +16,7 @@ export async function buildLegProcess(dir) {
     platform: 'node',
     format: 'esm',
     target: 'node22',
-    define: { __LEG_CLIENT__: JSON.stringify(client) },
+    define: { __LEG_CLIENT__: JSON.stringify(client), __BATON_LEG_SSH_ASSET__: JSON.stringify(sshAsset) },
     logLevel: 'warning',
   });
   // Whole or not at all: a runner may be reading the file another invocation rewrites.

@@ -5,6 +5,7 @@ import { homedir, platform, tmpdir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GIT_NONINTERACTIVE_ENV } from '../client/git-env.mjs';
+import { runtimeSshAsset } from './ssh-asset.mjs';
 
 export const GIT_TIMEOUT_MS = 30_000;
 
@@ -12,11 +13,11 @@ const argv = (root, args) => root == null ? args : ['-C', root, ...args];
 const { GIT_SSH_COMMAND: defaultSsh, ...noPrompts } = GIT_NONINTERACTIVE_ENV;
 // Checkout bundles sit one level below the package root; the installed CLI and
 // direct source import have the helper beside the module. Portable course bundles
-// have no accompanying executable and keep the self-contained fallback below.
+// can use the runner wrapper's installed helper even when extracted onto noexec storage.
 /* global __BATON_SSH_ASSET__ */
 const installedSsh = () => {
   const asset = typeof __BATON_SSH_ASSET__ !== 'undefined' ? __BATON_SSH_ASSET__ : './baton-transport/ssh';
-  return asset && fileURLToPath(new URL(asset, import.meta.url));
+  return asset ? fileURLToPath(new URL(asset, import.meta.url)) : globalThis[runtimeSshAsset];
 };
 const limits = ({ timeoutMs = GIT_TIMEOUT_MS, cwd, env, maxBuffer = 16 << 20 }) => ({
   cwd,

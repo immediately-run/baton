@@ -418,13 +418,16 @@ var GIT_NONINTERACTIVE_ENV = {
   GIT_SSH_COMMAND: "ssh -o BatchMode=yes -o ConnectTimeout=20"
 };
 
+// src/defaults/ssh-asset.mjs
+var runtimeSshAsset = /* @__PURE__ */ Symbol.for("baton.runtime.batch-ssh");
+
 // src/defaults/git.mjs
 var GIT_TIMEOUT_MS = 3e4;
 var argv = (root, args) => root == null ? args : ["-C", root, ...args];
 var { GIT_SSH_COMMAND: defaultSsh, ...noPrompts } = GIT_NONINTERACTIVE_ENV;
 var installedSsh = () => {
   const asset = true ? false : "./baton-transport/ssh";
-  return asset && fileURLToPath(new URL(asset, import.meta.url));
+  return asset ? fileURLToPath(new URL(asset, import.meta.url)) : globalThis[runtimeSshAsset];
 };
 var limits = ({ timeoutMs = GIT_TIMEOUT_MS, cwd, env, maxBuffer = 16 << 20 }) => ({
   cwd,

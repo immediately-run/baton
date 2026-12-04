@@ -7,9 +7,10 @@
 // Node only: it spawns processes and drives the production seams with a real hanging git.
 import { afterAll, afterEach, describe, it, expect, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { accessSync, chmodSync, constants, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { accessSync, chmodSync, constants, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { buildLegProcess } from '../../scripts/build-leg-process.mjs';
 import { exec, execRaw, closeTicket, boundWords, runTestsBound, CLOSE_TIMEOUT_MS, RUN_TESTS_HOST_CEILING_MS, RUN_TESTS_TIMEOUT_ENV, RUN_TESTS_TIMEOUT_MS } from '../../src/defaults/ticket-state';
 import { testsClose } from '../../src/defaults/pr-close';
 import { stubBytes } from '../../src/defaults/stubs';
@@ -275,6 +276,63 @@ describe('the runner’s own git is bounded and non-interactive (B-94)', () => {
       await expect(gitAsync(null, ['--version'], 5_000)).resolves.toMatch(/^git version /);
     } finally {
       vi.unstubAllEnvs();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('the generated run-tests leg uses the runner SSH helper without executable scratch (S-BTN-41)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-generated-ssh-'));
+    const repo = join(dir, 'repo');
+    const remote = join(dir, 'remote');
+    const script = join(dir, 'run-tests.mjs');
+    const deny = join(dir, 'deny-scratch-exec.mjs');
+    const runtime = join(dir, 'runtime');
+    const wrapper = join(runtime, 'legProcess.mjs');
+    try {
+      mkdirSync(join(runtime, 'baton-transport'), { recursive: true });
+      copyFileSync(new URL('../../src/defaults/baton-transport/ssh', import.meta.url), join(runtime, 'baton-transport', 'ssh'));
+      await buildLegProcess(runtime);
+      writeFileSync(script, await stubBytes(builtIn('create-pr')!, 'run-tests'));
+      // Simulate noexec for scratch helpers on any host, including the /tmp fallback.
+      writeFileSync(deny, `import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+const access = fs.accessSync;
+fs.accessSync = (path, mode) => {
+  if ((mode & fs.constants.X_OK) && /\\/baton-ssh-[^/]+\\/ssh$/.test(String(path))) {
+    throw Object.assign(new Error('scratch is noexec'), { code: 'EACCES' });
+  }
+  return access(path, mode);
+};
+syncBuiltinESMExports();
+`);
+      const env = { ...process.env, HOME: dir, TMPDIR: dir, PATH: `${dir}:${process.env.PATH}`,
+        GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null',
+        GIT_SSH: undefined, GIT_SSH_COMMAND: undefined, GIT_SSH_VARIANT: undefined };
+      const fixtureGit = (...args: string[]) => execFileSync('git', args, { env, encoding: 'utf8' });
+      fixtureGit('init', '-q', repo);
+      fixtureGit('init', '--bare', '-q', remote);
+      fixtureGit('-C', repo, '-c', 'commit.gpgSign=false', '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+        'commit', '-q', '--allow-empty', '-m', 'fixture marker');
+      const marker = fixtureGit('-C', repo, 'rev-parse', 'HEAD').trim();
+      fixtureGit('-C', repo, 'remote', 'add', 'origin', 'ssh://example.invalid/repo');
+      const fakeSsh = (name: string, check: string) => writeFileSync(join(dir, name),
+        `#!/bin/sh\n${check} || exit 1\nexec git-receive-pack "$BATON_FIXTURE_REMOTE"\n`, { mode: 0o755 });
+      fakeSsh('ssh', '[ "$1 $2 $3 $4" = "-o BatchMode=yes -o ConnectTimeout=20" ]');
+      const close = (branch: string) => {
+        const out = execFileSync(process.execPath, ['--import', deny, wrapper, 'close', script], {
+          cwd: repo, env: { ...env, BATON_FIXTURE_REMOTE: remote }, encoding: 'utf8', timeout: 10_000,
+          input: `${JSON.stringify([{ checkout: repo, ticket: { id: 'B-388' }, leg: 'run-tests' },
+            { reached: 'pr-open', next: 'review', tests: 'green', branch, tested: marker, marker }])}\n`,
+        });
+        expect(JSON.parse(out.trim().split('\n').at(-1)!)).toMatchObject({ ok: true, result: marker });
+        expect(fixtureGit('-C', remote, 'rev-parse', `refs/heads/${branch}`).trim()).toBe(marker);
+      };
+      close('batch');
+      fakeSsh('ssh', 'false');
+      fakeSsh('configured-ssh', '[ "$1" = configured ]');
+      fixtureGit('-C', repo, 'config', 'core.sshCommand', 'configured-ssh configured');
+      close('configured');
+    } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
