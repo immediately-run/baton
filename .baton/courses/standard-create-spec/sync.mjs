@@ -966,6 +966,9 @@ function stationsReviewPr(ctx) {
 // src/defaults/output-evidence.ts
 var MAX = 256 * 1024;
 
+// src/shared/mask.mjs
+var KEY_HOLD = 16 * 1024;
+
 // src/defaults/forges/rest.ts
 var sha = (v) => typeof v === "string" && /^[a-f0-9]{40}$/.test(v);
 var prNumber = (v) => typeof v === "number" && Number.isInteger(v) && v > 0 && v <= 999999999;

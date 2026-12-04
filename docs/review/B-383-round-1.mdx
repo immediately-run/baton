@@ -1,0 +1,12 @@
+---
+title: B-383 review round 1
+description: Findings and disposition for the first review of dispatch refusal media types.
+---
+
+The [round 1 review](https://github.com/immediately-run/baton/pull/620#pullrequestreview-6167608648)
+of [Baton #620](https://github.com/immediately-run/baton/pull/620) at `ab21cb13074650789cf423ac0fb38ce2882d8609`
+returned **changes** with one blocker.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: combined Content-Type values can retain a forge payload](https://github.com/immediately-run/baton/pull/620#discussion_r4783033769) | Fixed: validate the entire header as a single media type before reading the response body. S-BTN-167 verifies that conflicting values produce a discrepancy with only `HTTP 422`. |

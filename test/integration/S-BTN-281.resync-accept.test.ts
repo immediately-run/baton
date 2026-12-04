@@ -7,8 +7,8 @@
 //   2. a second within the dispatch window is `conflict` and sends nothing; after it, one is
 //      sent again;
 //   3. `force` or `sha` is `invalid-params` — a forced resync is not built — and nothing is
-//      sent; an unknown field, a missing repository and a repository that does not exist are
-//      refused;
+//      sent; an unknown field and a missing repository are refused; an unknown or retired
+//      repository is `forbidden` (R-BTN-47);
 //   4. without a session it is `unauthenticated`; a request from another origin is `forbidden`
 //      (R-BTN-16); a key does not use the UI path;
 //   5. both actions are the Sync screen's controls in the registry, an administrator's
@@ -66,6 +66,17 @@ describe('S-BTN-281 a session’s resync and accept (B-201)', () => {
     }
     const forced = await postSession(f.cookie, '/v1/ui/resync', { repository: 'ops', force: true, sha: 'a'.repeat(40) });
     expect(forced.json.message).toMatch(/not built/);
+    await settle();
+    expect(sent).toEqual([]);
+    expect(await events()).toEqual([]);
+  });
+
+  it('resync refuses a retired repository like an unknown one without dispatching', async () => {
+    expect((await keyCall(f.admin, '/v1/admin/repositories', { id: 'ops', retire: true, confirm: true })).status).toBe(200);
+    for (const repository of ['ops', 'nowhere']) {
+      const res = await postSession(f.cookie, '/v1/ui/resync', { repository });
+      expect([repository, res.status, res.json.code]).toEqual([repository, 403, 'forbidden']);
+    }
     await settle();
     expect(sent).toEqual([]);
     expect(await events()).toEqual([]);

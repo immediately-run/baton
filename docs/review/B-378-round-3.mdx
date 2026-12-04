@@ -1,0 +1,15 @@
+---
+title: B-378 review round 3
+description: Approved the spec citation linker after verifying the Markdown whitespace fix.
+---
+
+[Review of Baton #606](https://github.com/immediately-run/baton/pull/606#pullrequestreview-6170948700)
+at `59a3211ad0885ee081d72e49891ba9b2e684ba3b`. Verdict: [approved](https://github.com/immediately-run/baton/pull/606#issuecomment-7380265934).
+
+No new findings. The reviewer verified that hard breaks and encoded whitespace no longer
+hide the other-document boundary, the original source is preserved, and a second pass is
+unchanged. The earlier slash-path regression still passed. All prior blocking findings
+were closed; no should-fix findings remained open.
+
+The review passed all 17 linker tests, the citation check, the wiki check, and typecheck.
+The forge's `test` check subsequently passed on the reviewed head.

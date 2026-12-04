@@ -44,7 +44,7 @@ import type { PointerReach } from '../core/contractPointers';
 import { resolveLeg } from '../core/graph';
 import { stdSchema } from '../shared/std.mjs';
 import { LEG_PROCESS, loadExecutor, type Executor, type Handle } from './executor';
-import { maskLegOutput, maskStderrLine, readMaskEnv, runnerConfigPath, secretValues } from './mask';
+import { LEG_MASK_ENV, maskLegOutput, maskStderrLine, readMaskEnv, runnerConfigPath, secretValues } from './mask';
 
 /** The wrapper (R-BTN-133) every call into repository code runs, as the runner passes it. */
 
@@ -344,6 +344,10 @@ export async function replayMain(argv: string[], io: ReplayIo = {}): Promise<num
   const maskEnv = config?.mask_env ?? [];
   const scratchHome = mkdtempSync(join(tmpdir(), 'baton-replay-home-'));
   const replayEnv = replayEnvironment(env, { home: scratchHome, envNames: a.envNames, replayEnv: config?.replay_env ?? [] });
+  // Only describe names already present in the replay environment, never host-only names or values.
+  delete replayEnv[LEG_MASK_ENV];
+  const replayMaskEnv = maskEnv.filter((name) => Object.hasOwn(replayEnv, name));
+  if (replayMaskEnv.length) replayEnv[LEG_MASK_ENV] = JSON.stringify(replayMaskEnv);
   const secrets = secretValues(replayEnv, maskEnv);
   const scope = homeScope(a.home, read.home_path);
   try {

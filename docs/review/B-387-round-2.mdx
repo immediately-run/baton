@@ -1,0 +1,13 @@
+---
+title: B-387 review round 2
+description: Final approval of the scenario SQL gate changes and disposition of the signed-numeric follow-up.
+---
+
+**Reviewed head:** `ba15277ce776b4685ac79545aed002ad190357ee`.
+**Verdict:** [approved](https://github.com/immediately-run/baton/pull/625#issuecomment-7388150939)
+in [round 2](https://github.com/immediately-run/baton/pull/625#pullrequestreview-6175943358).
+
+- The round 1 blocker was closed: erased TypeScript assertions and direct primitive substitutions now fold in templates, and regressions verify that the scanner counts each write once.
+- [Should-fix: signed numeric substitutions remain opaque](https://github.com/immediately-run/baton/pull/625#discussion_r4789457356). The folder does not handle TypeScript's prefix-unary nodes for signed numbers. Filed as [B-480](../../tickets/B-480.mdx); no blockers remained.
+
+The focused boundary-host tests and typecheck passed in review. The forge's `test` check passed on the reviewed head, and [PR #625](https://github.com/immediately-run/baton/pull/625) landed on `main` as `171ab20c6241f9620895c00ba8f03058b0c270aa`.

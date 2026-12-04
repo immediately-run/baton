@@ -92,7 +92,7 @@ export interface Ctx {
   scope: Pick<import('./scope').Scope, 'scopeOf' | 'exceeded'>;
   /** B-234 (R-BTN-160, R-BTN-195): the raised conditions — an open `interact` of a run closes
    *  in the transactions that end the run (the advance that finishes it, the claim's end). */
-  conditions: Pick<Conditions, 'runEnded'>;
+  conditions: Pick<Conditions, 'runEnded' | 'unconfirmed' | 'closeUnconfirmed'>;
   runnerFaults: Pick<RunnerFaults, 'until' | 'record' | 'outcome'>;
   /** B-4 (R-BTN-113): the instance's session-host allowlist, `instance_settings` first, else the
    *  deploy's BATON_SESSION_HOSTS. */
@@ -144,12 +144,14 @@ interface ItemFacts {
   station: { station: string; path: Step[]; next_leg: string | null; to_end: number; handoff_url: string | null } | null;
 }
 
-type QueueFact = Queued & {
+type QueueFact = Omit<Queued, 'queued_since'> & {
+  queued_since: number | null;
   course_id: string; station: string; at_start: number; expedite: number; hold: number; retry_after: number | null;
   last_end_observation: number; unconfirmed: number; unfenced: number; blocked: number;
   requires: string[] | null; bars: string[]; resource_needs: string[]; resource_blocked: number;
   repos: string[];
   history: [credential: string, leg: string][] | string;
+  candidate: Pick<Candidate, 'to_end' | 'rank' | 'ready_since' | 'expedite'> & { required_caps: string[] } | null;
 };
 
 /** A row of the candidate query (§7.2). */
@@ -166,6 +168,44 @@ interface Candidate {
   /** Rule 9 for the row's (repository, course) group — per group, so filtering on it after the
    *  numbering drops whole groups and leaves every other row's `n` as it was (B-237). */
   r9: number;
+}
+
+type CandidateGroup = { repository_id: string; course_id: string; weight: number; min_runner_version: number; observation: number };
+type CandidateKey = [number, number, number, number, number, string];
+type CandidatePage = { cursor: CandidateKey; count: number };
+type PackedCandidate = { row: Candidate; key: CandidateKey; retryAfter: number | null };
+
+/** The ready_tickets_order index key within a group, including SQLite's null sentinels. */
+function candidateKey(c: Candidate): CandidateKey {
+  return [-c.expedite, c.to_end, Number(c.rank == null), c.rank ?? 0, c.ready_since ?? -1, c.id];
+}
+
+function compareCandidateKeys(a: CandidateKey, b: CandidateKey): number {
+  // Ticket IDs are ASCII, so JS and SQLite BINARY order agree on the tie-break.
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] < b[i]) return -1;
+    if (a[i] > b[i]) return 1;
+  }
+  return 0;
+}
+
+function rememberCandidatePage(pages: Map<string, CandidatePage> | undefined, group: string, rows: Candidate[]) {
+  const last = rows.at(-1);
+  if (last) pages?.set(group, { cursor: candidateKey(last), count: last.n });
+}
+
+interface CandidateRead {
+  // The runner, repository scope and leg filter stay fixed across one claim decision.
+  groups?: CandidateGroup[];
+  filters: Map<string, { allowed: string[]; caps: string } | null>;
+  pages: Map<string, CandidatePage>;
+}
+
+interface ClaimPrefix {
+  page0?: Candidate[];
+  scan?: CandidateRead;
+  full?: boolean;
+  needsFullPrefix?: boolean;
 }
 
 /** Within a group, a full expedite lane merges the two runs in ordinary order. */
@@ -187,7 +227,7 @@ interface RequestCache {
   unsigned: Set<string> | null;
   intake: Map<string, 'open' | 'closed'>;
   item: Map<string, ItemFacts | null>;
-  candidatePages: Map<string, { cursor: [number, number, number, number, number, string]; count: number }>;
+  candidatePages: Map<string, CandidatePage>;
   override: Map<string, { expedite: number; hold: number; hold_reason: string | null; retry_after: number | null } | null>;
 }
 
@@ -829,13 +869,15 @@ export class Claims {
    * The projection contains runner-independent facts; all runner gates remain authoritative.
    * JSON parameters below are small request-local sets, expanded once, never stored documents
    * expanded for every candidate. Page cursors live only for this synchronous decision. */
-  candidates(w: RunnerFacts, page = 0, rule9 = true, wanted: string[] | null = null, skipExpedited?: ReadonlySet<string>, batch = 50, only?: readonly string[], repository?: string): Candidate[] {
+  candidates(w: RunnerFacts, page = 0, rule9 = true, wanted: string[] | null = null, skipExpedited?: ReadonlySet<string>, batch = 50, only?: readonly string[], repository?: string, scan?: CandidateRead): Candidate[] {
     if (this.reference) return this.referenceCandidates(w, page, rule9, only, repository);
-    const groups = this.rows<{ repository_id: string; course_id: string; weight: number; min_runner_version: number; observation: number }>(
+    const groups = scan?.groups ?? this.rows<CandidateGroup>(
       `SELECT k.repository_id, k.id AS course_id, p.weight, k.min_runner_version, h.observation
        FROM courses k JOIN repositories p ON p.id = k.repository_id JOIN board_head h ON h.repository_id = p.id
        WHERE p.cutover_at IS NOT NULL AND p.retired_at IS NULL${repository ? " AND k.repository_id = ?" : ""}
        ORDER BY k.repository_id, k.id`, ...(repository ? [repository] : []));
+    if (scan) scan.groups = groups;
+    const pages = scan?.pages ?? this.cache?.candidatePages;
     const out: Candidate[] = [];
     const effectiveCaps = `SELECT capability FROM runner_effective_caps WHERE runner_id = ? AND repository_id IN ('', ?)
       AND capability NOT IN (SELECT value FROM json_each(?))`;
@@ -846,23 +888,27 @@ export class Claims {
       if (w.grants && !grant) continue;
       const r9 = w.courses.some((k) => k.repository === g.repository_id && k.course === g.course_id && k.version >= g.min_runner_version) ? 1 : 0;
       if (rule9 && !r9) continue;
-      const skipped = JSON.stringify([...this.uncounted(w, g.repository_id)]);
+      const filters = this.memo(scan?.filters, key, () => {
+        const skipped = JSON.stringify([...this.uncounted(w, g.repository_id)]);
+        const legs = this.rows<{ leg: string }>(`SELECT l.leg FROM course_legs l
+          WHERE l.repository_id = ? AND l.course_id = ? AND l.person = 0
+          AND NOT EXISTS (SELECT 1 FROM course_leg_capabilities c
+            WHERE c.repository_id = l.repository_id AND c.course_id = l.course_id AND c.leg = l.leg
+            AND c.capability NOT IN (${effectiveCaps}))`, g.repository_id, g.course_id, w.id, g.repository_id, skipped).map((l) => l.leg);
+        const allowed = only ? legs.filter((leg) => only.includes(leg)) : legs;
+        if (!allowed.length) return null;
+        // A scalar lookup avoids probing a SQLite temp index for every requirement.
+        const { caps } = this.rows<{ caps: string }>(`SELECT json_group_object(capability, 1) AS caps FROM (${effectiveCaps})`, w.id, g.repository_id, skipped)[0];
+        return { allowed, caps };
+      });
+      if (!filters) continue;
       // The first read still supplies the full stale-skills probe for an old course.
       const size = r9 ? batch : 50;
-      const legs = this.rows<{ leg: string }>(`SELECT l.leg FROM course_legs l
-        WHERE l.repository_id = ? AND l.course_id = ? AND l.person = 0
-        AND NOT EXISTS (SELECT 1 FROM course_leg_capabilities c
-          WHERE c.repository_id = l.repository_id AND c.course_id = l.course_id AND c.leg = l.leg
-          AND c.capability NOT IN (${effectiveCaps}))`, g.repository_id, g.course_id, w.id, g.repository_id, skipped).map((l) => l.leg);
-      const allowed = only ? legs.filter((leg) => only.includes(leg)) : legs;
-      if (!allowed.length) continue;
-      const prior = page > 0 ? this.cache?.candidatePages.get(key) : undefined;
+      const prior = page > 0 ? pages?.get(key) : undefined;
       if (prior && prior.count < page * size) continue;
-      // One read of the repo's effective set. A scalar lookup in that object avoids
-      // building or probing a SQLite temp index for every requirement in the queue.
-      const { caps } = this.rows<{ caps: string }>(`SELECT json_group_object(capability, 1) AS caps FROM (${effectiveCaps})`, w.id, g.repository_id, skipped)[0];
-      const after = prior ? `AND (-q.expedite, q.to_end, q.rank IS NULL, COALESCE(q.rank, 0), COALESCE(q.ready_since, -1), q.ticket_id) > (?, ?, ?, ?, ?, ?)` : '';
-      const found = this.rows<Omit<Candidate, 'n' | 'r9' | 'weight'>>(
+      const cursor = prior?.cursor;
+      const after = cursor ? `AND (-q.expedite, q.to_end, q.rank IS NULL, COALESCE(q.rank, 0), COALESCE(q.ready_since, -1), q.ticket_id) > (?, ?, ?, ?, ?, ?)` : '';
+      const result = this.rows<Omit<Candidate, 'n' | 'r9' | 'weight'>>(
         `SELECT q.ticket_id AS id, q.repository_id, q.course_id, q.expedite, q.to_end, q.rank, q.ready_since
          FROM ready_tickets q INDEXED BY ready_tickets_order
          WHERE q.repository_id = ? AND q.course_id = ?
@@ -875,14 +921,52 @@ export class Claims {
          ORDER BY -q.expedite, q.to_end, q.rank IS NULL, COALESCE(q.rank, 0), COALESCE(q.ready_since, -1), q.ticket_id
          LIMIT ?${page > 0 && !prior ? ' OFFSET ?' : ''}`,
         g.repository_id, g.course_id, g.observation, this.c.now(),
-        JSON.stringify(allowed), caps, w.id, ...(prior?.cursor ?? []), size, ...(page > 0 && !prior ? [page * size] : []));
-      const last = found.at(-1);
-      if (last) this.cache?.candidatePages.set(key, {
-        cursor: [-last.expedite, last.to_end, Number(last.rank == null), last.rank ?? 0, last.ready_since ?? -1, last.id],
-        count: page * size + found.length,
-      });
-      out.push(...found.map((r, i) => ({ ...r, weight: g.weight, r9, n: page * size + i + 1 })));
+        JSON.stringify(filters.allowed), filters.caps, w.id, ...(cursor ?? []), size, ...(page > 0 && !prior ? [page * size] : []));
+      const found = result.map((r, i) => ({ ...r, weight: g.weight, r9, n: page * size + i + 1 }));
+      rememberCandidatePage(pages, key, found);
+      out.push(...found);
     }
+    return out;
+  }
+
+  /** Reconstruct the static part of the indexed candidate filter and order. */
+  private packedCandidateGroups(w: RunnerFacts, scan: CandidateRead, facts: Iterable<QueueFact>): Map<string, PackedCandidate[]> {
+    const groups = new Map((scan.groups ?? []).map((g) => [`${g.repository_id}\0${g.course_id}`, g]));
+    const filters = new Map([...scan.filters].flatMap(([key, f]) => f ? [[key, {
+      legs: new Set(f.allowed), caps: new Set(Object.keys(JSON.parse(f.caps) as Record<string, number>)),
+    }] as const] : []));
+    const tags = new Set(w.tags);
+    const out = new Map<string, PackedCandidate[]>();
+    for (const q of facts) {
+      const key = `${q.repository_id}\0${q.course_id}`;
+      const g = groups.get(key);
+      const f = filters.get(key);
+      if (!g || !f || !q.candidate || q.last_end_observation >= g.observation
+        || !f.legs.has(q.leg) || q.candidate.required_caps.some((cap) => !f.caps.has(cap)) || q.bars.some((tag) => tags.has(tag))) continue;
+      const { to_end, rank, ready_since, expedite } = q.candidate;
+      const rows = out.get(key) ?? [];
+      const row = { id: q.ticket_id, repository_id: q.repository_id, course_id: q.course_id, weight: g.weight,
+        to_end, rank, ready_since, expedite, r9: 1, n: 0 };
+      rows.push({ row, key: candidateKey(row), retryAfter: q.retry_after });
+      out.set(key, rows);
+    }
+    for (const rows of out.values()) rows.sort((a, b) => compareCandidateKeys(a.key, b.key));
+    return out;
+  }
+
+  /** Continue after the actual tail, not an offset into today's eligible rows: a backoff
+   * can expire between pages. Offer rejections still occupy a slot, as in the index walk. */
+  private packedCandidatePage(rows: readonly PackedCandidate[], pages: Map<string, CandidatePage>, group: string, batch: number): Candidate[] {
+    const prior = pages.get(group);
+    if (!prior) return [];
+    const now = this.c.now();
+    const out: Candidate[] = [];
+    for (const { row, key, retryAfter } of rows) {
+      if (compareCandidateKeys(key, prior.cursor) <= 0 || (retryAfter != null && retryAfter > now)) continue;
+      out.push({ ...row, n: prior.count + out.length + 1 });
+      if (out.length === batch) break;
+    }
+    rememberCandidatePage(pages, group, out);
     return out;
   }
 
@@ -900,17 +984,23 @@ export class Claims {
    * `limit`; the answer is the one gating every candidate gives. `page0` is the first reading,
    * every group's, rule 9's included, for a refusal's `stale-skills` check.
    */
-  private recommend(w: RunnerFacts, limit: number, out?: { page0?: Candidate[]; needsFullPrefix?: boolean }, all = false, only?: readonly string[], repository?: string): Recommendation[] {
-    const groups = new Map<string, { rows: (Candidate & { item: ItemFacts })[]; done: boolean; passed: [number, number]; cut: boolean }>();
+  private recommend(w: RunnerFacts, limit: number, out?: ClaimPrefix, all = false, only?: readonly string[], repository?: string, projected = false): Recommendation[] {
+    const groups = new Map<string, { rows: (Candidate & { item?: ItemFacts })[]; done: boolean; passed: [number, number]; cut: boolean }>();
     // B-127 (fail closed, unpenalised): no ticket of a repository whose required control has no
     // signed version is recommended — see unsignedControlBlocked.
     const unsignedBlocked = this.unsignedControlBlocked();
-    const full = this.expediteActive() >= EXPEDITE_BOUND;
+    const full = out?.full ?? (this.expediteActive() >= EXPEDITE_BOUND);
+    if (out) out.full = full;
     const lazy = !this.reference;
+    const facts = projected ? new Map(this.queueFacts(w).map((q) => [q.ticket_id, q])) : null;
+    let packedGroups: Map<string, PackedCandidate[]> | undefined;
+    const packedPass = new Map<string, boolean>();
+    const passes = (q: QueueFact) => this.memo(packedPass, q.ticket_id, () => this.queueOfferExclusion(w, q, this.c.now()) === null);
     // B-239: for a small prefix, don't read 50 candidates before checking the first ten.
     // Keep the same 200-candidate horizon and full-lane pagination.
     const batch = lazy && !all && !full && limit <= 10 ? 10 : 50;
     const sortedPages = full && lazy && !all && limit <= 10;
+    const probe = full && limit === 1 ? out : undefined;
     for (let page = 0; all || page < 200 / batch; page++) {
       const wanted = page === 0 ? null : [...groups].filter(([, g]) => !g.done && (all
         ? !lazy || g.passed[0] < limit
@@ -918,25 +1008,20 @@ export class Claims {
       if (wanted && !wanted.length) break;
       let read: Candidate[];
       if (page === 0 && lazy) {
-        const all = this.candidates(w, 0, false, null, undefined, batch, only, repository);
+        // A full lane uses the reference page size even for the short probe.
+        if (probe) probe.scan = { filters: new Map(), pages: new Map() };
+        const all = (full ? out?.page0 : undefined) ?? this.candidates(w, 0, false, null, undefined, batch, only, repository, out?.scan);
         if (out) out.page0 = all;
         read = all.filter((r) => r.r9);
-        if (full && limit === 1 && out) {
-          // A full first page with no ordinary rows may hide a better ordinary ticket on
-          // a later page of the 50-result fallback. Don't conclude from that prefix.
-          const expedites = new Map<string, number>();
-          for (const r of read) if (r.expedite) {
-            const key = `${r.repository_id}\u0000${r.course_id}`;
-            expedites.set(key, (expedites.get(key) ?? 0) + 1);
-          }
-          out.needsFullPrefix = [...expedites.values()].includes(batch) || read.some((r) => r.rank === Number.MAX_SAFE_INTEGER);
-          if (out.needsFullPrefix) return [];
-        }
+      } else if (facts && out?.scan && wanted) {
+        const scan = out.scan;
+        const packed = packedGroups ??= this.packedCandidateGroups(w, scan, facts.values());
+        read = wanted.flatMap((key) => this.packedCandidatePage(packed.get(key) ?? [], scan.pages, key, batch));
       } else {
         // With the lane full, expedited rows are the first sorted run. Once it cannot
         // contribute more to the merged prefix, page only the unexpedited run.
         const skipExpedited = all && full && lazy ? new Set(wanted?.filter((k) => groups.get(k)!.passed[1] >= limit)) : undefined;
-        read = this.candidates(w, page, false, wanted, skipExpedited, batch, only, repository);
+        read = this.candidates(w, page, false, wanted, skipExpedited, batch, only, repository, out?.scan);
       }
       // Keep page membership and the existing stopping point, but gate a small prefix in
       // the order we'll actually return it. At most `limit` passes from any one page can
@@ -944,6 +1029,14 @@ export class Claims {
       // Legacy sorting ties a missing rank with MAX_SAFE_INTEGER, while SQL puts nulls
       // last. Leave that rare case on the original per-run gating path.
       const sortedPage = sortedPages && !read.some((r) => r.rank === Number.MAX_SAFE_INTEGER);
+      const tails = new Map<string, Candidate>();
+      if (probe) {
+        for (const r of read) if (r.r9) tails.set(`${r.repository_id}\u0000${r.course_id}`, r);
+        if (!sortedPage || [...tails.values()].some((r) => r.expedite && r.n === (page + 1) * batch)) {
+          probe.needsFullPrefix = true;
+          return [];
+        }
+      }
       if (sortedPage) read.sort(ordinaryOrder);
       const counts = new Map<string, number>();
       const pagePassed = new Map<string, number>();
@@ -958,23 +1051,26 @@ export class Claims {
         groups.set(key, g);
         if (sortedPage && (pagePassed.get(key) ?? 0) >= limit) continue;
         const run = full && c.expedite ? 1 : 0;
-        if (lazy && g.passed[run] >= limit) {
+        if (lazy && !(full && out && limit === 50) && g.passed[run] >= limit) {
           g.cut = true;
           continue;
         }
-        const item = this.item(c.id);
-        // R-BTN-76: a leg blocked on a resource — for the fleet, or for this runner by its own
-        // instances — is left out after the gate query: advice, never a refusal.
-        // R-BTN-79: so is a new ticket of a course whose intake is closed, so its queues drain.
-        if (c.r9 && item?.station?.next_leg) {
-          const leg = item.station.next_leg;
-          const v = this.gate(w, item, leg, 'claim');
-          const code = !v.ok ? v.code : this.resourceAdvice(item.id, leg).length ? 'resource'
-            : !out && !this.canOffer(item.id, w) ? 'floor-broken' : this.intakeClosed(item) ? 'intake' : null;
-          if (code !== null) continue;
-          g.rows.push({ ...c, item });
-          g.passed[run]++;
-          if (sortedPage) pagePassed.set(key, (pagePassed.get(key) ?? 0) + 1);
+        if (!c.r9) continue;
+        const fact = facts?.get(c.id);
+        const item = fact ? undefined : this.passingOffer(w, c.id, !out);
+        if (fact ? !passes(fact) : !item) continue;
+        g.rows.push(item ? { ...c, item } : c);
+        g.passed[run]++;
+        if (sortedPage) pagePassed.set(key, (pagePassed.get(key) ?? 0) + 1);
+      }
+      // The reference can read another page if fewer than 50 pass. We can stop
+      // only if the page is exhausted or its ordinary tail cannot beat the winner.
+      if (probe) for (const [key, tail] of tails) {
+        const group = groups.get(key);
+        const winner = group?.rows[0];
+        if (group && tail.n === batch && (!winner || ordinaryOrder(winner, tail) > 0)) {
+          probe.needsFullPrefix = true;
+          return [];
         }
       }
       for (const [key, g] of groups) if ((counts.get(key) ?? 0) < batch) g.done = true;
@@ -989,19 +1085,30 @@ export class Claims {
     });
     merged.sort((a, b) => Number(b.lane) - Number(a.lane) || b.weight - a.weight || a.place - b.place
       || a.to_end - b.to_end || (a.ready_since ?? 0) - (b.ready_since ?? 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-    return merged.slice(0, limit).map((r, i) => ({
-      ticket_id: r.id,
-      station: r.item.station!.station,
-      legs: [r.item.station!.next_leg!],
-      course: { id: r.item.course, data: opaque(r.item.courseFields) },
-      ...(all ? { order: { position: i + 1, group_position: r.place + 1, weight: r.weight, expedite: r.lane,
-        to_end: r.to_end, rank: r.rank, ready_since: r.ready_since } } : {}),
-      reasons: [...(r.lane ? ['expedite lane'] : []), `${r.to_end} leg${r.to_end === 1 ? '' : 's'} to an end`, `rank ${r.item.rank ?? '—'} in ${r.repository_id}`],
-      flags: r.waits ? ['expedite-bound'] : [],
-      handoff_url: r.item.station!.handoff_url,
-      ...(r.item.last_written_by ? { last_written_by: r.item.last_written_by } : {}),
-      ...(r.item.brief ? { brief: r.item.brief } : {}),
-    }));
+    return merged.slice(0, projected ? 1 : limit).map((r, i) => {
+      const item = r.item ?? this.passingOffer(w, r.id, false);
+      if (!item?.station?.next_leg) return null;
+      return {
+        ticket_id: r.id,
+        station: item.station.station,
+        legs: [item.station.next_leg],
+        course: { id: item.course, data: opaque(item.courseFields) },
+        ...(all ? { order: { position: i + 1, group_position: r.place + 1, weight: r.weight, expedite: r.lane,
+          to_end: r.to_end, rank: r.rank, ready_since: r.ready_since } } : {}),
+        reasons: [...(r.lane ? ['expedite lane'] : []), `${r.to_end} leg${r.to_end === 1 ? '' : 's'} to an end`, `rank ${item.rank ?? '—'} in ${r.repository_id}`],
+        flags: r.waits ? ['expedite-bound'] : [],
+        handoff_url: item.station.handoff_url,
+        ...(item.last_written_by ? { last_written_by: item.last_written_by } : {}),
+        ...(item.brief ? { brief: item.brief } : {}),
+      };
+    }).filter((r) => r !== null);
+  }
+
+  private passingOffer(w: RunnerFacts, id: string, checkFloor: boolean): ItemFacts | null {
+    const item = this.item(id);
+    const leg = item?.station?.next_leg;
+    return !!item && !!leg && this.gate(w, item, leg, 'claim').ok && !this.resourceAdvice(id, leg).length
+      && (!checkFloor || this.canOffer(id, w)) && !this.intakeClosed(item) ? item : null;
   }
 
   /** B-127 (fail closed, unpenalised — review round 1): the repositories that require signed
@@ -1140,6 +1247,48 @@ export class Claims {
     };
   }
 
+  private queueFacts(w: RunnerFacts): QueueFact[] {
+    const pages = this.rows<{ payload: string }>(`SELECT q.payload FROM repositories p
+      CROSS JOIN queue_observation_pages q ON q.repository_id = p.id
+      WHERE p.cutover_at IS NOT NULL AND p.retired_at IS NULL
+        AND (? IS NULL OR p.id IN (SELECT value FROM json_each(?)))`,
+      w.grants ? 1 : null, w.grants ? JSON.stringify(Object.keys(w.grants)) : '[]');
+    return pages.flatMap(({ payload }) => Object.values(JSON.parse(payload) as Record<string, QueueFact>));
+  }
+
+  /** The shared claim gates and advice, using packed queue facts as their inputs.
+   * Floor handling is separate: the 50-result reference counts stopped offers
+   * toward its page bound, then considers the floor when choosing the winner. */
+  private queueOfferExclusion(w: RunnerFacts, q: QueueFact, now: number): string | null {
+    const { ticket_id, repository_id, leg } = q;
+    const item = { id: ticket_id, repository: repository_id, course: q.course_id,
+      requires: q.requires, operator_only: false };
+    const posted = this.gateLeg(item, leg, 'claim', 'ready', q.bars);
+    const core = this;
+    const verdict = gatesFor({ ...w, holdings: this.holdingsIn(w, repository_id) }, item, posted, 'claim', {
+      now, ...this.courseGateFacts(item), lastEndObservation: q.last_end_observation,
+      claims: q.unconfirmed ? [{ status: 'completed', confirmed_at: null, fence_pending: 0 }]
+        : q.unfenced ? [{ status: 'reaped', confirmed_at: null, fence_pending: 1 }] : [],
+      override: q,
+      blocks: q.blocked ? [{ kind: 'ticket', leg }] : [],
+      get ranByKey() {
+        if (!posted.noChainFrom?.length) return [];
+        const g = core.stations.graph(item.repository, item.course);
+        // SQLite versions differ in whether the projection's scalar subquery preserves
+        // the JSON subtype. Already persisted pages can contain either representation.
+        const history = typeof q.history === 'string' ? JSON.parse(q.history) as [string, string][] : q.history;
+        return history.filter(([key]) => key === w.credential_id)
+          .map(([, name]) => (g ? resolveLeg(g, name) ?? name : name));
+      },
+      get seats() { return core.seatFacts(item, leg, null); },
+    });
+    if (!verdict.ok) return verdict.code;
+    if (q.resource_needs.length && (q.resource_blocked || q.resource_needs.some((resource) =>
+      this.resourceUnavailable(repository_id, resource)))) return 'resource';
+    if (!q.expedite && q.at_start && this.isIntakeClosed(item, q.station)) return 'intake';
+    return null;
+  }
+
   /** Sample the entire in-scope queue before inserting the holder. The matcher may stop at
    * its first passing prefix; the narrow projection avoids reloading every ticket and its
    * children just to learn which gate it reached. The alarm only aggregates these verdicts. */
@@ -1147,46 +1296,13 @@ export class Claims {
     return this.cached(() => {
       const unsigned = this.unsignedControlBlocked();
       const floorBroken = this.queueFloorCheck(w);
-      const pages = this.rows<{ payload: string }>(`SELECT q.payload FROM repositories p
-        CROSS JOIN queue_observation_pages q ON q.repository_id = p.id
-        WHERE p.cutover_at IS NOT NULL AND p.retired_at IS NULL
-          AND (? IS NULL OR p.id IN (SELECT value FROM json_each(?)))`,
-        w.grants ? 1 : null, w.grants ? JSON.stringify(Object.keys(w.grants)) : '[]');
       const diagnoses: Diagnosis[] = [];
-      for (const page of pages) for (const q of Object.values(JSON.parse(page.payload) as Record<string, QueueFact>)) {
+      for (const q of this.queueFacts(w)) {
         const { repository_id, ticket_id, leg, queued_since } = q;
-        if (ticket_id === taken || (only && !only.includes(leg))) continue;
-        const code = (() => {
-          if (unsigned.has(repository_id)) return 'unsigned-control';
-          if (w.held >= this.claimBound(w, repository_id)) return 'max-claims';
-          const item = { id: ticket_id, repository: repository_id, course: q.course_id,
-            requires: q.requires, operator_only: false };
-          const posted = this.gateLeg(item, leg, 'claim', 'ready', q.bars);
-          const core = this;
-          const verdict = gatesFor(w, item, posted, 'claim', {
-            now, ...this.courseGateFacts(item), lastEndObservation: q.last_end_observation,
-            claims: q.unconfirmed ? [{ status: 'completed', confirmed_at: null, fence_pending: 0 }]
-              : q.unfenced ? [{ status: 'reaped', confirmed_at: null, fence_pending: 1 }] : [],
-            override: q,
-            blocks: q.blocked ? [{ kind: 'ticket', leg }] : [],
-            get ranByKey() {
-              if (!posted.noChainFrom?.length) return [];
-              const g = core.stations.graph(item.repository, item.course);
-              // SQLite versions differ in whether the projection's scalar subquery preserves
-              // the JSON subtype. Already persisted pages can contain either representation.
-              const history = typeof q.history === 'string' ? JSON.parse(q.history) as [string, string][] : q.history;
-              return history.filter(([key]) => key === w.credential_id)
-                .map(([, name]) => (g ? resolveLeg(g, name) ?? name : name));
-            },
-            get seats() { return core.seatFacts(item, leg, null); },
-          });
-          if (!verdict.ok) return verdict.code;
-          if (q.resource_needs.length && (q.resource_blocked || q.resource_needs.some((resource) =>
-            this.resourceUnavailable(repository_id, resource)))) return 'resource';
-          if (!q.expedite && q.at_start && this.isIntakeClosed(item, q.station)) return 'intake';
-          if (floorBroken(q)) return 'floor-broken';
-          return null;
-        })();
+        if (queued_since == null || ticket_id === taken || (only && !only.includes(leg))) continue;
+        const code = unsigned.has(repository_id) ? 'unsigned-control'
+          : w.held >= this.claimBound(w, repository_id) ? 'max-claims'
+            : this.queueOfferExclusion(w, q, now) ?? (floorBroken(q) ? 'floor-broken' : null);
         diagnoses.push({ repository_id, ticket_id, leg, queued_since, code });
       }
       return diagnoses;
@@ -1240,12 +1356,21 @@ export class Claims {
       throw new BatonError('no-eligible-ticket', 'none of the preferred tickets can be claimed', { refusals });
     }
     if (wanted) return this.decideNamed(w, wanted);
-    const read: { page0?: Candidate[]; needsFullPrefix?: boolean } = {};
+    const read: ClaimPrefix = {};
     const canOffer = (r: Recommendation) => this.canOffer(r.ticket_id, w);
     // Don't gate 50 tickets to claim the first where the prefix is conclusive.
-    const prefix = this.reference ? null : this.recommend(w, 1, read, false, only);
-    const recs = prefix && !read.needsFullPrefix && (!prefix.length || canOffer(prefix[0]))
-      ? prefix : this.recommend(w, 50, read, false, only);
+    let recs = this.reference ? null : this.recommend(w, 1, read, false, only);
+    if (read.needsFullPrefix) {
+      // The reference's page stop depends on how many pass, not just who wins.
+      // Count with the packed offer facts; only the winner needs full hydration
+      // and an authoritative check. If it cannot be offered, use the full list.
+      recs = this.recommend(w, 50, read, false, only, undefined, true);
+      if (!recs.length || !canOffer(recs[0])) {
+        read.page0 = undefined; // Restart, rather than reuse the advanced keyset cursor.
+        recs = null;
+      }
+    }
+    if (!recs || (recs.length && !canOffer(recs[0]))) recs = this.recommend(w, 50, read, false, only);
     // §12.8 (B-145): a recommended ticket is offered only where the floor rule lets it be — the
     // first one that is not on a stopped repository.
     const first = recs.find(canOffer) ?? recs[0];
@@ -2111,13 +2236,12 @@ export class Claims {
         // leg up, so the claim's graph state is not the arrival's word); a suspension concludes
         // nothing and is recovered as before.
         if (e.end_reason === 'done') this.checkVerdict(repositoryOf(c.ticket_id), c.course_id, e.reached ?? c.station, e.exit_status, true);
-        this.exec(`UPDATE claims SET status = 'completed', end_reason = ?, end_detail = ?, ended_at_sha = ?, end_observation = ? WHERE id = ?`,
-          e.end_reason, e.detail, e.ended_at_sha ?? '', this.handedOut(repositoryOf(c.ticket_id)), c.id);
+        this.exec(`UPDATE claims SET status = 'completed', ended_at = ?, end_reason = ?, end_detail = ?, ended_at_sha = ?, end_observation = ? WHERE id = ?`,
+          this.c.now(), e.end_reason, e.detail, e.ended_at_sha ?? '', this.handedOut(repositoryOf(c.ticket_id)), c.id);
         this.exec(`UPDATE messages SET status = 'expired' WHERE to_runner_id = ? AND kind = 'release' AND status IN ('pending','delivered')
                    AND json_extract(payload_json, '$.ticket_id') = ? AND json_extract(payload_json, '$.reason') = 'stale-board'`, runnerId, c.ticket_id);
         this.event('completed', `runner:${runnerId}`, { end_reason: e.end_reason, ended_at_sha: e.ended_at_sha, after: 'released:stale-board' }, c.ticket_id, c.id);
         this.c.blocks.held(c.ticket_id, true);
-        this.confirmByClosure(c.id);
         this.c.dispatch('sync', c.ticket_id);
         return { ok: true };
       }
@@ -2160,13 +2284,19 @@ export class Claims {
     const reconcile = leg && g?.legs.get(leg)?.reconciles;
     const finished = reconcile ? e.end_reason === 'done' : traversed || (!!leg && !!g && modelsOutsideWork(g) && e.reached != null
       && e.status === 'completed' && g.legs.get(leg)?.to.includes(reached));
-    if (g && leg && modelsOutsideWork(g) && finished && e.status === 'completed') {
-      this.checkPosition(c.ticket_id, g, leg, c.station, reached, e.next);
-      this.c.outsideWork?.finish(c.ticket_id, c.id, g, { leg, reached }, e.next);
-    }
     if (e.status === 'completed' && finished && g) {
+      const outside = modelsOutsideWork(g);
+      if (leg && outside) this.checkPosition(c.ticket_id, g, leg, c.station, reached, e.next);
       this.checkEntry(repositoryOf(c.ticket_id), g, reached, e.outputs);
       if (endingRun) this.recordOutputs(c.ticket_id, c.id, endingRun, this.contract(c.id, g).graph, e.outputs);
+      if (leg) {
+        // Ordinary courses still take intermediate placement from sync. Use the holder's
+        // completed path, not the snapshot's possibly lagging prefix, for the finishing arrival.
+        const path = outside ? undefined : this.completedPath(c.id, c.start_path);
+        const candidate = e.next && resolveLeg(g, e.next);
+        const next = outside ? e.next : candidate && !g.ends.has(reached) && leaves(g, candidate, reached) ? candidate : null;
+        this.c.outsideWork?.finish(c.ticket_id, c.id, g, { leg, reached }, next, path);
+      }
     }
     else if (e.status === 'completed') this.checkOutputValues(repositoryOf(c.ticket_id), e.outputs);
     // R-BTN-153 (B-175): a `done` end's `reached` is what the owners' conclusions map reads
@@ -2418,22 +2548,28 @@ export class Claims {
    */
   private restingAt(c: HeldClaim, e: End): { reached: string; finished: boolean } {
     const g = c.course_id ? this.stations.graph(repositoryOf(c.ticket_id), c.course_id) : null;
-    if (e.end_reason === 'released:host-placement') {
+    if (e.end_reason === 'released:host-placement' || e.end_reason === 'released:host-check') {
       const canonical = (station: string) => (g ? resolveStation(g, station) : null) ?? station;
       const station = canonical(c.station);
       if (e.reached != null && canonical(e.reached) !== station) {
-        throw new BatonError('invalid-params', 'host-placement: the claim must rest where the leg started');
+        throw new BatonError('invalid-params', `${e.end_reason}: the claim must rest where the leg started`);
       }
       return { reached: station, finished: false };
     }
     const run = this.runningLeg(c.id);
+    // R-BTN-64 / S-BTN-37: a close can race a sync that removes the running leg or its
+    // station. Refuse the loop as off-graph so the runner can release without claiming a finish.
+    if (e.finished_self_loop && run && (!g || !resolveStation(g, c.station) || !resolveLeg(g, run.leg))) {
+      throw new BatonError('not-eligible', 'off-graph: the running leg or its station is no longer in force', { rule: 1, rule_code: 'off-graph' });
+    }
     // A course no longer in force: nothing to check against; a named outcome finishes the leg.
     if (!g) {
       if (e.finished_self_loop) throw new BatonError('invalid-params', 'finished_self_loop: no course in force');
       return { reached: e.reached ?? c.station, finished: !!run && !!e.reached && e.reached !== c.station };
     }
     const station = resolveStation(g, c.station) ?? c.station;
-    const outcomes = run ? g.legs.get(resolveLeg(g, run.leg) ?? '')?.to ?? [] : [];
+    const leg = run ? resolveLeg(g, run.leg) : null;
+    const outcomes = leg ? g.legs.get(leg)!.to : [];
     const allowed = new Set([station, ...outcomes]);
     let reached = station;
     if (e.reached) {
@@ -2448,9 +2584,17 @@ export class Claims {
     } else if (e.end_reason === 'done' && outcomes.length === 1) {
       reached = outcomes[0];
     }
-    // S-BTN-63: resting at `from` normally gives up the run. A runner suspending after a
-    // completed self-loop explicitly reports it with evidence; the graph must allow that loop.
+    // S-BTN-63 / S-BTN-37: a closed loop counts only in the current graph. If a sync
+    // removed the outcome, the pinned loop can still suspend where it started, even if
+    // the current leg now leaves a different station.
     if (e.finished_self_loop && (reached !== station || !outcomes.includes(reached))) {
+      if (reached === station && run && leg && g.stations.has(station)) {
+        const { graph: pinned } = this.contract(c.id, g);
+        const oldLeg = pinned.legs.get(run.contract_leg ?? run.leg);
+        if (oldLeg?.from.some((from) => resolveStation(g, from) === station && oldLeg.to.includes(from))) {
+          return { reached, finished: false };
+        }
+      }
       throw new BatonError('invalid-params', 'finished_self_loop: the running leg must have its current station as an outcome');
     }
     return { reached, finished: outcomes.includes(reached) && (reached !== station || e.finished_self_loop) };
@@ -2511,9 +2655,8 @@ export class Claims {
     // ticket, so nothing clears here — but one that leaves the ticket blocked (a backoff
     // started, a decision posted while held) logs `blocked`, which wakes no one.
     this.c.blocks.held(ticketId, false);
-    if (status === 'completed') this.confirmByClosure(claimId);
-    else if (this.override(ticketId)?.hold_reason === 'parked') {
-      // An owner may park a retry while its claim is still finishing. Its end cannot reopen it.
+    if (status === 'completed' || this.override(ticketId)?.hold_reason === 'parked') {
+      // A completion needs no retry, and an end cannot reopen an owner's parked retry.
     } else if (reason === 'released:cannot-finish:contract-input') {
       this.hold(ticketId, 'non-retryable:contract-input', 'baton', { claim_id: claimId, detail: opts.detail ?? null });
       this.c.blocks?.raise(ticketId, 'baton.contract', opts.detail ?? null);
@@ -2783,17 +2926,14 @@ export class Claims {
        JOIN claim_legs l ON l.id = picked.id JOIN claims c ON c.id = l.claim_id
        ORDER BY l.finished_at DESC, l.claim_id DESC, l.seq DESC`, repo, repo);
     // R-BTN-10 (§4.3): every unconfirmed end that named evidence, with what it named — what the
-    // sync attests `std:git.evidence@1` for. A `done` is confirmed by closure whatever it named, so
-    // it is not listed. Oldest first, as many as one post's attestations may carry.
+    // sync attests `std:git.evidence@1` for. Oldest first, as many as one post's attestations may carry.
     // Read through the holding index (its predicate restated), never a scan of the tickets: an
     // observation is on every sync's path (S-BTN-243).
     const unconfirmed = this.rows<{ ticket_id: string; id: number; ended_at_sha: string }>(
       `SELECT c.ticket_id, c.id, c.ended_at_sha FROM claims c INDEXED BY claims_holding
        WHERE (c.status = 'active' OR (c.status = 'completed' AND c.confirmed_at IS NULL) OR (c.status = 'reaped' AND c.fence_pending = 1))
          AND c.ticket_id >= ? || ':' AND c.ticket_id < ? || ';'
-         AND c.status = 'completed' AND c.confirmed_at IS NULL AND c.end_reason != 'done' AND COALESCE(c.ended_at_sha, '') != ''
-         AND EXISTS (SELECT 1 FROM tickets t WHERE t.id = c.ticket_id)
-         AND NOT EXISTS (SELECT 1 FROM closed_tickets x WHERE x.ticket_id = c.ticket_id)
+         AND c.status = 'completed' AND c.confirmed_at IS NULL AND COALESCE(c.ended_at_sha, '') != ''
        ORDER BY c.ended_at, c.id LIMIT ${EVIDENCE_LIST_MAX}`, repo, repo);
     return {
       ...(questions.length ? { station_questions: questions.map((q) => ({ ticket: local(q.ticket_id), evidence: q.evidence, value: JSON.parse(q.value_json) as ReviewQuestion })) } : {}),
@@ -3261,9 +3401,7 @@ export class Claims {
       `SELECT ticket_id, end_reason, ended_at_sha FROM claims WHERE id = ? AND status = 'completed' AND confirmed_at IS NULL`, claimId)[0];
     if (!c) throw new BatonError('not-found', 'no unconfirmed completion with that id');
     if (action === 'confirm') {
-      this.exec('UPDATE claims SET confirmed_at = ? WHERE id = ?', this.c.now(), claimId);
-      this.event('confirmed', `owner:${owner}`, { by: 'owner', sha: c.ended_at_sha }, c.ticket_id, claimId);
-      this.c.blocks.held(c.ticket_id, false);
+      this.recordConfirmation(claimId, c.ticket_id, `owner:${owner}`, { by: 'owner', sha: c.ended_at_sha });
     } else {
       this.c.dispatch('mirror', c.ticket_id);
       this.releaseCompletion({ id: claimId, ...c }, 'released:requested', `owner:${owner}`, { by: 'owner' });
@@ -3273,6 +3411,7 @@ export class Claims {
 
   private releaseCompletion(c: { id: number; ticket_id: string; end_reason: string; ended_at_sha: string | null }, reason: 'released:requested' | 'released:ticket-closed', actor: string, detail: Record<string, unknown>) {
     this.exec(`UPDATE claims SET status = 'released', end_reason = ?, ended_at_sha = NULL WHERE id = ?`, reason, c.id);
+    this.c.conditions.closeUnconfirmed(c.id);
     this.event('released', actor, { ...detail, unconfirmed: { end_reason: c.end_reason, ended_at_sha: c.ended_at_sha } }, c.ticket_id, c.id);
     this.c.blocks.held(c.ticket_id, false);
   }
@@ -3386,65 +3525,27 @@ export class Claims {
     return this.rows('SELECT 1 FROM held_snapshots WHERE repository_id = ? AND accepted_at IS NOT NULL AND head_sha IS ?', repo, head).length > 0;
   }
 
-  /** A sync's confirmations, only those of claims on its own repository's tickets (R-BTN-47):
-   *  one repository's sync never confirms another's completion. */
-  ownConfirmations(repo: string, confirmations: { claim_id: number; sha: string }[]) {
-    return confirmations.filter((k) => this.rows<{ ticket_id: string }>('SELECT ticket_id FROM claims WHERE id = ?', k.claim_id)
-      .some((c) => repositoryOf(c.ticket_id) === repo));
+  private recordConfirmation(claim: number, ticket: string, actor: string, detail: Record<string, unknown>) {
+    this.exec('UPDATE claims SET confirmed_at = ? WHERE id = ?', this.c.now(), claim);
+    this.c.conditions.closeUnconfirmed(claim);
+    this.event('confirmed', actor, detail, ticket, claim);
+    this.c.blocks.held(ticket, false);
   }
 
-  /** §6.7: the sync confirms a completion once git carries it (it checked the ancestry and the
-   *  status); anything but an unconfirmed completion is ignored. */
-  confirm(confirmations: { claim_id: number; sha: string }[], observation: number) {
-    const now = this.c.now();
-    let n = 0;
-    for (const k of confirmations) {
-      // R-BTN-62: a reading confirms an end only if it was numbered after the end happened.
-      const c = this.rows<{ ticket_id: string }>(`SELECT ticket_id FROM claims WHERE id = ? AND status = 'completed' AND confirmed_at IS NULL
-                                                  AND COALESCE(end_observation, 0) < ?`, k.claim_id, observation)[0];
-      if (!c) continue;
-      this.exec('UPDATE claims SET confirmed_at = ? WHERE id = ?', now, k.claim_id);
-      this.event('confirmed', 'sync', { sha: k.sha }, c.ticket_id, k.claim_id);
-      this.c.blocks.held(c.ticket_id, false);
-      n++;
-    }
-    return n;
-  }
-
-  /** R-BTN-10: a `done` end is confirmed by the closure a snapshot reported, or the end station it
-   *  placed the ticket at, when that snapshot's observation is greater than the claim's own (its
-   *  claim or latest advance) — usually before the end call, since the holder pushes first (R-BTN-8). */
-  private confirmByClosure(claimId: number) {
-    const c = this.rows<{ ticket_id: string; course_id: string | null; claim_observation: number }>(
-      `SELECT ticket_id, course_id, claim_observation FROM claims
-       WHERE id = ? AND status = 'completed' AND confirmed_at IS NULL AND end_reason = 'done'`, claimId)[0];
-    if (!c) return false;
-    const closed = this.rows(`SELECT 1 FROM closed_tickets WHERE ticket_id = ? AND closed_as = 'done' AND observation > ?`, c.ticket_id, c.claim_observation).length > 0;
-    // …or the ticket at an end station in such a reading, when the ticket is still posted: the
-    // holder pushed the merge, the sync read it, and only then the end arrived (G-BTN-44; found
-    // by R3-1244's model-based tests — the judge already credits the same reading posted later)
-    const placed = closed ? undefined : this.stations.placed(c.ticket_id);
-    const st = placed && placed.observation > c.claim_observation ? placed : null;
-    const g = st && c.course_id ? this.stations.graph(repositoryOf(c.ticket_id), c.course_id) : null;
-    const atEnd = !!st && !!g && g.ends.has(st.station) && this.rows('SELECT 1 FROM tickets WHERE id = ?', c.ticket_id).length > 0;
-    if (!closed && !atEnd) return false;
-    this.exec('UPDATE claims SET confirmed_at = ? WHERE id = ?', this.c.now(), claimId);
-    this.event('confirmed', 'sync', { by: closed ? 'closure' : 'end-station' }, c.ticket_id, claimId);
-    this.c.blocks.held(c.ticket_id, false);
-    return true;
+  /** R-BTN-71: the claim starts with the stored path and adds only runs it finished. */
+  private completedPath(claimId: number, startPath: string): Step[] {
+    return [...(JSON.parse(startPath) as Step[]),
+      ...this.rows<{ leg: string; to_station: string }>(
+        'SELECT leg, to_station FROM claim_legs WHERE claim_id = ? AND finished_at IS NOT NULL ORDER BY seq', claimId)
+        .map((l) => ({ leg: l.leg, reached: l.to_station }))];
   }
 
   /**
    * What an accepted snapshot (`observation`, its stations `seen`) settles for the repository's
    * claims, every course alike:
-   * - R-BTN-10: a completed end observed after it is confirmed — a `done` when git shows it (an
-   *   end station, a recorded closure or the ticket's absence); a suspension that named no
-   *   `ended_at_sha` by the snapshot's being accepted at all, since Baton alone holds the position
-   *   (R-BTN-39) and git has nothing of it to show; one that named evidence (a commit or a URL)
-   *   when this post carries the sync's `std:git.evidence@1` for that claim and that evidence with
-   *   `found: true` (`evidence`) — confirmation checks the evidence, never where git puts the
-   *   ticket's position. An accepted ticket-source read that removes its ticket releases the
-   *   suspension instead;
+   * - R-BTN-10: only an accepted snapshot observed after the end can confirm it. A posted
+   *   station is never evidence. An authoritative ticket-source read can also settle a drop
+   *   or closure (confirm `done`, release a suspension).
    * - R-BTN-35: an active claim from before the reading whose ticket git took away — withdrawn,
    *   gone without a `done` closure, or (the interim post)
    *   at a status that ends the item — ends `released:stale-board`; a station that lags never does;
@@ -3452,27 +3553,22 @@ export class Claims {
    *   `bars-mismatch`.
    */
   // @model syncPost sha256:362c8c0ac008
-  judge(repo: string, observation: number, seen: Map<string, Seen>, evidence: PostedEvidence, readTickets = false) {
+  judge(repo: string, observation: number, seen: Map<string, Seen>, evidence: PostedEvidence, { readTickets = false, held = false } = {}) {
     let confirmed = 0;
-    // A `done` is also confirmed by a reading numbered after the claim's latest advance that shows
-    // the ticket at an end station — read before the end, posted after it (G-BTN-44: a closure
-    // "with an observation greater than the claim's"; found by R3-1244's model-based tests).
-    // An authoritative read already removed both explicit closures and drops from `tickets`.
-    for (const c of this.rows<{ id: number; ticket_id: string; end_reason: string; ended_at_sha: string | null; start_path: string; course_id: string | null; end_observation: number | null; ticket_gone: number }>(
-      `SELECT id, ticket_id, end_reason, ended_at_sha, start_path, course_id, end_observation,
-              CASE WHEN ? AND end_reason GLOB 'suspended:*' THEN NOT EXISTS (SELECT 1 FROM tickets WHERE id = claims.ticket_id) ELSE 0 END AS ticket_gone
+    if (!held) for (const c of this.rows<{ id: number; ticket_id: string; end_reason: string; ended_at_sha: string | null; ticket_gone: number }>(
+      `SELECT id, ticket_id, end_reason, ended_at_sha,
+              CASE WHEN ? THEN NOT EXISTS (SELECT 1 FROM tickets WHERE id = claims.ticket_id) ELSE 0 END AS ticket_gone
        FROM claims INDEXED BY claims_unconfirmed
-       WHERE status = 'completed' AND confirmed_at IS NULL
-         AND (COALESCE(end_observation, 0) < ? OR (end_reason = 'done' AND claim_observation < ?))
-         AND ticket_id >= ? || ':' AND ticket_id < ? || ';'`, +readTickets, observation, observation, repo, repo)) {
-      if (c.ticket_gone) {
+       WHERE status = 'completed' AND confirmed_at IS NULL AND COALESCE(end_observation, 0) < ?
+         AND ticket_id >= ? || ':' AND ticket_id < ? || ';'`, +readTickets, observation, repo, repo)) {
+      if (c.ticket_gone && c.end_reason.startsWith('suspended:')) {
         this.releaseCompletion(c, 'released:ticket-closed', 'sync', { by: 'closure', observation });
-      } else if (this.endShown(c, observation, evidence)) {
-        this.exec('UPDATE claims SET confirmed_at = ? WHERE id = ?', this.c.now(), c.id);
-        this.event('confirmed', 'sync', { observation }, c.ticket_id, c.id);
-        this.c.blocks.held(c.ticket_id, false);
-        confirmed++;
-      } else if (c.end_reason === 'done' && this.confirmByClosure(c.id)) {
+        continue;
+      }
+      const attested = evidence.get(c.id);
+      const found = attested?.found && attested.evidence === c.ended_at_sha && attested.ticket === c.ticket_id;
+      if (found || (c.ticket_gone && c.end_reason === 'done') || !c.ended_at_sha) {
+        this.recordConfirmation(c.id, c.ticket_id, 'sync', { observation });
         confirmed++;
       }
     }
@@ -3514,32 +3610,6 @@ export class Claims {
       }
     }
     return { confirmed, stale_released: stale };
-  }
-
-  /** R-BTN-10's test of one completed end against the head snapshot. */
-  private endShown(c: { id: number; ticket_id: string; end_reason: string; ended_at_sha: string | null; start_path: string; course_id: string | null; end_observation: number | null }, observation: number, evidence: PostedEvidence): boolean {
-    if (c.end_reason === 'done') {
-      // absent from a snapshot observed after the end
-      if (!this.rows('SELECT 1 FROM tickets WHERE id = ?', c.ticket_id).length) return (c.end_observation ?? 0) < observation;
-      const st = this.stations.placed(c.ticket_id);
-      const g = c.course_id ? this.stations.graph(repositoryOf(c.ticket_id), c.course_id) : null;
-      if (g && st && st.observation >= observation && (c.end_observation ?? 0) < observation) {
-        const last = this.rows<{ leg: string; to_station: string | null }>(
-          'SELECT leg, to_station FROM claim_legs WHERE claim_id = ? AND finished_at IS NOT NULL ORDER BY seq DESC LIMIT 1', c.id)[0];
-        if (last && g.legs.get(resolveLeg(g, last.leg) ?? '')?.reconciles) {
-          // A verified reconcile outcome can end the claim without ending the ticket.
-          return extendsPath(g, [...JSON.parse(c.start_path) as Step[], { leg: last.leg, reached: last.to_station! }], JSON.parse(st.path) as Step[], g.start);
-        }
-      }
-      return !!st && st.observation >= observation && !!g && g.ends.has(st.station);
-    }
-    if (!c.end_reason.startsWith('suspended:') || (c.end_observation ?? 0) >= observation) return false;
-    // R-BTN-10: an end that named no commit is confirmed by any accepted snapshot observed after
-    // it. Its position is Baton's alone (R-BTN-39): git carries none, so no path could show it.
-    if (!c.ended_at_sha) return true;
-    // One that named evidence: the post attests that very evidence found (R-BTN-10).
-    const e = evidence.get(c.id);
-    return !!e && e.found && e.evidence === c.ended_at_sha && e.ticket === c.ticket_id;
   }
 
   /** R-BTN-10: a post's `std:git.evidence@1` attestations by claim — each with its ticket made
@@ -3824,9 +3894,19 @@ export class Claims {
     };
   }
 
+  /** R-BTN-10: the alarm notifies once per overdue end that named evidence. */
+  flagUnconfirmed(now: number) {
+    for (const c of this.rows<{ id: number; ticket_id: string }>(
+      `SELECT id, ticket_id FROM claims INDEXED BY claims_unconfirmed_by_end
+         WHERE status = 'completed' AND confirmed_at IS NULL
+         AND ended_at <= ? AND COALESCE(ended_at_sha, '') != ''`, now - UNCONFIRMED_FLAG_MS)) {
+      this.c.conditions.unconfirmed(c.ticket_id, c.id, now);
+    }
+  }
+
   needsYou(now: number) {
     return {
-      // §6.7: never auto-confirmed; the owner resolves it.
+      // R-BTN-10: keep the legacy completion list and its administrator controls.
       unconfirmed: this.rows(`SELECT id, ticket_id, runner_id, ended_at, end_reason, ended_at_sha FROM claims
                               WHERE status = 'completed' AND confirmed_at IS NULL AND ended_at <= ? ORDER BY ended_at`, now - UNCONFIRMED_FLAG_MS),
       unacknowledged_releases: this.rows(`SELECT id, to_runner_id, payload_json, sent_at, delivered_at FROM messages

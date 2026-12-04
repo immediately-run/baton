@@ -4,7 +4,7 @@ import { describe, it, expect, inject, beforeEach } from 'vitest';
 import { confirmations } from '../../src/shared/batonSync.mjs';
 import { gatesFor } from '../../src/core/gates';
 import {
-  beat, claimItem, claimRow, course, cutover, q, endClaim, hbBody, keyCall, ORIGIN, ownerCall, payload,
+  beat, claimItem, claimRow, course, cutover, q, endClaim, evidenceFound, hbBody, keyCall, ORIGIN, ownerCall, payload,
   recommended, refresh, register, requestId, rows, setAdminKeys, setClock, sha256, syncCall, syncToken, withCore,
   runnerCall, tick, clearCourseRegistry, seedClaim, SYNC_REPO_PATH,
 } from '../helpers';
@@ -411,9 +411,8 @@ describe('G-BTN-3: a claim is reaped at its runner’s clamped timeout, not a se
   });
 });
 
-describe('G-BTN-6: a completion is confirmed only by ancestry and status; until then the item is not claimable', () => {
-  // The sync's own decision (scripts/lib/batonSync.mjs, vendored) over the fixture repository's
-  // real ancestry and each snapshot's statuses.
+describe('G-BTN-6: a completion blocks claiming until a later snapshot shows its evidence', () => {
+  // The legacy sync helper still computes the old ancestry/status confirmation list.
   const deps = (next: keyof typeof sha) => ({
     isAncestor: async (a: string, b: string) => {
       const label = (s: string) => Object.entries(sha).find(([, v]) => v === s)?.[0];
@@ -439,16 +438,19 @@ describe('G-BTN-6: a completion is confirmed only by ancestry and status; until 
     expect((await (await syncCall('/v1/sync/head')).json() as { unconfirmed: unknown[] }).unconfirmed).toEqual([
       { claim_id: c.claim_id, ticket_id: 'docs:R3-9001', end_reason: 'done', ended_at_sha: sha.A }]);
     const confirmed = await confirmations([{ claim_id: c.claim_id, ticket_id: 'docs:R3-9001', ended_at_sha: sha.A }], sha.D, deps('D'));
-    expect((await syncCall('/v1/sync/board', payload(sha.D, sha.A, board.states.D, { confirmations: confirmed }))).status).toBe(200);
+    expect(await (await syncCall('/v1/sync/board', payload(sha.D, sha.A, board.states.D, { confirmations: confirmed }))).json()).toMatchObject({ ok: true, confirmed: 0 });
+    expect((await claimItem('vm-b', b.secret, { ticket_id: 'docs:R3-9001' })).json).toMatchObject({ code: 'not-eligible', rule: 3 });
+    expect(await (await syncCall('/v1/sync/board', payload(sha.D, sha.D, board.states.D, evidenceFound(c.claim_id, sha.A, 'R3-9001')))).json()).toMatchObject({ ok: true, confirmed: 1 });
     expect((await claimRow(c.claim_id)).confirmed_at).toBe(T0);
     expect((await claimItem('vm-b', b.secret, { ticket_id: 'docs:R3-9001' })).status).toBe(200);
   });
 
   it('a confirm-only post (the head re-sent) confirms too; a confirmation for anything else is ignored', async () => {
     const { secret } = await register('vm-a');
-    const { json: c } = await claimItem('vm-a', secret);
+    const { json: c } = await claimItem('vm-a', secret, { ticket_id: 'docs:R3-9001' });
     await endClaim('vm-a', secret, c.claim_id, { end_reason: 'done', ended_at_sha: sha.A });
-    const res = await syncCall('/v1/sync/board', payload(sha.A, sha.A, board.states.A, { confirmations: [{ claim_id: c.claim_id, sha: sha.A }, { claim_id: 999, sha: sha.A }] }));
+    const attestations = [...evidenceFound(c.claim_id, sha.A, 'R3-9001').attestations, ...evidenceFound(999, sha.A, 'R3-9001').attestations];
+    const res = await syncCall('/v1/sync/board', payload(sha.A, sha.A, board.states.A, { attestations }));
     expect(await res.json()).toMatchObject({ ok: true, unchanged: true, confirmed: 1 });
   });
 });

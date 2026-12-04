@@ -1,0 +1,8 @@
+---
+title: B-470 review round 3
+description: Approval after verifying diagnostic masking on both forge paths.
+---
+
+**Round 3:** [Review of `724d1c99ee580b8cc70af7db484cbb3395ee6ed9`](https://github.com/immediately-run/baton/pull/611#pullrequestreview-6170477394). Verdict: [approve](https://github.com/immediately-run/baton/pull/611#issuecomment-7379487208).
+
+No new findings. The reviewer confirmed the round 2 blocker was fixed: the stub masks diagnostics before normalization or truncation, and replay limits configured mask names to its allowed environment. S-BTN-375 covers both forge paths and distinguishes an unread forge from a mapped PR. The reviewer reported 142 focused tests passed and confirmed the reviewed tree matched the green test attestation.

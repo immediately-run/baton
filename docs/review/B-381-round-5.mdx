@@ -1,0 +1,11 @@
+---
+title: B-381 review round 5
+description: Records approval after the Brief, spec, and API agreed on the runner history budget.
+---
+
+**Reviewed head:** `9bc174f91eb045bbb6e125b3b32ce453837a8e0c`.
+**Verdict:** [approve](https://github.com/immediately-run/baton/pull/615#issuecomment-7398341422) in [round 5](https://github.com/immediately-run/baton/pull/615#pullrequestreview-6181832855).
+
+No findings remained. The [round 4 fix reply](https://github.com/immediately-run/baton/pull/615#discussion_r4793892615) records how `7311fa72` aligned the B-270 Brief and R-BTN-87 with option (a). The API and S-BTN-243 agree that latest reports and transcripts are served only for live runners. No should-fix findings required a follow-up ticket.
+
+The focused suites and static checks passed during review. The review did not certify the full suite against the newer base; the forge `test` check passed on the reviewed head, and Baton preflight passed against `d3d4ed5f` before merge.

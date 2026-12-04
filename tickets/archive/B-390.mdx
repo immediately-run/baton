@@ -1,9 +1,9 @@
 ---
 id: B-390
-status: available
+status: done
 topics: [baton]
 owns: {}
-prs: []
+prs: [https://github.com/immediately-run/baton/pull/632]
 title: B-390 — A runtime harness adapter's activity reaches the standard watchdog whatever the command's quoting and wherever the leg runs
 depends_on: []
 order: 105
@@ -11,11 +11,12 @@ tags: [roadmap-item]
 project: baton
 description: "Two findings left open when B-284's PR merged: the stub matches adapter commands as raw strings, and resolves adapter activity paths in the runner's environment rather than the executor's."
 repos: [baton]
+updated: 2026-12-04
 ---
 
-**Found by:** the review of B-284's PR, round 2 ([`docs/review/B-284-round-2.mdx`](../docs/review/B-284-round-2.mdx)). #377 was merged on 2026-11-25 with these findings open. This is a defect report, not an owner brief.
+**Found by:** the review of B-284's PR, round 2 ([`docs/review/B-284-round-2.mdx`](../../docs/review/B-284-round-2.mdx)). #377 was merged on 2026-11-25 with these findings open. This is a defect report, not an owner brief.
 
-**Spec:** [BATON_SPEC §8.1](../spec/BATON_SPEC/08-runners.md#sec-8-1) (the harness a runner declares); [§8.4](../spec/BATON_SPEC/08-runners.md#sec-8-4) (where a leg runs, its executor).
+**Spec:** [BATON_SPEC §8.1](../../spec/BATON_SPEC/08-runners.md#sec-8-1) (the harness a runner declares); [§8.4](../../spec/BATON_SPEC/08-runners.md#sec-8-4) (where a leg runs, its executor).
 
 **Depends on:** none.
 
@@ -46,3 +47,7 @@ No new input: the adapter table is runner code and the command is the repository
 ## Status
 
 _filed 2026-11-27._
+
+_2026-12-03: available, https://github.com/immediately-run/baton/pull/632._
+
+_2026-12-04: done, https://github.com/immediately-run/baton/pull/632._

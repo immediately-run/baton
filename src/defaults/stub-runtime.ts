@@ -6,7 +6,7 @@ import { basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { LegError } from '../runner/legClient.mjs';
 import { newestWrite, treeCpuMs } from '../runner/log';
-import { builtinAgentActivityPaths, readOnlyHarness, readOnlyVersionSupported } from '../runner/harness';
+import { builtinAgentActivityPaths, readOnlyHarness, readOnlyVersionSupported, runtimeAgentActivityPaths } from '../runner/harness';
 import { dibberWords } from './dibber';
 import { gitBuffer } from './git.mjs';
 import { readOnlyWorkspace } from './read-only-workspace';
@@ -26,6 +26,8 @@ import { parseFrontmatter } from './tickets-markdown';
 import { checkOutsideNeed } from '../core/validate';
 import { blockingCount, FIX_START, FIX_START_SCHEMA, noPushFixAnswer, reviewFixAnswer, reviewQuestionOutput } from './review-question';
 import { implementDependencyAnswers, implementDependencyOutput } from './implement-dependency';
+import { verificationCause } from './verification-cause';
+import { recoverPrHead } from './recover-pr-head';
 import type { ClaimAnswer, PostedDecisionAnswer } from '../shared/runner-wire';
 
 /** The checkout's own repository (`owner/name`), or null when its origin names none. */
@@ -41,6 +43,9 @@ const CONCLUSION_DRAIN_MS = 500;
  *  idle watch to count as working — a test suite uses many times it, a server waiting on a
  *  socket a small fraction. */
 const CPU_ACTIVE_SHARE = 0.05;
+
+/** A completed agent command, not a spawn failure, cancellation or watchdog stop. */
+class AgentExitError extends Error {}
 
 interface LegCtx extends CloseCtx {
   ticket: CloseCtx['ticket'] & { file?: string | null; version?: string };
@@ -201,11 +206,8 @@ async function gateBranch(ctx: LegCtx, entry: Partial<CourseEntry>, repositories
 const legRun: PrExec = (cmd, args, cwd) => {
   try { return execRaw(cmd, args, cwd, { maxBuffer: OUTPUT_MAX }).trim(); }
   catch (e) {
-    const stderr = (e as { stderr?: string } | null)?.stderr;
-    const why = (typeof stderr === 'string' ? stderr.trim().split('\n')[0] : '') || (e instanceof Error ? e.message : String(e));
-    const message = `${cmd} ${args.join(' ')} failed: ${why}`;
-    if (missingTool(e)) throw new LegError('error.spec', message);
-    throw new Error(message);
+    if (missingTool(e)) throw new LegError('error.spec', `${cmd} ${args[0]} failed: ${verificationCause(e)}`);
+    throw e;
   }
 };
 
@@ -352,7 +354,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
     const selected = await gateBranch(ctx, entry, repositories, ticketText);
     if (selected) {
       const { branch, oid } = selected;
-      const { outcome, head, base, merged } = prepareFix(ctx.checkout, branch, defaultBranch(ctx), oid);
+      const { outcome, head, base, merged } = await prepareFix(ctx.checkout, branch, defaultBranch(ctx), oid, ctx.signal);
       const marker = previousConflict(ctx);
       const conflict = marker && /^[0-9a-f]{40}$/.test(marker) && (marker === head || isAncestor(ctx.checkout, marker, head))
         ? trailersOf(gitAt(ctx.checkout, ['show', '-s', '--format=%B', marker])) : null;
@@ -463,12 +465,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
     // the agent's activity.
     const startedAt = new Date().getTime();
     const wrapperLog = join(ctx.checkout, '.baton', 'logs', `${ctx.ticket.id}-${leg}.log`);
-    // A runtime adapter can supply paths as data, but only for the command that actually won.
-    // Match the entire command, not the executable: unrelated agents can share 'node', etc.
-    const activity = ctx.agent_activity;
-    const adapterPaths = typeof activity?.command === 'string' && activity.command.trim() === settingsCommand.trim()
-      && Array.isArray(activity.paths) && activity.paths.every((path): path is string => typeof path === 'string')
-      ? activity.paths : null;
+    const adapterPaths = runtimeAgentActivityPaths(ctx.agent_activity, agentWords, cwd, restricted ? restricted.env : process.env);
     // The agent's last output (2026-10-24; B-256): the last lines of both streams, bounded — what a
     // failed leg's error carries, so the runner's log alone can diagnose it, whether the agent
     // exited non-zero or exited 0 and the checks after it failed.
@@ -608,7 +605,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
         if (code === 0) { resolve({ text: so, stderr: se, conclusion: null }); return; }
         // The failure names its cause with a tail, not a single line (2026-10-24).
         const message = 'the agent exited ' + (code != null ? 'with code ' + code : 'on signal ' + sig) + '; its last output:\n  ' + lastOutput(so, se);
-        reject(code === 126 || code === 127 ? new LegError('error.spec', message) : new Error(message));
+        reject(code === 126 || code === 127 ? new LegError('error.spec', message) : code != null ? new AgentExitError(message) : new Error(message));
       });
     });
     // B-433: a run of several blind passes starts the agent once per pass, at once, each with its
@@ -634,10 +631,29 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
         rmSync(outDir, { recursive: true, force: true });
       }
     };
-    const received = passCount > 1 ? await runPasses() : await runOnce({});
+    const verifyOpen = () => {
+      const pr = { checkout: ctx.checkout, ticket: ctx.ticket, forge_home: ctx.forge_home, forge_repositories: ctx.forge_repositories, branchPatterns: patterns, repositories: ticketRepositories(ticketText, settings.repos), prRefs: ticketPrRefs(ticketText) };
+      return verifyPrOpen(pr, legRun, () => recoverPrHead({ ...pr, defaultBranch: defaultBranch(ctx), signal: ctx.signal }));
+    };
+    let received: Received;
+    try {
+      received = passCount > 1 ? await runPasses() : await runOnce({});
+    } catch (e) {
+      if (verify === 'pr' && e instanceof AgentExitError && !ctx.signal?.aborted) {
+        // An agent can propagate a failed push's exit code. Preserve the commit if no PR
+        // exists, but keep the failed exit even if recovery succeeds or a PR already exists.
+        await verifyOpen().catch((failure: unknown) => {
+          if (failure instanceof LegError && (failure.type === 'error.transient' || failure.type === 'error.blocked')) throw failure;
+        });
+      }
+      throw e;
+    }
     const { text: out, stderr, conclusion } = received;
     const said = lastOutput(out, stderr);
     const failed = (e: unknown) => {
+      // The runner records the last line. For an unread check, that should be its cause,
+      // not the already-parsed answer the agent gave before verification.
+      if (e instanceof LegError && e.type === 'error.transient') return e;
       const reason = e instanceof Error ? e.message : String(e);
       const message = reason + (said !== '' ? `; the agent's last output:\n  ${said}` : '; the agent printed nothing');
       return e instanceof LegError ? new LegError(e.type, message) : new Error(message);
@@ -710,7 +726,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
           if (process.env.BATON_VERBOSE) process.stderr.write(`${heading}delivered at ${shas.join(', ')}, on the default branch — a person confirms\n`);
           return { suspend: true, reached: 'delivered', next: 'confirm', delivered: shas[0], detail: deliveredDetail(shas, claimed.evidence), ...concluded };
         }
-        await verifyPrOpen({ checkout: ctx.checkout, ticket: ctx.ticket, forge_home: ctx.forge_home, forge_repositories: ctx.forge_repositories, branchPatterns: patterns, repositories: ticketRepositories(ticketText, settings.repos), prRefs: ticketPrRefs(ticketText) }, legRun);
+        await verifyOpen();
         if (process.env.BATON_VERBOSE) process.stderr.write(`${heading}the forge verified an open PR on a branch matching ${patterns.join(' or ')}\n`);
       }
       const openBlockers = course === 'create-pr' && leg === 'review' && answer?.answer === 'changes' ? blockingCount(out) : undefined;

@@ -11,7 +11,7 @@ import { capabilitiesOf } from '../../src/shared/vocabulary.mjs';
 import { asksHelp, declareCourses, fetchMain, hostMaskEnv, parseRunArgs, runMain, servedCourses } from '../../src/runner/main';
 import { drainLines, Runner, withTimestamps } from '../../src/runner/runner';
 import { BatonApi, BatonRefusal } from '../../src/runner/api';
-import { HARNESS_ADAPTERS, AGENT_PROMPT, selectHarness } from '../../src/runner/harness';
+import { HARNESS_ADAPTERS, AGENT_PROMPT, runtimeAgentActivityPaths, selectHarness } from '../../src/runner/harness';
 import { splitWords } from '../../src/defaults/agent-words';
 import { envAuth } from '../../src/runner/api';
 import { advanceHome, courseOf, dropCourse, freshSecret, holdHome, legNeeds, loadCourse, readHead } from '../../src/runner/home';
@@ -179,6 +179,16 @@ describe('the agent_command a runner runs (B-83)', () => {
     });
   });
 
+  it('only uses runtime store paths for matching argv and resolves them against the leg (S-BTN-41, B-390)', () => {
+    const activity = { command: 'node "agent.mjs"', paths: ['local.store', '/fixed.store', { env: 'STORE' }, { env: 'UNSET' }] };
+    const env = { STORE: '/leg/data/agent.store' };
+    expect(runtimeAgentActivityPaths(activity, ['node', 'agent.mjs'], '/checkout', env))
+      .toEqual(['/checkout/local.store', '/fixed.store', '/leg/data/agent.store']);
+    expect(runtimeAgentActivityPaths(activity, ['node', 'other.mjs'], '/checkout', env)).toBeNull();
+    expect(runtimeAgentActivityPaths(activity, ['node', 'agent.mjs', '--other'], '/checkout', env)).toBeNull();
+    expect(runtimeAgentActivityPaths({ ...activity, command: 'node "' }, ['node'], '/checkout', env)).toBeNull();
+  });
+
   it('leaves completion criteria to the leg instructions in both briefings (B-317)', () => {
     const settings = JSON.parse(readFileSync(join(__dirname, '..', '..', '.baton', 'baton.json'), 'utf8'));
     const prompt = splitWords(settings.agent_command).at(-1);
@@ -192,6 +202,25 @@ describe('the agent_command a runner runs (B-83)', () => {
     expect(AGENT_PROMPT).toContain("ask through the harness's question tool and wait for the answer in the foreground");
     expect(AGENT_PROMPT).toContain('if nobody answers, let Baton take the claim back at the leg deadline');
     expect(AGENT_PROMPT).not.toContain('never write that you are waiting');
+  });
+
+  it('refuses runtime callback paths with a non-builtin executor before contacting Baton (S-BTN-41)', async () => {
+    const home = homeWith(null);
+    const saved = clearLegEnv();
+    const callback = vi.fn(() => ['/runner/store']);
+    const transport = vi.fn();
+    try {
+      await expect(runMain(['--home', home, '--harness', 'third-agent', '--executor', 'pinned:/host/executor'], {
+        transport,
+        harnesses: [{ name: 'third-agent', agentCommand: 'node agent.mjs', activityPaths: callback,
+          usage: () => ({ records: [], children: [] }) }],
+      })).rejects.toThrow(/activityPaths callback.*requires the builtin executor.*declare activityPaths as an array/);
+      expect(callback).not.toHaveBeenCalled();
+      expect(transport).not.toHaveBeenCalled();
+    } finally {
+      restoreLegEnv(saved);
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 
   it('settings naming no agent_command drive from --harness, the command logged; a named one is left to the settings', async () => {
@@ -1075,6 +1104,7 @@ describe('a leg\'s output leaves the runner masked (B-170, R-BTN-144 class 7)', 
       // the stream's last write never completed — read from the environment it was given.
       const script = join(home, 'leak.mjs');
       writeFileSync(script, `export async function run() {
+  if (process.env.BATON_LEG_MASK_ENV !== '["BATON170_TEST_VENDOR"]') throw new Error('missing leg masking policy');
   const key = process.env.BATON170_TEST_API_KEY;
   process.stderr.write('whole key: ' + key + '\\n');
   process.stderr.write('split: ' + key.slice(0, 14) + '\\n' + key.slice(14) + '\\n');
