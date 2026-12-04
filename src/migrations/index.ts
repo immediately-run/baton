@@ -74,6 +74,7 @@ import reviewQuestions from './0165_review_questions.sql';
 import syncBackstop from './0166_sync_backstop.sql';
 import retireRegression from './0167_retire_regression.sql';
 import queueCandidateFacts from './0168_queue_candidate_facts.sql';
+import retireResourceBlocks from './0170_retire_resource_blocks.sql';
 import eventLookups from './0049_event_lookups.sql';
 import alarmIndexes from './0052_alarm_indexes.sql';
 import retention from './0053_retention.sql';
@@ -304,6 +305,7 @@ export const MIGRATIONS: Migration[] = [
   { id: 166, sql: syncBackstop },
   { id: 167, sql: retireRegression },
   { id: 168, sql: queueCandidateFacts },
+  { id: 170, sql: retireResourceBlocks },
   { id: 86, sql: registrationTokens, backfill: (store, _random, now) => {
     const at = now();
     store.exec(`UPDATE credentials SET expires_at = ?, last_used_at = ?

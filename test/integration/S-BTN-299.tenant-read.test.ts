@@ -71,7 +71,7 @@ describe('S-BTN-299 the tenant read (B-202)', () => {
     expect((json.figures as Row[]).map((f) => f.figure)).toEqual((state.capacity.figures as Row[]).map((f) => f.figure));
     for (const name of ['live_runners', 'repositories', 'live_tickets', 'history_rows']) expect(figure(json, name)).toEqual((state.capacity.figures as Row[]).find((f) => f.figure === name));
     // B-203: with the instance-wide listings the state read lists beside them (S-BTN-305).
-    expect(json.needs_you).toEqual({ keys: state.needs_you.keys, capacity: state.needs_you.capacity, instances_unknown: state.needs_you.instances_unknown,
+    expect(json.needs_you).toEqual({ keys: state.needs_you.keys, capacity: state.needs_you.capacity,
       stale_clients: state.needs_you.stale_clients, stale_skills_no_course: state.needs_you.stale_skills.filter((r: { repository_id: string | null }) => r.repository_id == null) });
 
     // The session's answer, at the same instant: the same counts.
