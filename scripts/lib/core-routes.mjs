@@ -187,10 +187,11 @@ export function legacyRoutes(source) {
       if (ts.isIfStatement(n)) {
         const paths = [];
         const then = n.thenStatement;
+        const elseExits = n.elseStatement && hasNullExit(n.elseStatement);
         if (simpleNullBody(then)) {
           // An else-side guard can constrain fallthrough too. Require sequential guards
           // rather than inventorying the next sibling with only the first guard's scope.
-          if (n.elseStatement && hasNullExit(n.elseStatement)) {
+          if (elseExits) {
             throw new Error(`unsupported route guard chain: ${n.expression.getText(file)}; use sequential guards`);
           }
           const accepted = guard(n.expression);
@@ -202,6 +203,11 @@ export function legacyRoutes(source) {
           if (accepted?.paths) addPaths(accepted.paths, next);
           if (n.elseStatement) visit(n.elseStatement, next);
           return next;
+        }
+        // The visitor does not model the negated condition that selects the else arm.
+        // Reject its null exits rather than losing their effect on later routes.
+        if (elseExits) {
+          throw new Error(`unsupported route guard fallthrough in else arm: ${n.expression.getText(file)}`);
         }
         const branchPrefix = pathPrefix(n.expression);
         if (routePredicate(n.expression) && unsupportedNullBody(then, branchPrefix !== null || methodOnly(n.expression))) {

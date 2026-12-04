@@ -1,0 +1,12 @@
+---
+title: B-385 review round 4
+description: Changes requested for route guard fallthrough from an else arm.
+---
+
+[Review of Baton #623](https://github.com/immediately-run/baton/pull/623#pullrequestreview-6182223197)
+at `9da26d7e0eacbccf09ab7efe8c8df81ac2975c4d`. Verdict: changes requested.
+
+- [Blocking: a null guard in an else arm can suppress a later route](https://github.com/immediately-run/baton/pull/623#discussion_r4794461097).
+  Fixed: reject router-level null exits in an else arm, whose entry condition the inventory
+  does not model. Fixtures cover both a braced arm and an else-if, and confirm that a callback
+  returning null does not count as a router exit.

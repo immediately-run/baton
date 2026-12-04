@@ -67,6 +67,19 @@ describe('check:api', () => {
     expect([...legacyRoutes(router(pathScope, 'POST', '/v1/widgets'))]).toEqual(['POST /v1/widgets']);
   });
 
+  it('rejects null exits in an else arm rather than discarding their fallthrough constraints', () => {
+    const router = (body) => `function widgetRoute(req, url) {
+      if (req.method === 'GET') {
+        log();
+      } else ${body}
+      if (req.method === 'POST' && url.pathname === '/v1/widgets') return json({});
+    }`;
+    const guard = "if (!url.pathname.startsWith('/v1/other/')) return null;";
+    expect(() => legacyRoutes(router(`{ ${guard} }`))).toThrow(/unsupported route guard fallthrough in else arm/);
+    expect(() => legacyRoutes(router(guard))).toThrow(/unsupported route guard fallthrough in else arm/);
+    expect([...legacyRoutes(router('{ log(() => { return null; }); }'))]).toEqual(['POST /v1/widgets']);
+  });
+
   it('rejects a route guard block with statements before its null return', () => {
     const router = (body, extra = '') => `function widgetRoute(req, url) {
       if ((!url.pathname.startsWith('/v1/widgets') || req.method !== 'POST')${extra}) ${body}
