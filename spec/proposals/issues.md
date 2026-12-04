@@ -222,8 +222,9 @@ Baton groups when it receives them.
   once, so no leg needs more runs than its course allows (R-BTN-63).
 - **Issue tickets are Baton's for their whole life** (§13, decision 1). They are Baton-born tickets
   that are not jobs: they have no parent (the Baton-born tickets proposal, §3 and §4). The
-  sync never posts, closes or drops one (whether its file's `status` may close it is the Baton-born
-  tickets proposal's open decision 10); a board post that lacks it leaves it live. Like any
+  sync never posts or drops one, and closes one only when a withdrawal is pushed into its file,
+  whose `status` is otherwise `orchestrator` (the Baton-born tickets proposal's decision 10, its
+  §4.2); a board post that lacks it leaves it live. Like any
   Baton-born ticket it is read from Baton's record, not through R-BTN-74's `read`, with Baton's
   version `v<n>` (that proposal, §4.1): its fields, counts and record pointers as they stand. The
   version moves when a field or a stage changes, never on a count, so a report never fails a
@@ -518,7 +519,9 @@ that would delay or stop its stages is a narrowing. That covers:
 - a `course` that does not notify, or notifies later;
 - `requires`, `depends_on` or `needs` that no runner or fact meets;
 - a later `not_before`;
-- `tags` that a delivery leg bars (R-BTN-60).
+- `tags` that a delivery leg bars (R-BTN-60);
+- a withdrawal (`withdrawn`, `superseded`, `deferred`) in place of `orchestrator`, which ends the
+  episode with no resolution.
 
 It is announced as above, naming the ticket and the pusher, and the repository's policy may require
 an owner-approved PR for it, as for any other narrowing.
@@ -820,12 +823,13 @@ test destinations); the runbook shows the `ntfy` channel as the worked example.
 
 ## 13. Decisions
 
-The owner accepted all eight as written on 2026-12-04. Decision 1's last sentence about the file
-follows the Baton-born tickets proposal's decision 8 as decided.
+The owner accepted all eight as written on 2026-12-04. What decision 1 says of the file follows
+the Baton-born tickets proposal's decisions 8 and 10 as decided: the file's fields sync, and a
+withdrawal pushed into it closes the ticket.
 
-1. **Issue tickets are Baton's for their whole life** (§5.4): registered by Baton, never posted,
-   closed or dropped by the sync (closing through its file is the Baton-born tickets proposal's open
-   decision 10), written to the issue store after and never moved by it. This
+1. **Issue tickets are Baton's for their whole life** (§5.4): registered by Baton, never posted
+   or dropped by the sync, closed by it only on a withdrawal pushed into its file (the Baton-born
+   tickets proposal's decision 10), written to the issue store after and never moved by it. This
    changes "every ticket and its body live in the ticket source"
    ([architecture](../../docs/context/architecture.mdx), *The ledger and the cache*). It is one
    case of the Baton-born tickets proposal's decision 1 (#610): episodes are Baton-born tickets

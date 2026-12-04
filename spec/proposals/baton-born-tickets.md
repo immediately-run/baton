@@ -4,7 +4,7 @@ description: "Every ticket lives in Baton; a ticket-source file is optional. A p
 ---
 # Proposal — Baton-born tickets: definitions in git, jobs in Baton, payloads in a content store
 
-**Status:** proposal, not built; the owner decided §12's decisions 1 to 9 on 2026-12-04. When built, its parts join:
+**Status:** proposal, not built; the owner decided §12 on 2026-12-04. When built, its parts join:
 - [BATON_SPEC §4](../BATON_SPEC/04-tickets-syncs-board.md#sec-4) (tickets and the ticket source);
 - [§5](../BATON_SPEC/05-courses.md#sec-5) (the selector, R-BTN-205; outputs, R-BTN-82);
 - [§6.5](../BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-5) (waiting for a time, R-BTN-89);
@@ -34,7 +34,8 @@ The owner, 2026-12-04 (in a Claude Code session), deciding §12: decisions 1 to 
 written; on decision 8, "Tickets first created in baton should behave identically to tickets
 [that] originate from the issue tracker. In other words, creation order should not make a
 difference. If a ticket was created in [Baton] and later … appears in the … issue tracker as a
-file … then it should sync its fields like any other ticket"; and on decision 9, "job".
+file … then it should sync its fields like any other ticket"; on decision 9, "job"; and on
+decision 10, "Dibber when used with baton specifies status value to be 'orchestrator'".
 
 It builds on R-BTN-35 as amended the same day
 ([#607](https://github.com/immediately-run/baton/pull/607), not yet merged): Baton is the source
@@ -148,11 +149,20 @@ exception: it is a job of its canary parent, an arena parent (the issues proposa
   record stays Baton's, as for any ticket (R-BTN-35): the position and history, claims and leases,
   and an episode's counts, which are not fields (§4.1). What the file says of them is shown, never
   taken. For an open episode, a pushed change that would delay or stop its stages is a
-  narrowing (the issues proposal, §7.5). Closure is not a field: whether a file's `status` closes
-  a Baton-born ticket, as it closes any other, is §12's decision 10.
-- **The sync never creates, closes or drops a Baton-born ticket** (until §12's decision 10 says
-  otherwise for closing). A board that posts a recorded
-  file changes only the fields the ticket source owns (R-BTN-35, above); a board without one leaves
+  narrowing (the issues proposal, §7.5).
+- **Its `status` is `orchestrator`** (§12, decision 10), as for every live ticket of a store that
+  names Baton as its coordinator (Dibber's R-DIB-6), whoever created the ticket:
+  - **Done is Baton's alone.** `orchestrator` stays when its course ends it; no tool writes `done`
+    over it, and a `done` pushed into the file is shown, never taken.
+  - **Withdrawal stays the store's word.** A `withdrawn`, `superseded` or `deferred` pushed into
+    the file closes the ticket as withdrawn at the next sync. For an open episode that is a
+    narrowing (the issues proposal, §7.5).
+  - **Where it can be recorded.** A course whose `record` is not `never` is refused at
+    configuration when its ticket source cannot say `orchestrator`, for example a Dibber store
+    whose `.dibber/config.json` names no coordinator.
+- **The sync never creates or drops a Baton-born ticket, and closes one only by a withdrawal in its
+  file** (above). A board that posts a recorded
+  file changes only what the ticket source owns (R-BTN-35, above); a board without one leaves
   the ticket as it is.
 - **Closed by its course.** A job that reaches an end station is closed by Baton, with no
   git.
@@ -538,7 +548,10 @@ The parent's page always shows:
   that record, by Baton's version (§4.1). The Decisions entry "a closed world, a ticket claimable
   only after a post names it" gains the same exception.
 - **R-BTN-35**: a Baton-born ticket's existence, fields, version and closure are Baton's, changed
-  without the ticket source; a recorded file's source-owned fields still win at the next sync (§4.2).
+  without the ticket source; a recorded file's source-owned fields still win at the next sync, and a
+  withdrawal in it closes the ticket; a `done` in it is not taken (§4.2).
+- **§4.2's markdown source**: its `status` row names Dibber's `orchestrator` (R-DIB-6), live,
+  which a recorded file carries (§4.2).
 - **§9.1's claim response**: no `path` for a Baton-born ticket, and its payload pointer.
 - **R-BTN-108, R-BTN-82's schemes**: the `std:content@1` envelope and its pointer (§7).
 - **R-BTN-127, R-BTN-129**: `baton job start`, `baton receive` and the trigger route, as
@@ -594,7 +607,7 @@ The parent's page always shows:
 
 ## 12. Decisions
 
-The owner decided the first nine on 2026-12-04 (the quotes at the top of this page).
+The owner decided all ten on 2026-12-04 (the quotes at the top of this page).
 
 1. **Every ticket lives in Baton; a file is optional** (§4). Open jobs are lost if Baton's
    state is lost, and `"record": "always"` keeps them. *Accepted.*
@@ -616,12 +629,11 @@ The owner decided the first nine on 2026-12-04 (the quotes at the top of this pa
    every edit to an issue ticket's file, and taking only a title and tags.
 9. **The word.** *Decided: "job"* (§3), not "instance", which R-BTN-76's resource instances
    already use.
-10. **Closing through the file** (§4.2). *Open.* R-BTN-35 lists closure apart from fields. A file's
-    `status: done` or `withdrawn` closes a ticket first filed in the ticket source. Decision 8's
-    "creation order should not make a difference" would let it close a Baton-born ticket too.
-    Decision 1, as the issues proposal wrote it, has the sync never close one. For a job, closing it
-    through its file is a withdrawal. For an open episode, it would end its stages with no
-    resolution. If it is taken, that is a narrowing under the issues proposal's §7.5.
+10. **Closing through the file** (§4.2). *Decided: Dibber's `orchestrator` status* (R-DIB-6). A
+    recorded file says `status: orchestrator`. Closing a ticket as done is Baton's record alone, and
+    a `done` pushed into the file is not taken. A withdrawal (`withdrawn`, `superseded`, `deferred`)
+    stays the store's word and closes the ticket as it would any other. For an open episode, it is a
+    narrowing under the issues proposal's §7.5.
 
 ## 13. Order of building
 
