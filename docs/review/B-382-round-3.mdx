@@ -1,0 +1,13 @@
+---
+title: B-382 round 3 review
+description: Records the repeated owner-decision blockers and how they were resolved.
+---
+
+- **Reviewed head:** `6a38d591e8da964d711bb268511b07627aa49fbd`
+- **Review:** [PR #614, round 3](https://github.com/immediately-run/baton/pull/614#pullrequestreview-6173901713)
+- **Verdict:** Changes requested.
+
+No new implementation findings; the resync fix remained in place.
+
+- [Refusal codes](https://github.com/immediately-run/baton/pull/614#discussion_r4787841805) (blocking): The draft's refusal codes still lacked a recorded ruling. The [recorded ruling](https://github.com/immediately-run/baton/pull/614#issuecomment-7390845950) later accepted choice 1b, keeping the refusals given to unknown repositories.
+- [Test retargets](https://github.com/immediately-run/baton/pull/614#discussion_r4787841810) (blocking): The B-272 archive still treated its two test retargets as provisional. The ruling accepted both under choice 2a, and `f146cbd9` recorded them as accepted.

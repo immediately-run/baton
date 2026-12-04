@@ -1,6 +1,6 @@
 ---
 id: B-382
-status: available
+status: done
 topics: [baton]
 owns: {}
 prs: [https://github.com/immediately-run/baton/pull/614]
@@ -11,11 +11,12 @@ tags: [roadmap-item]
 project: baton
 description: "Three findings left open when B-272's PR merged: no test for a helper holding the executor's pipes, and two mismatches between the ticket's criteria and the merged code that the owner decides."
 repos: [baton]
+updated: 2026-12-04
 ---
 
-**Found by:** the review of B-272's PR, round 2 ([`docs/review/B-272-round-2.mdx`](../docs/review/B-272-round-2.mdx)). #363 was merged on 2026-11-25 with these findings open. This is a defect report, not an owner brief.
+**Found by:** the review of B-272's PR, round 2 ([`docs/review/B-272-round-2.mdx`](../../docs/review/B-272-round-2.mdx)). #363 was merged on 2026-11-25 with these findings open. This is a defect report, not an owner brief.
 
-**Spec:** [BATON_SPEC §3.1](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-1) ([R-BTN-47](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-1): every route naming a repository refuses a retired one); [§8.4](../spec/BATON_SPEC/08-runners.md#sec-8-4) (a call's end is its process group's end).
+**Spec:** [BATON_SPEC §3.1](../../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-1) ([R-BTN-47](../../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-1): every route naming a repository refuses a retired one); [§8.4](../../spec/BATON_SPEC/08-runners.md#sec-8-4) (a call's end is its process group's end).
 
 **Depends on:** none.
 
@@ -51,3 +52,5 @@ No new input: the change is a test, and either a spec sentence or the codes two 
 _filed 2026-11-27._
 
 _2026-12-03: available, https://github.com/immediately-run/baton/pull/614._
+
+_2026-12-04: done, https://github.com/immediately-run/baton/pull/614._
