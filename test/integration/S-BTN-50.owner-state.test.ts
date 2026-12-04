@@ -9,6 +9,7 @@
 // pending rows) is test/unit/ownerState.test.ts.
 import { describe, it, expect, beforeEach } from 'vitest';
 import { adminSession, clearRepositoryDispatch, claimItem, course, cutover, endClaim, Git, keyCall, makeApiKey, mirrorCall, placed, register, rows, seedInstanceSettings, setAdminKeys, setClock, setHumanKeys, sessionCall, tick, withCore } from '../helpers';
+import { seedLegacyHeldPlacement } from '../lib/ownerStateFixture';
 import { makeKey, sshsig, type TestKey } from '../lib/sshKeys';
 import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
 import { SECTIONS } from '../../src/core/ownerState';
@@ -170,14 +171,7 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
       if (force) {
         const [held] = await rows<{ sha: string; observation: number }>(
           'SELECT sha, observation FROM held_snapshots WHERE repository_id = ?', 'docs');
-        if (preUpgrade) {
-          // Simulate the cache the old held-post path left alongside the pending import.
-          await withCore((c) => c.store.transaction(() => {
-            c.store.exec(`INSERT INTO ticket_stations (ticket_id, station, path, path_len, to_end, next_leg, next_source, snapshot_sha, observation)
-              VALUES ('docs:A', 'reviewed', ?, 2, 1, 'decide', 'course', ?, ?)`, JSON.stringify(stale.path), held.sha, held.observation);
-            c.store.exec(`INSERT INTO ticket_next_legs (ticket_id, leg, state, ready_since) VALUES ('docs:A', 'decide', 'ready', ?)`, c.now());
-          }));
-        }
+        if (preUpgrade) await seedLegacyHeldPlacement('docs:A', held, stale, 'decide');
         expect((await adminPost('/v1/admin/board/accept', { repository: 'docs', sha: held.sha })).status).toBe(200);
         expect(await target.post({ force: true })).toMatchObject({ status: 200 });
       } else {
