@@ -3445,3 +3445,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** After the hand pushes and retries, B-380's fix leg (on 8aa40e57, after merging main) found nothing to fix: its last run-tests was red only on S-BTN-12 timeouts, and the full suite now passed on the PR (4,330 tests) and on main. It pushed nothing beyond preparation, so B-231 ended it blocked again; the retry keeps the next leg at fix, and no command sends a ticket to run-tests (B-447's owner adopt and route is not built). B-392's fix leg is on the same path
 - **Resolution:** put to the owner: route them (or say how); no further retries, which would loop
 - **Autonomous handling:** a fix leg that finds its red was the host's could hand back to run-tests instead of blocking
+
+## 2026-12-04 17:15 — Sync for B-380's awaiting-sync
+
+- **Host:** bering
+- **Tickets:** B-380
+- **Why it was needed:** B-380 held blocked with awaiting-sync after its fix leg pushed nothing
+- **Resolution:** dispatched baton-sync (run 47373647672, success); awaiting-sync cleared; blocked stays for the owner's routing
+- **Autonomous handling:** -
