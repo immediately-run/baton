@@ -44,6 +44,7 @@ import { hostOf } from './forges/remote';
 import { git, gitText } from './git.mjs';
 import { attestEvidence, type EvidenceAttestation, type EvidencePorts, type UnconfirmedEnd } from './evidence';
 import { outputAttestation, postAttestationParts, syncAttestations } from './output-evidence';
+import { MAX_SIGNED_BODY } from '../core/auth';
 import { SYNC_EVIDENCE, SYNC_UNRANKED } from '../shared/syncProtocol';
 
 const MARKERS_FILE_RETIRED = join('.baton', 'markers.jsonl');
@@ -736,7 +737,8 @@ async function syncWithSources(args: SyncArgs & { sourceCache: string }): Promis
   const batonJsonPath = join(root, '.baton', 'baton.json');
   if (!existsSync(batonJsonPath)) throw new Error(`${root} has no .baton/baton.json — run \`baton repo init\` first`);
   const url = args.url ?? (JSON.parse(readFileSync(batonJsonPath, 'utf8')) as BatonJson).baton_url ?? DEFAULT_URL;
-  const auth = args.auth ?? (args.syncKey ? syncKeyAuth(args.syncKey) : bearerAuth(args.token ?? process.env.BATON_SYNC_TOKEN ?? (await actionsToken(url))));
+  const syncKey = args.auth ? undefined : args.syncKey;
+  const auth = args.auth ?? (syncKey ? syncKeyAuth(syncKey) : bearerAuth(args.token ?? process.env.BATON_SYNC_TOKEN ?? (await actionsToken(url))));
   // R-BTN-197 (B-254): the sync is a client of the API in its own right (the rule lists a
   // person's command, a runner and a sync), so its calls say their version and its warning
   // names it a sync, never a runner.
@@ -826,7 +828,7 @@ async function syncWithSources(args: SyncArgs & { sourceCache: string }): Promis
     post: (body: Record<string, unknown>) => postAttestationParts(body, (part) => {
       if (!('attestation_part' in part)) held = null;
       return asResult(() => api.board(part));
-    }),
+    }, syncKey ? MAX_SIGNED_BODY : undefined),
     isAncestor: async (a: string, b: string) => {
       try {
         git(root, ['merge-base', '--is-ancestor', a, b], { stdio: 'ignore' });

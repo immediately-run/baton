@@ -1,7 +1,10 @@
 // S-BTN-309 work done outside Baton (BATON_SPEC §15): the sync finds, and core places.
 import { expect, it } from 'vitest';
+import { join } from 'node:path';
+import { HOST, call as hostCall } from '#host';
 import homeCreatePr from '../../.baton/courses/create-pr/course.json';
-import { INFERS, course, Git, cutover, rows, claimItem, claimRow, register, advance, endClaim, withCore, seedClaim, seedSyncJournal, setClock, seedRepositoryPolicyIn, setRepositoryRetry, evidenceFound, recommended, placed, syncCall, observe, keyCall } from '../helpers';
+import { INFERS, ORIGIN, course, Git, cutover, rows, claimItem, claimRow, register, advance, endClaim, withCore, seedClaim, seedSyncJournal, setClock, seedRepositoryPolicyIn, setRepositoryRetry, evidenceFound, recommended, placed, syncCall, syncToken, observe, keyCall } from '../helpers';
+import { GitRepo } from '../lib/gitRepo';
 import { makeKey } from '../lib/sshKeys';
 import { CREATE_PR_COURSE, CREATE_SPEC_COURSE, REVIEW_PR_COURSE, stationsPr, stationsReviewPr, type PrFact } from '../../src/defaults/course-pr';
 import { graphOf } from '../../src/core/graph';
@@ -12,6 +15,8 @@ import { reconcileAnswer, type PrExec } from '../../src/defaults/pr-verify';
 import type { SourceTicket } from '../../src/defaults/tickets-markdown';
 import { FIX_START, FIX_START_SCHEMA, noPushFixAnswer, reviewFixAnswer, reviewQuestionOutput } from '../../src/defaults/review-question';
 import { postAttestationParts, syncAttestations } from '../../src/defaults/output-evidence';
+import { MAX_SIGNED_BODY } from '../../src/core/auth';
+import { syncMain } from '../../src/defaults/sync';
 
 const record: OutsideRecord = { sha: null, observed_at: 300, head_accepted_at: 100, runner_pushers: ['runner'], positions: {}, verdict_refs: {}, claim_prs: {}, claim_shas: {}, merge_refs: {} };
 const sha = (n: number) => String(n).padStart(40, 'a');
@@ -619,7 +624,7 @@ it.each(['oversized list', 'oversized envelope'])('accepts a signed outside-work
   const git = await setup();
   const syncKey = await makeKey('ssh-ed25519', 'docs-sync');
   await withCore((core) => core.registry.addSyncKey('docs', syncKey.publicKey, 'sync', 'admin:test', []));
-  const limit = 1 << 20;
+  const limit = MAX_SIGNED_BODY;
   const reading = classify(Array.from({ length: 7200 }, (_, i) => pr(i + 1, { title: 'Deliver B-166',
     url: `https://github.com/org/repo/pull/${String(i).padStart(4, '0')}#\u00e9` })));
   const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
@@ -645,10 +650,46 @@ it.each(['oversized list', 'oversized envelope'])('accepts a signed outside-work
     }
     return { ok: res.status === 200, status: res.status };
   };
-  expect(await postAttestationParts(board, post)).toEqual({ ok: true, status: 200 });
+  expect(await postAttestationParts(board, post, limit)).toEqual({ ok: true, status: 200 });
   expect(staged).toBeGreaterThan(0);
   expect((await keyCall(syncKey, '/v1/sync/head')).json).toMatchObject({ sha: headAfter });
   expect(await rows('SELECT count(*) AS n FROM ticket_evidence WHERE ticket_id = ?', 'docs:B-166')).toEqual([{ n: attestations.length }]);
+});
+
+it.skipIf(HOST !== 'local')('posts a CI bearer board larger than the signed body limit without attestation parts', async () => {
+  const repo = new GitRepo('baton-309-ci-', { origin: 'https://github.com/immediately-run/docs.git' });
+  try {
+    repo.write('.baton/baton.json', JSON.stringify({ courses: [{ id: 'create-pr', version: 3 }] }));
+    repo.write('.baton/courses/create-pr/course.json', JSON.stringify(CREATE_PR_COURSE));
+    repo.write('.baton/tickets.mjs', `export default { tickets: () => ({ closed: [], tickets: Array.from({ length: 800 }, (_, n) => ({
+      id: 'B-' + n, path: 'tickets/B-' + n + '.mdx', course_id: 'create-pr', title: '\\u754c'.repeat(480),
+      requires: [], depends_on: [], blocked_by: [], repos: [], operator_only: false, expedite: false, rank: n,
+    })) }) };`);
+    repo.write('facts.json', '[]');
+    const head = repo.commit();
+    const token = await syncToken();
+    const posts: number[] = [];
+    const logs: string[] = [];
+    const code = await syncMain({ root: repo.dir, url: ORIGIN, factsFile: join(repo.dir, 'facts.json'), token, log: (line) => logs.push(line),
+      transport: async (req) => {
+        if (new URL(req.url).pathname === '/v1/sync/board') {
+          const text = await req.clone().text();
+          const board = JSON.parse(text);
+          expect(board).not.toHaveProperty('attestation_part');
+          expect(board).not.toHaveProperty('attestations');
+          posts.push(Buffer.byteLength(text));
+        }
+        const res = await hostCall(req);
+        if (!res.ok) logs.push(await res.clone().text());
+        return res;
+      } });
+    expect(code, logs.join('\n')).toBe(0);
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toBeGreaterThan(MAX_SIGNED_BODY);
+    expect(await (await syncCall('/v1/sync/head')).json()).toMatchObject({ sha: head });
+  } finally {
+    repo.dispose();
+  }
 });
 
 it('discards staged attestations when the final board omits a part, then accepts a fresh reading', async () => {

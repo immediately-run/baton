@@ -1,7 +1,6 @@
 // R-BTN-82 / S-BTN-48: the same bounded record goes in a close and comes back in sync.
 import { checkOutputs, LOCAL_ID } from '../core/validate';
 import { SYNC_ATTESTATION_BYTES, type PostedAttestation } from '../core/board';
-import { MAX_SIGNED_BODY } from '../core/auth';
 
 const PREFIX = 'Baton-Output: ';
 const MAX = 256 * 1024;
@@ -23,25 +22,27 @@ export function syncAttestations(outside: PostedAttestation[], confirmation: Pos
   return [...outside, ...page(confirmation, capacity), ...page(outputs, limit - capacity)];
 }
 
-/** S-BTN-309: plan the whole reading before posting, including each signed JSON envelope. */
+/** S-BTN-309: bound the attestation list in each post and, if signing, the entire JSON body. */
 export async function postAttestationParts<T extends { ok: boolean }>(
-  body: Record<string, unknown>, post: (body: Record<string, unknown>) => Promise<T>,
+  body: Record<string, unknown>, post: (body: Record<string, unknown>) => Promise<T>, maxBodyBytes = Infinity,
 ): Promise<T> {
   const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
+  const fitsBody = (envelope: Record<string, unknown>) => maxBodyBytes === Infinity || bytes(envelope) <= maxBodyBytes;
   const attestations = (body.attestations as PostedAttestation[] | undefined) ?? [];
-  if (bytes(body) <= MAX_SIGNED_BODY && bytes(attestations) <= SYNC_ATTESTATION_BYTES) return post(body);
+  if (bytes(attestations) <= SYNC_ATTESTATION_BYTES && fitsBody(body)) return post(body);
 
   // Charge one comma per entry; a nonempty array uses one fewer comma.
   const sizes = attestations.map((a) => bytes(a) + 1);
   let remaining = sizes.reduce((sum, size) => sum + size, 0);
-  const capacity = (envelope: Record<string, unknown>) => Math.min(SYNC_ATTESTATION_BYTES - 2, MAX_SIGNED_BODY - bytes(envelope));
+  const capacity = (envelope: Record<string, unknown>) => maxBodyBytes === Infinity ? SYNC_ATTESTATION_BYTES - 2
+    : Math.min(SYNC_ATTESTATION_BYTES - 2, maxBodyBytes - bytes(envelope));
   const parts: Record<string, unknown>[] = [];
   let start = 0;
   const { attestations: _attestations, ...board } = body;
   const final = { ...board, attestation_parts: 0 };
   while (true) {
     final.attestation_parts = parts.length;
-    if (bytes(final) > MAX_SIGNED_BODY) throw new Error('sync board without attestations exceeds the signed body limit');
+    if (!fitsBody(final)) throw new Error('sync board without attestations exceeds the signed body limit');
     if (remaining === 0 || remaining - 1 <= capacity({ ...final, attestations: [] })) break;
 
     const part = { observation: body.observation, attestation_part: parts.length + 1, attestations: [] as PostedAttestation[] };
@@ -49,7 +50,7 @@ export async function postAttestationParts<T extends { ok: boolean }>(
     let end = start;
     let used = 0;
     while (end < sizes.length && used + sizes[end] - 1 <= limit) used += sizes[end++];
-    if (end === start) throw new Error('one sync attestation exceeds the signed body limit');
+    if (end === start) throw new Error('one sync attestation exceeds the per-post limit');
     part.attestations = attestations.slice(start, end);
     parts.push(part);
     remaining -= used;

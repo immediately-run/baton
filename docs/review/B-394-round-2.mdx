@@ -1,0 +1,10 @@
+---
+title: B-394 review round 2
+description: Disposition of the CI board regression, the archive correction, and the pending machine-key decision.
+---
+
+**Round 2:** [review of `781c2eaeb0fd5653702e52ed982de583ed05baad`](https://github.com/immediately-run/baton/pull/634#pullrequestreview-6189272398) requested changes.
+
+- [CI bearer boards were capped by the signed request limit](https://github.com/immediately-run/baton/pull/634#discussion_r4800037541): fixed. Only sync-key posts use the signed body cap; both transports bound each attestation list. S-BTN-309 verifies a CI bearer sync advances the head with an ordinary board over 1 MiB.
+- [Round 1 archive named the wrong commit and link](https://github.com/immediately-run/baton/pull/634#discussion_r4800037558): corrected to the reviewed head and forge review.
+- [Owner decision on machine-key boards](https://github.com/immediately-run/baton/pull/634#discussion_r4800037549): pending; the authorization boundary and machine-key scenario are unchanged. See the [original decision thread](https://github.com/immediately-run/baton/pull/634#discussion_r4798977202).
