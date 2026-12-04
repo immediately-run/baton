@@ -2557,13 +2557,19 @@ export class Claims {
       return { reached: station, finished: false };
     }
     const run = this.runningLeg(c.id);
+    // R-BTN-64 / S-BTN-37: a close can race a sync that removes the running leg or its
+    // station. Refuse the loop as off-graph so the runner can release without claiming a finish.
+    if (e.finished_self_loop && run && (!g || !resolveStation(g, c.station) || !resolveLeg(g, run.leg))) {
+      throw new BatonError('not-eligible', 'off-graph: the running leg or its station is no longer in force', { rule: 1, rule_code: 'off-graph' });
+    }
     // A course no longer in force: nothing to check against; a named outcome finishes the leg.
     if (!g) {
       if (e.finished_self_loop) throw new BatonError('invalid-params', 'finished_self_loop: no course in force');
       return { reached: e.reached ?? c.station, finished: !!run && !!e.reached && e.reached !== c.station };
     }
     const station = resolveStation(g, c.station) ?? c.station;
-    const outcomes = run ? g.legs.get(resolveLeg(g, run.leg) ?? '')?.to ?? [] : [];
+    const leg = run ? resolveLeg(g, run.leg) : null;
+    const outcomes = leg ? g.legs.get(leg)!.to : [];
     const allowed = new Set([station, ...outcomes]);
     let reached = station;
     if (e.reached) {
@@ -2578,9 +2584,17 @@ export class Claims {
     } else if (e.end_reason === 'done' && outcomes.length === 1) {
       reached = outcomes[0];
     }
-    // S-BTN-63: resting at `from` normally gives up the run. A runner suspending after a
-    // completed self-loop explicitly reports it with evidence; the graph must allow that loop.
+    // S-BTN-63 / S-BTN-37: a closed loop counts only in the current graph. If a sync
+    // removed the outcome, the pinned loop can still suspend where it started, even if
+    // the current leg now leaves a different station.
     if (e.finished_self_loop && (reached !== station || !outcomes.includes(reached))) {
+      if (reached === station && run && leg && g.stations.has(station)) {
+        const { graph: pinned } = this.contract(c.id, g);
+        const oldLeg = pinned.legs.get(run.contract_leg ?? run.leg);
+        if (oldLeg?.from.some((from) => resolveStation(g, from) === station && oldLeg.to.includes(from))) {
+          return { reached, finished: false };
+        }
+      }
       throw new BatonError('invalid-params', 'finished_self_loop: the running leg must have its current station as an outcome');
     }
     return { reached, finished: outcomes.includes(reached) && (reached !== station || e.finished_self_loop) };
