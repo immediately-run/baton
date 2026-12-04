@@ -162,14 +162,14 @@ describe('opening the request’s PR with the caller’s forge credential', () =
     };
     await expect(
       openRequestPr({ forge: 'github', host: 'github.com', repo: 'immediately-run/baton', head: 'baton-request/B-3', base: 'main', title: 'T' }, 'tok', unreachable),
-    ).rejects.toThrow('github (github.com) could not open the PR from baton-request/B-3: github was not reached — the request is pushed on baton-request/B-3; open the PR yourself');
+    ).rejects.toThrow('github (github.com) could not open the PR from baton-request/B-3: github was not reached: fetch failed — the request is pushed on baton-request/B-3; open the PR yourself');
   });
 
   it('a refusal is one line naming the forge, its answer, and the branch that is pushed', async () => {
     const { fetchImpl } = answer(403, { message: 'Resource not accessible by integration' });
     await expect(
       openRequestPr({ forge: 'github', host: 'github.com', repo: 'immediately-run/baton', head: 'baton-request/B-2', base: 'main', title: 'T' }, 'tok', fetchImpl),
-    ).rejects.toThrow('github (github.com) could not open the PR from baton-request/B-2: github answered 403 at /repos/immediately-run/baton/pulls — the request is pushed on baton-request/B-2; open the PR yourself');
+    ).rejects.toThrow('github (github.com) could not open the PR from baton-request/B-2: github answered 403 at /repos/immediately-run/baton/pulls: Resource not accessible by integration — the request is pushed on baton-request/B-2; open the PR yourself');
   });
 });
 
