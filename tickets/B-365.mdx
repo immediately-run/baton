@@ -3,7 +3,7 @@ id: B-365
 status: available
 topics: [baton]
 owns: {}
-prs: []
+prs: [https://github.com/immediately-run/baton/pull/599]
 title: B-365 — A runner stops claiming on any repeated host failure, and re-reads rotated keys without a restart
 depends_on: [B-454]
 order: 55
@@ -58,5 +58,7 @@ All inputs are the runner's own process and host. The change only makes the runn
 ## Status
 
 _filed 2026-11-27._
+
+_2026-12-03: available, https://github.com/immediately-run/baton/pull/599._
 
 _2026-12-03: review round 3 asked the owner whether the production no-restart criterion stays here or moves to a separate executor ticket: the deployed Fieldhouse executor has not adopted `src/runner/executor.ts`'s key re-read, and Fieldhouse is outside this ticket's `repos:`. The owner, 2026-12-03 (in a Claude Code session on bering), agreed to move it: the third criterion now asks for the runner's own path (loopback test), and the production criterion goes to a Fieldhouse ticket the owner files there._
