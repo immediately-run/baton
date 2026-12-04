@@ -3317,3 +3317,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-380 was closed at fixed with baton.missing-next and no leg could carry the owner's 2026-12-03 decision. The owner, 2026-12-04: 'push (A)'. Pushed e165b645 to claude/B-380-lease-recovery: recovery from an uncertain sample measures from the sample; S-BTN-2 gains exact/uncertain cases on both sides (both new cold cases fail on cef5a34a); §9.5, B-380's criteria and a history entry state the tradeoff; merged with main. Full npm test: only S-BTN-12's three timeouts, that file alone 27/27; all checks green. No claim held B-380
 - **Resolution:** #617 has no review of e165b645 and Baton will not review it (closed); the merge is left to the owner
 - **Autonomous handling:** -
+
+## 2026-12-04 09:23 — B-395's run-tests outlived 1800 s; retried
+
+- **Host:** bering
+- **Tickets:** B-395
+- **Why it was needed:** run-tests failed: npm run test outlived the gate's bound of 1800 s (the leg's), held non-retryable:spec. Executor 141b907 does not carry BATON_RUN_TESTS_TIMEOUT_S into the leg; bering is draining to move to ee7f5c9
+- **Resolution:** retried with the owner key (baton:retries retry)
+- **Autonomous handling:** -
