@@ -3693,3 +3693,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-452's run-tests (06:48 to 07:03 CET, in a clone at ca2dc358, which contains #659; create-pr has no course source, so legs load from the snapshot's .baton) failed marking the draft ready with UND_ERR_SOCKET: the one repeat met another closed pooled connection, the risk the B-489 build noted. Since #659: B-165 and B-476 green run-tests reached review, B-452 failed. B-476 now in review
 - **Resolution:** dispatched baton-sync (run ) for B-452 (awaiting-sync, attempts left). Put to the owner: a follow-up to B-489 that repeats on a fresh connection outside the keep-alive pool (or drops idle connections before the draft step), by hand
 - **Autonomous handling:** -
+
+## 2026-12-05 07:48 — B-288's fourth implement times out; B-476 back through fix
+
+- **Host:** bering
+- **Tickets:** B-288, B-476, B-452
+- **Why it was needed:** B-288's implement released leg-timeout for the fourth time (about 3 h each; attempt 1 of 3 since the owner's retry). B-476's review asked for changes; its fix finished and run-tests runs again. B-452 retries run-tests
+- **Resolution:** dispatched baton-sync (run 47490721703) for B-288's awaiting-sync; Baton's own attempts continue; no owner retry of B-288 without asking
+- **Autonomous handling:** -
