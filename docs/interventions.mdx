@@ -3613,3 +3613,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-476 and B-291 lost green run-tests again (UND_ERR_SOCKET, EPIPE); nine of nine since the restart. B-476 attempts-exhausted
 - **Resolution:** dispatched baton-sync (run 47469281897). Left B-476 held rather than retry: each retry spends an hour-long leg that fails the same way, and the slot serves implement work instead. B-291 and B-371 keep their own remaining attempts. Resume retries when B-489 lands
 - **Autonomous handling:** B-489
+
+## 2026-12-05 04:15 — B-288 retried after its third timeout; two more dependency decisions
+
+- **Host:** bering
+- **Tickets:** B-288, B-290, B-158, B-163, B-56, B-164
+- **Why it was needed:** B-288's third implement and B-290's implement were released leg-timeout (about 3 h); B-288 attempts-exhausted. Dependency decisions opened for B-158 (needs B-77: held_snapshots still inserted in src/core/sync.ts, S-BTN-13 expects auto-acceptance) and B-163 (needs B-140: no fact-legs endpoint for R-BTN-192). B-56 lost a green run-tests to draft-ready (UND_ERR_SOCKET). B-164 ended at delivered
+- **Resolution:** dispatched baton-sync (run ); retried B-288 on the owner's "4: retry"
+- **Autonomous handling:** -
