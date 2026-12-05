@@ -7,6 +7,7 @@ import { API_KEY, readCapped, verifyAccess, verifyOwner, verifyRequest, verifySy
 import { BatonError, CLIENT_HEADER, NO_STORE, SESSION_COOKIE, VERSIONS_HEADER, clientTooOld, errorResponse, noStore, servedClientVersions, withClientVersions, withSecurityHeaders } from './http';
 import { MAX_DELIVERY, pickDelivery, verifyDelivery } from './webhook';
 import { clientVersionOf, compareVersions, maxVersion, parseClientVersions } from '../shared/versions.mjs';
+import { batonNow } from '../shared/baton.mjs';
 import type { Config } from './ports';
 import { ID_SEGMENT, isScreenPath } from './screens';
 import { keyReadable, sessionReadable } from './actions';
@@ -151,7 +152,7 @@ function forgeNotify(req: Request): Promise<Answer> {
 function delivery(req: Request, env: Config, to: Forward): Promise<Answer> {
   return under('private', async () => {
     if (req.method !== 'POST') throw new BatonError('not-found', 'no such route');
-    const body = await verifyDelivery(req, env.BATON_GITHUB_WEBHOOK_SECRET);
+    const body = await verifyDelivery(req, env.BATON_GITHUB_WEBHOOK_SECRET, batonNow());
     let payload: unknown = null;
     try {
       payload = JSON.parse(new TextDecoder().decode(body));
