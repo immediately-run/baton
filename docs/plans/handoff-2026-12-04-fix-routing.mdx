@@ -1,0 +1,157 @@
+---
+title: "Handoff — routing a green fix back to the gate, 2026-12-04"
+description: "A run-tests red that is only the host's, then a fix leg with nothing to fix, blocks a ticket that only an owner can move. The proposal to write and build: classify host-only reds, a fix leg's evidenced 'not the change's' end, and a pushed head always re-tested. B-380 and B-392 are stuck this way now and are the live test."
+tags: [plans]
+order: 63
+---
+
+# Handoff — routing a green fix back to the gate
+
+The bering supervising session (`45577a3d`) wrote this on 2026-12-04, at the owner's request.
+The owner wants the systematic fix: no ticket should need the owner just because the host
+was slow. The owner also wants B-380 and B-392 used as live tests of that fix. This session
+writes the proposal, builds it, and moves those two tickets through the new paths.
+
+## What happened
+
+1. **The red was the host's.** The last run-tests on B-380 (#617) and on B-392 (#628) was red
+   only on S-BTN-12's three 30 s timeouts in `test/integration/create-pr-forge.test.ts`
+   (filed as [B-481](../../tickets/B-481.mdx)). Those tests pass when their file runs alone. A
+   red always sends a ticket to fix.
+2. **The supervisor pushed the owner's decisions by hand.** This was on the owner's word, after
+   the fix legs refused relayed answers:
+   - #617 → `f8eeca75`: the capped recovery grace, owner decision (b).
+   - #628 → `fcfb5f51`: decision (a), plus `R-BTN-138` added to B-300's history line.
+
+   Each ticket was then retried with the owner key (`baton owner resolve … baton:retries retry`).
+   A retry starts the ticket at the same next leg, fix.
+3. **The fix legs found nothing to fix.** Each merged `main` and ran the full suite on the PR and on
+   `main`, both green, and pushed nothing:
+   - B-380's leg merged `main` → `8aa40e57`; "`npm run test` passed on both PR #617 (`8aa40e57`,
+     4,330 tests) and `main` (`f9e03514`)".
+   - B-392's leg merged `main` → `869cb9c1`; "Verified that the existing B-300 history correction
+     is picked up by the stale-rule guard … No changes were needed or pushed."
+4. **The push check blocked them.** B-231's check (`src/defaults/stub-runtime.ts`,
+   `mustPush`) found no fix beyond preparation, so each leg ended `error.blocked`, then
+   `released:cannot-finish:blocked`. Both tickets are now held `blocked` at `fixed`, next leg fix.
+   Retrying loops back to fix, and nothing an owner key can run today sends a ticket to run-tests.
+
+The same loop cost slots earlier: B-379 on vltava2, and the hand merges of B-377, B-461, B-468
+and B-388, where the supervisor reran S-BTN-12 by hand under the hand rule.
+
+## Why it blocks
+
+Two rules, each sound alone:
+
+- **run-tests treats every failure as the change's.** The host's timeouts make the run red, and
+  red means fix.
+- **R-BTN-131's push rule (B-231, history entry 2026-11-11) is deliberate.** Before it, a fix leg
+  that pushed nothing reported fixed, and the gate retested the unchanged tree up to 30 times.
+  - The history entry rejected comparing the gate's tested tree with its last red's.
+  - It says the leg fails as `cannot-finish:transient`, but the runtime now raises
+    `error.blocked`, which is non-retryable. Find which is right, and where the change came
+    from.
+
+## The proposal to write
+
+Write it as `spec/proposals/green-fix-routing.md`, after the context pages and
+[spec-writing](../context/spec-writing.mdx). Four parts, in this order of value:
+
+1. **run-tests reruns before it reports red (prevents most cases).**
+   - Before reporting red, the leg reruns each failing file alone.
+   - If every failure passes alone, the verdict is green with a host-flaky note. The note
+     records the files, the host and the timings, and it is visible on the board and the PR. The
+     ticket goes on to review.
+   - A failure that comes back when its file runs alone stays red.
+   - Decide:
+     - the rerun's bound under R-BTN-167 and B-464's host bound;
+     - whether a host-flaky green needs a second green before merge;
+     - how S-BTN-371 counts it.
+   - This is the hand rule's "S-BTN-12 timeouts rerun alone", made Baton's. Widen
+     [B-481](../../tickets/B-481.mdx), or file a sibling ticket. B-481 still makes the tests
+     faster.
+2. **A fix leg gets an evidenced "not the change's" end (catches what slips through).**
+   - A new conclusion, named in the proposal, carries three things:
+     - the head tested;
+     - the `main` compared against;
+     - the suite result on both.
+   - Baton accepts it from `fixed` or `pr-open` and sends the ticket to run-tests, at most once
+     per head. A second one on the same head blocks, as now, so B-231's loop stays closed.
+   - S-BTN-371 counts each one.
+   - `fix.md` already tells the agent not to push just to re-trigger the gate. Teach it this end.
+3. **A pushed head always means re-testing.**
+   - A commit on the ticket's branch after the last verdict, from a person or a leg, makes run-tests
+     the next leg, not fix.
+   - Check how this fits R-BTN-39 and R-BTN-203's reconcile legs: evidence of work done outside
+     Baton is their domain. It may be a reconcile conclusion, not a new edge.
+4. **The owner override stays the escape hatch.**
+   - [B-447](../../tickets/B-447.mdx) (`baton ticket adopt --at --next`) covers cases nobody
+     foresaw.
+   - With 1–3 in place, B-380 and B-392 would not have needed it. Say which part makes it
+     unnecessary for each case in "What happened".
+
+For each part the proposal states:
+- the rule text and its home section (§5.8 R-BTN-131 for 2 and 1; check where 3 belongs);
+- an `S-BTN-n` scenario, per R-BTN-31;
+- a silent-failure table with the test that catches each failure;
+- how B-379, B-380 and B-392 would have gone.
+
+## Using B-380 and B-392 as the live test
+
+They stay held until this work is ready to test, and nothing else moves them in the meantime. The
+supervising session keeps the runners, and does not retry or push to either branch. For each
+part, once it is merged and running on bering, take one ticket through it and record the result
+here and in `docs/interventions.mdx`.
+
+**The order.** Part 2 or 3 first. Each can move a stuck ticket without the owner.
+
+- **B-380 tests part 2.**
+  - Retry it once the runner carries the new fix conclusion.
+  - Expect: fix ends "not the change's", with the evidence of `8aa40e57` (or its successor) and
+    `main`, then run-tests, then review.
+- **B-392 tests part 3.**
+  - Its head moved since its last verdict: `fcfb5f51`, then `869cb9c1` from the fix leg's merge of
+    `main`.
+  - Retry it once the runner carries the rule. Expect run-tests next.
+  - If part 3 lands as a reconcile conclusion, the sync's reconcile leg should route it instead.
+    Say which happened.
+- **Part 1 needs no stuck ticket.** The next run-tests on bering that meets S-BTN-12's timeouts
+  tests it: the board should show green with a host-flaky note, then review.
+- **What counts as failure.** A ticket that goes to fix again, or blocks without the new end.
+  Record which rule did not fire and why, before changing anything.
+- **Deploying it.** A change to `src/` reaches production by PR merge (baton-deploy). A change to
+  the runner's legs reaches bering only with a CLI pin the owner approves; say which parts need
+  that.
+
+Ask the owner before any of these:
+- restarting a runner;
+- moving its CLI pin;
+- using the owner key beyond the released CLI's `resolve`.
+
+## What the next session does
+
+1. **Read.** `CLAUDE.md`, `docs/context/`, `spec/BATON_SPEC.md`'s index, then:
+   - §5.8 R-BTN-131 and its 2026-11-11 history entries (B-231, B-230);
+   - R-BTN-39, R-BTN-122, R-BTN-167, R-BTN-203 and S-BTN-371 (§15);
+   - the tickets B-231 (archived), [B-481](../../tickets/B-481.mdx),
+     [B-447](../../tickets/B-447.mdx) and [B-464](../../tickets/B-464.mdx);
+   - `src/defaults/stub-runtime.ts` (`mustPush`), `src/defaults/courses/create-pr/fix.md` and the
+     run-tests leg;
+   - #617 and #628's fix-leg comments.
+2. **Write the proposal.** Include its decisions for the owner.
+3. **Draft the tickets.** Cite the spec by relative links as `CLAUDE.md` says, with ids from the
+   scan. Open one PR, and do not merge it: the owner decides.
+4. **Build.** Once the owner approves, build the tickets through Baton or by hand as the owner says.
+5. **Test.** Run the live test above and record each result.
+6. **Hands off.** Never act on a live Baton, keys, runners or `.github/` beyond what the owner
+   grants this session. The bering session keeps B-380 and B-392 held until then.
+
+## Where things stand (2026-12-04, 18:30)
+
+| Ticket | PR | Head | Board |
+|---|---|---|---|
+| B-380 — capped lease-recovery grace | #617 | `8aa40e57` | held `blocked` at `fixed`, next fix |
+| B-392 — pin confirmation CLI, bearer transport | #628 | `869cb9c1` | held `blocked` at `fixed`, next fix |
+
+Both have green suites, every check green, and the owner's decisions in the code. After review
+approves each, the owner reviews and merges #617. #628's release stays the owner's.
