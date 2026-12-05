@@ -18,6 +18,19 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
+- **2026-12-05 — R-BTN-369: a runner's host may route the CLI's forge requests (B-504).** Rule added: R-BTN-369
+  (a host-set REST origin `BATON_<FORGE>_API_URL` and a token file `BATON_<FORGE>_TOKEN_FILE`, read at each
+  request); rule changed: R-BTN-182 (the trusted runner's reads, which said only "Reads may use a separate URL",
+  use R-BTN-369's settings, and send no credential to "the push URL", not "the gate"); R-BTN-144 (the runner
+  removes both variables from what it hands its executor; class 4 masks the token file's content). Scenario
+  S-BTN-380 added, pending B-504. The two variables apply only together, the base URL is `https` and may carry
+  a path (a gate's `/api/v3`), pages are requested at it as at the forge's, and its rate headers count as the
+  forge's, after an adversarial review of the first draft. Fieldhouse's forge gate holds a host's only
+  forge credential, and a runner's own reads must reach it with a `reader` grant that expires within the hour,
+  but the CLI read `GH_TOKEN` once and always sent a github.com repository's requests to `api.github.com`. The
+  owner, 2026-12-05 (in a Claude Code session), choosing among a Baton change, a host-local relay and a
+  unix-socket read level: "Baton change (Recommended)". The same session parked the gate's shared forge quota
+  in `spec/proposals/hardening.md`: "Add concern to hardening proposals, do not address now".
 - **2026-12-04 — R-BTN-74: a file with Dibber's `page` marker is a page, not a ticket (B-482).** Rule changed:
   R-BTN-74 (the markdown source, and the project pages the sections check does not judge). Dibber marks a page
   `page: project` (its R-DIB-1); a file with an `id`, a `status` and no `page` is a ticket. Baton's two project
