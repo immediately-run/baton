@@ -74,6 +74,7 @@ import reviewQuestions from './0165_review_questions.sql';
 import syncBackstop from './0166_sync_backstop.sql';
 import retireRegression from './0167_retire_regression.sql';
 import queueCandidateFacts from './0168_queue_candidate_facts.sql';
+import snapshotPosters from './0169_snapshot_posters.sql';
 import retireResourceBlocks from './0170_retire_resource_blocks.sql';
 import eventLookups from './0049_event_lookups.sql';
 import alarmIndexes from './0052_alarm_indexes.sql';
@@ -305,6 +306,7 @@ export const MIGRATIONS: Migration[] = [
   { id: 166, sql: syncBackstop },
   { id: 167, sql: retireRegression },
   { id: 168, sql: queueCandidateFacts },
+  { id: 169, sql: snapshotPosters },
   { id: 170, sql: retireResourceBlocks },
   { id: 86, sql: registrationTokens, backfill: (store, _random, now) => {
     const at = now();

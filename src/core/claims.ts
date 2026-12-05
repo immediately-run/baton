@@ -3388,11 +3388,11 @@ export class Claims {
   /** `POST /v1/ui/board/accept`: the owner accepts a held history; the sync's next force post
    *  of it then becomes the head (§7.1). */
   acceptHeld(owner: string, { repository, sha }: { repository: string; sha: string }) {
-    const held = this.rows<{ accepted_at: number | null }>('SELECT accepted_at FROM held_snapshots WHERE repository_id = ? AND sha = ?', repository, sha)[0];
+    const held = this.rows<{ accepted_at: number | null; posted_by: string | null }>('SELECT accepted_at, posted_by FROM held_snapshots WHERE repository_id = ? AND sha = ?', repository, sha)[0];
     if (!held) throw new BatonError('not-found', 'no such held history');
     if (held.accepted_at == null) {
       this.exec('UPDATE held_snapshots SET accepted_at = ? WHERE repository_id = ? AND sha = ?', this.c.now(), repository, sha);
-      this.event('snapshot-accepted', `owner:${owner}`, { sha, held: true, by: 'owner' }, null, null, repository);
+      this.event('snapshot-accepted', `owner:${owner}`, { sha, held: true, by: 'owner', posted_by: held.posted_by }, null, null, repository);
     }
     return { ok: true };
   }
@@ -3712,9 +3712,9 @@ export class Claims {
       this.c.blocks.held(c.ticket_id, false);
     }
     // §7.1: a held history is accepted automatically 24 h after its first post.
-    for (const h of this.rows<{ repository_id: string; sha: string }>('SELECT repository_id, sha FROM held_snapshots WHERE accepted_at IS NULL AND auto_accept_at <= ?', now)) {
+    for (const h of this.rows<{ repository_id: string; sha: string; posted_by: string | null }>('SELECT repository_id, sha, posted_by FROM held_snapshots WHERE accepted_at IS NULL AND auto_accept_at <= ?', now)) {
       this.exec('UPDATE held_snapshots SET accepted_at = ? WHERE repository_id = ? AND sha = ?', now, h.repository_id, h.sha);
-      this.event('snapshot-accepted', 'alarm', { sha: h.sha, held: true, by: 'auto-accept' }, null, null, h.repository_id);
+      this.event('snapshot-accepted', 'alarm', { sha: h.sha, held: true, by: 'auto-accept', posted_by: h.posted_by }, null, null, h.repository_id);
     }
     return failed;
   }

@@ -56,6 +56,17 @@ describe('ticketsMarkdown', () => {
     expect(tickets.map((t) => t.id).sort()).toEqual(['C', 'O', 'S', 'U']);
   });
 
+  it('S-BTN-43: a page is not a ticket: page: project with a status, and the older kind: project (B-482)', () => {
+    const { tickets, closed } = ticketsMarkdown([
+      file('projects/new.md', 'id: new\nstatus: active\npage: project'),
+      file('projects/both.md', 'id: both\nstatus: active\npage: project\nkind: project'),
+      file('projects/old.md', 'id: old\nstatus: active\nkind: project'),
+      file('T-1.md', 'id: T-1\nkind: ticket\nproject: new'),
+    ]);
+    expect(tickets.map((t) => t.id)).toEqual(['T-1']);
+    expect(closed).toEqual([]);
+  });
+
   it('a file without an id, or not markdown, is not a ticket', () => {
     const { tickets } = ticketsMarkdown([file('no-id.md', 'title: nothing'), { path: 'img.png', text: '---\nid: X\n---\n' }]);
     expect(tickets).toEqual([]);
