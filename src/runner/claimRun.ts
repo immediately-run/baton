@@ -15,9 +15,9 @@ import { sourceContext, advanceHome, claimScratch, courseOf, dropCourse, ensureS
 import { LEG_PROCESS, authStatus, type Brief, type ExecOptions, type Executor, type Handle, type Running, type SessionKind } from './executor';
 import { HOST_CHECK_END, HOST_PLACEMENT_END, isPlacementFailure, type HostCheck } from './placement';
 import { LegChannel, channelPath, type ChannelAnswer, type ChannelRequest } from './channel';
-import { LEG_MASK_ENV, MIN_SECRET_BYTES, createLegMasker, failureDetail, maskLegOutput, maskStderrLine, namesASecret, secretValues } from './mask';
+import { LEG_MASK_ENV, MIN_SECRET_BYTES, createLegMasker, failureDetail, maskLegOutput, maskStderrLine, maskedOutputsJson, namesASecret, refusalDetail, secretValues } from './mask';
 import { checkEnd, type Output } from '../core/validate';
-import { checkedOutputs, checkMoveOutputs, decide, refusalKind, runNumber, shortWaitSpent, waitState } from './protocol';
+import { checkedOutputs, checkMoveOutputs, decide, refusalKind, runNumber, settleRefusedEnd, shortWaitSpent, waitState } from './protocol';
 import { passesOf } from '../core/graph';
 import { leaseLostFrom, type PersistedClaim, type StateFile } from './state';
 import { bareTicketId } from '../defaults/ticket-state';
@@ -1372,7 +1372,7 @@ export class ClaimRun {
         return { settle: { end_reason: 'released:course-changed', reached: body.reached ?? fallbackStation, ...(body.leg ? { next: body.leg } : {}) } };
       }
       // The leg's outputs did not meet its arrival: the leg is given up where the claim rests.
-      if (kind === 'contract-output') return { settle: { end_reason: 'released:cannot-finish:contract-output' } };
+      if (kind === 'contract-output') return { settle: this.outputRefusalFor(claimId)(e, body.outputs) };
       // The suspension arrives where the advance would have (R-BTN-109): its outputs go with it,
       // so a refusal for any other reason still suspends rather than failing the entry (3-r3-2).
       this.advanceRefusal = e;
@@ -1924,6 +1924,32 @@ export class ClaimRun {
    * end the network ate is parked and retried on every beat until Baton answers. */
   private advanceRefusal?: BatonRefusal;
 
+  /** S-BTN-378: keep the cause, and keep refused envelopes out of Baton's ledger. */
+  private outputRefusalFor(claimId: number) {
+    const secrets = [...this.legSecrets, ...secretValues(process.env, this.o.maskEnv)].sort((a, b) => b.length - a.length);
+    const run = this.place.run_id;
+    const view = this.state.view;
+    const client = this.o.api.client;
+    return (refusal: BatonRefusal, outputs: unknown) => {
+      const unsupported = refusal.unsupported;
+      if (!unsupported || maskLegOutput(unsupported, secrets) !== unsupported) {
+        return { end_reason: 'released:cannot-finish:contract-output', detail: refusalDetail(refusal.message, secrets) };
+      }
+      if (run && Array.isArray(outputs) && outputs.length) {
+        const record = { claim_id: claimId, refused_run: run, outputs_json: maskedOutputsJson(outputs, secrets) };
+        try {
+          writeFileSync(`${view}.${run}.refused.jsonl`, `${JSON.stringify(record)}\n`, {
+            flag: 'wx', mode: 0o600,
+          });
+        } catch (e) {
+          if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+          // A replay of this same run leaves the original spool entry in place.
+        }
+      }
+      return { end_reason: 'released:unsupported', unsupported, detail: refusalDetail(`${client}: ${refusal.message}`, secrets) };
+    };
+  }
+
   private async finish(claimId: number, body: Record<string, unknown>, handoff: string | null,
     timeoutHandoff?: () => Promise<string | null>): Promise<ClaimOutcome> {
     // A fence may land while a hook is already in flight. Do not report its result.
@@ -1949,9 +1975,15 @@ export class ClaimRun {
     // R-BTN-202 (B-248): an end that finishes a leg run under a local order says who gave it.
     if (this.localOrder && body.local_order === undefined) body = { ...body, local_order: this.localOrder };
     this.localOrder = null;
+    const outputRefusal = this.outputRefusalFor(claimId);
+    const settle = (sent: Record<string, unknown>, refusal: BatonRefusal) => {
+      const replacement = settleRefusedEnd(sent, refusal.ruleCode, (outputs) => outputRefusal(refusal, outputs));
+      if (replacement) this.o.log(`baton: ${ticket}'s outputs were refused (${replacement.detail}) — the leg is given up`);
+      return replacement;
+    };
     try {
       const reply = await this.o.api.end(claimId, body);
-      if (reply?.end_reason === 'released:course-changed') body = { ...body, end_reason: reply.end_reason };
+      if (reply?.end_reason === 'released:course-changed' || reply?.end_reason === 'released:cannot-finish:transient') body = { ...body, end_reason: reply.end_reason };
     } catch (e) {
       if (e instanceof BatonRefusal && e.code === 'claim-ended') {
         // Baton already ended it (a stale-board release under a sync, §6.5) — its end stands.
@@ -1960,7 +1992,7 @@ export class ClaimRun {
         // A 5xx is a Baton that could not answer, not one that refused: park it like a
         // transport failure, or the orphan path would re-end the claim with another reason.
         this.o.log(`baton: the end of ${ticket} did not reach Baton (${e.message}) — retried on every beat`);
-        this.sidecar.parkEnd(claimId, body);
+        this.sidecar.parkEnd(claimId, body, settle);
       } else if (e instanceof BatonRefusal && e.ruleCode === 'leg-timeout' && body.end_reason !== 'released:leg-timeout') {
         // Delivery may win even after close, without the heartbeat reply reaching us yet.
         // Keep the audit and provenance, but do not report the refused leg outcome.
@@ -1970,13 +2002,12 @@ export class ClaimRun {
       } else if (e instanceof BatonRefusal && refusalKind(e.ruleCode) === 'contract-output' && !String(body.end_reason).startsWith('released:')) {
         // R-BTN-109: a completed end whose outputs fail its station's entry gives the leg up, as
         // a refused advance does — an output contract failure (R-BTN-82).
-        this.o.log(`baton: ${ticket}'s outputs do not meet its arrival (${e.message}) — the leg is given up`);
-        return await this.finish(claimId, { end_reason: 'released:cannot-finish:contract-output' }, handoff, timeoutHandoff);
+        return await this.finish(claimId, settle(body, e)!, handoff, timeoutHandoff);
       } else if (e instanceof BatonRefusal) {
         throw e;
       } else {
         this.o.log(`baton: the end of ${ticket} did not reach Baton (${msg(e)}) — retried on every beat`);
-        this.sidecar.parkEnd(claimId, body);
+        this.sidecar.parkEnd(claimId, body, settle);
       }
     }
     this.ended = true;

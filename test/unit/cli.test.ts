@@ -1128,7 +1128,7 @@ describe('the client versions the CLI states and answers (R-BTN-197, B-254)', ()
   });
 
   it('clientVersion names the package version, +dev from this checkout (B-138\'s guard)', () => {
-    expect(clientVersion()).toMatch(/^baton\/\d+\.\d+\.\d+\+dev$/);
+    expect(clientVersion()).toMatch(/^baton\/\d+\.\d+\.\d+\+dev\.[0-9a-f]{12}$/);
   });
 
   it('send carries Baton-Client and warns once below the recommendation, the command still running', async () => {
