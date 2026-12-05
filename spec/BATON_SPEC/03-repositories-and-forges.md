@@ -345,6 +345,25 @@ route, with the events and fields the table lists for it, is
   - The `branch` course, which reads the home repository's git alone, is not built:
     [the proposal](../proposals/branch-course.md).
 
+- **R-BTN-369 (a runner's host may route the CLI's forge requests).** `status: specified B-504`
+  The runner's host environment may name, per forge, a REST origin `BATON_<FORGE>_API_URL` and a
+  token file `BATON_<FORGE>_TOKEN_FILE`, `<FORGE>` being the forge's name in capitals
+  (`BATON_GITHUB_API_URL`). They apply to the repositories on that forge's public host.
+  - **The origin.** With it set, every REST request the CLI makes on the host with a credential
+    for such a repository goes to that origin in place of the forge's API origin: the fact
+    adapter's (R-BTN-96), the trusted runner's reads (R-BTN-182) and every other one. A request
+    the CLI makes with no credential keeps the forge's origin. Pages follow the `Link` the
+    origin answers. Links drawn for people stay under `web_base` (R-BTN-92). The CLI makes no
+    such request through the forge's own command-line client.
+  - **The token file.** With it set, the CLI reads the file at each request and sends its
+    content as it would send `<FORGE>_TOKEN`, and ignores that variable and `GH_TOKEN`. So a
+    token the host replaces in the file is used from the next request. A missing, unreadable or
+    empty file fails that request, naming the variable, and no other credential is tried.
+  - **Where they come from.** The CLI takes neither setting from repository content, a ticket or
+    a leg, and passes neither into a leg's environment (R-BTN-144).
+  - **Git.** Git's own transport is the host's git configuration's (a `url.<base>.insteadOf`
+    rewrite, a credential helper), which Baton neither sets nor reads.
+
 - **R-BTN-139 (on a forge, only pushers' writes count).** `status: built B-46 B-119` The fact adapter marks every PR,
   comment, review and approval `pusher` or not, once per sync run. Standard station functions
   read only pushers' facts; the adapter exports `pusher` to a course's own `sync.mjs`; whatever

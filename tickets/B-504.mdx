@@ -1,0 +1,54 @@
+---
+title: "B-504 — A runner's host routes the CLI's forge requests: a REST origin and a token file read at each request"
+id: B-504
+project: baton
+status: available
+updated: 2026-12-05
+repos:
+  - baton
+tags:
+  - roadmap-item
+order: 146
+tier: judgement
+description: "R-BTN-369: the host may set BATON_<FORGE>_API_URL and BATON_<FORGE>_TOKEN_FILE; every credentialed REST request the CLI makes on the host for that forge's repositories goes to the origin with the file's token, read at each request, so Fieldhouse's forge gate can serve a runner's own reads with a reader grant it renews hourly."
+topics:
+  - baton
+owns: {}
+prs: []
+depends_on: []
+---
+
+**Brief:** the owner, 2026-12-05 (in a Claude Code session), choosing how a runner's own forge reads reach Fieldhouse's forge gate, which holds the host's only forge credential: "Baton change (Recommended)": a host-set forge endpoint and a token file re-read at each request, over a host-local relay or a unix-socket read level. Fieldhouse renews the runner's `reader` grant before it expires and rewrites the file; Baton only reads it.
+
+**Spec:** [BATON_SPEC §3.4](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4) ([R-BTN-369](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4), new; [R-BTN-96](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4) the fact adapter), [BATON_SPEC §12.8](../spec/BATON_SPEC/12-security.md#sec-12-8) ([R-BTN-182](../spec/BATON_SPEC/12-security.md#sec-12-8): the trusted runner's reads use the same settings), [BATON_SPEC §8.4](../spec/BATON_SPEC/08-runners.md#sec-8-4) ([R-BTN-144](../spec/BATON_SPEC/08-runners.md#sec-8-4): neither variable reaches a leg). Scenario [S-BTN-380](../spec/BATON_SPEC/15-verification.md#scenarios). FIELDHOUSE_SPEC R-FH-90 and R-FH-91 (the gate; the `reader` grant).
+
+**Depends on:** none.
+
+**Related:** fieldhouse's forge-gate wiring tickets, whose runner `reader` grant writes the token file this ticket reads.
+
+### What to build
+
+1. **One resolver** for a forge's REST origin and credential, used everywhere the CLI sends a credential to a forge's REST API on a runner's host: `forgeClient` in `src/defaults/forges/index.ts` (the fact adapter's reads included, line 320's `reader.github` call), `src/defaults/request.ts` (opening a request's PR), `src/defaults/forge.ts` and `cli/baton.mjs`'s `forgeApi` (reading a code repository's ids). With `BATON_<FORGE>_API_URL` set, the origin is that value for a repository on the forge's public host (`publicHost`), else today's. A request sent with no credential (`src/runner/contracts.ts`'s `verifiedArtifactBase`) keeps the forge's origin.
+2. **The token file.** With `BATON_<FORGE>_TOKEN_FILE` set, read the file at each request (no cache), trim one trailing newline, and send it as `<FORGE>_TOKEN` is sent today; ignore `<FORGE>_TOKEN` and `GH_TOKEN`. A missing, unreadable or empty file fails that request with an error naming the variable, never the value, and tries no other credential.
+3. **No forge CLI.** With either variable set, `forgeClient` never falls back to `gh` (its `cli` path).
+4. **Not in a leg.** Add both variable names to what the runner strips from a leg's environment (R-BTN-144's list), and to the masked values where a value is involved (the file's content, if the CLI ever logs a request).
+5. **Settings come from the host only:** read from the runner's process environment, never from `.baton/baton.json`, a ticket or a brief.
+
+### Tests
+
+- S-BTN-380, in the forge adapter's tests with a fake fetch: requests for a `github.com` repository go to the set origin with the file's token; a second request after the file is rewritten sends the new token; pages follow the origin's `Link`; an empty file fails naming `BATON_GITHUB_TOKEN_FILE` and sends neither `GH_TOKEN` nor `GITHUB_TOKEN`; `verifiedArtifactBase` still goes to `api.github.com`; a leg's environment holds neither variable.
+- Move S-BTN-380 out of `spec/scenarios-pending.json` and set R-BTN-369's status to `built B-504`.
+
+### Do not
+
+- Set or read git's configuration: git's transport to the gate is the host's (`url.<base>.insteadOf` and a credential helper, Fieldhouse's).
+- Add a route list or anything gate-specific: the origin is an opaque REST origin.
+
+### Exit criteria
+
+- [ ] `npm test` and `npm run typecheck` pass
+- [ ] `npm run check:spec` and `npm run check:wiki` pass
+
+## Status
+
+_(filed 2026-12-05 with R-BTN-369, at the owner's choice above.)_

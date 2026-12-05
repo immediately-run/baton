@@ -29,7 +29,7 @@ is stale. Never edit it by hand.
 | | 3.1 The registry | R-BTN-47, R-BTN-92, R-BTN-138, R-BTN-61 |
 | | 3.2 Who may post a board | R-BTN-93, R-BTN-15, R-BTN-156 |
 | | 3.3 Triggering a sync | R-BTN-94, R-BTN-73, R-BTN-95, R-BTN-105 |
-| | 3.4 Reading the forge | R-BTN-96, R-BTN-139, R-BTN-140, R-BTN-141 |
+| | 3.4 Reading the forge | R-BTN-96, R-BTN-369, R-BTN-139, R-BTN-140, R-BTN-141 |
 | [`04-tickets-syncs-board.md`](BATON_SPEC/04-tickets-syncs-board.md) | **4. Tickets, syncs and the board** | — |
 | | 4.1 The `.baton/` folder and the registry | R-BTN-51, R-BTN-48 |
 | | 4.2 What a sync runs | R-BTN-74, R-BTN-203 |
@@ -309,6 +309,7 @@ is stale. Never edit it by hand.
 | R-BTN-204 | repository members | [`11-people.md`](BATON_SPEC/11-people.md) | specified | B-338 | — | — |
 | R-BTN-205 | the selector chooses the next leg | [`05-courses.md`](BATON_SPEC/05-courses.md) | specified | B-352, B-353, B-354, B-355, B-356 | — | `test/integration/S-BTN-312.missing-next.test.ts` |
 | R-BTN-368 | release soak | [`11-people.md`](BATON_SPEC/11-people.md) | built | — | `src/core/soak.ts` | `test/integration/S-BTN-368.soak.test.ts`, `test/unit/soak-cli.test.ts` |
+| R-BTN-369 | a runner's host may route the CLI's forge requests | [`03-repositories-and-forges.md`](BATON_SPEC/03-repositories-and-forges.md) | specified | B-504 | — | — |
 
 ## Scenarios
 
@@ -536,6 +537,7 @@ is stale. Never edit it by hand.
 | S-BTN-376 | the forge fails a push | [`15-verification.md`](BATON_SPEC/15-verification.md) |
 | S-BTN-377 | preserve implement work | [`15-verification.md`](BATON_SPEC/15-verification.md) |
 | S-BTN-379 | a closed forge connection | [`15-verification.md`](BATON_SPEC/15-verification.md) |
+| S-BTN-380 | a host-routed forge | [`15-verification.md`](BATON_SPEC/15-verification.md) |
 
 ## Gates
 
