@@ -1,0 +1,57 @@
+---
+id: B-509
+status: available
+topics: [baton]
+owns: {}
+prs: []
+title: "B-509 — The content store: payloads and outputs as std:content@1 pointers (the Baton-born tickets proposal, step 3)"
+depends_on: [B-508, B-299]
+tags: [roadmap-item]
+project: baton
+description: "Step 3 of the Baton-born tickets proposal: a deployment-provided, content-addressed and encrypted store for jobs' inputs and outputs, with Baton holding only std:content@1 pointers; the CLI's --input, leg access, outputs attested without git, and the store's failures."
+repos: [baton]
+---
+
+**Brief:** the owner, 2026-12-03: "write the Baton-born tickets proposal, with a content store for payloads"; on 2026-12-04, decisions 3 (job outputs are attested, not confirmed from git) and 4 (the content store is the deployment's, with Baton holding pointers only) accepted.
+
+**Spec:** [the Baton-born tickets proposal](../spec/proposals/baton-born-tickets.md), `spec/proposals/baton-born-tickets.md` §4.3, §7 and §9's rows 10 and 11; step 3 of its §13. The rules it amends, per its §11: [BATON_SPEC §5.5](../spec/BATON_SPEC/05-courses.md#sec-5-5) [R-BTN-108](../spec/BATON_SPEC/05-courses.md#sec-5-5) and [R-BTN-82](../spec/BATON_SPEC/05-courses.md#sec-5-5) (the `std:content@1` envelope and pointer, and outputs attested without git), [BATON_SPEC §5.3](../spec/BATON_SPEC/05-courses.md#sec-5-3) [R-BTN-83](../spec/BATON_SPEC/05-courses.md#sec-5-3), and [BATON_SPEC §8.4](../spec/BATON_SPEC/08-runners.md#sec-8-4) [R-BTN-144](../spec/BATON_SPEC/08-runners.md#sec-8-4) (the payload key, masked from legs).
+
+**Depends on:** [B-508](B-508.mdx), [B-299](B-299.mdx).
+**Used by:** [B-510](B-510.mdx).
+
+B-508 gives jobs and the trigger request; B-299 builds R-BTN-144's masking, which the payload key needs (the proposal §7 and §13).
+
+### Why
+
+Baton holds filter fields, never content (R-BTN-33), yet a webhook or a message carries a body, and a job without a file has no git to put its outputs in. The content store holds both, outside Baton, and Baton keeps only digests and pointers.
+
+### What to build
+
+1. **The store** (§7): an S3-compatible bucket, or a directory on a single host; one store id per repository, and a pointer naming any other id refused by Baton and every runner; objects keyed `<arena>/<digest>`, written once.
+2. **`std:content@1`**: `{store, digest, size, media_type, key_id?}`, all filter fields, the digest of the stored bytes; admitted without git.
+3. **Encryption** in every bucket store, with the arena's payload key held on the hosts like any runner secret and masked from legs; key rotation keeping old key ids for the longest retention; a lost key ends a read `undecryptable`, final, with an issue.
+4. **Bounds and retention**: 1 MiB by default, up to 32 MiB per parent; the store's lifecycle at least the parents' longest retention, checked at configuration; Baton marks a pointer `expired` past it and never fetches or deletes.
+5. **Inputs**: `baton job start <parent> --input <file>` writes the payload to the store and sends its pointer; the runner fetches, verifies the digest, decrypts and hands the leg a file. A leg never holds the store's credential or the key.
+6. **Outputs** (§4.3): a job's outputs as `std:content@1` pointers, attested by the leg's holder at the end and digest-checked by the runner before the end is posted; entry checks and selectors read them as confirmed outputs.
+7. **Failures**: the store unreachable is `error.transient` under R-BTN-122's retries; a digest mismatch is `contract-input`, held at once, with an issue naming the pointer; expired or undecryptable is final, with an issue.
+8. **The spec**: the rules above amended in place, with their scenarios.
+
+### Trust
+
+The store's credentials and the payload key stay on the runner and receiver hosts; Baton holds neither, and a leg sees neither (masked under R-BTN-144). A payload is untrusted input to a leg, handed over as data (`docs/security-model.mdx`, *Authority and data*). A job's outputs are as trustworthy as the runner that held it; a course whose outputs another repository depends on declares `"record": "always"` (B-511). This ticket builds the code; it reads, copies or adds no real credential or key.
+
+### Invariants
+
+- Baton never fetches, stores or deletes payload bytes.
+- No leg can read the store's credential or the payload key.
+- A digest mismatch is never retried as transient.
+
+### Exit criteria
+
+- [ ] §9 rows 10 and 11 have their fault-injection tests, on both hosts, with a fake store that refuses, corrupts, expires and times out.
+- [ ] A test shows a leg's environment and output masking hide the payload key.
+- [ ] The amended rules and their named scenarios are in BATON_SPEC; `npm run check:spec`, `npm run typecheck` and `npm test` are green.
+
+## Status
+
+_filed 2026-12-05 from the proposal's §13, step 3. The id is the next free number by the scan: this session had no Baton key for the coordinator._
