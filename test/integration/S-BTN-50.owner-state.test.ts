@@ -87,7 +87,7 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     const triggerRows = () => rows("SELECT unblocked_trigger FROM repositories WHERE id = 'docs'");
     expect((await keyCall(owner, '/v1/owner/docs/settings', { unblocked_trigger: trigger }, 'PUT')).status).toBe(200);
     // The pre-upgrade registry edit left the trigger behind when dispatch was disabled.
-    if (mismatch) await rows("UPDATE repositories SET dispatch = NULL WHERE id = 'docs'");
+    if (mismatch) await clearRepositoryDispatch('docs');
     expect(await triggerRows()).toEqual([{ unblocked_trigger: stored }]);
     expect((await adminPost('/v1/admin/freeze')).status).toBe(200);
     await mirrorCall('/v1/sync/events?after=1000000');
