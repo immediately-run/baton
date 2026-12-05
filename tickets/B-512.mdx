@@ -1,0 +1,60 @@
+---
+id: B-512
+status: available
+topics: [baton]
+owns: {}
+prs: []
+title: "B-512 — Dibber's coordinator prints the whole ticket id, and Baton pins the Dibber that takes it"
+depends_on: []
+order: 1311
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: "baton tickets next ticket-<prefix> --coordinator prints the whole id, not the bare number, so Dibber takes the id Baton gives as it is (Dibber DIB-41); Baton's Dibber pin moves to the release that carries DIB-41, in the same change."
+---
+
+**Brief:** the owner, 2026-12-05, in a Claude Code session: "When used with Baton, Dibber gets ticket IDs from baton (including prefix), and takes the as they are, accepting anything the baton server provides (regardless of prefix)." and "yes, file both and open the Dibber PR". This line was written by that session's agent, so it is the owner's only once the owner approves the PR that lands it.
+
+**Spec:** [BATON_SPEC §4.3](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-3) ([R-BTN-199](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-3), the CLI's `--coordinator`), [BATON_SPEC §4.2](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2) ([R-BTN-74](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2), Dibber as the ticket writer).
+
+**Depends on:** none.
+
+**Waits on:** a Dibber release that carries DIB-41 (immediately-run/dibber#48), which the owner tags and publishes; this ticket names its version.
+
+**Related:** B-326 (ticket files are Dibber's to write, Baton its coordinator), B-482.
+
+### What is wrong today
+
+`baton tickets next ticket-<prefix> --coordinator` prints Baton's number alone (`512`), and Dibber puts its configured `prefix` in front. The id is then Dibber's to spell, not Baton's: Baton hands out a number under a kind, and the id that reaches git is assembled on the other side. The owner's rule is that Dibber takes the id Baton gives, prefix included, as it is.
+
+Dibber DIB-41 makes Dibber ready for that. In a store whose `.dibber/config.json` names a coordinator, `dibber check` no longer compares ids with `prefix`, so this store's 66 `R3-…` tickets stop being R-DIB-14 errors. `coordinator.next` may also print a whole id on its last line, which Dibber takes as it is; a bare number still gets the prefix. Baton's pin, `DIBBER_VERSION` in `src/defaults/dibber.ts`, is `0.4.0`, which refuses anything but a number.
+
+### What to build
+
+1. **The whole id.** With `--coordinator`, `baton tickets next ticket-<prefix>` prints `<prefix>-<number>` on its last line, with the prefix spelled as `.baton/baton.json`'s `ticket_prefix` spells it (`B-512`, not `b-512`). Other kinds (`rule`, `scenario`, `gate`, `migration`) and the command without `--coordinator` print what they do today.
+2. **The pin.** `DIBBER_VERSION` moves to the Dibber release that carries DIB-41, in the same change as step 1. A Dibber from before DIB-41 refuses a whole id ("the coordinator must print a decimal ticket number"), so Baton never prints one to a Dibber it does not pin. `baton repo init`, or the check that reads `.baton/baton.json`'s `dibber`, says so when that setting pins a version older than the release that carries DIB-41.
+3. **The spec.** R-BTN-199's CLI bullet says `--coordinator` prints the whole id; amend R-BTN-74 if it names the bare number. Add a `spec/BATON_SPEC_HISTORY.md` entry naming the rules and the scenario.
+4. **The words.** The `--coordinator` help in `src/defaults/sequences.ts` and `src/defaults/tickets.ts`, and the comment in `src/defaults/dibber.ts`, say "the id", not "the number".
+
+Out of scope: the `R3-…` ids themselves, which keep their names (R-DIB-4) and need nothing more once Dibber takes a coordinated store's ids whatever their prefix; the R-DIB-11 warnings.
+
+### Trust
+
+None new. The coordinator's output is still Baton's own allocation from R-BTN-199's route. Dibber accepts it only if it has R-DIB-4's shape and is free in the store and on known branches. The pin is still a release version, never a command.
+
+### Invariants
+
+- Git stays the record (R-BTN-1): the printed id is the one written to git, and the CLI never reads it back from Baton.
+- `--coordinator` still prints Baton's allocation or refuses. It never scans.
+- No Dibber that Baton pins refuses the coordinator's output.
+
+### Exit criteria
+
+- [ ] A unit test: `tickets next ticket-B --coordinator` against a stub Baton that answers `{kind: "ticket-b", number: 512}` prints `B-512` as its last line, and `tickets next rule --coordinator` still prints the number.
+- [ ] `DIBBER_VERSION` names the release that carries DIB-41, and a test pins it there.
+- [ ] `dibber new` with this repository's `.dibber/config.json` and a stub coordinator printing `B-512` writes `tickets/B-512.mdx` (the pinned Dibber, or `BATON_DIBBER` pointing at it).
+- [ ] R-BTN-199 amended, with `npm run spec:impact` on it, and its scenario named (S-BTN-189 or the R-BTN-199 one); `npm test` (or the touched suites, the lint and the checks) and `npm run typecheck` green.
+
+## Status
+
+_filed 2026-12-05. The id is the next free number by the offline scan (`node cli/baton.mjs tickets next ticket-B --offline`); Baton's coordinator was not asked, so check it before claiming._
