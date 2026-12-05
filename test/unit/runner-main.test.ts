@@ -1717,9 +1717,11 @@ describe('S-BTN-378 unsupported protocol entries', () => {
       const publisherNamed = 'synthetic named archive value';
       const publisherHostNamed = 'synthetic value named only by runner.json';
       const publisherNumber = 12345678;
+      const publisherComposite = [314159, 265358];
       const refusedOutputs = [{ ...outputs[0], value: {
         text: `useful work: ${publisherToken}, ${publisherNamed}, ${publisherHostNamed}`,
         numbers: [publisherNumber, 42],
+        composite: publisherComposite,
         [publisherNamed]: 'unaffected value',
         '***': 'existing field',
       } }];
@@ -1770,14 +1772,16 @@ describe('S-BTN-378 unsupported protocol entries', () => {
           const args = ['cli/baton.mjs', 'archive-refused', state.view, run_id!, 'baton.test', 'immediately-run/claude-sessions', remote];
           execFileSync(process.execPath, args, { env: { ...env, BATON_PARENT: String(id), BATON_LEG_MASK_ENV: '["ARCHIVE_TEST_NAMED"]',
             BATON_CONFIG: config, ARCHIVE_TEST_TOKEN: publisherToken, ARCHIVE_TEST_NAMED: publisherNamed,
-            ARCHIVE_TEST_HOST_NAMED: publisherHostNamed, ARCHIVE_TEST_NUMBER_TOKEN: String(publisherNumber) },
+            ARCHIVE_TEST_HOST_NAMED: publisherHostNamed, ARCHIVE_TEST_NUMBER_TOKEN: String(publisherNumber),
+            ARCHIVE_TEST_COMPOSITE_TOKEN: JSON.stringify(publisherComposite) },
             stdio: ['ignore', 'pipe', 'pipe'] });
           const blob = git('-C', remote, 'show', `HEAD:${path}`);
           expect(blob).not.toContain(publisherHostNamed);
+          expect(blob).not.toContain(JSON.stringify(publisherComposite));
           const archived = JSON.parse(blob);
           expect(archived).toMatchObject({ claim_id: claim, refused_run: run_id });
           expect(JSON.parse(archived.outputs_json)).toEqual([{ ...outputs[0], value: {
-            text: 'useful work: ***, ***, ***', numbers: ['***', 42], '*** (2)': 'unaffected value', '***': 'existing field',
+            text: 'useful work: ***, ***, ***', numbers: ['***', 42], composite: '***', '*** (2)': 'unaffected value', '***': 'existing field',
           } }]);
           state.set({ runner_id: id, secret, claims: [{ id: claim, ticket_id: 'docs:T-1', nonce: offered.nonce as string }] });
           archiveSidecar = withSidecar(api, state, () => now);
@@ -1860,6 +1864,7 @@ describe('S-BTN-378 unsupported protocol entries', () => {
       const bodies: Record<string, unknown>[] = [];
       const runId = `r_${'0'.repeat(26)}`;
       const secret = 'sensitive-test-string';
+      const composite = [314159, 265358];
       const api = new BatonApi({ url: ORIGIN, client, auth: () => ({}), transport: async (req) => {
         bodies.push(await req.json() as Record<string, unknown>);
         if (bodies.length === 1 || bodies.length === 3) throw new Error('dropped end');
@@ -1870,9 +1875,9 @@ describe('S-BTN-378 unsupported protocol entries', () => {
       const { run, state, host, sidecar } = withRun(api, dir);
       const real = withSidecar(api, state, () => 0);
       sidecar.parkEnd.mockImplementation(real.parkEnd.bind(real));
-      run.legSecrets = [secret, '98765432'];
+      run.legSecrets = [secret, '98765432', JSON.stringify(composite)];
       run.place.run_id = runId;
-      await run['finish'](1, { end_reason: 'done', outputs: [{ ...outputs[0], value: [secret, 98765432, 42] }] }, null);
+      await run['finish'](1, { end_reason: 'done', outputs: [{ ...outputs[0], value: [secret, 98765432, 42, composite] }] }, null);
       expect(host.retire).toHaveBeenCalledOnce();
       run.legSecrets = [];
       run.place.run_id = null;
@@ -1883,7 +1888,7 @@ describe('S-BTN-378 unsupported protocol entries', () => {
       expect(bodies[2]).toEqual({ end_reason: 'released:unsupported', unsupported: schema, detail: `${client}: Baton does not know ${schema}: ***` });
       expect(bodies[3]).toEqual(bodies[2]);
       expect(JSON.parse(readFileSync(`${state.view}.${runId}.refused.jsonl`, 'utf8'))).toEqual({
-        claim_id: 1, refused_run: runId, outputs_json: JSON.stringify([{ ...outputs[0], value: ['***', '***', 42] }]),
+        claim_id: 1, refused_run: runId, outputs_json: JSON.stringify([{ ...outputs[0], value: ['***', '***', 42, '***'] }]),
       });
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });

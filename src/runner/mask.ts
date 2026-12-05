@@ -128,7 +128,7 @@ export function maskLegOutput(text: string, secrets: readonly string[]): string 
 /** Serialize refused outputs without applying text replacements to JSON syntax. */
 export function maskedOutputsJson(outputs: readonly unknown[], secrets: readonly string[]): string {
   const mask = (text: string) => maskLegOutput(text, secrets);
-  return JSON.stringify(outputs, (_key, value: unknown) => {
+  const json = JSON.stringify(outputs, (_key, value: unknown) => {
     if (typeof value === 'string') return mask(value);
     if (typeof value === 'number') {
       const token = JSON.stringify(value);
@@ -152,6 +152,25 @@ export function maskedOutputsJson(outputs: readonly unknown[], secrets: readonly
       return [name, child];
     }));
   });
+
+  // Class 7 can also match across JSON tokens. Check both spellings the serialized text
+  // can carry, and redact whole values instead of replacing bytes of JSON syntax.
+  const literals = [...new Set(secrets.filter(Boolean).flatMap((secret) => [secret, JSON.stringify(secret).slice(1, -1)]))];
+  const matches = (text: string) => literals.some((literal) => text.includes(literal));
+  if (!matches(json)) return json;
+
+  const redact = (value: unknown): unknown => {
+    if (!matches(JSON.stringify(value))) return value;
+    const masked = Array.isArray(value) ? value.map(redact)
+      : value !== null && typeof value === 'object'
+        ? Object.fromEntries(Object.entries(value).map(([key, child]) => [key, redact(child)]))
+        : '***';
+    // A match spanning siblings (or involving a field name) may require masking their parent.
+    return matches(JSON.stringify(masked)) ? '***' : masked;
+  };
+  const masked = redact(JSON.parse(json));
+  // The publisher expects an array even when the match spans the entire output list.
+  return Array.isArray(masked) ? JSON.stringify(masked) : '[]';
 }
 
 const maskLiteralsAndBearers = (text: string, secrets: readonly string[]): string =>

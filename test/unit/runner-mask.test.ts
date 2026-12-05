@@ -14,7 +14,7 @@ import { PassThrough } from 'node:stream';
 import { builtinExecutor, type ExecOptions } from '../../src/runner/executor';
 import {
   FAILURE_DETAIL_MAX, MIN_SECRET_BYTES, SECRET_NAME_EXACT, SECRET_NAME_SUFFIXES, createLegMasker, failureDetail, holdLiteralTail,
-  maskLegOutput, maskStderrLine, namesASecret, readMaskEnv, runnerConfigPath, secretValues, underBatonDirectory,
+  maskLegOutput, maskStderrLine, maskedOutputsJson, namesASecret, readMaskEnv, runnerConfigPath, secretValues, underBatonDirectory,
 } from '../../src/runner/mask';
 
 const KEY = 'sk-ant-api03-AbCdEfGhIjKlMn';
@@ -26,6 +26,23 @@ function maskLines(literals: string[], lines: string[]): string {
   const sink = createLegMasker(literals);
   return [...lines.map((line) => sink.push(line)), sink.flush()].filter(Boolean).join('\n');
 }
+
+describe('S-BTN-378 refused-output JSON masking', () => {
+  it('redacts a composite literal spanning object fields and preserves its siblings', () => {
+    const value = { accepted: true, rejected: false };
+    const literal = 'true,"rejected":false';
+    const result = maskedOutputsJson([{ value, other: 42 }, { value: 'next' }], [literal]);
+    expect(result).not.toContain(literal);
+    expect(JSON.parse(result)).toEqual([{ value: '***', other: 42 }, { value: 'next' }]);
+  });
+
+  it('checks escaped literals and preserves the array shape when the root matches', () => {
+    const value = '\\archive';
+    expect(JSON.parse(maskedOutputsJson([{ value, other: 42 }], ['\\\\archive']))).toEqual([{ value: '***', other: 42 }]);
+    const outputs = [{ value: 111 }, { value: 222 }];
+    expect(JSON.parse(maskedOutputsJson(outputs, [JSON.stringify(outputs)]))).toEqual([]);
+  });
+});
 
 describe('class 7 by name (R-BTN-144; S-BTN-98, redaction slice)', () => {
   it('the five endings and PGPASSWORD, exactly as the environment spells them — case-sensitive', () => {
