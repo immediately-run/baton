@@ -3597,3 +3597,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** Since the restart five run-tests legs reached a green verdict and all five failed marking the draft ready (EPIPE or UND_ERR_SOCKET), none reached review: B-476 twice, B-291 twice (attempts-exhausted again), B-371. Dependency decisions opened for B-156 (needs B-422) and R3-1264 (needs B-45)
 - **Resolution:** dispatched baton-sync (run ); retried B-291. Put to the owner: build B-489 by hand (its legs would meet the same failure), since retries now burn an hour-long leg per attempt
 - **Autonomous handling:** B-489
+
+## 2026-12-05 03:15 — Draft-ready failures: two more green run-tests lost
+
+- **Host:** bering
+- **Tickets:** B-371, B-291
+- **Why it was needed:** B-371 and B-291 each ran a green run-tests again and failed marking the draft ready (UND_ERR_SOCKET); seven of seven green run-tests since the restart. B-291 backing off, awaiting-sync
+- **Resolution:** dispatched baton-sync (run 47466291502); B-489 by hand still waits for the owner
+- **Autonomous handling:** B-489
