@@ -9,9 +9,11 @@ export interface ProtocolEntry {
   schema: Schema;
   since: 'baseline' | number;
   paths?: readonly StartPath[];
+  conditional?: boolean;
 }
 export const PROTOCOL: Readonly<Record<string, ProtocolEntry>>;
 export function protocolEntry(id: string): ProtocolEntry | undefined;
+export function stampedProtocolEntry(id: string): ProtocolEntry | undefined;
 export function protocolCapability(entry: Pick<ProtocolEntry, 'kind' | 'name' | 'version'>): string;
 export function protocolCapabilities(entries?: readonly ProtocolEntry[]): string[];
 export function runnerProtocolCapabilities(entries?: readonly ProtocolEntry[]): string[];

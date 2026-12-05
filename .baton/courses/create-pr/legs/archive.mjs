@@ -1,4 +1,4 @@
-// baton-protocol: ctx:checkout@1 ctx:claim.nonce@1 ctx:claim.station@1 ctx:leg@1 ctx:run_id@1 ctx:signed_control@1 ctx:snapshot@1 ctx:sourced_course@1 ctx:ticket@1 result:next@1 result:reached@1
+// baton-protocol: ?ctx:run_id@1 ?ctx:signed_control@1 ctx:checkout@1 ctx:claim.nonce@1 ctx:claim.station@1 ctx:leg@1 ctx:snapshot@1 ctx:sourced_course@1 ctx:ticket@1 result:next@1 result:reached@1
 var __create = Object.create;
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -2885,12 +2885,12 @@ var require_acorn = __commonJS({
       };
       pp$52.parseSubscript = function(base, startPos, startLoc, noCalls, maybeAsyncArrow, optionalChained, forInit) {
         var optionalSupported = this.options.ecmaVersion >= 11;
-        var optional = optionalSupported && this.eat(types$12.questionDot);
-        if (noCalls && optional) {
+        var optional2 = optionalSupported && this.eat(types$12.questionDot);
+        if (noCalls && optional2) {
           this.raise(this.lastTokStart, "Optional chaining cannot appear in the callee of new expressions");
         }
         var computed = this.eat(types$12.bracketL);
-        if (computed || optional && this.type !== types$12.parenL && this.type !== types$12.backQuote || this.eat(types$12.dot)) {
+        if (computed || optional2 && this.type !== types$12.parenL && this.type !== types$12.backQuote || this.eat(types$12.dot)) {
           var node2 = this.startNodeAt(startPos, startLoc);
           node2.object = base;
           if (computed) {
@@ -2903,7 +2903,7 @@ var require_acorn = __commonJS({
           }
           node2.computed = !!computed;
           if (optionalSupported) {
-            node2.optional = optional;
+            node2.optional = optional2;
           }
           base = this.finishNode(node2, "MemberExpression");
         } else if (!noCalls && this.eat(types$12.parenL)) {
@@ -2912,7 +2912,7 @@ var require_acorn = __commonJS({
           this.awaitPos = 0;
           this.awaitIdentPos = 0;
           var exprList = this.parseExprList(types$12.parenR, this.options.ecmaVersion >= 8, false, refDestructuringErrors);
-          if (maybeAsyncArrow && !optional && this.shouldParseAsyncArrow()) {
+          if (maybeAsyncArrow && !optional2 && this.shouldParseAsyncArrow()) {
             this.checkPatternErrors(refDestructuringErrors, false);
             this.checkYieldAwaitInDefaultParams();
             if (this.awaitIdentPos > 0) {
@@ -2931,11 +2931,11 @@ var require_acorn = __commonJS({
           node$1.callee = base;
           node$1.arguments = exprList;
           if (optionalSupported) {
-            node$1.optional = optional;
+            node$1.optional = optional2;
           }
           base = this.finishNode(node$1, "CallExpression");
         } else if (this.type === types$12.backQuote) {
-          if (optional || optionalChained) {
+          if (optional2 || optionalChained) {
             this.raise(this.start, "Optional chaining cannot appear in the tag of tagged template expressions");
           }
           var node$2 = this.startNodeAt(startPos, startLoc);
@@ -7257,11 +7257,19 @@ var result = {
   finished_self_loop: boolean
 };
 var request = (op, properties = {}, required = []) => object({ op: literal(op), ...properties }, ["op", ...required]);
+var channelResult = { reached: result.reached, next: result.next, outputs: result.outputs, detail: result.detail };
+var doneResults = [null, "end", "suspend", "release"].map((ending) => object(
+  { ...channelResult, ...ending ? { [ending]: result[ending] } : {} },
+  ["reached", ...ending ? [ending] : []]
+));
 var channel = {
   raise: request("raise", { type: string, subject: string, body: string, severity: nullable(string), restarts: {}, default: string }, ["type", "subject"]),
   status: request("status"),
   output: request("output", { name: string, value: {}, uri: string, digest: string }, ["name"]),
-  done: request("done", { result: object({ reached: string, next: result.next, end: result.end, suspend: result.suspend, release: string, outputs: result.outputs, detail: string }, ["reached"]), reached: string, next: result.next }),
+  done: { oneOf: [
+    request("done", { reached: string, next: result.next }, ["reached"]),
+    ...doneResults.map((schema) => request("done", { result: schema }, ["result"]))
+  ] },
   release: request("release", { reason: string }, ["reason"]),
   suspend: request("suspend", { reached: string, next: result.next }, ["reached"])
 };
@@ -7277,55 +7285,57 @@ var ctx = {
   "claim.offered_leg": [string, claim],
   leg: [string, all],
   run: [integer, all],
-  run_id: [string, all],
-  passes: [integer, all],
+  run_id: [string, ["claim", "replay"], true],
+  passes: [integer, claim, true],
   snapshot: [object({ sha: string, path: array(object({ leg: string, reached: string }, ["leg", "reached"])), next: array({}) }, ["sha", "path", "next"]), all],
-  sourced_course: [literal(true), all],
-  sourced_course_id: [string, all],
-  fetched_course: [object({ id: string, blobs: textMap }, ["id", "blobs"]), all],
-  signed_control: [textMap, all],
+  sourced_course: [literal(true), all, true],
+  sourced_course_id: [string, all, true],
+  fetched_course: [object({ id: string, blobs: textMap }, ["id", "blobs"]), all, true],
+  signed_control: [textMap, claim, true],
   checkout: [string, all],
   session: [nullable(string), all],
   state: [string, live],
   runner: [nullable(integer), live],
   local_order: [object({ by: string, ran_at: string }, ["by", "ran_at"]), ["offline"]],
-  replay: [object({ recorded: { type: "object" }, against: string }, ["recorded"]), all],
-  reads_only: [literal(true), all],
-  review_store: [string, all],
-  review_head: [string, all],
-  agent_activity: [object({ command: string, paths: array(string) }), all],
-  can_interact: [boolean, all],
-  instructions: [string, all],
+  replay: [object({ recorded: { type: "object" }, against: string }, ["recorded"]), ["replay"]],
+  reads_only: [literal(true), live, true],
+  review_store: [string, live, true],
+  // Supplied by a snapshot override, not by any runner start path (R-BTN-183).
+  review_head: [string, [], true],
+  agent_activity: [object({ command: string, paths: array(string) }), live, true],
+  can_interact: [boolean, live],
+  instructions: [string, all, true],
   // In-process values, added by the wrapper; their JS interfaces are not JSON-serialized.
   signal: [{}, all],
   raise: [{}, all]
 };
 var baselineStd = ["git.commit", "git.file", "forge.change", "forge.comment", "forge.check", "object", "url", "effect", "decision", "api-capacity"];
-var entry = (kind, name2, schema, since = "baseline", paths) => ({
+var entry = (kind, name2, schema, since = "baseline", paths, conditional = false) => ({
   id: `${kind}:${name2}@1`,
   kind,
   name: name2,
   version: 1,
   schema,
   since,
-  ...paths ? { paths } : {}
+  ...paths ? { paths, conditional } : {}
 });
 var PROTOCOL = Object.freeze(Object.fromEntries([
   ...baselineStd.map((name2) => entry("std", name2, STD[`std:${name2}@1`])),
   ...["review-question", "ticket-dependency"].map((name2) => entry("std", name2, STD[`std:${name2}@1`], 1)),
   ...Object.entries(result).map(([name2, schema]) => entry("result", name2, schema, name2 === "finished_self_loop" ? 1 : "baseline")),
   ...Object.entries(channel).map(([name2, schema]) => entry("channel", name2, schema)),
-  ...Object.entries(ctx).map(([name2, [schema, paths]]) => entry("ctx", name2, schema, name2 === "claim.offered_leg" ? 1 : "baseline", paths))
+  ...Object.entries(ctx).map(([name2, [schema, paths, conditional]]) => entry("ctx", name2, schema, name2 === "claim.offered_leg" ? 1 : "baseline", paths, conditional))
 ].map((e) => [e.id, e])));
 
 // src/defaults/protocol-needs.ts
 var IDs = (kind, names) => names.map((name2) => `${kind}:${name2}@1`);
-var common = IDs("ctx", ["checkout", "ticket", "leg", "claim.station", "claim.nonce", "run_id", "snapshot", "sourced_course", "signed_control"]);
-var agent = [...IDs("ctx", ["run", "reads_only", "review_store", "review_head", "agent_activity", "instructions", "passes", "signal"]), "result:conclusion@1"];
+var optional = (names) => IDs("?ctx", names);
+var common = [...IDs("ctx", ["checkout", "ticket", "leg", "claim.station", "claim.nonce", "snapshot", "sourced_course"]), ...optional(["run_id", "signed_control"])];
+var agent = [...IDs("ctx", ["run", "instructions", "signal"]), ...optional(["reads_only", "review_store", "review_head", "agent_activity", "passes"]), "result:conclusion@1"];
 var rows = {
-  "create-pr/implement": ["ctx:can_interact@1", "std:ticket-dependency@1"],
-  "create-pr/review": ["ctx:replay@1", "std:review-question@1"],
-  "create-pr/fix": ["ctx:can_interact@1", "ctx:claim.offered_leg@1", "std:git.commit@1"],
+  "create-pr/implement": ["?ctx:can_interact@1", "std:ticket-dependency@1"],
+  "create-pr/review": ["?ctx:replay@1", "std:review-question@1"],
+  "create-pr/fix": ["?ctx:can_interact@1", "ctx:claim.offered_leg@1", "std:git.commit@1"],
   "create-pr/merge": ["result:finished_self_loop@1"],
   "create-pr/run-tests": ["result:finished_self_loop@1"]
 };
@@ -7351,8 +7361,8 @@ function used(leg, id) {
   process.stderr.write(`${message}
 `);
 }
-function protocolCtx(leg, name2, ctx2) {
-  used(leg, `ctx:${name2}@1`);
+function protocolCtx(leg, name2, ctx2, optional2) {
+  used(leg, `${optional2 ? "?" : ""}ctx:${name2}@1`);
   if (name2 === "claim.station") return ctx2.claim?.station;
   if (name2 === "claim.nonce") return ctx2.claim?.nonce;
   if (name2 === "claim.offered_leg") return ctx2.claim?.offered_leg;
@@ -7379,13 +7389,13 @@ function standardCtx(leg, ctx2) {
       return protocolCtx(leg, "leg", ctx2);
     },
     get runId() {
-      return protocolCtx(leg, "run_id", ctx2);
+      return protocolCtx(leg, "run_id", ctx2, "fallback");
     },
     get pinnedSnapshot() {
       return protocolCtx(leg, "snapshot", ctx2);
     },
     get signedControl() {
-      return protocolCtx(leg, "signed_control", ctx2);
+      return protocolCtx(leg, "signed_control", ctx2, "fallback");
     },
     get abortSignal() {
       return protocolCtx(leg, "signal", ctx2);
@@ -7394,25 +7404,25 @@ function standardCtx(leg, ctx2) {
       return protocolCtx(leg, "run", ctx2);
     },
     get passCount() {
-      return protocolCtx(leg, "passes", ctx2);
+      return protocolCtx(leg, "passes", ctx2, "fallback");
     },
     get interactive() {
-      return protocolCtx(leg, "can_interact", ctx2);
+      return protocolCtx(leg, "can_interact", ctx2, "fallback");
     },
     get readOnly() {
-      return protocolCtx(leg, "reads_only", ctx2);
+      return protocolCtx(leg, "reads_only", ctx2, "fallback");
     },
     get reviewHead() {
-      return protocolCtx(leg, "review_head", ctx2);
+      return protocolCtx(leg, "review_head", ctx2, "fallback");
     },
     get reviewStore() {
-      return protocolCtx(leg, "review_store", ctx2);
+      return protocolCtx(leg, "review_store", ctx2, "fallback");
     },
     get activity() {
-      return protocolCtx(leg, "agent_activity", ctx2);
+      return protocolCtx(leg, "agent_activity", ctx2, "fallback");
     },
     get replayAgainst() {
-      return protocolCtx(leg, "replay", ctx2)?.against;
+      return protocolCtx(leg, "replay", ctx2, "fallback")?.against;
     },
     get sourced() {
       return protocolCtx(leg, "sourced_course", ctx2);
@@ -18009,12 +18019,12 @@ pp$5.parseSubscriptAsyncArrow = function(startPos, startLoc, exprList, forInit) 
 };
 pp$5.parseSubscript = function(base, startPos, startLoc, noCalls, maybeAsyncArrow, optionalChained, forInit) {
   var optionalSupported = this.options.ecmaVersion >= 11;
-  var optional = optionalSupported && this.eat(types$1.questionDot);
-  if (noCalls && optional) {
+  var optional2 = optionalSupported && this.eat(types$1.questionDot);
+  if (noCalls && optional2) {
     this.raise(this.lastTokStart, "Optional chaining cannot appear in the callee of new expressions");
   }
   var computed = this.eat(types$1.bracketL);
-  if (computed || optional && this.type !== types$1.parenL && this.type !== types$1.backQuote || this.eat(types$1.dot)) {
+  if (computed || optional2 && this.type !== types$1.parenL && this.type !== types$1.backQuote || this.eat(types$1.dot)) {
     var node2 = this.startNodeAt(startPos, startLoc);
     node2.object = base;
     if (computed) {
@@ -18027,7 +18037,7 @@ pp$5.parseSubscript = function(base, startPos, startLoc, noCalls, maybeAsyncArro
     }
     node2.computed = !!computed;
     if (optionalSupported) {
-      node2.optional = optional;
+      node2.optional = optional2;
     }
     base = this.finishNode(node2, "MemberExpression");
   } else if (!noCalls && this.eat(types$1.parenL)) {
@@ -18036,7 +18046,7 @@ pp$5.parseSubscript = function(base, startPos, startLoc, noCalls, maybeAsyncArro
     this.awaitPos = 0;
     this.awaitIdentPos = 0;
     var exprList = this.parseExprList(types$1.parenR, this.options.ecmaVersion >= 8, false, refDestructuringErrors);
-    if (maybeAsyncArrow && !optional && this.shouldParseAsyncArrow()) {
+    if (maybeAsyncArrow && !optional2 && this.shouldParseAsyncArrow()) {
       this.checkPatternErrors(refDestructuringErrors, false);
       this.checkYieldAwaitInDefaultParams();
       if (this.awaitIdentPos > 0) {
@@ -18055,11 +18065,11 @@ pp$5.parseSubscript = function(base, startPos, startLoc, noCalls, maybeAsyncArro
     node$1.callee = base;
     node$1.arguments = exprList;
     if (optionalSupported) {
-      node$1.optional = optional;
+      node$1.optional = optional2;
     }
     base = this.finishNode(node$1, "CallExpression");
   } else if (this.type === types$1.backQuote) {
-    if (optional || optionalChained) {
+    if (optional2 || optionalChained) {
       this.raise(this.start, "Optional chaining cannot appear in the tag of tagged template expressions");
     }
     var node$2 = this.startNodeAt(startPos, startLoc);

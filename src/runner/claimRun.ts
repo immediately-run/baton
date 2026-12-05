@@ -1805,9 +1805,12 @@ export class ClaimRun {
         staged.set(output.name, output);
         return { ok: true };
       }
+      if (req.op === 'done' && Object.hasOwn(req, 'result') && (Object.hasOwn(req, 'reached') || Object.hasOwn(req, 'next'))) {
+        return { ok: false, error: 'give either result or reached and next' };
+      }
       const raw = req.op === 'release' ? { release: req.reason, reached: from, next: leg }
         : req.op === 'suspend' ? { suspend: true, reached: req.reached, next: req.next }
-        : req.result ?? { reached: req.reached, next: req.next };
+        : Object.hasOwn(req, 'result') ? req.result : { reached: req.reached, next: req.next };
       if (typeof raw !== 'object' || raw == null || Array.isArray(raw)) return { ok: false, error: 'expected a leg result' };
       const result = { ...raw } as Record<string, unknown>;
       const fields = new Set(['reached', 'next', 'end', 'suspend', 'release', 'outputs', 'detail']);

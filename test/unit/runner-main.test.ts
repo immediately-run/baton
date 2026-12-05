@@ -1734,6 +1734,23 @@ describe('S-BTN-378 unsupported protocol entries', () => {
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 
+  it('S-BTN-380: accepts both done request forms and refuses absent or conflicting endings', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-done-channel-'));
+    try {
+      const { run } = withRun({} as BatonApi, dir);
+      const course = { course: 'test', scripts: new Map(), scratch: dir, graph: graphOf(definition), schema: stdSchema, outputSchema: () => undefined };
+      const handler = run['channelHandler'](course, 'plan', { claim: { station: 'filed' } });
+      await expect(handler({ op: 'done', reached: 'planned', next: 'apply' })).resolves.toMatchObject({ ok: true });
+      await expect(handler({ op: 'done', result: { reached: 'planned', next: 'apply', suspend: true } })).resolves.toMatchObject({ ok: true });
+      // @ts-expect-error Raw JSON can omit both variants.
+      await expect(handler({ op: 'done' })).resolves.toMatchObject({ ok: false, error: 'malformed channel result' });
+      // @ts-expect-error Raw JSON can mix the direct and nested forms.
+      await expect(handler({ op: 'done', reached: 'planned', result: { reached: 'planned' } })).resolves.toMatchObject({ ok: false });
+      // @ts-expect-error Raw JSON can combine exclusive endings.
+      await expect(handler({ op: 'done', result: { reached: 'planned', end: 'done', suspend: true } })).resolves.toMatchObject({ ok: false, error: 'malformed channel result' });
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
   it.each(['future', `${'x'.repeat(113)}@1`, null])('rejects invalid unsupported entry %s', (unsupported) => {
     expect(() => checkEnd({ end_reason: 'released:unsupported', unsupported })).toThrow(expect.objectContaining({ code: 'invalid-params' }));
   });

@@ -129,6 +129,7 @@ var STD = Object.freeze({
     }
   }
 });
+var stdSchema = (id) => Object.prototype.hasOwnProperty.call(STD, id) ? STD[id] : null;
 
 // src/shared/protocol.mjs
 var string = { type: "string" };
@@ -159,11 +160,19 @@ var result = {
   finished_self_loop: boolean
 };
 var request = (op, properties = {}, required = []) => object({ op: literal(op), ...properties }, ["op", ...required]);
+var channelResult = { reached: result.reached, next: result.next, outputs: result.outputs, detail: result.detail };
+var doneResults = [null, "end", "suspend", "release"].map((ending) => object(
+  { ...channelResult, ...ending ? { [ending]: result[ending] } : {} },
+  ["reached", ...ending ? [ending] : []]
+));
 var channel = {
   raise: request("raise", { type: string, subject: string, body: string, severity: nullable(string), restarts: {}, default: string }, ["type", "subject"]),
   status: request("status"),
   output: request("output", { name: string, value: {}, uri: string, digest: string }, ["name"]),
-  done: request("done", { result: object({ reached: string, next: result.next, end: result.end, suspend: result.suspend, release: string, outputs: result.outputs, detail: string }, ["reached"]), reached: string, next: result.next }),
+  done: { oneOf: [
+    request("done", { reached: string, next: result.next }, ["reached"]),
+    ...doneResults.map((schema) => request("done", { result: schema }, ["result"]))
+  ] },
   release: request("release", { reason: string }, ["reason"]),
   suspend: request("suspend", { reached: string, next: result.next }, ["reached"])
 };
@@ -179,47 +188,53 @@ var ctx = {
   "claim.offered_leg": [string, claim],
   leg: [string, all],
   run: [integer, all],
-  run_id: [string, all],
-  passes: [integer, all],
+  run_id: [string, ["claim", "replay"], true],
+  passes: [integer, claim, true],
   snapshot: [object({ sha: string, path: array(object({ leg: string, reached: string }, ["leg", "reached"])), next: array({}) }, ["sha", "path", "next"]), all],
-  sourced_course: [literal(true), all],
-  sourced_course_id: [string, all],
-  fetched_course: [object({ id: string, blobs: textMap }, ["id", "blobs"]), all],
-  signed_control: [textMap, all],
+  sourced_course: [literal(true), all, true],
+  sourced_course_id: [string, all, true],
+  fetched_course: [object({ id: string, blobs: textMap }, ["id", "blobs"]), all, true],
+  signed_control: [textMap, claim, true],
   checkout: [string, all],
   session: [nullable(string), all],
   state: [string, live],
   runner: [nullable(integer), live],
   local_order: [object({ by: string, ran_at: string }, ["by", "ran_at"]), ["offline"]],
-  replay: [object({ recorded: { type: "object" }, against: string }, ["recorded"]), all],
-  reads_only: [literal(true), all],
-  review_store: [string, all],
-  review_head: [string, all],
-  agent_activity: [object({ command: string, paths: array(string) }), all],
-  can_interact: [boolean, all],
-  instructions: [string, all],
+  replay: [object({ recorded: { type: "object" }, against: string }, ["recorded"]), ["replay"]],
+  reads_only: [literal(true), live, true],
+  review_store: [string, live, true],
+  // Supplied by a snapshot override, not by any runner start path (R-BTN-183).
+  review_head: [string, [], true],
+  agent_activity: [object({ command: string, paths: array(string) }), live, true],
+  can_interact: [boolean, live],
+  instructions: [string, all, true],
   // In-process values, added by the wrapper; their JS interfaces are not JSON-serialized.
   signal: [{}, all],
   raise: [{}, all]
 };
 var baselineStd = ["git.commit", "git.file", "forge.change", "forge.comment", "forge.check", "object", "url", "effect", "decision", "api-capacity"];
-var entry = (kind, name, schema, since = "baseline", paths) => ({
+var entry = (kind, name, schema, since = "baseline", paths, conditional = false) => ({
   id: `${kind}:${name}@1`,
   kind,
   name,
   version: 1,
   schema,
   since,
-  ...paths ? { paths } : {}
+  ...paths ? { paths, conditional } : {}
 });
 var PROTOCOL = Object.freeze(Object.fromEntries([
   ...baselineStd.map((name) => entry("std", name, STD[`std:${name}@1`])),
   ...["review-question", "ticket-dependency"].map((name) => entry("std", name, STD[`std:${name}@1`], 1)),
   ...Object.entries(result).map(([name, schema]) => entry("result", name, schema, name === "finished_self_loop" ? 1 : "baseline")),
   ...Object.entries(channel).map(([name, schema]) => entry("channel", name, schema)),
-  ...Object.entries(ctx).map(([name, [schema, paths]]) => entry("ctx", name, schema, name === "claim.offered_leg" ? 1 : "baseline", paths))
+  ...Object.entries(ctx).map(([name, [schema, paths, conditional]]) => entry("ctx", name, schema, name === "claim.offered_leg" ? 1 : "baseline", paths, conditional))
 ].map((e) => [e.id, e])));
 var protocolEntry = (id) => Object.hasOwn(PROTOCOL, id) ? PROTOCOL[id] : void 0;
+var stampedProtocolEntry = (id) => {
+  const optional2 = id.startsWith("?");
+  const entry2 = protocolEntry(optional2 ? id.slice(1) : id);
+  return !optional2 || entry2?.kind === "ctx" ? entry2 : void 0;
+};
 var protocolCapability = ({ kind, name, version }) => `runner:${kind}:${name.replace(/[_.]/g, "-")}.${version}`;
 var protocolCapabilities = (entries = Object.values(PROTOCOL)) => entries.filter((e) => e.since !== "baseline").map(protocolCapability);
 
@@ -237,12 +252,13 @@ function baseChain(id, resolve) {
 
 // src/defaults/protocol-needs.ts
 var IDs = (kind, names) => names.map((name) => `${kind}:${name}@1`);
-var common = IDs("ctx", ["checkout", "ticket", "leg", "claim.station", "claim.nonce", "run_id", "snapshot", "sourced_course", "signed_control"]);
-var agent = [...IDs("ctx", ["run", "reads_only", "review_store", "review_head", "agent_activity", "instructions", "passes", "signal"]), "result:conclusion@1"];
+var optional = (names) => IDs("?ctx", names);
+var common = [...IDs("ctx", ["checkout", "ticket", "leg", "claim.station", "claim.nonce", "snapshot", "sourced_course"]), ...optional(["run_id", "signed_control"])];
+var agent = [...IDs("ctx", ["run", "instructions", "signal"]), ...optional(["reads_only", "review_store", "review_head", "agent_activity", "passes"]), "result:conclusion@1"];
 var rows = {
-  "create-pr/implement": ["ctx:can_interact@1", "std:ticket-dependency@1"],
-  "create-pr/review": ["ctx:replay@1", "std:review-question@1"],
-  "create-pr/fix": ["ctx:can_interact@1", "ctx:claim.offered_leg@1", "std:git.commit@1"],
+  "create-pr/implement": ["?ctx:can_interact@1", "std:ticket-dependency@1"],
+  "create-pr/review": ["?ctx:replay@1", "std:review-question@1"],
+  "create-pr/fix": ["?ctx:can_interact@1", "ctx:claim.offered_leg@1", "std:git.commit@1"],
   "create-pr/merge": ["result:finished_self_loop@1"],
   "create-pr/run-tests": ["result:finished_self_loop@1"]
 };
@@ -256,21 +272,40 @@ function legProtocolIds(course, leg) {
     ...rows[key] ?? []
   ];
 }
-function protocolNeeds(stamp, schemas = [], resolve = () => null) {
+function protocolNeeds(stamp, schemas = [], resolve = stdSchema) {
   const ids = /* @__PURE__ */ new Set([...stamp, ...schemas.flatMap((id) => baseChain(id, resolve)).filter((id) => id.startsWith("std:"))]);
   const entries = [];
   const unknown = [];
   for (const id of ids) {
-    const entry2 = protocolEntry(id);
+    const entry2 = stampedProtocolEntry(id);
     if (entry2) entries.push(entry2);
     else unknown.push(id);
   }
-  return { capabilities: protocolCapabilities(entries), unknown };
+  return { capabilities: [...new Set(protocolCapabilities(entries))], unknown };
 }
-function legCapabilities(course, leg, existing = []) {
-  const { capabilities, unknown } = protocolNeeds(legProtocolIds(course, leg));
-  if (unknown.length) throw new Error(`${course}/${leg} lists unknown protocol entries: ${unknown.join(", ")}`);
-  return [.../* @__PURE__ */ new Set([...existing, ...capabilities])];
+function graphProtocolNeeds(file, id, stamp, resolve = stdSchema) {
+  const leg = file.legs[id];
+  const schemas = Object.values(leg.outputs ?? {}).map(({ schema }) => schema);
+  if (leg.suspend_output) schemas.push(leg.suspend_output.schema);
+  for (const input of Object.values(leg.inputs ?? {})) {
+    const [producer, output2] = input.from.split(".");
+    const schema = file.legs[producer]?.outputs?.[output2]?.schema;
+    if (schema) schemas.push(schema);
+  }
+  return protocolNeeds(stamp, schemas, resolve);
+}
+function withProtocolNeeds(course, file, resolve = stdSchema) {
+  const legs = { ...file.legs };
+  for (const id of Object.keys(legs)) {
+    const raw = legs[id];
+    if (raw.kind === "person" || raw.arrives) continue;
+    const { capabilities, unknown } = graphProtocolNeeds(file, id, legProtocolIds(course, id), resolve);
+    if (unknown.length) throw new Error(`${course}/${id} lists unknown protocol entries: ${unknown.join(", ")}`);
+    const old = raw.requires?.capabilities ?? [];
+    const needs = [...old.filter((cap) => !/^runner:(?:std|ctx|result|channel):/.test(cap)), ...capabilities];
+    if (needs.length || old.length) legs[id] = { ...raw, requires: { ...raw.requires, capabilities: needs } };
+  }
+  return { ...file, legs };
 }
 
 // src/core/forges.ts
@@ -542,7 +577,7 @@ function fixQuestionDecision(round, blockers, url, spent) {
 var DEFAULT_BRANCH_PATTERN = "claude/{ticket}-*";
 var DEFAULT_CREATE_PR_REVIEW_ROUNDS = 3;
 var CREATE_PR_ASK_DEADLINE_S = 3 * 60 * 60;
-var CREATE_PR_COURSE = {
+var CREATE_PR_COURSE = /* @__PURE__ */ withProtocolNeeds("create-pr", {
   start: "filed",
   start_leg: "implement",
   end: ["merged", "archived"],
@@ -565,18 +600,18 @@ var CREATE_PR_COURSE = {
     archived: { label: "Confirmed ticket archived" }
   },
   legs: {
-    implement: { from: ["filed"], to: ["pr-open", "delivered"], max_duration: CREATE_PR_ASK_DEADLINE_S, requires: { capabilities: /* @__PURE__ */ legCapabilities("create-pr", "implement", ["inference:codegen-implement"]) }, label: "Implement it and open the PR, or find it delivered", suspend_output: { name: "implement-dependency", schema: TICKET_DEPENDENCY_SCHEMA } },
-    "run-tests": { requires: { capabilities: /* @__PURE__ */ legCapabilities("create-pr", "run-tests") }, from: ["pr-open", "fixed", "reviewed", "adjudicated"], to: ["pr-open", "fixed", "reviewed", "adjudicated", "merged"], max_runs: 30, autonomous: true, label: "Run the deterministic tests" },
+    implement: { from: ["filed"], to: ["pr-open", "delivered"], max_duration: CREATE_PR_ASK_DEADLINE_S, requires: { capabilities: ["inference:codegen-implement"] }, label: "Implement it and open the PR, or find it delivered", suspend_output: { name: "implement-dependency", schema: TICKET_DEPENDENCY_SCHEMA } },
+    "run-tests": { requires: { capabilities: [] }, from: ["pr-open", "fixed", "reviewed", "adjudicated"], to: ["pr-open", "fixed", "reviewed", "adjudicated", "merged"], max_runs: 30, autonomous: true, label: "Run the deterministic tests" },
     // B-419: review can leave `reviewed` when no fix is needed. A granted round with open
     // findings goes through fix and the gate first; the answer itself grants its one review.
     // B-30's `no_chain_from: [implement, fix]` was lifted on 2026-11-25 (the owner: it does not
     // make sense now that legs are sandboxed and isolated); a deployment with one runner could
     // review nothing. The review instructions still ask for a different model when one is offered.
-    review: { from: ["pr-open", "fixed", "reviewed"], to: "reviewed", max_runs: DEFAULT_CREATE_PR_REVIEW_ROUNDS, autonomous: true, requires: { capabilities: /* @__PURE__ */ legCapabilities("create-pr", "review", ["inference:review"]) }, passes: { count: 2, on: "first-run" }, label: "Review round" },
+    review: { from: ["pr-open", "fixed", "reviewed"], to: "reviewed", max_runs: DEFAULT_CREATE_PR_REVIEW_ROUNDS, autonomous: true, requires: { capabilities: ["inference:review"] }, passes: { count: 2, on: "first-run" }, label: "Review round" },
     "review-resolution": { from: ["fixed"], to: "reviewed", max_runs: 30, autonomous: true, requires: { capabilities: ["inference:review"] }, label: "Review the merge conflict resolution" },
-    fix: { from: ["reviewed", "pr-open", "fixed", "adjudicated"], to: ["fixed", "merged"], max_runs: 30, max_duration: CREATE_PR_ASK_DEADLINE_S, requires: { capabilities: /* @__PURE__ */ legCapabilities("create-pr", "fix", ["inference:codegen-implement"]) }, label: "Fix or answer the findings" },
+    fix: { from: ["reviewed", "pr-open", "fixed", "adjudicated"], to: ["fixed", "merged"], max_runs: 30, max_duration: CREATE_PR_ASK_DEADLINE_S, requires: { capabilities: ["inference:codegen-implement"] }, label: "Fix or answer the findings" },
     adjudicate: { from: ["reviewed", "fixed"], to: "adjudicated", autonomous: true, label: "The owner answers the last round" },
-    merge: { from: ["reviewed", "adjudicated"], to: ["reviewed", "adjudicated", "merged"], max_runs: 30, autonomous: true, requires: { capabilities: /* @__PURE__ */ legCapabilities("create-pr", "merge", ["inference:codegen-implement"]) }, label: "Merge and close the ticket" },
+    merge: { from: ["reviewed", "adjudicated"], to: ["reviewed", "adjudicated", "merged"], max_runs: 30, autonomous: true, requires: { capabilities: ["inference:codegen-implement"] }, label: "Merge and close the ticket" },
     // B-257: the person's confirmation — no runner is offered it (R-BTN-116); its options are
     // its outcomes, `confirmed` and `filed`.
     confirm: { from: ["delivered"], to: ["confirmed", "filed"], kind: "person", asks: "owner", answer_source: "person", max_runs: 3, label: "A person confirms it was already delivered" },
@@ -587,7 +622,7 @@ var CREATE_PR_COURSE = {
     "merged-by-hand": { from: ["filed", "pr-open", "fixed", "reviewed", "adjudicated"], to: "merged", arrives: { fact: "pr-merged" } },
     reconcile: { from: ["filed", "pr-open", "fixed", "reviewed", "adjudicated"], max_runs: 3, reconciles: { to: { "pr-open": "run-tests", fixed: "run-tests", reviewed: "merge", merged: null, delivered: "confirm" } } }
   }
-};
+});
 var CREATE_SPEC_COURSE = {
   start: "requested",
   start_leg: "converse",

@@ -469,14 +469,24 @@ describe('S-BTN-380: standard protocol', () => {
     } finally { stderr.mockRestore(); vi.unstubAllEnvs(); }
   });
 
-  it('lints direct, cast, and computed wire reads and std ids outside the accessor', async () => {
+  it('lints direct, aliased, and helper wire reads and std ids outside the accessor', async () => {
     const lint = new ESLint();
     const [result] = await lint.lintText(`
+      import * as checks from '../core/validate';
       const x = ctx.claim?.offered_leg;
       const y = (wire as { passes: number })['passes'];
       const z = 'std:review-question@1';
+      const raw = input as LegWireCtx;
+      const alias = raw;
+      const directAlias = alias.claim?.offered_leg;
+      function forward(arg) { return read(arg); }
+      function read(arg) { const { can_interact } = arg; return can_interact; }
+      forward(alias);
+      const schema = checks.REVIEW_QUESTION_SCHEMA;
+      const { REVIEW_QUESTION_SCHEMA: otherSchema } = checks;
+      function safe(raw: StandardCtx) { return raw.item; }
     `, { filePath: 'src/defaults/stub-runtime.ts' });
-    expect(result.messages.filter((m) => m.ruleId === 'baton/protocol-access')).toHaveLength(3);
+    expect(result.messages.filter((m) => m.ruleId === 'baton/protocol-access').map((m) => m.line)).toEqual([3, 4, 5, 8, 10, 12, 13]);
   });
 
   it('ships the computed needs and stamps in the built-ins and both kinds of rendered trees', () => {

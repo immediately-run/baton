@@ -1,5 +1,5 @@
 import { readScriptStamp } from '../runner/protocolStamp.mjs';
-import { protocolNeeds } from '../defaults/protocol-needs';
+import { graphProtocolNeeds, protocolSchemaResolver } from '../defaults/protocol-needs';
 import { runnerProtocolCapabilities } from '../shared/protocol.mjs';
 // testCourse.ts — `baton test-course <repository root> <course>` (BATON_SPEC §2d "A test kit, not a
 // deploy", R-BTN-64, R-BTN-65; R3-1248): what a home repository's CI runs on a PR that changes
@@ -21,7 +21,6 @@ import { BatonError } from '../core/http';
 import { signatureConditions } from '../core/conditionTypes';
 import { checkPayload, DEFAULT_COURSE } from '../core/board';
 import { baseChain, checkSchemaSet, parseSchemaId, POST_STATES_MAX, refinementGaps, type Schema } from '../shared/schema.mjs';
-import { stdSchema } from '../shared/std.mjs';
 import { builtIn } from '../defaults/courses';
 import { instructionsOf, resolveSource, runnerLegs, schemasIn, writeStub } from '../defaults/cli';
 import { coursePath, isOverride, writeCourseTree } from '../defaults/course-tree';
@@ -228,19 +227,13 @@ export function contractViolations(k: KitInput): KitViolation[] {
 /** R-BTN-82: combine the script's wire needs with schemas this leg reads or emits. */
 export function protocolViolations(k: KitInput): KitViolation[] {
   const graph = graphOf(k.proposed);
+  const file = { legs: asRecord(asRecord(k.proposed).legs) };
   const { resolve } = schemaPool(k);
   const stamps = new Map((k.legScripts ?? []).map((script) => [script.name, script.stamp]));
   const out: KitViolation[] = [];
   for (const [id, leg] of graph.legs) {
     if (leg.person || leg.arrives) continue;
-    const schemas = Object.values(leg.outputs ?? {}).map(({ schema }) => schema);
-    if (leg.suspendOutput) schemas.push(leg.suspendOutput.schema);
-    for (const input of Object.values(leg.inputs ?? {})) {
-      const [producer, output] = input.from.split('.');
-      const schema = graph.legs.get(producer)?.outputs?.[output]?.schema;
-      if (schema) schemas.push(schema);
-    }
-    const { capabilities, unknown } = protocolNeeds(stamps.get(id) ?? [], schemas, resolve);
+    const { capabilities, unknown } = graphProtocolNeeds(file, id, stamps.get(id) ?? [], resolve);
     for (const entry of unknown) out.push({ rule: 'protocol', message: `${id}: unknown protocol entry ${JSON.stringify(entry)}` });
     for (const capability of capabilities) {
       if (!leg.requires.includes(capability)) out.push({ rule: 'protocol', message: `${id}: missing ${capability} in requires.capabilities` });
@@ -260,9 +253,7 @@ export function protocolWarnings(k: KitInput): string[] {
  *  other courses', and the `std:` library — the pool the core's registry builds over a post,
  *  before anything only Baton's store holds. */
 function schemaPool(k: KitInput): { resolve: (id: string) => Schema | null } {
-  const pool = new Map<string, unknown>();
-  for (const s of [...(k.schemas ?? []), ...(k.others ?? []).flatMap((o) => o.schemas)]) pool.set(s.id, s.schema);
-  return { resolve: (id: string) => (pool.has(id) ? (pool.get(id) as Schema) : stdSchema(id)) };
+  return { resolve: protocolSchemaResolver([...(k.schemas ?? []), ...(k.others ?? []).flatMap((o) => o.schemas)]) };
 }
 
 /**

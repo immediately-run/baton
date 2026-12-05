@@ -1,5 +1,6 @@
 import { protocolStamp } from '../shared/protocol.mjs';
-import { legProtocolIds, legCapabilities } from './protocol-needs';
+import { legProtocolIds, protocolSchemaResolver, withProtocolNeeds } from './protocol-needs';
+import { courseSchemas } from './sync';
 // Build standalone leg modules and ejected defaults (R-BTN-131), for init and for npm pack.
 import { createHash } from 'node:crypto';
 import { copyFileSync, cpSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
@@ -218,17 +219,16 @@ export async function writeStandardSources({ homeCreatePr = false } = {}): Promi
     const home = join(packageRoot(), coursePath(b.id));
     const path = join(home, 'course.json');
     const graph = JSON.parse(readFileSync(path, 'utf8'));
+    const root = packageRoot();
+    const config = JSON.parse(readFileSync(join(root, '.baton', 'baton.json'), 'utf8')) as { courses?: { id: string }[] };
+    const resolve = protocolSchemaResolver([...new Set([b.id, ...(config.courses ?? []).map(({ id }) => id)])]
+      .flatMap((id) => courseSchemas(root, id).schemas ?? []));
     // This graph is local policy (its own bounds and agent needs). Refresh only the protocol
     // needs and bundled scripts; never replace the home graph or the agent instructions.
     for (const leg of runnerLegs(b)) {
-      const def = graph.legs[leg];
-      if (!def) continue;
-      const old = def.requires?.capabilities ?? [];
-      const needs = legCapabilities(b.id, leg, old.filter((cap: string) => !/^runner:(?:std|ctx|result|channel):/.test(cap)));
-      if (needs.length || old.length) def.requires = { ...def.requires, capabilities: needs };
-      await writeStub(b, leg, join(home, 'legs', `${leg}.mjs`));
+      if (graph.legs[leg]) await writeStub(b, leg, join(home, 'legs', `${leg}.mjs`));
     }
-    writeFileSync(path, `${JSON.stringify(graph, null, 2)}\n`);
+    writeFileSync(path, `${JSON.stringify(withProtocolNeeds(b.id, graph, resolve), null, 2)}\n`);
   }
 }
 

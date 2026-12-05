@@ -9,6 +9,9 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { checkCourse, entryViolations, legExports, readInputs, removed, protocolViolations, protocolWarnings, shortestRoute, signatureLines, spawnsViolations, staticViolations, type KitInput } from '../../src/local/testCourse';
+import { courseFileText } from '../../src/defaults/repo-source';
+import { builtIn } from '../../src/defaults/courses';
+import { protocolSchemaResolver } from '../../src/defaults/protocol-needs';
 import { courseSchemas } from '../../src/defaults/cli';
 import { parseSchemaId } from '../../src/shared/schema.mjs';
 import { graphOf } from '../../src/core/graph';
@@ -422,4 +425,10 @@ it('S-BTN-380: the kit rejects missing stamp and inherited standard schema capab
     { rule: 'protocol', message: 'fix: missing runner:ctx:claim-offered-leg.1 in requires.capabilities' },
   ]);
   expect(protocolWarnings(k)).toEqual(['legs/merge.mjs: no stamp', 'legs/fix.run.mjs: override receives the whole context']);
+  // The review-pr runtime has no review-question stamp. Its rendered capability must come
+  // from the custom schema's std base, not from the standard create-pr review row.
+  const b = { ...builtIn('review-pr')!, course: k.proposed as Record<string, unknown> };
+  const rendered = JSON.parse(courseFileText(b, protocolSchemaResolver(k.schemas!)));
+  expect(rendered.legs.review.requires.capabilities).toContain('runner:std:review-question.1');
+  expect(protocolViolations({ ...k, proposed: rendered, legScripts: [{ name: 'review', exports: [], stamp: [] }] })).toEqual([]);
 });

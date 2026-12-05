@@ -17,13 +17,19 @@ export type ChannelRequest =
   | { op: 'raise'; type: string; subject: string; body?: string; severity?: string | null; restarts?: unknown; default?: string }
   | { op: 'status' }
   | { op: 'output'; name: string; value?: unknown; uri?: string; digest?: string }
-  | { op: 'done'; result?: ChannelResult; reached?: string; next?: string | null }
+  | { op: 'done'; result: ChannelResult; reached?: never; next?: never }
+  | { op: 'done'; reached: string; next?: string | null; result?: never }
   | { op: 'release'; reason: string }
   | { op: 'suspend'; reached: string; next?: string | null };
 
 type ChannelResult = {
-  reached: string; next?: string | null; end?: 'done'; suspend?: true; release?: string; outputs?: Output[]; detail?: string;
-};
+  reached: string; next?: string | null; outputs?: Output[]; detail?: string;
+} & (
+  | { end?: never; suspend?: never; release?: never }
+  | { end: 'done'; suspend?: never; release?: never }
+  | { end?: never; suspend: true; release?: never }
+  | { end?: never; suspend?: never; release: string }
+);
 
 /** The channel's answer: `ok` with the verb's own fields, or the reason it was refused. */
 export type ChannelAnswer = { ok: true; [k: string]: unknown } | { ok: false; error: string };

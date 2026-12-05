@@ -47,10 +47,10 @@ function used(leg: string, id: string): void {
 
 type ContextKey = 'checkout' | 'ticket' | 'leg' | 'run_id' | 'snapshot' | 'signed_control' | 'signal' | 'run' | 'passes'
   | 'can_interact' | 'reads_only' | 'review_head' | 'review_store' | 'agent_activity' | 'replay' | 'sourced_course' | 'instructions';
-export function protocolCtx<K extends ContextKey>(leg: string, name: K, ctx: LegWireCtx): LegWireCtx[K];
+export function protocolCtx<K extends ContextKey>(leg: string, name: K, ctx: LegWireCtx, optional?: 'fallback'): LegWireCtx[K];
 export function protocolCtx(leg: string, name: 'claim.station' | 'claim.nonce' | 'claim.offered_leg', ctx: LegWireCtx): string | undefined;
-export function protocolCtx(leg: string, name: ContextKey | 'claim.station' | 'claim.nonce' | 'claim.offered_leg', ctx: LegWireCtx) {
-  used(leg, `ctx:${name}@1`);
+export function protocolCtx(leg: string, name: ContextKey | 'claim.station' | 'claim.nonce' | 'claim.offered_leg', ctx: LegWireCtx, optional?: 'fallback') {
+  used(leg, `${optional ? '?' : ''}ctx:${name}@1`);
   if (name === 'claim.station') return ctx.claim?.station;
   if (name === 'claim.nonce') return ctx.claim?.nonce;
   if (name === 'claim.offered_leg') return ctx.claim?.offered_leg;
@@ -75,18 +75,18 @@ export function standardCtx(leg: string, ctx: LegWireCtx) {
     get nonce() { return protocolCtx(leg, 'claim.nonce', ctx); },
     get offeredLeg() { return protocolCtx(leg, 'claim.offered_leg', ctx); },
     get legName() { return protocolCtx(leg, 'leg', ctx); },
-    get runId() { return protocolCtx(leg, 'run_id', ctx); },
+    get runId() { return protocolCtx(leg, 'run_id', ctx, 'fallback'); },
     get pinnedSnapshot() { return protocolCtx(leg, 'snapshot', ctx); },
-    get signedControl() { return protocolCtx(leg, 'signed_control', ctx); },
+    get signedControl() { return protocolCtx(leg, 'signed_control', ctx, 'fallback'); },
     get abortSignal() { return protocolCtx(leg, 'signal', ctx); },
     get runNumber() { return protocolCtx(leg, 'run', ctx); },
-    get passCount() { return protocolCtx(leg, 'passes', ctx); },
-    get interactive() { return protocolCtx(leg, 'can_interact', ctx); },
-    get readOnly() { return protocolCtx(leg, 'reads_only', ctx); },
-    get reviewHead() { return protocolCtx(leg, 'review_head', ctx); },
-    get reviewStore() { return protocolCtx(leg, 'review_store', ctx); },
-    get activity() { return protocolCtx(leg, 'agent_activity', ctx); },
-    get replayAgainst() { return protocolCtx(leg, 'replay', ctx)?.against; },
+    get passCount() { return protocolCtx(leg, 'passes', ctx, 'fallback'); },
+    get interactive() { return protocolCtx(leg, 'can_interact', ctx, 'fallback'); },
+    get readOnly() { return protocolCtx(leg, 'reads_only', ctx, 'fallback'); },
+    get reviewHead() { return protocolCtx(leg, 'review_head', ctx, 'fallback'); },
+    get reviewStore() { return protocolCtx(leg, 'review_store', ctx, 'fallback'); },
+    get activity() { return protocolCtx(leg, 'agent_activity', ctx, 'fallback'); },
+    get replayAgainst() { return protocolCtx(leg, 'replay', ctx, 'fallback')?.against; },
     get sourced() { return protocolCtx(leg, 'sourced_course', ctx); },
     get instructionFile() { return protocolCtx(leg, 'instructions', ctx); },
     decision_answers: ctx.decision_answers, previous_attempts: ctx.previous_attempts,

@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import type { ChannelRequest } from '../../src/runner/channel';
 import type { LegResult } from '../../src/runner/protocol';
-import { PROTOCOL } from '../../src/shared/protocol.mjs';
+import { PROTOCOL, unsupportedProtocol } from '../../src/shared/protocol.mjs';
 import { validate, type Schema } from '../../src/shared/schema.mjs';
 
 const schema = (id: string) => PROTOCOL[id]?.schema ?? null;
@@ -24,11 +24,19 @@ const resultFields = {
 const requests = {
   raise: { op: 'raise', type: 'interact', subject: 'question', body: 'text', severity: null, restarts: [], default: 'yes' },
   status: { op: 'status' },
-  output: { op: 'output', name: 'url', value: 42, uri: 'https://example.test', digest: 'sha256:example' },
-  done: { op: 'done', reached: 'filed', next: null, result: { reached: 'filed', next: null, end: 'done', suspend: true, release: 'released:requested', outputs: [], detail: 'done' } },
+  output: { op: 'output', name: 'url', value: 42 },
+  done: { op: 'done', reached: 'filed', next: null },
   release: { op: 'release', reason: 'released:requested' },
   suspend: { op: 'suspend', reached: 'filed', next: null },
-} satisfies { [K in ChannelRequest['op']]: Required<Extract<ChannelRequest, { op: K }>> };
+} satisfies { [K in ChannelRequest['op']]: Extract<ChannelRequest, { op: K }> };
+
+const reached = 'filed';
+const doneVariants = [
+  { op: 'done', result: { reached, next: 'implement', outputs: [] } },
+  { op: 'done', result: { reached, end: 'done', detail: 'done' } },
+  { op: 'done', result: { reached, suspend: true } },
+  { op: 'done', result: { reached, release: 'requested' } },
+] satisfies ChannelRequest[];
 
 it('S-BTN-380: manifest result fields match the typed LegResult fields', () => {
   expect(Object.values(PROTOCOL).filter((entry) => entry.kind === 'result').map((entry) => entry.name).sort()).toEqual(keys(resultFields));
@@ -43,9 +51,25 @@ it('S-BTN-380: manifest channel schemas match the typed request variants', () =>
   expect(Object.values(PROTOCOL).filter((entry) => entry.kind === 'channel').map((entry) => entry.name).sort()).toEqual(keys(requests));
   for (const request of Object.values(requests)) {
     const id = `channel:${request.op}@1`;
-    expect(validate(request, id, schema)).toEqual([]);
-    expect(keys(schema(id)?.properties)).toEqual(keys(request));
-    expect(validate({ ...request, op: 'unknown' }, id, schema)).not.toEqual([]);
-    expect(validate({ ...request, extra: true }, id, schema)).not.toEqual([]);
+    expect(accepts(request, id)).toBe(true);
+    expect(accepts({ ...request, op: 'unknown' }, id)).toBe(false);
+    expect(accepts({ ...request, extra: true }, id)).toBe(false);
   }
+  for (const request of doneVariants) expect(accepts(request, 'channel:done@1')).toBe(true);
+  for (const request of [
+    { op: 'done' }, { op: 'done', result: {} }, { op: 'done', reached, result: { reached } },
+    { op: 'done', result: { reached, end: 'done', suspend: true } },
+    { op: 'done', result: { reached, end: 'done', release: 'requested' } },
+    { op: 'done', result: { reached, suspend: true, release: 'requested' } },
+  ]) expect(accepts(request, 'channel:done@1'), JSON.stringify(request)).toBe(false);
+});
+
+it('S-BTN-380: known context entries are refused on paths without a producer unless the read has a fallback', () => {
+  expect(unsupportedProtocol(['ctx:replay@1'], 'claim')).toBe('ctx:replay@1');
+  expect(unsupportedProtocol(['ctx:replay@1'], 'replay')).toBeUndefined();
+  expect(unsupportedProtocol(['?ctx:replay@1'], 'claim')).toBeUndefined();
+  expect(unsupportedProtocol(['ctx:can_interact@1'], 'replay')).toBe('ctx:can_interact@1');
+  expect(unsupportedProtocol(['ctx:can_interact@1'], 'offline')).toBeUndefined();
+  expect(unsupportedProtocol(['ctx:claim.offered_leg@1'], 'offline')).toBe('ctx:claim.offered_leg@1');
+  expect(unsupportedProtocol(['?ctx:unknown@1'], 'claim')).toBe('ctx:unknown@1');
 });
