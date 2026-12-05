@@ -14,6 +14,13 @@ export function writerAllowed(writers: readonly string[], writer: AttestationWri
   return writer.kind === 'service' ? writers.includes(`service:${writer.key}`) : writers.includes(writer.kind);
 }
 
+/** Effective revocation for an attestation row aliased as `a`. */
+export const WORK_REVOKED = `(a.revoked_at IS NOT NULL
+  OR EXISTS (SELECT 1 FROM credentials c WHERE c.revoked_at IS NOT NULL AND c.id = CASE WHEN a.writer_class = 'baton' THEN json_extract(a.value_json, '$.runner_key') ELSE a.writer_key END)
+  OR EXISTS (SELECT 1 FROM human_keys h WHERE h.fingerprint = a.writer_key AND h.revoked_at IS NOT NULL)
+  OR (a.writer_class = 'owner' AND NOT EXISTS (SELECT 1 FROM repository_owners o WHERE o.repository_id = a.repository_id AND o.fingerprint = a.writer_key AND o.removed_at IS NULL))
+  OR EXISTS (SELECT 1 FROM sync_keys s WHERE s.fingerprint = a.writer_key AND s.revoked_at IS NOT NULL))`;
+
 export class WorkAttestations {
   constructor(private readonly store: Store, private readonly now: () => number) {}
 

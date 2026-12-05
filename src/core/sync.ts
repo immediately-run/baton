@@ -620,7 +620,7 @@ function keepWorkFacts(core: BoardPostCore, repo: string, facts: BoardPayload['a
   const old = core.sql<{ ticket_id: string }>('SELECT w.ticket_id FROM ticket_work_heads w JOIN tickets t ON t.id = w.ticket_id WHERE t.repository_id = ?', repo);
   for (const { ticket_id } of old) core.store.exec('DELETE FROM ticket_work_heads WHERE ticket_id = ?', ticket_id);
   const ids = new Set(old.map((r) => r.ticket_id));
-  const heads = new Map<string, Set<string>>();
+  const heads = new Map<string, { head: string; base?: boolean }>();
   const policy = core.policies.current(repo)?.policy.attestations ?? {};
   const records = new WorkAttestations(core.store, () => core.now());
   const writer = { kind: 'sync', key: issuer ?? `ci:${repo}` };
@@ -628,15 +628,12 @@ function keepWorkFacts(core: BoardPostCore, repo: string, facts: BoardPayload['a
     if (['std:wrote@1', 'std:review@1', 'std:approval@1'].includes(fact.type)) continue;
     const value = isOutsideWork(fact) && fact.ref && !Object.hasOwn(fact.value as object, 'ref')
       ? { ...(fact.value as object), ref: fact.ref } : fact.value;
+    if (new TextEncoder().encode(JSON.stringify(value)).length > 4096) continue;
     if (validate(value, fact.type, (id) => core.courses.schema(repo, id)).length) continue;
     const ticket = qualify(repo, fact.ticket);
     if (!core.sql('SELECT 1 FROM tickets WHERE id = ?', ticket).length) continue;
     if (fact.type === 'std:work-head@1') {
-      const head = (fact.value as { head: string }).head;
-      if (!/^[0-9a-f]{40}$/.test(head)) continue;
-      const set = heads.get(ticket) ?? new Set<string>();
-      set.add(head);
-      heads.set(ticket, set);
+      heads.set(ticket, fact.value as { head: string; base?: boolean });
     }
     if (!writerAllowed(policy[fact.type] ?? (fact.type === 'std:evidence@1' ? ['sync'] : []), writer)) continue;
     const ref = fact.ref ?? undefined;
@@ -644,8 +641,9 @@ function keepWorkFacts(core: BoardPostCore, repo: string, facts: BoardPayload['a
       nonce: `${observation}:${sha256HexSync(JSON.stringify(fact))}` }, writer);
     ids.add(ticket);
   }
-  for (const [ticket, set] of heads) if (set.size === 1) {
-    core.store.exec('INSERT INTO ticket_work_heads (ticket_id, head, observation) VALUES (?, ?, ?)', ticket, [...set][0], observation);
+  for (const [ticket, { head, base }] of heads) {
+    core.store.exec('INSERT INTO ticket_work_heads (ticket_id, head, observation, is_base) VALUES (?, ?, ?, ?)', ticket, head, observation, Number(!!base));
+    if (!base) core.claims.confirmWorkWrites(ticket, head);
     ids.add(ticket);
   }
   core.blocks.write(ids, ['attestation']);

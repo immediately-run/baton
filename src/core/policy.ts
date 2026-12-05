@@ -324,7 +324,7 @@ export function validatePolicyDocument(input: unknown, opts: { forge: Forge }): 
       : checkWriters(writers, `policy.attestations.${type}`);
     if (type.startsWith('std:')) {
       for (const w of list) {
-        if ((type === 'std:arrival@1' && (w === 'runner' || w === 'sync')) || (type === 'std:evidence@1' && w === 'sync')) continue;
+        if ((type === 'std:arrival@1' && (w === 'runner' || w === 'sync')) || (w === 'sync' && (type === 'std:evidence@1' || type.startsWith('std:git.')))) continue;
         if (w !== 'human' && w !== 'baton' && !w.startsWith('service:')) {
           bad(`policy.attestations.${type}`, `admits ${w}: a std: type merge or a trusted leg acts on takes only human, baton and service: writers (R-BTN-181)`);
         }
@@ -418,7 +418,9 @@ export const COOPERATIVE: PolicyDocument = {
   // R-BTN-181's standard writers, `std:checks@1` alone absent until the owner names the trusted
   // executor's `service:` key.
   attestations: { 'std:wrote@1': ['baton'], 'std:ran@1': ['baton'], 'std:review@1': ['baton'], 'std:approval@1': ['human'], 'std:branch-deletion@1': ['baton'],
-    'std:arrival@1': ['runner', 'sync'], 'std:evidence@1': ['sync'] },
+    'std:arrival@1': ['runner', 'sync'], 'std:evidence@1': ['sync'],
+    'std:git.evidence@1': ['sync'], 'std:git.output@1': ['sync'], 'std:git.commit@1': ['sync'],
+    'std:git.readiness@1': ['sync'], 'std:git.implied@1': ['sync'] },
   readings: { '*': { writers: ['admin', 'instrument', 'runner'] } },
 };
 

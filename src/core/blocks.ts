@@ -244,10 +244,10 @@ export class Blocks {
    * changed, then re-evaluate whether it is blocked. Inside a `batch` the evaluation waits for the
    * batch's end.
    */
-  write(ticketIds: Iterable<string>, kinds: readonly BlockKind[] = BLOCK_KINDS) {
-    if (this.pending) return this.rewrite(ticketIds, kinds, this.pending);
+  write(ticketIds: Iterable<string>, kinds: readonly BlockKind[] = BLOCK_KINDS, destination?: { leg: string; blocks: AttestationBlock[] }) {
+    if (this.pending) return this.rewrite(ticketIds, kinds, this.pending, destination);
     const changes = new Map<string, RowChanges>();
-    this.rewrite(ticketIds, kinds, changes);
+    this.rewrite(ticketIds, kinds, changes, destination);
     this.settle(changes);
   }
 
@@ -278,13 +278,17 @@ export class Blocks {
   private pending: Map<string, RowChanges> | null = null;
 
   /** Rewrite the rows of `kinds` for each ticket, adding what went and what came to `into`. */
-  private rewrite(ticketIds: Iterable<string>, kinds: readonly BlockKind[], into: Map<string, RowChanges>) {
+  private rewrite(ticketIds: Iterable<string>, kinds: readonly BlockKind[], into: Map<string, RowChanges>, destination?: { leg: string; blocks: AttestationBlock[] }) {
     const now = this.c.now();
     for (const id of new Set(ticketIds)) {
       const t = this.rows<{ repository_id: string; blocked_by: string; course_id: string }>('SELECT repository_id, blocked_by, course_id FROM tickets WHERE id = ?', id)[0];
       if (!t) continue;
       const want = new Map<string, BlockRow>();
-      for (const kind of kinds) for (const r of this.desired(id, t.repository_id, t.blocked_by, kind, t.course_id)) want.set(rowKey(r), r);
+      for (const kind of kinds) {
+        const rows = this.desired(id, t.repository_id, t.blocked_by, kind, t.course_id);
+        for (const r of rows) if (kind !== 'attestation' || r.leg !== destination?.leg) want.set(rowKey(r), r);
+        if (kind === 'attestation' && destination) for (const r of destination.blocks) want.set(rowKey(r), { ...r, until: null });
+      }
       const have = this.rows<BlockRow>(
         `SELECT kind, ref, leg, until, binds, why FROM ticket_blocks WHERE ticket_id = ? AND kind IN (SELECT value FROM json_each(?))`, id, JSON.stringify(kinds));
       const c = into.get(id) ?? { cleared: new Map(), added: new Map() };

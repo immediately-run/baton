@@ -423,13 +423,8 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     const out = stationsResult(await fn(fnCtx), label);
     Object.assign(stations, out.stations);
     markers.push(...out.markers);
-    if (!validateCourse(course).length && [...graphOf(course).legs.values()].some((leg) => leg.approves || leg.attestations?.some((r) => r.head))) {
-      for (const ticket of fnCtx.tickets) {
-        if (closedIds.has(ticket.id)) continue;
-        const matching = facts.filter((f) => f.state === 'open' && ticketOwns(ticket, f, matchPatterns(branchPatterns), repository));
-        const head = matching.length === 1 ? matching[0].headSha ?? matching[0].headOid : null;
-        if (head) attestations.push({ type: 'std:work-head@1', ticket: ticket.id, value: { head } });
-      }
+    if (!validateCourse(course).length && [...graphOf(course).legs.values()].some((leg) => !leg.readsOnly || leg.approves || leg.attestations?.some((r) => r.head))) {
+      attestations.push(...workHeadAttestations(fnCtx.tickets, facts, closedIds, branchPatterns, at, repository));
     }
     if (outside && !validateCourse(course).length) attestations.push(...outsideAttestations({
       tickets: fnCtx.tickets.filter((t) => !closedIds.has(t.id)), facts, graph: graphOf(course), patterns: matchPatterns(branchPatterns), repository,
@@ -499,6 +494,19 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     reportUnranked: sourceKind === 'custom' && reportUnranked,
     statusOf: (id) => (closedIds.has(id) ? null : status.get(id) ?? null),
   };
+}
+
+/** The observer's unique open PR head, or the default base before a ticket's first PR. */
+export function workHeadAttestations(tickets: TicketsResult['tickets'], facts: PrFact[], closed: Set<string>, branchPatterns: string[], at: string, repository: string | null): PostedAttestation[] {
+  const open = facts.filter((f) => f.state === 'open');
+  const patterns = matchPatterns(branchPatterns);
+  return tickets.flatMap<PostedAttestation>((ticket) => {
+    if (closed.has(ticket.id)) return [];
+    const matching = open.filter((f) => ticketOwns(ticket, f, patterns, repository));
+    const head = matching.length === 1 ? matching[0].headSha ?? matching[0].headOid : null;
+    if (head) return [{ type: 'std:work-head@1', ticket: ticket.id, value: { head } }];
+    return matching.length ? [] : [{ type: 'std:work-head@1', ticket: ticket.id, value: { head: at, base: true } }];
+  });
 }
 
 export class CourseSourceUnavailable extends Error {}

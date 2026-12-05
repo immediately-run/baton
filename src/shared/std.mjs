@@ -35,9 +35,36 @@ export const STD = Object.freeze({
     ...closed({ ref: str(), kind: { type: 'string', enum: ['mention', 'merged-early'] } }, ['ref', 'kind']),
     'x-baton-view': { title: '{/kind}', fields: [{ label: 'reference', pointer: '/ref', as: 'text' }] },
   },
+  'std:checks@1': {
+    ...closed({ commands: { type: 'array', minItems: 1, maxItems: 32, items: str() } }, ['commands']),
+    'x-baton-view': { title: 'checks passed', fields: [{ label: 'commands', pointer: '/commands', as: 'text' }] },
+  },
+  'std:branch-deletion@1': {
+    ...closed({ paths: { type: 'array', maxItems: 32, items: str() }, blobs: { type: 'array', maxItems: 32, items: sha }, view: str() }, ['paths', 'blobs', 'view']),
+    'x-baton-view': { title: 'branch deletion', fields: [{ label: 'view', pointer: '/view', as: 'text' }] },
+  },
   'std:work-head@1': {
-    ...closed({ head: sha }, ['head']),
+    ...closed({ head: sha, base: { const: true } }, ['head']),
     'x-baton-view': { title: 'work head {/head}', fields: [{ label: 'head', pointer: '/head', as: 'text' }] },
+  },
+  'std:git.evidence@1': {
+    ...closed({ claim: { type: 'integer', minimum: 1 }, evidence: str({ maxLength: 1000 }), found: { type: 'boolean' } }, ['claim', 'evidence', 'found']),
+    'x-baton-view': { title: 'evidence for claim {/claim}', fields: [{ label: 'evidence', pointer: '/evidence', as: 'text' }] },
+  },
+  'std:git.implied@1': {
+    ...closed({ station: str() }, ['station']),
+    'x-baton-view': { title: 'implied station {/station}', fields: [{ label: 'station', pointer: '/station', as: 'text' }] },
+  },
+  'std:git.readiness@1': {
+    ...closed({ at: closed({ station: str(), path_len: { type: 'integer', minimum: 0 } }, ['station', 'path_len']),
+      next: { type: 'array', maxItems: 64, items: closed({ leg: str(), state: { enum: ['ready', 'waiting'] },
+        waiting_on: str(), needs: { type: 'array', maxItems: 64, items: str() }, course: str() }, ['leg', 'state', 'course']) } }, ['at', 'next']),
+    'x-baton-view': { title: 'readiness at {/at/station}', fields: [{ label: 'station', pointer: '/at/station', as: 'text' }] },
+  },
+  'std:git.output@1': {
+    ...closed({ leg: str(), run_id: str(), claim_nonce: str(), outputs: { type: 'array', minItems: 1, maxItems: 32,
+      items: closed({ name: str(), schema: str(), uri: str({ maxLength: 1024 }), digest: str(), value: {} }, ['name', 'schema']) } }, ['leg', 'claim_nonce', 'outputs']),
+    'x-baton-view': { title: 'reported outputs of {/leg}', fields: [{ label: 'run', pointer: '/run_id', as: 'text' }] },
   },
   'std:git.commit@1': {
     ...closed({ repository, sha }, ['repository', 'sha']),

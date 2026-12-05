@@ -1,10 +1,12 @@
 // R-BTN-181 / S-BTN-181, through the same HTTP and storage paths on both hosts.
 import { beforeEach, expect, it } from 'vitest';
 import graph from '../fixtures/courses/roadmap-pr/course.json';
-import { advance, claimItem, course, cutover, Git, keyCall, putRunnerGrant, register, rows, setAdminKeys, setClock, setHumanKeys, SSH_KEYS, tick, withCore } from '../helpers';
+import { advance, claimItem, course, cutover, endClaim, Git, keyCall, placed, putRunnerGrant, recommended, register, rows, setAdminKeys, setClock, setHumanKeys, SSH_KEYS, tick, withCore } from '../helpers';
 import { makeKey, type TestKey } from '../lib/sshKeys';
 import { WorkAttestations } from '../../src/core/attestations';
 import { COOPERATIVE } from '../../src/core/policy';
+import { workHeadAttestations } from '../../src/defaults/sync';
+import { isEligible } from '../../src/shared/baton.mjs';
 
 const NOW = Date.parse('2026-12-01T10:00:00Z');
 const HEAD = 'a'.repeat(40);
@@ -19,11 +21,12 @@ const requires = (attestations: unknown[], trusted = false) => ({ ...graph, legs
 let git: Git;
 let human: TestKey;
 let owner: TestKey;
+let admin: TestKey;
 
 beforeEach(async () => {
   await setClock(NOW);
   git = new Git();
-  const admin = await makeKey('ssh-ed25519', 'admin');
+  admin = await makeKey('ssh-ed25519', 'admin');
   human = await makeKey('ssh-ed25519', 'human');
   owner = await makeKey('ssh-ed25519', 'owner');
   await setAdminKeys(admin);
@@ -50,7 +53,8 @@ it('allows authorized sync keys to supersede the same fact, but not a runner pos
     expect(reading.status).toBe(200);
     expect(await keyCall(key, '/v1/sync/board?repository=docs', git.body(head, parent, {
       read_sha: head, observation: reading.json.observation,
-      attestations: [...observed(head).attestations, { type: 'std:evidence@1', ticket: 'W', ref, value: { ref, kind } }],
+      attestations: [...observed(head).attestations, { type: 'std:evidence@1', ticket: 'W', ref, value: { ref, kind } },
+        { type: 'std:git.evidence@1', ticket: 'W', value: { claim: 42, evidence: ref, found: kind === 'merged-early' } }],
     }))).toMatchObject({ status: 200 });
   };
   await post(one, HEAD, git.head!, 'mention');
@@ -63,6 +67,8 @@ it('allows authorized sync keys to supersede the same fact, but not a runner pos
     { id: expect.any(Number), writer_key: two.fingerprint, superseded_by: null, kind: 'merged-early' },
   ]);
   expect(await rows('SELECT head FROM ticket_work_heads')).toEqual([]);
+  expect(await rows<{ value_json: string }>("SELECT value_json FROM attestations WHERE type = 'std:git.evidence@1' AND superseded_by IS NULL"))
+    .toMatchObject([{ value_json: JSON.stringify({ claim: 42, evidence: ref, found: true }) }]);
 });
 
 it('binds approvals to exactly the observed head; replay, revocation and lapse do not reopen a gate', async () => {
@@ -166,4 +172,108 @@ it('supersedes by attested key (and across sync credentials) without consuming o
     { id: a, superseded_by: c }, { id: b, superseded_by: null }, { id: c, superseded_by: null },
     { id: s, superseded_by: t }, { id: t, superseded_by: null },
   ]);
+});
+
+const openPr = (id: string, number = 1) => ({ number, head: `claude/${id}-work`, state: 'open' as const,
+  pushedAt: NOW, reviews: [], checks: [], headSha: NEW });
+const observeWork = (ids: string[], prs: ReturnType<typeof openPr>[]) => ({
+  attestations: workHeadAttestations(ids.map((id) => ({ id }) as Parameters<typeof workHeadAttestations>[0][number]),
+    prs, new Set(), ['claude/{ticket}-*'], HEAD, null),
+});
+
+it('posts the entire work-head set on a board with more than 100 open PRs', async () => {
+  const ids = Array.from({ length: 101 }, (_, i) => `W-${i}`);
+  for (const id of ids) git.add(id);
+  expect(await git.post(observeWork(ids, ids.map((id, i) => openPr(id, i + 1))))).toMatchObject({ status: 200 });
+  expect(await rows('SELECT count(*) AS n FROM ticket_work_heads WHERE head = ? AND is_base = 0', NEW)).toEqual([{ n: 101 }]);
+});
+
+it('settles a first write when the observer sees the PR after the holder finishes', async () => {
+  git.add('W');
+  expect(await git.post(observeWork(['W'], []))).toMatchObject({ status: 200 });
+  const runner = await register('vm-a');
+  const claim = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:W' });
+  expect(await advance('vm-a', runner.secret, claim.json.claim_id, { leg: 'implement', head_sha: HEAD })).toMatchObject({ status: 200 });
+  expect(await endClaim('vm-a', runner.secret, claim.json.claim_id, { end_reason: 'done', reached: 'pr-open', ended_at_sha: NEW })).toMatchObject({ status: 200 });
+  expect(await rows("SELECT id FROM attestations WHERE type = 'std:wrote@1'")).toEqual([]);
+  expect(await git.post(observeWork(['W'], [openPr('W')]))).toMatchObject({ status: 200 });
+  expect(await rows("SELECT json_extract(value_json, '$.start') AS start FROM attestations WHERE type = 'std:wrote@1'")).toEqual([{ start: HEAD }]);
+});
+
+it('reserves the run before authorizing it and rejects previous-run evidence after a release', async () => {
+  git.registry = [course(1, 1, { course: requires([{ type: TYPE, subject: 'work', head: true, run: 'this' }]) })];
+  git.add('W');
+  expect(await git.post(observed(HEAD))).toMatchObject({ status: 200 });
+  const ticketPath = '/v1/repositories/docs/tickets/W';
+  const first = (await keyCall(owner, ticketPath, undefined, 'GET')).json.work_run_reservations[0].run_id;
+  const approval = body('run');
+  expect(await keyCall(human, PATH, { ...approval, subject: { ...approval.subject, run: first } })).toMatchObject({ status: 200 });
+  const runner = await register('vm-a');
+  const claim = () => claimItem('vm-a', runner.secret, { ticket_id: 'docs:W' });
+  const held = await claim();
+  expect(held.status).toBe(200);
+  expect(await advance('vm-a', runner.secret, held.json.claim_id, { leg: 'implement' })).toMatchObject({ status: 200, json: { run_id: first } });
+  expect(await endClaim('vm-a', runner.secret, held.json.claim_id, { end_reason: 'released:requested' })).toMatchObject({ status: 200 });
+  expect(await git.post(observed(HEAD))).toMatchObject({ status: 200 });
+  const next = (await keyCall(owner, ticketPath, undefined, 'GET')).json.work_run_reservations[0].run_id;
+  expect(next).not.toBe(first);
+  expect(await claim()).toMatchObject({ status: 409, json: { blocks: [{ why: 'other-subject' }] } });
+});
+
+it('matches a destination attestation against that advance’s output, rolling back a mismatching output', async () => {
+  const schema = 'std:url@1';
+  git.registry = [course(1, 1, { course: {
+    start: 'filed', start_leg: 'plan', end: ['done'], stations: { filed: {}, planned: {}, done: {} },
+    legs: {
+      plan: { from: ['filed'], to: 'planned', outputs: { plan: { schema } } },
+      apply: { from: ['planned'], to: 'done', inputs: { plan: { from: 'plan.plan' } }, requires: { attestations: [
+        { type: TYPE, subject: 'work', head: true, where: [{ path: 'view', op: 'eq', leg_input: 'plan.url' }] },
+      ] } },
+    },
+  } })];
+  git.add('W', {}, placed('filed', [], [['plan', 'ready']]));
+  expect(await git.post(observed(HEAD))).toMatchObject({ status: 200 });
+  const approval = body('planned');
+  expect(await keyCall(human, PATH, { ...approval, value: { ...approval.value, view: 'https://example.test/plan' } })).toMatchObject({ status: 200 });
+  const runner = await register('vm-a');
+  const held = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:W' });
+  const step = (b: Record<string, unknown>) => advance('vm-a', runner.secret, held.json.claim_id, b);
+  expect(await step({ leg: 'plan' })).toMatchObject({ status: 200 });
+  const apply = (url: string) => step({ leg: 'apply', reached: 'planned', outputs: [{ name: 'plan', schema, value: { url } }] });
+  expect(await apply('https://example.test/different')).toMatchObject({ status: 409, json: { blocks: [{ why: 'failed-where' }] } });
+  expect(await rows('SELECT name FROM leg_outputs')).toEqual([]);
+  expect(await apply('https://example.test/plan')).toMatchObject({ status: 200, json: { inputs: [{ value: { url: 'https://example.test/plan' } }] } });
+});
+
+it('audits a named claim against stored attestation advice', async () => {
+  git.registry = [course(1, 1, { course: requires([{ type: TYPE, subject: 'work', binds: 'advice', missing: 'block' }]) })];
+  git.add('W');
+  expect(await git.post()).toMatchObject({ status: 200 });
+  const runner = await register('vm-a');
+  expect(await claimItem('vm-a', runner.secret, { ticket_id: 'docs:W' })).toMatchObject({ status: 200 });
+  expect(await rows("SELECT json_extract(detail_json, '$.overridden[0].advice') AS advice FROM events WHERE kind = 'advice-overridden'")).toEqual([{ advice: 'attestation' }]);
+});
+
+it('uses the same stored gate for claim, queue and shared eligibility after revoking the named check key', async () => {
+  const type = 'std:checks@1';
+  const checkKey = SSH_KEYS['vm-ed'];
+  expect(await keyCall(owner, '/v1/owner/docs/policy', { base_version: 1,
+    policy: { ...COOPERATIVE, attestations: { ...COOPERATIVE.attestations, [type]: [`service:${checkKey.fingerprint}`] } },
+  }, 'PUT')).toMatchObject({ status: 200 });
+  git.registry = [course(1, 1, { course: requires([{ type, subject: 'work' }]) })];
+  git.add('W');
+  expect(await git.post()).toMatchObject({ status: 200 });
+  const runner = await register('vm-a');
+  const posted = await keyCall(checkKey, PATH, { type, subject: { ticket: 'W' }, nonce: 'checked', value: { commands: ['npm test'] } });
+  expect(posted).toMatchObject({ status: 200 });
+  const listed = await keyCall(owner, `${PATH}?live=1&type=${type}`, undefined, 'GET');
+  expect(listed.json.attestations).toMatchObject([{ id: posted.json.id, writer: { class: 'service', credential: checkKey.fingerprint } }]);
+  expect(await recommended(runner.id)).toContain('docs:W');
+  expect(await keyCall(admin, `/v1/admin/keys/${encodeURIComponent(checkKey.fingerprint)}/revoke`, { confirm: true })).toMatchObject({ status: 200 });
+  const blocks = await rows<{ kind: 'attestation'; ref: string; leg: string; binds: 'gate'; why: string; since: number }>(
+    "SELECT kind, ref, leg, binds, why, since FROM ticket_blocks WHERE ticket_id = 'docs:W' AND kind = 'attestation'");
+  expect(blocks).toMatchObject([{ why: 'revoked' }]);
+  expect(await claimItem('vm-a', runner.secret, { ticket_id: 'docs:W' })).toMatchObject({ status: 409, json: { blocks } });
+  expect(await recommended(runner.id)).not.toContain('docs:W');
+  expect(isEligible({ declared: [] }, { id: 'docs:W', repository: 'docs', course: 'roadmap-pr' }, { now: NOW, leg: 'implement', blocks })).toMatchObject({ ok: false, rule: 1, blocks });
 });

@@ -1,10 +1,10 @@
-import { legAttestationBlocks } from './attestationRequirements';
+import { legAttestationBlocks, reservedWorkRun } from './attestationRequirements';
 // baton.ts — the host-neutral composition root (R-BTN-55): wire the core modules to the
 // host's ports and sequence startup, requests and the alarm. The front verifies what it can;
 // signed requests finish verification in the core before their route acts.
 import { MIGRATIONS } from '../migrations';
 import { versionedStore, type VersionedStore } from './stateVersion';
-import { servedClientVersions, withClientVersions } from './http';
+import { BatonError, servedClientVersions, withClientVersions } from './http';
 import type { BoardPayload } from './board';
 import { Stations } from './stations';
 import { Questions } from './questions';
@@ -43,7 +43,7 @@ import { Registry, repositoryOf, type Repository } from './registry';
 import { DEFAULT_FORGE } from './forges';
 import { Policies } from './policy';
 import { Scope } from './scope';
-import { systemRandom } from './db';
+import { mintRunId, systemRandom } from './db';
 import { Deprecated } from './deprecated';
 import { Retention } from './retention';
 import type { ForgeDispatch, Ports, Row, Workflow } from './ports';
@@ -179,8 +179,23 @@ export class BatonCore {
       },
       attestationBlocks: (id, repo, course) => {
         const graph = this.stations.graph(repo, course);
-        return [...(graph?.legs ?? [])].flatMap(([leg, def]) => def.attestations?.length
-          ? legAttestationBlocks(store, graph, id, leg, this.now(), this.policies.current(repo)?.policy.attestations ?? {}) : []);
+        const legs = [...(graph?.legs ?? [])].filter(([, def]) => def.attestations?.length);
+        const runLegs = legs.filter(([, def]) => def.attestations?.some((r) => r.run)).map(([leg]) => leg);
+        if (runLegs.length || store.exec('SELECT 1 FROM work_run_reservations WHERE ticket_id = ? LIMIT 1', id).toArray().length) {
+          store.exec('DELETE FROM work_run_reservations WHERE ticket_id = ? AND leg NOT IN (SELECT value FROM json_each(?))', id, JSON.stringify(runLegs));
+          for (const leg of runLegs) if (!reservedWorkRun(store, id, leg)) {
+            for (let tries = 0; ; tries++) {
+              const candidate = mintRunId(this.now(), this.random);
+              if (!store.exec(`SELECT 1 FROM claim_legs WHERE run_id = ? UNION ALL SELECT 1 FROM work_run_reservations WHERE run_id = ?`, candidate, candidate).toArray().length) {
+                store.exec('INSERT INTO work_run_reservations (ticket_id, leg, run_id) VALUES (?, ?, ?)', id, leg, candidate);
+                break;
+              }
+              if (tries >= 8) throw new BatonError('internal', 'could not reserve a unique run id');
+            }
+          }
+        }
+        const policy = legs.length ? this.policies.current(repo)?.policy.attestations ?? {} : {};
+        return legs.flatMap(([leg]) => legAttestationBlocks(store, graph, id, leg, this.now(), policy));
       },
       queued: (ticket) => this.queues.touch(ticket), syncWanted: (repository) => this.syncWants.request(repository) });
     // R-BTN-79: each leg's queue, counted where membership changes; a leg over its bound warns.
@@ -191,6 +206,7 @@ export class BatonCore {
       accessIdentities: () => ports.accessIdentities?.read() ?? '', origin: ports.config.BATON_ORIGIN,
       dispatchSync: (repository) => want({ repository, kind: 'sync' }), fleetChanged: () => this.blocks.recount(), notices: this.notices,
       dependencyVisibilityChanged: () => this.blocks.refreshPrerequisiteVisibility(), barsChanged: (repo) => this.noProgress.settleRepository(repo),
+      attestationsChanged: (repo) => this.blocks.refreshAttestations(repo),
       policies: this.policies, humanBreakGlass: () => this.humanBreakGlass(), reapForRetire: (repository, actor) => this.claims.retireReaps(repository, actor),
       conditionsForRetire: (repository) => this.conditions.retired(repository) });
     this.stations = new Stations({ store, now: () => this.now(), requiredBars: (repo) => this.admin.requiredBars(repo), history: this.history });

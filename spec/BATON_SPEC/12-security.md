@@ -599,7 +599,7 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     requires, and a course whose trusted leg requires a type the policy admits another writer for
     is refused at the snapshot that posts it, the previous course version staying in force.
   - **Work records.** Within an arena, a subject names the qualified ticket and optionally a
-    `head`, `ref`, or `run`. Values match their named schema and fit in 4 KB. Repeating the
+    `head`, `ref`, or `run`. Values match their named schema and fit in 4 KiB. Repeating the
     same `(writer, type, subject, nonce)` returns the original id. New records supersede only
     the same type, subject, writer class and attested key. That key is the posting key, or for
     a Baton record the attested runner key (`std:wrote@1`) or run id (`std:review@1`). Sync
@@ -613,14 +613,27 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     to `gate`. `missing` defaults to `block` for gates and `allow` for advice. A trusted leg
     takes neither advice nor `missing: allow`. Unmet requirements name `missing`,
     `other-subject`, `writer-not-allowed`, `lapsed`, `revoked` or `failed-where`; see R-BTN-75
-    for blocks and rule 1 for refusal. Requirements on readings and the run reservation needed
-    for `run: this` remain [proposed](../proposals/security.md); a run-bound gate without a
-    Baton-held run subject does not pass.
+    for blocks and rule 1 for refusal. Rule 1 reads the stored rows; a finishing advance
+    updates the destination's rows with the same resolved inputs it will hand out, including
+    outputs posted in that advance. A refusal rolls those updates and outputs back. Accepted
+    overrides of attestation advice are logged (R-BTN-45).
+  - **Run binding.** `run: this` binds to the next run of that leg on that ticket. Baton
+    reserves its id before authorization and exposes it in the ticket detail's
+    `work_run_reservations` (`leg`, `run_id`). Starting the leg uses that id and reserves a
+    fresh one; evidence for the previous id cannot authorize the next run. Requirements on
+    readings remain [proposed](../proposals/security.md).
   - **Baton's records.** `std:wrote@1` records a writing run's observed start and reported end
-    commit matching the observed head, and its runner key. `std:review@1` records a
+    commit matching the observed head, and its runner key. A reported range waits for an
+    authenticated observation of that exact end if it is not already the observed work head.
+    `std:review@1` records a
     `reads_only` run of the observed head only on its `approves` outcome, with its run id and
     runner key. `approves: true` selects the first `to` outcome; a station name selects that
-    outcome explicitly. The start must match the checkout head reported at run start.
+    outcome explicitly. The start must match the checkout head reported at run start. A
+    writing run may start from the authenticated base reported before the first PR.
+  - **Other standard schemas.** `std:checks@1` names the passed `commands`; a policy-named
+    check service may post it. `std:approval@1` and `std:branch-deletion@1` carry `paths`,
+    `blobs` and `view`. Registering a schema does not grant authority to write it or implement
+    the leg that acts on it.
   - **Baton's own state.** Work records leave in the owner-state export for audit but do not
     return on import (R-BTN-88). Lost attestations fail closed.
 - **R-BTN-191 (every statement Baton receives about the work is an attestation).** `status: partly B-116 B-452` Baton takes
@@ -640,10 +653,18 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     and recorded `arrival-unapplied` (R-BTN-39).
   - The sync's `std:arrival@1` for a fact leg and its `std:evidence@1` are R-BTN-203's, admitted
     only on a board a sync key or the CI identity posted. This also applies to the single
-    `std:work-head@1` used for head binding: an accepted current reading without a unique
-    head provides no head to bind. Stored sync facts supersede by type and subject across
+    `std:work-head@1` used for head binding. The board may carry up to one such fact per
+    ticket and at most 10,000 in total, independently of the count and byte limits on
+    other attestations. The default observer reports the unique open work PR head as
+    `{head}`, or, with no matching open PR, its observed default-branch commit as
+    `{head, base: true}`. A base is only a writing run's start, not a head for a gate,
+    review, or write end. An observation without a unique work head provides no head to bind.
+    Stored sync facts supersede by type and subject across
     posting credentials; a fact's reference, when present, is part of its subject. The
-    unified holder arrival and deliverer effect paths remain [proposed](../proposals/security.md).
+    `std:git.evidence@1` schema is `{claim, evidence, found}`: `evidence` is the exact
+    string named by the end. `std:git.implied@1`, `std:git.readiness@1`, `std:git.output@1`
+    and `std:git.commit@1` also have standard schemas. Unified arrival and effect paths
+    remain [proposed](../proposals/security.md).
 - **R-BTN-192 (the fact reader).** `status: partly B-146 B-311` Where the policy admits no `sync` writer for `std:arrival@1`,
   a fact leg's arrival comes from the fact reader: a trusted runner whose `service:` key the
   policy names. [Proposed](../proposals/security.md) (B-140).
