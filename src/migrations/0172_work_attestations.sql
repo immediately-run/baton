@@ -22,6 +22,7 @@ CREATE INDEX attestations_lapse ON attestations(lapses_at, ticket_id)
   WHERE lapses_at IS NOT NULL AND lapse_refreshed = 0 AND superseded_by IS NULL AND revoked_at IS NULL;
 
 -- Extend the block kind check without losing existing rows or the ready projection.
+-- Keep the existing check values; 0170 retired resource rows and their writers.
 CREATE TABLE ticket_blocks_copy AS SELECT * FROM ticket_blocks;
 DROP VIEW ready_ticket_source;
 DROP TABLE ticket_blocks;
@@ -29,7 +30,7 @@ CREATE TABLE ticket_blocks (
   repository_id TEXT NOT NULL REFERENCES repositories(id),
   ticket_id    TEXT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
   leg          TEXT NOT NULL DEFAULT '',          -- '' for whole-ticket blocks: ticket, capability, a ticket's decision
-  kind         TEXT NOT NULL CHECK (kind IN ('ticket','capability','decision','need','attestation')),
+  kind         TEXT NOT NULL CHECK (kind IN ('ticket','capability','resource','decision','need','attestation')),
   ref          TEXT NOT NULL,
   since        INTEGER NOT NULL,
   until        INTEGER,
