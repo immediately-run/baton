@@ -346,11 +346,11 @@ route, with the events and fields the table lists for it, is
     [the proposal](../proposals/branch-course.md).
 
 - **R-BTN-369 (a runner's host may route the CLI's forge requests).** `status: specified B-504`
-  The runner's host environment may name, per forge, a REST origin `BATON_<FORGE>_API_URL` and a
+  The CLI's environment may name, per forge, a REST origin `BATON_<FORGE>_API_URL` and a
   token file `BATON_<FORGE>_TOKEN_FILE`, `<FORGE>` being the forge's name in capitals
   (`BATON_GITHUB_API_URL`). They apply to the repositories on that forge's public host.
-  - **The origin.** With it set, every REST request the CLI makes on the host with a credential
-    for such a repository goes to that origin in place of the forge's API origin: the fact
+  - **The origin.** With it set, every REST request the CLI makes with a credential for such a
+    repository goes to that origin in place of the forge's API origin: the fact
     adapter's (R-BTN-96), the trusted runner's reads (R-BTN-182) and every other one. A request
     the CLI makes with no credential keeps the forge's origin. Pages follow the `Link` the
     origin answers. Links drawn for people stay under `web_base` (R-BTN-92). The CLI makes no
@@ -359,8 +359,11 @@ route, with the events and fields the table lists for it, is
     content as it would send `<FORGE>_TOKEN`, and ignores that variable and `GH_TOKEN`. So a
     token the host replaces in the file is used from the next request. A missing, unreadable or
     empty file fails that request, naming the variable, and no other credential is tried.
-  - **Where they come from.** The CLI takes neither setting from repository content, a ticket or
-    a leg, and passes neither into a leg's environment (R-BTN-144).
+  - **Where they come from.** The CLI reads both from its own process environment: on a runner's
+    host, what the host set; in a session, what the runner's executor set there (R-BTN-107), so
+    a leg's stub reaches the forge as its host decided. It takes neither from repository content,
+    a ticket or a leg's output, and the runner passes its own values into no leg's environment
+    (R-BTN-144).
   - **Git.** Git's own transport is the host's git configuration's (a `url.<base>.insteadOf`
     rewrite, a credential helper), which Baton neither sets nor reads.
 
