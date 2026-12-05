@@ -3765,3 +3765,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-400's implement reached pr-open (after two leg-timeouts) and is in run-tests. B-291's second review asked for changes (fix now). B-490's build still running its suite (no PR yet); available memory 5 GB while it runs
 - **Resolution:** none needed
 - **Autonomous handling:** -
+
+## 2026-12-05 12:08 — B-490 built by hand (#669); merging on green CI
+
+- **Host:** bering
+- **Tickets:** B-490
+- **Why it was needed:** The owner, 2026-12-05: "2 yes" (build the fresh-connection retry). A subagent built #669 (head 94f58873): rest.ts repeats a payload-less request on a new instance of undici's global dispatcher class (Symbol.for undici.globalDispatcher.1), an empty pool, closed after the answer; in the Worker, or when it cannot be built, the repeat goes as in B-489. S-BTN-379 extended with a real node:http server that destroys pooled connections: 3/3 fail with B-489's repeat, 5/5 pass with this. Full npm test on the branch (base 880b4a11): only S-BTN-12's three timeouts and one S-BTN-105 hook timeout under load; both files 40/40 and 9/9 alone. Bundles regenerated; create-pr legs cmp-identical to the standard but for adjudicate.md, merge.md and review.md. main has since moved only in docs/ and tickets/. Reviewed the rest.ts diff
+- **Resolution:** watcher merges at 94f58873 on green CI, guard 0 and main unchanged since the check (it refuses if main moves: the lesson of #659)
+- **Autonomous handling:** -
