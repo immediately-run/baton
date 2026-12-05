@@ -3653,3 +3653,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-480 ran implement, run-tests (green, draft marked), review (approve) and is in its merge leg: the guard reads 2, so #659's watcher waits. B-291 lost another green run-tests to draft-ready (UND_ERR_SOCKET) and is attempts-exhausted. B-481 implement finished (run-tests now). B-288 claimed for its fourth implement
 - **Resolution:** B-291 and B-476 stay held until #659 merges, then retried
 - **Autonomous handling:** -
+
+## 2026-12-05 05:07 — #659 (B-489) merged; held draft-ready tickets retried
+
+- **Host:** bering
+- **Tickets:** B-489, B-480, B-291, B-476
+- **Why it was needed:** The watcher merged #659 at e46728b4 → 51dbcab7 on green CI and guard 0. B-480 (#658) had merged by its own merge leg in between, so the tested combination (296b2a93 plus #659) is not main's: the watcher checked CI and the guard but not that main was unchanged. The run-tests bundle on main now carries closedConnection
+- **Resolution:** retried B-291 and B-476 with the owner key (both ready for run-tests); running the full suite alone on main 51dbcab7 to confirm the combination
+- **Autonomous handling:** a hand-merge watcher should refuse when main moved past the tested base (it did for #597)
