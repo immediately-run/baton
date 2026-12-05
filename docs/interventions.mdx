@@ -3645,3 +3645,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** The owner's yes (2026-12-05) to build B-489 by hand: ten of ten green run-tests had failed marking the draft ready on a closed pooled connection. A subagent built #659 (head e46728b4): rest.ts send repeats a payload-less request once on UND_ERR_SOCKET / ECONNRESET / EPIPE (error or cause), fresh timeout, writes never repeated, budget spent once, redaction kept; S-BTN-379 (22 tests); standard bundles regenerated and copied to create-pr legs (cmp: identical but adjudicate.md, merge.md, review.md); ticket archived done. Reviewed the diff. Full npm test alone on main 296b2a93 plus #659: only S-BTN-12's three timeouts, and create-pr-forge passed alone 40/40; main has since moved only by #660's ticket edits
 - **Resolution:** watcher merges #659 at e46728b4 on green CI and guard 0; then retry B-476 and watch the next green run-tests reach review
 - **Autonomous handling:** -
+
+## 2026-12-05 04:50 — B-480 reaches merge; #659 waits for the guard
+
+- **Host:** bering
+- **Tickets:** B-480, B-481, B-291, B-288
+- **Why it was needed:** B-480 ran implement, run-tests (green, draft marked), review (approve) and is in its merge leg: the guard reads 2, so #659's watcher waits. B-291 lost another green run-tests to draft-ready (UND_ERR_SOCKET) and is attempts-exhausted. B-481 implement finished (run-tests now). B-288 claimed for its fourth implement
+- **Resolution:** B-291 and B-476 stay held until #659 merges, then retried
+- **Autonomous handling:** -
