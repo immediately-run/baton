@@ -3637,3 +3637,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** The owner's dependency answers needed the dependencies declared first
 - **Resolution:** #660 merged → 33cada08 (CI green, guard 0); baton-sync run 47474304244; depend answered with the owner key: B-156, B-158, B-163 and B-367 now wait for their dependencies (B-422, B-77, B-140, R3-1265)
 - **Autonomous handling:** -
+
+## 2026-12-05 04:49 — B-489 built by hand (#659), tested, merging on green CI
+
+- **Host:** bering
+- **Tickets:** B-489
+- **Why it was needed:** The owner's yes (2026-12-05) to build B-489 by hand: ten of ten green run-tests had failed marking the draft ready on a closed pooled connection. A subagent built #659 (head e46728b4): rest.ts send repeats a payload-less request once on UND_ERR_SOCKET / ECONNRESET / EPIPE (error or cause), fresh timeout, writes never repeated, budget spent once, redaction kept; S-BTN-379 (22 tests); standard bundles regenerated and copied to create-pr legs (cmp: identical but adjudicate.md, merge.md, review.md); ticket archived done. Reviewed the diff. Full npm test alone on main 296b2a93 plus #659: only S-BTN-12's three timeouts, and create-pr-forge passed alone 40/40; main has since moved only by #660's ticket edits
+- **Resolution:** watcher merges #659 at e46728b4 on green CI and guard 0; then retry B-476 and watch the next green run-tests reach review
+- **Autonomous handling:** -
