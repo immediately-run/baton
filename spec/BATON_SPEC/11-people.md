@@ -181,14 +181,19 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
 - **R-BTN-129 (principals, scopes and effects).** `status: partly B-25 B-422 B-424 B-483 B-485 B-487` Every route and command is an action: an id,
   the principals that may call it with their scopes, and an effect.
   - **Principals.** `administrator`, `owner`, `member` (a member key, R-BTN-204), `session` (a
-    dashboard session carrying its key's role, R-BTN-155),
-    `runner`, `check-runner`, `probe` (an instrument key), `sync`, `mirror`, `token` (a
-    registration token), `webhook` (the GitHub App's signature), `forge` (a forge verifier),
+    dashboard session carrying its opening key's role or the roster scope of its forge sign-in,
+    R-BTN-155), `interactive-grant` (an MCP bearer under R-BTN-130),
+    `runner`, `check-runner`, `probe` (an instrument key), `sync`, `mirror`, `notifier` (the
+    arena's notifier key), `token` (a
+    registration token), `webhook` (the GitHub App's signature), `forge` (the forge verifier,
+    not a person's forge sign-in),
     `human` (a `human_only` key, R-BTN-185) and `public` (no credential). §12.1 says how each
     authenticates and what it may do.
   - **Scopes.** `instance` (this tenant; no action is the operator's, R-BTN-136), `repository`
-    (a repository the key owns, is a member of or is granted on), `claim-holder` (the key holds the claim's
-    lease) and `own` (its own credential or outbox entries).
+    (an arena the credential can act on by live key role, grant, notifier listing or roster,
+    narrowed by the action and any interactive consent), `claim-holder` (the authenticated key
+    or person holds the lease and the credential admits the action) and `own` (the caller's own
+    records, credentials or outbox entries as the action allows).
   - **Effect** is `read`, `write` or `destructive` (§12.2).
   - **Ids.** An action is named in R-BTN-127's nouns, with dots: `leg.stop`, `ticket.expedite`,
     `owner.owner.add`, `runner.heartbeat`.
@@ -351,7 +356,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     ends as its lease lapses (R-BTN-9). No client installs, fetches or switches its version on
     Baton's answer, and the header carries version numbers only (R-BTN-107).
 
-- **R-BTN-130 (MCP and delegated keys).** `status: specified B-423 B-485` Baton serves no MCP endpoint and registers no
+- **R-BTN-130 (MCP and delegated keys).** `status: specified B-423 B-73 B-485` Baton serves no MCP endpoint and registers no
   delegated key (B-423, B-124). What a delegated key may do is R-BTN-186's. The design of
   `POST /v1/mcp` and the MCP key is
   [the proposal, §2](../proposals/people-and-dashboard.md#2-mcp); OAuth for MCP clients that

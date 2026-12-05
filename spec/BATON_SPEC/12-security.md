@@ -600,7 +600,15 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
   - **Authenticated by the request.** An attestation is a statement by the credential that posted
     it (R-BTN-13, R-BTN-159; the sync's by its board post's authentication, R-BTN-191) and
     carries no signature of its own. It counts only while its writer's key, and for a `baton`
-    attestation the attested runner key, is unrevoked.
+    attestation the attested runner key, is unrevoked. For a keyless `person` attestation Baton
+    instead records the authenticated person, the verified forge identity of the opening sign-in
+    and, for an arrival, the person-held claim and run. Baton checks at posting that the session
+    or grant is live and the person is the current eligible holder; to count the record as
+    evidence later, the same identity must still be verified for that non-retired person and
+    eligible on the arena's current roster (R-BTN-66). The claim and run identify the arrival;
+    their completion, or ordinary session or token expiry, does not invalidate historical
+    evidence. Loss of eligibility stops it counting as evidence but does not undo a transition
+    already recorded. A keyless writer acquires no owner, member, `service:` or `human` writer.
   - **A person's answer.** `POST /v1/repositories/{repository}/attestations` (`baton decision
     answer`, the dashboard; R-BTN-127) takes a `std:decision@1` (R-BTN-116) from an owner of the
     repository, a member whose `answers` hold the leg's `asks` label (R-BTN-204) or a human-only
@@ -774,9 +782,10 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     and the registry names them as it names a mechanical reason: opening or extending a session
     (a login link, binding a sign-in code); confirming a session's act; minting a bearer
     credential (an API key, a registration token, an MCP key by `owner mcp-key create`); and the
-    tenant's export and import. An MCP client's OAuth approval in a session is R-BTN-130's, and
-    is confirmed by the key (R-BTN-155). A session that could take them would outlive its key's role, its Access line and its
-    confirmation.
+    tenant's export and import. OAuth self-consent is not minting a delegated key; its
+    interactive grant follows R-BTN-130, including key confirmation at action time where
+    R-BTN-155 requires it. A session that could take the key-only acts would outlive its key's
+    role, its Access line and its confirmation.
   - **A delegated key** (an MCP key, R-BTN-130) acts as an owner of its repository, never as
     `human`, for the actions listed at its minting, and may **tighten, and undo its own
     tightenings**: add a hold or a bar, stop a leg, cancel a ticket; and lift a hold it set or a

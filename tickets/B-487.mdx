@@ -24,6 +24,8 @@ Build the external notifier, cursorless due read and std:notified@1, including v
 
 S-BTN-276 and S-BTN-310 extensions: notices resolve only verified eligible recipients, notifier-only reads and writes, quiet hours, unreachable backoff and silent notifier condition. Verify tamper, wrong recipient, version rollback, rewrap and webhook refusal without provider calls; verify protected links never reach an unverified destination.
 
+Close an assigned live ticket with no Needs-you entry. Only the opted-in, eligible assignee gets due work, even after the live row is gone. Repeated snapshots and reads after `told` do not send again; reopening and closing again creates a fresh event. A replacement channel revision gets neither a notice nor a queued test before confirmation, and no older send is redirected to it.
+
 ### Exit criteria
 
 - The named rule's new behavior passes the listed cases on both hosts where applicable.
@@ -32,7 +34,7 @@ S-BTN-276 and S-BTN-310 extensions: notices resolve only verified eligible recip
 
 ### Trust
 
-- An assignee from the ticket source is routing data, not identity proof (security model reaches 3 and 7). Resolve through verified links and current arena eligibility, and use only channels verified for their current version, apart from the verification codes themselves.
+- An assignee from the ticket source is routing data, not identity proof (security model reaches 3 and 7). Resolve through verified links and current arena eligibility, and use only channels verified for their current revision, apart from the verification codes themselves.
 - Authenticate due reads and delivery attestations against the arena's current notifier list, and check that each reported delivery refers to the relevant entry and recipient. Treat that report as evidence of delivery only, not a person's answer. Before using a decrypted secret, the notifier checks the person's signature, signed fields and version under R-BTN-208; apply R-BTN-207's destination restrictions before sending.
 
 ### Invariants

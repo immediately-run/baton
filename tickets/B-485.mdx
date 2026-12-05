@@ -18,11 +18,11 @@ repos: [baton]
 
 ### What to build
 
-Build or adapt the MCP OAuth flow for self-approved interactive grants, separate from delegated owner keys. Implement writer projection, expiry and person-bound renewal at the session-claim boundary, not a second lock.
+B-73 builds issuance, self-consent, token lifetime and action authorization for interactive grants, separate from delegated keys. Use those credentials for person-held claim actions and attestations: bind the holder to the authenticated person, project the permitted writers, and recheck live eligibility at the claim boundary. Do not add a second lock or a second grant store.
 
 ### Verification
 
-S-BTN-124, S-BTN-137 and S-BTN-321 extensions: self-consent, narrow scopes, short access and capped refresh, inactivity, no human proof, key confirmation, label boundary, and continuation of a person-bound claim under a replacement grant.
+S-BTN-124 and S-BTN-321 extensions: a keyless roster-scoped holder posts an arrival as `person`, never as `service:`, `owner`, `member` or `human`. Expiry of the original grant does not invalidate the arrival; a replacement grant with the same eligible holder and scope can continue a live claim. Removing the signing-in identity from the roster, unlinking it or letting the roster go stale makes its arrival stop counting as evidence and refuses new holder writes without undoing an already applied transition. Test the member label and human-proof boundaries with key-opened grants. B-73 owns S-BTN-137's OAuth flow cases.
 
 ### Exit criteria
 

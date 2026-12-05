@@ -7,7 +7,8 @@ updated: 2026-11-19
 
 # Baton as the authorization server for its own MCP endpoint
 
-**Status:** not built (B-73, B-485). It builds on the MCP endpoint of R-BTN-130 and the dashboard sessions of R-BTN-155, not built
+**Status:** OAuth is not built (B-73); person-held claim and attestation integration is B-485.
+OAuth builds on the MCP endpoint of R-BTN-130 and the dashboard sessions of R-BTN-155, not built
 ([the people and dashboard proposal](proposals/people-and-dashboard.md), §2 and §3). B-73 folds
 R-BTN-172 into `BATON_SPEC` §11.3 and this page's §12, §13 and §14 rows into `BATON_SPEC` §13,
 §14 and §15.
@@ -369,7 +370,7 @@ Rows for `BATON_SPEC` §15. S-BTN-137 is one scenario in four parts, one test fi
 | Scenario | Script | Expected |
 |---|---|---|
 | S-BTN-137 (1) connecting a client | a tokenless `POST /v1/mcp`; discovery; a document client with a loopback redirect, and a hosted one; the page opened by a cross-site navigation with an eligible person's session; self-approval narrower than the request; the exchange; `tools/list`; a hold; a refresh; the redirect fetched again by `status` | §2's challenge and documents; `read` alone ticked; no grant row until the exchange (§7); only the approved tools; a rotated refresh token; the same redirect (§5) |
-| (2) refused authorizations | every refusal of §4, §5 and §6; a wrong verifier three times, then the right one; a code redeemed and presented again with a wrong and then the right verifier; a destructive id before and after its confirmation code | each as its section says; no row and no document fetch without a session; no redirect before the client and redirect validate; the grant revoked only by the right verifier (§8) |
+| (2) refused authorizations | every refusal of §4, §5 and §6; a wrong verifier three times, then the right one; a code redeemed and presented again with a wrong and then the right verifier; self-consent for an otherwise eligible action requiring opening-key confirmation (R-BTN-155), followed by an MCP call for that action | each as its section says; no row and no document fetch without a session; no redirect before the client and redirect validate; the grant revoked only by the right verifier (§8); consent issues the code without key confirmation, but the action has no effect before its own key confirmation and takes effect only after it, subject to live authority |
 | (3) a grant's life | sibling refreshes and reuse (§8); every end of §9; a new grant taking an ended grant's name; a token on a REST route, at another tenant, over non-loopback `http` | as §8 and §9; the old tokens stay dead; `unauthenticated`; revoked and `baton.bearer-over-http` |
 | (4) registration and abuse | every refusal of §3; every bound of §10 | as §3 and §10 |
 

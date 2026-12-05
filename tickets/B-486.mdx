@@ -22,7 +22,7 @@ Build channel and preferences writes, verification state, sealed-secret persiste
 
 ### Verification
 
-S-BTN-192 and S-BTN-310 extensions: guarded notifier list changes, metadata-only self-reads, principal isolation, per-version verification, five tries, stale upload and rewrap refusals, retirement tombstones and redacted events.
+S-BTN-192 and S-BTN-310 extensions: guarded notifier list changes, metadata-only self-reads, principal isolation, five tries, stale upload and rewrap refusals, retirement tombstones and redacted events. Replace a verified address at the same channel id, then try the old code and a test request; neither may verify or send to the new address. Also cover secret rotation and deletion/recreation, and check that rewrapping the same bundle does not invalidate verification.
 
 ### Exit criteria
 
@@ -33,7 +33,7 @@ S-BTN-192 and S-BTN-310 extensions: guarded notifier list changes, metadata-only
 ### Trust
 
 - The authenticated person writes only their own channels and preferences. Only their SSH key can set a sealed secret. Validate metadata, strictly increasing versions and the current recipient list before storage; the server cannot verify the encrypted contents. Only a current arena notifier can rewrap the current version with its existing hash and the current recipients.
-- Only a current arena notifier registers a verification hash for the relevant channel and version. The person's signed confirmation must match that version and pass expiry and attempt checks. Only the authenticated `approvers.members` action changes the notifier list. Ticket text cannot authorize any of these writes (security model reach 3).
+- Only a current arena notifier registers a verification hash for the relevant channel revision in its arena. The person's signed confirmation must match the current revision and pass expiry and attempt checks. Only the authenticated `approvers.members` action changes the notifier list. Ticket text cannot authorize any of these writes (security model reach 3).
 
 ### Invariants
 

@@ -249,14 +249,17 @@ Not built either, each a design its rule below still states:
   | Email | their address | no, but personal data | the team's SMTP |
   | A personal webhook | its URL | **yes** | nothing else |
 
-  **Every channel is verified before it is used, and again for every new secret behind it.** When a
-  person adds a channel or sets a new version of its secret, the next notifier to read it mints a
-  code — eight Crockford base32 characters, valid fifteen minutes — sends it through the channel,
-  and stores its hash in Baton against the channel and the secret's version
-  (`POST /v1/notify/verifications`, a notifier's call); a second notifier's code for the same
-  version is refused `conflict`. The person confirms it with their SSH key (`baton notify verify
-  <channel> <code>`), at most five tries per code. An unconfirmed channel, or a secret version not
-  yet confirmed, receives only verification codes.
+  **Verification binds the destination.** A new channel starts unverified. A change to its kind,
+  destination identifier, secret reference or secret version invalidates both verification and
+  pending codes before the changed channel can be read for sending. Baton assigns a fresh channel
+  revision on those changes, including deletion and recreation at the same id. Rewrapping an
+  unchanged signed bundle (R-BTN-208) does not change the revision. The notifier mints a code —
+  eight Crockford base32 characters, valid fifteen minutes — registers its hash against the current
+  channel revision in the arena (`POST /v1/notify/verifications`), and sends it only after Baton
+  accepts the registration. A stale revision or second outstanding code for that revision is
+  refused `conflict`. The person confirms with their SSH key (`baton notify verify <channel>
+  <code>`), at most five tries per code. Only a current verified revision receives notices or test
+  messages. A queued send for an older revision cannot be redirected to its replacement.
 
   **A webhook is sent with care.** A notifier posts only to an `https` URL, resolves its host once,
   refuses an address in a private, loopback or link-local network, connects only to the address it
@@ -283,18 +286,29 @@ Not built either, each a design its rule below still states:
   - **Notifier.** A deployment process, not a runner, signs with its own SSH key (R-BTN-13).
     It sends no heartbeat and its host runs no legs. Provider credentials stay on its host.
     A delivery never answers a leg or closes the entry it notified (R-BTN-116).
-  - **One read, no cursor.** `GET /v1/needs-you?due=1` answers, across the arenas the notifier
-    serves, every open entry with a recipient no notifier has yet attested `told`, with its
-    recipient, their verified channels and their preferences, resolved as the read is made. A notifier keeps no cursor: it
+  - **Events.** Interaction requests, queued person legs and other open conditions use their
+    Needs-you entry ids (R-BTN-163); the condition-on-a-ticket-you-started preference matches only
+    when the resolved recipient is its recorded starter. A ticket-source closure (`done` or
+    `withdrawn`, not `dropped`; §4.4) also produces due work even without a Needs-you entry.
+    Baton records one closure id and the last observed assignee when the live ticket closes,
+    before discarding the live row. Repeated closed snapshots do not create more work; reopening
+    removes the old closure from due work, and closing again gets a new id. Historical closures
+    without a live-to-closed transition produce no work. Closure notices do not appear in Needs you.
+  - **One read, no cursor.** `GET /v1/needs-you?due=1` answers notification work from those
+    events across the arenas the notifier serves, resolving eligible recipients, current verified
+    channels and preferences at read time. Quiet hours defer work; no matching route means no send.
+    A current `told` attestation suppresses further sends to that person for that event in that
+    arena, not a later closure of the same ticket. A notifier keeps no cursor: it
     reads, sends, attests, and reads again a minute later; a restart or a second notifier needs no
     place carried over, and two that race may both send. The one thing it keeps on its host is the
     highest version it has seen of each secret (R-BTN-208).
-  - **The notifier's word.** For each entry it worked, a notifier attests `std:notified@1`
-    (R-BTN-110, R-BTN-181). Needs you shows who was told.
-  - **A silent notifier is a condition.** Where the arena lists a notifier key, an entry unattested
+  - **The notifier's word.** For each event it worked, a notifier attests `std:notified@1`
+    (R-BTN-110, R-BTN-181), using the event's id as `entry`. Needs you shows who was told for its
+    own entries.
+  - **A silent notifier is a condition.** Where the arena lists a notifier key, an event unattested
     for 15 minutes after becoming due raises `baton.notifier-silent` on the arena. A recipient attested only
     `unreachable` is due again after 15 minutes, then hourly, so a channel the person fixes is used;
-    Needs you shows them unreachable meanwhile.
+    Needs you shows them unreachable meanwhile for its own entries.
   - **Channels awaiting verification** are read too, by the same notifier, only to send their codes;
     nothing else is sent to them.
 
