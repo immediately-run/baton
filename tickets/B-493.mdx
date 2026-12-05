@@ -1,0 +1,48 @@
+---
+title: "B-493 — Remove cutover and shadow mode: cutover.ts, the shadow-report, mode and cutover routes, not-cut-over and the dispatch filter"
+id: B-493
+project: baton
+status: available
+updated: 2026-12-05
+repos:
+  - baton
+tags:
+  - roadmap-item
+order: 200
+tier: judgement
+description: "B-288 step 3, the cutover part: remove src/core/cutover.ts, POST /v1/runner/shadow-report, GET /v1/runner/mode, POST /v1/ui/cutover, the not-cut-over refusal, the heartbeat mode map and the flushDispatch filter on cutover_at. Runners must carry B-491 first."
+topics:
+  - baton
+  - simplification
+owns: {}
+prs: []
+depends_on: 
+  - B-491
+---
+**Brief:** split from [B-288](B-288.mdx) on the owner's word (2026-12-05), after five implement legs on bering each
+ran out the 3-hour bound with nothing pushed. B-288's *Brief*, *Trust* and *Invariants* apply here; this ticket is the part
+named below and nothing else. Run only the tests your change touches, and leave the full suite to the gate.
+
+**Spec:** [§16](../spec/BATON_SPEC/16-adoption.md#sec-16) ([R-BTN-28](../spec/BATON_SPEC/16-adoption.md#sec-16-1), marked retiring
+by [B-289](B-289.mdx): whichever lands second skips it), [§1](../spec/BATON_SPEC/01-what-baton-is.md#sec-1)
+([R-BTN-36](../spec/BATON_SPEC/01-what-baton-is.md#sec-1)), the cutover, adoption and shadow rows of
+[§13](../spec/BATON_SPEC/13-data-model.md#sec-13) and [§14](../spec/BATON_SPEC/14-api.md#sec-14), and the scenario rows that test
+only this ([S-BTN-16](../spec/BATON_SPEC/15-verification.md#scenarios)).
+
+## Plan
+
+1. **Check the runners first.** A runner on a CLI without B-491 still calls these routes. Name, in the PR, the CLI pins of
+   the runners registered on the reference deployment and whether each carries B-491; if one does not, say so and ask
+   the owner in the review rather than removing the routes under it.
+2. Remove `src/core/cutover.ts` and its wiring; the routes `POST /v1/runner/shadow-report`, `GET /v1/runner/mode` and
+   `POST /v1/ui/cutover`; the heartbeat's `mode` map; the `not-cut-over` refusal.
+3. Remove the `flushDispatch` filter on `cutover_at` (`src/core/baton.ts`), as B-288's plan step 3 describes: every
+   repository with a dispatch target is dispatched to. A test covers a never-cut-over repository receiving the dispatch,
+   and the PR lists the repositories that start receiving dispatches.
+4. Delete the S-BTN-16 test and the cutover and shadow cases of `registry`, `runners`, `ownerState`, S-BTN-50, S-BTN-55,
+   S-BTN-198 and S-BTN-244; trim those scenarios to what remains.
+5. Amend the spec as above, with its history entry, `npm run spec:index` and `npm run spec:impact`.
+
+## Status
+
+_filed 2026-12-05, split from B-288._
