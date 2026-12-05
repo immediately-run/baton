@@ -3957,3 +3957,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** As expected: B-492's fix leg, after a run-tests red only on a create-pr-forge timeout, pushed nothing and was held non-retryable:blocked (B-231) at fixed, next fix — the third ticket in the loop of #668 and #678, with B-380 and B-392. B-400's fix ended at fixed (synced, ready for run-tests). B-369 finished implement; its run-tests red on test/unit/seed-owners-fresh.test.ts (B-91), in fix. B-477's review asked for changes again (round 2). B-452 in fix after the split
 - **Resolution:** dispatched baton-sync (run ). B-492 held for #678's live test with B-380 and B-392 (no retry, no push)
 - **Autonomous handling:** -
+
+## 2026-12-05 19:48 — Sync for B-477
+
+- **Host:** bering
+- **Tickets:** B-477, B-400
+- **Why it was needed:** B-477's fix finished at fixed and sat unconfirmed. B-400 claimed for run-tests
+- **Resolution:** dispatched baton-sync (run 47555747960)
+- **Autonomous handling:** -
