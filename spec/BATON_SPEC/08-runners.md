@@ -522,8 +522,9 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     capturing the authentication configuration and before loading repository code, so leg
     sessions do not inherit them. Removing a key file's path from the environment does not
     prevent a leg from reading that file if its executor permits it. The runner removes its
-    `BATON_<FORGE>_API_URL` and `BATON_<FORGE>_TOKEN_FILE` (R-BTN-369) from what it hands its
-    executor; an executor may set a session's own ([B-504](../../tickets/B-504.mdx)).
+    `BATON_<FORGE>_API_URL`, `BATON_<FORGE>_TOKEN_FILE` and `BATON_<FORGE>_GIT_URL` (R-BTN-369)
+    from what it hands its executor; an executor may set a session's own
+    ([B-504](../../tickets/B-504.mdx), [B-505](../../tickets/B-505.mdx)).
   - **What a leg's environment holds.** The runner inherits host variables, including git,
     forge and model-provider credentials and `SSH_AUTH_SOCK`, and sets these leg values:
 

@@ -345,9 +345,9 @@ route, with the events and fields the table lists for it, is
   - The `branch` course, which reads the home repository's git alone, is not built:
     [the proposal](../proposals/branch-course.md).
 
-- **R-BTN-369 (a runner's host may route the CLI's forge requests).** `status: specified B-504`
+- **R-BTN-369 (a runner's host may route the CLI's forge requests).** `status: specified B-504 B-505`
   The CLI's environment may name, per forge, a REST base URL `BATON_<FORGE>_API_URL` and a
-  token file `BATON_<FORGE>_TOKEN_FILE`, `<FORGE>` being the forge's name in capitals
+  token file `BATON_<FORGE>_TOKEN_FILE`, and with them a git base URL `BATON_<FORGE>_GIT_URL`, `<FORGE>` being the forge's name in capitals
   (`BATON_GITHUB_API_URL`). They apply to the repositories on that forge's public host, and
   only together: with one set and not the other, every request the CLI would send with a
   credential for that forge fails, naming both.
@@ -369,10 +369,17 @@ route, with the events and fields the table lists for it, is
     host, what the host set; in a session, what the runner's executor set there (R-BTN-107), so
     a leg's stub reaches the forge as its host decided. It takes neither from repository content,
     a ticket or a leg's output. What the runner hands a leg, and what is masked, is R-BTN-144's.
-  - **Git.** Git's own transport is the host's git configuration's (a `url.<base>.insteadOf`
-    rewrite, a credential helper), which Baton neither sets nor reads.
+  - **Git.** `BATON_<FORGE>_GIT_URL` is an `https` URL with no user, path, query or fragment (a
+    gate's origin), set only with the other two; with it set alone, or with a malformed value,
+    every credentialed request fails as above. With it set, a git remote URL
+    `<git base>/<owner>/<name>`, with or without `.git`, names that repository on the forge's
+    public host wherever the CLI reads a repository from a remote (a runner's home, a sync, a
+    request, a PR's close), and every git URL the CLI builds for such a repository is under it;
+    a remote on the forge's own host still names its repository as before. Git's credential and
+    its trust in the base's certificate are the host's git configuration's, which Baton neither
+    sets nor reads.
 
-- **R-BTN-139 (on a forge, only pushers' writes count).** `status: built B-46 B-119` The fact adapter marks every PR,
+- **R-BTN-139 (on a forge, only pushers' writes count).** `status: partly B-46 B-119 B-506` The fact adapter marks every PR,
   comment, review and approval `pusher` or not, once per sync run. Standard station functions
   read only pushers' facts; the adapter exports `pusher` to a course's own `sync.mjs`; whatever
   station function runs, the CLI drops every posted marker and output whose author is not a
@@ -389,7 +396,8 @@ route, with the events and fields the table lists for it, is
     body never counts as text; the review's state counts from its author alone.
   - **Outputs on GitHub.** A GitHub comment never vouches for a leg's output (R-BTN-82), neither
     one on a commit nor one on a PR: REST names no editor of it. An output reaches Baton there as
-    the holder reports it, and a run whose record exists only in a comment is not recovered.
+    the holder reports it, and a run whose record exists only in a comment is not recovered. The CLI posts no comment to
+    witness an output, a ticket close's included (B-506).
   - **A pusher**: an immutable forge user id in the owners' `pushers`, or someone the forge
     reports can push to the PR's base, read on the base repository's own forge with that host's
     token. A `pushers` entry is `{host?, id}`: without a host it is the home's, and on a `git`

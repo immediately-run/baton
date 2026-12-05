@@ -18,6 +18,17 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
+- **2026-12-05 — R-BTN-369: a host-set git base; R-BTN-139: no witness comment (B-505, B-506).** Rule changed:
+  R-BTN-369 (`BATON_<FORGE>_GIT_URL`, set with the other two: a remote under it names the forge's repository,
+  and the CLI builds its git URLs under it; it said "Git's own transport is the host's git configuration's (a
+  `url.<base>.insteadOf` rewrite, a credential helper), which Baton neither sets nor reads"); R-BTN-144 (the
+  runner removes the third variable too); R-BTN-139 (the CLI posts no comment to witness an output, a ticket
+  close's included; the close posted one on its commit, which nothing has read back since R-BTN-139 stopped
+  recovering outputs from comments). Scenarios S-BTN-381 and S-BTN-382 added, pending. A review of Fieldhouse's
+  forge-gate tickets found that a git `insteadOf` rewrite to the gate makes `git remote get-url` print the
+  gate's URL, so the CLI would misread every home it derives from a remote, and that the gate refuses the
+  witness comment. The owner, 2026-12-05 (in a Claude Code session): "No rewrites, gate URLs" (checkouts name
+  the gate, and the CLI maps it back), and "Baton stops posting (Recommended)".
 - **2026-12-05 — R-BTN-369: a runner's host may route the CLI's forge requests (B-504).** Rule added: R-BTN-369
   (a host-set REST origin `BATON_<FORGE>_API_URL` and a token file `BATON_<FORGE>_TOKEN_FILE`, read at each
   request); rule changed: R-BTN-182 (the trusted runner's reads, which said only "Reads may use a separate URL",

@@ -24,7 +24,7 @@ depends_on: []
 
 **Depends on:** none.
 
-**Related:** fieldhouse's forge-gate wiring tickets, whose runner `reader` grant writes the token file this ticket reads.
+**Related:** B-505 (the third variable, the git base), fieldhouse's forge-gate wiring tickets, whose runner `reader` grant writes the token file this ticket reads.
 
 ### What to build
 
@@ -42,7 +42,7 @@ depends_on: []
 
 ### Do not
 
-- Set or read git's configuration: git's transport to the gate is the host's (`url.<base>.insteadOf` and a credential helper, Fieldhouse's).
+- Set or read git's configuration: git's credential for the gate is the host's (a credential helper, Fieldhouse's); a remote naming the gate is B-505's.
 - Add a route list or anything gate-specific: the origin is an opaque REST origin.
 
 ### Exit criteria

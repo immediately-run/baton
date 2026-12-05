@@ -1,0 +1,44 @@
+---
+title: "B-506 — A ticket close posts no witness comment"
+id: B-506
+project: baton
+status: available
+updated: 2026-12-05
+repos:
+  - baton
+tags:
+  - roadmap-item
+order: 148
+tier: judgement
+description: "R-BTN-139: the CLI posts no comment to witness an output. A leg's ticket close stops posting 'baton: ticket close outputs' on its commit, which nothing reads back since outputs stopped being recovered from comments, and which Fieldhouse's forge gate refuses."
+topics:
+  - baton
+owns: {}
+prs: []
+depends_on: []
+---
+
+**Brief:** the owner, 2026-12-05 (in a Claude Code session), after a review of Fieldhouse's forge-gate tickets found that every leg's ticket close posts a commit comment the gate's route list refuses, so every close on a gated host would fail: "Baton stops posting (Recommended)".
+
+**Spec:** [BATON_SPEC §3.4](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4) ([R-BTN-139](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4), *Outputs on GitHub*: no comment vouches for an output, and the CLI posts none). Scenario [S-BTN-382](../spec/BATON_SPEC/15-verification.md#scenarios). FIELDHOUSE_SPEC R-FH-92 (*The API is an allowlist*).
+
+**Depends on:** none.
+
+### What to build
+
+1. `src/defaults/ticket-state.ts`: the close no longer computes `witnessTo` or calls `forgeClient(…).witness(…)` (line 421); the close commit's message keeps its outputs marker.
+2. `src/defaults/forges/index.ts`: remove `witness()` and each adapter's `attest.witness`, and `TICKET_OUTPUT_WITNESS` (`output-evidence.ts`) if nothing else reads it. Whatever still reads a witness comment back (grep `attest`, `TICKET_OUTPUT_WITNESS`) is already dead under R-BTN-139; remove it with its tests.
+
+### Tests
+
+- S-BTN-382 as stated, in the ticket close's tests with a fake forge that fails on any write.
+- Move S-BTN-382 out of `spec/scenarios-pending.json`; set R-BTN-139's status to `built B-46 B-119 B-506`.
+
+### Exit criteria
+
+- [ ] `npm test` and `npm run typecheck` pass
+- [ ] `npm run check:spec` and `npm run check:wiki` pass
+
+## Status
+
+_(filed 2026-12-05 at the owner's choice above.)_
