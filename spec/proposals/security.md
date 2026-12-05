@@ -106,14 +106,10 @@ Under `tickets.created: proposed`:
     `in`, `glob`, `superset-of`, `gte`, `lte`; `count` (default 1) attestations must hold, with
     `distinct` naming a field they must differ on.
   - `binds` is `gate` (the default) or `advice`. `missing` is `block` (the default for `gate`)
-    or `allow` (the default for `advice`): whether no attestation in force, lapsed, revoked or,
-    for `requires.resources`, `unknown` (R-BTN-76), blocks.
+    or `allow` (the default for `advice`): whether an absent, lapsed or revoked attestation blocks.
   - Unmet, it is an `attestation` block, `why` one of `missing`, `other-subject`,
     `writer-not-allowed`, `lapsed`, `revoked`, `failed-where`. A gate's block refuses
-    a claim and an advance (rule 1); an advice block is advice, as a `resource` one is (R-BTN-75).
-  - `requires.resources` (R-BTN-76) is the short form of an `instance` requirement on
-    availability, and takes `binds`, `missing` and `writers` with the defaults `advice` and
-    `allow`.
+    a claim and an advance (rule 1); an advice block does not refuse either.
   - The validator refuses a `trusted: true` leg with a requirement that binds as `advice` or
     takes `missing: allow`.
 - **Standard types:**
@@ -452,6 +448,5 @@ each arrives with its source and the scope for it.
 Moved from BATON_SPEC §6.3; it joins §4's prerequisite kind. For a requirement on an instance,
 each admitted writer's latest observed reading in force on each usable instance, of either kind,
 is one attestation, whatever the instance's state, and `count` counts distinct writers' keys
-unless `distinct` names another field. A `resource` row gates only where its requirement binds
-`gate`, and R-BTN-181's supersession, binding and `missing` apply to a reading as to any
-attestation.
+unless `distinct` names another field. An unmet instance requirement produces an `attestation`
+block as in §4; it gates only where the requirement binds `gate`.

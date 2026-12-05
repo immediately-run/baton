@@ -395,7 +395,9 @@ export class Admin {
         if (fp && owners.some((o) => o.fingerprint === fp)) throw new BatonError('conflict', 'a key is named both as an owner key and as a sync key (R-BTN-57)');
       }
       // registerWithKeys runs its own transaction; the owners follow in another, after it.
-      await this.c.registry.registerWithKeys(registration, actor, this.c.adminKeys());
+      // New registrations start cut over. Keep the explicit legacy opt-out until the server's
+      // adoption paths retire; the insert-only deployment seed has its own existing defaults.
+      await this.c.registry.registerWithKeys({ cut_over: true, ...registration }, actor, this.c.adminKeys());
       this.c.store.transaction(() => {
         for (const o of owners) {
           this.mayOwn(o.fingerprint, admins);
@@ -1036,7 +1038,7 @@ export class Admin {
 
   /** `POST /v1/owner/{repository}/bars`: an owner bar `{course, tag, legs?, applies, starts_at?,
    *  ends_at?, release_holders?, reason}`; named legs need a named course. */
-  // @model setOwnerBar sha256:cfd10d575636
+  // @model setOwnerBar sha256:e6c769ea17f9
   setBar(actor: string, repository: string, body: unknown) {
     if (!isObj(body)) bad('body', 'must be a JSON object');
     const b = body as Record<string, unknown>;
@@ -1074,7 +1076,7 @@ export class Admin {
   }
 
   /** `POST /v1/owner/{repository}/bars/{id}/lift`. */
-  // @model liftOwnerBars sha256:7a27d7b3122d
+  // @model liftOwnerBars sha256:cf42ece4239a
   liftBar(actor: string, repository: string, id: number) {
     return this.c.store.transaction(() => {
       this.exec('UPDATE owner_bars SET lifted_at = ? WHERE id = ? AND repository_id = ? AND lifted_at IS NULL', this.c.now(), id, repository);
