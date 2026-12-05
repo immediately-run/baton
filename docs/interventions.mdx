@@ -3837,3 +3837,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-491 (from the B-288 split) finished implement in under an hour, passed run-tests and marked its draft ready on the B-490 bundle (the first green run-tests since #669), and its review asked for changes; its fix finished and it retests. B-400's fix finished (retesting). B-291's fix suspended at fixed (ready for run-tests). B-476's fix running after the model's 503
 - **Resolution:** none needed
 - **Autonomous handling:** -
+
+## 2026-12-05 14:18 — B-452's fix leg times out; B-400 and B-491 green to review
+
+- **Host:** bering
+- **Tickets:** B-452, B-400, B-491, B-492
+- **Why it was needed:** B-452's fix leg (review round 3) released leg-timeout (attempt 2 of 3, awaiting-sync). B-400 (run 3) and B-491 (run 2) passed run-tests and marked drafts ready on the B-490 bundle; both reviews asked for changes. B-492 (B-288 split) claimed for implement
+- **Resolution:** dispatched baton-sync (run 47524158908) for B-452
+- **Autonomous handling:** -
