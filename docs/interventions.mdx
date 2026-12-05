@@ -3973,3 +3973,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-493's implement released leg-timeout at filed (first timeout, awaiting-sync). B-400's run-tests (run 6) red at 71d77800 (npm test exit 1); in fix. B-452's fix after the split finished, in run-tests. #668 and #678 (B-495) merged at 17:33 and 17:59 UTC
 - **Resolution:** dispatched baton-sync (run 47558696438; B-493 ready again). B-495's follow-ups relayed by the fix-routing session (the owner-signed .baton fix.mjs copy, any pin move, then retries of B-392 and B-380, and now B-492) put to the owner, as that relay asked
 - **Autonomous handling:** -
+
+## 2026-12-05 21:18 — Dependency stops on B-493 and B-502; B-400 blocked by B-231
+
+- **Host:** bering
+- **Tickets:** B-493, B-502, B-503, B-492, B-400, B-369, B-477
+- **Why it was needed:** B-493's implement stopped in under a minute (std:ticket-dependency@1): blocked by B-492 (the mirror still imports git claims through cutover.ts). B-502's: blocked by B-503 (the claim verdict code still reads the stored checks map). B-400's fix found the PR's 64 focused tests green on both hosts, the full suite timing out on both checkouts, pushed nothing and was held non-retryable:blocked (B-231). B-503 opened its PR; in run-tests. B-369 red, in fix; B-477 in run-tests
+- **Resolution:** dispatched baton-sync (run 47564487900): GraphQL 502, left for the next push sync. Both dependency stops put to the owner. B-400 joins B-492, B-380 and B-392 for B-495's follow-ups
+- **Autonomous handling:** -
