@@ -280,13 +280,13 @@ Built: one versioned policy document per repository, changed by compare-and-set 
 credential can satisfy, and break-glass; the guarantees computed over each version and
 answered by the policy read, and floors, with `floor-violated` and the stop of a repository
 whose floor is broken (R-BTN-189); human-only keys (`POST /v1/human-keys`, R-BTN-185); and a
-person's answer as a `std:decision@1` attestation (R-BTN-181). The built document's knob
+work attestations (R-BTN-181), including a person's answer. The built document's knob
 names, presets and guarantee names are those of `src/core/policy.ts`, which the tables below
 do not match everywhere: the built code still has knobs, a guarantee and a protection report
 store that this section no longer has, which B-189 removes.
 Proposed, in [the security proposal](../proposals/security.md) (B-136, B-137, B-140, B-141,
 B-146): what enforces `merge.*`, `paths.*` and `tickets.created: proposed` — trusted
-runners, the merge runner, the fact reader and attestations of every other type. Until those are
+runners, the merge runner and the fact reader. Until those are
 built, a guarantee that names such a knob reports the policy's values, not their enforcement.
 
 **Baton's server is trusted.** Its compromise, or its Cloudflare account's, is recovered, not
@@ -598,11 +598,32 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     refused when it would admit another writer for a type a current course's trusted leg
     requires, and a course whose trusted leg requires a type the policy admits another writer for
     is refused at the snapshot that posts it, the previous course version staying in force.
-  - **Baton's own state.** The owner-state export does not carry work attestations (R-BTN-88).
-    Lost attestations fail closed. Readings are kept and exported as R-BTN-76 and R-BTN-88 say.
-  - The attestation's shape, its other types, supersession, revocation and the
-    `requires.attestations` prerequisite are [proposed](../proposals/security.md) (B-146).
-- **R-BTN-191 (every statement Baton receives about the work is an attestation).** `status: partly B-116 B-146` Baton takes
+  - **Work records.** Within an arena, a subject names the qualified ticket and optionally a
+    `head`, `ref`, or `run`. Values match their named schema and fit in 4 KB. Repeating the
+    same `(writer, type, subject, nonce)` returns the original id. New records supersede only
+    the same type, subject, writer class and attested key. That key is the posting key, or for
+    a Baton record the attested runner key (`std:wrote@1`) or run id (`std:review@1`). Sync
+    supersession is R-BTN-191's. A record is in force until it lapses, is revoked, or is
+    superseded; revocation never restores the earlier record. Use does not consume it.
+  - **Work requirements.** A leg's `requires.attestations` names a `type` and `subject: work`;
+    `head: true` requires the exact work head from R-BTN-191. Optional `writers` intersects
+    the policy list. Every `where` test on the value must pass against its literal `value` or
+    resolved `leg_input`, using `eq`, `in`, `glob`, `superset-of`, `gte` or `lte`. `count`
+    defaults to one; `distinct` counts different values of the named field. `binds` defaults
+    to `gate`. `missing` defaults to `block` for gates and `allow` for advice. A trusted leg
+    takes neither advice nor `missing: allow`. Unmet requirements name `missing`,
+    `other-subject`, `writer-not-allowed`, `lapsed`, `revoked` or `failed-where`; see R-BTN-75
+    for blocks and rule 1 for refusal. Requirements on readings and the run reservation needed
+    for `run: this` remain [proposed](../proposals/security.md); a run-bound gate without a
+    Baton-held run subject does not pass.
+  - **Baton's records.** `std:wrote@1` records a writing run's observed start and reported end
+    commit matching the observed head, and its runner key. `std:review@1` records a
+    `reads_only` run of the observed head only on its `approves` outcome, with its run id and
+    runner key. `approves: true` selects the first `to` outcome; a station name selects that
+    outcome explicitly. The start must match the checkout head reported at run start.
+  - **Baton's own state.** Work records leave in the owner-state export for audit but do not
+    return on import (R-BTN-88). Lost attestations fail closed.
+- **R-BTN-191 (every statement Baton receives about the work is an attestation).** `status: partly B-116 B-452` Baton takes
   facts about work in one way: as attestations (R-BTN-181), whoever states them. What else
   reaches it is a **command**: a request to change Baton's own state (a claim, an `advance` or
   end, a heartbeat, an owner's or administrator's action), which Baton accepts or refuses by its
@@ -618,9 +639,11 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     is an answer in Baton (R-BTN-116). An attestation of a type Baton does not read is kept as evidence
     and recorded `arrival-unapplied` (R-BTN-39).
   - The sync's `std:arrival@1` for a fact leg and its `std:evidence@1` are R-BTN-203's, admitted
-    only on a board a sync key or the CI identity posted. Its other
-    types, the holder's `std:arrival@1` and a deliverer's `std:effect@1` are
-    [proposed](../proposals/security.md).
+    only on a board a sync key or the CI identity posted. This also applies to the single
+    `std:work-head@1` used for head binding: an accepted current reading without a unique
+    head provides no head to bind. Stored sync facts supersede by type and subject across
+    posting credentials; a fact's reference, when present, is part of its subject. The
+    unified holder arrival and deliverer effect paths remain [proposed](../proposals/security.md).
 - **R-BTN-192 (the fact reader).** `status: partly B-146 B-311` Where the policy admits no `sync` writer for `std:arrival@1`,
   a fact leg's arrival comes from the fact reader: a trusted runner whose `service:` key the
   policy names. [Proposed](../proposals/security.md) (B-140).

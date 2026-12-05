@@ -423,6 +423,14 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     const out = stationsResult(await fn(fnCtx), label);
     Object.assign(stations, out.stations);
     markers.push(...out.markers);
+    if (!validateCourse(course).length && [...graphOf(course).legs.values()].some((leg) => leg.approves || leg.attestations?.some((r) => r.head))) {
+      for (const ticket of fnCtx.tickets) {
+        if (closedIds.has(ticket.id)) continue;
+        const matching = facts.filter((f) => f.state === 'open' && ticketOwns(ticket, f, matchPatterns(branchPatterns), repository));
+        const head = matching.length === 1 ? matching[0].headSha ?? matching[0].headOid : null;
+        if (head) attestations.push({ type: 'std:work-head@1', ticket: ticket.id, value: { head } });
+      }
+    }
     if (outside && !validateCourse(course).length) attestations.push(...outsideAttestations({
       tickets: fnCtx.tickets.filter((t) => !closedIds.has(t.id)), facts, graph: graphOf(course), patterns: matchPatterns(branchPatterns), repository,
       record: outside, commits, mentionSince, ticketDir: settings.items ?? 'tickets', ownPr: owns,

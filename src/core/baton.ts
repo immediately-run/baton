@@ -1,3 +1,4 @@
+import { legAttestationBlocks } from './attestationRequirements';
 // baton.ts — the host-neutral composition root (R-BTN-55): wire the core modules to the
 // host's ports and sequence startup, requests and the alarm. The front verifies what it can;
 // signed requests finish verification in the core before their route acts.
@@ -175,6 +176,11 @@ export class BatonCore {
       decisions: {
         opened: (ticket, ids, at) => { this.notices.opened(ticket, ids); decisionRows(ticket, ids, 'decision-opened', at); },
         closed: (ticket, ids) => { this.notices.closed(ticket, ids); decisionRows(ticket, ids, 'decision-answered'); },
+      },
+      attestationBlocks: (id, repo, course) => {
+        const graph = this.stations.graph(repo, course);
+        return [...(graph?.legs ?? [])].flatMap(([leg, def]) => def.attestations?.length
+          ? legAttestationBlocks(store, graph, id, leg, this.now(), this.policies.current(repo)?.policy.attestations ?? {}) : []);
       },
       queued: (ticket) => this.queues.touch(ticket), syncWanted: (repository) => this.syncWants.request(repository) });
     // R-BTN-79: each leg's queue, counted where membership changes; a leg over its bound warns.
@@ -450,6 +456,7 @@ export class BatonCore {
         stage = 'resources and blocks';
         lapse = this.blocks.batch(() => {
           const next = this.resources.alarm();
+          this.blocks.refreshAttestations();
           live = liveClaimRunners(this.store, this.now());
           if (this.blocks.liveChanged(live.map((r) => r.id))) this.blocks.recount();
           if (this.ownerState.frozenAt() == null) this.claims.retryExhausted(this.now());
@@ -631,8 +638,8 @@ export class BatonCore {
   private rowsFor = rowsFor;
 
   // @model syncPost sha256:362c8c0ac008
-  async board(repo: Repository, p: BoardPayload, issuer: string | null = null) {
-    return board(this, repo, p, this.rowsFor, issuer);
+  async board(repo: Repository, p: BoardPayload, issuer: string | null = null, workAuthority = true) {
+    return board(this, repo, p, this.rowsFor, issuer, workAuthority);
   }
 
   unsignedControlView(now: number) { return unsignedControlView(this, now); }

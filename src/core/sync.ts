@@ -1,3 +1,5 @@
+import { WorkAttestations, writerAllowed } from './attestations';
+import { validate } from '../shared/schema.mjs';
 // sync.ts — accepting a repository's board post and reading its sync record.
 import type { BatonCore } from './baton';
 import type { Dispatch, DispatchTarget, ForgeDispatch, Workflow } from './ports';
@@ -45,19 +47,19 @@ export function head(core: Pick<BatonCore, 'sql'>, repo: string) {
  * a rewind to a once-accepted history included — is a fresh hold with a fresh row. The 0001
  * schema's "written once" and "the first force post" describe that one hold.
  */
-export async function board(core: BoardPostCore, repo: Repository, p: BoardPayload, hashRows: typeof rowsFor, issuer: string | null = null) {
+export async function board(core: BoardPostCore, repo: Repository, p: BoardPayload, hashRows: typeof rowsFor, issuer: string | null = null, workAuthority = true) {
   // Course graphs are read per post: a registry applied, or a post refused after applying one,
   // must not leave another request reading a graph that is not in force.
   core.stations.reset();
   try {
-    return await boardPost(core, repo, p, hashRows, issuer);
+    return await boardPost(core, repo, p, hashRows, issuer, workAuthority);
   } finally {
     core.stations.reset();
   }
 }
 
 // @model syncPost sha256:362c8c0ac008
-async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload, hashRows: typeof rowsFor, issuer: string | null) {
+async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload, hashRows: typeof rowsFor, issuer: string | null, workAuthority: boolean) {
   const r = repo.id;
   // R-BTN-62: the post's number is used first, whatever becomes of the post; an older reading
   // than the last accepted one, or a void or used number, is refused whole here.
@@ -211,6 +213,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
       }
       const terminalArrivals = new Map<string, string>();
       const seen = normative ? refreshStations(core, r, p, n, at, wrote, false, terminalArrivals) : new Map<string, Seen>();
+      if (normative) keepWorkFacts(core, r, workAuthority ? p.attestations : undefined, n, issuer);
       const judged = core.claims.judge(r, n, seen, core.claims.evidenceOf(r, p.attestations), { readTickets: readAtHead });
       if (readAtHead) core.claims.settleClosedHolds(r, p, terminalArrivals);
       remember();
@@ -275,6 +278,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
     core.questions.posted(r, p.tickets ?? [], new Set(stations.keys()));
     const terminalArrivals = new Map<string, string>();
     applyBoardAttestations(core, r, p.attestations ?? [], terminalArrivals);
+    keepWorkFacts(core, r, workAuthority ? p.attestations : undefined, n, issuer);
     core.conditions.contractWaits(r, at);
     // B-129 (R-BTN-85, both values): a post whose ticket frontmatter says `available` while
     // the ticket is past its course's start — the snapshot implying a position Baton has
@@ -612,6 +616,41 @@ function settleSpawned(core: Pick<BatonCore, 'sql' | 'history' | 'store'>, r: st
   void at;
 }
 
+function keepWorkFacts(core: BoardPostCore, repo: string, facts: BoardPayload['attestations'], observation: number, issuer: string | null) {
+  const old = core.sql<{ ticket_id: string }>('SELECT w.ticket_id FROM ticket_work_heads w JOIN tickets t ON t.id = w.ticket_id WHERE t.repository_id = ?', repo);
+  for (const { ticket_id } of old) core.store.exec('DELETE FROM ticket_work_heads WHERE ticket_id = ?', ticket_id);
+  const ids = new Set(old.map((r) => r.ticket_id));
+  const heads = new Map<string, Set<string>>();
+  const policy = core.policies.current(repo)?.policy.attestations ?? {};
+  const records = new WorkAttestations(core.store, () => core.now());
+  const writer = { kind: 'sync', key: issuer ?? `ci:${repo}` };
+  for (const fact of facts ?? []) {
+    if (['std:wrote@1', 'std:review@1', 'std:approval@1'].includes(fact.type)) continue;
+    const value = isOutsideWork(fact) && fact.ref && !Object.hasOwn(fact.value as object, 'ref')
+      ? { ...(fact.value as object), ref: fact.ref } : fact.value;
+    if (validate(value, fact.type, (id) => core.courses.schema(repo, id)).length) continue;
+    const ticket = qualify(repo, fact.ticket);
+    if (!core.sql('SELECT 1 FROM tickets WHERE id = ?', ticket).length) continue;
+    if (fact.type === 'std:work-head@1') {
+      const head = (fact.value as { head: string }).head;
+      if (!/^[0-9a-f]{40}$/.test(head)) continue;
+      const set = heads.get(ticket) ?? new Set<string>();
+      set.add(head);
+      heads.set(ticket, set);
+    }
+    if (!writerAllowed(policy[fact.type] ?? (fact.type === 'std:evidence@1' ? ['sync'] : []), writer)) continue;
+    const ref = fact.ref ?? undefined;
+    records.add(repo, { type: fact.type, subject: { ticket, ref }, value,
+      nonce: `${observation}:${sha256HexSync(JSON.stringify(fact))}` }, writer);
+    ids.add(ticket);
+  }
+  for (const [ticket, set] of heads) if (set.size === 1) {
+    core.store.exec('INSERT INTO ticket_work_heads (ticket_id, head, observation) VALUES (?, ?, ?)', ticket, [...set][0], observation);
+    ids.add(ticket);
+  }
+  core.blocks.write(ids, ['attestation']);
+}
+
 /** B-311 (R-BTN-203): a post's outside-work attestations go to their own module; the rest to
  *  the questions, as before. Fact arrivals a hold deferred are retried after either. */
 function applyBoardAttestations(core: Pick<BatonCore, 'questions' | 'outsideWork'>, repo: string, attestations: NonNullable<BoardPayload['attestations']>, terminalArrivals?: Map<string, string>) {
@@ -718,7 +757,10 @@ function applyBlocks(core: Pick<BatonCore, 'sql' | 'blocks' | 'noProgress'>, r: 
     // does not (R-BTN-75, R-BTN-76). Coarser than "what is needed changed", by design: a row's
     // hash does not say which field moved, and a recount that finds no crossing writes no row.
     if (upserted.length || changed.length || removed) core.blocks.recount();
-    if (registryPosted) core.blocks.courseCapabilitiesChanged(r);
+    if (registryPosted) {
+      core.blocks.courseCapabilitiesChanged(r);
+      core.blocks.refreshAttestations(r);
+    }
     const moved = [...queuedLegs(core, r)].filter(([id, leg]) => legsBefore.get(id) !== leg).map(([id]) => id);
     core.blocks.postPrerequisites(r);
     core.blocks.write([...upserted, ...changed, ...moved]);

@@ -15,6 +15,30 @@ const closed = (properties, required) => ({ type: 'object', additionalProperties
 
 /** id → schema. */
 export const STD = Object.freeze({
+  'std:wrote@1': {
+    ...closed({ start: sha, head: sha, runner_key: str() }, ['start', 'head', 'runner_key']),
+    'x-baton-view': { title: 'work at {/head}', fields: [{ label: 'start', pointer: '/start', as: 'text' }] },
+  },
+  'std:review@1': {
+    ...closed({ run_id: str(), runner_key: str() }, ['run_id', 'runner_key']),
+    'x-baton-view': { title: 'review {/run_id}', fields: [{ label: 'runner', pointer: '/runner_key', as: 'text' }] },
+  },
+  'std:approval@1': {
+    ...closed({ paths: { type: 'array', maxItems: 32, items: str() }, blobs: { type: 'array', maxItems: 32, items: sha }, view: str() }, ['paths', 'blobs', 'view']),
+    'x-baton-view': { title: 'approval', fields: [{ label: 'view', pointer: '/view', as: 'text' }] },
+  },
+  'std:arrival@1': {
+    ...closed({ ref: str(), leg: str(), reached: str(), next: str() }, ['ref', 'leg', 'reached']),
+    'x-baton-view': { title: 'arrival at {/reached}', fields: [{ label: 'leg', pointer: '/leg', as: 'text' }] },
+  },
+  'std:evidence@1': {
+    ...closed({ ref: str(), kind: { type: 'string', enum: ['mention', 'merged-early'] } }, ['ref', 'kind']),
+    'x-baton-view': { title: '{/kind}', fields: [{ label: 'reference', pointer: '/ref', as: 'text' }] },
+  },
+  'std:work-head@1': {
+    ...closed({ head: sha }, ['head']),
+    'x-baton-view': { title: 'work head {/head}', fields: [{ label: 'head', pointer: '/head', as: 'text' }] },
+  },
   'std:git.commit@1': {
     ...closed({ repository, sha }, ['repository', 'sha']),
     'x-baton-view': { title: 'a commit in {/repository}', summary: '{/sha}', fields: [{ label: 'sha', pointer: '/sha', as: 'text' }] },

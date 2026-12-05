@@ -1,7 +1,10 @@
+import { WorkAttestations, writerAllowed } from '../attestations';
+import { validate } from '../../shared/schema.mjs';
+import { hasGrant } from '../grants';
 import type { BatonCore } from '../baton';
 import { BatonError, json, readJson } from '../http';
 import { SESSION_COOKIE } from '../admin';
-import { checkAttestation, checkNeedIndex } from '../validate';
+import { checkAttestation, checkNeedIndex, checkWorkAttestation, DECISION_TYPE_NAME } from '../validate';
 import { consentRoute } from '../dependencies';
 import { logEvent } from '../db';
 import { acceptsUnattestedHumanKey, type HumanKeyMinimum } from '../policy';
@@ -84,7 +87,11 @@ export async function ownerRoute(core: OwnerCore, req: Request, url: URL, princi
     const admins = await core.admin.adminFingerprints();
     const personAnswerStops = (minimum: HumanKeyMinimum) => acceptsUnattestedHumanKey(minimum) && core.admin.hasHumanDecisionWriter(breakGlass, admins) ? []
       : core.questions.answerableLegs(repo);
-    return json(core.store.transaction(() => core.policies.put(repo, b, forge, { credential: fp, label: actor }, { breakGlass, personAnswerStops })));
+    return json(core.store.transaction(() => {
+      const out = core.policies.put(repo, b, forge, { credential: fp, label: actor }, { breakGlass, personAnswerStops });
+      if (!(b as { dry_run?: boolean }).dry_run) core.blocks.refreshAttestations(repo);
+      return out;
+    }));
   }
   if (m === 'POST' && rest === 'policy/floors') {
     const b = await body();
@@ -140,37 +147,66 @@ export async function humanKeysRoute(core: Parameters<typeof verifySigned>[0] & 
   return json(await core.admin.humanKeys(body, signed.cred, new Set(breakGlass.keys())));
 }
 
-export async function attestationRoute(core: Parameters<typeof authenticated>[0] & Pick<BatonCore, 'registry' | 'admin' | 'policies' | 'store' | 'questions' | 'humanBreakGlass'>, req: Request, url: URL): Promise<Response | null> {
-  // R-BTN-181's envelope (§14), B-7's slice: `POST /v1/repositories/{repository}/attestations`
-  // with a `std:decision@1` — a person's answer to the ticket's queued person leg
-  // (R-BTN-116), what `baton decision answer` writes (R-BTN-127). An owner key of the
-  // repository or a human-only key (R-BTN-185) writes it; an administrator's key is never an
-  // owner's (R-BTN-57) and writes nothing here.
-  const attestation = /^\/v1\/repositories\/([^/]+)\/attestations$/.exec(url.pathname);
-  if (req.method === 'POST' && attestation) {
-    const { id: repo } = liveRepoParam(core.registry, pathSegment(attestation[1]));
-    if (!req.headers.has('X-Baton-Signed') && !req.headers.has('X-Baton-Api-Key')) {
-      throw new BatonError('unauthenticated', 'sign with an owner key of the repository or a human-only key, or send its API key');
-    }
-    const admins = await core.admin.adminFingerprints();
-    // R-BTN-185: an owner key, a registered human-only key, or a signed break-glass line.
-    const breakGlass = req.headers.has('X-Baton-Api-Key') ? undefined : await core.humanBreakGlass();
-    const signed = await authenticated(core, req, (fp) => admins.get(fp) ?? core.admin.decisionKeyLine(fp) ?? breakGlass?.get(fp) ?? null);
-    const fp = signed.cred;
-    const human = !!breakGlass?.has(fp) || await core.admin.isHumanKey(fp);
-    const policy = core.policies.current(repo)?.policy;
-    if (admins.has(fp)) throw new BatonError('forbidden', 'an administrator’s key is never an owner key (R-BTN-57); a person’s answer is an owner’s or a human-only key’s');
-    if (!human && !core.admin.owns(fp, repo)) throw new BatonError('forbidden', `this key neither owns ${repo} nor is a human-only key (R-BTN-116, R-BTN-185)`);
-    if (human && !acceptsUnattestedHumanKey(core.policies.effectiveHumanKey(policy?.human_key))) {
-      throw new BatonError('forbidden', `${repo}'s policy requires an attested hardware key for a human answer (R-BTN-185)`);
-    }
-    // §12.8, R-BTN-191: where the policy's `inputs.answers` is `attestation` (`protected`),
-    // a person's answer counts from a human key alone — an owner key's does not.
-    if (!human && policy?.inputs.answers === 'attestation') {
-      throw new BatonError('forbidden', `${repo}'s policy counts a person's answer from a human key alone (inputs.answers: attestation)`);
-    }
-    const b = checkAttestation(await readJson(signed.req), repo);
-    return json(core.store.transaction(() => core.questions.answer(repo, b.ticket, b.value, human ? `human:${fp}` : `owner:${fp}`)));
-  }
+type AttestationCore = Parameters<typeof authenticated>[0] & Pick<BatonCore, 'registry' | 'admin' | 'policies' | 'store' | 'questions' | 'humanBreakGlass' | 'courses' | 'blocks'>;
+
+export async function attestationRoute(core: AttestationCore, req: Request, url: URL): Promise<Response | null> {
+  const add = /^\/v1\/repositories\/([^/]+)\/attestations$/.exec(url.pathname);
+  if (req.method === 'POST' && add) return writeAttestation(core, req, add[1]);
+  const revoke = /^\/v1\/repositories\/([^/]+)\/attestations\/([^/]+)$/.exec(url.pathname);
+  if (req.method === 'DELETE' && revoke) return writeAttestation(core, req, revoke[1], revoke[2]);
   return null;
+}
+
+async function writeAttestation(core: AttestationCore, req: Request, repository: string, id?: string): Promise<Response> {
+  const { id: repo } = liveRepoParam(core.registry, pathSegment(repository));
+  if (!req.headers.has('X-Baton-Signed') && !req.headers.has('X-Baton-Api-Key')) throw new BatonError('unauthenticated', 'sign with a repository credential');
+  const admins = await core.admin.adminFingerprints();
+  const breakGlass = req.headers.has('X-Baton-Api-Key') ? undefined : await core.humanBreakGlass();
+  const signed = await authenticated(core, req, (fp) => admins.get(fp) ?? core.admin.decisionKeyLine(fp) ?? breakGlass?.get(fp) ?? core.runners.publicKey(fp));
+  const fp = signed.cred;
+  const human = !!breakGlass?.has(fp) || await core.admin.isHumanKey(fp);
+  const body = await readJson(signed.req);
+  return json(core.store.transaction(() => {
+    const policy = core.policies.current(repo)?.policy;
+    if (admins.has(fp)) throw new BatonError('forbidden', 'an administrator’s key is never an owner key (R-BTN-57)');
+    const owner = core.admin.owns(fp, repo);
+    if (human && !acceptsUnattestedHumanKey(core.policies.effectiveHumanKey(policy?.human_key))) {
+      throw new BatonError('forbidden', `${repo}'s policy requires an attested hardware key (R-BTN-185)`);
+    }
+    const registered = !human && !owner && !!core.runners.publicKey(fp);
+    const runner = registered && hasGrant(core.store, fp, repo);
+    const service = registered && !runner && Object.values(policy?.attestations ?? {}).some((entries) => entries.includes(`service:${fp}`));
+    if (!human && !owner && !runner && !service) throw new BatonError('forbidden', `this key has no attestation authority on ${repo}`);
+    const writer = { kind: human ? 'human' : owner ? 'owner' : service ? 'service' : 'runner', key: fp };
+    const records = new WorkAttestations(core.store, () => core.now());
+    if (id !== undefined) {
+      requireOwnerWrite(core.ownerState);
+      if (!/^[1-9]\d{0,14}$/.test(id)) throw new BatonError('invalid-params', 'expected a numeric attestation id');
+      if (!body || (body as { confirm?: unknown }).confirm !== true) throw new BatonError('invalid-params', 'revocation requires confirm: true');
+      const ticket = records.revoke(repo, Number(id), writer);
+      core.blocks.write([ticket], ['attestation']);
+      return { ok: true };
+    }
+    if ((body as { type?: string } | null)?.type === DECISION_TYPE_NAME) {
+      if (runner || service) throw new BatonError('forbidden', 'this credential cannot answer a person leg');
+      if (!human && policy?.inputs.answers === 'attestation') {
+        throw new BatonError('forbidden', `${repo}'s policy counts a person's answer from a human key alone (inputs.answers: attestation)`);
+      }
+      const b = checkAttestation(body, repo);
+      return core.questions.answer(repo, b.ticket, b.value, `${writer.kind}:${fp}`);
+    }
+    requireOwnerWrite(core.ownerState);
+    const a = checkWorkAttestation(body, repo);
+    if (['std:wrote@1', 'std:review@1', 'std:arrival@1', 'std:evidence@1', 'std:work-head@1'].includes(a.type) ||
+      !writerAllowed(policy?.attestations[a.type] ?? (a.type === 'std:approval@1' ? ['human'] : []), writer)) {
+      throw new BatonError('forbidden', `this credential may not post ${a.type}`);
+    }
+    if (!core.store.exec('SELECT 1 FROM tickets WHERE id = ?', a.subject.ticket).toArray().length) throw new BatonError('not-found', 'no live ticket for the subject');
+    if (a.type === 'std:approval@1' && !a.subject.head) throw new BatonError('invalid-params', 'an approval must name a head');
+    const result = validate(a.value, a.type, (id) => core.courses.schema(repo, id));
+    if (result.length) throw new BatonError('invalid-params', `value does not match ${a.type}`);
+    const recorded = records.add(repo, a, writer);
+    core.blocks.write([a.subject.ticket], ['attestation']);
+    return recorded;
+  }));
 }

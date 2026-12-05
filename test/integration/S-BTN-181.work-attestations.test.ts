@@ -1,0 +1,165 @@
+// R-BTN-181 / S-BTN-181, through the same HTTP and storage paths on both hosts.
+import { beforeEach, expect, it } from 'vitest';
+import graph from '../fixtures/courses/roadmap-pr/course.json';
+import { advance, claimItem, course, cutover, Git, keyCall, putRunnerGrant, register, rows, setAdminKeys, setClock, setHumanKeys, SSH_KEYS, withCore } from '../helpers';
+import { makeKey, type TestKey } from '../lib/sshKeys';
+import { WorkAttestations } from '../../src/core/attestations';
+import { COOPERATIVE } from '../../src/core/policy';
+
+const NOW = Date.parse('2026-12-01T10:00:00Z');
+const HEAD = 'a'.repeat(40);
+const NEW = 'b'.repeat(40);
+const TYPE = 'std:approval@1';
+const PATH = '/v1/repositories/docs/attestations';
+const body = (nonce: string, head = HEAD) => ({ type: TYPE, subject: { ticket: 'W', head }, nonce,
+  value: { paths: ['src/a.ts'], blobs: [HEAD], view: 'changes' } });
+const observed = (head: string) => ({ attestations: [{ type: 'std:work-head@1', ticket: 'W', value: { head } }] });
+const requires = (attestations: unknown[], trusted = false) => ({ ...graph, legs: { ...graph.legs,
+  implement: { ...graph.legs.implement, trusted, requires: { attestations } } } });
+let git: Git;
+let human: TestKey;
+let owner: TestKey;
+
+beforeEach(async () => {
+  await setClock(NOW);
+  git = new Git();
+  const admin = await makeKey('ssh-ed25519', 'admin');
+  human = await makeKey('ssh-ed25519', 'human');
+  owner = await makeKey('ssh-ed25519', 'owner');
+  await setAdminKeys(admin);
+  await setHumanKeys(human);
+  expect(await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).toMatchObject({ status: 200 });
+  await cutover();
+});
+
+it('allows authorized sync keys to supersede the same fact, but not a runner posting the board', async () => {
+  const admin = await makeKey('ssh-ed25519', 'sync-test-admin');
+  const one = await makeKey('ssh-ed25519', 'sync-one');
+  const two = await makeKey('ssh-ed25519', 'sync-two');
+  await setAdminKeys(admin);
+  expect(await keyCall(admin, '/v1/admin/repositories', { id: 'docs', sync_keys_add: [one, two].map((k) => ({
+    public_key: k.publicKey, role: 'sync',
+  })) })).toMatchObject({ status: 200 });
+  git.add('W');
+  expect(await git.post()).toMatchObject({ status: 200 });
+  const machine = SSH_KEYS['vm-ed'];
+  await putRunnerGrant({ credential_id: machine.fingerprint, repository_id: 'docs', capabilities: [], granted_by: 'fixture', granted_at: NOW });
+  const ref = 'https://github.com/org/repo/pull/42';
+  const post = async (key: TestKey, head: string, parent: string, kind: string) => {
+    const reading = await keyCall(key, '/v1/sync/observation?repository=docs', {});
+    expect(reading.status).toBe(200);
+    expect(await keyCall(key, '/v1/sync/board?repository=docs', git.body(head, parent, {
+      read_sha: head, observation: reading.json.observation,
+      attestations: [...observed(head).attestations, { type: 'std:evidence@1', ticket: 'W', ref, value: { ref, kind } }],
+    }))).toMatchObject({ status: 200 });
+  };
+  await post(one, HEAD, git.head!, 'mention');
+  await post(two, NEW, HEAD, 'merged-early');
+  await post(machine, NEW, NEW, 'mention');
+  const facts = await rows<{ id: number; writer_key: string; superseded_by: number | null; kind: string }>(
+    "SELECT id, writer_key, superseded_by, json_extract(value_json, '$.kind') AS kind FROM attestations WHERE type = 'std:evidence@1' ORDER BY id");
+  expect(facts).toEqual([
+    { id: expect.any(Number), writer_key: one.fingerprint, superseded_by: facts[1]?.id, kind: 'mention' },
+    { id: expect.any(Number), writer_key: two.fingerprint, superseded_by: null, kind: 'merged-early' },
+  ]);
+  expect(await rows('SELECT head FROM ticket_work_heads')).toEqual([]);
+});
+
+it('binds approvals to exactly the observed head; replay, revocation and lapse do not reopen a gate', async () => {
+  git.registry = [course(1, 1, { course: requires([{ type: TYPE, subject: 'work', head: true }], true) })];
+  git.add('W');
+  expect(await git.post(observed(HEAD))).toMatchObject({ status: 200 });
+  const runner = await register('vm-a');
+  const claim = () => claimItem('vm-a', runner.secret, { ticket_id: 'docs:W' });
+  const blocked = (why: string) => ({ status: 409, json: { code: 'blocked', rule: 1,
+    blocks: [{ kind: 'attestation', leg: 'implement', binds: 'gate', why }] } });
+  expect(await claim()).toMatchObject(blocked('missing'));
+  expect(await keyCall(owner, PATH, body('owner'))).toMatchObject({ status: 403 });
+  const first = await keyCall(human, PATH, body('first'));
+  expect(first).toMatchObject({ status: 200 });
+  expect(await keyCall(human, PATH, body('first'))).toMatchObject({ json: { id: first.json.id } });
+  expect(await git.post(observed(NEW))).toMatchObject({ status: 200 });
+  expect(await claim()).toMatchObject(blocked('other-subject'));
+  const second = await keyCall(human, PATH, body('second', NEW));
+  expect(second).toMatchObject({ status: 200 });
+  expect(await keyCall(human, `${PATH}/${second.json.id}`, { confirm: true }, 'DELETE')).toMatchObject({ status: 200 });
+  expect(await claim()).toMatchObject(blocked('revoked'));
+  expect(await keyCall(human, PATH, { ...body('lapsed', NEW), lapses_at: NOW })).toMatchObject({ status: 200 });
+  expect(await claim()).toMatchObject(blocked('lapsed'));
+  expect(await keyCall(human, PATH, body('valid', NEW))).toMatchObject({ status: 200 });
+  expect(await rows("SELECT 1 FROM ticket_blocks WHERE ticket_id = 'docs:W' AND kind = 'attestation'")).toEqual([]);
+  expect(await claim()).toMatchObject({ status: 200 });
+});
+
+it('refuses unsafe policy and course changes in either order; an absent policy type blocks', async () => {
+  const type = 'roadmap-pr:fact@1';
+  const gate = { type, subject: 'work' };
+  git.registry = [course(1, 1, { course: requires([gate], true) })];
+  git.add('W');
+  expect(await git.post()).toMatchObject({ status: 200 });
+  expect(await rows("SELECT why FROM ticket_blocks WHERE ticket_id = 'docs:W' AND kind = 'attestation'")).toEqual([{ why: 'writer-not-allowed' }]);
+  const policy = (writer: 'runner' | 'owner') => ({ ...COOPERATIVE, attestations: { ...COOPERATIVE.attestations, [type]: [writer] } });
+  const put = (writer: 'runner' | 'owner') => keyCall(owner, '/v1/owner/docs/policy', { base_version: 1, policy: policy(writer) }, 'PUT');
+  expect(await put('owner')).toMatchObject({ status: 400 });
+  git.registry = [course(2, 1, { course: requires([]) })];
+  expect(await git.post()).toMatchObject({ status: 200 });
+  expect(await put('runner')).toMatchObject({ status: 200 });
+  git.registry = [course(3, 1, { course: requires([gate], true) })];
+  expect(await git.post()).toMatchObject({ status: 200, courses_refused: ['roadmap-pr'] });
+  git.registry = [course(4, 1, { course: requires([{ ...gate, missing: 'allow' }], true) })];
+  expect(await git.post()).toMatchObject({ status: 200, courses_refused: ['roadmap-pr'] });
+});
+
+it('blocks advance until distinct matching approvals exist and records the completed write and approving review', async () => {
+  git.registry = [course(1, 1, { course: { ...graph, legs: { ...graph.legs,
+    review: { ...graph.legs.review, reads_only: true, approves: 'reviewed', requires: { attestations: [
+      { type: TYPE, subject: 'work', head: true, count: 2, distinct: 'view' },
+    ] } },
+  } } })];
+  git.add('W');
+  expect(await git.post(observed(HEAD))).toMatchObject({ status: 200 });
+  const runner = await register('vm-a');
+  const claimed = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:W' });
+  expect(claimed.status).toBe(200);
+  const step = (b: Record<string, unknown>) => advance('vm-a', runner.secret, claimed.json.claim_id, b);
+  expect(await step({ leg: 'implement', head_sha: HEAD })).toMatchObject({ status: 200 });
+  expect(await git.post(observed(NEW))).toMatchObject({ status: 200 });
+  const other = await makeKey('ssh-ed25519', 'second-human');
+  await setHumanKeys(human, other);
+  expect(await keyCall(human, PATH, body('first', NEW))).toMatchObject({ status: 200 });
+  expect(await keyCall(other, PATH, body('same-view', NEW))).toMatchObject({ status: 200 });
+  const review = () => step({ leg: 'review', reached: 'pr-open', evidence: NEW, head_sha: NEW });
+  expect(await review()).toMatchObject({ status: 409, json: { rule: 1,
+    blocks: [{ kind: 'attestation', leg: 'review', why: 'failed-where' }] } });
+  expect(await rows("SELECT id FROM attestations WHERE type = 'std:wrote@1'")).toEqual([]);
+  const different = body('different-view', NEW);
+  expect(await keyCall(other, PATH, { ...different, value: { ...different.value, view: 'patch' } })).toMatchObject({ status: 200 });
+  const started = await review();
+  expect(started).toMatchObject({ status: 200 });
+  expect(await step({ leg: 'merge', reached: 'reviewed' })).toMatchObject({ status: 200 });
+  expect(await rows(`SELECT type, writer_class, attested_key, json_extract(subject_json, '$.head') AS head,
+    json_extract(value_json, '$.start') AS start FROM attestations WHERE writer_class = 'baton' ORDER BY id`)).toEqual([
+    { type: 'std:wrote@1', writer_class: 'baton', attested_key: expect.any(String), head: NEW, start: HEAD },
+    { type: 'std:review@1', writer_class: 'baton', attested_key: started.json.run_id, head: NEW, start: null },
+  ]);
+});
+
+it('supersedes by attested key (and across sync credentials) without consuming other subjects', async () => {
+  await git.post();
+  const result = await withCore((core) => core.store.transaction(() => {
+    const records = new WorkAttestations(core.store, () => core.now());
+    const fact = { type: 'std:review@1', subject: { ticket: 'docs:W', head: HEAD }, nonce: 'one', value: {} };
+    const baton = { kind: 'baton', key: 'baton' };
+    const a = records.add('docs', fact, baton, 'run-one').id;
+    const b = records.add('docs', { ...fact, nonce: 'two' }, baton, 'run-two').id;
+    const c = records.add('docs', { ...fact, nonce: 'three' }, baton, 'run-one').id;
+    const s = records.add('docs', { ...fact, type: 'std:evidence@1' }, { kind: 'sync', key: 'sync-one' }).id;
+    const t = records.add('docs', { ...fact, type: 'std:evidence@1' }, { kind: 'sync', key: 'sync-two' }).id;
+    return { a, b, c, s, t };
+  }));
+  const { a, b, c, s, t } = result;
+  expect(await rows('SELECT id, superseded_by FROM attestations ORDER BY id')).toEqual([
+    { id: a, superseded_by: c }, { id: b, superseded_by: null }, { id: c, superseded_by: null },
+    { id: s, superseded_by: t }, { id: t, superseded_by: null },
+  ]);
+});
