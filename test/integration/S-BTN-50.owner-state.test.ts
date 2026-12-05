@@ -55,6 +55,48 @@ async function wipe() {
 }
 
 describe('S-BTN-50 owner state exported (R3-1258)', () => {
+  it('S-BTN-56: round-trips after disabling dispatch and refuses an older mismatched bundle', async () => {
+    const trigger = { kind: 'github-app', workflow: '.github/workflows/unblocked.yml' };
+    const triggerRows = () => rows("SELECT unblocked_trigger FROM repositories WHERE id = 'docs'");
+    expect((await keyCall(owner, '/v1/owner/docs/settings', { unblocked_trigger: trigger }, 'PUT')).status).toBe(200);
+    expect((await adminPost('/v1/admin/repositories', { id: 'docs', dispatch: { kind: 'github-app' } })).status).toBe(200);
+    expect(await triggerRows()).toEqual([{ unblocked_trigger: JSON.stringify(trigger) }]);
+    expect((await adminPost('/v1/admin/repositories', { id: 'docs', dispatch: null })).status).toBe(200);
+    expect(await triggerRows()).toEqual([{ unblocked_trigger: null }]);
+    expect((await adminPost('/v1/admin/freeze')).status).toBe(200);
+    await mirrorCall('/v1/sync/events?after=1000000');
+    expect((await adminPost('/v1/admin/seal')).status).toBe(200);
+    const exported = await keyCall(admin, '/v1/admin/export');
+    expect(exported.status).toBe(200);
+    expect(exported.json.sections.repositories).toContainEqual(expect.objectContaining({ id: 'docs', dispatch: null, unblocked_trigger: null }));
+
+    await wipe();
+    await setClock(T0 + 60_000);
+    const { digest: _digest, ...older } = structuredClone(exported.json);
+    older.sections.repositories.find((r: { id: string }) => r.id === 'docs').unblocked_trigger = JSON.stringify(trigger);
+    const refused = await adminPost('/v1/admin/import', withDigest(older));
+    expect(refused.json).toMatchObject({ code: 'invalid-params', message: expect.stringMatching(/unblocked_trigger.*own dispatch target/) });
+    expect(await rows('SELECT id FROM repositories')).toEqual([]);
+    expect((await adminPost('/v1/admin/import', exported.json)).status).toBe(200);
+    expect(await triggerRows()).toEqual([{ unblocked_trigger: null }]);
+  });
+
+  it('S-BTN-56: replacing a GitLab project clears the trigger for the old project', async () => {
+    const sync = await makeKey('ssh-ed25519', 'lab-sync');
+    const labOwner = await makeKey('ssh-ed25519', 'lab-owner');
+    const original = { kind: 'gitlab-trigger', project_id: 1, ref: 'main' };
+    const replacement = { ...original, project_id: 2 };
+    expect((await adminPost('/v1/admin/repositories', {
+      id: 'lab', github: 'team/lab', forge: 'gitlab', remote: 'https://gitlab.test/team/lab.git',
+      web_base: 'https://gitlab.test/team/lab', default_branch: 'main', dispatch: original,
+      owner_keys: [labOwner.publicKey], sync_keys: [{ public_key: sync.publicKey, role: 'sync' }],
+    })).status).toBe(200);
+    expect((await keyCall(labOwner, '/v1/owner/lab/settings', { unblocked_trigger: original }, 'PUT')).status).toBe(200);
+    expect((await adminPost('/v1/admin/repositories', { id: 'lab', dispatch: replacement })).status).toBe(200);
+    expect(await rows("SELECT dispatch, unblocked_trigger FROM repositories WHERE id = 'lab'"))
+      .toEqual([{ dispatch: JSON.stringify(replacement), unblocked_trigger: null }]);
+  });
+
   it('preserves protected policy versions, floors and registered human keys on a move', async () => {
     const root = await makeKey('ssh-ed25519', 'test-break-glass');
     const human = await makeKey('ssh-ed25519', 'test-human');
