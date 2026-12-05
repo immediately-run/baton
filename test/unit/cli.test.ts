@@ -136,10 +136,12 @@ describe('plan: one request per command', () => {
   });
 
   it('admin commands', () => {
-    expect(plan('admin', ['repo', 'add', 'immediately-run/ops', '--id', 'ops', '--owner-key', PUB, '--weight', '2', '--cut-over'], key)).toEqual({
+    const add = ['repo', 'add', 'immediately-run/ops', '--id', 'ops', '--owner-key', PUB, '--weight', '2'];
+    expect(plan('admin', add, key)).toEqual({
       method: 'POST', path: '/v1/admin/repositories',
-      body: { id: 'ops', github: 'immediately-run/ops', default_branch: 'main', weight: 2, cut_over: true, owner_keys: [PUB] },
+      body: { id: 'ops', github: 'immediately-run/ops', default_branch: 'main', weight: 2, owner_keys: [PUB] },
     });
+    expect(() => plan('admin', [...add, '--cut-over'], key)).toThrow('not a flag');
     // §12.2: retire is destructive — the plan carries the ask, and --yes answers it beforehand.
     expect(plan('admin', ['repo', 'retire', 'ops'], key)).toEqual({
       method: 'POST', path: '/v1/admin/repositories', body: { id: 'ops', retire: true, confirm: true },
@@ -396,7 +398,7 @@ describe('plan: one request per command', () => {
     expect(plan('blocked', ['docs:R3-1205'])).toEqual({ method: 'GET', path: '/v1/repositories/docs/tickets/R3-1205/blocks' });
     expect(plan('blocked', ['--repository', 'docs', '--on', 'decision:*'])).toEqual({ method: 'GET', path: '/v1/repositories/docs/blocked?on=decision%3A*' });
     expect(() => plan('blocked', ['R3-1205'])).toThrow(/<repository>:<id>/);
-    expect(() => plan('blocked', ['--on', 'resource:x'])).toThrow(/--repository/);
+    expect(() => plan('blocked', ['--on', 'ticket:x'])).toThrow(/--repository/);
   });
 
   it('the reads (B-90): the registry, a repository’s grants, its board — one GET each', () => {

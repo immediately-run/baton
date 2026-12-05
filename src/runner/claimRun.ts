@@ -1465,8 +1465,7 @@ export class ClaimRun {
     }
     // Detached: its own process group, so a lost lease kills the leg and everything it started
     // (§6.13) without touching the runner. The env names the parent every leg session checks
-    // (BATON_PARENT — such a session never claims; BATON_STATE — the fence and the spool). B-97
-    // dropped the transition's IR_BATON_* spellings: these two names are the only ones set.
+    // (BATON_PARENT — such a session never claims; BATON_STATE — the fence and the spool).
     const maskEnv = this.o.maskEnv ?? [];
     const childEnv: Record<string, string | undefined> = {
       ...this.baseEnv(),

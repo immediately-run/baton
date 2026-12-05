@@ -262,7 +262,7 @@ describe('S-BTN-41 the runner', () => {
     }
   }, 30_000);
 
-  it('claims a ticket and takes the leg each result names, never inferring one', async () => {
+  it('claims and finishes without adoption, taking only the legs each result names', async () => {
     home.leg('build', `out(ctx, { leg: 'build', parent: process.env.BATON_PARENT ?? null, hasState: !!process.env.BATON_STATE, hasOldMarkers: !!(process.env.IR_BATON_PARENT || process.env.IR_BATON_STATE), session: ctx.session ?? null, run: ctx.run });
   return { reached: 'built', next: 'check', session: 's-1' };`);
     home.leg('check', `out(ctx, { leg: 'check', session: ctx.session ?? null, run: ctx.run });
@@ -271,7 +271,19 @@ describe('S-BTN-41 the runner', () => {
   return { reached: 'merged' };`, true);
     home.commit();
     await home.post({ 'T-1': placed('filed', [], [['build', 'ready']]) });
-    const out = await makeRunner().runOnce();
+    const adoptionCalls: string[] = [];
+    const out = await makeRunner({}, async (req) => {
+      const { pathname } = new URL(req.url);
+      if (pathname === '/v1/runner/mode' || pathname === '/v1/runner/shadow-report') {
+        adoptionCalls.push(`${req.method} ${pathname}`);
+        return new Response(null, { status: 404 });
+      }
+      const res = await hostCall(req);
+      if (pathname !== '/v1/runner/heartbeat' || !res.ok) return res;
+      const { mode: _mode, ...answer } = await res.json() as Record<string, unknown>;
+      return Response.json(answer);
+    }).runOnce();
+    expect(adoptionCalls).toEqual([]);
     expect(out).toMatchObject({ ticket: 'docs:T-1', end_reason: 'done', reached: 'merged' });
     expect(await rows('SELECT status, end_reason FROM claims')).toEqual([{ status: 'completed', end_reason: 'done' }]);
     // The merge advance carried the check result's bars on the edge (R-BTN-63).
