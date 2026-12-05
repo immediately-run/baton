@@ -125,6 +125,73 @@ export function maskLegOutput(text: string, secrets: readonly string[]): string 
   return maskLiteralsAndBearers(maskKeys(text), secrets);
 }
 
+/** Serialize refused outputs without applying text replacements to JSON syntax. */
+export function maskedOutputsJson(outputs: readonly unknown[], secrets: readonly string[]): string {
+  const mask = (text: string) => maskLegOutput(text, secrets);
+  const json = JSON.stringify(outputs, (_key, value: unknown) => {
+    if (typeof value === 'string') return mask(value);
+    if (typeof value === 'number') {
+      const token = JSON.stringify(value);
+      return mask(token) === token ? value : '***';
+    }
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) return value;
+
+    const entries = Object.entries(value).map(([key, child]) => ({ key, masked: mask(key), child }));
+    // Keep unrelated fields, even if a masked key would collide with one of them.
+    const used = new Set(entries.filter(({ key, masked }) => key === masked).map(({ key }) => key));
+    const nextSuffix = new Map<string, number>();
+    return Object.fromEntries(entries.map(({ key, masked, child }) => {
+      if (key === masked) return [key, child];
+      let name = masked;
+      if (used.has(name)) {
+        let suffix = nextSuffix.get(masked) ?? 2;
+        do { name = `${masked} (${suffix++})`; } while (used.has(name));
+        nextSuffix.set(masked, suffix);
+      }
+      used.add(name);
+      return [name, child];
+    }));
+  });
+
+  // Class 7 can also match across JSON tokens. Check both spellings the serialized text
+  // can carry, and redact whole values instead of replacing bytes of JSON syntax.
+  const literals = [...new Set(secrets.filter(Boolean).flatMap((secret) => [secret, JSON.stringify(secret).slice(1, -1)]))];
+  const matches = (text: string) => literals.some((literal) => text.includes(literal));
+  if (!matches(json)) return json;
+
+  const redact = (value: unknown): unknown => {
+    if (!matches(JSON.stringify(value))) return value;
+    const masked = Array.isArray(value) ? value.map(redact)
+      : value !== null && typeof value === 'object'
+        ? Object.fromEntries(Object.entries(value).map(([key, child]) => [key, redact(child)]))
+        : '***';
+    // A match spanning siblings (or involving a field name) may require masking their parent.
+    return matches(JSON.stringify(masked)) ? '***' : masked;
+  };
+  // An archive is a list of independent envelopes. For a match that survives masking
+  // within each envelope, omit only those whose serialized text the match touches.
+  let entries = (JSON.parse(json) as unknown[]).map((entry) => JSON.stringify(redact(entry)));
+  while (entries.length > 0) {
+    const masked = `[${entries.join(',')}]`;
+    const spans = literalSpans(masked, literals);
+    if (spans.length === 0) return masked;
+    let start = 1;
+    let span = 0;
+    const remaining = entries.filter((entry) => {
+      const end = start + entry.length;
+      while (span < spans.length && spans[span][1] <= start) span++;
+      const keep = span === spans.length || spans[span][0] >= end;
+      start = end + 1;
+      return keep;
+    });
+    // Class-7 literals are at least eight bytes, so each match touches an envelope.
+    if (remaining.length === entries.length) throw new Error('Cannot mask refused-output JSON framing');
+    // Scan again: removing envelopes can bring two other envelopes together.
+    entries = remaining;
+  }
+  return '[]';
+}
+
 const maskLiteralsAndBearers = (text: string, secrets: readonly string[]): string =>
   maskLiterals(text, secrets).replace(new RegExp(BEARER_TOKEN.source, 'g'), '***');
 
@@ -142,7 +209,16 @@ export function maskStderrLine(line: string, frame: '\n' | '\r\n' | undefined, s
  *  head kept. Null when nothing is left. Baton stores and shows it and never reads it. */
 export function failureDetail(error: string, secrets: readonly string[]): string | null {
   const last = maskLegOutput(error, secrets).split('\n').map((l) => l.trim()).filter((l) => l !== '').at(-1) ?? '';
-  const text = last.replace(/[\u0000-\u001f\u007f-\u009f<>{}]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return boundedDetail(last);
+}
+
+/** A refusal is one diagnostic, even when its message spans lines. */
+export function refusalDetail(message: string, secrets: readonly string[]): string | null {
+  return boundedDetail(maskLegOutput(message, secrets));
+}
+
+function boundedDetail(message: string): string | null {
+  const text = message.replace(/[\u0000-\u001f\u007f-\u009f<>{}]+/g, ' ').replace(/\s+/g, ' ').trim();
   if (text === '') return null;
   return text.length <= FAILURE_DETAIL_MAX ? text : `${text.slice(0, FAILURE_DETAIL_MAX - 1)}…`;
 }

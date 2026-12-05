@@ -89,7 +89,7 @@ const EXPIRES_KEYS = new Set(['after_s', 'reached']);
 /** 30 days in seconds: `expires.after_s`'s upper bound. */
 const EXPIRES_AFTER_MAX = 30 * 86_400;
 /** R-BTN-120: the prerequisite kinds a course leg declares. */
-const REQUIRES_KEYS = new Set(['capabilities', 'tickets', 'resources', 'attestations']);
+const REQUIRES_KEYS = new Set(['capabilities', 'tickets', 'attestations']);
 export const RESOURCE_NAME = /^[a-z][a-z0-9:._/-]{0,79}$/;
 /** A capability name: a vocabulary name (`create-pr`) or a namespaced one (`vpn:corp`). */
 const CAPABILITY = /^[A-Za-z][A-Za-z0-9._:-]{0,63}$/;
@@ -369,10 +369,6 @@ export function validateCourse(json: unknown): CourseViolation[] {
           add('shape', `${at}.requires.attestations`, 'must be bounded work requirements; trusted legs may not use advice or missing: allow (R-BTN-181)');
         }
         if ('capabilities' in r) capabilityList(r.capabilities, `${at}.requires.capabilities`, 'a leg');
-        if ('resources' in r && (!Array.isArray(r.resources) || r.resources.length > COURSE_LIST_MAX
-          || !r.resources.every((x) => typeof x === 'string' && RESOURCE_NAME.test(x)))) {
-          add('shape', `${at}.requires.resources`, 'must be a list of resource names');
-        }
         if ('tickets' in r) {
           if (!Array.isArray(r.tickets) || r.tickets.length > COURSE_LIST_MAX) add('shape', `${at}.requires.tickets`, 'must be a bounded list of ticket prerequisites');
           else for (const [i, entry] of r.tickets.entries()) {

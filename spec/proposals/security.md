@@ -106,14 +106,10 @@ Under `tickets.created: proposed`:
     `in`, `glob`, `superset-of`, `gte`, `lte`; `count` (default 1) attestations must hold, with
     `distinct` naming a field they must differ on.
   - `binds` is `gate` (the default) or `advice`. `missing` is `block` (the default for `gate`)
-    or `allow` (the default for `advice`): whether no attestation in force, lapsed, revoked or,
-    for `requires.resources`, `unknown` (R-BTN-76), blocks.
+    or `allow` (the default for `advice`): whether an absent, lapsed or revoked attestation blocks.
   - Unmet, it is an `attestation` block, `why` one of `missing`, `other-subject`,
     `writer-not-allowed`, `lapsed`, `revoked`, `failed-where`. A gate's block refuses
-    a claim and an advance (rule 1); an advice block is advice, as a `resource` one is (R-BTN-75).
-  - `requires.resources` (R-BTN-76) is the short form of an `instance` requirement on
-    availability, and takes `binds`, `missing` and `writers` with the defaults `advice` and
-    `allow`.
+    a claim and an advance (rule 1); an advice block does not refuse either.
   - The validator refuses a `trusted: true` leg with a requirement that binds as `advice` or
     takes `missing: allow`.
 - **Standard types:**
@@ -125,11 +121,6 @@ Under `tickets.created: proposed`:
     `approves: true` means the first station `to` lists. `reads_only` and `approves` are leg
     fields of the course file, validated at the snapshot (R-BTN-69: an `approves` naming no
     station of `to` holds the course), built with the merge runner (B-140);
-  - `std:checks@1` (writer `service:<a check-runner's key>`, R-BTN-114): the course's check
-    commands, from protected course data, passed at `head` in a check leg's session holding no
-    credential (R-BTN-114);
-    optional, since the forge's own check runs from the protected default branch suffice for
-    `merge.checks` (R-BTN-183);
   - `std:approval@1` (writer `human`): the owner approved `head` with `value {paths, blobs,
     view}`: the protected paths changed, their blob ids, and the digest of the computed view;
   - Other trusted legs may add more types. The registered work schemas are in R-BTN-181.
@@ -193,7 +184,7 @@ the forge through the CLI's own fact adapters (R-BTN-96) and runs no repository 
 - **What it writes.** An `std:arrival@1` per fact found, its `ref` as the table says, as its
   `service:` key, through `POST /v1/repositories/{repository}/attestations` (R-BTN-181); R-BTN-39
   applies it. The key counts only once the owner names it in the policy's `attestations` entry
-  for `std:arrival@1`, as a check-runner's key is named for `std:checks@1` (R-BTN-188).
+  for `std:arrival@1` (R-BTN-188).
 - **None named.** A repository whose policy admits no `sync` and no named fact reader for
   `std:arrival@1`, while its registry lists a course with a fact leg, raises
   `baton.fact-reader-missing`, a `notify` condition closed when a key is named; its fact legs
@@ -251,10 +242,11 @@ R-BTN-183 (proposed) — what the merge runner merges. At the PR's exact head `H
   domain between a change's writers and its reviewers. A course that wants another credential to
   review as well names the writing legs in the review leg's `no_chain_from` (R-BTN-106), which no
   guarantee requires.
-- **Checks**, under `merge.checks: required`. Check runs whose workflow file is on the protected
-  default branch with the same blob as at merge time, concluded `success` at `H` (never `neutral` or `skipped`); or a `std:checks@1` at `H` where the owner named its writer
-  (R-BTN-181, R-BTN-114). Commit statuses are never read. Checks show that the change's own tests
-  pass; they are not a security gate.
+- **Checks**, under `merge.checks: required` (R-BTN-188). The merge runner counts check runs
+  whose workflow file is on the protected default branch with the same blob as at merge time,
+  concluded `success` at `H` (never `neutral` or `skipped`). No `std:checks@1` writer is specified
+  and neither that attestation nor a commit status satisfies the requirement. Checks show that
+  the change's own tests pass; they are not a security gate.
 - **Paths.** The changed paths are `git diff-tree -r -z --no-renames --name-only` from the default
   branch's tip to the merge result, plus each `merge-base --all` diff. A symlink or submodule entry
   (modes 120000, 160000) or a `.gitmodules` change anywhere is refused. Paths are matched as `p`
@@ -456,6 +448,5 @@ each arrives with its source and the scope for it.
 Moved from BATON_SPEC §6.3; it joins §4's prerequisite kind. For a requirement on an instance,
 each admitted writer's latest observed reading in force on each usable instance, of either kind,
 is one attestation, whatever the instance's state, and `count` counts distinct writers' keys
-unless `distinct` names another field. A `resource` row gates only where its requirement binds
-`gate`, and R-BTN-181's supersession, binding and `missing` apply to a reading as to any
-attestation.
+unless `distinct` names another field. An unmet instance requirement produces an `attestation`
+block as in §4; it gates only where the requirement binds `gate`.

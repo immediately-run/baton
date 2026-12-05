@@ -293,7 +293,7 @@ function checkReports(raw: unknown): RunnerReport[] {
   });
 }
 
-export interface TranscriptReport { index?: number; repo: string; path: string; role: 'session' | 'subagent'; activity_id?: string; pushed_at?: number; claim_id?: number }
+export interface TranscriptReport { index?: number; repo: string; path: string; role: 'session' | 'subagent'; activity_id?: string; pushed_at?: number; claim_id?: number; refused_run?: string }
 
 /** §6.6 R-BTN-9: the runner declares its lease timeout, clamped to [900, 86400] s, default 900. */
 export const clampLease = (s: unknown) => (typeof s === 'number' && Number.isFinite(s) ? Math.min(86400, Math.max(900, Math.round(s))) : 900);
@@ -449,8 +449,13 @@ export function checkTranscript(t: unknown, field: string, allowed: string[]): T
   if (role !== 'session' && role !== 'subagent') bad(`${field}.role`, "must be 'session' or 'subagent'");
   if (x.pushed_at !== undefined && !isTime(x.pushed_at)) bad(`${field}.pushed_at`, 'must be epoch ms');
   if (x.claim_id !== undefined && !isInt(x.claim_id)) bad(`${field}.claim_id`, 'must be a claim id');
+  if (x.refused_run !== undefined) {
+    if (typeof x.refused_run !== 'string' || x.claim_id === undefined) bad(`${field}.refused_run`, 'must be a run id with claim_id');
+    checkForgeRun(x.refused_run as string);
+  }
   return { repo: x.repo as string, path: x.path as string, role: role as TranscriptReport['role'], activity_id: optional(x.activity_id, matches(ACTIVITY_ID, `${field}.activity_id`)), pushed_at: x.pushed_at as number | undefined,
-    ...(x.claim_id !== undefined ? { claim_id: x.claim_id as number } : {}) };
+    ...(x.claim_id !== undefined ? { claim_id: x.claim_id as number } : {}),
+    ...(typeof x.refused_run === 'string' ? { refused_run: x.refused_run } : {}) };
 }
 
 // ── activities (§6.9) ────────────────────────────────────────────────────────────────────
@@ -607,7 +612,7 @@ export function checkOwnerStateStation(row: Record<string, unknown>, path: unkno
 }
 /** §6.5: the `released:` reasons, exactly. */
 export const RELEASE_END_REASONS = ['blocked', 'stale-board', 'cannot-finish:transient', 'cannot-finish:capability', 'cannot-finish:spec', 'cannot-finish:blocked', 'cannot-finish:contract-output', 'cannot-finish:contract-input',
-  'lease-lost', 'requested', 'owner-cancel', 'provider-suspended', 'provider-exhausted', 'course-changed', 'leg-timeout', 'host-placement', 'host-check'] as const;
+  'lease-lost', 'requested', 'owner-cancel', 'provider-suspended', 'provider-exhausted', 'course-changed', 'leg-timeout', 'host-placement', 'host-check', 'unsupported'] as const;
 
 /** A claim's request (§6.2). `bills` is retired (B-168: a `prefer` entry bills no account once
  *  route choices are gone, R-BTN-100): a request carrying one is read as if it did not, the
@@ -749,11 +754,17 @@ export function checkOutputs(v: unknown): Output[] {
   });
 }
 
+/** §9.4: a protocol entry, including schema ids and unprefixed message names. */
+export const isProtocolEntry = (v: unknown): v is string =>
+  typeof v === 'string' && v.length <= 112 && v.trim() === v && (parseSchemaId(v) != null ||
+    /^[A-Za-z][A-Za-z0-9._-]{0,63}@(0|[1-9][0-9]{0,5})$/.test(v));
+
 export interface End {
   end_reason: string;
   status: 'completed' | 'released';
   /** `suspended:<station>`'s station. */
   suspended_at: string | null;
+  unsupported: string | null;
   reached: string | null;
   next: string | null;
   detail: string | null;
@@ -904,6 +915,9 @@ export function checkEnd(body: unknown): End {
   if (suspended_at && reached && reached !== suspended_at) bad('reached', `a suspended:${suspended_at} end rests at ${suspended_at}`);
   const next = optional(b.next, matches(COURSE_ID, 'next')) ?? null;
   const detail = b.detail === undefined || b.detail === null ? null : isFreeText(b.detail, 200) ? (b.detail as string) : bad('detail', 'must be §10.4 free text of at most 200 characters');
+  const unsupported = reason === 'released:unsupported'
+    ? isProtocolEntry(b.unsupported) ? b.unsupported : bad('unsupported', 'must be a name@version of at most 112 characters')
+    : b.unsupported === undefined ? null : bad('unsupported', 'only a released:unsupported end carries an entry');
   let error: End['error'] = null;
   if (b.error != null) {
     if (!reason.startsWith('released:cannot-finish:')) bad('error', 'only an interrupt end carries an error (R-BTN-160)');
@@ -951,7 +965,10 @@ export function checkEnd(body: unknown): End {
     spawned = b.spawned as string[];
     if (reason === 'done') bad('spawned', 'a done end spawns nothing — its open children are superseded by the close (R-BTN-86, R-BTN-168)');
   }
-  return { end_reason: reason, status: status!, suspended_at, reached: reached ?? suspended_at, next, detail, error, ended_at_sha: sha, verdict_ref: typeof verdict === 'string' ? verdict : null, finished_self_loop: b.finished_self_loop === true, owner_bar: ownerBar, prerequisite, outputs: checkOutputs(b.outputs), scope_exceeded: checkScopeReport(b.scope_exceeded), exit_status: optional(b.exit_status, exitStatus) ?? null, session_url: carriedSessionUrl(b.session_url), spawned, local_order: checkLocalOrder(b.local_order) };
+  const outputs = checkOutputs(b.outputs);
+  if (unsupported && outputs.length) bad('outputs', 'an unsupported end carries no outputs');
+  if (unsupported && verdict != null) bad('verdict_ref', 'an unsupported end carries no verdict evidence');
+  return { end_reason: reason, status: status!, suspended_at, reached: reached ?? suspended_at, next, detail, unsupported, error, ended_at_sha: sha, verdict_ref: typeof verdict === 'string' ? verdict : null, finished_self_loop: b.finished_self_loop === true, owner_bar: ownerBar, prerequisite, outputs, scope_exceeded: checkScopeReport(b.scope_exceeded), exit_status: optional(b.exit_status, exitStatus) ?? null, session_url: carriedSessionUrl(b.session_url), spawned, local_order: checkLocalOrder(b.local_order) };
 }
 
 /** B-248 (R-BTN-202): a local order's provenance, as the advance or end that reports the leg
@@ -1411,10 +1428,9 @@ export const ASKS = /^[a-z][a-z0-9-]{0,31}$/;
  *  `account` one has a registered instance per account. What a runner uses is the repository's:
  *  the `service` instance and the account instances that list it. */
 export const RESOURCE_SCOPES = ['account', 'service'] as const;
-/** Readings one post carries, resources one leg needs, decisions one ticket posts (spec-silent,
+/** Readings one post carries, decisions one ticket posts (spec-silent,
  *  recorded on R3-1251). */
 export const READINGS_MAX = 50;
-export const NEEDS_MAX = 32;
 export const DECISIONS_MAX = 32;
 /** B-110: a posted decision's option id — what the owner answers (`merge`, `round`, …). */
 export const DECISION_OPTION = /^[a-z][a-z0-9-]{0,31}$/;
@@ -1565,11 +1581,11 @@ export function checkCapacity(body: unknown): { capability: string; capacity: nu
 }
 
 /** A blocks query's `on` (R-BTN-75): `<kind>:<ref>`, the ref an id, a name or `*`. */
-export function checkBlockedOn(v: string): { kind: 'ticket' | 'capability' | 'resource' | 'decision'; ref: string } {
+export function checkBlockedOn(v: string): { kind: 'ticket' | 'capability' | 'decision'; ref: string } {
   const i = v.indexOf(':');
   const kind = i < 0 ? '' : v.slice(0, i);
   const ref = i < 0 ? '' : v.slice(i + 1);
-  if (!['ticket', 'capability', 'resource', 'decision'].includes(kind)) bad('on', 'must be ticket:, resource:, capability: or decision: and a name');
+  if (!['ticket', 'capability', 'decision'].includes(kind)) bad('on', 'must be ticket:, capability: or decision: and a name');
   if (!(ref === '*' || /^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,99}$/.test(ref))) bad('on', 'names a malformed ref');
   return { kind: kind as 'ticket', ref };
 }

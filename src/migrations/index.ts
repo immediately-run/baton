@@ -75,8 +75,9 @@ import syncBackstop from './0166_sync_backstop.sql';
 import retireRegression from './0167_retire_regression.sql';
 import queueCandidateFacts from './0168_queue_candidate_facts.sql';
 import snapshotPosters from './0169_snapshot_posters.sql';
-import workAttestations from './0170_work_attestations.sql';
-import pendingWorkWrites from './0171_pending_work_writes.sql';
+import retireResourceBlocks from './0170_retire_resource_blocks.sql';
+import workAttestations from './0172_work_attestations.sql';
+import pendingWorkWrites from './0173_pending_work_writes.sql';
 import eventLookups from './0049_event_lookups.sql';
 import alarmIndexes from './0052_alarm_indexes.sql';
 import retention from './0053_retention.sql';
@@ -308,8 +309,24 @@ export const MIGRATIONS: Migration[] = [
   { id: 167, sql: retireRegression },
   { id: 168, sql: queueCandidateFacts },
   { id: 169, sql: snapshotPosters },
-  { id: 170, sql: workAttestations },
-  { id: 171, sql: pendingWorkWrites },
+  { id: 170, sql: retireResourceBlocks, backfill: (store, _random, now) => {
+    // Close resource-only notices at the migration clock; keep mixed notices open with
+    // their remaining codes. Do not rewrite the detail of closed history.
+    store.exec(`WITH live(id, codes) AS MATERIALIZED (
+      SELECT c.id, (SELECT json_group_array(json(d.value)) FROM json_each(c.detail_json, '$.codes') AS d
+        WHERE d.value->>'code' <> 'resource')
+      FROM conditions c WHERE c.outcome = 'open' AND c.type IN ('baton.unclaimable', 'baton.runner-starved')
+        AND EXISTS (SELECT 1 FROM json_each(c.detail_json, '$.codes') AS d WHERE d.value->>'code' = 'resource')
+    )
+    UPDATE conditions AS c SET
+      detail_json = CASE WHEN live.codes = '[]' THEN c.detail_json ELSE json_set(c.detail_json, '$.codes', json(live.codes)) END,
+      outcome = CASE WHEN live.codes = '[]' THEN 'closed' ELSE c.outcome END,
+      closed_at = CASE WHEN live.codes = '[]' THEN ? ELSE c.closed_at END,
+      closed_how = CASE WHEN live.codes = '[]' THEN 'cause-ended' ELSE c.closed_how END
+    FROM live WHERE c.id = live.id`, now());
+  } },
+  { id: 172, sql: workAttestations },
+  { id: 173, sql: pendingWorkWrites },
   { id: 86, sql: registrationTokens, backfill: (store, _random, now) => {
     const at = now();
     store.exec(`UPDATE credentials SET expires_at = ?, last_used_at = ?

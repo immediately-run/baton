@@ -29,7 +29,7 @@ CREATE TABLE ticket_blocks (
   repository_id TEXT NOT NULL REFERENCES repositories(id),
   ticket_id    TEXT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
   leg          TEXT NOT NULL DEFAULT '',          -- '' for whole-ticket blocks: ticket, capability, a ticket's decision
-  kind         TEXT NOT NULL CHECK (kind IN ('ticket','capability','resource','decision','need','attestation')),
+  kind         TEXT NOT NULL CHECK (kind IN ('ticket','capability','decision','need','attestation')),
   ref          TEXT NOT NULL,
   since        INTEGER NOT NULL,
   until        INTEGER,
@@ -96,23 +96,6 @@ END;
 
 CREATE TRIGGER observe_ticket_blocks_update AFTER UPDATE OF ticket_id, kind, ref, leg ON ticket_blocks
 WHEN (NEW.kind IN ('ticket', 'decision', 'need') OR OLD.kind IN ('ticket', 'decision', 'need')) AND (OLD.ticket_id IS NOT NEW.ticket_id OR OLD.kind IS NOT NEW.kind OR OLD.ref IS NOT NEW.ref OR OLD.leg IS NOT NEW.leg) BEGIN
-  INSERT INTO refresh_queue_observation VALUES (NEW.ticket_id);
-  INSERT INTO refresh_queue_observation SELECT OLD.ticket_id WHERE OLD.ticket_id IS NOT NEW.ticket_id;
-END;
-
-CREATE TRIGGER observe_resource_block_insert AFTER INSERT ON ticket_blocks
-WHEN NEW.kind = 'resource' BEGIN
-  INSERT INTO refresh_queue_observation VALUES (NEW.ticket_id);
-END;
-
-CREATE TRIGGER observe_resource_block_delete AFTER DELETE ON ticket_blocks
-WHEN OLD.kind = 'resource' BEGIN
-  INSERT INTO refresh_queue_observation VALUES (OLD.ticket_id);
-END;
-
-CREATE TRIGGER observe_resource_block_update AFTER UPDATE OF ticket_id, kind, leg ON ticket_blocks
-WHEN (NEW.kind = 'resource' OR OLD.kind = 'resource')
-  AND (OLD.ticket_id IS NOT NEW.ticket_id OR OLD.kind IS NOT NEW.kind OR OLD.leg IS NOT NEW.leg) BEGIN
   INSERT INTO refresh_queue_observation VALUES (NEW.ticket_id);
   INSERT INTO refresh_queue_observation SELECT OLD.ticket_id WHERE OLD.ticket_id IS NOT NEW.ticket_id;
 END;

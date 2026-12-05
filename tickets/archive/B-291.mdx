@@ -2,8 +2,8 @@
 title: "B-291 — Remove the resource prerequisite and block: leg_needs, resource_fleet and the resource rows; readings stay as advice"
 id: B-291
 project: baton
-status: available
-updated: 2026-11-20
+status: done
+updated: 2026-12-05
 repos:
   - baton
 tags:
@@ -15,12 +15,12 @@ topics:
   - baton
   - simplification
 owns: {}
-prs: []
+prs: [https://github.com/immediately-run/baton/pull/650]
 depends_on: []
 ---
 
 **Brief:** ruling 5 of the spec simplification ("cut them",
-[the review](../docs/review/spec-simplification-review-2026-11-19.mdx)) removes the `resource`
+[the review](../../docs/review/spec-simplification-review-2026-11-19.mdx)) removes the `resource`
 prerequisite and block. In the code, `BLOCK_KINDS` in `src/core/blocks.ts` lists `resource`; the
 same file keeps `leg_needs` and `resource_fleet` (migration 0016, rebuilt in 0043), writes and
 clears `resource` rows in `ticket_blocks`, and carries the "answer lost" record
@@ -30,9 +30,9 @@ to leave a leg out of recommendations and to log `advice-overridden`; `checkBloc
 `blocks.test.ts`, `migrations-0043.test.ts`, `cli.test.ts`, `S-BTN-44.blocks`,
 `S-BTN-45.block-edges`, `B-241.sync-unchanged`.
 
-**Spec:** [BATON_SPEC §6.1](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-1) ([R-BTN-120](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-1), the `resource` row), [§6.2](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2) ([R-BTN-75](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2), [R-BTN-126](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2)), [§6.3](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-3)
-([R-BTN-76](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-3), [R-BTN-101](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-3), [R-BTN-151](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-3)), [§6.6](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6), [§6.7](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-7) ([R-BTN-99](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-7)), [§12.8](../spec/BATON_SPEC/12-security.md#sec-12-8) ([R-BTN-181](../spec/BATON_SPEC/12-security.md#sec-12-8)), [§13.7](../spec/BATON_SPEC/13-data-model.md#sec-13-7), [§15](../spec/BATON_SPEC/15-verification.md#sec-15)
-([S-BTN-20](../spec/BATON_SPEC/15-verification.md#scenarios), [S-BTN-24](../spec/BATON_SPEC/15-verification.md#scenarios), [S-BTN-44](../spec/BATON_SPEC/15-verification.md#scenarios), [S-BTN-45](../spec/BATON_SPEC/15-verification.md#scenarios), [S-BTN-91](../spec/BATON_SPEC/15-verification.md#scenarios), [S-BTN-224](../spec/BATON_SPEC/15-verification.md#scenarios), [G-BTN-70](../spec/BATON_SPEC/15-verification.md#gates), [G-BTN-111](../spec/BATON_SPEC/15-verification.md#gates)).
+**Spec:** [BATON_SPEC §6.1](../../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-1) ([R-BTN-120](../../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-1), the `resource` row), [§6.2](../../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2) ([R-BTN-75](../../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2), [R-BTN-126](../../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2)), [§6.3](../../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-3)
+([R-BTN-76](../../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-3), [R-BTN-101](../../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-3), [R-BTN-151](../../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-3)), [§6.6](../../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6), [§6.7](../../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-7) ([R-BTN-99](../../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-7)), [§12.8](../../spec/BATON_SPEC/12-security.md#sec-12-8) ([R-BTN-181](../../spec/BATON_SPEC/12-security.md#sec-12-8)), [§13.7](../../spec/BATON_SPEC/13-data-model.md#sec-13-7), [§15](../../spec/BATON_SPEC/15-verification.md#sec-15)
+([S-BTN-20](../../spec/BATON_SPEC/15-verification.md#scenarios), [S-BTN-24](../../spec/BATON_SPEC/15-verification.md#scenarios), [S-BTN-44](../../spec/BATON_SPEC/15-verification.md#scenarios), [S-BTN-45](../../spec/BATON_SPEC/15-verification.md#scenarios), [S-BTN-91](../../spec/BATON_SPEC/15-verification.md#scenarios), [S-BTN-224](../../spec/BATON_SPEC/15-verification.md#scenarios), [G-BTN-70](../../spec/BATON_SPEC/15-verification.md#gates), [G-BTN-111](../../spec/BATON_SPEC/15-verification.md#gates)).
 
 ## Plan
 
@@ -84,15 +84,15 @@ already only misrank that runner's own choices.
 
 ### Invariants
 
-- BATON_SPEC [R-BTN-75](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2): a block is written in the transaction that changes its cause and read
+- BATON_SPEC [R-BTN-75](../../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2): a block is written in the transaction that changes its cause and read
   from one index. The migration removes rows and recomputes `blocked_since` in one transaction;
   the remaining kinds keep their writers.
-- BATON_SPEC [R-BTN-77](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2): a transition messages and dispatches once. Removing an advice row at
+- BATON_SPEC [R-BTN-77](../../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2): a transition messages and dispatches once. Removing an advice row at
   migration time sends nothing, tested.
-- BATON_SPEC [R-BTN-50](../spec/BATON_SPEC/01-what-baton-is.md#sec-1): core names no provider, model or account. Fewer places hold a resource
+- BATON_SPEC [R-BTN-50](../../spec/BATON_SPEC/01-what-baton-is.md#sec-1): core names no provider, model or account. Fewer places hold a resource
   name; none is added.
-- BATON_SPEC [R-BTN-33](../spec/BATON_SPEC/01-what-baton-is.md#sec-1): filter fields only; `leg_needs` goes and nothing replaces it.
-- BATON_SPEC [R-BTN-181](../spec/BATON_SPEC/12-security.md#sec-12-8): a requirement bound `gate` still gates. The PR lists every binding kind
+- BATON_SPEC [R-BTN-33](../../spec/BATON_SPEC/01-what-baton-is.md#sec-1): filter fields only; `leg_needs` goes and nothing replaces it.
+- BATON_SPEC [R-BTN-181](../../spec/BATON_SPEC/12-security.md#sec-12-8): a requirement bound `gate` still gates. The PR lists every binding kind
   left and shows none referred to a `resource` row.
 
 ## Status
@@ -100,3 +100,5 @@ already only misrank that runner's own choices.
 _filed 2026-11-20._ From the spec simplification review of 2026-11-19, *Left for tickets*,
 item 4 (PR #299). Related live tickets: B-245 (the runner confirms a leg's block, bound account
 readings), B-246, B-21, B-146, B-202 and B-214 (the `/resources` reads and screens, which stay).
+
+_2026-12-05: done, https://github.com/immediately-run/baton/pull/650._
