@@ -3901,3 +3901,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** The owner, 2026-12-05: "Pick up B-140 to unblock B-501". B-140 (the merge runner, tier critical, repos baton and fieldhouse) had been blocked on decision baton:stalled since 2026-11-11, with no cause in its history
 - **Resolution:** resolved baton:stalled retry with the owner key (released CLI 0.1.4). B-140 now waits for its dependencies: B-145 is done, B-452 is in its last fix attempt. It will be claimable when B-452 merges
 - **Autonomous handling:** -
+
+## 2026-12-05 17:18 — B-493 and B-477 move; B-400 review round 2
+
+- **Host:** bering
+- **Tickets:** B-400, B-477, B-492, B-493
+- **Why it was needed:** B-493 (B-288 split, after B-491) claimed for implement. B-477 (protocol skew) finished implement, in run-tests. B-492's fix finished (stale spec index), in run-tests. B-400's run-tests green; its second review asked for changes (unconfirmed)
+- **Resolution:** dispatched baton-sync (run 47541108598) for B-400
+- **Autonomous handling:** -
