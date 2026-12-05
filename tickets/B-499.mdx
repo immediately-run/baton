@@ -27,7 +27,7 @@ description: "BATON_SPEC §4.2's status table posts Dibber's `orchestrator` as l
 - The `status` row names `orchestrator`: live, its display status Baton's, and R-DIB-6 cited.
 - `tickets/item.schema.json`'s `status` enum gains `orchestrator`. Today it refuses it, so `dibber new` in this repository fails unless given `--status available`. Found filing this ticket.
 - One sentence under the table: in a store whose `.dibber/config.json` names Baton as coordinator, live tickets say `orchestrator`; `dibber migrate --to-orchestrator` moves a store there.
-- Not in this ticket: the rule that a `done` from a store with no coordinated status is not taken. It waits on the owner's decision on how Baton tells such a store apart (the Baton-born tickets proposal §11).
+- Not in this ticket: the owner's open-world rule for trackers such as Linear (2026-12-05). There, a status change no edge of the course takes raises a condition (the Baton-born tickets proposal's decision 10). It belongs with the non-Dibber sources ([the tickets and sources proposal](../spec/proposals/tickets-and-sources.md)). A Dibber store that names Baton carries no status to weigh, so it needs no such rule.
 
 ### Trust
 

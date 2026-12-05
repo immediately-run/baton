@@ -26,12 +26,17 @@ This page holds designs. Nothing here binds Baton as built. It extends the
   obvious (but may require an agent)".
 
 The owner, 2026-12-04 (in a Claude Code session), accepted §13's decisions as recommended. The
-Baton-born tickets proposal's decisions of 2026-12-04 and 2026-12-05 change them in three ways:
+owner's decisions of 2026-12-04 and 2026-12-05, recorded with the Baton-born tickets proposal's
+quotes, add:
 
 - an issue ticket's file syncs its fields like any other ticket's (§5.4);
 - that proposal's one-firing tickets are **jobs**;
-- an edit to an `alert-factory` episode's file that would quieten it is shown and not taken (the
-  owner, 2026-12-05: "agreed").
+- an edit to an `alert-factory` episode's file that would quieten it is shown and not taken
+  ("agreed");
+- an edit that ends an episode resolves its issue as `withdrawn` (§5.4);
+- an edit that would quieten any other episode is taken only when a human pushed it (§5.4);
+- requiring a human landing for a narrowing of the alert policy goes to the
+  [hardening list](hardening.md), "but don't build anything yet" (§7.5).
 
 ## 1. Why
 
@@ -245,13 +250,18 @@ Baton groups when it receives them.
   edit to them changes no station and no count. Grouping never reads a ticket's fields (§5.2, §6),
   so no edit regroups an occurrence.
 - **An edit that quietens an open episode** (§7.5 lists them) is announced as a narrowing.
-  - **An edit that ends it** (a withdrawal, or a `course` with no `alert` block) resolves its issue
-    as `withdrawn`. The ticket is closed or goes on as an ordinary ticket on its new course, and
-    the issue's next occurrence starts a new episode marked `regressed`. An issue is never left open
-    with no episode to resolve it.
-  - **On an `alert-factory` episode** such an edit is shown and not taken, as a mute or a rule
-    naming it is refused (§6.1, §7.4). It is reported to the fallback target once per ticket and
-    change (the owner, 2026-12-05).
+  - **Only a human's is taken** (the owner, 2026-12-05). It is taken only when R-BTN-194 records
+    `human: true` for the file's last change. Otherwise it is shown and not taken, and reported to
+    the fallback target once per ticket and change. That covers a runner's push, `pusher-unknown`,
+    and a change in a tracker with no recorded pusher. This amends R-BTN-194's "provenance is
+    information, never a gate" for this one case. A leg that can push (`docs/security-model.mdx`,
+    reach 3) cannot quieten an alert.
+  - **On an `alert-factory` episode** it is never taken, even from a human, as a mute or a rule
+    naming it is refused (§6.1, §7.4). It is reported as above (the owner, 2026-12-05).
+  - **An edit that ends it, once taken** (a withdrawal, or a `course` with no `alert` block),
+    resolves its issue as `withdrawn` (the owner, 2026-12-05). The ticket is closed or goes on as an
+    ordinary ticket on its new course, and the issue's next occurrence starts a new episode marked
+    `regressed`. An issue is never left open with no episode to resolve it.
 - **Its file in the issue store is written after, and nothing waits for it.** Every alert course
   declares `"record": "always"` (the Baton-born tickets proposal, §4.2), which every episode
   follows (canary episodes are not written, above): R-BTN-69's validator refuses a course with an `alert` block and any other
@@ -519,8 +529,9 @@ alerting quieter. So:
 - every change to the **effective policy** (any line `baton alerts show` prints) is announced,
   once, on both the old and the new policy's first channel, with the difference;
 - a change that removes a channel, raises a threshold, lengthens an escalation, or binds issues
-  to a course that does not notify is a **narrowing**, and the repository's policy may require an
-  owner-approved PR for it (R-BTN-188);
+  to a course that does not notify is a **narrowing**. It is announced like any change. Requiring
+  a human landing for one is on the [hardening list](hardening.md) (*Alert policy*), not built
+  (the owner, 2026-12-05);
 - the daily check (§10.4) runs on the new policy from its first day.
 
 An issue ticket's file can quieten one episode (§5.4). For an open episode, a pushed change is a
@@ -533,10 +544,9 @@ narrowing when it gives the episode:
 - a later `not_before`;
 - a withdrawal (`withdrawn`, `superseded`, `deferred`, or the store's word for one).
 
-It is taken at the sync, as for any ticket (except on `alert-factory`, §5.4). It is announced as
-above, once, naming the ticket, the change and its pusher (R-BTN-194's `last_written_by`). No
-owner-approved PR is asked of it: the repository's policy guards the alert policy's files, and an
-issue ticket's file is not one of them. An edit that ends the episode resolves its issue (§5.4).
+It is taken only when a human pushed it, and never on `alert-factory` (§5.4). Taken or not, it is
+announced as above, once, naming the ticket, the change and its pusher (R-BTN-194's
+`last_written_by`). An edit that ends the episode, once taken, resolves its issue (§5.4).
 
 ### 7.6 Failures of the alert path itself
 
@@ -779,7 +789,8 @@ on a schedule.
     before them, and lose no stage an issue had reached;
   - an issue ticket stays live across a board post that lacks it;
   - after any pushed edit to an episode's file, no issue is open without an open episode or one
-    waiting on a cap (§5.5), and no edit to an `alert-factory` episode's file changes its stages;
+    waiting on a cap (§5.5); no edit to an `alert-factory` episode's file, and no quietening edit
+    without `human: true`, changes an episode's stages;
   - a canary and a real issue on the same course run the same `notify` leg, with the same inputs
     but the destination.
 - **Grouping**: for any history of rules, the sum of issues' counts equals the sum of atoms', and
@@ -842,10 +853,12 @@ the Baton-born tickets proposal's decisions 8 and 10 as decided:
 
 - the file's fields sync;
 - a withdrawal pushed into it closes the ticket;
-- on `alert-factory`, an edit that would quieten an episode is not taken (the owner, 2026-12-05).
+- on `alert-factory`, an edit that would quieten an episode is not taken;
+- on any other episode, it is taken only when a human pushed it;
+- an edit that ends an episode resolves its issue as `withdrawn`.
 
-How an edit that ends an episode resolves its issue (§5.4) and what counts as a narrowing (§7.5)
-follow from those decisions, and are open to review.
+The last three are the owner's of 2026-12-05. The list of what counts as a narrowing (§7.5) follows
+from them, and is open to review.
 
 1. **Issue tickets are Baton's for their whole life** (§5.4): registered by Baton, never created
    or dropped by the sync, closed by it only on a withdrawal pushed into its file (the Baton-born

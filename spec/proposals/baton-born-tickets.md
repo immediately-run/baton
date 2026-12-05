@@ -44,8 +44,19 @@ The owner, 2026-12-04 and 2026-12-05 (in a Claude Code session), deciding §12:
   and, asked whether a `done` pushed into the store should go untaken on every ticket Baton
   coordinates: "Dibber uses status: orchestrator when used with baton, so this never occurs.
   For issue trackers like linear, I agree";
+  and, asked on 2026-12-05 how Baton tells such a tracker apart: "It depends on the issue
+  tracker[.] linear is always assumed to be adjustable by actors outside of baton, therefore by
+  the open world assumption, any changes to linear should be taking as input by baton[;] if the
+  linear change is not allowed by an existing edge in the course graph then a condition shall be
+  raised[.] in the case of Dibber, we don't need to assume that it may carry state that must be
+  sent with baton when in conflict because the status of tickets should not be included in ticket
+  files when used with baton";
 - on the issues proposal's `alert-factory` episodes, that an edit to an episode's file which would
-  quieten it is shown and not taken: "agreed".
+  quieten it is shown and not taken: "agreed". On 2026-12-05 the owner also chose, for that
+  proposal: an edit that ends an episode resolves its issue as `withdrawn`; an edit that would
+  quieten any other episode is taken only when a human pushed it; and requiring a human landing
+  for a narrowing of the alert policy goes to the [hardening list](hardening.md), "but don't build
+  anything yet".
 
 It builds on R-BTN-35 as amended the same day
 ([#607](https://github.com/immediately-run/baton/pull/607), not yet merged): Baton is the source
@@ -170,16 +181,21 @@ exception: it is a job of its canary parent, an arena parent (the issues proposa
   Baton made since. A field Baton changes later is written to the file by the same side task.
 - **Quieting an episode.** The issues proposal says what an edit that would delay or stop an open
   episode does (its §5.4 and §7.5).
-- **Done is Baton's; withdrawal is the store's** (§12, decision 10). Whoever created the ticket,
-  the same rule holds:
-  - **In a store that says `orchestrator`** (a Dibber store that names Baton as its coordinator,
-    R-DIB-6), the file says `status: orchestrator` while the ticket is live, and keeps it when
-    the course ends the ticket. No tool writes `done` over it, so a `done` never arrives.
-  - **In a store with no such status** (an issue tracker such as Linear), the file shows the
-    store's own live status. A `done` the store posts for a ticket Baton holds on a course is not
-    taken, for any ticket there (§11): Baton closes a ticket as done at an end station.
-  - **A withdrawal** (`withdrawn`, `superseded`, `deferred`, or the store's own word for one) closes
-    the ticket as withdrawn at the next sync, as for any ticket.
+- **Status depends on the store** (§12, decision 10). Whoever created the ticket, the same rule
+  holds:
+  - **A Dibber store that names Baton as its coordinator** carries no status for Baton to reconcile.
+    The file says `status: orchestrator` while the ticket is live, and keeps it when the course
+    ends the ticket (R-DIB-6). Done and the position are Baton's record alone. A `done` is never
+    written there, so no rule weighs one.
+  - **A tracker that people change outside Baton** (Linear, say) is an open world (values #13,
+    R-BTN-203). Every status change there is input, and Baton weighs it as the
+    [ticket-ownership proposal](ticket-ownership.md)'s evidence rule weighs it: a Linear issue
+    dragged to *Done* moves the ticket when an edge of its course from its station takes it (a fact
+    leg, or the reconcile leg). **When no edge takes it, Baton raises a condition** on the ticket,
+    naming the change, instead of dropping it silently (§11).
+  - **A withdrawal** (`withdrawn`, `superseded`, `deferred`, or the tracker's word for one) is the
+    store's word in both (R-DIB-6; the ticket-ownership proposal's table), and closes the ticket as
+    withdrawn at the next sync.
 - **The sync never creates or drops a Baton-born ticket, and closes one only by a withdrawal in its
   file** (above). A board that posts a recorded
   file changes only what the ticket source owns (R-BTN-35, above); a board without one leaves
@@ -570,12 +586,13 @@ The parent's page always shows:
 - **R-BTN-35**: a Baton-born ticket's existence, fields, version and closure are Baton's, changed
   without the ticket source; a recorded file's source-owned fields still win at the next sync, when
   the file changed, and a withdrawal in it closes the ticket (§4.2).
-- **R-BTN-35, for every ticket** (§12, decision 10): a `done` that a ticket store with no
-  coordinated status (an issue tracker such as Linear) posts for a ticket Baton holds on a course is
-  not taken; Baton closes it as done at an end station. A withdrawal is taken as today. In a
-  Dibber store that names Baton, R-DIB-6's `orchestrator` means no such `done` arrives. The
+- **R-BTN-203, for every ticket** (§12, decision 10): in a tracker that people change outside
+  Baton (Linear, say), a status change no edge of the ticket's course takes raises a condition on
+  the ticket instead of being posted as nothing. The [ticket-ownership
+  proposal](ticket-ownership.md)'s evidence rule and the
   [tickets and sources proposal](tickets-and-sources.md), which holds the non-Dibber sources,
-  carries it when built.
+  carry it when built. In a Dibber store that names Baton, R-DIB-6's `orchestrator` leaves no
+  status to weigh.
 - **§4.2's markdown source**: its `status` row names Dibber's `orchestrator` (R-DIB-6), live,
   which a recorded file carries (§4.2).
 - **§9.1's claim response**: no `path` for a Baton-born ticket, and its payload pointer.
@@ -665,12 +682,14 @@ and is open to review like any other text here.
    taken.
 9. **The word.** *Decided: "job"* (§3), not "instance", which R-BTN-76's resource instances
    already use.
-10. **Closing through the file** (§4.2). *Decided: Dibber's `orchestrator` status* (R-DIB-6). In a
-    Dibber store that names Baton, a recorded file says `status: orchestrator`, and closing a ticket
-    as done is Baton's record alone. *Decided too:* in an issue tracker with no such status (Linear,
-    say), a `done` the store posts for a ticket Baton coordinates is not taken, for every ticket
-    there (§11). A withdrawal stays the store's word and closes the ticket as it would any other.
-    *Consequence:* no ticket source is refused for lacking `orchestrator`.
+10. **Status in the store** (§4.2). *Decided: it depends on the store.* In a Dibber store that names
+    Baton, a recorded file says `status: orchestrator` (R-DIB-6). It carries no status for Baton to
+    reconcile, and closing a ticket as done is Baton's record alone. In a tracker that people change
+    outside Baton (Linear, say), every status change is input, under the open world. It moves the
+    ticket when an edge of its course takes it. Otherwise it raises a condition. This holds for
+    every ticket there (§11). A withdrawal stays the store's word.
+    *Consequence:* no ticket source is refused for lacking `orchestrator`, and none declares
+    anything: the source's kind says which case it is.
 
 ## 13. Order of building
 
