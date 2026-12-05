@@ -2785,8 +2785,12 @@ function positionOf(spec, answer, run2 = 1, reviewLimit = Infinity) {
 
 // src/defaults/remote-slug.ts
 function remoteSlug(root, remote = "origin") {
+  const url = remoteUrl(root, remote);
+  return url === null ? null : slugOfUrl(url);
+}
+function remoteUrl(root, remote = "origin") {
   try {
-    return slugOfUrl(gitText(root, "remote", "get-url", remote));
+    return gitText(root, "remote", "get-url", remote);
   } catch (e) {
     const { status: status2, stderr } = e ?? {};
     const said = typeof stderr === "string" ? stderr : stderr ? new TextDecoder().decode(stderr) : e instanceof Error ? e.message : "";

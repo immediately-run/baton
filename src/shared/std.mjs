@@ -44,7 +44,7 @@ export const STD = Object.freeze({
     'x-baton-view': { title: 'branch deletion', fields: [{ label: 'view', pointer: '/view', as: 'text' }] },
   },
   'std:work-head@1': {
-    ...closed({ head: sha, base: { const: true } }, ['head']),
+    ...closed({ head: sha, base: { const: true }, closes: { type: 'array', maxItems: 90, items: sha } }, ['head']),
     'x-baton-view': { title: 'work head {/head}', fields: [{ label: 'head', pointer: '/head', as: 'text' }] },
   },
   'std:git.evidence@1': {

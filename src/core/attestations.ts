@@ -14,6 +14,13 @@ export function writerAllowed(writers: readonly string[], writer: AttestationWri
   return writer.kind === 'service' ? writers.includes(`service:${writer.key}`) : writers.includes(writer.kind);
 }
 
+const internalTypes = new Set(['std:decision@1', 'std:wrote@1', 'std:review@1', 'std:arrival@1', 'std:evidence@1', 'std:work-head@1']);
+
+/** Work-write admission; person answers and observer records have their own routes. */
+export function mayWriteWork(type: string, policy: Record<string, readonly string[]> | undefined, writer: AttestationWriter): boolean {
+  return !internalTypes.has(type) && writerAllowed(policy?.[type] ?? (type === 'std:approval@1' ? ['human'] : []), writer);
+}
+
 export class WorkAttestations {
   constructor(private readonly store: Store, private readonly now: () => number) {}
 

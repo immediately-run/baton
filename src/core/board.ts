@@ -224,6 +224,8 @@ export interface PostedControl {
 /** R-BTN-10, R-BTN-191: the sync's attestation that git or the forge shows (`found`) the
  *  evidence an unconfirmed end named. */
 export const GIT_EVIDENCE_TYPE = 'std:git.evidence@1';
+// Full SHAs, plus the head and envelope fields, must fit in the 4 KiB value bound.
+export const WORK_CLOSES_MAX = 90;
 
 export interface PostedAttestation {
   type: string;
@@ -417,7 +419,9 @@ export function checkPayload(body: unknown, repo?: string): BoardPayload {
       if (a.type === 'std:work-head@1') {
         const v = a.value as Record<string, unknown>;
         if (heads.size >= TICKETS_MAX || heads.has(a.ticket) || Object.keys(a).some((k) => !['type', 'ticket', 'value'].includes(k)) ||
-            typeof v.head !== 'string' || !SHA.test(v.head) || Object.keys(v).some((k) => !['head', 'base'].includes(k)) ||
+            typeof v.head !== 'string' || !SHA.test(v.head) || Object.keys(v).some((k) => !['head', 'base', 'closes'].includes(k)) ||
+            (v.closes !== undefined && (!Array.isArray(v.closes) || v.closes.length > WORK_CLOSES_MAX ||
+              v.closes.some((sha) => typeof sha !== 'string' || !SHA.test(sha)))) ||
             (v.base !== undefined && v.base !== true)) throw new BatonError('invalid-params', `${at}: expected one work head or starting base per ticket`);
         heads.add(a.ticket);
         continue;

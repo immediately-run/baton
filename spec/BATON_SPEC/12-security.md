@@ -623,8 +623,8 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     fresh one; evidence for the previous id cannot authorize the next run. Requirements on
     readings remain [proposed](../proposals/security.md).
   - **Baton's records.** `std:wrote@1` records a writing run's observed start and reported end
-    commit matching the observed head, and its runner key. A reported range waits for an
-    authenticated observation of that exact end if it is not already the observed work head.
+    commit, and its runner key. A reported range waits for an authenticated observation of
+    that exact end as the ticket's work head or as its close (R-BTN-191).
     `std:review@1` records a
     `reads_only` run of the observed head only on its `approves` outcome, with its run id and
     runner key. `approves: true` selects the first `to` outcome; a station name selects that
@@ -658,7 +658,10 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     other attestations. The default observer reports the unique open work PR head as
     `{head}`, or, with no matching open PR, its observed default-branch commit as
     `{head, base: true}`. A base is only a writing run's start, not a head for a gate,
-    review, or write end. An observation without a unique work head provides no head to bind.
+    review, or write end. For plain git the same fact can include `closes`, up to the 90 most
+    recent ticket-close commit ids the observer read from that ticket's default-branch history.
+    A close settles only a reported write end at that exact commit for that ticket; it is not a
+    head for a gate or review. An observation without a unique work head provides no head to bind.
     Stored sync facts supersede by type and subject across
     posting credentials; a fact's reference, when present, is part of its subject. The
     `std:git.evidence@1` schema is `{claim, evidence, found}`: `evidence` is the exact

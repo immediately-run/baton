@@ -1991,21 +1991,23 @@ export class Claims {
         value: { run_id: run.run_id, runner_key: key }, nonce: run.run_id }, writer, run.run_id);
     } else if (!def.readsOnly && end && /^[0-9a-f]{40}$/.test(end) && end !== start) {
       this.exec(`INSERT INTO pending_work_writes (ticket_id, head, run_id, start, runner_key) VALUES (?, ?, ?, ?, ?)`, ticket, end, run.run_id, start, key);
-      if (end === workHead(this.c.store, ticket)) this.confirmWorkWrites(ticket, end);
+      if (end === workHead(this.c.store, ticket)) this.confirmWorkWrites(ticket, new Set([end]));
     } else return;
     this.c.blocks.write([ticket], ['attestation']);
   }
 
   /** A completion reports a candidate end; only the authenticated observer can settle it. */
-  confirmWorkWrites(ticket: string, head: string) {
-    const pending = this.rows<{ run_id: string; start: string; runner_key: string }>(
-      'SELECT run_id, start, runner_key FROM pending_work_writes WHERE ticket_id = ? AND head = ? ORDER BY run_id', ticket, head);
+  confirmWorkWrites(ticket: string, heads: ReadonlySet<string>) {
+    if (!heads.size) return;
+    const pending = this.rows<{ head: string; run_id: string; start: string; runner_key: string }>(
+      'SELECT head, run_id, start, runner_key FROM pending_work_writes WHERE ticket_id = ? ORDER BY run_id', ticket);
     const records = new WorkAttestations(this.c.store, () => this.c.now());
-    for (const { run_id, start, runner_key } of pending) {
+    for (const { head, run_id, start, runner_key } of pending) {
+      if (!heads.has(head)) continue;
       records.add(repositoryOf(ticket), { type: 'std:wrote@1', subject: { ticket, head },
         value: { start, head, runner_key }, nonce: run_id }, { kind: 'baton', key: 'baton' }, runner_key);
+      this.exec('DELETE FROM pending_work_writes WHERE ticket_id = ? AND head = ? AND run_id = ?', ticket, head, run_id);
     }
-    if (pending.length) this.exec('DELETE FROM pending_work_writes WHERE ticket_id = ? AND head = ?', ticket, head);
   }
 
   private contract(claim: number, current: Graph) {

@@ -1,11 +1,19 @@
 // R-BTN-181 / S-BTN-181, through the same HTTP and storage paths on both hosts.
 import { beforeEach, expect, it } from 'vitest';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { call as hostCall, HOST } from '#host';
 import graph from '../fixtures/courses/roadmap-pr/course.json';
-import { advance, claimItem, course, cutover, endClaim, Git, keyCall, placed, putRunnerGrant, recommended, register, rows, setAdminKeys, setClock, setHumanKeys, SSH_KEYS, tick, withCore } from '../helpers';
-import { makeKey, type TestKey } from '../lib/sshKeys';
+import draft from '../../.baton/courses/standard-draft-ticket/course.json';
+import { advance, claimItem, course, cutover, endClaim, Git, keyCall, ORIGIN, placed, putRunnerGrant, recommended, register, rows, setAdminKeys, setClock, setHumanKeys, SSH_KEYS, tick, withCore } from '../helpers';
+import { makeKey, signedRequest, type TestKey } from '../lib/sshKeys';
+import { sha256HexSync } from '../../src/core/policy';
 import { WorkAttestations } from '../../src/core/attestations';
 import { COOPERATIVE } from '../../src/core/policy';
-import { workHeadAttestations } from '../../src/defaults/sync';
+import { syncMain, workHeadAttestations } from '../../src/defaults/sync';
+import { closeTicket } from '../../src/defaults/ticket-state';
 import { isEligible } from '../../src/shared/baton.mjs';
 
 const NOW = Date.parse('2026-12-01T10:00:00Z');
@@ -198,6 +206,101 @@ it('settles a first write when the observer sees the PR after the holder finishe
   expect(await rows("SELECT id FROM attestations WHERE type = 'std:wrote@1'")).toEqual([]);
   expect(await git.post(observeWork(['W'], [openPr('W')]))).toMatchObject({ status: 200 });
   expect(await rows("SELECT json_extract(value_json, '$.start') AS start FROM attestations WHERE type = 'std:wrote@1'")).toEqual([{ start: HEAD }]);
+});
+
+it.runIf(HOST === 'local')('observes a real plain Git marker close behind the default tip', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 's181-'));
+  const root = join(dir, 'checkout');
+  const remote = join(dir, 'repo.git');
+  const run = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+  try {
+    mkdirSync(root);
+    run('init', '-q', '--bare', '-b', 'main', remote);
+    run('init', '-q', '-b', 'main');
+    run('config', 'user.email', 's181@example.test');
+    run('config', 'user.name', 'S-BTN-181');
+    run('remote', 'add', 'origin', remote);
+    const courseDir = join(root, '.baton/courses/draft-ticket');
+    mkdirSync(courseDir, { recursive: true });
+    writeFileSync(join(courseDir, 'course.json'), JSON.stringify(draft));
+    writeFileSync(join(root, '.baton/baton.json'), JSON.stringify({ courses: [{ id: 'draft-ticket', version: 1, min_runner_version: 1 }], default_course: 'draft-ticket' }));
+    mkdirSync(join(root, 'tickets'));
+    const path = 'tickets/W.md';
+    writeFileSync(join(root, path), '---\nid: W\ntitle: Draft the ticket\norder: 1\n---\n\n## research\n');
+    run('add', '.');
+    run('commit', '-qm', 'ticket');
+    run('push', '-q', 'origin', 'main');
+    const start = run('rev-parse', 'HEAD');
+    const observer = await makeKey('ssh-ed25519', 'marker-sync');
+    expect(await keyCall(admin, '/v1/admin/repositories', { id: 'docs', sync_keys_add: [{ public_key: observer.publicKey, role: 'sync' }] })).toMatchObject({ status: 200 });
+    let minutes = 0;
+    const sync = async () => {
+      const now = NOW + (++minutes * 11) * 60_000;
+      await setClock(now);
+      const log: string[] = [];
+      const result = await syncMain({ root, latest: 'main', url: ORIGIN, auth: () => ({}), transport: async (req) => {
+        const res = await hostCall(await signedRequest(observer, req.url, { method: req.method, created: now / 1000,
+          body: req.body ? await req.text() : undefined, headers: Object.fromEntries(req.headers) }));
+        if (!res.ok) log.push(await res.clone().text());
+        return res;
+      }, log: (line) => log.push(line) });
+      expect(result, log.join('\n')).toBe(0);
+    };
+    await sync();
+    const runner = await register('vm-a', { courses: [{ repository: 'docs', course: 'draft-ticket', version: 1 }] });
+    const claim = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:W' });
+    expect(claim).toMatchObject({ status: 200 });
+    expect(await advance('vm-a', runner.secret, claim.json.claim_id, { leg: 'research', head_sha: start })).toMatchObject({ status: 200 });
+    const [{ nonce }] = await rows<{ nonce: string }>('SELECT nonce FROM claims WHERE id = ?', claim.json.claim_id);
+    const close = await closeTicket({ checkout: root, ticket: { id: 'W', path }, default_branch: 'main', leg: 'research',
+      claim: { nonce } }, { reached: 'researched', next: 'draft' });
+    expect(await endClaim('vm-a', runner.secret, claim.json.claim_id, { end_reason: 'suspended:researched', reached: 'researched', next: 'draft', ended_at_sha: close })).toMatchObject({ status: 200 });
+    const writes = () => rows("SELECT value_json FROM attestations WHERE type = 'std:wrote@1'");
+    expect(await writes()).toEqual([]);
+    // Let another push move the tip; the close is still in the default-branch history.
+    run('checkout', '-q', '--detach', close);
+    run('commit', '--allow-empty', '-qm', 'unrelated push');
+    const tip = run('rev-parse', 'HEAD');
+    run('push', '-q', 'origin', 'HEAD:main');
+    await sync();
+    expect(await writes()).toEqual([{ value_json: JSON.stringify({ start, head: close, runner_key: 'vm-a' }) }]);
+    expect(await rows('SELECT head, is_base FROM ticket_work_heads WHERE ticket_id = ?', 'docs:W')).toEqual([{ head: tip, is_base: 1 }]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it('settles only a ticket-bound close from an authenticated observer, not a bare base tip', async () => {
+  git.registry = [course(1, 1, { id: 'draft-ticket', course: draft })];
+  for (const id of ['W', 'OTHER']) git.add(id, { course_id: 'draft-ticket' }, placed('requested', [], [['research', 'ready']]));
+  expect(await git.post(observeWork(['W', 'OTHER'], []))).toMatchObject({ status: 200 });
+  const runner = await register('vm-a', { courses: [{ repository: 'docs', course: 'draft-ticket', version: 1 }] });
+  const claim = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:W' });
+  expect(claim).toMatchObject({ status: 200 });
+  expect(await advance('vm-a', runner.secret, claim.json.claim_id, { leg: 'research', head_sha: HEAD })).toMatchObject({ status: 200 });
+  expect(await endClaim('vm-a', runner.secret, claim.json.claim_id, { end_reason: 'suspended:researched', reached: 'researched', next: 'draft', ended_at_sha: NEW })).toMatchObject({ status: 200 });
+  const closesFor = (ticket: string) => ({ attestations: [
+    { type: 'std:work-head@1', ticket: 'W', value: { head: NEW, base: true, ...(ticket === 'W' ? { closes: [NEW] } : {}) } },
+    { type: 'std:work-head@1', ticket: 'OTHER', value: { head: NEW, base: true, ...(ticket === 'OTHER' ? { closes: [NEW] } : {}) } },
+  ] });
+  expect(await git.post(closesFor('OTHER'))).toMatchObject({ status: 200 });
+  const writes = () => rows("SELECT ticket_id, subject_json FROM attestations WHERE type = 'std:wrote@1'");
+  expect(await writes()).toEqual([]);
+  expect(await git.post(closesFor('W'))).toMatchObject({ status: 200 });
+  expect(await writes()).toEqual([{ ticket_id: 'docs:W', subject_json: JSON.stringify({ ticket: 'docs:W', head: NEW }) }]);
+});
+
+it('advertises policy-admitted work types to an owner key without changing person-answer authority', async () => {
+  const type = 'roadmap-pr:fact@1';
+  const schema = { type: 'object' };
+  git.registry = [course(1, 1, { schemas: [{ id: type, digest: sha256HexSync(JSON.stringify(schema)), schema }] })];
+  git.add('W');
+  expect(await git.post(observed(HEAD))).toMatchObject({ status: 200 });
+  const policy = { ...COOPERATIVE, attestations: { ...COOPERATIVE.attestations, [type]: ['owner'] } };
+  expect(await keyCall(owner, '/v1/owner/docs/policy', { base_version: 1, policy }, 'PUT')).toMatchObject({ status: 200 });
+  expect(await keyCall(owner, PATH, undefined, 'GET')).toMatchObject({ json: { writable_types: ['std:decision@1', type], writable_why: null } });
+  expect(await keyCall(admin, PATH, undefined, 'GET')).toMatchObject({ json: { writable_types: [] } });
+  expect(await keyCall(owner, PATH, { ...body('permitted'), type })).toMatchObject({ status: 200 });
 });
 
 it('reserves the run before authorizing it and rejects previous-run evidence after a release', async () => {

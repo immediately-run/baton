@@ -1,4 +1,4 @@
-import { WorkAttestations, writerAllowed } from '../attestations';
+import { WorkAttestations, mayWriteWork } from '../attestations';
 import { validate } from '../../shared/schema.mjs';
 import { hasGrant } from '../grants';
 import type { BatonCore } from '../baton';
@@ -198,8 +198,7 @@ async function writeAttestation(core: AttestationCore, req: Request, repository:
     }
     requireOwnerWrite(core.ownerState);
     const a = checkWorkAttestation(body, repo);
-    if (['std:wrote@1', 'std:review@1', 'std:arrival@1', 'std:evidence@1', 'std:work-head@1'].includes(a.type) ||
-      !writerAllowed(policy?.attestations[a.type] ?? (a.type === 'std:approval@1' ? ['human'] : []), writer)) {
+    if (!mayWriteWork(a.type, policy?.attestations, writer)) {
       throw new BatonError('forbidden', `this credential may not post ${a.type}`);
     }
     if (!core.store.exec('SELECT 1 FROM tickets WHERE id = ?', a.subject.ticket).toArray().length) throw new BatonError('not-found', 'no live ticket for the subject');

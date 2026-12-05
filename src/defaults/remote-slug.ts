@@ -27,10 +27,15 @@ interface GitFailure { status?: number | null; stderr?: string | Uint8Array }
  * a broken checkout indistinguishable from an origin-less one. Only `git remote get-url`'s own
  * two answers about the absence of a remote go quiet. */
 export function remoteSlug(root: string, remote: string = 'origin'): string | null {
+  const url = remoteUrl(root, remote);
+  return url === null ? null : slugOfUrl(url);
+}
+
+export function remoteUrl(root: string, remote: string = 'origin'): string | null {
   try {
     // The proxy's `…/git/owner/name` form drops its `git/` — only when `owner/name` follows, so an
     // owner named `git` keeps its name.
-    return slugOfUrl(gitText(root, 'remote', 'get-url', remote));
+    return gitText(root, 'remote', 'get-url', remote);
   } catch (e) {
     const { status, stderr } = (e ?? {}) as GitFailure;
     const said = typeof stderr === 'string' ? stderr : stderr ? new TextDecoder().decode(stderr) : (e instanceof Error ? e.message : '');

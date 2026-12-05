@@ -620,7 +620,7 @@ function keepWorkFacts(core: BoardPostCore, repo: string, facts: BoardPayload['a
   const old = core.sql<{ ticket_id: string }>('SELECT w.ticket_id FROM ticket_work_heads w JOIN tickets t ON t.id = w.ticket_id WHERE t.repository_id = ?', repo);
   for (const { ticket_id } of old) core.store.exec('DELETE FROM ticket_work_heads WHERE ticket_id = ?', ticket_id);
   const ids = new Set(old.map((r) => r.ticket_id));
-  const heads = new Map<string, { head: string; base?: boolean }>();
+  const heads = new Map<string, { head: string; base?: boolean; closes?: string[] }>();
   const policy = core.policies.current(repo)?.policy.attestations ?? {};
   const records = new WorkAttestations(core.store, () => core.now());
   const writer = { kind: 'sync', key: issuer ?? `ci:${repo}` };
@@ -633,7 +633,7 @@ function keepWorkFacts(core: BoardPostCore, repo: string, facts: BoardPayload['a
     const ticket = qualify(repo, fact.ticket);
     if (!core.sql('SELECT 1 FROM tickets WHERE id = ?', ticket).length) continue;
     if (fact.type === 'std:work-head@1') {
-      heads.set(ticket, fact.value as { head: string; base?: boolean });
+      heads.set(ticket, fact.value as { head: string; base?: boolean; closes?: string[] });
     }
     if (!writerAllowed(policy[fact.type] ?? (fact.type === 'std:evidence@1' ? ['sync'] : []), writer)) continue;
     const ref = fact.ref ?? undefined;
@@ -641,9 +641,9 @@ function keepWorkFacts(core: BoardPostCore, repo: string, facts: BoardPayload['a
       nonce: `${observation}:${sha256HexSync(JSON.stringify(fact))}` }, writer);
     ids.add(ticket);
   }
-  for (const [ticket, { head, base }] of heads) {
+  for (const [ticket, { head, base, closes }] of heads) {
     core.store.exec('INSERT INTO ticket_work_heads (ticket_id, head, observation, is_base) VALUES (?, ?, ?, ?)', ticket, head, observation, Number(!!base));
-    if (!base) core.claims.confirmWorkWrites(ticket, head);
+    core.claims.confirmWorkWrites(ticket, new Set([...(base ? [] : [head]), ...(closes ?? [])]));
     ids.add(ticket);
   }
   core.blocks.write(ids, ['attestation']);

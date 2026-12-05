@@ -6,6 +6,7 @@
 import { ARRIVAL_TYPE, EVIDENCE_TYPE } from '../outsideWork';
 import { BatonError } from '../http';
 import { DECISION_TYPE_NAME, TICKET_ID } from '../validate';
+import { mayWriteWork } from '../attestations';
 import { answerWord } from './conditions';
 import { cursorOf, pageOf, queryOf, type ReadRoute } from './kit';
 
@@ -26,9 +27,20 @@ export const ATTESTATION_READS: ReadRoute[] = [
       const repository = call.repository!;
       if (q.live !== undefined && q.live !== '1') throw new BatonError('invalid-params', 'live: 1, or nothing');
       const word = answerWord(cx, call.principal, repository);
+      const { principal, req } = call;
+      const policy = cx.core.policies.current(repository)?.policy.attestations;
+      const writable = word.answerable ? [DECISION_TYPE_NAME] : [];
+      // The read already verified repository ownership or a runner grant. Bearer-only
+      // runners can read but cannot authenticate to the work-write route.
+      if (principal.kind === 'key' && (principal.role === 'owner' || principal.role === 'runner') &&
+          (req.headers.has('X-Baton-Signed') || req.headers.has('X-Baton-Api-Key')) &&
+          cx.core.ownerState.frozenAt() == null && cx.core.ownerState.sealedAt() == null) {
+        const writer = { kind: principal.role, key: principal.cred };
+        writable.push(...Object.keys(policy ?? {}).sort().filter((type) => mayWriteWork(type, policy, writer) && cx.core.courses.schema(repository, type)));
+      }
       const tail = {
-        writable_types: word.answerable ? [DECISION_TYPE_NAME] : [],
-        writable_why: word.why,
+        writable_types: writable,
+        writable_why: writable.length ? null : word.why,
         types: [...new Set([DECISION_TYPE_NAME, ARRIVAL_TYPE, EVIDENCE_TYPE, ...cx.sql<{ type: string }>(
           'SELECT DISTINCT type FROM attestations WHERE repository_id = ? ORDER BY type', repository).map((r) => r.type)])],
         not_built: { session_write: 'B-76' },
