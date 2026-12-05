@@ -3829,3 +3829,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** The owner, 2026-12-05: "yes" to splitting B-290 like B-288 (three implement leg-timeouts, nothing pushed)
 - **Resolution:** #674 deferred B-290 (9b18eb3e) before any claim; #675 split it into B-501 (the owner's question on std:checks@1's writer, spec only), B-502 (checks setting, check_app_id, migration; after B-501) and B-503 (exit_status, checkVerdict, the forge-check knob; after B-501), B-290 keeping §10's deletion and depending on all three; merged as aea60738. Both PRs passed check:spec, check:wiki, link-spec-refs, tickets check, model:links and check:api first. B-495 to B-497 were taken by #668, so the ids start at B-501. Push sync run 47521518892
 - **Autonomous handling:** -
+
+## 2026-12-05 13:50 — B-491 through implement, run-tests and review in one hour
+
+- **Host:** bering
+- **Tickets:** B-491, B-400, B-291, B-476
+- **Why it was needed:** B-491 (from the B-288 split) finished implement in under an hour, passed run-tests and marked its draft ready on the B-490 bundle (the first green run-tests since #669), and its review asked for changes; its fix finished and it retests. B-400's fix finished (retesting). B-291's fix suspended at fixed (ready for run-tests). B-476's fix running after the model's 503
+- **Resolution:** none needed
+- **Autonomous handling:** -
