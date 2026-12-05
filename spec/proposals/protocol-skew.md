@@ -9,7 +9,7 @@ description: "A runner older than the legs it ran lost three owner questions as 
 recommendation). Drafted on 2026-12-03 from the protocol-skew handoff
 ([#612](https://github.com/immediately-run/baton/pull/612),
 `docs/plans/handoff-2026-12-03-protocol-skew.mdx`) and revised after three adversarial reviews.
-The four tickets are [B-476](../../tickets/B-476.mdx), [B-477](../../tickets/B-477.mdx),
+The four tickets are [B-476](../../tickets/archive/B-476.mdx), [B-477](../../tickets/B-477.mdx),
 [B-478](../../tickets/B-478.mdx) and [B-479](../../tickets/B-479.mdx). Nothing here amends
 BATON_SPEC until a ticket lands it.
 
@@ -370,7 +370,7 @@ only the ticket named.
 
 ## Order
 
-1. [B-476](../../tickets/B-476.mdx): unknown is not the agent's fault (part 4). It pairs with
+1. [B-476](../../tickets/archive/B-476.mdx): unknown is not the agent's fault (part 4). It pairs with
    B-470.
 2. [B-477](../../tickets/B-477.mdx): the manifest, computed needs and declarations, and
    matching (parts 1 to 3).

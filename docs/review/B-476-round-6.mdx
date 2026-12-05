@@ -1,0 +1,12 @@
+---
+title: B-476 review round 6
+description: Final approval after verifying that masking preserves independent refused output envelopes.
+---
+
+- Reviewed head: `86d703439e855a0ff9fb25e62c02ded8fd0aa03c`.
+- Forge review: [PR #657, round 6](https://github.com/immediately-run/baton/pull/657#pullrequestreview-6203606761).
+- Verdict: [approved](https://github.com/immediately-run/baton/pull/657#issuecomment-7439576017).
+
+No new or open findings. The [round 5 blocker](https://github.com/immediately-run/baton/pull/657#discussion_r4810349176) was fixed in `4b91e7ea`: the committed archive test confirms that the cross-entry literal is absent, the payload parses, and the unrelated envelope survives. Unit tests cover overlapping matches and matches formed after removal.
+
+The reviewer reported 148 focused tests passing, along with typecheck, spec, wiki, API, and diff whitespace checks. The forge `test` check passed on the reviewed head before merge.
