@@ -654,14 +654,17 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
   - The sync's `std:arrival@1` for a fact leg and its `std:evidence@1` are R-BTN-203's, admitted
     only on a board a sync key or the CI identity posted. This also applies to the single
     `std:work-head@1` used for head binding. The board may carry up to one such fact per
-    ticket and at most 10,000 in total, independently of the count and byte limits on
+    ticket and at most 10,000 for tickets not in `closed`, independently of the count and byte limits on
     other attestations. The default observer reports the unique open work PR head as
     `{head}`, or, with no matching open PR, its observed default-branch commit as
     `{head, base: true}`. A base is only a writing run's start, not a head for a gate,
     review, or write end. For plain git the same fact can include `closes`, up to the 90 most
     recent ticket-close commit ids the observer read from that ticket's default-branch history.
     A close settles only a reported write end at that exact commit for that ticket; it is not a
-    head for a gate or review. An observation without a unique work head provides no head to bind.
+    head for a gate or review. The snapshot that closes a ticket may also carry `{head, base: true,
+    closes}` for that ticket, with a nonempty `closes` list. Baton settles those writes before
+    removing the live ticket, keeping the records for audit without recording a work head.
+    An observation without a unique work head provides no head to bind.
     Stored sync facts supersede by type and subject across
     posting credentials; a fact's reference, when present, is part of its subject. The
     `std:git.evidence@1` schema is `{claim, evidence, found}`: `evidence` is the exact

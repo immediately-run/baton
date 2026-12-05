@@ -478,7 +478,7 @@ export function closesOfCommits(
     if (fm == null || typeof fm.station !== 'string') continue;
     const close = { ticket, leg, reached: fm.station, next: typeof fm.next_leg === 'string' ? fm.next_leg : null, claim: typeof fm.claim === 'string' ? fm.claim : null };
     out.push(close);
-    observed?.(sha, close);
+    if (fm.id === ticket) observed?.(sha, close);
   }
   return out;
 }

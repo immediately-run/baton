@@ -404,6 +404,8 @@ export function checkPayload(body: unknown, repo?: string): BoardPayload {
     const otherFacts = p.attestations.filter((a) => a?.type !== 'std:work-head@1');
     if (new TextEncoder().encode(JSON.stringify(otherFacts)).length > (1 << 20)) throw new BatonError('invalid-params', 'non-head attestations exceed 1 MiB');
     const heads = new Set<string>();
+    const closed = new Set(p.closed?.map((row) => row.id));
+    let liveHeads = 0;
     let other = 0;
     for (const [i, a] of p.attestations.entries()) {
       const at = `attestations[${i}]`;
@@ -418,10 +420,11 @@ export function checkPayload(body: unknown, repo?: string): BoardPayload {
       if (!isObj((a as PostedAttestation).value)) throw new BatonError('invalid-params', `${at}.value must be an object`);
       if (a.type === 'std:work-head@1') {
         const v = a.value as Record<string, unknown>;
-        if (heads.size >= TICKETS_MAX || heads.has(a.ticket) || Object.keys(a).some((k) => !['type', 'ticket', 'value'].includes(k)) ||
+        if ((!closed.has(a.ticket) && ++liveHeads > TICKETS_MAX) || heads.has(a.ticket) || Object.keys(a).some((k) => !['type', 'ticket', 'value'].includes(k)) ||
             typeof v.head !== 'string' || !SHA.test(v.head) || Object.keys(v).some((k) => !['head', 'base', 'closes'].includes(k)) ||
             (v.closes !== undefined && (!Array.isArray(v.closes) || v.closes.length > WORK_CLOSES_MAX ||
               v.closes.some((sha) => typeof sha !== 'string' || !SHA.test(sha)))) ||
+            (closed.has(a.ticket) && (v.base !== true || !Array.isArray(v.closes) || !v.closes.length)) ||
             (v.base !== undefined && v.base !== true)) throw new BatonError('invalid-params', `${at}: expected one work head or starting base per ticket`);
         heads.add(a.ticket);
         continue;

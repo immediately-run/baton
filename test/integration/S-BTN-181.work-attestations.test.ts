@@ -1,13 +1,13 @@
 // R-BTN-181 / S-BTN-181, through the same HTTP and storage paths on both hosts.
 import { beforeEach, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { call as hostCall, HOST } from '#host';
 import graph from '../fixtures/courses/roadmap-pr/course.json';
 import draft from '../../.baton/courses/standard-draft-ticket/course.json';
-import { advance, claimItem, course, cutover, endClaim, Git, keyCall, ORIGIN, placed, putRunnerGrant, recommended, register, rows, setAdminKeys, setClock, setHumanKeys, SSH_KEYS, tick, withCore } from '../helpers';
+import { advance, claimItem, course, cutover, endClaim, Git, keyCall, mirrorCall, ORIGIN, placed, putRunnerGrant, recommended, register, rows, setAdminKeys, setClock, setHumanKeys, SSH_KEYS, tick, withCore } from '../helpers';
 import { makeKey, signedRequest, type TestKey } from '../lib/sshKeys';
 import { sha256HexSync } from '../../src/core/policy';
 import { WorkAttestations } from '../../src/core/attestations';
@@ -208,7 +208,7 @@ it('settles a first write when the observer sees the PR after the holder finishe
   expect(await rows("SELECT json_extract(value_json, '$.start') AS start FROM attestations WHERE type = 'std:wrote@1'")).toEqual([{ start: HEAD }]);
 });
 
-it.runIf(HOST === 'local')('observes a real plain Git marker close behind the default tip', async () => {
+it.runIf(HOST === 'local').each([false, true])('observes a real plain Git marker close behind the default tip (ticket done: %s)', async (done) => {
   const dir = mkdtempSync(join(tmpdir(), 's181-'));
   const root = join(dir, 'checkout');
   const remote = join(dir, 'repo.git');
@@ -259,18 +259,32 @@ it.runIf(HOST === 'local')('observes a real plain Git marker close behind the de
     expect(await writes()).toEqual([]);
     // Let another push move the tip; the close is still in the default-branch history.
     run('checkout', '-q', '--detach', close);
-    run('commit', '--allow-empty', '-qm', 'unrelated push');
+    if (done) {
+      const file = join(root, path);
+      writeFileSync(file, readFileSync(file, 'utf8').replace('order: 1\n', 'order: 1\nstatus: done\n'));
+      run('add', path);
+      run('commit', '-qm', 'close ticket before next sync');
+    } else run('commit', '--allow-empty', '-qm', 'unrelated push');
     const tip = run('rev-parse', 'HEAD');
     run('push', '-q', 'origin', 'HEAD:main');
     await sync();
     expect(await writes()).toEqual([{ value_json: JSON.stringify({ start, head: close, runner_key: 'vm-a' }) }]);
-    expect(await rows('SELECT head, is_base FROM ticket_work_heads WHERE ticket_id = ?', 'docs:W')).toEqual([{ head: tip, is_base: 1 }]);
+    expect(await rows('SELECT head, is_base FROM ticket_work_heads WHERE ticket_id = ?', 'docs:W')).toEqual(done ? [] : [{ head: tip, is_base: 1 }]);
+    if (done) {
+      expect(await rows('SELECT 1 FROM tickets WHERE id = ?', 'docs:W')).toEqual([]);
+      expect((await keyCall(admin, '/v1/admin/freeze', {})).status).toBe(200);
+      await mirrorCall('/v1/sync/events?after=1000000');
+      expect((await keyCall(admin, '/v1/admin/seal', {})).status).toBe(200);
+      expect((await keyCall(admin, '/v1/admin/export')).json.sections.attestations).toEqual(expect.arrayContaining([
+        expect.objectContaining({ type: 'std:wrote@1', ticket_id: 'docs:W', value_json: JSON.stringify({ start, head: close, runner_key: 'vm-a' }) }),
+      ]));
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
-it('settles only a ticket-bound close from an authenticated observer, not a bare base tip', async () => {
+it.each(['live', 'closed on new head', 'closed on refresh'])('settles only an exact ticket-bound close from an authenticated observer (%s)', async (snapshot) => {
   git.registry = [course(1, 1, { id: 'draft-ticket', course: draft })];
   for (const id of ['W', 'OTHER']) git.add(id, { course_id: 'draft-ticket' }, placed('requested', [], [['research', 'ready']]));
   expect(await git.post(observeWork(['W', 'OTHER'], []))).toMatchObject({ status: 200 });
@@ -286,7 +300,13 @@ it('settles only a ticket-bound close from an authenticated observer, not a bare
   expect(await git.post(closesFor('OTHER'))).toMatchObject({ status: 200 });
   const writes = () => rows("SELECT ticket_id, subject_json FROM attestations WHERE type = 'std:wrote@1'");
   expect(await writes()).toEqual([]);
-  expect(await git.post(closesFor('W'))).toMatchObject({ status: 200 });
+  const done = snapshot !== 'live';
+  if (done) git.close('W', 'done');
+  const matched = closesFor('W');
+  if (done) matched.attestations = matched.attestations.filter((fact) => fact.ticket === 'W');
+  const settled = snapshot === 'closed on refresh' ? await git.refresh({ ...matched, read_sha: git.head }) : await git.post(matched);
+  expect(settled).toMatchObject({ status: 200 });
+  if (done) expect(await rows('SELECT head FROM ticket_work_heads WHERE ticket_id = ?', 'docs:W')).toEqual([]);
   expect(await writes()).toEqual([{ ticket_id: 'docs:W', subject_json: JSON.stringify({ ticket: 'docs:W', head: NEW }) }]);
 });
 

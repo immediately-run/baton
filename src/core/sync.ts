@@ -205,6 +205,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
         // registry the body carries (an older one would roll a course back, above).
         requireCoursesInForce(core, r, refreshed.map(({ row }) => row.course_id));
         checkPrerequisiteLegs(core, r, p);
+        if (workAuthority) settleClosingWrites(core, r, p);
         wrote = materialize(core, r, refreshed, p.sha, at, new Set((p.closed ?? []).map((c) => c.id)));
         // A live ticket is not closed (stations.ts, R-BTN-12): a refresh that re-adds a
         // withdrawn ticket clears its closure row, as a new head does (round 1, finding 4) —
@@ -249,6 +250,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
     checkPrerequisiteLegs(core, r, p);
     if (refused.length) changed.courses_refused = refused;
     const legsBefore = queuedLegs(core, r);
+    if (normative && workAuthority) settleClosingWrites(core, r, p);
     // The repository's own tickets, keyed by their local ids (R-BTN-47) — upserts by
     // `row_hash`, drops by what the post no longer names, renumberings by `key` (B-183).
     const wrote = materialize(core, r, rows, p.sha, at, new Set((p.closed ?? []).map((c) => c.id)));
@@ -614,6 +616,18 @@ function settleSpawned(core: Pick<BatonCore, 'sql' | 'history' | 'store'>, r: st
     }
   }
   void at;
+}
+
+/** Close-only facts must settle before materialization deletes the pending rows with their ticket. */
+function settleClosingWrites(core: BoardPostCore, repo: string, p: BoardPayload) {
+  if (!p.closed?.length) return;
+  const closed = new Set(p.closed.map((c) => c.id));
+  for (const fact of p.attestations ?? []) {
+    if (fact.type !== 'std:work-head@1' || !closed.has(fact.ticket)) continue;
+    // Board validation requires exact close ids here; the base tip is not evidence.
+    const { closes } = fact.value as { closes: string[] };
+    core.claims.confirmWorkWrites(qualify(repo, fact.ticket), new Set(closes));
+  }
 }
 
 function keepWorkFacts(core: BoardPostCore, repo: string, facts: BoardPayload['attestations'], observation: number, issuer: string | null) {

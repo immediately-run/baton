@@ -185,6 +185,7 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   let reportUnranked = true;
   let sourceVersions: 'pinned' | 'current' | null = 'pinned';
   const own = join(root, '.baton', 'tickets.mjs');
+  const closingPaths = new Map<string, string>();
   const ctx = { root, settings, ...(record?.versions != null ? { versions: record.versions } : {}) };
   if (existsSync(own)) {
     const mod = (await import(`${pathToFileURL(own).href}?at=${gitText(root, 'rev-parse', 'HEAD')}`)) as { default?: { tickets?: (ctx: unknown) => Promise<TicketsResult>; versions?: unknown; read?: unknown; reportUnranked?: unknown } };
@@ -205,7 +206,10 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     }
     result = await mod.default.tickets(ctx);
   } else {
-    result = await observeMarkdownNeeds(stampMarkdownVersions(root, ticketsMarkdown(readItems(root, settings.items), settings), settings.items));
+    const markdown = ticketsMarkdown(readItems(root, settings.items), settings, (id, path) => {
+      if (record?.versions && Object.hasOwn(record.versions, id)) closingPaths.set(id, path);
+    });
+    result = await observeMarkdownNeeds(stampMarkdownVersions(root, markdown, settings.items));
   }
   const closedIds = new Set(result.closed.map((c) => c.id));
   if (reportUnranked) for (const t of result.tickets) {
@@ -323,7 +327,19 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     }
   }
   const closeCommits = closesByTicket((args) => gitText(root, ...args));
+  const readCloses = (ticket: string, path: string, commits: { sha: string; leg: string }[]) => {
+    const observed: string[] = [];
+    const closes = closesOfCommits((args) => gitText(root, ...args), path, ticket, commits, plain ? (sha, close) => {
+      if (close.claim && /^[0-9a-f]{40}$/.test(sha)) observed.push(sha);
+    } : undefined);
+    return { closes, observed: observed.slice(-WORK_CLOSES_MAX) };
+  };
   const workCloses = new Map<string, string[]>();
+  const closingWork: PostedAttestation[] = [];
+  if (plain) for (const [ticket, path] of closingPaths) {
+    const { observed } = readCloses(ticket, path, closeCommits.get(ticket) ?? []);
+    if (observed.length) closingWork.push({ type: 'std:work-head@1', ticket, value: { head: at, base: true, closes: observed } });
+  }
   for (const t of result.tickets) {
     if (closedIds.has(t.id) || t.path == null) continue; // a pathless ticket (a tracker's) has no file to close on
     const commits = closeCommits.get(t.id) ?? [];
@@ -333,11 +349,8 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
       const a = outputAttestation(gitText(root, 'show', '-s', '--format=%b', sha), sha);
       if (a?.ticket === t.id && (a.value as { leg: string }).leg === leg) (plain ? outputEvidence : ticketOutputEvidence).push(a);
     }
-    const observed: string[] = [];
-    const closes = closesOfCommits((args) => gitText(root, ...args), t.path, t.id, commits, plain ? (sha, close) => {
-      if (close.claim && /^[0-9a-f]{40}$/.test(sha)) observed.push(sha);
-    } : undefined);
-    if (observed.length) workCloses.set(t.id, observed.slice(-WORK_CLOSES_MAX));
+    const { closes, observed } = readCloses(t.id, t.path, commits);
+    if (observed.length) workCloses.set(t.id, observed);
     t.course = { ...(t.course ?? {}), closes, ...machineOf(fm) };
   }
 
@@ -374,7 +387,7 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   const markers: StationsResult['markers'] = [];
   const courseData: Record<string, unknown> = {};
   const registry: Record<string, unknown>[] = [];
-  const attestations: ReturnType<typeof outsideAttestations> = [];
+  const attestations: ReturnType<typeof outsideAttestations> = closingWork;
   for (const c of courses) {
     const src = sources.get(c.id);
     const courseFile = `.baton/courses/${c.id}/course.json`;
