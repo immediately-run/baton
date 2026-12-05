@@ -71,7 +71,7 @@ export interface GateContext {
   /** At an advance, the tags the holder bars from the new leg itself (R-BTN-63). */
   holderBars?: string[];
   /** R-BTN-75, R-BTN-78: the ticket's stored `ticket` and `decision` blocks — the kinds that
-   *  refuse (`leg` '' for the whole ticket). `capability` refuses through rule 4; `resource` is advice. */
+   *  refuse (`leg` '' for the whole ticket). `capability` refuses through rule 4. */
   blocks?: { kind: string; leg: string }[];
   /** R-BTN-106: the legs the asking runner's credential has run on the ticket, in any claim
    *  (`claim_legs` through each claim's runner to its credential), as current leg names. */

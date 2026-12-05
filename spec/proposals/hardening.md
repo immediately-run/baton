@@ -97,3 +97,25 @@ From [intervention sessions](intervention-sessions.md), *Who drives*.
 - **A human-driven intervention acts with everything the person's role admits.** An injected
   instruction in the session acts with it too. To narrow it: per-action opt-in for the acts a
   human-driven intervention may take directly, the rest confirmed on Baton's page.
+
+## Alert policy
+
+From the [issues proposal](issues.md), *Changes to the policy* (its §7.5). Added by the owner,
+2026-12-05: "Add this as an item to the security hardening proposals document but don't build
+anything yet".
+
+- **Anyone who can push can narrow the alert policy.** That includes a leg that can push
+  (`docs/security-model.mdx`, reach 3). A narrowing removes a channel, raises a threshold,
+  lengthens an escalation, or binds issues to a course that does not notify. It can be made in an
+  alert course, the binding or a grouping rule, and today it is only announced. To close it:
+  - a repository-policy knob (R-BTN-188), `approvers.alert-narrowing: any | human`, defaulting to
+    `human`;
+  - at the sync, a narrowing whose commit R-BTN-194 does not record as landed by a human
+    (`human: true`) leaves the previous effective policy in force, puts an item on Needs you, and is
+    announced as held;
+  - it amends R-BTN-194's "provenance is information, never a gate", as the issues proposal already
+    does for an edit to an issue ticket's file (its §5.4), and needs `human_identity` set in the
+    policy.
+
+  The alternatives were the forge's own protection on `.baton/` (code owners, branch rules),
+  which Baton cannot see or check, and announcing only, which is today's rule.

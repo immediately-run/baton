@@ -119,7 +119,7 @@ Designs for this section that are not built are on the proposal page
   | `version`, `inputs`, `outputs` | leg | its contract | R-BTN-82 |
   | `suspend_output` | runner leg | `{name, schema}`: opt in to an owner dependency question without completing the leg | R-BTN-71 |
   | `replay_safe` | leg | `false` when it has side effects outside git and its forge | R-BTN-82, R-BTN-84 |
-  | `requires` | leg | prerequisites: `{capabilities, tickets, resources}` | R-BTN-120 |
+  | `requires` | leg | prerequisites: `{capabilities, tickets}` | R-BTN-120 |
   | `host` | runner leg | `{memory_mb?, capabilities?}`: what the default selector asks of a runner for it (R-BTN-205, R-BTN-174) | R-BTN-174 |
   | `deadline_s` | leg | how long one run may take before Baton takes the claim back | R-BTN-167, R-BTN-90 |
   | `conditions` | leg | narrows the condition types it may raise (`[]`: none) | R-BTN-160 |

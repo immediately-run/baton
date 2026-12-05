@@ -2861,3 +2861,955 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** the fix leg's push of bde27f5c to claude/B-375-agent-liveness was refused ("fatal error in commit_refs_rules") and the ticket held blocked at pr-open, as B-404's on vltava2 an hour earlier. baton has no rulesets (GET /repos/…/rulesets is empty): GitHub's own rule evaluation failed during its Webhooks/Actions incident
 - **Resolution:** retried with the owner key and the released CLI
 - **Autonomous handling:** a forge-side failure (commit_refs_rules, 5xx) should end transient, not blocked: a ticket for the owner to file if it recurs
+
+## 2026-12-02 20:10 — hq's cut-over refused after a successful sync: a confirm is not a fresh snapshot
+
+- **Host:** bering
+- **Tickets:** hq#10
+- **Why it was needed:** the cut-over refused ("newest board snapshot must be under 15 minutes old") after hq's syncs succeeded: they found main unchanged and posted confirm-only refreshes, and src/core/cutover.ts reads board_snapshots.received_at of the head, which a refresh (src/core/sync.ts, p.sha === head) never updates. No sync of an unchanged main can make the snapshot fresh
+- **Resolution:** hq#10 (tickets/HOW-TICKETS-WORK.md from repo init, left out of #9) moved main; its push did not start a sync during GitHub's Actions recovery, so one was dispatched: advanced at e578b5d8, 20:10 CET; the cut-over handed to the owner
+- **Autonomous handling:** the cut-over's freshness should count an accepted refresh (the latest accepted observation), not the head's first arrival: a ticket for the owner, though R-BTN-28's cut-over is retiring (B-288, B-289)
+
+## 2026-12-02 20:25 — B-456's marker push refused by commit_refs_rules (third today)
+
+- **Host:** bering
+- **Tickets:** B-456 (#574); B-375, B-404
+- **Why it was needed:** run-tests found claude/B-456-merge-owner conflicting with main (659af5d7) and its close step's push of the red marker e7175823 was refused: "fatal error in commit_refs_rules"; held blocked at fixed. The third stub push refused this way today (B-404 at 19:48, B-375 at 20:3x). baton has no rulesets; GitHub's incident was "mitigated, monitoring"
+- **Resolution:** retried with the owner key and the released CLI
+- **Autonomous handling:** a forge-side refusal (commit_refs_rules) should end transient: file a ticket if it recurs once GitHub's incident is closed
+
+## 2026-12-02 20:45 — hq cut over
+
+- **Host:** bering
+- **Tickets:** hq#11
+- **Why it was needed:** the 20:10 snapshot's window lapsed; a sync of an unchanged main only confirms, so cannot refresh it
+- **Resolution:** hq#11 (an empty commit) moved main; its push sync advanced to beabfe15 at 20:43:45 CET; the owner cut hq over with the admin key at 20:45 (ok, imported: [])
+- **Autonomous handling:** none: the cut-over is the owner's
+
+## 2026-12-02 21:06 — fieldhouse cut over
+
+- **Host:** bering
+- **Tickets:** fieldhouse#93
+- **Why it was needed:** fieldhouse's syncs had failed on the course pin since #92, so Baton held no snapshot of it
+- **Resolution:** the owner merged #93 (repo init at d8f10fc0); its push sync advanced to 854446f4 at 21:06 CET, Baton's first fieldhouse snapshot; the owner cut fieldhouse over with the admin key (ok, imported: []). acp-spotter remains: #20 and #19 (SPT-1), its secret and BATON_ENABLED, all the owner's
+- **Autonomous handling:** none: the cut-over is the owner's
+
+## 2026-12-02 21:19 — acp-spotter cut over
+
+- **Host:** bering
+- **Tickets:** acp-spotter#19, #20, #22
+- **Why it was needed:** acp-spotter had no Baton sync; after #19 (SPT-1) merged, its sync failed: .baton/courses/create-pr/course.json missing, and baton.json listed no courses
+- **Resolution:** the owner merged #20 and #19 (branch updated through the REST update-branch call: the local gh has no pr update-branch), set BATON_GITHUB_READ_TOKEN and BATON_ENABLED. #21 (another session) added the create-pr course; the sync advanced on it to e130eda3, and the owner cut acp-spotter over (ok, imported: []). All three new arenas are cut over
+- **Autonomous handling:** none
+
+## 2026-12-02 22:26 — main red again: bare citations in the supervisor's records
+
+- **Host:** bering
+- **Tickets:** B-376, B-442 (and the loops of B-449 and B-456); #595
+- **Why it was needed:** the records merged in #593 cited spec rules as plain text; link-spec-refs --check, part of the test gate, failed on main from about 20:00 CET. B-376's fix agent found it on clean main ("docs/interventions.mdx: 2 citation(s) to link"); B-376 and B-442 ended blocked, and every gate run since was red on it
+- **Resolution:** #595 ran the script on main (2 citations linked), merged with no merge leg running; B-376 and B-442 retried. The supervisor now runs link-spec-refs --check on the records branch before each records PR
+- **Autonomous handling:** none: the supervisor's own records broke the gate. **Lesson:** records are part of the tree the gate tests; check them as the gate does (check:wiki and link-spec-refs --check), not with check:wiki alone
+
+## 2026-12-02 22:49 — B-378's implement outlived its 3-hour deadline
+
+- **Host:** vltava2
+- **Tickets:** B-378
+- **Why it was needed:** reported by the vltava2 session: released:leg-timeout at filed after 181 minutes (about 22:4x CET), the work unpushed. The agent ran the full suite repeatedly (about 44 minutes each on 2 physical cores): "I'm rerunning npm test from the updated, clean branch after one integration test timed out"
+- **Resolution:** B-378 is backing off and returns by itself (no retries decision to resolve); a sync was dispatched. Either runner may take it; no way to steer it to bering. vltava2 then claimed B-438's merge leg, so no merge by hand while it runs. Lesson added to lessons.mdx
+- **Autonomous handling:** B-468 (implement runs only the tests it touches, keeps its work) would have saved this leg
+
+## 2026-12-03 00:56 — B-449 left to a human merge; B-456's preflight red on its own masker
+
+- **Host:** bering
+- **Tickets:** B-449 (#570), B-456 (#574)
+- **Why it was needed:** B-449's merge agent declined: #570 changes .baton/courses/, which only a human merges (preflight green, head unchanged). B-456's merge preflight was red on one test, test/unit/defaults-cli.test.ts "the stub mirrors the agent's two streams…": expected "boom: no quota left", got "boom: no quota lef***". The test passes on main (c5cf1e77, run here); #574 adds createLegMasker to stub-runtime.ts, which in a sandbox with secrets in its environment redacts a held trailing character that could begin a secret
+- **Resolution:** B-449: to be merged by hand when the guard is clear and its checks hold (vltava2's B-442 merge leg was running). B-456 left held: the defect is #574's own (its last commit isolated one fixture from host secrets, not this one), so a retry of merge fails the same way; it needs a fix leg, for the owner
+- **Autonomous handling:** a merge preflight's red should be able to send a ticket to fix rather than hold it blocked
+
+## 2026-12-03 01:55 — B-449 merged by hand and closed
+
+- **Host:** bering
+- **Tickets:** B-449 (#570, #596)
+- **Why it was needed:** the merge leg declined #570 (a .baton/courses/ change, reserved for a human)
+- **Resolution:** checked: round 5 approved the exact head 815a8f55; the leg's preflight passed it against c5cf1e77, still main; every create-pr leg script equals the standard one (the .md differences are main's own). Merged with the guard clear (69d172ff); #596 closes the ticket and archives rounds 4 and 5
+- **Autonomous handling:** the merge leg could merge a .baton PR once the stub decides the merge in code (B-465)
+
+## 2026-12-03 02:25 — B-442's merge declined; #577 now conflicts with main
+
+- **Host:** vltava2
+- **Tickets:** B-442 (#577)
+- **Why it was needed:** vltava2's merge leg for B-442 ended released:cannot-finish:blocked at reviewed (about 01:30 CET); #577 changes 58 files under .baton/, reserved for a human merge. Checked for a hand merge: the last review approved head 9510a6e5, but the PR now conflicts with main (test/integration/S-BTN-309.outside-work.test.ts, after B-449's #570) and its create-pr reconcile.mjs differs from the standard one
+- **Resolution:** not merged by hand. Retried with the owner key and the released CLI: the merge preflight finds the conflict and queues fix to bring main in
+- **Autonomous handling:** a .baton PR's merge leg always ends blocked: B-465 (the stub merges in code) removes the hand step
+
+## 2026-12-03 03:42 — B-375 merged by hand and closed
+
+- **Host:** bering
+- **Tickets:** B-375 (#588, #598)
+- **Why it was needed:** the merge leg declined #588 (it changes .baton course launchers, reserved for a human); B-376's merge then moved main past its preflight
+- **Resolution:** checked: round 2 approved the exact head a1fb4b69; npm test on it merged with main 4f342190 passed apart from three S-BTN-12 tests in create-pr-forge.test.ts that timed out at 30 s under four running legs and passed on rerun, on the PR and on main; the checks after vitest passed; leg scripts equal the standard ones. Merged with the guard clear (3e2d6dd9); #598 closes the ticket and archives round 2
+- **Autonomous handling:** B-465 would let the merge leg do this
+
+## 2026-12-03 04:56 — B-442 merged by hand and closed; B-404 retried
+
+- **Host:** bering
+- **Tickets:** B-442 (#577, #600), B-404 (#587)
+- **Why it was needed:** B-442's merge leg ended blocked without merging #577 (a .baton change; its last output only echoed its instructions). B-404's fix leg pushed nothing: its red gate was a fixture timeout that did not recur (npm test passed on the PR and main)
+- **Resolution:** B-442: the leg's preflight passed head d575f3e4 against 2e3bc5b8, still main; the last review approved that head; leg scripts equal the standard ones. Merged with the guard clear (39e2458f); #600 closes the ticket and archives round 3 and its follow-ups. B-404 retried with the owner key and the released CLI
+- **Autonomous handling:** B-465 for the .baton merges; a timeout-only red gate should rerun rather than send a no-op fix
+
+## 2026-12-03 05:25 — B-465 retried; B-403 waits on missing attestation support
+
+- **Host:** bering
+- **Tickets:** B-465 (#586), B-403
+- **Why it was needed:** B-465's fix leg pushed nothing: its red gate was timeouts that did not recur (npm test passed on the PR and main). B-403's implement ended contract-output: "B-403 is blocked on B-452's work-attestation API … checkAttestation accepts only std:decision@1, and the POST route admits only owner or human-only keys. The reader cannot submit std:arrival@1 as its service key." The stub also logged "cannot accept dependency verdict: could not read PRs in immediately-run/baton" (B-442's dependency check, merged at 39e2458f an hour earlier)
+- **Resolution:** B-465 retried with the owner key and the released CLI. B-403 left held for the owner: accepting std:arrival@1 from a service key is a ticket of its own, or B-452's follow-up. Watching whether the dependency check's PR read fails on other implement legs
+- **Autonomous handling:** a timeout-only red gate should rerun rather than send a no-op fix
+
+## 2026-12-03 07:26 — Review questions to the owner are lost on bering: its runner predates B-437
+
+- **Host:** bering
+- **Tickets:** B-404, B-462
+- **Why it was needed:** B-404's review ended verdict owner with a valid std:review-question@1 output ("Should B-404 be coordinated with an owner-managed sync CLI upgrade, or deferred until that upgrade is ready?"), and the claim ended released:cannot-finish:contract-output; Baton opened only baton:retries. B-462's review on 2026-12-02 ended the same way, so its question never reached Baton either. bering's runner runs CLI 8cfa45d9 (2026-12-01 14:20), which has no review-question support; B-437 added it after (02cc06f7, 6065e428). The stubs come from the course source on main and emit it; vltava2's 6ffa5c94 has it
+- **Resolution:** nothing changed on the runner: a re-pin and restart is the owner's. Both questions put to the owner from the leg archive
+- **Autonomous handling:** a runner should refuse to claim a leg whose stub can emit outputs it cannot post (the course's min_runner_version), not run it and lose the result
+
+## 2026-12-03 07:55 — A sync for B-365's unconfirmed end
+
+- **Host:** bering
+- **Tickets:** B-365
+- **Why it was needed:** B-365's run-tests passed at e9d1100e and the claim ended suspended:fixed; Baton holds it unconfirmed with no reasons, and the last sync (07:30) predates its fix
+- **Resolution:** dispatched baton-sync.yml on main (the owner's approval, 2026-12-02)
+- **Autonomous handling:** B-467 confirms an end by its evidence, so no sync is needed
+
+## 2026-12-03 08:26 — B-377 not merged by hand: its PR leaves Baton's create-pr legs behind the standard ones
+
+- **Host:** bering
+- **Tickets:** B-377
+- **Why it was needed:** B-377's merge leg declined #594 (".baton/courses/ … require a human to land") and ended released:cannot-finish:blocked at reviewed. The last review approved e2be808b and CI passed; main moved only by tickets (#603). But #594 rebuilds the standard-* bundles (readOnlyHarness's config merge) and not .baton/courses/create-pr/legs: after it, fix, implement, run-tests, reconcile, review-resolution and adjudicate/merge/review .mjs would differ from standard-create-pr, where main differs only in adjudicate.md, merge.md and review.md. The hand-merge condition (create-pr legs equal the standard ones) fails
+- **Resolution:** not merged; put to the owner: route B-377 to fix to rebuild the home create-pr bundles, or rule the divergence intended
+- **Autonomous handling:** a stub check that a PR rebuilding standard-create-pr also rebuilds the home create-pr, as the run-tests gate
+
+## 2026-12-03 08:36 — B-377's home create-pr bundles rebuilt by hand; Baton cannot route it to fix
+
+- **Host:** bering
+- **Tickets:** B-377
+- **Why it was needed:** the owner, 2026-12-03: "Route B-377 to fix to rebuild the home bundles … The fix leg then goes back through tests and review before merging". Baton offers only retry or park on the baton:retries hold, the released CLI has no route, and the selector at reviewed queues merge after an approving review
+- **Resolution:** with no claim on B-377, copied the eight rebuilt standard-create-pr .mjs bundles onto .baton/courses/create-pr/legs (byte for byte; only the known adjudicate.md, merge.md and review.md differ) and pushed 12dc9380 to #594; the 12 test files that read the course bundles passed (344 tests). Dispatched a sync: Baton still holds B-377 at reviewed with merge next (a snapshot moves nothing, R-BTN-39), so the push did not queue run-tests or review. The hold is left for the owner
+- **Autonomous handling:** an owner's route (R-BTN-39's, not built) would send a ticket to a named leg
+
+## 2026-12-03 08:53 — bering's runner moved to CLI 6ffa5c94 by drain and restart
+
+- **Host:** bering
+- **Tickets:** B-470, B-378, B-379, B-365 (drained)
+- **Why it was needed:** bering's CLI 8cfa45d9 (2026-12-01) predates B-437, so review questions to the owner ended contract-output and were lost (B-404, B-462). The owner, 2026-12-03: "Restarting bering on 6ffa5c94 - can you do this?"
+- **Resolution:** cloned ~/factory/baton-cli-6ffa5c94 at 6ffa5c9436bd (npm ci; the same unrun install scripts as the old checkout), wrote ~/factory/bin/start-runner-6ffa5c94-fh141b907-c4.sh (only the pin and the CLI path differ; executor and --concurrency 4 unchanged), sent one SIGTERM to PID 559561 at 08:53 with no merge leg running: it drains the four running legs, then a watcher starts the new script in tmux 0:1. The old checkout is kept for a roll back
+- **Autonomous handling:** a runner that refuses courses whose stubs emit outputs it cannot post (min_runner_version)
+
+## 2026-12-03 08:55 — B-377 retried; the byte comparison stands in for a re-review
+
+- **Host:** bering
+- **Tickets:** B-377
+- **Why it was needed:** after the home bundles were rebuilt by hand (12dc9380), Baton could not route B-377 back through review. The owner, 2026-12-03: "B-377: retry and accept the byte comparison"
+- **Resolution:** baton owner resolve baton B-377 baton:retries retry (released CLI 0.1.4): ok; B-377 is ready at reviewed with merge next. Its merge leg runs the preflight on 12dc9380 against main and is expected to decline the .baton paths; then a hand merge under the guard, with the byte comparison in place of a review of 12dc9380
+- **Autonomous handling:** B-404's fact legs and an owner's route would send a hand push through tests and review
+
+## 2026-12-03 08:58 — B-466 merged by hand (#601) and closed; B-365's review question lost on the draining runner
+
+- **Host:** bering
+- **Tickets:** B-466, B-365
+- **Why it was needed:** B-466's merge leg declined #601 (eight .baton/courses/standard-*/sync.mjs changes are a human's to land) and ended released:cannot-finish:blocked at reviewed. B-365's review on bering's 8cfa45d9 ended verdict owner with a std:review-question@1 ("Should B-365 retain the production no-restart criterion or move that criterion to a separate executor ticket?") and was released contract-output, as B-404's and B-462's were
+- **Resolution:** #601: review round 2 approved 0cb37d51, CI passed on it after main's last move (ed98fdcf), create-pr legs equal the standard ones but for the known three .md; merged under the guard at 0cb37d51 (101b99df), closed by #608 (archived, round 2 archived). B-365's question put to the owner from the leg archive
+- **Autonomous handling:** B-465 follow-up: a .baton PR's landing as a person leg with the conditions checked in code; the restart on 6ffa5c94 (draining) ends the lost questions
+
+## 2026-12-03 09:10 — bering restarted on 6ffa5c94
+
+- **Host:** bering
+- **Tickets:** B-377, B-380, B-381, B-382
+- **Why it was needed:** the drain of run-20261202-115952-r1 ended at 09:07 (B-470 reached pr-open, exit 0); the watcher's start line reached the pane with a stray character (íbash) and did not run
+- **Resolution:** cleared the pane line and started ~/factory/bin/start-runner-6ffa5c94-fh141b907-c4.sh: session run-20261203-090913-r1, PID 2832541, "cli at 6ffa5c9436 … pinned", executor sha256:3f94da87, concurrency 4. First claims: B-377 merge, B-380, B-381, B-382 implement. Helpers moved to the new session's log and state file
+- **Autonomous handling:** a start script that checks the pane is at a prompt before typing, or a systemd unit
+
+## 2026-12-03 10:00 — B-365's production criterion moved out on the owner's answer; retried
+
+- **Host:** bering
+- **Tickets:** B-365
+- **Why it was needed:** B-365's review round 3 asked the owner (std:review-question@1, lost as contract-output on 8cfa45d9) whether the production key-rotation criterion stays or moves to an executor ticket. The owner, 2026-12-03: "I agree with your proposed move"
+- **Resolution:** #616 (merged under the guard) rewrote B-365's third criterion to the runner's own path (loopback test) and noted the move; the merge's sync succeeded (a dispatched second one hit a GitHub GraphQL 502). owner resolve baton B-365 baton:retries retry (released CLI 0.1.4). A Fieldhouse ticket draft for the production criterion was handed to the owner to file. Also: the runner's startup warning that it lacks runner:claim-evidence is a false alarm — sidecar.ts adds it to the beat for create-pr v4, but the startup check reads only --capabilities
+- **Autonomous handling:** a review question that suspends (B-437, now on 6ffa5c94) and an owner answer that routes the ticket; the startup check to read the beat's own declaration
+
+## 2026-12-03 10:03 — vltava2's overnight report; B-468 retried
+
+- **Host:** vltava2
+- **Tickets:** B-442, B-468, B-467
+- **Why it was needed:** vltava2's session reports: its runner (run-20261202-172854-r1, pid 2423890, --concurrency 1 since 13:37 UTC 2026-12-02 on the owner's drain from 2) ran all night without exiting. B-442's merge declined #577 (closed since by #600). B-468 went implement → run-tests red → fix → run-tests red → fix pushed nothing (B-231) and was released cannot-finish:blocked at fixed: the red was three S-BTN-12 variants in create-pr-forge.test.ts timing out at 30 s on vltava2, while #597's GitHub CI on 10fe669f passed; #597 now conflicts with main. B-467 is in run-tests
+- **Resolution:** owner resolve baton B-468 baton:retries retry (released CLI 0.1.4), from bering's supervising session: the next fix leg brings in main and run-tests runs again. Bering's notes and check prompt corrected to vltava2's concurrency 1 and session run-20261202-172854-r1
+- **Autonomous handling:** B-464's host-scaled test bound for vltava2's run-tests; B-468 itself keeps a red implement's work
+
+## 2026-12-03 10:09 — B-377 merged by hand (#594) on the owner's byte comparison, and closed
+
+- **Host:** bering
+- **Tickets:** B-377
+- **Why it was needed:** B-377's merge leg declined #594 again (the approval covers e2be808b, not the rebuilt-bundle head 12dc9380). The owner, 2026-12-03: "retry and accept the byte comparison". #594's CI on 12dc9380 predated #601's merge, which changed src/ and the standard course scripts
+- **Resolution:** ran npm test on 12dc9380 merged with main 5551e512 locally: 4125 passed, 3 failed — S-BTN-12's three create-pr-forge variants, each 'Test timed out in 30000ms' under a load average of 21–24 (the same three timed out on vltava2 for B-468); that file then passed alone, 27/27. Baton's create-pr legs equal the standard ones on the merge but for adjudicate.md, merge.md, review.md. main moved only by #616 (tickets/B-365.mdx). Merged under the guard at 12dc9380 (aa8c8aa6); closed by #618 (archived, round 4 archived)
+- **Autonomous handling:** B-473's bundle gate and B-474's land leg (#613); S-BTN-12's 30 s bound on a loaded host (B-464)
+
+## 2026-12-03 10:28 — B-461 retried: #571 now conflicts with main
+
+- **Host:** bering
+- **Tickets:** B-461
+- **Why it was needed:** B-461 was held blocked at reviewed since its merge leg declined #571 (.baton paths). Round 5 approved its head 69c0cdd2 and CI passed on 2026-12-02, but #571 now conflicts with main (mergeable CONFLICTING), so the hand rule cannot be met: resolving it by hand makes an unreviewed head
+- **Resolution:** owner resolve baton B-461 baton:retries retry (released CLI 0.1.4): the merge leg meets the conflict and sends it through fix, run-tests and review (S-BTN-12); the hand merge waits for an approval of the new head
+- **Autonomous handling:** B-474's land leg (#613)
+
+## 2026-12-03 11:29 — a sync dispatched for three unconfirmed ends
+
+- **Host:** bering
+- **Tickets:** B-381, B-382, B-461
+- **Why it was needed:** on CLI 6ffa5c94 an end that pushes nothing (a review asking for changes on B-381 and B-382; B-461's merge leg finding #571's conflict) shows suspended:reviewed and leaves the ticket unconfirmed, next fix, until a sync attests the end's evidence. With no push to main nothing syncs, so the three waited up to 9 minutes with slots free
+- **Resolution:** gh workflow run baton-sync.yml --ref main (the owner's 2026-12-02 approval): 'evidence — 3 unconfirmed ends named evidence; attested 3', confirm-only at 531179df; all three ready for fix. The half-hourly check now treats unconfirmed like awaiting-sync
+- **Autonomous handling:** B-467: an end stands at once and a later snapshot confirms it, so no ticket waits on a sync
+
+## 2026-12-03 11:56 — B-380's fix leg could not ask the owner and the ticket closed at fixed
+
+- **Host:** bering
+- **Tickets:** B-380
+- **Why it was needed:** B-380 sat unconfirmed for 40 minutes after its fix leg. A dispatched sync attested the end, and the ticket then showed state closed at fixed, next leg none, with condition baton.missing-next. The fix leg (#617, round 2) found a real tradeoff: after a cold restart, a last service inside the 60 s sampling window cannot be told from one at its end, so B-380's guarantee (grace for a gap just over a lease, none for a sub-lease gap, and the write bound) cannot all hold. It wrote: 'The owner question was unavailable here', pushed nothing, and ended at fixed
+- **Resolution:** gh workflow run baton-sync.yml (attested 1). The tradeoff was put to the owner. B-380 waits for the owner's choice and a route back to fix
+- **Autonomous handling:** a fix leg that can ask the owner (B-437 gave review the question; fix lacks it on this course), and an end with no next leg that holds the ticket for the owner instead of closing it
+
+## 2026-12-03 12:23 — B-467's second red is S-BTN-12's 30 s timeouts on vltava2
+
+- **Host:** vltava2
+- **Tickets:** B-467
+- **Why it was needed:** vltava2's session reports B-467's run-tests (run 2 of 30, about 37 min) ended suspended:fixed at fixed with marker Baton-Tests: red (351af90b). The only failures: two S-BTN-12 variants in create-pr-forge.test.ts, 'Test timed out in 30000ms' — the third ticket in a day held up by them (B-468 on vltava2, B-377's preflight on bering). The ticket sat unconfirmed, next fix
+- **Resolution:** on bering, create-pr-forge.test.ts on B-467's head 2c87ee59 passed 27/27 (228 s, load 15), so the red is the host, not B-467. Dispatched a sync (the owner's 2026-12-02 approval) to attest the end so the fix leg can run. The fix leg will find nothing B-467 caused; the timeout itself goes to the owner
+- **Autonomous handling:** S-BTN-12's per-test bound scaled to the host, as B-464 did for the run-tests leg
+
+## 2026-12-03 12:57 — two dispatched syncs fail on GitHub GraphQL 502s; B-461 waits unconfirmed
+
+- **Host:** bering
+- **Tickets:** B-461
+- **Why it was needed:** B-461's run-tests ended without a push and left it unconfirmed with review next. Today 4 of 6 dispatched syncs failed on GitHub: 'GitHub https://api.github.com/graphql (immediately-run/baton): 502' (08:57, now twice) and 'Unexpected end of JSON input' (11:22). Small GraphQL queries from bering answer at the same time, so the sync's large board query is the one failing; push-triggered syncs have succeeded in between
+- **Resolution:** two dispatches, both 502; left for the next sync rather than looping. Unconfirmed ends now depend on the sync, so a failing sync stalls tickets
+- **Autonomous handling:** B-467 (an end stands at once); the sync retrying a 502 with backoff, or reading the board in smaller pages
+
+## 2026-12-03 14:46 — B-379's red is S-BTN-12's 30 s timeout
+
+- **Host:** vltava2
+- **Tickets:** B-379
+- **Why it was needed:** vltava2's session reports B-379's run-tests (after its first fix) ended red at about 13:52 UTC, next fix (run 2 of 30). Its marker on claude/B-379-claim-prefix-parity shows one failure: create-pr-forge.test.ts, 'S-BTN-12: reviews a last-round conflict found by run-tests (approve)', 'Test timed out in 30000ms'; all else passed. The fourth ticket held up by this bound today (B-467, B-468 and B-379 on vltava2; B-377's preflight on bering)
+- **Resolution:** none yet: the next fix leg will likely find nothing B-379 caused. Raising the per-test bound, or resizing vltava2, is put to the owner
+- **Autonomous handling:** S-BTN-12's per-test bound scaled to the host
+
+## 2026-12-03 14:55 — B-461 at review round 7 of 8 on one unfixed finding; another sync 502
+
+- **Host:** bering
+- **Tickets:** B-461, B-468
+- **Why it was needed:** #571's merge from main put main's host-test-bound scenario and B-461's push scenario under the same id, S-BTN-372. Round 6 asked for a new id for B-461's; round 7's fix only brought in main again, and round 7 repeated the finding. One review round is left. The collision passes npm run check:spec: scripts/spec-ledger.mjs keys scenario rows in a Map, so a duplicate id silently overwrites a row. Separately, the sync dispatched for B-468's unconfirmed end failed with GitHub GraphQL 502 (the fifth today)
+- **Resolution:** none on the branch: bering holds B-461's fix claim. If round 8 blocks on the same id, the ticket has no rounds left; renaming the scenario by hand would make an unreviewed head, so the owner is told now. B-468 left for the next sync
+- **Autonomous handling:** check:spec failing on a duplicate scenario id; the sync retrying a GraphQL 502
+
+## 2026-12-03 15:23 — B-470's merge leg declines #611 for .baton and #604; B-470 held
+
+- **Host:** bering
+- **Tickets:** B-470
+- **Why it was needed:** B-470's merge leg ended released:cannot-finish:blocked: #611 (head 724d1c99, CI green, review approved) rebuilds every course's .baton legs from src/, which a merge leg may not land, and the ticket also lists #604, the owner's spec PR, still open. Baton holds B-470 (non-retryable:blocked)
+- **Resolution:** none yet: a merge leg (B-468) runs, so the guard is closed. #611 qualifies for the hand rule once the guard opens and the legs check holds; B-470 closes only when #604 is merged too, which is the owner's
+- **Autonomous handling:** the bundle gate and land leg (B-473, B-474, #613)
+
+## 2026-12-03 15:55 — three tickets close at fixed on owner decisions their legs could not ask; B-468 declined for .baton
+
+- **Host:** bering
+- **Tickets:** B-381, B-382, B-468, B-461
+- **Why it was needed:** B-381 (#615) and B-382 (#614) followed B-380: review recorded an 'Owner decision — leave for the owner' blocking comment, the fix leg found no recorded answer, pushed nothing and ended at fixed with no next leg. The questions never went through std:review-question, so no suspension reached the owner. #615: (a) per-live-runner history budget (recommended) or (b) a fixed per-poll cap. #614: 1a uniform not-found or 1b keep unknown-repository refusals; 2a accept two test retargets or 2b restore import-only tests (reviewer recommends 1b/2a). B-468's merge leg declined #597 for .baton (CI green, review approved); held blocked. B-461 round 8 approved and its merge leg runs
+- **Resolution:** dispatched a sync (attested 3). Put the three decisions to the owner. #597, #611 and #571 wait for the guard to open for the hand rule
+- **Autonomous handling:** review putting owner decisions through std:review-question (suspending) instead of blocking comments; fix able to ask; an end with no next holding for the owner
+
+## 2026-12-03 16:25 — three .baton PRs declined by merge legs; only #571 can land by hand
+
+- **Host:** bering
+- **Tickets:** B-461, B-468, B-470
+- **Why it was needed:** B-461's merge leg declined #571 for .baton after round 8 approved 69ba15cc; B-468 (#597, aef00754) and B-470 (#611, 724d1c99) were declined the same way. Each last review approved its exact head and each carries Baton-Tests: green, but against fd98788e, 13 commits behind main (fc337537). Merging the three onto main: #571 merges cleanly and its create-pr legs differ from the standard ones only in adjudicate.md, merge.md and review.md; #597 and #611 then conflict with it and with each other (all the rebuilt .baton bundles, src/defaults/stub-runtime.ts, spec/BATON_SPEC.md)
+- **Resolution:** guard 0; full npm test on main + #571 running before the hand merge. #597 and #611 need a fix leg for the conflicts after #571 lands, so a new reviewed head; a sync attested B-467's end
+- **Autonomous handling:** the bundle gate and land leg (B-473, B-474); generated bundles that do not conflict on every src/defaults change
+
+## 2026-12-03 16:42 — #571 merged by hand; B-461 closed
+
+- **Host:** bering
+- **Tickets:** B-461
+- **Why it was needed:** B-461's merge leg declined #571 for .baton; round 8 had approved 69ba15cc
+- **Resolution:** full npm test on main fc337537 plus #571: 4152 passed, only S-BTN-12's three 30 s timeouts failed (load 20); that file alone then passed 27/27. Legs cmp held. Guard 0, main unchanged: gh pr merge 571 --merge --match-head-commit (83c23b0a). Closed by #622 (archive, status done, links fixed, docs/review/B-461-round-8.mdx). #597 and #611 now need fix legs for their conflicts
+- **Autonomous handling:** a land leg (B-474)
+
+## 2026-12-03 16:56 — B-382's run-tests outlived bering's 1800 s bound; retried
+
+- **Host:** bering
+- **Tickets:** B-382
+- **Why it was needed:** B-382's run-tests failed: 'npm run test outlived the gate's bound of 1800 s (the leg's) … the tests never ran: no verdict, no marker', then error.spec, released:cannot-finish:spec, held non-retryable:spec. Bering's load ran 15 to 24 today; bering's start script sets no BATON_RUN_TESTS_TIMEOUT_S (vltava2 has 3600). Also: #622, B-461's closing PR, was merged at about 16:45 before its CI finished: the gh pr checks --watch call ended on a GraphQL error and the merge command did not wait on it. #622 only archives the ticket and adds a review note; check:wiki and link-spec-refs --check passed locally; its CI run 47141773736 is being watched
+- **Resolution:** baton owner resolve (released CLI 0.1.4, owner key) baton B-382 baton:retries retry: ok; then a sync (B-382 ready at run-tests). Raising bering's bound to 3600 s is a start-script change and a restart, so the owner's
+- **Autonomous handling:** a host-scaled run-tests bound; the merge helper waiting on the checks' result, not the watch's exit
+
+## 2026-12-03 16:59 — B-379's fix found nothing to fix; S-BTN-12 times out on main too; retried
+
+- **Host:** vltava2
+- **Tickets:** B-379
+- **Why it was needed:** vltava2's session reports B-379's fix leg ended released:cannot-finish:blocked at fixed, about 15:50 UTC, after about 110 minutes: 'the fix leg pushed nothing'. The agent reproduced all three create-pr-forge.test.ts S-BTN-12 30 s timeouts on main at fc337537 on vltava2; no failure is B-379's (hand-off on #609, issuecomment-7384013266)
+- **Resolution:** baton owner resolve (released CLI, owner key) baton B-379 baton:retries retry: ok. The retry resumes at fix, not run-tests, so another fix leg will likely push nothing and end the same; no sync dispatched for it. B-379 really needs a fresh run-tests on a host where S-BTN-12 passes, or the owner's call on the per-test bound
+- **Autonomous handling:** owner route back to run-tests (B-447); S-BTN-12's bound scaled to the host
+
+## 2026-12-03 17:25 — B-468 and B-470 retried so merge preflight routes their conflicts to fix
+
+- **Host:** bering
+- **Tickets:** B-468, B-470, B-365
+- **Why it was needed:** #597 and #611 were held blocked after their merge legs declined .baton, and after #571 merged both are CONFLICTING with main. B-365's merge leg (#599) also met a new conflict and suspended:reviewed, next fix. A dispatched sync failed again on GitHub GraphQL 502 (the sixth today)
+- **Resolution:** baton owner resolve (released CLI, owner key) retry for B-468 and B-470: both ready at merge, whose preflight sends a conflict to fix; a new review then precedes any hand merge. B-365 waits for the next push sync. The half-hourly prompt now carries #597 and #611 instead of #571
+- **Autonomous handling:** the bundle gate (B-473) so rebuilt bundles stop conflicting
+
+## 2026-12-03 19:48 — B-384's fix reached the 3 h leg timeout; B-470's conflict resolved
+
+- **Host:** bering
+- **Tickets:** B-384, B-470
+- **Why it was needed:** B-384's fix ran 182 minutes and ended released:leg-timeout at pr-open; its sandbox was busy (about 2.75 cores) throughout, so it was working, not hung. Baton backs it off (attempt 1 of 3). B-470's fix on vltava2 resolved #611's conflict (68066f8a, MERGEABLE) and left it unconfirmed
+- **Resolution:** none for B-384: Baton retries it itself. Dispatched a sync for B-470 (attested 1; ready at run-tests)
+- **Autonomous handling:** -
+
+## 2026-12-03 21:14 — the owner's decisions written to #617, #615, #614; B-481 filed; #604 brought up to main; bering drained for a 3600 s bound
+
+- **Host:** bering
+- **Tickets:** B-380, B-381, B-382, B-481, B-470
+- **Why it was needed:** The owner, 2026-12-03: '1-3: I'll take your recommendations; 4: yes, please file a ticket; 5. yes, restart; 6. I can't merge #604 due to conflicts'
+- **Resolution:** Decisions posted as PR comments: #617 grace when ambiguous (issuecomment-7390844404), #615 (a) (7390845370), #614 1b/2a (7390845950). B-381 and B-382 are open and their next fix legs read them; B-380 is closed at fixed (baton.missing-next) and the released CLI cannot reopen it (owner resolve: no open decision), so it waits for a route. B-481 filed by #627. #604: merged main into spec/needs-you-entries (one conflict in 05-courses.md, both bullets kept; index regenerated; check:spec, check:wiki, link-spec-refs OK), pushed 4d79e288. Bering: start script gains export BATON_RUN_TESTS_TIMEOUT_S=3600 (backup .bak-20261203b); a watcher sends SIGTERM to PID 2832541 once guard.sh exits 0, waits for the drain, then starts the script in tmux 0:1. A slip: a failed cd ran git merge origin/main in ~/git/baton (fast-forward of fix/confirm-suspension-without-sha to 377591e4); reset --keep to 5ade89aa at once, untracked file untouched
+- **Autonomous handling:** owner route for a closed ticket (B-447); never chain a cd with a git command without && 
+
+## 2026-12-03 21:20 — bering's drain started; the guard wait dropped
+
+- **Host:** bering
+- **Tickets:** B-379, B-382, B-384, B-385, B-365, B-381
+- **Why it was needed:** The restart watcher waited for guard.sh to exit 0 before its SIGTERM; vltava2's merge leg for B-470 kept it closed, and bering went on claiming (B-385 review), which only lengthens the drain. The guard protects hand merges; a drain merges nothing
+- **Resolution:** stopped the watcher, removed its guard wait, ran it again: SIGTERM to PID 2832541, 'draining: the current leg completes, then this runner exits'. Running at the drain: B-379 run-tests, B-382 fix, B-384 fix (62 min), B-385 review. The watcher starts the 3600 s script in tmux 0:1 when the process exits. A sync attested B-365's and B-381's ends
+- **Autonomous handling:** -
+
+## 2026-12-03 21:46 — bering restarted with the 3600 s run-tests bound
+
+- **Host:** bering
+- **Tickets:** B-379, B-382, B-384, B-385
+- **Why it was needed:** The owner, 2026-12-03: 'yes, restart' (B-382's run-tests outlived 1800 s under load)
+- **Resolution:** the drain took 28 minutes: all four legs finished and released:requested (B-385 review, next fix; B-379 run-tests, next review; B-384 fix, next run-tests; B-382 fix, next run-tests); the runner exited code 0 at 21:45:44. The watcher started the script in tmux 0:1: session run-20261203-214558-r1, PID 159852, its environment carrying BATON_RUN_TESTS_TIMEOUT_S=3600; it claimed B-389 and B-390 (implement) at once
+- **Autonomous handling:** -
+
+## 2026-12-03 22:25 — relayed owner decisions are not answers to a fix leg; #627 merged; #611 tested for a hand merge
+
+- **Host:** bering
+- **Tickets:** B-381, B-382, B-380, B-481, B-470
+- **Why it was needed:** B-381's fix leg on vltava2 (ended 20:33 UTC) read the relayed decision on #615 and declined it: 'Baton did not supply a recorded owner answer to this fix leg, so the owner-decision finding remains open.' A fix leg reads an owner's answer only from ctx.decision_answers (src/defaults/review-question.ts, reviewFixAnswer and noPushFixAnswer), which exist only for a std:review-question decision a review leg raised. These reviews raised none (blocking PR comments instead), so there is no decision for owner resolve to answer; a supervisor's PR comment is rightly a claim, not the owner
+- **Resolution:** none possible for the answers with the released CLI; the owner is told. #627 (B-481) merged at guard 0 with CI green. #611 (B-470): the last review approved head 1681b1db; merges cleanly onto main ad0aa71b; legs differ only in adjudicate.md, merge.md, review.md; full npm test running before a hand merge. A sync attested 2 ends; chk.sh now reads the new session's log and state file
+- **Autonomous handling:** review legs raising std:review-question for owner decisions; owner-question routing (design)
+
+## 2026-12-03 22:43 — #611 merged by hand
+
+- **Host:** bering
+- **Tickets:** B-470
+- **Why it was needed:** B-470's merge legs decline #611 for .baton; the last review (19:52 UTC) approved head 1681b1db
+- **Resolution:** on main ad0aa71b plus #611: full npm test 4183 passed, only S-BTN-12's three 30 s timeouts (load 20); the file alone then 27/27. Legs differ only in adjudicate.md, merge.md, review.md. Guard 0, main unchanged: gh pr merge 611 --merge --match-head-commit (4a08f19b). B-470 is not closed: its ticket also lists #604, the owner's spec PR, now mergeable
+- **Autonomous handling:** the land leg (B-474)
+
+## 2026-12-03 22:45 — #604 brought up to main again after #611
+
+- **Host:** bering
+- **Tickets:** B-470
+- **Why it was needed:** #611's merge made #604 conflict in 15-verification.md: #604's pending S-BTN-374 and #611's built S-BTN-375 describe the same check
+- **Resolution:** merged main into spec/needs-you-entries: kept S-BTN-375, dropped the pending S-BTN-374 (row and scenarios-pending.json), the history entry now names S-BTN-375; index regenerated; check:spec, check:wiki and link-spec-refs OK; #604 MERGEABLE, for the owner
+- **Autonomous handling:** -
+
+## 2026-12-03 23:23 — bering's 3600 s bound never reaches its legs: its executor predates the pass-through
+
+- **Host:** bering
+- **Tickets:** B-392
+- **Why it was needed:** B-392's run-tests failed at 'the gate's bound of 1800 s (the leg's)' although the new runner logged 'the test gate's bound is 3600 s on this host'. The leg reads BATON_RUN_TESTS_TIMEOUT_S from its own environment (src/defaults/ticket-state.ts runTestsBound), and bering's executor, Fieldhouse 141b907, does not pass it into the leg; Fieldhouse 42b92f3 ('sandbox/e2b: pass BATON_RUN_TESTS_TIMEOUT_S into the leg (baton B-464)', in ee7f5c9, vltava2's pin) does. So the evening's restart changed nothing for bering's legs
+- **Resolution:** retried B-392 with the owner key (released CLI). Moving bering's executor to ee7f5c9 (or any commit with 42b92f3) is an executor pin change and a restart: the owner's
+- **Autonomous handling:** the runner refusing to start, or saying so plainly, when it announces a host bound its executor cannot pass
+
+## 2026-12-04 00:22 — B-365's review agent idled out with no verdict; retried
+
+- **Host:** bering
+- **Tickets:** B-365
+- **Why it was needed:** B-365's review: 'the agent agent_concluded_idle — quiet past 15 minutes on stdout, wrapper-log, harness-store, processes', then 'printed no verdict … its output was empty', released:cannot-finish:contract-output, held non-retryable:contract-output. An agent that produced nothing is a stall, not a finding
+- **Resolution:** baton owner resolve (released CLI, owner key) baton B-365 baton:retries retry: ok
+- **Autonomous handling:** an idle agent with empty output ending transient, not contract-output (the B-470 class)
+
+## 2026-12-04 01:53 — #597's hand merge held: main's home create-pr legs no longer equal the standard ones
+
+- **Host:** bering
+- **Tickets:** B-468, B-390, B-379
+- **Why it was needed:** B-468's merge leg declined #597 for .baton; review approved its head 1a8f2749 at 00:03 UTC, and it merges cleanly onto main f2f00d1c. But the legs check fails on the merged tree: adjudicate.mjs, fix.mjs, implement.mjs, merge.mjs, reconcile.mjs, review-resolution.mjs, review.mjs, run-tests.mjs differ between .baton/courses/create-pr/legs and standard-create-pr/legs. #597's head alone has none differing; main alone has the same divergence. Cause: B-390 (merged by its merge leg at about 00:00, 'Regenerate standard stubs for callback invocation', 68ec40d0) rebuilt the standard course's bundles but not the home's create-pr copies, so the home course runs stubs older than the standard. Also: B-379's review ended cannot-finish:transient (agent exit 1); Baton retries it
+- **Resolution:** #597 not merged: the hand rule's legs condition fails on main, not on #597. Put to the owner: regenerate the home create-pr legs from the standard ones on main (a .baton PR, by hand), then merge #597
+- **Autonomous handling:** the bundle gate (B-473): a PR that regenerates the standard bundles fails CI unless the home copies match
+
+## 2026-12-04 05:22 — B-385's merge leg leaves #623 to the owner: merging deploys production
+
+- **Host:** bering
+- **Tickets:** B-385
+- **Why it was needed:** B-385's merge leg ended released:cannot-finish:blocked at reviewed: 'The exact head passed CI and the final review reported no remaining findings. Merging would trigger Baton's production deployment, so I left the merge to the owner.' #623 changes src/core/baton.ts, src/core/routes/index.ts and src/core/routes/runner.ts, and adds two dependencies (mdast-util-gfm-table 2.0.0, micromark-extension-gfm-table 2.1.1) besides its check scripts. Held blocked
+- **Resolution:** not merged by hand: the hand rule in this session covers .baton PRs, and a PR the merge leg declined for deploying production with new dependencies is put to the owner
+- **Autonomous handling:** -
+
+## 2026-12-04 06:24 — B-392 stalls on an owner decision and a shared-file edit; a sync 502
+
+- **Host:** bering
+- **Tickets:** B-392, B-391
+- **Why it was needed:** B-392 (#628) went review, then fix, which ended suspended:fixed with next none (the B-380 pattern). Review posted two blockers as PR comments: an owner decision (a: bring both transport refusals into B-392, or b: leave them with B-46, recommended), and a one-line correction to spec/BATON_SPEC_HISTORY.md (add R-BTN-138 after R-BTN-16 on the B-300 entry's Rules changed line) that the fix leg says is outside its authority as a shared aggregate. Again no std:review-question. A dispatched sync failed on a GitHub GraphQL 502; B-391 and B-392 wait for the next push sync
+- **Resolution:** put to the owner; nothing pushed
+- **Autonomous handling:** owner-question routing (the new handoff); a route for a fix leg's shared-file edit
+
+## 2026-12-04 08:50 — The owner's answers of 2026-12-04, and B-392's decision posted
+
+- **Host:** bering
+- **Tickets:** B-392, B-385, B-468, B-380
+- **Why it was needed:** The owner answered the open list: B-392 a; #623 'you merge please'; the legs-resync PR 'yes'; bering's executor to ee7f5c9 'yes'; B-380 'push (A)'; #604 merged by the owner. B-392's decision went to #628 as a comment (issuecomment-7404909724); a fix leg may refuse it as a relayed answer, as B-381's did
+- **Resolution:** acting on each in turn
+- **Autonomous handling:** owner-question routing (handoff #612)
+
+## 2026-12-04 08:50 — Home create-pr legs resynced with the standard bundles (#637)
+
+- **Host:** bering
+- **Tickets:** B-468
+- **Why it was needed:** B-390 regenerated the standard-create-pr .mjs bundles but not the home course's; eight files differed on main, holding #597. Opened #637 copying the standard bundles over .baton/courses/create-pr/legs (adjudicate.md, merge.md, review.md kept), on the owner's yes
+- **Resolution:** merge by hand once CI is green and the guard is open, then #597
+- **Autonomous handling:** the bundle gate (landing handoff, A)
+
+## 2026-12-04 08:50 — Bering drained for the executor move to Fieldhouse ee7f5c9
+
+- **Host:** bering
+- **Tickets:** -
+- **Why it was needed:** Executor 141b907 does not pass BATON_RUN_TESTS_TIMEOUT_S into legs. Built ee7f5c9 in a worktree at ~/factory/fieldhouse-ee7f5c9 (npm ci --omit=dev in sandbox/e2b/executor); bundleDigest reproduces 141b907's 3f94da87…, and ee7f5c9 gives 7fde2a58…. Leg memory unchanged (4096 MiB). New script start-runner-6ffa5c94-fhee7f5c9-c4.sh; SIGTERM to 159852 at 08:40, restart by watcher on exit. Asked vltava2-1202 to confirm its digest
+- **Resolution:** pending the restart
+- **Autonomous handling:** -
+
+## 2026-12-04 09:07 — #623 (B-385) merged by hand, deploying production, on the owner's word
+
+- **Host:** bering
+- **Tickets:** B-385
+- **Why it was needed:** B-385's merge leg left #623 to the owner because merging deploys production. The owner, 2026-12-04: 'you merge please'. The last review approved head 7e08e74d; the full npm test on current main (fcb24091) plus #623 failed only four create-pr-forge timeouts (three S-BTN-12, one 'Hook timed out in 10000ms'), and that file passed alone, 27 of 27. Guard 0
+- **Resolution:** gh pr merge 623 --merge --match-head-commit 7e08e74d → 52e29e4b; baton-deploy run 47293373802 watched; B-385 to close by PR
+- **Autonomous handling:** -
+
+## 2026-12-04 09:10 — #637 merged by hand; #623's deploy folds into the next run; B-385 closed by PR
+
+- **Host:** bering
+- **Tickets:** B-385, B-468
+- **Why it was needed:** #637 (legs resync) CI green, guard 0, merged at 8663962a → da26dbe5 on the owner's yes. #623's baton-deploy run 47293373802 was cancelled as superseded (the workflow keeps only the newest pending run); da26dbe5's run 47295091854 carries #623. Opened #641 closing B-385 (archive, done, round 5)
+- **Resolution:** merge #641 after its CI
+- **Autonomous handling:** -
+
+## 2026-12-04 09:10 — B-468 retried instead of a hand push
+
+- **Host:** bering
+- **Tickets:** B-468
+- **Why it was needed:** After #637, #597 still conflicts with main, in the generated spec/BATON_SPEC.md only (regenerating it resolves the conflict, check:spec OK). A hand push would move the head off the approved 1a8f2749, so the hand rule could not apply. Retried with the owner key (baton:retries retry): the legs bring in main, test and review it, and the merge leg's decline leaves an approved exact head
+- **Resolution:** hand-merge #597 after the next decline, by the rule
+- **Autonomous handling:** -
+
+## 2026-12-04 09:22 — B-380's grace-when-ambiguous change pushed by hand (route A)
+
+- **Host:** bering
+- **Tickets:** B-380
+- **Why it was needed:** B-380 was closed at fixed with baton.missing-next and no leg could carry the owner's 2026-12-03 decision. The owner, 2026-12-04: 'push (A)'. Pushed e165b645 to claude/B-380-lease-recovery: recovery from an uncertain sample measures from the sample; S-BTN-2 gains exact/uncertain cases on both sides (both new cold cases fail on cef5a34a); §9.5, B-380's criteria and a history entry state the tradeoff; merged with main. Full npm test: only S-BTN-12's three timeouts, that file alone 27/27; all checks green. No claim held B-380
+- **Resolution:** #617 has no review of e165b645 and Baton will not review it (closed); the merge is left to the owner
+- **Autonomous handling:** -
+
+## 2026-12-04 09:23 — B-395's run-tests outlived 1800 s; retried
+
+- **Host:** bering
+- **Tickets:** B-395
+- **Why it was needed:** run-tests failed: npm run test outlived the gate's bound of 1800 s (the leg's), held non-retryable:spec. Executor 141b907 does not carry BATON_RUN_TESTS_TIMEOUT_S into the leg; bering is draining to move to ee7f5c9
+- **Resolution:** retried with the owner key (baton:retries retry)
+- **Autonomous handling:** -
+
+## 2026-12-04 09:34 — Bering restarted on Fieldhouse ee7f5c9
+
+- **Host:** bering
+- **Tickets:** -
+- **Why it was needed:** The drain begun at 08:40 ended at 09:33:25. The watcher started start-runner-6ffa5c94-fhee7f5c9-c4.sh: session run-20261204-093326-r1, PID 1681795. The runner reports 'executor pinned sha256:7fde2a58…', CLI 6ffa5c94 pinned; legs started at once. chk.sh moved to the new log and state file
+- **Resolution:** done, on the owner's yes
+- **Autonomous handling:** -
+
+## 2026-12-04 09:46 — #641 merged, B-385 closed; deploy confirmed; a sync; B-472 stops on B-299
+
+- **Host:** bering
+- **Tickets:** B-385, B-394, B-396, B-468, B-472
+- **Why it was needed:** #641's CI passed and guard 0: merged, B-385 off the board. baton-deploy for da26dbe5 (carrying #623) concluded success. A dispatched sync confirmed B-394, B-396 and B-468's waiting ends. B-472's implement (first leg on ee7f5c9) ended contract-output, held blocked: 'B-472 requires complete R-BTN-144 masking before failure records are written to disk. B-299 owns the missing runner-secret and Baton credential masking. No branch or PR was created.' B-299 is available, not done, and B-472 does not depend on it
+- **Resolution:** left held for the owner: adding depends_on B-299 to B-472 is a planning decision
+- **Autonomous handling:** a dependency an implement leg finds ends as contract-output, not as a recorded dependency or question
+
+## 2026-12-04 11:15 — B-380 back on the board after the hand push; review finds the stated tradeoff understated
+
+- **Host:** bering
+- **Tickets:** B-380, B-384
+- **Why it was needed:** The push of e165b645 put B-380 back through run-tests and review. Review (2026-12-04 10:00Z) blocks for the owner: an ambiguous cold sub-lease gap gets a fresh full lease from recovery (RECOVERED_LEASE_END_SQL), so a dead runner's claim can be reaped up to one lease late, not one sampling period as the supervisor's text in §9.5 and B-380 said (cold case: deadline T0+15m becomes T0+30m01s). A sync confirmed B-380's and B-384's ends
+- **Resolution:** put to the owner: keep full-lease grace and correct the text to 'up to one lease late' with the deadline asserted in S-BTN-2 (recommended), or cap the ambiguous grace, which would leave a true just-over-lease outage about one minute
+- **Autonomous handling:** -
+
+## 2026-12-04 11:45 — #633 (B-388) declined for .baton; the hand rule fails on the legs again
+
+- **Host:** bering
+- **Tickets:** B-388, B-380, B-468
+- **Why it was needed:** B-388's merge leg declined #633: round 7 approved exact head e846d802, CI passed, but it changes .baton/courses/. #633 regenerates 38 standard-course bundles (all nine standard-create-pr .mjs) but not .baton/courses/create-pr/legs, so main plus #633 differs in nine home legs (cmp), the same divergence #637 fixed after B-390. Not merged. A dispatched sync confirmed the waiting ends of B-380 (fix pushed nothing, next none: waits for the owner's a/b) and B-468
+- **Resolution:** put to the owner: merge #633 by hand followed at once by a resync PR as #637, or have B-388 regenerate the home legs too
+- **Autonomous handling:** the bundle gate (landing handoff, A) would fail #633 in CI instead
+
+## 2026-12-04 12:45 — #597 (B-468) declined for .baton; hand-rule checks begun; a sync 502
+
+- **Host:** bering
+- **Tickets:** B-468, B-380, B-392
+- **Why it was needed:** B-468's merge leg declined #597 (.baton). Its last review approved exact head f5e907f3 (10:57Z), CI test passed, it merges cleanly with main 2fa8dedb, and the create-pr legs equal the standard ones but for adjudicate.md, merge.md and review.md (cmp). The full npm test on that merge is running. B-380's round 4 repeats the one-lease finding for the owner. A dispatched sync failed on a GitHub GraphQL 502; B-380, B-392 and B-468 wait for the next push sync
+- **Resolution:** merge #597 when the suite passes and guard.sh exits 0, then close B-468 by PR
+- **Autonomous handling:** -
+
+## 2026-12-04 14:01 — #597 (B-468) merged by hand; closed by PR #646
+
+- **Host:** bering
+- **Tickets:** B-468, B-393
+- **Why it was needed:** Main moved twice during the hand-rule test (bf401633 after B-397, 9a02fa09 after B-396), so the watcher refused and the suite ran again each time. On 9a02fa09 plus #597: only S-BTN-12's three timeouts, that file alone 40/40, every check green; legs cmp equal; guard 0; main and head unchanged. Merged at f5e907f3 → df527ed3 (14:00). Opened #646 (archive, done, round 7). B-393's fix on vltava2 ended held blocked; left to vltava2-1202
+- **Resolution:** merge #646 after its CI
+- **Autonomous handling:** -
+
+## 2026-12-04 14:45 — The owner's answers of 2026-12-04 afternoon
+
+- **Host:** bering
+- **Tickets:** B-388, B-380, B-392, B-472
+- **Why it was needed:** The owner: '1 yes 2 b 3 yes 4 depend on B-299' — #633 merged by hand then the home legs resynced at once; B-380 caps the ambiguous grace at one sampling period from recovery; push B-392's option a and the R-BTN-138 history line; B-472 depends on B-299
+- **Resolution:** acting on each
+- **Autonomous handling:** -
+
+## 2026-12-04 14:45 — B-472 depends on B-299 (#647); B-468 closed (#646)
+
+- **Host:** bering
+- **Tickets:** B-472, B-468
+- **Why it was needed:** #647 set depends_on [B-299] with the reason; #646 archived B-468. Both CI green, guard 0 (a watcher's second guard read failed once, so the merges went by hand moments later): #646 → 67916566, #647 → 198a71bd. After the push sync B-468 left the board; B-472's contract-output hold was released with the owner key and it now waits for dependencies
+- **Resolution:** done
+- **Autonomous handling:** -
+
+## 2026-12-04 14:45 — B-380's capped grace written; #633 and B-392 in progress
+
+- **Host:** bering
+- **Tickets:** B-380, B-388, B-392
+- **Why it was needed:** B-380 19afa00a on the branch tip 4c4916ce: recoverLeases takes a certain and a possible gap and a cap; a runner whose lease lies between gets lease_recovered_at = recovery + one period − lease (never lowered). S-BTN-2 asserts the reap at recovery + 60 s cold and the full lease for a certain outage; the capped case fails on the old code. §9.5, B-380 and the history entry rewritten; check:spec, check:wiki, link-spec-refs and typecheck green; the full suite running. #633: main + #633 + the legs resync (924b2633, branch fix/resync-legs-after-633) under the full suite. B-392's option a is being built in a worktree by a subagent, unpushed
+- **Resolution:** push each when its suite passes and no runner holds the ticket
+- **Autonomous handling:** -
+
+## 2026-12-04 14:51 — The supervisor's own test runs starved the host; legs failed
+
+- **Host:** bering
+- **Tickets:** B-288, B-394, B-452
+- **Why it was needed:** From about 14:40 the host had 1-2 GB available of 30: the hugepage pool holds about 17.5 GB, the scratchpad sits on /tmp (tmpfs, 9 GB of worktrees with node_modules), and two full vitest suites ran at once (B-380's and the B-392 subagent's, about 6 GB). Kernel I/O errors on sandbox nbd devices; B-394's fix failed (handoff EIO, transient, backing off); B-288's implement wrote no result (attempts-exhausted); one heartbeat got a malformed reply; placement capacity dropped three times. Removed eleven finished worktrees (tmpfs 9.0 → 6.0 GB), stopped B-380's suite; memory recovered to 4 GB available. Retried B-288 with the owner key. B-452's implement stopped on a real dependency cycle: it needs B-140's approves field, and B-140 depends on B-452
+- **Resolution:** one full suite at a time from now; B-452 put to the owner
+- **Autonomous handling:** -
+
+## 2026-12-04 15:18 — A leaked sandbox holds a leg slot
+
+- **Host:** bering
+- **Tickets:** B-398
+- **Why it was needed:** B-398's merge leg sandbox iys3tmoaiowcgzja8zbis (started 14:10:35) was logged 'killed (claim-ended)' after B-398 merged, but its firecracker VM (root, pid 2530979) still runs and holds about 2098 hugepages. The pool reads four legs while three run (B-400, B-380, B-392); placement reported no capacity eight times since the restart, and B-288 and B-394 wait. The kill likely failed during the 14:40 memory squeeze
+- **Resolution:** not killed: the VM is root's and the E2B API needs a credential this session does not use; put to the owner
+- **Autonomous handling:** the executor could verify a kill and retry it
+
+## 2026-12-04 15:34 — #633 (B-388) merged by hand; legs resync #648; close #649
+
+- **Host:** bering
+- **Tickets:** B-388
+- **Why it was needed:** On the owner's yes (merge then resync). Review round 7 approved exact head e846d802. The full suite on main 198a71bd plus #633 plus the resync, run alone after the memory squeeze, failed only in five files (S-BTN-12's timeouts and four integration files that differed from the squeezed run's); those and the squeezed run's failing files passed alone, 14 files and 163 tests; every check green. Guard 0, head and main unchanged: merged → e3c94e83. Opened #648 (resync, merge on green CI and guard 0 by watcher) and #649 (archive B-388, round 7)
+- **Resolution:** merge #649 after #648 and its CI
+- **Autonomous handling:** the bundle gate would catch this in #633's own CI
+
+## 2026-12-04 15:56 — #648 (legs resync) and #649 (close B-388) merged
+
+- **Host:** bering
+- **Tickets:** B-388
+- **Why it was needed:** #648's CI passed and the guard read 0: merged → 221371a5 by watcher. #649's CI passed: merged with the guard open
+- **Resolution:** done
+- **Autonomous handling:** -
+
+## 2026-12-04 16:08 — B-380's cap and B-392's decision pushed by hand; both retried
+
+- **Host:** bering
+- **Tickets:** B-380, B-392
+- **Why it was needed:** Watchers pushed each once no runner held the claim: #617 → f8eeca75 (19afa00a capped grace, d800af70 portable SQL, merged with the branch tip), #628 → fcfb5f51 (3604d402, the subagent's commit: the owner's a recorded, R-BTN-138 on B-300's history line). Both fix legs had just ended released:cannot-finish:blocked (they cannot act on a relayed answer). Explained each push in a PR comment (#617 issuecomment-7415354720, #628 issuecomment-7415395004), dispatched a sync, and retried both with the owner key so they run tests and review on the new heads
+- **Resolution:** B-380 back in fix, B-392 ready
+- **Autonomous handling:** -
+
+## 2026-12-04 16:44 — A green fix leg cannot route a ticket back to run-tests
+
+- **Host:** bering
+- **Tickets:** B-380, B-392
+- **Why it was needed:** After the hand pushes and retries, B-380's fix leg (on 8aa40e57, after merging main) found nothing to fix: its last run-tests was red only on S-BTN-12 timeouts, and the full suite now passed on the PR (4,330 tests) and on main. It pushed nothing beyond preparation, so B-231 ended it blocked again; the retry keeps the next leg at fix, and no command sends a ticket to run-tests (B-447's owner adopt and route is not built). B-392's fix leg is on the same path
+- **Resolution:** put to the owner: route them (or say how); no further retries, which would loop
+- **Autonomous handling:** a fix leg that finds its red was the host's could hand back to run-tests instead of blocking
+
+## 2026-12-04 17:15 — Sync for B-380's awaiting-sync
+
+- **Host:** bering
+- **Tickets:** B-380
+- **Why it was needed:** B-380 held blocked with awaiting-sync after its fix leg pushed nothing
+- **Resolution:** dispatched baton-sync (run 47373647672, success); awaiting-sync cleared; blocked stays for the owner's routing
+- **Autonomous handling:** -
+
+## 2026-12-04 17:45 — Sync failed on a GraphQL 502; B-392 joins B-380 blocked
+
+- **Host:** bering
+- **Tickets:** B-392, B-394, B-399, B-400
+- **Why it was needed:** B-400's implement was released leg-timeout after about 3 h and sits awaiting-sync; B-394 unconfirmed after review; B-392's fix leg on fcfb5f51 found nothing to change and ended blocked (as B-380), awaiting-sync; B-399 (vltava2) blocked, awaiting-sync
+- **Resolution:** dispatched baton-sync (run 47379280315): GraphQL 502, left for the next push sync; B-380 and B-392 wait for the owner's routing
+- **Autonomous handling:** -
+
+## 2026-12-04 18:15 — Sync after the 502
+
+- **Host:** bering
+- **Tickets:** B-392, B-394, B-399, B-400
+- **Why it was needed:** Still awaiting-sync or unconfirmed after the 502'd sync
+- **Resolution:** dispatched baton-sync (run 47384774270, success): B-394 ready for fix, B-400 ready for implement; B-392 and B-399 stay blocked
+- **Autonomous handling:** -
+
+## 2026-12-04 18:46 — B-394 stops on an owner decision; the leaked sandbox is gone
+
+- **Host:** bering
+- **Tickets:** B-394, B-398
+- **Why it was needed:** B-394's review round 3 on 5c5d373a left item 6 as "Owner decision — leave for the owner" (#634 discussion_r4802458646: verifySync refuses a runner machine key, S-BTN-309 wants acceptance with outside-work attestations stripped; a recommended / b). Its next fix leg ended suspended:fixed with next none in a minute, unconfirmed. The leaked B-398 sandbox VM (pid 2530979) is no longer running
+- **Resolution:** dispatched baton-sync (47390286469); put item 6 to the owner. Placement has a fourth slot again
+- **Autonomous handling:** the owner-questions proposal (handoff 2026-12-03) covers this
+
+## 2026-12-04 19:46 — B-369 stops on B-45's secret sink; sync for B-291
+
+- **Host:** bering
+- **Tickets:** B-291, B-369
+- **Why it was needed:** B-291's run-tests failed marking its draft ready (github fetch failed, socket closed): released transient, awaiting-sync. B-369's implement output std:ticket-dependency on B-45 ("R-BTN-136 secret sink is assigned to B-45 item 6"; no sink on main f9e03514) and was released contract-output, held. B-369's own title says it builds R-BTN-136's sink, so the two tickets overlap: which one builds it is the owner's
+- **Resolution:** dispatched baton-sync (run 47400999806); put B-369's scope to the owner
+- **Autonomous handling:** a dependency output could suspend for the owner instead of failing contract-output (as B-452)
+
+## 2026-12-04 20:44 — Dependency stops refused as contract-output: the pinned CLI predates B-442
+
+- **Host:** bering
+- **Tickets:** B-156, B-158, R3-1264, B-369, B-452, B-290, B-291, B-371
+- **Why it was needed:** Implement legs for B-156 (needs B-422), R3-1264 (B-45) and B-158 (B-77), like B-369 (B-45) and B-452 (B-140) before them, ended with a std:ticket-dependency@1 output, the dependency stop of R-BTN-110 (§5.4) that B-442 (20e6cfc3, 2026-12-02) declared in the course graph. Bering's CLI 6ffa5c94 lacks B-442 (no std:ticket-dependency in src/shared/std.mjs), so the runner rejects the output as contract-output and holds each ticket instead of opening an implement-dependency owner decision. Also: B-288 and B-290 implement released leg-timeout at about 3 h (B-290 attempts-exhausted, held; B-288 reclaimed); B-291 (twice) and B-371 run-tests failed marking the draft ready (github fetch failed, socket closed) though GraphQL answers from this host; B-291 backing off, attempt 2 of 3
+- **Resolution:** put to the owner: move bering's (and vltava2's) CLI pin to a main that has B-442, then retry the five held tickets so each opens its dependency decision
+- **Autonomous handling:** the version skew proposal (handoff 2026-12-03) is meant to catch a course output a runner cannot carry before deployment
+
+## 2026-12-04 21:45 — B-400's implement times out again; sync
+
+- **Host:** bering
+- **Tickets:** B-400
+- **Why it was needed:** B-400's second implement was released leg-timeout at about 3 h (as B-288 and B-290 earlier); backing off, attempt 2 of 3, awaiting-sync
+- **Resolution:** dispatched baton-sync (run 47421620090)
+- **Autonomous handling:** -
+
+## 2026-12-04 22:16 — Green run-tests fail marking the draft ready after a long run
+
+- **Host:** bering
+- **Tickets:** B-291, B-371
+- **Why it was needed:** B-291 (#650, three times) and B-371 (#653, twice) ran green run-tests and then failed in readyDrafts: "could not mark the draft … ready: github was not reached: fetch failed (UND_ERR_SOCKET: other side closed)". The failing call is forge.ready's listOpenPrs (.baton/courses/create-pr/legs/run-tests.mjs, B-468's draft gate), the first GitHub request after 20 to 60 minutes of tests; GraphQL and REST answer from this host. Likely an idle pooled keep-alive socket that GitHub closed, with no retry on UND_ERR_SOCKET. Each failure costs a full run-tests. B-291 reached attempts-exhausted
+- **Resolution:** dispatched baton-sync (run 47426692817); retried B-291 with the owner key; proposed a ticket to the owner: retry a forge request once on a closed socket (or open a fresh connection after the tests)
+- **Autonomous handling:** a one-retry on UND_ERR_SOCKET in the forge client
+
+## 2026-12-04 22:45 — The draft-ready socket failure reaches B-56
+
+- **Host:** bering
+- **Tickets:** B-56
+- **Why it was needed:** B-56's first run-tests failed marking its draft ready with "fetch failed (EPIPE: write EPIPE)", a write to a dead socket: the same stale-connection failure as B-291 and B-371, now on three tickets. Backing off, attempt 1 of 3, awaiting-sync
+- **Resolution:** dispatched baton-sync (run 47431504480); the one-retry fix waits for the owner's word
+- **Autonomous handling:** -
+
+## 2026-12-04 23:15 — Sync for B-291 after main moved
+
+- **Host:** bering
+- **Tickets:** B-291
+- **Why it was needed:** R3-1270 merged (main f7a69036); B-291's run-tests then failed "the default branch moved while testing" (transient, awaiting-sync); B-371 and B-56 found their branches conflicting with f7a69036 and went to fix, as designed
+- **Resolution:** dispatched baton-sync (run 47436285452)
+- **Autonomous handling:** -
+
+## 2026-12-04 23:19 — The owner's four answers: B-489 filed, CLI pin move to f7a69036, B-394 a, retries
+
+- **Host:** bering
+- **Tickets:** B-489, B-394, B-290, B-288, B-400, B-156, B-158, R3-1264, B-369, B-452
+- **Why it was needed:** The owner, 2026-12-04: "1: yes 2: yes 3: a 4: retry" (file the forge-retry ticket; move bering and vltava2 to a main with B-442; B-394 item 6 option a; retry B-290, and B-288 and B-400 if they time out)
+- **Resolution:** 1: filed B-489 (#656, merge on green CI and guard 0). 2: cloned ~/factory/baton-cli-f7a69036 at f7a69036 (main, has B-442 20e6cfc3), npm ci (the same three install scripts skipped as 6ffa5c94); new ~/factory/bin/start-runner-f7a69036-fhee7f5c9-c4.sh (only BATON_CLI_PIN and CLI changed; executor and the 3600 s bound unchanged); SIGTERM to 1681795 to drain, restart-f7a.sh starts the new script when it exits; relayed the owner's yes to vltava2-1202. After the restart: retry B-156, B-158, R3-1264, B-369 and B-452 so each opens its dependency decision. 3: a subagent implements a on #634's branch locally; push after review of the commit (B-394 is closed at fixed, so it also needs reopening). 4: retried B-290 with the owner key
+- **Autonomous handling:** -
+
+## 2026-12-04 23:20 — vltava2 drained: S-BTN-12 30 s timeouts on every test run
+
+- **Host:** vltava2
+- **Tickets:** B-467, B-379, B-393, B-468, B-377, B-370, B-165, B-367
+- **Why it was needed:** Reported by the vltava2-1202 session. Three create-pr-forge tests (S-BTN-12) time out at 30 s on vltava2's 2 physical cores even on main (fc337537), so every run-tests is red and the fix legs push nothing (B-467, B-379, B-393, B-468, B-377). On the owner's word in that session ("Drain until fixed"), one SIGTERM at 22:20 UTC to session run-20261202-172854-r1, pid 2423890; B-370's fix leg finishes, then the runner exits. vltava2 confirms its executor pin, Fieldhouse ee7f5c9 sandbox/e2b/executor sha256:7fde2a5866a9150b11bde614fcfd7639ecf30260de75f0c0cd307d265882cdad, matches bering's build. It saw the same contract-output failures on CLI 6ffa5c94 (B-165 and B-367 implement legs released cannot-finish:contract-output at filed), so it needs f7a69036 too
+- **Resolution:** drained; stopped until the VM is resized or the S-BTN-12 per-test bound is raised (B-481). The CLI move to f7a69036 waits for vltava2's return, with the owner's confirmation in that session
+- **Autonomous handling:** -
+
+## 2026-12-04 23:21 — B-489 filed: #656 merged
+
+- **Host:** bering
+- **Tickets:** B-489
+- **Why it was needed:** #656's CI passed and the guard read 0
+- **Resolution:** merged → d39342e1. vltava2-1202 asked that B-165 and B-367 be retried on bering after its restart (vltava2 claims nothing while drained)
+- **Autonomous handling:** -
+
+## 2026-12-04 23:23 — B-394's option a is overtaken by R3-1270; not pushed
+
+- **Host:** bering
+- **Tickets:** B-394, R3-1270
+- **Why it was needed:** On the owner's "3: a", a subagent committed 132a2687 on #634's branch (local only): keep verifySync's refusal of a runner machine key, and change R-BTN-203 and S-BTN-309 to say so. Merging current main conflicted in S-BTN-309's test: R3-1270 ("Baton machine-key sync: a granted runner key posts its repository's board", merged in f7a69036's line) now accepts machine-key boards and drops their outside-work attestations, with a test asserting it, and main's R-BTN-203 already says that. Item 6's premise (verifySync refuses a machine key) no longer holds on main
+- **Resolution:** merge aborted; 132a2687 kept local, not pushed; put to the owner: drop a and let #634 take main (R3-1270 settles item 6 as b's behaviour), or keep refusing machine-key boards against R3-1270
+- **Autonomous handling:** -
+
+## 2026-12-04 23:45 — Bering draining for the pin move
+
+- **Host:** bering
+- **Tickets:** B-371, B-56, B-288, B-400, B-370
+- **Why it was needed:** SIGTERM to 1681795 at 23:17 CET; the runner drains. B-371's and B-56's fix legs finished and were released at their boundary (both ready for run-tests). B-288's second implement released leg-timeout (backing off, attempt 2 of 3, awaiting-sync). Only B-400's last implement attempt runs. B-370 (vltava2) held blocked, awaiting-sync
+- **Resolution:** dispatched baton-sync (run 47440795424); restart-f7a.sh starts f7a69036 when B-400's leg ends
+- **Autonomous handling:** -
+
+## 2026-12-05 01:12 — Bering restarted on CLI f7a69036; refused dependency stops retried
+
+- **Host:** bering
+- **Tickets:** B-400, B-156, B-158, R3-1264, B-369, B-452, B-165, B-367
+- **Why it was needed:** The drain ended when B-400's last implement attempt was released leg-timeout; the runner exited at 01:09:36 (code 0, no claim in flight). restart-f7a.sh started ~/factory/bin/start-runner-f7a69036-fhee7f5c9-c4.sh: session run-20261205-010936-r1, node pid 4097271, log ~/factory/logs/runner-run-20261205-010936-r1.log; it prints the 3600 s bound and executor sha256:7fde2a58…, and claimed B-476 and B-288 at once
+- **Resolution:** pointed chk.sh at the new session; retried with the owner key, on the owner's answers (2 and 4): B-400 (timed out, per 4: retry), and B-156, B-158, R3-1264, B-369, B-452, B-165 and B-367 (their implement legs' std:ticket-dependency@1 outputs were refused by 6ffa5c94); B-452 claimed at once. Dispatched baton-sync (run 47452449402) for B-400. Watch that each dependency stop now opens an implement-dependency owner decision instead of contract-output
+- **Autonomous handling:** -
+
+## 2026-12-05 01:15 — The pin move works: B-452's dependency stop opens an owner decision
+
+- **Host:** bering
+- **Tickets:** B-452, B-291
+- **Why it was needed:** On f7a69036, B-452's implement ended with std:ticket-dependency@1 (needs B-140: "origin/main's course validator and graph have reads_only but no approves field") and suspended at filed; after a sync (run ) the board shows it blocked on decision implement-dependency-1, waiting for the owner, instead of held contract-output. B-291's run-tests found its branch conflicting with main 296b2a93 (no tests ran) and went to fix, as designed
+- **Resolution:** none needed; the other six retried tickets wait for slots
+- **Autonomous handling:** -
+
+## 2026-12-05 02:15 — Three more dependency decisions; the draft-ready socket failure continues
+
+- **Host:** bering
+- **Tickets:** B-165, B-367, B-369, B-371, B-476, B-291
+- **Why it was needed:** Dependency stops now suspend: B-165 (needs B-293: retired min_release and leg_state still accepted by src/core/policy.ts), B-367 (needs R3-1265: the git-only branch course is absent; pr-verify rejects standard-create-pr without a forge PR), B-369 (needs B-45: no R-BTN-136 sink). Green run-tests for B-476 and B-291 (EPIPE) and B-371 (UND_ERR_SOCKET) failed marking the draft ready (B-489); B-371 attempts-exhausted
+- **Resolution:** dispatched baton-sync (run 47459996976) so the three open their implement-dependency decisions; retried B-371 with the owner key
+- **Autonomous handling:** B-489
+
+## 2026-12-05 02:46 — Every green run-tests now fails marking its draft ready
+
+- **Host:** bering
+- **Tickets:** B-291, B-371, B-476, B-156, R3-1264
+- **Why it was needed:** Since the restart five run-tests legs reached a green verdict and all five failed marking the draft ready (EPIPE or UND_ERR_SOCKET), none reached review: B-476 twice, B-291 twice (attempts-exhausted again), B-371. Dependency decisions opened for B-156 (needs B-422) and R3-1264 (needs B-45)
+- **Resolution:** dispatched baton-sync (run ); retried B-291. Put to the owner: build B-489 by hand (its legs would meet the same failure), since retries now burn an hour-long leg per attempt
+- **Autonomous handling:** B-489
+
+## 2026-12-05 03:15 — Draft-ready failures: two more green run-tests lost
+
+- **Host:** bering
+- **Tickets:** B-371, B-291
+- **Why it was needed:** B-371 and B-291 each ran a green run-tests again and failed marking the draft ready (UND_ERR_SOCKET); seven of seven green run-tests since the restart. B-291 backing off, awaiting-sync
+- **Resolution:** dispatched baton-sync (run 47466291502); B-489 by hand still waits for the owner
+- **Autonomous handling:** B-489
+
+## 2026-12-05 03:45 — Draft-ready: B-476 exhausted, left held
+
+- **Host:** bering
+- **Tickets:** B-476, B-291, B-371
+- **Why it was needed:** B-476 and B-291 lost green run-tests again (UND_ERR_SOCKET, EPIPE); nine of nine since the restart. B-476 attempts-exhausted
+- **Resolution:** dispatched baton-sync (run 47469281897). Left B-476 held rather than retry: each retry spends an hour-long leg that fails the same way, and the slot serves implement work instead. B-291 and B-371 keep their own remaining attempts. Resume retries when B-489 lands
+- **Autonomous handling:** B-489
+
+## 2026-12-05 04:15 — B-288 retried after its third timeout; two more dependency decisions
+
+- **Host:** bering
+- **Tickets:** B-288, B-290, B-158, B-163, B-56, B-164
+- **Why it was needed:** B-288's third implement and B-290's implement were released leg-timeout (about 3 h); B-288 attempts-exhausted. Dependency decisions opened for B-158 (needs B-77: held_snapshots still inserted in src/core/sync.ts, S-BTN-13 expects auto-acceptance) and B-163 (needs B-140: no fact-legs endpoint for R-BTN-192). B-56 lost a green run-tests to draft-ready (UND_ERR_SOCKET). B-164 ended at delivered
+- **Resolution:** dispatched baton-sync (run ); retried B-288 on the owner's "4: retry"
+- **Autonomous handling:** -
+
+## 2026-12-05 04:36 — The owner's answers to eight dependency decisions; B-394 a dropped; check prompt updated
+
+- **Host:** bering
+- **Tickets:** B-452, B-165, B-369, R3-1264, B-156, B-158, B-163, B-367, B-45, B-394, B-489
+- **Why it was needed:** The owner, 2026-12-05: "1. Yes, 2, let's discuss now, 3. Drop a as recommended 4. Please do the update", then "I'll take your recommendation for all the dependency decisions"
+- **Resolution:** go-on answered with the owner key (released CLI): B-452, B-165, B-369, R3-1264, all ready. depend needs the dependency declared: #660 adds B-156→B-422, B-158→B-77, B-163→B-140, B-367→R3-1265, moves B-45's item 6 (the secret sink) to B-369 and notes R3-1264 may add forge_repo_id first; a watcher merges it on green CI and guard 0, syncs, and answers depend. B-394: deleted the local option-a commit 132a2687 and replied on #634's item-6 thread (discussion_r4808761143): R3-1270 settles it; the ticket, closed at fixed, needs the owner to reopen (the released CLI cannot). B-489: a subagent builds it on claude/B-489-forge-retry, PR to follow; full suite alone before merge. Cron 0a2c8162 replaced by 3a08a79b with the new session, PID, log, pin and standing state
+- **Autonomous handling:** -
+
+## 2026-12-05 04:39 — #660 merged; depend answered for four tickets
+
+- **Host:** bering
+- **Tickets:** B-156, B-158, B-163, B-367
+- **Why it was needed:** The owner's dependency answers needed the dependencies declared first
+- **Resolution:** #660 merged → 33cada08 (CI green, guard 0); baton-sync run 47474304244; depend answered with the owner key: B-156, B-158, B-163 and B-367 now wait for their dependencies (B-422, B-77, B-140, R3-1265)
+- **Autonomous handling:** -
+
+## 2026-12-05 04:49 — B-489 built by hand (#659), tested, merging on green CI
+
+- **Host:** bering
+- **Tickets:** B-489
+- **Why it was needed:** The owner's yes (2026-12-05) to build B-489 by hand: ten of ten green run-tests had failed marking the draft ready on a closed pooled connection. A subagent built #659 (head e46728b4): rest.ts send repeats a payload-less request once on UND_ERR_SOCKET / ECONNRESET / EPIPE (error or cause), fresh timeout, writes never repeated, budget spent once, redaction kept; S-BTN-379 (22 tests); standard bundles regenerated and copied to create-pr legs (cmp: identical but adjudicate.md, merge.md, review.md); ticket archived done. Reviewed the diff. Full npm test alone on main 296b2a93 plus #659: only S-BTN-12's three timeouts, and create-pr-forge passed alone 40/40; main has since moved only by #660's ticket edits
+- **Resolution:** watcher merges #659 at e46728b4 on green CI and guard 0; then retry B-476 and watch the next green run-tests reach review
+- **Autonomous handling:** -
+
+## 2026-12-05 04:50 — B-480 reaches merge; #659 waits for the guard
+
+- **Host:** bering
+- **Tickets:** B-480, B-481, B-291, B-288
+- **Why it was needed:** B-480 ran implement, run-tests (green, draft marked), review (approve) and is in its merge leg: the guard reads 2, so #659's watcher waits. B-291 lost another green run-tests to draft-ready (UND_ERR_SOCKET) and is attempts-exhausted. B-481 implement finished (run-tests now). B-288 claimed for its fourth implement
+- **Resolution:** B-291 and B-476 stay held until #659 merges, then retried
+- **Autonomous handling:** -
+
+## 2026-12-05 05:07 — #659 (B-489) merged; held draft-ready tickets retried
+
+- **Host:** bering
+- **Tickets:** B-489, B-480, B-291, B-476
+- **Why it was needed:** The watcher merged #659 at e46728b4 → 51dbcab7 on green CI and guard 0. B-480 (#658) had merged by its own merge leg in between, so the tested combination (296b2a93 plus #659) is not main's: the watcher checked CI and the guard but not that main was unchanged. The run-tests bundle on main now carries closedConnection
+- **Resolution:** retried B-291 and B-476 with the owner key (both ready for run-tests); running the full suite alone on main 51dbcab7 to confirm the combination
+- **Autonomous handling:** a hand-merge watcher should refuse when main moved past the tested base (it did for #597)
+
+## 2026-12-05 05:17 — B-480 done; B-481 lost one more run-tests on the old bundle
+
+- **Host:** bering
+- **Tickets:** B-480, B-481, B-400
+- **Why it was needed:** B-480 done at merged. B-481's run-tests (started 04:46 CET, before #659 merged at 05:07) failed marking the draft ready (UND_ERR_SOCKET), on the old bundle; ready again. B-400's implement released leg-timeout again (ready)
+- **Resolution:** none; the first run-tests to start after 05:07 tests B-489 live
+- **Autonomous handling:** -
+
+## 2026-12-05 05:20 — main 51dbcab7 confirmed after #659 and B-480
+
+- **Host:** bering
+- **Tickets:** B-489, B-480
+- **Why it was needed:** The #659 merge followed B-480's, which the earlier suite did not cover
+- **Resolution:** full npm test alone on main 51dbcab7: only S-BTN-12's three timeouts (4348 passed); create-pr-forge passed alone, 40/40. Removed the m489 and b489 worktrees
+- **Autonomous handling:** -
+
+## 2026-12-05 06:17 — First green run-tests on the B-489 bundle reaches review
+
+- **Host:** bering
+- **Tickets:** B-165, B-452
+- **Why it was needed:** B-165's run-tests (06:01 to 06:16 CET, on main with #659) was green, marked its draft ready and went to review: the first green run-tests to reach review since the draft-ready failures began; 15 minutes is shorter than most that failed, so the retry is not yet proven on a long run. B-452's first run-tests was red on six real test failures (a course-graph test expects only review.md in a legs dir) and went to fix. A leg close wrote no outcome once (attempt 1 of 3), retried by the runner
+- **Resolution:** none needed
+- **Autonomous handling:** -
+
+## 2026-12-05 07:18 — B-489's single retry is not enough: B-452 lost a green run-tests on the fixed bundle
+
+- **Host:** bering
+- **Tickets:** B-452, B-476, B-489
+- **Why it was needed:** B-452's run-tests (06:48 to 07:03 CET, in a clone at ca2dc358, which contains #659; create-pr has no course source, so legs load from the snapshot's .baton) failed marking the draft ready with UND_ERR_SOCKET: the one repeat met another closed pooled connection, the risk the B-489 build noted. Since #659: B-165 and B-476 green run-tests reached review, B-452 failed. B-476 now in review
+- **Resolution:** dispatched baton-sync (run ) for B-452 (awaiting-sync, attempts left). Put to the owner: a follow-up to B-489 that repeats on a fresh connection outside the keep-alive pool (or drops idle connections before the draft step), by hand
+- **Autonomous handling:** -
+
+## 2026-12-05 07:48 — B-288's fourth implement times out; B-476 back through fix
+
+- **Host:** bering
+- **Tickets:** B-288, B-476, B-452
+- **Why it was needed:** B-288's implement released leg-timeout for the fourth time (about 3 h each; attempt 1 of 3 since the owner's retry). B-476's review asked for changes; its fix finished and run-tests runs again. B-452 retries run-tests
+- **Resolution:** dispatched baton-sync (run 47490721703) for B-288's awaiting-sync; Baton's own attempts continue; no owner retry of B-288 without asking
+- **Autonomous handling:** -
+
+## 2026-12-05 08:17 — B-452 and B-476 green and reviewed; B-290 times out
+
+- **Host:** bering
+- **Tickets:** B-452, B-476, B-290, B-288
+- **Why it was needed:** B-452's run-tests retry (2 of 30) was green and marked its draft ready on the B-489 bundle; B-476's third run-tests too: three of four green runs since #659 reached review. Both reviews asked for changes; both in fix. B-290's implement released leg-timeout (attempt 2 of 3, backing off). B-288 claimed for its fifth implement by Baton's own attempts
+- **Resolution:** none; B-290 and B-288 left to Baton's own attempts
+- **Autonomous handling:** -
+
+## 2026-12-05 09:18 — B-291 retests after main moved; B-452 and B-476 back to fix
+
+- **Host:** bering
+- **Tickets:** B-291, B-452, B-476
+- **Why it was needed:** B-291's run-tests failed only because the default branch moved while testing (awaiting-sync). B-452 (review round 2) and B-476 (round 3) were green on run-tests, draft marked ready, and review asked for changes again: five of six green runs since #659 passed the draft step
+- **Resolution:** dispatched baton-sync (run 47498294083) for B-291
+- **Autonomous handling:** -
+
+## 2026-12-05 10:18 — B-400 times out again; B-452 review round 3 suspends
+
+- **Host:** bering
+- **Tickets:** B-400, B-452, B-476
+- **Why it was needed:** B-400's implement released leg-timeout (attempt 2 of 3). B-452's third review (#662) asked for changes with 2 open blockers and suspended at reviewed (unconfirmed); B-476's fourth review asked for changes (round 4 of 8). Both green run-tests marked drafts ready: seven of eight since #659
+- **Resolution:** dispatched baton-sync (run 47503454698) for B-452 and B-400
+- **Autonomous handling:** -
+
+## 2026-12-05 10:47 — B-291 green through draft-ready, after six lost runs
+
+- **Host:** bering
+- **Tickets:** B-291, B-476
+- **Why it was needed:** B-291 (#650), whose earlier green run-tests failed marking the draft ready, passed run-tests and the draft step on the B-489 bundle and reached review, which asked for changes (fix now). B-476 green again and in its fifth review
+- **Resolution:** none needed
+- **Autonomous handling:** -
+
+## 2026-12-05 11:18 — B-288's fifth implement times out; B-476 review round 5
+
+- **Host:** bering
+- **Tickets:** B-288, B-476, B-452, B-291
+- **Why it was needed:** B-288 released leg-timeout for the fifth time (attempt 2 of 3 since the owner's retry). B-476's fifth review asked for changes and suspended at reviewed (unconfirmed). B-452 in fix, B-291 retesting after its fix
+- **Resolution:** dispatched baton-sync (run 47508567410) for B-476 and B-288; B-288 left to Baton's last attempt, then held for the owner's answer (split or park)
+- **Autonomous handling:** -
+
+## 2026-12-05 11:30 — B-288 deferred for the split; B-490 started
+
+- **Host:** bering
+- **Tickets:** B-288, B-490
+- **Why it was needed:** The owner, 2026-12-05: "1 split 2 yes" (split B-288; build the fresh-connection retry by hand). B-288 had one automatic attempt left, due at about 09:55 CET
+- **Resolution:** #664 set B-288 to deferred (merged with the guard at 0; the repository runs no checks on a tickets-only PR, check:wiki passed locally); the push sync took it off the board before the attempt. A subagent builds B-490 (the repeat on a fresh connection) in its own worktree; the split of B-288 follows in its own PR
+- **Autonomous handling:** -
+
+## 2026-12-05 11:37 — Records and handoffs on main; B-288 split
+
+- **Host:** bering
+- **Tickets:** B-288, B-491, B-492, B-493, B-494
+- **Why it was needed:** The owner, 2026-12-05: "Please ensure all interventions and learnings make it to origin/main", and "1 split"
+- **Resolution:** merged, each with the guard at 0 and check:wiki and link-spec-refs passing on their combined merge: #665 (this record and lessons to 2026-12-05) as ab1886f1, #652 (the fix-routing handoff) as 8dd9554c, #612 (the 2026-12-03 handoffs) as 76a0aeb4. #667 split B-288 into B-491 (runner and CLI), B-492 (mirror), B-493 (cutover, after B-491) and B-494 (legacy kind and migration, after B-492 and B-493; needs the owner's instance read) and made B-288 depend on all four; merged as 8c5f2e5a. Its push sync failed ("Unterminated string in JSON at position 218454", a truncated answer); a dispatched sync (run 47510212056) passed: B-491 and B-492 ready, B-288, B-493, B-494 wait for dependencies
+- **Autonomous handling:** -
+
+## 2026-12-05 11:47 — B-400's implement finishes on its third attempt
+
+- **Host:** bering
+- **Tickets:** B-400, B-291, B-490
+- **Why it was needed:** B-400's implement reached pr-open (after two leg-timeouts) and is in run-tests. B-291's second review asked for changes (fix now). B-490's build still running its suite (no PR yet); available memory 5 GB while it runs
+- **Resolution:** none needed
+- **Autonomous handling:** -
+
+## 2026-12-05 12:08 — B-490 built by hand (#669); merging on green CI
+
+- **Host:** bering
+- **Tickets:** B-490
+- **Why it was needed:** The owner, 2026-12-05: "2 yes" (build the fresh-connection retry). A subagent built #669 (head 94f58873): rest.ts repeats a payload-less request on a new instance of undici's global dispatcher class (Symbol.for undici.globalDispatcher.1), an empty pool, closed after the answer; in the Worker, or when it cannot be built, the repeat goes as in B-489. S-BTN-379 extended with a real node:http server that destroys pooled connections: 3/3 fail with B-489's repeat, 5/5 pass with this. Full npm test on the branch (base 880b4a11): only S-BTN-12's three timeouts and one S-BTN-105 hook timeout under load; both files 40/40 and 9/9 alone. Bundles regenerated; create-pr legs cmp-identical to the standard but for adjudicate.md, merge.md and review.md. main has since moved only in docs/ and tickets/. Reviewed the rest.ts diff
+- **Resolution:** watcher merges at 94f58873 on green CI, guard 0 and main unchanged since the check (it refuses if main moves: the lesson of #659)
+- **Autonomous handling:** -
+
+## 2026-12-05 12:17 — B-400's first run-tests red on a create-pr-forge timeout
+
+- **Host:** bering
+- **Tickets:** B-400, B-291, B-490
+- **Why it was needed:** B-400's first run-tests was red; the archived tail names one failure, a vitest timeout in create-pr-forge.test.ts ("merge retries and verification against a fake forge > when GitHub merged into staging, not main"), the S-BTN-12 file under load, so likely the host's. It went to fix. B-291's fix finished; retesting. #669 (B-490) CI still pending; its watcher waits
+- **Resolution:** none; if B-400's fix pushes nothing and blocks (B-231), it joins B-380 and B-392 for the green-fix-routing session rather than a hand push
+- **Autonomous handling:** -
+
+## 2026-12-05 12:26 — My split tickets broke main's ticket check; fixed by #670
+
+- **Host:** bering
+- **Tickets:** B-491, B-492, B-493, B-494, B-490
+- **Why it was needed:** #669's CI failed only S-BTN-172 and S-BTN-189: baton tickets check found B-491 to B-494 (filed by #667, merged with no CI and only check:wiki run) without Trust and Invariants sections
+- **Resolution:** #670 added both sections (tickets check clean; the two scenarios 11/11 locally), merged with the guard at 0 as ef6a1f8e; main merged into #669 (docs and tickets only since its suite), head 0cea7a7d; a watcher merges it on green CI with main unchanged and the guard at 0. Lesson added
+- **Autonomous handling:** -
+
+## 2026-12-05 12:47 — B-291 red on the ticket check my split broke
+
+- **Host:** bering
+- **Tickets:** B-291, B-400, B-490 (#669)
+- **Why it was needed:** B-291's run-tests (run 4, on its merge with main before #670) was red on S-BTN-189 alone: the ticket check finding B-491 to B-494 without Trust and Invariants, the supervisor's error, not B-291's. Its fix leg should merge main (now fixed by #670) and retest. B-400's fix finished (reached fixed, so it pushed) and it retests. #669's CI still pending
+- **Resolution:** none; watch that B-291's fix ends merge-only and its next run-tests is green, not blocked (B-231)
+- **Autonomous handling:** -
+
+## 2026-12-05 12:52 — #612's handoff broke check:spec; fixed by #671
+
+- **Host:** bering
+- **Tickets:** B-490 (#669)
+- **Why it was needed:** #669's second CI run passed vitest and failed check:spec: docs/plans/handoff-2026-12-03-baton-born-tickets.mdx (merged by the supervisor in #612 with only check:wiki and link-spec-refs run) cited a proposal's section 12 and R-BTN-89 with only a comma between, read as a BATON_SPEC section claim ([R-BTN-89](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-5) is [§6.5](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-5)). main's npm test was red from #612 until #671
+- **Resolution:** #671 rewords and links the rule (check:spec, check:wiki, link-spec-refs, tickets check, model:links, check:api all pass), merged with the guard at 0 as 81904a0d; main merged into #669 (head b8e3ed2a, docs and tickets only); the watcher merges it on green CI, main unchanged and guard 0. Lesson widened to every post-vitest check
+- **Autonomous handling:** -
+
+## 2026-12-05 13:10 — #669 (B-490) merged
+
+- **Host:** bering
+- **Tickets:** B-490
+- **Why it was needed:** The owner's yes to the fresh-connection retry
+- **Resolution:** the watcher merged #669 at b8e3ed2a on green CI (third run, after #670 and #671 repaired main), main unchanged since the check and the guard at 0; the run-tests bundle on main carries the fresh dispatcher. Removed the b490 worktree. Next: watch draft-ready on run-tests legs claimed from now
+- **Autonomous handling:** -

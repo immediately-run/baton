@@ -18,6 +18,34 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
+- **2026-12-05 — R-BTN-188: required merge checks wait on B-140 (B-501).** Rules changed: R-BTN-181 (proposed standard
+  attestation types), R-BTN-183 (proposed exact-head check evidence), R-BTN-188 (the merge checks knob and preset
+  writer handling) and R-BTN-189 (explicitly separates checks from guarantees). The cut check-runner has no
+  replacement attestation writer: the merge runner will read successful protected-workflow runs for the exact head
+  (B-140); guarantee conditions and policy approval authority are unchanged. The owner, 2026-12-05 (in a Claude Code
+  session on bering), answering B-501's review question: "Wait for B-140".
+- **2026-12-05 — R-BTN-131, R-BTN-24: a fix of a red tree that moved retests it without an agent (B-495).** Rules
+  changed: R-BTN-24 (a claim's `previous_attempts` legs carry the `evidence` their finishing advance or end passed)
+  and `create-pr`'s test gate under R-BTN-131 (`docs/standard-courses.mdx`). A `fix` after a red home gate now
+  reads the red from Baton's record, the last finished `run-tests` run's marker, and compares the merge candidate
+  with the tree that marker names. A different tree reaches `fixed` with `run-tests` next and starts no agent; the
+  same tree runs the agent under B-231's check, which now holds whatever red markers the branch carries, so a
+  hand-written marker naming another tree no longer switches it off. On 2026-12-04, B-380 (#617) and B-392 (#628)
+  were held at `fixed` after the owner's decisions were pushed by hand, because the check compared the branch only
+  with the stub's own merge. The same entry records an end that changed without one: B-347 (#460, 2026-11-27)
+  moved B-231's no-push end from `cannot-finish:transient` to `cannot-finish:blocked`, held at once, and left the
+  contract text and this history unchanged. Scenario S-BTN-380 covers it. The owner, 2026-12-05 (in a Claude Code
+  session): D1 (a) of `spec/proposals/green-fix-routing.md`, and "Yes" to building B-495 by hand.
+- **2026-12-04 — R-BTN-74: a file with Dibber's `page` marker is a page, not a ticket (B-482).** Rule changed:
+  R-BTN-74 (the markdown source, and the project pages the sections check does not judge). Dibber marks a page
+  `page: project` (its R-DIB-1); a file with an `id`, a `status` and no `page` is a ticket. Baton's two project
+  pages said only the older `kind: project` with `status: active`, so `dibber check` read them as tickets and failed,
+  and every ticket naming them warned (R-DIB-10). The markdown source now skips a file with a `page` key, and
+  still skips the older `kind` marker; the pages carry both, for a source from before this change. The sections
+  check exempts any page. This repository's ejected `.baton/tickets.mjs` gets the same filter. Unchanged: a file
+  whose `kind` is set and is not `ticket` is still not a ticket, so a Dibber ticket carrying another `kind` (such as
+  `kind: bug`) is still not posted. Scenario S-BTN-43 covers it. The owner, 2026-12-04 (in a Claude Code session):
+  "yes, file the ticket and open the PR".
 - **2026-12-03 — R-BTN-131: a check the stub cannot complete is transient (B-470).** Rule changed: R-BTN-131 (a
   standard stub's failed forge or git read in a pre-report check ends the leg `error.transient` with the read and
   its error); scenario S-BTN-375 (B-470) covers it. On 2026-12-03 B-403's dependency verdict was refused with "could not read

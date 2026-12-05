@@ -70,7 +70,7 @@ describe('the tickets cache', () => {
     }
     const cols = (await rows<{ name: string }>(`SELECT name FROM pragma_table_info('tickets')`)).map((c) => c.name);
     expect(cols).toEqual(['id', 'repository_id', 'local_id', 'path', 'title', 'project', 'status', 'node', 'queue', 'tags', 'requires_clause', 'operator_only',
-      'depends_on', 'blocked_by', 'repos', 'ord', 'rank', 'snapshot_sha', 'row_hash', 'since', 'holder', 'course_id', 'expedite', 'display', 'blocked_since', 'answer_lost',
+      'depends_on', 'blocked_by', 'repos', 'ord', 'rank', 'snapshot_sha', 'row_hash', 'since', 'holder', 'course_id', 'expedite', 'display', 'blocked_since',
       // B-183: the ticket's opaque version ('' when the source posts none) and stable key.
       'version', 'key',
       // B-127: the brief's mark (0040).
