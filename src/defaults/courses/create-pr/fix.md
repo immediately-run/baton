@@ -91,6 +91,10 @@ round reviews it.
   pushed head.
 - After handling all failures, report any that still reproduce on the default branch and where.
   If there is nothing to fix or merge, do not push just to trigger the gate again.
+- You run after a red home gate only while the merge candidate is still the tree that red tested:
+  when anyone has pushed since, or a default-branch move changes the merge, the gate runs again
+  first, without you. So a run that pushes nothing beyond the stub's merge fixed nothing; it
+  ends `blocked`, and the ticket waits for the owner.
 
 ## For each finding, most severe first
 
