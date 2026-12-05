@@ -3869,3 +3869,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-476's seventh run-tests was green and review approved (round 6 of 8); its merge leg runs (guard 2). B-492's fix leg (41 min in) and B-491's merge leg (9 s in) ended released:host-check within three minutes: the executor threw under the leg (claimRun.ts, not placement); no cause in the log or the history detail. B-501's review asked the owner (verdict owner, std:review-question@1): wait for B-140 to read protected workflow results (recommended), or have the trusted merge leg run the checks and write the exact-head attestation. No decision opened on the board: B-501 sits ready with fix next
 - **Resolution:** dispatched baton-sync (run 47532500855): B-491 ready for merge, B-492 ready for fix. B-501's question put to the owner in this session
 - **Autonomous handling:** -
+
+## 2026-12-05 16:19 — B-476 and B-291 merged by their merge legs
+
+- **Host:** bering
+- **Tickets:** B-476, B-291, B-400, B-477, B-492
+- **Why it was needed:** B-476 (#657) merged at 15:48 CET; its merge leg then failed verifying (GitHub 502 on /pulls) and released transient, but the sync saw the merge and closed it (archived on main). B-291 (#650) approved in review round 3 and merged by its merge leg (8878e84b), after six draft-ready losses this morning. B-400's run-tests green; review asked for changes (unconfirmed, synced, now in fix). B-477 claimed for implement. B-492 back in fix after the host-check
+- **Resolution:** dispatched baton-sync (run 47535302711) for B-400
+- **Autonomous handling:** -
