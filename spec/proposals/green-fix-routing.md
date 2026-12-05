@@ -5,7 +5,8 @@ description: "A red that is only the host's, then a fix leg with nothing to fix,
 
 # Proposal — routing a green fix back to the gate
 
-**Status:** proposal, not built. The owner decides it (the decisions are at the end). It amends
+**Status:** proposal, not built. The owner decided D2 to D6 on 2026-12-05 (the decisions are at
+the end); D1 is open. It amends
 the `create-pr` contract in [the standard courses](../../docs/standard-courses.mdx) and the
 course's own files. One sentence goes to
 [BATON_SPEC §5.8](../BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../BATON_SPEC/05-courses.md#sec-5-8)).
@@ -86,8 +87,8 @@ adding to it:
 - **A core rule** that "a commit after the last verdict queues `run-tests`" would make core know
   a course (values #3).
 - **Widening `pr-pushed`** to count a push after a red verdict still drops a `runner_pushers`
-  login and a claim's own commits. Neither stuck case would be seen. It is offered as decision D3,
-  for pushes by people.
+  login and a claim's own commits. Neither stuck case would be seen. The owner kept `pr-pushed`
+  as it is (D3).
 - **The reconcile leg** weighs evidence the sync keeps
   ([R-BTN-39](../BATON_SPEC/01-what-baton-is.md#sec-1),
   [R-BTN-203](../BATON_SPEC/04-tickets-syncs-board.md#sec-4-2)). A runner login's push is not
@@ -148,7 +149,7 @@ This part catches what part 1 misses.
   ([R-BTN-163](../BATON_SPEC/07-conditions.md#sec-7-3)) counts unchanged suspensions. A
   `not-the-change` end is an arrival, so it does not feed that count. Its own bound is once per
   red tree. The second one is held as `non-retryable:blocked`, which reaches the owner as
-  `baton.retries` does now. Decision D4 is whether it should also count toward no-progress.
+  `baton.retries` does now. It does not also count toward no-progress (D4).
 - **The home section.** The course contract (`docs/standard-courses.mdx`, `fix.md` and the
   output in `course.json`).
 
@@ -194,8 +195,14 @@ building. Its value is the highest.
 > The marker adds `Baton-Tests-Host-Flaky: <file> <seconds>…` and
 > `Baton-Tests-Host: <runner host>`, and the run's output `host-flaky` carries the same. A rerun
 > that fails, a failure that is not a timeout, more than five files, or no report leaves the
-> verdict red as now.
+> verdict red as now. Only the `run-tests` gate reruns: the merge leg's preflight takes its full
+> run's verdict as it does today, so a change merges only on a clean green (D5).
 
+- **Not at merge (D5).** A host-flaky green carries a ticket to review, never to a merge. The
+  merge preflight runs the whole suite again and reruns nothing; a red there that is not a
+  conflict still ends the merge leg `error.blocked`, as now. On a loaded host that holds the
+  merge for the owner, as B-377's and B-461's did; [B-481](../../tickets/B-481.mdx) is what
+  removes that.
 - **The bound.** Each rerun is bounded as the suite is, by B-464's bound: the leg's own, or the
   host's when larger. The reruns run inside the leg's five-hour ceiling. `run-tests` carries no
   `deadline_s` ([R-BTN-167](../BATON_SPEC/07-conditions.md#sec-7-5)). Where a repository sets one,
@@ -223,6 +230,7 @@ building. Its value is the highest.
 - A timed-out file that fails alone stays red.
 - Six files, or no report, stay red.
 - A repository without `test_rerun` behaves as today.
+- The merge preflight, red on the same declared timeouts, reruns nothing and refuses to merge.
 
 **Silent failures and the test that catches each.**
 
@@ -233,11 +241,13 @@ building. Its value is the highest.
 | A test script that ignores `$BATON_TEST_REPORT` and leaves an old report | the stub removes the path before the run, and a missing report is red. A unit case |
 | A repository's report names a file outside the candidate (`../`) | rerun files must resolve inside the scratch tree. A unit case |
 | The note is lost, and review sees a plain green | S-BTN-382 asserts the trailers and the output |
+| The rerun leaks into the merge preflight, which shares `checkCandidate` with the gate | S-BTN-382's merge-preflight case |
 
 **How the cases would have gone.** B-380's red `d306d3bd`, B-392's red `f4d29129` and B-379's
 red on vltava2 were all only S-BTN-12's `Test timed out in 30000ms`. All three would have been
-green with a host-flaky note, then reviewed. No fix leg would have run, no ticket would have been
-held, and the supervisor would not have needed the hand rule for B-377, B-461 or B-468.
+green with a host-flaky note, then reviewed. No fix leg would have run and no ticket would have
+been held at `fixed`. Their merges would still have needed a clean full run (D5): a preflight
+that timed out, as B-377's and B-461's runs did, still holds the merge for the owner.
 
 ## Part 4: the owner override stays the escape hatch
 
@@ -277,23 +287,26 @@ that. Part 1 also needs Baton's own `vitest.config.ts` change, which merges as o
 
 ## Decisions for the owner
 
-Each decision has a recommendation, and each can be answered with one letter.
+Each decision has a recommendation, and each can be answered with one letter. The owner
+answered D2 to D6 on 2026-12-05, in a Claude Code session: the recommendation for each, except
+D5, which is (b). D1 is open.
 
 - **D1. Order.** (a) Part 3, then 2, then 1, as above. *Recommended:* it frees B-380 and B-392
   soonest. (b) Part 1 first: it prevents the most, but holds the two tickets longest.
 - **D2. What part 1 may rescue.** (a) Only failures matching the repository's declared timeout
   pattern. *Recommended:* this covers every observed case and never launders an order-dependent
-  bug. (b) Any failure whose file passes alone.
+  bug. (b) Any failure whose file passes alone. **Decided: (a).**
 - **D3. People's pushes after a red.** (a) Leave `pr-pushed` as it is; part 3 covers these pushes
   at the next fix claim. *Recommended.* (b) Also widen `pr-pushed` to a push after a red gate, by
   a login not in `runner_pushers`, so a person's push queues `run-tests` without a fix claim.
+  **Decided: (a).**
 - **D4. A `not-the-change` end and no-progress.** (a) It does not feed `baton:no-progress`; its
   own once-per-tree bound holds. *Recommended:* this needs no core change. (b) It counts as an
-  unchanged suspension does.
+  unchanged suspension does. **Decided: (a).**
 - **D5. A host-flaky green before merge.** (a) The merge preflight may rescue in the same way. Its
   run is already a second full sample, and the note is on the PR. *Recommended.* (b) The merge
   preflight must be a clean green. On a loaded host, that blocks merges again, as it did for
-  B-377 and B-461.
+  B-377 and B-461. **Decided: (b).**
 - **D6. The live test.** (a) Retry B-392 then B-380 once part 3 runs on bering. *Recommended.*
   (b) Hold B-380 for part 2, as the handoff planned. That means it waits for both B-496 and the
-  resync.
+  resync. **Decided: (a).**

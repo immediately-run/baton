@@ -30,7 +30,7 @@ A red always sends a ticket to `fix`. On 2026-12-03 and 2026-12-04, S-BTN-12's t
 1. **The opt-in.** The course entry in `.baton/baton.json` declares `"test_rerun": {"timeout": "<pattern>"}`. The stub sets `BATON_TEST_REPORT=<path>` for the test script, removes that path before the run, and reads a JUnit XML report from it.
 2. **The rerun.** On a red, if every failing case's message matches the pattern and at most five files hold them, rerun each such file alone with `npm run <test_script> -- <file>`, each under the gate's bound (B-464). Files must resolve inside the scratch tree.
 3. **The verdict.** If every rerun passes, the verdict is green. The marker adds `Baton-Tests-Host-Flaky: <file> <seconds>…` and `Baton-Tests-Host: <host>`, and the run reports an output `host-flaky`. Anything else (a non-timeout failure, a rerun that fails, six or more files, no report, or a rerun that would outlive a `deadline_s`) stays red as today.
-4. **The merge preflight.** As the owner decides D5. The recommendation is that it rescues the same way.
+4. **Not the merge preflight.** Only the `run-tests` gate reruns. The merge leg's preflight takes its full run's verdict as today, so a change merges only on a clean green (the owner, 2026-12-05, D5 (b)). `checkCandidate` is shared, so the rerun is the gate's alone.
 5. **Baton's own repository opts in.** `vitest.config.ts` adds the `junit` reporter when `BATON_TEST_REPORT` is set, with the pattern `Test timed out in \d+ms`.
 6. **The contract.** `run-tests.md`, `docs/standard-courses.mdx`, and one sentence in R-BTN-131's bound bullet: the bound applies to each rerun.
 
@@ -42,6 +42,7 @@ A red always sends a ticket to `fix`. On 2026-12-03 and 2026-12-04, S-BTN-12's t
   - a timed-out file that fails alone stays red;
   - six files, a missing report and a stale report each stay red;
   - a repository without `test_rerun` is unchanged.
+  - the merge preflight, red on the same declared timeouts, reruns nothing and refuses to merge.
 - [ ] Unit cases: a hanging rerun is bounded and red, and a report naming `../x` is refused.
 - [ ] `npm run spec:impact -- R-BTN-131` checklist in the PR body; `npm test` and `npm run typecheck` are green.
 
