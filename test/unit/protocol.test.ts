@@ -38,7 +38,7 @@ const doneVariants = [
   { op: 'done', result: { reached, release: 'requested' } },
 ] satisfies ChannelRequest[];
 
-it('S-BTN-380: manifest result fields match the typed LegResult fields', () => {
+it('S-BTN-383: manifest result fields match the typed LegResult fields', () => {
   expect(Object.values(PROTOCOL).filter((entry) => entry.kind === 'result').map((entry) => entry.name).sort()).toEqual(keys(resultFields));
   for (const [field, sample] of Object.entries(resultFields)) {
     expect(accepts(sample, `result:${field}@1`), field).toBe(true);
@@ -47,7 +47,7 @@ it('S-BTN-380: manifest result fields match the typed LegResult fields', () => {
   expect(accepts({ cause: 'agent_concluded_absolute', ceiling_ms: 100 }, 'result:conclusion@1')).toBe(true);
 });
 
-it('S-BTN-380: manifest channel schemas match the typed request variants', () => {
+it('S-BTN-383: manifest channel schemas match the typed request variants', () => {
   expect(Object.values(PROTOCOL).filter((entry) => entry.kind === 'channel').map((entry) => entry.name).sort()).toEqual(keys(requests));
   for (const request of Object.values(requests)) {
     const id = `channel:${request.op}@1`;
@@ -64,7 +64,7 @@ it('S-BTN-380: manifest channel schemas match the typed request variants', () =>
   ]) expect(accepts(request, 'channel:done@1'), JSON.stringify(request)).toBe(false);
 });
 
-it('S-BTN-380: known context entries are refused on paths without a producer unless the read has a fallback', () => {
+it('S-BTN-383: known context entries are refused on paths without a producer unless the read has a fallback', () => {
   expect(unsupportedProtocol(['ctx:replay@1'], 'claim')).toBe('ctx:replay@1');
   expect(unsupportedProtocol(['ctx:replay@1'], 'replay')).toBeUndefined();
   expect(unsupportedProtocol(['?ctx:replay@1'], 'claim')).toBeUndefined();
@@ -74,7 +74,7 @@ it('S-BTN-380: known context entries are refused on paths without a producer unl
   expect(unsupportedProtocol(['?ctx:unknown@1'], 'claim')).toBe('ctx:unknown@1');
 });
 
-it('S-BTN-380: an output request carries exactly one inline value or pointer', () => {
+it('S-BTN-383: an output request carries exactly one inline value or pointer', () => {
   const id = 'channel:output@1';
   const name = 'url';
   const value = { url: 'https://example.test/work' };

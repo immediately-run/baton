@@ -441,7 +441,7 @@ const factOf = (reviews: PrFact['reviews'], pushes: number[]): PrFact => ({
 });
 
 
-describe('S-BTN-380: standard protocol', () => {
+describe('S-BTN-383: standard protocol', () => {
   it('enumerates the std registry, with unique legal capability names for both readers', () => {
     const entries = Object.values(PROTOCOL);
     expect(entries.filter((e) => e.kind === 'std').map((e) => e.id).sort()).toEqual(Object.keys(STD).sort());

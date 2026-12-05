@@ -1694,7 +1694,7 @@ describe('S-BTN-378 unsupported protocol entries', () => {
       now, log: vi.fn() }, state, null, () => ({ live: [], persisted: state.get().claims ?? [], epoch: 0, pendingRequests: 0 }), () => {});
   }
 
-  it('S-BTN-380: releases a stamped claim before advancing or running', async () => {
+  it('S-BTN-383: releases a stamped claim before advancing or running', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'baton-unsupported-'));
     try {
       const script = join(dir, 'plan.mjs');
@@ -1711,7 +1711,7 @@ describe('S-BTN-378 unsupported protocol entries', () => {
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 
-  it('S-BTN-380: declares its code even with an unresolved pinned source at another commit', () => {
+  it('S-BTN-383: declares its code even with an unresolved pinned source at another commit', () => {
     const dir = home();
     try {
       writeFileSync(join(dir, '.baton', 'baton.json'), JSON.stringify({ courses: [{ id: 'relay', source: `github:immediately-run/baton@${'b'.repeat(40)}:.baton/courses/standard-create-pr` }] }));
@@ -1734,7 +1734,7 @@ describe('S-BTN-378 unsupported protocol entries', () => {
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 
-  it('S-BTN-380: accepts both done request forms and refuses absent or conflicting endings', async () => {
+  it('S-BTN-383: accepts both done request forms and refuses absent or conflicting endings', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'baton-done-channel-'));
     try {
       const { run } = withRun({} as BatonApi, dir);
@@ -1751,7 +1751,7 @@ describe('S-BTN-378 unsupported protocol entries', () => {
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 
-  it('S-BTN-380: accepts inline and pointer output requests but not absent or mixed content', async () => {
+  it('S-BTN-383: accepts inline and pointer output requests but not absent or mixed content', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'baton-output-channel-'));
     try {
       const { run } = withRun({} as BatonApi, dir);

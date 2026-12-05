@@ -1,4 +1,4 @@
-// R-BTN-133, S-BTN-380: the leg/runner wire, independent of any home or course.
+// R-BTN-133, S-BTN-383: the leg/runner wire, independent of any home or course.
 import { STD } from './std.mjs';
 
 const string = { type: 'string' };

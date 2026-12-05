@@ -60,6 +60,30 @@ function previousConflict(ctx: LegCtx): string | undefined {
   }
 }
 
+/** B-495: the red the ticket's last home gate recorded, read from Baton's record: the newest
+ *  finished `run-tests` run in `previous_attempts` and the marker its close passed as evidence —
+ *  never a marker found on the branch, which an agent can write. A review round since, a green
+ *  gate, a marker this checkout cannot read, or one off the branch's history means none. */
+function recordedRed(ctx: LegCtx, head: string): { marker: string; tree: string } | undefined {
+  for (const attempt of ctx.previous_attempts ?? []) {
+    for (const leg of [...attempt.legs].reverse()) {
+      if (leg.outcome !== 'finished') continue;
+      if (leg.leg === 'review' || leg.leg === 'review-resolution' || leg.leg === 'adjudicate') return undefined;
+      if (leg.leg !== 'run-tests') continue;
+      const marker = leg.evidence;
+      if (typeof marker !== 'string' || !/^[0-9a-f]{40}$/.test(marker)) return undefined;
+      try {
+        if (!isAncestor(ctx.workdir, marker, head)) return undefined;
+        const trailers = trailersOf(gitAt(ctx.workdir, ['show', '-s', '--format=%B', marker]));
+        const tree = trailers['Baton-Tested-Tree'];
+        return trailers['Baton-Tests'] === 'red' && typeof tree === 'string' && (tree === 'conflict' || /^[0-9a-f]{40}$/.test(tree))
+          ? { marker, tree } : undefined;
+      } catch { return undefined; }
+    }
+  }
+  return undefined;
+}
+
 function priorReviewHead(ctx: LegCtx, tested: string): string {
   // A green retest after approval pushes an empty marker without changing the review.
   // Peel only recorded retests on this head's chain, stopping at the actual review round:
@@ -350,10 +374,31 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       const changedCandidate = merged !== head && (failedGate || preparation) && (failedTree && failedTree !== 'conflict'
         ? gitAt(ctx.workdir, ['rev-parse', `${merged}^{tree}`]).trim() !== failedTree
         : !!red['Baton-Tested-Base'] && red['Baton-Tested-Base'] !== base && failedTree === 'conflict');
+      // B-495: the red Baton recorded, never a marker on the branch, names the tree a fix must
+      // change. When the candidate is still that tree, B-231's check holds whatever markers anyone
+      // has pushed since: a hand-written red naming another tree no longer switches it off.
+      const lastRed = redEdge && pushes && !ownerFix && outcome === 'clean' && !resolution ? recordedRed(ctx, head) : undefined;
+      const now = lastRed ? gitAt(ctx.workdir, ['rev-parse', `${merged}^{tree}`]).trim() : undefined;
+      const unchangedSinceRed = !!lastRed && now === lastRed.tree;
       preparedFix = { branch, oid: merged, start: head, conflict: resolution,
         mayWait: !resolution && outcome === 'clean' && (ctx.station === 'reviewed' || !!ownerFix)
           && (red['Baton-Tests'] === 'green' || (!!ownerFix && !failedGate && !preparation)),
-        mustPush: !!pushes && !!(failedGate || preparation || (redEdge && !ownerFix && otherRepos.length === 0)) && !changedCandidate };
+        mustPush: !!pushes && (unchangedSinceRed
+          || (!!(failedGate || preparation || (redEdge && !ownerFix && otherRepos.length === 0)) && !changedCandidate)) };
+      // B-495: a fix after a red home gate whose candidate is no longer the tree that red tested —
+      // a push since, by anyone (a person, a supervisor under a runner's login, an earlier claim),
+      // or a default-branch move that changes the merge — has something for the gate to judge
+      // first. It retests without starting an agent; an unchanged tree runs the agent under
+      // B-231's check above. The prepared merge is already on origin (prepareFix pushed it).
+      if (lastRed && now && now !== lastRed.tree) {
+        const fixHead = gitAt(ctx.workdir, ['ls-remote', '--heads', 'origin', `refs/heads/${branch}`]).trim().split('\t')[0];
+        if (fixHead === merged) {
+          if (process.env.BATON_VERBOSE) process.stderr.write(`baton: ${course}/${leg} ticket ${ctx.item.id}: ${branch} moved since the red at ${lastRed.marker.slice(0, 10)}; retesting, no agent\n`);
+          return { ...positionOf(spec), suspend: true, fixHead,
+            detail: `Retest, no agent (B-495): the candidate moved since the red at ${lastRed.marker.slice(0, 12)} (tree ${lastRed.tree.slice(0, 12)} to ${now.slice(0, 12)}).`,
+            outputs: [fixStartOutput(FIX_START, { repository: ctx.forge_home?.path ?? homeSlug(ctx.workdir) ?? 'origin', sha: head })] };
+        }
+      }
     }
   }
   const waived = ctx.decision_answers?.some((a) => a.decision === UNREACHABLE && a.answer === 'skip');

@@ -413,7 +413,7 @@ describe('the kit\'s schema half (B-52)', () => {
 });
 
 
-it('S-BTN-380: the kit rejects missing stamp and inherited standard schema capabilities', () => {
+it('S-BTN-383: the kit rejects missing stamp and inherited standard schema capabilities', () => {
   const schema = 'roadmap-pr:question@1';
   const k = input({ proposed: { ...roadmapPr, legs: { ...roadmapPr.legs,
     review: { ...roadmapPr.legs.review, outputs: { question: { schema } } },

@@ -2,7 +2,7 @@ import { it, expect } from 'vitest';
 import { advance, claimItem, course, cutover, endClaim, Git, placed, register, runnerCall } from '../helpers';
 import { protocolCapability, PROTOCOL } from '../../src/shared/protocol.mjs';
 
-it('S-BTN-380: rule 4 matches protocol needs at offer and advance', async () => {
+it('S-BTN-383: rule 4 matches protocol needs at offer and advance', async () => {
   const capability = protocolCapability(PROTOCOL['std:review-question@1']);
   const original = course();
   const file = original.course;

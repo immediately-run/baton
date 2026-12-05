@@ -2,7 +2,7 @@ import { protocolCapabilities, stampedProtocolEntry, type ProtocolEntry } from '
 import { baseChain, type Resolve, type Schema } from '../shared/schema.mjs';
 import { stdSchema } from '../shared/std.mjs';
 
-// S-BTN-380: the common runtime paths and the additional messages of individual legs.
+// S-BTN-383: the common runtime paths and the additional messages of individual legs.
 const IDs = (kind: string, names: readonly string[]) => names.map((name) => `${kind}:${name}@1`);
 const optional = (names: readonly string[]) => IDs('?ctx', names);
 const common = [...IDs('ctx', ['checkout', 'ticket', 'leg', 'claim.station', 'claim.nonce', 'snapshot', 'sourced_course']), ...optional(['run_id', 'signed_control'])];

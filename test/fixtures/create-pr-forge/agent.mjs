@@ -27,6 +27,8 @@ if (leg === 'implement') {
   }
   console.log(`${verdict} ${pr}`);
 } else if (leg === 'fix') {
+  // B-495: a fix that should have retested without an agent fails if its agent starts.
+  if (process.env.TEST_FIX_NOT_RUN) { console.error('the fix agent ran'); process.exit(3); }
   if (process.env.TEST_FIX_NOOP) process.exit(0);
   const branch = process.env.TEST_FIX_BRANCH ?? 'claude/T-1-fixture';
   if (git('branch', '--show-current').trim() !== branch) throw new Error('fix did not start on the PR branch');

@@ -3365,6 +3365,26 @@ function previousConflict(ctx2) {
     }
   }
 }
+function recordedRed(ctx2, head) {
+  for (const attempt of ctx2.previous_attempts ?? []) {
+    for (const leg of [...attempt.legs].reverse()) {
+      if (leg.outcome !== "finished") continue;
+      if (leg.leg === "review" || leg.leg === "review-resolution" || leg.leg === "adjudicate") return void 0;
+      if (leg.leg !== "run-tests") continue;
+      const marker = leg.evidence;
+      if (typeof marker !== "string" || !/^[0-9a-f]{40}$/.test(marker)) return void 0;
+      try {
+        if (!isAncestor(ctx2.workdir, marker, head)) return void 0;
+        const trailers = trailersOf(gitAt(ctx2.workdir, ["show", "-s", "--format=%B", marker]));
+        const tree = trailers["Baton-Tested-Tree"];
+        return trailers["Baton-Tests"] === "red" && typeof tree === "string" && (tree === "conflict" || /^[0-9a-f]{40}$/.test(tree)) ? { marker, tree } : void 0;
+      } catch {
+        return void 0;
+      }
+    }
+  }
+  return void 0;
+}
 function priorReviewHead(ctx2, tested) {
   let head = tested;
   for (const attempt of ctx2.previous_attempts ?? []) {
@@ -3619,14 +3639,31 @@ The stub left an in-progress merge on ${branch}: resolve its conflicts first, re
       const preparation = unchangedPreparations(commits, markers).get(head);
       const failedTree = preparation?.tree ?? red["Baton-Tested-Tree"];
       const changedCandidate = merged !== head && (failedGate || preparation) && (failedTree && failedTree !== "conflict" ? gitAt(ctx2.workdir, ["rev-parse", `${merged}^{tree}`]).trim() !== failedTree : !!red["Baton-Tested-Base"] && red["Baton-Tested-Base"] !== base && failedTree === "conflict");
+      const lastRed = redEdge && pushes && !ownerFix && outcome === "clean" && !resolution ? recordedRed(ctx2, head) : void 0;
+      const now = lastRed ? gitAt(ctx2.workdir, ["rev-parse", `${merged}^{tree}`]).trim() : void 0;
+      const unchangedSinceRed = !!lastRed && now === lastRed.tree;
       preparedFix = {
         branch,
         oid: merged,
         start: head,
         conflict: resolution,
         mayWait: !resolution && outcome === "clean" && (ctx2.station === "reviewed" || !!ownerFix) && (red["Baton-Tests"] === "green" || !!ownerFix && !failedGate && !preparation),
-        mustPush: !!pushes && !!(failedGate || preparation || redEdge && !ownerFix && otherRepos.length === 0) && !changedCandidate
+        mustPush: !!pushes && (unchangedSinceRed || !!(failedGate || preparation || redEdge && !ownerFix && otherRepos.length === 0) && !changedCandidate)
       };
+      if (lastRed && now && now !== lastRed.tree) {
+        const fixHead = gitAt(ctx2.workdir, ["ls-remote", "--heads", "origin", `refs/heads/${branch}`]).trim().split("	")[0];
+        if (fixHead === merged) {
+          if (process.env.BATON_VERBOSE) process.stderr.write(`baton: ${course}/${leg} ticket ${ctx2.item.id}: ${branch} moved since the red at ${lastRed.marker.slice(0, 10)}; retesting, no agent
+`);
+          return {
+            ...positionOf(spec),
+            suspend: true,
+            fixHead,
+            detail: `Retest, no agent (B-495): the candidate moved since the red at ${lastRed.marker.slice(0, 12)} (tree ${lastRed.tree.slice(0, 12)} to ${now.slice(0, 12)}).`,
+            outputs: [fixStartOutput(FIX_START, { repository: ctx2.forge_home?.path ?? homeSlug(ctx2.workdir) ?? "origin", sha: head })]
+          };
+        }
+      }
     }
   }
   const waived = ctx2.decision_answers?.some((a) => a.decision === UNREACHABLE && a.answer === "skip");

@@ -324,7 +324,8 @@ finishing its running leg at an end station only), `detail`, `ended_at_sha` (R-B
   particular activity kind.
   - The claim response for a ticket with earlier ended claims carries `previous_attempts`,
     newest first, each `{claim_id, status, end_reason, detail, ended_at, ended_at_sha?, resume, legs}`,
-    `legs` naming each run's `run_id` (R-BTN-63). The proposed `BATON_RESUME` data file is not
+    `legs` naming each run's `run_id` (R-BTN-63) and, for a run that finished or gave up with
+    one, the `evidence` its advance or end passed. The proposed `BATON_RESUME` data file is not
     built (R-BTN-144). The claim response and leg context also carry `person_answer` when the
     current question has an applied answer: its leg, option, answer time and writer.
   - The ticket history read (R-BTN-81) serves the records pruned to its *reader*, so a claim

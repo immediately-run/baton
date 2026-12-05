@@ -359,7 +359,7 @@ describe('S-BTN-242 the queue command and the provenance\'s shape', () => {
 });
 
 
-it.each(['std:future-message@1', 'ctx:claim.offered_leg@1'])('S-BTN-380: a local order stays queued on unsupported %s', async (entry) => {
+it.each(['std:future-message@1', 'ctx:claim.offered_leg@1'])('S-BTN-383: a local order stays queued on unsupported %s', async (entry) => {
   legs();
   home.write('.baton/courses/relay/legs/build.mjs', `// baton-protocol: ${entry}\n${legFile("return { reached: 'built' };")}`);
   home.commit();

@@ -9,7 +9,7 @@ The [verdict](https://github.com/immediately-run/baton/pull/680#issuecomment-744
 
 | Finding | Disposition |
 |---|---|
-| [Blocking: context paths overstated availability](https://github.com/immediately-run/baton/pull/680#discussion_r4812020012) | Fixed. The manifest distinguishes producers, conditional fields and fallback reads. S-BTN-380 covers known entries on the wrong path and derives required coverage from the manifest. |
+| [Blocking: context paths overstated availability](https://github.com/immediately-run/baton/pull/680#discussion_r4812020012) | Fixed. The manifest distinguishes producers, conditional fields and fallback reads. S-BTN-383 covers known entries on the wrong path and derives required coverage from the manifest. |
 | [Blocking: aliases and namespace imports bypassed lint](https://github.com/immediately-run/baton/pull/680#discussion_r4812020025) | Fixed. Lint follows lexical bindings and arguments to local helpers, and checks member and destructured uses of schema constants. |
 | [Blocking: graph generation ignored declared schema bases](https://github.com/immediately-run/baton/pull/680#discussion_r4812020040) | Fixed. The renderer, home rebuild and kit share graph and schema-base computation. A rendered fixture has a schema-only need. |
 | [Blocking: done accepted absent or conflicting endings in the manifest](https://github.com/immediately-run/baton/pull/680#discussion_r4812020070) | Fixed. The schema and type require direct or nested results and forbid conflicting ending markers; fixtures cover schema and handler behavior. |
