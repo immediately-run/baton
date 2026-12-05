@@ -3885,3 +3885,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-491 (runner and CLI side of B-288's adoption removal) merged by its merge leg, about six hours after the split, so B-493 can start; B-291 done at merged. B-400's fix ended at fixed and it is in run-tests again
 - **Resolution:** none needed
 - **Autonomous handling:** -
+
+## 2026-12-05 16:56 — The owner answers B-501: wait for B-140
+
+- **Host:** bering
+- **Tickets:** B-501
+- **Why it was needed:** The owner, 2026-12-05, to B-501's review question: "Wait for B-140". #679's head 8a37f356 already implements that option; its review had no ordinary blockers and CI passes. The review did not approve the head (verdict owner), and the leg left the spec history entry for the owner (shared aggregate)
+- **Resolution:** relayed the answer as a comment on #679, marked as relayed. Asked the owner whether to land #679 by hand (add the history entry, run every check, merge) rather than let a fix leg run with nothing to change (B-231 would block it)
+- **Autonomous handling:** -
