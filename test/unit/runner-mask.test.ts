@@ -42,6 +42,27 @@ describe('S-BTN-378 refused-output JSON masking', () => {
     const outputs = [{ value: 111 }, { value: 222 }];
     expect(JSON.parse(maskedOutputsJson(outputs, [JSON.stringify(outputs)]))).toEqual([]);
   });
+
+  it('preserves independent envelopes around overlapping cross-entry matches', () => {
+    const first = { value: 'keep before' };
+    const last = { value: 'keep after' };
+    const affected = [{ value: 111 }, { value: 222 }, { value: 333 }];
+    const literals = [affected.slice(0, 2), affected.slice(1)].map((pair) => JSON.stringify(pair).slice(1, -1));
+    const result = maskedOutputsJson([first, ...affected, last], literals);
+    for (const literal of literals) expect(result).not.toContain(literal);
+    expect(JSON.parse(result)).toEqual([first, last]);
+  });
+
+  it('rechecks literals made adjacent by an envelope removal', () => {
+    const before = { value: 'before' };
+    const after = { value: 'after' };
+    const removed = [{ value: 314159 }, { value: 265358 }];
+    const independent = { value: 'keep' };
+    const literals = [removed, [before, after]].map((pair) => JSON.stringify(pair).slice(1, -1));
+    const result = maskedOutputsJson([before, ...removed, after, independent], literals);
+    for (const literal of literals) expect(result).not.toContain(literal);
+    expect(JSON.parse(result)).toEqual([independent]);
+  });
 });
 
 describe('class 7 by name (R-BTN-144; S-BTN-98, redaction slice)', () => {

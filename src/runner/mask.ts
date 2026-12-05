@@ -168,9 +168,28 @@ export function maskedOutputsJson(outputs: readonly unknown[], secrets: readonly
     // A match spanning siblings (or involving a field name) may require masking their parent.
     return matches(JSON.stringify(masked)) ? '***' : masked;
   };
-  const masked = redact(JSON.parse(json));
-  // The publisher expects an array even when the match spans the entire output list.
-  return Array.isArray(masked) ? JSON.stringify(masked) : '[]';
+  // An archive is a list of independent envelopes. For a match that survives masking
+  // within each envelope, omit only those whose serialized text the match touches.
+  let entries = (JSON.parse(json) as unknown[]).map((entry) => JSON.stringify(redact(entry)));
+  while (entries.length > 0) {
+    const masked = `[${entries.join(',')}]`;
+    const spans = literalSpans(masked, literals);
+    if (spans.length === 0) return masked;
+    let start = 1;
+    let span = 0;
+    const remaining = entries.filter((entry) => {
+      const end = start + entry.length;
+      while (span < spans.length && spans[span][1] <= start) span++;
+      const keep = span === spans.length || spans[span][0] >= end;
+      start = end + 1;
+      return keep;
+    });
+    // Class-7 literals are at least eight bytes, so each match touches an envelope.
+    if (remaining.length === entries.length) throw new Error('Cannot mask refused-output JSON framing');
+    // Scan again: removing envelopes can bring two other envelopes together.
+    entries = remaining;
+  }
+  return '[]';
 }
 
 const maskLiteralsAndBearers = (text: string, secrets: readonly string[]): string =>

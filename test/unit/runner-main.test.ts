@@ -1718,13 +1718,16 @@ describe('S-BTN-378 unsupported protocol entries', () => {
       const publisherHostNamed = 'synthetic value named only by runner.json';
       const publisherNumber = 12345678;
       const publisherComposite = [314159, 265358];
+      const affected = ['left', 'right'].map((name) => ({ ...outputs[0], name, value: `${name} envelope` }));
+      const publisherCrossEntry = JSON.stringify(affected).slice(1, -1);
+      const independent = { ...outputs[0], name: 'independent', value: 'independent envelope' };
       const refusedOutputs = [{ ...outputs[0], value: {
         text: `useful work: ${publisherToken}, ${publisherNamed}, ${publisherHostNamed}`,
         numbers: [publisherNumber, 42],
         composite: publisherComposite,
         [publisherNamed]: 'unaffected value',
         '***': 'existing field',
-      } }];
+      } }, ...affected, independent];
       let now = Date.parse('2026-12-03T11:00:00Z');
       await setClock(now);
       const board = new Git();
@@ -1773,16 +1776,17 @@ describe('S-BTN-378 unsupported protocol entries', () => {
           execFileSync(process.execPath, args, { env: { ...env, BATON_PARENT: String(id), BATON_LEG_MASK_ENV: '["ARCHIVE_TEST_NAMED"]',
             BATON_CONFIG: config, ARCHIVE_TEST_TOKEN: publisherToken, ARCHIVE_TEST_NAMED: publisherNamed,
             ARCHIVE_TEST_HOST_NAMED: publisherHostNamed, ARCHIVE_TEST_NUMBER_TOKEN: String(publisherNumber),
-            ARCHIVE_TEST_COMPOSITE_TOKEN: JSON.stringify(publisherComposite) },
+            ARCHIVE_TEST_COMPOSITE_TOKEN: JSON.stringify(publisherComposite), ARCHIVE_TEST_CROSS_ENTRY_TOKEN: publisherCrossEntry },
             stdio: ['ignore', 'pipe', 'pipe'] });
           const blob = git('-C', remote, 'show', `HEAD:${path}`);
           expect(blob).not.toContain(publisherHostNamed);
           expect(blob).not.toContain(JSON.stringify(publisherComposite));
           const archived = JSON.parse(blob);
           expect(archived).toMatchObject({ claim_id: claim, refused_run: run_id });
+          expect(archived.outputs_json).not.toContain(publisherCrossEntry);
           expect(JSON.parse(archived.outputs_json)).toEqual([{ ...outputs[0], value: {
             text: 'useful work: ***, ***, ***', numbers: ['***', 42], composite: '***', '*** (2)': 'unaffected value', '***': 'existing field',
-          } }]);
+          } }, independent]);
           state.set({ runner_id: id, secret, claims: [{ id: claim, ticket_id: 'docs:T-1', nonce: offered.nonce as string }] });
           archiveSidecar = withSidecar(api, state, () => now);
           await archiveSidecar.tick();
