@@ -3877,3 +3877,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-476 (#657) merged at 15:48 CET; its merge leg then failed verifying (GitHub 502 on /pulls) and released transient, but the sync saw the merge and closed it (archived on main). B-291 (#650) approved in review round 3 and merged by its merge leg (8878e84b), after six draft-ready losses this morning. B-400's run-tests green; review asked for changes (unconfirmed, synced, now in fix). B-477 claimed for implement. B-492 back in fix after the host-check
 - **Resolution:** dispatched baton-sync (run 47535302711) for B-400
 - **Autonomous handling:** -
+
+## 2026-12-05 16:47 — B-491 merged: the first B-288 piece done
+
+- **Host:** bering
+- **Tickets:** B-491, B-291, B-400
+- **Why it was needed:** B-491 (runner and CLI side of B-288's adoption removal) merged by its merge leg, about six hours after the split, so B-493 can start; B-291 done at merged. B-400's fix ended at fixed and it is in run-tests again
+- **Resolution:** none needed
+- **Autonomous handling:** -
