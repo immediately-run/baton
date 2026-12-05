@@ -801,13 +801,23 @@ function isFreeText(v, max = FREE_TEXT_MAX) {
   return typeof v === "string" && v.length > 0 && v.length <= max && !/[\u0000-\u001f\u007f-\u009f<>{}]/.test(v);
 }
 
-// src/shared/schema.mjs
-var SCHEMA_ID = /^(std|[a-z][a-z0-9-]{0,39}):([A-Za-z][A-Za-z0-9._-]{0,63})@(0|[1-9][0-9]{0,5})$/;
-var SCHEMA_MAX_BYTES = 32 * 1024;
-var VALUE_MAX_BYTES = 4096;
-function parseSchemaId(id) {
-  const m = typeof id === "string" ? SCHEMA_ID.exec(id) : null;
-  return m ? { prefix: m[1], name: m[2], version: Number(m[3]) } : null;
+// src/core/links.ts
+var SEGMENT = /^[A-Za-z0-9_.-]{1,100}$/;
+function isForgePath(forge, path) {
+  const segs = path.split("/");
+  const [min, max] = FORGE_SHAPES[forge].depth;
+  if (segs.length < min || segs.length > max) return false;
+  return segs.every((s) => SEGMENT.test(s) && s !== "." && s !== ".." && !s.toLowerCase().endsWith(".git"));
+}
+function isWebBase(forge, webBase, path) {
+  if (!hasPrs(forge)) return false;
+  const u = cleanUrl(webBase, false);
+  return u !== null && !webBase.endsWith("/") && u.pathname.slice(1).toLowerCase() === path.toLowerCase() && isForgePath(forge, u.pathname.slice(1));
+}
+function isPullRequestUrl(forge, url, webBase) {
+  if (!underWebBase(url, webBase)) return false;
+  const rest2 = new URL(url).pathname.slice(new URL(webBase).pathname.length);
+  return hasPrs(forge) && prSuffix(forge).test(rest2) && !url.includes("?");
 }
 
 // src/shared/vocabulary.mjs
@@ -850,6 +860,15 @@ var RESOURCES = [
 ];
 var CLAUSE_NAMES = [.../* @__PURE__ */ new Set([...CAPABILITIES, ...Object.keys(ROLES), ...RESOURCES])];
 var AGENT_HOLDS = /* @__PURE__ */ new Set([...CAPABILITIES, "agent-venue", "mcp-chrome", "local-host", "npm-publish", "baton-worker", "none"]);
+
+// src/shared/schema.mjs
+var SCHEMA_ID = /^(std|[a-z][a-z0-9-]{0,39}):([A-Za-z][A-Za-z0-9._-]{0,63})@(0|[1-9][0-9]{0,5})$/;
+var SCHEMA_MAX_BYTES = 32 * 1024;
+var VALUE_MAX_BYTES = 4096;
+function parseSchemaId(id) {
+  const m = typeof id === "string" ? SCHEMA_ID.exec(id) : null;
+  return m ? { prefix: m[1], name: m[2], version: Number(m[3]) } : null;
+}
 
 // src/core/decisionTypes.ts
 var TICKET_DEPENDENCY_SCHEMA = "std:ticket-dependency@1";
@@ -1122,25 +1141,6 @@ var readsRepo = (t, f, home) => {
 function ticketOwns(t, pr, patterns, repository) {
   if (!readsRepo(t, pr, repository)) return false;
   return prRefs(t.course?.prs ?? [], repository).some((r) => refNames(r, pr, repository)) || pr.sameRepository !== false && patterns.some((p) => branchMatches(p.replace(/\{ticket\}/g, t.id), pr.head));
-}
-
-// src/core/links.ts
-var SEGMENT = /^[A-Za-z0-9_.-]{1,100}$/;
-function isForgePath(forge, path) {
-  const segs = path.split("/");
-  const [min, max] = FORGE_SHAPES[forge].depth;
-  if (segs.length < min || segs.length > max) return false;
-  return segs.every((s) => SEGMENT.test(s) && s !== "." && s !== ".." && !s.toLowerCase().endsWith(".git"));
-}
-function isWebBase(forge, webBase, path) {
-  if (!hasPrs(forge)) return false;
-  const u = cleanUrl(webBase, false);
-  return u !== null && !webBase.endsWith("/") && u.pathname.slice(1).toLowerCase() === path.toLowerCase() && isForgePath(forge, u.pathname.slice(1));
-}
-function isPullRequestUrl(forge, url, webBase) {
-  if (!underWebBase(url, webBase)) return false;
-  const rest2 = new URL(url).pathname.slice(new URL(webBase).pathname.length);
-  return hasPrs(forge) && prSuffix(forge).test(rest2) && !url.includes("?");
 }
 
 // src/defaults/forges/github-comment.ts
@@ -2437,7 +2437,7 @@ function readGit(run2, checkout, args, what) {
     throw unread(what, e);
   }
 }
-function ticketRepositories(text, reposMap) {
+function ticketRepositories2(text, reposMap) {
   const fm = text == null ? null : parseFrontmatter(text);
   return strList(fm?.repos).map((r) => resolveTicketRepo(r, reposMap)).filter((r) => r !== null);
 }
@@ -3150,7 +3150,7 @@ async function runAgent(ctx, { course, leg, names, spec, readsOnly: readsOnly2, 
   const settings = JSON.parse(show(ctx.checkout, settingsSha, ".baton/baton.json"));
   const entry = courseEntry(settings, course);
   const ticketText = verify || pushes || reconcile ? ticketTextOf(ctx) : null;
-  const repositories = ticketRepositories(ticketText, settings.repos);
+  const repositories = ticketRepositories2(ticketText, settings.repos);
   const fix = course === "create-pr" && leg === "fix";
   const merge = course === "create-pr" && leg === "merge";
   if (fix) {
@@ -3503,7 +3503,7 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
           checkout: ctx.checkout,
           ticket: ctx.ticket,
           ticketText,
-          repositories: ticketRepositories(ticketText, settings.repos),
+          repositories: ticketRepositories2(ticketText, settings.repos),
           branchPatterns: patterns,
           branch: ticketsBranch(ctx.checkout, ctx.default_branch ?? null),
           from: ctx.claim?.station ?? "",
@@ -3555,7 +3555,7 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
       const on = names ? answer?.pr ?? (PR_URL.test(last) ? last : null) : null;
       const concluded = conclusion ? { conclusion } : {};
       if (verify === "merged") {
-        const merged = await verifyPrsMerged({ checkout: ctx.checkout, ticket: ctx.ticket, forge_home: ctx.forge_home, forge_repositories: ctx.forge_repositories, branchPatterns: patterns, repositories: ticketRepositories(ticketText, settings.repos), prRefs: ticketPrRefs(ticketText) }, legRun);
+        const merged = await verifyPrsMerged({ checkout: ctx.checkout, ticket: ctx.ticket, forge_home: ctx.forge_home, forge_repositories: ctx.forge_repositories, branchPatterns: patterns, repositories: ticketRepositories2(ticketText, settings.repos), prRefs: ticketPrRefs(ticketText) }, legRun);
         if (process.env.BATON_VERBOSE) process.stderr.write(`${heading}the forge verified ${merged.join(", ")} merged, none open, on a branch matching ${patterns.join(" or ")}
 `);
       } else if (verify === "pr") {
@@ -3670,7 +3670,7 @@ async function runTests(ctx, course, leg, shipped) {
   const id = bareTicketId(ctx.ticket);
   const entry = courseEntry(settings, course);
   const ticketText = ticketTextOf(ctx);
-  const siblings = ticketRepositories(ticketText, settings.repos);
+  const siblings = ticketRepositories2(ticketText, settings.repos);
   const merged = await alreadyMerged(ctx, entry, siblings, ticketText);
   if (merged) return merged;
   const selected = await gateBranch(ctx, entry, siblings, ticketText);

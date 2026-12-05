@@ -7064,9 +7064,6 @@ var PR_URL = new RegExp(`^https?://[^/\\s?#]+(?:${PR_FORGES.map((forge) => {
   return `((?:/[A-Za-z0-9_.-]{1,100}){${min},${max}})${suffix(forge)}`;
 }).join("|")})$`);
 
-// src/shared/schema.mjs
-var SCHEMA_MAX_BYTES = 32 * 1024;
-
 // src/shared/vocabulary.mjs
 var CAPABILITIES = [
   "authentication",
@@ -7107,6 +7104,9 @@ var RESOURCES = [
 ];
 var CLAUSE_NAMES = [.../* @__PURE__ */ new Set([...CAPABILITIES, ...Object.keys(ROLES), ...RESOURCES])];
 var AGENT_HOLDS = /* @__PURE__ */ new Set([...CAPABILITIES, "agent-venue", "mcp-chrome", "local-host", "npm-publish", "baton-worker", "none"]);
+
+// src/shared/schema.mjs
+var SCHEMA_MAX_BYTES = 32 * 1024;
 
 // src/core/course.ts
 var VOCABULARY = /* @__PURE__ */ new Set([...Object.keys(ROLES), ...Object.values(ROLES).flat(), "human-operator", "none"]);

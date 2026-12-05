@@ -111,9 +111,6 @@ var BatonError = class extends Error {
   extra;
 };
 
-// src/shared/schema.mjs
-var SCHEMA_MAX_BYTES = 32 * 1024;
-
 // src/shared/vocabulary.mjs
 var CAPABILITIES = [
   "authentication",
@@ -154,6 +151,9 @@ var RESOURCES = [
 ];
 var CLAUSE_NAMES = [.../* @__PURE__ */ new Set([...CAPABILITIES, ...Object.keys(ROLES), ...RESOURCES])];
 var AGENT_HOLDS = /* @__PURE__ */ new Set([...CAPABILITIES, "agent-venue", "mcp-chrome", "local-host", "npm-publish", "baton-worker", "none"]);
+
+// src/shared/schema.mjs
+var SCHEMA_MAX_BYTES = 32 * 1024;
 
 // src/core/decisionTypes.ts
 var TICKET_DEPENDENCY_SCHEMA = "std:ticket-dependency@1";
