@@ -16,6 +16,7 @@ export async function seedRetiredMirrorPolicy() {
   const [version] = await rows<{ policy_json: string }>("SELECT policy_json FROM repository_policies WHERE repository_id = 'docs'");
   const doc = JSON.parse(version.policy_json);
   doc.refs.baton = ['mirror'];
+  doc.refs.tags = Array(5).fill('human'); // The former five-entry limit allowed duplicates.
   const policyJson = canonicalJson(doc);
   const hash = sha256HexSync(policyJson);
   await rows('DROP TRIGGER repository_policies_no_update');

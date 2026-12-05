@@ -39,4 +39,3 @@ function eventClaim(store: Store, id: number) {
   }
   return out;
 }
-

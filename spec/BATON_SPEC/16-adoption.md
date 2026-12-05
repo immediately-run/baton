@@ -4,8 +4,8 @@ description: "Legacy, removed with its code (R-BTN-193)."
 ---
 ## 16. Adoption
 
-Legacy, removed with its code (R-BTN-193). This section states what the built cutover and
-mirror code still does for a repository that coordinated its claims through git before Baton.
+Legacy, removed with its code (R-BTN-193). This section states what the remaining cutover
+code does for a repository that coordinated its claims through git before Baton.
 A newly registered repository that starts cut over needs none of it. The section, and every passage
 elsewhere that serves only it, is deleted when the code is removed.
 

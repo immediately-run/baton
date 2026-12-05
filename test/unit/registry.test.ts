@@ -9,6 +9,7 @@ import { branchMatches } from '../../src/core/claims';
 import { checkRegistry } from '../../src/core/courses';
 import type { DispatchTarget } from '../../src/core/ports';
 import { rows, withCore, retireRepositoryIn, setUnblockedTriggerIn, SYNC_REPO_PATH } from '../helpers';
+import { makeKey } from '../lib/sshKeys';
 
 const OPS = { id: 'ops', github: 'immediately-run/ops', default_branch: 'trunk', sync_workflow: '.github/workflows/sync.yml' };
 const claimsOf = (repository: string, workflow: string, branch = 'trunk') =>
@@ -69,6 +70,35 @@ describe('the registry', () => {
       expect(() => seed({ id: 'x' })).toThrow(/array/);
       expect(() => seed([{ id: 'bad id' }])).toThrow(expect.objectContaining({ code: 'invalid-params' }));
     });
+  });
+
+  it('S-BTN-26: a legacy seed starts twice without registering any mirror authority', async () => {
+    const sync = await makeKey('ssh-ed25519', 'seed-sync');
+    const mirror = await makeKey('ssh-ed25519', 'retired-seed-mirror');
+    const gitlab = {
+      id: 'lab', github: 'group/project', forge: 'gitlab', default_branch: 'main',
+      web_base: 'https://gitlab.example.test/group/project', remote: 'https://gitlab.example.test/group/project.git',
+      ci_identity: { kind: 'gitlab-ci', issuer: 'https://gitlab.example.test', mirror: false },
+    };
+    const configured = { ...OPS, mirror_workflow: null };
+    const keyed = { ...OPS, sync_keys: [{ public_key: sync.publicKey, role: 'sync' }, { public_key: mirror.publicKey, role: 'mirror' }] };
+    for (const entry of [configured, gitlab, keyed]) {
+      expect(() => checkRegistration(entry)).toThrow(expect.objectContaining({ code: 'invalid-params' }));
+    }
+    const config = {
+      BATON_ORIGIN: 'https://baton.example.test', OIDC_ISSUER: 'https://issuer.example.test', OIDC_JWKS_URL: 'https://issuer.example.test/keys',
+      BATON_REPOSITORIES: JSON.stringify([{ ...configured, sync_keys: keyed.sync_keys }, gitlab]),
+    };
+    await withCore(async (c) => {
+      expect(c.registry.seed(config)).toEqual(['ops', 'lab']);
+      await c.registry.seedSyncKeys(config, []);
+      expect(c.registry.seed(config)).toEqual([]);
+      await c.registry.seedSyncKeys(config, []);
+      expect(c.registry.get('lab')?.ci_identity).toEqual({ kind: 'gitlab-ci', issuer: gitlab.ci_identity.issuer });
+      expect(c.registry.syncKey(sync.fingerprint)).toMatchObject({ repository: 'ops', role: 'sync' });
+      expect(c.registry.syncKey(mirror.fingerprint)).toBeNull();
+    });
+    expect(await rows('SELECT role FROM sync_keys WHERE fingerprint = ?', mirror.fingerprint)).toEqual([]);
   });
 
   it('R-BTN-15: a token binds to its repository’s workflow for the role, on its default branch', async () => {

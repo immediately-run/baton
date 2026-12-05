@@ -4,7 +4,7 @@
 // the git-repository folds of `plain-git`. Runs on both hosts' shared unit set (cloudflare).
 import { describe, it, expect } from 'vitest';
 import {
-  canonicalJson, sha256HexSync, validatePolicyDocument, withoutRetiredRefWriters, diffPolicies, guaranteesOf, policyForPreset,
+  canonicalJson, sha256HexSync, validatePolicyDocument, validateImportedPolicyDocument, withoutRetiredRefWriters, diffPolicies, guaranteesOf, policyForPreset,
   legStateOf, humanOnlyList, COOPERATIVE, PROTECTED, PROTECTED_SIGNED, PLAIN_GIT, PRESETS, GUARANTEE_NAMES, KNOBS,
 } from '../../src/core/policy';
 import { BatonError } from '../../src/core/http';
@@ -22,6 +22,15 @@ describe('the repository policy (R-BTN-188, R-BTN-189)', () => {
     expect(projected.refs.baton).toEqual([]);
     expect(projected.refs.tags).toEqual(['human']);
     expect(old.refs.baton).toEqual(['mirror']);
+  });
+
+  it('S-BTN-50: only import accepts five historical ref writers, and still validates every entry', () => {
+    const doc = (tags: unknown[]) => ({ ...COOPERATIVE, refs: { ...COOPERATIVE.refs, tags } });
+    const repeated = Array(5).fill('human');
+    expect(() => validateImportedPolicyDocument(doc(repeated), 'github')).not.toThrow();
+    expect(() => validatePolicyDocument(doc(repeated), { forge: 'github' })).toThrow(/policy.refs.tags/);
+    expect(() => validateImportedPolicyDocument(doc([...repeated, 'mirror']), 'github')).toThrow(/policy.refs.tags/);
+    expect(() => validateImportedPolicyDocument(doc(['mirror', 'unknown']), 'github')).toThrow(/policy.refs.tags\[1\]/);
   });
 
   it('canonicalJson sorts keys and drops whitespace, recursively', () => {

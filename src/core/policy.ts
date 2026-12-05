@@ -202,9 +202,14 @@ function checkWriters(v: unknown, at: string): WriterClass[] {
   });
 }
 
-function checkRefWriters(v: unknown, at: string): RefWriter[] {
-  if (!Array.isArray(v) || v.length > REF_WRITERS.length) bad(at, `must be a list from ${REF_WRITERS.join(', ')}`);
-  return (v as unknown[]).map((w, i) => (REF_WRITERS as readonly string[]).includes(w as string) ? w as RefWriter : bad(`${at}[${i}]`, `must be one of ${REF_WRITERS.join(', ')}`));
+function checkRefWriters(v: unknown, at: string, historical: boolean): RefWriter[] {
+  // The old schema allowed up to five entries, including repeated writers.
+  const allowed: readonly string[] = historical ? [...REF_WRITERS, 'mirror'] : REF_WRITERS;
+  if (!Array.isArray(v) || v.length > allowed.length) bad(at, `must be a list from ${allowed.join(', ')}`);
+  return (v as unknown[]).flatMap((w, i) => {
+    if (!allowed.includes(w as string)) bad(`${at}[${i}]`, `must be one of ${allowed.join(', ')}`);
+    return w === 'mirror' ? [] : [w as RefWriter];
+  });
 }
 
 function checkOutboxRoute(v: unknown, at: string): OutboxRoute {
@@ -224,6 +229,15 @@ function checkOutboxRoute(v: unknown, at: string): OutboxRoute {
  *  are refused here; the checks that need the store (a live credential behind a list, a
  *  `service:` key's roles) are the `Policies` class's. */
 export function validatePolicyDocument(input: unknown, opts: { forge: Forge }): PolicyDocument {
+  return checkPolicyDocument(input, opts.forge, false);
+}
+
+/** Owner-state import alone accepts historical lists, while validating the effective policy. */
+export function validateImportedPolicyDocument(input: unknown, forge: Forge): void {
+  checkPolicyDocument(input, forge, true);
+}
+
+function checkPolicyDocument(input: unknown, forge: Forge, historical: boolean): PolicyDocument {
   const v: Record<string, unknown> = isObj(input) ? input : bad('policy', 'must be a JSON object');
   only(v, ['approvers', 'human_key', 'human_identity', 'grants', 'refs', 'paths', 'merge', 'authorship', 'tickets', 'leg_state', 'repos', 'outbox', 'inputs', 'attestations', 'readings'], 'policy');
   const repos = v.repos === undefined ? undefined : isObj(v.repos) ? v.repos : bad('policy.repos', 'must be {unlisted}');
@@ -280,17 +294,17 @@ export function validatePolicyDocument(input: unknown, opts: { forge: Forge }): 
     bad('policy.human_identity', 'must be null or a short identity string, the forge user id or pusher identity');
   }
   const refsOf: PolicyDocument['refs'] = {
-    default_branch: checkRefWriters(refs.default_branch, 'policy.refs.default_branch'),
-    tags: checkRefWriters(refs.tags, 'policy.refs.tags'),
-    other: checkRefWriters(refs.other, 'policy.refs.other'),
-    baton: checkRefWriters(refs.baton, 'policy.refs.baton'),
-    legs: checkRefWriters(refs.legs, 'policy.refs.legs'),
+    default_branch: checkRefWriters(refs.default_branch, 'policy.refs.default_branch', historical),
+    tags: checkRefWriters(refs.tags, 'policy.refs.tags', historical),
+    other: checkRefWriters(refs.other, 'policy.refs.other', historical),
+    baton: checkRefWriters(refs.baton, 'policy.refs.baton', historical),
+    legs: checkRefWriters(refs.legs, 'policy.refs.legs', historical),
   };
 
   // R-BTN-188 (a repository with no forge cannot use them, R-BTN-92): `leg_state: forge`, a
   // `forge-check` deliverer (check runs are GitHub's, R-BTN-115) and `ci-identity` in
   // `inputs.board` (CI identity tokens are GitHub's and GitLab's, R-BTN-156).
-  if (!hasPrs(opts.forge)) {
+  if (!hasPrs(forge)) {
     if (v.leg_state === 'forge') bad('policy.leg_state', "a git repository has no forge conversation: 'branch' or unset");
     if (board.includes('ci-identity')) bad('policy.inputs.board', "a git repository has no CI identity: 'ci-identity' is a forge's");
     if (outboxForgeCheck.deliverers.length) bad('policy.outbox.forge-check.deliverers', 'a git repository has no check runs to check: no forge-check deliverer');

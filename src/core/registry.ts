@@ -92,11 +92,26 @@ export function seedEntries(config: Config): { entry: unknown; r: Registration; 
   if (!Array.isArray(list)) throw new Error('BATON_REPOSITORIES must be a JSON array');
   return list.map((rawEntry, i) => {
     const at = `BATON_REPOSITORIES[${i}]`;
-    // Old environment seeds are not requests and may stay configured across restarts.
-    const entry = rawEntry && typeof rawEntry === 'object' && !Array.isArray(rawEntry)
-      ? Object.fromEntries(Object.entries(rawEntry).filter(([k]) => k !== 'tiers')) : rawEntry;
+    const entry = projectSeedEntry(rawEntry);
     return { entry, r: checkRegistration(entry, at), at };
   });
+}
+
+const isSeedObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+
+/** Old deployment seeds can survive a restart. Drop retired settings only here, never from
+ *  administrator requests, and never turn a mirror key into a sync key. */
+function projectSeedEntry(raw: unknown): unknown {
+  if (!isSeedObject(raw)) return raw;
+  const { tiers: _tiers, mirror_workflow: _workflow, ...entry } = raw;
+  if (isSeedObject(entry.ci_identity) && entry.ci_identity.kind === 'gitlab-ci') {
+    const { mirror: _mirror, ...ci } = entry.ci_identity;
+    entry.ci_identity = ci;
+  }
+  if (Array.isArray(entry.sync_keys)) {
+    entry.sync_keys = entry.sync_keys.filter((key) => !isSeedObject(key) || key.role !== 'mirror');
+  }
+  return entry;
 }
 
 const bad = (field: string, why: string): never => {
