@@ -18,6 +18,12 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
+- **2026-12-05 — R-BTN-188: required merge checks wait on B-140 (B-501).** Rules changed: R-BTN-181 (proposed standard
+  attestation types), R-BTN-183 (proposed exact-head check evidence), R-BTN-188 (the merge checks knob and preset
+  writer handling) and R-BTN-189 (explicitly separates checks from guarantees). The cut check-runner has no
+  replacement attestation writer: the merge runner will read successful protected-workflow runs for the exact head
+  (B-140); guarantee conditions and policy approval authority are unchanged. The owner, 2026-12-05 (in a Claude Code
+  session on bering), answering B-501's review question: "Wait for B-140".
 - **2026-12-05 — R-BTN-131, R-BTN-24: a fix of a red tree that moved retests it without an agent (B-495).** Rules
   changed: R-BTN-24 (a claim's `previous_attempts` legs carry the `evidence` their finishing advance or end passed)
   and `create-pr`'s test gate under R-BTN-131 (`docs/standard-courses.mdx`). A `fix` after a red home gate now
