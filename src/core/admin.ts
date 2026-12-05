@@ -125,6 +125,8 @@ export function requiredBarCovers(bar: RequiredBar, course: string, leg: string,
   return !(bar.except ?? []).some((e) => name(e) === leg);
 }
 
+type OwnerSeedEntry = { id: string; keys: { fingerprint: string; line: string }[]; fromOverlay: boolean };
+
 export class Admin {
   constructor(private readonly c: {
     store: Store;
@@ -530,14 +532,14 @@ export class Admin {
    *  the seed registers anything: each entry's keys as the administrator's route reads `owner_keys`
    *  (`ownerKeys`; at least one where the field is given), so a malformed key stops the start
    *  before any entry registers. `seedOwners` writes what this returns. */
-  async readSeedOwners(config: Config): Promise<{ id: string; keys: { fingerprint: string; line: string }[] }[]> {
-    const out = new Map<string, { id: string; keys: { fingerprint: string; line: string }[] }>();
+  async readSeedOwners(config: Config): Promise<OwnerSeedEntry[]> {
+    const out = new Map<string, OwnerSeedEntry>();
     for (const { entry, r: { id }, at } of seedEntries(config)) {
       const v = (entry as Record<string, unknown>).owner_keys;
       if (v === undefined) continue;
       const keys = await this.ownerKeys(v, `${at}.owner_keys`);
       if (!keys.length) bad(`${at}.owner_keys`, 'names at least one key, or is left out');
-      out.set(id, { id, keys });
+      out.set(id, { id, keys, fromOverlay: false });
     }
     if (config.BATON_OWNER_SEED !== undefined) {
       let overlay: unknown;
@@ -545,7 +547,7 @@ export class Admin {
       if (!isObj(overlay)) return bad('BATON_OWNER_SEED', 'must be a JSON object');
       for (const [id, value] of Object.entries(overlay)) {
         checkRepositoryId(id);
-        out.set(id, { id, keys: await this.ownerKeys(value, 'BATON_OWNER_SEED') });
+        out.set(id, { id, keys: await this.ownerKeys(value, 'BATON_OWNER_SEED'), fromOverlay: true });
       }
     }
     return [...out.values()];
@@ -560,17 +562,19 @@ export class Admin {
    *  a stop. A key an administrator revoked is skipped, never written and never a
    *  stop — a revocation after the seed was written must not take the instance down (the owner,
    *  2026-10-27); a repository it leaves with no owner is named in `seed_owners`. */
-  async seedOwners(entries: { id: string; keys: { fingerprint: string; line: string }[] }[]): Promise<void> {
+  async seedOwners(entries: OwnerSeedEntry[]): Promise<void> {
     if (!entries.length) return;
     const admins = await this.adminFingerprints();
     this.c.store.transaction(() => {
-      for (const { id, keys } of entries) {
+      for (const { id, keys, fromOverlay } of entries) {
         const repository = this.rows<{ retired_at: number | null }>('SELECT retired_at FROM repositories WHERE id = ?', id)[0];
         if (repository?.retired_at != null) continue;
         // Validate even when the arena isn't registered; an owner seed does not register it.
         const write = repository && !this.rows('SELECT 1 FROM repository_owners WHERE repository_id = ? AND removed_at IS NULL', id).length;
         for (const key of keys) {
-          if (this.revokedOwner(key.fingerprint) || this.rows('SELECT 1 FROM repository_owners WHERE repository_id = ? AND fingerprint = ? AND removed_at IS NOT NULL', id, key.fingerprint).length) continue;
+          if (this.revokedOwner(key.fingerprint)) continue;
+          // A stale rotation overlay must not undo a signed removal. Embedded seeds retain R-BTN-47's recovery behavior.
+          if (fromOverlay && this.rows('SELECT 1 FROM repository_owners WHERE repository_id = ? AND fingerprint = ? AND removed_at IS NOT NULL', id, key.fingerprint).length) continue;
           this.mayOwn(key.fingerprint, admins);
           if (write) this.insertOwner(id, key, 'admin:seed');
         }
