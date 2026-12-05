@@ -11,6 +11,7 @@ import { API_KEY, signHeaders, signingKey } from '../client/sign.mjs';
 import { clientVersion } from '../client/version.mjs';
 import type { Head, Observation } from '../shared/batonSync.mjs';
 import { compareVersions, parseClientVersions } from '../shared/versions.mjs';
+import { isProtocolEntry } from '../core/validate';
 import { isAdvanceAnswer, isBeatAnswer, isClaimAnswer, record } from './replies';
 
 /** §6.3: every heartbeat request — and every call a fence depends on — has a 30-second timeout. */
@@ -22,7 +23,7 @@ export const CALL_TIMEOUT_MS = 30_000;
 export class BatonRefusal extends Error {
   constructor(readonly code: string, readonly ruleCode: string | undefined, message: string, readonly status: number,
     readonly versions: { client: string; min: string; recommended: string } | undefined = undefined,
-    readonly detail?: unknown) {
+    readonly detail?: unknown, readonly unsupported?: string) {
     super(message);
   }
 }
@@ -93,6 +94,9 @@ export function envAuth(env: NodeJS.ProcessEnv, keyWriter?: (material: string) =
  * default), and each answer's `Baton-Client-Versions` is warned on — at start and when it
  * changes. */
 export class BatonApi {
+  private clientBuild?: string;
+  get client(): string { return this.clientBuild ??= this.o.client ?? clientVersion(); }
+
   private secret: string | null = null;
   private saidVersions: string | null = null;
   constructor(private readonly o: ApiOptions, private readonly log: (line: string) => void = () => {}) {}
@@ -117,7 +121,7 @@ export class BatonApi {
     const text = body === undefined ? '' : JSON.stringify(body);
     const headers = new Headers(this.o.auth(method, url, text, this.secret));
     headers.set('Content-Type', 'application/json');
-    headers.set('Baton-Client', this.o.client ?? clientVersion());
+    headers.set('Baton-Client', this.client);
     let res: Response;
     try {
       res = await this.o.transport(new Request(url, { method, headers, body: text === '' && method === 'GET' ? undefined : text, signal: AbortSignal.timeout(CALL_TIMEOUT_MS) }));
@@ -138,7 +142,8 @@ export class BatonApi {
         ? { client: json!.client as string, min: json!.min as string, recommended: json!.recommended as string }
         : undefined;
       throw new BatonRefusal(code, typeof json?.rule_code === 'string' ? json.rule_code : undefined,
-        typeof json?.message === 'string' ? json.message : `${method} ${path}: ${res.status}`, res.status, versions, json?.detail);
+        typeof json?.message === 'string' ? json.message : `${method} ${path}: ${res.status}`, res.status, versions, json?.detail,
+        json?.rule_code === 'output-invalid' && isProtocolEntry(json.unsupported) && json.unsupported.startsWith('std:') ? json.unsupported : undefined);
     }
     if (check && !check(raw)) throw new Error(`baton: ${method} ${path}: malformed successful reply`);
     return raw ?? {};
@@ -155,7 +160,7 @@ export class BatonApi {
     if (headerValue == null || headerValue === this.saidVersions) return;
     this.saidVersions = headerValue;
     const served = parseClientVersions(headerValue);
-    const own = this.o.client ?? clientVersion();
+    const own = this.client;
     if (served && compareVersions(own.replace(/^baton\//, ''), served.recommended) < 0) {
       this.log(`baton: this ${this.o.kind ?? 'runner'} is ${own}; Baton recommends ${served.recommended} and refuses below ${served.min}`);
     }
@@ -209,6 +214,13 @@ export class BatonApi {
     try {
       return await this.call('POST', path, body);
     } catch (e) {
+      if (body.end_reason === 'released:unsupported' && e instanceof BatonRefusal && e.code === 'invalid-params') {
+        // S-BTN-378: an older Baton does not accept this reason. Keep the diagnosis and
+        // provenance without resending the unsupported field. Also covers parked ends.
+        const { detail, scope_exceeded, session_url, local_order } = body;
+        const end_reason = 'released:cannot-finish:transient';
+        return { ...await this.call('POST', path, { end_reason, detail, scope_exceeded, session_url, local_order }), end_reason };
+      }
       if (body.finished_self_loop !== true || !(e instanceof BatonRefusal) || e.ruleCode !== 'off-graph') throw e;
       // R-BTN-64 (S-BTN-37): the hand-off is already written. Give up the run at its
       // departure without the refused arrival, next leg or evidence. The sidecar uses this
