@@ -17,14 +17,14 @@ topics:
 owns: {}
 prs: []
 depends_on:
-  - R3-1259
+  - B-352
 ---
 
 **Brief:** the Baton project; the owner, 2026-10-15: runners may receive Baton's
 messages over a push connection, provided it does not fight the Cloudflare architecture.
 **Spec:** [BATON_SPEC §8.1](../spec/BATON_SPEC/08-runners.md#sec-8-1) [R-BTN-91](../spec/BATON_SPEC/08-runners.md#sec-8-1) (the doorbell), [§2.1](../spec/BATON_SPEC/02-deployments.md#sec-2-1) [R-BTN-55](../spec/BATON_SPEC/02-deployments.md#sec-2-1) (the `Push`
 interface), [§6.9](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-9) (messages), [§14](../spec/BATON_SPEC/14-api.md#sec-14) (`GET /v1/runner/push`), [§15](../spec/BATON_SPEC/15-verification.md#sec-15) ([S-BTN-53](../spec/BATON_SPEC/15-verification.md#scenarios); [G-BTN-81](../spec/BATON_SPEC/15-verification.md#gates))
-**Depends on:** R3-1259 (the alarm's unblocking at `not_before`, which rings)
+**Depends on:** B-352 (the alarm's asking again at a `wait` verdict's `until`, which rings)
 
 ### Requires
 
@@ -81,3 +81,5 @@ second delivery path. Tier: judgement — latency only; nothing depends on it.
 _(filed 2026-10-15)_
 
 _(2026-11-20: the spec simplification of 2026-11-19 (baton#299; `spec/BATON_SPEC_HISTORY.md`, that date) moved the unbuilt parts of the design this ticket builds out of the section files, with their rule ids, to proposal pages: the doorbell is part 4 of [the checks-and-executors proposal](../spec/proposals/checks-and-executors.md), with its route under "The runner's views and the doorbell" in [the tables-and-routes proposal](../spec/proposals/data-model-and-api.md). S-BTN-53 and G-BTN-81 are no longer rows of the verification section: they are in [the proposals' scenarios](../spec/proposals/scenarios.md), under "Runners: the doorbell, a fresh context, grant acceptance". Each rule keeps its id and a line in its section, which links the page. The pull request that builds this ticket moves the rules it builds back into the section files, and the scenarios and gates it makes pass back into [the verification section](../spec/BATON_SPEC/15-verification.md#sec-15), in the same change. The plan above is unchanged.)_
+
+_(2026-12-05: depends on B-352 instead of R3-1259. R3-1259 is re-scoped to schedules (the Baton-born tickets proposal, step 2); a ticket's time wait is R-BTN-89's `wait` verdict, whose alarm B-352 builds. Read "R3-1259's" unblocking below as that.)_

@@ -1,9 +1,9 @@
 ---
-title: "R3-1259 — Baton leg timing: not_before on queued legs and the series course"
+title: "R3-1259 — Schedules: a parent's fire times from its selector, kept and fired by Baton (the Baton-born tickets proposal, step 2)"
 id: R3-1259
 project: baton
 status: available
-updated: 2026-11-01
+updated: 2026-12-05
 repos:
   - baton
 tags:
@@ -11,27 +11,35 @@ tags:
   - roadmap-item
 order: 1092
 tier: critical
-description: "Build BATON_SPEC R-BTN-89 (§6.5): a queued leg's not_before from git, validated (else baton.not-before-invalid), stored waiting on time and made ready by the alarm, with the leg module's nextFire and writeSuccessor, the runner's wait, and the series course directory for recurring jobs. Leg deadlines moved to B-60. S-BTN-51, G-BTN-79. Requires: none."
+description: "Step 2 of the Baton-born tickets proposal: a schedule parent's selector returns its next fire times, Baton stores them and its alarm starts a job at each, bounded, with late, missed and overdue fires accounted for. Replaces the series course and writeSuccessor; B-50's weekly model check is the first user."
 topics:
   - baton
 owns: {}
 prs: []
 depends_on:
-  - R3-1257
-  - R3-1258
-  - B-43
+  - B-508
+  - B-352
+  - B-353
 ---
 
-**Brief:** the Baton project; the owner, 2026-10-15: recurring jobs such as the
-decision-packet routine as Baton courses, one child ticket per run; legs that time out or are
-cancelled administratively (that half is B-60's now).
-**Spec:** [BATON_SPEC §6.5](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-5) [R-BTN-89](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-5) (time waits, series), [§4.2](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2) [R-BTN-74](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2) and [§4.4](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-4)
-(`not_before` in the board post), [§5.3](../spec/BATON_SPEC/05-courses.md#sec-5-3) [R-BTN-83](../spec/BATON_SPEC/05-courses.md#sec-5-3) (the closing marker's `not_before=`), [§8.3](../spec/BATON_SPEC/08-runners.md#sec-8-3)
-[R-BTN-72](../spec/BATON_SPEC/08-runners.md#sec-8-3) (the leg result), [§6.2](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2) [R-BTN-77](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2) (`unblocked`), [§6.6](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-6) rule 1, [§5.1](../spec/BATON_SPEC/05-courses.md#sec-5-1) [R-BTN-134](../spec/BATON_SPEC/05-courses.md#sec-5-1) (course
-directories), [§2.1](../spec/BATON_SPEC/02-deployments.md#sec-2-1) (the alarm), [§13](../spec/BATON_SPEC/13-data-model.md#sec-13) (`ticket_next_legs.not_before`, `ticket_next_legs_due`, the
-`not-before-invalid` event), [§14](../spec/BATON_SPEC/14-api.md#sec-14), [§15](../spec/BATON_SPEC/15-verification.md#sec-15) ([S-BTN-51](../spec/BATON_SPEC/15-verification.md#scenarios); [G-BTN-79](../spec/BATON_SPEC/15-verification.md#gates))
-**Depends on:** R3-1257 (positions and closing markers, which carry `not_before`), R3-1258
-(child tickets, which series use), B-43 (course directories, where `series` lives)
+**Brief:** the owner, 2026-10-15: recurring work such as the decision-packet routine as Baton
+courses. The owner, 2026-12-03: "the parent issue that defines the schedule of the recurring ticket
+would live in the issue tracker, but the instances when it runs every hour would be tracked in
+baton only"; on 2026-12-04, decision 2 (the 2026-10-15 ruling's second half, a series of child
+tickets written to git, is replaced) accepted.
+
+**Spec:** [the Baton-born tickets proposal](../spec/proposals/baton-born-tickets.md),
+`spec/proposals/baton-born-tickets.md` §5.1's `schedule` trigger, §5.4 and §9's rows 1, 2, 15, 16,
+17 and 19; step 2 of its §13. The rules it amends, per its §11: [BATON_SPEC §5.3](../spec/BATON_SPEC/05-courses.md#sec-5-3) [R-BTN-205](../spec/BATON_SPEC/05-courses.md#sec-5-3) (a
+parent's verdict carries `jobs` beside `wait`, and its `ctx` carries `jobs`), [BATON_SPEC §7.5](../spec/BATON_SPEC/07-conditions.md#sec-7-5)
+[R-BTN-167](../spec/BATON_SPEC/07-conditions.md#sec-7-5) (a parent's wait raises no `baton.stalled`) and [BATON_SPEC §6.5](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-5) [R-BTN-89](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-5), with [S-BTN-51](../spec/BATON_SPEC/15-verification.md#scenarios),
+[G-BTN-79](../spec/BATON_SPEC/15-verification.md#gates) and the Decisions entry that chose `not_before` in git, and the
+[conditions proposal](../spec/proposals/conditions.md) [§12](../spec/BATON_SPEC/12-security.md#sec-12), whose series this replaces.
+
+**Depends on:** [B-508](B-508.mdx), [B-352](B-352.mdx), [B-353](B-353.mdx).
+**Used by:** [B-50](B-50.mdx).
+
+B-508 gives Baton-born tickets, parents and the trigger request; B-352 and B-353 give selection in core and on the runner, since the fire list is a selector's verdict. [B-498](B-498.mdx) rewords R-BTN-89's "recurring jobs"; B-50, the weekly model check, is the first user.
 
 ### Requires
 
@@ -40,90 +48,72 @@ directories), [§2.1](../spec/BATON_SPEC/02-deployments.md#sec-2-1) (the alarm),
 
 ### Why
 
-A recurring job — the decision-packet routine, a weekly audit, the weekly model check (B-50) —
-should run on a course like any other work, with Baton's leases, history and dead-ticket
-queue, which needs a leg that waits for a time. Tier: critical — a time wait changes what is
-offered and when the alarm wakes. (Leg deadlines, the other half of this ticket as filed, are
-B-60's: R-BTN-90 is now an interrupting `start` timer, §7.5.)
+Recurring work — the weekly model check (B-50), the alert canaries — should run on a course
+with Baton's leases and history. The series design wrote each run's ticket file to the default
+branch, 24 commits a day per repository for an hourly canary. A schedule parent keeps its
+definition in git and its jobs in Baton, and Baton still computes no schedule.
 
 ### What to build
 
-1. **Migration** (one new numbered file): `ticket_next_legs.not_before` and the
-   `ticket_next_legs_due` index (`state = 'waiting' AND waiting_on = 'time'`); the events
-   CHECK's `not-before-invalid`.
-2. **Time waits** (`src/core/time.ts`, R-BTN-89):
-   - validate `not_before` on a ticket (`tickets[].not_before`, used only at `start` with an
-     empty path), on a station's queued leg (`stations.<id>.not_before`) and on a suspending or
-     releasing `end`, in `src/core/validate.ts`: RFC 3339 with `Z` or an offset, at most
-     `NOT_BEFORE_HORIZON_DAYS` (400) after `this.now`, the one constant shared with
-     `@immediately-run/baton/leg`. A failing value is logged `not-before-invalid`; a leg posted
-     `ready` is stored `waiting` on `not-before-invalid` and raises `baton.not-before-invalid`
-     until git is valid (through today's `needsYou()` path if this lands before B-57); a leg
-     posted `waiting` on another label keeps it; no snapshot is refused. A value at or before
-     `now` is stored NULL;
-   - store `waiting` on `time` exactly when posted `ready` and `now < not_before`, re-applied in
-     every transaction that writes `ticket_next_legs` (`src/core/stations.ts`) and by the alarm;
-     `time` is reserved; a `time` wait raises no condition and is exempt from `waiting_since`;
-   - the alarm, set early to the earliest pending instant, readies due legs (`ready_since` =
-     `not_before`, `not_before` cleared), drops the repository's cached recommendations and
-     queues R-BTN-77's `unblocked` with `cleared: [{kind: "time", ref: <not_before>}]` to the
-     idle runners the ticket would pass the gates for, rung once R3-1260 lands; it calls no
-     trigger or dispatch;
-   - recommendations leave a `time` wait out and rule 1 refuses its claim; `not_before?` in the
-     `next` entries of the heartbeat, claim, adopt and advance responses; the dashboard's
-     "waiting until …" and the **Courses** view's list of pending waits.
-3. **The CLI**:
-   - `nextFire(cron, tz, after)` and `writeSuccessor(ctx, {schedule})` in the leg-script module
-     `@immediately-run/baton/leg` (B-42's; whichever lands second exports them), with
-     `NOT_BEFORE_HORIZON_DAYS`, which both enforce, failing the leg `cannot-finish:spec` past it;
-   - `writeSuccessor` commits `<series>-<n+1>` on the default branch at or before the run's
-     closing commit, with the same `parent`, `run: <n+1>`, its `not_before` (the next fire
-     after the run's own, or after now if that has passed) and `depends_on` naming the current
-     run; it writes nothing if that file exists naming this series and `run: n+1`, and fails
-     `cannot-finish:spec` on a foreign file or an id the ticket-id rule refuses;
-   - `not_before?` in the leg result, validated by the runner (`src/runner/protocol.ts` already
-     carries it), written by `close` as the closing marker's `not_before=` and reported on the
-     `end`; the default markdown ticket source's `not_before` field and the default `locate`'s
-     decoding and posting of the marker's `not_before=`;
-   - the runner suspends on a `time` wait more than 30 minutes away and waits under the claim
-     otherwise.
-4. **The `series` course**, a course directory `src/defaults/courses/series/` (R-BTN-134:
-   `course.json`, `sync.mjs`, `legs/retire.mjs`, `legs/retire.md`): stations `active` and
-   `retired`, leg `retire`. `retire` does no fan-in: it withdraws the pending run, then retires
-   the series. Its children are its runs, ordinary tickets on the job's course.
+1. **The verdict** (§5.4): a schedule parent's selector runs on a runner, sees `ctx.jobs`
+   (`{trigger, last_fired_at, stored_until}`), and returns
+   `{"wait": {"until": <t>}, "jobs": {"at": [<instant>, …]}}`: up to the next 100 fire times
+   within 30 days, from `nextFire(cron, tz, after)` in `@immediately-run/baton/leg`, which the
+   default selector calls; `until` where a quarter of the list remains. A parent ticket may
+   override `cron` and `tz` through filter fields of those names (§5.1).
+2. **The stored fire list**: Baton keeps it per parent; a parent's change voids it and its open
+   selection, and the parent shows `schedule-pending` until a new verdict arrives. A parent's wait
+   raises no `baton.stalled`, and the parent is never claimed.
+3. **Firing**: at each stored instant the alarm starts a job through B-508's trigger path, its key
+   the instant, so a retried alarm never fires twice; at most 100 starts a tick, oldest first,
+   the rest carried over with `delay_s` and counted toward the tenant's rate.
+4. **Late, missed and overdue**: within `grace` (5 minutes by default) a fire is `started` with
+   `delay_s`; later, `missed`, one outcome row for a run of consecutive instants with their count;
+   `"catch_up": "one"` starts one job marked `caught_up: n`; a list that runs out makes the
+   parent overdue at its next expected fire.
+5. **The parent's page**: its next fire times.
+6. **The spec**: the rules above amended in place; S-BTN-51 and G-BTN-79 rewritten for a schedule
+   parent (a fire time is not a `not_before`); the conditions proposal §12's series marked
+   replaced.
+
+Not here: `writeSuccessor` and the `series` course, which this replaces and nothing builds; a
+ticket's own `not_before` wait, which is R-BTN-89's `wait` verdict and B-352's and B-353's.
 
 ### Architecture — the decisions, named
 
-- **Time is git data**: Baton reads `not_before` from what the sync posts and never computes a
-  schedule; a leg script turns cron into instants.
-- **One clock**: every comparison uses `this.now` (R-BTN-32); tests set it with `setClock`.
-- **The model**: `not_before` (R-BTN-89) is R3-1254 part 3's; whichever of the two lands second
-  keeps the model's traces of a time wait matching core.
-- **Do not**: loop a ticket through a timed leg; complete a leg from Baton; raise a condition
-  for a `time` wait; refuse a claim for a `time` wait beyond what rule 1 does for any waiting
-  leg; build deadlines, `deadline_at`, `cancel_at` or `leg-timeout` here (B-60).
+- **Baton computes no schedule**: the cron and time zone are data in git, the selector computes
+  the instants, and Baton only compares them with its clock (R-BTN-32; tests set it with
+  `setClock`).
+- **Do not**: loop a ticket through a timed leg; write a job's ticket to git; fire from anything
+  but the stored list.
+
+### Trust
+
+A schedule's definition changes only through a reviewed commit on the default branch
+(R-BTN-143); its jobs are Baton's. A fire list comes from a selector's verdict, bound by
+R-BTN-205's checks like any verdict; nothing a runner sends outside a verdict adds a fire time.
+
+### Invariants
+
+- One job at most per stored instant; every instant ends `started` or `missed`, or is carried over.
+- No fire without a stored list; a voided list fires nothing.
+- The alarm starts at most 100 jobs a tick.
 
 ### Tests
 
-- Integration, both hosts: **S-BTN-51** (a series run due at T; idle days; a retried successor
-  write; a foreign successor id; invalid `not_before`; a `ci` wait; a withdrawn run).
-- Unit: `nextFire` across a DST change and a leap day; `not_before` grammar and the 400-day
-  bound; the alarm's due scan at `not_before` ± 1 ms; the runner at `not_before` − 30 minutes
-  ± 1 second; `writeSuccessor` with the run's `not_before` past and future, twice, and retried
-  after the next fire; `nextFire` and `writeSuccessor` refusing beyond the horizon;
-  `writeSuccessor` against a foreign file at its id; the stored state for a posted `ready` and a
-  posted `waiting` on `ci`; the `series` course's `retire` withdrawing the pending run.
+- Unit: `nextFire` across a DST change and a leap day, and its 30-day and 100-instant bounds.
+- §9 rows 1, 2, 15, 16, 17 and 19 have their fault-injection tests, on both hosts.
 
 ### Exit criteria
 
-- [ ] S-BTN-51 passes on both hosts; G-BTN-79 holds
-- [ ] `src/defaults/courses/series/` passes `baton course test`
-- [ ] `npm test` and `npm run typecheck` green; the boundary test green
+- [ ] S-BTN-51, rewritten, passes on both hosts; G-BTN-79, rewritten, holds.
+- [ ] End to end: B-50's weekly check runs as a schedule parent in the integration harness.
+- [ ] `npm test` and `npm run typecheck` green; `npm run check:spec` green.
 
 ### Hand-off
 
-R3-1260 adds the ring at the unblocking this item's alarm runs. B-60 builds leg deadlines
-(R-BTN-90) on the same alarm.
+The alert canaries (the issues proposal §10.1) are arena parents on this mechanism, built with the
+issues proposal's step 5.
 
 ## Status
 
@@ -132,3 +122,5 @@ _(filed 2026-10-15)_
 _(2026-10-20: rescoped to the current-state spec, PR #71 — R-BTN-89 only; leg deadlines, the owner's deadline route and their model change (old items 4–5 and part of 6) moved to B-60.)_
 
 _(2026-11-01: the spec restructure's part 1 (B-166, the PR `baton-spec-restructure-p1`): the owner's `cancel_at` is retired with R-BTN-90's controls; `not_before` and the series are unchanged (R-BTN-89).)_
+
+_(2026-12-05: re-scoped to step 2 of the [Baton-born tickets proposal](../spec/proposals/baton-born-tickets.md), its §11: "R3-1259 is re-scoped to this". The series course, `writeSuccessor` and `not_before` from git are replaced by a schedule parent whose jobs Baton keeps (decision 2, the owner, 2026-12-04). A ticket's own time wait is R-BTN-89's `wait` verdict, B-352's and B-353's. Depends on B-508, B-352 and B-353, no longer R3-1257, R3-1258 or B-43.)_
