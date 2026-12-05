@@ -3661,3 +3661,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** The watcher merged #659 at e46728b4 → 51dbcab7 on green CI and guard 0. B-480 (#658) had merged by its own merge leg in between, so the tested combination (296b2a93 plus #659) is not main's: the watcher checked CI and the guard but not that main was unchanged. The run-tests bundle on main now carries closedConnection
 - **Resolution:** retried B-291 and B-476 with the owner key (both ready for run-tests); running the full suite alone on main 51dbcab7 to confirm the combination
 - **Autonomous handling:** a hand-merge watcher should refuse when main moved past the tested base (it did for #597)
+
+## 2026-12-05 05:17 — B-480 done; B-481 lost one more run-tests on the old bundle
+
+- **Host:** bering
+- **Tickets:** B-480, B-481, B-400
+- **Why it was needed:** B-480 done at merged. B-481's run-tests (started 04:46 CET, before #659 merged at 05:07) failed marking the draft ready (UND_ERR_SOCKET), on the old bundle; ready again. B-400's implement released leg-timeout again (ready)
+- **Resolution:** none; the first run-tests to start after 05:07 tests B-489 live
+- **Autonomous handling:** -
