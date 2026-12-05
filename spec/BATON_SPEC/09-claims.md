@@ -164,6 +164,18 @@ finishing its running leg at an end station only), `detail`, `ended_at_sha` (R-B
   failed carries the failure's last line — for an agent's failure, the agent's own last line of
   output; for a stub failure recovering a PR head, the stub's diagnostic (R-BTN-131) — masked
   (R-BTN-144).
+- A `released:unsupported` end carries `unsupported`, the message's `name@version` (at most
+  112 ASCII characters, using letters, digits, dot, underscore and hyphen in the name, an
+  optional schema namespace, and a decimal version of at most six digits), and the runner's
+  `Baton-Client` in `detail`. A script cannot choose this end. On a refusal identifying an
+  unsupported output (§14), the runner spools the refused outputs (R-BTN-20) and ends without
+  outputs or completion evidence. If Baton refuses this end with `invalid-params`, the runner
+  ends `released:cannot-finish:transient` with the same `detail`. A runner that encounters an
+  unknown `std:` schema locally names the id and says it does not know it; without evidence of
+  support being required, this remains a contract fault.
+- An output contract refusal on a finishing advance or end carries Baton's message in the
+  settling end's `detail`, masked (R-BTN-144) and bounded as above. Retrying a parked end
+  settles the same refusal with the original run and masking context.
 - Repeating the same end is answered `ok`; a different end on an ended claim is refused
   `claim-ended`.
 
@@ -176,6 +188,7 @@ finishing its running leg at an end station only), `detail`, `ended_at_sha` (R-B
 | `released:stale-board` | `released` | re-verification from git fails (R-BTN-5, R-BTN-34); the ticket was withdrawn or dropped from the board (R-BTN-147) | no |
 | `released:host-placement` | `released` | the executor could not place the leg or source session (R-BTN-107); the claim rests where the leg started | no |
 | `released:host-check` | `released` | a host check prevented the leg from running (R-BTN-107); the claim rests where the leg started | no |
+| `released:unsupported` | `released` | the reader does not support a required protocol entry; the claim rests where the leg started, and a run already started still counts for `max_runs` (R-BTN-63) | yes, retried (R-BTN-23) |
 | `released:cannot-finish:transient` | `released` | the environment failed; also an untyped exception, a retryable course `interrupt` type, a `close` that failed three times (R-BTN-72), a session that could not be reattached, an invalid blocked end (R-BTN-126) | yes |
 | `released:cannot-finish:contract-output` | `released` | a leg's output failed its schema, its station's entry (R-BTN-82, R-BTN-109), or its course's output contract; held at once | yes |
 | `released:cannot-finish:capability` | `released` | the ticket needs what no eligible runner holds; the ticket is held at once, `non-retryable:capability` | yes |
@@ -381,6 +394,15 @@ finishing its running leg at an end station only), `detail`, `ended_at_sha` (R-B
     claim. A path that names neither, from a runner holding several claims or none, links to the
     runner's next claim. A path pushed across several claims links to each. The dashboard shows
     `claimed_at` beside the link.
+  - A runner spools refused outputs (§9.4) as masked JSON text in a JSONL record with `claim_id`,
+    `refused_run` and `outputs_json` in `<BATON_STATE>.<run_id>.refused.jsonl`, separate from
+    the heartbeat spool. The host can run `baton archive-refused STATE_VIEW RUN_ID TENANT_HOST TRANSCRIPT_REPO GIT_REMOTE`
+    from its archiver, using an allow-listed transcript repository and its Git remote. It
+    publishes the masked file under the tenant host and run id (R-BTN-63) and only then
+    queues a pointer with `claim_id` and `refused_run`. Baton links it to that runner's
+    unsupported end (R-BTN-163). A pointer for the runner's still-running matching run is
+    deferred (`transcript-pending` in the heartbeat's `transcripts_refused`); the sidecar
+    keeps that entry for the next beat. No other end gets the pointer.
   - **Validation.** `repo` is in the claim's home repository's `transcript_repos` (owners'
     setting, R-BTN-66): a GitHub `owner/name` or `<forge>:<web_base>` (`github`, `gitlab`,
     `gitea`), never a registered repository (`invalid-params`). `path` matches

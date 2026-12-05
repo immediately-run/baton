@@ -56,7 +56,7 @@ const beat = shape({
   grant: optional(shape({ capabilities: strings })), bars: Array.isArray,
   home_paths: optional((v) => record(v) && Object.values(v).every(nullable(text))),
   stale_courses: array(shape({ repository: text, course: text, version: nullable(number), min_runner_version: nullable(number) })),
-  mode: (v) => record(v) && Object.values(v).every((m) => m === 'shadow' || m === 'cut-over'), server_time: number,
+  server_time: number,
   reports_refused: optional(array(number)), tier_ceilings_unregistered: optional(strings), courses_retired: optional(strings),
   protection_refused: optional(array(refusal)), refused_couriers: optional(array(refusal)), session_url_dropped: optional(text),
   transcripts_refused: optional(array(shape({ index: number, code: text, message: text }))),

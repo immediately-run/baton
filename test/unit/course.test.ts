@@ -62,16 +62,16 @@ describe('validateCourse (R-BTN-69)', () => {
     expect(validateCourse(c)).toEqual([]);
   });
 
-  it('rejects gate objects in the course resource-name list', () => {
+  it('S-BTN-91: rejects the retired resource prerequisite even with valid resource names', () => {
     const c = copy();
-    c.legs.review.requires = { resources: [{ resource: 'llm:x', binds: 'gate', missing: 'block' }] };
-    expect(rules(c)).toEqual(['shape legs.review.requires.resources']);
+    c.legs.review.requires = { resources: ['llm:x'] };
+    expect(rules(c)).toEqual(['unknown-key legs.review.requires.resources']);
   });
 
   it('a leg\'s requires and a course\'s capability_roles are checked in shape (R-BTN-120, B-86)', () => {
     const c = copy();
     c.legs.review.requires = { tickets: [] };
-    c.legs.deploy = { from: ['adjudicated'], to: 'merged', requires: { capabilities: ['create-pr'], resources: ['llm:x'] } };
+    c.legs.deploy = { from: ['adjudicated'], to: 'merged', requires: { capabilities: ['create-pr'] } };
     c.capability_roles = { deployer: ['vpn:corp', ''], empty: [], tooMany: Array.from({ length: 65 }, () => 'x'), notList: 'create-pr' };
     // Per element, as `stationList` reports a station list: the empty and non-list roles are the
     // list's own fault, the single bad name is the name's.

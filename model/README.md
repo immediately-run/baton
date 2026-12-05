@@ -201,8 +201,7 @@ scenario traces read it from `ticket_stations.next_leg`, so both compare it afte
 - **Blocks** (R-BTN-75, R-BTN-77): `blocked_since` is set when the ticket is not held (an active
   claim, an unconfirmed completion, a fence-pending reap), has a queued leg, and a confirmed row
   on it or the ticket, re-evaluated in every transaction that changes one of those. A claim's
-  start changes it silently (a claim into a leg with only a `resource` row, advice, reaches it:
-  `resourceRowIsAdviceTest`); every other change logs `blocked` or `unblocked` — an end that
+  start changes it silently; every other change logs `blocked` or `unblocked` — an end that
   leaves the ticket blocked logs `blocked` (R-BTN-75 as amended by R3-1254, which this model
   found: see *What found something*).
 - **Retries per leg** (R-BTN-122): a `fail` end (`cannot-finish:transient`) and an alarm reap are
@@ -216,7 +215,7 @@ scenario traces read it from `ticket_stations.next_leg`, so both compare it afte
   contains that commit (git's version at the read, not its observation number) replaces it
   with what it posts; one no such snapshot replaces within `PROV_TTL` lapses
   (`provisionalLapses`). Blocked ends are no attempts; past `MAX_BLOCKED` the next holds the
-  ticket. `resource` and `capability` blocked ends are `endBlockedOn` (*The fleet*, below).
+  ticket. `capability` blocked ends are `endBlockedOn` (*The fleet*, below).
 
 - **The fleet** (R3-1254 part 2b; R-BTN-75, R-BTN-76, R-BTN-121, §6.6 rule 4): Baton records
   each runner's last authenticated call — a heartbeat (an idle runner heartbeats too; a fence
@@ -230,25 +229,10 @@ scenario traces read it from `ticket_stations.next_leg`, so both compare it afte
   again), the alarm finding the live set changed (`alarmLive`), and a `capability` blocked end
   (`endBlockedOn`), which drops the capability from the runner's declared set in its
   transaction. A force-reap changes no runner's liveness (core marks only a runner already silent
-  past its lease reaped), so it recounts nothing. **Resources**: each is one `service` instance,
-  `unavailable` for `READING_TTL` ticks after a reading (`reading`) or a `resource` blocked end,
-  until an `available` reading or the lapse (`readingLapses`); a leg's needs are the course's and
-  the sync's, plus a `resource` end's `end`-sourced need. A **`resource` row** stands on a leg
-  that needs an `unavailable` resource while some runner is live to answer; it counts toward
-  `blocked_since` and gates nothing — advice (R-BTN-45): a claim into it is granted.
-  **`answer_lost`** (R-BTN-77 as amended by R3-1251): a recount whose fleet is empty drops the
-  `resource` rows, silently, and the ticket remembers them; blocked again only on rows it lost
-  (every row the recount adds was lost, as core reads it), silently; on anything else, logged —
-  the owed `unblocked` first, logged only, then the `blocked`; settled — each lost need gone (its
-  leg no longer the queued leg: the leg moved past) or the fleet back — the owed `unblocked` is
-  logged if the ticket is unblocked, unheld and has a queued leg. A ghost, `events`, counts every
-  event logged, the owed `unblocked` included, so a run can tell the silent transitions from the
-  logged ones. **One evaluation per recount** (R-BTN-75 as amended by R3-1254 part 2b): the
-  model settles each ticket once per action, and core matches it since B-49. `Blocks.batch`
-  rewrites every kind of row first and evaluates each ticket once, after the last, so a fleet
-  returning to a ticket that needs a capability and an unavailable resource logs nothing; before
-  B-49, core evaluated after each kind and logged an `unblocked` and a `blocked` there.
-  An instance with no requirements and no resources (`FLEET` false: `small`) never recounts.
+  past its lease reaped), so it recounts nothing. An instance with no capability requirements
+  (`FLEET` false: `small`) never recounts. **Readings** (R-BTN-76) are independent of the fleet:
+  the model stores `unavailable` for `READING_TTL` ticks after a reading, until an `available`
+  reading or lapse, without a change to blocks or block events.
 
 ## Properties (`safety`)
 
@@ -267,7 +251,6 @@ scenario traces read it from `ticket_stations.next_leg`, so both compare it afte
 | `blockedIsStored` — `blocked_since` is what the rows, the queued leg and the held state say, after every transaction | R-BTN-75 |
 | `unblockedFollowsBlocked` — every `unblocked` event follows a `blocked` one | R-BTN-77, R-BTN-75 as amended by R3-1254 |
 | `capabilityRowsCounted` — the `capability` rows are what the live set and the declared sets Baton last counted say: no change to either leaves them behind | R-BTN-75, R-BTN-121 |
-| `answerLostOwesUnblocked` — a lost answer is remembered only while the ticket is unblocked with its `blocked` still open, the `unblocked` it is owed | R-BTN-77 as amended by R3-1251 |
 | `attemptsBounded`, `blockedEndsBounded` — at most `MAX_ATTEMPTS` failed attempts, and `MAX_BLOCKED` blocked ends and the one that holds, per ticket and leg between hold lifts | R-BTN-122, R-BTN-126 |
 
 **Liveness** — `fencesClear`, `endsResolveWithOwner` (implied by the owner's fairness alone, by design: §9.6), `barsLiftClaimable`, `readyIsClaimed` — is stated
@@ -312,22 +295,12 @@ the ticket blocked; R-BTN-75 is amended, B-26 built it in core, and
   `rule4RefusesTheClaimTest`, `rule4RefusesTheAdvanceTest`; a heartbeat that changes what is
   declared without recounting fails `capabilityRowFollowsTheFleetTest`; an alarm that does not
   recount fails `lapsedFleetWritesTheRowTest`; a `capability` end that keeps the capability
-  declared fails `capabilityEndDropsItTest`; a `resource` row that gates fails
-  `resourceRowIsAdviceTest`, as does a claim's start that logs its unblocking; a `resource` end with no `end`-sourced need fails
-  `resourceEndStoresReadingAndNeedTest`; a reading that lapses early fails
-  `readingWaitsOutItsTimeTest`, and one a tick early `readingLapsesNotATickEarlyTest`; a lost
-  answer logged, a reblock logged, or an owed `unblocked` never logged fails
-  `answerLostIsSilentThenReblocksTest` or `answerLostOwesTheUnblockedTest`; a record a logged
-  transition does not end, or an owed `unblocked` left uncounted, fails
-  `answerLostThenAnotherBlockLogsTheOwedFirstTest`; a reblock on rows it did not lose fails
-  `answerLostBackOnMoreThanItLostIsLoggedTest`; the owed `unblocked` logged while a claim holds
-  the ticket fails `answerLostSettledSilentlyWhileHeldTest`; a lost need never gone fails
-  `answerLostSettlesWhenTheLegMovesPastTest`; a row counting a runner that declares a
-  capability without a grant fails `capabilityRowFollowsTheFleetTest`;
-  an advance, an end or a blocked end that does not count as a call fails
+  declared fails `capabilityEndDropsItTest`; a row counting a runner without a grant fails
+  `capabilityRowFollowsTheFleetTest`. An advance, end or blocked end not counted as a call fails
   `anAdvanceKeepsItLiveTest`, `anEndKeepsItLiveTest` or `aBlockedEndKeepsItLiveTest`; a fence report
-  that does not recount fails `aFenceReportRecountsTest`; a reblock weighed on every leg — more than
-  core, which weighs only the next legs — fails `answerLostJudgedOnTheQueuedLegTest`; a course whose end is not terminal passes
+  that does not recount fails `aFenceReportRecountsTest`. A reading that blocks a ticket fails
+  `readingDoesNotBlockTest`; an early lapse fails `readingWaitsOutItsTimeTest` or
+  `readingLapsesNotATickEarlyTest`. A course whose end is not terminal passes
   `courseOk` and fails `courseRulesRefuseTest`;
 - `MAX_DRIFT = 3`, above `MARGIN = 2`, lets a reaped runner push (`noActAfterLoss`); at
   `MAX_DRIFT = 2` it cannot — the spec's assumption is drift ≤ the margin.
@@ -338,7 +311,7 @@ the ticket blocked; R-BTN-75 is amended, B-26 built it in core, and
 |---|---|---|
 | 75 regression runs | `sim` sizes, zero drift | pass |
 | `safety`, 10,000 × 40 steps of `step`; 3,000 × 40 of `progressStep` | `sim` | no violation |
-| witnesses (a confirmed suspension, a resumed claim, a fence, an alarm reap, a blocked ticket, a provisional row, a backoff, an `unblocked` event, a `capability` row, a `resource` row, a lost answer; a fix leg, a regression, a merge, a confirmed `done`), seeded | `sim` | all 15 reached |
+| witnesses (a confirmed suspension, a resumed claim, a fence, an alarm reap, a blocked ticket, a provisional row, a backoff, an `unblocked` event, a `capability` row; a fix leg, a regression, a merge, a confirmed `done`), seeded | `sim` | historical run, before B-291 |
 | a second review | — | reached by a regression run only (`maxRunsSurviveResumptionTest`) |
 | Apalache, `safety` | `small`, depth 4 | no violation; 82 min on 4 CPUs with `pverify` and `search.invariant.mode=after` (B-37, 2026-10-20, beside other proofs), 127 min at R3-1254 part 2b (baton#60's report, 769b5c3), 47 min at part 2a. Depth 5: 15 min 29 s before R3-1254, 49–59 min with its queued leg, about 10 h with part 2's prerequisites (B-37 brings it back). Each model PR's `model:full` report carries the figure for its head (R-BTN-68) |
 | liveness, `fencesClear` | `small`, TLC (Apalache cannot check fairness) | **at `b76af9c`, the pre-round-2 formula and model**: no violation in 8,187 distinct states before a 28-minute cap, not exhaustive. The current formulas (rounds 2–3) have not been run; R3-1254 runs them to completion on a narrowed instance |
@@ -352,10 +325,8 @@ its provisional row. It does not reach:
   so `unblockedFollowsBlocked` is not exercised by the proof;
 - a prerequisite on another ticket, at any depth: `small` has one ticket, so `gitDepends` and a
   blocked end on a `ticket` are never enabled;
-- the fleet's rows, at any depth: `small` requires no capability and needs no resource, so no
-  `capability` or `resource` row, and no lost answer, is ever written, and it never recounts
-  (`FLEET`). Its state still carries the fleet's fields, so the proof's input grew with part 2b:
-  the *Checked how* row gives the time measured on the head.
+- the fleet's rows, at any depth: `small` requires no capability, so no `capability` row is ever
+  written and the fleet never recounts (`FLEET`).
 
 For those, the evidence is the simulation and the regression runs, not the proof. B-37 brings
 depth 5 back, and with it the `unblocked` event.
@@ -366,9 +337,8 @@ depth 5 back, and with it the `unblocked` event.
   6 claims, 2 git events and 2 owner acts per run; `MAX_ATTEMPTS = 2`, `BACKOFF = 2` ticks,
   `MAX_BLOCKED = 1`, `PROV_TTL = 4` ticks; each ticket's source may name the other ticket `at`
   `reviewed`, having `reached` `pr-open`, or `done`, on the whole ticket or on `merge`. `small`: 2 runners, 1 ticket, 1 sync run, 3
-  claims, 1 git event, 1 owner act. The fleet: on `sim`, `t1` requires nothing (so an emptied
-  fleet can lose its answer), `t2` `db:orders:rw` (declared by `w2`, which is not granted it, and by
-  `w3`, which is), and `implement` needs the resource `llm`; `small` has none of it.
+  claims, 1 git event, 1 owner act. The fleet: on `sim`, `t1` and `t2` require `vpn:corp`; `t2` also requires `db:orders:rw` (declared by `w2`, which
+  is not granted it, and by `w3`, which is). `sim` models readings of `llm`; `small` has no resources.
 - **Time** is abstract ticks: `TIMEOUT = 4`, `MARGIN = 2`, `MAX_DRIFT = 1`, at most 12 ticks
   a run. The 30-minute regression flag and the 6-hour unconfirmed flag are "eventually".
   **The drift assumption**, checked: R-BTN-6's fence holds while the runner's lag is at most

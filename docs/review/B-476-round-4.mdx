@@ -1,0 +1,12 @@
+---
+title: B-476 review round 4
+description: One blocker in class-7 masking of refused output archives.
+---
+
+- Reviewed head: `f7d29ff316caecaaee9a3ffd6ca8b9bc79636e96`.
+- Forge review: [PR #657, round 4](https://github.com/immediately-run/baton/pull/657#pullrequestreview-6201881321).
+- Verdict: changes requested.
+
+| Finding | Disposition |
+|---|---|
+| [Class-7 literals spanning JSON tokens survived serialization](https://github.com/immediately-run/baton/pull/657#discussion_r4810158157) | Fixed: the shared serializer checks the full serialized payload and replaces matching values or their containing object or array without editing JSON syntax. S-BTN-378 checks both the runner spool and the committed archive for composite redaction and preservation of unaffected fields. |

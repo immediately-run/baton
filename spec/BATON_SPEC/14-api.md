@@ -61,7 +61,7 @@ here; every other cause is its rule's.
 | `quota` | | R-BTN-135, R-BTN-149, R-BTN-160 |
 | `too-large` | | R-BTN-73, R-BTN-149 |
 | `session-taken`, `runner-reaped` | | §8 |
-| `not-eligible` | `rule`, `rule_code` (`max-claims` for R-BTN-4's limit; `not-selected` for an `advance` into a leg neither queued nor the verdict's `run`, R-BTN-63) | §6.6, R-BTN-4, R-BTN-63 |
+| `not-eligible` | `rule`, `rule_code` (`max-claims` for R-BTN-4's limit; `not-selected` for an `advance` into a leg neither queued nor the verdict's `run`, R-BTN-63); an `output-invalid` refusal for an unknown `std:` output schema adds `unsupported: "<id>"` (see §9.4) | §6.6, R-BTN-4, R-BTN-63 |
 | `stale-selection`, `not-open`, `duplicate`, `lease-lost` | | a verdict refused (R-BTN-205) |
 | `blocked` | | R-BTN-75 |
 | `backing-off` | `until` | R-BTN-122 |
@@ -180,7 +180,7 @@ here; every other cause is its rule's.
 | `GET/HEAD /v1/admin/instances` | admin, session (administrator) | — | `{instances: [{name, repositories[], serves[], state, until, readings: [{source, writer, kind, available, until, observed_at, lapses_at, detail, stale}]}], server_time}`; readings newest first, `stale` once `lapses_at` has passed | R-BTN-76, R-BTN-99, R-BTN-101 |
 | `GET/HEAD /v1/admin/resources` | admin, session (administrator) | — | `{resources: [{name, scope, detail_schema, instances[]}], probes: [{fingerprint, label, instances[], added_by}]}` | R-BTN-76, R-BTN-101 |
 | `GET/HEAD /v1/admin/settings` | admin, session (administrator) | — | `{link_hosts[], session_hosts[], check_app_id, recommended_client}` | R-BTN-112, R-BTN-113, R-BTN-197, §12.7 |
-| `GET/HEAD /v1/admin/tenant` | admin, session (administrator) | — | `{envelope, figures: [{figure, value, envelope, ratio, over}], day: {day, requests, rows_written, limits}, live_claims, frozen_at, sealed_at, needs_you: {keys, capacity[], instances_unknown[], stale_clients[], stale_skills_no_course[]}, not_built, server_time}`; `needs_you` is the instance-wide Needs-you listings, each as the state read lists it; never conditional | R-BTN-2, R-BTN-87, R-BTN-88 |
+| `GET/HEAD /v1/admin/tenant` | admin, session (administrator) | — | `{envelope, figures: [{figure, value, envelope, ratio, over}], day: {day, requests, rows_written, limits}, live_claims, frozen_at, sealed_at, needs_you: {keys, capacity[], stale_clients[], stale_skills_no_course[]}, not_built, server_time}`; `needs_you` is the instance-wide Needs-you listings, each as the state read lists it; never conditional | R-BTN-2, R-BTN-87, R-BTN-88 |
 | `GET/HEAD /v1/admin/sessions` | admin, session (administrator) | — | `{sessions: [{role, key_fingerprint, via, created_at, expires_at, current}], not_built, server_time}`: the live sessions, newest first, the caller's own `current`; `via` is `"access"` or `"link"`; never a session's id or its hash; never conditional | R-BTN-155 |
 | `POST /v1/admin/repositories` | admin | register `{id, github, forge, remote, web_base?, ci_identity?, dispatch?, sync_keys?, default_branch, sync_workflow?, weight?, owner_keys[], forge_repo_id, forge_owner_id}`; change `{id, …, github?, forge_repo_id?, forge_owner_id?, sync_keys_add?, sync_keys_remove?, owner_keys_add?, former_paths_remove?, confirm?}` (never `forge`); `{id, retire: true, confirm: true}` | `{ok: true}`; `conflict` | R-BTN-47, R-BTN-92, R-BTN-93, R-BTN-138, R-BTN-188 |
 | `POST /v1/admin/grants` | admin | the owner's public-key grant fields plus `repository` | the owner's grant reply | R-BTN-57, R-BTN-58, R-BTN-146, R-BTN-188 |
