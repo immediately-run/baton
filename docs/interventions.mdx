@@ -3709,3 +3709,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-452's run-tests retry (2 of 30) was green and marked its draft ready on the B-489 bundle; B-476's third run-tests too: three of four green runs since #659 reached review. Both reviews asked for changes; both in fix. B-290's implement released leg-timeout (attempt 2 of 3, backing off). B-288 claimed for its fifth implement by Baton's own attempts
 - **Resolution:** none; B-290 and B-288 left to Baton's own attempts
 - **Autonomous handling:** -
+
+## 2026-12-05 09:18 — B-291 retests after main moved; B-452 and B-476 back to fix
+
+- **Host:** bering
+- **Tickets:** B-291, B-452, B-476
+- **Why it was needed:** B-291's run-tests failed only because the default branch moved while testing (awaiting-sync). B-452 (review round 2) and B-476 (round 3) were green on run-tests, draft marked ready, and review asked for changes again: five of six green runs since #659 passed the draft step
+- **Resolution:** dispatched baton-sync (run 47498294083) for B-291
+- **Autonomous handling:** -
