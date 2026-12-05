@@ -1,6 +1,6 @@
 ---
 id: B-482
-status: in-review
+status: done
 topics: [baton]
 owns: {}
 prs: [https://github.com/immediately-run/baton/pull/640]
@@ -11,11 +11,12 @@ tags: [roadmap-item]
 project: baton
 repos: [baton]
 description: "dibber check fails on main: the two project pages still say kind: project with a status, so Dibber reads them as tickets and every ticket warns that its project names no page. Baton learns page: project, the pages carry it, and two archived tickets quote their prs."
+updated: 2026-12-05
 ---
 
 **Brief:** the owner, 2026-12-04, in a Claude Code session, on fixing Dibber's warning that every ticket's `project` names no project page: "yes, file the ticket and open the PR". This line was written by that session's agent, so it is the owner's only once the owner approves the PR that lands it.
 
-**Spec:** [BATON_SPEC §4.2](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2) ([R-BTN-74](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2), the markdown source and the sections check).
+**Spec:** [BATON_SPEC §4.2](../../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2) ([R-BTN-74](../../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2), the markdown source and the sections check).
 
 **Depends on:** none.
 
@@ -59,3 +60,5 @@ None new. The markdown source skips more files than before, never fewer, and onl
 _filed 2026-12-04. The id is the next free number by the offline scan (`node cli/baton.mjs tickets next ticket-B --offline`); Baton's coordinator was not asked, so check it before claiming._
 
 _2026-12-04: in-review, https://github.com/immediately-run/baton/pull/640._
+
+_2026-12-05: done, https://github.com/immediately-run/baton/pull/640._
