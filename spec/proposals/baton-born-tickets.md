@@ -14,7 +14,9 @@ description: "Every ticket lives in Baton; a ticket-source file is optional. A p
   model ([§13](../BATON_SPEC/13-data-model.md#sec-13)) and API ([§14](../BATON_SPEC/14-api.md#sec-14)).
 
 It replaces the series in the [conditions proposal](conditions.md) §12. Tickets: R3-1259 (to be
-re-scoped) and B-50. The issues proposal (`spec/proposals/issues.md`, [#605](https://github.com/immediately-run/baton/pull/605)) is amended to match (§11).
+re-scoped) and B-50. The issues proposal (`spec/proposals/issues.md`) is amended to match (§11), in
+[#605](https://github.com/immediately-run/baton/pull/605) and
+[#639](https://github.com/immediately-run/baton/pull/639).
 
 This page holds designs. Nothing here binds Baton as built. The owner, 2026-12-03 (in a Claude Code
 session on bering):
@@ -30,12 +32,20 @@ session on bering):
   workflow orchestration and execution system". And: "write the Baton-born tickets proposal, with a
   content store for payloads."
 
-The owner, 2026-12-04 (in a Claude Code session), deciding §12: decisions 1 to 7 accepted as
-written; on decision 8, "Tickets first created in baton should behave identically to tickets
-[that] originate from the issue tracker. In other words, creation order should not make a
-difference. If a ticket was created in [Baton] and later … appears in the … issue tracker as a
-file … then it should sync its fields like any other ticket"; on decision 9, "job"; and on
-decision 10, "Dibber when used with baton specifies status value to be 'orchestrator'".
+The owner, 2026-12-04 and 2026-12-05 (in a Claude Code session), deciding §12:
+
+- decisions 1 to 7 accepted as recommended;
+- on decision 8, "Tickets first created in baton should behave identically to tickets
+  [that] originate from the issue tracker. In other words, creation order should not make a
+  difference. If a ticket was created in [Baton] and later, it appears in the. Dibber issue
+  tracker as a filing [then] it should sync it's fields like any other ticket.";
+- on decision 9, "job";
+- on decision 10, "Dibber when used with baton specifies status value to be 'orchestrator'";
+  and, asked whether a `done` pushed into the store should go untaken on every ticket Baton
+  coordinates: "Dibber uses status: orchestrator when used with baton, so this never occurs.
+  For issue trackers like linear, I agree";
+- on the issues proposal's `alert-factory` episodes, that an edit to an episode's file which would
+  quieten it is shown and not taken: "agreed".
 
 It builds on R-BTN-35 as amended the same day
 ([#607](https://github.com/immediately-run/baton/pull/607), not yet merged): Baton is the source
@@ -85,8 +95,10 @@ of truth, and a newer change in the ticket source or git updates it at the next 
 | **outcome** | What became of one trigger key (§8.4). |
 
 "Job" is the owner's word (§12, decision 9), chosen over "instance", which already names a
-resource's instance (R-BTN-76, `resource_instances`). A forge's CI job stays the forge's word, and
-`vocabulary.mdx` tells the two apart.
+resource's instance (R-BTN-76, `resource_instances`). Other senses stay their owners' words: a
+forge's CI job, a sync job (R-BTN-133), a cron job on another host. R-BTN-89's "recurring jobs",
+where a job was the series and its children "runs", is reworded (§11). `vocabulary.mdx` is to tell
+them apart.
 
 The issues proposal's episodes are **Baton-born tickets but not jobs**: Baton starts them
 from occurrences, with ids from the issue series, and no parent. A canary episode is the one
@@ -123,10 +135,12 @@ exception: it is a job of its canary parent, an arena parent (the issues proposa
   response names no `path`, and the runner reads no file from the default branch (R-BTN-5).
 - **Its version** is Baton's `v<n>`: `n` starts at 1 and rises in the transaction that changes a
   field Baton holds for the ticket, a recorded file's source-owned field included (§4.2). An
-  episode's counts are not fields, so a report never moves its version (the issues proposal, §5.4). There is
-  no source record to compare it with, so R-BTN-34's re-verification checks it against Baton's
-  record, and a Baton-born ticket is one of the claims the conditions proposal's `ticket.changed`
-  (§10, R-BTN-198) exempts: no event is rung for it.
+  episode's counts are not fields, so a report never moves its version (the issues proposal, §5.4).
+  R-BTN-34's re-verification checks it against Baton's record, which holds what the file last
+  gave it.
+- **`ticket.changed`** (the conditions proposal, §10, R-BTN-198). A Baton-born ticket with no file
+  has none: only Baton changes it. Once it has a file, it is told as any ticket is (§4.2, decision
+  8): a snapshot that moves its version under a claim logs and rings `ticket.changed` to the holder.
 
 ### 4.2 Its file is optional, and nothing waits for it
 
@@ -143,23 +157,29 @@ exception: it is a job of its canary parent, an arena parent (the issues proposa
   ticket source owns (R-BTN-35) updates Baton at the next sync. No file, and no change to one,
   moves a position (R-BTN-39), and none changes what Baton's own record holds.
 - **Creation order makes no difference** (§12, decision 8). Once a Baton-born ticket has a file,
-  issue tickets included, its fields sync as any ticket's do: a change in the file to a field the
+  issue tickets included, its fields sync as any ticket's do. A change in the file to a field the
   ticket source owns (`title`, `course`, `tags`, `requires`, `depends_on`, `needs`, `not_before`,
-  `order`) updates Baton at the next sync, as it would for a ticket first filed there. Baton's own
-  record stays Baton's, as for any ticket (R-BTN-35): the position and history, claims and leases,
-  and an episode's counts, which are not fields (§4.1). What the file says of them is shown, never
-  taken. For an open episode, a pushed change that would delay or stop its stages is a
-  narrowing (the issues proposal, §7.5).
-- **Its `status` is `orchestrator`** (§12, decision 10), as for every live ticket of a store that
-  names Baton as its coordinator (Dibber's R-DIB-6), whoever created the ticket:
-  - **Done is Baton's alone.** `orchestrator` stays when its course ends it; no tool writes `done`
-    over it, and a `done` pushed into the file is shown, never taken.
-  - **Withdrawal stays the store's word.** A `withdrawn`, `superseded` or `deferred` pushed into
-    the file closes the ticket as withdrawn at the next sync. For an open episode that is a
-    narrowing (the issues proposal, §7.5).
-  - **Where it can be recorded.** A course whose `record` is not `never` is refused at
-    configuration when its ticket source cannot say `orchestrator`, for example a Dibber store
-    whose `.dibber/config.json` names no coordinator.
+  `order`, `repos`) updates Baton at the next sync, as it would for a ticket first filed there.
+- **What stays Baton's**, as for any ticket (R-BTN-35): the position and history, claims and
+  leases, and an episode's counts, which are not fields (§4.1). So do a Baton-born ticket's `id`
+  and, for a job, its `parent`: Baton made them, and a job re-parented by an edit would escape its
+  parent's overlap and generation bounds (§5.1, §8.2). What the file says of any of these is shown,
+  never taken.
+- **Only a changed file is read.** Baton takes the file's fields when its version (its blob, R-BTN-74)
+  differs from the one Baton last wrote or took, so a file left as it was never undoes a change
+  Baton made since. A field Baton changes later is written to the file by the same side task.
+- **Quieting an episode.** The issues proposal says what an edit that would delay or stop an open
+  episode does (its §5.4 and §7.5).
+- **Done is Baton's; withdrawal is the store's** (§12, decision 10). Whoever created the ticket,
+  the same rule holds:
+  - **In a store that says `orchestrator`** (a Dibber store that names Baton as its coordinator,
+    R-DIB-6), the file says `status: orchestrator` while the ticket is live, and keeps it when
+    the course ends the ticket. No tool writes `done` over it, so a `done` never arrives.
+  - **In a store with no such status** (an issue tracker such as Linear), the file shows the
+    store's own live status. A `done` the store posts for a ticket Baton holds on a course is not
+    taken, for any ticket there (§11): Baton closes a ticket as done at an end station.
+  - **A withdrawal** (`withdrawn`, `superseded`, `deferred`, or the store's own word for one) closes
+    the ticket as withdrawn at the next sync, as for any ticket.
 - **The sync never creates or drops a Baton-born ticket, and closes one only by a withdrawal in its
   file** (above). A board that posts a recorded
   file changes only what the ticket source owns (R-BTN-35, above); a board without one leaves
@@ -548,8 +568,14 @@ The parent's page always shows:
   that record, by Baton's version (§4.1). The Decisions entry "a closed world, a ticket claimable
   only after a post names it" gains the same exception.
 - **R-BTN-35**: a Baton-born ticket's existence, fields, version and closure are Baton's, changed
-  without the ticket source; a recorded file's source-owned fields still win at the next sync, and a
-  withdrawal in it closes the ticket; a `done` in it is not taken (§4.2).
+  without the ticket source; a recorded file's source-owned fields still win at the next sync, when
+  the file changed, and a withdrawal in it closes the ticket (§4.2).
+- **R-BTN-35, for every ticket** (§12, decision 10): a `done` that a ticket store with no
+  coordinated status (an issue tracker such as Linear) posts for a ticket Baton holds on a course is
+  not taken; Baton closes it as done at an end station. A withdrawal is taken as today. In a
+  Dibber store that names Baton, R-DIB-6's `orchestrator` means no such `done` arrives. The
+  [tickets and sources proposal](tickets-and-sources.md), which holds the non-Dibber sources,
+  carries it when built.
 - **§4.2's markdown source**: its `status` row names Dibber's `orchestrator` (R-DIB-6), live,
   which a recorded file carries (§4.2).
 - **§9.1's claim response**: no `path` for a Baton-born ticket, and its payload pointer.
@@ -572,6 +598,9 @@ The parent's page always shows:
   are Baton-born. S-BTN-51 and G-BTN-79 ("`not_before` comes only from git") and the Decisions
   entry that chose `not_before` in git change with it; a fire time is not a `not_before`.
   `writeSuccessor` is not built; `nextFire` stays, in the selector. R3-1259 is re-scoped to this.
+  R-BTN-89's "**Recurring jobs.** … a ticket whose children are a job's runs", the conditions
+  proposal's matching text and the Decisions entry "recurring jobs as series of child tickets"
+  are reworded to "recurring work", so "job" keeps one meaning (§3).
 - **The ruling of 2026-10-15.**
   - Its first half stands in part: Baton computes no schedule, and only compares times with its
     clock; the cron and time zone are data in git (the parent course or ticket, §5.1), and fire
@@ -588,7 +617,7 @@ The parent's page always shows:
   - [architecture](../../docs/context/architecture.mdx): "Not a durable-execution engine", and
     *The source of truth*;
   - `vocabulary.mdx` (parent, job, receiver, trigger) and `compared-to-temporal.mdx`.
-- **The issues proposal**, amended to match ([#605](https://github.com/immediately-run/baton/pull/605)):
+- **The issues proposal**, amended to match ([#605](https://github.com/immediately-run/baton/pull/605), [#639](https://github.com/immediately-run/baton/pull/639)):
   - its canary (§10.1) is an arena parent per bound alert course that notifies, whose fire times come from a
     selector as in §5.4, not from Baton's alarm alone. A canary never started, because no runner
     extended the list, is already `failing` by its age;
@@ -597,17 +626,20 @@ The parent's page always shows:
   - decision 1 is a case of §12's decision 1;
   - its ingest object also counts triggers (§8.1), and its episode changes ride the same batches;
   - open episodes, canary episodes included, are capped apart from jobs, and canary fires are
-    outside the tenant trigger rate (its §5.5, and §8.1 and §8.2 here). Its §5.5 and decision 1
-    should call §8.2's cap "1,000 open jobs";
+    outside the tenant trigger rate (its §5.5, and §8.1 and §8.2 here);
   - a canary episode is never written to the issue store, whatever its course's `record` says (its
     §5.4);
   - a receiver reports its own failures with source `receiver` (its §4.1);
-  - an issue ticket's file syncs its fields as any ticket's does, and a pushed change that would
-    quieten an open episode is a narrowing (its §5.4 and §7.5; §12's decision 8).
+  - an issue ticket's file syncs its fields as any ticket's does (§12's decision 8). An edit that
+    would quieten an open episode is announced as a narrowing and, if it ends the episode, resolves
+    its issue as `withdrawn`. On an `alert-factory` episode it is shown and not taken (its §5.4 and
+    §7.5).
 
 ## 12. Decisions
 
-The owner decided all ten on 2026-12-04 (the quotes at the top of this page).
+The owner decided all ten on 2026-12-04 and 2026-12-05 (the quotes at the top of this page). What
+follows each *Decided* is the owner's ruling. A *Consequence* is what this proposal draws from it,
+and is open to review like any other text here.
 
 1. **Every ticket lives in Baton; a file is optional** (§4). Open jobs are lost if Baton's
    state is lost, and `"record": "always"` keeps them. *Accepted.*
@@ -626,14 +658,19 @@ The owner decided all ten on 2026-12-04 (the quotes at the top of this page).
    Once a Baton-born ticket has a file, an issue ticket's included, the fields the ticket source
    owns sync as any ticket's do. Baton's own record (position, history, claims, leases, an
    episode's counts) stays Baton's, as for any ticket. The rejected alternatives were ignoring
-   every edit to an issue ticket's file, and taking only a title and tags.
+   every edit to an issue ticket's file, and taking only a title and tags. *Consequences:* `id` and
+   a job's `parent` stay Baton's; a field is taken only from a changed file; a recorded ticket is
+   told `ticket.changed` (§4.1, §4.2); the issues proposal's handling of an edit that quietens an
+   episode (its §5.4, §7.5), of which the owner ruled only that an `alert-factory` episode's is not
+   taken.
 9. **The word.** *Decided: "job"* (§3), not "instance", which R-BTN-76's resource instances
    already use.
-10. **Closing through the file** (§4.2). *Decided: Dibber's `orchestrator` status* (R-DIB-6). A
-    recorded file says `status: orchestrator`. Closing a ticket as done is Baton's record alone, and
-    a `done` pushed into the file is not taken. A withdrawal (`withdrawn`, `superseded`, `deferred`)
-    stays the store's word and closes the ticket as it would any other. For an open episode, it is a
-    narrowing under the issues proposal's §7.5.
+10. **Closing through the file** (§4.2). *Decided: Dibber's `orchestrator` status* (R-DIB-6). In a
+    Dibber store that names Baton, a recorded file says `status: orchestrator`, and closing a ticket
+    as done is Baton's record alone. *Decided too:* in an issue tracker with no such status (Linear,
+    say), a `done` the store posts for a ticket Baton coordinates is not taken, for every ticket
+    there (§11). A withdrawal stays the store's word and closes the ticket as it would any other.
+    *Consequence:* no ticket source is refused for lacking `orchestrator`.
 
 ## 13. Order of building
 

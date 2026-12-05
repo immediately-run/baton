@@ -25,10 +25,13 @@ This page holds designs. Nothing here binds Baton as built. It extends the
   guarantees against notification floods; an escalation and channel workflow that is "very
   obvious (but may require an agent)".
 
-The owner, 2026-12-04 (in a Claude Code session), accepted §13's decisions as written. A change
-to them came from the Baton-born tickets proposal's decisions of the same day: an issue ticket's
-file syncs its fields like any other ticket's (§5.4), and that proposal's one-firing tickets are
-**jobs**.
+The owner, 2026-12-04 (in a Claude Code session), accepted §13's decisions as recommended. The
+Baton-born tickets proposal's decisions of 2026-12-04 and 2026-12-05 change them in three ways:
+
+- an issue ticket's file syncs its fields like any other ticket's (§5.4);
+- that proposal's one-firing tickets are **jobs**;
+- an edit to an `alert-factory` episode's file that would quieten it is shown and not taken (the
+  owner, 2026-12-05: "agreed").
 
 ## 1. Why
 
@@ -222,7 +225,7 @@ Baton groups when it receives them.
   once, so no leg needs more runs than its course allows (R-BTN-63).
 - **Issue tickets are Baton's for their whole life** (§13, decision 1). They are Baton-born tickets
   that are not jobs: they have no parent (the Baton-born tickets proposal, §3 and §4). The
-  sync never posts or drops one, and closes one only when a withdrawal is pushed into its file,
+  sync never creates or drops one, and closes one only when a withdrawal is pushed into its file,
   whose `status` is otherwise `orchestrator` (the Baton-born tickets proposal's decision 10, its
   §4.2); a board post that lacks it leaves it live. Like any
   Baton-born ticket it is read from Baton's record, not through R-BTN-74's `read`, with Baton's
@@ -237,11 +240,18 @@ Baton groups when it receives them.
 - **Its file syncs its fields like any other ticket's** (the Baton-born tickets proposal's decision
   8, its §4.2). Baton writes the file from its record. After that, a pushed change to a field the
   ticket source owns (its title, `course`, `tags`, `requires` and the rest) updates Baton at the
-  next sync, as it would for a ticket first filed there. Its counts and episode history are not
-  fields: the file shows them as they stood when it was written, and an edit to them changes no
-  station and no count. Grouping never reads a ticket's fields (§5.2, §6), so no edit regroups
-  an occurrence. A pushed change that would delay or stop an open episode's stages is a narrowing
-  (§7.5).
+  next sync that sees the file changed, as it would for a ticket first filed there. Its counts and
+  episode history are not fields: the file shows them as they stood when it was written, and an
+  edit to them changes no station and no count. Grouping never reads a ticket's fields (§5.2, §6),
+  so no edit regroups an occurrence.
+- **An edit that quietens an open episode** (§7.5 lists them) is announced as a narrowing.
+  - **An edit that ends it** (a withdrawal, or a `course` with no `alert` block) resolves its issue
+    as `withdrawn`. The ticket is closed or goes on as an ordinary ticket on its new course, and
+    the issue's next occurrence starts a new episode marked `regressed`. An issue is never left open
+    with no episode to resolve it.
+  - **On an `alert-factory` episode** such an edit is shown and not taken, as a mute or a rule
+    naming it is refused (§6.1, §7.4). It is reported to the fallback target once per ticket and
+    change (the owner, 2026-12-05).
 - **Its file in the issue store is written after, and nothing waits for it.** Every alert course
   declares `"record": "always"` (the Baton-born tickets proposal, §4.2), which every episode
   follows (canary episodes are not written, above): R-BTN-69's validator refuses a course with an `alert` block and any other
@@ -513,18 +523,20 @@ alerting quieter. So:
   owner-approved PR for it (R-BTN-188);
 - the daily check (§10.4) runs on the new policy from its first day.
 
-An issue ticket's file is the same kind of change (§5.4). For an open episode, a pushed field change
-that would delay or stop its stages is a narrowing. That covers:
+An issue ticket's file can quieten one episode (§5.4). For an open episode, a pushed change is a
+narrowing when it gives the episode:
 
-- a `course` that does not notify, or notifies later;
-- `requires`, `depends_on` or `needs` that no runner or fact meets;
+- a `course` with no `alert` block, or one that notifies later or on fewer channels;
+- a `requires`, `depends_on` or `needs` that no runner or fact meets, including `tags` that post
+  as a requirement (`OP` → `human-operator`, R-BTN-74's markdown source) no delivery runner
+  declares;
 - a later `not_before`;
-- `tags` that a delivery leg bars (R-BTN-60);
-- a withdrawal (`withdrawn`, `superseded`, `deferred`) in place of `orchestrator`, which ends the
-  episode with no resolution.
+- a withdrawal (`withdrawn`, `superseded`, `deferred`, or the store's word for one).
 
-It is announced as above, naming the ticket and the pusher, and the repository's policy may require
-an owner-approved PR for it, as for any other narrowing.
+It is taken at the sync, as for any ticket (except on `alert-factory`, §5.4). It is announced as
+above, once, naming the ticket, the change and its pusher (R-BTN-194's `last_written_by`). No
+owner-approved PR is asked of it: the repository's policy guards the alert policy's files, and an
+issue ticket's file is not one of them. An edit that ends the episode resolves its issue (§5.4).
 
 ### 7.6 Failures of the alert path itself
 
@@ -766,6 +778,8 @@ on a schedule.
   - a split, a merge and their undo leave every atom's count unchanged, send nothing for counts
     before them, and lose no stage an issue had reached;
   - an issue ticket stays live across a board post that lacks it;
+  - after any pushed edit to an episode's file, no issue is open without an open episode or one
+    waiting on a cap (§5.5), and no edit to an `alert-factory` episode's file changes its stages;
   - a canary and a real issue on the same course run the same `notify` leg, with the same inputs
     but the destination.
 - **Grouping**: for any history of rules, the sum of issues' counts equals the sum of atoms', and
@@ -823,11 +837,17 @@ test destinations); the runbook shows the `ntfy` channel as the worked example.
 
 ## 13. Decisions
 
-The owner accepted all eight as written on 2026-12-04. What decision 1 says of the file follows
-the Baton-born tickets proposal's decisions 8 and 10 as decided: the file's fields sync, and a
-withdrawal pushed into it closes the ticket.
+The owner accepted all eight as recommended on 2026-12-04. What decision 1 says of the file follows
+the Baton-born tickets proposal's decisions 8 and 10 as decided:
 
-1. **Issue tickets are Baton's for their whole life** (§5.4): registered by Baton, never posted
+- the file's fields sync;
+- a withdrawal pushed into it closes the ticket;
+- on `alert-factory`, an edit that would quieten an episode is not taken (the owner, 2026-12-05).
+
+How an edit that ends an episode resolves its issue (§5.4) and what counts as a narrowing (§7.5)
+follow from those decisions, and are open to review.
+
+1. **Issue tickets are Baton's for their whole life** (§5.4): registered by Baton, never created
    or dropped by the sync, closed by it only on a withdrawal pushed into its file (the Baton-born
    tickets proposal's decision 10), written to the issue store after and never moved by it. This
    changes "every ticket and its body live in the ticket source"
