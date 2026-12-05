@@ -16,7 +16,9 @@
 //      the repository as it stands, and is empty for a key;
 //   6. another repository's read shows none of it; a repository not the caller's is `forbidden`.
 // Runs on both hosts.
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, expectTypeOf, beforeEach } from 'vitest';
+import { logEvent } from '../../src/core/db';
+import type { History } from '../../src/core/history';
 import { rows, setClock, syncCall, withCore } from '../helpers';
 import { fixture, MIN, readAs, readSession, T0, type Fixture, type Json } from '../lib/needsYouFixture';
 
@@ -63,14 +65,18 @@ describe('S-BTN-280 the mirror’s view of a repository (B-201)', () => {
     expect((await readAs(f.owner, PATH)).json.allowed).toEqual([]);
   });
 
-  it('the discrepancies of the window, the repository’s own, by kind', async () => {
+  it('lists the repository’s discrepancies by kind, including retained legacy rows', async () => {
+    expectTypeOf<'foreign-write'>().not.toExtend<Parameters<History['discrepancy']>[1]>();
     await withCore((c) => c.store.transaction(() => {
       c.history.discrepancy('docs:A', 'off-graph', { station: 'pr-open' }, { station: 'filed' }, 7);
       c.history.discrepancy('ops:Z', 'off-graph', { station: 'x' }, { station: 'y' }, 3);
     }));
     // (A session lives 12 hours: the clock moves inside it.)
     await setClock(T0 + 2 * HOUR);
-    await withCore((c) => c.store.transaction(() => c.history.discrepancy('docs:A', 'foreign-write', { holder: 'vm-a' }, { author: 'someone' }, 9)));
+    // Seed an old event without using the current discrepancy writer (R-BTN-46).
+    await withCore((c) => c.store.transaction(() => logEvent(c.store, T0 + 2 * HOUR, 'discrepancy', 'sync', {
+      sub: 'foreign-write', baton: { holder: 'vm-a' }, git: { author: 'someone' }, observation: 9,
+    }, 'docs:A')));
     const whole = await readSession(f.cookie, PATH);
     expect([whole.status, whole.json.code, whole.json.message]).toEqual([200, undefined, undefined]);
     const res = whole.json.discrepancies;
