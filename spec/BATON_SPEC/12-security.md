@@ -25,7 +25,7 @@ stated once, in the rule it cites.
 | Trusted runner | `/v1/runner/*` | a runner's SSH key, on a grant that names the capability a trusted leg requires exactly (rule `trusted`, R-BTN-182) | a runner's powers; claim, advance and end the trusted legs it is routed (R-BTN-182) |
 | Owner's agent | the owner's routes | an owner key not registered `human_only`, without a session | an owner's actions, as `owner`; never a `human` attestation or a human gate (R-BTN-185) |
 | Check-runner | `/v1/runner/*`; `POST …/attestations` as a `service:` key the policy names | SSH-signed, plus the runner secret | heartbeat as its name; claim, advance and end check tickets; report activities and transcripts, write leg logs; where the policy's `attestations` names its key for `std:checks@1`, post that attestation (R-BTN-115); nothing else (R-BTN-114) |
-| Board sync, mirror | `/v1/sync/*` | the repository's sync or mirror key, or a CI identity token (R-BTN-93, R-BTN-156) | sync: observation numbers and board posts; mirror: read events; both: sync wants (R-BTN-94) |
+| Board sync | `/v1/sync/*` | the repository's sync key or CI identity token (R-BTN-93, R-BTN-156) | observation numbers, board posts and sync wants (R-BTN-94) |
 | Forge notification | `POST /v1/forges/{repository}/notify` | the forge's verifier under `BATON_FORGE_SECRETS` (R-BTN-95) | record a sync want for its own repository (R-BTN-156) |
 | GitHub App webhook | `POST /v1/github/webhook` | `X-Hub-Signature-256` by the App's webhook secret (R-BTN-73) | trigger a sync dispatch; Baton reads only R-BTN-73's fields |
 | Instrument (probe) | `/v1/probe/*` | SSH-signed | post readings of any registered instance (R-BTN-101) |
@@ -58,7 +58,7 @@ repository, its owners, its members and administrators, except where a route's r
   and is null for a key no grant binds there, an owner's or an administrator's included.
 
 - **One role per key.** In a tenant every key holds exactly one role: administrator, owner,
-  member, runner, check-runner, instrument, sync or mirror; `human_only` is not a role but a property
+  member, runner, check-runner, instrument, or sync; `human_only` is not a role but a property
   of an owner key or of a key of no other role (R-BTN-185). Registering a key that holds
   another role is refused `conflict`, whatever its kind (SSH or API); the refusal does not name
   the role. A machine key whose every grant is pending and was never accepted holds no role yet,
@@ -161,10 +161,6 @@ Every value below is validated on write; a value over its cap is refused `invali
 - **Models.** Profiles, reports, readings' `detail`, course fields, resume records, hand-off
   documents and an earlier claimant's text reach a model only as quoted data, in their own file,
   never in instructions (R-BTN-144, R-BTN-152).
-- **The mirror** (§16; legacy, removed with its code, R-BTN-193) runs `check-note-mdx` on every
-  note it writes, with free text in code spans; a failing note is written without its free text
-  and flagged.
-
 ### 12.4 Same-site with the product
 
 - **R-BTN-16 (same-site with the product).** `status: built` A Baton may share its registrable domain with
@@ -255,7 +251,7 @@ Every value below is validated on write; a value over its cap is refused `invali
     (R-BTN-55), never in the object (§2.1). Baton's server is trusted with it (§12.8).
     Without the App, a repository's workflows run on their schedule and runners answer wants.
   - **Dispatch only what is named.** Actions: write lets the App dispatch any workflow, so Baton
-    dispatches only a repository's `sync_workflow`, `mirror_workflow` (legacy, R-BTN-193) and its owners'
+    dispatches only a repository's `sync_workflow` and its owners'
     unblocked trigger, whose workflow is limited by R-BTN-94. A repository whose other workflows must not
     be triggered gives them no `workflow_dispatch`.
 - **The check App is another App** (R-BTN-115), created by `baton admin check-app create --org
@@ -401,7 +397,7 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
 
     | Knob | `cooperative` | `protected` | `protected-hardware` | Enforced by | Rule |
     |---|---|---|---|---|---|
-    | `approvers.members` — adding or removing owners; adding, changing the `answers` of, or removing members (R-BTN-204); granting or revoking runner keys and setting a grant's capabilities; registering check-runners, sync and mirror keys; consenting to another home's `code_repos` entry; minting registration tokens and MCP keys | `[owner]` | `[human]` | | Baton | R-BTN-58, R-BTN-93, R-BTN-114, R-BTN-117, R-BTN-130, R-BTN-140 |
+    | `approvers.members` — adding or removing owners; adding, changing the `answers` of, or removing members (R-BTN-204); granting or revoking runner keys and setting a grant's capabilities; registering check-runners, sync keys; consenting to another home's `code_repos` entry; minting registration tokens and MCP keys | `[owner]` | `[human]` | | Baton | R-BTN-58, R-BTN-93, R-BTN-114, R-BTN-117, R-BTN-130, R-BTN-140 |
     | `approvers.policy` — every change to this policy, this list and `floors` included; every loosening of an R-BTN-66 setting; every `baton ticket adopt` | `[owner]` | `[human]` | | Baton | R-BTN-186, R-BTN-189, R-BTN-39 |
     | `human_key` — the minimum for a human-only key acting on this repository, `any` or `hardware`; the instance's is a floor under it | `any` | `any` | `hardware` | Baton | R-BTN-185 |
     | `human_identity` — the human-only identity as the forge shows it: on a forge its immutable forge user id (R-BTN-138's kind), on `git` the pusher identity the `pre-receive` hook logs | null | no value | no value | Baton, trusted runners | R-BTN-184, R-BTN-192 |

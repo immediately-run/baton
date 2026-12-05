@@ -265,16 +265,6 @@ export function clearSyncWant(repository: string) {
   });
 }
 
-// ── the mirror (R3-1218) ──────────────────────────────────────────────────────────────────
-
-/** docs' mirror workflow, as its OIDC token names it (wrangler.toml's BATON_REPOSITORIES). */
-export const MIRROR_WORKFLOW_REF = 'immediately-run/docs/.github/workflows/baton-mirror.yml@refs/heads/main';
-
-/** A call as the mirror workflow: an OIDC token from baton-mirror.yml on docs main. */
-export async function mirrorCall(path: string, body?: unknown) {
-  return syncCall(path, body, await syncToken({ job_workflow_ref: MIRROR_WORKFLOW_REF }));
-}
-
 /** Record the core's workflow dispatches instead of sending them, as `<repository>:<kind>`;
  *  returns the live list. */
 export async function captureDispatches() {
@@ -918,21 +908,6 @@ export async function addEventRow(e: EventRowSeed): Promise<{ seq: number }> {
 }
 export function addEventRowIn(store: Pick<Store, 'exec'>, e: EventRowSeed): void {
   const [sql, params] = eventInsert(e);
-  store.exec(sql, ...params).toArray();
-}
-/** B-259: the mirror's acknowledged cursor — `seq`, or the newest event's when `'max'`; for one
- *  repository, or every one when `repository` is null. */
-function mirrorAck(repository: string | null, seq: number | 'max'): [string, unknown[]] {
-  const value = seq === 'max' ? '(SELECT MAX(seq) FROM events)' : '?';
-  return [`UPDATE repositories SET mirror_acked_seq = ${value}${repository == null ? '' : ' WHERE id = ?'}`,
-    [...(seq === 'max' ? [] : [seq]), ...(repository == null ? [] : [repository])]];
-}
-export function setMirrorAcked(repository: string | null, seq: number | 'max') {
-  const [sql, params] = mirrorAck(repository, seq);
-  return rows(sql, ...params);
-}
-export function setMirrorAckedIn(store: Pick<Store, 'exec'>, repository: string | null, seq: number | 'max'): void {
-  const [sql, params] = mirrorAck(repository, seq);
   store.exec(sql, ...params).toArray();
 }
 /** B-249: the instant Baton last served, so a clock jump reads as elapsed service time, not an outage. */

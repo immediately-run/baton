@@ -39,7 +39,7 @@ beforeEach(async () => {
   await setAdminKeys(admin);
   expect((await keyCall(admin, '/v1/admin/repositories', {
     id: 'ops', github: 'immediately-run/ops', default_branch: 'main',
-    sync_workflow: '.github/workflows/baton-sync.yml', mirror_workflow: '.github/workflows/baton-mirror.yml', owner_keys: [opsOwner.publicKey], tiers: 'invalid-old-ladder',
+    sync_workflow: '.github/workflows/baton-sync.yml', owner_keys: [opsOwner.publicKey], tiers: 'invalid-old-ladder',
   })).status).toBe(200);
   expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [docsOwner.publicKey], sync_keys_add: [{ public_key: syncKey.publicKey, role: 'sync' }] })).status).toBe(200);
   expect((await new Git().add('T-1').post()).status).toBe(200);

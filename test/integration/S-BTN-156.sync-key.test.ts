@@ -3,7 +3,7 @@
 // Must hold: with no CI token and no BATON_SYNC_TOKEN — the laptop's run — `syncMain` signs with
 // the flag's key, which is an ed25519 key ssh-keygen made on disk (not one of the harness's
 // WebCrypto keys), and the local host reads that key as its sync credential and the board lands;
-// an unregistered key is refused `unauthenticated` and a key in the mirror role `forbidden`, each
+// an unregistered key is refused `unauthenticated` and a retired key is also unauthenticated, each
 // before any board is posted; a key registered for another repository signs this checkout's sync
 // and the board lands under that repository, never this checkout's (its credential names the
 // repository it acts for, R-BTN-93), and the repository it serves lists the tickets. Node only: it
@@ -41,7 +41,7 @@ function keyPair(dir: string, name: string): { file: string; publicKey: string; 
 
 /** Register a sync key for `repository` in `role`: the registry's own route, the fingerprint made
  *  as production makes it (`baton admin repo add --sync-key`, R-BTN-93). */
-async function addSyncKey(publicKey: string, repository: string, role: 'sync' | 'mirror' = 'sync'): Promise<string> {
+async function addSyncKey(publicKey: string, repository: string, role: 'sync' = 'sync'): Promise<string> {
   return withCore((c) => c.registry.addSyncKey(repository, publicKey, role, 'admin:test', []));
 }
 
@@ -203,14 +203,16 @@ describe('S-BTN-156 a board posted by a sync key', () => {
     expect(await boardOf()).toEqual([]);
   });
 
-  it('a key in the mirror role is refused at the sync’s route', async () => {
+  it('a stored retired key cannot authenticate as a sync key', async () => {
     await later();
     const key = keyPair(scratch, 'mirror');
-    await addSyncKey(key.publicKey, 'docs', 'mirror');
+    await withCore(async (c) => {
+      c.store.exec(`INSERT INTO sync_keys (fingerprint, repository_id, role, public_key, added_by, added_at)
+        VALUES (?, 'docs', 'mirror', ?, 'test', 0)`, key.fingerprint, key.publicKey);
+    });
     const refused = await firstSignedCall(key.file);
-    expect(refused.status).toBe(403);
-    expect(refused.json.code).toBe('forbidden');
-    expect(String(refused.json.message)).toContain('mirror');
+    expect(refused.status).toBe(401);
+    expect(refused.json.code).toBe('unauthenticated');
     expect(await signedSync(key.file)).toBe(1);
     expect(await boardOf()).toEqual([]);
   });

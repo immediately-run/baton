@@ -139,7 +139,7 @@ here; every other cause is its rule's.
 | `GET/HEAD /v1/repositories/{repository}/needs-you` | reader | — | `{repository, conditions: [a condition, with outcome, resolve_url, allowed], questions: [{ticket_id, leg, asks, title, question_id, url, severity, options: [{id, reached, action}], expires_at?, answerable, why, human_only}], listings: {<name>: [...]}, held_posts, elsewhere: [name], not_built, server_time}` (`repo.needs-you`): the repository's open conditions by severity then age, its queued person legs with whether the caller may answer, and the state read's Needs-you listings narrowed to it (`adoptions` for an administrator); `elsewhere` names the instance-wide listings it leaves out | R-BTN-116, R-BTN-163 |
 | `GET/HEAD /v1/conditions/{condition}` | session | — | `{condition_id, repository, path}` (`condition.locate`), within the session's repositories; `not-found` otherwise. The front answers `GET /conditions/{id}` with `302` to `path` on it, and the shell otherwise | R-BTN-163, R-BTN-16 |
 | `GET/HEAD /v1/repositories/{repository}/attestations` | reader | `?subject=<ticket>`, `?type=`, `?live=1`, `?cursor=` | `{attestations: [{id, type, subject: {ticket}, value, writer: {credential, classes[], touched}, at, lapses_at, revoked_at}], next_cursor?, writable_types: [type], writable_why, types, not_built}` (`attestation.list`), newest first, 100 a page: each applied answer to a person leg and each fact arrival and piece of evidence R-BTN-203 brings, the attestation held; `writable_types` the types the caller may write on `POST …/attestations` | R-BTN-116, R-BTN-181, R-BTN-185 |
-| `GET/HEAD /v1/repositories/{repository}/sync` | reader | `?since=<ISO time>` (7 days unless given, 30 at most) | `{repository, head: {sha, parent_sha, received_at, ticket_count, observation, posted_by, source} \| null, observation: {last, last_handed_out, outstanding: {number, handed_out_at, age_s, void} \| null}, last_post: {at, sha, accepted, code?} \| null, dispatch: {sync_workflow, mirror_workflow, last_sync_dispatch_at, window, last_resync_request_at, last_refusal}, held: [{sha, parent_sha, head_sha, ticket_count, received_at, auto_accept_at, accepted_at, posted_by}], mode: {mode, cutover_at}, adoptions?, discrepancies: {since, by_kind, rows: [{id, ticket_id, claim_id, at, sub, baton, git, observation}], truncated}, allowed: [action id], not_built, server_time}` (`repo.sync`); `adoptions` for an administrator alone | R-BTN-11, R-BTN-28, R-BTN-62, R-BTN-85 |
+| `GET/HEAD /v1/repositories/{repository}/sync` | reader | `?since=<ISO time>` (7 days unless given, 30 at most) | `{repository, head: {sha, parent_sha, received_at, ticket_count, observation, posted_by, source} \| null, observation: {last, last_handed_out, outstanding: {number, handed_out_at, age_s, void} \| null}, last_post: {at, sha, accepted, code?} \| null, dispatch: {sync_workflow, last_sync_dispatch_at, window, last_resync_request_at, last_refusal}, held: [{sha, parent_sha, head_sha, ticket_count, received_at, auto_accept_at, accepted_at, posted_by}], mode: {mode, cutover_at}, adoptions?, discrepancies: {since, by_kind, rows: [{id, ticket_id, claim_id, at, sub, baton, git, observation}], truncated}, allowed: [action id], not_built, server_time}` (`repo.sync`); `adoptions` for an administrator alone | R-BTN-11, R-BTN-28, R-BTN-62, R-BTN-85 |
 | `GET/HEAD /v1/repositories/{repository}/board` | owner, member, a runner granted there, admin | — | `{repository, ready[], holders: [{ticket_id, worker_id, hostname, session_name, lease_ends_at, session_url, session_link}], granted_capabilities: string[] \| null, server_time}`; `holders` are the repository's live claims | R-BTN-179 |
 | `GET/HEAD /v1/repositories/{repository}/report/soak` | reader | `?from=&to=&max-idle-share=&max-stale-hours=` | release soak | R-BTN-368 |
 | `GET/HEAD /v1/repositories/{repository}/stats` | reader | `?since=` | per station and leg, wait and run times; ends by reason and detail; suspensions; advice overridden; `off-graph` — aggregates and ids only | §5 |
@@ -166,7 +166,7 @@ here; every other cause is its rule's.
 | `GET/HEAD /v1/owner/{repository}/policy/log` | owner, session (administrator, owner) | `?after=<version>` | `{versions: [{version, hash, previous_hash, changed_by, approver, preset?, at, changed[]}]}` | R-BTN-188 |
 | `POST /v1/human-keys` | a `human_only` key | `{public_key, signature}`, `signature` the new key's SSHSIG over its own public line; `{webauthn: {for_key, credential_id, public_key, attestation}}`, registering a security key for a person's key (R-BTN-185; not built, B-340); or `{fingerprint, revoke: true, confirm: true}` | `{ok: true}`; `conflict`; `unsatisfiable-approvers` | R-BTN-185, R-BTN-188 |
 | **Sync and forges** | | | | |
-| `GET /v1/sync/wanted` | sync or mirror | — | `{wanted, since?, head_sha}` for the caller's repository and role; `head_sha` is null before the first post | R-BTN-94 |
+| `GET /v1/sync/wanted` | sync | — | `{wanted, since?, head_sha}` for the caller's repository; `head_sha` is null before the first post | R-BTN-94 |
 | `POST /v1/sync/want` | sync | — | `{ok: true}` | R-BTN-94 |
 | `POST /v1/owner/{repository}/sync-want` | owner key | — | `{ok: true}` | R-BTN-94 |
 | `POST /v1/sync/observation` | sync | an empty body, or `{release: <number>, failure?: "read-failed"}` | §4.3's observation; a release `{released: <number>}` | R-BTN-11, R-BTN-62, R-BTN-126, R-BTN-139, R-BTN-140, R-BTN-150, R-BTN-203 |
@@ -222,19 +222,16 @@ here; every other cause is its rule's.
 | `POST /v1/ui/claims/{id}/confirm`, `…/release` | session (an administrator's) | `{confirm: true}` | `{ok: true}`; `not-found` for a claim that is no unconfirmed completion. Each acts at once, as `…/reap` does: the confirmation code of R-BTN-155 is not built (B-76) | R-BTN-10 |
 | `POST /v1/admin/claims/{id}/confirm`, `…/release` | administrator | `{confirm: true}` | `{ok: true}`; `not-found` for a claim that is no unconfirmed completion. Each acts at once, as `…/reap` does: the confirmation code of R-BTN-155 is not built (B-76) | R-BTN-10 |
 
-**Legacy, removed with its code (R-BTN-193).** The mirror and the cutover (§16, R-BTN-28) add
-the routes below, and: the caller *mirror*, a mirror key or the mirror's CI identity; the code
-`not-cut-over`, a claim before the repository's cutover; `mode` in the heartbeat response;
-`mirror_workflow?` and `cut_over?` in a repository's registration; a null
-`lease_ends_at` on a legacy claim's `holders` entry; the mirror's own events among those the
-webhook ignores; and lagging mirrors among what a seal's `conflict` names.
+**Legacy, removed with its code (R-BTN-193).** The cutover (§16, R-BTN-28) adds the routes
+below, and: the code `not-cut-over`, a claim before the repository's cutover; `mode` in the
+heartbeat response; `cut_over?` in a repository's registration; and a null `lease_ends_at` on a
+legacy claim's `holders` entry.
 
 | Route | Caller | Body or query | Response |
 |---|---|---|---|
 | `GET /v1/runner/mode` | machine | `?repository=` | `{mode: "shadow" \| "cut-over", cutover_at?}` |
 | `POST /v1/runner/adopt` | machine | `{ticket_id}` | `{pending: true}` until an administrator confirms this runner's request, then `{claim_id, nonce, station, path, next}`; `forbidden` once another runner's request is confirmed |
 | `POST /v1/runner/shadow-report` | machine | `{transition: "claim" \| "set", ticket_id, status, nonce, at}` | `{ok}`, or a logged `shadow-conflict` |
-| `GET /v1/sync/events` | mirror | `?after=<seq>`, which acknowledges up to the lesser of `after` and the last `seq` a read returned to the mirror | `{events[], next}` |
 | `POST /v1/ui/cutover` | session (administrator) | `{repository, confirm: true}` | `{ok: true}` |
 | `POST /v1/admin/cutover` | administrator | same as the session route above | same as the session route above |
 | `POST /v1/ui/adoptions/{ticket}/confirm` | session (administrator) | `{confirm: true}` | `{ok: true}` |

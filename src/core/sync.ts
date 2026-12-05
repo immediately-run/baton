@@ -788,13 +788,11 @@ function event(core: Pick<BatonCore, 'store'>, repo: string, kind: string, detai
   core.store.exec('INSERT INTO events (at, kind, actor, detail_json, repository_id) VALUES (?, ?, ?, ?, ?)', at, kind, 'sync', JSON.stringify(detail), repo);
 }
 
-/** §10.3: a repository's sync or mirror workflow, on its default branch. A repository with no
- *  mirror has nothing to dispatch for it; a retired one has nothing at all (R-BTN-47, B-173). A
- *  dispatch the forge refuses is logged with its reason (R-BTN-94); the sync backstop still applies. */
+/** Dispatch a live repository's sync or unblocked workflow; log forge refusals (R-BTN-94). */
 export async function sendDispatch(core: Pick<BatonCore, 'registry' | 'sql' | 'store' | 'now' | 'syncWants'>, dispatch: Dispatch, wf: Workflow): Promise<unknown> {
   const repo = core.registry.live(wf.repository);
   if (!repo) return false;
-  if (wf.kind === 'sync' && !core.syncWants.wanted(repo.id, 'sync').wanted) return false;
+  if (wf.kind === 'sync' && !core.syncWants.wanted(repo.id).wanted) return false;
   const settings = core.sql<{ dispatch: string | null; unblocked_trigger: string | null }>(
     'SELECT dispatch, unblocked_trigger FROM repositories WHERE id = ?', wf.repository)[0];
   if (!settings.dispatch || !repo.web_base) return false;
@@ -803,10 +801,9 @@ export async function sendDispatch(core: Pick<BatonCore, 'registry' | 'sql' | 's
     ? JSON.parse(settings.unblocked_trigger) : null;
   if (wf.kind === 'unblocked' && (!trigger || trigger.kind !== adapter.kind)) return false;
   if (trigger?.kind === 'gitlab-trigger' && (adapter.kind !== 'gitlab-trigger' || trigger.project_id !== adapter.project_id || trigger.ref !== adapter.ref)) return false;
-  if (wf.kind === 'mirror' && (!repo.mirror_workflow || (!wf.own && !core.syncWants.wanted(repo.id, 'mirror').wanted))) return false;
   const origin = new URL(repo.web_base).origin;
   if (adapter.kind === FORGE_SHAPES[DEFAULT_FORGE].dispatch && (repo.forge !== DEFAULT_FORGE || origin !== FORGE_SHAPES[DEFAULT_FORGE].defaultOrigin)) return false;
-  const path = wf.kind === 'mirror' ? repo.mirror_workflow : trigger?.workflow
+  const path = trigger?.workflow
     ?? (adapter.kind === 'gitea' ? adapter.workflow : repo.sync_workflow);
   if (!path && adapter.kind !== 'gitlab-trigger') return false;
   const target: DispatchTarget = {

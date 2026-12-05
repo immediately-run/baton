@@ -91,8 +91,8 @@ export const hashOfDocument = (policy: PolicyDocument): string => sha256HexSync(
 
 // ── the knobs (R-BTN-188's table, as data) ──────────────────────────────────────────────
 
-/** Who may update a ref class (R-BTN-180): the five writers a `refs.*` knob admits. */
-export const REF_WRITERS = ['runner', 'trusted-runner', 'courier', 'mirror', 'human'] as const;
+/** Who may update a ref class (R-BTN-180): the writers a `refs.*` knob admits. */
+export const REF_WRITERS = ['runner', 'trusted-runner', 'courier', 'human'] as const;
 export type RefWriter = (typeof REF_WRITERS)[number];
 /** Who may post the board (R-BTN-187): the three `inputs.board` admits. */
 export const BOARD_INPUTS = ['sync-key', 'ci-identity', 'machine'] as const;
@@ -203,7 +203,7 @@ function checkWriters(v: unknown, at: string): WriterClass[] {
 }
 
 function checkRefWriters(v: unknown, at: string): RefWriter[] {
-  if (!Array.isArray(v) || v.length < 1 || v.length > REF_WRITERS.length) bad(at, `must be a non-empty list from ${REF_WRITERS.join(', ')}`);
+  if (!Array.isArray(v) || v.length > REF_WRITERS.length) bad(at, `must be a list from ${REF_WRITERS.join(', ')}`);
   return (v as unknown[]).map((w, i) => (REF_WRITERS as readonly string[]).includes(w as string) ? w as RefWriter : bad(`${at}[${i}]`, `must be one of ${REF_WRITERS.join(', ')}`));
 }
 
@@ -375,6 +375,13 @@ export function validatePolicyDocument(input: unknown, opts: { forge: Forge }): 
   };
 }
 
+/** Project historical versions without changing their stored document or chain hash. */
+export function withoutRetiredRefWriters(doc: unknown): unknown {
+  if (!isObj(doc) || !isObj(doc.refs)) return doc;
+  return { ...doc, refs: Object.fromEntries(Object.entries(doc.refs).map(([k, writers]) =>
+    [k, Array.isArray(writers) ? writers.filter((writer) => writer !== 'mirror') : writers])) };
+}
+
 /** One knob's value, read out of a document by its dotted path. A version stored before B-168
  *  carries `readings.*.signed`, retired and read nowhere: it is left out, so the first change
  *  after it is not reported as one to `readings`. */
@@ -400,10 +407,10 @@ export const COOPERATIVE: PolicyDocument = {
   human_key: 'any',
   grants: { default_trust: 'trusted', one_per_domain: false, trusted_domain: 'shared' },
   refs: {
-    default_branch: ['runner', 'trusted-runner', 'courier', 'mirror', 'human'],
-    tags: ['runner', 'trusted-runner', 'courier', 'mirror', 'human'],
-    other: ['runner', 'trusted-runner', 'courier', 'mirror', 'human'],
-    baton: ['runner', 'trusted-runner', 'courier', 'mirror', 'human'],
+    default_branch: ['runner', 'trusted-runner', 'courier', 'human'],
+    tags: ['runner', 'trusted-runner', 'courier', 'human'],
+    other: ['runner', 'trusted-runner', 'courier', 'human'],
+    baton: ['runner', 'trusted-runner', 'courier', 'human'],
     legs: ['runner', 'trusted-runner', 'human'],
   },
   paths: { protected: [], control: 'any', tickets: 'any' },
@@ -649,14 +656,14 @@ export class Policies {
   /** The current version: its number, its hash and its document. */
   current(repository: string): { version: number; hash: string; policy: PolicyDocument; at: number } | null {
     const r = this.rows<PolicyVersionRow>('SELECT * FROM repository_policies WHERE repository_id = ? ORDER BY version DESC LIMIT 1', repository)[0];
-    return r ? { version: r.version, hash: r.hash, policy: JSON.parse(r.policy_json) as PolicyDocument, at: r.at } : null;
+    return r ? { version: r.version, hash: r.hash, policy: withoutRetiredRefWriters(JSON.parse(r.policy_json)) as PolicyDocument, at: r.at } : null;
   }
 
   /** The append-only log after `after` (R-BTN-188), each version with the knobs it changed. */
   log(repository: string, after: number): { version: number; hash: string; previous_hash: string | null; changed_by: string; approver: string | null; preset: string | null; at: number; changed: Knob[] }[] {
     const from = Number.isSafeInteger(after) ? after : 0;
     const docs = new Map<number, PolicyDocument>(this.rows<{ version: number; policy_json: string }>('SELECT version, policy_json FROM repository_policies WHERE repository_id = ? AND version >= ? ORDER BY version', repository, Math.max(1, from))
-      .map((r) => [r.version, JSON.parse(r.policy_json) as PolicyDocument]));
+      .map((r) => [r.version, withoutRetiredRefWriters(JSON.parse(r.policy_json)) as PolicyDocument]));
     return this.rows<{ version: number; hash: string; previous_hash: string | null; changed_by: string; approver: string | null; preset: string | null; at: number }>(
       'SELECT version, hash, previous_hash, changed_by, approver, preset, at FROM repository_policies WHERE repository_id = ? AND version > ? ORDER BY version', repository, from)
       .map((r) => {

@@ -1,6 +1,6 @@
 // retention.ts — R-BTN-149's retention (BATON_SPEC §2; B-238): the alarm's prunes of what Baton
 // would otherwise keep forever. Each tick deletes at most `RETENTION_BATCH` rows, oldest first:
-//   1. exported repository `events` older than 90 days below every live mirror's `mirror_acked_seq`;
+//   1. exported repository `events` older than 90 days except the sequence watermark;
 //   2. `board_snapshots` older than 90 days, never a repository's head;
 //   3. the capability, tag and course rows of runners unseen for 30 days — the runner rows stay
 //      (R-BTN-3);
@@ -8,10 +8,9 @@
 //      rows that hang off them — a claim an event, a condition or a scope finding still names
 //      waits for it, so its events go first (step 1).
 // Every step finds its rows through an index (0053).
-import { HAS_MIRROR } from './syncWants';
 import { HELD_CLAIMS_SQL } from './blocks';
 import { groupBy } from './db';
-import { eventPage, type EventRow } from './mirror';
+import { eventPage, type EventRow } from './eventArchive';
 import type { EventArchive, EventArchivePart, Store } from './ports';
 
 /** B-238: the rows one tick deletes, at most, across the steps. */
@@ -58,7 +57,7 @@ export class Retention {
       if (eventArchive) exported = await this.exportEvents(eventArchive, now, batch);
     } finally {
       try {
-        // No transaction spans the archive I/O. A seal or a new mirror may have arrived.
+        // No transaction spans the archive I/O. A seal may have arrived.
         if (!this.c.sealed()) this.c.store.transaction(() => {
           let left = batch - this.deleteEvents(exported, now);
           if (left > 0) left -= this.snapshots(now, left);
@@ -71,18 +70,9 @@ export class Retention {
     }
   }
 
-  /** The lowest acknowledged cursor among the live repositories with a mirror (a workflow or a
-   *  mirror key), or null when none has one. A retired repository's mirror holds back nothing. */
-  private mirrorBound(): number | null {
-    return this.rows<{ b: number | null }>(
-      `SELECT MIN(r.mirror_acked_seq) AS b FROM repositories r WHERE r.retired_at IS NULL
-         AND ${HAS_MIRROR}`)[0]?.b ?? null;
-  }
-
   private eventBound(): number {
     // SQLite's event rowids are not AUTOINCREMENT. Keep the last one as a cursor watermark.
-    const last = this.rows<{ seq: number }>('SELECT MAX(seq) AS seq FROM events')[0]?.seq ?? 0;
-    return Math.min(last, this.mirrorBound() ?? last);
+    return this.rows<{ seq: number }>('SELECT MAX(seq) AS seq FROM events')[0]?.seq ?? 0;
   }
 
   /** Select a bounded batch through `events_retention`, then archive it before any deletion. */
@@ -97,8 +87,7 @@ export class Retention {
     const parts: EventArchivePart[] = [];
     for (const [repository, events] of groupBy(rows, 'repository_id')) {
       for (const [day, sameDay] of groupBy(events.map((e) => ({ ...e, day: new Date(e.at).toISOString().slice(0, 10) })), 'day')) {
-        // Unlike the HTTP feed the archive includes every kind, including Baton-only events.
-        const page = eventPage(this.c.store, repository, sameDay.sort((a, b) => a.seq - b.seq), 0);
+        const page = eventPage(this.c.store, repository, sameDay.sort((a, b) => a.seq - b.seq));
         parts.push({ repository, day, ndjson: JSON.stringify({ repository, ...page }) + '\n' });
       }
     }

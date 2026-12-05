@@ -18,7 +18,6 @@ import { Claims } from './claims';
 import { NoProgress } from './noProgress';
 import { forgeScope } from './forgeScope';
 import { Cutover } from './cutover';
-import { Mirror } from './mirror';
 import { hiddenSessionLink } from './links';
 import { Courses } from './courses';
 import { Observations } from './observations';
@@ -63,7 +62,6 @@ export class BatonCore {
   readonly claims: Claims;
   readonly noProgress: NoProgress;
   readonly cutover: Cutover;
-  readonly mirror: Mirror;
   readonly registry: Registry;
   readonly courses: Courses;
   readonly observations: Observations;
@@ -138,8 +136,7 @@ export class BatonCore {
     this.capacity = new Capacity({ store, now: () => this.now(), config: ports.config });
     this.syncWants = new SyncWants({ store, now: () => this.now() });
     this.ownerState = new OwnerState({ store, now: () => this.now(), origin: ports.config.BATON_ORIGIN,
-      policies: this.policies, restoreNext: (...args) => this.stations.restoreNext(...args),
-      dispatchMirror: (repository) => want({ repository, kind: 'mirror', own: true }) });
+      policies: this.policies, restoreNext: (...args) => this.stations.restoreNext(...args) });
     this.courses = new Courses({ store, requiredBars: (repo) => this.admin.requiredBars(repo), policies: this.policies });
     this.observations = new Observations({ store, now: () => this.now() });
     // B-176 (R-BTN-199): the identifier sequences, beside the observation counter they follow.
@@ -200,7 +197,7 @@ export class BatonCore {
       closeMissingNext: (ticket, at) => this.conditions.closeMissingNext(ticket, at),
       contractWaits: (repo, at, ticket) => this.conditions.contractWaits(repo, at, ticket),
       linkBases: (ticket) => this.blocks.linkBases(ticket), answersFrom: (repo) => this.policies.current(repo)?.policy.inputs.answers ?? 'git',
-      dispatch: (kind, ticketId) => want({ repository: repositoryOf(ticketId), kind }) });
+      dispatchSync: (ticketId) => want({ repository: repositoryOf(ticketId), kind: 'sync' }) });
     this.outsideWork = new OutsideWork({ store, now: () => this.now(), graph: (repo, course) => this.stations.graph(repo, course),
       record: (id, row) => this.history.record(id, row), held: (id) => this.blocks.isHeld(id), changed: (id) => {
         this.noProgress.settle(id);
@@ -216,14 +213,13 @@ export class BatonCore {
     this.queueHealth = new QueueHealth(store);
     this.claims = new Claims({ store, now: () => this.now(), random: (n) => this.random(n), stations: this.stations, admin: this.admin, blocks: this.blocks, history: this.history, resourceReadings: this.resources,
       schema: (repo, id) => this.courses.schema(repo, id), intake: (repo, course) => this.queues.intake(repo, course),
-      dispatch: (kind, ticketId) => want({ repository: repositoryOf(ticketId), kind }) ,
+      dispatchSync: (ticketId) => want({ repository: repositoryOf(ticketId), kind: 'sync' }),
       policies: this.policies, forgeOf: (repo) => this.registry.get(repo)?.forge ?? DEFAULT_FORGE, scope: this.scope, deprecated: this.deprecated,
       conditions: this.conditions, runnerFaults: new RunnerFaults(store, () => this.now(), this.conditions),
       sessionHosts: () => this.instance.sessionHosts(), outsideWork: this.outsideWork, noProgress: this.noProgress });
     this.cutover = new Cutover({ store, now: () => this.now(), held: (ticket) => this.blocks.held(ticket, true) });
     this.stats = new Stats(store, this.queues);
     this.soak = new Soak(store, this.stations);
-    this.mirror = new Mirror({ store, now: () => this.now(), held: (ticket) => this.blocks.held(ticket, true) });
     this.runners = new RunnerApi({ store, config: ports.config, now: () => this.now(), fenced: (w, inc, id) => this.claims.fenced(w, inc, id),
       legFinished: (w, id, seq) => this.claims.legFinished(w, id, seq),
       deprecated: this.deprecated, fleetChanged: () => this.blocks.recount(),
@@ -293,12 +289,10 @@ export class BatonCore {
   }
 
   /** Send the dispatches a committed transaction asked for — only for a repository after its
-   *  cutover, when the mirror writes git; before it, claim.sh does. Never awaited by the
+   *  cutover. Never awaited by the
    *  caller's response. B-89: an `unblocked` trigger is its own automation whatever the mode;
    *  a sync's own asks (`own`) carry the same reason, and are sent the same way. */
   flushDispatch() {
-    // A repository's unblocked trigger is its own automation, not the mirror's: sent whatever its
-    // mode. So is a sync Baton's own webhook path sends (B-89): a merge, and the alarm after one.
     const own = (wf: Workflow) => wf.kind === 'unblocked' || wf.own === true;
     const due = [...this.pendingDispatch.values()].filter((wf) => own(wf) || this.cutover.cutoverAt(wf.repository) != null);
     this.pendingDispatch.clear();
@@ -321,19 +315,19 @@ export class BatonCore {
     this.store.transaction(() => this.queueSync({ repository, kind: 'sync', own: true }));
   }
 
-  /** Needs you (S-BTN-56): late syncs and mirrors, and dispatch or webhook secrets missing. */
+  /** Needs you (S-BTN-56): late syncs, and dispatch or webhook secrets missing. */
   syncNeedsYou(now: number, repository?: string) {
     const config = this.ports.config;
     const secrets = forgeSecrets(config);
-    const rows = this.sql<{ id: string; forge: string; dispatch: string | null; sync_workflow: string; mirror_workflow: string | null; unblocked_trigger: string | null }>(
-      `SELECT id, forge, dispatch, sync_workflow, mirror_workflow, unblocked_trigger FROM repositories
+    const rows = this.sql<{ id: string; forge: string; dispatch: string | null; sync_workflow: string; unblocked_trigger: string | null }>(
+      `SELECT id, forge, dispatch, sync_workflow, unblocked_trigger FROM repositories
        WHERE retired_at IS NULL ${repository === undefined ? '' : 'AND id = ?'} ORDER BY id`, ...(repository === undefined ? [] : [repository]));
     const missing = rows.flatMap((r) => {
       const adapter: ForgeDispatch | null = r.dispatch ? JSON.parse(r.dispatch) : null;
       const absent = (use: string) => ({ repository_id: r.id, kind: 'baton.forge-secret-missing', use });
       const issues = [];
       if (adapter && (adapter.kind === 'github-app'
-        ? (r.sync_workflow || r.mirror_workflow || r.unblocked_trigger) && !(config.BATON_GITHUB_APP_ID?.trim() && config.BATON_GITHUB_APP_KEY?.trim())
+        ? (r.sync_workflow || r.unblocked_trigger) && !(config.BATON_GITHUB_APP_ID?.trim() && config.BATON_GITHUB_APP_KEY?.trim())
         : !dispatchToken(config, r.id, adapter))) issues.push(absent('dispatch'));
       const entry = secrets[r.id];
       if ((entry && Object.hasOwn(entry, 'webhook') && (entry.forge !== r.forge || typeof entry.webhook !== 'string' || !entry.webhook.trim()))
@@ -491,7 +485,7 @@ export class BatonCore {
         this.capacity.alarm(this.capacityFigures());
       });
     } catch (e) {
-      this.pendingDispatch.clear(); // rolled back: nothing to tell the mirror
+      this.pendingDispatch.clear(); // rolled back: nothing to dispatch
       // B-229: the step is named, so a tick that keeps failing says where.
       throw new Error(`the alarm's tick failed at ${stage} (its reaps committed): ${e instanceof Error ? e.message : String(e)}`, { cause: e });
     }
@@ -562,7 +556,7 @@ export class BatonCore {
     await this.keepAlarm(true);
     try {
       const res = await dispatchRoute(this, req, url);
-      // An error answer means its transaction rolled back: nothing changed to mirror.
+      // An error answer means its transaction rolled back: nothing changed to dispatch.
       if (res.ok && !polling) {
         // R-BTN-77: the unblocked dispatches this request made due, coalesced per window.
         this.serviceStamp = this.store.transaction(() => {
@@ -592,7 +586,7 @@ export class BatonCore {
         ? withClientVersions(res, servedClientVersions(this.ports.config, this.instance.recommendedClient()))
         : res;
     } catch (e) {
-      this.pendingDispatch.clear(); // the transaction rolled back: nothing changed to mirror
+      this.pendingDispatch.clear(); // the transaction rolled back: nothing changed to dispatch
       this.recordUsage(polling);
       throw e;
     }

@@ -4,7 +4,7 @@
 // the git-repository folds of `plain-git`. Runs on both hosts' shared unit set (cloudflare).
 import { describe, it, expect } from 'vitest';
 import {
-  canonicalJson, sha256HexSync, validatePolicyDocument, diffPolicies, guaranteesOf, policyForPreset,
+  canonicalJson, sha256HexSync, validatePolicyDocument, withoutRetiredRefWriters, diffPolicies, guaranteesOf, policyForPreset,
   legStateOf, humanOnlyList, COOPERATIVE, PROTECTED, PROTECTED_SIGNED, PLAIN_GIT, PRESETS, GUARANTEE_NAMES, KNOBS,
 } from '../../src/core/policy';
 import { BatonError } from '../../src/core/http';
@@ -15,6 +15,15 @@ const sha256Async = async (text: string) => {
 };
 
 describe('the repository policy (R-BTN-188, R-BTN-189)', () => {
+  it('projects retired mirror writers out of stored versions without adding a replacement (S-BTN-50)', () => {
+    const old = { ...COOPERATIVE, refs: { ...COOPERATIVE.refs, baton: ['mirror'], tags: ['human', 'mirror'] } };
+    expect(() => validatePolicyDocument(old, { forge: 'github' })).toThrow(/policy.refs.tags/);
+    const projected = validatePolicyDocument(withoutRetiredRefWriters(old), { forge: 'github' });
+    expect(projected.refs.baton).toEqual([]);
+    expect(projected.refs.tags).toEqual(['human']);
+    expect(old.refs.baton).toEqual(['mirror']);
+  });
+
   it('canonicalJson sorts keys and drops whitespace, recursively', () => {
     expect(canonicalJson({ b: 1, a: [true, null, 'x'] })).toBe('{"a":[true,null,"x"],"b":1}');
     expect(canonicalJson({ z: { d: 2, c: 1 }, a: {} })).toBe('{"a":{},"z":{"c":1,"d":2}}');

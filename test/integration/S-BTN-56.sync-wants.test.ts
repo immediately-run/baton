@@ -1,9 +1,8 @@
 // S-BTN-56 / G-BTN-83: pulls survive failed hints and a run cannot clear a mid-run want.
 import { describe, expect, it } from 'vitest';
-import { armedAt, captureDispatches, claimItem, clearRepositoryDispatch, clearSyncWant, cutover, endClaim, register, restorePrePostedHeadBackfillIn, restorePreSyncBackstopIn, seedWebhookSync, Git, HOST, keyCall, mirrorCall, payload, placed, rows, setAdminKeys, setClock, syncCall, tick, webhookCall, withCore } from '../helpers';
+import { armedAt, captureDispatches, claimItem, clearRepositoryDispatch, clearSyncWant, cutover, endClaim, register, restorePrePostedHeadBackfillIn, restorePreSyncBackstopIn, seedWebhookSync, Git, HOST, keyCall, payload, placed, rows, setAdminKeys, setClock, syncCall, tick, webhookCall, withCore } from '../helpers';
 import { makeKey } from '../lib/sshKeys';
 import type { Ports } from '../../src/core/ports';
-import { logEvent } from '../../src/core/db';
 import { SYNC_STALE_MS } from '../../src/core/webhook';
 
 const T0 = Date.parse('2026-12-01T12:00:00Z');
@@ -193,7 +192,7 @@ describe(`S-BTN-56 sync wants (${HOST})`, () => {
     await withCore((c) => {
       const { ports } = c as unknown as { ports: Ports };
       ports.dispatch = {
-        send: async () => { calls.push(c.syncWants.wanted('docs', 'sync')); return false; },
+        send: async () => { calls.push(c.syncWants.wanted('docs')); return false; },
         defer: (p) => { work.push(p); },
       };
     });
@@ -234,28 +233,14 @@ describe(`S-BTN-56 sync wants (${HOST})`, () => {
     expect(await wanted()).toEqual({ wanted: false, head_sha: b });
   });
 
-  it('answers mirror polling without acknowledging and reports overdue wants and missing secrets', async () => {
+  it('reports overdue sync wants and missing secrets', async () => {
     await setClock(T0);
-    await withCore((c) => {
-      c.store.transaction(() => {
-        logEvent(c.store, T0 - 10, 'blocked', 'baton', {}, null, null, 'docs');
-        logEvent(c.store, T0, 'claimed', 'baton', {}, null, null, 'docs');
-      });
-    });
-    expect((await mirrorCall('/v1/sync/want', {})).status).toBe(403);
     expect((await syncCall('/v1/sync/want', {})).status).toBe(200);
-    const before = await rows('SELECT mirror_acked_seq AS cursor FROM repositories WHERE id = ?', 'docs');
-    const usage = () => rows("SELECT value FROM baton_settings WHERE key = 'usage'");
-    const beforeUsage = await usage();
-    expect(await (await mirrorCall('/v1/sync/wanted')).json()).toEqual({ wanted: true, since: T0, head_sha: null });
-    expect(await rows('SELECT mirror_acked_seq AS cursor FROM repositories WHERE id = ?', 'docs')).toEqual(before);
-    expect(await usage()).toEqual(beforeUsage);
+    expect(await wanted()).toMatchObject({ wanted: true, since: T0 });
     await setClock(T0 + 30 * 60_000 + 1);
     const listings = await withCore((c) => c.syncNeedsYou(c.now(), 'docs'));
-    expect(listings).toMatchObject({ sync_late: [{ kind: 'baton.sync-late' }], mirror_late: [{ kind: 'baton.mirror-late' }],
+    expect(listings).toMatchObject({ sync_late: [{ kind: 'baton.sync-late' }],
       forge_secret_missing: [{ kind: 'baton.forge-secret-missing', use: 'dispatch' }] });
-    await mirrorCall('/v1/sync/events?after=10000');
-    expect(await (await mirrorCall('/v1/sync/wanted')).json()).toEqual({ wanted: false, head_sha: null });
   });
 
   it('shares one window across webhooks, sync and owner requests; sends one trailing hint', async () => {

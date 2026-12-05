@@ -38,27 +38,6 @@ elsewhere that serves only it, is deleted when the code is removed.
 
 The rollout is complete; its plan is in `spec/BATON_SPEC_HISTORY.md`.
 
-### 16.3 The git mirror
-
-A **mirror** is optional, per repository: a workflow (`mirror_workflow`, or a `mirror`-role
-sync key, R-BTN-93), kept outside Baton, that writes Baton's claim events into git.
-
-- It reads its own repository's events from `GET /v1/sync/events?after=`. Each read's `after`
-  acknowledges everything up to it, never past the last event; the acknowledgement is
-  `repositories.mirror_acked_seq`, which a seal waits for (R-BTN-88). The mirror is wanted
-  while an event of a kind it writes has a seq above it (R-BTN-94). An ended claim's events
-  carry its activities and transcript pointers; nothing in the feed names a holder (R-BTN-36).
-- **R-BTN-17 (preconditions, or skip).** `status: retiring B-289` Legacy, removed with its code (R-BTN-193). The mirror
-  writes one commit per ticket transition, only over the status the event expects: `claimed`
-  writes `in-progress` only over `available`; `released` and `reaped` write `available` only
-  over `in-progress`. Any other status skips and logs the event; nothing is overwritten.
-  Delivery is at least once and idempotent: the cursor advances only after the push lands.
-  Only claims that start at the course's start leg are mirrored.
-- **Foreign claims.** The mirror reports a claim commit it did not author to
-  `POST /v1/sync/foreign-claim`. Over an active Baton claim it is logged `foreign-claim`, the
-  holder keeps its claim, and the mirror writes the holder's status back. With no
-  Baton claim it is imported as a legacy claim (§16.1).
-
 ### 16.4 The interim board post
 
 Legacy (R3-1233, superseded by B-31). The pre-standard-course sync posted `state: { items }`

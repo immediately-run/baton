@@ -8,7 +8,7 @@ import { checkRegistration } from '../../src/core/registry';
 import { branchMatches } from '../../src/core/claims';
 import { checkRegistry } from '../../src/core/courses';
 import type { DispatchTarget } from '../../src/core/ports';
-import { rows, withCore, retireRepositoryIn, seedEventIn, setUnblockedTriggerIn, SYNC_REPO_PATH } from '../helpers';
+import { rows, withCore, retireRepositoryIn, setUnblockedTriggerIn, SYNC_REPO_PATH } from '../helpers';
 
 const OPS = { id: 'ops', github: 'immediately-run/ops', default_branch: 'trunk', sync_workflow: '.github/workflows/sync.yml' };
 const claimsOf = (repository: string, workflow: string, branch = 'trunk') =>
@@ -17,7 +17,7 @@ const claimsOf = (repository: string, workflow: string, branch = 'trunk') =>
 describe('checkRegistration', () => {
   it('fills the defaults and keeps what it was given', () => {
     expect(checkRegistration(OPS)).toEqual({
-      ...OPS, mirror_workflow: null, weight: 100, transcript_repos: [], cut_over: false,
+      ...OPS, weight: 100, transcript_repos: [], cut_over: false,
       // R-BTN-92/93 (R3-1262): a GitHub repository's forge fields and CI identity default from its path.
       forge: 'github', remote: 'https://github.com/immediately-run/ops.git', web_base: 'https://github.com/immediately-run/ops',
       ci_identity: { kind: 'github-actions' }, sync_keys: [], dispatch: { kind: 'github-app' },
@@ -75,37 +75,31 @@ describe('the registry', () => {
     await withCore((c) => {
       c.registry.register(OPS);
       const forbidden = expect.objectContaining({ code: 'forbidden' });
-      expect(c.registry.forSync(claimsOf('immediately-run/ops', 'sync.yml'), 'sync').id).toBe('ops');
+      expect(c.registry.forSync(claimsOf('immediately-run/ops', 'sync.yml')).id).toBe('ops');
       // GitHub's spelling of the name may differ in case; the binding still holds.
-      expect(c.registry.forSync(claimsOf('Immediately-Run/Ops', 'sync.yml'), 'sync').id).toBe('ops');
-      expect(() => c.registry.forSync(claimsOf('immediately-run/ops', 'sync.yml', 'main'), 'sync')).toThrow(forbidden);
-      expect(() => c.registry.forSync(claimsOf('immediately-run/ops', 'other.yml'), 'sync')).toThrow(forbidden);
-      // ops has no mirror: no token is a mirror token for it.
-      expect(() => c.registry.forSync(claimsOf('immediately-run/ops', 'sync.yml'), 'mirror')).toThrow(forbidden);
+      expect(c.registry.forSync(claimsOf('Immediately-Run/Ops', 'sync.yml')).id).toBe('ops');
+      expect(() => c.registry.forSync(claimsOf('immediately-run/ops', 'sync.yml', 'main'))).toThrow(forbidden);
+      expect(() => c.registry.forSync(claimsOf('immediately-run/ops', 'other.yml'))).toThrow(forbidden);
       // A workflow ref naming another repository's file does not pass for this one's.
-      expect(() => c.registry.forSync({ ...claimsOf('immediately-run/ops', 'sync.yml'), job_workflow_ref: 'immediately-run/docs/.github/workflows/sync.yml@refs/heads/trunk' }, 'sync')).toThrow(forbidden);
+      expect(() => c.registry.forSync({ ...claimsOf('immediately-run/ops', 'sync.yml'), job_workflow_ref: 'immediately-run/other/.github/workflows/sync.yml@refs/heads/trunk' })).toThrow(forbidden);
       retireRepositoryIn(c.store, 'ops', 1);
-      expect(() => c.registry.forSync(claimsOf('immediately-run/ops', 'sync.yml'), 'sync')).toThrow(forbidden);
+      expect(() => c.registry.forSync(claimsOf('immediately-run/ops', 'sync.yml'))).toThrow(forbidden);
       expect(c.registry.all().map((r) => r.id)).toEqual(['baton', 'docs']);
     });
   });
 
-  it('a dispatch names the repository’s own workflow file and default branch; no mirror, no dispatch', async () => {
+  it('a dispatch names the repository’s own workflow file and default branch', async () => {
     const sent = await withCore(async (c) => {
       c.registry.register(OPS);
       const got: DispatchTarget[] = [];
       (c as unknown as { ports: { dispatch: { send: (t: DispatchTarget) => Promise<boolean> } } }).ports.dispatch = { send: async (t) => (got.push(t), true) };
       c.syncWants.request('ops');
-      seedEventIn(c.store, { repository_id: 'docs', at: 1, kind: 'claimed', actor: 'baton', detail_json: '{}', ticket_id: null });
       expect(await c.dispatcher({ repository: 'ops', kind: 'sync' })).toBe(true);
-      expect(await c.dispatcher({ repository: 'docs', kind: 'mirror' })).toBe(true);
-      expect(await c.dispatcher({ repository: 'ops', kind: 'mirror' })).toBe(false);
       expect(await c.dispatcher({ repository: 'nope', kind: 'sync' })).toBe(false);
       return got;
     });
     expect(sent).toEqual([
-      expect.objectContaining({ path: 'immediately-run/ops', workflow: 'sync.yml', ref: 'trunk' }),
-      expect.objectContaining({ path: SYNC_REPO_PATH, workflow: 'baton-mirror.yml', ref: 'main' })]);
+      expect.objectContaining({ path: 'immediately-run/ops', workflow: 'sync.yml', ref: 'trunk' })]);
   });
 
   it('an unblocked dispatch sends the owners’ workflow with one `tickets` input; a trigger it cannot send is false (R-BTN-77)', async () => {
@@ -136,12 +130,12 @@ describe('the registry', () => {
     });
     try {
       expect(await dispatchWorkflow('tok', { path: SYNC_REPO_PATH, workflow: 'baton-unblocked.yml', ref: 'main', inputs: { tickets: '[]' } })).toBe(true);
-      expect(await dispatchWorkflow('tok', { path: SYNC_REPO_PATH, workflow: 'baton-mirror.yml', ref: 'main' })).toBe(true);
-      expect(await dispatchWorkflow(undefined, { path: SYNC_REPO_PATH, workflow: 'baton-mirror.yml', ref: 'main' })).toBe(false);
+      expect(await dispatchWorkflow('tok', { path: SYNC_REPO_PATH, workflow: 'baton-sync.yml', ref: 'main' })).toBe(true);
+      expect(await dispatchWorkflow(undefined, { path: SYNC_REPO_PATH, workflow: 'baton-sync.yml', ref: 'main' })).toBe(false);
     } finally {
       vi.unstubAllGlobals();
     }
-    expect(urls).toEqual([`https://api.github.com/repos/${SYNC_REPO_PATH}/actions/workflows/baton-unblocked.yml/dispatches`, `https://api.github.com/repos/${SYNC_REPO_PATH}/actions/workflows/baton-mirror.yml/dispatches`]);
+    expect(urls).toEqual([`https://api.github.com/repos/${SYNC_REPO_PATH}/actions/workflows/baton-unblocked.yml/dispatches`, `https://api.github.com/repos/${SYNC_REPO_PATH}/actions/workflows/baton-sync.yml/dispatches`]);
     expect(bodies).toEqual([{ ref: 'main', inputs: { tickets: '[]' } }, { ref: 'main' }]);
   });
 

@@ -1,12 +1,11 @@
 // S-BTN-244 retention (B-238; BATON_SPEC §2 R-BTN-149): the alarm prunes, a batch a tick, what
-// Baton would otherwise keep forever. Repository events older than 90 days go only below every
-// live mirror's acknowledged cursor (a mirror's `GET /v1/sync/events` acknowledges the cursor it
-// starts from), a tenant event never; board snapshots older than 90 days go, never a head's; a
+// Baton would otherwise keep forever. Archived repository events older than 90 days go, except
+// the sequence watermark. Tenant events stay; old snapshots go, except the head. A
 // runner unseen 30 days loses its capability, tag and course rows and keeps its row (R-BTN-3);
 // the claims of a ticket whose history R-BTN-81 purged go with their legs and activities once
 // their events have gone — an open ticket's claims stay (R-BTN-24, R-BTN-106). Runs on both hosts.
 import { describe, it, expect, afterEach, beforeEach } from 'vitest';
-import { Git, HOST, addEventRow, addEventRowIn, advance, claimItem, cutover, endClaim, mirrorCall, register, rows, setClock, setMirrorAcked, setMirrorAckedIn, tick, withCore, runnerCall } from '../helpers';
+import { Git, HOST, addEventRow, addEventRowIn, advance, claimItem, cutover, endClaim, register, rows, setClock, tick, withCore, runnerCall } from '../helpers';
 import type { EventArchive, Ports } from '../../src/core/ports';
 
 const T0 = Date.parse('2026-08-01T12:00:00Z');
@@ -34,9 +33,6 @@ afterEach(async () => {
 });
 
 const count = async (sql: string, ...p: unknown[]) => (await rows<{ n: number }>(sql, ...p))[0].n;
-const maxSeq = async () => count('SELECT COALESCE(MAX(seq), 0) AS n FROM events');
-/** docs' mirror reads its feed from `after`: the acknowledgement (§12, §16). */
-const ack = async (after: number) => expect((await mirrorCall(`/v1/sync/events?after=${after}`)).status).toBe(200);
 const useArchive = (archive: EventArchive) => withCore((c) => {
   (c as unknown as { ports: Ports }).ports.archiveEvents = archive;
 });
@@ -53,7 +49,7 @@ beforeEach(async () => {
 });
 
 describe('S-BTN-244 R-BTN-149 retention', () => {
-  it('events older than 90 days go below the mirror’s acknowledged cursor; tenant events and younger ones stay', async () => {
+  it('events older than 90 days are pruned despite a stored mirror backlog; tenant events and younger ones stay', async () => {
     await useArchive(async () => {});
     const fill = (n: number, at: number, repo: string | null) => rows(
       `WITH RECURSIVE k(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM k WHERE i < ?)
@@ -61,26 +57,11 @@ describe('S-BTN-244 R-BTN-149 retention', () => {
     await fill(10, T0, null);
     await fill(40, T0, 'docs');
     await fill(20, T0, 'baton');
-    const middle = (await rows<{ seq: number }>(`SELECT seq FROM events WHERE repository_id = 'docs' AND actor = 'test' ORDER BY seq LIMIT 1 OFFSET 20`))[0].seq;
     await setClock(T0 + 89 * DAY);
     await fill(5, T0 + 89 * DAY, 'docs');
 
-    // 91 days on: docs has a mirror that has read nothing, so nothing goes — baton's included
-    // (every live mirror's cursor bounds every repository's events).
+    await rows("UPDATE repositories SET mirror_workflow = '.github/workflows/old.yml', mirror_acked_seq = 0 WHERE id = 'docs'");
     await setClock(T0 + 91 * DAY);
-    await tick();
-    expect(await count(`SELECT COUNT(*) AS n FROM events WHERE actor = 'test' AND at = ?`, T0)).toBe(70);
-    // The mirror reads from `middle`: the old events below it go, at and above it stay.
-    await ack(middle);
-    expect(await count(`SELECT mirror_acked_seq AS n FROM repositories WHERE id = 'docs'`)).toBe(middle);
-    await tick();
-    expect(await count(`SELECT COUNT(*) AS n FROM events WHERE repository_id IS NOT NULL AND at = ? AND seq < ?`, T0, middle)).toBe(0);
-    expect(await count(`SELECT COUNT(*) AS n FROM events WHERE repository_id = 'docs' AND actor = 'test' AND at = ?`, T0)).toBe(20);
-    // A cursor read again from lower acknowledges nothing back; one past the log is the log's end.
-    await ack(0);
-    expect(await count(`SELECT mirror_acked_seq AS n FROM repositories WHERE id = 'docs'`)).toBe(middle);
-    await ack(1_000_000_000);
-    expect(await count(`SELECT mirror_acked_seq AS n FROM repositories WHERE id = 'docs'`)).toBe(await maxSeq());
     await tick();
     // Every old repository event gone; the tenant's, and those under 90 days, kept.
     expect(await count(`SELECT COUNT(*) AS n FROM events WHERE repository_id IS NOT NULL AND at = ?`, T0)).toBe(0);
@@ -93,7 +74,6 @@ describe('S-BTN-244 R-BTN-149 retention', () => {
     await rows(`WITH RECURSIVE k(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM k WHERE i < 2500)
                 INSERT INTO events (at, kind, actor, detail_json, repository_id) SELECT ?, 'admin', 'test', '{}', 'docs' FROM k`, T0);
     await setClock(T0 + 91 * DAY);
-    await ack(await maxSeq());
     const old = () => count(`SELECT COUNT(*) AS n FROM events WHERE repository_id IS NOT NULL AND at <= ?`, T0);
     const start = await old();
     expect(start).toBeGreaterThanOrEqual(2500);
@@ -102,28 +82,26 @@ describe('S-BTN-244 R-BTN-149 retention', () => {
     await tick();
     expect(await old()).toBe(start - 2000);
     await tick();
-    // All but the acknowledged cursor's own event: R-BTN-149 prunes below it.
+    // All but the sequence watermark.
     expect(await old()).toBe(1);
   });
 
-  it('keeps old acknowledged events when no archive is configured', async () => {
+  it('keeps old events when no archive is configured', async () => {
     await withCore((c) => { (c as unknown as { ports: Ports }).ports.archiveEvents = undefined; });
     const before = await rows('SELECT seq FROM events WHERE repository_id IS NOT NULL ORDER BY seq');
     expect(before.length).toBeGreaterThan(0);
     await setClock(T0 + 91 * DAY);
-    await ack(await maxSeq());
     await tick();
     expect(await rows('SELECT seq FROM events WHERE repository_id IS NOT NULL AND at = ? ORDER BY seq', T0)).toEqual(before);
   });
 
-  it.runIf((HOST as string) === 'local')('prunes snapshots during archive I/O without a second export, then rechecks the mirror cursor', async () => {
+  it.runIf((HOST as string) === 'local')('prunes snapshots during archive I/O without a second export', async () => {
     const expired = git.head;
     expect((await git.post()).status).toBe(200);
     expect(git.head).not.toBe(expired);
     const snapshots = () => count(`SELECT COUNT(*) AS n FROM board_snapshots WHERE repository_id = 'docs' AND sha = ?`, expired);
     await addEventRow({ at: T0, kind: 'admin', actor: 'test', detail_json: '{}', repository_id: 'docs' });
     await setClock(T0 + 91 * DAY);
-    await ack(await maxSeq());
     const oldRows = () => rows('SELECT seq FROM events WHERE repository_id IS NOT NULL AND at = ? ORDER BY seq', T0);
     const before = await oldRows();
     expect(before.length).toBeGreaterThan(1);
@@ -150,22 +128,19 @@ describe('S-BTN-244 R-BTN-149 retention', () => {
       expect(writes).toBe(1);
       expect(await snapshots()).toBe(0);
       expect(await oldRows()).toEqual(before);
-      await setMirrorAcked('docs', 0);
     } finally {
       release();
       await Promise.all([pruning, nextTurn]);
     }
-    expect(await oldRows()).toEqual(before);
+    expect(await oldRows()).toEqual(before.slice(-1));
   });
 
-  it('after archive failure retains all events; the retry exports the mirror format and deletes only that batch', async () => {
+  it('after archive failure retains all events; the retry preserves the archive format and deletes only that batch', async () => {
     const add = async (kind: string) => [await addEventRow({ at: T0, kind, actor: 'owner:private', detail_json: '{"reason":"test","session":"private"}', repository_id: 'docs' })];
     const [visible] = await add('admin');
     const [internal] = await add('blocked');
     const [later] = await add('admin');
     await setClock(T0 + 91 * DAY);
-    const feed = await (await mirrorCall(`/v1/sync/events?after=${visible.seq - 1}`)).json<{ events: unknown[]; cutover_at: number | null }>();
-    await ack(later.seq);
     const eligible = await rows<{ seq: number }>('SELECT seq FROM events WHERE repository_id IS NOT NULL AND at = ? AND seq < ? ORDER BY seq', T0, later.seq);
     expect(eligible).toContainEqual(internal);
 
@@ -173,8 +148,9 @@ describe('S-BTN-244 R-BTN-149 retention', () => {
     await expect(tick()).rejects.toThrow('archive unavailable');
     expect(await rows('SELECT seq FROM events WHERE repository_id IS NOT NULL AND at = ? AND seq < ? ORDER BY seq', T0, later.seq)).toEqual(eligible);
 
-    // Advance the ack during the write: `later` becomes eligible but wasn't in the selected batch.
+    // A new event arrives during the write; it was not in the archived batch.
     const archived: number[] = [];
+    let concurrentSeq = 0;
     await withCore((c) => {
       (c as unknown as { ports: Ports }).ports.archiveEvents = async (parts) => {
         const found = c.store.exec<{ seq: number }>('SELECT seq FROM events WHERE repository_id IS NOT NULL AND at = ? AND seq < ? ORDER BY seq', T0, later.seq).toArray();
@@ -183,17 +159,18 @@ describe('S-BTN-244 R-BTN-149 retention', () => {
         expect(docs.day).toBe('2026-08-01');
         const page = JSON.parse(docs.ndjson);
         expect(page.repository).toBe('docs');
-        expect(page.events.find((e: { seq: number }) => e.seq === visible.seq)).toEqual(feed.events[0]);
-        expect(page).toMatchObject({ cutover_at: feed.cutover_at, next: internal.seq });
+        expect(page.events.find((e: { seq: number }) => e.seq === visible.seq)).toEqual({ ...visible, at: T0, kind: 'admin', ticket_id: null, claim_id: null, actor: 'owner', detail: { reason: 'test' }, claim: null });
+        // The repository fixture was registered with its cutover already set to 1.
+        expect(page).toMatchObject({ cutover_at: 1, next: internal.seq });
         expect(docs.ndjson).not.toContain('private');
         archived.push(...parts.flatMap((p) => JSON.parse(p.ndjson).events.map((e: { seq: number }) => e.seq)));
-        addEventRowIn(c.store, { at: T0, kind: 'admin', actor: 'test' });
-        setMirrorAckedIn(c.store, 'docs', 'max');
+        addEventRowIn(c.store, { at: T0, kind: 'admin', actor: 'test', repository_id: 'docs' });
+        concurrentSeq = c.store.exec<{ seq: number }>('SELECT MAX(seq) AS seq FROM events').one().seq;
       };
     });
     await tick();
     expect(archived.sort((a, b) => a - b)).toEqual(eligible.map((e) => e.seq));
-    expect(await rows('SELECT seq FROM events WHERE repository_id IS NOT NULL AND at = ? ORDER BY seq', T0)).toEqual([later]);
+    expect(await rows('SELECT seq FROM events WHERE repository_id IS NOT NULL AND at = ? ORDER BY seq', T0)).toEqual([later, { seq: concurrentSeq }]);
   });
 
   it('board snapshots older than 90 days go, never a head’s', async () => {
@@ -235,7 +212,7 @@ describe('S-BTN-244 R-BTN-149 retention', () => {
   });
 
   it('a purged ticket’s claims go with their legs and activities once their events have; an open ticket’s stay', async () => {
-    await useArchive(async () => {});
+    await withCore((c) => { (c as unknown as { ports: Ports }).ports.archiveEvents = undefined; });
     const w = await register('vm-a');
     const run = async (ticket: string, end: Record<string, unknown> = { end_reason: 'released:requested', reached: 'pr-open', next: 'review' }) => {
       const c = (await claimItem('vm-a', w.secret, { ticket_id: ticket })).json;
@@ -259,14 +236,13 @@ describe('S-BTN-244 R-BTN-149 retention', () => {
     git.close('T-1', 'done').close('T-3', 'done');
     expect((await git.post()).status).toBe(200);
 
-    // 91 days after the close R-BTN-81 purges T-1's history; its claim waits for its events,
-    // which wait for the mirror.
+    // R-BTN-81 purges T-1's history; its claim waits for its unarchived events.
     await setClock(T0 + 91 * DAY);
     await tick();
     expect(await count(`SELECT COUNT(*) AS n FROM closed_tickets WHERE ticket_id = 'docs:T-1' AND purged_at IS NOT NULL AND claims_due_at IS NOT NULL`)).toBe(1);
     expect((await of(closed)).every((n) => n > 0)).toBe(true);
-    // The mirror acknowledges; the events go, and a day later the claim with its rows.
-    await ack(await maxSeq());
+    // The archive succeeds; the events go, and a day later the claim with its rows.
+    await useArchive(async () => {});
     await tick();
     expect(await count('SELECT COUNT(*) AS n FROM events WHERE claim_id = ?', closed)).toBe(0);
     await setClock(T0 + 92 * DAY + 1);

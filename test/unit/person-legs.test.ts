@@ -220,7 +220,7 @@ describe('R-BTN-116, R-BTN-39: the answer', () => {
         const strict = new Questions({ store: core.store, now: core.now, graph: (repo, course_) => core.stations.graph(repo, course_),
           history: core.history, queued: (id) => core.queues.touch(id), reevaluate: (id) => core.blocks.write([id]),
           closeMissingNext: (id, at) => core.conditions.closeMissingNext(id, at), isHeld: (id) => core.blocks.isHeld(id),
-          linkBases: (id) => core.blocks.linkBases(id), answersFrom: () => 'attestation', dispatch: () => {} });
+          linkBases: (id) => core.blocks.linkBases(id), answersFrom: () => 'attestation', dispatchSync: () => {} });
         strict.attestations('docs', [DECISION('a')]);
       });
     });

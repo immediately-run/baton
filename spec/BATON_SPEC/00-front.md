@@ -46,7 +46,7 @@ in [`spec/BATON_SPEC_HISTORY.md`](../BATON_SPEC_HISTORY.md).
 | 13 | Data model | the current schema |
 | 14 | API | every route |
 | 15 | Verification: the model, the harness, scenarios and gates | the Quint model, integration and load tests, every scenario and gate |
-| 16 | Adoption (an appendix) | cutover and the git mirror: legacy, removed with its code |
+| 16 | Adoption (an appendix) | cutover: legacy, removed with its code |
 | — | Decisions | each decision still in force, one line |
 | — | Open questions | what is not yet settled |
 | — | Load-bearing assumptions | what `check:spec` checks |
