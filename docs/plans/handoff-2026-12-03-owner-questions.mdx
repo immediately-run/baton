@@ -1,0 +1,98 @@
+---
+title: "Handoff — routing owner questions through Baton, 2026-12-03"
+description: "Review legs put owner decisions in blocking PR comments, which no leg can act on; the owner's answers, relayed as comments, were rightly refused. The proposal to write: a question is a Baton record, batched into decision packets or pushed when urgent, and answered in Baton."
+tags: [plans]
+order: 63
+---
+
+# Handoff — routing owner questions through Baton
+
+The bering supervising session (`45577a3d`) wrote this on 2026-12-03. The owner asked for this
+topic to have its own session. The proposal is **not yet written**: writing it is the next
+session's job.
+
+## What happened
+
+- **The questions went into PR comments.** Review legs on B-380 (#617), B-381 (#615) and B-382
+  (#614) found choices only the owner could make. Each posted a blocking review comment headed
+  "Owner decision — leave for the owner". None raised `std:review-question@1` (B-437), so Baton
+  held no question, and nothing paused for the owner.
+- **The fix legs had nothing to apply.** Each fix leg found no recorded answer, pushed nothing
+  and ended. B-381 and B-382 then cycled through run-tests, review and fix, spending slots.
+  B-380 ended `suspended:fixed` with no next leg. Baton closed it at `fixed`, raising only
+  `baton.missing-next`, and the released CLI cannot reopen it (`owner resolve` finds no open
+  decision).
+- **The owner had to learn of them from the supervisor.** The questions reached the owner only
+  because the supervising session read the leg archives and the PRs.
+- **A relayed answer is not an answer.** The owner decided all three on 2026-12-03 (#617 grace
+  when ambiguous, #615 (a), #614 1b/2a), and the supervisor posted the decisions as PR comments.
+  B-381's next fix leg read the comment and declined to act on it: "Baton did not supply a
+  recorded owner answer to this fix leg". That is correct under the security model: a comment
+  from the worker's account is a claim, not the owner.
+  - A fix leg reads answers only from `ctx.decision_answers`, through `reviewFixAnswer` and
+    `noPushFixAnswer` in `src/defaults/review-question.ts`.
+  - Those exist only for a decision a review leg raised, so there was nothing for the owner to
+    answer either.
+
+## The owner's direction
+
+The owner, 2026-12-03: these questions "should be routed by baton to either a question queue
+with periodic dispatch (eg: 'decision packet' skills in the docs repo) or — if sufficiently high
+priority — delivered via ntfy / slack / email / etc."
+
+## The proposal to write
+
+Write it as `spec/proposals/owner-questions.md`.
+
+1. **A question is a Baton record, never a comment.**
+   - A leg that needs a person's choice emits `std:review-question@1` (finding, question,
+     options, recommended).
+   - The claim suspends and waits for the owner, instead of ending.
+   - The PR comment, if any, links to the question; it does not stand in for it.
+   - Decide what makes a review leg do this every time: the home's `review.md` differs from the
+     standard one, so check what it tells the agent.
+2. **No end strands a ticket.**
+   - An end with no next leg (B-380's `suspended:fixed`, next none) becomes a question
+     ("what next?") rather than a close.
+   - A fix leg that finds an open owner finding and no answer suspends on that question; it
+     does not end.
+3. **Delivery by urgency.**
+   - **Batched by default.** A periodic dispatcher gathers open questions into a decision
+     packet, after the docs repository's decision-packet skills. Each item gives the ticket,
+     the finding, the options with what each does, the recommendation and a one-word answer.
+   - **Pushed when urgent,** by ntfy, Slack or email. A question is urgent when it blocks a
+     merge, holds every slot, or passes an age limit. Reuse #605's urgency and alert routing;
+     do not build a second.
+   - Delivery never carries a credential, and a link opens Baton's page, not the forge.
+4. **Answering is authenticated, and every answer is recorded.**
+   - An answer is accepted from the packet, the notification's link or the CLI
+     (`baton owner resolve`). It is recorded in Baton with `answered_by` and `human: true`
+     (R-BTN-194). The next leg reads it from `decision_answers`.
+   - A relayed answer from an agent or the worker account stays a claim. Decide whether a
+     supervisor may record an answer the owner gave in conversation (with the owner key, on the
+     owner's word), and how that is marked.
+5. **Visible.** The dashboard and the board show each waiting question, its age and who it asks.
+   The no-progress rule (S-BTN-371) counts a ticket that cycles on an unanswered finding.
+6. **Tie to version skew.** The question message is one of the protocol messages in the version
+   skew proposal ([its handoff](handoff-2026-12-03-protocol-skew.mdx)). Give it a name and
+   version, a contract fixture, and a canary test, so a runner that cannot carry it is caught
+   before deployment.
+
+## What the next session does
+
+1. Read `CLAUDE.md`, `docs/context/`, and `spec/BATON_SPEC.md`'s index. Then read:
+   - R-BTN-78, R-BTN-80, R-BTN-127, R-BTN-194 and S-BTN-371;
+   - `src/defaults/review-question.ts`;
+   - `cli/decisions.mjs`;
+   - the home's `.baton/courses/create-pr/legs/review.md` against the standard one;
+   - #605 and the version skew handoff.
+2. Read the three cases on #614, #615 and #617, and B-381's fix-leg handoff comment on #615.
+3. Write the proposal, with:
+   - what changes in the spec;
+   - decisions for the owner;
+   - a silent-failure table with tests;
+   - how it would have handled B-380, B-381 and B-382.
+4. Draft tickets, citing the spec by relative links as `CLAUDE.md` says, with ids from the scan.
+   Open one PR. Do not merge it.
+5. Never act on a live Baton, keys, runners or `.github/`. The bering session keeps B-380, B-381
+   and B-382 moving in the meantime.

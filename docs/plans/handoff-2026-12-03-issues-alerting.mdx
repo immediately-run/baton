@@ -1,0 +1,76 @@
+---
+title: "Handoff — issues and alerting proposal (#605), 2026-12-03"
+description: "The Sentry-like issues, grouping and alert-course proposal: what the owner asked for, what is written, how it was reviewed, what is open, and what the next session does."
+tags: [plans]
+order: 64
+---
+
+# Handoff — issues and alerting proposal (#605)
+
+The bering supervising session (`45577a3d`) wrote this on 2026-12-03, when the owner asked for
+each topic to move to its own session.
+
+## Where it is
+
+- **PR:** [#605](https://github.com/immediately-run/baton/pull/605), branch `spec/issues-proposal`.
+  It adds:
+  - `spec/proposals/issues.md` (about 770 lines);
+  - `tickets/B-472.mdx`, step 1 of the build.
+- **State:** open, not merged, waiting for the owner's review. The owner merges it. Nothing in it
+  is built.
+- **Latest commit:** `08b600df`, from 2026-12-03. The canary (§10.1) is now a home parent whose
+  fire times a selector gives, not Baton's alarm alone, and decision 1 cites the Baton-born
+  tickets proposal ([#610](https://github.com/immediately-run/baton/pull/610)).
+
+## What the owner asked for, in their words (2026-12-02 and 2026-12-03)
+
+- **Grouping and thresholds.** "something like Sentry, where a given error is assigned an
+  identifier, and later recurrences of the same error increment the timestamped frequency
+  counter … notifies when there is a sharp rise or when an error class proves to be persistent".
+- **Example thresholds.** Register an error; after 3 recurrences, show it on the dashboard; after
+  3 more, send an email or an ntfy notification.
+- **A notification chain users can configure**, as they configure courses: "this will be much more
+  customized than the actual courses themselves". The design derives alerting from courses:
+  alert courses that users modify like any other course.
+- **When the error blocks the tracker.** The error may itself prevent access to the issue tracker.
+  Tickets can assume Baton is up, but not the issue store.
+- **When the error blocks the alert.** Factory-wide errors may prevent the alert from being
+  delivered. Everything about the error must then be persisted at least locally, and something
+  must check that Baton can still alert.
+- **Write it with verification first.** "integration testing, verification and monitoring should be
+  front and center". The adversarial review was to focus on:
+  - silent failure modes;
+  - guarantees against notification floods;
+  - an obvious escalation and channel-customization workflow, which may need an agent.
+- **Grouping feedback.** People must be able to say when distinct errors were grouped together,
+  or one error split apart.
+- **Who computes the fingerprint.** "'Baton computes the fingerprint' agreed, unless the baton
+  server is down - not fingerprinting in this case is ok".
+- **Load.** "Serious errors can potentially cause runners to dos the baton server, especially if
+  fingerprinting is expensive". That is §5.6: runner-side aggregation every 10 s, a circuit
+  breaker, a per-key budget at the front, and a separate ingest object per tenant.
+
+## How it was reviewed
+
+There were two adversarial passes, with about 40 and 13 findings. All the must-fix and most of the
+should-fix findings are incorporated. The draft's §11 is a silent-failure table of 29 rows, each
+with its test. B-472's exit criterion is rows 1, 2, 20, 23, 24, 25, 28 and 29.
+
+## Open
+
+1. **The owner's review.** The decisions are in §13.
+2. **Consistency with #610**, the Baton-born tickets proposal:
+   - episodes are Baton-born tickets but not instances;
+   - the canary is a home parent;
+   - the ingest object also counts trigger requests.
+
+   Keep the two in step if either changes.
+3. **After the owner decides,** file the build tickets in §14's order, beyond B-472.
+
+## What the next session does
+
+- Watch #605: answer review comments, keep `npm run check:wiki` and
+  `node scripts/link-spec-refs.mjs --check` green, and bring in `main` when it conflicts.
+- Do not merge it, and do not build any of it before the owner decides.
+- Work only on that branch, through PRs. Never act on a live Baton, keys, runners or `.github/`.
+- Read `CLAUDE.md` and `docs/context/` first.
