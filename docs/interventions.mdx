@@ -3677,3 +3677,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** The #659 merge followed B-480's, which the earlier suite did not cover
 - **Resolution:** full npm test alone on main 51dbcab7: only S-BTN-12's three timeouts (4348 passed); create-pr-forge passed alone, 40/40. Removed the m489 and b489 worktrees
 - **Autonomous handling:** -
+
+## 2026-12-05 06:17 — First green run-tests on the B-489 bundle reaches review
+
+- **Host:** bering
+- **Tickets:** B-165, B-452
+- **Why it was needed:** B-165's run-tests (06:01 to 06:16 CET, on main with #659) was green, marked its draft ready and went to review: the first green run-tests to reach review since the draft-ready failures began; 15 minutes is shorter than most that failed, so the retry is not yet proven on a long run. B-452's first run-tests was red on six real test failures (a course-graph test expects only review.md in a legs dir) and went to fix. A leg close wrote no outcome once (attempt 1 of 3), retried by the runner
+- **Resolution:** none needed
+- **Autonomous handling:** -
