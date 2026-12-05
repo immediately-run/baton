@@ -181,6 +181,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { signingKey } from '../src/client/sign.mjs';
 import { send } from '../src/client/send.mjs';
+import { listSecrets, secretAdmin, updateOwnerSeed } from './secretCommands.mjs';
 /** @typedef {import('../src/client/send.mjs').BatonFetch} BatonFetch */
 import { DEFAULT_URL, homesPath } from '../src/client/config.mjs';
 export { send, DEFAULT_URL, homesPath };
@@ -622,8 +623,9 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
       return { method: 'GET', path: `/v1/owner/${encodeURIComponent(repoOrHome(positional[0], home))}/grants` };
     }
     if (cmd === 'grant') {
-      const { flags, positional } = parseArgs(rest, GRANT_SWITCHES, GRANT_FLAGS, 1);
-      return { method: 'POST', path: `/v1/owner/${repoOrHome(positional[0], home)}/grants`, body: grantBody(flags, readKey, {}) };
+      const { flags, positional } = parseArgs(rest, GRANT_SWITCHES, [...GRANT_FLAGS, 'replace'], 1);
+      return { method: 'POST', path: `/v1/owner/${repoOrHome(positional[0], home)}/grants`,
+        body: grantBody(flags, readKey, flags.replace ? { replace: flags.replace } : {}) };
     }
     if (cmd === 'revoke') {
       // B-121: with a home in force the repository position may be omitted, the fingerprint
@@ -638,11 +640,15 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
       };
     }
     if (cmd === 'owners') {
-      const { flags, positional } = parseArgs(rest, ['yes'], ['add', 'remove'], 1);
+      const { flags, positional } = parseArgs(rest, ['yes'], ['add', 'remove', 'seed-file'], 1);
       const repo = repoOrHome(positional[0], home);
-      if (flags.add) return { method: 'POST', path: `/v1/owner/${repo}/owners`, body: { public_key: readKey(flags.add) } };
+      if (flags.add && flags.remove) throw new Error('choose --add or --remove');
+      const seed = flags['seed-file'] ? { seedFile: flags['seed-file'], seedRepository: repo } : {};
+      const withSeed = flags['seed-file'] ? { seed: true } : {};
+      if (flags.add) return { method: 'POST', path: `/v1/owner/${repo}/owners`, body: { public_key: readKey(flags.add), ...withSeed }, ...seed };
       if (flags.remove) return {
-        method: 'POST', path: `/v1/owner/${repo}/owners`, body: { fingerprint: flags.remove, remove: true, confirm: true },
+        method: 'POST', path: `/v1/owner/${repo}/owners`, body: { fingerprint: flags.remove, remove: true, confirm: true, ...withSeed },
+        ...seed,
         confirm: { question: `remove owner ${flags.remove} from ${repo}?`, yes: !!flags.yes },
       };
       throw new Error('baton owner owners REPO --add PUB | --remove FINGERPRINT');
@@ -1337,6 +1343,7 @@ Example: baton report soak docs --max-idle-share 10 --json
     }
   }
   if (argv[0] === 'test-course') return testCourse(argv.slice(1));
+  if (argv[0] === 'secrets' && argv[1] === 'list') return listSecrets(argv.slice(2), parseArgs);
   if (argv[0] === 'course' && argv[1] === 'show' && !argv.slice(2).some((a) => a.startsWith('-'))) {
     const { showCourseMain } = (await import('../scripts/baton-cli.mjs')).default;
     return showCourseMain(argv.slice(2));
@@ -1509,8 +1516,11 @@ Example: baton report soak docs --max-idle-share 10 --json
   }
   const homes = await homesContext(flags.home, flags.url ?? process.env.BATON_URL ?? null);
   const home = homes.inForce ? { repository: homes.inForce.home.repository, names: homes.names } : (homes.names.length ? { repository: null, names: homes.names } : null);
-  const p = plan(role, args, undefined, undefined, home);
   const url = flags.url ?? process.env.BATON_URL ?? homes.inForce?.home.origin ?? DEFAULT_URL;
+  if (role === 'admin' && ['keys', 'forge-secrets', 'github-app', 'webhook-secret'].includes(args[0])) {
+    return secretAdmin(args, { url, key: need(flags.identity, '-i KEY (an administrator key file)') }, parseArgs);
+  }
+  const p = plan(role, args, undefined, undefined, home);
   const keyFile = need(flags.identity, '-i KEY (an administrator, owner or runner key file)');
   if (role === 'owner' && args[0] === 'token') registrationUrl(url);
   // B-182 (R-BTN-140): `--code-repos` entries whose ids the operator did not supply offline are
@@ -1564,7 +1574,8 @@ Example: baton report soak docs --max-idle-share 10 --json
     p.runnerSecret = state.secret;
   }
   if (p.ticketOrder) return printTicketOrder(p, (request) => send(url, request, keyFile));
-  const { status, json, text } = await send(url, p, keyFile);
+  const request = () => send(url, p, keyFile);
+  const { status, json, text } = await (p.seedFile ? updateOwnerSeed(p.seedFile, p.seedRepository, request) : request());
   // A 2xx whose body is not JSON — an intermediary's login page, an HTML error, an empty body —
   // is a refusal, never success (B-80): the command fails, showing what arrived.
   if (status >= 200 && status < 300 && json === null) {

@@ -121,7 +121,7 @@ process for development and CI. Nothing crosses a tenant.
     shell's ports (R-BTN-55) and the host's `Config` (R-BTN-136).
   - A deployment serving several tenants is a router in front of this and changes no rule here.
     It is not built: [the multi-tenancy proposal](../proposals/multi-tenancy.md).
-- **R-BTN-136 (the operator; configuration, secrets and administrators per tenant).** `status: partly B-45`
+- **R-BTN-136 (the operator; configuration, secrets and administrators per tenant).** `status: built B-369`
   - The **operator** is whoever controls the deployment (the platform account; locally, the
     process). It is the root of trust and not a Baton principal: it acts through the platform
     (`wrangler`, the host's files), never Baton's API, and owns no registry action (R-BTN-129).
@@ -129,9 +129,21 @@ process for development and CI. Nothing crosses a tenant.
     URL, the seeds in `wrangler.toml`) is one tenant's.
   - **The secret sink.** `baton admin github-app create`, `baton admin keys set --file <path>`
     and `baton admin forge-secrets set --file <path>` write whole values, from a file the
-    administrator keeps, through one sink chosen by the CLI's configuration: `wrangler`
-    (Cloudflare's default) or `file` (local). No command reads a secret back; no Baton credential
-    adds an administrator or rewrites a secret.
+    administrator keeps or GitHub's manifest exchange, through one sink chosen by the CLI's
+    configuration: `wrangler` (Cloudflare's default) or `file` (local). No command reads a secret
+    back from a deployment. No Baton credential alone adds an administrator or rewrites a secret.
+    The sink records a hash prefix and time after a successful write. `baton secrets list` shows
+    names, consumers, storage, and that metadata, or `unknown` when not recorded; `--host`
+    inventories known environment credentials and keys configured by path using their public halves.
+  - **Rotation.** `baton admin keys rotate` stages both administrator keys from the operator's
+    full key list and removes the old one only after a request with the replacement succeeds.
+    `baton admin webhook-secret rotate` stages and probes a second verifier before updating GitHub,
+    then gives the old verifier five minutes of overlap. An uncertain update leaves both verifiers
+    in force until the operator retries. `baton owner owners --seed-file` pairs the signed database
+    change with a platform write to `BATON_OWNER_SEED` using the committed public key list for that
+    repository. Other seed entries come from the operator's current seed document. This binding
+    supersedes embedded `owner_keys` for the entries it names; an existing removed key is never
+    revived by the seed. See the [rotation runbook](../../docs/runbooks/rotate-secrets.mdx).
   - **Administrators belong to a tenant.** Nothing in a tenant's storage can add an
     administrator to it. An administrator's, a dashboard session's and every `instance`-scoped
     action's powers end at the tenant.
