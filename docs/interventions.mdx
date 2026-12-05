@@ -3573,3 +3573,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** The drain ended when B-400's last implement attempt was released leg-timeout; the runner exited at 01:09:36 (code 0, no claim in flight). restart-f7a.sh started ~/factory/bin/start-runner-f7a69036-fhee7f5c9-c4.sh: session run-20261205-010936-r1, node pid 4097271, log ~/factory/logs/runner-run-20261205-010936-r1.log; it prints the 3600 s bound and executor sha256:7fde2a58…, and claimed B-476 and B-288 at once
 - **Resolution:** pointed chk.sh at the new session; retried with the owner key, on the owner's answers (2 and 4): B-400 (timed out, per 4: retry), and B-156, B-158, R3-1264, B-369, B-452, B-165 and B-367 (their implement legs' std:ticket-dependency@1 outputs were refused by 6ffa5c94); B-452 claimed at once. Dispatched baton-sync (run 47452449402) for B-400. Watch that each dependency stop now opens an implement-dependency owner decision instead of contract-output
 - **Autonomous handling:** -
+
+## 2026-12-05 01:15 — The pin move works: B-452's dependency stop opens an owner decision
+
+- **Host:** bering
+- **Tickets:** B-452, B-291
+- **Why it was needed:** On f7a69036, B-452's implement ended with std:ticket-dependency@1 (needs B-140: "origin/main's course validator and graph have reads_only but no approves field") and suspended at filed; after a sync (run ) the board shows it blocked on decision implement-dependency-1, waiting for the owner, instead of held contract-output. B-291's run-tests found its branch conflicting with main 296b2a93 (no tests ran) and went to fix, as designed
+- **Resolution:** none needed; the other six retried tickets wait for slots
+- **Autonomous handling:** -
