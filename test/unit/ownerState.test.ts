@@ -10,6 +10,7 @@ import {
   clearSettingIn,
 } from '../helpers';
 import { makeKey, type TestKey } from '../lib/sshKeys';
+import { seedRetiredMirrorBacklog } from '../lib/retiredMirrorFixture';
 import { SECTIONS, OWNER_STATE_FORMAT } from '../../src/core/ownerState';
 
 const T0 = Date.parse('2026-11-18T12:00:00Z');
@@ -82,7 +83,7 @@ describe('R-BTN-88: freeze and seal', () => {
     expect(held.json.code).toBe('conflict');
     expect(held.json.claims[0]).toMatchObject({ ticket_id: 'docs:A' });
     // A configured but unacknowledged mirror is inert even before B-494 drops the columns.
-    await rows("UPDATE repositories SET mirror_workflow = '.github/workflows/old.yml', mirror_acked_seq = 0 WHERE id = 'docs'");
+    await seedRetiredMirrorBacklog();
     const claimId = (await rows<{ id: number }>(`SELECT id FROM claims WHERE status = 'active'`))[0].id;
     expect((await h.endClaim('vm-a', w.secret, claimId, { end_reason: 'released:requested' })).status).toBe(200);
     expect((await call('/v1/admin/seal', {})).status).toBe(200);

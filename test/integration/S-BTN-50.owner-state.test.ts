@@ -10,6 +10,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { adminSession, claimItem, course, cutover, endClaim, Git, keyCall, makeApiKey, placed, register, rows, seedInstanceSettings, setAdminKeys, setClock, setHumanKeys, sessionCall, tick, withCore } from '../helpers';
 import { makeKey, sshsig, type TestKey } from '../lib/sshKeys';
+import { seedRetiredMirrorBacklog, seedRetiredMirrorKey, seedRetiredMirrorPolicy } from '../lib/retiredMirrorFixture';
 import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
 import { SECTIONS } from '../../src/core/ownerState';
 import { canonicalJson, sha256HexSync } from '../../src/core/policy';
@@ -61,17 +62,9 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
       id: 'docs', sync_keys_add: [{ public_key: retired.publicKey, role: 'mirror' }],
     });
     expect(write.json.code).toBe('invalid-params');
-    const legacyKey = { fingerprint: retired.fingerprint, repository_id: 'docs', role: 'mirror', public_key: retired.publicKey, added_by: 'test', added_at: T0, revoked_at: null };
-    await rows(`INSERT INTO sync_keys (fingerprint, repository_id, role, public_key, added_by, added_at)
-      VALUES (?, 'docs', 'mirror', ?, 'test', ?)`, retired.fingerprint, retired.publicKey, T0);
-    await rows("UPDATE repositories SET mirror_workflow = '.github/workflows/old.yml', mirror_acked_seq = 0 WHERE id = 'docs'");
-    const [version] = await rows<{ policy_json: string }>("SELECT policy_json FROM repository_policies WHERE repository_id = 'docs'");
-    const doc = JSON.parse(version.policy_json);
-    doc.refs.baton = ['mirror'];
-    const policyJson = canonicalJson(doc);
-    const hash = sha256HexSync(policyJson);
-    await rows('DROP TRIGGER repository_policies_no_update');
-    await rows("UPDATE repository_policies SET policy_json = ?, hash = ? WHERE repository_id = 'docs'", policyJson, hash);
+    const legacyKey = await seedRetiredMirrorKey(retired, T0);
+    await seedRetiredMirrorBacklog();
+    const { policyJson, hash } = await seedRetiredMirrorPolicy();
 
     expect((await adminPost('/v1/admin/seal')).status).toBe(200);
     const { digest: _digest, ...backup } = (await keyCall(admin, '/v1/admin/export')).json;

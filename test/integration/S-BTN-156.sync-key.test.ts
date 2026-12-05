@@ -18,6 +18,7 @@ import { initMain, parseSyncArgs, syncMain, type SyncArgs } from '../../src/defa
 import { envAuth } from '../../src/runner/api';
 import { ORIGIN, rows, setClock, syncToken, withCore } from '../helpers';
 import { githubFake } from '../githubFake';
+import { seedRetiredMirrorKey } from '../lib/retiredMirrorFixture';
 
 // The harness's clock: the real one, less a minute. `syncMain` signs with the system clock (the
 // stub runs under the real one), so the two must agree within the signature window — 5 minutes —
@@ -206,10 +207,7 @@ describe('S-BTN-156 a board posted by a sync key', () => {
   it('a stored retired key cannot authenticate as a sync key', async () => {
     await later();
     const key = keyPair(scratch, 'mirror');
-    await withCore(async (c) => {
-      c.store.exec(`INSERT INTO sync_keys (fingerprint, repository_id, role, public_key, added_by, added_at)
-        VALUES (?, 'docs', 'mirror', ?, 'test', 0)`, key.fingerprint, key.publicKey);
-    });
+    await seedRetiredMirrorKey(key, 0);
     const refused = await firstSignedCall(key.file);
     expect(refused.status).toBe(401);
     expect(refused.json.code).toBe('unauthenticated');

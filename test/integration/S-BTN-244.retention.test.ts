@@ -7,6 +7,7 @@
 import { describe, it, expect, afterEach, beforeEach } from 'vitest';
 import { Git, HOST, addEventRow, addEventRowIn, advance, claimItem, cutover, endClaim, register, rows, setClock, tick, withCore, runnerCall } from '../helpers';
 import type { EventArchive, Ports } from '../../src/core/ports';
+import { seedRetiredMirrorBacklog } from '../lib/retiredMirrorFixture';
 
 const T0 = Date.parse('2026-08-01T12:00:00Z');
 const DAY = 86_400_000;
@@ -60,7 +61,7 @@ describe('S-BTN-244 R-BTN-149 retention', () => {
     await setClock(T0 + 89 * DAY);
     await fill(5, T0 + 89 * DAY, 'docs');
 
-    await rows("UPDATE repositories SET mirror_workflow = '.github/workflows/old.yml', mirror_acked_seq = 0 WHERE id = 'docs'");
+    await seedRetiredMirrorBacklog();
     await setClock(T0 + 91 * DAY);
     await tick();
     // Every old repository event gone; the tenant's, and those under 90 days, kept.

@@ -233,11 +233,12 @@ export class OwnerState {
   }
 
   private sectionRows(table: string, order: string): Record<string, unknown>[] {
+    if (table === 'sync_keys') return this.rows("SELECT * FROM sync_keys WHERE role = 'sync' ORDER BY fingerprint");
     const cols = this.columns(table).filter((c) => table !== 'repositories' || !UNEXPORTED_REPOSITORY_COLUMNS.has(c));
     if (!cols.length) throw new BatonError('internal', `the export finds no table ${table}`);
     const where = table === 'ticket_stations' ? `WHERE next_source = 'baton' AND substr(ticket_id, 1, instr(ticket_id, ':') - 1) IN (SELECT id FROM repositories WHERE retired_at IS NULL)`
       : table === 'person_needs_met' ? `WHERE substr(ticket_id, 1, instr(ticket_id, ':') - 1) IN (SELECT id FROM repositories WHERE retired_at IS NULL)`
-      : table === 'repository_policies' || table === 'policy_floors' ? 'WHERE repository_id IN (SELECT id FROM repositories WHERE retired_at IS NULL)' : table === 'sync_keys' ? "WHERE role = 'sync'" : '';
+      : table === 'repository_policies' || table === 'policy_floors' ? 'WHERE repository_id IN (SELECT id FROM repositories WHERE retired_at IS NULL)' : '';
     return this.rows<Record<string, unknown>>(`SELECT ${cols.map((c) => `"${c}"`).join(', ')} FROM ${table} ${where} ORDER BY ${order}`);
   }
 
