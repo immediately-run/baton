@@ -3813,3 +3813,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** The owner's yes to the fresh-connection retry
 - **Resolution:** the watcher merged #669 at b8e3ed2a on green CI (third run, after #670 and #671 repaired main), main unchanged since the check and the guard at 0; the run-tests bundle on main carries the fresh dispatcher. Removed the b490 worktree. Next: watch draft-ready on run-tests legs claimed from now
 - **Autonomous handling:** -
+
+## 2026-12-05 13:17 — B-290 retried; B-400 red on the check:spec break; B-476 hit the model's concurrency limit
+
+- **Host:** bering
+- **Tickets:** B-290, B-400, B-476, B-491
+- **Why it was needed:** B-290's implement released leg-timeout again and was held attempts-exhausted (its third time out of three since the last retry). B-400's second run-tests was red only on check:spec's finding in #612's handoff (before #671 repaired main): the supervisor's error again, not B-400's; it is in fix, which should merge main. B-476's fix leg failed on the model provider's 503 "Too many concurrent requests" (transient; backing off, attempt 1 of 3). B-491 (B-288 split) claimed for implement
+- **Resolution:** retried B-290 with the owner key under the owner's leg-timeout rule; put to the owner whether B-290 should be split like B-288
+- **Autonomous handling:** -
