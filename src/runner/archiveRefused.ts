@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, closeSync, constants, fstatSync, mkdtempSync, openSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { LEG_MASK_ENV, legMaskEnv, maskLegOutput, readMaskEnv, runnerConfigPath, secretValues, underBatonDirectory } from './mask';
+import { LEG_MASK_ENV, legMaskEnv, maskedOutputsJson, readMaskEnv, runnerConfigPath, secretValues, underBatonDirectory } from './mask';
 
 const usage = 'baton archive-refused STATE_VIEW RUN_ID TENANT_HOST TRANSCRIPT_REPO GIT_REMOTE';
 
@@ -29,17 +29,16 @@ export function archiveRefusedMain(args: string[]) {
     || Object.keys(record).length !== 3) {
     throw new Error('invalid refused-output spool record');
   }
-  let names = legMaskEnv(process.env);
-  if (names === null) throw new Error(`invalid ${LEG_MASK_ENV} (R-BTN-144)`);
-  if (process.env[LEG_MASK_ENV] === undefined) {
-    const config = runnerConfigPath(process.env);
-    if (underBatonDirectory(config)) throw new Error('runner.json must be host configuration (R-BTN-144)');
-    names = readMaskEnv(config) ?? [];
-  }
-  // The runner already masked its own environment. Match this process's values as they are
-  // encoded inside the payload, then re-encode the envelope to keep the JSONL framing intact.
-  const secrets = secretValues(process.env, names).map((value) => JSON.stringify(value).slice(1, -1));
-  const payload = maskLegOutput(record.outputs_json, secrets);
+  const legNames = legMaskEnv(process.env);
+  if (legNames === null) throw new Error(`invalid ${LEG_MASK_ENV} (R-BTN-144)`);
+  const config = runnerConfigPath(process.env);
+  if (underBatonDirectory(config)) throw new Error('runner.json must be host configuration (R-BTN-144)');
+  const secrets = secretValues(process.env, [...legNames, ...(readMaskEnv(config) ?? [])]);
+  let outputs: unknown;
+  try { outputs = JSON.parse(record.outputs_json); }
+  catch { throw new Error('invalid refused outputs JSON'); }
+  if (!Array.isArray(outputs)) throw new Error('invalid refused outputs JSON');
+  const payload = maskedOutputsJson(outputs, secrets);
   const archived = `${JSON.stringify({ claim_id: claim, refused_run: run, outputs_json: payload })}\n`;
   const path = `refused/${tenant}/${run}.jsonl`;
   // Use a private clone without a checkout: nothing in the archive tree can redirect a file write.

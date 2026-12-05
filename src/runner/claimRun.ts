@@ -15,7 +15,7 @@ import { sourceContext, advanceHome, claimScratch, courseOf, dropCourse, ensureS
 import { LEG_PROCESS, authStatus, type Brief, type ExecOptions, type Executor, type Handle, type Running, type SessionKind } from './executor';
 import { HOST_CHECK_END, HOST_PLACEMENT_END, isPlacementFailure, type HostCheck } from './placement';
 import { LegChannel, channelPath, type ChannelAnswer, type ChannelRequest } from './channel';
-import { LEG_MASK_ENV, MIN_SECRET_BYTES, createLegMasker, failureDetail, maskLegOutput, maskStderrLine, namesASecret, refusalDetail, secretValues } from './mask';
+import { LEG_MASK_ENV, MIN_SECRET_BYTES, createLegMasker, failureDetail, maskLegOutput, maskStderrLine, maskedOutputsJson, namesASecret, refusalDetail, secretValues } from './mask';
 import { checkEnd, type Output } from '../core/validate';
 import { checkedOutputs, checkMoveOutputs, decide, refusalKind, runNumber, settleRefusedEnd, shortWaitSpent, waitState } from './protocol';
 import { passesOf } from '../core/graph';
@@ -1936,10 +1936,7 @@ export class ClaimRun {
         return { end_reason: 'released:cannot-finish:contract-output', detail: refusalDetail(refusal.message, secrets) };
       }
       if (run && Array.isArray(outputs) && outputs.length) {
-        // Wrap masked JSON as text to preserve JSONL framing.
-        const json = JSON.stringify(outputs, (_key, value: unknown) => typeof value === 'string' ? maskLegOutput(value, secrets) : value);
-        const encodedSecrets = secrets.map((secret) => JSON.stringify(secret).slice(1, -1));
-        const record = { claim_id: claimId, refused_run: run, outputs_json: maskLegOutput(json, encodedSecrets) };
+        const record = { claim_id: claimId, refused_run: run, outputs_json: maskedOutputsJson(outputs, secrets) };
         try {
           writeFileSync(`${view}.${run}.refused.jsonl`, `${JSON.stringify(record)}\n`, {
             flag: 'wx', mode: 0o600,

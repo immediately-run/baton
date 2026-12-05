@@ -125,6 +125,35 @@ export function maskLegOutput(text: string, secrets: readonly string[]): string 
   return maskLiteralsAndBearers(maskKeys(text), secrets);
 }
 
+/** Serialize refused outputs without applying text replacements to JSON syntax. */
+export function maskedOutputsJson(outputs: readonly unknown[], secrets: readonly string[]): string {
+  const mask = (text: string) => maskLegOutput(text, secrets);
+  return JSON.stringify(outputs, (_key, value: unknown) => {
+    if (typeof value === 'string') return mask(value);
+    if (typeof value === 'number') {
+      const token = JSON.stringify(value);
+      return mask(token) === token ? value : '***';
+    }
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) return value;
+
+    const entries = Object.entries(value).map(([key, child]) => ({ key, masked: mask(key), child }));
+    // Keep unrelated fields, even if a masked key would collide with one of them.
+    const used = new Set(entries.filter(({ key, masked }) => key === masked).map(({ key }) => key));
+    const nextSuffix = new Map<string, number>();
+    return Object.fromEntries(entries.map(({ key, masked, child }) => {
+      if (key === masked) return [key, child];
+      let name = masked;
+      if (used.has(name)) {
+        let suffix = nextSuffix.get(masked) ?? 2;
+        do { name = `${masked} (${suffix++})`; } while (used.has(name));
+        nextSuffix.set(masked, suffix);
+      }
+      used.add(name);
+      return [name, child];
+    }));
+  });
+}
+
 const maskLiteralsAndBearers = (text: string, secrets: readonly string[]): string =>
   maskLiterals(text, secrets).replace(new RegExp(BEARER_TOKEN.source, 'g'), '***');
 
