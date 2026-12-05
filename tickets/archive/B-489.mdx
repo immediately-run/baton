@@ -3,7 +3,7 @@ id: B-489
 status: done
 topics: [baton]
 owns: {}
-prs: []
+prs: [https://github.com/immediately-run/baton/pull/659]
 title: "B-489 — A forge request retries once on a connection the peer closed, so a green run-tests is not lost marking its draft ready"
 description: "After 20 to 60 minutes of tests, the run-tests gate's first GitHub request (readyDrafts → forge.ready → listOpenPrs) fails with 'fetch failed (UND_ERR_SOCKET: other side closed)' or 'EPIPE', on a pooled keep-alive connection GitHub had already closed. The leg ends transient and the green verdict is lost; on 2026-12-04 it cost B-291, B-371 and B-56 five full run-tests legs."
 depends_on: []
@@ -77,4 +77,4 @@ _2026-12-05: done by hand (the owner approved building it by hand, 2026-12-05). 
 `GET` once, at once, when the transport fails before any response with `UND_ERR_SOCKET`,
 `ECONNRESET` or `EPIPE`; writes, timeouts, refused connections, DNS failures and HTTP statuses are
 not retried. The retry counts once against the request budget. GitHub's `gh pr ready` opens its own
-connection; only the REST `GET`s before it (`listOpenPrs`) needed the retry. Scenario S-BTN-379._
+connection; only the REST `GET`s before it (`listOpenPrs`) needed the retry. Scenario S-BTN-379. https://github.com/immediately-run/baton/pull/659._
