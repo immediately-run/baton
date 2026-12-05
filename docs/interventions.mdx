@@ -3893,3 +3893,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** The owner, 2026-12-05, to B-501's review question: "Wait for B-140". #679's head 8a37f356 already implements that option; its review had no ordinary blockers and CI passes. The review did not approve the head (verdict owner), and the leg left the spec history entry for the owner (shared aggregate)
 - **Resolution:** relayed the answer as a comment on #679, marked as relayed. Asked the owner whether to land #679 by hand (add the history entry, run every check, merge) rather than let a fix leg run with nothing to change (B-231 would block it)
 - **Autonomous handling:** -
+
+## 2026-12-05 16:58 — B-140 released from baton:stalled on the owner's word
+
+- **Host:** bering
+- **Tickets:** B-140, B-452, B-501
+- **Why it was needed:** The owner, 2026-12-05: "Pick up B-140 to unblock B-501". B-140 (the merge runner, tier critical, repos baton and fieldhouse) had been blocked on decision baton:stalled since 2026-11-11, with no cause in its history
+- **Resolution:** resolved baton:stalled retry with the owner key (released CLI 0.1.4). B-140 now waits for its dependencies: B-145 is done, B-452 is in its last fix attempt. It will be claimable when B-452 merges
+- **Autonomous handling:** -
