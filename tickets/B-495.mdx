@@ -35,14 +35,14 @@ On 2026-12-04, B-380 (#617) and B-392 (#628) were red only on host timeouts ([B-
 
 ### Exit criteria
 
-- [ ] **S-BTN-380** in §15, with a test. Its cases:
+- [x] **S-BTN-380** in §15, with a test. Its cases:
   - a commit since the red retests without an agent;
   - an empty commit (same tree) runs the agent, and pushing nothing ends `error.blocked`;
   - a default-branch move that changes the merge result retests;
   - a hand-written marker on the branch naming another tree changes nothing.
-- [ ] Unit cases: the station `reviewed` and a last verdict that is green each run the agent as today.
-- [ ] The contract and the history entry, with `npm run spec:index`; `npm test` and `npm run typecheck` are green.
-- [ ] The home legs resync (`.baton/courses/create-pr/legs/`) is listed in the PR body as the owner's step. It is not made in this PR.
+- [x] Unit cases: the station `reviewed` and a last verdict that is green each run the agent as today.
+- [x] The contract and the history entry, with `npm run spec:index`; `npm test` and `npm run typecheck` are green.
+- [x] The home legs resync (`.baton/courses/create-pr/legs/`) is listed in the PR body as the owner's step. It is not made in this PR.
 
 ### Trust
 
@@ -59,3 +59,5 @@ No new input. The red comes from Baton's record (`previous_attempts`), and the t
 _filed 2026-12-05 by a Claude Code session working the 2026-12-04 handoff. The id is the next free number by the scan (`baton tickets next ticket --offline`): this session asked no Baton for one._
 
 _2026-12-05: claimed by a Claude Code session for the owner (2026-12-05: "Yes", to building B-495 by hand on its own branch). The ticket is not on main, so Baton holds no position for it._
+
+_2026-12-05: built on `claude/B-495-retest-moved-head`. Only `fix.md` was copied into the home legs, because `test/unit/standard-courses.test.ts` requires both copies to match, as in B-437. The home `.mjs` resync is still the owner's. A red marker on the branch also switched B-231's check off, and that is now fixed: Baton's recorded red decides._
