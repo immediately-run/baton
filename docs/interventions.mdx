@@ -3941,3 +3941,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** #679's CI passed with main unchanged and the guard at 0. The owner, 2026-12-05, on B-452 (fix legs out of the 3 h bound three times on #662 round 4): "Split it". #662's blocker since round 2: the owner-session caller of the work-attestation routes, impossible before B-76; the reviewer asked for it built or an owner-approved scope split
 - **Resolution:** the watcher merged #679 at 49ab38c9 as b54fe5d1: B-501 done, B-502 and B-503 ready. #682 (all post-vitest checks first) filed B-507 (the owner-session caller; depends on B-452 and B-76) and narrowed B-452 item 1 to key-signed requests; merged as 6c9434c7. Commented the owner-approved split on #662 (marked relayed); after the push sync, retried B-452 with the owner key: ready for fix. B-140 still waits on B-452
 - **Autonomous handling:** -
+
+## 2026-12-05 18:17 — B-492 red on a create-pr-forge timeout
+
+- **Host:** bering
+- **Tickets:** B-492, B-477
+- **Why it was needed:** B-492's run-tests (run 2) was red; the one failure in the archived tail is the create-pr-forge test "when GitHub merged into staging, not main", the S-BTN-12 file, a host timeout as B-400's was. B-492 is in fix and may push nothing and block (B-231, the green-fix routing of #668 and #678). B-477's fix finished; retesting
+- **Resolution:** none; if B-492 blocks, it joins B-380 and B-392 for #678's routing
+- **Autonomous handling:** -
