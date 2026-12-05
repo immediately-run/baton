@@ -1319,18 +1319,30 @@ async function errorMessage(res) {
     reader.releaseLock();
   }
 }
+var CLOSED = /* @__PURE__ */ new Set(["UND_ERR_SOCKET", "ECONNRESET", "EPIPE"]);
+function closedConnection(e) {
+  const code = (v) => typeof v === "object" && v !== null ? v.code : void 0;
+  return CLOSED.has(code(e)) || CLOSED.has(code(e instanceof Error ? e.cause : void 0));
+}
 function rest(api, name, token, fetchImpl, auth = "Bearer", budget = () => {
 }) {
   const send = async (path, payload, method = "POST") => {
     budget();
     const credential = token();
+    const once = () => fetchImpl(`${api}${path}`, {
+      headers: { Authorization: `${auth} ${credential}`, Accept: "application/json", "Content-Type": "application/json", "User-Agent": "baton-cli" },
+      ...payload ? { method, body: JSON.stringify(payload) } : {},
+      redirect: "error",
+      signal: AbortSignal.timeout(3e4)
+    });
     try {
-      const res = await fetchImpl(`${api}${path}`, {
-        headers: { Authorization: `${auth} ${credential}`, Accept: "application/json", "Content-Type": "application/json", "User-Agent": "baton-cli" },
-        ...payload ? { method, body: JSON.stringify(payload) } : {},
-        redirect: "error",
-        signal: AbortSignal.timeout(3e4)
-      });
+      let res;
+      try {
+        res = await once();
+      } catch (e) {
+        if (payload || !closedConnection(e)) throw e;
+        res = await once();
+      }
       return { res, credential };
     } catch (e) {
       const cause = e instanceof Error ? e.cause : void 0;
