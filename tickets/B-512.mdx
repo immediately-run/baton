@@ -50,13 +50,15 @@ None new. The coordinator's output is still Baton's own allocation from R-BTN-19
 
 ### Exit criteria
 
-- [ ] A unit test: `tickets next ticket-B --coordinator` against a stub Baton that answers `{kind: "ticket-b", number: 512}` prints `B-512` as its last line, and `tickets next rule --coordinator` still prints the number.
-- [ ] `DIBBER_VERSION` is `0.6.0`, and a test pins it there.
-- [ ] `dibber new` with this repository's `.dibber/config.json` and a stub coordinator printing `B-512` writes `tickets/B-512.mdx` (the pinned Dibber, or `BATON_DIBBER` pointing at it).
-- [ ] R-BTN-199 amended, with `npm run spec:impact` on it, and its scenario named (S-BTN-189 or the R-BTN-199 one); `npm test` (or the touched suites, the lint and the checks) and `npm run typecheck` green.
+- [x] A unit test: `tickets next ticket-B --coordinator` against a stub Baton that answers `{kind: "ticket-b", number: 512}` prints `B-512` as its last line, and `tickets next rule --coordinator` still prints the number.
+- [x] `DIBBER_VERSION` is `0.6.0`, and a test pins it there.
+- [x] `dibber new` with this repository's `.dibber/config.json` and a stub coordinator printing `B-512` writes `tickets/B-512.mdx` (the pinned Dibber, or `BATON_DIBBER` pointing at it).
+- [x] R-BTN-199 amended, with `npm run spec:impact` on it, and its scenario named (S-BTN-189 or the R-BTN-199 one); `npm test` (or the touched suites, the lint and the checks) and `npm run typecheck` green.
 
 ## Status
 
 _filed 2026-12-05. The id is the next free number by the offline scan (`node cli/baton.mjs tickets next ticket-B --offline`); Baton's coordinator was not asked, so check it before claiming._
 
 _2026-12-05: claimed by Claude._
+
+_2026-12-05: `--coordinator` prints a ticket kind's whole id through `printOf` (`ticket-B` → `B-4`) and another kind's number; `DIBBER_VERSION` is 0.6.0 and the standard sources are regenerated with it (the home legs under `.baton/courses/create-pr/` are the owner's resync); `baton repo init` says when `.baton/baton.json` pins a dibber older than 0.6.0. R-BTN-199, R-BTN-74 and S-BTN-234 amended, with the history entry. Published Dibber 0.6.0, run in a copy of this store with a stand-in coordinator printing `B-9001` (B-512 is taken here), filed `tickets/B-9001.md` and `dibber check` passed. S-BTN-43's fixture parent gains a status: Dibber 0.5 and later read a file with no status as no ticket._
