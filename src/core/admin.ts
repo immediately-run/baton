@@ -565,8 +565,10 @@ export class Admin {
     const admins = await this.adminFingerprints();
     this.c.store.transaction(() => {
       for (const { id, keys } of entries) {
-        if (!this.rows('SELECT 1 FROM repositories WHERE id = ? AND retired_at IS NULL', id).length) continue;
-        const write = !this.rows('SELECT 1 FROM repository_owners WHERE repository_id = ? AND removed_at IS NULL', id).length;
+        const repository = this.rows<{ retired_at: number | null }>('SELECT retired_at FROM repositories WHERE id = ?', id)[0];
+        if (repository?.retired_at != null) continue;
+        // Validate even when the arena isn't registered; an owner seed does not register it.
+        const write = repository && !this.rows('SELECT 1 FROM repository_owners WHERE repository_id = ? AND removed_at IS NULL', id).length;
         for (const key of keys) {
           if (this.revokedOwner(key.fingerprint) || this.rows('SELECT 1 FROM repository_owners WHERE repository_id = ? AND fingerprint = ? AND removed_at IS NOT NULL', id, key.fingerprint).length) continue;
           this.mayOwn(key.fingerprint, admins);
