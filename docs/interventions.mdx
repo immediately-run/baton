@@ -4013,3 +4013,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-495's fix routing reaches bering's legs only through the home copy
 - **Resolution:** the watcher merged #691 at a06eb6ec as 9d1bc4c9 (CI green, main unchanged at 4e030134, guard 0). After push sync 47575066795, retried B-452 with the owner key: ready for fix. Expect its fix to route to run-tests without an agent (main moved since its red). B-400, B-492, B-392 and B-380 wait for that result
 - **Autonomous handling:** -
+
+## 2026-12-06 00:19 — B-495 live: B-452's fix retested without an agent
+
+- **Host:** bering
+- **Tickets:** B-452, B-400, B-492, B-392, B-380, B-503, B-369, B-513, R3-1264
+- **Why it was needed:** The first live test of B-495 after #691. Also: B-503's review approved (next merge); B-369 next review; B-513's implement released cannot-finish:transient ("could not read PRs ... forge answered an invalid PR update order"); R3-1264 claimed for implement and opened its PR
+- **Resolution:** B-452's fix leg (23:57) ended "Retest, no agent (B-495): the candidate moved since the red at 708a3fddf8e8", reached fixed, next run-tests; its archive shows the stub's result only. Sync 47581605449: B-452 ready for run-tests. Retried B-400 and B-492 with the owner key (ready for fix). B-392 and B-380 not retried: the auto-mode classifier refused a call that bundled them, since the standing prompt holds them for the fix-routing session; put to the owner
+- **Autonomous handling:** -
