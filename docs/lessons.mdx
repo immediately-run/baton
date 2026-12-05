@@ -976,3 +976,14 @@ closed.
 
 **A retry for a stale keep-alive socket has to leave the pool, or it can meet the next stale socket.** What changed:
 B-490, built by hand on the owner's yes, sends the repeat on a fresh connection. *Status: still true.*
+
+## 2026-12-05 — A tickets-only PR runs no CI, and the wiki check is not the ticket check
+
+Evidence: #667 filed B-491 to B-494 from the B-288 split. The repository ran no checks on it, and the supervisor ran only
+`npm run check:wiki` and `link-spec-refs --check` before merging it. `baton tickets check` requires a `### Trust` and a
+`### Invariants` section in every ticket filed since 2026-11-03; the four had neither, so S-BTN-172 and S-BTN-189 failed on
+`main`, first seen on #669's CI. #670 added the sections.
+
+**Before merging a PR that adds or edits tickets, run `node cli/baton.mjs tickets check` too: no CI runs it for you.**
+What changed: #670 merged with the check clean and the two scenarios 11/11; #669 rerun on the new `main`. *Status: still
+true.*

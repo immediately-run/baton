@@ -3781,3 +3781,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-400's first run-tests was red; the archived tail names one failure, a vitest timeout in create-pr-forge.test.ts ("merge retries and verification against a fake forge > when GitHub merged into staging, not main"), the S-BTN-12 file under load, so likely the host's. It went to fix. B-291's fix finished; retesting. #669 (B-490) CI still pending; its watcher waits
 - **Resolution:** none; if B-400's fix pushes nothing and blocks (B-231), it joins B-380 and B-392 for the green-fix-routing session rather than a hand push
 - **Autonomous handling:** -
+
+## 2026-12-05 12:26 — My split tickets broke main's ticket check; fixed by #670
+
+- **Host:** bering
+- **Tickets:** B-491, B-492, B-493, B-494, B-490
+- **Why it was needed:** #669's CI failed only S-BTN-172 and S-BTN-189: baton tickets check found B-491 to B-494 (filed by #667, merged with no CI and only check:wiki run) without Trust and Invariants sections
+- **Resolution:** #670 added both sections (tickets check clean; the two scenarios 11/11 locally), merged with the guard at 0 as ef6a1f8e; main merged into #669 (docs and tickets only since its suite), head 0cea7a7d; a watcher merges it on green CI with main unchanged and the guard at 0. Lesson added
+- **Autonomous handling:** -
