@@ -938,3 +938,24 @@ dropped three times.
 
 **On a runner host, run one full suite at a time, and remove a worktree once its merge is done: the scratchpad is
 RAM.** What changed: eleven worktrees removed (tmpfs 9 → 6 GB), one suite stopped, B-288 retried. *Status: still true.*
+
+## 2026-12-05 — A hand-merge watcher must check that main has not moved since the test
+
+Evidence: the watcher for #659 (B-489) waited for green CI and an open merge guard, then merged at 05:07. In the meantime
+B-480 (#658) had merged through its own merge leg, so the suite that passed (on `296b2a93` plus #659) was not run on the
+combination that landed (`51dbcab7`). A suite run alone on `51dbcab7` afterwards was green apart from S-BTN-12's known
+timeouts, so nothing broke. The #597 watcher of 2026-12-04 did check the base and would have refused.
+
+**A merge watcher refuses when `origin/main` is no longer the tested base: CI and the guard say nothing about the
+combination.** What changed: the merge was confirmed after the fact; later watchers compare the tested base with
+`origin/main` before `gh pr merge`. *Status: still true.*
+
+## 2026-12-05 — One repeat on a pooled connection is not a fresh connection
+
+Evidence: after B-489 (#659) made a payload-less forge request repeat once on UND_ERR_SOCKET / ECONNRESET / EPIPE, nine of
+ten green run-tests on bering marked their drafts ready. B-452's (06:48–07:03 CET, in a clone at `ca2dc358`, which
+contains #659) still failed with `UND_ERR_SOCKET: other side closed`: the repeat took another idle socket the peer had
+closed.
+
+**A retry for a stale keep-alive socket has to leave the pool, or it can meet the next stale socket.** What changed:
+B-490, built by hand on the owner's yes, sends the repeat on a fresh connection. *Status: still true.*

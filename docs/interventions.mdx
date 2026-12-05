@@ -3741,3 +3741,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-288 released leg-timeout for the fifth time (attempt 2 of 3 since the owner's retry). B-476's fifth review asked for changes and suspended at reviewed (unconfirmed). B-452 in fix, B-291 retesting after its fix
 - **Resolution:** dispatched baton-sync (run 47508567410) for B-476 and B-288; B-288 left to Baton's last attempt, then held for the owner's answer (split or park)
 - **Autonomous handling:** -
+
+## 2026-12-05 11:30 — B-288 deferred for the split; B-490 started
+
+- **Host:** bering
+- **Tickets:** B-288, B-490
+- **Why it was needed:** The owner, 2026-12-05: "1 split 2 yes" (split B-288; build the fresh-connection retry by hand). B-288 had one automatic attempt left, due at about 09:55 CET
+- **Resolution:** #664 set B-288 to deferred (merged with the guard at 0; the repository runs no checks on a tickets-only PR, check:wiki passed locally); the push sync took it off the board before the attempt. A subagent builds B-490 (the repeat on a fresh connection) in its own worktree; the split of B-288 follows in its own PR
+- **Autonomous handling:** -
