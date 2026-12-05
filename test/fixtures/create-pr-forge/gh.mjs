@@ -6,7 +6,10 @@ const option = (flag) => {
   const index = args.indexOf(flag);
   return index < 0 ? undefined : args[index + 1];
 };
-const { TEST_FORGE_URL: origin, TEST_FORGE_REPO: repo } = process.env;
+const sibling = process.env.TEST_SIBLING_REPO;
+const useSibling = sibling && process.argv.slice(2).some((arg) => arg.startsWith(`repos/${sibling}/`) || arg === `repos/${sibling}` || arg.startsWith(`https://github.com/${sibling}/`));
+const origin = useSibling ? process.env.TEST_SIBLING_URL : process.env.TEST_FORGE_URL;
+const repo = useSibling ? sibling : process.env.TEST_FORGE_REPO;
 const pr = new RegExp(`^https://github\\.com/${repo}/pull/(\\d+)$`).exec(target)?.[1];
 const root = `/repos/${repo}`;
 async function request(path, method = 'GET', body) {
@@ -16,6 +19,7 @@ async function request(path, method = 'GET', body) {
   return json;
 }
 try {
+  if (process.env.TEST_FORGE_UNREADABLE) throw new Error('fixture forge unavailable');
   if (group === 'api') {
     const args = process.argv.slice(2);
     const endpoint = args.find((arg) => arg.startsWith(`repos/${repo}`));
@@ -24,6 +28,8 @@ try {
     console.log(JSON.stringify(await request(endpoint.slice(root.length - 1), option('-X'), body == null ? undefined : { body })));
   } else if (group === 'pr' && command === 'merge' && pr) {
     await request(`/pulls/${pr}/merge`, 'PUT');
+  } else if (group === 'pr' && command === 'ready' && pr) {
+    await request(`/pulls/${pr}/ready`, 'POST');
   } else {
     throw new Error(`unsupported fake gh: ${process.argv.slice(2).join(' ')}`);
   }

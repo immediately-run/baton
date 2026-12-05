@@ -14,7 +14,7 @@ import { splitWords } from './agent-words';
 import { lastLine, requireAnswer } from './answer';
 import { DEFAULT_BRANCH_PATTERN, REVIEW_DEFAULTS_PATH, branchMatches, matchPatterns, readReviewDefault } from './course-pr';
 import { COMMENTING_LEGS, PR_URL, prClose, testsClose, type CloseCtx } from './pr-close';
-import { dependencyGitState, deliveredDetail, findDelivered, mappedHomePr, reconcileAnswer, ticketPrRefs, ticketRepositories, verifyDelivered, verifyNoDependencyWork, verifyPrOpen, verifyPrsMerged, type PrExec } from './pr-verify';
+import { dependencyGitState, deliveredDetail, findDelivered, mappedHomePr, readyDrafts, reconcileAnswer, ticketPrRefs, ticketRepositories, verifyDelivered, verifyNoDependencyWork, verifyPrOpen, verifyPrsMerged, type PrExec } from './pr-verify';
 import { positionOf, type AgentLeg, type StubConfig } from './stub-config';
 import { bareTicketId, boundWords, closeTicket, execRaw, RUN_TESTS_TIMEOUT_ENV, runTestsBound, ticketsBranch } from './ticket-state';
 import type { BatonJson, CourseEntry } from './repo-source';
@@ -25,9 +25,9 @@ import { UNREACHABLE } from './course-pr';
 import { parseFrontmatter } from './tickets-markdown';
 import { checkOutsideNeed } from '../core/validate';
 import { blockingCount, FIX_START, FIX_START_SCHEMA, noPushFixAnswer, reviewFixAnswer, reviewQuestionOutput } from './review-question';
+import { preserveImplementWork } from './implement-preserve';
 import { implementDependencyAnswers, implementDependencyOutput } from './implement-dependency';
 import { verificationCause } from './verification-cause';
-import { recoverPrHead } from './recover-pr-head';
 import type { ClaimAnswer, PostedDecisionAnswer } from '../shared/runner-wire';
 
 /** The checkout's own repository (`owner/name`), or null when its origin names none. */
@@ -200,7 +200,7 @@ async function gateBranch(ctx: LegCtx, entry: Partial<CourseEntry>, repositories
   if (!gitAt(ctx.checkout, ['remote']).split('\n').includes('origin')) return null;
   const heads = matchingHeads(ctx, entry);
   if (heads.length > 1) throw new LegError('error.blocked', 'cannot choose between several PR branches in the home repository');
-  return heads.length ? { branch: branchOf(heads[0]) } : null;
+  return heads.length ? { branch: branchOf(heads[0]), ready: undefined } : null;
 }
 
 const legRun: PrExec = (cmd, args, cwd) => {
@@ -631,22 +631,22 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
         rmSync(outDir, { recursive: true, force: true });
       }
     };
-    const verifyOpen = () => {
-      const pr = { checkout: ctx.checkout, ticket: ctx.ticket, forge_home: ctx.forge_home, forge_repositories: ctx.forge_repositories, branchPatterns: patterns, repositories: ticketRepositories(ticketText, settings.repos), prRefs: ticketPrRefs(ticketText) };
-      return verifyPrOpen(pr, legRun, () => recoverPrHead({ ...pr, defaultBranch: defaultBranch(ctx), signal: ctx.signal }));
-    };
+    const preserve = verify === 'pr'
+      ? preserveImplementWork({ ...ctx, default_branch: defaultBranch(ctx) }, patterns) : async (e: unknown) => e;
+    const verifyOpen = () => verifyPrOpen({ checkout: ctx.checkout, ticket: ctx.ticket,
+      forge_home: ctx.forge_home, forge_repositories: ctx.forge_repositories, branchPatterns: patterns, repositories, prRefs: ticketPrRefs(ticketText) }, legRun);
     let received: Received;
     try {
       received = passCount > 1 ? await runPasses() : await runOnce({});
     } catch (e) {
       if (verify === 'pr' && e instanceof AgentExitError && !ctx.signal?.aborted) {
-        // An agent can propagate a failed push's exit code. Preserve the commit if no PR
-        // exists, but keep the failed exit even if recovery succeeds or a PR already exists.
-        await verifyOpen().catch((failure: unknown) => {
-          if (failure instanceof LegError && (failure.type === 'error.transient' || failure.type === 'error.blocked')) throw failure;
-        });
+        // If the forge cannot verify an open PR, Git can still recover the commit.
+        // Neither result changes the failed agent exit into an arrival.
+        try { await verifyOpen(); }
+        catch { throw await preserve(e); }
+        throw e;
       }
-      throw e;
+      throw await preserve(e);
     }
     const { text: out, stderr, conclusion } = received;
     const said = lastOutput(out, stderr);
@@ -733,7 +733,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       return { ...positionOf(spec, answer?.answer, ctx.run ?? 1, reviewLimit), ...(question ? { outputs: [question] } : {}), ...(on ? { pr: on } : {}), ...(fixHead ? { fixHead } : {}),
         ...(openBlockers != null ? { openBlockers } : {}), ...(fixDetail ? { suspend: true, detail: fixDetail } : {}), ...concluded };
     } catch (e) {
-      throw failed(e);
+      throw await preserve(failed(e));
     }
   } finally {
     workspace?.cleanup();
@@ -830,6 +830,8 @@ async function runTests(ctx: LegCtx, course: string, leg: string, shipped: StubC
   const merged = await alreadyMerged(ctx, entry, siblings, ticketText);
   if (merged) return merged;
   const selected = await gateBranch(ctx, entry, siblings, ticketText);
+  const draftAsk = { ...ctx, repositories: siblings, prRefs: ticketPrRefs(ticketText),
+    branchPatterns: [entry.branch_pattern ?? DEFAULT_BRANCH_PATTERN, entry.previous_branch_pattern].filter((p): p is string => !!p) };
   // B-255: no PR branch at home, and the ticket's repos: names other repositories — its PRs are
   // there, gated by their own CI, which the sync reads from the forge. Nothing runs here and no
   // marker is made: the claim suspends at its station, and the sync queues review once that CI
@@ -838,19 +840,34 @@ async function runTests(ctx: LegCtx, course: string, leg: string, shipped: StubC
     const home = (ctx.forge_home?.path ?? homeSlug(ctx.checkout))?.toLowerCase();
     const others = siblings.filter((repo) => repo.toLowerCase() !== home);
     if (others.length) {
+      const siblingDraftGate = await readyDrafts(draftAsk, legRun);
       if (process.env.BATON_VERBOSE) process.stderr.write(heading + 'no PR branch at home; the gate is the CI of ' + others.join(', ') + '\n');
-      return { reached: station, next: reviewed ? 'merge' : 'review', suspend: true, tests: 'ci', repositories: others };
+      return { reached: station, next: siblingDraftGate ? null : reviewed ? 'merge' : 'review', suspend: true, tests: 'ci', repositories: others };
     }
     throw new LegError('error.blocked', `no mapped PR branch in the home repository for ${id} — the gate tests the PR branch it can reach`);
   }
   const { branch } = selected;
   const candidate = checkCandidate(ctx, selected, sha, script);
   const { base, tested, verdict, candidateTree } = candidate;
+  const verifyHome = () => {
+    if (fetchDefault(ctx.checkout, defaultBranch(ctx)) !== base) {
+      throw new LegError('error.transient', 'the default branch moved while testing; retest before marking the draft ready');
+    }
+    fetchPrHead(ctx.checkout, branch, tested);
+  };
+  const markHomeReady = selected.ready;
+  const siblingDraftGate = verdict.tests === 'green' && await readyDrafts(draftAsk, legRun, {
+    verify: verifyHome,
+    ready: markHomeReady && (async () => {
+      try { await markHomeReady(); }
+      catch (e) { throw new LegError('error.transient', `could not mark the draft on ${branch} ready: ${(e as Error).message}`); }
+    }),
+  });
   const conflict = reviewed && verdict.tests === 'red' && candidateTree === 'conflict';
   if (process.env.BATON_VERBOSE) process.stderr.write(heading + `${branch} at ${tested.slice(0, 10)} with default ${base.slice(0, 10)} (${station})\n`);
-  return { reached: station, next: verdict.tests === 'red' ? 'fix' : reviewed ? 'merge' : 'review',
+  return { reached: station, next: siblingDraftGate ? null : verdict.tests === 'red' ? 'fix' : reviewed ? 'merge' : 'review',
     // Let sync choose the review edge from the verified markers and the spent round count.
-    ...(conflict || ((reviewed || (station === 'fixed' && previousConflict(ctx))) && verdict.tests === 'green')
+    ...(conflict || siblingDraftGate || ((reviewed || (station === 'fixed' && previousConflict(ctx))) && verdict.tests === 'green')
       ? { suspend: true, finished_self_loop: true } : {}),
     ...(conflict ? { detail: `${PREFLIGHT_CONFLICT} ${verdict.tail}` } : {}),
     ...candidateMarker(ctx, branch, candidate, script) };

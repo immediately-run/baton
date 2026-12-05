@@ -5,7 +5,7 @@
 // (`instance_settings`, §13.1) is kept from then on. The settings row carries `link_hosts` and
 // `check_app_id` beside `session_hosts`; the dashboard session can read the stored link.
 import { describe, it, expect, beforeEach } from 'vitest';
-import { adminSession, sessionCall, advance, beat, claimItem, course, cutover, endClaim, Git, keyCall, register, rows, setAdminKeys, setClock, withCore } from '../helpers';
+import { adminSession, sessionCall, advance, beat, claimItem, course, cutover, endClaim, Git, keyCall, register, rows, seedInstanceSettings, setAdminKeys, setClock, withCore } from '../helpers';
 import { makeKey, type TestKey } from '../lib/sshKeys';
 
 const T0 = Date.parse('2026-11-14T09:00:00Z');
@@ -152,6 +152,24 @@ describe('S-BTN-77: host allowlists (R-BTN-113)', () => {
     expect((await keyCall(admin, '/v1/admin/settings', { session_hosts: null }, 'PUT')).status).toBe(200);
     expect((await wholeState()).instance.session_hosts).toEqual(['claude.ai']);
     expect((await beat('vm-a', w.secret, { session_url: OTHER })).json.session_url_dropped).toContain('session_hosts');
+  });
+
+  it('clearing link_hosts through the settings route stores and serves an empty list', async () => {
+    expect((await keyCall(admin, '/v1/admin/settings', { link_hosts: ['links.example'] }, 'PUT')).status).toBe(200);
+    expect((await keyCall(admin, '/v1/admin/settings', { link_hosts: null }, 'PUT')).status).toBe(200);
+
+    const state = await keyCall(admin, '/v1/admin/state');
+    expect(state.status).toBe(200);
+    expect(state.json.instance.link_hosts).toEqual([]);
+    expect(await rows('SELECT link_hosts FROM instance_settings WHERE id = 1')).toEqual([{ link_hosts: '[]' }]);
+  });
+
+  it('the state read serves an empty list for legacy JSON null in link_hosts', async () => {
+    await seedInstanceSettings({ id: 1, link_hosts: 'null' });
+
+    const state = await keyCall(admin, '/v1/admin/state');
+    expect(state.status).toBe(200);
+    expect(state.json.instance.link_hosts).toEqual([]);
   });
 
   it('the run list serves a session link, but the export does not', async () => {

@@ -33,7 +33,7 @@ describe('S-BTN-280 the mirror’s view of a repository (B-201)', () => {
   it('the head, the mode, the observation counter and an outstanding number', async () => {
     const res = await readSession(f.cookie, PATH);
     expect(res.status).toBe(200);
-    expect(res.json.head).toEqual({ sha: f.git.head, parent_sha: null, received_at: T0, ticket_count: 1, observation: expect.any(Number), source: null });
+    expect(res.json.head).toEqual({ sha: f.git.head, parent_sha: null, received_at: T0, ticket_count: 1, observation: expect.any(Number), posted_by: 'ci:docs', source: null });
     expect(res.json.mode).toEqual({ mode: 'cut-over', cutover_at: T0 });
     expect(res.json.observation).toEqual({ last: res.json.head.observation, last_handed_out: res.json.head.observation, outstanding: null });
     expect(res.json.last_post).toEqual({ at: T0, sha: f.git.head, accepted: true });
@@ -56,7 +56,7 @@ describe('S-BTN-280 the mirror’s view of a repository (B-201)', () => {
     const forced = (await f.git.post({ force: true })) as Json;
     expect([forced.status, forced.code]).toEqual([409, 'snapshot-rejected']);
     const res = (await readSession(f.cookie, PATH)).json;
-    expect(res.held).toEqual([{ sha: '2'.padStart(40, '0'), parent_sha: f.git.head, head_sha: f.git.head, ticket_count: 1, received_at: T0 + MIN, auto_accept_at: T0 + MIN + DAY, accepted_at: null }]);
+    expect(res.held).toEqual([{ sha: '2'.padStart(40, '0'), parent_sha: f.git.head, head_sha: f.git.head, ticket_count: 1, received_at: T0 + MIN, auto_accept_at: T0 + MIN + DAY, accepted_at: null, posted_by: 'ci:docs' }]);
     expect(res.last_post).toEqual({ at: T0 + MIN, sha: '2'.padStart(40, '0'), accepted: false, code: 'snapshot-rejected' });
     expect(res.head.sha).toBe(f.git.head);
     expect(res.allowed).toEqual(['repo.resync', 'repo.accept-post']);

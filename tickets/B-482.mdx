@@ -1,0 +1,61 @@
+---
+id: B-482
+status: in-review
+topics: [baton]
+owns: {}
+prs: [https://github.com/immediately-run/baton/pull/640]
+title: "B-482 — Project pages say page: project, and Baton's ticket source reads it"
+depends_on: []
+order: 1111
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: "dibber check fails on main: the two project pages still say kind: project with a status, so Dibber reads them as tickets and every ticket warns that its project names no page. Baton learns page: project, the pages carry it, and two archived tickets quote their prs."
+---
+
+**Brief:** the owner, 2026-12-04, in a Claude Code session, on fixing Dibber's warning that every ticket's `project` names no project page: "yes, file the ticket and open the PR". This line was written by that session's agent, so it is the owner's only once the owner approves the PR that lands it.
+
+**Spec:** [BATON_SPEC §4.2](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2) ([R-BTN-74](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2), the markdown source and the sections check).
+
+**Depends on:** none.
+
+**Related:** B-406, whose `dibber migrate --to-orchestrator` refuses to run while the two project pages read as tickets; B-326 (ticket files are Dibber's to write).
+
+### What is wrong today
+
+`dibber check` fails on `main`. Dibber marks a project page `page: project` (its R-DIB-1 and R-DIB-10); a file with an `id` and a `status` and no `page` is a ticket. `tickets/projects/baton.mdx` and `tickets/projects/baton-ui-v2.mdx` still carry the older `kind: project`, with `status: active`, so Dibber reads them as tickets: two R-DIB-4 errors (`baton` and `baton-ui-v2` are not ticket ids), and an R-DIB-10 warning on every ticket whose `project` names them, about 510. `dibber migrate` leaves them, because it rewrites `kind` only on a file with no `status`.
+
+Baton reads the older marker only. The markdown source (`src/defaults/tickets-markdown.ts`) skips a file whose `kind` is set and is not `ticket`, and knows no `page`, so a page marked `page: project` alone would be posted as a ticket. `sectionsExempt` (`src/defaults/tickets-rules.ts`) exempts a project page from the sections check by `kind: project` only.
+
+Two archived tickets break Dibber's schema the same way: `tickets/archive/B-94.mdx` and `B-97.mdx` list their `prs` as numbers, not strings (R-DIB-5).
+
+### What to build
+
+1. **Baton reads `page`.** The markdown source skips any file whose frontmatter has a `page` key, as R-DIB-1 does, and still skips one whose `kind` is set and is not `ticket`. `sectionsExempt` exempts `page: project` as it exempts `kind: project`. Amend R-BTN-74 in §4.2 to say both.
+2. **The pages say `page: project`.** Add `page: project` to both project pages and keep `kind: project` beside it, so a sync pinned to a Baton commit from before this change still skips them. Dropping `kind` is a later cleanup, once every sync in use reads `page`.
+3. **The words follow.** `tickets/HOW-TICKETS-WORK.md`, the filing page (`src/defaults/tickets-page.ts`) and `src/defaults/tickets-config.ts` name `page: project`.
+4. **The two archived tickets.** Quote the `prs` entries of B-94 and B-97 as strings.
+
+Out of scope: the `R3-` tickets that `dibber check` refuses under the store's `B` prefix (R-DIB-14), which need the owner's decision; the `**Depends on:**` lines that differ from `depends_on` (R-DIB-11, warnings).
+
+### Trust
+
+None new. The markdown source skips more files than before, never fewer, and only files whose frontmatter marks them as pages.
+
+### Invariants
+
+- A file with a `page` key is never posted as a ticket.
+- A sync from before this change reads the two project pages as it does today.
+
+### Exit criteria
+
+- [ ] A unit test in `test/unit/tickets-markdown.test.ts`: a file with `page: project` and a `status` is not a ticket; one with `kind: project` still is not.
+- [ ] A unit test: `sectionsExempt` returns `project` for `page: project`.
+- [ ] `node <dibber>/bin/dibber.mjs check` on this repository reports no R-DIB-4 error for the project pages, no R-DIB-5 error for B-94 or B-97, and no R-DIB-10 warning.
+- [ ] R-BTN-74 amended, with `npm run spec:impact` on it; S-BTN-43 named; `npm test` (or the touched suites, the lint and the checks) and `npm run typecheck` green.
+
+## Status
+
+_filed 2026-12-04. The id is the next free number by the offline scan (`node cli/baton.mjs tickets next ticket-B --offline`); Baton's coordinator was not asked, so check it before claiming._
+
+_2026-12-04: in-review, https://github.com/immediately-run/baton/pull/640._
