@@ -1,6 +1,6 @@
 ---
 id: B-490
-status: available
+status: done
 topics: [baton]
 owns: {}
 prs: []
@@ -17,8 +17,8 @@ repos: [baton]
 
 ### What is wrong
 
-B-489 ([S-BTN-379](../spec/BATON_SPEC/15-verification.md#scenarios),
-[R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8), [R-BTN-122](../spec/BATON_SPEC/07-conditions.md#sec-7-4))
+B-489 ([S-BTN-379](../../spec/BATON_SPEC/15-verification.md#scenarios),
+[R-BTN-131](../../spec/BATON_SPEC/05-courses.md#sec-5-8), [R-BTN-122](../../spec/BATON_SPEC/07-conditions.md#sec-7-4))
 made `send()` in `src/defaults/forges/rest.ts` repeat a payload-less request once when the
 transport fails with `UND_ERR_SOCKET`, `ECONNRESET` or `EPIPE`. The repeat goes through the same
 `fetch` and so the same undici pool. After a long test run the pool can hold several idle
@@ -35,13 +35,17 @@ not: `fetch failed (UND_ERR_SOCKET: other side closed)` after the repeat.
 
 ### Exit criteria
 
-- [ ] S-BTN-379 (R-BTN-31) gains a case, on Node's own `fetch` against a real server, where every
+- [x] S-BTN-379 (R-BTN-31) gains a case, on Node's own `fetch` against a real server, where every
   pooled connection is closed by the forge: each request succeeds on its repeat. The case fails
-  with B-489's repeat.
-- [ ] B-489's cases stay green: two closed connections fail with today's message, no credential
+  with B-489's repeat. (`test/integration/S-BTN-379.forge-retry.test.ts`, local host: three
+  pooled connections, each closed on its next request; three requests in a row each succeed on
+  a new connection. With the repeat sent through the pool, as B-489 sent it, the case fails
+  `other side closed`. A second case checks the repeat, and only the repeat, carries a
+  dispatcher of its own where the host has one.)
+- [x] B-489's cases stay green: two closed connections fail with today's message, no credential
   in it; timeouts, refused connections, DNS failures, HTTP statuses and writes are not repeated;
   the budget is spent once.
-- [ ] `npm run typecheck` (the Worker build included) is green.
+- [x] `npm run typecheck` (the Worker build included) is green.
 
 ### Trust
 
@@ -55,3 +59,16 @@ Forge transport only; the request, its credential and its redaction are unchange
 ## Status
 
 _filed 2026-12-05. The id is the next free number by the scan (floor 489)._
+
+_2026-12-05: done by hand (the owner approved building it by hand, 2026-12-05). The repeat in
+`rest.ts` passes `fetch` a dispatcher of its own: a new instance of the class of Node's global
+dispatcher, which undici publishes under `Symbol.for('undici.globalDispatcher.1')`. A new Agent
+owns no connection, so the repeat opens one; it is closed once the answer's body is read. Why
+this and not the alternatives: a second (or bounded) repeat through the pool still takes whatever
+idle socket comes next, and a pool can hold more dead ones than any bound; undici has no call to
+drop idle sockets from the global dispatcher; and `undici`'s own `Agent` would be a new runtime
+dependency bundled into every leg, while the class Node's `fetch` already uses is at hand. The
+Workers runtime has no such dispatcher and no pool of ours: there, and where the global dispatcher
+cannot be made without arguments (a configured `ProxyAgent`), the repeat goes as B-489 sent it.
+The first request still uses the pool. Scenario S-BTN-379's text says the repeat takes a new
+connection._
