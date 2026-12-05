@@ -1,6 +1,6 @@
 // S-BTN-189 the repository policy (BATON_SPEC §12.8 R-BTN-188/R-BTN-189, §15; B-145): a new
 // repository's version 1 is the cooperative column; a new git repository's is plain-git, and
-// `protected` applied to one writes plain-git's three values with it; the protected preset
+// `protected` applied to one folds in plain-git's board restriction; the protected preset
 // applied by an owner key holding no human_only key is refused (its human-only approver lists
 // would have no live credential), by one with a human_only key stored — without the preset's
 // name in the document; the protection checker must report a match for no-runner-lands;
@@ -18,7 +18,7 @@ import {
   revokeRunnerGrants, setGrantRole, setGrantTrust,
 } from '../helpers';
 import { makeKey, sshsig, signedRequest, type TestKey } from '../lib/sshKeys';
-import { COOPERATIVE, PLAIN_GIT, legStateOf } from '../../src/core/policy';
+import { canonicalJson, COOPERATIVE, PLAIN_GIT, PRESETS, legStateOf, sha256HexSync } from '../../src/core/policy';
 
 const board = inject('board');
 const T0 = Date.parse('2026-10-30T12:00:00Z');
@@ -97,6 +97,45 @@ describe('S-BTN-189 the repository policy', () => {
     expect(row.previous_hash).toBeNull();
   });
 
+  it('refuses a new policy naming outbox.forge-check', async () => {
+    const policy = { ...COOPERATIVE, outbox: { ...COOPERATIVE.outbox, 'forge-check': { deliverers: ['courier'], trust: 'any' } } };
+    const rejected = await as(owner, '/v1/owner/ops/policy', { base_version: 1, policy }, 'PUT');
+    expect(rejected.status).toBe(400);
+    expect(rejected.json).toMatchObject({ code: 'invalid-params', message: expect.stringContaining('policy.outbox.forge-check') });
+    expect((await policyRow('ops')).version).toBe(1);
+  });
+
+  it.each(Object.entries(PRESETS))('reads a stored %s without outbox.forge-check, retaining its hash and guarantees', async (name, policy) => {
+    const store = async (doc: unknown) => {
+      const json = canonicalJson(doc);
+      await rows('UPDATE repository_policies SET policy_json = ?, hash = ? WHERE repository_id = ? AND version = 1', json, sha256HexSync(json), 'ops');
+    };
+    // Fixture only: emulate a row seeded by an older Baton.
+    await rows('DROP TRIGGER repository_policies_no_update');
+    await store(policy);
+    const expected = await policyRead('ops', owner);
+    expect(expected.status).toBe(200);
+    await store({ ...policy, outbox: { ...policy.outbox, 'forge-check': {
+      deliverers: name === 'plain-git' ? [] : ['courier'],
+      trust: name.startsWith('protected') ? 'trusted' : 'any',
+    } } });
+    const legacy = await policyRow('ops');
+    const read = await policyRead('ops', owner);
+    expect(read.status).toBe(200);
+    expect(read.json).toMatchObject({ version: 1, hash: legacy.hash, guarantees: expected.json.guarantees });
+    expect(read.json.policy).toEqual(policy);
+    expect(await policyRow('ops')).toEqual(legacy);
+    const log = await as(owner, '/v1/owner/ops/policy/log');
+    expect(log.json.versions).toMatchObject([{ version: 1, hash: legacy.hash }]);
+    expect(log.json.versions[0].changed).not.toContain('outbox.forge-check');
+    if (name === 'cooperative') {
+      const applied = await as(owner, '/v1/owner/ops/policy', { base_version: 1, policy: read.json.policy }, 'PUT');
+      expect(applied.status).toBe(200);
+      expect(applied.json.changed).toEqual([]);
+      expect(await policyRow('ops')).toMatchObject({ version: 2, previous_hash: legacy.hash, policy_json: canonicalJson(policy) });
+    }
+  });
+
   it('a new git repository gets the plain-git values, and protected applied to it folds them in', async () => {
     expect((await keyCall(admin, '/v1/admin/repositories', { id: 'plain', github: 'server/plain', forge: 'git', remote: 'ssh://git@git.example/plain.git', default_branch: 'main', sync_keys: [{ public_key: checkerKey.publicKey, role: 'sync' }], owner_keys: [owner.publicKey] })).status).toBe(200);
     const seeded = await policyRow('plain');
@@ -115,7 +154,6 @@ describe('S-BTN-189 the repository policy', () => {
     expect(legStateOf('git')).toBe('branch');
     expect(legStateOf('git', true)).toBe('forge');
     expect(doc.inputs.board).toEqual(['sync-key']);
-    expect(doc.outbox['forge-check'].deliverers).toEqual([]);
     expect(doc.approvers.policy).toEqual(['human']);
     // The stored document never names a preset: no `preset` field, no preset's name as a value
     // (the `paths.protected` knob's own name aside), and only the change log's column has one.
