@@ -3981,3 +3981,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-493's implement stopped in under a minute (std:ticket-dependency@1): blocked by B-492 (the mirror still imports git claims through cutover.ts). B-502's: blocked by B-503 (the claim verdict code still reads the stored checks map). B-400's fix found the PR's 64 focused tests green on both hosts, the full suite timing out on both checkouts, pushed nothing and was held non-retryable:blocked (B-231). B-503 opened its PR; in run-tests. B-369 red, in fix; B-477 in run-tests
 - **Resolution:** dispatched baton-sync (run 47564487900): GraphQL 502, left for the next push sync. Both dependency stops put to the owner. B-400 joins B-492, B-380 and B-392 for B-495's follow-ups
 - **Autonomous handling:** -
+
+## 2026-12-05 21:50 — main red on B-66's citation; fixed by #686
+
+- **Host:** bering
+- **Tickets:** B-452, B-400, B-477, B-503, B-369, B-493, B-502
+- **Why it was needed:** B-452's fix leg found every test green (4,401 on the PR, 4,357 on main) and the gate red only on link-spec-refs --check: #683 (18:15 UTC) left R-BTN-89 unlinked in tickets/B-66.mdx, so npm test failed on main and every run-tests since; B-452 pushed nothing and was held blocked (B-231). B-477's red (1c6ad243) shows the same tail. Sync run 47567418328 passed: B-493 and B-502 blocked on implement-dependency-1 (the owner's)
+- **Resolution:** #686: node scripts/link-spec-refs.mjs's one-line link; lint, check:spec, check:wiki, link-spec-refs --check, tickets check, model:links and check:api pass; merged as 381af852 with main unchanged and the guard at 0. Not retried: a fix leg of a held ticket would merge main, push nothing beyond preparation and block again until B-495's leg change reaches Baton's own course
+- **Autonomous handling:** -
