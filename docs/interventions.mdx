@@ -3797,3 +3797,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-291's run-tests (run 4, on its merge with main before #670) was red on S-BTN-189 alone: the ticket check finding B-491 to B-494 without Trust and Invariants, the supervisor's error, not B-291's. Its fix leg should merge main (now fixed by #670) and retest. B-400's fix finished (reached fixed, so it pushed) and it retests. #669's CI still pending
 - **Resolution:** none; watch that B-291's fix ends merge-only and its next run-tests is green, not blocked (B-231)
 - **Autonomous handling:** -
+
+## 2026-12-05 12:52 — #612's handoff broke check:spec; fixed by #671
+
+- **Host:** bering
+- **Tickets:** B-490 (#669)
+- **Why it was needed:** #669's second CI run passed vitest and failed check:spec: docs/plans/handoff-2026-12-03-baton-born-tickets.mdx (merged by the supervisor in #612 with only check:wiki and link-spec-refs run) cited `§12, R-BTN-89` beside a proposal, read as a BATON_SPEC section claim (R-BTN-89 is §6.5). main's npm test was red from #612 until #671
+- **Resolution:** #671 rewords and links the rule (check:spec, check:wiki, link-spec-refs, tickets check, model:links, check:api all pass), merged with the guard at 0 as 81904a0d; main merged into #669 (head b8e3ed2a, docs and tickets only); the watcher merges it on green CI, main unchanged and guard 0. Lesson widened to every post-vitest check
+- **Autonomous handling:** -
