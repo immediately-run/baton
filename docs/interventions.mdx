@@ -3565,3 +3565,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** SIGTERM to 1681795 at 23:17 CET; the runner drains. B-371's and B-56's fix legs finished and were released at their boundary (both ready for run-tests). B-288's second implement released leg-timeout (backing off, attempt 2 of 3, awaiting-sync). Only B-400's last implement attempt runs. B-370 (vltava2) held blocked, awaiting-sync
 - **Resolution:** dispatched baton-sync (run 47440795424); restart-f7a.sh starts f7a69036 when B-400's leg ends
 - **Autonomous handling:** -
+
+## 2026-12-05 01:12 — Bering restarted on CLI f7a69036; refused dependency stops retried
+
+- **Host:** bering
+- **Tickets:** B-400, B-156, B-158, R3-1264, B-369, B-452, B-165, B-367
+- **Why it was needed:** The drain ended when B-400's last implement attempt was released leg-timeout; the runner exited at 01:09:36 (code 0, no claim in flight). restart-f7a.sh started ~/factory/bin/start-runner-f7a69036-fhee7f5c9-c4.sh: session run-20261205-010936-r1, node pid 4097271, log ~/factory/logs/runner-run-20261205-010936-r1.log; it prints the 3600 s bound and executor sha256:7fde2a58…, and claimed B-476 and B-288 at once
+- **Resolution:** pointed chk.sh at the new session; retried with the owner key, on the owner's answers (2 and 4): B-400 (timed out, per 4: retry), and B-156, B-158, R3-1264, B-369, B-452, B-165 and B-367 (their implement legs' std:ticket-dependency@1 outputs were refused by 6ffa5c94); B-452 claimed at once. Dispatched baton-sync (run 47452449402) for B-400. Watch that each dependency stop now opens an implement-dependency owner decision instead of contract-output
+- **Autonomous handling:** -
