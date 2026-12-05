@@ -3589,3 +3589,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** Dependency stops now suspend: B-165 (needs B-293: retired min_release and leg_state still accepted by src/core/policy.ts), B-367 (needs R3-1265: the git-only branch course is absent; pr-verify rejects standard-create-pr without a forge PR), B-369 (needs B-45: no R-BTN-136 sink). Green run-tests for B-476 and B-291 (EPIPE) and B-371 (UND_ERR_SOCKET) failed marking the draft ready (B-489); B-371 attempts-exhausted
 - **Resolution:** dispatched baton-sync (run 47459996976) so the three open their implement-dependency decisions; retried B-371 with the owner key
 - **Autonomous handling:** B-489
+
+## 2026-12-05 02:46 — Every green run-tests now fails marking its draft ready
+
+- **Host:** bering
+- **Tickets:** B-291, B-371, B-476, B-156, R3-1264
+- **Why it was needed:** Since the restart five run-tests legs reached a green verdict and all five failed marking the draft ready (EPIPE or UND_ERR_SOCKET), none reached review: B-476 twice, B-291 twice (attempts-exhausted again), B-371. Dependency decisions opened for B-156 (needs B-422) and R3-1264 (needs B-45)
+- **Resolution:** dispatched baton-sync (run ); retried B-291. Put to the owner: build B-489 by hand (its legs would meet the same failure), since retries now burn an hour-long leg per attempt
+- **Autonomous handling:** B-489
