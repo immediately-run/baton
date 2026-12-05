@@ -3909,3 +3909,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-493 (B-288 split, after B-491) claimed for implement. B-477 (protocol skew) finished implement, in run-tests. B-492's fix finished (stale spec index), in run-tests. B-400's run-tests green; its second review asked for changes (unconfirmed)
 - **Resolution:** dispatched baton-sync (run 47541108598) for B-400; it failed on a GitHub GraphQL 504, left for the next push sync. B-452's last fix attempt had run 157 min
 - **Autonomous handling:** -
+
+## 2026-12-05 17:48 — Landing #679 (B-501) by hand
+
+- **Host:** bering
+- **Tickets:** B-501
+- **Why it was needed:** The owner, 2026-12-05: "land it by hand". B-501's fix leg had meanwhile run on an unchanged head, pushed nothing and been held non-retryable:blocked (B-231), as expected
+- **Resolution:** pushed 49ab38c9 to #679 (B-501 unclaimed): main merged in, the spec history entry the leg left for the owner (titled R-BTN-188 so check:spec reads it), the ticket archived (status done, links ../../, B-290's link pointed at the archive) and docs/review/B-501-round-1.mdx. check:spec, check:wiki, link-spec-refs, tickets check, model:links and check:api pass; the full suite runs alone; the merge follows on green CI and suite, main unchanged at 902623aa and the guard at 0
+- **Autonomous handling:** -
