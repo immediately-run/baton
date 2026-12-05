@@ -1,0 +1,57 @@
+---
+title: "B-503 — Remove exit_status and checkVerdict from advance and end, and the outbox.forge-check knob"
+id: B-503
+project: baton
+status: available
+updated: 2026-12-05
+repos:
+  - baton
+tags:
+  - roadmap-item
+order: 204
+tier: judgement
+description: "B-290 steps 3, 5 and 6, the claims and policy part: remove checkVerdict and exit_status from the advance and end validators, outbox.forge-check from the policy document, knobs, presets and the CLI list (unless B-189 has), and their tests."
+topics:
+  - baton
+  - simplification
+owns: {}
+prs: []
+depends_on: 
+  - B-501
+---
+**Brief:** split from [B-290](B-290.mdx) on the owner's word (2026-12-05), after three implement legs on bering each
+ran out the 3-hour bound with nothing pushed. B-290's *Brief* applies here; this ticket is the part named below and
+nothing else. Run only the tests your change touches, and leave the full suite to the gate.
+
+**Spec:** [R-BTN-153](../spec/BATON_SPEC/10-checks.md#sec-10), [§12.8](../spec/BATON_SPEC/12-security.md#sec-12-8)
+([R-BTN-188](../spec/BATON_SPEC/12-security.md#sec-12-8)), [R-BTN-10](../spec/BATON_SPEC/09-claims.md#sec-9-6), and the matching rows of
+[§14](../spec/BATON_SPEC/14-api.md#sec-14).
+
+## Plan
+
+1. Remove `checkVerdict` and `exit_status` from the advance and end validators (`src/core/claims.ts`,
+   `src/core/validate.ts`). An `exit_status` from an older runner is refused as any unknown field is, or dropped: say
+   which, by R-BTN-197's client-version rule. Nothing in `src/runner/` or `src/defaults/` sends it today.
+2. Remove `outbox['forge-check']` from `PolicyDocument`, `KNOBS`, the presets and `policyForPreset` in
+   `src/core/policy.ts`, and the knob from `cli/baton.mjs` — unless B-189 already has; whichever lands second skips it.
+   A stored policy version naming it is read without it, its stored hash kept.
+3. Drop the cases in `S-BTN-189.repository-policy`, `S-BTN-77.host-allowlists`, `policy.test.ts` and `cli.test.ts`; add
+   to S-BTN-189: a policy written with `outbox.forge-check` is refused `invalid-params`, and a stored version carrying it
+   reads back without it.
+4. Amend the spec passages above, with the history entry, `npm run spec:index` and `npm run spec:impact`.
+
+### Trust
+
+No new input. This removes inputs ([B-290](B-290.mdx), *Trust*); a stored value naming a removed setting or knob is read
+without it, never widened, and no key, grant or CI workflow is touched.
+
+### Invariants
+
+- [R-BTN-10](../spec/BATON_SPEC/09-claims.md#sec-9-6): an end is confirmed as before; `checkVerdict` was an extra refusal.
+- [R-BTN-188](../spec/BATON_SPEC/12-security.md#sec-12-8): dropping a knob on read is not a policy change and writes no version.
+- [R-BTN-189](../spec/BATON_SPEC/12-security.md#sec-12-8): `guaranteesFor` computes the same value for every stored policy version as before, shown by a test
+  over the presets.
+
+## Status
+
+_filed 2026-12-05, split from B-290._

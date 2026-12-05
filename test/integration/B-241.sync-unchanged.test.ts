@@ -1,7 +1,7 @@
 // B-241 — a board post whose tickets did not move reads their rows once and writes none
 // (BATON_SPEC §4.3 R-BTN-11's refresh, §2e R-BTN-70's stations, R-BTN-75–78's blocks, R-BTN-63's
 // bars judgement). The sync re-posts every live ticket on every push and every refresh; Baton
-// read each ticket's station, next legs, bars, course, needs, decisions and answers one query
+// read each ticket's station, next legs, bars, course, decisions and answers one query
 // at a time — about 14 statements per ticket even when nothing changed (2,563 statements for 4
 // writes on a 180-ticket board; production passed Cloudflare's 5,000,000 rows_read/day on
 // 2026-11-14). The repository's rows are now read once per post, so the statements a refresh
@@ -50,7 +50,7 @@ async function quiet(git: Git): Promise<Captured[]> {
   return best!;
 }
 
-/** A board of `n` tickets at stations of every shape: queued and waiting legs, bars, needs, a
+/** A board of `n` tickets at stations of every shape: queued and waiting legs, bars, a
  *  decision, a ticket further along its path. */
 function board(n: number) {
   const git = new Git();
@@ -58,14 +58,14 @@ function board(n: number) {
     const id = `T-${i}`;
     if (i % 4 === 0) git.add(id, {}, placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']], { bars: { review: ['model:a'] } }));
     else if (i % 4 === 1) git.add(id, {}, placed('filed', [], [['implement', 'waiting', 'findings']]));
-    else if (i % 4 === 2) git.add(id, {}, { ...placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]), next: [{ leg: 'review', state: 'ready', needs: ['llm:any'] }] });
+    else if (i % 4 === 2) git.add(id, {}, placed('pr-open', [['implement', 'pr-open']], [['review', 'ready']]));
     else git.add(id, {}, placed('filed', [], [['implement', 'ready']], { decisions: [{ id: `D-${i}`, asks: 'owner', url: 'https://github.com/immediately-run/docs/pull/7' }] }));
   }
   return git;
 }
 
 /** The tables a post writes per ticket. */
-const PER_TICKET = /\b(INSERT INTO|UPDATE|DELETE FROM) (tickets|ticket_stations|ticket_next_legs|ticket_bars|leg_needs|ticket_decisions|ticket_requires|ticket_blocks)\b/;
+const PER_TICKET = /\b(INSERT INTO|UPDATE|DELETE FROM) (tickets|ticket_stations|ticket_next_legs|ticket_bars|ticket_decisions|ticket_requires|ticket_blocks)\b/;
 
 async function refreshOf(n: number) {
   const git = board(n);

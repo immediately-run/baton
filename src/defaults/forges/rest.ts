@@ -73,25 +73,53 @@ export function closedConnection(e: unknown): boolean {
   return CLOSED.has(code(e) as string) || CLOSED.has(code(e instanceof Error ? e.cause : undefined) as string);
 }
 
+/** A dispatcher with an empty pool (B-490), so the repeat opens its own connection: B-489's repeat
+ *  went back to the pool and could take another socket the forge had closed (B-452, 2026-12-05).
+ *  Node's fetch (undici) publishes its global dispatcher under this symbol; a new instance of that
+ *  class owns no connection yet, and no dependency is added. The Workers runtime has no such
+ *  dispatcher and no pool of ours: there, as with a global dispatcher this cannot make, the repeat
+ *  goes as B-489 sent it. */
+const GLOBAL_DISPATCHER = Symbol.for('undici.globalDispatcher.1');
+interface Dispatcher { dispatch: unknown; close(): Promise<void> }
+export function freshDispatcher(): Dispatcher | undefined {
+  const global: unknown = (globalThis as Record<symbol, unknown>)[GLOBAL_DISPATCHER];
+  if (typeof global !== 'object' || global === null) return undefined;
+  try {
+    const made: unknown = new (global.constructor as new () => unknown)();
+    const ok = typeof made === 'object' && made !== null && typeof (made as Dispatcher).dispatch === 'function' && typeof (made as Dispatcher).close === 'function';
+    return ok ? made as Dispatcher : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function rest(api: string, name: string, token: () => string, fetchImpl: typeof fetch, auth = 'Bearer', budget = () => {}) {
   const send = async (path: string, payload?: object, method = 'POST') => {
     budget();
     const credential = token();
     // A request the closed connection kept from the forge is not counted twice against the budget.
-    const once = () => fetchImpl(`${api}${path}`, {
+    const once = (dispatcher?: Dispatcher) => fetchImpl(`${api}${path}`, {
       headers: { Authorization: `${auth} ${credential}`, Accept: 'application/json', 'Content-Type': 'application/json', 'User-Agent': 'baton-cli' },
       ...(payload ? { method, body: JSON.stringify(payload) } : {}),
       redirect: 'error', signal: AbortSignal.timeout(30_000),
-    });
+      ...(dispatcher ? { dispatcher } : {}),
+    } as RequestInit);
     try {
       let res: Response;
       try {
         res = await once();
       } catch (e) {
-        // A GET (no payload) is safe to repeat: once, at once, on the connection the pool opens
-        // next. A write is never repeated here; a timeout or any HTTP status is not retried.
+        // A GET (no payload) is safe to repeat: once, at once, on a connection of its own (B-490),
+        // never another pooled one. A write is never repeated here; a timeout or any HTTP status
+        // is not retried.
         if (payload || !closedConnection(e)) throw e;
-        res = await once();
+        const fresh = freshDispatcher();
+        try {
+          res = await once(fresh);
+        } finally {
+          // Closing waits for the answer's body; the one-off connection keeps nothing alive.
+          void fresh?.close().catch(() => {});
+        }
       }
       return { res, credential };
     } catch (e) {

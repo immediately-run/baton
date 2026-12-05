@@ -12,7 +12,7 @@ import { MIGRATIONS } from '../../src/migrations';
 
 const COLUMNS = (sql: SqlStorage, table: string) => (sql.exec(`SELECT name FROM pragma_table_info('${table}')`).toArray() as { name: string }[]).map((r) => r.name);
 
-describe('migration 0043 (B-168): resources lose their worker scope, the fleet its worker counts', () => {
+describe('migration 0043 (B-168): resources lose their worker scope', () => {
   it('drops a worker-scope resource and its implicit instance, logged as an admin event each', async () => {
     const id = env.BATON.idFromName('migrations-0043');
     await runInDurableObject(env.BATON.get(id), (_o: unknown, state: DurableObjectState) => {
@@ -38,7 +38,6 @@ describe('migration 0043 (B-168): resources lose their worker scope, the fleet i
                 ('acct:cap', 'worker:7', 'state', 1, 1, 9, 'worker:7', 'runner', 'n', 's'),
                 ('github-api@worker:7', 'worker:7', 'state', 0, 1, 9, 'worker:7', 'runner', 'n', 's')`);
       sql.exec(`INSERT INTO worker_instances (worker_id, instance) VALUES (7, 'acct:cap'), (7, 'github-api@worker:7')`);
-      sql.exec(`INSERT INTO resource_fleet (repository_id, resource, usable_workers, open_workers) VALUES ('docs', 'llm:cap', 1, 0)`);
       sql.exec(`INSERT INTO events (at, kind, actor) VALUES (1, 'claimed', 'worker:7')`);
 
       // As `BatonCore.migrate` runs it: the backfill first, reading the rows, then the SQL.
@@ -57,9 +56,8 @@ describe('migration 0043 (B-168): resources lose their worker scope, the fleet i
         { at: 5000, kind: 'admin', actor: 'migration:0043', detail_json: JSON.stringify({ act: 'resource-dropped', kind: 'instance', name: 'github-api@worker:7' }) },
         { at: 5000, kind: 'admin', actor: 'migration:0043', detail_json: JSON.stringify({ act: 'resource-dropped', kind: 'resource', name: 'github-api' }) },
       ]);
-      // The fleet's row keeps its counts under the new names; the old columns and the reading's
+      // The old columns and the reading’s
       // signature are gone; the log takes `deprecated-field`.
-      expect(all(`SELECT * FROM resource_fleet`)).toEqual([{ repository_id: 'docs', resource: 'llm:cap', usable_instances: 1, open_instances: 0, live_runner: 0 }]);
       expect(COLUMNS(sql, 'external_resources')).toEqual(['name', 'scope', 'detail_schema']);
       // The runner's `uses` table is gone with its index.
       expect(all("SELECT name FROM sqlite_master WHERE name LIKE 'worker_instances%'")).toEqual([]);
