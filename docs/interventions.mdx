@@ -3821,3 +3821,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-290's implement released leg-timeout again and was held attempts-exhausted (its third time out of three since the last retry). B-400's second run-tests was red only on check:spec's finding in #612's handoff (before #671 repaired main): the supervisor's error again, not B-400's; it is in fix, which should merge main. B-476's fix leg failed on the model provider's 503 "Too many concurrent requests" (transient; backing off, attempt 1 of 3). B-491 (B-288 split) claimed for implement
 - **Resolution:** retried B-290 with the owner key under the owner's leg-timeout rule; put to the owner whether B-290 should be split like B-288
 - **Autonomous handling:** -
+
+## 2026-12-05 13:48 — B-290 split
+
+- **Host:** bering
+- **Tickets:** B-290, B-501, B-502, B-503
+- **Why it was needed:** The owner, 2026-12-05: "yes" to splitting B-290 like B-288 (three implement leg-timeouts, nothing pushed)
+- **Resolution:** #674 deferred B-290 (9b18eb3e) before any claim; #675 split it into B-501 (the owner's question on std:checks@1's writer, spec only), B-502 (checks setting, check_app_id, migration; after B-501) and B-503 (exit_status, checkVerdict, the forge-check knob; after B-501), B-290 keeping §10's deletion and depending on all three; merged as aea60738. Both PRs passed check:spec, check:wiki, link-spec-refs, tickets check, model:links and check:api first. B-495 to B-497 were taken by #668, so the ids start at B-501. Push sync run 47521518892
+- **Autonomous handling:** -
