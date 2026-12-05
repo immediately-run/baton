@@ -155,3 +155,27 @@ Ask the owner before any of these:
 
 Both have green suites, every check green, and the owner's decisions in the code. After review
 approves each, the owner reviews and merges #617. #628's release stays the owner's.
+
+## 2026-12-05 — the proposal and its tickets
+
+A Claude Code session wrote [the proposal](../../spec/proposals/green-fix-routing.md) and filed
+[B-495](../../tickets/B-495.mdx) (part 3), [B-496](../../tickets/B-496.mdx) (part 2) and
+[B-497](../../tickets/B-497.mdx) (part 1), in one PR that waits on the owner. It found four
+things this page did not know:
+
+- **Blocked is right.** B-347 (#460, merged 2026-11-27) changed B-231's end from
+  `cannot-finish:transient` to `error.blocked` and left no history entry. B-495 adds the entry.
+- **Both tickets are part 3's cases.** Each had content pushed after its red: `19afa00a` and
+  `d800af70` on #617, and `3604d402` on #628. The push check compared the branch only with the
+  stub's own merge. So both move on part 3, and part 2's live case is the next fix that finds
+  nothing on an unmoved tree. That is the proposal's D6.
+- **`fixed-by-hand` could not see those pushes.** `pr-pushed` needs a changes verdict and a login
+  not in `runner_pushers`, and the supervisor pushes as the runners do. That is the proposal's D3.
+- **The reds were one S-BTN-12 timeout on B-380 and two on B-392.**
+
+Nothing live was touched: no retry, no push to #617 or #628, no runner and no key. B-380 and
+B-392 stay held.
+
+**The owner's answers, 2026-12-05.** The recommendation for D2, D3, D4 and D6; for D5, (b): the
+merge preflight reruns nothing, so a change merges only on a clean green. D1 (a): part 3, then 2,
+then 1. The owner asked for B-495 to be built by hand, on its own branch, the same day.
