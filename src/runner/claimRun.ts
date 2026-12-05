@@ -1797,10 +1797,11 @@ export class ClaimRun {
       if (req.op === 'output') {
         const schema = typeof req.name === 'string' ? expected(req.name) : undefined;
         if (!schema) return { ok: false, error: 'the leg declares no output of that name' };
-        const content = Object.hasOwn(req, 'value') ? { value: req.value } : { uri: req.uri, digest: req.digest };
-        if (Object.hasOwn(req, 'value') && (req.uri != null || req.digest != null)) {
+        const inline = Object.hasOwn(req, 'value');
+        if (inline && (Object.hasOwn(req, 'uri') || Object.hasOwn(req, 'digest'))) {
           return { ok: false, error: 'give either a value or a pointer' };
         }
+        const content = inline ? { value: req.value } : { uri: req.uri, digest: req.digest };
         const [output] = checkedOutputs([{ name: req.name, schema, ...content }], course.schema, expected);
         staged.set(output.name, output);
         return { ok: true };

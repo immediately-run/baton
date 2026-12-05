@@ -21,6 +21,13 @@ export const protocolLint = {
         if (variable) return variable;
       }
     };
+    const isRawType = (annotation) => {
+      const name = annotation?.typeName;
+      if (name?.type !== 'Identifier') return false;
+      const specifier = binding(name)?.defs.find((def) => def.type === 'ImportBinding')?.node;
+      const imported = specifier?.type === 'ImportSpecifier' ? keyOf(specifier.imported, false) : name.name;
+      return rawType.test(imported ?? '');
+    };
     const marked = new Set();
     const calls = [];
     const flows = [];
@@ -36,7 +43,7 @@ export const protocolLint = {
     const raw = (node) => {
       if (node?.type === 'Identifier') return ['wire', 'ctx'].includes(node.name) || marked.has(binding(node));
       if (['TSAsExpression', 'TSTypeAssertion', 'TSNonNullExpression'].includes(node?.type)) {
-        return rawType.test(node.typeAnnotation?.typeName?.name ?? '') || raw(node.expression);
+        return isRawType(node.typeAnnotation) || raw(node.expression);
       }
       if (node?.type === 'ChainExpression') return raw(node.expression);
       if (node?.type === 'ConditionalExpression') return raw(node.consequent) || raw(node.alternate);
@@ -45,7 +52,7 @@ export const protocolLint = {
     };
     const notePattern = (pattern, from) => {
       if (!pattern) return;
-      const isRaw = () => from() || rawType.test(pattern.typeAnnotation?.typeAnnotation?.typeName?.name ?? '');
+      const isRaw = () => from() || isRawType(pattern.typeAnnotation?.typeAnnotation);
       if (pattern.type === 'AssignmentPattern') return notePattern(pattern.left, () => from() || raw(pattern.right));
       if (pattern.type === 'Identifier') {
         flows.push(() => {

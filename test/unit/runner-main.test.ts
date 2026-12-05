@@ -1751,6 +1751,31 @@ describe('S-BTN-378 unsupported protocol entries', () => {
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 
+  it('S-BTN-380: accepts inline and pointer output requests but not absent or mixed content', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-output-channel-'));
+    try {
+      const { run } = withRun({} as BatonApi, dir);
+      const name = 'url';
+      const course = { course: 'test', scripts: new Map(), scratch: dir, graph: graphOf(definition), schema: stdSchema,
+        outputSchema: (_leg: string, key: string) => key === name ? 'std:url@1' : undefined };
+      const handler = run['channelHandler'](course, 'plan', { claim: { station: 'filed' } });
+      const value = { url: 'https://example.test/work' };
+      const uri = `git:example/repo#blob=${'a'.repeat(40)}`;
+      const digest = `sha256:${'a'.repeat(64)}`;
+      await expect(handler({ op: 'output', name, value })).resolves.toEqual({ ok: true });
+      await expect(handler({ op: 'output', name, uri })).resolves.toEqual({ ok: true });
+      await expect(handler({ op: 'output', name, uri, digest })).resolves.toEqual({ ok: true });
+      // @ts-expect-error Raw JSON can omit both variants.
+      await expect(handler({ op: 'output', name })).rejects.toThrow('gives exactly one of uri and value');
+      // @ts-expect-error Raw JSON can mix the inline and pointer forms.
+      await expect(handler({ op: 'output', name, value, uri })).resolves.toEqual({ ok: false, error: 'give either a value or a pointer' });
+      // @ts-expect-error A digest is only valid on the pointer form.
+      await expect(handler({ op: 'output', name, value, digest })).resolves.toEqual({ ok: false, error: 'give either a value or a pointer' });
+      // @ts-expect-error A null pointer field is still present in raw JSON.
+      await expect(handler({ op: 'output', name, value, uri: null })).resolves.toEqual({ ok: false, error: 'give either a value or a pointer' });
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
   it.each(['future', `${'x'.repeat(113)}@1`, null])('rejects invalid unsupported entry %s', (unsupported) => {
     expect(() => checkEnd({ end_reason: 'released:unsupported', unsupported })).toThrow(expect.objectContaining({ code: 'invalid-params' }));
   });

@@ -73,3 +73,24 @@ it('S-BTN-380: known context entries are refused on paths without a producer unl
   expect(unsupportedProtocol(['ctx:claim.offered_leg@1'], 'offline')).toBe('ctx:claim.offered_leg@1');
   expect(unsupportedProtocol(['?ctx:unknown@1'], 'claim')).toBe('ctx:unknown@1');
 });
+
+it('S-BTN-380: an output request carries exactly one inline value or pointer', () => {
+  const id = 'channel:output@1';
+  const name = 'url';
+  const value = { url: 'https://example.test/work' };
+  const uri = `git:example/repo#blob=${'a'.repeat(40)}`;
+  const digest = `sha256:${'a'.repeat(64)}`;
+  const valid: ChannelRequest[] = [
+    { op: 'output', name, value }, { op: 'output', name, uri }, { op: 'output', name, uri, digest },
+  ];
+  const invalid: ChannelRequest[] = [
+    // @ts-expect-error Raw JSON can omit both variants.
+    { op: 'output', name },
+    // @ts-expect-error Raw JSON can mix the inline and pointer forms.
+    { op: 'output', name, value, uri },
+    // @ts-expect-error A digest is only valid on the pointer form.
+    { op: 'output', name, value, digest },
+  ];
+  for (const request of valid) expect(accepts(request, id), JSON.stringify(request)).toBe(true);
+  for (const request of invalid) expect(accepts(request, id), JSON.stringify(request)).toBe(false);
+});
