@@ -1,3 +1,4 @@
+import { runnerProtocolCapabilities } from '../../src/shared/protocol.mjs';
 // runner-main.test.ts — `baton run`'s pure half (BATON_SPEC §6.13; R3-1245): the flag parser,
 // the course declarations a heartbeat needs (rule 9), the credential the environment names and
 // the runner secret's shape. Node only: it writes temp checkouts and runs ssh-keygen.
@@ -1692,6 +1693,33 @@ describe('S-BTN-378 unsupported protocol entries', () => {
       repository: 'docs', courses: [{ course: 'roadmap-pr', version: 3 }], concurrency: 1, beatEvery: 100,
       now, log: vi.fn() }, state, null, () => ({ live: [], persisted: state.get().claims ?? [], epoch: 0, pendingRequests: 0 }), () => {});
   }
+
+  it('S-BTN-380: releases a stamped claim before advancing or running', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-unsupported-'));
+    try {
+      const script = join(dir, 'plan.mjs');
+      writeFileSync(script, `// baton-protocol: ${schema}\nthrow new Error('must not import');\n`);
+      const end = vi.fn(async () => ({ ok: true }));
+      const advance = vi.fn();
+      const { run } = withRun({ client, end, advance } as unknown as BatonApi, dir);
+      const execute = vi.spyOn(run as unknown as { executeLeg: () => void }, 'executeLeg');
+      const loaded = { course: 'test', scripts: new Map([['plan', script]]), scratch: dir, graph: graphOf(definition), schema: stdSchema, outputSchema: () => undefined };
+      await run['legLoop']({ ...minimalClaim, legs: ['plan'], station: 'filed' }, { course: loaded, scratch: dir, signedControl: {}, ticketFile: null, read: null });
+      expect(advance).not.toHaveBeenCalled();
+      expect(execute).not.toHaveBeenCalled();
+      expect(end).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ end_reason: 'released:unsupported', unsupported: schema, detail: expect.stringContaining(client) }));
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it('S-BTN-380: declares its code even with an unresolved pinned source at another commit', () => {
+    const dir = home();
+    try {
+      writeFileSync(join(dir, '.baton', 'baton.json'), JSON.stringify({ courses: [{ id: 'relay', source: `github:immediately-run/baton@${'b'.repeat(40)}:.baton/courses/standard-create-pr` }] }));
+      const state = new StateFile(join(dir, 'runner.json'));
+      const sidecar = withSidecar({} as BatonApi, state, () => 0);
+      expect(sidecar['declaringList']().filter((c) => c.startsWith('runner:'))).toEqual(runnerProtocolCapabilities());
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
 
   it('names the unknown local schema in the leg result and both channel paths', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'baton-unsupported-'));

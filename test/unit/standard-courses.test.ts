@@ -1,3 +1,11 @@
+import { ESLint } from 'eslint';
+import { vi } from 'vitest';
+import { PROTOCOL, protocolCapability, protocolStamp, runnerProtocolCapabilities } from '../../src/shared/protocol.mjs';
+import { STD } from '../../src/shared/std.mjs';
+import { checkHeartbeat, isProtocolEntry } from '../../src/core/validate';
+import { legProtocolIds, protocolNeeds } from '../../src/defaults/protocol-needs';
+import { protocolCtx, protocolOutput } from '../../src/defaults/protocol-access';
+import { readScriptStamp } from '../../src/runner/protocolStamp.mjs';
 // standard-courses.test.ts — B-28 (BATON_SPEC R-BTN-131): the registry of standard courses. Every
 // course file passes R-BTN-69's acceptance; every leg has a stub and shipped instructions; every
 // stub's position is an edge of its course for every answer its agent may give; the instructions
@@ -430,4 +438,64 @@ const verdict = (v: 'approve' | 'changes', at: number): PrFact['reviews'][number
 const factOf = (reviews: PrFact['reviews'], pushes: number[]): PrFact => ({
   number: 7, head: 'claude/A-1-spec', state: 'open', pushedAt: pushes.at(-1) ?? reviews.at(-1)?.submittedAt ?? 0,
   ...(pushes.length ? { pushes } : {}), checks: ['success'], reviews,
+});
+
+
+describe('S-BTN-380: standard protocol', () => {
+  it('enumerates the std registry, with unique legal capability names for both readers', () => {
+    const entries = Object.values(PROTOCOL);
+    expect(entries.filter((e) => e.kind === 'std').map((e) => e.id).sort()).toEqual(Object.keys(STD).sort());
+    const capabilities = entries.map(protocolCapability);
+    expect(new Set(capabilities).size).toBe(entries.length);
+    expect(entries.every((e) => e.schema && isProtocolEntry(e.id))).toBe(true);
+    expect(checkHeartbeat({ hostname: 'host', session_name: 'session', kind: 'local', harness: 'test', capabilities }, []).capabilities).toEqual(capabilities);
+    const graph = { start: 'a', start_leg: 'go', stations: { a: {}, z: {} }, end: ['z'],
+      legs: { go: { from: ['a'], to: 'z', requires: { capabilities } } } };
+    expect(validateCourse(graph)).toEqual([]);
+    expect(runnerProtocolCapabilities()).toContain('runner:std:review-question.1');
+    expect(() => runnerProtocolCapabilities(Array.from({ length: 33 }, (_, i) => ({ ...PROTOCOL['std:review-question@1'], name: `entry-${i}` })))).toThrow('more than 32');
+  });
+
+  it('throws on unlisted use under test and continues with a diagnostic in production', () => {
+    // This test manufactures a violation; do not feed it into the suite's real-use audit.
+    vi.stubEnv('BATON_TEST_PROTOCOL_LOG', undefined);
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    try {
+      const wire = { checkout: '/test', ticket: { id: 'B-1' }, leg: 'review', claim: { offered_leg: 'review' } };
+      expect(() => protocolCtx('create-pr/review', 'claim.offered_leg', wire)).toThrow('uses undeclared protocol entry');
+      vi.stubEnv('VITEST', undefined);
+      expect(protocolOutput('create-pr/fix', 'std:review-question@1', 'question', {})).toMatchObject({ schema: 'std:review-question@1' });
+      expect(stderr).toHaveBeenCalledWith(expect.stringContaining('create-pr/fix uses undeclared protocol entry std:review-question@1'));
+    } finally { stderr.mockRestore(); vi.unstubAllEnvs(); }
+  });
+
+  it('lints direct, cast, and computed wire reads and std ids outside the accessor', async () => {
+    const lint = new ESLint();
+    const [result] = await lint.lintText(`
+      const x = ctx.claim?.offered_leg;
+      const y = (wire as { passes: number })['passes'];
+      const z = 'std:review-question@1';
+    `, { filePath: 'src/defaults/stub-runtime.ts' });
+    expect(result.messages.filter((m) => m.ruleId === 'baton/protocol-access')).toHaveLength(3);
+  });
+
+  it('ships the computed needs and stamps in the built-ins and both kinds of rendered trees', () => {
+    for (const b of BUILT_INS) {
+      for (const dir of [`standard-${b.id}`, ...(b.id === 'create-pr' ? [b.id] : [])]) {
+        const path = join(import.meta.dirname, '../../.baton/courses', dir);
+        const graph = graphOf(JSON.parse(readFileSync(join(path, 'course.json'), 'utf8')));
+        for (const leg of graph.legs.keys()) {
+          if (!b.legs[leg]) continue;
+          const ids = legProtocolIds(b.id, leg);
+          expect(readScriptStamp(join(path, 'legs', `${leg}.mjs`))).toEqual([...new Set(ids)].sort());
+          expect(protocolStamp(ids).startsWith('// baton-protocol:')).toBe(true);
+          const { capabilities, unknown } = protocolNeeds(ids);
+          expect(unknown).toEqual([]);
+          for (const def of [graph.legs.get(leg), graphOf(b.course).legs.get(leg)]) {
+            expect(def?.requires.filter((cap) => /^runner:(std|result|channel|ctx):/.test(cap))).toEqual(capabilities);
+          }
+        }
+      }
+    }
+  });
 });

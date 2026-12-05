@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { checkCourse, entryViolations, legExports, readInputs, removed, shortestRoute, signatureLines, spawnsViolations, staticViolations, type KitInput } from '../../src/local/testCourse';
+import { checkCourse, entryViolations, legExports, readInputs, removed, protocolViolations, protocolWarnings, shortestRoute, signatureLines, spawnsViolations, staticViolations, type KitInput } from '../../src/local/testCourse';
 import { courseSchemas } from '../../src/defaults/cli';
 import { parseSchemaId } from '../../src/shared/schema.mjs';
 import { graphOf } from '../../src/core/graph';
@@ -407,4 +407,19 @@ describe('the kit\'s schema half (B-52)', () => {
       }
     }
   });
+});
+
+
+it('S-BTN-380: the kit rejects missing stamp and inherited standard schema capabilities', () => {
+  const schema = 'roadmap-pr:question@1';
+  const k = input({ proposed: { ...roadmapPr, legs: { ...roadmapPr.legs,
+    review: { ...roadmapPr.legs.review, outputs: { question: { schema } } },
+  } }, schemas: [{ id: schema, schema: { 'x-baton-base': 'std:review-question@1' }, digest: '' }],
+  legScripts: [{ name: 'fix', exports: [], stamp: ['ctx:claim.offered_leg@1'] }, { name: 'merge', exports: [] }],
+  overrides: [{ name: 'fix', exports: ['run'] }] });
+  expect(protocolViolations(k)).toEqual([
+    { rule: 'protocol', message: 'review: missing runner:std:review-question.1 in requires.capabilities' },
+    { rule: 'protocol', message: 'fix: missing runner:ctx:claim-offered-leg.1 in requires.capabilities' },
+  ]);
+  expect(protocolWarnings(k)).toEqual(['legs/merge.mjs: no stamp', 'legs/fix.run.mjs: override receives the whole context']);
 });

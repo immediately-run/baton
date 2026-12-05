@@ -1,3 +1,4 @@
+// baton-protocol: ctx:checkout@1 ctx:claim.nonce@1 ctx:claim.station@1 ctx:leg@1 ctx:run_id@1 ctx:signed_control@1 ctx:snapshot@1 ctx:sourced_course@1 ctx:ticket@1 result:next@1 result:reached@1
 var __create = Object.create;
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -11,9 +12,9 @@ var __commonJS = (cb, mod) => function __require() {
     throw mod = 0, e;
   }
 };
-var __export = (target, all3) => {
-  for (var name2 in all3)
-    __defProp(target, name2, { get: all3[name2], enumerable: true });
+var __export = (target, all4) => {
+  for (var name2 in all4)
+    __defProp(target, name2, { get: all4[name2], enumerable: true });
 };
 var __copyProps = (to, from, except, desc) => {
   if (from && typeof from === "object" || typeof from === "function") {
@@ -703,7 +704,7 @@ var require_acorn = __commonJS({
         }
         return options;
       }
-      function pushComment2(options, array) {
+      function pushComment2(options, array2) {
         return function(block, text5, start2, end, startLoc, endLoc) {
           var comment2 = {
             type: block ? "Block" : "Line",
@@ -717,7 +718,7 @@ var require_acorn = __commonJS({
           if (options.ranges) {
             comment2.range = [start2, end];
           }
-          array.push(comment2);
+          array2.push(comment2);
         };
       }
       var SCOPE_TOP2 = 1, SCOPE_FUNCTION2 = 2, SCOPE_ASYNC2 = 4, SCOPE_GENERATOR2 = 8, SCOPE_ARROW2 = 16, SCOPE_SIMPLE_CATCH2 = 32, SCOPE_SUPER2 = 64, SCOPE_DIRECT_SUPER2 = 128, SCOPE_CLASS_STATIC_BLOCK2 = 256, SCOPE_CLASS_FIELD_INIT2 = 512, SCOPE_SWITCH2 = 1024, SCOPE_VAR2 = SCOPE_TOP2 | SCOPE_FUNCTION2 | SCOPE_CLASS_STATIC_BLOCK2;
@@ -877,7 +878,7 @@ var require_acorn = __commonJS({
       };
       Object.defineProperties(Parser3.prototype, prototypeAccessors2);
       var pp$92 = Parser3.prototype;
-      var literal2 = /^(?:'((?:\\[^]|[^'\\])*?)'|"((?:\\[^]|[^"\\])*?)")/;
+      var literal3 = /^(?:'((?:\\[^]|[^'\\])*?)'|"((?:\\[^]|[^"\\])*?)")/;
       pp$92.strictDirective = function(start2) {
         if (this.options.ecmaVersion < 5) {
           return false;
@@ -885,7 +886,7 @@ var require_acorn = __commonJS({
         for (; ; ) {
           skipWhiteSpace2.lastIndex = start2;
           start2 += skipWhiteSpace2.exec(this.input)[0].length;
-          var match = literal2.exec(this.input.slice(start2));
+          var match = literal3.exec(this.input.slice(start2));
           if (!match) {
             return false;
           }
@@ -1852,14 +1853,14 @@ var require_acorn = __commonJS({
       pp$82.exitClassBody = function() {
         var ref3 = this.privateNameStack.pop();
         var declared = ref3.declared;
-        var used = ref3.used;
+        var used2 = ref3.used;
         if (!this.options.checkPrivateFields) {
           return;
         }
         var len = this.privateNameStack.length;
         var parent = len === 0 ? null : this.privateNameStack[len - 1];
-        for (var i3 = 0; i3 < used.length; ++i3) {
-          var id = used[i3];
+        for (var i3 = 0; i3 < used2.length; ++i3) {
+          var id = used2[i3];
           if (!hasOwn2(declared, id.name)) {
             if (parent) {
               parent.used.push(id);
@@ -2833,17 +2834,17 @@ var require_acorn = __commonJS({
         if (expr.type === "ArrowFunctionExpression" && this.input.slice(this.lastTokStart, this.lastTokEnd) !== ")") {
           return expr;
         }
-        var result = this.parseSubscripts(expr, startPos, startLoc, false, forInit);
+        var result2 = this.parseSubscripts(expr, startPos, startLoc, false, forInit);
         if (refDestructuringErrors) {
-          if (result.end > expr.end) {
+          if (result2.end > expr.end) {
             this.checkExpressionErrors(refDestructuringErrors, true);
-            if (refDestructuringErrors.parenthesizedAssign >= result.start) {
+            if (refDestructuringErrors.parenthesizedAssign >= result2.start) {
               refDestructuringErrors.parenthesizedAssign = -1;
             }
-            if (refDestructuringErrors.parenthesizedBind >= result.start) {
+            if (refDestructuringErrors.parenthesizedBind >= result2.start) {
               refDestructuringErrors.parenthesizedBind = -1;
             }
-            if (refDestructuringErrors.trailingComma >= result.start) {
+            if (refDestructuringErrors.trailingComma >= result2.start) {
               refDestructuringErrors.trailingComma = -1;
             }
           }
@@ -2854,7 +2855,7 @@ var require_acorn = __commonJS({
             refDestructuringErrors.shorthandAssign = oldShorthandAssign;
           }
         }
-        return result;
+        return result2;
       };
       pp$52.parseSubscripts = function(base, startPos, startLoc, noCalls, forInit) {
         var maybeAsyncArrow = this.options.ecmaVersion >= 8 && base.type === "Identifier" && base.name === "async" && this.lastTokEnd === base.end && !this.canInsertSemicolon() && base.end - base.start === 5 && this.potentialArrowAt === base.start;
@@ -4638,18 +4639,18 @@ var require_acorn = __commonJS({
         if (state.switchU && this.options.ecmaVersion >= 9 && ((negate = ch === 80) || ch === 112)) {
           state.lastIntValue = -1;
           state.advance();
-          var result;
+          var result2;
           if (state.eat(
             123
             /* { */
-          ) && (result = this.regexp_eatUnicodePropertyValueExpression(state)) && state.eat(
+          ) && (result2 = this.regexp_eatUnicodePropertyValueExpression(state)) && state.eat(
             125
             /* } */
           )) {
-            if (negate && result === CharSetString2) {
+            if (negate && result2 === CharSetString2) {
               state.raise("Invalid property name");
             }
-            return result;
+            return result2;
           }
           state.raise("Invalid property name");
         }
@@ -4731,14 +4732,14 @@ var require_acorn = __commonJS({
             94
             /* ^ */
           );
-          var result = this.regexp_classContents(state);
+          var result2 = this.regexp_classContents(state);
           if (!state.eat(
             93
             /* ] */
           )) {
             state.raise("Unterminated character class");
           }
-          if (negate && result === CharSetString2) {
+          if (negate && result2 === CharSetString2) {
             state.raise("Negated character class may contain strings");
           }
           return true;
@@ -4826,11 +4827,11 @@ var require_acorn = __commonJS({
         return this.regexp_eatCharacterClassEscape(state) || this.regexp_eatCharacterEscape(state);
       };
       pp$12.regexp_classSetExpression = function(state) {
-        var result = CharSetOk2, subResult;
+        var result2 = CharSetOk2, subResult;
         if (this.regexp_eatClassSetRange(state)) ;
         else if (subResult = this.regexp_eatClassSetOperand(state)) {
           if (subResult === CharSetString2) {
-            result = CharSetString2;
+            result2 = CharSetString2;
           }
           var start2 = state.pos;
           while (state.eatChars(
@@ -4839,14 +4840,14 @@ var require_acorn = __commonJS({
           )) {
             if (state.current() !== 38 && (subResult = this.regexp_eatClassSetOperand(state))) {
               if (subResult !== CharSetString2) {
-                result = CharSetOk2;
+                result2 = CharSetOk2;
               }
               continue;
             }
             state.raise("Invalid character in character class");
           }
           if (start2 !== state.pos) {
-            return result;
+            return result2;
           }
           while (state.eatChars(
             [45, 45]
@@ -4858,7 +4859,7 @@ var require_acorn = __commonJS({
             state.raise("Invalid character in character class");
           }
           if (start2 !== state.pos) {
-            return result;
+            return result2;
           }
         } else {
           state.raise("Invalid character in character class");
@@ -4869,10 +4870,10 @@ var require_acorn = __commonJS({
           }
           subResult = this.regexp_eatClassSetOperand(state);
           if (!subResult) {
-            return result;
+            return result2;
           }
           if (subResult === CharSetString2) {
-            result = CharSetString2;
+            result2 = CharSetString2;
           }
         }
       };
@@ -4910,15 +4911,15 @@ var require_acorn = __commonJS({
             94
             /* ^ */
           );
-          var result = this.regexp_classContents(state);
+          var result2 = this.regexp_classContents(state);
           if (state.eat(
             93
             /* ] */
           )) {
-            if (negate && result === CharSetString2) {
+            if (negate && result2 === CharSetString2) {
               state.raise("Negated character class may contain strings");
             }
-            return result;
+            return result2;
           }
           state.pos = start2;
         }
@@ -4944,12 +4945,12 @@ var require_acorn = __commonJS({
             123
             /* { */
           )) {
-            var result = this.regexp_classStringDisjunctionContents(state);
+            var result2 = this.regexp_classStringDisjunctionContents(state);
             if (state.eat(
               125
               /* } */
             )) {
-              return result;
+              return result2;
             }
           } else {
             state.raise("Invalid escape");
@@ -4959,16 +4960,16 @@ var require_acorn = __commonJS({
         return null;
       };
       pp$12.regexp_classStringDisjunctionContents = function(state) {
-        var result = this.regexp_classString(state);
+        var result2 = this.regexp_classString(state);
         while (state.eat(
           124
           /* | */
         )) {
           if (this.regexp_classString(state) === CharSetString2) {
-            result = CharSetString2;
+            result2 = CharSetString2;
           }
         }
-        return result;
+        return result2;
       };
       pp$12.regexp_classString = function(state) {
         var count = 0;
@@ -5546,9 +5547,9 @@ var require_acorn = __commonJS({
         this.raise(this.pos, "Unexpected character '" + codePointToString2(code2) + "'");
       };
       pp2.finishOp = function(type, size) {
-        var str = this.input.slice(this.pos, this.pos + size);
+        var str2 = this.input.slice(this.pos, this.pos + size);
         this.pos += size;
-        return this.finishToken(type, str);
+        return this.finishToken(type, str2);
       };
       pp2.readRegexp = function() {
         var escaped, inClass, start2 = this.pos;
@@ -5634,17 +5635,17 @@ var require_acorn = __commonJS({
         }
         return total;
       };
-      function stringToNumber2(str, isLegacyOctalNumericLiteral) {
+      function stringToNumber2(str2, isLegacyOctalNumericLiteral) {
         if (isLegacyOctalNumericLiteral) {
-          return parseInt(str, 8);
+          return parseInt(str2, 8);
         }
-        return parseFloat(str.replace(/_/g, ""));
+        return parseFloat(str2.replace(/_/g, ""));
       }
-      function stringToBigInt2(str) {
+      function stringToBigInt2(str2) {
         if (typeof BigInt !== "function") {
           return null;
         }
-        return BigInt(str.replace(/_/g, ""));
+        return BigInt(str2.replace(/_/g, ""));
       }
       pp2.readRadixNumber = function(radix) {
         var start2 = this.pos;
@@ -6082,15 +6083,15 @@ var require_acorn_jsx = __commonJS({
       }
       return acornJsx2;
     }
-    function getQualifiedJSXName(object) {
-      if (!object)
-        return object;
-      if (object.type === "JSXIdentifier")
-        return object.name;
-      if (object.type === "JSXNamespacedName")
-        return object.namespace.name + ":" + object.name.name;
-      if (object.type === "JSXMemberExpression")
-        return getQualifiedJSXName(object.object) + "." + getQualifiedJSXName(object.property);
+    function getQualifiedJSXName(object2) {
+      if (!object2)
+        return object2;
+      if (object2.type === "JSXIdentifier")
+        return object2.name;
+      if (object2.type === "JSXNamespacedName")
+        return object2.namespace.name + ":" + object2.name.name;
+      if (object2.type === "JSXMemberExpression")
+        return getQualifiedJSXName(object2.object) + "." + getQualifiedJSXName(object2.property);
     }
     module.exports = function(options) {
       options = options || {};
@@ -6207,7 +6208,7 @@ var require_acorn_jsx = __commonJS({
           return this.finishToken(tt.string, out);
         }
         jsx_readEntity() {
-          let str = "", count = 0, entity;
+          let str2 = "", count = 0, entity;
           let ch = this.input[this.pos];
           if (ch !== "&")
             this.raise(this.pos, "Entity must start with an ampersand");
@@ -6215,22 +6216,22 @@ var require_acorn_jsx = __commonJS({
           while (this.pos < this.input.length && count++ < 10) {
             ch = this.input[this.pos++];
             if (ch === ";") {
-              if (str[0] === "#") {
-                if (str[1] === "x") {
-                  str = str.substr(2);
-                  if (hexNumber.test(str))
-                    entity = String.fromCharCode(parseInt(str, 16));
+              if (str2[0] === "#") {
+                if (str2[1] === "x") {
+                  str2 = str2.substr(2);
+                  if (hexNumber.test(str2))
+                    entity = String.fromCharCode(parseInt(str2, 16));
                 } else {
-                  str = str.substr(1);
-                  if (decimalNumber.test(str))
-                    entity = String.fromCharCode(parseInt(str, 10));
+                  str2 = str2.substr(1);
+                  if (decimalNumber.test(str2))
+                    entity = String.fromCharCode(parseInt(str2, 10));
                 }
               } else {
-                entity = XHTMLEntities[str];
+                entity = XHTMLEntities[str2];
               }
               break;
             }
-            str += ch;
+            str2 += ch;
           }
           if (!entity) {
             this.pos = startPos;
@@ -6483,11 +6484,11 @@ var require_cjs = __commonJS({
       options = options || {};
       var lineno = 1;
       var column = 1;
-      function updatePosition(str) {
-        var lines = str.match(NEWLINE_REGEX);
+      function updatePosition(str2) {
+        var lines = str2.match(NEWLINE_REGEX);
         if (lines) lineno += lines.length;
-        var i2 = str.lastIndexOf(NEWLINE);
-        column = ~i2 ? str.length - i2 : column + str.length;
+        var i2 = str2.lastIndexOf(NEWLINE);
+        column = ~i2 ? str2.length - i2 : column + str2.length;
       }
       function position3() {
         var start2 = { line: lineno, column };
@@ -6520,9 +6521,9 @@ var require_cjs = __commonJS({
       function match(re2) {
         var m = re2.exec(style);
         if (!m) return;
-        var str = m[0];
-        updatePosition(str);
-        style = style.slice(str.length);
+        var str2 = m[0];
+        updatePosition(str2);
+        style = style.slice(str2.length);
         return m;
       }
       function whitespace2() {
@@ -6549,14 +6550,14 @@ var require_cjs = __commonJS({
         if (EMPTY_STRING === style.charAt(i2 - 1)) {
           return error("End of comment missing");
         }
-        var str = style.slice(2, i2 - 2);
+        var str2 = style.slice(2, i2 - 2);
         column += 2;
-        updatePosition(str);
+        updatePosition(str2);
         style = style.slice(i2);
         column += 2;
         return pos({
           type: TYPE_COMMENT,
-          comment: str
+          comment: str2
         });
       }
       function declaration() {
@@ -6589,8 +6590,8 @@ var require_cjs = __commonJS({
       whitespace2();
       return declarations();
     }
-    function trim(str) {
-      return str ? str.replace(TRIM_REGEX, EMPTY_STRING) : EMPTY_STRING;
+    function trim(str2) {
+      return str2 ? str2.replace(TRIM_REGEX, EMPTY_STRING) : EMPTY_STRING;
     }
     module.exports = index2;
   }
@@ -6679,16 +6680,16 @@ var require_cjs3 = __commonJS({
     var style_to_object_1 = __importDefault(require_cjs2());
     var utilities_1 = require_utilities();
     function StyleToJS(style, options) {
-      var output = {};
+      var output2 = {};
       if (!style || typeof style !== "string") {
-        return output;
+        return output2;
       }
       (0, style_to_object_1.default)(style, function(property, value) {
         if (property && value) {
-          output[(0, utilities_1.camelCase)(property, options)] = value;
+          output2[(0, utilities_1.camelCase)(property, options)] = value;
         }
       });
-      return output;
+      return output2;
     }
     StyleToJS.default = StyleToJS;
     module.exports = StyleToJS;
@@ -6919,12 +6920,12 @@ function portableSsh(root3, args, opts, probe) {
   if (args[i2] !== "clone") {
     const configEnv = { ...env2 };
     delete configEnv.GIT_CONFIG;
-    const result = probe(argv(root3, [...args.slice(0, i2), "config", "--includes", "--get", "core.sshCommand"]), opts.cwd, configEnv, false);
+    const result2 = probe(argv(root3, [...args.slice(0, i2), "config", "--includes", "--get", "core.sshCommand"]), opts.cwd, configEnv, false);
     const useDefaultIfMissing = ({ status: status2 }) => {
       if (status2 === 1) env2.GIT_SSH_COMMAND = defaultSsh;
       return noCleanup;
     };
-    return typeof result?.then === "function" ? result.then(useDefaultIfMissing) : useDefaultIfMissing(result);
+    return typeof result2?.then === "function" ? result2.then(useDefaultIfMissing) : useDefaultIfMissing(result2);
   }
   let system;
   if (env2.GIT_CONFIG_NOSYSTEM != null && !/^(?:|false|no|off|0)$/i.test(env2.GIT_CONFIG_NOSYSTEM)) {
@@ -6936,8 +6937,8 @@ function portableSsh(root3, args, opts, probe) {
       const origin = parseSystemOrigin(status2, stdout, stderr);
       return origin == null ? noCleanup : writePortableConfig(env2, origin && resolve(cwd, origin));
     };
-    const result = probe(SYSTEM_ORIGIN, cwd, env2, true);
-    return typeof result?.then === "function" ? result.then(fromProbe) : fromProbe(result);
+    const result2 = probe(SYSTEM_ORIGIN, cwd, env2, true);
+    return typeof result2?.then === "function" ? result2.then(fromProbe) : fromProbe(result2);
   }
   return writePortableConfig(env2, system);
 }
@@ -6974,14 +6975,14 @@ function removeScratch(dir) {
     if (!e?.code) throw e;
   }
 }
-function gitSync(root3, args, limitsOpts, output) {
+function gitSync(root3, args, limitsOpts, output2) {
   const opts = limits(limitsOpts);
   const start2 = performance.now();
   const cleanup = needsPortableSsh(opts.env) ? portableSsh(root3, args, opts, (probeArgs, cwd, env2, capture) => spawnSync("git", probeArgs, { ...opts, cwd, env: env2, encoding: "utf8", stdio: capture ? ["ignore", "pipe", "pipe"] : "ignore" })) : noCleanup;
   try {
     opts.timeout -= Math.ceil(performance.now() - start2);
     if (opts.timeout <= 0) throw Object.assign(new Error("git timed out before dispatch"), { code: "ETIMEDOUT" });
-    return execFileSync("git", argv(root3, args), { ...opts, ...output });
+    return execFileSync("git", argv(root3, args), { ...opts, ...output2 });
   } finally {
     cleanup();
   }
@@ -7002,6 +7003,464 @@ var LegError = class extends Error {
     this[typed] = true;
   }
 };
+
+// src/defaults/protocol-access.ts
+import { appendFileSync } from "node:fs";
+
+// src/shared/schema.mjs
+var SCHEMA_MAX_BYTES = 32 * 1024;
+function baseChain(id, resolve2) {
+  const out = [];
+  for (let cur = id; cur && !out.includes(cur) && out.length <= 64; ) {
+    out.push(cur);
+    const s = resolve2(cur);
+    cur = s && typeof s["x-baton-base"] === "string" ? s["x-baton-base"] : null;
+  }
+  return out;
+}
+
+// src/shared/vocabulary.mjs
+var CAPABILITIES = [
+  "authentication",
+  // a signed-in product session (the OAuth round-trip is done)
+  "llm-call",
+  // a working provider round (key + transport, relayed or browser-direct)
+  "create-pr",
+  // a GitHub write identity (fork/branch/PR)
+  "drivable-browser"
+  // an agent-driven Chromium with network/console observation
+];
+var ROLES = {
+  "agent-venue": ["authentication", "llm-call", "create-pr", "drivable-browser"]
+};
+var RESOURCES = [
+  "none",
+  "terraform",
+  "npm-publish",
+  // A NEW package's first publish: the trusted-publisher binding on npmjs.com is set by a
+  // scope admin by hand. A version bump of an existing package is `npm-publish`, which the
+  // agent line holds (bump + merge; CI publishes through OIDC after the release approval).
+  "npm-scope-admin",
+  "mcp-chrome",
+  "local-host",
+  "real-iphone",
+  "gcloud-admin",
+  "github-admin",
+  // BATON_SPEC (2026-10-13): authority on the Cloudflare account behind
+  // baton.immediately.run — Workers, Durable Objects, DNS routes, Access, the plan.
+  "cloudflare-admin",
+  // BATON_SPEC: a session registered with Baton — a runner token for its host and a
+  // running sidecar. Agent-held once the fleet is provisioned (AGENT_HOLDS).
+  "baton-worker",
+  "human-operator",
+  // R3-671/672: the standing venue — a ROLE per the 2026-09-22 model; clause-valid
+  // during the sweep (items still naming it translate to capabilities).
+  "agent-venue"
+];
+var CLAUSE_NAMES = [.../* @__PURE__ */ new Set([...CAPABILITIES, ...Object.keys(ROLES), ...RESOURCES])];
+var AGENT_HOLDS = /* @__PURE__ */ new Set([...CAPABILITIES, "agent-venue", "mcp-chrome", "local-host", "npm-publish", "baton-worker", "none"]);
+
+// src/core/decisionTypes.ts
+var TICKET_DEPENDENCY_SCHEMA = "std:ticket-dependency@1";
+
+// src/core/course.ts
+var VOCABULARY = /* @__PURE__ */ new Set([...Object.keys(ROLES), ...Object.values(ROLES).flat(), "human-operator", "none"]);
+var EXPIRES_AFTER_MAX = 30 * 86400;
+
+// src/core/validate.ts
+var REPOSITORY_SRC = "[a-z][a-z0-9-]{0,39}";
+var LOCAL_SRC = "[A-Za-z0-9][A-Za-z0-9._-]{0,63}";
+var REPOSITORY_ID = new RegExp(`^${REPOSITORY_SRC}$`);
+var LOCAL_ID = new RegExp(`^${LOCAL_SRC}$`);
+var TICKET_ID = new RegExp(`^(${REPOSITORY_SRC}):(${LOCAL_SRC})$`);
+var DEPENDENCY_ID = new RegExp(`^(?:${REPOSITORY_SRC}:${LOCAL_SRC}|${LOCAL_SRC})$`);
+var NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
+var HOLDING_TYPE = "[a-z][a-z0-9-]{0,31}";
+var HOLDING_VALUE = "[A-Za-z0-9:._/@-]{1,128}";
+var HOLDING = new RegExp(`^${HOLDING_TYPE}:${HOLDING_VALUE}$`);
+var REPORT_HORIZON_MS = 6 * 36e5;
+var NUM = "number";
+var BOOL = "boolean";
+var PR = "pr";
+var TEXT = "text";
+var COMMON = { pr: PR, exit_code: NUM, note: TEXT };
+var DETAIL_SCHEMAS = {
+  orient: { ...COMMON },
+  implement: { ...COMMON },
+  "local-verify": { ...COMMON, passed: BOOL },
+  "open-pr": { ...COMMON },
+  push: { ...COMMON, branch: TEXT, sha: TEXT },
+  "ci-wait": { ...COMMON, conclusion: TEXT },
+  "review-round": { ...COMMON, findings: NUM, blocking: NUM, should_fix: NUM, nit: NUM },
+  reviewer: { ...COMMON, agent: TEXT, model: TEXT, substituted_for: TEXT, findings: NUM, blocking: NUM },
+  "fix-findings": { ...COMMON, fixed: NUM, argued: NUM },
+  adjudicate: { ...COMMON, reproduced: BOOL },
+  merge: { ...COMMON, sha: TEXT },
+  reconcile: { ...COMMON, archived: NUM },
+  "status-write": { ...COMMON, status: TEXT, item: TEXT },
+  "decision-packet": { ...COMMON, item: TEXT },
+  other: { ...COMMON }
+};
+var displayLine = (limit) => new RegExp(`^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]{1,${limit}}$`, "u");
+var DEPENDENCY_EVIDENCE = displayLine(200);
+var DECISION_OPTION_LABEL = displayLine(100);
+var CAPABILITY_NAME = new RegExp(`^(?:${NAME.source}|${HOLDING.source.slice(1, -1)})$`);
+var DECISION_QUESTION = displayLine(300);
+var VALID_FOR = { default_s: 3600, state_s: 24 * 3600, measure_s: 31 * 24 * 3600 };
+
+// src/shared/std.mjs
+var str = (extra = {}) => ({ type: "string", minLength: 1, maxLength: 256, ...extra });
+var sha = str({ pattern: "^[0-9a-f]{40}([0-9a-f]{24})?$" });
+var repository = str({ description: "the repository as the course names it" });
+var closed = (properties, required) => ({ type: "object", additionalProperties: false, properties, required });
+var STD = Object.freeze({
+  "std:git.commit@1": {
+    ...closed({ repository, sha }, ["repository", "sha"]),
+    "x-baton-view": { title: "a commit in {/repository}", summary: "{/sha}", fields: [{ label: "sha", pointer: "/sha", as: "text" }] }
+  },
+  "std:git.file@1": {
+    ...closed({ repository, commit: sha, path: str(), blob: sha }, ["repository", "commit", "path"]),
+    "x-baton-view": { title: "{/path}", summary: "at {/commit} in {/repository}", fields: [{ label: "path", pointer: "/path", as: "text" }] }
+  },
+  "std:forge.change@1": {
+    ...closed({
+      repository,
+      number: { type: "integer", minimum: 1 },
+      url: str({ format: "uri" }),
+      head_sha: sha,
+      state: { type: "string", enum: ["open", "closed", "merged", "draft"] }
+    }, ["repository", "number", "url", "head_sha", "state"]),
+    "x-baton-view": {
+      title: "change #{/number} in {/repository}",
+      fields: [
+        { label: "state", pointer: "/state", as: "status", tones: { open: "info", merged: "ok", closed: "warn", draft: "info" } },
+        { label: "url", pointer: "/url", as: "link" },
+        { label: "head", pointer: "/head_sha", as: "text" }
+      ]
+    }
+  },
+  "std:forge.comment@1": {
+    ...closed({ url: str({ format: "uri" }), change: str({ format: "uri" }), author: str() }, ["url"]),
+    "x-baton-view": { title: "a comment", fields: [{ label: "url", pointer: "/url", as: "link" }, { label: "author", pointer: "/author", as: "text" }] }
+  },
+  "std:forge.check@1": {
+    ...closed({
+      repository,
+      sha,
+      name: str(),
+      conclusion: { type: "string", enum: ["success", "failure", "neutral", "cancelled", "skipped", "timed_out", "action_required"] },
+      check_id: str()
+    }, ["repository", "sha", "name", "conclusion"]),
+    "x-baton-view": {
+      title: "{/name}",
+      summary: "a check in {/repository} at {/sha}",
+      fields: [{ label: "conclusion", pointer: "/conclusion", as: "status", tones: {
+        success: "ok",
+        failure: "bad",
+        timed_out: "bad",
+        action_required: "warn",
+        cancelled: "warn",
+        skipped: "info",
+        neutral: "info"
+      } }]
+    }
+  },
+  "std:object@1": {
+    ...closed({
+      uri: str({ format: "uri" }),
+      digest: str({ pattern: "^sha256:[0-9a-f]{64}$" }),
+      media_type: str(),
+      size: { type: "integer", minimum: 0 }
+    }, ["uri", "digest", "media_type", "size"]),
+    "x-baton-view": {
+      title: "{/media_type}",
+      summary: "{/digest}",
+      fields: [{ label: "size", pointer: "/size", as: "number", unit: "bytes" }, { label: "uri", pointer: "/uri", as: "link" }]
+    }
+  },
+  "std:url@1": {
+    ...closed({ url: str({ format: "uri" }) }, ["url"]),
+    "x-baton-view": { title: "a url", fields: [{ label: "url", pointer: "/url", as: "link" }] }
+  },
+  "std:effect@1": {
+    ...closed({ kind: str(), ref: str(), at: str({ format: "date-time" }) }, ["kind", "at"]),
+    "x-baton-view": { title: "{/kind}", fields: [{ label: "at", pointer: "/at", as: "time" }, { label: "ref", pointer: "/ref", as: "text" }] }
+  },
+  // R-BTN-116: a person's answer to a person leg — `{id, leg, option, reached, ref?, answered_by?,
+  // commit?}`. `ref` names the answer for R-BTN-39's idempotence and is required of a sync
+  // attestation (the commit that wrote it), optional of a person's own; the fields are checked
+  // against the leg's question and options when the answer is applied, not by this shape.
+  "std:decision@1": {
+    ...closed({
+      id: str(),
+      leg: str(),
+      option: str(),
+      reached: str(),
+      ref: str(),
+      answered_by: str(),
+      commit: sha
+    }, ["id", "leg", "option", "reached"]),
+    "x-baton-view": { title: "{/option}", summary: "decision {/id}", fields: [{ label: "answered by", pointer: "/answered_by", as: "text" }, { label: "reached", pointer: "/reached", as: "text" }, { label: "leg", pointer: "/leg", as: "text" }] }
+  },
+  "std:review-question@1": {
+    ...closed({
+      finding: str({ maxLength: 300 }),
+      question: str({ maxLength: 300 }),
+      options: { type: "array", minItems: 2, maxItems: 4, items: str({ maxLength: 100 }) },
+      recommended: { type: "integer", minimum: 0, maximum: 3 }
+    }, ["finding", "question", "options", "recommended"]),
+    "x-baton-view": { title: "{/question}", fields: [{ label: "finding", pointer: "/finding", as: "text" }] }
+  },
+  "std:ticket-dependency@1": {
+    ...closed({ ticket: str({ maxLength: 64 }), evidence: str({ maxLength: 200 }) }, ["ticket", "evidence"]),
+    "x-baton-view": { title: "Missing prerequisite {/ticket}", fields: [{ label: "evidence", pointer: "/evidence", as: "text" }] }
+  },
+  // B-105: the base an API-capacity resource's schema refines. Not an output schema: a DETAIL
+  // schema in R-BTN-76's subset, which an external resource's readings carry — so it uses only
+  // that subset's keywords (no `pattern`, no `format`) and a fraction in fixed point
+  // (`remaining_permille`). The library's one OPEN schema: a provider's resource schema refines
+  // it by adding fields, so `additionalProperties` is not false and a refinement must restate
+  // the base's own bounds (R-BTN-108).
+  "std:api-capacity@1": {
+    type: "object",
+    properties: {
+      window_s: { type: "integer", minimum: 1 },
+      remaining_permille: { type: "integer", minimum: 0, maximum: 1e3 },
+      resets_at_min: { type: "integer", minimum: 0 }
+    },
+    required: ["window_s", "remaining_permille"],
+    "x-baton-view": {
+      title: "API capacity",
+      fields: [
+        { label: "remaining", pointer: "/remaining_permille", as: "gauge", max: 1e3, unit: "\u2030" },
+        { label: "window", pointer: "/window_s", as: "number", unit: "s" },
+        { label: "resets at", pointer: "/resets_at_min", as: "number", unit: "min" }
+      ]
+    }
+  }
+});
+
+// src/shared/protocol.mjs
+var string = { type: "string" };
+var number = { type: "number" };
+var integer = { type: "integer" };
+var boolean = { type: "boolean" };
+var nullable = (schema) => ({ ...schema, type: [schema.type, "null"] });
+var array = (items) => ({ type: "array", items });
+var object = (properties, required = [], additionalProperties = false) => ({ type: "object", properties, required, additionalProperties });
+var textMap = { type: "object", additionalProperties: string };
+var literal = (value) => ({ const: value });
+var output = object({ name: string, schema: string, value: {}, uri: string, digest: string }, ["name", "schema"]);
+var result = {
+  reached: string,
+  next: nullable(string),
+  bars: array(string),
+  session: string,
+  not_before: number,
+  outputs: array(output),
+  suspend: literal(true),
+  end: literal("done"),
+  detail: string,
+  release: string,
+  conclusion: { oneOf: [
+    object({ cause: literal("agent_concluded_idle"), idle_ms: number, quiet_signals: array(string) }, ["cause", "idle_ms", "quiet_signals"]),
+    object({ cause: literal("agent_concluded_absolute"), ceiling_ms: number }, ["cause", "ceiling_ms"])
+  ] },
+  finished_self_loop: boolean
+};
+var request = (op, properties = {}, required = []) => object({ op: literal(op), ...properties }, ["op", ...required]);
+var channel = {
+  raise: request("raise", { type: string, subject: string, body: string, severity: nullable(string), restarts: {}, default: string }, ["type", "subject"]),
+  status: request("status"),
+  output: request("output", { name: string, value: {}, uri: string, digest: string }, ["name"]),
+  done: request("done", { result: object({ reached: string, next: result.next, end: result.end, suspend: result.suspend, release: string, outputs: result.outputs, detail: string }, ["reached"]), reached: string, next: result.next }),
+  release: request("release", { reason: string }, ["reason"]),
+  suspend: request("suspend", { reached: string, next: result.next }, ["reached"])
+};
+var all = ["claim", "offline", "replay"];
+var live = ["claim", "offline"];
+var claim = ["claim"];
+var ctx = {
+  inputs: [array({}), ["claim", "replay"]],
+  ticket: [object({ id: string, home: string, path: nullable(string), version: string, file: string }, ["id", "home"]), all],
+  "claim.id": [nullable(integer), all],
+  "claim.nonce": [nullable(string), all],
+  "claim.station": [nullable(string), all],
+  "claim.offered_leg": [string, claim],
+  leg: [string, all],
+  run: [integer, all],
+  run_id: [string, all],
+  passes: [integer, all],
+  snapshot: [object({ sha: string, path: array(object({ leg: string, reached: string }, ["leg", "reached"])), next: array({}) }, ["sha", "path", "next"]), all],
+  sourced_course: [literal(true), all],
+  sourced_course_id: [string, all],
+  fetched_course: [object({ id: string, blobs: textMap }, ["id", "blobs"]), all],
+  signed_control: [textMap, all],
+  checkout: [string, all],
+  session: [nullable(string), all],
+  state: [string, live],
+  runner: [nullable(integer), live],
+  local_order: [object({ by: string, ran_at: string }, ["by", "ran_at"]), ["offline"]],
+  replay: [object({ recorded: { type: "object" }, against: string }, ["recorded"]), all],
+  reads_only: [literal(true), all],
+  review_store: [string, all],
+  review_head: [string, all],
+  agent_activity: [object({ command: string, paths: array(string) }), all],
+  can_interact: [boolean, all],
+  instructions: [string, all],
+  // In-process values, added by the wrapper; their JS interfaces are not JSON-serialized.
+  signal: [{}, all],
+  raise: [{}, all]
+};
+var baselineStd = ["git.commit", "git.file", "forge.change", "forge.comment", "forge.check", "object", "url", "effect", "decision", "api-capacity"];
+var entry = (kind, name2, schema, since = "baseline", paths) => ({
+  id: `${kind}:${name2}@1`,
+  kind,
+  name: name2,
+  version: 1,
+  schema,
+  since,
+  ...paths ? { paths } : {}
+});
+var PROTOCOL = Object.freeze(Object.fromEntries([
+  ...baselineStd.map((name2) => entry("std", name2, STD[`std:${name2}@1`])),
+  ...["review-question", "ticket-dependency"].map((name2) => entry("std", name2, STD[`std:${name2}@1`], 1)),
+  ...Object.entries(result).map(([name2, schema]) => entry("result", name2, schema, name2 === "finished_self_loop" ? 1 : "baseline")),
+  ...Object.entries(channel).map(([name2, schema]) => entry("channel", name2, schema)),
+  ...Object.entries(ctx).map(([name2, [schema, paths]]) => entry("ctx", name2, schema, name2 === "claim.offered_leg" ? 1 : "baseline", paths))
+].map((e) => [e.id, e])));
+var protocolEntry = (id) => Object.hasOwn(PROTOCOL, id) ? PROTOCOL[id] : void 0;
+var protocolCapability = ({ kind, name: name2, version: version2 }) => `runner:${kind}:${name2.replace(/[_.]/g, "-")}.${version2}`;
+var protocolCapabilities = (entries = Object.values(PROTOCOL)) => entries.filter((e) => e.since !== "baseline").map(protocolCapability);
+
+// src/defaults/protocol-needs.ts
+var IDs = (kind, names) => names.map((name2) => `${kind}:${name2}@1`);
+var common = IDs("ctx", ["checkout", "ticket", "leg", "claim.station", "claim.nonce", "run_id", "snapshot", "sourced_course", "signed_control"]);
+var agent = [...IDs("ctx", ["run", "reads_only", "review_store", "review_head", "agent_activity", "instructions", "passes", "signal"]), "result:conclusion@1"];
+var rows = {
+  "create-pr/implement": ["ctx:can_interact@1", "std:ticket-dependency@1"],
+  "create-pr/review": ["ctx:replay@1", "std:review-question@1"],
+  "create-pr/fix": ["ctx:can_interact@1", "ctx:claim.offered_leg@1", "std:git.commit@1"],
+  "create-pr/merge": ["result:finished_self_loop@1"],
+  "create-pr/run-tests": ["result:finished_self_loop@1"]
+};
+function legProtocolIds(course, leg) {
+  const key = `${course}/${leg}`;
+  if (key === "create-pr/archive") return [...common, "result:reached@1", "result:next@1"];
+  return [
+    ...common,
+    ...IDs("result", ["reached", "next", "suspend", "end", "detail", "release", "outputs"]),
+    ...key === "create-pr/run-tests" ? [] : agent,
+    ...rows[key] ?? []
+  ];
+}
+function protocolNeeds(stamp, schemas = [], resolve2 = () => null) {
+  const ids = /* @__PURE__ */ new Set([...stamp, ...schemas.flatMap((id) => baseChain(id, resolve2)).filter((id) => id.startsWith("std:"))]);
+  const entries = [];
+  const unknown2 = [];
+  for (const id of ids) {
+    const entry2 = protocolEntry(id);
+    if (entry2) entries.push(entry2);
+    else unknown2.push(id);
+  }
+  return { capabilities: protocolCapabilities(entries), unknown: unknown2 };
+}
+function legCapabilities(course, leg, existing = []) {
+  const { capabilities, unknown: unknown2 } = protocolNeeds(legProtocolIds(course, leg));
+  if (unknown2.length) throw new Error(`${course}/${leg} lists unknown protocol entries: ${unknown2.join(", ")}`);
+  return [.../* @__PURE__ */ new Set([...existing, ...capabilities])];
+}
+
+// src/defaults/protocol-access.ts
+function used(leg, id) {
+  const [course, name2] = leg.split("/");
+  if (process.env.BATON_TEST_PROTOCOL_LOG) appendFileSync(process.env.BATON_TEST_PROTOCOL_LOG, `${JSON.stringify([leg, id])}
+`);
+  if (legProtocolIds(course, name2).includes(id)) return;
+  const message = `baton: ${leg} uses undeclared protocol entry ${id}`;
+  if (process.env.VITEST === "true") throw new Error(message);
+  process.stderr.write(`${message}
+`);
+}
+function protocolCtx(leg, name2, ctx2) {
+  used(leg, `ctx:${name2}@1`);
+  if (name2 === "claim.station") return ctx2.claim?.station;
+  if (name2 === "claim.nonce") return ctx2.claim?.nonce;
+  if (name2 === "claim.offered_leg") return ctx2.claim?.offered_leg;
+  return ctx2[name2];
+}
+function standardCtx(leg, ctx2) {
+  return {
+    get workdir() {
+      return protocolCtx(leg, "checkout", ctx2);
+    },
+    get item() {
+      return protocolCtx(leg, "ticket", ctx2);
+    },
+    get station() {
+      return protocolCtx(leg, "claim.station", ctx2);
+    },
+    get nonce() {
+      return protocolCtx(leg, "claim.nonce", ctx2);
+    },
+    get offeredLeg() {
+      return protocolCtx(leg, "claim.offered_leg", ctx2);
+    },
+    get legName() {
+      return protocolCtx(leg, "leg", ctx2);
+    },
+    get runId() {
+      return protocolCtx(leg, "run_id", ctx2);
+    },
+    get pinnedSnapshot() {
+      return protocolCtx(leg, "snapshot", ctx2);
+    },
+    get signedControl() {
+      return protocolCtx(leg, "signed_control", ctx2);
+    },
+    get abortSignal() {
+      return protocolCtx(leg, "signal", ctx2);
+    },
+    get runNumber() {
+      return protocolCtx(leg, "run", ctx2);
+    },
+    get passCount() {
+      return protocolCtx(leg, "passes", ctx2);
+    },
+    get interactive() {
+      return protocolCtx(leg, "can_interact", ctx2);
+    },
+    get readOnly() {
+      return protocolCtx(leg, "reads_only", ctx2);
+    },
+    get reviewHead() {
+      return protocolCtx(leg, "review_head", ctx2);
+    },
+    get reviewStore() {
+      return protocolCtx(leg, "review_store", ctx2);
+    },
+    get activity() {
+      return protocolCtx(leg, "agent_activity", ctx2);
+    },
+    get replayAgainst() {
+      return protocolCtx(leg, "replay", ctx2)?.against;
+    },
+    get sourced() {
+      return protocolCtx(leg, "sourced_course", ctx2);
+    },
+    get instructionFile() {
+      return protocolCtx(leg, "instructions", ctx2);
+    },
+    decision_answers: ctx2.decision_answers,
+    previous_attempts: ctx2.previous_attempts,
+    displaced: ctx2.displaced,
+    evidence: ctx2.evidence,
+    graph: ctx2.graph,
+    default_branch: ctx2.default_branch,
+    forge_home: ctx2.forge_home,
+    forge_repositories: ctx2.forge_repositories
+  };
+}
 
 // src/defaults/push-failure.ts
 import { setTimeout as wait } from "node:timers/promises";
@@ -7057,104 +7516,62 @@ var FORGE_SHAPES = {
 var FORGES = Object.keys(FORGE_SHAPES);
 var DEFAULT_FORGE = FORGES.find((f) => FORGE_SHAPES[f].defaultOrigin !== null);
 var PR_FORGES = FORGES.filter((f) => FORGE_SHAPES[f].pr !== null);
-var number = "(\\d{1,9})";
-var suffix = (forge) => `${FORGE_SHAPES[forge].pr}${number}`;
+var number2 = "(\\d{1,9})";
+var suffix = (forge) => `${FORGE_SHAPES[forge].pr}${number2}`;
 var PR_URL = new RegExp(`^https?://[^/\\s?#]+(?:${PR_FORGES.map((forge) => {
   const [min, max] = FORGE_SHAPES[forge].depth;
   return `((?:/[A-Za-z0-9_.-]{1,100}){${min},${max}})${suffix(forge)}`;
 }).join("|")})$`);
 
-// src/shared/schema.mjs
-var SCHEMA_MAX_BYTES = 32 * 1024;
-
-// src/shared/vocabulary.mjs
-var CAPABILITIES = [
-  "authentication",
-  // a signed-in product session (the OAuth round-trip is done)
-  "llm-call",
-  // a working provider round (key + transport, relayed or browser-direct)
-  "create-pr",
-  // a GitHub write identity (fork/branch/PR)
-  "drivable-browser"
-  // an agent-driven Chromium with network/console observation
-];
-var ROLES = {
-  "agent-venue": ["authentication", "llm-call", "create-pr", "drivable-browser"]
-};
-var RESOURCES = [
-  "none",
-  "terraform",
-  "npm-publish",
-  // A NEW package's first publish: the trusted-publisher binding on npmjs.com is set by a
-  // scope admin by hand. A version bump of an existing package is `npm-publish`, which the
-  // agent line holds (bump + merge; CI publishes through OIDC after the release approval).
-  "npm-scope-admin",
-  "mcp-chrome",
-  "local-host",
-  "real-iphone",
-  "gcloud-admin",
-  "github-admin",
-  // BATON_SPEC (2026-10-13): authority on the Cloudflare account behind
-  // baton.immediately.run — Workers, Durable Objects, DNS routes, Access, the plan.
-  "cloudflare-admin",
-  // BATON_SPEC: a session registered with Baton — a runner token for its host and a
-  // running sidecar. Agent-held once the fleet is provisioned (AGENT_HOLDS).
-  "baton-worker",
-  "human-operator",
-  // R3-671/672: the standing venue — a ROLE per the 2026-09-22 model; clause-valid
-  // during the sweep (items still naming it translate to capabilities).
-  "agent-venue"
-];
-var CLAUSE_NAMES = [.../* @__PURE__ */ new Set([...CAPABILITIES, ...Object.keys(ROLES), ...RESOURCES])];
-var AGENT_HOLDS = /* @__PURE__ */ new Set([...CAPABILITIES, "agent-venue", "mcp-chrome", "local-host", "npm-publish", "baton-worker", "none"]);
-
-// src/core/course.ts
-var VOCABULARY = /* @__PURE__ */ new Set([...Object.keys(ROLES), ...Object.values(ROLES).flat(), "human-operator", "none"]);
-var EXPIRES_AFTER_MAX = 30 * 86400;
-
-// src/core/validate.ts
-var REPOSITORY_SRC = "[a-z][a-z0-9-]{0,39}";
-var LOCAL_SRC = "[A-Za-z0-9][A-Za-z0-9._-]{0,63}";
-var REPOSITORY_ID = new RegExp(`^${REPOSITORY_SRC}$`);
-var LOCAL_ID = new RegExp(`^${LOCAL_SRC}$`);
-var TICKET_ID = new RegExp(`^(${REPOSITORY_SRC}):(${LOCAL_SRC})$`);
-var DEPENDENCY_ID = new RegExp(`^(?:${REPOSITORY_SRC}:${LOCAL_SRC}|${LOCAL_SRC})$`);
-var NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
-var HOLDING_TYPE = "[a-z][a-z0-9-]{0,31}";
-var HOLDING_VALUE = "[A-Za-z0-9:._/@-]{1,128}";
-var HOLDING = new RegExp(`^${HOLDING_TYPE}:${HOLDING_VALUE}$`);
-var REPORT_HORIZON_MS = 6 * 36e5;
-var NUM = "number";
-var BOOL = "boolean";
-var PR = "pr";
-var TEXT = "text";
-var COMMON = { pr: PR, exit_code: NUM, note: TEXT };
-var DETAIL_SCHEMAS = {
-  orient: { ...COMMON },
-  implement: { ...COMMON },
-  "local-verify": { ...COMMON, passed: BOOL },
-  "open-pr": { ...COMMON },
-  push: { ...COMMON, branch: TEXT, sha: TEXT },
-  "ci-wait": { ...COMMON, conclusion: TEXT },
-  "review-round": { ...COMMON, findings: NUM, blocking: NUM, should_fix: NUM, nit: NUM },
-  reviewer: { ...COMMON, agent: TEXT, model: TEXT, substituted_for: TEXT, findings: NUM, blocking: NUM },
-  "fix-findings": { ...COMMON, fixed: NUM, argued: NUM },
-  adjudicate: { ...COMMON, reproduced: BOOL },
-  merge: { ...COMMON, sha: TEXT },
-  reconcile: { ...COMMON, archived: NUM },
-  "status-write": { ...COMMON, status: TEXT, item: TEXT },
-  "decision-packet": { ...COMMON, item: TEXT },
-  other: { ...COMMON }
-};
-var displayLine = (limit) => new RegExp(`^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]{1,${limit}}$`, "u");
-var DEPENDENCY_EVIDENCE = displayLine(200);
-var DECISION_OPTION_LABEL = displayLine(100);
-var CAPABILITY_NAME = new RegExp(`^(?:${NAME.source}|${HOLDING.source.slice(1, -1)})$`);
-var DECISION_QUESTION = displayLine(300);
-var VALID_FOR = { default_s: 3600, state_s: 24 * 3600, measure_s: 31 * 24 * 3600 };
-
 // src/defaults/course-pr.ts
+var DEFAULT_CREATE_PR_REVIEW_ROUNDS = 3;
 var CREATE_PR_ASK_DEADLINE_S = 3 * 60 * 60;
+var CREATE_PR_COURSE = {
+  start: "filed",
+  start_leg: "implement",
+  end: ["merged", "archived"],
+  short_waits: ["ci"],
+  // B-429 (R-BTN-121): a leg needs a class of model; the runner's executor resolves it.
+  capability_types: {
+    inference: { description: "a class of model a leg's agent needs; the runner's executor resolves it to a model", values: "^[a-z][a-z0-9-]{0,31}$", from: "executor" }
+  },
+  // B-110: the deterministic gate's script — `npm run <test_script>` in the checkout.
+  test_script: "test",
+  stations: {
+    filed: { label: "Filed, no PR yet" },
+    "pr-open": { label: "PR open" },
+    reviewed: { label: "Reviewed" },
+    fixed: { label: "Findings addressed" },
+    adjudicated: { label: "Open findings adjudicated" },
+    merged: { label: "Merged" },
+    delivered: { label: "Found already delivered" },
+    confirmed: { label: "Already delivered, confirmed by a person" },
+    archived: { label: "Confirmed ticket archived" }
+  },
+  legs: {
+    implement: { from: ["filed"], to: ["pr-open", "delivered"], max_duration: CREATE_PR_ASK_DEADLINE_S, requires: { capabilities: legCapabilities("create-pr", "implement", ["inference:codegen-implement"]) }, label: "Implement it and open the PR, or find it delivered", suspend_output: { name: "implement-dependency", schema: TICKET_DEPENDENCY_SCHEMA } },
+    "run-tests": { requires: { capabilities: legCapabilities("create-pr", "run-tests") }, from: ["pr-open", "fixed", "reviewed", "adjudicated"], to: ["pr-open", "fixed", "reviewed", "adjudicated", "merged"], max_runs: 30, autonomous: true, label: "Run the deterministic tests" },
+    // B-419: review can leave `reviewed` when no fix is needed. A granted round with open
+    // findings goes through fix and the gate first; the answer itself grants its one review.
+    // B-30's `no_chain_from: [implement, fix]` was lifted on 2026-11-25 (the owner: it does not
+    // make sense now that legs are sandboxed and isolated); a deployment with one runner could
+    // review nothing. The review instructions still ask for a different model when one is offered.
+    review: { from: ["pr-open", "fixed", "reviewed"], to: "reviewed", max_runs: DEFAULT_CREATE_PR_REVIEW_ROUNDS, autonomous: true, requires: { capabilities: legCapabilities("create-pr", "review", ["inference:review"]) }, passes: { count: 2, on: "first-run" }, label: "Review round" },
+    "review-resolution": { from: ["fixed"], to: "reviewed", max_runs: 30, autonomous: true, requires: { capabilities: ["inference:review"] }, label: "Review the merge conflict resolution" },
+    fix: { from: ["reviewed", "pr-open", "fixed", "adjudicated"], to: ["fixed", "merged"], max_runs: 30, max_duration: CREATE_PR_ASK_DEADLINE_S, requires: { capabilities: legCapabilities("create-pr", "fix", ["inference:codegen-implement"]) }, label: "Fix or answer the findings" },
+    adjudicate: { from: ["reviewed", "fixed"], to: "adjudicated", autonomous: true, label: "The owner answers the last round" },
+    merge: { from: ["reviewed", "adjudicated"], to: ["reviewed", "adjudicated", "merged"], max_runs: 30, autonomous: true, requires: { capabilities: legCapabilities("create-pr", "merge", ["inference:codegen-implement"]) }, label: "Merge and close the ticket" },
+    // B-257: the person's confirmation — no runner is offered it (R-BTN-116); its options are
+    // its outcomes, `confirmed` and `filed`.
+    confirm: { from: ["delivered"], to: ["confirmed", "filed"], kind: "person", asks: "owner", answer_source: "person", max_runs: 3, label: "A person confirms it was already delivered" },
+    archive: { from: ["confirmed"], to: "archived", requires: { capabilities: ["runner:claim-evidence"] }, label: "Archive the confirmed ticket" },
+    "opened-by-hand": { from: ["filed"], to: "pr-open", arrives: { fact: "pr-opened", next: "run-tests" } },
+    "reviewed-by-hand": { from: ["pr-open", "fixed", "reviewed"], to: "reviewed", max_runs: 3, arrives: { fact: "pr-verdict", next: { approve: "merge", changes: "fix" } } },
+    "fixed-by-hand": { from: ["pr-open", "reviewed", "fixed"], to: "fixed", max_runs: 3, arrives: { fact: "pr-pushed", next: "run-tests" } },
+    "merged-by-hand": { from: ["filed", "pr-open", "fixed", "reviewed", "adjudicated"], to: "merged", arrives: { fact: "pr-merged" } },
+    reconcile: { from: ["filed", "pr-open", "fixed", "reviewed", "adjudicated"], max_runs: 3, reconciles: { to: { "pr-open": "run-tests", fixed: "run-tests", reviewed: "merge", merged: null, delivered: "confirm" } } }
+  }
+};
 
 // src/shared/mask.mjs
 var BEARER_TOKEN = /(?<![A-Za-z0-9_])(brt|bak|bmcp|bps|bds|bmo|bmr|bor)_[A-Za-z0-9_-]*/g;
@@ -7217,13 +7634,13 @@ var prefixTable = (length, charAt) => {
 };
 function literalSpans(text5, literals) {
   const found = [];
-  for (const literal2 of literals) {
-    const n = literal2.length;
+  for (const literal3 of literals) {
+    const n = literal3.length;
     if (n === 0) continue;
-    const p = n - prefixTable(n, (i2) => literal2.charCodeAt(i2))[n];
+    const p = n - prefixTable(n, (i2) => literal3.charCodeAt(i2))[n];
     let from = 0;
     while (from <= text5.length - n) {
-      const i2 = text5.indexOf(literal2, from);
+      const i2 = text5.indexOf(literal3, from);
       if (i2 < 0) break;
       let j = i2 + n;
       while (j < text5.length && text5.charCodeAt(j) === text5.charCodeAt(j - p)) j++;
@@ -7272,7 +7689,7 @@ function verificationCause(error, extraSecrets = []) {
 }
 
 // src/defaults/forges/rest.ts
-var sha = (v) => typeof v === "string" && /^[a-f0-9]{40}$/.test(v);
+var sha2 = (v) => typeof v === "string" && /^[a-f0-9]{40}$/.test(v);
 var prNumber = (v) => typeof v === "number" && Number.isInteger(v) && v > 0 && v <= 999999999;
 var immutableId = (id) => typeof id === "number" && Number.isSafeInteger(id) && id > 0;
 var sameRepository = (head, base) => immutableId(head) && head === base;
@@ -7284,9 +7701,9 @@ function field(v, ...keys2) {
   }
   return at2;
 }
-function openRef(number3, branch, oid) {
-  if (!prNumber(number3) || typeof branch !== "string" || !branch || branch.length > 1024 || !sha(oid)) throw new Error("malformed PR head");
-  return { number: number3, headRefName: branch, headRefOid: oid };
+function openRef(number4, branch, oid) {
+  if (!prNumber(number4) || typeof branch !== "string" || !branch || branch.length > 1024 || !sha2(oid)) throw new Error("malformed PR head");
+  return { number: number4, headRefName: branch, headRefOid: oid };
 }
 
 // src/defaults/forges/index.ts
@@ -7324,7 +7741,7 @@ var ADAPTERS = {
     head: (p) => pullHead(p),
     openQuery: "state=open",
     cli: true,
-    attest: { commit: (path, sha2) => `/repos/${path}/commits/${sha2}`, evidence: githubEvidence, witness: (path, sha2) => `/repos/${path}/commits/${sha2}/comments` },
+    attest: { commit: (path, sha3) => `/repos/${path}/commits/${sha3}`, evidence: githubEvidence, witness: (path, sha3) => `/repos/${path}/commits/${sha3}/comments` },
     protectedRefusal: (s) => /GH006/i.test(s) || /GH013/i.test(s) && !/secret|push protection/i.test(s) && /pull request|update rule|required status check/i.test(s)
   },
   gitlab: {
@@ -7497,19 +7914,19 @@ var ancestor = (a, b, run2, checkout) => {
   }
 };
 function resolveDelivered(shas, ref2, checkout, run2) {
-  return shas.map((sha2) => {
-    if (!/^[0-9a-f]{7,40}$/.test(sha2)) throw new LegError("error.contract-output", "invalid delivered commit id");
+  return shas.map((sha3) => {
+    if (!/^[0-9a-f]{7,40}$/.test(sha3)) throw new LegError("error.contract-output", "invalid delivered commit id");
     let full;
     try {
-      full = run2("git", ["rev-parse", "--verify", "--quiet", `${sha2}^{commit}`], checkout).trim();
+      full = run2("git", ["rev-parse", "--verify", "--quiet", `${sha3}^{commit}`], checkout).trim();
     } catch (e) {
-      if (e?.status !== 1) throw unread(`could not resolve delivered commit ${sha2}`, e);
-      throw new LegError("error.contract-output", `the implement agent answered delivered at ${sha2}, which names no commit this checkout knows \u2014 refused: ${verificationCause(e)}`);
+      if (e?.status !== 1) throw unread(`could not resolve delivered commit ${sha3}`, e);
+      throw new LegError("error.contract-output", `the implement agent answered delivered at ${sha3}, which names no commit this checkout knows \u2014 refused: ${verificationCause(e)}`);
     }
-    if (!/^[0-9a-f]{40}$/.test(full) || !full.startsWith(sha2)) throw new LegError("error.contract-output", `the implement agent answered delivered at ${sha2}, which names no commit this checkout knows \u2014 refused`);
+    if (!/^[0-9a-f]{40}$/.test(full) || !full.startsWith(sha3)) throw new LegError("error.contract-output", `the implement agent answered delivered at ${sha3}, which names no commit this checkout knows \u2014 refused`);
     if (!ancestor(full, ref2, run2, checkout)) {
       const branch = ref2.replace(/^refs\/remotes\/origin\//, "");
-      throw new LegError("error.contract-output", `the implement agent answered delivered at ${sha2}, which is not on ${branch} \u2014 refused: the commit a delivered answer names is on the default branch`);
+      throw new LegError("error.contract-output", `the implement agent answered delivered at ${sha3}, which is not on ${branch} \u2014 refused: the commit a delivered answer names is on the default branch`);
     }
     return full;
   });
@@ -7572,18 +7989,18 @@ function readTicketSettings(root3, where = root3) {
     throw new Error(`.baton/baton.json is not JSON: ${e.message.split("\n")[0]}`);
   }
   const texts = (v) => (Array.isArray(v) ? v : typeof v === "string" && v !== "" ? [v] : []).filter((x) => typeof x === "string" && x.trim() !== "").map((x) => x.trim());
-  const str = (v) => typeof v === "string" && v.trim() !== "" ? v.trim() : void 0;
-  const project2 = str(json.project);
+  const str2 = (v) => typeof v === "string" && v.trim() !== "" ? v.trim() : void 0;
+  const project2 = str2(json.project);
   if (json.project != null && project2 === void 0) throw new Error(".baton/baton.json: project is a project id, not an empty value");
   const legacy_ids = texts(json.legacy_ids);
   return {
-    items: str(json.items),
-    ticket_prefix: str(json.ticket_prefix),
+    items: str2(json.items),
+    ticket_prefix: str2(json.ticket_prefix),
     legacy_ids,
     project: project2,
-    prefixes: prefixesOf(json.prefixes, legacy_ids, str(json.ticket_prefix)),
+    prefixes: prefixesOf(json.prefixes, legacy_ids, str2(json.ticket_prefix)),
     tags: tagsOf(json),
-    projects: str(json.projects) ?? "projects"
+    projects: str2(json.projects) ?? "projects"
   };
 }
 function tagsOf(json) {
@@ -8756,19 +9173,19 @@ function toIdentifier(node2) {
 function toMemberExpression(id) {
   const identifiers = id.split(".");
   let index2 = -1;
-  let result;
+  let result2;
   while (++index2 < identifiers.length) {
     const prop = name(identifiers[index2]) ? { type: "Identifier", name: identifiers[index2] } : { type: "Literal", value: identifiers[index2] };
-    result = result ? {
+    result2 = result2 ? {
       type: "MemberExpression",
-      object: result,
+      object: result2,
       property: prop,
       computed: Boolean(index2 && prop.type === "Literal"),
       optional: false
     } : prop;
   }
-  ok(result, "always a result");
-  return result;
+  ok(result2, "always a result");
+  return result2;
 }
 function create(from, to) {
   const fields = ["start", "end", "loc", "range", "comments"];
@@ -9988,25 +10405,25 @@ function recmaStringify(options) {
   this.compiler = compiler2;
   function compiler2(tree, file) {
     const settings = { ...self2.data("settings"), ...options };
-    const result = toJs(tree, {
+    const result2 = toJs(tree, {
       SourceMapGenerator: settings.SourceMapGenerator,
       filePath: file.path || "unknown.js",
       handlers: settings.handlers
     });
-    file.map = result.map;
-    return result.value;
+    file.map = result2.map;
+    return result2.value;
   }
 }
 
 // node_modules/hast-util-to-estree/lib/handlers/comment.js
 function comment(node2, state) {
-  const result = { type: "Block", value: node2.value };
-  state.inherit(node2, result);
-  state.comments.push(result);
+  const result2 = { type: "Block", value: node2.value };
+  state.inherit(node2, result2);
+  state.comments.push(result2);
   const expression = {
     type: "JSXEmptyExpression",
     // @ts-expect-error: `comments` is custom.
-    comments: [Object.assign({}, result, { leading: false, trailing: true })]
+    comments: [Object.assign({}, result2, { leading: false, trailing: true })]
   };
   state.patch(node2, expression);
   const container = { type: "JSXExpressionContainer", expression };
@@ -10094,19 +10511,19 @@ Info.prototype.space = void 0;
 // node_modules/property-information/lib/util/types.js
 var types_exports = {};
 __export(types_exports, {
-  boolean: () => boolean,
+  boolean: () => boolean2,
   booleanish: () => booleanish,
   commaOrSpaceSeparated: () => commaOrSpaceSeparated,
   commaSeparated: () => commaSeparated,
-  number: () => number2,
+  number: () => number3,
   overloadedBoolean: () => overloadedBoolean,
   spaceSeparated: () => spaceSeparated
 });
 var powers = 0;
-var boolean = increment();
+var boolean2 = increment();
 var booleanish = increment();
 var overloadedBoolean = increment();
-var number2 = increment();
+var number3 = increment();
 var spaceSeparated = increment();
 var commaSeparated = increment();
 var commaOrSpaceSeparated = increment();
@@ -10181,9 +10598,9 @@ var aria = create2({
     ariaAutoComplete: null,
     ariaBusy: booleanish,
     ariaChecked: booleanish,
-    ariaColCount: number2,
-    ariaColIndex: number2,
-    ariaColSpan: number2,
+    ariaColCount: number3,
+    ariaColIndex: number3,
+    ariaColSpan: number3,
     ariaControls: spaceSeparated,
     ariaCurrent: null,
     ariaDescribedBy: spaceSeparated,
@@ -10200,7 +10617,7 @@ var aria = create2({
     ariaKeyShortcuts: null,
     ariaLabel: null,
     ariaLabelledBy: spaceSeparated,
-    ariaLevel: number2,
+    ariaLevel: number3,
     ariaLive: null,
     ariaModal: booleanish,
     ariaMultiLine: booleanish,
@@ -10208,21 +10625,21 @@ var aria = create2({
     ariaOrientation: null,
     ariaOwns: spaceSeparated,
     ariaPlaceholder: null,
-    ariaPosInSet: number2,
+    ariaPosInSet: number3,
     ariaPressed: booleanish,
     ariaReadOnly: booleanish,
     ariaRelevant: null,
     ariaRequired: booleanish,
     ariaRoleDescription: spaceSeparated,
-    ariaRowCount: number2,
-    ariaRowIndex: number2,
-    ariaRowSpan: number2,
+    ariaRowCount: number3,
+    ariaRowIndex: number3,
+    ariaRowSpan: number3,
     ariaSelected: booleanish,
-    ariaSetSize: number2,
+    ariaSetSize: number3,
     ariaSort: null,
-    ariaValueMax: number2,
-    ariaValueMin: number2,
-    ariaValueNow: number2,
+    ariaValueMax: number3,
+    ariaValueMin: number3,
+    ariaValueNow: number3,
     ariaValueText: null,
     role: null
   },
@@ -10258,43 +10675,43 @@ var html = create2({
     accessKey: spaceSeparated,
     action: null,
     allow: null,
-    allowFullScreen: boolean,
-    allowPaymentRequest: boolean,
-    allowUserMedia: boolean,
-    alpha: boolean,
+    allowFullScreen: boolean2,
+    allowPaymentRequest: boolean2,
+    allowUserMedia: boolean2,
+    alpha: boolean2,
     alt: null,
     as: null,
-    async: boolean,
+    async: boolean2,
     autoCapitalize: null,
     autoComplete: spaceSeparated,
-    autoFocus: boolean,
-    autoPlay: boolean,
+    autoFocus: boolean2,
+    autoPlay: boolean2,
     blocking: spaceSeparated,
     capture: null,
     charSet: null,
-    checked: boolean,
+    checked: boolean2,
     cite: null,
     className: spaceSeparated,
     closedBy: null,
     colorSpace: null,
-    cols: number2,
-    colSpan: number2,
+    cols: number3,
+    colSpan: number3,
     command: null,
     commandFor: null,
     content: null,
     contentEditable: booleanish,
-    controls: boolean,
+    controls: boolean2,
     controlsList: spaceSeparated,
-    coords: number2 | commaSeparated,
+    coords: number3 | commaSeparated,
     crossOrigin: null,
     data: null,
     dateTime: null,
     decoding: null,
-    default: boolean,
-    defer: boolean,
+    default: boolean2,
+    defer: boolean2,
     dir: null,
     dirName: null,
-    disabled: boolean,
+    disabled: boolean2,
     download: overloadedBoolean,
     draggable: booleanish,
     encType: null,
@@ -10304,12 +10721,12 @@ var html = create2({
     formAction: null,
     formEncType: null,
     formMethod: null,
-    formNoValidate: boolean,
+    formNoValidate: boolean2,
     formTarget: null,
     headers: spaceSeparated,
-    height: number2,
+    height: number3,
     hidden: overloadedBoolean,
-    high: number2,
+    high: number3,
     href: null,
     hrefLang: null,
     htmlFor: spaceSeparated,
@@ -10317,15 +10734,15 @@ var html = create2({
     id: null,
     imageSizes: null,
     imageSrcSet: null,
-    inert: boolean,
+    inert: boolean2,
     inputMode: null,
     integrity: null,
     is: null,
-    isMap: boolean,
+    isMap: boolean2,
     itemId: null,
     itemProp: spaceSeparated,
     itemRef: spaceSeparated,
-    itemScope: boolean,
+    itemScope: boolean2,
     itemType: spaceSeparated,
     kind: null,
     label: null,
@@ -10333,21 +10750,21 @@ var html = create2({
     language: null,
     list: null,
     loading: null,
-    loop: boolean,
-    low: number2,
+    loop: boolean2,
+    low: number3,
     manifest: null,
     max: null,
-    maxLength: number2,
+    maxLength: number3,
     media: null,
     method: null,
     min: null,
-    minLength: number2,
-    multiple: boolean,
-    muted: boolean,
+    minLength: number3,
+    multiple: boolean2,
+    muted: boolean2,
     name: null,
     nonce: null,
-    noModule: boolean,
-    noValidate: boolean,
+    noModule: boolean2,
+    noValidate: boolean2,
     onAbort: null,
     onAfterPrint: null,
     onAuxClick: null,
@@ -10436,56 +10853,56 @@ var html = create2({
     onVolumeChange: null,
     onWaiting: null,
     onWheel: null,
-    open: boolean,
-    optimum: number2,
+    open: boolean2,
+    optimum: number3,
     pattern: null,
     ping: spaceSeparated,
     placeholder: null,
-    playsInline: boolean,
+    playsInline: boolean2,
     popover: null,
     popoverTarget: null,
     popoverTargetAction: null,
     poster: null,
     preload: null,
-    readOnly: boolean,
+    readOnly: boolean2,
     referrerPolicy: null,
     rel: spaceSeparated,
-    required: boolean,
-    reversed: boolean,
-    rows: number2,
-    rowSpan: number2,
+    required: boolean2,
+    reversed: boolean2,
+    rows: number3,
+    rowSpan: number3,
     sandbox: spaceSeparated,
     scope: null,
-    scoped: boolean,
-    seamless: boolean,
-    selected: boolean,
-    shadowRootClonable: boolean,
-    shadowRootCustomElementRegistry: boolean,
-    shadowRootDelegatesFocus: boolean,
+    scoped: boolean2,
+    seamless: boolean2,
+    selected: boolean2,
+    shadowRootClonable: boolean2,
+    shadowRootCustomElementRegistry: boolean2,
+    shadowRootDelegatesFocus: boolean2,
     shadowRootMode: null,
-    shadowRootSerializable: boolean,
+    shadowRootSerializable: boolean2,
     shape: null,
-    size: number2,
+    size: number3,
     sizes: null,
     slot: null,
-    span: number2,
+    span: number3,
     spellCheck: booleanish,
     src: null,
     srcDoc: null,
     srcLang: null,
     srcSet: null,
-    start: number2,
+    start: number3,
     step: null,
     style: null,
-    tabIndex: number2,
+    tabIndex: number3,
     target: null,
     title: null,
     translate: null,
     type: null,
-    typeMustMatch: boolean,
+    typeMustMatch: boolean2,
     useMap: null,
     value: booleanish,
-    width: number2,
+    width: number3,
     wrap: null,
     writingSuggestions: null,
     // Legacy.
@@ -10502,11 +10919,11 @@ var html = create2({
     // `<body>`. Use CSS `background-image` instead
     bgColor: null,
     // `<body>` and table elements. Use CSS `background-color` instead
-    border: number2,
+    border: number3,
     // `<table>`. Use CSS `border-width` instead,
     borderColor: null,
     // `<table>`. Use CSS `border-color` instead,
-    bottomMargin: number2,
+    bottomMargin: number3,
     // `<body>`
     cellPadding: null,
     // `<table>`
@@ -10528,9 +10945,9 @@ var html = create2({
     // `<object>`
     color: null,
     // `<font>` and `<hr>`. Use CSS instead
-    compact: boolean,
+    compact: boolean2,
     // Lists. Use CSS to reduce space between items instead
-    declare: boolean,
+    declare: boolean2,
     // `<object>`
     event: null,
     // `<script>`
@@ -10540,9 +10957,9 @@ var html = create2({
     // `<table>`
     frameBorder: null,
     // `<iframe>`. Use CSS `border` instead
-    hSpace: number2,
+    hSpace: number3,
     // `<img>` and `<object>`
-    leftMargin: number2,
+    leftMargin: number3,
     // `<body>`
     link: null,
     // `<body>`. Use CSS `a:link {color: *}` instead
@@ -10550,17 +10967,17 @@ var html = create2({
     // `<frame>`, `<iframe>`, and `<img>`. Use an `<a>`
     lowSrc: null,
     // `<img>`. Use a `<picture>`
-    marginHeight: number2,
+    marginHeight: number3,
     // `<body>`
-    marginWidth: number2,
+    marginWidth: number3,
     // `<body>`
-    noResize: boolean,
+    noResize: boolean2,
     // `<frame>`
-    noHref: boolean,
+    noHref: boolean2,
     // `<area>`. Use no href instead of an explicit `nohref`
-    noShade: boolean,
+    noShade: boolean2,
     // `<hr>`. Use background-color and height instead of borders
-    noWrap: boolean,
+    noWrap: boolean2,
     // `<td>` and `<th>`
     object: null,
     // `<applet>`
@@ -10570,7 +10987,7 @@ var html = create2({
     // `<isindex>`
     rev: null,
     // `<link>`
-    rightMargin: number2,
+    rightMargin: number3,
     // `<body>`
     rules: null,
     // `<table>`
@@ -10584,7 +11001,7 @@ var html = create2({
     // `<table>`
     text: null,
     // `<body>`. Use CSS `color` instead
-    topMargin: number2,
+    topMargin: number3,
     // `<body>`
     valueType: null,
     // `<param>`
@@ -10594,20 +11011,20 @@ var html = create2({
     // Several. Use CSS `vertical-align` instead
     vLink: null,
     // `<body>`. Use CSS `a:visited {color}` instead
-    vSpace: number2,
+    vSpace: number3,
     // `<img>` and `<object>`
     // Non-standard Properties.
     allowTransparency: null,
     autoCorrect: null,
     autoSave: null,
-    credentialless: boolean,
-    disablePictureInPicture: boolean,
-    disableRemotePlayback: boolean,
+    credentialless: boolean2,
+    disablePictureInPicture: boolean2,
+    disableRemotePlayback: boolean2,
     exportParts: commaSeparated,
     part: spaceSeparated,
     prefix: null,
     property: null,
-    results: number2,
+    results: number3,
     security: null,
     unselectable: null
   },
@@ -10795,27 +11212,27 @@ var svg = create2({
   },
   properties: {
     about: commaOrSpaceSeparated,
-    accentHeight: number2,
+    accentHeight: number3,
     accumulate: null,
     additive: null,
     alignmentBaseline: null,
-    alphabetic: number2,
-    amplitude: number2,
+    alphabetic: number3,
+    amplitude: number3,
     arabicForm: null,
-    ascent: number2,
+    ascent: number3,
     attributeName: null,
     attributeType: null,
-    azimuth: number2,
+    azimuth: number3,
     bandwidth: null,
     baselineShift: null,
     baseFrequency: null,
     baseProfile: null,
     bbox: null,
     begin: null,
-    bias: number2,
+    bias: number3,
     by: null,
     calcMode: null,
-    capHeight: number2,
+    capHeight: number3,
     className: spaceSeparated,
     clip: null,
     clipPath: null,
@@ -10836,26 +11253,26 @@ var svg = create2({
     d: null,
     dataType: null,
     defaultAction: null,
-    descent: number2,
-    diffuseConstant: number2,
+    descent: number3,
+    diffuseConstant: number3,
     direction: null,
     display: null,
     dur: null,
-    divisor: number2,
+    divisor: number3,
     dominantBaseline: null,
-    download: boolean,
+    download: boolean2,
     dx: null,
     dy: null,
     edgeMode: null,
     editable: null,
-    elevation: number2,
+    elevation: number3,
     enableBackground: null,
     end: null,
     event: null,
-    exponent: number2,
+    exponent: number3,
     externalResourcesRequired: null,
     fill: null,
-    fillOpacity: number2,
+    fillOpacity: number3,
     fillRule: null,
     filter: null,
     filterRes: null,
@@ -10885,27 +11302,27 @@ var svg = create2({
     gradientTransform: null,
     gradientUnits: null,
     handler: null,
-    hanging: number2,
+    hanging: number3,
     hatchContentUnits: null,
     hatchUnits: null,
     height: null,
     href: null,
     hrefLang: null,
-    horizAdvX: number2,
-    horizOriginX: number2,
-    horizOriginY: number2,
+    horizAdvX: number3,
+    horizOriginX: number3,
+    horizOriginY: number3,
     id: null,
-    ideographic: number2,
+    ideographic: number3,
     imageRendering: null,
     initialVisibility: null,
     in: null,
     in2: null,
-    intercept: number2,
-    k: number2,
-    k1: number2,
-    k2: number2,
-    k3: number2,
-    k4: number2,
+    intercept: number3,
+    k: number3,
+    k1: number3,
+    k2: number3,
+    k3: number3,
+    k4: number3,
     kernelMatrix: commaOrSpaceSeparated,
     kernelUnitLength: null,
     keyPoints: null,
@@ -10919,7 +11336,7 @@ var svg = create2({
     lengthAdjust: null,
     letterSpacing: null,
     lightingColor: null,
-    limitingConeAngle: number2,
+    limitingConeAngle: number3,
     local: null,
     markerEnd: null,
     markerMid: null,
@@ -10936,7 +11353,7 @@ var svg = create2({
     media: null,
     mediaCharacterEncoding: null,
     mediaContentEncodings: null,
-    mediaSize: number2,
+    mediaSize: number3,
     mediaTime: null,
     method: null,
     min: null,
@@ -11042,12 +11459,12 @@ var svg = create2({
     origin: null,
     overflow: null,
     overlay: null,
-    overlinePosition: number2,
-    overlineThickness: number2,
+    overlinePosition: number3,
+    overlineThickness: number3,
     paintOrder: null,
     panose1: null,
     path: null,
-    pathLength: number2,
+    pathLength: number3,
     patternContentUnits: null,
     patternTransform: null,
     patternUnits: null,
@@ -11057,9 +11474,9 @@ var svg = create2({
     playbackOrder: null,
     pointerEvents: null,
     points: null,
-    pointsAtX: number2,
-    pointsAtY: number2,
-    pointsAtZ: number2,
+    pointsAtX: number3,
+    pointsAtY: number3,
+    pointsAtZ: number3,
     preserveAlpha: null,
     preserveAspectRatio: null,
     primitiveUnits: null,
@@ -11091,8 +11508,8 @@ var svg = create2({
     side: null,
     slope: null,
     snapshotTime: null,
-    specularConstant: number2,
-    specularExponent: number2,
+    specularConstant: number3,
+    specularExponent: number3,
     spreadMethod: null,
     spacing: null,
     startOffset: null,
@@ -11102,30 +11519,30 @@ var svg = create2({
     stitchTiles: null,
     stopColor: null,
     stopOpacity: null,
-    strikethroughPosition: number2,
-    strikethroughThickness: number2,
+    strikethroughPosition: number3,
+    strikethroughThickness: number3,
     string: null,
     stroke: null,
     strokeDashArray: commaOrSpaceSeparated,
     strokeDashOffset: null,
     strokeLineCap: null,
     strokeLineJoin: null,
-    strokeMiterLimit: number2,
-    strokeOpacity: number2,
+    strokeMiterLimit: number3,
+    strokeOpacity: number3,
     strokeWidth: null,
     style: null,
-    surfaceScale: number2,
+    surfaceScale: number3,
     syncBehavior: null,
     syncBehaviorDefault: null,
     syncMaster: null,
     syncTolerance: null,
     syncToleranceDefault: null,
     systemLanguage: commaOrSpaceSeparated,
-    tabIndex: number2,
+    tabIndex: number3,
     tableValues: null,
     target: null,
-    targetX: number2,
-    targetY: number2,
+    targetX: number3,
+    targetY: number3,
     textAnchor: null,
     textDecoration: null,
     textRendering: null,
@@ -11140,22 +11557,22 @@ var svg = create2({
     transformOrigin: null,
     u1: null,
     u2: null,
-    underlinePosition: number2,
-    underlineThickness: number2,
+    underlinePosition: number3,
+    underlineThickness: number3,
     unicode: null,
     unicodeBidi: null,
     unicodeRange: null,
-    unitsPerEm: number2,
+    unitsPerEm: number3,
     values: null,
-    vAlphabetic: number2,
-    vMathematical: number2,
+    vAlphabetic: number3,
+    vMathematical: number3,
     vectorEffect: null,
-    vHanging: number2,
-    vIdeographic: number2,
+    vHanging: number3,
+    vIdeographic: number3,
     version: null,
-    vertAdvY: number2,
-    vertOriginX: number2,
-    vertOriginY: number2,
+    vertAdvY: number3,
+    vertOriginX: number3,
+    vertOriginY: number3,
     viewBox: null,
     viewTarget: null,
     visibility: null,
@@ -11167,7 +11584,7 @@ var svg = create2({
     x1: null,
     x2: null,
     xChannelSelector: null,
-    xHeight: number2,
+    xHeight: number3,
     y: null,
     y1: null,
     y2: null,
@@ -11395,7 +11812,7 @@ function element(node2, state) {
     });
   }
   state.schema = parentSchema;
-  const result = {
+  const result2 = {
     type: "JSXElement",
     openingElement: {
       type: "JSXOpeningElement",
@@ -11409,8 +11826,8 @@ function element(node2, state) {
     } : null,
     children
   };
-  state.inherit(node2, result);
-  return result;
+  state.inherit(node2, result2);
+  return result2;
 }
 function parseStyle(value, tagName) {
   try {
@@ -11494,11 +11911,11 @@ function walk2(node2, state) {
   }
 }
 function slice(state, node2, compareEnd, fields) {
-  const result = [];
+  const result2 = [];
   while (state.comments[state.index] && compare(state.comments[state.index], node2, compareEnd) < 1) {
-    result.push(Object.assign({}, state.comments[state.index++], fields));
+    result2.push(Object.assign({}, state.comments[state.index++], fields));
   }
-  return result;
+  return result2;
 }
 function compare(left, right, compareEnd) {
   const field2 = compareEnd ? "end" : "start";
@@ -11528,9 +11945,9 @@ function mdxExpression(node2, state) {
     expression = { type: "JSXEmptyExpression" };
     state.patch(node2, expression);
   }
-  const result = { type: "JSXExpressionContainer", expression };
-  state.inherit(node2, result);
-  return result;
+  const result2 = { type: "JSXExpressionContainer", expression };
+  state.inherit(node2, result2);
+  return result2;
 }
 
 // node_modules/hast-util-to-estree/lib/handlers/mdx-jsx-element.js
@@ -11594,7 +12011,7 @@ function mdxJsxElement(node2, state) {
     }
   }
   state.schema = parentSchema;
-  const result = node2.name ? {
+  const result2 = node2.name ? {
     type: "JSXElement",
     openingElement: {
       type: "JSXOpeningElement",
@@ -11613,8 +12030,8 @@ function mdxJsxElement(node2, state) {
     closingFragment: { type: "JSXClosingFragment" },
     children
   };
-  state.inherit(node2, result);
-  return result;
+  state.inherit(node2, result2);
+  return result2;
 }
 
 // node_modules/hast-util-to-estree/lib/handlers/mdxjs-esm.js
@@ -11653,23 +12070,23 @@ function root(node2, state) {
       queue = [];
     }
   }
-  const result = {
+  const result2 = {
     type: "JSXFragment",
     openingFragment: { type: "JSXOpeningFragment" },
     closingFragment: { type: "JSXClosingFragment" },
     children: cleanChildren
   };
-  state.inherit(node2, result);
-  return result;
+  state.inherit(node2, result2);
+  return result2;
 }
 
 // node_modules/hast-util-to-estree/lib/handlers/text.js
 function text(node2, state) {
   const value = String(node2.value || "");
   if (value) {
-    const result = { type: "Literal", value };
-    state.inherit(node2, result);
-    const container = { type: "JSXExpressionContainer", expression: result };
+    const result2 = { type: "Literal", value };
+    state.inherit(node2, result2);
+    const container = { type: "JSXExpressionContainer", expression: result2 };
     state.patch(node2, container);
     return container;
   }
@@ -11755,7 +12172,7 @@ function createState(options) {
     comments: [],
     esm: [],
     // Useful functions.
-    all,
+    all: all2,
     createJsxAttributeName,
     createJsxElementName,
     handle,
@@ -11774,7 +12191,7 @@ function unknown(node2) {
   ok("type" in node2);
   throw new Error("Cannot handle unknown node `" + node2.type + "`");
 }
-function all(parent) {
+function all2(parent) {
   const children = parent.children || [];
   let index2 = -1;
   const results = [];
@@ -11784,11 +12201,11 @@ function all(parent) {
     if (ignoreLineBreak && child.type === "text" && child.value === "\n") {
       continue;
     }
-    const result = this.handle(child);
-    if (Array.isArray(result)) {
-      results.push(...result);
-    } else if (result) {
-      results.push(result);
+    const result2 = this.handle(child);
+    if (Array.isArray(result2)) {
+      results.push(...result2);
+    } else if (result2) {
+      results.push(result2);
     }
   }
   return results;
@@ -11864,19 +12281,19 @@ function createJsxNameFromString(name2) {
 // node_modules/hast-util-to-estree/lib/index.js
 function toEstree(tree, options) {
   const state = createState(options || {});
-  let result = state.handle(tree);
+  let result2 = state.handle(tree);
   const body = state.esm;
-  if (result) {
-    if (result.type !== "JSXFragment" && result.type !== "JSXElement") {
-      result = {
+  if (result2) {
+    if (result2.type !== "JSXFragment" && result2.type !== "JSXElement") {
+      result2 = {
         type: "JSXFragment",
         openingFragment: { type: "JSXOpeningFragment" },
         closingFragment: { type: "JSXClosingFragment" },
-        children: [result]
+        children: [result2]
       };
-      state.patch(tree, result);
+      state.patch(tree, result2);
     }
-    const statement = { type: "ExpressionStatement", expression: result };
+    const statement = { type: "ExpressionStatement", expression: result2 };
     state.patch(tree, statement);
     body.push(statement);
   }
@@ -11949,10 +12366,10 @@ function exitMdxExpressionData(token) {
 }
 function handleMdxExpression(node2, parent, state) {
   const value = node2.value || "";
-  const result = state.indentLines(value, function(line, index2, blank) {
+  const result2 = state.indentLines(value, function(line, index2, blank) {
     return (index2 === 0 || blank ? "" : "  ") + line;
   });
-  return "{" + result + "}";
+  return "{" + result2 + "}";
 }
 
 // node_modules/ccount/index.js
@@ -14291,7 +14708,7 @@ var messages = [
 function parseEntities(value, options) {
   const settings = options || {};
   const additional = typeof settings.additional === "string" ? settings.additional.charCodeAt(0) : settings.additional;
-  const result = [];
+  const result2 = [];
   let index2 = 0;
   let lines = -1;
   let queue = "";
@@ -14415,18 +14832,18 @@ function parseEntities(value, options) {
           warning(6, diff);
           reference = characterReferenceInvalid[referenceCode];
         } else {
-          let output = "";
+          let output2 = "";
           if (disallowed(referenceCode)) {
             warning(6, diff);
           }
           if (referenceCode > 65535) {
             referenceCode -= 65536;
-            output += String.fromCharCode(
+            output2 += String.fromCharCode(
               referenceCode >>> (10 & 1023) | 55296
             );
             referenceCode = 56320 | referenceCode & 1023;
           }
-          reference = output + String.fromCharCode(referenceCode);
+          reference = output2 + String.fromCharCode(referenceCode);
         }
       }
       if (reference) {
@@ -14434,7 +14851,7 @@ function parseEntities(value, options) {
         previous2 = now();
         index2 = end - 1;
         column += end - start2 + 1;
-        result.push(reference);
+        result2.push(reference);
         const next = now();
         next.offset++;
         if (settings.reference) {
@@ -14466,7 +14883,7 @@ function parseEntities(value, options) {
       }
     }
   }
-  return result.join("");
+  return result2.join("");
   function now() {
     return {
       line,
@@ -14490,7 +14907,7 @@ function parseEntities(value, options) {
   }
   function flush() {
     if (queue) {
-      result.push(queue);
+      result2.push(queue);
       if (settings.text) {
         settings.text.call(settings.textContext || void 0, queue, {
           start: previous2,
@@ -14526,17 +14943,17 @@ function core(value, options) {
     return value;
   }
   return value.replace(surrogatePairsRegex, surrogate).replace(controlCharactersRegex, basic);
-  function surrogate(pair, index2, all3) {
+  function surrogate(pair, index2, all4) {
     return options.format(
       (pair.charCodeAt(0) - 55296) * 1024 + pair.charCodeAt(1) - 56320 + 65536,
-      all3.charCodeAt(index2 + 2),
+      all4.charCodeAt(index2 + 2),
       options
     );
   }
-  function basic(character, index2, all3) {
+  function basic(character, index2, all4) {
     return options.format(
       character.charCodeAt(0),
-      all3.charCodeAt(index2 + 1),
+      all4.charCodeAt(index2 + 1),
       options
     );
   }
@@ -14890,9 +15307,9 @@ function mdxJsxToMarkdown(options) {
       let index2 = -1;
       while (++index2 < node2.attributes.length) {
         const attribute = node2.attributes[index2];
-        let result;
+        let result2;
         if (attribute.type === "mdxJsxExpressionAttribute") {
-          result = "{" + (attribute.value || "") + "}";
+          result2 = "{" + (attribute.value || "") + "}";
         } else {
           if (!attribute.name) {
             throw new Error("Cannot serialize attribute w/o name");
@@ -14907,9 +15324,9 @@ function mdxJsxToMarkdown(options) {
             const appliedQuote = quoteSmart && ccount(value2, quote) > ccount(value2, alternative) ? alternative : quote;
             right = appliedQuote + stringifyEntitiesLight(value2, { subset: [appliedQuote] }) + appliedQuote;
           }
-          result = left + (right ? "=" : "") + right;
+          result2 = left + (right ? "=" : "") + right;
         }
-        serializedAttributes.push(result);
+        serializedAttributes.push(result2);
       }
     }
     let attributesOnTheirOwnLine = false;
@@ -14982,8 +15399,8 @@ function containerFlow(parent, state, info) {
     const child = children[index2];
     indexStack[indexStack.length - 1] = index2;
     const childInfo = { before: "\n", after: "\n", ...tracker.current() };
-    const result = state.handle(child, parent, state, childInfo);
-    const serializedChild = child.type === "mdxJsxFlowElement" ? result : state.indentLines(result, function(line, _, blank) {
+    const result2 = state.handle(child, parent, state, childInfo);
+    const serializedChild = child.type === "mdxJsxFlowElement" ? result2 : state.indentLines(result2, function(line, _, blank) {
       return (blank ? "" : currentIndent) + line;
     });
     results.push(tracker.move(serializedChild));
@@ -15470,7 +15887,7 @@ function getOptions(opts) {
   }
   return options;
 }
-function pushComment(options, array) {
+function pushComment(options, array2) {
   return function(block, text5, start2, end, startLoc, endLoc) {
     var comment2 = {
       type: block ? "Block" : "Line",
@@ -15484,7 +15901,7 @@ function pushComment(options, array) {
     if (options.ranges) {
       comment2.range = [start2, end];
     }
-    array.push(comment2);
+    array2.push(comment2);
   };
 }
 var SCOPE_TOP = 1;
@@ -15660,7 +16077,7 @@ Parser.tokenizer = function tokenizer(input, options) {
 };
 Object.defineProperties(Parser.prototype, prototypeAccessors);
 var pp$9 = Parser.prototype;
-var literal = /^(?:'((?:\\[^]|[^'\\])*?)'|"((?:\\[^]|[^"\\])*?)")/;
+var literal2 = /^(?:'((?:\\[^]|[^'\\])*?)'|"((?:\\[^]|[^"\\])*?)")/;
 pp$9.strictDirective = function(start2) {
   if (this.options.ecmaVersion < 5) {
     return false;
@@ -15668,7 +16085,7 @@ pp$9.strictDirective = function(start2) {
   for (; ; ) {
     skipWhiteSpace.lastIndex = start2;
     start2 += skipWhiteSpace.exec(this.input)[0].length;
-    var match = literal.exec(this.input.slice(start2));
+    var match = literal2.exec(this.input.slice(start2));
     if (!match) {
       return false;
     }
@@ -16638,14 +17055,14 @@ pp$8.enterClassBody = function() {
 pp$8.exitClassBody = function() {
   var ref2 = this.privateNameStack.pop();
   var declared = ref2.declared;
-  var used = ref2.used;
+  var used2 = ref2.used;
   if (!this.options.checkPrivateFields) {
     return;
   }
   var len = this.privateNameStack.length;
   var parent = len === 0 ? null : this.privateNameStack[len - 1];
-  for (var i2 = 0; i2 < used.length; ++i2) {
-    var id = used[i2];
+  for (var i2 = 0; i2 < used2.length; ++i2) {
+    var id = used2[i2];
     if (!hasOwn(declared, id.name)) {
       if (parent) {
         parent.used.push(id);
@@ -17619,17 +18036,17 @@ pp$5.parseExprSubscripts = function(refDestructuringErrors, forInit) {
   if (expr.type === "ArrowFunctionExpression" && this.input.slice(this.lastTokStart, this.lastTokEnd) !== ")") {
     return expr;
   }
-  var result = this.parseSubscripts(expr, startPos, startLoc, false, forInit);
+  var result2 = this.parseSubscripts(expr, startPos, startLoc, false, forInit);
   if (refDestructuringErrors) {
-    if (result.end > expr.end) {
+    if (result2.end > expr.end) {
       this.checkExpressionErrors(refDestructuringErrors, true);
-      if (refDestructuringErrors.parenthesizedAssign >= result.start) {
+      if (refDestructuringErrors.parenthesizedAssign >= result2.start) {
         refDestructuringErrors.parenthesizedAssign = -1;
       }
-      if (refDestructuringErrors.parenthesizedBind >= result.start) {
+      if (refDestructuringErrors.parenthesizedBind >= result2.start) {
         refDestructuringErrors.parenthesizedBind = -1;
       }
-      if (refDestructuringErrors.trailingComma >= result.start) {
+      if (refDestructuringErrors.trailingComma >= result2.start) {
         refDestructuringErrors.trailingComma = -1;
       }
     }
@@ -17640,7 +18057,7 @@ pp$5.parseExprSubscripts = function(refDestructuringErrors, forInit) {
       refDestructuringErrors.shorthandAssign = oldShorthandAssign;
     }
   }
-  return result;
+  return result2;
 };
 pp$5.parseSubscripts = function(base, startPos, startLoc, noCalls, forInit) {
   var maybeAsyncArrow = this.options.ecmaVersion >= 8 && base.type === "Identifier" && base.name === "async" && this.lastTokEnd === base.end && !this.canInsertSemicolon() && base.end - base.start === 5 && this.potentialArrowAt === base.start;
@@ -19427,18 +19844,18 @@ pp$1.regexp_eatCharacterClassEscape = function(state) {
   if (state.switchU && this.options.ecmaVersion >= 9 && ((negate = ch === 80) || ch === 112)) {
     state.lastIntValue = -1;
     state.advance();
-    var result;
+    var result2;
     if (state.eat(
       123
       /* { */
-    ) && (result = this.regexp_eatUnicodePropertyValueExpression(state)) && state.eat(
+    ) && (result2 = this.regexp_eatUnicodePropertyValueExpression(state)) && state.eat(
       125
       /* } */
     )) {
-      if (negate && result === CharSetString) {
+      if (negate && result2 === CharSetString) {
         state.raise("Invalid property name");
       }
-      return result;
+      return result2;
     }
     state.raise("Invalid property name");
   }
@@ -19520,14 +19937,14 @@ pp$1.regexp_eatCharacterClass = function(state) {
       94
       /* ^ */
     );
-    var result = this.regexp_classContents(state);
+    var result2 = this.regexp_classContents(state);
     if (!state.eat(
       93
       /* ] */
     )) {
       state.raise("Unterminated character class");
     }
-    if (negate && result === CharSetString) {
+    if (negate && result2 === CharSetString) {
       state.raise("Negated character class may contain strings");
     }
     return true;
@@ -19615,11 +20032,11 @@ pp$1.regexp_eatClassEscape = function(state) {
   return this.regexp_eatCharacterClassEscape(state) || this.regexp_eatCharacterEscape(state);
 };
 pp$1.regexp_classSetExpression = function(state) {
-  var result = CharSetOk, subResult;
+  var result2 = CharSetOk, subResult;
   if (this.regexp_eatClassSetRange(state)) ;
   else if (subResult = this.regexp_eatClassSetOperand(state)) {
     if (subResult === CharSetString) {
-      result = CharSetString;
+      result2 = CharSetString;
     }
     var start2 = state.pos;
     while (state.eatChars(
@@ -19628,14 +20045,14 @@ pp$1.regexp_classSetExpression = function(state) {
     )) {
       if (state.current() !== 38 && (subResult = this.regexp_eatClassSetOperand(state))) {
         if (subResult !== CharSetString) {
-          result = CharSetOk;
+          result2 = CharSetOk;
         }
         continue;
       }
       state.raise("Invalid character in character class");
     }
     if (start2 !== state.pos) {
-      return result;
+      return result2;
     }
     while (state.eatChars(
       [45, 45]
@@ -19647,7 +20064,7 @@ pp$1.regexp_classSetExpression = function(state) {
       state.raise("Invalid character in character class");
     }
     if (start2 !== state.pos) {
-      return result;
+      return result2;
     }
   } else {
     state.raise("Invalid character in character class");
@@ -19658,10 +20075,10 @@ pp$1.regexp_classSetExpression = function(state) {
     }
     subResult = this.regexp_eatClassSetOperand(state);
     if (!subResult) {
-      return result;
+      return result2;
     }
     if (subResult === CharSetString) {
-      result = CharSetString;
+      result2 = CharSetString;
     }
   }
 };
@@ -19699,15 +20116,15 @@ pp$1.regexp_eatNestedClass = function(state) {
       94
       /* ^ */
     );
-    var result = this.regexp_classContents(state);
+    var result2 = this.regexp_classContents(state);
     if (state.eat(
       93
       /* ] */
     )) {
-      if (negate && result === CharSetString) {
+      if (negate && result2 === CharSetString) {
         state.raise("Negated character class may contain strings");
       }
-      return result;
+      return result2;
     }
     state.pos = start2;
   }
@@ -19733,12 +20150,12 @@ pp$1.regexp_eatClassStringDisjunction = function(state) {
       123
       /* { */
     )) {
-      var result = this.regexp_classStringDisjunctionContents(state);
+      var result2 = this.regexp_classStringDisjunctionContents(state);
       if (state.eat(
         125
         /* } */
       )) {
-        return result;
+        return result2;
       }
     } else {
       state.raise("Invalid escape");
@@ -19748,16 +20165,16 @@ pp$1.regexp_eatClassStringDisjunction = function(state) {
   return null;
 };
 pp$1.regexp_classStringDisjunctionContents = function(state) {
-  var result = this.regexp_classString(state);
+  var result2 = this.regexp_classString(state);
   while (state.eat(
     124
     /* | */
   )) {
     if (this.regexp_classString(state) === CharSetString) {
-      result = CharSetString;
+      result2 = CharSetString;
     }
   }
-  return result;
+  return result2;
 };
 pp$1.regexp_classString = function(state) {
   var count = 0;
@@ -20335,9 +20752,9 @@ pp.getTokenFromCode = function(code2) {
   this.raise(this.pos, "Unexpected character '" + codePointToString(code2) + "'");
 };
 pp.finishOp = function(type, size) {
-  var str = this.input.slice(this.pos, this.pos + size);
+  var str2 = this.input.slice(this.pos, this.pos + size);
   this.pos += size;
-  return this.finishToken(type, str);
+  return this.finishToken(type, str2);
 };
 pp.readRegexp = function() {
   var escaped, inClass, start2 = this.pos;
@@ -20423,17 +20840,17 @@ pp.readInt = function(radix, len, maybeLegacyOctalNumericLiteral) {
   }
   return total;
 };
-function stringToNumber(str, isLegacyOctalNumericLiteral) {
+function stringToNumber(str2, isLegacyOctalNumericLiteral) {
   if (isLegacyOctalNumericLiteral) {
-    return parseInt(str, 8);
+    return parseInt(str2, 8);
   }
-  return parseFloat(str.replace(/_/g, ""));
+  return parseFloat(str2.replace(/_/g, ""));
 }
-function stringToBigInt(str) {
+function stringToBigInt(str2) {
   if (typeof BigInt !== "function") {
     return null;
   }
-  return BigInt(str.replace(/_/g, ""));
+  return BigInt(str2.replace(/_/g, ""));
 }
 pp.readRadixNumber = function(radix) {
   var start2 = this.pos;
@@ -20895,11 +21312,11 @@ function visit(tree, visitor) {
     }
     return visit3;
     function visit3() {
-      const result = enter ? toResult(enter(node2, key, index2, parents)) : [];
-      if (result[0] === EXIT) {
-        return result;
+      const result2 = enter ? toResult(enter(node2, key, index2, parents)) : [];
+      if (result2[0] === EXIT) {
+        return result2;
       }
-      if (result[0] !== SKIP) {
+      if (result2[0] !== SKIP) {
         let cKey;
         for (cKey in node2) {
           if (own6.call(node2, cKey) && node2[cKey] && typeof node2[cKey] === "object" && // @ts-expect-error: custom esast extension.
@@ -20935,7 +21352,7 @@ function visit(tree, visitor) {
           }
         }
       }
-      return leave ? toResult(leave(node2, key, index2, parents)) : result;
+      return leave ? toResult(leave(node2, key, index2, parents)) : result2;
     }
   }
 }
@@ -21117,7 +21534,7 @@ function empty3(value) {
   return /^\s*$/.test(value.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\r\n]*(\r\n|\n|\r)/g, ""));
 }
 function collect(events, tokenTypes) {
-  const result = {
+  const result2 = {
     value: "",
     stops: []
   };
@@ -21132,13 +21549,13 @@ function collect(events, tokenTypes) {
           chunks.shift();
         }
         const value = serializeChunks(chunks);
-        result.stops.push([result.value.length, event[1].start]);
-        result.value += value;
-        result.stops.push([result.value.length, event[1].end]);
+        result2.stops.push([result2.value.length, event[1].start]);
+        result2.value += value;
+        result2.stops.push([result2.value.length, event[1].end]);
       }
     }
   }
-  return result;
+  return result2;
 }
 function relativeToPoint(stops, relative2) {
   let index2 = 0;
@@ -21158,7 +21575,7 @@ function relativeToPoint(stops, relative2) {
 }
 function serializeChunks(chunks) {
   let index2 = -1;
-  const result = [];
+  const result2 = [];
   let atTab;
   while (++index2 < chunks.length) {
     const chunk = chunks[index2];
@@ -21193,9 +21610,9 @@ function serializeChunks(chunks) {
       }
     }
     atTab = chunk === -2;
-    result.push(value);
+    result2.push(value);
   }
-  return result.join("");
+  return result2.join("");
 }
 
 // node_modules/unist-util-position-from-estree/lib/index.js
@@ -21322,7 +21739,7 @@ function factoryMdxExpression(effects, ok3, type, markerType, chunkType, acorn, 
   }
 }
 function mdxExpressionParse(acorn, acornOptions, chunkType, eventStart, pointStart2, allowEmpty, spread) {
-  const result = eventsToAcorn(this.events.slice(eventStart), {
+  const result2 = eventsToAcorn(this.events.slice(eventStart), {
     acorn,
     tokenTypes: [chunkType],
     acornOptions,
@@ -21332,7 +21749,7 @@ function mdxExpressionParse(acorn, acornOptions, chunkType, eventStart, pointSta
     prefix: spread ? "({" : "",
     suffix: spread ? "})" : ""
   });
-  const estree = result.estree;
+  const estree = result2.estree;
   if (spread && estree) {
     const head = estree.body[0];
     if (head.type !== "ExpressionStatement" || head.expression.type !== "ObjectExpression") {
@@ -21366,13 +21783,13 @@ function mdxExpressionParse(acorn, acornOptions, chunkType, eventStart, pointSta
       throw error;
     }
   }
-  if (result.error) {
+  if (result2.error) {
     const error = new VFileMessage("Could not parse expression with acorn", {
-      cause: result.error,
+      cause: result2.error,
       place: {
-        line: result.error.loc.line,
-        column: result.error.loc.column + 1,
-        offset: result.error.pos
+        line: result2.error.loc.line,
+        column: result2.error.loc.column + 1,
+        offset: result2.error.pos
       },
       ruleId: "acorn",
       source: "micromark-extension-mdx-expression"
@@ -25043,22 +25460,22 @@ function mdxjsEsm2(options) {
       return lineStart;
     }
     function atEnd(code2) {
-      const result = eventsToAcorn(self2.events.slice(eventStart), {
+      const result2 = eventsToAcorn(self2.events.slice(eventStart), {
         acorn,
         acornOptions,
         tokenTypes: ["mdxjsEsmData"],
         prefix: definedModuleSpecifiers.length > 0 ? "var " + definedModuleSpecifiers.join(",") + "\n" : ""
       });
-      if (result.error) {
-        if (code2 !== null && result.swallow) {
+      if (result2.error) {
+        if (code2 !== null && result2.swallow) {
           return continuationStart(code2);
         }
         const error = new VFileMessage("Could not parse import/exports with acorn", {
-          cause: result.error,
+          cause: result2.error,
           place: {
-            line: result.error.loc.line,
-            column: result.error.loc.column + 1,
-            offset: result.error.pos
+            line: result2.error.loc.line,
+            column: result2.error.loc.column + 1,
+            offset: result2.error.pos
           },
           ruleId: "acorn",
           source: "micromark-extension-mdxjs-esm"
@@ -25067,11 +25484,11 @@ function mdxjsEsm2(options) {
         throw error;
       }
       if (definedModuleSpecifiers.length > 0) {
-        const declaration = result.estree.body.shift();
+        const declaration = result2.estree.body.shift();
       }
       let index2 = -1;
-      while (++index2 < result.estree.body.length) {
-        const node2 = result.estree.body[index2];
+      while (++index2 < result2.estree.body.length) {
+        const node2 = result2.estree.body[index2];
         if (!allowedAcornTypes.has(node2.type)) {
           const error = new VFileMessage("Unexpected `" + node2.type + "` in code: only import/exports are supported", {
             place: positionFromEstree(node2),
@@ -25090,7 +25507,7 @@ function mdxjsEsm2(options) {
         }
       }
       Object.assign(effects.exit("mdxjsEsm"), options.addResult ? {
-        estree: result.estree
+        estree: result2.estree
       } : void 0);
       return ok3(code2);
     }
@@ -25109,18 +25526,18 @@ function tokenizeNextBlank(effects, ok3, nok) {
 // node_modules/micromark-util-combine-extensions/index.js
 var hasOwnProperty2 = {}.hasOwnProperty;
 function combineExtensions(extensions) {
-  const all3 = {};
+  const all4 = {};
   let index2 = -1;
   while (++index2 < extensions.length) {
-    syntaxExtension(all3, extensions[index2]);
+    syntaxExtension(all4, extensions[index2]);
   }
-  return all3;
+  return all4;
 }
-function syntaxExtension(all3, extension2) {
+function syntaxExtension(all4, extension2) {
   let hook;
   for (hook in extension2) {
-    const maybe = hasOwnProperty2.call(all3, hook) ? all3[hook] : void 0;
-    const left = maybe || (all3[hook] = {});
+    const maybe = hasOwnProperty2.call(all4, hook) ? all4[hook] : void 0;
+    const left = maybe || (all4[hook] = {});
     const right = extension2[hook];
     let code2;
     if (right) {
@@ -25195,21 +25612,21 @@ function one(value, includeImageAlt, includeHtml) {
       return value.alt;
     }
     if ("children" in value) {
-      return all2(value.children, includeImageAlt, includeHtml);
+      return all3(value.children, includeImageAlt, includeHtml);
     }
   }
   if (Array.isArray(value)) {
-    return all2(value, includeImageAlt, includeHtml);
+    return all3(value, includeImageAlt, includeHtml);
   }
   return "";
 }
-function all2(values, includeImageAlt, includeHtml) {
-  const result = [];
+function all3(values, includeImageAlt, includeHtml) {
+  const result2 = [];
   let index2 = -1;
   while (++index2 < values.length) {
-    result[index2] = one(values[index2], includeImageAlt, includeHtml);
+    result2[index2] = one(values[index2], includeImageAlt, includeHtml);
   }
-  return result.join("");
+  return result2.join("");
 }
 function node(value) {
   return Boolean(value && typeof value === "object");
@@ -25235,7 +25652,7 @@ function decodeNumericCharacterReference(value, base) {
 
 // node_modules/micromark-util-sanitize-uri/index.js
 function normalizeUri(value) {
-  const result = [];
+  const result2 = [];
   let index2 = -1;
   let start2 = 0;
   let skip = 0;
@@ -25260,7 +25677,7 @@ function normalizeUri(value) {
       replace = String.fromCharCode(code2);
     }
     if (replace) {
-      result.push(value.slice(start2, index2), encodeURIComponent(replace));
+      result2.push(value.slice(start2, index2), encodeURIComponent(replace));
       start2 = index2 + skip + 1;
       replace = "";
     }
@@ -25269,7 +25686,7 @@ function normalizeUri(value) {
       skip = 0;
     }
   }
-  return result.join("") + value.slice(start2);
+  return result2.join("") + value.slice(start2);
 }
 
 // node_modules/micromark/lib/initialize/content.js
@@ -25499,9 +25916,9 @@ function initializeDocument(effects) {
   function exitContainers(size) {
     let index2 = stack.length;
     while (index2-- > size) {
-      const entry = stack[index2];
-      self2.containerState = entry[1];
-      entry[0].exit.call(self2, effects);
+      const entry2 = stack[index2];
+      self2.containerState = entry2[1];
+      entry2[0].exit.call(self2, effects);
     }
     stack.length = size;
   }
@@ -25558,7 +25975,7 @@ function initializeFlow(effects) {
 var resolver = {
   resolveAll: createResolver()
 };
-var string = initializeFactory("string");
+var string2 = initializeFactory("string");
 var text2 = initializeFactory("text");
 function initializeFactory(field2) {
   return {
@@ -25706,7 +26123,7 @@ __export(constructs_exports, {
   flow: () => flow2,
   flowInitial: () => flowInitial,
   insideSpan: () => insideSpan,
-  string: () => string2,
+  string: () => string3,
   text: () => text3
 });
 var document2 = {
@@ -25743,7 +26160,7 @@ var flow2 = {
   [96]: codeFenced,
   [126]: codeFenced
 };
-var string2 = {
+var string3 = {
   [38]: characterReference,
   [92]: characterEscape
 };
@@ -25936,12 +26353,12 @@ function createTokenizer(parser, initialize, from) {
         return start2;
         function start2(code2) {
           const left = code2 !== null && map[code2];
-          const all3 = code2 !== null && map.null;
+          const all4 = code2 !== null && map.null;
           const list4 = [
             // To do: add more extension tests.
             /* c8 ignore next 2 */
             ...Array.isArray(left) ? left : left ? [left] : [],
-            ...Array.isArray(all3) ? all3 : all3 ? [all3] : []
+            ...Array.isArray(all4) ? all4 : all4 ? [all4] : []
           ];
           return handleListOfConstructs(list4)(code2);
         }
@@ -26054,7 +26471,7 @@ function sliceChunks(chunks, token) {
 }
 function serializeChunks2(chunks, expandTabs) {
   let index2 = -1;
-  const result = [];
+  const result2 = [];
   let atTab;
   while (++index2 < chunks.length) {
     const chunk = chunks[index2];
@@ -26092,9 +26509,9 @@ function serializeChunks2(chunks, expandTabs) {
       }
     }
     atTab = chunk === -2;
-    result.push(value);
+    result2.push(value);
   }
-  return result.join("");
+  return result2.join("");
 }
 
 // node_modules/micromark/lib/parse.js
@@ -26111,7 +26528,7 @@ function parse3(options) {
     document: create4(document),
     flow: create4(flow),
     lazy: {},
-    string: create4(string),
+    string: create4(string2),
     text: create4(text2)
   };
   return parser;
@@ -26727,10 +27144,10 @@ function compiler(options) {
     this.data.referenceType = void 0;
   }
   function onexitlabeltext(token) {
-    const string3 = this.sliceSerialize(token);
+    const string4 = this.sliceSerialize(token);
     const ancestor2 = this.stack[this.stack.length - 2];
-    ancestor2.label = decodeString(string3);
-    ancestor2.identifier = normalizeIdentifier(string3).toLowerCase();
+    ancestor2.label = decodeString(string4);
+    ancestor2.identifier = normalizeIdentifier(string4).toLowerCase();
   }
   function onexitlabel() {
     const fragment = this.stack[this.stack.length - 1];
@@ -26778,8 +27195,8 @@ function compiler(options) {
       value = decodeNumericCharacterReference(data3, type === "characterReferenceMarkerNumeric" ? 10 : 16);
       this.data.characterReferenceType = void 0;
     } else {
-      const result = decodeNamedCharacterReference(data3);
-      value = result;
+      const result2 = decodeNamedCharacterReference(data3);
+      value = result2;
     }
     const tail = this.stack[this.stack.length - 1];
     tail.value += value;
@@ -27017,21 +27434,21 @@ function remarkParse(options) {
 
 // node_modules/mdast-util-to-hast/lib/handlers/blockquote.js
 function blockquote(state, node2) {
-  const result = {
+  const result2 = {
     type: "element",
     tagName: "blockquote",
     properties: {},
     children: state.wrap(state.all(node2), true)
   };
-  state.patch(node2, result);
-  return state.applyData(node2, result);
+  state.patch(node2, result2);
+  return state.applyData(node2, result2);
 }
 
 // node_modules/mdast-util-to-hast/lib/handlers/break.js
 function hardBreak(state, node2) {
-  const result = { type: "element", tagName: "br", properties: {}, children: [] };
-  state.patch(node2, result);
-  return [state.applyData(node2, result), { type: "text", value: "\n" }];
+  const result2 = { type: "element", tagName: "br", properties: {}, children: [] };
+  state.patch(node2, result2);
+  return [state.applyData(node2, result2), { type: "text", value: "\n" }];
 }
 
 // node_modules/mdast-util-to-hast/lib/handlers/code.js
@@ -27042,44 +27459,44 @@ function code(state, node2) {
   if (language.length > 0) {
     properties.className = ["language-" + language[0]];
   }
-  let result = {
+  let result2 = {
     type: "element",
     tagName: "code",
     properties,
     children: [{ type: "text", value }]
   };
   if (node2.meta) {
-    result.data = { meta: node2.meta };
+    result2.data = { meta: node2.meta };
   }
-  state.patch(node2, result);
-  result = state.applyData(node2, result);
-  result = { type: "element", tagName: "pre", properties: {}, children: [result] };
-  state.patch(node2, result);
-  return result;
+  state.patch(node2, result2);
+  result2 = state.applyData(node2, result2);
+  result2 = { type: "element", tagName: "pre", properties: {}, children: [result2] };
+  state.patch(node2, result2);
+  return result2;
 }
 
 // node_modules/mdast-util-to-hast/lib/handlers/delete.js
 function strikethrough(state, node2) {
-  const result = {
+  const result2 = {
     type: "element",
     tagName: "del",
     properties: {},
     children: state.all(node2)
   };
-  state.patch(node2, result);
-  return state.applyData(node2, result);
+  state.patch(node2, result2);
+  return state.applyData(node2, result2);
 }
 
 // node_modules/mdast-util-to-hast/lib/handlers/emphasis.js
 function emphasis(state, node2) {
-  const result = {
+  const result2 = {
     type: "element",
     tagName: "em",
     properties: {},
     children: state.all(node2)
   };
-  state.patch(node2, result);
-  return state.applyData(node2, result);
+  state.patch(node2, result2);
+  return state.applyData(node2, result2);
 }
 
 // node_modules/mdast-util-to-hast/lib/handlers/footnote-reference.js
@@ -27123,22 +27540,22 @@ function footnoteReference(state, node2) {
 
 // node_modules/mdast-util-to-hast/lib/handlers/heading.js
 function heading(state, node2) {
-  const result = {
+  const result2 = {
     type: "element",
     tagName: "h" + node2.depth,
     properties: {},
     children: state.all(node2)
   };
-  state.patch(node2, result);
-  return state.applyData(node2, result);
+  state.patch(node2, result2);
+  return state.applyData(node2, result2);
 }
 
 // node_modules/mdast-util-to-hast/lib/handlers/html.js
 function html3(state, node2) {
   if (state.options.allowDangerousHtml) {
-    const result = { type: "raw", value: node2.value };
-    state.patch(node2, result);
-    return state.applyData(node2, result);
+    const result2 = { type: "raw", value: node2.value };
+    state.patch(node2, result2);
+    return state.applyData(node2, result2);
   }
   return void 0;
 }
@@ -27182,9 +27599,9 @@ function imageReference(state, node2) {
   if (definition2.title !== null && definition2.title !== void 0) {
     properties.title = definition2.title;
   }
-  const result = { type: "element", tagName: "img", properties, children: [] };
-  state.patch(node2, result);
-  return state.applyData(node2, result);
+  const result2 = { type: "element", tagName: "img", properties, children: [] };
+  state.patch(node2, result2);
+  return state.applyData(node2, result2);
 }
 
 // node_modules/mdast-util-to-hast/lib/handlers/image.js
@@ -27196,23 +27613,23 @@ function image(state, node2) {
   if (node2.title !== null && node2.title !== void 0) {
     properties.title = node2.title;
   }
-  const result = { type: "element", tagName: "img", properties, children: [] };
-  state.patch(node2, result);
-  return state.applyData(node2, result);
+  const result2 = { type: "element", tagName: "img", properties, children: [] };
+  state.patch(node2, result2);
+  return state.applyData(node2, result2);
 }
 
 // node_modules/mdast-util-to-hast/lib/handlers/inline-code.js
 function inlineCode(state, node2) {
   const text5 = { type: "text", value: node2.value.replace(/\r?\n|\r/g, " ") };
   state.patch(node2, text5);
-  const result = {
+  const result2 = {
     type: "element",
     tagName: "code",
     properties: {},
     children: [text5]
   };
-  state.patch(node2, result);
-  return state.applyData(node2, result);
+  state.patch(node2, result2);
+  return state.applyData(node2, result2);
 }
 
 // node_modules/mdast-util-to-hast/lib/handlers/link-reference.js
@@ -27226,14 +27643,14 @@ function linkReference(state, node2) {
   if (definition2.title !== null && definition2.title !== void 0) {
     properties.title = definition2.title;
   }
-  const result = {
+  const result2 = {
     type: "element",
     tagName: "a",
     properties,
     children: state.all(node2)
   };
-  state.patch(node2, result);
-  return state.applyData(node2, result);
+  state.patch(node2, result2);
+  return state.applyData(node2, result2);
 }
 
 // node_modules/mdast-util-to-hast/lib/handlers/link.js
@@ -27242,14 +27659,14 @@ function link(state, node2) {
   if (node2.title !== null && node2.title !== void 0) {
     properties.title = node2.title;
   }
-  const result = {
+  const result2 = {
     type: "element",
     tagName: "a",
     properties,
     children: state.all(node2)
   };
-  state.patch(node2, result);
-  return state.applyData(node2, result);
+  state.patch(node2, result2);
+  return state.applyData(node2, result2);
 }
 
 // node_modules/mdast-util-to-hast/lib/handlers/list-item.js
@@ -27294,9 +27711,9 @@ function listItem(state, node2, parent) {
   if (tail && (loose || tail.type !== "element" || tail.tagName !== "p")) {
     children.push({ type: "text", value: "\n" });
   }
-  const result = { type: "element", tagName: "li", properties, children };
-  state.patch(node2, result);
-  return state.applyData(node2, result);
+  const result2 = { type: "element", tagName: "li", properties, children };
+  state.patch(node2, result2);
+  return state.applyData(node2, result2);
 }
 function listLoose(node2) {
   let loose = false;
@@ -27330,51 +27747,51 @@ function list3(state, node2) {
       break;
     }
   }
-  const result = {
+  const result2 = {
     type: "element",
     tagName: node2.ordered ? "ol" : "ul",
     properties,
     children: state.wrap(results, true)
   };
-  state.patch(node2, result);
-  return state.applyData(node2, result);
+  state.patch(node2, result2);
+  return state.applyData(node2, result2);
 }
 
 // node_modules/mdast-util-to-hast/lib/handlers/paragraph.js
 function paragraph(state, node2) {
-  const result = {
+  const result2 = {
     type: "element",
     tagName: "p",
     properties: {},
     children: state.all(node2)
   };
-  state.patch(node2, result);
-  return state.applyData(node2, result);
+  state.patch(node2, result2);
+  return state.applyData(node2, result2);
 }
 
 // node_modules/mdast-util-to-hast/lib/handlers/root.js
 function root2(state, node2) {
-  const result = { type: "root", children: state.wrap(state.all(node2)) };
-  state.patch(node2, result);
-  return state.applyData(node2, result);
+  const result2 = { type: "root", children: state.wrap(state.all(node2)) };
+  state.patch(node2, result2);
+  return state.applyData(node2, result2);
 }
 
 // node_modules/mdast-util-to-hast/lib/handlers/strong.js
 function strong(state, node2) {
-  const result = {
+  const result2 = {
     type: "element",
     tagName: "strong",
     properties: {},
     children: state.all(node2)
   };
-  state.patch(node2, result);
-  return state.applyData(node2, result);
+  state.patch(node2, result2);
+  return state.applyData(node2, result2);
 }
 
 // node_modules/mdast-util-to-hast/lib/handlers/table.js
 function table(state, node2) {
-  const rows = state.all(node2);
-  const firstRow = rows.shift();
+  const rows2 = state.all(node2);
+  const firstRow = rows2.shift();
   const tableContent = [];
   if (firstRow) {
     const head = {
@@ -27386,26 +27803,26 @@ function table(state, node2) {
     state.patch(node2.children[0], head);
     tableContent.push(head);
   }
-  if (rows.length > 0) {
+  if (rows2.length > 0) {
     const body = {
       type: "element",
       tagName: "tbody",
       properties: {},
-      children: state.wrap(rows, true)
+      children: state.wrap(rows2, true)
     };
     const start2 = pointStart(node2.children[1]);
     const end = pointEnd(node2.children[node2.children.length - 1]);
     if (start2 && end) body.position = { start: start2, end };
     tableContent.push(body);
   }
-  const result = {
+  const result2 = {
     type: "element",
     tagName: "table",
     properties: {},
     children: state.wrap(tableContent, true)
   };
-  state.patch(node2, result);
-  return state.applyData(node2, result);
+  state.patch(node2, result2);
+  return state.applyData(node2, result2);
 }
 
 // node_modules/mdast-util-to-hast/lib/handlers/table-row.js
@@ -27424,35 +27841,35 @@ function tableRow(state, node2, parent) {
     if (alignValue) {
       properties.align = alignValue;
     }
-    let result2 = { type: "element", tagName, properties, children: [] };
+    let result3 = { type: "element", tagName, properties, children: [] };
     if (cell) {
-      result2.children = state.all(cell);
-      state.patch(cell, result2);
-      result2 = state.applyData(cell, result2);
+      result3.children = state.all(cell);
+      state.patch(cell, result3);
+      result3 = state.applyData(cell, result3);
     }
-    cells.push(result2);
+    cells.push(result3);
   }
-  const result = {
+  const result2 = {
     type: "element",
     tagName: "tr",
     properties: {},
     children: state.wrap(cells, true)
   };
-  state.patch(node2, result);
-  return state.applyData(node2, result);
+  state.patch(node2, result2);
+  return state.applyData(node2, result2);
 }
 
 // node_modules/mdast-util-to-hast/lib/handlers/table-cell.js
 function tableCell(state, node2) {
-  const result = {
+  const result2 = {
     type: "element",
     tagName: "td",
     // Assume body cell.
     properties: {},
     children: state.all(node2)
   };
-  state.patch(node2, result);
-  return state.applyData(node2, result);
+  state.patch(node2, result2);
+  return state.applyData(node2, result2);
 }
 
 // node_modules/trim-lines/index.js
@@ -27497,21 +27914,21 @@ function trimLine(value, start2, end) {
 
 // node_modules/mdast-util-to-hast/lib/handlers/text.js
 function text4(state, node2) {
-  const result = { type: "text", value: trimLines(String(node2.value)) };
-  state.patch(node2, result);
-  return state.applyData(node2, result);
+  const result2 = { type: "text", value: trimLines(String(node2.value)) };
+  state.patch(node2, result2);
+  return state.applyData(node2, result2);
 }
 
 // node_modules/mdast-util-to-hast/lib/handlers/thematic-break.js
 function thematicBreak2(state, node2) {
-  const result = {
+  const result2 = {
     type: "element",
     tagName: "hr",
     properties: {},
     children: []
   };
-  state.patch(node2, result);
-  return state.applyData(node2, result);
+  state.patch(node2, result2);
+  return state.applyData(node2, result2);
 }
 
 // node_modules/mdast-util-to-hast/lib/handlers/index.js
@@ -27596,18 +28013,18 @@ var deserializer = ($, _) => {
         return arr;
       }
       case OBJECT: {
-        const object = as({}, index2);
+        const object2 = as({}, index2);
         for (const [key, index3] of value) {
           const k = unpair(key), value2 = unpair(index3);
-          if (k === "__proto__") defineProperty(object, k, {
+          if (k === "__proto__") defineProperty(object2, k, {
             value: value2,
             configurable: true,
             enumerable: true,
             writable: true
           });
-          else object[k] = value2;
+          else object2[k] = value2;
         }
-        return object;
+        return object2;
       }
       case DATE:
         return as(new Date(value), index2);
@@ -27697,11 +28114,11 @@ var serializer = (strict, json, $, _) => {
     let [TYPE, type] = typeOf(value);
     switch (TYPE) {
       case PRIMITIVE: {
-        let entry = value;
+        let entry2 = value;
         switch (type) {
           case "bigint":
             TYPE = BIGINT;
-            entry = value.toString();
+            entry2 = value.toString();
             break;
           case "number":
             if (!value && is(value, -0))
@@ -27711,12 +28128,12 @@ var serializer = (strict, json, $, _) => {
           case "symbol":
             if (strict)
               throw new TypeError("unable to serialize " + type);
-            entry = null;
+            entry2 = null;
             break;
           case "undefined":
             return as([VOID], value);
         }
-        return as([TYPE, entry], value);
+        return as([TYPE, entry2], value);
       }
       case ARRAY: {
         if (type) {
@@ -27730,8 +28147,8 @@ var serializer = (strict, json, $, _) => {
         }
         const arr = [];
         const index2 = as([TYPE, arr], value);
-        for (const entry of value)
-          arr.push(pair(entry));
+        for (const entry2 of value)
+          arr.push(pair(entry2));
         return index2;
       }
       case OBJECT: {
@@ -27764,18 +28181,18 @@ var serializer = (strict, json, $, _) => {
       case MAP: {
         const entries = [];
         const index2 = as([TYPE, entries], value);
-        for (const [key, entry] of value) {
-          if (strict || !(shouldSkip(typeOf(key)) || shouldSkip(typeOf(entry))))
-            entries.push([pair(key), pair(entry)]);
+        for (const [key, entry2] of value) {
+          if (strict || !(shouldSkip(typeOf(key)) || shouldSkip(typeOf(entry2))))
+            entries.push([pair(key), pair(entry2)]);
         }
         return index2;
       }
       case SET: {
         const entries = [];
         const index2 = as([TYPE, entries], value);
-        for (const entry of value) {
-          if (strict || !shouldSkip(typeOf(entry)))
-            entries.push(pair(entry));
+        for (const entry2 of value) {
+          if (strict || !shouldSkip(typeOf(entry2)))
+            entries.push(pair(entry2));
         }
         return index2;
       }
@@ -27798,16 +28215,16 @@ var esm_default = typeof structuredClone === "function" ? (
 
 // node_modules/mdast-util-to-hast/lib/footer.js
 function defaultFootnoteBackContent(_, rereferenceIndex) {
-  const result = [{ type: "text", value: "\u21A9" }];
+  const result2 = [{ type: "text", value: "\u21A9" }];
   if (rereferenceIndex > 1) {
-    result.push({
+    result2.push({
       type: "element",
       tagName: "sup",
       properties: {},
       children: [{ type: "text", value: String(rereferenceIndex) }]
     });
   }
-  return result;
+  return result2;
 }
 function defaultFootnoteBackLabel(referenceIndex, rereferenceIndex) {
   return "Back to reference " + (referenceIndex + 1) + (rereferenceIndex > 1 ? "-" + rereferenceIndex : "");
@@ -27965,8 +28382,8 @@ function propertiesFactory(check) {
     /** @type {Record<string, unknown>} */
     check
   );
-  return castFactory(all3);
-  function all3(node2) {
+  return castFactory(all4);
+  function all4(node2) {
     const nodeAsRecord = (
       /** @type {Record<string, unknown>} */
       /** @type {unknown} */
@@ -28045,14 +28462,14 @@ function visitParents(tree, test, visitor, reverse) {
     }
     return visit3;
     function visit3() {
-      let result = empty4;
+      let result2 = empty4;
       let subresult;
       let offset2;
       let grandparents;
       if (!test || is3(node2, index2, parents[parents.length - 1] || void 0)) {
-        result = toResult2(visitor(node2, parents));
-        if (result[0] === EXIT2) {
-          return result;
+        result2 = toResult2(visitor(node2, parents));
+        if (result2[0] === EXIT2) {
+          return result2;
         }
       }
       if ("children" in node2 && node2.children) {
@@ -28060,7 +28477,7 @@ function visitParents(tree, test, visitor, reverse) {
           /** @type {UnistParent} */
           node2
         );
-        if (nodeAsParent.children && result[0] !== SKIP2) {
+        if (nodeAsParent.children && result2[0] !== SKIP2) {
           offset2 = (reverse ? nodeAsParent.children.length : -1) + step;
           grandparents = parents.concat(nodeAsParent);
           while (offset2 > -1 && offset2 < nodeAsParent.children.length) {
@@ -28073,7 +28490,7 @@ function visitParents(tree, test, visitor, reverse) {
           }
         }
       }
-      return result;
+      return result2;
     }
   }
 }
@@ -28119,7 +28536,7 @@ function createState2(tree, options) {
   const footnoteCounts = /* @__PURE__ */ new Map();
   const handlers3 = { ...handlers2, ...settings.handlers };
   const state = {
-    all: all3,
+    all: all4,
     applyData,
     definitionById,
     footnoteById,
@@ -28150,38 +28567,38 @@ function createState2(tree, options) {
     if (state.options.passThrough && state.options.passThrough.includes(type)) {
       if ("children" in node2) {
         const { children, ...shallow } = node2;
-        const result = esm_default(shallow);
-        result.children = state.all(node2);
-        return result;
+        const result2 = esm_default(shallow);
+        result2.children = state.all(node2);
+        return result2;
       }
       return esm_default(node2);
     }
     const unknown2 = state.options.unknownHandler || defaultUnknownHandler;
     return unknown2(state, node2, parent);
   }
-  function all3(parent) {
+  function all4(parent) {
     const values = [];
     if ("children" in parent) {
       const nodes = parent.children;
       let index2 = -1;
       while (++index2 < nodes.length) {
-        const result = state.one(nodes[index2], parent);
-        if (result) {
+        const result2 = state.one(nodes[index2], parent);
+        if (result2) {
           if (index2 && nodes[index2 - 1].type === "break") {
-            if (!Array.isArray(result) && result.type === "text") {
-              result.value = trimMarkdownSpaceStart(result.value);
+            if (!Array.isArray(result2) && result2.type === "text") {
+              result2.value = trimMarkdownSpaceStart(result2.value);
             }
-            if (!Array.isArray(result) && result.type === "element") {
-              const head = result.children[0];
+            if (!Array.isArray(result2) && result2.type === "element") {
+              const head = result2.children[0];
               if (head && head.type === "text") {
                 head.value = trimMarkdownSpaceStart(head.value);
               }
             }
           }
-          if (Array.isArray(result)) {
-            values.push(...result);
+          if (Array.isArray(result2)) {
+            values.push(...result2);
           } else {
-            values.push(result);
+            values.push(result2);
           }
         }
       }
@@ -28193,53 +28610,53 @@ function patch2(from, to) {
   if (from.position) to.position = position2(from);
 }
 function applyData(from, to) {
-  let result = to;
+  let result2 = to;
   if (from && from.data) {
     const hName = from.data.hName;
     const hChildren = from.data.hChildren;
     const hProperties = from.data.hProperties;
     if (typeof hName === "string") {
-      if (result.type === "element") {
-        result.tagName = hName;
+      if (result2.type === "element") {
+        result2.tagName = hName;
       } else {
-        const children = "children" in result ? result.children : [result];
-        result = { type: "element", tagName: hName, properties: {}, children };
+        const children = "children" in result2 ? result2.children : [result2];
+        result2 = { type: "element", tagName: hName, properties: {}, children };
       }
     }
-    if (result.type === "element" && hProperties) {
-      Object.assign(result.properties, esm_default(hProperties));
+    if (result2.type === "element" && hProperties) {
+      Object.assign(result2.properties, esm_default(hProperties));
     }
-    if ("children" in result && result.children && hChildren !== null && hChildren !== void 0) {
-      result.children = hChildren;
+    if ("children" in result2 && result2.children && hChildren !== null && hChildren !== void 0) {
+      result2.children = hChildren;
     }
   }
-  return result;
+  return result2;
 }
 function defaultUnknownHandler(state, node2) {
   const data2 = node2.data || {};
-  const result = "value" in node2 && !(own8.call(data2, "hProperties") || own8.call(data2, "hChildren")) ? { type: "text", value: node2.value } : {
+  const result2 = "value" in node2 && !(own8.call(data2, "hProperties") || own8.call(data2, "hChildren")) ? { type: "text", value: node2.value } : {
     type: "element",
     tagName: "div",
     properties: {},
     children: state.all(node2)
   };
-  state.patch(node2, result);
-  return state.applyData(node2, result);
+  state.patch(node2, result2);
+  return state.applyData(node2, result2);
 }
 function wrap(nodes, loose) {
-  const result = [];
+  const result2 = [];
   let index2 = -1;
   if (loose) {
-    result.push({ type: "text", value: "\n" });
+    result2.push({ type: "text", value: "\n" });
   }
   while (++index2 < nodes.length) {
-    if (index2) result.push({ type: "text", value: "\n" });
-    result.push(nodes[index2]);
+    if (index2) result2.push({ type: "text", value: "\n" });
+    result2.push(nodes[index2]);
   }
   if (loose && nodes.length > 0) {
-    result.push({ type: "text", value: "\n" });
+    result2.push({ type: "text", value: "\n" });
   }
-  return result;
+  return result2;
 }
 function trimMarkdownSpaceStart(value) {
   let index2 = 0;
@@ -28256,12 +28673,12 @@ function toHast(tree, options) {
   const state = createState2(tree, options);
   const node2 = state.one(tree, void 0);
   const foot = footer(state);
-  const result = Array.isArray(node2) ? { type: "root", children: node2 } : node2 || { type: "root", children: [] };
+  const result2 = Array.isArray(node2) ? { type: "root", children: node2 } : node2 || { type: "root", children: [] };
   if (foot) {
-    ok("children" in result);
-    result.children.push({ type: "text", value: "\n" }, foot);
+    ok("children" in result2);
+    result2.children.push({ type: "text", value: "\n" }, foot);
   }
-  return result;
+  return result2;
 }
 
 // node_modules/remark-rehype/lib/index.js
@@ -28314,7 +28731,7 @@ function trough() {
       throw new TypeError("Expected function as last argument, not " + callback);
     }
     next(null, ...values);
-    function next(error, ...output) {
+    function next(error, ...output2) {
       const fn = fns[++middlewareIndex];
       let index2 = -1;
       if (error) {
@@ -28322,15 +28739,15 @@ function trough() {
         return;
       }
       while (++index2 < values.length) {
-        if (output[index2] === null || output[index2] === void 0) {
-          output[index2] = values[index2];
+        if (output2[index2] === null || output2[index2] === void 0) {
+          output2[index2] = values[index2];
         }
       }
-      values = output;
+      values = output2;
       if (fn) {
-        wrap2(fn, next)(...output);
+        wrap2(fn, next)(...output2);
       } else {
-        callback(null, ...output);
+        callback(null, ...output2);
       }
     }
   }
@@ -28349,12 +28766,12 @@ function wrap2(middleware, callback) {
   return wrapped;
   function wrapped(...parameters) {
     const fnExpectsCallback = middleware.length > parameters.length;
-    let result;
+    let result2;
     if (fnExpectsCallback) {
       parameters.push(done);
     }
     try {
-      result = middleware.apply(this, parameters);
+      result2 = middleware.apply(this, parameters);
     } catch (error) {
       const exception = (
         /** @type {Error} */
@@ -28366,19 +28783,19 @@ function wrap2(middleware, callback) {
       return done(exception);
     }
     if (!fnExpectsCallback) {
-      if (result && result.then && typeof result.then === "function") {
-        result.then(then, done);
-      } else if (result instanceof Error) {
-        done(result);
+      if (result2 && result2.then && typeof result2.then === "function") {
+        result2.then(then, done);
+      } else if (result2 instanceof Error) {
+        done(result2);
       } else {
-        then(result);
+        then(result2);
       }
     }
   }
-  function done(error, ...output) {
+  function done(error, ...output2) {
     if (!called) {
       called = true;
-      callback(error, ...output);
+      callback(error, ...output2);
     }
   }
   function then(value) {
@@ -28717,18 +29134,18 @@ var Processor = class _Processor extends CallableInstance {
    */
   processSync(file) {
     let complete = false;
-    let result;
+    let result2;
     this.freeze();
     assertParser("processSync", this.parser || this.Parser);
     assertCompiler("processSync", this.compiler || this.Compiler);
     this.process(file, realDone);
     assertDone("processSync", "process", complete);
-    ok(result, "we either bailed on an error or have a tree");
-    return result;
+    ok(result2, "we either bailed on an error or have a tree");
+    return result2;
     function realDone(error, file2) {
       complete = true;
       bail(error);
-      result = file2;
+      result2 = file2;
     }
   }
   /**
@@ -28820,14 +29237,14 @@ var Processor = class _Processor extends CallableInstance {
    */
   runSync(tree, file) {
     let complete = false;
-    let result;
+    let result2;
     this.run(tree, file, realDone);
     assertDone("runSync", "run", complete);
-    ok(result, "we either bailed on an error or have a tree");
-    return result;
+    ok(result2, "we either bailed on an error or have a tree");
+    return result2;
     function realDone(error, tree2) {
       bail(error);
-      result = tree2;
+      result2 = tree2;
       complete = true;
     }
   }
@@ -28959,15 +29376,15 @@ var Processor = class _Processor extends CallableInstance {
         throw new TypeError("Expected usable value, not `" + value2 + "`");
       }
     }
-    function addPreset(result) {
-      if (!("plugins" in result) && !("settings" in result)) {
+    function addPreset(result2) {
+      if (!("plugins" in result2) && !("settings" in result2)) {
         throw new Error(
           "Expected usable value but received an empty preset, which is probably a mistake: presets typically come with `plugins` and sometimes with `settings`, but this has neither"
         );
       }
-      addList(result.plugins);
-      if (result.settings) {
-        namespace.settings = (0, import_extend.default)(true, namespace.settings, result.settings);
+      addList(result2.plugins);
+      if (result2.settings) {
+        namespace.settings = (0, import_extend.default)(true, namespace.settings, result2.settings);
       }
     }
     function addList(plugins) {
@@ -29119,25 +29536,25 @@ function specifiersToDeclarations(specifiers, init) {
 // node_modules/@mdx-js/mdx/lib/util/estree-util-to-id-or-member-expression.js
 function toIdOrMemberExpression(ids) {
   let index2 = -1;
-  let object;
+  let object2;
   while (++index2 < ids.length) {
     const name2 = ids[index2];
     const id = typeof name2 === "string" && name(name2) ? { type: "Identifier", name: name2 } : { type: "Literal", value: name2 };
-    object = object ? {
+    object2 = object2 ? {
       type: "MemberExpression",
-      object,
+      object: object2,
       property: id,
       computed: id.type === "Literal",
       optional: false
     } : id;
   }
-  ok(object, "expected non-empty `ids` to be passed");
-  ok(object.type !== "Literal", "expected identifier as left-most value");
-  return object;
+  ok(object2, "expected non-empty `ids` to be passed");
+  ok(object2.type !== "Literal", "expected identifier as left-most value");
+  return object2;
 }
 function toJsxIdOrMemberExpression(ids) {
   let index2 = -1;
-  let object;
+  let object2;
   while (++index2 < ids.length) {
     const name2 = ids[index2];
     ok(
@@ -29145,10 +29562,10 @@ function toJsxIdOrMemberExpression(ids) {
       "expected valid jsx identifier, not `" + name2 + "`"
     );
     const id = { type: "JSXIdentifier", name: name2 };
-    object = object ? { type: "JSXMemberExpression", object, property: id } : id;
+    object2 = object2 ? { type: "JSXMemberExpression", object: object2, property: id } : id;
   }
-  ok(object, "expected non-empty `ids` to be passed");
-  return object;
+  ok(object2, "expected non-empty `ids` to be passed");
+  return object2;
 }
 
 // node_modules/@mdx-js/mdx/lib/plugin/recma-build-jsx-transform.js
@@ -29665,15 +30082,15 @@ function recmaDocument(options) {
         }
       ]
     };
-    let result = (
+    let result2 = (
       /** @type {Expression} */
       element2
     );
     if (!hasInternalLayout) {
-      result = {
+      result2 = {
         type: "ConditionalExpression",
         test: { type: "Identifier", name: "MDXLayout" },
-        consequent: result,
+        consequent: result2,
         alternate: {
           type: "CallExpression",
           callee: { type: "Identifier", name: "_createMdxContent" },
@@ -29715,7 +30132,7 @@ function recmaDocument(options) {
       ],
       body: {
         type: "BlockStatement",
-        body: [{ type: "ReturnStatement", argument: result }]
+        body: [{ type: "ReturnStatement", argument: result2 }]
       }
     };
     return [
@@ -30336,8 +30753,8 @@ function replaceSpace() {
 }
 function trimFactory(replace) {
   return dropOrReplace;
-  function dropOrReplace(value, index2, all3) {
-    return index2 === 0 || index2 + value.length === all3.length ? "" : replace(value);
+  function dropOrReplace(value, index2, all4) {
+    return index2 === 0 || index2 + value.length === all4.length ? "" : replace(value);
   }
 }
 
@@ -30346,7 +30763,7 @@ function remarkMarkAndUnravel() {
   return function(tree) {
     visit2(tree, function(node2, index2, parent) {
       let offset2 = -1;
-      let all3 = true;
+      let all4 = true;
       let oneOrMore = false;
       if (parent && typeof index2 === "number" && node2.type === "paragraph") {
         const children = node2.children;
@@ -30356,11 +30773,11 @@ function remarkMarkAndUnravel() {
             oneOrMore = true;
           } else if (child.type === "text" && collapseWhiteSpace(child.value, { style: "html", trim: true }) === "") {
           } else {
-            all3 = false;
+            all4 = false;
             break;
           }
         }
-        if (all3 && oneOrMore) {
+        if (all4 && oneOrMore) {
           offset2 = -1;
           const newChildren = [];
           while (++offset2 < children.length) {
@@ -30588,12 +31005,12 @@ function archiveLinkEdits(root3, move, file) {
 }
 
 // src/defaults/pr-archive.ts
-async function archiveClose(ctx, result) {
-  const answer = ctx.person_answer;
-  if (ctx.leg !== "archive" || ctx.claim?.station !== "confirmed" || result?.reached !== "archived" || answer?.leg !== "confirm" || answer.option !== "confirmed" || !/^(owner|human):/.test(answer.answered_by)) {
+async function archiveClose({ person_answer: answer, previous_attempts: attempts, ...wire }, result2) {
+  const ctx2 = standardCtx("create-pr/archive", wire);
+  if (ctx2.legName !== "archive" || ctx2.station !== "confirmed" || result2?.reached !== "archived" || answer?.leg !== "confirm" || answer.option !== "confirmed" || !/^(owner|human):/.test(answer.answered_by)) {
     throw new LegError("error.spec", "archive requires the owner's applied confirmed answer");
   }
-  const end = ctx.previous_attempts?.find((p) => p.end_reason === "suspended:delivered" && p.legs.some((l) => l.reached === "delivered" && l.outcome === "finished"));
+  const end = attempts?.find((p) => p.end_reason === "suspended:delivered" && p.legs.some((l) => l.reached === "delivered" && l.outcome === "finished"));
   const first = end?.ended_at_sha;
   const detail = end?.detail ?? "";
   const legacy = /^delivered at ((?:[0-9a-f]{10}, ){14}[0-9a-f]{10}), [0-9a-f]{6}…$/.exec(detail);
@@ -30601,13 +31018,14 @@ async function archiveClose(ctx, result) {
   if (!end || end.ended_at == null || end.ended_at > answer.answered_at || !first || !/^[0-9a-f]{40}$/.test(first) || commits?.[0] !== first.slice(0, 10)) {
     throw new LegError("error.spec", "archive requires the confirmed delivery's end evidence");
   }
-  if (!ctx.ticket.path) throw new LegError("error.spec", "archive requires a ticket file in git");
-  const branch = ticketsBranch(ctx.checkout, ctx.default_branch);
-  const pin = ctx.signed_control?.agent_command ?? ctx.snapshot?.sha;
+  const ticket = ctx2.item;
+  if (!ticket.path) throw new LegError("error.spec", "archive requires a ticket file in git");
+  const branch = ticketsBranch(ctx2.workdir, ctx2.default_branch);
+  const pin = ctx2.signedControl?.agent_command ?? ctx2.pinnedSnapshot?.sha;
   if (!pin || !/^[0-9a-f]{40}$/.test(pin)) throw new LegError("error.spec", "archive requires its snapshot to read the Dibber pin");
-  const settings = JSON.parse(gitText(ctx.checkout, "show", `${pin}:.baton/baton.json`));
-  return archiveTicket(ctx.checkout, branch, bareTicketId(ctx.ticket), {
-    path: ctx.ticket.path,
+  const settings = JSON.parse(gitText(ctx2.workdir, "show", `${pin}:.baton/baton.json`));
+  return archiveTicket(ctx2.workdir, branch, bareTicketId(ticket), {
+    path: ticket.path,
     shas: [first, ...commits.slice(1)],
     truncated: legacy != null,
     dibber: dibberWords(settings)

@@ -511,6 +511,24 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     every runner key. A course may not declare a type named `runner` or `human-operator`. Baton
     refuses a claim or `advance` by a runner not declaring a required `runner:` capability (rule
     4) and omits such legs from its recommendations.
+  - **Protocol manifest.** The runner's code names its leg messages as versioned entries:
+    standard schemas, result fields, channel requests and runner-built context fields. Each entry
+    has a schema and names the baseline or the manifest version that introduced it; each context
+    entry names its supported start paths. A reply passed through whole is not a runner message.
+    A changed message needs a new entry. For a non-baseline entry the capability is
+    `runner:<kind>:<name>.<version>`, where kind is `std`, `result`, `channel` or `ctx`, and
+    underscores and nested context separators become hyphens. The runner declares all of its
+    non-baseline entries from the manifest it was built with, never from a course file or pin.
+  - **Protocol stamp.** A stamped script has `// baton-protocol:` on its first line, followed by
+    its space-separated entry ids. Standard bundles stamp the entries listed for their leg by
+    the runtime's accessor table; R-BTN-82 checks the corresponding course needs. The runner
+    checks the stamp as text before it starts a leg. An unknown entry or context entry unavailable
+    on that start path ends a claim as in §9.4 before its first advance; when finishing another
+    leg, the runner suspends with that work recorded before starting the incompatible continuation.
+    An offline order (R-BTN-202) stays queued, and a replay refuses the stamped leg. No stamp
+    means no pre-start check. For `select`, `rank` and station scripts, an entry the reader lacks
+    is reported by name and treated like a script load failure. The leg's stamp covers its
+    `close` and `handoff`.
   - **Leg trees** — a verified, read-only checkout of the claim's commit that a leg's scripts
     and their installed dependencies load from, gated by `runner:leg-trees` — with scripts in
     TypeScript and the leg module `@immediately-run/baton/leg`, are not built

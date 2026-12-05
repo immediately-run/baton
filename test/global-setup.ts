@@ -1,7 +1,9 @@
 /// <reference path="./provided.d.ts" />
+import { tmpdir } from 'node:os';
+import { legProtocolIds } from '../src/defaults/protocol-needs';
 // Build the fixture git history in Node before the Workers and local tests (R-BTN-29).
 import type { TestProject } from 'vitest/node';
-import { readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { buildFixtureRepo } from './lib/fixtureRepo.mjs';
 
@@ -27,4 +29,23 @@ export default function setup(project: TestProject) {
     rmSync(repo.root, { recursive: true, force: true });
   }
   project.provide('wranglerToml', readFileSync(join(ROOT, 'wrangler.toml'), 'utf8'));
+  // Standard stubs run in the Node project, including subprocesses spawned by its workers.
+  if (project.name !== 'local') { project.provide('protocolLog', ''); return; }
+  const dir = mkdtempSync(join(tmpdir(), 'baton-protocol-'));
+  const log = join(dir, 'uses.jsonl');
+  writeFileSync(log, '');
+  project.provide('protocolLog', log);
+  return () => {
+    try {
+      const missing = new Set<string>();
+      for (const line of readFileSync(log, 'utf8').trim().split('\n').filter(Boolean)) {
+        const [leg, id] = JSON.parse(line) as [string, string];
+        const [course, name] = leg.split('/');
+        if (!legProtocolIds(course, name).includes(id)) missing.add(`${leg}: ${id}`);
+      }
+      if (missing.size) throw new Error(`Undeclared protocol uses:\n${[...missing].join('\n')}`);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
 }

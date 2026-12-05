@@ -1,4 +1,5 @@
 // The runner allocates checkouts and machine locks, claims tickets and supervises their runs.
+import { unsupportedScript } from './protocolStamp.mjs';
 import type { ClaimAnswer } from '../shared/runner-wire';
 import { createHash, randomBytes } from 'node:crypto';
 import { writeSync } from 'node:fs';
@@ -687,6 +688,12 @@ export class Runner {
       if (Object.keys(def.inputs ?? {}).length || def.outputs || def.to.some((station) => course.graph.entry.has(station))) {
         dropCourse(course.scratch);
         wait(order.ticket_id, `${leg} needs Baton for its contract or station entry (R-BTN-82)`);
+        continue;
+      }
+      const unsupported = unsupportedScript(course.scripts.get(leg), 'offline');
+      if (unsupported != null) {
+        dropCourse(course.scratch);
+        wait(order.ticket_id, `${leg} requires unsupported protocol entry ${JSON.stringify(unsupported)}`);
         continue;
       }
       this.saidOffline.delete(order.ticket_id);

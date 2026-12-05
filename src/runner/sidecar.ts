@@ -1,4 +1,5 @@
 // The runner's heartbeat cadence, lease and spool delivery (R-BTN-6, R-BTN-26).
+import { runnerProtocolCapabilities } from '../shared/protocol.mjs';
 import type { BeatAnswer } from '../shared/runner-wire';
 import { appendFileSync, existsSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -221,8 +222,8 @@ export class Sidecar {
     const base = (this.declared ?? this.o.capabilities ?? []).filter((name) => this.o.capabilityChecks?.passes(name) ?? true);
     const locks = this.locks;
     const held = locks ? base.filter((c) => !locks.manages(c) || locks.holds(c)) : base;
-    return this.courses().some((c) => c.course === 'create-pr' && c.version >= 4)
-      ? [...new Set([...held, 'runner:claim-evidence'])] : held;
+    const evidence = this.courses().some((c) => c.course === 'create-pr' && c.version >= 4) ? ['runner:claim-evidence'] : [];
+    return [...new Set([...held, ...evidence, ...runnerProtocolCapabilities()])];
   }
 
   private async beatOnce(): Promise<void> {

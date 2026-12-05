@@ -23,18 +23,20 @@ import { checkAdvance, checkEnd } from '../../src/core/validate';
 import { call as hostCall } from '#host';
 import { course, cutover, placed, rows, setClock, syncCall, ticket } from '../helpers';
 import relay from '../fixtures/courses/relay/course.json';
+import { expectProtocolContext } from '../lib/protocolContext';
 
 const T0 = Date.parse('2026-11-19T12:00:00Z');
 
 /** A leg script whose run is the body given; `close` commits a record (the evidence) — reading
  *  `ctx.claim?.nonce`, null when the leg ran under a local order. */
 function legFile(run: string): string {
-  return `import { appendFileSync } from 'node:fs';
+  return `import { appendFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 const at = (ctx, name) => [ctx.checkout, '.baton', name].join('/');
 const ev = (ctx, line) => appendFileSync(at(ctx, 'evidence.jsonl'), line + '\\n');
 const git = (ctx, ...a) => execFileSync('git', ['-C', ctx.checkout, ...a], { encoding: 'utf8' }).trim();
 export async function run(ctx) {
+  if (ctx.local_order) writeFileSync(at(ctx, 'offline-context.json'), JSON.stringify({ ...ctx, signal: ctx.signal instanceof AbortSignal, raise: typeof ctx.raise === 'function' }));
   ev(ctx, 'run ' + ctx.leg + ' station=' + (ctx.claim?.station ?? '?') + ' claim=' + (ctx.claim?.nonce ?? 'none') + ' order=' + (ctx.local_order?.by ?? 'none'));
 ${run}
 }
@@ -236,6 +238,7 @@ export function createExecutor() {
     runner.stop();
     await working;
     expect(home.evidence()).toEqual(['run build station=filed claim=none order=tester@host', 'close build']);
+    expectProtocolContext(JSON.parse(readFileSync(join(home.dir, '.baton', 'offline-context.json'), 'utf8')), 'offline');
     expect(lines.some((l) => l.includes('WITHOUT A CLAIM') && l.includes('docs:T-1'))).toBe(true);
     expect(lines.some((l) => l.includes('WARNING: nothing guarantees that another runner is not executing docs:T-1\'s build'))).toBe(true);
     expect(queue.read()).toMatchObject({ orders: [], worked: [{ ticket_id: 'docs:T-1', leg: 'build', at: 'filed', by: 'tester@host' }] });
@@ -353,4 +356,18 @@ describe('S-BTN-242 the queue command and the provenance\'s shape', () => {
     expect(() => checkAdvance({ leg: 'check', local_order: { by: ok.by, ran_at: 'yesterday' } })).toThrow(/local_order\.ran_at/);
     expect(() => checkEnd({ end_reason: 'done', local_order: 'me' })).toThrow(/local_order/);
   });
+});
+
+
+it.each(['std:future-message@1', 'ctx:claim.offered_leg@1'])('S-BTN-380: a local order stays queued on unsupported %s', async (entry) => {
+  legs();
+  home.write('.baton/courses/relay/legs/build.mjs', `// baton-protocol: ${entry}\n${legFile("return { reached: 'built' };")}`);
+  home.commit();
+  queue.setControlRequired(false);
+  queue.add('docs:T-1', 'build', 'tester@host', T0);
+  const before = queue.read();
+  expect(await makeRunner()['runOffline']('Baton is unreachable')).toBe(false);
+  expect(lines.join('\n')).toContain(`requires unsupported protocol entry "${entry}"`);
+  expect(queue.read()).toEqual(before);
+  expect(home.evidence()).toEqual([]);
 });

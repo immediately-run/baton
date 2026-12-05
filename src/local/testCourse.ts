@@ -1,3 +1,5 @@
+import { readScriptStamp } from '../runner/protocolStamp.mjs';
+import { protocolNeeds } from '../defaults/protocol-needs';
 // testCourse.ts — `baton test-course <repository root> <course>` (BATON_SPEC §2d "A test kit, not a
 // deploy", R-BTN-64, R-BTN-65; R3-1248): what a home repository's CI runs on a PR that changes
 // `.baton/`. It is the local host, not a second implementation: the course file is checked by
@@ -28,7 +30,7 @@ import { LocalHost } from './host';
 import { openStore } from './store';
 
 export type KitRule = 'course' | 'accepted' | 'legs-scripts' | 'min-runner-version' | 'moves-back' | 'generic-run' | 'no-op' | 'instructions'
-  | 'schema' | 'entry' | 'spawns' | 'contract';
+  | 'schema' | 'entry' | 'spawns' | 'contract' | 'protocol';
 export interface KitViolation {
   rule: KitRule;
   message: string;
@@ -65,7 +67,7 @@ export interface KitInput {
   source?: string | null;
   /** The leg scripts in `legs/` — each name without `.mjs`, and which of §6.13's `run`, `handoff`
    *  and `close` it exports — or null when the course has no `legs/`. */
-  legScripts: { name: string; exports: string[]; error?: string }[] | null;
+  legScripts: { name: string; exports: string[]; error?: string; stamp?: string[] | null }[] | null;
   /** The leg instructions in `legs/` — each name without `.md` and its text; an empty list when
    *  the course has none. B-102's rule reads them: the implement and fix instructions carry the
    *  shared-file line, the one place the agents read it. */
@@ -186,7 +188,7 @@ export function staticViolations(k: KitInput): KitViolation[] {
       }
     }
   }
-  out.push(...schemaViolations(k), ...contractViolations(k), ...entryViolations(k), ...spawnsViolations(k));
+  out.push(...schemaViolations(k), ...contractViolations(k), ...protocolViolations(k), ...entryViolations(k), ...spawnsViolations(k));
   return out;
 }
 
@@ -220,6 +222,37 @@ export function contractViolations(k: KitInput): KitViolation[] {
     }
   }
   return out;
+}
+
+/** R-BTN-82: combine the script's wire needs with schemas this leg reads or emits. */
+export function protocolViolations(k: KitInput): KitViolation[] {
+  const graph = graphOf(k.proposed);
+  const { resolve } = schemaPool(k);
+  const stamps = new Map((k.legScripts ?? []).map((script) => [script.name, script.stamp]));
+  const out: KitViolation[] = [];
+  for (const [id, leg] of graph.legs) {
+    if (leg.person || leg.arrives) continue;
+    const schemas = Object.values(leg.outputs ?? {}).map(({ schema }) => schema);
+    if (leg.suspendOutput) schemas.push(leg.suspendOutput.schema);
+    for (const input of Object.values(leg.inputs ?? {})) {
+      const [producer, output] = input.from.split('.');
+      const schema = graph.legs.get(producer)?.outputs?.[output]?.schema;
+      if (schema) schemas.push(schema);
+    }
+    const { capabilities, unknown } = protocolNeeds(stamps.get(id) ?? [], schemas, resolve);
+    for (const entry of unknown) out.push({ rule: 'protocol', message: `${id}: unknown protocol entry ${JSON.stringify(entry)}` });
+    for (const capability of capabilities) {
+      if (!leg.requires.includes(capability)) out.push({ rule: 'protocol', message: `${id}: missing ${capability} in requires.capabilities` });
+    }
+  }
+  return out;
+}
+
+export function protocolWarnings(k: KitInput): string[] {
+  return [
+    ...(k.legScripts ?? []).flatMap(({ name, stamp }) => stamp == null ? [`legs/${name}.mjs: no stamp`] : []),
+    ...(k.overrides ?? []).map(({ name }) => `legs/${name}.run.mjs: override receives the whole context`),
+  ];
 }
 
 /** The schemas a kit run resolves ids through (R-BTN-108): the course's own, the repository's
@@ -784,7 +817,8 @@ async function readFrom(root: string, course: string, opts: { base?: string | nu
         // An override runs only through a leg script that looks it up: one from before overrides does not.
         // The script must name this course's own override path: a copy of another course's reads that one's.
         const loaded = override ? (existsSync(join(legsDir, `${name}.mjs`)) && readFileSync(join(legsDir, `${name}.mjs`), 'utf8').includes(`.baton/courses/${course}/legs/${name}.run.mjs`)) : undefined;
-        into.push({ name, exports: legExports(await import(pathToFileURL(join(override ? homeLegs : legsDir, f)).href)), ...(override ? { loaded } : {}) });
+        const file = join(override ? homeLegs : legsDir, f);
+        into.push({ name, exports: legExports(await import(pathToFileURL(file).href)), ...(override ? { loaded } : { stamp: readScriptStamp(file) }) });
       } catch (e) {
         into.push({ name, exports: [], error: (e as Error).message.split('\n')[0] });
       }
