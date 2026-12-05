@@ -521,7 +521,9 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     an API key). **Not built ([B-299](../../tickets/B-299.mdx)):** remove those variables after
     capturing the authentication configuration and before loading repository code, so leg
     sessions do not inherit them. Removing a key file's path from the environment does not
-    prevent a leg from reading that file if its executor permits it.
+    prevent a leg from reading that file if its executor permits it. The runner removes its
+    `BATON_<FORGE>_API_URL` and `BATON_<FORGE>_TOKEN_FILE` (R-BTN-369) from what it hands its
+    executor; an executor may set a session's own ([B-504](../../tickets/B-504.mdx)).
   - **What a leg's environment holds.** The runner inherits host variables, including git,
     forge and model-provider credentials and `SSH_AUTH_SOCK`, and sets these leg values:
 
@@ -557,7 +559,8 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     2. the runner's Baton credentials (`BATON_KEY`, the contents of the file `BATON_KEY_FILE`
        names, `BATON_TOKEN`, an API key) — dedicated masking not built ([B-299](../../tickets/B-299.mdx));
     3. the value of every declared `credential:<NAME>` variable, given to the leg or not — not built ([B-46](../../tickets/B-46.mdx));
-    4. the git and forge tokens the runner holds — dedicated masking not built ([B-131](../../tickets/B-131.mdx));
+    4. the git and forge tokens the runner holds, the content of the file `BATON_<FORGE>_TOKEN_FILE`
+       names (R-BTN-369) among them — dedicated masking not built ([B-131](../../tickets/B-131.mdx), [B-504](../../tickets/B-504.mdx));
     5. by pattern, every bearer prefix Baton issues or reserves — `brt_`, `bak_`, `bmcp_`, `bps_` and `bds_`
        (§12.1), and `bmo_`, `bmr_` and `bor_` (`BATON_MCP_OAUTH_SPEC` §12) — followed by
        `[A-Za-z0-9_-]*`;
