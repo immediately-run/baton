@@ -27,8 +27,8 @@ export class Observations {
   /** `POST /v1/sync/observation`: the head and the next number — refused `sync-busy` while the
    *  last one is outstanding and under 10 minutes old; an older one is voided by handing out the
    *  next. `bars` are the owner bars in force (R-BTN-67): none until Baton keeps owner bars. */
-  // @model syncNumber sha256:8f59dec04b35
-  // @model syncVoid sha256:99420faba97a
+  // @model syncNumber sha256:80ab0a0eb7fc
+  // @model syncVoid sha256:446232f2aca0
   observe(repo: string, issuer: string | null = null): { sha: string | null; observation: number; bars: unknown[] } {
     return this.c.store.transaction(() => {
       const now = this.c.now();
@@ -53,8 +53,8 @@ export class Observations {
    *  outstanding one, under 10 minutes old, and above the last accepted reading's — else the
    *  post is refused `stale-observation`. Committed before the post is judged, so a number is
    *  used once even when the post is then refused (head-moved, held, invalid). */
-  // @model syncPost sha256:362c8c0ac008
-  // @model syncVoid sha256:99420faba97a
+  // @model syncPost sha256:31ef698eae3a
+  // @model syncVoid sha256:446232f2aca0
   use(repo: string, n: number, issuer: string | null = null): { expectsEvidence: boolean } {
     const verdict = this.c.store.transaction(() => {
       const now = this.c.now();

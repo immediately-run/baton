@@ -25,6 +25,11 @@ describe('S-BTN-323 session writes have key equivalents', () => {
       const body = Object.fromEntries(Object.entries(a.http.match ?? {}).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]));
       expect(matchAction('POST', sample(a.ui!.route!.path), body)?.action.id).toBe(a.id);
       expect(matchAction('POST', sample(a.http.path), body)?.action.id).toBe(a.id);
+      if (a.id === 'ticket.resolve') {
+        expect(keyCaller(a, 'administrator')).toBeNull();
+        expect(keyCaller(a, 'owner')).not.toBeNull();
+        continue; // R-BTN-163 uses the signed repository owner route.
+      }
       expect(keyCaller(a, 'administrator')).not.toBeNull();
       if (a.callers.some((c) => c.roles?.includes('owner'))) {
         expect(keyCaller(a, 'owner')).not.toBeNull();

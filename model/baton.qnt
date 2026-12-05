@@ -211,6 +211,7 @@ module baton {
     provs: Set[Prov],                // provisional rows (R-BTN-126)
     blocked: str -> bool,            // tickets.blocked_since IS NOT NULL (R-BTN-75)
     claims: int -> Claim, nextId: int,
+    retryCondition: str -> bool,     // open baton.retries (R-BTN-163); not a block
     held: str -> bool,               // ticket_overrides.hold (§8)
     ownerBars: Set[Bar], ownerBudget: int,
     // runners
@@ -413,6 +414,7 @@ module baton {
   pure def failIn(s: State, t: str, l: str): State = {
     val n = s.attempts.get(t).get(l) + 1
     s.with("attempts", s.attempts.set(t, s.attempts.get(t).set(l, n)))
+     .with("retryCondition", if (n >= MAX_ATTEMPTS) s.retryCondition.set(t, true) else s.retryCondition)
      .with("held", if (n >= MAX_ATTEMPTS) s.held.set(t, true) else s.held)
      .with("retryAfter", s.retryAfter.set(t, s.retryAfter.get(t).set(l, s.now + BACKOFF)))
      .with("retryRows", if (BACKOFF > 0 and n < MAX_ATTEMPTS) s.retryRows.set(t, s.retryRows.get(t).union(Set(l)))
@@ -469,6 +471,7 @@ module baton {
                                      DECLARED.get(w).contains(c) and GRANTED.get(w).contains(c))))),
       claims: Map(), nextId: 1,
       seats: Map(),
+      retryCondition: TICKETS.mapBy(t => false),
       held: TICKETS.mapBy(t => false), ownerBars: Set(), ownerBudget: OWNER_BUDGET,
       up: RUNNERS.mapBy(w => true), pushed: RUNNERS.mapBy(w => false), landed: RUNNERS.mapBy(w => false),
       asleep: RUNNERS.mapBy(w => false), localClaim: RUNNERS.mapBy(w => 0),
@@ -730,6 +733,7 @@ module baton {
        ))
      .with("seats", s.seats.set(c.id, Set()))                 // R-BTN-178: the end releases them
      .with("blockedEnds", s.blockedEnds.set(c.ticket, s.blockedEnds.get(c.ticket).set(l, n)))
+     .with("retryCondition", if (n > MAX_BLOCKED) s.retryCondition.set(c.ticket, true) else s.retryCondition)
      .with("held", if (n > MAX_BLOCKED) s.held.set(c.ticket, true) else s.held)
      .with("localClaim", s.localClaim.set(w, 0)).with("pushed", s.pushed.set(w, false))
      .with("lastSeen", s.lastSeen.set(w, s.now))
@@ -926,13 +930,14 @@ module baton {
 
   // ---- the owner (§5.6, R-BTN-67, §9.6) ----
   // A hold, or its lift — which resets the ticket's attempts and blocked ends (R-BTN-122,
-  // R-BTN-126) and clears its backoff (R-BTN-78's `retry`; core's lift writes `retry_after:
+  // R-BTN-126) and clears its backoff (R-BTN-163's `retry`; core's lift writes `retry_after:
   // null`), so a lift can log `unblocked`. A hold is no block: it is listed under `other` (R-BTN-75).
   // @impl src/core/claims.ts#setOverride
   // @impl pending — the lift resets per-leg counts (R-BTN-122, B-11) and blocked ends (R-BTN-126, B-21)
   action setHold(t: str, h: bool): bool = all {
     st.ownerBudget > 0, st.held.get(t) != h,
     st' = settle(st.with("held", st.held.set(t, h)).with("ownerBudget", st.ownerBudget - 1)
+            .with("retryCondition", if (h) st.retryCondition else st.retryCondition.set(t, false))
             .with("attempts", if (h) st.attempts else st.attempts.set(t, LEGS.mapBy(l => 0)))
             .with("blockedEnds", if (h) st.blockedEnds else st.blockedEnds.set(t, LEGS.mapBy(l => 0)))
             .with("retryRows", if (h) st.retryRows else st.retryRows.set(t, Set())), Set()),

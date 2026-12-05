@@ -56,7 +56,7 @@ export async function board(core: BoardPostCore, repo: Repository, p: BoardPaylo
   }
 }
 
-// @model syncPost sha256:362c8c0ac008
+// @model syncPost sha256:31ef698eae3a
 async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload, hashRows: typeof rowsFor, issuer: string | null) {
   const r = repo.id;
   // R-BTN-62: the post's number is used first, whatever becomes of the post; an older reading
@@ -704,14 +704,14 @@ function queuedLegs(core: Pick<BatonCore, 'sql'>, r: string): Map<string, string
  *  its row, its needs or decisions, or its queued leg — rewritten. Returns what it reports: a
  *  need failing the resource rule or naming an unregistered resource, a decision with a reserved
  *  id or a url outside the ticket's repositories (R-BTN-76). */
-function applyBlocks(core: Pick<BatonCore, 'sql' | 'blocks' | 'noProgress'>, r: string, stations: Map<string, PostedStation>, upserted: string[], legsBefore: Map<string, string | null>, removed = false, registryPosted = false): string[] {
+function applyBlocks(core: Pick<BatonCore, 'sql' | 'blocks' | 'noProgress' | 'conditions'>, r: string, stations: Map<string, PostedStation>, upserted: string[], legsBefore: Map<string, string | null>, removed = false, registryPosted = false): string[] {
   const live = core.sql<{ local_id: string }>('SELECT local_id FROM tickets WHERE repository_id = ?', r).map((x) => x.local_id);
   const { changed, dropped } = core.blocks.posted(r, stations, live);
   // A closed `baton:stalled`, the recount and the post's own rows are evaluated once, after all
   // three (R-BTN-75; B-49).
   core.blocks.batch(() => {
     // A `baton:stalled` whose queued leg the snapshot posts other than waiting closes.
-    core.blocks.settleStalled(r);
+    core.conditions.settleStalled(r);
     core.noProgress.settleRepository(r, true);
     // The counts follow what is needed: a post that changed a ticket — its row (where `requires`
     // lives), its needs or its decisions — or dropped one recounts; a post that changed nothing

@@ -86,3 +86,8 @@ export function seedRegressionState(sql: Pick<Store, 'exec'>): void {
     sql.exec('UPDATE ticket_stations SET next_source = ? WHERE ticket_id = ?', source, `docs:${id}`);
   }
 }
+
+export function seedRetryDecisionMigration(sql: Pick<Store, 'exec'>): void {
+  sql.exec(`INSERT INTO ticket_decisions (ticket_id, decision_id, asks, source) VALUES
+    ('docs:A', 'baton:retries', 'owner', 'baton'), ('docs:A', 'legacy', 'owner', 'sync')`);
+}
