@@ -626,11 +626,8 @@ describe('shipped create-pr against a fake forge', () => {
 });
 
 function useShippedFix() {
-  const shipped = join(source, '.baton/courses/standard-create-pr/legs/fix.mjs');
-  const installed = join(home, coursePath, 'legs/fix.mjs');
-  if (readFileSync(shipped).equals(readFileSync(installed))) return;
-  cpSync(shipped, installed);
-  gitText(home, 'commit', '-qam', 'The shipped fix leg');
+  cpSync(join(source, '.baton/courses/standard-create-pr/legs/fix.mjs'), join(home, coursePath, 'legs/fix.mjs'));
+  gitText(home, 'commit', '-qam', 'The shipped fix leg', '--allow-empty'); // empty once the home copy is already resynced
   gitText(home, 'push', '-q', 'origin', 'main');
 }
 
