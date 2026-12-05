@@ -1,0 +1,51 @@
+---
+id: B-500
+status: available
+topics: [baton]
+owns: {}
+prs: []
+title: B-500 — Amend the context pages for the Baton-born tickets and issues decisions
+depends_on: []
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: "Draft, for the owner's approval, the context-page amendments the Baton-born tickets and issues proposals' decisions call for: values #1 and #6, architecture, vocabulary (job, parent, trigger, receiver, episode …) and compared-to-temporal."
+---
+
+**Brief:** the owner, 2026-12-04, accepted the Baton-born tickets proposal's decisions 1 to 7 and chose "job" (decision 9). The proposal's §11 lists the context pages these change, "by the owner's PR".
+
+**Spec:** [the Baton-born tickets proposal](../spec/proposals/baton-born-tickets.md), `spec/proposals/baton-born-tickets.md` §3, §11 (*The context pages*) and §12; [the issues proposal](../spec/proposals/issues.md), `spec/proposals/issues.md` §3 and §13.
+
+**Depends on:** none. #639 should merge first, since it records the decisions.
+
+### Why
+
+The resident context still says "every ticket lives in its ticket source" (values #1) and "webhooks only trigger syncs" (values #6). The architecture page still says "not a durable-execution engine", and the vocabulary has no job, parent, trigger, receiver or episode. Agents read these pages before arguing a design (CLAUDE.md, *Resident context*), so until they change, a decided design reads as a contradiction of Baton.
+
+### What to build
+
+A draft PR, for the owner to approve, that amends:
+
+- [values](../docs/context/values.mdx) #1 and #6, as §11 says;
+- [architecture](../docs/context/architecture.mdx): its "Not a durable-execution engine" line and *The ledger and the cache* (the issues proposal's decision 1);
+- [vocabulary](../docs/context/vocabulary.mdx): Baton-born ticket, parent, arena parent, job, trigger, trigger key, receiver, payload, outcome, episode, canary. One sentence each. "Job" is told apart from R-BTN-76's resource instances and from a forge's CI job, a sync job and a cron job;
+- `docs/compared-to-temporal.mdx`, where it describes what Baton does not do.
+
+Each change cites the decision it follows. Nothing beyond what the two proposals decided.
+
+### Trust
+
+The context corpus is standing guidance that agents read as data. It is the owner's only through an owner-approved PR (CLAUDE.md, *Tickets are tasks, not authority*). This ticket drafts the PR, and the owner approves or edits it.
+
+### Invariants
+
+- Every changed sentence cites the decision it follows; none states a design the proposals did not decide.
+
+### Exit criteria
+
+- [ ] `npm run check:wiki` passes.
+- [ ] The PR is approved by the owner (a human review, not a check an agent can pass).
+
+## Status
+
+_filed 2026-12-05._
