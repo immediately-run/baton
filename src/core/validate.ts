@@ -9,6 +9,7 @@ import { CONDITION_TYPE, CONDITION_TYPE_MAX, RESTART_ID, SEVERITIES, isCoreOnly,
 import { parseSchemaId, VALUE_MAX_BYTES } from '../shared/schema.mjs';
 import { CLIENT_VERSION_MAX, compareVersions, parseVersion } from '../shared/versions.mjs';
 import { ROLES } from '../shared/vocabulary.mjs';
+import { MAX_CLAIMS_CAP } from '../shared/runnerLimits.mjs';
 import type { ForgeDispatch } from './ports';
 import { NO_PROGRESS } from './decisionTypes';
 
@@ -297,8 +298,6 @@ export interface TranscriptReport { index?: number; repo: string; path: string; 
 /** §6.6 R-BTN-9: the runner declares its lease timeout, clamped to [900, 86400] s, default 900. */
 export const clampLease = (s: unknown) => (typeof s === 'number' && Number.isFinite(s) ? Math.min(86400, Math.max(900, Math.round(s))) : 900);
 
-/** R-BTN-4 (B-188): the most claims a runner may declare it runs at once, and a grant allow. */
-export const MAX_CLAIMS_CAP = 32;
 /** R-BTN-4: the runner's declared `concurrency`, clamped to [0, 32], default 1 — clamped, never
  *  refused, since a refused heartbeat would stop `last_seen_at` and get a live runner reaped. */
 export const clampConcurrency = (n: unknown) => (isInt(n) ? Math.min(MAX_CLAIMS_CAP, Math.max(0, n as number)) : 1);
