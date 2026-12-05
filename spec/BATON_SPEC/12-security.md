@@ -410,12 +410,12 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     | `paths.tickets` — `any`, or `approval`: a ticket or goal change needs a human's approval | `any` | `approval` | | trusted runners | R-BTN-183, R-BTN-184 |
     | `merge.trusted` — merge legs are trusted legs, and no course commits to the default branch | `false` | `true` | | Baton, the forge | R-BTN-182 |
     | `merge.reviews` — `{count}`: the `std:review@1` a merge needs at its exact head, each from its own run of a `reads_only` review leg | `{count: 0}` | `{count: 2}` | | trusted runners | R-BTN-183 |
-    | `merge.checks` — `optional` or `required` | `optional` | `required` | | trusted runners, the forge | R-BTN-183 |
+    | `merge.checks` — `optional` or `required`; enforcement waits on [B-140](../../tickets/B-140.mdx) | `optional` | `required` | | trusted runners | R-BTN-183 |
     | `merge.method` (proposed, B-267) — `merge` or `squash`; when absent, including in a stored policy predating the knob, the trusted CLI uses R-BTN-183's default | no value | no value | | trusted runners | R-BTN-183 |
     | `tickets.created` — how a ticket a runner's action creates, and a withdrawal, reach git: `filed` or `proposed` | `filed` | `proposed` | | Baton, trusted runners | R-BTN-161, R-BTN-165, R-BTN-171, R-BTN-180 |
     | `outbox.source` — `{deliverers}`: whether runners deliver the source kinds, `[runner]` or `[]` | `{deliverers: [runner]}` | `{deliverers: []}` | | Baton | R-BTN-171 |
     | `repos.unlisted` — whether a home that lists no `code_repos` reaches its tickets' `repos:` entries by name: `by-name` or `none`; a stored version naming none reads as `by-name` | `by-name` | `none` | | Baton, the sync | R-BTN-140 |
-    | `attestations` — `{<type>: writers}`: whose attestations about work count; an absent type admits no writer, except `std:evidence@1`, which a policy stored before it existed admits from `sync` (R-BTN-203) | each `std:` type's standard writer (R-BTN-181), `runner` for the holder's `std:arrival@1` and a deliverer's `std:effect@1`, `sync` for the `std:git.*` types, `std:arrival@1`, `std:evidence@1` and `std:decision@1` (R-BTN-191), `member` for `std:decision@1` (R-BTN-204); `std:checks@1` absent until the owner names a check-runner's key (R-BTN-114) | as `cooperative`, except that `std:arrival@1` admits the fact reader's `service:` key once the owner names it (R-BTN-192) and never `sync`, and `std:decision@1` admits `human` alone | | Baton, trusted runners | R-BTN-181 |
+    | `attestations` — `{<type>: writers}`: whose attestations about work count; an absent type admits no writer, except `std:evidence@1`, which a policy stored before it existed admits from `sync` (R-BTN-203) | each `std:` type's standard writer (R-BTN-181), `runner` for the holder's `std:arrival@1` and a deliverer's `std:effect@1`, `sync` for the `std:git.*` types, `std:arrival@1`, `std:evidence@1` and `std:decision@1` (R-BTN-191), `member` for `std:decision@1` (R-BTN-204); no writer for `std:checks@1` (R-BTN-183) | as `cooperative`, except that `std:arrival@1` admits the fact reader's `service:` key once the owner names it (R-BTN-192) and never `sync`, and `std:decision@1` admits `human` alone | | Baton, trusted runners | R-BTN-181 |
     | `readings` — `{<resource> \| "*": {writers}}`: whose readings count for this repository; `*` covers every resource not listed; an absent entry admits no writer | `{"*": {writers: every writer R-BTN-76 lets report}}` | as `cooperative` | | Baton | R-BTN-76, R-BTN-181 |
     | `floors` — the guarantees no change to this policy may break | no value | no value | no value | Baton | R-BTN-189 |
 
@@ -424,7 +424,7 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
   - **Applying a preset** writes every knob the preset has a value for, so an apply neither sets
     nor clears a floor. In `attestations` it
     keeps every `service:<fingerprint>` entry the document already names for a type the preset
-    admits a `service:` key for (`std:arrival@1`, `std:checks@1`). The stored document never
+    admits a `service:` key for (`std:arrival@1`). The stored document never
     names a preset, and no rule reads one.
   - **`plain-git`** is the `cooperative` column under the name a `git` repository applies
     (R-BTN-92), which may apply `protected` or `protected-hardware` instead.
@@ -491,6 +491,7 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     | `human-gates-hardware` | what `human-gates` promises, and every human approval carries the touch of a hardware key Baton has verified, so it rests on custody of that key, not of a key file or of the sign-in | `human-gates`'s condition; the repository's `human_key` is `hardware`; and a `human_only` owner key of the repository meets `hardware` (R-BTN-185) |
     | `board-from-trusted` | nothing a trusted leg acts on comes from a board post's word or from git verdicts | the landing condition, and the `attestations` entries admit no `sync` writer for `std:arrival@1` or `std:decision@1`, and only `human` for `std:decision@1` |
 
+    Neither `merge.checks` nor `std:checks@1` is a condition of any guarantee (R-BTN-183).
     A cell may name a fact beside the policy's values (`human-gates-hardware`'s owner key).
     Wherever Baton computes a guarantee (the policy read, a floor, a migration), it evaluates the
     whole cell at that moment, so a version's guarantees can change with no new version.
