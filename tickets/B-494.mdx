@@ -1,0 +1,48 @@
+---
+title: "B-494 — Remove the legacy runner kind and drop adoption's stored state in one migration"
+id: B-494
+project: baton
+status: available
+updated: 2026-12-05
+repos:
+  - baton
+tags:
+  - roadmap-item
+order: 200
+tier: judgement
+description: "B-288 steps 3, 5 and 6, the legacy part: remove the legacy branches of claims, blocks, capacity and ownerState, and one new migration that ends legacy claims as reaped:legacy and drops the adoption and mirror tables, cursor columns and legacy credential and runner rows."
+topics:
+  - baton
+  - simplification
+owns: {}
+prs: []
+depends_on: 
+  - B-492
+  - B-493
+---
+**Brief:** split from [B-288](B-288.mdx) on the owner's word (2026-12-05), after five implement legs on bering each
+ran out the 3-hour bound with nothing pushed. B-288's *Brief*, *Trust* and *Invariants* apply here; this ticket is the part
+named below and nothing else. Run only the tests your change touches, and leave the full suite to the gate.
+
+**Spec:** [§8.1](../spec/BATON_SPEC/08-runners.md#sec-8-1) ([R-BTN-3](../spec/BATON_SPEC/08-runners.md#sec-8-1), the `legacy` kind),
+the remaining rows of [§13](../spec/BATON_SPEC/13-data-model.md#sec-13), and
+[R-BTN-4](../spec/BATON_SPEC/09-claims.md#sec-9-1) and [R-BTN-88](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-8) as invariants.
+
+## Plan
+
+1. **The instance check is the owner's.** B-288's plan step 1 reads the reference deployment's registry with an
+   administrator's key the owner supplies; no leg holds one. Before this PR merges, that read's result must be in B-288's
+   *Status*. If it is not, ask the owner in the review; do not guess.
+2. Remove the `legacy` branches in `claims.ts` (the reaper, the holder reads, the lease), `blocks.ts`, `capacity.ts` and
+   `ownerState.ts`.
+3. One new numbered migration (`node cli/baton.mjs tickets next migration --for B-494`) ends any `legacy` claim as
+   `reaped:legacy`, then drops `adoptions`, the mirror's tables and cursor columns and the `legacy` credential and runner
+   rows, in one transaction. Say whether the events CHECK's legacy kinds (`adopted`, `cutover`, `foreign-claim`,
+   `shadow-conflict`) leave with it or stay as dead values (B-297's list). No earlier migration is edited.
+4. A migration test: a database holding a legacy claim and a mirror cursor migrates to one with neither, and the ticket
+   is claimable again. S-BTN-50's "two exports are identical" still holds.
+5. Amend the spec as above, with its history entry, `npm run spec:index` and `npm run spec:impact`.
+
+## Status
+
+_filed 2026-12-05, split from B-288._
