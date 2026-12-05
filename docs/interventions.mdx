@@ -3581,3 +3581,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** On f7a69036, B-452's implement ended with std:ticket-dependency@1 (needs B-140: "origin/main's course validator and graph have reads_only but no approves field") and suspended at filed; after a sync (run ) the board shows it blocked on decision implement-dependency-1, waiting for the owner, instead of held contract-output. B-291's run-tests found its branch conflicting with main 296b2a93 (no tests ran) and went to fix, as designed
 - **Resolution:** none needed; the other six retried tickets wait for slots
 - **Autonomous handling:** -
+
+## 2026-12-05 02:15 — Three more dependency decisions; the draft-ready socket failure continues
+
+- **Host:** bering
+- **Tickets:** B-165, B-367, B-369, B-371, B-476, B-291
+- **Why it was needed:** Dependency stops now suspend: B-165 (needs B-293: retired min_release and leg_state still accepted by src/core/policy.ts), B-367 (needs R3-1265: the git-only branch course is absent; pr-verify rejects standard-create-pr without a forge PR), B-369 (needs B-45: no R-BTN-136 sink). Green run-tests for B-476 and B-291 (EPIPE) and B-371 (UND_ERR_SOCKET) failed marking the draft ready (B-489); B-371 attempts-exhausted
+- **Resolution:** dispatched baton-sync (run 47459996976) so the three open their implement-dependency decisions; retried B-371 with the owner key
+- **Autonomous handling:** B-489
