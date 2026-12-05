@@ -3,7 +3,7 @@ id: B-490
 status: done
 topics: [baton]
 owns: {}
-prs: []
+prs: [https://github.com/immediately-run/baton/pull/669]
 title: "B-490 — A forge request's repeat goes out on a new connection, never another pooled one the forge had closed"
 description: "B-489's repeat of a GET on a closed keep-alive connection went back to the same pool and could take a second socket GitHub had closed: B-452's green run-tests (2026-12-05 06:48–07:03 CET) still failed with 'fetch failed (UND_ERR_SOCKET: other side closed)'. The repeat must open a connection of its own."
 depends_on: [B-489]
@@ -71,4 +71,4 @@ dependency bundled into every leg, while the class Node's `fetch` already uses i
 Workers runtime has no such dispatcher and no pool of ours: there, and where the global dispatcher
 cannot be made without arguments (a configured `ProxyAgent`), the repeat goes as B-489 sent it.
 The first request still uses the pool. Scenario S-BTN-379's text says the repeat takes a new
-connection._
+connection. https://github.com/immediately-run/baton/pull/669._
