@@ -11,6 +11,13 @@ export function atRunLimit(graph: Graph, leg: string, ran: string[], grants: num
   return max != null && runsOf(graph, leg, ran) >= max + grants;
 }
 
+/** S-BTN-378: unsupported runs use allowance without joining the completed path. */
+export function countedLegs(store: Store, ticket: string, path: string, claim: number | null = null): string[] {
+  const runs = store.exec<{ leg: string }>(`SELECT l.leg FROM claims c JOIN claim_legs l ON l.claim_id = c.id
+    WHERE c.ticket_id = ? AND (c.id = ? OR (c.end_reason = 'released:unsupported' AND l.abandoned_at IS NOT NULL))`, ticket, claim).toArray();
+  return [...(JSON.parse(path) as Step[]).map((s) => s.leg), ...runs.map((r) => r.leg)];
+}
+
 type Position = { course: string; station: string; path: string; leg: string; ready: number; grants: string | null };
 type SampleState = { at: number; facts: string };
 
@@ -118,7 +125,7 @@ export class NoProgress {
     const def = p && graph?.legs.get(p.leg);
     const grants = p?.grants ? JSON.parse(p.grants) as Record<string, number> : {};
     const exhausted = p?.ready && graph && def?.maxRuns != null && !def.person && !def.arrives
-      && atRunLimit(graph, p.leg, (JSON.parse(p.path) as Step[]).map((s) => s.leg), grants[p.leg] ?? 0);
+      && atRunLimit(graph, p.leg, countedLegs(this.store, ticket, p.path), grants[p.leg] ?? 0);
     if (grant && (!exhausted || grant.leg !== p?.leg)) this.blocks.answer(ticket, NO_PROGRESS);
     if (!exhausted || !p) return;
     const question = `${p.station}: ${p.leg} has no runs left.`;
@@ -139,9 +146,11 @@ export class NoProgress {
     const ids = new Set(known.map((r) => r.ticket_id).filter((id) => !repo || repositoryOf(id) === repo));
     if (includeReady && repo) {
       for (const { id } of this.store.exec<{ id: string }>(`SELECT t.id FROM tickets t
-        JOIN ticket_stations s ON s.ticket_id = t.id AND s.path_len > 0
+        JOIN ticket_stations s ON s.ticket_id = t.id
         JOIN ticket_next_legs n ON n.ticket_id = t.id AND n.leg = s.next_leg AND n.state = 'ready'
-        WHERE t.repository_id = ?`, repo).toArray()) ids.add(id);
+        WHERE t.repository_id = ? AND (s.path_len > 0 OR EXISTS (SELECT 1 FROM claims c
+          JOIN claim_legs l ON l.claim_id = c.id WHERE c.ticket_id = t.id
+          AND c.end_reason = 'released:unsupported' AND l.abandoned_at IS NOT NULL))`, repo).toArray()) ids.add(id);
     }
     for (const id of ids) this.settle(id);
   }

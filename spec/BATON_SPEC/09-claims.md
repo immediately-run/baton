@@ -174,7 +174,8 @@ finishing its running leg at an end station only), `detail`, `ended_at_sha` (R-B
   unknown `std:` schema locally names the id and says it does not know it; without evidence of
   support being required, this remains a contract fault.
 - An output contract refusal on a finishing advance or end carries Baton's message in the
-  settling end's `detail`, masked (R-BTN-144) and bounded as above.
+  settling end's `detail`, masked (R-BTN-144) and bounded as above. Retrying a parked end
+  settles the same refusal with the original run and masking context.
 - Repeating the same end is answered `ok`; a different end on an ended claim is refused
   `claim-ended`.
 
@@ -393,11 +394,14 @@ finishing its running leg at an end station only), `detail`, `ended_at_sha` (R-B
     runner's next claim. A path pushed across several claims links to each. The dashboard shows
     `claimed_at` beside the link.
   - A runner spools refused outputs (§9.4) as masked JSON text in a JSONL record with `claim_id`,
-    `refused_run` and `outputs_json` in `<BATON_STATE>.<run_id>.refused.jsonl`. This is the
-    harness archiver's input, separate from the heartbeat spool. After the unsupported end,
-    the archiver can report its pushed path with `claim_id` and `refused_run`; Baton checks
-    the run belongs to that runner's unsupported end and links its condition to that path
-    (R-BTN-163).
+    `refused_run` and `outputs_json` in `<BATON_STATE>.<run_id>.refused.jsonl`, separate from
+    the heartbeat spool. The host can run `baton archive-refused STATE_VIEW RUN_ID TENANT_HOST TRANSCRIPT_REPO GIT_REMOTE`
+    from its archiver, using an allow-listed transcript repository and its Git remote. It
+    publishes the masked file under the tenant host and run id (R-BTN-63) and only then
+    queues a pointer with `claim_id` and `refused_run`. Baton links it to that runner's
+    unsupported end (R-BTN-163). A pointer for the runner's still-running matching run is
+    deferred (`transcript-pending` in the heartbeat's `transcripts_refused`); the sidecar
+    keeps that entry for the next beat. No other end gets the pointer.
   - **Validation.** `repo` is in the claim's home repository's `transcript_repos` (owners'
     setting, R-BTN-66): a GitHub `owner/name` or `<forge>:<web_base>` (`github`, `gitlab`,
     `gitea`), never a registered repository (`invalid-params`). `path` matches

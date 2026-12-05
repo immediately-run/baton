@@ -91,6 +91,8 @@
 //   baton run [--home <checkout|home name>] [--repository ID] [--course ID] [--capabilities a,b] [--beat-every MS]
 //             [--harness opencode|claude-code] [--verbose]   (R-BTN-72: the runner loop; a home
 //             name resolves to its checkout, B-121)
+//   baton archive-refused STATE_VIEW RUN_ID TENANT_HOST TRANSCRIPT_REPO GIT_REMOTE
+//                — publish a run's masked refused outputs and queue the transcript pointer (R-BTN-20)
 //   baton leg raise <type> --subject TEXT [--body <file>] [--restarts <json>] [--default <id>]
 //                [--severity critical|high|normal]   (R-BTN-160, R-BTN-195; B-234)
 //                 — raise a condition from the leg this runs in, on its channel: the runner
@@ -1283,6 +1285,7 @@ const isConnectionArg = (_, i, args) => connectionOptions.includes(args[i]) || c
  *  caller (the CLI prints `baton: …` and exits 2). Exported for the tests of that contract. */
 /** @param {string[]} argv @returns {Promise<number>} */
 export async function main(argv) {
+  if (argv[0] === 'archive-refused') return (await import('../src/client/archiveRefused.mjs')).archiveRefusedMain(argv.slice(1));
   if (argv[0] === 'runner' && argv[1] === 'register') return registerRunner(argv.slice(2));
   // Help recognizes connection options without resolving a home or opening a key.
   let start = 0;

@@ -37,7 +37,7 @@ import type { Resources } from './resources';
 import { clampLease, REPORT_HORIZON_MS } from './validate';
 import type { Blocks } from './blocks';
 import { dependLabel, goOnLabel, IMPLEMENT_DEPENDENCY, isImplementDependencyDecision, NO_PROGRESS, TICKET_DEPENDENCY_SCHEMA } from './decisionTypes';
-import { atRunLimit, type NoProgress } from './noProgress';
+import { atRunLimit, countedLegs, type NoProgress } from './noProgress';
 import type { Conditions } from './conditions';
 import type { History } from './history';
 import type { RunnerFaults } from './runnerFaults';
@@ -1982,11 +1982,7 @@ export class Claims {
    *  it held at the claim (`start_path`) and the runs this claim started (B-335: the advance
    *  reply's `run` reads the same list, so the holder's number and the bound agree). */
   private legsRan(startPath: string, claimId: number, ticket: string): string[] {
-    // S-BTN-378: an unsupported arrival never joins the path, but its abandoned run
-    // uses run allowance even after the claim ends. A pre-start release has no such row.
-    const runs = this.rows<{ leg: string }>(`SELECT l.leg FROM claims c JOIN claim_legs l ON l.claim_id = c.id
-      WHERE c.ticket_id = ? AND (c.id = ? OR (c.end_reason = 'released:unsupported' AND l.abandoned_at IS NOT NULL))`, ticket, claimId);
-    return [...(JSON.parse(startPath) as Step[]).map((s) => s.leg), ...runs.map((r) => r.leg)];
+    return countedLegs(this.c.store, ticket, startPath, claimId);
   }
 
   /** R-BTN-81: what a leg row of the history carries — the leg's run number on the ticket (its

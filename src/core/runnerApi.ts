@@ -677,7 +677,14 @@ export class RunnerApi {
          WHERE c.id = ? AND c.runner_id = ? AND d.type = ? AND d.run_id = ?`, named, runnerId, UNSUPPORTED, t.refused_run)[0]
         : named != null ? claims.find((c) => c.id === named) ?? null : claims.length === 1 ? claims[0] : null;
       if (t.refused_run && !claim) {
-        hb.transcript_refusals.push({ index: t.index ?? -1, code: 'invalid-params', message: 'refused_run does not name this runner’s unsupported end' });
+        const active = claims.find((c) => c.id === named);
+        const pending = active && (active.api_lease_cap_at == null || active.api_lease_cap_at > now)
+          && runnerKeyAllowed(this.c.store, credential, repositoryOf(active.ticket_id))
+          && transcriptReposOf(this.c.store, repositoryOf(active.ticket_id)).includes(t.repo)
+          && this.rows(`SELECT 1 FROM claim_legs WHERE claim_id = ? AND run_id = ?
+            AND finished_at IS NULL AND abandoned_at IS NULL`, active.id, t.refused_run).length;
+        hb.transcript_refusals.push({ index: t.index ?? -1, code: pending ? 'transcript-pending' : 'invalid-params',
+          message: pending ? 'the run has not ended yet' : 'refused_run does not name this runner’s unsupported end' });
         continue;
       }
       if (claim) {

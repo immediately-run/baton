@@ -190,3 +190,10 @@ export function runNumber(g: Graph, path: { leg: string; reached?: string }[], l
   return path.filter((s) => (resolveLeg(g, s.leg) ?? s.leg) === leg).length
     + ownRuns.filter((l) => (resolveLeg(g, l) ?? l) === leg).length + 1;
 }
+/** S-BTN-378: the replacement end keeps provenance, not the refused completion. */
+export function settleRefusedEnd(body: Record<string, unknown>, ruleCode: string | undefined,
+  settle: (outputs: unknown) => Record<string, unknown>): Record<string, unknown> | null {
+  if (refusalKind(ruleCode) !== 'contract-output' || String(body.end_reason).startsWith('released:')) return null;
+  const { scope_exceeded, local_order, session_url } = body;
+  return { ...settle(body.outputs), scope_exceeded, local_order, session_url };
+}
