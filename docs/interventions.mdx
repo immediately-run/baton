@@ -3669,3 +3669,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-480 done at merged. B-481's run-tests (started 04:46 CET, before #659 merged at 05:07) failed marking the draft ready (UND_ERR_SOCKET), on the old bundle; ready again. B-400's implement released leg-timeout again (ready)
 - **Resolution:** none; the first run-tests to start after 05:07 tests B-489 live
 - **Autonomous handling:** -
+
+## 2026-12-05 05:20 — main 51dbcab7 confirmed after #659 and B-480
+
+- **Host:** bering
+- **Tickets:** B-489, B-480
+- **Why it was needed:** The #659 merge followed B-480's, which the earlier suite did not cover
+- **Resolution:** full npm test alone on main 51dbcab7: only S-BTN-12's three timeouts (4348 passed); create-pr-forge rerun alone below
+- **Autonomous handling:** -
