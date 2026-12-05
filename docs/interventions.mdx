@@ -3925,3 +3925,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-452's last fix attempt released leg-timeout (about 3 h) and it is held attempts-exhausted; B-140 waits on it. B-501's second fix leg (17:39:58 to 17:40:15 CET, before the hand landing commit 49ab38c9 at 17:48) tried to push 90c971f4 and GitHub refused it ("fatal error in commit_refs_rules"); B-501 stays held blocked, and its branch head is the hand commit. B-477 and B-492 green; both reviews asked for changes. B-369 claimed for implement
 - **Resolution:** dispatched baton-sync (run 47544315791) for B-400. B-452's retry put to the owner
 - **Autonomous handling:** -
+
+## 2026-12-05 18:06 — #679's suite green; merging on CI
+
+- **Host:** bering
+- **Tickets:** B-501
+- **Why it was needed:** The hand rule for #679 (B-501)
+- **Resolution:** full npm test alone on 49ab38c9 (main 902623aa merged in): only S-BTN-12's three timeouts (4349 passed); create-pr-forge alone 40/40. A watcher merges at 49ab38c9 on green CI, main unchanged at 902623aa and the guard at 0
+- **Autonomous handling:** -
