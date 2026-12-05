@@ -18,7 +18,7 @@ export const HISTORY_KINDS = ['leg-started', 'leg-finished', 'leg-abandoned', 'p
   'fact-arrival', 'arrival-unapplied', 'question-posted', 'question-answered', 'question-expired', 'condition', 'claimed', 'reconcile-queued'] as const;
 export type HistoryKind = (typeof HISTORY_KINDS)[number];
 
-export const DISCREPANCY_SUBS = ['off-graph', 'bars-mismatch', 'foreign-write', 'closed-under-claim',
+export const DISCREPANCY_SUBS = ['off-graph', 'bars-mismatch', 'closed-under-claim',
   'spawned-unposted', 'position-disagrees'] as const;
 export type DiscrepancySub = (typeof DISCREPANCY_SUBS)[number];
 

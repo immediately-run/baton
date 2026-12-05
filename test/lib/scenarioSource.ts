@@ -43,6 +43,13 @@ function unwrap(node: ts.Node): ts.Node {
 function substitutionText(expression: ts.Expression): string | undefined {
   const node = unwrap(expression);
   if (ts.isNumericLiteral(node)) return String(Number(node.text));
+  if (ts.isPrefixUnaryExpression(node) && (node.operator === ts.SyntaxKind.PlusToken || node.operator === ts.SyntaxKind.MinusToken)) {
+    const operand = unwrap(node.operand);
+    if (ts.isNumericLiteral(operand)) {
+      const value = Number(operand.text);
+      return String(node.operator === ts.SyntaxKind.MinusToken ? -value : value);
+    }
+  }
   if (ts.isBigIntLiteral(node)) {
     try { return String(BigInt(node.text.slice(0, -1))); }
     catch { return undefined; } // The parser can also return nodes for malformed literals.

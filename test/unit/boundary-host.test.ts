@@ -186,6 +186,19 @@ describe('B-279: scenario fixture boundary', () => {
     expect(scenarioSource('sample.ts', source).writes).toEqual([{ key: `update ${table}`, line: 1 }]);
   });
 
+  it.each([
+    ['+0x10', '16'],
+    ['-(0x10)', '-16'],
+    ['-0', '0'],
+    ['-value', '<expression>'],
+    ['+(1 + 2)', '<expression>'],
+    ['~1', '<expression>'],
+  ])('counts a write with ${%s} once, using %s in the identifier', (expression, suffix) => {
+    // Keep the sample SQL split so the outer source scan doesn't count the test itself.
+    const source = ['rows(`UPDATE', ' "t${', expression, '}" SET n=1`);'].join('');
+    expect(scenarioSource('sample.ts', source).writes).toEqual([{ key: `update "t${suffix}"`, line: 1 }]);
+  });
+
   it('keeps a BOM inside an unquoted SQLite identifier', () => {
     const source = "rows('UPDATE t\\uFEFFable SET n=1');";
     expect(scenarioSource('sample.ts', source).writes).toEqual([{ key: 'update t\uFEFFable', line: 1 }]);
