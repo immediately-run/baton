@@ -65,16 +65,34 @@ async function errorMessage(res: Response): Promise<string> {
   }
 }
 
+/** A pooled keep-alive connection the forge had closed (B-489): the transport failed before any
+ *  response. A timeout, a refused connection or a DNS failure is none of these. */
+const CLOSED = new Set(['UND_ERR_SOCKET', 'ECONNRESET', 'EPIPE']);
+export function closedConnection(e: unknown): boolean {
+  const code = (v: unknown) => (typeof v === 'object' && v !== null ? (v as { code?: unknown }).code : undefined);
+  return CLOSED.has(code(e) as string) || CLOSED.has(code(e instanceof Error ? e.cause : undefined) as string);
+}
+
 export function rest(api: string, name: string, token: () => string, fetchImpl: typeof fetch, auth = 'Bearer', budget = () => {}) {
   const send = async (path: string, payload?: object, method = 'POST') => {
     budget();
     const credential = token();
+    // A request the closed connection kept from the forge is not counted twice against the budget.
+    const once = () => fetchImpl(`${api}${path}`, {
+      headers: { Authorization: `${auth} ${credential}`, Accept: 'application/json', 'Content-Type': 'application/json', 'User-Agent': 'baton-cli' },
+      ...(payload ? { method, body: JSON.stringify(payload) } : {}),
+      redirect: 'error', signal: AbortSignal.timeout(30_000),
+    });
     try {
-      const res = await fetchImpl(`${api}${path}`, {
-        headers: { Authorization: `${auth} ${credential}`, Accept: 'application/json', 'Content-Type': 'application/json', 'User-Agent': 'baton-cli' },
-        ...(payload ? { method, body: JSON.stringify(payload) } : {}),
-        redirect: 'error', signal: AbortSignal.timeout(30_000),
-      });
+      let res: Response;
+      try {
+        res = await once();
+      } catch (e) {
+        // A GET (no payload) is safe to repeat: once, at once, on the connection the pool opens
+        // next. A write is never repeated here; a timeout or any HTTP status is not retried.
+        if (payload || !closedConnection(e)) throw e;
+        res = await once();
+      }
       return { res, credential };
     } catch (e) {
       // Native fetch often puts the actual transport error under `cause`.
