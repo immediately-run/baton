@@ -1,0 +1,54 @@
+---
+id: B-511
+status: available
+topics: [baton]
+owns: {}
+prs: []
+title: "B-511 — Files for Baton-born tickets: record on-failure and always (the Baton-born tickets proposal, step 5)"
+depends_on: [B-508, B-499]
+tags: [roadmap-item]
+project: baton
+description: "Step 5 of the Baton-born tickets proposal: a course's record on-failure or always writes a Baton-born ticket's file through the ticket source's file(ticket) export, as a side task no leg waits on; once written, its source-owned fields sync as any ticket's do (decision 8), with status: orchestrator in a Dibber store (decision 10)."
+repos: [baton]
+---
+
+**Brief:** the owner, 2026-12-03: "tickets always live in baton and may or may not have an associated entry in the issue tracker"; on 2026-12-04 and 2026-12-05, decisions 8 ("creation order should not make a difference … it should sync it's fields like any other ticket") and 10 ("Dibber when used with baton specifies status value to be 'orchestrator'").
+
+**Spec:** [the Baton-born tickets proposal](../spec/proposals/baton-born-tickets.md), `spec/proposals/baton-born-tickets.md` §4.2 (`on-failure` and `always`) and §9's row 12; step 5 of its §13. The writer is `file(ticket)`, one of the writing exports [BATON_SPEC §4.2](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2) [R-BTN-74](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2) leaves to the [tickets and sources proposal](../spec/proposals/tickets-and-sources.md). The rules it amends, per its [§11](../spec/BATON_SPEC/11-people.md#sec-11): [BATON_SPEC §4.2](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2) [R-BTN-74](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2) and [R-BTN-203](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2), [BATON_SPEC §1](../spec/BATON_SPEC/01-what-baton-is.md#sec-1) [R-BTN-35](../spec/BATON_SPEC/01-what-baton-is.md#sec-1), and [§4.2](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2)'s markdown source's `status` row.
+
+**Depends on:** [B-508](B-508.mdx), [B-499](B-499.mdx).
+
+B-508 gives Baton-born tickets; B-499 names Dibber's `orchestrator` in [BATON_SPEC §4.2](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2)'s markdown source.
+
+### Why
+
+Some jobs must leave a record people can read and other repositories can depend on: a failure worth reading later, or outputs confirmed from git. A file makes such a ticket an ordinary one in its ticket source, without any leg waiting for git.
+
+### What to build
+
+1. **`record`** on a course (§4.2): `never` (the default, B-508), `on-failure`, `always`.
+2. **The writer**: a runner writes the file as a side task, through the ticket source's `file(ticket)` export, built here for the default markdown source; no leg waits on it. A file not written within 6 hours is reported (§9 row 12); for an issue ticket that report is the issues proposal's `alert.store-late`, never a second one. A canary episode is never written.
+3. **After it is written**, creation order makes no difference (decision 8): a change in the file to a field the ticket source owns updates Baton at the next sync, read only from a changed file (its blob differs from the one Baton last wrote or took); the id, a job's `parent`, the position, history, claims, leases and an episode's counts stay Baton's, shown and never taken; a field Baton changes later is written to the file by the same side task; a recorded ticket is told `ticket.changed`.
+4. **Status** (decision 10): in a Dibber store that names Baton as its coordinator, the file says `status: orchestrator` while live and keeps it when the course ends the ticket (R-DIB-6); a withdrawal in the file closes the ticket as withdrawn at the next sync. A tracker that people change outside Baton (§4.2's second case) is the tickets and sources proposal's, not built here.
+5. **Outputs confirmed from git**: a job on a `"record": "always"` course has its outputs confirmed from git as R-BTN-82 confirms any (the proposal §4.3).
+6. **The spec**: the rules above amended in place, with their scenarios.
+
+### Trust
+
+The file is the ticket source's, writable by anyone who can push, so it is read under R-BTN-35: it may change only the fields the source owns, and never Baton's own record — a job re-parented by an edit would escape its parent's overlap and generation bounds. A field is taken only from a changed file, so a stale file never undoes a change Baton made.
+
+### Invariants
+
+- No file, and no change to one, moves a position (R-BTN-39).
+- An unchanged file never overrides a field Baton changed since it last wrote or took the file.
+- The id and a job's `parent` come only from Baton's record.
+
+### Exit criteria
+
+- [ ] §9 row 12 has its fault-injection test, on both hosts, with a store that never takes the file.
+- [ ] Tests for an edited source-owned field, an edited `parent` or id (shown, not taken), an unchanged file after a Baton change, and a withdrawal in the file.
+- [ ] The amended rules and their named scenarios are in BATON_SPEC; `npm run check:spec`, `npm run typecheck` and `npm test` are green.
+
+## Status
+
+_filed 2026-12-05 from the proposal's §13, step 5. The id is the next free number by the scan: this session had no Baton key for the coordinator._
