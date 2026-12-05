@@ -984,6 +984,6 @@ Evidence: #667 filed B-491 to B-494 from the B-288 split. The repository ran no 
 `### Invariants` section in every ticket filed since 2026-11-03; the four had neither, so S-BTN-172 and S-BTN-189 failed on
 `main`, first seen on #669's CI. #670 added the sections.
 
-**Before merging a docs- or tickets-only PR, run every check `npm test` runs after vitest (`check:spec`, `check:wiki`, `link-spec-refs --check`, `tickets check`, `model:links`, `check:api`): no CI runs them for you.** The same day, #612's handoff (merged with only `check:wiki` and `link-spec-refs`) broke `check:spec` by citing `§12, R-BTN-89` beside a proposal's section; #671 fixed it.
+**Before merging a docs- or tickets-only PR, run every check `npm test` runs after vitest (`check:spec`, `check:wiki`, `link-spec-refs --check`, `tickets check`, `model:links`, `check:api`): no CI runs them for you.** The same day, #612's handoff (merged with only `check:wiki` and `link-spec-refs`) broke `check:spec` by citing R-BTN-89 after a proposal's section number with only a comma between; #671 fixed it.
 What changed: #670 merged with the check clean and the two scenarios 11/11; #669 rerun on the new `main`. *Status: still
 true.*

@@ -3802,6 +3802,6 @@ session's commands since 00:00 with this log and with GitHub.
 
 - **Host:** bering
 - **Tickets:** B-490 (#669)
-- **Why it was needed:** #669's second CI run passed vitest and failed check:spec: docs/plans/handoff-2026-12-03-baton-born-tickets.mdx (merged by the supervisor in #612 with only check:wiki and link-spec-refs run) cited `§12, R-BTN-89` beside a proposal, read as a BATON_SPEC section claim (R-BTN-89 is §6.5). main's npm test was red from #612 until #671
+- **Why it was needed:** #669's second CI run passed vitest and failed check:spec: docs/plans/handoff-2026-12-03-baton-born-tickets.mdx (merged by the supervisor in #612 with only check:wiki and link-spec-refs run) cited a proposal's section 12 and R-BTN-89 with only a comma between, read as a BATON_SPEC section claim ([R-BTN-89](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-5) is [§6.5](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-5)). main's npm test was red from #612 until #671
 - **Resolution:** #671 rewords and links the rule (check:spec, check:wiki, link-spec-refs, tickets check, model:links, check:api all pass), merged with the guard at 0 as 81904a0d; main merged into #669 (head b8e3ed2a, docs and tickets only); the watcher merges it on green CI, main unchanged and guard 0. Lesson widened to every post-vitest check
 - **Autonomous handling:** -
