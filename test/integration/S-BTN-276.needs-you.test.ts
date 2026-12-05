@@ -83,7 +83,7 @@ describe('S-BTN-276 what waits on a person (B-195, B-219)', () => {
     expect(docs.json.listings.held_items).toEqual([expect.objectContaining({ ticket_id: 'docs:A' })]);
     expect(Object.keys(docs.json.listings).sort()).toEqual(['adoptions', 'awaiting_sync', 'bars_mismatch', 'blocked_capability', 'course_changed', 'courses_refused', 'fence_pending', 'forge_secret_missing', 'held_items',
       'no_owner_channel', 'policy', 'pool_unclaimed', 'prerequisite_issues', 'scope', 'stale_skills', 'sync_control_changes', 'sync_lapses', 'sync_late', 'unacknowledged_releases', 'unconfirmed', 'unsigned_control']);
-    expect(docs.json.elsewhere).toEqual(['instances_unknown', 'keys', 'capacity', 'stale_clients', 'stale_skills_no_course']);
+    expect(docs.json.elsewhere).toEqual(['keys', 'capacity', 'stale_clients', 'stale_skills_no_course']);
     const ops = await readSession(f.cookie, '/v1/repositories/ops/needs-you');
     expect(ops.json.listings.held_items).toEqual([]);
     // An owner key and a granted key read the listings without the adoptions.

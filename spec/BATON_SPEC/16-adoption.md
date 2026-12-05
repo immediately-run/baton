@@ -6,21 +6,24 @@ description: "Legacy, removed with its code (R-BTN-193)."
 
 Legacy, removed with its code (R-BTN-193). This section states what the built cutover and
 mirror code still does for a repository that coordinated its claims through git before Baton.
-A repository registered with `cut_over: true` needs none of it. The section, and every passage
+A newly registered repository that starts cut over needs none of it. The section, and every passage
 elsewhere that serves only it, is deleted when the code is removed.
 
 ### 16.1 Cutover
 
 - **R-BTN-28 (cutover is one-way server state).** `status: retiring B-289` Legacy, removed with its code (R-BTN-193).
-  Cutover is per repository: `repositories.cutover_at`, set once; no call clears it. A
-  repository registered with `cut_over: true` (`POST /v1/admin/repositories`) starts cut over.
+  Cutover is per repository: `repositories.cutover_at`, set once; no call clears it.
+  `POST /v1/admin/repositories` registers a new repository cut over by default; the CLI sends
+  no `cut_over` field. The server still accepts `cut_over: false` for legacy clients, and an
+  entry in the deployment seed starts in shadow unless it sets `cut_over: true`.
   - **Before cutover** Baton shadows git. Runner claim calls return `not-cut-over`; a git claim
     tool reports each transition to `POST /v1/runner/shadow-report` (`{transition: claim | set,
     ticket_id, status, nonce, at}`). Baton records and decides nothing; a report its
     constraints refuse is logged `shadow-conflict`.
   - **The act.** An administrator sends `POST /v1/ui/cutover {repository, confirm: true}`,
     confirmed per R-BTN-155. `GET /v1/runner/mode?repository=` answers `{mode, cutover_at?}`,
-    and the heartbeat carries `mode: {<repository>: shadow | cut-over}`.
+    and the heartbeat carries the legacy mode map (§8.1). Baton runners neither call the mode
+    or shadow-report routes nor require the mode map to claim and finish a leg (S-BTN-41).
   - **Legacy import**, in the cutover's transaction. Each ticket git shows claimed with no
     Baton claim becomes an active claim of its own `legacy` runner (`kind: legacy`, `hostname:
     legacy`, `session_name` the claim note's session or `item-<id>`, credential `legacy`, an

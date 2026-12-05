@@ -43,7 +43,6 @@ export const LEDGER: Record<string, Home[]> = {
   ],
   // The blocks' (src/core/blocks.ts).
   blocked_capability: [listing('blocked_capability')],
-  instances_unknown: [tenant('instances_unknown')],
   // The notices' (src/core/notices.ts).
   pool_unclaimed: [listing('pool_unclaimed')],
   no_owner_channel: [listing('no_owner_channel')],

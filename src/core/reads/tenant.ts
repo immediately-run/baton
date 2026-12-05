@@ -148,7 +148,6 @@ function instanceOverview(cx: ReadCtx) {
     needs_you: {
       keys: keysNotice(cx.core),
       ...cx.core.capacity.needsYou(figures),
-      instances_unknown: cx.core.blocks.needsYou(now).instances_unknown,
       stale_clients: cx.core.runners.staleClients(cx.core.runners.runnersView(now), cx.core.instance.recommendedClient()),
       stale_skills_no_course: (cx.core.claims.needsYou(now).stale_skills as Row[]).filter((r) => r.repository_id == null),
     },

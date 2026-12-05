@@ -1,0 +1,13 @@
+---
+title: B-491 review round 2
+description: The operator CLI release gate finding and its version bump for PR 673.
+---
+
+[Round 2](https://github.com/immediately-run/baton/pull/673#pullrequestreview-6203176019)
+reviewed `26f9be1b0eb69bfca8ac5da302a5c9c58516ee85` against `aea60738`. Verdict: changes.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: removing `--cut-over` changes the operator CLI surface without a version bump](https://github.com/immediately-run/baton/pull/673#discussion_r4811118020), repeated from [round 1](https://github.com/immediately-run/baton/pull/673#discussion_r4811013292) | Fixed: the package and lockfile now declare `0.1.6`, with no dependency changes. The CI release check rejected the old head at `0.1.5` and accepted the bumped head against the same base. [B-392's PR](https://github.com/immediately-run/baton/pull/628) pins the existing `0.1.5` and changes neither version file. No release was published. |
+
+Round 2 confirmed that the registration seed finding was already fixed in `aef4ff00`.

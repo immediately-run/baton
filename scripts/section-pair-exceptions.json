@@ -87,8 +87,6 @@
   "test/integration/S-BTN-32.owners-grants.test.ts \u00a711.1 R-BTN-57": "B-277",
   "test/integration/S-BTN-32.owners-grants.test.ts \u00a78.2 R-BTN-58": "B-277",
   "test/integration/S-BTN-42.webhooks.test.ts \u00a77.1 R-BTN-73": "B-277",
-  "test/integration/S-BTN-44.blocks.test.ts \u00a76.4 R-BTN-75": "B-277",
-  "test/integration/S-BTN-45.block-edges.test.ts \u00a76.4 R-BTN-75": "B-277",
   "test/integration/S-BTN-47.positions-decisions.test.ts \u00a76.4 R-BTN-78": "B-277",
   "test/lib/fixtureRepo.mjs \u00a713a R-BTN-29": "B-277",
   "test/ui/S-BTN-76.renderer.test.tsx \u00a712.3 R-BTN-112": "B-277",
