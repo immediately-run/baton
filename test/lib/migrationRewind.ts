@@ -26,6 +26,24 @@ export function seedSoakPosition(sql: SqlStorage): void {
   sql.exec('INSERT INTO soak_positions (repository_id, at) VALUES (?, ?)', 'docs', 10);
 }
 
+export function rewindResourceRetirement(sql: SqlStorage): void {
+  rewindOutsideNeeds(sql);
+  for (const m of MIGRATIONS.filter(({ id }) => id > 155 && id < 170)) {
+    sql.exec(m.sql);
+    sql.exec('INSERT INTO _baton_migrations VALUES (?, 1)', m.id);
+  }
+  sql.exec('PRAGMA foreign_keys = ON');
+}
+
+export function seedLegacyQueueHealthRunners(sql: SqlStorage, now: number): void {
+  sql.exec("UPDATE repositories SET cutover_at = 1 WHERE id = 'docs'");
+  sql.exec("INSERT INTO credentials (id, hostname, allowed_capabilities, kind) VALUES ('fixture', 'host', '[]', 'runner')");
+  sql.exec(`INSERT INTO runners (id, hostname, session_name, secret_hash, credential_id, harness, kind, lease_timeout_ms,
+    settings_hash, first_seen_at, last_seen_at) VALUES
+    (7, 'host', 'pure', 'pure', 'fixture', 'test', 'vm', 900000, '', 1, ?),
+    (8, 'host', 'mixed', 'mixed', 'fixture', 'test', 'vm', 900000, '', 1, ?)`, now, now);
+}
+
 /** S-BTN-91: legacy resource blocks alone, with a matching ticket block, and with an off-leg block. */
 export function seedLegacyResourceBlocks(sql: SqlStorage): void {
   sql.exec(`INSERT OR IGNORE INTO repositories (id, github, default_branch, sync_workflow) VALUES ('docs', 'fixture/migration', 'main', 'sync.yml')`);

@@ -132,7 +132,7 @@ Every value below is validated on write; a value over its cap is refused `invali
   `link_hosts` for a view's `link` (R-BTN-112), `session_hosts` for a session link
   (R-BTN-113). A person leg's question `url` (R-BTN-116), a condition's `url` (R-BTN-160) and a
   selection verdict's `because` `url`s (R-BTN-205) are the only links they carry; one that fails
-  the rule is dropped, so no `javascript:` link reaches a screen. `needs` names follow R-BTN-76.
+  the rule is dropped, so no `javascript:` link reaches a screen.
 - **URIs** (R-BTN-82), at most 1 KB, are one of:
   - `git:<owner>/<name>@<40-hex>:<path>` or `git:<owner>/<name>#blob=<40-hex>`, where the path is
     relative, at most 512 characters of `[A-Za-z0-9._/-]`, with no empty, `.` or `..` segment;

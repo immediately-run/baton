@@ -403,7 +403,7 @@ Each gate is an invariant, the rule that owns it, and the scenarios or tests tha
 | G-BTN-99 | A bounded run claims nothing outside its bounds (R-BTN-72) | S-BTN-75 |
 | G-BTN-101 | A session link is kept and disclosed only within R-BTN-113's bounds | S-BTN-77, S-BTN-310 |
 | G-BTN-168 | A CLI runner runs every leg and every call into repository code through the executor its host chose, never in its own process; Baton stores no executor data and matches `provides` by name only (R-BTN-107) | S-BTN-208, -209, -210, -211, -212, -213 |
-| G-BTN-169 | A leg's capability request ends blocked only when the runner's own check confirms it; a reading in a blocked end is the runner's bound check's, never the leg's (R-BTN-126) | S-BTN-223, -224 |
+| G-BTN-169 | A leg's capability request ends blocked only when the runner's own check confirms it (R-BTN-126); a bound check posts its own reading through the readings endpoint, separately from any blocked end (R-BTN-76) | S-BTN-223, -224 |
 | G-BTN-172 | Who landed a ticket's last change is the forge's pusher record alone, its `human` decided once against the policy then in force; Baton verifies no commit signature (R-BTN-194) | S-BTN-220 |
 | G-BTN-118 | Leg logs go only to the directory Baton named, create-only and masked, never delaying the end; Baton holds no bucket credential (R-BTN-128) | S-BTN-98 |
 | G-BTN-119 | `leg log` serves a run only to its repository's owners and administrators (R-BTN-128) | S-BTN-99 |

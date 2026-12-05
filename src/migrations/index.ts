@@ -307,7 +307,22 @@ export const MIGRATIONS: Migration[] = [
   { id: 167, sql: retireRegression },
   { id: 168, sql: queueCandidateFacts },
   { id: 169, sql: snapshotPosters },
-  { id: 170, sql: retireResourceBlocks },
+  { id: 170, sql: retireResourceBlocks, backfill: (store, _random, now) => {
+    // Close resource-only notices at the migration clock; keep mixed notices open with
+    // their remaining codes. Do not rewrite the detail of closed history.
+    store.exec(`WITH live(id, codes) AS MATERIALIZED (
+      SELECT c.id, (SELECT json_group_array(json(d.value)) FROM json_each(c.detail_json, '$.codes') AS d
+        WHERE d.value->>'code' <> 'resource')
+      FROM conditions c WHERE c.outcome = 'open' AND c.type IN ('baton.unclaimable', 'baton.runner-starved')
+        AND EXISTS (SELECT 1 FROM json_each(c.detail_json, '$.codes') AS d WHERE d.value->>'code' = 'resource')
+    )
+    UPDATE conditions AS c SET
+      detail_json = CASE WHEN live.codes = '[]' THEN c.detail_json ELSE json_set(c.detail_json, '$.codes', json(live.codes)) END,
+      outcome = CASE WHEN live.codes = '[]' THEN 'closed' ELSE c.outcome END,
+      closed_at = CASE WHEN live.codes = '[]' THEN ? ELSE c.closed_at END,
+      closed_how = CASE WHEN live.codes = '[]' THEN 'cause-ended' ELSE c.closed_how END
+    FROM live WHERE c.id = live.id`, now());
+  } },
   { id: 86, sql: registrationTokens, backfill: (store, _random, now) => {
     const at = now();
     store.exec(`UPDATE credentials SET expires_at = ?, last_used_at = ?

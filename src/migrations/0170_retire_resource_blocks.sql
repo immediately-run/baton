@@ -56,3 +56,15 @@ DROP TABLE resource_fleet;
 ALTER TABLE tickets DROP COLUMN answer_lost;
 
 INSERT INTO refresh_queue_observation SELECT ticket_id FROM queue_observation_source;
+
+-- The first alarm must not replay old resource exclusions as live refusals. Keep other
+-- diagnoses (including passes), their batch counts, and the ordering of claim resets.
+DELETE FROM queue_refusals WHERE code = 'resource';
+DELETE FROM runner_starvation WHERE code = 'resource';
+UPDATE queue_claim_observations AS o SET payload_json = json_set(o.payload_json,
+  '$.refusal', NULLIF(o.payload_json->>'refusal', 'resource'),
+  '$.diagnoses', json((SELECT json_group_array(json(d.value))
+    FROM json_each(o.payload_json, '$.diagnoses') AS d WHERE d.value->>'code' IS NOT 'resource')))
+WHERE o.payload_json->>'refusal' = 'resource' OR EXISTS (
+  SELECT 1 FROM json_each(o.payload_json, '$.diagnoses') AS d WHERE d.value->>'code' = 'resource'
+);
