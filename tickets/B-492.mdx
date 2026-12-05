@@ -1,0 +1,44 @@
+---
+title: "B-492 — Remove the mirror: mirror.ts, its routes, the mirror credential kind, its retention cursor and the refs.* writer"
+id: B-492
+project: baton
+status: available
+updated: 2026-12-05
+repos:
+  - baton
+tags:
+  - roadmap-item
+order: 200
+tier: judgement
+description: "B-288 step 3, the mirror part: remove src/core/mirror.ts with its wiring and routes, the mirror credential kind, the retention cursor and the seal wait for a lagging mirror, and mirror as a refs.* writer. Tables stay until B-494."
+topics:
+  - baton
+  - simplification
+owns: {}
+prs: []
+depends_on: []
+---
+**Brief:** split from [B-288](B-288.mdx) on the owner's word (2026-12-05), after five implement legs on bering each
+ran out the 3-hour bound with nothing pushed. B-288's *Brief*, *Trust* and *Invariants* apply here; this ticket is the part
+named below and nothing else. Run only the tests your change touches, and leave the full suite to the gate.
+
+**Spec:** [§3.2](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-2) ([R-BTN-93](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-2), the mirror key),
+[§12.1](../spec/BATON_SPEC/12-security.md#sec-12-1) ([R-BTN-179](../spec/BATON_SPEC/12-security.md#sec-12-1)), the mirror rows of
+[§13](../spec/BATON_SPEC/13-data-model.md#sec-13) and [§14](../spec/BATON_SPEC/14-api.md#sec-14), and the mirror passages of
+[§16](../spec/BATON_SPEC/16-adoption.md#sec-16) ([R-BTN-17](../spec/BATON_SPEC/16-adoption.md#sec-16-3), marked retiring by
+[B-289](B-289.mdx): whichever of the two lands second skips it).
+
+## Plan
+
+1. Remove `src/core/mirror.ts` and its wiring in `baton.ts` and `ports.ts`, and the mirror's routes.
+2. Remove the mirror credential kind from `auth.ts` and `admin.ts`, the mirror cursor from `retention.ts` and the seal's
+   wait for lagging mirrors.
+3. Remove `mirror` from `REF_WRITERS` in `policy.ts`, unless B-189 already has; a stored policy naming it is read with
+   the writer dropped, never widened.
+4. Delete `test/unit/mirror.test.ts` and the mirror cases of the `auth`, `keys`, `webhook` and retention suites. The
+   tables and columns stay: B-494's migration drops them.
+5. Amend the spec passages above, with a history entry (`Rules changed:`), `npm run spec:index` and `npm run spec:impact`.
+
+## Status
+
+_filed 2026-12-05, split from B-288._
