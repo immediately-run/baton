@@ -27,9 +27,10 @@ process for development and CI. Nothing crosses a tenant.
     its own key: a repeated end is `ok` (§9.4), owner and administrator writes set a value, a
     repeated board post is `stale-observation` (the sync then takes a new number and reads the
     head again, `GET /v1/sync/head`), and a repeated raise or report finds its row.
-- **One alarm, every 60 seconds**, also set early to the earliest instant Baton holds. Every
-  start and every request sets it again for the next period when none is set or the one set is
-  more than two periods overdue. It fires every due instant a rule stores, with the effect and
+- **One alarm, every 60 seconds**, also set early to the earliest instant Baton holds. Startup
+  and first tenant admission ensure it is armed. While serving, requests other than R-BTN-94's
+  read-only poll set it again for the next period when none is set or the one set is more than
+  two periods overdue. It fires every due instant a rule stores, with the effect and
   the interval that rule gives: reaps and unacknowledged releases (R-BTN-9, R-BTN-90, §9);
   unconfirmed completions (R-BTN-10); deadlines, expiries, `not_before` and `retry_after`
   (R-BTN-167, R-BTN-116, R-BTN-89, R-BTN-122); owner bars (R-BTN-67); readings (R-BTN-76); an

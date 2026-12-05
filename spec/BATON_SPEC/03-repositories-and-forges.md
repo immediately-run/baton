@@ -244,8 +244,9 @@ route, with the events and fields the table lists for it, is
     the registered repository's own target (§12.7).
   - **Coalescing.** Dispatches of one workflow coalesce into one per repository and workflow per
     30 seconds; one wanted inside a window is sent at its end, the
-    **trailing dispatch**, unless a post has answered the sync want. The sync window is
-    persisted in `webhook_dispatch` and shared by every sync producer; the unblocked trigger
+    **trailing dispatch**, unless a post has answered the sync want. An answered hint clears the
+    trailing marker without opening a new window or advancing the backstop's dispatch stamp.
+    The sync window is persisted in `webhook_dispatch` and shared by every sync producer; the unblocked trigger
     has its own window.
   - **The backstop.** The alarm dispatches only for live repositories with a dispatch target.
     For one with a `webhook_syncs` row, a forge delivery has enrolled it: dispatch when that
@@ -263,7 +264,8 @@ route, with the events and fields the table lists for it, is
     only the workflow: one under `.github/workflows/` or `.gitea/workflows/` on the default
     branch that declares a manual dispatch with a `tickets` input; on GitLab, only whether to
     call it. Any other target is `invalid-params`; whether the workflow declares the input is the
-    forge's to enforce at dispatch. Setting or changing it is a loosening (R-BTN-186).
+    forge's to enforce at dispatch. Changing or removing the repository's dispatch target clears
+    the trigger in the same write. Setting or changing it is a loosening (R-BTN-186).
   - **What Baton holds.** `BATON_FORGE_SECRETS` is JSON keyed by repository id, `{forge,
     gitlab_issuer?, webhook?, trigger_token?}`, beside the GitHub App's secrets (R-BTN-55). A
     webhook secret verifies an inbound delivery; a trigger token and the App's key act, and act

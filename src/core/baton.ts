@@ -349,7 +349,7 @@ export class BatonCore {
     if (repositories.length) this.ports.dispatch.defer(Promise.all(repositories.map((repository) => this.dispatcher({ repository, kind: 'sync', own: true }).catch(() => false))));
   }
 
-  /** B-229 (§2.1): the one alarm is kept by every request and every start, not only a start
+  /** B-229 (§2.1): the one alarm is kept by non-poll requests and every start, not only a start
    *  that finds none. An alarm that is missing, or overdue by more than two periods (a platform
    *  that gave up retrying a failing handler, or never fired it), is set again for the next
    *  period — found live: no tick ran for days while requests kept arriving, so nothing reaped.
@@ -559,7 +559,7 @@ export class BatonCore {
     // R-BTN-87 (R3-1258): every request the object handles counts, for the envelope's rates and
     // the day's usage (R-BTN-2).
     this.requests.count(this.now());
-    await this.keepAlarm(true);
+    if (!polling) await this.keepAlarm(true);
     try {
       const res = await dispatchRoute(this, req, url);
       // An error answer means its transaction rolled back: nothing changed to mirror.
@@ -577,7 +577,7 @@ export class BatonCore {
         await this.armBy(this.resources.nextLapse());
       } else {
         this.pendingDispatch.clear();
-        if (res.status === 304 && this.now() - this.serviceStamp >= ALARM_EVERY_MS) {
+        if (!polling && res.status === 304 && this.now() - this.serviceStamp >= ALARM_EVERY_MS) {
           this.serviceStamp = this.store.transaction(() => this.recordServing());
         }
       }
