@@ -7009,15 +7009,6 @@ import { appendFileSync } from "node:fs";
 
 // src/shared/schema.mjs
 var SCHEMA_MAX_BYTES = 32 * 1024;
-function baseChain(id, resolve2) {
-  const out = [];
-  for (let cur = id; cur && !out.includes(cur) && out.length <= 64; ) {
-    out.push(cur);
-    const s = resolve2(cur);
-    cur = s && typeof s["x-baton-base"] === "string" ? s["x-baton-base"] : null;
-  }
-  return out;
-}
 
 // src/shared/vocabulary.mjs
 var CAPABILITIES = [
@@ -7059,9 +7050,6 @@ var RESOURCES = [
 ];
 var CLAUSE_NAMES = [.../* @__PURE__ */ new Set([...CAPABILITIES, ...Object.keys(ROLES), ...RESOURCES])];
 var AGENT_HOLDS = /* @__PURE__ */ new Set([...CAPABILITIES, "agent-venue", "mcp-chrome", "local-host", "npm-publish", "baton-worker", "none"]);
-
-// src/core/decisionTypes.ts
-var TICKET_DEPENDENCY_SCHEMA = "std:ticket-dependency@1";
 
 // src/core/course.ts
 var VOCABULARY = /* @__PURE__ */ new Set([...Object.keys(ROLES), ...Object.values(ROLES).flat(), "human-operator", "none"]);
@@ -7329,9 +7317,6 @@ var PROTOCOL = Object.freeze(Object.fromEntries([
   ...Object.entries(channel).map(([name2, schema]) => entry("channel", name2, schema)),
   ...Object.entries(ctx).map(([name2, [schema, paths]]) => entry("ctx", name2, schema, name2 === "claim.offered_leg" ? 1 : "baseline", paths))
 ].map((e) => [e.id, e])));
-var protocolEntry = (id) => Object.hasOwn(PROTOCOL, id) ? PROTOCOL[id] : void 0;
-var protocolCapability = ({ kind, name: name2, version: version2 }) => `runner:${kind}:${name2.replace(/[_.]/g, "-")}.${version2}`;
-var protocolCapabilities = (entries = Object.values(PROTOCOL)) => entries.filter((e) => e.since !== "baseline").map(protocolCapability);
 
 // src/defaults/protocol-needs.ts
 var IDs = (kind, names) => names.map((name2) => `${kind}:${name2}@1`);
@@ -7353,22 +7338,6 @@ function legProtocolIds(course, leg) {
     ...key === "create-pr/run-tests" ? [] : agent,
     ...rows[key] ?? []
   ];
-}
-function protocolNeeds(stamp, schemas = [], resolve2 = () => null) {
-  const ids = /* @__PURE__ */ new Set([...stamp, ...schemas.flatMap((id) => baseChain(id, resolve2)).filter((id) => id.startsWith("std:"))]);
-  const entries = [];
-  const unknown2 = [];
-  for (const id of ids) {
-    const entry2 = protocolEntry(id);
-    if (entry2) entries.push(entry2);
-    else unknown2.push(id);
-  }
-  return { capabilities: protocolCapabilities(entries), unknown: unknown2 };
-}
-function legCapabilities(course, leg, existing = []) {
-  const { capabilities, unknown: unknown2 } = protocolNeeds(legProtocolIds(course, leg));
-  if (unknown2.length) throw new Error(`${course}/${leg} lists unknown protocol entries: ${unknown2.join(", ")}`);
-  return [.../* @__PURE__ */ new Set([...existing, ...capabilities])];
 }
 
 // src/defaults/protocol-access.ts
@@ -7524,54 +7493,7 @@ var PR_URL = new RegExp(`^https?://[^/\\s?#]+(?:${PR_FORGES.map((forge) => {
 }).join("|")})$`);
 
 // src/defaults/course-pr.ts
-var DEFAULT_CREATE_PR_REVIEW_ROUNDS = 3;
 var CREATE_PR_ASK_DEADLINE_S = 3 * 60 * 60;
-var CREATE_PR_COURSE = {
-  start: "filed",
-  start_leg: "implement",
-  end: ["merged", "archived"],
-  short_waits: ["ci"],
-  // B-429 (R-BTN-121): a leg needs a class of model; the runner's executor resolves it.
-  capability_types: {
-    inference: { description: "a class of model a leg's agent needs; the runner's executor resolves it to a model", values: "^[a-z][a-z0-9-]{0,31}$", from: "executor" }
-  },
-  // B-110: the deterministic gate's script — `npm run <test_script>` in the checkout.
-  test_script: "test",
-  stations: {
-    filed: { label: "Filed, no PR yet" },
-    "pr-open": { label: "PR open" },
-    reviewed: { label: "Reviewed" },
-    fixed: { label: "Findings addressed" },
-    adjudicated: { label: "Open findings adjudicated" },
-    merged: { label: "Merged" },
-    delivered: { label: "Found already delivered" },
-    confirmed: { label: "Already delivered, confirmed by a person" },
-    archived: { label: "Confirmed ticket archived" }
-  },
-  legs: {
-    implement: { from: ["filed"], to: ["pr-open", "delivered"], max_duration: CREATE_PR_ASK_DEADLINE_S, requires: { capabilities: legCapabilities("create-pr", "implement", ["inference:codegen-implement"]) }, label: "Implement it and open the PR, or find it delivered", suspend_output: { name: "implement-dependency", schema: TICKET_DEPENDENCY_SCHEMA } },
-    "run-tests": { requires: { capabilities: legCapabilities("create-pr", "run-tests") }, from: ["pr-open", "fixed", "reviewed", "adjudicated"], to: ["pr-open", "fixed", "reviewed", "adjudicated", "merged"], max_runs: 30, autonomous: true, label: "Run the deterministic tests" },
-    // B-419: review can leave `reviewed` when no fix is needed. A granted round with open
-    // findings goes through fix and the gate first; the answer itself grants its one review.
-    // B-30's `no_chain_from: [implement, fix]` was lifted on 2026-11-25 (the owner: it does not
-    // make sense now that legs are sandboxed and isolated); a deployment with one runner could
-    // review nothing. The review instructions still ask for a different model when one is offered.
-    review: { from: ["pr-open", "fixed", "reviewed"], to: "reviewed", max_runs: DEFAULT_CREATE_PR_REVIEW_ROUNDS, autonomous: true, requires: { capabilities: legCapabilities("create-pr", "review", ["inference:review"]) }, passes: { count: 2, on: "first-run" }, label: "Review round" },
-    "review-resolution": { from: ["fixed"], to: "reviewed", max_runs: 30, autonomous: true, requires: { capabilities: ["inference:review"] }, label: "Review the merge conflict resolution" },
-    fix: { from: ["reviewed", "pr-open", "fixed", "adjudicated"], to: ["fixed", "merged"], max_runs: 30, max_duration: CREATE_PR_ASK_DEADLINE_S, requires: { capabilities: legCapabilities("create-pr", "fix", ["inference:codegen-implement"]) }, label: "Fix or answer the findings" },
-    adjudicate: { from: ["reviewed", "fixed"], to: "adjudicated", autonomous: true, label: "The owner answers the last round" },
-    merge: { from: ["reviewed", "adjudicated"], to: ["reviewed", "adjudicated", "merged"], max_runs: 30, autonomous: true, requires: { capabilities: legCapabilities("create-pr", "merge", ["inference:codegen-implement"]) }, label: "Merge and close the ticket" },
-    // B-257: the person's confirmation — no runner is offered it (R-BTN-116); its options are
-    // its outcomes, `confirmed` and `filed`.
-    confirm: { from: ["delivered"], to: ["confirmed", "filed"], kind: "person", asks: "owner", answer_source: "person", max_runs: 3, label: "A person confirms it was already delivered" },
-    archive: { from: ["confirmed"], to: "archived", requires: { capabilities: ["runner:claim-evidence"] }, label: "Archive the confirmed ticket" },
-    "opened-by-hand": { from: ["filed"], to: "pr-open", arrives: { fact: "pr-opened", next: "run-tests" } },
-    "reviewed-by-hand": { from: ["pr-open", "fixed", "reviewed"], to: "reviewed", max_runs: 3, arrives: { fact: "pr-verdict", next: { approve: "merge", changes: "fix" } } },
-    "fixed-by-hand": { from: ["pr-open", "reviewed", "fixed"], to: "fixed", max_runs: 3, arrives: { fact: "pr-pushed", next: "run-tests" } },
-    "merged-by-hand": { from: ["filed", "pr-open", "fixed", "reviewed", "adjudicated"], to: "merged", arrives: { fact: "pr-merged" } },
-    reconcile: { from: ["filed", "pr-open", "fixed", "reviewed", "adjudicated"], max_runs: 3, reconciles: { to: { "pr-open": "run-tests", fixed: "run-tests", reviewed: "merge", merged: null, delivered: "confirm" } } }
-  }
-};
 
 // src/shared/mask.mjs
 var BEARER_TOKEN = /(?<![A-Za-z0-9_])(brt|bak|bmcp|bps|bds|bmo|bmr|bor)_[A-Za-z0-9_-]*/g;

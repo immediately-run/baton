@@ -1106,6 +1106,7 @@ describe('S-BTN-41 the runner', () => {
     api.heartbeat = async (body: Record<string, unknown>) => {
       const answer = await beat.call(api, body);
       const declaring = (body.capabilities ?? []) as string[];
+      // These assertions track the grant only; runner protocol declarations are independent.
       seen.beats.push(declaring.filter((cap) => !cap.startsWith('runner:')));
       if (typeof answer.runner_id === 'number') {
         await clearRunnerCapabilities(answer.runner_id);
@@ -1169,7 +1170,7 @@ describe('S-BTN-41 the runner', () => {
     api.claim = async (body: { request_id: string; ticket_id?: string }) => {
       const runner = (await rows<{ id: number }>('SELECT id FROM runners ORDER BY id DESC LIMIT 1'))[0];
       atClaim = runner
-        ? await rows<{ declared: string; capabilities: string }>(`SELECT DISTINCT declared, (SELECT group_concat(capability) FROM (SELECT capability FROM runner_capabilities c WHERE c.runner_id = runner_capabilities.runner_id ORDER BY capability)) AS capabilities
+        ? await rows<{ declared: string; capabilities: string }>(`SELECT DISTINCT declared, (SELECT group_concat(capability) FROM (SELECT capability FROM runner_capabilities c WHERE c.runner_id = runner_capabilities.runner_id AND c.capability NOT LIKE 'runner:%' ORDER BY capability)) AS capabilities
                                                                    FROM runner_capabilities WHERE runner_id = ? AND capability NOT LIKE 'runner:%'`, runner.id)
         : [];
       return claim.call(api, body);
