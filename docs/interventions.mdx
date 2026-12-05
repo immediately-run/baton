@@ -3997,3 +3997,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** The owner, 2026-12-05: Baton should not need its own copy of the standard create-pr legs ("yes, file ticket, then rsync to unblock B-495 now"). #678 (B-495) changed the standard fix leg, not the home copy bering's legs run, so the five tickets held blocked after a fix with nothing to push cannot reach run-tests
 - **Resolution:** #689 filed B-513 (create-pr from a pinned standard source, three instruction files; prove the path first); all post-vitest checks first; merged as 40fe8274 (main had moved by #688, B-512; checks rerun on the merged main, green). Branch fix/resync-create-pr-legs-b495 copies the eight standard create-pr .mjs legs that differ over .baton/courses/create-pr/legs (adjudicate.md, merge.md, review.md kept, as in 924b2633); full suite running before the merge
 - **Autonomous handling:** -
+
+## 2026-12-05 22:50 — The resync PR #691
+
+- **Host:** bering
+- **Tickets:** B-495, B-452, B-400, B-492, B-392, B-380
+- **Why it was needed:** The resync's first full suite failed S-BTN-380 (B-495's own test): its useShippedFix helper commits the standard fix.mjs over the home copy and git commit fails once the two are equal
+- **Resolution:** the helper allows the empty commit. Full npm test on the resync merged with main: only S-BTN-12's three timeouts; create-pr-forge alone 45/45; the home create-pr legs equal the standard ones but for adjudicate.md, merge.md and review.md. Opened #691; a watcher merges it on green CI with main unchanged and the guard at 0. Then B-452 is retried first, to watch fix route to run-tests without an agent
+- **Autonomous handling:** -
