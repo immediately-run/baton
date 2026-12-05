@@ -12,10 +12,10 @@ export function atRunLimit(graph: Graph, leg: string, ran: string[], grants: num
 }
 
 /** S-BTN-378: unsupported runs use allowance without joining the completed path. */
-export function countedLegs(store: Store, ticket: string, path: string, claim: number | null = null): string[] {
+export function countedLegs(store: Store, ticket: string, path: Step[], claim: number | null = null): string[] {
   const runs = store.exec<{ leg: string }>(`SELECT l.leg FROM claims c JOIN claim_legs l ON l.claim_id = c.id
     WHERE c.ticket_id = ? AND (c.id = ? OR (c.end_reason = 'released:unsupported' AND l.abandoned_at IS NOT NULL))`, ticket, claim).toArray();
-  return [...(JSON.parse(path) as Step[]).map((s) => s.leg), ...runs.map((r) => r.leg)];
+  return [...path.map((s) => s.leg), ...runs.map((r) => r.leg)];
 }
 
 type Position = { course: string; station: string; path: string; leg: string; ready: number; grants: string | null };
@@ -125,7 +125,7 @@ export class NoProgress {
     const def = p && graph?.legs.get(p.leg);
     const grants = p?.grants ? JSON.parse(p.grants) as Record<string, number> : {};
     const exhausted = p?.ready && graph && def?.maxRuns != null && !def.person && !def.arrives
-      && atRunLimit(graph, p.leg, countedLegs(this.store, ticket, p.path), grants[p.leg] ?? 0);
+      && atRunLimit(graph, p.leg, countedLegs(this.store, ticket, JSON.parse(p.path) as Step[]), grants[p.leg] ?? 0);
     if (grant && (!exhausted || grant.leg !== p?.leg)) this.blocks.answer(ticket, NO_PROGRESS);
     if (!exhausted || !p) return;
     const question = `${p.station}: ${p.leg} has no runs left.`;

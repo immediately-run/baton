@@ -3,10 +3,11 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, closeSync, constants, fstatSync, mkdtempSync, openSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { LEG_MASK_ENV, legMaskEnv, maskLegOutput, readMaskEnv, runnerConfigPath, secretValues, underBatonDirectory } from './mask';
 
 const usage = 'baton archive-refused STATE_VIEW RUN_ID TENANT_HOST TRANSCRIPT_REPO GIT_REMOTE';
 
-export function archiveRefusedMain(args) {
+export function archiveRefusedMain(args: string[]) {
   if (args.length === 1 && args[0] === '--help') {
     process.stdout.write(`Usage: ${usage}\nPublish a masked refused-output spool to the transcript repository and queue its Baton pointer.\n`);
     return 0;
@@ -28,14 +29,26 @@ export function archiveRefusedMain(args) {
     || Object.keys(record).length !== 3) {
     throw new Error('invalid refused-output spool record');
   }
+  let names = legMaskEnv(process.env);
+  if (names === null) throw new Error(`invalid ${LEG_MASK_ENV} (R-BTN-144)`);
+  if (process.env[LEG_MASK_ENV] === undefined) {
+    const config = runnerConfigPath(process.env);
+    if (underBatonDirectory(config)) throw new Error('runner.json must be host configuration (R-BTN-144)');
+    names = readMaskEnv(config) ?? [];
+  }
+  // The runner already masked its own environment. Match this process's values as they are
+  // encoded inside the payload, then re-encode the envelope to keep the JSONL framing intact.
+  const secrets = secretValues(process.env, names).map((value) => JSON.stringify(value).slice(1, -1));
+  const payload = maskLegOutput(record.outputs_json, secrets);
+  const archived = `${JSON.stringify({ claim_id: claim, refused_run: run, outputs_json: payload })}\n`;
   const path = `refused/${tenant}/${run}.jsonl`;
   // Use a private clone without a checkout: nothing in the archive tree can redirect a file write.
   const dir = mkdtempSync(join(tmpdir(), 'baton-refused-archive-'));
-  const git = (argv, input) => execFileSync('git', argv, { cwd: dir, input, encoding: 'utf8', timeout: 60_000 }).trim();
+  const git = (argv: string[], input?: string) => execFileSync('git', argv, { cwd: dir, input, encoding: 'utf8', timeout: 60_000 }).trim();
   try {
     git(['clone', '--no-checkout', '--depth=1', '--', remote, '.']);
     const ref = git(['symbolic-ref', 'HEAD']);
-    const blob = git(['hash-object', '-w', '--stdin'], text);
+    const blob = git(['hash-object', '-w', '--stdin'], archived);
     const entry = git(['ls-tree', 'HEAD', '--', path]);
     if (entry && entry !== `100644 blob ${blob}\t${path}`) throw new Error('the run already has a different archive entry');
     if (!entry) {
@@ -46,8 +59,9 @@ export function archiveRefusedMain(args) {
     }
   } finally { rmSync(dir, { recursive: true, force: true }); }
   const pointer = { repo, path, claim_id: claim, refused_run: run, pushed_at: new Date().getTime() };
-  appendFileSync(`${view}.spool.jsonl`, `${JSON.stringify(pointer)}\n`, {
-    flag: constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW | constants.O_NONBLOCK, mode: 0o600,
-  });
+  const spool = openSync(`${view}.spool.jsonl`,
+    constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW | constants.O_NONBLOCK, 0o600);
+  try { appendFileSync(spool, `${JSON.stringify(pointer)}\n`); }
+  finally { closeSync(spool); }
   return 0;
 }

@@ -1713,6 +1713,9 @@ describe('S-BTN-378 unsupported protocol entries', () => {
   it('backs off twice, then holds; spools the refused outputs and links only the reported archive', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'baton-unsupported-'));
     try {
+      const publisherToken = 'synthetic archive token with "quotes"\nand a newline';
+      const publisherNamed = 'synthetic named archive value';
+      const refusedOutputs = [{ ...outputs[0], value: `useful work: ${publisherToken}, ${publisherNamed}` }];
       let now = Date.parse('2026-12-03T11:00:00Z');
       await setClock(now);
       const board = new Git();
@@ -1738,11 +1741,11 @@ describe('S-BTN-378 unsupported protocol entries', () => {
         expect(ordinal).toBe(attempt);
         const { run, state, sidecar } = withRun(api, dir);
         run.place.run_id = run_id;
-        const answer = await run['advance'](claim, { leg: 'apply', reached: 'planned', outputs }, 'planned');
+        const answer = await run['advance'](claim, { leg: 'apply', reached: 'planned', outputs: refusedOutputs }, 'planned');
         expect(refusals.at(-1)).toMatchObject({ rule_code: 'output-invalid', unsupported: schema });
         expect(answer).toMatchObject({ settle: { end_reason: 'released:unsupported', unsupported: schema, detail: expect.stringContaining(client) } });
         if (!('settle' in answer)) throw new Error('Baton accepted an unknown schema');
-        expect(JSON.parse(readFileSync(`${state.view}.${run_id}.refused.jsonl`, 'utf8'))).toEqual({ claim_id: claim, refused_run: run_id, outputs_json: JSON.stringify(outputs) });
+        expect(JSON.parse(readFileSync(`${state.view}.${run_id}.refused.jsonl`, 'utf8'))).toEqual({ claim_id: claim, refused_run: run_id, outputs_json: JSON.stringify(refusedOutputs) });
         const path = `refused/baton.test/${run_id}.jsonl`;
         let archiveSidecar: Sidecar | undefined;
         if (attempt === 1) {
@@ -1756,8 +1759,10 @@ describe('S-BTN-378 unsupported protocol entries', () => {
           git('-C', source, 'commit', '--allow-empty', '-m', 'Initial archive');
           git('-C', source, 'push', remote, 'main');
           const args = ['cli/baton.mjs', 'archive-refused', state.view, run_id!, 'baton.test', 'immediately-run/claude-sessions', remote];
-          execFileSync(process.execPath, args, { env, stdio: ['ignore', 'pipe', 'pipe'] });
-          expect(git('-C', remote, 'show', `HEAD:${path}`)).toBe(readFileSync(`${state.view}.${run_id}.refused.jsonl`, 'utf8'));
+          execFileSync(process.execPath, args, { env: { ...env, BATON_PARENT: String(id), BATON_LEG_MASK_ENV: '["ARCHIVE_TEST_NAMED"]',
+            ARCHIVE_TEST_TOKEN: publisherToken, ARCHIVE_TEST_NAMED: publisherNamed }, stdio: ['ignore', 'pipe', 'pipe'] });
+          expect(git('-C', remote, 'show', `HEAD:${path}`)).toBe(`${JSON.stringify({ claim_id: claim, refused_run: run_id,
+            outputs_json: JSON.stringify([{ ...outputs[0], value: 'useful work: ***, ***' }]) })}\n`);
           state.set({ runner_id: id, secret, claims: [{ id: claim, ticket_id: 'docs:T-1', nonce: offered.nonce as string }] });
           archiveSidecar = withSidecar(api, state, () => now);
           await archiveSidecar.tick();
@@ -1795,33 +1800,40 @@ describe('S-BTN-378 unsupported protocol entries', () => {
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 
-  it('offers one recoverable run at max_runs: 1 even with an empty completed path', async () => {
-    const now = Date.parse('2026-12-03T11:00:00Z');
+  it.each([1, 2])('offers one recoverable run at max_runs: 1 after %i unsupported runs on an empty path', async (used) => {
+    let now = Date.parse('2026-12-03T11:00:00Z');
     await setClock(now);
     const owner = await makeKey('ssh-ed25519', 'owner');
     const admin = await makeKey('ssh-ed25519', 'admin');
     await setAdminKeys(admin);
     expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
     const board = new Git().add('T-1', {}, placed('filed', [], [['plan', 'ready']]));
-    board.registry = [course(3, 3, { course: { ...definition, legs: { ...definition.legs, plan: { ...definition.legs.plan, max_runs: 1 } } } })];
+    const withLimit = (max_runs: number) => ({ ...definition, legs: { ...definition.legs, plan: { ...definition.legs.plan, max_runs } } });
+    board.registry = [course(3, 3, { course: withLimit(used) })];
     expect((await board.post()).status).toBe(200);
     await cutover();
     const { secret } = await register('vm-a');
     const api = new BatonApi({ url: ORIGIN, client, transport: hostCall,
       auth: () => ({ Authorization: `Bearer ${TOKENS['vm-a']}`, 'X-Runner-Secret': secret }) });
     const claim = () => claimItem('vm-a', secret, { ticket_id: 'docs:T-1' });
-    const first = await claim();
-    expect((await api.advance(first.json.claim_id, { leg: 'plan' })).run).toBe(1);
-    await api.end(first.json.claim_id, { end_reason: 'released:unsupported', unsupported: schema });
-    await setClock(now + 3_600_001);
-    expect((await board.post()).status).toBe(200);
-    await beat('vm-a', secret);
+    for (let ordinal = 1; ordinal <= used; ordinal++) {
+      const started = await claim();
+      expect(started.json).toHaveProperty('claim_id');
+      expect((await api.advance(started.json.claim_id, { leg: 'plan' })).run).toBe(ordinal);
+      await api.end(started.json.claim_id, { end_reason: 'released:unsupported', unsupported: schema });
+      now += (ordinal === 1 ? 1 : 4) * 3_600_000 + 1;
+      await setClock(now);
+      if (ordinal === used && used > 1) board.registry = [course(4, 3, { course: withLimit(1) })];
+      expect((await board.post()).status).toBe(200);
+      await beat('vm-a', secret);
+    }
     expect((await claim()).json.rule_code).toBe('blocked');
     const grant = await keyCall(owner, '/v1/owner/docs/tickets/T-1/resolve', { decision: 'baton:no-progress', answer: 'grant' });
     expect(grant.status, JSON.stringify(grant.json)).toBe(200);
-    const second = await claim();
-    expect((await api.advance(second.json.claim_id, { leg: 'plan' })).run).toBe(2);
-    await api.end(second.json.claim_id, { end_reason: 'released:unsupported', unsupported: schema });
+    const recovery = await claim();
+    expect(recovery.json).toHaveProperty('claim_id');
+    expect((await api.advance(recovery.json.claim_id, { leg: 'plan' })).run).toBe(used + 1);
+    await api.end(recovery.json.claim_id, { end_reason: 'released:unsupported', unsupported: schema });
     expect(await rows("SELECT question FROM ticket_decisions WHERE decision_id = 'baton:no-progress'"))
       .toEqual([{ question: 'filed: plan has no runs left.' }]);
   });

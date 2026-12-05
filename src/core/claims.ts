@@ -1982,7 +1982,7 @@ export class Claims {
    *  it held at the claim (`start_path`) and the runs this claim started (B-335: the advance
    *  reply's `run` reads the same list, so the holder's number and the bound agree). */
   private legsRan(startPath: string, claimId: number, ticket: string): string[] {
-    return countedLegs(this.c.store, ticket, startPath, claimId);
+    return countedLegs(this.c.store, ticket, JSON.parse(startPath) as Step[], claimId);
   }
 
   /** R-BTN-81: what a leg row of the history carries — the leg's run number on the ticket (its
@@ -2973,7 +2973,7 @@ export class Claims {
     const ticket = this.item(item);
     const graph = ticket?.course ? this.stations.graph(repositoryOf(item), ticket.course) : null;
     const max = graph?.legs.get(leg)?.maxRuns;
-    const used = graph && max != null ? runsOf(graph, leg, ticket?.station?.path.map((s) => s.leg) ?? []) : 0;
+    const used = graph && max != null ? runsOf(graph, leg, countedLegs(this.c.store, item, ticket?.station?.path ?? [])) : 0;
     // A corrected or imported history may already exceed the limit. The answer still buys
     // one new run without discarding any of that history.
     const grants = this.grants(item);
