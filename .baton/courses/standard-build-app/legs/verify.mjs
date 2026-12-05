@@ -1319,18 +1319,49 @@ async function errorMessage(res) {
     reader.releaseLock();
   }
 }
+var CLOSED = /* @__PURE__ */ new Set(["UND_ERR_SOCKET", "ECONNRESET", "EPIPE"]);
+function closedConnection(e) {
+  const code = (v) => typeof v === "object" && v !== null ? v.code : void 0;
+  return CLOSED.has(code(e)) || CLOSED.has(code(e instanceof Error ? e.cause : void 0));
+}
+var GLOBAL_DISPATCHER = /* @__PURE__ */ Symbol.for("undici.globalDispatcher.1");
+function freshDispatcher() {
+  const global = globalThis[GLOBAL_DISPATCHER];
+  if (typeof global !== "object" || global === null) return void 0;
+  try {
+    const made = new global.constructor();
+    const ok = typeof made === "object" && made !== null && typeof made.dispatch === "function" && typeof made.close === "function";
+    return ok ? made : void 0;
+  } catch {
+    return void 0;
+  }
+}
 function rest(api, name, token, fetchImpl, auth = "Bearer", budget = () => {
 }) {
   const send = async (path, payload, method = "POST") => {
     budget();
     const credential = token();
+    const once = (dispatcher) => fetchImpl(`${api}${path}`, {
+      headers: { Authorization: `${auth} ${credential}`, Accept: "application/json", "Content-Type": "application/json", "User-Agent": "baton-cli" },
+      ...payload ? { method, body: JSON.stringify(payload) } : {},
+      redirect: "error",
+      signal: AbortSignal.timeout(3e4),
+      ...dispatcher ? { dispatcher } : {}
+    });
     try {
-      const res = await fetchImpl(`${api}${path}`, {
-        headers: { Authorization: `${auth} ${credential}`, Accept: "application/json", "Content-Type": "application/json", "User-Agent": "baton-cli" },
-        ...payload ? { method, body: JSON.stringify(payload) } : {},
-        redirect: "error",
-        signal: AbortSignal.timeout(3e4)
-      });
+      let res;
+      try {
+        res = await once();
+      } catch (e) {
+        if (payload || !closedConnection(e)) throw e;
+        const fresh = freshDispatcher();
+        try {
+          res = await once(fresh);
+        } finally {
+          void fresh?.close().catch(() => {
+          });
+        }
+      }
       return { res, credential };
     } catch (e) {
       const cause = e instanceof Error ? e.cause : void 0;
