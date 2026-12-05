@@ -2,7 +2,7 @@ import { FORGES } from '../core/forges';
 import { isForgePath } from '../core/links';
 import { checkOutsideNeed, OUTSIDE_NEEDS_MAX } from '../core/validate';
 // tickets-markdown.ts — the CLI's default ticket source (BATON_SPEC §2f R-BTN-74): every
-// `*.md`/`*.mdx` file under the `items` setting whose frontmatter carries an `id` and no other page kind is a ticket.
+// `*.md`/`*.mdx` file under the `items` setting whose frontmatter carries an `id`, no `page` and no other page kind is a ticket.
 // Pure over injected file texts, so the sync command reads the tree and this decides; the same
 // function serves an ejected `.baton/tickets.mjs` through its default export (one interface
 // for override and default, so `baton repo init --eject tickets` copies a working file).
@@ -157,7 +157,9 @@ function* markdownEntries(files: MarkdownFile[]) {
     if (!/\.mdx?$/i.test(f.path)) continue;
     const fm = parseFrontmatter(f.text);
     const id = str(fm?.id);
-    if (fm == null || id == null || (fm.kind !== undefined && fm.kind !== 'ticket')) continue;
+    // A page (Dibber's R-DIB-1: `page: project`, `page: doc`, …) is never a ticket, whatever its
+    // `status`; the older `kind` marker still skips one (B-482).
+    if (fm == null || id == null || fm.page !== undefined || (fm.kind !== undefined && fm.kind !== 'ticket')) continue;
     // `order` is a number or nothing: anything else fails the sync naming the file, rather
     // than silently unranking the ticket.
     // Every value stays text; `order` alone is parsed, being the one field that is a number.

@@ -221,7 +221,7 @@ function* markdownEntries(files) {
     if (!/\.mdx?$/i.test(f.path)) continue;
     const fm = parseFrontmatter(f.text);
     const id = str(fm?.id);
-    if (fm == null || id == null || fm.kind !== void 0 && fm.kind !== "ticket") continue;
+    if (fm == null || id == null || fm.page !== void 0 || fm.kind !== void 0 && fm.kind !== "ticket") continue;
     const order = fm.order == null || fm.order === "" ? null : typeof fm.order === "string" && /^-?\d+(\.\d+)?(e[+-]?\d+)?$/i.test(fm.order) ? Number(fm.order) : Number.NaN;
     if (order != null && !Number.isFinite(order)) throw new Error(`${f.path}: order ${JSON.stringify(fm.order)} is not a number`);
     const status = str(fm.status) ?? "";

@@ -599,7 +599,7 @@ let exitHookFn: ((code: number | undefined) => void) | null = null;
 export async function runMain(argv: string[], io: { log?: (l: string) => void; fetch?: (home: string) => void; transport?: (req: Request) => Promise<Response>; env?: NodeJS.ProcessEnv; harnesses?: readonly HarnessAdapter[] } = {}): Promise<number> {
   // §6.13: a leg session never claims — the runner that started it does. A nested `baton run`
   // is exactly that session trying, so it is refused before anything else. BATON_PARENT is the
-  // runner's name for it (B-97: the transition's IR_BATON_PARENT is gone).
+  // runner's name for it.
   const parent = process.env.BATON_PARENT;
   if (parent) {
     process.stderr.write(`baton: this session carries BATON_PARENT=${parent}: a leg session never claims (§6.13)\n`);

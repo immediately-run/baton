@@ -82,7 +82,7 @@ export function ticketsPage(settings: TicketSettings): string {
     '## Projects',
     '',
     'A ticket names a project — a page in the items folder’s projects/ folder whose frontmatter',
-    'says `kind: project` — when its work belongs with other tickets’ work. Choose or create the',
+    'says `page: project` — when its work belongs with other tickets’ work. Choose or create the',
     'project **before filing**: a session is the moment it is plain which tickets belong together,',
     'and a project page written afterwards leaves the tickets it was meant to group ungrouped.',
     project

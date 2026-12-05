@@ -54,8 +54,8 @@ function pushFiles(ref: string, files: Record<string, string>) {
 }
 
 // Use the shipped standard stub in a child so fake gh can talk to the forge in this process.
-async function stub(leg: 'implement' | 'run-tests' | 'fix' | 'merge', station = 'pr-open', forgeAtHome = false, decision_answers?: { decision: string; answer: string }[], base = 'main') {
-  const ctx = { checkout: home, leg, ticket: { id: ticket, path: file }, claim: { station, nonce: 'fixture-claim' },
+async function stub(leg: 'implement' | 'run-tests' | 'fix' | 'merge', station = 'pr-open', forgeAtHome = false, decision_answers?: { decision: string; answer: string }[], base = 'main', extra: Record<string, unknown> = {}) {
+  const ctx = { ...extra, checkout: home, leg, ticket: { id: ticket, path: file }, claim: { station, nonce: 'fixture-claim' },
     snapshot: { sha: gitText(home, 'rev-parse', 'HEAD') }, default_branch: base, decision_answers,
     forge_home: forgeAtHome ? { forge: 'github', path: CODE_REPO, webBase: `https://github.com/${CODE_REPO}` }
       : { forge: 'git', path: 'acme/home', webBase: null },
@@ -476,6 +476,37 @@ describe('shipped create-pr against a fake forge', () => {
     expect(gitText(remote, 'rev-parse', branch)).toBe(stale);
   });
 
+  // S-BTN-380 (B-495), the stub's half: which red counts is Baton's record, never the branch.
+  // The home's create-pr legs are the owner's to resync, so these runs use the shipped fix leg
+  // this checkout builds (useShippedFix).
+  it('S-BTN-380: a newest gate that is green, none recorded, or a claim at reviewed leaves the fix as it was', async () => {
+    useShippedFix();
+    pushFiles(branch, { 'package.json': '{"scripts":{"test":"exit 1"}}' });
+    const red = await gate();
+    pushFiles(branch, { 'package.json': '{"scripts":{"test":"exit 0"}}' });
+    const green = await gate();
+    expect(green).toMatchObject({ tests: 'green' });
+    const legs = (...evidence: string[]) => [{ claim_id: 1, status: 'completed', end_reason: 'suspended:pr-open', detail: null, ended_at: 1, resume: null,
+      legs: evidence.map((e) => ({ leg: 'run-tests', from: 'pr-open', reached: 'pr-open', outcome: 'finished', evidence: e })) }];
+    vi.stubEnv('TEST_FIX_NOT_RUN', '1');
+    // The red is recorded but a green gate followed it: the agent runs (and here fails, so it ran).
+    await expect(stub('fix', 'fixed', false, undefined, 'main', { previous_attempts: legs(red.marker, green.marker) })).rejects.toMatchObject({
+      stderr: expect.stringContaining('the fix agent ran'),
+    });
+    // Nothing recorded: the stub reads no marker from the branch for this rule.
+    await expect(stub('fix', 'fixed', false, undefined, 'main', { previous_attempts: [] })).rejects.toMatchObject({
+      stderr: expect.stringContaining('the fix agent ran'),
+    });
+    // At reviewed the fix answers a review, not a red: the agent runs whatever the record holds.
+    await expect(stub('fix', 'reviewed', false, undefined, 'main', { previous_attempts: legs(green.marker, red.marker) })).rejects.toMatchObject({
+      stderr: expect.stringContaining('the fix agent ran'),
+    });
+    // The red recorded last, and the branch moved since: a retest, no agent.
+    expect(await stub('fix', 'fixed', false, undefined, 'main', { previous_attempts: legs(green.marker, red.marker) })).toMatchObject({
+      reached: 'fixed', next: 'run-tests', suspend: true, detail: expect.stringContaining(`moved since the red at ${red.marker.slice(0, 12)}`),
+    });
+  });
+
   it.each([false, true])('credits preparation only if the tested candidate changed (changed: %s)', async (changed) => {
     pushFiles(branch, { 'package.json': '{"scripts":{"test":"exit 1"}}' });
     pushFiles('main', { 'base.txt': 'Tested on main\n' });
@@ -594,6 +625,12 @@ describe('shipped create-pr against a fake forge', () => {
 
 });
 
+function useShippedFix() {
+  cpSync(join(source, '.baton/courses/standard-create-pr/legs/fix.mjs'), join(home, coursePath, 'legs/fix.mjs'));
+  gitText(home, 'commit', '-qam', 'The shipped fix leg', '--allow-empty'); // empty once the home copy is already resynced
+  gitText(home, 'push', '-q', 'origin', 'main');
+}
+
 function readPrHead() {
   const f = forge!;
   f.pr.head.sha = gitText(remote, 'rev-parse', branch);
@@ -606,6 +643,79 @@ function readPrHead() {
         message: c.message, committer: { date: new Date(c.at).toISOString() } } };
     });
 }
+
+describe('S-BTN-380: a fix retests a candidate that moved since its red, against a fake home forge', () => {
+  // B-495: a fix after a red home gate retests a candidate that moved since that red, read from
+  // Baton's record, without starting an agent; an unchanged tree runs the agent under B-231's
+  // check. The home's ticket names only the home, as Baton's own tickets do, so B-231 applies.
+  beforeEach(() => setup(true));
+
+  async function redAtPrOpen() {
+    useShippedFix();
+    readPrHead();
+    await sync();
+    expect((await run('implement')).outcome).toMatchObject({ end_reason: 'suspended:pr-open' });
+    pushFiles(branch, { 'package.json': '{"scripts":{"test":"exit 1"}}' });
+    readPrHead();
+    await sync();
+    const { outcome, log } = await run('run-tests');
+    expect(outcome, log.join('\n')).toMatchObject({ end_reason: 'suspended:pr-open' });
+    const marker = gitText(remote, 'rev-parse', branch);
+    expect(gitText(remote, 'show', '-s', '--format=%B', marker)).toContain('Baton-Tests: red');
+    readPrHead();
+    await sync();
+    expect(await station()).toEqual({ station: 'pr-open', next_leg: 'fix' });
+    return marker;
+  }
+
+  it('a push since the red retests without an agent, whoever pushed', async () => {
+    const marker = await redAtPrOpen();
+    // The owner's decision, pushed by hand under any login after the red.
+    pushFiles(branch, { 'package.json': '{"scripts":{"test":"exit 0"}}' });
+    readPrHead();
+    await sync();
+    vi.stubEnv('TEST_FIX_NOT_RUN', '1');
+    const { outcome, log } = await run('fix');
+    expect(outcome, log.join('\n')).toMatchObject({ end_reason: 'suspended:fixed' });
+    expect((await end()).end_detail).toContain(`Retest, no agent (B-495): the candidate moved since the red at ${marker.slice(0, 12)}`);
+    readPrHead();
+    await sync();
+    expect(await station()).toEqual({ station: 'fixed', next_leg: 'run-tests' });
+    vi.stubEnv('TEST_FIX_NOT_RUN', '');
+    expect((await run('run-tests')).outcome).toMatchObject({ end_reason: 'suspended:fixed' });
+    expect(gitText(remote, 'show', '-s', '--format=%B', branch)).toContain('Baton-Tests: green');
+  });
+
+  it('a default-branch move that changes the merge retests without an agent', async () => {
+    await redAtPrOpen();
+    pushFiles('main', { 'base.txt': 'Moved since the red\n' });
+    await sync();
+    vi.stubEnv('TEST_FIX_NOT_RUN', '1');
+    const { outcome, log } = await run('fix');
+    expect(outcome, log.join('\n')).toMatchObject({ end_reason: 'suspended:fixed' });
+    expect((await end()).end_detail).toContain('Retest, no agent (B-495)');
+  });
+
+  it.each(['empty', 'forged'] as const)('a %s push leaves the red tree, so the agent runs and B-231 holds', async (kind) => {
+    await redAtPrOpen();
+    if (kind === 'empty') pushFiles(branch, {});
+    else {
+      // A marker anyone could write on the branch, naming another tree: never the red Baton recorded.
+      const tree = mkdtempSync(join(dir, 'forge-'));
+      gitText(home, 'fetch', '-q', 'origin', branch);
+      gitText(home, 'worktree', 'add', '-q', '--detach', tree, 'FETCH_HEAD');
+      gitText(tree, 'commit', '--allow-empty', '-qm', `baton: tests red for T-1\n\nBaton-Tests: red\nBaton-Tested-Tree: ${'f'.repeat(40)}`);
+      gitText(tree, 'push', '-q', 'origin', `HEAD:refs/heads/${branch}`);
+      gitText(home, 'worktree', 'remove', tree);
+    }
+    readPrHead();
+    await sync();
+    vi.stubEnv('TEST_FIX_NOOP', '1');
+    const { outcome, log } = await run('fix');
+    expect(outcome, log.join('\n')).toMatchObject({ end_reason: refused });
+    expect(log.join('\n')).toContain('the fix leg pushed nothing');
+  });
+});
 
 describe('merge preflight against a fake home forge', () => {
   beforeEach(() => setup(true, 3));

@@ -166,6 +166,10 @@ Not built either, each a design its rule below still states:
   - **Core's own conditions** (`baton.*`) are raised by Baton, with no leg, in the transaction
     that finds the cause. They sit on the ticket, repository or runner concerned, or on the tenant
     when none applies.
+    - **`baton.unsupported`** is a `notify` on the ticket, raised at the unsupported end
+      (§9.4). It names the runner, its client build and the unsupported entry, and links the
+      refused outputs' archive when reported (R-BTN-20). It does not impose a hold or backoff;
+      the retry policy owns both (R-BTN-23).
     - **`baton.retries`, `baton.contract` and `baton.stalled`** have disposition `suspend` on the
       whole ticket and no default, so they never resolve themselves. An owner resolves one with
       `retry` or `park`:

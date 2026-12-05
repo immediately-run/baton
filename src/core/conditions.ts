@@ -26,6 +26,7 @@ export const DAILY_CONDITIONS_MAX = 200;
 export const CONDITIONS_PAGE_MAX = 100;
 const MISSING_NEXT = 'baton.missing-next';
 const UNRANKED = 'baton.unranked';
+export const UNSUPPORTED = 'baton.unsupported';
 const UNCONFIRMED = 'baton.unconfirmed';
 const HOUR = 3_600_000;
 export const CORE_SUSPENDS = ['baton.retries', 'baton.contract', 'baton.stalled'] as const;
@@ -78,18 +79,18 @@ export interface ConditionEntry {
   session_link?: boolean;
   restarts: Record<string, string> | null;
   default: string | null;
-  detail?: { reraised?: number; count?: number; ids?: string[]; codes?: { code: string; count: number }[]; reason?: string };
+  detail?: { unsupported?: string; client_version?: string | null; reraised?: number; count?: number; ids?: string[]; codes?: { code: string; count: number }[]; reason?: string };
   unblocks?: string[];
   runner_id?: number;
 }
 
 export function conditionDiagnosis(r: Pick<ConditionRow, 'type' | 'ref' | 'detail_json' | 'reraised' | 'unranked_json'>) {
-  const served = (CORE_SUSPENDS as readonly string[]).includes(r.type) || r.type === 'baton.unclaimable' || r.type === 'baton.runner-starved' || r.type === 'baton.runner-faulting' || r.type === 'baton.fleet-faulting';
+  const served = r.type === UNSUPPORTED || (CORE_SUSPENDS as readonly string[]).includes(r.type) || r.type === 'baton.unclaimable' || r.type === 'baton.runner-starved' || r.type === 'baton.runner-faulting' || r.type === 'baton.fleet-faulting';
   const detail = { ...(served && r.detail_json ? JSON.parse(r.detail_json) as ConditionEntry['detail'] : {}),
     ...(r.unranked_json != null ? JSON.parse(r.unranked_json) as { count: number; ids: string[] } : {}),
     ...(r.reraised ? { reraised: r.reraised } : {}) };
   return { ...(Object.keys(detail).length ? { detail } : {}),
-    ...(r.type === 'baton.runner-starved' && r.ref != null ? { runner_id: Number(r.ref) } : {}) };
+    ...((r.type === 'baton.runner-starved' || r.type === UNSUPPORTED) && r.ref != null ? { runner_id: Number(r.ref) } : {}) };
 }
 
 export function isInteraction(type: string): boolean {
@@ -320,6 +321,23 @@ export class Conditions {
   closeUnconfirmed(claim: number): void {
     this.exec(`UPDATE conditions SET outcome = 'closed', closed_at = ?, closed_how = 'cause-ended'
                WHERE claim_id = ? AND type = ? AND outcome = 'open'`, this.c.now(), claim, UNCONFIRMED);
+  }
+
+  /** S-BTN-378: a notice, not a blocking decision; the retry policy owns the hold. */
+  unsupported(ticket: string, claim: number, run: { run_id: string | null; leg: string } | null, entry: string): void {
+    const repo = repositoryOf(ticket);
+    const at = this.c.now();
+    const runner = this.rows<{ id: number; client_version: string | null }>(`SELECT r.id, r.client_version
+      FROM claims c JOIN runners r ON r.id = c.runner_id WHERE c.id = ?`, claim)[0];
+    const detail = { unsupported: entry, client_version: runner.client_version };
+    this.exec(`UPDATE conditions SET outcome = 'closed', closed_at = ?, closed_how = 'superseded'
+      WHERE ticket_id = ? AND type = ? AND outcome = 'open'`, at, ticket, UNSUPPORTED);
+    this.exec(`INSERT INTO conditions (repository_id, ticket_id, claim_id, run_id, leg, type, ref, disposition, raised_at, detail_json)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 'notify', ?, ?)`, repo, ticket, claim, run?.run_id ?? null, run?.leg ?? null,
+    UNSUPPORTED, String(runner.id), at, JSON.stringify(detail));
+    const shown = { type: UNSUPPORTED, disposition: 'notify', runner_id: runner.id, ...detail };
+    logEvent(this.c.store, at, 'condition', 'baton', shown, ticket, claim, repo);
+    this.c.history.record(ticket, { kind: 'condition', claim_id: claim, detail: shown });
   }
 
   /** R-BTN-163: refresh an open repository/runner notice or reopen its recent entry. */

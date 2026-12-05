@@ -34,7 +34,7 @@ const CONDITION_NOT_BUILT = { detail: 'B-55', handler: 'R-BTN-161' } as const;
 const resolveAction = ACTIONS.find((a) => a.id === 'ticket.resolve')!;
 
 /** V1's Needs-you listings that are the instance's, not one repository's — the tenant screens'. */
-export const INSTANCE_LISTINGS = ['instances_unknown', 'keys', 'capacity', 'stale_clients', 'stale_skills_no_course'] as const;
+export const INSTANCE_LISTINGS = ['keys', 'capacity', 'stale_clients', 'stale_skills_no_course'] as const;
 
 const SEVERITY_ORDER = `CASE severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 ELSE 2 END`;
 const severityRank = (s: unknown): number => (s === 'critical' ? 0 : s === 'high' ? 1 : 2);

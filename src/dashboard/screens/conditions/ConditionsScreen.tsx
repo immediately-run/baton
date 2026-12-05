@@ -134,7 +134,9 @@ function ConditionRow({ condition, repository }: { condition: Condition; reposit
           <Severity value={condition.severity} />
           {condition.detail?.reason ? <Text mono value={condition.detail.reason} /> : null}
           <span>raised <RelTime at={condition.raised_at} /></span>
-          {!interact && condition.url ? <ExtLink href={condition.url} showHost>where it is asked</ExtLink> : null}
+          {condition.detail?.unsupported ? <span>Protocol entry not supported: <Text mono value={condition.detail.unsupported} />
+            {condition.detail.client_version ? <> · runner build <Text mono value={condition.detail.client_version} /></> : null}</span> : null}
+          {!interact && condition.url ? <ExtLink href={condition.url} showHost>{condition.detail?.unsupported ? 'Refused outputs' : 'where it is asked'}</ExtLink> : null}
           {Array.isArray(condition.detail?.reasons) ? condition.detail.reasons.map((reason, index) => (
             <span key={index}><Text value={reason.count} /> × <Text mono value={reason.end_reason} />{reason.error_type ? <> (<Text value={reason.error_type} />)</> : null}</span>
           )) : null}

@@ -1319,18 +1319,49 @@ async function errorMessage(res) {
     reader.releaseLock();
   }
 }
+var CLOSED = /* @__PURE__ */ new Set(["UND_ERR_SOCKET", "ECONNRESET", "EPIPE"]);
+function closedConnection(e) {
+  const code = (v) => typeof v === "object" && v !== null ? v.code : void 0;
+  return CLOSED.has(code(e)) || CLOSED.has(code(e instanceof Error ? e.cause : void 0));
+}
+var GLOBAL_DISPATCHER = /* @__PURE__ */ Symbol.for("undici.globalDispatcher.1");
+function freshDispatcher() {
+  const global = globalThis[GLOBAL_DISPATCHER];
+  if (typeof global !== "object" || global === null) return void 0;
+  try {
+    const made = new global.constructor();
+    const ok = typeof made === "object" && made !== null && typeof made.dispatch === "function" && typeof made.close === "function";
+    return ok ? made : void 0;
+  } catch {
+    return void 0;
+  }
+}
 function rest(api, name, token, fetchImpl, auth = "Bearer", budget = () => {
 }) {
   const send = async (path, payload, method = "POST") => {
     budget();
     const credential = token();
+    const once = (dispatcher) => fetchImpl(`${api}${path}`, {
+      headers: { Authorization: `${auth} ${credential}`, Accept: "application/json", "Content-Type": "application/json", "User-Agent": "baton-cli" },
+      ...payload ? { method, body: JSON.stringify(payload) } : {},
+      redirect: "error",
+      signal: AbortSignal.timeout(3e4),
+      ...dispatcher ? { dispatcher } : {}
+    });
     try {
-      const res = await fetchImpl(`${api}${path}`, {
-        headers: { Authorization: `${auth} ${credential}`, Accept: "application/json", "Content-Type": "application/json", "User-Agent": "baton-cli" },
-        ...payload ? { method, body: JSON.stringify(payload) } : {},
-        redirect: "error",
-        signal: AbortSignal.timeout(3e4)
-      });
+      let res;
+      try {
+        res = await once();
+      } catch (e) {
+        if (payload || !closedConnection(e)) throw e;
+        const fresh = freshDispatcher();
+        try {
+          res = await once(fresh);
+        } finally {
+          void fresh?.close().catch(() => {
+          });
+        }
+      }
       return { res, credential };
     } catch (e) {
       const cause = e instanceof Error ? e.cause : void 0;
@@ -2964,6 +2995,26 @@ function previousConflict(ctx) {
     }
   }
 }
+function recordedRed(ctx, head) {
+  for (const attempt of ctx.previous_attempts ?? []) {
+    for (const leg of [...attempt.legs].reverse()) {
+      if (leg.outcome !== "finished") continue;
+      if (leg.leg === "review" || leg.leg === "review-resolution" || leg.leg === "adjudicate") return void 0;
+      if (leg.leg !== "run-tests") continue;
+      const marker = leg.evidence;
+      if (typeof marker !== "string" || !/^[0-9a-f]{40}$/.test(marker)) return void 0;
+      try {
+        if (!isAncestor(ctx.checkout, marker, head)) return void 0;
+        const trailers = trailersOf(gitAt(ctx.checkout, ["show", "-s", "--format=%B", marker]));
+        const tree = trailers["Baton-Tested-Tree"];
+        return trailers["Baton-Tests"] === "red" && typeof tree === "string" && (tree === "conflict" || /^[0-9a-f]{40}$/.test(tree)) ? { marker, tree } : void 0;
+      } catch {
+        return void 0;
+      }
+    }
+  }
+  return void 0;
+}
 function priorReviewHead(ctx, tested) {
   let head = tested;
   for (const attempt of ctx.previous_attempts ?? []) {
@@ -3210,14 +3261,31 @@ The stub left an in-progress merge on ${branch}: resolve its conflicts first, re
       const preparation = unchangedPreparations(commits, markers).get(head);
       const failedTree = preparation?.tree ?? red["Baton-Tested-Tree"];
       const changedCandidate = merged !== head && (failedGate || preparation) && (failedTree && failedTree !== "conflict" ? gitAt(ctx.checkout, ["rev-parse", `${merged}^{tree}`]).trim() !== failedTree : !!red["Baton-Tested-Base"] && red["Baton-Tested-Base"] !== base && failedTree === "conflict");
+      const lastRed = redEdge && pushes && !ownerFix && outcome === "clean" && !resolution ? recordedRed(ctx, head) : void 0;
+      const now = lastRed ? gitAt(ctx.checkout, ["rev-parse", `${merged}^{tree}`]).trim() : void 0;
+      const unchangedSinceRed = !!lastRed && now === lastRed.tree;
       preparedFix = {
         branch,
         oid: merged,
         start: head,
         conflict: resolution,
         mayWait: !resolution && outcome === "clean" && (ctx.claim?.station === "reviewed" || !!ownerFix) && (red["Baton-Tests"] === "green" || !!ownerFix && !failedGate && !preparation),
-        mustPush: !!pushes && !!(failedGate || preparation || redEdge && !ownerFix && otherRepos.length === 0) && !changedCandidate
+        mustPush: !!pushes && (unchangedSinceRed || !!(failedGate || preparation || redEdge && !ownerFix && otherRepos.length === 0) && !changedCandidate)
       };
+      if (lastRed && now && now !== lastRed.tree) {
+        const fixHead = gitAt(ctx.checkout, ["ls-remote", "--heads", "origin", `refs/heads/${branch}`]).trim().split("	")[0];
+        if (fixHead === merged) {
+          if (process.env.BATON_VERBOSE) process.stderr.write(`baton: ${course}/${leg} ticket ${ctx.ticket.id}: ${branch} moved since the red at ${lastRed.marker.slice(0, 10)}; retesting, no agent
+`);
+          return {
+            ...positionOf(spec),
+            suspend: true,
+            fixHead,
+            detail: `Retest, no agent (B-495): the candidate moved since the red at ${lastRed.marker.slice(0, 12)} (tree ${lastRed.tree.slice(0, 12)} to ${now.slice(0, 12)}).`,
+            outputs: [{ name: FIX_START, schema: FIX_START_SCHEMA, value: { repository: ctx.forge_home?.path ?? homeSlug(ctx.checkout) ?? "origin", sha: head } }]
+          };
+        }
+      }
     }
   }
   const waived = ctx.decision_answers?.some((a) => a.decision === UNREACHABLE && a.answer === "skip");

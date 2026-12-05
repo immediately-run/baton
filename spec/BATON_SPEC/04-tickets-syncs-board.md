@@ -96,8 +96,8 @@ numbers.
     course's opaque `course_data`, from git, the fact adapter's PR facts
     (R-BTN-96) and `ctx.positions` (§4.3). It never returns a position (R-BTN-39). The CLI adds
     R-BTN-203's arrivals and evidence for every ticket itself, whatever the station function. The sync
-    posts bars and the question with the ticket, the rest as its attestations (R-BTN-191), the
-    `needs` R-BTN-76 reads, and `course_data` keyed by course id. It posts no readiness and no
+    posts bars and the question with the ticket, the rest as its attestations (R-BTN-191),
+    and `course_data` keyed by course id. It posts no readiness and no
     time to wait: which leg runs next, and when, is the course's selector's (R-BTN-205), over
     what the sync attested.
   - **CLI default ticket sources** (`src/defaults/`), used when the repository has no
@@ -106,7 +106,8 @@ numbers.
     Defaults are CLI code run in the sync, never core: `src/core/` may not import
     `src/defaults/`.
   - **The markdown source.** Every `*.md` or `*.mdx` under `items` (default `tickets/`) whose
-    frontmatter has an `id` and either omits `kind` or sets it to `ticket` is a ticket. It is
+    frontmatter has an `id`, no `page` (Dibber's page marker), and either omits `kind` or sets it
+    to `ticket` is a ticket. It is
     **pinned**: a live ticket's `version` is its
     file's blob id at the posted commit, its `key` is its `path`, and its `read` is that blob;
     a ticket whose file is not at the commit is posted with no version. Its frontmatter:
@@ -149,8 +150,8 @@ numbers.
       with no such line is not compared;
     - with `check.sections_since: "<YYYY-MM-DD>"`, a live ticket filed on or after that day
       whose `### Trust` or `### Invariants` section is absent, empty or a `_(…)_` placeholder.
-      Not judged: a `kind: project` page, a request ticket (`tags: [request]`), and a ticket
-      carrying `handles:` or `called_by:`;
+      Not judged: a page (any `page`, or the older `kind: project`), a request ticket
+      (`tags: [request]`), and a ticket carrying `handles:` or `called_by:`;
     - with `check.sections_from_id: "<prefix>-<n>"` beside it, a live ticket under that prefix
       numbered `n` or above that has no `_filed` line;
     - a `HOW-TICKETS-WORK.md` that differs from the release's text.
@@ -424,7 +425,6 @@ The fingerprint stores no ticket content and is an optimization, never authority
   closed:   [{ id, as: 'done' | 'withdrawn' }],                  -- tickets that left the board
   stations?: { <local ticket id>: {                             -- R-BTN-70
     station, path: [{ leg, reached }], handoff_url: <url> | null,
-    needs?: { <leg>: [<resource>] },                             -- R-BTN-76
     bars: { <leg>: [<tag>] }, decisions?: [{ id, asks, leg?, url?, question?, options? }] } },
   attestations: [{ type, ticket, ref?, value }],                 -- the sync's attestations, this run's observation (R-BTN-191)
   course_data: { <course>: <opaque> } }

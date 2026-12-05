@@ -1,19 +1,13 @@
 // blocks.ts — why a ticket cannot move, stored, not recomputed (BATON_SPEC §2g R-BTN-75, R-BTN-77,
 // R-BTN-78; R3-1251). The one writer of `ticket_blocks` and `tickets.blocked_since`: every cause —
-// a snapshot's `blocked_by`, `requires`, `needs` or `decisions`, a fleet count crossing zero, an
-// instance changing state, a claim starting or ending — calls `write` (or `held`) inside its own
-// transaction, and nothing else writes either. The fleet counts (`fleet_capabilities`,
-// `resource_fleet`) are kept here too, rewritten only where they change, and only a crossing of
-// zero, or a flip of a resource's blocked condition, rewrites a ticket's rows. A resource's
-// usable instances are the repository's — the `service` instance and the account instances that
-// serve it and list the repository — one set for every runner granted there (R-BTN-76, B-168).
-// Asking reads the rows: one index per question (G-BTN-70). No name a course gives a resource, an
-// capability or a decision means anything here: they are compared, never read.
+// a snapshot's prerequisites and decisions, a fleet capability crossing zero, or a claim
+// starting or ending -- calls `write` (or `held`) inside its own transaction.
+// Asking reads the rows: one index per question (G-BTN-70).
 import { executorTypes, uncounted } from './executorCaps';
 import { claimFleetSql } from './runnerLiveness';
 import { BatonError } from './http';
 import { logEvent } from './db';
-import { grantedKeySql, isGrantedKey, qualify, repositoryOf, RESOURCE_NAME, TICKET_ID, type OutsideNeed } from './validate';
+import { grantedKeySql, isGrantedKey, qualify, repositoryOf, TICKET_ID, type OutsideNeed } from './validate';
 import { DISPATCH_WINDOW_MS } from './webhook';
 import { ticketRepositories } from './codeRepos';
 import type { Forge } from './links';
@@ -24,7 +18,7 @@ import type { History } from './history';
 import { TicketPrerequisites } from './ticketPrerequisites';
 import { isImplementDependencyDecision, NO_PROGRESS, type BatonDecision } from './decisionTypes';
 
-export const BLOCK_KINDS = ['ticket', 'capability', 'resource', 'decision', 'need'] as const;
+export const BLOCK_KINDS = ['ticket', 'capability', 'decision', 'need'] as const;
 export type BlockKind = (typeof BLOCK_KINDS)[number];
 export interface Block {
   kind: BlockKind; leg?: string; ref: string; since: number; until?: number;
@@ -37,20 +31,15 @@ export interface Block {
 }
 /** A block whose removal cleared a ticket (R-BTN-77's `cleared`). */
 export interface Cleared { kind: BlockKind; ref: string; leg?: string }
-/** `tickets.answer_lost`: the `resource` rows cleared silently when no one could answer, and the
- *  `blocked_since` they cleared (R-BTN-77 as amended by R3-1251). */
-interface LostAnswer { since: number; rows: Cleared[] }
 /** A `ticket_blocks` row as a cause asks for it: `leg` '' is the whole ticket. */
 interface BlockRow { kind: BlockKind; ref: string; leg: string; until: number | null }
-/** What one ticket's row rewrites removed and wrote, keyed by `rowKey`, until its evaluation. */
-interface RowChanges { cleared: Map<string, Cleared>; added: Map<string, BlockRow> }
 const rowKey = (r: { kind: BlockKind; ref: string; leg?: string }) => `${r.kind}\u0000${r.ref}\u0000${r.leg ?? ''}`;
 
 /** R-BTN-77: an `unblocked` dispatch is coalesced like the sync's (one window, `DISPATCH_WINDOW_MS`),
  *  capped at 100 entries; an `unblocked` message names at most 20 tickets. */
 export const UNBLOCKED_DISPATCH_MAX = 100;
 export const UNBLOCKED_MESSAGE_MAX = 20;
-/** R-BTN-75, §14: how long a capability block or an `unknown` instance waits before Needs you. */
+/** R-BTN-75, §14: how long a capability block waits before Needs you. */
 export const NEEDS_YOU_AFTER_MS = 24 * 3_600_000;
 /** `blocked` with no `on`: a page's size; `transitive=1`: at most this many levels. */
 export const BLOCKED_PAGE = 100;
@@ -124,19 +113,6 @@ interface FleetRunner {
   provided: Set<string>;
 }
 
-/** A registered resource as the counts need it: its scope and who serves it, with each instance's
- *  repositories — the `service` instance's own. */
-interface ResourceInfo {
-  scope: 'account' | 'service';
-  instances: Map<string, string[]>;
-}
-
-/** What the per-runner answer reads (R-BTN-75, R-BTN-76): rows as the fleet's would be, for one. */
-export interface RunnerAnswer {
-  blocks: Block[];
-  noInstance: { leg: string; resource: string }[];
-}
-
 /** The statements G-BTN-70's cost claim rests on — one index each — shared with the test that
  *  checks their query plans. */
 export const BLOCK_SQL = {
@@ -202,7 +178,7 @@ export class Blocks {
     return this.rows<T>(sql, ...values);
   }
 
-  /** R-BTN-77 via R-BTN-98: a block change or an instance's change of state drops the
+  /** R-BTN-77 via R-BTN-98: a block change drops the
    *  repository's cached recommendations. Baton keeps none since the `recommend` cache was withdrawn,
    *  so this is the seam R3-1269's `fleet_version` bumps through; it does nothing yet. */
   invalidateRecommend(_repository: string | null) {}
@@ -216,7 +192,7 @@ export class Blocks {
    */
   write(ticketIds: Iterable<string>, kinds: readonly BlockKind[] = BLOCK_KINDS) {
     if (this.pending) return this.rewrite(ticketIds, kinds, this.pending);
-    const changes = new Map<string, RowChanges>();
+    const changes = new Map<string, Map<string, Cleared>>();
     this.rewrite(ticketIds, kinds, changes);
     this.settle(changes);
   }
@@ -224,15 +200,13 @@ export class Blocks {
   /**
    * Run `fn` with every evaluation its row writes call for deferred to its end, so a transaction
    * that rewrites several kinds of row, or the same kind twice, evaluates each ticket once, after
-   * its last row change (R-BTN-75; B-49): a fleet coming back to a ticket that needs a capability
-   * and an unavailable resource clears one row and writes the other, and the ticket was blocked
-   * throughout. A batch inside a batch joins it. `held` is not deferred: a claim's start or end
+   * its last row change (R-BTN-75; B-49). A batch inside a batch joins it. `held` is not deferred: a claim's start or end
    * is its own transition — a start silent, an end an event that wakes no one (R-BTN-77;
    * R-BTN-75 as amended by R3-1254, B-26).
    */
   batch<T>(fn: () => T): T {
     if (this.pending) return fn();
-    const changes = new Map<string, RowChanges>();
+    const changes = new Map<string, Map<string, Cleared>>();
     this.pending = changes;
     let out: T;
     try {
@@ -245,10 +219,10 @@ export class Blocks {
   }
 
   /** The row writes a running `batch` holds for its evaluation; null outside one. */
-  private pending: Map<string, RowChanges> | null = null;
+  private pending: Map<string, Map<string, Cleared>> | null = null;
 
-  /** Rewrite the rows of `kinds` for each ticket, adding what went and what came to `into`. */
-  private rewrite(ticketIds: Iterable<string>, kinds: readonly BlockKind[], into: Map<string, RowChanges>) {
+  /** Rewrite the rows of `kinds` for each ticket, recording what went to `into`. */
+  private rewrite(ticketIds: Iterable<string>, kinds: readonly BlockKind[], into: Map<string, Map<string, Cleared>>) {
     const now = this.c.now();
     for (const id of new Set(ticketIds)) {
       const t = this.rows<{ repository_id: string; blocked_by: string }>('SELECT repository_id, blocked_by FROM tickets WHERE id = ?', id)[0];
@@ -257,96 +231,32 @@ export class Blocks {
       for (const kind of kinds) for (const r of this.desired(id, t.repository_id, t.blocked_by, kind)) want.set(rowKey(r), r);
       const have = this.rows<BlockRow>(
         `SELECT kind, ref, leg, until FROM ticket_blocks WHERE ticket_id = ? AND kind IN (SELECT value FROM json_each(?))`, id, JSON.stringify(kinds));
-      const c = into.get(id) ?? { cleared: new Map(), added: new Map() };
-      into.set(id, c);
+      const cleared = into.get(id) ?? new Map<string, Cleared>();
+      into.set(id, cleared);
       let changed = false;
       for (const h of have) {
         const key = rowKey(h);
         const w = want.get(key);
         if (!w) {
           this.exec('DELETE FROM ticket_blocks WHERE ticket_id = ? AND kind = ? AND ref = ? AND leg = ?', id, h.kind, h.ref, h.leg);
-          c.cleared.set(key, { kind: h.kind, ref: h.ref, ...(h.leg ? { leg: h.leg } : {}) });
+          cleared.set(key, { kind: h.kind, ref: h.ref, ...(h.leg ? { leg: h.leg } : {}) });
           changed = true;
         } else if (w.until !== h.until) {
           this.exec('UPDATE ticket_blocks SET until = ? WHERE ticket_id = ? AND kind = ? AND ref = ? AND leg = ?', w.until, id, h.kind, h.ref, h.leg);
         }
         want.delete(key);
       }
-      for (const [key, w] of want) {
+      for (const w of want.values()) {
         this.exec('INSERT INTO ticket_blocks (repository_id, ticket_id, leg, kind, ref, since, until) VALUES (?, ?, ?, ?, ?, ?, ?)', t.repository_id, id, w.leg, w.kind, w.ref, now, w.until);
-        c.added.set(key, w);
         changed = true;
       }
       if (changed) this.invalidateRecommend(t.repository_id);
     }
   }
 
-  /** Evaluate each ticket once, on what its rows' rewrites cleared and added. */
-  private settle(changes: Map<string, RowChanges>) {
-    for (const [id, c] of changes) {
-      const t = this.rows<{ blocked_since: number | null; answer_lost: string | null }>('SELECT blocked_since, answer_lost FROM tickets WHERE id = ?', id)[0];
-      if (!t) continue;
-      const cleared = [...c.cleared.values()];
-      const added = [...c.added.values()];
-      // A `resource` row that went only because no live runner has a usable instance left (the
-      // fleet emptied overnight) — its leg still needs the resource, and the count says no one can
-      // answer — is an answer lost, not a resource back: like a claim, it clears `blocked_since`
-      // without an `unblocked`, and the ticket remembers what it lost, and since when it was
-      // blocked, until the fleet can answer again (`settleLost`; R-BTN-77 as amended by R3-1251).
-      // A row that went because its need went (the leg moved past, the need was dropped) is an
-      // ordinary unblocking. Any other row cleared with a lost one on the queued leg (the capability
-      // the same recount brings back, a resource whose reading lapsed in the same tick) leaves the
-      // unblocking unknown, so it is a lost answer too: the ticket would still be blocked had the
-      // fleet been able to answer, and only the lost rows are kept (R-BTN-77, amended by B-49). A
-      // lost row on another next leg never blocked the ticket, so it silences nothing. An answer that
-      // comes back blocked on exactly what was lost writes the row again silently, with the evening's
-      // `blocked_since`: that `blocked` still stands.
-      const marker = t.answer_lost ? (JSON.parse(t.answer_lost) as LostAnswer) : null;
-      const lostRows = cleared.filter((r) => r.kind === 'resource' && this.lostAnswer(id, r));
-      const queued = this.queuedLeg(id);
-      const lost = queued != null && lostRows.some((r) => r.leg === queued);
-      const reblock = marker != null && added.length > 0
-        && added.every((w) => w.kind === 'resource' && marker.rows.some((r) => r.ref === w.ref && (r.leg ?? '') === w.leg));
-      // A logged transition names only the rows whose removal unblocked it: a lost row is not one.
-      this.evaluate(id, lost || reblock ? cleared : cleared.filter((r) => !lostRows.includes(r)), lost || reblock, reblock ? marker.since : null);
-      if (lost && t.blocked_since != null && this.blockedSince(id) == null) {
-        const next: LostAnswer = { since: marker?.since ?? t.blocked_since, rows: [...(marker?.rows ?? []), ...lostRows] };
-        this.exec('UPDATE tickets SET answer_lost = ? WHERE id = ?', JSON.stringify(next), id);
-      } else if (marker) {
-        this.settleLost(id);
-      }
-    }
-  }
-
-  private blockedSince(id: string): number | null {
-    return this.rows<{ b: number | null }>('SELECT blocked_since AS b FROM tickets WHERE id = ?', id)[0]?.b ?? null;
-  }
-
-  /** Whether a cleared `resource` row is an answer lost: the ticket's leg still needs the resource,
-   *  and the fleet's count for it says no live granted runner has a usable instance. */
-  private lostAnswer(id: string, c: Cleared): boolean {
-    return this.rows(`SELECT 1 FROM leg_needs l JOIN resource_fleet f ON f.repository_id = l.repository_id AND f.resource = l.resource
-                      WHERE l.ticket_id = ? AND l.leg = ? AND l.resource = ? AND (f.live_runner = 0 OR f.usable_instances = 0)`, id, c.leg ?? '', c.ref).length > 0;
-  }
-
-  /** Settle what a ticket lost its answer for (R-BTN-77 as amended by R3-1251). A lost row is
-   *  settled once its need is gone or the fleet can answer for it again; until every one is, the
-   *  marker stays. Then, if the ticket is still unblocked, unheld and has a queued leg, the
-   *  resource came back while nobody could see it (or its need went meanwhile) — that is the
-   *  `unblocked` the evening's `blocked` was owed, with its message and trigger. Blocked again, or
-   *  held, it is settled silently. A logged transition settles it too (`evaluate`). */
-  private settleLost(id: string) {
-    const t = this.rows<{ repository_id: string; blocked_since: number | null; answer_lost: string | null }>(
-      'SELECT repository_id, blocked_since, answer_lost FROM tickets WHERE id = ?', id)[0];
-    if (!t?.answer_lost) return;
-    const marker = JSON.parse(t.answer_lost) as LostAnswer;
-    const pending = marker.rows.filter((c) => this.lostAnswer(id, c));
-    if (pending.length) return;
-    this.exec('UPDATE tickets SET answer_lost = NULL WHERE id = ?', id);
-    const queued = this.queuedLeg(id);
-    if (t.blocked_since != null || queued == null || this.isHeld(id)) return;
-    logEvent(this.c.store, this.c.now(), 'unblocked', 'baton', { ticket: id, cleared: marker.rows }, id);
-    this.unblocked(t.repository_id, id, marker.rows);
+  /** Evaluate each ticket once, after all its row changes. */
+  private settle(changes: Map<string, Map<string, Cleared>>) {
+    for (const [id, cleared] of changes) this.evaluate(id, [...cleared.values()], false);
   }
 
   /** A claim started, ended, was confirmed or its fence cleared: whether the ticket is held
@@ -375,14 +285,6 @@ export class Blocks {
         `SELECT r.name, r.leg FROM (${CAPABILITY_NEEDS}) r LEFT JOIN fleet_capabilities f ON f.repository_id = ? AND f.capability = r.name
          WHERE r.ticket_id = ? AND COALESCE(f.runners, 0) = 0`, repo, id).map((r) => ({ kind, ref: r.name, leg: r.leg, until: null }));
     }
-    if (kind === 'resource') {
-      // No row while the repository has no live runner or no usable instance: unanswerable, so
-      // `no-instance` (R-BTN-76).
-      return this.rows<{ leg: string; resource: string }>(
-        `SELECT l.leg, l.resource FROM leg_needs l JOIN resource_fleet f ON f.repository_id = l.repository_id AND f.resource = l.resource
-         WHERE l.ticket_id = ? AND f.live_runner = 1 AND f.usable_instances > 0 AND f.open_instances = 0`, id)
-        .map((n) => ({ kind, ref: n.resource, leg: n.leg, until: this.expectedBack(n.resource) }));
-    }
     return this.rows<{ decision_id: string; leg: string }>(`SELECT decision_id, leg FROM ticket_decisions WHERE ticket_id = ?`, id)
       .map((d) => ({ kind, ref: d.decision_id, leg: d.leg, until: null }));
   }
@@ -408,17 +310,6 @@ export class Blocks {
     return { ok: true };
   }
 
-  /** When the first instance of `resource` is expected back: the earliest `until` of its
-   *  unavailable instances, or null when none says. */
-  private expectedBack(resource: string): number | null {
-    return this.rows<{ u: number | null }>(
-      `SELECT MIN(s.until) AS u FROM instance_states s
-       WHERE s.state = 'unavailable' AND s.until IS NOT NULL
-         AND s.instance IN (SELECT instance FROM instance_serves WHERE resource = ?)`,
-      resource)[0]?.u ?? null;
-  }
-
-  /** The ticket's queued leg, or null when it has none (R-BTN-83). */
   private queuedLeg(id: string): string | null {
     return this.rows<{ next_leg: string | null }>('SELECT next_leg FROM ticket_stations WHERE ticket_id = ?', id)[0]?.next_leg ?? null;
   }
@@ -431,7 +322,7 @@ export class Blocks {
   /** R-BTN-75: blocked when not held, with a queued leg, and with a whole-ticket row or a row on
    *  that leg — a ticket with no queued leg (done, or placed nowhere) is not blocked; `blocked_since`
    *  follows, and its transitions are the `blocked` and `unblocked` events. */
-  private evaluate(id: string, cleared: Cleared[], silent: boolean, since: number | null = null) {
+  private evaluate(id: string, cleared: Cleared[], silent: boolean) {
     this.c.queued(id);
     const t = this.rows<{ repository_id: string; blocked_since: number | null }>('SELECT repository_id, blocked_since FROM tickets WHERE id = ?', id)[0];
     if (!t) return;
@@ -440,20 +331,14 @@ export class Blocks {
       `SELECT kind, leg, ref FROM ticket_blocks WHERE ticket_id = ? AND (leg = '' OR leg = ?) ORDER BY kind, ref, leg`, id, queued);
     const now = this.c.now();
     if (blocking.length && t.blocked_since == null) {
-      // A logged transition ends any lost answer: the events are paired again. A new block while
-      // the evening's is still open (a lost answer, then a different block) first closes that one
-      // with the `unblocked` it was owed — logged only: the ticket is blocked again at once, so
-      // no runner is woken and no trigger is sent (R-BTN-77 as amended by R3-1251).
-      const lostRows = silent ? null : this.rows<{ a: string | null }>('SELECT answer_lost AS a FROM tickets WHERE id = ?', id)[0]?.a;
-      if (lostRows) logEvent(this.c.store, now, 'unblocked', 'baton', { ticket: id, cleared: (JSON.parse(lostRows) as LostAnswer).rows }, id);
-      this.exec(`UPDATE tickets SET blocked_since = ?${silent ? '' : ', answer_lost = NULL'} WHERE id = ?`, since ?? now, id);
+      this.exec('UPDATE tickets SET blocked_since = ? WHERE id = ?', now, id);
       if (!silent) {
         const blocks = blocking.map((b) => ({ kind: b.kind, ref: b.ref, ...(b.leg ? { leg: b.leg } : {}) }));
         logEvent(this.c.store, now, 'blocked', 'baton', { ticket: id, blocks }, id);
         this.c.history.record(id, { kind: 'blocked', detail: { blocks } });
       }
     } else if (!blocking.length && t.blocked_since != null) {
-      this.exec(`UPDATE tickets SET blocked_since = NULL${silent ? '' : ', answer_lost = NULL'} WHERE id = ?`, id);
+      this.exec('UPDATE tickets SET blocked_since = NULL WHERE id = ?', id);
       if (!silent) {
         logEvent(this.c.store, now, 'unblocked', 'baton', { ticket: id, cleared }, id);
         this.c.history.record(id, { kind: 'unblocked', detail: { cleared } });
@@ -466,7 +351,6 @@ export class Blocks {
   forget(id: string) {
     this.ticketPrerequisites.forget(id);
     this.exec('DELETE FROM ticket_blocks WHERE ticket_id = ?', id);
-    this.exec('DELETE FROM leg_needs WHERE ticket_id = ?', id);
     // Its decisions close with it, and so do their notices (R-BTN-80).
     this.closeDecisions(id, false);
   }
@@ -536,30 +420,13 @@ export class Blocks {
     this.write([ticket], ['decision']);
   }
 
-  // ── a snapshot's causes: `needs` and `decisions` (R-BTN-76, R-BTN-78) ─────────────────────
+  // Snapshot decisions: rewrite only changed causes, reporting dropped ids.
 
-  /**
-   * Store what a snapshot posts with each placed ticket — the resources each next leg needs and
-   * the ticket's open decisions — and clear them for a live ticket it placed nowhere. Returns the
-   * tickets whose stored causes changed, for `write`. A need that fails the resource rule is kept
-   * out (it blocks nothing); a decision whose id is Baton's own (`baton:`) is dropped, one naming
-   * a leg that is not a posted next leg sits on the whole ticket, and a `url` outside the ticket's
-   * repositories is dropped — the decision stays (R-BTN-78, §10.4). A well-formed need for a
-   * resource not registered is kept (registering it later takes effect) and reported as
-   * `<ticket>:needs:<name>:unregistered` (R-BTN-76). What was dropped or is unregistered is returned,
-   * for the snapshot's event: logged, never refused.
-   */
   posted(repo: string, stations: Map<string, PostedStation>, live: string[]): { changed: string[]; dropped: string[] } {
     const changed: string[] = [];
     const dropped: string[] = [];
     const home = this.rows<{ id: string }>('SELECT id FROM repositories WHERE id = ?', repo)[0];
-    const registered = new Set(this.rows<{ name: string }>('SELECT name FROM external_resources').map((r) => r.name));
-    const courseNeeds = new Map(this.rows<{ id: string; course_json: string }>('SELECT id, course_json FROM courses WHERE repository_id = ? AND instr(course_json, \'"resources"\') > 0', repo)
-      .map(({ id, course_json }) => [id, (JSON.parse(course_json) as { legs: Record<string, { requires?: { resources?: string[] } }> }).legs]));
-    const ticketCourses = courseNeeds.size ? new Map(this.rows<{ local_id: string; course_id: string }>('SELECT local_id, course_id FROM tickets WHERE repository_id = ?', repo).map((t) => [t.local_id, t.course_id])) : null;
-    // B-241: what the repository's tickets hold — their owner-answered decisions, needs and the
-    // sync's decisions — read once for the post, not three times per ticket; each ticket's
-    // writes below touch only its own rows.
+    // B-241: read the repository's answered and posted decisions once per snapshot.
     // A ticket's id is `<repository>:<local id>`: the repository's rows are a key range.
     const mine = `ticket_id >= ? || ':' AND ticket_id < ? || ';'`;
     const byTicket = <T extends { ticket_id: string }>(list: T[]) => {
@@ -573,8 +440,6 @@ export class Blocks {
     };
     const answeredAll = byTicket(this.rows<{ ticket_id: string; decision_id: string }>(
       `SELECT ticket_id, decision_id FROM decision_answers WHERE ${mine}`, repo, repo));
-    const needsAll = byTicket(this.rows<{ ticket_id: string; leg: string; resource: string }>(
-      `SELECT ticket_id, leg, resource FROM leg_needs WHERE ${mine} ORDER BY ticket_id, leg, resource`, repo, repo));
     const decisionsAll = byTicket(this.rows<{ ticket_id: string; decision_id: string; leg: string; asks: string; url: string | null; question: string | null; options_json: string | null }>(
       `SELECT ticket_id, decision_id, leg, asks, url, question, options_json FROM ticket_decisions WHERE ${mine} AND source = 'sync' ORDER BY ticket_id, decision_id`, repo, repo));
     // R-BTN-92's link bases, read only when a ticket posts a decision, and once per distinct
@@ -593,17 +458,6 @@ export class Blocks {
       const id = qualify(repo, local);
       const st = stations.get(local) ?? null;
       const legs = new Set((st?.next ?? []).map((n) => n.leg));
-      // A need that fails the name rule is dropped; an unregistered one is kept (a later
-      // registration takes effect) — both blocking nothing, both logged (R-BTN-76).
-      for (const n of st?.next ?? []) for (const r of n.needs ?? []) {
-        if (!RESOURCE_NAME.test(r)) dropped.push(`${id}:needs:${r.slice(0, 100)}`);
-        else if (!registered.has(r)) dropped.push(`${id}:needs:${r}:unregistered`);
-      }
-      const configured = courseNeeds.get(ticketCourses?.get(local) ?? '') ?? {};
-      const needs = [...new Set([
-        ...(st?.next ?? []).flatMap((n) => (n.needs ?? []).filter((r) => RESOURCE_NAME.test(r)).map((r) => `${n.leg}\u0000${r}`)),
-        ...Object.entries(configured).flatMap(([leg, def]) => (def.requires?.resources ?? []).map((r) => `${leg}\u0000${r}`)),
-      ])].sort();
       const repos = () => basesOf(id);
       // B-110: a decision the owner has answered (`decision_answers`) is never posted open again —
       // a sync that read its observation before the answer would otherwise reopen it.
@@ -618,17 +472,8 @@ export class Blocks {
         question: d.question ?? null, options: d.options?.length ? JSON.stringify(d.options.map((o) => ({ id: o.id, ...(o.label !== undefined ? { label: o.label } : {}), ...(o.recommended ? { recommended: true } : {}), ...(o.hold ? { hold: o.hold } : {}), ...(o.grants ? { grants: { leg: o.grants.leg, runs: o.grants.runs } } : {}) }))) : null,
       }))
         .sort((a, b) => (a.id < b.id ? -1 : 1));
-      const haveNeeds = (needsAll.get(id) ?? []).map((n) => `${n.leg}\u0000${n.resource}`).sort();
       const haveDecisions = decisionsAll.get(id) ?? [];
-      const needsChanged = haveNeeds.join('\n') !== needs.join('\n');
       const decisionsChanged = JSON.stringify(haveDecisions.map((d) => ({ id: d.decision_id, leg: d.leg, asks: d.asks, url: d.url, question: d.question, options: d.options_json }))) !== JSON.stringify(decisions);
-      if (needsChanged) {
-        this.exec('DELETE FROM leg_needs WHERE ticket_id = ?', id);
-        for (const n of needs) {
-          const [leg, resource] = n.split('\u0000');
-          this.exec('INSERT INTO leg_needs (repository_id, ticket_id, leg, resource) VALUES (?, ?, ?, ?)', repo, id, leg, resource);
-        }
-      }
       if (decisionsChanged) {
         // A snapshot rewrites only the sync's own rows; Baton's are answered in Baton (R-BTN-78).
         this.exec(`DELETE FROM ticket_decisions WHERE ticket_id = ? AND source = 'sync'`, id);
@@ -645,7 +490,7 @@ export class Blocks {
         this.c.decisions.closed(id, [...before].filter(([x, asks]) => after.get(x) !== asks).map(([x]) => x));
         this.c.decisions.opened(id, [...after].filter(([x, asks]) => before.get(x) !== asks).map(([x]) => x));
       }
-      if (needsChanged || decisionsChanged) changed.push(id);
+      if (decisionsChanged) changed.push(id);
     }
     return { changed, dropped };
   }
@@ -788,66 +633,8 @@ export class Blocks {
     return { caps: new Set(held.map((r) => r.capability)), provided: new Set(held.filter((r) => r.provided).map((r) => r.capability)) };
   }
 
-  private resources(): Map<string, ResourceInfo> {
-    const out = new Map<string, ResourceInfo>();
-    for (const r of this.rows<{ name: string; scope: ResourceInfo['scope'] }>('SELECT name, scope FROM external_resources')) out.set(r.name, { scope: r.scope, instances: new Map() });
-    for (const s of this.rows<{ instance: string; resource: string; repositories: string }>(
-      `SELECT s.instance, s.resource, i.repositories FROM instance_serves s JOIN resource_instances i ON i.name = s.instance`)) out.get(s.resource)?.instances.set(s.instance, JSON.parse(s.repositories) as string[]);
-    return out;
-  }
-
-  private states(): Map<string, string> {
-    return new Map(this.rows<{ instance: string; state: string }>('SELECT instance, state FROM instance_states').map((s) => [s.instance, s.state]));
-  }
-
-  /** The repository's usable instances of `resource` (R-BTN-76): the `service` instance — its own —
-   *  and the account instances that serve the resource and list the repository. Every runner
-   *  granted there has the same ones, so this takes no runner. */
-  private usable(repo: string, resource: string, info: ResourceInfo): string[] {
-    if (info.scope === 'service') return [resource];
-    return [...info.instances].filter(([, repos]) => repos.includes(repo)).map(([name]) => name);
-  }
-
-  /** R-BTN-76: no usable instances means no advice; a missing state counts as unknown.
-   * Reads only the accounts this repository may use for this resource (`usable_instances`). */
-  resourceUnavailable(repo: string, resource: string): boolean {
-    return this.named(`WITH usable(instance) AS (
-      SELECT name FROM external_resources WHERE name = :resource AND scope = 'service'
-      UNION ALL
-      SELECT u.instance FROM external_resources e
-      CROSS JOIN usable_instances u ON u.resource = e.name AND u.repository_id = :repo
-      WHERE e.name = :resource AND e.scope = 'account'
-    )
-    SELECT COUNT(*) FROM usable u LEFT JOIN instance_states t ON t.instance = u.instance
-    HAVING COUNT(*) > 0 AND COUNT(*) FILTER (WHERE t.state = 'unavailable') = COUNT(*)`, { repo, resource }).length > 0;
-  }
-
-  unavailableReadings(repo: string, resources: string[], read: (instance: string) => { available: number; source: string; until: number | null } | undefined) {
-    const info = this.resources();
-    return resources.flatMap((resource) => {
-      const r = info.get(resource);
-      return r ? this.usable(repo, resource, r).sort().flatMap((instance) => {
-        const reading = read(instance);
-        return reading?.available === 0 ? [{ resource, instance, writer: reading.source, until: reading.until }] : [];
-      }) : [];
-    });
-  }
-
-  /**
-   * Recount what changed: per (repository, capability) a ticket requires, the live runners granted
-   * there that declare it; per (repository, resource) a posted leg needs, the repository's usable
-   * instances, how many are not `unavailable`, and whether a live runner is granted there. Only a
-   * count crossing zero, or the resource condition (`live_runner AND usable > 0 AND open = 0`)
-   * flipping, rewrites the rows of exactly the tickets the indexes name. Cheap to call after
-   * anything that could move a count: a runner registering or changing what it declares, liveness
-   * (the alarm), a reap, a grant, an instance's state, a resource or instance registered.
-   */
+  /** Refresh fleet capability counts and rewrite rows when a count crosses zero. */
   recount() {
-    // Both kinds' rows are rewritten before any ticket is evaluated (B-49).
-    this.batch(() => this.recountRows());
-  }
-
-  private recountRows() {
     const fleet = this.fleet();
     this.exec(`INSERT INTO baton_settings (key, value) VALUES ('fleet_live', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, JSON.stringify(fleet.map((w) => w.id)));
     const types = new Map<string, Set<string>>();
@@ -891,45 +678,6 @@ export class Blocks {
     }
     if (touched.size) this.write(touched, ['capability']);
 
-    // Resources.
-    const info = this.resources();
-    const states = this.states();
-    const granted = new Set(fleet.flatMap((w) => [...w.repos.keys()]));
-    const needs = this.rows<{ repository_id: string; resource: string }>(
-      'SELECT DISTINCT l.repository_id, l.resource FROM leg_needs l JOIN external_resources e ON e.name = l.resource');
-    const haveRes = new Map(this.rows<{ repository_id: string; resource: string; usable_instances: number; open_instances: number; live_runner: number }>('SELECT * FROM resource_fleet')
-      .map((f) => [`${f.repository_id}\u0000${f.resource}`, f]));
-    const flipped = new Set<string>();
-    for (const n of needs) {
-      const key = `${n.repository_id}\u0000${n.resource}`;
-      const mine = this.usable(n.repository_id, n.resource, info.get(n.resource)!);
-      const live = granted.has(n.repository_id) ? 1 : 0;
-      const usable = mine.length;
-      const open = mine.filter((i) => (states.get(i) ?? 'unknown') !== 'unavailable').length;
-      const before = haveRes.get(key);
-      haveRes.delete(key);
-      if (before && before.usable_instances === usable && before.open_instances === open && before.live_runner === live) continue;
-      this.exec(`INSERT INTO resource_fleet (repository_id, resource, usable_instances, open_instances, live_runner) VALUES (?, ?, ?, ?, ?)
-                 ON CONFLICT (repository_id, resource) DO UPDATE SET usable_instances = excluded.usable_instances, open_instances = excluded.open_instances,
-                   live_runner = excluded.live_runner`,
-        n.repository_id, n.resource, usable, open, live);
-      const blocked = (f: { usable_instances: number; open_instances: number; live_runner: number } | undefined) => !!f && f.live_runner === 1 && f.usable_instances > 0 && f.open_instances === 0;
-      const answers = (f: { usable_instances: number; live_runner: number } | undefined) => !!f && f.live_runner === 1 && f.usable_instances > 0;
-      // The condition flipping rewrites the rows; the fleet becoming able to answer at all settles
-      // what the tickets lost while it could not (`settleLost`).
-      if (!before || blocked(before) !== blocked({ usable_instances: usable, open_instances: open, live_runner: live }) || answers(before) !== answers({ usable_instances: usable, live_runner: live })) flipped.add(key);
-    }
-    for (const key of haveRes.keys()) {
-      const [repo, resource] = key.split('\u0000');
-      this.exec('DELETE FROM resource_fleet WHERE repository_id = ? AND resource = ?', repo, resource);
-      flipped.add(key);
-    }
-    const needers = new Set<string>();
-    for (const key of flipped) {
-      const [repo, resource] = key.split('\u0000');
-      for (const t of this.rows<{ ticket_id: string }>('SELECT ticket_id FROM leg_needs WHERE repository_id = ? AND resource = ?', repo, resource)) needers.add(t.ticket_id);
-    }
-    if (needers.size) this.write(needers, ['resource']);
   }
 
   /** Whether the set of live runners changed since the counts were last taken — time alone moves
@@ -937,23 +685,6 @@ export class Blocks {
    *  runners, never of the board). */
   liveChanged(ids: number[]): boolean {
     return this.rows<{ value: string }>(`SELECT value FROM baton_settings WHERE key = 'fleet_live'`)[0]?.value !== JSON.stringify(ids);
-  }
-
-  /** Instances changed state, were registered, or changed what they serve (R-BTN-76): one recount,
-   *  and the expected-back `until` refreshed on the rows of the tickets whose legs need what they serve. */
-  instancesChanged(instances: string[]) {
-    if (!instances.length) return;
-    this.invalidateRecommend(null);
-    // The `until` refresh after the recount finds the rows the recount wrote, so it changes no
-    // row today; the batch keeps the evaluation at one if it ever does (R-BTN-75; B-49).
-    this.batch(() => this.instancesRows(instances));
-  }
-
-  private instancesRows(instances: string[]) {
-    this.recountRows();
-    const served = new Set(this.rows<{ resource: string }>('SELECT DISTINCT resource FROM instance_serves WHERE instance IN (SELECT value FROM json_each(?))', JSON.stringify(instances)).map((r) => r.resource));
-    const ids = this.rows<{ ticket_id: string }>('SELECT DISTINCT ticket_id FROM leg_needs WHERE resource IN (SELECT value FROM json_each(?))', JSON.stringify([...served])).map((r) => r.ticket_id);
-    if (ids.length) this.write(ids, ['resource']);
   }
 
   // ── asking (R-BTN-75, §11) ────────────────────────────────────────────────────────────────
@@ -964,9 +695,8 @@ export class Blocks {
       .map((b) => ({ kind: b.kind, ...(b.leg ? { leg: b.leg } : {}), ref: b.ref, since: b.since, ...(b.until != null ? { until: b.until } : {}) }));
   }
 
-  /** One runner's `capability` and `resource` answer for a ticket, computed on the spot: rule 4's
-   *  comparison against what it declares and is granted, and its own usable instances. */
-  forRunner(runnerId: number, ticketId: string): RunnerAnswer {
+  /** One runner's rule 4 answer, computed on the spot. */
+  private forRunner(runnerId: number, ticketId: string): Block[] {
     const w = this.fleet(runnerId)[0] ?? { id: runnerId, repos: new Map<string, Set<string> | null>(), caps: new Set<string>(), provided: new Set<string>() };
     const repo = repositoryOf(ticketId);
     const now = this.c.now();
@@ -976,32 +706,13 @@ export class Blocks {
     // beside; an interim credential's map entry is its allow-list, never null.
     const grantAdmits = (c: string) => g !== undefined && (g === null || g.has(c));
     const caps = new Set([...w.caps].filter((c) => c.startsWith('runner:') || grantAdmits(c)));
-    const blocks: Block[] = this.rows<{ name: string; leg: string }>(`SELECT name, leg FROM (${CAPABILITY_NEEDS}) WHERE ticket_id = ? ORDER BY name`, ticketId)
+    return this.rows<{ name: string; leg: string }>(`SELECT name, leg FROM (${CAPABILITY_NEEDS}) WHERE ticket_id = ? ORDER BY name`, ticketId)
       .filter((r) => !caps.has(r.name)).map((r) => ({ kind: 'capability' as const, ref: r.name, since: now, ...(r.leg ? { leg: r.leg } : {}) }));
-    const info = this.resources();
-    const noInstance: RunnerAnswer['noInstance'] = [];
-    for (const n of this.rows<{ leg: string; resource: string }>('SELECT leg, resource FROM leg_needs WHERE ticket_id = ? ORDER BY leg, resource', ticketId)) {
-      const r = info.get(n.resource);
-      if (!r) continue; // an unregistered name blocks nothing (R-BTN-76)
-      const mine = this.usable(repo, n.resource, r);
-      // Only this runner's usable instances' states are read.
-      const stateOf = new Map(this.rows<{ instance: string; state: string; until: number | null }>(
-        'SELECT instance, state, until FROM instance_states WHERE instance IN (SELECT value FROM json_each(?))', JSON.stringify(mine)).map((s) => [s.instance, s]));
-      if (!mine.length) {
-        noInstance.push({ leg: n.leg, resource: n.resource });
-        continue;
-      }
-      if (mine.every((i) => stateOf.get(i)?.state === 'unavailable')) {
-        const untils = mine.map((i) => stateOf.get(i)?.until).filter((u): u is number => u != null);
-        blocks.push({ kind: 'resource', leg: n.leg, ref: n.resource, since: now, ...(untils.length ? { until: Math.min(...untils) } : {}) });
-      }
-    }
-    return { blocks, noInstance };
   }
 
   /** `GET …/tickets/{ticket}/blocks[?runner=me]` (R-BTN-75): the rows by primary key, and `other`
    *  — what else keeps it from being offered that is not a block. With a runner, its own
-   *  `capability` and `resource` rows replace the fleet's. */
+   *  `capability` rows replace the fleet's. */
   blocksOf(ticketId: string, runnerId: number | null) {
     const t = this.rows<{ blocked_since: number | null }>('SELECT blocked_since FROM tickets WHERE id = ?', ticketId)[0];
     if (!t) throw new BatonError('not-found', `${ticketId} is not on the board`);
@@ -1034,16 +745,8 @@ export class Blocks {
     }
     let blocked = t.blocked_since != null;
     if (runnerId != null) {
-      const mine = this.forRunner(runnerId, ticketId);
-      blocks = [...blocks.filter((b) => b.kind !== 'capability' && b.kind !== 'resource'), ...mine.blocks];
-      for (const n of mine.noInstance) other.push({ kind: 'no-instance', detail: n });
+      blocks = [...blocks.filter((b) => b.kind !== 'capability'), ...this.forRunner(runnerId, ticketId)];
       blocked = !held.length && queued != null && blocks.some((b) => !b.leg || b.leg === queued);
-    } else {
-      // R-BTN-76: with no live runner holding a usable instance the question has no answer.
-      for (const n of this.rows<{ leg: string; resource: string }>(
-        `SELECT l.leg, l.resource FROM leg_needs l JOIN external_resources e ON e.name = l.resource
-         LEFT JOIN resource_fleet f ON f.repository_id = l.repository_id AND f.resource = l.resource
-         WHERE l.ticket_id = ? AND (COALESCE(f.live_runner, 0) = 0 OR COALESCE(f.usable_instances, 0) = 0) ORDER BY l.leg, l.resource`, ticketId)) other.push({ kind: 'no-instance', detail: n });
     }
     return { blocked, ...(t.blocked_since != null && runnerId == null ? { since: t.blocked_since } : {}), blocks, other };
   }
@@ -1096,10 +799,6 @@ export class Blocks {
       } : {});
       blocks.delete(key);
     }
-    for (const r of this.rows<{ resource: string; leg: string }>('SELECT resource, leg FROM leg_needs WHERE ticket_id = ? AND leg IN (\'\', ?) ORDER BY leg, resource', id, leg)) {
-      const blocked = blocks.has(rowKey({ kind: 'resource', ref: r.resource, leg: r.leg }));
-      add('resource', r.resource, r.leg, blocked ? 'unavailable' : null);
-    }
     for (const key of indexedTicketRefs) blocks.delete(key);
     for (const b of [...blocks.values()]) add(b.kind, b.ref, b.leg ?? '', b.kind === 'ticket' ? 'not-done' : 'open');
     const at = leg == null ? null : this.rows<{ state: string; waiting_on: string | null }>(
@@ -1128,12 +827,7 @@ export class Blocks {
       AND EXISTS (SELECT 1 FROM eligible) AND NOT EXISTS (SELECT 1 FROM eligible w WHERE NOT EXISTS (
         SELECT 1 FROM runner_tags r WHERE r.runner_id = w.id AND r.tag = b.tag)) ORDER BY b.id`,
       { repo, now, runner, course: t.course_id, leg })) other.push({ kind: 'bars', detail: { bar: b.id, tag: b.tag } });
-    for (const n of this.rows<{ leg: string; resource: string }>(`SELECT l.leg, l.resource FROM leg_needs l
-      JOIN external_resources e ON e.name = l.resource LEFT JOIN resource_fleet f ON f.repository_id = l.repository_id AND f.resource = l.resource
-      WHERE l.ticket_id = ? AND l.leg IN ('', ?) AND (COALESCE(f.live_runner, 0) = 0 OR COALESCE(f.usable_instances, 0) = 0)`, id, leg)) {
-      other.push({ kind: 'no-instance', detail: n });
-    }
-    return { leg, ready: at?.state === 'ready' && !other.some((r) => r.kind !== 'no-instance') && prerequisites.every((p) => p.met), prerequisites, other };
+    return { leg, ready: at?.state === 'ready' && !other.length && prerequisites.every((p) => p.met), prerequisites, other };
   }
 
   /** `GET …/blocked?on=<kind>:<ref>[&transitive=1]` (R-BTN-75): every ticket of the repository
@@ -1184,16 +878,11 @@ export class Blocks {
     return { tickets, groups: [...groups.values()], ...(more ? { next_cursor: tickets.at(-1)!.ticket_id } : {}) };
   }
 
-  /** §14 Needs you: tickets blocked a day on a capability no live runner has, and instances
-   *  `unknown` a day while a posted leg needs what they serve. */
+  /** §14 Needs you: tickets blocked a day on a capability no live runner has. */
   needsYou(now: number) {
     return {
       blocked_capability: this.rows(`SELECT b.ticket_id, b.ref AS capability, b.since FROM ticket_blocks b JOIN tickets t ON t.id = b.ticket_id
                                      WHERE b.kind = 'capability' AND b.since <= ? AND t.blocked_since IS NOT NULL ORDER BY b.since, b.ticket_id`, now - NEEDS_YOU_AFTER_MS),
-      instances_unknown: this.rows(`SELECT s.instance, s.changed_at AS since FROM instance_states s
-                                    WHERE s.state = 'unknown' AND s.changed_at <= ?
-                                      AND EXISTS (SELECT 1 FROM instance_serves v JOIN leg_needs l ON l.resource = v.resource WHERE v.instance = s.instance)
-                                    ORDER BY s.instance`, now - NEEDS_YOU_AFTER_MS),
     };
   }
 
