@@ -3685,3 +3685,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-165's run-tests (06:01 to 06:16 CET, on main with #659) was green, marked its draft ready and went to review: the first green run-tests to reach review since the draft-ready failures began; 15 minutes is shorter than most that failed, so the retry is not yet proven on a long run. B-452's first run-tests was red on six real test failures (a course-graph test expects only review.md in a legs dir) and went to fix. A leg close wrote no outcome once (attempt 1 of 3), retried by the runner
 - **Resolution:** none needed
 - **Autonomous handling:** -
+
+## 2026-12-05 07:18 — B-489's single retry is not enough: B-452 lost a green run-tests on the fixed bundle
+
+- **Host:** bering
+- **Tickets:** B-452, B-476, B-489
+- **Why it was needed:** B-452's run-tests (06:48 to 07:03 CET, in a clone at ca2dc358, which contains #659; create-pr has no course source, so legs load from the snapshot's .baton) failed marking the draft ready with UND_ERR_SOCKET: the one repeat met another closed pooled connection, the risk the B-489 build noted. Since #659: B-165 and B-476 green run-tests reached review, B-452 failed. B-476 now in review
+- **Resolution:** dispatched baton-sync (run ) for B-452 (awaiting-sync, attempts left). Put to the owner: a follow-up to B-489 that repeats on a fresh connection outside the keep-alive pool (or drops idle connections before the draft step), by hand
+- **Autonomous handling:** -
