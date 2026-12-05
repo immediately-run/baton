@@ -3621,3 +3621,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-288's third implement and B-290's implement were released leg-timeout (about 3 h); B-288 attempts-exhausted. Dependency decisions opened for B-158 (needs B-77: held_snapshots still inserted in src/core/sync.ts, S-BTN-13 expects auto-acceptance) and B-163 (needs B-140: no fact-legs endpoint for R-BTN-192). B-56 lost a green run-tests to draft-ready (UND_ERR_SOCKET). B-164 ended at delivered
 - **Resolution:** dispatched baton-sync (run ); retried B-288 on the owner's "4: retry"
 - **Autonomous handling:** -
+
+## 2026-12-05 04:36 — The owner's answers to eight dependency decisions; B-394 a dropped; check prompt updated
+
+- **Host:** bering
+- **Tickets:** B-452, B-165, B-369, R3-1264, B-156, B-158, B-163, B-367, B-45, B-394, B-489
+- **Why it was needed:** The owner, 2026-12-05: "1. Yes, 2, let's discuss now, 3. Drop a as recommended 4. Please do the update", then "I'll take your recommendation for all the dependency decisions"
+- **Resolution:** go-on answered with the owner key (released CLI): B-452, B-165, B-369, R3-1264, all ready. depend needs the dependency declared: #660 adds B-156→B-422, B-158→B-77, B-163→B-140, B-367→R3-1265, moves B-45's item 6 (the secret sink) to B-369 and notes R3-1264 may add forge_repo_id first; a watcher merges it on green CI and guard 0, syncs, and answers depend. B-394: deleted the local option-a commit 132a2687 and replied on #634's item-6 thread (discussion_r4808761143): R3-1270 settles it; the ticket, closed at fixed, needs the owner to reopen (the released CLI cannot). B-489: a subagent builds it on claude/B-489-forge-retry, PR to follow; full suite alone before merge. Cron 0a2c8162 replaced by 3a08a79b with the new session, PID, log, pin and standing state
+- **Autonomous handling:** -
