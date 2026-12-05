@@ -1,0 +1,11 @@
+---
+title: B-480 review round 1
+description: Approval of signed numeric literal folding in scenario SQL templates.
+---
+
+- PR: [#658](https://github.com/immediately-run/baton/pull/658)
+- Reviewed head: `0c0e9d38d86f244e6208b48bd5fe059510d6f009`
+- Forge review: [round 1](https://github.com/immediately-run/baton/pull/658#pullrequestreview-6200245783)
+- Verdict: [approve](https://github.com/immediately-run/baton/pull/658#issuecomment-7431275312)
+
+No findings or requested changes; no follow-up needed. The review confirmed that only unary plus and minus on numeric literal operands fold, and that the regression checks the exact one-write result. Boundary-host tests, type checking, and direct scanner cases passed in review. The forge `test` check passed on the reviewed head before merge.
