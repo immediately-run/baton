@@ -72,14 +72,14 @@ export function matchesPredicate(value: unknown, p: Predicate, inputs: unknown):
 }
 
 export interface AttestationBlock { kind: 'attestation'; ref: string; leg: string; binds: 'gate' | 'advice'; why: string }
-export function unmetAttestations(store: Store, reqs: readonly WorkRequirement[], ctx: {
+export function unmetAttestations(store: Store, reqs: readonly WorkRequirement[], evaluation: {
   subject: WorkSubject; leg: string; now: number; policy: Record<string, readonly string[]>; inputs: () => unknown;
 }): AttestationBlock[] {
   const out: AttestationBlock[] = [];
   for (const [i, r] of reqs.entries()) {
     const binds = r.binds ?? 'gate';
     const allowMissing = (r.missing ?? (binds === 'advice' ? 'allow' : 'block')) === 'allow';
-    const policy = ctx.policy[r.type] ?? [];
+    const policy = evaluation.policy[r.type] ?? [];
     const rows = store.exec<{ subject_json: string; value_json: string; writer_class: string; writer_key: string; lapsed: number; revoked: number }>(`
       SELECT a.subject_json, a.value_json, a.writer_class, a.writer_key,
         COALESCE(a.lapses_at <= ?, 0) AS lapsed,
@@ -87,15 +87,15 @@ export function unmetAttestations(store: Store, reqs: readonly WorkRequirement[]
           OR EXISTS (SELECT 1 FROM human_keys h WHERE h.fingerprint = a.writer_key AND h.revoked_at IS NOT NULL)
           OR (a.writer_class = 'owner' AND NOT EXISTS (SELECT 1 FROM repository_owners o WHERE o.repository_id = a.repository_id AND o.fingerprint = a.writer_key AND o.removed_at IS NULL))
           OR EXISTS (SELECT 1 FROM sync_keys s WHERE s.fingerprint = a.writer_key AND s.revoked_at IS NOT NULL)) AS revoked
-      FROM attestations a WHERE a.ticket_id = ? AND a.type = ? AND a.superseded_by IS NULL`, ctx.now, ctx.subject.ticket, r.type).toArray();
-    const expected = subjectJson({ ticket: ctx.subject.ticket, head: r.head ? ctx.subject.head : undefined, run: r.run ? ctx.subject.run : undefined });
-    const exact = (r.head && !ctx.subject.head || r.run && !ctx.subject.run) ? [] : rows.filter((a) => a.subject_json === expected);
+      FROM attestations a WHERE a.ticket_id = ? AND a.type = ? AND a.superseded_by IS NULL`, evaluation.now, evaluation.subject.ticket, r.type).toArray();
+    const expected = subjectJson({ ticket: evaluation.subject.ticket, head: r.head ? evaluation.subject.head : undefined, run: r.run ? evaluation.subject.run : undefined });
+    const exact = (r.head && !evaluation.subject.head || r.run && !evaluation.subject.run) ? [] : rows.filter((a) => a.subject_json === expected);
     const admitted = exact.filter((a) => {
       const writer = { kind: a.writer_class, key: a.writer_key };
       return writerAllowed(policy, writer) && (!r.writers || writerAllowed(r.writers, writer));
     });
     const active = admitted.filter((a) => !a.revoked && !a.lapsed);
-    const inputs = r.where?.some((p) => p.leg_input !== undefined) ? ctx.inputs() : undefined;
+    const inputs = r.where?.some((p) => p.leg_input !== undefined) ? evaluation.inputs() : undefined;
     const matched = active.map((a) => JSON.parse(a.value_json) as unknown).filter((value) => r.where?.every((p) => matchesPredicate(value, p, inputs)) ?? true);
     const distinct = r.distinct;
     const count = distinct ? new Set(matched.map((v) => at(v, distinct)).filter((v) => v !== undefined).map(key)).size : matched.length;
@@ -104,7 +104,7 @@ export function unmetAttestations(store: Store, reqs: readonly WorkRequirement[]
       : active.length ? 'failed-where' : admitted.length ? admitted.some((a) => a.revoked) ? 'revoked' : 'lapsed'
         : rows.length ? 'other-subject' : 'missing';
     if (allowMissing && ['missing', 'revoked', 'lapsed'].includes(why)) continue;
-    out.push({ kind: 'attestation', ref: `${r.type}#${i + 1}`, leg: ctx.leg, binds, why });
+    out.push({ kind: 'attestation', ref: `${r.type}#${i + 1}`, leg: evaluation.leg, binds, why });
   }
   return out;
 }
