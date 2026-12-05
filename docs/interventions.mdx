@@ -3949,3 +3949,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-492's run-tests (run 2) was red; the one failure in the archived tail is the create-pr-forge test "when GitHub merged into staging, not main", the S-BTN-12 file, a host timeout as B-400's was. B-492 is in fix and may push nothing and block (B-231, the green-fix routing of #668 and #678). B-477's fix finished; retesting
 - **Resolution:** none; if B-492 blocks, it joins B-380 and B-392 for #678's routing
 - **Autonomous handling:** -
+
+## 2026-12-05 18:48 — B-492 blocked by B-231 after a host red
+
+- **Host:** bering
+- **Tickets:** B-492, B-400, B-369, B-477, B-452
+- **Why it was needed:** As expected: B-492's fix leg, after a run-tests red only on a create-pr-forge timeout, pushed nothing and was held non-retryable:blocked (B-231) at fixed, next fix — the third ticket in the loop of #668 and #678, with B-380 and B-392. B-400's fix ended at fixed (synced, ready for run-tests). B-369 finished implement; its run-tests red on test/unit/seed-owners-fresh.test.ts (B-91), in fix. B-477's review asked for changes again (round 2). B-452 in fix after the split
+- **Resolution:** dispatched baton-sync (run ). B-492 held for #678's live test with B-380 and B-392 (no retry, no push)
+- **Autonomous handling:** -
