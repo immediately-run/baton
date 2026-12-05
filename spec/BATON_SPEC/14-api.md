@@ -7,7 +7,8 @@ description: "The routes Baton serves, each with its caller, body and response."
 The routes Baton serves, each with its caller, body and response. Under `/v1`, an unmatched
 request is `404 not-found`. A row cites the rules that own its behaviour, bounds and
 refusals. Routes of designs not built yet are in
-[the data model and API proposal](../proposals/data-model-and-api.md).
+[the data model and API proposal](../proposals/data-model-and-api.md) and
+[the pending people and notification routes](../proposals/people-notification-contracts.md#pending-routes).
 
 A GET/HEAD row also accepts `HEAD` with the same status and headers as `GET`, but no body.
 

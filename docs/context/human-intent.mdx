@@ -148,9 +148,9 @@ and the policy's lists name roles, never people or groups. Access beyond Baton's
 policy is the forge's: an arena's **roster** — who may start a course or hold a session claim —
 is read from the forge by the arena's sync (the accounts that can push to its config repository,
 or the members of the forge organisation that owns it, as the arena chooses), never a list Baton
-keeps. A person signs in with the forge, which links and verifies their forge account in one step ([people](../../spec/proposals/people-and-dashboard.md#5-people-identities-and-the-roster)).
+keeps. A person signs in with the forge, which links and verifies their forge account in one step ([people](../../spec/BATON_SPEC/11-people.md#sec-11-5)).
 A person's secrets are sealed on their own machine, never readable by Baton
-([personal secrets](../../spec/proposals/personal-secrets.md)). Baton keeps no groups: notifying a
+([R-BTN-208](../../spec/BATON_SPEC/12-security.md#sec-12-10)). Baton keeps no groups: notifying a
 team is a pull from Needs you, or one push to a channel the team already shares.
 
 ## What is built and what is proposed
@@ -158,26 +158,22 @@ team is a pull from Needs you, or one push to a channel the team already shares.
 - **Built:** runner keys and their grants; owner and administrator keys; dashboard sessions for
   administrators (owners' and members' are specified, not built: R-BTN-155, R-BTN-204); the `human-operator` capability; `human_only` keys and the policy's human-only lists;
   `human_identity`.
-- **Proposed:** MCP ([people and dashboard](../../spec/proposals/people-and-dashboard.md)), with interactive grants
+- **Specified, not built:** MCP ([people and dashboard](../../spec/proposals/people-and-dashboard.md)), with interactive grants
   and agent-driven keys; people, their linked identities and the roster
-  ([§5](../../spec/proposals/people-and-dashboard.md#5-people-identities-and-the-roster)); session
+  ([R-BTN-206](../../spec/BATON_SPEC/11-people.md#sec-11-5)); session
   claims, and creating then claiming a ticket at once
   ([ticket ownership](../../spec/proposals/ticket-ownership.md)); interventions split by driver
   ([intervention sessions](../../spec/proposals/intervention-sessions.md)); sealed personal secrets
-  and notification ([personal secrets](../../spec/proposals/personal-secrets.md)).
-- **To amend when built:** BATON_MCP_OAUTH_SPEC §5, §7 and §8 and G-BTN-157 (an interactive grant
-  is a person's own, short-lived, acting with their role within the consent's ticks, and is not a
-  delegated key; a grant scoped to an intervention stays agent-driven); R-BTN-181 (the writer
-  `person`, for a person's grant and session claims); R-BTN-186 — its limits (tighten only, never as `human`, never resolving
+  and notification ([R-BTN-209](../../spec/BATON_SPEC/07-conditions.md#sec-7-3)).
+- **To amend when built:** intervention-scoped grants stay agent-driven; R-BTN-186 — its limits (tighten only, never as `human`, never resolving
   a condition, never writing an attestation or answering a person leg) bind agent-driven delegated
   keys, while an interactive grant acts with its person's role at its proof; R-BTN-188 ("a
   delegated key matches no entry" binds agent-driven keys; `tickets.created` speaks of agent-driven
-  filers); R-BTN-130 (the two kinds of MCP credential); R-BTN-163 (resolving a condition); R-BTN-185
+  filers); R-BTN-163 (resolving a condition); R-BTN-185
   (the owner's agent: a person's key used by their agent is human-driven at owner-key proof, and
   still never satisfies `[human]`; and which sessions act as `human` under `human_key: any`, unless
   [#451](https://github.com/immediately-run/baton/pull/451) lands it first), with R-BTN-188's
-  `human` approver entry, which today admits any dashboard session; R-BTN-155 (an interactive
-  grant's authority-changing acts wait for its key's confirmation, as its session's do); R-BTN-189's guarantees that read "a human" (they mean the proof
+  `human` approver entry, which today admits any dashboard session; R-BTN-189's guarantees that read "a human" (they mean the proof
   they name); the Decisions entry on authority by credential; and the
   [vocabulary](vocabulary.mdx)'s *Delegated key*, *Human-only key* and *Capability* entries, so each
   names one axis.

@@ -92,6 +92,9 @@ checked in the transaction that adds or first accepts a key (§12.1).
 | `push_deliveries` | `delivery_id` | `repository` (forge path, lowercase), `ref` (`refs/heads/<branch>`), `before_sha`, `after_sha`, `sender_id` (NULL when none came), `sender_login`, `commits_json` `[{sha, paths}]`, `truncated` | A push delivery's record (R-BTN-73), read by R-BTN-194's provenance |
 | `webhook_syncs` | `(repository_id, workflow)` | `last_dispatch_at`, `window_until`, `trailing_wanted` | When the webhook path last dispatched the workflow, and its coalescing window (R-BTN-73, R-BTN-94) |
 
+**Personal records and notification:** see [the pending tables](../proposals/people-notification-contracts.md#pending-tables)
+for R-BTN-206 through R-BTN-209.
+
 ### 13.3 Runners
 
 | Table | Key | Columns | Purpose |

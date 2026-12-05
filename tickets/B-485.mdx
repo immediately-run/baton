@@ -1,0 +1,45 @@
+---
+id: B-485
+status: available
+topics: [baton]
+owns: {}
+prs: []
+title: B-485 — Personal interactive grants for MCP
+description: Personal interactive grants for MCP.
+depends_on: [B-371, B-483, B-484, B-73]
+parent: B-371
+order: 270
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+---
+
+**Spec:** [R-BTN-130](../spec/BATON_SPEC/11-people.md#sec-11-3), [R-BTN-181](../spec/BATON_SPEC/12-security.md#sec-12-8), [BATON_MCP_OAUTH_SPEC](../spec/BATON_MCP_OAUTH_SPEC.md).
+
+### What to build
+
+Build or adapt the MCP OAuth flow for self-approved interactive grants, separate from delegated owner keys. Implement writer projection, expiry and person-bound renewal at the session-claim boundary, not a second lock.
+
+### Verification
+
+S-BTN-124, S-BTN-137 and S-BTN-321 extensions: self-consent, narrow scopes, short access and capped refresh, inactivity, no human proof, key confirmation, label boundary, and continuation of a person-bound claim under a replacement grant.
+
+### Exit criteria
+
+- The named rule's new behavior passes the listed cases on both hosts where applicable.
+- Existing role, repository and proof boundaries still pass their regression tests.
+- Update the corresponding spec statuses and regenerate the spec index.
+
+### Trust
+
+- The authenticated dashboard session approves the grant for its own person. Client-supplied scopes may narrow that session's permissions, not add a role or proof. Validate code and token bindings, expiry, refresh cap and inactivity before accepting a request, and obtain key confirmation where R-BTN-155 requires it.
+- A caller proposing an attestation or claim action cannot set the actor, writer role or claim holder. Derive those from the validated grant and Baton's claim record, not from ticket or client text (security model reach 3).
+
+### Invariants
+
+- A person confers no role. Roles remain on keys; Baton keeps no groups.
+- A notification neither authorizes an answer nor advances a ticket.
+
+## Status
+
+_filed 2026-12-04._
