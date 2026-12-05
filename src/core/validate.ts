@@ -1408,10 +1408,9 @@ export const ASKS = /^[a-z][a-z0-9-]{0,31}$/;
  *  `account` one has a registered instance per account. What a runner uses is the repository's:
  *  the `service` instance and the account instances that list it. */
 export const RESOURCE_SCOPES = ['account', 'service'] as const;
-/** Readings one post carries, resources one leg needs, decisions one ticket posts (spec-silent,
+/** Readings one post carries, decisions one ticket posts (spec-silent,
  *  recorded on R3-1251). */
 export const READINGS_MAX = 50;
-export const NEEDS_MAX = 32;
 export const DECISIONS_MAX = 32;
 /** B-110: a posted decision's option id — what the owner answers (`merge`, `round`, …). */
 export const DECISION_OPTION = /^[a-z][a-z0-9-]{0,31}$/;
@@ -1562,11 +1561,11 @@ export function checkCapacity(body: unknown): { capability: string; capacity: nu
 }
 
 /** A blocks query's `on` (R-BTN-75): `<kind>:<ref>`, the ref an id, a name or `*`. */
-export function checkBlockedOn(v: string): { kind: 'ticket' | 'capability' | 'resource' | 'decision'; ref: string } {
+export function checkBlockedOn(v: string): { kind: 'ticket' | 'capability' | 'decision'; ref: string } {
   const i = v.indexOf(':');
   const kind = i < 0 ? '' : v.slice(0, i);
   const ref = i < 0 ? '' : v.slice(i + 1);
-  if (!['ticket', 'capability', 'resource', 'decision'].includes(kind)) bad('on', 'must be ticket:, resource:, capability: or decision: and a name');
+  if (!['ticket', 'capability', 'decision'].includes(kind)) bad('on', 'must be ticket:, capability: or decision: and a name');
   if (!(ref === '*' || /^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,99}$/.test(ref))) bad('on', 'names a malformed ref');
   return { kind: kind as 'ticket', ref };
 }
