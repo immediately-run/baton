@@ -3793,7 +3793,7 @@ session's commands since 00:00 with this log and with GitHub.
 ## 2026-12-05 12:47 — B-291 red on the ticket check my split broke
 
 - **Host:** bering
-- **Tickets:** B-291, B-400, B-669
+- **Tickets:** B-291, B-400, B-490 (#669)
 - **Why it was needed:** B-291's run-tests (run 4, on its merge with main before #670) was red on S-BTN-189 alone: the ticket check finding B-491 to B-494 without Trust and Invariants, the supervisor's error, not B-291's. Its fix leg should merge main (now fixed by #670) and retest. B-400's fix finished (reached fixed, so it pushed) and it retests. #669's CI still pending
 - **Resolution:** none; watch that B-291's fix ends merge-only and its next run-tests is green, not blocked (B-231)
 - **Autonomous handling:** -
