@@ -81,6 +81,29 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     expect(await triggerRows()).toEqual([{ unblocked_trigger: null }]);
   });
 
+  it.each([false, true])('S-BTN-56: round-trips a stored trigger (legacy mismatch: %s)', async (mismatch) => {
+    const trigger = { kind: 'github-app', workflow: '.github/workflows/unblocked.yml' };
+    const stored = JSON.stringify(trigger);
+    const triggerRows = () => rows("SELECT unblocked_trigger FROM repositories WHERE id = 'docs'");
+    expect((await keyCall(owner, '/v1/owner/docs/settings', { unblocked_trigger: trigger }, 'PUT')).status).toBe(200);
+    // The pre-upgrade registry edit left the trigger behind when dispatch was disabled.
+    if (mismatch) await rows("UPDATE repositories SET dispatch = NULL WHERE id = 'docs'");
+    expect(await triggerRows()).toEqual([{ unblocked_trigger: stored }]);
+    expect((await adminPost('/v1/admin/freeze')).status).toBe(200);
+    await mirrorCall('/v1/sync/events?after=1000000');
+    expect((await adminPost('/v1/admin/seal')).status).toBe(200);
+
+    const exported = await keyCall(admin, '/v1/admin/export');
+    expect(exported.status).toBe(200);
+    const expected = { unblocked_trigger: mismatch ? null : stored };
+    expect(exported.json.sections.repositories).toContainEqual(expect.objectContaining({ id: 'docs', ...expected }));
+    expect(await triggerRows()).toEqual([{ unblocked_trigger: stored }]);
+    await wipe();
+    await setClock(T0 + 60_000);
+    expect((await adminPost('/v1/admin/import', exported.json)).status).toBe(200);
+    expect(await triggerRows()).toEqual([expected]);
+  });
+
   it('S-BTN-56: replacing a GitLab project clears the trigger for the old project', async () => {
     const sync = await makeKey('ssh-ed25519', 'lab-sync');
     const labOwner = await makeKey('ssh-ed25519', 'lab-owner');
