@@ -14,7 +14,7 @@ import { BatonError } from './http';
 import { sha256HexSync } from './policy';
 import { checkRegistry, COURSE_ID, type RegistryEntry } from './courses';
 import { requirementKeys, requirementOf, type PostedDependency } from './ticketRequirement';
-import { ASKS, COURSE_ID as LEG_ID, DECISION_GRANT_MAX, DECISION_ID, DECISION_OPTION, DECISION_OPTION_LABEL, DECISION_OPTIONS_MAX, DECISION_QUESTION, DECISIONS_MAX, DEPENDENCY_ID, isHttpsPointer, LOCAL_ID, NEEDS_MAX, SESSION_NAME, TAG, HOLDING_TYPE, HOLDING_VALUE, repositoryOf } from './validate';
+import { ASKS, COURSE_ID as LEG_ID, DECISION_GRANT_MAX, DECISION_ID, DECISION_OPTION, DECISION_OPTION_LABEL, DECISION_OPTIONS_MAX, DECISION_QUESTION, DECISIONS_MAX, DEPENDENCY_ID, isHttpsPointer, LOCAL_ID, SESSION_NAME, TAG, HOLDING_TYPE, HOLDING_VALUE, repositoryOf } from './validate';
 import type { Step } from './graph';
 import { checkOutsideNeed, OUTSIDE_NEEDS_MAX, type OutsideNeed } from './validate';
 
@@ -114,7 +114,7 @@ export interface PostedStation {
   next_leg: string | null;
   next_source: string;
   handoff_url: string | null;
-  next: { leg: string; state: 'ready' | 'waiting'; waiting_on: string | null; needs?: string[] }[];
+  next: { leg: string; state: 'ready' | 'waiting'; waiting_on: string | null }[];
   /** R-BTN-78: the ticket's open decisions as its sync posts them; checked for shape here, each
    *  one's `leg` and `url` judged against the ticket when stored (`Blocks.posted`). */
   decisions?: PostedDecision[];
@@ -687,9 +687,6 @@ function checkNormative(p: BoardPayload, repo?: string) {
         if (n.waiting_on != null && (typeof n.waiting_on !== 'string' || !WAITING_ON.test(n.waiting_on))) fail(`${at}.next[${j}].waiting_on`, 'must be a short label');
         if (legs.has(n.leg)) fail(`${at}.next[${j}]`, `${n.leg} appears twice`);
         legs.add(n.leg);
-        // R-BTN-76: a name that fails the resource rule is kept out when stored, blocking nothing;
-        // only the list's shape refuses.
-        if (n.needs !== undefined && !(isObjArr(n.needs, NEEDS_MAX) && n.needs.every((x) => typeof x === 'string' && /^[^\u0000-\u001f\u007f]{1,100}$/.test(x)))) fail(`${at}.next[${j}].needs`, `must be a list of at most ${NEEDS_MAX} resource names`);
       }
       if (st.decisions !== undefined) {
         if (!isObjArr(st.decisions, DECISIONS_MAX)) fail(`${at}.decisions`, `must be a list of at most ${DECISIONS_MAX}`);
@@ -821,7 +818,7 @@ export function stationOf(st: PostedStation): PostedStation {
     next_leg: st.next_leg,
     next_source: st.next_source === 'holder' ? 'holder' : 'course',
     handoff_url: st.handoff_url ?? null,
-    next: st.next.map((n) => ({ leg: n.leg, state: n.state, waiting_on: n.waiting_on ?? null, needs: [...new Set(n.needs ?? [])] })),
+    next: st.next.map((n) => ({ leg: n.leg, state: n.state, waiting_on: n.waiting_on ?? null })),
     decisions: (st.decisions ?? []).map((d) => ({
       id: d.id, leg: d.leg ?? null, asks: d.asks, url: d.url ?? null,
       // B-110: the question and the options, when posted — the owner's answer is one of these.

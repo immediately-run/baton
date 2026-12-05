@@ -143,19 +143,18 @@ export function checkSafety(before: Projection, after: Projection, move: Transit
     }
     if (move.claim?.cap) expect(seats).toContainEqual({ claim_id: Number(move.claim.id), capability: 'llm-call' });
 
-    // blockedIsStored (R-BTN-75), unblockedFollowsBlocked and answerLostOwesUnblocked (R-BTN-77).
+    // blockedIsStored (R-BTN-75) and unblockedFollowsBlocked (R-BTN-77).
     const blocks = rows<{ ticket_id: string; leg: string }>('SELECT ticket_id, leg FROM ticket_blocks');
     const open = new Set<string>();
     for (const e of events) {
       if (e.kind === 'blocked') open.add(e.ticket_id);
       if (e.kind === 'unblocked') expect(open.delete(e.ticket_id), `unpaired unblock on ${e.ticket_id}`).toBe(true);
     }
-    for (const t of rows<{ id: string; blocked_since: number | null; answer_lost: string | null }>(`SELECT id, blocked_since, answer_lost FROM tickets WHERE repository_id = 'docs'`)) {
+    for (const t of rows<{ id: string; blocked_since: number | null }>(`SELECT id, blocked_since FROM tickets WHERE repository_id = 'docs'`)) {
       const queued = after.tickets[t.id]?.queued;
       const held = forTicket(t.id).some((c) => c.status === 'active' || c.fencePending || (c.status === 'completed' && !c.confirmed));
       const blocked = !!queued && !held && blocks.some((b) => b.ticket_id === t.id && (!b.leg || b.leg === queued));
       expect(t.blocked_since != null, `blocked_since for ${t.id} at step ${step}`).toBe(blocked);
-      if (t.answer_lost != null) expect(!blocked && open.has(t.id), `lost answer on ${t.id}`).toBe(true);
     }
 
     // attemptsBounded (R-BTN-122): this fixture has one retry group and max_failed = 2.

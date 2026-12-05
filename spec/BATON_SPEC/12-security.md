@@ -132,7 +132,7 @@ Every value below is validated on write; a value over its cap is refused `invali
   `link_hosts` for a view's `link` (R-BTN-112), `session_hosts` for a session link
   (R-BTN-113). A person leg's question `url` (R-BTN-116), a condition's `url` (R-BTN-160) and a
   selection verdict's `because` `url`s (R-BTN-205) are the only links they carry; one that fails
-  the rule is dropped, so no `javascript:` link reaches a screen. `needs` names follow R-BTN-76.
+  the rule is dropped, so no `javascript:` link reaches a screen.
 - **URIs** (R-BTN-82), at most 1 KB, are one of:
   - `git:<owner>/<name>@<40-hex>:<path>` or `git:<owner>/<name>#blob=<40-hex>`, where the path is
     relative, at most 512 characters of `[A-Za-z0-9._/-]`, with no empty, `.` or `..` segment;
@@ -593,8 +593,7 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     administrator's key or session and a delegated key write none (R-BTN-57, R-BTN-130).
   - **Whose attestations count is the policy's to say** (R-BTN-188), never the course's. Baton
     admits, for a type `merge` or a trusted leg acts on, only `human`, `baton` and
-    `service:<fingerprint>` keys the owner names — never an owner key or a runner grant as such; and, for a resource a trusted leg requires, a `readings` entry admitting only
-    `instrument`, `admin` and such `service:` keys. It checks this both ways: a policy change is
+    `service:<fingerprint>` keys the owner names — never an owner key or a runner grant as such. Readings are advice (R-BTN-76). It checks this both ways: a policy change is
     refused when it would admit another writer for a type a current course's trusted leg
     requires, and a course whose trusted leg requires a type the policy admits another writer for
     is refused at the snapshot that posts it, the previous course version staying in force.
