@@ -2,7 +2,7 @@
 // R-BTN-199): the ticket commands the CLI keeps once Dibber writes every ticket file (the owner,
 // 2026-11-24: "the baton cli should not write ticket files, thats dibber's job").
 //
-// `next` hands out Baton's numbers (sequences.ts) and is Dibber's coordinator command; `check`
+// `next` hands out Baton's numbers (sequences.ts) and, as Dibber's coordinator command, a ticket's whole id; `check`
 // reads the source as a sync does; `check <id> --claimable` reads what a claim must know first —
 // Baton's position (B-129), the holders, the dependencies and the rules re-read guard — and
 // writes nothing: the claim itself is `dibber claim`. `new`, `claim`, `set` and `done` are
@@ -56,7 +56,7 @@ export interface TicketsIo {
 
 /** The verbs Dibber took over (B-326), each with the `dibber` command a refusal names. */
 export const RETIRED: Readonly<Record<string, string>> = {
-  new: 'dibber new --title … --body-file … [--field key=value]… (the number comes from Baton, through .dibber/config.json\'s coordinator)',
+  new: 'dibber new --title … --body-file … [--field key=value]… (the id comes from Baton, through .dibber/config.json\'s coordinator)',
   claim: 'baton tickets check <id> --claimable, then dibber claim <id>',
   set: 'dibber set <id> <status> [--pr URL] [--note TEXT] [--field key=value]',
   done: 'dibber done <id> [--pr URL]',
