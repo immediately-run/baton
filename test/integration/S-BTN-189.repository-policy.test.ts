@@ -15,7 +15,7 @@ import { describe, it, expect, beforeEach, inject } from 'vitest';
 import { call as hostCall } from '#host';
 import {
   cutover, course, keyCall, ORIGIN, payload, rows, setAdminKeys, setClock, setHumanKeys, syncCall, withCore,
-  revokeRunnerGrants, setGrantRole, setGrantTrust,
+  revokeRunnerGrants, setGrantRole, setGrantTrust, seedRepositoryPolicyIn,
 } from '../helpers';
 import { makeKey, sshsig, signedRequest, type TestKey } from '../lib/sshKeys';
 import { canonicalJson, COOPERATIVE, PLAIN_GIT, PRESETS, legStateOf, sha256HexSync } from '../../src/core/policy';
@@ -106,33 +106,36 @@ describe('S-BTN-189 the repository policy', () => {
   });
 
   it.each(Object.entries(PRESETS))('reads a stored %s without outbox.forge-check, retaining its hash and guarantees', async (name, policy) => {
-    const store = async (doc: unknown) => {
-      const json = canonicalJson(doc);
-      await rows('UPDATE repository_policies SET policy_json = ?, hash = ? WHERE repository_id = ? AND version = 1', json, sha256HexSync(json), 'ops');
+    const seedVersion = async (doc: unknown) => {
+      const previous = await policyRow('ops');
+      const policy_json = canonicalJson(doc);
+      await withCore((core) => seedRepositoryPolicyIn(core.store, {
+        repository_id: 'ops', version: previous.version + 1,
+        policy_json, hash: sha256HexSync(policy_json), previous_hash: previous.hash,
+        changed_by: 'server', approver: null, preset: name, at: T0,
+      }));
     };
-    // Fixture only: emulate a row seeded by an older Baton.
-    await rows('DROP TRIGGER repository_policies_no_update');
-    await store(policy);
+    await seedVersion(policy);
     const expected = await policyRead('ops', owner);
     expect(expected.status).toBe(200);
-    await store({ ...policy, outbox: { ...policy.outbox, 'forge-check': {
+    await seedVersion({ ...policy, outbox: { ...policy.outbox, 'forge-check': {
       deliverers: name === 'plain-git' ? [] : ['courier'],
       trust: name.startsWith('protected') ? 'trusted' : 'any',
     } } });
     const legacy = await policyRow('ops');
     const read = await policyRead('ops', owner);
     expect(read.status).toBe(200);
-    expect(read.json).toMatchObject({ version: 1, hash: legacy.hash, guarantees: expected.json.guarantees });
+    expect(read.json).toMatchObject({ version: 3, hash: legacy.hash, guarantees: expected.json.guarantees });
     expect(read.json.policy).toEqual(policy);
     expect(await policyRow('ops')).toEqual(legacy);
     const log = await as(owner, '/v1/owner/ops/policy/log');
-    expect(log.json.versions).toMatchObject([{ version: 1, hash: legacy.hash }]);
-    expect(log.json.versions[0].changed).not.toContain('outbox.forge-check');
+    expect(log.status).toBe(200);
+    expect(log.json.versions.at(-1)).toMatchObject({ version: 3, hash: legacy.hash, changed: [] });
     if (name === 'cooperative') {
-      const applied = await as(owner, '/v1/owner/ops/policy', { base_version: 1, policy: read.json.policy }, 'PUT');
+      const applied = await as(owner, '/v1/owner/ops/policy', { base_version: 3, policy: read.json.policy }, 'PUT');
       expect(applied.status).toBe(200);
       expect(applied.json.changed).toEqual([]);
-      expect(await policyRow('ops')).toMatchObject({ version: 2, previous_hash: legacy.hash, policy_json: canonicalJson(policy) });
+      expect(await policyRow('ops')).toMatchObject({ version: 4, previous_hash: legacy.hash, policy_json: canonicalJson(policy) });
     }
   });
 
