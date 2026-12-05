@@ -43,11 +43,17 @@ export interface ScriptBug {
   next: string;
 }
 
+/** S-BTN-378: without a stamp, an unknown schema is still a script contract fault. */
+export function checkKnownStd(schema: string, resolve: Resolve): void {
+  if (schema.startsWith('std:') && !resolve(schema)) throw new Error(`the runner does not know schema ${schema}`);
+}
+
 /** R-BTN-108: check the envelope and inline value locally; a pointer's contents belong to sync. */
 export function checkedOutputs(raw: unknown, schema: Resolve, expected: (name: string) => string | undefined) {
   const outputs = checkOutputs(raw);
   const meter = { steps: PATTERN_STEPS_MAX };
   for (const o of outputs) {
+    checkKnownStd(o.schema, schema);
     const declared = expected(o.name);
     if (declared != null && declared !== o.schema) throw new Error(`${o.name} must use ${declared}`);
     if (!schema(o.schema)) throw new Error(`${o.name}: unknown schema ${o.schema}`);

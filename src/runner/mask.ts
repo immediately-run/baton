@@ -142,7 +142,16 @@ export function maskStderrLine(line: string, frame: '\n' | '\r\n' | undefined, s
  *  head kept. Null when nothing is left. Baton stores and shows it and never reads it. */
 export function failureDetail(error: string, secrets: readonly string[]): string | null {
   const last = maskLegOutput(error, secrets).split('\n').map((l) => l.trim()).filter((l) => l !== '').at(-1) ?? '';
-  const text = last.replace(/[\u0000-\u001f\u007f-\u009f<>{}]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return boundedDetail(last);
+}
+
+/** A refusal is one diagnostic, even when its message spans lines. */
+export function refusalDetail(message: string, secrets: readonly string[]): string | null {
+  return boundedDetail(maskLegOutput(message, secrets));
+}
+
+function boundedDetail(message: string): string | null {
+  const text = message.replace(/[\u0000-\u001f\u007f-\u009f<>{}]+/g, ' ').replace(/\s+/g, ' ').trim();
   if (text === '') return null;
   return text.length <= FAILURE_DETAIL_MAX ? text : `${text.slice(0, FAILURE_DETAIL_MAX - 1)}…`;
 }

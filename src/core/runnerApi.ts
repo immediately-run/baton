@@ -6,6 +6,7 @@
 // carry `model_provider_id`, `billing`, `usage` and `rate_limits`, all accepted and ignored,
 // and an unavailable provider is a reading (§6.3, R-BTN-76), never a table core keeps.
 import { hasGrant } from './grants';
+import { UNSUPPORTED } from './conditions';
 import type { BeatAnswer } from '../shared/runner-wire';
 import { isLive, liveRunnerSql, type Lease } from './runnerLiveness';
 import { runnerLatest } from './runnerLatest';
@@ -671,13 +672,20 @@ export class RunnerApi {
       // B-188: the claim a pointer belongs to — the one it names, else its activity's, else the
       // lone claim; with several held and none named, it waits for a claim as one with none does.
       const named = t.claim_id ?? (t.activity_id ? this.rows<{ claim_id: number | null }>('SELECT claim_id FROM activities WHERE runner_id = ? AND id = ?', runnerId, t.activity_id)[0]?.claim_id ?? undefined : undefined);
-      const claim = named != null ? claims.find((c) => c.id === named) ?? null : claims.length === 1 ? claims[0] : null;
+      const claim = t.refused_run ? this.rows<{ id: number; ticket_id: string; api_lease_cap_at: number | null }>(
+        `SELECT c.id, c.ticket_id, c.api_lease_cap_at FROM claims c JOIN conditions d ON d.claim_id = c.id
+         WHERE c.id = ? AND c.runner_id = ? AND d.type = ? AND d.run_id = ?`, named, runnerId, UNSUPPORTED, t.refused_run)[0]
+        : named != null ? claims.find((c) => c.id === named) ?? null : claims.length === 1 ? claims[0] : null;
+      if (t.refused_run && !claim) {
+        hb.transcript_refusals.push({ index: t.index ?? -1, code: 'invalid-params', message: 'refused_run does not name this runner’s unsupported end' });
+        continue;
+      }
       if (claim) {
         if (!runnerKeyAllowed(this.c.store, credential, repositoryOf(claim.ticket_id))) {
           hb.transcript_refusals.push({ index: t.index ?? -1, code: 'forbidden', message: 'this repository does not allow API-key runners' });
           continue;
         }
-        if (claim.api_lease_cap_at !== null && claim.api_lease_cap_at <= now) {
+        if (!t.refused_run && claim.api_lease_cap_at !== null && claim.api_lease_cap_at <= now) {
           hb.transcript_refusals.push({ index: t.index ?? -1, code: 'claim-ended', message: 'the claim lease expired' });
           continue;
         }
@@ -692,6 +700,8 @@ export class RunnerApi {
                    ON CONFLICT (runner_id, repo, path, claim_id) DO UPDATE SET last_pushed_at = COALESCE(excluded.last_pushed_at, transcripts.last_pushed_at),
                      activity_id = COALESCE(transcripts.activity_id, excluded.activity_id)`,
           runnerId, claim.id, t.repo, t.path, t.role, t.activity_id ?? null, now, t.pushed_at ?? null);
+        if (t.refused_run) this.exec('UPDATE conditions SET url = ? WHERE claim_id = ? AND run_id = ? AND type = ?',
+          transcriptUrl(t.repo, t.path), claim.id, t.refused_run, UNSUPPORTED);
       } else {
         this.exec(`INSERT INTO pending_transcripts (runner_id, repo, path, role, activity_id, first_seen_at, last_pushed_at)
                    VALUES (?, ?, ?, ?, ?, ?, ?)

@@ -1,7 +1,7 @@
 // One claim's checkout, executor session, verification and course progression.
 import { git } from '../defaults/git.mjs';
 import { randomBytes } from 'node:crypto';
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { verifySignedCommit, nodeKeygen } from '../shared/commitSign.mjs';
@@ -15,7 +15,7 @@ import { sourceContext, advanceHome, claimScratch, courseOf, dropCourse, ensureS
 import { LEG_PROCESS, authStatus, type Brief, type ExecOptions, type Executor, type Handle, type Running, type SessionKind } from './executor';
 import { HOST_CHECK_END, HOST_PLACEMENT_END, isPlacementFailure, type HostCheck } from './placement';
 import { LegChannel, channelPath, type ChannelAnswer, type ChannelRequest } from './channel';
-import { LEG_MASK_ENV, MIN_SECRET_BYTES, createLegMasker, failureDetail, maskLegOutput, maskStderrLine, namesASecret, secretValues } from './mask';
+import { LEG_MASK_ENV, MIN_SECRET_BYTES, createLegMasker, failureDetail, maskLegOutput, maskStderrLine, namesASecret, refusalDetail, secretValues } from './mask';
 import { checkEnd, type Output } from '../core/validate';
 import { checkedOutputs, checkMoveOutputs, decide, refusalKind, runNumber, shortWaitSpent, waitState } from './protocol';
 import { passesOf } from '../core/graph';
@@ -1372,7 +1372,7 @@ export class ClaimRun {
         return { settle: { end_reason: 'released:course-changed', reached: body.reached ?? fallbackStation, ...(body.leg ? { next: body.leg } : {}) } };
       }
       // The leg's outputs did not meet its arrival: the leg is given up where the claim rests.
-      if (kind === 'contract-output') return { settle: { end_reason: 'released:cannot-finish:contract-output' } };
+      if (kind === 'contract-output') return { settle: this.outputRefusal(claimId, e, body.outputs) };
       // The suspension arrives where the advance would have (R-BTN-109): its outputs go with it,
       // so a refusal for any other reason still suspends rather than failing the entry (3-r3-2).
       this.advanceRefusal = e;
@@ -1924,6 +1924,25 @@ export class ClaimRun {
    * end the network ate is parked and retried on every beat until Baton answers. */
   private advanceRefusal?: BatonRefusal;
 
+  /** S-BTN-378: keep the cause, and keep refused envelopes out of Baton's ledger. */
+  private outputRefusal(claimId: number, refusal: BatonRefusal, outputs: unknown) {
+    const secrets = [...this.legSecrets, ...secretValues(process.env, this.o.maskEnv)].sort((a, b) => b.length - a.length);
+    const unsupported = refusal.unsupported;
+    if (!unsupported || maskLegOutput(unsupported, secrets) !== unsupported) {
+      return { end_reason: 'released:cannot-finish:contract-output', detail: refusalDetail(refusal.message, secrets) };
+    }
+    const run = this.place.run_id;
+    if (run && Array.isArray(outputs) && outputs.length) {
+      // This is the transcript archiver's input, not the heartbeat's pointer spool.
+      // Mask before writing; wrap the masked JSON as text to preserve JSONL framing.
+      const json = JSON.stringify(outputs, (_key, value: unknown) => typeof value === 'string' ? maskLegOutput(value, secrets) : value);
+      const encodedSecrets = secrets.map((secret) => JSON.stringify(secret).slice(1, -1));
+      const record = { claim_id: claimId, refused_run: run, outputs_json: maskLegOutput(json, encodedSecrets) };
+      appendFileSync(`${this.state.view}.${run}.refused.jsonl`, `${JSON.stringify(record)}\n`, { mode: 0o600 });
+    }
+    return { end_reason: 'released:unsupported', unsupported, detail: refusalDetail(`${this.o.api.client}: ${refusal.message}`, secrets) };
+  }
+
   private async finish(claimId: number, body: Record<string, unknown>, handoff: string | null,
     timeoutHandoff?: () => Promise<string | null>): Promise<ClaimOutcome> {
     // A fence may land while a hook is already in flight. Do not report its result.
@@ -1951,7 +1970,7 @@ export class ClaimRun {
     this.localOrder = null;
     try {
       const reply = await this.o.api.end(claimId, body);
-      if (reply?.end_reason === 'released:course-changed') body = { ...body, end_reason: reply.end_reason };
+      if (reply?.end_reason === 'released:course-changed' || reply?.end_reason === 'released:cannot-finish:transient') body = { ...body, end_reason: reply.end_reason };
     } catch (e) {
       if (e instanceof BatonRefusal && e.code === 'claim-ended') {
         // Baton already ended it (a stale-board release under a sync, §6.5) — its end stands.
@@ -1970,8 +1989,10 @@ export class ClaimRun {
       } else if (e instanceof BatonRefusal && refusalKind(e.ruleCode) === 'contract-output' && !String(body.end_reason).startsWith('released:')) {
         // R-BTN-109: a completed end whose outputs fail its station's entry gives the leg up, as
         // a refused advance does — an output contract failure (R-BTN-82).
-        this.o.log(`baton: ${ticket}'s outputs do not meet its arrival (${e.message}) — the leg is given up`);
-        return await this.finish(claimId, { end_reason: 'released:cannot-finish:contract-output' }, handoff, timeoutHandoff);
+        const settle = this.outputRefusal(claimId, e, body.outputs);
+        this.o.log(`baton: ${ticket}'s outputs were refused (${settle.detail}) — the leg is given up`);
+        const { scope_exceeded, local_order } = body;
+        return await this.finish(claimId, { ...settle, scope_exceeded, local_order }, handoff, timeoutHandoff);
       } else if (e instanceof BatonRefusal) {
         throw e;
       } else {

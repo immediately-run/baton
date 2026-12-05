@@ -92,7 +92,7 @@ export interface Ctx {
   scope: Pick<import('./scope').Scope, 'scopeOf' | 'exceeded'>;
   /** B-234 (R-BTN-160, R-BTN-195): the raised conditions — an open `interact` of a run closes
    *  in the transactions that end the run (the advance that finishes it, the claim's end). */
-  conditions: Pick<Conditions, 'runEnded' | 'unconfirmed' | 'closeUnconfirmed'>;
+  conditions: Pick<Conditions, 'runEnded' | 'unconfirmed' | 'closeUnconfirmed' | 'unsupported'>;
   runnerFaults: Pick<RunnerFaults, 'until' | 'record' | 'outcome'>;
   /** B-4 (R-BTN-113): the instance's session-host allowlist, `instance_settings` first, else the
    *  deploy's BATON_SESSION_HOSTS. */
@@ -1981,8 +1981,12 @@ export class Claims {
   /** R-BTN-63: the legs a claim's ticket has run as Baton counts them for `max_runs` — the path
    *  it held at the claim (`start_path`) and the runs this claim started (B-335: the advance
    *  reply's `run` reads the same list, so the holder's number and the bound agree). */
-  private legsRan(startPath: string, claimId: number): string[] {
-    return [...(JSON.parse(startPath) as Step[]).map((s) => s.leg), ...this.rows<{ leg: string }>('SELECT leg FROM claim_legs WHERE claim_id = ?', claimId).map((r) => r.leg)];
+  private legsRan(startPath: string, claimId: number, ticket: string): string[] {
+    // S-BTN-378: an unsupported arrival never joins the path, but its abandoned run
+    // uses run allowance even after the claim ends. A pre-start release has no such row.
+    const runs = this.rows<{ leg: string }>(`SELECT l.leg FROM claims c JOIN claim_legs l ON l.claim_id = c.id
+      WHERE c.ticket_id = ? AND (c.id = ? OR (c.end_reason = 'released:unsupported' AND l.abandoned_at IS NOT NULL))`, ticket, claimId);
+    return [...(JSON.parse(startPath) as Step[]).map((s) => s.leg), ...runs.map((r) => r.leg)];
   }
 
   /** R-BTN-81: what a leg row of the history carries — the leg's run number on the ticket (its
@@ -2072,7 +2076,7 @@ export class Claims {
     if (run) this.checkVerdict(repo, c.course_id, at, b.exit_status, false);
     const max = g.legs.get(leg)!.maxRuns;
     if (max != null) {
-      const ran = this.legsRan(c.start_path, claimId);
+      const ran = this.legsRan(c.start_path, claimId, c.ticket_id);
       // B-110 (§6.8): an owner's granted runs of this leg sit beside its `max_runs` for this
       // ticket alone — the override that carried a `round` adjudication answer. The count itself
       // is the traversal record's (R-BTN-63): a grant buys one round, never a reset.
@@ -2205,7 +2209,7 @@ export class Claims {
     // dropped link says so, as a beat's answer does.
     // B-335 (R-BTN-63): and the run's number — the ticket's runs of the leg, this one included,
     // counted as the max-runs check above counts them, so the holder never recounts.
-    return { ok: true, station: at, next: this.nextLegs(c.ticket_id, at), run_id: runId, seq, inputs: resolved.inputs, run: runsOf(g, leg, this.legsRan(c.start_path, claimId)), ...(sessionUrlDropped != null ? { session_url_dropped: sessionUrlDropped } : {}) };
+    return { ok: true, station: at, next: this.nextLegs(c.ticket_id, at), run_id: runId, seq, inputs: resolved.inputs, run: runsOf(g, leg, this.legsRan(c.start_path, claimId, c.ticket_id)), ...(sessionUrlDropped != null ? { session_url_dropped: sessionUrlDropped } : {}) };
   }
 
   /** `POST /v1/runner/claims/{id}/end` (§6.5, R-BTN-8, R-BTN-71). A retried identical end is a no-op. */
@@ -2332,8 +2336,9 @@ export class Claims {
     }
     // R-BTN-202 (B-248): an end finishing a leg run under a local order records its provenance
     // on the end's event, as an advance does.
-    const localOrder = e.local_order && finished ? { leg: this.runningLeg(c.id)?.leg ?? null, ...e.local_order } : null;
+    const localOrder = e.local_order && (finished || e.unsupported) ? { leg: this.runningLeg(c.id)?.leg ?? null, ...e.local_order } : null;
     this.finish(c.id, c.ticket_id, e.status, e.end_reason, `runner:${runnerId}`, { ended_at_sha: e.ended_at_sha, detail: e.detail, error: e.error, reached, finished, evidence: e.ended_at_sha ?? (endingRun?.leg === 'review' ? e.verdict_ref : null), next: e.next, localOrder });
+    if (e.unsupported) this.c.conditions.unsupported(c.ticket_id, c.id, endingRun, e.unsupported);
     return { ok: true, ...(sessionUrlDropped != null ? { session_url_dropped: sessionUrlDropped } : {}) };
   }
 
@@ -2496,7 +2501,7 @@ export class Claims {
       `SELECT l.claim_id, l.seq, l.leg, l.run_id, l.from_station, l.contract_leg, c.course_id FROM claim_legs l JOIN claims c ON c.id = l.claim_id
        JOIN tickets t ON t.id = c.ticket_id WHERE c.ticket_id = ? AND c.nonce = ? AND COALESCE(l.contract_leg, l.leg) = ? AND l.run_id = ?
        AND l.abandoned_at IS NOT NULL AND c.contract_course_json IS NOT NULL
-       AND c.end_reason NOT IN ('released:cannot-finish:contract-input', 'released:cannot-finish:contract-output')`,
+       AND c.end_reason NOT IN ('released:cannot-finish:contract-input', 'released:cannot-finish:contract-output', 'released:unsupported')`,
       ticket, evidence.nonce, evidence.leg, evidence.runId)[0];
     if (!run || !outputs.length) return;
     const graph = this.stations.graph(repo, run.course_id);
@@ -2529,8 +2534,13 @@ export class Claims {
     // One budget for the request: up to 16 outputs share it (baton#69 round 2, 2-r2-0).
     const meter = { steps: PATTERN_STEPS_MAX };
     for (const o of outputs) {
-      if (!Object.prototype.hasOwnProperty.call(o, 'value')) continue;
-      if (!resolve(o.schema)) throw new BatonError('not-eligible', `entry: ${o.name}'s schema ${o.schema} is not posted or in the std: library`, { rule: 'entry', rule_code: 'output-invalid' });
+      const unknownStd = o.schema.startsWith('std:') && !resolve(o.schema);
+      const inline = Object.hasOwn(o, 'value');
+      if (unknownStd || (inline && !resolve(o.schema))) {
+        throw new BatonError('not-eligible', `entry: ${o.name}'s schema ${o.schema} is not posted or in the std: library`,
+          { rule: 'entry', rule_code: 'output-invalid', ...(unknownStd ? { unsupported: o.schema } : {}) });
+      }
+      if (!inline) continue;
       const unbounded = unboundedAt(o.schema, resolve);
       if (unbounded) throw new BatonError('invalid-params', `outputs: ${o.name} is given inline, but its schema does not bound it (${unbounded}); give it by pointer`);
       const faults = validate(o.value, o.schema, resolve, meter);
@@ -2548,7 +2558,7 @@ export class Claims {
    */
   private restingAt(c: HeldClaim, e: End): { reached: string; finished: boolean } {
     const g = c.course_id ? this.stations.graph(repositoryOf(c.ticket_id), c.course_id) : null;
-    if (e.end_reason === 'released:host-placement' || e.end_reason === 'released:host-check') {
+    if (e.end_reason === 'released:host-placement' || e.end_reason === 'released:host-check' || e.end_reason === 'released:unsupported') {
       const canonical = (station: string) => (g ? resolveStation(g, station) : null) ?? station;
       const station = canonical(c.station);
       if (e.reached != null && canonical(e.reached) !== station) {

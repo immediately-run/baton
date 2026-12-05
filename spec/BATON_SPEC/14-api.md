@@ -61,7 +61,7 @@ here; every other cause is its rule's.
 | `quota` | | R-BTN-135, R-BTN-149, R-BTN-160 |
 | `too-large` | | R-BTN-73, R-BTN-149 |
 | `session-taken`, `runner-reaped` | | §8 |
-| `not-eligible` | `rule`, `rule_code` (`max-claims` for R-BTN-4's limit; `not-selected` for an `advance` into a leg neither queued nor the verdict's `run`, R-BTN-63) | §6.6, R-BTN-4, R-BTN-63 |
+| `not-eligible` | `rule`, `rule_code` (`max-claims` for R-BTN-4's limit; `not-selected` for an `advance` into a leg neither queued nor the verdict's `run`, R-BTN-63); an `output-invalid` refusal for an unknown `std:` output schema adds `unsupported: "<id>"` (see §9.4) | §6.6, R-BTN-4, R-BTN-63 |
 | `stale-selection`, `not-open`, `duplicate`, `lease-lost` | | a verdict refused (R-BTN-205) |
 | `blocked` | | R-BTN-75 |
 | `backing-off` | `until` | R-BTN-122 |

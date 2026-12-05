@@ -20,10 +20,13 @@ import { Sidecar } from '../../src/runner/sidecar';
 import { StateFile } from '../../src/runner/state';
 import { declarationFrom } from '../../src/runner/runner';
 import { validateCourse } from '../../src/core/course';
-import { course, cutover, Git, keyCall, ORIGIN, rows, setAdminKeys, setClock } from '../helpers';
+import { beat, claimItem, course, cutover, Git, keyCall, ORIGIN, placed, register, rows, setAdminKeys, setClock, TOKENS } from '../helpers';
 import { makeKey, signedRequest } from '../lib/sshKeys';
 import { call as hostCall } from '#host';
 import { graphOf } from '../../src/core/graph';
+import { checkLegOutputs } from '../../src/runner/contracts';
+import { checkEnd } from '../../src/core/validate';
+import { stdSchema } from '../../src/shared/std.mjs';
 
 function home(): string {
   const dir = mkdtempSync(join(tmpdir(), 'baton-main-'));
@@ -1662,5 +1665,151 @@ describe('S-BTN-41 runner reply boundary', () => {
     await expect(replyApi(Response.json(legacyBeat)).heartbeat({})).resolves.toEqual(legacyBeat);
     await expect(replyApi(Response.json(minimalClaim)).claim({ request_id: 'test' })).resolves.toEqual(minimalClaim);
     await expect(replyApi(Response.json({ ok: true, station: 'filed' })).advance(1, { leg: 'implement' })).resolves.toEqual({ ok: true, station: 'filed' });
+  });
+});
+
+describe('S-BTN-378 unsupported protocol entries', () => {
+  const schema = 'std:future-message@1';
+  const outputs = [{ name: 'result', schema, value: 'useful work' }];
+  const client = 'baton/0.1.5+dev.012345abcdef';
+  const definition = {
+    start: 'filed', start_leg: 'plan', end: ['done'], stations: { filed: {}, planned: {}, done: {} },
+    legs: { plan: { from: ['filed'], to: 'planned', max_runs: 3 }, apply: { from: ['planned'], to: 'done' } },
+  };
+  function withRun(api: BatonApi, dir: string) {
+    const stateFile = join(dir, 'runner.json');
+    const state = new StateFile(stateFile);
+    const options = { api, home: dir, repository: 'docs', stateFile, courses: [], beatEvery: 100,
+      now: () => 0, verbose: false, homeScope: [], log: vi.fn() };
+    const host = { retire: vi.fn(), savePlace: vi.fn(), ensureLegLocks: async () => true, isStopping: () => false, isDraining: () => false };
+    const sidecar = { tick: vi.fn(), leaseLost: false, parkEnd: vi.fn(), ackEnd: vi.fn() };
+    const run = new ClaimRun(dir, options, state, { source: 'test', start: vi.fn(), stop: vi.fn(), exec: vi.fn(), end: vi.fn() }, sidecar, host);
+    return { run, state, host, sidecar };
+  }
+
+  it('names the unknown local schema in the leg result and both channel paths', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-unsupported-'));
+    try {
+      const course = { course: 'test', scripts: new Map(), scratch: dir, graph: graphOf(definition), schema: stdSchema, outputSchema: () => schema };
+      const fault = `the runner does not know schema ${schema}`;
+      await expect(checkLegOutputs(dir, course, 'plan', 'planned', outputs, { git: [], web: [], buckets: [] })).rejects.toThrow(fault);
+      const { run } = withRun({} as BatonApi, dir);
+      const handler = run['channelHandler'](course, 'plan', { claim: { station: 'filed' } });
+      await expect(handler({ op: 'output', name: 'result', value: 'work' })).rejects.toThrow(fault);
+      await expect(handler({ op: 'done', result: { reached: 'planned', next: 'apply', outputs } })).rejects.toThrow(fault);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it.each(['future', `${'x'.repeat(113)}@1`, null])('rejects invalid unsupported entry %s', (unsupported) => {
+    expect(() => checkEnd({ end_reason: 'released:unsupported', unsupported })).toThrow(expect.objectContaining({ code: 'invalid-params' }));
+  });
+
+  it('backs off twice, then holds; spools the refused outputs and links only the reported archive', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-unsupported-'));
+    try {
+      let now = Date.parse('2026-12-03T11:00:00Z');
+      await setClock(now);
+      const git = new Git();
+      git.registry = [course(3, 3, { course: definition })];
+      git.add('T-1', {}, placed('filed', [], [['plan', 'ready']]));
+      expect((await git.post()).status).toBe(200);
+      await cutover();
+      const { id, secret } = await register('vm-a');
+      const refusals: unknown[] = [];
+      const api = new BatonApi({ url: ORIGIN, client,
+        auth: () => ({ Authorization: `Bearer ${TOKENS['vm-a']}`, 'X-Runner-Secret': secret }),
+        transport: async (req) => {
+          const response = await hostCall(req);
+          if (!response.ok) refusals.push(await response.clone().json());
+          return response;
+        } });
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        const request = await claimItem('vm-a', secret, { ticket_id: 'docs:T-1' });
+        expect(request.json, `attempt ${attempt}: ${JSON.stringify(request.json)}`).toHaveProperty('claim_id');
+        const offered = request.json;
+        const claim = offered.claim_id as number;
+        const { run_id, run: ordinal } = await api.advance(claim, { leg: 'plan' });
+        expect(ordinal).toBe(attempt);
+        const { run, state, sidecar } = withRun(api, dir);
+        run.place.run_id = run_id;
+        const answer = await run['advance'](claim, { leg: 'apply', reached: 'planned', outputs }, 'planned');
+        expect(refusals.at(-1)).toMatchObject({ rule_code: 'output-invalid', unsupported: schema });
+        expect(answer).toMatchObject({ settle: { end_reason: 'released:unsupported', unsupported: schema, detail: expect.stringContaining(client) } });
+        if (!('settle' in answer)) throw new Error('Baton accepted an unknown schema');
+        expect(JSON.parse(readFileSync(`${state.view}.${run_id}.refused.jsonl`, 'utf8'))).toEqual({ claim_id: claim, refused_run: run_id, outputs_json: JSON.stringify(outputs) });
+        await run['finish'](claim, answer.settle, null);
+        expect(sidecar.parkEnd, JSON.stringify(refusals)).not.toHaveBeenCalled();
+        expect(await rows('SELECT end_reason, status, station, failed_attempt FROM claims WHERE id = ?', claim))
+          .toEqual([{ end_reason: 'released:unsupported', status: 'released', station: 'filed', failed_attempt: 1 }]);
+        expect(await rows('SELECT COUNT(*) AS n FROM claim_legs WHERE abandoned_at IS NOT NULL')).toEqual([{ n: attempt }]);
+        const condition = await rows("SELECT ref, detail_json, url FROM conditions WHERE claim_id = ? AND type = 'baton.unsupported'", claim);
+        expect(condition).toEqual([{ ref: String(id), detail_json: JSON.stringify({ unsupported: schema, client_version: client.slice(6) }), url: null }]);
+        if (attempt === 1) {
+          const archive = { repo: 'immediately-run/claude-sessions', path: 'refused/plan.jsonl', claim_id: claim };
+          await beat('vm-a', secret, { transcripts: [{ ...archive, refused_run: 'r_' + '0'.repeat(26) }] });
+          expect(await rows('SELECT url FROM conditions WHERE claim_id = ?', claim)).toEqual([{ url: null }]);
+          expect((await beat('vm-a', secret, { transcripts: [{ ...archive, refused_run: run_id }] })).status).toBe(200);
+          expect(await rows('SELECT url FROM conditions WHERE claim_id = ?', claim)).toEqual([{ url: 'https://github.com/immediately-run/claude-sessions/blob/HEAD/refused/plan.jsonl' }]);
+        }
+        if (attempt < 3) {
+          const overrides = await rows<{ retry_after: number; hold: number }>('SELECT retry_after, hold FROM ticket_overrides');
+          expect(overrides).toEqual([{ hold: 0, retry_after: now + (attempt === 1 ? 1 : 4) * 3_600_000 }]);
+          now = overrides[0].retry_after + 1;
+          await setClock(now);
+          expect((await git.post()).status).toBe(200);
+          await beat('vm-a', secret);
+        }
+      }
+      expect(await rows('SELECT hold_reason FROM ticket_overrides')).toEqual([{ hold_reason: 'attempts-exhausted' }]);
+      expect(await rows('SELECT * FROM leg_outputs')).toEqual([]);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it.each(['advance', 'end'])('keeps the masked, bounded refusal from %s', async (path) => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-output-refusal-'));
+    try {
+      const sensitive = 'secret-synth-for-test';
+      const message = `first line: ${sensitive}\nsecond line: ${'x'.repeat(220)}`;
+      const ends: Record<string, unknown>[] = [];
+      const api = new BatonApi({ url: ORIGIN, client, auth: () => ({}), transport: async (req) => {
+        const body = await req.json() as Record<string, unknown>;
+        if (body.end_reason === 'released:cannot-finish:contract-output') {
+          ends.push(body);
+          return Response.json({ ok: true });
+        }
+        return Response.json({ code: 'not-eligible', rule_code: 'output-invalid', message }, { status: 409 });
+      } });
+      const { run } = withRun(api, dir);
+      run.legSecrets = [sensitive];
+      if (path === 'advance') {
+        const answer = await run['advance'](1, { leg: 'apply', reached: 'planned' }, 'planned');
+        expect(answer).toHaveProperty('settle');
+        if ('settle' in answer) await run['finish'](1, answer.settle, null);
+      } else {
+        await run['finish'](1, { end_reason: 'done' }, null);
+      }
+      expect(ends).toMatchObject([{ detail: expect.stringMatching(/^first line: \*\*\* second line: x+/) }]);
+      expect(ends[0].detail).toHaveLength(200);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it('settles an older Baton as transient without parking or reaping the run', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-old-server-'));
+    try {
+      const bodies: unknown[] = [];
+      const api = new BatonApi({ url: ORIGIN, client, auth: () => ({}), transport: async (req) => {
+        const body = await req.json() as { end_reason: string };
+        bodies.push(body);
+        return body.end_reason === 'released:unsupported'
+          ? Response.json({ code: 'invalid-params', message: 'unknown end reason' }, { status: 400 }) : Response.json({ ok: true });
+      } });
+      const { run, host, sidecar } = withRun(api, dir);
+      const detail = `${client}: Baton does not know ${schema}`;
+      const body = { end_reason: 'released:unsupported', unsupported: schema, detail };
+      expect(await run['finish'](1, body, null)).toMatchObject({ end_reason: 'released:cannot-finish:transient' });
+      expect(bodies).toEqual([body, { end_reason: 'released:cannot-finish:transient', detail }]);
+      expect(host.retire).toHaveBeenCalledOnce();
+      expect(sidecar.parkEnd).not.toHaveBeenCalled();
+    } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });
