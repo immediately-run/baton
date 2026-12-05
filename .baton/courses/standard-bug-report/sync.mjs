@@ -168,7 +168,10 @@ var doneResults = [null, "end", "suspend", "release"].map((ending) => object(
 var channel = {
   raise: request("raise", { type: string, subject: string, body: string, severity: nullable(string), restarts: {}, default: string }, ["type", "subject"]),
   status: request("status"),
-  output: request("output", { name: string, value: {}, uri: string, digest: string }, ["name"]),
+  output: { oneOf: [
+    request("output", { name: string, value: {} }, ["name", "value"]),
+    request("output", { name: string, uri: string, digest: string }, ["name", "uri"])
+  ] },
   done: { oneOf: [
     request("done", { reached: string, next: result.next }, ["reached"]),
     ...doneResults.map((schema) => request("done", { result: schema }, ["result"]))
