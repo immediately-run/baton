@@ -232,7 +232,7 @@ process for development and CI. Nothing crosses a tenant.
     is refused before the object; key and nonce checks run inside it. Every other route is
     checked in the Worker for its own credential first: `/v1/sync/*` a CI identity token or a
     signature (R-BTN-93); `/v1/ui/*` a dashboard session; `POST /v1/login` a one-time link's
-    token or a Cloudflare Access assertion (R-BTN-155); the App's forge-notification route GitHub's signature (R-BTN-73). The
+    token or a Cloudflare Access assertion (R-BTN-155); the forge-notification routes their forge verifier (R-BTN-73, R-BTN-95). The
     static pages (`/login`, the shell at `/` and every §11.4 screen path, and
     `/conditions/{condition}`, R-BTN-163) need no session. The OAuth and MCP routes are not
     built (R-BTN-130).

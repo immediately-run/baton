@@ -14,6 +14,16 @@ import { NO_PROGRESS } from './decisionTypes';
 
 export const MAX_FAULT_WINDOW_S = 86_400;
 
+export const MAX_WEBHOOK_PUSHER = 100;
+
+export function checkMirrorPusher(value: unknown, field: string): string | null {
+  if (value == null) return null;
+  if (typeof value !== 'string' || value.length > MAX_WEBHOOK_PUSHER || !/^[A-Za-z0-9_.\-[\]]+$/.test(value)) {
+    return bad(field, 'must be a forge login or null');
+  }
+  return value;
+}
+
 export function checkRunnerFaults(value: unknown) {
   const field = 'runner_faults';
   if (!isObj(value) || Object.keys(value).some((k) => k !== 'tickets' && k !== 'window_s')) bad(field, 'must be {tickets, window_s}');
@@ -62,6 +72,9 @@ export const FORGE_HOST = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[
 export const ORIGIN = /^https?:\/\/[A-Za-z0-9.-]+(?::[1-9][0-9]{0,4})?$/;
 /** R-BTN-138's id kind, as a `code_repos` entry stores it: a decimal string. */
 export const FORGE_ID = /^[1-9][0-9]{0,19}$/;
+export function checkForgeRepositoryId(value: unknown, field: string): string {
+  return typeof value === 'string' && FORGE_ID.test(value) ? value : bad(field, 'must be a decimal forge repository id');
+}
 export const SHA256_HEX = /^[0-9a-f]{64}$/;
 export const KEY_FINGERPRINT = /^SHA256:[A-Za-z0-9+/]{43}$/;
 export const API_KEY_FINGERPRINT = /^bak_[0-9a-f]{16}$/;

@@ -76,6 +76,7 @@ import retireRegression from './0167_retire_regression.sql';
 import queueCandidateFacts from './0168_queue_candidate_facts.sql';
 import snapshotPosters from './0169_snapshot_posters.sql';
 import retireResourceBlocks from './0170_retire_resource_blocks.sql';
+import forgeNotifications from './0171_forge_notifications.sql';
 import eventLookups from './0049_event_lookups.sql';
 import alarmIndexes from './0052_alarm_indexes.sql';
 import retention from './0053_retention.sql';
@@ -328,4 +329,5 @@ export const MIGRATIONS: Migration[] = [
     store.exec(`UPDATE credentials SET expires_at = ?, last_used_at = ?
       WHERE kind = 'runner' AND revoked_at IS NULL AND public_key GLOB 'bak_* sha256:*'`, at + 90 * DAY_MS, at);
   } },
+  { id: 171, sql: forgeNotifications },
 ];

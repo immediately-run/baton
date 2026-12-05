@@ -72,6 +72,7 @@ describe(`S-BTN-42 webhooks (${HOST})`, () => {
 
   it('the sync’s own workflow_run and the mirror’s push dispatch nothing, so the syncs stop', async () => {
     const sent = await captureDispatches();
+    await withCore((c) => { c.store.exec("UPDATE repositories SET mirror_pusher = 'github-actions[bot]' WHERE id = 'docs'"); });
     await webhookCall('workflow_run', { action: 'completed', repository: { full_name: 'immediately-run/docs' }, workflow_run: { path: '.github/workflows/baton-sync.yml' } });
     await webhookCall('push', { repository: { full_name: 'immediately-run/docs' }, pusher: { name: 'github-actions[bot]' }, head_commit: { author: { email: 'baton-mirror@immediately.run' } } });
     expect(sent).toEqual([]);

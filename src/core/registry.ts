@@ -7,7 +7,7 @@ import { BatonError } from './http';
 import { parseSshKey } from './auth';
 import { logEvent } from './db';
 import type { Config, ForgeDispatch, Store } from './ports';
-import { checkForgeDispatch, REPOSITORY_ID } from './validate';
+import { checkForgeDispatch, checkForgeRepositoryId, checkMirrorPusher, REPOSITORY_ID } from './validate';
 import { isForgePath, isWebBase, parseTranscriptRepo, type Forge } from './links';
 import { DEFAULT_FORGE, FORGES, FORGE_SHAPES, forgeForCi, WORKFLOW_PATH, hasPrs, isForge } from './forges';
 
@@ -41,6 +41,8 @@ export interface Repository {
   default_branch: string;
   sync_workflow: string;
   mirror_workflow: string | null;
+  mirror_pusher: string | null;
+  forge_repo_id: string | null;
   weight: number;
   transcript_repos: string[];
   cutover_at: number | null;
@@ -69,6 +71,8 @@ export interface Registration {
   /** '' for none (R-BTN-93: only with a github-actions identity). */
   sync_workflow: string;
   mirror_workflow: string | null;
+  mirror_pusher: string | null;
+  forge_repo_id: string | null;
   weight: number;
   transcript_repos: string[];
   cut_over: boolean;
@@ -76,7 +80,7 @@ export interface Registration {
 
 /** A registered repository's fields — every field a registration has but the owner keys, which
  *  live in `repository_owners` (R-BTN-58), above a registration's own (B-91). */
-const REGISTRATION_FIELDS = ['github', 'forge', 'remote', 'web_base', 'ci_identity', 'dispatch', 'sync_keys', 'default_branch', 'sync_workflow', 'mirror_workflow', 'weight', 'transcript_repos', 'cut_over'] as const;
+const REGISTRATION_FIELDS = ['github', 'forge', 'remote', 'web_base', 'ci_identity', 'dispatch', 'sync_keys', 'default_branch', 'sync_workflow', 'mirror_workflow', 'mirror_pusher', 'forge_repo_id', 'weight', 'transcript_repos', 'cut_over'] as const;
 
 /** BATON_REPOSITORIES' entries, each with its checked registration and its place (`at`), for the
  *  start's three passes over the seed — the registration, its sync keys and its owner keys
@@ -167,6 +171,8 @@ export function checkRegistration(v: unknown, at = 'repository'): Registration {
     default_branch: branch,
     sync_workflow: syncWorkflow,
     mirror_workflow: r.mirror_workflow == null ? null : str('mirror_workflow', WORKFLOW_PATH),
+    mirror_pusher: checkMirrorPusher(r.mirror_pusher, `${at}.mirror_pusher`),
+    forge_repo_id: r.forge_repo_id === undefined ? null : checkForgeRepositoryId(r.forge_repo_id, `${at}.forge_repo_id`),
     weight,
     transcript_repos: transcript,
     cut_over: r.cut_over === true,
@@ -235,7 +241,7 @@ export interface SyncClaims {
 
 type RepoRow = Omit<Repository, 'transcript_repos' | 'ci_identity' | 'former_paths'> & { transcript_repos: string; ci_identity: string | null; former_paths: string | null };
 const parse = (r: RepoRow): Repository => ({ ...r, transcript_repos: JSON.parse(r.transcript_repos), ci_identity: r.ci_identity ? JSON.parse(r.ci_identity) : null, former_paths: r.former_paths ? JSON.parse(r.former_paths) : [] });
-const REPO_COLUMNS = 'id, github, forge, remote, web_base, ci_identity, default_branch, sync_workflow, mirror_workflow, weight, transcript_repos, cutover_at, retired_at, former_paths';
+const REPO_COLUMNS = 'id, github, forge, remote, web_base, ci_identity, default_branch, sync_workflow, mirror_workflow, mirror_pusher, forge_repo_id, weight, transcript_repos, cutover_at, retired_at, former_paths';
 
 export class Registry {
   constructor(private readonly c: { store: Store; now: () => number; ensurePolicy: (repository: string, forge: Forge) => void;
@@ -258,11 +264,11 @@ export class Registry {
       bad('repository', `${r.id} (${r.github}) is already registered`);
     }
     this.c.store.exec(
-      `INSERT INTO repositories (id, github, forge, remote, web_base, ci_identity, dispatch, default_branch, sync_workflow, mirror_workflow, weight, transcript_repos, cutover_at, insertion_order)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(insertion_order), 0) + 1 FROM repositories))`,
+      `INSERT INTO repositories (id, github, forge, remote, web_base, ci_identity, dispatch, default_branch, sync_workflow, mirror_workflow, mirror_pusher, forge_repo_id, weight, transcript_repos, cutover_at, insertion_order)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(insertion_order), 0) + 1 FROM repositories))`,
       r.id, r.github, r.forge, r.remote, r.web_base, r.ci_identity ? JSON.stringify(r.ci_identity) : null,
       r.dispatch ? JSON.stringify(r.dispatch) : null,
-      r.default_branch, r.sync_workflow, r.mirror_workflow, r.weight, JSON.stringify(r.transcript_repos),
+      r.default_branch, r.sync_workflow, r.mirror_workflow, r.mirror_pusher, r.forge_repo_id, r.weight, JSON.stringify(r.transcript_repos),
       r.cut_over ? this.c.now() : null);
     this.c.store.exec('INSERT INTO board_head (repository_id, sha) VALUES (?, NULL) ON CONFLICT (repository_id) DO NOTHING', r.id);
     // §12.8 (B-145): version 1 with the repository — the `cooperative` preset on a forge,
