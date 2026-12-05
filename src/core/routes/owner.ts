@@ -147,7 +147,7 @@ export async function humanKeysRoute(core: Parameters<typeof verifySigned>[0] & 
   return json(await core.admin.humanKeys(body, signed.cred, new Set(breakGlass.keys())));
 }
 
-type AttestationCore = Parameters<typeof authenticated>[0] & Pick<BatonCore, 'registry' | 'admin' | 'policies' | 'store' | 'questions' | 'humanBreakGlass' | 'courses' | 'blocks'>;
+type AttestationCore = Parameters<typeof authenticated>[0] & Pick<BatonCore, 'registry' | 'admin' | 'policies' | 'store' | 'questions' | 'humanBreakGlass' | 'courses' | 'blocks' | 'armBy'>;
 
 export async function attestationRoute(core: AttestationCore, req: Request, url: URL): Promise<Response | null> {
   const add = /^\/v1\/repositories\/([^/]+)\/attestations$/.exec(url.pathname);
@@ -166,7 +166,8 @@ async function writeAttestation(core: AttestationCore, req: Request, repository:
   const fp = signed.cred;
   const human = !!breakGlass?.has(fp) || await core.admin.isHumanKey(fp);
   const body = await readJson(signed.req);
-  return json(core.store.transaction(() => {
+  let lapse: number | null = null;
+  const result = core.store.transaction(() => {
     const policy = core.policies.current(repo)?.policy;
     if (admins.has(fp)) throw new BatonError('forbidden', 'an administrator’s key is never an owner key (R-BTN-57)');
     const owner = core.admin.owns(fp, repo);
@@ -206,7 +207,10 @@ async function writeAttestation(core: AttestationCore, req: Request, repository:
     const result = validate(a.value, a.type, (id) => core.courses.schema(repo, id));
     if (result.length) throw new BatonError('invalid-params', `value does not match ${a.type}`);
     const recorded = records.add(repo, a, writer);
+    lapse = a.lapses_at ?? null;
     core.blocks.write([a.subject.ticket], ['attestation']);
     return recorded;
-  }));
+  });
+  if (lapse !== null) await core.armBy(lapse);
+  return json(result);
 }

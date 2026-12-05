@@ -456,12 +456,12 @@ export class BatonCore {
         stage = 'resources and blocks';
         lapse = this.blocks.batch(() => {
           const next = this.resources.alarm();
-          this.blocks.refreshAttestations();
+          const attestation = this.blocks.lapseAttestations();
           live = liveClaimRunners(this.store, this.now());
           if (this.blocks.liveChanged(live.map((r) => r.id))) this.blocks.recount();
           if (this.ownerState.frozenAt() == null) this.claims.retryExhausted(this.now());
           this.blocks.raiseStalled(this.now());
-          return next;
+          return next == null ? attestation : attestation == null ? next : Math.min(next, attestation);
         });
         stage = 'blocks.expireMessages';
         this.blocks.expireMessages();

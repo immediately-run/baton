@@ -10,6 +10,7 @@ CREATE TABLE attestations (
   attested_key TEXT NOT NULL,
   nonce TEXT NOT NULL,
   lapses_at INTEGER,
+  lapse_refreshed INTEGER NOT NULL DEFAULT 0,
   at INTEGER NOT NULL,
   revoked_at INTEGER,
   superseded_by INTEGER REFERENCES attestations(id),
@@ -17,6 +18,8 @@ CREATE TABLE attestations (
 );
 CREATE INDEX attestations_current ON attestations(ticket_id, type, subject_json, writer_class, attested_key)
   WHERE superseded_by IS NULL;
+CREATE INDEX attestations_lapse ON attestations(lapses_at, ticket_id)
+  WHERE lapses_at IS NOT NULL AND lapse_refreshed = 0 AND superseded_by IS NULL AND revoked_at IS NULL;
 
 -- Extend the block kind check without losing existing rows or the ready projection.
 CREATE TABLE ticket_blocks_copy AS SELECT * FROM ticket_blocks;

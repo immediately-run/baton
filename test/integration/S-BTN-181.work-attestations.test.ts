@@ -1,7 +1,7 @@
 // R-BTN-181 / S-BTN-181, through the same HTTP and storage paths on both hosts.
 import { beforeEach, expect, it } from 'vitest';
 import graph from '../fixtures/courses/roadmap-pr/course.json';
-import { advance, claimItem, course, cutover, Git, keyCall, putRunnerGrant, register, rows, setAdminKeys, setClock, setHumanKeys, SSH_KEYS, withCore } from '../helpers';
+import { advance, claimItem, course, cutover, Git, keyCall, putRunnerGrant, register, rows, setAdminKeys, setClock, setHumanKeys, SSH_KEYS, tick, withCore } from '../helpers';
 import { makeKey, type TestKey } from '../lib/sshKeys';
 import { WorkAttestations } from '../../src/core/attestations';
 import { COOPERATIVE } from '../../src/core/policy';
@@ -86,6 +86,10 @@ it('binds approvals to exactly the observed head; replay, revocation and lapse d
   expect(await claim()).toMatchObject(blocked('revoked'));
   expect(await keyCall(human, PATH, { ...body('lapsed', NEW), lapses_at: NOW })).toMatchObject({ status: 200 });
   expect(await claim()).toMatchObject(blocked('lapsed'));
+  expect(await keyCall(human, PATH, { ...body('soon-lapsed', NEW), lapses_at: NOW + 1000 })).toMatchObject({ status: 200 });
+  await setClock(NOW + 1000);
+  await tick();
+  expect(await rows("SELECT why FROM ticket_blocks WHERE ticket_id = 'docs:W' AND kind = 'attestation'")).toEqual([{ why: 'lapsed' }]);
   expect(await keyCall(human, PATH, body('valid', NEW))).toMatchObject({ status: 200 });
   expect(await rows("SELECT 1 FROM ticket_blocks WHERE ticket_id = 'docs:W' AND kind = 'attestation'")).toEqual([]);
   expect(await claim()).toMatchObject({ status: 200 });

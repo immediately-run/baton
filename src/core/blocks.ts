@@ -200,6 +200,15 @@ export class Blocks {
     this.write(ids.map((t) => t.id), ['attestation']);
   }
 
+  lapseAttestations(): number | null {
+    const now = this.c.now();
+    const pending = 'lapses_at IS NOT NULL AND lapse_refreshed = 0 AND superseded_by IS NULL AND revoked_at IS NULL';
+    const due = this.rows<{ id: number; ticket_id: string }>(`SELECT id, ticket_id FROM attestations WHERE ${pending} AND lapses_at <= ?`, now);
+    for (const { id } of due) this.c.store.exec('UPDATE attestations SET lapse_refreshed = 1 WHERE id = ?', id);
+    if (due.length) this.write(new Set(due.map((a) => a.ticket_id)), ['attestation']);
+    return this.rows<{ lapses_at: number }>(`SELECT lapses_at FROM attestations WHERE ${pending} AND lapses_at > ? ORDER BY lapses_at LIMIT 1`, now)[0]?.lapses_at ?? null;
+  }
+
   positionChanged(id: string) {
     this.batch(() => {
       this.write([id]);
@@ -1268,7 +1277,7 @@ export class Blocks {
     const ids = JSON.stringify(tickets.map((t) => t.id));
     const blocks = new Map<string, Block[]>();
     for (const b of this.rows<{ ticket_id: string; kind: BlockKind; leg: string; ref: string; since: number; until: number | null; binds: Block['binds']; why: string | null }>(
-      'SELECT ticket_id, kind, leg, ref, since, until FROM ticket_blocks WHERE ticket_id IN (SELECT value FROM json_each(?)) ORDER BY ticket_id, kind, ref, leg', ids)) {
+      'SELECT ticket_id, kind, leg, ref, since, until, binds, why FROM ticket_blocks WHERE ticket_id IN (SELECT value FROM json_each(?)) ORDER BY ticket_id, kind, ref, leg', ids)) {
       const row = { kind: b.kind, ...(b.leg ? { leg: b.leg } : {}), ref: b.ref, since: b.since, ...(b.kind === 'attestation' ? { binds: b.binds, why: b.why ?? undefined } : {}), ...(b.until != null ? { until: b.until } : {}) } as Block;
       const list = blocks.get(b.ticket_id);
       if (list) list.push(row);
