@@ -164,14 +164,8 @@ export class Stations {
             leg: next_leg, state: old?.state === 'waiting' ? 'waiting' : 'ready', waiting_on: old?.waiting_on ?? null,
           }] };
       }
-      const unknown = !g ? 'no course in force' : this.unknownNames(g, st);
-      if (unknown) {
+      if (!this.checkPlacementNames(repo, id, g, st, observation)) {
         this.clear(id);
-        // Once per distinct fault, not on every snapshot that repeats it (the sync posts every
-        // 15 minutes).
-        const last = this.rows<{ why: string | null }>(
-          `SELECT json_extract(detail_json, '$.why') AS why FROM events WHERE ticket_id = ? AND kind = 'off-graph' ORDER BY seq DESC LIMIT 1`, id)[0];
-        if (last?.why !== unknown) this.offGraph(repo, id, { observation, why: unknown });
         continue;
       }
       // R-BTN-39, R-BTN-116: a position Baton itself wrote — an applied person's answer or
@@ -313,6 +307,24 @@ export class Stations {
     }
     for (const leg of Object.keys(st.bars)) if (!g.legs.has(leg)) return `bars for unknown leg ${leg}`;
     return null;
+  }
+
+  /** Check the post itself before restoring an imported position (R-BTN-88, S-BTN-50).
+   *  Projecting onto Baton's position could otherwise hide an unknown posted station. */
+  canRestorePlacement(repo: string, local: string, st: PostedStation, observation: number): boolean {
+    const id = qualify(repo, local);
+    const ticket = this.rows<{ course_id: string }>('SELECT course_id FROM tickets WHERE id = ?', id)[0];
+    return this.checkPlacementNames(repo, id, ticket ? this.graph(repo, ticket.course_id) : null, st, observation);
+  }
+
+  private checkPlacementNames(repo: string, id: string, g: Graph | null, st: PostedStation, observation: number): boolean {
+    const unknown = g ? this.unknownNames(g, st) : 'no course in force';
+    if (!unknown) return true;
+    // Once per distinct fault, not on every snapshot that repeats it.
+    const last = this.rows<{ why: string | null }>(
+      `SELECT json_extract(detail_json, '$.why') AS why FROM events WHERE ticket_id = ? AND kind = 'off-graph' ORDER BY seq DESC LIMIT 1`, id)[0];
+    if (last?.why !== unknown) this.offGraph(repo, id, { observation, why: unknown });
+    return false;
   }
 
   /**

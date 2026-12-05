@@ -9,6 +9,7 @@
 // pending rows) is test/unit/ownerState.test.ts.
 import { describe, it, expect, beforeEach } from 'vitest';
 import { adminSession, clearRepositoryDispatch, claimItem, course, cutover, endClaim, Git, keyCall, makeApiKey, mirrorCall, placed, register, rows, seedInstanceSettings, setAdminKeys, setClock, setHumanKeys, sessionCall, tick, withCore } from '../helpers';
+import { seedLegacyHeldPlacement } from '../lib/ownerStateFixture';
 import { makeKey, sshsig, type TestKey } from '../lib/sshKeys';
 import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
 import { SECTIONS } from '../../src/core/ownerState';
@@ -111,7 +112,12 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
     expect(await rows('SELECT * FROM human_keys ORDER BY fingerprint')).toEqual(keys);
   });
 
-  it.each(['first post', 'refresh', 'new head'])('restores a person-leg arrival across two moves on a stale placement at %s', async (when) => {
+  it.each([
+    'first post', 'refresh', 'new head', 'accepted force post after a hold',
+    'accepted force post over a pre-upgrade held placement', 'valid refresh after an unknown station',
+  ])('restores a person-leg arrival across two moves on a stale placement at %s', async (when) => {
+    const preUpgrade = when === 'accepted force post over a pre-upgrade held placement';
+    const force = preUpgrade || when === 'accepted force post after a hold';
     const person = {
       ...roadmapPr,
       legs: { ...roadmapPr.legs, decide: { from: ['reviewed'], to: ['adjudicated'], kind: 'person', asks: 'owner' } },
@@ -149,16 +155,33 @@ describe('S-BTN-50 owner state exported (R3-1258)', () => {
       expect((await target.post({ stations: {} })).status).toBe(200);
     }
     const runner = await register('vm-a', { courses: [{ repository: 'docs', course: 'roadmap-pr', version: 4 }] });
+    if (force) {
+      expect(await target.post({ force: true })).toMatchObject({ status: 409, code: 'snapshot-rejected' });
+    } else if (when === 'valid refresh after an unknown station') {
+      expect((await target.refresh({ stations: { A: { ...stale, station: 'unknown-station' } } })).status).toBe(200);
+      expect(await rows("SELECT json_extract(detail_json, '$.why') AS why FROM events WHERE ticket_id = ? AND kind = 'off-graph'", 'docs:A'))
+        .toContainEqual({ why: 'unknown station unknown-station' });
+    }
     if (when !== 'first post') {
       const unplaced = await claimItem('vm-a', runner.secret);
       expect(unplaced.json.code).toBe('no-eligible-ticket');
       expect(await rows('SELECT * FROM ticket_stations WHERE ticket_id = ?', 'docs:A')).toEqual([]);
+      expect(await rows('SELECT leg FROM ticket_next_legs WHERE ticket_id = ?', 'docs:A')).toEqual([]);
       expect(await rows('SELECT kind FROM pending_owner_state WHERE ticket_id = ?', 'docs:A')).toEqual([{ kind: 'station' }]);
-      const placedPost = when === 'refresh' ? await target.refresh() : await target.post();
-      expect(placedPost.status).toBe(200);
+      if (force) {
+        const [held] = await rows<{ sha: string; observation: number }>(
+          'SELECT sha, observation FROM held_snapshots WHERE repository_id = ?', 'docs');
+        if (preUpgrade) await seedLegacyHeldPlacement('docs:A', held, stale, 'decide');
+        expect((await adminPost('/v1/admin/board/accept', { repository: 'docs', sha: held.sha })).status).toBe(200);
+        expect(await target.post({ force: true })).toMatchObject({ status: 200 });
+      } else {
+        const placedPost = when === 'new head' ? await target.post() : await target.refresh();
+        expect(placedPost.status).toBe(200);
+      }
     }
     expect(await rows('SELECT station, next_source FROM ticket_stations WHERE ticket_id = ?', 'docs:A'))
       .toEqual([{ station: 'adjudicated', next_source: 'baton' }]);
+    expect(await rows('SELECT leg FROM ticket_next_legs WHERE ticket_id = ?', 'docs:A')).toEqual([{ leg: 'merge' }]);
     expect(await rows('SELECT * FROM pending_owner_state')).toEqual([]);
     const claim = await claimItem('vm-a', runner.secret);
     expect(claim.status, JSON.stringify(claim.json)).toBe(200);

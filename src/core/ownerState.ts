@@ -514,15 +514,22 @@ export class OwnerState {
     return Number.isSafeInteger(n) && n > 0 ? n : null;
   }
 
+  /** Local IDs whose imported position a held post must not place (R-BTN-88, S-BTN-50). */
+  pendingPositions(repository: string): string[] {
+    return this.rows<{ ticket_id: string }>(
+      "SELECT ticket_id FROM pending_owner_state WHERE repository_id = ? AND kind = 'station'", repository)
+      .map(({ ticket_id }) => ticket_id.slice(repository.length + 1));
+  }
+
   /** §4.8: apply imported overrides to live tickets, but keep positions pending until a post
    *  places them (S-BTN-50). Only a post that materializes the ticket set can drop absent rows. */
-  applyPending(repository: string, live: ReadonlySet<string>, placements: ReadonlyMap<string, unknown>, at: number, dropAbsent: boolean): void {
+  applyPending(repository: string, live: ReadonlySet<string>, canRestore: (local: string) => boolean, at: number, dropAbsent: boolean): void {
     const pending = this.rows<{ ticket_id: string; kind: string; key: string; row_json: string }>(
       'SELECT ticket_id, kind, key, row_json FROM pending_owner_state WHERE repository_id = ?', repository);
     for (const row of pending) {
       const local = row.ticket_id.slice(repository.length + 1);
       if (live.has(local)) {
-        if (row.kind === 'station' && !placements.has(local)) continue;
+        if (row.kind === 'station' && !canRestore(local)) continue;
         // The override's columns, as the export held them; the table's own keys decide the row.
         const value = JSON.parse(row.row_json) as Record<string, unknown>;
         if (row.kind === 'override') {
