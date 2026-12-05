@@ -801,23 +801,13 @@ function isFreeText(v, max = FREE_TEXT_MAX) {
   return typeof v === "string" && v.length > 0 && v.length <= max && !/[\u0000-\u001f\u007f-\u009f<>{}]/.test(v);
 }
 
-// src/core/links.ts
-var SEGMENT = /^[A-Za-z0-9_.-]{1,100}$/;
-function isForgePath(forge, path) {
-  const segs = path.split("/");
-  const [min, max] = FORGE_SHAPES[forge].depth;
-  if (segs.length < min || segs.length > max) return false;
-  return segs.every((s) => SEGMENT.test(s) && s !== "." && s !== ".." && !s.toLowerCase().endsWith(".git"));
-}
-function isWebBase(forge, webBase, path) {
-  if (!hasPrs(forge)) return false;
-  const u = cleanUrl(webBase, false);
-  return u !== null && !webBase.endsWith("/") && u.pathname.slice(1).toLowerCase() === path.toLowerCase() && isForgePath(forge, u.pathname.slice(1));
-}
-function isPullRequestUrl(forge, url, webBase) {
-  if (!underWebBase(url, webBase)) return false;
-  const rest2 = new URL(url).pathname.slice(new URL(webBase).pathname.length);
-  return hasPrs(forge) && prSuffix(forge).test(rest2) && !url.includes("?");
+// src/shared/schema.mjs
+var SCHEMA_ID = /^(std|[a-z][a-z0-9-]{0,39}):([A-Za-z][A-Za-z0-9._-]{0,63})@(0|[1-9][0-9]{0,5})$/;
+var SCHEMA_MAX_BYTES = 32 * 1024;
+var VALUE_MAX_BYTES = 4096;
+function parseSchemaId(id) {
+  const m = typeof id === "string" ? SCHEMA_ID.exec(id) : null;
+  return m ? { prefix: m[1], name: m[2], version: Number(m[3]) } : null;
 }
 
 // src/shared/vocabulary.mjs
@@ -860,15 +850,6 @@ var RESOURCES = [
 ];
 var CLAUSE_NAMES = [.../* @__PURE__ */ new Set([...CAPABILITIES, ...Object.keys(ROLES), ...RESOURCES])];
 var AGENT_HOLDS = /* @__PURE__ */ new Set([...CAPABILITIES, "agent-venue", "mcp-chrome", "local-host", "npm-publish", "baton-worker", "none"]);
-
-// src/shared/schema.mjs
-var SCHEMA_ID = /^(std|[a-z][a-z0-9-]{0,39}):([A-Za-z][A-Za-z0-9._-]{0,63})@(0|[1-9][0-9]{0,5})$/;
-var SCHEMA_MAX_BYTES = 32 * 1024;
-var VALUE_MAX_BYTES = 4096;
-function parseSchemaId(id) {
-  const m = typeof id === "string" ? SCHEMA_ID.exec(id) : null;
-  return m ? { prefix: m[1], name: m[2], version: Number(m[3]) } : null;
-}
 
 // src/core/decisionTypes.ts
 var TICKET_DEPENDENCY_SCHEMA = "std:ticket-dependency@1";
@@ -1141,6 +1122,25 @@ var readsRepo = (t, f, home) => {
 function ticketOwns(t, pr, patterns, repository) {
   if (!readsRepo(t, pr, repository)) return false;
   return prRefs(t.course?.prs ?? [], repository).some((r) => refNames(r, pr, repository)) || pr.sameRepository !== false && patterns.some((p) => branchMatches(p.replace(/\{ticket\}/g, t.id), pr.head));
+}
+
+// src/core/links.ts
+var SEGMENT = /^[A-Za-z0-9_.-]{1,100}$/;
+function isForgePath(forge, path) {
+  const segs = path.split("/");
+  const [min, max] = FORGE_SHAPES[forge].depth;
+  if (segs.length < min || segs.length > max) return false;
+  return segs.every((s) => SEGMENT.test(s) && s !== "." && s !== ".." && !s.toLowerCase().endsWith(".git"));
+}
+function isWebBase(forge, webBase, path) {
+  if (!hasPrs(forge)) return false;
+  const u = cleanUrl(webBase, false);
+  return u !== null && !webBase.endsWith("/") && u.pathname.slice(1).toLowerCase() === path.toLowerCase() && isForgePath(forge, u.pathname.slice(1));
+}
+function isPullRequestUrl(forge, url, webBase) {
+  if (!underWebBase(url, webBase)) return false;
+  const rest2 = new URL(url).pathname.slice(new URL(webBase).pathname.length);
+  return hasPrs(forge) && prSuffix(forge).test(rest2) && !url.includes("?");
 }
 
 // src/defaults/forges/github-comment.ts
@@ -2456,7 +2456,7 @@ function readGit(run2, checkout, args, what) {
     throw unread(what, e);
   }
 }
-function ticketRepositories2(text, reposMap) {
+function ticketRepositories(text, reposMap) {
   const fm = text == null ? null : parseFrontmatter(text);
   return strList(fm?.repos).map((r) => resolveTicketRepo(r, reposMap)).filter((r) => r !== null);
 }
@@ -2804,12 +2804,8 @@ function positionOf(spec, answer, run2 = 1, reviewLimit = Infinity) {
 
 // src/defaults/remote-slug.ts
 function remoteSlug(root, remote = "origin") {
-  const url = remoteUrl(root, remote);
-  return url === null ? null : slugOfUrl(url);
-}
-function remoteUrl(root, remote = "origin") {
   try {
-    return gitText(root, "remote", "get-url", remote);
+    return slugOfUrl(gitText(root, "remote", "get-url", remote));
   } catch (e) {
     const { status: status2, stderr } = e ?? {};
     const said = typeof stderr === "string" ? stderr : stderr ? new TextDecoder().decode(stderr) : e instanceof Error ? e.message : "";
@@ -2999,26 +2995,6 @@ function previousConflict(ctx) {
     }
   }
 }
-function recordedRed(ctx, head) {
-  for (const attempt of ctx.previous_attempts ?? []) {
-    for (const leg of [...attempt.legs].reverse()) {
-      if (leg.outcome !== "finished") continue;
-      if (leg.leg === "review" || leg.leg === "review-resolution" || leg.leg === "adjudicate") return void 0;
-      if (leg.leg !== "run-tests") continue;
-      const marker = leg.evidence;
-      if (typeof marker !== "string" || !/^[0-9a-f]{40}$/.test(marker)) return void 0;
-      try {
-        if (!isAncestor(ctx.checkout, marker, head)) return void 0;
-        const trailers = trailersOf(gitAt(ctx.checkout, ["show", "-s", "--format=%B", marker]));
-        const tree = trailers["Baton-Tested-Tree"];
-        return trailers["Baton-Tests"] === "red" && typeof tree === "string" && (tree === "conflict" || /^[0-9a-f]{40}$/.test(tree)) ? { marker, tree } : void 0;
-      } catch {
-        return void 0;
-      }
-    }
-  }
-  return void 0;
-}
 function priorReviewHead(ctx, tested) {
   let head = tested;
   for (const attempt of ctx.previous_attempts ?? []) {
@@ -3193,7 +3169,7 @@ async function runAgent(ctx, { course, leg, names, spec, readsOnly: readsOnly2, 
   const settings = JSON.parse(show(ctx.checkout, settingsSha, ".baton/baton.json"));
   const entry = courseEntry(settings, course);
   const ticketText = verify || pushes || reconcile ? ticketTextOf(ctx) : null;
-  const repositories = ticketRepositories2(ticketText, settings.repos);
+  const repositories = ticketRepositories(ticketText, settings.repos);
   const fix = course === "create-pr" && leg === "fix";
   const merge = course === "create-pr" && leg === "merge";
   if (fix) {
@@ -3265,31 +3241,14 @@ The stub left an in-progress merge on ${branch}: resolve its conflicts first, re
       const preparation = unchangedPreparations(commits, markers).get(head);
       const failedTree = preparation?.tree ?? red["Baton-Tested-Tree"];
       const changedCandidate = merged !== head && (failedGate || preparation) && (failedTree && failedTree !== "conflict" ? gitAt(ctx.checkout, ["rev-parse", `${merged}^{tree}`]).trim() !== failedTree : !!red["Baton-Tested-Base"] && red["Baton-Tested-Base"] !== base && failedTree === "conflict");
-      const lastRed = redEdge && pushes && !ownerFix && outcome === "clean" && !resolution ? recordedRed(ctx, head) : void 0;
-      const now = lastRed ? gitAt(ctx.checkout, ["rev-parse", `${merged}^{tree}`]).trim() : void 0;
-      const unchangedSinceRed = !!lastRed && now === lastRed.tree;
       preparedFix = {
         branch,
         oid: merged,
         start: head,
         conflict: resolution,
         mayWait: !resolution && outcome === "clean" && (ctx.claim?.station === "reviewed" || !!ownerFix) && (red["Baton-Tests"] === "green" || !!ownerFix && !failedGate && !preparation),
-        mustPush: !!pushes && (unchangedSinceRed || !!(failedGate || preparation || redEdge && !ownerFix && otherRepos.length === 0) && !changedCandidate)
+        mustPush: !!pushes && !!(failedGate || preparation || redEdge && !ownerFix && otherRepos.length === 0) && !changedCandidate
       };
-      if (lastRed && now && now !== lastRed.tree) {
-        const fixHead = gitAt(ctx.checkout, ["ls-remote", "--heads", "origin", `refs/heads/${branch}`]).trim().split("	")[0];
-        if (fixHead === merged) {
-          if (process.env.BATON_VERBOSE) process.stderr.write(`baton: ${course}/${leg} ticket ${ctx.ticket.id}: ${branch} moved since the red at ${lastRed.marker.slice(0, 10)}; retesting, no agent
-`);
-          return {
-            ...positionOf(spec),
-            suspend: true,
-            fixHead,
-            detail: `Retest, no agent (B-495): the candidate moved since the red at ${lastRed.marker.slice(0, 12)} (tree ${lastRed.tree.slice(0, 12)} to ${now.slice(0, 12)}).`,
-            outputs: [{ name: FIX_START, schema: FIX_START_SCHEMA, value: { repository: ctx.forge_home?.path ?? homeSlug(ctx.checkout) ?? "origin", sha: head } }]
-          };
-        }
-      }
     }
   }
   const waived = ctx.decision_answers?.some((a) => a.decision === UNREACHABLE && a.answer === "skip");
@@ -3563,7 +3522,7 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
           checkout: ctx.checkout,
           ticket: ctx.ticket,
           ticketText,
-          repositories: ticketRepositories2(ticketText, settings.repos),
+          repositories: ticketRepositories(ticketText, settings.repos),
           branchPatterns: patterns,
           branch: ticketsBranch(ctx.checkout, ctx.default_branch ?? null),
           from: ctx.claim?.station ?? "",
@@ -3615,7 +3574,7 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
       const on = names ? answer?.pr ?? (PR_URL.test(last) ? last : null) : null;
       const concluded = conclusion ? { conclusion } : {};
       if (verify === "merged") {
-        const merged = await verifyPrsMerged({ checkout: ctx.checkout, ticket: ctx.ticket, forge_home: ctx.forge_home, forge_repositories: ctx.forge_repositories, branchPatterns: patterns, repositories: ticketRepositories2(ticketText, settings.repos), prRefs: ticketPrRefs(ticketText) }, legRun);
+        const merged = await verifyPrsMerged({ checkout: ctx.checkout, ticket: ctx.ticket, forge_home: ctx.forge_home, forge_repositories: ctx.forge_repositories, branchPatterns: patterns, repositories: ticketRepositories(ticketText, settings.repos), prRefs: ticketPrRefs(ticketText) }, legRun);
         if (process.env.BATON_VERBOSE) process.stderr.write(`${heading}the forge verified ${merged.join(", ")} merged, none open, on a branch matching ${patterns.join(" or ")}
 `);
       } else if (verify === "pr") {
@@ -3730,7 +3689,7 @@ async function runTests(ctx, course, leg, shipped) {
   const id = bareTicketId(ctx.ticket);
   const entry = courseEntry(settings, course);
   const ticketText = ticketTextOf(ctx);
-  const siblings = ticketRepositories2(ticketText, settings.repos);
+  const siblings = ticketRepositories(ticketText, settings.repos);
   const merged = await alreadyMerged(ctx, entry, siblings, ticketText);
   if (merged) return merged;
   const selected = await gateBranch(ctx, entry, siblings, ticketText);
