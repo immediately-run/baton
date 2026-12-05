@@ -1106,7 +1106,7 @@ describe('S-BTN-41 the runner', () => {
     api.heartbeat = async (body: Record<string, unknown>) => {
       const answer = await beat.call(api, body);
       const declaring = (body.capabilities ?? []) as string[];
-      seen.beats.push(declaring);
+      seen.beats.push(declaring.filter((cap) => !cap.startsWith('runner:')));
       if (typeof answer.runner_id === 'number') {
         await clearRunnerCapabilities(answer.runner_id);
         const stored = new Set<string>();
@@ -1138,9 +1138,9 @@ describe('S-BTN-41 the runner', () => {
     // its expanded capabilities, so that is the list, verbatim.
     expect(seen.beats.at(-1)).toEqual(['agent-venue', 'create-pr', 'drivable-browser', 'llm-call']);
     const [runnerRow] = await rows<{ id: number }>('SELECT id FROM runners');
-    expect((await rows<{ declared: string }>('SELECT DISTINCT declared FROM runner_capabilities WHERE runner_id = ? ORDER BY declared', runnerRow.id)).map((r) => r.declared)).toEqual(['agent-venue']);
+    expect((await rows<{ declared: string }>('SELECT DISTINCT declared FROM runner_capabilities WHERE runner_id = ? AND capability NOT LIKE \'runner:%\' ORDER BY declared', runnerRow.id)).map((r) => r.declared)).toEqual(['agent-venue']);
     // Through the role the server stores as its capabilities (§4): `authentication` and the rest.
-    expect((await rows<{ capability: string }>('SELECT capability FROM runner_capabilities WHERE runner_id = ? ORDER BY capability', runnerRow.id)).map((r) => r.capability)).toEqual(['authentication', 'create-pr', 'drivable-browser', 'llm-call']);
+    expect((await rows<{ capability: string }>('SELECT capability FROM runner_capabilities WHERE runner_id = ? AND capability NOT LIKE \'runner:%\' ORDER BY capability', runnerRow.id)).map((r) => r.capability)).toEqual(['authentication', 'create-pr', 'drivable-browser', 'llm-call']);
     // The declaration is the grant's role, said once, and the leg requiring create-pr runs:
     // before the fix `--capabilities` defaulted to agent-venue, which happened to pass this
     // clause — the narrowing tests below are where the default's absence matters.
@@ -1170,7 +1170,7 @@ describe('S-BTN-41 the runner', () => {
       const runner = (await rows<{ id: number }>('SELECT id FROM runners ORDER BY id DESC LIMIT 1'))[0];
       atClaim = runner
         ? await rows<{ declared: string; capabilities: string }>(`SELECT DISTINCT declared, (SELECT group_concat(capability) FROM (SELECT capability FROM runner_capabilities c WHERE c.runner_id = runner_capabilities.runner_id ORDER BY capability)) AS capabilities
-                                                                   FROM runner_capabilities WHERE runner_id = ?`, runner.id)
+                                                                   FROM runner_capabilities WHERE runner_id = ? AND capability NOT LIKE 'runner:%'`, runner.id)
         : [];
       return claim.call(api, body);
     };
@@ -1211,7 +1211,7 @@ describe('S-BTN-41 the runner', () => {
     // than the allow-list the key holds.
     expect(seen.beats.at(-1)).toEqual(['agent-venue', 'llm-call']);
     const [runnerRow] = await rows<{ id: number }>('SELECT id FROM runners');
-    expect((await rows<{ capability: string }>('SELECT capability FROM runner_capabilities WHERE runner_id = ? ORDER BY capability', runnerRow.id)).map((r) => r.capability))
+    expect((await rows<{ capability: string }>('SELECT capability FROM runner_capabilities WHERE runner_id = ? AND capability NOT LIKE \'runner:%\' ORDER BY capability', runnerRow.id)).map((r) => r.capability))
       .toEqual(['authentication', 'create-pr', 'drivable-browser', 'llm-call']);
     expect(await rows(`SELECT leg FROM claim_legs WHERE leg = 'build'`)).toHaveLength(1);
   }, 30_000);
@@ -1382,7 +1382,7 @@ describe('S-BTN-41 the runner', () => {
     api.heartbeat = async (body: Record<string, unknown>) => {
       // The heartbeat's own check, refused exactly as the server would (runnerApi.ts).
       const declaring = (body.capabilities ?? []) as string[];
-      if (declaring.some((c) => !grant.includes(c))) throw new BatonRefusal('forbidden', undefined, `this credential may not declare ${declaring.filter((c) => !grant.includes(c)).join(', ')}`, 403);
+      if (declaring.some((c) => !c.startsWith('runner:') && !grant.includes(c))) throw new BatonRefusal('forbidden', undefined, `this credential may not declare ${declaring.filter((c) => !c.startsWith('runner:') && !grant.includes(c)).join(', ')}`, 403);
       return { ...await beat.call(api, body), grant: { capabilities: grant } };
     };
     await runner.tick();
@@ -1429,7 +1429,7 @@ describe('S-BTN-41 the runner', () => {
     let grant = ['create-pr'];
     api.heartbeat = async (body: Record<string, unknown>) => ({
       ...await beat.call(api, body),
-      grant: { capabilities: ((body.capabilities as string[] | undefined) ?? []).length ? grant : ['create-pr'] },
+      grant: { capabilities: ((body.capabilities as string[] | undefined) ?? []).some((cap) => !cap.startsWith('runner:')) ? grant : ['create-pr'] },
     });
     await home.post({ 'T-1': placed('filed', [], [['build', 'ready']]) });
     expect(await runner.runOnce()).toMatchObject({ ticket: 'docs:T-1' });
@@ -1439,7 +1439,7 @@ describe('S-BTN-41 the runner', () => {
     grant = [];
     api.heartbeat = async (body: Record<string, unknown>) => {
       const declaring = (body.capabilities ?? []) as string[];
-      if (declaring.some((c) => !grant.includes(c))) throw new BatonRefusal('forbidden', undefined, 'this credential may not declare ' + declaring.join(', '), 403);
+      if (declaring.some((c) => !c.startsWith('runner:') && !grant.includes(c))) throw new BatonRefusal('forbidden', undefined, 'this credential may not declare ' + declaring.join(', '), 403);
       return { ...await beat.call(api, body), grant: { capabilities: grant } };
     };
     await runner.tick();

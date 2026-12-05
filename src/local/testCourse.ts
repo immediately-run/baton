@@ -1,5 +1,6 @@
 import { readScriptStamp } from '../runner/protocolStamp.mjs';
 import { protocolNeeds } from '../defaults/protocol-needs';
+import { runnerProtocolCapabilities } from '../shared/protocol.mjs';
 // testCourse.ts — `baton test-course <repository root> <course>` (BATON_SPEC §2d "A test kit, not a
 // deploy", R-BTN-64, R-BTN-65; R3-1248): what a home repository's CI runs on a PR that changes
 // `.baton/`. It is the local host, not a second implementation: the course file is checked by
@@ -508,7 +509,7 @@ export async function coreViolations(k: KitInput): Promise<KitViolation[]> {
     const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret)))].map((b) => b.toString(16).padStart(2, '0')).join('');
     const tx = <T>(f: () => T) => core.store.transaction(f);
     const take = async (cred: string) => {
-      const { runner_id } = await core.runners.heartbeat(cred, null, { hostname: cred, session_name: 'test-course', harness: 'claude-code', kind: 'vm', capabilities: ['agent-venue'], executor: { provides },
+      const { runner_id } = await core.runners.heartbeat(cred, null, { hostname: cred, session_name: 'test-course', harness: 'claude-code', kind: 'vm', capabilities: ['agent-venue', ...runnerProtocolCapabilities()], executor: { provides },
         model_id: 'anthropic/kit', lease_timeout_s: 3600, secret_hash: hash, courses: [{ repository: REPO, course: k.course, version: version.version }] }) as { runner_id: number };
       const { claim_id } = tx(() => core.claims.claim(runner_id, { request_id: cred, ticket_id: `${REPO}:KIT-1` })) as { claim_id: number };
       return { runner_id, claim_id };

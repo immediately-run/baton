@@ -117,7 +117,7 @@ export async function run(ctx) {
   const context = { ...ctx, signal: ctx.signal instanceof AbortSignal, raise: typeof ctx.raise === 'function' };
   if (!ctx.replay) writeFileSync(${JSON.stringify(join(this.dir, '.git', 'claim-context.json'))}, JSON.stringify(context));
   return { end: 'done', reached: 'filed', version: ${JSON.stringify(this.scriptVersion)}, replay: ctx.replay != null,
-           context, env_keys: Object.keys(env).sort(), has_token: env.MY_PROVIDER_TOKEN != null, my_token: env.MY_PROVIDER_TOKEN ?? null };
+           ...(env.CAPTURE_PROTOCOL_CONTEXT ? { context } : {}), env_keys: Object.keys(env).sort(), has_token: env.MY_PROVIDER_TOKEN != null, my_token: env.MY_PROVIDER_TOKEN ?? null };
 }
 export async function close() { return 'https://example.test/close'; }
 `);
@@ -382,7 +382,7 @@ export function handoff() { return null; }
       legs: (await rows<{ n: number }>('SELECT count(*) AS n FROM claim_legs'))[0].n,
     };
 
-    const out = await replay([]);
+    const out = await replay(['--env', 'CAPTURE_PROTOCOL_CONTEXT'], { CAPTURE_PROTOCOL_CONTEXT: '1' });
     expect(out.code).toBe(0);
     expect(out.report).toMatchObject({
       wrote_to_baton: false, run: 1, claim: expect.any(Number),
