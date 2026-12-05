@@ -1,4 +1,4 @@
-// reads/sync.ts — `repo.sync`, the mirror's view of one repository (BATON_SPEC §4.3 R-BTN-11,
+// reads/sync.ts — `repo.sync`, the sync view of one repository (BATON_SPEC §4.3 R-BTN-11,
 // R-BTN-62; §4.7 R-BTN-85; §16.1 R-BTN-28; B-201): the head with its source declaration, the
 // observation counter and an outstanding number's age, the sync's last recorded post, the
 // dispatches Baton sent for it, the held posts, the mode, the pending adoptions (an
@@ -138,7 +138,6 @@ export const SYNC_READS: ReadRoute[] = [
         last_post,
         dispatch: {
           sync_workflow: repo.sync_workflow || null,
-          mirror_workflow: repo.mirror_workflow ?? null,
           last_sync_dispatch_at: stamp?.last_dispatch_at ?? null,
           window: window ? { last_dispatch_at: window.last_dispatch_at, trailing_at: window.trailing_at } : null,
           last_resync_request_at: asked?.at ?? null,

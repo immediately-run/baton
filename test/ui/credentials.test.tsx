@@ -27,7 +27,7 @@ const answer = {
   ],
   settings: { repository_id: 'docs' },
   bars: [],
-  sync_keys: [{ fingerprint: FP2, role: 'sync', added_by: `admin:${FP}`, added_at: T }, { fingerprint: FP, role: 'mirror', added_by: `admin:${FP}`, added_at: T }],
+  sync_keys: [{ fingerprint: FP2, role: 'sync', added_by: `admin:${FP}`, added_at: T }],
   dependency_consents: [],
   not_built: { tokens: 'R-BTN-117', mcp_keys: 'B-124', check_runners: 'B-290', grant_acceptance: 'R-BTN-146', code_repo_consents: 'R-BTN-140' },
   server_time: T,
@@ -87,8 +87,8 @@ describe('the credential screens (B-199)', () => {
     mockFetch({ [GRANTS]: answer });
     const { container } = renderWithShell(<SyncKeysScreen {...at('repository/sync-keys')} />, { repos });
     await screen.findByRole('table', { name: 'Sync keys' });
-    expect(tableText(container, 'Sync keys').map((r) => r[1])).toEqual(['sync', 'mirror']);
-    expect(cliLines(container)).toEqual([COMMANDS.syncKeyAdd.line, COMMANDS.mirrorKeyAdd.line, COMMANDS.syncKeyRemove.line]);
+    expect(tableText(container, 'Sync keys').map((r) => r[1])).toEqual(['sync']);
+    expect(cliLines(container)).toEqual([COMMANDS.syncKeyAdd.line, COMMANDS.syncKeyRemove.line]);
     expectNoControl(container);
   });
 

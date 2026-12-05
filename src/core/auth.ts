@@ -55,7 +55,7 @@ const bearer = (req: Request) => {
 /**
  * The sync principal (R-BTN-15): a GitHub Actions OIDC token for this Baton — issuer and
  * audience (its own origin, R-BTN-56) checked here, before the core. Which repository it acts
- * for, and whether its workflow and branch are that repository's sync or mirror, the core
+ * for, and whether its workflow and branch are that repository's sync, the core
  * decides from its registry (`Registry.forSync`), so a token reaches only its own board.
  * Returns the claims that bind it.
  */
@@ -80,7 +80,7 @@ export async function verifySyncToken(req: Request, env: Config): Promise<SyncCl
  *  in the core by `Registry.forSync`, or GitLab CI `id_tokens`, bound by `Registry.forGitlab`. */
 export type SyncCredential =
   | ({ kind: 'github-actions' } & SyncClaims)
-  | { kind: 'gitlab-ci'; issuer: string; project_path: string; ref: string; ref_type: string; role: 'sync' | 'mirror' };
+  | { kind: 'gitlab-ci'; issuer: string; project_path: string; ref: string; ref_type: string };
 
 /** The GitLab issuers the deployment names (R-BTN-94's `BATON_FORGE_SECRETS`, `gitlab_issuer`): the
  *  Worker fetches a key set for these only, never for a token's own `iss`. */
@@ -92,7 +92,7 @@ export function gitlabIssuers(env: Config): string[] {
 /**
  * A sync's CI identity token (R-BTN-93), verified before the core: GitHub Actions OIDC as R-BTN-15
  * describes it, or a GitLab CI `id_tokens` JWT from an issuer the deployment lists, whose audience
- * names its role (`<origin>#sync` or `<origin>#mirror`). Which repository it is for, and whether it
+ * names its role (`<origin>#sync`). Which repository it is for, and whether it
  * passes for it, the core decides from its registry.
  */
 export async function verifySyncCredential(req: Request, env: Config): Promise<SyncCredential> {
@@ -109,17 +109,18 @@ export async function verifySyncCredential(req: Request, env: Config): Promise<S
   const keys = testKeys(env, env.TEST_GITLAB_JWKS) ?? remote(`${iss}/oauth/discovery/keys`);
   let claims: Record<string, unknown>;
   try {
-    ({ payload: claims } = await jwtVerify(token, keys, { issuer: iss, audience: [`${env.BATON_ORIGIN}#sync`, `${env.BATON_ORIGIN}#mirror`] }));
+    ({ payload: claims } = await jwtVerify(token, keys, { issuer: iss, audience: `${env.BATON_ORIGIN}#sync` }));
   } catch (e) {
     throw verifyFailure(e, 'GitLab CI');
   }
+  // Previously a token naming both audiences was refused; do not broaden that acceptance.
   const aud = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
-  const roles = (['sync', 'mirror'] as const).filter((r) => aud.includes(`${env.BATON_ORIGIN}#${r}`));
+  if (aud.includes(`${env.BATON_ORIGIN}#mirror`)) throw new BatonError('forbidden', 'a retired mirror audience cannot sync');
   const { project_path, ref, ref_type } = claims;
-  if (roles.length !== 1 || typeof project_path !== 'string' || typeof ref !== 'string' || typeof ref_type !== 'string') {
-    throw new BatonError('forbidden', 'the GitLab token names no one role, project, ref and ref type');
+  if (typeof project_path !== 'string' || typeof ref !== 'string' || typeof ref_type !== 'string') {
+    throw new BatonError('forbidden', 'the GitLab token does not name a project, ref and ref type');
   }
-  return { kind: 'gitlab-ci', issuer: iss, project_path, ref, ref_type, role: roles[0] };
+  return { kind: 'gitlab-ci', issuer: iss, project_path, ref, ref_type };
 }
 
 type AccessVerification = { email: string } | { reason: 'not-configured' | 'no-assertion' | 'unverified' };

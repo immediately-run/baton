@@ -43,8 +43,7 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
     to Baton, not in it, and goes to the owner.
   - **Legacy, removed with its code.** What remains of coordinating through git is marked legacy
     where it is specified, is never extended, and leaves with the work that retires each (B-176,
-    B-178): the next-free scans of git; the cutover and
-    the mirror, which serve a repository that coordinated its claims through git before Baton
+    B-178): the next-free scans of git; the cutover, which serves a repository that coordinated its claims through git before Baton
     (§16); and every passage elsewhere that serves only one of these. A collision one still produces is caught by the sync's duplicate-id
     refusal (R-BTN-74, R-BTN-147) or at merge.
 
@@ -155,9 +154,8 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
   A status change under a held claim is an activity (`status-write`), not an end.
 - **R-BTN-18 (no git fallback).** `status: built` One lock server per repository (R-BTN-56): a session that
   cannot reach Baton does not claim, and one whose lease is lost (R-BTN-6) stops.
-- **R-BTN-36 (git never records the holder).** `status: retiring B-289` Legacy, removed with its code (R-BTN-193). Nothing
-  a mirror or export writes to git (§16) names a session, runner id or hostname; a runner appears
-  only as a claim id.
+- **R-BTN-36 (git never records the holder).** `status: retiring B-289` Baton does not write
+  its claim holders to git (R-BTN-193).
 - **R-BTN-45 (Baton advises; its gates protect the lock, not the work).** `status: built` Baton **recommends**,
   the runner **decides**. Recommendations (R-BTN-61) list the legs a runner may take in Baton's
   default order with Baton's own advice (§6) and the course's opaque fields and hand-off. The

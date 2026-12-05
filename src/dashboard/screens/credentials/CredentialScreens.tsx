@@ -146,13 +146,13 @@ export function SyncKeysScreen({ params }: ScreenProps) {
   const read = useGrants(params.repository);
   return (
     <>
-      <PageHeader title="Sync keys" sub="The keys this repository’s sync and mirror prove themselves with, each in one role." />
+      <PageHeader title="Sync keys" sub="The keys this repository’s sync uses to sign its requests." />
       <ReadGate read={read} entity="repository" id={params.repository}>
         {(data) => {
           const keys = listOf<SyncKeyRow>(data.sync_keys);
           return (
             <>
-              <HowToChange ids={['syncKeyAdd', 'mirrorKeyAdd', 'syncKeyRemove']} />
+              <HowToChange ids={['syncKeyAdd', 'syncKeyRemove']} />
               <Section title="Sync keys" count={keys.length}>
                 <Table<SyncKeyRow>
                   label="Sync keys"

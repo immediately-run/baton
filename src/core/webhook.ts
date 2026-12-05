@@ -28,9 +28,6 @@ export const DISPATCH_WINDOW_MS = 30_000;
 export const DELIVERY_TTL_MS = 24 * 3_600_000;
 /** R-BTN-94: the interval between sync backstop dispatches. */
 export const SYNC_STALE_MS = 10 * 60_000;
-/** The mirror's commit identity (§12): its pushes are Baton's own work. */
-export const MIRROR_EMAIL = 'baton-mirror@immediately.run';
-export const ACTIONS_BOT = 'github-actions[bot]';
 
 /** A send's stamp. */
 const STAMP_UPSERT = `INSERT INTO webhook_syncs (repository_id, last_dispatch_at) VALUES (?, ?)
@@ -212,7 +209,7 @@ function pickPush(payload: unknown): PushDelivery | undefined {
   return { ...base, commits: out, ...(incomplete || !out.some((c) => c.sha === after) ? { truncated: true } : {}) };
 }
 
-interface Registered { id: string; github: string; sync_workflow: string; mirror_workflow: string | null }
+interface Registered { id: string; github: string; sync_workflow: string }
 
 /** What the core does with a delivery. */
 export type DeliveryOutcome =
@@ -242,8 +239,7 @@ export class Webhooks {
     if (this.rows('SELECT 1 FROM webhook_deliveries WHERE delivery_id = ?', d.id).length) return { outcome: 'duplicate' };
     this.c.store.exec('INSERT INTO webhook_deliveries (delivery_id, received_at) VALUES (?, ?)', d.id, now);
     // B-126 (R-BTN-194): the push's own record, kept for the 24 hours a sync needs to accept the
-    // head it moved — before anything drops the delivery as a duplicate of Baton's own work: a
-    // mirror push moves the default branch too, and its pusher is recorded like any other.
+    // head it moved.
     if (d.push) {
       this.c.store.exec('DELETE FROM push_deliveries WHERE received_at < ?', now - DELIVERY_TTL_MS);
       this.c.store.exec(
@@ -256,7 +252,7 @@ export class Webhooks {
     }
     const full = d.repository.toLowerCase();
     // The App serves github.com repositories alone (R-BTN-92, round 1 of R3-1262).
-    const registered = this.rows<Registered>(`SELECT id, github, sync_workflow, mirror_workflow FROM repositories
+    const registered = this.rows<Registered>(`SELECT id, github, sync_workflow FROM repositories
        WHERE retired_at IS NULL AND forge = ? AND lower(web_base) = ? || '/' || lower(github)`, DEFAULT_FORGE, FORGE_SHAPES[DEFAULT_FORGE].defaultOrigin);
     if (this.ownWork(d, full, registered)) return { outcome: 'own-work' };
     // B-134's control: every push delivery — a duplicate was dropped above, Baton's own work
@@ -374,15 +370,9 @@ export class Webhooks {
     return at == null ? null : at + SYNC_STALE_MS + 1;
   }
 
-  /** A workflow_run of a registered repository's own sync or mirror workflow, or a push by the
-   *  Actions bot whose head commit is the mirror's: Baton's own work, so a sync never
-   *  triggers the next. */
+  /** A sync's own workflow_run must not trigger the next sync. */
   private ownWork(d: Delivery, full: string, registered: Registered[]): boolean {
-    if (d.event === 'workflow_run') {
-      return registered.some((r) => r.github.toLowerCase() === full && (d.workflow_path === r.sync_workflow || d.workflow_path === r.mirror_workflow));
-    }
-    if (d.event === 'push') return d.pusher === ACTIONS_BOT && d.author_email === MIRROR_EMAIL;
-    return false;
+    return d.event === 'workflow_run' && registered.some((r) => r.github.toLowerCase() === full && d.workflow_path === r.sync_workflow);
   }
 
   /** The registered repositories whose tickets name `full` — their home, or their `repos:`:
