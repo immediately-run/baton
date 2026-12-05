@@ -18,6 +18,18 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
+- **2026-12-05 — R-BTN-131, R-BTN-24: a fix of a red tree that moved retests it without an agent (B-495).** Rules
+  changed: R-BTN-24 (a claim's `previous_attempts` legs carry the `evidence` their finishing advance or end passed)
+  and `create-pr`'s test gate under R-BTN-131 (`docs/standard-courses.mdx`). A `fix` after a red home gate now
+  reads the red from Baton's record, the last finished `run-tests` run's marker, and compares the merge candidate
+  with the tree that marker names. A different tree reaches `fixed` with `run-tests` next and starts no agent; the
+  same tree runs the agent under B-231's check, which now holds whatever red markers the branch carries, so a
+  hand-written marker naming another tree no longer switches it off. On 2026-12-04, B-380 (#617) and B-392 (#628)
+  were held at `fixed` after the owner's decisions were pushed by hand, because the check compared the branch only
+  with the stub's own merge. The same entry records an end that changed without one: B-347 (#460, 2026-11-27)
+  moved B-231's no-push end from `cannot-finish:transient` to `cannot-finish:blocked`, held at once, and left the
+  contract text and this history unchanged. Scenario S-BTN-380 covers it. The owner, 2026-12-05 (in a Claude Code
+  session): D1 (a) of `spec/proposals/green-fix-routing.md`, and "Yes" to building B-495 by hand.
 - **2026-12-04 — R-BTN-74: a file with Dibber's `page` marker is a page, not a ticket (B-482).** Rule changed:
   R-BTN-74 (the markdown source, and the project pages the sections check does not judge). Dibber marks a page
   `page: project` (its R-DIB-1); a file with an `id`, a `status` and no `page` is a ticket. Baton's two project

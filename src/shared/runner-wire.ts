@@ -52,7 +52,7 @@ export interface ClaimAnswer {
     ended_at: number | null;
     ended_at_sha?: string;
     resume: unknown;
-    legs: { leg: string; run_id?: string; from: string; reached: string | null; outcome: string }[];
+    legs: { leg: string; run_id?: string; from: string; reached: string | null; outcome: string; evidence?: string }[];
   }[];
 }
 

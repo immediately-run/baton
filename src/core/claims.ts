@@ -1903,11 +1903,14 @@ export class Claims {
     };
   }
 
-  /** The legs a claim ran, in order (R-BTN-24, R-BTN-63). */
+  /** The legs a claim ran, in order (R-BTN-24, R-BTN-63), each with the evidence its finishing
+   *  advance or end passed: B-495's fix reads the red gate's marker from Baton's record, never
+   *  from a branch an agent can write. */
   private legsOf(claimId: number) {
-    return this.rows<{ seq: number; leg: string; run_id: string | null; from_station: string; to_station: string | null; finished_at: number | null; abandoned_at: number | null }>(
-      'SELECT seq, leg, run_id, from_station, to_station, finished_at, abandoned_at FROM claim_legs WHERE claim_id = ? ORDER BY seq', claimId)
-      .map((l) => ({ leg: l.leg, ...(l.run_id ? { run_id: l.run_id } : {}), from: l.from_station, reached: l.to_station, outcome: l.finished_at != null ? 'finished' : l.abandoned_at != null ? 'abandoned' : 'running' }));
+    return this.rows<{ seq: number; leg: string; run_id: string | null; from_station: string; to_station: string | null; finished_at: number | null; abandoned_at: number | null; evidence: string | null }>(
+      'SELECT seq, leg, run_id, from_station, to_station, finished_at, abandoned_at, evidence FROM claim_legs WHERE claim_id = ? ORDER BY seq', claimId)
+      .map((l) => ({ leg: l.leg, ...(l.run_id ? { run_id: l.run_id } : {}), from: l.from_station, reached: l.to_station, outcome: l.finished_at != null ? 'finished' : l.abandoned_at != null ? 'abandoned' : 'running',
+        ...(l.evidence ? { evidence: l.evidence } : {}) }));
   }
 
   /** B-190 (R-BTN-84, §14's `GET …/legs/{leg}/runs`): one leg's runs of a ticket, oldest first —
