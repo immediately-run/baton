@@ -4021,3 +4021,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** The first live test of B-495 after #691. Also: B-503's review approved (next merge); B-369 next review; B-513's implement released cannot-finish:transient ("could not read PRs ... forge answered an invalid PR update order"); R3-1264 claimed for implement and opened its PR
 - **Resolution:** B-452's fix leg (23:57) ended "Retest, no agent (B-495): the candidate moved since the red at 708a3fddf8e8", reached fixed, next run-tests; its archive shows the stub's result only. Sync 47581605449: B-452 ready for run-tests. Retried B-400 and B-492 with the owner key (ready for fix). B-392 and B-380 not retried: the auto-mode classifier refused a call that bundled them, since the standing prompt holds them for the fix-routing session; put to the owner
 - **Autonomous handling:** -
+
+## 2026-12-06 00:48 — Sync for B-503's approval
+
+- **Host:** bering
+- **Tickets:** B-503, B-477, R3-1264, B-371
+- **Why it was needed:** B-503's review approved #685 at fcf54696 and it sat unconfirmed through one sync. B-477's review asked for changes (round 3); R3-1264's first run-tests red, in fix; B-371 retesting
+- **Resolution:** dispatched baton-sync (run 47584261971): B-503 ready for merge
+- **Autonomous handling:** -
