@@ -60,11 +60,7 @@ export interface ApiOptions {
 
 /** The auth a production runner uses: the machine's key (`BATON_KEY_FILE`, or `BATON_KEY`,
  * a cloud environment's secret this run's caller materialises through `keyWriter`), else the
- * transition's `BATON_TOKEN`. A runner with none cannot talk to Baton (§6.4).
- *
- * B-97: the `IR_BATON_*` spellings of the transition are gone — the release dropped them. A
- * runner handed one reads no credential and stops at the error below, naming the names it
- * reads; the variables are simply unknown, never silently honoured. */
+ * transition's `BATON_TOKEN`. A runner with none cannot talk to Baton (§6.4). */
 export function envAuth(env: NodeJS.ProcessEnv, keyWriter?: (material: string) => string): Auth {
   const keyFile = env.BATON_KEY_FILE;
   const key = env.BATON_KEY;

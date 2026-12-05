@@ -395,7 +395,9 @@ export class Admin {
         if (fp && owners.some((o) => o.fingerprint === fp)) throw new BatonError('conflict', 'a key is named both as an owner key and as a sync key (R-BTN-57)');
       }
       // registerWithKeys runs its own transaction; the owners follow in another, after it.
-      await this.c.registry.registerWithKeys(registration, actor, this.c.adminKeys());
+      // New registrations start cut over. Keep the explicit legacy opt-out until the server's
+      // adoption paths retire; the insert-only deployment seed has its own existing defaults.
+      await this.c.registry.registerWithKeys({ cut_over: true, ...registration }, actor, this.c.adminKeys());
       this.c.store.transaction(() => {
         for (const o of owners) {
           this.mayOwn(o.fingerprint, admins);
