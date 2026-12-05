@@ -1,9 +1,9 @@
 ---
 id: B-512
-status: in-progress
+status: in-review
 topics: [baton]
 owns: {}
-prs: []
+prs: [https://github.com/immediately-run/baton/pull/690]
 title: "B-512 — Dibber's coordinator prints the whole ticket id, and Baton pins the Dibber that takes it"
 depends_on: []
 order: 1311
@@ -62,3 +62,5 @@ _filed 2026-12-05. The id is the next free number by the offline scan (`node cli
 _2026-12-05: claimed by Claude._
 
 _2026-12-05: `--coordinator` prints a ticket kind's whole id through `printOf` (`ticket-B` → `B-4`) and another kind's number; `DIBBER_VERSION` is 0.6.0 and the standard sources are regenerated with it (the home legs under `.baton/courses/create-pr/` are the owner's resync); `baton repo init` says when `.baton/baton.json` pins a dibber older than 0.6.0. R-BTN-199, R-BTN-74 and S-BTN-234 amended, with the history entry. Published Dibber 0.6.0, run in a copy of this store with a stand-in coordinator printing `B-9001` (B-512 is taken here), filed `tickets/B-9001.md` and `dibber check` passed. S-BTN-43's fixture parent gains a status: Dibber 0.5 and later read a file with no status as no ticket._
+
+_2026-12-05: in-review, https://github.com/immediately-run/baton/pull/690._
