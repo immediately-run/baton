@@ -3805,3 +3805,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** #669's second CI run passed vitest and failed check:spec: docs/plans/handoff-2026-12-03-baton-born-tickets.mdx (merged by the supervisor in #612 with only check:wiki and link-spec-refs run) cited a proposal's section 12 and R-BTN-89 with only a comma between, read as a BATON_SPEC section claim ([R-BTN-89](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-5) is [§6.5](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-5)). main's npm test was red from #612 until #671
 - **Resolution:** #671 rewords and links the rule (check:spec, check:wiki, link-spec-refs, tickets check, model:links, check:api all pass), merged with the guard at 0 as 81904a0d; main merged into #669 (head b8e3ed2a, docs and tickets only); the watcher merges it on green CI, main unchanged and guard 0. Lesson widened to every post-vitest check
 - **Autonomous handling:** -
+
+## 2026-12-05 13:10 — #669 (B-490) merged
+
+- **Host:** bering
+- **Tickets:** B-490
+- **Why it was needed:** The owner's yes to the fresh-connection retry
+- **Resolution:** the watcher merged #669 at b8e3ed2a on green CI (third run, after #670 and #671 repaired main), main unchanged since the check and the guard at 0; the run-tests bundle on main carries the fresh dispatcher. Removed the b490 worktree. Next: watch draft-ready on run-tests legs claimed from now
+- **Autonomous handling:** -
