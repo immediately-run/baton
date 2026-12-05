@@ -3917,3 +3917,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** The owner, 2026-12-05: "land it by hand". B-501's fix leg had meanwhile run on an unchanged head, pushed nothing and been held non-retryable:blocked (B-231), as expected
 - **Resolution:** pushed 49ab38c9 to #679 (B-501 unclaimed): main merged in, the spec history entry the leg left for the owner (titled R-BTN-188 so check:spec reads it), the ticket archived (status done, links ../../, B-290's link pointed at the archive) and docs/review/B-501-round-1.mdx. check:spec, check:wiki, link-spec-refs, tickets check, model:links and check:api pass; the full suite runs alone; the merge follows on green CI and suite, main unchanged at 902623aa and the guard at 0
 - **Autonomous handling:** -
+
+## 2026-12-05 17:51 — B-452 exhausts on fix timeouts; B-501's second fix push refused
+
+- **Host:** bering
+- **Tickets:** B-452, B-501, B-477, B-492, B-369, B-400
+- **Why it was needed:** B-452's last fix attempt released leg-timeout (about 3 h) and it is held attempts-exhausted; B-140 waits on it. B-501's second fix leg (17:39:58 to 17:40:15 CET, before the hand landing commit 49ab38c9 at 17:48) tried to push 90c971f4 and GitHub refused it ("fatal error in commit_refs_rules"); B-501 stays held blocked, and its branch head is the hand commit. B-477 and B-492 green; both reviews asked for changes. B-369 claimed for implement
+- **Resolution:** dispatched baton-sync (run 47544315791) for B-400. B-452's retry put to the owner
+- **Autonomous handling:** -
