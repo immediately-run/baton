@@ -504,7 +504,7 @@ export function workHeadAttestations(tickets: TicketsResult['tickets'], facts: P
     if (closed.has(ticket.id)) return [];
     const matching = open.filter((f) => ticketOwns(ticket, f, patterns, repository));
     const head = matching.length === 1 ? matching[0].headSha ?? matching[0].headOid : null;
-    if (head) return [{ type: 'std:work-head@1', ticket: ticket.id, value: { head } }];
+    if (head && /^[0-9a-f]{40}$/.test(head)) return [{ type: 'std:work-head@1', ticket: ticket.id, value: { head } }];
     return matching.length ? [] : [{ type: 'std:work-head@1', ticket: ticket.id, value: { head: at, base: true } }];
   });
 }

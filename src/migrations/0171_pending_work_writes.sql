@@ -15,3 +15,11 @@ CREATE TABLE work_run_reservations (
   run_id TEXT NOT NULL UNIQUE,
   PRIMARY KEY (ticket_id, leg)
 );
+
+CREATE VIEW work_attestation_status AS
+SELECT a.*, (a.revoked_at IS NOT NULL
+  OR EXISTS (SELECT 1 FROM credentials c WHERE c.revoked_at IS NOT NULL AND c.id = CASE WHEN a.writer_class = 'baton' THEN json_extract(a.value_json, '$.runner_key') ELSE a.writer_key END)
+  OR EXISTS (SELECT 1 FROM human_keys h WHERE h.fingerprint = a.writer_key AND h.revoked_at IS NOT NULL)
+  OR (a.writer_class = 'owner' AND NOT EXISTS (SELECT 1 FROM repository_owners o WHERE o.repository_id = a.repository_id AND o.fingerprint = a.writer_key AND o.removed_at IS NULL))
+  OR EXISTS (SELECT 1 FROM sync_keys s WHERE s.fingerprint = a.writer_key AND s.revoked_at IS NOT NULL)) AS revoked
+FROM attestations a;

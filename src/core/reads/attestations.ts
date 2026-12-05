@@ -4,7 +4,6 @@
 //
 // Work records and the legacy answer/arrival/evidence projections share one timeline.
 import { ARRIVAL_TYPE, EVIDENCE_TYPE } from '../outsideWork';
-import { WORK_REVOKED } from '../attestations';
 import { BatonError } from '../http';
 import { DECISION_TYPE_NAME, TICKET_ID } from '../validate';
 import { answerWord } from './conditions';
@@ -44,39 +43,31 @@ export const ATTESTATION_READS: ReadRoute[] = [
       }
       const after = cursorOf<[number, number]>(cx, call);
       if (after !== null && !(Array.isArray(after) && after.length === 2 && after.every((n) => Number.isSafeInteger(n)))) throw new BatonError('invalid-params', 'cursor: the previous page’s');
-      const where: string[] = ['1 = 1'];
-      const params: unknown[] = [repository, repository, repository, repository];
-      if (q.live === '1') {
-        where.push('revoked_at IS NULL AND superseded_by IS NULL AND (lapses_at IS NULL OR lapses_at > ?)');
-        params.push(cx.now());
-      }
-      if (q.type !== undefined) { where.push('type = ?'); params.push(q.type); }
-      if (subject !== null) {
-        where.push('ticket_id = ?');
-        params.push(subject);
-      }
-      if (after !== null) {
-        where.push('(at < ? OR (at = ? AND seq < ?))');
-        params.push(after[0], after[0], after[1]);
-      }
+      const liveAt = q.live === '1' ? cx.now() : null;
+      const type = q.type ?? null;
+      const [afterAt, afterSeq] = after ?? [null, null];
       const limit = 100;
       const rows = cx.sql<{ seq: number; at: number; ticket_id: string; actor: string; detail_json: string | null; type: string; work_id: number | null; subject_json: string | null; lapses_at: number | null; revoked_at: number | null; superseded_by: number | null }>(
         `SELECT * FROM (
-          SELECT seq * 4 AS seq, at, ticket_id, actor, detail_json, '${DECISION_TYPE_NAME}' AS type,
-            NULL AS work_id, NULL AS subject_json, NULL AS lapses_at, NULL AS revoked_at, NULL AS superseded_by
+          SELECT seq * 4 AS seq, at, ticket_id, actor, detail_json, ? AS type,
+            NULL AS work_id, NULL AS subject_json, NULL AS lapses_at, NULL AS revoked_at, NULL AS superseded_by, 0 AS revoked
             FROM events WHERE repository_id = ? AND kind = 'question-answered'
           UNION ALL
           SELECT h.id * 4 + 1, h.at, h.ticket_id, 'sync',
-            json_object('ref', json_extract(h.detail_json, '$.ref'), 'leg', h.leg, 'reached', h.reached, 'next', h.next_leg), '${ARRIVAL_TYPE}', NULL, NULL, NULL, NULL, NULL
+            json_object('ref', json_extract(h.detail_json, '$.ref'), 'leg', h.leg, 'reached', h.reached, 'next', h.next_leg), ?, NULL, NULL, NULL, NULL, NULL, 0
             FROM tickets t JOIN ticket_history h ON h.ticket_id = t.id
             WHERE t.repository_id = ? AND h.kind = 'fact-arrival' AND json_extract(h.detail_json, '$.outside') = 1
           UNION ALL
-          SELECT e.insertion_order * 4 + 2, e.found_at, e.ticket_id, 'sync', json_object('ref', e.ref, 'kind', e.kind, 'leg', e.leg), '${EVIDENCE_TYPE}', NULL, NULL, NULL, NULL, NULL
+          SELECT e.insertion_order * 4 + 2, e.found_at, e.ticket_id, 'sync', json_object('ref', e.ref, 'kind', e.kind, 'leg', e.leg), ?, NULL, NULL, NULL, NULL, NULL, 0
             FROM tickets t JOIN ticket_evidence e ON e.ticket_id = t.id WHERE t.repository_id = ?
           UNION ALL
           SELECT id * 4 + 3, at, ticket_id, writer_class || ':' || writer_key, value_json, type,
-            id, subject_json, lapses_at, revoked_at, superseded_by FROM attestations a WHERE repository_id = ?${q.live === '1' ? ` AND NOT ${WORK_REVOKED}` : ''}
-        ) WHERE ${where.join(' AND ')} ORDER BY at DESC, seq DESC LIMIT ?`, ...params, limit + 1);
+            id, subject_json, lapses_at, revoked_at, superseded_by, revoked FROM work_attestation_status WHERE repository_id = ?
+        ) WHERE (? IS NULL OR (NOT revoked AND superseded_by IS NULL AND (lapses_at IS NULL OR lapses_at > ?)))
+          AND (? IS NULL OR type = ?) AND (? IS NULL OR ticket_id = ?)
+          AND (? IS NULL OR at < ? OR (at = ? AND seq < ?)) ORDER BY at DESC, seq DESC LIMIT ?`,
+        DECISION_TYPE_NAME, repository, ARRIVAL_TYPE, repository, EVIDENCE_TYPE, repository, repository,
+        liveAt, liveAt, type, type, subject, subject, afterAt, afterAt, afterAt, afterSeq, limit + 1);
       const p = pageOf(cx, call, rows, (last) => [last.at, last.seq], limit);
       return {
         attestations: p.items.map((e) => {

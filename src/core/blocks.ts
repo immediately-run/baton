@@ -200,13 +200,13 @@ export class Blocks {
     this.write(ids.map((t) => t.id), ['attestation']);
   }
 
-  lapseAttestations(): number | null {
+  lapseAttestations(scheduleNext = true): number | null {
     const now = this.c.now();
     const pending = 'lapses_at IS NOT NULL AND lapse_refreshed = 0 AND superseded_by IS NULL AND revoked_at IS NULL';
     const due = this.rows<{ id: number; ticket_id: string }>(`SELECT id, ticket_id FROM attestations WHERE ${pending} AND lapses_at <= ?`, now);
     for (const { id } of due) this.c.store.exec('UPDATE attestations SET lapse_refreshed = 1 WHERE id = ?', id);
     if (due.length) this.write(new Set(due.map((a) => a.ticket_id)), ['attestation']);
-    return this.rows<{ lapses_at: number }>(`SELECT lapses_at FROM attestations WHERE ${pending} AND lapses_at > ? ORDER BY lapses_at LIMIT 1`, now)[0]?.lapses_at ?? null;
+    return scheduleNext ? this.rows<{ lapses_at: number }>(`SELECT lapses_at FROM attestations WHERE ${pending} AND lapses_at > ? ORDER BY lapses_at LIMIT 1`, now)[0]?.lapses_at ?? null : null;
   }
 
   positionChanged(id: string) {
