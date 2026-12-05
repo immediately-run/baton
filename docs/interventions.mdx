@@ -3749,3 +3749,67 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** The owner, 2026-12-05: "1 split 2 yes" (split B-288; build the fresh-connection retry by hand). B-288 had one automatic attempt left, due at about 09:55 CET
 - **Resolution:** #664 set B-288 to deferred (merged with the guard at 0; the repository runs no checks on a tickets-only PR, check:wiki passed locally); the push sync took it off the board before the attempt. A subagent builds B-490 (the repeat on a fresh connection) in its own worktree; the split of B-288 follows in its own PR
 - **Autonomous handling:** -
+
+## 2026-12-05 11:37 — Records and handoffs on main; B-288 split
+
+- **Host:** bering
+- **Tickets:** B-288, B-491, B-492, B-493, B-494
+- **Why it was needed:** The owner, 2026-12-05: "Please ensure all interventions and learnings make it to origin/main", and "1 split"
+- **Resolution:** merged, each with the guard at 0 and check:wiki and link-spec-refs passing on their combined merge: #665 (this record and lessons to 2026-12-05) as ab1886f1, #652 (the fix-routing handoff) as 8dd9554c, #612 (the 2026-12-03 handoffs) as 76a0aeb4. #667 split B-288 into B-491 (runner and CLI), B-492 (mirror), B-493 (cutover, after B-491) and B-494 (legacy kind and migration, after B-492 and B-493; needs the owner's instance read) and made B-288 depend on all four; merged as 8c5f2e5a. Its push sync failed ("Unterminated string in JSON at position 218454", a truncated answer); a dispatched sync (run 47510212056) passed: B-491 and B-492 ready, B-288, B-493, B-494 wait for dependencies
+- **Autonomous handling:** -
+
+## 2026-12-05 11:47 — B-400's implement finishes on its third attempt
+
+- **Host:** bering
+- **Tickets:** B-400, B-291, B-490
+- **Why it was needed:** B-400's implement reached pr-open (after two leg-timeouts) and is in run-tests. B-291's second review asked for changes (fix now). B-490's build still running its suite (no PR yet); available memory 5 GB while it runs
+- **Resolution:** none needed
+- **Autonomous handling:** -
+
+## 2026-12-05 12:08 — B-490 built by hand (#669); merging on green CI
+
+- **Host:** bering
+- **Tickets:** B-490
+- **Why it was needed:** The owner, 2026-12-05: "2 yes" (build the fresh-connection retry). A subagent built #669 (head 94f58873): rest.ts repeats a payload-less request on a new instance of undici's global dispatcher class (Symbol.for undici.globalDispatcher.1), an empty pool, closed after the answer; in the Worker, or when it cannot be built, the repeat goes as in B-489. S-BTN-379 extended with a real node:http server that destroys pooled connections: 3/3 fail with B-489's repeat, 5/5 pass with this. Full npm test on the branch (base 880b4a11): only S-BTN-12's three timeouts and one S-BTN-105 hook timeout under load; both files 40/40 and 9/9 alone. Bundles regenerated; create-pr legs cmp-identical to the standard but for adjudicate.md, merge.md and review.md. main has since moved only in docs/ and tickets/. Reviewed the rest.ts diff
+- **Resolution:** watcher merges at 94f58873 on green CI, guard 0 and main unchanged since the check (it refuses if main moves: the lesson of #659)
+- **Autonomous handling:** -
+
+## 2026-12-05 12:17 — B-400's first run-tests red on a create-pr-forge timeout
+
+- **Host:** bering
+- **Tickets:** B-400, B-291, B-490
+- **Why it was needed:** B-400's first run-tests was red; the archived tail names one failure, a vitest timeout in create-pr-forge.test.ts ("merge retries and verification against a fake forge > when GitHub merged into staging, not main"), the S-BTN-12 file under load, so likely the host's. It went to fix. B-291's fix finished; retesting. #669 (B-490) CI still pending; its watcher waits
+- **Resolution:** none; if B-400's fix pushes nothing and blocks (B-231), it joins B-380 and B-392 for the green-fix-routing session rather than a hand push
+- **Autonomous handling:** -
+
+## 2026-12-05 12:26 — My split tickets broke main's ticket check; fixed by #670
+
+- **Host:** bering
+- **Tickets:** B-491, B-492, B-493, B-494, B-490
+- **Why it was needed:** #669's CI failed only S-BTN-172 and S-BTN-189: baton tickets check found B-491 to B-494 (filed by #667, merged with no CI and only check:wiki run) without Trust and Invariants sections
+- **Resolution:** #670 added both sections (tickets check clean; the two scenarios 11/11 locally), merged with the guard at 0 as ef6a1f8e; main merged into #669 (docs and tickets only since its suite), head 0cea7a7d; a watcher merges it on green CI with main unchanged and the guard at 0. Lesson added
+- **Autonomous handling:** -
+
+## 2026-12-05 12:47 — B-291 red on the ticket check my split broke
+
+- **Host:** bering
+- **Tickets:** B-291, B-400, B-490 (#669)
+- **Why it was needed:** B-291's run-tests (run 4, on its merge with main before #670) was red on S-BTN-189 alone: the ticket check finding B-491 to B-494 without Trust and Invariants, the supervisor's error, not B-291's. Its fix leg should merge main (now fixed by #670) and retest. B-400's fix finished (reached fixed, so it pushed) and it retests. #669's CI still pending
+- **Resolution:** none; watch that B-291's fix ends merge-only and its next run-tests is green, not blocked (B-231)
+- **Autonomous handling:** -
+
+## 2026-12-05 12:52 — #612's handoff broke check:spec; fixed by #671
+
+- **Host:** bering
+- **Tickets:** B-490 (#669)
+- **Why it was needed:** #669's second CI run passed vitest and failed check:spec: docs/plans/handoff-2026-12-03-baton-born-tickets.mdx (merged by the supervisor in #612 with only check:wiki and link-spec-refs run) cited a proposal's section 12 and R-BTN-89 with only a comma between, read as a BATON_SPEC section claim ([R-BTN-89](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-5) is [§6.5](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-5)). main's npm test was red from #612 until #671
+- **Resolution:** #671 rewords and links the rule (check:spec, check:wiki, link-spec-refs, tickets check, model:links, check:api all pass), merged with the guard at 0 as 81904a0d; main merged into #669 (head b8e3ed2a, docs and tickets only); the watcher merges it on green CI, main unchanged and guard 0. Lesson widened to every post-vitest check
+- **Autonomous handling:** -
+
+## 2026-12-05 13:10 — #669 (B-490) merged
+
+- **Host:** bering
+- **Tickets:** B-490
+- **Why it was needed:** The owner's yes to the fresh-connection retry
+- **Resolution:** the watcher merged #669 at b8e3ed2a on green CI (third run, after #670 and #671 repaired main), main unchanged since the check and the guard at 0; the run-tests bundle on main carries the fresh dispatcher. Removed the b490 worktree. Next: watch draft-ready on run-tests legs claimed from now
+- **Autonomous handling:** -
