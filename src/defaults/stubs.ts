@@ -1,3 +1,6 @@
+import { protocolStamp } from '../shared/protocol.mjs';
+import { legProtocolIds, protocolSchemaResolver, withProtocolNeeds } from './protocol-needs';
+import { courseSchemas } from './sync';
 // Build standalone leg modules and ejected defaults (R-BTN-131), for init and for npm pack.
 import { createHash } from 'node:crypto';
 import { copyFileSync, cpSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
@@ -173,7 +176,8 @@ export const runnerLegs = (b: BuiltIn): string[] =>
 /** The source bytes init writes and --check expects: build from this checkout, or read the
  * published package's prebuilt copy. Never load the repository's own stub to compare it. */
 export async function stubBytes(b: BuiltIn, leg: string): Promise<Buffer> {
-  return fromSource() ? bundleSource(stubSource(b, leg)) : readFileSync(prebuilt('stubs', b.id, `${leg}.mjs`));
+  return fromSource() ? Buffer.concat([Buffer.from(protocolStamp(legProtocolIds(b.id, leg))), await bundleSource(stubSource(b, leg))])
+    : readFileSync(prebuilt('stubs', b.id, `${leg}.mjs`));
 }
 
 /** A leg stub, bundled with its `close`: from source in a checkout, else build:cli's copy. */
@@ -204,11 +208,27 @@ export async function standardSourceFiles(b: BuiltIn): Promise<Map<string, Buffe
 }
 
 /** Regenerate the committed source trees. No consumer needs esbuild to read a pin. */
-export async function writeStandardSources(): Promise<void> {
+export async function writeStandardSources({ homeCreatePr = false } = {}): Promise<void> {
   for (const b of BUILT_INS) {
     const dir = join(packageRoot(), coursePath(`standard-${b.id}`));
     mkdirSync(join(dir, 'legs'), { recursive: true });
     for (const [path, bytes] of await standardSourceFiles(b)) writeFileSync(join(dir, path), bytes);
+  }
+  if (homeCreatePr) {
+    const b = BUILT_INS.find(({ id }) => id === 'create-pr')!;
+    const home = join(packageRoot(), coursePath(b.id));
+    const path = join(home, 'course.json');
+    const graph = JSON.parse(readFileSync(path, 'utf8'));
+    const root = packageRoot();
+    const config = JSON.parse(readFileSync(join(root, '.baton', 'baton.json'), 'utf8')) as { courses?: { id: string }[] };
+    const resolve = protocolSchemaResolver([...new Set([b.id, ...(config.courses ?? []).map(({ id }) => id)])]
+      .flatMap((id) => courseSchemas(root, id).schemas ?? []));
+    // This graph is local policy (its own bounds and agent needs). Refresh only the protocol
+    // needs and bundled scripts; never replace the home graph or the agent instructions.
+    for (const leg of runnerLegs(b)) {
+      if (graph.legs[leg]) await writeStub(b, leg, join(home, 'legs', `${leg}.mjs`));
+    }
+    writeFileSync(path, `${JSON.stringify(withProtocolNeeds(b.id, graph, resolve), null, 2)}\n`);
   }
 }
 

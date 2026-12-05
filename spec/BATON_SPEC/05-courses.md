@@ -392,6 +392,11 @@ Designs for this section that are not built are on the proposal page
     outputs change meaning); named `outputs`, each with a `schema` (`<id>@<version>`, R-BTN-108);
     named `inputs`, each reading one leg's output (`from: "<leg>.<output>"`) with the producer
     versions it `accepts` (default: the producer's current) and `required` (default true).
+  - **Protocol needs.** `requires.capabilities` includes the protocol capabilities (R-BTN-133)
+    computed from the leg's stamp and from the standard schemas its inputs and outputs name,
+    including through their base chains. The standard renderer writes the needs; `baton course
+    test` names each leg and missing capability. An unstamped script or an override that receives
+    the entire context is reported as unchecked, not refused for lack of a stamp.
   - **Outputs** are envelopes (R-BTN-108). A pointer `uri` is `git:<owner>/<name>@<commit>:<path>`,
     `git:<owner>/<name>#blob=<sha>`, an `https://` URL on the repository's forge, or
     `s3://<bucket>/<key>?versionId=…`; one not content-addressed carries `digest`
@@ -613,8 +618,8 @@ Designs for this section that are not built are on the proposal page
     edited home is left alone; the runner logs why and keeps its last good list. A runner declaring
     a ticket's course below `min_runner_version` gets no new claim on it (`stale-skills`).
     Rule 9 is checked at a claim, never at an `advance`, so a
-    held claim finishes under its protocol. It gates a course's protocol, never runner features,
-    which are `runner:` capabilities (R-BTN-133).
+    held claim finishes under its protocol. It reads the home's course version, not the runner's
+    code. Runner features use R-BTN-133.
 - **R-BTN-64 (in-flight tickets survive a course change).** `status: partly B-352` Where a ticket is, is Baton's
   (R-BTN-39), so a new course file must accept every live ticket's station and queued leg, or
   map them by `renamed_from`.

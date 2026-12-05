@@ -21,6 +21,7 @@ import { call as hostCall } from '#host';
 import { initMain, parseSyncArgs, syncMain } from '../../src/defaults/cli';
 import { Runner } from '../../src/runner/runner';
 import { replayMain } from '../../src/runner/replay';
+import { expectProtocolContext } from '../lib/protocolContext';
 import { closeTicket, exec } from '../../src/defaults/ticket-state';
 import { TICKET_OUTPUT_WITNESS } from '../../src/defaults/output-evidence';
 import { githubFake } from '../githubFake';
@@ -113,8 +114,10 @@ export async function run(ctx) {
   const id = ctx.ticket.id.split(':').pop();
   writeFileSync(join(ctx.checkout, 'leg-ran-' + id + '.txt'), ${JSON.stringify(this.scriptVersion)} + ' of ' + (ctx.replay ? 'a replay' : 'a claim') + ' at ' + (ctx.replay?.recorded.head_sha ?? '').slice(0, 10));
   const env = ctx.replay ? process.env : {};
+  const context = { ...ctx, signal: ctx.signal instanceof AbortSignal, raise: typeof ctx.raise === 'function' };
+  if (!ctx.replay) writeFileSync(${JSON.stringify(join(this.dir, '.git', 'claim-context.json'))}, JSON.stringify(context));
   return { end: 'done', reached: 'filed', version: ${JSON.stringify(this.scriptVersion)}, replay: ctx.replay != null,
-           env_keys: Object.keys(env).sort(), has_token: env.MY_PROVIDER_TOKEN != null, my_token: env.MY_PROVIDER_TOKEN ?? null };
+           ...(env.CAPTURE_PROTOCOL_CONTEXT ? { context } : {}), env_keys: Object.keys(env).sort(), has_token: env.MY_PROVIDER_TOKEN != null, my_token: env.MY_PROVIDER_TOKEN ?? null };
 }
 export async function close() { return 'https://example.test/close'; }
 `);
@@ -364,6 +367,7 @@ export function handoff() { return null; }
     await repo.sync();
     const outcome = await repo.runner(`s48-${process.pid}`).runOnce();
     expect(outcome).not.toBeNull();
+    expectProtocolContext(JSON.parse(readFileSync(join(repo.dir, '.git', 'claim-context.json'), 'utf8')), 'claim');
     // The run's record: the ticket row (version, read digest) and the head the holder reported.
     const one = repo.blob('tickets/one.mdx');
     expect(await rows('SELECT name, ticket_version, read_digest, uri FROM leg_run_inputs')).toEqual([
@@ -378,7 +382,7 @@ export function handoff() { return null; }
       legs: (await rows<{ n: number }>('SELECT count(*) AS n FROM claim_legs'))[0].n,
     };
 
-    const out = await replay([]);
+    const out = await replay(['--env', 'CAPTURE_PROTOCOL_CONTEXT'], { CAPTURE_PROTOCOL_CONTEXT: '1' });
     expect(out.code).toBe(0);
     expect(out.report).toMatchObject({
       wrote_to_baton: false, run: 1, claim: expect.any(Number),
@@ -387,6 +391,7 @@ export function handoff() { return null; }
       close: expect.stringMatching(/not called/),
     });
     expect(out.report.ran).toMatchObject({ ok: true, result: { version: 'one', replay: true } });
+    expectProtocolContext(out.report.ran.result.context, 'replay');
     // The leg ran in a scratch worktree at the recorded head, and its write is recorded as a
     // would-be one — the home checkout itself is untouched (R-BTN-84: no write, no close).
     expect(out.report.would_have_written).toEqual([expect.stringMatching(/leg-ran-T-1\.txt$/)]);

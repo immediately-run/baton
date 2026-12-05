@@ -1,3 +1,4 @@
+import { runnerProtocolCapabilities } from '../../src/shared/protocol.mjs';
 // runner-main.test.ts — `baton run`'s pure half (BATON_SPEC §6.13; R3-1245): the flag parser,
 // the course declarations a heartbeat needs (rule 9), the credential the environment names and
 // the runner secret's shape. Node only: it writes temp checkouts and runs ssh-keygen.
@@ -1693,6 +1694,33 @@ describe('S-BTN-378 unsupported protocol entries', () => {
       now, log: vi.fn() }, state, null, () => ({ live: [], persisted: state.get().claims ?? [], epoch: 0, pendingRequests: 0 }), () => {});
   }
 
+  it('S-BTN-383: releases a stamped claim before advancing or running', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-unsupported-'));
+    try {
+      const script = join(dir, 'plan.mjs');
+      writeFileSync(script, `// baton-protocol: ${schema}\nthrow new Error('must not import');\n`);
+      const end = vi.fn(async () => ({ ok: true }));
+      const advance = vi.fn();
+      const { run } = withRun({ client, end, advance } as unknown as BatonApi, dir);
+      const execute = vi.spyOn(run as unknown as { executeLeg: () => void }, 'executeLeg');
+      const loaded = { course: 'test', scripts: new Map([['plan', script]]), scratch: dir, graph: graphOf(definition), schema: stdSchema, outputSchema: () => undefined };
+      await run['legLoop']({ ...minimalClaim, legs: ['plan'], station: 'filed' }, { course: loaded, scratch: dir, signedControl: {}, ticketFile: null, read: null });
+      expect(advance).not.toHaveBeenCalled();
+      expect(execute).not.toHaveBeenCalled();
+      expect(end).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ end_reason: 'released:unsupported', unsupported: schema, detail: expect.stringContaining(client) }));
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it('S-BTN-383: declares its code even with an unresolved pinned source at another commit', () => {
+    const dir = home();
+    try {
+      writeFileSync(join(dir, '.baton', 'baton.json'), JSON.stringify({ courses: [{ id: 'relay', source: `github:immediately-run/baton@${'b'.repeat(40)}:.baton/courses/standard-create-pr` }] }));
+      const state = new StateFile(join(dir, 'runner.json'));
+      const sidecar = withSidecar({} as BatonApi, state, () => 0);
+      expect(sidecar['declaringList']().filter((c) => c.startsWith('runner:'))).toEqual(runnerProtocolCapabilities());
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
   it('names the unknown local schema in the leg result and both channel paths', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'baton-unsupported-'));
     try {
@@ -1703,6 +1731,48 @@ describe('S-BTN-378 unsupported protocol entries', () => {
       const handler = run['channelHandler'](course, 'plan', { claim: { station: 'filed' } });
       await expect(handler({ op: 'output', name: 'result', value: 'work' })).rejects.toThrow(fault);
       await expect(handler({ op: 'done', result: { reached: 'planned', next: 'apply', outputs } })).rejects.toThrow(fault);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it('S-BTN-383: accepts both done request forms and refuses absent or conflicting endings', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-done-channel-'));
+    try {
+      const { run } = withRun({} as BatonApi, dir);
+      const course = { course: 'test', scripts: new Map(), scratch: dir, graph: graphOf(definition), schema: stdSchema, outputSchema: () => undefined };
+      const handler = run['channelHandler'](course, 'plan', { claim: { station: 'filed' } });
+      await expect(handler({ op: 'done', reached: 'planned', next: 'apply' })).resolves.toMatchObject({ ok: true });
+      await expect(handler({ op: 'done', result: { reached: 'planned', next: 'apply', suspend: true } })).resolves.toMatchObject({ ok: true });
+      // @ts-expect-error Raw JSON can omit both variants.
+      await expect(handler({ op: 'done' })).resolves.toMatchObject({ ok: false, error: 'malformed channel result' });
+      // @ts-expect-error Raw JSON can mix the direct and nested forms.
+      await expect(handler({ op: 'done', reached: 'planned', result: { reached: 'planned' } })).resolves.toMatchObject({ ok: false });
+      // @ts-expect-error Raw JSON can combine exclusive endings.
+      await expect(handler({ op: 'done', result: { reached: 'planned', end: 'done', suspend: true } })).resolves.toMatchObject({ ok: false, error: 'malformed channel result' });
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it('S-BTN-383: accepts inline and pointer output requests but not absent or mixed content', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-output-channel-'));
+    try {
+      const { run } = withRun({} as BatonApi, dir);
+      const name = 'url';
+      const course = { course: 'test', scripts: new Map(), scratch: dir, graph: graphOf(definition), schema: stdSchema,
+        outputSchema: (_leg: string, key: string) => key === name ? 'std:url@1' : undefined };
+      const handler = run['channelHandler'](course, 'plan', { claim: { station: 'filed' } });
+      const value = { url: 'https://example.test/work' };
+      const uri = `git:example/repo#blob=${'a'.repeat(40)}`;
+      const digest = `sha256:${'a'.repeat(64)}`;
+      await expect(handler({ op: 'output', name, value })).resolves.toEqual({ ok: true });
+      await expect(handler({ op: 'output', name, uri })).resolves.toEqual({ ok: true });
+      await expect(handler({ op: 'output', name, uri, digest })).resolves.toEqual({ ok: true });
+      // @ts-expect-error Raw JSON can omit both variants.
+      await expect(handler({ op: 'output', name })).rejects.toThrow('gives exactly one of uri and value');
+      // @ts-expect-error Raw JSON can mix the inline and pointer forms.
+      await expect(handler({ op: 'output', name, value, uri })).resolves.toEqual({ ok: false, error: 'give either a value or a pointer' });
+      // @ts-expect-error A digest is only valid on the pointer form.
+      await expect(handler({ op: 'output', name, value, digest })).resolves.toEqual({ ok: false, error: 'give either a value or a pointer' });
+      // @ts-expect-error A null pointer field is still present in raw JSON.
+      await expect(handler({ op: 'output', name, value, uri: null })).resolves.toEqual({ ok: false, error: 'give either a value or a pointer' });
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 
