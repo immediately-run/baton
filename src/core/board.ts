@@ -224,6 +224,8 @@ export interface PostedControl {
 /** R-BTN-10, R-BTN-191: the sync's attestation that git or the forge shows (`found`) the
  *  evidence an unconfirmed end named. */
 export const GIT_EVIDENCE_TYPE = 'std:git.evidence@1';
+// Full SHAs, plus the head and envelope fields, must fit in the 4 KiB value bound.
+export const WORK_CLOSES_MAX = 90;
 
 export interface PostedAttestation {
   type: string;
@@ -399,7 +401,11 @@ export function checkPayload(body: unknown, repo?: string): BoardPayload {
     if (!Array.isArray(p.attestations)) throw new BatonError('invalid-params', 'attestations must be a list');
     // Outside work can report many refs in one observation. Keep the complete window atomic,
     // bounded by bytes rather than by the old person-answer count.
-    if (new TextEncoder().encode(JSON.stringify(p.attestations)).length > (1 << 20)) throw new BatonError('invalid-params', 'attestations exceed 1 MiB');
+    const otherFacts = p.attestations.filter((a) => a?.type !== 'std:work-head@1');
+    if (new TextEncoder().encode(JSON.stringify(otherFacts)).length > (1 << 20)) throw new BatonError('invalid-params', 'non-head attestations exceed 1 MiB');
+    const heads = new Set<string>();
+    const closed = new Set(p.closed?.map((row) => row.id));
+    let liveHeads = 0;
     let other = 0;
     for (const [i, a] of p.attestations.entries()) {
       const at = `attestations[${i}]`;
@@ -412,6 +418,17 @@ export function checkPayload(body: unknown, repo?: string): BoardPayload {
         throw new BatonError('invalid-params', `${at}.ref must be a short string or null`);
       }
       if (!isObj((a as PostedAttestation).value)) throw new BatonError('invalid-params', `${at}.value must be an object`);
+      if (a.type === 'std:work-head@1') {
+        const v = a.value as Record<string, unknown>;
+        if ((!closed.has(a.ticket) && ++liveHeads > TICKETS_MAX) || heads.has(a.ticket) || Object.keys(a).some((k) => !['type', 'ticket', 'value'].includes(k)) ||
+            typeof v.head !== 'string' || !SHA.test(v.head) || Object.keys(v).some((k) => !['head', 'base', 'closes'].includes(k)) ||
+            (v.closes !== undefined && (!Array.isArray(v.closes) || v.closes.length > WORK_CLOSES_MAX ||
+              v.closes.some((sha) => typeof sha !== 'string' || !SHA.test(sha)))) ||
+            (closed.has(a.ticket) && (v.base !== true || !Array.isArray(v.closes) || !v.closes.length)) ||
+            (v.base !== undefined && v.base !== true)) throw new BatonError('invalid-params', `${at}: expected one work head or starting base per ticket`);
+        heads.add(a.ticket);
+        continue;
+      }
       if (a.type !== 'std:arrival@1' && a.type !== 'std:evidence@1' && a.type !== GIT_EVIDENCE_TYPE && ++other > 100) throw new BatonError('invalid-params', 'at most 100 other attestations are allowed');
       // R-BTN-10: the sync's word on the evidence an unconfirmed end named — `{claim, evidence,
       // found}`, the evidence exactly as the observation listed it.

@@ -6,6 +6,7 @@ import { gitPointer, S3_POINTER } from './contractPointers';
 import { FREE_TEXT_MAX, isFreeText } from './text';
 import { COURSE_ID, RESOURCE_NAME } from './course';
 import { CONDITION_TYPE, CONDITION_TYPE_MAX, RESTART_ID, SEVERITIES, isCoreOnly, restartFault } from './conditionTypes';
+import type { WorkAttestation } from './attestations';
 import { parseSchemaId, VALUE_MAX_BYTES } from '../shared/schema.mjs';
 import { CLIENT_VERSION_MAX, compareVersions, parseVersion } from '../shared/versions.mjs';
 import { ROLES } from '../shared/vocabulary.mjs';
@@ -1355,6 +1356,25 @@ export function checkOverride(body: unknown): { expedite?: boolean; hold?: boole
   for (const k of ['expedite', 'hold']) if (b[k] !== undefined && typeof b[k] !== 'boolean') bad(k, 'must be a boolean');
   if (b.expedite === undefined && b.hold === undefined) bad('body', 'names expedite or hold');
   return { expedite: b.expedite as boolean | undefined, hold: b.hold as boolean | undefined };
+}
+
+export function checkWorkAttestation(body: unknown, repository: string): WorkAttestation {
+  if (!isObj(body)) return bad('body', 'must be an object');
+  for (const k of Object.keys(body)) if (!['type', 'subject', 'value', 'nonce', 'lapses_at'].includes(k)) bad(k, 'unknown field');
+  const { type, subject, value, nonce, lapses_at } = body;
+  if (typeof type !== 'string' || !parseSchemaId(type)) return bad('type', 'must be a schema id');
+  if (!isObj(subject)) return bad('subject', 'must name a ticket');
+  for (const k of Object.keys(subject)) if (!['ticket', 'head', 'ref', 'run'].includes(k)) bad(`subject.${k}`, 'unknown field');
+  const { head, ref, run } = subject;
+  const ticket = typeof subject.ticket === 'string' ? (subject.ticket.includes(':') ? subject.ticket : qualify(repository, subject.ticket)) : '';
+  if (!TICKET_ID.test(ticket) || repositoryOf(ticket) !== repository) bad('subject.ticket', `must name a ticket of ${repository}`);
+  if (head !== undefined && (typeof head !== 'string' || !GIT_SHA.test(head))) return bad('subject.head', 'must be a full commit SHA');
+  if (ref !== undefined && (typeof ref !== 'string' || !/^[^\s\x00-\x1f]{1,200}$/.test(ref))) return bad('subject.ref', 'must be a short ref');
+  if (run !== undefined && (typeof run !== 'string' || !/^r_[0-9A-HJKMNP-TV-Z]{26}$/i.test(run))) return bad('subject.run', 'must be a run id');
+  if (typeof nonce !== 'string' || !/^[A-Za-z0-9._:-]{1,128}$/.test(nonce)) return bad('nonce', 'must be a short idempotency key');
+  if (lapses_at !== undefined && (typeof lapses_at !== 'number' || !Number.isSafeInteger(lapses_at) || lapses_at < 0)) return bad('lapses_at', 'must be a timestamp in milliseconds');
+  if (value === undefined || new TextEncoder().encode(JSON.stringify(value)).length > VALUE_MAX_BYTES) bad('value', 'must fit in 4 KB');
+  return { type, subject: { ticket, head, ref, run }, value, nonce, lapses_at };
 }
 
 /** What `POST /v1/repositories/{repository}/attestations` reads of R-BTN-181's envelope (§14):

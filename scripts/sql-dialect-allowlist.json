@@ -54,7 +54,6 @@
   "src/core/queueHealth.ts | unresolved SQL interpolation | cb308d8ee44d8342": 1,
   "src/core/queueHealth.ts | unresolved SQL interpolation | ce1634fa4bf1cc6b": 1,
   "src/core/queueHealth.ts | unresolved SQL interpolation | fe04ec95c733f10a": 1,
-  "src/core/reads/attestations.ts | unresolved SQL interpolation | 5ec95e4d7cbba3f3": 1,
   "src/core/reads/conditions.ts | unresolved SQL interpolation | 3f6a4d5f4d983710": 1,
   "src/core/reads/repositories.ts | unresolved SQL interpolation | f7e5959c5884cc4f": 1,
   "src/core/reads/runners.ts | unresolved SQL interpolation | 597926d6137eda18": 1,

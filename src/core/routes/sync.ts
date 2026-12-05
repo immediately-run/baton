@@ -103,8 +103,8 @@ export async function syncRoute(core: SyncCore, req: Request, url: URL, principa
       // (the history's Migrations entry).
       if (retired.length) core.store.transaction(() => { for (const f of retired) core.deprecated.note(core.now(), `sync:${repo.id}`, f, 'board', repo.id); });
       // R-BTN-203: only dedicated sync keys and CI identities attest outside work.
-      if (kind === 'runner' && p.attestations) p.attestations = p.attestations.filter((a) => !isOutsideWork(a));
-      return json(await core.board(repo, p, issuer));
+      if (kind === 'runner' && p.attestations) p.attestations = p.attestations.filter((a) => !isOutsideWork(a) && a.type !== 'std:work-head@1');
+      return json(await core.board(repo, p, issuer, kind !== 'runner'));
     }
     // B-113 (§4.3): the sync's dependencies read — each qualified `depends_on` entry of
     // another repository the posting repository's tickets name, resolved against its

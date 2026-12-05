@@ -465,6 +465,7 @@ export function closesOfCommits(
   path: string,
   ticket: string,
   commits: { sha: string; leg: string }[],
+  observed?: (sha: string, close: TicketClose) => void,
 ): TicketClose[] {
   const out: TicketClose[] = [];
   for (const { sha, leg } of [...commits].reverse()) {
@@ -475,7 +476,9 @@ export function closesOfCommits(
       continue; // a commit whose file cannot be read contributes nothing
     }
     if (fm == null || typeof fm.station !== 'string') continue;
-    out.push({ ticket, leg, reached: fm.station, next: typeof fm.next_leg === 'string' ? fm.next_leg : null, claim: typeof fm.claim === 'string' ? fm.claim : null });
+    const close = { ticket, leg, reached: fm.station, next: typeof fm.next_leg === 'string' ? fm.next_leg : null, claim: typeof fm.claim === 'string' ? fm.claim : null };
+    out.push(close);
+    if (fm.id === ticket) observed?.(sha, close);
   }
   return out;
 }
