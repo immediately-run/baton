@@ -3757,3 +3757,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** The owner, 2026-12-05: "Please ensure all interventions and learnings make it to origin/main", and "1 split"
 - **Resolution:** merged, each with the guard at 0 and check:wiki and link-spec-refs passing on their combined merge: #665 (this record and lessons to 2026-12-05) as ab1886f1, #652 (the fix-routing handoff) as 8dd9554c, #612 (the 2026-12-03 handoffs) as 76a0aeb4. #667 split B-288 into B-491 (runner and CLI), B-492 (mirror), B-493 (cutover, after B-491) and B-494 (legacy kind and migration, after B-492 and B-493; needs the owner's instance read) and made B-288 depend on all four; merged as 8c5f2e5a. Its push sync failed ("Unterminated string in JSON at position 218454", a truncated answer); a dispatched sync (run 47510212056) passed: B-491 and B-492 ready, B-288, B-493, B-494 wait for dependencies
 - **Autonomous handling:** -
+
+## 2026-12-05 11:47 — B-400's implement finishes on its third attempt
+
+- **Host:** bering
+- **Tickets:** B-400, B-291, B-490
+- **Why it was needed:** B-400's implement reached pr-open (after two leg-timeouts) and is in run-tests. B-291's second review asked for changes (fix now). B-490's build still running its suite (no PR yet); available memory 5 GB while it runs
+- **Resolution:** none needed
+- **Autonomous handling:** -
