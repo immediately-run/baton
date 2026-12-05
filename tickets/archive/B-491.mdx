@@ -2,7 +2,7 @@
 title: "B-491 — Remove the runner and CLI side of adoption: the shadow report, the mode read and the IR_BATON_* variables"
 id: B-491
 project: baton
-status: available
+status: done
 updated: 2026-12-05
 repos:
   - baton
@@ -18,12 +18,12 @@ owns: {}
 prs: [https://github.com/immediately-run/baton/pull/673]
 depends_on: []
 ---
-**Brief:** split from [B-288](B-288.mdx) on the owner's word (2026-12-05), after five implement legs on bering each
+**Brief:** split from [B-288](../B-288.mdx) on the owner's word (2026-12-05), after five implement legs on bering each
 ran out the 3-hour bound with nothing pushed. B-288's *Brief*, *Trust* and *Invariants* apply here; this ticket is the part
 named below and nothing else. Run only the tests your change touches, and leave the full suite to the gate.
 
-**Spec:** the runner-side passages of [BATON_SPEC §16](../spec/BATON_SPEC/16-adoption.md#sec-16) and
-[§8.1](../spec/BATON_SPEC/08-runners.md#sec-8-1); find them with `npm run spec:impact` and amend only what this change
+**Spec:** the runner-side passages of [BATON_SPEC §16](../../spec/BATON_SPEC/16-adoption.md#sec-16) and
+[§8.1](../../spec/BATON_SPEC/08-runners.md#sec-8-1); find them with `npm run spec:impact` and amend only what this change
 makes untrue.
 
 ## Plan
@@ -37,17 +37,17 @@ makes untrue.
 
 ### Trust
 
-No new input: this removes code paths, and with them inputs ([B-288](B-288.mdx), *Trust*). Nothing it keeps is read
+No new input: this removes code paths, and with them inputs ([B-288](../B-288.mdx), *Trust*). Nothing it keeps is read
 more widely than before; a stored value naming a removed kind or writer is read without it, never widened.
 
 ### Invariants
 
-- [R-BTN-4](../spec/BATON_SPEC/09-claims.md#sec-9-1): one active claim per ticket; nothing here leaves a claim whose
+- [R-BTN-4](../../spec/BATON_SPEC/09-claims.md#sec-9-1): one active claim per ticket; nothing here leaves a claim whose
   holder is gone.
-- [R-BTN-33](../spec/BATON_SPEC/01-what-baton-is.md#sec-1): filter fields only; nothing new is stored.
-- [R-BTN-193](../spec/BATON_SPEC/01-what-baton-is.md#sec-1): git is never a lock; no code path left reads a claim from
+- [R-BTN-33](../../spec/BATON_SPEC/01-what-baton-is.md#sec-1): filter fields only; nothing new is stored.
+- [R-BTN-193](../../spec/BATON_SPEC/01-what-baton-is.md#sec-1): git is never a lock; no code path left reads a claim from
   git.
-- [R-BTN-88](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-8): owner state survives export and import.
+- [R-BTN-88](../../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-8): owner state survives export and import.
 - Migrations are append-only (CLAUDE.md).
 
 ## Status
@@ -55,3 +55,5 @@ more widely than before; a stored value naming a removed kind or writer is read 
 _filed 2026-12-05, split from B-288._
 
 _2026-12-05: available, https://github.com/immediately-run/baton/pull/673._
+
+_2026-12-05: done, https://github.com/immediately-run/baton/pull/673._
