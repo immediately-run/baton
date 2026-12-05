@@ -44,7 +44,7 @@ const publish = (revision: string, facts: string[] = ['prs']) => {
   writeFileSync(join(course, 'course.json'), JSON.stringify({ start: 'filed', start_leg: 'implement', end: ['done'], stations: { filed: {}, done: {} }, legs: { implement: { from: ['filed'], to: 'done' } } }));
   writeFileSync(join(course, 'entry.json'), JSON.stringify({ facts }));
   writeFileSync(join(course, 'sync.mjs'), `export function stations() {
-  return { stations: { 'T-1': { station: 'filed', path: [], next_leg: 'implement', next_source: 'marker', next: [{ leg: 'implement', state: 'ready' }], bars: {} } }, markers: [], course_data: ${JSON.stringify(revision)} };
+  return { stations: { 'T-1': { station: 'filed', path: [], next_leg: 'implement', next_source: 'course', next: [{ leg: 'implement', state: 'ready' }], bars: {} } }, markers: [], course_data: ${JSON.stringify(revision)} };
 }\n`);
   writeFileSync(join(course, 'legs', 'implement.md'), 'source instructions');
   writeFileSync(join(course, 'legs', 'implement.mjs'), "export const run = () => ({ reached: 'done' });\nexport const close = () => 'closed';\n");

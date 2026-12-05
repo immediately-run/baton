@@ -136,11 +136,19 @@ is `active` until it ends `completed`, `released` or `reaped`.
 A claim ends with `POST /v1/runner/claims/{id}/end`. Its body, stated here once: `end_reason`,
 `reached`, `verdict?`, and as applicable `spawned` (R-BTN-86), `outputs` (an `end: done`
 finishing its running leg at an end station only), `detail`, `ended_at_sha` (R-BTN-8; a completed end's only),
-`prerequisite` (R-BTN-126), `exit_status` (R-BTN-153), `scope_exceeded` (§12.9), `session_url`
+`finished_self_loop`, `prerequisite` (R-BTN-126), `exit_status` (R-BTN-153), `scope_exceeded` (§12.9), `session_url`
 (R-BTN-113) and `local_order` (R-BTN-202).
 
+- **`finished_self_loop`** may only be `true`, on a suspension carrying `ended_at_sha` at the
+  claim's current station. It reports a completed run when the running leg has that station as
+  an outcome in the current graph. If only the pinned graph had that self-loop and the station
+  and leg still exist in the current graph, Baton accepts an ordinary suspension at the claim's
+  station (R-BTN-71), without recording the run as finished, even if the leg now leaves a
+  different station. If a course change removes the running leg or its station before this end,
+  Baton refuses the report as `off-graph` and the runner retries as a `released:course-changed`
+  end under R-BTN-64, without the flag or completion evidence. Other reports of a loop are refused.
 - **An end records no arrival that needs a selection** (R-BTN-83). A suspension or release
-  rests at the running leg's `from`, or at the station the claim's last finishing `advance`
+  rests at the running leg's departure station (R-BTN-71), or at the station the claim's last finishing `advance`
   reached; an `end: done` finishes the running leg at an end station, follows a finishing
   `advance` that reached one, or ends a claim on a ticket the latest snapshot shows closed as
   done (R-BTN-10).
@@ -153,8 +161,9 @@ finishing its running leg at an end station only), `detail`, `ended_at_sha` (R-B
   and shown, never read; R-BTN-33 names it among its exceptions. A `detail` on a suspension or a
   done end is the end's `detail`, stored on the claim and on the finished run's history row
   beside its evidence (R-BTN-81). A claim the runner releases `cannot-finish:transient` because its leg
-  failed carries the failure's last line — for an agent's leg, the agent's own last line of
-  output — masked (R-BTN-144).
+  failed carries the failure's last line — for an agent's failure, the agent's own last line of
+  output; for a stub failure recovering a PR head, the stub's diagnostic (R-BTN-131) — masked
+  (R-BTN-144).
 - Repeating the same end is answered `ok`; a different end on an ended claim is refused
   `claim-ended`.
 
@@ -166,7 +175,8 @@ finishing its running leg at an end station only), `detail`, `ended_at_sha` (R-B
 | `suspended:<station>` | `completed` | the holder stops at the station reached (R-BTN-40, R-BTN-71) | no |
 | `released:stale-board` | `released` | re-verification from git fails (R-BTN-5, R-BTN-34); the ticket was withdrawn or dropped from the board (R-BTN-147) | no |
 | `released:host-placement` | `released` | the executor could not place the leg or source session (R-BTN-107); the claim rests where the leg started | no |
-| `released:cannot-finish:transient` | `released` | the environment failed; also an untyped exception, a retryable course `interrupt` type, a `close` that failed three times (R-BTN-72), a session that failed to start for a reason other than host placement or could not be reattached, an invalid blocked end (R-BTN-126) | yes |
+| `released:host-check` | `released` | a host check prevented the leg from running (R-BTN-107); the claim rests where the leg started | no |
+| `released:cannot-finish:transient` | `released` | the environment failed; also an untyped exception, a retryable course `interrupt` type, a `close` that failed three times (R-BTN-72), a session that could not be reattached, an invalid blocked end (R-BTN-126) | yes |
 | `released:cannot-finish:contract-output` | `released` | a leg's output failed its schema, its station's entry (R-BTN-82, R-BTN-109), or its course's output contract; held at once | yes |
 | `released:cannot-finish:capability` | `released` | the ticket needs what no eligible runner holds; the ticket is held at once, `non-retryable:capability` | yes |
 | `released:cannot-finish:spec` | `released` | the ticket or its course contradicts itself; also a non-retryable course `interrupt` type; held at once, `non-retryable:spec` | yes |
@@ -276,7 +286,9 @@ finishing its running leg at an end station only), `detail`, `ended_at_sha` (R-B
 - **Claimable again** (unnumbered). A ticket is claimable only after a snapshot observed after
   its last claim ended (`end_observation`), and never while a completion is unconfirmed. A
   completion unconfirmed 6 hours after `ended_at` (its named evidence attested `found: false`
-  or never attested) raises `baton.unconfirmed`. An administrator may confirm or release it from
+  or never attested) raises the ticket’s `notify` condition `baton.unconfirmed` on the alarm.
+  This does not change confirmation; the condition closes when the end is confirmed or released.
+  An administrator may confirm or release it from
   the dashboard (R-BTN-155); a row without a ticket page offers those controls in the list itself.
 
 ### 9.7 Attempts

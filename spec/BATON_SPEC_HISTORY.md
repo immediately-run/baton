@@ -18,6 +18,22 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
+- **2026-12-04 — R-BTN-74: a file with Dibber's `page` marker is a page, not a ticket (B-482).** Rule changed:
+  R-BTN-74 (the markdown source, and the project pages the sections check does not judge). Dibber marks a page
+  `page: project` (its R-DIB-1); a file with an `id`, a `status` and no `page` is a ticket. Baton's two project
+  pages said only the older `kind: project` with `status: active`, so `dibber check` read them as tickets and failed,
+  and every ticket naming them warned (R-DIB-10). The markdown source now skips a file with a `page` key, and
+  still skips the older `kind` marker; the pages carry both, for a source from before this change. The sections
+  check exempts any page. This repository's ejected `.baton/tickets.mjs` gets the same filter. Unchanged: a file
+  whose `kind` is set and is not `ticket` is still not a ticket, so a Dibber ticket carrying another `kind` (such as
+  `kind: bug`) is still not posted. Scenario S-BTN-43 covers it. The owner, 2026-12-04 (in a Claude Code session):
+  "yes, file the ticket and open the PR".
+- **2026-12-03 — R-BTN-131: a check the stub cannot complete is transient (B-470).** Rule changed: R-BTN-131 (a
+  standard stub's failed forge or git read in a pre-report check ends the leg `error.transient` with the read and
+  its error); scenario S-BTN-375 (B-470) covers it. On 2026-12-03 B-403's dependency verdict was refused with "could not read
+  PRs": the stub's bare `catch` dropped the error and ended the leg `error.contract-output`, blaming the agent for a
+  forge read, and Needs you offered only `retry`. The owner, 2026-12-03 (in a Claude Code session on bering), on
+  filing it: "Yes".
 - **2026-12-02 — R-BTN-131: a host may raise the test gate's bound (B-464).** Rule changed: R-BTN-131 (a bullet
   on the test gate's bound); scenario S-BTN-372 added. The `run-tests` gate's 1,800 s bound was a constant in the
   leg scripts, and vltava2 (4 vCPUs, also running E2B's own services) outlived it on five merge legs on

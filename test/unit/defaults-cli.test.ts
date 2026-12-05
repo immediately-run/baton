@@ -7,8 +7,8 @@ import { outputLine, syncAttestationBatch } from '../../src/defaults/output-evid
 // imported and called, answering what the defaults answer; and `prClose` in a real git repo.
 // Node only: init writes a real tree and runs git.
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
-import { execFile, execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { ChildProcess, execFile, execFileSync, spawnSync } from 'node:child_process';
+import { chmodSync, copyFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -19,7 +19,7 @@ import { treeCpuMs } from '../../src/runner/log';
 import { call as hostCall } from '#host';
 import { advance, claimItem, claimRow, cutover, endClaim, keyCall, ORIGIN, register, rows, setAdminKeys, setClock, syncToken, TOKENS } from '../helpers';
 import { makeKey } from '../lib/sshKeys';
-import { readOnlyHarness, readOnlyVersionSupported, selectHarness } from '../../src/runner/harness';
+import { builtinAgentActivityPaths, readOnlyHarness, readOnlyVersionSupported, selectHarness } from '../../src/runner/harness';
 import { validateCourse } from '../../src/core/course';
 import { createHash } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
@@ -30,7 +30,8 @@ import { decide } from '../../src/runner/protocol';
 import { replayMain } from '../../src/runner/replay';
 import { CREATE_PR_COURSE, stationsPr, stationsReviewPr, ticketOwns, verdictOf, type PrFact } from '../../src/defaults/course-pr';
 import { forgeReader } from '../../src/defaults/forges';
-import { prClose, verdictLine, type Exec } from '../../src/defaults/pr-close';
+import { prClose, verdictLine } from '../../src/defaults/pr-close';
+import type { Exec } from '../../src/defaults/ticket-state';
 import { splitWords } from '../../src/defaults/agent-words';
 import { ticketsMarkdown } from '../../src/defaults/tickets-markdown';
 import { stampMarkdownVersions } from '../../src/defaults/ticket-versions';
@@ -278,6 +279,29 @@ console.log('approve');
     }
   }
   it('runs the stub on diff data with snapshot settings and a read-only tool policy', () => review());
+  it('merges layered snapshot agents and providers by field before applying the read-only policy', () => {
+    const files: Record<string, string> = {
+      'opencode.json': JSON.stringify({
+        agents: { reviewer: { description: 'original', model: 'test/review', mode: 'primary', permissions: 'allow' } },
+        providers: { test: { name: 'Test provider', options: { nested: { retained: true, value: 'original' }, list: ['old', 'entries'], shape: { old: true } } } },
+      }),
+      'opencode.jsonc': '{"agents": {"reviewer": {"description": "root JSONC"}},}',
+      '.opencode/opencode.json': '{"agents": {"reviewer": {"description": "directory JSON"}}}',
+      '.opencode/opencode.jsonc': JSON.stringify({
+        agents: { reviewer: { description: 'directory JSONC' } },
+        providers: { test: { options: { nested: { value: 'override', added: true }, list: ['new'], shape: false } } },
+        permissions: [{ action: '*', resource: '*', effect: 'allow' }], policies: [],
+      }),
+    };
+    const { env } = readOnlyHarness(['opencode', 'run'], 'review', (path) => files[path] ?? null);
+    const config = JSON.parse(env.OPENCODE_CONFIG_CONTENT!);
+    expect(config.agents).toEqual({ reviewer: { description: 'directory JSONC', model: 'test/review', mode: 'primary' } });
+    expect(config.providers).toEqual({ test: { name: 'Test provider', options: {
+      nested: { retained: true, value: 'override', added: true }, list: ['new'], shape: false,
+    } } });
+    expect(config.permissions[0]).toEqual({ action: '*', resource: '*', effect: 'deny' });
+    expect(config.policies[0]).toEqual({ action: 'tool.use', resource: '*', effect: 'deny' });
+  });
   it.skipIf(!realHarness)('loads the policy in an installed standalone OpenCode without discovering the branch plugin', () => {
     expect(readOnlyVersionSupported(execFileSync(realHarness!, ['--version'], { encoding: 'utf8' }))).toBe(true);
     return review(realHarness);
@@ -1257,13 +1281,83 @@ describe('baton repo init, through the built CLI', () => {
       await expect(stub.run(explained)).rejects.toThrow(/no open PR on a branch matching claude\/A-1-\*[^\n]*; the agent's last output:\n {2}working\n {2}A-1 is already delivered on main, so no PR\n {2}provider said: insufficient balance$/);
       // A forge that cannot be read fails the leg naming that, too.
       writeFileSync(join(fakeBin, 'gh'), '#!/bin/sh\necho "no git remotes found" >&2\nexit 1\n');
-      await expect(stub.run(ctx)).rejects.toThrow('cannot verify A-1’s PR — no repository the ticket reads could be read: the checkout’s repository (gh api repos/{owner}/{repo}/pulls?state=open&per_page=100&page=1 failed: no git remotes found)');
+      await expect(stub.run(ctx)).rejects.toMatchObject({ type: 'error.transient', message: expect.stringContaining('the checkout’s repository (exit 1: no git remotes found)') });
     } finally {
       process.env.PATH = path;
       rmSync(scratch, { recursive: true, force: true });
       rmSync(fakeBin, { recursive: true, force: true });
       writeFileSync(settingsFile, scaffolded);
       commitAll(root);
+    }
+  });
+
+  it.each([false, true])('S-BTN-376: implement recovers unpushed work without claiming a PR (agent push fails: %s)', async (agentPushFails) => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-recover-pr-'));
+    const checkout = join(dir, 'checkout');
+    const remote = join(dir, 'remote.git');
+    const branch = 'old/A-1-work';
+    const ref = `refs/heads/${branch}`;
+    const attempts = join(dir, 'attempts');
+    const reject = join(dir, 'reject');
+    const realGit = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+    const git = (...args: string[]) => execFileSync(realGit, args, { encoding: 'utf8' }).trim();
+    const co = (...args: string[]) => git('-C', checkout, ...args);
+    try {
+      git('init', '-q', '--bare', '-b', 'main', remote);
+      git('clone', '-q', '--no-local', root, checkout);
+      co('config', 'user.email', 'agent@example.invalid');
+      co('config', 'user.name', 'Agent');
+      co('remote', 'set-url', 'origin', remote);
+      const settings = join(checkout, '.baton', 'baton.json');
+      const config = JSON.parse(readFileSync(settings, 'utf8'));
+      config.agent_command = agentPushFails
+        ? 'sh -c "git commit --allow-empty -qm work && git push origin HEAD"'
+        : 'sh -c "git commit --allow-empty -qm work; echo no PR"';
+      config.courses.find((entry: { id: string }) => entry.id === 'create-pr').previous_branch_pattern = 'old/{ticket}-*';
+      writeFileSync(settings, JSON.stringify(config));
+      const snapshot = { sha: commitAll(checkout) };
+      co('push', '-q', 'origin', 'HEAD:refs/heads/main');
+      co('switch', '-qc', branch);
+      writeFileSync(join(dir, 'gh'), '#!/bin/sh\necho "[]"\n', { mode: 0o755 });
+      writeFileSync(join(dir, 'git'), `#!/bin/sh
+if [ "$1" = push ]; then
+  printf '%s\\n' "$*" >> ${JSON.stringify(attempts)}
+  if [ "$2" = origin ] || [ -f ${JSON.stringify(reject)} ]; then
+    echo ' ! [remote rejected] HEAD -> ${branch} (fatal error in commit_refs_rules)' >&2
+    exit 1
+  fi
+fi
+exec ${JSON.stringify(realGit)} "$@"
+`, { mode: 0o755 });
+      vi.stubEnv('PATH', `${dir}:${process.env.PATH}`);
+      const stub = await load(join(checkout, '.baton', 'courses', 'create-pr', 'legs', 'implement.mjs'));
+      const ctx = { ticket: { id: 'A-1' }, checkout, snapshot };
+      writeFileSync(reject, '');
+      const err = await stub.run(ctx).catch((e: unknown) => e);
+      const head = co('rev-parse', 'HEAD');
+      expect(err).toMatchObject({ type: 'error.transient', message: `${head} on ${branch}: git push failed: fatal error in commit_refs_rules` });
+      const readAttempts = () => readFileSync(attempts, 'utf8').trim().split('\n');
+      const agentAttempt = agentPushFails ? ['push origin HEAD'] : [];
+      expect(readAttempts()).toEqual([...agentAttempt, ...Array(3).fill(`push --no-follow-tags origin ${head}:${ref}`)]);
+      expect(co('ls-remote', 'origin', ref)).toBe('');
+      rmSync(reject);
+      const recovered = stub.run(ctx);
+      if (agentPushFails) {
+        await expect(recovered).rejects.toThrow(/the agent exited with code 1;.*\n.*fatal error in commit_refs_rules/);
+      } else {
+        await expect(recovered).rejects.toMatchObject({ type: 'error.contract-output', message: expect.stringContaining('no open PR') });
+      }
+      const recoveredHead = co('rev-parse', 'HEAD');
+      expect(co('ls-remote', 'origin', ref)).toBe(`${recoveredHead}\t${ref}`);
+      const afterRecovery = readAttempts();
+      expect(afterRecovery.slice(3 + agentAttempt.length)).toEqual([...agentAttempt, `push --no-follow-tags origin ${recoveredHead}:${ref}`]);
+
+      co('switch', '-qc', 'old/A-2-work');
+      await expect(stub.run(ctx)).rejects.toThrow(agentPushFails ? 'the agent exited with code 1' : 'no open PR');
+      expect(readAttempts()).toEqual([...afterRecovery, ...agentAttempt]);
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 
@@ -1531,7 +1625,12 @@ unlinkSync('spec/evidence.md');
     const fakeBin = mkdtempSync(join(tmpdir(), 'baton-fakegh-'));
     writeFileSync(join(fakeBin, 'gh'), `#!/bin/sh
 case "$*" in
-  "api repos/{owner}/{repo}") echo '{"default_branch":"main"}' ;;
+  "api repos/{owner}/{repo}")
+    if [ -f "$(dirname "$0")/default-branch-down" ]; then
+      echo 'gh: default branch request timed out' >&2
+      exit 1
+    fi
+    echo '{"default_branch":"main"}' ;;
   *"state=open"*) cat "$(dirname "$0")/open" ;;
   *"state=all"*) cat "$(dirname "$0")/merged" ;;
   *) exit 1 ;;
@@ -1555,11 +1654,18 @@ esac
       await expect(stub.run(ctx)).rejects.toThrow(/the merge agent exited 0, but A-1’s PR #9 \(claude\/A-1-kit\) is still open — not merged[^\n]*; the agent's last output:\n {2}CI is red twice on S-BTN-41, not merging PR 9$/);
       await expect(stub.run(ctx)).rejects.toMatchObject({ type: 'error.blocked' });
       rmSync(join(fakeBin, 'open'));
-      await expect(stub.run(ctx)).rejects.toMatchObject({ name: 'Error', message: expect.stringContaining('could not be read') });
+      await expect(stub.run(ctx)).rejects.toMatchObject({ type: 'error.transient', message: expect.stringContaining('could not be read') });
       // Merged, none open: the position.
       writeFileSync(join(fakeBin, 'open'), '[]');
       writeFileSync(join(fakeBin, 'merged'), JSON.stringify([{ number: 9, head: { ref: 'claude/A-1-kit', sha: '0123456789abcdef0123456789abcdef01234567', repo: { id: 1 } },
         base: { ref: 'main', repo: { id: 1 } }, state: 'closed', merged_at: '2026-11-01T00:00:00Z', merge_commit_sha: snapshot.sha }]));
+      const down = join(fakeBin, 'default-branch-down');
+      writeFileSync(down, '');
+      await expect(stub.run(ctx)).rejects.toMatchObject({
+        type: 'error.transient',
+        message: expect.stringMatching(/^could not read the default branch .* to verify the merge: exit 1: gh: default branch request timed out$/),
+      });
+      rmSync(down);
       expect(await stub.run(ctx)).toEqual({ reached: 'merged', next: null });
       // Nothing merged and nothing open: no merge to report.
       writeFileSync(join(fakeBin, 'merged'), '[]');
@@ -1616,6 +1722,112 @@ esac
       g('branch', '-q', '-D', 'claude/A-1-side');
       g('remote', 'remove', 'origin');
       rmSync(origin, { recursive: true, force: true });
+    }
+  });
+
+  it('S-BTN-309 / B-442: the implement stub returns a typed dependency verdict without a PR, ref, or closing marker', async () => {
+    const checkout = mkdtempSync(join(tmpdir(), 'baton-implement-dependency-'));
+    try {
+      gitInit(checkout);
+      mkdirSync(join(checkout, '.baton'));
+      const agent = join(checkout, 'agent.mjs');
+      writeFileSync(join(checkout, '.baton', 'baton.json'), JSON.stringify({ agent_command: `node ${JSON.stringify(agent)}` }));
+      writeFileSync(agent, `console.log('dependency B-167 Default branch lacks the parser')\n`);
+      const sha = commitAll(checkout);
+      const stub = await load(join(root, '.baton/courses/create-pr/legs/implement.mjs'));
+      const ctx = { checkout, ticket: { id: 'B-166' }, leg: 'implement', snapshot: { sha }, claim: { station: 'filed' } };
+      const refs = () => execFileSync('git', ['for-each-ref'], { cwd: checkout, encoding: 'utf8' });
+      const before = refs();
+      const result = await stub.run(ctx);
+      expect(decide(result, graphOf(CREATE_PR_COURSE), 'implement', 'filed')).toMatchObject({
+        kind: 'suspend', reached: 'filed', next: 'implement',
+        outputs: [{ name: 'implement-dependency', schema: 'std:ticket-dependency@1', value: { ticket: 'B-167', evidence: 'Default branch lacks the parser' } }],
+      });
+      expect(await stub.close(ctx, result)).toBeNull();
+      expect(refs()).toBe(before);
+      const decision_answers = [{ decision: 'implement-dependency-1', answer: 'go-on', label: 'Go on without B-167', answered_by: 'owner' }];
+      writeFileSync(agent, `import { readFileSync } from 'node:fs';
+if (!readFileSync(process.env.BATON_INSTRUCTIONS, 'utf8').includes('"option":"Go on without B-167","answered_by":"owner"')) throw new Error('answer was not passed');
+console.log('dependency B-167 Reworded evidence');\n`);
+      await expect(stub.run({ ...ctx, decision_answers })).rejects.toThrow('the owner already answered go on without B-167');
+      writeFileSync(agent, `console.log('dependency other:B-167 Default branch lacks the parser')\n`);
+      await expect(stub.run(ctx)).rejects.toThrow('report qualified ticket other:B-167 in prose');
+      writeFileSync(agent, `console.log('dependency B-167 ' + 'x'.repeat(201))\n`);
+      await expect(stub.run(ctx)).rejects.toThrow('evidence: must match');
+      writeFileSync(agent, `import { execFileSync } from 'node:child_process';
+execFileSync('git', ['branch', 'claude/B-166-wip']);
+console.log('dependency B-167 Default branch lacks the parser');\n`);
+      await expect(stub.run(ctx)).rejects.toThrow('local checkout HEAD, branch refs or origin changed');
+    } finally {
+      rmSync(checkout, { recursive: true, force: true });
+    }
+  });
+
+  it('S-BTN-375: the implement stub distinguishes an unread forge from a mapped PR', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-dependency-read-'));
+    const checkout = join(dir, 'checkout');
+    const remote = join(dir, 'remote');
+    const gh = join(dir, 'gh');
+    const url = 'https://github.com/o/r.git';
+    const g = (...args: string[]) => execFileSync('git', ['-C', checkout, ...args], { stdio: 'pipe' });
+    try {
+      gitInit(checkout);
+      execFileSync('git', ['init', '-q', '--bare', remote]);
+      g('remote', 'add', 'origin', url);
+      g('config', `url.${remote}.insteadOf`, url);
+      // Only rewrite ls-remote's transport; the verifier still sees GitHub coordinates.
+      const git = join(dir, 'git');
+      writeFileSync(git, `#!/bin/sh\nif [ "$1" = remote ] && [ "$2" = get-url ]; then echo '${url}'; exit 0; fi\nPATH="$BATON_TEST_ORIGINAL_PATH" exec git "$@"\n`, { mode: 0o755 });
+      mkdirSync(join(checkout, '.baton'));
+      writeFileSync(join(checkout, '.baton', 'baton.json'), JSON.stringify({ agent_command: 'echo dependency B-167 Missing parser' }));
+      const sha = commitAll(checkout);
+      const stub = await load(join(root, '.baton/courses/create-pr/legs/implement.mjs'));
+      const ctx = { checkout, ticket: { id: 'B-166' }, leg: 'implement', snapshot: { sha }, claim: { station: 'filed' } };
+      vi.stubEnv('BATON_TEST_ORIGINAL_PATH', process.env.PATH);
+      vi.stubEnv('PATH', `${dir}:${process.env.PATH}`);
+      vi.stubEnv('GH_TOKEN', '');
+      vi.stubEnv('GITHUB_TOKEN', '');
+      vi.stubEnv('BATON_FAKE_SECRET', 'synthetic-echoed-secret');
+      // This name is not recognized by the default policy, and the 200-character bound
+      // would remove part of the value before the runner could match it as a literal.
+      const vendorValue = `synthetic-vendor-prefix\n${'v'.repeat(250)}`;
+      vi.stubEnv('BATON_TEST_VENDOR', vendorValue);
+      vi.stubEnv('BATON_LEG_MASK_ENV', JSON.stringify(['BATON_TEST_VENDOR']));
+      writeFileSync(gh, `#!/bin/sh\nprintf '%s\\n' "gh: $BATON_FAKE_SECRET" 'Bad Gateway (HTTP 502)' "$BATON_TEST_VENDOR" '${'x'.repeat(250)}' >&2\nexit 1\n`, { mode: 0o755 });
+      await expect(stub.run(ctx)).rejects.toMatchObject({
+        type: 'error.transient',
+        message: expect.stringMatching(/^cannot accept dependency verdict: could not read PRs in o\/r: exit 1: gh: \*\*\* Bad Gateway \(HTTP 502\) \*\*\* x{1,199}…$/),
+      });
+      const reply = [{ number: 42, state: 'closed', head: { ref: 'claude/B-166-deleted', sha, repo: { id: 1 } }, base: { repo: { id: 1 } }, updated_at: new Date().toISOString() }];
+      writeFileSync(gh, `#!/bin/sh\necho '${JSON.stringify(reply)}'\n`);
+      await expect(stub.run(ctx)).rejects.toMatchObject({
+        type: 'error.contract-output', message: expect.stringContaining('a mapped PR exists in o/r'),
+      });
+
+      const token = 'synthetic-rest-credential';
+      vi.stubEnv('GH_TOKEN', token);
+      const fetchRest = vi.fn<typeof fetch>(async () => Response.json({ message: `Upstream unavailable for ${token}\n${vendorValue}\n${'x'.repeat(250)}` }, { status: 502 }));
+      vi.stubGlobal('fetch', fetchRest);
+      await expect(stub.run(ctx)).rejects.toMatchObject({
+        type: 'error.transient',
+        message: expect.stringMatching(/^cannot accept dependency verdict: could not read PRs in o\/r: github answered 502 at \/repos\/o\/r\/pulls: Upstream unavailable for \*\*\* \*\*\* x{1,199}…$/),
+      });
+      expect(fetchRest).toHaveBeenCalledWith(expect.stringMatching(/^https:\/\/api\.github\.com\/repos\/o\/r\/pulls\?/), expect.anything());
+      fetchRest.mockRejectedValueOnce(new TypeError('fetch failed', {
+        cause: Object.assign(new Error(`connection timed out for ${token}`), { code: 'ETIMEDOUT' }),
+      }));
+      await expect(stub.run(ctx)).rejects.toMatchObject({
+        type: 'error.transient',
+        message: 'cannot accept dependency verdict: could not read PRs in o/r: github was not reached: fetch failed (ETIMEDOUT: connection timed out for ***)',
+      });
+      fetchRest.mockResolvedValueOnce(Response.json(reply));
+      await expect(stub.run(ctx)).rejects.toMatchObject({
+        type: 'error.contract-output', message: expect.stringMatching(/^cannot accept dependency verdict: a mapped PR exists in o\/r;/),
+      });
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 
@@ -1692,7 +1904,7 @@ esac
       expect(message.trim().split('\n').slice(-5)).toEqual(['Baton-Tests: red', `Baton-Tested: ${tested}`, `Baton-Tested-Base: ${main}`,
         `Baton-Tested-Tree: ${g('rev-parse', `${tested}^{tree}`)}`, 'Baton-Claim: n1']);
       // The close pushes it to the branch it tested; its sha is the leg's evidence.
-      expect(stub.close(ctx('pr-open'), red)).toBe(red.marker);
+      expect(await stub.close(ctx('pr-open'), red)).toBe(red.marker);
       expect(execFileSync('git', ['-C', origin, 'rev-parse', 'refs/heads/claude/A-1-gate'], { encoding: 'utf8' }).trim()).toBe(red.marker);
       // The fix lands on the branch (after the marker): green at fixed, review queued.
       g('fetch', '-q', 'origin');
@@ -1747,7 +1959,7 @@ esac
       writeFileSync(ticketFile, '---\nid: A-2\ntitle: In the monorepo\nrepos: [acme/monorepo]\n---\n');
       const deferred = await stub.run({ ...ctx('fixed'), ticket: { id: 'A-2', file: ticketFile } });
       expect(deferred).toEqual({ reached: 'fixed', next: 'review', suspend: true, tests: 'ci', repositories: ['acme/monorepo'] });
-      expect(stub.close(ctx('fixed'), deferred)).toBeNull();
+      expect(await stub.close(ctx('fixed'), deferred)).toBeNull();
       // No worktree is left behind.
       expect(g('worktree', 'list').split('\n')).toHaveLength(1);
     } finally {
@@ -1943,6 +2155,70 @@ esac
       rmSync(scratch, { recursive: true, force: true });
     }
   });
+
+  it.each([
+    { name: 'dirty fallback', fallback: 3, dirtyFallback: 5, expected: 3, next: 'adjudicate' },
+    { name: 'dirty graph', fallback: 3, dirtyLimit: 5, expected: 3, next: 'adjudicate' },
+    { name: 'higher committed fallback', fallback: 5, dirtyFallback: 3, expected: 5, next: 'fix' },
+    { name: 'no committed fallback or limit', dirtyFallback: 5, expected: null, next: null },
+    { name: 'explicit limit without a fallback file', limit: 5, expected: 5, next: 'fix' },
+  ])('sync posts only bounds the stub can read: $name (S-BTN-43, B-395)', async ({ fallback, limit, dirtyFallback, dirtyLimit, expected, next }) => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-review-snapshot-'));
+    try {
+      const checkout = join(dir, 'home');
+      gitInit(checkout);
+      const agent = join(dir, 'agent.sh');
+      writeFileSync(agent, '#!/bin/sh\necho changes\n', { mode: 0o755 });
+      await initMain(['--own', '--agent-command', agent], { root: checkout, log: () => {} });
+      const courseDir = join(checkout, '.baton', 'courses', 'create-pr');
+      const courseFile = join(courseDir, 'course.json');
+      const defaultsFile = join(courseDir, 'review-defaults.json');
+      const graph = JSON.parse(readFileSync(courseFile, 'utf8'));
+      delete graph.legs.review.max_runs;
+      if (limit != null) graph.legs.review.max_runs = limit;
+      writeFileSync(courseFile, JSON.stringify(graph));
+      if (fallback == null) rmSync(defaultsFile);
+      else writeFileSync(defaultsFile, JSON.stringify({ rounds: fallback }));
+      writeFileSync(join(checkout, 'tickets', 'A-1.md'), '---\nid: A-1\ntitle: Test review routing\nstatus: available\n---\n');
+      const sha = commitAll(checkout);
+      if (dirtyFallback != null) writeFileSync(defaultsFile, JSON.stringify({ rounds: dirtyFallback }));
+      if (dirtyLimit != null) {
+        graph.legs.review.max_runs = dirtyLimit;
+        writeFileSync(courseFile, JSON.stringify(graph));
+      }
+
+      const url = 'https://github.com/o/home/pull/1';
+      const reviews = [10, 30, 50].map((at, i) => ({ author: 'reviewer', state: 'CHANGES_REQUESTED', submittedAt: at, url: `${url}#issuecomment-${i + 1}` }));
+      const facts = join(dir, 'facts.json');
+      writeFileSync(facts, JSON.stringify([{ number: 1, head: 'claude/A-1-test', state: 'open', pushedAt: 40, pushes: [0, 20, 40], checks: [], reviews, url }]));
+      const legs = reviews.toReversed().map((r) => ({ ticket: 'A-1', leg: 'review', reached: 'reviewed', evidence: r.url }));
+      const posted: unknown[] = [];
+      const transport: Transport = async (req) => {
+        const path = new URL(req.url).pathname;
+        if (path.endsWith('/observation')) return Response.json({ sha: null, observation: 1, legs });
+        if (path.endsWith('/head')) return Response.json({ sha: null });
+        posted.push(await req.json());
+        return Response.json({ outcome: 'accepted' });
+      };
+      const sync = () => syncMain({ root: checkout, url: 'https://baton.test', factsFile: facts, token: 'test', transport, log: () => {} });
+      if (expected === null) {
+        await expect(sync()).rejects.toThrow(`omits legs.review.max_runs and .baton/courses/create-pr/review-defaults.json is missing at ${sha}`);
+        expect(posted).toEqual([]);
+        return;
+      }
+      expect(await sync()).toBe(0);
+      const stub = await load(join(courseDir, 'legs', 'review.mjs'));
+      const routed = await stub.run({ ticket: { id: 'A-1' }, checkout, snapshot: { sha }, run: 3 });
+      expect(routed).toEqual({ ...(next === 'adjudicate' ? { suspend: true } : {}), reached: 'reviewed', next, verdict: 'changes' });
+      expect(posted).toMatchObject([{
+        sha,
+        registry: [{ course: { legs: { review: { max_runs: expected } } } }],
+        stations: { 'A-1': { station: routed.reached, next_leg: routed.next } },
+      }]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
 
   it('sync, signed review and comparison replay agree on graph-only updates (S-BTN-43, S-BTN-219, S-BTN-48, B-324)', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'baton-signed-review-'));
@@ -2270,6 +2546,71 @@ esac
     }
   }, 60_000);
 
+  it.each(['wide store', 'punctuated checkout', 'long checkout', 'symlinked checkout', 'explicit project key'])('S-BTN-337: Claude Code is live on store writes alone (%s, B-375)', async (mode) => {
+    const dir = mkdtempSync(join(realpathSync(tmpdir()), 'baton-b375-'));
+    const checkout = join(dir, mode === 'long checkout' ? 'a'.repeat(210) : mode === 'punctuated checkout' ? 'a_b.c d' : 'home');
+    const launchPath = mode === 'symlinked checkout' ? join(dir, 'alias') : checkout;
+    const projects = join(dir, 'config', 'projects');
+    const key = checkout.replace(/[^a-zA-Z0-9]/g, '-');
+    const override = mode === 'explicit project key' ? 'explicit_project.key' : undefined;
+    const project = join(projects, override ?? (mode === 'long checkout' ? `${key.slice(0, 200)}-binaryhash` : key));
+    const agent = join(dir, 'claude');
+    const fix = join(root, '.baton', 'courses', 'create-pr', 'legs', 'fix.mjs');
+    const restore = shrinkBounds(fix, 800, 8_000);
+    const configDir = process.env.CLAUDE_CONFIG_DIR;
+    const projectDirName = process.env.CLAUDE_CODE_PROJECT_DIR_NAME;
+    process.env.CLAUDE_CONFIG_DIR = dirname(projects);
+    if (override == null) delete process.env.CLAUDE_CODE_PROJECT_DIR_NAME;
+    else process.env.CLAUDE_CODE_PROJECT_DIR_NAME = override;
+    try {
+      // Only the store can keep this agent alive, regardless of procfs or sampling jitter.
+      writeFileSync(fix, readFileSync(fix, 'utf8').replace(/CPU_ACTIVE_SHARE = [\d.]+/, 'CPU_ACTIVE_SHARE = 1e9'));
+      if (mode === 'wide store') {
+        mkdirSync(project, { recursive: true });
+        for (let i = 0; i < 600; i++) writeFileSync(join(project, `${i}.jsonl`), '');
+      }
+      // Pick the actual listing's last entry, not a filename assumed to sort last.
+      const session = mode === 'wide store' ? readdirSync(project).at(-1)! : 'session.jsonl';
+      const agentProject = mode === 'symlinked checkout'
+        ? "join(process.env.CLAUDE_CONFIG_DIR, 'projects', process.cwd().replace(/[^a-zA-Z0-9]/g, '-'))"
+        : mode === 'explicit project key'
+          ? "join(process.env.CLAUDE_CONFIG_DIR, 'projects', process.env.CLAUDE_CODE_PROJECT_DIR_NAME)"
+          : JSON.stringify(project);
+      writeFileSync(agent, `#!${process.execPath}
+const { appendFileSync, mkdirSync } = require('node:fs');
+const { join } = require('node:path');
+const project = ${agentProject};
+mkdirSync(project, { recursive: true });
+let n = 0;
+const timer = setInterval(() => {
+  appendFileSync(join(project, ${JSON.stringify(session)}), 'write\\n');
+  if (++n === 20) clearInterval(timer);
+}, 100);
+`, { mode: 0o755 });
+      gitInit(checkout);
+      if (launchPath !== checkout) symlinkSync(checkout, launchPath, 'dir');
+      mkdirSync(join(checkout, '.baton'), { recursive: true });
+      writeFileSync(join(checkout, '.baton', 'baton.json'), JSON.stringify({ agent_command: `${JSON.stringify(agent)} -p --model sonnet` }));
+      const snapshot = { sha: commitAll(checkout) };
+      if (mode === 'long checkout') expect(builtinAgentActivityPaths(agent, checkout)).toEqual([]);
+      expect(await (await load(fix)).run({ ticket: { id: 'A-1' }, checkout: launchPath, snapshot })).toEqual({ reached: 'fixed', next: 'run-tests' });
+      expect(readFileSync(join(project, session), 'utf8')).toBe('write\n'.repeat(20));
+      if (mode === 'long checkout') {
+        const second = join(projects, `${key.slice(0, 200)}-otherhash`);
+        mkdirSync(second);
+        mkdirSync(join(projects, `${key.slice(0, 200)}unrelated`));
+        expect(builtinAgentActivityPaths(agent, checkout).sort()).toEqual([project, second].sort());
+      }
+    } finally {
+      restore();
+      if (configDir == null) delete process.env.CLAUDE_CONFIG_DIR;
+      else process.env.CLAUDE_CONFIG_DIR = configDir;
+      if (projectDirName == null) delete process.env.CLAUDE_CODE_PROJECT_DIR_NAME;
+      else process.env.CLAUDE_CODE_PROJECT_DIR_NAME = projectDirName;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
+
   it.skipIf(!existsSync('/proc/self/stat'))('S-BTN-337: a tool the agent runs keeps the wait up while it works — silent on stdout, the store and the log, but burning CPU under the agent (B-407)', async () => {
     // The 2026-11-28 shape: a fix agent's tool call ran the test suite with its output sent to a
     // file, and the stub concluded it idle mid-suite. Here a grandchild of the stub spins, silent.
@@ -2421,6 +2762,70 @@ esac
       commitAll(root);
     }
   }, 60_000);
+
+  it.each([false, true])('S-BTN-337: the ceiling drains a queued answer (inherited pipes: %s, B-375)', async (inherited) => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-b375-drain-'));
+    const agent = join(dir, 'agent.mjs');
+    const send = join(dir, 'send');
+    const queued = join(dir, 'queued');
+    const release = join(dir, 'release');
+    const closed = join(dir, 'closed');
+    const descendant = `const { existsSync, writeFileSync } = require('node:fs');
+const limit = Date.now() + 5000;
+const timer = setInterval(() => {
+  if (Date.now() < limit && !existsSync(${JSON.stringify(release)})) return;
+  clearInterval(timer);
+  writeFileSync(${JSON.stringify(closed)}, 'closing');
+}, 10);`;
+    writeFileSync(agent, `import { spawn } from 'node:child_process';
+import { existsSync, writeFileSync, writeSync } from 'node:fs';
+${inherited ? `spawn(process.execPath, ['-e', ${JSON.stringify(descendant)}], { stdio: 'inherit' }).unref();` : ''}
+writeSync(1, 'changes\\n');
+let sent = false;
+const timer = setInterval(() => {
+  if (sent || !existsSync(${JSON.stringify(send)})) return;
+  sent = true;
+  writeSync(1, 'the final verdict\\napprove\\n');
+  writeFileSync(${JSON.stringify(queued)}, 'queued');
+}, 5);
+setTimeout(() => clearInterval(timer), 5000);
+`);
+    const settingsFile = join(root, '.baton', 'baton.json');
+    const before = readFileSync(settingsFile, 'utf8');
+    const review = join(root, '.baton', 'courses', 'create-pr', 'legs', 'review.mjs');
+    const restore = shrinkBounds(review, 1_000, 750);
+    const kill = ChildProcess.prototype.kill;
+    const pause = new Int32Array(new SharedArrayBuffer(4));
+    const hook = vi.spyOn(ChildProcess.prototype, 'kill').mockImplementation(function (this: ChildProcess, signal) {
+      if (signal === 'SIGKILL' && this.spawnargs.includes(agent)) {
+        // Put bytes on the real pipe before SIGKILL, without letting the stub read them yet.
+        writeFileSync(send, 'send');
+        const until = Date.now() + 1_500;
+        while (!existsSync(queued) && Date.now() < until) Atomics.wait(pause, 0, 0, 5);
+      }
+      return kill.call(this, signal);
+    });
+    try {
+      writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(before), agent_command: `${JSON.stringify(process.execPath)} ${JSON.stringify(agent)}` }));
+      const snapshot = { sha: commitAll(root) };
+      expect(await (await load(review)).run({ ticket: { id: 'A-1' }, checkout: root, snapshot })).toEqual({
+        reached: 'reviewed', next: 'merge', verdict: 'approve',
+        conclusion: { cause: 'agent_concluded_absolute', ceiling_ms: 750 },
+      });
+      expect(existsSync(queued)).toBe(true);
+      expect(existsSync(closed), 'conclusion does not wait for inherited pipes to close').toBe(false);
+    } finally {
+      hook.mockRestore();
+      if (inherited && existsSync(queued)) {
+        writeFileSync(release, 'release');
+        await vi.waitFor(() => expect(existsSync(closed)).toBe(true), { timeout: 5000 });
+      }
+      restore();
+      writeFileSync(settingsFile, before);
+      rmSync(dir, { recursive: true, force: true });
+      commitAll(root);
+    }
+  }, 30_000);
 
   it('the ask-leg contract over concluded output: the last received line is the answer, or the leg fails naming what it read (B-108)', async () => {
     const quiet = join(root, 'answered-then-quiet.sh');
@@ -2649,8 +3054,11 @@ writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
       const example = join(root, '.baton', 'leg-wrapper.example');
       chmodSync(example, 0o755);
       delete process.env.BATON_AGENT_WRAPPER;
-      writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(before), agent_command: `${join(root, 'noisy-agent.sh')}`, agent_wrapper: example }));
-      writeFileSync(join(root, 'noisy-agent.sh'), '#!/bin/sh\necho "working on $1"\nprintf \'last line, with a trailing space \\n\'\necho changes\n');
+      const [bin, ...args] = splitWords(selectHarness('opencode')!.agentCommand);
+      expect(bin).toBe('opencode');
+      const agent = join(root, 'noisy-agent.sh');
+      writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(before), agent_command: [agent, ...args].map((arg) => JSON.stringify(arg)).join(' '), agent_wrapper: example }));
+      writeFileSync(agent, `#!/bin/sh\nshift ${args.length}\necho "working on $1"\nprintf 'last line, with a trailing space \\n'\necho changes\n`);
       chmodSync(join(root, 'noisy-agent.sh'), 0o755);
       snapshot = { sha: commitAll(root) };
       expect(await (await load(review)).run({ ticket: { id: 'B-2' }, checkout: root, snapshot })).toEqual({ reached: 'reviewed', next: 'fix', verdict: 'changes' });

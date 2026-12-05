@@ -111,9 +111,9 @@ describe('S-BTN-210: repository code runs only through the executor (R-BTN-107)'
       const { executor, briefs } = await recording(dir);
       let now = 0;
       const placement = new Placement(executor, () => now, () => {});
-      placement.unavailable('test');
+      placement.unavailable('test', 'source');
       now = placement.nextProbe;
-      expect(await placement.canClaim(dir, homeScope(dir, registeredPath))).toBe(true);
+      expect(await placement.canClaim(dir, homeScope(dir, registeredPath), new AbortController().signal)).toBe(true);
       const [brief] = briefs();
       expect(brief).toMatchObject({ kind: 'source', scope });
       for (const field of ['course', 'trusted', 'reads_only', 'check', 'claim_id']) expect(brief).not.toHaveProperty(field);

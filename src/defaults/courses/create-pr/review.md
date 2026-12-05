@@ -106,6 +106,9 @@ wording). In a later round, the scope rule above decides what may block outside 
   carries the decision), with one inline comment per finding, each starting with its severity.
 - In merge mode, post the merged list: a finding several passes found is posted once.
 - Use `approve` if no blocking finding is open. If any ordinary blocker remains, use `changes`.
+  In a single-pass review or the merge pass, before the final `changes` answer print
+  `Blocking findings: N`, where N is the total number of distinct blockers still open.
+  The stub puts this count on the verdict comment; it does not carry finding text into Baton.
   Mark each owner-only finding **Owner decision — leave for the owner** so `fix` leaves it alone.
 - Only the owner settles a scope choice, a policy choice the ticket leaves open, or an act outside
   the ticket's repositories. If the code, spec or ticket settles it, it is not owner-only. Never

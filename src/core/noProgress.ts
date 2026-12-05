@@ -1,7 +1,7 @@
 // B-435 (S-BTN-371): compare accepted position and gate facts, not a runner's explanation
 // or the observation and timestamps that change on an otherwise identical sync.
 import type { Blocks } from './blocks';
-import { NO_PROGRESS } from './decisionTypes';
+import { IMPLEMENT_DEPENDENCY, NO_PROGRESS } from './decisionTypes';
 import { resolveLeg, runsOf, type Graph, type Step } from './graph';
 import type { Store } from './ports';
 import { repositoryOf } from './registry';
@@ -20,12 +20,13 @@ export class NoProgress {
 
   private position(ticket: string) {
     return this.store.exec<Position>(`SELECT t.course_id AS course, s.station, s.path, s.next_leg AS leg,
-      COALESCE(n.state = 'ready', 0) AS ready, o.runs_json AS grants
+      COALESCE(n.state = 'ready', 0) AND NOT EXISTS (SELECT 1 FROM ticket_decisions d
+        WHERE d.ticket_id = t.id AND d.source = 'baton' AND d.decision_id GLOB ?) AS ready, o.runs_json AS grants
       FROM tickets t JOIN ticket_stations s ON s.ticket_id = t.id
       LEFT JOIN ticket_next_legs n ON n.ticket_id = t.id AND n.leg = s.next_leg
       LEFT JOIN ticket_overrides o ON o.ticket_id = t.id
       WHERE t.id = ? AND s.next_leg IS NOT NULL AND t.status NOT IN ('done', 'withdrawn', 'superseded')
-        AND NOT EXISTS (SELECT 1 FROM closed_tickets c WHERE c.ticket_id = t.id)`, ticket).toArray()[0];
+        AND NOT EXISTS (SELECT 1 FROM closed_tickets c WHERE c.ticket_id = t.id)`, `${IMPLEMENT_DEPENDENCY}*`, ticket).toArray()[0];
   }
 
   private matchingBars<T extends { legs: string }>(ticket: string, p: Position, bars: T[]): T[] {

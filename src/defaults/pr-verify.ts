@@ -13,11 +13,12 @@ import { LegError } from '../runner/legClient.mjs';
 import { cliDefaultBranch, forgeClient, githubPrState, listCli } from './forges';
 import { uneditedGithubComment, type GithubCommentText } from './forges/github-comment';
 import { fromRemote, targetOf, type RegisteredTargets } from './forges/targets';
-import { latestHeadVerdict, matchPatterns, ticketOwns, verdictOf, type PrFact } from './course-pr';
+import { branchMatches, latestHeadVerdict, matchPatterns, prRefs, siblingCiOf, ticketOwns, verdictOf, type PrFact } from './course-pr';
 import { mappedMerges } from './outside-work';
 import type { OpenPrRef } from './forges/types';
 import { parseFrontmatter, resolveTicketRepo, strList } from './tickets-markdown';
 import { hostOf } from './forges/remote';
+import { verificationCause } from './verification-cause';
 
 type ReconcilePr = {
   number: number; head: { ref: string; sha: string }; base: { ref: string }; state: string;
@@ -141,7 +142,14 @@ const bareId = (t: { id: string; home?: string | null }): string => {
   return colon < 0 ? t.id : t.id.slice(colon + 1);
 };
 
-const msg = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+function unread(what: string, error: unknown): LegError {
+  return new LegError(error instanceof LegError ? error.type : 'error.transient', `${what}: ${verificationCause(error)}`);
+}
+
+function readGit(run: PrExec, checkout: string, args: string[], what: string): string {
+  try { return run('git', args, checkout); }
+  catch (e) { throw unread(what, e); }
+}
 
 /** The repositories a ticket's `repos:` names (B-29), resolved as the markdown source resolves
  * them (R-BTN-74): `owner/name` stands; a short name through the `repos` map `.baton/baton.json`
@@ -160,6 +168,71 @@ const owns = (ask: PrOpenAsk, home: string | null, repo: string | null, pr: Open
   ticketOwns({ id: bareId(ask.ticket), repos: ask.repositories ?? [], course: { prs: ask.prRefs } },
     { number: pr.number, head: pr.headRefName, repository: repo ?? home ?? undefined, sameRepository: pr.sameRepository === true },
     matchPatterns(ask.branchPatterns), home);
+
+export function dependencyGitState(checkout: string, run: PrExec) {
+  const git = (args: string[]) => {
+    try { return run('git', args, checkout); }
+    catch (e) { throw unread(`cannot verify dependency verdict: could not read local git state (${args[0]})`, e); }
+  };
+  return {
+    origin: git(['remote']).split('\n').includes('origin') ? git(['remote', 'get-url', 'origin']) : null,
+    head: git(['rev-parse', 'HEAD']),
+    branch: git(['branch', '--show-current']),
+    heads: git(['for-each-ref', '--format=%(objectname)%09%(refname)', 'refs/heads']),
+  };
+}
+
+/** Absence is a positive check: neither an unread repository nor a closed PR proves no work. */
+export async function verifyNoDependencyWork(ask: PrOpenAsk, before: ReturnType<typeof dependencyGitState>, startedAt: number, run: PrExec) {
+  const after = dependencyGitState(ask.checkout, run);
+  const refuse = (why: string): never => { throw new LegError('error.contract-output', `cannot accept dependency verdict: ${why}`); };
+  if (after.origin !== before.origin || after.branch !== before.branch || after.head !== before.head || after.heads !== before.heads) {
+    refuse('local checkout HEAD, branch refs or origin changed');
+  }
+  const patterns = matchPatterns(ask.branchPatterns).map((p) => p.replace(/\{ticket\}/g, bareId(ask.ticket)));
+  const mappedRef = (refs: string) => refs.split('\n').some((line) => {
+    const ref = line.split('\t')[1];
+    return ref?.startsWith('refs/heads/') && patterns.some((p) => branchMatches(p, ref.slice('refs/heads/'.length)));
+  });
+  if (mappedRef(after.heads)) refuse('a mapped local work branch exists');
+
+  const legacyHome = !ask.forge_home && before.origin ? fromRemote(before.origin, true) : null;
+  const home = ask.forge_home?.path ?? legacyHome?.path ?? null;
+  const siblings = [...new Set((ask.repositories ?? []).map((r) => r.toLowerCase()))].filter((r) => r !== home?.toLowerCase());
+  const explicit = prRefs(ask.prRefs ?? [], home);
+  for (const repo of [null, ...siblings]) {
+    const label = repo ?? home ?? 'origin';
+    const target = ask.forge_home ? targetOf(ask, repo ?? undefined)
+      : repo && legacyHome ? fromRemote(`${new URL(legacyHome.webBase).origin}/${repo}`, true) : legacyHome;
+    const remote = repo ? (target ? `${target.webBase}.git` : null) : before.origin;
+    if ((!remote && (repo || ask.forge_home)) || (!target && ask.forge_home && ask.forge_home.forge !== 'git')) refuse(`cannot verify repository ${label}`);
+    let remoteHeads: string;
+    try {
+      remoteHeads = remote ? run('git', ['ls-remote', '--heads', '--', remote], ask.checkout) : '';
+    } catch (e) {
+      throw unread(`cannot accept dependency verdict: could not read branches in ${label}`, e);
+    }
+    if (mappedRef(remoteHeads)) refuse(`a mapped remote work branch exists in ${label}`);
+    if (!target) continue;
+    let mappedPr: boolean;
+    try {
+      const client = forgeClient(target, { run, checkout: ask.checkout });
+      const ref = explicit.find((r) => r.repository == null || r.repository.toLowerCase() === target.path.toLowerCase());
+      if (ref) {
+        await client.readPr(Number(ref.number));
+        mappedPr = true;
+      } else {
+        // A PR opened and closed during the leg may no longer have a branch. Allow a minute
+        // for runner/forge clock differences and the forge's timestamp rounding.
+        const prs = await client.listPrsUpdatedSince(startedAt - 60_000);
+        mappedPr = prs.some((pr) => owns(ask, home, repo, pr));
+      }
+    } catch (e) {
+      throw unread(`cannot accept dependency verdict: could not read PRs in ${label}`, e);
+    }
+    if (mappedPr) refuse(`a mapped PR exists in ${label}`);
+  }
+}
 
 /** The checkout's repository as its origin names it (`owner/name`), for the failure that names
  * where the stub looked; null when there is no origin to read. */
@@ -185,19 +258,21 @@ const known = (oid: string, run: PrExec, checkout: string): boolean => {
   try {
     run('git', ['cat-file', '-e', oid], checkout);
     return true;
-  } catch {
-    return false;
+  } catch (e) {
+    if ((e as { status?: number } | null)?.status === 1) return false;
+    throw unread('could not check whether git knows the PR head', e);
   }
 };
 
-/** `git merge-base --is-ancestor a b`, over objects `known` already vouched for: exit 1 is a
+/** `git merge-base --is-ancestor a b`: exit 1 is a
  * plain false, so a throw here is a failure to run git, not an answer. */
 const ancestor = (a: string, b: string, run: PrExec, checkout: string): boolean => {
   try {
     run('git', ['merge-base', '--is-ancestor', a, b], checkout);
     return true;
-  } catch {
-    return false;
+  } catch (e) {
+    if ((e as { status?: number } | null)?.status === 1) return false;
+    throw unread('could not check git ancestry', e);
   }
 };
 
@@ -231,30 +306,23 @@ export async function verifyPrOpen(ask: PrOpenAsk, run: PrExec): Promise<void> {
   const found: { repo: string | null; prs: PrListItem[] | null; error: string | null }[] = [];
   for (const repo of [null, ...siblings]) {
     try { found.push({ repo, prs: await of(repo), error: null }); }
-    catch (e) { found.push({ repo, prs: null, error: msg(e) }); }
+    catch (e) { found.push({ repo, prs: null, error: verificationCause(e) }); }
   }
   // The checkout's branch, when it feeds a matching home PR, is the head that PR shows — equal,
   // or behind a PR that moved past it; a head the PR does not contain is work the forge lacks
   // (B-81: the review reads what is pushed).
-  let branch = '';
-  try {
-    branch = run('git', ['branch', '--show-current'], ask.checkout);
-  } catch {
-    branch = '';
-  }
-  if (branch !== '') {
-    let head: string | null = null;
-    try {
-      head = run('git', ['rev-parse', 'HEAD'], ask.checkout);
-    } catch {
-      head = null;
-    }
-    for (const pr of found[0].prs ?? []) {
-      if (pr.sameRepository !== true || pr.headRefName !== branch || typeof pr.headRefOid !== 'string' || pr.headRefOid === '' || head == null) continue;
-      if (head === pr.headRefOid) continue;
-      if (!known(pr.headRefOid, run, ask.checkout)) continue; // never an object here: nothing to compare
-      if (!ancestor(head, pr.headRefOid, run, ask.checkout)) {
-        throw new LegError('error.contract-output', `the checkout’s branch ${branch} is at ${head.slice(0, 10)}, but its open PR #${String(pr.number)} is at ${pr.headRefOid.slice(0, 10)} — push the branch: the review reads what is pushed`);
+  const homePrs = (found[0].prs ?? []).filter((pr) => pr.sameRepository === true);
+  if (homePrs.length) {
+    const branch = readGit(run, ask.checkout, ['branch', '--show-current'], 'could not read the checkout branch to verify the open PR');
+    const matching = branch === '' ? [] : homePrs.filter((pr) => pr.headRefName === branch);
+    if (matching.length) {
+      const head = readGit(run, ask.checkout, ['rev-parse', 'HEAD'], 'could not read the checkout HEAD to verify the open PR');
+      for (const pr of matching) {
+        if (head === pr.headRefOid) continue;
+        if (!known(pr.headRefOid, run, ask.checkout)) continue; // never an object here: nothing to compare
+        if (!ancestor(head, pr.headRefOid, run, ask.checkout)) {
+          throw new LegError('error.contract-output', `the checkout’s branch ${branch} is at ${head.slice(0, 10)}, but its open PR #${String(pr.number)} is at ${pr.headRefOid.slice(0, 10)} — push the branch: the review reads what is pushed`);
+        }
       }
     }
   }
@@ -262,7 +330,7 @@ export async function verifyPrOpen(ask: PrOpenAsk, run: PrExec): Promise<void> {
   const unread = found.filter((f) => f.error != null);
   const read = found.filter((f) => f.prs != null).map((f) => label(f.repo));
   if (unread.length > 0) {
-    throw new Error(`cannot verify ${id}’s PR — ${read.length ? 'not all repositories the ticket reads could be read' : 'no repository the ticket reads could be read'}: ${unread.map((f) => `${label(f.repo)} (${f.error})`).join('; ')}`);
+    throw new LegError('error.transient', `cannot verify ${id}’s PR — ${read.length ? 'not all repositories the ticket reads could be read' : 'no repository the ticket reads could be read'}: ${unread.map((f) => `${label(f.repo)} (${f.error})`).join('; ')}`);
   }
   throw new LegError('error.contract-output', `the implement agent exited 0, but no open PR on a branch matching ${patterns.join(' or ')} for ticket ${id} exists in ${read.join(' or ')} — open one from a matching branch with its head pushed, or the leg fails here`);
 }
@@ -278,7 +346,7 @@ interface MergedRead {
   remote?: string;
 }
 
-export async function mappedHomePr(ask: PrOpenAsk, run: PrExec): Promise<{ branch: string; oid?: string } | null | undefined> {
+export async function mappedHomePr(ask: PrOpenAsk, run: PrExec): Promise<{ branch: string; oid?: string; ready?: () => Promise<void> } | null | undefined> {
   let target = targetOf(ask);
   if (!ask.forge_home) {
     let remote: string;
@@ -287,12 +355,56 @@ export async function mappedHomePr(ask: PrOpenAsk, run: PrExec): Promise<{ branc
     target = fromRemote(remote, true);
   }
   if (!target) return undefined; // Plain git: the course's branch patterns are the only mapping.
-  const prs = (await forgeClient(target, { run, checkout: ask.checkout }).listOpenPrs())
+  const forge = forgeClient(target, { run, checkout: ask.checkout });
+  const prs = (await forge.listOpenPrs())
     .filter((pr) => owns(ask, target.path, null, pr));
   if (prs.length > 1) throw new LegError('error.blocked', 'cannot choose between several mapped open PRs in the home repository');
   if (!prs.length) return null; // Forge answered: do not fall back to stale matching refs.
   if (prs[0].sameRepository !== true) throw new LegError('error.blocked', `mapped PR #${prs[0].number} does not have its head in the home repository`);
-  return { branch: prs[0].headRefName, oid: prs[0].headRefOid };
+  const [pr] = prs;
+  return { branch: pr.headRefName, oid: pr.headRefOid, ...(pr.draft ? { ready: () => forge.ready(pr) } : {}) };
+}
+
+/** Promote drafts only after both parts of the gate pass. Return true for a draft handoff
+ * involving sibling CI, so sync re-places the ticket from the marker and forge readings. */
+export async function readyDrafts(ask: PrOpenAsk, run: PrExec, homeGate?: {
+  verify: () => void; ready?: () => Promise<void>;
+}): Promise<boolean> {
+  const home = ask.forge_home?.path ?? originSlug(run, ask.checkout);
+  const siblings = [...new Set((ask.repositories ?? []).map((repo) => repo.toLowerCase()))].filter((repo) => repo !== home?.toLowerCase());
+  const mapped = [];
+  for (const repo of siblings) {
+    const target = ask.forge_home ? targetOf(ask, repo) : legacySibling(repo);
+    if (!target) continue; // Outside the effective forge repository registry.
+    const forge = forgeClient(target, { run, checkout: ask.checkout });
+    for (const pr of await forge.listOpenPrs()) {
+      if (owns(ask, home, repo, pr)) mapped.push({ forge, pr, repo });
+    }
+  }
+  const drafts = mapped.filter(({ pr }) => pr.draft);
+  if (!drafts.length && !homeGate?.ready) return false;
+  // A sibling that is already ready still gates promotion of the remaining drafts.
+  const checks = await Promise.all(mapped.map(async ({ forge, pr }) => ({ checks: await forge.headChecks(pr.headRefOid) })));
+  if (siblingCiOf(checks) !== 'green') return true;
+  homeGate?.verify();
+  await homeGate?.ready?.();
+  for (const { forge, pr, repo } of drafts) {
+    try {
+      const entry = ask.forge_repositories?.find((r) => r.path.toLowerCase() === repo);
+      if (entry) await forge.verifyRepository(entry);
+      await forge.ready(pr);
+    }
+    catch (e) { throw new LegError('error.transient', `could not mark ${repo}#${pr.number} ready: ${verificationCause(e)}`); }
+  }
+  return mapped.length > 0;
+
+  function legacySibling(repo: string) {
+    let remote: string;
+    try { remote = run('git', ['remote', 'get-url', 'origin'], ask.checkout); }
+    catch { return null; }
+    const target = fromRemote(remote, true);
+    return target ? fromRemote(`${new URL(target.webBase).origin}/${repo}`, true) : null;
+  }
 }
 
 /** Verify what the merge leg is about to claim (R-BTN-131: a stub whose leg claims a PR verifies
@@ -328,13 +440,13 @@ export async function verifyPrsMerged(ask: PrOpenAsk, run: PrExec): Promise<stri
       }
     } catch (e) {
       if (e instanceof LegError) throw e;
-      found.push({ repo, open: null, merged: null, error: msg(e) });
+      found.push({ repo, open: null, merged: null, error: verificationCause(e) });
     }
   }
   const name = (f: MergedRead, p: PrListItem): string => `${f.repo ? f.repo : ''}#${String(p.number)} (${String(p.headRefName)})`;
-  const unread = found.filter((f) => f.error != null);
-  if (unread.length > 0) {
-    throw new Error(`cannot verify ${id}’s PRs merged — ${unread.map((f) => `${label(f.repo)} (${f.error})`).join('; ')} could not be read: the leg reports merged only when the forge shows every PR merged`);
+  const failedReads = found.filter((f) => f.error != null);
+  if (failedReads.length > 0) {
+    throw new LegError('error.transient', `cannot verify ${id}’s PRs merged — ${failedReads.map((f) => `${label(f.repo)} (${f.error})`).join('; ')} could not be read: the leg reports merged only when the forge shows every PR merged`);
   }
   const open = found.flatMap((f) => (f.open ?? []).map((p) => name(f, p)));
   if (open.length > 0) {
@@ -345,7 +457,9 @@ export async function verifyPrsMerged(ask: PrOpenAsk, run: PrExec): Promise<stri
     throw new LegError('error.blocked', `the merge agent exited 0, but no merged PR on a branch matching ${patterns.join(' or ')} for ticket ${id} exists in ${found.map((f) => label(f.repo)).join(' or ')} — the leg reports merged only when the forge shows one`);
   }
   const facts = (await Promise.all(claimed.map(async (f) => {
-    const defaultBranch = await f.defaultBranch!();
+    let defaultBranch: string;
+    try { defaultBranch = await f.defaultBranch!(); }
+    catch (e) { throw unread(`could not read the default branch in ${label(f.repo)} to verify the merge`, e); }
     return f.merged!.map((p) => ({ state: 'merged' as const, repository: f.repo ?? slug ?? undefined, base: p.baseRefName,
       defaultBranch, mergeSha: p.mergeSha, label: `${f.repo ?? ''}#${p.number}`, remote: f.remote! }));
   }))).flat();
@@ -358,9 +472,9 @@ export async function verifyPrsMerged(ask: PrOpenAsk, run: PrExec): Promise<stri
     const ref = `refs/heads/${pr.defaultBranch}`;
     const key = `${pr.remote}\0${ref}`;
     if (!checked.has(key)) {
-      run('git', ['check-ref-format', ref], ask.checkout);
-      run('git', ['fetch', '-q', '--no-tags', '--', pr.remote, ref], ask.checkout);
-      checked.set(key, run('git', ['rev-parse', '--verify', 'FETCH_HEAD^{commit}'], ask.checkout).trim());
+      readGit(run, ask.checkout, ['check-ref-format', ref], `could not validate the default branch ref for ${pr.label}`);
+      readGit(run, ask.checkout, ['fetch', '-q', '--no-tags', '--', pr.remote, ref], `could not fetch the default branch for ${pr.label}`);
+      checked.set(key, readGit(run, ask.checkout, ['rev-parse', '--verify', 'FETCH_HEAD^{commit}'], `could not read FETCH_HEAD for ${pr.label}`).trim());
     }
     const tip = checked.get(key)!;
     if (!/^[0-9a-f]{40}$/.test(tip) || !/^[0-9a-f]{40}$/.test(pr.mergeSha ?? '') || !ancestor(pr.mergeSha!, tip, run, ask.checkout)) {
@@ -429,7 +543,7 @@ export function verifyDelivered(ask: DeliveredAsk, run: PrExec): string[] {
   try {
     run('git', ['fetch', '-q', 'origin', `+refs/heads/${branch}:${tracking}`], ask.checkout);
   } catch (e) {
-    throw new Error(`cannot verify the delivered answer — fetching ${branch} from origin failed: ${msg(e)}`);
+    throw unread(`cannot verify the delivered answer — fetching ${branch} from origin failed`, e);
   }
   return resolveDelivered(ask.shas, tracking, ask.checkout, run);
 }
@@ -441,8 +555,9 @@ export function resolveDelivered(shas: string[], ref: string, checkout: string, 
     let full: string;
     try {
       full = run('git', ['rev-parse', '--verify', '--quiet', `${sha}^{commit}`], checkout).trim();
-    } catch {
-      throw new LegError('error.contract-output', `the implement agent answered delivered at ${sha}, which names no commit this checkout knows — refused`);
+    } catch (e) {
+      if ((e as { status?: number } | null)?.status !== 1) throw unread(`could not resolve delivered commit ${sha}`, e);
+      throw new LegError('error.contract-output', `the implement agent answered delivered at ${sha}, which names no commit this checkout knows — refused: ${verificationCause(e)}`);
     }
     if (!/^[0-9a-f]{40}$/.test(full) || !full.startsWith(sha)) throw new LegError('error.contract-output', `the implement agent answered delivered at ${sha}, which names no commit this checkout knows — refused`);
     if (!ancestor(full, ref, run, checkout)) {

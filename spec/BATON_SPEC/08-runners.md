@@ -109,7 +109,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
 
 ### 8.2 Keys and grants
 
-- **R-BTN-102 (a machine key is trusted with everything a machine does).** `status: partly B-137` A machine key
+- **R-BTN-102 (a machine key is trusted with everything a machine does).** `status: built` A machine key
   (credential kind `runner`, SSH) may, on each repository where it holds a grant (R-BTN-146),
   with ordinary signed requests:
   - **work** (R-BTN-58);
@@ -117,12 +117,10 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     runner secret;
   - **report readings** (R-BTN-101).
 
-  **Sync is not built for machine keys.** The **sync** input above is specified, with an
-  active grant; a runner key does not yet sync.
-
-  Every snapshot records its credential (`board_snapshots.posted_by`). A machine key is never an
-  owner or administrator key, and neither is a machine key. API-key runners (R-BTN-159) work
-  and report readings but never sync.
+  A granted SSH runner needs no additional policy opt-in. Accepted and held snapshots record
+  the posting credential (`posted_by`); acceptance events include it. A machine key is never
+  an owner or administrator key. API-key runners (R-BTN-159) work and report readings but
+  never sync.
 - **R-BTN-146 (a repository's grants).** `status: built` A grant is in force from its creation until it is
   revoked. `GET /v1/owner/{repository}/grants` lists the grants in force on the repository. The
   holder's acceptance of a grant is not built
@@ -194,7 +192,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     `replay` (R-BTN-84); the newest hand-off document and the resume record (R-BTN-24); advice;
     Baton's position and the ticket's latest selection verdict (R-BTN-205); `checkout` (working directory); the
     `session` token the previous leg returned; and an `AbortSignal` whose reason is `release`
-    (including a course change) or `regressed`. A lost lease stops the session without sending
+    (including a course change). A lost lease stops the session without sending
     an abort reason. Apart from that signal it is JSON: it carries no
     function, and a leg raises a condition on its channel (R-BTN-106).
   - **First leg** is the queued leg the claim response names (R-BTN-83), started by the first
@@ -355,16 +353,41 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
       before it restarted (R-BTN-72).
     - `placementHealth() → {ready, freeSlots?}`, optional, reports whether the host can place
       another session before the runner claims. A reported zero free slots also means no
-      placement capacity. Use a fresh capacity check or representative placement to confirm
-      recovery. A `start` failure for host placement may carry `code: 'HOST_PLACEMENT'`.
+      placement capacity. A `start` failure for host placement may carry `code: 'HOST_PLACEMENT'`.
+    - `authenticationHealth(needs, signal) → boolean`, optional, verifies executor-side request
+      authentication without a leg. An executor that reports a pre-leg authentication refusal
+      (`start` throws with HTTP `status` 401 or 403, or `exec` reports `result.authStatus`)
+      supplies this check for recovery. An idle start does not prove that the rejected request
+      now authenticates; without the check, an authentication pause does not clear on its own.
+      The pinned factory's host context supplies `withKeyFile(path, request)`: use it at the
+      gateway or provider request boundary. It reads the configured file, rereads on 401 or 403,
+      and retries the request once. It reports only the status and file, not credential material
+      or response bodies. It never retries a session or leg.
 
     A leg session's handle is keyed by its session id (R-BTN-123), and any other session's by one
     the runner mints, `<kind>-<random>`, recorded only in the runner's log.
-  - **Placement health (B-336).** A placement failure (including a known sandbox placement or
+  - **Placement health (B-336, B-454).** A placement failure (including a known sandbox placement or
     memory refusal from a legacy executor), or an unavailable placement check, stops new claims.
+    The runner reads the executor's start error, including a structured error's string `message`,
+    never session output.
     The runner logs the pause once, declares zero concurrency (R-BTN-4), and probes on backoff
-    until placement recovers. Without the optional hook, the recovery probe starts and stops a
-    source session without running repository code. Other held claims are not stopped.
+    until placement recovers. In addition to the fresh capacity check when the hook exists, the
+    runner must start and stop a probe session of every kind whose placement failed during the
+    pause. A probe runs no repository code and passes no leg environment, channel or forge proof.
+    Each capacity, start and stop wait has a 30-second bound and ends immediately when the runner
+    drains or stops, including on a signal. If a probe start returns a handle after the runner has
+    stopped waiting for it, the runner calls `stop` on that handle. Other held claims are not stopped.
+  - **Repeated host checks (B-365).** Two consecutive claim ends for the same host check
+    (source execution, wrapper startup, executor start or executor authentication) pause claims
+    using the placement backoff and heartbeat above. The pause clears only after the failed
+    check passes without a claim. A source execution probe reads through the source at the
+    arena's latest posted snapshot; claim-time verification stays pinned under R-BTN-74. A
+    start probe carries the failed kind's snapshot and fresh scratch paths, and a wrapper probe
+    loads only the runner wrapper. Probe starts use only the home's scope, with no claim proof
+    or leg channel. A failed probe stop is retried on the same handle before another allocation
+    or any resumption. Authentication status is diagnostic; 401 and 403 do not split the streak
+    for the same check. A claim-time read that reports the ticket absent or at another version
+    is still staleness.
   - **What an executor provides.** An executor states `provides`, the capability names it can
     honour; the heartbeat carries them as `executor: {provides}`, at most 64, and Baton stores them
     and matches them by name as it does declared capabilities (R-BTN-174). A name beginning
@@ -373,6 +396,10 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     leg requiring it.
   - **The source is the runner host's choice**: `runner.json` `executor`, or `baton runner start
     --executor <source>`, never a repository file.
+    On a digest mismatch the refusal gives the replacement pin command. It also names the
+    commit that produced the pinned digest if the local build checkout recorded it in
+    the `baton-executor-builds` Git notes namespace as a note containing the single
+    `sha256:<digest>` line.
     - **`builtin`** (the default, no configuration): every call is a detached child of the
       runner in its own process group, as the runner's OS user, stopped by signals to the group;
       the channel is a Unix socket in the runner's state directory, mode 0600; it offers no
@@ -399,7 +426,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     course's `sync.mjs`, where a runner runs the sync); and `install`. The kind is a word in
     `brief`; Baton says nothing about how a session of any kind runs. A call that takes `ctx` is
     an `exec` of the wrapper (R-BTN-133).
-  - A leg whose session cannot start ends `released:cannot-finish:transient`.
+  - The claim end when a session cannot start follows the end reasons table (§9.4).
 - **R-BTN-123 (a run's session id).** `status: built` A leg run's session id is `<run_id>.r<n>` (R-BTN-63), `n`
   counting the run's context refreshes from 0. Refreshing a leg into a fresh session when its
   context fills is not built ([proposal](../proposals/checks-and-executors.md)), so `n` is 0.

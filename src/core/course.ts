@@ -28,6 +28,7 @@ import { compilePattern, parseSchemaId } from '../shared/schema.mjs';
 import { requirementKeys, requirementOf } from './ticketRequirement';
 import { ROLES } from '../shared/vocabulary.mjs';
 import { CONDITION_TYPE, CONDITION_TYPE_MAX, RESTART_ID, RESTARTS_MAX, barredFromAutonomous, declaredConditions, dispositionOf, type ConditionDeclaration, type Disposition } from './conditionTypes';
+import { TICKET_DEPENDENCY_SCHEMA } from './decisionTypes';
 
 /** R-BTN-121, R-BTN-157: the names a vocabulary expansion already means — a vocabulary role, the
  *  built-in literal `human-operator`, and `none`, which every runner holds. Review round 7,
@@ -66,7 +67,7 @@ const STARTS_FROM = new Set(['request']);
 const STATION_KEYS = new Set(['label', 'renamed_from', 'entry']);
 const ENTRY_KEYS = new Set(['output', 'schema']);
 const LEG_KEYS = new Set(['from', 'to', 'label', 'max_runs', 'max_duration', 'max_queue', 'version', 'inputs', 'outputs', 'replay_safe', 'renamed_from',
-  'no_chain_from', 'isolation', 'requires', 'kind', 'asks', 'answer_source', 'expires', 'conditions', 'autonomous', 'spawns', 'reads_only', 'trusted', 'arrives', 'reconciles', 'passes']);
+  'no_chain_from', 'isolation', 'requires', 'kind', 'asks', 'answer_source', 'expires', 'conditions', 'autonomous', 'spawns', 'reads_only', 'trusted', 'arrives', 'reconciles', 'passes', 'suspend_output']);
 export const FACT_KINDS = ['pr-opened', 'pr-verdict', 'pr-pushed', 'pr-merged'] as const;
 export type Verdict = 'approve' | 'changes';
 export interface FactArrival {
@@ -419,6 +420,13 @@ export function validateCourse(json: unknown): CourseViolation[] {
     // `expires`. `asks` and `expires` sit only on a person's leg; a person's leg names who
     // answers. A `call` leg is not built, so any other kind is refused.
     const person = l.kind === 'person';
+    if ('suspend_output' in l) {
+      const output = l.suspend_output;
+      if (person || 'arrives' in l || 'reconciles' in l || l.autonomous === true || !isObject(output)
+        || Object.keys(output).length !== 2 || typeof output.name !== 'string' || !NAME.test(output.name) || output.schema !== TICKET_DEPENDENCY_SCHEMA) {
+        add('shape', `${at}.suspend_output`, `suspend_output is {name, schema: ${TICKET_DEPENDENCY_SCHEMA}} on a non-autonomous ordinary runner leg`);
+      }
+    }
     if ('kind' in l && !LEG_KINDS.has(l.kind as string)) add('shape', `${at}.kind`, `kind, when given, is "person" (R-BTN-116); a call leg is not built (R-BTN-165)`);
     if ('asks' in l && (typeof l.asks !== 'string' || !ASKS_LABEL.test(l.asks))) add('shape', `${at}.asks`, `asks is a label of who answers (${ASKS_LABEL.source}, R-BTN-116)`);
     if (person && !('asks' in l)) add('shape', `${at}.asks`, 'a person leg says who answers: asks is required on kind: person (R-BTN-116)');

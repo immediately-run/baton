@@ -1,0 +1,11 @@
+---
+title: B-375 review round 2
+description: Both round-one findings resolved; no new findings.
+---
+
+**Reviewed head:** `a1fb4b697f01259dec7e603f08682a610a0e66ae`.
+**Verdict:** approved in [review round 2](https://github.com/immediately-run/baton/pull/588#pullrequestreview-6162374822).
+
+- No new findings. Both round-one findings are resolved: the symlink test writes under the child's canonical working directory, and the explicit-key test writes under the literal configured directory; neither relies on stdout or CPU activity that could mask a missed store write.
+
+**Final disposition:** merged by hand as [#588](https://github.com/immediately-run/baton/pull/588) on 2026-12-03, at this head.

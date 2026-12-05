@@ -106,7 +106,8 @@ numbers.
     Defaults are CLI code run in the sync, never core: `src/core/` may not import
     `src/defaults/`.
   - **The markdown source.** Every `*.md` or `*.mdx` under `items` (default `tickets/`) whose
-    frontmatter has an `id` and either omits `kind` or sets it to `ticket` is a ticket. It is
+    frontmatter has an `id`, no `page` (Dibber's page marker), and either omits `kind` or sets it
+    to `ticket` is a ticket. It is
     **pinned**: a live ticket's `version` is its
     file's blob id at the posted commit, its `key` is its `path`, and its `read` is that blob;
     a ticket whose file is not at the commit is posted with no version. Its frontmatter:
@@ -149,8 +150,8 @@ numbers.
       with no such line is not compared;
     - with `check.sections_since: "<YYYY-MM-DD>"`, a live ticket filed on or after that day
       whose `### Trust` or `### Invariants` section is absent, empty or a `_(…)_` placeholder.
-      Not judged: a `kind: project` page, a request ticket (`tags: [request]`), and a ticket
-      carrying `handles:` or `called_by:`;
+      Not judged: a page (any `page`, or the older `kind: project`), a request ticket
+      (`tags: [request]`), and a ticket carrying `handles:` or `called_by:`;
     - with `check.sections_from_id: "<prefix>-<n>"` beside it, a live ticket under that prefix
       numbered `n` or above that has no `_filed` line;
     - a `HOW-TICKETS-WORK.md` that differs from the release's text.
@@ -290,8 +291,8 @@ numbers.
      (R-BTN-39), a ticket absent from it being at its course's `start`; `versions`, each live
      ticket's last accepted version; `legs`, the runs claims finished with evidence, newest
      first, each `{ticket, leg, claim_nonce, evidence, reached}`, by which a station function
-     judges a marker; and `unconfirmed`, the live tickets' unconfirmed suspensions that named
-     evidence, as `{ticket, claim, evidence}` with the `ended_at_sha` each named (R-BTN-10);
+     judges a marker; and `unconfirmed`, the unconfirmed completed ends that named evidence,
+     as `{ticket, claim, evidence}` with the `ended_at_sha` each named (R-BTN-10);
   2. fetches and sets `new` to `origin/<default branch>` (the registered branch), then reads
      the ticket source, PRs and code repositories, so everything posted was read after the
      number was handed out; confirmation's every-input rule (R-BTN-10, R-BTN-62) relies on it;
@@ -354,8 +355,8 @@ The fingerprint stores no ticket content and is an optimization, never authority
   when 24 hours have elapsed since its first post against that head. Acceptance admits the
   rewritten line for that repository and previous head; it does not move the head. The next
   otherwise eligible `force` post against that head moves it, even if the posted sha differs
-  from the held sha. A held post's stations and
-  confirmations are applied as a refresh. Which of two posts is newer never depends on a clock.
+  from the held sha. A held post refreshes stations but does not settle completed ends
+  (R-BTN-10). Which of two posts is newer never depends on a clock.
   An administrator's adoption of a rewritten default branch
   (a forced Resync) is proposed in [tickets and sources](../proposals/tickets-and-sources.md).
 

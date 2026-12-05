@@ -1,0 +1,18 @@
+---
+title: B-395 review round 2
+description: Final approval of the snapshot-pinned review limit after the missing-fallback blocker was fixed.
+---
+
+Reviewed [Baton #636](https://github.com/immediately-run/baton/pull/636) at
+`e1b31c670c0e113a8a0e87f673c652d806fb0313`
+([review](https://github.com/immediately-run/baton/pull/636#pullrequestreview-6186231327)).
+Verdict: [approve](https://github.com/immediately-run/baton/pull/636#issuecomment-7406791570).
+
+No new findings or open follow-ups. The [round-one blocker](B-395-round-1.mdx) was fixed in
+`8164aa6c`: sync refuses to post a snapshot without either a committed limit or a committed
+fallback. An explicit committed limit still works without the fallback file, and dirty edits
+to the graph or fallback no longer change round-three routing.
+
+The seven focused B-395/B-324 cases and typecheck passed in review. The full
+[CI test job](https://github.com/immediately-run/baton/actions/runs/47302511019/job/144937306845)
+passed on the reviewed head.

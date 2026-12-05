@@ -5,7 +5,7 @@ topics: [baton]
 owns: {}
 prs: []
 title: "B-403 — Baton reads what merged: a cursor walk over each default branch, verified with the forge, attests pr-merged"
-depends_on: [B-401]
+depends_on: [B-401, B-471]
 order: 81
 tags: [roadmap-item]
 project: baton
@@ -17,7 +17,7 @@ repos: [baton]
 
 **Spec:** [R-BTN-192](../spec/BATON_SPEC/12-security.md#sec-12-8) (the fact reader, as B-401 rewrites it), [R-BTN-203](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2) (`std:arrival@1` and `std:evidence@1`), [R-BTN-39](../spec/BATON_SPEC/01-what-baton-is.md#sec-1) (fact arrivals), [R-BTN-191](../spec/BATON_SPEC/12-security.md#sec-12-8) (which writers count).
 
-**Depends on:** B-401 (which settles what replaces B-402's record of relayed branches, and where the reader runs). B-402 is not filed.
+**Depends on:** B-471 (a service key posts `std:arrival@1`; filed 2026-12-03 when this ticket's implement found the route missing) and B-401 (which settles what replaces B-402's record of relayed branches, and where the reader runs). B-402 is not filed.
 
 ### What to build
 

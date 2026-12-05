@@ -112,7 +112,7 @@ export interface PostedStation {
   station: string;
   path: Step[];
   next_leg: string | null;
-  next_source: 'course' | 'marker' | 'inferred' | 'holder';
+  next_source: string;
   handoff_url: string | null;
   next: { leg: string; state: 'ready' | 'waiting'; waiting_on: string | null; needs?: string[] }[];
   /** R-BTN-78: the ticket's open decisions as its sync posts them; checked for shape here, each
@@ -139,6 +139,7 @@ export interface PostedDecisionOption {
   id: string;
   label?: string;
   recommended?: boolean;
+  hold?: 'parked';
   grants?: { leg: string; runs: number };
 }
 
@@ -676,7 +677,8 @@ function checkNormative(p: BoardPayload, repo?: string) {
         if (!isObj(step) || typeof step.leg !== 'string' || !LEG_ID.test(step.leg) || typeof step.reached !== 'string' || !LEG_ID.test(step.reached)) fail(`${at}.path[${j}]`, 'must be {leg, reached}');
       }
       if (st.next_leg !== null && (typeof st.next_leg !== 'string' || !LEG_ID.test(st.next_leg))) fail(`${at}.next_leg`, 'must be a leg id or null');
-      if (!['course', 'marker', 'inferred', 'holder'].includes(st.next_source)) fail(`${at}.next_source`, 'must be course, marker, inferred or holder');
+      // Pinned syncs may still send the two legacy labels; stationOf normalizes them.
+      if (!['course', 'holder', 'marker', 'inferred'].includes(st.next_source)) fail(`${at}.next_source`, 'must be course, holder, marker or inferred');
       if (st.handoff_url != null && !isHttpsPointer(st.handoff_url)) fail(`${at}.handoff_url`, 'must be an https URL of at most 1000 characters');
       if (!isObjArr(st.next, NEXT_MAX)) fail(`${at}.next`, `must be a list of at most ${NEXT_MAX}`);
       const legs = new Set<string>();
@@ -707,6 +709,7 @@ function checkNormative(p: BoardPayload, repo?: string) {
               const option = o as Record<string, unknown>;
               if (option.label !== undefined && (typeof option.label !== 'string' || !DECISION_OPTION_LABEL.test(option.label))) fail(`${oat}.label`, 'must be one line of at most 100 characters');
               if (option.recommended !== undefined && typeof option.recommended !== 'boolean') fail(`${oat}.recommended`, 'must be a boolean');
+              if (option.hold !== undefined && (option.hold !== 'parked' || option.grants !== undefined)) fail(`${oat}.hold`, 'must be parked, without a grant');
               const oid = (o as Record<string, unknown>).id as string;
               if (seen.has(oid)) fail(`${oat}.id`, `${oid} appears twice`);
               seen.add(oid);
@@ -816,14 +819,14 @@ export function stationOf(st: PostedStation): PostedStation {
     station: st.station,
     path: st.path.map((s) => ({ leg: s.leg, reached: s.reached })),
     next_leg: st.next_leg,
-    next_source: st.next_source,
+    next_source: st.next_source === 'holder' ? 'holder' : 'course',
     handoff_url: st.handoff_url ?? null,
     next: st.next.map((n) => ({ leg: n.leg, state: n.state, waiting_on: n.waiting_on ?? null, needs: [...new Set(n.needs ?? [])] })),
     decisions: (st.decisions ?? []).map((d) => ({
       id: d.id, leg: d.leg ?? null, asks: d.asks, url: d.url ?? null,
       // B-110: the question and the options, when posted — the owner's answer is one of these.
       ...(d.question != null ? { question: d.question } : {}),
-      ...(d.options?.length ? { options: d.options.map((o) => ({ id: o.id, ...(o.label !== undefined ? { label: o.label } : {}), ...(o.recommended ? { recommended: true } : {}), ...(o.grants ? { grants: { leg: o.grants.leg, runs: o.grants.runs } } : {}) })) } : {}),
+      ...(d.options?.length ? { options: d.options.map((o) => ({ id: o.id, ...(o.label !== undefined ? { label: o.label } : {}), ...(o.recommended ? { recommended: true } : {}), ...(o.hold ? { hold: o.hold } : {}), ...(o.grants ? { grants: { leg: o.grants.leg, runs: o.grants.runs } } : {}) })) } : {}),
     })),
     bars: Object.fromEntries(Object.entries(st.bars).map(([leg, tags]) => [leg, [...new Set(tags)].sort()])),
   };

@@ -11,7 +11,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { call as hostCall } from '#host';
 import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
 import { answerPlan } from '../../cli/baton.mjs';
-import { claimItem, course, cutover, Git, keyCall, ORIGIN, placed, register, rows, setAdminKeys, setClock, setHumanKeys, tick, withCore } from '../helpers';
+import { claimItem, course, cutover, Git, keyCall, ORIGIN, placed, putRunnerGrant, register, rows, setAdminKeys, setClock, setHumanKeys, SSH_KEYS, tick, withCore } from '../helpers';
 import { makeKey, signedRequest, sshsig, type TestKey } from '../lib/sshKeys';
 
 const T0 = Date.parse('2026-11-04T09:00:00Z');
@@ -89,6 +89,24 @@ it('the owner answers in git: the sync attests the answer, the leg arrives from 
   expect((await kinds('G')).filter((k) => k === 'fact-arrival')).toHaveLength(1);
 });
 
+it('keeps an eligible git decision on a machine-key board while dropping outside-work evidence (S-BTN-309)', async () => {
+  atDecide('G');
+  expect((await git.post()).status).toBe(200);
+  const key = SSH_KEYS['vm-ed'];
+  await putRunnerGrant({ credential_id: key.fingerprint, repository_id: 'docs', capabilities: [], granted_by: 'fixture', granted_at: T0 });
+  const observed = await keyCall(key, '/v1/sync/observation?repository=docs', {});
+  expect(observed.status).toBe(200);
+  const ref = 'f'.padEnd(40, '1');
+  const posted = await keyCall(key, '/v1/sync/board?repository=docs', git.body(ref, git.head, {
+    observation: observed.json.observation, attestations: [
+      decision('G', 'ship', ref), { type: 'std:evidence@1', ticket: 'G', ref, value: { kind: 'mention' } },
+    ],
+  }));
+  expect(posted).toMatchObject({ status: 200 });
+  expect(await answerRow('G')).toEqual([{ option: 'ship', answered_by: 'sync' }]);
+  expect(await withCore((core) => core.outsideWork.evidence('docs:G'))).toEqual([]);
+});
+
 it('the owner answers with baton decision answer: the same arrival through the attestations route', async () => {
   atDecide('C');
   expect((await git.post()).status).toBe(200);
@@ -114,7 +132,7 @@ it('with attestation-only answers a configured key can answer without owning the
   expect((await keyCall(owner, '/v1/owner/docs/policy', candidate, 'PUT')).status).toBe(200);
 
   expect((await git.post({ attestations: [decision('P', 'ship', 'f'.padEnd(40, '1'))] })).status).toBe(200);
-  expect(await station('P')).toEqual([{ station: 'reviewed', next_leg: 'decide', next_source: 'marker' }]);
+  expect(await station('P')).toEqual([{ station: 'reviewed', next_leg: 'decide', next_source: 'course' }]);
   const p = answerPlan('docs:P', 'ship');
   expect((await keyCall(owner, p.path, p.body)).json.code).toBe('forbidden');
   expect((await keyCall(human, p.path, p.body)).json).toMatchObject({ ok: true, reached: 'adjudicated' });
@@ -194,7 +212,7 @@ it('an answer naming an option the question lacks: invalid-params from the CLI, 
   expect(cli.json).toMatchObject({ code: 'invalid-params' });
   expect((await git.post({ attestations: [decision('I', 'neither', 'f'.padEnd(40, '2'))] })).status).toBe(200);
   expect((await rows('SELECT 1 FROM events WHERE kind = ? AND ticket_id = ?', 'answer-invalid', 'docs:I')).length).toBe(1);
-  expect(await station('I')).toEqual([{ station: 'reviewed', next_leg: 'decide', next_source: 'marker' }]);
+  expect(await station('I')).toEqual([{ station: 'reviewed', next_leg: 'decide', next_source: 'course' }]);
 });
 
 it('a person leg with expires: unanswered it arrives at reached with question-expired; answered after the instant, arrival-unapplied', async () => {

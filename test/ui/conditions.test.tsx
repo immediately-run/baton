@@ -154,7 +154,7 @@ describe('the Conditions list (B-219 item 1)', () => {
     expect(screen.getByRole('link', { name: /2 held on Sync/ }).getAttribute('href')).toBe('/repositories/docs/sync');
     // Every listing the page names is one the read can serve.
     expect(LISTINGS.map((l) => l.key).sort()).toEqual(['adoptions', 'awaiting_sync', 'bars_mismatch', 'blocked_capability', 'course_changed', 'courses_refused', 'fence_pending',
-      'forge_secret_missing', 'held_items', 'mirror_late', 'no_owner_channel', 'policy', 'pool_unclaimed', 'regressed', 'scope', 'stale_skills', 'sync_control_changes', 'sync_lapses', 'sync_late',
+      'forge_secret_missing', 'held_items', 'mirror_late', 'no_owner_channel', 'policy', 'pool_unclaimed', 'scope', 'stale_skills', 'sync_control_changes', 'sync_lapses', 'sync_late',
       'unacknowledged_releases', 'unconfirmed', 'unsigned_control']);
   });
 

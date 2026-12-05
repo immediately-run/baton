@@ -3,8 +3,8 @@
 // writing the closing marker as a commit — claims a ticket and follows its results. Must hold:
 // the runner holds the claim through a `ci` wait and goes on; it takes the leg each result names
 // — the merge advance carrying the adjudicate result's `bars` — never inferring a single edge;
-// the `max-runs` refusal suspends, writing the hand-off; a regressed path aborts the leg and
-// suspends at its `from`; `close` and `handoff` run before the suspension and it ends
+// the `max-runs` refusal suspends, writing the hand-off; a backward placement is not a stop;
+// `close` and `handoff` run before the suspension and it ends
 // `suspended:<station>`; on a lost lease it aborts the leg and kills its process group before
 // any fence report, with no hand-off; the second claim runs new scripts with no restart; a bad
 // `next` suspends at its station; a release aborts the leg at its next safe point, writes the
@@ -23,6 +23,7 @@ import { dirname, join, resolve } from 'node:path';
 import { BatonApi, BatonRefusal } from '../../src/runner/api';
 import { Runner, legActivity, newestWrite } from '../../src/runner/runner';
 import { runMain } from '../../src/runner/main';
+import { bundleDigest } from '../../src/runner/executor';
 import { HARNESS_ADAPTERS, type HarnessAdapter } from '../../src/runner/harness';
 import { stubSource } from '../../src/defaults/stubs';
 import { builtIn } from '../../src/defaults/courses';
@@ -163,11 +164,20 @@ afterEach(async () => {
 });
 
 describe('S-BTN-41 the runner', () => {
-  it('claims and runs a standard stub with a third harness that stays active only in its store (B-284)', async () => {
-    const store = '.baton/third harness.store';
+  it.each([
+    ['builtin', 'declarative'],
+    ['pinned', 'declarative'],
+    ['builtin', 'callback'],
+  ])('runs a differently quoted third harness on %s with %s store paths (B-390)', async (executorKind, pathKind) => {
+    const store = 'third harness.store';
+    const runnerData = join(home.dir, 'runner-data');
+    const executorData = executorKind === 'builtin' ? runnerData : join(home.dir, 'executor-data');
+    mkdirSync(executorData);
+    home.write('.baton/baton.json', JSON.stringify({ course: 'relay', skills_version: 3, agent_command: 'node  ".baton/third-agent.mjs"' }));
     home.write('.baton/third-agent.mjs', `import { appendFileSync } from 'node:fs';
+      import { join } from 'node:path';
       for (let i = 0; i < 24; i++) {
-        appendFileSync(${JSON.stringify(store)}, 'active\\n');
+        appendFileSync(join(process.env.THIRD_HARNESS_DATA, ${JSON.stringify(store)}), 'active\\n');
         await new Promise((resolve) => setTimeout(resolve, 100));
       }
       console.log('built');`);
@@ -186,7 +196,9 @@ describe('S-BTN-41 the runner', () => {
           b.onLoad({ filter: /stub-runtime\.ts$/ }, (args) => {
             const text = readFileSync(args.path, 'utf8');
             expect(text).toContain(idle);
-            return { contents: text.replace(idle, 'const AGENT_IDLE_MS = 1000;'), loader: 'ts' };
+            // Hold B-407's CPU signal quiet so only store writes can keep the agent alive.
+            expect(text).toContain('treeCpuMs(child.pid)');
+            return { contents: text.replace(idle, 'const AGENT_IDLE_MS = 1000;').replaceAll('treeCpuMs(child.pid)', 'null'), loader: 'ts' };
           });
         },
       }],
@@ -195,9 +207,27 @@ describe('S-BTN-41 the runner', () => {
     home.write('.baton/courses/relay/legs/build.mjs', `${legFile(null)}\nexport { run } from './standard.mjs';\n`);
     home.commit();
     await home.post({ 'T-1': placed('filed', [], [['build', 'ready']]) });
+    let executor = 'builtin';
+    if (executorKind === 'pinned') {
+      const dir = join(home.dir, 'executor');
+      await build({
+        stdin: { resolveDir: process.cwd(), contents: `
+          import { builtinExecutor } from './src/runner/executor';
+          export function createExecutor() {
+            const inner = builtinExecutor();
+            return { ...inner, exec(handle, argv, options) {
+              return inner.exec(handle, argv, { ...options, env: { ...options.env, THIRD_HARNESS_DATA: ${JSON.stringify(executorData)} } });
+            } };
+          }` },
+        bundle: true, platform: 'node', format: 'esm', outfile: join(dir, 'executor.mjs'),
+      });
+      executor = `pinned:${dir}@sha256:${bundleDigest(dir)}`;
+    }
     const third: HarnessAdapter = {
       name: 'third-agent', agentCommand: 'node .baton/third-agent.mjs',
-      activityPaths(checkout) { return [join(checkout, store)]; },
+      activityPaths: pathKind === 'callback'
+        ? (_checkout, { env }) => env.THIRD_HARNESS_DATA ? [join(env.THIRD_HARNESS_DATA, store)] : []
+        : [{ env: 'THIRD_HARNESS_DATA', path: store }],
       usage: () => ({ records: [], children: [] }),
     };
     vi.stubEnv('BATON_PARENT', undefined);
@@ -205,11 +235,13 @@ describe('S-BTN-41 the runner', () => {
     vi.stubEnv('BATON_KEY', undefined);
     vi.stubEnv('BATON_KEY_FILE', undefined);
     vi.stubEnv('HOME', home.dir);
+    vi.stubEnv('THIRD_HARNESS_DATA', runnerData);
+    vi.stubEnv('BATON_AGENT_WRAPPER', undefined);
     const handlers = new Set(process.listeners('SIGTERM'));
     let finished = false;
     const running = runMain([
       '--harness', third.name, '--home', home.dir, '--hostname', 'vm-a', '--session', 'third-harness',
-      '--url', ORIGIN, '--repository', 'docs', '--executor', 'builtin', '--beat-every', '50',
+      '--url', ORIGIN, '--repository', 'docs', '--executor', executor, '--beat-every', '50',
     ], { harnesses: [...HARNESS_ADAPTERS, third], transport: hostCall, fetch: () => {}, log: () => {} })
       .then((code) => ({ code }), (error: unknown) => ({ error }))
       .finally(() => { finished = true; });
@@ -222,7 +254,8 @@ describe('S-BTN-41 the runner', () => {
       }, (values) => values.length > 0, 'the leg to end');
       expect(await rows('SELECT end_reason FROM claims')).toEqual([{ end_reason: 'suspended:built' }]);
       expect(await rows('SELECT harness FROM runners WHERE session_name = ?', 'third-harness')).toEqual([{ harness: third.name }]);
-      expect(readFileSync(join(home.dir, store), 'utf8')).toBe('active\n'.repeat(24));
+      expect(readFileSync(join(executorData, store), 'utf8')).toBe('active\n'.repeat(24));
+      if (executorKind === 'pinned') expect(existsSync(join(runnerData, store))).toBe(false);
     } finally {
       if (!finished) drain?.('SIGTERM');
       try { expect(await running).toEqual({ code: 0 }); } finally { vi.unstubAllEnvs(); }
@@ -318,6 +351,39 @@ describe('S-BTN-41 the runner', () => {
       { leg: 'check', to_station: 'built', evidence: home.sha(), abandoned_at: null },
     ]);
   }, 30_000);
+
+  it.each(['built', 'filed', 'removed'])('S-BTN-37: removing a self-loop with check at %s frees the claim and slot', async (from) => {
+    const loop = { ...relay, legs: { ...relay.legs,
+      check: { from: ['built'], to: ['built', 'checked'], max_runs: 2 },
+      merge: { ...relay.legs.merge, from: ['built', 'checked'] },
+    } };
+    home.write('.baton/courses/relay/course.json', `${JSON.stringify(loop, null, 2)}\n`);
+    home.leg('check', `return { reached: 'built', next: 'merge' };`);
+    home.leg('build', `return { reached: 'built', next: 'check' };`);
+    home.commit();
+    const atCheck = placed('built', [['build', 'built']], [['check', 'ready']]);
+    await home.post({ 'T-1': atCheck }, undefined, { course: loop });
+    const removed = from === 'removed';
+    const runner = makeRunner({ bounds: { maxLegs: 1 }, courses: [{ course: 'relay', version: 4 }] }, async (req) => {
+      if (new URL(req.url).pathname.endsWith('/end') && (await req.clone().json()).finished_self_loop) {
+        // The closing commit exists before the snapshot changes or removes check.
+        expect(home.git('log', '-1', '--format=%s')).toBe('baton:close check');
+        const { check, ...others } = loop.legs;
+        const changed = { ...loop, legs: { ...others, [removed ? 'verify' : 'check']: { ...check, from: [removed ? 'built' : from], to: ['checked'] } } };
+        await home.post({ 'T-1': atCheck, 'T-2': placed('filed', [], [['build', 'ready']]) },
+          [ticket('T-1', { course_id: 'relay' }), ticket('T-2', { course_id: 'relay' })],
+          { version: 4, min_runner_version: removed ? 4 : 3, course: changed });
+      }
+      return hostCall(req);
+    });
+    const end_reason = removed ? 'released:course-changed' : 'suspended:built';
+    expect(await runner.runOnce()).toMatchObject({ ticket: 'docs:T-1', end_reason, handoff: 'https://example.test/handoff/check' });
+    expect(await rows('SELECT version FROM courses WHERE id = ?', 'relay')).toEqual([{ version: 4 }]);
+    expect(await rows('SELECT status, end_reason, failed_attempt FROM claims')).toEqual([
+      { status: removed ? 'released' : 'completed', end_reason, failed_attempt: 0 },
+    ]);
+    expect(await runner.runOnce()).toMatchObject({ ticket: 'docs:T-2', end_reason: 'suspended:built' });
+  });
 
   it('a done end whose outputs fail its arrival is given up the same way', async () => {
     const END = { ...relay, stations: { ...relay.stations, merged: { ...relay.stations.merged, entry: [{ output: 'artifact', schema: 'std:url@1' }] } } };
@@ -577,23 +643,30 @@ describe('S-BTN-41 the runner', () => {
     expect(await rows('SELECT end_reason FROM claims')).toEqual([{ end_reason: 'suspended:built' }]);
   }, 30_000);
 
-  it('a regressed path aborts the leg and suspends at its from', async () => {
-    home.leg('check', `${ABORTABLE}
-    ev(ctx, 'check aborted:' + ctx.signal.reason);
-    throw new Error('aborted');`);
+  it('a backward placement does not abort the running leg', async () => {
+    const proceed = join(home.dir, 'proceed');
+    home.leg('check', `
+    const { existsSync } = await import('node:fs');
+    while (!existsSync(${JSON.stringify(proceed)})) {
+      if (ctx.signal.aborted) throw new Error('unexpected abort: ' + ctx.signal.reason);
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    return { reached: 'checked', next: 'merge' };`);
     home.commit();
     await home.post({ 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) });
     const runner = makeRunner();
     runner.start();
     const done = runner.runOnce();
-    await until(() => rows(`SELECT 1 FROM claim_legs WHERE leg = 'check'`), (values) => values.length > 0);
-    // The PR closed under the leg: git's path went backwards (§2e) — shorter than the
-    // snapshot before it and the claim's start_path.
-    await home.post({ 'T-1': placed('filed', [], [['build', 'ready']]) });
-    expect(await done).toMatchObject({ end_reason: 'suspended:built', reached: 'built' });
-    expect(home.evidence().some((l) => l.includes('aborted:regressed'))).toBe(true);
-    expect(home.evidence().at(-1)).toMatch(/^handoff check/);
-    expect(await rows('SELECT end_reason FROM claims')).toEqual([{ end_reason: 'suspended:built' }]);
+    try {
+      await until(() => rows(`SELECT 1 FROM claim_legs WHERE leg = 'check'`), (values) => values.length > 0);
+      await home.post({ 'T-1': placed('filed', [], [['build', 'ready']]) });
+      await beatAt(runner, clock.now + 1);
+      expect(await rows('SELECT station, status FROM claims')).toEqual([{ station: 'built', status: 'active' }]);
+    } finally {
+      writeFileSync(proceed, '');
+      await done;
+    }
+    expect(home.closes()).toContainEqual(expect.objectContaining({ leg: 'check', reached: 'checked' }));
   }, 30_000);
 
   it('a release message aborts the leg at its next safe point and ends released:requested', async () => {

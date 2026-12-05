@@ -95,7 +95,7 @@ describe('S-BTN-107 the build-app course', () => {
     // define drafts PRODUCT.md; design waits until the owner approves it.
     repo.marker('APP-1', 'define', 'defined', 'design');
     await step();
-    expect(await stationOf('APP-1')).toMatchObject({ station: 'defined', next_leg: 'design', next_source: 'marker' });
+    expect(await stationOf('APP-1')).toMatchObject({ station: 'defined', next_leg: 'design', next_source: 'course' });
     expect(await nextOf('APP-1')).toEqual([{ leg: 'design', state: 'waiting', waiting_on: 'owner' }]);
     repo.write('tickets/app-1.md', request('define'));
     await step();

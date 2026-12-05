@@ -34,13 +34,13 @@ import { forgeClient } from './forges';
 import { fromRemote, targetOf, targetPr, type RegisteredTargets } from './forges/targets';
 import { outputLine } from './output-evidence';
 export { PR_URL };
-import { closeTicket, exec } from './ticket-state';
-import { pushFailure } from './push-failure';
+import { closeTicket, exec, type Exec } from './ticket-state';
+import { retryPush } from './push-failure';
+import { GIT_TIMEOUT_MS } from './git.mjs';
 import { checkOutputs } from '../core/validate';
 import { recordedQuestion } from './review-question';
 
 /** What `close` runs: `git` or `gh`, in the checkout, answering stdout. Tests inject it. */
-export type Exec = (cmd: 'git' | 'gh', args: string[], cwd: string) => string;
 
 export interface CloseCtx extends RegisteredTargets {
   checkout: string;
@@ -93,11 +93,18 @@ const MARKER_LEGS = new Set(['converse', 'address']);
  *  forge is the record the sync reads. A ticket write does: the sync reads the ticket's own
  *  git history from the default branch, and a write left in an un-pushed checkout is one no
  *  reading sees (B-96's review round 1) — so it is committed on that branch itself (round 2). */
-export async function prClose(ctx: CloseCtx, result: { reached?: string; next?: string | null; verdict?: unknown; adjudication?: unknown; pr?: unknown; delivered?: unknown; fixHead?: unknown; outputs?: unknown }, run: Exec = exec): Promise<string> {
+export async function prClose(ctx: CloseCtx, result: { reached?: string; next?: string | null; verdict?: unknown; adjudication?: unknown; pr?: unknown; delivered?: unknown; fixHead?: unknown; openBlockers?: number; outputs?: unknown }, run: Exec = exec): Promise<string> {
+  // The stub fetched the remote PR head; no closing comment or commit should replace it.
+  if (ctx.leg === 'fix' && result.reached === 'fixed' && result.fixHead !== undefined) {
+    if (typeof result.fixHead !== 'string' || !/^[0-9a-f]{40}$/.test(result.fixHead)) throw new LegError('error.contract-output', 'the fix leg returned no valid remote PR head');
+    return result.fixHead;
+  }
   const marker = outputLine(ctx, result?.outputs);
   const comment = commentLine(ctx.leg, result);
   if (comment != null || (marker && !MARKER_LEGS.has(ctx.leg))) {
-    const body = [comment, `baton: ${ctx.ticket.id} ${ctx.leg}, claim ${ctx.claim?.nonce ?? '?'}`, marker].filter(Boolean).join('\n');
+    const blockers = ctx.leg === 'review' && result.verdict === 'changes' && Number.isSafeInteger(result.openBlockers) && result.openBlockers! > 0
+      ? `Blocking findings: ${result.openBlockers}` : null;
+    const body = [comment, `baton: ${ctx.ticket.id} ${ctx.leg}, claim ${ctx.claim?.nonce ?? '?'}`, blockers, marker].filter(Boolean).join('\n');
     // On the named PR, or the checkout branch's one eligible PR (B-29).
     if (result?.pr != null && !(typeof result.pr === 'string' && PR_URL.test(result.pr))) throw new LegError('error.contract-output', `the ${ctx.leg} leg named no PR URL to write on, got ${JSON.stringify(result.pr)}`);
     const opts = { run, checkout: ctx.checkout, ...(!ctx.forge_home ? { env: {} } : {}) };
@@ -123,11 +130,6 @@ export async function prClose(ctx: CloseCtx, result: { reached?: string; next?: 
   if (ctx.leg === 'implement' && result.reached === 'delivered') {
     if (typeof result.delivered !== 'string' || !/^[0-9a-f]{40}$/.test(result.delivered)) throw new LegError('error.contract-output', `the implement leg reached delivered naming no verified commit, got ${JSON.stringify(result.delivered)}`);
     return result.delivered;
-  }
-  // The agent can leave a different commit checked out after pushing the home PR branch.
-  if (ctx.leg === 'fix' && result.reached === 'fixed' && result.fixHead !== undefined) {
-    if (typeof result.fixHead !== 'string' || !/^[0-9a-f]{40}$/.test(result.fixHead)) throw new LegError('error.contract-output', 'the fix leg returned no valid remote PR head');
-    return result.fixHead;
   }
   // Only the legs whose station function READS a marker (B-96): create-spec's interactive
   // converse and address. Every other PR-course leg (implement, fix, merge) writes no marker —
@@ -156,13 +158,13 @@ export async function prClose(ctx: CloseCtx, result: { reached?: string; next?: 
  *  branch it tested, never forced: a branch that moved since the fetch refuses the push, and the
  *  leg fails rather than mark a head it did not test. Its sha is the evidence the advance
  *  carries, which Baton records against the claim — the one thing a station function counts a
- *  marker by (the owner, 2026-11-03, "Through Baton, not git"). One bounded git call, so the
- *  close's three attempts stay under the lease's margin (`CLOSE_TIMEOUT_MS`'s arithmetic). */
-export function testsClose(
+ *  marker by (the owner, 2026-11-03, "Through Baton, not git"). The in-leg push retries
+ *  fit inside the close's timeout. */
+export async function testsClose(
   ctx: CloseCtx,
   result: { reached?: string; next?: string | null; tests?: unknown; branch?: unknown; tested?: unknown; marker?: unknown },
   run: Exec = exec,
-): string | null {
+): Promise<string | null> {
   // B-364: only the forge probe can return this terminal outcome; no test marker exists.
   if (result?.reached === 'merged' && result.next === null && result.tests === undefined) return null;
   // B-255: the gate deferred to the CI of the ticket's PRs in other repositories (no PR branch at
@@ -170,7 +172,7 @@ export function testsClose(
   // suspends at its station and the sync reads that CI.
   if (result?.tests === 'ci') {
     const next = result.reached === 'reviewed' || result.reached === 'adjudicated' ? 'merge' : 'review';
-    if (result.next !== next || typeof result.reached !== 'string' || result.reached === '') throw new LegError('error.contract-output', 'the run-tests gate deferred to CI without suspending at its station');
+    if ((result.next !== next && result.next !== null) || typeof result.reached !== 'string' || result.reached === '') throw new LegError('error.contract-output', 'the run-tests gate deferred to CI without suspending at its station');
     return null;
   }
   if (result?.tests !== 'green' && result?.tests !== 'red') {
@@ -181,10 +183,6 @@ export function testsClose(
   if (typeof result.branch !== 'string' || result.branch === '' || result.branch.startsWith('-')) throw new LegError('error.contract-output', 'the run-tests gate returned no PR branch it tested');
   if (typeof result.tested !== 'string' || !sha.test(result.tested)) throw new LegError('error.contract-output', 'the run-tests gate returned no tested head');
   if (typeof result.marker !== 'string' || !sha.test(result.marker)) throw new LegError('error.contract-output', 'the run-tests gate returned no marker commit');
-  try {
-    run('git', ['push', 'origin', `${result.marker}:refs/heads/${result.branch}`], ctx.checkout);
-  } catch (e) {
-    throw pushFailure(e);
-  }
+  await retryPush(() => run('git', ['push', 'origin', `${result.marker}:refs/heads/${result.branch}`], ctx.checkout, { timeoutMs: GIT_TIMEOUT_MS }));
   return result.marker;
 }

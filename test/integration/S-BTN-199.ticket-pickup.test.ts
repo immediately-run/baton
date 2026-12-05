@@ -218,11 +218,11 @@ describe('S-BTN-199 the pickup asks Baton', () => {
     // sync — judged against the last `position-disagrees` row, whatever other discrepancy the
     // ticket logged since; a ticket at its course's start, and one whose frontmatter says
     // otherwise, are none.
-    // Another case's discrepancy on the same ticket since (R-BTN-85's `regressed`, logged as the
+    // Another case's discrepancy on the same ticket since (R-BTN-85's `off-graph`, logged as the
     // core logs it): the dedup reads the last `position-disagrees` row, not the last row.
     await seedEvent({
       at: T0, kind: 'discrepancy', ticket_id: 'docs:T-1', claim_id: null, actor: 'sync',
-      detail_json: JSON.stringify({ sub: 'regressed', baton: {}, git: {}, observation: 2 }), repository_id: 'docs',
+      detail_json: JSON.stringify({ sub: 'off-graph', baton: {}, git: {}, observation: 2 }), repository_id: 'docs',
     });
     await git.post();
     expect(await disagreements()).toHaveLength(2);

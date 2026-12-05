@@ -126,7 +126,7 @@ module regressions {
       .then(syncNumber(1)).then(read(1, NONE))
       .then(leg("w1", "review"))
       .then(syncPost(1)).then(sync1)
-      .expect(c1.status == "active" and not(c1.regressed))
+      .expect(c1.status == "active")
 
   // Sixth review M9: a push that never landed is lag, never a regression.
   run lostPushIsNotRegressionTest =
@@ -134,7 +134,7 @@ module regressions {
       .then(pushEvidence("w1", false))
       .then(advance("w1", "review", NONE))
       .then(sync1)
-      .expect(c1.status == "active" and not(c1.regressed))
+      .expect(c1.status == "active")
 
   // Fifth review B2: max_runs counted from start_path plus the claim's own legs.
   run maxRunsSurviveResumptionTest =
@@ -156,27 +156,16 @@ module regressions {
       .then(advance("w1", "fix", Set("family:b")))
       .fail()
 
-  // Sixth review M9: a suspension made while regressed is confirmed by the next snapshot.
-  run regressedSuspensionIsConfirmedTest =
+  // Sixth review M9: a backward snapshot leaves the claim active; an evidence-free suspension still confirms.
+  run backwardSnapshotLeavesClaimActiveTest =
     start.then(claim("w1", "t1")).then(leg("w1", "implement"))
       .then(advance("w1", "review", NONE))
       .then(sync1).then(regress("t1")).then(sync1)
-      .expect(c1.regressed)
+      .expect(c1.status == "active" and st.posted.get("t1").length() == 0)
       .then(endClaim("w1", "suspended", false))
       .then(sync1)
       .expect(c1.confirmed and ticketClaimable("t1"))
 
-  // §4 (R3-1254, round 1 1-B-1): every end clears the regression flag and records it as
-  // `endedRegressed` — a runner's end, an alarm reap, a force-reap and a stale release.
-  action regressedClaim: bool =
-    start.then(claim("w1", "t1")).then(leg("w1", "implement")).then(advance("w1", "review", NONE))
-      .then(sync1).then(regress("t1")).then(sync1).expect(c1.regressed)
-  run runnerEndClearsRegressedTest =
-    regressedClaim.then(endClaim("w1", "suspended", false))
-      .expect(not(c1.regressed) and c1.endedRegressed)
-  run alarmReapClearsRegressedTest =
-    regressedClaim.then(sleep("w1")).then(tick).then(tick).then(tick).then(tick).then(alarmReap(1))
-      .expect(c1.status == "reaped" and not(c1.regressed) and c1.endedRegressed)
   // R-BTN-122 (§7.4 counts it): an alarm reap is a failed attempt on the claim's leg, backed off
   // like a `fail` end, and the backoff's block is logged.
   run alarmReapIsAFailedAttemptTest =
@@ -184,13 +173,6 @@ module regressions {
       .expect(c1.status == "reaped" and st.attempts.get("t1").get("implement") == 1
               and st.retryRows.get("t1").contains("implement") and st.blocked.get("t1")
               and st.lastEvent.get("t1") == "blocked")
-  run forceReapClearsRegressedTest =
-    regressedClaim.then(forceReap("w1"))
-      .expect(not(c1.regressed) and c1.endedRegressed)
-  run staleReleaseClearsRegressedTest =
-    regressedClaim.then(withdraw("t1")).then(sync1)
-      .expect(c1.status == "released" and c1.kind == "stale" and not(c1.regressed) and c1.endedRegressed)
-
   // Third review B1: the closure of a `done` ticket, seen before /end, confirms it.
   run doneSeenBeforeEndTest =
     start.then(claim("w1", "t1")).then(leg("w1", "implement")).then(leg("w1", "review"))

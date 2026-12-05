@@ -43,7 +43,7 @@ const witnesses = [
     'noBlockedTicket', 'noProvisionalRow', 'noRetryRow', 'noUnblockedEvent',
     // R3-1254 part 2b: a capability row, a resource row, a lost answer
     'noCapabilityRow', 'noResourceRow', 'noAnswerLost']],
-  ['wprogress', ['noFixLeg', 'noRegressedClaim', 'noMerge', 'noConfirmedDone']],
+  ['wprogress', ['noFixLeg', 'noMerge', 'noConfirmedDone']],
 ];
 // A second review takes a long specific sequence random runs rarely produce;
 // regressions.qnt reaches it deterministically (maxRunsSurviveResumptionTest).

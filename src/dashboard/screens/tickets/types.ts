@@ -22,6 +22,7 @@ export interface TicketRow {
   ready_position?: number | null;
   parent?: string | null;
   expedite?: boolean;
+  implied_station?: string | null;
   position: { station: string; path_len?: number; next_leg: string | null; next_source?: string | null } | null;
   state: string;
   reasons: string[];

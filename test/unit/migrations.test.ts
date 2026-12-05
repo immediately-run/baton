@@ -11,11 +11,30 @@ import { front } from '../../src/core/front';
 import { clockBucket, stateEtag } from '../../src/core/stateVersion';
 import { forTenant, TENANT_ID } from '../../src/shell/tenant';
 import type { Baton } from '../../src/cloudflare/baton';
-import { Git, hbBody, ORIGIN, sha256, syncToken } from '../helpers';
+import { claimItem, cutover, Git, hbBody, ORIGIN, register, sha256, syncToken, withCore } from '../helpers';
 import { makeKey, signedRequest } from '../lib/sshKeys';
 
-import { clearImportTarget, dropDerivedSchema, rewindOutsideNeeds, seedPendingPersonNeed, seedSoakPosition, seedPreTierDropBoard, setTierDropReady, setTierDropRank, TIER_DROP_FORGE_REPO } from '../lib/migrationRewind';
+import { clearImportTarget, dropDerivedSchema, rewindOutsideNeeds, seedPendingPersonNeed, seedSoakPosition, seedPreTierDropBoard, seedRegressionState, setTierDropReady, setTierDropRank, TIER_DROP_FORGE_REPO } from '../lib/migrationRewind';
 import { seedAdminRunnerSql, seedLegacyReviewerSql, seedSettingsSql } from '../helpers';
+
+// B-466 / S-BTN-34: an upgrade clears old flags without moving claims or tickets.
+describe('migration 0167: retire regression detection', () => {
+  it('clears live flags and normalizes old sources without changing placement', async () => {
+    const git = new Git().add('A').add('B').add('C');
+    expect((await git.post()).status).toBe(200);
+    await cutover();
+    const runner = await register('vm-a');
+    expect((await claimItem('vm-a', runner.secret, { ticket_id: 'docs:A' })).status).toBe(200);
+    await withCore((core) => {
+      const sql = core.store;
+      seedRegressionState(sql);
+      sql.exec(MIGRATIONS.find((m) => m.id === 167)!.sql);
+      expect(sql.exec('SELECT status, regressed_since FROM claims').toArray()).toEqual([{ status: 'active', regressed_since: null }]);
+      expect(sql.exec('SELECT station, path, next_leg, next_source FROM ticket_stations ORDER BY ticket_id').toArray()).toEqual(
+        ['course', 'course', 'baton'].map((next_source) => ({ station: 'filed', path: '[]', next_leg: 'implement', next_source })));
+    });
+  });
+});
 
 describe('migration 0142: retire tiers (B-322)', () => {
   it('preserves provenance (S-BTN-220) and lets the same capped key claim after upgrade (S-BTN-39)', async () => {

@@ -23,6 +23,7 @@ import { builtIn } from '../defaults/courses';
 import { instructionsOf, resolveSource, runnerLegs, schemasIn, writeStub } from '../defaults/cli';
 import { coursePath, isOverride, writeCourseTree } from '../defaults/course-tree';
 import { parseSource } from '../defaults/course-source';
+import { GIT_EVIDENCE_TYPE, type EvidenceAttestation } from '../defaults/evidence';
 import { LocalHost } from './host';
 import { openStore } from './store';
 
@@ -438,19 +439,19 @@ export async function coreViolations(k: KitInput): Promise<KitViolation[]> {
   const ticket = (id: string) => ({ id, course_id: k.course, path: `tickets/${id}.md`, title: id, requires: [], operator_only: false,
     expedite: false, depends_on: [], blocked_by: [], repos: [], rank: 1 });
   let n = 0;
-  const post = async (registry: unknown[], stations: Record<string, unknown>, closed: { id: string; as: 'done' }[] = []) => {
+  const post = async (registry: unknown[], stations: Record<string, unknown>, attestations: EvidenceAttestation[] = []) => {
     const repo = core.registry.get(REPO)!;
     // R-BTN-62: a number first, as the sync takes it; any refusal is the kit's failure (round 1, 1-A-8).
     const observation = core.observations.observe(REPO).observation;
     const tickets = Object.keys(stations).map(ticket);
     // checked as the sync route checks a post, then judged by the core's own board()
-    const p = checkPayload({ registry, sha: SHA(++n), parent_sha: n === 1 ? null : SHA(n - 1), tickets, closed, stations, observation });
+    const p = checkPayload({ registry, sha: SHA(++n), parent_sha: n === 1 ? null : SHA(n - 1), tickets, stations, observation, attestations });
     return (await core.board(repo, p)) as Record<string, unknown>;
   };
   const placedAt = (g: Graph, path: Step[], queued?: string) => {
     const at = path.length ? path[path.length - 1].reached : g.start;
     const next = [...g.legs].filter(([, l]) => l.from.includes(at)).map(([leg]) => ({ leg, state: 'ready' }));
-    return { station: at, path, next_leg: queued ?? next[0]?.leg ?? null, next_source: 'marker', next, bars: {} };
+    return { station: at, path, next_leg: queued ?? next[0]?.leg ?? null, next_source: 'course', next, bars: {} };
   };
   try {
     // The registry of each post: the other listed courses beside the one under test — their
@@ -510,8 +511,11 @@ export async function coreViolations(k: KitInput): Promise<KitViolation[]> {
     clock += 60_000;
     const end = tx(() => core.claims.end(holder.runner_id, holder.claim_id, { end_reason: 'done', reached: at, ended_at_sha: SHA(999), outputs: outputsAt(route[route.length - 1]) })) as { ok?: boolean; code?: string };
     if (!end.ok) return [{ rule: 'generic-run', message: `the done end at ${at} was refused: ${end.code ?? ''}` }];
-    const posted = await post(proposedRegistry, { 'KIT-1': placedAt(proposed, route) });
-    if (!posted.confirmed) out.push({ rule: 'generic-run', message: `the done end at ${at} was not confirmed by a snapshot placing the ticket there` });
+    const posted = await post(proposedRegistry, { 'KIT-1': placedAt(proposed, route) }, [
+      { type: GIT_EVIDENCE_TYPE, ticket: 'KIT-1', ref: String(holder.claim_id),
+        value: { claim: holder.claim_id, evidence: SHA(999), found: true } },
+    ]);
+    if (!posted.confirmed) out.push({ rule: 'generic-run', message: `the done end at ${at} was not confirmed by the evidence attestation` });
   } catch (e) {
     out.push({ rule: 'generic-run', message: `the local host failed: ${(e as Error).message}` });
   } finally {

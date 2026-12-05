@@ -32,7 +32,6 @@ export const LEDGER: Record<string, Home[]> = {
   unconfirmed: [listing('unconfirmed')],
   unacknowledged_releases: [listing('unacknowledged_releases')],
   fence_pending: [listing('fence_pending')],
-  regressed: [listing('regressed')],
   policy: [listing('policy')],
   bars_mismatch: [listing('bars_mismatch')],
   held_items: [listing('held_items')],

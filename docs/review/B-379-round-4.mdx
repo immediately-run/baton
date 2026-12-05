@@ -1,0 +1,11 @@
+---
+title: B-379 review round 4
+description: Disposition of the packed continuation cursor finding.
+---
+
+[Baton #609 follow-up review](https://github.com/immediately-run/baton/pull/609#pullrequestreview-6183328212)
+reviewed head `adee27325d6f112716df72223c222624dddd3c26`. Verdict: changes.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: a backoff expiry can shift the packed continuation's offset](https://github.com/immediately-run/baton/pull/609#discussion_r4795344589) | Fixed. Each packed page starts strictly after the previous page's actual tail in index order and checks backoff at the time of the page read. The S-BTN-243 regression advances the clock after the first page: both hosts claim `docs:T-50`, matching the reference, without exceeding 300 rows on workerd. |

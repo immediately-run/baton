@@ -1,6 +1,6 @@
 ---
 title: Runbook — a compromised runner
-description: The kill switch written down — the compromised key first, then owner bars and revocations, then finding what the identity changed by reading the forge and git directly, undoing it, rotating what it could have read, and recording the lesson; every command drilled end to end by scripts/drill-compromise.sh.
+description: Revoke the compromised key, stop the fleet, find and undo what changed, and rehearse the local commands with scripts/drill-compromise.sh.
 tags: [security, runbook]
 order: 43
 ---
@@ -10,11 +10,8 @@ page is the written kill switch the security model's hardening option 3 asks for
 compromised key before the identity (the review's finding 18), the fleet's hands stopped, the
 credentials cut, what changed found and undone — in that order, under pressure.</Lede>
 
-Every command below was run end to end on 2026-11-16 by
-[the drill](../../scripts/drill-compromise.sh) against a local Baton and a scratch GitHub
-repository — except the steps marked **a human**, which touch credentials no agent may hold
-(Fieldhouse's fourth practice: a credential never enters an agent's context). Run the drill
-yourself before you need this page; it is the only rehearsal the runbook has.
+Rehearse the command blocks with [the drill](#the-drill) before you need this page. Steps
+marked **a human** involve credentials or decisions the drill does not exercise.
 
 Commands run on the owner's machine, from your own terminal — never from a session that may
 have read agent-written tickets (the security model's reach 3). The CLI is the pinned release,
@@ -69,25 +66,17 @@ Review and accept Baton's confirmation prompt. The `npx --yes` flag only permits
 default — is refused; a `baton run` marks its lease lost at that beat, kills its running leg
 at once and claims nothing again. The claim it held stays on Baton's board until its lease
 lapses (at most its lease timeout, fifteen minutes by default) and the alarm reaps it, or an
-administrator force-reaps it from the dashboard's Running view (§9.5); until then
-`npx --yes @immediately-run/baton@0.1.3 blocked -i ~/.ssh/baton_repo_owner baton:TICKET`
-answers `claimed` — that is the design, not a failure to revoke.
-
-Then close the board to machine keys while you work (reach 7, B-137): with the policy's
-`inputs.board` still admitting `machine`, any other runner key can post what Baton believes.
-Read the policy, drop `machine`, write it back at the version you read — an approver on
-`approvers.policy` (R-BTN-188; under `cooperative`, any owner of the repository):
+administrator uses **Force-reap** on the ticket page to end the lease and fence the claim
+(§9.5). Until then this answers `claimed` — that is the design, not a failure to revoke:
 
 ```sh
-npx --yes @immediately-run/baton@0.1.3 owner -i ~/.ssh/baton_repo_owner policy show baton > policy.json
-# edit policy.json: remove "machine" from inputs.board, change nothing else
-npx --yes @immediately-run/baton@0.1.3 owner -i ~/.ssh/baton_repo_owner policy diff baton policy.json
-npx --yes @immediately-run/baton@0.1.3 owner -i ~/.ssh/baton_repo_owner policy set baton policy.json --base N   # N: the version show printed
+npx --yes @immediately-run/baton@0.1.3 blocked -i ~/.ssh/baton_repo_owner baton:TICKET
 ```
 
-On a server with unsigned policy reads (B-160), the pinned CLI still writes the JSON and
-exits successfully. Its old stderr prompt to verify a pinned tenant key does not apply:
-the read is unsigned and the timestamp printed there is the read time, not an expiry.
+Do not edit policy to remove `machine` from `inputs.board`. The
+[2026-11-24 B-125 status note](../../tickets/archive/B-125.mdx#status) strikes that step:
+B-189 retired the knob (R-BTN-188). Revoking the compromised key, not changing policy,
+cuts off its board posts.
 
 ## 2. Stop the fleet's hands
 
@@ -118,8 +107,10 @@ machines can still push — that is step 3.
 heartbeat declares. `baton run` declares none today (no flag exists), so on a fleet started
 with it the command above is a no-op — read the runners' sidecar for a tag every machine
 declares, and where none does, stop the fleet by revoking each key's grants instead (step
-1's commands, once per key; re-grant them from step 5 when you resume). A single claim can
-always be stopped from the dashboard's Running view (Stop leg, R-BTN-119). B-196's Runners
+1's commands, once per key; re-grant them from step 5 when you resume). For a single claim,
+open its ticket page in the dashboard and choose **Stop** (`leg.stop`, R-BTN-119). This asks
+the runner to release; if it cannot or will not respond, an administrator can use
+**Force-reap** on that page to fence the claim. B-196's Runners
 view will make the fleet's declared tags readable; until it lands, they live in your runner
 configuration, not in Baton.
 
@@ -137,7 +128,7 @@ the point. None of it may pass through an agent's context — a human opens the 
 may run the reads:
 
 - **The identity's SSH keys** — `https://github.com/settings/keys` (the machine account's
-  page for a machine identity). List first, revoke by hand:
+  page for a machine identity). List first (**GitHub**), revoke by hand:
 
   ```sh
   gh api user/keys -q '.[] | .id, .title, .last_used'
@@ -159,7 +150,7 @@ this one: this step is the cut.
 
 Read the forge and git directly — the `foreign-write` discrepancy is retired (R-BTN-46,
 R-BTN-85), and git's own author and committer fields are settable by anyone, so the forge's
-reading (who pushed, who opened the PR) is the one that counts:
+reading (who pushed, who opened the PR) is the one that counts. **GitHub** commands:
 
 ```sh
 SINCE=2026-11-16T00:00:00Z; IDENTITY=immediately-run-worker; REPO=immediately-run/baton
@@ -171,19 +162,25 @@ gh api "repos/$REPO/commits?since=$SINCE&per_page=100" \
 # who brought each commit — the PR that carried it and its author; no answer is a direct push:
 gh api repos/$REPO/commits/SHA/pulls -q '.[] | "#\(.number) by \(.user.login)"'
 
-# the control paths, per repository (run in each checkout):
-git -C CHECKOUT log --since="$SINCE" --format='%h %ad %an %s' --date=iso -- \
-  .baton/ .github/workflows/ .claude/ CLAUDE.md AGENTS.md '**/goals/**' tickets/
-
-# the ticket frontmatter edits among them (EXPEDITE and depends_on are scheduling inputs):
-git -C CHECKOUT log --since="$SINCE" -p -- tickets/ | grep -E '^(commit |[-+] *(id|status|tags|depends_on|repos):)' || true
-
 # the identity's pull requests and merges:
 gh pr list -R $REPO --state all --json number,title,state,author \
   --jq '.[] | select(.author.login=="'$IDENTITY'") | "\(.number) \(.state) \(.title)"'
 
 # its verdicts — a verdict is a PR comment whose first line is the marker:
 gh api repos/$REPO/issues/N/comments -q '.[] | select(.user.login=="'$IDENTITY'") | .body' | grep '^<!-- baton:' || true
+```
+
+Local git commands (run in each checkout):
+
+```sh
+SINCE=2026-11-16T00:00:00Z
+
+# the control paths, per repository:
+git -C CHECKOUT log --since="$SINCE" --format='%h %ad %an %s' --date=iso -- \
+  .baton/ .github/workflows/ .claude/ CLAUDE.md AGENTS.md '**/goals/**' tickets/
+
+# the ticket frontmatter edits among them (EXPEDITE and depends_on are scheduling inputs):
+git -C CHECKOUT log --since="$SINCE" -p -- tickets/ | grep -E '^(commit |[-+] *(id|status|tags|depends_on|repos):)' || true
 ```
 
 Baton's own record beside the forge's — the discrepancies of the last seven days, the scope
@@ -211,7 +208,7 @@ push no course accounts for (B-264 builds it; until B-263 removes it, a home wit
   human-only identity (B-136, B-140), never the merge runner. A live guard: a token without
   the `workflow` scope cannot push a revert that touches a workflow path — that push goes
   over SSH or by a human, which is what the control-path rule asks anyway.
-- **Rotate every Actions secret a pushed workflow could have read** — the repository's
+- **Rotate every Actions secret a pushed workflow could have read (GitHub)** — the repository's
   Settings → Secrets and variables → Actions, and each environment's secrets beside it. An
   agent may turn the key; the value comes from your vault, never from a session:
 
@@ -264,11 +261,14 @@ teaches nothing repeats.
 
 ## The drill
 
-[`scripts/drill-compromise.sh`](../../scripts/drill-compromise.sh) runs every command above
-end to end — a scratch plain-git home, a local Baton, a compromised key, a tagged fleet
-runner, an attack commit on the home and on a scratch GitHub repository (`--repo OWNER/NAME`),
-the bar, the release, the search, the revert, the rotation, the lift and the resume — and
-exits non-zero when any command fails. What it does not do is exactly what this page marks
-**a human**: no production secret, no fleet credential, nothing on
-`https://baton.immediately.run`. Its last full run passed on 2026-11-16 against
-`npx --yes @immediately-run/baton@0.1.3`.
+[`scripts/drill-compromise.sh --local-only`](../../scripts/drill-compromise.sh) runs every
+local command block using a scratch plain-git home, a local Baton and stand-in runners. It
+substitutes the checkout CLI (`--dev` for admin and owner commands, or `--cli` to override),
+throwaway key paths, local Baton and scratch checkout/repository (`home`), tag `fleet:drill`,
+fixture ids (tickets, fingerprints, bar, commits and PR), drill time, identity, reason,
+hostname, capabilities and canary secret. It uses `--yes` for the revocation prompts.
+
+The **GitHub** blocks also run with `--repo OWNER/NAME` on a scratch GitHub repository,
+unless `--local-only` is set. The drill never runs the **human** actions or uses production
+secrets or fleet credentials. It exits non-zero on an unexpected worker refusal; only the
+revoked heartbeat and the barred claim are expected to fail, with their specific errors.

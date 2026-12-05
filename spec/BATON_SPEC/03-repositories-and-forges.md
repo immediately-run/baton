@@ -63,10 +63,11 @@ route, with the events and fields the table lists for it, is
     [proposed](../proposals/data-model-and-api.md) with each store.
 
     Afterwards every rule reads live repositories only: a retired one has no dispatch,
-    credential, owner, policy or count, and every call naming it is `not-found`, as for one never
-    registered. Its rows stay, read-only, for administrators' reads. Two things stay live while
-    one of its claims is fence-pending: the fence itself — cleared as R-BTN-19 specifies, and
-    the seal waits for it (R-BTN-88),
+    credential, owner, policy or count. A call looking it up uses the same refusal as for one
+    never registered: `invalid-params` for runner mode, `forbidden` for registered reads and
+    `repo.resync`, and `not-found` for ordinary repository lookups. Its rows stay, read-only,
+    for administrators' reads. Two things stay live while one of its claims is fence-pending: the fence itself —
+    cleared as R-BTN-19 specifies, and the seal waits for it (R-BTN-88),
     and the old holder's heartbeat, whose retired course is dropped rather than refused
     (R-BTN-3), can still report `fenced` — and the holder queries, which keep answering for its
     former path (R-BTN-7, R-BTN-138). Its id is never registered again in the tenant (`conflict`);
@@ -180,7 +181,8 @@ route, with the events and fields the table lists for it, is
 
 - **R-BTN-93 (sync keys and the one verifier).** `status: built` A repository's sync authenticates with a sync
   key, a CI identity token (R-BTN-15) or a machine key granted on the repository (R-BTN-102,
-  R-BTN-146; the machine-key input is not yet built).
+  R-BTN-146). A plain `git` repository may register without a CI identity or sync key and
+  rely on runner grants instead.
   - **A sync key** is an SSH key of R-BTN-13's types in one `sync_keys` row: exactly one
     repository and one role. Owners add and revoke it
     (`POST /v1/owner/{repository}/sync-keys`, `…/sync-keys/{fingerprint}/revoke`); an

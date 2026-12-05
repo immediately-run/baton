@@ -22,6 +22,7 @@ interface ContractFields {
 
 export interface Leg {
   version: number;
+  suspendOutput?: { name: string; schema: string };
   inputs: ContractFields['inputs'];
   outputs: ContractFields['outputs'];
   from: string[];
@@ -135,7 +136,7 @@ export function graphOf(json: unknown): Graph {
     stations: Record<string, { renamed_from?: string | string[]; entry?: { output: string; schema: string }[] }>;
     legs: Record<string, { from: string[]; to: string | string[]; max_runs?: number; max_queue?: number; renamed_from?: string | string[]; no_chain_from?: string[]; isolation?: 'session'; requires?: { capabilities?: string[] };
       kind?: 'person'; asks?: string; answer_source?: 'person'; expires?: { after_s: number; reached: string }; replay_safe?: boolean; max_duration?: number; conditions?: string[]; autonomous?: boolean; reads_only?: boolean; passes?: { count: number; on: 'first-run' | 'every-run' };
-      trusted?: boolean; arrives?: FactArrival; reconciles?: { to: Record<string, string | null> } } & ContractFields>;
+      trusted?: boolean; arrives?: FactArrival; reconciles?: { to: Record<string, string | null> }; suspend_output?: Leg['suspendOutput'] } & ContractFields>;
   };
   const legs = new Map<string, Leg>();
   const legRenames = new Map<string, string>();
@@ -143,6 +144,7 @@ export function graphOf(json: unknown): Graph {
   for (const [id, l] of Object.entries(f.legs)) {
     legs.set(id, { from: [...new Set(l.from)], to: [...new Set(l.reconciles ? [...l.from, ...Object.keys(l.reconciles.to)] : names(l.to))], maxRuns: l.max_runs ?? null, maxQueue: l.max_queue ?? null,
       version: l.version ?? 0, inputs: l.inputs, outputs: l.outputs,
+      ...(l.suspend_output ? { suspendOutput: l.suspend_output } : {}),
       ...(l.arrives ? { arrives: l.arrives } : {}), ...(l.reconciles ? { reconciles: l.reconciles.to } : {}),
       noChainFrom: [...new Set(l.no_chain_from ?? [])], isolation: l.isolation ?? null, requires: legCapabilities(l.requires, f.capability_roles),
       person: l.kind === 'person', asks: l.kind === 'person' ? l.asks ?? null : null, expires: l.kind === 'person' && l.expires ? { afterS: l.expires.after_s, reached: l.expires.reached } : null,

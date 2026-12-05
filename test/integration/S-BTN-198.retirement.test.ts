@@ -140,9 +140,8 @@ describe('S-BTN-198 retirement', () => {
     // fence clear can be reached.
     const state = (await (await keyCall(admin, '/v1/admin/state')).json()) as { needs_you: { fence_pending: { id: number; ticket_id: string }[] } };
     expect(state.needs_you.fence_pending).toEqual([expect.objectContaining({ id: claimId, ticket_id: 'ops:T-1' })]);
-    // Every route naming it answers not-found (R-BTN-47), whoever asks — an authenticated
-    // principal gets not-found; a key whose only repository it was is no principal at all
-    // (R-BTN-155), as a key that owns nothing has always been.
+    // Ordinary repository lookups answer not-found (R-BTN-47). A key whose only repository
+    // it was is no principal at all (R-BTN-155), as a key that owns nothing has always been.
     expect(await code(await keyCall(owner, '/v1/owner/ops/settings', {}, 'PUT'))).toBe('not-found');
     // B-192 (S-BTN-250): on the repository and owner READS a repository the caller cannot read —
     // a retired one as an unregistered one — is `forbidden`, the one refusal; the writes keep
@@ -279,7 +278,9 @@ describe('S-BTN-198 retirement', () => {
     expect(after.courses_retired).toEqual(['ops']);
     // `?repository=` of /v1/runner/mode reads the live predicate: a retired id is as one never
     // registered.
-    expect(await code(await signed(runner, '/v1/runner/mode?repository=ops', undefined, { 'X-Runner-Secret': secret }))).toBe('invalid-params');
+    for (const repository of ['ops', 'unregistered']) {
+      expect(await code(await signed(runner, `/v1/runner/mode?repository=${repository}`, undefined, { 'X-Runner-Secret': secret }))).toBe('invalid-params');
+    }
   });
 
   it('a retired repository\'s policy blocks no revocation (R-BTN-57, R-BTN-47)', async () => {

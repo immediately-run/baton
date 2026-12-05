@@ -56,14 +56,6 @@ export function checkSafety(before: Projection, after: Projection, move: Transit
         expect(posted?.present ?? false, 'stale despite still being on the board').toBe(false);
         exercised.add('stale');
       }
-      // regressedOnlyWhenGitRegressed (R-BTN-81/85): a newly flagged regression needs
-      // accepted git evidence newer than the claim/advance, not merely a lagging observation.
-      if (c.regressed && !old?.regressed) {
-        expect(move.post?.accepted).toBe(true);
-        expect(after.lastAccepted).toBeGreaterThan(c.claimObs);
-        expect(posted.path.length).toBeLessThan(Math.max(before.tickets[c.ticket]?.path.length ?? 0, c.startPath.length));
-        exercised.add('regressed');
-      }
       if (c.endReason === 'reaped:silent' && old?.status === 'active') {
         const lease = before.liveness[c.runner];
         expect(now - lease.lastSeen, 'silence reap before lease expiry').toBeGreaterThanOrEqual(lease.lease);
@@ -81,7 +73,7 @@ export function checkSafety(before: Projection, after: Projection, move: Transit
       }
 
       // confirmationAfterEnd (R-BTN-10/62): owner confirmation is explicit; otherwise
-      // suspensions need a later observation and done can also use a newer recorded closure.
+      // every end needs a later accepted observation, independent of the posted station.
       if (c.confirmed && !old?.confirmed) {
         const event = events.findLast((e) => e.claim_id === Number(id) && e.kind === 'confirmed');
         expect(event, 'confirmation without an event').toBeDefined();
@@ -92,13 +84,11 @@ export function checkSafety(before: Projection, after: Projection, move: Transit
           exercised.add('owner-confirmed');
         } else {
           expect(event!.actor).toBe('sync');
-          expect(detail.observation ?? after.lastAccepted).toBeGreaterThan(c.claimObs);
+          expect(move.post).toEqual({ number: detail.observation, accepted: true });
+          expect(detail.observation).toBeGreaterThan(c.endObs);
           if (c.endReason === 'done') {
-            expect(!posted?.present || posted.path.at(-1) === 'merge', 'done without closure or end station').toBe(true);
             exercised.add('done-confirmed');
           } else {
-            expect(move.post).toEqual({ number: detail.observation, accepted: true });
-            expect(detail.observation).toBeGreaterThan(c.endObs);
             // No trace attests named evidence; a bare suspension does not need a git path.
             expect(ended.get(Number(id))?.ended_at_sha ?? '').toBe('');
             exercised.add('sync-confirmed');

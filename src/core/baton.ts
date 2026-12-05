@@ -163,8 +163,8 @@ export class BatonCore {
     this.notices = new Notices({ store, now: () => this.now() });
     this.history = new History({ store, now: () => this.now() });
     this.retention = new Retention({ store, now: () => this.now(), sealed: () => this.ownerState.sealedAt() != null, outside: this.outside });
-    // B-4 (§13.1, R-BTN-113): the instance settings, before the runner calls and the claims that
-    // read the session-host allowlist.
+    // B-4: initialize the instance settings before the runner calls and claims that read the
+    // session-host allowlist (R-BTN-113).
     this.instance = new InstanceSettings({ store, now: () => this.now(), config: ports.config });
     // B-126 (R-BTN-194): ticket provenance, read from the push deliveries the webhooks record.
     this.provenance = new Provenance({ store });
@@ -392,7 +392,7 @@ export class BatonCore {
 
   /** §3: the one alarm, every 60 seconds — earlier when a webhook's trailing dispatch or the
    *  webhook path's own backstop is due. */
-  // @model alarmLive sha256:16f0682d650b
+  // @model alarmLive sha256:37db41ac0428
   async alarm(): Promise<void> {
     // R-BTN-88 (§4.8, R3-1258): a sealed Baton's alarm idles — it logs nothing and touches
     // nothing; the next period is kept armed (B-229), so the instance that imports this state
@@ -470,6 +470,7 @@ export class BatonCore {
         this.takeUnblocked();
         // R-BTN-80: lapsed leases and due reminders queue again; old closed notices go.
         stage = 'notices';
+        this.claims.flagUnconfirmed(this.now());
         this.notices.alarm();
         this.observations.alarm();
         stage = 'queue health';
@@ -629,7 +630,7 @@ export class BatonCore {
 
   private rowsFor = rowsFor;
 
-  // @model syncPost sha256:de22f143bc15
+  // @model syncPost sha256:362c8c0ac008
   async board(repo: Repository, p: BoardPayload, issuer: string | null = null) {
     return board(this, repo, p, this.rowsFor, issuer);
   }

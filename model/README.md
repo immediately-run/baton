@@ -164,9 +164,7 @@ scenario traces read it from `ticket_stations.next_leg`, so both compare it afte
   ticket closed (§11, R-BTN-72), which Baton cannot see — and is confirmed only by an end
   station or a closure (R-BTN-10). *(R3-1244's scenario traces found the model requiring an end
   station, narrower than the spec; `progressStep` keeps the runner's own rule, so its runs still
-  reach merges.)* Every end — a runner's, a reap, a stale release — clears the claim's
-  regression flag and records it as `endedRegressed` (§4: `regressed_since` "cleared … at the
-  end"; R3-1254's model-based tests found the model keeping it).
+  reach merges.)*
 - **Time and the lease** (§6.3, §6.6, R-BTN-4, R-BTN-6, R-BTN-19, R-BTN-26): abstract ticks;
   a claim's lease lasts `TIMEOUT` ticks from the last heartbeat and the alarm reaps it then —
   its runner dead, or alive and silent (asleep). A runner acts on the claim *it believes* it
@@ -183,9 +181,8 @@ scenario traces read it from `ticket_stations.next_leg`, so both compare it afte
   consistent with the contract (course logic is nondeterministic, R-BTN-50). A post is accepted
   whole only when its number is greater than the last accepted; an accepted snapshot judges a
   claim only when its number is greater than the claim's or its end's: staleness only on
-  withdrawal (R-BTN-35); a regression when the path is shorter than git showed before (§2e),
-  cleared when git extends the expected path; confirmation by path extension, by any path for a
-  claim that ended regressed, or by a recorded closure for `done` (R-BTN-10, R-BTN-71).
+  withdrawal (R-BTN-35); a backward placement does not stop the holder (S-BTN-34).
+  Suspension confirmation checks evidence and `done` checks for closure or an end station (R-BTN-10).
 - **Git is anyone's** (R-BTN-66): any pusher can run the next leg, a PR can close, a ticket can
   be withdrawn, and a ticket's source can gain or lose a `depends_at` entry or open or answer a
   decision. **The owner** holds tickets (a lift resets the attempt and blocked-end counts and clears the backoff, as
@@ -261,9 +258,7 @@ scenario traces read it from `ticket_stations.next_leg`, so both compare it afte
 | `oneClaimPerRunner` | R-BTN-4 |
 | `observationsIncrease` | R-BTN-62 |
 | `confirmationAfterEnd` — no end confirmed by an observation not greater than its own | R-BTN-10, R-BTN-62 |
-| `confirmedIsInGit` — monotone confirmation: a confirmed suspension's path is in git unless git since regressed | R-BTN-10, R-BTN-71 |
 | `staleOnlyWhenTakenAway` | R-BTN-35 |
-| `regressedOnlyWhenGitRegressed` — lag is never a regression | §2e |
 | `boundedLoops` — no claim runs a leg past its `max_runs` | R-BTN-63, R-BTN-69 |
 | `writingLegsBarred` — every writing leg started under the required bar, by a runner of no barred family | R-BTN-45, R-BTN-60, R-BTN-67 |
 | `gatesHeld` — every claim and advance was granted with every gate in force holding (hold, barred tags, required bar, rule 4, the queued leg, and the leg's rows: an unmet prerequisite at a claim, an open decision, a retry backoff, a provisional row), recorded at the grant apart from the guard | R-BTN-45, R-BTN-83, R-BTN-120, R-BTN-122, R-BTN-126, rules 1, 3, 8 |
@@ -294,12 +289,8 @@ the ticket blocked; R-BTN-75 is amended, B-26 built it in core, and
 `endLeavingTheTicketBlockedLogsBlockedTest` and `backoffThenHoldTest` keep it.
 
 **Mutation checks** — each mutant fails the run or probe that names its defect:
-- restoring the fifth revision's regression rule fails `lostPushIsNotRegressionTest`;
 - dropping the first advance's `not-queued` check fails `claimOfferedQueuedLegOnlyTest`;
 - judging rule 8 on any ready leg, not the queued one, fails `barredQueuedLegRefusesClaimTest`;
-- keeping the regression flag past an end, at any one of the four ends — a runner's, an alarm reap, a
-  force-reap, a stale release — fails that end's run (`runnerEndClearsRegressedTest`,
-  `alarmReapClearsRegressedTest`, `forceReapClearsRegressedTest`, `staleReleaseClearsRegressedTest`);
 - dropping the fence from the claim gate fails `forceReapFencesTest`;
 - dropping the advance's gate guard reaches a `gateViolation` (`gatesHeld`);
 - clearing a fence without its timeout fails `heartbeatingFenceHoldsTest`;

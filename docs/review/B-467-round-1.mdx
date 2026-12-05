@@ -1,0 +1,14 @@
+---
+title: B-467 review round 1
+description: Disposition of the first review of end confirmation by evidence.
+---
+
+[Round 1](https://github.com/immediately-run/baton/pull/602#pullrequestreview-6164907677)
+reviewed `c99937e5` and requested changes.
+
+- [Blocking: ordinary courses did not record the finishing arrival](https://github.com/immediately-run/baton/pull/602#discussion_r4780927997).
+  Fixed: record the arrival when the end is accepted. S-BTN-40 checks the stored position both immediately and after a lagging snapshot confirms it.
+- [Blocking: interim posts bypassed the evidence rule](https://github.com/immediately-run/baton/pull/602#discussion_r4780928021).
+  Fixed: both post shapes use the same confirmation logic. S-BTN-36 checks old observations, legacy confirmations, mismatched and matching evidence, and ends without evidence.
+- [Should-fix: stale sync protocol descriptions](https://github.com/immediately-run/baton/pull/602#discussion_r4780928032).
+  Fixed: section 4.3 includes `done` in the evidence requests and distinguishes a held refresh from an accepted snapshot.

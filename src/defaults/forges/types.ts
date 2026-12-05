@@ -31,6 +31,7 @@ export interface OpenPrRef {
   headRefName: string;
   headRefOid: string;
   sameRepository?: boolean;
+  draft?: boolean;
   state?: PrFact['state'];
   baseRefName?: string;
   mergeSha?: string;
@@ -49,7 +50,12 @@ export interface FactContext {
 export interface ForgeClient {
   openPr(pr: OpenPr): Promise<string>;
   listOpenPrs(head?: string): Promise<OpenPrRef[]>;
+  ready(pr: OpenPrRef): Promise<void>;
+  headChecks(oid: string): Promise<(string | null)[]>;
+  verifyRepository(entry: CodeRepoEntry): Promise<void>;
   listPrs(head?: string): Promise<OpenPrRef[]>;
+  listPrsUpdatedSince(since: number): Promise<OpenPrRef[]>;
+  readPr(number: number): Promise<OpenPrRef>;
   defaultBranch(): Promise<string>;
   comment(number: number, body: string): Promise<string>;
   facts(read: FactRead): Promise<PrFact[]>;
