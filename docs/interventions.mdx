@@ -3717,3 +3717,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-291's run-tests failed only because the default branch moved while testing (awaiting-sync). B-452 (review round 2) and B-476 (round 3) were green on run-tests, draft marked ready, and review asked for changes again: five of six green runs since #659 passed the draft step
 - **Resolution:** dispatched baton-sync (run 47498294083) for B-291
 - **Autonomous handling:** -
+
+## 2026-12-05 10:18 — B-400 times out again; B-452 review round 3 suspends
+
+- **Host:** bering
+- **Tickets:** B-400, B-452, B-476
+- **Why it was needed:** B-400's implement released leg-timeout (attempt 2 of 3). B-452's third review (#662) asked for changes with 2 open blockers and suspended at reviewed (unconfirmed); B-476's fourth review asked for changes (round 4 of 8). Both green run-tests marked drafts ready: seven of eight since #659
+- **Resolution:** dispatched baton-sync (run 47503454698) for B-452 and B-400
+- **Autonomous handling:** -
