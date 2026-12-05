@@ -3733,3 +3733,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-291 (#650), whose earlier green run-tests failed marking the draft ready, passed run-tests and the draft step on the B-489 bundle and reached review, which asked for changes (fix now). B-476 green again and in its fifth review
 - **Resolution:** none needed
 - **Autonomous handling:** -
+
+## 2026-12-05 11:18 — B-288's fifth implement times out; B-476 review round 5
+
+- **Host:** bering
+- **Tickets:** B-288, B-476, B-452, B-291
+- **Why it was needed:** B-288 released leg-timeout for the fifth time (attempt 2 of 3 since the owner's retry). B-476's fifth review asked for changes and suspended at reviewed (unconfirmed). B-452 in fix, B-291 retesting after its fix
+- **Resolution:** dispatched baton-sync (run 47508567410) for B-476 and B-288; B-288 left to Baton's last attempt, then held for the owner's answer (split or park)
+- **Autonomous handling:** -
