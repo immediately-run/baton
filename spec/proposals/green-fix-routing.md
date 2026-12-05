@@ -5,8 +5,8 @@ description: "A red that is only the host's, then a fix leg with nothing to fix,
 
 # Proposal — routing a green fix back to the gate
 
-**Status:** proposal, not built. The owner decided D2 to D6 on 2026-12-05 (the decisions are at
-the end); D1 is open. It amends
+**Status:** proposal, not built. The owner decided D1 to D6 on 2026-12-05 (the decisions are at
+the end). It amends
 the `create-pr` contract in [the standard courses](../../docs/standard-courses.mdx) and the
 course's own files. One sentence goes to
 [BATON_SPEC §5.8](../BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../BATON_SPEC/05-courses.md#sec-5-8)).
@@ -288,11 +288,12 @@ that. Part 1 also needs Baton's own `vitest.config.ts` change, which merges as o
 ## Decisions for the owner
 
 Each decision has a recommendation, and each can be answered with one letter. The owner
-answered D2 to D6 on 2026-12-05, in a Claude Code session: the recommendation for each, except
-D5, which is (b). D1 is open.
+answered them on 2026-12-05, in a Claude Code session: the recommendation for each, except D5,
+which is (b).
 
 - **D1. Order.** (a) Part 3, then 2, then 1, as above. *Recommended:* it frees B-380 and B-392
   soonest. (b) Part 1 first: it prevents the most, but holds the two tickets longest.
+  **Decided: (a).**
 - **D2. What part 1 may rescue.** (a) Only failures matching the repository's declared timeout
   pattern. *Recommended:* this covers every observed case and never launders an order-dependent
   bug. (b) Any failure whose file passes alone. **Decided: (a).**
