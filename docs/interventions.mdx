@@ -4005,3 +4005,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** The resync's first full suite failed S-BTN-380 (B-495's own test): its useShippedFix helper commits the standard fix.mjs over the home copy and git commit fails once the two are equal
 - **Resolution:** the helper allows the empty commit. Full npm test on the resync merged with main: only S-BTN-12's three timeouts; create-pr-forge alone 45/45; the home create-pr legs equal the standard ones but for adjudicate.md, merge.md and review.md. Opened #691; a watcher merges it on green CI with main unchanged and the guard at 0. Then B-452 is retried first, to watch fix route to run-tests without an agent
 - **Autonomous handling:** -
+
+## 2026-12-05 23:08 — #691 merged; B-452 retried as B-495's first live test
+
+- **Host:** bering
+- **Tickets:** B-495, B-452
+- **Why it was needed:** B-495's fix routing reaches bering's legs only through the home copy
+- **Resolution:** the watcher merged #691 at a06eb6ec as 9d1bc4c9 (CI green, main unchanged at 4e030134, guard 0). After push sync 47575066795, retried B-452 with the owner key: ready for fix. Expect its fix to route to run-tests without an agent (main moved since its red). B-400, B-492, B-392 and B-380 wait for that result
+- **Autonomous handling:** -
