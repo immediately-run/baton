@@ -18,6 +18,12 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
+- **2026-12-05 — R-BTN-188: required merge checks wait on B-140 (B-501).** Rules changed: R-BTN-181 (proposed standard
+  attestation types), R-BTN-183 (proposed exact-head check evidence), R-BTN-188 (the merge checks knob and preset
+  writer handling) and R-BTN-189 (explicitly separates checks from guarantees). The cut check-runner has no
+  replacement attestation writer: the merge runner will read successful protected-workflow runs for the exact head
+  (B-140); guarantee conditions and policy approval authority are unchanged. The owner, 2026-12-05 (in a Claude Code
+  session on bering), answering B-501's review question: "Wait for B-140".
 - **2026-12-04 — R-BTN-74: a file with Dibber's `page` marker is a page, not a ticket (B-482).** Rule changed:
   R-BTN-74 (the markdown source, and the project pages the sections check does not judge). Dibber marks a page
   `page: project` (its R-DIB-1); a file with an `id`, a `status` and no `page` is a ticket. Baton's two project

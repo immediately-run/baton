@@ -135,7 +135,7 @@ node -e "fetch('$ORIGIN/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exi
 export BATON_URL="$ORIGIN"
 echo "baton: serving $ORIGIN from $WORK/baton.db"
 
-run "$BATON admin -i '$WORK/keys/drill_admin' repo add drill/home --id home --forge git --remote 'ssh://localhost$WORK/home.git' --default-branch main --owner-key '$WORK/keys/drill_owner.pub' --sync-key '$WORK/keys/drill_sync.pub' --cut-over"
+run "$BATON admin -i '$WORK/keys/drill_admin' repo add drill/home --id home --forge git --remote 'ssh://localhost$WORK/home.git' --default-branch main --owner-key '$WORK/keys/drill_owner.pub' --sync-key '$WORK/keys/drill_sync.pub'"
 run "$BATON owner -i '$WORK/keys/drill_owner' grant home --key '$WORK/keys/drill_runner1.pub' --hostname drill-compromised --capabilities '$DRILL_CAPABILITIES'"
 run "$BATON owner -i '$WORK/keys/drill_owner' grant home --key '$WORK/keys/drill_second.pub' --hostname drill-second --capabilities '$DRILL_CAPABILITIES'"
 run "$BATON owner -i '$WORK/keys/drill_owner' grant home --key '$WORK/keys/drill_runner2.pub' --hostname drill-fleet --capabilities '$DRILL_CAPABILITIES'"

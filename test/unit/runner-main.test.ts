@@ -1599,7 +1599,7 @@ it('S-BTN-229: a finishing heartbeat fences only the omitted claim and skips its
 const replyApi = (response: Response) => new BatonApi({ url: 'https://baton.test', auth: () => ({}), transport: async () => response });
 const minimalClaim = { claim_id: 1, ticket_id: 'docs:T-1', station: 'filed', legs: ['implement'], nonce: 'nonce', snapshot_sha: 'sha' };
 const legacyBeat = {
-  runner_id: 1, incarnation: 1, bars: [], stale_courses: [], mode: {}, server_time: 10,
+  runner_id: 1, incarnation: 1, bars: [], stale_courses: [], server_time: 10,
   claim: { id: 1, ticket_id: 'docs:T-1', nonce: 'nonce', claimed_at: 5 }, messages: [],
 };
 
