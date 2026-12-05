@@ -3605,3 +3605,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-371 and B-291 each ran a green run-tests again and failed marking the draft ready (UND_ERR_SOCKET); seven of seven green run-tests since the restart. B-291 backing off, awaiting-sync
 - **Resolution:** dispatched baton-sync (run 47466291502); B-489 by hand still waits for the owner
 - **Autonomous handling:** B-489
+
+## 2026-12-05 03:45 — Draft-ready: B-476 exhausted, left held
+
+- **Host:** bering
+- **Tickets:** B-476, B-291, B-371
+- **Why it was needed:** B-476 and B-291 lost green run-tests again (UND_ERR_SOCKET, EPIPE); nine of nine since the restart. B-476 attempts-exhausted
+- **Resolution:** dispatched baton-sync (run 47469281897). Left B-476 held rather than retry: each retry spends an hour-long leg that fails the same way, and the slot serves implement work instead. B-291 and B-371 keep their own remaining attempts. Resume retries when B-489 lands
+- **Autonomous handling:** B-489
