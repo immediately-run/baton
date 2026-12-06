@@ -5,8 +5,7 @@ description: "Legs that need the owner's choice strand tickets: a fix runs befor
 
 # Proposal — a question for the owner is a person leg
 
-**Status:** proposal, not built. The owner decided D1 to D5, D7 and the sync pin on 2026-12-06; D6 is
-open (the decisions are at the end). Written on
+**Status:** proposal, not built. The owner decided D1 to D7 on 2026-12-06 (the decisions are at the end). Written on
 2026-12-06 by the bering supervising session at the owner's request, for a dedicated session to
 turn into a spec amendment and tickets ([its handoff](../../docs/plans/handoff-2026-12-06-owner-question-routing.mdx)).
 It supersedes the unwritten proposal of
@@ -266,11 +265,20 @@ Scenario ids come from the scan when the tickets are written (R-BTN-31).
   question, and create-pr's `fix.md` ends with the owner's question instead of proceeding. The
   owner, 2026-12-06, in the owner-question routing session, chose "Build Part 4 now
   (Recommended)". Rejected: leaving autonomous legs as they are.
-- **D6 — the cut-over:** migrate open posted questions to `decide` (recommended), or answer them
-  first and switch on an empty set.
+- **D6 — the cut-over: decided.** A migration moves each open posted question on a live ticket
+  (`review-question-<n>`, `fix-question-<n>`, `review-rounds-<n>`, `run-tests-unreachable`) to a
+  queued `decide` with the same question, its options mapped to fix, retest or accept
+  (`run-tests-unreachable`'s `skip` to retest, the gate waived as now). The owner, 2026-12-06, in
+  the owner-question routing session, chose "Migrate open questions (Recommended)". Rejected:
+  answering them first and switching on an empty set.
 - **D7 — the in-flight work: decided.** Rework B-456, B-465 and B-474 onto `decide` as the
   table under *In-flight work* says, and close #574 and #586 unmerged once their tickets are
   rewritten. The owner, 2026-12-06, in the same words as D1. Rejected: landing B-456 now and
   moving it at the cut-over.
-- **The sync pin: decided.** Move `baton-sync.yml`'s CLI pin from `d8f10fc0` to `main` now, so the
-  interim questions work until Part 5 retires them. The owner, 2026-12-06: "move the pin now".
+- **The sync pin: moved and reverted.** On the owner's word ("move the pin now") #704 moved
+  `baton-sync.yml`'s CLI pin from `d8f10fc0` to `6d4dbc8c`. The first sync there read baton's PRs
+  over REST in 491 requests (B-269) and refused at its 500-request budget, posting no board, so on
+  the owner's word #706 moved it back the same hour. The interim questions stay unplaced until the
+  reader fits its budget. The owner chose the fix on 2026-12-06: fieldhouse's forge gate admits a
+  fixed allowlist of read-only GraphQL documents, kept in Baton's `src/shared/`, and Baton's reader
+  goes back to GraphQL for them. That narrows the 2026-11-19 "cut graphql" ruling to everything else.
