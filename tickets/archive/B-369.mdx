@@ -1,6 +1,6 @@
 ---
 id: B-369
-status: available
+status: done
 topics: [baton]
 owns: {}
 prs: [https://github.com/immediately-run/baton/pull/684]
@@ -11,11 +11,12 @@ tags: [roadmap-item]
 project: baton
 description: Build the secret sink and its admin commands; list every secret a deployment or host uses with fingerprint and last-set time, never a value; one-command rotations for the administrator key, a runner key, the webhook secret (with an overlap window) and owner keys with their seed; a rotation runbook.
 repos: [baton]
+updated: 2026-12-06
 ---
 
-**Brief:** the owner, 2026-11-24 (in a Claude Code session): "Credential propagation is completely manual for now, making it challenging to eg: rotate keys." The plan is [Baton 0.1](../docs/plans/baton-0-1.mdx), *After 0.1*.
+**Brief:** the owner, 2026-11-24 (in a Claude Code session): "Credential propagation is completely manual for now, making it challenging to eg: rotate keys." The plan is [Baton 0.1](../../docs/plans/baton-0-1.mdx), *After 0.1*.
 
-**Spec:** [BATON_SPEC §2.2](../spec/BATON_SPEC/02-deployments.md#sec-2-2) ([R-BTN-136](../spec/BATON_SPEC/02-deployments.md#sec-2-2): the secret sink, `wrangler` or `file`; `baton admin keys set`, `forge-secrets set`, `github-app create`), [BATON_SPEC §11.2](../spec/BATON_SPEC/11-people.md#sec-11-2) (key revocation).
+**Spec:** [BATON_SPEC §2.2](../../spec/BATON_SPEC/02-deployments.md#sec-2-2) ([R-BTN-136](../../spec/BATON_SPEC/02-deployments.md#sec-2-2): the secret sink, `wrangler` or `file`; `baton admin keys set`, `forge-secrets set`, `github-app create`), [BATON_SPEC §11.2](../../spec/BATON_SPEC/11-people.md#sec-11-2) (key revocation).
 
 **Depends on:** none.
 
@@ -56,3 +57,5 @@ Every command acts with an administrator's or owner's own key, through the same 
 _filed 2026-11-27._
 
 _2026-12-05: available, https://github.com/immediately-run/baton/pull/684._
+
+_2026-12-06: done, https://github.com/immediately-run/baton/pull/684._
