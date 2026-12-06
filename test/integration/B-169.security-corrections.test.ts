@@ -30,7 +30,7 @@ async function as(key: TestKey, path: string, body?: unknown, method?: string) {
   return { status: res.status, headers: res.headers, json: (await res.json()) as Record<string, any> };
 }
 
-/** A course whose three ends a check's map names; the check-course half of R-BTN-153
+/** A course whose three ends a check's map names; the conclusions map of R-BTN-114
  *  (`end_leg`, `check_command`) is B-175's build. */
 const CHECK_COURSE = {
   start: 'filed',
@@ -112,7 +112,7 @@ describe('B-169 the security review’s corrections', () => {
       const out = await as(owner, '/v1/owner/ops/settings', { checks }, 'PUT');
       expect([out.status, out.json.code, String(out.json.message).startsWith(`${field}:`)]).toEqual([400, 'invalid-params', true]);
     }
-    // A map without `timed_out` is valid: a timeout falls back to failure (R-BTN-153).
+    // A map without `timed_out` is valid: the map need not name that conclusion (R-BTN-114).
     expect((await as(owner, '/v1/owner/ops/settings', { checks: { check: { conclusions: { passed: 'success', failed: 'failure' } } } }, 'PUT')).status).toBe(200);
     expect(JSON.parse((await rows<{ checks: string }>('SELECT checks FROM repositories WHERE id = ?', 'ops'))[0].checks)).toEqual({ check: { conclusions: { passed: 'success', failed: 'failure' } } });
     // Registering a check-runner stays approvers.members' route: `checks` names no runner.

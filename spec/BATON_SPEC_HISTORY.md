@@ -18,6 +18,11 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
+- **2026-12-06 — Claim check verdicts and the forge-check policy knob leave (B-503).**
+  Rules changed: R-BTN-153 (advance and end ignore legacy `exit_status`) and R-BTN-188 (current policy reads omit
+  `outbox.forge-check` without rewriting stored versions or their hashes). The conclusions map no
+  longer gates arrivals. R-BTN-10 confirmation and R-BTN-189 guarantees are unchanged. R-BTN-153
+  remains a compatibility entry for live citations until B-290 retires the section.
 - **2026-12-05 — R-BTN-188: required merge checks wait on B-140 (B-501).** Rules changed: R-BTN-181 (proposed standard
   attestation types), R-BTN-183 (proposed exact-head check evidence), R-BTN-188 (the merge checks knob and preset
   writer handling) and R-BTN-189 (explicitly separates checks from guarantees). The cut check-runner has no
