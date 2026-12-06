@@ -450,8 +450,8 @@ The fingerprint stores no ticket content and is an optimization, never authority
   paths naming the home or an entry with reach (R-BTN-92, R-BTN-140) — unique across the
   reach, whatever the host — resolved by the sync from short names under the home's owner.
 - Every ticket with a ready leg is ranked, a suspended one included.
-- A `question` is stored only for a ticket whose queued leg is a person leg (R-BTN-116); any
-  other is dropped and logged `question-dropped`.
+- A `question` is stored only where R-BTN-116 admits one; any other is dropped and logged
+  `question-dropped`.
 - A closing is recorded only from a post with a newer observation; a ticket that returns to the
   board clears it and gets its kept owner state back (R-BTN-12).
 - A proposed check ticket whose `check.head_repo_id` is not the repository's `forge_repo_id`

@@ -271,22 +271,37 @@ Not built, each a design its rule below still states:
     (§12.3's decision-id rule, not beginning `baton.`), where git holds its text (`url`, under
     R-BTN-92's link rule for a repository with reach, R-BTN-140), its severity (R-BTN-125) and
     its options, each naming the outcome in the leg's `to` it chooses. When no options are
-    posted, each outcome is an option under its own name. Baton stores the question in
-    `ticket_questions`, logs `question-posted` once per id, and shows it on the leg's Needs-you
-    entry; a question posted for a ticket whose queued leg is not a person's is dropped and
-    logged `question-dropped`. If the ticket loops back to the same leg, its previous answer
-    stays in history and does not close the new question.
+    posted, the leg's own `options` from the course file (`[{id, reached}]`, each `reached` in
+    its `to`) are the options; a leg that declares none offers each outcome under its own name.
+    Baton stores the question in `ticket_questions`, logs `question-posted` once per id, and
+    shows it on the leg's Needs-you entry; a question posted for a ticket whose queued leg is
+    not a person's, or is one whose question Baton builds, is dropped and logged
+    `question-dropped`. If the ticket loops back to the same leg, its previous answer stays in
+    history and does not close the new question.
+  - **A question from a leg's output.** A person's leg may declare `"question_from": {"output":
+    <name>, "option": <id>}`, naming one of its own `options`. When the leg becomes the queued
+    leg, Baton builds its question from the output of that name, of schema
+    `std:review-question@1` and inline (R-BTN-108), that the run whose arrival placed the ticket
+    at its station returned. The question's id is `<leg>-<n>`, `n` counting the times the leg
+    has been queued on the ticket; it has no `url`. Its options are the leg's own, with the
+    named option replaced by one option per entry of the output's `options`, `<option>-<i>`
+    (from 1), each reaching the named option's outcome and shown with the entry's text, the
+    output's `recommended` entry marked. The output's `finding` and `question` are the
+    question's text on the Needs-you entry, drawn as text (§10.4); Baton keeps no copy beyond
+    the recorded output. The leg's text never adds an option or chooses an outcome: the course
+    does. When that run returned no such output, or one of another schema, the leg's own
+    options are the question's, unchanged.
   - **The answer** is a `std:decision@1` attestation (R-BTN-191), `{id, leg, option, reached,
     ref?, answered_by?, commit?}`: `leg` a `kind: person` leg leaving Baton's station, `option` one
     of its options, `reached` the outcome that option names, `id` the question's when one is
-    posted. It is written by a person R-BTN-181's *A person's answer* admits, through `baton
+    posted or built. It is written by a person R-BTN-181's *A person's answer* admits, through `baton
     decision answer` (R-BTN-127) or the dashboard's Needs-you entry — or attested by the sync from the answer the ticket shows (the markdown
     source's `answer:` field, R-BTN-74), where the policy's entry admits `sync` and the leg does
     not set `"answer_source": "person"`. A leg that sets it requires a direct answer and an
     answer from sync leaves the question open. Under
     `protected` the entry admits `human` alone, so an answer in git does not count there
     (R-BTN-191). An answer naming a leg that is not a person's, an `option` the leg does not
-    offer, a `reached` other than the option's, or an `id` other than the posted question's is
+    offer, a `reached` other than the option's, or an `id` other than the question's is
     refused `invalid-params`; the sync's is dropped and logged `answer-invalid`.
   - **Applied as an arrival.** The accepted answer is the leg's arrival under R-BTN-39's rules
     (writer admitted, the leg leaving Baton's station, the ticket not held, the `ref` new); it

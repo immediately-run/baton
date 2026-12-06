@@ -141,6 +141,31 @@ age out a live wait or its answer. An unanswered owner-only review question take
 its answered fix still runs the normal gate. Red heads and changes spanning repositories
 keep their existing gate behavior.
 
+**The owner decides (`decide`).** `create-pr`'s second person leg
+([R-BTN-116](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-4)) asks the owner when a
+review or a fix finds only the owner's findings open. No runner is offered it.
+
+```json
+"decide": { "kind": "person", "asks": "owner", "answer_source": "person",
+            "from": ["reviewed", "fixed", "adjudicated"], "to": ["reviewed", "fixed", "adjudicated"],
+            "options": [ { "id": "fix", "reached": "reviewed" }, { "id": "retest", "reached": "fixed" },
+                         { "id": "accept", "reached": "adjudicated" } ],
+            "question_from": { "output": "review-question", "option": "fix" },
+            "label": "The owner decides" }
+```
+
+{/* Pending the owner's D1 in spec/proposals/owner-question-routing.md: the options above are
+    the recommendation (fix, retest, accept), not yet decided. */}
+
+When the review that placed the ticket returned a `review-question` output, its two to four
+options replace `fix` in the question, as `fix-1` to `fix-4`. Each reaches `reviewed`, and `fix`
+runs next with the chosen option's text. `retest` reaches `fixed`, where `run-tests` and then a
+`review` run without a fix. `accept` reaches `adjudicated`, where `merge` runs with the findings
+answered as they stand. With no such output, as after a fix that changed nothing, the question
+offers `fix`, `retest` and `accept` as they are. Only the owner answers, directly
+(`baton decision answer` or Needs you). An answer in git, or a comment on the PR, is not an
+answer. There is no park option: the owner holds the ticket with `baton ticket hold`.
+
 **Later review rounds converge (B-432).** Round one reads the whole change. A later round reads
 the findings still open, their replies and the delta since the head the previous round reviewed
 (that review's commit on the forge), and outside the delta only a security hole, data loss or an
