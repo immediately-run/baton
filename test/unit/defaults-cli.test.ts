@@ -8,7 +8,7 @@ import { outputLine, syncAttestationBatch } from '../../src/defaults/output-evid
 // Node only: init writes a real tree and runs git.
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
 import { ChildProcess, execFile, execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -936,9 +936,16 @@ describe('baton repo init, through the built CLI', () => {
   }, 30_000);
 
   it('checks the committed standard-<id> source trees against what this checkout builds (S-BTN-105)', async () => {
-    expect(baton(ROOT, 'repo', 'init', '--check')).toContain(`${readdirSync(join(ROOT, '.baton/courses')).filter((d) => d.startsWith('standard-')).length} standard course source trees match this checkout's build`);
     const dir = mkdtempSync(join(tmpdir(), 'baton-check-trees-'));
     try {
+      // Check the published trees independently of the home entry, which can pin an older CLI.
+      const standard = readdirSync(join(ROOT, '.baton/courses')).filter((d) => d.startsWith('standard-'));
+      const published = join(dir, 'published');
+      for (const id of standard) {
+        const path = join('.baton/courses', id);
+        cpSync(join(ROOT, path), join(published, path), { recursive: true });
+      }
+      expect(baton(published, 'repo', 'init', '--check')).toContain(`${standard.length} standard course source trees match this checkout's build`);
       const tree = join(dir, '.baton/courses/standard-decision');
       mkdirSync(dirname(tree), { recursive: true });
       execFileSync('cp', ['-R', join(ROOT, '.baton/courses/standard-decision'), tree]);
@@ -996,8 +1003,11 @@ describe('baton repo init, through the built CLI', () => {
       execFileSync('git', ['-C', ROOT, 'worktree', 'add', '-q', '--detach', tree, 'HEAD']);
       try {
         symlinkSync(join(ROOT, 'node_modules'), join(tree, 'node_modules'), 'dir');
+        const home = join(dir, 'source-only');
+        const source = '.baton/courses/standard-create-pr';
+        cpSync(join(tree, source), join(home, source), { recursive: true });
         const out = execFileSync(process.execPath, [join(tree, 'cli', 'baton.mjs'), 'repo', 'init', '--check', '--course', 'create-pr'], {
-          cwd: tree, encoding: 'utf8', env: { ...process.env, BATON_HOME: tree },
+          cwd: tree, encoding: 'utf8', env: { ...process.env, BATON_HOME: home },
         });
         expect(out).toContain("1 standard course source tree matches this checkout's build");
       } finally {
