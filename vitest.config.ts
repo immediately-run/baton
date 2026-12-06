@@ -165,6 +165,7 @@ const reportFile = process.env.BATON_TEST_REPORT;
 // run with an unhandled error as well as a reported timeout.
 function gateReport(outputFile: string): Reporter {
   const junit = new JUnitReporter({ outputFile, addFileAttribute: true, includeConsoleOutput: false });
+  let context: Parameters<JUnitReporter['onInit']>[0];
   return {
     async onTestRunEnd(modules, errors, reason) {
       if (errors.length || reason === 'interrupted') return;
@@ -173,7 +174,6 @@ function gateReport(outputFile: string): Reporter {
     },
     onInit(ctx) { context = ctx; },
   };
-  let context: Parameters<JUnitReporter['onInit']>[0];
 }
 
 export default defineConfig({
