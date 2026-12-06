@@ -4053,3 +4053,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-400's run-tests after the B-495 retest was green (run 7); its review ended suspended:reviewed and sat unconfirmed. B-56's review asked for changes again; B-452's fix finished, retesting
 - **Resolution:** dispatched baton-sync (run 47594848888): B-400 ready for fix
 - **Autonomous handling:** -
+
+## 2026-12-06 03:49 — B-400 closed at fixed on an owner question; B-452 approved; B-513 dependency stop
+
+- **Host:** bering
+- **Tickets:** B-400, B-452, B-513, B-492, R3-1264
+- **Why it was needed:** B-400's fix leg (42 s) found the PR's last blocker is an owner decision (#666, discussion_r4811523297: (a) sync-want polls skip request-time alarm repair, recommended, or (b) keep repair and document it in R-BTN-94; S-BTN-56 to test it), pushed nothing and ended reached fixed, next null; after sync 47599982919 Baton shows B-400 closed at end fixed, as B-394 was. B-452's review (round 6) approved; its merge leg runs. B-513's implement stopped on a dependency (blocked on implement-dependency-1). R3-1264's review asked for changes. B-492 claimed for fix
+- **Resolution:** dispatched the sync. B-400's question and reopening put to the owner (owner-question routing is the owner's design topic)
+- **Autonomous handling:** -
