@@ -147,6 +147,9 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     live grant to a fresh key in one transaction, preserving hostname, label, capabilities, claim
     limit and interaction delivery. It retires the old credential. An owner cannot use this to
     replace a seeded, token-issued or shared key; the old key must be scoped to this repository.
+    With `--runner-key-file` and `--new-runner-key`, the CLI also switches the local credential
+    symlink after Baton confirms the replacement. The idle runner uses the new local key at its
+    next heartbeat; the private half never leaves the host.
 
 - **R-BTN-204 (repository members).** `status: specified B-338`
   - **Members read and answer for one repository.** A repository's members

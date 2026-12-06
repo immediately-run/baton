@@ -181,7 +181,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { signingKey } from '../src/client/sign.mjs';
 import { send } from '../src/client/send.mjs';
-import { listSecrets, secretAdmin, updateOwnerSeed } from './secretCommands.mjs';
+import { listSecrets, replaceRunnerKey, secretAdmin, updateOwnerSeed } from './secretCommands.mjs';
 /** @typedef {import('../src/client/send.mjs').BatonFetch} BatonFetch */
 import { DEFAULT_URL, homesPath } from '../src/client/config.mjs';
 export { send, DEFAULT_URL, homesPath };
@@ -623,9 +623,13 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
       return { method: 'GET', path: `/v1/owner/${encodeURIComponent(repoOrHome(positional[0], home))}/grants` };
     }
     if (cmd === 'grant') {
-      const { flags, positional } = parseArgs(rest, GRANT_SWITCHES, [...GRANT_FLAGS, 'replace'], 1);
+      const { flags, positional } = parseArgs(rest, GRANT_SWITCHES, [...GRANT_FLAGS, 'replace', 'runner-key-file', 'new-runner-key'], 1);
+      const current = flags['runner-key-file'];
+      const next = flags['new-runner-key'];
+      if ((current || next) && (!current || !next || !flags.replace)) throw new Error('--runner-key-file and --new-runner-key must be used together with --replace');
       return { method: 'POST', path: `/v1/owner/${repoOrHome(positional[0], home)}/grants`,
-        body: grantBody(flags, readKey, flags.replace ? { replace: flags.replace } : {}) };
+        body: grantBody(flags, readKey, flags.replace ? { replace: flags.replace } : {}),
+        ...(current && next ? { runnerKey: { current, next } } : {}) };
     }
     if (cmd === 'revoke') {
       // B-121: with a home in force the repository position may be omitted, the fingerprint
@@ -1575,7 +1579,8 @@ Example: baton report soak docs --max-idle-share 10 --json
   }
   if (p.ticketOrder) return printTicketOrder(p, (request) => send(url, request, keyFile));
   const request = () => send(url, p, keyFile);
-  const { status, json, text } = await (p.seedFile ? updateOwnerSeed(p.seedFile, p.seedRepository, request) : request());
+  const { status, json, text } = await (p.seedFile ? updateOwnerSeed(p.seedFile, p.seedRepository, request)
+    : p.runnerKey ? replaceRunnerKey(p.runnerKey, p.body, request) : request());
   // A 2xx whose body is not JSON — an intermediary's login page, an HTML error, an empty body —
   // is a refusal, never success (B-80): the command fails, showing what arrived.
   if (status >= 200 && status < 300 && json === null) {

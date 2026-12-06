@@ -141,7 +141,9 @@ process for development and CI. Nothing crosses a tenant.
     then gives the old verifier five minutes of overlap. An uncertain update leaves both verifiers
     in force until the operator retries. `baton owner owners --seed-file` pairs the signed database
     change with a platform write to `BATON_OWNER_SEED` using the committed public key list for that
-    repository. Other seed entries come from the operator's current seed document. This binding
+    repository. Other entries come from the canonical seed document, which the command advances
+    after publication. A source differing from the last recorded write is refused before the
+    signed change. This binding
     supersedes embedded `owner_keys` for the entries it names; an existing removed key is never
     revived by the seed. See the [rotation runbook](../../docs/runbooks/rotate-secrets.mdx).
   - **Administrators belong to a tenant.** Nothing in a tenant's storage can add an

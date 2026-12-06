@@ -9,7 +9,7 @@ import { SECRET_BINDINGS } from '../src/shell/secretFiles.mjs';
 const bindingName = /^[A-Za-z_][A-Za-z0-9_]*$/;
 export const hashPrefix = (value) => createHash('sha256').update(value).digest('hex').slice(0, 16);
 
-function privateDirectory(path, create) {
+export function privateDirectory(path, create = false) {
   const resolved = resolve(path);
   for (const candidate of [resolved, existsSync(resolved) ? realpathSync(resolved) : join(realpathSync(dirname(resolved)), '..placeholder')]) {
     for (let at = candidate; dirname(at) !== at; at = dirname(at)) {
@@ -22,7 +22,7 @@ function privateDirectory(path, create) {
   return realpathSync(resolved);
 }
 
-function put(path, value) {
+export function put(path, value) {
   const temp = join(dirname(path), `.baton-${randomUUID()}`);
   try {
     writeFileSync(temp, value, { mode: 0o600, flag: 'wx' });
@@ -57,6 +57,10 @@ export function secretSink(env = process.env) {
     catch (e) { if (e.code !== 'ENOENT') throw new Error('the secret inventory metadata is unreadable'); return {}; }
   }
   return {
+    lastFingerprint(name) {
+      const ledger = metadata(metadataPath());
+      return Object.hasOwn(ledger, name) ? ledger[name].fingerprint : null;
+    },
     async exclusive(operation) {
       const lock = join(dirname(metadataPath()), '.baton-secret-write');
       try { mkdirSync(lock, { mode: 0o700 }); }
