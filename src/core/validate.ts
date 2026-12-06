@@ -785,8 +785,6 @@ export interface End {
    *  their shape, and actions beyond the report's sixteen, are counted in `dropped`, so a
    *  report is never silently shortened. */
   scope_exceeded: ScopeReport;
-  /** R-BTN-153 (B-175): the check command's exit status, when the end is its verdict. */
-  exit_status: number | null;
   /** B-248 (R-BTN-202): the local order the finished leg was worked under while Baton was
    *  unreachable — who gave it and when the leg ran, recorded, never trusted for a decision. */
   local_order: LocalOrder | null;
@@ -869,15 +867,6 @@ export function checkScopeReport(v: unknown): ScopeReport {
   dropped += Math.max(0, (v.actions as unknown[]).length - 16);
   return { actions, dropped };
 }
-
-/** R-BTN-153 (B-175): the check command's exit status, as the executor's `exec` read it — an
- *  integer 0 to 255. A timeout or an `exec` error has none (the executor's `status` is null), so
- *  an arrival carrying no `exit_status` is nobody's green verdict; the claims judge what station
- *  each may reach. */
-const exitStatus = (v: unknown): number => {
-  if (!isInt(v) || (v as number) < 0 || (v as number) > 255) bad('exit_status', 'must be an integer from 0 to 255, the check command’s exit status (R-BTN-153)');
-  return v as number;
-};
 
 /** §6.5's ends: `done`, `suspended:<station>` and `released:<reason>`, each with an optional
  *  course-defined `detail` (§10.4 free text core stores and shows but never reads); `reached`, the
@@ -967,7 +956,7 @@ export function checkEnd(body: unknown): End {
   const outputs = checkOutputs(b.outputs);
   if (unsupported && outputs.length) bad('outputs', 'an unsupported end carries no outputs');
   if (unsupported && verdict != null) bad('verdict_ref', 'an unsupported end carries no verdict evidence');
-  return { end_reason: reason, status: status!, suspended_at, reached: reached ?? suspended_at, next, detail, unsupported, error, ended_at_sha: sha, verdict_ref: typeof verdict === 'string' ? verdict : null, finished_self_loop: b.finished_self_loop === true, owner_bar: ownerBar, prerequisite, outputs, scope_exceeded: checkScopeReport(b.scope_exceeded), exit_status: optional(b.exit_status, exitStatus) ?? null, session_url: carriedSessionUrl(b.session_url), spawned, local_order: checkLocalOrder(b.local_order) };
+  return { end_reason: reason, status: status!, suspended_at, reached: reached ?? suspended_at, next, detail, unsupported, error, ended_at_sha: sha, verdict_ref: typeof verdict === 'string' ? verdict : null, finished_self_loop: b.finished_self_loop === true, owner_bar: ownerBar, prerequisite, outputs, scope_exceeded: checkScopeReport(b.scope_exceeded), session_url: carriedSessionUrl(b.session_url), spawned, local_order: checkLocalOrder(b.local_order) };
 }
 
 /** B-248 (R-BTN-202): a local order's provenance, as the advance or end that reports the leg
@@ -1002,8 +991,6 @@ export interface Advance {
   outputs: Output[];
   /** B-134: the finished leg's scope audit, reported on the advance or end that finishes it. */
   scope_exceeded: ScopeReport;
-  /** R-BTN-153 (B-175): the check command's exit status, when the arrival is its verdict. */
-  exit_status: number | null;
   /** B-190 (§13.5 `claim_legs.head_sha`): the branch head the holder's checkout stands at when
    *  the run starts — where replay checks the ticket's code out. Null when unreported. */
   head_sha: string | null;
@@ -1168,7 +1155,7 @@ export function checkAdvance(body: unknown): Advance {
   const start_before = b.start_before ?? null;
   if (start_before !== null && !Number.isSafeInteger(start_before)) bad('start_before', 'must be a Unix timestamp in milliseconds');
   retiredFields(b);
-  return { leg, reached, evidence, course, bars: [...new Set(raw as string[])], outputs: checkOutputs(b.outputs), scope_exceeded: checkScopeReport(b.scope_exceeded), head_sha, run_inputs: checkRunInputs(b.run_inputs), session_url: carriedSessionUrl(b.session_url), exit_status: optional(b.exit_status, exitStatus) ?? null, local_order: checkLocalOrder(b.local_order), start_before: start_before as number | null };
+  return { leg, reached, evidence, course, bars: [...new Set(raw as string[])], outputs: checkOutputs(b.outputs), scope_exceeded: checkScopeReport(b.scope_exceeded), head_sha, run_inputs: checkRunInputs(b.run_inputs), session_url: carriedSessionUrl(b.session_url), local_order: checkLocalOrder(b.local_order), start_before: start_before as number | null };
 }
 
 /** §6.7: the sync's confirmations, `[{claim_id, sha}]`. */

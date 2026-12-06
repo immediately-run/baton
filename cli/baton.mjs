@@ -1137,7 +1137,7 @@ const POLICY_KNOBS = [
   'refs.default_branch', 'refs.tags', 'refs.other', 'refs.baton', 'refs.legs',
   'paths.protected', 'paths.control', 'paths.tickets',
   'merge.trusted', 'merge.reviews', 'merge.checks', 'authorship', 'tickets.created', 'leg_state',
-  'outbox.git', 'outbox.forge-check', 'inputs.board', 'inputs.answers', 'attestations', 'readings',
+  'outbox.git', 'inputs.board', 'inputs.answers', 'attestations', 'readings',
 ];
 
 /** One knob's value, read out of a document by its dotted path. */
