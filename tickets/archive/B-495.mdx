@@ -24,7 +24,7 @@ updated: 2026-12-05
 
 ### What is wrong
 
-On 2026-12-04, B-380 (#617) and B-392 (#628) were red only on host timeouts ([B-481](../B-481.mdx)). The owner's decisions were then pushed by hand (`19afa00a`, `d800af70`; `3604d402`). Each retry queued `fix`. Each fix agent found the suite green and pushed nothing, and B-231's check (`mustPush`, `src/defaults/stub-runtime.ts`) ended the leg `error.blocked`. The check compares the branch only with the stub's preparation merge, never with the tree the red tested, so the hand pushes counted for nothing. Both tickets are held at `fixed` with `fix` next, and no owner act sends them to `run-tests`.
+On 2026-12-04, B-380 (#617) and B-392 (#628) were red only on host timeouts ([B-481](B-481.mdx)). The owner's decisions were then pushed by hand (`19afa00a`, `d800af70`; `3604d402`). Each retry queued `fix`. Each fix agent found the suite green and pushed nothing, and B-231's check (`mustPush`, `src/defaults/stub-runtime.ts`) ended the leg `error.blocked`. The check compares the branch only with the stub's preparation merge, never with the tree the red tested, so the hand pushes counted for nothing. Both tickets are held at `fixed` with `fix` next, and no owner act sends them to `run-tests`.
 
 ### What to build
 
