@@ -327,8 +327,7 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
 
   const mentionSince = outside ? args.backfillMentions ?? outside.head_accepted_at : null;
   const facts: PrFact[] = args.factsFile ? (JSON.parse(readFileSync(args.factsFile, 'utf8')) as PrFact[]) : readsPrs ? await readForgeFacts(root, log, owns, [...siblings.values()], {
-    ...record, home: forgeHome, outputEvidence, outside, mentionSince,
-    ownsOutput: (ticket, pr) => owners.some((o) => o.tickets.some((t) => t.id === ticket && ticketOwns(t, pr, o.patterns, repository))),
+    ...record, home: forgeHome, outside, mentionSince,
   }) : [];
   const commits: MentionCommit[] = [];
   if (outside && mentionSince != null) {

@@ -2275,11 +2275,10 @@ async function prClose(ctx, result, run2 = exec) {
     if (typeof result.fixHead !== "string" || !/^[0-9a-f]{40}$/.test(result.fixHead)) throw new LegError("error.contract-output", "the fix leg returned no valid remote PR head");
     return result.fixHead;
   }
-  const marker = outputLine(ctx, result?.outputs);
   const comment = commentLine(ctx.leg, result);
-  if (comment != null || marker && !MARKER_LEGS.has(ctx.leg)) {
+  if (comment != null) {
     const blockers = ctx.leg === "review" && result.verdict === "changes" && Number.isSafeInteger(result.openBlockers) && result.openBlockers > 0 ? `Blocking findings: ${result.openBlockers}` : null;
-    const body = [comment, `baton: ${ctx.ticket.id} ${ctx.leg}, claim ${ctx.claim?.nonce ?? "?"}`, blockers, marker].filter(Boolean).join("\n");
+    const body = [comment, `baton: ${ctx.ticket.id} ${ctx.leg}, claim ${ctx.claim?.nonce ?? "?"}`, blockers].filter(Boolean).join("\n");
     if (result?.pr != null && !(typeof result.pr === "string" && PR_URL.test(result.pr))) throw new LegError("error.contract-output", `the ${ctx.leg} leg named no PR URL to write on, got ${JSON.stringify(result.pr)}`);
     const opts = { run: run2, checkout: ctx.checkout, ...!ctx.forge_home ? { env: {} } : {} };
     if (typeof result.pr === "string") {

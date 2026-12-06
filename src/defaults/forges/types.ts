@@ -1,4 +1,3 @@
-import type { PostedAttestation } from '../../core/board';
 import type { Forge, PrForge } from '../../core/forges';
 import type { CodeRepoEntry, PrFact } from '../course-pr';
 import type { OutsideRecord } from '../outside-work';
@@ -40,8 +39,6 @@ export interface FactRead { tickets: string[]; entry?: CodeRepoEntry }
 export interface FactContext {
   log: (line: string) => void;
   owns: (pr: Pick<PrFact, 'number' | 'head' | 'repository' | 'sameRepository' | 'url'>) => boolean;
-  outputEvidence?: PostedAttestation[];
-  ownsOutput?: (ticket: string, pr: Parameters<FactContext['owns']>[0]) => boolean;
   pushers: { host: string; id: string }[];
   /** B-311: the outside-work record the sync reads trusted merges and head pushes against. */
   outside?: OutsideRecord;
