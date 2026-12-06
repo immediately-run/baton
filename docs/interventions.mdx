@@ -4229,3 +4229,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** A spell of fetch failures (api.github.com connect timeouts, failed heartbeats; 24 lines) released B-380s run-tests cannot-finish:transient; the runner recovered on its own (last_ok 48 s). After the retry, B-380s fix pushed 594fd352 (next run-tests); B-392s fix still runs. B-428 and B-380 awaiting sync
 - **Resolution:** sync run : B-428 ready for merge; B-380 backing off to its run-tests
 - **Autonomous handling:** -
+
+## 2026-12-06 16:07 — Hand-merge queue restarted
+
+- **Host:** bering
+- **Tickets:** B-421, B-497, B-496, B-477, B-452
+- **Why it was needed:** The owner chose (a), 2026-12-06: restart the suites as they are, one at a time, at concurrency 4
+- **Resolution:** scratchpad queue.sh: the create-pr legs resync (full suite, PR, merge under guard 0), then land.sh for #697, #694, #696, #680 and #662, each on the then-current main; the queue halts on the first stop
+- **Autonomous handling:** -
