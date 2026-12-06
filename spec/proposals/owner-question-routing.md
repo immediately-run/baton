@@ -5,7 +5,7 @@ description: "Legs that need the owner's choice strand tickets: a fix runs befor
 
 # Proposal — a question for the owner is a person leg
 
-**Status:** proposal, not built. The owner decided D1, D2, D7 and the sync pin on 2026-12-06; D3 to
+**Status:** proposal, not built. The owner decided D1 to D3, D7 and the sync pin on 2026-12-06; D4 to
 D6 are open (the decisions are at the end). Written on
 2026-12-06 by the bering supervising session at the owner's request, for a dedicated session to
 turn into a spec amendment and tickets ([its handoff](../../docs/plans/handoff-2026-12-06-owner-question-routing.mdx)).
@@ -252,8 +252,10 @@ Scenario ids come from the scan when the tickets are written (R-BTN-31).
   answers, and `baton ticket hold` stops a ticket. The owner, 2026-12-06, in the owner-question
   routing session, chose "No expiry (Recommended)". Rejected: expiring to retest or to fix after N
   days (no park outcome exists to expire to, D1).
-- **D3 — before the selector:** let a leg's result queue a person leg (recommended, retired with
-  R-BTN-205); or wait for B-351.
+- **D3 — before the selector: decided.** A runner leg's result may name a person leg as its next
+  leg, and Baton queues it and never offers it to a runner: one sentence in R-BTN-116, retired
+  when R-BTN-205's selector is built. The owner, 2026-12-06, in the owner-question routing session,
+  chose "Allow it now (Recommended)". Rejected: waiting for B-351.
 - **D4 — no-next results:** queue the course's person leg (recommended); or refuse such a result
   as `error.contract-output`.
 - **D5 — `needs_person`:** build Part 4 now, or leave autonomous legs as they are and rely on
