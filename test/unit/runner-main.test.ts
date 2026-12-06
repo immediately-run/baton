@@ -1772,6 +1772,14 @@ describe('S-BTN-378 unsupported protocol entries', () => {
         await expect(handler({ op: 'output', name, uri })).rejects.toThrow('carries its sha256:<hex> digest');
         await expect(handler({ op: 'output', name, uri, digest })).resolves.toEqual({ ok: true });
       }
+      for (const [uri, limit] of [
+        [`https://example.test/x${'\u{1f600}'.repeat(489)}`, 1000],
+        [`s3://example-bucket/x${'\u{1f600}'.repeat(495)}?versionId=v1`, 1024],
+      ] as const) {
+        expect(uri.length).toBe(limit);
+        await expect(handler({ op: 'output', name, uri, digest })).resolves.toEqual({ ok: true });
+        await expect(handler({ op: 'output', name, uri: `${uri}x`, digest })).rejects.toThrow('must be a git:, https:// or s3:// pointer');
+      }
       // @ts-expect-error Raw JSON can name a Git repository without a commit/path or blob.
       await expect(handler({ op: 'output', name, uri: 'git:example/repo' })).rejects.toThrow('must be a git:, https:// or s3:// pointer');
       // @ts-expect-error Raw JSON can give an unversioned S3 URI.

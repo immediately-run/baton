@@ -123,3 +123,15 @@ it('S-BTN-383: an output request carries exactly one inline value or pointer', (
   for (const request of invalid) expect(accepts(request, id), JSON.stringify(request)).toBe(false);
   expect(accepts({ op: 'output', name, uri: https, digest: 'sha256:abc' }, id)).toBe(false);
 });
+
+it('S-BTN-383: output pointer schemas count astral characters as two UTF-16 code units', () => {
+  for (const [uri, limit] of [
+    [`https://example.test/x${'\u{1f600}'.repeat(489)}`, 1000],
+    [`s3://example-bucket/x${'\u{1f600}'.repeat(495)}?versionId=v1`, 1024],
+  ] as const) {
+    expect(uri.length).toBe(limit);
+    const request = { op: 'output', name: 'url', uri, digest: `sha256:${'a'.repeat(64)}` };
+    expect(accepts(request, 'channel:output@1')).toBe(true);
+    expect(accepts({ ...request, uri: `${uri}x` }, 'channel:output@1')).toBe(false);
+  }
+});

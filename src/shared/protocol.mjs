@@ -28,7 +28,12 @@ const doneResults = [null, 'end', 'suspend', 'release'].map((ending) => object(
 ));
 // R-BTN-82: only a content-addressed Git pointer may omit its digest.
 const pointerDigest = { type: 'string', pattern: POINTER_DIGEST.source };
-const pointerUri = (regex, maxLength = POINTER_MAX_LENGTH) => ({ type: 'string', pattern: regex.source, maxLength });
+const pointerUri = (regex, maxLength = POINTER_MAX_LENGTH) => ({
+  type: 'string', maxLength,
+  // Trusted wire patterns use flagless ECMAScript regexes: this bound counts UTF-16
+  // code units, like the runtime's String.length, not JSON Schema's code points.
+  pattern: String.raw`^(?=[\s\S]{0,${maxLength}}$)${regex.source}`,
+});
 const channel = {
   raise: request('raise', { type: string, subject: string, body: string, severity: nullable(string), restarts: {}, default: string }, ['type', 'subject']),
   status: request('status'),
