@@ -4397,3 +4397,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** The owner, 2026-12-06: "A" (one worker beside the runner)
 - **Resolution:** fulltest.sh and land.sh run vitest --maxWorkers=1; queue.sh restarted (the resync finds main matching, then #697, #694, #696, #680, #662, #666 skipped while claimed, prep677 and #677)
 - **Autonomous handling:** -
+
+## 2026-12-06 22:47 — Sync dispatched: the three reopened tickets are ready
+
+- **Host:** bering
+- **Tickets:** B-400, B-371, B-394, B-56
+- **Why it was needed:** B-400 sat unconfirmed at reviewed, and the answers pushed onto #653, #634 and #655 had not been synced (B-371, B-394, B-56 still closed at fixed)
+- **Resolution:** gh workflow run baton-sync.yml (success). B-400 ready at reviewed (next: fix for review's findings or merge); B-371, B-394, B-56 ready at fixed (next: run-tests). The push route reopens a closed ticket once a sync reads it
+- **Autonomous handling:** -
