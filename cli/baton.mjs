@@ -173,6 +173,7 @@
 // The URL is `--url`, else BATON_URL, else the home in force's origin (B-121), else
 // https://baton.immediately.run.
 import { git } from '../src/defaults/git.mjs';
+import { forgeConnection, tokenOf } from '../src/defaults/forges/connection.mjs';
 import { createHash, randomBytes } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { closeSync, existsSync, fsyncSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -895,24 +896,18 @@ export async function resolveCodeRepos(url, keyFile, entries, { repository, fetc
       out.push({ path: e.path, forge, host, repo_id: e.repo_id, owner_id: e.owner_id });
       continue;
     }
-    const token = env[`${forge.toUpperCase()}_TOKEN`];
-    if (!token) throw new Error(`${e.path}: no ${forge.toUpperCase()}_TOKEN to read its ids from ${host} — set it, or pass --forge-ids <repo id>,<owner id>`);
-    const base = forgeApi(forge, host);
-    const res = await fetchImpl(`${base}${repoPath(forge, e.path)}`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', 'User-Agent': 'baton-cli' } });
+    const connection = forgeConnection(forge, host, env, () => {
+      const token = env[tokenOf(forge)];
+      if (!token) throw new Error(`${e.path}: no ${tokenOf(forge)} to read its ids from ${host} — set it, or pass --forge-ids <repo id>,<owner id>`);
+      return token;
+    });
+    const res = await fetchImpl(`${connection.api()}${repoPath(forge, e.path)}`, { headers: { Authorization: `Bearer ${connection.token()}`, Accept: 'application/json', 'User-Agent': 'baton-cli' }, redirect: 'error' });
     if (!res.ok) throw new Error(`${forge} (${host}) answered ${res.status} for ${e.path}: the token cannot read it, or it does not exist`);
     const ids = forgeIdsOf(forge, await res.json());
     if (ids == null) throw new Error(`${forge} (${host}) answered no repository and owner ids for ${e.path}`);
     out.push({ path: e.path, forge, host, repo_id: ids.repo_id, owner_id: ids.owner_id });
   }
   return out;
-}
-
-/** A forge's REST origin for `host`: GitHub's own is api.github.com; an Enterprise host serves
- *  `/api/v3`; GitLab `/api/v4`; Gitea `/api/v1`. */
-function forgeApi(forge, host) {
-  if (forge === 'github') return host === 'github.com' ? 'https://api.github.com' : `https://${host}/api/v3`;
-  if (forge === 'gitlab') return `https://${host}/api/v4`;
-  return `https://${host}/api/v1`;
 }
 
 /** The REST path that reads a repository's ids on each forge. */

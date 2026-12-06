@@ -5,12 +5,105 @@
 // recorded stderr, the PR answers an injected fetch — the pushed branches and real git are
 // request-protected.test.ts's, through the command itself.
 import { describe, expect, it, vi } from 'vitest';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { forgeApi, hostOf, NAMED_FORGES, openRequestPr, protectedRefusal, requestForge, tokenOf } from '../../src/defaults/forge';
-import { forgeReader } from '../../src/defaults/forges';
+import { forgeClient, forgeReader } from '../../src/defaults/forges';
 import { FORGE_SHAPES } from '../../src/core/forges';
 import { ticketRepositories } from '../../src/defaults/pr-verify';
 import { ticketsMarkdown } from '../../src/defaults/tickets-markdown';
 import { gateOfBranch, readHomePrCommits, verifiedMarkers } from '../../src/defaults/pr-markers';
+
+describe('S-BTN-386: host-routed REST', () => {
+  const repo = { forge: 'github', path: 'o/r', webBase: 'https://github.com/o/r' } as const;
+  const base = 'https://gate.example/api/v3';
+  const prUrl = `${repo.webBase}/pull/3`;
+
+  it('keeps pages at the routed origin, rotates credentials and budgets by forge host', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-forge-route-'));
+    const file = join(dir, 'reader-token');
+    const env = { BATON_GITHUB_API_URL: `${base}/`, BATON_GITHUB_TOKEN_FILE: file, GITHUB_TOKEN: 'fallback', GH_TOKEN: 'not-this-one' };
+    let calls = 0;
+    const run = vi.fn(() => { throw new Error('unexpected gh'); });
+    const fetchImpl: typeof fetch = async (input, init) => {
+      calls++;
+      const url = new URL(String(input));
+      expect(init?.redirect).toBe('error');
+      expect(`${url.origin}${url.pathname}`).toBe(`${base}/repos/o/r/pulls`);
+      expect(new Headers(init?.headers).get('authorization')).toBe(`Bearer ${calls === 1 ? 'reader-first' : 'reader-second'}`);
+      if (init?.method === 'POST') return Response.json({ html_url: prUrl });
+      if (calls === 1) writeFileSync(file, 'reader-second');
+      if (calls === 2) expect(url.searchParams.get('page')).toBe('2');
+      return Response.json(calls === 2 ? [{ number: 3, head: { ref: 'branch' }, html_url: prUrl }] : [], { headers: {
+        'x-ratelimit-resource': 'core', 'x-ratelimit-limit': '5000',
+        ...(calls === 1 ? { link: '<https://elsewhere.example/surprise>; rel="next"' } : {}),
+      } });
+    };
+    try {
+      writeFileSync(file, 'reader-first\n');
+      const connect = forgeReader({ log: () => {}, owns: () => false, pushers: [] });
+      const client = connect(repo, { env, fetchImpl, run, checkout: dir });
+      await expect(client.facts({ tickets: [] })).resolves.toMatchObject([{ url: prUrl }]);
+      for (let i = 0; i < 498; i++) await client.facts({ tickets: [] });
+      await expect(client.facts({ tickets: [] })).rejects.toThrow('GitHub (github.com): this sync would need more than 500 requests');
+      expect(calls).toBe(500);
+      await expect(openRequestPr({ forge: 'github', host: 'github.com', repo: 'o/r', title: 'T', head: 'branch', base: 'main' }, env, fetchImpl)).resolves.toBe(prUrl);
+      expect(run).not.toHaveBeenCalled();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects invalid settings and tokens without fetching or falling back to gh', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-forge-route-'));
+    const file = join(dir, 'token');
+    const env = { BATON_GITHUB_API_URL: base, BATON_GITHUB_TOKEN_FILE: file, GITHUB_TOKEN: 'fallback', GH_TOKEN: 'other-fallback' };
+    const fetchImpl = vi.fn<typeof fetch>();
+    const run = vi.fn(() => 'main');
+    const client = (env: NodeJS.ProcessEnv) => forgeClient(repo, { env, fetchImpl, run, checkout: dir });
+    try {
+      await expect(client({ BATON_GITHUB_API_URL: base }).defaultBranch()).rejects.toThrow('BATON_GITHUB_API_URL and BATON_GITHUB_TOKEN_FILE');
+      await expect(client({ ...env, BATON_GITHUB_API_URL: undefined }).defaultBranch()).rejects.toThrow('BATON_GITHUB_API_URL and BATON_GITHUB_TOKEN_FILE');
+      for (const url of ['http://gate.example', 'https://user@gate.example', `${base}?`, `${base}#`]) {
+        await expect(client({ ...env, BATON_GITHUB_API_URL: url }).defaultBranch()).rejects.toThrow('BATON_GITHUB_API_URL');
+      }
+      const c = client(env);
+      await expect(c.defaultBranch()).rejects.toThrow('BATON_GITHUB_TOKEN_FILE');
+      for (const content of ['', 'first\nprivate-second-line', 'with space', 'a'.repeat(257), 'line\r\n', '\u03bb']) {
+        writeFileSync(file, content);
+        await expect(c.defaultBranch()).rejects.toThrow(/^BATON_GITHUB_TOKEN_FILE must name a readable file with one line of 1 to 256 printable ASCII characters without spaces$/);
+      }
+      expect(fetchImpl).not.toHaveBeenCalled();
+      expect(run).not.toHaveBeenCalled();
+      await expect(c.evidence('a'.repeat(40))!()).rejects.toThrow('BATON_GITHUB_TOKEN_FILE');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('leaves Enterprise REST alone and resolves CLI repository IDs from the session environment', async () => {
+    const { resolveCodeRepos } = await import('../../cli/baton.mjs');
+    const dir = mkdtempSync(join(tmpdir(), 'baton-forge-route-'));
+    const file = join(dir, 'token');
+    const env = { BATON_GITHUB_API_URL: base, BATON_GITHUB_TOKEN_FILE: file, GITHUB_TOKEN: 'enterprise' };
+    const fetchImpl = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({ id: 8, owner: { id: 9 }, default_branch: 'main' }));
+    try {
+      const enterprise = forgeClient({ ...repo, webBase: 'https://enterprise.example/o/r' }, { env, fetchImpl });
+      await expect(enterprise.defaultBranch()).resolves.toBe('main');
+      expect(fetchImpl).toHaveBeenLastCalledWith('https://enterprise.example/api/v3/repos/o/r', expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'Bearer enterprise' }) }));
+      writeFileSync(file, 'session-token');
+      vi.stubEnv('BATON_GITHUB_API_URL', base);
+      vi.stubEnv('BATON_GITHUB_TOKEN_FILE', file);
+      await expect(resolveCodeRepos('https://baton.example', 'unused', [{ forge: 'github', host: 'github.com', path: 'o/r' }], { fetchImpl }))
+        .resolves.toMatchObject([{ repo_id: '8', owner_id: '9' }]);
+      expect(fetchImpl).toHaveBeenLastCalledWith(`${base}/repos/o/r`, expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'Bearer session-token' }) }));
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
 
 /** git's stderr from a refused push, as each forge writes it over the `remote:` lines. */
 const REFUSALS = {
@@ -135,7 +228,7 @@ describe('opening the request’s PR with the caller’s forge credential', () =
     ] as const) {
       const prUrl = `https://${forge}.com/immediately-run/baton/${forge === 'gitlab' ? '-/merge_requests' : forge === 'gitea' ? 'pulls' : 'pull'}/7`;
       const { seen, fetchImpl } = answer(201, { [wants]: prUrl });
-      const got = await openRequestPr({ forge, host: forge === 'github' ? 'github.com' : `${forge}.com`, repo: 'immediately-run/baton', head: 'baton-request/B-1', base: 'main', title: 'T' }, 'tok', fetchImpl);
+      const got = await openRequestPr({ forge, host: forge === 'github' ? 'github.com' : `${forge}.com`, repo: 'immediately-run/baton', head: 'baton-request/B-1', base: 'main', title: 'T' }, { [tokenOf(forge)]: 'tok' }, fetchImpl);
       expect(got).toBe(prUrl);
       expect(seen[0].method).toBe('POST');
       expect(seen[0].url).toBe(url);
@@ -161,14 +254,14 @@ describe('opening the request’s PR with the caller’s forge credential', () =
       throw new TypeError('fetch failed');
     };
     await expect(
-      openRequestPr({ forge: 'github', host: 'github.com', repo: 'immediately-run/baton', head: 'baton-request/B-3', base: 'main', title: 'T' }, 'tok', unreachable),
+      openRequestPr({ forge: 'github', host: 'github.com', repo: 'immediately-run/baton', head: 'baton-request/B-3', base: 'main', title: 'T' }, { GITHUB_TOKEN: 'tok' }, unreachable),
     ).rejects.toThrow('github (github.com) could not open the PR from baton-request/B-3: github was not reached: fetch failed — the request is pushed on baton-request/B-3; open the PR yourself');
   });
 
   it('a refusal is one line naming the forge, its answer, and the branch that is pushed', async () => {
     const { fetchImpl } = answer(403, { message: 'Resource not accessible by integration' });
     await expect(
-      openRequestPr({ forge: 'github', host: 'github.com', repo: 'immediately-run/baton', head: 'baton-request/B-2', base: 'main', title: 'T' }, 'tok', fetchImpl),
+      openRequestPr({ forge: 'github', host: 'github.com', repo: 'immediately-run/baton', head: 'baton-request/B-2', base: 'main', title: 'T' }, { GITHUB_TOKEN: 'tok' }, fetchImpl),
     ).rejects.toThrow('github (github.com) could not open the PR from baton-request/B-2: github answered 403 at /repos/immediately-run/baton/pulls: Resource not accessible by integration — the request is pushed on baton-request/B-2; open the PR yourself');
   });
 });

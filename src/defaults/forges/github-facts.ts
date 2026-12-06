@@ -23,7 +23,7 @@ class BudgetError extends Error {}
 const CANNOT_PUSH = new Set(['NONE', 'FIRST_TIMER', 'FIRST_TIME_CONTRIBUTOR', 'MANNEQUIN']);
 /** R-BTN-139: the collaborator permissions that can push to the base. */
 const PUSHERS = new Set(['admin', 'write']);
-type Connection = { host: string; rest: string; token: string };
+type Connection = { host: string; rest: string; token: () => string; fetchImpl: typeof fetch };
 type GithubActor = { login: string; id?: number };
 type GithubCheck = { status: string; conclusion?: string | null };
 type GithubRef = { ref: string; repo?: { id?: number; node_id?: string } | null };
@@ -69,7 +69,7 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
   };
   const get = async (conn: Connection, url: string): Promise<Response> => {
     spend(conn.host);
-    const res = await fetch(url, { headers: { Authorization: `Bearer ${conn.token}`, Accept: 'application/vnd.github+json', 'User-Agent': 'baton-sync' }, redirect: 'error', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+    const res = await conn.fetchImpl(url, { headers: { Authorization: `Bearer ${conn.token()}`, Accept: 'application/vnd.github+json', 'User-Agent': 'baton-sync' }, redirect: 'error', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
     if (res.ok && res.headers.get('x-ratelimit-resource') === 'core') {
       const current = Number(res.headers.get('x-ratelimit-limit')) >= 5000;
       highQuota.set(conn.host, current && highQuota.get(conn.host) !== false);
@@ -187,17 +187,17 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
     }
     return out;
   };
-  return async (target: ForgeRepo, read: FactRead, token: string, rest: string): Promise<PrFact[]> => {
-    const conn = { rest, host: new URL(target.webBase).host, token };
+  return async (target: ForgeRepo, read: FactRead, connection: { api: () => string; token: () => string; routed: boolean }, fetchImpl = fetch): Promise<PrFact[]> => {
+    const conn = { rest: connection.api(), host: new URL(target.webBase).host, token: connection.token, fetchImpl };
     // B-269: REST does not prove who edited a comment. Do not attest output witnesses
     // from timestamps, even when an unedited comment supplies a verdict or marker.
     if (read.ticketOutputs?.length) log(`baton: ${target.path}: GitHub REST cannot verify comment editors; commit output witnesses do not count (R-BTN-139)`);
-    const out = read.readPrs === false ? [] : await repoFacts(conn, target.path, read.tickets, read.entry);
+    const out = read.readPrs === false ? [] : await repoFacts(conn, target.path, read.tickets, read.entry, connection.routed);
     log(`baton: read ${out.length} PRs of ${target.path} (${[...requests].map(([host, n]) => `${n} requests of ${host}`).join(', ')})`);
     return out;
   };
 
-  async function repoFacts(conn: Connection, repo: string, tickets: string[], entry?: CodeRepoEntry): Promise<PrFact[]> {
+  async function repoFacts(conn: Connection, repo: string, tickets: string[], entry: CodeRepoEntry | undefined, restOnly: boolean): Promise<PrFact[]> {
     // B-182 (R-BTN-138): the ids decide at every read. The forge's own ids for the repository
     // are compared with the entry's; a mismatch — a path re-created by someone else — fails the
     // sync naming the entry, so the re-created path never gains reach.
@@ -244,8 +244,10 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
             const changes = fact.reviews.some((v) => verdictOf(v) === 'changes' && v.submittedAt < at);
             const latest = fact.reviews.some((v) => verdictOf(v) && v.submittedAt >= at && (!v.headSha || v.headSha === fact.headSha));
             const hand = !obs.outside.runner_pushers.some((r) => r.toLowerCase() === actor.toLowerCase());
-            fact.headPush = { actor, at, changesWork: changes && !latest && hand
-              && pushChangesWork(conn, repo, defaultBranch!, event.before, event.after) };
+            // A REST route's token is not a git credential. Without a verified git comparison,
+            // do not infer that the hand push changed work.
+            fact.headPush = { actor, at, changesWork: changes && !latest && hand && !restOnly
+              && pushChangesWork({ host: conn.host, token: conn.token() }, repo, defaultBranch!, event.before, event.after) };
           }
         }
       }

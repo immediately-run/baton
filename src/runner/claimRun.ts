@@ -1,5 +1,6 @@
 // One claim's checkout, executor session, verification and course progression.
 import { git } from '../defaults/git.mjs';
+import { forgeFileSecrets, isForgeRouteVariable } from '../defaults/forges/connection.mjs';
 import { randomBytes } from 'node:crypto';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
@@ -313,7 +314,16 @@ export class ClaimRun {
   session: { handle: Handle; checkout: string; observed?: ObservedSession } | null = null;
   private readonly forgeProofs = new WeakMap<Handle, { requested: boolean }>();
   /** R-BTN-144 class 7 (B-170): the last leg's masked set, from the environment it was given. */
-  legSecrets: readonly string[] = [];
+  private legEnvSecrets: readonly string[] = [];
+  private legForgeSecrets = new Set<string>();
+  get legSecrets(): readonly string[] {
+    for (const secret of forgeFileSecrets(process.env)) this.legForgeSecrets.add(secret);
+    return [...this.legEnvSecrets, ...this.legForgeSecrets];
+  }
+  set legSecrets(secrets: readonly string[]) {
+    this.legForgeSecrets.clear();
+    this.legEnvSecrets = secrets;
+  }
   /** R-BTN-6 (B-188): Baton's answer no longer lists this claim — it is fenced alone: its leg
    *  stopped at once with no hand-off, the runner's lease and every other claim untouched. Set
    *  on every claim too when the runner's lease is lost. */
@@ -537,7 +547,7 @@ export class ClaimRun {
   private baseEnv(): Record<string, string> {
     const { BATON_TOKEN: _token, BATON_KEY: _key, BATON_KEY_FILE: _keyFile, BATON_SOCKET: _socket, ...host } = process.env;
     const env: Record<string, string | undefined> = { ...host, BATON_PARENT: String(this.state.get().runner_id ?? ''), BATON_STATE: this.state.view };
-    return Object.fromEntries(Object.entries(env).filter((e): e is [string, string] => typeof e[1] === 'string'));
+    return Object.fromEntries(Object.entries(env).filter((e): e is [string, string] => typeof e[1] === 'string' && !isForgeRouteVariable(e[0])));
   }
   async stopSession(reason: string): Promise<void> {
     const s = this.session;
@@ -562,7 +572,7 @@ export class ClaimRun {
    *  (R-BTN-128): the masked bytes are what leaves the runner. `release` is the call's end — the
    *  wrapper's outcome line rides the stream's last writes, so what it held goes first. */
   private legSink(secrets: readonly string[]): { onStderr: NonNullable<ExecOptions['onStderr']>; release: () => void } {
-    const sink = createLegMasker(secrets);
+    const sink = createLegMasker(secrets, () => forgeFileSecrets(process.env));
     return {
       onStderr: (line, frame) => {
         const out = sink.push(line, frame);
@@ -594,7 +604,7 @@ export class ClaimRun {
       // B-108: a drained line is leg activity either way — the beat's liveness line counts it.
       onStderr: leg ? (l, frame) => { this.legLineAt = this.o.now(); leg.onStderr(l, frame); } : this.o.verbose ? (l, frame) => {
         this.legLineAt = this.o.now();
-        this.o.log(maskStderrLine(`baton: ${call}: ${l}`, frame, secrets));
+        this.o.log(maskStderrLine(`baton: ${call}: ${l}`, frame, [...secrets, ...forgeFileSecrets(process.env)]));
       } : undefined,
     });
   }
@@ -1561,7 +1571,8 @@ export class ClaimRun {
     // `mask_env` names every other environment it reaches: a name the host keeps under no
     // ending (a provider's key in `ANTHROPIC_API_KEY`, say) stays masked when a repository's
     // environment spells it too.
-    const legSecrets = this.legSecrets = secretValues(env, maskEnv);
+    this.legSecrets = secretValues(env, maskEnv);
+    const legSecrets = this.legSecrets;
     if (this.o.verbose) {
       const short = Object.keys(env).filter((n) => (maskEnv.includes(n) || namesASecret(n)) && Buffer.byteLength(env[n], 'utf8') < MIN_SECRET_BYTES);
       if (short.length) this.o.log(`baton: ${leg}'s ${short.join(', ')} ${short.length === 1 ? 'is' : 'are'} under ${MIN_SECRET_BYTES} bytes, so not masked (R-BTN-144)`);
