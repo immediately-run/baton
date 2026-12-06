@@ -1522,7 +1522,7 @@ var ADAPTERS = {
     head: (p) => pullHead(p),
     openQuery: "state=open",
     cli: true,
-    attest: { commit: (path, sha2) => `/repos/${path}/commits/${sha2}`, evidence: githubEvidence, witness: (path, sha2) => `/repos/${path}/commits/${sha2}/comments` },
+    attest: { commit: (path, sha2) => `/repos/${path}/commits/${sha2}`, evidence: githubEvidence },
     protectedRefusal: (s) => /GH006/i.test(s) || /GH013/i.test(s) && !/secret|push protection/i.test(s) && /pull request|update rule|required status check/i.test(s)
   },
   gitlab: {
@@ -1782,13 +1782,6 @@ function forgeClient(repo, opts = {}, reader) {
       };
       return readRestFacts(repo, read, reader.facts, adapter, api, adapter.pageSizeKey, canPush);
     },
-    async witness(sha2, body) {
-      const attest = adapter.attest;
-      if (!attest || !SHA2.test(sha2)) return false;
-      if (cli) cli(["api", "--hostname", new URL(repo.webBase).host, "-X", "POST", attest.witness(path, sha2).slice(1), "-f", `body=${body}`]);
-      else await api.request(attest.witness(path, sha2), { body });
-      return true;
-    },
     evidence(ref) {
       const attest = adapter.attest;
       if (!attest || !given) return null;
@@ -1902,7 +1895,6 @@ function targetPr(ctx, url) {
 // src/defaults/output-evidence.ts
 var PREFIX = "Baton-Output: ";
 var MAX = 256 * 1024;
-var TICKET_OUTPUT_WITNESS = "baton: ticket close outputs";
 function outputLine(ctx, raw) {
   const outputs = checkOutputs(raw);
   if (!outputs.length) return null;
@@ -2200,7 +2192,6 @@ async function closeTicket(ctx, result, run2 = exec) {
   const state = { station: result.reached, next_leg: result.next ?? null, claim: ctx.claim?.nonce ?? null };
   const branch = ticketsBranch(ctx.checkout, ctx.default_branch ?? null, run2);
   const git2 = (args, opts = {}) => run2("git", args, ctx.checkout, opts);
-  const witnessTo = marker ? ctx.forge_home ? targetOf(ctx) : fromRemote(git2(["remote", "get-url", "origin"])) : null;
   const ref = `origin/${branch}`;
   const index = tmpIndex(ctx.checkout, run2);
   const env = { GIT_INDEX_FILE: index };
@@ -2248,7 +2239,6 @@ async function closeTicket(ctx, result, run2 = exec) {
       if (moved) {
         continue;
       }
-      if (witnessTo) await forgeClient(witnessTo, { run: run2, checkout: ctx.checkout }).witness(commit, TICKET_OUTPUT_WITNESS);
       return commit;
     }
   } finally {
