@@ -49,11 +49,12 @@ is `active` until it ends `completed`, `released` or `reaped`.
   transaction and moves the claim on (event `advanced`, a new `claim_legs` row with its run
   number, `run_id`, `started_at` and `head_sha`) or refuses.
   - A finishing body carries `reached`, `evidence`, `outputs`, `scope_exceeded` (§12.9),
-    `exit_status` (R-BTN-153), `session_url` (R-BTN-113) and `local_order` (R-BTN-202). A
+    `session_url` (R-BTN-113) and `local_order` (R-BTN-202). A
     starting body carries `leg`, and after an arrival `verdict` (with its `answers` and
     `ctx_digest`, R-BTN-205); for the run it starts, `bars` (the tags the holder bars from it),
     `head_sha` and `run_inputs` (R-BTN-84). Either carries `course`, at most 4 KB, which Baton
-    accepts and never reads.
+    accepts and never reads. Advance and end ignore unknown body fields, regardless of the
+    client version once admitted by R-BTN-197.
   - A finishing reply carries the `ctx` for the arrival with its `answers` and `ctx_digest`
     (R-BTN-205). A starting reply carries the run's `run_id`, the leg's resolved inputs
     (R-BTN-82) and Baton's advice flags; the course's own advice is `rank.mjs`'s (R-BTN-98).
@@ -136,7 +137,7 @@ is `active` until it ends `completed`, `released` or `reaped`.
 A claim ends with `POST /v1/runner/claims/{id}/end`. Its body, stated here once: `end_reason`,
 `reached`, `verdict?`, and as applicable `spawned` (R-BTN-86), `outputs` (an `end: done`
 finishing its running leg at an end station only), `detail`, `ended_at_sha` (R-BTN-8; a completed end's only),
-`finished_self_loop`, `prerequisite` (R-BTN-126), `exit_status` (R-BTN-153), `scope_exceeded` (§12.9), `session_url`
+`finished_self_loop`, `prerequisite` (R-BTN-126), `scope_exceeded` (§12.9), `session_url`
 (R-BTN-113) and `local_order` (R-BTN-202).
 
 - **`finished_self_loop`** may only be `true`, on a suspension carrying `ended_at_sha` at the
