@@ -4413,3 +4413,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** #697's suite went green on 7020cf7b at 23:15, but main moved meanwhile (#711 owner-question routing, #723 B-517, #724 Dibber 0.7.1, all merged by the owner). #724 regenerated the standard bundles and left Baton's create-pr legs behind a third time, and #711's rule re-reads appended a Status line to tickets/B-421.mdx that conflicts with the PR's
 - **Resolution:** resolve_status.py keeps both sides' Status lines when a ticket's only conflicts lie in its Status section (land.sh uses it; tried on B-421). #722 (B-526) merged under guard 0 after the ticket checks. queue.sh restarted: a third resync PR for #724, then #697 onward, at one worker
 - **Autonomous handling:** -
+
+## 2026-12-07 00:16 — Third resync #725 merged; #697's suite runs
+
+- **Host:** bering
+- **Tickets:** B-421
+- **Why it was needed:** #724 (Dibber 0.7.1) left Baton's create-pr legs unlike the standard ones
+- **Resolution:** Suite green at one worker on 909d15cb; merged under guard 0 as b41d2ff6 (00:05). #697 merged main in, B-421's Status conflict resolved by resolve_status.py; its suite runs. B-506's merge leg now holds the guard closed, so the queue waits before merging
+- **Autonomous handling:** -
