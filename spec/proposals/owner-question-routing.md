@@ -201,6 +201,19 @@ Delivery: how the owner learns of a question (Needs you today; a decision packet
 push later) is [the 2026-12-03 handoff](../../docs/plans/handoff-2026-12-03-owner-questions.mdx)'s
 second half and the delivery runner's (R-BTN-163, fieldhouse FLDH-77), never core's.
 
+### In-flight work and how it fits
+
+Open on 2026-12-06 and handed over by the bering session. None should land as it is, because each
+adds or reads a posted decision; each is reworked onto `decide` (D7).
+
+| Work | What it does now | Under this proposal |
+|---|---|---|
+| B-456, #574 (`claude/B-456-merge-owner`; dirty, about 895 commits behind) | merge posts `merge-owner-<n>`, bound to a PR and head: land by hand, permit this head, or send to fix | merge's result queues `decide` at `adjudicated`, its question from a merge output (Part 3). "Permit this head" is `accept`, and "send to fix" is `fix`. "Land by hand" is no option: the owner merges and Baton reads the merge (B-404's `merged-by-hand`). New requirement: an answer that permits a merge names the head it was asked about, and a moved head voids it. Keep `merge-owner.ts`'s parser and tests where they still fit. |
+| B-465, #586 (dirty; stranded at `fixed`) | the merge agent reads the `merge` answer of `review-rounds-<n>` from `decision_answers` | merge reads `decide`'s recorded `std:decision@1` answer instead. Its own open question (the forge's merge API checks the head, not the base) is separate from routing and stays the owner's. |
+| #613: B-473, B-474, B-475 (clean; "do not merge without a yes") | B-474 lands `.baton/` PRs through B-456's decision | B-474 depends on Parts 1 to 3 in place of B-456. B-473 and B-475 do not touch routing. |
+| B-56 (`claude/B-56-debugger`; no PR) | Needs you and `baton:*`; changes `cli/decisions.mjs` and `src/core/blocks.ts` | it keeps `baton:*`, which this proposal keeps. Land it before Part 5, and rebase Part 5 on it. |
+| B-371, #653; B-492 (`claude/B-492-remove-mirror`) | delivery (§6.4), and `questions.ts` with the person-leg tests | sequencing only: B-371 edits §6.4 beside R-BTN-116, and B-492 touches what Part 1's tests touch. |
+
 ## How the cases would have gone
 
 | Ticket | With this proposal |
@@ -235,3 +248,6 @@ Scenario ids come from the scan when the tickets are written (R-BTN-31).
   Part 2.
 - **D6 — the cut-over:** migrate open posted questions to `decide` (recommended), or answer them
   first and switch on an empty set.
+- **D7 — the in-flight work:** rework B-456, B-465 and B-474 onto `decide` as the table under
+  *In-flight work* says, and close #574 and #586 unmerged once their tickets are rewritten
+  (recommended); or land B-456 now and move it at the cut-over (D6).
