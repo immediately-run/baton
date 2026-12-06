@@ -4045,3 +4045,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-452's first review since the split asked for changes: one blocker, a plain-Git write record lost when the ticket is archived before the next sync (src/defaults/sync.ts:340); the owner-session blocker did not recur. B-477's review sat unconfirmed. R3-1264's review asked for changes. The executor briefly reported no placement capacity and recovered
 - **Resolution:** dispatched baton-sync (run 47592281718)
 - **Autonomous handling:** -
+
+## 2026-12-06 02:48 — B-400 green after its agentless retest; sync
+
+- **Host:** bering
+- **Tickets:** B-400, B-56, B-452, B-477
+- **Why it was needed:** B-400's run-tests after the B-495 retest was green (run 7); its review ended suspended:reviewed and sat unconfirmed. B-56's review asked for changes again; B-452's fix finished, retesting
+- **Resolution:** dispatched baton-sync (run 47594848888): B-400 ready for fix
+- **Autonomous handling:** -
