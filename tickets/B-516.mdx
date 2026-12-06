@@ -36,7 +36,7 @@ dibber new --title … --status available --field 'owns={}' --field 'prs=[]' --f
 ### What to build
 
 1. **Defaults in the schema.** `tickets/item.schema.json` gives `owns` `"default": {}`, `prs` `"default": []`, `tags` `"default": ["roadmap-item"]` and `topics` `"default": ["baton"]`, the values nearly every ticket here carries. The keys stay required, so every file keeps saying them.
-2. **The pin.** `DIBBER_VERSION` in `src/defaults/dibber.ts` moves to the Dibber release that carries DIB-43, with the standard sources regenerated (`node scripts/write-standard-sources.mjs`).
+2. **The pin.** `DIBBER_VERSION` in `src/defaults/dibber.ts` moves to the Dibber release that carries DIB-43, with the standard sources regenerated (`node scripts/write-standard-sources.mjs`). `.baton/baton.json`'s `dibber`, set to `0.6.0` so the home legs take the coordinator's whole id before their resync, moves to the same release, or is dropped once the home legs under `.baton/courses/create-pr/` carry the new `DIBBER_VERSION`; while it is set, it wins over `DIBBER_VERSION`.
 3. **The words.** The filing page (`src/defaults/tickets-page.ts`, and `tickets/HOW-TICKETS-WORK.md` regenerated from it) says that `dibber new` fills `owns`, `prs`, `tags` and `topics` from the schema's defaults, and that `--field` overrides one. Today it names none of them, so an agent learns them from the refusals.
 
 Out of scope: `status: orchestrator` (B-406), and `dibber claim`'s `assignee` (DIB-42, Dibber's). Until DIB-42 ships, a claim here is `dibber set <id> in-progress --note "claimed by …"`.
