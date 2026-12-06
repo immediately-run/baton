@@ -13,6 +13,14 @@ touched. If the candidate's npm lockfile differs from the checkout's, the stub r
 Both `run-tests` and `fix` stop at `merged` without running tests or an agent if the forge
 reports every PR merged and Git confirms each merge commit is on its default branch.
 
+A course entry in `.baton/baton.json` may opt in with `"test_rerun": {"timeout": "<pattern>"}`.
+The test script must accept a file argument and write JUnit XML to `BATON_TEST_REPORT` when
+set. The gate clears the path first. If every failure message matches the timeout pattern and
+at most five files within the scratch tree failed, it runs `npm run <test_script> -- <file>`
+for each file separately. Each rerun has the gate's bound and must fit within the leg's
+remaining time. Only if they all pass does the red turn green, with `Baton-Tests-Host-Flaky`
+and `Baton-Tests-Host` trailers and a `host-flaky` run output. Merge preflight never reruns.
+
 What you will see of it:
 
 - **the marker** — an empty commit on the original PR head, never the scratch merge:
