@@ -52,9 +52,9 @@ None new. A default is the schema's own value, written into the ticket file and 
 
 ### Exit criteria
 
-- [ ] `dibber new --title X --status available`, run with the pinned Dibber in a copy of this store, writes a ticket that `dibber check` and `npm run check:tickets` pass.
-- [ ] `DIBBER_VERSION` names the release that carries DIB-43, and its test pins it there; the standard sources are regenerated.
-- [ ] The filing page says which keys the defaults fill; `npm run check:wiki` green.
+- [x] `dibber new --title X --status available`, run with the pinned Dibber in a copy of this store, writes a ticket that `dibber check` and `npm run check:tickets` pass.
+- [x] `DIBBER_VERSION` names the release that carries DIB-43, and its test pins it there; the standard sources are regenerated.
+- [x] The filing page says which keys the defaults fill; `npm run check:wiki` green.
 - [ ] `npm test` (or the touched suites, the lint and the checks) and `npm run typecheck` green.
 
 ## Status
@@ -62,3 +62,5 @@ None new. A default is the schema's own value, written into the ticket file and 
 _filed 2026-12-06. The id is the next free number by the offline scan (`node cli/baton.mjs tickets next ticket-B --offline`); Baton's coordinator was not asked, so check it before claiming._
 
 _2026-12-06: claimed by Claude._
+
+_2026-12-06: Dibber 0.7.0 (DIB-43) released; `DIBBER_VERSION` and `.baton/baton.json`'s `dibber` pin it, and the standard sources are regenerated. `.baton/baton.json` keeps its setting: the home legs under `.baton/courses/create-pr/` still embed an older version until the owner resyncs them. Checked in a copy of this store with a stand-in coordinator printing `B-9999`: `dibber new --title X --status available --project baton --mdx --body-file F` (no `--field`) wrote `topics: [baton]`, `owns: {}`, `prs: []` and `tags: [roadmap-item]`, and `dibber check` and `npm run check:tickets` passed. Without a body file, `check:tickets` asks for the `### Trust` and `### Invariants` sections, which is a content rule and not a schema one._
