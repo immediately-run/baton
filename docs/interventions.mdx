@@ -4245,3 +4245,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-427 (#699): run-tests red only on create-pr-forge (merge retries against a fake forge), which passed in focused runs (111 tests on PR and base); its fix pushed nothing and was blocked (B-231), next run-tests. B-380: with the sync's pin moved to 6d4dbc8c, the sync now posts review-question-5 from review run r_01M90JW1 (2026-12-04): the grace question the owner already answered (b) on 2026-12-04, pushed as f8eeca75
 - **Resolution:** B-427 retried with the owner key (host-only red; its next leg is run-tests). Sync run 47666054952 for B-413. B-380's question put to the owner: answer review-question-5 with the second option (cap) on the owner's word
 - **Autonomous handling:** -
+
+## 2026-12-06 16:23 — Hand-merge queue stopped by memory pressure again
+
+- **Host:** bering
+- **Tickets:** B-421, B-497, B-496, B-477, B-452
+- **Why it was needed:** Claude Code stopped queue.sh during the resync suite, the host critically low on memory beside four 4 GiB legs (about 2 GB available)
+- **Resolution:** Not restarted; the owner decides: concurrency 3 while the queue runs (a runner restart), or the suites elsewhere
+- **Autonomous handling:** -
