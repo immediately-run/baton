@@ -174,6 +174,13 @@ Designs for this section that are not built are on the proposal page
     rests at the leg's `from` when it gives up, follows a finishing `advance`, or, `done`,
     finishes the running leg at an end station. Nothing is inferred from a station having one
     leg out: the next leg is a selection's (R-BTN-205), at every station but an end.
+  - **An arrival that queues nothing.** A runner leg's finishing result at a station that is not
+    an end, naming no next leg and carrying no selection verdict (R-BTN-205), queues the person's
+    leg (R-BTN-116) leaving that station, the first the course file lists when it declares more
+    than one, in the transaction that accepts the arrival. Its question is "what next?", with the
+    leg's own options. Where the course declares no such leg, the ticket rests there with no
+    queued leg and Baton raises `baton.missing-next` on it (R-BTN-163), closed when a leg is
+    queued or the ticket leaves the station.
   - **Evidence first, then reported** (R-BTN-8). The runner validates the arrival and the
     outputs (R-BTN-82), then calls the leg script's `close(ctx, result)`, which writes the run's
     evidence in the course's convention, then reports with `advance`, `end` or a suspension.
@@ -187,7 +194,7 @@ Designs for this section that are not built are on the proposal page
     (a transition of Baton's own, under the rule that makes it: a suspension at a leg's `from`
     with runs left, R-BTN-71; a reconcile leg and its `unchanged` conclusion's displaced leg,
     R-BTN-39; a fresh question, R-BTN-64; a retry policy's `exhausted` leg, R-BTN-122; a person's
-    leg a finishing result names, R-BTN-116) or
+    leg a finishing result names, R-BTN-116, or one an arrival that queues nothing queues) or
     `owner` (a route, or an adopt, R-BTN-39). The
     reason is in the position's history row. An owner's route and Baton's own transitions stay
     queued until the ticket's station changes, whatever a later verdict says.

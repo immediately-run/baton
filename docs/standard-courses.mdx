@@ -147,7 +147,10 @@ review or a fix finds only the owner's findings open. No runner is offered it. A
 answers `owner` reaches `reviewed` and names `decide` as its next leg. A `fix` that finds only the
 owner's findings open and pushes nothing reaches `fixed` and names `decide`, rather than ending
 with no next leg. Baton queues `decide` in the transaction that accepts the arrival, so no `fix`
-runs before the question exists. B-231's no-push check still blocks a fix that had ordinary
+runs before the question exists. Any other leg that ends at `reviewed`, `fixed` or `adjudicated`
+naming no next leg queues `decide` as well, asking "what next?"
+([R-BTN-83](../spec/BATON_SPEC/05-courses.md#sec-5-3)), so the ticket never reads as closed
+there. B-231's no-push check still blocks a fix that had ordinary
 findings to address and addressed none.
 
 ```json
