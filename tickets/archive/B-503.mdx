@@ -2,8 +2,8 @@
 title: "B-503 — Remove exit_status and checkVerdict from advance and end, and the outbox.forge-check knob"
 id: B-503
 project: baton
-status: available
-updated: 2026-12-05
+status: done
+updated: 2026-12-06
 repos:
   - baton
 tags:
@@ -19,13 +19,13 @@ prs: [https://github.com/immediately-run/baton/pull/685]
 depends_on:
   - B-501
 ---
-**Brief:** split from [B-290](B-290.mdx) on the owner's word (2026-12-05), after three implement legs on bering each
+**Brief:** split from [B-290](../B-290.mdx) on the owner's word (2026-12-05), after three implement legs on bering each
 ran out the 3-hour bound with nothing pushed. B-290's *Brief* applies here; this ticket is the part named below and
 nothing else. Run only the tests your change touches, and leave the full suite to the gate.
 
-**Spec:** [R-BTN-153](../spec/BATON_SPEC/10-checks.md#sec-10), [§12.8](../spec/BATON_SPEC/12-security.md#sec-12-8)
-([R-BTN-188](../spec/BATON_SPEC/12-security.md#sec-12-8)), [R-BTN-10](../spec/BATON_SPEC/09-claims.md#sec-9-6), and the matching rows of
-[§14](../spec/BATON_SPEC/14-api.md#sec-14).
+**Spec:** [R-BTN-153](../../spec/BATON_SPEC/10-checks.md#sec-10), [§12.8](../../spec/BATON_SPEC/12-security.md#sec-12-8)
+([R-BTN-188](../../spec/BATON_SPEC/12-security.md#sec-12-8)), [R-BTN-10](../../spec/BATON_SPEC/09-claims.md#sec-9-6), and the matching rows of
+[§14](../../spec/BATON_SPEC/14-api.md#sec-14).
 
 ## Plan
 
@@ -42,14 +42,14 @@ nothing else. Run only the tests your change touches, and leave the full suite t
 
 ### Trust
 
-No new input. This removes inputs ([B-290](B-290.mdx), *Trust*); a stored value naming a removed setting or knob is read
+No new input. This removes inputs ([B-290](../B-290.mdx), *Trust*); a stored value naming a removed setting or knob is read
 without it, never widened, and no key, grant or CI workflow is touched.
 
 ### Invariants
 
-- [R-BTN-10](../spec/BATON_SPEC/09-claims.md#sec-9-6): an end is confirmed as before; `checkVerdict` was an extra refusal.
-- [R-BTN-188](../spec/BATON_SPEC/12-security.md#sec-12-8): dropping a knob on read is not a policy change and writes no version.
-- [R-BTN-189](../spec/BATON_SPEC/12-security.md#sec-12-8): `guaranteesFor` computes the same value for every stored policy version as before, shown by a test
+- [R-BTN-10](../../spec/BATON_SPEC/09-claims.md#sec-9-6): an end is confirmed as before; `checkVerdict` was an extra refusal.
+- [R-BTN-188](../../spec/BATON_SPEC/12-security.md#sec-12-8): dropping a knob on read is not a policy change and writes no version.
+- [R-BTN-189](../../spec/BATON_SPEC/12-security.md#sec-12-8): `guaranteesFor` computes the same value for every stored policy version as before, shown by a test
   over the presets.
 
 ## Status
@@ -57,3 +57,5 @@ without it, never widened, and no key, grant or CI workflow is touched.
 _filed 2026-12-05, split from B-290._
 
 _2026-12-05: available, https://github.com/immediately-run/baton/pull/685._
+
+_2026-12-06: done, https://github.com/immediately-run/baton/pull/685._
