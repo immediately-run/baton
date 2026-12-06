@@ -3,8 +3,8 @@
 You are running the `implement` leg of the `create-pr` course for one ticket. The ticket's file
 is `$BATON_TICKET_FILE`; you are in a checkout of the repository. Normally, when you finish, a PR
 for the ticket is open (as a draft if your change still fails checks) and its checks are running.
-A checked dependency verdict (below) instead ends this leg without a branch or PR. Baton's
-closing marker, when needed, is written for you after you return; do not write it.
+A checked dependency verdict (below) instead ends this leg without a work branch or implementation
+PR. Baton's closing marker, when needed, is written for you after you return; do not write it.
 
 The model you run on is the repository's own choice (§6.10, R-BTN-131): the stub runs this
 repository's `agent_command` exactly as `.baton/baton.json` writes it, and Baton delivers no
@@ -69,17 +69,30 @@ when present). Work only in the home and the code repositories the ticket names.
   met without it. Check the actual code and Baton's record, not just frontmatter status. Record
   the list and reasoning in the PR or hand-off. If only part is blocked, name the blocked exit
   criteria and what could proceed; don't silently drop an exit criterion.
-- If a missing prerequisite belongs to another unfinished ticket in this repository rather than
-  to this implementation, stop before creating a branch or opening a PR. On exit 0, print this
-  as your last line: `dependency <local-ticket-id> <one line of evidence>`. Use at most 200
-  characters of evidence naming the missing subject and the check that showed it was absent.
-  Baton checks the id against its own ticket record; frontmatter status does not establish that
-  a ticket is unfinished. Report a ticket in another repository in prose, not as this verdict.
-- Propose the edge in the checked verdict, not in an implementation or ticket-edit PR. Baton
-  asks the owner to land both the `depends_on:` edge and the matching **Depends on:** entry,
-  go on without it, or park the ticket. The proposed edge does not change readiness before it
-  lands and syncs. If a recorded answer says to go on without that ticket, continue with that
-  answer and do not report the same dependency again.
+- If a missing prerequisite belongs to another unfinished ticket in this repository, and you
+  cannot meet the plan without it, do not implement or create a work branch. Unless a recorded
+  answer already says to go on without that ticket, stop with the checked verdict below. Report
+  a ticket in another repository in prose, not as this verdict. A recorded go-on answer means
+  continue with that answer and do not report the same dependency again.
+- If the plan is fully blocked by an undeclared edge, open or reuse a **dependency-only PR**
+  against the ticket store's default branch. Reuse an open proposal only if its diff contains
+  just the intended declarations. For a new proposal, use a separate detached worktree at the
+  fetched tip and change only this ticket's `depends_on:` and matching **Depends on:** entry.
+  Check the ticket, then push `HEAD:refs/heads/baton-ticket/depends-<ticket-id>` without force;
+  keep local branch refs and the leg checkout unchanged. Use the normal forge access and push
+  checks, and name the proposal branch explicitly as the PR head. Do not merge it, add it to
+  `prs:`, or use a course work branch. Describe the proposal without bare or linked ticket IDs
+  in the PR title and body: the ticket diff shows
+  the IDs, while the title and body must not signal outside implementation when it lands.
+  If there is no PR forge or the proposal cannot be pushed or opened, state that reason and the
+  exact proposed edit in the hand-off. If only part is blocked, give the partial hand-off above
+  instead of proposing a whole-ticket edge.
+- Exit 0 with `dependency <local-ticket-id> <one line of evidence>` as the last line. Use at
+  most 200 characters of evidence naming the missing subject and the check that showed it was
+  absent; include the dependency-only PR URL when one was opened or reused. Baton checks the
+  id against its own record. It asks the owner to land the edge, go on without it, or park the
+  ticket. Only the merged and synced declarations establish the edge; the PR and the verdict
+  do not count as implementation.
 
 ### Declare an outside prerequisite instead of failing
 

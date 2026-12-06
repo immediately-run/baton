@@ -56,8 +56,13 @@ ends `error.transient` with the masked, bounded cause; a successful read showing
 work still ends `error.contract-output`
 ([R-BTN-71](../spec/BATON_SPEC/05-courses.md#sec-5-3)). The ticket rests at `filed` with
 `implement` next once the owner question is answered and any remaining blockers clear.
-If the owner chooses to declare the edge, they land the matching `depends_on` and
-**Depends on:** entries; the agent's verdict does not make that edit.
+For a fully blocked plan with an undeclared edge, the agent proposes the matching `depends_on`
+and **Depends on:** entries in a ticket-only PR on `baton-ticket/depends-<ticket-id>` and links it
+in the verdict's evidence. It leaves local branch refs unchanged and does not add the PR to
+`prs:`. The reserved branch is not an implementation branch, and the proposal is not evidence
+of delivery. For a partially blocked plan, the hand-off says what can proceed and what cannot.
+If the owner chooses to declare the edge, it takes effect only after the declarations land and
+sync; neither the proposal nor the verdict edits the default branch.
 
 Two things in `create-pr` run without an agent (2026-10-24):
 

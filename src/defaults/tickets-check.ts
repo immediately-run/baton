@@ -58,18 +58,10 @@ export function dependsLine(text: string, idPattern: RegExp = ID_TOKEN): string[
  *  Markdown link labels count as mentions; link destinations and fenced examples do not. */
 function prosePrerequisites(text: string): Set<string> {
   const ids = new Set<string>();
-  let fence: string | undefined;
-  for (const line of splitFrontmatter(text).body.split(/\r?\n/)) {
-    const marker = /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
-    if (fence) {
-      if (marker && marker[1].startsWith(fence) && !marker[2].trim()) fence = undefined;
-      continue;
-    }
-    if (marker) {
-      fence = marker[1];
-      continue;
-    }
-    const prose = line.replace(/\[\[([^\]]+?)\.mdx?\]\]/g, '$1').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1');
+  const paragraph: string[] = [];
+  const scan = () => {
+    const prose = paragraph.join(' ').replace(/\[\[([^\]]+?)\.mdx?\]\]/g, '$1').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1');
+    paragraph.length = 0;
     let listEnd: number | undefined;
     for (const match of prose.matchAll(ID_TOKEN)) {
       const before = prose.slice(0, match.index);
@@ -80,7 +72,26 @@ function prosePrerequisites(text: string): Set<string> {
         listEnd = match.index + match[0].length;
       } else listEnd = undefined;
     }
+  };
+  let fence: string | undefined;
+  for (const line of splitFrontmatter(text).body.split(/\r?\n/)) {
+    const marker = /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
+    if (fence) {
+      if (marker && marker[1].startsWith(fence) && !marker[2].trim()) fence = undefined;
+      continue;
+    }
+    if (marker || !line.trim()) {
+      scan();
+      fence = marker?.[1];
+      continue;
+    }
+    // Keep soft wraps, but do not carry a cue into a new list item, heading or quote.
+    const heading = /^\s*#{1,6}\s/.test(line);
+    if (heading || /^\s*(?:>|(?:[-+*]|\d+[.)])\s)/.test(line)) scan();
+    paragraph.push(line.trim());
+    if (heading || /(?: {2,}|\\)$/.test(line)) scan();
   }
+  scan();
   return ids;
 }
 

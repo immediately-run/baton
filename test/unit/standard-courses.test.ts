@@ -17,6 +17,7 @@ import { checkCourse, shortestRoute, type KitInput } from '../../src/local/testC
 import { APPROVAL_STAGES, BUILT_INS, DEFAULT_COURSE, SPEC_TO_TICKETS_COURSE, buildAppWaits, builtIn, scaffoldable } from '../../src/defaults/courses';
 import { CREATE_SPEC_COURSE, stationsSpec, type PrFact, type PrGraph } from '../../src/defaults/course-pr';
 import { positionOf } from '../../src/defaults/stub-config';
+import { stubBytes } from '../../src/defaults/stubs';
 import { ticketsMarkdown, type SourceTicket } from '../../src/defaults/tickets-markdown';
 
 const instructionsDir = (id: string) => join(__dirname, '..', '..', 'src', 'defaults', 'courses', id);
@@ -244,18 +245,25 @@ describe('the standard courses (R-BTN-131)', () => {
     expect(text).toContain('Under **Known failures**, name the failing tests');
   });
 
-  it('B-421 tells implement to check implicit prerequisites before branching and keeps all copies equal', () => {
+  it('B-421 tells implement to check implicit prerequisites before branching and keeps all copies equal', async () => {
     const text = readFileSync(join(instructionsDir('create-pr'), 'implement.md'), 'utf8');
     const legs = (id: string, file: string) => readFileSync(join(__dirname, '..', '..', '.baton', 'courses', id, 'legs', file), 'utf8');
     expect(legs('create-pr', 'implement.md')).toBe(text);
     expect(legs('standard-create-pr', 'implement.md')).toBe(text);
-    expect(legs('create-pr', 'implement.mjs')).toBe(legs('standard-create-pr', 'implement.mjs'));
+    const course = builtIn('create-pr');
+    if (!course) throw new Error('create-pr is not registered');
+    const bundle = (await stubBytes(course, 'implement')).toString('utf8');
+    expect(legs('create-pr', 'implement.mjs')).toBe(bundle);
+    expect(legs('standard-create-pr', 'implement.mjs')).toBe(bundle);
     const preflight = text.slice(text.indexOf('### Check that the exit criteria can be built'), text.indexOf('### Declare an outside prerequisite'));
     expect(preflight).toContain('List the tickets the plan needs before making any change');
     expect(preflight).toContain('`specified`\n  or `partly` rule');
     expect(preflight).toContain('say whether the plan can be\n  met without it');
     expect(preflight).toContain('dependency <local-ticket-id> <one line of evidence>');
-    expect(preflight).toContain('Propose the edge in the checked verdict, not in an implementation or ticket-edit PR');
+    expect(preflight).toContain("change only this ticket's `depends_on:` and matching **Depends on:** entry");
+    expect(preflight).toContain('`HEAD:refs/heads/baton-ticket/depends-<ticket-id>` without force');
+    expect(preflight).toMatch(/Do not merge it, add it to\s+`prs:`/);
+    expect(preflight).toContain('instead of proposing a whole-ticket edge');
   });
 
   it("the review legs' instructions name every added or upgraded dependency with its publisher and age (B-132)", () => {

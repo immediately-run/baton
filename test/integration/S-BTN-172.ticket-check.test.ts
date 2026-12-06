@@ -58,12 +58,16 @@ describe('S-BTN-172 the ticket check', () => {
   it('advises on undeclared open prerequisites, not ordinary mentions, without failing', () => {
     const dir = repo({
       'tickets/A-1.md': ticket('id: A-1\ndepends_on: [A-4]\ndescription: This needs A-7', [
-        'Start after [A-2](A-2.md) and `A-3` land.',
-        'The plan also needs A-2 and requires [[A-6.mdx]].',
+        'Start after', '[A-2](A-2.md) and', '  `A-3` land.',
+        'The plan also requires [[A-6.mdx]].',
         'This needs A-4, A-5, A-1 and other:A-7.',
         'It needs storage; A-7 is a related ticket.',
         'See [earlier work](A-7.md).',
         '```md', 'The example requires A-7.', '```',
+        'This needs', '', '[A-7](A-7.md) is in a separate paragraph.',
+        'This requires', '~~~text', 'example', '~~~', '[A-7](A-7.md) is after the fence.',
+        '## What follows after', '[A-7](A-7.md) starts the section.',
+        '- Check what this needs', '- [A-7](A-7.md) is a new item.',
       ].join('\n')),
       'tickets/A-2.md': ticket('id: A-2'),
       'tickets/A-3.md': ticket('id: A-3'),
