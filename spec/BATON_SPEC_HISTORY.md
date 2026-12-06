@@ -18,31 +18,28 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
-- **2026-12-06 — R-BTN-116: a person's leg takes its question from a leg's output, and a leg's result
-  may queue it (owner-question routing).** Rules changed: R-BTN-116 (a person leg's own `options`;
-  `question_from`, which builds the question from an inline `std:review-question@1` output; a runner
-  leg's finishing result may name a person leg as its next leg, which Baton queues with
-  `next_source: baton` and never offers to a runner), R-BTN-83 (the only next leg a result may
-  name is a person's; an arrival that queues nothing queues the station's person leg), R-BTN-72
-  (likewise), R-BTN-195 (`needs_person`), R-BTN-163 (core's own decisions are the only owner
-  decisions), §4.4 (which questions are stored is R-BTN-116's; no `stations[].decisions`), §13's
-  events and §5.2's
-  course-file table; `create-pr` gains the person leg `decide` under R-BTN-131
-  (`docs/standard-courses.mdx`). The proposal is
-  [`spec/proposals/owner-question-routing.md`](proposals/owner-question-routing.md). The owner's
-  rulings, 2026-12-06, in the owner-question routing session: D1 "Take the recommendations for D1
-  and D7" (`decide` offers fix, retest and accept, from and to `reviewed`, `fixed` and
-  `adjudicated`, with no park option); D2 "No expiry (Recommended)"; D3 "Allow it now
-  (Recommended)"; D4 "Queue the person leg (Recommended)" (R-BTN-83's arrival that queues
-  nothing queues the course's person leg from that station, and otherwise raises
-  `baton.missing-next`, which no rule had named); D5 "Build Part 4 now (Recommended)" (R-BTN-195:
-  a leg's `needs_person` routes its `error.needs-person` to that person's leg, the end's `detail`
-  as the question; `create-pr`'s `fix` declares `decide`); D6 "Migrate open questions
-  (Recommended)" (§4.4 drops `stations[].decisions`, a post carrying one is accepted with it
-  dropped and logged `decisions-dropped`, and R-BTN-163 names core's own decisions as the only
-  owner decisions; the migration is under *Migrations the implementation still carries*). The
-  result-named person leg is the interim
-  before the selector: it retires when R-BTN-205 is built (B-351).
+- **2026-12-06 — A question for the owner is a person's leg (owner-question routing).**
+  Rules changed: R-BTN-116, R-BTN-83, R-BTN-72, R-BTN-69, R-BTN-195, R-BTN-163, R-BTN-131.
+  R-BTN-116: a person's leg's own `options`; `question_from`, which builds the question from an
+  inline `std:review-question@1` output; a runner leg's finishing result may name a person's leg
+  as its next leg, which Baton queues with `next_source: baton` and never offers to a runner.
+  R-BTN-83 and R-BTN-72: the only next leg a result may name is a person's; R-BTN-83's *An arrival
+  that queues nothing* queues the station's person's leg, else raises `baton.missing-next`, which
+  no rule had named. R-BTN-69: §5.2's `options`, `question_from` and `needs_person` rows. R-BTN-195:
+  `needs_person`. R-BTN-163: core's own decisions are the only owner decisions. §4.4: which
+  questions are stored is R-BTN-116's, and `stations[].decisions` leaves the board post (a post
+  carrying it is accepted with it dropped and logged `decisions-dropped`, §13's events). R-BTN-131:
+  `create-pr` gains the person's leg `decide` (`docs/standard-courses.mdx`), and its review-rounds,
+  review, no-push fix and unreachable-gate questions move onto it. The proposal is
+  [`spec/proposals/owner-question-routing.md`](proposals/owner-question-routing.md); the tickets are
+  B-521 to B-525, with B-456 and B-465 reworked. The owner's rulings, 2026-12-06, in the
+  owner-question routing session: D1 and D7 "Take the recommendations for D1 and D7" (`decide`
+  offers fix, retest and accept, from and to `reviewed`, `fixed` and `adjudicated`, with no park
+  option; B-456, B-465 and B-474 are reworked onto it); D2 "No expiry (Recommended)"; D3 "Allow it
+  now (Recommended)"; D4 "Queue the person leg (Recommended)"; D5 "Build Part 4 now
+  (Recommended)"; D6 "Migrate open questions (Recommended)" (the migration is under *Migrations
+  the implementation still carries*). The result-named person's leg is the interim before the
+  selector: it retires when R-BTN-205 is built (B-351).
 - **2026-12-06 — Claim check verdicts and the forge-check policy knob leave (B-503).**
   Rules changed: R-BTN-153 (advance and end ignore legacy `exit_status`) and R-BTN-188 (current policy reads omit
   `outbox.forge-check` without rewriting stored versions or their hashes). The conclusions map no
