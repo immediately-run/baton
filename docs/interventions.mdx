@@ -4317,3 +4317,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-380's merge leg (#617, approved, CI green) declined to merge because main moved from its preflight base 0a247ecb to 1b6ee3dd; Baton held it non-retryable:blocked at reviewed. B-392 merged (done at merged)
 - **Resolution:** owner resolve B-380 baton:retries retry (the owner's yes to retrying B-380, 2026-12-06)
 - **Autonomous handling:** -
+
+## 2026-12-06 20:16 — B-380 merged; B-513 stranded at fixed on the sync pin
+
+- **Host:** bering
+- **Tickets:** B-380, B-513
+- **Why it was needed:** B-380's retried merge leg landed #617 (done at merged). B-513's fix found one blocker it could not fix: the sync CLI pinned at d8f10fc0 would reject #714's course configuration before posting a board; it pushed nothing, so Baton closed the ticket at fixed with no next leg (the owner-question routing failure, as B-394 and B-56)
+- **Resolution:** None; the blocker is the sync pin (held at d8f10fc0 until the PR reader fits its request budget). Put to the owner with the other stranded tickets
+- **Autonomous handling:** -
