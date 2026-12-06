@@ -22,8 +22,8 @@ import { initMain, parseSyncArgs, syncMain } from '../../src/defaults/cli';
 import { Runner } from '../../src/runner/runner';
 import { replayMain } from '../../src/runner/replay';
 import { closeTicket, exec } from '../../src/defaults/ticket-state';
-import { TICKET_OUTPUT_WITNESS } from '../../src/defaults/output-evidence';
-import { githubFake } from '../githubFake';
+import { outputAttestation } from '../../src/defaults/output-evidence';
+import { fromRemote } from '../../src/defaults/forges/targets';
 import { INFERS, call, ORIGIN, TOKENS, advance, claimItem, cutover, endClaim, makeApiKey, register, rows, setAdminKeys, setClock,
   syncToken, replaceClaimSnapshot, replaceRecordedInputDigest, } from '../helpers';
 
@@ -227,7 +227,7 @@ describe('S-BTN-48 replay: a recorded run re-run without a claim', () => {
     expect(compared.report.refused).toMatch(/deliver at --against is marked/);
   });
 
-  it('does not recover a GitHub ticket close from REST comments without editor provenance', async () => {
+  it('S-BTN-388: pushes a GitHub ticket close with outputs without a forge write', async () => {
     repo = new ReplayCheckout(false);
     repos.push(repo);
     await repo.setup();
@@ -253,40 +253,30 @@ describe('S-BTN-48 replay: a recorded run re-run without a claim', () => {
     const start = await advance('vm-a', secret, offered.claim_id, { leg: 'implement' });
     expect(start.status).toBe(200);
     const started = start.json;
-    const ghCalls: string[][] = [];
-    // The close must take the injected `gh`, which it does only with no forge token in the
-    // environment: an inherited GH_TOKEN or GITHUB_TOKEN would select REST and post for real.
-    vi.stubEnv('GH_TOKEN', '');
-    vi.stubEnv('GITHUB_TOKEN', '');
-    const origin = g('config', 'remote.origin.url');
-    const localRemote = g('remote', 'get-url', 'origin');
-    const close = await closeTicket({ checkout: repo.dir, ticket: { id: 'docs:T-1', path: 'tickets/one.mdx', home: 'docs' }, leg: 'implement', claim: offered, run_id: started.run_id }, {
-      reached: 'planned', next: 'apply', outputs: [{ name: 'plan', schema: 'std:url@1', value: { url: 'https://example.test' } }],
+    vi.stubEnv('GITHUB_TOKEN', 'fixture');
+    const forge = vi.fn<typeof fetch>().mockImplementation(async (url, init) => {
+      throw new Error(`unexpected forge request: ${init?.method ?? 'GET'} ${url}`);
+    });
+    vi.stubGlobal('fetch', forge);
+    const outputs = [{ name: 'plan', schema: 'std:url@1', value: { url: 'https://example.test' } }];
+    const forgeHome = fromRemote(g('config', 'remote.origin.url'));
+    expect(forgeHome?.forge).toBe('github');
+    const close = await closeTicket({ checkout: repo.dir, ticket: { id: 'docs:T-1', path: 'tickets/one.mdx', home: 'docs' },
+      forge_home: forgeHome!,
+      leg: 'implement', claim: offered, run_id: started.run_id }, {
+      reached: 'planned', next: 'apply', outputs,
     }, (cmd, args, cwd, opts) => {
-      if (cmd === 'gh') { ghCalls.push(args); return '{}'; }
-      if (args.join(' ') === 'remote get-url origin') return origin;
+      if (cmd !== 'git') throw new Error(`unexpected forge command: ${cmd} ${args.join(' ')}`);
       return exec(cmd, args, cwd, opts);
     });
-    expect(ghCalls).toEqual([['api', '--hostname', 'github.com', '-X', 'POST', `repos/immediately-run/docs/commits/${close}/comments`, '-f', `body=${TICKET_OUTPUT_WITNESS}`]]);
-    expect((await endClaim('vm-a', secret, offered.claim_id, { end_reason: 'released:requested' })).status).toBe(200);
-    g('checkout', '--detach', close);
-    g('config', '--unset', `url.${localRemote}.insteadOf`);
-    vi.stubEnv('GITHUB_TOKEN', 'test-token');
-    const token = await syncToken();
-    const sync = async (comments: unknown[]) => {
-      vi.stubGlobal('fetch', githubFake({
-        '/repos/immediately-run/docs/pulls?state=all': [],
-        [`/repos/immediately-run/docs/commits/${close}/comments`]: comments,
-        '/repos/immediately-run/docs/collaborators/writer/permission': { permission: 'write' },
-        '/repos/immediately-run/docs/collaborators/reader/permission': { permission: 'read' },
-      }));
-      expect(await syncMain({ root: repo.dir, url: ORIGIN, auth: () => ({ Authorization: `Bearer ${token}` }), transport: hostCall, log: () => {} })).toBe(0);
-    };
-    const witness = { body: TICKET_OUTPUT_WITNESS, user: { login: 'writer' }, author_association: 'MEMBER', created_at: '2026-11-01T00:00:00Z', updated_at: '2026-11-01T00:00:00Z' };
-    await sync([{ ...witness, user: { login: 'reader' } }, { ...witness, updated_at: '2026-11-02T00:00:00Z' }]);
-    expect(await rows('SELECT name FROM leg_outputs')).toEqual([]);
-    await sync([witness]);
-    expect(await rows('SELECT name, source, confirmed FROM leg_outputs')).toEqual([]);
+    expect(forge).not.toHaveBeenCalled();
+    expect(g('ls-remote', 'origin', 'refs/heads/main')).toBe(`${close}\trefs/heads/main`);
+    expect(outputAttestation(g('show', '-s', '--format=%b', close), close)).toMatchObject({
+      ticket: 'T-1', value: { leg: 'implement', run_id: started.run_id, outputs },
+    });
+    const end = await endClaim('vm-a', secret, offered.claim_id, { end_reason: 'suspended:planned', reached: 'planned', next: 'apply', ended_at_sha: close, outputs });
+    expect(end.status, JSON.stringify(end.json)).toBe(200);
+    expect(await rows('SELECT name, confirmed FROM leg_outputs')).toEqual([{ name: 'plan', confirmed: 0 }]);
   });
 
   it.each(['valid', 'bad-output', 'bad-input'])('checks envelopes before run or close (%s)', async (mode) => {

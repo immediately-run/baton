@@ -5,9 +5,6 @@ import type { PostedAttestation } from '../core/board';
 const PREFIX = 'Baton-Output: ';
 const MAX = 256 * 1024;
 
-/** A forge comment vouches for the immutable commit it is attached to, not arbitrary Git authorship. */
-export const TICKET_OUTPUT_WITNESS = 'baton: ticket close outputs';
-
 export function syncAttestationBatch(confirmation: PostedAttestation[], outputs: PostedAttestation[], observation: number): PostedAttestation[] {
   const limit = 100;
   if (confirmation.length + outputs.length <= limit) return [...confirmation, ...outputs];

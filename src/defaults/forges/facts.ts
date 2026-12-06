@@ -9,7 +9,7 @@ import type { FactContext, FactRead, ForgeRegistration, ForgeRepo } from './type
 
 export async function readForgeFacts(root: string, log: FactContext['log'], owns: FactContext['owns'],
   siblings: { repository: string; tickets: string[] }[] = [],
-  obs: { home?: ForgeRegistration; code_repos?: CodeRepoEntry[]; codeRepos?: CodeRepoEntry[]; pushers?: FactContext['pushers']; outputEvidence?: PostedAttestation[]; ticketOutputEvidence?: PostedAttestation[]; readPrs?: boolean; ownsOutput?: FactContext['ownsOutput']; outside?: FactContext['outside']; mentionSince?: FactContext['mentionSince'] } = {}): Promise<PrFact[]> {
+  obs: { home?: ForgeRegistration; code_repos?: CodeRepoEntry[]; codeRepos?: CodeRepoEntry[]; pushers?: FactContext['pushers']; outputEvidence?: PostedAttestation[]; ownsOutput?: FactContext['ownsOutput']; outside?: FactContext['outside']; mentionSince?: FactContext['mentionSince'] } = {}): Promise<PrFact[]> {
   const slug = obs.home?.path ?? remoteSlug(root);
   if (!slug) throw new Error(`${root} has no origin remote to read PRs from — pass --facts <file> for recorded facts`);
   const fallback = (path: string, host: string) => prRepo({ forge: inferForge(host) ?? DEFAULT_FORGE, path, webBase: `https://${host}/${path}` })!;
@@ -20,7 +20,7 @@ export async function readForgeFacts(root: string, log: FactContext['log'], owns
   };
   const home = obs.home ? prRepo(obs.home) : legacy();
   const entries = obs.code_repos ?? obs.codeRepos ?? [];
-  const reads: { repo: ForgeRepo; read: FactRead }[] = home ? [{ repo: home, read: { tickets: [], ticketOutputs: obs.ticketOutputEvidence, readPrs: obs.readPrs } }] : [];
+  const reads: { repo: ForgeRepo; read: FactRead }[] = home ? [{ repo: home, read: { tickets: [] } }] : [];
   for (const s of siblings) {
     if (home && sameRepo(s.repository, home.path)) continue;
     const entry = entries.find((e) => sameRepo(e.path, s.repository));
