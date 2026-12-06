@@ -4125,3 +4125,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-369 done at merged by its retried merge leg (the earlier refusal was a host timeout). B-413's merge refused: the default branch moved while testing (transient), left awaiting-sync. R3-1264's second merge leg ended suspended:reviewed. B-497 opened its PR; B-496, B-426 and B-427 in implement
 - **Resolution:** sync run : B-413 ready for merge
 - **Autonomous handling:** -
+
+## 2026-12-06 12:18 — B-496 approved, merge leg declined a control path; sync
+
+- **Host:** bering
+- **Tickets:** B-496, B-413, B-497, B-426, B-427, B-428
+- **Why it was needed:** B-496's review approved #696 (50 files under .baton/courses/); its merge leg left it for the owner, as #662 and #680, and B-496 is held. B-413's merge leg ended suspended:reviewed (merge preflight). B-497 and B-426 green, waiting for CI before review, unconfirmed. B-427 and B-428 claimed for implement
+- **Resolution:** sync run 47642982093; #696 added to the owner's hand-merge question
+- **Autonomous handling:** -
