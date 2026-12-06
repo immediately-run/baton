@@ -379,7 +379,8 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
       throw new Error(`${courseFile} is missing${snapshotGraph ? ` at ${at}` : ''} — run \`baton repo init --course ${c.id}\`${snapshotGraph ? ' and commit it' : ''}`);
     }
     const course = JSON.parse(src?.graph ?? (snapshotGraph ? gitRaw(root, 'show', `${at}:${courseFile}`) : readFileSync(join(root, courseFile), 'utf8'))) as { start_leg?: string; legs?: Record<string, { max_runs?: number }> };
-    if (c.id === 'create-pr' && course.legs?.review?.max_runs == null) {
+    // A home can replace the graph entirely under the same id; with no review leg it has no cap.
+    if (c.id === 'create-pr' && course.legs?.review && course.legs.review.max_runs == null) {
       const path = c.source ? `.baton/courses/${parseSource(c.source).course}/course.json from ${c.source}` : `${courseFile} at ${at}`;
       throw new Error(`${path} omits legs.review.max_runs — commit an explicit review limit`);
     }
