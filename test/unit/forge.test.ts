@@ -5,6 +5,7 @@
 // recorded stderr, the PR answers an injected fetch — the pushed branches and real git are
 // request-protected.test.ts's, through the command itself.
 import { describe, expect, it, vi } from 'vitest';
+import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -78,6 +79,59 @@ describe('S-BTN-386: host-routed REST', () => {
       expect(run).not.toHaveBeenCalled();
       await expect(c.evidence('a'.repeat(40))!()).rejects.toThrow('BATON_GITHUB_TOKEN_FILE');
     } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('S-BTN-309: distinguishes a hand fix from a base-only merge with a routed REST reader', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-routed-hand-fix-'));
+    const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', ...args],
+      { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+    try {
+      git('init', '-b', 'main');
+      git('commit', '--allow-empty', '-m', 'initial');
+      git('branch', 'work');
+      writeFileSync(join(dir, 'base'), 'base change');
+      git('add', 'base'); git('commit', '-m', 'base change');
+      git('switch', 'work');
+      writeFileSync(join(dir, 'work'), 'first draft');
+      git('add', 'work'); git('commit', '-m', 'first draft');
+      const before = git('rev-parse', 'HEAD');
+      git('merge', '--no-ff', 'main', '-m', 'base only');
+      const merged = git('rev-parse', 'HEAD');
+      writeFileSync(join(dir, 'work'), 'fixed'); git('commit', '-am', 'fix');
+      const fixed = git('rev-parse', 'HEAD');
+      const tokenFile = join(dir, 'token');
+      writeFileSync(tokenFile, 'fixture-reader');
+      vi.stubEnv('GIT_CONFIG_COUNT', '1');
+      vi.stubEnv('GIT_CONFIG_KEY_0', `url.${dir}.insteadOf`);
+      vi.stubEnv('GIT_CONFIG_VALUE_0', `${repo.webBase}.git`);
+      const at = '2026-10-04T00:00:00Z';
+      const reviewAt = '2026-10-03T00:00:00Z';
+      for (const [after, changesWork] of [[merged, false], [fixed, true]] as const) {
+        const fetchImpl: typeof fetch = async (input, init) => {
+          expect(String(input)).toMatch(/^https:\/\/gate\.example\/api\/v3\//);
+          expect(new Headers(init?.headers).get('authorization')).toBe('Bearer fixture-reader');
+          switch (new URL(String(input)).pathname.slice('/api/v3/repos/o/r'.length)) {
+            case '': return Response.json({ default_branch: 'main' });
+            case '/pulls': return Response.json([{ number: 3, state: 'open', html_url: prUrl, user: { login: 'author' },
+              head: { ref: 'work', sha: after, repo: { id: 1 } }, base: { ref: 'main', repo: { id: 1 } } }]);
+            case `/commits/${after}/check-runs`: return Response.json({ check_runs: [] });
+            case '/pulls/3/commits': case '/issues/3/comments': return Response.json([]);
+            case '/collaborators/reviewer/permission': case '/collaborators/author/permission': return Response.json({ permission: 'write' });
+            case '/pulls/3/reviews': return Response.json([{ state: 'CHANGES_REQUESTED', user: { login: 'reviewer' },
+              commit_id: before, submitted_at: reviewAt }]);
+            case '/activity': return Response.json([{ ref: 'refs/heads/work', before, after, timestamp: at, activity_type: 'push', actor: { login: 'author' } }]);
+            default: throw new Error(`unexpected route: ${String(input)}`);
+          }
+        };
+        const client = forgeReader({ log: () => {}, owns: () => true, pushers: [], outside: { sha: null, observed_at: Date.parse(at),
+          head_accepted_at: null, runner_pushers: ['runner'], positions: {}, verdict_refs: {}, claim_prs: {}, claim_shas: {}, merge_refs: {} } })(repo,
+          { fetchImpl, env: { BATON_GITHUB_API_URL: base, BATON_GITHUB_TOKEN_FILE: tokenFile } });
+        await expect(client.facts({ tickets: [] })).resolves.toMatchObject([{ headPush: { actor: 'author', changesWork } }]);
+      }
+    } finally {
+      vi.unstubAllEnvs();
       rmSync(dir, { recursive: true, force: true });
     }
   });

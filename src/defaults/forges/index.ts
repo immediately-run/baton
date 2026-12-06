@@ -161,10 +161,7 @@ export function forgeReader(facts: FactContext) {
   });
 }
 
-export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
-  facts: FactContext; github: ReturnType<typeof githubFactReader>; spend: () => void;
-  permissions: Map<string, Promise<boolean>>; degraded: Set<string>;
-}): ForgeClient {
+function forgeTransport(repo: ForgeRepo, opts: ForgeOptions, spend?: () => void) {
   const adapter = ADAPTERS[repo.forge];
   const env = opts.env ?? process.env;
   const given = (adapter.cli ? env.GH_TOKEN : undefined) || env[tokenOf(repo.forge)];
@@ -175,15 +172,40 @@ export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
   });
   let requests = 0;
   const api = rest(connection, repo.forge, opts.fetchImpl ?? fetch, adapter.auth, () => {
-    if (reader) reader.spend();
+    if (spend) spend();
     else if (++requests > 200) throw new Error(`${repo.forge} exceeded its request budget for ${repo.path}`);
   });
-  const path = repo.path;
-  const pulls = adapter.prs(path);
-  const all = (endpoint: string) => api.list(endpoint, adapter.pageSizeKey);
   const cli = adapter.cli && !connection.configured && !given && opts.run && opts.checkout
     ? (args: string[]) => opts.run!('gh', args, opts.checkout!).trim() : null;
   const cliApi = cli ? (endpoint: string, payload?: object) => githubCliRequest(cli, endpoint, host, payload) : null;
+  return { api, cli, cliApi, connection, given, host, origin };
+}
+
+/** GitHub-specific reconciliation reads use the same credentials and paging as the forge client. */
+export function githubRepoReads(repo: ForgeRepo, opts: ForgeOptions) {
+  const { api, cli, cliApi, host } = forgeTransport(repo, opts);
+  const endpoint = (suffix: string) => `/repos/${repo.path}${suffix ? `/${suffix}` : ''}`;
+  return {
+    request: async (suffix: string): Promise<unknown> => cliApi ? cliApi(endpoint(suffix)) : api.request(endpoint(suffix)),
+    list: async (suffix: string): Promise<unknown[]> => {
+      const path = endpoint(suffix);
+      if (!cli) return api.list(path);
+      const pages: unknown = JSON.parse(cli(['api', '--hostname', host, '--paginate', '--slurp', `${path.slice(1)}${path.includes('?') ? '&' : '?'}per_page=100`]));
+      if (!Array.isArray(pages) || pages.some((p) => !Array.isArray(p))) throw new Error('forge did not return a complete PR reading');
+      return pages.flat();
+    },
+  };
+}
+
+export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
+  facts: FactContext; github: ReturnType<typeof githubFactReader>; spend: () => void;
+  permissions: Map<string, Promise<boolean>>; degraded: Set<string>;
+}): ForgeClient {
+  const adapter = ADAPTERS[repo.forge];
+  const { api, cli, cliApi, connection, given, host, origin } = forgeTransport(repo, opts, reader?.spend);
+  const path = repo.path;
+  const pulls = adapter.prs(path);
+  const all = (endpoint: string) => api.list(endpoint, adapter.pageSizeKey);
   const openHead = (p: unknown): OpenPrRef => {
     return { ...adapter.head(p), ...(isDraft(repo.forge, p) ? { draft: true } : {}) };
   };
@@ -240,7 +262,27 @@ export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
       if (!current || current.sameRepository !== pr.sameRepository || current.headRefOid !== pr.headRefOid) throw new Error('the tested PR is no longer current');
       if (!current.draft) return;
       if (repo.forge === 'github') {
-        if (connection.configured) throw new Error('marking a GitHub draft ready requires gh, which is disabled by the host forge route');
+        if (connection.configured) {
+          const raw = await api.request(endpoint);
+          const head = openHead(raw);
+          if (head.number !== pr.number || head.headRefOid !== pr.headRefOid || head.headRefName !== pr.headRefName
+              || head.sameRepository !== pr.sameRepository || githubPrState(raw) !== 'open') throw new Error('the tested PR is no longer current');
+          if (!head.draft) return;
+          const id = field(raw, 'node_id');
+          if (typeof id !== 'string' || !id) throw new Error('the forge answered no GitHub PR node id');
+          // GitHub has no REST readiness update. Use its GraphQL mutation at the configured
+          // base, never a second origin or the CLI's stored credential.
+          const graphql = connection.routed ? api : rest({ api: () => `${origin}/api`, token: connection.token }, repo.forge, opts.fetchImpl ?? fetch);
+          const result = await graphql.request('/graphql', {
+            query: 'mutation($id: ID!) { markPullRequestReadyForReview(input: {pullRequestId: $id}) { pullRequest { id isDraft } } }',
+            variables: { id },
+          });
+          const updated = field(result, 'data', 'markPullRequestReadyForReview', 'pullRequest');
+          if (field(result, 'errors') !== undefined || field(updated, 'id') !== id || field(updated, 'isDraft') !== false) {
+            throw new Error('GitHub did not confirm marking the draft ready');
+          }
+          return;
+        }
         if (!opts.run || !opts.checkout) throw new Error('no GitHub CLI to mark the draft ready');
         opts.run('gh', ['pr', 'ready', `${repo.webBase}/pull/${pr.number}`], opts.checkout);
       } else {

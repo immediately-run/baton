@@ -968,15 +968,15 @@ function stationsReviewPr(ctx) {
 // src/defaults/output-evidence.ts
 var MAX = 256 * 1024;
 
-// src/shared/mask.mjs
-var KEY_HOLD = 16 * 1024;
-
 // src/defaults/forges/connection.mjs
 var tokenOf = (forge) => `${forge.toUpperCase()}_TOKEN`;
 var apiName = (forge) => `BATON_${forge.toUpperCase()}_API_URL`;
 var fileName = (forge) => `BATON_${tokenOf(forge)}_FILE`;
 var forges = ["github", "gitlab", "gitea"];
 var routeNames = new Set(forges.flatMap((forge) => [apiName(forge), fileName(forge)]));
+
+// src/shared/mask.mjs
+var KEY_HOLD = 16 * 1024;
 
 // src/client/git-env.mjs
 var GIT_NONINTERACTIVE_ENV = {

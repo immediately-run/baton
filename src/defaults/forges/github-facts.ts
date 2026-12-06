@@ -197,7 +197,7 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
     return out;
   };
 
-  async function repoFacts(conn: Connection, repo: string, tickets: string[], entry: CodeRepoEntry | undefined, restOnly: boolean): Promise<PrFact[]> {
+  async function repoFacts(conn: Connection, repo: string, tickets: string[], entry: CodeRepoEntry | undefined, routed: boolean): Promise<PrFact[]> {
     // B-182 (R-BTN-138): the ids decide at every read. The forge's own ids for the repository
     // are compared with the entry's; a mismatch — a path re-created by someone else — fails the
     // sync naming the entry, so the re-created path never gains reach.
@@ -244,10 +244,9 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
             const changes = fact.reviews.some((v) => verdictOf(v) === 'changes' && v.submittedAt < at);
             const latest = fact.reviews.some((v) => verdictOf(v) && v.submittedAt >= at && (!v.headSha || v.headSha === fact.headSha));
             const hand = !obs.outside.runner_pushers.some((r) => r.toLowerCase() === actor.toLowerCase());
-            // A REST route's token is not a git credential. Without a verified git comparison,
-            // do not infer that the hand push changed work.
-            fact.headPush = { actor, at, changesWork: changes && !latest && hand && !restOnly
-              && pushChangesWork({ host: conn.host, token: conn.token() }, repo, defaultBranch!, event.before, event.after) };
+            // The routed REST token is not a Git credential. Use host Git authentication.
+            fact.headPush = { actor, at, changesWork: changes && !latest && hand
+              && pushChangesWork({ host: conn.host, token: routed ? undefined : conn.token() }, repo, defaultBranch!, event.before, event.after) };
           }
         }
       }

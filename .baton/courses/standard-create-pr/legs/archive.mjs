@@ -7156,30 +7156,6 @@ var VALID_FOR = { default_s: 3600, state_s: 24 * 3600, measure_s: 31 * 24 * 3600
 // src/defaults/course-pr.ts
 var CREATE_PR_ASK_DEADLINE_S = 3 * 60 * 60;
 
-// src/shared/mask.mjs
-var BEARER_TOKEN = /(?<![A-Za-z0-9_])(brt|bak|bmcp|bps|bds|bmo|bmr|bor)_[A-Za-z0-9_-]*/g;
-var KEY_BEGIN = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/;
-var KEY_END = /-----END [A-Z0-9 ]*-----/;
-var KEY_HOLD = 16 * 1024;
-function maskKeys(text5) {
-  const lines = text5.split("\n");
-  let held = false;
-  for (let i2 = 0; i2 < lines.length; i2++) {
-    const line = lines[i2];
-    if (!held) {
-      const open = line.search(KEY_BEGIN);
-      if (open < 0) continue;
-      const before = line.slice(0, open);
-      lines[i2] = `${before}***`;
-      held = !KEY_END.test(line.slice(open));
-      continue;
-    }
-    lines[i2] = "***";
-    if (KEY_END.test(line)) held = false;
-  }
-  return lines.join("\n");
-}
-
 // src/defaults/forges/connection.mjs
 import { closeSync, constants as constants2, fstatSync, openSync, readSync } from "node:fs";
 var tokenOf = (forge) => `${forge.toUpperCase()}_TOKEN`;
@@ -7221,6 +7197,30 @@ function forgeFileSecrets(env2) {
       return [];
     }
   });
+}
+
+// src/shared/mask.mjs
+var BEARER_TOKEN = /(?<![A-Za-z0-9_])(brt|bak|bmcp|bps|bds|bmo|bmr|bor)_[A-Za-z0-9_-]*/g;
+var KEY_BEGIN = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/;
+var KEY_END = /-----END [A-Z0-9 ]*-----/;
+var KEY_HOLD = 16 * 1024;
+function maskKeys(text5) {
+  const lines = text5.split("\n");
+  let held = false;
+  for (let i2 = 0; i2 < lines.length; i2++) {
+    const line = lines[i2];
+    if (!held) {
+      const open = line.search(KEY_BEGIN);
+      if (open < 0) continue;
+      const before = line.slice(0, open);
+      lines[i2] = `${before}***`;
+      held = !KEY_END.test(line.slice(open));
+      continue;
+    }
+    lines[i2] = "***";
+    if (KEY_END.test(line)) held = false;
+  }
+  return lines.join("\n");
 }
 
 // src/runner/mask.ts
