@@ -4357,3 +4357,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** Pushing B-400's recorded answer (07fac1ac) onto #666 sent the ticket back to run-tests: Baton saw new work on the PR even from the runners' login, at the pinned sync. Its run-tests went red and its fix leg runs on bering. land.sh would otherwise push a merge commit to #666 while a runner holds the claim. B-506's run-tests released transient (main moved while testing), back to ready
 - **Resolution:** land.sh now skips any PR whose ticket appears in guard.sh's claims, so #666 is skipped while Baton drives B-400 through fix, run-tests, review and merge. Correction to the earlier finding: a work-changing push requeues a ticket closed at fixed on this deployment
 - **Autonomous handling:** -
+
+## 2026-12-06 22:16 — Second resync #721 merged; #697's suite runs
+
+- **Host:** bering
+- **Tickets:** B-505
+- **Why it was needed:** #718 (Dibber 0.7.0) left Baton's create-pr legs unlike the standard ones
+- **Resolution:** Full suite green at two workers on 79388bc6; merged under guard 0 as b1f0debc (22:11). #697's suite runs on it. B-505's run-tests released transient (main moved while testing), back to ready
+- **Autonomous handling:** -
