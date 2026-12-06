@@ -4421,3 +4421,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** #724 (Dibber 0.7.1) left Baton's create-pr legs unlike the standard ones
 - **Resolution:** Suite green at one worker on 909d15cb; merged under guard 0 as b41d2ff6 (00:05). #697 merged main in, B-421's Status conflict resolved by resolve_status.py; its suite runs. B-506's merge leg now holds the guard closed, so the queue waits before merging
 - **Autonomous handling:** -
+
+## 2026-12-07 00:46 — B-506 held for a hand merge (.baton paths); B-504 fix timed out
+
+- **Host:** bering
+- **Tickets:** B-506, B-504
+- **Why it was needed:** B-506's merge leg declined #717 (approved head 413531ef): it changes .baton/ course launchers, which need a human merge; Baton held it non-retryable:blocked. B-504's fix leg released leg-timeout after about three hours with no push (back to ready at reviewed)
+- **Resolution:** #717 joins the hand-merge list after the running queue (same hand rule: approved head, full suite on current main, guard 0). B-504 needs nothing: Baton requeues its fix
+- **Autonomous handling:** -
