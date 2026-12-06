@@ -1,0 +1,84 @@
+---
+id: B-517
+status: available
+topics: [baton]
+owns: {}
+prs: []
+title: B-517 — The sync reads GitHub's PR facts with a fixed set of GraphQL documents from src/shared
+depends_on: []
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: "Main's REST PR reader needs about 500 requests a sync and refuses at its cap, so the sync's pin cannot move past d8f10fc0 and the review and fix questions are never placed. The sync reads GitHub's PR facts with fixed GraphQL documents kept in src/shared/, the same facts byte for byte, well inside the budget; a forge gate admits them by id. Requires: none (fieldhouse's allowlist, for pulled syncs)."
+---
+
+**Brief:** the owner, 2026-12-06 (in the owner-question routing session, a Claude Code cloud session), after the sync at main
+refused at its request budget: of the fixes offered, "implement graphql in forge proxy only to the degree that sync
+needs it", and then "yes" to filing this ticket and its fieldhouse half. This narrows the owner's 2026-11-19 ruling
+("Let's cut graphql", [B-269](B-269.mdx)) for the sync's own reads. Everything else stays REST.
+
+On 2026-12-06 [#704](https://github.com/immediately-run/baton/pull/704) moved `baton-sync.yml`'s CLI pin from
+`d8f10fc0` to `6d4dbc8c`. The first sync there ([run 47664538231](https://github.com/immediately-run/baton/actions/runs/47664538231))
+read baton's 705 PRs over REST in 491 requests and refused at the 500-request cap
+(`src/defaults/forges/github-facts.ts`, `MAX_HIGH_QUOTA_REQUESTS`) while reading fieldhouse, so it posted no board.
+[#706](https://github.com/immediately-run/baton/pull/706) moved the pin back. The GraphQL reader B-269 replaced read
+the same repositories in 18 requests. Until the sync can move off `d8f10fc0`, it places neither B-437's review
+question nor B-449's fix question, and tickets strand at `fixed` (see
+[the owner-question routing proposal](../spec/proposals/owner-question-routing.md), *Verified*).
+
+**Spec:** [BATON_SPEC §3.4](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4)
+([R-BTN-139](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4): the facts a sync reads;
+[R-BTN-141](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4): which PRs count),
+[§12.8](../spec/BATON_SPEC/12-security.md#sec-12-8) (the forge gate, left to the deployment).
+
+**Depends on:** none.
+
+**Behind the gate:** the sync in Actions calls GitHub directly. A sync a runner pulls behind fieldhouse's
+forge gate also needs fieldhouse's allowlist of these queries, [fieldhouse FLDH-122](https://github.com/immediately-run/fieldhouse/blob/main/tickets/FLDH-122.mdx).
+
+**Related:** [B-269](B-269.mdx) (REST, never GraphQL); B-437, B-449 (the questions the old pin cannot place);
+B-346 (`npm run check:pins`).
+
+## What is wrong today
+
+- The REST reader reads every PR a live ticket owns, closed ones included, from scratch on every sync: check runs,
+  commits, the base parent's tree, reviews and comments, about 5 to 6 requests a PR. That is 491 requests for baton
+  alone, against a cap of 500 per sync and a token quota of 5,000 an hour, with a sync on every push.
+- The pin cannot move to any commit with B-437 or B-449 without this reader, because both came after B-269.
+
+## Plan
+
+1. **The query documents are shared source.** Add the sync's GraphQL documents to `src/shared/` (one module): the
+   PR list for a repository and, for a page of owned PRs, their head, commits, reviews, comments and check runs. Each
+   document is a fixed string with a stable id (its SHA-256), exported with the variables it takes and their bounds
+   (owner, name, PR numbers, cursors, page sizes). No document is built at runtime, and nothing else is ever sent to
+   `/graphql`.
+2. **The GitHub fact reader uses them.** `github-facts.ts` reads GitHub's PR facts with those documents only, paging
+   them and refusing a truncated reading as it does today. REST stays for every route the documents do not cover
+   (collaborator permission, user ids, `activity`) and for other forges.
+3. **The same facts, byte for byte.** For the same forge state, the posted facts equal the REST reader's. Prove it
+   with fixtures that feed both readers one forge state.
+4. **The budget holds.** Count GraphQL requests in the per-host budget. A sync of this repository's live PR counts
+   stays well under the Actions-token cap of 200. Log the count per host as today.
+5. **A sync at the new commit, before any pin moves.** Run the sync's reader at the branch's head against the live
+   repositories with a read-only token, and put its request line in the PR body. The pin then moves by the owner's
+   hand, with that line as the evidence (the 2026-12-06 lesson in `docs/lessons.mdx`).
+6. **Spec.** One sentence in §12.8: a forge gate in front of a pulled sync admits the sync's GraphQL documents from
+   `src/shared/` by id and nothing else of `/graphql`. Run `npm run spec:index`.
+
+### Trust
+
+The token and its scope are unchanged, read-only. The documents are queries only: no mutation is defined, and the
+reader cannot send a document that is not in the shared module. Variables are bounded before sending. As today, only
+filter fields are kept from the responses (R-BTN-33), and same-repository and pusher checks read the forge's ids
+(R-BTN-139, R-BTN-141).
+
+### Invariants
+
+- No `/graphql` request carries a document outside `src/shared/`'s list.
+- The posted facts for one forge state do not depend on which reader read it.
+- A sync that would exceed its budget refuses before spending it, as today.
+
+## Status
+
+_filed 2026-12-06._
