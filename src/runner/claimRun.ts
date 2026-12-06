@@ -307,7 +307,7 @@ export class ClaimRun {
   legReady: { seq: number; ready_at: number } | null = null;
   /** R-BTN-107 (B-184): the session of the leg that ran last — its `close` and `handoff` run in
    *  it, and it is stopped when the next leg starts or the claim ends. */
-  session: { handle: Handle; checkout: string } | null = null;
+  session: { handle: Handle; checkout: string; observed?: { lifecycle: SessionLifecycle; brief: ProbeBrief } } | null = null;
   private readonly forgeProofs = new WeakMap<Handle, { requested: boolean }>();
   /** R-BTN-144 class 7 (B-170): the last leg's masked set, from the environment it was given. */
   legSecrets: readonly string[] = [];
@@ -1228,7 +1228,13 @@ export class ClaimRun {
       return await this.finish(claimId, { end_reason: 'released:cannot-finish:contract-input', reached: at, next: legName, ...(outcome.detail ? { detail: outcome.detail } : {}) }, null);
     }
     if (outcome.kind === 'session-failure') {
+      await this.landReady();
       return await this.finish(claimId, { ...outcome.end, reached: at, next: legName }, null);
+    }
+    const observed = this.session?.observed;
+    const sessionLost = () => observed?.lifecycle.loss && !this.claimLost() && !this.abortSignal();
+    if (observed && sessionLost()) {
+      return await this.finish(claimId, { ...this.lifecycleEnd(observed.lifecycle, 'leg', observed.brief, ticket, legName), reached: at, next: legName }, null);
     }
     if (outcome.kind === 'host-placement') {
       return await this.finish(claimId, { end_reason: HOST_PLACEMENT_END, reached: at, next: legName }, null);
@@ -1269,10 +1275,14 @@ export class ClaimRun {
     const closed = pre ? pre.closed : await this.callClose(script, ctx, result, (type, error) =>
       this.reportLegError(type, failureDetail(error, this.legSecrets), course, legName, ctx));
     if (closed === undefined) {
+      if (observed && sessionLost()) {
+        return await this.finish(claimId, { ...this.lifecycleEnd(observed.lifecycle, 'leg', observed.brief, ticket, legName), reached: at, next: legName }, null);
+      }
       const release = this.abortSignal();
       return await this.finish(claimId, { end_reason: release?.reason ?? 'released:cannot-finish:transient', reached: at, next: legName,
         ...(release?.error ? { error: release.error, detail: release.error.message } : {}) }, await this.callHandoff(script, ctx));
     }
+    if (verdict.kind !== 'release' && this.executor.api === 2) this.host.legSucceeded?.(this.lifecycleKey(ticket, legName));
     if (verdict.kind === 'done') {
       // A done end carries no hand-off (R-BTN-44 writes one for suspensions and releases);
       // the closing marker and the resume record are its record.
@@ -1600,7 +1610,7 @@ export class ClaimRun {
     // R-BTN-195: the ending a joinable session posts on its channel — `end(handle)` resolves at
     // it (R-BTN-107), so the runner hands it to the session.
     handle.posted = channel ? channel.posted : null;
-    this.session = { handle, checkout: this.checkout };
+    this.session = { handle, checkout: this.checkout, ...(this.executor.api === 2 ? { observed: { lifecycle, brief: probeBrief } } : {}) };
     // R-BTN-72 (B-188): what a restart within the lease reattaches with — the run, the
     // executor's handle (its data) and the leg's place.
     this.persistPlace(handle, leg, ctx);
@@ -1634,7 +1644,6 @@ export class ClaimRun {
     }
     const outcome = await this.awaitLeg(leg, handle, channel, running, sink, probeBrief, lifecycle);
     if (lifecycle.loss && !this.claimLost() && !this.abortSignal()) return lifecycleFailure();
-    if (outcome.kind === 'ok' && this.executor.api === 2) this.host.legSucceeded?.(this.lifecycleKey(ticket, leg));
     return outcome;
   }
 
@@ -1963,7 +1972,15 @@ export class ClaimRun {
         // R-BTN-107/R-BTN-133 (B-184): through the executor, in the leg's session, bounded at 2 minutes.
         const handle = await this.legSession(ctx);
         if (!handle || this.claimLost()) return undefined;
-        const out = wrapperOutcome((await this.wrapperCall(handle, 'close', script, [ctx, result], 120).result).stdout);
+        const lifecycle = this.session?.observed?.lifecycle;
+        if (lifecycle?.loss) return undefined;
+        const call = this.wrapperCall(handle, 'close', script, [ctx, result], 120);
+        const exit = lifecycle ? await Promise.race([call.result, lifecycle.lost]) : await call.result;
+        if (!exit || lifecycle?.loss) {
+          call.kill();
+          return undefined;
+        }
+        const out = wrapperOutcome(exit.stdout);
         if (out == null) throw new Error('the close wrote no outcome');
         if (!out.ok) {
           const error = out.error ?? 'the close failed';

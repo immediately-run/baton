@@ -107,7 +107,16 @@ describe('S-BTN-384 executor lifecycle', () => {
     expect(stopped).toBe(2);
   });
 
-  it.each(['start', 'exec', 'lost'] as const)('uses ready for a %s failure and exposes its timestamp in both reads', async (failure) => {
+  it('classifies a failure before placed as host placement without an error-text match', async () => {
+    const { runner: r } = await setup({ ...builtinExecutor(), api: 2, source: 'pinned', async start(o) {
+      o.onEvent?.({ kind: 'placing', at: clock.now(), step: 'capacity' });
+      throw new Error('unavailable');
+    } });
+    expect(await r.runOnce()).toMatchObject({ end_reason: 'released:host-placement' });
+    expect(await claims()).toEqual([{ end_reason: 'released:host-placement', failed_attempt: 0 }]);
+  });
+
+  it.each(['start', 'exec', 'lost', 'close-lost'] as const)('uses ready for a %s failure and exposes its timestamp in both reads', async (failure) => {
     let observe: StartOptions['onEvent'];
     const local = builtinExecutor();
     const ready_at = T0 + 123;
@@ -121,18 +130,20 @@ describe('S-BTN-384 executor lifecycle', () => {
         if (failure === 'start') throw new Error('placement failed');
         return local.start(o);
       },
-      exec() {
+      exec(handle, argv, o) {
         if (failure === 'exec') return { result: Promise.reject(new Error('wrapper failed')), kill() {}, write() {} };
+        if (failure === 'close-lost' && argv[2] !== 'close') return local.exec(handle, argv, o);
         observe?.({ kind: 'lost', at: clock.now(), step: 'transport', reason: 'node disappeared' });
         return { result: new Promise(() => {}), kill() {}, write() {} };
       },
     });
-    const end_reason = failure === 'lost' ? 'released:host-setup' : 'released:cannot-finish:transient';
+    const lost = failure === 'lost' || failure === 'close-lost';
+    const end_reason = lost ? 'released:host-setup' : 'released:cannot-finish:transient';
     expect(await r.runOnce()).toMatchObject({ end_reason });
-    expect(await claims()).toEqual([{ end_reason, failed_attempt: failure === 'lost' ? 0 : 1 }]);
+    expect(await claims()).toEqual([{ end_reason, failed_attempt: lost ? 0 : 1 }]);
     expect(await read('history')).toMatchObject({ rows: expect.arrayContaining([
       expect.objectContaining({ kind: 'leg-abandoned', ready_at, detail: expect.objectContaining({ end_reason,
-        ...(failure === 'lost' ? { end_detail: 'lost (transport): node disappeared' } : {}),
+        ...(lost ? { end_detail: 'lost (transport): node disappeared' } : {}),
       }) }),
     ]) });
     expect(await read('legs/check/runs')).toMatchObject({ runs: [{ ready_at, end: end_reason }] });
