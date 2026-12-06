@@ -4157,3 +4157,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** The owner, 2026-12-06, on preventing cases like B-452 (legs spent while main was red): yes to a course wait rather than a core prerequisite. Checked first: B-351's selector is unbuilt (all seven parts open); the sync reads check runs only on PR heads (checksOf), never on main; create-pr's ci wait already suspends a leg until the sync sees checks
 - **Resolution:** #700 files B-514 (compare a red's failures with the default branch; wait like ci instead of fix; the sync reads main's check runs and lifts it; no dependency on B-351); every post-vitest check passes; a watcher merges it once no merge leg runs and main is unchanged
 - **Autonomous handling:** -
+
+## 2026-12-06 13:33 — B-515 filed: CI runs every check npm test runs
+
+- **Host:** bering
+- **Tickets:** B-515, B-514, B-426
+- **Why it was needed:** The owner, 2026-12-06: file the remediation that stops main breaking. Found: CI never runs link-spec-refs --check or check:api, which npm test (run-tests) does; tickets-only PRs also skip lint and model:links; the deploy gate (test:no-quint) runs neither check:spec nor check:wiki. #683 broke main through the first gap. B-426 (#695) merged by its leg meanwhile, so the #700 watcher stopped on the moved main
+- **Resolution:** #701 files B-515 (one check:static script run by npm test and by CI on every scope; the ci.yml edit is the owner's to apply). Both PRs rechecked on main 623a7ec7, green; a watcher merges #700, rechecks #701 on the result, then merges it, each under guard 0 and an unchanged main
+- **Autonomous handling:** -
