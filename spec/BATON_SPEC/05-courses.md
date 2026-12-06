@@ -114,7 +114,7 @@ Designs for this section that are not built are on the proposal page
   | `arrives` | leg | `{fact: <kind>, verdict?, next?}`, a fact leg: no claim runs it; it arrives when the sync attests its fact (R-BTN-203); exactly one outcome; `verdict` (`approve` or `changes`) narrows a `pr-verdict`; `next` is a leg leaving its outcome (none at an end), or on a `pr-verdict` leg `{approve, changes}`, one per verdict, and is what the default selector takes after that arrival (R-BTN-205). Its arrival is a run of the fact leg itself (R-BTN-63). A fact leg is never `start_leg`, never another leg's `next`, and never a selector's `run` (R-BTN-39, R-BTN-205). Not on a `kind: person` leg | R-BTN-39, R-BTN-203 |
   | `asks`, `expires` | leg | for `kind: person`: who answers, and when and where the leg arrives unanswered | R-BTN-116 |
   | `answer_source` | leg | for `kind: person`: require a direct answer | R-BTN-116 |
-  | `options` | leg | for `kind: person`: `[{id, reached}]`, its options when the ticket source posts none; each `id` unique (§12.3's decision-id rule) and each `reached` in its `to` | R-BTN-116 |
+  | `options` | leg | for `kind: person`: `[{id, reached, grants?}]`, its options when the ticket source posts none; `grants` lists runner legs of the course; each `id` unique (§12.3's decision-id rule) and each `reached` in its `to` | R-BTN-116 |
   | `question_from` | leg | for `kind: person`: `{output, option}`, the output its question is built from and the one of its `options` the output's entries replace | R-BTN-116 |
   | `max_runs` | leg | how often one ticket may run it without a person | R-BTN-63 |
   | `max_queue` | leg | queue depth that raises a warning | R-BTN-79 |
@@ -177,7 +177,8 @@ Designs for this section that are not built are on the proposal page
     leg out: the next leg is a selection's (R-BTN-205), at every station but an end, unless the
     arrival queued a person's leg (R-BTN-116) or the claim left it with none (below).
   - **An arrival left with nothing queued.** When a holder ends its claim at an arrival at a
-    station that is not an end, with no leg queued and no verdict answering that arrival (§9.4),
+    station that is not an end, with no leg queued and no verdict answering that arrival, a failed
+    selection included (R-BTN-205; §9.4),
     Baton queues the person's leg (R-BTN-116) leaving that station, the first the course file
     lists when it declares more than one, in the transaction that accepts the end, and the
     arrival needs no selection. Its question is "what next?", with the leg's own options. Where
@@ -212,7 +213,7 @@ Designs for this section that are not built are on the proposal page
     claims passes every gate then. A person leg (R-BTN-116) may arrive while another leg is
     queued; it is never claimed.
   - **Course changes** to a queued leg and an open want are R-BTN-64's.
-- **R-BTN-205 (the selector chooses the next leg).** `status: specified B-352 B-353 B-354 B-355 B-356`
+- **R-BTN-205 (the selector chooses the next leg).** `status: specified B-352 B-353 B-354 B-355 B-356 B-521 B-522`
   Which leg a ticket runs next, from the station Baton holds, is one function of the course's,
   judged over Baton's record. Who may claim or advance it stays the gates' (§7.2): a verdict is
   never a gate, and nothing that protects work is a selector's to decide.
@@ -352,7 +353,8 @@ Designs for this section that are not built are on the proposal page
     its number, `run`: the ticket's runs of that leg, this one included, as `max_runs` counts
     them; the holder hands it to the leg rather than counting them itself. `max_runs` bounds the runs made without a
     person: a person leg's answer (R-BTN-116), an owner's route or an adopt restarts the count
-    of the leg it queues. The traversal record itself is never erased.
+    of the leg it queues, and an answer whose option `grants` a leg that has used its `max_runs`
+    adds one run to it, as an owner's `grant` does (R-BTN-163). The traversal record itself is never erased.
   - The holder pushes a leg's evidence before the `advance` that finishes it, and may pass, on
     the `advance` that starts the next leg, `bars`, tags it bars from the new leg, which only add to the posted bars. A later snapshot
     posting that leg's bars without a tag the holder declared is the discrepancy

@@ -18,7 +18,7 @@ rely on it.
 
 | course | what it does | legs | where it ends |
 |---|---|---|---|
-| `create-pr` | builds a ticket in a PR, gates every review round behind a deterministic test run, reviews it in up to three rounds, fixes, hands the third round's blockers to the owner, merges | implement, run-tests, review, fix, adjudicate, merge, the person legs confirm and decide, and archive | `merged`, `archived` |
+| `create-pr` | builds a ticket in a PR, gates every review round behind a deterministic test run, reviews it in up to three rounds, fixes, hands the third round's blockers to the owner, merges | implement, run-tests, review, fix, adjudicate (until B-524), merge, the person legs confirm and decide, and archive | `merged`, `archived` |
 | `review-pr` | reviews a PR someone else opened, in rounds, and concludes with a summary | review, conclude | `approved` or `concluded` |
 | `bug-report` | traces a reported bug to its cause and the artifact that seeded it, dedupes it by cause, files the fix ticket or folds the report into the one that covers it, weighs prevention | trace, origin, dedupe, file or fold, prevent | `closed` |
 | `draft-ticket` | researches, drafts and files a ticket that prescribes its architecture, tests and requirements | research, draft, check | `filed` |
@@ -95,12 +95,11 @@ Two things in `create-pr` run without an agent (2026-10-24):
   At the course's limit (three by default), the leg that would start another round names
   `decide` (below) instead: the review whose verdict spends the last round and asks for changes
   reaches `reviewed` and names it, and a green `run-tests` at `fixed` with no round left names
-  it rather than `review`. `adjudicate`, which waited at the limit on the owner's answer, has
-  nothing left to wait on: `accept` reaches `adjudicated` itself, and B-524 removes the leg.
-  The gate reuses a recorded
+  it rather than `review`. `accept` reaches `adjudicated` itself, so `adjudicate` has no
+  question to wait on (B-524 takes it out of the course). The gate reuses a recorded
   verdict for that head and default-branch commit. No runner is offered the ticket while it
   waits, and no agent reproduces anything. `accept` merges, `retest` grants exactly one more
-  review round, and `fix` runs a fix first, then `run-tests`, then that one `review`. At `fixed`
+  review round (its option `grants` `review`), and `fix`, which grants it too, runs a fix first, then `run-tests`, then that one `review`. At `fixed`
   the push already did the fix, so `retest`'s review reads that head directly. A fourth round
   still asking for changes asks again. To take the change over by hand, the owner holds the
   ticket.
@@ -123,7 +122,8 @@ question (below); no runner leg starts and no further round is spent while it is
 PR without merging does not cancel the question on a live ticket. If no mapped PR is open, Baton
 keeps the answer and waits for one to open or reopen before starting `fix`. `fix` receives the
 chosen option's text and who answered; the normal test gate and review budget still apply. A
-`fix-<i>` answer grants nothing and is never an approval. A later review can ask a different
+`fix-<i>` answer is never an approval, and grants a review run only where the rounds are
+spent (above). A later review can ask a different
 question, but the same finding and question text after an answer are treated as `changes`.
 
 **No-push fix on a green head (B-449).** On a single home PR, when a completed `fix`
@@ -153,7 +153,8 @@ findings to address and addressed none.
 ```json
 "decide": { "kind": "person", "asks": "owner", "answer_source": "person",
             "from": ["reviewed", "fixed", "adjudicated"], "to": ["reviewed", "fixed", "adjudicated"],
-            "options": [ { "id": "fix", "reached": "reviewed" }, { "id": "retest", "reached": "fixed" },
+            "options": [ { "id": "fix", "reached": "reviewed", "grants": ["review"] },
+                         { "id": "retest", "reached": "fixed", "grants": ["review"] },
                          { "id": "accept", "reached": "adjudicated" } ],
             "question_from": { "output": "review-question", "option": "fix" },
             "label": "The owner decides" }
@@ -163,7 +164,8 @@ When the review that placed the ticket returned a `review-question` output, its 
 options replace `fix` in the question, as `fix-1` to `fix-4`. Each reaches `reviewed`, and `fix`
 runs next with the chosen option's text. `retest` reaches `fixed`, where `run-tests` and then a
 `review` run without a fix. `accept` reaches `adjudicated`, where `merge` runs with the findings
-answered as they stand. With no such output, as after a fix that changed nothing, the question
+answered as they stand, at the head the question was asked about: the head of the last run
+Baton recorded before the answer, which a later push voids, asking again (B-456, B-465). With no such output, as after a fix that changed nothing, the question
 offers `fix`, `retest` and `accept` as they are. Only the owner answers, directly
 (`baton decision answer` or Needs you). An answer in git, or a comment on the PR, is not an
 answer. `decide` declares no expiry: an unanswered question waits under Needs you until the

@@ -5,7 +5,7 @@ topics: [courses, scheduling]
 owns: {}
 prs: []
 title: "B-353 — Leg selection on the runner: running a selector, the default selector, chaining and re-verification"
-depends_on: [B-352]
+depends_on: [B-352, B-521]
 parent: B-351
 tags: [roadmap-item]
 project: baton
@@ -18,7 +18,7 @@ order: 105
 
 **Spec:** [R-BTN-205](../spec/BATON_SPEC/05-courses.md#sec-5-3) (*The selector*, *The default selector*, *Who runs it*), [R-BTN-72](../spec/BATON_SPEC/08-runners.md#sec-8-3) (the result shapes, *Selecting*, the bounded run), [R-BTN-106](../spec/BATON_SPEC/08-runners.md#sec-8-3) (the channel verbs), [R-BTN-133](../spec/BATON_SPEC/08-runners.md#sec-8-4) (the wrapper's `select` call), [R-BTN-63](../spec/BATON_SPEC/05-courses.md#sec-5-3) (an advance starts only the verdict's leg), [R-BTN-71](../spec/BATON_SPEC/05-courses.md#sec-5-3), [R-BTN-5 / R-BTN-34](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-5) (re-verification of the selection), [R-BTN-89](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-5) (a result's `not_before`), [R-BTN-134](../spec/BATON_SPEC/05-courses.md#sec-5-1) and [R-BTN-127](../spec/BATON_SPEC/11-people.md#sec-11-3).
 
-**Depends on:** B-352 (the verdict routes and the `ctx` core answers with).
+**Depends on:** B-352 (the verdict routes and the `ctx` core answers with), B-521 (the person's `next` the runner sends, on the same `decide()` path).
 
 ### Why
 

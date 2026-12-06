@@ -82,7 +82,7 @@ Not built either, each a design its rule below still states:
 
     | Disposition | What follows the raise |
     |---|---|
-    | `interrupt` | The leg ends `released:cannot-finish:<class>` with `error: {type, message}`, `message` free text under §12.3. The retry policy routes the ticket (R-BTN-122, R-BTN-195). |
+    | `interrupt` | The leg ends `released:cannot-finish:<class>` with `error: {type, message}`, `message` free text under §12.3. R-BTN-122's retry policy routes the ticket, or R-BTN-195 a routed `error.needs-person`. |
     | `suspend` | The raise is recorded and returns; the condition stays open under Needs you (R-BTN-163), and nothing waits on it |
     | `notify` | The raise is recorded and returns at once, and the leg goes on |
 
@@ -210,7 +210,6 @@ Not built either, each a design its rule below still states:
       A change to the compared state closes the question and lifts only its own block.
       Raising it spends no run, round or grant. Unaccepted posts, runner explanations and
       changes outside Baton's record do not change the comparison.
-
     - **Every other core condition** is a `notify` condition `baton.<sub>`, where `<sub>` is the
       reason the rule that raises it names. Every rule that raises one names it; nothing else
       lists them.
@@ -252,7 +251,7 @@ Not built either, each a design its rule below still states:
 
 ### 7.4 Retries
 
-- **R-BTN-122 / R-BTN-23 (retries: the default handler of `error`).** `status: partly B-11` `status: partly B-11` The retry policy handles
+- **R-BTN-122 / R-BTN-23 (retries: the default handler of `error`).** `status: partly B-11 B-523` `status: partly B-11` The retry policy handles
   every `interrupt` condition but an `error.needs-person` that R-BTN-195 routes to a person's leg.
   - **State.** Attempts are counted **per ticket and leg**, with §9's rules for what counts as a
     failed attempt, in `leg_attempts`: repository, ticket, leg, `attempts`, `retry_after` and

@@ -21,8 +21,10 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 - **2026-12-06 — A question for the owner is a person's leg (owner-question routing).**
   Rules changed: R-BTN-116, R-BTN-63, R-BTN-83, R-BTN-71, R-BTN-72, R-BTN-205, R-BTN-69, R-BTN-195, R-BTN-160, R-BTN-122, R-BTN-163, R-BTN-131.
   R-BTN-116: a person's leg's own `options`; `question_from`, which builds the question from an
-  inline `std:review-question@1` output; *Which question*, the order of a question's sources
-  (built from an output, an `error.needs-person`'s message, "what next?", else posted), Baton's
+  inline `std:review-question@1` output; an option's `grants`, one more run of a leg that has used
+  its `max_runs` (R-BTN-63), which `decide`'s `fix` and `retest` give `review` at the round
+  limit; *Which question*, the order of a question's sources (an `error.needs-person`'s
+  message, one built from an output, "what next?", else posted), Baton's
   own question's id, and its text served from the record (§13's `ticket_questions` gains `source`
   and `run_id`; §14's Needs-you read serves `source`, `text` and option labels); a runner leg's
   finishing `advance` may name a person's leg as `next`, which Baton queues with `next_source:
@@ -67,6 +69,13 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
   D3's interim touches R-BTN-63, R-BTN-71, R-BTN-72, R-BTN-205 and §6.6, not one sentence;
   `adjudicate` leaves `create-pr` (B-524), since `accept` reaches `adjudicated` itself; and an
   older sync's `decisions` are refused after 30 days without one, as B-189's migration does.
+  Open for the owner: where `run-tests-unreachable` asks at `pr-open`, which `decide` does not
+  leave under D1. Review round 3, the last, found that nothing granted the review run `retest`
+  and `fix` give at the round limit (now an option's `grants`, R-BTN-63), that B-465 bound every
+  `accept` to a head only a merge's question carried (now the head of the last recorded run
+  before the answer), that a failed selection counted as no verdict, that G-BTN-73 and two
+  Decisions lines still ruled out every inferred or result-named leg, and that the tickets
+  sharing `course-pr.ts` and the runner's `decide()` lacked dependencies; each is fixed.
 - **2026-12-06 — Claim check verdicts and the forge-check policy knob leave (B-503).**
   Rules changed: R-BTN-153 (advance and end ignore legacy `exit_status`) and R-BTN-188 (current policy reads omit
   `outbox.forge-check` without rewriting stored versions or their hashes). The conclusions map no
@@ -4950,9 +4959,10 @@ working until the stated condition holds, then removes it.
   `fix-question-<n>`, `review-rounds-<n>` and `run-tests-unreachable` — at a station `decide`
   leaves (`reviewed`, `fixed`, `adjudicated`) to `decide` queued there. The moved question is
   Baton's own (R-BTN-116): id `decide-<n>`; a review question's built from the review run's
-  output (`source: output`), the others with `source: migrated`, `decide`'s `label` as text and
-  the posted decision's link as `url`. A `run-tests-unreachable` open at `pr-open` stays as it is
-  until the owner rules where it goes (B-524). A review question's options become `fix-<i>`,
+  output (`source: output`), the others with `source: migrated`, `decide`'s `label` as text. A
+  `run-tests-unreachable` open at `pr-open` is not moved: the sync keeps posting it and Baton
+  keeps it, the one posted decision left, until the owner rules where it goes, which B-524 needs
+  before it is built. A review question's options become `fix-<i>`,
   `review-rounds`' `round` and the fix question's `review` become `retest`, `merge` becomes
   `accept`, `run-tests-unreachable`'s `skip` becomes `retest` with the gate waived, and `fix`
   stays `fix`; `owner` and `park` have no counterpart and are left out. An answered decision is

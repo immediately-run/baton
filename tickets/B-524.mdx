@@ -5,7 +5,7 @@ topics: [baton]
 owns: {}
 prs: []
 title: B-524 — Retire posted owner decisions and migrate the open ones to decide
-depends_on: [B-521, B-522, B-56]
+depends_on: [B-521, B-522, B-523, B-456, B-465, B-56]
 tags: [roadmap-item]
 project: baton
 repos: [baton]
@@ -16,7 +16,7 @@ description: The sync stops posting review-question, fix-question, review-rounds
 
 **Spec:** [§4.4](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-4) (no `stations[].decisions`), [R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3) (*Core's own decisions are the only owner decisions*), `create-pr` in [the standard courses](../docs/standard-courses.mdx), and the migration under *Migrations the implementation still carries* in [the history](../spec/BATON_SPEC_HISTORY.md), which also drops an older sync's `decisions` (`decisions-dropped`).
 
-**Depends on:** B-521, B-522, B-56 (it changes `cli/decisions.mjs` and `src/core/blocks.ts` too: land it first and build on it).
+**Depends on:** B-521, B-522, B-523 and B-456 (each changes `src/defaults/course-pr.ts`), B-465 (which reads `review-rounds` answers until this cut-over), B-56 (it changes `cli/decisions.mjs` and `src/core/blocks.ts` too: land it first and build on it).
 
 ## Why
 

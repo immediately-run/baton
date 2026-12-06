@@ -5,7 +5,7 @@ topics: [courses, scheduling]
 owns: {}
 prs: []
 title: B-356 — The standard courses' selectors, and removing readiness and the holder's next
-depends_on: [B-352, B-353, B-120]
+depends_on: [B-352, B-353, B-120, B-521]
 parent: B-351
 tags: [roadmap-item]
 project: baton
@@ -18,7 +18,7 @@ order: 110
 
 **Spec:** [R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8) (*Their selectors*), [R-BTN-74](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2) (a station function returns no readiness and no `not_before`), [R-BTN-70](../spec/BATON_SPEC/05-courses.md#sec-5-3), [R-BTN-83](../spec/BATON_SPEC/05-courses.md#sec-5-3), [R-BTN-110](../spec/BATON_SPEC/05-courses.md#sec-5-5) (`std:git.readiness@1` retired), [§4.4](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-4) (the board post's `stations`), [R-BTN-76](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-3).
 
-**Depends on:** B-352, B-353, B-120; B-291 removes the `resource` advice prerequisite and block.
+**Depends on:** B-352, B-353, B-120, B-521 (the interim it retires); B-291 removes the `resource` advice prerequisite and block.
 
 ### Why
 
@@ -28,7 +28,7 @@ The owner, 2026-11-26: "the station function should not assume that Git is the c
 
 1. **Selectors for the branching standard courses**, create-pr first (`pr-open` → run-tests, review or fix; `reviewed` → review, fix, adjudicate, merge or the person's leg `decide`; `fixed` → run-tests or `decide`, where a result names `decide` today, R-BTN-116), then review-pr, create-spec and any other with a station of more than one leg out. Each branching leg returns its verdict as an inline output (R-BTN-108) its selector reads.
 2. **Station functions** return no readiness and no `not_before`; `std:git.readiness@1` and the board post's `next_leg`, `next_source` and `next` go; the sync posts facts, bars, the question, `needs` and `course_data`.
-3. **Remove what the selector replaced:** the holder's `next` in `decide()` and the leg scripts; the `next` the sync's `std:arrival@1` carries for a fact leg (R-BTN-203), the course file's `arrives.next` being the one source; the person's leg a result names (R-BTN-116's interim, retired with the selector); `next_source` `course`, `marker`, `inferred` and `holder` (a migration); readiness rows.
+3. **Remove what the selector replaced:** the holder's `next` in `decide()` and the leg scripts; the `next` the sync's `std:arrival@1` carries for a fact leg (R-BTN-203), the course file's `arrives.next` being the one source; the person's leg a result names (R-BTN-116's interim from B-521, retired with the selector, amending in the same PR R-BTN-116's *Queued by a leg's result*, R-BTN-63's `next?`, R-BTN-72, R-BTN-205, R-BTN-71 and §6.6 rule 1, and rewriting S-BTN-389); `next_source` `course`, `marker`, `inferred` and `holder` (a migration); readiness rows.
 4. **Docs:** `docs/standard-courses.mdx` gains each course's selector; `docs/context/vocabulary.mdx` already names `selector`, `verdict` and `selection want`.
 
 ### Trust

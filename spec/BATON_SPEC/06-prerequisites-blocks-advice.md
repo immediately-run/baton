@@ -259,7 +259,7 @@ Not built, each a design its rule below still states:
 
 ### 6.4 People
 
-- **R-BTN-116 (a person's leg: the one way a course waits on a person).** `status: partly B-352 B-521` A leg may be `"kind":
+- **R-BTN-116 (a person's leg: the one way a course waits on a person).** `status: partly B-352 B-521 B-522 B-523` A leg may be `"kind":
   "person"` with `"asks": <label>` (who answers; matches `^[a-z][a-z0-9-]{0,31}$`). No runner is
   offered it or may claim or advance into it (rule `person`), and no claim ever runs it: the ticket
   waits unheld while it is queued, and the leg may also arrive while another leg is queued
@@ -296,7 +296,7 @@ Not built, each a design its rule below still states:
     builds from an output (above); "what next?" for an arrival left with nothing queued
     (R-BTN-83); else the one the ticket source posts. Baton's own has the id `<leg>-<n>`, `n` counting the
     times the leg has been queued on the ticket (§12.3's decision-id rule), no `url`, and the
-    leg's own options but as the output replaces one. Baton records it in `ticket_questions` with
+    leg's own options, the output replacing one only in the question built from it. Baton records it in `ticket_questions` with
     its source and the run whose output or end holds its text, serves that text from the record,
     drawn as text (§10.4), and stores no copy (R-BTN-33). A question the ticket source posts
     while Baton's is in force is dropped and logged `question-dropped`.
