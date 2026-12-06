@@ -262,11 +262,29 @@ describe('the local store', () => {
 describe('a local start', () => {
   it('needs --origin where the address clients use cannot be derived', async () => {
     await expect(main(['--db', ':memory:', '--port', '0'])).rejects.toThrow(/--origin is required/);
-    for (const host of ['0.0.0.0', '0', '::', '::0', '0:0::0', '[::1]', 'example.test']) {
-      await expect(main(['--db', ':memory:', '--port', '8787', '--host', host])).rejects.toThrow(/--origin is required/);
-    }
     expect(['127.0.0.1', '::1', 'localhost', '10.0.0.2'].map(concreteHost)).toEqual([true, true, true, true]);
     expect(concreteHost('fe80::1%eth0')).toBe(false);
+  });
+
+  it('S-BTN-125: a non-loopback bind requires an explicit HTTPS origin before opening the database', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-bind-'));
+    const db = join(dir, 'database');
+    try {
+      for (const host of ['0.0.0.0', '0', '::', '::0', '0:0::0', '[::1]', 'example.test', '127.1', '10.0.0.2', '2001:db8::1']) {
+        const args = ['--db', db, '--host', host];
+        await expect(main(args)).rejects.toThrow(/HTTPS --origin is required/);
+        await expect(main([...args, '--origin', 'http://localhost:8787'])).rejects.toThrow(/HTTPS --origin is required/);
+      }
+      // Stop after argument validation, without opening a socket or database.
+      const args = ['--db', db, '--config', join(dir, 'missing')];
+      await expect(main([...args, '--host', '0.0.0.0', '--origin', 'https://baton.example.test'])).rejects.toThrow('ENOENT');
+      for (const host of ['localhost', '127.0.0.2', '0:0:0:0:0:0:0:1', '::ffff:127.0.0.1']) {
+        await expect(main([...args, '--host', host])).rejects.toThrow('ENOENT');
+      }
+      expect(existsSync(db)).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('refuses an --origin that is not an origin', async () => {
