@@ -4149,3 +4149,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-497 (fix-routing part 1) approved; its merge leg left #694 (40 files under .baton/courses/) for the owner and B-497 is held, with #662, #680 and #696. B-426 approved; merge leg runs. B-413's fix resolved its conflict (unconfirmed). B-427's first run-tests red, B-428's review asked for changes; both in fix. R3-1264 in run-tests
 - **Resolution:** sync run 47648392154
 - **Autonomous handling:** -
+
+## 2026-12-06 13:23 — B-514 filed: a red that is main's waits for main
+
+- **Host:** bering
+- **Tickets:** B-514, B-452, B-351
+- **Why it was needed:** The owner, 2026-12-06, on preventing cases like B-452 (legs spent while main was red): yes to a course wait rather than a core prerequisite. Checked first: B-351's selector is unbuilt (all seven parts open); the sync reads check runs only on PR heads (checksOf), never on main; create-pr's ci wait already suspends a leg until the sync sees checks
+- **Resolution:** #700 files B-514 (compare a red's failures with the default branch; wait like ci instead of fix; the sync reads main's check runs and lifts it; no dependency on B-351); every post-vitest check passes; a watcher merges it once no merge leg runs and main is unchanged
+- **Autonomous handling:** -
