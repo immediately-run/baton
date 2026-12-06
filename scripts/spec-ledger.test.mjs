@@ -1,10 +1,10 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { joinParts, part } from './spec-files.mjs';
-import { basePending, codeTexts, ledgerProblems, pendingBaseRef, pendingIds, PENDING, ruleLedger } from './spec-ledger.mjs';
+import { basePending, codeTexts, ledgerProblems, pendingBaseRef, readPending, PENDING, ruleLedger } from './spec-ledger.mjs';
 
 const SPEC = [
   '## 15. Verification',
@@ -63,7 +63,7 @@ describe('spec ledger (R-BTN-30)', () => {
       'S-BTN-907 no longer needs a pending entry; remove it',
     ]);
     expect(ledgerProblems(ledger, new Set(), new Set(['S-BTN-908']), base)).toEqual([
-      'S-BTN-908 adds to the pending list without a ticket; a new entry is { "id", "ticket" } naming the open ticket that builds it',
+      'S-BTN-908 adds to the pending list without a ticket; its file must name the open ticket that builds it',
     ]);
     evidence[2][1] = "it('S-BTN-908 checks the result', () => {})";
     expect(ledgerProblems(ruleLedger(SPEC, evidence), new Set(), new Set(), base)).toEqual([]);
@@ -147,21 +147,39 @@ describe('spec ledger (R-BTN-30)', () => {
     const ledger = ruleLedger(SPEC, [['src/one.ts', 'R-BTN-1']]);
     const base = new Set(['S-BTN-907']);
     const open = new Set(['B-338']);
-    const tagged = pendingIds('["S-BTN-907", { "id": "S-BTN-908", "ticket": "B-338" }]');
-    expect(tagged).toEqual(new Map([['S-BTN-907', null], ['S-BTN-908', 'B-338']]));
+    const entries = (ticket) => new Map([['S-BTN-907', null], ['S-BTN-908', ticket]]);
+    const tagged = entries('B-338');
     expect(ledgerProblems(ledger, new Set(), tagged, base, open)).toEqual([]);
-    expect(ledgerProblems(ledger, new Set(), pendingIds('["S-BTN-907", "S-BTN-908"]'), base, open)).toEqual([
-      'S-BTN-908 adds to the pending list without a ticket; a new entry is { "id", "ticket" } naming the open ticket that builds it',
+    expect(ledgerProblems(ledger, new Set(), entries(null), base, open)).toEqual([
+      'S-BTN-908 adds to the pending list without a ticket; its file must name the open ticket that builds it',
     ]);
     for (const ticket of ['B-1', 'B-9999']) { // a done ticket and a missing one are both absent from `open`
-      expect(ledgerProblems(ledger, new Set(), pendingIds(`["S-BTN-907", { "id": "S-BTN-908", "ticket": "${ticket}" }]`), base, open)).toEqual([
+      expect(ledgerProblems(ledger, new Set(), entries(ticket), base, open)).toEqual([
         `S-BTN-908 adds to the pending list naming ${ticket}, which is not an open ticket in tickets/`,
       ]);
     }
     // An entry already on the default branch keeps its place, tagged or not.
     expect(ledgerProblems(ledger, new Set(), tagged, new Set(['S-BTN-907', 'S-BTN-908']))).toEqual([]);
-    for (const raw of ['[{ "id": "S-BTN-908" }]', '[{ "id": "S-BTN-908", "ticket": "B-338", "x": 1 }]', '["S-BTN-908", { "id": "S-BTN-908", "ticket": "B-338" }]']) {
-      expect(() => pendingIds(raw)).toThrow('unique scenario ids');
+  });
+
+  it('reads one file per id and rejects malformed records and the obsolete aggregate', () => {
+    const root = mkdtempSync(join(tmpdir(), 'baton-pending-'));
+    try {
+      const dir = join(root, PENDING);
+      expect(readPending(root)).toEqual(new Map());
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, 'S-BTN-907.json'), 'null');
+      writeFileSync(join(dir, 'S-BTN-908.json'), '"B-338"');
+      expect(readPending(root)).toEqual(new Map([['S-BTN-907', null], ['S-BTN-908', 'B-338']]));
+      writeFileSync(join(dir, 'S-BTN-908.json'), '{}');
+      expect(() => readPending(root)).toThrow('S-BTN-908.json: expected null or a JSON ticket id string');
+      writeFileSync(join(dir, 'S-BTN-908.json'), '"B-338"');
+      mkdirSync(join(dir, 'S-BTN-909.json'));
+      expect(() => readPending(root)).toThrow('S-BTN-909.json: expected a regular');
+      writeFileSync(`${dir}.json`, '[]');
+      expect(() => readPending(root)).toThrow('was replaced');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
     }
   });
 
@@ -200,11 +218,39 @@ describe('spec ledger (R-BTN-30)', () => {
       writeFileSync(join(root, 'test', 'one.test.ts'), "describe('S-BTN-907', () => { it('works', () => {}) });\n// S-BTN-908");
       commit();
       expect(basePending(root, 'HEAD', verification)).toEqual(new Set(['S-BTN-908']));
-      writeFileSync(join(root, PENDING), '[]');
+      writeFileSync(join(root, `${PENDING}.json`), '[{"id":"S-BTN-908","ticket":"B-338"}]');
       commit();
-      writeFileSync(join(root, PENDING), '["S-BTN-908"]');
-      expect(basePending(root, 'HEAD', verification)).toEqual(new Set());
-      expect(() => pendingIds('["S-BTN-908", "S-BTN-908"]')).toThrow('unique scenario ids');
+      unlinkSync(join(root, `${PENDING}.json`));
+      expect(basePending(root, 'HEAD', verification)).toEqual(new Set(['S-BTN-908']));
+      mkdirSync(join(root, PENDING));
+      writeFileSync(join(root, PENDING, 'S-BTN-908.json'), 'null');
+      commit();
+      unlinkSync(join(root, PENDING, 'S-BTN-908.json'));
+      expect(basePending(root, 'HEAD', verification)).toEqual(new Set(['S-BTN-908']));
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('B-413: branches retiring different pending scenarios merge without a conflict', () => {
+    const root = mkdtempSync(join(tmpdir(), 'baton-pending-merge-'));
+    const git = (...args) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd: root, encoding: 'utf8', stdio: 'pipe' }).trim();
+    try {
+      git('init', '-q', '-b', 'main');
+      mkdirSync(join(root, PENDING), { recursive: true });
+      const first = `${PENDING}/S-BTN-907.json`;
+      const second = `${PENDING}/S-BTN-908.json`;
+      for (const file of [first, second]) writeFileSync(join(root, file), 'null');
+      git('add', first, second);
+      git('commit', '-qm', 'Both scenarios pending');
+      for (const [branch, file] of [['first', first], ['second', second]]) {
+        git('switch', '-qc', branch, 'main');
+        git('rm', file);
+        git('commit', '-qm', `Retire ${file}`);
+      }
+      git('merge', '--no-edit', 'first');
+      expect(git('diff', '--name-status', 'main', 'HEAD')).toBe(`D\t${first}\nD\t${second}`);
+      expect(readPending(root)).toEqual(new Map());
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -219,12 +265,14 @@ describe('spec ledger (R-BTN-30)', () => {
       const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
       const commit = () => git(origin, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '-am', 'fixture');
       git(origin, 'init', '-q', '-b', 'main');
-      mkdirSync(join(origin, 'spec'));
-      writeFileSync(join(origin, PENDING), '[]');
+      mkdirSync(join(origin, PENDING), { recursive: true });
+      const existing = join(origin, PENDING, 'S-BTN-907.json');
+      writeFileSync(existing, 'null');
       git(origin, 'add', PENDING);
       commit();
       const before = git(origin, 'rev-parse', 'HEAD');
-      writeFileSync(join(origin, PENDING), '["S-BTN-908"]');
+      writeFileSync(join(origin, PENDING, 'S-BTN-908.json'), 'null');
+      git(origin, 'add', PENDING);
       commit();
       git(root, 'clone', '-q', '--depth=1', `file://${origin}`, clone);
       expect(() => git(clone, 'cat-file', '-e', before)).toThrow();
@@ -233,8 +281,8 @@ describe('spec ledger (R-BTN-30)', () => {
       const env = { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/main', GITHUB_EVENT_PATH: event };
       const base = pendingBaseRef(clone, env);
       expect(base).toBe(before);
-      expect(basePending(clone, base, 'unused')).toEqual(new Set());
-      expect(basePending(clone, pendingBaseRef(clone, { ...env, GITHUB_EVENT_NAME: 'pull_request' }), 'unused')).toEqual(new Set(['S-BTN-908']));
+      expect(basePending(clone, base, 'unused')).toEqual(new Set(['S-BTN-907']));
+      expect(basePending(clone, pendingBaseRef(clone, { ...env, GITHUB_EVENT_NAME: 'pull_request' }), 'unused')).toEqual(new Set(['S-BTN-907', 'S-BTN-908']));
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
