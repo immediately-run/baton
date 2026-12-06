@@ -309,7 +309,7 @@ is stale. Never edit it by hand.
 | R-BTN-204 | repository members | [`11-people.md`](BATON_SPEC/11-people.md) | specified | B-338 | — | — |
 | R-BTN-205 | the selector chooses the next leg | [`05-courses.md`](BATON_SPEC/05-courses.md) | specified | B-352, B-353, B-354, B-355, B-356 | — | `test/integration/S-BTN-312.missing-next.test.ts` |
 | R-BTN-368 | release soak | [`11-people.md`](BATON_SPEC/11-people.md) | built | — | `src/core/soak.ts` | `test/integration/S-BTN-368.soak.test.ts`, `test/unit/soak-cli.test.ts` |
-| R-BTN-369 | a runner's host may route the CLI's forge requests | [`03-repositories-and-forges.md`](BATON_SPEC/03-repositories-and-forges.md) | specified | B-504, B-505 | — | — |
+| R-BTN-369 | a runner's host may route the CLI's forge requests | [`03-repositories-and-forges.md`](BATON_SPEC/03-repositories-and-forges.md) | specified | B-504, B-505 | `src/defaults/forges/host-settings.mjs` | `test/integration/S-BTN-387.host-git.test.ts` |
 
 ## Scenarios
 
