@@ -1028,3 +1028,14 @@ owner's word, the pin went back to `d8f10fc0` the same hour, until the reader fi
   baton --key PUB --max-claims 3` keeps every field it does not name (B-409, R-BTN-58's re-grants). The released CLI
   0.1.4, the only one an owner key runs here, has no `--max-claims`, and the dashboard shows the bound without editing
   it; the gap is a CLI release, not a ticket.
+
+## 2026-12-06 — A Dibber pin bump leaves Baton's own create-pr legs behind
+
+- **Evidence:** #690 (Dibber 0.6.0) and #718 (B-516, Dibber 0.7.0) each regenerated `.baton/courses/standard-*` but
+  not Baton's copy in `.baton/courses/create-pr/legs/*.mjs`. Each time the hand rule (Baton's create-pr legs equal
+  the standard ones but for `adjudicate.md`, `merge.md` and `review.md`) stopped every hand merge until a resync PR
+  (#709, then a second) copied them over. #697's green suite was thrown away when #718 landed during it.
+- **Lesson:** **after any PR that regenerates the standard course bundles, compare Baton's create-pr legs with
+  `standard-create-pr` before starting a hand-merge suite.**
+- **What changed:** the bering supervisor resyncs before the queue; regenerating Baton's own legs with the standard
+  ones belongs in the regeneration script, a ticket for the owner to file or decline.

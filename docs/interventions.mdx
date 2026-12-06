@@ -4341,3 +4341,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** #690 (Dibber 0.6.0) left Baton's create-pr legs unlike the standard ones, which stops every hand merge
 - **Resolution:** Full suite green at two workers on 38ec83b6 (484 files, 4406 tests); merged under guard 0 as 544fdde2. #697's suite runs on main 544fdde2 merged in
 - **Autonomous handling:** -
+
+## 2026-12-06 21:44 — #718 left the create-pr legs behind again; second resync
+
+- **Host:** bering
+- **Tickets:** B-516
+- **Why it was needed:** #697's suite was green on 6f5a7440 (21:43), but main moved to 57b86312 meanwhile: #718 (B-516, Dibber 0.7.0) regenerated the standard bundles without Baton's create-pr legs, so land.sh stopped on the legs check (exit 5)
+- **Resolution:** queue.sh restarted: a second resync PR (branch fix/resync-create-pr-legs-1206), full suite at two workers, merge under guard 0; then #697 onward. Lesson added
+- **Autonomous handling:** -
