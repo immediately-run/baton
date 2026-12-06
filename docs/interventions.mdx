@@ -4277,3 +4277,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** Both PRs asked the owner; both tickets are stranded at fixed
 - **Resolution:** The owner, 2026-12-06 in this session: #666 (a) no alarm repair on sync-want polls; #653 (a) Needs you only. Posted on each PR as a relayed answer, marked a claim until Baton records it; applying them waits on the reopening (item 4)
 - **Autonomous handling:** -
+
+## 2026-12-06 17:07 — Dependency answers; reopening route blocked by the sync pin
+
+- **Host:** bering
+- **Tickets:** B-502, B-513, B-493, B-116, B-412, B-400, B-371, B-394, B-56
+- **Why it was needed:** The owner, 2026-12-06: the dependency stops as recommended; reopen the stranded tickets by a prepared change the owner pushes from their own login (fixed-by-hand)
+- **Resolution:** owner resolve go-on: B-502, B-513. #710 (merged) added depends_on B-493 → B-492 and B-116 → B-56; after its sync, owner resolve depend for both (now waiting for dependencies). B-412 go-on waits for #696. Reopening: prep/B-400 (07fac1ac) records answer (a); stopped there, because the sync pinned at d8f10fc0 has no pr-pushed fact (fixed-by-hand), so an owner push would not requeue the ticket either; put back to the owner (land by hand, wait, or mixed)
+- **Autonomous handling:** -
