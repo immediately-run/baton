@@ -858,15 +858,6 @@ describe('merge preflight against a fake home forge', () => {
 });
 
 describe('S-BTN-385: a red shared by the default branch waits for its CI', () => {
-  beforeEach(async () => {
-    await setup(true, 3);
-    for (const leg of ['run-tests', 'merge']) {
-      cpSync(join(source, `.baton/courses/standard-create-pr/legs/${leg}.mjs`), join(home, coursePath, `legs/${leg}.mjs`));
-    }
-    gitText(home, 'commit', '-qam', 'Use shipped gate and merge preflight', '--allow-empty');
-    gitText(home, 'push', '-q', 'origin', 'main');
-  });
-
   function defaultChecks(sha: string, ...conclusions: (string | null)[]) {
     forge!.routes[`/repos/${CODE_REPO}/commits/${sha}/check-runs`] = { check_runs: conclusions.map((conclusion) => ({ conclusion })) };
   }
@@ -890,6 +881,7 @@ if (failures.length) {
   }
 
   it.each(['run-tests', 'merge'] as const)('%s suspends, and sync queues a fresh test only after moved green CI', async (leg) => {
+    await setup(true, 3);
     if (leg === 'merge') await review('approve', async () => { await openForReview(); readPrHead(); await sync(); });
     else {
       readPrHead();
@@ -928,6 +920,7 @@ if (failures.length) {
   });
 
   it.each(['candidate-only', 'no-default-checks', 'repair'] as const)('%s keeps the ordinary gate routing', async (kind) => {
+    await setup(true, 3);
     breakMain(kind === 'no-default-checks' ? [] : ['failure']);
     if (kind === 'candidate-only') pushFiles(branch, { 'new-failure': 'new\n' });
     if (kind === 'repair') {
@@ -939,6 +932,24 @@ if (failures.length) {
     const result = await stub('run-tests', 'pr-open', true);
     expect(result).toMatchObject(kind === 'repair' ? { tests: 'green', next: 'review' } : { tests: 'red', next: 'fix' });
     expect(result).not.toHaveProperty('suspend');
+  });
+
+  it('queues fix for sibling CI red even when the home gate red is shared', async () => {
+    await setup(true, 3, true);
+    await sync();
+    expect((await run('implement')).outcome).toMatchObject({ end_reason: 'suspended:pr-open' });
+    breakMain();
+    await sync();
+    expect(await station()).toEqual({ station: 'pr-open', next_leg: 'run-tests' });
+    sibling!.checks[0].conclusion = 'failure';
+    expect((await run('run-tests')).outcome).toMatchObject({ end_reason: 'suspended:pr-open' });
+    expect(gitText(remote, 'show', '-s', '--format=%B', branch)).toContain('Baton-Default-Red: yes');
+    readPrHead();
+    await sync();
+    expect(await station()).toEqual({ station: 'pr-open', next_leg: 'fix' });
+    // A sibling-only correction need not make a code change in the home checkout.
+    vi.stubEnv('TEST_FIX_NOOP', '1');
+    expect((await run('fix')).outcome).toMatchObject({ end_reason: 'suspended:fixed' });
   });
 });
 

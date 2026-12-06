@@ -1055,7 +1055,8 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
     let placed = (fact.state === 'open' ? questionPlacement : undefined) ?? fixedPlacement ?? placeOf(fact, graph, bounds, false, input);
     const tip = home.length === 1 ? home[0].commits?.at(-1)?.sha : undefined;
     const waiting = tip && counted.get(home[0])?.find((m) => m.defaultRed && m.sha === journal[0]?.evidence);
-    if (waiting && fact.state === 'open' && !questionPlacement && answers.get(UNREACHABLE) !== 'skip') {
+    // A reproduced home failure never excuses a red check on a sibling PR.
+    if (waiting && ci !== 'red' && fact.state === 'open' && !questionPlacement && answers.get(UNREACHABLE) !== 'skip') {
       const { station, path } = position ?? placed;
       const ready = tip !== waiting.sha || (ctx.defaultHead != null && waiting.base !== ctx.defaultHead
         && ctx.defaultChecks != null && siblingCiOf([{ checks: ctx.defaultChecks }]) === 'green');

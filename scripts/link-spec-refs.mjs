@@ -125,7 +125,7 @@ const TOKEN = /(?<![\w/.-])BATON_SPEC(?![\w/.-])|\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*
 
 /** Rewrite one page's text. `page` is its repository-relative path, for the links' relative
  *  paths. Answers the new text, the citations linked and the ones that could not be mapped. */
-export function rewrite(text, page, targets) {
+export function rewrite(text, page, targets, gateFailures) {
   const fm = frontmatterBlock(text);
   const body = text.slice(fm.length);
   let tree;
@@ -302,7 +302,14 @@ export function rewrite(text, page, targets) {
   })(tree);
 
   let out = body;
-  for (const e of edits.sort((a, b) => b.start - a.start)) out = out.slice(0, e.start) + e.replacement + out.slice(e.end);
+  for (const e of edits.sort((a, b) => b.start - a.start)) {
+    out = out.slice(0, e.start) + e.replacement + out.slice(e.end);
+    // Report each rewrite, including repeats, without offsets or surrounding prose.
+    if (gateFailures) {
+      const fingerprint = createHash('sha256').update(JSON.stringify([body.slice(e.start, e.end), e.replacement])).digest('hex');
+      gateFailures.push({ name: `link-spec-refs: ${page}`, fingerprint });
+    }
+  }
   return { text: fm + out, linked, unmapped };
 }
 
@@ -332,16 +339,13 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   for (const page of pages) {
     if (!existsSync(join(REPO, page))) { errors.push(`${page}: no such file`); continue; }
     const before = readFileSync(join(REPO, page), 'utf8');
-    const r = rewrite(before, page, targets);
+    const r = rewrite(before, page, targets, check && process.env.BATON_GATE_FAILURES ? gateFailures : undefined);
     if (r.error) errors.push(r.error);
     for (const u of r.unmapped) unmapped.push(`${page}:${u.line}: ${u.ref} — not a section the index lists; left as it is`);
     if (r.text === before) continue;
     due++;
     links += r.linked.length;
-    if (check) {
-      console.log(`${page}: ${r.linked.length} citation(s) to link`);
-      gateFailures.push({ name: `link-spec-refs: ${page}`, fingerprint: createHash('sha256').update(before).update('\0').update(r.text).digest('hex') });
-    }
+    if (check) console.log(`${page}: ${r.linked.length} citation(s) to link`);
     else writeFileSync(join(REPO, page), r.text);
   }
   for (const u of unmapped) console.log(`? ${u}`);

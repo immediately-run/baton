@@ -91,24 +91,26 @@ function previousConflict(ctx: LegCtx): string | undefined {
   }
 }
 
-/** B-495: the red the ticket's last home gate recorded, read from Baton's record: the newest
- *  finished `run-tests` run in `previous_attempts` and the marker its close passed as evidence —
+/** B-495/B-514: the red the ticket's last home gate recorded: the newest finished
+ *  `run-tests` (or a shared-red merge preflight) and the marker its close passed as evidence —
  *  never a marker found on the branch, which an agent can write. A review round since, a green
  *  gate, a marker this checkout cannot read, or one off the branch's history means none. */
-function recordedRed(ctx: LegCtx, head: string): { marker: string; tree: string } | undefined {
+function recordedRed(ctx: LegCtx, head: string): { marker: string; tree: string; defaultRed: boolean } | undefined {
   for (const attempt of ctx.previous_attempts ?? []) {
     for (const leg of [...attempt.legs].reverse()) {
       if (leg.outcome !== 'finished') continue;
       if (leg.leg === 'review' || leg.leg === 'review-resolution' || leg.leg === 'adjudicate') return undefined;
-      if (leg.leg !== 'run-tests') continue;
+      if (leg.leg !== 'run-tests' && leg.leg !== 'merge') continue;
       const marker = leg.evidence;
       if (typeof marker !== 'string' || !/^[0-9a-f]{40}$/.test(marker)) return undefined;
       try {
         if (!isAncestor(ctx.checkout, marker, head)) return undefined;
         const trailers = trailersOf(gitAt(ctx.checkout, ['show', '-s', '--format=%B', marker]));
         const tree = trailers['Baton-Tested-Tree'];
+        const defaultRed = trailers['Baton-Default-Red'] === 'yes';
+        if (leg.leg === 'merge' && !defaultRed) return undefined;
         return trailers['Baton-Tests'] === 'red' && typeof tree === 'string' && (tree === 'conflict' || /^[0-9a-f]{40}$/.test(tree))
-          ? { marker, tree } : undefined;
+          ? { marker, tree, defaultRed } : undefined;
       } catch { return undefined; }
     }
   }
@@ -406,14 +408,21 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       // B-495: the red Baton recorded, never a marker on the branch, names the tree a fix must
       // change. When the candidate is still that tree, B-231's check holds whatever markers anyone
       // has pushed since: a hand-written red naming another tree no longer switches it off.
-      const lastRed = redEdge && pushes && !ownerFix && outcome === 'clean' && !resolution ? recordedRed(ctx, head) : undefined;
+      const recorded = (redEdge || otherRepos.length > 0) && pushes && !ownerFix && outcome === 'clean' && !resolution
+        ? recordedRed(ctx, head) : undefined;
+      const siblingFix = otherRepos.length > 0 && recorded?.defaultRed
+        && (recorded.marker === head || recorded.marker === preparation?.sha);
+      if (siblingFix) {
+        text = `${text ?? ''}\n\nThe home gate's red marker records a failure shared by the default branch. For a red sibling PR, follow the sibling CI instructions; do not fix the shared failure in the home PR.\n`;
+      }
+      const lastRed = redEdge && !recorded?.defaultRed ? recorded : undefined;
       const now = lastRed ? gitAt(ctx.checkout, ['rev-parse', `${merged}^{tree}`]).trim() : undefined;
       const unchangedSinceRed = !!lastRed && now === lastRed.tree;
       preparedFix = { branch, oid: merged, start: head, conflict: resolution,
         mayWait: !resolution && outcome === 'clean' && (ctx.claim?.station === 'reviewed' || !!ownerFix)
           && (red['Baton-Tests'] === 'green' || (!!ownerFix && !failedGate && !preparation)),
         mustPush: !!pushes && (unchangedSinceRed
-          || (!!(failedGate || preparation || (redEdge && !ownerFix && otherRepos.length === 0)) && !changedCandidate)) };
+          || (!siblingFix && !!(failedGate || preparation || (redEdge && !ownerFix && otherRepos.length === 0)) && !changedCandidate)) };
       // B-495: a fix after a red home gate whose candidate is no longer the tree that red tested —
       // a push since, by anyone (a person, a supervisor under a runner's login, an earlier claim),
       // or a default-branch move that changes the merge — has something for the gate to judge

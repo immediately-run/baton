@@ -3044,14 +3044,16 @@ function recordedRed(ctx, head) {
     for (const leg of [...attempt.legs].reverse()) {
       if (leg.outcome !== "finished") continue;
       if (leg.leg === "review" || leg.leg === "review-resolution" || leg.leg === "adjudicate") return void 0;
-      if (leg.leg !== "run-tests") continue;
+      if (leg.leg !== "run-tests" && leg.leg !== "merge") continue;
       const marker = leg.evidence;
       if (typeof marker !== "string" || !/^[0-9a-f]{40}$/.test(marker)) return void 0;
       try {
         if (!isAncestor(ctx.checkout, marker, head)) return void 0;
         const trailers = trailersOf(gitAt(ctx.checkout, ["show", "-s", "--format=%B", marker]));
         const tree = trailers["Baton-Tested-Tree"];
-        return trailers["Baton-Tests"] === "red" && typeof tree === "string" && (tree === "conflict" || /^[0-9a-f]{40}$/.test(tree)) ? { marker, tree } : void 0;
+        const defaultRed = trailers["Baton-Default-Red"] === "yes";
+        if (leg.leg === "merge" && !defaultRed) return void 0;
+        return trailers["Baton-Tests"] === "red" && typeof tree === "string" && (tree === "conflict" || /^[0-9a-f]{40}$/.test(tree)) ? { marker, tree, defaultRed } : void 0;
       } catch {
         return void 0;
       }
@@ -3305,7 +3307,15 @@ The stub left an in-progress merge on ${branch}: resolve its conflicts first, re
       const preparation = unchangedPreparations(commits, markers).get(head);
       const failedTree = preparation?.tree ?? red["Baton-Tested-Tree"];
       const changedCandidate = merged !== head && (failedGate || preparation) && (failedTree && failedTree !== "conflict" ? gitAt(ctx.checkout, ["rev-parse", `${merged}^{tree}`]).trim() !== failedTree : !!red["Baton-Tested-Base"] && red["Baton-Tested-Base"] !== base && failedTree === "conflict");
-      const lastRed = redEdge && pushes && !ownerFix && outcome === "clean" && !resolution ? recordedRed(ctx, head) : void 0;
+      const recorded = (redEdge || otherRepos.length > 0) && pushes && !ownerFix && outcome === "clean" && !resolution ? recordedRed(ctx, head) : void 0;
+      const siblingFix = otherRepos.length > 0 && recorded?.defaultRed && (recorded.marker === head || recorded.marker === preparation?.sha);
+      if (siblingFix) {
+        text = `${text ?? ""}
+
+The home gate's red marker records a failure shared by the default branch. For a red sibling PR, follow the sibling CI instructions; do not fix the shared failure in the home PR.
+`;
+      }
+      const lastRed = redEdge && !recorded?.defaultRed ? recorded : void 0;
       const now = lastRed ? gitAt(ctx.checkout, ["rev-parse", `${merged}^{tree}`]).trim() : void 0;
       const unchangedSinceRed = !!lastRed && now === lastRed.tree;
       preparedFix = {
@@ -3314,7 +3324,7 @@ The stub left an in-progress merge on ${branch}: resolve its conflicts first, re
         start: head,
         conflict: resolution,
         mayWait: !resolution && outcome === "clean" && (ctx.claim?.station === "reviewed" || !!ownerFix) && (red["Baton-Tests"] === "green" || !!ownerFix && !failedGate && !preparation),
-        mustPush: !!pushes && (unchangedSinceRed || !!(failedGate || preparation || redEdge && !ownerFix && otherRepos.length === 0) && !changedCandidate)
+        mustPush: !!pushes && (unchangedSinceRed || !siblingFix && !!(failedGate || preparation || redEdge && !ownerFix && otherRepos.length === 0) && !changedCandidate)
       };
       if (lastRed && now && now !== lastRed.tree) {
         const fixHead = gitAt(ctx.checkout, ["ls-remote", "--heads", "origin", `refs/heads/${branch}`]).trim().split("	")[0];

@@ -889,7 +889,7 @@ function stationsPr(ctx) {
     let placed = (fact.state === "open" ? questionPlacement : void 0) ?? fixedPlacement ?? placeOf(fact, graph, bounds, false, input);
     const tip = home.length === 1 ? home[0].commits?.at(-1)?.sha : void 0;
     const waiting = tip && counted.get(home[0])?.find((m) => m.defaultRed && m.sha === journal[0]?.evidence);
-    if (waiting && fact.state === "open" && !questionPlacement && answers.get(UNREACHABLE) !== "skip") {
+    if (waiting && ci !== "red" && fact.state === "open" && !questionPlacement && answers.get(UNREACHABLE) !== "skip") {
       const { station, path } = position ?? placed;
       const ready = tip !== waiting.sha || ctx.defaultHead != null && waiting.base !== ctx.defaultHead && ctx.defaultChecks != null && siblingCiOf([{ checks: ctx.defaultChecks }]) === "green";
       placed = at(station, path, [{ leg: "run-tests", state: ready ? "ready" : "waiting", waiting_on: ready ? null : DEFAULT_CI }]);
