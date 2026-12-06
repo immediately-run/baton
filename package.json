@@ -30,8 +30,9 @@
     "baton": "dist/baton.mjs"
   },
   "scripts": {
-    "test": "npm run lint && BATON_SKIP_QUINT=1 vitest run && npm run model:links && npm run check:api && npm run check:spec && npm run check:wiki && node scripts/link-spec-refs.mjs --check",
+    "test": "BATON_SKIP_QUINT=1 vitest run && npm run check:static",
     "pretest": "npm run build:ui",
+    "check:static": "npm run lint && npm run model:links && npm run check:api && npm run check:spec && npm run check:wiki && node scripts/link-spec-refs.mjs --check",
     "test:full": "rm -rf test/.traces && vitest run && npm run model:links && npm run traces && npm run model:quick",
     "test:baton": "vitest run",
     "pretest:baton": "npm run build:ui",
