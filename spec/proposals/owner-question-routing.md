@@ -5,7 +5,8 @@ description: "Legs that need the owner's choice strand tickets: a fix runs befor
 
 # Proposal — a question for the owner is a person leg
 
-**Status:** proposal, not built, no owner decision yet (the decisions are at the end). Written on
+**Status:** proposal, not built. The owner decided D1, D7 and the sync pin on 2026-12-06; D2 to
+D6 are open (the decisions are at the end). Written on
 2026-12-06 by the bering supervising session at the owner's request, for a dedicated session to
 turn into a spec amendment and tickets ([its handoff](../../docs/plans/handoff-2026-12-06-owner-question-routing.mdx)).
 It supersedes the unwritten proposal of
@@ -145,7 +146,7 @@ the pin is a `.github/` change and the owner's call. Until the pin moves or Part
             "to": ["reviewed", "fixed", "adjudicated"], "label": "The owner decides" }
 ```
 
-Its options (D1, recommended; not yet decided): **fix** reaches `reviewed` and queues `fix` with
+Its options (D1, decided 2026-12-06): **fix** reaches `reviewed` and queues `fix` with
 the answer as its input, as B-437's answer does today. **retest** reaches `fixed` and queues
 `run-tests`, then `review`, granting one review run where the rounds are spent (it replaces
 `review-rounds`' `round` and the fix question's `review`). **accept** reaches `adjudicated` and
@@ -242,10 +243,11 @@ Scenario ids come from the scan when the tickets are written (R-BTN-31).
 
 ## Decisions for the owner
 
-- **D1 — `decide`'s options:** fix, retest and accept, from `reviewed`, `fixed` and
-  `adjudicated`, with no park option (recommended; asked on 2026-12-06, not yet answered). The
-  alternatives: fix, retest and park, which needs a new rule letting an answer set a hold; or fix
-  and retest only, which leaves `review-rounds` as a posted decision.
+- **D1 — `decide`'s options: decided.** Fix, retest and accept, from `reviewed`, `fixed` and
+  `adjudicated`, with no park option. The owner, 2026-12-06, in the owner-question routing
+  session: "Take the recommendations for D1 and D7". Rejected: fix, retest and park, which needed a
+  new rule letting an answer set a hold; and fix and retest only, which left `review-rounds` as a
+  posted decision.
 - **D2 — expiry:** none (recommended), or expire to park after N days.
 - **D3 — before the selector:** let a leg's result queue a person leg (recommended, retired with
   R-BTN-205); or wait for B-351.
@@ -255,6 +257,9 @@ Scenario ids come from the scan when the tickets are written (R-BTN-31).
   Part 2.
 - **D6 — the cut-over:** migrate open posted questions to `decide` (recommended), or answer them
   first and switch on an empty set.
-- **D7 — the in-flight work:** rework B-456, B-465 and B-474 onto `decide` as the table under
-  *In-flight work* says, and close #574 and #586 unmerged once their tickets are rewritten
-  (recommended); or land B-456 now and move it at the cut-over (D6).
+- **D7 — the in-flight work: decided.** Rework B-456, B-465 and B-474 onto `decide` as the
+  table under *In-flight work* says, and close #574 and #586 unmerged once their tickets are
+  rewritten. The owner, 2026-12-06, in the same words as D1. Rejected: landing B-456 now and
+  moving it at the cut-over.
+- **The sync pin: decided.** Move `baton-sync.yml`'s CLI pin from `d8f10fc0` to `main` now, so the
+  interim questions work until Part 5 retires them. The owner, 2026-12-06: "move the pin now".
