@@ -5,7 +5,7 @@ description: "Legs that need the owner's choice strand tickets: a fix runs befor
 
 # Proposal — a question for the owner is a person leg
 
-**Status:** proposal, not built. The owner decided D1 to D3, D7 and the sync pin on 2026-12-06; D4 to
+**Status:** proposal, not built. The owner decided D1 to D4, D7 and the sync pin on 2026-12-06; D5 and
 D6 are open (the decisions are at the end). Written on
 2026-12-06 by the bering supervising session at the owner's request, for a dedicated session to
 turn into a spec amendment and tickets ([its handoff](../../docs/plans/handoff-2026-12-06-owner-question-routing.mdx)).
@@ -256,8 +256,11 @@ Scenario ids come from the scan when the tickets are written (R-BTN-31).
   leg, and Baton queues it and never offers it to a runner: one sentence in R-BTN-116, retired
   when R-BTN-205's selector is built. The owner, 2026-12-06, in the owner-question routing session,
   chose "Allow it now (Recommended)". Rejected: waiting for B-351.
-- **D4 — no-next results:** queue the course's person leg (recommended); or refuse such a result
-  as `error.contract-output`.
+- **D4 — no-next results: decided.** A runner leg's result with no next leg at a station that is
+  not an end, in a course that declares a person leg from that station, queues that leg with the
+  question "what next?"; a course with no such leg keeps `baton.missing-next`. The owner,
+  2026-12-06, in the owner-question routing session, chose "Queue the person leg (Recommended)".
+  Rejected: refusing such a result as `error.contract-output`.
 - **D5 — `needs_person`:** build Part 4 now, or leave autonomous legs as they are and rely on
   Part 2.
 - **D6 — the cut-over:** migrate open posted questions to `decide` (recommended), or answer them
