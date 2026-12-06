@@ -4261,3 +4261,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** The owner-question routing session reports: #704 moved the sync CLI pin to 6d4dbc8c on the owner's word; main's REST PR reader (B-269) then needed about 500 GitHub requests per sync and refused at its cap, so syncs from 15:03 to the revert posted no board (this session's 15:18 dispatch among them); #706 moved it back to d8f10fc0 (4b2163e7), and the 15:30 UTC sync advanced
 - **Resolution:** None here. The review and fix questions stay unplaced until the reader fits its budget; the owner is weighing a GraphQL allowlist in fieldhouse. B-380's review-question-5, posted under the newer pin, is checked against the board
 - **Autonomous handling:** -
+
+## 2026-12-06 17:00 — Runner drained for concurrency 3; B-492 approved
+
+- **Host:** bering
+- **Tickets:** B-421, B-497, B-496, B-477, B-452, B-492
+- **Why it was needed:** The owner, 2026-12-06: Concurrency 3 while the hand-merge queue runs (twice stopped for memory beside four legs); and yes to landing B-492 (#677) by hand at 0.1.8
+- **Resolution:** SIGTERM to 4097271 (drain: legs in flight finish, no new claims). restart-c3.sh starts ~/factory/bin/start-runner-f7a69036-fhee7f5c9-c3.sh (the c4 script with --concurrency 3, same pins) in tmux 0:1 when it exits, then queue.sh (resync #709, then #697, #694, #696, #680, #662). #677 follows: the B-492 history entry restored and the version 0.1.8. Back to the c4 script after the queue
+- **Autonomous handling:** -
