@@ -5,7 +5,7 @@ topics: [baton]
 owns: {}
 prs: []
 title: "B-465 — Whether a PR may merge is decided in code from Baton's record, never by the merge agent"
-depends_on: []
+depends_on: [B-521, B-456]
 updated: 2026-12-02
 tags: [roadmap-item]
 project: baton
@@ -18,7 +18,7 @@ repos: [baton]
 
 **Spec:** [BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) (the standard courses: the review gate, `adjudicate` and `merge`).
 
-**Depends on:** none. **Related:** B-110, the review-rounds gate; B-438 and B-454, the first two tickets it stopped; B-461 (the stub's own pushes).
+**Depends on:** B-521 (`decide`, whose `accept` replaces `review-rounds`' `merge`, D7 of [the owner-question routing proposal](../spec/proposals/owner-question-routing.md)) and B-456 (the head an `accept` binds; both change the merge stub, so B-456 lands first). **Related:** B-110, the review-rounds gate; B-438 and B-454, the first two tickets it stopped; B-461 (the stub's own pushes).
 
 ### What is wrong today
 
@@ -30,9 +30,9 @@ Then the decision is made again, by a model. `merge.md` tells the agent not to m
 
 1. **The stub decides, in code.** Before the merge agent starts, the merge stub computes from Baton's record, not the forge's text, whether the PR's tested head may merge:
    - the preflight (as today) is green on that exact head against the current default branch; and
-   - the latest review of that head approved it, **or** the latest `review-rounds-<n>` answer is `merge` and no review after round `n` raised a blocking finding.
+   - the latest review of that head approved it, **or** the owner's latest `decide` answer is `accept`, the head it admits (the head of the last run Baton recorded before the answer, as the standard courses and B-456 say) is that exact head, and no review after that answer raised a blocking finding (until B-524's cut-over, a `review-rounds-<n>` answer `merge` counts the same way).
 
-   Anything else ends the leg `error.blocked`, naming which condition failed. The verdicts come from Baton's record of the review legs' outputs (the claim's `previous_attempts` or its successor), never from a comment, a ticket line or a PR body.
+   An `accept` that admits no head (answered where the last run tested none, as at `pr-open` with several PRs) makes the stub merge nothing and ask again: it returns a `merge-question` saying so and names `decide` (B-456). Anything else ends the leg `error.blocked`, naming which condition failed. The verdicts come from Baton's record of the review legs' outputs (the claim's `previous_attempts` or its successor), never from a comment, a ticket line or a PR body.
 2. **The stub merges.** On a yes, the stub merges the tested head itself, the way the repository merges, with the forge's expected-head check, and verifies delivery (the merge commit is an ancestor of the default branch). A moved head or base ends the leg `error.transient`, as a moved base does today.
 3. **The agent only closes.** The agent starts after the merge, to close the ticket and file the should-fix follow-up, as `merge.md` already says. `merge.md` loses "No blocking finding is open on the PR" and the merging steps; it says the stub has merged, and that the agent never reverts or reopens that.
 4. **Several repositories.** A ticket whose PRs span repositories (its `repos:`) is decided per PR the same way. If that is more than this ticket can carry, the stub merges the home PR and the rest is filed, named here.
@@ -40,17 +40,17 @@ Then the decision is made again, by a model. `merge.md` tells the agent not to m
 
 ### Trust
 
-The decision reads only Baton's record, served with the claim: the reviews' recorded verdicts and the owner's answers through `baton owner resolve`. Forge text never enters it, so no pusher or commenter can merge or stop a PR by writing a line. The stub merges with the leg's own forge access, only the head it tested, and never force-pushes.
+The decision reads only Baton's record, served with the claim: the reviews' recorded verdicts and the owner's recorded `std:decision@1` answers to `decide`. Forge text never enters it, so no pusher or commenter can merge or stop a PR by writing a line. The stub merges with the leg's own forge access, only the head it tested, and never force-pushes.
 
 ### Invariants
 
 - A model never decides whether a PR may merge.
-- A `merge` answer covers only the reviews up to its round, never a later blocking finding.
+- An `accept` answer covers only the reviews before it, never a later blocking finding.
 - Nothing merges that the preflight did not test green on the exact head and base.
 
 ### Exit criteria
 
-- [ ] A test: a ticket at `adjudicated` by an owner's `merge` answer, with a blocking finding still marked on the forge, is merged by the stub, and the agent is started only to close.
+- [ ] A test: a ticket at `adjudicated` by an owner's `accept` answer, with a blocking finding still marked on the forge, is merged by the stub, and the agent is started only to close.
 - [ ] A test: a blocking finding from a review after the answered round, or no recorded answer, ends the leg `error.blocked` and merges nothing.
 - [ ] A test: a head or base that moves after the preflight merges nothing and ends `error.transient`.
 - [ ] `merge.md` changed in both `create-pr` copies; the bundles rebuilt; Baton's create-pr legs equal the standard ones.

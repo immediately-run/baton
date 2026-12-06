@@ -361,7 +361,9 @@ route, with the events and fields the table lists for it, is
     forge's origin. Pages are requested at the base URL as they are at the forge's. Requests
     count against the budget of the forge's host (R-BTN-96), and the rate headers the base URL
     answers are read as the forge's. Links drawn for people stay under `web_base` (R-BTN-92).
-    The CLI makes no such request through the forge's own command-line client.
+    The CLI makes no such request through the forge's own command-line client. GitHub's sync reads its owned PRs' detail
+    with the fixed GraphQL documents of `src/shared/githubSyncQueries.mjs` (B-517), at `/graphql` beside the base URL
+    (`/api/graphql` for one ending `/api/v3`), and over REST where that endpoint answers 403 or 404 with requests left.
   - **The token file.** The CLI reads it at each request and sends its content as it would send
     `<FORGE>_TOKEN`, ignoring that variable and `GH_TOKEN`, so a token replaced in the file is
     used from the next request. The file holds one line of 1 to 256 printable ASCII characters
