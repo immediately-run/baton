@@ -114,7 +114,8 @@ delivery.
      prefix carrying it is refused. Without `replaces`, the handler is filed beside whatever
      routes the ticket: the retry policy, or, for an `error.needs-person` that R-BTN-195 routes
      to a person's leg, that leg, which the policy never sees (R-BTN-122). With it, the handler's restart (`retry`,
-     `route:<leg>` or `park`) decides in the policy's place, and the leg ends blocked on the
+     `route:<leg>` or `park`) decides in the policy's place, except for an `error.needs-person`
+     its leg routes to a person's leg, where the person's leg wins (R-BTN-195), and the leg ends blocked on the
      condition as a `suspend` would. That end is B-59's wait and the restart's check against the
      owners' bounds is B-11's: whichever of B-58, B-59 and B-11 lands last wires them, and until
      then a `replaces` binding is refused by `baton course test --bindings`, naming the missing

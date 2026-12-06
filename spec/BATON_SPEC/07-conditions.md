@@ -136,7 +136,8 @@ Not built either, each a design its rule below still states:
     R-BTN-160 says, resting at the run's departure (§9.4), but it is no failed attempt and sets
     no hold: the retry policy never sees it (R-BTN-122), and Baton queues the person's leg in
     the transaction that accepts the end, `next_source: baton` (R-BTN-83), in place of the leg
-    that raised it. The question is the error's `message` (R-BTN-116). Raised in any other run,
+    that raised it. The question is the error's `message` (R-BTN-116). No handler a course binds
+    to the type (R-BTN-161) replaces this routing. Raised in any other run,
     or by a leg that declares no `needs_person`, it is a non-retryable failure as R-BTN-122
     says.
   - **The raise.** `interact` is refused on the channel with the reason when the leg is

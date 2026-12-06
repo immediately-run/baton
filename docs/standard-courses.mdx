@@ -137,7 +137,8 @@ answer. Red heads and changes spanning repositories keep their existing gate beh
 
 **The owner decides (`decide`).** `create-pr`'s second person leg
 ([R-BTN-116](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-4)) asks the owner when a
-review or a fix finds only the owner's findings open. No runner is offered it. A `review` that
+review or a fix finds only the owner's findings open, when a merge needs a person to land the
+change, and when the test gate cannot choose between PRs. No runner is offered it. A `review` that
 answers `owner` reaches `reviewed` and names `decide` as its next leg (B-437, above); a `fix` that
 pushes nothing on a green head names it at `fixed` (B-449, above), rather than ending with no
 next leg. Baton queues `decide` in the transaction that accepts the arrival, so no `fix`
@@ -148,15 +149,20 @@ there. `fix` declares `"needs_person": "decide"`: a fix that needs the owner's a
 get it in its session ends with `error.needs-person`, the question as the error's message, rather
 than noting the question in the PR body and proceeding; Baton queues `decide` with that question
 ([R-BTN-195](../spec/BATON_SPEC/07-conditions.md#sec-7-1)). B-231's no-push check still blocks a fix that had ordinary
-findings to address and addressed none.
+findings to address and addressed none. A `merge` that declines because a person must land
+the change returns a `merge-question` output (`std:owner-question@1`) naming the head it tested,
+reaches `adjudicated` and names `decide`, whose question is that output's text with its own
+options (B-456).
 
 ```json
 "decide": { "kind": "person", "asks": "owner", "answer_source": "person",
-            "from": ["reviewed", "fixed", "adjudicated"], "to": ["reviewed", "fixed", "adjudicated"],
+            "from": ["pr-open", "reviewed", "fixed", "adjudicated"],
+            "to": ["reviewed", "fixed", "adjudicated"],
             "options": [ { "id": "fix", "reached": "reviewed", "grants": ["review"] },
                          { "id": "retest", "reached": "fixed", "grants": ["review"] },
                          { "id": "accept", "reached": "adjudicated" } ],
-            "question_from": { "output": "review-question", "option": "fix" },
+            "question_from": [ { "output": "review-question", "option": "fix" },
+                               { "output": "merge-question" } ],
             "label": "The owner decides" }
 ```
 
@@ -221,12 +227,11 @@ ticket with PRs both at home and elsewhere passes only when the home marker and 
 CI are both green. With no PR branch at home and a `repos:` naming another repository, the stub
 runs nothing and leaves no marker: it suspends with `review` next, and the sync places the ticket
 from that CI. Only a ticket with several PRs at home, which the gate cannot choose between,
-waits on the owner's `decide` where `decide` leaves its station (`reviewed`, `fixed`,
-`adjudicated`). A `retest` answer to that question is the owner's waiver: it
-reaches `fixed`, where the gate passes without testing and a `review` follows, and the merge
-preflight skips the live home candidate.
-{/* Open: this wait also arises at `pr-open`, which `decide` does not leave (D1: from `reviewed`,
-    `fixed`, `adjudicated`). The owner decides whether `decide` also leaves `pr-open`. */}
+waits on the owner's `decide`, at `pr-open` as at the later stations. A `retest` answer to that
+question is the owner's waiver: it reaches `fixed`, where the gate passes without testing and a
+`review` follows, and the merge preflight skips the live home candidate. At `pr-open`, `fix`
+reaches `reviewed` and runs a fix, and `accept` reaches `adjudicated` and merges unreviewed, on
+the owner's word.
 
 **Review may run under the credential that wrote the change.** `review` names nothing in
 `no_chain_from` ([R-BTN-106](../spec/BATON_SPEC/08-runners.md#sec-8-3)): each leg runs in its own

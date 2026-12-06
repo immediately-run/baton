@@ -9,12 +9,12 @@ depends_on: [B-521, B-522, B-523, B-456, B-465, B-56]
 tags: [roadmap-item]
 project: baton
 repos: [baton]
-description: The sync stops posting review-question, fix-question, review-rounds and run-tests-unreachable; core drops an older sync's stations[].decisions; a migration moves each open one to a queued decide. D6 of the owner-question routing proposal.
+description: The sync stops posting review-question, fix-question, review-rounds and run-tests-unreachable; core refuses a post carrying stations[].decisions; a migration moves each open one to a queued decide. D6 of the owner-question routing proposal.
 ---
 
 **Brief:** the owner, 2026-12-06 (in the owner-question routing session), deciding D6 of [the proposal](../spec/proposals/owner-question-routing.md): "Migrate open questions (Recommended)".
 
-**Spec:** [§4.4](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-4) (no `stations[].decisions`), [R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3) (*Core's own decisions are the only owner decisions*), `create-pr` in [the standard courses](../docs/standard-courses.mdx), and the migration under *Migrations the implementation still carries* in [the history](../spec/BATON_SPEC_HISTORY.md), which also drops an older sync's `decisions` (`decisions-dropped`).
+**Spec:** [§4.4](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-4) (no `stations[].decisions`), [R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3) (*Core's own decisions are the only owner decisions*), `create-pr` in [the standard courses](../docs/standard-courses.mdx), and the migration under *Migrations the implementation still carries* in [the history](../spec/BATON_SPEC_HISTORY.md).
 
 **Depends on:** B-521, B-522, B-523 and B-456 (each changes `src/defaults/course-pr.ts`), B-465 (which reads `review-rounds` answers until this cut-over), B-56 (it changes `cli/decisions.mjs` and `src/core/blocks.ts` too: land it first and build on it).
 
@@ -24,10 +24,10 @@ The sync still posts four owner questions as decisions in `stations[].decisions`
 
 ## What to build
 
-1. **The sync stops posting.** `src/defaults/course-pr.ts` loses `reviewQuestionDecision`, `fixQuestionDecision`, `roundsDecision` and `unreachableDecision`; the legs that ask route to `decide` instead: the review spending the last round with changes left names `decide`, a green `run-tests` at `fixed` with no round left names `decide` rather than `review`, and `run-tests` facing several home PRs names `decide`, whose `retest` to that question is the owner's waiver (the gate passes untested, a review follows, the merge preflight skips the live home candidate). `adjudicate` leaves `create-pr`: `accept` reaches `adjudicated` itself.
-2. **Core drops what an older sync posts**, as the migration entry says: the rest of a post that still carries `stations[].decisions` is accepted, the `decisions` dropped and logged `decisions-dropped`, until no post has carried one for 30 days, then refused `invalid-params`; no owner decision opens. `ticket_decisions` then holds `baton:no-progress` and `implement-dependency-<n>` alone.
-3. **The migration** (a new numbered file in `src/migrations/`): each open posted decision on a live `create-pr` ticket moves to `decide` queued at the ticket's station with the same question, options mapped as the history entry says (`fix-<i>`, `retest`, `accept`; `run-tests-unreachable`'s `skip` to `retest` with the gate waived). `owner` and `park` have no counterpart and are left out. An answered decision moves nothing; a ticket an earlier `park` answer held stays held.
-4. **Open, for the owner before this is built:** `run-tests-unreachable` also arises at `pr-open`, which `decide` does not leave under D1. Either `decide` also leaves `pr-open`, or that case asks some other way.
+1. **The sync stops posting.** `src/defaults/course-pr.ts` loses `reviewQuestionDecision`, `fixQuestionDecision`, `roundsDecision` and `unreachableDecision`; the legs that ask route to `decide` instead: the review spending the last round with changes left names `decide`, a green `run-tests` at `fixed` with no round left names `decide` rather than `review`, and `run-tests` facing several home PRs names `decide`, at `pr-open` as at the later stations (`decide` now leaves `pr-open`), whose `retest` to that question is the owner's waiver (the gate passes untested, a review follows, the merge preflight skips the live home candidate). `adjudicate` leaves `create-pr`: `accept` reaches `adjudicated` itself.
+2. **Core refuses a post carrying `stations[].decisions`** `invalid-params` (§4.4), in the same release as the sync change, so every sync is upgraded with the cut-over (the owner, 2026-12-06: "Refuse at once"); no owner decision opens. `ticket_decisions` then holds `baton:no-progress` and `implement-dependency-<n>` alone.
+3. **The migration** (a new numbered file in `src/migrations/`): each open posted decision on a live `create-pr` ticket moves to `decide` queued at the ticket's station, its question `decide-<n>` as the migration entry says, options mapped as the history entry says (`fix-<i>`, `retest`, `accept`; `run-tests-unreachable`'s `skip` to `retest` with the gate waived). `owner` and `park` have no counterpart and are left out. An answered decision moves nothing; a ticket an earlier `park` answer held stays held.
+4. **`decide` leaves `pr-open`** (the owner, 2026-12-06: "decide leaves pr-open (Recommended)"), so an open `run-tests-unreachable` there moves like the rest, and `create-pr`'s `decide` gains `pr-open` in its `from`.
 
 ### Exit criteria
 

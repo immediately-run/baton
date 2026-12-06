@@ -281,16 +281,17 @@ Not built, each a design its rule below still states:
     shows it on the leg's Needs-you entry; a question posted for a ticket whose queued leg is
     not a person's is dropped and logged `question-dropped`. If the ticket loops back to the same
     leg, its previous answer stays in history and does not close the new question.
-  - **A question from a leg's output.** A person's leg may declare `"question_from": {"output":
-    <name>, "option": <id>}`, naming one of its own `options`. When the leg becomes the queued
-    leg, Baton builds its question from the output of that name, of schema
-    `std:review-question@1` and inline (R-BTN-108), that the run whose arrival placed the ticket
-    at its station returned. Its options are the leg's own, with the named option replaced by
-    one option per entry of the output's `options`, `<option>-<i>` (from 1), each reaching the
-    named option's outcome and shown with the entry's text, the output's `recommended` entry
-    marked; the output's `finding` and `question` are its text. The leg's text never adds an
-    option or chooses an outcome: the course does. When that run returned no such output, one
-    of another schema or a pointer (R-BTN-108), Baton builds no question from it.
+  - **A question from a leg's output.** A person's leg may declare `"question_from"`, a list of
+    `{"output": <name>, "option"?: <id>}`, each `option` one of its own `options`. When the leg
+    becomes the queued leg, Baton builds its question from the first entry whose output the run
+    whose arrival placed the ticket at its station returned inline (R-BTN-108), of schema
+    `std:review-question@1` for an entry with an `option` and `std:owner-question@1` for one
+    without. The output's `finding` and `question` are the question's text. An entry with an
+    `option` replaces that option with one option per entry of the output's `options`,
+    `<option>-<i>` (from 1), each reaching the named option's outcome and shown with the entry's
+    text, the output's `recommended` entry marked; one without leaves the leg's own options. The
+    leg's text never adds an option or chooses an outcome: the course does. When that run
+    returned none of the named outputs inline in its schema, Baton builds no question from it.
   - **Which question.** A queued person's leg has at most one question, the first that applies:
     the `message` of the `error.needs-person` that queued the leg (R-BTN-195); the one Baton
     builds from an output (above); "what next?" for an arrival left with nothing queued
