@@ -32,6 +32,7 @@
 import { readFileSync, readdirSync, statSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createHash } from 'node:crypto';
 import { createProcessor } from '@mdx-js/mdx';
 import { headingId } from '@immediately-run/mdx-plugins';
 import { frontmatterBlock } from './lib/stripFrontmatter.mjs';
@@ -327,6 +328,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   let links = 0;
   const unmapped = [];
   const errors = [];
+  const gateFailures = [];
   for (const page of pages) {
     if (!existsSync(join(REPO, page))) { errors.push(`${page}: no such file`); continue; }
     const before = readFileSync(join(REPO, page), 'utf8');
@@ -336,12 +338,18 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     if (r.text === before) continue;
     due++;
     links += r.linked.length;
-    if (check) console.log(`${page}: ${r.linked.length} citation(s) to link`);
+    if (check) {
+      console.log(`${page}: ${r.linked.length} citation(s) to link`);
+      gateFailures.push({ name: `link-spec-refs: ${page}`, fingerprint: createHash('sha256').update(before).update('\0').update(r.text).digest('hex') });
+    }
     else writeFileSync(join(REPO, page), r.text);
   }
   for (const u of unmapped) console.log(`? ${u}`);
   for (const e of errors) console.error(`✗ ${e}`);
   if (check) {
+    if (due && !errors.length && process.env.BATON_GATE_FAILURES) {
+      writeFileSync(process.env.BATON_GATE_FAILURES, JSON.stringify(gateFailures), { flag: 'wx' });
+    }
     console.log(due ? `link-spec-refs: ${due} page(s) have citations to link — run node scripts/link-spec-refs.mjs` : `link-spec-refs OK — ${pages.length} page(s), nothing to link; ${unmapped.length} citation(s) not mapped`);
     process.exit(due || errors.length ? 1 : 0);
   }

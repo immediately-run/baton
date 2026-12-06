@@ -8,8 +8,10 @@ import { configDefaults, defineConfig, type Plugin } from 'vitest/config';
 import { cloudflareTest } from '@cloudflare/vitest-plugin';
 import { exportJWK, generateKeyPair } from 'jose';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { resolve, dirname } from 'node:path';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { resolve, dirname, matchesGlob } from 'node:path';
+import type { Reporter } from 'vitest/reporters';
+import { GATE_FILES, GATE_REPORT } from './src/defaults/gate-failures.ts';
 import { makeKey } from './test/lib/sshKeys.ts';
 import type { Config } from './src/core/ports.ts';
 import nodeTestProject from './tsconfig.test-node.json' with { type: 'json' };
@@ -159,8 +161,27 @@ const bindings = {
  *  assertion reads this: a hung test fails later, not never. */
 const testTimeout = 30_000;
 
+const gateReport = process.env[GATE_REPORT];
+const gateFiles: string[] = JSON.parse(process.env[GATE_FILES] || '[]');
+const includeGateFiles = (patterns: string[]) => gateFiles.length
+  ? gateFiles.filter((file) => patterns.some((pattern) => matchesGlob(file, pattern))) : patterns;
+const gateReporter: Reporter = {
+  onTestRunEnd(modules, errors, reason) {
+    if (!gateReport || errors.length || reason !== 'failed' || modules.some((m) => m.errors().length)) return;
+    const failures = modules.flatMap((m) => [...m.children.allTests('failed')].flatMap((t) => {
+      const result = t.result();
+      if (result.state !== 'failed') return [];
+      const name = `${m.project.name}: ${t.fullName}`;
+      return result.errors.map((e) => ({ file: m.relativeModuleId, name,
+        fingerprint: sha(JSON.stringify([e.name, e.message?.replaceAll(import.meta.dirname, '<checkout>')])) }));
+    }));
+    if (failures.length) writeFileSync(gateReport, JSON.stringify(failures), { flag: 'wx' });
+  },
+};
+
 export default defineConfig({
   test: {
+    ...(gateReport ? { reporters: ['default', gateReporter] } : {}),
     projects: [
       {
         // B-91: `testVars` — the same vars, no seeded owner keys, and the test Access audience
@@ -176,7 +197,7 @@ export default defineConfig({
           testTimeout,
           globalSetup: ['./test/global-setup.ts'],
           setupFiles: ['./test/setup.ts'],
-          include: ['test/**/*.test.ts'],
+          include: includeGateFiles(['test/**/*.test.ts']),
           exclude: [...NODE_ONLY, ...LOAD_TEST, 'test/ui/**', 'test/unit/local-event-archive.test.ts'],
         },
       },
@@ -189,7 +210,7 @@ export default defineConfig({
           environment: 'node',
           globalSetup: ['./test/global-setup.ts'],
           setupFiles: ['./test/setup.ts'],
-          include: ['test/integration/**/*.test.ts', 'test/unit/mirror.test.ts', 'test/unit/runner-protocol.test.ts', 'test/unit/local-event-archive.test.ts', ...(RUN_LOAD_TEST ? LOAD_TEST : []), ...NODE_ONLY, ...SCRIPT_TESTS],
+          include: includeGateFiles(['test/integration/**/*.test.ts', 'test/unit/mirror.test.ts', 'test/unit/runner-protocol.test.ts', 'test/unit/local-event-archive.test.ts', ...(RUN_LOAD_TEST ? LOAD_TEST : []), ...NODE_ONLY, ...SCRIPT_TESTS]),
           exclude: [...configDefaults.exclude, ...QUINT_TESTS],
           provide: { localConfig: { ...testVars(wranglerVars()), ...bindings } as Config },
         },
@@ -204,7 +225,7 @@ export default defineConfig({
           name: 'ui',
           testTimeout,
           environment: 'jsdom',
-          include: ['test/ui/**/*.test.{ts,tsx}'],
+          include: includeGateFiles(['test/ui/**/*.test.{ts,tsx}']),
         },
       },
     ],

@@ -857,6 +857,91 @@ describe('merge preflight against a fake home forge', () => {
   });
 });
 
+describe('S-BTN-385: a red shared by the default branch waits for its CI', () => {
+  beforeEach(async () => {
+    await setup(true, 3);
+    for (const leg of ['run-tests', 'merge']) {
+      cpSync(join(source, `.baton/courses/standard-create-pr/legs/${leg}.mjs`), join(home, coursePath, `legs/${leg}.mjs`));
+    }
+    gitText(home, 'commit', '-qam', 'Use shipped gate and merge preflight', '--allow-empty');
+    gitText(home, 'push', '-q', 'origin', 'main');
+  });
+
+  function defaultChecks(sha: string, ...conclusions: (string | null)[]) {
+    forge!.routes[`/repos/${CODE_REPO}/commits/${sha}/check-runs`] = { check_runs: conclusions.map((conclusion) => ({ conclusion })) };
+  }
+
+  function breakMain(checks: (string | null)[] = ['failure']) {
+    const base = pushFiles('main', {
+      'package.json': '{"scripts":{"test":"node test.cjs"}}',
+      'broken': 'default\n',
+      'test.cjs': `const fs = require('node:fs');
+const filter = JSON.parse(process.env.BATON_GATE_FILES || '[]');
+if (filter.length && JSON.stringify(filter) !== '["test.cjs"]') throw Error('wrong file filter');
+const failures = ['broken', 'new-failure'].filter((f) => fs.existsSync(f) && fs.readFileSync(f, 'utf8')).map((name) => ({ file: 'test.cjs', name, fingerprint: 'a'.repeat(64) }));
+if (failures.length) {
+  fs.writeFileSync(process.env.BATON_GATE_FAILURES, JSON.stringify(failures));
+  console.log(failures.map((f) => f.name).join(', '));
+  process.exitCode = 1;
+}`,
+    });
+    defaultChecks(base, ...checks);
+    return base;
+  }
+
+  it.each(['run-tests', 'merge'] as const)('%s suspends, and sync queues a fresh test only after moved green CI', async (leg) => {
+    if (leg === 'merge') await review('approve', async () => { await openForReview(); readPrHead(); await sync(); });
+    else {
+      readPrHead();
+      await sync();
+      await run('implement');
+    }
+    const base = breakMain();
+    if (leg === 'run-tests') await sync();
+    const rest = leg === 'merge' ? 'reviewed' : 'pr-open';
+    const result = await run(leg);
+    expect(result.outcome, result.log.join('\n')).toMatchObject({ end_reason: `suspended:${rest}` });
+    expect(await end()).toMatchObject({ end_detail: expect.stringContaining(`${base}: test.cjs: broken`) });
+    const marker = gitText(remote, 'show', '-s', '--format=%B', branch);
+    expect(marker).toContain(`Reproduced at default ${base}`);
+    expect(marker).toContain('Baton-Default-Red: yes');
+    expect(forge!.merge.attempts).toBe(0);
+    readPrHead();
+    defaultChecks(base, 'success');
+    await sync();
+    const next = () => (board as { stations: Record<string, { next: unknown }> }).stations['T-1'].next;
+    expect(next()).toEqual([{ leg: 'run-tests', state: 'waiting', waiting_on: 'default-ci' }]);
+    const moved = pushFiles('main', { 'broken': '' });
+    defaultChecks(moved, 'failure');
+    await sync();
+    expect(next()).toEqual([{ leg: 'run-tests', state: 'waiting', waiting_on: 'default-ci' }]);
+    defaultChecks(moved, null);
+    await sync();
+    expect(next()).toEqual([{ leg: 'run-tests', state: 'waiting', waiting_on: 'default-ci' }]);
+    defaultChecks(moved, 'success');
+    await sync();
+    expect(next()).toEqual([{ leg: 'run-tests', state: 'ready', waiting_on: null }]);
+    expect(await station()).toEqual({ station: rest, next_leg: 'run-tests' });
+    expect((await run('run-tests')).outcome).toMatchObject({ end_reason: `suspended:${rest}` });
+    expect(gitText(remote, 'show', '-s', '--format=%B', branch)).toContain('Baton-Tests: green');
+    expect(await rows("SELECT 1 FROM ticket_history WHERE ticket_id = ? AND leg = 'fix'", ticket)).toEqual([]);
+  });
+
+  it.each(['candidate-only', 'no-default-checks', 'repair'] as const)('%s keeps the ordinary gate routing', async (kind) => {
+    breakMain(kind === 'no-default-checks' ? [] : ['failure']);
+    if (kind === 'candidate-only') pushFiles(branch, { 'new-failure': 'new\n' });
+    if (kind === 'repair') {
+      // Include the actual broken base before repairing it on the PR.
+      gitText(remote, 'update-ref', `refs/heads/${branch}`, gitText(remote, 'rev-parse', 'main'));
+      pushFiles(branch, { 'broken': '' });
+    }
+    readPrHead();
+    const result = await stub('run-tests', 'pr-open', true);
+    expect(result).toMatchObject(kind === 'repair' ? { tests: 'green', next: 'review' } : { tests: 'red', next: 'fix' });
+    expect(result).not.toHaveProperty('suspend');
+  });
+});
+
 it.each([
   { siblingDraft: true, conclusion: null },
   { siblingDraft: true, conclusion: 'failure' },

@@ -6,7 +6,7 @@
     "archived"
   ],
   "short_waits": [
-    "ci"
+    "ci", "default-ci"
   ],
   "test_script": "test",
   "stations": {

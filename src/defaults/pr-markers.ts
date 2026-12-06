@@ -13,6 +13,7 @@
 /** The trailer keys the gate's marker carries (B-110) — the `branch` course's `Baton-Verdict`
  *  family (R-BTN-96) is its own. */
 export const MARKER_KEYS = ['Baton-Tests', 'Baton-Tested', 'Baton-Tested-Base', 'Baton-Claim'] as const;
+export const DEFAULT_CI = 'default-ci';
 
 /** One commit of a PR's branch as a fact adapter reads it, oldest first: its sha, its date, its
  *  first parent, whether it changes no tree (its tree is its first parent's — `empty`), and its
@@ -46,6 +47,7 @@ export interface GateMarker {
   leg?: 'merge';
   /** A verified conflict on the path from approval or adjudication to merge. */
   mergeConflict?: true;
+  defaultRed?: true;
 }
 
 /** A commit message's trailer block, as `git interpret-trailers --parse` reads it: the last
@@ -81,7 +83,8 @@ export function markerOf(c: BranchCommit): GateMarker | null {
   if (c.parent !== tested) return null;
   const base = t['Baton-Tested-Base'];
   const tree = t['Baton-Tested-Tree'];
-  return { sha: c.sha, at: c.at, tests, tested, claim, ...(SHA.test(base ?? '') ? { base } : {}), ...(SHA.test(tree ?? '') ? { tree } : {}) };
+  return { sha: c.sha, at: c.at, tests, tested, claim, ...(SHA.test(base ?? '') ? { base } : {}), ...(SHA.test(tree ?? '') ? { tree } : {}),
+    ...(tests === 'red' && SHA.test(base ?? '') && SHA.test(tree ?? '') && t['Baton-Default-Red'] === 'yes' ? { defaultRed: true } : {}) };
 }
 
 /** Baton's record a marker is judged against (B-110): the legs claims finished with an evidence
@@ -114,6 +117,7 @@ export function verifiedMarkers(commits: BranchCommit[], ticket: string, record:
     const mergeConflict = (r.reached === 'reviewed' || r.reached === 'adjudicated') && m.tests === 'red'
       && trailersOf(commit.message)['Baton-Tested-Tree'] === 'conflict';
     if (r.leg === 'merge') {
+      if (m.defaultRed) return [{ ...m, at: r.finished_at ?? m.at, reached: r.reached, leg: 'merge' as const }];
       if (!mergeConflict) return [];
       return [{ ...m, at: r.finished_at ?? m.at, reached: r.reached, leg: 'merge' as const, mergeConflict: true }];
     }
