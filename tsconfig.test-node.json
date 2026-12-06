@@ -35,6 +35,7 @@
     "test/unit/defaults-cli.test.ts",
     "test/unit/standard-courses.test.ts",
     "test/unit/ticket-state.test.ts",
+    "test/unit/test-rerun.test.ts",
     "test/unit/bounded-git.test.ts",
     "test/integration/S-BTN-104.standard-courses.test.ts",
     "test/integration/S-BTN-105.course-sources.test.ts",

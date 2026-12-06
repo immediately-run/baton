@@ -70,6 +70,18 @@ Two things in `create-pr` run without an agent (2026-10-24):
   Drafts stay in draft until both the home tests (if applicable) and CI on every mapped sibling
   PR head pass. Sync queues `run-tests` to recheck those heads using the leg's forge access and
   mark the drafts ready before review.
+  A repository can opt in to isolated timeout reruns with `test_rerun: { timeout: "<pattern>" }`
+  in its `.baton/baton.json` course entry. Its script must accept a file argument and write
+  JUnit XML to the freshly cleared `BATON_TEST_REPORT` path when set, recording every failure
+  with a message and file. On a red with only matching timeouts in up to five distinct files
+  inside the candidate (relative paths or absolute paths in the full-run checkout), the gate
+  runs the same script separately for each file in a fresh checkout of the recorded merge
+  candidate. Every rerun must pass within the gate's bound, and the gate never starts one that
+  cannot fit within the leg's remaining time. If all pass, the green marker and `host-flaky` run
+  output record the host, files, and rerun times. Otherwise the gate remains red. The review
+  instructions surface the recorded marker's note;
+  the Board shows the latest recoveries and counts recovered runs by file over the last seven
+  days, capped at the latest 1,000 recoveries. Merge preflight does not rerun.
   Setup failures are not verdicts: dependencies
   declared and none installed, a command the script names not found (exit 127) or not
   executable (126), a missing script, or a run longer than the gate's bound fails the leg with no
