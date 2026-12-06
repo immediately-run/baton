@@ -4,9 +4,7 @@ The reference for working on Baton's code and running an instance: the CLI, the 
 commands, credentials, syncs, local runs, deploying, moving and releasing. What Baton is and why it
 exists is in the [README](README.md).
 
-This page moved here from the README on 2026-12-01 unchanged, and parts of it are out of date
-(B-400 lists one: `GITHUB_DISPATCH_TOKEN`, which neither host reads any more). Where it and the
-specification differ, [`spec/BATON_SPEC/`](spec/BATON_SPEC/) wins.
+Where this page and the specification differ, [`spec/BATON_SPEC/`](spec/BATON_SPEC/) wins.
 
 The design is `BATON_SPEC`: [`spec/BATON_SPEC/`](spec/BATON_SPEC/), one file per section, indexed
 by [`spec/BATON_SPEC.md`](spec/BATON_SPEC.md); the work is the tickets in [`tickets/`](tickets/).
@@ -385,9 +383,11 @@ npm run start:local -- --db ./baton.db --port 8787 [--origin <url>] [--admin-key
   wins over `BATON_GITHUB_WEBHOOK_SECRET` in `--config`. Without either, every delivery is refused.
 - `--config` names a JSON object holding the Worker's other variables and secrets — `OIDC_*`,
   `BATON_REPOSITORIES`, `ACCESS_*`, `OWNER_EMAILS`, `BATON_KEYS`, `TOKEN_HASHES`,
-  `CREDENTIALS`, `BATON_GITHUB_WEBHOOK_SECRET`, `GITHUB_DISPATCH_TOKEN` — as strings. Without it every principal is unconfigured: the sync
-  and the owner are refused and no runner token is known, so the example above serves only
-  refusals. Nothing is read from `.dev.vars`, and the test bindings are refused.
+  `CREDENTIALS`, `BATON_GITHUB_WEBHOOK_SECRET`, `BATON_GITHUB_APP_ID`, `BATON_GITHUB_APP_KEY` — as
+  strings. Nothing is read from `.dev.vars`, and the test bindings are refused.
+- For optional GitHub dispatch, set the App ID and PEM private key in `--config` or supply
+  `--github-app-id` and `--github-app-key <file>` (a private file with mode `0600`). Without
+  either setting, GitHub dispatch is off, but scheduled syncs and pulls still work.
 
 One queue runs every request and alarm tick one at a time, as the Durable Object does. A local
 Baton trusts the hooks of the repositories it serves (R-BTN-59): register only repositories

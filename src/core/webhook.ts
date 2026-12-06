@@ -445,14 +445,13 @@ export class Webhooks {
       WHERE d.trailing_at IS NOT NULL AND d.trailing_at <= ? ORDER BY r.id`, now);
     const dispatches: string[] = [];
     for (const { id, wanted, enrolled } of due) {
-      // Preserve the legacy enrolled clock. For other repositories, only attempts count.
-      if (wanted || enrolled) {
-        this.c.store.exec('UPDATE webhook_dispatch SET last_dispatch_at = ?, trailing_at = NULL WHERE repository_id = ?', now, id);
-        if (enrolled) this.c.store.exec(STAMP_UPDATE, now, id);
-      } else {
+      if (!wanted) {
         this.c.store.exec('UPDATE webhook_dispatch SET trailing_at = NULL WHERE repository_id = ?', id);
+        continue;
       }
-      if (wanted) dispatches.push(id);
+      this.c.store.exec('UPDATE webhook_dispatch SET last_dispatch_at = ?, trailing_at = NULL WHERE repository_id = ?', now, id);
+      if (enrolled) this.c.store.exec(STAMP_UPDATE, now, id);
+      dispatches.push(id);
     }
     return dispatches;
   }
