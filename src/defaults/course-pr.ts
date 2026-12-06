@@ -10,7 +10,7 @@ import type { ForgeRegistration } from './forges/types';
 import type { PostedDecision, PostedStation } from '../core/board';
 import type { SourceTicket } from './tickets-markdown';
 import type { Step } from '../core/graph';
-import { contentHeads, gateOfBranch, unchangedPreparations, verifiedMarkers, type BranchCommit, type GateMarker, type RecordedLeg } from './pr-markers';
+import { DEFAULT_CI, contentHeads, gateOfBranch, unchangedPreparations, verifiedMarkers, type BranchCommit, type GateMarker, type RecordedLeg } from './pr-markers';
 import { blockingCount, FIX_START, FIX_START_SCHEMA, fixQuestionDecision, recordedQuestion, reviewQuestionDecision } from './review-question';
 import { TICKET_DEPENDENCY_SCHEMA } from '../core/decisionTypes';
 import type { ReviewQuestion } from '../core/validate';
@@ -114,7 +114,7 @@ export const CREATE_PR_COURSE = {
   start: 'filed',
   start_leg: 'implement',
   end: ['merged', 'archived'],
-  short_waits: ['ci'],
+  short_waits: ['ci', DEFAULT_CI],
   // B-429 (R-BTN-121): a leg needs a class of model; the runner's executor resolves it.
   capability_types: {
     inference: { description: "a class of model a leg's agent needs; the runner's executor resolves it to a model", values: '^[a-z][a-z0-9-]{0,31}$', from: 'executor' },
@@ -895,7 +895,7 @@ function together(facts: PrFact[]): PrFact {
  * pattern, in its home or a repository its `repos:` names; several are read together as one
  * change (`together`, B-29) — and every PR merged is `merged`, the end station. No PR is
  * `filed`, with `implement` waiting while a dependency or an open child is not done. `graph` is the course file; absent, the `pr` course's bounds. */
-export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; branchPatterns?: string[]; closed: Set<string>; done?: Set<string>; repository?: string | null; graph?: PrGraph; baton?: BatonRecord; defaultHead?: string }): StationsResult {
+export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; branchPatterns?: string[]; closed: Set<string>; done?: Set<string>; repository?: string | null; graph?: PrGraph; baton?: BatonRecord; defaultHead?: string; defaultChecks?: (string | null)[] }): StationsResult {
   const graph = ctx.graph ?? {};
   const stations: Record<string, PostedStation> = {};
   const patterns = matchPatterns(ctx.branchPatterns);
@@ -1052,7 +1052,16 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
         ? noPushPlacement(position.path, home[0], counted.get(home[0])!, journal, input, bounds)
         : gate !== 'red' && home.length === 1 && position.path.at(-1)?.leg === 'fix' && journal[0]?.leg === 'fix' && fixStart(journal[0])
           ? at('fixed', position.path, [{ leg: 'run-tests', state: 'ready', waiting_on: null }]) : undefined;
-    const placed = (fact.state === 'open' ? questionPlacement : undefined) ?? fixedPlacement ?? placeOf(fact, graph, bounds, false, input);
+    let placed = (fact.state === 'open' ? questionPlacement : undefined) ?? fixedPlacement ?? placeOf(fact, graph, bounds, false, input);
+    const tip = home.length === 1 ? home[0].commits?.at(-1)?.sha : undefined;
+    const waiting = tip && counted.get(home[0])?.find((m) => m.defaultRed && m.sha === journal[0]?.evidence);
+    // A reproduced home failure never excuses a red check on a sibling PR.
+    if (waiting && ci !== 'red' && fact.state === 'open' && !questionPlacement && answers.get(UNREACHABLE) !== 'skip') {
+      const { station, path } = position ?? placed;
+      const ready = tip !== waiting.sha || (ctx.defaultHead != null && waiting.base !== ctx.defaultHead
+        && ctx.defaultChecks != null && siblingCiOf([{ checks: ctx.defaultChecks }]) === 'green');
+      placed = at(station, path, [{ leg: 'run-tests', state: ready ? 'ready' : 'waiting', waiting_on: ready ? null : DEFAULT_CI }]);
+    }
     const queued = position && recorded?.next_leg;
     // A changed gate can retire a queued leg without moving the recorded station.
     if (!questionPlacement && queued && placed.station === position.station && placed.next_leg && placed.next_leg !== queued

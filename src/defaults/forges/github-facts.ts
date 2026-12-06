@@ -187,7 +187,10 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
     }
     return out;
   };
-  return async (target: ForgeRepo, read: FactRead, token: string, rest: string): Promise<PrFact[]> => {
+  return { facts, headChecks: (target: ForgeRepo, oid: string, token: string, rest: string) =>
+    checksOf({ rest, host: new URL(target.webBase).host, token }, target.path, oid) };
+
+  async function facts(target: ForgeRepo, read: FactRead, token: string, rest: string): Promise<PrFact[]> {
     const conn = { rest, host: new URL(target.webBase).host, token };
     // B-269: REST does not prove who edited a comment. Do not attest output witnesses
     // from timestamps, even when an unedited comment supplies a verdict or marker.
@@ -195,7 +198,7 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
     const out = read.readPrs === false ? [] : await repoFacts(conn, target.path, read.tickets, read.entry);
     log(`baton: read ${out.length} PRs of ${target.path} (${[...requests].map(([host, n]) => `${n} requests of ${host}`).join(', ')})`);
     return out;
-  };
+  }
 
   async function repoFacts(conn: Connection, repo: string, tickets: string[], entry?: CodeRepoEntry): Promise<PrFact[]> {
     // B-182 (R-BTN-138): the ids decide at every read. The forge's own ids for the repository

@@ -540,6 +540,7 @@ is stale. Never edit it by hand.
 | S-BTN-379 | a closed forge connection | [`15-verification.md`](BATON_SPEC/15-verification.md) |
 | S-BTN-380 | a red tree moved | [`15-verification.md`](BATON_SPEC/15-verification.md) |
 | S-BTN-384 | executor lifecycle | [`15-verification.md`](BATON_SPEC/15-verification.md) |
+| S-BTN-385 | default-branch red | [`15-verification.md`](BATON_SPEC/15-verification.md) |
 
 ## Gates
 

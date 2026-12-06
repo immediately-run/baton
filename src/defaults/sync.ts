@@ -10,7 +10,7 @@ import { syncOnce } from '../shared/batonSync.mjs';
 import { DEFAULT_URL } from '../client/config.mjs';
 import { API_KEY, signingKey } from '../client/sign.mjs';
 import { DEFAULT_BRANCH_PATTERN, REVIEW_DEFAULTS_PATH, readReviewDefault, isReviewRound, matchPatterns, sameRepo as sameRepoName, ticketOwns, type BatonRecord, type PrFact, type StationsResult } from './course-pr';
-import { readHomePrCommits } from './pr-markers';
+import { readHomePrCommits, verifiedMarkers } from './pr-markers';
 import { parseSource, unpinnedWarning } from './course-source';
 import { verificationCause } from './verification-cause';
 import type { BoardPayload } from '../core/board';
@@ -337,8 +337,10 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   }
 
   const mentionSince = outside ? args.backfillMentions ?? outside.head_accepted_at : null;
+  let homeChecks: ((head: string) => Promise<(string | null)[]>) | undefined;
   const facts: PrFact[] = args.factsFile ? (JSON.parse(readFileSync(args.factsFile, 'utf8')) as PrFact[]) : readsPrs || ticketOutputEvidence.length ? await readForgeFacts(root, log, owns, [...siblings.values()], {
     ...record, home: forgeHome, outputEvidence, ticketOutputEvidence, readPrs: readsPrs, outside, mentionSince,
+    homeChecks: (read) => { homeChecks = read; },
     ownsOutput: (ticket, pr) => owners.some((o) => o.tickets.some((t) => t.id === ticket && ticketOwns(t, pr, o.patterns, repository))),
   }) : [];
   const commits: MentionCommit[] = [];
@@ -362,6 +364,13 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
       log(`baton: ${f.head}'s commits could not be read from git (${e instanceof Error ? e.message.split('\n')[0] : String(e)}) — its gate reads as open`);
     }
   }
+  const needsDefaultChecks = homeChecks && facts.some((f) => {
+    const tip = f.commits?.at(-1);
+    if (!tip || f.state !== 'open' || f.repository == null || repository == null || !sameRepoName(f.repository, repository)) return false;
+    const run = record?.legs?.find((r) => r.evidence === tip.sha);
+    return run && verifiedMarkers([tip], run.ticket, [run]).some((m) => m.defaultRed && m.base !== at);
+  });
+  const defaultChecks = needsDefaultChecks ? await homeChecks?.(at) : undefined;
 
   // Each course's stations, markers and course data: its own sync.mjs, else its standard
   // course's default (courses.ts). The function sees its own course's tickets alone.
@@ -393,7 +402,7 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
         .map((ticket) => ({ ticket, done: true, leg: start }));
     }
     const branchPatterns = [c.branch_pattern ?? DEFAULT_BRANCH_PATTERN, ...(c.previous_branch_pattern ? [c.previous_branch_pattern] : [])];
-    const fnCtx = { ...ctx, course: c.id, repository, defaultHead: at, tickets, closed: closedIds, done: doneIds, facts, branchPatterns, graph: course, ...(record ? { baton: record } : {}), positions: outside?.positions };
+    const fnCtx = { ...ctx, course: c.id, repository, defaultHead: at, defaultChecks, tickets, closed: closedIds, done: doneIds, facts, branchPatterns, graph: course, ...(record ? { baton: record } : {}), positions: outside?.positions };
     const syncMjs = syncMjsOf(c.id);
     const standard = src ? src.standard : builtIn(c.id);
     let fn: StationFn;

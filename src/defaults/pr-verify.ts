@@ -15,7 +15,7 @@ import { uneditedGithubComment, type GithubCommentText } from './forges/github-c
 import { fromRemote, targetOf, type RegisteredTargets } from './forges/targets';
 import { branchMatches, latestHeadVerdict, matchPatterns, prRefs, siblingCiOf, ticketOwns, verdictOf, type PrFact } from './course-pr';
 import { mappedMerges } from './outside-work';
-import type { OpenPrRef } from './forges/types';
+import type { ForgeClient, OpenPrRef } from './forges/types';
 import { parseFrontmatter, resolveTicketRepo, strList } from './tickets-markdown';
 import { hostOf } from './forges/remote';
 import { verificationCause } from './verification-cause';
@@ -346,7 +346,7 @@ interface MergedRead {
   remote?: string;
 }
 
-export async function mappedHomePr(ask: PrOpenAsk, run: PrExec): Promise<{ branch: string; oid?: string; ready?: () => Promise<void> } | null | undefined> {
+export async function mappedHomePr(ask: PrOpenAsk, run: PrExec): Promise<{ branch: string; oid?: string; ready?: () => Promise<void>; headChecks: ForgeClient['headChecks'] } | null | undefined> {
   let target = targetOf(ask);
   if (!ask.forge_home) {
     let remote: string;
@@ -362,7 +362,7 @@ export async function mappedHomePr(ask: PrOpenAsk, run: PrExec): Promise<{ branc
   if (!prs.length) return null; // Forge answered: do not fall back to stale matching refs.
   if (prs[0].sameRepository !== true) throw new LegError('error.blocked', `mapped PR #${prs[0].number} does not have its head in the home repository`);
   const [pr] = prs;
-  return { branch: pr.headRefName, oid: pr.headRefOid, ...(pr.draft ? { ready: () => forge.ready(pr) } : {}) };
+  return { branch: pr.headRefName, oid: pr.headRefOid, headChecks: forge.headChecks, ...(pr.draft ? { ready: () => forge.ready(pr) } : {}) };
 }
 
 /** Promote drafts only after both parts of the gate pass. Return true for a draft handoff
