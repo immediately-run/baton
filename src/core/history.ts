@@ -91,11 +91,14 @@ export class History {
   /** `GET …/tickets/{ticket}/history?before=&limit=` (§11): newest first, paged by id. */
   list(ticket: string, before: number | null, limit: number) {
     const rows = this.rows<{ id: number; at: number; kind: string; claim_id: number | null; runner_id: number | null; leg: string | null; reached: string | null;
-      next_leg: string | null; run: number | null; run_id: string | null; snapshot_sha: string | null; head_sha: string | null; course_version: number | null; leg_version: number | null; detail_json: string | null; rationale_json: string | null }>(
-      `SELECT id, at, kind, claim_id, runner_id, leg, reached, next_leg, run, run_id, snapshot_sha, head_sha, course_version, leg_version, detail_json, rationale_json
-       FROM ticket_history WHERE ticket_id = ? AND (? IS NULL OR id < ?) ORDER BY id DESC LIMIT ?`, ticket, before, before, limit + 1);
-    const page = rows.slice(0, limit).map(({ detail_json, rationale_json, ...r }) => ({
-      id: r.id, ...Object.fromEntries(Object.entries(r).filter(([, v]) => v != null)), detail: detail_json ? JSON.parse(detail_json) : null,
+      next_leg: string | null; run: number | null; run_id: string | null; snapshot_sha: string | null; head_sha: string | null; course_version: number | null; leg_version: number | null; detail_json: string | null; rationale_json: string | null; inline_outputs: string | null }>(
+      `SELECT id, at, kind, claim_id, runner_id, leg, reached, next_leg, run, run_id, snapshot_sha, head_sha, course_version, leg_version, detail_json, rationale_json,
+         CASE WHEN kind = 'outputs' THEN (SELECT json_group_array(json_object('name', o.name, 'schema', o.schema, 'value', json(o.value_json)))
+           FROM leg_outputs o WHERE o.run_id = h.run_id AND o.ticket_id = h.ticket_id AND o.value_json IS NOT NULL) END AS inline_outputs
+       FROM ticket_history h WHERE ticket_id = ? AND (? IS NULL OR id < ?) ORDER BY id DESC LIMIT ?`, ticket, before, before, limit + 1);
+    const page = rows.slice(0, limit).map(({ detail_json, rationale_json, inline_outputs, ...r }) => ({
+      id: r.id, ...Object.fromEntries(Object.entries(r).filter(([, v]) => v != null)),
+      detail: inline_outputs && inline_outputs !== '[]' ? { ...JSON.parse(detail_json ?? '{}'), outputs: JSON.parse(inline_outputs) } : detail_json ? JSON.parse(detail_json) : null,
       ...(rationale_json == null ? {} : { rationale: JSON.parse(rationale_json) }),
     }));
     return { rows: page, ...(rows.length > limit ? { next_before: page[page.length - 1].id } : {}) };

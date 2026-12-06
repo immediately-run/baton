@@ -6,6 +6,7 @@ import type { LastWrittenBy } from '../core/provenance';
 
 import type { ResolvedInput } from '../core/contracts';
 import type { PointerReach } from '../core/contractPointers';
+import type { Output } from '../core/validate';
 
 export type NextLegs = { leg: string; state: string; waiting_on?: string }[];
 
@@ -52,7 +53,7 @@ export interface ClaimAnswer {
     ended_at: number | null;
     ended_at_sha?: string;
     resume: unknown;
-    legs: { leg: string; run_id?: string; from: string; reached: string | null; outcome: string; evidence?: string }[];
+    legs: { leg: string; run_id?: string; from: string; reached: string | null; outcome: string; evidence?: string; outputs?: Output[] }[];
   }[];
 }
 

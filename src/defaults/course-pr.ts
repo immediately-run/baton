@@ -12,6 +12,7 @@ import type { SourceTicket } from './tickets-markdown';
 import type { Step } from '../core/graph';
 import { contentHeads, gateOfBranch, unchangedPreparations, verifiedMarkers, type BranchCommit, type GateMarker, type RecordedLeg } from './pr-markers';
 import { blockingCount, FIX_START, FIX_START_SCHEMA, fixQuestionDecision, recordedQuestion, reviewQuestionDecision } from './review-question';
+import { FIX_NOT_THE_CHANGE, FIX_NOT_THE_CHANGE_SCHEMA, notTheChangeValue } from './fix-not-the-change';
 import { TICKET_DEPENDENCY_SCHEMA } from '../core/decisionTypes';
 import type { ReviewQuestion } from '../core/validate';
 
@@ -137,7 +138,8 @@ export const CREATE_PR_COURSE = {
     // review nothing. The review instructions still ask for a different model when one is offered.
     review: { from: ['pr-open', 'fixed', 'reviewed'], to: 'reviewed', max_runs: DEFAULT_CREATE_PR_REVIEW_ROUNDS, autonomous: true, requires: { capabilities: ['inference:review'] }, passes: { count: 2, on: 'first-run' }, label: 'Review round' },
     'review-resolution': { from: ['fixed'], to: 'reviewed', max_runs: 30, autonomous: true, requires: { capabilities: ['inference:review'] }, label: 'Review the merge conflict resolution' },
-    fix: { from: ['reviewed', 'pr-open', 'fixed', 'adjudicated'], to: ['fixed', 'merged'], max_runs: 30, max_duration: CREATE_PR_ASK_DEADLINE_S, requires: { capabilities: ['inference:codegen-implement'] }, label: 'Fix or answer the findings' },
+    fix: { from: ['reviewed', 'pr-open', 'fixed', 'adjudicated'], to: ['fixed', 'merged'], max_runs: 30, max_duration: CREATE_PR_ASK_DEADLINE_S, requires: { capabilities: ['inference:codegen-implement'] }, label: 'Fix or answer the findings',
+      outputs: { [FIX_START]: { schema: FIX_START_SCHEMA, required: false }, [FIX_NOT_THE_CHANGE]: { schema: FIX_NOT_THE_CHANGE_SCHEMA, required: false } } },
     adjudicate: { from: ['reviewed', 'fixed'], to: 'adjudicated', autonomous: true, label: 'The owner answers the last round' },
     merge: { from: ['reviewed', 'adjudicated'], to: ['reviewed', 'adjudicated', 'merged'], max_runs: 30, autonomous: true, requires: { capabilities: ['inference:codegen-implement'] }, label: 'Merge and close the ticket' },
     // B-257: the person's confirmation — no runner is offered it (R-BTN-116); its options are
@@ -1047,8 +1049,14 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
     const input = {
       gate, commits, answers, roundAnswers, url, unreachable, reviewFixes, reviews, position, questionFix, questionFixes, pendingConflictReview,
     };
+    // The recorded request outranks the old red only until the next home gate runs.
+    const latestGateOrFix = journal.find((r) => r.leg === 'run-tests' || r.leg === 'fix');
+    const pendingRetest = latestGateOrFix?.leg === 'fix' && latestGateOrFix.reached === 'fixed'
+      && home.length === 1 && notTheChangeValue(latestGateOrFix.outputs)?.head === latestGateOrFix.evidence
+      && home[0].commits?.some((c) => c.sha === latestGateOrFix.evidence);
     const fixedPlacement = position?.station !== 'fixed' || fact.state !== 'open' || pendingConflictReview ? undefined
-      : open.length === 1 && home.length === 1 && home[0].sameRepository !== false
+      : pendingRetest ? at('fixed', position.path, [{ leg: 'run-tests', state: 'ready', waiting_on: null }])
+        : open.length === 1 && home.length === 1 && home[0].sameRepository !== false
         ? noPushPlacement(position.path, home[0], counted.get(home[0])!, journal, input, bounds)
         : gate !== 'red' && home.length === 1 && position.path.at(-1)?.leg === 'fix' && journal[0]?.leg === 'fix' && fixStart(journal[0])
           ? at('fixed', position.path, [{ leg: 'run-tests', state: 'ready', waiting_on: null }]) : undefined;

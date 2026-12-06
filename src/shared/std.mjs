@@ -94,6 +94,10 @@ export const STD = Object.freeze({
     ...closed({ ticket: str({ maxLength: 64 }), evidence: str({ maxLength: 200 }) }, ['ticket', 'evidence']),
     'x-baton-view': { title: 'Missing prerequisite {/ticket}', fields: [{ label: 'evidence', pointer: '/evidence', as: 'text' }] },
   },
+  'std:fix-not-the-change@1': {
+    ...closed({ head: sha, base: sha, red_tree: sha, evidence: str({ format: 'uri', pattern: '^https://' }) }, ['head', 'base', 'red_tree', 'evidence']),
+    'x-baton-view': { title: 'Retest requested for {/red_tree}', fields: [{ label: 'evidence', pointer: '/evidence', as: 'link' }] },
+  },
   // B-105: the base an API-capacity resource's schema refines. Not an output schema: a DETAIL
   // schema in R-BTN-76's subset, which an external resource's readings carry — so it uses only
   // that subset's keywords (no `pattern`, no `format`) and a fraction in fixed point
