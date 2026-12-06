@@ -9,8 +9,10 @@
 // BATON_SESSION_HOSTS — the hosts whose session links the instance accepts, R-BTN-113 —,
 // BATON_GITHUB_APP_ID and BATON_GITHUB_APP_KEY). The test
 // bindings are refused: only the test harness, in-process, may set them.
-import { closeSync, constants, fstatSync, openSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { readSecret, SECRET_BINDINGS } from '../shell/secretFiles.mjs';
+export { SecretFileModeError } from '../shell/secretFiles.mjs';
 import { isIP } from 'node:net';
 import { parseArgs } from 'node:util';
 import { parseAdminKeys } from '../core/auth';
@@ -70,25 +72,6 @@ export function localConfig(file: Record<string, unknown>, origin: string): Conf
   };
 }
 
-export class SecretFileModeError extends Error {}
-
-function readSecret(path: string, option: string): string {
-  const parent = dirname(resolve(path));
-  if (statSync(realpathSync(parent)).mode & 0o022) {
-    throw new SecretFileModeError(`${option}: secret directory must not be group- or world-writable`);
-  }
-  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-  try {
-    const stat = fstatSync(fd);
-    if (!stat.isFile() || (stat.mode & 0o066)) {
-      throw new SecretFileModeError(`${option}: secret must be a regular file without group or world read/write permissions`);
-    }
-    return readFileSync(fd, 'utf8');
-  } finally {
-    closeSync(fd);
-  }
-}
-
 export async function main(argv: string[]) {
   const { values } = parseArgs({
     args: argv,
@@ -98,6 +81,7 @@ export async function main(argv: string[]) {
       host: { type: 'string', default: '127.0.0.1' },
       origin: { type: 'string' },
       'admin-keys': { type: 'string' },
+      'secret-dir': { type: 'string' },
       'forge-secrets': { type: 'string' },
       'github-app-id': { type: 'string' },
       'github-app-key': { type: 'string' },
@@ -133,6 +117,12 @@ export async function main(argv: string[]) {
   const file = values.config ? JSON.parse(readSecret(values.config, '--config')) : {};
   if (!file || typeof file !== 'object' || Array.isArray(file)) throw new Error('--config must hold a JSON object');
 
+  const dir = values['secret-dir'];
+  const managed = (name: string) => {
+    if (!dir) return undefined;
+    try { return readSecret(join(dir, name), '--secret-dir'); }
+    catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e; }
+  };
   const config = localConfig(file, origin);
   // R-BTN-55: the GitHub App's webhook secret, from the file `--github-webhook-secret` names
   // (a file, so the secret is in no process list); it wins over a --config value.
@@ -140,8 +130,18 @@ export async function main(argv: string[]) {
   if (values['github-app-id']) config.BATON_GITHUB_APP_ID = values['github-app-id'];
   if (values['github-app-key']) config.BATON_GITHUB_APP_KEY = readSecret(values['github-app-key'], '--github-app-key');
   if (values['github-webhook-secret']) config.BATON_GITHUB_WEBHOOK_SECRET = readSecret(values['github-webhook-secret'], '--github-webhook-secret').trim();
+  for (const name of Object.keys(SECRET_BINDINGS)) {
+    if (['BATON_ADMIN_KEYS', 'ACCESS_IDENTITIES', 'BATON_GITHUB_WEBHOOK_SECRET'].includes(name)) continue;
+    const value = managed(name);
+    if (value !== undefined) Object.assign(config, { [name]: value });
+  }
+  const legacyAdmin = adminKeysFrom(values['admin-keys']);
+  const legacyAccess = accessIdentitiesFrom(values['access-identities']);
   const { store } = openStore(values.db);
-  const host = new LocalHost({ store, config, adminKeys: adminKeysFrom(values['admin-keys']), accessIdentities: accessIdentitiesFrom(values['access-identities']),
+  const host = new LocalHost({ store, config,
+    adminKeys: { list: () => { try { const keys = managed('BATON_ADMIN_KEYS'); return keys === undefined ? legacyAdmin.list() : parseAdminKeys(keys); } catch { return []; } } },
+    accessIdentities: { read: () => { try { return managed('ACCESS_IDENTITIES') ?? legacyAccess.read(); } catch { throw new BatonError('unavailable', 'the Access identities file could not be read'); } } },
+    webhookSecret: () => { try { return managed('BATON_GITHUB_WEBHOOK_SECRET')?.trim() ?? config.BATON_GITHUB_WEBHOOK_SECRET; } catch { return undefined; } },
     archiveEvents: archive ? fileEventArchive(archive, values.db === ':memory:' ? null : resolve(values.db)) : undefined });
   await host.start();
   const server = serve(host, origin);
