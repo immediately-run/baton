@@ -7,7 +7,7 @@
   ],
   "project": "baton",
   "default_course": "create-pr",
-  "dibber": "0.7.0",
+  "dibber": "0.7.1",
   "check": {
     "sections_since": "2026-11-03",
     "sections_from_id": "B-176"

@@ -37,15 +37,15 @@ B-8 went eight rounds over a legacy cutover no design existed for, and B-25 over
 
 ### What to build
 
-1. **Asking early.** `fix` may mark a finding "cannot be met in this ticket", with a reason. The next review of that ticket says, for each, whether it agrees. **One agreed round** sends the ticket to `adjudicate` at once; the rounds left are not spent. A finding the review does not agree on stays open and the rounds go on as today.
+1. **Asking early.** `fix` may mark a finding "cannot be met in this ticket", with a reason. The next review of that ticket says, for each, whether it agrees. **One agreed round** sends the ticket to the owner's `decide` at once; the rounds left are not spent. A finding the review does not agree on stays open and the rounds go on as today.
 2. **The draft comes first.** Before the owner is asked, a leg opens a PR that:
    - narrows the ticket to what its PR delivers, exit criteria included;
    - files each remaining part as a ticket, with the unmet exit criteria it takes over;
    - moves every ticket that depends on the narrowed one to the part it needs, so closing it unblocks nothing early;
    - moves the spec's `status:` ids with them.
 
-   It touches tickets and spec status lines only. The decision links this PR.
-3. **`split` is an answer** beside `merge`, `owner` and `round`. The owner's merge of the PR is the ruling; the answer alone changes no ticket. After both, the ticket runs `fix`, then `run-tests`, then `review` with a small round budget of its own (two unless the course says otherwise). `merge`, `owner` or `round` instead leaves the draft PR to be closed.
+   It touches tickets and spec status lines only. The question names this PR.
+3. **`split` is an option of `decide`** beside `fix`, `retest` and `accept`. The owner's merge of the PR is the ruling; the answer alone changes no ticket. After both, the ticket runs `fix`, then `run-tests`, then `review` with a small round budget of its own (two unless the course says otherwise). `fix`, `retest` or `accept` instead leaves the draft PR to be closed.
 4. A ticket with no PR of its own left to finish (B-136's case) may be closed by the split PR.
 
 ### Exit criteria
@@ -63,8 +63,10 @@ The mark, the agreement and the draft are text agents write: they bring a questi
 ### Invariants
 
 - No exit criterion disappears: each is met, or is in a ticket the same PR files.
-- No pusher can answer the decision.
+- No pusher can answer the question.
 
 ## Status
 
 _filed 2026-11-29. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._
+
+_(2026-12-06: rules re-read: R-BTN-131)_
