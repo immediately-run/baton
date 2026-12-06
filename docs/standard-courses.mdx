@@ -143,7 +143,12 @@ keep their existing gate behavior.
 
 **The owner decides (`decide`).** `create-pr`'s second person leg
 ([R-BTN-116](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-4)) asks the owner when a
-review or a fix finds only the owner's findings open. No runner is offered it.
+review or a fix finds only the owner's findings open. No runner is offered it. A `review` that
+answers `owner` reaches `reviewed` and names `decide` as its next leg. A `fix` that finds only the
+owner's findings open and pushes nothing reaches `fixed` and names `decide`, rather than ending
+with no next leg. Baton queues `decide` in the transaction that accepts the arrival, so no `fix`
+runs before the question exists. B-231's no-push check still blocks a fix that had ordinary
+findings to address and addressed none.
 
 ```json
 "decide": { "kind": "person", "asks": "owner", "answer_source": "person",
