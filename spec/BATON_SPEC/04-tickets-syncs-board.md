@@ -425,7 +425,7 @@ The fingerprint stores no ticket content and is an optimization, never authority
   closed:   [{ id, as: 'done' | 'withdrawn' }],                  -- tickets that left the board
   stations?: { <local ticket id>: {                             -- R-BTN-70
     station, path: [{ leg, reached }], handoff_url: <url> | null,
-    bars: { <leg>: [<tag>] }, decisions?: [{ id, asks, leg?, url?, question?, options? }] } },
+    bars: { <leg>: [<tag>] } } },
   attestations: [{ type, ticket, ref?, value }],                 -- the sync's attestations, this run's observation (R-BTN-191)
   course_data: { <course>: <opaque> } }
 ```
@@ -451,7 +451,8 @@ The fingerprint stores no ticket content and is an optimization, never authority
   reach, whatever the host — resolved by the sync from short names under the home's owner.
 - Every ticket with a ready leg is ranked, a suspended one included.
 - A `question` is stored only where R-BTN-116 admits one; any other is dropped and logged
-  `question-dropped`.
+  `question-dropped`. A sync opens no owner decision: a `stations` entry's `decisions` is
+  dropped and logged `decisions-dropped`, and the rest of the post is accepted (R-BTN-163).
 - A closing is recorded only from a post with a newer observation; a ticket that returns to the
   board clears it and gets its kept owner state back (R-BTN-12).
 - A proposed check ticket whose `check.head_repo_id` is not the repository's `forge_repo_id`

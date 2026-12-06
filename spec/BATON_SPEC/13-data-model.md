@@ -209,7 +209,7 @@ Timers are not built: `ticket_timers` is in
 `events.kind`: `claimed`, `advanced`, `completed`, `confirmed`, `released`, `reaped`,
 `fence-cleared`, `rekeyed`, `override`, `held`, `attempts-exhausted`, `leg-timeout`,
 `snapshot-accepted`, `snapshot-rejected`, `advice-overridden`, `bars-mismatch`, `resource`,
-`question-dropped`, `answer-invalid`, `course-closed`, `course-opened`, `capacity`,
+`question-dropped`, `decisions-dropped`, `answer-invalid`, `course-closed`, `course-opened`, `capacity`,
 `parent-invalid`, `not-before-invalid`, `output-unclaimed`, `reading-refused`, `invalid-pointer`,
 `scope-exceeded`, `unclaimed-write`, `scope-invalid`, `scope-resolved`,
 `admin` (its act in `detail.action`), `frozen`, `unfrozen`, `sealed`, `imported`, `sequence`

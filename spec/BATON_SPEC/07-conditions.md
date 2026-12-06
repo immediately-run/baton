@@ -193,6 +193,10 @@ Not built either, each a design its rule below still states:
 
       Any owner act that clears the hold under a `baton.retries` or `baton.contract` condition
       closes the condition, R-BTN-12's unhold included.
+    - **Core's own decisions are the only owner decisions.** Besides the conditions an owner
+      resolves, Baton opens two: `baton:no-progress` below and a dependency suspension's
+      `implement-dependency-<n>` (R-BTN-71). Nothing else opens one, a sync or a course included
+      (§4.4): a course asks a person through a person's leg (R-BTN-116).
     - **`baton:no-progress`** is an owner decision that blocks new claims on the ticket.
       A ready queued runner leg at its `max_runs` plus owner grants (R-BTN-63) is not offered;
       the question names its station and leg and offers `grant` (one more run) and `park`.
@@ -204,6 +208,7 @@ Not built either, each a design its rule below still states:
       A change to the compared state closes the question and lifts only its own block.
       Raising it spends no run, round or grant. Unaccepted posts, runner explanations and
       changes outside Baton's record do not change the comparison.
+
     - **Every other core condition** is a `notify` condition `baton.<sub>`, where `<sub>` is the
       reason the rule that raises it names. Every rule that raises one names it; nothing else
       lists them.

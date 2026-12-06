@@ -24,7 +24,9 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
   leg's finishing result may name a person leg as its next leg, which Baton queues with
   `next_source: baton` and never offers to a runner), R-BTN-83 (the only next leg a result may
   name is a person's; an arrival that queues nothing queues the station's person leg), R-BTN-72
-  (likewise), R-BTN-195 (`needs_person`), §4.4 (which questions are stored is R-BTN-116's) and §5.2's
+  (likewise), R-BTN-195 (`needs_person`), R-BTN-163 (core's own decisions are the only owner
+  decisions), §4.4 (which questions are stored is R-BTN-116's; no `stations[].decisions`), §13's
+  events and §5.2's
   course-file table; `create-pr` gains the person leg `decide` under R-BTN-131
   (`docs/standard-courses.mdx`). The proposal is
   [`spec/proposals/owner-question-routing.md`](proposals/owner-question-routing.md). The owner's
@@ -35,7 +37,11 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
   nothing queues the course's person leg from that station, and otherwise raises
   `baton.missing-next`, which no rule had named); D5 "Build Part 4 now (Recommended)" (R-BTN-195:
   a leg's `needs_person` routes its `error.needs-person` to that person's leg, the end's `detail`
-  as the question; `create-pr`'s `fix` declares `decide`). The result-named person leg is the interim
+  as the question; `create-pr`'s `fix` declares `decide`); D6 "Migrate open questions
+  (Recommended)" (§4.4 drops `stations[].decisions`, a post carrying one is accepted with it
+  dropped and logged `decisions-dropped`, and R-BTN-163 names core's own decisions as the only
+  owner decisions; the migration is under *Migrations the implementation still carries*). The
+  result-named person leg is the interim
   before the selector: it retires when R-BTN-205 is built (B-351).
 - **2026-12-06 — Claim check verdicts and the forge-check policy knob leave (B-503).**
   Rules changed: R-BTN-153 (advance and end ignore legacy `exit_status`) and R-BTN-188 (current policy reads omit
@@ -4883,6 +4889,17 @@ The simplification of 2026-11-19 moved the scenarios and gates of unbuilt design
 Each entry is a transition the specification no longer describes. The code keeps the old form
 working until the stated condition holds, then removes it.
 
+- **Posted owner questions move to `decide` (2026-12-06, owner-question routing, D6).** A
+  migration moves each open posted decision on a live `create-pr` ticket — `review-question-<n>`,
+  `fix-question-<n>`, `review-rounds-<n>` and `run-tests-unreachable` — to `decide` queued at
+  the ticket's station, with the same question: a review question's options become `fix-<i>`,
+  `review-rounds`' `round` and the fix question's `review` become `retest`, `merge` becomes
+  `accept`, `run-tests-unreachable`'s `skip` becomes `retest` with the gate waived, and `fix`
+  stays `fix`. `owner` and `park` have no option: an answer choosing either before the cut-over
+  is applied as an owner hold. An answered decision is history and moves nothing. The sync stops
+  posting `stations[].decisions`, and Baton drops what an older sync posts (§4.4) until no post
+  has carried one for 30 days; `ticket_decisions` then holds core's own decisions alone
+  (R-BTN-163).
 - **Runner-distrust state (2026-11-24, B-189).** A heartbeat's `protection` is accepted and
   ignored, never refused, until no request has carried it for 30 days, then refused
   `invalid-params`. A migration drops the `protection_reports` table (the spec's
