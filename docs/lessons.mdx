@@ -987,3 +987,24 @@ Evidence: #667 filed B-491 to B-494 from the B-288 split. The repository ran no 
 **Before merging a docs- or tickets-only PR, run every check `npm test` runs after vitest (`check:spec`, `check:wiki`, `link-spec-refs --check`, `tickets check`, `model:links`, `check:api`): no CI runs them for you.** The same day, #612's handoff (merged with only `check:wiki` and `link-spec-refs`) broke `check:spec` by citing R-BTN-89 after a proposal's section number with only a comma between; #671 fixed it.
 What changed: #670 merged with the check clean and the two scenarios 11/11; #669 rerun on the new `main`. *Status: still
 true.*
+
+## 2026-12-06 — The review and fix questions never ran: the sync's pin again
+
+Evidence: the histories of B-400, B-371, B-501 and B-394 (no `decision-opened` row for any
+`review-question-<n>` or `fix-question-<n>`); the `baton sync` run of 2026-12-05 15:16 UTC, which
+checked out `.baton-cli` at `d8f10fc0`; [the owner-question routing proposal](../spec/proposals/owner-question-routing.md), *Verified*.
+
+**A course behaviour split between the runner and the sync is live only when both run it: the
+runners moved to newer CLIs and the sync's pin did not, so B-437's review question and B-449's fix
+question were raised by the runners and never placed by the sync.** A review answering `owner`
+queued `fix`, the pinned sync placed `fix` ready, and a no-push fix ended with no next leg and
+`baton.missing-next`. That stranded B-400, B-371, B-394 and B-501 at `fixed`, which then read as
+closed. `npm run check:pins` (B-346) would have said so, but no workflow runs it. What changed: on
+the owner's word, the pin moved from `d8f10fc0` to `6d4dbc8c` (main, deployed on 2026-12-06, #704).
+
+**The pin also hides the sync's cost: a reader that was never run against this repository's PR
+count can refuse every sync.** The first run at `6d4dbc8c` (2026-12-06 15:03 UTC) read baton's 705 PRs
+over REST in 491 requests (B-269 replaced GraphQL on 2026-11-30; the old pin needed 18) and refused
+at the 500-request cap on fieldhouse, so no board was posted. Before moving the pin, run the
+sync at the new commit against the live PR counts and read its request line. What changed: on the
+owner's word, the pin went back to `d8f10fc0` the same hour, until the reader fits the budget.

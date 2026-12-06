@@ -17,8 +17,8 @@ import { courseFiles, coursePath, isOverride } from './course-tree';
 import { git, gitText } from './git.mjs';
 
 const gitRaw = (root: string, ...args: string[]): string => git(root, args);
-import { dibberConfig } from './dibber';
-import { readTicketSettings } from './tickets-config';
+import { dibberConfig, dibberPinNote } from './dibber';
+import { readSettingsJson, readTicketSettings } from './tickets-config';
 import { PAGE_NAME, ticketsPage } from './tickets-page';
 
 export { prebuildDefaults } from './stubs';
@@ -429,9 +429,11 @@ export async function initMain(argv: string[], io: { root?: string; log?: (l: st
   if (dibber.changed.length) {
     mkdirSync(dirname(dibberPath), { recursive: true });
     writeFileSync(dibberPath, `${JSON.stringify(dibber.config, null, 2)}\n`);
-    log(`baton: .dibber/config.json — ${dibberExisting ? `added ${dibber.changed.join(', ')}` : 'written'}: Dibber writes the ticket files, Baton gives their numbers (coordinator)`);
+    log(`baton: .dibber/config.json — ${dibberExisting ? `added ${dibber.changed.join(', ')}` : 'written'}: Dibber writes the ticket files, Baton gives their ids (coordinator)`);
   }
   for (const d of dibber.disagrees) log(`baton: .dibber/config.json kept — its ${d}`);
+  const dibberPin = dibberPinNote(readSettingsJson(root));
+  if (dibberPin != null) log(`baton: ${dibberPin}`);
   // B-95: the worked example of a leg wrapper, there to be copied and named; a repository already
   // has one once it is.
   await put(`.baton/${WRAPPER_EXAMPLE}`, (abs) => writeFileSync(abs, wrapperExample()));
