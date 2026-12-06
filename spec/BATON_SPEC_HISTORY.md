@@ -117,6 +117,11 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
   executable scenario stay B-267's, after B-140. The owner, 2026-12-01, of landing the spec part on
   its own branch and leaving B-267 behind B-140: "yes to all".
 
+- **2026-11-30 — R-BTN-131: test before the first review and before merge (B-427).**
+  The owner revised B-110: "Unit test execution must happen prior to merge, but … it doesn't
+  have to happen for every single iteration of the fix review loop." A fix goes straight to the
+  CI-waited review; Baton requires a recorded green gate on the exact head it merges.
+
 - **2026-11-30 — R-BTN-182: a deployment gate may hold the trusted runner's forge credential (B-266).**
   Rules changed: R-BTN-182; §12.8's list of what is left to the deployment; R-BTN-180's note on which
   grants name a trusted leg's capability. Fieldhouse's landing gate holds the merge identity's

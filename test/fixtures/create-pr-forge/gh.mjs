@@ -40,7 +40,7 @@ try {
     const body = option('-f')?.slice('body='.length);
     console.log(JSON.stringify(await request(endpoint.slice(root.length - 1), option('-X'), body == null ? undefined : { body })));
   } else if (group === 'pr' && command === 'merge' && pr) {
-    await request(`/pulls/${pr}/merge`, 'PUT');
+    await request(`/pulls/${pr}/merge`, 'PUT', { sha: option('--match-head-commit') });
   } else if (group === 'pr' && command === 'ready' && pr) {
     await request(`/pulls/${pr}/ready`, 'POST');
   } else {

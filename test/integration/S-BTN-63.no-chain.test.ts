@@ -58,7 +58,7 @@ describe('S-BTN-63 no review by its author’s key', () => {
     expect((await advance('vm-a', a.secret, c.claim_id, { reached: 'pr-open', leg: 'review' })).status).toBe(200);
   });
 
-  it('a create-pr that names implement and fix in no_chain_from refuses both after the test gate; a third key reviews', async () => {
+  it('a create-pr that names implement and fix in no_chain_from refuses both on the review edge; a third key reviews', async () => {
     // The shipped create-pr no longer names them (lifted 2026-11-25); a course that opts in keeps the gate.
     git.registry = [course(1, 1, { id: 'create-pr', course: GATED_PR })];
     git.add('T-1', { rank: 1, course_id: 'create-pr' });
@@ -107,10 +107,8 @@ describe('S-BTN-63 no review by its author’s key', () => {
     const { json: fix } = await claimItem('vm-b', b.secret, ticket);
     expect((await advance('vm-b', b.secret, fix.claim_id, { leg: 'fix' })).status).toBe(200);
     push(3);
-    expect((await advance('vm-b', b.secret, fix.claim_id, { reached: 'fixed', leg: 'run-tests' })).status).toBe(200);
-    push(4, { tests: 'green', nonce: fix.nonce });
-    expect(await advance('vm-b', b.secret, fix.claim_id, { reached: 'fixed', leg: 'review', evidence: sha(4) })).toMatchObject(refused);
-    expect((await endClaim('vm-b', b.secret, fix.claim_id, { end_reason: 'suspended:fixed', reached: 'fixed', next: 'review', finished_self_loop: true, ended_at_sha: sha(4) })).status).toBe(200);
+    expect(await advance('vm-b', b.secret, fix.claim_id, { reached: 'fixed', leg: 'review', evidence: sha(3) })).toMatchObject(refused);
+    expect((await endClaim('vm-b', b.secret, fix.claim_id, { end_reason: 'suspended:fixed', reached: 'fixed', next: 'review', ended_at_sha: sha(3) })).status).toBe(200);
     await sync('review');
 
     expect(await claimItem('vm-a', a.secret, ticket)).toMatchObject(refused);

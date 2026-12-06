@@ -57,13 +57,11 @@
     "run-tests": {
       "from": [
         "pr-open",
-        "fixed",
         "reviewed",
         "adjudicated"
       ],
       "to": [
         "pr-open",
-        "fixed",
         "reviewed",
         "adjudicated",
         "merged"
@@ -84,7 +82,9 @@
       "label": "Review round"
     },
     "review-resolution": {
-      "from": ["fixed"],
+      "from": [
+        "fixed"
+      ],
       "to": "reviewed",
       "max_runs": 30,
       "autonomous": true,
@@ -97,7 +97,10 @@
         "fixed",
         "adjudicated"
       ],
-      "to": ["fixed", "merged"],
+      "to": [
+        "fixed",
+        "merged"
+      ],
       "max_runs": 30,
       "max_duration": 10800,
       "label": "Fix or answer the findings"
@@ -116,7 +119,11 @@
         "reviewed",
         "adjudicated"
       ],
-      "to": ["reviewed", "adjudicated", "merged"],
+      "to": [
+        "reviewed",
+        "adjudicated",
+        "merged"
+      ],
       "max_runs": 30,
       "autonomous": true,
       "label": "Merge and close the ticket"
@@ -136,22 +143,63 @@
       "label": "A person confirms it was already delivered"
     },
     "archive": {
-      "from": ["confirmed"],
+      "from": [
+        "confirmed"
+      ],
       "to": "archived",
-      "requires": { "capabilities": ["runner:claim-evidence"] },
+      "requires": {
+        "capabilities": [
+          "runner:claim-evidence"
+        ]
+      },
       "label": "Archive the confirmed ticket"
     },
     "reconcile": {
-      "from": ["filed", "pr-open", "fixed", "reviewed", "adjudicated"],
+      "from": [
+        "filed",
+        "pr-open",
+        "fixed",
+        "reviewed",
+        "adjudicated"
+      ],
       "max_runs": 3,
       "reconciles": {
         "to": {
           "pr-open": "run-tests",
-          "fixed": "run-tests",
-          "reviewed": "merge",
+          "fixed": "review",
+          "reviewed": "run-tests",
           "merged": null,
           "delivered": "confirm"
         }
+      }
+    },
+    "reviewed-by-hand": {
+      "from": [
+        "pr-open",
+        "fixed",
+        "reviewed"
+      ],
+      "to": "reviewed",
+      "max_runs": 3,
+      "arrives": {
+        "fact": "pr-verdict",
+        "next": {
+          "approve": "run-tests",
+          "changes": "fix"
+        }
+      }
+    },
+    "fixed-by-hand": {
+      "from": [
+        "pr-open",
+        "reviewed",
+        "fixed"
+      ],
+      "to": "fixed",
+      "max_runs": 3,
+      "arrives": {
+        "fact": "pr-pushed",
+        "next": "review"
       }
     }
   }

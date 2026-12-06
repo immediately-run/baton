@@ -103,6 +103,7 @@ describe('the standard courses (R-BTN-131)', () => {
 
   it('a leg whose next waits on someone outside the claim suspends it; every other leg goes on', () => {
     const waits = new Set([
+      'create-pr fix', // B-427, S-BTN-381: sync must check CI before the next review.
       'create-pr review owner', // B-437, S-BTN-309: fix waits for the owner's answer.
       'create-pr review-resolution changes', // B-463: the ordinary review budget is already spent.
       'create-pr adjudicate owner', 'review-pr review changes', 'decision prepare',

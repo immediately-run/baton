@@ -46,6 +46,7 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 
 **Baton and courses**
 
+- Chose to run the test gate before first review and before merge, not after every fix (R-BTN-131; [B-427's revision of B-110](../BATON_SPEC_HISTORY.md)).
 - Chose a minimal core that acts only on its own vocabulary, with course logic in each home repository, over core interpreting courses (R-BTN-50).
 - Chose Baton as an advisor that gates only correctness and the owner's explicit say, over a gatekeeper of capacity (R-BTN-45, R-BTN-178).
 - Chose that Baton runs no repository code and runners rank, over hooks sandboxed in Baton or hosted (R-BTN-98).
