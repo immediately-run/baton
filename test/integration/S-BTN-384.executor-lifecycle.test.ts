@@ -1,0 +1,140 @@
+// S-BTN-384 (R-BTN-107, R-BTN-122): real runner and API 2 fake executor.
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { builtinExecutor, type Executor, type StartOptions } from '../../src/runner/executor';
+import type { Runner } from '../../src/runner/runner';
+import { GitRepo } from '../lib/gitRepo';
+import { runnerClock, testRunner } from '../lib/runnerRig';
+import { signed } from '../lib/fleet';
+import { makeKey, type TestKey } from '../lib/sshKeys';
+import { course, cutover, keyCall, placed, rows, setAdminKeys, syncCall, ticket } from '../helpers';
+import relay from '../fixtures/courses/relay/course.json';
+
+const T0 = Date.parse('2026-11-25T12:00:00Z');
+const clock = runnerClock(T0);
+let dir: string;
+let owner: TestKey;
+let runner: Runner | undefined;
+
+beforeEach(async () => {
+  dir = mkdtempSync(join(tmpdir(), 'baton-lifecycle-'));
+  await clock.set(T0);
+  const admin = await makeKey('ssh-ed25519', 'admin');
+  owner = await makeKey('ssh-ed25519', 'docs-owner');
+  await setAdminKeys(admin);
+  await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] });
+  await cutover();
+});
+
+afterEach(() => {
+  runner?.stop();
+  runner = undefined;
+  rmSync(dir, { recursive: true, force: true });
+});
+
+const claims = () => rows<{ end_reason: string; failed_attempt: number }>('SELECT end_reason, failed_attempt FROM claims ORDER BY id');
+const read = async (tail: string) => (await signed(owner, `/v1/repositories/docs/tickets/T-1/${tail}`, { method: 'GET' })).json;
+
+async function setup(executor: Executor) {
+  const home = new GitRepo('baton-lifecycle-home-', { dir: join(dir, 'home') });
+  home.write('.baton/baton.json', JSON.stringify({ course: 'relay', skills_version: 3 }));
+  home.write('.baton/courses/relay/course.json', JSON.stringify(relay));
+  home.write('.baton/courses/relay/legs/check.mjs', "export const run = () => ({ suspend: true, reached: 'checked' }); export const close = () => null;\n");
+  const sha = home.commit('lifecycle fixture');
+  await postBoard(sha);
+  runner = testRunner({ home: join(dir, 'home'), session: 'lifecycle', courses: [{ course: 'relay', version: 3 }],
+    stateFile: join(dir, 'state.json'), executor, beatEvery: 60_000, now: clock.now });
+  return { runner, sha };
+}
+
+async function postBoard(sha: string) {
+  const res = await syncCall('/v1/sync/board', {
+    registry: [course(3, 3, { id: 'relay', course: relay as unknown as Record<string, unknown> })],
+    sha, parent_sha: null, tickets: [ticket('T-1', { course_id: 'relay' })], closed: [],
+    stations: { 'T-1': placed('built', [['build', 'built']], [['check', 'ready']]) },
+  });
+  expect(res.status, await res.text()).toBe(200);
+}
+
+function placedEvent(o: StartOptions) {
+  expect(o.onEvent).toBeTypeOf('function');
+  o.onEvent?.({ kind: 'placing', at: clock.now() });
+  o.onEvent?.({ kind: 'placed', at: clock.now(), step: 'gateway' });
+}
+
+describe('S-BTN-384 executor lifecycle', () => {
+  it('pauses at a pre-ready failure until a code-free ready probe; charges the second end on the same leg', async () => {
+    const local = builtinExecutor();
+    let probes = 0;
+    let stopped = 0;
+    const { runner: r, sha } = await setup({ ...local, api: 2, source: 'pinned',
+      async placementHealth() { return { ready: true }; },
+      async start(o) {
+        placedEvent(o);
+        if (o.brief.session_id.includes('-probe-')) {
+          expect(o.brief.env).toEqual({});
+          expect(o.forgeProof).toBeUndefined();
+          probes++;
+          if (probes === 2) o.onEvent?.({ kind: 'ready', at: clock.now() });
+          return local.start(o);
+        }
+        throw new Error('placement failed'); // The text must not override `placed`.
+      },
+      exec() { throw new Error('must not exec in a probe or before ready'); },
+      async stop(h, reason) {
+        if (h.session_id.includes('-probe-')) stopped++;
+        await local.stop(h, reason);
+      },
+    });
+    expect(await r.runOnce()).toMatchObject({ end_reason: 'released:host-setup' });
+    expect(await claims()).toEqual([{ end_reason: 'released:host-setup', failed_attempt: 0 }]);
+    expect(await read('history')).toMatchObject({ rows: expect.arrayContaining([
+      expect.objectContaining({ kind: 'leg-abandoned', detail: { end_reason: 'released:host-setup', end_detail: 'placed (gateway)' } }),
+    ]) });
+    expect(await r.runOnce()).toBeNull();
+    await clock.set(T0 + 5_000);
+    expect(await r.runOnce()).toBeNull();
+    expect(await claims()).toHaveLength(1);
+    expect(probes).toBe(1);
+    expect(stopped).toBe(1);
+    await postBoard(sha);
+    await clock.set(T0 + 15_000);
+    expect(await r.runOnce()).toMatchObject({ end_reason: 'released:cannot-finish:transient' });
+    expect((await claims())[1]).toEqual({ end_reason: 'released:cannot-finish:transient', failed_attempt: 1 });
+    expect(probes).toBe(2);
+    expect(stopped).toBe(2);
+  });
+
+  it.each(['start', 'exec', 'lost'] as const)('uses ready for a %s failure and exposes its timestamp in both reads', async (failure) => {
+    let observe: StartOptions['onEvent'];
+    const local = builtinExecutor();
+    const ready_at = T0 + 123;
+    const { runner: r } = await setup({ ...local, api: 2, source: 'pinned',
+      async start(o) {
+        placedEvent(o);
+        observe = o.onEvent;
+        await clock.set(ready_at);
+        observe?.({ kind: 'ready', at: ready_at });
+        observe?.({ kind: 'placing', at: ready_at }); // Cannot regress after readiness.
+        if (failure === 'start') throw new Error('placement failed');
+        return local.start(o);
+      },
+      exec() {
+        if (failure === 'exec') return { result: Promise.reject(new Error('wrapper failed')), kill() {}, write() {} };
+        observe?.({ kind: 'lost', at: clock.now(), step: 'transport', reason: 'node disappeared' });
+        return { result: new Promise(() => {}), kill() {}, write() {} };
+      },
+    });
+    const end_reason = failure === 'lost' ? 'released:host-setup' : 'released:cannot-finish:transient';
+    expect(await r.runOnce()).toMatchObject({ end_reason });
+    expect(await claims()).toEqual([{ end_reason, failed_attempt: failure === 'lost' ? 0 : 1 }]);
+    expect(await read('history')).toMatchObject({ rows: expect.arrayContaining([
+      expect.objectContaining({ kind: 'leg-abandoned', ready_at, detail: expect.objectContaining({ end_reason,
+        ...(failure === 'lost' ? { end_detail: 'lost (transport): node disappeared' } : {}),
+      }) }),
+    ]) });
+    expect(await read('legs/check/runs')).toMatchObject({ runs: [{ ready_at, end: end_reason }] });
+  });
+});

@@ -885,6 +885,13 @@ export class Runner {
           this.placement.unavailable('the executor could not place a sandbox on its host', kind);
           this.roomMade = true;
         },
+        sessionReady: (ticket) => this.placement.sessionReady(ticket),
+        lifecycleFailed: (key, ticket, check) => {
+          const charged = this.placement.lifecycleFailed(key, ticket, check);
+          if (!charged) this.roomMade = true;
+          return charged;
+        },
+        legSucceeded: (key) => this.placement.legSucceeded(key),
         legPlaced: () => { if (this.concurrency > 1 && this.executor.source !== 'builtin') this.roomMade = true; },
         ensureLegLocks: (run, leg, course) => this.ensureLegLocks(run, leg, course),
         savePlace: (run) => { if (this.slots.has(run)) this.writeClaims(); },
