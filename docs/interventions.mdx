@@ -4101,3 +4101,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-369's and B-481's reviews approved; both merge legs run (guard 2). B-492's review round 2 asked for changes its fix leg may not make: restore the B-492 changelog entry and the retirement rows for R-BTN-17, G-BTN-9 and G-BTN-41 dropped by a main merge (spec/BATON_SPEC_HISTORY.md, recoverable from 902623aa..5ec35172), and bump package.json and the lockfile past 0.1.6 (check-operator-release: the owner/admin CLI surface changed); it pushed nothing and ended next null, so it will show closed at fixed. B-412's implement stopped on B-496 (fix-routing part 2) not built
 - **Resolution:** none yet: both B-492 edits put to the owner (the version bump changes the owner CLI's version)
 - **Autonomous handling:** -
+
+## 2026-12-06 07:48 — B-481 merged; B-369's merge preflight red on a host timeout
+
+- **Host:** bering
+- **Tickets:** B-481, B-369, B-477, R3-1264, B-492, B-116, B-497, B-413
+- **Why it was needed:** B-481 done at merged by its merge leg. B-369's merge leg refused: its preflight npm test failed only on S-BTN-243's cold full-lane claim (Hook timed out in 10000ms), the host; held non-retryable:blocked at reviewed. B-477's and R3-1264's reviews approved; their merge legs run. B-492 shows closed at end fixed (its maintainer edits await the owner). B-116's implement stopped on a dependency. B-497 claimed for implement; B-413 opened its PR
+- **Resolution:** sync run 47619646080; retried B-369 with the owner key (next merge)
+- **Autonomous handling:** -
