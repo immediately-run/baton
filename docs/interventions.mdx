@@ -4109,3 +4109,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-481 done at merged by its merge leg. B-369's merge leg refused: its preflight npm test failed only on S-BTN-243's cold full-lane claim (Hook timed out in 10000ms), the host; held non-retryable:blocked at reviewed. B-477's and R3-1264's reviews approved; their merge legs run. B-492 shows closed at end fixed (its maintainer edits await the owner). B-116's implement stopped on a dependency. B-497 claimed for implement; B-413 opened its PR
 - **Resolution:** sync run 47619646080; retried B-369 with the owner key (next merge)
 - **Autonomous handling:** -
+
+## 2026-12-06 08:18 — B-477 approved, merge leg declined a control path
+
+- **Host:** bering
+- **Tickets:** B-477, R3-1264, B-413, B-369, B-496, B-497
+- **Why it was needed:** B-477's review round 7 approved #680 at 11d0ba25 (CI green); its merge leg left it for the owner: #680 changes 57 files under .baton/courses/ (116 files, +43,718 -20,847), as #662 (B-452). Held non-retryable:blocked. R3-1264's merge refused: the default branch moved while testing (transient, it retries). B-413's review approved; its merge leg and B-369's (retried) run. B-496 and B-497 (fix-routing parts 2 and 3) claimed for implement
+- **Resolution:** sync run 47622094116; #680's hand merge put to the owner with #662's
+- **Autonomous handling:** -
