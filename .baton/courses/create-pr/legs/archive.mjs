@@ -7007,6 +7007,16 @@ var LegError = class extends Error {
 // src/defaults/protocol-access.ts
 import { appendFileSync } from "node:fs";
 
+// src/shared/contractPointerShapes.mjs
+var POINTER_MAX_LENGTH = 1024;
+var HTTPS_POINTER_MAX_LENGTH = 1e3;
+var POINTER_DIGEST = /^sha256:[0-9a-f]{64}$/;
+var HTTPS_POINTER = /^https:\/\/[^\s\u0000-\u001f\u007f]*$/;
+var S3_POINTER = /^s3:\/\/([a-z0-9][a-z0-9.-]{1,61}[a-z0-9])\/[^\s?#]+\?versionId=[^\s&#]+$/;
+var gitPathSegment = String.raw`(?:\.*[A-Za-z0-9_-][A-Za-z0-9._-]*|\.\.\.\.*)`;
+var gitPathPattern = String.raw`(?=[A-Za-z0-9._/-]{1,512}$)((?:${gitPathSegment}\/)*${gitPathSegment})`;
+var GIT_POINTER = new RegExp(String.raw`^git:([A-Za-z0-9._-]+\/[A-Za-z0-9._-]+)(?:@([0-9a-f]{40}):${gitPathPattern}|#blob=([0-9a-f]{40}))$`);
+
 // src/shared/schema.mjs
 var SCHEMA_MAX_BYTES = 32 * 1024;
 
@@ -7262,15 +7272,16 @@ var doneResults = [null, "end", "suspend", "release"].map((ending) => object(
   { ...channelResult, ...ending ? { [ending]: result[ending] } : {} },
   ["reached", ...ending ? [ending] : []]
 ));
-var pointerDigest = { type: "string", pattern: "^sha256:[0-9a-f]{64}$" };
-var pointerUri = (pattern) => ({ type: "string", pattern, maxLength: 1024 });
+var pointerDigest = { type: "string", pattern: POINTER_DIGEST.source };
+var pointerUri = (regex2, maxLength = POINTER_MAX_LENGTH) => ({ type: "string", pattern: regex2.source, maxLength });
 var channel = {
   raise: request("raise", { type: string, subject: string, body: string, severity: nullable(string), restarts: {}, default: string }, ["type", "subject"]),
   status: request("status"),
   output: { oneOf: [
     request("output", { name: string, value: {} }, ["name", "value"]),
-    request("output", { name: string, uri: pointerUri("^git:"), digest: pointerDigest }, ["name", "uri"]),
-    request("output", { name: string, uri: pointerUri("^(https|s3)://"), digest: pointerDigest }, ["name", "uri", "digest"])
+    request("output", { name: string, uri: pointerUri(GIT_POINTER), digest: pointerDigest }, ["name", "uri"]),
+    request("output", { name: string, uri: pointerUri(HTTPS_POINTER, HTTPS_POINTER_MAX_LENGTH), digest: pointerDigest }, ["name", "uri", "digest"]),
+    request("output", { name: string, uri: pointerUri(S3_POINTER), digest: pointerDigest }, ["name", "uri", "digest"])
   ] },
   done: { oneOf: [
     request("done", { reached: string, next: result.next }, ["reached"]),

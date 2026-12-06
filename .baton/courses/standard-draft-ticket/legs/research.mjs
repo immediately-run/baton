@@ -814,6 +814,16 @@ var STD = Object.freeze({
   }
 });
 
+// src/shared/contractPointerShapes.mjs
+var POINTER_MAX_LENGTH = 1024;
+var HTTPS_POINTER_MAX_LENGTH = 1e3;
+var POINTER_DIGEST = /^sha256:[0-9a-f]{64}$/;
+var HTTPS_POINTER = /^https:\/\/[^\s\u0000-\u001f\u007f]*$/;
+var S3_POINTER = /^s3:\/\/([a-z0-9][a-z0-9.-]{1,61}[a-z0-9])\/[^\s?#]+\?versionId=[^\s&#]+$/;
+var gitPathSegment = String.raw`(?:\.*[A-Za-z0-9_-][A-Za-z0-9._-]*|\.\.\.\.*)`;
+var gitPathPattern = String.raw`(?=[A-Za-z0-9._/-]{1,512}$)((?:${gitPathSegment}\/)*${gitPathSegment})`;
+var GIT_POINTER = new RegExp(String.raw`^git:([A-Za-z0-9._-]+\/[A-Za-z0-9._-]+)(?:@([0-9a-f]{40}):${gitPathPattern}|#blob=([0-9a-f]{40}))$`);
+
 // src/shared/protocol.mjs
 var string = { type: "string" };
 var number2 = { type: "number" };
@@ -848,15 +858,16 @@ var doneResults = [null, "end", "suspend", "release"].map((ending) => object2(
   { ...channelResult, ...ending ? { [ending]: result[ending] } : {} },
   ["reached", ...ending ? [ending] : []]
 ));
-var pointerDigest = { type: "string", pattern: "^sha256:[0-9a-f]{64}$" };
-var pointerUri = (pattern) => ({ type: "string", pattern, maxLength: 1024 });
+var pointerDigest = { type: "string", pattern: POINTER_DIGEST.source };
+var pointerUri = (regex, maxLength = POINTER_MAX_LENGTH) => ({ type: "string", pattern: regex.source, maxLength });
 var channel = {
   raise: request("raise", { type: string, subject: string, body: string, severity: nullable(string), restarts: {}, default: string }, ["type", "subject"]),
   status: request("status"),
   output: { oneOf: [
     request("output", { name: string, value: {} }, ["name", "value"]),
-    request("output", { name: string, uri: pointerUri("^git:"), digest: pointerDigest }, ["name", "uri"]),
-    request("output", { name: string, uri: pointerUri("^(https|s3)://"), digest: pointerDigest }, ["name", "uri", "digest"])
+    request("output", { name: string, uri: pointerUri(GIT_POINTER), digest: pointerDigest }, ["name", "uri"]),
+    request("output", { name: string, uri: pointerUri(HTTPS_POINTER, HTTPS_POINTER_MAX_LENGTH), digest: pointerDigest }, ["name", "uri", "digest"]),
+    request("output", { name: string, uri: pointerUri(S3_POINTER), digest: pointerDigest }, ["name", "uri", "digest"])
   ] },
   done: { oneOf: [
     request("done", { reached: string, next: result.next }, ["reached"]),
@@ -1057,11 +1068,9 @@ function underWebBase(url, webBase) {
 
 // src/core/contractPointers.ts
 var OUTPUTS_MAX = 16;
-var GIT_POINTER = /^git:([A-Za-z0-9._-]+\/[A-Za-z0-9._-]+)(?:@([0-9a-f]{40}):([A-Za-z0-9._/-]{1,512})|#blob=([0-9a-f]{40}))$/;
-var S3_POINTER = /^s3:\/\/([a-z0-9][a-z0-9.-]{1,61}[a-z0-9])\/[^\s?#]+\?versionId=[^\s&#]+$/;
 function gitPointer(uri) {
   const m = GIT_POINTER.exec(uri);
-  if (!m || m[3]?.split("/").some((s) => !s || s === "." || s === "..")) return null;
+  if (!m) return null;
   return { repository: m[1], commit: m[2], path: m[3], blob: m[4] };
 }
 
@@ -1171,7 +1180,7 @@ var DETAIL_SCHEMAS = {
   "decision-packet": { ...COMMON, item: TEXT },
   other: { ...COMMON }
 };
-var isHttpsPointer = (v) => typeof v === "string" && v.length <= 1e3 && v.startsWith("https://") && !/[\s\u0000-\u001f\u007f]/.test(v);
+var isHttpsPointer = (v) => typeof v === "string" && v.length <= HTTPS_POINTER_MAX_LENGTH && HTTPS_POINTER.test(v);
 var REVIEW_QUESTION_SCHEMA = "std:review-question@1";
 var displayLine = (limit) => new RegExp(`^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]{1,${limit}}$`, "u");
 var DEPENDENCY_EVIDENCE = displayLine(200);
@@ -1196,7 +1205,6 @@ function checkReviewQuestion(raw) {
   return { finding, question, options, recommended };
 }
 var OUTPUT_NAME = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
-var OUTPUT_DIGEST = /^sha256:[0-9a-f]{64}$/;
 function checkOutputs(v) {
   if (v === void 0 || v === null) return [];
   if (!Array.isArray(v) || v.length > OUTPUTS_MAX) bad("outputs", `must be a list of at most ${OUTPUTS_MAX} outputs`);
@@ -1223,10 +1231,10 @@ function checkOutputs(v) {
       return { name, schema: o.schema, value: o.schema === REVIEW_QUESTION_SCHEMA ? checkReviewQuestion(o.value) : o.value };
     }
     const uri = o.uri;
-    if (typeof uri !== "string" || uri.length > 1024 || !(gitPointer(uri) || S3_POINTER.test(uri) || isHttpsPointer(uri))) {
+    if (typeof uri !== "string" || uri.length > POINTER_MAX_LENGTH || !(gitPointer(uri) || S3_POINTER.test(uri) || isHttpsPointer(uri))) {
       bad(`${at}.uri`, "must be a git:, https:// or s3:// pointer of at most 1000 characters");
     }
-    const digest = optional2(o.digest, matches(OUTPUT_DIGEST, `${at}.digest`));
+    const digest = optional2(o.digest, matches(POINTER_DIGEST, `${at}.digest`));
     if (!uri.startsWith("git:") && !digest) bad(`${at}.digest`, "an https:// or s3:// output carries its sha256:<hex> digest");
     return { name, schema: o.schema, uri, ...digest ? { digest } : {} };
   });
