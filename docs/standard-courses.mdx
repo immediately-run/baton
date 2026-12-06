@@ -18,7 +18,7 @@ rely on it.
 
 | course | what it does | legs | where it ends |
 |---|---|---|---|
-| `create-pr` | builds a ticket in a PR, gates every review round behind a deterministic test run, reviews it in up to three rounds, fixes, hands the third round's blockers to the owner, merges | implement, run-tests, review, fix, adjudicate, merge, the person leg confirm, and archive | `merged`, `archived` |
+| `create-pr` | builds a ticket in a PR, runs a deterministic test gate before first review and before merge, reviews it in up to three rounds, fixes, hands the third round's blockers to the owner, merges | implement, run-tests, review, fix, adjudicate, merge, the person leg confirm, and archive | `merged`, `archived` |
 | `review-pr` | reviews a PR someone else opened, in rounds, and concludes with a summary | review, conclude | `approved` or `concluded` |
 | `bug-report` | traces a reported bug to its cause and the artifact that seeded it, dedupes it by cause, files the fix ticket or folds the report into the one that covers it, weighs prevention | trace, origin, dedupe, file or fold, prevent | `closed` |
 | `draft-ticket` | researches, drafts and files a ticket that prescribes its architecture, tests and requirements | research, draft, check | `filed` |
@@ -55,8 +55,8 @@ work still ends `error.contract-output`
 
 Two things in `create-pr` run without an agent (2026-10-24):
 
-- **`run-tests` — the gate before every review round.** After `implement` pushes, and after
-  every `fix`, the stub uses the forge's mapped open PR (including an explicit `prs:` link), not
+- **`run-tests` — the gate before first review and before merge.** After `implement` opens a PR,
+  and after a review approves or the owner answers `merge`, the stub uses the forge's mapped open PR (including an explicit `prs:` link), not
   a matching stale branch. A plain-git home falls back to its branch pattern. The stub fetches the
   head and the current default branch, and merges them in a scratch worktree. It runs the
   repository's test script on that candidate (`npm run <test_script>`, default `test`), bounded
@@ -64,12 +64,13 @@ Two things in `create-pr` run without an agent (2026-10-24):
   from the home checkout's, the gate runs `npm ci --ignore-scripts` there instead of linking the
   home's `node_modules`. A merge conflict is red with “conflicts with the default branch” as
   the reason; no test runs. No model runs, so the outcome never depends on one: green advances
-  to the review round; red routes straight to `fix` — never back to `implement` — and the
+  to review or merge, respectively; red routes straight to `fix` — never back to `implement` — and the
   marker it leaves on the branch, an empty commit on the original PR head, records the default
   branch commit and the reason for a red result. Drafts are open PRs for the gate and review.
   Drafts stay in draft until both the home tests (if applicable) and CI on every mapped sibling
   PR head pass. Sync queues `run-tests` to recheck those heads using the leg's forge access and
-  mark the drafts ready before review.
+  mark the drafts ready on a green gate. A fix goes straight to review (waiting on CI),
+  even if the PR is still a draft.
   Setup failures are not verdicts: dependencies
   declared and none installed, a command the script names not found (exit 127) or not
   executable (126), a missing script, or a run longer than the gate's bound fails the leg with no
@@ -77,7 +78,7 @@ Two things in `create-pr` run without an agent (2026-10-24):
   (B-230). A `fix` after a red home gate first compares the merge candidate with the tree the red
   tested, taking the red from Baton's record (the last finished `run-tests` run's marker), never
   from a marker on the branch. A different tree, from a push by anyone since or a default-branch
-  move that changes the merge, reaches `fixed` with `run-tests` next and starts no agent (B-495).
+  move that changes the merge, reaches `fixed` with `review` next and starts no agent (B-495).
   The same tree runs the agent, which must push: a run that pushes nothing beyond the stub's
   preparatory merge ends `error.blocked`, held at once, and sync does not count the
   preparation-only push as a fix (B-231, B-347). A `fix` run to address review
@@ -93,15 +94,14 @@ Two things in `create-pr` run without an agent (2026-10-24):
   the replacement. Their completion time cannot move the replacement back to `reviewed` or
   let it bypass its gate. When current verdict timestamps tie, the later recorded run takes precedence.
   At the course's limit (three by default), `adjudicate` waits at `reviewed` if changes remain, or at `fixed`
-  once the pushed head passes its gate. The gate reuses a recorded verdict for that head and default-branch
-  commit. No runner is offered the ticket while it waits. The question is listed under Needs you
+  if a fix has already pushed. No runner is offered the ticket while it waits. The question is listed under Needs you
   as `review-rounds-3`, asking
   *"3 failed reviews — manual review or start a 4th round?"* and linking the PR — and no agent
   reproduces anything. The owner answers through Baton, with their owner key:
   `baton owner -i <key> resolve <repository> <ticket> review-rounds-3 merge` (it merges),
   `owner` (they take it over by hand; the ticket parks), or `round` (exactly one more review
   round — the answer itself grants its run). When findings are open at `reviewed`, that round
-  starts with `fix`, then `run-tests`, then one `review`. At `fixed` the push already did the
+  starts with `fix` and then one `review` after CI. At `fixed` the push already did the
   fix, so the granted review reads that head directly. A fourth round still asking for changes
   asks again, as `review-rounds-4`.
 
@@ -134,12 +134,10 @@ waits at `fixed` on `fix-question-<n>`. Counted gate markers and the stub's clea
 the default branch are not content changes. The question links the PR and shows the blocker
 count from its recorded verdict when present; findings and replies stay on the PR.
 No gate or review runs while the question is open. Only an owner can answer: `fix`
-(recommended) starts another fix with the recorded answer, `review` requests a new gate and
-review, and `park` applies an owner hold. None is approval or closes findings. A new no-push
+(recommended) starts another fix with the recorded answer, `review` requests a new review after CI, and `park` applies an owner hold. None is approval or closes findings. A new no-push
 fix gets a new question, without spending a review round. Unrelated ticket activity cannot
 age out a live wait or its answer. An unanswered owner-only review question takes precedence;
-its answered fix still runs the normal gate. Red heads and changes spanning repositories
-keep their existing gate behavior.
+its answered fix goes to review after CI.
 
 **Later review rounds converge (B-432).** Round one reads the whole change. A later round reads
 the findings still open, their replies and the delta since the head the previous round reviewed
@@ -170,17 +168,11 @@ anyone else pushes is a push like any other and re-opens the gate. A change to t
 commit invalidates the previous verdict even without a PR push or after approval. A refreshed
 green verdict resumes the merge path without a new review; red routes to `fix`. A retest at
 `adjudicated` adds a step there, after the owner's answer. Before starting the merge agent, the
-stub also tests the live home candidate unless Baton recorded the owner's `skip` waiver. A conflict
-at this preflight or in a retest at `reviewed` or `adjudicated` records a red conflict marker and
-queues `fix` without starting the merge agent or holding the ticket. The resolution is a merge on
-the PR branch, and the fix records the prior review head and resolution commit. The new head goes through testing
-and review; the previous round still counts. If the ordinary review budget is spent, the verified
-conflict earns a separate `review-resolution` run; ordinary red test results do not. An approval
-resumes merge; new findings go to the owner with all rounds still counted. If the default
-branch moves during testing, the stub retries under Baton's retry policy. A candidate whose tests
-fail on the unchanged base still ends `blocked`. A move since sync cannot carry an old green
-result into merge, and a waiver does not waive the forge's
-required checks or verification that the PRs merged. Nothing in git answers the
+stub verifies a recorded green pre-merge marker at the exact live home head and for the live
+base; it does not rerun tests. A conflict at `reviewed` or `adjudicated` is red and queues
+`fix`. The resolution is a merge on the PR branch, and the fix records the prior review head
+and resolution commit. If the ordinary review budget is spent, a verified conflict earns a
+separate `review-resolution` run. Approval queues a new pre-merge gate. Nothing in git answers the
 owner's question either — no trailer, no comment line. The sync reads the branch's commits from
 the forge, or from the checkout's own git on a plain git repository. A PR in another repository
 (the ticket's `repos:` — every PR of a plain-git home's ticket) is gated by its own CI instead:
@@ -191,7 +183,7 @@ ticket with PRs both at home and elsewhere passes only when the home marker and 
 CI are both green. With no PR branch at home and a `repos:` naming another repository, the stub
 runs nothing and leaves no marker: it suspends with `review` next, and the sync places the ticket
 from that CI. Only a ticket with several PRs at home, which the gate cannot choose between,
-waits on the owner as `run-tests-unreachable`, whose `skip` waives the gate for it.
+waits on the owner as `run-tests-unreachable`, whose `skip` permits review only. Baton cannot merge multiple home PRs without a green gate.
 
 **Review may run under the credential that wrote the change.** `review` names nothing in
 `no_chain_from` ([R-BTN-106](../spec/BATON_SPEC/08-runners.md#sec-8-3)): each leg runs in its own
@@ -243,7 +235,7 @@ its fact. Its `from` list is the whole of what that hand act can do:
 |---|---|---|---|---|---|
 | `create-pr` | `opened-by-hand` | `filed` → `pr-open` | `pr-opened` | `run-tests` | — |
 | `create-pr` | `reviewed-by-hand` | `pr-open`, `fixed`, `reviewed` → `reviewed` | `pr-verdict` | `merge` on approve, `fix` on changes | 3 |
-| `create-pr` | `fixed-by-hand` | `pr-open`, `reviewed`, `fixed` → `fixed` | `pr-pushed` | `run-tests` | 3 |
+| `create-pr` | `fixed-by-hand` | `pr-open`, `reviewed`, `fixed` → `fixed` | `pr-pushed` | `review` | 3 |
 | `create-pr` | `merged-by-hand` | `filed`, `pr-open`, `fixed`, `reviewed`, `adjudicated` → `merged` | `pr-merged` | — (an end) | — |
 | `review-pr` | `approved-by-hand` | `requested`, `changes-requested` → `approved` | `pr-verdict`, `verdict: approve` | — (an end) | — |
 | `create-spec` | `opened-by-hand` | `requested` → `spec-open` | `pr-opened` | `review` | — |
@@ -288,7 +280,7 @@ person leg, a suspended leg, or a leg an owner's route, a retry or an expiry pla
 
 | course | reconcile leg | from | may conclude (→ next) | `max_runs` |
 |---|---|---|---|---|
-| `create-pr` | `reconcile` | `filed`, `pr-open`, `fixed`, `reviewed`, `adjudicated` | `pr-open` → `run-tests`; `fixed` → `run-tests`; `reviewed` → `merge`; `merged` (an end); `delivered` → `confirm` | 3 |
+| `create-pr` | `reconcile` | `filed`, `pr-open`, `fixed`, `reviewed`, `adjudicated` | `pr-open` → `run-tests`; `fixed` → `review`; `reviewed` → `run-tests`; `merged` (an end); `delivered` → `confirm` | 3 |
 | `review-pr` | `reconcile` | `requested`, `changes-requested` | `changes-requested` → `review`; `approved`, `concluded` (ends) | 3 |
 | `create-spec` | `reconcile` | `requested`, `spec-open`, `reviewed`, `adjudicated` | `spec-open` → `review`; `reviewed` → `merge`; `merged` (an end) | 3 |
 

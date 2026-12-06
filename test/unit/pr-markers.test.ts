@@ -171,9 +171,9 @@ describe('the plain-git variant (B-110)', () => {
       const at = (legs: typeof record) => stationsPr({ tickets: [ticket], facts: [{ number: 1, head: 'claude/B-1-x', state: 'open', pushedAt: 0, checks: [], reviews: [], commits }], closed: new Set(), graph: CREATE_PR_COURSE, baton: { legs } }).stations['B-1'];
       // The green gate on the head: review queues — no checks at all on plain git.
       expect(at(record).next).toEqual([{ leg: 'review', state: 'ready', waiting_on: null }]);
-      expect(at(record).path.map((s) => `${s.leg}:${s.reached}`)).toEqual(['implement:pr-open', 'run-tests:pr-open', 'fix:fixed', 'run-tests:fixed']);
-      // Without Baton's record of the green run, its marker is a push like any other: the gate is open.
-      expect(at(record.slice(0, 1)).next).toEqual([{ leg: 'run-tests', state: 'ready', waiting_on: null }]);
+      expect(at(record).path.map((s) => `${s.leg}:${s.reached}`)).toEqual(['implement:pr-open', 'run-tests:pr-open', 'fix:fixed']);
+      // Without Baton's record of the green run, its marker is a push like any other; fix still goes to review.
+      expect(at(record.slice(0, 1)).next).toEqual([{ leg: 'review', state: 'ready', waiting_on: null }]);
     } finally {
       repo.dispose();
     }

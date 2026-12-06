@@ -189,7 +189,7 @@ const CREATE_PR: BuiltIn = {
   // 6: B-429's inference needs. A runner without `executor.provides` is refused rule 4 by them, so
   // min_runner_version stays 3 (B-311's reconcile leg).
   version: 6,
-  summary: 'implement a ticket in a PR, gate every review round behind its tests, review it in up to three blind rounds, fix, hand the third round\'s blockers to the owner, merge',
+  summary: 'implement a ticket in a PR, test before the first review and before merge, review it in up to three blind rounds, fix, hand the third round\'s blockers to the owner, merge',
   course: CREATE_PR_COURSE,
   reads: 'prs',
   stations: (ctx) => stationsPr({ tickets: ctx.tickets, facts: ctx.facts, closed: ctx.closed, done: ctx.done, branchPatterns: ctx.branchPatterns, repository: ctx.repository, graph: ctx.graph as PrGraph, baton: ctx.baton, defaultHead: ctx.defaultHead }),
@@ -204,16 +204,16 @@ const CREATE_PR: BuiltIn = {
     implement: { position: { reached: 'pr-open', next: 'run-tests' }, verify: 'pr', delivered: true },
     // B-110: the deterministic gate — no agent. The stub runs `npm run <test_script>` itself on
     // the PR branch's fetched head, bounded, and returns the station it ran from (the claim's,
-    // pr-open or fixed): green advances to review, red routes to fix — never back to implement —
+    // pr-open, reviewed or adjudicated): green advances to review or merge, red routes to fix —
     // wherever the push came from, naming the failing script's last lines in the marker it
     // makes on the tested head and the close pushes.
     'run-tests': { tests: true },
-    // The verdict decides what the review queues: merge for approve, fix for changes — until the
+    // The verdict decides what the review queues: the merge gate for approve, fix for changes — until the
     // rounds run out (B-110: the run that reaches the file's `max_runs`, or one the owner granted
     // past it): then changes queue `adjudicate`, waiting on the owner, so the claim suspends
     // there rather than spend a fix the owner has not asked for (round 1, finding 6).
     review: { ask: { ...VERDICT, values: [...VERDICT.values, 'owner'] }, positions: {
-      approve: { reached: 'reviewed', next: 'merge' },
+      approve: { reached: 'reviewed', next: 'run-tests' },
       owner: { reached: 'reviewed', next: 'fix', suspend: true },
       changes: { reached: 'reviewed', next: 'fix', atRun: {
         min: 'review-limit',
@@ -221,14 +221,13 @@ const CREATE_PR: BuiltIn = {
       } },
     } },
     'review-resolution': { ask: VERDICT, positions: {
-      approve: { reached: 'reviewed', next: 'merge' },
+      approve: { reached: 'reviewed', next: 'run-tests' },
       changes: { reached: 'reviewed', next: 'adjudicate', suspend: true },
     } },
-    // B-110: a fix's push re-opens the gate, so what follows fix is run-tests again — the next
-    // round waits on a green head, never on the fix's own word for it.
-    // B-231: from the gate's red (pr-open, fixed) a fix that pushed nothing is no fix — the stub
+    // B-427: after fix, sync offers the next review with its usual CI wait.
+    // B-231: from the gate's red a fix that pushed nothing is no fix — the stub
     // fails the leg rather than send the unchanged tree back to the gate, up to 30 times.
-    fix: { position: { reached: 'fixed', next: 'run-tests' }, pushes: 'after-red' },
+    fix: { position: { reached: 'fixed', next: 'review', suspend: true }, pushes: 'after-red' },
     // B-110: the third round's blockers are the owner's — the leg waits on them (the sync posts
     // the `review-rounds-<n>` decision carrying their question) until they answer through Baton
     // (`baton owner resolve … merge|owner|round`). No agent reproduces anything, so no runner is

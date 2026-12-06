@@ -416,7 +416,7 @@ export async function readyDrafts(ask: PrOpenAsk, run: PrExec, homeGate?: {
  * or a repository the forge does not answer for fails the leg, naming it; a PR closed unmerged
  * counts as none, as the station function reads it. Returns the merged PRs, `#n` or
  * `owner/name#n`. */
-export async function verifyPrsMerged(ask: PrOpenAsk, run: PrExec): Promise<string[]> {
+export async function verifyPrsMerged(ask: PrOpenAsk & { expectedHomeHead?: { branch: string; head: string } }, run: PrExec): Promise<string[]> {
   const id = bareId(ask.ticket);
   const patterns = matchPatterns(ask.branchPatterns).map((p) => p.replace(/\{ticket\}/g, id));
   const slug = ask.forge_home?.path ?? originSlug(run, ask.checkout);
@@ -455,6 +455,10 @@ export async function verifyPrsMerged(ask: PrOpenAsk, run: PrExec): Promise<stri
   const claimed = found.filter((f) => f.merged?.length);
   if (claimed.length === 0) {
     throw new LegError('error.blocked', `the merge agent exited 0, but no merged PR on a branch matching ${patterns.join(' or ')} for ticket ${id} exists in ${found.map((f) => label(f.repo)).join(' or ')} — the leg reports merged only when the forge shows one`);
+  }
+  const expected = ask.expectedHomeHead;
+  if (expected && !claimed.some((f) => f.repo === null && f.merged?.some((p) => p.headRefName === expected.branch && p.headRefOid === expected.head))) {
+    throw new LegError('error.blocked', 'the forge did not verify that the merged home PR used the green-gated head');
   }
   const facts = (await Promise.all(claimed.map(async (f) => {
     let defaultBranch: string;

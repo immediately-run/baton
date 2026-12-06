@@ -298,12 +298,7 @@ describe('branchMatches', () => {
   });
 });
 
-// B-110: the run-tests gate — a deterministic `npm run <test_script>` the stub itself runs, no
-// agent — routes at `pr-open` and `fixed` from the branch's marker commits, each counted only as
-// the evidence Baton recorded for a run-tests leg of the ticket (round 1, finding 3: a marker is
-// a record, never the authority): open before every review round, green queueing review
-// (ci-waited as today), red routing to fix from either edge of the loop (implement → run-tests →
-// fix — making the tests green is fixing, wherever the push came from).
+// S-BTN-381: the two create-pr gate stations and their recorded evidence.
 describe('create-pr: the run-tests gate (B-110)', () => {
   const graph = CREATE_PR_COURSE;
   const sha = (n: number) => n.toString(16).padStart(40, '0');
@@ -338,14 +333,12 @@ describe('create-pr: the run-tests gate (B-110)', () => {
     expect(place(commits, [recorded(2)]).next).toEqual([{ leg: 'review', state: 'ready', waiting_on: null }]);
   });
 
-  it.each(['green', 'red'] as const)('appends a %s retest from adjudicated without rewriting the path', (tests) => {
+  it.each(['green', 'red'] as const)('S-BTN-381: owner merge runs a %s gate at adjudicated', (tests) => {
     const commits = [...head, work(2, T0 + 2000, 1), work(3, T0 + 4000, 2)];
     const reviews = [1000, 3000, 4500].map((offset) => ({ author: 'r', state: 'CHANGES_REQUESTED' as const, submittedAt: T0 + offset }));
     const answers = [{ ticket: 'A', decision: 'review-rounds-3', answer: 'merge', answered_at: T0 + 5500 }];
     const before = place(commits, [], { reviews }, answers);
     expect(before).toMatchObject({ station: 'adjudicated', next_leg: 'run-tests' });
-    expect(before.path.at(-1)).toEqual({ leg: 'adjudicate', reached: 'adjudicated' });
-    // Git's commit date truncates the retest to the same second as the answer.
     const retested = [...commits, marker(4, T0 + 5000, 3, tests)];
     const record = [{ ...recorded(4), reached: 'adjudicated' }];
     const after = place(retested, record, { reviews }, answers);
@@ -354,24 +347,18 @@ describe('create-pr: the run-tests gate (B-110)', () => {
     if (tests === 'red') {
       const fixedCommits = [...retested, work(5, T0 + 5000, 4)];
       const fixed = place(fixedCommits, record, { reviews }, answers);
-      expect(fixed).toMatchObject({ station: 'fixed', next_leg: 'run-tests', path: [...after.path, { leg: 'fix', reached: 'fixed' }] });
-      const green = place([...fixedCommits, marker(6, T0 + 5000, 5, 'green')],
-        [...record, { ...recorded(6), reached: 'fixed' }], { reviews }, answers);
-      expect(green).toMatchObject({ station: 'adjudicated', next_leg: 'merge', path: [...fixed.path, { leg: 'run-tests', reached: 'fixed' }, { leg: 'adjudicate', reached: 'adjudicated' }] });
+      expect(fixed).toMatchObject({ station: 'fixed', next_leg: 'adjudicate', decisions: [{ id: 'review-rounds-3-after-gate' }],
+        path: [...after.path, { leg: 'fix', reached: 'fixed' }] });
+      expect(place(fixedCommits, record, { reviews }, [...answers,
+        { ticket: 'A', decision: 'review-rounds-3-after-gate', answer: 'round', answered_at: T0 + 6000 }])).toMatchObject({ station: 'fixed', next_leg: 'review' });
     }
   });
 
-  it('red routes to fix from either edge of the loop, never back to implement', () => {
-    // At pr-open: the implement → run-tests → fix edge — making the tests green is fixing.
-    expect(place([...head, marker(2, T0, 1, 'red')], [recorded(2)])).toMatchObject({
-      station: 'pr-open', path: [{ leg: 'implement', reached: 'pr-open' }, { leg: 'run-tests', reached: 'pr-open' }],
-      next: [{ leg: 'fix', state: 'ready', waiting_on: null }],
-    });
-    // At fixed, after a round's fix: the same red route, the loop's other edge.
-    const v = { author: 'r', state: 'CHANGES_REQUESTED' as const, submittedAt: T0 - 2000 };
-    expect(place([work(1, T0 - 3000, null), work(3, T0 - 1500, 1), marker(4, T0, 3, 'red')], [recorded(4)], { reviews: [v] })).toMatchObject({
-      station: 'fixed', path: [{ leg: 'implement', reached: 'pr-open' }, { leg: 'review', reached: 'reviewed' }, { leg: 'fix', reached: 'fixed' }, { leg: 'run-tests', reached: 'fixed' }],
-      next: [{ leg: 'fix', state: 'ready', waiting_on: null }],
+  it('S-BTN-381: red at pr-open routes to fix; fixed queues CI-waited review', () => {
+    const red = [...head, marker(2, T0, 1, 'red')];
+    expect(place(red, [recorded(2)])).toMatchObject({ station: 'pr-open', next_leg: 'fix' });
+    expect(place([...red, work(3, T0 + 10, 2)], [recorded(2)], { checks: [null] })).toMatchObject({
+      station: 'fixed', next: [{ leg: 'review', state: 'waiting', waiting_on: 'ci' }],
     });
   });
 
@@ -391,7 +378,7 @@ describe('create-pr: the run-tests gate (B-110)', () => {
     // A real claim's nonce copied onto a forged commit: the record names that claim's own marker
     // sha, not this one.
     const real = [...head, marker(2, T0, 1, 'red'), work(3, T0 + 10, 2), marker(4, T0 + 20, 3, 'green', 'n2')];
-    expect(place(real, [recorded(2)]).next).toEqual([{ leg: 'run-tests', state: 'ready', waiting_on: null }]);
+    expect(place(real, [recorded(2)]).next).toEqual([{ leg: 'review', state: 'ready', waiting_on: null }]);
     // A marker naming a head it does not sit on (its parent is another commit) is not one.
     const misplaced: BranchCommit = { ...marker(4, T0 + 20, 3, 'green'), parent: sha(1) };
     expect(place([...head, work(3, T0 + 10, 1), misplaced], [recorded(4)]).next).toEqual([{ leg: 'run-tests', state: 'ready', waiting_on: null }]);
@@ -406,17 +393,9 @@ describe('create-pr: the run-tests gate (B-110)', () => {
     expect(place([...head, marker(2, T0, 1, 'green'), content], [recorded(2), recorded(3)]).next).toEqual([{ leg: 'run-tests', state: 'ready', waiting_on: null }]);
   });
 
-  it('the red-fix loop walks the path and runs to its budget of 30, the review rounds staying at 3', () => {
-    // Two red loops from pr-open: implement → run-tests(red) → fix → run-tests(red) → fix, the
-    // gate still open — the loop is bounded by the course file's own max_runs (the traversal
-    // record counts it, §4), generous beside the review rounds' three.
-    const commits = [work(1, T0 - 1000, null), marker(2, T0, 1, 'red'), work(3, T0 + 10, 2), marker(4, T0 + 20, 3, 'red'), work(5, T0 + 30, 4)];
-    const at = place(commits, [recorded(2), recorded(4)]);
-    expect(at.path).toEqual([
-      { leg: 'implement', reached: 'pr-open' }, { leg: 'run-tests', reached: 'pr-open' }, { leg: 'fix', reached: 'fixed' },
-      { leg: 'run-tests', reached: 'fixed' }, { leg: 'fix', reached: 'fixed' },
-    ]);
-    expect(at).toMatchObject({ station: 'fixed', next: [{ leg: 'run-tests', state: 'ready', waiting_on: null }] });
+  it('S-BTN-381: gate and fix have thirty runs, without adding review rounds', () => {
+    expect(graph.legs['run-tests'].from).toEqual(['pr-open', 'reviewed', 'adjudicated']);
+    expect(graph.legs.review.from).toContain('fixed');
     expect(graph.legs['run-tests'].max_runs).toBe(30);
     expect(graph.legs.fix.max_runs).toBe(30);
     expect(graph.legs.review.max_runs).toBe(3);

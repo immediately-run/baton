@@ -1,11 +1,11 @@
-# create-pr · run-tests — the deterministic gate before every review round
+# create-pr · run-tests — the deterministic gate before first review and before merge
 
 No agent runs this leg — no model, no session, nothing to instruct. Baton's own stub finds the
 ticket's PR branch in the home repository, fetches its head and the current default branch,
 and merges them in a scratch worktree. It runs `npm run <test_script>` (`test` by default)
 on that candidate, bounded and non-interactive. A conflict is red with the reason
 “conflicts with the default branch”; no tests run. Green advances to the review round, or back to
-the merge path when rechecking an approved change; red routes to
+merge after approval or the owner’s `merge` answer; red routes to
 `fix` — never back to `implement` — and the marker names the failing script and its last lines,
 so the log alone says what failed. The home checkout's own branch and working tree are never
 touched. If the candidate's npm lockfile differs from the checkout's, the stub runs
@@ -19,7 +19,7 @@ What you will see of it:
   `Baton-Tests: green` or `Baton-Tests: red`, `Baton-Tested` (PR head), `Baton-Tested-Base`
   (default branch commit) and `Baton-Claim`, with the reason for a red outcome. It is a record, not the
   authority: the sync counts it only as the evidence Baton recorded for that claim's run, so a
-  marker anyone else writes counts for nothing. A later content push or default-branch advance
+  marker anyone else writes counts for nothing. Any later push or default-branch advance
   re-opens the gate, even after approval.
 - **the budget** — the gate may run 30 times (and `fix` 30 with it) while the review rounds
   stay at 3: the gate is deterministic and cheap, and spending retries there harms nothing the
