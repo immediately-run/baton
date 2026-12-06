@@ -4253,3 +4253,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** Claude Code stopped queue.sh during the resync suite, the host critically low on memory beside four 4 GiB legs (about 2 GB available)
 - **Resolution:** Not restarted; the owner decides: concurrency 3 while the queue runs (a runner restart), or the suites elsewhere
 - **Autonomous handling:** -
+
+## 2026-12-06 16:31 — The sync pin moved and moved back (from the owner-question session)
+
+- **Host:** bering
+- **Tickets:** B-380, B-413
+- **Why it was needed:** The owner-question routing session reports: #704 moved the sync CLI pin to 6d4dbc8c on the owner's word; main's REST PR reader (B-269) then needed about 500 GitHub requests per sync and refused at its cap, so syncs from 15:03 to the revert posted no board (this session's 15:18 dispatch among them); #706 moved it back to d8f10fc0 (4b2163e7), and the 15:30 UTC sync advanced
+- **Resolution:** None here. The review and fix questions stay unplaced until the reader fits its budget; the owner is weighing a GraphQL allowlist in fieldhouse. B-380's review-question-5, posted under the newer pin, is checked against the board
+- **Autonomous handling:** -
