@@ -5,8 +5,8 @@ description: "Legs that need the owner's choice strand tickets: a fix runs befor
 
 # Proposal — a question for the owner is a person leg
 
-**Status:** proposal, not built. The owner decided D1 to D4, D7 and the sync pin on 2026-12-06; D5 and
-D6 are open (the decisions are at the end). Written on
+**Status:** proposal, not built. The owner decided D1 to D5, D7 and the sync pin on 2026-12-06; D6 is
+open (the decisions are at the end). Written on
 2026-12-06 by the bering supervising session at the owner's request, for a dedicated session to
 turn into a spec amendment and tickets ([its handoff](../../docs/plans/handoff-2026-12-06-owner-question-routing.mdx)).
 It supersedes the unwritten proposal of
@@ -261,8 +261,11 @@ Scenario ids come from the scan when the tickets are written (R-BTN-31).
   question "what next?"; a course with no such leg keeps `baton.missing-next`. The owner,
   2026-12-06, in the owner-question routing session, chose "Queue the person leg (Recommended)".
   Rejected: refusing such a result as `error.contract-output`.
-- **D5 — `needs_person`:** build Part 4 now, or leave autonomous legs as they are and rely on
-  Part 2.
+- **D5 — `needs_person`: decided.** Build Part 4 now: `error.needs-person` from a leg that
+  declares `"needs_person": "<person leg>"` queues that leg with the error's detail as its
+  question, and create-pr's `fix.md` ends with the owner's question instead of proceeding. The
+  owner, 2026-12-06, in the owner-question routing session, chose "Build Part 4 now
+  (Recommended)". Rejected: leaving autonomous legs as they are.
 - **D6 — the cut-over:** migrate open posted questions to `decide` (recommended), or answer them
   first and switch on an empty set.
 - **D7 — the in-flight work: decided.** Rework B-456, B-465 and B-474 onto `decide` as the
