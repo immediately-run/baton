@@ -31,7 +31,9 @@ question nor B-449's fix question, and tickets strand at `fixed` (see
 [R-BTN-141](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4): which PRs count),
 [§12.8](../spec/BATON_SPEC/12-security.md#sec-12-8) (the forge gate, left to the deployment).
 
-**Depends on:** none for the sync in Actions, which calls GitHub directly. A sync a runner pulls behind fieldhouse's
+**Depends on:** none.
+
+**Behind the gate:** the sync in Actions calls GitHub directly. A sync a runner pulls behind fieldhouse's
 forge gate also needs fieldhouse's allowlist of these queries, [fieldhouse FLDH-122](https://github.com/immediately-run/fieldhouse/blob/main/tickets/FLDH-122.mdx).
 
 **Related:** [B-269](B-269.mdx) (REST, never GraphQL); B-437, B-449 (the questions the old pin cannot place);
