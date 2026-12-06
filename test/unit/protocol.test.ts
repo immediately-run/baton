@@ -8,18 +8,18 @@ const schema = (id: string) => PROTOCOL[id]?.schema ?? null;
 const keys = <T>(values: T) => Object.keys(values as object).sort();
 // Test JSON Schema unions branch by branch. Trusted pointer patterns use ECMAScript regexes,
 // not the restricted (no lookaround) dialect Baton accepts from course authors.
-const acceptsBranch = (value: unknown, id: string, branch: Schema) => {
+const acceptsBranch = (value: unknown, id: string, branch: Schema, flags: string) => {
   const properties = branch.properties as Record<string, Schema> | undefined;
   const uri = properties?.uri;
   if (!uri?.pattern) return !validate(value, id, () => branch).length;
   const { pattern, ...uriSchema } = uri;
   const text = (value as { uri?: unknown } | null)?.uri;
-  return typeof text === 'string' && typeof pattern === 'string' && new RegExp(pattern).test(text)
+  return typeof text === 'string' && typeof pattern === 'string' && new RegExp(pattern, flags).test(text)
     && !validate(value, id, () => ({ ...branch, properties: { ...properties, uri: uriSchema } })).length;
 };
-const accepts = (value: unknown, id: string) => {
+const accepts = (value: unknown, id: string, flags = 'u') => {
   const branches = schema(id)?.oneOf as Schema[] | undefined;
-  return branches ? branches.filter((branch) => acceptsBranch(value, id, branch)).length === 1 : !validate(value, id, schema).length;
+  return branches ? branches.filter((branch) => acceptsBranch(value, id, branch, flags)).length === 1 : !validate(value, id, schema).length;
 };
 type Field<T> = T extends unknown ? keyof T : never;
 type Value<T, K extends PropertyKey> = T extends unknown ? K extends keyof T ? Exclude<T[K], undefined> : never : never;
@@ -124,14 +124,21 @@ it('S-BTN-383: an output request carries exactly one inline value or pointer', (
   expect(accepts({ op: 'output', name, uri: https, digest: 'sha256:abc' }, id)).toBe(false);
 });
 
-it('S-BTN-383: output pointer schemas count astral characters as two UTF-16 code units', () => {
-  for (const [uri, limit] of [
-    [`https://example.test/x${'\u{1f600}'.repeat(489)}`, 1000],
-    [`s3://example-bucket/x${'\u{1f600}'.repeat(495)}?versionId=v1`, 1024],
+it('S-BTN-383: output pointer schemas enforce the runner UTF-16 bound in both regex modes', () => {
+  for (const [prefix, suffix, limit] of [
+    ['https://example.test/', '', 1000],
+    ['s3://example-bucket/', '?versionId=v1', 1024],
   ] as const) {
-    expect(uri.length).toBe(limit);
-    const request = { op: 'output', name: 'url', uri, digest: `sha256:${'a'.repeat(64)}` };
-    expect(accepts(request, 'channel:output@1')).toBe(true);
-    expect(accepts({ ...request, uri: `${uri}x` }, 'channel:output@1')).toBe(false);
+    const room = limit - prefix.length - suffix.length;
+    for (const part of ['x', '\u{1f600}', 'x\u{1f600}', '\uD800x\uDC00\u{1f600}']) {
+      const body = part.repeat(Math.floor(room / part.length)) + 'x'.repeat(room % part.length);
+      for (const extra of ['', 'x', '\u{1f600}']) {
+        const uri = prefix + body + extra + suffix;
+        const request = { op: 'output', name: 'url', uri, digest: `sha256:${'a'.repeat(64)}` };
+        for (const flags of ['u', '']) {
+          expect(accepts(request, 'channel:output@1', flags), `${prefix} ${flags} ${uri.length} units (${part})`).toBe(uri.length === limit);
+        }
+      }
+    }
   }
 });

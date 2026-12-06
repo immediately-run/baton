@@ -7273,21 +7273,28 @@ var doneResults = [null, "end", "suspend", "release"].map((ending) => object(
   ["reached", ...ending ? [ending] : []]
 ));
 var pointerDigest = { type: "string", pattern: POINTER_DIGEST.source };
-var pointerUri = (regex2, maxLength = POINTER_MAX_LENGTH) => ({
-  type: "string",
-  maxLength,
-  // Trusted wire patterns use flagless ECMAScript regexes: this bound counts UTF-16
-  // code units, like the runtime's String.length, not JSON Schema's code points.
-  pattern: String.raw`^(?=[\s\S]{0,${maxLength}}$)${regex2.source}`
-});
+var pointerUri = (regex2, maxLength, allowAstral = false) => {
+  const length = String.raw`(?=[\s\S]{0,${maxLength}}$)`;
+  let astralLength = "";
+  if (allowAstral) {
+    const astral = String.raw`[\u0000-\uFFFF]*[^\u0000-\uFFFF]`;
+    const half = Math.floor(maxLength / 2);
+    const overflow = Array.from(
+      { length: half + 1 },
+      (_, i2) => String.raw`(?=[\s\S]{${maxLength - i2}})(?:${astral}){${i2 + 1}}`
+    ).join("|");
+    astralLength = String.raw`(?!(?=[\s\S]{${half + 1}})(?=${astral})(?:${overflow}))`;
+  }
+  return { type: "string", maxLength, pattern: `^${length}${astralLength}${regex2.source}` };
+};
 var channel = {
   raise: request("raise", { type: string, subject: string, body: string, severity: nullable(string), restarts: {}, default: string }, ["type", "subject"]),
   status: request("status"),
   output: { oneOf: [
     request("output", { name: string, value: {} }, ["name", "value"]),
-    request("output", { name: string, uri: pointerUri(GIT_POINTER), digest: pointerDigest }, ["name", "uri"]),
-    request("output", { name: string, uri: pointerUri(HTTPS_POINTER, HTTPS_POINTER_MAX_LENGTH), digest: pointerDigest }, ["name", "uri", "digest"]),
-    request("output", { name: string, uri: pointerUri(S3_POINTER), digest: pointerDigest }, ["name", "uri", "digest"])
+    request("output", { name: string, uri: pointerUri(GIT_POINTER, POINTER_MAX_LENGTH), digest: pointerDigest }, ["name", "uri"]),
+    request("output", { name: string, uri: pointerUri(HTTPS_POINTER, HTTPS_POINTER_MAX_LENGTH, true), digest: pointerDigest }, ["name", "uri", "digest"]),
+    request("output", { name: string, uri: pointerUri(S3_POINTER, POINTER_MAX_LENGTH, true), digest: pointerDigest }, ["name", "uri", "digest"])
   ] },
   done: { oneOf: [
     request("done", { reached: string, next: result.next }, ["reached"]),
