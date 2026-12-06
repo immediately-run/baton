@@ -1172,6 +1172,74 @@ function maskKeys(text) {
   return lines.join("\n");
 }
 
+// src/defaults/forges/connection.mjs
+import { closeSync, constants as constants2, fstatSync, openSync, readSync } from "node:fs";
+var tokenOf = (forge) => `${forge.toUpperCase()}_TOKEN`;
+var apiName = (forge) => `BATON_${forge.toUpperCase()}_API_URL`;
+var fileName = (forge) => `BATON_${tokenOf(forge)}_FILE`;
+var publicHost = (forge) => `${forge}.com`;
+function forgeApi(forge, host) {
+  if (forge === "github") return host === publicHost(forge) ? "https://api.github.com" : `https://${host}/api/v3`;
+  return `https://${host}${forge === "gitlab" ? "/api/v4" : "/api/v1"}`;
+}
+var hasForgeRoute = (forge, env) => env[apiName(forge)] !== void 0 || env[fileName(forge)] !== void 0;
+var forges = ["github", "gitlab", "gitea"];
+var routeNames = new Set(forges.flatMap((forge) => [apiName(forge), fileName(forge)]));
+var ForgeRouteError = class extends Error {
+};
+function readToken(file, name) {
+  try {
+    const fd = openSync(file, constants2.O_RDONLY | constants2.O_NONBLOCK);
+    try {
+      if (fstatSync(fd).isFile()) {
+        const bytes = Buffer.alloc(258);
+        let length = 0;
+        while (length < bytes.length) {
+          const n = readSync(fd, bytes, length, bytes.length - length, null);
+          if (!n) break;
+          length += n;
+        }
+        const token = bytes.subarray(0, length).toString("latin1").replace(/\n$/, "");
+        if (token.length >= 1 && token.length <= 256 && !/[^!-~]/.test(token)) return token;
+      }
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+  }
+  throw new ForgeRouteError(`${name} must name a readable file with one line of 1 to 256 printable ASCII characters without spaces`);
+}
+function forgeFileSecrets(env) {
+  return forges.flatMap((forge) => {
+    const name = fileName(forge);
+    if (env[name] === void 0) return [];
+    try {
+      return [readToken(env[name], name)];
+    } catch {
+      return [];
+    }
+  });
+}
+function forgeConnection(forge, host, env, ordinaryToken) {
+  const configured = hasForgeRoute(forge, env);
+  const urlName = apiName(forge);
+  const tokenName = fileName(forge);
+  const routed = configured && host === publicHost(forge);
+  const api = () => {
+    if (configured && (env[urlName] === void 0 || env[tokenName] === void 0)) {
+      throw new ForgeRouteError(`${urlName} and ${tokenName} must be set together`);
+    }
+    if (!routed) return forgeApi(forge, host);
+    const raw = env[urlName];
+    const url = URL.parse(raw);
+    if (!url || url.protocol !== "https:" || !/^https:\/\/[^/]+/i.test(raw) || /[\s\\?#]/.test(raw) || /^https:\/\/[^/]*@/i.test(raw)) {
+      throw new Error(`${urlName} must be an HTTPS URL without user info, query or fragment`);
+    }
+    return url.href.replace(/\/+$/, "");
+  };
+  return { configured, routed, api, token: routed ? () => readToken(env[tokenName], tokenName) : ordinaryToken };
+}
+
 // src/runner/mask.ts
 var SECRET_NAME_SUFFIXES = ["_KEY", "_TOKEN", "_SECRET", "_PASSWORD", "_PAT"];
 var SECRET_NAME_EXACT = "PGPASSWORD";
@@ -1190,7 +1258,7 @@ function legMaskEnv(env) {
 var namesASecret = (name) => name === SECRET_NAME_EXACT || SECRET_NAME_SUFFIXES.some((suffix2) => name.endsWith(suffix2));
 function secretValues(env, maskEnv = []) {
   const named = new Set(maskEnv);
-  const out = /* @__PURE__ */ new Set();
+  const out = new Set(forgeFileSecrets(env));
   for (const [name, value] of Object.entries(env)) {
     if (typeof value !== "string" || !(named.has(name) || namesASecret(name))) continue;
     if (Buffer.byteLength(value, "utf8") >= MIN_SECRET_BYTES) out.add(value);
@@ -1336,12 +1404,14 @@ function freshDispatcher() {
     return void 0;
   }
 }
-function rest(api, name, token, fetchImpl, auth = "Bearer", budget = () => {
+function rest({ api, token }, name, fetchImpl, auth = "Bearer", budget = () => {
 }) {
   const send = async (path, payload, method = "POST") => {
+    const base = api();
+    let credential = token();
+    const secrets = [credential];
     budget();
-    const credential = token();
-    const once = (dispatcher) => fetchImpl(`${api}${path}`, {
+    const once = (dispatcher) => fetchImpl(`${base}${path}`, {
       headers: { Authorization: `${auth} ${credential}`, Accept: "application/json", "Content-Type": "application/json", "User-Agent": "baton-cli" },
       ...payload ? { method, body: JSON.stringify(payload) } : {},
       redirect: "error",
@@ -1354,6 +1424,8 @@ function rest(api, name, token, fetchImpl, auth = "Bearer", budget = () => {
         res = await once();
       } catch (e) {
         if (payload || !closedConnection(e)) throw e;
+        credential = token();
+        secrets.push(credential);
         const fresh = freshDispatcher();
         try {
           res = await once(fresh);
@@ -1364,8 +1436,8 @@ function rest(api, name, token, fetchImpl, auth = "Bearer", budget = () => {
       }
       return { res, credential };
     } catch (e) {
+      if (e instanceof ForgeRouteError) throw e;
       const cause = e instanceof Error ? e.cause : void 0;
-      const secrets = [credential];
       const detail = verificationCause(e, secrets) + (cause == null ? "" : ` (${verificationCause(cause, secrets)})`);
       throw new Error(`${name} was not reached: ${detail}`);
     }
@@ -1505,16 +1577,12 @@ var pullHead = (p, branch = field(p, "head", "ref")) => ({ ...openRef(field(p, "
 var pullBody = ({ title, head, base, body }) => ({ title, head, base, body });
 var project = (path) => `/projects/${encodeURIComponent(path)}`;
 var mergeRequests = (path) => `${project(path)}/merge_requests`;
-var publicOrigin = FORGE_SHAPES[DEFAULT_FORGE].defaultOrigin;
-var publicApi = FORGE_SHAPES[DEFAULT_FORGE].dispatchOrigin;
 var readyTitle = (p) => {
   const title = field(p, "title");
   return typeof title === "string" ? title.replace(draftPrefix, "") : "";
 };
 var ADAPTERS = {
   github: {
-    publicHost: new URL(publicOrigin).host,
-    api: (origin) => origin === publicOrigin ? publicApi : `${origin}/api/v3`,
     prs: pulls,
     comments: issues,
     openBody: pullBody,
@@ -1526,8 +1594,6 @@ var ADAPTERS = {
     protectedRefusal: (s) => /GH006/i.test(s) || /GH013/i.test(s) && !/secret|push protection/i.test(s) && /pull request|update rule|required status check/i.test(s)
   },
   gitlab: {
-    publicHost: "gitlab.com",
-    api: (origin) => `${origin}/api/v4`,
     prs: mergeRequests,
     comments: (path, n) => `${mergeRequests(path)}/${n}/notes`,
     openBody: ({ title, head, base, body }) => ({ title, source_branch: head, target_branch: base, description: body }),
@@ -1559,8 +1625,6 @@ var ADAPTERS = {
     }
   },
   gitea: {
-    publicHost: "gitea.com",
-    api: (origin) => `${origin}/api/v1`,
     prs: pulls,
     comments: issues,
     openBody: pullBody,
@@ -1606,8 +1670,6 @@ function status(v) {
   if (v === "failed" || v === "failure" || v === "error" || v === "canceled" || v === "cancelled") return "failure";
   return null;
 }
-var tokenOf = (forge) => `${forge.toUpperCase()}_TOKEN`;
-var publicHost = (forge) => ADAPTERS[forge].publicHost;
 var inferForge = (host) => PR_FORGES.find((f) => publicHost(f) === host) ?? null;
 function prRepo(r) {
   if (!hasPrs(r.forge)) return null;
@@ -1618,21 +1680,20 @@ function forgeClient(repo, opts = {}, reader) {
   const adapter = ADAPTERS[repo.forge];
   const env = opts.env ?? process.env;
   const given = (adapter.cli ? env.GH_TOKEN : void 0) || env[tokenOf(repo.forge)];
-  const token = () => {
+  const { host, origin } = new URL(repo.webBase);
+  const connection = forgeConnection(repo.forge, host, env, () => {
     if (!given) throw new Error(`no ${tokenOf(repo.forge)} to read or write ${repo.path}`);
     return given;
-  };
-  const origin = new URL(repo.webBase).origin;
+  });
   let requests = 0;
-  const api = rest(adapter.api(origin), repo.forge, token, opts.fetchImpl ?? fetch, adapter.auth, () => {
+  const api = rest(connection, repo.forge, opts.fetchImpl ?? fetch, adapter.auth, () => {
     if (reader) reader.spend();
     else if (++requests > 200) throw new Error(`${repo.forge} exceeded its request budget for ${repo.path}`);
   });
   const path = repo.path;
   const pulls2 = adapter.prs(path);
   const all = (endpoint) => api.list(endpoint, adapter.pageSizeKey);
-  const cli = adapter.cli && !given && opts.run && opts.checkout ? (args) => opts.run("gh", args, opts.checkout).trim() : null;
-  const host = new URL(repo.webBase).host;
+  const cli = adapter.cli && !connection.configured && !given && opts.run && opts.checkout ? (args) => opts.run("gh", args, opts.checkout).trim() : null;
   const cliApi = cli ? (endpoint, payload) => githubCliRequest(cli, endpoint, host, payload) : null;
   const openHead = (p) => {
     return { ...adapter.head(p), ...isDraft(repo.forge, p) ? { draft: true } : {} };
@@ -1687,6 +1748,7 @@ function forgeClient(repo, opts = {}, reader) {
       if (!current || current.sameRepository !== pr.sameRepository || current.headRefOid !== pr.headRefOid) throw new Error("the tested PR is no longer current");
       if (!current.draft) return;
       if (repo.forge === "github") {
+        if (connection.configured) throw new Error("marking a GitHub draft ready requires gh, which is disabled by the host forge route");
         if (!opts.run || !opts.checkout) throw new Error("no GitHub CLI to mark the draft ready");
         opts.run("gh", ["pr", "ready", `${repo.webBase}/pull/${pr.number}`], opts.checkout);
       } else {
@@ -1759,7 +1821,7 @@ function forgeClient(repo, opts = {}, reader) {
     },
     async facts(read) {
       if (!reader) throw new Error("no fact context");
-      if (!adapter.restFacts) return reader.github(repo, read, token(), adapter.api(origin));
+      if (!adapter.restFacts) return reader.github(repo, read, connection, opts.fetchImpl);
       const shape = adapter.restFacts;
       const canPush = (id, login) => {
         if (!immutableId(id)) return Promise.resolve(false);
@@ -1791,7 +1853,7 @@ function forgeClient(repo, opts = {}, reader) {
     },
     evidence(ref) {
       const attest = adapter.attest;
-      if (!attest || !given) return null;
+      if (!attest || !given && !connection.configured) return null;
       let at;
       if (SHA2.test(ref)) at = attest.commit(path, ref);
       else {
@@ -1808,7 +1870,8 @@ function forgeClient(repo, opts = {}, reader) {
       return async () => {
         try {
           return (await api.response(at)).status;
-        } catch {
+        } catch (e) {
+          if (e instanceof ForgeRouteError) throw e;
           return null;
         }
       };
