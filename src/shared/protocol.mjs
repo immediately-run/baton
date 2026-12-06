@@ -25,11 +25,17 @@ const channelResult = { reached: result.reached, next: result.next, outputs: res
 const doneResults = [null, 'end', 'suspend', 'release'].map((ending) => object(
   { ...channelResult, ...(ending ? { [ending]: result[ending] } : {}) }, ['reached', ...(ending ? [ending] : [])],
 ));
+// R-BTN-82: only a content-addressed Git pointer may omit its digest.
+const pointerDigest = { type: 'string', pattern: '^sha256:[0-9a-f]{64}$' };
+const pointerUri = (pattern) => ({ type: 'string', pattern, maxLength: 1024 });
 const channel = {
   raise: request('raise', { type: string, subject: string, body: string, severity: nullable(string), restarts: {}, default: string }, ['type', 'subject']),
   status: request('status'),
-  output: { oneOf: [request('output', { name: string, value: {} }, ['name', 'value']),
-    request('output', { name: string, uri: string, digest: string }, ['name', 'uri'])] },
+  output: { oneOf: [
+    request('output', { name: string, value: {} }, ['name', 'value']),
+    request('output', { name: string, uri: pointerUri('^git:'), digest: pointerDigest }, ['name', 'uri']),
+    request('output', { name: string, uri: pointerUri('^(https|s3)://'), digest: pointerDigest }, ['name', 'uri', 'digest']),
+  ] },
   done: { oneOf: [request('done', { reached: string, next: result.next }, ['reached']),
     ...doneResults.map((schema) => request('done', { result: schema }, ['result']))] },
   release: request('release', { reason: string }, ['reason']),

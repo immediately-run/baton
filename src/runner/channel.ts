@@ -17,7 +17,8 @@ export type ChannelRequest =
   | { op: 'raise'; type: string; subject: string; body?: string; severity?: string | null; restarts?: unknown; default?: string }
   | { op: 'status' }
   | { op: 'output'; name: string; value: unknown; uri?: never; digest?: never }
-  | { op: 'output'; name: string; uri: string; digest?: string; value?: never }
+  | { op: 'output'; name: string; uri: `git:${string}`; digest?: string; value?: never }
+  | { op: 'output'; name: string; uri: `https://${string}` | `s3://${string}`; digest: string; value?: never }
   | { op: 'done'; result: ChannelResult; reached?: never; next?: never }
   | { op: 'done'; reached: string; next?: string | null; result?: never }
   | { op: 'release'; reason: string }

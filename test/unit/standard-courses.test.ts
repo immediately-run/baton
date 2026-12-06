@@ -490,8 +490,12 @@ describe('S-BTN-383: standard protocol', () => {
       const importedRead = imported.claim?.offered_leg;
       function typed(arg: Wire) { return arg.can_interact; }
       function typedSafe(arg: Safe) { return arg.item; }
+      import type * as Protocol from './protocol-access';
+      function qualified(arg: Protocol.LegWireCtx) { return arg.claim?.offered_leg; }
+      const asserted = (input as Protocol.CloseCtx).passes;
+      function qualifiedSafe(arg: Protocol.StandardCtx) { return arg.item; }
     `, { filePath: 'src/defaults/stub-runtime.ts' });
-    expect(result.messages.filter((m) => m.ruleId === 'baton/protocol-access').map((m) => m.line)).toEqual([3, 4, 5, 8, 10, 12, 13, 17, 18]);
+    expect(result.messages.filter((m) => m.ruleId === 'baton/protocol-access').map((m) => m.line)).toEqual([3, 4, 5, 8, 10, 12, 13, 17, 18, 21, 22]);
   });
 
   it('ships the computed needs and stamps in the built-ins and both kinds of rendered trees', () => {

@@ -165,12 +165,15 @@ var doneResults = [null, "end", "suspend", "release"].map((ending) => object(
   { ...channelResult, ...ending ? { [ending]: result[ending] } : {} },
   ["reached", ...ending ? [ending] : []]
 ));
+var pointerDigest = { type: "string", pattern: "^sha256:[0-9a-f]{64}$" };
+var pointerUri = (pattern) => ({ type: "string", pattern, maxLength: 1024 });
 var channel = {
   raise: request("raise", { type: string, subject: string, body: string, severity: nullable(string), restarts: {}, default: string }, ["type", "subject"]),
   status: request("status"),
   output: { oneOf: [
     request("output", { name: string, value: {} }, ["name", "value"]),
-    request("output", { name: string, uri: string, digest: string }, ["name", "uri"])
+    request("output", { name: string, uri: pointerUri("^git:"), digest: pointerDigest }, ["name", "uri"]),
+    request("output", { name: string, uri: pointerUri("^(https|s3)://"), digest: pointerDigest }, ["name", "uri", "digest"])
   ] },
   done: { oneOf: [
     request("done", { reached: string, next: result.next }, ["reached"]),

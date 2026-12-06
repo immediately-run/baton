@@ -21,10 +21,15 @@ export const protocolLint = {
         if (variable) return variable;
       }
     };
+    const importOf = (name) => binding(name)?.defs.find((def) => def.type === 'ImportBinding')?.node;
     const isRawType = (annotation) => {
       const name = annotation?.typeName;
+      if (name?.type === 'TSQualifiedName') {
+        return name.left.type === 'Identifier' && importOf(name.left)?.type === 'ImportNamespaceSpecifier'
+          && rawType.test(name.right.name);
+      }
       if (name?.type !== 'Identifier') return false;
-      const specifier = binding(name)?.defs.find((def) => def.type === 'ImportBinding')?.node;
+      const specifier = importOf(name);
       const imported = specifier?.type === 'ImportSpecifier' ? keyOf(specifier.imported, false) : name.name;
       return rawType.test(imported ?? '');
     };

@@ -78,10 +78,13 @@ it('S-BTN-383: an output request carries exactly one inline value or pointer', (
   const id = 'channel:output@1';
   const name = 'url';
   const value = { url: 'https://example.test/work' };
-  const uri = `git:example/repo#blob=${'a'.repeat(40)}`;
+  const uri = `git:example/repo#blob=${'a'.repeat(40)}` as const;
+  const https = 'https://example.test/work';
+  const s3 = 's3://example-bucket/work?versionId=v1';
   const digest = `sha256:${'a'.repeat(64)}`;
   const valid: ChannelRequest[] = [
     { op: 'output', name, value }, { op: 'output', name, uri }, { op: 'output', name, uri, digest },
+    { op: 'output', name, uri: https, digest }, { op: 'output', name, uri: s3, digest },
   ];
   const invalid: ChannelRequest[] = [
     // @ts-expect-error Raw JSON can omit both variants.
@@ -90,7 +93,12 @@ it('S-BTN-383: an output request carries exactly one inline value or pointer', (
     { op: 'output', name, value, uri },
     // @ts-expect-error A digest is only valid on the pointer form.
     { op: 'output', name, value, digest },
+    // @ts-expect-error HTTPS pointers require a digest.
+    { op: 'output', name, uri: https },
+    // @ts-expect-error S3 pointers require a digest.
+    { op: 'output', name, uri: s3 },
   ];
   for (const request of valid) expect(accepts(request, id), JSON.stringify(request)).toBe(true);
   for (const request of invalid) expect(accepts(request, id), JSON.stringify(request)).toBe(false);
+  expect(accepts({ op: 'output', name, uri: https, digest: 'sha256:abc' }, id)).toBe(false);
 });
