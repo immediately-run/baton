@@ -4333,3 +4333,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** The owner, 2026-12-06: "1-3 I take your recommendations"
 - **Resolution:** (1) fulltest.sh runs npm test's own script with vitest --maxWorkers=2; land.sh and queue.sh use it; queue.sh started (resync #709, then #697, #694, #696, #680, #662, #666; then prep677.sh: main merged into #677, B-492's history entry and R-BTN-17, G-BTN-9, G-BTN-41 rows restored, version main+1 = 0.1.9 since #617 took 0.1.8; then #677). (2) B-400's recorded answer (07fac1ac) pushed onto #666's branch; #666 lands by hand in the queue; B-371, B-394, B-56 and B-513 wait for the sync pin. (3) Not filed: main's CLI already changes max_claims alone (B-409); the gap is a CLI release, the owner's. Lesson corrected
 - **Autonomous handling:** -
+
+## 2026-12-06 21:16 — Resync #709 merged; the queue moves to #697
+
+- **Host:** bering
+- **Tickets:** -
+- **Why it was needed:** #690 (Dibber 0.6.0) left Baton's create-pr legs unlike the standard ones, which stops every hand merge
+- **Resolution:** Full suite green at two workers on 38ec83b6 (484 files, 4406 tests); merged under guard 0 as 544fdde2. #697's suite runs on main 544fdde2 merged in
+- **Autonomous handling:** -
