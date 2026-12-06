@@ -4093,3 +4093,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-371's fix leg found #653's last blocker is an owner routing decision (discussion_r4815271586: labelled person legs on unassigned tickets only in Needs you, or also notify one shared channel), pushed nothing and ended next null; after sync 47614724419 Baton shows B-371 closed at end fixed, the fourth this way (B-394, B-400, B-56). B-492's fix pushed and is in run-tests; B-477 waits for CI before review; B-369 in run-tests; B-481 claimed for run-tests
 - **Resolution:** dispatched the sync; B-371's question and reopening put to the owner
 - **Autonomous handling:** -
+
+## 2026-12-06 07:17 — B-369 and B-481 approved; B-492 needs a maintainer; B-412 dependency stop
+
+- **Host:** bering
+- **Tickets:** B-369, B-481, B-492, B-412, B-413, R3-1264, B-477
+- **Why it was needed:** B-369's and B-481's reviews approved; both merge legs run (guard 2). B-492's review round 2 asked for changes its fix leg may not make: restore the B-492 changelog entry and the retirement rows for R-BTN-17, G-BTN-9 and G-BTN-41 dropped by a main merge (spec/BATON_SPEC_HISTORY.md, recoverable from 902623aa..5ec35172), and bump package.json and the lockfile past 0.1.6 (check-operator-release: the owner/admin CLI surface changed); it pushed nothing and ended next null, so it will show closed at fixed. B-412's implement stopped on B-496 (fix-routing part 2) not built
+- **Resolution:** none yet: both B-492 edits put to the owner (the version bump changes the owner CLI's version)
+- **Autonomous handling:** -
