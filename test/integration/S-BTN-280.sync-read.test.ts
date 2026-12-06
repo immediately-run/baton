@@ -16,7 +16,9 @@
 //      the repository as it stands, and is empty for a key;
 //   6. another repository's read shows none of it; a repository not the caller's is `forbidden`.
 // Runs on both hosts.
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, expectTypeOf, beforeEach } from 'vitest';
+import { logEvent } from '../../src/core/db';
+import type { History } from '../../src/core/history';
 import { rows, setClock, syncCall, withCore } from '../helpers';
 import { fixture, MIN, readAs, readSession, T0, type Fixture, type Json } from '../lib/needsYouFixture';
 
@@ -33,7 +35,7 @@ describe('S-BTN-280 the mirror’s view of a repository (B-201)', () => {
   it('the head, the mode, the observation counter and an outstanding number', async () => {
     const res = await readSession(f.cookie, PATH);
     expect(res.status).toBe(200);
-    expect(res.json.head).toEqual({ sha: f.git.head, parent_sha: null, received_at: T0, ticket_count: 1, observation: expect.any(Number), source: null });
+    expect(res.json.head).toEqual({ sha: f.git.head, parent_sha: null, received_at: T0, ticket_count: 1, observation: expect.any(Number), posted_by: 'ci:docs', source: null });
     expect(res.json.mode).toEqual({ mode: 'cut-over', cutover_at: T0 });
     expect(res.json.observation).toEqual({ last: res.json.head.observation, last_handed_out: res.json.head.observation, outstanding: null });
     expect(res.json.last_post).toEqual({ at: T0, sha: f.git.head, accepted: true });
@@ -56,21 +58,25 @@ describe('S-BTN-280 the mirror’s view of a repository (B-201)', () => {
     const forced = (await f.git.post({ force: true })) as Json;
     expect([forced.status, forced.code]).toEqual([409, 'snapshot-rejected']);
     const res = (await readSession(f.cookie, PATH)).json;
-    expect(res.held).toEqual([{ sha: '2'.padStart(40, '0'), parent_sha: f.git.head, head_sha: f.git.head, ticket_count: 1, received_at: T0 + MIN, auto_accept_at: T0 + MIN + DAY, accepted_at: null }]);
+    expect(res.held).toEqual([{ sha: '2'.padStart(40, '0'), parent_sha: f.git.head, head_sha: f.git.head, ticket_count: 1, received_at: T0 + MIN, auto_accept_at: T0 + MIN + DAY, accepted_at: null, posted_by: 'ci:docs' }]);
     expect(res.last_post).toEqual({ at: T0 + MIN, sha: '2'.padStart(40, '0'), accepted: false, code: 'snapshot-rejected' });
     expect(res.head.sha).toBe(f.git.head);
     expect(res.allowed).toEqual(['repo.resync', 'repo.accept-post']);
     expect((await readAs(f.owner, PATH)).json.allowed).toEqual([]);
   });
 
-  it('the discrepancies of the window, the repository’s own, by kind', async () => {
+  it('lists the repository’s discrepancies by kind, including retained legacy rows', async () => {
+    expectTypeOf<'foreign-write'>().not.toExtend<Parameters<History['discrepancy']>[1]>();
     await withCore((c) => c.store.transaction(() => {
       c.history.discrepancy('docs:A', 'off-graph', { station: 'pr-open' }, { station: 'filed' }, 7);
       c.history.discrepancy('ops:Z', 'off-graph', { station: 'x' }, { station: 'y' }, 3);
     }));
     // (A session lives 12 hours: the clock moves inside it.)
     await setClock(T0 + 2 * HOUR);
-    await withCore((c) => c.store.transaction(() => c.history.discrepancy('docs:A', 'foreign-write', { holder: 'vm-a' }, { author: 'someone' }, 9)));
+    // Seed an old event without using the current discrepancy writer (R-BTN-46).
+    await withCore((c) => c.store.transaction(() => logEvent(c.store, T0 + 2 * HOUR, 'discrepancy', 'sync', {
+      sub: 'foreign-write', baton: { holder: 'vm-a' }, git: { author: 'someone' }, observation: 9,
+    }, 'docs:A')));
     const whole = await readSession(f.cookie, PATH);
     expect([whole.status, whole.json.code, whole.json.message]).toEqual([200, undefined, undefined]);
     const res = whole.json.discrepancies;

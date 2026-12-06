@@ -115,7 +115,7 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 - Chose a deadline enforced by a release and then a fence, a timeout being a failed attempt, over stopping a runner from Baton (R-BTN-90, R-BTN-167).
 - Chose one outbox for git writes, check runs and ticket-store writes, delivered by runners, over a git credential in Baton or a courier key role (R-BTN-171, R-BTN-115).
 - Chose that Baton holds the GitHub App key and the forge trigger tokens and dispatches workflows itself, over a dispatch courier and signed entries (R-BTN-94, R-BTN-171, §12.7).
-- Chose readings as attestations about a resource instance, authenticated by the request that posts them, served as advice to core's gates; a course's selector may wait on one, and a requirement core evaluates on a reading is deferred until a course needs one (R-BTN-181, R-BTN-76, R-BTN-188, R-BTN-205).
+- Readings are authenticated attestations about resource instances, served to courses for advice (R-BTN-76, R-BTN-181).
 - Chose two resource scopes, `service` and `account`, over `runner` and `host` scopes and an administrator's overriding reading (R-BTN-76, R-BTN-40).
 - Chose one versioned policy document per repository, whose knobs presets fill, over landing modes Baton hard-codes (R-BTN-188).
 - Chose guarantees as named conditions over the policy, enforced through the policy's own `floors` list (R-BTN-189).
@@ -143,7 +143,6 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 - Chose each leg run's output as create-only chunks in an owners' bucket or local directory, over a git transcript repository or relaying through Baton (R-BTN-128).
 - Chose one action registry from which REST, the CLI, the dashboard and the MCP endpoint derive, an MCP key being a delegated key that each action's `delegated` value admits or refuses (R-BTN-129, R-BTN-130, R-BTN-186).
 - Chose a leg that waits on an effect git or the forge shows over waiting on "sent" (R-BTN-116).
-- Chose check courses whose verdict is a command's exit status, the forge's own check runs being enough for `merge.checks: required` (R-BTN-114, R-BTN-153, R-BTN-183).
 - Chose either an SSH key or an API key for every administrator, owner and runner, over one kind per role (R-BTN-13, R-BTN-159).
 - Chose administrator keys anchored in the deployment's secret and owner and runner keys in SQLite behind a signed API, over keys in git or Cloudflare Access as identity; Access only binds an email to a key's session (R-BTN-57, R-BTN-155).
 - Chose dashboard sessions for every person role — administrator, owner and member — each one key's and carrying its role, scoped to what that key still holds, one per browser tab with the browser as the security unit, the key chosen after authentication where the person holds several, over an administrator-only dashboard and over one session holding every role (R-BTN-155, R-BTN-129).
@@ -175,7 +174,7 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 - Chose to mask every kept variable whose name looks like a credential's, besides those the runner knows and those `mask_env` lists, over a list alone (R-BTN-144).
 - Chose an administrator's confirmed fence clear over bounding `fence_deadline` (R-BTN-19).
 - Chose `baton ticket request` to decide between a push and a PR by the forge's answer, on a side branch outside every `branch_pattern` (R-BTN-131, R-BTN-180).
-- Chose `timed_out`, and no `neutral` at all, for a check command's timeout or `exec` error (R-BTN-114, R-BTN-153).
+- Chose `timed_out`, and no `neutral` at all, for a check command's timeout or `exec` error (R-BTN-114).
 - Chose a two-step sign-in bind, the code's row previewed before an explicit yes, over one call that binds at once (R-BTN-155).
 - Chose a final retirement that ends everything scoped to the repository and never re-registers its id, over a reversible flag (R-BTN-47).
 - Chose process guards in the ticket commands and checks over reviewers catching the same faults round by round (R-BTN-74, R-BTN-31).
@@ -184,7 +183,7 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 - Chose the dashboard as a walk down the entity tree, one entity per screen, its controls the registry actions `ui.view` places there, over standalone console screens (R-BTN-129, §11.4).
 - Chose React and TypeScript with a build step, one bundle loading nothing from another origin, over a dependency-free dashboard (§12.3, §11.4).
 - Chose a session as capable as its key: every action its key's role may call through the CLI is a session's too, on the same scope, but the key-only acts (opening or confirming a session, minting a bearer credential, export and import), its authority-changing acts confirmed by the key, Stop one click, over a dashboard whose screens defer some actions to the CLI (R-BTN-155, R-BTN-186, R-BTN-119).
-- Chose Dibber for every write of a ticket file, Baton's CLI keeping `next` (the numbers, as Dibber's coordinator) and the read-only `check`, over Baton's own `new`, `claim`, `set` and `done` (R-BTN-74, R-BTN-199).
+- Chose Dibber for every write of a ticket file, Baton's CLI keeping `next` (the numbers, and a ticket's whole id as Dibber's coordinator) and the read-only `check`, over Baton's own `new`, `claim`, `set` and `done` (R-BTN-74, R-BTN-199).
 - Chose a person joining the leg's own agent session, asked by an `interact` condition, over pausing or answering such requests in Baton (R-BTN-195, R-BTN-69, R-BTN-107).
 - Chose a floor and a recommendation of client versions, stated on every response, over a single required version or an auto-updating CLI (R-BTN-197).
 - Chose to keep a failed leg's last output, shown and never read, over keeping nothing or parsing it to choose the end (R-BTN-131, §9.4).

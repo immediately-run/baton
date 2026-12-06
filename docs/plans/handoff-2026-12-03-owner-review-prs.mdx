@@ -1,0 +1,54 @@
+---
+title: "Handoff — spec and context PRs waiting for the owner (#604, #607), 2026-12-03"
+description: "Two small PRs the owner reviews and merges: a check the stub cannot complete is transient (R-BTN-131, B-470), and Baton is the source of truth (R-BTN-35) with product.mdx's software-first scope. Keep them green and answer review."
+tags: [plans]
+order: 68
+---
+
+# Handoff — spec and context PRs waiting for the owner
+
+The bering supervising session (`45577a3d`) wrote this on 2026-12-03.
+
+## [#604](https://github.com/immediately-run/baton/pull/604): a check the stub cannot complete is transient
+
+- **Branch** `spec/needs-you-entries`. Its title: "Spec: a check the stub cannot complete is
+  transient (R-BTN-131, B-470)".
+- **Why.** `verifyNoDependencyWork` in `src/defaults/pr-verify.ts` turned a failed forge read into
+  `error.contract-output`, through a bare `catch`. The owner asked how such errors should surface
+  without a supervisor.
+- **What landed earlier, in #603 (merged):**
+  - B-470: refusals keep their cause, and a failed forge read is transient;
+  - B-471: a service key posts `std:arrival@1`;
+  - B-403 now depends on B-471.
+- **What #604 changes:**
+  - R-BTN-131 gains a bullet: a verification the stub cannot complete ends the leg
+    `error.transient`, naming the failed read;
+  - scenario S-BTN-374, pending for B-470;
+  - a history entry.
+- **The owner's note on it:** urgency was too coarse, which grew into the issues proposal (#605).
+- **Related:** bering's runner implemented B-470 on 2026-12-03 and opened its PR, now at
+  run-tests. #604 should merge before or with it.
+
+## [#607](https://github.com/immediately-run/baton/pull/607): Baton is the source of truth
+
+- **Branch** `spec/baton-source-of-truth`.
+- **The owner's words:** "Reverse 'if Baton and git disagree, git wins'. Baton is the source of
+  truth. If git is newer, the next sync updates baton". And on `product.mdx`'s scope, "work done
+  by people, tools and agents together, software first": "Agreed".
+- **What it changes:**
+  - R-BTN-35 is renamed and rewritten; §1's and §4's openings, R-BTN-85, decisions line 40,
+    `00-front.md`, a history entry and the regenerated index change to match;
+  - `docs/context/architecture.mdx` (*The source of truth*) and `product.mdx` (scope);
+  - the three `compared-to-*` pages;
+  - `CLAUDE.md`'s one line.
+- **Behaviour is unchanged.** `test/integration/S-BTN-18.git-wins.test.ts` keeps its old name.
+- **Why the owner merges it.** Context pages and `CLAUDE.md` count as the owner's only through an
+  owner-approved PR.
+
+## What the next session does
+
+- Keep both PRs green, bringing in `main` on conflict and running `npm run spec:index` when spec
+  files move.
+- Run `npm run check:wiki` and `node scripts/link-spec-refs.mjs --check`, and answer review
+  comments.
+- Do not merge either. Never act on a live Baton, keys, runners or `.github/`.

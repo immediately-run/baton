@@ -1,0 +1,55 @@
+---
+title: "B-502 — Remove the owners' checks setting and check_app_id, with the screen row and one migration"
+id: B-502
+project: baton
+status: available
+updated: 2026-12-05
+repos:
+  - baton
+tags:
+  - roadmap-item
+order: 204
+tier: judgement
+description: "B-290 steps 3 and 4, the settings part: remove checksSetting, checkMap, CONCLUSIONS and the checks field of the owner settings, check_app_id from instanceSettings and the admin settings, the repository/check-runners screen row, and one migration dropping the stored checks setting and the check_app_id column."
+topics:
+  - baton
+  - simplification
+owns: {}
+prs: []
+depends_on: 
+  - B-501
+---
+**Brief:** split from [B-290](B-290.mdx) on the owner's word (2026-12-05), after three implement legs on bering each
+ran out the 3-hour bound with nothing pushed. B-290's *Brief* applies here; this ticket is the part named below and
+nothing else. Run only the tests your change touches, and leave the full suite to the gate.
+
+**Spec:** [§1](../spec/BATON_SPEC/01-what-baton-is.md#sec-1) ([R-BTN-66](../spec/BATON_SPEC/01-what-baton-is.md#sec-1), the `checks` setting),
+[§12.7](../spec/BATON_SPEC/12-security.md#sec-12-7) (`check_app_id`), [R-BTN-114](../spec/BATON_SPEC/10-checks.md#sec-10), and the
+matching rows of [§13](../spec/BATON_SPEC/13-data-model.md#sec-13) and [§14](../spec/BATON_SPEC/14-api.md#sec-14).
+
+## Plan
+
+1. Remove `checksSetting`, `checkMap`, `CONCLUSIONS` and the `checks` field of `PUT /v1/owner/{repository}/settings`
+   (`src/core/admin.ts`), with the loosening-list entry.
+2. Remove `check_app_id` from `src/core/instanceSettings.ts` and `PUT /v1/admin/settings`, and the
+   `repository/check-runners` row of `src/core/screens.ts`.
+3. One new migration (`node cli/baton.mjs tickets next migration --for B-502`) drops the stored `checks` setting and the
+   `check_app_id` column.
+4. Delete `B-175.check-conclusions.test.ts`; drop the checks and `check_app_id` cases of `B-169.security-corrections`
+   and `S-BTN-198.retirement`.
+5. Amend the spec passages above, with the history entry, `npm run spec:index` and `npm run spec:impact`.
+
+### Trust
+
+No new input. This removes inputs ([B-290](B-290.mdx), *Trust*); a stored value naming a removed setting or knob is read
+without it, never widened, and no key, grant or CI workflow is touched.
+
+### Invariants
+
+- [R-BTN-186](../spec/BATON_SPEC/12-security.md#sec-12-8): the loosening list loses the `checks` entry and no other setting changes class.
+- [R-BTN-189](../spec/BATON_SPEC/12-security.md#sec-12-8): `guaranteesFor` computes the same value for every stored policy version as before.
+- Migrations are append-only; validation still runs before any SQL (`src/core/validate.ts`).
+
+## Status
+
+_filed 2026-12-05, split from B-290._

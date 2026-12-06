@@ -60,6 +60,11 @@ describe('principals: who may call what', () => {
 });
 
 describe('R-BTN-57: administrators', () => {
+  it('S-BTN-26: a new repository starts cut over without a cut_over field', async () => {
+    expect(await code(adm('/repositories', { ...REGISTER, owner_keys: [owner.publicKey] }))).toBe(200);
+    expect(await rows('SELECT cutover_at FROM repositories WHERE id = ?', 'ops')).toEqual([{ cutover_at: T0 }]);
+  });
+
   it('registering refuses no owner key, an administrator key as owner, and unknown fields', async () => {
     expect(await code(adm('/repositories', { ...REGISTER, owner_keys: [] }))).toBe('invalid-params');
     expect(await code(adm('/repositories', { ...REGISTER, owner_keys: [admin.publicKey] }))).toBe('conflict');

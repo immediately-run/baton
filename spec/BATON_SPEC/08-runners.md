@@ -50,6 +50,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   | `profile` | optional: a JSON object of at most 4096 characters serialized, stored and never read (R-BTN-72) |
   | `last_activity_at` | optional: the time of the runner's newest activity signal |
   | `session_urls` | `[{claim_id, url}]` (R-BTN-113) |
+  | `legs_ready` | `[{claim_id, seq, ready_at}]` (R-BTN-107) |
   | `legs_finished` | `[{claim_id, seq}]` (R-BTN-90) |
   | `fenced` | `[{claim_id, terminated: true}]`, one entry per fenced claim (R-BTN-19) |
   | `transcripts` | at most 50 transcript paths (R-BTN-20) |
@@ -60,13 +61,14 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     place of the three lists. Spooled activities go in their own call before the beat (§9.9).
   - A refused `transcripts` or `couriers` entry and a dropped session link
     (R-BTN-113) are named in the answer and never refuse the heartbeat, since a refused heartbeat
-    would get a live runner reaped. A malformed `session_urls` or `legs_finished` entry is dropped
+    would get a live runner reaped. A malformed `session_urls`, `legs_ready` or `legs_finished` entry is dropped
     unnamed. A `transcripts` or `couriers` list over its bound, and a malformed `fenced`, is
     `invalid-params`.
   - **The answer** carries `runner_id`, `incarnation`, `lease_timeout_s` (as clamped),
     `grant: {capabilities}` (R-BTN-72), `claims`, `messages`, `bars` (the owner bars in force,
-    R-BTN-67), `stale_courses` (R-BTN-22), `mode` (per repository `shadow` or `cut-over`;
-    legacy, removed with its code, R-BTN-193), `selection_wants` (how many open selection wants it may take, R-BTN-205) and `server_time`.
+    R-BTN-67), `stale_courses` (R-BTN-22), `selection_wants` (how many open selection wants it may take, R-BTN-205) and `server_time`.
+    - The server still emits the legacy `mode` map (per repository `shadow` or `cut-over`);
+      the runner ignores it (R-BTN-28).
     - `claims` lists the runner's active claims, empty when it holds none — each with its id,
       ticket, station, leg, nonce, `deadline_at`, Baton's position (`station`, `path`,
       `next_leg`), the ticket as the latest accepted snapshot holds it (`version`,
@@ -109,7 +111,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
 
 ### 8.2 Keys and grants
 
-- **R-BTN-102 (a machine key is trusted with everything a machine does).** `status: partly B-137` A machine key
+- **R-BTN-102 (a machine key is trusted with everything a machine does).** `status: built` A machine key
   (credential kind `runner`, SSH) may, on each repository where it holds a grant (R-BTN-146),
   with ordinary signed requests:
   - **work** (R-BTN-58);
@@ -117,12 +119,10 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     runner secret;
   - **report readings** (R-BTN-101).
 
-  **Sync is not built for machine keys.** The **sync** input above is specified, with an
-  active grant; a runner key does not yet sync.
-
-  Every snapshot records its credential (`board_snapshots.posted_by`). A machine key is never an
-  owner or administrator key, and neither is a machine key. API-key runners (R-BTN-159) work
-  and report readings but never sync.
+  A granted SSH runner needs no additional policy opt-in. Accepted and held snapshots record
+  the posting credential (`posted_by`); acceptance events include it. A machine key is never
+  an owner or administrator key. API-key runners (R-BTN-159) work and report readings but
+  never sync.
 - **R-BTN-146 (a repository's grants).** `status: built` A grant is in force from its creation until it is
   revoked. `GET /v1/owner/{repository}/grants` lists the grants in force on the repository. The
   holder's acceptance of a grant is not built
@@ -308,8 +308,8 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   knows of: the heartbeat, claim, lease and fence, its key, the check of every move (R-BTN-106)
   and the masking of what the executor streams (R-BTN-144). The parts of the executor design not
   built are in [the proposal page](../proposals/checks-and-executors.md).
-  - **The interface**, `executor_api: 1`:
-    - `start({brief, executor, inputs, channel}) → handle` starts a session. `brief` holds the
+  - **The interface**, `executor_api: 2` (API 1 is also accepted):
+    - `start({brief, executor, inputs, channel, onEvent}) → handle` starts a session. `brief` holds the
       session's kind, the ticket, the leg, the checkout and the paths the session reads, the
       leg environment (R-BTN-144), the claim's scope (§12.9), the ticket's branches — its
       course's `branch_pattern` with the ticket's id in place, and its leg-state branch
@@ -334,6 +334,19 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
       credential inheritance is governed by R-BTN-144. `channel` is the address of the leg's
       channel (R-BTN-106). A handle may name
       the session's link, which the runner reports as R-BTN-113 says.
+    - Only API 2 receives `onEvent`. The executor's code on the runner host calls it with
+      its own observations, never a message from code in the session. Events carry `kind`,
+      `at` (epoch milliseconds) and an optional short `step` label. `placing` begins resource
+      allocation; `placed` confirms it; `workspace` confirms the checkout at the snapshot with
+      the brief's paths and wrapper. `ready` means all non-repository infrastructure, including
+      required credentials and gateway checks, is ready and no repository code has run. It is
+      emitted once, before `start` returns a usable handle; no setup event follows it. `started`,
+      `exited` (with `status`) and `stopped` (with `reason`) report calls and session termination
+      as observed by the executor. After readiness, `lost` (with `reason`) can report an external
+      session loss. API 1 sends no events and uses the legacy start and wrapper checks below.
+      The next heartbeat after a leg session becomes ready reports `legs_ready` by held claim
+      and run sequence. Baton sets the running row's `ready_at` once and returns it in ticket
+      history and the runs read (§14). Reports for other claims or runs do not write it.
     - `exec(handle, argv, {cwd, timeout_s, stdin, env, onStderr}) → {result, write, kill}` runs
       a command where the session runs and returns at once, while it runs: `result` resolves to
       `{status, stdout, stderr}` when it ends, `status` null when the call did not exit by itself
@@ -355,7 +368,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
       before it restarted (R-BTN-72).
     - `placementHealth() → {ready, freeSlots?}`, optional, reports whether the host can place
       another session before the runner claims. A reported zero free slots also means no
-      placement capacity. A `start` failure for host placement may carry `code: 'HOST_PLACEMENT'`.
+      placement capacity. An API 1 `start` failure for host placement may carry `code: 'HOST_PLACEMENT'`.
     - `authenticationHealth(needs, signal) → boolean`, optional, verifies executor-side request
       authentication without a leg. An executor that reports a pre-leg authentication refusal
       (`start` throws with HTTP `status` 401 or 403, or `exec` reports `result.authStatus`)
@@ -368,18 +381,21 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
 
     A leg session's handle is keyed by its session id (R-BTN-123), and any other session's by one
     the runner mints, `<kind>-<random>`, recorded only in the runner's log.
-  - **Placement health (B-336, B-454).** A placement failure (including a known sandbox placement or
+  - **Placement and setup health (B-336, B-454, B-426).** A host-side lifecycle failure (§9.4), an API 1 placement failure (including a known sandbox placement or
     memory refusal from a legacy executor), or an unavailable placement check, stops new claims.
-    The runner reads the executor's start error, including a structured error's string `message`,
-    never session output.
+    Only for API 1 does the runner read the executor's start error, including a structured error's
+    string `message`, never session output.
     The runner logs the pause once, declares zero concurrency (R-BTN-4), and probes on backoff
-    until placement recovers. In addition to the fresh capacity check when the hook exists, the
-    runner must start and stop a probe session of every kind whose placement failed during the
-    pause. A probe runs no repository code and passes no leg environment, channel or forge proof.
+    until the failed checks recover. A fresh `placementHealth` check, when supplied, covers API 2
+    failures before placement. For other API 2 host-side lifecycle failures, including placement
+    failures without the hook, the runner starts a probe session of the failed kind to `ready`
+    and stops it. API 1 placement recovery still requires a start and stop for each refused kind,
+    in addition to the capacity check when supplied. A probe runs no repository code and passes
+    no leg environment, channel or forge proof.
     Each capacity, start and stop wait has a 30-second bound and ends immediately when the runner
     drains or stops, including on a signal. If a probe start returns a handle after the runner has
     stopped waiting for it, the runner calls `stop` on that handle. Other held claims are not stopped.
-  - **Repeated host checks (B-365).** Two consecutive claim ends for the same host check
+  - **Repeated API 1 host checks (B-365).** Two consecutive claim ends for the same host check
     (source execution, wrapper startup, executor start or executor authentication) pause claims
     using the placement backoff and heartbeat above. The pause clears only after the failed
     check passes without a claim. A source execution probe reads through the source at the

@@ -5,8 +5,7 @@ description: "The rules of this section leave with their code."
 ## 10. Checks
 
 The rules of this section leave with their code. A **check course** is a course a repository's owners name in their `checks` setting. What is built
-is that map and the rule that only a command's exit status reaches the station mapped to
-`success`. The rest of the design — check tickets, check-runners, the bound check claim, the
+is that map. The rest of the design — check tickets, check-runners, the bound check claim, the
 `forge-check` deliverer and its read-back — is not built and is in
 [the proposal page](../proposals/checks-and-executors.md).
 
@@ -22,16 +21,7 @@ is that map and the rule that only a command's exit status reaches the station m
     loosening (R-BTN-186); any other change is a tightening. A delegated key changes no `checks`
     map (`forbidden`).
   - A course file carries no `checks` (R-BTN-69).
-- **R-BTN-153 (a verdict is a command's exit status).** `status: retiring B-140` To be removed with its code.
-  An `advance` or end may carry `exit_status`, an integer from 0 to 255: a check command's exit
-  status. No shipped runner sends one. In a course the owners' `checks` map names, Baton refuses `invalid-params`:
-  - an arrival at the station mapped `success` that does not carry `exit_status: 0`;
-  - `exit_status: 0` on an arrival at a station mapped `failure` or `timed_out`;
-  - any `exit_status` on an arrival at the station mapped `timed_out`;
-  - a `done` end that rests at a station the map does not name.
-
-  So an agent's result, which carries no `exit_status`, reaches only the `failure` and
-  `timed_out` stations. An `advance` arriving at a station the map does not name is not
-  constrained.
+- **R-BTN-153 (legacy exit status).** `status: retiring B-290` `exit_status` is not a verdict.
+  Advance and end treat it as an unknown field (§9.1).
 - **R-BTN-115 (the forge-check deliverer and `forge-check` entries).** `status: retiring B-140` To be removed with its code. Baton queues no `forge-check` entry and no runner delivers one. Built is the
   instance setting `check_app_id` (§12.7), which nothing reads.

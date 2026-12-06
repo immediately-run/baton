@@ -1,0 +1,15 @@
+---
+title: B-369 review round 1
+description: Five blockers on the secret rotation PR and how the fix leg addressed them.
+---
+
+[PR #684 review](https://github.com/immediately-run/baton/pull/684#pullrequestreview-6207980580)
+on `563c962f72e9bdc820d6c0dab55e838c084b41e4`; verdict: changes.
+
+| Blocking finding | Disposition |
+|---|---|
+| [Malformed administrator list](https://github.com/immediately-run/baton/pull/684#discussion_r4814812809) | Fixed: share the verifier's full public-key parser; a truncated key leaves the sink untouched. |
+| [Other repositories' owner seed entries are lost](https://github.com/immediately-run/baton/pull/684#discussion_r4814812815) | Fixed: advance the canonical seed and refuse stale input before mutation; verify both repositories after rebuilding. |
+| [Legacy local-home inventory invokes Wrangler](https://github.com/immediately-run/baton/pull/684#discussion_r4814812820) | Fixed: the explicit legacy administrator file selects local inventory without Wrangler; test the four host keys and sync token too. |
+| [Runner keeps using the revoked key](https://github.com/immediately-run/baton/pull/684#discussion_r4814812823) | Fixed: check the replacement on the host before the signed write, then atomically switch the local credential symlink. The same runner session heartbeats across the switch; its old credential is refused. |
+| [Webhook overlap test bypasses the command](https://github.com/immediately-run/baton/pull/684#discussion_r4814812825) | Fixed: execute the CLI with synthetic files against a local Baton and a fake GitHub transport; cover denied administrator access, overlap at the switch and expiry. |

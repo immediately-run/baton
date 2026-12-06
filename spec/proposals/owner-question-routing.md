@@ -1,0 +1,206 @@
+---
+title: "Proposal — a question for the owner is a person leg"
+description: "Legs that need the owner's choice strand tickets: a fix runs before the question exists, or ends with no next leg and Baton closes the ticket at fixed. The spec already chose one way to ask a person, R-BTN-116's person leg, but create-pr never uses it; the review and fix questions were built on posted decisions, which the spec retired. This proposal puts a person leg in create-pr, routes to it at the leg's arrival, takes its question from the asking leg's output, and retires the posted questions."
+---
+
+# Proposal — a question for the owner is a person leg
+
+**Status:** proposal, not built, no owner decision yet (the decisions are at the end). Written on
+2026-12-06 by the bering supervising session at the owner's request, for a dedicated session to
+turn into a spec amendment and tickets ([its handoff](../../docs/plans/handoff-2026-12-06-owner-question-routing.mdx)).
+It supersedes the unwritten proposal of
+[the 2026-12-03 owner-questions handoff](../../docs/plans/handoff-2026-12-03-owner-questions.mdx)
+for routing; that handoff's delivery half (decision packets, urgent pushes) stays its own topic.
+
+It amends [BATON_SPEC §6.4](../BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-4)
+([R-BTN-116](../BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-4)),
+[§5.8](../BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../BATON_SPEC/05-courses.md#sec-5-8)),
+[§4.4](../BATON_SPEC/04-tickets-syncs-board.md#sec-4-4)'s board post, and
+[§7.1](../BATON_SPEC/07-conditions.md#sec-7-1) ([R-BTN-195](../BATON_SPEC/07-conditions.md#sec-7-1)), and the
+create-pr contract in [the standard courses](../../docs/standard-courses.mdx).
+
+## The cases
+
+Every one of these ended with an open question for the owner and a ticket that no leg could move.
+
+| Ticket | What the review said | What happened next | Where it ended |
+|---|---|---|---|
+| B-380 (#617), B-381 (#615), B-382 (#614), 2026-12-03 | blocking comments "Owner decision — leave for the owner"; no `review-question` output | fix legs found no answer and pushed nothing; B-381 and B-382 cycled run-tests, review, fix | B-380 `suspended:fixed`, no next leg, `baton.missing-next` |
+| B-400, B-371, 2026-12-05 | verdict `owner`, a `review-question` output | a fix leg was offered and ran (a later claim, about an hour on), with no decision ever opened | `suspended:fixed`, no next leg, `baton.missing-next`; shown closed at `fixed` |
+| B-394, B-56, B-492, 2026-12-05 | `changes`, with the open findings the owner's | fix ran, pushed nothing | the same |
+| B-501, 2026-12-05 | verdict `owner`, a `review-question` output | a fix leg was offered and ran with no decision opened; it pushed nothing | `error.blocked`, held `baton:retries`; landed by hand on the owner's answer in a supervising session |
+
+Each was found only because a supervising session read the leg archives. The board showed five
+of them as closed, and `baton owner resolve` cannot reopen a ticket that has no open decision.
+
+## What the spec says
+
+- **One primitive.** [R-BTN-116](../BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-4) is "the one way a course
+  waits on a person": a leg `"kind": "person"` with `"asks"`, which no runner can claim. While it is
+  the queued leg the ticket waits unheld, listed under Needs you
+  ([R-BTN-163](../BATON_SPEC/07-conditions.md#sec-7-3)) with its question. The answer is a
+  `std:decision@1`; Baton applies it as the leg's arrival at the outcome the option names. A
+  person leg may expire to a default outcome.
+- **The decision record** ([§91](../BATON_SPEC/91-decisions.md)): "Chose one way to ask a person,
+  a person's leg answered by a `std:decision@1`, over posted decisions as a block kind, light
+  questions and choice stations."
+- **Posted decisions are retired.** R-BTN-78 ("posted decisions block") was retired on
+  2026-11-01 (B-166 part 1, B-161 "One primitive"); its replacement is the queued person leg's
+  question, and "`hitl.decision`, the `decision` block kind and `ticket_decisions` go with it"
+  ([the history](../BATON_SPEC_HISTORY.md)).
+- **What queues a person leg** is a verdict of the selector
+  ([R-BTN-205](../BATON_SPEC/05-courses.md#sec-5-3), `specified`, not built; umbrella B-351, none of its seven
+  parts done) or a route (R-BTN-83). R-BTN-116 itself is `partly B-352`.
+
+## What is built
+
+- **No standard course has a person leg.** create-pr's `review` is autonomous; its `fix` may
+  raise `interact` but has no person leg to route to.
+- **B-437 and B-449 built the questions as posted decisions**, after R-BTN-78's retirement. The
+  sync reads git and posts `review-question-<n>` (B-437) or `fix-question-<n>` (B-449) in its
+  `stations[].decisions`; core stores them in `ticket_decisions` (`src/core/blocks.ts`) and a fix
+  leg reads the answer from `decision_answers` (`src/defaults/review-question.ts`). Only
+  `docs/standard-courses.mdx` describes them; §4.4 still carries the `decisions?` field and no
+  rule says what an open one blocks.
+- **The leg's own result does not wait.** A review answering `owner` reports `next: fix`
+  (`positionOf` in `src/defaults/stub-runtime.ts`), and Baton's course history is the authority on
+  where a ticket is (R-BTN-39, [§1](../BATON_SPEC/01-what-baton-is.md)), so `fix` is ready at
+  the arrival. Whether the sync's decision then reaches the ticket is a race the cases above lost
+  (see *To verify*).
+- **A fix that only finds a question ends with `next: null`** when its head is unchanged since a
+  green gate (`mayWait` in `stub-runtime.ts`), expecting the sync to match the branch to a
+  completed review and a green marker and post `fix-question-<n>`. When any of the sync's
+  content checks fails (`course-pr.ts`, the `fallback()` path), nothing is posted, Baton raises
+  `baton.missing-next`, and the ticket reads as closed at `fixed`.
+- **Core's own owner decisions are a different thing and work:** `baton:retries`,
+  `baton:no-progress` (R-BTN-163) and `implement-dependency-<n>` (§5) are raised by Baton or the
+  dependency check, not posted by the sync. This proposal leaves them alone, but the spec must
+  say where they live (gap 1).
+
+### To verify (first job of the session)
+
+1. **Why no `review-question-<n>` opened on B-400, B-371 and B-501** although the sync had about
+   an hour: the history shows `position-disagrees` discrepancies (Baton `reviewed`, git
+   `available`) in that window. Hypothesis: the sync's placement for a ticket Baton already
+   places is not applied, so its `decisions` never reach `ticket_decisions`. Confirm in
+   `src/defaults/course-pr.ts` and `src/core/blocks.ts`, and with a scenario.
+2. **Which of `fallback()`'s conditions failed** for B-394 (fix run 5, claim 1350, head
+   `5c5d373a`).
+
+## The gaps in the spec
+
+1. **Two mechanisms, one claimed.** §4.4's `stations[].decisions` survives R-BTN-78's retirement
+   with no rule, and the built review and fix questions depend on it. Core's own decisions
+   (`baton:*`, `implement-dependency-<n>`) are described in R-BTN-163 and §5 but not as one kind.
+2. **create-pr does not use the primitive.** R-BTN-131 and the standard courses never name a
+   person leg, or say how review's `owner` verdict or a fix that finds only the owner's findings
+   reaches one.
+3. **A working leg cannot hand off to a person.** An autonomous leg that needs one raises
+   `error.needs-person` (R-BTN-195), which records a condition and routes nowhere. A leg that
+   reports no next leg at a station that is not an end is not a rule either: it is
+   `baton.missing-next`, a notice.
+4. **The question's source.** R-BTN-116 has the ticket source post the question, its text in git.
+   Here the question is a leg's output (`std:review-question@1`), and no rule lets a person leg
+   take its question from an earlier leg's output.
+5. **The interim depends on the unbuilt selector.** R-BTN-205 queues a person leg by verdict; until
+   it exists, no rule says how a person leg becomes the queued leg in create-pr.
+
+## The proposal
+
+### Part 1 — create-pr gains a person leg
+
+```json
+"decide": { "kind": "person", "asks": "owner", "from": ["reviewed", "fixed"],
+            "to": ["fixed", "reviewed"], "label": "The owner decides" }
+```
+
+Its options (D1): **fix** (queue `fix` with the answer as its input, as B-437's answer does
+today), **retest** (queue `run-tests`, then `review`, without a fix), **park** (an owner hold).
+No option merges or closes findings. Expiry (D2): none by default.
+
+### Part 2 — route at the arrival, never by the sync
+
+- A review that answers `owner` (every open blocking finding the owner's) reaches `reviewed`
+  with `decide` as the queued leg, in the same transaction that accepts its result.
+- A fix that finds only the owner's findings open and pushes nothing reaches `fixed` with
+  `decide` queued, instead of `next: null` and instead of `error.blocked`. The leg says so in its
+  result; the runtime's no-push check (B-231) still blocks a fix that had ordinary work and did
+  none of it.
+- Until the selector is built (gap 5), a runner leg's result may name a person leg as its next
+  leg, and Baton queues it; it still never offers one to a runner. One sentence in R-BTN-116,
+  retired with R-BTN-205's build (D3).
+- **No end strands a ticket.** A runner leg's result with no next leg at a station that is not an
+  end, in a course that declares a person leg from that station, queues that leg with the
+  question "what next?" instead of raising `baton.missing-next` alone (D4).
+
+### Part 3 — the question comes from the asking leg
+
+A person leg may declare `"question_from": "<output name>"`, an output of schema
+`std:review-question@1` from the leg that queued it. Baton builds the question at the arrival:
+`id` from the leg and run, the finding and question as bounded display text, each option mapped
+to one of the person leg's outcomes by the course (not by the leg's text). The ticket source may
+still post a question for a person leg that has no `question_from` (R-BTN-116 unchanged).
+
+**Trust:** the question and finding are a leg's text: bounded, validated in `src/core/validate.ts`,
+shown with `textContent`. An option chooses among the course's outcomes only; the leg cannot add
+one. The answer is a `std:decision@1` from a person R-BTN-181 admits, `human: true` where the
+policy says so (R-BTN-194); a comment on the forge is never an answer.
+
+### Part 4 — a working leg that needs a person routes there
+
+`error.needs-person` from an autonomous leg, in a course whose leg declares
+`"needs_person": "<person leg>"`, ends the leg at its station with that person leg queued and
+the error's detail as the question; otherwise it is recorded as today (D5). `fix.md`'s "note the
+open question in the PR body and proceed" becomes "end with the owner's question".
+
+### Part 5 — retire the interim
+
+- `review-question-<n>` and `fix-question-<n>` stop being posted; `stations[].decisions` leaves
+  §4.4 and the sync. `ticket_decisions` keeps only core's own decisions, and the spec says so in
+  one place (gap 1): R-BTN-163 for `baton:*`, §5 for `implement-dependency-<n>`.
+- Open posted questions on live tickets at the cut-over are moved to `decide` by a migration, or
+  answered first (D6).
+- Tickets stranded at `fixed` today (B-394, B-400, B-56, B-371, B-492) are reopened by the owner
+  ([B-447](../../tickets/B-447.mdx)'s `ticket adopt --at reviewed --next decide`, or by hand) once
+  `decide` exists.
+
+### Out of scope
+
+Delivery: how the owner learns of a question (Needs you today; a decision packet or an urgent
+push later) is [the 2026-12-03 handoff](../../docs/plans/handoff-2026-12-03-owner-questions.mdx)'s
+second half and the delivery runner's (R-BTN-163, fieldhouse FLDH-77), never core's.
+
+## How the cases would have gone
+
+| Ticket | With this proposal |
+|---|---|
+| B-400, B-371, B-501 | review `owner` → `decide` queued at the arrival, with the review's question; no fix runs; the owner answers in Needs you or `baton decision answer`; `fix` runs with the answer |
+| B-394, B-56, B-492 | fix finds only the owner's findings → `decide` queued at `fixed`; nothing is closed |
+| B-380 (2026-12-03) | the same as B-394; B-381 and B-382 stop cycling once review answers `owner` (Part 2) |
+
+## Silent failures and the tests that catch them
+
+| Failure | Test |
+|---|---|
+| A fix is offered while a question is open | scenario: review `owner` → no runner leg ready until the answer |
+| A ticket reads closed at a non-end station | scenario: a no-next result at `fixed` queues `decide` |
+| A leg's text adds an option or names `merge` | unit: `question_from` maps options only to the course's outcomes |
+| A comment or a runner's push answers the question | scenario: only a `std:decision@1` from an admitted person closes it |
+| A posted `decisions` entry still blocks after the cut-over | scenario: a board post with `stations[].decisions` is refused or dropped and logged |
+| An answered question is asked again | scenario (B-437's, kept): the same finding and question do not reopen |
+
+Scenario ids come from the scan when the tickets are written (R-BTN-31).
+
+## Decisions for the owner
+
+- **D1 — `decide`'s options:** fix, retest, park (recommended); or add **approve-as-is** (go to
+  `merge` with the findings answered), which needs an approval rule of its own.
+- **D2 — expiry:** none (recommended), or expire to park after N days.
+- **D3 — before the selector:** let a leg's result queue a person leg (recommended, retired with
+  R-BTN-205); or wait for B-351.
+- **D4 — no-next results:** queue the course's person leg (recommended); or refuse such a result
+  as `error.contract-output`.
+- **D5 — `needs_person`:** build Part 4 now, or leave autonomous legs as they are and rely on
+  Part 2.
+- **D6 — the cut-over:** migrate open posted questions to `decide` (recommended), or answer them
+  first and switch on an empty set.

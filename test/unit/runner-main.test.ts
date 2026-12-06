@@ -20,10 +20,13 @@ import { Sidecar } from '../../src/runner/sidecar';
 import { StateFile } from '../../src/runner/state';
 import { declarationFrom } from '../../src/runner/runner';
 import { validateCourse } from '../../src/core/course';
-import { course, cutover, Git, keyCall, ORIGIN, rows, setAdminKeys, setClock } from '../helpers';
+import { beat, claimItem, course, cutover, Git, keyCall, ORIGIN, placed, register, rows, setAdminKeys, setClock, TOKENS } from '../helpers';
 import { makeKey, signedRequest } from '../lib/sshKeys';
 import { call as hostCall } from '#host';
 import { graphOf } from '../../src/core/graph';
+import { checkLegOutputs } from '../../src/runner/contracts';
+import { checkEnd } from '../../src/core/validate';
+import { stdSchema } from '../../src/shared/std.mjs';
 
 function home(): string {
   const dir = mkdtempSync(join(tmpdir(), 'baton-main-'));
@@ -1625,7 +1628,7 @@ describe('S-BTN-125: runner bearer transport', () => {
 
 const minimalClaim = { claim_id: 1, ticket_id: 'docs:T-1', station: 'filed', legs: ['implement'], nonce: 'nonce', snapshot_sha: 'sha' };
 const legacyBeat = {
-  runner_id: 1, incarnation: 1, bars: [], stale_courses: [], mode: {}, server_time: 10,
+  runner_id: 1, incarnation: 1, bars: [], stale_courses: [], server_time: 10,
   claim: { id: 1, ticket_id: 'docs:T-1', nonce: 'nonce', claimed_at: 5 }, messages: [],
 };
 
@@ -1691,5 +1694,283 @@ describe('S-BTN-41 runner reply boundary', () => {
     await expect(replyApi(Response.json(legacyBeat)).heartbeat({})).resolves.toEqual(legacyBeat);
     await expect(replyApi(Response.json(minimalClaim)).claim({ request_id: 'test' })).resolves.toEqual(minimalClaim);
     await expect(replyApi(Response.json({ ok: true, station: 'filed' })).advance(1, { leg: 'implement' })).resolves.toEqual({ ok: true, station: 'filed' });
+  });
+});
+
+describe('S-BTN-378 unsupported protocol entries', () => {
+  const schema = 'std:future-message@1';
+  const outputs = [{ name: 'result', schema, value: 'useful work' }];
+  const client = 'baton/0.1.5+dev.012345abcdef';
+  const definition = {
+    start: 'filed', start_leg: 'plan', end: ['done'], stations: { filed: {}, planned: {}, done: {} },
+    legs: { plan: { from: ['filed'], to: 'planned', max_runs: 3 }, apply: { from: ['planned'], to: 'done' } },
+  };
+  function withRun(api: BatonApi, dir: string) {
+    const stateFile = join(dir, 'runner.json');
+    const state = new StateFile(stateFile);
+    const options = { api, home: dir, repository: 'docs', stateFile, courses: [], beatEvery: 100,
+      now: () => 0, verbose: false, homeScope: [], log: vi.fn() };
+    const host = { retire: vi.fn(), savePlace: vi.fn(), ensureLegLocks: async () => true, isStopping: () => false, isDraining: () => false };
+    const sidecar = { tick: vi.fn(), leaseLost: false, parkEnd: vi.fn(), ackEnd: vi.fn() };
+    const run = new ClaimRun(dir, options, state, { source: 'test', start: vi.fn(), stop: vi.fn(), exec: vi.fn(), end: vi.fn() }, sidecar, host);
+    return { run, state, host, sidecar };
+  }
+
+  function withSidecar(api: BatonApi, state: StateFile, now: () => number) {
+    return new Sidecar({ api, stateFile: state.path, hostname: 'vm-a', session: 's-vm-a', harness: 'opencode', capabilities: ['agent-venue'],
+      repository: 'docs', courses: [{ course: 'roadmap-pr', version: 3 }], concurrency: 1, beatEvery: 100,
+      now, log: vi.fn() }, state, null, () => ({ live: [], persisted: state.get().claims ?? [], epoch: 0, pendingRequests: 0 }), () => {});
+  }
+
+  it('names the unknown local schema in the leg result and both channel paths', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-unsupported-'));
+    try {
+      const course = { course: 'test', scripts: new Map(), scratch: dir, graph: graphOf(definition), schema: stdSchema, outputSchema: () => schema };
+      const fault = `the runner does not know schema ${schema}`;
+      await expect(checkLegOutputs(dir, course, 'plan', 'planned', outputs, { git: [], web: [], buckets: [] })).rejects.toThrow(fault);
+      const { run } = withRun({} as BatonApi, dir);
+      const handler = run['channelHandler'](course, 'plan', { claim: { station: 'filed' } });
+      await expect(handler({ op: 'output', name: 'result', value: 'work' })).rejects.toThrow(fault);
+      await expect(handler({ op: 'done', result: { reached: 'planned', next: 'apply', outputs } })).rejects.toThrow(fault);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it.each(['future', `${'x'.repeat(113)}@1`, null])('rejects invalid unsupported entry %s', (unsupported) => {
+    expect(() => checkEnd({ end_reason: 'released:unsupported', unsupported })).toThrow(expect.objectContaining({ code: 'invalid-params' }));
+  });
+
+  it('backs off twice, then holds; spools the refused outputs and links only the reported archive', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-unsupported-'));
+    try {
+      const publisherToken = 'synthetic archive token with "quotes"\nand a newline';
+      const publisherNamed = 'synthetic named archive value';
+      const publisherHostNamed = 'synthetic value named only by runner.json';
+      const publisherNumber = 12345678;
+      const publisherComposite = [314159, 265358];
+      const affected = ['left', 'right'].map((name) => ({ ...outputs[0], name, value: `${name} envelope` }));
+      const publisherCrossEntry = JSON.stringify(affected).slice(1, -1);
+      const independent = { ...outputs[0], name: 'independent', value: 'independent envelope' };
+      const refusedOutputs = [{ ...outputs[0], value: {
+        text: `useful work: ${publisherToken}, ${publisherNamed}, ${publisherHostNamed}`,
+        numbers: [publisherNumber, 42],
+        composite: publisherComposite,
+        [publisherNamed]: 'unaffected value',
+        '***': 'existing field',
+      } }, ...affected, independent];
+      let now = Date.parse('2026-12-03T11:00:00Z');
+      await setClock(now);
+      const board = new Git();
+      board.registry = [course(3, 3, { course: definition })];
+      board.add('T-1', {}, placed('filed', [], [['plan', 'ready']]));
+      expect((await board.post()).status).toBe(200);
+      await cutover();
+      const { id, secret } = await register('vm-a');
+      const refusals: unknown[] = [];
+      const api = new BatonApi({ url: ORIGIN, client,
+        auth: () => ({ Authorization: `Bearer ${TOKENS['vm-a']}`, 'X-Runner-Secret': secret }),
+        transport: async (req) => {
+          const response = await hostCall(req);
+          if (!response.ok) refusals.push(await response.clone().json());
+          return response;
+        } });
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        const request = await claimItem('vm-a', secret, { ticket_id: 'docs:T-1' });
+        expect(request.json, `attempt ${attempt}: ${JSON.stringify(request.json)}`).toHaveProperty('claim_id');
+        const offered = request.json;
+        const claim = offered.claim_id as number;
+        const { run_id, run: ordinal } = await api.advance(claim, { leg: 'plan' });
+        expect(ordinal).toBe(attempt);
+        const { run, state, sidecar } = withRun(api, dir);
+        run.place.run_id = run_id;
+        const answer = await run['advance'](claim, { leg: 'apply', reached: 'planned', outputs: refusedOutputs }, 'planned');
+        expect(refusals.at(-1)).toMatchObject({ rule_code: 'output-invalid', unsupported: schema });
+        expect(answer).toMatchObject({ settle: { end_reason: 'released:unsupported', unsupported: schema, detail: expect.stringContaining(client) } });
+        if (!('settle' in answer)) throw new Error('Baton accepted an unknown schema');
+        expect(JSON.parse(readFileSync(`${state.view}.${run_id}.refused.jsonl`, 'utf8'))).toEqual({ claim_id: claim, refused_run: run_id, outputs_json: JSON.stringify(refusedOutputs) });
+        const path = `refused/baton.test/${run_id}.jsonl`;
+        let archiveSidecar: Sidecar | undefined;
+        if (attempt === 1) {
+          const remote = join(dir, 'archive.git');
+          const source = join(dir, 'archive-source');
+          const env = { ...process.env, GIT_AUTHOR_NAME: 'Archive test', GIT_AUTHOR_EMAIL: 'archive@example.test',
+            GIT_COMMITTER_NAME: 'Archive test', GIT_COMMITTER_EMAIL: 'archive@example.test' };
+          const git = (...args: string[]) => execFileSync('git', args, { env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+          git('init', '--bare', '-b', 'main', remote);
+          git('init', '-b', 'main', source);
+          git('-C', source, 'commit', '--allow-empty', '-m', 'Initial archive');
+          git('-C', source, 'push', remote, 'main');
+          const config = join(dir, 'runner.json');
+          writeFileSync(config, JSON.stringify({ mask_env: ['ARCHIVE_TEST_HOST_NAMED'] }));
+          const args = ['cli/baton.mjs', 'archive-refused', state.view, run_id!, 'baton.test', 'immediately-run/claude-sessions', remote];
+          execFileSync(process.execPath, args, { env: { ...env, BATON_PARENT: String(id), BATON_LEG_MASK_ENV: '["ARCHIVE_TEST_NAMED"]',
+            BATON_CONFIG: config, ARCHIVE_TEST_TOKEN: publisherToken, ARCHIVE_TEST_NAMED: publisherNamed,
+            ARCHIVE_TEST_HOST_NAMED: publisherHostNamed, ARCHIVE_TEST_NUMBER_TOKEN: String(publisherNumber),
+            ARCHIVE_TEST_COMPOSITE_TOKEN: JSON.stringify(publisherComposite), ARCHIVE_TEST_CROSS_ENTRY_TOKEN: publisherCrossEntry },
+            stdio: ['ignore', 'pipe', 'pipe'] });
+          const blob = git('-C', remote, 'show', `HEAD:${path}`);
+          expect(blob).not.toContain(publisherHostNamed);
+          expect(blob).not.toContain(JSON.stringify(publisherComposite));
+          const archived = JSON.parse(blob);
+          expect(archived).toMatchObject({ claim_id: claim, refused_run: run_id });
+          expect(archived.outputs_json).not.toContain(publisherCrossEntry);
+          expect(JSON.parse(archived.outputs_json)).toEqual([{ ...outputs[0], value: {
+            text: 'useful work: ***, ***, ***', numbers: ['***', 42], composite: '***', '*** (2)': 'unaffected value', '***': 'existing field',
+          } }, independent]);
+          state.set({ runner_id: id, secret, claims: [{ id: claim, ticket_id: 'docs:T-1', nonce: offered.nonce as string }] });
+          archiveSidecar = withSidecar(api, state, () => now);
+          await archiveSidecar.tick();
+          expect(await rows('SELECT * FROM transcripts')).toEqual([]);
+          expect(readFileSync(state.spool, 'utf8')).toContain(run_id);
+        }
+        await run['finish'](claim, answer.settle, null);
+        expect(sidecar.parkEnd, JSON.stringify(refusals)).not.toHaveBeenCalled();
+        expect(await rows('SELECT end_reason, status, station, failed_attempt FROM claims WHERE id = ?', claim))
+          .toEqual([{ end_reason: 'released:unsupported', status: 'released', station: 'filed', failed_attempt: 1 }]);
+        expect(await rows('SELECT COUNT(*) AS n FROM claim_legs WHERE abandoned_at IS NOT NULL')).toEqual([{ n: attempt }]);
+        const condition = await rows("SELECT ref, detail_json, url FROM conditions WHERE claim_id = ? AND type = 'baton.unsupported'", claim);
+        expect(condition).toEqual([{ ref: String(id), detail_json: JSON.stringify({ unsupported: schema, client_version: client.slice(6) }), url: null }]);
+        if (archiveSidecar) {
+          const invalid = await beat('vm-a', secret, { transcripts: [{ repo: 'immediately-run/claude-sessions', path, claim_id: claim,
+            refused_run: 'r_' + '0'.repeat(26) }] });
+          expect(invalid.json.transcripts_refused).toEqual([expect.objectContaining({ code: 'invalid-params' })]);
+          await archiveSidecar.tick();
+          expect(existsSync(state.spool)).toBe(false);
+          expect(await rows('SELECT url FROM conditions WHERE claim_id = ?', claim)).toEqual([
+            { url: `https://github.com/immediately-run/claude-sessions/blob/HEAD/${path}` },
+          ]);
+        }
+        if (attempt < 3) {
+          const overrides = await rows<{ retry_after: number; hold: number }>('SELECT retry_after, hold FROM ticket_overrides');
+          expect(overrides).toEqual([{ hold: 0, retry_after: now + (attempt === 1 ? 1 : 4) * 3_600_000 }]);
+          now = overrides[0].retry_after + 1;
+          await setClock(now);
+          expect((await board.post()).status).toBe(200);
+          await beat('vm-a', secret);
+        }
+      }
+      expect(await rows('SELECT hold_reason FROM ticket_overrides')).toEqual([{ hold_reason: 'attempts-exhausted' }]);
+      expect(await rows('SELECT * FROM leg_outputs')).toEqual([]);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it.each([1, 2])('offers one recoverable run at max_runs: 1 after %i unsupported runs on an empty path', async (used) => {
+    let now = Date.parse('2026-12-03T11:00:00Z');
+    await setClock(now);
+    const owner = await makeKey('ssh-ed25519', 'owner');
+    const admin = await makeKey('ssh-ed25519', 'admin');
+    await setAdminKeys(admin);
+    expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
+    const board = new Git().add('T-1', {}, placed('filed', [], [['plan', 'ready']]));
+    const withLimit = (max_runs: number) => ({ ...definition, legs: { ...definition.legs, plan: { ...definition.legs.plan, max_runs } } });
+    board.registry = [course(3, 3, { course: withLimit(used) })];
+    expect((await board.post()).status).toBe(200);
+    await cutover();
+    const { secret } = await register('vm-a');
+    const api = new BatonApi({ url: ORIGIN, client, transport: hostCall,
+      auth: () => ({ Authorization: `Bearer ${TOKENS['vm-a']}`, 'X-Runner-Secret': secret }) });
+    const claim = () => claimItem('vm-a', secret, { ticket_id: 'docs:T-1' });
+    for (let ordinal = 1; ordinal <= used; ordinal++) {
+      const started = await claim();
+      expect(started.json).toHaveProperty('claim_id');
+      expect((await api.advance(started.json.claim_id, { leg: 'plan' })).run).toBe(ordinal);
+      await api.end(started.json.claim_id, { end_reason: 'released:unsupported', unsupported: schema });
+      now += (ordinal === 1 ? 1 : 4) * 3_600_000 + 1;
+      await setClock(now);
+      if (ordinal === used && used > 1) board.registry = [course(4, 3, { course: withLimit(1) })];
+      expect((await board.post()).status).toBe(200);
+      await beat('vm-a', secret);
+    }
+    expect((await claim()).json.rule_code).toBe('blocked');
+    const grant = await keyCall(owner, '/v1/owner/docs/tickets/T-1/resolve', { decision: 'baton:no-progress', answer: 'grant' });
+    expect(grant.status, JSON.stringify(grant.json)).toBe(200);
+    const recovery = await claim();
+    expect(recovery.json).toHaveProperty('claim_id');
+    expect((await api.advance(recovery.json.claim_id, { leg: 'plan' })).run).toBe(used + 1);
+    await api.end(recovery.json.claim_id, { end_reason: 'released:unsupported', unsupported: schema });
+    expect(await rows("SELECT question FROM ticket_decisions WHERE decision_id = 'baton:no-progress'"))
+      .toEqual([{ question: 'filed: plan has no runs left.' }]);
+  });
+
+  it('settles a dropped finishing end after retirement, without resending the outputs if the replacement drops too', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-parked-end-'));
+    try {
+      const bodies: Record<string, unknown>[] = [];
+      const runId = `r_${'0'.repeat(26)}`;
+      const secret = 'sensitive-test-string';
+      const composite = [314159, 265358];
+      const api = new BatonApi({ url: ORIGIN, client, auth: () => ({}), transport: async (req) => {
+        bodies.push(await req.json() as Record<string, unknown>);
+        if (bodies.length === 1 || bodies.length === 3) throw new Error('dropped end');
+        if (bodies.length === 2) return Response.json({ code: 'not-eligible', rule_code: 'output-invalid',
+          unsupported: schema, message: `Baton does not know ${schema}: ${secret}` }, { status: 409 });
+        return Response.json({ ok: true });
+      } });
+      const { run, state, host, sidecar } = withRun(api, dir);
+      const real = withSidecar(api, state, () => 0);
+      sidecar.parkEnd.mockImplementation(real.parkEnd.bind(real));
+      run.legSecrets = [secret, '98765432', JSON.stringify(composite)];
+      run.place.run_id = runId;
+      await run['finish'](1, { end_reason: 'done', outputs: [{ ...outputs[0], value: [secret, 98765432, 42, composite] }] }, null);
+      expect(host.retire).toHaveBeenCalledOnce();
+      run.legSecrets = [];
+      run.place.run_id = null;
+      await real['retryEnd']();
+      expect(real.hasPendingEnds).toBe(true);
+      await real['retryEnd']();
+      expect(real.hasPendingEnds).toBe(false);
+      expect(bodies[2]).toEqual({ end_reason: 'released:unsupported', unsupported: schema, detail: `${client}: Baton does not know ${schema}: ***` });
+      expect(bodies[3]).toEqual(bodies[2]);
+      expect(JSON.parse(readFileSync(`${state.view}.${runId}.refused.jsonl`, 'utf8'))).toEqual({
+        claim_id: 1, refused_run: runId, outputs_json: JSON.stringify([{ ...outputs[0], value: ['***', '***', 42, '***'] }]),
+      });
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it.each(['advance', 'end'])('keeps the masked, bounded refusal from %s', async (path) => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-output-refusal-'));
+    try {
+      const sensitive = 'secret-synth-for-test';
+      const message = `first line: ${sensitive}\nsecond line: ${'x'.repeat(220)}`;
+      const ends: Record<string, unknown>[] = [];
+      const api = new BatonApi({ url: ORIGIN, client, auth: () => ({}), transport: async (req) => {
+        const body = await req.json() as Record<string, unknown>;
+        if (body.end_reason === 'released:cannot-finish:contract-output') {
+          ends.push(body);
+          return Response.json({ ok: true });
+        }
+        return Response.json({ code: 'not-eligible', rule_code: 'output-invalid', message }, { status: 409 });
+      } });
+      const { run } = withRun(api, dir);
+      run.legSecrets = [sensitive];
+      if (path === 'advance') {
+        const answer = await run['advance'](1, { leg: 'apply', reached: 'planned' }, 'planned');
+        expect(answer).toHaveProperty('settle');
+        if ('settle' in answer) await run['finish'](1, answer.settle, null);
+      } else {
+        await run['finish'](1, { end_reason: 'done' }, null);
+      }
+      expect(ends).toMatchObject([{ detail: expect.stringMatching(/^first line: \*\*\* second line: x+/) }]);
+      expect(ends[0].detail).toHaveLength(200);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it('settles an older Baton as transient without parking or reaping the run', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-old-server-'));
+    try {
+      const bodies: unknown[] = [];
+      const api = new BatonApi({ url: ORIGIN, client, auth: () => ({}), transport: async (req) => {
+        const body = await req.json() as { end_reason: string };
+        bodies.push(body);
+        return body.end_reason === 'released:unsupported'
+          ? Response.json({ code: 'invalid-params', message: 'unknown end reason' }, { status: 400 }) : Response.json({ ok: true });
+      } });
+      const { run, host, sidecar } = withRun(api, dir);
+      const detail = `${client}: Baton does not know ${schema}`;
+      const body = { end_reason: 'released:unsupported', unsupported: schema, detail };
+      expect(await run['finish'](1, body, null)).toMatchObject({ end_reason: 'released:cannot-finish:transient' });
+      expect(bodies).toEqual([body, { end_reason: 'released:cannot-finish:transient', detail }]);
+      expect(host.retire).toHaveBeenCalledOnce();
+      expect(sidecar.parkEnd).not.toHaveBeenCalled();
+    } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });

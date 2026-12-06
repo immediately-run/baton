@@ -170,6 +170,10 @@ Not built either, each a design its rule below still states:
   - **Core's own conditions** (`baton.*`) are raised by Baton, with no leg, in the transaction
     that finds the cause. They sit on the ticket, repository or runner concerned, or on the tenant
     when none applies.
+    - **`baton.unsupported`** is a `notify` on the ticket, raised at the unsupported end
+      (§9.4). It names the runner, its client build and the unsupported entry, and links the
+      refused outputs' archive when reported (R-BTN-20). It does not impose a hold or backoff;
+      the retry policy owns both (R-BTN-23).
     - **`baton.retries`, `baton.contract` and `baton.stalled`** have disposition `suspend` on the
       whole ticket and no default, so they never resolve themselves. An owner resolves one with
       `retry` or `park`:
@@ -241,6 +245,10 @@ Not built either, each a design its rule below still states:
     `last_error_type`. The row resets — `attempts` to 0, `retry_after` cleared — when a run of the
     leg reaches one of its outcomes (a finishing `advance` or an `end: done` reporting it, or a fact arrival of it)
     and when a hold is lifted.
+  - **Executor failures.** Host placement and setup ends do not spend a retry (§9.4). If the
+    same runner next ends the same ticket and leg host-side after a recovery probe or another
+    ticket's session reached `ready`, it reports `released:cannot-finish:transient` instead.
+    A successful leg clears that runner's record for the ticket and leg.
   - **Policy.** A leg may carry a retry policy:
 
     ```json
