@@ -43,6 +43,7 @@ import { gitBytes, readArtifact } from './contracts';
 import type { PointerReach } from '../core/contractPointers';
 import { resolveLeg } from '../core/graph';
 import { stdSchema } from '../shared/std.mjs';
+import { startObserved } from './lifecycle';
 import { LEG_PROCESS, loadExecutor, type Executor, type Handle } from './executor';
 import { LEG_MASK_ENV, maskLegOutput, maskStderrLine, readMaskEnv, runnerConfigPath, secretValues } from './mask';
 
@@ -477,7 +478,7 @@ async function readTicket(executor: Executor, env: Record<string, string>, o: { 
   }
   let handle: Handle;
   try {
-    handle = await executor.start({ brief: { kind: 'source', session_id: `replay-source-${Math.random().toString(16).slice(2, 8)}`, paths: [o.scratch], checkout: o.home, wrapper: LEG_PROCESS, env, scope: [...o.scope] } });
+    handle = await startObserved(executor, { brief: { kind: 'source', session_id: `replay-source-${Math.random().toString(16).slice(2, 8)}`, paths: [o.scratch], checkout: o.home, wrapper: LEG_PROCESS, env, scope: [...o.scope] } });
   } catch (e) {
     return { how: 'current', ok: false, why: `the executor could not start the ticket source's session (${msg(e)})` };
   }
@@ -524,7 +525,7 @@ async function runOnce(executor: Executor, env: Record<string, string>, o: {
   const sessionId = `leg-${randomUUID()}`;
   let handle: Handle;
   try {
-    handle = await executor.start({
+    handle = await startObserved(executor, {
       brief: {
         kind: 'leg', session_id: sessionId, ...(o.run.run_id ? { run_id: o.run.run_id } : {}), ticket: o.ticketId, leg: o.leg,
         snapshot_sha: o.against ?? o.run.snapshot_sha, checkout: o.worktree, paths: [o.course.scratch], wrapper: LEG_PROCESS, env, scope: [...o.scope],
