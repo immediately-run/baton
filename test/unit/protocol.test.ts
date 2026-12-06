@@ -6,11 +6,20 @@ import { validate, type Schema } from '../../src/shared/schema.mjs';
 
 const schema = (id: string) => PROTOCOL[id]?.schema ?? null;
 const keys = <T>(values: T) => Object.keys(values as object).sort();
-// Baton's envelope validator supports a constrained schema dialect; the protocol's conclusion
-// is a JSON Schema union, so test its disjoint alternatives with that same validator.
+// Test JSON Schema unions branch by branch. Trusted pointer patterns use ECMAScript regexes,
+// not the restricted (no lookaround) dialect Baton accepts from course authors.
+const acceptsBranch = (value: unknown, id: string, branch: Schema) => {
+  const properties = branch.properties as Record<string, Schema> | undefined;
+  const uri = properties?.uri;
+  if (!uri?.pattern) return !validate(value, id, () => branch).length;
+  const { pattern, ...uriSchema } = uri;
+  const text = (value as { uri?: unknown } | null)?.uri;
+  return typeof text === 'string' && typeof pattern === 'string' && new RegExp(pattern).test(text)
+    && !validate(value, id, () => ({ ...branch, properties: { ...properties, uri: uriSchema } })).length;
+};
 const accepts = (value: unknown, id: string) => {
   const branches = schema(id)?.oneOf as Schema[] | undefined;
-  return branches ? branches.filter((branch) => !validate(value, id, () => branch).length).length === 1 : !validate(value, id, schema).length;
+  return branches ? branches.filter((branch) => acceptsBranch(value, id, branch)).length === 1 : !validate(value, id, schema).length;
 };
 type Field<T> = T extends unknown ? keyof T : never;
 type Value<T, K extends PropertyKey> = T extends unknown ? K extends keyof T ? Exclude<T[K], undefined> : never : never;
@@ -79,11 +88,13 @@ it('S-BTN-383: an output request carries exactly one inline value or pointer', (
   const name = 'url';
   const value = { url: 'https://example.test/work' };
   const uri = `git:example/repo#blob=${'a'.repeat(40)}` as const;
+  const commit = `git:example/repo@${'b'.repeat(40)}:dir/.file` as const;
   const https = 'https://example.test/work';
   const s3 = 's3://example-bucket/work?versionId=v1';
-  const digest = `sha256:${'a'.repeat(64)}`;
+  const digest = `sha256:${'a'.repeat(64)}` as const;
   const valid: ChannelRequest[] = [
     { op: 'output', name, value }, { op: 'output', name, uri }, { op: 'output', name, uri, digest },
+    { op: 'output', name, uri: commit },
     { op: 'output', name, uri: https, digest }, { op: 'output', name, uri: s3, digest },
   ];
   const invalid: ChannelRequest[] = [
@@ -97,6 +108,16 @@ it('S-BTN-383: an output request carries exactly one inline value or pointer', (
     { op: 'output', name, uri: https },
     // @ts-expect-error S3 pointers require a digest.
     { op: 'output', name, uri: s3 },
+    // @ts-expect-error Git requires a commit and path or a blob.
+    { op: 'output', name, uri: 'git:example/repo' },
+    // @ts-expect-error S3 requires a versionId.
+    { op: 'output', name, uri: 's3://example-bucket/work', digest },
+    { op: 'output', name, uri: `${commit}/../work` },
+    { op: 'output', name, uri: `${commit}//work` },
+    { op: 'output', name, uri: `${commit}${'x'.repeat(512)}` },
+    { op: 'output', name, uri: 'git:example/repo#blob=main' },
+    { op: 'output', name, uri: 's3://example-bucket/work?versionId=', digest },
+    { op: 'output', name, uri: 'https://example.test/with space', digest },
   ];
   for (const request of valid) expect(accepts(request, id), JSON.stringify(request)).toBe(true);
   for (const request of invalid) expect(accepts(request, id), JSON.stringify(request)).toBe(false);

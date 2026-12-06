@@ -1,5 +1,6 @@
 // R-BTN-133, S-BTN-383: the leg/runner wire, independent of any home or course.
 import { STD } from './std.mjs';
+import { GIT_POINTER, HTTPS_POINTER, HTTPS_POINTER_MAX_LENGTH, POINTER_DIGEST, POINTER_MAX_LENGTH, S3_POINTER } from './contractPointerShapes.mjs';
 
 const string = { type: 'string' };
 const number = { type: 'number' };
@@ -26,15 +27,16 @@ const doneResults = [null, 'end', 'suspend', 'release'].map((ending) => object(
   { ...channelResult, ...(ending ? { [ending]: result[ending] } : {}) }, ['reached', ...(ending ? [ending] : [])],
 ));
 // R-BTN-82: only a content-addressed Git pointer may omit its digest.
-const pointerDigest = { type: 'string', pattern: '^sha256:[0-9a-f]{64}$' };
-const pointerUri = (pattern) => ({ type: 'string', pattern, maxLength: 1024 });
+const pointerDigest = { type: 'string', pattern: POINTER_DIGEST.source };
+const pointerUri = (regex, maxLength = POINTER_MAX_LENGTH) => ({ type: 'string', pattern: regex.source, maxLength });
 const channel = {
   raise: request('raise', { type: string, subject: string, body: string, severity: nullable(string), restarts: {}, default: string }, ['type', 'subject']),
   status: request('status'),
   output: { oneOf: [
     request('output', { name: string, value: {} }, ['name', 'value']),
-    request('output', { name: string, uri: pointerUri('^git:'), digest: pointerDigest }, ['name', 'uri']),
-    request('output', { name: string, uri: pointerUri('^(https|s3)://'), digest: pointerDigest }, ['name', 'uri', 'digest']),
+    request('output', { name: string, uri: pointerUri(GIT_POINTER), digest: pointerDigest }, ['name', 'uri']),
+    request('output', { name: string, uri: pointerUri(HTTPS_POINTER, HTTPS_POINTER_MAX_LENGTH), digest: pointerDigest }, ['name', 'uri', 'digest']),
+    request('output', { name: string, uri: pointerUri(S3_POINTER), digest: pointerDigest }, ['name', 'uri', 'digest']),
   ] },
   done: { oneOf: [request('done', { reached: string, next: result.next }, ['reached']),
     ...doneResults.map((schema) => request('done', { result: schema }, ['result']))] },

@@ -1761,14 +1761,24 @@ describe('S-BTN-378 unsupported protocol entries', () => {
       const handler = run['channelHandler'](course, 'plan', { claim: { station: 'filed' } });
       const value = { url: 'https://example.test/work' };
       const uri = `git:example/repo#blob=${'a'.repeat(40)}` as const;
-      const digest = `sha256:${'a'.repeat(64)}`;
+      const digest = `sha256:${'a'.repeat(64)}` as const;
       await expect(handler({ op: 'output', name, value })).resolves.toEqual({ ok: true });
       await expect(handler({ op: 'output', name, uri })).resolves.toEqual({ ok: true });
       await expect(handler({ op: 'output', name, uri, digest })).resolves.toEqual({ ok: true });
+      const commit = `git:example/repo@${'b'.repeat(40)}:dir/.file` as const;
+      await expect(handler({ op: 'output', name, uri: commit })).resolves.toEqual({ ok: true });
       for (const uri of ['https://example.test/work', 's3://example-bucket/work?versionId=v1'] as const) {
         // @ts-expect-error Raw JSON can omit the required digest.
         await expect(handler({ op: 'output', name, uri })).rejects.toThrow('carries its sha256:<hex> digest');
         await expect(handler({ op: 'output', name, uri, digest })).resolves.toEqual({ ok: true });
+      }
+      // @ts-expect-error Raw JSON can name a Git repository without a commit/path or blob.
+      await expect(handler({ op: 'output', name, uri: 'git:example/repo' })).rejects.toThrow('must be a git:, https:// or s3:// pointer');
+      // @ts-expect-error Raw JSON can give an unversioned S3 URI.
+      await expect(handler({ op: 'output', name, uri: 's3://example-bucket/work', digest })).rejects.toThrow('must be a git:, https:// or s3:// pointer');
+      for (const uri of [`${commit}/../work`, `${commit}//work`, `${commit}${'x'.repeat(512)}`, 'git:example/repo#blob=main',
+        's3://example-bucket/work?versionId=', 'https://example.test/with space'] as const) {
+        await expect(handler({ op: 'output', name, uri, digest })).rejects.toThrow('must be a git:, https:// or s3:// pointer');
       }
       // @ts-expect-error Raw JSON can omit both variants.
       await expect(handler({ op: 'output', name })).rejects.toThrow('gives exactly one of uri and value');
