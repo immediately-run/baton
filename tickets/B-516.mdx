@@ -1,9 +1,9 @@
 ---
 id: B-516
-status: in-progress
+status: in-review
 topics: [baton]
 owns: {}
-prs: []
+prs: [https://github.com/immediately-run/baton/pull/718]
 title: "B-516 — Filing with dibber new needs no --field: the store schema gives its required keys' defaults"
 depends_on: []
 order: 1312
@@ -64,3 +64,5 @@ _filed 2026-12-06. The id is the next free number by the offline scan (`node cli
 _2026-12-06: claimed by Claude._
 
 _2026-12-06: Dibber 0.7.0 (DIB-43) released; `DIBBER_VERSION` and `.baton/baton.json`'s `dibber` pin it, and the standard sources are regenerated. `.baton/baton.json` keeps its setting: the home legs under `.baton/courses/create-pr/` still embed an older version until the owner resyncs them. Checked in a copy of this store with a stand-in coordinator printing `B-9999`: `dibber new --title X --status available --project baton --mdx --body-file F` (no `--field`) wrote `topics: [baton]`, `owns: {}`, `prs: []` and `tags: [roadmap-item]`, and `dibber check` and `npm run check:tickets` passed. Without a body file, `check:tickets` asks for the `### Trust` and `### Invariants` sections, which is a content rule and not a schema one._
+
+_2026-12-06: in-review, https://github.com/immediately-run/baton/pull/718._
