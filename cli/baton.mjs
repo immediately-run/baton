@@ -173,6 +173,7 @@
 // The URL is `--url`, else BATON_URL, else the home in force's origin (B-121), else
 // https://baton.immediately.run.
 import { git } from '../src/defaults/git.mjs';
+import { forgeHostSettings } from '../src/defaults/forges/host-settings.mjs';
 import { createHash, randomBytes } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { closeSync, existsSync, fsyncSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -895,10 +896,11 @@ export async function resolveCodeRepos(url, keyFile, entries, { repository, fetc
       out.push({ path: e.path, forge, host, repo_id: e.repo_id, owner_id: e.owner_id });
       continue;
     }
-    const token = env[`${forge.toUpperCase()}_TOKEN`];
+    const routed = forgeHostSettings(forge, host, env);
+    const token = routed ? routed.token() : env[`${forge.toUpperCase()}_TOKEN`];
     if (!token) throw new Error(`${e.path}: no ${forge.toUpperCase()}_TOKEN to read its ids from ${host} — set it, or pass --forge-ids <repo id>,<owner id>`);
-    const base = forgeApi(forge, host);
-    const res = await fetchImpl(`${base}${repoPath(forge, e.path)}`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', 'User-Agent': 'baton-cli' } });
+    const base = routed?.apiBase ?? forgeApi(forge, host);
+    const res = await fetchImpl(`${base}${repoPath(forge, e.path)}`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', 'User-Agent': 'baton-cli' }, ...(routed ? { redirect: 'error' } : {}) });
     if (!res.ok) throw new Error(`${forge} (${host}) answered ${res.status} for ${e.path}: the token cannot read it, or it does not exist`);
     const ids = forgeIdsOf(forge, await res.json());
     if (ids == null) throw new Error(`${forge} (${host}) answered no repository and owner ids for ${e.path}`);

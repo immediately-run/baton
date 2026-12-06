@@ -36,20 +36,23 @@ export function changedBeyondBase(git: Git, before: string, after: string, base:
 }
 
 /** A private bare object store: do not rewrite refs in the checkout the sync is observing. */
-export function pushChangesWork(conn: { host: string; token: string }, repo: string, base: string, before: unknown, after: unknown): boolean {
+export function pushChangesWork(conn: { host: string; token: () => string; gitBase?: string }, repo: string, base: string, before: unknown, after: unknown): boolean {
   if (!oid(before) || !oid(after) || before === after || !/^[a-z0-9.-]+$/i.test(conn.host) || !/^[\w.-]+\/[\w.-]+$/.test(repo)) return false;
+  const env = conn.gitBase ? { ...process.env, GIT_TERMINAL_PROMPT: '0' } : {
+    PATH: process.env.PATH, LC_ALL: 'C', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0',
+    GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: 'http.extraHeader',
+    GIT_CONFIG_VALUE_0: `Authorization: Basic ${Buffer.from(`x-access-token:${conn.token()}`).toString('base64')}`,
+    GIT_CONFIG_KEY_1: 'http.followRedirects', GIT_CONFIG_VALUE_1: 'false',
+  };
   const dir = mkdtempSync(join(tmpdir(), 'baton-push-'));
-  const header = `Authorization: Basic ${Buffer.from(`x-access-token:${conn.token}`).toString('base64')}`;
   const git: Git = (...args) => execFileSync('git', args, {
     cwd: dir, timeout: 120_000, maxBuffer: 8 << 20, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
-    env: { PATH: process.env.PATH, LC_ALL: 'C', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0',
-      GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: 'http.extraHeader', GIT_CONFIG_VALUE_0: header,
-      GIT_CONFIG_KEY_1: 'http.followRedirects', GIT_CONFIG_VALUE_1: 'false' },
+    env,
   }).trim();
   try {
     git('check-ref-format', `refs/heads/${base}`);
     git('init', '--bare', '--quiet');
-    git('fetch', '--quiet', '--no-tags', `https://${conn.host}/${repo}.git`, before, after, `refs/heads/${base}:refs/heads/baton-base`);
+    git('fetch', '--quiet', '--no-tags', `${conn.gitBase ?? `https://${conn.host}`}/${repo}.git`, before, after, `refs/heads/${base}:refs/heads/baton-base`);
     return changedBeyondBase(git, before, after, 'refs/heads/baton-base');
   } catch {
     // Do not invent a hand push when the forge cannot serve the old object (e.g. a force

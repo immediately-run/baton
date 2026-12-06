@@ -18,6 +18,7 @@ import { mappedMerges } from './outside-work';
 import type { OpenPrRef } from './forges/types';
 import { parseFrontmatter, resolveTicketRepo, strList } from './tickets-markdown';
 import { hostOf } from './forges/remote';
+import { FORGE_HOSTS, forgeHostSettings, gitRepoUrl } from './forges/host-settings.mjs';
 import { verificationCause } from './verification-cause';
 
 type ReconcilePr = {
@@ -50,8 +51,9 @@ export function reconcileAnswer(out: string, ask: PrOpenAsk & {
     const m = /^https:\/\/([\w.-]+)\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)(?:#(issuecomment|pullrequestreview)-(\d+))?$/.exec(ref);
     if (!m || !repos.includes(m[2].toLowerCase())) throw new LegError('error.contract-output', 'name a PR in the ticket repositories');
     const remote = run('git', ['remote', 'get-url', 'origin'], ask.checkout);
-    const host = /^(?:https?:\/\/|ssh:\/\/(?:[^@/]+@)?|[^@/]+@)([\w.-]+)[/:]/.exec(remote)?.[1];
+    const host = hostOf(remote);
     if (m[1] !== host) throw new LegError('error.contract-output', 'PR is not on the checkout forge');
+    if (forgeHostSettings('github', host)) throw new Error('GitHub reconciliation is not available with a routed REST base');
     const api = (path: string) => JSON.parse(apiRun(m[1], m[2], path));
     const raw: ReconcilePr = api(`pulls/${m[3]}`);
     const pr = { state: githubPrState(raw)?.toUpperCase(), headRefName: raw.head.ref, headRefOid: raw.head.sha,
@@ -250,6 +252,16 @@ function originSlug(run: PrExec, checkout: string): string | null {
   }
 }
 
+/** Use the routed REST client for legacy homes only when the host opted into routing. */
+function routedPrTarget(ask: PrOpenAsk, run: PrExec, path: string | null) {
+  if (ask.forge_home) return null;
+  let url: string;
+  try { url = run('git', ['remote', 'get-url', 'origin'], ask.checkout); } catch { return null; }
+  const home = fromRemote(url, true);
+  if (!home || !forgeHostSettings(home.forge, new URL(home.webBase).host)) return null;
+  return path == null ? home : fromRemote(`${new URL(home.webBase).origin}/${path}`, true);
+}
+
 type PrListItem = OpenPrRef;
 
 /** Whether git knows `oid` in the checkout (`cat-file -e`): a comparison over an object the
@@ -295,7 +307,7 @@ export async function verifyPrOpen(ask: PrOpenAsk, run: PrExec): Promise<void> {
   /** One repository's matching open PRs, or the error that says it could not be read (the
    * command's own message). */
   const of = async (repo: string | null): Promise<PrListItem[]> => {
-    const target = targetOf(ask, repo ?? undefined);
+    const target = targetOf(ask, repo ?? undefined) ?? routedPrTarget(ask, run, repo);
     const prs = target
       ? await forgeClient(target, { run, checkout: ask.checkout }).listOpenPrs()
       : ask.forge_home
@@ -425,17 +437,17 @@ export async function verifyPrsMerged(ask: PrOpenAsk, run: PrExec): Promise<stri
   const found: MergedRead[] = [];
   for (const repo of [null, ...siblings]) {
     try {
-      const target = targetOf(ask, repo ?? undefined);
+      const target = targetOf(ask, repo ?? undefined) ?? routedPrTarget(ask, run, repo);
       const eligible = (prs: PrListItem[]) => prs.filter((pr) => owns(ask, slug, repo, pr));
       if (target || ask.forge_home) {
         const client = target ? forgeClient(target, { run, checkout: ask.checkout }) : null;
         const prs = eligible(client ? await client.listPrs() : []);
         found.push({ repo, open: prs.filter((p) => p.state === 'open'), merged: prs.filter((p) => p.state === 'merged'),
-          error: null, defaultBranch: client?.defaultBranch, remote: repo && target ? `${target.webBase}.git` : 'origin' });
+          error: null, defaultBranch: client?.defaultBranch, remote: repo && target ? gitRepoUrl(target.forge, new URL(target.webBase).host, target.path) : 'origin' });
       } else {
         const cli = (args: string[]) => run('gh', args, ask.checkout);
         const list = (state: string) => eligible(listCli(cli, repo ?? undefined, state));
-        const remote = repo ? `https://${hostOf(run('git', ['remote', 'get-url', 'origin'], ask.checkout)) ?? 'github.com'}/${repo}.git` : 'origin';
+        const remote = repo ? gitRepoUrl('github', hostOf(run('git', ['remote', 'get-url', 'origin'], ask.checkout)) ?? FORGE_HOSTS.github, repo) : 'origin';
         found.push({ repo, open: list('open'), merged: list('merged'), error: null, remote, defaultBranch: async () => cliDefaultBranch(cli, repo ?? undefined) });
       }
     } catch (e) {
