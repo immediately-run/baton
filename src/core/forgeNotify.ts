@@ -1,22 +1,44 @@
 // R-BTN-95 (S-BTN-56): authenticate the raw delivery, then project just the trigger fields.
 import { equalBytes, readCapped } from './auth';
+import { CODE_REPOS_MAX } from './codeRepos';
 import { BatonError } from './http';
 import { isForgePath } from './links';
-import { MAX_WEBHOOK_PUSHER } from './validate';
+import type { ForgeSecretEntry } from './forgeSecrets';
+import { FORGE_HOST, MAX_WEBHOOK_PUSHER } from './validate';
 import { at, DELIVERY_ID, MAX_DELIVERY, MAX_EMAIL, numericForgeId, pickDelivery, str, verifyDeliveryHmac, type Delivery } from './webhook';
 
 export const FORGE_NOTIFY_ROUTE = /^\/v1\/forges\/([^/]+)\/notify$/;
 type NotificationForge = 'github' | 'gitlab' | 'gitea';
-export interface ForgeNotification { forge: NotificationForge; delivery: Delivery }
+export interface ForgeNotification { forge: NotificationForge; host: string | null; delivery: Delivery }
 
 const enc = new TextEncoder();
 
-export async function verifyForgeNotification(req: Request, entry: { forge?: unknown; webhook?: unknown } | undefined) {
-  const body = await readCapped(req, MAX_DELIVERY, 'too-large');
-  const { forge, webhook } = entry ?? {};
-  if ((forge !== 'github' && forge !== 'gitlab' && forge !== 'gitea') || typeof webhook !== 'string' || !webhook.trim()) {
-    throw new BatonError('forbidden', 'the forge webhook secret is not configured');
+type Source = { forge: NotificationForge; host: string | null; webhook: string };
+
+function source(forge: unknown, host: string | null, webhook: unknown): Source | null {
+  return (forge === 'github' || forge === 'gitlab' || forge === 'gitea') && typeof webhook === 'string' && webhook.trim()
+    ? { forge, host, webhook } : null;
+}
+
+function sources(entry: ForgeSecretEntry | undefined): Source[] {
+  const out: Source[] = [];
+  const home = source(entry?.forge, null, entry?.webhook);
+  if (home) out.push(home);
+  const extra = entry?.webhook_sources;
+  if (extra === undefined) return out;
+  const invalid = () => new BatonError('forbidden', 'the forge webhook sources are misconfigured');
+  if (!Array.isArray(extra) || extra.length > CODE_REPOS_MAX) throw invalid();
+  for (const raw of extra) {
+    const host = at(raw, 'host');
+    if (typeof host !== 'string' || !FORGE_HOST.test(host)) throw invalid();
+    const next = source(at(raw, 'forge'), host, at(raw, 'webhook'));
+    if (!next || out.some((s) => s.webhook === next.webhook)) throw invalid();
+    out.push(next);
   }
+  return out;
+}
+
+async function verify(req: Request, body: Uint8Array, { forge, webhook }: Source): Promise<void> {
   if (forge === 'gitlab') {
     const token = req.headers.get('X-Gitlab-Token') ?? '';
     const digests = await Promise.all([token, webhook].map((s) => crypto.subtle.digest('SHA-256', enc.encode(s))));
@@ -26,7 +48,25 @@ export async function verifyForgeNotification(req: Request, entry: { forge?: unk
   } else {
     await verifyDeliveryHmac(req.headers, body, webhook, forge === 'github' ? 'X-Hub-Signature-256' : 'X-Gitea-Signature');
   }
-  return { forge, body } as const;
+}
+
+export async function verifyForgeNotification(req: Request, entry: ForgeSecretEntry | undefined) {
+  const body = await readCapped(req, MAX_DELIVERY, 'too-large');
+  const configured = sources(entry);
+  if (!configured.length) throw new BatonError('forbidden', 'the forge webhook secret is not configured');
+  let matched: Source | undefined;
+  for (const candidate of configured) {
+    try {
+      await verify(req, body, candidate);
+    } catch (e) {
+      if (e instanceof BatonError && e.code === 'unauthenticated') continue;
+      throw e;
+    }
+    if (matched) throw new BatonError('unauthenticated', 'the delivery matches more than one webhook source');
+    matched = candidate;
+  }
+  if (!matched) throw new BatonError('unauthenticated', 'the delivery credential does not verify');
+  return { forge: matched.forge, host: matched.host, body };
 }
 
 function identity(forge: NotificationForge, id: string, event: Delivery['event'], path: unknown, repoId: unknown): Delivery | null {
@@ -68,7 +108,7 @@ function pickGitLab(headers: Headers, payload: unknown): Delivery | null {
 function pickGitea(headers: Headers, payload: unknown): Delivery | null {
   const hook = headers.get('X-Gitea-Event');
   const event = hook === 'push' || hook === 'pull_request' || hook === 'issue_comment' ? hook
-    : hook === 'pull_request_review_approved' || hook === 'pull_request_review_rejected' || hook === 'pull_request_review_comment' ? 'pull_request_review' : null;
+    : hook === 'pull_request_approved' || hook === 'pull_request_rejected' || hook === 'pull_request_comment' ? 'pull_request_review' : null;
   const id = headers.get('X-Gitea-Delivery');
   if (!event || !id || !DELIVERY_ID.test(id)) return null;
   const repo = at(payload, 'repository');
@@ -76,8 +116,8 @@ function pickGitea(headers: Headers, payload: unknown): Delivery | null {
   return d && event === 'push' ? pushFields(d, at(at(payload, 'pusher'), 'login'), at(payload, 'head_commit')) : d;
 }
 
-export function pickForgeNotification(forge: NotificationForge, headers: Headers, payload: unknown): ForgeNotification | null {
+export function pickForgeNotification(forge: NotificationForge, headers: Headers, payload: unknown, host: string | null = null): ForgeNotification | null {
   const delivery = forge === 'gitlab' ? pickGitLab(headers, payload) : forge === 'gitea' ? pickGitea(headers, payload)
     : pickDelivery(headers.get('X-GitHub-Event'), headers.get('X-GitHub-Delivery'), payload, 'repository');
-  return delivery ? { forge, delivery } : null;
+  return delivery ? { forge, host, delivery } : null;
 }

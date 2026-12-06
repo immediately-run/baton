@@ -10,6 +10,7 @@ import type { Config, ForgeDispatch, Store } from './ports';
 import { checkForgeDispatch, checkForgeRepositoryId, checkMirrorPusher, REPOSITORY_ID } from './validate';
 import { isForgePath, isWebBase, parseTranscriptRepo, type Forge } from './links';
 import { DEFAULT_FORGE, FORGES, FORGE_SHAPES, forgeForCi, WORKFLOW_PATH, hasPrs, isForge } from './forges';
+import type { ForgeSecretEntry } from './forgeSecrets';
 
 export { REPOSITORY_ID, TICKET_ID, qualify, repositoryOf, localOf } from './validate';
 
@@ -245,7 +246,7 @@ const REPO_COLUMNS = 'id, github, forge, remote, web_base, ci_identity, default_
 
 export class Registry {
   constructor(private readonly c: { store: Store; now: () => number; ensurePolicy: (repository: string, forge: Forge) => void;
-    secretForge: (repository: string) => unknown }) {}
+    forgeSecretEntry: (repository: string) => ForgeSecretEntry | undefined }) {}
 
   private rows<T>(q: string, ...p: unknown[]): T[] {
     return this.c.store.exec<T>(q, ...p).toArray();
@@ -255,8 +256,11 @@ export class Registry {
    *  `invalid-params` (retiring and changing one are the administrator's, R3-1240). */
   register(input: unknown, opts: { keysAddedLater?: boolean } = {}): Repository {
     const r = checkRegistration(input);
-    const secretForge = this.c.secretForge(r.id);
-    if (secretForge !== undefined && secretForge !== r.forge) bad('forge', 'does not match the configured forge secret');
+    const secret = this.c.forgeSecretEntry(r.id);
+    if (secret?.forge !== undefined && secret.forge !== r.forge) bad('forge', 'does not match the configured forge secret');
+    if (hasPrs(r.forge) && r.forge_repo_id === null && (secret?.webhook !== undefined || secret?.webhook_sources !== undefined)) {
+      bad('forge_repo_id', 'is required when registering a repository with webhooks');
+    }
     // Keys are added by registerWithKeys or the seed's seedSyncKeys (their fingerprints need
     // WebCrypto, an await); never dropped in silence (round 1, 1-A-7).
     if (r.sync_keys.length && !opts.keysAddedLater) bad('sync_keys', 'are added with registerWithKeys');

@@ -21,7 +21,7 @@ repository has none of them.
 | the CLI's token for reading ids and facts | `GITHUB_TOKEN` | `GITLAB_TOKEN` | `GITEA_TOKEN` |
 | CI identity token (R-BTN-15) and its ids | Actions OIDC: `repository_id`, `repository_owner_id` | CI `id_tokens`: `project_id`, `namespace_id` | none |
 | notification route and verifier (R-BTN-73) | the App's `POST /v1/github/webhook`, `X-Hub-Signature-256` under `BATON_GITHUB_WEBHOOK_SECRET`; without the App, a repository webhook at `POST /v1/forges/{repository}/notify` with `X-Hub-Signature-256` under the repository's own secret | `…/notify`, `X-Gitlab-Token` equal to the repository's `webhook` secret | `…/notify`, `X-Gitea-Signature` (hex HMAC-SHA256) |
-| events accepted | `push`, `pull_request`, `pull_request_review`, `issue_comment`, `workflow_run` | `Push Hook`, `Merge Request Hook`, `Note Hook` | `push`, `pull_request`, `pull_request_review_*`, `issue_comment` |
+| events accepted | `push`, `pull_request`, `pull_request_review`, `issue_comment`, `workflow_run` | `Push Hook`, `Merge Request Hook`, `Note Hook` | `push`, `pull_request`, `pull_request_approved`, `pull_request_rejected`, `pull_request_comment`, `issue_comment` |
 | fields read, and no others | `X-GitHub-Event`, `X-GitHub-Delivery`, `repository.full_name`, `repository.id`, `workflow_run.path`; push: `pusher.name`, `head_commit.author.email` and, on the App route alone, the push record's fields (R-BTN-73); `pull_request.merged` | `X-Gitlab-Event`, `X-Gitlab-Event-UUID`, `project.path_with_namespace`, `project.id`; push: `user_username`, `after`, and `commits[].id` and `author.email` for the head | `X-Gitea-Event`, `X-Gitea-Delivery`, `repository.full_name`, `repository.id`; push: `pusher.login`, `head_commit.author.email` |
 | dispatch target (R-BTN-94) and its credential | `{kind: 'github-app'}`: `workflow_dispatch` with an installation token minted from the App's key (§12.7) | `{kind: 'gitlab-trigger', project_id, ref}`: the trigger token | `{kind: 'gitea', workflow, ref}`: the token of a bot user with write access to that one repository |
 | PR facts (R-BTN-96) | PRs and reviews | merge requests and approvals | PRs and reviews |
@@ -264,10 +264,14 @@ Enterprise hosts.
     call it. Any other target is `invalid-params`; whether the workflow declares the input is the
     forge's to enforce at dispatch. Setting or changing it is a loosening (R-BTN-186).
   - **What Baton holds.** `BATON_FORGE_SECRETS` is JSON keyed by repository id, `{forge,
-    gitlab_issuer?, webhook?, trigger_token?}`, beside the GitHub App's secrets (R-BTN-55). A
+    gitlab_issuer?, webhook?, webhook_sources?, trigger_token?}`, beside the GitHub App's secrets (R-BTN-55). A
     webhook secret verifies an inbound delivery; a trigger token and the App's key act, and act
     only to start the workflows above. Registration refuses a repository whose entry names
     another forge.
+    The `webhook` credential is for the home's forge and host. `webhook_sources` lists up to 16
+    additional `{forge, host, webhook}` credentials, each for the stated forge and host. Use a
+    distinct secret for each source and route; a delivery verifying against more than one source
+    on its route is refused.
   - **The mirror.** Legacy, removed with its code (R-BTN-193). Baton dispatches the
     `mirror_workflow` for the events a mirror writes and at a seal; a mirror run acknowledges
     what it read with the `GET /v1/sync/events` it ends with (§16). Mirror polling shows
@@ -284,14 +288,17 @@ Enterprise hosts.
     equal-length digests.
   - **Dropped:** a delivery id seen in the last 24 hours (`webhook_deliveries`); a
     `workflow_run` whose path is the repository's `sync_workflow` or `mirror_workflow`; and,
-    on either route, a push whose pusher is the registry row's `mirror_pusher` **and** whose
+    on either route, a push on the home's forge and host whose pusher is the registry row's `mirror_pusher` **and** whose
     head commit's author email is the mirror's. An author email alone, which any pusher can
     set, drops nothing. An unset `mirror_pusher` drops no push.
   - **Which sync.** An App delivery triggers the sync of the repository it names and of each
     registered repository whose `code_repos` lists it. The per-repository route records a want
     only for the repository in the route, and only when the delivery names that repository or
-    one of its `code_repos` on the same forge host. Membership is by forge repository id
-    (R-BTN-138); an older home with no stored id matches by path. Tickets' `repos:` play no
+    one of its `code_repos`. Membership is by forge repository id on the forge and host bound
+    to the verifying credential (R-BTN-92, R-BTN-138), never a host from the request. On this
+    route only a home that predates the notification migration and still has no stored id can
+    match by path. A new registration with configured webhooks requires `forge_repo_id`.
+    Tickets' `repos:` play no
     part on the per-repository route. A GitHub `pull_request` triggers one only when it is a
     merge (`pull_request.merged` is `true`), whatever its base branch.
   - **The push record.** A GitHub push delivery to a branch is recorded for ticket provenance

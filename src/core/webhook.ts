@@ -252,18 +252,22 @@ export class Webhooks {
     return true;
   }
 
-  /** R-BTN-95 (S-BTN-56): a repository credential can want only the home named in the route.
-   *  IDs are scoped to the home forge's host, not to an arbitrary host in its code_repos. */
-  receiveNotification(repository: string, { forge, delivery: d }: ForgeNotification): void {
-    const r = this.rows<Registered & { web_base: string }>(`SELECT github, forge_repo_id, web_base, mirror_pusher, sync_workflow, mirror_workflow
-      FROM repositories WHERE id = ? AND forge = ? AND retired_at IS NULL AND web_base IS NOT NULL`, repository, forge)[0];
+  /** R-BTN-95 (S-BTN-56): a verified source can want only the home named in the route. */
+  receiveNotification(repository: string, { forge, host, delivery: d }: ForgeNotification): void {
+    const r = this.rows<Registered & { forge: string; web_base: string; legacy_webhook_path: number }>(
+      `SELECT github, forge, forge_repo_id, web_base, mirror_pusher, sync_workflow, mirror_workflow, legacy_webhook_path
+       FROM repositories WHERE id = ? AND retired_at IS NULL AND web_base IS NOT NULL`, repository)[0];
     if (!r) return;
-    const home = namesHome(d, r);
+    const homeHost = new URL(r.web_base).host;
+    const sourceHost = host ?? homeHost;
+    const homeOrigin = forge === r.forge && sourceHost === homeHost;
+    if (host === null && !homeOrigin) return;
+    const home = homeOrigin && (r.forge_repo_id !== null || r.legacy_webhook_path === 1) && namesHome(d, r);
     if (!home && !this.rows(`SELECT 1 FROM code_repos WHERE repository_id = ? AND forge = ? AND host = ? AND repo_id = ?`,
-      repository, forge, new URL(r.web_base).host, d.repository_id).length) return;
-    // Namespace the id by credential so one route cannot deduplicate another's deliveries.
-    if (!this.rememberDelivery(`${forge}:${repository}:${d.id}`, this.c.now())) return;
-    if (isMirrorPush(d, r.mirror_pusher) || (home && this.ownWorkflow(d, r))) return;
+      repository, forge, sourceHost, d.repository_id).length) return;
+    // Namespace receipts by route and source; forge hosts can issue the same delivery id.
+    if (!this.rememberDelivery(JSON.stringify([repository, forge, sourceHost, d.id]), this.c.now())) return;
+    if ((homeOrigin && isMirrorPush(d, r.mirror_pusher)) || (home && this.ownWorkflow(d, r))) return;
     if (forge === 'github' && d.event === 'pull_request' && d.merged !== true) return;
     this.c.want(repository);
   }

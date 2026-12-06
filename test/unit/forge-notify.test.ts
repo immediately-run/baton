@@ -41,7 +41,7 @@ describe.each(forges)('%s notification (S-BTN-56)', (forge) => {
     const f = createFixture(forge, 'org/home', 1, 'mirror-bot');
     const reads = new Set<string>();
     const payload = recording(f.payload, reads);
-    expect(pickForgeNotification(forge, f.headers, payload)).toEqual({ forge, delivery: {
+    expect(pickForgeNotification(forge, f.headers, payload)).toEqual({ forge, host: null, delivery: {
       event: 'push', id: 'delivery-1', repository: 'org/home', repository_id: '1', pusher: 'mirror-bot', author_email: MIRROR_EMAIL,
     } });
     expect(reads).toEqual(new Set(fields[forge]));
@@ -50,6 +50,26 @@ describe.each(forges)('%s notification (S-BTN-56)', (forge) => {
     expect(pickForgeNotification(forge, f.headers, payload)).toBeNull();
     expect(reads.size).toBe(0);
   });
+});
+
+it('does not path-match a home seeded after migration without webhook IDs', async () => {
+  await withCore((c) => {
+    const f = createFixture('github', 'immediately-run/docs', 1, 'dev');
+    c.store.transaction(() => c.webhooks.receiveNotification('docs', pickForgeNotification('github', f.headers, f.payload)!));
+    expect(c.syncWants.wanted('docs', 'sync').wanted).toBe(false);
+  });
+});
+
+it('refuses reused source secrets and deliveries that verify against more than one source', async () => {
+  const f = createFixture('gitea', 'org/code', 42, 'dev');
+  const entry = { forge: 'gitea', webhook: 'home', webhook_sources: [{ forge: 'gitlab', host: 'code.test', webhook: 'code' }] };
+  const init = await signedNotification(f, entry.webhook);
+  const headers = new Headers(init.headers);
+  headers.set('X-Gitlab-Token', 'code');
+  const request = () => new Request('https://baton.test/v1/forges/home/notify', { ...init, headers });
+  await expect(verifyForgeNotification(request(), entry)).rejects.toMatchObject({ code: 'unauthenticated' });
+  entry.webhook_sources[0].webhook = entry.webhook;
+  await expect(verifyForgeNotification(request(), entry)).rejects.toMatchObject({ code: 'forbidden' });
 });
 
 it('matches code repositories by forge and id after rename; a same-path mismatch or ticket-only name wants nothing', async () => {

@@ -179,8 +179,8 @@ async function route(req: Request, env: Config, to: Forward, hasAdmin: () => Pro
   const notify = FORGE_NOTIFY_ROUTE.exec(pathname);
   if (notify) return under('private', async () => {
     if (req.method !== 'POST' || !REPOSITORY_ID.test(notify[1])) throw new BatonError('not-found', 'no such route');
-    const { forge, body } = await verifyForgeNotification(req, forgeSecrets(env)[notify[1]]);
-    return forwardDelivery(req, to, pickForgeNotification(forge, req.headers, parseDeliveryBody(body)));
+    const { forge, host, body } = await verifyForgeNotification(req, forgeSecrets(env)[notify[1]]);
+    return forwardDelivery(req, to, pickForgeNotification(forge, req.headers, parseDeliveryBody(body), host));
   });
   if (pathname === '/v1/github/webhook') return delivery(req, env, to);
   if (pathname.startsWith('/v1/courier/')) {
