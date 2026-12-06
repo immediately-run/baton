@@ -4301,3 +4301,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** The drain since 17:00: B-392's fix pushed (next run-tests) and released requested; B-514's fix released host-check after 73 min with no activity (its sandbox files timed out on archive), as B-492 and B-491 on 2026-12-05
 - **Resolution:** None; B-515 and B-428's fixes still run; the c3 restart and the merge queue follow the drain
 - **Autonomous handling:** -
+
+## 2026-12-06 17:51 — Runner restarted at concurrency 3; queue stopped for memory a third time
+
+- **Host:** bering
+- **Tickets:** B-380, B-392, B-513
+- **Why it was needed:** The drain ended 17:49 (old session run-20261205-010936-r1 exited)
+- **Resolution:** restart-c3.sh started start-runner-f7a69036-fhee7f5c9-c3.sh in tmux 0:1 at 17:49: session run-20261206-174944-r1, PID 978493, log ~/factory/logs/runner-run-20261206-174944-r1.log; it claimed B-380 and B-392 (run-tests) and B-513 (implement). The queue's resync suite started at 17:50 and Claude Code stopped it for low memory within minutes (about 4.7 GB available beside three legs). Not restarted; asked the owner
+- **Autonomous handling:** -
