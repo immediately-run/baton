@@ -203,8 +203,9 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   - **The result** always carries where the leg rests: `{reached, not_before?, outputs?,
     session?, bars?}`, `{suspend: true, reached, detail?}`, `{end: 'done', reached, detail?}` or
     `{release: <reason>, reached}`. `reached` is an outcome station of the leg, or its `from`
-    when given up; the script names any `bars` it chose (R-BTN-63) and no next leg: a `next` a
-    result carries is ignored and logged. A `reached` that is not an outcome of the leg is a
+    when given up; the script names any `bars` it chose (R-BTN-63) and, as its next leg, at most a
+    person's leg leaving `reached` (R-BTN-116): any other `next` a result carries is ignored and
+    logged. A `reached` that is not an outcome of the leg is a
     script bug: the runner suspends at the leg's `from`.
   - **Selecting.** After each arrival the runner runs the course's selector — its `select.mjs`,
     or the default selector (R-BTN-205) — through the wrapper over the `ctx` the finishing

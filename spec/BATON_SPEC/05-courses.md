@@ -168,8 +168,8 @@ Designs for this section that are not built are on the proposal page
   - **Outcomes.** A leg's `to` lists its possible outcomes; which one a run reached is the
     holder's report, its evidence in git.
   - **The arrival.** Every finishing leg reports the station it `reached`, one of its outcomes,
-    and its outputs (R-BTN-82), with the finishing `advance` (R-BTN-63); it names no next leg. An
-    arrival clears the queued leg until a verdict, a route or Baton's own transition queues one,
+    and its outputs (R-BTN-82), with the finishing `advance` (R-BTN-63); the next leg it may name
+    is a person's leg alone (R-BTN-116). An arrival clears the queued leg until a verdict, a route or Baton's own transition queues one,
     so no leg runs again without one. An `end` records no arrival that needs a selection: it
     rests at the leg's `from` when it gives up, follows a finishing `advance`, or, `done`,
     finishes the running leg at an end station. Nothing is inferred from a station having one
@@ -186,7 +186,8 @@ Designs for this section that are not built are on the proposal page
   - **`next_source`** says who queued the leg: `selector` (a `run` verdict, R-BTN-205), `baton`
     (a transition of Baton's own, under the rule that makes it: a suspension at a leg's `from`
     with runs left, R-BTN-71; a reconcile leg and its `unchanged` conclusion's displaced leg,
-    R-BTN-39; a fresh question, R-BTN-64; a retry policy's `exhausted` leg, R-BTN-122) or
+    R-BTN-39; a fresh question, R-BTN-64; a retry policy's `exhausted` leg, R-BTN-122; a person's
+    leg a finishing result names, R-BTN-116) or
     `owner` (a route, or an adopt, R-BTN-39). The
     reason is in the position's history row. An owner's route and Baton's own transitions stay
     queued until the ticket's station changes, whatever a later verdict says.

@@ -83,6 +83,7 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 - Chose a closed world, a ticket claimable only after a post names it, over open-world claims settled by a later post (R-BTN-5, R-BTN-73, R-BTN-105).
 - Chose stored, indexed block rows and an `unblocked` event over computing blocks on read or re-deriving dependencies (R-BTN-75, R-BTN-77).
 - Chose one way to ask a person, a person's leg answered by a `std:decision@1`, over posted decisions as a block kind, light questions and choice stations (R-BTN-116, R-BTN-161).
+- Chose a person's leg whose question Baton builds from the asking leg's output, queued by that leg's result at the arrival, over questions the sync posts after it (R-BTN-116, R-BTN-83).
 - Chose readings posted by instruments that lapse to `unknown` and fail open over Baton running checks (R-BTN-76, R-BTN-101).
 - Chose runners seeing their peers' claims and shared account readings per Baton over per-repository isolation of capacity data (R-BTN-99, R-BTN-101).
 - Chose first come, first served for an account's room over weighting it by repository (R-BTN-61).

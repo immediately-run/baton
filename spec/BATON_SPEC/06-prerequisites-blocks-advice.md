@@ -265,6 +265,10 @@ Not built, each a design its rule below still states:
   waits unheld while it is queued, and the leg may also arrive while another leg is queued
   (R-BTN-39), so a person's answer counts while a runner's leg waits. A leg that wants a person
   in its agent session, waiting on no answer, raises `interact` (R-BTN-195).
+  - **Queued by a leg's result.** A runner leg's finishing result may name, as its next leg, a
+    person's leg leaving the station it reached. Baton queues it in the transaction that accepts
+    the arrival, `next_source: baton` (R-BTN-83), and never offers it to a runner. No other leg
+    a result names is queued (R-BTN-72).
   - **The question.** A queued person's leg is listed under **Needs you** from the moment it is
     queued (R-BTN-163). While it is queued, the ticket source may post its **question** with the
     ticket (§4.4): `{id, url?, severity?, options?: [{id, reached}]}` — an id for the question
@@ -311,7 +315,8 @@ Not built, each a design its rule below still states:
     `question-answered` with the option and `answered_by`, and the question is closed.
   - **Expiry.** A person's leg may carry `"expires": {"after_s": <n>, "reached": <outcome>}`
     (60 s–30 d). The instant is set when the person leg becomes the queued leg — at the verdict
-    that queues it (R-BTN-205), or at a route that queues it (R-BTN-83) — that moment, by Baton's clock, plus `after_s`; a person leg that is
+    that queues it (R-BTN-205), at the result that names it, or at a route that queues it
+    (R-BTN-83) — that moment, by Baton's clock, plus `after_s`; a person leg that is
     not the queued leg has no instant, and a route that queues another leg clears it. It restarts
     as R-BTN-167 says. At the instant, if the leg is still queued and unanswered, Baton applies
     the arrival at `reached` itself (R-BTN-83) under R-BTN-39's rules, a selection want following
