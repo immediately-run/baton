@@ -137,6 +137,8 @@ type TicketVersionCheck = { why: string | null; read: { version: string; read_di
   | { sessionEnd: SessionEnd; why: null };
 
 type ProbeBrief = Pick<Brief, 'snapshot_sha' | 'needs' | 'passes'>;
+type ObservedSession = { lifecycle: SessionLifecycle; brief: ProbeBrief };
+type CloseResult = string | null | undefined | ObservedSession;
 
 interface LegExecution {
   outcome: LegOutcome;
@@ -166,7 +168,7 @@ interface ClaimHost {
   placementFailed?(kind: SessionKind): void;
   legPlaced?(): void;
   sessionReady?(ticket: string): void;
-  lifecycleFailed?(key: string, ticket: string, check: HostCheck): boolean;
+  lifecycleFailed?(key: string, ticket: string, cause: string, check?: HostCheck): boolean;
   legSucceeded?(key: string): void;
 }
 
@@ -204,10 +206,11 @@ export class ClaimRun {
     const failure = lifecycle.failure();
     if (!failure) return { end_reason: 'released:cannot-finish:transient', detail: `the ${kind} session failed after ready` };
     const detail = refusalDetail(failure.detail, this.legSecrets);
-    const check = this.sessionCheck(kind, null, brief, 'lifecycle');
-    check.cause = `the ${kind} session failed at ${detail}`;
+    const cause = `the ${kind} session failed at ${detail}`;
+    const check = failure.reason === HOST_PLACEMENT_END && this.executor.placementHealth
+      ? undefined : { ...this.sessionCheck(kind, null, brief, 'lifecycle'), cause };
     const charged = !this.offline && !this.claimLost() && !this.abortSignal() &&
-      this.host.lifecycleFailed?.(this.lifecycleKey(ticket, leg), ticket, check);
+      this.host.lifecycleFailed?.(this.lifecycleKey(ticket, leg), ticket, cause, check);
     return { end_reason: charged ? 'released:cannot-finish:transient' : failure.reason, ...(detail ? { detail } : {}) };
   }
 
@@ -307,7 +310,7 @@ export class ClaimRun {
   legReady: { seq: number; ready_at: number } | null = null;
   /** R-BTN-107 (B-184): the session of the leg that ran last — its `close` and `handoff` run in
    *  it, and it is stopped when the next leg starts or the claim ends. */
-  session: { handle: Handle; checkout: string; observed?: { lifecycle: SessionLifecycle; brief: ProbeBrief } } | null = null;
+  session: { handle: Handle; checkout: string; observed?: ObservedSession } | null = null;
   private readonly forgeProofs = new WeakMap<Handle, { requested: boolean }>();
   /** R-BTN-144 class 7 (B-170): the last leg's masked set, from the environment it was given. */
   legSecrets: readonly string[] = [];
@@ -342,7 +345,7 @@ export class ClaimRun {
     readonly checkout: string,
     private readonly o: ClaimOptions,
     private readonly state: Pick<StateFile, 'get' | 'view'>,
-    private readonly executor: Pick<Executor, 'source' | 'start' | 'stop' | 'exec' | 'end' | 'authenticationHealth'> & Partial<Pick<Executor, 'api'>>,
+    private readonly executor: Pick<Executor, 'source' | 'start' | 'stop' | 'exec' | 'end' | 'authenticationHealth' | 'placementHealth'> & Partial<Pick<Executor, 'api'>>,
     private readonly sidecar: Pick<Sidecar, 'tick' | 'leaseLost' | 'parkEnd' | 'ackEnd'>,
     private readonly host: ClaimHost,
   ) {}
@@ -503,17 +506,18 @@ export class ClaimRun {
     }
   }
 
-  /** The session `close` and `handoff` run in: the last leg's, or — a hand-off with no leg run
-   *  in this claim yet — a fresh `leg` session over the claim's course scripts. */
-  private async legSession(ctx: Record<string, unknown>, run: string | null | undefined = typeof ctx.run_id === 'string' ? ctx.run_id : undefined): Promise<Handle | null> {
+  /** The session `close` and `handoff` run in: reuse the leg's session, or start a fresh
+   *  one when there is none (e.g. after stopping a joinable session at its posted result). */
+  private async legSession(ctx: Record<string, unknown>, run: string | null | undefined = typeof ctx.run_id === 'string' ? ctx.run_id : undefined,
+    observed?: ObservedSession): Promise<Handle | null> {
     if (this.claimLost()) return null;
     if (this.session) return this.session.handle;
     const paths = this.inflight ? [this.inflight.course.scratch] : [];
     if (this.reviewTicketDir && ctx.reads_only === true && (ctx.ticket as { file?: string })?.file === join(this.reviewTicketDir, 'ticket.md')) {
       paths.push(this.reviewTicketDir);
     }
-    const handle = await this.startSession('leg', { session_id: `leg-${randomBytes(6).toString('hex')}`, ...(run ? { run_id: run } : {}), ...(typeof ctx.leg === 'string' ? { leg: ctx.leg } : {}), paths, env: this.baseEnv() });
-    this.session = { handle, checkout: this.checkout };
+    const handle = await this.startSession('leg', { session_id: `leg-${randomBytes(6).toString('hex')}`, ...(run ? { run_id: run } : {}), ...(typeof ctx.leg === 'string' ? { leg: ctx.leg } : {}), paths, env: this.baseEnv() }, observed?.lifecycle);
+    this.session = { handle, checkout: this.checkout, observed };
     if (this.claimLost()) {
       await this.stopSession('lease-lost');
       return null;
@@ -1210,7 +1214,8 @@ export class ClaimRun {
         if (!('bug' in verdict)) {
           try {
             await checkLegOutputs(this.checkout, course, legName, verdict.reached, (outcome.result as { outputs?: unknown }).outputs, state.reach, verdict.reached !== at || verdict.kind !== 'release');
-            closed = await this.callClose(script, ctx, outcome.result);
+            const close = await this.callClose(script, ctx, outcome.result);
+            if (close === null || typeof close === 'string') closed = close;
           } catch { /* The delivered release stands, but invalid results do not close. */ }
         }
         if (closed != null && !('bug' in verdict)) {
@@ -1274,9 +1279,9 @@ export class ClaimRun {
     }
     const closed = pre ? pre.closed : await this.callClose(script, ctx, result, (type, error) =>
       this.reportLegError(type, failureDetail(error, this.legSecrets), course, legName, ctx));
-    if (closed === undefined) {
-      if (observed && sessionLost()) {
-        return await this.finish(claimId, { ...this.lifecycleEnd(observed.lifecycle, 'leg', observed.brief, ticket, legName), reached: at, next: legName }, null);
+    if (closed !== null && typeof closed !== 'string') {
+      if (closed && !this.claimLost() && !this.abortSignal()) {
+        return await this.finish(claimId, { ...this.lifecycleEnd(closed.lifecycle, 'leg', closed.brief, ticket, legName), reached: at, next: legName }, null);
       }
       const release = this.abortSignal();
       return await this.finish(claimId, { end_reason: release?.reason ?? 'released:cannot-finish:transient', reached: at, next: legName,
@@ -1668,61 +1673,68 @@ export class ClaimRun {
       done = true;
       return e instanceof Error ? e : new Error(msg(e));
     });
-    // R-BTN-195: the posted ending of a joinable session — the agent done, the session not
-    // exited (a person still in it). `posted` holds the ending once the channel's `done` verb
-    // carries it; the box names which of the two won the race.
-    const postedBox: { ending?: { result: unknown } } = {};
-    const postedRace = channel ? channel.posted.then((ending) => { postedBox.ending = ending; }) : null;
+    // R-BTN-195: a joinable session can post the result before the session exits.
+    const postedRace = channel?.posted.then((ending) => ({ posted: ending }));
     // A signal that landed while the session ran on: a normal leg takes its release at the next
     // safe point and the call exits by itself, so the race is only woken after a grace — a
     // joinable session nobody ends (unjoined, unreleased-acknowledged) is the one left hanging,
     // and the loop's release ends it (R-BTN-90's `leg-timeout` the unjoined ask's own end).
-    let signalTimer: ReturnType<typeof setInterval>;
-    let leaseTimer: ReturnType<typeof setInterval>;
-    const signalled = new Promise<void>((resolve) => {
+    let signalTimer: ReturnType<typeof setInterval> | undefined;
+    let graceTimer: ReturnType<typeof setTimeout> | undefined;
+    let leaseTimer: ReturnType<typeof setInterval> | undefined;
+    const signalled = new Promise<'signal'>((resolve) => {
       const timer = signalTimer = setInterval(() => {
         if (this.pendingAbort == null) return;
         clearInterval(timer);
-        setTimeout(resolve, this.o.signalGraceMs ?? SIGNAL_GRACE_MS).unref?.();
+        graceTimer = setTimeout(() => resolve('signal'), this.o.signalGraceMs ?? SIGNAL_GRACE_MS);
+        graceTimer.unref?.();
       }, Math.min(100, this.o.beatEvery));
       timer.unref?.();
     });
-    const lost = new Promise<void>((resolve) => {
+    const lost = new Promise<'lease-lost'>((resolve) => {
       const timer = leaseTimer = setInterval(() => {
         // R-BTN-26: the fence computes the lease itself from the state file — the wall clock
         // against `last_ok` — never trusting only the sidecar's flag.
         if ((!this.offline && leaseLostFrom(this.state.get(), this.o.now())) || this.claimLost() || this.host.isStopping()) {
           clearInterval(timer);
-          resolve();
+          resolve('lease-lost');
         }
       }, Math.min(200, this.o.beatEvery));
       timer.unref?.();
     });
-    await Promise.race([exited, lost, lifecycle.lost, ...(postedRace ? [postedRace] : []), signalled]);
-    clearInterval(signalTimer!);
-    clearInterval(leaseTimer!);
-    if (lifecycle.loss) {
+    let termination: void | 'signal' | 'lease-lost' | 'ended';
+    try {
+      const interrupts = [lost, lifecycle.lost, signalled];
+      const winner = await Promise.race([exited, ...interrupts, ...(postedRace ? [postedRace] : [])]);
+      if (winner && typeof winner === 'object' && 'posted' in winner && !done && !this.claimLost() && !lifecycle.loss) {
+        // R-BTN-107/R-BTN-195: the result was posted, but the joinable session might still
+        // be open. Keep watching the same lease, signal and loss paths while end settles.
+        const ended = this.executor.end(handle).catch((e) => this.o.log(`baton: the executor's end failed (${msg(e)})`)).then(() => 'ended' as const);
+        termination = await Promise.race([ended, ...interrupts]);
+        if (termination === 'ended' && !lifecycle.loss && !this.claimLost()) {
+          await this.stopSession('leg-result');
+          inflight.child = null;
+          release();
+          this.o.log(`baton: ${inflight.ticket}'s ${leg} ended at the result posted on its channel — the session is stopped (R-BTN-195)`);
+          return { kind: 'ok', result: winner.posted.result };
+        }
+      } else {
+        termination = winner === 'signal' || winner === 'lease-lost' ? winner : undefined;
+      }
+    } finally {
+      clearInterval(signalTimer);
+      clearTimeout(graceTimer);
+      clearInterval(leaseTimer);
+    }
+    if (lifecycle.loss && termination !== 'lease-lost') {
       if (!done) this.killLeg();
       inflight.child = null;
       release();
       return { kind: 'crashed', error: 'the executor lost the session' };
     }
-    if (postedBox.ending != null && !done && !this.claimLost()) {
-      // R-BTN-107/R-BTN-195: a session that does not exit when its agent is done ends at the
-      // result posted on its channel — `end` resolves there — and the runner then stops it,
-      // whether or not a person is in it. The close and hand-off that follow run in a fresh
-      // session; what the agent left in git is its own evidence, checked as any result is.
-      await this.executor.end(handle).catch((e) => this.o.log(`baton: the executor's end failed (${msg(e)})`));
-      await this.stopSession('leg-result');
-      inflight.child = null;
-      release();
-      this.o.log(`baton: ${inflight.ticket}'s ${leg} ended at the result posted on its channel — the session is stopped (R-BTN-195)`);
-      return { kind: 'ok', result: postedBox.ending.result };
-    }
-    if (!done && this.abortSignal() != null && !this.claimLost()) {
-      // A release (the claim's deadline among its reasons, R-BTN-90) reached a session that
-      // neither exited nor posted: kill it, stop its session, and let the loop's abort branch
-      // end the claim with the signal's reason — the unjoined ask's own end (R-BTN-195).
+    if (termination !== 'lease-lost' && (termination === 'signal' || !done) && this.abortSignal() != null && !this.claimLost()) {
+      // A release (including a deadline, R-BTN-90) interrupted the session. Kill and stop it,
+      // then let the loop's abort branch end the claim with the signal's reason.
       const signal = this.abortSignal()!;
       this.killLeg();
       await this.stopSession(`signal:${signal.signal}`);
@@ -1730,7 +1742,7 @@ export class ClaimRun {
       release();
       return { kind: 'crashed', error: `the leg's session was asked to stop (${signal.reason ?? signal.signal}) and neither exited nor posted its result` };
     }
-    if (!done || this.claimLost()) {
+    if (!done || this.claimLost() || termination === 'lease-lost') {
       // The lease went (or the runner stops): kill the leg at once, no hand-off — the resume
       // record covers it (R-BTN-24) — and stop its session.
       this.killLeg();
@@ -1963,22 +1975,26 @@ export class ClaimRun {
   }
 
   /** `close(ctx, result)`: the closing marker from the validated result (R-BTN-83), retried
-   * twice; when it cannot write, nothing is reported for the leg (§6.13) — `undefined`.
+   * twice for ordinary failures. Return the observation immediately for a host-side failure,
+   * or `undefined` if the hook otherwise cannot write (§6.13).
    * §6.13's default-export shape and the named-export shape both serve. */
-  private async callClose(script: string | null, ctx: Record<string, unknown>, result: unknown, reportError?: (type: unknown, error: string) => Promise<boolean>): Promise<string | null | undefined> {
+  private async callClose(script: string | null, ctx: Record<string, unknown>, result: unknown, reportError?: (type: unknown, error: string) => Promise<boolean>): Promise<CloseResult> {
     if (script == null) return null;
     for (let attempt = 0; attempt < 3; attempt++) {
+      const observed = this.session ? this.session.observed : this.executor.api === 2
+        ? { lifecycle: this.observeSession(this.inflight?.ticket ?? this.ticket), brief: {} }
+        : undefined;
       try {
         // R-BTN-107/R-BTN-133 (B-184): through the executor, in the leg's session, bounded at 2 minutes.
-        const handle = await this.legSession(ctx);
+        const handle = await this.legSession(ctx, undefined, observed);
         if (!handle || this.claimLost()) return undefined;
-        const lifecycle = this.session?.observed?.lifecycle;
-        if (lifecycle?.loss) return undefined;
+        const lifecycle = observed?.lifecycle;
+        if (lifecycle?.loss) return observed;
         const call = this.wrapperCall(handle, 'close', script, [ctx, result], 120);
         const exit = lifecycle ? await Promise.race([call.result, lifecycle.lost]) : await call.result;
         if (!exit || lifecycle?.loss) {
           call.kill();
-          return undefined;
+          return observed;
         }
         const out = wrapperOutcome(exit.stdout);
         if (out == null) throw new Error('the close wrote no outcome');
@@ -1989,6 +2005,7 @@ export class ClaimRun {
         }
         return typeof out.result === 'string' ? out.result : null;
       } catch (e) {
+        if (observed?.lifecycle.failure()) return observed;
         this.o.log(`baton: the leg's close failed (${maskLegOutput(msg(e), this.legSecrets)}), attempt ${attempt + 1} of 3`);
       }
     }
@@ -2170,7 +2187,7 @@ export class ClaimRun {
         return;
       }
       const closed = await this.callClose(course.scripts.get(leg) ?? null, ctx, outcome.result);
-      if (closed === undefined) {
+      if (closed !== null && typeof closed !== 'string') {
         q.dropOrder(ticket);
         this.o.log(`baton: ${ticket}'s offline ${leg} would not close — the order is dropped (R-BTN-202)`);
         return;

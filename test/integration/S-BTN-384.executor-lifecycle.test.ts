@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { builtinExecutor, type Executor, type StartOptions } from '../../src/runner/executor';
+import { callChannel } from '../../src/runner/channel';
 import type { Runner } from '../../src/runner/runner';
 import { GitRepo } from '../lib/gitRepo';
 import { runnerClock, testRunner } from '../lib/runnerRig';
@@ -107,13 +108,111 @@ describe('S-BTN-384 executor lifecycle', () => {
     expect(stopped).toBe(2);
   });
 
-  it('classifies a failure before placed as host placement without an error-text match', async () => {
-    const { runner: r } = await setup({ ...builtinExecutor(), api: 2, source: 'pinned', async start(o) {
-      o.onEvent?.({ kind: 'placing', at: clock.now(), step: 'capacity' });
-      throw new Error('unavailable');
-    } });
+  it.each([true, false])('recovers a pre-placement failure with placementHealth=%s', async (hasHook) => {
+    const local = builtinExecutor();
+    let healthy = true;
+    let refused = false;
+    let probes = 0;
+    let stopped = 0;
+    let starts = 0;
+    const { runner: r, sha } = await setup({ ...local, api: 2, source: 'pinned',
+      ...(hasHook ? { async placementHealth() { return { ready: healthy }; } } : {}),
+      async start(o) {
+        o.onEvent?.({ kind: 'placing', at: clock.now(), step: 'capacity' });
+        if (o.brief.session_id.includes('-probe-')) {
+          probes++;
+          expect(o.brief.env).toEqual({});
+          if (!healthy) throw new Error('probe still unavailable');
+        } else {
+          starts++;
+          if (!refused) {
+            refused = true;
+            healthy = false;
+            throw new Error('unavailable'); // No legacy placement error text.
+          }
+        }
+        o.onEvent?.({ kind: 'placed', at: clock.now() });
+        o.onEvent?.({ kind: 'ready', at: clock.now() });
+        return local.start(o);
+      },
+      async stop(h, reason) {
+        if (h.session_id.includes('-probe-')) stopped++;
+        await local.stop(h, reason);
+      },
+    });
     expect(await r.runOnce()).toMatchObject({ end_reason: 'released:host-placement' });
     expect(await claims()).toEqual([{ end_reason: 'released:host-placement', failed_attempt: 0 }]);
+    await clock.set(T0 + 5_000);
+    expect(await r.runOnce()).toBeNull();
+    expect(starts).toBe(1);
+    expect(probes).toBe(hasHook ? 0 : 1);
+    healthy = true;
+    await postBoard(sha);
+    await clock.set(T0 + 15_000);
+    expect(await r.runOnce()).toMatchObject({ end_reason: 'suspended:checked' });
+    expect(starts).toBe(2);
+    expect(probes).toBe(hasHook ? 0 : 2);
+    expect(stopped).toBe(hasHook ? 0 : 1);
+  });
+
+  it.each(['end-lost', 'close-start', 'close-lost'] as const)('reports host setup failure at %s after a posted result', async (failure) => {
+    const local = builtinExecutor();
+    let observe: StartOptions['onEvent'];
+    let channel: string | null | undefined;
+    let starts = 0;
+    let ends = 0;
+    let killed = 0;
+    let stops = 0;
+    const loseSession = () => observe?.({ kind: 'lost', at: clock.now(), step: 'transport', reason: 'node disappeared' });
+    const { runner: r } = await setup({ ...local, api: 2, source: 'pinned',
+      async start(o) {
+        starts++;
+        placedEvent(o);
+        observe = o.onEvent;
+        channel = o.channel;
+        if (starts > 1 && failure === 'close-start') throw new Error('replacement unavailable');
+        observe?.({ kind: 'ready', at: clock.now() });
+        return local.start(o);
+      },
+      exec(_handle, argv) {
+        if (argv[2] === 'close') {
+          expect(failure).toBe('close-lost');
+          loseSession();
+          return { result: new Promise(() => {}), kill() { killed++; }, write() {} };
+        }
+        expect(argv[2]).toBe('run');
+        const result = callChannel(channel!, { op: 'done', result: { suspend: true, reached: 'checked' } }).then((reply) => {
+          expect(reply.ok).toBe(true);
+          return new Promise<never>(() => {});
+        });
+        return { result, kill() { killed++; }, write() {} };
+      },
+      async end(handle) {
+        ends++;
+        if (failure === 'end-lost') {
+          // The loss arrives while end is still outstanding, not as its rejection.
+          await Promise.resolve();
+          loseSession();
+          return new Promise(() => {});
+        }
+        return local.end(handle);
+      },
+      async stop(h, reason) {
+        stops++;
+        await local.stop(h, reason);
+      },
+    });
+    expect(await r.runOnce()).toMatchObject({ end_reason: 'released:host-setup' });
+    expect(ends).toBe(1);
+    expect(starts).toBe(failure === 'end-lost' ? 1 : 2);
+    expect(killed).toBe(failure === 'close-start' ? 0 : 1);
+    expect(stops).toBe(failure === 'close-lost' ? 2 : 1);
+    expect(await claims()).toEqual([{ end_reason: 'released:host-setup', failed_attempt: 0 }]);
+    expect(await read('history')).toMatchObject({ rows: expect.arrayContaining([
+      expect.objectContaining({ kind: 'leg-abandoned', ready_at: T0, detail: expect.objectContaining({
+        end_detail: failure === 'close-start' ? 'placed (gateway)' : 'lost (transport): node disappeared',
+      }) }),
+    ]) });
   });
 
   it.each(['start', 'exec', 'lost', 'close-lost'] as const)('uses ready for a %s failure and exposes its timestamp in both reads', async (failure) => {

@@ -79,14 +79,14 @@ export class Placement {
     this.readyOrigins = [{ ticket, generation: ++this.readySessions }, ...this.readyOrigins.filter((r) => r.ticket !== ticket)].slice(0, 2);
   }
 
-  lifecycleFailed(key: string, ticket: string, check: HostCheck): boolean {
+  lifecycleFailed(key: string, ticket: string, cause: string, check?: HostCheck): boolean {
     const previous = this.hostEnds.get(key);
     if (previous !== undefined && (this.readyOrigins.find((r) => r.ticket !== ticket)?.generation ?? 0) > previous) {
       this.hostEnds.delete(key);
       return true;
     }
     this.hostEnds.set(key, this.readySessions);
-    this.unavailable(check.cause, undefined, check);
+    this.unavailable(cause, undefined, check);
     return false;
   }
 

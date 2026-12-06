@@ -886,8 +886,8 @@ export class Runner {
           this.roomMade = true;
         },
         sessionReady: (ticket) => this.placement.sessionReady(ticket),
-        lifecycleFailed: (key, ticket, check) => {
-          const charged = this.placement.lifecycleFailed(key, ticket, check);
+        lifecycleFailed: (key, ticket, cause, check) => {
+          const charged = this.placement.lifecycleFailed(key, ticket, cause, check);
           if (!charged) this.roomMade = true;
           return charged;
         },

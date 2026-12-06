@@ -386,10 +386,12 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     Only for API 1 does the runner read the executor's start error, including a structured error's
     string `message`, never session output.
     The runner logs the pause once, declares zero concurrency (R-BTN-4), and probes on backoff
-    until placement recovers. In addition to the fresh capacity check when the hook exists, the
-    runner must start and stop a probe session of every kind whose placement failed during the
-    pause. An API 2 probe must reach `ready`: placement capacity alone does not establish that
-    session setup works. A probe runs no repository code and passes no leg environment, channel or forge proof.
+    until the failed checks recover. A fresh `placementHealth` check, when supplied, covers API 2
+    failures before placement. For other API 2 host-side lifecycle failures, including placement
+    failures without the hook, the runner starts a probe session of the failed kind to `ready`
+    and stops it. API 1 placement recovery still requires a start and stop for each refused kind,
+    in addition to the capacity check when supplied. A probe runs no repository code and passes
+    no leg environment, channel or forge proof.
     Each capacity, start and stop wait has a 30-second bound and ends immediately when the runner
     drains or stops, including on a signal. If a probe start returns a handle after the runner has
     stopped waiting for it, the runner calls `stop` on that handle. Other held claims are not stopped.
