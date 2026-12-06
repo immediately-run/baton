@@ -67,6 +67,7 @@ interface LegCtx extends CloseCtx {
   replay?: { against?: string };
   /** B-139: the run is of a sourced course — the home holds no course copy to read. */
   sourced_course?: boolean;
+  fetched_course?: { blobs: Record<string, string> };
   /** B-139: the leg's instructions, a file the runner's leg process wrote from the snapshot. */
   instructions?: string;
   /** B-311: what the reconcile leg is handed — the leg the outside work displaced, and why. */
@@ -354,8 +355,11 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
     // Comparison replay selects its own graph while retaining the recorded ticket inputs.
     const graphSha = ctx.replay?.against ?? sha;
     const path = `.baton/courses/${course}/course.json`;
-    // The runner supplies the resolved graph for a sourced course, which has no home copy.
-    const graph: LegCtx['graph'] = ctx.graph ?? (ctx.sourced_course ? undefined : JSON.parse(show(ctx.checkout, graphSha, path)));
+    // Older runners already extract and verify the fetched source tree before running its stub.
+    // Only the built-in source synthesized by the runner needs the graph in the context.
+    const graph: LegCtx['graph'] = !ctx.sourced_course ? JSON.parse(show(ctx.checkout, graphSha, path))
+      : ctx.fetched_course && Object.hasOwn(ctx.fetched_course.blobs, 'course.json')
+        ? JSON.parse(readFileSync(new URL('../course.json', import.meta.url), 'utf8')) : ctx.graph;
     const limits = graph?.legs;
     reviewLimit = (limits instanceof Map ? limits.get('review')?.maxRuns : limits?.review?.max_runs) ?? undefined;
     if (reviewLimit == null) throw new Error(`${path} omits legs.review.max_runs in the course in force`);

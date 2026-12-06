@@ -392,7 +392,9 @@ export function dropCourse(scratch: string): void {
 }
 
 export function sourceContext(course: CourseLoad) {
-  return { ...(course.sourced ? { sourced_course: true as const, sourced_course_id: course.course, graph: course.sourceGraph } : {}), ...(course.fetched ? { fetched_course: { id: course.course, blobs: course.fetched } } : {}) };
+  return { ...(course.sourced ? { sourced_course: true as const, sourced_course_id: course.course } : {}),
+    ...(course.fetched ? { fetched_course: { id: course.course, blobs: course.fetched } }
+      : course.sourced ? { graph: course.sourceGraph } : {}) };
 }
 
 /** The scratch directory the runner itself uses for a claim's ctx and result files. */

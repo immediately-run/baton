@@ -47,7 +47,7 @@ function treeFiles(dir: string, rel = ''): Map<string, Buffer | null> {
 }
 
 /** `baton repo init --check` (B-281, re-scoped to B-139 by the owner, 2026-11-26): read-only,
- * it loads, writes and runs nothing. (a) Each committed `.baton/courses/standard-<id>/` source
+ * it runs no repository code and writes nothing in the home. (a) Each committed `.baton/courses/standard-<id>/` source
  * tree must be what this checkout builds. (b) Each sourced standard course's home directory may
  * hold only overrides (R-BTN-134): any other file is a home copy the sync refuses, reported as
  * differing from its source or as an identical copy `--prune` removes. (b) compares only with the
@@ -64,11 +64,30 @@ async function checkStubs(root: string, settings: BatonJson | null, named: strin
   const createPr = coursePath('create-pr');
   const retired = ['review', 'defaults.json'].join('-');
   if ((named == null || named === 'create-pr') && !nonDirectory(root, createPr) && lstatSync(join(root, createPr, retired), { throwIfNoEntry: false })) {
-    const path = `${createPr}/course.json`;
-    const graph = lstatSync(join(root, path), { throwIfNoEntry: false })?.isFile()
-      ? JSON.parse(readFileSync(join(root, path), 'utf8')) : null;
-    report(`${createPr}/${retired} is obsolete — ${graph?.legs?.review?.max_runs != null
-      ? 'it can be deleted' : `copy rounds into legs.review.max_runs in ${path} before deleting it`}`);
+    const source = sourced.find((c) => c.id === 'create-pr')?.source;
+    const path = source ? `course.json in ${source}` : `${createPr}/course.json`;
+    const notice = `${createPr}/${retired} is obsolete — `;
+    let scratch: string | undefined;
+    try {
+      let text: string | undefined;
+      if (source) {
+        scratch = mkdtempSync(join(tmpdir(), 'baton-check-source-'));
+        text = (await resolveSource('create-pr', source, scratch, undefined, log)).graph;
+      } else {
+        const stat = lstatSync(join(root, path), { throwIfNoEntry: false });
+        if (stat && !stat.isFile()) throw new Error('not a regular file');
+        if (stat) text = readFileSync(join(root, path), 'utf8');
+      }
+      const graph = text === undefined ? undefined : JSON.parse(text);
+      if (text !== undefined && (!graph || typeof graph !== 'object' || Array.isArray(graph))) throw new Error('not a JSON object');
+      report(notice + (graph?.legs?.review?.max_runs != null ? 'it can be deleted'
+        : source ? `move rounds into legs.review.max_runs in ${path} and update the source if pinned before deleting it; do not add a home copy`
+          : `copy rounds into legs.review.max_runs in ${path} before deleting it`));
+    } catch (e) {
+      report(`${notice}cannot read ${path} (${(e as Error).message}); repair or resolve that graph and verify or move its review cap before deleting the retired file`);
+    } finally {
+      if (scratch) rmSync(scratch, { recursive: true, force: true });
+    }
   }
   if (!trees.length && !sourced.length) {
     if (failed) return 1;

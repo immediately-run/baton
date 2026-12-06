@@ -93,6 +93,9 @@ Two things in `create-pr` run without an agent (2026-10-24):
   the replacement. Their completion time cannot move the replacement back to `reviewed` or
   let it bypass its gate. When current verdict timestamps tie, the later recorded run takes precedence.
   The review cap is set only by `legs.review.max_runs` in the course's `course.json`.
+  If a home still has `review-defaults.json`, `baton repo init --check --course create-pr`
+  reports whether it can be deleted or whether its value must first move to the course in
+  force. A sourced home updates the source graph, not a local copy.
   At that limit, `adjudicate` waits at `reviewed` if changes remain, or at `fixed`
   once the pushed head passes its gate. The gate reuses a recorded verdict for that head and default-branch
   commit. No runner is offered the ticket while it waits. The question is listed under Needs you

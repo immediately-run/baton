@@ -3205,7 +3205,7 @@ async function runAgent(ctx, { course, leg, names, spec, readsOnly: readsOnly2, 
   if (course === "create-pr" && leg === "review") {
     const graphSha = ctx.replay?.against ?? sha2;
     const path = `.baton/courses/${course}/course.json`;
-    const graph = ctx.graph ?? (ctx.sourced_course ? void 0 : JSON.parse(show(ctx.checkout, graphSha, path)));
+    const graph = !ctx.sourced_course ? JSON.parse(show(ctx.checkout, graphSha, path)) : ctx.fetched_course && Object.hasOwn(ctx.fetched_course.blobs, "course.json") ? JSON.parse(readFileSync3(new URL("../course.json", import.meta.url), "utf8")) : ctx.graph;
     const limits2 = graph?.legs;
     reviewLimit = (limits2 instanceof Map ? limits2.get("review")?.maxRuns : limits2?.review?.max_runs) ?? void 0;
     if (reviewLimit == null) throw new Error(`${path} omits legs.review.max_runs in the course in force`);

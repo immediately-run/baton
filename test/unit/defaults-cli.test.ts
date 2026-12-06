@@ -15,6 +15,7 @@ import { pathToFileURL } from 'node:url';
 import { courseSchemas, githubFacts, initMain, parseSyncArgs, plainGitRemote, remoteSlug, syncMain, syncWorkflow } from '../../src/defaults/cli';
 import { BatonApi, type Transport } from '../../src/runner/api';
 import { Runner } from '../../src/runner/runner';
+import { dropCourse, loadCourse, sourceContext } from '../../src/runner/home';
 import { treeCpuMs } from '../../src/runner/log';
 import { call as hostCall } from '#host';
 import { advance, claimItem, claimRow, cutover, endClaim, keyCall, ORIGIN, register, rows, setAdminKeys, setClock, syncToken, TOKENS } from '../helpers';
@@ -903,7 +904,7 @@ describe('baton repo init, through the built CLI', () => {
   }, 120_000);
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-  it.each([true, false])('does not scaffold a second review cap and reports a leftover read-only (explicit limit: %s; S-BTN-43, B-428)', async (explicit) => {
+  it.each(['explicit', 'missing', 'malformed'])('does not scaffold a second review cap and reports a leftover read-only (%s; S-BTN-43, B-428)', async (state) => {
     const dir = mkdtempSync(join(tmpdir(), 'baton-check-review-limit-'));
     try {
       await initMain(['--own', '--pin', PIN], { root: dir, log: () => {} });
@@ -911,21 +912,81 @@ describe('baton repo init, through the built CLI', () => {
       const retired = '.baton/courses/create-pr/review-defaults.json';
       expect(existsSync(join(dir, retired))).toBe(false);
       const graph = JSON.parse(readFileSync(join(dir, path), 'utf8'));
-      if (!explicit) delete graph.legs.review.max_runs;
-      const before = JSON.stringify(graph);
+      if (state === 'missing') delete graph.legs.review.max_runs;
+      const before = state === 'malformed' ? '{' : JSON.stringify(graph);
       const legacy = '{"rounds":5}\n';
       writeFileSync(join(dir, path), before);
       writeFileSync(join(dir, retired), legacy);
       const log: string[] = [];
       expect(await initMain(['--check', '--course', 'create-pr'], { root: dir, log: (line) => log.push(line) })).toBe(1);
-      expect(log).toEqual([`baton: ${retired} is obsolete — ${explicit
-        ? 'it can be deleted' : `copy rounds into legs.review.max_runs in ${path} before deleting it`}`]);
+      expect(log).toHaveLength(1);
+      expect(log[0]).toContain(`baton: ${retired} is obsolete — ${state === 'explicit' ? 'it can be deleted'
+        : state === 'missing' ? `copy rounds into legs.review.max_runs in ${path} before deleting it` : `cannot read ${path}`}`);
+      if (state === 'malformed') expect(log[0]).toContain('verify or move its review cap before deleting');
       expect(readFileSync(join(dir, path), 'utf8')).toBe(before);
       expect(readFileSync(join(dir, retired), 'utf8')).toBe(legacy);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('checks a fetched source for migration and runs its review with the older runner handoff (S-BTN-43, S-BTN-105, B-428)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-fetched-review-limit-'));
+    const upstream = join(dir, 'source');
+    const home = join(dir, 'home');
+    const course = '.baton/courses/create-pr';
+    try {
+      gitInit(upstream);
+      gitInit(home);
+      vi.stubEnv('GIT_CONFIG_COUNT', '1');
+      vi.stubEnv('GIT_CONFIG_KEY_0', `url.${upstream}.insteadOf`);
+      vi.stubEnv('GIT_CONFIG_VALUE_0', 'https://github.com/fixture/course.git');
+      mkdirSync(join(upstream, course, 'legs'), { recursive: true });
+      mkdirSync(join(home, course), { recursive: true });
+      copyFileSync(join(ROOT, '.baton/courses/standard-create-pr/legs/review.mjs'), join(upstream, course, 'legs/review.mjs'));
+      const graph = JSON.parse(readFileSync(join(ROOT, '.baton/courses/standard-create-pr/course.json'), 'utf8'));
+      const agent = join(dir, 'agent.sh');
+      writeFileSync(agent, '#!/bin/sh\necho changes\n', { mode: 0o755 });
+      const retired = `${course}/review-defaults.json`;
+      const legacy = '{"rounds":3}\n';
+      writeFileSync(join(home, retired), legacy);
+      for (const limit of [8, undefined]) {
+        graph.legs.review.max_runs = limit;
+        writeFileSync(join(upstream, course, 'course.json'), JSON.stringify(graph));
+        const source = `github/fixture/course/${commitAll(upstream)}/create-pr`;
+        writeFileSync(join(home, '.baton/baton.json'), JSON.stringify({ agent_command: agent, courses: [{ id: 'create-pr', source }] }));
+        const log: string[] = [];
+        expect(await initMain(['--check', '--course', 'create-pr'], { root: home, log: (line) => log.push(line) })).toBe(1);
+        expect(log[0]).toContain(`baton: ${retired} is obsolete — ${limit === 8 ? 'it can be deleted' : `move rounds into legs.review.max_runs in course.json in ${source}`}`);
+        expect(existsSync(join(home, course, 'course.json'))).toBe(false);
+        expect(readFileSync(join(home, retired), 'utf8')).toBe(legacy);
+        if (limit === undefined) continue;
+
+        const sha = commitAll(home);
+        const loaded = await loadCourse(home, sha, 'create-pr');
+        try {
+          const context = sourceContext(loaded);
+          expect(context).not.toHaveProperty('graph');
+          expect(context.fetched_course?.blobs).toHaveProperty(['course.json']);
+          for (const run of [3, 8]) {
+            const ctx = { ...context, ticket: { id: 'A-1' }, checkout: home, snapshot: { sha }, leg: 'review', run };
+            const result = spawnSync(process.execPath, [join(ROOT, 'src/runner/legProcess.mjs'), 'run', loaded.scripts.get('review')!], {
+              input: `${JSON.stringify([ctx])}\n`, encoding: 'utf8', timeout: 15_000,
+            });
+            expect(result.status, result.stdout || result.stderr).toBe(0);
+            expect(JSON.parse(result.stdout.trim().split('\n').at(-1)!).result).toMatchObject({
+              verdict: 'changes', next: run === 3 ? 'fix' : 'adjudicate',
+            });
+          }
+        } finally {
+          dropCourse(loaded.scratch);
+        }
+      }
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
 
   // B-281's `--check`, re-scoped to B-139 by the owner (2026-11-26): a sourced home holds only
   // overrides, so the check reports any other file there — against the source it names — and
