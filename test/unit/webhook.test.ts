@@ -35,7 +35,7 @@ function recording(value: unknown, reads: Set<string>, path = ''): unknown {
 describe('the signature comes first (R-BTN-73)', () => {
   it('verifies X-Hub-Signature-256 under the secret; a wrong, missing or malformed one is unauthenticated; no secret, forbidden', async () => {
     const body = '{"repository":{"full_name":"a/b"}}';
-    expect(new TextDecoder().decode(await verifyDelivery(await delivery(body), SECRET))).toBe(body);
+    expect(new TextDecoder().decode((await verifyDelivery(await delivery(body), SECRET)).body)).toBe(body);
     expect(await reason(verifyDelivery(await delivery(body, await deliverySignature('other', enc.encode(body))), SECRET))).toBe('unauthenticated');
     expect(await reason(verifyDelivery(await delivery(body, 'sha1=abc'), SECRET))).toBe('unauthenticated');
     expect(await reason(verifyDelivery(new Request(`${ORIGIN}/v1/github/webhook`, { method: 'POST', body }), SECRET))).toBe('unauthenticated');

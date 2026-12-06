@@ -20,7 +20,7 @@ On 2026-12-04, B-380 (#617) and B-392 (#628) were stuck the same way.
 
 1. **A red that was only the host's.** The gate tested `4c4916ce` (B-380) and `40b8cd7d`
    (B-392). Both were red only on S-BTN-12's 30 s timeouts in
-   `test/integration/create-pr-forge.test.ts` ([B-481](../../tickets/B-481.mdx)): one case on
+   `test/integration/create-pr-forge.test.ts` ([B-481](../../tickets/archive/B-481.mdx)): one case on
    B-380 and two on B-392. Those cases pass when their file runs alone. The red markers are `d306d3bd` and `f4d29129`.
 2. **The owner's decisions were pushed by hand after the red.** The supervisor's pushes were
    `19afa00a` and `d800af70`, merged as `f8eeca75`, on #617, and `3604d402`, merged as
@@ -201,7 +201,7 @@ building. Its value is the highest.
 - **Not at merge (D5).** A host-flaky green carries a ticket to review, never to a merge. The
   merge preflight runs the whole suite again and reruns nothing; a red there that is not a
   conflict still ends the merge leg `error.blocked`, as now. On a loaded host that holds the
-  merge for the owner, as B-377's and B-461's did; [B-481](../../tickets/B-481.mdx) is what
+  merge for the owner, as B-377's and B-461's did; [B-481](../../tickets/archive/B-481.mdx) is what
   removes that.
 - **The bound.** Each rerun is bounded as the suite is, by B-464's bound: the leg's own, or the
   host's when larger. The reruns run inside the leg's five-hour ceiling. `run-tests` carries no

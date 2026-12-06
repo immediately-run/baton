@@ -108,11 +108,37 @@ export async function deliverySignature(secret: string, body: Uint8Array): Promi
  *  unconfigured secret refuses every delivery: nothing unsigned is ever accepted. The size is
  *  judged first (R-BTN-73): a body over the cap is `too-large` on its Content-Length or once
  *  that many bytes are read, so no digest is computed over one. */
-export async function verifyDelivery(req: Request, secret: string | undefined): Promise<Uint8Array> {
+export async function verifyDelivery(req: Request, secret: string | undefined, now = Infinity): Promise<{
+  body: Uint8Array; rotation?: 'ready' | 'overlap' | 'pending-current' | 'pending-alternate';
+}> {
   const body = await readCapped(req, MAX_DELIVERY, 'too-large');
   if (!secret) throw new BatonError('forbidden', 'the GitHub App webhook secret is not configured');
-  await verifyDeliveryHmac(req.headers, body, secret, 'X-Hub-Signature-256');
-  return body;
+  const presented = req.headers.get('X-Hub-Signature-256') ?? '';
+  if (!/^sha256=[0-9a-f]{64}$/.test(presented)) throw new BatonError('unauthenticated', 'X-Hub-Signature-256 is required');
+  let candidates = [secret];
+  let pending = false;
+  if (secret.startsWith('baton-rotation-v1:')) {
+    try {
+      const { current, alternate, until } = JSON.parse(secret.slice('baton-rotation-v1:'.length));
+      if (typeof current !== 'string' || !current || typeof alternate !== 'string' || !alternate ||
+          (until !== null && !Number.isSafeInteger(until))) throw new Error();
+      pending = until === null;
+      candidates = pending || now < until ? [current, alternate] : [current];
+    } catch {
+      throw new BatonError('forbidden', 'the GitHub App webhook rotation is not configured correctly');
+    }
+  }
+  for (const [index, candidate] of candidates.entries()) {
+    if (!equalBytes(enc.encode(presented), enc.encode(await deliverySignature(candidate, body)))) continue;
+    // The rotation probe is a signed, domain-separated ping, never a delivery to forward.
+    if (req.headers.get('X-GitHub-Event') === 'ping' && body.length <= 64 &&
+        /^baton-rotate-v1:[0-9a-f]{32}$/.test(new TextDecoder().decode(body))) {
+      return { body, rotation: pending ? (index === 0 ? 'pending-current' : 'pending-alternate') :
+        candidates.length === 2 ? 'overlap' : 'ready' };
+    }
+    return { body };
+  }
+  throw new BatonError('unauthenticated', 'the delivery signature does not verify');
 }
 
 export async function verifyDeliveryHmac(headers: Headers, body: Uint8Array, secret: string, header: 'X-Hub-Signature-256' | 'X-Gitea-Signature'): Promise<void> {

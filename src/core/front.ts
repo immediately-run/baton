@@ -9,6 +9,7 @@ import { pickDelivery, verifyDelivery } from './webhook';
 import { FORGE_NOTIFY_ROUTE, pickForgeNotification, verifyForgeNotification } from './forgeNotify';
 import { forgeSecrets } from './forgeSecrets';
 import { clientVersionOf, compareVersions, maxVersion, parseClientVersions } from '../shared/versions.mjs';
+import { batonNow } from '../shared/baton.mjs';
 import type { Config } from './ports';
 import { ID_SEGMENT, isScreenPath } from './screens';
 import { keyReadable, sessionReadable } from './actions';
@@ -156,7 +157,8 @@ function forwardDelivery(req: Request, to: Forward, parsed: object | null): Prom
 function delivery(req: Request, env: Config, to: Forward): Promise<Answer> {
   return under('private', async () => {
     if (req.method !== 'POST') throw new BatonError('not-found', 'no such route');
-    const body = await verifyDelivery(req, env.BATON_GITHUB_WEBHOOK_SECRET);
+    const { body, rotation } = await verifyDelivery(req, env.BATON_GITHUB_WEBHOOK_SECRET, batonNow());
+    if (rotation) return new Response(null, { status: 204, headers: { 'X-Baton-Webhook-Rotation': rotation } });
     return forwardDelivery(req, to, pickDelivery(req.headers.get('X-GitHub-Event'), req.headers.get('X-GitHub-Delivery'), parseDeliveryBody(body)));
   });
 }
