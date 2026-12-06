@@ -93,13 +93,32 @@ export function boardView(core: BatonCore, repo: string, granted: string[] | nul
   const offers = runnerId == null ? null : core.claims.offerOrder(runnerId, scoped ? repo : undefined);
   const ready = offers ? posted.map((row) => ({ ...row, ready_position: offers.get(String(row.id))?.position ?? null }))
     .sort((a, b) => (a.ready_position ?? Infinity) - (b.ready_position ?? Infinity)) : posted;
+  const hostFlaky = hostFlakyView(core, repo, now);
   return {
     repository,
     ready,
     holders: core.claims.holdersOf(repo, sessionLink),
     granted_capabilities: granted,
+    ...(hostFlaky ? { host_flaky: hostFlaky } : {}),
     server_time: now,
   };
+}
+
+/** S-BTN-382: project a recorded output, not a verdict inferred from the worktree or forge. */
+function hostFlakyView(core: Pick<BatonCore, 'sql'>, repo: string, now: number) {
+  const since = now - 7 * 86_400_000;
+  const scope = `o.ticket_id >= ? || ':' AND o.ticket_id < ? || ';' AND o.recorded_at >= ?
+    AND o.leg = 'run-tests' AND o.name = 'host-flaky' AND o.schema = 'std:host-flaky@1'
+    AND o.source = 'holder' AND o.value_json IS NOT NULL`;
+  const recent = core.sql<{ ticket_id: string; run: number; recorded_at: number; value_json: string }>(
+    `SELECT o.ticket_id, o.run, o.recorded_at, o.value_json FROM leg_outputs o WHERE ${scope}
+     ORDER BY o.recorded_at DESC, o.ticket_id, o.run DESC LIMIT 20`, repo, repo, since);
+  if (!recent.length) return undefined;
+  const counts = core.sql<{ file: string; runs: number }>(
+    `SELECT json_extract(f.value, '$.file') AS file, COUNT(DISTINCT o.run_id) AS runs
+     FROM leg_outputs o CROSS JOIN json_each(o.value_json, '$.files') f WHERE ${scope}
+     GROUP BY file ORDER BY runs DESC, file`, repo, repo, since);
+  return { since, counts, recent: recent.map(({ value_json, ...row }) => ({ ...row, value: JSON.parse(value_json) })) };
 }
 
 /** Ready: a ticket whose queued leg its sync posts ready (R-BTN-70), the interim post's

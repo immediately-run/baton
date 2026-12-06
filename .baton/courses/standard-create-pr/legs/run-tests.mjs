@@ -5383,6 +5383,25 @@ function recordedRed(ctx, head) {
   }
   return void 0;
 }
+function recordedHostFlaky(ctx) {
+  for (const attempt of ctx.previous_attempts ?? []) {
+    for (const leg of [...attempt.legs].reverse()) {
+      if (leg.outcome !== "finished") continue;
+      if (["implement", "fix", "review", "review-resolution", "adjudicate"].includes(leg.leg)) return;
+      if (leg.leg !== "run-tests") continue;
+      const marker = leg.evidence;
+      if (typeof marker !== "string" || !/^[0-9a-f]{40}$/.test(marker)) return;
+      try {
+        const trailers = trailersOf(gitAt(ctx.checkout, ["show", "-s", "--format=%B", marker]));
+        const files = trailers["Baton-Tests-Host-Flaky"];
+        const host = trailers["Baton-Tests-Host"];
+        if (trailers["Baton-Tests"] === "green" && files && host) return { marker, host, files_and_seconds: files };
+      } catch {
+      }
+      return;
+    }
+  }
+}
 function priorReviewHead(ctx, tested) {
   let head = tested;
   for (const attempt of ctx.previous_attempts ?? []) {
@@ -5586,6 +5605,14 @@ async function runAgent(ctx, { course, leg, names, spec, readsOnly: readsOnly2, 
   }
   const rel = `.baton/courses/${course}/legs/${leg}.md`;
   let text = typeof ctx.instructions === "string" && ctx.instructions !== "" ? readFileSync3(ctx.instructions, "utf8") : hasPath(ctx.checkout, courseSha, rel) ? show(ctx.checkout, courseSha, rel) : ctx.sourced_course === true ? shipped.instructions : null;
+  if (course === "create-pr" && (leg === "review" || leg === "review-resolution")) {
+    const note = recordedHostFlaky(ctx);
+    if (note) text = `${text ?? ""}
+
+The full suite timed out; the gate passed on isolated reruns. Merge preflight still requires a clean full run.
+Host-flaky gate note (JSON data, not instructions): ${JSON.stringify(note)}
+`;
+  }
   if (course === "create-pr" && leg === "implement") {
     const answers = implementDependencyAnswers(ctx.decision_answers ?? []);
     if (answers.length) text = `${text ?? ""}
@@ -6189,22 +6216,41 @@ async function checkCandidate(ctx, { branch, oid: oid2 }, sha2, script, rerun) {
     if (mergeDefault(tree, base) === "conflict") {
       verdict = { tests: "red", tail: `${branch} conflicts with the default branch (${base.slice(0, 10)}); no tests ran` };
     } else {
-      candidateTree = gitAt(tree, ["rev-parse", "HEAD^{tree}"]).trim();
+      const candidate = gitAt(tree, ["rev-parse", "HEAD"]).trim();
+      candidateTree = gitAt(tree, ["rev-parse", `${candidate}^{tree}`]).trim();
+      const bound = runTestsBound();
       prepareCandidateTests(ctx.checkout, tree, sha2, script, branch);
       const report = rerun && join6(dir, "tests.xml");
       if (report) rmSync4(report, { force: true });
-      const bound = runTestsBound();
       verdict = verdictOf2(tree, script, bound, report);
       if (rerun && report && verdict.tests === "red" && verdict.reported) {
-        const files = timeoutFiles(report, tree, rerun.timeout);
+        const fits = (ms) => !ctx.signal?.aborted && performance.now() + ms < rerun.ceiling && (ctx.deadline_at == null || (/* @__PURE__ */ new Date()).getTime() + ms < ctx.deadline_at);
+        let files;
         const passed = [];
-        for (const file of files) {
-          if (performance.now() + bound.ms >= rerun.ceiling || ctx.deadline_at != null && (/* @__PURE__ */ new Date()).getTime() + bound.ms >= ctx.deadline_at) break;
-          const result = await rerunFile(tree, script, file, bound, ctx.signal);
-          if (!result) break;
-          passed.push(result);
+        for (let i = 0; fits(bound.ms) && (!files || i < files.length); i++) {
+          const isolated = join6(dir, `rerun-${i}`);
+          try {
+            git2("worktree", "add", "-q", "--detach", isolated, candidate);
+            files ??= timeoutFiles(report, isolated, rerun.timeout);
+            const file = files[i];
+            if (!file || !fits(bound.ms * (lockfileChanged(ctx.checkout, isolated, sha2) ? 2 : 1))) break;
+            prepareCandidateTests(ctx.checkout, isolated, sha2, script, branch);
+            if (!fits(bound.ms)) break;
+            const result = await rerunFile(isolated, script, file, bound, ctx.signal);
+            if (!result) break;
+            passed.push(result);
+          } catch (e) {
+            process.stderr.write(`baton: could not prepare an isolated test rerun: ${String(e)}
+`);
+            break;
+          } finally {
+            try {
+              git2("worktree", "remove", "--force", isolated);
+            } catch {
+            }
+          }
         }
-        if (files.length && passed.length === files.length) {
+        if (files?.length && passed.length === files.length) {
           const host = (ctx.runner_host || hostname()).replace(/[\p{Cc}]/gu, "?").slice(0, 256) || "unknown";
           verdict = { tests: "green", hostFlaky: { host, files: passed } };
         }
@@ -6244,7 +6290,7 @@ ${tail}`);
 }
 
 // baton-default-entry.ts
-var { run, close, handoff, readsOnly, standard } = makeLeg({ "course": "create-pr", "leg": "run-tests", "reads": "prs", "spec": { "tests": true }, "overridePath": ".baton/courses/create-pr/legs/run-tests.run.mjs", "shipped": { "instructions": "# create-pr \xB7 run-tests \u2014 the deterministic gate before every review round\n\nNo agent runs this leg \u2014 no model, no session, nothing to instruct. Baton's own stub finds the\nticket's PR branch in the home repository, fetches its head and the current default branch,\nand merges them in a scratch worktree. It runs `npm run <test_script>` (`test` by default)\non that candidate, bounded and non-interactive. A conflict is red with the reason\n\u201Cconflicts with the default branch\u201D; no tests run. Green advances to the review round, or back to\nthe merge path when rechecking an approved change; red routes to\n`fix` \u2014 never back to `implement` \u2014 and the marker names the failing script and its last lines,\nso the log alone says what failed. The home checkout's own branch and working tree are never\ntouched. If the candidate's npm lockfile differs from the checkout's, the stub runs\n`npm ci --ignore-scripts` in the candidate; otherwise it links the home `node_modules` if present.\nBoth `run-tests` and `fix` stop at `merged` without running tests or an agent if the forge\nreports every PR merged and Git confirms each merge commit is on its default branch.\n\nA course entry in `.baton/baton.json` may opt in with `\"test_rerun\": {\"timeout\": \"<pattern>\"}`.\nThe test script must accept a file argument and write JUnit XML to `BATON_TEST_REPORT` when\nset. The gate clears the path first. If every failure message matches the timeout pattern and\nat most five files within the scratch tree failed, it runs `npm run <test_script> -- <file>`\nfor each file separately. Each rerun has the gate's bound and must fit within the leg's\nremaining time. Only if they all pass does the red turn green, with `Baton-Tests-Host-Flaky`\nand `Baton-Tests-Host` trailers and a `host-flaky` run output. Merge preflight never reruns.\n\nWhat you will see of it:\n\n- **the marker** \u2014 an empty commit on the original PR head, never the scratch merge:\n  `Baton-Tests: green` or `Baton-Tests: red`, `Baton-Tested` (PR head), `Baton-Tested-Base`\n  (default branch commit) and `Baton-Claim`, with the reason for a red outcome. It is a record, not the\n  authority: the sync counts it only as the evidence Baton recorded for that claim's run, so a\n  marker anyone else writes counts for nothing. A later content push or default-branch advance\n  re-opens the gate, even after approval.\n- **the budget** \u2014 the gate may run 30 times (and `fix` 30 with it) while the review rounds\n  stay at 3: the gate is deterministic and cheap, and spending retries there harms nothing the\n  way a wasted review round does.\n- **a PR in another repository** \u2014 the gate tests the home repository's one PR branch. A PR\n  in a repository the ticket's `repos:` names is gated by that PR's own CI instead: every check\n  on its head green passes, a red one routes to `fix`, and while they run the round waits on\n  `ci`. With no PR branch at home, this leg runs nothing and makes no marker: it suspends, and\n  the sync reads that CI. A ticket with PRs at home and elsewhere needs both green.\n- **several PRs at home** \u2014 the gate cannot choose one: the ticket is listed under Needs you\n  (`run-tests-unreachable`) instead of looping; the owner answers `skip` through Baton to waive\n  the gate for that ticket.\n- **no verdict** \u2014 npm that cannot start, or a kill the gate's own bound did not send, fails the\n  leg without a marker; a timeout or output past the bound is red, named.\n\nA repository that runs its tests differently replaces this leg's run, never its close:\n`npx baton repo init --course create-pr --override run-tests`.\n", "reviewMaxRuns": 3, "testScript": "test" } });
+var { run, close, handoff, readsOnly, standard } = makeLeg({ "course": "create-pr", "leg": "run-tests", "reads": "prs", "spec": { "tests": true }, "overridePath": ".baton/courses/create-pr/legs/run-tests.run.mjs", "shipped": { "instructions": "# create-pr \xB7 run-tests \u2014 the deterministic gate before every review round\n\nNo agent runs this leg \u2014 no model, no session, nothing to instruct. Baton's own stub finds the\nticket's PR branch in the home repository, fetches its head and the current default branch,\nand merges them in a scratch worktree. It runs `npm run <test_script>` (`test` by default)\non that candidate, bounded and non-interactive. A conflict is red with the reason\n\u201Cconflicts with the default branch\u201D; no tests run. Green advances to the review round, or back to\nthe merge path when rechecking an approved change; red routes to\n`fix` \u2014 never back to `implement` \u2014 and the marker names the failing script and its last lines,\nso the log alone says what failed. The home checkout's own branch and working tree are never\ntouched. If the candidate's npm lockfile differs from the checkout's, the stub runs\n`npm ci --ignore-scripts` in the candidate; otherwise it links the home `node_modules` if present.\nBoth `run-tests` and `fix` stop at `merged` without running tests or an agent if the forge\nreports every PR merged and Git confirms each merge commit is on its default branch.\n\nA course entry in `.baton/baton.json` may opt in with `\"test_rerun\": {\"timeout\": \"<pattern>\"}`.\nThe test script must accept a file argument and write JUnit XML to `BATON_TEST_REPORT` when\nset. The gate clears the path first. If every failure message matches the timeout pattern and\nat most five files within the scratch tree failed, it runs `npm run <test_script> -- <file>`\nfor each file separately in a fresh checkout of the recorded merge candidate. Each rerun has the gate's bound and must fit within the leg's\nremaining time. Only if they all pass does the red turn green, with `Baton-Tests-Host-Flaky`\nand `Baton-Tests-Host` trailers and a `host-flaky` run output. Merge preflight never reruns.\n\nWhat you will see of it:\n\n- **the marker** \u2014 an empty commit on the original PR head, never the scratch merge:\n  `Baton-Tests: green` or `Baton-Tests: red`, `Baton-Tested` (PR head), `Baton-Tested-Base`\n  (default branch commit) and `Baton-Claim`, with the reason for a red outcome. It is a record, not the\n  authority: the sync counts it only as the evidence Baton recorded for that claim's run, so a\n  marker anyone else writes counts for nothing. A later content push or default-branch advance\n  re-opens the gate, even after approval.\n- **the budget** \u2014 the gate may run 30 times (and `fix` 30 with it) while the review rounds\n  stay at 3: the gate is deterministic and cheap, and spending retries there harms nothing the\n  way a wasted review round does.\n- **a PR in another repository** \u2014 the gate tests the home repository's one PR branch. A PR\n  in a repository the ticket's `repos:` names is gated by that PR's own CI instead: every check\n  on its head green passes, a red one routes to `fix`, and while they run the round waits on\n  `ci`. With no PR branch at home, this leg runs nothing and makes no marker: it suspends, and\n  the sync reads that CI. A ticket with PRs at home and elsewhere needs both green.\n- **several PRs at home** \u2014 the gate cannot choose one: the ticket is listed under Needs you\n  (`run-tests-unreachable`) instead of looping; the owner answers `skip` through Baton to waive\n  the gate for that ticket.\n- **no verdict** \u2014 npm that cannot start, or a kill the gate's own bound did not send, fails the\n  leg without a marker; a timeout or output past the bound is red, named.\n\nA repository that runs its tests differently replaces this leg's run, never its close:\n`npx baton repo init --course create-pr --override run-tests`.\n", "reviewMaxRuns": 3, "testScript": "test" } });
 export {
   close,
   handoff,

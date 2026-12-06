@@ -80,7 +80,7 @@ export function timeoutFiles(report: string, tree: string, pattern: string): str
 export function rerunFile(cwd: string, script: string, file: string, bound: TestsBound, signal?: AbortSignal): Promise<RerunFile | null> {
   return new Promise((done) => {
     if (signal?.aborted) return done(null);
-    // An earlier rerun may have changed the worktree since the report was read.
+    // Recheck the file in this checkout after dependency setup.
     try { if (candidateFile(realpathSync(cwd), file) !== file) return done(null); }
     catch { return done(null); }
     const start = performance.now();

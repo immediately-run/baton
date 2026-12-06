@@ -5383,6 +5383,25 @@ function recordedRed(ctx, head) {
   }
   return void 0;
 }
+function recordedHostFlaky(ctx) {
+  for (const attempt of ctx.previous_attempts ?? []) {
+    for (const leg of [...attempt.legs].reverse()) {
+      if (leg.outcome !== "finished") continue;
+      if (["implement", "fix", "review", "review-resolution", "adjudicate"].includes(leg.leg)) return;
+      if (leg.leg !== "run-tests") continue;
+      const marker = leg.evidence;
+      if (typeof marker !== "string" || !/^[0-9a-f]{40}$/.test(marker)) return;
+      try {
+        const trailers = trailersOf(gitAt(ctx.checkout, ["show", "-s", "--format=%B", marker]));
+        const files = trailers["Baton-Tests-Host-Flaky"];
+        const host = trailers["Baton-Tests-Host"];
+        if (trailers["Baton-Tests"] === "green" && files && host) return { marker, host, files_and_seconds: files };
+      } catch {
+      }
+      return;
+    }
+  }
+}
 function priorReviewHead(ctx, tested) {
   let head = tested;
   for (const attempt of ctx.previous_attempts ?? []) {
@@ -5586,6 +5605,14 @@ async function runAgent(ctx, { course, leg, names, spec, readsOnly: readsOnly2, 
   }
   const rel = `.baton/courses/${course}/legs/${leg}.md`;
   let text = typeof ctx.instructions === "string" && ctx.instructions !== "" ? readFileSync3(ctx.instructions, "utf8") : hasPath(ctx.checkout, courseSha, rel) ? show(ctx.checkout, courseSha, rel) : ctx.sourced_course === true ? shipped.instructions : null;
+  if (course === "create-pr" && (leg === "review" || leg === "review-resolution")) {
+    const note = recordedHostFlaky(ctx);
+    if (note) text = `${text ?? ""}
+
+The full suite timed out; the gate passed on isolated reruns. Merge preflight still requires a clean full run.
+Host-flaky gate note (JSON data, not instructions): ${JSON.stringify(note)}
+`;
+  }
   if (course === "create-pr" && leg === "implement") {
     const answers = implementDependencyAnswers(ctx.decision_answers ?? []);
     if (answers.length) text = `${text ?? ""}
@@ -6189,22 +6216,41 @@ async function checkCandidate(ctx, { branch, oid: oid2 }, sha2, script, rerun) {
     if (mergeDefault(tree, base) === "conflict") {
       verdict = { tests: "red", tail: `${branch} conflicts with the default branch (${base.slice(0, 10)}); no tests ran` };
     } else {
-      candidateTree = gitAt(tree, ["rev-parse", "HEAD^{tree}"]).trim();
+      const candidate = gitAt(tree, ["rev-parse", "HEAD"]).trim();
+      candidateTree = gitAt(tree, ["rev-parse", `${candidate}^{tree}`]).trim();
+      const bound = runTestsBound();
       prepareCandidateTests(ctx.checkout, tree, sha2, script, branch);
       const report = rerun && join6(dir, "tests.xml");
       if (report) rmSync4(report, { force: true });
-      const bound = runTestsBound();
       verdict = verdictOf2(tree, script, bound, report);
       if (rerun && report && verdict.tests === "red" && verdict.reported) {
-        const files = timeoutFiles(report, tree, rerun.timeout);
+        const fits = (ms) => !ctx.signal?.aborted && performance.now() + ms < rerun.ceiling && (ctx.deadline_at == null || (/* @__PURE__ */ new Date()).getTime() + ms < ctx.deadline_at);
+        let files;
         const passed = [];
-        for (const file of files) {
-          if (performance.now() + bound.ms >= rerun.ceiling || ctx.deadline_at != null && (/* @__PURE__ */ new Date()).getTime() + bound.ms >= ctx.deadline_at) break;
-          const result = await rerunFile(tree, script, file, bound, ctx.signal);
-          if (!result) break;
-          passed.push(result);
+        for (let i = 0; fits(bound.ms) && (!files || i < files.length); i++) {
+          const isolated = join6(dir, `rerun-${i}`);
+          try {
+            git2("worktree", "add", "-q", "--detach", isolated, candidate);
+            files ??= timeoutFiles(report, isolated, rerun.timeout);
+            const file = files[i];
+            if (!file || !fits(bound.ms * (lockfileChanged(ctx.checkout, isolated, sha2) ? 2 : 1))) break;
+            prepareCandidateTests(ctx.checkout, isolated, sha2, script, branch);
+            if (!fits(bound.ms)) break;
+            const result = await rerunFile(isolated, script, file, bound, ctx.signal);
+            if (!result) break;
+            passed.push(result);
+          } catch (e) {
+            process.stderr.write(`baton: could not prepare an isolated test rerun: ${String(e)}
+`);
+            break;
+          } finally {
+            try {
+              git2("worktree", "remove", "--force", isolated);
+            } catch {
+            }
+          }
         }
-        if (files.length && passed.length === files.length) {
+        if (files?.length && passed.length === files.length) {
           const host = (ctx.runner_host || hostname()).replace(/[\p{Cc}]/gu, "?").slice(0, 256) || "unknown";
           verdict = { tests: "green", hostFlaky: { host, files: passed } };
         }

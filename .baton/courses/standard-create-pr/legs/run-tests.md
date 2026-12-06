@@ -17,7 +17,7 @@ A course entry in `.baton/baton.json` may opt in with `"test_rerun": {"timeout":
 The test script must accept a file argument and write JUnit XML to `BATON_TEST_REPORT` when
 set. The gate clears the path first. If every failure message matches the timeout pattern and
 at most five files within the scratch tree failed, it runs `npm run <test_script> -- <file>`
-for each file separately. Each rerun has the gate's bound and must fit within the leg's
+for each file separately in a fresh checkout of the recorded merge candidate. Each rerun has the gate's bound and must fit within the leg's
 remaining time. Only if they all pass does the red turn green, with `Baton-Tests-Host-Flaky`
 and `Baton-Tests-Host` trailers and a `host-flaky` run output. Merge preflight never reruns.
 

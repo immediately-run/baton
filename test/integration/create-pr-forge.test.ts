@@ -29,6 +29,7 @@ const branch = 'claude/T-1-fixture';
 const siblingRepo = 'acme/sibling';
 const refused = 'released:cannot-finish:blocked';
 let dir: string, home: string, mirror: string, remote: string, syncKey: string, time: number;
+let admin: Awaited<ReturnType<typeof makeKey>>;
 let forge: Awaited<ReturnType<typeof createPrForge>> | undefined;
 let sibling: typeof forge;
 let board: { attestations?: unknown[]; closed?: unknown[] };
@@ -82,7 +83,7 @@ async function setup(forgeAtHome = false, reviewLimit?: number, mixed = false, t
   syncKey = join(dir, 'sync-key');
   execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', syncKey]);
   const publicKey = execFileSync('ssh-keygen', ['-y', '-f', syncKey], { encoding: 'utf8' }).trim();
-  const admin = await makeKey('ssh-ed25519', 'admin');
+  admin = await makeKey('ssh-ed25519', 'admin');
   const owner = await makeKey('ssh-ed25519', 'owner');
   await setAdminKeys(admin);
   const repo = await keyCall(admin, '/v1/admin/repositories', {
@@ -107,7 +108,7 @@ async function setup(forgeAtHome = false, reviewLimit?: number, mixed = false, t
   cpSync(join(source, coursePath), join(home, coursePath), { recursive: true });
   if (timeoutReruns != null) {
     const builtIn = BUILT_INS.find(({ id }) => id === 'create-pr')!;
-    for (const leg of ['run-tests', 'merge']) await writeStub(builtIn, leg, join(home, coursePath, `legs/${leg}.mjs`));
+    for (const leg of ['run-tests', 'merge', 'review']) await writeStub(builtIn, leg, join(home, coursePath, `legs/${leg}.mjs`));
   }
   // Baton's own course makes one review pass until the pinned executor can run two; the shipped
   // default makes two, and these tests cover that run (S-BTN-370).
@@ -736,16 +737,20 @@ describe('S-BTN-382: the host-flaky test gate', () => {
     const cases = Array.from({ length: mode === 'six' ? 6 : 2 }, (_, i) =>
       `<testcase file="case-${i}.test.js"><failure message="${mode === 'mixed' && i === 1 ? 'Assertion failed' : 'Test timed out in 30000ms'}"/></testcase>`);
     const xml = `<testsuites failures="${cases.length}"><testsuite>${cases.join('')}</testsuite></testsuites>`;
-    const files = Object.fromEntries(cases.map((_, i) => [`case-${i}.test.js`, '// fixture\n']));
+    const files = Object.fromEntries(cases.map((_, i) => [`case-${i}.test.js`, `${mode === 'mutate-full' && i === 0 || mode === 'mutate-rerun' && i === 1 ? 1 : 0}\n`]));
     pushFiles(ref, {
       ...files, 'stale.xml': xml,
       'package.json': '{"scripts":{"test":"node suite.cjs"}}',
       'suite.cjs': `
-        const { appendFileSync, writeFileSync, existsSync } = require('node:fs');
+        const { appendFileSync, readFileSync, writeFileSync, existsSync } = require('node:fs');
         const args = process.argv.slice(2);
         const path = process.env.BATON_TEST_REPORT;
         appendFileSync(${JSON.stringify(join(dir, 'suite-calls'))}, JSON.stringify({ args, fresh: path ? !existsSync(path) : null }) + '\\n');
-        if (args.length) process.exit(${mode === 'rerun-red' ? 1 : 0});
+        if (args.length) {
+          if (${mode === 'mutate-rerun'} && args[0] === './case-0.test.js') writeFileSync('case-1.test.js', '0');
+          process.exit(${mode === 'rerun-red' ? '1' : 'Number(readFileSync(args[0], "utf8"))'});
+        }
+        if (${mode === 'mutate-full'}) writeFileSync('case-0.test.js', '0');
         if (path && ${!['missing', 'stale'].includes(mode)}) writeFileSync(path, ${JSON.stringify(xml)});
         process.exit(1);
       `,
@@ -767,18 +772,29 @@ describe('S-BTN-382: the host-flaky test gate', () => {
     const host = /^Baton-Tests-Host: (.+)$/m.exec(message)?.[1];
     const [output] = await rows<{ value_json: string }>('SELECT value_json FROM leg_outputs WHERE ticket_id = ? AND name = ?', ticket, 'host-flaky');
     expect(host).toBe('vm-a');
-    expect(JSON.parse(output.value_json)).toEqual({ host, files: [
+    const value = JSON.parse(output.value_json);
+    expect(value).toEqual({ host, files: [
       { file: 'case-0.test.js', seconds: expect.any(Number) }, { file: 'case-1.test.js', seconds: expect.any(Number) },
     ] });
     expect(invocations()).toEqual([{ args: [], fresh: true }, { args: ['./case-0.test.js'], fresh: null }, { args: ['./case-1.test.js'], fresh: null }]);
     readPrHead();
     await sync();
     expect(await station()).toEqual({ station: 'pr-open', next_leg: 'review' });
+    const read = await keyCall(admin, '/v1/repositories/home/board');
+    expect(read.status).toBe(200);
+    expect(read.json).toMatchObject({ host_flaky: {
+      recent: [{ ticket_id: ticket, value }], counts: [{ file: 'case-0.test.js', runs: 1 }, { file: 'case-1.test.js', runs: 1 }],
+    } });
+    const instructions = join(dir, 'review-instructions');
+    vi.stubEnv('TEST_REVIEW_INSTRUCTIONS', instructions);
+    await review('approve', async () => {});
+    expect(readFileSync(instructions, 'utf8')).toContain(`"marker":"${gitText(remote, 'rev-parse', branch)}","host":"vm-a","files_and_seconds":"case-0.test.js `);
   });
 
   it.each([
     ['mixed', true, 1], ['rerun-red', true, 2], ['six', true, 1], ['missing', true, 1],
     ['stale', true, 1], ['timeout', false, 1], ['deadline', true, 1],
+    ['mutate-full', true, 2], ['mutate-rerun', true, 3],
   ] as const)('leaves %s red (opt-in %s)', async (mode, optIn, calls) => {
     await setup(false, undefined, false, optIn);
     if (mode === 'stale') {
