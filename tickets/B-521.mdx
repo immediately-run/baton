@@ -1,0 +1,57 @@
+---
+id: B-521
+status: available
+topics: [baton]
+owns: {}
+prs: []
+title: B-521 — A person's leg takes its question from the asking leg, and create-pr asks the owner through decide
+depends_on: []
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: A person leg's own options and question_from; a leg's result may name a person leg, which Baton queues at the arrival; create-pr's decide (fix, retest, accept), which review owner and a no-push fix name. Parts 1-3 of the owner-question routing proposal.
+---
+
+**Brief:** the owner, 2026-12-06 (in the owner-question routing session), deciding D1, D2, D3 and D7 of [the proposal](../spec/proposals/owner-question-routing.md): "Take the recommendations for D1 and D7", "No expiry (Recommended)", "Allow it now (Recommended)". The proposal's *Decisions* records each answer.
+
+**Spec:** [R-BTN-116](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-4) (a person's leg's `options`; *A question from a leg's output*; *Queued by a leg's result*), [R-BTN-83](../spec/BATON_SPEC/05-courses.md#sec-5-3) and [R-BTN-72](../spec/BATON_SPEC/08-runners.md#sec-8-3) (the only next leg a result may name is a person's), [§5.2](../spec/BATON_SPEC/05-courses.md#sec-5-2)'s course-file table, [R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8) with `create-pr`'s `decide` in [the standard courses](../docs/standard-courses.mdx).
+
+**Depends on:** none. **Then:** B-522 (an arrival that queues nothing), B-523 (`needs_person`), B-524 (the cut-over).
+
+## Why
+
+Six tickets stranded in two days (B-394, B-400, B-56, B-371, B-492, B-501): a review answered `owner` and a `fix` ran before any question existed, or a fix found only the owner's findings and the ticket read as closed at `fixed`. The questions were posted decisions the sync places after the fact (B-437, B-449); the spec retired posted decisions on 2026-11-01 and asks a person only through a person's leg. The proposal's *Verified* section has the cause of each case.
+
+## What to build
+
+1. **Course file.** A `kind: person` leg may declare `options: [{id, reached}]` and `question_from: {output, option}` (§5.2's rows): the validator checks each `reached` is in the leg's `to`, ids unique under §12.3, and `question_from.option` names one of `options`.
+2. **The question from an output.** When such a leg becomes the queued leg, Baton builds its question in that transaction from the named `std:review-question@1` inline output of the run whose arrival placed the ticket: id `<leg>-<n>`, the named option replaced by `<option>-1`…`-4` reaching its outcome, `recommended` marked. Needs you and `baton decision list` show the output's finding and question as text. A source-posted question for the leg is dropped `question-dropped`.
+3. **A result names a person's leg.** A finishing result naming a person's leg leaving `reached` queues it in the arrival's transaction, `next_source: baton`; no runner is ever offered it. A `std:decision@1` answer `fix-<i>` reaches its outcome as any answer does, and the next leg's input `answer` carries the option.
+4. **`create-pr` gains `decide`**, as [the standard courses](../docs/standard-courses.mdx) declare it: from and to `reviewed`, `fixed`, `adjudicated`; options `fix`, `retest`, `accept`; `question_from: {output: "review-question", option: "fix"}`; `answer_source: "person"`; no expiry. Its course `select`/placement: `reviewed` after `fix-<i>` queues `fix` with the option's text; `fixed` after `retest` queues `run-tests`, then one `review` (granting the run where the rounds are spent); `adjudicated` after `accept` queues `merge`.
+5. **Review and fix name `decide`.** A `review` answering `owner` reaches `reviewed` naming `decide`; a `fix` that finds only the owner's findings open and pushes nothing reaches `fixed` naming `decide` (`positionOf`, `mayWait` in `src/defaults/stub-runtime.ts`). The fix leg reads the answer from its `answer` input, not `decision_answers` (`src/defaults/review-question.ts`).
+
+The posted `review-question-<n>` and `fix-question-<n>` keep working beside this until B-524.
+
+### Exit criteria
+
+- [ ] S-BTN-385 passes, in `test/integration/`.
+- [ ] The course validator refuses an `options` entry outside `to`, a duplicate id, and a `question_from.option` the leg does not offer (unit).
+- [ ] `docs/standard-courses.mdx` matches the built leg; the standard trees regenerated; `npm test` and `npm run typecheck` green.
+
+### Trust
+
+The question and finding are a leg's text: bounded by R-BTN-108, validated in `src/core/validate.ts`, drawn with `textContent`. An option chooses among the course's outcomes only; the leg's text cannot add one or choose where it leads. Only a `std:decision@1` from a person R-BTN-181 admits answers, directly (`answer_source: person`); an answer in git or a PR comment never does.
+
+### Invariants
+
+- No runner leg is ready while `decide` is queued.
+- An option's outcome is the course's, never the output's.
+- Baton stores no question text beyond the recorded output (R-BTN-33).
+
+## Status
+
+_filed 2026-12-06._
+
+## Status
+
+_filed 2026-12-06 from the owner-question routing handoff. The id is the next free number by the scan, starting at B-521 to leave room for tickets another session filed the same day._

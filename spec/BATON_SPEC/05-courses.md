@@ -165,7 +165,7 @@ Designs for this section that are not built are on the proposal page
   (`ticket_bars`, per leg name); core keeps the bar rows of the newest accepted run, writing only
   the rows that changed. The claim response, every heartbeat and every `advance` response show
   the holder Baton's station, path, queued leg and latest verdict.
-- **R-BTN-83 (a leg ends at the station it reached; the selector queues the next).** `status: partly B-352 B-353`
+- **R-BTN-83 (a leg ends at the station it reached; the selector queues the next).** `status: partly B-352 B-353 B-521 B-522`
   - **Outcomes.** A leg's `to` lists its possible outcomes; which one a run reached is the
     holder's report, its evidence in git.
   - **The arrival.** Every finishing leg reports the station it `reached`, one of its outcomes,
@@ -682,7 +682,7 @@ Designs for this section that are not built are on the proposal page
 
 ### 5.8 The standard courses
 
-- **R-BTN-131 (the standard courses).** `status: partly B-28 B-356 B-464` A standard course is one the baton repository ships
+- **R-BTN-131 (the standard courses).** `status: partly B-28 B-356 B-464 B-521` A standard course is one the baton repository ships
   with the CLI, under `src/defaults/`: `create-pr` (the default), `review-pr`, `bug-report`,
   `draft-ticket`, `decision`, `build-app`, `create-spec` and `spec-to-tickets`. A repository
   scaffolds one with `baton repo init --course <id>` and needs no course code of its own.

@@ -259,7 +259,7 @@ Not built, each a design its rule below still states:
 
 ### 6.4 People
 
-- **R-BTN-116 (a person's leg: the one way a course waits on a person).** `status: partly B-352` A leg may be `"kind":
+- **R-BTN-116 (a person's leg: the one way a course waits on a person).** `status: partly B-352 B-521` A leg may be `"kind":
   "person"` with `"asks": <label>` (who answers; matches `^[a-z][a-z0-9-]{0,31}$`). No runner is
   offered it or may claim or advance into it (rule `person`), and no claim ever runs it: the ticket
   waits unheld while it is queued, and the leg may also arrive while another leg is queued
