@@ -63,7 +63,7 @@ export interface StubConfig {
   /** B-139: what a sourced course's run reads with no course copy in the home — the shipped
    *  instructions for the leg (null when this release ships none), the review leg's bound and
    *  the course's test script. */
-  shipped: { instructions: string | null; reviewMaxRuns?: number; testScript?: string };
+  shipped: { instructions: string | null; testScript?: string };
 }
 
 /** The answer has already been checked by requireAnswer; a missing route is a course error. */

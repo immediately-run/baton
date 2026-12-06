@@ -12,7 +12,7 @@ import { gitBuffer } from './git.mjs';
 import { readOnlyWorkspace } from './read-only-workspace';
 import { splitWords } from './agent-words';
 import { lastLine, requireAnswer } from './answer';
-import { DEFAULT_BRANCH_PATTERN, REVIEW_DEFAULTS_PATH, branchMatches, matchPatterns, readReviewDefault } from './course-pr';
+import { DEFAULT_BRANCH_PATTERN, branchMatches, matchPatterns } from './course-pr';
 import { COMMENTING_LEGS, PR_URL, prClose, testsClose, type CloseCtx } from './pr-close';
 import { dependencyGitState, deliveredDetail, findDelivered, mappedHomePr, readyDrafts, reconcileAnswer, ticketPrRefs, ticketRepositories, verifyDelivered, verifyNoDependencyWork, verifyPrOpen, verifyPrsMerged, type PrExec } from './pr-verify';
 import { positionOf, type AgentLeg, type StubConfig } from './stub-config';
@@ -353,13 +353,12 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
     // the posted snapshot for its limit; keep scripts and instructions at the signed pin.
     // Comparison replay selects its own graph while retaining the recorded ticket inputs.
     const graphSha = ctx.replay?.against ?? sha;
-    // B-139: a sourced course's home holds no course file; the shipped graph's bound stands.
-    const graph: NonNullable<LegCtx['graph']> = ctx.graph ?? (ctx.sourced_course === true
-      ? { legs: shipped.reviewMaxRuns != null ? { review: { max_runs: shipped.reviewMaxRuns } } : {} }
-      : JSON.parse(show(ctx.checkout, graphSha, `.baton/courses/${course}/course.json`)));
-    const limits = graph.legs;
-    reviewLimit = (limits instanceof Map ? limits.get('review')?.maxRuns : limits?.review?.max_runs)
-      ?? (ctx.sourced_course === true ? undefined : readReviewDefault(show(ctx.checkout, graphSha, REVIEW_DEFAULTS_PATH)));
+    const path = `.baton/courses/${course}/course.json`;
+    // The runner supplies the resolved graph for a sourced course, which has no home copy.
+    const graph: LegCtx['graph'] = ctx.graph ?? (ctx.sourced_course ? undefined : JSON.parse(show(ctx.checkout, graphSha, path)));
+    const limits = graph?.legs;
+    reviewLimit = (limits instanceof Map ? limits.get('review')?.maxRuns : limits?.review?.max_runs) ?? undefined;
+    if (reviewLimit == null) throw new Error(`${path} omits legs.review.max_runs in the course in force`);
   }
   const rel = `.baton/courses/${course}/legs/${leg}.md`;
   // B-139: the runner's leg process hands a sourced run its instructions as a file; a sourced

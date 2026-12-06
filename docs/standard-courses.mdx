@@ -18,7 +18,7 @@ rely on it.
 
 | course | what it does | legs | where it ends |
 |---|---|---|---|
-| `create-pr` | builds a ticket in a PR, gates every review round behind a deterministic test run, reviews it in up to three rounds, fixes, hands the third round's blockers to the owner, merges | implement, run-tests, review, fix, adjudicate, merge, the person leg confirm, and archive | `merged`, `archived` |
+| `create-pr` | builds a ticket in a PR, gates every review round behind a deterministic test run, reviews and fixes it, hands the last round's blockers to the owner, merges | implement, run-tests, review, fix, adjudicate, merge, the person leg confirm, and archive | `merged`, `archived` |
 | `review-pr` | reviews a PR someone else opened, in rounds, and concludes with a summary | review, conclude | `approved` or `concluded` |
 | `bug-report` | traces a reported bug to its cause and the artifact that seeded it, dedupes it by cause, files the fix ticket or folds the report into the one that covers it, weighs prevention | trace, origin, dedupe, file or fold, prevent | `closed` |
 | `draft-ticket` | researches, drafts and files a ticket that prescribes its architecture, tests and requirements | research, draft, check | `filed` |
@@ -92,13 +92,14 @@ Two things in `create-pr` run without an agent (2026-10-24):
   does not restore spent rounds. Reviews of retired PRs count as history, not as verdicts on
   the replacement. Their completion time cannot move the replacement back to `reviewed` or
   let it bypass its gate. When current verdict timestamps tie, the later recorded run takes precedence.
-  At the course's limit (three by default), `adjudicate` waits at `reviewed` if changes remain, or at `fixed`
+  The review cap is set only by `legs.review.max_runs` in the course's `course.json`.
+  At that limit, `adjudicate` waits at `reviewed` if changes remain, or at `fixed`
   once the pushed head passes its gate. The gate reuses a recorded verdict for that head and default-branch
   commit. No runner is offered the ticket while it waits. The question is listed under Needs you
-  as `review-rounds-3`, asking
-  *"3 failed reviews — manual review or start a 4th round?"* and linking the PR — and no agent
+  as `review-rounds-<n>`, where `n` is the number of failed rounds, asking whether to
+  review manually or start another round and linking the PR — and no agent
   reproduces anything. The owner answers through Baton, with their owner key:
-  `baton owner -i <key> resolve <repository> <ticket> review-rounds-3 merge` (it merges),
+  `baton owner -i <key> resolve <repository> <ticket> review-rounds-<n> merge` (it merges),
   `owner` (they take it over by hand; the ticket parks), or `round` (exactly one more review
   round — the answer itself grants its run). When findings are open at `reviewed`, that round
   starts with `fix`, then `run-tests`, then one `review`. At `fixed` the push already did the
@@ -475,7 +476,7 @@ its harness, and with no command named, it is the command.
   and `review-pr`'s conclusion are comment lines of the same kind. The leg's `close` writes each
   of these lines from the agent's answer, so the agent never writes them itself. `create-pr`
   also reads its branch's commits for the run-tests gate's markers, each counted only as Baton
-  recorded it, and takes the owner's answer after the third round from Baton, never from a line
+  recorded it, and takes the owner's answer when the review cap is reached from Baton, never from a line
   ([above](#create-prs-test-gate-and-its-owner-round)).
 - **`review-pr` reviews a PR named in `prs:`.** Each pusher's verdict is a round. After a
   `changes` verdict the next round waits on the `author` until a push. When the PR closes or the
