@@ -907,9 +907,9 @@ sees the App key or the installation token. Fieldhouse owns minting, renewal and
   **Read projections and audit.**
 
   - **The person**: their own secrets' metadata, their preferences, their channels.
-  - **A notifier key on the arena's list**: the ciphertext, verified channels and preferences of the
-    arena's people — those on its roster and its owners' people — and the due entries, with their
-    session links.
+  - **A notifier key on the arena's list**: ciphertext, channel verification bindings (R-BTN-207)
+    and preferences of that arena's people — those on its roster and its owners' people — plus
+    the arena's due entries, with their session links. Ciphertext and bindings are scoped to that arena.
   - **Owners and administrators**: through their own reads, who an entry will reach and on which
     kinds of channel, never a contact identifier or ciphertext. An owner who adds a notifier key of
     their own reads all a notifier reads (R-BTN-208).

@@ -247,7 +247,7 @@ the notifier due read and delivery path.
 
 | Pending route | Caller | Input | Result | Rule |
 |---|---|---|---|---|
-| `GET /v1/needs-you` | notifier | `?due=1` | Due events, verification work, recipient and channel projection; no cursor | R-BTN-209 (not built, B-487) |
+| `GET /v1/needs-you` | notifier | `?due=1` | Due events and tests with recipient and arena-specific verified binding; separate verification work; no cursor | R-BTN-209 (not built, B-487) |
 | `GET /v1/login/forge/{host}` | public | sign-in request | provider redirect | R-BTN-155 |
 | `GET /v1/login/forge/{host}/callback` | public | OAuth callback for that request | roleless tab session after verification | R-BTN-155 |
 | `GET /v1/person` | person key or its session | — | own record | R-BTN-206 |
@@ -255,9 +255,9 @@ the notifier due read and delivery path.
 | `POST /v1/person/keys` | new SSH key signing its redemption request | attach code | attachment | R-BTN-206 |
 | `GET/PUT /v1/notify/preferences` | person SSH key | preferences on write | own preferences | R-BTN-207 |
 | `GET/PUT/DELETE /v1/notify/channels/{channel}` | person SSH key | channel properties on write | own channel metadata or acknowledgement | R-BTN-207 |
-| `POST /v1/notify/verifications` | notifier | person, repository, channel, revision and code hash | verification record | R-BTN-207 |
-| `POST /v1/notify/channels/{channel}/verify` | person SSH key | code | verification acknowledgement | R-BTN-207 |
-| `POST /v1/notify/channels/{channel}/test` | person SSH key | — | test request acknowledgement | R-BTN-207 |
+| `POST /v1/notify/verifications` | notifier | person, repository, channel, channel revision, secret version if applicable, and code hash | verification record | R-BTN-207 |
+| `POST /v1/notify/channels/{channel}/verify` | person SSH key | repository and code | verification acknowledgement for the named arena | R-BTN-207 |
+| `POST /v1/notify/channels/{channel}/test` | person SSH key | repository | request bound to the named arena's current verified destination | R-BTN-207 |
 | `GET /v1/repositories/{repository}/secrets` | person SSH key | — | own secret metadata only | R-BTN-208 |
 | `PUT/DELETE /v1/repositories/{repository}/secrets/{name}` | person SSH key | sealed upload on put | version metadata | R-BTN-208 |
 | `GET /v1/repositories/{repository}/notifier-keys` | person eligible to seal there, notifier or owner | — | current notifier public keys | R-BTN-208 |

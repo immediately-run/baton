@@ -249,17 +249,29 @@ Not built either, each a design its rule below still states:
   | Email | their address | no, but personal data | the team's SMTP |
   | A personal webhook | its URL | **yes** | nothing else |
 
-  **Verification binds the destination.** A new channel starts unverified. A change to its kind,
-  destination identifier, secret reference or secret version invalidates both verification and
-  pending codes before the changed channel can be read for sending. Baton assigns a fresh channel
-  revision on those changes, including deletion and recreation at the same id. Rewrapping an
-  unchanged signed bundle (R-BTN-208) does not change the revision. The notifier mints a code —
-  eight Crockford base32 characters, valid fifteen minutes — registers its hash against the current
-  channel revision in the arena (`POST /v1/notify/verifications`), and sends it only after Baton
-  accepts the registration. A stale revision or second outstanding code for that revision is
-  refused `conflict`. The person confirms with their SSH key (`baton notify verify <channel>
-  <code>`), at most five tries per code. Only a current verified revision receives notices or test
-  messages. A queued send for an older revision cannot be redirected to its replacement.
+  **Verification binds the destination in one arena.** The binding is the person, channel,
+  sending arena, current channel revision and, for a secret-backed channel, the version of the
+  live secret referenced by that revision in that arena (R-BTN-208). No live secret means no
+  binding for a secret-backed channel. A new channel starts unverified. Baton assigns a fresh
+  channel revision when its kind, destination identifier or secret reference changes, or when
+  the channel is deleted and recreated at the same id. That invalidates pending codes and
+  verification for that channel across arenas. Replacing or deleting the referenced secret
+  invalidates them only in that secret's arena; rewrapping the same bundle does not.
+
+  The arena's notifier mints a code — eight Crockford base32 characters, valid fifteen minutes —
+  registers its hash for the binding, and sends it only after Baton accepts the registration.
+  A stale binding or a second outstanding code for the same binding is refused `conflict`.
+  The person confirms with their SSH key, naming the arena and channel. Baton checks only that
+  person's challenge for the current binding in the named arena, with at most five tries per code,
+  and records success for that binding alone. The pending routes are in §14.
+
+  Notices and tests use only the current verified binding for the sending arena. A test request
+  names the arena and is queued against that binding, not merely the channel id. It uses the
+  same send limits and does not count as a Needs-you delivery. Due work carries the binding to
+  the notifier. Before sending a queued notice or test, the notifier checks that the current
+  due projection still lists the work for the same binding.
+  If it fetches a secret, the fetched version must match the binding, in addition to the checks in
+  R-BTN-209. Stale work is dropped, never redirected to a replacement or another arena.
 
   **A webhook is sent with care.** A notifier posts only to an `https` URL, resolves its host once,
   refuses an address in a private, loopback or link-local network, connects only to the address it
@@ -272,8 +284,6 @@ Not built either, each a design its rule below still states:
   A person's own settings, plain text, self-serve: which events (interaction requests, person legs
   waiting on them, their tickets closing, conditions on tickets they started) go to which channels,
   and quiet hours. The CLI is R-BTN-127; a dashboard page is deferred. No one else edits them.
-  A test request is delivered only to the person's own verified channel, with the same send limits;
-  it does not count as a Needs-you delivery.
 
 - **R-BTN-209 (recipient resolution and notification delivery).** `status: specified B-487`
   - **Recipient.** Resolve the ticket's assignee through verified linked identities (R-BTN-206),
@@ -295,8 +305,9 @@ Not built either, each a design its rule below still states:
     removes the old closure from due work, and closing again gets a new id. Historical closures
     without a live-to-closed transition produce no work. Closure notices do not appear in Needs you.
   - **One read, no cursor.** `GET /v1/needs-you?due=1` answers notification work from those
-    events across the arenas the notifier serves, resolving eligible recipients, current verified
-    channels and preferences at read time. Quiet hours defer work; no matching route means no send.
+    events across the arenas the notifier serves, resolving eligible recipients and preferences,
+    and projecting only current verified destination bindings in each event's arena (R-BTN-207).
+    Quiet hours defer work; no matching route means no send.
     A current `told` attestation suppresses further sends to that person for that event in that
     arena, not a later closure of the same ticket. A notifier keeps no cursor: it
     reads, sends, attests, and reads again a minute later; a restart or a second notifier needs no

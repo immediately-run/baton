@@ -106,9 +106,9 @@ R-BTN-206); the remaining contracts are not built (B-486, R-BTN-207 and R-BTN-20
 | `linked_identities` | `(issuer, subject)` | person, kind, verification and attribution |
 | `attach_codes` | code hash | person, expiry, minting principal, used time |
 | `notifier_keys` | `(repository_id, fingerprint)` | public key and lifecycle |
-| `personal_channels` | `(person_id, channel_id)` | kind, identifier or secret reference, current revision and verification state |
+| `personal_channels` | `(person_id, channel_id)` | kind, identifier or secret reference, current channel revision |
 | `notification_preferences` | `person_id` | event routing and quiet hours |
-| `notification_verifications` | `(person_id, channel_id, repository_id, revision)` | code hash, expiry and attempts |
+| `notification_verifications` | `(person_id, channel_id, repository_id)` | bound channel revision and secret version if applicable; pending code hash, expiry and attempts, or confirmed state (R-BTN-207) |
 | `sealed_secrets` | `(person_id, repository_id, name)` | purpose, version, recipient fingerprints, inner hash, ciphertext, update time |
 | `sealed_secret_versions` | `(person_id, repository_id, name)` | high-water version, including tombstones |
 

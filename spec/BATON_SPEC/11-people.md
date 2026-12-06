@@ -259,7 +259,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | Command | What it does | Rule |
   |---|---|---|
   | `secret set <name> --purpose <purpose> [--repo <repository>]`, `secret list`, `secret rm <name>` | seal locally and upload; list metadata only; delete | R-BTN-208 (not built, B-488) |
-  | `notify prefs [set …]`, `notify verify <channel> <code>`, `notify test <channel>` | read or set your routing and quiet hours; confirm delivery of a code; request a test to your verified channel | R-BTN-207 (not built, B-488) |
+  | `notify prefs [set …]`, `notify verify <channel> <code> --repo <arena>`, `notify test <channel> --repo <arena>` | read or set your routing and quiet hours; confirm a code or request a test in one named arena | R-BTN-207 (not built, B-488) |
   | `leg why <ticket> [<leg>]` | a leg's prerequisites | R-BTN-120 |
   | `leg log <ticket> [<leg>] [--run <n>] [-f] [--transcripts] [--json]` | `leg.runs`, then reads the log directory | R-BTN-128 |
   | `leg runs <ticket> [<leg>]` | a leg's runs | R-BTN-128 |

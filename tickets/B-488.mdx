@@ -24,6 +24,8 @@ Add baton secret set/list/rm and baton notify prefs/verify/test. Seal locally wi
 
 S-BTN-186 and S-BTN-310 extensions: notify preferences, verification and test dispatch; set, list and remove secrets; one bundle per repository, with the canonical fields, namespace and current recipients. Assert no plaintext in argv, terminal output, request or log.
 
+Check that `notify verify` and `notify test` each require `--repo` and send exactly one request naming that arena.
+
 ### Exit criteria
 
 - The named rule's new behavior passes the listed cases on both hosts where applicable.
