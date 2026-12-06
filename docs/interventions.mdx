@@ -4293,3 +4293,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** The owner noted that going from 4 to 3 slots should not need a restart
 - **Resolution:** Lesson added (docs/lessons.mdx): Baton bounds a runner by the lower of --concurrency and its grant's max_claims, so lowering the grant frees a slot live. The drain already under way stands (SIGTERM cannot be undone); the c3 restart and queue follow it
 - **Autonomous handling:** -
+
+## 2026-12-06 17:46 — Drain: B-392 and B-514 released; two legs left
+
+- **Host:** bering
+- **Tickets:** B-392, B-514, B-515, B-428
+- **Why it was needed:** The drain since 17:00: B-392's fix pushed (next run-tests) and released requested; B-514's fix released host-check after 73 min with no activity (its sandbox files timed out on archive), as B-492 and B-491 on 2026-12-05
+- **Resolution:** None; B-515 and B-428's fixes still run; the c3 restart and the merge queue follow the drain
+- **Autonomous handling:** -
