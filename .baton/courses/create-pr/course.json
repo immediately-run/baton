@@ -100,7 +100,17 @@
       "to": ["fixed", "merged"],
       "max_runs": 30,
       "max_duration": 10800,
-      "label": "Fix or answer the findings"
+      "label": "Fix or answer the findings",
+      "outputs": {
+        "fix-start": {
+          "schema": "std:git.commit@1",
+          "required": false
+        },
+        "fix-not-the-change": {
+          "schema": "std:fix-not-the-change@1",
+          "required": false
+        }
+      }
     },
     "adjudicate": {
       "from": [

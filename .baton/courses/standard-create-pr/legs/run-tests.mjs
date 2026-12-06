@@ -1034,6 +1034,38 @@ function reviewFixAnswer(answers, previous) {
   return answer?.label && answer.answered_by ? { decision: answer.decision, option: answer.label, answered_by: answer.answered_by } : null;
 }
 
+// src/defaults/fix-not-the-change.ts
+var FIX_NOT_THE_CHANGE = "fix-not-the-change";
+var FIX_NOT_THE_CHANGE_SCHEMA = "std:fix-not-the-change@1";
+var RetestAlreadyUsed = class extends LegError {
+  constructor(message) {
+    super("error.blocked", message);
+  }
+};
+function notTheChangeValue(outputs) {
+  return outputs?.find((o) => o.name === FIX_NOT_THE_CHANGE && o.schema === FIX_NOT_THE_CHANGE_SCHEMA)?.value;
+}
+function notTheChangeOutput(line, candidate, previous) {
+  if (!/^not-the-change(?:\s|$)/.test(line)) return;
+  if (!candidate) throw new LegError("error.contract-output", "not-the-change requires a fix of the recorded red home tree");
+  const [, head, base, evidence] = /^not-the-change\s+(\S+)\s+(\S+)\s+(\S+)$/.exec(line) ?? [];
+  if (head !== candidate.head || base !== candidate.base) {
+    throw new LegError("error.contract-output", `not-the-change must name prepared head ${candidate.head} and base ${candidate.base}`);
+  }
+  if (!isHttpsPointer(evidence) || evidence.length > 256 || !URL.canParse(evidence)) {
+    throw new LegError("error.contract-output", "not-the-change needs an HTTPS evidence URL of at most 256 characters");
+  }
+  const retests = (previous ?? []).flatMap((attempt) => attempt.legs.flatMap((run2) => {
+    const accepted = run2.leg === "fix" && run2.outcome === "finished" && run2.reached === "fixed" && notTheChangeValue(run2.outputs);
+    return accepted ? [accepted.red_tree] : [];
+  }));
+  if (retests.includes(candidate.tree)) {
+    const count = `${retests.length} accepted no-push retest${retests.length === 1 ? "" : "s"}`;
+    throw new RetestAlreadyUsed(`${count}. Baton already retested red tree ${candidate.tree} after a not-the-change end; fix the failure or ask the owner to resolve the hold`);
+  }
+  return { name: FIX_NOT_THE_CHANGE, schema: FIX_NOT_THE_CHANGE_SCHEMA, value: { head, base, red_tree: candidate.tree, evidence } };
+}
+
 // src/defaults/course-pr.ts
 var DEFAULT_BRANCH_PATTERN = "claude/{ticket}-*";
 var REVIEW_DEFAULTS_PATH = ".baton/courses/create-pr/review-defaults.json";
@@ -3268,6 +3300,8 @@ The stub left an in-progress merge on ${branch}: resolve its conflicts first, re
         branch,
         oid: merged,
         start: head,
+        base,
+        redTree: unchangedSinceRed ? lastRed.tree : void 0,
         conflict: resolution,
         mayWait: !resolution && outcome === "clean" && (ctx.claim?.station === "reviewed" || !!ownerFix) && (red["Baton-Tests"] === "green" || !!ownerFix && !failedGate && !preparation),
         mustPush: !!pushes && (unchangedSinceRed || !!(failedGate || preparation || redEdge && !ownerFix && otherRepos.length === 0) && !changedCandidate)
@@ -3546,7 +3580,7 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
     const { text: out, stderr, conclusion } = received;
     const said = lastOutput(out, stderr);
     const failed = (e) => {
-      if (e instanceof LegError && e.type === "error.transient") return e;
+      if (e instanceof RetestAlreadyUsed || e instanceof LegError && e.type === "error.transient") return e;
       const reason = e instanceof Error ? e.message : String(e);
       const message = reason + (said !== "" ? `; the agent's last output:
   ${said}` : "; the agent printed nothing");
@@ -3576,6 +3610,16 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
       if (preparedFix) {
         const { branch, oid: oid2, mustPush, conflict } = preparedFix;
         fixHead = gitAt(ctx.checkout, ["ls-remote", "--heads", "origin", `refs/heads/${branch}`]).trim().split("	")[0];
+        if (fixHead === oid2 && !conclusion) {
+          const output = notTheChangeOutput(lastLine(out), preparedFix.redTree ? { head: oid2, base: preparedFix.base, tree: preparedFix.redTree } : void 0, ctx.previous_attempts);
+          if (output) return {
+            ...positionOf(spec),
+            suspend: true,
+            fixHead,
+            outputs: [output],
+            detail: `Retest requested (not-the-change): red tree ${output.value.red_tree}. See fix-not-the-change for the evidence.`
+          };
+        }
         if (mustPush && (!fixHead || fixHead === oid2)) throw new LegError("error.blocked", `the ${leg} leg pushed nothing: ${branch} at ${oid2.slice(0, 10)} has no fix beyond preparation \u2014 no position (B-231)`);
         if (!fixHead) throw new LegError("error.blocked", `the fix leg cannot record evidence: ${branch} no longer exists on origin`);
         if (preparedFix.mayWait && fixHead === oid2) {
@@ -3599,6 +3643,7 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
           }
         }
       }
+      if (fix && !preparedFix && !conclusion) notTheChangeOutput(lastLine(out), void 0, ctx.previous_attempts);
       let answer;
       try {
         answer = ask ? requireAnswer(out, ask, leg) : null;

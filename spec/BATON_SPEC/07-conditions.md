@@ -192,7 +192,8 @@ Not built either, each a design its rule below still states:
       Otherwise, two consecutive ended claims suspending at the same station with unchanged
       accepted station, path, queued leg, waits, open decisions and answers, bars and grants
       raise the question with that station, leg and both claim ids. Suspensions waiting on a
-      check or fact (R-BTN-72, R-BTN-205) do not count. The question offers `retry` (one more
+      check or fact (R-BTN-72, R-BTN-205) and finished legs routing to a different leg do not
+      count. The question offers `retry` (one more
       claim; another unchanged suspension asks again) and `park` (an owner hold).
       A change to the compared state closes the question and lifts only its own block.
       Raising it spends no run, round or grant. Unaccepted posts, runner explanations and
