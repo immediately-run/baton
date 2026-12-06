@@ -78,7 +78,8 @@ when present). Work only in the home and the code repositories the ticket names.
   against the ticket store's default branch. Reuse an open proposal only if its diff contains
   just the intended declarations. For a new proposal, use a separate detached worktree at the
   fetched tip and change only this ticket's `depends_on:` and matching **Depends on:** entry.
-  Check the ticket, then push `HEAD:refs/heads/baton-ticket/depends-<ticket-id>` without force;
+  Give each new proposal a fresh random UUID, even if an earlier proposal's branch still
+  exists. Check the ticket, then push `HEAD:refs/heads/baton-ticket/depends-<ticket-id>-<uuid>` without force;
   keep local branch refs and the leg checkout unchanged. Use the normal forge access and push
   checks, and name the proposal branch explicitly as the PR head. Do not merge it, add it to
   `prs:`, or use a course work branch. Describe the proposal without bare or linked ticket IDs

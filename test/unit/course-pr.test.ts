@@ -94,7 +94,7 @@ it('S-BTN-309 / B-442: dependency waits ignore large unrelated history but need 
 
 it('S-BTN-309 / B-421: a reserved ticket-only proposal does not prevent dependency suspension', async () => {
   const ask = { checkout: '/test', ticket: { id: 'B-166' } };
-  const head = 'baton-ticket/depends-B-166';
+  const head = 'baton-ticket/depends-B-166-10000000-0000-4000-8000-000000000001';
   const sha = 'a'.repeat(40);
   const read: PrExec = (cmd, args) => {
     if (cmd === 'gh') return JSON.stringify([{ number: 42, state: 'open', head: { ref: head, sha, repo: { id: 1 } },

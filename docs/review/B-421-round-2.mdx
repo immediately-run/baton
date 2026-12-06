@@ -1,0 +1,9 @@
+---
+title: B-421 review round 2
+description: Repeated dependency-only proposals after a squash merge.
+---
+
+**Reviewed head:** `d33143c5448cd951786453489012556ad03e511d`.
+**Verdict:** changes requested in [review round 2](https://github.com/immediately-run/baton/pull/697#pullrequestreview-6210084691).
+
+- **Blocking: a retained proposal ref prevents the next proposal after a squash merge.** [Finding](https://github.com/immediately-run/baton/pull/697#discussion_r4816320049). Fixed: use a fresh UUID-suffixed ref in the reserved namespace for each new proposal; reuse a matching open proposal. The regression test pushes a second proposal to a scratch remote without force and verifies that the first ref is unchanged.

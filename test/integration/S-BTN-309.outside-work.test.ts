@@ -31,7 +31,7 @@ const setup = async (graph = CREATE_PR_COURSE as object) => {
 };
 
 it('B-421: a merged dependency-only proposal is not evidence of outside implementation', () => {
-  const proposal = pr(1, { head: 'baton-ticket/depends-B-166', title: 'Declare the missing prerequisite' });
+  const proposal = pr(1, { head: 'baton-ticket/depends-B-166-10000000-0000-4000-8000-000000000001', title: 'Declare the missing prerequisite' });
   const commits = [{ sha: proposal.mergeSha!, message: 'Declare prerequisite for B-166', paths: ['tickets/B-166.mdx'] }];
   expect(classify([proposal], { commits })).toEqual([]);
 });
