@@ -143,7 +143,6 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 - Chose each leg run's output as create-only chunks in an owners' bucket or local directory, over a git transcript repository or relaying through Baton (R-BTN-128).
 - Chose one action registry from which REST, the CLI, the dashboard and the MCP endpoint derive, an MCP key being a delegated key that each action's `delegated` value admits or refuses (R-BTN-129, R-BTN-130, R-BTN-186).
 - Chose a leg that waits on an effect git or the forge shows over waiting on "sent" (R-BTN-116).
-- Chose check courses whose verdict is a command's exit status, the forge's own check runs being enough for `merge.checks: required` (R-BTN-114, R-BTN-153, R-BTN-183).
 - Chose either an SSH key or an API key for every administrator, owner and runner, over one kind per role (R-BTN-13, R-BTN-159).
 - Chose administrator keys anchored in the deployment's secret and owner and runner keys in SQLite behind a signed API, over keys in git or Cloudflare Access as identity; Access only binds an email to a key's session (R-BTN-57, R-BTN-155).
 - Chose dashboard sessions for every person role — administrator, owner and member — each one key's and carrying its role, scoped to what that key still holds, one per browser tab with the browser as the security unit, the key chosen after authentication where the person holds several, over an administrator-only dashboard and over one session holding every role (R-BTN-155, R-BTN-129).
@@ -175,7 +174,7 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 - Chose to mask every kept variable whose name looks like a credential's, besides those the runner knows and those `mask_env` lists, over a list alone (R-BTN-144).
 - Chose an administrator's confirmed fence clear over bounding `fence_deadline` (R-BTN-19).
 - Chose `baton ticket request` to decide between a push and a PR by the forge's answer, on a side branch outside every `branch_pattern` (R-BTN-131, R-BTN-180).
-- Chose `timed_out`, and no `neutral` at all, for a check command's timeout or `exec` error (R-BTN-114, R-BTN-153).
+- Chose `timed_out`, and no `neutral` at all, for a check command's timeout or `exec` error (R-BTN-114).
 - Chose a two-step sign-in bind, the code's row previewed before an explicit yes, over one call that binds at once (R-BTN-155).
 - Chose a final retirement that ends everything scoped to the repository and never re-registers its id, over a reversible flag (R-BTN-47).
 - Chose process guards in the ticket commands and checks over reviewers catching the same faults round by round (R-BTN-74, R-BTN-31).

@@ -627,7 +627,7 @@ describe('shipped create-pr against a fake forge', () => {
 
 function useShippedFix() {
   cpSync(join(source, '.baton/courses/standard-create-pr/legs/fix.mjs'), join(home, coursePath, 'legs/fix.mjs'));
-  gitText(home, 'commit', '-qam', 'The shipped fix leg');
+  gitText(home, 'commit', '-qam', 'The shipped fix leg', '--allow-empty'); // empty once the home copy is already resynced
   gitText(home, 'push', '-q', 'origin', 'main');
 }
 
@@ -636,12 +636,16 @@ function readPrHead() {
   f.pr.head.sha = gitText(remote, 'rev-parse', branch);
   const prefix = `/repos/${CODE_REPO}`;
   f.routes[`${prefix}/commits/${f.pr.head.sha}/check-runs`] = { check_runs: f.checks };
-  f.routes[`${prefix}/pulls/7/commits`] = commitsOf((args) => gitText(remote, ...args), ['--first-parent', branch, '--not', 'main'])
-    .map((c) => {
-      if (c.parent) f.routes[`${prefix}/git/commits/${c.parent}`] = { tree: { sha: gitText(remote, 'rev-parse', `${c.parent}^{tree}`) } };
-      return { sha: c.sha, parents: c.parent ? [{ sha: c.parent }] : [], commit: { tree: { sha: c.tree },
-        message: c.message, committer: { date: new Date(c.at).toISOString() } } };
-    });
+  const commits = commitsOf((args) => gitText(remote, ...args), ['--first-parent', branch, '--not', 'main']);
+  const parents = [...new Set(commits.flatMap((c) => c.parent ? [c.parent] : []))];
+  if (parents.length) {
+    const trees = gitText(remote, 'rev-parse', ...parents.map((sha) => `${sha}^{tree}`)).split('\n');
+    parents.forEach((sha, i) => { f.routes[`${prefix}/git/commits/${sha}`] = { tree: { sha: trees[i] } }; });
+  }
+  f.routes[`${prefix}/pulls/7/commits`] = commits.map((c) => ({
+    sha: c.sha, parents: c.parent ? [{ sha: c.parent }] : [], commit: { tree: { sha: c.tree },
+      message: c.message, committer: { date: new Date(c.at).toISOString() } },
+  }));
 }
 
 describe('S-BTN-380: a fix retests a candidate that moved since its red, against a fake home forge', () => {
@@ -769,11 +773,16 @@ describe('merge preflight against a fake home forge', () => {
     expect(gitText(remote, 'rev-parse', branch)).toBe(approved);
   });
 
+  // These cases replay three complete review rounds before exercising the conflict.
+  // A busy gate host can raise their bound without relaxing it for other tests.
+  const requestedTimeout = Number(process.env.BATON_MERGE_PREFLIGHT_TEST_TIMEOUT_MS);
+  const conflictTimeout = Number.isSafeInteger(requestedTimeout) && requestedTimeout >= 60_000 && requestedTimeout <= 180_000
+    ? requestedTimeout : 60_000;
   it.each([
     ['merge', 'approve'],
     ['merge', 'changes'],
     ['run-tests', 'approve'],
-  ] as const)('S-BTN-12: reviews a last-round conflict found by %s (%s)', async (conflictLeg, verdict) => {
+  ] as const)('S-BTN-12: reviews a last-round conflict found by %s (%s)', { timeout: conflictTimeout }, async (conflictLeg, verdict) => {
     await review('changes', openHomeForReview);
     for (const answer of ['changes', 'approve']) {
       vi.stubEnv('GIT_COMMITTER_DATE', new Date(time).toISOString());

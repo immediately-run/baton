@@ -49,11 +49,12 @@ is `active` until it ends `completed`, `released` or `reaped`.
   transaction and moves the claim on (event `advanced`, a new `claim_legs` row with its run
   number, `run_id`, `started_at` and `head_sha`) or refuses.
   - A finishing body carries `reached`, `evidence`, `outputs`, `scope_exceeded` (§12.9),
-    `exit_status` (R-BTN-153), `session_url` (R-BTN-113) and `local_order` (R-BTN-202). A
+    `session_url` (R-BTN-113) and `local_order` (R-BTN-202). A
     starting body carries `leg`, and after an arrival `verdict` (with its `answers` and
     `ctx_digest`, R-BTN-205); for the run it starts, `bars` (the tags the holder bars from it),
     `head_sha` and `run_inputs` (R-BTN-84). Either carries `course`, at most 4 KB, which Baton
-    accepts and never reads.
+    accepts and never reads. Advance and end ignore unknown body fields, regardless of the
+    client version once admitted by R-BTN-197.
   - A finishing reply carries the `ctx` for the arrival with its `answers` and `ctx_digest`
     (R-BTN-205). A starting reply carries the run's `run_id`, the leg's resolved inputs
     (R-BTN-82) and Baton's advice flags; the course's own advice is `rank.mjs`'s (R-BTN-98).
@@ -136,7 +137,7 @@ is `active` until it ends `completed`, `released` or `reaped`.
 A claim ends with `POST /v1/runner/claims/{id}/end`. Its body, stated here once: `end_reason`,
 `reached`, `verdict?`, and as applicable `spawned` (R-BTN-86), `outputs` (an `end: done`
 finishing its running leg at an end station only), `detail`, `ended_at_sha` (R-BTN-8; a completed end's only),
-`finished_self_loop`, `prerequisite` (R-BTN-126), `exit_status` (R-BTN-153), `scope_exceeded` (§12.9), `session_url`
+`finished_self_loop`, `prerequisite` (R-BTN-126), `scope_exceeded` (§12.9), `session_url`
 (R-BTN-113) and `local_order` (R-BTN-202).
 
 - **`finished_self_loop`** may only be `true`, on a suspension carrying `ended_at_sha` at the
@@ -179,14 +180,20 @@ finishing its running leg at an end station only), `detail`, `ended_at_sha` (R-B
 - Repeating the same end is answered `ok`; a different end on an ended claim is refused
   `claim-ended`.
 
-**End reasons.** This is the one list; other sections cite it.
+**End reasons.** This is the one list; other sections cite it. An API 2 session failure is
+classified by the host's lifecycle observations, not the exception text or time elapsed. A
+failure after `ready` is handled as a leg failure unless the executor reported `lost`. A
+host-side end's detail names the last setup phase or `lost`, the step if supplied, and the loss
+reason when present, masked and bounded as above. For an abandoned run the detail is on its
+history row. R-BTN-122 governs a repeated host-side end.
 
 | End | Status | When | Failed attempt |
 |---|---|---|---|
 | `done` | `completed` | the course's last leg is done: the ticket is at an end station, or the latest snapshot shows it closed as done | no |
 | `suspended:<station>` | `completed` | the holder stops at the station reached (R-BTN-40, R-BTN-71) | no |
 | `released:stale-board` | `released` | re-verification from git fails (R-BTN-5, R-BTN-34); the ticket was withdrawn or dropped from the board (R-BTN-147) | no |
-| `released:host-placement` | `released` | the executor could not place the leg or source session (R-BTN-107); the claim rests where the leg started | no |
+| `released:host-placement` | `released` | a session failed before `placed` and `ready`, or API 1 reported a placement failure (R-BTN-107); the claim rests where the leg started | no |
+| `released:host-setup` | `released` | a session failed after `placed` but before `ready`, or the executor reported `lost` after `ready` (R-BTN-107); the claim rests where the leg started | no |
 | `released:host-check` | `released` | a host check prevented the leg from running (R-BTN-107); the claim rests where the leg started | no |
 | `released:unsupported` | `released` | the reader does not support a required protocol entry; the claim rests where the leg started, and a run already started still counts for `max_runs` (R-BTN-63) | yes, retried (R-BTN-23) |
 | `released:cannot-finish:transient` | `released` | the environment failed; also an untyped exception, a retryable course `interrupt` type, a `close` that failed three times (R-BTN-72), a session that could not be reattached, an invalid blocked end (R-BTN-126) | yes |

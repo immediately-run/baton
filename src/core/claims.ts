@@ -1890,8 +1890,8 @@ export class Claims {
    *  reported, and the run's recorded inputs (the ticket's version and its read's digest among
    *  them, `leg_run_inputs`). `end` is the claim's end reason once the claim ended. */
   runsOf(ticketId: string, leg: string, sessionLink: SessionLinkView) {
-    const runs = this.rows<{ claim_id: number; seq: number; leg: string; contract_leg: string | null; run_id: string | null; head_sha: string | null; from_station: string; started_at: number; finished_at: number | null; abandoned_at: number | null; session_url: string | null; session_incarnation: number | null; snapshot_sha: string; course_id: string | null; status: string; end_reason: string | null; ended_at: number | null; runner_id: number; contract_version: number | null; contract_course_version: number | null; course_source_json: string | null }>(
-      `SELECT l.claim_id, l.seq, l.leg, l.contract_leg, l.run_id, l.head_sha, l.from_station, l.started_at, l.finished_at, l.abandoned_at, l.session_url, l.session_incarnation,
+    const runs = this.rows<{ claim_id: number; seq: number; leg: string; contract_leg: string | null; run_id: string | null; head_sha: string | null; from_station: string; started_at: number; ready_at: number | null; finished_at: number | null; abandoned_at: number | null; session_url: string | null; session_incarnation: number | null; snapshot_sha: string; course_id: string | null; status: string; end_reason: string | null; ended_at: number | null; runner_id: number; contract_version: number | null; contract_course_version: number | null; course_source_json: string | null }>(
+      `SELECT l.claim_id, l.seq, l.leg, l.contract_leg, l.run_id, l.head_sha, l.from_station, l.started_at, l.ready_at, l.finished_at, l.abandoned_at, l.session_url, l.session_incarnation,
               c.snapshot_sha, c.course_id, c.status, c.end_reason, c.ended_at, c.runner_id, l.contract_version, l.contract_course_version, c.course_source_json
        FROM claim_legs l JOIN claims c ON c.id = l.claim_id
        WHERE c.ticket_id = ? AND (l.leg = ? OR l.contract_leg = ?) ORDER BY l.claim_id, l.seq`, ticketId, leg, leg);
@@ -1912,7 +1912,7 @@ export class Claims {
         return {
           run: ordinal + 1,
           claim: r.claim_id, runner: r.runner_id, seq: r.seq, leg: r.leg, contract_leg: r.contract_leg ?? r.leg,
-          run_id: r.run_id, from: r.from_station, started_at: r.started_at,
+          run_id: r.run_id, from: r.from_station, started_at: r.started_at, ready_at: r.ready_at,
           ended_at: r.finished_at ?? r.abandoned_at ?? null,
           end: r.status === 'active' ? null : r.end_reason,
           snapshot_sha: r.snapshot_sha, head_sha: r.head_sha,
@@ -2039,12 +2039,6 @@ export class Claims {
     if (g.legs.get(leg)?.reconciles && (run || c.offered_leg !== leg || !this.c.outsideWork?.displaced(c.ticket_id))) {
       throw offGraph(`${leg} can only start from its own evidence claim`);
     }
-    // R-BTN-153 (B-175): an arrival at a station the owners' conclusions map holds is the check
-    // command's verdict or the agent's word — only the command's may be a success. The arrival
-    // alone is judged: a finished leg's `reached`, never the station a leg merely leaves (a
-    // departure reaches nothing — a claim resting at a success-mapped station must be able to
-    // start the leg out of it, round 1, finding 1).
-    if (run) this.checkVerdict(repo, c.course_id, at, b.exit_status, false);
     const max = g.legs.get(leg)!.maxRuns;
     if (max != null) {
       const ran = this.legsRan(c.start_path, claimId, c.ticket_id);
@@ -2200,14 +2194,6 @@ export class Claims {
       // stale-board (R-BTN-35) before the runner's own end arrives: that completion is the
       // truth, recorded as such, and the release it no longer needs is withdrawn.
       if (c.status === 'released' && c.end_reason === 'released:stale-board' && e.status === 'completed' && this.gitEnded(c.ticket_id, c.id)) {
-        // R-BTN-153 (B-175, round 1, finding 2): this branch re-completes the holder's end just
-        // as the direct path below records it, so a `done` arrival meets the same verdict here —
-        // an agent's `done` toward a success-mapped station (or one the map does not name) is
-        // refused on this path too, never recorded completed and later confirmed as a green
-        // verdict. The station judged is the end's own (the release has already given the running
-        // leg up, so the claim's graph state is not the arrival's word); a suspension concludes
-        // nothing and is recovered as before.
-        if (e.end_reason === 'done') this.checkVerdict(repositoryOf(c.ticket_id), c.course_id, e.reached ?? c.station, e.exit_status, true);
         this.exec(`UPDATE claims SET status = 'completed', ended_at = ?, end_reason = ?, end_detail = ?, ended_at_sha = ?, end_observation = ? WHERE id = ?`,
           this.c.now(), e.end_reason, e.detail, e.ended_at_sha ?? '', this.handedOut(repositoryOf(c.ticket_id)), c.id);
         this.exec(`UPDATE messages SET status = 'expired' WHERE to_runner_id = ? AND kind = 'release' AND status IN ('pending','delivered')
@@ -2271,11 +2257,6 @@ export class Claims {
       }
     }
     else if (e.status === 'completed') this.checkOutputValues(repositoryOf(c.ticket_id), e.outputs);
-    // R-BTN-153 (B-175): a `done` end's `reached` is what the owners' conclusions map reads
-    // (R-BTN-115), so a success-mapped one is the check command's alone. A suspension rests
-    // where the claim already stands and concludes nothing, as a release does (§10) — neither
-    // reaches a station, so neither is held to the command's verdict (round 1, finding 1).
-    if (e.end_reason === 'done') this.checkVerdict(repositoryOf(c.ticket_id), c.course_id, reached, e.exit_status, true);
     // B-134: the ending claim's leg-end scope audit, likewise — the actions outside the claim's
     // ticket scope raise their findings (and their hold) in this transaction, and the report's
     // dropped count is logged `scope-invalid`, never a refusal.
@@ -2358,39 +2339,6 @@ export class Claims {
     const item = this.item(c.ticket_id);
     this.finish(claimId, c.ticket_id, 'released', 'released:cannot-finish:transient', `runner:${runnerId}`,
       { detail: `invalid-prerequisite: ${ref.slice(0, 100)} is not declared`, reached: item?.station?.station ?? null, finished: false, evidence: null, next: null });
-  }
-
-  /**
-   * R-BTN-153 (B-175): in a course the owners' `checks` map names, the station an arrival reaches
-   * is the check command's verdict or the agent's word — and only the command's may be a success.
-   * An advance or completed end arriving at a station the map holds `success` carries the check
-   * command's `exit_status: 0` (an agent's `baton-leg-result` or channel `done` carries none, so
-   * it reaches only `failure` or `timed_out` stations, and no conclusion passes a required check
-   * but a command's green exit). A `0` belongs to the success station alone, and a timeout or an
-   * `exec` error — which has no exit status — to `timed_out`, or to `failure` where none is
-   * mapped. A `done` end (`done` ends alone queue a conclusion, R-BTN-115) may not rest at a
-   * station the map does not name — an agent's done reaches only `failure` or `timed_out`
-   * stations, and a station the map does not name is neither (round 1, finding 3). An advance's
-   * arrival at an unmapped station is a course's ordinary travel — the map names end stations,
-   * not every one a leg passes through — and is not constrained here.
-   */
-  private checkVerdict(repo: string, courseId: string | null, station: string, exitStatus: number | null, done: boolean): void {
-    const conclusions = (courseId ? this.c.admin.checkMap(repo)[courseId] : undefined)?.conclusions;
-    if (!conclusions) return;
-    const conclusion = conclusions[station];
-    if (conclusion === undefined) {
-      if (done) throw new BatonError('invalid-params', `exit_status: ${station} is not a station the owners' checks map names, and a done end of a mapped course rests only at one it does — only a failure or timed_out station is the agent's to reach (R-BTN-153)`);
-      return;
-    }
-    if (conclusion === 'success') {
-      if (exitStatus !== 0) {
-        throw new BatonError('invalid-params', `exit_status: ${station} is mapped success, and only the check command's exit status reaches it — carry exit_status: 0 (R-BTN-153)`);
-      }
-    } else if (exitStatus === 0) {
-      throw new BatonError('invalid-params', `exit_status: 0 reaches the station mapped success, not ${station} (mapped ${conclusion}) (R-BTN-153)`);
-    } else if (conclusion === 'timed_out' && exitStatus != null) {
-      throw new BatonError('invalid-params', `exit_status: ${exitStatus} is a command's exit, but ${station} is mapped timed_out — a timeout or exec error, which carries no exit status, reaches it (R-BTN-153)`);
-    }
   }
 
   /**
@@ -2526,7 +2474,7 @@ export class Claims {
    */
   private restingAt(c: HeldClaim, e: End): { reached: string; finished: boolean } {
     const g = c.course_id ? this.stations.graph(repositoryOf(c.ticket_id), c.course_id) : null;
-    if (e.end_reason === 'released:host-placement' || e.end_reason === 'released:host-check' || e.end_reason === 'released:unsupported') {
+    if (e.end_reason === 'released:host-placement' || e.end_reason === 'released:host-setup' || e.end_reason === 'released:host-check' || e.end_reason === 'released:unsupported') {
       const canonical = (station: string) => (g ? resolveStation(g, station) : null) ?? station;
       const station = canonical(c.station);
       if (e.reached != null && canonical(e.reached) !== station) {
@@ -2607,7 +2555,8 @@ export class Claims {
       const f = this.legFacts(claimId, run.leg, run.run_id);
       // B-257: a finished run's end detail and evidence ride its row, so the ticket's history
       // shows what a person confirms (a `delivered` answer's commit and its tests) beside it.
-      const shown = opts.finished && opts.detail ? { end_detail: opts.detail, ...(opts.evidence ? { evidence: opts.evidence } : {}) } : {};
+      const shown = opts.detail && (opts.finished || reason === 'released:host-setup' || reason === 'released:host-placement')
+        ? { end_detail: opts.detail, ...(opts.finished && opts.evidence ? { evidence: opts.evidence } : {}) } : {};
       this.c.history.record(f.ticket, { kind: opts.finished ? 'leg-finished' : 'leg-abandoned', ...f.row, reached, next_leg: opts.next ?? null, detail: { end_reason: reason, ...shown } });
     }
     // R-BTN-62: only a later reading can confirm this end. R-BTN-90: the deadline dies with it.
