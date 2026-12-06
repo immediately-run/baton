@@ -1039,7 +1039,6 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
         || (position.station === 'pr-open' && hasDraft && (gate === 'open' || gate === 'red'))
         || (queued === 'merge' && (placed.next_leg === 'run-tests' || placed.next_leg === bounds.back))
         || (queued === 'run-tests' && placed.next_leg === 'merge')
-        || (queued === bounds.back && (placed.next_leg === 'run-tests' || placed.next_leg === 'merge'))
         || queued === 'adjudicate' || placed.next_leg === 'adjudicate')) {
       placed.next.push({ leg: queued, state: 'waiting', waiting_on: 'exhausted' });
     }
