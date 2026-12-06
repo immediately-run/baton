@@ -19,16 +19,25 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 ## Changelog
 
 - **2026-12-06 — A question for the owner is a person's leg (owner-question routing).**
-  Rules changed: R-BTN-116, R-BTN-83, R-BTN-72, R-BTN-69, R-BTN-195, R-BTN-163, R-BTN-131.
+  Rules changed: R-BTN-116, R-BTN-63, R-BTN-83, R-BTN-71, R-BTN-72, R-BTN-69, R-BTN-195, R-BTN-160, R-BTN-163, R-BTN-131.
   R-BTN-116: a person's leg's own `options`; `question_from`, which builds the question from an
-  inline `std:review-question@1` output; a runner leg's finishing result may name a person's leg
-  as its next leg, which Baton queues with `next_source: baton` and never offers to a runner.
-  R-BTN-83 and R-BTN-72: the only next leg a result may name is a person's; R-BTN-83's *An arrival
-  that queues nothing* queues the station's person's leg, else raises `baton.missing-next`, which
-  no rule had named. R-BTN-69: §5.2's `options`, `question_from` and `needs_person` rows. R-BTN-195:
-  `needs_person`. R-BTN-163: core's own decisions are the only owner decisions. §4.4: which
-  questions are stored is R-BTN-116's, and `stations[].decisions` leaves the board post (a post
-  carrying it is accepted with it dropped and logged `decisions-dropped`, §13's events). R-BTN-131:
+  inline `std:review-question@1` output; *Which question*, the order of a question's sources
+  (built from an output, an `error.needs-person`'s message, "what next?", else posted), Baton's
+  own question's id, and its text served from the record (§13's `ticket_questions` gains `source`
+  and `run_id`; §14's Needs-you read serves `source`, `text` and option labels); a runner leg's
+  finishing `advance` may name a person's leg as `next`, which Baton queues with `next_source:
+  baton` and never offers to a runner. R-BTN-63: the finishing `advance` carries `next?`, and an
+  arrival that queues a person's leg needs no selection. §6.6 rule 1: no `advance` starts a leg
+  while a person's leg is queued. R-BTN-83 and R-BTN-72: the only next leg a result may name is a
+  person's; R-BTN-83's *An arrival left with nothing queued*: a holder's end after an arrival
+  with no leg queued and no verdict queues the station's person's leg, else leaves a want and
+  raises `baton.missing-next`, which no rule had named; R-BTN-71 points to it. R-BTN-69: §5.2's
+  `options`, `question_from` and `needs_person` rows. R-BTN-195: `needs_person`, an
+  `error.needs-person` that holds nothing, spends no attempt and queues the person's leg;
+  R-BTN-160's `interrupt` row and §9.4's `released:cannot-finish:spec` row point to it. R-BTN-163:
+  core's own decisions are the only owner decisions. §4.4: which questions are stored is
+  R-BTN-116's, and `stations[].decisions` leaves the board post (the migration below drops an
+  older sync's). R-BTN-131:
   `create-pr` gains the person's leg `decide` (`docs/standard-courses.mdx`), and its review-rounds,
   review, no-push fix and unreachable-gate questions move onto it. The proposal is
   [`spec/proposals/owner-question-routing.md`](proposals/owner-question-routing.md); the tickets are
@@ -39,7 +48,16 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
   now (Recommended)"; D4 "Queue the person leg (Recommended)"; D5 "Build Part 4 now
   (Recommended)"; D6 "Migrate open questions (Recommended)" (the migration is under *Migrations
   the implementation still carries*). The result-named person's leg is the interim before the
-  selector: it retires when R-BTN-205 is built (B-351).
+  selector: it retires when R-BTN-205 is built (B-351). Review round 1 (an adversarial reviewer
+  on the whole diff) found three blocking faults, all fixed: the finishing `advance` carried no
+  `next` or verdict, so the no-next rule fired on every arrival (now evaluated at the holder's
+  end); `needs_person` sat on R-BTN-160, R-BTN-122 and R-BTN-71 unamended (now one home in
+  R-BTN-195, the others pointing to it); and §6.6 rule 1 let a verdict's `run` start `fix` while
+  `decide` was queued. Its should-fix findings were fixed too: one order for a question's
+  sources, the question's text and labels in §13 and §14, the unreachable gate's waiver, who
+  queues `decide` at the round limit (`adjudicate` leaves `create-pr` with B-524),
+  `decisions-dropped` given one home in the migration, the vocabulary page, and B-456's head
+  binding.
 - **2026-12-06 — Claim check verdicts and the forge-check policy knob leave (B-503).**
   Rules changed: R-BTN-153 (advance and end ignore legacy `exit_status`) and R-BTN-188 (current policy reads omit
   `outbox.forge-check` without rewriting stored versions or their hashes). The conclusions map no
@@ -4924,11 +4942,12 @@ working until the stated condition holds, then removes it.
   the ticket's station, with the same question: a review question's options become `fix-<i>`,
   `review-rounds`' `round` and the fix question's `review` become `retest`, `merge` becomes
   `accept`, `run-tests-unreachable`'s `skip` becomes `retest` with the gate waived, and `fix`
-  stays `fix`. `owner` and `park` have no option: an answer choosing either before the cut-over
-  is applied as an owner hold. An answered decision is history and moves nothing. The sync stops
-  posting `stations[].decisions`, and Baton drops what an older sync posts (§4.4) until no post
-  has carried one for 30 days; `ticket_decisions` then holds core's own decisions alone
-  (R-BTN-163).
+  stays `fix`; `owner` and `park` have no counterpart and are left out. An answered decision is
+  history and moves nothing: a ticket an earlier `park` answer held stays held. The sync stops
+  posting `stations[].decisions`. Baton accepts the rest of a post from an older sync that still
+  carries one, drops the `decisions` and logs `decisions-dropped`, until no post has carried one
+  for 30 days; it then refuses such a post `invalid-params`, and `ticket_decisions` holds core's
+  own decisions alone (R-BTN-163).
 - **Runner-distrust state (2026-11-24, B-189).** A heartbeat's `protection` is accepted and
   ignored, never refused, until no request has carried it for 30 days, then refused
   `invalid-params`. A migration drops the `protection_reports` table (the spec's

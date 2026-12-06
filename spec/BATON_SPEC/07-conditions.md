@@ -28,7 +28,7 @@ Not built either, each a design its rule below still states:
 
 ### 7.1 Raising a condition
 
-- **R-BTN-160 (conditions: typed, declared, raised by any leg).** `status: built B-55`
+- **R-BTN-160 (conditions: typed, declared, raised by any leg).** `status: partly B-55 B-523`
   - **Type.** A condition is a typed event that a running leg raises. Its type matches
     `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)*$` and is at most 64 characters long. The dots form a
     hierarchy: `hitl.spec-contradiction` is a `hitl`, so a declaration for `hitl` covers it.
@@ -82,7 +82,7 @@ Not built either, each a design its rule below still states:
 
     | Disposition | What follows the raise |
     |---|---|
-    | `interrupt` | The leg ends `released:cannot-finish:<class>` with `error: {type, message}`, `message` free text under §12.3. The retry policy routes the ticket (R-BTN-122). |
+    | `interrupt` | The leg ends `released:cannot-finish:<class>` with `error: {type, message}`, `message` free text under §12.3. The retry policy routes the ticket (R-BTN-122), except an `error.needs-person` R-BTN-195 routes to a person's leg. |
     | `suspend` | The raise is recorded and returns; the condition stays open under Needs you (R-BTN-163), and nothing waits on it |
     | `notify` | The raise is recorded and returns at once, and the leg goes on |
 
@@ -131,12 +131,14 @@ Not built either, each a design its rule below still states:
     its trace in the leg log (R-BTN-128). The executor's brief carries the flag as a hint
     (R-BTN-107).
   - **A leg that needs a person routes to one.** A leg may declare `"needs_person": <leg>`, a
-    person's leg (R-BTN-116) of the same course. Its `error.needs-person`, raised where that
-    person's leg leaves the station the ticket rests at, ends the claim as a suspension there
-    (R-BTN-71), not a failed attempt (R-BTN-122), and queues the person's leg in the
-    transaction that accepts the end, `next_source: baton` (R-BTN-83). The question is the
-    end's `detail` (§9.4), with the person's leg's own options. Raised anywhere else, or by a
-    leg that declares no `needs_person`, it is recorded as R-BTN-160 says.
+    person's leg (R-BTN-116) of the same course. Its `error.needs-person`, raised in a run that
+    started where that person's leg leaves, ends the claim `released:cannot-finish:spec` as
+    R-BTN-160 says, resting at the run's departure (§9.4), but it is no failed attempt and sets
+    no hold: the retry policy never sees it (R-BTN-122), and Baton queues the person's leg in
+    the transaction that accepts the end, `next_source: baton` (R-BTN-83), in place of the leg
+    that raised it. The question is the error's `message` (R-BTN-116). Raised in any other run,
+    or by a leg that declares no `needs_person`, it is a non-retryable failure as R-BTN-122
+    says.
   - **The raise.** `interact` is refused on the channel with the reason when the leg is
     autonomous, has no `deadline_s` (R-BTN-167), or its run has no session link Baton holds
     (R-BTN-113). Baton sets the condition's `url` to that link, `claim_legs.session_url`, and

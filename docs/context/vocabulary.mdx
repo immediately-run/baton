@@ -144,8 +144,9 @@ precedence, every other that applies listed beside it as a reason; the Tickets s
 Ready, Running, Blocked, Unconfirmed, Closed today — group them (§11.4).
 
 **Person leg, question.** The one way a course waits on a person: a leg no runner runs, which
-arrives when a person answers it with a `std:decision@1`. Its question — the id, the link, the
-options — is what the ticket source posts for it, and Needs you (the debugger's list; the
+arrives when a person answers it with a `std:decision@1`. Its question — the id, the text, the
+options — is one Baton builds (from the asking leg's output, an `error.needs-person`'s message,
+or "what next?") or else one the ticket source posts, and Needs you (the debugger's list; the
 dashboard's Conditions screen) holds it until it is answered or expires (R-BTN-116).
 
 **Autonomous leg, interaction request.** An autonomous leg never asks for a person and fails

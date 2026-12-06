@@ -1,6 +1,6 @@
 ---
 id: B-525
-status: available
+status: deferred
 topics: [baton]
 owns: {}
 prs: []
@@ -9,7 +9,7 @@ depends_on: [B-521, B-447]
 tags: [roadmap-item]
 project: baton
 repos: [baton]
-description: B-394, B-400, B-56, B-371 and B-492 rest closed at fixed with an unasked owner question. Once decide is live, the owner adopts each at its station with decide next. The owner's act, never a leg's.
+description: B-394, B-400, B-56, B-371 and B-492 rest closed with an owner question nobody asked. Once decide is live, the owner adopts each at its station with decide next. The owner's act, never a leg's, so it is deferred and no runner claims it.
 ---
 
 **Brief:** [the 2026-12-06 handoff](../docs/plans/handoff-2026-12-06-owner-question-routing.mdx), written by the bering session at the owner's request, asks for a ticket for "the reopening of the stranded tickets", and says reopening them is the owner's.
@@ -24,7 +24,7 @@ B-394, B-400, B-56, B-371 and B-492 rest at `suspended:fixed` with no next leg, 
 
 ## What to do (the owner, or a session the owner grants it)
 
-For each ticket: `baton ticket adopt <ticket> --at <station> --next decide` (B-447), or by hand where adopt is not yet built. B-400 and B-371 wait at `reviewed`, where their review asked; B-394, B-56 and B-492 at `fixed`. Then answer each `decide` from Needs you.
+For each ticket: `baton ticket adopt <ticket> --at <station> --next decide` (B-447), or by hand where adopt is not yet built. B-400 and B-371 wait at `reviewed`, where their review asked; B-394, B-56 and B-492 at `fixed`. Then answer each `decide` from Needs you. An adopt is no run, so no review output builds the question: `decide` offers plain `fix`, `retest` and `accept`, and the owner reads the question in the ticket's last review on the PR (B-400, B-371) or in the fix's hand-off (B-394, B-56, B-492).
 
 ### Exit criteria
 
@@ -41,8 +41,6 @@ An owner's act on the live Baton: no leg runs it.
 
 ## Status
 
-_filed 2026-12-06._
-
-## Status
-
 _filed 2026-12-06 from the owner-question routing handoff. The id is the next free number by the scan, starting at B-521 to leave room for tickets another session filed the same day._
+
+_deferred 2026-12-06: the reopen is the owner's act, never a runner's (set by hand: `dibber set` does not find `.mdx` tickets)._

@@ -9,12 +9,12 @@ depends_on: [B-521]
 tags: [roadmap-item]
 project: baton
 repos: [baton]
-description: error.needs-person from a leg declaring needs_person ends the claim as a suspension and queues that person leg with the end's detail as the question; create-pr's fix declares decide and stops proceeding on a guess. D5 of the owner-question routing proposal.
+description: error.needs-person from a leg declaring needs_person, raised where that person leg leaves, holds nothing, spends no attempt and queues the person leg with the error's message as its question; create-pr's fix declares decide and stops proceeding on a guess. D5 of the owner-question routing proposal.
 ---
 
 **Brief:** the owner, 2026-12-06 (in the owner-question routing session), deciding D5 of [the proposal](../spec/proposals/owner-question-routing.md): "Build Part 4 now (Recommended)".
 
-**Spec:** [R-BTN-195](../spec/BATON_SPEC/07-conditions.md#sec-7-1) (*A leg that needs a person routes to one*), [R-BTN-160](../spec/BATON_SPEC/07-conditions.md#sec-7-1), [§5.2](../spec/BATON_SPEC/05-courses.md#sec-5-2)'s `needs_person` row, `create-pr`'s `fix` in [the standard courses](../docs/standard-courses.mdx).
+**Spec:** [R-BTN-195](../spec/BATON_SPEC/07-conditions.md#sec-7-1) (*A leg that needs a person routes to one*), [R-BTN-160](../spec/BATON_SPEC/07-conditions.md#sec-7-1)'s `interrupt` row, [§9.4](../spec/BATON_SPEC/09-claims.md#sec-9-4)'s `released:cannot-finish:spec` row, [R-BTN-116](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-4) (*Which question*), [§5.2](../spec/BATON_SPEC/05-courses.md#sec-5-2)'s `needs_person` row, `create-pr`'s `fix` in [the standard courses](../docs/standard-courses.mdx).
 
 **Depends on:** B-521.
 
@@ -25,8 +25,8 @@ A leg that cannot go on without a person raises `error.needs-person`, which reco
 ## What to build
 
 1. **Course file.** A runner leg may declare `needs_person: <leg>`, a `kind: person` leg of the same course (validator).
-2. **Core.** An `error.needs-person` end from such a leg, at a station that person's leg leaves, ends the claim as a suspension there, not a failed attempt (no retry-policy count, no hold), and queues the person's leg, `next_source: baton`, with the end's `detail` (at most 200 characters) as its question and the leg's own options. Anywhere else it is recorded as R-BTN-160 says.
-3. **`create-pr`.** `fix` declares `"needs_person": "decide"`. `fix.md` (both copies, `src/defaults/courses/create-pr/` and `.baton/courses/create-pr/legs/`): when the question tool is unavailable or denied, or the question is dismissed, the agent ends with the owner's question instead of noting it in the PR body and proceeding, as a last line `needs-person <question>`; the stub ends the leg `error.needs-person` with that line as the detail, after pushing any finished work. S-BTN-222's test changes with it.
+2. **Core.** An `error.needs-person` from such a leg, in a run that started where that person's leg leaves, still ends the claim `released:cannot-finish:spec`, resting at the run's departure, but the retry policy never sees it: no attempt counts, no hold is set, and the person's leg is queued in place of the raising leg, `next_source: baton`, with the error's `message` (§12.3's free text) as its question and the leg's own options. In any other run, or from a leg with no `needs_person`, it is a non-retryable failure as before.
+3. **`create-pr`.** `fix` declares `"needs_person": "decide"`. `fix.md` (both copies, `src/defaults/courses/create-pr/` and `.baton/courses/create-pr/legs/`): when the question tool is unavailable or denied, or the question is dismissed, the agent ends with the owner's question instead of noting it in the PR body and proceeding, as a last line `needs-person <question>`; the stub ends the leg `error.needs-person` with that question as the error's message, after pushing any finished work. S-BTN-222's test changes with it.
 
 ### Exit criteria
 
@@ -36,16 +36,12 @@ A leg that cannot go on without a person raises `error.needs-person`, which reco
 
 ### Trust
 
-The question is the end's `detail`: a leg's text under §9.4's bound and the untrusted-text rule, drawn as text. It cannot choose an outcome: the options are the course's.
+The question is the error's `message`: a leg's text under §12.3's bound and the untrusted-text rule, served from the recorded end and drawn as text. It cannot choose an outcome: the options are the course's.
 
 ### Invariants
 
 - An `error.needs-person` routed to a person's leg is never a failed attempt.
 - A leg that declares no `needs_person` behaves as before.
-
-## Status
-
-_filed 2026-12-06._
 
 ## Status
 

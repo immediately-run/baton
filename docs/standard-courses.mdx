@@ -92,8 +92,12 @@ Two things in `create-pr` run without an agent (2026-10-24):
   does not restore spent rounds. Reviews of retired PRs count as history, not as verdicts on
   the replacement. Their completion time cannot move the replacement back to `reviewed` or
   let it bypass its gate. When current verdict timestamps tie, the later recorded run takes precedence.
-  At the course's limit (three by default), the ticket waits on `decide` (below) at `reviewed` if
-  changes remain, or at `fixed` once the pushed head passes its gate. The gate reuses a recorded
+  At the course's limit (three by default), the leg that would start another round names
+  `decide` (below) instead: the review whose verdict spends the last round and asks for changes
+  reaches `reviewed` and names it, and a green `run-tests` at `fixed` with no round left names
+  it rather than `review`. `adjudicate`, which waited at the limit on the owner's answer, has
+  nothing left to wait on: `accept` reaches `adjudicated` itself, and B-524 removes the leg.
+  The gate reuses a recorded
   verdict for that head and default-branch commit. No runner is offered the ticket while it
   waits, and no agent reproduces anything. `accept` merges, `retest` grants exactly one more
   review round, and `fix` runs a fix first, then `run-tests`, then that one `review`. At `fixed`
@@ -137,11 +141,11 @@ review or a fix finds only the owner's findings open. No runner is offered it. A
 answers `owner` reaches `reviewed` and names `decide` as its next leg. A `fix` that finds only the
 owner's findings open and pushes nothing reaches `fixed` and names `decide`, rather than ending
 with no next leg. Baton queues `decide` in the transaction that accepts the arrival, so no `fix`
-runs before the question exists. Any other leg that ends at `reviewed`, `fixed` or `adjudicated`
-naming no next leg queues `decide` as well, asking "what next?"
+runs before the question exists. A claim that ends after any other arrival at `reviewed`, `fixed` or
+`adjudicated` with no next leg queued and no verdict queues `decide` as well, asking "what next?"
 ([R-BTN-83](../spec/BATON_SPEC/05-courses.md#sec-5-3)), so the ticket never reads as closed
 there. `fix` declares `"needs_person": "decide"`: a fix that needs the owner's answer and cannot
-get it in its session ends with `error.needs-person` and the question as the end's detail, rather
+get it in its session ends with `error.needs-person`, the question as the error's message, rather
 than noting the question in the PR body and proceeding; Baton queues `decide` with that question
 ([R-BTN-195](../spec/BATON_SPEC/07-conditions.md#sec-7-1)). B-231's no-push check still blocks a fix that had ordinary
 findings to address and addressed none.
@@ -194,7 +198,7 @@ anyone else pushes is a push like any other and re-opens the gate. A change to t
 commit invalidates the previous verdict even without a PR push or after approval. A refreshed
 green verdict resumes the merge path without a new review; red routes to `fix`. A retest at
 `adjudicated` adds a step there, after the owner's answer. Before starting the merge agent, the
-stub also tests the live home candidate unless Baton recorded the owner's `skip` waiver. A conflict
+stub also tests the live home candidate unless Baton recorded the owner's waiver (below). A conflict
 at this preflight or in a retest at `reviewed` or `adjudicated` records a red conflict marker and
 queues `fix` without starting the merge agent or holding the ticket. The resolution is a merge on
 the PR branch, and the fix records the prior review head and resolution commit. The new head goes through testing
@@ -215,7 +219,9 @@ ticket with PRs both at home and elsewhere passes only when the home marker and 
 CI are both green. With no PR branch at home and a `repos:` naming another repository, the stub
 runs nothing and leaves no marker: it suspends with `review` next, and the sync places the ticket
 from that CI. Only a ticket with several PRs at home, which the gate cannot choose between,
-waits on the owner's `decide`, whose `retest` waives the gate for it.
+waits on the owner's `decide`. A `retest` answer to that question is the owner's waiver: it
+reaches `fixed`, where the gate passes without testing and a `review` follows, and the merge
+preflight skips the live home candidate.
 {/* Open: this wait also arises at `pr-open`, which `decide` does not leave (D1: from `reviewed`,
     `fixed`, `adjudicated`). The owner decides whether `decide` also leaves `pr-open`. */}
 

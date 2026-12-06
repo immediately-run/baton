@@ -34,17 +34,17 @@ depends_on:
 
 ### What to build
 
-1. **The provisional queued leg.** An end or a suspension carrying `(reached, next)` stores `next` as the ticket's queued leg with `next_source: holder`, provisional. The next snapshot's posted pair confirms it (a `position-confirmed` history row) or replaces it (a `position-replaced` discrepancy with both values, then git's).
+1. **The holder's `next`.** The only next leg a finishing result may name is a person's leg leaving `reached` (R-BTN-83, R-BTN-116), which Baton queues in the transaction that accepts the arrival, `next_source: baton` (B-521 builds it). No other `next` is stored, so no provisional queued leg is kept for a snapshot to confirm or replace.
 2. **The owner's re-route.** `POST /v1/owner/{repository}/tickets/{ticket}/route {leg}` and `baton owner route`: a leg leaving the ticket's station, stored in `ticket_overrides.route_leg` and `route_station` (item 3's migration). It wins over the posted pair until the station changes. The snapshot or advance that moves the ticket clears it and logs `route-overridden`. History row `re-routed`.
 3. **Held positions by kind (R-BTN-83).** The new migration that adds `route_leg` and `route_station` also adds `ticket_overrides.override_kind` (`route`, `choice`, `timer`, `retry`, `cancel` or `outbox`, §13.6) and widens `ticket_stations.next_source` past `0013_stations.sql`'s four values; the queued leg an override holds carries its kind as `next_source`. This ticket writes only `route`. One write-and-clear path in `src/core/` serves every kind, so B-11 (`retry`), B-63 (`choice`), B-61 (`timer`), B-65 (`cancel`) and B-64 (`outbox`) add a kind, not a mechanism. Every held position is in the ticket's history and the owner-state export (R-BTN-88).
 4. **The `route:<leg>` restart of `baton.retries`** (R-BTN-163): re-routes to a leg leaving the station and clears the hold. Whichever of this ticket and B-56 lands second wires it: before B-56, `route` with a `leg` on R3-1257's `resolve` of a `baton:retries` decision; after it, `baton owner resolve <ticket> route:<leg>`.
-5. **The runner:** a leg result whose pair is not an edge suspends at the leg's `from` before Baton is called.
+5. **The runner:** a leg result whose `reached` is not an outcome of the leg suspends at the leg's `from` before Baton is called; a `next` that is not a person's leg leaving `reached` is ignored and logged (R-BTN-72).
 6. **The model:** the same in `model/baton.qnt`, with `@impl`/`@model` links.
 
 ### Tests
 
 - S-BTN-47's positions and re-route cases, on both hosts.
-- `positions.test.ts`: confirmation, replacement, re-route and its clearing, and `override_kind` written and cleared with the station change.
+- `positions.test.ts`: re-route and its clearing, and `override_kind` written and cleared with the station change.
 
 ### Exit criteria
 
@@ -64,3 +64,5 @@ _(2026-11-02: the spec restructure's part 3 (B-166, the PR `spec-restructure-han
 _(2026-11-20: the spec simplification of 2026-11-19 (baton#299; `spec/BATON_SPEC_HISTORY.md`, that date) moved the unbuilt parts of the design this ticket builds out of the section files, with their rule ids, to proposal pages: the owner's route is under "Other reads and owner routes" in [the tables-and-routes proposal](../spec/proposals/data-model-and-api.md). Each rule keeps its id and a line in its section, which links the page. The pull request that builds this ticket moves the rules it builds back into the section files, and the scenarios and gates it makes pass back into [the verification section](../spec/BATON_SPEC/15-verification.md#sec-15), in the same change. The plan above is unchanged.)_
 
 _(2026-11-27: R-BTN-205 ([B-351](B-351.mdx)) moves the choice of a ticket's next leg to the course's selector: readiness, the holder's `next`, posted next legs and `baton.missing-next` retire, and `next_source` is `selector`, `baton` or `owner`. Read this ticket's next-leg clauses against R-BTN-205 before claiming.)_
+
+_(2026-12-06: rules re-read: R-BTN-83, R-BTN-72, R-BTN-163)_
