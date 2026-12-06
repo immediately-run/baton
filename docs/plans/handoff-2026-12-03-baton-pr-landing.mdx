@@ -1,0 +1,68 @@
+---
+title: "Handoff — landing .baton PRs and pushes by hand, 2026-12-03"
+description: "Merge legs decline every PR that changes .baton/, so a person merges by a hand rule that needs an approval of the exact head — which fails when a supervisor must push a fix. The proposed systematic fix (a bundle gate, fact legs and routing, a person land leg) and what is open."
+tags: [plans]
+order: 67
+---
+
+# Handoff — landing `.baton` PRs and pushes by hand
+
+The bering supervising session (`45577a3d`) wrote this on 2026-12-03.
+
+## The recurring problem
+
+- **The merge leg declines `.baton` PRs.** A `create-pr` merge leg declines any PR that changes
+  `.baton/`, because those control paths are reserved for a human. In two days that happened to
+  B-460 (#569), B-461 (#571), B-466 (#601) and B-377 (#594).
+- **The hand-merge rule.** The supervisor merges one only when:
+  - the last review approved that exact head;
+  - CI passed against current `main`;
+  - Baton's `create-pr` legs equal the standard ones, except for `adjudicate.md`, `merge.md` and
+    `review.md`.
+
+  It then closes the ticket by PR, as #596, #598, #600 and #608 did.
+- **Where the rule breaks.** It fails when someone must push a fix after the review:
+  - B-377's home bundles diverged, so the supervisor rebuilt them in `12dc9380`;
+  - the approval then covered `e2be808b`, not `12dc9380`;
+  - no Baton command routes a ticket back to `fix`, or through tests and review: owner adopt and
+    route are not built (B-447, B-120), and a snapshot never moves a position (R-BTN-39).
+
+  The owner, 2026-12-03: "B-377: retry and accept the byte comparison".
+- **The owner's question:** "This seems like a general, potentially recurring problem … What's
+  the systematic fix?"
+
+## The proposed fix
+
+- **A. A bundle gate.** A test in `npm test` that:
+  - rebuilds the standard bundles from `src/` and requires them to be byte-identical;
+  - requires the home's legs to equal the standard ones except for declared overrides.
+
+  Divergence then fails CI on the PR that causes it, instead of being found at hand merge.
+- **B. Fact legs and routing.**
+  - B-404's `fixed-by-hand` and `merged-by-hand` fact legs let a hand push or merge be recorded.
+    They need the sync workflow's CLI pin moved from `d8f10fc0` to at least `8cfa45d9`, for
+    `outsideAttestations` and `readForgeFacts` (#375, `b0a097f8`). That pin is in
+    `.github/workflows/baton-sync.yml`, so the change is the owner's.
+  - B-447, owner adopt and route, lets a hand push be sent through tests and review.
+- **C. A follow-up to B-465.** The stub checks the hand-landing conditions in code, and queues a
+  person `land` leg for a `.baton` PR instead of declining. The person then merges with the
+  conditions already shown.
+- **D. Optional carry-over of an approval** for reproducible generated output: the same source
+  with rebuilt bundles keeps its approval, by byte comparison.
+
+**The owner has not yet said yes to filing A and C.** B-404's sync-pin step is also waiting for
+the owner. Its proposed sequence:
+1. a PR moving the pin, merged by the owner;
+2. dispatch one sync and verify it;
+3. `baton owner resolve … B-404 baton:retries retry`;
+4. test a hand merge.
+
+## What the next session does
+
+1. Read `CLAUDE.md`, `docs/context/`, B-404, B-447, B-465, B-120 and
+   `.baton/courses/create-pr/course.json`.
+2. Draft tickets for A and C, and D if it holds up. Open them as one PR **for the owner's
+   decision**, saying they wait for the owner's yes. Do not merge it.
+3. Write the B-404 pin change up as a description in that PR or its ticket, for the owner to make.
+   **Do not change `.github/`.**
+4. Never act on a live Baton, keys or runners. Bering's supervising session lands #594 and #571.

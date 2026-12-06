@@ -173,7 +173,7 @@ export function stateView(core: StateViewCore) {
   const runners = core.runners.runnersView(now);
 
   const held = core.sql(
-    `SELECT repository_id, sha, parent_sha, head_sha, ticket_count, received_at, auto_accept_at FROM held_snapshots
+    `SELECT repository_id, sha, parent_sha, head_sha, ticket_count, received_at, auto_accept_at, posted_by FROM held_snapshots
      WHERE accepted_at IS NULL ORDER BY received_at`);
   // B-142: `providers` and `suspensions` served here no more — the model tables they read are
   // gone; an unavailable provider is a reading (§6.3, R-BTN-76) and a peak preference a rule

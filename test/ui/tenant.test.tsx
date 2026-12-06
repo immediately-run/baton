@@ -199,23 +199,20 @@ describe('the tenant screens, part two (B-215)', () => {
     expectNoControl(container);
   });
 
-  it('/state lists the instance-wide listings V1’s Needs you drew: an unknown instance, a runner on an old client, a runner declaring no course (B-203)', async () => {
+  it('/state lists the instance-wide listings V1’s Needs you drew: a runner on an old client, a runner declaring no course (B-203)', async () => {
     mockFetch({ '/v1/admin/tenant': { ...tenant, needs_you: {
       keys: null, capacity: [],
-      instances_unknown: [{ instance: `neon:${HOSTILE}`, since: T }],
       stale_clients: [{ hostname: 'vm-a', session_name: HOSTILE, client_version: '0.9.0', recommended: '1.4.0' }],
       stale_skills_no_course: [{ id: 7, hostname: HOSTILE, session_name: 's-7' }],
     } } });
     const { container } = renderWithShell(<StateScreen {...at('tenant/state')} />, { repos });
     const needs = (await screen.findByRole('heading', { name: 'Needs an administrator' })).closest('section') as HTMLElement;
-    expect(needs.querySelector('.count')?.textContent).toBe('3');
+    expect(needs.querySelector('.count')?.textContent).toBe('2');
     const bands = [...needs.querySelectorAll('.band-warn')].map((b) => b.textContent);
-    expect(bands[0]).toContain(`Instance neon:${HOSTILE} has been unknown since 2026-11-20 12:00 UTC, and a posted leg needs what it serves`);
-    expect(bands[1]).toContain(`Runner vm-a / ${HOSTILE} runs client 0.9.0, below the recommended 1.4.0`);
-    expect(bands[2]).toContain(`Runner ${HOSTILE} / s-7 declares no course`);
+    expect(bands[0]).toContain(`Runner vm-a / ${HOSTILE} runs client 0.9.0, below the recommended 1.4.0`);
+    expect(bands[1]).toContain(`Runner ${HOSTILE} / s-7 declares no course`);
     // The hostile values are text: no element of theirs exists.
     expect(needs.querySelector('img, script')).toBeNull();
-    expect(within(needs).getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['/instances']);
     expectNoControl(container);
   });
 

@@ -3,7 +3,7 @@ title: "B-288 — Remove the mirror and the adoption machinery: mirror.ts, cutov
 id: B-288
 project: baton
 status: available
-updated: 2026-11-20
+updated: 2026-12-05
 repos:
   - baton
 tags:
@@ -16,7 +16,11 @@ topics:
   - simplification
 owns: {}
 prs: []
-depends_on: []
+depends_on:
+  - B-491
+  - B-492
+  - B-493
+  - B-494
 ---
 
 **Brief:** the spec simplification of 2026-11-19 marks adoption "Legacy, removed with its code"
@@ -111,3 +115,11 @@ item 1 (PR #299).
 _(2026-11-24: B-189's spec PR (`spec/BATON_SPEC_HISTORY.md`, the entry of 2026-11-24), on the owner's rulings of 2026-11-09 and 2026-11-24 (runners trusted, legs not) removes §12.8's `refs.*` row, `mirror` in it included, so item 2 has nothing to delete there; `policy.ts`'s `refs.*` writers, `mirror` among them, go with B-189 item 1 — whichever of the two lands second skips that part.)_
 
 _(2026-11-24: rules re-read: R-BTN-188)_
+
+_(2026-12-05: deferred on the owner's word ("split"), after five implement legs on bering each ran out the 3 h bound without a push. It is being split into smaller tickets in a following PR; until then it is not claimable.)_
+
+_(2026-12-05: split on the owner's word. Its code moves to [B-491](archive/B-491.mdx) (runner and CLI, plan step 4),
+[B-492](B-492.mdx) (the mirror), [B-493](B-493.mdx) (cutover and shadow mode) and [B-494](B-494.mdx) (the legacy kind and the
+migration, plan steps 5 and 6). What is left here, once those four are done: plan step 1, the owner's read of the
+instance, which B-494 needs before it merges; and plan step 2's deletion of `spec/BATON_SPEC/16-adoption.md` and of any
+passage the four left, with the history entry. It depends on all four, so it is not claimable until they are done.)_

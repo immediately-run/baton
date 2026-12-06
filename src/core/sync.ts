@@ -56,7 +56,7 @@ export async function board(core: BoardPostCore, repo: Repository, p: BoardPaylo
   }
 }
 
-// @model syncPost sha256:362c8c0ac008
+// @model syncPost sha256:75c17e0e35d9
 async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload, hashRows: typeof rowsFor, issuer: string | null) {
   const r = repo.id;
   // R-BTN-62: the post's number is used first, whatever becomes of the post; an older reading
@@ -90,30 +90,27 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
     // R-BTN-62: a held post's stations, paths, next legs and closures — which no commit orders —
     // are a refresh against the current head, so active-claim staleness does not stall. A held
     // post does not confirm or release a completed end (R-BTN-10).
-    core.store.transaction(() => {
+    const deadline = core.store.transaction(() => {
       requireBranchRegistryInForce(core, r, p);
       acceptObservation('snapshot-rejected');
       core.syncWants.posted(r, n, p.sha);
       const seen = normative ? refreshStations(core, r, p, n, at, null, true) : new Map<string, Seen>();
       core.claims.judge(r, n, seen, new Map(), { held: true });
-      core.store.exec('UPDATE held_snapshots SET observation = ? WHERE repository_id = ? AND sha = ?', n, r, p.sha);
+      // Reposts update the observation and poster, but never extend the first hold's deadline.
+      const known = core.sql<{ auto_accept_at: number }>('SELECT auto_accept_at FROM held_snapshots WHERE repository_id = ? AND sha = ?', r, p.sha)[0];
+      const until = known?.auto_accept_at ?? at + HELD_AUTO_ACCEPT_MS;
+      core.store.exec(`INSERT INTO held_snapshots (repository_id, sha, parent_sha, head_sha, ticket_count, received_at, auto_accept_at, observation, posted_by)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (repository_id, sha) DO UPDATE SET observation = excluded.observation, posted_by = excluded.posted_by`,
+        r, p.sha, p.parent_sha, head, ticketCount, at, until, n, issuer);
+      if (!known) event(core, r, 'snapshot-rejected', { sha: p.sha, parent_sha: p.parent_sha, head, ticket_count: ticketCount, auto_accept_at: until, posted_by: issuer }, at);
+      return until;
     });
-    // Held once per sha: a repeat (the sync re-posts every 15 minutes) changes nothing, so
-    // the first deadline stands and the dashboard lists it once. Every row is a hold against
-    // the current head (rows held against a head are deleted when it moves, below), so a row
-    // for this sha is this hold; with none, this is a new one — including a rewind to a sha
-    // the owner once accepted, whose old row went when its line became the head (R3-1223).
-    const known = core.sql<{ auto_accept_at: number }>('SELECT auto_accept_at FROM held_snapshots WHERE repository_id = ? AND sha = ?', r, p.sha)[0];
-    const deadline = known?.auto_accept_at ?? at + HELD_AUTO_ACCEPT_MS;
-    if (!known) {
-      core.store.transaction(() => {
-        core.store.exec('INSERT INTO held_snapshots (repository_id, sha, parent_sha, head_sha, ticket_count, received_at, auto_accept_at, observation) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-          r, p.sha, p.parent_sha, head, ticketCount, at, deadline, n);
-        event(core, r, 'snapshot-rejected', { sha: p.sha, parent_sha: p.parent_sha, head, ticket_count: ticketCount, auto_accept_at: deadline }, at);
-      });
-    }
     throw new BatonError('snapshot-rejected', `a rewritten history is held for the owner until ${new Date(deadline).toISOString()}; claims continue on the current head`);
   }
+  const recordRefresh = () => {
+    core.store.exec('UPDATE board_snapshots SET posted_by = ? WHERE repository_id = ? AND sha = ? AND posted_by IS NOT ?', issuer, r, p.sha, issuer);
+    event(core, r, 'snapshot-accepted', { sha: p.sha, posted_by: issuer, refresh: true }, at);
+  };
   // B-287: hash the validated reading, not its observation number. A tracker can change at
   // the same Git head. The scheduling version also invalidates this shortcut after any
   // server-side matching/position change. No incoming digest is trusted.
@@ -150,6 +147,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
         const judged = core.claims.judge(r, n, seen, core.claims.evidenceOf(r, p.attestations), { readTickets: p.read_sha === p.sha });
         if (p.read_sha === p.sha) core.claims.settleClosedHolds(r, p);
         remember();
+        recordRefresh();
         return { ok: true, unchanged: true, ...(p.read_sha === p.sha ? { tickets_upserted: 0, tickets_deleted: 0 } : {}),
           confirmed: judged.confirmed, stale_released: judged.stale_released };
       });
@@ -216,6 +214,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
       const judged = core.claims.judge(r, n, seen, core.claims.evidenceOf(r, p.attestations), { readTickets: readAtHead });
       if (readAtHead) core.claims.settleClosedHolds(r, p, terminalArrivals);
       remember();
+      recordRefresh();
       return {
         ok: true, unchanged: true,
         ...(wrote ? { tickets_upserted: wrote.upserted.length, tickets_deleted: wrote.deleted, ...(wrote.renumbered.length ? { renumbered: wrote.renumbered } : {}) } : {}),
@@ -287,10 +286,10 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
     const dropped = applyBlocks(core, r, stations, upserted, legsBefore, changed.deleted > 0, !!p.registry);
     core.conditions.missingNext(r, core.stations.missingNext(r), at);
     if (dropped.length) changed.dropped = dropped.slice(0, 100);
-    core.store.exec(`INSERT INTO board_snapshots (repository_id, sha, parent_sha, received_at, ticket_count, course_sources_json) VALUES (?, ?, ?, ?, ?, ?)
-      ON CONFLICT (repository_id, sha) DO UPDATE SET course_sources_json = excluded.course_sources_json
-      WHERE board_snapshots.course_sources_json IS NOT excluded.course_sources_json`,
-      r, p.sha, p.parent_sha, at, ticketCount, p.course_sources ? JSON.stringify(p.course_sources) : null);
+    core.store.exec(`INSERT INTO board_snapshots (repository_id, sha, parent_sha, received_at, ticket_count, course_sources_json, posted_by) VALUES (?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT (repository_id, sha) DO UPDATE SET course_sources_json = excluded.course_sources_json, posted_by = excluded.posted_by
+      WHERE board_snapshots.course_sources_json IS NOT excluded.course_sources_json OR board_snapshots.posted_by IS NOT excluded.posted_by`,
+      r, p.sha, p.parent_sha, at, ticketCount, p.course_sources ? JSON.stringify(p.course_sources) : null, issuer);
     core.store.exec('INSERT INTO board_head (repository_id, sha) VALUES (?, ?) ON CONFLICT (repository_id) DO UPDATE SET sha = excluded.sha', r, p.sha);
     // B-127: the post's signed-control record stands for the repository (the latest post's
     // word on what counts), and a post that moved the head onto unsigned control inputs —
@@ -306,7 +305,7 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
     // its sha is held afresh. So every row left is a hold against the current head. Their
     // history stays in the events.
     core.store.exec('DELETE FROM held_snapshots WHERE repository_id = ? AND (head_sha = ? OR (head_sha IS NULL AND ? IS NULL))', r, head, head);
-    event(core, r, 'snapshot-accepted', { sha: p.sha, parent_sha: p.parent_sha, ticket_count: ticketCount, ...changed, ...(accepted ? { held: true } : {}) }, at);
+    event(core, r, 'snapshot-accepted', { sha: p.sha, parent_sha: p.parent_sha, ticket_count: ticketCount, posted_by: issuer, ...changed, ...(accepted ? { held: true } : {}) }, at);
     // R-BTN-194 and R-BTN-187: ticket provenance and control notices share the server's
     // push chain. Neither gates the post or relies on what the sync says changed.
     const control = core.policies.current(r)?.policy.paths.control;

@@ -18,14 +18,47 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
-- **2026-12-04 — §9.5 reaping: capped recovery grace when the last service is ambiguous (B-380, [#617](https://github.com/immediately-run/baton/pull/617)).**
-  Rules changed: none; §9.5's unnumbered reaping paragraph changes, and scenario S-BTN-2 gains cases. B-380's
-  review showed that the bounded record cannot tell a just-over-lease outage from a sub-lease
-  gap after a restart. The owner, 2026-12-03: "grace when ambiguous". The next review showed
-  that a full lease from recovery made a dead runner's claim up to one lease late, not one
-  sampling period; the owner, 2026-12-04, chose to cap the ambiguous grace at one sampling period
-  from recovery. A certain outage over one lease keeps a full lease; the write bound stays.
-
+- **2026-12-06 — Claim check verdicts and the forge-check policy knob leave (B-503).**
+  Rules changed: R-BTN-153 (advance and end ignore legacy `exit_status`) and R-BTN-188 (current policy reads omit
+  `outbox.forge-check` without rewriting stored versions or their hashes). The conclusions map no
+  longer gates arrivals. R-BTN-10 confirmation and R-BTN-189 guarantees are unchanged. R-BTN-153
+  remains a compatibility entry for live citations until B-290 retires the section.
+- **2026-12-05 — R-BTN-199, R-BTN-74: Dibber's coordinator prints the whole ticket id (B-512).** Rules changed:
+  R-BTN-199 (`--coordinator` prints a ticket kind's whole id, `<prefix>-<number>`, and another kind's number) and
+  R-BTN-74 (a ticket is filed under the whole id the coordinator gives; the release pins a Dibber that takes it,
+  0.6.0 or later, and `baton repo init` says when `.baton/baton.json` pins an older one); the decisions entry on
+  Dibber's coordinator follows. Scenarios: S-BTN-234 (amended: the coordinator prints the whole ticket id) and S-BTN-189. Dibber 0.6.0 (DIB-41) takes a coordinator's whole id as it is
+  and no longer compares a coordinated store's ids with its prefix, so the `R3-…` tickets pass `dibber check`. The
+  owner, 2026-12-05, in a Claude Code session: "When used with Baton, Dibber gets ticket IDs from baton (including
+  prefix), and takes the as they are, accepting anything the baton server provides (regardless of prefix)."
+- **2026-12-05 — R-BTN-188: required merge checks wait on B-140 (B-501).** Rules changed: R-BTN-181 (proposed standard
+  attestation types), R-BTN-183 (proposed exact-head check evidence), R-BTN-188 (the merge checks knob and preset
+  writer handling) and R-BTN-189 (explicitly separates checks from guarantees). The cut check-runner has no
+  replacement attestation writer: the merge runner will read successful protected-workflow runs for the exact head
+  (B-140); guarantee conditions and policy approval authority are unchanged. The owner, 2026-12-05 (in a Claude Code
+  session on bering), answering B-501's review question: "Wait for B-140".
+- **2026-12-05 — R-BTN-131, R-BTN-24: a fix of a red tree that moved retests it without an agent (B-495).** Rules
+  changed: R-BTN-24 (a claim's `previous_attempts` legs carry the `evidence` their finishing advance or end passed)
+  and `create-pr`'s test gate under R-BTN-131 (`docs/standard-courses.mdx`). A `fix` after a red home gate now
+  reads the red from Baton's record, the last finished `run-tests` run's marker, and compares the merge candidate
+  with the tree that marker names. A different tree reaches `fixed` with `run-tests` next and starts no agent; the
+  same tree runs the agent under B-231's check, which now holds whatever red markers the branch carries, so a
+  hand-written marker naming another tree no longer switches it off. On 2026-12-04, B-380 (#617) and B-392 (#628)
+  were held at `fixed` after the owner's decisions were pushed by hand, because the check compared the branch only
+  with the stub's own merge. The same entry records an end that changed without one: B-347 (#460, 2026-11-27)
+  moved B-231's no-push end from `cannot-finish:transient` to `cannot-finish:blocked`, held at once, and left the
+  contract text and this history unchanged. Scenario S-BTN-380 covers it. The owner, 2026-12-05 (in a Claude Code
+  session): D1 (a) of `spec/proposals/green-fix-routing.md`, and "Yes" to building B-495 by hand.
+- **2026-12-04 — R-BTN-74: a file with Dibber's `page` marker is a page, not a ticket (B-482).** Rule changed:
+  R-BTN-74 (the markdown source, and the project pages the sections check does not judge). Dibber marks a page
+  `page: project` (its R-DIB-1); a file with an `id`, a `status` and no `page` is a ticket. Baton's two project
+  pages said only the older `kind: project` with `status: active`, so `dibber check` read them as tickets and failed,
+  and every ticket naming them warned (R-DIB-10). The markdown source now skips a file with a `page` key, and
+  still skips the older `kind` marker; the pages carry both, for a source from before this change. The sections
+  check exempts any page. This repository's ejected `.baton/tickets.mjs` gets the same filter. Unchanged: a file
+  whose `kind` is set and is not `ticket` is still not a ticket, so a Dibber ticket carrying another `kind` (such as
+  `kind: bug`) is still not posted. Scenario S-BTN-43 covers it. The owner, 2026-12-04 (in a Claude Code session):
+  "yes, file the ticket and open the PR".
 - **2026-12-03 — R-BTN-131: a check the stub cannot complete is transient (B-470).** Rule changed: R-BTN-131 (a
   standard stub's failed forge or git read in a pre-report check ends the leg `error.transient` with the read and
   its error); scenario S-BTN-375 (B-470) covers it. On 2026-12-03 B-403's dependency verdict was refused with "could not read

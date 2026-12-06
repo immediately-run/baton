@@ -52,7 +52,7 @@ export interface ClaimAnswer {
     ended_at: number | null;
     ended_at_sha?: string;
     resume: unknown;
-    legs: { leg: string; run_id?: string; from: string; reached: string | null; outcome: string }[];
+    legs: { leg: string; run_id?: string; from: string; reached: string | null; outcome: string; evidence?: string }[];
   }[];
 }
 
@@ -92,7 +92,6 @@ export interface BeatAnswer {
   messages: BeatMessage[];
   bars: unknown[];
   stale_courses: { repository: string; course: string; version: number | null; min_runner_version: number | null }[];
-  mode: Record<string, 'shadow' | 'cut-over'>;
   server_time: number;
   reports_refused?: number[];
   tier_ceilings_unregistered?: string[];

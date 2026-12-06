@@ -1,0 +1,57 @@
+---
+id: B-496
+status: available
+topics: [baton]
+owns: {}
+prs: []
+title: B-496 — A fix leg may end 'not the change's' with evidence, once per red tree, and the gate runs again
+depends_on: [B-495]
+order: 1111
+tags: [roadmap-item]
+project: baton
+description: A fix agent that finds the red is not the change's ends with the head, the base and its evidence; the stub checks the shas and Baton's record and sends the ticket to run-tests, once per red tree. A second end on the same tree is held as today, so B-231's loop stays closed.
+repos: [baton]
+---
+
+**Brief:** [the 2026-12-04 handoff](../docs/plans/handoff-2026-12-04-fix-routing.mdx), written by the bering supervising session at the owner's request. It is a claim, not a signed brief: the owner decides [the proposal](../spec/proposals/green-fix-routing.md) before this is built.
+
+**Spec:** [the proposal](../spec/proposals/green-fix-routing.md), *Part 2*; [the standard courses](../docs/standard-courses.mdx); [BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8)); [R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3) (`baton:no-progress`).
+
+**Depends on:** B-495.
+
+It reuses B-495's lookup of the red tree in Baton's record.
+
+### What is wrong
+
+`fix.md` tells the agent to change nothing for a failure that also fails on the base, and not to push just to trigger the gate again. A fix leg that finds the red is not the change's has no end that says so. It pushes nothing, and B-231's check holds the ticket (B-379 on vltava2, 2026-12-03).
+
+### What to build
+
+1. **The end.** In *A red gate* of `fix.md`: when every failure the red named passes on the PR head, or fails the same way on the default branch, the agent pushes nothing. It comments on the PR as it does now, and ends with the last line `not-the-change <head> <base> <evidence URL>`.
+2. **The stub's checks.** `<head>` is the branch head after preparation, and `<base>` is the default branch it merged. The ticket is at `pr-open` or `fixed` after a red home gate. Baton's record (`previous_attempts`) shows no earlier `not-the-change` from this ticket's `fix` against the same red tree. When all hold, the leg reaches `fixed` with `run-tests` next. Wrong shas fail the leg `error.contract-output`. A second end against the same red tree ends `error.blocked`.
+3. **The record.** An inline output `fix-not-the-change` (`{head, base, red_tree, evidence}`, schema in `course.json`) and the end detail. The ticket page lists them.
+4. **No-progress.** The end does not feed `baton:no-progress`; its once-per-red-tree bound holds (the owner, 2026-12-05, D4 (a)).
+
+### Exit criteria
+
+- [ ] **S-BTN-381** in §15, with a test. Its cases:
+  - an accepted end reaches `fixed`, with `run-tests` next;
+  - wrong shas fail `error.contract-output`;
+  - a second end on the same red tree is held `non-retryable:blocked`;
+  - after a red on another tree, the end is accepted again;
+  - a hand-written output on the branch does not stand in for Baton's record.
+- [ ] Unit cases: a moved head carrying the line takes the push path, and the line at `reviewed` is not accepted.
+- [ ] `fix.md`, `docs/standard-courses.mdx` and `course.json` amended; `npm test` and `npm run typecheck` are green.
+
+### Trust
+
+One new input: the agent's last line, checked against two shas the stub reads itself. The suite results it reports are recorded, never believed. They buy one deterministic gate run per red tree, and no verdict.
+
+### Invariants
+
+- No verdict rests on an agent's word.
+- B-231's loop stays closed: at most one retest per red tree without a change.
+
+## Status
+
+_filed 2026-12-05 by a Claude Code session working the 2026-12-04 handoff. The id is the next free number by the scan (`baton tickets next ticket --offline`): this session asked no Baton for one._

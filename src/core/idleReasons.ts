@@ -14,7 +14,7 @@ export interface IdleDetail {
 }
 
 /** Only temporarily held work calls for an owner notification, not work outside a tier cap. */
-const heldGates = new Set(['attempts-exhausted', 'held', 'unconfirmed-end', 'blocked', 'backing-off', 'awaiting-sync', 'resource']);
+const heldGates = new Set(['attempts-exhausted', 'held', 'unconfirmed-end', 'blocked', 'backing-off', 'awaiting-sync']);
 
 export function noteIdle(store: Store, runner: number, now: number, threshold: number, detail: IdleDetail | undefined,
   notify: (repository: string) => boolean): void {
