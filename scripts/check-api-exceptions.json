@@ -18,8 +18,7 @@
       "POST /v1/owner/{}/couriers": "B-277",
       "POST /v1/owner/{}/dependency-consents": "B-277",
       "POST /v1/owner/{}/policy/floors": "B-277",
-      "POST /v1/sync/dependencies": "B-277",
-      "POST /v1/sync/foreign-claim": "B-277"
+      "POST /v1/sync/dependencies": "B-277"
     }
   },
   "tables": {

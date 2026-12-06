@@ -3,7 +3,7 @@
 // dispatches the home repository's sync; the same delivery again and a forged one dispatch
 // nothing; a burst of ten `issue_comment` deliveries over 20 seconds yields one dispatch at
 // once and one trailing dispatch when its 30-second window closes; the sync's own
-// `workflow_run` and the mirror's push dispatch nothing, so the syncs stop; extra payload fields
+// `workflow_run` dispatch nothing, so the syncs stop; extra payload fields
 // change nothing (the unit tests record that no field beyond R-BTN-73's list is read). Runs on
 // both hosts.
 //
@@ -70,10 +70,9 @@ describe(`S-BTN-42 webhooks (${HOST})`, () => {
     expect(sent).toEqual(['docs:sync', 'docs:sync']);
   });
 
-  it('the sync’s own workflow_run and the mirror’s push dispatch nothing, so the syncs stop', async () => {
+  it('the sync’s own workflow_run dispatches nothing, so the syncs stop', async () => {
     const sent = await captureDispatches();
     await webhookCall('workflow_run', { action: 'completed', repository: { full_name: 'immediately-run/docs' }, workflow_run: { path: '.github/workflows/baton-sync.yml' } });
-    await webhookCall('push', { repository: { full_name: 'immediately-run/docs' }, pusher: { name: 'github-actions[bot]' }, head_commit: { author: { email: 'baton-mirror@immediately.run' } } });
     expect(sent).toEqual([]);
     // Another workflow's run in docs is a trigger.
     await webhookCall('workflow_run', { repository: { full_name: 'immediately-run/docs' }, workflow_run: { path: '.github/workflows/ci.yml' } });

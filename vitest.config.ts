@@ -56,7 +56,7 @@ function wranglerVars(): Record<string, string> {
  *  own seed. */
 const TEST_SEED = [
   { id: 'docs', github: 'immediately-run/docs', default_branch: 'main',
-    sync_workflow: '.github/workflows/baton-sync.yml', mirror_workflow: '.github/workflows/baton-mirror.yml',
+    sync_workflow: '.github/workflows/baton-sync.yml',
     transcript_repos: ['immediately-run/claude-sessions', 'immediately-run-worker/session-transcripts'] },
   { id: 'baton', github: 'immediately-run/baton', default_branch: 'main', sync_workflow: '.github/workflows/baton-sync.yml', cut_over: true },
 ];
@@ -101,8 +101,7 @@ const textModules: Plugin = {
 const SCRIPT_TESTS = ['scripts/**/*.test.mjs'];
 
 /** The tests only the local project runs: they need Node (the request queue, the file scan,
- *  the runner's leg child processes, the model replay). It also runs every integration scenario
- *  and the mirror's unit tests (S-BTN-14's server half). */
+ *  the runner's leg child processes, the model replay). It also runs every integration scenario */
 const NODE_ONLY = nodeTestProject.files;
 /** `BATON_SKIP_QUINT=1` (`npm test`, what hosted CI runs) leaves out the model-drawn replay
  *  (R3-1244); test/unit/check-traces.test.ts skips its own Quint cases on the same variable.
@@ -189,7 +188,7 @@ export default defineConfig({
           environment: 'node',
           globalSetup: ['./test/global-setup.ts'],
           setupFiles: ['./test/setup.ts'],
-          include: ['test/integration/**/*.test.ts', 'test/unit/mirror.test.ts', 'test/unit/runner-protocol.test.ts', 'test/unit/local-event-archive.test.ts', ...(RUN_LOAD_TEST ? LOAD_TEST : []), ...NODE_ONLY, ...SCRIPT_TESTS],
+          include: ['test/integration/**/*.test.ts', 'test/unit/runner-protocol.test.ts', 'test/unit/local-event-archive.test.ts', ...(RUN_LOAD_TEST ? LOAD_TEST : []), ...NODE_ONLY, ...SCRIPT_TESTS],
           exclude: [...configDefaults.exclude, ...QUINT_TESTS],
           provide: { localConfig: { ...testVars(wranglerVars()), ...bindings } as Config },
         },

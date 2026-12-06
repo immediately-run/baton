@@ -70,9 +70,9 @@ export interface Ctx {
   outsideWork?: Pick<OutsideWork, 'displaced' | 'capture' | 'evidence' | 'finish' | 'queue' | 'pending' | 'restore' | 'refreshRetry' | 'retryAfterArrival'>;
   /** The owners' bars and settings (R-BTN-66, R-BTN-67). */
   admin: Admin;
-  /** §12: ask for the ticket's repository's sync or mirror to be dispatched once this
+  /** §12: ask for the ticket's repository's sync to be dispatched once this
    *  request's transaction has committed. */
-  dispatch: (kind: 'mirror' | 'sync', ticketId: string) => void;
+  dispatchSync: (ticketId: string) => void;
   /** R-BTN-75: whether a claim holds a ticket moves its blocked state; each change says so. */
   blocks: Pick<Blocks, 'held' | 'raise' | 'answer' | 'answerPosted' | 'hasDecision' | 'postedDecision' | 'closeDecisions' | 'write'>;
   noProgress?: Pick<NoProgress, 'ended' | 'settle' | 'option' | 'settleRepository'>;
@@ -1766,8 +1766,7 @@ export class Claims {
     this.writeSeats(id, item, st.next_leg);
     this.c.blocks.held(item.id, true); // a claimed ticket is not waiting (R-BTN-77: silently)
     if (advice?.overridden) this.event('advice-overridden', `runner:${runnerId}`, { overridden: advice.overridden }, item.id, id);
-    this.c.dispatch('mirror', item.id);
-    this.c.dispatch('sync', item.id); // R-BTN-73: after every claim
+    this.c.dispatchSync(item.id); // R-BTN-73: after every claim
     // §6.8: transcripts reported while the runner held nothing are linked to this claim — those
     // in its repository's transcript repositories (R-BTN-66); the rest are dropped.
     const allowed = transcriptReposOf(this.c.store, item.repository);
@@ -2165,7 +2164,7 @@ export class Claims {
     // unreachable records the order's provenance on its event — the gates above judged it as any
     // other advance; the provenance decides nothing.
     this.event('advanced', `runner:${runnerId}`, { from: station, reached: at, leg, ...(b.bars.length ? { bars: b.bars } : {}), ...(b.evidence ? { evidence: b.evidence } : {}), ...(b.local_order && run ? { local_order: { leg: run.leg, ...b.local_order } } : {}) }, c.ticket_id, claimId);
-    this.c.dispatch('sync', c.ticket_id); // R-BTN-73: after every advance
+    this.c.dispatchSync(c.ticket_id); // R-BTN-73: after every advance
     // R-BTN-90: the answer also names the run's `claim_legs.seq` — the runner's `leg_finished`
     // heartbeat (§7.5's finishing half) carries it when the run's script returns. R-BTN-113: a
     // dropped link says so, as a beat's answer does.
@@ -2200,7 +2199,7 @@ export class Claims {
                    AND json_extract(payload_json, '$.ticket_id') = ? AND json_extract(payload_json, '$.reason') = 'stale-board'`, runnerId, c.ticket_id);
         this.event('completed', `runner:${runnerId}`, { end_reason: e.end_reason, ended_at_sha: e.ended_at_sha, after: 'released:stale-board' }, c.ticket_id, c.id);
         this.c.blocks.held(c.ticket_id, true);
-        this.c.dispatch('sync', c.ticket_id);
+        this.c.dispatchSync(c.ticket_id);
         return { ok: true };
       }
       throw new BatonError('claim-ended', `the claim already ended (${c.status}: ${c.end_reason})`);
@@ -2570,10 +2569,9 @@ export class Claims {
     // fence deadline (the alarm's lapse, or `fenced`).
     if (!fence) this.exec('DELETE FROM claim_seats WHERE claim_id = ?', claimId);
     this.event(status, actor, { end_reason: reason, reached, ...(opts.detail ? { detail: opts.detail } : {}), ...(opts.error ? { error: opts.error } : {}), ...(opts.ended_at_sha ? { ended_at_sha: opts.ended_at_sha } : {}), ...(fence ? { fence_pending: true } : {}), ...(opts.localOrder ? { local_order: opts.localOrder } : {}) }, ticketId, claimId);
-    // §12: the mirror writes the end; R-BTN-73: every end dispatches a sync, which confirms a
+    // R-BTN-73: every end dispatches a sync, which confirms a
     // completion (R-BTN-10) without waiting for an unrelated push and makes the ticket claimable.
-    this.c.dispatch('mirror', ticketId);
-    this.c.dispatch('sync', ticketId);
+    this.c.dispatchSync(ticketId);
     // §13 step 3: a legacy claim that ends takes its adoption request with it.
     this.exec('DELETE FROM adoptions WHERE claim_id = ?', claimId);
     this.writeResume(claimId, reason, now, opts.next ?? null);
@@ -2629,7 +2627,6 @@ export class Claims {
         RETURNING ticket_id`, ticket)[0];
       if (released) {
         lifted = true;
-        this.c.dispatch('mirror', ticket);
       }
       if (timed && unwarranted && exhausted) {
         // What its timed retry answered was no exhaustion; the one that stands now has its own.
@@ -2750,7 +2747,6 @@ export class Claims {
   /** §8: every hold, whoever sets it, is an `override` event and a `held` event with its reason. */
   private hold(item: string, reason: string, actor: string, detail: Record<string, unknown> = {}) {
     if (reason !== 'owner' && this.override(item)?.hold_reason === 'owner') return;
-    this.c.dispatch('mirror', item); // §6.10: the mirror writes the hold's note
     this.upsertOverride(item, actor, { hold: 1, hold_reason: reason });
     this.event('override', actor, { hold: 1, hold_reason: reason }, item, (detail.claim_id as number) ?? null);
     this.event('held', actor, { hold_reason: reason, ...detail }, item, (detail.claim_id as number) ?? null);
@@ -2770,7 +2766,6 @@ export class Claims {
     const o = checkOverride(body);
     const actor = `owner:${owner}`;
     if (o.expedite !== undefined) {
-      if (o.expedite) this.c.dispatch('mirror', item); // §8: the mirror writes the EXPEDITE tag
       this.upsertOverride(item, actor, { expedite: o.expedite ? 1 : 0 });
       this.event('override', actor, { expedite: o.expedite ? 1 : 0 }, item);
     }
@@ -3329,7 +3324,6 @@ export class Claims {
     if (action === 'confirm') {
       this.recordConfirmation(claimId, c.ticket_id, `owner:${owner}`, { by: 'owner', sha: c.ended_at_sha });
     } else {
-      this.c.dispatch('mirror', c.ticket_id);
       this.releaseCompletion({ id: claimId, ...c }, 'released:requested', `owner:${owner}`, { by: 'owner' });
     }
     return { ok: true };

@@ -444,8 +444,7 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
 
 - **R-BTN-12 (expedite and hold).** `status: built B-75` A ticket is expedited when its snapshot carries `EXPEDITE`
   or its override says so; the override stays until an owner clears it, whatever later snapshots
-  show. The mirror writes the tag, and for a hold a Status note, never a status (legacy, removed
-  with its code, R-BTN-193).
+  show.
   - A **hold** means "do not hand this ticket out" (rule 3), with `hold_reason` `owner`,
     `mcp:<name>`, `parked` (R-BTN-163), `attempts-exhausted`, `non-retryable:<class>`
     (R-BTN-122) or `blocked-exhausted` (R-BTN-126). The dashboard's **Cancel** sets a hold and

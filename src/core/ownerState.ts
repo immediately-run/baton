@@ -9,8 +9,7 @@ import { isForge } from './forges';
 // own table to that list in its PR (conditions B-55, `ticket_timers` B-61/B-63, the outbox
 // B-64, check runners B-5, MCP keys B-25, registration tokens and instance settings B-8/B-46).
 import { BatonError } from './http';
-import { HAS_MIRROR } from './syncWants';
-import { canonicalJson, checkFloorGuarantees, checkFloorName, guaranteesOf, PRESETS, projectStoredPolicy, sha256HexSync, validatePolicyDocument, type Policies } from './policy';
+import { canonicalJson, checkFloorGuarantees, checkFloorName, guaranteesOf, PRESETS, sha256HexSync, validateImportedPolicyDocument, type Policies } from './policy';
 import { parseSshKey } from './auth';
 import { checkInstanceSettings } from './instanceSettings';
 import { logEvent } from './db';
@@ -95,7 +94,7 @@ function canonical(v: unknown): string {
   return JSON.stringify(v);
 }
 
-const SYNC_WANT_COLUMNS = new Set(['sync_wanted_at', 'sync_wanted_after']);
+const UNEXPORTED_REPOSITORY_COLUMNS = new Set(['sync_wanted_at', 'sync_wanted_after', 'mirror_workflow', 'mirror_acked_seq']);
 
 const bad = (at: string, why: string): never => {
   throw new BatonError('invalid-params', `the import's ${at}: ${why}`);
@@ -119,7 +118,7 @@ async function validatePolicySections(sections: OwnerStateExport['sections'], ad
       bad('repository_policies row', 'invalid version or audit fields');
     }
     const doc = storedJson(row.policy_json, 'repository_policies.policy_json');
-    validatePolicyDocument(projectStoredPolicy(doc), { forge: repo!.forge as Forge });
+    validateImportedPolicyDocument(doc, repo!.forge as Forge);
     // Hash the stored document, not the validator's normalized result: old versions are immutable.
     if (row.hash !== sha256HexSync(canonicalJson(doc))) bad('repository_policies.hash', 'does not match its policy document');
   }
@@ -163,8 +162,6 @@ export class OwnerState {
     origin: string;
     policies: Policies;
     restoreNext: (repository: string, ticket: string, station: string, leg: string | null, at: number) => void;
-    /** §4.8's step 2: a seal refused for lagging mirrors dispatches their workflows (R-BTN-94). */
-    dispatchMirror: (repository: string) => void;
   }) {}
 
   private rows<T = Record<string, unknown>>(q: string, ...p: unknown[]): T[] {
@@ -213,22 +210,14 @@ export class OwnerState {
     return { ok: true };
   }
 
-  /** Step 2 (§4.8): seal — once no claim is active or fence-pending and every live repository
-   *  with a mirror has `mirror_acked_seq` at the last event. The lagging mirrors' workflows are
-   *  dispatched (R-BTN-94), so the administrator can seal once they catch up; the claims named
-   *  are the work that must drain. From the seal, the Baton logs nothing and refuses all but an
-   *  administrator's read (the route's gate, `sealed`). */
+  /** Step 2 (§4.8): seal once no claims are active or fence-pending. */
   seal(actor: string): { ok: true } {
     const claims = this.rows<{ id: number; ticket_id: string; status: string; fence_pending: number }>(
       `SELECT id, ticket_id, status, fence_pending FROM claims WHERE status = 'active' OR (fence_pending = 1 AND status = 'reaped') ORDER BY id`);
     const last = this.rows<{ n: number }>('SELECT COALESCE(MAX(seq), 0) AS n FROM events')[0].n;
-    const lagging = this.rows<{ repository_id: string }>(`SELECT r.id AS repository_id FROM repositories r
-      WHERE r.retired_at IS NULL AND r.mirror_acked_seq < ? AND ${HAS_MIRROR} ORDER BY r.id`, last);
-    if (claims.length || lagging.length) {
-      for (const m of lagging) this.c.dispatchMirror(m.repository_id);
-      throw new BatonError('conflict', `the seal waits: ${claims.length ? `claims ${claims.map((c) => `${c.id} (${c.ticket_id}${c.fence_pending ? ', fence pending' : ''})`).join(', ')}` : ''}${claims.length && lagging.length ? '; ' : ''}${lagging.length ? `mirrors lagging on ${lagging.map((m) => m.repository_id).join(', ')}` : ''}`.trim(), {
+    if (claims.length) {
+      throw new BatonError('conflict', `the seal waits: claims ${claims.map((c) => `${c.id} (${c.ticket_id}${c.fence_pending ? ', fence pending' : ''})`).join(', ')}`, {
         claims: claims.map((c) => ({ id: c.id, ticket_id: c.ticket_id, status: c.status, fence_pending: c.fence_pending === 1 })),
-        lagging_mirrors: lagging.map((m) => m.repository_id),
       });
     }
     const at = this.c.now();
@@ -244,7 +233,8 @@ export class OwnerState {
   }
 
   private sectionRows(table: string, order: string): Record<string, unknown>[] {
-    const cols = this.columns(table).filter((c) => table !== 'repositories' || !SYNC_WANT_COLUMNS.has(c));
+    if (table === 'sync_keys') return this.rows("SELECT * FROM sync_keys WHERE role = 'sync' ORDER BY fingerprint");
+    const cols = this.columns(table).filter((c) => table !== 'repositories' || !UNEXPORTED_REPOSITORY_COLUMNS.has(c));
     if (!cols.length) throw new BatonError('internal', `the export finds no table ${table}`);
     const where = table === 'ticket_stations' ? `WHERE next_source = 'baton' AND substr(ticket_id, 1, instr(ticket_id, ':') - 1) IN (SELECT id FROM repositories WHERE retired_at IS NULL)`
       : table === 'person_needs_met' ? `WHERE substr(ticket_id, 1, instr(ticket_id, ':') - 1) IN (SELECT id FROM repositories WHERE retired_at IS NULL)`
@@ -257,7 +247,7 @@ export class OwnerState {
    *  Logs nothing (a sealed Baton logs nothing). */
   export(withHistory: boolean): OwnerStateExport {
     const sealedAt = this.sealedAt();
-    if (sealedAt == null) throw new BatonError('conflict', 'the export is of a sealed Baton: freeze, let the claims drain and the mirrors acknowledge, then seal (R-BTN-88)');
+    if (sealedAt == null) throw new BatonError('conflict', 'the export is of a sealed Baton: freeze, let the claims drain, then seal (R-BTN-88)');
     const sections: Record<string, Record<string, unknown>[]> = {};
     for (const s of [...SECTIONS, ...(withHistory ? HISTORY_SECTIONS : [])]) {
       const rows = this.sectionRows(s.table, s.order);
@@ -333,7 +323,8 @@ export class OwnerState {
     for (const r of sections.sync_keys ?? []) {
       if (!str(r.fingerprint)) bad('sync_keys row', 'a fingerprint is required');
       if (!str(r.repository_id) || !repoIds.has(r.repository_id)) bad('sync_keys row', `${JSON.stringify(r.repository_id)} is not an imported repository`);
-      if (!str(r.role) || !['sync', 'mirror'].includes(r.role)) bad('sync_keys row', `${r.fingerprint}: role is unknown`);
+      // Older exports of this schema can still carry retired keys; restore skips them.
+      if (r.role !== 'sync' && r.role !== 'mirror') bad('sync_keys row', `${r.fingerprint}: role is unknown`);
     }
     // One role per key (R-BTN-57): across credentials, owners and sync keys, within the import.
     const roles = new Map<string, string>();
@@ -449,7 +440,7 @@ export class OwnerState {
       const cols = this.columns(table);
       if (!cols.length) throw new BatonError('internal', `the import finds no table ${table}`);
       for (const row of rows) {
-        const named = cols.filter((c) => row[c] !== undefined);
+        const named = cols.filter((c) => row[c] !== undefined && (table !== 'repositories' || !UNEXPORTED_REPOSITORY_COLUMNS.has(c)));
         this.c.store.exec(
           `INSERT INTO ${table} (${named.map((c) => `"${c}"`).join(', ')}) VALUES (${named.map(() => '?').join(', ')})`,
           ...named.map((c) => (row[c] instanceof ArrayBuffer ? new Uint8Array(row[c] as ArrayBuffer) : row[c])));
@@ -475,7 +466,7 @@ export class OwnerState {
       if (s.table === 'credentials' && rows.some((row) => row.id === 'legacy' && row.kind === 'legacy')) {
         this.c.store.exec("DELETE FROM credentials WHERE id = 'legacy' AND kind = 'legacy'");
       }
-      importOne(s.table, rows);
+      importOne(s.table, s.table === 'sync_keys' ? rows.filter((row) => row.role === 'sync') : rows);
     }
     // Use the write path's authority facts, without a live protection report. A failing
     // floor rolls back the entire import, including the policy and the pending rows.

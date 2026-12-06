@@ -29,8 +29,8 @@ export type OwnerRow = {
   human_only: boolean;
 };
 
-/** A sync key (R-BTN-93): the repository's sync or mirror proves itself with it. */
-export type SyncKeyRow = { fingerprint: string; role: 'sync' | 'mirror'; added_by: string; added_at: number };
+/** A sync key (R-BTN-93): the repository's sync proves itself with it. */
+export type SyncKeyRow = { fingerprint: string; role: 'sync'; added_by: string; added_at: number };
 
 /** §3.1 (B-113): this repository's owners' consent to another repository's tickets depending
  *  on its own. `repository` is the dependent. */
@@ -74,7 +74,7 @@ export function withCredentials<V extends View>(cx: ReadCtx, repository: string,
     }),
     bars: view.bars.map((b) => ({ ...(b as Record<string, unknown>), set_by: setBy.get((b as { id: number }).id) ?? null })),
     sync_keys: cx.sql<SyncKeyRow>(
-      'SELECT fingerprint, role, added_by, added_at FROM sync_keys WHERE repository_id = ? AND revoked_at IS NULL ORDER BY role, added_at, fingerprint', repository),
+      "SELECT fingerprint, role, added_by, added_at FROM sync_keys WHERE repository_id = ? AND role = 'sync' AND revoked_at IS NULL ORDER BY role, added_at, fingerprint", repository),
     dependency_consents: cx.sql<DependencyConsentRow>(
       'SELECT dependent_id AS repository, granted_by, granted_at FROM dependency_consents WHERE repository_id = ? ORDER BY dependent_id', repository),
     not_built: CREDENTIALS_NOT_BUILT,

@@ -91,8 +91,8 @@ export const hashOfDocument = (policy: PolicyDocument): string => sha256HexSync(
 
 // ── the knobs (R-BTN-188's table, as data) ──────────────────────────────────────────────
 
-/** Who may update a ref class (R-BTN-180): the five writers a `refs.*` knob admits. */
-export const REF_WRITERS = ['runner', 'trusted-runner', 'courier', 'mirror', 'human'] as const;
+/** Who may update a ref class (R-BTN-180): the writers a `refs.*` knob admits. */
+export const REF_WRITERS = ['runner', 'trusted-runner', 'courier', 'human'] as const;
 export type RefWriter = (typeof REF_WRITERS)[number];
 /** Who may post the board (R-BTN-187): the three `inputs.board` admits. */
 export const BOARD_INPUTS = ['sync-key', 'ci-identity', 'machine'] as const;
@@ -166,7 +166,7 @@ const only = (b: Record<string, unknown>, keys: string[], at: string) => {
 
 /** Project a stored version without rewriting the document or hash in the ledger (R-BTN-188).
  *  New policy writes go straight to validation and cannot name retired knobs. */
-export function projectStoredPolicy(doc: unknown): unknown {
+function withoutRetiredForgeCheck(doc: unknown): unknown {
   if (!isObj(doc) || !isObj(doc.outbox) || !Object.hasOwn(doc.outbox, 'forge-check')) return doc;
   const outbox = { ...doc.outbox };
   delete outbox['forge-check'];
@@ -211,9 +211,14 @@ function checkWriters(v: unknown, at: string): WriterClass[] {
   });
 }
 
-function checkRefWriters(v: unknown, at: string): RefWriter[] {
-  if (!Array.isArray(v) || v.length < 1 || v.length > REF_WRITERS.length) bad(at, `must be a non-empty list from ${REF_WRITERS.join(', ')}`);
-  return (v as unknown[]).map((w, i) => (REF_WRITERS as readonly string[]).includes(w as string) ? w as RefWriter : bad(`${at}[${i}]`, `must be one of ${REF_WRITERS.join(', ')}`));
+function checkRefWriters(v: unknown, at: string, historical: boolean): RefWriter[] {
+  // The old schema allowed up to five entries, including repeated writers.
+  const allowed: readonly string[] = historical ? [...REF_WRITERS, 'mirror'] : REF_WRITERS;
+  if (!Array.isArray(v) || v.length > allowed.length) bad(at, `must be a list from ${allowed.join(', ')}`);
+  return (v as unknown[]).flatMap((w, i) => {
+    if (!allowed.includes(w as string)) bad(`${at}[${i}]`, `must be one of ${allowed.join(', ')}`);
+    return w === 'mirror' ? [] : [w as RefWriter];
+  });
 }
 
 function checkOutboxRoute(v: unknown, at: string): OutboxRoute {
@@ -233,6 +238,15 @@ function checkOutboxRoute(v: unknown, at: string): OutboxRoute {
  *  are refused here; the checks that need the store (a live credential behind a list, a
  *  `service:` key's roles) are the `Policies` class's. */
 export function validatePolicyDocument(input: unknown, opts: { forge: Forge }): PolicyDocument {
+  return checkPolicyDocument(input, opts.forge, false);
+}
+
+/** Owner-state import alone accepts historical lists, while validating the effective policy. */
+export function validateImportedPolicyDocument(input: unknown, forge: Forge): void {
+  checkPolicyDocument(withoutRetiredForgeCheck(input), forge, true);
+}
+
+function checkPolicyDocument(input: unknown, forge: Forge, historical: boolean): PolicyDocument {
   const v: Record<string, unknown> = isObj(input) ? input : bad('policy', 'must be a JSON object');
   only(v, ['approvers', 'human_key', 'human_identity', 'grants', 'refs', 'paths', 'merge', 'authorship', 'tickets', 'leg_state', 'repos', 'outbox', 'inputs', 'attestations', 'readings'], 'policy');
   const repos = v.repos === undefined ? undefined : isObj(v.repos) ? v.repos : bad('policy.repos', 'must be {unlisted}');
@@ -288,17 +302,17 @@ export function validatePolicyDocument(input: unknown, opts: { forge: Forge }): 
     bad('policy.human_identity', 'must be null or a short identity string, the forge user id or pusher identity');
   }
   const refsOf: PolicyDocument['refs'] = {
-    default_branch: checkRefWriters(refs.default_branch, 'policy.refs.default_branch'),
-    tags: checkRefWriters(refs.tags, 'policy.refs.tags'),
-    other: checkRefWriters(refs.other, 'policy.refs.other'),
-    baton: checkRefWriters(refs.baton, 'policy.refs.baton'),
-    legs: checkRefWriters(refs.legs, 'policy.refs.legs'),
+    default_branch: checkRefWriters(refs.default_branch, 'policy.refs.default_branch', historical),
+    tags: checkRefWriters(refs.tags, 'policy.refs.tags', historical),
+    other: checkRefWriters(refs.other, 'policy.refs.other', historical),
+    baton: checkRefWriters(refs.baton, 'policy.refs.baton', historical),
+    legs: checkRefWriters(refs.legs, 'policy.refs.legs', historical),
   };
 
   // R-BTN-188 (a repository with no forge cannot use them, R-BTN-92): `leg_state: forge` and
   // `ci-identity` in
   // `inputs.board` (CI identity tokens are GitHub's and GitLab's, R-BTN-156).
-  if (!hasPrs(opts.forge)) {
+  if (!hasPrs(forge)) {
     if (v.leg_state === 'forge') bad('policy.leg_state', "a git repository has no forge conversation: 'branch' or unset");
     if (board.includes('ci-identity')) bad('policy.inputs.board', "a git repository has no CI identity: 'ci-identity' is a forge's");
   }
@@ -382,6 +396,14 @@ export function validatePolicyDocument(input: unknown, opts: { forge: Forge }): 
   };
 }
 
+/** Project historical versions without changing their stored document or chain hash. */
+export function projectStoredPolicy(stored: unknown): unknown {
+  const doc = withoutRetiredForgeCheck(stored);
+  if (!isObj(doc) || !isObj(doc.refs)) return doc;
+  return { ...doc, refs: Object.fromEntries(Object.entries(doc.refs).map(([k, writers]) =>
+    [k, Array.isArray(writers) ? writers.filter((writer) => writer !== 'mirror') : writers])) };
+}
+
 /** One knob's value, read out of a document by its dotted path. A version stored before B-168
  *  carries `readings.*.signed`, retired and read nowhere: it is left out, so the first change
  *  after it is not reported as one to `readings`. */
@@ -407,10 +429,10 @@ export const COOPERATIVE: PolicyDocument = {
   human_key: 'any',
   grants: { default_trust: 'trusted', one_per_domain: false, trusted_domain: 'shared' },
   refs: {
-    default_branch: ['runner', 'trusted-runner', 'courier', 'mirror', 'human'],
-    tags: ['runner', 'trusted-runner', 'courier', 'mirror', 'human'],
-    other: ['runner', 'trusted-runner', 'courier', 'mirror', 'human'],
-    baton: ['runner', 'trusted-runner', 'courier', 'mirror', 'human'],
+    default_branch: ['runner', 'trusted-runner', 'courier', 'human'],
+    tags: ['runner', 'trusted-runner', 'courier', 'human'],
+    other: ['runner', 'trusted-runner', 'courier', 'human'],
+    baton: ['runner', 'trusted-runner', 'courier', 'human'],
     legs: ['runner', 'trusted-runner', 'human'],
   },
   paths: { protected: [], control: 'any', tickets: 'any' },
@@ -659,7 +681,7 @@ export class Policies {
   log(repository: string, after: number): { version: number; hash: string; previous_hash: string | null; changed_by: string; approver: string | null; preset: string | null; at: number; changed: Knob[] }[] {
     const from = Number.isSafeInteger(after) ? after : 0;
     const docs = new Map<number, PolicyDocument>(this.rows<{ version: number; policy_json: string }>('SELECT version, policy_json FROM repository_policies WHERE repository_id = ? AND version >= ? ORDER BY version', repository, Math.max(1, from))
-      .map((r) => [r.version, JSON.parse(r.policy_json) as PolicyDocument]));
+      .map((r) => [r.version, projectStoredPolicy(JSON.parse(r.policy_json)) as PolicyDocument]));
     return this.rows<{ version: number; hash: string; previous_hash: string | null; changed_by: string; approver: string | null; preset: string | null; at: number }>(
       'SELECT version, hash, previous_hash, changed_by, approver, preset, at FROM repository_policies WHERE repository_id = ? AND version > ? ORDER BY version', repository, from)
       .map((r) => {

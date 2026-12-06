@@ -1,6 +1,6 @@
 // S-BTN-198 retirement (BATON_SPEC §15 S-BTN-198, §3.1 R-BTN-47's *Retirement*; B-173): retiring
 // a repository ends everything scoped to it, in one transaction, over the stores that exist —
-// sync and mirror keys and runner grants revoked, each active claim reaped as an administrator's
+// sync keys and runner grants revoked, each active claim reaped as an administrator's
 // force-reap (fence-pending where its runner is alive, so the old holder can still heartbeat and
 // report the fence, R-BTN-19), its sync wants, `webhook_syncs` stamps and unblocked trigger
 // deleted, its id out of every account instance's `repositories` list, the row tombstoned

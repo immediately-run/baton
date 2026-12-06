@@ -1,5 +1,5 @@
 // SyncScreen.tsx — `/repositories/{r}/sync` (B-220; BATON_SPEC §4.3 R-BTN-11, R-BTN-62, §4.7
-// R-BTN-85, §16.1 R-BTN-28): the mirror's view of one repository, from `repo.sync`, in this
+// R-BTN-85, §16.1 R-BTN-28): the sync view of one repository, from `repo.sync`, in this
 // order — the mode, the head, the observation counter, the last post, what Baton dispatched,
 // the held posts, the pending adoptions, and Discrepancies as the mockup's table. `?since=`
 // (`1d`, `7d`, `30d`) is the URL's.
@@ -34,7 +34,6 @@ export interface SyncView {
   last_post: { at: number; sha: string | null; accepted: boolean; code?: string } | null;
   dispatch: {
     sync_workflow: string | null;
-    mirror_workflow: string | null;
     last_sync_dispatch_at: number | null;
     window: { last_dispatch_at: number; trailing_at: number | null } | null;
     last_resync_request_at: number | null;
@@ -182,7 +181,6 @@ function Body({ data, repository, row, window, onWindow }: { data: SyncView; rep
       <Section title="Dispatches" hint="What Baton asked the forge to run.">
         <KeyValues rows={[
           ['sync workflow', d.sync_workflow ? <Text mono value={d.sync_workflow} /> : <span className="mut">none</span>],
-          ['mirror workflow', d.mirror_workflow ? <Text mono value={d.mirror_workflow} /> : <span className="mut">none</span>],
           ['last sync dispatch', <RelTime at={d.last_sync_dispatch_at} />],
           ['window', d.window ? <>opened <RelTime at={d.window.last_dispatch_at} />{d.window.trailing_at != null ? <> · a trailing dispatch <RelTime at={d.window.trailing_at} /></> : null}</> : <span className="mut">—</span>],
           ['last resync asked here', <RelTime at={d.last_resync_request_at} />],
@@ -287,7 +285,7 @@ export function SyncScreen({ params, repository: row }: ScreenProps) {
   const onWindow = (w: string) => navigate(withQuery(search, { since: w === '7d' ? null : w }), { replace: true });
   return (
     <>
-      <PageHeader title="Sync" sub="The mirror’s view: what git’s sync told Baton, and where the two disagreed." />
+      <PageHeader title="Sync" sub="The sync view: what git’s sync told Baton, and where the two disagreed." />
       <ReadGate read={read} entity="repository" id={repository}>
         {(data) => <Body data={data} repository={repository} row={row} window={window} onWindow={onWindow} />}
       </ReadGate>

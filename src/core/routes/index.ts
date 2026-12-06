@@ -9,7 +9,7 @@ import { publicRoute, sequenceRoute } from './public';
 import { courierRoute, forgeScopeRoute, probeRoute, runnerPrincipal, runnerRoute } from './runner';
 import { RegistrationTokens } from '../registrationTokens';
 import { requireOwnerWrite } from './kit';
-import { syncPrincipal, syncRoute } from './sync';
+import { syncRoute } from './sync';
 
 export async function dispatchRoute(core: BatonCore, req: Request, url: URL): Promise<Response> {
   try {
@@ -20,8 +20,7 @@ export async function dispatchRoute(core: BatonCore, req: Request, url: URL): Pr
       throw new BatonError('sealed', `this Baton was sealed at ${new Date(sealedAt).toISOString()} for its move; an administrator's reads alone are served (R-BTN-88)`);
     }
     // R-BTN-88: a frozen Baton refuses new claims (the claims' own gate) and owner writes —
-    // lease upkeep, syncs and the administrator's own acts run on, so work drains and the
-    // mirrors catch up before the seal. A person's attestation is an owner's write.
+    // lease upkeep, syncs and the administrator's own acts run on, so work drains before the seal. A person's attestation is an owner's write.
     if (core.ownerState.frozenAt() != null) {
       const ownerWrite = (req.method === 'POST' || req.method === 'PUT')
         && (url.pathname === '/v1/register' || url.pathname.startsWith('/v1/owner/') || /^\/v1\/repositories\/[^/]+\/attestations$/.test(url.pathname));
@@ -29,7 +28,7 @@ export async function dispatchRoute(core: BatonCore, req: Request, url: URL): Pr
     }
 
     const path = url.pathname;
-    const sync = await syncRoute(core, req, url, syncPrincipal(core, req));
+    const sync = await syncRoute(core, req, url);
     if (sync) return sync;
     if (req.method === 'POST' && path === '/v1/human-keys') return await humanKeysRoute(core, req);
     const read = await dispatchRead({ core, store: core.store, sql: (q, ...p) => core.sql(q, ...p), now: () => core.now(), config: core.config }, req, url);
