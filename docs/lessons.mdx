@@ -994,3 +994,16 @@ true.*
 - **Lesson:** **when several tickets go red within an hour, run `npm test`'s post-vitest checks on `main` before reading any red as the change's.** A red `main` sends every fix leg to push nothing and block (B-231).
 - **What changed:** the half-hourly check reads the tail of each new red marker; a check failing on `main` is fixed on `main` first.
 
+## 2026-12-06 — The review and fix questions never ran: the sync's pin again
+
+Evidence: the histories of B-400, B-371, B-501 and B-394 (no `decision-opened` row for any
+`review-question-<n>` or `fix-question-<n>`); the `baton sync` run of 2026-12-05 15:16 UTC, which
+checked out `.baton-cli` at `d8f10fc0`; [the owner-question routing proposal](../spec/proposals/owner-question-routing.md), *Verified*.
+
+**A course behaviour split between the runner and the sync is live only when both run it: the
+runners moved to newer CLIs and the sync's pin did not, so B-437's review question and B-449's fix
+question were raised by the runners and never placed by the sync.** A review answering `owner`
+queued `fix`, the pinned sync placed `fix` ready, and a no-push fix ended with no next leg and
+`baton.missing-next`. That stranded B-400, B-371, B-394 and B-501 at `fixed`, which then read as
+closed. `npm run check:pins` (B-346) would have said so, but no workflow runs it. What changed: on
+the owner's word, the pin moved from `d8f10fc0` to `6d4dbc8c` (main, deployed on 2026-12-06).
