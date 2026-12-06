@@ -457,6 +457,30 @@ export function closesByTicket(run: (args: string[]) => string): Map<string, { s
   return out;
 }
 
+const isMarkdownTicket = (fm: Record<string, unknown> | null, ticket: string): fm is Record<string, unknown> =>
+  fm?.id === ticket && fm.page === undefined && (fm.kind === undefined || fm.kind === 'ticket');
+
+/** Recover a moved Markdown ticket by id at the close itself, not by guessing its former
+ * filename or relying on rename detection. The grep only selects candidate blobs. */
+function historicalTicket(run: (args: string[]) => string, sha: string, ticket: string, items: string): Record<string, unknown> | null {
+  const literal = ticket.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const prefix = `${sha}:`;
+  let match: Record<string, unknown> | null = null;
+  try {
+    const candidates = run(['--literal-pathspecs', 'grep', '-l', '-z', '--no-textconv', '-E', '-e', `^id:.*${literal}`, sha, '--', items]);
+    for (const blob of candidates.split('\0')) {
+      if (!blob.startsWith(prefix) || !/\.mdx?$/i.test(blob)) continue;
+      const fm = parseFrontmatter(run(['show', blob]));
+      if (!isMarkdownTicket(fm, ticket)) continue;
+      if (match != null) return null; // the Markdown source requires a unique id
+      match = fm;
+    }
+  } catch {
+    return null; // no matching or readable ticket at this commit
+  }
+  return match;
+}
+
 /** The closes one ticket's commits hold, oldest first, each read at its own commit: a leg (the
  * commit's subject), the station its close wrote, and the `next_leg` and `claim` beside it.
  * A commit whose ticket file cannot be read there contributes nothing. */
@@ -465,17 +489,19 @@ export function closesOfCommits(
   path: string,
   ticket: string,
   commits: { sha: string; leg: string }[],
+  { observed, historicalItems }: { observed?: (sha: string, close: TicketClose) => void; historicalItems?: string } = {},
 ): TicketClose[] {
   const out: TicketClose[] = [];
   for (const { sha, leg } of [...commits].reverse()) {
     let fm: Record<string, unknown> | null = null;
     try {
       fm = parseFrontmatter(run(['show', `${sha}:${path}`]));
-    } catch {
-      continue; // a commit whose file cannot be read contributes nothing
-    }
+    } catch { /* the ticket can have moved since the close */ }
+    if (historicalItems !== undefined && !isMarkdownTicket(fm, ticket)) fm = historicalTicket(run, sha, ticket, historicalItems);
     if (fm == null || typeof fm.station !== 'string') continue;
-    out.push({ ticket, leg, reached: fm.station, next: typeof fm.next_leg === 'string' ? fm.next_leg : null, claim: typeof fm.claim === 'string' ? fm.claim : null });
+    const close = { ticket, leg, reached: fm.station, next: typeof fm.next_leg === 'string' ? fm.next_leg : null, claim: typeof fm.claim === 'string' ? fm.claim : null };
+    out.push(close);
+    if (fm.id === ticket) observed?.(sha, close);
   }
   return out;
 }

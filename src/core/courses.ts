@@ -1,3 +1,4 @@
+import { unsafeWriters } from './attestationRequirements';
 // courses.ts — the course registry each repository's sync posts with its board (BATON_SPEC §2a
 // R-BTN-48, §2e R-BTN-69, §7.1, R-BTN-22, R-BTN-65). Baton keeps one row per (repository,
 // course): its version, the version a runner must declare (rule 9), its skill and its course
@@ -256,7 +257,7 @@ export interface CourseRow {
 }
 
 export class Courses {
-  constructor(private readonly c: { store: Store; requiredBars: (repo: string) => { course: string; leg: string }[]; /** §12.8 (B-145, R-BTN-181): the repository policies — the `service:` writer check runs again at every snapshot, against the roles as they stand now. */ policies: Pick<Policies, 'serviceWriterDrift'> }) {}
+  constructor(private readonly c: { store: Store; requiredBars: (repo: string) => { course: string; leg: string }[]; /** §12.8 (B-145, R-BTN-181): the repository policies — the `service:` writer check runs again at every snapshot, against the roles as they stand now. */ policies: Pick<Policies, 'serviceWriterDrift' | 'current'> }) {}
 
   private rows<T>(q: string, ...p: unknown[]): T[] {
     return this.c.store.exec<T>(q, ...p).toArray();
@@ -287,6 +288,9 @@ export class Courses {
       // `renamed_from` — is held until an owner updates or drops the bar.
       if (!violations.length) {
         const g = graphOf(e.course);
+        for (const type of unsafeWriters(g.legs.values(), this.c.policies.current(repo)?.policy.attestations ?? {})) {
+          violations.push({ rule: 'policy', path: 'legs', message: `${type} admits a writer a trusted leg may not rely on (R-BTN-181)` });
+        }
         for (const bar of this.c.requiredBars(repo)) {
           if (bar.course === e.id && bar.leg !== '*' && !resolveLeg(g, bar.leg)) {
             violations.push({ rule: 'required-bar', path: `legs.${bar.leg}`, message: `an owner's required bar names the leg ${bar.leg}, which this file no longer has` });

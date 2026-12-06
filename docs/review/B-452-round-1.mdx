@@ -1,0 +1,19 @@
+---
+title: B-452 review, round 1
+description: Findings and dispositions for the work-attestation PR.
+---
+
+[PR #662, round 1](https://github.com/immediately-run/baton/pull/662#pullrequestreview-6201181652)
+reviewed `c654d7936246cbd1f1e486813010eabcb11b1c2d` and requested changes.
+
+| Finding | Disposition |
+| --- | --- |
+| [Head cap](https://github.com/immediately-run/baton/pull/662#discussion_r4809621238) | Admit a bounded set of unique ticket heads independently of the 100-other-fact limit. |
+| [First writes](https://github.com/immediately-run/baton/pull/662#discussion_r4809621242) | The default observer reports a start-only base. A completed range waits for an authenticated observation of the exact end. |
+| [Run binding](https://github.com/immediately-run/baton/pull/662#discussion_r4809621244) | Reserve the next run id before authorization, expose it on the ticket, and rotate it when used. |
+| [Destination inputs](https://github.com/immediately-run/baton/pull/662#discussion_r4809621246) | Check the same resolved inputs the next leg receives and roll back producer outputs on refusal. |
+| [Stored blocks](https://github.com/immediately-run/baton/pull/662#discussion_r4809621248) | Rule 1 reads stored attestation blocks; credential changes refresh them in the write transaction. |
+| [Advice](https://github.com/immediately-run/baton/pull/662#discussion_r4809621249) | Log accepted attestation advice overrides on claim and advance. |
+| [Owner session](https://github.com/immediately-run/baton/pull/662#discussion_r4809621251) | Deferred to B-76's authenticated owner-session boundary and B-340's human proof. `Admin.session()` only resolves administrators; accepting it would grant the wrong authority. The signed work-write and person-answer paths stay separate. |
+| [Schemas](https://github.com/immediately-run/baton/pull/662#discussion_r4809621255) | Register the work and sync schemas, including the actual `{claim, evidence, found}` wire shape. |
+| [List](https://github.com/immediately-run/baton/pull/662#discussion_r4809621256) | List stored records with revocable numeric ids, preserve the legacy projections with `legacy:` ids, and filter inactive work records from the live list. |

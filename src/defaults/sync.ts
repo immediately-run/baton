@@ -13,7 +13,7 @@ import { DEFAULT_BRANCH_PATTERN, REVIEW_DEFAULTS_PATH, readReviewDefault, isRevi
 import { readHomePrCommits } from './pr-markers';
 import { parseSource, unpinnedWarning } from './course-source';
 import { verificationCause } from './verification-cause';
-import type { BoardPayload } from '../core/board';
+import { WORK_CLOSES_MAX, type BoardPayload } from '../core/board';
 import { stampMarkdownVersions } from './ticket-versions';
 import { closeTicket, closesByTicket, closesOfCommits, exec, machineOf, setMachineKeys, stationsTickets, ticketsBranch, CLOSE_TIMEOUT_MS } from './ticket-state';
 
@@ -24,7 +24,7 @@ import { observeMarkdownNeeds } from './release-needs';
 import { clampUnsignedList, marksOf, signedControlOf, unsignedAgentConfig } from './signed-control';
 import { nodeKeygen } from '../shared/commitSign.mjs';
 import type { PostedControl, PostedAttestation } from '../core/board';
-import { ownRepositoryId, remoteSlug } from './remote-slug';
+import { ownRepositoryId, remoteSlug, remoteUrl } from './remote-slug';
 import { plainGitRemote, FETCH_TIMEOUT_MS } from './facts';
 import { readForgeFacts } from './forges/facts';
 import { FORGE_SHAPES } from '../core/forges';
@@ -185,6 +185,7 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   let reportUnranked = true;
   let sourceVersions: 'pinned' | 'current' | null = 'pinned';
   const own = join(root, '.baton', 'tickets.mjs');
+  const closingPaths = new Map<string, string>();
   const ctx = { root, settings, ...(record?.versions != null ? { versions: record.versions } : {}) };
   if (existsSync(own)) {
     const mod = (await import(`${pathToFileURL(own).href}?at=${gitText(root, 'rev-parse', 'HEAD')}`)) as { default?: { tickets?: (ctx: unknown) => Promise<TicketsResult>; versions?: unknown; read?: unknown; reportUnranked?: unknown } };
@@ -205,7 +206,10 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     }
     result = await mod.default.tickets(ctx);
   } else {
-    result = await observeMarkdownNeeds(stampMarkdownVersions(root, ticketsMarkdown(readItems(root, settings.items), settings), settings.items));
+    const markdown = ticketsMarkdown(readItems(root, settings.items), settings, (id, path) => {
+      if (record?.versions && Object.hasOwn(record.versions, id)) closingPaths.set(id, path);
+    });
+    result = await observeMarkdownNeeds(stampMarkdownVersions(root, markdown, settings.items));
   }
   const closedIds = new Set(result.closed.map((c) => c.id));
   if (reportUnranked) for (const t of result.tickets) {
@@ -305,7 +309,7 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   // frontmatter's machine state beside them (a migration's record, or a hand-edited file: git's
   // history is the authority, never the working tree). No second input, no shared file: a
   // checkout git cannot answer for has no close history, and its frontmatter state stands.
-  const origin = originSlug != null ? gitText(root, 'remote', 'get-url', 'origin') : null;
+  const origin = remoteUrl(root);
   // A checkout whose origin is a local path (a `file://` URL or a directory) reads its history
   // from git alone, whatever forge the home is registered on: no forge is read for it, so a
   // repository on the marker courses alone syncs with no forge token, as before B-273.
@@ -323,6 +327,22 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     }
   }
   const closeCommits = closesByTicket((args) => gitText(root, ...args));
+  const readCloses = (ticket: string, path: string, commits: { sha: string; leg: string }[], historicalItems?: string) => {
+    const observed: string[] = [];
+    const closes = closesOfCommits((args) => gitRaw(root, ...args), path, ticket, commits, {
+      historicalItems,
+      observed: plain ? (sha, close) => {
+        if (close.claim && /^[0-9a-f]{40}$/.test(sha)) observed.push(sha);
+      } : undefined,
+    });
+    return { closes, observed: observed.slice(-WORK_CLOSES_MAX) };
+  };
+  const workCloses = new Map<string, string[]>();
+  const closingWork: PostedAttestation[] = [];
+  if (plain) for (const [ticket, path] of closingPaths) {
+    const { observed } = readCloses(ticket, path, closeCommits.get(ticket) ?? [], settings.items ?? 'tickets');
+    if (observed.length) closingWork.push({ type: 'std:work-head@1', ticket, value: { head: at, base: true, closes: observed } });
+  }
   for (const t of result.tickets) {
     if (closedIds.has(t.id) || t.path == null) continue; // a pathless ticket (a tracker's) has no file to close on
     const commits = closeCommits.get(t.id) ?? [];
@@ -332,7 +352,8 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
       const a = outputAttestation(gitText(root, 'show', '-s', '--format=%b', sha), sha);
       if (a?.ticket === t.id && (a.value as { leg: string }).leg === leg) (plain ? outputEvidence : ticketOutputEvidence).push(a);
     }
-    const closes = closesOfCommits((args) => gitText(root, ...args), t.path, t.id, commits);
+    const { closes, observed } = readCloses(t.id, t.path, commits);
+    if (observed.length) workCloses.set(t.id, observed);
     t.course = { ...(t.course ?? {}), closes, ...machineOf(fm) };
   }
 
@@ -369,7 +390,7 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
   const markers: StationsResult['markers'] = [];
   const courseData: Record<string, unknown> = {};
   const registry: Record<string, unknown>[] = [];
-  const attestations: ReturnType<typeof outsideAttestations> = [];
+  const attestations: ReturnType<typeof outsideAttestations> = closingWork;
   for (const c of courses) {
     const src = sources.get(c.id);
     const courseFile = `.baton/courses/${c.id}/course.json`;
@@ -423,6 +444,9 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     const out = stationsResult(await fn(fnCtx), label);
     Object.assign(stations, out.stations);
     markers.push(...out.markers);
+    if (!validateCourse(course).length && [...graphOf(course).legs.values()].some((leg) => !leg.readsOnly || leg.approves || leg.attestations?.some((r) => r.head))) {
+      attestations.push(...workHeadAttestations(fnCtx.tickets, facts, closedIds, branchPatterns, at, repository, workCloses));
+    }
     if (outside && !validateCourse(course).length) attestations.push(...outsideAttestations({
       tickets: fnCtx.tickets.filter((t) => !closedIds.has(t.id)), facts, graph: graphOf(course), patterns: matchPatterns(branchPatterns), repository,
       record: outside, commits, mentionSince, ticketDir: settings.items ?? 'tickets', ownPr: owns,
@@ -491,6 +515,21 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     reportUnranked: sourceKind === 'custom' && reportUnranked,
     statusOf: (id) => (closedIds.has(id) ? null : status.get(id) ?? null),
   };
+}
+
+/** The observer's unique open PR head, or the default base before a ticket's first PR. */
+export function workHeadAttestations(tickets: TicketsResult['tickets'], facts: PrFact[], closed: Set<string>, branchPatterns: string[], at: string, repository: string | null, workCloses?: ReadonlyMap<string, string[]>): PostedAttestation[] {
+  const open = facts.filter((f) => f.state === 'open');
+  const patterns = matchPatterns(branchPatterns);
+  return tickets.flatMap<PostedAttestation>((ticket) => {
+    if (closed.has(ticket.id)) return [];
+    const matching = open.filter((f) => ticketOwns(ticket, f, patterns, repository));
+    const head = matching.length === 1 ? matching[0].headSha ?? matching[0].headOid : null;
+    const closes = workCloses?.get(ticket.id);
+    const evidence = closes?.length ? { closes } : {};
+    if (head && /^[0-9a-f]{40}$/.test(head)) return [{ type: 'std:work-head@1', ticket: ticket.id, value: { head, ...evidence } }];
+    return matching.length ? [] : [{ type: 'std:work-head@1', ticket: ticket.id, value: { head: at, base: true, ...evidence } }];
+  });
 }
 
 export class CourseSourceUnavailable extends Error {}
@@ -837,7 +876,7 @@ async function syncWithSources(args: SyncArgs & { sourceCache: string }): Promis
     },
     buildPayload: async () => {
       const outputs = board!.outputEvidence.toSorted((a, b) => a.ticket.localeCompare(b.ticket) || a.ref!.localeCompare(b.ref!));
-      const attestations = syncAttestationBatch(evidence, outputs, observation);
+      const attestations = [...(board!.payload.attestations ?? []), ...syncAttestationBatch(evidence, outputs, observation)];
       return { ...board!.payload, sync_features: [SYNC_EVIDENCE, ...(board!.reportUnranked ? [SYNC_UNRANKED] : [])], ...(attestations.length ? { attestations } : {}) };
     },
     statusOf: (id: string) => board!.statusOf(id),

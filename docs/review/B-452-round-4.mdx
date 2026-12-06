@@ -1,0 +1,11 @@
+---
+title: B-452 review, round 4
+description: Finding and disposition for the work-attestation PR.
+---
+
+[PR #662, round 4](https://github.com/immediately-run/baton/pull/662#pullrequestreview-6207278192)
+reviewed `3b81a9616e2596a785048d6db2edb1ed4991107b` and requested changes.
+
+| Finding | Disposition |
+| --- | --- |
+| [Plain Git write lost when the ticket is archived before sync](https://github.com/immediately-run/baton/pull/662#discussion_r4814301362) | If the current path does not identify the ticket at the close, the observer looks up its Markdown file by frontmatter id in that commit. The real-Git S-BTN-181 regression archives and renames the ticket before sync and checks that its exact write survives in the audit export without creating a gate head. |

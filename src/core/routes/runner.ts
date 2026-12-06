@@ -104,6 +104,7 @@ export async function runnerRoute(core: RunnerCore, req: Request, url: URL, prin
       // snapshot itself; a signed read must be its ancestor) burned the honest claim as
       // `cannot-finish:spec`, a counted, non-retryable attempt, where the stale board's
       // release is unpenalised.
+      tx(() => core.blocks.lapseAttestations(false));
       const answer = claimWithIdle(core, runnerId, body, () => {
         const a = core.claims.claim(runnerId, body, (ticket, evidence) => core.queueHealth.claimed(runnerId, ticket, core.now(), evidence));
         const ticket = String(a.ticket_id ?? '');
@@ -133,6 +134,7 @@ export async function runnerRoute(core: RunnerCore, req: Request, url: URL, prin
     const advance = /^\/v1\/runner\/claims\/(\d+)\/advance$/.exec(p);
     if (m === 'POST' && advance) {
       const body = await readJson(req);
+      tx(() => core.blocks.lapseAttestations(false));
       return json(tx(() => {
         requireClaimKeyPolicy(core, cred, runnerId, Number(advance[1]));
         return core.claims.advance(runnerId, Number(advance[1]), body);

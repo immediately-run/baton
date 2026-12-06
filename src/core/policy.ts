@@ -1,3 +1,5 @@
+import { unsafeWriters } from './attestationRequirements';
+import { graphOf } from './graph';
 import { hasPrs } from './forges';
 // policy.ts — the repository policy (BATON_SPEC §12.8 R-BTN-188, R-BTN-189, B-145): the knobs,
 // their schemas, the presets, the guarantees computed over a version, the approver lists, the
@@ -317,14 +319,12 @@ export function validatePolicyDocument(input: unknown, opts: { forge: Forge }): 
     if (!ATTESTATION_TYPE.test(type)) bad(`policy.attestations.${type}`, 'must be a schema id, <std:|course:>type@n');
     // R-BTN-181: for a type merge or a trusted leg acts on — the `std:` types — only `human`,
     // `baton` and `service:` keys are admitted (a `service:` key's roles are the store's check).
-    const list = type === 'std:arrival@1' || type === 'std:evidence@1'
-      ? (Array.isArray(writers) && writers.length && writers.length <= ENTRIES_MAX
-        ? writers.map((w, i) => w === 'sync' ? w as WriterClass : checkWriters([w], `policy.attestations.${type}[${i}]`)[0])
-        : checkWriters(writers, `policy.attestations.${type}`))
+    const list = Array.isArray(writers) && writers.length && writers.length <= ENTRIES_MAX
+      ? writers.map((w, i) => w === 'sync' ? w as WriterClass : checkWriters([w], `policy.attestations.${type}[${i}]`)[0])
       : checkWriters(writers, `policy.attestations.${type}`);
     if (type.startsWith('std:')) {
       for (const w of list) {
-        if ((type === 'std:arrival@1' && (w === 'runner' || w === 'sync')) || (type === 'std:evidence@1' && w === 'sync')) continue;
+        if ((type === 'std:arrival@1' && (w === 'runner' || w === 'sync')) || (w === 'sync' && (type === 'std:evidence@1' || type.startsWith('std:git.')))) continue;
         if (w !== 'human' && w !== 'baton' && !w.startsWith('service:')) {
           bad(`policy.attestations.${type}`, `admits ${w}: a std: type merge or a trusted leg acts on takes only human, baton and service: writers (R-BTN-181)`);
         }
@@ -418,7 +418,9 @@ export const COOPERATIVE: PolicyDocument = {
   // R-BTN-181's standard writers, `std:checks@1` alone absent until the owner names the trusted
   // executor's `service:` key.
   attestations: { 'std:wrote@1': ['baton'], 'std:ran@1': ['baton'], 'std:review@1': ['baton'], 'std:approval@1': ['human'], 'std:branch-deletion@1': ['baton'],
-    'std:arrival@1': ['runner', 'sync'], 'std:evidence@1': ['sync'] },
+    'std:arrival@1': ['runner', 'sync'], 'std:evidence@1': ['sync'],
+    'std:git.evidence@1': ['sync'], 'std:git.output@1': ['sync'], 'std:git.commit@1': ['sync'],
+    'std:git.readiness@1': ['sync'], 'std:git.implied@1': ['sync'] },
   readings: { '*': { writers: ['admin', 'instrument', 'runner'] } },
 };
 
@@ -783,6 +785,11 @@ export class Policies {
       doc = policyForPreset(body.preset as PresetName, forge);
     } else {
       doc = validatePolicyDocument(body.policy, { forge });
+    }
+
+    for (const course of this.rows<{ id: string; course_json: string }>('SELECT id, course_json FROM courses WHERE repository_id = ?', repository)) {
+      const unsafe = unsafeWriters(graphOf(JSON.parse(course.course_json)).legs.values(), doc.attestations);
+      if (unsafe.length) bad('policy.attestations', `${course.id} has a trusted leg requiring ${unsafe.join(', ')} (R-BTN-181)`);
     }
 
     // B-182 (R-BTN-188): `human_identity` names one identity, so while a code repository sits on
