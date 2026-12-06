@@ -1059,7 +1059,6 @@ function notTheChangeOutput(line, candidate, previous) {
 // src/defaults/course-pr.ts
 var DEFAULT_BRANCH_PATTERN = "claude/{ticket}-*";
 var REVIEW_DEFAULTS_PATH = ".baton/courses/create-pr/review-defaults.json";
-var DEFAULT_CREATE_PR_REVIEW_ROUNDS = 3;
 function readReviewDefault(text) {
   const rounds = JSON.parse(text).rounds;
   if (typeof rounds !== "number" || !Number.isSafeInteger(rounds) || rounds < 1) {
@@ -1068,60 +1067,6 @@ function readReviewDefault(text) {
   return rounds;
 }
 var CREATE_PR_ASK_DEADLINE_S = 3 * 60 * 60;
-var CREATE_PR_COURSE = {
-  start: "filed",
-  start_leg: "implement",
-  end: ["merged", "archived"],
-  short_waits: ["ci"],
-  // B-429 (R-BTN-121): a leg needs a class of model; the runner's executor resolves it.
-  capability_types: {
-    inference: { description: "a class of model a leg's agent needs; the runner's executor resolves it to a model", values: "^[a-z][a-z0-9-]{0,31}$", from: "executor" }
-  },
-  // B-110: the deterministic gate's script — `npm run <test_script>` in the checkout.
-  test_script: "test",
-  stations: {
-    filed: { label: "Filed, no PR yet" },
-    "pr-open": { label: "PR open" },
-    reviewed: { label: "Reviewed" },
-    fixed: { label: "Findings addressed" },
-    adjudicated: { label: "Open findings adjudicated" },
-    merged: { label: "Merged" },
-    delivered: { label: "Found already delivered" },
-    confirmed: { label: "Already delivered, confirmed by a person" },
-    archived: { label: "Confirmed ticket archived" }
-  },
-  legs: {
-    implement: { from: ["filed"], to: ["pr-open", "delivered"], max_duration: CREATE_PR_ASK_DEADLINE_S, requires: { capabilities: ["inference:codegen-implement"] }, label: "Implement it and open the PR, or find it delivered", suspend_output: { name: "implement-dependency", schema: TICKET_DEPENDENCY_SCHEMA } },
-    "run-tests": { from: ["pr-open", "fixed", "reviewed", "adjudicated"], to: ["pr-open", "fixed", "reviewed", "adjudicated", "merged"], max_runs: 30, autonomous: true, label: "Run the deterministic tests" },
-    // B-419: review can leave `reviewed` when no fix is needed. A granted round with open
-    // findings goes through fix and the gate first; the answer itself grants its one review.
-    // B-30's `no_chain_from: [implement, fix]` was lifted on 2026-11-25 (the owner: it does not
-    // make sense now that legs are sandboxed and isolated); a deployment with one runner could
-    // review nothing. The review instructions still ask for a different model when one is offered.
-    review: { from: ["pr-open", "fixed", "reviewed"], to: "reviewed", max_runs: DEFAULT_CREATE_PR_REVIEW_ROUNDS, autonomous: true, requires: { capabilities: ["inference:review"] }, passes: { count: 2, on: "first-run" }, label: "Review round" },
-    "review-resolution": { from: ["fixed"], to: "reviewed", max_runs: 30, autonomous: true, requires: { capabilities: ["inference:review"] }, label: "Review the merge conflict resolution" },
-    fix: {
-      from: ["reviewed", "pr-open", "fixed", "adjudicated"],
-      to: ["fixed", "merged"],
-      max_runs: 30,
-      max_duration: CREATE_PR_ASK_DEADLINE_S,
-      requires: { capabilities: ["inference:codegen-implement"] },
-      label: "Fix or answer the findings",
-      outputs: { [FIX_START]: { schema: FIX_START_SCHEMA, required: false }, [FIX_NOT_THE_CHANGE]: { schema: FIX_NOT_THE_CHANGE_SCHEMA, required: false } }
-    },
-    adjudicate: { from: ["reviewed", "fixed"], to: "adjudicated", autonomous: true, label: "The owner answers the last round" },
-    merge: { from: ["reviewed", "adjudicated"], to: ["reviewed", "adjudicated", "merged"], max_runs: 30, autonomous: true, requires: { capabilities: ["inference:codegen-implement"] }, label: "Merge and close the ticket" },
-    // B-257: the person's confirmation — no runner is offered it (R-BTN-116); its options are
-    // its outcomes, `confirmed` and `filed`.
-    confirm: { from: ["delivered"], to: ["confirmed", "filed"], kind: "person", asks: "owner", answer_source: "person", max_runs: 3, label: "A person confirms it was already delivered" },
-    archive: { from: ["confirmed"], to: "archived", requires: { capabilities: ["runner:claim-evidence"] }, label: "Archive the confirmed ticket" },
-    "opened-by-hand": { from: ["filed"], to: "pr-open", arrives: { fact: "pr-opened", next: "run-tests" } },
-    "reviewed-by-hand": { from: ["pr-open", "fixed", "reviewed"], to: "reviewed", max_runs: 3, arrives: { fact: "pr-verdict", next: { approve: "merge", changes: "fix" } } },
-    "fixed-by-hand": { from: ["pr-open", "reviewed", "fixed"], to: "fixed", max_runs: 3, arrives: { fact: "pr-pushed", next: "run-tests" } },
-    "merged-by-hand": { from: ["filed", "pr-open", "fixed", "reviewed", "adjudicated"], to: "merged", arrives: { fact: "pr-merged" } },
-    reconcile: { from: ["filed", "pr-open", "fixed", "reviewed", "adjudicated"], max_runs: 3, reconciles: { to: { "pr-open": "run-tests", fixed: "run-tests", reviewed: "merge", merged: null, delivered: "confirm" } } }
-  }
-};
 var VERDICT = /^<!--\s*baton:verdict\s+(approve|changes)\s*-->/;
 function verdictOf(r) {
   if (r.state === "APPROVED") return "approve";

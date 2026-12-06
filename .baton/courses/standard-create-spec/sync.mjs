@@ -315,7 +315,7 @@ var CREATE_PR_COURSE = {
       max_duration: CREATE_PR_ASK_DEADLINE_S,
       requires: { capabilities: ["inference:codegen-implement"] },
       label: "Fix or answer the findings",
-      outputs: { [FIX_START]: { schema: FIX_START_SCHEMA, required: false }, [FIX_NOT_THE_CHANGE]: { schema: FIX_NOT_THE_CHANGE_SCHEMA, required: false } }
+      outputs: { "fix-start": { schema: FIX_START_SCHEMA, required: false }, "fix-not-the-change": { schema: FIX_NOT_THE_CHANGE_SCHEMA, required: false } }
     },
     adjudicate: { from: ["reviewed", "fixed"], to: "adjudicated", autonomous: true, label: "The owner answers the last round" },
     merge: { from: ["reviewed", "adjudicated"], to: ["reviewed", "adjudicated", "merged"], max_runs: 30, autonomous: true, requires: { capabilities: ["inference:codegen-implement"] }, label: "Merge and close the ticket" },
