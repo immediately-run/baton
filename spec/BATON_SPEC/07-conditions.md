@@ -82,7 +82,7 @@ Not built either, each a design its rule below still states:
 
     | Disposition | What follows the raise |
     |---|---|
-    | `interrupt` | The leg ends `released:cannot-finish:<class>` with `error: {type, message}`, `message` free text under §12.3. The retry policy routes the ticket (R-BTN-122), except an `error.needs-person` R-BTN-195 routes to a person's leg. |
+    | `interrupt` | The leg ends `released:cannot-finish:<class>` with `error: {type, message}`, `message` free text under §12.3. The retry policy routes the ticket (R-BTN-122, R-BTN-195). |
     | `suspend` | The raise is recorded and returns; the condition stays open under Needs you (R-BTN-163), and nothing waits on it |
     | `notify` | The raise is recorded and returns at once, and the leg goes on |
 
@@ -253,7 +253,7 @@ Not built either, each a design its rule below still states:
 ### 7.4 Retries
 
 - **R-BTN-122 / R-BTN-23 (retries: the default handler of `error`).** `status: partly B-11` `status: partly B-11` The retry policy handles
-  every `interrupt` condition.
+  every `interrupt` condition but an `error.needs-person` that R-BTN-195 routes to a person's leg.
   - **State.** Attempts are counted **per ticket and leg**, with §9's rules for what counts as a
     failed attempt, in `leg_attempts`: repository, ticket, leg, `attempts`, `retry_after` and
     `last_error_type`. The row resets — `attempts` to 0, `retry_after` cleared — when a run of the

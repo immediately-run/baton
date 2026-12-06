@@ -290,12 +290,11 @@ Not built, each a design its rule below still states:
     named option's outcome and shown with the entry's text, the output's `recommended` entry
     marked; the output's `finding` and `question` are its text. The leg's text never adds an
     option or chooses an outcome: the course does. When that run returned no such output, one
-    of another schema or a pointer (R-BTN-108), the leg's own options are the question's,
-    unchanged, and its text is the leg's `label`.
+    of another schema or a pointer (R-BTN-108), Baton builds no question from it.
   - **Which question.** A queued person's leg has at most one question, the first that applies:
-    the one Baton builds from an output (above); the `message` of the `error.needs-person` that
-    queued the leg (R-BTN-195); "what next?" for an arrival left with nothing queued (R-BTN-83);
-    else the one the ticket source posts. Baton's own has the id `<leg>-<n>`, `n` counting the
+    the `message` of the `error.needs-person` that queued the leg (R-BTN-195); the one Baton
+    builds from an output (above); "what next?" for an arrival left with nothing queued
+    (R-BTN-83); else the one the ticket source posts. Baton's own has the id `<leg>-<n>`, `n` counting the
     times the leg has been queued on the ticket (§12.3's decision-id rule), no `url`, and the
     leg's own options but as the output replaces one. Baton records it in `ticket_questions` with
     its source and the run whose output or end holds its text, serves that text from the record,
@@ -368,7 +367,7 @@ never refuses, and acting against it is accepted and recorded `advice-overridden
 
   | Rule | Holds when | At | Refusal |
   |---|---|---|---|
-  | 1 | Claim: a leg is queued (R-BTN-83: a `run` verdict, a route or Baton's own transition), the runner meets its verdict's `host` (R-BTN-174), a snapshot was accepted after the ticket's last end (R-BTN-10), no selection want a re-check release made is open on the ticket (`selection-pending`, R-BTN-205), and no row that refuses (R-BTN-75) is on that leg or the whole ticket. Advance: the new leg is the ticket's queued leg or the `run` of the verdict the advance carries (R-BTN-63, R-BTN-205), and no person's leg is queued (R-BTN-116), an edge from the claim's station within its run limit, the runner meets that verdict's `host` (R-BTN-174), with no row that refuses on it or the whole ticket | claim, advance | `blocked` with the blocks; else rule 1 (`not-ready`, `not-selected`, `selection-pending`, or R-BTN-63's codes) |
+  | 1 | Claim: a leg is queued (R-BTN-83: a `run` verdict, a route or Baton's own transition), the runner meets its verdict's `host` (R-BTN-174), a snapshot was accepted after the ticket's last end (R-BTN-10), no selection want a re-check release made is open on the ticket (`selection-pending`, R-BTN-205), and no row that refuses (R-BTN-75) is on that leg or the whole ticket. Advance: the new leg is the ticket's queued leg or the `run` of the verdict the advance carries (R-BTN-63, R-BTN-205), and no person's leg is queued (R-BTN-116, else `not-selected`), an edge from the claim's station within its run limit, the runner meets that verdict's `host` (R-BTN-174), with no row that refuses on it or the whole ticket | claim, advance | `blocked` with the blocks; else rule 1 (`not-ready`, `not-selected`, `selection-pending`, or R-BTN-63's codes) |
   | 2 | *(advice)* expedite lane: while 2 active claims hold expedited tickets, other expedited tickets lose their expedite place and carry `expedite-bound` | — | — |
   | 3 | No other active, completed-unconfirmed or fence-pending claim on the ticket; no hold (§6.8) | claim; advance: the hold only | `claimed`, `held` |
   | 4 | `capabilitiesOf(ticket.requires ∪ leg.requires.capabilities) ⊆ declared ∩ grant(repository)`, matched by name (R-BTN-174); `runner:` counts once declared (R-BTN-133); no clause is met by all | claim, advance | `missing-capability` |

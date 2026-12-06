@@ -278,8 +278,9 @@ Designs for this section that are not built are on the proposal page
     one, or the ticket reaches an end; the `host` case closes as R-BTN-174 says. A `wait` held
     longer than the stalled time raises `baton.stalled` (R-BTN-167).
   - **Who runs it.** Core runs no repository code.
-    - **The holder, for every arrival in its claim.** The finishing `advance` names no next leg;
-      core answers it with the `ctx` for that arrival (R-BTN-63). The holder's runner runs the
+    - **The holder, for every arrival in its claim.** The finishing `advance` names no next leg
+      but a person's, after which the arrival needs no verdict (R-BTN-63, R-BTN-116); core
+      answers it with the `ctx` for that arrival (R-BTN-63). The holder's runner runs the
       selector and sends the verdict with the `advance` that starts the verdict's `run`, or with
       its suspension or release (§9.4). While the claim is active, every other cause — a fact, a
       reading, a dependency, a `wait`'s time — is deferred to the holder, who sees it at its next
@@ -294,8 +295,8 @@ Designs for this section that are not built are on the proposal page
       arrival, Baton's own settlement, a course change (R-BTN-64), a `wait`'s time or trigger, a
       session claim whose client ran no selector
       ([ticket ownership](../proposals/ticket-ownership.md), proposed), a re-check release
-      (above), and, when a claim ends, an arrival it left without a verdict or a cause deferred
-      after its last one. A ticket has at most one open want: a new cause while one is open
+      (above), and, when a claim ends, an arrival it left without a verdict that R-BTN-83 leaves to
+      a selection or a cause deferred after its last one. A ticket has at most one open want: a new cause while one is open
       withdraws it and makes a new one with a new `ctx`, and a claim starting on the ticket
       withdraws it — except a re-check release's want, which no claim can start under (above).
     - **The want's lease.** A want is offered to one runner at a time, for a lease of 60 seconds:

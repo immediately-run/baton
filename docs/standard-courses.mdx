@@ -138,9 +138,9 @@ answer. Red heads and changes spanning repositories keep their existing gate beh
 **The owner decides (`decide`).** `create-pr`'s second person leg
 ([R-BTN-116](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-4)) asks the owner when a
 review or a fix finds only the owner's findings open. No runner is offered it. A `review` that
-answers `owner` reaches `reviewed` and names `decide` as its next leg. A `fix` that finds only the
-owner's findings open and pushes nothing reaches `fixed` and names `decide`, rather than ending
-with no next leg. Baton queues `decide` in the transaction that accepts the arrival, so no `fix`
+answers `owner` reaches `reviewed` and names `decide` as its next leg (B-437, above); a `fix` that
+pushes nothing on a green head names it at `fixed` (B-449, above), rather than ending with no
+next leg. Baton queues `decide` in the transaction that accepts the arrival, so no `fix`
 runs before the question exists. A claim that ends after any other arrival at `reviewed`, `fixed` or
 `adjudicated` with no next leg queued and no verdict queues `decide` as well, asking "what next?"
 ([R-BTN-83](../spec/BATON_SPEC/05-courses.md#sec-5-3)), so the ticket never reads as closed
@@ -219,7 +219,8 @@ ticket with PRs both at home and elsewhere passes only when the home marker and 
 CI are both green. With no PR branch at home and a `repos:` naming another repository, the stub
 runs nothing and leaves no marker: it suspends with `review` next, and the sync places the ticket
 from that CI. Only a ticket with several PRs at home, which the gate cannot choose between,
-waits on the owner's `decide`. A `retest` answer to that question is the owner's waiver: it
+waits on the owner's `decide` where `decide` leaves its station (`reviewed`, `fixed`,
+`adjudicated`). A `retest` answer to that question is the owner's waiver: it
 reaches `fixed`, where the gate passes without testing and a `review` follows, and the merge
 preflight skips the live home candidate.
 {/* Open: this wait also arises at `pr-open`, which `decide` does not leave (D1: from `reviewed`,
@@ -503,11 +504,11 @@ its harness, and with no command named, it is the command.
   a pusher's comment whose first line is
   `<!-- baton:verdict approve -->` or `<!-- baton:verdict changes -->`: approve queues `merge`,
   changes queue `fix`, and a push after it reaches `fixed`. `review` waits on `ci` until every
-  open PR's checks finish. `create-pr`'s adjudication
-  and `review-pr`'s conclusion are comment lines of the same kind. The leg's `close` writes each
+  open PR's checks finish. `review-pr`'s conclusion is a comment line of the same kind, as is
+  `create-pr`'s adjudication while `adjudicate` remains (B-524 removes it). The leg's `close` writes each
   of these lines from the agent's answer, so the agent never writes them itself. `create-pr`
   also reads its branch's commits for the run-tests gate's markers, each counted only as Baton
-  recorded it, and takes the owner's answer after the third round from Baton, never from a line
+  recorded it, and takes the owner's answer to `decide` from Baton, never from a line
   ([above](#create-prs-test-gate-and-its-owner-round)).
 - **`review-pr` reviews a PR named in `prs:`.** Each pusher's verdict is a round. After a
   `changes` verdict the next round waits on the `author` until a push. When the PR closes or the
@@ -535,7 +536,7 @@ its harness, and with no command named, it is the command.
 - **`decision` waits on the owner.** After `prepare` writes the packet into the ticket, the claim
   ends and `carry-out` waits until the owner sets the ticket's `answer:` to their letter. Nothing
   answers for them. `review-pr` waits the same way on the author after asking for changes,
-  `create-pr` on the owner after an `owner` adjudication, and `create-spec`'s two interactive
+  `create-pr` on the owner's `decide`, and `create-spec`'s two interactive
   legs — the design conversation and the one that answers a round's findings — from the moment
   their claims end until the PR they work on moves. Those two are PR courses' legs that still need
   a record, because nothing on the PR says a conversation is under way: each one's `close` pushes

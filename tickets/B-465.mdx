@@ -5,7 +5,7 @@ topics: [baton]
 owns: {}
 prs: []
 title: "B-465 — Whether a PR may merge is decided in code from Baton's record, never by the merge agent"
-depends_on: [B-521]
+depends_on: [B-521, B-456]
 updated: 2026-12-02
 tags: [roadmap-item]
 project: baton
@@ -18,7 +18,7 @@ repos: [baton]
 
 **Spec:** [BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) (the standard courses: the review gate, `adjudicate` and `merge`).
 
-**Depends on:** B-521 (`decide`, whose `accept` replaces `review-rounds`' `merge`, D7 of [the owner-question routing proposal](../spec/proposals/owner-question-routing.md)). **Related:** B-110, the review-rounds gate; B-438 and B-454, the first two tickets it stopped; B-461 (the stub's own pushes).
+**Depends on:** B-521 (`decide`, whose `accept` replaces `review-rounds`' `merge`, D7 of [the owner-question routing proposal](../spec/proposals/owner-question-routing.md)) and B-456 (the head an `accept` binds; both change the merge stub, so B-456 lands first). **Related:** B-110, the review-rounds gate; B-438 and B-454, the first two tickets it stopped; B-461 (the stub's own pushes).
 
 ### What is wrong today
 
@@ -30,7 +30,7 @@ Then the decision is made again, by a model. `merge.md` tells the agent not to m
 
 1. **The stub decides, in code.** Before the merge agent starts, the merge stub computes from Baton's record, not the forge's text, whether the PR's tested head may merge:
    - the preflight (as today) is green on that exact head against the current default branch; and
-   - the latest review of that head approved it, **or** the owner's latest `decide` answer is `accept` and no review after that answer raised a blocking finding (until B-524's cut-over, a `review-rounds-<n>` answer `merge` counts the same way).
+   - the latest review of that head approved it, **or** the owner's latest `decide` answer is `accept` for that exact head (its `commit`, bound as B-456 says) and no review after that answer raised a blocking finding (until B-524's cut-over, a `review-rounds-<n>` answer `merge` counts the same way).
 
    Anything else ends the leg `error.blocked`, naming which condition failed. The verdicts come from Baton's record of the review legs' outputs (the claim's `previous_attempts` or its successor), never from a comment, a ticket line or a PR body.
 2. **The stub merges.** On a yes, the stub merges the tested head itself, the way the repository merges, with the forge's expected-head check, and verifies delivery (the merge commit is an ancestor of the default branch). A moved head or base ends the leg `error.transient`, as a moved base does today.

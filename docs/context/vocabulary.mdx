@@ -51,8 +51,8 @@ station** finishes the ticket.
 the one it runs next.
 
 **Selector, verdict, selection want.** A course's **selector** (`select.mjs`, or the runner's
-default one) is the pure function that chooses a ticket's next leg from Baton's record; a runner
-runs it. Its **verdict** is `run` a leg, `wait` until a time or a change, or `attention`, with the
+default one) is the pure function that chooses a ticket's next leg from Baton's record, but for a person's
+leg a leg's result or Baton queues (R-BTN-116); a runner runs it. Its **verdict** is `run` a leg, `wait` until a time or a change, or `attention`, with the
 checks that decided it. A **selection want** is Baton asking any runner to run the selector for a
 ticket when no holder did.
 
@@ -149,8 +149,9 @@ options — is one Baton builds (from the asking leg's output, an `error.needs-p
 or "what next?") or else one the ticket source posts, and Needs you (the debugger's list; the
 dashboard's Conditions screen) holds it until it is answered or expires (R-BTN-116).
 
-**Autonomous leg, interaction request.** An autonomous leg never asks for a person and fails
-when it would need one. Any other leg may raise an **interaction request** (`interact`): a
+**Autonomous leg, interaction request.** An autonomous leg never asks for a person in its
+session: it fails when it would need one, or, where it declares `needs_person`, ends handing the
+question to that person's leg (R-BTN-195). Any other leg may raise an **interaction request** (`interact`): a
 condition carrying its run's session link, which a delivery runner sends to a person, who joins
 the session in its harness's own UI; what they say there never passes through Baton
 (R-BTN-195).

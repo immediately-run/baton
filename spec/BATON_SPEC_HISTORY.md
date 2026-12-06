@@ -19,7 +19,7 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 ## Changelog
 
 - **2026-12-06 — A question for the owner is a person's leg (owner-question routing).**
-  Rules changed: R-BTN-116, R-BTN-63, R-BTN-83, R-BTN-71, R-BTN-72, R-BTN-69, R-BTN-195, R-BTN-160, R-BTN-163, R-BTN-131.
+  Rules changed: R-BTN-116, R-BTN-63, R-BTN-83, R-BTN-71, R-BTN-72, R-BTN-205, R-BTN-69, R-BTN-195, R-BTN-160, R-BTN-122, R-BTN-163, R-BTN-131.
   R-BTN-116: a person's leg's own `options`; `question_from`, which builds the question from an
   inline `std:review-question@1` output; *Which question*, the order of a question's sources
   (built from an output, an `error.needs-person`'s message, "what next?", else posted), Baton's
@@ -48,7 +48,7 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
   now (Recommended)"; D4 "Queue the person leg (Recommended)"; D5 "Build Part 4 now
   (Recommended)"; D6 "Migrate open questions (Recommended)" (the migration is under *Migrations
   the implementation still carries*). The result-named person's leg is the interim before the
-  selector: it retires when R-BTN-205 is built (B-351). Review round 1 (an adversarial reviewer
+  selector: it retires with the standard courses' selectors (B-356, under B-351). Review round 1 (an adversarial reviewer
   on the whole diff) found three blocking faults, all fixed: the finishing `advance` carried no
   `next` or verdict, so the no-next rule fired on every arrival (now evaluated at the holder's
   end); `needs_person` sat on R-BTN-160, R-BTN-122 and R-BTN-71 unamended (now one home in
@@ -57,7 +57,16 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
   sources, the question's text and labels in §13 and §14, the unreachable gate's waiver, who
   queues `decide` at the round limit (`adjudicate` leaves `create-pr` with B-524),
   `decisions-dropped` given one home in the migration, the vocabulary page, and B-456's head
-  binding.
+  binding. Review round 2 found that R-BTN-205 (*Who runs it*, the want for an arrival left
+  without a verdict), R-BTN-72 (*Selecting*) and R-BTN-122 (the retry policy handles every
+  `interrupt`) still said the old thing; each is amended in place, and R-BTN-160's and §9.4's
+  rows now cite R-BTN-195 rather than patch an exception. It also moved the `error.needs-person`
+  message ahead of a built question, gave the migrated question its id and source, kept the
+  migration and the unreachable gate's wait off `pr-open`, and left a runner leg's `next` to
+  B-353 and B-356 so B-521 strands nothing. Beyond the owner's D1–D7, for the owner to confirm:
+  D3's interim touches R-BTN-63, R-BTN-71, R-BTN-72, R-BTN-205 and §6.6, not one sentence;
+  `adjudicate` leaves `create-pr` (B-524), since `accept` reaches `adjudicated` itself; and an
+  older sync's `decisions` are refused after 30 days without one, as B-189's migration does.
 - **2026-12-06 — Claim check verdicts and the forge-check policy knob leave (B-503).**
   Rules changed: R-BTN-153 (advance and end ignore legacy `exit_status`) and R-BTN-188 (current policy reads omit
   `outbox.forge-check` without rewriting stored versions or their hashes). The conclusions map no
@@ -4938,8 +4947,12 @@ working until the stated condition holds, then removes it.
 
 - **Posted owner questions move to `decide` (2026-12-06, owner-question routing, D6).** A
   migration moves each open posted decision on a live `create-pr` ticket — `review-question-<n>`,
-  `fix-question-<n>`, `review-rounds-<n>` and `run-tests-unreachable` — to `decide` queued at
-  the ticket's station, with the same question: a review question's options become `fix-<i>`,
+  `fix-question-<n>`, `review-rounds-<n>` and `run-tests-unreachable` — at a station `decide`
+  leaves (`reviewed`, `fixed`, `adjudicated`) to `decide` queued there. The moved question is
+  Baton's own (R-BTN-116): id `decide-<n>`; a review question's built from the review run's
+  output (`source: output`), the others with `source: migrated`, `decide`'s `label` as text and
+  the posted decision's link as `url`. A `run-tests-unreachable` open at `pr-open` stays as it is
+  until the owner rules where it goes (B-524). A review question's options become `fix-<i>`,
   `review-rounds`' `round` and the fix question's `review` become `retest`, `merge` becomes
   `accept`, `run-tests-unreachable`'s `skip` becomes `retest` with the gate waived, and `fix`
   stays `fix`; `owner` and `park` have no counterpart and are left out. An answered decision is
