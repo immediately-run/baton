@@ -96,8 +96,8 @@ numbers.
     course's opaque `course_data`, from git, the fact adapter's PR facts
     (R-BTN-96) and `ctx.positions` (§4.3). It never returns a position (R-BTN-39). The CLI adds
     R-BTN-203's arrivals and evidence for every ticket itself, whatever the station function. The sync
-    posts bars and the question with the ticket, the rest as its attestations (R-BTN-191), the
-    `needs` R-BTN-76 reads, and `course_data` keyed by course id. It posts no readiness and no
+    posts bars and the question with the ticket, the rest as its attestations (R-BTN-191),
+    and `course_data` keyed by course id. It posts no readiness and no
     time to wait: which leg runs next, and when, is the course's selector's (R-BTN-205), over
     what the sync attested.
   - **CLI default ticket sources** (`src/defaults/`), used when the repository has no
@@ -416,7 +416,7 @@ The fingerprint stores no ticket content and is an optimization, never authority
                parent?, not_before?,                             -- R-BTN-86, R-BTN-89
                depends_at?: [{ ticket, at | reached | done, leg? }],   -- R-BTN-120
                outside_needs?: [{ kind: person, text } | { kind: release, text, met }], -- R-BTN-120
-               check?: { sha, head_repo_id, head_ref },          -- check tickets, R-BTN-153
+               check?: { sha, head_repo_id, head_ref },          -- check tickets (proposed)
                display: { status?, group?, project? },           -- shown; core reads project and status only (R-BTN-33)
                handoff_url?,                                     -- R-BTN-24
                question?: { id, url?, severity?, options?: [{ id, reached }] },  -- the queued person leg's, R-BTN-116
@@ -425,7 +425,6 @@ The fingerprint stores no ticket content and is an optimization, never authority
   closed:   [{ id, as: 'done' | 'withdrawn' }],                  -- tickets that left the board
   stations?: { <local ticket id>: {                             -- R-BTN-70
     station, path: [{ leg, reached }], handoff_url: <url> | null,
-    needs?: { <leg>: [<resource>] },                             -- R-BTN-76
     bars: { <leg>: [<tag>] }, decisions?: [{ id, asks, leg?, url?, question?, options? }] } },
   attestations: [{ type, ticket, ref?, value }],                 -- the sync's attestations, this run's observation (R-BTN-191)
   course_data: { <course>: <opaque> } }
@@ -455,8 +454,8 @@ The fingerprint stores no ticket content and is an optimization, never authority
   other is dropped and logged `question-dropped`.
 - A closing is recorded only from a post with a newer observation; a ticket that returns to the
   board clears it and gets its kept owner state back (R-BTN-12).
-- A check ticket whose `check.head_repo_id` is not the repository's `forge_repo_id` is dropped
-  (R-BTN-153).
+- A proposed check ticket whose `check.head_repo_id` is not the repository's `forge_repo_id`
+  is dropped (see the [check ticket design](../proposals/checks-and-executors.md)).
 - **Dependencies.** A `depends_on` entry is a local id or another repository's qualified id
   (§3.1); this repository's own id spelled qualified is read as the local id. `blocked_by`
   and `parent` stay local. Judged in the transaction that accepts the post, before anything is

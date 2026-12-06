@@ -1,0 +1,12 @@
+---
+title: B-491 review round 1
+description: The release gate blocker and the registration seed correction for PR 673.
+---
+
+[Round 1](https://github.com/immediately-run/baton/pull/673#pullrequestreview-6203051518)
+reviewed `2e2ee38f1bf7e9ef588dfce3bea647512070766c` against `ff3590d7`. Verdict: changes.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: removing `--cut-over` changes the operator CLI surface without a version bump](https://github.com/immediately-run/baton/pull/673#discussion_r4811013292) | Confirmed: the CI release check fails on PR head `69c8222c` merged with `ff3590d7` and passes on the base tree. The fix leg leaves the shared package version files untouched: B-392 also calls for a bump. The release gate remains blocked pending a coordinated version bump for this change. |
+| [Should-fix: the seed example registers a repository in shadow mode on a fresh database](https://github.com/immediately-run/baton/pull/673#discussion_r4811013297) | Fixed in the registration runbook: the API default and deployment seed are distinct, and the seed example and checklist now require `"cut_over": true`. |

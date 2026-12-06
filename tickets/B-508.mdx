@@ -1,0 +1,61 @@
+---
+id: B-508
+status: available
+topics: [baton]
+owns: {}
+prs: []
+title: B-508 — Baton-born tickets and manual jobs (the Baton-born tickets proposal, step 1)
+depends_on: []
+tags: [roadmap-item]
+project: baton
+description: "Step 1 of the Baton-born tickets proposal: Baton creates and owns tickets with no file, as jobs of a parent defined in git, started by a person (manual); the trigger request, exactly one outcome per trigger key, the bounds in the ingest object, retention, export and the parent's page."
+repos: [baton]
+---
+
+**Brief:** the owner, 2026-12-03 (in a Claude Code session on bering): "What if we said that tickets always live in baton and may or may not have an associated entry in the issue tracker?", then "write the Baton-born tickets proposal, with a content store for payloads". On 2026-12-04 and 2026-12-05 the owner decided the proposal's §12; it merged as #610 and #639.
+
+**Spec:** [the Baton-born tickets proposal](../spec/proposals/baton-born-tickets.md), `spec/proposals/baton-born-tickets.md` §4.1, §4.2 (`record` defaults to `never`; files are step 5), §4.4, §5.1, §5.2's `manual`, §5.3, §8 and §9's rows for this step; step 1 of its §13. The rules it amends, per its §11: [BATON_SPEC §5.2](../spec/BATON_SPEC/05-courses.md#sec-5-2) [R-BTN-69](../spec/BATON_SPEC/05-courses.md#sec-5-2), [BATON_SPEC §4.2](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2) [R-BTN-74](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2), [BATON_SPEC §4.5](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-5) [R-BTN-5](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-5) and [R-BTN-34](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-5), [BATON_SPEC §1](../spec/BATON_SPEC/01-what-baton-is.md#sec-1) [R-BTN-35](../spec/BATON_SPEC/01-what-baton-is.md#sec-1), [BATON_SPEC §9.1](../spec/BATON_SPEC/09-claims.md#sec-9-1) (the claim response), [BATON_SPEC §4.6](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-6) [R-BTN-86](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-6), [BATON_SPEC §2.3](../spec/BATON_SPEC/02-deployments.md#sec-2-3) [R-BTN-87](../spec/BATON_SPEC/02-deployments.md#sec-2-3) and [R-BTN-149](../spec/BATON_SPEC/02-deployments.md#sec-2-3), [BATON_SPEC §4.8](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-8) [R-BTN-88](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-8), [BATON_SPEC §4.3](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-3) [R-BTN-199](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-3), [BATON_SPEC §11.3](../spec/BATON_SPEC/11-people.md#sec-11-3) [R-BTN-127](../spec/BATON_SPEC/11-people.md#sec-11-3) and [R-BTN-129](../spec/BATON_SPEC/11-people.md#sec-11-3).
+
+**Depends on:** none.
+**Used by:** [R3-1259](R3-1259.mdx) (schedules), [B-509](B-509.mdx) (the content store), [B-510](B-510.mdx) (receivers), [B-511](B-511.mdx) (files).
+
+[B-472](B-472.mdx) builds the ingest object too: whichever of the two lands second reuses the one the first built and adds its own counts (the proposal §13).
+
+### Why
+
+Baton can only hold a ticket that a board post names, so work Baton must start itself — a recurring check, an episode, a webhook — needs a file in git first. This step makes Baton able to create and own a ticket, with a person's start (`manual`) as the first trigger, so the later trigger kinds only add a way in.
+
+### What to build
+
+1. **Baton-born tickets** (§4.1): created by Baton in one transaction; ids `<parent>.j<n>` (with the 64-character fallback); numbers from a per-parent R-BTN-199 sequence of kind `job-<h>`, taken by Baton itself, with the floor from recorded files; `refused: reserved-id` for a posted id of that form or an arena parent's id, with a migration that first lists any existing ids of that form for the owner; claimable from creation; read from Baton's record (the parent's body, the job's fields), with no `path`; `v<n>` versions; no `ticket.changed` while it has no file. The sync never creates, closes or drops one.
+2. **Parents** (§5.1): a parent course declares `jobs` and no legs, validated with the course file; arena parents under `parents` in `.baton/baton.json`; `fields`, `overlap`, `backlog`, `on_hold`, `key_window`, `retention`, `expect_every`; a parent's change voids its open selection; open jobs follow a course change, paced at 50 a minute per course.
+3. **The trigger request** (§5.3) with `manual`: `POST …/parents/{parent}/triggers`, keys scoped to `(parent, source)`, only final outcomes and `queued` remembered, the digest kept with the key (`key-conflict`), `too-old`, fields validated through `src/core/validate.ts`; `baton job start <parent>` (with fields; `--input` is B-509's); the parent's page's start. Who may send one, as §5.3 says.
+4. **Outcomes** (§8.4): exactly one final outcome per trigger key; `queued`; the transient answers counted per parent and minute.
+5. **Bounds** (§8.1, §8.2): the per-parent and tenant rates, counted at the front in the tenant's ingest object, not the object that serves claims; accepted triggers batched to the coordinator at most once a second; at most 1,000 open jobs per tenant (`refused: capacity`, transient); jobs under R-BTN-149's caps, one generation below their parent.
+6. **Retention and export** (§8.3, §4.4): the last `retention.jobs` jobs in full, failed ones for `failed_days`, daily counts for a year; R-BTN-88's `born_tickets`, `trigger_keys`, `trigger_outcomes` and `backlogs`, restored by import.
+7. **The parent's page** (§9): open jobs, outcomes per hour and day with the transient counts, the age of its last trigger against `expect_every`, and failures.
+8. **The spec**: the rules above amended in place, in their owning sections, with the scenarios that test them (numbers from `node cli/baton.mjs tickets next scenario`).
+
+Not here: schedules (R3-1259), payloads and outputs (B-509), receivers (B-510), files (B-511).
+
+### Trust
+
+A trigger asks Baton to change its own state, so it is a command, judged by its credential: a runner key granted `receiver:<parent>` for that parent and declaring it, or, for `manual`, a person R-BTN-181 admits for the parent's `asks` label; never a delegated key or a runner holding a claim. A job's fields are filter fields, validated before any SQL. Nothing a trigger carries names a leg, course, grant or capability (§6.4). Implementing these checks is the work; no grant or setting on a live Baton changes in this ticket.
+
+### Invariants
+
+- Every trigger key ends with exactly one final outcome; no two jobs share a key within its window.
+- `overlap` and `backlog.max` hold at every instant; rates hold in every window.
+- A refused trigger costs no body read and no turn of the object that serves claims.
+- No board post creates, closes or drops a Baton-born ticket.
+
+### Exit criteria
+
+- [ ] §9 rows 6, 7, 8, 9, 13, 14 and 18 each have their fault-injection test, on both hosts (`setClock`).
+- [ ] The property test over random trigger timelines holds every invariant above.
+- [ ] `npm run test:load` with a parent taking 10,000 triggers a minute keeps claims' and heartbeats' latency within R-BTN-87's budgets.
+- [ ] The amended rules and their named scenarios are in BATON_SPEC; `npm run check:spec`, `npm run typecheck` and `npm test` are green.
+
+## Status
+
+_filed 2026-12-05 from the proposal's §13, step 1. The id is the next free number by the scan: this session had no Baton key for the coordinator._

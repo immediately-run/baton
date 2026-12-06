@@ -20,7 +20,7 @@ depends_on: []
 
 **Brief:** the owner, 2026-12-05 (in a Claude Code session), choosing how a runner's own forge reads reach Fieldhouse's forge gate, which holds the host's only forge credential: "Baton change (Recommended)": a host-set forge endpoint and a token file re-read at each request, over a host-local relay or a unix-socket read level. Fieldhouse renews the runner's `reader` grant before it expires and rewrites the file; Baton only reads it.
 
-**Spec:** [BATON_SPEC §3.4](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4) ([R-BTN-369](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4), new; [R-BTN-96](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4) the fact adapter), [BATON_SPEC §12.8](../spec/BATON_SPEC/12-security.md#sec-12-8) ([R-BTN-182](../spec/BATON_SPEC/12-security.md#sec-12-8): the trusted runner's reads use the same settings), [BATON_SPEC §8.4](../spec/BATON_SPEC/08-runners.md#sec-8-4) ([R-BTN-144](../spec/BATON_SPEC/08-runners.md#sec-8-4): neither variable reaches a leg). Scenario [S-BTN-380](../spec/BATON_SPEC/15-verification.md#scenarios). FIELDHOUSE_SPEC R-FH-90 and R-FH-91 (the gate; the `reader` grant).
+**Spec:** [BATON_SPEC §3.4](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4) ([R-BTN-369](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4), new; [R-BTN-96](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4) the fact adapter), [BATON_SPEC §12.8](../spec/BATON_SPEC/12-security.md#sec-12-8) ([R-BTN-182](../spec/BATON_SPEC/12-security.md#sec-12-8): the trusted runner's reads use the same settings), [BATON_SPEC §8.4](../spec/BATON_SPEC/08-runners.md#sec-8-4) ([R-BTN-144](../spec/BATON_SPEC/08-runners.md#sec-8-4): neither variable reaches a leg). Scenario [S-BTN-386](../spec/BATON_SPEC/15-verification.md#scenarios). FIELDHOUSE_SPEC R-FH-90 and R-FH-91 (the gate; the `reader` grant).
 
 **Depends on:** none.
 
@@ -37,13 +37,28 @@ depends_on: []
 
 ### Tests
 
-- S-BTN-380 as `spec/BATON_SPEC/15-verification.md` states it, in the forge adapter's and the runner's tests with a fake fetch.
-- Move S-BTN-380 out of `spec/scenarios-pending.json` and set R-BTN-369's status to `built B-504`.
+- S-BTN-386 as `spec/BATON_SPEC/15-verification.md` states it, in the forge adapter's and the runner's tests with a fake fetch.
+- Move S-BTN-386 out of `spec/scenarios-pending.json` and set R-BTN-369's status to `built B-504`.
 
 ### Do not
 
 - Set or read git's configuration: git's credential for the gate is the host's (a credential helper, Fieldhouse's); a remote naming the gate is B-505's.
 - Add a route list or anything gate-specific: the origin is an opaque REST origin.
+
+### Trust
+
+New input: two process environment variables, `BATON_<FORGE>_API_URL` and `BATON_<FORGE>_TOKEN_FILE`, and the
+file the second names. The runner's host sets them; a leg cannot, since the runner removes both from what it hands
+its executor. A session's executor may set its own for the session's stubs, with the session's credential. Nothing in
+a repository, a ticket or a brief is read for them. The file's content is checked for one line of printable ASCII,
+never printed, and masked in a leg's output.
+
+### Invariants
+
+- [R-BTN-144](../spec/BATON_SPEC/08-runners.md#sec-8-4): neither variable reaches a leg from the runner, and the token's current content is masked in a leg's output.
+- [R-BTN-96](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4): requests count against the forge host's budget, whichever base URL they go to.
+- [R-BTN-182](../spec/BATON_SPEC/12-security.md#sec-12-8): the trusted runner's reads send no credential to the push URL.
+- [R-BTN-92](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-1): links drawn for people stay under the forge's `web_base`.
 
 ### Exit criteria
 
@@ -52,4 +67,4 @@ depends_on: []
 
 ## Status
 
-_(filed 2026-12-05 with R-BTN-369, at the owner's choice above.)_
+_filed 2026-12-05, with R-BTN-369, at the owner's choice above._

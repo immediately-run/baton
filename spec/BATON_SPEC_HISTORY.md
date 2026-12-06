@@ -18,13 +18,18 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
+- **2026-12-06 — Claim check verdicts and the forge-check policy knob leave (B-503).**
+  Rules changed: R-BTN-153 (advance and end ignore legacy `exit_status`) and R-BTN-188 (current policy reads omit
+  `outbox.forge-check` without rewriting stored versions or their hashes). The conclusions map no
+  longer gates arrivals. R-BTN-10 confirmation and R-BTN-189 guarantees are unchanged. R-BTN-153
+  remains a compatibility entry for live citations until B-290 retires the section.
 - **2026-12-05 — R-BTN-369: a host-set git base; R-BTN-139: no witness comment (B-505, B-506).** Rule changed:
   R-BTN-369 (`BATON_<FORGE>_GIT_URL`, set with the other two: a remote under it names the forge's repository,
   and the CLI builds its git URLs under it; it said "Git's own transport is the host's git configuration's (a
   `url.<base>.insteadOf` rewrite, a credential helper), which Baton neither sets nor reads"); R-BTN-144 (the
   runner removes the third variable too); R-BTN-139 (the CLI posts no comment to witness an output, a ticket
   close's included; the close posted one on its commit, which nothing has read back since R-BTN-139 stopped
-  recovering outputs from comments). Scenarios S-BTN-381 and S-BTN-382 added, pending. A review of Fieldhouse's
+  recovering outputs from comments). Scenarios S-BTN-387 and S-BTN-388 added, pending. A review of Fieldhouse's
   forge-gate tickets found that a git `insteadOf` rewrite to the gate makes `git remote get-url` print the
   gate's URL, so the CLI would misread every home it derives from a remote, and that the gate refuses the
   witness comment. The owner, 2026-12-05 (in a Claude Code session): "No rewrites, gate URLs" (checkouts name
@@ -34,7 +39,7 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
   request); rule changed: R-BTN-182 (the trusted runner's reads, which said only "Reads may use a separate URL",
   use R-BTN-369's settings, and send no credential to "the push URL", not "the gate"); R-BTN-144 (the runner
   removes both variables from what it hands its executor; class 4 masks the token file's content). Scenario
-  S-BTN-380 added, pending B-504. The two variables apply only together, the base URL is `https` and may carry
+  S-BTN-386 added, pending B-504. The two variables apply only together, the base URL is `https` and may carry
   a path (a gate's `/api/v3`), pages are requested at it as at the forge's, and its rate headers count as the
   forge's, after an adversarial review of the first draft. Fieldhouse's forge gate holds a host's only
   forge credential, and a runner's own reads must reach it with a `reader` grant that expires within the hour,
@@ -42,6 +47,24 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
   owner, 2026-12-05 (in a Claude Code session), choosing among a Baton change, a host-local relay and a
   unix-socket read level: "Baton change (Recommended)". The same session parked the gate's shared forge quota
   in `spec/proposals/hardening.md`: "Add concern to hardening proposals, do not address now".
+- **2026-12-05 — R-BTN-188: required merge checks wait on B-140 (B-501).** Rules changed: R-BTN-181 (proposed standard
+  attestation types), R-BTN-183 (proposed exact-head check evidence), R-BTN-188 (the merge checks knob and preset
+  writer handling) and R-BTN-189 (explicitly separates checks from guarantees). The cut check-runner has no
+  replacement attestation writer: the merge runner will read successful protected-workflow runs for the exact head
+  (B-140); guarantee conditions and policy approval authority are unchanged. The owner, 2026-12-05 (in a Claude Code
+  session on bering), answering B-501's review question: "Wait for B-140".
+- **2026-12-05 — R-BTN-131, R-BTN-24: a fix of a red tree that moved retests it without an agent (B-495).** Rules
+  changed: R-BTN-24 (a claim's `previous_attempts` legs carry the `evidence` their finishing advance or end passed)
+  and `create-pr`'s test gate under R-BTN-131 (`docs/standard-courses.mdx`). A `fix` after a red home gate now
+  reads the red from Baton's record, the last finished `run-tests` run's marker, and compares the merge candidate
+  with the tree that marker names. A different tree reaches `fixed` with `run-tests` next and starts no agent; the
+  same tree runs the agent under B-231's check, which now holds whatever red markers the branch carries, so a
+  hand-written marker naming another tree no longer switches it off. On 2026-12-04, B-380 (#617) and B-392 (#628)
+  were held at `fixed` after the owner's decisions were pushed by hand, because the check compared the branch only
+  with the stub's own merge. The same entry records an end that changed without one: B-347 (#460, 2026-11-27)
+  moved B-231's no-push end from `cannot-finish:transient` to `cannot-finish:blocked`, held at once, and left the
+  contract text and this history unchanged. Scenario S-BTN-380 covers it. The owner, 2026-12-05 (in a Claude Code
+  session): D1 (a) of `spec/proposals/green-fix-routing.md`, and "Yes" to building B-495 by hand.
 - **2026-12-04 — R-BTN-74: a file with Dibber's `page` marker is a page, not a ticket (B-482).** Rule changed:
   R-BTN-74 (the markdown source, and the project pages the sections check does not judge). Dibber marks a page
   `page: project` (its R-DIB-1); a file with an `id`, a `status` and no `page` is a ticket. Baton's two project

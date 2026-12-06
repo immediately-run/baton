@@ -1,0 +1,13 @@
+---
+title: B-476 review round 3
+description: Two blockers in the host archive publisher's masking.
+---
+
+- Reviewed head: `4429b950f8b88570b68b9517835b8e57f379a203`.
+- Forge review: [PR #657, round 3](https://github.com/immediately-run/baton/pull/657#pullrequestreview-6201590719).
+- Verdict: changes requested.
+
+| Finding | Disposition |
+|---|---|
+| [Leg metadata suppressed host masking configuration](https://github.com/immediately-run/baton/pull/657#discussion_r4809945226) | Fixed: the publisher applies both the host's `mask_env` and inherited names to its own environment. The committed-blob test exercises both sources together. |
+| [Masking a numeric value broke the archived JSON](https://github.com/immediately-run/baton/pull/657#discussion_r4809945231) | Fixed: the runner and publisher mask structured data before serializing it. The tests verify numeric redaction in the runner spool and parse the committed envelopes, checking that unaffected fields survive. |
