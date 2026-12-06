@@ -4221,3 +4221,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** The full npm test on fix/resync-create-pr-legs-1206 ran beside four 4 GiB legs; Claude Code stopped it when the host was critically low on memory (2 GB available)
 - **Resolution:** Not restarted: waiting for the owner's word; the hand merges (resync, then #697, #694, #696, #680, #662) are paused
 - **Autonomous handling:** -
+
+## 2026-12-06 15:48 — Network outage on bering; sync
+
+- **Host:** bering
+- **Tickets:** B-380, B-392, B-428
+- **Why it was needed:** A spell of fetch failures (api.github.com connect timeouts, failed heartbeats; 24 lines) released B-380s run-tests cannot-finish:transient; the runner recovered on its own (last_ok 48 s). After the retry, B-380s fix pushed 594fd352 (next run-tests); B-392s fix still runs. B-428 and B-380 awaiting sync
+- **Resolution:** sync run : B-428 ready for merge; B-380 backing off to its run-tests
+- **Autonomous handling:** -
