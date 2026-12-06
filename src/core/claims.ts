@@ -3609,14 +3609,27 @@ export class Claims {
                AND NOT EXISTS (SELECT 1 FROM claims WHERE runner_id = ? AND status = 'active')`, now, runnerId, runnerId);
   }
 
-  /** B-249 (§9.5): give held claims a lease from recovery if Baton missed more than their
-   *  runner's lease. Leave actual runner liveness, legacy reaps and existing fences alone. */
-  recoverLeases(now: number, gap: number): void {
-    if (gap <= 1000 * clampLease(0)) return;
+  /** B-249 / B-380 (§9.5): give held claims a lease from recovery if Baton missed more than their
+   *  runner's lease. `gap` is the service gap certainly missed; when it is uncertain, up to
+   *  `possibleGap`, a runner whose lease lies between the two gets only `capMs` from recovery.
+   *  Leave actual runner liveness, legacy reaps and existing fences alone. */
+  recoverLeases(now: number, gap: number, possibleGap = gap, capMs = 0): void {
+    if (possibleGap <= 1000 * clampLease(0)) return;
     this.exec(`UPDATE claims SET lease_recovered_at = ? WHERE id IN (
       SELECT c.id FROM claims c JOIN runners w ON w.id = c.runner_id
       WHERE c.status = 'active' AND w.kind != 'legacy' AND w.last_seen_at < ? AND w.lease_timeout_ms < ?
     )`, now, now, gap);
+    if (possibleGap <= gap) return;
+    // The lease end is MAX(last_seen_at, lease_recovered_at) + lease: a stamp one lease less the
+    // cap before recovery ends the lease `capMs` after it.
+    // A capped stamp never lowers an earlier, longer grace.
+    this.exec(`UPDATE claims SET lease_recovered_at = ? + ? - (SELECT w.lease_timeout_ms FROM runners w WHERE w.id = claims.runner_id)
+      WHERE id IN (
+      SELECT c.id FROM claims c JOIN runners w ON w.id = c.runner_id
+      WHERE c.status = 'active' AND w.kind != 'legacy' AND w.last_seen_at < ?
+        AND w.lease_timeout_ms >= ? AND w.lease_timeout_ms < ?
+        AND (c.lease_recovered_at IS NULL OR c.lease_recovered_at < ? + ? - w.lease_timeout_ms)
+    )`, now, capMs, now, gap, possibleGap, now, capMs);
   }
 
   // @model alarmReap sha256:c99e34451ae4

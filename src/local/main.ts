@@ -15,6 +15,7 @@ import { readSecret, SECRET_BINDINGS } from '../shell/secretFiles.mjs';
 export { SecretFileModeError } from '../shell/secretFiles.mjs';
 import { isIP } from 'node:net';
 import { parseArgs } from 'node:util';
+import { loopbackHostname } from '../client/transport.mjs';
 import { parseAdminKeys } from '../core/auth';
 import { BatonError } from '../core/http';
 import type { AccessIdentities, Config } from '../core/ports';
@@ -38,6 +39,16 @@ export function concreteHost(host: string): boolean {
     }
   }
   return false;
+}
+
+function loopbackBind(host: string): boolean {
+  // Node binds a literal address or resolves a name; unlike URLs, it need not interpret
+  // abbreviated numeric names as IP addresses.
+  if (host === 'localhost') return true;
+  const family = isIP(host);
+  if (!family || host.includes('%')) return false;
+  const literal = family === 6 ? `[${host}]` : host;
+  return loopbackHostname(new URL(`http://${literal}`).hostname);
 }
 
 /** The instance's Config from the `--config` object and the origin; refuses test bindings and
@@ -99,13 +110,17 @@ export async function main(argv: string[]) {
   }
   const port = Number(values.port);
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('--port must be a port number');
+  // S-BTN-125 (R-BTN-158): a LAN or wildcard bind needs an explicitly TLS-terminated front.
+  if (!loopbackBind(values.host!) && !values.origin?.startsWith('https://')) {
+    throw new Error('an HTTPS --origin is required with a non-loopback --host (configure a TLS-terminating proxy)');
+  }
   // The origin is the OIDC audience and the dashboard's Origin (R-BTN-56): it must be the
   // address clients use, so it is derived only from a concrete host and port.
   if (!values.origin && (port === 0 || !concreteHost(values.host!))) {
     throw new Error('--origin is required with --port 0, or a --host that is not one IP address or localhost: the origin must be the address clients use');
   }
   const bind = values.host!.includes(':') ? `[${values.host}]` : values.host;
-  const origin = (values.origin ?? `http://${bind}:${port}`).replace(/\/+$/, '');
+  const origin = values.origin?.replace(/\/+$/, '') ?? new URL(`http://${bind}:${port}`).origin;
   // R-BTN-56: an origin verbatim — scheme and host (and port), no path.
   let parsed: string | null = null;
   try {

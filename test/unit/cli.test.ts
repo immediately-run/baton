@@ -430,6 +430,28 @@ describe('send: signed with a key file, verified by Baton', () => {
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
+  it('S-BTN-125: the CLI sends a bearer only over HTTPS or loopback HTTP', async () => {
+    const file = join(dir, 'admin.key');
+    const fixture = `bak_${'a'.repeat(16)}_${'b'.repeat(64)}`;
+    writeFileSync(file, fixture);
+    const request = { method: 'GET', path: '/v1/test' };
+    const transport = vi.fn(async (_url: string, init: RequestInit) => {
+      expect(new Headers(init.headers).get('Authorization')).toBe(`Bearer ${fixture}`);
+      expect(init.redirect).toBe('error');
+      return Response.json({ ok: true });
+    });
+    const refusal = /bearer credentials require HTTPS or loopback HTTP/;
+    for (const origin of ['http://192.0.2.1', 'http://[2001:db8::1]', 'http://localhost.example.test']) {
+      await expect(send(origin, request, file, transport)).rejects.toThrow(refusal);
+    }
+    await expect(send('https://baton.example.test', { ...request, path: 'http://example.test/v1/test' }, file, transport)).rejects.toThrow(refusal);
+    await expect(send('http://example.test', { ...request, headers: { authorization: 'Bearer fixture' } }, '', transport)).rejects.toThrow(refusal);
+    expect(transport).not.toHaveBeenCalled();
+    for (const origin of ['https://baton.example.test', 'http://localhost', 'http://127.0.0.2', 'http://[::1]']) {
+      await expect(send(origin, request, file, transport)).resolves.toMatchObject({ status: 200 });
+    }
+  });
+
   it('S-BTN-74: baton leg why prints the indexed answer for the requested leg', async () => {
     const identity = join(dir, 'admin.key');
     await setAdminKeys(createApiKey(identity, 'admin'));
