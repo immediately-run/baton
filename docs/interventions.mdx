@@ -4205,3 +4205,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-413 green after its fix, unconfirmed. B-380 and B-392 ready for fix after the retry. B-428 and R3-1264 approved, merge legs running; #697 waits for them under the guard
 - **Resolution:** sync run 47657003373
 - **Autonomous handling:** -
+
+## 2026-12-06 15:17 — Resync Baton's create-pr legs after #690
+
+- **Host:** bering
+- **Tickets:** B-512, B-421
+- **Why it was needed:** #690 (B-512, merged by the owner) regenerated the standard bundles (Dibber 0.6.0) but not Baton's create-pr copy, so main's nine create-pr .mjs legs differ from the standard and the hand rule stopped #697's landing. B-428 and R3-1264's merge legs refused, the default branch having moved while testing
+- **Resolution:** Branch fix/resync-create-pr-legs-1206: the nine standard .mjs legs copied over, full npm test running; then a PR, merged under guard 0, then #697 again
+- **Autonomous handling:** -
