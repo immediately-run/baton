@@ -5,7 +5,7 @@ topics: [baton]
 owns: {}
 prs: []
 title: "B-474 — The merge stub asks the owner to land a control-path PR, through create-pr's decide, instead of a declined merge"
-depends_on: [B-456, B-465, B-473]
+depends_on: [B-456, B-465, B-473, B-404]
 updated: 2026-12-05
 tags: [roadmap-item]
 project: baton
@@ -24,8 +24,9 @@ repos: [baton]
 - B-456: a merge that a person must land reaches `adjudicated` naming `decide`, its question from a `merge-question` output, bound to the head the merge run tested, spending no attempt.
 - B-465: the merge stub decides in code whether a head may merge, and the agent only closes.
 - B-473: the gate that makes "the home's legs equal the standard ones" part of the tests.
+- B-404 (#587): the fact legs, among them `merged-by-hand` (item 5) and `fixed-by-hand`.
 
-**Related:** B-404 (#587: the fact legs, among them `merged-by-hand` and `fixed-by-hand`), B-447 (the owner's adopt), B-120, B-475.
+**Related:** B-447 (the owner's adopt), B-120, B-475.
 
 ### What is wrong today
 
@@ -63,14 +64,12 @@ Two things are missing:
    - the preflight is green on the exact head against the current default branch, which, with B-473, includes the legs gate;
    - the latest review of that head approved it, or the owner's recorded `accept` on `decide` covers it.
 
-   On a yes, it merges nothing and starts no agent. It returns the same `merge-question` output B-456's merge returns, reaching `adjudicated` and naming `decide`, its `question` beginning with the head it tested. Its text is written by the stub from the record, never copied from the PR or its comments, for example "Changes control paths `.baton/courses/create-pr/legs/merge.md`, `.github/…`; approved at `<head>` by review round `<n>`; tests green on `<base>`. Land with `gh pr merge <n> --merge --match-head-commit <head>`." On a no, it ends `error.blocked`, naming the failed condition, as B-465 says, and asks nothing. No new leg, question or schema is added; Baton's side of B-456 is unchanged.
+   On a yes, it merges nothing and starts no agent. It returns the same `merge-question` output B-456's merge returns, reaching `adjudicated` and naming `decide`, its `question` beginning with the head it tested, for display: the head an `accept` admits is the run's own, which Baton records (`claim_legs.head_sha`). Its text is written by the stub from the record, never copied from the PR or its comments, for example "Changes control paths `.baton/courses/create-pr/legs/merge.md`, `.github/…`; approved at `<head>` by review round `<n>`; tests green on `<base>`. Land with `gh pr merge <n> --merge --match-head-commit <head>`." On a no, it ends `error.blocked`, naming the failed condition, as B-465 says, and asks nothing. No new leg, question or schema is added; Baton's side of B-456 is unchanged.
 3. **No answer lets code land a control path.** `decide`'s `accept` is no permission for one: B-465's stub refuses to merge a control-path PR whatever answer the record holds, and after an `accept` for such a head it ends `error.blocked` naming the control paths, so an answer given before the paths were listed, or by any other route, never lands one. `fix` and `retest` work as for any question.
 4. **Other human-only rules.** The agent no longer asks B-456's question under B-465. A rule that reserves a class of changes for a person (B-440's `wrangler.toml`) is honoured by code only when it is in the data of item 1. The implementer lists this home's current ones from `CLAUDE.md` and `AGENTS.md` and puts them in the data, or names each one left out and why.
-5. **How the landing ends.** The owner leaves `decide` unanswered, and the ticket waits at `adjudicated` with it queued (a person's leg counts while another is queued, R-BTN-116). The person merges the named head at the forge. The ticket then reaches `merged` by one of two edges, both of which read forge facts the sync posts:
-   - B-404's `merged-by-hand` fact leg (`arrives: {fact: "pr-merged"}`); or
-   - without it, this home's existing `reconcile` leg, queued by the outside-work evidence of the merged PR, whose outcome `merged` places the ticket there (`reconciles.to`, R-BTN-203).
+5. **How the landing ends.** The owner leaves `decide` unanswered, and the ticket waits at `adjudicated` with it queued. The person merges the named head at the forge. The ticket then reaches `merged` by B-404's `merged-by-hand` fact leg (`arrives: {fact: "pr-merged"}`), whose arrival R-BTN-39 accepts while another leg is queued. This home's `reconcile` leg cannot do it: R-BTN-39 queues it only when the queued leg is not a person's, and `decide` is. So B-404 is a hard dependency.
 
-   Both need the sync pin below. Closing the ticket (the review archive, `status: done`) stays with the course's closing agent, or the supervisor while neither edge is live. Either arrival closes `decide`'s question by moving the ticket off its station. This settles the earlier draft's (a)/(b) choice: there is no `landed` answer to reconcile with an arrival.
+   It needs the sync pin below. Closing the ticket (the review archive, `status: done`) stays with the course's closing agent, or the supervisor while that edge is not live. The arrival closes `decide`'s question by moving the ticket off its station. This settles the earlier draft's (a)/(b) choice: there is no `landed` answer to reconcile with an arrival.
 6. **A head that moves voids the question.** B-456's question names one head, and a moved head asks again. The merge command's expected-head check refuses any other head. A hand push (`fixed-by-hand`, with B-404) sends the ticket to `fixed`, then `run-tests` and review, so it is gated and reviewed again before the stub asks again.
 7. **This home's `merge.md` loses the control-path sentence**, and B-456's paragraph that has the agent return a `merge-question` is reduced to what B-465 leaves the agent: nothing about whether to merge. The `create-pr` copies follow B-473's gate.
 
@@ -119,3 +118,5 @@ _filed 2026-12-03 as `deferred`: it waits for the owner's yes to proceed. The ow
 _2026-12-05: rewritten to build on B-456 (#574) instead of a separate `land` person leg, at the owner's word in a Claude Code session: "update B-474 in #613 to build on B-456". The stub raises B-456's `merge-owner` decision with `delegable: false`; the earlier (a)/(b) ending choice is settled by item 5._
 
 _2026-12-06: reworked onto create-pr's `decide`, as the owner decided for D7 of the owner-question routing proposal and B-456 now does (immediately-run/baton#711): the stub returns a `merge-question` output and names `decide` in place of B-456's posted `merge-owner` decision; `accept` is no permission for a control path. It depends on B-521 too, named in the body until #711 lands. Edited on this branch at the owner's word in the spec-amendment session._
+
+_2026-12-06, later: a review of the rework found that `reconcile` cannot close the ticket while `decide` is queued (R-BTN-39), so B-404 is now a dependency, and that the head an `accept` admits is the run's recorded `head_sha`, not the question's text._
