@@ -84,7 +84,8 @@ Two things in `create-pr` run without an agent (2026-10-24):
   URL and red tree in `fix-not-the-change` and the end detail on the ticket. This is an arrival
   at `fixed` with `run-tests` next, not a verdict or a no-progress suspension. Baton grants it
   once per red tree using prior finished fixes from `previous_attempts`; a second request on
-  that tree is held `non-retryable:blocked`. Wrong SHAs are `error.contract-output`. A pushed
+  that tree is held `non-retryable:blocked`. Its retry decision in Needs you shows how many
+  no-push retests Baton accepted for the ticket. Wrong SHAs are `error.contract-output`. A pushed
   head takes the ordinary fix path (B-496). Otherwise a red home fix without a push beyond
   preparation ends `error.blocked`, held at once (B-231, B-347). A `fix` run to address review
   findings may answer them without a push. The gate may run 30 times (and `fix` 30 with it) while the review

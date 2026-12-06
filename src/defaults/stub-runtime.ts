@@ -28,7 +28,7 @@ import { blockingCount, FIX_START, FIX_START_SCHEMA, noPushFixAnswer, reviewFixA
 import { preserveImplementWork } from './implement-preserve';
 import { implementDependencyAnswers, implementDependencyOutput } from './implement-dependency';
 import { verificationCause } from './verification-cause';
-import { notTheChangeOutput } from './fix-not-the-change';
+import { notTheChangeOutput, RetestAlreadyUsed } from './fix-not-the-change';
 import type { ClaimAnswer, PostedDecisionAnswer } from '../shared/runner-wire';
 
 /** The checkout's own repository (`owner/name`), or null when its origin names none. */
@@ -697,9 +697,9 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
     const { text: out, stderr, conclusion } = received;
     const said = lastOutput(out, stderr);
     const failed = (e: unknown) => {
-      // The runner records the last line. For an unread check, that should be its cause,
-      // not the already-parsed answer the agent gave before verification.
-      if (e instanceof LegError && e.type === 'error.transient') return e;
+      // The runner records the last line. For an unread check or a spent retest, keep the
+      // stub's diagnosis rather than the answer the agent gave before verification.
+      if (e instanceof RetestAlreadyUsed || (e instanceof LegError && e.type === 'error.transient')) return e;
       const reason = e instanceof Error ? e.message : String(e);
       const message = reason + (said !== '' ? `; the agent's last output:\n  ${said}` : '; the agent printed nothing');
       return e instanceof LegError ? new LegError(e.type, message) : new Error(message);

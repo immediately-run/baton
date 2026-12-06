@@ -1037,6 +1037,11 @@ function reviewFixAnswer(answers, previous) {
 // src/defaults/fix-not-the-change.ts
 var FIX_NOT_THE_CHANGE = "fix-not-the-change";
 var FIX_NOT_THE_CHANGE_SCHEMA = "std:fix-not-the-change@1";
+var RetestAlreadyUsed = class extends LegError {
+  constructor(message) {
+    super("error.blocked", message);
+  }
+};
 function notTheChangeValue(outputs) {
   return outputs?.find((o) => o.name === FIX_NOT_THE_CHANGE && o.schema === FIX_NOT_THE_CHANGE_SCHEMA)?.value;
 }
@@ -1050,8 +1055,13 @@ function notTheChangeOutput(line, candidate, previous) {
   if (!isHttpsPointer(evidence) || evidence.length > 256 || !URL.canParse(evidence)) {
     throw new LegError("error.contract-output", "not-the-change needs an HTTPS evidence URL of at most 256 characters");
   }
-  if (previous?.some((attempt) => attempt.legs.some((run2) => run2.leg === "fix" && run2.outcome === "finished" && run2.reached === "fixed" && notTheChangeValue(run2.outputs)?.red_tree === candidate.tree))) {
-    throw new LegError("error.blocked", `Baton already retested red tree ${candidate.tree} after a not-the-change end; fix the failure or ask the owner to resolve the hold`);
+  const retests = (previous ?? []).flatMap((attempt) => attempt.legs.flatMap((run2) => {
+    const accepted = run2.leg === "fix" && run2.outcome === "finished" && run2.reached === "fixed" && notTheChangeValue(run2.outputs);
+    return accepted ? [accepted.red_tree] : [];
+  }));
+  if (retests.includes(candidate.tree)) {
+    const count = `${retests.length} accepted no-push retest${retests.length === 1 ? "" : "s"}`;
+    throw new RetestAlreadyUsed(`${count}. Baton already retested red tree ${candidate.tree} after a not-the-change end; fix the failure or ask the owner to resolve the hold`);
   }
   return { name: FIX_NOT_THE_CHANGE, schema: FIX_NOT_THE_CHANGE_SCHEMA, value: { head, base, red_tree: candidate.tree, evidence } };
 }
@@ -3570,7 +3580,7 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
     const { text: out, stderr, conclusion } = received;
     const said = lastOutput(out, stderr);
     const failed = (e) => {
-      if (e instanceof LegError && e.type === "error.transient") return e;
+      if (e instanceof RetestAlreadyUsed || e instanceof LegError && e.type === "error.transient") return e;
       const reason = e instanceof Error ? e.message : String(e);
       const message = reason + (said !== "" ? `; the agent's last output:
   ${said}` : "; the agent printed nothing");

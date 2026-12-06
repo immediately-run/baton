@@ -3026,8 +3026,8 @@ export class Claims {
   }
 
   retryDecisions(repo: string, station: string | null = null, since: number | null = null) {
-    return this.rows<{ ticket_id: string; station: string | null; opened_at: number | null }>(
-      `SELECT d.ticket_id, s.station, (SELECT MAX(h.at) FROM ticket_history h WHERE h.ticket_id = d.ticket_id
+    return this.rows<{ ticket_id: string; station: string | null; opened_at: number | null; question: string | null }>(
+      `SELECT d.ticket_id, s.station, d.question, (SELECT MAX(h.at) FROM ticket_history h WHERE h.ticket_id = d.ticket_id
         AND h.kind = 'decision-opened' AND json_extract(h.detail_json, '$.decision') = d.decision_id) AS opened_at
        FROM ticket_decisions d JOIN tickets t ON t.id = d.ticket_id LEFT JOIN ticket_stations s ON s.ticket_id = t.id
        WHERE t.repository_id = ? AND d.decision_id = 'baton:retries' AND d.source = 'baton'
@@ -3043,7 +3043,8 @@ export class Claims {
       for (const { ticket_id } of tickets) this.answerRetryDecision(ticket_id, actor, 'baton:retries', a.answer);
       this.event('admin', actor, { act: 'resolve-all', decision: 'baton:retries', answer: a.answer, station: a.station, since: a.since, count: tickets.length }, null, null, repo);
     }
-    return { ok: true, dry_run: a.dry_run, answer: a.answer, tickets };
+    return { ok: true, dry_run: a.dry_run, answer: a.answer,
+      tickets: tickets.map(({ ticket_id, station, opened_at }) => ({ ticket_id, station, opened_at })) };
   }
 
   private answerRetryDecision(ticket: string, actor: string, decision: 'baton:retries' | 'baton.contract', answer: 'retry' | 'park') {

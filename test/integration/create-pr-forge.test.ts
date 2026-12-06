@@ -478,10 +478,7 @@ describe('shipped create-pr against a fake forge', () => {
   });
 
   // S-BTN-380 (B-495), the stub's half: which red counts is Baton's record, never the branch.
-  // The home's create-pr legs are the owner's to resync, so these runs use the shipped fix leg
-  // this checkout builds (useShippedFix).
   it('S-BTN-380: a newest gate that is green, none recorded, or a claim at reviewed leaves the fix as it was', async () => {
-    useShippedFix();
     pushFiles(branch, { 'package.json': '{"scripts":{"test":"exit 1"}}' });
     const red = await gate();
     pushFiles(branch, { 'package.json': '{"scripts":{"test":"exit 0"}}' });
@@ -626,12 +623,6 @@ describe('shipped create-pr against a fake forge', () => {
 
 });
 
-function useShippedFix() {
-  cpSync(join(source, '.baton/courses/standard-create-pr/legs/fix.mjs'), join(home, coursePath, 'legs/fix.mjs'));
-  gitText(home, 'commit', '-qam', 'The shipped fix leg', '--allow-empty'); // empty once the home copy is already resynced
-  gitText(home, 'push', '-q', 'origin', 'main');
-}
-
 function readPrHead() {
   const f = forge!;
   f.pr.head.sha = gitText(remote, 'rev-parse', branch);
@@ -656,7 +647,6 @@ describe('S-BTN-380: a fix retests a candidate that moved since its red, against
   beforeEach(() => setup(true));
 
   async function redAtPrOpen() {
-    useShippedFix();
     readPrHead();
     await sync();
     expect((await run('implement')).outcome).toMatchObject({ end_reason: 'suspended:pr-open' });
@@ -767,6 +757,11 @@ describe('S-BTN-380: a fix retests a candidate that moved since its red, against
     if (again === 'repeat') {
       expect(second.log.join('\n')).toContain(`Baton already retested red tree ${redTree}`);
       expect(await rows('SELECT hold_reason FROM ticket_overrides WHERE ticket_id = ?', ticket)).toContainEqual({ hold_reason: 'non-retryable:blocked' });
+      const needsYou = await keyCall(owner, '/v1/repositories/home/needs-you');
+      expect(needsYou.status).toBe(200);
+      expect(needsYou.json).toMatchObject({ retry_decisions: [
+        { ticket_id: ticket, question: expect.stringContaining('1 accepted no-push retest') },
+      ] });
     } else {
       readPrHead();
       await sync();
@@ -783,7 +778,6 @@ describe('S-BTN-380: a fix retests a candidate that moved since its red, against
   });
 
   it.each(['push', 'reviewed'] as const)('S-BTN-381: a line with %s is not a no-push retest', async (mode) => {
-    useShippedFix();
     pushFiles(branch, { 'package.json': '{"scripts":{"test":"exit 1"}}' });
     const red = await gate();
     vi.stubEnv('TEST_FIX_NOT_THE_CHANGE', mode);

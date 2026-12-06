@@ -6,6 +6,10 @@ import type { ClaimAnswer } from '../shared/runner-wire';
 export const FIX_NOT_THE_CHANGE = 'fix-not-the-change';
 export const FIX_NOT_THE_CHANGE_SCHEMA = 'std:fix-not-the-change@1';
 
+export class RetestAlreadyUsed extends LegError {
+  constructor(message: string) { super('error.blocked', message); }
+}
+
 export function notTheChangeValue(outputs: readonly Output[] | undefined) {
   return outputs?.find((o) => o.name === FIX_NOT_THE_CHANGE && o.schema === FIX_NOT_THE_CHANGE_SCHEMA)?.value as
     { head: string; base: string; red_tree: string; evidence: string } | undefined;
@@ -23,9 +27,13 @@ export function notTheChangeOutput(line: string, candidate: { head: string; base
   if (!isHttpsPointer(evidence) || evidence.length > 256 || !URL.canParse(evidence)) {
     throw new LegError('error.contract-output', 'not-the-change needs an HTTPS evidence URL of at most 256 characters');
   }
-  if (previous?.some((attempt) => attempt.legs.some((run) => run.leg === 'fix' && run.outcome === 'finished'
-    && run.reached === 'fixed' && notTheChangeValue(run.outputs)?.red_tree === candidate.tree))) {
-    throw new LegError('error.blocked', `Baton already retested red tree ${candidate.tree} after a not-the-change end; fix the failure or ask the owner to resolve the hold`);
+  const retests = (previous ?? []).flatMap((attempt) => attempt.legs.flatMap((run) => {
+    const accepted = run.leg === 'fix' && run.outcome === 'finished' && run.reached === 'fixed' && notTheChangeValue(run.outputs);
+    return accepted ? [accepted.red_tree] : [];
+  }));
+  if (retests.includes(candidate.tree)) {
+    const count = `${retests.length} accepted no-push retest${retests.length === 1 ? '' : 's'}`;
+    throw new RetestAlreadyUsed(`${count}. Baton already retested red tree ${candidate.tree} after a not-the-change end; fix the failure or ask the owner to resolve the hold`);
   }
   return { name: FIX_NOT_THE_CHANGE, schema: FIX_NOT_THE_CHANGE_SCHEMA, value: { head, base, red_tree: candidate.tree, evidence } };
 }
