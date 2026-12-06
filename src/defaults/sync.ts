@@ -327,17 +327,20 @@ async function readBoard(root: string, at: string, batonJson: BatonJson, args: S
     }
   }
   const closeCommits = closesByTicket((args) => gitText(root, ...args));
-  const readCloses = (ticket: string, path: string, commits: { sha: string; leg: string }[]) => {
+  const readCloses = (ticket: string, path: string, commits: { sha: string; leg: string }[], historicalItems?: string) => {
     const observed: string[] = [];
-    const closes = closesOfCommits((args) => gitText(root, ...args), path, ticket, commits, plain ? (sha, close) => {
-      if (close.claim && /^[0-9a-f]{40}$/.test(sha)) observed.push(sha);
-    } : undefined);
+    const closes = closesOfCommits((args) => gitRaw(root, ...args), path, ticket, commits, {
+      historicalItems,
+      observed: plain ? (sha, close) => {
+        if (close.claim && /^[0-9a-f]{40}$/.test(sha)) observed.push(sha);
+      } : undefined,
+    });
     return { closes, observed: observed.slice(-WORK_CLOSES_MAX) };
   };
   const workCloses = new Map<string, string[]>();
   const closingWork: PostedAttestation[] = [];
   if (plain) for (const [ticket, path] of closingPaths) {
-    const { observed } = readCloses(ticket, path, closeCommits.get(ticket) ?? []);
+    const { observed } = readCloses(ticket, path, closeCommits.get(ticket) ?? [], settings.items ?? 'tickets');
     if (observed.length) closingWork.push({ type: 'std:work-head@1', ticket, value: { head: at, base: true, closes: observed } });
   }
   for (const t of result.tickets) {

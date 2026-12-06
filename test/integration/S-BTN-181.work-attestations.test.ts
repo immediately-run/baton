@@ -208,7 +208,7 @@ it('settles a first write when the observer sees the PR after the holder finishe
   expect(await rows("SELECT json_extract(value_json, '$.start') AS start FROM attestations WHERE type = 'std:wrote@1'")).toEqual([{ start: HEAD }]);
 });
 
-it.runIf(HOST === 'local').each([false, true])('observes a real plain Git marker close behind the default tip (ticket done: %s)', async (done) => {
+it.runIf(HOST === 'local').each(['live', 'done', 'archived'])('observes a real plain Git marker close behind the default tip (ticket %s)', async (status) => {
   const dir = mkdtempSync(join(tmpdir(), 's181-'));
   const root = join(dir, 'checkout');
   const remote = join(dir, 'repo.git');
@@ -225,8 +225,8 @@ it.runIf(HOST === 'local').each([false, true])('observes a real plain Git marker
     writeFileSync(join(courseDir, 'course.json'), JSON.stringify(draft));
     writeFileSync(join(root, '.baton/baton.json'), JSON.stringify({ courses: [{ id: 'draft-ticket', version: 1, min_runner_version: 1 }], default_course: 'draft-ticket' }));
     mkdirSync(join(root, 'tickets'));
-    const path = 'tickets/W.md';
-    writeFileSync(join(root, path), '---\nid: W\ntitle: Draft the ticket\norder: 1\n---\n\n## research\n');
+    const path = 'tickets/draft-the-ticket.md';
+    writeFileSync(join(root, path), '---\nid: "W"\ntitle: Draft the ticket\norder: 1\n---\n\n## research\n');
     run('add', '.');
     run('commit', '-qm', 'ticket');
     run('push', '-q', 'origin', 'main');
@@ -259,10 +259,17 @@ it.runIf(HOST === 'local').each([false, true])('observes a real plain Git marker
     expect(await writes()).toEqual([]);
     // Let another push move the tip; the close is still in the default-branch history.
     run('checkout', '-q', '--detach', close);
+    const done = status !== 'live';
     if (done) {
-      const file = join(root, path);
+      let donePath = path;
+      if (status === 'archived') {
+        donePath = 'tickets/archive/W.mdx';
+        mkdirSync(join(root, 'tickets/archive'));
+        run('mv', path, donePath);
+      }
+      const file = join(root, donePath);
       writeFileSync(file, readFileSync(file, 'utf8').replace('order: 1\n', 'order: 1\nstatus: done\n'));
-      run('add', path);
+      run('add', donePath);
       run('commit', '-qm', 'close ticket before next sync');
     } else run('commit', '--allow-empty', '-qm', 'unrelated push');
     const tip = run('rev-parse', 'HEAD');
