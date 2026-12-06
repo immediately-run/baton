@@ -10,7 +10,8 @@ import { env } from 'cloudflare:test';
 const envAtCodesFloor = { ...env, TEST_MIN_CLIENT: undefined } as typeof env;
 import { deliverySignature, pickDelivery, verifyDelivery, Webhooks, MIRROR_EMAIL } from '../../src/core/webhook';
 import { front } from '../../src/core/front';
-import { armedAt, ORIGIN, withCore, retireRepositoryIn, setWebhookTrailingTimeIn, seedWebhookDispatchIn } from '../helpers';
+import { armedAt, clearSyncWant, ORIGIN, withCore, retireRepositoryIn, setWebhookTrailingTimeIn, seedWebhookDispatchIn } from '../helpers';
+import { setMirrorPusherIn } from '../lib/forgeNotifications';
 
 const SECRET = env.BATON_GITHUB_WEBHOOK_SECRET!;
 const enc = new TextEncoder();
@@ -212,7 +213,7 @@ describe('the core: self-filter, repository map, window (R-BTN-73)', () => {
 
   it('Baton’s own work is dropped; anything else in a registered repository is a trigger', async () => {
     await withCore((c) => {
-      c.store.exec("UPDATE repositories SET mirror_pusher = 'mirror-bot' WHERE id = 'docs'");
+      setMirrorPusherIn(c.store, 'docs', 'mirror-bot');
       const w = new Webhooks({ store: c.store, scope: c.scope, want: (id) => c.syncWants.request(id), now: () => 1_000_000 });
       expect(w.receive(d({ event: 'workflow_run', workflow_path: '.github/workflows/baton-mirror.yml' }))).toEqual({ outcome: 'own-work' });
       expect(w.receive(d({ event: 'workflow_run', repository: 'Immediately-Run/Docs', workflow_path: '.github/workflows/baton-sync.yml' }))).toEqual({ outcome: 'own-work' });
@@ -220,11 +221,17 @@ describe('the core: self-filter, repository map, window (R-BTN-73)', () => {
       expect(c.syncWants.wanted('docs', 'sync').wanted).toBe(false);
       // A push by the bot as anyone else, or by anyone as the mirror, is a trigger (2-A-0).
       expect(w.receive(d({ event: 'push', pusher: 'mirror-bot', author_email: 'x@y' }))).toMatchObject({ now: ['docs'] });
-      c.store.exec("UPDATE repositories SET sync_wanted_at = NULL, sync_wanted_after = NULL WHERE id = 'docs'");
+    });
+    await clearSyncWant('docs');
+    await withCore((c) => {
       const later = new Webhooks({ store: c.store, scope: c.scope, want: (id) => c.syncWants.request(id), now: () => 2_000_000 });
       expect(later.receive(d({ event: 'push', pusher: 'alice', author_email: MIRROR_EMAIL }))).toMatchObject({ now: ['docs'] });
       expect(c.syncWants.wanted('docs', 'sync').wanted).toBe(true);
-      c.store.exec("UPDATE repositories SET mirror_pusher = NULL, sync_wanted_at = NULL, sync_wanted_after = NULL WHERE id = 'docs'");
+    });
+    await clearSyncWant('docs');
+    await withCore((c) => {
+      setMirrorPusherIn(c.store, 'docs', null);
+      const later = new Webhooks({ store: c.store, scope: c.scope, want: (id) => c.syncWants.request(id), now: () => 2_000_000 });
       expect(later.receive(d({ event: 'push', pusher: 'mirror-bot', author_email: MIRROR_EMAIL }))).toMatchObject({ outcome: 'dispatched' });
       expect(c.syncWants.wanted('docs', 'sync').wanted).toBe(true);
     });
@@ -321,7 +328,7 @@ describe('the core: self-filter, repository map, window (R-BTN-73)', () => {
   it('B-126: a push delivery\u2019s recorded half is stored once, pruned with the 24-hour ttl, and kept for Baton\u2019s own work', async () => {
     await withCore((c) => {
       const at = (now: number) => new Webhooks({ store: c.store, scope: c.scope, want: () => {}, now: () => now });
-      c.store.exec("UPDATE repositories SET mirror_pusher = 'mirror-bot' WHERE id = 'docs'");
+      setMirrorPusherIn(c.store, 'docs', 'mirror-bot');
       const push = (id: string, over: Record<string, unknown> = {}, pushOver: Record<string, unknown> = {}) => d({
         event: 'push', id, repository: 'immediately-run/docs',
         push: { sender_id: 424242, sender_login: 'immediately-run-worker', ref: 'refs/heads/main', before: '0'.repeat(39) + '1', after: 'f'.repeat(40),

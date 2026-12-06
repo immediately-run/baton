@@ -1,9 +1,9 @@
 // R3-1264, S-BTN-56: only an authenticated, projected delivery crosses the front.
 import { describe, expect, it } from 'vitest';
-import { createFixture, signedNotification } from '../lib/forgeNotifications';
+import { createFixture, seedGitHubCodeRepoIn, signedNotification } from '../lib/forgeNotifications';
 import { pickForgeNotification, verifyForgeNotification } from '../../src/core/forgeNotify';
 import { MIRROR_EMAIL } from '../../src/core/webhook';
-import { withCore } from '../helpers';
+import { seedTicketRow, withCore } from '../helpers';
 
 const forges = ['gitlab', 'gitea', 'github'] as const;
 function recording(value: unknown, reads: Set<string>, path = ''): unknown {
@@ -53,11 +53,14 @@ describe.each(forges)('%s notification (S-BTN-56)', (forge) => {
 });
 
 it('matches code repositories by forge and id after rename; a same-path mismatch or ticket-only name wants nothing', async () => {
+  await seedTicketRow({
+    id: 'docs:X-1', repository_id: 'docs', local_id: 'X-1', path: 'p', title: 't', status: 'available',
+    node: 'ready', queue: 'ready-autonomous', tags: '[]', requires_clause: 'listed', depends_on: '[]',
+    blocked_by: '[]', repos: '["org/ticket-only"]', snapshot_sha: 'a', row_hash: 'h',
+  });
   await withCore((c) => {
-    c.store.exec(`INSERT INTO code_repos VALUES ('docs', 'org/code', 'github', 'github.com', '42', '1', 'https://github.com/org/code', 'fixture', 0)`);
-    c.store.exec(`INSERT INTO code_repos VALUES ('docs', 'org/other-host', 'github', 'other.test', '43', '1', 'https://other.test/org/other-host', 'fixture', 0)`);
-    c.store.exec(`INSERT INTO tickets (id, repository_id, local_id, path, title, status, node, queue, tags, requires_clause, depends_on, blocked_by, repos, snapshot_sha, row_hash)
-      VALUES ('docs:X-1', 'docs', 'X-1', 'p', 't', 'available', 'ready', 'ready-autonomous', '[]', 'listed', '[]', '[]', '["org/ticket-only"]', 'a', 'h')`);
+    seedGitHubCodeRepoIn(c.store, 'docs', 'org/code', 'github.com', '42');
+    seedGitHubCodeRepoIn(c.store, 'docs', 'org/other-host', 'other.test', '43');
     const receive = (path: string, id: number, uuid: string) => {
       const f = createFixture('github', path, id, 'dev', uuid);
       c.store.transaction(() => c.webhooks.receiveNotification('docs', pickForgeNotification('github', f.headers, f.payload)!));

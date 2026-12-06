@@ -1,4 +1,14 @@
 import { MIRROR_EMAIL } from '../../src/core/webhook';
+import type { Store } from '../../src/core/ports';
+
+export function setMirrorPusherIn(store: Pick<Store, 'exec'>, repository: string, pusher: string | null): void {
+  store.exec('UPDATE repositories SET mirror_pusher = ? WHERE id = ?', pusher, repository);
+}
+
+export function seedGitHubCodeRepoIn(store: Pick<Store, 'exec'>, repository: string, path: string, host: string, repoId: string): void {
+  store.exec(`INSERT INTO code_repos (repository_id, path, forge, host, repo_id, owner_id, web_base, added_by, added_at)
+    VALUES (?, ?, 'github', ?, ?, '1', ?, 'fixture', 0)`, repository, path, host, repoId, `https://${host}/${path}`);
+}
 
 const names = {
   gitlab: ['X-Gitlab-Event', 'X-Gitlab-Event-UUID', 'X-Gitlab-Token'],
