@@ -4405,3 +4405,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-400 sat unconfirmed at reviewed, and the answers pushed onto #653, #634 and #655 had not been synced (B-371, B-394, B-56 still closed at fixed)
 - **Resolution:** gh workflow run baton-sync.yml (success). B-400 ready at reviewed (next: fix for review's findings or merge); B-371, B-394, B-56 ready at fixed (next: run-tests). The push route reopens a closed ticket once a sync reads it
 - **Autonomous handling:** -
+
+## 2026-12-06 23:16 — #697 green but main moved again; third legs resync; B-526 filed
+
+- **Host:** bering
+- **Tickets:** B-421, B-526
+- **Why it was needed:** #697's suite went green on 7020cf7b at 23:15, but main moved meanwhile (#711 owner-question routing, #723 B-517, #724 Dibber 0.7.1, all merged by the owner). #724 regenerated the standard bundles and left Baton's create-pr legs behind a third time, and #711's rule re-reads appended a Status line to tickets/B-421.mdx that conflicts with the PR's
+- **Resolution:** resolve_status.py keeps both sides' Status lines when a ticket's only conflicts lie in its Status section (land.sh uses it; tried on B-421). #722 (B-526) merged under guard 0 after the ticket checks. queue.sh restarted: a third resync PR for #724, then #697 onward, at one worker
+- **Autonomous handling:** -
