@@ -28,7 +28,7 @@ Every one of these ended with an open question for the owner and a ticket that n
 | B-380 (#617), B-381 (#615), B-382 (#614), 2026-12-03 | blocking comments "Owner decision — leave for the owner"; no `review-question` output | fix legs found no answer and pushed nothing; B-381 and B-382 cycled run-tests, review, fix | B-380 `suspended:fixed`, no next leg, `baton.missing-next` |
 | B-400, B-371, 2026-12-05 | verdict `owner`, a `review-question` output | a fix leg was offered and ran (a later claim, about an hour on), with no decision ever opened | `suspended:fixed`, no next leg, `baton.missing-next`; shown closed at `fixed` |
 | B-394, B-56, B-492, 2026-12-05 | `changes`, with the open findings the owner's | fix ran, pushed nothing | the same |
-| B-501, 2026-12-05 | verdict `owner`, a `review-question` output | a fix leg was offered and ran with no decision opened; it pushed nothing | `error.blocked`, held `baton:retries`; landed by hand on the owner's answer in a supervising session |
+| B-501, 2026-12-05 | verdict `owner`, a `review-question` output (14:30 UTC) | no decision opened; the owner's answer (option 0, which the head already implemented) reached the PR only as a relayed comment at 15:56, which is not an answer; `fix` was claimed at 16:39 and failed in 29 seconds | `error.blocked`, held `baton:retries`; landed by hand (16:48) and merged at 17:09, then `baton:retries` answered at 17:10 only to clear it. Question to merge: 2 h 39 min, for a head that needed no change |
 
 Each was found only because a supervising session read the leg archives. The board showed five
 of them as closed, and `baton owner resolve` cannot reopen a ticket that has no open decision.
@@ -54,19 +54,27 @@ of them as closed, and `baton owner resolve` cannot reopen a ticket that has no 
 
 ## What is built
 
-- **No standard course has a person leg.** create-pr's `review` is autonomous; its `fix` may
-  raise `interact` but has no person leg to route to.
+- **create-pr already has one person leg, and build-app has another.** create-pr's `confirm`
+  (B-257) runs from `delivered` to `confirmed | filed` with `kind: person`, `asks: owner`,
+  `answer_source: person` (`src/defaults/course-pr.ts`; S-BTN-232, S-BTN-67), and build-app has
+  `decide` at `stuck` (the history's B-165 entry). But no person leg serves review or fix:
+  `review` is autonomous, and `fix` may raise `interact` but has no person leg to route to. Part 1
+  adds a second person leg to create-pr; it does not introduce a new mechanism.
 - **B-437 and B-449 built the questions as posted decisions**, after R-BTN-78's retirement. The
   sync reads git and posts `review-question-<n>` (B-437) or `fix-question-<n>` (B-449) in its
-  `stations[].decisions`; core stores them in `ticket_decisions` (`src/core/blocks.ts`) and a fix
+  `stations[].decisions`. Two older create-pr decisions are posted the same way, and Part 5 must
+  retire or move them too: `review-rounds-<n>` (leg `adjudicate`, options `merge`, `owner` and
+  `round`, which grants one review run; B-110, `roundsDecision`) and `run-tests-unreachable` (leg
+  `run-tests`, option `skip`, asked when the gate cannot test several home PRs;
+  `unreachableDecision`). B-456's `mergeOwnerDecision` (#574) would be a fifth; core stores them in `ticket_decisions` (`src/core/blocks.ts`) and a fix
   leg reads the answer from `decision_answers` (`src/defaults/review-question.ts`). Only
   `docs/standard-courses.mdx` describes them; §4.4 still carries the `decisions?` field and no
   rule says what an open one blocks.
 - **The leg's own result does not wait.** A review answering `owner` reports `next: fix`
   (`positionOf` in `src/defaults/stub-runtime.ts`), and Baton's course history is the authority on
   where a ticket is (R-BTN-39, [§1](../BATON_SPEC/01-what-baton-is.md)), so `fix` is ready at
-  the arrival. Whether the sync's decision then reaches the ticket is a race the cases above lost
-  (see *To verify*).
+  the arrival. In the cases above the decision never reached the ticket at all, because the sync
+  that would post it does not run that code (see *Verified*).
 - **A fix that only finds a question ends with `next: null`** when its head is unchanged since a
   green gate (`mayWait` in `stub-runtime.ts`), expecting the sync to match the branch to a
   completed review and a green marker and post `fix-question-<n>`. When any of the sync's
@@ -77,15 +85,38 @@ of them as closed, and `baton owner resolve` cannot reopen a ticket that has no 
   dependency check, not posted by the sync. This proposal leaves them alone, but the spec must
   say where they live (gap 1).
 
-### To verify (first job of the session)
+### Verified (2026-12-06, from the tickets' history and the sync's logs)
 
-1. **Why no `review-question-<n>` opened on B-400, B-371 and B-501** although the sync had about
-   an hour: the history shows `position-disagrees` discrepancies (Baton `reviewed`, git
-   `available`) in that window. Hypothesis: the sync's placement for a ticket Baton already
-   places is not applied, so its `decisions` never reach `ticket_decisions`. Confirm in
-   `src/defaults/course-pr.ts` and `src/core/blocks.ts`, and with a scenario.
-2. **Which of `fallback()`'s conditions failed** for B-394 (fix run 5, claim 1350, head
-   `5c5d373a`).
+1. **Why no `review-question-<n>` opened on B-400, B-371 and B-501.** The bering session's
+   hypothesis (the sync's placement is not applied for a ticket Baton already places) is wrong:
+   `Blocks.posted` (`src/core/blocks.ts`) stores the sync's `stations[].decisions` for every live
+   ticket, and a posted decision writes a `decision-opened` history row. None of the three
+   histories has one, so no sync ever posted the question. A second guess, a review from
+   `reviewed` to `reviewed` that the `station_questions` query in `syncRecord` would skip, is
+   also wrong: every review that output a `review-question` started at `fixed` or `pr-open`.
+
+   **The cause is the sync's CLI pin.** `baton-sync.yml` runs `.baton-cli` checked out at
+   `d8f10fc0` (#415's merge, 2026-11-24; pin moved on 2026-11-25 in `dd6be9bb`). B-437, which
+   builds the review question (`02cc06f7`, 2026-12-01; the `station_questions` read in
+   `6065e428`), is not in that commit, and nor is anything that reads `review-question`. Core and
+   the runners run newer code: the review suspends with the output and queues `fix` (`next_leg:
+   fix` in each history), and the pinned sync then places `fix` ready, as it did before B-437.
+   It was not a race: each fix claim followed a sync (B-400: review ended 14:52, sync 15:17, fix
+   claimed 15:19; the sync's `position-disagrees` row is that sync).
+
+2. **Which of `fallback()`'s conditions failed on B-394** (fix run 5, claim 1350). None ran.
+   `noPushPlacement` and the `fix-question-<n>` decision came with B-449 (`eb5748d4`,
+   2026-12-02), and `d8f10fc0` has neither `noPushPlacement`, `fix-question` nor `fix-start`. The
+   fix (17:22 to 17:24 UTC on 12-04, output `fix-start`, no next leg) ended `suspended:fixed`
+   expecting the sync to place it; the pinned sync placed nothing new, and Baton raised
+   `baton.missing-next` at 17:45. The same holds for B-400 (fix runs 4, 5 and 8) and B-371 (fix
+   run 8).
+
+**What this changes.** The proposal still stands: the spec retired posted decisions, and routing
+at the arrival removes the dependence on any sync. But the interim was never live, so the cases
+are evidence of version skew between the sync and the runners as much as of the design. Moving
+the pin is a `.github/` change and the owner's call. Until the pin moves or Part 2 lands, every
+`owner` review and every no-push fix on green strands its ticket the same way.
 
 ## The gaps in the spec
 
