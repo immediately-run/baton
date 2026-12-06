@@ -235,7 +235,7 @@ adds or reads a posted decision; each is reworked onto `decide` (D7).
 | A ticket reads closed at a non-end station | scenario: a no-next result at `fixed` queues `decide` |
 | A leg's text adds an option or names `merge` | unit: `question_from` maps options only to the course's outcomes |
 | A comment or a runner's push answers the question | scenario: only a `std:decision@1` from an admitted person closes it |
-| A posted `decisions` entry still blocks after the cut-over | scenario: a board post with `stations[].decisions` is refused or dropped and logged |
+| A posted `decisions` entry still blocks after the cut-over | scenario: a board post with `stations[].decisions` is refused (S-BTN-392) |
 | An answered question is asked again | scenario (B-437's, kept): the same finding and question do not reopen |
 
 Scenario ids come from the scan when the tickets are written (R-BTN-31).
@@ -282,3 +282,25 @@ Scenario ids come from the scan when the tickets are written (R-BTN-31).
   reader fits its budget. The owner chose the fix on 2026-12-06: fieldhouse's forge gate admits a
   fixed allowlist of read-only GraphQL documents, kept in Baton's `src/shared/`, and Baton's reader
   goes back to GraphQL for them. That narrows the 2026-11-19 "cut graphql" ruling to everything else.
+- **Amended in the spec PR (immediately-run/baton#711), 2026-12-06.** The owner ruled, in the
+  spec-amendment session, on what that PR's reviews left open; the history entry quotes each.
+  - **D1:** `decide` also leaves `pr-open` ("decide leaves pr-open (Recommended)"), where the
+    test gate's several-PRs question asks; there `retest` is the waiver, and `accept` admits no
+    head, so `merge` merges nothing and asks again ("option 1").
+  - **D3:** kept beyond one sentence ("Keep it (Recommended)"): the finishing `advance` carries
+    `next?` (R-BTN-63), such an arrival needs no verdict (R-BTN-72, R-BTN-205), the claim ends
+    there (R-BTN-71), and nothing starts while the person's leg is queued (§6.6 rule 1).
+  - **Parts 1 and 2:** an option may grant a leg at its `max_runs` one more run ("Keep grants
+    (Recommended)"), which `decide`'s `fix` and `retest` give `review` at the round limit;
+    `accept` admits the head of the last run Baton recorded before the answer ("Last recorded
+    run's head (Recommended)"); `adjudicate` leaves `create-pr` ("Remove it in B-524
+    (Recommended)").
+  - **Part 3:** `question_from` is a list of `{output, option?}`; an entry without `option`
+    supplies text only, from the new `std:owner-question@1`. B-456's merge asks that way, as D7's
+    table says ("Merge output, per D7"; "List + text-only schema (Recommended)"), and so does the
+    test gate (`gate-question`).
+  - **Part 4:** no binding replaces a routed `error.needs-person` ("needs_person wins
+    (Recommended)"); `fix.md` changes with B-523 ("With B-523 (Recommended)").
+  - **D6:** a post carrying `stations[].decisions` is refused at once, with no drop period
+    ("Refuse at once"), once every sync's pin has moved to a CLI that posts none ("sequence it
+    after the sync pins move, which delays B-524 until Baton's pin can move").

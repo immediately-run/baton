@@ -19,9 +19,10 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 ## Changelog
 
 - **2026-12-06 — A question for the owner is a person's leg (owner-question routing).**
-  Rules changed: R-BTN-116, R-BTN-63, R-BTN-83, R-BTN-71, R-BTN-72, R-BTN-205, R-BTN-69, R-BTN-108, R-BTN-195, R-BTN-160, R-BTN-122, R-BTN-163, R-BTN-131.
-  R-BTN-116: a person's leg's own `options`; `question_from`, which builds the question from an
-  inline `std:review-question@1` output; an option's `grants`, one more run of a leg that has used
+  Rules changed: R-BTN-116, R-BTN-63, R-BTN-83, R-BTN-71, R-BTN-72, R-BTN-205, R-BTN-69, R-BTN-108, R-BTN-110, R-BTN-195, R-BTN-160, R-BTN-122, R-BTN-163, R-BTN-131.
+  R-BTN-116: a person's leg's own `options`; `question_from`, a list of outputs the question is
+  built from (an inline `std:review-question@1`, whose options replace one of the leg's, or a
+  `std:owner-question@1`, R-BTN-108 and R-BTN-110, which supplies text only); an option's `grants`, one more run of a leg that has used
   its `max_runs` (R-BTN-63), which `decide`'s `fix` and `retest` give `review` at the round
   limit; *Which question*, the order of a question's sources (an `error.needs-person`'s
   message, one built from an output, "what next?", else posted), Baton's
@@ -38,8 +39,8 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
   `error.needs-person` that holds nothing, spends no attempt and queues the person's leg;
   R-BTN-160's `interrupt` row and §9.4's `released:cannot-finish:spec` row point to it. R-BTN-163:
   core's own decisions are the only owner decisions. §4.4: which questions are stored is
-  R-BTN-116's, and `stations[].decisions` leaves the board post (the migration below drops an
-  older sync's). R-BTN-131:
+  R-BTN-116's, and `stations[].decisions` leaves the board post, and a post carrying it is
+  refused. R-BTN-131:
   `create-pr` gains the person's leg `decide` (`docs/standard-courses.mdx`), and its review-rounds,
   review, no-push fix and unreachable-gate questions move onto it. The proposal is
   [`spec/proposals/owner-question-routing.md`](proposals/owner-question-routing.md); the tickets are
@@ -82,7 +83,15 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
   (Recommended)" (`question_from` is a list, and `std:owner-question@1`, R-BTN-108, carries a
   question whose options stay the course's); on `fix.md`, "With B-523 (Recommended)"; and on a
   handler binding for a routed `error.needs-person`, "needs_person wins (Recommended)"
-  (R-BTN-195).
+  (R-BTN-195). A review of those edits (a fourth, at the owner's request) found that core's
+  refusal would stop Baton's own pinned sync, that the gate's question at `pr-open` had no text
+  and its waiver no record, that an `accept` at `pr-open` admits no head, that the merge head had
+  two homes, and that the new schema's row is R-BTN-110's; the owner ruled "keep "refuse at once"
+  but sequence it after the sync pins move, which delays B-524 until Baton's pin can move", and
+  on `accept` at `pr-open`, "option 1": it admits no head there, `merge` merges nothing and asks
+  again, and the owner closes the extra PRs and answers `retest`, or answers `fix`. `run-tests`
+  returns a `gate-question` output whose question alone carries the waiver; a merge's head is its
+  run's recorded `head_sha`; `decide` asks "what next?" at `pr-open` too (R-BTN-83).
 - **2026-12-06 — Claim check verdicts and the forge-check policy knob leave (B-503).**
   Rules changed: R-BTN-153 (advance and end ignore legacy `exit_status`) and R-BTN-188 (current policy reads omit
   `outbox.forge-check` without rewriting stored versions or their hashes). The conclusions map no
@@ -4968,11 +4977,13 @@ working until the stated condition holds, then removes it.
   Baton's own (R-BTN-116): id `decide-<n>`; a review question's built from the review run's
   output (`source: output`), the others with `source: migrated`, `decide`'s `label` as text. A review question's options become `fix-<i>`,
   `review-rounds`' `round` and the fix question's `review` become `retest`, `merge` becomes
-  `accept`, `run-tests-unreachable`'s `skip` becomes `retest` with the gate waived, and `fix`
+  `accept`, `run-tests-unreachable`'s `skip` becomes `retest`, the moved question carrying the waiver as one built from a `gate-question` does, and `fix`
   stays `fix`; `owner` and `park` have no counterpart and are left out. An answered decision is
   history and moves nothing: a ticket an earlier `park` answer held stays held. The sync stops
-  posting `stations[].decisions` in the same release that makes core refuse a post carrying
-  one (§4.4), so every sync is upgraded with the cut-over; `ticket_decisions` then holds core's
+  posting `stations[].decisions`, and core refuses a post carrying one (§4.4) only once every
+  sync posting to it runs a CLI that posts none: Baton's own sync is pinned (`baton-sync.yml`) to
+  a CLI that still posts them, and that pin waits for the forge reader to fit its budget (the
+  proposal's *The sync pin*), so B-524's refusal ships after the pin moves; `ticket_decisions` then holds core's
   own decisions alone (R-BTN-163).
 - **Runner-distrust state (2026-11-24, B-189).** A heartbeat's `protection` is accepted and
   ignored, never refused, until no request has carried it for 30 days, then refused

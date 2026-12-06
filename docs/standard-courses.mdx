@@ -142,8 +142,8 @@ change, and when the test gate cannot choose between PRs. No runner is offered i
 answers `owner` reaches `reviewed` and names `decide` as its next leg (B-437, above); a `fix` that
 pushes nothing on a green head names it at `fixed` (B-449, above), rather than ending with no
 next leg. Baton queues `decide` in the transaction that accepts the arrival, so no `fix`
-runs before the question exists. A claim that ends after any other arrival at `reviewed`, `fixed` or
-`adjudicated` with no next leg queued and no verdict queues `decide` as well, asking "what next?"
+runs before the question exists. A claim that ends after any other arrival at `pr-open`,
+`reviewed`, `fixed` or `adjudicated` with no next leg queued and no verdict queues `decide` as well, asking "what next?"
 ([R-BTN-83](../spec/BATON_SPEC/05-courses.md#sec-5-3)), so the ticket never reads as closed
 there. `fix` declares `"needs_person": "decide"`: a fix that needs the owner's answer and cannot
 get it in its session ends with `error.needs-person`, the question as the error's message, rather
@@ -162,7 +162,7 @@ options (B-456).
                          { "id": "retest", "reached": "fixed", "grants": ["review"] },
                          { "id": "accept", "reached": "adjudicated" } ],
             "question_from": [ { "output": "review-question", "option": "fix" },
-                               { "output": "merge-question" } ],
+                               { "output": "merge-question" }, { "output": "gate-question" } ],
             "label": "The owner decides" }
 ```
 
@@ -171,7 +171,7 @@ options replace `fix` in the question, as `fix-1` to `fix-4`. Each reaches `revi
 runs next with the chosen option's text. `retest` reaches `fixed`, where `run-tests` and then a
 `review` run without a fix. `accept` reaches `adjudicated`, where `merge` runs with the findings
 answered as they stand, at the head the question was asked about: the head of the last run
-Baton recorded before the answer, which a later push voids, asking again (B-456, B-465). With no such output, as after a fix that changed nothing, the question
+Baton recorded before the answer (that run's `head_sha`), which a later push voids, asking again (B-456, B-465). With no such output, as after a fix that changed nothing, the question
 offers `fix`, `retest` and `accept` as they are. Only the owner answers, directly
 (`baton decision answer` or Needs you). An answer in git, or a comment on the PR, is not an
 answer. `decide` declares no expiry: an unanswered question waits under Needs you until the
@@ -227,11 +227,14 @@ ticket with PRs both at home and elsewhere passes only when the home marker and 
 CI are both green. With no PR branch at home and a `repos:` naming another repository, the stub
 runs nothing and leaves no marker: it suspends with `review` next, and the sync places the ticket
 from that CI. Only a ticket with several PRs at home, which the gate cannot choose between,
-waits on the owner's `decide`, at `pr-open` as at the later stations. A `retest` answer to that
-question is the owner's waiver: it reaches `fixed`, where the gate passes without testing and a
-`review` follows, and the merge preflight skips the live home candidate. At `pr-open`, `fix`
-reaches `reviewed` and runs a fix, and `accept` reaches `adjudicated` and merges unreviewed, on
-the owner's word.
+waits on the owner: `run-tests` returns a `gate-question` output (`std:owner-question@1`) naming
+the PRs, reaches its station and names `decide`, at `pr-open` as at the later stations. A `retest`
+answer to the question built from a `gate-question` is the owner's waiver, recorded with that
+answer: it reaches `fixed`, where the gate passes without testing and a `review` follows, and the
+merge preflight skips the live home candidate. A `retest` to any other question waives nothing.
+`fix` reaches `reviewed` and runs a fix. `accept` admits no head there, since the gate tested
+none, so `merge` merges nothing and asks again; with several PRs open, the owner closes the
+extra ones and answers `retest`, or answers `fix`.
 
 **Review may run under the credential that wrote the change.** `review` names nothing in
 `no_chain_from` ([R-BTN-106](../spec/BATON_SPEC/08-runners.md#sec-8-3)): each leg runs in its own
