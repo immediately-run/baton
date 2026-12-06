@@ -1,6 +1,6 @@
 ---
 id: B-392
-status: available
+status: done
 topics: [baton]
 owns: {}
 prs: [https://github.com/immediately-run/baton/pull/628]
@@ -11,11 +11,12 @@ tags: [roadmap-item]
 project: baton
 description: "Findings left open when B-300's PR merged: the runbooks require a CLI release that does not exist while the server refuses unconfirmed revocations, the history line omits R-BTN-138, and an owner question went unanswered."
 repos: [baton]
+updated: 2026-12-06
 ---
 
-**Found by:** the review of B-300's PR, round 2 ([`docs/review/B-300-round-2.mdx`](../docs/review/B-300-round-2.mdx)). #341 was merged on 2026-11-25 with these findings open. This is a defect report, not an owner brief.
+**Found by:** the review of B-300's PR, round 2 ([`docs/review/B-300-round-2.mdx`](../../docs/review/B-300-round-2.mdx)). #341 was merged on 2026-11-25 with these findings open. This is a defect report, not an owner brief.
 
-**Spec:** [BATON_SPEC §12.2](../spec/BATON_SPEC/12-security.md#sec-12-2) (destructive actions and `confirm: true`); [§12.5](../spec/BATON_SPEC/12-security.md#sec-12-5) ([R-BTN-158](../spec/BATON_SPEC/12-security.md#sec-12-5)); [§3.1](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-1) ([R-BTN-138](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-1), named in the history line).
+**Spec:** [BATON_SPEC §12.2](../../spec/BATON_SPEC/12-security.md#sec-12-2) (destructive actions and `confirm: true`); [§12.5](../../spec/BATON_SPEC/12-security.md#sec-12-5) ([R-BTN-158](../../spec/BATON_SPEC/12-security.md#sec-12-5)); [§3.1](../../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-1) ([R-BTN-138](../../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-1), named in the history line).
 
 **Depends on:** none.
 
@@ -31,7 +32,7 @@ repos: [baton]
 2. Add R-BTN-138 to the B-300 history entry's `Rules changed:` line and run `npm run spec:index`.
 3. Put to the owner as a one-letter decision in this ticket's PR: (a) build the two small refusals now, here; or (b) leave them to B-46 as marked. Build what the owner picks.
 
-   **The owner's decision, 2026-12-04: a.** Built here, under [R-BTN-158](../spec/BATON_SPEC/12-security.md#sec-12-5) and [S-BTN-125](../spec/BATON_SPEC/15-verification.md#scenarios):
+   **The owner's decision, 2026-12-04: a.** Built here, under [R-BTN-158](../../spec/BATON_SPEC/12-security.md#sec-12-5) and [S-BTN-125](../../spec/BATON_SPEC/15-verification.md#scenarios):
    - the CLI (`src/client/send.mjs`, `baton leg replay`'s run read in `src/runner/replay.ts`) and the runner (`src/runner/api.ts`) refuse, before sending, a bearer credential (an `Authorization` header, a registration token or a runner secret) to any destination but `https` or loopback `http`, through `src/client/transport.mjs`, and follow no redirect with one;
    - `baton server start` (`src/local/main.ts`) refuses a non-loopback `--host` without an explicit `https` `--origin`, before it opens the database.
 
@@ -42,7 +43,7 @@ repos: [baton]
 - `node scripts/link-spec-refs.mjs --check` and `npm run check:spec` green, and the stale-rule guard reads R-BTN-138 from the B-300 entry.
 - The runbooks name one exact release version that sends `confirm: true` (the owner publishes it).
 - The CLI and the runner refuse to send a bearer to a non-loopback `http` destination and follow no redirect with one; loopback `http` and `https` still work; the local host refuses a non-loopback `--host` without an `https` `--origin` (S-BTN-125).
-- [R-BTN-158](../spec/BATON_SPEC/12-security.md#sec-12-5) states both refusals as built, and `tickets/B-46.mdx` no longer holds them.
+- [R-BTN-158](../../spec/BATON_SPEC/12-security.md#sec-12-5) states both refusals as built, and `tickets/B-46.mdx` no longer holds them.
 - `npm test` and `npm run typecheck` green.
 
 ### Trust
@@ -61,3 +62,5 @@ _filed 2026-11-27._
 _2026-12-03: available, https://github.com/immediately-run/baton/pull/628._
 
 _2026-12-04: the owner chose **a**; both refusals are built in this ticket's PR, and B-300's history entry names R-BTN-138._
+
+_2026-12-06: Implementation delivered in #628. Owner handoff: publish CLI 0.1.8 through the existing release workflow and verify npm availability before operators use the pinned runbooks. The merge leg could not allocate a separate release ticket through the Baton coordinator, https://github.com/immediately-run/baton/pull/628._
