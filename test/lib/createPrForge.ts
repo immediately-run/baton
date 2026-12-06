@@ -51,7 +51,9 @@ export async function createPrForge(sha: string, now: () => number, repo = CODE_
         answer = Response.json(pr);
       } else if (req.method === 'PUT' && path === `${api}/pulls/7/merge`) {
         merge.attempts++;
-        const refusal = merge.refusal ?? (checks.some((run) => run.conclusion !== 'success') ? 'required check did not pass' : null);
+        const expected = body ? JSON.parse(body).sha : undefined;
+        const refusal = merge.refusal ?? (expected && expected !== pr.head.sha ? 'the expected head moved'
+          : checks.some((run) => run.conclusion !== 'success') ? 'required check did not pass' : null);
         if (refusal != null) answer = Response.json({ message: refusal }, { status: 405 });
         else {
           pr.state = 'closed';

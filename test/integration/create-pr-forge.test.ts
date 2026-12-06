@@ -796,7 +796,8 @@ describe('merge preflight against a fake home forge', () => {
     expect(await station()).toEqual({ station: 'adjudicated', next_leg: verdict === 'green' ? 'merge' : 'fix' });
     if (verdict === 'green') {
       vi.stubEnv('TEST_MERGE_BASE', 'main');
-      expect((await run('merge')).outcome).toMatchObject({ end_reason: 'done' });
+      const landed = await run('merge');
+      expect(landed.outcome, landed.log.join('\n')).toMatchObject({ end_reason: 'done' });
     } else {
       vi.stubEnv('TEST_FIX_TEST_SCRIPT', '1');
       expect((await run('fix')).outcome).toMatchObject({ end_reason: 'suspended:fixed' });
