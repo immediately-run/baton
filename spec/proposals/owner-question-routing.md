@@ -141,13 +141,18 @@ the pin is a `.github/` change and the owner's call. Until the pin moves or Part
 ### Part 1 — create-pr gains a person leg
 
 ```json
-"decide": { "kind": "person", "asks": "owner", "from": ["reviewed", "fixed"],
-            "to": ["fixed", "reviewed"], "label": "The owner decides" }
+"decide": { "kind": "person", "asks": "owner", "from": ["reviewed", "fixed", "adjudicated"],
+            "to": ["reviewed", "fixed", "adjudicated"], "label": "The owner decides" }
 ```
 
-Its options (D1): **fix** (queue `fix` with the answer as its input, as B-437's answer does
-today), **retest** (queue `run-tests`, then `review`, without a fix), **park** (an owner hold).
-No option merges or closes findings. Expiry (D2): none by default.
+Its options (D1, recommended; not yet decided): **fix** reaches `reviewed` and queues `fix` with
+the answer as its input, as B-437's answer does today. **retest** reaches `fixed` and queues
+`run-tests`, then `review`, granting one review run where the rounds are spent (it replaces
+`review-rounds`' `round` and the fix question's `review`). **accept** reaches `adjudicated` and
+queues `merge` with the findings answered as they stand (it replaces `review-rounds`' `merge` and
+needs no new approval rule). There is no park option: a person leg's options name only outcomes,
+stations in its `to` (R-BTN-116), and an unanswered question already waits in Needs you; to stop
+a ticket the owner uses `baton ticket hold`. Expiry (D2): none by default.
 
 ### Part 2 — route at the arrival, never by the sync
 
@@ -237,8 +242,10 @@ Scenario ids come from the scan when the tickets are written (R-BTN-31).
 
 ## Decisions for the owner
 
-- **D1 — `decide`'s options:** fix, retest, park (recommended); or add **approve-as-is** (go to
-  `merge` with the findings answered), which needs an approval rule of its own.
+- **D1 — `decide`'s options:** fix, retest and accept, from `reviewed`, `fixed` and
+  `adjudicated`, with no park option (recommended; asked on 2026-12-06, not yet answered). The
+  alternatives: fix, retest and park, which needs a new rule letting an answer set a hold; or fix
+  and retest only, which leaves `review-rounds` as a posted decision.
 - **D2 — expiry:** none (recommended), or expire to park after N days.
 - **D3 — before the selector:** let a leg's result queue a person leg (recommended, retired with
   R-BTN-205); or wait for B-351.
