@@ -4117,3 +4117,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-477's review round 7 approved #680 at 11d0ba25 (CI green); its merge leg left it for the owner: #680 changes 57 files under .baton/courses/ (116 files, +43,718 -20,847), as #662 (B-452). Held non-retryable:blocked. R3-1264's merge refused: the default branch moved while testing (transient, it retries). B-413's review approved; its merge leg and B-369's (retried) run. B-496 and B-497 (fix-routing parts 2 and 3) claimed for implement
 - **Resolution:** sync run 47622094116; #680's hand merge put to the owner with #662's
 - **Autonomous handling:** -
+
+## 2026-12-06 08:48 — B-369 merged after the retry; sync for B-413
+
+- **Host:** bering
+- **Tickets:** B-369, B-413, R3-1264, B-497, B-496, B-426, B-427
+- **Why it was needed:** B-369 done at merged by its retried merge leg (the earlier refusal was a host timeout). B-413's merge refused: the default branch moved while testing (transient), left awaiting-sync. R3-1264's second merge leg ended suspended:reviewed. B-497 opened its PR; B-496, B-426 and B-427 in implement
+- **Resolution:** sync run : B-413 ready for merge
+- **Autonomous handling:** -
