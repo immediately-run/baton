@@ -1006,4 +1006,11 @@ question were raised by the runners and never placed by the sync.** A review ans
 queued `fix`, the pinned sync placed `fix` ready, and a no-push fix ended with no next leg and
 `baton.missing-next`. That stranded B-400, B-371, B-394 and B-501 at `fixed`, which then read as
 closed. `npm run check:pins` (B-346) would have said so, but no workflow runs it. What changed: on
-the owner's word, the pin moved from `d8f10fc0` to `6d4dbc8c` (main, deployed on 2026-12-06).
+the owner's word, the pin moved from `d8f10fc0` to `6d4dbc8c` (main, deployed on 2026-12-06, #704).
+
+**The pin also hides the sync's cost: a reader that was never run against this repository's PR
+count can refuse every sync.** The first run at `6d4dbc8c` (2026-12-06 15:03 UTC) read baton's 705 PRs
+over REST in 491 requests (B-269 replaced GraphQL on 2026-11-30; the old pin needed 18) and refused
+at the 500-request cap on fieldhouse, so no board was posted. Before moving the pin, run the
+sync at the new commit against the live PR counts and read its request line. What changed: on the
+owner's word, the pin went back to `d8f10fc0` the same hour, until the reader fits the budget.
