@@ -4165,3 +4165,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** The owner, 2026-12-06: file the remediation that stops main breaking. Found: CI never runs link-spec-refs --check or check:api, which npm test (run-tests) does; tickets-only PRs also skip lint and model:links; the deploy gate (test:no-quint) runs neither check:spec nor check:wiki. #683 broke main through the first gap. B-426 (#695) merged by its leg meanwhile, so the #700 watcher stopped on the moved main
 - **Resolution:** #701 files B-515 (one check:static script run by npm test and by CI on every scope; the ci.yml edit is the owner's to apply). Both PRs rechecked on main 623a7ec7, green; a watcher merges #700, rechecks #701 on the result, then merges it, each under guard 0 and an unchanged main
 - **Autonomous handling:** -
+
+## 2026-12-06 13:44 — Owner-question routing: proposal and handoff (#702)
+
+- **Host:** bering
+- **Tickets:** B-501, B-394, B-400, B-56, B-371, B-492, B-380
+- **Why it was needed:** The owner asked whether the waiting-on-your-answer failure class (B-501) has a defined but unbuilt mitigation in the spec. Found: R-BTN-116 person legs are the one primitive and R-BTN-78 posted decisions were retired 2026-11-01, but create-pr has no person leg and B-437/B-449 built the review and fix questions on posted decisions placed by the sync. Histories: B-400, B-371, B-501 had a review-question output and no decision opened before a fix ran; B-394, B-56, B-492 (and B-400, B-371) ended suspended:fixed with no next leg and baton.missing-next
+- **Resolution:** On the owner's request, #702: spec/proposals/owner-question-routing.md (cases, five spec gaps, five parts, D1-D6) and docs/plans/handoff-2026-12-06-owner-question-routing.mdx for a dedicated session; the 2026-12-03 owner-questions handoff points to it for routing. A watcher merges #701 then #702 under guard 0 on a rechecked main
+- **Autonomous handling:** -
