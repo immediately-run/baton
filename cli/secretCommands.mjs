@@ -114,9 +114,10 @@ export function listSecrets(args, parseArgs, env = process.env) {
   const rows = flags.host || legacyLocal ? [] : secretSink(env).list();
   const add = (name, consumer, storage, fingerprint) => rows.push({ name, consumer, storage, fingerprint, last_set: null });
   if (flags.host) {
+    const runnerFile = flags['runner-key'] ?? env.BATON_KEY_FILE;
     for (const [name, consumer, file] of [
       ['BATON_ADMIN_KEY', 'admin CLI', flags['admin-keys']], ['BATON_OWNER_KEY', 'owner CLI', flags['owner-key']],
-      ['BATON_SYNC_KEY', 'repository sync', flags['sync-key'] ?? env.BATON_SYNC_KEY], ['BATON_KEY_FILE', 'runner', flags['runner-key'] ?? env.BATON_KEY_FILE],
+      ['BATON_SYNC_KEY', 'repository sync', flags['sync-key'] ?? env.BATON_SYNC_KEY], ['BATON_KEY_FILE', 'runner', runnerFile],
     ]) if (file) {
       let fp = null;
       try {
@@ -124,6 +125,14 @@ export function listSecrets(args, parseArgs, env = process.env) {
         fp = publicFingerprint(readFileSync(pub, 'utf8').trim());
       } catch { /* No public companion. Never open the private key. */ }
       add(name, consumer, 'file', fp);
+    }
+    if (!runnerFile) {
+      // Match envAuth with the production runner's key writer: a bearer BATON_KEY is
+      // trimmed; SSH material and the legacy fallback token are taken from the environment.
+      const key = env.BATON_KEY?.trim();
+      if (key && API_KEY.test(key)) add('BATON_KEY', 'runner', 'environment', hashPrefix(key));
+      else if (runnerFile == null && env.BATON_KEY) add('BATON_KEY', 'runner', 'environment', hashPrefix(env.BATON_KEY));
+      else if (env.BATON_TOKEN) add('BATON_TOKEN', 'runner', 'environment', hashPrefix(env.BATON_TOKEN));
     }
     for (const name of ['GITHUB_TOKEN', 'GH_TOKEN', 'BATON_SYNC_TOKEN', 'GITLAB_TOKEN', 'GITEA_TOKEN']) {
       if (env[name]) add(name, 'forge or sync client', 'environment', hashPrefix(env[name]));

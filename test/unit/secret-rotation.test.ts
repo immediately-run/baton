@@ -5,11 +5,10 @@ import { mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promise
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { expect, it } from 'vitest';
 import { appManifest, exchangeManifest } from '../../cli/githubApp.mjs';
-import { secretSink } from '../../cli/secretSink.mjs';
+import { hashPrefix, secretSink } from '../../cli/secretSink.mjs';
 import { send } from '../../src/client/send.mjs';
 import { deliverySignature } from '../../src/core/webhook';
 import { BatonApi, envAuth } from '../../src/runner/api';
@@ -124,45 +123,70 @@ it('S-BTN-339 rotates local administrator, runner, webhook and seeded owner keys
     await owner(paths.owner, 'owners', 'other', '--add', `${paths.nextOwner}.pub`, '--seed-file', seed);
     await owner(paths.nextOwner, 'owners', 'other', '--remove', oldOwner, '--yes', '--seed-file', seed);
     expect(JSON.parse(await readFile(join(sinkDir, 'BATON_OWNER_SEED'), 'utf8')).demo).toEqual([(await pub('nextOwner')).split(' ').slice(0, 2).join(' ')]);
-    const [appKey, currentFile, nextFile, preload, receipt] = ['app.pem', 'hook-old', 'hook-new', 'fake-github.mjs', 'receipt'].map((name) => join(dir, name));
-    for (const [file, value] of [[appKey, pem()], [currentFile, current], [nextFile, next]]) await writeFile(file, value, { mode: 0o600 });
+    const later = 'synthetic-webhook-later';
+    const [appKey, currentFile, nextFile, laterFile, preload, receipt] = ['app.pem', 'hook-old', 'hook-new', 'hook-later', 'fake-github.mjs', 'receipt'].map((name) => join(dir, name));
+    for (const [file, value] of [[appKey, pem()], [currentFile, current], [nextFile, next], [laterFile, later]]) await writeFile(file, value, { mode: 0o600 });
     const hook = `${origin}/v1/github/webhook`;
     await writeFile(preload, `
       import assert from 'node:assert/strict';
       import { createHmac } from 'node:crypto';
-      import { writeFileSync } from 'node:fs';
-      import { setTestClock } from ${JSON.stringify(pathToFileURL(resolve('src/shared/baton.mjs')).href)};
+      import { existsSync, readFileSync, writeFileSync } from 'node:fs';
       const request = fetch;
       const hook = ${JSON.stringify(hook)};
+      const receipt = ${JSON.stringify(receipt)};
+      const secrets = ${JSON.stringify([current, next, later])};
       globalThis.fetch = async (input, init) => {
         const url = String(input);
         if (url.startsWith(${JSON.stringify(origin)} + '/')) return request(input, init);
         assert.equal(url, 'https://api.github.com/app/hook/config');
         assert.match(init.headers.Authorization, /^Bearer [^.]+\.[^.]+\.[^.]+$/);
         if (init.method !== 'PATCH') return Response.json({ url: hook });
-        assert.deepEqual(JSON.parse(init.body), { secret: ${JSON.stringify(next)} });
-        for (const secret of ${JSON.stringify([current, next])}) {
+        const active = existsSync(receipt) ? Number(readFileSync(receipt, 'utf8')) : 0;
+        const replacement = secrets.indexOf(JSON.parse(init.body).secret);
+        assert.ok(replacement > 0);
+        for (const secret of [secrets[active], secrets[replacement]]) {
           const signature = 'sha256=' + createHmac('sha256', secret).update('{}').digest('hex');
           assert.equal((await request(hook, { method: 'POST', body: '{}', headers: {
             'X-GitHub-Event': 'ping', 'X-Hub-Signature-256': signature } })).status, 204);
         }
-        writeFileSync(${JSON.stringify(receipt)}, 'patched');
-        if (process.env.EXPIRE_OVERLAP === '1') setTestClock(() => Date.now() - 6 * 60_000);
+        writeFileSync(receipt, String(replacement));
+        if (process.env.INTERRUPT_CUTOVER === '1') throw new Error('simulated lost response after update');
         return Response.json({});
       };
     `);
-    const rotate = (key = paths.nextAdmin, expire = false) => exec(process.execPath, ['--import', preload, 'cli/baton.mjs',
+    const rotate = ({ key = paths.nextAdmin, from = currentFile, to = nextFile, interrupt = false } = {}) => exec(process.execPath, ['--import', preload, 'cli/baton.mjs',
       'admin', '--dev', '-i', key, '--url', origin, 'webhook-secret', 'rotate', '--app-id', String(appId), '--app-key', appKey,
-      '--current-file', currentFile, '--file', nextFile], { env: { ...env, EXPIRE_OVERLAP: expire ? '1' : '0' }, timeout: 15_000 });
-    await expect(rotate(paths.admin)).rejects.toThrow('did not confirm administrator access');
+      '--current-file', from, '--file', to], { env: { ...env, INTERRUPT_CUTOVER: interrupt ? '1' : '0' }, timeout: 15_000 });
+    await expect(rotate({ key: paths.admin })).rejects.toThrow('did not confirm administrator access');
     await expect(stat(receipt)).rejects.toMatchObject({ code: 'ENOENT' });
-    expect((await rotate()).stdout.trim()).toBe('ok');
-    expect(await readFile(receipt, 'utf8')).toBe('patched');
+    await expect(rotate({ interrupt: true })).rejects.toThrow('webhook cutover not confirmed');
+    expect(await readFile(receipt, 'utf8')).toBe('1');
+    const binding = join(sinkDir, 'BATON_GITHUB_WEBHOOK_SECRET');
+    const staged = await readFile(binding, 'utf8');
+    await expect(rotate({ to: laterFile })).rejects.toThrow('did not verify the webhook key');
+    await expect(rotate({ from: nextFile, to: laterFile })).rejects.toThrow('did not confirm the current webhook verifier');
+    expect(await readFile(binding, 'utf8')).toBe(staged);
     expect(await ping(current)).toBe(204);
     expect(await ping(next)).toBe(204);
-    await rotate(paths.nextAdmin, true);
+    expect((await rotate()).stdout.trim()).toBe('ok');
+    const overlap = await readFile(binding, 'utf8');
+    await expect(rotate({ to: laterFile })).rejects.toThrow('webhook overlap is still active');
+    await expect(rotate({ from: nextFile, to: laterFile })).rejects.toThrow('webhook overlap is still active');
+    expect(await readFile(binding, 'utf8')).toBe(overlap);
+    expect(await readFile(receipt, 'utf8')).toBe('1');
+    expect(await ping(current)).toBe(204);
+    expect(await ping(next)).toBe(204);
+    expect(await ping(later)).toBe(401);
+    // Move the deadline into the past without waiting five minutes on the test host.
+    const expired = overlap.replace(/"until":\d+/, '"until":0');
+    expect(expired).not.toBe(overlap);
+    await sink.exclusive(() => sink.write({ BATON_GITHUB_WEBHOOK_SECRET: expired }));
     expect(await ping(current)).toBe(401);
     expect(await ping(next)).toBe(204);
+    expect((await rotate({ from: nextFile, to: laterFile })).stdout.trim()).toBe('ok');
+    expect(await readFile(receipt, 'utf8')).toBe('2');
+    expect(await ping(next)).toBe(204);
+    expect(await ping(later)).toBe(204);
     await stop();
     await start('rebuilt.db');
     expect((await send(origin, grants, paths.nextOwner)).status).toBe(200);
@@ -206,4 +230,22 @@ it('S-BTN-339 validates GitHub manifest exchange before a sink write', async () 
   const request: typeof fetch = async (url) => Response.json(String(url).endsWith('/conversions') ? app : { url: manifest.hook_attributes.url });
   expect((await exchangeManifest('fake', 'example', manifest, request)).install).toBe('https://github.com/apps/test-app/installations/new');
   await expect(exchangeManifest('fake', 'another-org', manifest, request)).rejects.toThrow('inspect or delete');
+});
+
+it('S-BTN-339 inventories only the selected runner credential without printing its value', async () => {
+  const key = `bak_${'a'.repeat(16)}_${'b'.repeat(64)}`;
+  const token = 'synthetic-legacy-runner-token';
+  const list = async (env: NodeJS.ProcessEnv) => (await exec(process.execPath,
+    ['cli/baton.mjs', 'secrets', 'list', '--host'], { env })).stdout;
+  const legacy = await list({ BATON_TOKEN: token });
+  expect(legacy).toContain(`BATON_TOKEN\trunner\tenvironment\t${hashPrefix(token)}\tunknown`);
+  const bearer = await list({ BATON_KEY: ` ${key}\n`, BATON_TOKEN: token });
+  expect(bearer).toContain(`BATON_KEY\trunner\tenvironment\t${hashPrefix(key)}\tunknown`);
+  expect(bearer).not.toContain('BATON_TOKEN');
+  const file = await list({ BATON_KEY_FILE: '/not-readable-by-inventory', BATON_KEY: key, BATON_TOKEN: token });
+  expect(file).toContain('BATON_KEY_FILE\trunner\tfile\tunknown');
+  expect(file).not.toContain('\nBATON_KEY\t');
+  expect(file).not.toContain('BATON_TOKEN');
+  expect(legacy + bearer + file).not.toContain(token);
+  expect(legacy + bearer + file).not.toContain(key);
 });
