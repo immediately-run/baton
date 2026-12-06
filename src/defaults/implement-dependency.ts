@@ -1,4 +1,5 @@
-import { goOnLabel, isImplementDependencyDecision, TICKET_DEPENDENCY_SCHEMA } from '../core/decisionTypes';
+import { dependencyOutput } from './protocol-access';
+import { goOnLabel, isImplementDependencyDecision } from '../core/decisionTypes';
 import { checkTicketDependency, TICKET_ID, type Output } from '../core/validate';
 import { LegError } from '../runner/legClient.mjs';
 import type { PostedDecisionAnswer } from '../shared/runner-wire';
@@ -16,7 +17,7 @@ export function implementDependencyOutput(line: string, answers: readonly Posted
     if (answers.some((a) => isImplementDependencyDecision(a.decision) && a.answer === 'go-on' && a.label === goOnLabel(ticket))) {
       throw new Error(`the owner already answered go on without ${ticket}`);
     }
-    return { name: 'implement-dependency', schema: TICKET_DEPENDENCY_SCHEMA, value };
+    return dependencyOutput(value);
   } catch (e) {
     throw new LegError('error.contract-output', (e as Error).message);
   }

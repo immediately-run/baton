@@ -1,3 +1,4 @@
+import { protocolLint } from './scripts/lib/protocolLint.mjs';
 import { basename } from 'node:path';
 import { defineConfig, globalIgnores } from 'eslint/config';
 import tseslint from 'typescript-eslint';
@@ -34,7 +35,7 @@ export default defineConfig([
   ]),
   {
     files: ['**/*.{js,mjs,cjs,jsx,ts,mts,cts,tsx}'],
-    plugins: { baton: { rules: { 'file-name': fileName } } },
+    plugins: { baton: { rules: { 'file-name': fileName, 'protocol-access': protocolLint } } },
     rules: {
       eqeqeq: ['error', 'always', { null: 'ignore' }],
       'no-var': 'error',
@@ -59,6 +60,7 @@ export default defineConfig([
       }],
     },
   },
+  { files: ['src/defaults/{stub-runtime,implement-dependency,review-question,pr-archive}.ts'], rules: { 'baton/protocol-access': 'error' } },
   { files: ['src/dashboard/**/*.tsx'], rules: { 'baton/file-name': ['error', '[a-zA-Z][a-zA-Z0-9]*'] } },
   { files: ['src/defaults/**/*', 'scripts/**/*', '.baton/**/*'], rules: { 'baton/file-name': ['error', kebab] } },
   { files: ['test/**/*'], rules: { 'baton/file-name': ['error', `${camel}|${kebab}`] } },

@@ -168,7 +168,9 @@ finishing its running leg at an end station only), `detail`, `ended_at_sha` (R-B
 - A `released:unsupported` end carries `unsupported`, the message's `name@version` (at most
   112 ASCII characters, using letters, digits, dot, underscore and hyphen in the name, an
   optional schema namespace, and a decimal version of at most six digits), and the runner's
-  `Baton-Client` in `detail`. A script cannot choose this end. On a refusal identifying an
+  `Baton-Client` in `detail`. A script cannot choose this end. On a stamp incompatibility
+  (R-BTN-133), the runner names the entry and ends before the leg's first advance, recording no
+  run. On a refusal identifying an
   unsupported output (§14), the runner spools the refused outputs (R-BTN-20) and ends without
   outputs or completion evidence. If Baton refuses this end with `invalid-params`, the runner
   ends `released:cannot-finish:transient` with the same `detail`. A runner that encounters an

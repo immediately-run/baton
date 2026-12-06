@@ -6,22 +6,39 @@
 //
 // The handler checks requests before an accepted ending resolves `posted`. There is no raw
 // advance or end: the runner owns the claim and decides what to report to Baton.
+import type { Output } from '../core/validate';
+import { PROTOCOL } from '../shared/protocol.mjs';
 import { Server as SocketServer, type Socket } from 'node:net';
 import { chmodSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 /** One request as the CLI writes it: `op` plus the verb's own fields. */
-export interface ChannelRequest {
-  op: string;
-  [k: string]: unknown;
-}
+export type ChannelRequest =
+  | { op: 'raise'; type: string; subject: string; body?: string; severity?: string | null; restarts?: unknown; default?: string }
+  | { op: 'status' }
+  | { op: 'output'; name: string; value: unknown; uri?: never; digest?: never }
+  | { op: 'output'; name: string; uri: `git:${string}/${string}@${string}:${string}` | `git:${string}/${string}#blob=${string}`; digest?: `sha256:${string}`; value?: never }
+  | { op: 'output'; name: string; uri: `https://${string}` | `s3://${string}/${string}?versionId=${string}`; digest: `sha256:${string}`; value?: never }
+  | { op: 'done'; result: ChannelResult; reached?: never; next?: never }
+  | { op: 'done'; reached: string; next?: string | null; result?: never }
+  | { op: 'release'; reason: string }
+  | { op: 'suspend'; reached: string; next?: string | null };
+
+type ChannelResult = {
+  reached: string; next?: string | null; outputs?: Output[]; detail?: string;
+} & (
+  | { end?: never; suspend?: never; release?: never }
+  | { end: 'done'; suspend?: never; release?: never }
+  | { end?: never; suspend: true; release?: never }
+  | { end?: never; suspend?: never; release: string }
+);
 
 /** The channel's answer: `ok` with the verb's own fields, or the reason it was refused. */
 export type ChannelAnswer = { ok: true; [k: string]: unknown } | { ok: false; error: string };
 
 /** The requests this build carries; anything else is refused naming the channel's verbs. */
 const ENDINGS = new Set(['done', 'suspend', 'release']);
-const OPS = new Set(['raise', 'status', 'output', ...ENDINGS]);
+const OPS = new Set(Object.values(PROTOCOL).filter((entry) => entry.kind === 'channel').map((entry) => entry.name));
 const MAX_REQUEST_BYTES = 128 * 1024;
 
 /**

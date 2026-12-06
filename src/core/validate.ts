@@ -3,6 +3,7 @@
 // refused with `invalid-params` naming the field, never trimmed into shape.
 import { BatonError, RECOMMENDED_CLIENT } from './http';
 import { gitPointer, S3_POINTER } from './contractPointers';
+import { HTTPS_POINTER, HTTPS_POINTER_MAX_LENGTH, POINTER_DIGEST, POINTER_MAX_LENGTH } from '../shared/contractPointerShapes.mjs';
 import { FREE_TEXT_MAX, isFreeText } from './text';
 import { COURSE_ID, RESOURCE_NAME } from './course';
 import { CONDITION_TYPE, CONDITION_TYPE_MAX, RESTART_ID, SEVERITIES, isCoreOnly, restartFault } from './conditionTypes';
@@ -661,7 +662,7 @@ export function checkClaim(body: unknown): { request_id: string; ticket_id: stri
  *  characters, no whitespace or control character. Shown as text and linked only through
  *  `httpsLink` (§10.4). */
 export const isHttpsPointer = (v: unknown): v is string =>
-  typeof v === 'string' && v.length <= 1000 && v.startsWith('https://') && !/[\s\u0000-\u001f\u007f]/.test(v);
+  typeof v === 'string' && v.length <= HTTPS_POINTER_MAX_LENGTH && HTTPS_POINTER.test(v);
 /** An evidence pointer (R-BTN-8): a commit sha, or the URL of the comment or review that ended
  *  the leg. */
 const isPointer = (v: unknown) => typeof v === 'string' && (GIT_SHA.test(v) || isHttpsPointer(v));
@@ -712,7 +713,6 @@ export function checkReviewQuestion(raw: unknown): ReviewQuestion {
 import { OUTPUTS_MAX } from './contractPointers';
 export { OUTPUTS_MAX };
 const OUTPUT_NAME = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
-const OUTPUT_DIGEST = /^sha256:[0-9a-f]{64}$/;
 /** R-BTN-82's pointers: `git:<owner>/<name>@<commit>:<path>` or `#blob=<sha>` (content-addressed),
  *  an `https://` URL, or `s3://<bucket>/<key>?versionId=…`; at most 1 KB. */
 
@@ -743,10 +743,10 @@ export function checkOutputs(v: unknown): Output[] {
       return { name, schema: o.schema as string, value: o.schema === REVIEW_QUESTION_SCHEMA ? checkReviewQuestion(o.value) : o.value };
     }
     const uri = o.uri;
-    if (typeof uri !== 'string' || uri.length > 1024 || !(gitPointer(uri) || S3_POINTER.test(uri) || isHttpsPointer(uri))) {
+    if (typeof uri !== 'string' || uri.length > POINTER_MAX_LENGTH || !(gitPointer(uri) || S3_POINTER.test(uri) || isHttpsPointer(uri))) {
       bad(`${at}.uri`, 'must be a git:, https:// or s3:// pointer of at most 1000 characters');
     }
-    const digest = optional(o.digest, matches(OUTPUT_DIGEST, `${at}.digest`));
+    const digest = optional(o.digest, matches(POINTER_DIGEST, `${at}.digest`));
     // Anything not content-addressed carries its digest (R-BTN-82).
     if (!(uri as string).startsWith('git:') && !digest) bad(`${at}.digest`, 'an https:// or s3:// output carries its sha256:<hex> digest');
     return { name, schema: o.schema as string, uri: uri as string, ...(digest ? { digest } : {}) };
@@ -1086,7 +1086,7 @@ export function checkRunInputs(v: unknown): RunInputs {
   if (r.ticket !== undefined && r.ticket !== null) {
     if (!isObj(r.ticket)) bad('run_inputs.ticket', 'must be {version, read_digest}');
     const t = r.ticket as Record<string, unknown>;
-    ticket = { version: matches(TICKET_VERSION, 'run_inputs.ticket.version')(t.version), read_digest: matches(OUTPUT_DIGEST, 'run_inputs.ticket.read_digest')(t.read_digest) };
+    ticket = { version: matches(TICKET_VERSION, 'run_inputs.ticket.version')(t.version), read_digest: matches(POINTER_DIGEST, 'run_inputs.ticket.read_digest')(t.read_digest) };
   }
   const raw = r.inputs ?? [];
   if (!Array.isArray(raw) || raw.length > OUTPUTS_MAX) bad('run_inputs.inputs', `must be a list of at most ${OUTPUTS_MAX} inputs`);
@@ -1118,10 +1118,10 @@ export function checkRunInputs(v: unknown): RunInputs {
       return { name, from_leg, from_run, uri: '', digest: null, value: o.value, hasValue: true, leg_version };
     }
     const uri = o.uri;
-    if (typeof uri !== 'string' || uri.length > 1024 || !(gitPointer(uri) || S3_POINTER.test(uri) || isHttpsPointer(uri))) {
+    if (typeof uri !== 'string' || uri.length > POINTER_MAX_LENGTH || !(gitPointer(uri) || S3_POINTER.test(uri) || isHttpsPointer(uri))) {
       bad(`${at}.uri`, 'must be a git:, https:// or s3:// pointer of at most 1000 characters');
     }
-    const digest = optional(o.digest, matches(OUTPUT_DIGEST, `${at}.digest`));
+    const digest = optional(o.digest, matches(POINTER_DIGEST, `${at}.digest`));
     // Anything not content-addressed carries its digest (R-BTN-82) — a git pointer may name its
     // bytes itself (a blob id), and replay checks the digest when one is recorded.
     if (!(uri as string).startsWith('git:') && !digest) bad(`${at}.digest`, 'an https:// or s3:// input carries its sha256:<hex> digest');

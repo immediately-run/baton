@@ -1,3 +1,4 @@
+import { withProtocolNeeds } from './protocol-needs';
 import { parsePrUrl, type PrForge } from '../core/forges';
 import type { ForgeRegistration } from './forges/types';
 // course-pr.ts — the station functions of the standard courses that read PRs (BATON_SPEC §2f
@@ -110,7 +111,7 @@ const CREATE_PR_ASK_DEADLINE_S = 3 * 60 * 60;
  * `filed` sends it back to `implement`. The leg's word alone never closes it, and the
  * answer is an outcome, never a failed attempt (R-BTN-122). `confirm`'s `max_runs` is the bound
  * R-BTN-69 asks of the cycle `filed → delivered → filed`; every pass of it is a person's. */
-export const CREATE_PR_COURSE = {
+export const CREATE_PR_COURSE = /* @__PURE__ */ withProtocolNeeds('create-pr', {
   start: 'filed',
   start_leg: 'implement',
   end: ['merged', 'archived'],
@@ -129,7 +130,7 @@ export const CREATE_PR_COURSE = {
   },
   legs: {
     implement: { from: ['filed'], to: ['pr-open', 'delivered'], max_duration: CREATE_PR_ASK_DEADLINE_S, requires: { capabilities: ['inference:codegen-implement'] }, label: 'Implement it and open the PR, or find it delivered', suspend_output: { name: 'implement-dependency', schema: TICKET_DEPENDENCY_SCHEMA } },
-    'run-tests': { from: ['pr-open', 'fixed', 'reviewed', 'adjudicated'], to: ['pr-open', 'fixed', 'reviewed', 'adjudicated', 'merged'], max_runs: 30, autonomous: true, label: 'Run the deterministic tests' },
+    'run-tests': { requires: { capabilities: [] }, from: ['pr-open', 'fixed', 'reviewed', 'adjudicated'], to: ['pr-open', 'fixed', 'reviewed', 'adjudicated', 'merged'], max_runs: 30, autonomous: true, label: 'Run the deterministic tests' },
     // B-419: review can leave `reviewed` when no fix is needed. A granted round with open
     // findings goes through fix and the gate first; the answer itself grants its one review.
     // B-30's `no_chain_from: [implement, fix]` was lifted on 2026-11-25 (the owner: it does not
@@ -150,7 +151,7 @@ export const CREATE_PR_COURSE = {
     'merged-by-hand': { from: ['filed', 'pr-open', 'fixed', 'reviewed', 'adjudicated'], to: 'merged', arrives: { fact: 'pr-merged' } },
     reconcile: { from: ['filed', 'pr-open', 'fixed', 'reviewed', 'adjudicated'], max_runs: 3, reconciles: { to: { 'pr-open': 'run-tests', fixed: 'run-tests', reviewed: 'merge', merged: null, delivered: 'confirm' } } },
   },
-};
+});
 
 /** The `create-spec` course's graph (R-BTN-131, B-96): a specification from the owner's design
  * conversation to a merged PR — `converse` (the interactive session that writes the spec file and

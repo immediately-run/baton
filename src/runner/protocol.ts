@@ -8,16 +8,20 @@
 
 import type { Graph } from '../core/graph';
 import { resolveLeg, resolveStation } from '../core/graph';
-import { checkOutputs } from '../core/validate';
+import { checkOutputs, type Output } from '../core/validate';
 import { baseChain, PATTERN_STEPS_MAX, unboundedAt, validate, type Resolve } from '../shared/schema.mjs';
 
 /** A leg script's result, one of §6.13's four shapes. `reached` names the station the leg rests
  * at: an outcome it reached, or its `from` when it gave the leg up (R-BTN-71). */
-export type LegResult =
-  | { reached: string; next?: string | null; bars?: string[]; session?: string; not_before?: number; outputs?: unknown[] }
-  | { suspend: true; reached: string; next?: string | null; detail?: string; outputs?: unknown[] }
-  | { end: 'done'; reached: string; next?: string | null; detail?: string; outputs?: unknown[] }
-  | { release: string; reached: string; next?: string | null };
+export type LegResult = (
+  | { reached: string; next?: string | null; bars?: string[]; session?: string; not_before?: number; outputs?: Output[] }
+  | { suspend: true; reached: string; next?: string | null; detail?: string; outputs?: Output[] }
+  | { end: 'done'; reached: string; next?: string | null; detail?: string; outputs?: Output[] }
+  | { release: string; reached: string; next?: string | null }
+) & { conclusion?: LegConclusion; finished_self_loop?: boolean };
+
+export type LegConclusion = { cause: 'agent_concluded_idle'; idle_ms: number; quiet_signals: string[] }
+  | { cause: 'agent_concluded_absolute'; ceiling_ms: number };
 
 /** The `released:` reasons a script may choose itself (§6.5): the runner's own are
  * `lease-lost` and `course-changed`, the server's are `owner-cancel` and `provider-suspended`,

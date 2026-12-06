@@ -1,0 +1,12 @@
+---
+title: B-477 review round 6
+description: Finding on UTF-16 pointer bounds under Unicode-aware JSON Schema validation.
+---
+
+[Round 6](https://github.com/immediately-run/baton/pull/680#pullrequestreview-6208530560)
+reviewed `868d0afdcaeec13379d35e2ba473dd6170f0b9f9`.
+The [verdict](https://github.com/immediately-run/baton/pull/680#issuecomment-7451803430) was changes.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: Unicode-aware schema validation accepts pointers over the runner's UTF-16 limit](https://github.com/immediately-run/baton/pull/680#discussion_r4815172782) | Fixed. The wire patterns count astral characters as two code units in either ECMAScript regex mode. S-BTN-383 covers HTTPS and versioned S3 pointers at the limit and one and two code units over, with no change to the runner. |

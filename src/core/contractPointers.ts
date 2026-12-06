@@ -1,14 +1,13 @@
 // R-BTN-82 and §12.3: the pointer shapes and ticket-scoped allowlist, shared with the runner.
 import { underWebBase } from '../shared/links.mjs';
+import { GIT_POINTER, S3_POINTER } from '../shared/contractPointerShapes.mjs';
 
 export const OUTPUTS_MAX = 16;
-
-const GIT_POINTER = /^git:([A-Za-z0-9._-]+\/[A-Za-z0-9._-]+)(?:@([0-9a-f]{40}):([A-Za-z0-9._/-]{1,512})|#blob=([0-9a-f]{40}))$/;
-export const S3_POINTER = /^s3:\/\/([a-z0-9][a-z0-9.-]{1,61}[a-z0-9])\/[^\s?#]+\?versionId=[^\s&#]+$/;
+export { S3_POINTER };
 
 export function gitPointer(uri: string) {
   const m = GIT_POINTER.exec(uri);
-  if (!m || m[3]?.split('/').some((s) => !s || s === '.' || s === '..')) return null;
+  if (!m) return null;
   return { repository: m[1], commit: m[2], path: m[3], blob: m[4] };
 }
 

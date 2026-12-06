@@ -1,3 +1,6 @@
+import { readScriptStamp } from '../runner/protocolStamp.mjs';
+import { graphProtocolNeeds, protocolSchemaResolver } from '../defaults/protocol-needs';
+import { runnerProtocolCapabilities } from '../shared/protocol.mjs';
 // testCourse.ts — `baton test-course <repository root> <course>` (BATON_SPEC §2d "A test kit, not a
 // deploy", R-BTN-64, R-BTN-65; R3-1248): what a home repository's CI runs on a PR that changes
 // `.baton/`. It is the local host, not a second implementation: the course file is checked by
@@ -18,7 +21,6 @@ import { BatonError } from '../core/http';
 import { signatureConditions } from '../core/conditionTypes';
 import { checkPayload, DEFAULT_COURSE } from '../core/board';
 import { baseChain, checkSchemaSet, parseSchemaId, POST_STATES_MAX, refinementGaps, type Schema } from '../shared/schema.mjs';
-import { stdSchema } from '../shared/std.mjs';
 import { builtIn } from '../defaults/courses';
 import { instructionsOf, resolveSource, runnerLegs, schemasIn, writeStub } from '../defaults/cli';
 import { coursePath, isOverride, writeCourseTree } from '../defaults/course-tree';
@@ -28,7 +30,7 @@ import { LocalHost } from './host';
 import { openStore } from './store';
 
 export type KitRule = 'course' | 'accepted' | 'legs-scripts' | 'min-runner-version' | 'moves-back' | 'generic-run' | 'no-op' | 'instructions'
-  | 'schema' | 'entry' | 'spawns' | 'contract';
+  | 'schema' | 'entry' | 'spawns' | 'contract' | 'protocol';
 export interface KitViolation {
   rule: KitRule;
   message: string;
@@ -65,7 +67,7 @@ export interface KitInput {
   source?: string | null;
   /** The leg scripts in `legs/` — each name without `.mjs`, and which of §6.13's `run`, `handoff`
    *  and `close` it exports — or null when the course has no `legs/`. */
-  legScripts: { name: string; exports: string[]; error?: string }[] | null;
+  legScripts: { name: string; exports: string[]; error?: string; stamp?: string[] | null }[] | null;
   /** The leg instructions in `legs/` — each name without `.md` and its text; an empty list when
    *  the course has none. B-102's rule reads them: the implement and fix instructions carry the
    *  shared-file line, the one place the agents read it. */
@@ -186,7 +188,7 @@ export function staticViolations(k: KitInput): KitViolation[] {
       }
     }
   }
-  out.push(...schemaViolations(k), ...contractViolations(k), ...entryViolations(k), ...spawnsViolations(k));
+  out.push(...schemaViolations(k), ...contractViolations(k), ...protocolViolations(k), ...entryViolations(k), ...spawnsViolations(k));
   return out;
 }
 
@@ -222,13 +224,36 @@ export function contractViolations(k: KitInput): KitViolation[] {
   return out;
 }
 
+/** R-BTN-82: combine the script's wire needs with schemas this leg reads or emits. */
+export function protocolViolations(k: KitInput): KitViolation[] {
+  const graph = graphOf(k.proposed);
+  const file = { legs: asRecord(asRecord(k.proposed).legs) };
+  const { resolve } = schemaPool(k);
+  const stamps = new Map((k.legScripts ?? []).map((script) => [script.name, script.stamp]));
+  const out: KitViolation[] = [];
+  for (const [id, leg] of graph.legs) {
+    if (leg.person || leg.arrives) continue;
+    const { capabilities, unknown } = graphProtocolNeeds(file, id, stamps.get(id) ?? [], resolve);
+    for (const entry of unknown) out.push({ rule: 'protocol', message: `${id}: unknown protocol entry ${JSON.stringify(entry)}` });
+    for (const capability of capabilities) {
+      if (!leg.requires.includes(capability)) out.push({ rule: 'protocol', message: `${id}: missing ${capability} in requires.capabilities` });
+    }
+  }
+  return out;
+}
+
+export function protocolWarnings(k: KitInput): string[] {
+  return [
+    ...(k.legScripts ?? []).flatMap(({ name, stamp }) => stamp == null ? [`legs/${name}.mjs: no stamp`] : []),
+    ...(k.overrides ?? []).map(({ name }) => `legs/${name}.run.mjs: override receives the whole context`),
+  ];
+}
+
 /** The schemas a kit run resolves ids through (R-BTN-108): the course's own, the repository's
  *  other courses', and the `std:` library — the pool the core's registry builds over a post,
  *  before anything only Baton's store holds. */
 function schemaPool(k: KitInput): { resolve: (id: string) => Schema | null } {
-  const pool = new Map<string, unknown>();
-  for (const s of [...(k.schemas ?? []), ...(k.others ?? []).flatMap((o) => o.schemas)]) pool.set(s.id, s.schema);
-  return { resolve: (id: string) => (pool.has(id) ? (pool.get(id) as Schema) : stdSchema(id)) };
+  return { resolve: protocolSchemaResolver([...(k.schemas ?? []), ...(k.others ?? []).flatMap((o) => o.schemas)]) };
 }
 
 /**
@@ -475,7 +500,7 @@ export async function coreViolations(k: KitInput): Promise<KitViolation[]> {
     const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret)))].map((b) => b.toString(16).padStart(2, '0')).join('');
     const tx = <T>(f: () => T) => core.store.transaction(f);
     const take = async (cred: string) => {
-      const { runner_id } = await core.runners.heartbeat(cred, null, { hostname: cred, session_name: 'test-course', harness: 'claude-code', kind: 'vm', capabilities: ['agent-venue'], executor: { provides },
+      const { runner_id } = await core.runners.heartbeat(cred, null, { hostname: cred, session_name: 'test-course', harness: 'claude-code', kind: 'vm', capabilities: ['agent-venue', ...runnerProtocolCapabilities()], executor: { provides },
         model_id: 'anthropic/kit', lease_timeout_s: 3600, secret_hash: hash, courses: [{ repository: REPO, course: k.course, version: version.version }] }) as { runner_id: number };
       const { claim_id } = tx(() => core.claims.claim(runner_id, { request_id: cred, ticket_id: `${REPO}:KIT-1` })) as { claim_id: number };
       return { runner_id, claim_id };
@@ -784,7 +809,8 @@ async function readFrom(root: string, course: string, opts: { base?: string | nu
         // An override runs only through a leg script that looks it up: one from before overrides does not.
         // The script must name this course's own override path: a copy of another course's reads that one's.
         const loaded = override ? (existsSync(join(legsDir, `${name}.mjs`)) && readFileSync(join(legsDir, `${name}.mjs`), 'utf8').includes(`.baton/courses/${course}/legs/${name}.run.mjs`)) : undefined;
-        into.push({ name, exports: legExports(await import(pathToFileURL(join(override ? homeLegs : legsDir, f)).href)), ...(override ? { loaded } : {}) });
+        const file = join(override ? homeLegs : legsDir, f);
+        into.push({ name, exports: legExports(await import(pathToFileURL(file).href)), ...(override ? { loaded } : { stamp: readScriptStamp(file) }) });
       } catch (e) {
         into.push({ name, exports: [], error: (e as Error).message.split('\n')[0] });
       }
