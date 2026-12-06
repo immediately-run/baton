@@ -1024,6 +1024,7 @@ owner's word, the pin went back to `d8f10fc0` the same hour, until the reader fi
 - **Lesson:** **to take a runner down a slot, lower its grant's `max_claims`, not its `--concurrency`: the finished leg's slot
   is simply not refilled, with no drain and no restart; raise it again afterwards.** The owner: "going from 4 to 3 runners
   shouldn't require a complete runner restart, just a finished leg not picking up a new leg".
-- **What changed:** nothing yet. The released CLI changes `max_claims` only by re-adding the whole grant (`owner grant add
-  … --key --max-claims`, every capability flag again), so a one-field change is still a risky edit; asked the owner
-  whether to file a ticket for a one-field grant change or a live runner control.
+- **What changed:** nothing on the host yet. Main's CLI already makes the one-field change: `baton owner -i KEY grant
+  baton --key PUB --max-claims 3` keeps every field it does not name (B-409, R-BTN-58's re-grants). The released CLI
+  0.1.4, the only one an owner key runs here, has no `--max-claims`, and the dashboard shows the bound without editing
+  it; the gap is a CLI release, not a ticket.

@@ -4325,3 +4325,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-380's retried merge leg landed #617 (done at merged). B-513's fix found one blocker it could not fix: the sync CLI pinned at d8f10fc0 would reject #714's course configuration before posting a board; it pushed nothing, so Baton closed the ticket at fixed with no next leg (the owner-question routing failure, as B-394 and B-56)
 - **Resolution:** None; the blocker is the sync pin (held at d8f10fc0 until the PR reader fits its request budget). Put to the owner with the other stranded tickets
 - **Autonomous handling:** -
+
+## 2026-12-06 20:42 — The owner took the three recommendations: queue at two workers, B-400 by hand, the max_claims ticket
+
+- **Host:** bering
+- **Tickets:** B-400, B-492, B-513
+- **Why it was needed:** The owner, 2026-12-06: "1-3 I take your recommendations"
+- **Resolution:** (1) fulltest.sh runs npm test's own script with vitest --maxWorkers=2; land.sh and queue.sh use it; queue.sh started (resync #709, then #697, #694, #696, #680, #662, #666; then prep677.sh: main merged into #677, B-492's history entry and R-BTN-17, G-BTN-9, G-BTN-41 rows restored, version main+1 = 0.1.9 since #617 took 0.1.8; then #677). (2) B-400's recorded answer (07fac1ac) pushed onto #666's branch; #666 lands by hand in the queue; B-371, B-394, B-56 and B-513 wait for the sync pin. (3) Not filed: main's CLI already changes max_claims alone (B-409); the gap is a CLI release, the owner's. Lesson corrected
+- **Autonomous handling:** -
