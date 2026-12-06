@@ -355,7 +355,10 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     `baton owner policy show | diff | log` read it. Each change is logged `admin` with the
     versions and the knobs it changed, and is checked against the floors (R-BTN-189) and the
     current courses (R-BTN-181) in its transaction.
-  - **Reading a current legacy policy.** Only the current version is projected onto the current
+  - **Reading a stored policy with `outbox.forge-check`.** The current policy read omits the
+    retired knob and returns the stored hash. This changes neither the stored document nor
+    its version or guarantees. New policy writes naming that knob are refused `invalid-params`.
+  - **Broader legacy policy conversion (B-293).** Only the current version is projected onto the current
     knob table, using that repository's live legacy floor rows (R-BTN-189). The policy read's
     effective hash is over the projected document. Historical reads use the stored documents
     and hashes, including for the history's knob diffs; they neither project versions nor attach
