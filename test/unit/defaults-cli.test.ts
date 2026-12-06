@@ -17,7 +17,7 @@ import { BatonApi, type Transport } from '../../src/runner/api';
 import { Runner } from '../../src/runner/runner';
 import { treeCpuMs } from '../../src/runner/log';
 import { call as hostCall } from '#host';
-import { advance, claimItem, claimRow, cutover, endClaim, keyCall, ORIGIN, register, rows, setAdminKeys, setClock, syncToken, TOKENS } from '../helpers';
+import { advance, claimItem, claimRow, cutover, endClaim, INFERS, keyCall, ORIGIN, register, rows, setAdminKeys, setClock, syncToken, TOKENS } from '../helpers';
 import { makeKey } from '../lib/sshKeys';
 import { builtinAgentActivityPaths, readOnlyHarness, readOnlyVersionSupported, selectHarness } from '../../src/runner/harness';
 import { validateCourse } from '../../src/core/course';
@@ -93,10 +93,7 @@ it('S-BTN-232: an owner returns a delivery, then confirms the next one; the runn
     gitInit(root);
     execFileSync('git', ['init', '-q', '--bare', '-b', 'main', remote]);
     g('remote', 'add', 'origin', remote);
-    for (const file of ['.baton/baton.json', '.baton/courses/create-pr/course.json', '.baton/courses/create-pr/legs/archive.mjs']) {
-      mkdirSync(dirname(join(root, file)), { recursive: true });
-      copyFileSync(join(ROOT, file), join(root, file));
-    }
+    expect(await initMain(['--course', 'create-pr'], { root, log: () => {} })).toBe(0);
     mkdirSync(join(root, 'tickets/nested'), { recursive: true });
     writeFileSync(join(root, 'tickets/nested/B-1.md'), '---\nid: B-1\ntitle: Delivery\nstatus: available\n---\nSee [work](../../evidence.txt).\n');
     writeFileSync(factsFile, '[]');
@@ -112,7 +109,8 @@ it('S-BTN-232: an owner returns a delivery, then confirms the next one; the runn
     }), logs.join('\n')).toBe(0);
     await sync();
     await cutover();
-    const w = await register('vm-a', { courses: [{ repository: 'docs', course: 'create-pr', version: 4 }] });
+    const version = JSON.parse(readFileSync(join(root, '.baton', 'baton.json'), 'utf8')).courses[0].version;
+    const w = await register('vm-a', { ...INFERS, courses: [{ repository: 'docs', course: 'create-pr', version }] });
     const delivered = async (sha: string) => {
       const { json: c } = await claimItem('vm-a', w.secret, { ticket_id: 'docs:B-1' });
       expect(c).toMatchObject({ station: 'filed', legs: ['implement'] });
@@ -137,7 +135,7 @@ it('S-BTN-232: an owner returns a delivery, then confirms the next one; the runn
       auth: (_method, _url, _body, secret) => ({ Authorization: `Bearer ${TOKENS['vm-b']}`, ...(secret ? { 'X-Runner-Secret': secret } : {}) }),
     });
     const runner = new Runner({ api, home: root, repository: 'docs', hostname: 'vm-b', harness: 'opencode', session: 's232-archive',
-      courses: [{ course: 'create-pr', version: 4 }], stateFile: join(dir, 'runner.json'), clonesDir: join(dir, 'clones'),
+      courses: [{ course: 'create-pr', version }], stateFile: join(dir, 'runner.json'), clonesDir: join(dir, 'clones'),
       beatEvery: 60_000, log: (line) => logs.push(line),
     });
     const outcome = await runner.runOnce();
@@ -1849,7 +1847,7 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       writeFileSync(join(checkout, path), initial);
       const sha = commitAll(checkout);
       g('push', '-q', 'origin', 'main');
-      const stub = await load(join(ROOT, '.baton/courses/create-pr/legs/implement.mjs'));
+      const stub = await load(join(ROOT, '.baton/courses/standard-create-pr/legs/implement.mjs'));
       const ctx = { checkout, ticket: { id: 'A-1', path }, leg: 'implement', snapshot: { sha }, claim: { station: 'filed' }, default_branch: 'main', can_interact: true };
       await expect(stub.run(ctx)).rejects.toThrow('requires a new declaration on the default branch');
       writeFileSync(join(checkout, path), '---\nid: A-1\nneeds: [person:Sign the form]\n---\n');
@@ -2112,7 +2110,8 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
     const before = readFileSync(courseFile, 'utf8');
     const defaults = readFileSync(defaultsFile, 'utf8');
     const settings = readFileSync(settingsFile, 'utf8');
-    const shipped = JSON.parse(readFileSync(join(ROOT, courseDir, 'course.json'), 'utf8'));
+    const shippedDir = join(ROOT, '.baton', 'courses', 'standard-create-pr');
+    const shipped = JSON.parse(readFileSync(join(shippedDir, 'course.json'), 'utf8'));
     const bound = shipped.legs.review.max_runs;
     const scratch = mkdtempSync(join(tmpdir(), 'baton-review-legs-'));
     try {
@@ -2130,14 +2129,13 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       const ctx = { ticket: { id: 'A-1' }, checkout: root, snapshot };
       const changes = { reached: 'reviewed', next: 'fix', verdict: 'changes' };
       const adjudicate = { ...changes, suspend: true, next: 'adjudicate' };
-      for (const [name, repo] of [['scaffolded', root], ['checked-in', ROOT]] as const) {
-        for (const leg of readdirSync(join(repo, courseDir, 'legs')).filter((f) => f.endsWith('.mjs'))) {
-          expect(readFileSync(join(repo, courseDir, 'legs', leg), 'utf8'), `${name} ${leg}`).not.toMatch(/\b(?:max_runs\s*:|DEFAULT_CREATE_PR_REVIEW_ROUNDS\s*=)\s*\d/);
+      for (const [name, dir] of [['scaffolded', join(root, courseDir)], ['checked-in', shippedDir]] as const) {
+        for (const leg of readdirSync(join(dir, 'legs')).filter((f) => f.endsWith('.mjs'))) {
+          expect(readFileSync(join(dir, 'legs', leg), 'utf8'), `${name} ${leg}`).not.toMatch(/\b(?:max_runs\s*:|DEFAULT_CREATE_PR_REVIEW_ROUNDS\s*=)\s*\d/);
         }
         const file = join(scratch, `${name}.mjs`);
-        copyFileSync(join(repo, courseDir, 'legs', 'review.mjs'), file);
+        copyFileSync(join(dir, 'legs', 'review.mjs'), file);
         const stub = await load(file);
-        expect(await stub.run({ ...ctx, run: 3 }), name).toEqual(changes);
         expect(await stub.run({ ...ctx, run: bound - 1 }), name).toEqual(changes);
         expect(await stub.run({ ...ctx, run: bound }), name).toEqual(adjudicate);
         expect(await stub.run({ ...ctx, snapshot: withoutLimit, run: 3 }), name).toEqual(adjudicate);

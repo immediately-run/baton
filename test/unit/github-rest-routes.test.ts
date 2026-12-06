@@ -114,7 +114,7 @@ console.log(JSON.stringify(method === 'POST' && path === '${base}/issues/7/comme
 `, { mode: 0o755 });
     execFileSync(process.execPath, ['--input-type=module', '-e', `
 import assert from 'node:assert/strict';
-import { close } from ${JSON.stringify(resolve('.baton/courses/create-pr/legs/review.mjs'))};
+import { close } from ${JSON.stringify(resolve('.baton/courses/standard-create-pr/legs/review.mjs'))};
 import { run as reconcileReview } from ${JSON.stringify(resolve('.baton/courses/standard-review-pr/legs/reconcile.mjs'))};
 import { run as reconcileMerge } from ${JSON.stringify(resolve('.baton/courses/standard-create-pr/legs/reconcile.mjs'))};
 const ctx = ${JSON.stringify({ checkout, ticket: { id: 'A-1' }, leg: 'review', snapshot: { sha: git('rev-parse', 'HEAD') },

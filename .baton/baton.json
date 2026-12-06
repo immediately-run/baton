@@ -23,22 +23,8 @@
   "courses": [
     {
       "id": "create-pr",
-      "version": 4,
-      "min_runner_version": 2,
-      "skill": "baton-create-pr",
-      "step_kinds": [
-        "implement",
-        "run-tests",
-        "review",
-        "review-resolution",
-        "fix",
-        "adjudicate",
-        "merge",
-        "confirm",
-        "archive"
-      ],
-      "branch_pattern": "claude/{ticket}-*",
-      "protocol_files": []
+      "version": 6,
+      "source": "github/immediately-run/baton/0a247ecb200240222f3b236b56dc83a02d3d5baf/standard-create-pr"
     }
   ]
 }

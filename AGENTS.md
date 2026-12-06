@@ -14,8 +14,8 @@ in this checkout; no entry-point skill or second checkout is needed.
    lock by hand or use `--offline` to bypass a live Baton.
 3. Read the ticket and cited spec sections. Fetch, continue `claude/<ID>-*` if it exists, or
    create that branch from the default branch's tip. Implement and test the ticket, push, and
-   open the PR with the id at the start of its title. Add its URL to `prs:`. Follow the local
-   [implement instructions](.baton/courses/create-pr/legs/implement.md) for checks and PR format.
+   open the PR with the id at the start of its title. Add its URL to `prs:`. Read the pinned
+   implement instructions with `baton course show create-pr implement` for checks and PR format.
 4. Another person or session reviews the pushed head; fix findings on the same branch. After
    the PR lands, the legacy `tickets done <ID>` records completion. To release work instead,
    use `tickets set <ID> available --note "<handoff>"`; keep the PRs so the next person continues.
@@ -29,10 +29,10 @@ spelling ships. For a local drill, use an isolated Baton and scratch repository/
 for a production drill, have the operator designate the ticket and grant the runner first.
 Use the configured Baton URL and runner credential, not an owner or administrator key.
 
-The runner takes the lease and drives each leg. Keep the pinned source's `course.json` and the
-generated launchers in `.baton/courses/create-pr/`: the current CLI syncs only when the local
-graph matches the pin. Use `.baton/courses/create-pr/legs/*.md` to customize the sessions. The launcher
-sets `BATON_INSTRUCTIONS` and `BATON_TICKET_FILE`, and `BATON_ANSWER` when the leg has a
+The runner takes the lease and drives each leg from the standard `create-pr` source pinned in
+`.baton/baton.json`. The home keeps only its `adjudicate`, `merge` and `review` instruction
+overrides in `.baton/courses/create-pr/legs/`. The launcher sets `BATON_INSTRUCTIONS` and
+`BATON_TICKET_FILE`, and `BATON_ANSWER` when the leg has a
 machine-read answer. Complete checks and subprocesses before exiting. Review prints `approve`
 or `changes` on the last line (with the PR URL if needed). Baton, not the agent, advances or
 releases the lease. Check the board and ticket history for the final station and the forge for
@@ -52,6 +52,10 @@ section, and never edit `docs/interventions.mdx` from a leg.
 
 Baton is meant to run unattended. Every time it does not, record it:
 
+- **Update the course by pin, not by copy.** Standard leg changes reach Baton's runners through
+  a reviewed PR that moves the `create-pr` source pin in `.baton/baton.json` to a full commit
+  on `main`'s ancestry. Do not copy or `cmp` home leg scripts; with the CLI at that pin, run
+  `baton repo init --check --course create-pr` against the proposed home.
 - **Keep [docs/interventions.mdx](docs/interventions.mdx).** Append one entry for each
   intervention — anything you or the owner, through you, had to do before the runners could
   make progress: a retry or park answered, a PR merged or rebased by hand, a ticket closed or
