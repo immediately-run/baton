@@ -35,7 +35,7 @@ In each case the failures shared a runner, a window and a cause, and were spread
 
 ### What to build
 
-1. **A burst is the runner's fault, not the tickets'.** When one runner ends at least `N` claims `released:cannot-finish:*` on at least `N` distinct tickets within `T` (defaults `N = 3`, `T = 15 minutes`, as repository settings under R-BTN-66), Baton:
+1. **A burst is the runner's fault, not the tickets'.** When one runner ends at least `N` claims `released:cannot-finish:*` that count as failed attempts (an `error.needs-person` that R-BTN-195 routes to a person's leg is none, R-BTN-160) on at least `N` distinct tickets within `T` (defaults `N = 3`, `T = 15 minutes`, as repository settings under R-BTN-66), Baton:
    - stops counting those ends as failed attempts: it restores each ticket's `leg_attempts` row as it stood before the burst's first end, and lifts any `attempts-exhausted` hold the burst created, as an event naming the burst;
    - backs off the runner rather than the tickets: claims from that runner key are refused with a new code, `runner-backing-off`, with `until`, doubling from 5 minutes up to 1 hour while bursts repeat, reset by a leg that reaches an outcome;
    - raises one runner condition, `baton.runner-faulting`, its `detail` the end reasons and error types, most frequent first. It closes when a leg of that runner reaches an outcome.
@@ -65,3 +65,5 @@ The inputs are the runner's own end reasons, which it already reports. A runner 
 _filed 2026-11-27._
 
 _(2026-12-06: rules re-read: R-BTN-163)_
+
+_(2026-12-06: rules re-read: R-BTN-160)_
