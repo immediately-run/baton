@@ -281,4 +281,5 @@ Scenario ids come from the scan when the tickets are written (R-BTN-31).
   the owner's word #706 moved it back the same hour. The interim questions stay unplaced until the
   reader fits its budget. The owner chose the fix on 2026-12-06: fieldhouse's forge gate admits a
   fixed allowlist of read-only GraphQL documents, kept in Baton's `src/shared/`, and Baton's reader
-  goes back to GraphQL for them. That narrows the 2026-11-19 "cut graphql" ruling to everything else.
+  goes back to GraphQL for them (B-517, fieldhouse FLDH-122). That narrows the 2026-11-19 "cut
+  graphql" ruling to everything else.
