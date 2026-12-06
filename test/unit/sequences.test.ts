@@ -182,15 +182,20 @@ describe('baton tickets next: Baton first, the scan the fallback that says itsel
 });
 
 describe('baton tickets next --coordinator: Dibber\'s coordinator command (B-326, R-BTN-199)', () => {
-  it('prints Baton\'s number alone, the last line Dibber reads', async () => {
+  it('prints the whole ticket id alone, the last line Dibber takes as it is (B-512)', async () => {
     const dir = repo({ 'tickets/B-3.mdx': ticket('B-3') });
     const baton = await standIn();
     try {
       const out: string[] = [];
       const err: string[] = [];
       expect(await nextMain(['ticket-B', '--coordinator', '-i', keyFile(), '--url', baton.url], { root: dir, log: (l) => out.push(l), warn: (l) => err.push(l) })).toBe(0);
-      expect(out).toEqual(['4']);
+      expect(out).toEqual(['B-4']);
       expect(err).toEqual([]);
+      // Another kind prints its number, as before.
+      const rule: string[] = [];
+      expect(await nextMain(['rule', '--coordinator', '-i', keyFile(), '--url', baton.url], { root: dir, log: (l) => rule.push(l), warn: () => {} })).toBe(0);
+      expect(rule).toHaveLength(1);
+      expect(rule[0]).toMatch(/^[0-9]+$/);
     } finally {
       baton.close();
     }

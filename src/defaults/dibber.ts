@@ -1,7 +1,8 @@
 // dibber.ts — Dibber, the writer of every ticket file (B-326; BATON_SPEC §4.2 R-BTN-74, §4.3
 // R-BTN-199). Baton's CLI files no ticket and writes no status: `dibber` does, with Baton as its
-// coordinator — the command `.dibber/config.json` names prints the number Baton hands out
-// (`baton tickets next ticket-<prefix> --coordinator`). Two things here:
+// coordinator — the command `.dibber/config.json` names prints the whole id Baton hands out,
+// prefix included (`baton tickets next ticket-<prefix> --coordinator` → `B-512`, B-512), which
+// Dibber 0.6.0 and later take as it is (DIB-41). Two things here:
 //
 // - **The pin.** A leg runs only the `dibber` its stub pins: the `dibber` version in
 //   `.baton/baton.json`, else this release's `DIBBER_VERSION`, run as
@@ -15,8 +16,29 @@
 import { splitWords } from './agent-words';
 
 /** The Dibber release this Baton release pins (DIB-33: coordinator ids, `--body-file`,
- *  `--field`), when `.baton/baton.json` names none. */
-export const DIBBER_VERSION = '0.4.0';
+ *  `--field`; DIB-41: a coordinator's whole id taken as it is), when `.baton/baton.json` names
+ *  none. */
+export const DIBBER_VERSION = '0.6.0';
+
+/** The first Dibber that takes the whole id the coordinator prints (DIB-41, B-512); an older one
+ *  refuses it, so `dibber new` fails under Baton's coordinator. */
+export const DIBBER_WHOLE_IDS = '0.6.0';
+
+/** `a` is older than `b`, comparing `major.minor.patch` (a pre-release counts as its release). */
+function olderThan(a: string, b: string): boolean {
+  const [x, y] = [a, b].map((v) => v.split(/[-+]/)[0].split('.').map(Number));
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] < y[i];
+  return false;
+}
+
+/** What `baton repo init` says when `.baton/baton.json`'s `dibber` pins a Dibber that refuses
+ *  the coordinator's whole id (B-512): null when it pins none, or one that takes it. A value
+ *  that is not a release version is `dibberVersion`'s to refuse, not this note's. */
+export function dibberPinNote(settings: { dibber?: unknown }): string | null {
+  const v = settings.dibber;
+  if (typeof v !== 'string' || !VERSION.test(v) || !olderThan(v, DIBBER_WHOLE_IDS)) return null;
+  return `.baton/baton.json pins dibber ${v}, which refuses the whole id Baton's coordinator prints — pin ${DIBBER_WHOLE_IDS} or later (or drop the setting for this release's ${DIBBER_VERSION}), or dibber new fails`;
+}
 
 /** The package the pin names. */
 export const DIBBER_PACKAGE = '@immediately-run/dibber';
@@ -45,7 +67,7 @@ export function dibberWords(settings: { dibber?: unknown }, env: Record<string, 
 }
 
 /** The coordinator `baton repo init` writes (R-BTN-199): Baton's `next` for the store's prefix,
- *  the number alone or a refusal. Dibber replaces `<prefix>` with the store's. */
+ *  the whole id alone or a refusal. Dibber replaces `<prefix>` with the store's. */
 export function coordinatorNext(batonVersion: string): string[] {
   const pkg = VERSION.test(batonVersion) ? `${BATON_PACKAGE}@${batonVersion}` : BATON_PACKAGE;
   return ['npx', '--yes', pkg, 'tickets', 'next', 'ticket-<prefix>', '--coordinator'];
