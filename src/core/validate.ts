@@ -266,6 +266,7 @@ export interface Heartbeat {
   /** R-BTN-90 (B-188): `leg_finished` by claim — a run's seq is numbered within its claim, so a
    *  runner holding several names which. Malformed entries are skipped, never a refused beat. */
   legs_finished: { claim_id: number; seq: number }[];
+  legs_ready: { claim_id: number; seq: number; ready_at: number }[];
   /** B-253 (R-BTN-72): the runner's own statement about itself — its `cli` key names the CLI's
    *  pinning. Opaque to Baton beyond its size: shape-checked here, stored as received, and
    *  gated on by nothing. */
@@ -403,6 +404,11 @@ export function checkHeartbeat(body: unknown, transcriptRepos: string[]): Heartb
       .filter((e): e is { claim_id: number; seq: number } => isObj(e) && isInt((e as Record<string, unknown>).claim_id)
         && isInt((e as Record<string, unknown>).seq) && ((e as Record<string, unknown>).seq as number) > 0)
       .map((e) => ({ claim_id: e.claim_id, seq: e.seq })),
+    legs_ready: (Array.isArray(b.legs_ready) ? (b.legs_ready as unknown[]).slice(0, MAX_CLAIMS_CAP) : [])
+      .filter((e): e is Heartbeat['legs_ready'][number] => isObj(e) && Number.isSafeInteger(e.claim_id)
+        && Number(e.claim_id) > 0 && Number.isSafeInteger(e.seq) && Number(e.seq) > 0
+        && Number.isSafeInteger(e.ready_at) && Number(e.ready_at) >= 0)
+      .map(({ claim_id, seq, ready_at }) => ({ claim_id, seq, ready_at })),
     profile,
     reports: checkReports(b.reports),
     // One bad pointer is refused on its own and reported, never the heartbeat (§6.8): a failed
@@ -611,7 +617,7 @@ export function checkOwnerStateStation(row: Record<string, unknown>, path: unkno
 }
 /** §6.5: the `released:` reasons, exactly. */
 export const RELEASE_END_REASONS = ['blocked', 'stale-board', 'cannot-finish:transient', 'cannot-finish:capability', 'cannot-finish:spec', 'cannot-finish:blocked', 'cannot-finish:contract-output', 'cannot-finish:contract-input',
-  'lease-lost', 'requested', 'owner-cancel', 'provider-suspended', 'provider-exhausted', 'course-changed', 'leg-timeout', 'host-placement', 'host-check', 'unsupported'] as const;
+  'lease-lost', 'requested', 'owner-cancel', 'provider-suspended', 'provider-exhausted', 'course-changed', 'leg-timeout', 'host-placement', 'host-setup', 'host-check', 'unsupported'] as const;
 
 /** A claim's request (§6.2). `bills` is retired (B-168: a `prefer` entry bills no account once
  *  route choices are gone, R-BTN-100): a request carrying one is read as if it did not, the
