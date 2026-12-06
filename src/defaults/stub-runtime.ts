@@ -295,6 +295,8 @@ export function makeLeg({ course, leg, reads, spec, overridePath, shipped }: Stu
       // B-364: a fix that found every PR merged, and B-363: an implement that declared a need and
       // went back to filed, have no closing marker either. Neither does a dependency verdict.
       if (spec.reconcile || (course === 'create-pr' && leg === 'fix' && result.reached === 'merged')) return null;
+      // The create-pr adjudication is an owner answer already recorded by Baton.
+      if (course === 'create-pr' && leg === 'adjudicate') return null;
       if (course === 'create-pr' && leg === 'implement' && result?.reached === 'filed') return null;
       return closeLeg({ ...ctx, default_branch: defaultBranch(ctx) }, result);
     },

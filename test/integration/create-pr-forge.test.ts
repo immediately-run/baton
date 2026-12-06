@@ -786,7 +786,8 @@ describe('merge preflight against a fake home forge', () => {
     await withCore((core) => core.claims.resolveDecision('owner', ticket, { decision: 'review-rounds-1', answer: 'merge' }));
     await sync();
     expect(await station()).toEqual({ station: 'reviewed', next_leg: 'adjudicate' });
-    expect((await run('adjudicate')).outcome).toMatchObject({ end_reason: 'suspended:adjudicated' });
+    const adjudicated = await run('adjudicate');
+    expect(adjudicated.outcome, adjudicated.log.join('\n')).toMatchObject({ end_reason: 'suspended:adjudicated' });
     if (verdict === 'red') pushFiles('main', { 'package.json': '{"scripts":{"test":"exit 1"}}' });
     await sync();
     expect(await station()).toEqual({ station: 'adjudicated', next_leg: 'run-tests' });

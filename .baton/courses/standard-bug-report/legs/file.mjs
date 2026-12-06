@@ -3183,6 +3183,7 @@ function makeLeg({ course, leg, reads, spec, overridePath, shipped }) {
     },
     close(ctx, result) {
       if (spec.reconcile || course === "create-pr" && leg === "fix" && result.reached === "merged") return null;
+      if (course === "create-pr" && leg === "adjudicate") return null;
       if (course === "create-pr" && leg === "implement" && result?.reached === "filed") return null;
       return closeLeg({ ...ctx, default_branch: defaultBranch(ctx) }, result);
     },
