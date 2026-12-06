@@ -244,6 +244,20 @@ describe('the standard courses (R-BTN-131)', () => {
     expect(text).toContain('Under **Known failures**, name the failing tests');
   });
 
+  it('B-421 tells implement to check implicit prerequisites before branching and keeps all copies equal', () => {
+    const text = readFileSync(join(instructionsDir('create-pr'), 'implement.md'), 'utf8');
+    const legs = (id: string, file: string) => readFileSync(join(__dirname, '..', '..', '.baton', 'courses', id, 'legs', file), 'utf8');
+    expect(legs('create-pr', 'implement.md')).toBe(text);
+    expect(legs('standard-create-pr', 'implement.md')).toBe(text);
+    expect(legs('create-pr', 'implement.mjs')).toBe(legs('standard-create-pr', 'implement.mjs'));
+    const preflight = text.slice(text.indexOf('### Check that the exit criteria can be built'), text.indexOf('### Declare an outside prerequisite'));
+    expect(preflight).toContain('List the tickets the plan needs before making any change');
+    expect(preflight).toContain('`specified`\n  or `partly` rule');
+    expect(preflight).toContain('say whether the plan can be\n  met without it');
+    expect(preflight).toContain('dependency <local-ticket-id> <one line of evidence>');
+    expect(preflight).toContain('Propose the edge in the checked verdict, not in an implementation or ticket-edit PR');
+  });
+
   it("the review legs' instructions name every added or upgraded dependency with its publisher and age (B-132)", () => {
     for (const file of [
       join(instructionsDir('create-pr'), 'review.md'),

@@ -61,15 +61,25 @@ when present). Work only in the home and the code repositories the ticket names.
 
 - Before creating a branch or writing code, name the code, interfaces and tests each exit
   criterion needs. Look for each on the fetched default branch, not on another ticket's branch.
+- List the tickets the plan needs before making any change. Read the ticket's prose for
+  prerequisites not listed in `depends_on`, and check the rules the plan builds on: a `specified`
+  or `partly` rule may name another ticket that owns the missing part. The `baton tickets check`
+  prose advice is a lead, not a verdict; a mention alone is not a prerequisite.
+- For each prerequisite not `done` and missing from `depends_on`, say whether the plan can be
+  met without it. Check the actual code and Baton's record, not just frontmatter status. Record
+  the list and reasoning in the PR or hand-off. If only part is blocked, name the blocked exit
+  criteria and what could proceed; don't silently drop an exit criterion.
 - If a missing prerequisite belongs to another unfinished ticket in this repository rather than
   to this implementation, stop before creating a branch or opening a PR. On exit 0, print this
   as your last line: `dependency <local-ticket-id> <one line of evidence>`. Use at most 200
   characters of evidence naming the missing subject and the check that showed it was absent.
   Baton checks the id against its own ticket record; frontmatter status does not establish that
   a ticket is unfinished. Report a ticket in another repository in prose, not as this verdict.
-- Do not edit `depends_on:` yourself. Baton asks the owner to land the dependency, go on without
-  it, or park the ticket. If a recorded answer says to go on without that ticket, continue with
-  that answer and do not report the same dependency again.
+- Propose the edge in the checked verdict, not in an implementation or ticket-edit PR. Baton
+  asks the owner to land both the `depends_on:` edge and the matching **Depends on:** entry,
+  go on without it, or park the ticket. The proposed edge does not change readiness before it
+  lands and syncs. If a recorded answer says to go on without that ticket, continue with that
+  answer and do not report the same dependency again.
 
 ### Declare an outside prerequisite instead of failing
 
