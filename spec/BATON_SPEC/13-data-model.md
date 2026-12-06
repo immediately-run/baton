@@ -170,7 +170,9 @@ or delivery ledger.
 | `scope_findings` | `id`; one open row per `(repository_id, COALESCE(ticket_id,''), kind, target)` | `ticket_id` (NULL for `unclaimed-write`), `claim_id`, `kind` (`scope-exceeded`\|`unclaimed-write`), `target`, `detail_json` (identifiers only), `raised_at`, `updated_at`, `resolved_at`, `resolved_by` (the owner's credential, or `baton`) | Scope findings (§12.9) |
 
 **Pending notification projection (not built, B-487).** The closed-ticket record also retains
-the closure event id and last observed assignee reference under R-BTN-209.
+the closure event id and last observed assignee reference under R-BTN-209. The pending test
+queue stores only the request id and its verified binding (arena, person, channel, channel
+revision and applicable secret version) under R-BTN-209; it stores no message or destination.
 
 ### 13.5 Claims and leg runs
 

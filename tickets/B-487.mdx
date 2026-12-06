@@ -18,7 +18,7 @@ repos: [baton]
 
 ### What to build
 
-Build the external notifier, cursorless due read and std:notified@1, including verification sends and rotation. An acknowledged send does not resolve a condition or answer a person leg. Apply the owner-selected unassigned-label rule before enabling that route.
+Build the external notifier, cursorless due read and std:notified@1, including verification sends, rotation and the separate test queue and acknowledgement. An acknowledged send does not resolve a condition or answer a person leg. Apply the owner-selected unassigned-label rule before enabling that route.
 
 ### Verification
 
@@ -27,6 +27,8 @@ S-BTN-276 and S-BTN-310 extensions: notices resolve only verified eligible recip
 Close an assigned live ticket with no Needs-you entry. Only the opted-in, eligible assignee gets due work, even after the live row is gone. Repeated snapshots and reads after `told` do not send again; reopening and closing again creates a fresh event. A replacement channel revision gets neither a notice nor a queued test before confirmation, and no older send is redirected to it.
 
 With one eligible person, the same channel revision and the same secret version in two arenas with different sealed destinations, verify only arena A. Due reads expose no notice or test delivery for arena B; even a notifier serving both arenas sends only to A's verified destination. If A's secret changes after work is read, the old work sends nothing, even after the replacement is verified.
+
+Queue two tests for one verified binding. Fail the first send and check that its id stays pending; then succeed and acknowledge it. The next poll and the first poll after a notifier restart omit that id but still return the other test. Repeat the first acknowledgement; then try to acknowledge the still-pending id from another arena. The second test remains due in its own arena. Test completion leaves verification and real event delivery state unchanged, and creates no `std:notified@1` or `baton.notifier-silent` record.
 
 ### Exit criteria
 
@@ -38,6 +40,7 @@ With one eligible person, the same channel revision and the same secret version 
 
 - An assignee from the ticket source is routing data, not identity proof (security model reaches 3 and 7). Resolve through verified links and current arena eligibility, and use only current verified destination bindings in the sending arena, apart from the verification codes themselves.
 - Authenticate due reads and delivery attestations against the arena's current notifier list, and check that each reported delivery refers to the relevant entry and recipient. Treat that report as evidence of delivery only, not a person's answer. Before using a decrypted secret, the notifier checks the person's signature, signed fields and version under R-BTN-208; apply R-BTN-207's destination restrictions before sending.
+- Only a person's SSH key can queue a test for their currently verified binding. Baton allocates its id; only a current notifier in the named arena may acknowledge it, and the consume operation looks up the id within that arena.
 
 ### Invariants
 

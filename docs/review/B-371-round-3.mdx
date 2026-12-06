@@ -1,0 +1,10 @@
+---
+title: B-371 review round 3
+description: Records the test-send completion finding and the pending owner decision.
+---
+
+**Reviewed head:** `188943d44c878fc2e3738a3c55884ab973b633a5`.
+**Verdict:** [changes](https://github.com/immediately-run/baton/pull/653#issuecomment-7451442329) in [round 3](https://github.com/immediately-run/baton/pull/653#pullrequestreview-6208353701).
+
+- [Test-send completion](https://github.com/immediately-run/baton/pull/653#discussion_r4815088166): each test has its own persistent queue id. An authorized notifier acknowledges it after a successful send; subsequent polls omit it without changing real delivery state. B-487 covers repeat polls, a notifier restart and arena isolation.
+- [Owner decision](https://github.com/immediately-run/baton/pull/653#discussion_r4815088173): still open. No routing option was assumed and answer authority is unchanged.

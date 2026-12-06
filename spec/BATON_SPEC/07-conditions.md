@@ -266,9 +266,8 @@ Not built either, each a design its rule below still states:
   and records success for that binding alone. The pending routes are in §14.
 
   Notices and tests use only the current verified binding for the sending arena. A test request
-  names the arena and is queued against that binding, not merely the channel id. It uses the
-  same send limits and does not count as a Needs-you delivery. Due work carries the binding to
-  the notifier. Before sending a queued notice or test, the notifier checks that the current
+  names the arena and uses the test queue in R-BTN-209. Due work carries the binding to the
+  notifier. Before sending a queued notice or test, the notifier checks that the current
   due projection still lists the work for the same binding.
   If it fetches a secret, the fetched version must match the binding, in addition to the checks in
   R-BTN-209. Stale work is dropped, never redirected to a replacement or another arena.
@@ -313,6 +312,19 @@ Not built either, each a design its rule below still states:
     reads, sends, attests, and reads again a minute later; a restart or a second notifier needs no
     place carried over, and two that race may both send. The one thing it keeps on its host is the
     highest version it has seen of each secret (R-BTN-208).
+  - **Test sends.** Baton gives each accepted test request a fresh id and stores it against the
+    current verified binding in the named arena (R-BTN-207). The due read lists pending tests
+    separately from events, with their request ids and bindings, only while the binding is current.
+    Test sends use the same send limits as notices.
+    After the provider accepts a test send, a currently authorized notifier for that arena
+    acknowledges that request id (§14). Baton atomically removes only the matching pending
+    request in the authenticated arena; acknowledging an absent id there is a no-op. Once
+    acknowledged, the test is absent from subsequent polls, including after notifier restart.
+    A failed send is not acknowledged and may retry while the binding is current.
+    Invalidated requests are discarded, never rebound. A race or crash
+    before Baton accepts the acknowledgement can result in a duplicate send. Test completion
+    changes neither channel verification nor any event's delivery attestations, retry state or
+    silent-notifier timing; tests do not themselves produce those attestations or conditions.
   - **The notifier's word.** For each event it worked, a notifier attests `std:notified@1`
     (R-BTN-110, R-BTN-181), using the event's id as `entry`. Needs you shows who was told for its
     own entries.
@@ -332,7 +344,7 @@ Not built either, each a design its rule below still states:
      channel's, the purpose admits notifications, the bundle's hash is `inner_hash`, and the inner
      version equals the outer one and is not lower than the highest it has recorded for that
      person, repository and name, which it keeps on its host. A failed check drops the secret,
-     sends nothing on that channel, and lists the person as `unreachable`.
+     sends nothing on that channel, and for event delivery lists the person as `unreachable`.
   4. **Sends**, with the team's channel credential where the channel needs one, and keeps the
      plaintext in memory only for the send.
 

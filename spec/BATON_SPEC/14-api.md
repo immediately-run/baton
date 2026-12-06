@@ -243,11 +243,11 @@ webhook ignores; and lagging mirrors among what a seal's `conflict` names.
 
 **Pending person and notification routes (not served).** B-483 builds forge sign-in and
 person records; B-486 builds preferences, channels, verification and secrets; B-487 builds
-the notifier due read and delivery path.
+the notifier due read, delivery path and test queue.
 
 | Pending route | Caller | Input | Result | Rule |
 |---|---|---|---|---|
-| `GET /v1/needs-you` | notifier | `?due=1` | Due events and tests with recipient and arena-specific verified binding; separate verification work; no cursor | R-BTN-209 (not built, B-487) |
+| `GET /v1/needs-you` | notifier | `?due=1` | Due events, pending tests with request ids, and separate verification work; no cursor | R-BTN-209 (not built, B-487) |
 | `GET /v1/login/forge/{host}` | public | sign-in request | provider redirect | R-BTN-155 |
 | `GET /v1/login/forge/{host}/callback` | public | OAuth callback for that request | roleless tab session after verification | R-BTN-155 |
 | `GET /v1/person` | person key or its session | — | own record | R-BTN-206 |
@@ -257,7 +257,8 @@ the notifier due read and delivery path.
 | `GET/PUT/DELETE /v1/notify/channels/{channel}` | person SSH key | channel properties on write | own channel metadata or acknowledgement | R-BTN-207 |
 | `POST /v1/notify/verifications` | notifier | person, repository, channel, channel revision, secret version if applicable, and code hash | verification record | R-BTN-207 |
 | `POST /v1/notify/channels/{channel}/verify` | person SSH key | repository and code | verification acknowledgement for the named arena | R-BTN-207 |
-| `POST /v1/notify/channels/{channel}/test` | person SSH key | repository | request bound to the named arena's current verified destination | R-BTN-207 |
+| `POST /v1/notify/channels/{channel}/test` | person SSH key | repository | queued test request id | R-BTN-207, R-BTN-209 (B-487) |
+| `DELETE /v1/repositories/{repository}/notification-tests/{request}` | current notifier for that arena | request id in path, no body | `204` acknowledging completion (including a no-op for an absent request in that arena) | R-BTN-209 (B-487) |
 | `GET /v1/repositories/{repository}/secrets` | person SSH key | — | own secret metadata only | R-BTN-208 |
 | `PUT/DELETE /v1/repositories/{repository}/secrets/{name}` | person SSH key | sealed upload on put | version metadata | R-BTN-208 |
 | `GET /v1/repositories/{repository}/notifier-keys` | person eligible to seal there, notifier or owner | — | current notifier public keys | R-BTN-208 |
