@@ -177,6 +177,24 @@ describe('the Conditions list (B-219 item 1)', () => {
     expect(await screen.findByText('Nothing needs you right now.')).toBeDefined();
     expect(screen.getByText('Nothing else is waiting.')).toBeDefined();
   });
+
+  it('counts a retry condition once and leaves the batch controls outside the filtered list', async () => {
+    renderList(needs({
+      conditions: [condition(1, { type: 'baton.retries' })],
+      retry_decisions: [{ ticket_id: 'docs:A', station: 'filed', opened_at: NOW }],
+    }));
+    const section = await screen.findByRole('region', { name: 'Needs you' });
+    const badge = section.querySelector('.count')!;
+    expect(badge.textContent).toBe('1');
+    expect(badge.classList.contains('tone-warn')).toBe(true);
+    expect(within(section).getByText('1 open retry decisions')).toBeDefined();
+
+    fireEvent.change(screen.getByLabelText('Ticket'), { target: { value: 'B' } });
+    await within(section).findByText('Nothing needs you right now.');
+    expect(badge.textContent).toBe('0');
+    expect(badge.classList.contains('tone-mut')).toBe(true);
+    expect(within(section).queryByText('1 open retry decisions')).toBeNull();
+  });
 });
 
 describe('the Resolve page (B-219 item 2)', () => {

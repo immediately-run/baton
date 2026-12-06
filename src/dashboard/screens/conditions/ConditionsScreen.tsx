@@ -265,11 +265,11 @@ export function ConditionsScreen({ params, role }: ScreenProps) {
               {typeof data.held_posts === 'number' && data.held_posts > 0 && sync ? (
                 <Band tone="warn"><p>A rewritten history is held: <Link to={sync}><Text value={data.held_posts} /> held on Sync</Link>, where it is accepted.</p></Band>
               ) : null}
-              <Section title="Needs you" count={needs.length + (data.retry_decisions?.length ?? 0)} tone={needs.length || data.retry_decisions?.length ? 'warn' : 'mut'}>
+              <Section title="Needs you" count={needs.length} tone={needs.length ? 'warn' : 'mut'}>
                 {!type && !ticket ? <RetryDecisions key={repository} repository={repository} decisions={data.retry_decisions ?? []} /> : null}
-                {needs.length === 0 && (type || ticket || !data.retry_decisions?.length)
+                {needs.length === 0
                   ? <Empty>Nothing needs you right now.</Empty>
-                  : needs.length > 0 ? <ul className="needs-list">{needs.map((x) => <FragmentRow key={x.key}>{x.node}</FragmentRow>)}</ul> : null}
+                  : <ul className="needs-list">{needs.map((x) => <FragmentRow key={x.key}>{x.node}</FragmentRow>)}</ul>}
               </Section>
               <Section title="Also waiting" count={others.length} tone={others.length ? 'warn' : 'mut'} hint="Listed by Baton, and not conditions yet.">
                 {others.length === 0

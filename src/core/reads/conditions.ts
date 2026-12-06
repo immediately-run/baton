@@ -258,12 +258,14 @@ export const CONDITION_READS: ReadRoute[] = [
       const repository = call.repository!;
       const now = cx.now();
       const waiting = new Map<string, string[]>();
-      for (const { ref, ticket_id } of cx.sql<{ ref: string; ticket_id: string }>(
-        `SELECT DISTINCT b.ref, b.ticket_id FROM ticket_blocks b
-         WHERE b.repository_id = ? AND b.kind = 'ticket' ORDER BY b.ref, b.ticket_id`, repository)) {
-        const ids = waiting.get(ref) ?? [];
+      // Typed prerequisites put the predicate in the block ref; use their indexed ticket target.
+      for (const { target, ticket_id } of cx.sql<{ target: string; ticket_id: string }>(
+        `SELECT DISTINCT COALESCE(d.on_ticket, b.ref) AS target, b.ticket_id FROM ticket_blocks b
+         LEFT JOIN ticket_dependents d ON d.ticket_id = b.ticket_id AND d.leg = b.leg AND d.ref = b.ref AND d.why IS NOT NULL
+         WHERE b.repository_id = ? AND b.kind = 'ticket' ORDER BY target, b.ticket_id`, repository)) {
+        const ids = waiting.get(target) ?? [];
         ids.push(ticket_id);
-        waiting.set(ref, ids);
+        waiting.set(target, ids);
       }
       const conditions = cx.sql<ConditionRow>(
         `SELECT ${CONDITION_COLUMNS} FROM conditions WHERE repository_id = ? AND outcome = 'open' ORDER BY ${SEVERITY_ORDER}, raised_at, id`, repository)

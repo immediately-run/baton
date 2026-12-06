@@ -7,6 +7,9 @@ describe('S-BTN-131 debugger (G-BTN-149)', () => {
   it('lists raises by severity and age, reads the person floor, and resolves in one session POST', async () => {
     const f = await fixture();
     atDecide(f.git, 'Q');
+    f.git.add('B', { blocked_by: ['A'] });
+    f.git.add('C', { depends_at: [{ ticket: 'A', done: true }, { ticket: 'A', at: ['reviewed'] }] });
+    f.git.add('D', { depends_at: [{ ticket: 'A', at: ['filed'] }] });
     expect((await f.git.post()).status).toBe(200);
     const run = await running();
     const older = await raise(run, { type: 'hitl', restarts: { continue: 'Continue the leg' } });
@@ -18,7 +21,7 @@ describe('S-BTN-131 debugger (G-BTN-149)', () => {
     expect(needs.status).toBe(200);
     expect(needs.json.conditions.map((c: { type: string }) => c.type)).toEqual(['hitl.help', 'hitl', 'baton.retries']);
     const retry = needs.json.conditions[2];
-    expect(retry).toMatchObject({ disposition: 'suspend', default: null, restarts: { retry: expect.any(String), park: expect.any(String) } });
+    expect(retry).toMatchObject({ disposition: 'suspend', default: null, restarts: { retry: expect.any(String), park: expect.any(String) }, unblocks: ['docs:B', 'docs:C'] });
     expect(await rows('SELECT handler FROM conditions WHERE id = ?', retry.condition_id)).toEqual([{ handler: null }]);
     expect(await rows("SELECT ref FROM ticket_blocks WHERE kind = 'decision'")).toEqual([]);
 
