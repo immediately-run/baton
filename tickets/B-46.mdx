@@ -86,7 +86,8 @@ Split into reviewed PRs along four parts. Each is independent.
      GitLab protected-variable check in `repo init`; notification binding.
    - Token limits, role expansion from the snapshot, and links.
    - The App manifest checks; backticks and the export fence.
-   - The local host's `--host` binding and file modes.
+   - The local host's `--host` binding and file modes (the `https` `--origin` a non-loopback
+     `--host` requires is B-392's, built there).
    - Import re-validation and the pre-seal refusal.
    - The signature profile, the headers, `trigger_workflows`, foreign claims after cutover,
      and the fence per incarnation.
@@ -117,8 +118,9 @@ Split into reviewed PRs along four parts. Each is independent.
      response and a sync want on a moved head; `pending_grants` in the heartbeat and the
      runner's hint; API-key and migrated grants active at once; decline returning an active
      grant to pending, logged; a hostname binding at first acceptance; the confirmation set
-     without Stop or setting a hold; clients refusing to send bearers over non-loopback `http`
-     and the server refusing every one that arrives (which it revokes is item 7's).
+     without Stop or setting a hold; the server refusing every bearer that arrives over
+     non-loopback `http` (which it revokes is item 7's). The clients' refusal to send one is
+     B-392's, built there.
 7. **The adversarial review's fixes** (2026-10-20), each with its scenario case:
    - **Author and posted-state gates at settlement** (R-BTN-104/R-BTN-148, adv-1 M7), in the
      settlement path in `src/core/claims.ts`. The author gates are the `requires` ~~and tier~~ gates,
@@ -214,6 +216,12 @@ adapter's trust and fork mapping from real payload shapes. Item 7's cases, on bo
 
 _2026-11-22 (B-300):_ Keep the shipped `--host` spelling; there is no `--bind` alias.
 R-BTN-158's bearer refusals and revocation, trusted proxy and file-mode checks remain B-46 work.
+
+_2026-12-04 (B-392):_ The owner chose B-392's option **a**: two of R-BTN-158's refusals moved to
+B-392 and are built there — the CLI and the runner refuse to send a bearer to a non-loopback `http`
+destination (and follow no redirect with one), and the local host refuses a non-loopback `--host`
+without an `https` `--origin` (S-BTN-125). The server's refusal and revocation of a bearer that
+arrives over `http`, the trusted proxy and the file modes stay here.
 
 _(2026-10-20: rescoped to the current-state spec, PR #71 — the courier `asks` scope, the delivery flag and the `courier` grant flag are dropped (personal couriers retired, R-BTN-164); everything else is unchanged.)_
 

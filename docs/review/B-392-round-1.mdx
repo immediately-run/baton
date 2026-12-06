@@ -1,0 +1,10 @@
+---
+title: B-392 review round 1
+description: Initial review of the B-300 history correction and transport scope.
+---
+
+Reviewed `38850f615109fdace0ff56b037653858125f4542` ([forge review](https://github.com/immediately-run/baton/pull/628#pullrequestreview-6183611985)). Verdict: [changes requested](https://github.com/immediately-run/baton/pull/628#issuecomment-7401940593).
+
+- [Blocking: B-300 history omitted R-BTN-138](https://github.com/immediately-run/baton/pull/628#discussion_r4795560329). The stale-rule guard missed the amendment. Fixed by `3604d402` and verified in round 7.
+- [Blocking: transport scope was undecided](https://github.com/immediately-run/baton/pull/628#discussion_r4795560337). The owner later [chose option a](https://github.com/immediately-run/baton/pull/628#issuecomment-7404909724), bringing both transport refusals into B-392.
+- The runbooks pinned an unpublished CLI version. Publication was an owner handoff, not a blocking code finding.

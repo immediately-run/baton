@@ -1,0 +1,65 @@
+---
+title: "B-505 — A host-set git base: a remote under it names the forge's repository, and the CLI's git URLs go under it"
+id: B-505
+project: baton
+status: available
+updated: 2026-12-05
+repos:
+  - baton
+tags:
+  - roadmap-item
+order: 147
+tier: judgement
+description: "R-BTN-369: with BATON_<FORGE>_GIT_URL set beside the other two, a remote URL <git base>/<owner>/<name> is read as that repository on the forge's public host wherever the CLI reads a repository from a remote, and every git URL the CLI builds for it is under the base, so Fieldhouse's sessions and runner hosts can name the forge gate as origin with no insteadOf rewrite."
+topics:
+  - baton
+owns: {}
+prs: []
+depends_on: []
+---
+
+**Brief:** the owner, 2026-12-05 (in a Claude Code session), choosing how git reaches Fieldhouse's forge gate after a review found that a `url.<gate>.insteadOf` rewrite makes `git remote get-url origin` print the gate's URL, so the CLI would misread every home it derives from a remote: "No rewrites, gate URLs" — checkouts name the gate, and the CLI maps it back.
+
+**Spec:** [BATON_SPEC §3.4](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4) ([R-BTN-369](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4), *Git*), [BATON_SPEC §8.4](../spec/BATON_SPEC/08-runners.md#sec-8-4) ([R-BTN-144](../spec/BATON_SPEC/08-runners.md#sec-8-4): the runner removes the third variable). Scenario [S-BTN-387](../spec/BATON_SPEC/15-verification.md#scenarios). FIELDHOUSE_SPEC R-FH-91 (a session's and a runner's checkouts name the gate).
+
+**Depends on:** none.
+
+**Related:** B-504 (the other two variables; build either first, the second reuses the first's settings reader), fieldhouse's forge-gate wiring tickets.
+
+### What to build
+
+1. **The setting**, read with B-504's two (one reader for all three, wherever B-504 put it): `BATON_<FORGE>_GIT_URL`, an `https` origin with no user, path, query or fragment; set without the other two, or malformed, every credentialed request for that forge fails naming the variables.
+2. **Reading a remote.** In the one place each parser lives, a URL whose origin is the git base and whose path is `/<owner>/<name>` (with or without `.git`) is that repository on the forge's public host: `slugOfUrl` (`src/defaults/forges/remote.ts`), `fromRemote` (`forges/targets.ts`, whose host inference would otherwise find no forge), and `src/runner/audit.ts`'s forge-path reader. Every caller (`homes.ts`, `sync.ts`, `request.ts`, `pr-close.ts`, `ticket-state.ts`, `pr-verify.ts`, `stub-runtime.ts`, `repo-source.ts`, the runner's home) then sees `owner/name` on github.com. A `webBase` drawn for people stays the forge's (R-BTN-92).
+3. **Building a git URL.** Where the CLI builds a git URL for such a repository (`course-tree.ts`'s `https://github.com/<slug>.git`, and any other a grep for `github.com/` and `.git` finds), it uses the base. An uncredentialed fetch (`src/runner/contracts.ts`'s `verifiedArtifactBase`) keeps the forge's origin, as R-BTN-369 says of REST.
+4. **The runner removes it** from what it hands its executor, beside B-504's two.
+
+### Tests
+
+- S-BTN-387 as `spec/BATON_SPEC/15-verification.md` states it, in the forge-path parsers' and the homes' tests.
+- Move S-BTN-387 out of `spec/scenarios-pending.json`; set R-BTN-369's status to built once B-504 is too.
+
+### Do not
+
+- Set or read git's configuration, or read a remote through `insteadOf`: the host's credential helper is Fieldhouse's.
+
+### Trust
+
+New input: a third process environment variable, `BATON_<FORGE>_GIT_URL`, set by the runner's host with B-504's two
+and never read from a repository, a ticket or a brief; the runner removes it from what it hands its executor. With
+it set, a remote under that origin is read as the forge's repository of the same path: a checkout's remote is the
+host's to write, as today.
+
+### Invariants
+
+- [R-BTN-369](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4): the three variables apply together or not at all; one alone, or malformed, fails every credentialed request.
+- [R-BTN-92](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-1): a repository is still identified by its forge and forge path, and its `web_base` stays the forge's.
+- [R-BTN-144](../spec/BATON_SPEC/08-runners.md#sec-8-4): no leg is handed the variable.
+
+### Exit criteria
+
+- [ ] `npm test` and `npm run typecheck` pass
+- [ ] `npm run check:spec` and `npm run check:wiki` pass
+
+## Status
+
+_filed 2026-12-05, with R-BTN-369's git base, at the owner's choice above._

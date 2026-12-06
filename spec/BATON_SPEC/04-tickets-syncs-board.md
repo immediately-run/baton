@@ -190,8 +190,8 @@ numbers.
     Baton does not answer exits 2, unless `--offline`, which judges git's word alone and says so.
   - **Ticket files are Dibber's to write.** Baton's CLI files no ticket and writes no status:
     `baton ticket new | claim | set | done` are refused, each naming its `dibber` command. A
-    ticket is filed with `dibber new`, under the number Dibber's coordinator gives (R-BTN-199),
-    and its status written with `dibber claim | set | done`.
+    ticket is filed with `dibber new`, under the whole id Dibber's coordinator gives
+    (R-BTN-199), which Dibber takes as it is, and its status written with `dibber claim | set | done`.
     - `baton repo init` writes `.dibber/config.json` beside `.baton/baton.json`: `store` from
       `items`, `prefix` from `ticket_prefix`, and `coordinator.next`,
       `baton tickets next ticket-<prefix> --coordinator` run from the release's package. Over an existing file it adds what is
@@ -199,7 +199,8 @@ numbers.
     - A course leg that files or changes a ticket runs the `dibber` its stub pins, handed to its
       agent as `BATON_DIBBER`: the host's `BATON_DIBBER`, else the release version
       `.baton/baton.json`'s `dibber` names, else the release's own; never a command a ticket or a
-      branch names. The leg commits and pushes what Dibber wrote by its course's route: a
+      branch names. The release's own is a Dibber that takes the coordinator's whole id (0.6.0 or
+      later); `baton repo init` says so when `dibber` names an older one. The leg commits and pushes what Dibber wrote by its course's route: a
       `bug-report` filing alone, on `baton-ticket/<id>` — a reserved namespace no `branch_pattern`
       may match (R-BTN-190). A leg's close still writes its marker keys itself (R-BTN-83).
   - A post whose ticket is `available` in git while placed past its course's start is logged
@@ -383,7 +384,9 @@ The fingerprint stores no ticket content and is an optimization, never authority
     one too, with no number (§13.4 `sequences`).
   - **The CLI** names the kinds — `ticket-<prefix>` (one per allocating prefix), `rule`,
     `scenario`, `gate`, `migration` — and `baton ticket next <kind> [--for <ticket>]` prints the
-    next of one. With `--coordinator` it prints Baton's number alone, or refuses — no key, no
+    next of one. With `--coordinator` it prints Baton's id alone — for a ticket kind the whole id,
+    `<prefix>-<number>` with the prefix as the kind word spells it; for another kind the number —
+    or refuses — no key, no
     repository, an unanswered Baton — and never scans: Dibber's coordinator command (R-BTN-74),
     so only Dibber's own `new --offline` files from a scan. A remote the floor cannot read is an error, never a floor of 0: no number is
     printed or filed.
@@ -416,7 +419,7 @@ The fingerprint stores no ticket content and is an optimization, never authority
                parent?, not_before?,                             -- R-BTN-86, R-BTN-89
                depends_at?: [{ ticket, at | reached | done, leg? }],   -- R-BTN-120
                outside_needs?: [{ kind: person, text } | { kind: release, text, met }], -- R-BTN-120
-               check?: { sha, head_repo_id, head_ref },          -- check tickets, R-BTN-153
+               check?: { sha, head_repo_id, head_ref },          -- check tickets (proposed)
                display: { status?, group?, project? },           -- shown; core reads project and status only (R-BTN-33)
                handoff_url?,                                     -- R-BTN-24
                question?: { id, url?, severity?, options?: [{ id, reached }] },  -- the queued person leg's, R-BTN-116
@@ -454,8 +457,8 @@ The fingerprint stores no ticket content and is an optimization, never authority
   other is dropped and logged `question-dropped`.
 - A closing is recorded only from a post with a newer observation; a ticket that returns to the
   board clears it and gets its kept owner state back (R-BTN-12).
-- A check ticket whose `check.head_repo_id` is not the repository's `forge_repo_id` is dropped
-  (R-BTN-153).
+- A proposed check ticket whose `check.head_repo_id` is not the repository's `forge_repo_id`
+  is dropped (see the [check ticket design](../proposals/checks-and-executors.md)).
 - **Dependencies.** A `depends_on` entry is a local id or another repository's qualified id
   (§3.1); this repository's own id spelled qualified is read as the local id. `blocked_by`
   and `parent` stay local. Judged in the transaction that accepts the post, before anything is

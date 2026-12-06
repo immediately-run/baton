@@ -1,0 +1,68 @@
+---
+id: B-516
+status: in-review
+topics: [baton]
+owns: {}
+prs: [https://github.com/immediately-run/baton/pull/718]
+title: "B-516 — Filing with dibber new needs no --field: the store schema gives its required keys' defaults"
+depends_on: []
+order: 1312
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: "tickets/item.schema.json requires owns, prs, tags and topics, so every dibber new here spells them out with --field. The schema gives each a default, which Dibber fills once it carries DIB-43, and Baton's pin moves to that release."
+---
+
+**Brief:** found 2026-12-05 while building B-512; the owner, 2026-12-06, in a Claude Code session, asked for the tickets ("Yes please"). This line was written by that session's agent, so it is the owner's only once the owner approves the PR that lands it.
+
+**Spec:** [BATON_SPEC §4.2](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2) ([R-BTN-74](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2), Dibber as the ticket writer).
+
+**Depends on:** none.
+
+**Waits on:** a Dibber release that carries DIB-43 (immediately-run/dibber#49 files it): `dibber new` fills a required key from the store schema's `default`.
+
+**Related:** DIB-42 (`dibber claim` in a store whose schema forbids `assignee`, as this one does), B-406 (`status: orchestrator`, which this schema does not yet allow), B-512.
+
+### What is wrong today
+
+`tickets/item.schema.json` requires `title`, `id`, `status`, `tags`, `topics`, `owns`, `prs` and `depends_on`. `dibber new` writes `title`, `id`, `status` and `depends_on`, and refuses the rest one key at a time. A filing that works takes:
+
+```
+dibber new --title … --status available --field 'owns={}' --field 'prs=[]' --field 'tags=[roadmap-item]' --field 'topics=[baton]'
+```
+
+`--status available` is needed because a coordinated `new` writes `orchestrator`, which the schema's `status` enum does not list; that is B-406's to settle. The four fields are this ticket's.
+
+### What to build
+
+1. **Defaults in the schema.** `tickets/item.schema.json` gives `owns` `"default": {}`, `prs` `"default": []`, `tags` `"default": ["roadmap-item"]` and `topics` `"default": ["baton"]`, the values nearly every ticket here carries. The keys stay required, so every file keeps saying them.
+2. **The pin.** `DIBBER_VERSION` in `src/defaults/dibber.ts` moves to the Dibber release that carries DIB-43, with the standard sources regenerated (`node scripts/write-standard-sources.mjs`). `.baton/baton.json`'s `dibber`, set to `0.6.0` so the home legs take the coordinator's whole id before their resync, moves to the same release, or is dropped once the home legs under `.baton/courses/create-pr/` carry the new `DIBBER_VERSION`; while it is set, it wins over `DIBBER_VERSION`.
+3. **The words.** The filing page (`src/defaults/tickets-page.ts`, and `tickets/HOW-TICKETS-WORK.md` regenerated from it) says that `dibber new` fills `owns`, `prs`, `tags` and `topics` from the schema's defaults, and that `--field` overrides one. Today it names none of them, so an agent learns them from the refusals.
+
+Out of scope: `status: orchestrator` (B-406), and `dibber claim`'s `assignee` (DIB-42, Dibber's). Until DIB-42 ships, a claim here is `dibber set <id> in-progress --note "claimed by …"`.
+
+### Trust
+
+None new. A default is the schema's own value, written into the ticket file and reviewed with it in the filing's PR. The pin is still a release version, never a command.
+
+### Invariants
+
+- Every ticket file still names `owns`, `prs`, `tags` and `topics`: the schema still requires them.
+- A value given with `--field` wins over the default.
+
+### Exit criteria
+
+- [x] `dibber new --title X --status available`, run with the pinned Dibber in a copy of this store, writes a ticket that `dibber check` and `npm run check:tickets` pass.
+- [x] `DIBBER_VERSION` names the release that carries DIB-43, and its test pins it there; the standard sources are regenerated.
+- [x] The filing page says which keys the defaults fill; `npm run check:wiki` green.
+- [ ] `npm test` (or the touched suites, the lint and the checks) and `npm run typecheck` green.
+
+## Status
+
+_filed 2026-12-06. The id is the next free number by the offline scan (`node cli/baton.mjs tickets next ticket-B --offline`); Baton's coordinator was not asked, so check it before claiming._
+
+_2026-12-06: claimed by Claude._
+
+_2026-12-06: Dibber 0.7.0 (DIB-43) released; `DIBBER_VERSION` and `.baton/baton.json`'s `dibber` pin it, and the standard sources are regenerated. `.baton/baton.json` keeps its setting: the home legs under `.baton/courses/create-pr/` still embed an older version until the owner resyncs them. Checked in a copy of this store with a stand-in coordinator printing `B-9999`: `dibber new --title X --status available --project baton --mdx --body-file F` (no `--field`) wrote `topics: [baton]`, `owns: {}`, `prs: []` and `tags: [roadmap-item]`, and `dibber check` and `npm run check:tickets` passed. Without a body file, `check:tickets` asks for the `### Trust` and `### Invariants` sections, which is a content rule and not a schema one._
+
+_2026-12-06: in-review, https://github.com/immediately-run/baton/pull/718._
