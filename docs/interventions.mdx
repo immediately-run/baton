@@ -4389,3 +4389,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** Claude Code stopped queue.sh for low memory during #697's suite (on 1cfb8bad, started 22:11), beside three legs, even at vitest --maxWorkers=2
 - **Resolution:** Nothing pushed or merged; no test processes left. Not restarted; asked the owner
 - **Autonomous handling:** -
+
+## 2026-12-06 22:25 — Queue restarted at one vitest worker
+
+- **Host:** bering
+- **Tickets:** B-421, B-497, B-496, B-477, B-452, B-492
+- **Why it was needed:** The owner, 2026-12-06: "A" (one worker beside the runner)
+- **Resolution:** fulltest.sh and land.sh run vitest --maxWorkers=1; queue.sh restarted (the resync finds main matching, then #697, #694, #696, #680, #662, #666 skipped while claimed, prep677 and #677)
+- **Autonomous handling:** -
