@@ -23,6 +23,30 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
   `outbox.forge-check` without rewriting stored versions or their hashes). The conclusions map no
   longer gates arrivals. R-BTN-10 confirmation and R-BTN-189 guarantees are unchanged. R-BTN-153
   remains a compatibility entry for live citations until B-290 retires the section.
+- **2026-12-05 — R-BTN-369: a host-set git base; R-BTN-139: no witness comment (B-505, B-506).** Rule changed:
+  R-BTN-369 (`BATON_<FORGE>_GIT_URL`, set with the other two: a remote under it names the forge's repository,
+  and the CLI builds its git URLs under it; it said "Git's own transport is the host's git configuration's (a
+  `url.<base>.insteadOf` rewrite, a credential helper), which Baton neither sets nor reads"); R-BTN-144 (the
+  runner removes the third variable too); R-BTN-139 (the CLI posts no comment to witness an output, a ticket
+  close's included; the close posted one on its commit, which nothing has read back since R-BTN-139 stopped
+  recovering outputs from comments). Scenarios S-BTN-387 and S-BTN-388 added, pending. A review of Fieldhouse's
+  forge-gate tickets found that a git `insteadOf` rewrite to the gate makes `git remote get-url` print the
+  gate's URL, so the CLI would misread every home it derives from a remote, and that the gate refuses the
+  witness comment. The owner, 2026-12-05 (in a Claude Code session): "No rewrites, gate URLs" (checkouts name
+  the gate, and the CLI maps it back), and "Baton stops posting (Recommended)".
+- **2026-12-05 — R-BTN-369: a runner's host may route the CLI's forge requests (B-504).** Rule added: R-BTN-369
+  (a host-set REST origin `BATON_<FORGE>_API_URL` and a token file `BATON_<FORGE>_TOKEN_FILE`, read at each
+  request); rule changed: R-BTN-182 (the trusted runner's reads, which said only "Reads may use a separate URL",
+  use R-BTN-369's settings, and send no credential to "the push URL", not "the gate"); R-BTN-144 (the runner
+  removes both variables from what it hands its executor; class 4 masks the token file's content). Scenario
+  S-BTN-386 added, pending B-504. The two variables apply only together, the base URL is `https` and may carry
+  a path (a gate's `/api/v3`), pages are requested at it as at the forge's, and its rate headers count as the
+  forge's, after an adversarial review of the first draft. Fieldhouse's forge gate holds a host's only
+  forge credential, and a runner's own reads must reach it with a `reader` grant that expires within the hour,
+  but the CLI read `GH_TOKEN` once and always sent a github.com repository's requests to `api.github.com`. The
+  owner, 2026-12-05 (in a Claude Code session), choosing among a Baton change, a host-local relay and a
+  unix-socket read level: "Baton change (Recommended)". The same session parked the gate's shared forge quota
+  in `spec/proposals/hardening.md`: "Add concern to hardening proposals, do not address now".
 - **2026-12-05 — R-BTN-199, R-BTN-74: Dibber's coordinator prints the whole ticket id (B-512).** Rules changed:
   R-BTN-199 (`--coordinator` prints a ticket kind's whole id, `<prefix>-<number>`, and another kind's number) and
   R-BTN-74 (a ticket is filed under the whole id the coordinator gives; the release pins a Dibber that takes it,
