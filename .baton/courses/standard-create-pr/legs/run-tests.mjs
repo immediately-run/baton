@@ -388,7 +388,7 @@ function treeCpuMs(root, proc = "/proc", ticksPerSecond = 100) {
 }
 
 // src/defaults/dibber.ts
-var DIBBER_VERSION = "0.7.0";
+var DIBBER_VERSION = "0.7.1";
 var DIBBER_PACKAGE = "@immediately-run/dibber";
 var VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]{1,32})?$/;
 function dibberVersion(settings) {
