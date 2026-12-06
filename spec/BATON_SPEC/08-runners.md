@@ -145,7 +145,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
 
 ### 8.3 The runner
 
-- **R-BTN-72 (the runner).** `status: partly B-47 B-274 B-352 B-353` `baton runner start` is a generic runner loop. It hosts the
+- **R-BTN-72 (the runner).** `status: partly B-47 B-274 B-352 B-353 B-521` `baton runner start` is a generic runner loop. It hosts the
   sidecar, heartbeats, claims up to R-BTN-4's bound, and runs each
   claim's legs one at a time, claims side by side, each leg by **the script for that leg**; then
   it advances, suspends or ends as the script's result, the course file, R-BTN-40 and the end
@@ -201,12 +201,13 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
     `advance`; a first `advance` into any other leg is refused `not-eligible`, `rule_code`
     `not-selected` (R-BTN-63).
   - **The result** always carries where the leg rests: `{reached, not_before?, outputs?,
-    session?, bars?}`, `{suspend: true, reached, detail?}`, `{end: 'done', reached, detail?}` or
+    session?, bars?, next?}`, `{suspend: true, reached, detail?}`, `{end: 'done', reached, detail?}` or
     `{release: <reason>, reached}`. `reached` is an outcome station of the leg, or its `from`
-    when given up; the script names any `bars` it chose (R-BTN-63) and no next leg: a `next` a
-    result carries is ignored and logged. A `reached` that is not an outcome of the leg is a
+    when given up; the script names any `bars` it chose (R-BTN-63) and, as its next leg, at most a
+    person's leg leaving `reached` (R-BTN-116), which it sends on the finishing `advance`
+    (R-BTN-63): any other `next` a result carries is ignored and logged. A `reached` that is not an outcome of the leg is a
     script bug: the runner suspends at the leg's `from`.
-  - **Selecting.** After each arrival the runner runs the course's selector — its `select.mjs`,
+  - **Selecting.** After each arrival whose `advance` queued no person's leg (R-BTN-63), the runner runs the course's selector — its `select.mjs`,
     or the default selector (R-BTN-205) — through the wrapper over the `ctx` the finishing
     `advance` answered with (R-BTN-63), and sends the verdict itself: the next leg is never left
     to a want while the claim is active. A `run` it may take — within its bounds, every gate and
