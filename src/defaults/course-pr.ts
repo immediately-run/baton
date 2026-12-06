@@ -74,16 +74,7 @@ export interface StationsResult {
 /** R-BTN-51's default `branch_pattern`. */
 export const DEFAULT_BRANCH_PATTERN = 'claude/{ticket}-*';
 
-export const REVIEW_DEFAULTS_PATH = '.baton/courses/create-pr/review-defaults.json';
-export const DEFAULT_CREATE_PR_REVIEW_ROUNDS = 3;
-
-export function readReviewDefault(text: string): number {
-  const rounds: unknown = JSON.parse(text).rounds;
-  if (typeof rounds !== 'number' || !Number.isSafeInteger(rounds) || rounds < 1) {
-    throw new Error('review-defaults.json must name a positive integer rounds');
-  }
-  return rounds;
-}
+const DEFAULT_CREATE_PR_REVIEW_ROUNDS = 3;
 
 // B-325 (S-BTN-222): leave time for release before the default four-hour E2B timeout.
 // The on-disk key for R-BTN-167's deadline_s is max_duration (BATON_SPEC §7).
@@ -437,12 +428,10 @@ interface PrBounds {
   gate: boolean;
 }
 
-/** `create-pr`'s bounds, and the `pr` course's: `review` 4, `fix` 3, no adjudicate, no gate. The
- *  rounds are the review rounds — the file's `review.max_runs` — read from the timeline's
- *  review steps, so the red-fix loop the gate opens (B-110: `fix` 30 beside `review` 3) never
- *  spends an adjudication. */
+/** S-BTN-43: sync requires `create-pr`'s bound in the course file. A generic graph with
+ *  no review limit is unbounded here. The red-fix loop does not spend review rounds. */
 const boundsOf = (graph: PrGraph): PrBounds => ({
-  legs: CREATE_PR_LEGS, back: 'fix', rounds: graph.legs?.review?.max_runs ?? DEFAULT_CREATE_PR_REVIEW_ROUNDS, adjudicates: graph.legs?.adjudicate != null,
+  legs: CREATE_PR_LEGS, back: 'fix', rounds: graph.legs?.review?.max_runs ?? Infinity, adjudicates: graph.legs?.adjudicate != null,
   gate: graph.legs?.['run-tests'] != null,
 });
 
@@ -894,7 +883,7 @@ function together(facts: PrFact[]): PrFact {
  * ticket's PRs are its `course.prs` and every open-or-merged fact whose head branch matches the
  * pattern, in its home or a repository its `repos:` names; several are read together as one
  * change (`together`, B-29) — and every PR merged is `merged`, the end station. No PR is
- * `filed`, with `implement` waiting while a dependency or an open child is not done. `graph` is the course file; absent, the `pr` course's bounds. */
+ * `filed`, with `implement` waiting while a dependency or an open child is not done. `graph` is the course file. */
 export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; branchPatterns?: string[]; closed: Set<string>; done?: Set<string>; repository?: string | null; graph?: PrGraph; baton?: BatonRecord; defaultHead?: string }): StationsResult {
   const graph = ctx.graph ?? {};
   const stations: Record<string, PostedStation> = {};

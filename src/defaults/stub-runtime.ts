@@ -12,7 +12,7 @@ import { gitBuffer } from './git.mjs';
 import { readOnlyWorkspace } from './read-only-workspace';
 import { splitWords } from './agent-words';
 import { lastLine, requireAnswer } from './answer';
-import { DEFAULT_BRANCH_PATTERN, REVIEW_DEFAULTS_PATH, branchMatches, matchPatterns, readReviewDefault } from './course-pr';
+import { DEFAULT_BRANCH_PATTERN, branchMatches, matchPatterns } from './course-pr';
 import { COMMENTING_LEGS, PR_URL, prClose, testsClose, type CloseCtx } from './pr-close';
 import { dependencyGitState, deliveredDetail, findDelivered, mappedHomePr, readyDrafts, reconcileAnswer, ticketPrRefs, ticketRepositories, verifyDelivered, verifyNoDependencyWork, verifyPrOpen, verifyPrsMerged, type PrExec } from './pr-verify';
 import { positionOf, type AgentLeg, type StubConfig } from './stub-config';
@@ -67,6 +67,7 @@ interface LegCtx extends CloseCtx {
   replay?: { against?: string };
   /** B-139: the run is of a sourced course — the home holds no course copy to read. */
   sourced_course?: boolean;
+  fetched_course?: { blobs: Record<string, string> };
   /** B-139: the leg's instructions, a file the runner's leg process wrote from the snapshot. */
   instructions?: string;
   /** B-311: what the reconcile leg is handed — the leg the outside work displaced, and why. */
@@ -353,13 +354,15 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
     // the posted snapshot for its limit; keep scripts and instructions at the signed pin.
     // Comparison replay selects its own graph while retaining the recorded ticket inputs.
     const graphSha = ctx.replay?.against ?? sha;
-    // B-139: a sourced course's home holds no course file; the shipped graph's bound stands.
-    const graph: NonNullable<LegCtx['graph']> = ctx.graph ?? (ctx.sourced_course === true
-      ? { legs: shipped.reviewMaxRuns != null ? { review: { max_runs: shipped.reviewMaxRuns } } : {} }
-      : JSON.parse(show(ctx.checkout, graphSha, `.baton/courses/${course}/course.json`)));
-    const limits = graph.legs;
-    reviewLimit = (limits instanceof Map ? limits.get('review')?.maxRuns : limits?.review?.max_runs)
-      ?? (ctx.sourced_course === true ? undefined : readReviewDefault(show(ctx.checkout, graphSha, REVIEW_DEFAULTS_PATH)));
+    const path = `.baton/courses/${course}/course.json`;
+    // Older runners already extract and verify the fetched source tree before running its stub.
+    // Only the built-in source synthesized by the runner needs the graph in the context.
+    const graph: LegCtx['graph'] = !ctx.sourced_course ? JSON.parse(show(ctx.checkout, graphSha, path))
+      : ctx.fetched_course && Object.hasOwn(ctx.fetched_course.blobs, 'course.json')
+        ? JSON.parse(readFileSync(new URL('../course.json', import.meta.url), 'utf8')) : ctx.graph;
+    const limits = graph?.legs;
+    reviewLimit = (limits instanceof Map ? limits.get('review')?.maxRuns : limits?.review?.max_runs) ?? undefined;
+    if (reviewLimit == null) throw new Error(`${path} omits legs.review.max_runs in the course in force`);
   }
   const rel = `.baton/courses/${course}/legs/${leg}.md`;
   // B-139: the runner's leg process hands a sourced run its instructions as a file; a sourced
