@@ -18,7 +18,7 @@ rely on it.
 
 | course | what it does | legs | where it ends |
 |---|---|---|---|
-| `create-pr` | builds a ticket in a PR, gates every review round behind a deterministic test run, reviews it in up to three rounds, fixes, hands the third round's blockers to the owner, merges | implement, run-tests, review, fix, adjudicate, merge, the person leg confirm, and archive | `merged`, `archived` |
+| `create-pr` | builds a ticket in a PR, gates every review round behind a deterministic test run, reviews it in up to three rounds, fixes, hands the third round's blockers to the owner, merges | implement, run-tests, review, fix, adjudicate, merge, the person legs confirm and decide, and archive | `merged`, `archived` |
 | `review-pr` | reviews a PR someone else opened, in rounds, and concludes with a summary | review, conclude | `approved` or `concluded` |
 | `bug-report` | traces a reported bug to its cause and the artifact that seeded it, dedupes it by cause, files the fix ticket or folds the report into the one that covers it, weighs prevention | trace, origin, dedupe, file or fold, prevent | `closed` |
 | `draft-ticket` | researches, drafts and files a ticket that prescribes its architecture, tests and requirements | research, draft, check | `filed` |
@@ -154,9 +154,6 @@ review or a fix finds only the owner's findings open. No runner is offered it.
             "label": "The owner decides" }
 ```
 
-{/* Pending the owner's D1 in spec/proposals/owner-question-routing.md: the options above are
-    the recommendation (fix, retest, accept), not yet decided. */}
-
 When the review that placed the ticket returned a `review-question` output, its two to four
 options replace `fix` in the question, as `fix-1` to `fix-4`. Each reaches `reviewed`, and `fix`
 runs next with the chosen option's text. `retest` reaches `fixed`, where `run-tests` and then a
@@ -164,7 +161,8 @@ runs next with the chosen option's text. `retest` reaches `fixed`, where `run-te
 answered as they stand. With no such output, as after a fix that changed nothing, the question
 offers `fix`, `retest` and `accept` as they are. Only the owner answers, directly
 (`baton decision answer` or Needs you). An answer in git, or a comment on the PR, is not an
-answer. There is no park option: the owner holds the ticket with `baton ticket hold`.
+answer. `decide` declares no expiry: an unanswered question waits under Needs you until the
+owner answers. There is no park option: the owner holds the ticket with `baton ticket hold`.
 
 **Later review rounds converge (B-432).** Round one reads the whole change. A later round reads
 the findings still open, their replies and the delta since the head the previous round reviewed
