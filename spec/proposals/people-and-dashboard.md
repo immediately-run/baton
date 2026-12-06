@@ -282,7 +282,7 @@ authentication; and the confirmed acts R-BTN-155 names.
     (R-BTN-179); the instance view and the day's request and row-write counts (R-BTN-99); the
     registered resources, their instances and readings, and the instrument keys (R-BTN-76,
     R-BTN-101); each capability's seats held with the holding claims (R-BTN-178); the instance
-    settings — `link_hosts`, `session_hosts`, `check_app_id` (R-BTN-112, R-BTN-113, §12.7); the
+    settings — `link_hosts`, `session_hosts`, `recommended_client` (R-BTN-112, R-BTN-113, R-BTN-197); the
     tenant at one request — the live counts and the request rate against the envelope, and
     storage (R-BTN-87); the dashboard sessions (R-BTN-155).
 

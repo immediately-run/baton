@@ -29,7 +29,7 @@
 //   baton admin -i KEY capacity set <capability> <n> [--yes]                 (R-BTN-178)
 //   baton admin -i KEY capacity set <capability> --clear [--yes]             (R-BTN-178)
 //   baton admin -i KEY capacity list
-//   baton admin -i KEY settings set [--link-hosts a,b|none] [--session-hosts a,b|none] [--check-app-id ID|none]
+//   baton admin -i KEY settings set [--link-hosts a,b|none] [--session-hosts a,b|none]
 //   baton admin -i KEY freeze | unfreeze | seal                          (R-BTN-88, §4.8: the move)
 //   baton admin -i KEY export [--with-history]                           the owner state, written mode 0600
 //   baton admin -i KEY import FILE                                       into an empty Baton, from an export
@@ -582,16 +582,15 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
     // (R-BTN-197): `--recommended-client` raises the recommendation this instance serves, at or
     // above the code's own; `none` clears it back to the code's.
     if (cmd === 'settings' && rest[0] === 'set') {
-      const { flags } = parseArgs(rest.slice(1), [], ['link-hosts', 'session-hosts', 'check-app-id', 'recommended-client'], 0);
+      const { flags } = parseArgs(rest.slice(1), [], ['link-hosts', 'session-hosts', 'recommended-client'], 0);
       const hosts = (v) => (v === 'none' ? null : list(v));
       const body = {
         ...(flags['link-hosts'] !== undefined ? { link_hosts: hosts(flags['link-hosts']) } : {}),
         ...(flags['session-hosts'] !== undefined ? { session_hosts: hosts(flags['session-hosts']) } : {}),
-        ...(flags['check-app-id'] !== undefined ? { check_app_id: flags['check-app-id'] === 'none' ? null : flags['check-app-id'] } : {}),
         ...(flags['recommended-client'] !== undefined ? { recommended_client: flags['recommended-client'] === 'none' ? null : flags['recommended-client'] } : {}),
       };
       if (!Object.keys(body).length) {
-        throw new Error('baton admin settings set names at least one setting (--link-hosts, --session-hosts, --check-app-id, --recommended-client; none clears one)');
+        throw new Error('baton admin settings set names at least one setting (--link-hosts, --session-hosts, --recommended-client; none clears one)');
       }
       return { method: 'PUT', path: '/v1/admin/settings', body };
     }

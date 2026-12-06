@@ -42,7 +42,7 @@ behaviour, bounds and defaults. The tables of designs not built yet are in
 | `course_leg_capabilities` | `(repository_id, course_id, leg, capability)` | — | Each leg's required capabilities, derived the same way (§6.6 rule 4, R-BTN-120) |
 | `course_schemas` | `(repository_id, id)`, `id` = `<course>:<name>@<n>` | `course_id`, `digest`, `schema_json`, `snapshot_sha`, `posted_at` | Named schemas, immutable (R-BTN-108) |
 | `baton_settings` | `key` | `value`. Keys: `instances_version` (tenant view counter, R-BTN-99), `tenant_id` (R-BTN-135), `frozen_at`, `sealed_at` (R-BTN-88), `retention_runners` (R-BTN-149) | Tenant state |
-| `instance_settings` | one row | `link_hosts` JSON, `session_hosts` JSON, `recommended_client` (NULL for the code's default), `check_app_id` | Administrator settings (R-BTN-112, R-BTN-113, R-BTN-115, R-BTN-197, §12.7) |
+| `instance_settings` | one row | `link_hosts` JSON, `session_hosts` JSON, `recommended_client` (NULL for the code's default) | Administrator settings (R-BTN-112, R-BTN-113, R-BTN-197) |
 
 **Owner settings** — columns of `repositories`, written by `PUT /v1/owner/{repository}/settings`
 (R-BTN-66); the administrator sets `weight` at registration.
@@ -61,7 +61,6 @@ behaviour, bounds and defaults. The tables of designs not built yet are in
 | `scope_policy` (`report`\|`hold`) | `report` | §12.9 |
 | `runner_pushers` JSON (forge logins) | NULL; NULL and `[]` both mean no pushers | §12.9 |
 | `api_keys` | 1 | R-BTN-117 |
-| `checks` JSON `{<course>: {name, conclusions}}` | `{}` | R-BTN-114 |
 | `leg_log_root` | NULL (off) | R-BTN-128 |
 
 ### 13.2 Credentials and sign-in
