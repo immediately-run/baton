@@ -18,8 +18,8 @@ is that map. The rest of the design — check tickets, check-runners, the bound 
     `timed_out`; `name` and `url` are strings of 1 to 100 characters. Anything else is refused
     `invalid-params`. `neutral` is not a conclusion.
   - A change that maps a station to `success` that was not, or removes a course's entry, is a
-    loosening (R-BTN-186); any other change is a tightening. A delegated key changes no `checks`
-    map (`forbidden`).
+    loosening (R-BTN-186); any other change is a tightening. Delegated keys change no `checks`
+    map (`forbidden`); interactive grants are governed by R-BTN-130.
   - A course file carries no `checks` (R-BTN-69).
 - **R-BTN-153 (legacy exit status).** `status: retiring B-290` `exit_status` is not a verdict.
   Advance and end treat it as an unknown field (§9.1).

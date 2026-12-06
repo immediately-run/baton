@@ -253,7 +253,7 @@ work, never the lock or the record; how strongly a person must prove an act is t
 separate axis ([human intent](human-intent.mdx)). An agent leg a person joins stays agent-driven.
 Not to be confused with an **autonomous leg**, which never asks for a person (R-BTN-195).
 
-**Person, roster** ([proposed, not built](../../spec/proposals/people-and-dashboard.md#5-people-identities-and-the-roster)).
+**Person, roster** ([specified, not built](../../spec/BATON_SPEC/11-people.md#sec-11-5)).
 A person is the tenant's record of someone, for accountability and notification: their own keys
 and the identities linked to them, a forge account verified by signing in with the forge. A
 person confers no authority; roles stay on keys. An arena's **roster** is the people who may start
@@ -261,7 +261,7 @@ a course or hold a session claim there: those whose linked forge account can pus
 repository, or who belong to the forge organisation that owns it, as the arena chooses
 (`roster.source`); the arena's sync reads it from the forge and posts it.
 
-**Interactive grant** ([proposed, not built](../../spec/proposals/people-and-dashboard.md#5-people-identities-and-the-roster)).
+**Interactive grant** ([specified, not built](../../spec/BATON_SPEC/11-people.md#sec-11-3)).
 A person's MCP credential: an OAuth grant they approve for their own agent, short-lived and ended
 by idleness, human-driven, acting with the role of the session it was approved from within the
 grant's consent and at the proof a token carries. It is not a delegated key: it writes as the
@@ -278,7 +278,7 @@ Baton started (`course.start`) that its ticket source does not hold yet. Baton k
 text, at most 1,024 Unicode code points, until the store's first read of it, which makes its store-owned
 fields the store's.
 
-**Notifier, sealed secret** ([proposed, not built](../../spec/proposals/personal-secrets.md)). A
+**Notifier, sealed secret** ([specified, not built](../../spec/BATON_SPEC/12-security.md#sec-12-10)). A
 **notifier** is a deliverer of notifications with a notifier key of its own, a principal that
 holds no runner key and runs no legs; a **sealed secret** is a person's
 secret signed with their SSH key and encrypted with age to an arena's notifier keys, which Baton

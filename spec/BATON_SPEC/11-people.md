@@ -12,11 +12,12 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
 
 ### 11.1 Keys
 
-- **R-BTN-13 (SSH keys and signed requests).** `status: built R3-1213`
+- **R-BTN-13 (SSH keys and signed requests).** `status: partly R3-1213 B-483 B-487`
   - **Keys.** An SSH key is one of `ssh-ed25519`, `ecdsa-sha2-nistp256`,
     `sk-ssh-ed25519@openssh.com` or `sk-ecdsa-sha2-nistp256@openssh.com`. Baton stores only the
     public key; a credential's id is its fingerprint (`SHA256:…`). A credential is valid in one
     tenant (R-BTN-137).
+  - Person-key attachment and notifier requests use this same signature profile (R-BTN-206, R-BTN-209).
   - **Runners.** A runner credential registers under one name — a machine's hostname, or a
     cloud environment's name shared by its containers — unique in the tenant, one key per name.
     What it may do is in its grants (R-BTN-58). Refused `forbidden`: a heartbeat under another
@@ -43,7 +44,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   - **Signing.** Signers sign through `ssh-agent` or the key file and never write the private
     key to a log or transcript.
 
-- **R-BTN-159 (an SSH key or an API key).** `status: built B-8` An administrator, an owner and a runner each hold
+- **R-BTN-159 (an SSH key or an API key).** `status: partly B-8 B-483` An administrator, an owner and a runner each hold
   either an SSH key, whose every request is signed (R-BTN-13), or an API key, sent as a bearer.
   Role, grants, revocation and the one-role rule (§12.1) are the same for both kinds. The kinds
   differ only as this rule says.
@@ -58,6 +59,8 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     Baton can mint a runner's API key instead, returned once: through a registration token
     (R-BTN-117), or `baton owner grant add --api-key --name <name>` (`POST
     /v1/owner/{repository}/grants {name, api_key: true, capabilities}`).
+  - **Personal SSH keys.** Attachment and sealing use SSH signatures (R-BTN-206, R-BTN-208);
+    neither turns an API key into an SSH key or changes any existing role.
   - **Where it is registered.** Wherever an SSH public key goes for that role: a
     `BATON_ADMIN_KEYS` line (`--admin-keys` locally), an owner key, a member key, a grant's
     `public_key`.
@@ -77,7 +80,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
 
 ### 11.2 Administrators, owners and members
 
-- **R-BTN-57 (administrators: whoever controls the deployment).** `status: built`
+- **R-BTN-57 (administrators: whoever controls the deployment).** `status: partly B-483`
   - **The root of trust.** Whoever can deploy a Baton or set its secrets can replace its code,
     so that control is the root of trust (R-BTN-136). Where `ACCESS_IDENTITIES` binds an email
     (R-BTN-155), whoever can make the deployment's Cloudflare Access application assert that
@@ -87,10 +90,14 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     administrators are the lines of its `BATON_ADMIN_KEYS` secret, each an SSH public key or an
     API key's public line (R-BTN-159), written through the secret sink (R-BTN-136); locally, the
     file `--admin-keys` names. An administrator's powers end at its tenant.
+  - **Identity providers.** The deployment registers an OAuth client per forge host it serves
+    and, for tracker OAuth verification, per tracker provider it serves. The deployment holds
+    those client secrets in the secret sink (R-BTN-136); they are not forge credentials for
+    reading the roster or for writing git (R-BTN-66, R-BTN-155, R-BTN-206).
   - **Powers.** An administrator calls `/v1/admin/*`: the `admin` commands of R-BTN-127's table,
-    each owned by the rule its row cites. It reads everything, any claim's leg runs included
+    each owned by the rule its row cites. It reads tenant state, any claim's leg runs included
     (R-BTN-128), and the whole state in one request, `GET /v1/admin/state`, built of the
-    functions the entity reads use (R-BTN-179), with no session. Each act is an `admin` event.
+    functions the entity reads use (R-BTN-179), with no session. The personal-state projection is R-BTN-208's. Each act is an `admin` event.
   - **Grants and owners.** Making or changing a grant, changing a key's hostname and adding an
     owner are `approvers.members` actions (R-BTN-188). An administrator key's request is
     `forbidden` where that list is human-only, since an administrator key is never `human_only` (§12.1); an
@@ -171,17 +178,22 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
 
 ### 11.3 The actions, the CLI and MCP
 
-- **R-BTN-129 (principals, scopes and effects).** `status: partly B-25 B-422 B-424` Every route and command is an action: an id,
+- **R-BTN-129 (principals, scopes and effects).** `status: partly B-25 B-422 B-424 B-483 B-485 B-487` Every route and command is an action: an id,
   the principals that may call it with their scopes, and an effect.
   - **Principals.** `administrator`, `owner`, `member` (a member key, R-BTN-204), `session` (a
-    dashboard session carrying its key's role, R-BTN-155),
-    `runner`, `check-runner`, `probe` (an instrument key), `sync`, `mirror`, `token` (a
-    registration token), `webhook` (the GitHub App's signature), `forge` (a forge verifier),
+    dashboard session carrying its opening key's role or the roster scope of its forge sign-in,
+    R-BTN-155), `interactive-grant` (an MCP bearer under R-BTN-130),
+    `runner`, `check-runner`, `probe` (an instrument key), `sync`, `mirror`, `notifier` (the
+    arena's notifier key), `token` (a
+    registration token), `webhook` (the GitHub App's signature), `forge` (the forge verifier,
+    not a person's forge sign-in),
     `human` (a `human_only` key, R-BTN-185) and `public` (no credential). §12.1 says how each
     authenticates and what it may do.
   - **Scopes.** `instance` (this tenant; no action is the operator's, R-BTN-136), `repository`
-    (a repository the key owns, is a member of or is granted on), `claim-holder` (the key holds the claim's
-    lease) and `own` (its own credential or outbox entries).
+    (an arena the credential can act on by live key role, grant, notifier listing or roster,
+    narrowed by the action and any interactive consent), `claim-holder` (the authenticated key
+    or person holds the lease and the credential admits the action) and `own` (the caller's own
+    records, credentials or outbox entries as the action allows).
   - **Effect** is `read`, `write` or `destructive` (§12.2).
   - **Ids.** An action is named in R-BTN-127's nouns, with dots: `leg.stop`, `ticket.expedite`,
     `owner.owner.add`, `runner.heartbeat`.
@@ -193,7 +205,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     [the proposal, §1](../proposals/people-and-dashboard.md#1-the-action-registry). Until it
     is, §14 lists each route with its callers and R-BTN-127's table each command.
 
-- **R-BTN-127 (the CLI is a tree of nouns and verbs).** `status: partly B-22 B-23 B-353 B-355`
+- **R-BTN-127 (the CLI is a tree of nouns and verbs).** `status: partly B-22 B-23 B-353 B-355 B-488`
   - **Grammar.** Every command is `baton <noun> <verb> [<arguments>] [<flags>]`; the only
     top-level verbs are `help` and `version`. Under `owner` and `admin`, a verb that acts on a
     kind of thing is two words, `<thing> <act>`, the thing singular (`owner policy apply`,
@@ -246,6 +258,8 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
 
   | Command | What it does | Rule |
   |---|---|---|
+  | `secret set <name> --purpose <purpose> [--repo <repository>]`, `secret list`, `secret rm <name>` | seal locally and upload; list metadata only; delete | R-BTN-208 (not built, B-488) |
+  | `notify prefs [set …]`, `notify verify <channel> <code> --repo <arena>`, `notify test <channel> --repo <arena>` | read or set your routing and quiet hours; confirm a code or request a test in one named arena | R-BTN-207 (not built, B-488) |
   | `leg why <ticket> [<leg>]` | a leg's prerequisites | R-BTN-120 |
   | `leg log <ticket> [<leg>] [--run <n>] [-f] [--transcripts] [--json]` | `leg.runs`, then reads the log directory | R-BTN-128 |
   | `leg runs <ticket> [<leg>]` | a leg's runs | R-BTN-128 |
@@ -342,11 +356,26 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     ends as its lease lapses (R-BTN-9). No client installs, fetches or switches its version on
     Baton's answer, and the header carries version numbers only (R-BTN-107).
 
-- **R-BTN-130 (MCP and delegated keys).** `status: specified B-423` Baton serves no MCP endpoint and registers no
+- **R-BTN-130 (MCP and delegated keys).** `status: specified B-423 B-73 B-485` Baton serves no MCP endpoint and registers no
   delegated key (B-423, B-124). What a delegated key may do is R-BTN-186's. The design of
   `POST /v1/mcp` and the MCP key is
   [the proposal, §2](../proposals/people-and-dashboard.md#2-mcp); OAuth for MCP clients that
   cannot send a bearer is [BATON_MCP_OAUTH_SPEC](../BATON_MCP_OAUTH_SPEC.md) (B-73).
+
+  - **Interactive grants.** A person's MCP credential is an OAuth grant
+    ([BATON_MCP_OAUTH_SPEC](../BATON_MCP_OAUTH_SPEC.md)) they approve for themselves from
+    their dashboard session. The OAuth spec sets its lifetime and idle limit (§8). The
+    consent's ticked actions stay the grant's ceiling; within them it acts with the role of the session it was approved from — an
+    owner's or member's acts for a session their key opened, the roster's acts for a forge
+    sign-in's — at the proof a token carries ([human intent](../../docs/context/human-intent.mdx)
+    §2). It never exceeds that session: an authority-changing act waits for the key's confirmation
+    as the session's does (R-BTN-155), and R-BTN-186's key-only acts, minting a credential among
+    them, are never a grant's.
+  - **An interactive grant is not a delegated key.** R-BTN-186's limits on delegated keys bind
+    agent-driven keys alone. Its acts are the person's: it writes attestations under R-BTN-181, not as `human`.
+  - **A session claim is bound to the person, not to one grant.** Any live credential of theirs
+    whose consent covers the claim actions renews it and moves it, so a refresh that hits its cap
+    and a fresh grant continue the same claim. The MCP endpoint stays stateless.
 
 ### 11.4 The dashboard
 
@@ -384,7 +413,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     thresholds default to 5 percent idle and 24 hours stale. Text output ends with `PASS` or
     `FAIL` with the failing measures; JSON carries `verdict` and `failing` in the baton.soak/v1 format.
 
-- **R-BTN-155 (dashboard sign-in and sessions).** `status: partly B-46 B-204 B-252 B-310 B-76 B-338`
+- **R-BTN-155 (dashboard sign-in and sessions).** `status: partly B-46 B-204 B-252 B-310 B-76 B-338 B-483`
   - **Every person signs in, and a session is one key's.** An administrator (R-BTN-57), an owner
     (R-BTN-58) and a member (R-BTN-204) each sign in to the dashboard. A session is one key's and
     carries that key's role: it may call every action the key may call through the CLI, on the
@@ -486,6 +515,24 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     ([the proposal, §3](../proposals/people-and-dashboard.md#3-sign-in-sessions-and-confirmed-actions);
     B-76, B-206).
 
+  - **Signing in with the forge.** On an arena whose config repository is on a forge, a person
+    signs in through that forge host's OAuth (GitHub's, say), with an OAuth app the deployment
+    registers for each forge host it serves (R-BTN-57). Baton links the forge account
+    the forge vouched for, verified in that one step, and creates a person only for an account on
+    some repository's roster (R-BTN-66) or one an owner names; any other sign-in is refused. One forge account
+    belongs to at most one person, and an account Baton knows as a runner's, the sync's or a
+    deliverer's identity (the owners' `runner_pushers`, §3, or the sync's) is refused.
+  - **A forge sign-in's session carries no key's role.** It is human-driven and acts only as the
+    roster allows: `course.start` and session claims on the arenas whose roster holds the person,
+    and the reads those acts need — the arena's board, its tickets, and the Needs-you entries for the
+    tickets the person started or is the assignee of. It never acts as an owner, an administrator
+    or a member, even for a person who also holds such a key: those acts take a session that key
+    opened (R-BTN-155), so taking over a person's forge account never takes over the keys they
+    hold. (A keyless person's forge session may attach their first key (R-BTN-206); that attach is
+    announced like every other.) It proves no human for a human-only list (R-BTN-185): agents use forge credentials too, so a forge
+    sign-in shows whose account it is, never that a person rather than an agent signed in. It approves
+    no OAuth grant tick that needs a key-minted session (BATON_MCP_OAUTH_SPEC §5).
+
 - **The screens.** `src/core/screens.ts` is the one table of screens: each has an id (`root`,
   `tenant/<segment>` or `repository/<segment>[/{param}]`), a path, and the session role that may
   open it. The front serves the dashboard's shell at each path, every `{param}` one id-shaped
@@ -501,3 +548,40 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   What each screen draws, its controls, polling and wording are not built:
   [the proposal, §4](../proposals/people-and-dashboard.md#4-the-screens) (B-207, B-208, B-221).
   Every value a screen draws reaches it as a text node (§12.3).
+
+### 11.5 People and linked identities
+
+- **R-BTN-206 (a person is for accountability and notification, never authority).** `status: specified B-483`
+  A person is the tenant's record of someone: an id, a display name, the keys that are theirs and the identities linked to
+  them. It confers no role. Roles stay on keys, as the spec has them — owner keys (R-BTN-58),
+  `human_only` keys (R-BTN-185), runner grants — and the policy's lists name roles, never people
+  or groups. Baton keeps no groups.
+  - **Keys.** A person's SSH keys, attached by their holder: the person, with an SSH key they
+    already hold or from a session such a key opened, mints a one-time **attach code** (eight characters, ten minutes, used
+    once, stored as a hash), and the new key attaches itself with a request it signs carrying the
+    code, so a key is attached only by whoever holds it. An interactive grant or any other token
+    never mints one, and neither does a forge sign-in's session, except for the person's first key.
+    An administrator mints a code only for a person's first key, where the person has no other way
+    in (plain git). Every key attached, by any path, is announced on the person's verified channels
+    and listed on their page, with the path it came by. A key Baton knows as a runner's, a sync's,
+    a notifier's or a delegated key is refused `conflict`, and a person's key is refused in any of
+    those roles the same way, so no key is both a person's and an agent's. Attaching
+    confers nothing: a key attached to a person is an owner of an arena only by that arena's
+    `approvers.members` act, as today.
+  - **Linked identities** — forge accounts by their immutable ids, Access emails, tracker accounts,
+    contact identifiers — say who a person is elsewhere: for attributing an act, resolving a
+    ticket's assignee, and reaching them. A linked forge account never says that a person rather
+    than their agent acted: a forge cannot tell. The policy's `human_identity` (R-BTN-188) stays as
+    the spec has it. A linked identity is used only once verified as the person's — a forge account
+    by signing in with the forge, a channel by a code (R-BTN-163) —
+    and an unverified one receives nothing.
+  - **A tracker account** is verified by the person signing in with the tracker's own OAuth, where
+    the tracker offers it; where it does not, an owner of the repository links it to the person, and
+    Baton records that owner's act. A matching email or a mapping from the tracker never verifies one.
+  - **Self-serve.** A person manages their own keys (by attach code), linked identities, channels,
+    preferences and sealed secrets. An administrator retires people, and mints a first key's attach
+    code where nothing else lets a person in.
+  - **Migration.** Each owner key becomes a person holding it; a human with several owner keys
+    merges them by attach codes, one person per human. Each `ACCESS_IDENTITIES` line becomes an email
+    linked to its key's person; administrator keys become administrators' people. No key changes,
+    no role moves, and no request a key signs today is refused afterwards.
