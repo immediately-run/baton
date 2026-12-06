@@ -5,13 +5,15 @@
 // queue locally (R-BTN-55). Every response leaves with the security headers.
 import { API_KEY, readCapped, verifyAccess, verifyOwner, verifyRequest, verifySyncCredential, verifyRunner, checkStateChanging, withBody } from './auth';
 import { BatonError, CLIENT_HEADER, NO_STORE, SESSION_COOKIE, VERSIONS_HEADER, clientTooOld, errorResponse, noStore, servedClientVersions, withClientVersions, withSecurityHeaders } from './http';
-import { MAX_DELIVERY, pickDelivery, verifyDelivery } from './webhook';
+import { pickDelivery, verifyDelivery } from './webhook';
+import { FORGE_NOTIFY_ROUTE, pickForgeNotification, verifyForgeNotification } from './forgeNotify';
+import { forgeSecrets } from './forgeSecrets';
 import { clientVersionOf, compareVersions, maxVersion, parseClientVersions } from '../shared/versions.mjs';
 import { batonNow } from '../shared/baton.mjs';
 import type { Config } from './ports';
 import { ID_SEGMENT, isScreenPath } from './screens';
 import { keyReadable, sessionReadable } from './actions';
-import { checkLogin } from './validate';
+import { checkLogin, REPOSITORY_ID } from './validate';
 import page from '../dashboard/dist/index.html';
 import style from '../dashboard/dist/app.css';
 import script from '../dashboard/dist/app.js';
@@ -134,16 +136,19 @@ async function under(cache: Answer['cache'], run: () => Promise<Response> | Resp
   }
 }
 
-/** R-BTN-73 / R-BTN-95: a forge's notification is a trigger too, and its body is bounded as the
- *  App's is. The route's verification (a GitLab token, a Gitea or GitHub HMAC under the
- *  repository's own secret) is the core's, which B-169 does not build; until it does the route
- *  answers `not-found`, and a body over the cap is `too-large` before anything else is looked at. */
-function forgeNotify(req: Request): Promise<Answer> {
-  return under('private', async () => {
-    if (req.method !== 'POST') throw new BatonError('not-found', 'no such route');
-    await readCapped(req, MAX_DELIVERY, 'too-large');
-    throw new BatonError('not-found', 'no such route: a forge’s notification is not verified yet');
-  });
+function parseDeliveryBody(body: Uint8Array): unknown {
+  try {
+    return JSON.parse(new TextDecoder().decode(body));
+  } catch {
+    return null; // A form-encoded or broken body is not a delivery Baton reads.
+  }
+}
+
+function forwardDelivery(req: Request, to: Forward, parsed: object | null): Promise<Response> | Response {
+  if (!parsed) return new Response(null, { status: 204 });
+  // Escape non-ASCII characters in the header; the core's JSON.parse restores them.
+  const ascii = JSON.stringify(parsed).replace(/[\u007f-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+  return forward(new Request(req.url, { method: 'POST' }), to, { 'X-Baton-Webhook': ascii });
 }
 
 /** R-BTN-73: the GitHub App's delivery — the one route whose credential is GitHub's signature.
@@ -154,18 +159,7 @@ function delivery(req: Request, env: Config, to: Forward): Promise<Answer> {
     if (req.method !== 'POST') throw new BatonError('not-found', 'no such route');
     const { body, rotation } = await verifyDelivery(req, env.BATON_GITHUB_WEBHOOK_SECRET, batonNow());
     if (rotation) return new Response(null, { status: 204, headers: { 'X-Baton-Webhook-Rotation': rotation } });
-    let payload: unknown = null;
-    try {
-      payload = JSON.parse(new TextDecoder().decode(body));
-    } catch {
-      // A form-encoded or broken body is not a delivery Baton reads.
-    }
-    const d = pickDelivery(req.headers.get('X-GitHub-Event'), req.headers.get('X-GitHub-Delivery'), payload);
-    if (!d) return new Response(null, { status: 204 });
-    // A header carries bytes only: every character from U+007F up goes as a \u escape, which
-    // the core's JSON.parse turns back into the same value (round 3, 3-A-0).
-    const ascii = JSON.stringify(d).replace(/[\u007f-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
-    return forward(new Request(req.url, { method: 'POST' }), to, { 'X-Baton-Webhook': ascii });
+    return forwardDelivery(req, to, pickDelivery(req.headers.get('X-GitHub-Event'), req.headers.get('X-GitHub-Delivery'), parseDeliveryBody(body)));
   });
 }
 
@@ -184,7 +178,12 @@ async function route(req: Request, env: Config, to: Forward, hasAdmin: () => Pro
       return forward(req, to, { 'X-Baton-Sync': ascii });
     });
   }
-  if (/^\/v1\/forges\/[^/]+\/notify$/.test(pathname)) return forgeNotify(req);
+  const notify = FORGE_NOTIFY_ROUTE.exec(pathname);
+  if (notify) return under('private', async () => {
+    if (req.method !== 'POST' || !REPOSITORY_ID.test(notify[1])) throw new BatonError('not-found', 'no such route');
+    const { forge, host, body } = await verifyForgeNotification(req, forgeSecrets(env)[notify[1]]);
+    return forwardDelivery(req, to, pickForgeNotification(forge, req.headers, parseDeliveryBody(body), host));
+  });
   if (pathname === '/v1/github/webhook') return delivery(req, env, to);
   if (pathname.startsWith('/v1/courier/')) {
     // R-BTN-80, R-BTN-103: a courier key or a machine key signs; the core checks which.

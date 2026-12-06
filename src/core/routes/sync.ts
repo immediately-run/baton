@@ -7,6 +7,7 @@ import { checkDependenciesRead } from '../validate';
 import { resolveDependencies } from '../dependencies';
 import { codeReposOf, pushersOf } from '../codeRepos';
 import type { Delivery } from '../webhook';
+import { type ForgeNotification } from '../forgeNotify';
 import { forgeCoordinates, type Repository } from '../registry';
 import { verifySigned } from './principal';
 import { liveRepoParam, requireGrant } from './kit';
@@ -135,6 +136,14 @@ export async function syncRoute(core: SyncCore, req: Request, url: URL, principa
   if (req.method === 'POST' && url.pathname === '/v1/github/webhook') {
     // §11: 204, and nothing of Baton's in the App's delivery log (round 1, 1-A-0).
     await delivery(core, req);
+    return new Response(null, { status: 204 });
+  }
+  const notify = /^\/v1\/forges\/([^/]+)\/notify$/.exec(url.pathname);
+  if (req.method === 'POST' && notify) {
+    const raw = req.headers.get('X-Baton-Webhook');
+    if (!raw) throw new BatonError('unauthenticated', 'no webhook principal');
+    const parsed = JSON.parse(raw) as ForgeNotification;
+    core.store.transaction(() => core.webhooks.receiveNotification(notify[1], parsed));
     return new Response(null, { status: 204 });
   }
   return null;
