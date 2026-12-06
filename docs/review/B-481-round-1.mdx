@@ -1,0 +1,13 @@
+---
+title: B-481 review round 1
+description: Approval of the scoped timeout for the last-round conflict integration cases.
+---
+
+- Reviewed head: `904893ffec2b6686c9c8852834d62254fffb281a`.
+- Forge review: [PR #661, round 1](https://github.com/immediately-run/baton/pull/661#pullrequestreview-6208885086).
+- Verdict: approve. No findings or follow-up changes.
+
+The reviewer confirmed the three cases passed after building the UI and that the assertions
+were unchanged. The timeout defaults to 60 seconds and can be raised to at most 180 seconds
+for these cases only. The PR used the ticket's before-and-after timing alternative; the reviewer
+did not independently repeat the author's hang probe or run the full suite under load.

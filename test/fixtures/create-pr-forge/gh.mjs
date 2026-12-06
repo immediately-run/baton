@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { request as httpRequest } from 'node:http';
+
 // Only the commands this course and its scripted agent use. Never falls through to real gh.
 const [group, command, target, ...flags] = process.argv.slice(2);
 const option = (flag) => {
@@ -13,9 +15,20 @@ const repo = useSibling ? sibling : process.env.TEST_FORGE_REPO;
 const pr = new RegExp(`^https://github\\.com/${repo}/pull/(\\d+)$`).exec(target)?.[1];
 const root = `/repos/${repo}`;
 async function request(path, method = 'GET', body) {
-  const res = await fetch(`${origin}${root}${path}`, { method, body: JSON.stringify(body) });
-  const json = await res.json();
-  if (!res.ok) throw new Error(json.message ?? `forge answered ${res.status} for ${path}`);
+  // Each fake gh invocation makes one loopback request. Don't initialize Fetch/Undici in every child.
+  const { status, text } = await new Promise((resolve, reject) => {
+    const req = httpRequest(`${origin}${root}${path}`, { method, agent: false }, (res) => {
+      res.setEncoding('utf8');
+      let text = '';
+      res.on('data', (chunk) => { text += chunk; });
+      res.on('error', reject);
+      res.on('end', () => resolve({ status: res.statusCode, text }));
+    });
+    req.on('error', reject);
+    req.end(JSON.stringify(body));
+  });
+  const json = JSON.parse(text);
+  if (status < 200 || status >= 300) throw new Error(json.message ?? `forge answered ${status} for ${path}`);
   return json;
 }
 try {

@@ -13,6 +13,7 @@
     "test/unit/local-event-archive.test.ts",
     "test/unit/boundary-host.test.ts",
     "test/unit/cli.test.ts",
+    "test/unit/secret-rotation.test.ts",
     "test/model/replay.test.ts",
     "test/model/core-interleavings.test.ts",
     "test/unit/check-traces.test.ts",
