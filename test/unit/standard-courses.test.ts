@@ -20,6 +20,8 @@ import { positionOf } from '../../src/defaults/stub-config';
 import { ticketsMarkdown, type SourceTicket } from '../../src/defaults/tickets-markdown';
 
 const instructionsDir = (id: string) => join(__dirname, '..', '..', 'src', 'defaults', 'courses', id);
+const publishedCreatePr = join(__dirname, '..', '..', '.baton', 'courses', 'standard-create-pr');
+const createPrInstructionDirs = [instructionsDir('create-pr'), join(publishedCreatePr, 'legs')];
 const tosOf = (to: string | string[]): string[] => (Array.isArray(to) ? to : [to]);
 
 describe('the standard courses (R-BTN-131)', () => {
@@ -141,23 +143,22 @@ describe('the standard courses (R-BTN-131)', () => {
     expect(text).toContain('Your word alone never closes the ticket');
   });
 
-  it("create-pr's shipped and home reviews may chain from implement and fix, and ask for a different model when available (B-30, lifted 2026-11-25)", () => {
+  it("create-pr's reviews may chain from implement and fix, and ask for a different model when available (B-30, lifted 2026-11-25)", () => {
     const home = join(__dirname, '..', '..', '.baton', 'courses', 'create-pr');
-    const owned = JSON.parse(readFileSync(join(home, 'course.json'), 'utf8'));
+    const published = JSON.parse(readFileSync(join(publishedCreatePr, 'course.json'), 'utf8'));
     // The owner, 2026-11-25: with sandboxed, isolated legs a credential rule adds no independence,
     // and one runner must be able to review its own course's work.
-    expect(owned.legs.review.no_chain_from).toBeUndefined();
+    expect(published.legs.review.no_chain_from).toBeUndefined();
     expect(builtIn('create-pr')!.course.legs.review.no_chain_from).toBeUndefined();
-    for (const dir of [instructionsDir('create-pr'), join(home, 'legs')]) {
+    for (const dir of [...createPrInstructionDirs, join(home, 'legs')]) {
       const text = readFileSync(join(dir, 'review.md'), 'utf8');
       expect(text, dir).toMatch(/Before launching the reviewer, the runner's\s+command, wrapper or override must select a model different from those used for `implement`\s+and `fix` on this ticket whenever it can/);
       expect(text, dir).toMatch(/If the authoring models are unknown or a different model is unavailable, say so\s+in your review/);
     }
   });
 
-  it('only implement and fix may ask in-session in either create-pr course (B-325, S-BTN-222)', () => {
-    const home = join(__dirname, '..', '..', '.baton', 'courses', 'create-pr');
-    for (const course of [builtIn('create-pr')!.course, JSON.parse(readFileSync(join(home, 'course.json'), 'utf8'))]) {
+  it('only implement and fix may ask in-session in the bundled and published create-pr graphs (B-325, S-BTN-222)', () => {
+    for (const course of [builtIn('create-pr')!.course, JSON.parse(readFileSync(join(publishedCreatePr, 'course.json'), 'utf8'))]) {
       expect(validateCourse(course)).toEqual([]);
       for (const leg of ['implement', 'fix']) {
         expect(course.legs[leg].max_duration).toBe(10_800);
@@ -183,17 +184,18 @@ describe('the standard courses (R-BTN-131)', () => {
     }
   });
 
-  it("create-pr's implement and fix instructions carry the shared-file rule, and this repository's own .baton copies with them (B-102)", () => {
+  it("create-pr's bundled and published implement and fix instructions carry the shared-file rule (B-102)", () => {
     const rule = "never edits a file another ticket's leg may edit";
     for (const leg of ['implement', 'fix']) {
-      expect(readFileSync(join(instructionsDir('create-pr'), `${leg}.md`), 'utf8'), `${leg}.md`).toContain(rule);
-      expect(readFileSync(join(__dirname, '..', '..', '.baton', 'courses', 'create-pr', 'legs', `${leg}.md`), 'utf8'), `.baton ${leg}.md`).toContain(rule);
+      for (const dir of createPrInstructionDirs) {
+        expect(readFileSync(join(dir, `${leg}.md`), 'utf8'), `${dir}/${leg}.md`).toContain(rule);
+      }
     }
   });
 
   it("create-pr's implement and fix instructions allow the shared-file edits the repository's checks require, in both copies (B-411)", () => {
     for (const leg of ['implement', 'fix']) {
-      for (const dir of [instructionsDir('create-pr'), join(__dirname, '..', '..', '.baton', 'courses', 'create-pr', 'legs')]) {
+      for (const dir of createPrInstructionDirs) {
         const text = readFileSync(join(dir, `${leg}.md`), 'utf8').replace(/\s+/g, ' ');
         expect(text, `${dir}/${leg}.md`).toContain('regenerate a generated file by running the repository\'s command for it');
         expect(text, `${dir}/${leg}.md`).toContain('remove from a list the entries this PR\'s own tests or code retire, changing nothing else in it');
@@ -203,10 +205,10 @@ describe('the standard courses (R-BTN-131)', () => {
   });
 
   // B-132 (dependency hygiene, OWASP ASI04): the instruction, not a scanner, is the instrument —
-  // the words are where the agents read them, and this repository's own legs run its own copies.
-  it("create-pr's implement and fix instructions carry the dependency-hygiene rules, and this repository's own .baton copies with them (B-132)", () => {
+  // Baton inherits these words from its pinned source.
+  it("create-pr's bundled and published implement and fix instructions carry the dependency-hygiene rules (B-132)", () => {
     for (const leg of ['implement', 'fix']) {
-      for (const dir of [instructionsDir('create-pr'), join(__dirname, '..', '..', '.baton', 'courses', 'create-pr', 'legs')]) {
+      for (const dir of createPrInstructionDirs) {
         const text = readFileSync(join(dir, `${leg}.md`), 'utf8');
         expect(text, `${dir} ${leg}.md installs from the lockfile only`).toContain('`npm ci`');
         expect(text, `${dir} ${leg}.md installs with lifecycle scripts off`).toContain('ignore-scripts');
@@ -216,11 +218,11 @@ describe('the standard courses (R-BTN-131)', () => {
   });
 
   it("create-pr's implement and fix instructions keep pre-existing failures out of ticket fixes in both copies (B-317, S-BTN-230 for external CI)", () => {
-    const home = join(__dirname, '..', '..', '.baton', 'courses', 'create-pr', 'legs');
+    const published = join(publishedCreatePr, 'legs');
     const implement = readFileSync(join(instructionsDir('create-pr'), 'implement.md'), 'utf8');
     const fix = readFileSync(join(instructionsDir('create-pr'), 'fix.md'), 'utf8');
-    expect(readFileSync(join(home, 'implement.md'), 'utf8')).toBe(implement);
-    expect(readFileSync(join(home, 'fix.md'), 'utf8')).toBe(fix);
+    expect(readFileSync(join(published, 'implement.md'), 'utf8')).toBe(implement);
+    expect(readFileSync(join(published, 'fix.md'), 'utf8')).toBe(fix);
     expect(implement).toMatch(/clean checkout of the base[\s\S]*push and open the PR anyway/);
     expect(implement).toMatch(/\*\*Pre-existing failures\*\*:[\s\S]*first failing line[\s\S]*base commit/);
     expect(implement).toMatch(/base commit you reproduced it on\. When you confirm such a failure, say in your last lines that\s+the default branch is red/);

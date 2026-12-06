@@ -16,7 +16,7 @@ import { keyCall, ORIGIN, putRunnerGrant, register, rows, seedRetryPolicy, setAd
 import { CODE_REPO, createPrForge, PR_URL } from '../lib/createPrForge';
 import { testRunner } from '../lib/runnerRig';
 import { makeKey } from '../lib/sshKeys';
-import config from '../../.baton/baton.json';
+import standardEntry from '../../.baton/courses/standard-create-pr/entry.json';
 
 const coursePath = '.baton/courses/create-pr';
 const source = join(import.meta.dirname, '../..');
@@ -102,16 +102,16 @@ async function setup(forgeAtHome = false, reviewLimit?: number, mixed = false) {
   gitText(dir, 'init', '-q', '--bare', '-b', 'main', remote);
   gitText(dir, 'clone', '-q', remote, home);
   identity(home);
-  cpSync(join(source, coursePath), join(home, coursePath), { recursive: true });
-  // Baton's own course makes one review pass until the pinned executor can run two; the shipped
-  // default makes two, and these tests cover that run (S-BTN-370).
-  const courseFile = join(home, coursePath, 'course.json');
-  const course = JSON.parse(readFileSync(courseFile, 'utf8'));
-  course.legs.review.passes = { count: 2, on: 'first-run' };
-  if (reviewLimit != null) course.legs.review.max_runs = reviewLimit;
-  writeFileSync(courseFile, `${JSON.stringify(course, null, 2)}\n`);
+  cpSync(join(source, '.baton/courses/standard-create-pr'), join(home, coursePath), { recursive: true });
+  if (reviewLimit != null) {
+    const courseFile = join(home, coursePath, 'course.json');
+    const course = JSON.parse(readFileSync(courseFile, 'utf8'));
+    course.legs.review.max_runs = reviewLimit;
+    writeFileSync(courseFile, `${JSON.stringify(course, null, 2)}\n`);
+  }
   writeFileSync(join(home, '.baton/baton.json'), JSON.stringify({
-    items: 'tickets', ticket_prefix: 'T', default_course: 'create-pr', courses: config.courses,
+    // Exercise runner-driven transitions, even when the fake forge already has a PR.
+    items: 'tickets', ticket_prefix: 'T', default_course: 'create-pr', courses: [{ ...standardEntry, facts: [] }],
     agent_command: `node '${join(fixture, 'agent.mjs')}'`, repos: { code: CODE_REPO },
   }));
   mkdirSync(join(home, 'tickets'));
