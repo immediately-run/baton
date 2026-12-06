@@ -1,7 +1,7 @@
 // S-BTN-105 / S-BTN-110 (B-139): sourced scripts and graph, home overrides, no home copies.
 import { describe, it, expect, beforeEach, afterEach, inject, vi } from 'vitest';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -244,7 +244,10 @@ export async function run(ctx, standard) {
     expect(shown.join('\n')).toContain('--- legs/implement.md ---');
   });
 
-  it.each(['local', 'cloudflare'])('S-BTN-110 runs an entry-only standard claim on %s', async (host) => {
+  it.each([
+    ['local', 'entry-only'], ['cloudflare', 'entry-only'],
+    ['local', 'snapshot instructions'], ['cloudflare', 'snapshot instructions'],
+  ])('S-BTN-110 runs a pinned standard claim on %s with %s', async (host, mode) => {
     const remote = join(dir, '.git', 'fixture-origin');
     const agent = join(dir, 'decision-agent.sh');
     writeFileSync(agent, '#!/bin/sh\ncat "$BATON_INSTRUCTIONS" > instruction.log\n', { mode: 0o755 });
@@ -252,8 +255,22 @@ export async function run(ctx, standard) {
     const settings = JSON.parse(readFileSync(settingsFile(), 'utf8'));
     settings.default_course = 'decision';
     settings.courses = settings.courses.filter((c: { id: string }) => c.id === 'decision');
-    writeFileSync(settingsFile(), JSON.stringify(settings));
     expect(existsSync(join(dir, '.baton/courses/decision'))).toBe(false);
+    const instructions = join(dir, '.baton/courses/decision/legs/prepare.md');
+    const override = mode === 'snapshot instructions';
+    if (override) {
+      // Use a separate source repository so neither reader can take the same-CLI shortcut.
+      const source = join(dir, '.git', 'fixture-source');
+      git('init', '-q', '-b', 'main', source);
+      cpSync(join(ROOT, '.baton/courses/standard-decision'), join(source, '.baton/courses/standard-decision'), { recursive: true });
+      git('-C', source, 'add', '.baton/courses/standard-decision');
+      git('-C', source, '-c', 'user.name=s110', '-c', 'user.email=s110@test', 'commit', '-qm', 'standard decision');
+      const pin = git('-C', source, 'rev-parse', 'HEAD');
+      settings.courses[0].source = `github/fixture/standard/${pin}/standard-decision`;
+      mkdirSync(join(dir, '.baton/courses/decision/legs'), { recursive: true });
+      writeFileSync(instructions, 'Instructions from the synced home snapshot\n');
+    }
+    writeFileSync(settingsFile(), JSON.stringify(settings));
     writeFileSync(join(dir, 'tickets/t1.md'), '---\nid: T-1\ntitle: Build it\n---\n\n## prepare\n\nFixture decision.\n');
     git('init', '--bare', '-q', '-b', 'main', remote);
     git('remote', 'add', 'origin', remote);
@@ -263,6 +280,11 @@ export async function run(ctx, standard) {
     let mf: Miniflare | undefined;
     let transport = hostCall;
     try {
+      if (override) {
+        vi.stubEnv('GIT_CONFIG_COUNT', '1');
+        vi.stubEnv('GIT_CONFIG_KEY_0', `url.${join(dir, '.git', 'fixture-source')}.insteadOf`);
+        vi.stubEnv('GIT_CONFIG_VALUE_0', 'https://github.com/fixture/standard.git');
+      }
       if (host === 'cloudflare') {
         const { outputFiles } = await build({
           entryPoints: [join(ROOT, 'src/cloudflare/worker.ts')], bundle: true, write: false,
@@ -294,6 +316,13 @@ export async function run(ctx, standard) {
       const token = await syncToken();
       const args = parseSyncArgs(['--root', dir, '--url', ORIGIN, '--facts', facts], {});
       expect(await syncMain({ ...args, auth: () => ({ Authorization: `Bearer ${token}` }), transport, log: () => {} })).toBe(0);
+      if (override) {
+        writeFileSync(instructions, 'Instructions from a later home commit\n');
+        settings.courses[0].source = settings.courses[0].source.replace(/[0-9a-f]{40}/, 'a'.repeat(40));
+        writeFileSync(settingsFile(), JSON.stringify(settings));
+        commit();
+        git('push', '-q', 'origin', 'main');
+      }
       const logs: string[] = [];
       const runner = new Runner({
         api: new BatonApi({ url: ORIGIN, transport, auth: (_m, _u, _b, secret) => ({ Authorization: `Bearer ${TOKENS['vm-a']}`, ...(secret ? { 'X-Runner-Secret': secret } : {}) }) }),
@@ -303,11 +332,13 @@ export async function run(ctx, standard) {
       try {
         const outcome = await runner.runOnce();
         expect(outcome, logs.join('\n')).toMatchObject({ reached: 'asked' });
-        expect(readFileSync(join(dir, 'instruction.log'), 'utf8')).toBe(readFileSync(join(ROOT, 'src/defaults/courses/decision/prepare.md'), 'utf8'));
+        expect(readFileSync(join(dir, 'instruction.log'), 'utf8')).toBe(override ? 'Instructions from the synced home snapshot\n'
+          : readFileSync(join(ROOT, 'src/defaults/courses/decision/prepare.md'), 'utf8'));
       } finally {
         runner.stop();
       }
     } finally {
+      if (override) vi.unstubAllEnvs();
       await mf?.dispose();
     }
   }, 60_000);

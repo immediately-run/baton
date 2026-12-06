@@ -1,6 +1,5 @@
 // S-BTN-309 work done outside Baton (BATON_SPEC §15): the sync finds, and core places.
 import { expect, it } from 'vitest';
-import homeCreatePr from '../../.baton/courses/create-pr/course.json';
 import { INFERS, course, Git, cutover, rows, claimItem, claimRow, register, advance, endClaim, withCore, seedClaim, seedSyncJournal, setClock, seedRepositoryPolicyIn, setRepositoryRetry, evidenceFound, recommended, placed, keyCall, putRunnerGrant, SSH_KEYS } from '../helpers';
 import { CREATE_PR_COURSE, CREATE_SPEC_COURSE, REVIEW_PR_COURSE, stationsPr, stationsReviewPr, type PrFact } from '../../src/defaults/course-pr';
 import { graphOf } from '../../src/core/graph';
@@ -214,7 +213,7 @@ it('B-442: refuses closed, unknown and cross-repository targets; depend requires
 
 it.each(['fix', 'review', 'park', 'clean merge', 'push', 'red', 'sibling', 'red sibling', 'owner question'])(
   'B-449: places a completed fix using recorded branch and gate evidence (%s)', async (mode) => {
-    const graph = mode === 'clean merge' ? CREATE_PR_COURSE : homeCreatePr;
+    const graph = CREATE_PR_COURSE;
     const git = await setup(graph);
     const churn = mode === 'fix' || mode === 'review' || mode === 'park';
     if (churn) expect(await git.add('B-167').post()).toMatchObject({ status: 200 });
