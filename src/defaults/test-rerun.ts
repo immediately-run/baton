@@ -6,13 +6,10 @@ import { SaxesParser } from 'saxes';
 import { compilePattern, PATTERN_STEPS_MAX } from '../shared/schema.mjs';
 import { GIT_NONINTERACTIVE_ENV } from '../client/git-env.mjs';
 import { boundWords, type TestsBound } from './ticket-state';
+import type { RerunFile } from './host-flaky';
 
 const MAX_FILES = 5;
 const MAX_REPORT_BYTES = 16 * 1024 * 1024;
-export const HOST_FLAKY_SCHEMA = 'std:host-flaky@1';
-
-type RerunFile = { file: string; seconds: number };
-export type HostFlaky = { host: string; files: RerunFile[] };
 
 function reportText(report: string): string {
   const fd = openSync(report, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -27,16 +24,20 @@ function reportText(report: string): string {
   } finally { closeSync(fd); }
 }
 
+function inside(file: string): boolean {
+  return !!file && file !== '..' && !file.startsWith('..' + sep) && !isAbsolute(file);
+}
+
 function candidateFile(root: string, path: string): string | null {
   if (path.split(/[\\/]/).includes('..')) return null;
   const target = realpathSync(resolve(root, path));
   const file = relative(root, target);
-  return file && file !== '..' && !file.startsWith('..' + sep) && !isAbsolute(file)
+  return inside(file)
     && file.length <= 256 && !/[\p{Cc}]/u.test(file) && statSync(target).isFile() ? file : null;
 }
 
 /** Fail closed on an absent, malformed, incomplete or ineligible report. */
-export function timeoutFiles(report: string, tree: string, pattern: string): string[] {
+export function timeoutFiles(report: string, tree: string, pattern: string, reportTree = tree): string[] {
   try {
     const root = realpathSync(tree);
     const matches = compilePattern(pattern);
@@ -55,7 +56,11 @@ export function timeoutFiles(report: string, tree: string, pattern: string): str
         if (parent?.name !== 'testcase' || suite?.name !== 'testsuite' || !attrs.message || !matches(attrs.message, meter)) return fail();
         parent[name === 'failure' ? 'failures' : 'errors'] = 1;
         const path = parent.attrs.file ?? suite.attrs.file ?? parent.attrs.classname;
-        const file = path && candidateFile(root, path);
+        if (!path || path.split(/[\\/]/).includes('..')) return fail();
+        // Absolute paths name the full-run checkout. Translate lexically, without consulting
+        // files or symlinks left behind by the suite; resolve those only in the clean candidate.
+        const local = isAbsolute(path) ? relative(reportTree, path) : path;
+        const file = inside(local) && candidateFile(root, local);
         if (!file) return fail();
         files.add(file);
         if (files.size > MAX_FILES) fail();

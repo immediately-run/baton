@@ -4,7 +4,7 @@ import { headOf } from './sync';
 import { fileUrl, hiddenSessionLink } from './links';
 import { briefMark, writtenBy } from './provenance';
 import type { Repository } from './registry';
-import type { SqlValue } from './ports';
+import type { BoardOutputFilter, SqlValue } from './ports';
 
 type StateViewCore = Pick<BatonCore, 'sql' | 'now' | 'capacityFigures' | 'registry' | 'courses' | 'queues'
   | 'runners' | 'claims' | 'admin' | 'instance' | 'blocks' | 'notices' | 'stations' | 'cutover' | 'capacity'
@@ -93,32 +93,25 @@ export function boardView(core: BatonCore, repo: string, granted: string[] | nul
   const offers = runnerId == null ? null : core.claims.offerOrder(runnerId, scoped ? repo : undefined);
   const ready = offers ? posted.map((row) => ({ ...row, ready_position: offers.get(String(row.id))?.position ?? null }))
     .sort((a, b) => (a.ready_position ?? Infinity) - (b.ready_position ?? Infinity)) : posted;
-  const hostFlaky = hostFlakyView(core, repo, now);
   return {
+    ...core.boardProjection?.(now, (filter) => boardOutputs(core, repo, filter)),
     repository,
     ready,
     holders: core.claims.holdersOf(repo, sessionLink),
     granted_capabilities: granted,
-    ...(hostFlaky ? { host_flaky: hostFlaky } : {}),
     server_time: now,
   };
 }
 
-/** S-BTN-382: project a recorded output, not a verdict inferred from the worktree or forge. */
-function hostFlakyView(core: Pick<BatonCore, 'sql'>, repo: string, now: number) {
-  const since = now - 7 * 86_400_000;
-  const scope = `o.ticket_id >= ? || ':' AND o.ticket_id < ? || ';' AND o.recorded_at >= ?
-    AND o.leg = 'run-tests' AND o.name = 'host-flaky' AND o.schema = 'std:host-flaky@1'
-    AND o.source = 'holder' AND o.value_json IS NOT NULL`;
-  const recent = core.sql<{ ticket_id: string; run: number; recorded_at: number; value_json: string }>(
-    `SELECT o.ticket_id, o.run, o.recorded_at, o.value_json FROM leg_outputs o WHERE ${scope}
-     ORDER BY o.recorded_at DESC, o.ticket_id, o.run DESC LIMIT 20`, repo, repo, since);
-  if (!recent.length) return undefined;
-  const counts = core.sql<{ file: string; runs: number }>(
-    `SELECT json_extract(f.value, '$.file') AS file, COUNT(DISTINCT o.run_id) AS runs
-     FROM leg_outputs o CROSS JOIN json_each(o.value_json, '$.files') f WHERE ${scope}
-     GROUP BY file ORDER BY runs DESC, file`, repo, repo, since);
-  return { since, counts, recent: recent.map(({ value_json, ...row }) => ({ ...row, value: JSON.parse(value_json) })) };
+/** Read a bounded set of holder output envelopes for this repository without interpreting values. */
+function boardOutputs(core: Pick<BatonCore, 'sql'>, repo: string, { leg, name, schema, since }: BoardOutputFilter) {
+  const max = 1000;
+  const rows = core.sql<{ ticket_id: string; run: number; recorded_at: number; value_json: string }>(
+    `SELECT ticket_id, run, recorded_at, value_json FROM leg_outputs
+     WHERE ticket_id >= ? || ':' AND ticket_id < ? || ';' AND recorded_at >= ?
+       AND leg = ? AND name = ? AND schema = ? AND source = 'holder' AND value_json IS NOT NULL
+     ORDER BY recorded_at DESC, ticket_id, run DESC LIMIT ?`, repo, repo, since, leg, name, schema, max + 1);
+  return { truncated: rows.length > max, rows: rows.slice(0, max).map(({ value_json, ...row }) => ({ ...row, value: JSON.parse(value_json) as unknown })) };
 }
 
 /** Ready: a ticket whose queued leg its sync posts ready (R-BTN-70), the interim post's

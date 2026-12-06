@@ -1,6 +1,6 @@
 // Standard leg execution and verification (R-BTN-131, S-BTN-104, S-BTN-105).
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, lstatSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdtempSync, readFileSync, realpathSync as canonicalPath, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -17,7 +17,8 @@ import { COMMENTING_LEGS, PR_URL, prClose, testsClose, type CloseCtx } from './p
 import { dependencyGitState, deliveredDetail, findDelivered, mappedHomePr, readyDrafts, reconcileAnswer, ticketPrRefs, ticketRepositories, verifyDelivered, verifyNoDependencyWork, verifyPrOpen, verifyPrsMerged, type PrExec } from './pr-verify';
 import { positionOf, type AgentLeg, type StubConfig } from './stub-config';
 import { bareTicketId, boundWords, closeTicket, execRaw, RUN_TESTS_TIMEOUT_ENV, runTestsBound, ticketsBranch, type TestsBound } from './ticket-state';
-import { HOST_FLAKY_SCHEMA, rerunFile, timeoutFiles, type HostFlaky } from './test-rerun';
+import { rerunFile, timeoutFiles } from './test-rerun';
+import { HOST_FLAKY_SCHEMA, type HostFlaky } from './host-flaky';
 import type { BatonJson, CourseEntry } from './repo-source';
 import { remoteSlug } from './remote-slug';
 import { fetchDefault, fetchPrHead, mergeDefault, prepareFix } from './pr-merge-candidate';
@@ -968,7 +969,7 @@ async function checkCandidate(ctx: LegCtx, { branch, oid }: { branch: string; oi
   const tested = fetchPrHead(ctx.checkout, branch, oid);
   const git = (...args: string[]) => gitAt(ctx.checkout, args);
   // Merge only in the scratch tree. The marker still belongs to the original PR head.
-  const dir = mkdtempSync(join(tmpdir(), 'baton-run-tests-'));
+  const dir = mkdtempSync(join(canonicalPath(tmpdir()), 'baton-run-tests-'));
   const tree = join(dir, 'tree');
   let verdict: TestsVerdict;
   let candidateTree = 'conflict';
@@ -994,7 +995,7 @@ async function checkCandidate(ctx: LegCtx, { branch, oid }: { branch: string; oi
           const isolated = join(dir, `rerun-${i}`);
           try {
             git('worktree', 'add', '-q', '--detach', isolated, candidate);
-            files ??= timeoutFiles(report, isolated, rerun.timeout);
+            files ??= timeoutFiles(report, isolated, rerun.timeout, tree);
             const file = files[i];
             if (!file || !fits(bound.ms * (lockfileChanged(ctx.checkout, isolated, sha) ? 2 : 1))) break;
             prepareCandidateTests(ctx.checkout, isolated, sha, script, branch);

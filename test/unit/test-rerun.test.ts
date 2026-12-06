@@ -39,6 +39,19 @@ describe('S-BTN-382: bounded isolated reruns', () => {
     }
   });
 
+  it('translates absolute report paths without consulting the full-run files', () => {
+    const fullRun = join(dir, 'full');
+    mkdirSync(fullRun);
+    writeFileSync(join(tree, 'x.js'), 'candidate');
+    symlinkSync(join(dir, 'outside.js'), join(fullRun, 'x.js'));
+    const parse = (file: string) => {
+      writeFileSync(report, `<testsuite>${failure(file)}</testsuite>`);
+      return timeoutFiles(report, tree, pattern, fullRun);
+    };
+    expect(parse(join(fullRun, 'x.js'))).toEqual(['x.js']);
+    expect(parse(join(tree, 'x.js'))).toEqual([]);
+  });
+
   it('kills a hanging npm script at the rerun bound and returns no green result', async () => {
     writeFileSync(join(tree, 'package.json'), JSON.stringify({ scripts: { test: 'node hang.cjs' } }));
     writeFileSync(join(tree, 'hang.cjs'), 'setInterval(() => {}, 1_000);');

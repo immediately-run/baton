@@ -735,7 +735,7 @@ describe('S-BTN-382: the host-flaky test gate', () => {
 
   function suite(mode: string, ref = branch) {
     const cases = Array.from({ length: mode === 'six' ? 6 : 2 }, (_, i) =>
-      `<testcase file="case-${i}.test.js"><failure message="${mode === 'mixed' && i === 1 ? 'Assertion failed' : 'Test timed out in 30000ms'}"/></testcase>`);
+      `<testcase file="${mode === 'absolute' && i === 0 ? 'FULL_TREE/' : ''}case-${i}.test.js"><failure message="${mode === 'mixed' && i === 1 ? 'Assertion failed' : 'Test timed out in 30000ms'}"/></testcase>`);
     const xml = `<testsuites failures="${cases.length}"><testsuite>${cases.join('')}</testsuite></testsuites>`;
     const files = Object.fromEntries(cases.map((_, i) => [`case-${i}.test.js`, `${mode === 'mutate-full' && i === 0 || mode === 'mutate-rerun' && i === 1 ? 1 : 0}\n`]));
     pushFiles(ref, {
@@ -751,15 +751,16 @@ describe('S-BTN-382: the host-flaky test gate', () => {
           process.exit(${mode === 'rerun-red' ? '1' : 'Number(readFileSync(args[0], "utf8"))'});
         }
         if (${mode === 'mutate-full'}) writeFileSync('case-0.test.js', '0');
-        if (path && ${!['missing', 'stale'].includes(mode)}) writeFileSync(path, ${JSON.stringify(xml)});
+        const cwd = process.cwd().replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
+        if (path && ${!['missing', 'stale'].includes(mode)}) writeFileSync(path, ${JSON.stringify(xml)}.replace('FULL_TREE/', () => cwd + '/'));
         process.exit(1);
       `,
     });
   }
 
-  it('records both passing reruns on the marker and the run, then queues review', async () => {
+  it('records passing reruns for both absolute and relative report paths, then queues review', async () => {
     await setup(true, 3, false, true);
-    suite('timeout');
+    suite('absolute');
     readPrHead();
     await sync();
     expect((await run('implement')).outcome).toMatchObject({ end_reason: 'suspended:pr-open' });

@@ -156,6 +156,7 @@ export interface BoardAnswer {
   granted_capabilities?: string[] | null;
   host_flaky?: {
     since: number;
+    truncated?: boolean;
     counts: { file: string; runs: number }[];
     recent: { ticket_id: string; run: number; recorded_at: number; value: { host: string; files: { file: string; seconds: number }[] } }[];
   };

@@ -1938,7 +1938,7 @@ var require_saxes = __commonJS({
 
 // src/defaults/stub-runtime.ts
 import { execFileSync as execFileSync3, spawn as spawn3 } from "node:child_process";
-import { existsSync, lstatSync as lstatSync2, mkdtempSync as mkdtempSync3, readFileSync as readFileSync3, rmSync as rmSync4, symlinkSync, writeFileSync as writeFileSync3 } from "node:fs";
+import { existsSync, lstatSync as lstatSync2, mkdtempSync as mkdtempSync3, readFileSync as readFileSync3, realpathSync as canonicalPath, rmSync as rmSync4, symlinkSync, writeFileSync as writeFileSync3 } from "node:fs";
 import { hostname, tmpdir as tmpdir3 } from "node:os";
 import { basename as basename2, join as join6 } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -5069,7 +5069,6 @@ import { closeSync, constants as constants2, fstatSync, openSync, readSync, real
 import { isAbsolute as isAbsolute2, relative as relative2, resolve as resolve3, sep as sep2 } from "node:path";
 var MAX_FILES = 5;
 var MAX_REPORT_BYTES = 16 * 1024 * 1024;
-var HOST_FLAKY_SCHEMA = "std:host-flaky@1";
 function reportText(report) {
   const fd = openSync(report, constants2.O_RDONLY | constants2.O_NOFOLLOW | constants2.O_NONBLOCK);
   try {
@@ -5084,13 +5083,16 @@ function reportText(report) {
     closeSync(fd);
   }
 }
+function inside(file) {
+  return !!file && file !== ".." && !file.startsWith(".." + sep2) && !isAbsolute2(file);
+}
 function candidateFile(root, path) {
   if (path.split(/[\\/]/).includes("..")) return null;
   const target = realpathSync3(resolve3(root, path));
   const file = relative2(root, target);
-  return file && file !== ".." && !file.startsWith(".." + sep2) && !isAbsolute2(file) && file.length <= 256 && !/[\p{Cc}]/u.test(file) && statSync2(target).isFile() ? file : null;
+  return inside(file) && file.length <= 256 && !/[\p{Cc}]/u.test(file) && statSync2(target).isFile() ? file : null;
 }
-function timeoutFiles(report, tree, pattern) {
+function timeoutFiles(report, tree, pattern, reportTree = tree) {
   try {
     const root = realpathSync3(tree);
     const matches2 = compilePattern(pattern);
@@ -5111,7 +5113,9 @@ function timeoutFiles(report, tree, pattern) {
         if (parent?.name !== "testcase" || suite?.name !== "testsuite" || !attrs.message || !matches2(attrs.message, meter)) return fail();
         parent[name === "failure" ? "failures" : "errors"] = 1;
         const path = parent.attrs.file ?? suite.attrs.file ?? parent.attrs.classname;
-        const file = path && candidateFile(root, path);
+        if (!path || path.split(/[\\/]/).includes("..")) return fail();
+        const local = isAbsolute2(path) ? relative2(reportTree, path) : path;
+        const file = inside(local) && candidateFile(root, local);
         if (!file) return fail();
         files.add(file);
         if (files.size > MAX_FILES) fail();
@@ -5169,6 +5173,9 @@ function rerunFile(cwd, script, file, bound, signal) {
     });
   });
 }
+
+// src/defaults/host-flaky.ts
+var HOST_FLAKY_SCHEMA = "std:host-flaky@1";
 
 // src/defaults/remote-slug.ts
 function remoteSlug(root, remote = "origin") {
@@ -6207,7 +6214,7 @@ async function checkCandidate(ctx, { branch, oid: oid2 }, sha2, script, rerun) {
   const base = fetchDefault(ctx.checkout, defaultBranch(ctx));
   const tested = fetchPrHead(ctx.checkout, branch, oid2);
   const git2 = (...args) => gitAt(ctx.checkout, args);
-  const dir = mkdtempSync3(join6(tmpdir3(), "baton-run-tests-"));
+  const dir = mkdtempSync3(join6(canonicalPath(tmpdir3()), "baton-run-tests-"));
   const tree = join6(dir, "tree");
   let verdict;
   let candidateTree = "conflict";
@@ -6231,7 +6238,7 @@ async function checkCandidate(ctx, { branch, oid: oid2 }, sha2, script, rerun) {
           const isolated = join6(dir, `rerun-${i}`);
           try {
             git2("worktree", "add", "-q", "--detach", isolated, candidate);
-            files ??= timeoutFiles(report, isolated, rerun.timeout);
+            files ??= timeoutFiles(report, isolated, rerun.timeout, tree);
             const file = files[i];
             if (!file || !fits(bound.ms * (lockfileChanged(ctx.checkout, isolated, sha2) ? 2 : 1))) break;
             prepareCandidateTests(ctx.checkout, isolated, sha2, script, branch);

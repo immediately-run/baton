@@ -81,6 +81,7 @@ function Gate({ pages, children }: { pages: Pages; children: (first: TicketsAnsw
 function HostFlaky({ report, repository }: { report: NonNullable<BoardAnswer['host_flaky']>; repository: string }) {
   return <Section title="Tests that passed on rerun" hint="The full suite timed out, but each affected file passed alone. Merge still requires a clean full run.">
     <h3>Recovered runs by file (last 7 days)</h3>
+    {report.truncated ? <p>Counts include only the latest 1,000 recoveries in this window.</p> : null}
     <ul>{report.counts.map(({ file, runs }) => <li key={file}><Text mono value={file} />: {runs} {runs === 1 ? 'run' : 'runs'}</li>)}</ul>
     <h3>Latest recovered runs (up to 20)</h3>
     <ul>{report.recent.map(({ ticket_id, run, value }) => <li key={`${ticket_id}:${run}`}>
