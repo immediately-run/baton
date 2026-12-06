@@ -4381,3 +4381,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** The owner, 2026-12-06: drop B-56's npm run model:pr exit criterion under B-271 (the report fails identically on main)
 - **Resolution:** Recorded in tickets/B-56.mdx and pushed onto #655 to requeue it
 - **Autonomous handling:** -
+
+## 2026-12-06 22:24 — Hand-merge queue stopped for memory, fourth time
+
+- **Host:** bering
+- **Tickets:** B-421
+- **Why it was needed:** Claude Code stopped queue.sh for low memory during #697's suite (on 1cfb8bad, started 22:11), beside three legs, even at vitest --maxWorkers=2
+- **Resolution:** Nothing pushed or merged; no test processes left. Not restarted; asked the owner
+- **Autonomous handling:** -
