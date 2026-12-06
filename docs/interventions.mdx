@@ -4061,3 +4061,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-400's fix leg (42 s) found the PR's last blocker is an owner decision (#666, discussion_r4811523297: (a) sync-want polls skip request-time alarm repair, recommended, or (b) keep repair and document it in R-BTN-94; S-BTN-56 to test it), pushed nothing and ended reached fixed, next null; after sync 47599982919 Baton shows B-400 closed at end fixed, as B-394 was. B-452's review (round 6) approved; its merge leg runs. B-513's implement stopped on a dependency (blocked on implement-dependency-1). R3-1264's review asked for changes. B-492 claimed for fix
 - **Resolution:** dispatched the sync. B-400's question and reopening put to the owner (owner-question routing is the owner's design topic)
 - **Autonomous handling:** -
+
+## 2026-12-06 04:19 — B-452 approved, merge leg declined a control path; B-56 closed at fixed
+
+- **Host:** bering
+- **Tickets:** B-452, B-56, B-503, B-369, B-477, B-492
+- **Why it was needed:** B-452's review approved #662 at 497d1f9b (02:34 UTC); its merge leg exited 0 without merging: "It changes Baton course control paths under .baton/courses/, which require a human to merge" (merge.md: control-path changes reserved for a human). #662's .baton changes are the regenerated standard-* bundles (46 files); Baton's own create-pr legs are unchanged against main. Held non-retryable:blocked. B-56's fix (42 s) replied to its blocking thread with a Quint report, pushed nothing and ended next null; after sync 47602491475 Baton shows it closed at end fixed with #655 open, as B-400 and B-394. B-503's merge leg runs; B-492's retest is under way (fix routed by B-495); B-369's review asked for changes
+- **Resolution:** the hand merge of #662 put to the owner; its full suite on a merge with main started in a worktree so it is ready. B-56's reopening put to the owner
+- **Autonomous handling:** -
