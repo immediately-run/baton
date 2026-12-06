@@ -1,0 +1,62 @@
+---
+id: B-475
+status: deferred
+topics: [baton]
+owns: {}
+prs: []
+title: "B-475 — An approval carries over a push that only rebuilds generated bundles byte-identically from the approved source"
+depends_on: [B-473]
+updated: 2026-12-03
+tags: [roadmap-item]
+project: baton
+order: 85
+description: "Optional. A push that changes only generated files (the standard course trees and this home's copies), whose bytes equal the build of the approved head's source, keeps that head's approval: the run-tests stub proves it by byte comparison and records it with its marker. Narrow once B-473 catches the divergence before review; filed for the owner to accept or close."
+repos: [baton]
+---
+
+**Brief:** the owner, 2026-12-03 (in a Claude Code session on bering), on PRs that change `.baton/` and need a hand merge, and a fix pushed after the approval that voids it: "This seems like a general, potentially recurring problem … What's the systematic fix?" (as quoted in the supervisor's handoff, `docs/plans/handoff-2026-12-03-baton-pr-landing.mdx`, #612). This is option D of that handoff, the optional one. On B-377 alone the owner said "retry and accept the byte comparison" (2026-12-03, same handoff). **The owner has not said yes to this ticket.**
+
+**Spec:** [BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8): the review gate and the test marker), [§1](../spec/BATON_SPEC/01-what-baton-is.md#sec-1) ([R-BTN-39](../spec/BATON_SPEC/01-what-baton-is.md#sec-1)).
+
+**Depends on:** B-473 (the gate whose byte comparison this reuses). **Related:** B-465, B-474, B-377 (#594).
+
+### Does it hold up?
+
+**Yes, narrowly.** B-473 found the build reproducible: on a clean checkout after `npm ci`, the bundles are a function of the build inputs that `changedStubInputs` (`src/defaults/stubs.ts`) lists: `src/`, `cli/`, `scripts/`, the package and tsconfig files, `.gitattributes` and `.baton/leg-wrapper.example`. Take an approved head `H` and a new head `H'`. Suppose that:
+
+- the diff `H..H'` touches only generated paths;
+- every build input is the same at `H` and `H'`;
+- `H'`'s generated files are byte-identical to the build of those inputs.
+
+Then `H'` holds what the reviewer approved, plus bytes anyone can reproduce from it. B-377's `12dc9380` over `e2be808b` is exactly that case.
+
+**But B-473 removes most of its uses.** With the gate in `npm test`, B-377's divergence fails at `run-tests`, before review, and the course's own `fix` leg rebuilds the bundles. Later pushes that touch generated files nearly always come with a change to the source (a merge of `main`, a fix), and those must be reviewed again anyway (`review-resolution` exists for that). What is left for D is a divergence the gate missed, or a toolchain change that leaves the source alone. Recommended: build B-473 first, and file this again only if a case appears that B-473 does not catch.
+
+### What to build, if the owner wants it
+
+1. **The `run-tests` stub decides, in code.** Testing `H'`, the stub looks up the newest head `H` whose review approved it, from Baton's record. It then checks that:
+   - every path changed by `H..H'` is a generated path, meaning a `standard-*` tree file or a `create-pr/legs` copy as B-473 defines them;
+   - no build input changed;
+   - B-473's gate is green at `H'`.
+
+   If all three hold, it records the carry-over in its marker (`Baton-Approval-Carried: <H>`).
+2. **The review gate counts it.** The course lets an approval of `H` count for `H'` only through that marker, written by the stub, never through a comment or a ticket line.
+3. **Nothing else carries.** Any other path, a changed input, or a red gate means the head is reviewed again, as today.
+
+### Exit criteria
+
+- [ ] A test: a push that copies rebuilt bundles over an approved head is marked carried, and the ticket goes to `merge` without another review.
+- [ ] A test: the same push with one byte changed outside the generated paths, or a changed `package-lock.json`, is not carried.
+- [ ] The scenario named in §15; `npm test` and `npm run typecheck` green.
+
+### Trust
+
+The carry-over is computed by the stub's code, on the runner, from the checkout and Baton's record of the approval. It is weighed as the test marker already is, so it is only as strong as that marker's writer. It widens what an approval covers. Generated bundles run on runners with credentials, and this rule lets them change without a second review. The protection is the byte comparison alone, which is why the owner should decide on it explicitly.
+
+### Invariants
+
+- An approval covers no byte that cannot be rebuilt from the source it approved.
+
+## Status
+
+_filed 2026-12-03 as `deferred`: it waits for the owner's yes to proceed, and its author recommends closing it as `superseded` by B-473 unless a case appears that B-473 misses. The owner asked "What's the systematic fix?" (2026-12-03), and this is the optional part D of the answer proposed in `docs/plans/handoff-2026-12-03-baton-pr-landing.mdx`. The id is the next free number by the scan._
