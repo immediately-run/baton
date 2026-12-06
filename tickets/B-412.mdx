@@ -34,15 +34,15 @@ depends_on: []
 
 ### What to build
 
-1. When a `fix` ends with nothing pushed on a head an earlier `fix` of this ticket already left unchanged, the ticket waits on the owner with a decision naming the head and the PR, carrying the question and answers through Baton as `review-rounds-<n>` does. Count from Baton's own record of the runs, never from a comment, a commit message or a trailer.
-2. The answers include retrying and parking. The wider set, a split among them, is not settled here.
+1. When a `fix` ends with nothing pushed on a head an earlier `fix` of this ticket already left unchanged, the ticket waits on the owner on `create-pr`'s person leg `decide` ([R-BTN-116](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-4)), with a question naming the head and the PR, never a posted decision: the `fix` ends `error.needs-person`, which its `needs_person` routes to `decide` ([R-BTN-195](../spec/BATON_SPEC/07-conditions.md#sec-7-1)). Where `decide` does not leave the ticket's station (`pr-open`), how it asks is open, as for `run-tests-unreachable` in `docs/standard-courses.mdx`. Count from Baton's own record of the runs, never from a comment, a commit message or a trailer.
+2. The answers are `decide`'s: `fix` retries, `retest` reruns the gate and a review, and `accept` merges. There is no park option: the owner holds the ticket. A wider set, a split among them (B-420), is not settled here.
 3. Cover the ticket whose open PR is in another repository: compare every open PR's head, the forge's reading included.
 4. A changed head, or a base that now fixes the failure, clears the count.
 5. **One rerun of a red gate.** After the first `fix` that pushes nothing on a head `run-tests` found red, `run-tests` runs once more on that head. Green goes on to `review`; red goes back to `fix`, and a second `fix` that pushes nothing is item 1's. One rerun per head, counted from Baton's record. Both results stay on the record, the failing tests of the first named, so a flaky test is visible.
 
 ### Exit criteria
 
-- [ ] A scenario: one no-push `fix` behaves as today; the second on the same head posts the decision and no further `fix` is offered until it is answered or the head changes.
+- [ ] A scenario: one no-push `fix` behaves as today; the second on the same head queues `decide` and no further `fix` is offered until it is answered or the head changes.
 - [ ] A scenario: red, a `fix` that pushes nothing, a green rerun on the same head: the ticket goes on to `review`. A second red on that head is not rerun a third time.
 - [ ] A scenario for a ticket whose only open PR is in another repository.
 - [ ] `docs/standard-courses.mdx` says so; `npm test` and `npm run typecheck` green.
@@ -55,10 +55,12 @@ The head comes from the forge and the runs from Baton's record. The agent's reas
 
 - A red head is never reported `fixed` without a push (B-231); item 5's rerun reaches `review` by a green run, never by the `fix`.
 - A runner cannot rerun a head until it is green: one rerun per head.
-- No pusher can post or answer the decision.
+- No pusher can open or answer the question.
 
 ## Status
 
 _filed 2026-11-29. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._
 
 _2026-12-01: (a `fix` on a green head is B-449) the description corrected, nothing else. Before this ticket is ranked it needs restating: the first no-push `fix` on a red head as a recorded outcome with no hold, the record the sync reads for it, and which head counts as the same one. The corrections are the supervisor's, from an adversarial read against the code, written at the owner's word: the owner, 2026-12-01 (in a Claude Code session on bering): "A,b,c: yes you may."_
+
+_(2026-12-06: rules re-read: R-BTN-131)_
