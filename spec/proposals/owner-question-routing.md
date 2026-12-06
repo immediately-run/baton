@@ -5,7 +5,7 @@ description: "Legs that need the owner's choice strand tickets: a fix runs befor
 
 # Proposal — a question for the owner is a person leg
 
-**Status:** proposal, not built. The owner decided D1, D7 and the sync pin on 2026-12-06; D2 to
+**Status:** proposal, not built. The owner decided D1, D2, D7 and the sync pin on 2026-12-06; D3 to
 D6 are open (the decisions are at the end). Written on
 2026-12-06 by the bering supervising session at the owner's request, for a dedicated session to
 turn into a spec amendment and tickets ([its handoff](../../docs/plans/handoff-2026-12-06-owner-question-routing.mdx)).
@@ -248,7 +248,10 @@ Scenario ids come from the scan when the tickets are written (R-BTN-31).
   session: "Take the recommendations for D1 and D7". Rejected: fix, retest and park, which needed a
   new rule letting an answer set a hold; and fix and retest only, which left `review-rounds` as a
   posted decision.
-- **D2 — expiry:** none (recommended), or expire to park after N days.
+- **D2 — expiry: decided.** None: an unanswered `decide` waits in Needs you until the owner
+  answers, and `baton ticket hold` stops a ticket. The owner, 2026-12-06, in the owner-question
+  routing session, chose "No expiry (Recommended)". Rejected: expiring to retest or to fix after N
+  days (no park outcome exists to expire to, D1).
 - **D3 — before the selector:** let a leg's result queue a person leg (recommended, retired with
   R-BTN-205); or wait for B-351.
 - **D4 — no-next results:** queue the course's person leg (recommended); or refuse such a result
