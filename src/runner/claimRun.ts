@@ -481,7 +481,7 @@ export class ClaimRun {
     const scope = claim ? claim.scope : this.o.homeScope;
     const proof = { requested: false };
     try {
-      const handle = await startObserved(this.executor, {
+      const starting = startObserved(this.executor, {
         brief: {
           kind, ...session, checkout: this.checkout, wrapper: LEG_PROCESS,
           ...(scope === undefined ? {} : { scope: [...scope] }),
@@ -493,7 +493,15 @@ export class ClaimRun {
           return this.o.api.forgeProof(run);
         } } : {}),
         executor: null, inputs: [], channel: channel ?? null,
-      }, lifecycle);
+      }, lifecycle, async (handle) => {
+        await this.executor.stop(handle, lifecycle.loss ? 'session-lost' : 'not-ready')
+          .catch((e) => this.o.log(`baton: the executor's stop failed (${msg(e)})`));
+      });
+      // Loss is terminal even while start is outstanding. startObserved still owns any
+      // late handle: it sees the same loss and stops the handle instead of returning it.
+      const handle = this.executor.api === 2 ? await Promise.race([starting, lifecycle.lost.then(() => {
+        throw new Error('the executor lost its session during start');
+      })]) : await starting;
       if (run && this.executor.source === 'pinned') this.forgeProofs.set(handle, proof);
       if (kind === 'leg' && !this.placedLeg) {
         this.placedLeg = true;

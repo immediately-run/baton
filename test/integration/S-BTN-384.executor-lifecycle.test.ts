@@ -1,5 +1,5 @@
 // S-BTN-384 (R-BTN-107, R-BTN-122): real runner and API 2 fake executor.
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -155,14 +155,17 @@ describe('S-BTN-384 executor lifecycle', () => {
     expect(stopped).toBe(hasHook ? 0 : 1);
   });
 
-  it.each(['end-lost', 'close-start', 'close-lost'] as const)('reports host setup failure at %s after a posted result', async (failure) => {
+  it.each(['end-lost', 'close-start', 'close-start-lost', 'close-lost'] as const)('reports host setup failure at %s after a posted result', async (failure) => {
     const local = builtinExecutor();
     let observe: StartOptions['onEvent'];
     let channel: string | null | undefined;
     let starts = 0;
     let ends = 0;
     let killed = 0;
-    let stops = 0;
+    const stopped: string[] = [];
+    let replacement: string | undefined;
+    let returnReplacement!: () => void;
+    const replacementGate = new Promise<void>((resolve) => { returnReplacement = resolve; });
     const loseSession = () => observe?.({ kind: 'lost', at: clock.now(), step: 'transport', reason: 'node disappeared' });
     const { runner: r } = await setup({ ...local, api: 2, source: 'pinned',
       async start(o) {
@@ -172,6 +175,12 @@ describe('S-BTN-384 executor lifecycle', () => {
         channel = o.channel;
         if (starts > 1 && failure === 'close-start') throw new Error('replacement unavailable');
         observe?.({ kind: 'ready', at: clock.now() });
+        if (starts > 1 && failure === 'close-start-lost') {
+          replacement = o.brief.session_id;
+          await Promise.resolve();
+          loseSession();
+          await replacementGate;
+        }
         return local.start(o);
       },
       exec(_handle, argv) {
@@ -198,15 +207,25 @@ describe('S-BTN-384 executor lifecycle', () => {
         return local.end(handle);
       },
       async stop(h, reason) {
-        stops++;
         await local.stop(h, reason);
+        stopped.push(h.session_id);
       },
     });
-    expect(await r.runOnce()).toMatchObject({ end_reason: 'released:host-setup' });
-    expect(ends).toBe(1);
-    expect(starts).toBe(failure === 'end-lost' ? 1 : 2);
-    expect(killed).toBe(failure === 'close-start' ? 0 : 1);
-    expect(stops).toBe(failure === 'close-lost' ? 2 : 1);
+    let concluded = false;
+    const outcome = r.runOnce().finally(() => { concluded = true; });
+    try {
+      if (failure === 'close-start-lost') await vi.waitFor(() => expect(concluded).toBe(true), { timeout: 10_000 });
+      expect(await outcome).toMatchObject({ end_reason: 'released:host-setup' });
+      expect(ends).toBe(1);
+      expect(starts).toBe(failure === 'end-lost' ? 1 : 2);
+      expect(killed).toBe(failure === 'end-lost' || failure === 'close-lost' ? 1 : 0);
+      expect(stopped).toHaveLength(failure === 'close-lost' ? 2 : 1);
+    } finally {
+      returnReplacement();
+      await outcome;
+    }
+    // The claim is already released. A handle arriving now must never run close.
+    if (failure === 'close-start-lost') await vi.waitFor(() => expect(stopped.slice(1)).toEqual([replacement]));
     expect(await claims()).toEqual([{ end_reason: 'released:host-setup', failed_attempt: 0 }]);
     expect(await read('history')).toMatchObject({ rows: expect.arrayContaining([
       expect.objectContaining({ kind: 'leg-abandoned', ready_at: T0, detail: expect.objectContaining({
