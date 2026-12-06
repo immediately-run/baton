@@ -180,20 +180,26 @@ finishing its running leg at an end station only), `detail`, `ended_at_sha` (R-B
 - Repeating the same end is answered `ok`; a different end on an ended claim is refused
   `claim-ended`.
 
-**End reasons.** This is the one list; other sections cite it.
+**End reasons.** This is the one list; other sections cite it. An API 2 session failure is
+classified by the host's lifecycle observations, not the exception text or time elapsed. A
+failure after `ready` is handled as a leg failure unless the executor reported `lost`. A
+host-side end's detail names the last setup phase or `lost`, the step if supplied, and the loss
+reason when present, masked and bounded as above. For an abandoned run the detail is on its
+history row. R-BTN-122 governs a repeated host-side end.
 
 | End | Status | When | Failed attempt |
 |---|---|---|---|
 | `done` | `completed` | the course's last leg is done: the ticket is at an end station, or the latest snapshot shows it closed as done | no |
 | `suspended:<station>` | `completed` | the holder stops at the station reached (R-BTN-40, R-BTN-71) | no |
 | `released:stale-board` | `released` | re-verification from git fails (R-BTN-5, R-BTN-34); the ticket was withdrawn or dropped from the board (R-BTN-147) | no |
-| `released:host-placement` | `released` | the executor could not place the leg or source session (R-BTN-107); the claim rests where the leg started | no |
+| `released:host-placement` | `released` | a session failed before `placed` and `ready`, or API 1 reported a placement failure (R-BTN-107); the claim rests where the leg started | no |
+| `released:host-setup` | `released` | a session failed after `placed` but before `ready`, or the executor reported `lost` after `ready` (R-BTN-107); the claim rests where the leg started | no |
 | `released:host-check` | `released` | a host check prevented the leg from running (R-BTN-107); the claim rests where the leg started | no |
 | `released:unsupported` | `released` | the reader does not support a required protocol entry; the claim rests where the leg started, and a run already started still counts for `max_runs` (R-BTN-63) | yes, retried (R-BTN-23) |
 | `released:cannot-finish:transient` | `released` | the environment failed; also an untyped exception, a retryable course `interrupt` type, a `close` that failed three times (R-BTN-72), a session that could not be reattached, an invalid blocked end (R-BTN-126) | yes |
 | `released:cannot-finish:contract-output` | `released` | a leg's output failed its schema, its station's entry (R-BTN-82, R-BTN-109), or its course's output contract; held at once | yes |
 | `released:cannot-finish:capability` | `released` | the ticket needs what no eligible runner holds; the ticket is held at once, `non-retryable:capability` | yes |
-| `released:cannot-finish:spec` | `released` | the ticket or its course contradicts itself; also a non-retryable course `interrupt` type; held at once, `non-retryable:spec` | yes |
+| `released:cannot-finish:spec` | `released` | the ticket or its course contradicts itself; also a non-retryable course `interrupt` type; R-BTN-122 holds it `non-retryable:spec` | as R-BTN-122 counts |
 | `released:cannot-finish:blocked` | `released` | the leg reports a refusal it cannot remedy by retrying; held at once (R-BTN-122) | yes |
 | `released:cannot-finish:contract-input` | `released` | an input failed its schema; held at once, raises `baton.contract` (R-BTN-82) | no |
 | `released:lease-lost` | `released` | the holder's lease lapsed (R-BTN-6) | yes, once per distinct runner per ticket and leg |
@@ -228,10 +234,17 @@ finishing its running leg at an end station only), `detail`, `ended_at_sha` (R-B
 
 ### 9.5 Reaping and the fence
 
-- **Reaping** (unnumbered). Baton records service from successful requests (including
-  not-modified replies) and committed reaper turns, at most once per alarm period. When the
-  gap still exceeds the runner's lease after subtracting the sampling period, Baton gives
-  its active non-legacy claims a full lease from recovery for silence
+- **Reaping** (unnumbered). Baton tracks the exact last service time in memory, from requests
+  reaching an unsealed Baton's routes (other than sync-wanted polls) and committed reaper turns.
+  It persists a timestamp sample at most once per alarm period and marks it uncertain once,
+  on the first newer service in that window. After a restart, an exact sample gives the gap
+  exactly; an uncertain one, or one that predates this tracking, bounds it between the time
+  since the end of the sampling window and the time since the sample. When the gap certainly
+  exceeds the runner's lease, Baton gives its active non-legacy claims a full lease from
+  recovery; when it only may exceed it, the grace is capped at one sampling period from
+  recovery, so a dead runner's claim is reaped at most that late and a held claim has that long
+  to deliver its end. Baton applies either before serving the request or running the reaper.
+  That grace applies to silence
   reaping. The alarm reaps once a full lease has passed since the later of the runner's
   `last_seen_at` and the claim's recovery, if any. Recovery does not record a heartbeat or
   change a pending fence. A silence reap makes the claim `reaped` and its pending and delivered

@@ -386,11 +386,20 @@ describe('baton repo init writes .dibber/config.json: Baton is Dibber\'s coordin
       prefix: 'FLDH',
       coordinator: { next: ['npx', '--yes', `@immediately-run/baton@${version}`, 'tickets', 'next', 'ticket-<prefix>', '--coordinator'] },
     });
-    expect(said).toContain('baton: .dibber/config.json — written: Dibber writes the ticket files, Baton gives their numbers (coordinator)');
+    expect(said).toContain('baton: .dibber/config.json — written: Dibber writes the ticket files, Baton gives their ids (coordinator)');
     // A second init changes nothing and says nothing of it.
     const again: string[] = [];
     await initMain(['--course', 'create-pr'], { root: dir, log: (l) => again.push(l) });
     expect(again.filter((l) => l.includes('.dibber'))).toEqual([]);
+    expect(said.filter((l) => l.includes('pins dibber'))).toEqual([]);
+  }, 60_000);
+
+  it('says so when .baton/baton.json pins a dibber that refuses the coordinator\'s whole id (B-512)', async () => {
+    const dir = initRepo({ dibber: '0.5.0' });
+    const { initMain } = await CLI_MODULE();
+    const said: string[] = [];
+    await initMain(['--course', 'create-pr'], { root: dir, log: (l) => said.push(l) });
+    expect(said).toContain("baton: .baton/baton.json pins dibber 0.5.0, which refuses the whole id Baton's coordinator prints — pin 0.6.0 or later (or drop the setting for this release's 0.7.1), or dibber new fails");
   }, 60_000);
 
   it('over an existing file it adds what is missing, keeps every value and names a disagreement', async () => {
@@ -401,7 +410,7 @@ describe('baton repo init writes .dibber/config.json: Baton is Dibber\'s coordin
     const said: string[] = [];
     await initMain(['--course', 'create-pr'], { root: dir, log: (l) => said.push(l) });
     expect(config(dir)).toMatchObject({ store: 'tickets', ids: 'numeric', mine: true, prefix: 'FLDH', coordinator: { next: expect.arrayContaining(['ticket-<prefix>', '--coordinator']) } });
-    expect(said).toContain('baton: .dibber/config.json — added prefix, coordinator: Dibber writes the ticket files, Baton gives their numbers (coordinator)');
+    expect(said).toContain('baton: .dibber/config.json — added prefix, coordinator: Dibber writes the ticket files, Baton gives their ids (coordinator)');
     expect(said).toContain('baton: .dibber/config.json kept — its store is "tickets", .baton/baton.json says "roadmap"');
     // A coordinator of the repository's own is kept as written.
     writeFileSync(join(dir, '.dibber', 'config.json'), JSON.stringify({ store: 'roadmap', prefix: 'FLDH', coordinator: { next: ['node', 'cli/baton.mjs', 'tickets', 'next', 'ticket-<prefix>', '--coordinator'] } }));
@@ -417,13 +426,20 @@ describe('baton repo init writes .dibber/config.json: Baton is Dibber\'s coordin
 describe('the dibber a leg runs: pinned, never a command a ticket names (B-326)', () => {
   it('the setting pins a release version; the host\'s BATON_DIBBER wins; anything else is refused', async () => {
     const { DIBBER_VERSION, dibberVersion, dibberWords } = await import('../../src/defaults/dibber');
-    expect(DIBBER_VERSION).toBe('0.4.0');
-    expect(dibberWords({}, {})).toEqual(['npx', '--yes', '@immediately-run/dibber@0.4.0']);
+    expect(DIBBER_VERSION).toBe('0.7.1');
+    expect(dibberWords({}, {})).toEqual(['npx', '--yes', '@immediately-run/dibber@0.7.1']);
     expect(dibberWords({ dibber: '0.5.1-rc.0' }, {})).toEqual(['npx', '--yes', '@immediately-run/dibber@0.5.1-rc.0']);
     expect(dibberWords({ dibber: '0.4.0' }, { BATON_DIBBER: "node '/opt/dibber/bin/dibber.mjs'" })).toEqual(['node', '/opt/dibber/bin/dibber.mjs']);
     for (const bad of ['latest', '0.4.0; rm -rf /', '../dibber', 4, '0.4']) {
       expect(() => dibberVersion({ dibber: bad })).toThrow("it pins @immediately-run/dibber, it never names a command");
     }
+  });
+
+  it('notes a pin older than the first dibber that takes the coordinator\'s whole id (B-512)', async () => {
+    const { DIBBER_WHOLE_IDS, dibberPinNote } = await import('../../src/defaults/dibber');
+    expect(DIBBER_WHOLE_IDS).toBe('0.6.0');
+    for (const old of ['0.4.0', '0.5.9', '0.5.0-rc.1']) expect(dibberPinNote({ dibber: old })).toMatch(/^\.baton\/baton\.json pins dibber /);
+    for (const ok of [undefined, '0.6.0', '0.6.1', '1.0.0', '0.6.0-rc.1', 'latest']) expect(dibberPinNote({ dibber: ok })).toBeNull();
   });
 });
 
