@@ -245,6 +245,10 @@ Not built either, each a design its rule below still states:
     `last_error_type`. The row resets — `attempts` to 0, `retry_after` cleared — when a run of the
     leg reaches one of its outcomes (a finishing `advance` or an `end: done` reporting it, or a fact arrival of it)
     and when a hold is lifted.
+  - **Executor failures.** Host placement and setup ends do not spend a retry (§9.4). If the
+    same runner next ends the same ticket and leg host-side after a recovery probe or another
+    ticket's session reached `ready`, it reports `released:cannot-finish:transient` instead.
+    A successful leg clears that runner's record for the ticket and leg.
   - **Policy.** A leg may carry a retry policy:
 
     ```json
