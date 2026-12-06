@@ -967,7 +967,7 @@ describe('baton repo init, through the built CLI', () => {
         try {
           const context = sourceContext(loaded);
           expect(context).not.toHaveProperty('graph');
-          expect(context.fetched_course?.blobs).toHaveProperty(['course.json']);
+          expect(context).toMatchObject({ fetched_course: { blobs: { 'course.json': expect.any(String) } } });
           for (const run of [3, 8]) {
             const ctx = { ...context, ticket: { id: 'A-1' }, checkout: home, snapshot: { sha }, leg: 'review', run };
             const result = spawnSync(process.execPath, [join(ROOT, 'src/runner/legProcess.mjs'), 'run', loaded.scripts.get('review')!], {
