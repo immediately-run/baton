@@ -8,6 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { call as hostCall } from '#host';
 import { gitText } from '../../src/defaults/git.mjs';
 import { CREATE_PR_COURSE, stationsPr } from '../../src/defaults/course-pr';
+import { BUILT_INS } from '../../src/defaults/courses';
+import { writeStub } from '../../src/defaults/stubs';
 import { commitsOf, type RecordedLeg } from '../../src/defaults/pr-markers';
 import type { SourceTicket } from '../../src/defaults/tickets-markdown';
 import { syncMain } from '../../src/defaults/sync';
@@ -70,7 +72,7 @@ async function stub(leg: 'implement' | 'run-tests' | 'fix' | 'merge', station = 
 }
 const gate = () => stub('run-tests');
 
-async function setup(forgeAtHome = false, reviewLimit?: number, mixed = false) {
+async function setup(forgeAtHome = false, reviewLimit?: number, mixed = false, timeoutReruns?: boolean) {
   time = Date.now();
   await setClock(time);
   dir = mkdtempSync(join(tmpdir(), 'baton-create-pr-forge-'));
@@ -103,6 +105,10 @@ async function setup(forgeAtHome = false, reviewLimit?: number, mixed = false) {
   gitText(dir, 'clone', '-q', remote, home);
   identity(home);
   cpSync(join(source, coursePath), join(home, coursePath), { recursive: true });
+  if (timeoutReruns != null) {
+    const builtIn = BUILT_INS.find(({ id }) => id === 'create-pr')!;
+    for (const leg of ['run-tests', 'merge']) await writeStub(builtIn, leg, join(home, coursePath, `legs/${leg}.mjs`));
+  }
   // Baton's own course makes one review pass until the pinned executor can run two; the shipped
   // default makes two, and these tests cover that run (S-BTN-370).
   const courseFile = join(home, coursePath, 'course.json');
@@ -111,7 +117,9 @@ async function setup(forgeAtHome = false, reviewLimit?: number, mixed = false) {
   if (reviewLimit != null) course.legs.review.max_runs = reviewLimit;
   writeFileSync(courseFile, `${JSON.stringify(course, null, 2)}\n`);
   writeFileSync(join(home, '.baton/baton.json'), JSON.stringify({
-    items: 'tickets', ticket_prefix: 'T', default_course: 'create-pr', courses: config.courses,
+    items: 'tickets', ticket_prefix: 'T', default_course: 'create-pr', courses: config.courses.map((entry) => ({
+      ...entry, test_rerun: timeoutReruns ? { timeout: 'Test timed out in \\d+ms' } : undefined,
+    })),
     agent_command: `node '${join(fixture, 'agent.mjs')}'`, repos: { code: CODE_REPO },
   }));
   mkdirSync(join(home, 'tickets'));
@@ -714,6 +722,91 @@ describe('S-BTN-380: a fix retests a candidate that moved since its red, against
     const { outcome, log } = await run('fix');
     expect(outcome, log.join('\n')).toMatchObject({ end_reason: refused });
     expect(log.join('\n')).toContain('the fix leg pushed nothing');
+  });
+});
+
+describe('S-BTN-382: the host-flaky test gate', () => {
+  const invocations = () => readFileSync(join(dir, 'suite-calls'), 'utf8').trimEnd().split('\n').map((line) => JSON.parse(line));
+
+  function suite(mode: string, ref = branch) {
+    const cases = Array.from({ length: mode === 'six' ? 6 : 2 }, (_, i) =>
+      `<testcase file="case-${i}.test.js"><failure message="${mode === 'mixed' && i === 1 ? 'Assertion failed' : 'Test timed out in 30000ms'}"/></testcase>`);
+    const xml = `<testsuites failures="${cases.length}"><testsuite>${cases.join('')}</testsuite></testsuites>`;
+    const files = Object.fromEntries(cases.map((_, i) => [`case-${i}.test.js`, '// fixture\n']));
+    pushFiles(ref, {
+      ...files, 'stale.xml': xml,
+      'package.json': '{"scripts":{"test":"node suite.cjs"}}',
+      'suite.cjs': `
+        const { appendFileSync, writeFileSync, existsSync } = require('node:fs');
+        const args = process.argv.slice(2);
+        const path = process.env.BATON_TEST_REPORT;
+        appendFileSync(${JSON.stringify(join(dir, 'suite-calls'))}, JSON.stringify({ args, fresh: path ? !existsSync(path) : null }) + '\\n');
+        if (args.length) process.exit(${mode === 'rerun-red' ? 1 : 0});
+        if (path && ${!['missing', 'stale'].includes(mode)}) writeFileSync(path, ${JSON.stringify(xml)});
+        process.exit(1);
+      `,
+    });
+  }
+
+  it('records both passing reruns on the marker and the run, then queues review', async () => {
+    await setup(true, 3, false, true);
+    suite('timeout');
+    readPrHead();
+    await sync();
+    expect((await run('implement')).outcome).toMatchObject({ end_reason: 'suspended:pr-open' });
+    await sync();
+    const result = await run('run-tests');
+    expect(result.outcome, result.log.join('\n')).toMatchObject({ end_reason: 'suspended:pr-open' });
+    const message = gitText(remote, 'show', '-s', '--format=%B', branch);
+    expect(message).toContain('Baton-Tests: green');
+    expect(message).toMatch(/Baton-Tests-Host-Flaky: case-0\.test\.js [\d.]+ case-1\.test\.js [\d.]+/);
+    const host = /^Baton-Tests-Host: (.+)$/m.exec(message)?.[1];
+    const [output] = await rows<{ value_json: string }>('SELECT value_json FROM leg_outputs WHERE ticket_id = ? AND name = ?', ticket, 'host-flaky');
+    expect(host).toBe('vm-a');
+    expect(JSON.parse(output.value_json)).toEqual({ host, files: [
+      { file: 'case-0.test.js', seconds: expect.any(Number) }, { file: 'case-1.test.js', seconds: expect.any(Number) },
+    ] });
+    expect(invocations()).toEqual([{ args: [], fresh: true }, { args: ['./case-0.test.js'], fresh: null }, { args: ['./case-1.test.js'], fresh: null }]);
+    readPrHead();
+    await sync();
+    expect(await station()).toEqual({ station: 'pr-open', next_leg: 'review' });
+  });
+
+  it.each([
+    ['mixed', true, 1], ['rerun-red', true, 2], ['six', true, 1], ['missing', true, 1],
+    ['stale', true, 1], ['timeout', false, 1], ['deadline', true, 1],
+  ] as const)('leaves %s red (opt-in %s)', async (mode, optIn, calls) => {
+    await setup(false, undefined, false, optIn);
+    if (mode === 'stale') {
+      const stale = join(dir, 'old.xml');
+      writeFileSync(stale, '<testsuite><testcase file="case-0.test.js"><failure message="Test timed out in 30000ms"/></testcase></testsuite>');
+      vi.stubEnv('BATON_TEST_REPORT', stale);
+    }
+    suite(mode);
+    const result = await stub('run-tests', 'pr-open', false, undefined, 'main',
+      mode === 'deadline' ? { deadline_at: Date.now() + 60_000 } : {});
+    expect(result).toMatchObject({ tests: 'red', next: 'fix' });
+    expect(result.outputs).toBeUndefined();
+    expect(invocations()).toHaveLength(calls);
+    expect(invocations()[0]).toEqual({ args: [], fresh: optIn ? true : null });
+  });
+
+  it('refuses to merge on matching timeouts without setting the report path or rerunning', async () => {
+    await setup(true, 3, false, true);
+    await review('approve', async () => {
+      await sync();
+      expect((await run('implement')).outcome).toMatchObject({ end_reason: 'suspended:pr-open' });
+      await sync();
+      expect((await run('run-tests')).outcome).toMatchObject({ end_reason: 'suspended:pr-open' });
+      readPrHead();
+      await sync();
+    });
+    suite('timeout', 'main');
+    const merge = await run('merge');
+    expect(merge.outcome, merge.log.join('\n')).toMatchObject({ end_reason: refused });
+    expect(merge.log.join('\n')).toContain('refusing to merge: npm run test exited 1');
+    expect(forge!.merge.attempts).toBe(0);
+    expect(invocations()).toEqual([{ args: [], fresh: null }]);
   });
 });
 

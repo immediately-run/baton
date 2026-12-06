@@ -143,7 +143,7 @@ interface LegExecution {
 }
 
 type ClaimOptions = Pick<RunnerOptions, 'api' | 'home' | 'repository' | 'courses' | 'fetch' |
-  'stateFile' | 'bounds' | 'queue' | 'agentCommand' | 'agentActivity' | 'maskEnv' | 'signalGraceMs' | 'auditRefs'> & {
+  'stateFile' | 'bounds' | 'queue' | 'agentCommand' | 'agentActivity' | 'maskEnv' | 'signalGraceMs' | 'auditRefs'> & Partial<Pick<RunnerOptions, 'hostname'>> & {
   beatEvery: number;
   homeScope: readonly string[];
   verbose: boolean;
@@ -315,6 +315,7 @@ export class ClaimRun {
   /** R-BTN-202: the provenance the call that finishes the preworked leg carries, once. */
   localOrder: { by: string; ran_at: string } | null = null;
   private claimBrief: Pick<Brief, 'course' | 'scope' | 'check'> | null = null;
+  private advanceSentAt?: number;
 
   constructor(
     readonly checkout: string,
@@ -1059,6 +1060,7 @@ export class ClaimRun {
       return { outcome: { kind: 'contract-input', detail: failureDetail(msg(e), this.legSecrets) }, pre: null, ctx: {}, script: null, run };
     }
     const ordinaryFile = course.graph.legs.get(legName)?.readsOnly ? null : ticketFile;
+    const duration = course.graph.legs.get(legName)?.maxDuration;
     const ctx: Record<string, unknown> = resuming ? resuming.ctx : {
       inputs,
       ticket: { id: ticket, path: claim.path ?? null, home: this.o.repository, ...(typeof claim.version === 'string' && claim.version !== '' ? { version: claim.version } : {}), ...(ordinaryFile != null ? { file: ordinaryFile } : {}) },
@@ -1066,6 +1068,10 @@ export class ClaimRun {
       // B-311: a reconcile leg's displaced leg and the evidence Baton captured for it.
       ...(typeof claim.displaced === 'string' ? { displaced: claim.displaced, evidence: claim.evidence ?? [] } : {}),
       leg: legName, run, ...(runId ? { run_id: runId } : {}),
+      runner_host: this.o.hostname,
+      // Conservative budget for a stub about to start optional work: the server arms
+      // max_duration no earlier than the advance request, not when the stub starts.
+      ...(this.advanceSentAt != null && duration != null ? { deadline_at: this.advanceSentAt + duration * 1000 } : {}),
       // B-433: the blind passes this run makes in parallel inside its one session, when several.
       ...(passesOf(course.graph.legs.get(legName), run) > 1 ? { passes: passesOf(course.graph.legs.get(legName), run) } : {}),
       snapshot: { sha: claim.snapshot_sha, path: gitPath, next: nextLegs },
@@ -1357,6 +1363,7 @@ export class ClaimRun {
     const expired = () => ({ deadline: true as const, settle: { end_reason: `suspended:${fallbackStation}`, reached: fallbackStation, next: body.leg } });
     if (this.pastRunDeadline()) return expired();
     try {
+      this.advanceSentAt = this.o.now();
       const answer = await this.o.api.advance(claimId, { ...body, ...(until != null ? { start_before: until } : {}) });
       if (body.local_order) this.localOrder = null;
       return answer;

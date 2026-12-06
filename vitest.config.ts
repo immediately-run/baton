@@ -5,6 +5,7 @@
 // wrangler.toml has no BATON_TEST_BINDINGS, so the deployed Worker never trusts them, and a
 // local start refuses them (src/local/main.ts).
 import { configDefaults, defineConfig, type Plugin } from 'vitest/config';
+import { JUnitReporter, type Reporter } from 'vitest/node';
 import { cloudflareTest } from '@cloudflare/vitest-plugin';
 import { exportJWK, generateKeyPair } from 'jose';
 import { createHash } from 'node:crypto';
@@ -159,8 +160,25 @@ const bindings = {
  *  assertion reads this: a hung test fails later, not never. */
 const testTimeout = 30_000;
 
+const reportFile = process.env.BATON_TEST_REPORT;
+// Vitest's JUnit report only enumerates test cases. Do not offer a partial verdict on a
+// run with an unhandled error as well as a reported timeout.
+function gateReport(outputFile: string): Reporter {
+  const junit = new JUnitReporter({ outputFile, addFileAttribute: true, includeConsoleOutput: false });
+  return {
+    async onTestRunEnd(modules, errors, reason) {
+      if (errors.length || reason === 'interrupted') return;
+      await junit.onInit(context);
+      await junit.onTestRunEnd(modules);
+    },
+    onInit(ctx) { context = ctx; },
+  };
+  let context: Parameters<JUnitReporter['onInit']>[0];
+}
+
 export default defineConfig({
   test: {
+    ...(reportFile ? { reporters: ['default', gateReport(reportFile)] } : {}),
     projects: [
       {
         // B-91: `testVars` — the same vars, no seeded owner keys, and the test Access audience
