@@ -58,7 +58,14 @@ describe(`S-BTN-56 repository notifications (${HOST})`, () => {
       expect(await keyCall(owner, `/v1/owner/${repository}/settings`, { code_repos: [
         { path: 'test/code', forge: 'github', host: 'code.test', repo_id: '43', owner_id: '1' },
         { path: 'test/tea-code', forge: 'gitea', host: 'tea.test', repo_id: '44', owner_id: '1' },
+        { path: 'test/default-port', host: 'github.com:443', repo_id: '45', owner_id: '1' },
+        { path: 'test/other-port', host: 'github.com:8443', repo_id: '46', owner_id: '1' },
       ] }, 'PUT')).toMatchObject({ status: 200 });
+      expect((await notify('non-default-port', 'dev', undefined, 46)).status).toBe(204);
+      expect(await wants()).toEqual([]);
+      expect((await notify('default-port', 'dev', undefined, 45)).status).toBe(204);
+      expect(await wants()).toEqual([{ id: repository }]);
+      await clearSyncWant(repository);
       const code = createFixture('github', 'test/renamed-code', 43, 'dev', 'same-delivery-id');
       code.headers.set('X-Forwarded-Host', 'code.test');
       expect((await call(`/v1/forges/${repository}/notify`, await signedNotification(code, `${repository}-test-secret`))).status).toBe(204);

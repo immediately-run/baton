@@ -228,6 +228,9 @@ function namesHome(d: Delivery, r: Pick<Registered, 'github' | 'forge_repo_id'>)
   return r.forge_repo_id != null ? d.repository_id === r.forge_repo_id : d.repository.toLowerCase() === r.github.toLowerCase();
 }
 
+// Match by HTTPS authority, including for stored code_repos that spell out :443.
+const httpsAuthority = (host: string) => URL.parse(`https://${host}`)?.host;
+
 /** What the core does with a delivery. */
 export type DeliveryOutcome =
   | { outcome: 'duplicate' }
@@ -259,12 +262,13 @@ export class Webhooks {
        FROM repositories WHERE id = ? AND retired_at IS NULL AND web_base IS NOT NULL`, repository)[0];
     if (!r) return;
     const homeHost = new URL(r.web_base).host;
-    const sourceHost = host ?? homeHost;
+    const sourceHost = host === null ? homeHost : httpsAuthority(host);
+    if (!sourceHost) return;
     const homeOrigin = forge === r.forge && sourceHost === homeHost;
     if (host === null && !homeOrigin) return;
     const home = homeOrigin && (r.forge_repo_id !== null || r.legacy_webhook_path === 1) && namesHome(d, r);
-    if (!home && !this.rows(`SELECT 1 FROM code_repos WHERE repository_id = ? AND forge = ? AND host = ? AND repo_id = ?`,
-      repository, forge, sourceHost, d.repository_id).length) return;
+    if (!home && !this.rows<{ host: string }>(`SELECT host FROM code_repos WHERE repository_id = ? AND forge = ? AND repo_id = ?`,
+      repository, forge, d.repository_id).some((entry) => httpsAuthority(entry.host) === sourceHost)) return;
     // Namespace receipts by route and source; forge hosts can issue the same delivery id.
     if (!this.rememberDelivery(JSON.stringify([repository, forge, sourceHost, d.id]), this.c.now())) return;
     if ((homeOrigin && isMirrorPush(d, r.mirror_pusher)) || (home && this.ownWorkflow(d, r))) return;

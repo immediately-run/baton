@@ -154,7 +154,7 @@ const bindings = {
     'hook-lab': { forge: 'gitlab', webhook: 'hook-lab-test-secret' },
     'hook-tea': { forge: 'gitea', webhook: 'hook-tea-test-secret' },
     'hook-gh': { forge: 'github', webhook: 'hook-gh-test-secret', webhook_sources: [
-      { forge: 'github', host: 'code.test', webhook: 'code-test-secret' },
+      { forge: 'github', host: 'code.test:443', webhook: 'code-test-secret' },
       { forge: 'gitea', host: 'tea.test', webhook: 'other-forge-test-secret' },
     ] },
   }),
