@@ -29,7 +29,7 @@ is stale. Never edit it by hand.
 | | 3.1 The registry | R-BTN-47, R-BTN-92, R-BTN-138, R-BTN-61 |
 | | 3.2 Who may post a board | R-BTN-93, R-BTN-15, R-BTN-156 |
 | | 3.3 Triggering a sync | R-BTN-94, R-BTN-73, R-BTN-95, R-BTN-105 |
-| | 3.4 Reading the forge | R-BTN-96, R-BTN-139, R-BTN-140, R-BTN-141 |
+| | 3.4 Reading the forge | R-BTN-96, R-BTN-369, R-BTN-139, R-BTN-140, R-BTN-141 |
 | [`04-tickets-syncs-board.md`](BATON_SPEC/04-tickets-syncs-board.md) | **4. Tickets, syncs and the board** | — |
 | | 4.1 The `.baton/` folder and the registry | R-BTN-51, R-BTN-48 |
 | | 4.2 What a sync runs | R-BTN-74, R-BTN-203 |
@@ -253,7 +253,7 @@ is stale. Never edit it by hand.
 | R-BTN-136 | the operator; configuration, secrets and administrators per tenant | [`02-deployments.md`](BATON_SPEC/02-deployments.md) | built | B-369 | `src/shell/secretFiles.mjs` | `test/unit/secret-rotation.test.ts`, `test/unit/seed-owners.test.ts` |
 | R-BTN-137 | a credential is valid in one tenant; a key in two tenants is two keys | [`02-deployments.md`](BATON_SPEC/02-deployments.md) | built | — | `cli/baton.mjs`, `src/client/config.mjs`, `src/core/claims.ts`, `src/core/gates.ts`, `src/core/resources.ts`, `src/core/validate.ts`, `src/defaults/homes.ts`, `src/migrations/0030_capacity_seats.sql` | `test/integration/S-BTN-225.homes.test.ts` |
 | R-BTN-138 | a forge repository is named by its immutable ids | [`03-repositories-and-forges.md`](BATON_SPEC/03-repositories-and-forges.md) | built | B-45 | `cli/baton.mjs`, `src/core/admin.ts`, `src/core/claims.ts`, `src/core/codeRepos.ts`, `src/core/registry.ts`, `src/core/validate.ts`, `src/defaults/facts.ts`, `src/defaults/forges/github-facts.ts`, `src/defaults/forges/index.ts`, `src/defaults/forges/rest-facts.ts`, `src/migrations/0039_cross_host_code_repos.sql`, `src/migrations/0050_retirement.sql` | `test/integration/S-BTN-198.retirement.test.ts`, `test/integration/S-BTN-214.local-home.test.ts`, `test/integration/S-BTN-216.ids-decide.test.ts` |
-| R-BTN-139 | on a forge, only pushers' writes count | [`03-repositories-and-forges.md`](BATON_SPEC/03-repositories-and-forges.md) | built | B-46, B-119 | `cli/baton.mjs`, `src/core/admin.ts`, `src/core/codeRepos.ts`, `src/defaults/course-pr.ts`, `src/defaults/facts.ts`, `src/defaults/forges/github-comment.ts`, `src/defaults/forges/github-facts.ts`, `src/defaults/forges/rest-facts.ts`, `src/defaults/sync.ts`, `src/migrations/0039_cross_host_code_repos.sql` | `test/integration/S-BTN-106.cross-repo-prs.test.ts`, `test/integration/S-BTN-214.local-home.test.ts`, `test/integration/S-BTN-215.code-repos-settings.test.ts`, `test/integration/S-BTN-217.cross-host-pushers.test.ts`, `test/integration/S-BTN-309.outside-work.test.ts`, `test/integration/S-BTN-67.person-legs.test.ts`, `test/integration/create-pr-forge.test.ts`, `test/unit/cli.test.ts`, `test/unit/course-pr.test.ts`, `test/unit/defaults-cli.test.ts`, `test/unit/tickets-check.test.ts` |
+| R-BTN-139 | on a forge, only pushers' writes count | [`03-repositories-and-forges.md`](BATON_SPEC/03-repositories-and-forges.md) | partly | B-46, B-119, B-506 | `cli/baton.mjs`, `src/core/admin.ts`, `src/core/codeRepos.ts`, `src/defaults/course-pr.ts`, `src/defaults/facts.ts`, `src/defaults/forges/github-comment.ts`, `src/defaults/forges/github-facts.ts`, `src/defaults/forges/rest-facts.ts`, `src/defaults/sync.ts`, `src/migrations/0039_cross_host_code_repos.sql` | `test/integration/S-BTN-106.cross-repo-prs.test.ts`, `test/integration/S-BTN-214.local-home.test.ts`, `test/integration/S-BTN-215.code-repos-settings.test.ts`, `test/integration/S-BTN-217.cross-host-pushers.test.ts`, `test/integration/S-BTN-309.outside-work.test.ts`, `test/integration/S-BTN-67.person-legs.test.ts`, `test/integration/create-pr-forge.test.ts`, `test/unit/cli.test.ts`, `test/unit/course-pr.test.ts`, `test/unit/defaults-cli.test.ts`, `test/unit/tickets-check.test.ts` |
 | R-BTN-140 | code repositories are the owners' list | [`03-repositories-and-forges.md`](BATON_SPEC/03-repositories-and-forges.md) | built | — | `cli/baton.mjs`, `src/core/admin.ts`, `src/core/blocks.ts`, `src/core/claims.ts`, `src/core/codeRepos.ts`, `src/core/contracts.ts`, `src/core/dependencies.ts`, `src/core/reads/credentials.ts`, `src/core/routes/owner.ts`, `src/core/routes/sync.ts`, `src/core/runnerApi.ts`, `src/core/scope.ts`, `src/dashboard/screens/governance/GovernanceScreens.tsx`, `src/defaults/course-pr.ts`, `src/defaults/forges/facts.ts`, `src/defaults/sync.ts`, `src/migrations/0039_cross_host_code_repos.sql`, `src/migrations/0062_dependency_consents.sql`, `src/runner/replay.ts` | `test/integration/S-BTN-106.cross-repo-prs.test.ts`, `test/integration/S-BTN-214.local-home.test.ts`, `test/integration/S-BTN-215.code-repos-settings.test.ts`, `test/integration/S-BTN-216.ids-decide.test.ts`, `test/integration/S-BTN-241.cross-repo-dependencies.test.ts`, `test/integration/S-BTN-295.credentials-read.test.ts`, `test/unit/cli.test.ts`, `test/unit/course-pr.test.ts`, `test/unit/defaults-cli.test.ts`, `test/unit/forge.test.ts`, `test/unit/policy.test.ts` |
 | R-BTN-141 | a branch pattern's grammar and reach | [`03-repositories-and-forges.md`](BATON_SPEC/03-repositories-and-forges.md) | partly | B-46, B-141 | — | — |
 | R-BTN-142 | bars and renames | [`05-courses.md`](BATON_SPEC/05-courses.md) | built | — | `src/core/courses.ts` | `test/integration/S-BTN-37.course-renames.test.ts`, `test/integration/S-BTN-41.runner.test.ts` |
@@ -309,6 +309,7 @@ is stale. Never edit it by hand.
 | R-BTN-204 | repository members | [`11-people.md`](BATON_SPEC/11-people.md) | specified | B-338 | — | — |
 | R-BTN-205 | the selector chooses the next leg | [`05-courses.md`](BATON_SPEC/05-courses.md) | specified | B-352, B-353, B-354, B-355, B-356 | — | `test/integration/S-BTN-312.missing-next.test.ts` |
 | R-BTN-368 | release soak | [`11-people.md`](BATON_SPEC/11-people.md) | built | — | `src/core/soak.ts` | `test/integration/S-BTN-368.soak.test.ts`, `test/unit/soak-cli.test.ts` |
+| R-BTN-369 | a runner's host may route the CLI's forge requests | [`03-repositories-and-forges.md`](BATON_SPEC/03-repositories-and-forges.md) | specified | B-504, B-505 | — | — |
 
 ## Scenarios
 
@@ -540,10 +541,13 @@ is stale. Never edit it by hand.
 | S-BTN-379 | a closed forge connection | [`15-verification.md`](BATON_SPEC/15-verification.md) |
 | S-BTN-380 | a red tree moved | [`15-verification.md`](BATON_SPEC/15-verification.md) |
 | S-BTN-384 | executor lifecycle | [`15-verification.md`](BATON_SPEC/15-verification.md) |
-| S-BTN-385 | a question from a leg's output | [`15-verification.md`](BATON_SPEC/15-verification.md) |
-| S-BTN-386 | an arrival that queues nothing | [`15-verification.md`](BATON_SPEC/15-verification.md) |
-| S-BTN-387 | a leg that needs a person | [`15-verification.md`](BATON_SPEC/15-verification.md) |
-| S-BTN-388 | no posted decisions | [`15-verification.md`](BATON_SPEC/15-verification.md) |
+| S-BTN-386 | a host-routed forge | [`15-verification.md`](BATON_SPEC/15-verification.md) |
+| S-BTN-387 | a host-routed forge's git | [`15-verification.md`](BATON_SPEC/15-verification.md) |
+| S-BTN-388 | no witness comment | [`15-verification.md`](BATON_SPEC/15-verification.md) |
+| S-BTN-389 | a question from a leg's output | [`15-verification.md`](BATON_SPEC/15-verification.md) |
+| S-BTN-390 | an arrival that queues nothing | [`15-verification.md`](BATON_SPEC/15-verification.md) |
+| S-BTN-391 | a leg that needs a person | [`15-verification.md`](BATON_SPEC/15-verification.md) |
+| S-BTN-392 | no posted decisions | [`15-verification.md`](BATON_SPEC/15-verification.md) |
 
 ## Gates
 
