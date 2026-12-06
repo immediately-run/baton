@@ -150,7 +150,10 @@ with no next leg. Baton queues `decide` in the transaction that accepts the arri
 runs before the question exists. Any other leg that ends at `reviewed`, `fixed` or `adjudicated`
 naming no next leg queues `decide` as well, asking "what next?"
 ([R-BTN-83](../spec/BATON_SPEC/05-courses.md#sec-5-3)), so the ticket never reads as closed
-there. B-231's no-push check still blocks a fix that had ordinary
+there. `fix` declares `"needs_person": "decide"`: a fix that needs the owner's answer and cannot
+get it in its session ends with `error.needs-person` and the question as the end's detail, rather
+than noting the question in the PR body and proceeding; Baton queues `decide` with that question
+([R-BTN-195](../spec/BATON_SPEC/07-conditions.md#sec-7-1)). B-231's no-push check still blocks a fix that had ordinary
 findings to address and addressed none.
 
 ```json

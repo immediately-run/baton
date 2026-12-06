@@ -24,7 +24,7 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
   leg's finishing result may name a person leg as its next leg, which Baton queues with
   `next_source: baton` and never offers to a runner), R-BTN-83 (the only next leg a result may
   name is a person's; an arrival that queues nothing queues the station's person leg), R-BTN-72
-  (likewise), §4.4 (which questions are stored is R-BTN-116's) and §5.2's
+  (likewise), R-BTN-195 (`needs_person`), §4.4 (which questions are stored is R-BTN-116's) and §5.2's
   course-file table; `create-pr` gains the person leg `decide` under R-BTN-131
   (`docs/standard-courses.mdx`). The proposal is
   [`spec/proposals/owner-question-routing.md`](proposals/owner-question-routing.md). The owner's
@@ -33,7 +33,9 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
   `adjudicated`, with no park option); D2 "No expiry (Recommended)"; D3 "Allow it now
   (Recommended)"; D4 "Queue the person leg (Recommended)" (R-BTN-83's arrival that queues
   nothing queues the course's person leg from that station, and otherwise raises
-  `baton.missing-next`, which no rule had named). The result-named person leg is the interim
+  `baton.missing-next`, which no rule had named); D5 "Build Part 4 now (Recommended)" (R-BTN-195:
+  a leg's `needs_person` routes its `error.needs-person` to that person's leg, the end's `detail`
+  as the question; `create-pr`'s `fix` declares `decide`). The result-named person leg is the interim
   before the selector: it retires when R-BTN-205 is built (B-351).
 - **2026-12-06 — Claim check verdicts and the forge-check policy knob leave (B-503).**
   Rules changed: R-BTN-153 (advance and end ignore legacy `exit_status`) and R-BTN-188 (current policy reads omit

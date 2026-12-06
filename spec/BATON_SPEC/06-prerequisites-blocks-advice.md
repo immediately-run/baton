@@ -316,7 +316,8 @@ Not built, each a design its rule below still states:
   - **Expiry.** A person's leg may carry `"expires": {"after_s": <n>, "reached": <outcome>}`
     (60 s–30 d). The instant is set when the person leg becomes the queued leg — at the verdict
     that queues it (R-BTN-205), at the result that names it, at an arrival that queues nothing
-    (R-BTN-83), or at a route that queues it (R-BTN-83) — that moment, by Baton's clock, plus `after_s`; a person leg that is
+    (R-BTN-83), at an `error.needs-person` that queues it (R-BTN-195), or at a route that queues
+    it (R-BTN-83) — that moment, by Baton's clock, plus `after_s`; a person leg that is
     not the queued leg has no instant, and a route that queues another leg clears it. It restarts
     as R-BTN-167 says. At the instant, if the leg is still queued and unanswered, Baton applies
     the arrival at `reached` itself (R-BTN-83) under R-BTN-39's rules, a selection want following

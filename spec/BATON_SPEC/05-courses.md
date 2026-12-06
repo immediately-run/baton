@@ -126,6 +126,7 @@ Designs for this section that are not built are on the proposal page
   | `deadline_s` | leg | how long one run may take before Baton takes the claim back | R-BTN-167, R-BTN-90 |
   | `conditions` | leg | narrows the condition types it may raise (`[]`: none) | R-BTN-160 |
   | `autonomous` | leg | `true`: the leg never asks for a person | R-BTN-195 |
+  | `needs_person` | runner leg | a person's leg of the course that its `error.needs-person` queues | R-BTN-195 |
   | `reads_only` | runner leg | Boolean; `true` starts the agent in a read-only review workspace | R-BTN-183 |
   | `trusted` | runner leg | Boolean; carried to the executor as a declaration | R-BTN-107, R-BTN-182 |
   | `passes` | runner leg | `{count: 2..4, on: "first-run" \| "every-run"}`: the run makes `count` blind passes in parallel inside its one session, then one merge pass; `first-run` makes them on run 1 only, later runs making one. Absent: one pass (B-433) | R-BTN-131, R-BTN-107 |
@@ -194,7 +195,8 @@ Designs for this section that are not built are on the proposal page
     (a transition of Baton's own, under the rule that makes it: a suspension at a leg's `from`
     with runs left, R-BTN-71; a reconcile leg and its `unchanged` conclusion's displaced leg,
     R-BTN-39; a fresh question, R-BTN-64; a retry policy's `exhausted` leg, R-BTN-122; a person's
-    leg a finishing result names, R-BTN-116, or one an arrival that queues nothing queues) or
+    leg a finishing result names, R-BTN-116, one an arrival that queues nothing queues, or one a
+    leg's `error.needs-person` queues, R-BTN-195) or
     `owner` (a route, or an adopt, R-BTN-39). The
     reason is in the position's history row. An owner's route and Baton's own transitions stay
     queued until the ticket's station changes, whatever a later verdict says.

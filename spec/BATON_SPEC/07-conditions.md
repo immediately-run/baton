@@ -130,6 +130,13 @@ Not built either, each a design its rule below still states:
     leg. When the leg cannot go on without a person, it raises `error.needs-person` (R-BTN-160),
     its trace in the leg log (R-BTN-128). The executor's brief carries the flag as a hint
     (R-BTN-107).
+  - **A leg that needs a person routes to one.** A leg may declare `"needs_person": <leg>`, a
+    person's leg (R-BTN-116) of the same course. Its `error.needs-person`, raised where that
+    person's leg leaves the station the ticket rests at, ends the claim as a suspension there
+    (R-BTN-71), not a failed attempt (R-BTN-122), and queues the person's leg in the
+    transaction that accepts the end, `next_source: baton` (R-BTN-83). The question is the
+    end's `detail` (§9.4), with the person's leg's own options. Raised anywhere else, or by a
+    leg that declares no `needs_person`, it is recorded as R-BTN-160 says.
   - **The raise.** `interact` is refused on the channel with the reason when the leg is
     autonomous, has no `deadline_s` (R-BTN-167), or its run has no session link Baton holds
     (R-BTN-113). Baton sets the condition's `url` to that link, `claim_legs.session_url`, and
