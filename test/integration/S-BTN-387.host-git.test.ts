@@ -12,6 +12,7 @@ import { hostOf, slugOfUrl } from '../../src/defaults/forges/remote';
 import { fromRemote } from '../../src/defaults/forges/targets';
 import { homeOfCheckout } from '../../src/defaults/homes';
 import { prClose } from '../../src/defaults/pr-close';
+import { dependencyGitState, reconcileAnswer, verifyNoDependencyWork, type PrExec } from '../../src/defaults/pr-verify';
 import { repoOfUrl } from '../../src/runner/audit';
 import { verifiedArtifactBase } from '../../src/runner/contracts';
 import { homeScope } from '../../src/runner/home';
@@ -86,6 +87,69 @@ describe.runIf(HOST === 'local')('host git routing', () => {
     vi.stubEnv('PATH', `${bin}:${process.env.PATH}`);
     await expect(fetchCourse({ provider: 'github', namespace: 'Acme', repository: 'App', course: 'sample', pinned: true, ref: 'a'.repeat(40) }, join(dir, 'cache')))
       .rejects.toThrow(`${gate}/acme/app.git`);
+  });
+
+  it('checks home and sibling branches at the git gate before accepting a dependency verdict', async () => {
+    const remotes: string[] = [];
+    const run: PrExec = (cmd, args) => {
+      expect(cmd).toBe('git');
+      if (args[0] === 'remote') return args.length === 1 ? 'origin' : `${gate}/acme/app.git`;
+      if (args[0] === 'ls-remote') remotes.push(args.at(-1)!);
+      return '';
+    };
+    const urls: string[] = [];
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input) => {
+      const { origin, pathname } = new URL(String(input));
+      urls.push(origin + pathname);
+      return Response.json([]);
+    }));
+    const ask = { checkout: dir, ticket: { id: 'B-1' }, repositories: ['acme/sibling'], branchPatterns: ['work/{ticket}'] };
+    await verifyNoDependencyWork(ask, dependencyGitState(dir, run), 0, run);
+    expect(remotes).toEqual([`${gate}/acme/app.git`, `${gate}/acme/sibling.git`]);
+    expect(urls).toEqual([`${api}/repos/acme/app/pulls`, `${api}/repos/acme/sibling/pulls`]);
+    expect(fromRemote(remotes[1])?.webBase).toBe('https://github.com/acme/sibling');
+  });
+
+  it('reconciles from current-head review evidence through the REST gate (S-BTN-309)', async () => {
+    const oid = 'a'.repeat(40);
+    const ref = `${webBase}/pull/1#pullrequestreview-2`;
+    let refName = 'work/B-1';
+    let reviewedHead = oid;
+    let permission = 'write';
+    const run: PrExec = (cmd, args) => {
+      expect(cmd).toBe('git');
+      expect(args).toEqual(['remote', 'get-url', 'origin']);
+      return `${gate}/acme/app.git`;
+    };
+    const seen: string[] = [];
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input, init) => {
+      const url = new URL(String(input));
+      expect(url.origin).toBe(gate);
+      expect(new Headers(init?.headers).get('authorization')).toBe('Bearer test-gate-token');
+      const route = url.pathname.replace(/^\/api\/v3\/repos\/acme\/app/, '');
+      seen.push(route);
+      switch (route) {
+        case '/pulls/1': return Response.json({ number: 1, state: 'open', head: { ref: refName, sha: oid }, base: { ref: 'main' } });
+        case '': return Response.json({ default_branch: 'main' });
+        case '/pulls/1/reviews': return Response.json([{ user: { login: 'reviewer' }, html_url: ref,
+          state: 'APPROVED', commit_id: reviewedHead, submitted_at: '2026-12-05T00:00:00Z' }]);
+        case '/collaborators/reviewer/permission': return Response.json({ permission });
+        case '/issues/1/comments': return Response.json([]);
+        default: throw new Error(`unexpected route: ${url.pathname}`);
+      }
+    }));
+    const ask = { checkout: dir, ticket: { id: 'B-1' }, ticketText: null, from: 'pr-open', displaced: 'review',
+      branchPatterns: ['work/{ticket}'], to: { reviewed: 'merge' }, branch: 'main' };
+    const reconcile = () => reconcileAnswer(`at reviewed ${ref}`, ask, run);
+    await expect(reconcile()).resolves.toMatchObject({ reached: 'reviewed', next: 'merge' });
+    expect(seen).toEqual(['/pulls/1', '', '/pulls/1/reviews', '/collaborators/reviewer/permission', '/issues/1/comments']);
+    permission = 'read';
+    await expect(reconcile()).rejects.toThrow('not a qualifying verdict');
+    permission = 'write';
+    reviewedHead = 'b'.repeat(40);
+    await expect(reconcile()).rejects.toThrow('not a qualifying verdict');
+    refName = 'work/B-2';
+    await expect(reconcile()).rejects.toThrow('not mapped to this ticket');
   });
 
   it.each([gate, `${gate}/path`, `http://${new URL(gate).host}`, `${gate}?`, `${gate}#`, 'https://user@192.0.2.10:8443'])('refuses misconfigured git base %s before REST or gh', async (value) => {

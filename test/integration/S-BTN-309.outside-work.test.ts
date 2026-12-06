@@ -360,7 +360,7 @@ it.each(['unchanged verified no change', 'delivered abcdef0 tests passed'])('que
   const id = claim.json.claim_id;
   expect((await advance('vm-a', runner.secret, id, { leg: 'reconcile' })).status).toBe(200);
   const run: PrExec = (_cmd, args) => args[0] === 'rev-parse' ? 'abcdef0'.padEnd(40, 'a') : '';
-  const result = reconcileAnswer(answer, { checkout: '.', ticket: { id: 'B-166' }, ticketText: null, from: 'filed', displaced: 'implement', to: CREATE_PR_COURSE.legs.reconcile.reconciles.to, branch: 'main' }, run);
+  const result = await reconcileAnswer(answer, { checkout: '.', ticket: { id: 'B-166' }, ticketText: null, from: 'filed', displaced: 'implement', to: CREATE_PR_COURSE.legs.reconcile.reconciles.to, branch: 'main' }, run);
   expect(await endClaim('vm-a', runner.secret, id, { ...result, end_reason: 'done' })).toMatchObject({ status: 200 });
   expect(await placement()).toEqual([{ station: result.reached, next_leg: result.next }]);
   expect(await withCore((core) => core.outsideWork.evidence('docs:B-166'))).toEqual([]);
@@ -639,7 +639,7 @@ it('stores a new fact ref as evidence when the fact leg has no runs left', async
   expect(await withCore((core) => core.outsideWork.evidence('docs:B-166'))).toEqual([{ ref: review(3).ref, kind: 'fact' }]);
 });
 
-it('checks all mapped repositories before accepting at merged', () => {
+it('checks all mapped repositories before accepting at merged', async () => {
   const ask = { checkout: '.', ticket: { id: 'B-166' }, ticketText: null, from: 'filed', displaced: 'implement',
     repositories: ['org/sibling'], branchPatterns: ['work/{ticket}'], to: { merged: null }, branch: 'main' };
   const mapped = (state: 'closed' | 'open', merged: boolean) => ({ number: 1, head: { ref: 'work/B-166' }, base: { ref: 'main' }, state,
@@ -652,14 +652,14 @@ it('checks all mapped repositories before accepting at merged', () => {
     return JSON.stringify({ default_branch: 'main' });
   };
   const answer = `at merged ${pr(1).url}`;
-  expect(() => reconcileAnswer(answer, ask, run)).toThrow(/not all mapped repositories/);
+  await expect(reconcileAnswer(answer, ask, run)).rejects.toThrow(/not all mapped repositories/);
   sibling = [];
-  expect(() => reconcileAnswer(answer, ask, run)).toThrow(/not all mapped repositories/);
+  await expect(reconcileAnswer(answer, ask, run)).rejects.toThrow(/not all mapped repositories/);
   sibling = [mapped('closed', true)];
-  expect(reconcileAnswer(answer, ask, run)).toMatchObject({ reached: 'merged', next: null });
+  await expect(reconcileAnswer(answer, ask, run)).resolves.toMatchObject({ reached: 'merged', next: null });
 });
 
-it('rejects a superseded reconcile verdict even when it names the current head', () => {
+it('rejects a superseded reconcile verdict even when it names the current head', async () => {
   const ask = { checkout: '.', ticket: { id: 'B-166' }, ticketText: null, from: 'pr-open', displaced: 'review',
     branchPatterns: ['work/{ticket}'], to: { reviewed: 'merge' }, branch: 'main' };
   const review = (id: number, state: string) => ({ user: { login: 'reviewer' }, state, submitted_at: `2026-11-${id}T00:00:00Z`,
@@ -681,10 +681,10 @@ it('rejects a superseded reconcile verdict even when it names the current head',
   };
   const answer = `at reviewed ${reviews[0].html_url}`;
   reviews.push(textReview);
-  expect(reconcileAnswer(answer, ask, run)).toMatchObject({ reached: 'reviewed', next: 'merge' });
+  await expect(reconcileAnswer(answer, ask, run)).resolves.toMatchObject({ reached: 'reviewed', next: 'merge' });
   comments.push({ ...comment, updated_at: created_at });
-  expect(() => reconcileAnswer(answer, ask, run)).toThrow(/not the latest qualifying verdict/);
+  await expect(reconcileAnswer(answer, ask, run)).rejects.toThrow(/not the latest qualifying verdict/);
   comments.pop();
   reviews.push(review(21, 'CHANGES_REQUESTED'));
-  expect(() => reconcileAnswer(answer, ask, run)).toThrow(/not the latest qualifying verdict/);
+  await expect(reconcileAnswer(answer, ask, run)).rejects.toThrow(/not the latest qualifying verdict/);
 });

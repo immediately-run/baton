@@ -2463,7 +2463,7 @@ function mappedMerges(facts, repos, home) {
 }
 
 // src/defaults/pr-verify.ts
-function reconcileAnswer(out, ask, run2) {
+async function reconcileAnswer(out, ask, run2) {
   const line = out.trim().split("\n").at(-1)?.trim() ?? "";
   if (/^unchanged\s+\S/.test(line)) return { end: "done", reached: ask.from, next: ask.displaced };
   const home = originSlug(run2, ask.checkout);
@@ -2471,21 +2471,34 @@ function reconcileAnswer(out, ask, run2) {
   const prs = parseFrontmatter(ask.ticketText ?? "")?.prs;
   const ticket = { id: bareId(ask.ticket), repos: ask.repositories ?? [], course: { prs: Array.isArray(prs) ? prs : [] } };
   const owns2 = (number2, head, repository) => ticketOwns(ticket, { number: number2, head, repository }, matchPatterns(ask.branchPatterns), home);
-  const apiRun = (host, repo, path) => run2("gh", ["api", "--hostname", host, `repos/${repo}${path ? `/${path}` : ""}`], ask.checkout);
-  const list = (host, repo, path) => {
-    const pages = JSON.parse(run2("gh", ["api", "--hostname", host, "--paginate", "--slurp", `repos/${repo}/${path}`], ask.checkout));
-    if (!Array.isArray(pages) || pages.some((p) => !Array.isArray(p))) throw new Error("forge did not return a complete PR reading");
-    return pages.flat();
-  };
-  const readPr = (ref, owned) => {
+  let requests = 0;
+  const readPr = async (ref, owned) => {
     const m2 = /^https:\/\/([\w.-]+)\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)(?:#(issuecomment|pullrequestreview)-(\d+))?$/.exec(ref);
     if (!m2 || !repos.includes(m2[2].toLowerCase())) throw new LegError("error.contract-output", "name a PR in the ticket repositories");
     const remote = run2("git", ["remote", "get-url", "origin"], ask.checkout);
     const host = hostOf(remote);
     if (m2[1] !== host) throw new LegError("error.contract-output", "PR is not on the checkout forge");
-    if (forgeHostSettings("github", host)) throw new Error("GitHub reconciliation is not available with a routed REST base");
-    const api2 = (path) => JSON.parse(apiRun(m2[1], m2[2], path));
-    const raw = api2(`pulls/${m2[3]}`);
+    const routed = forgeHostSettings("github", host);
+    const client = routed && rest(routed.apiBase, "github", routed.token, fetch, "Bearer", () => {
+      if (++requests > 200) throw new Error("github exceeded its request budget for reconciliation");
+    });
+    const repoEndpoint = (repository) => {
+      if (!isForgePath("github", repository)) throw new LegError("error.contract-output", "invalid GitHub repository path");
+      return `repos/${repository}`;
+    };
+    const request2 = async (repository, path = "") => {
+      const endpoint = `${repoEndpoint(repository)}${path ? `/${path}` : ""}`;
+      return client ? await client.request(`/${endpoint}`) : JSON.parse(run2("gh", ["api", "--hostname", m2[1], endpoint], ask.checkout));
+    };
+    const list2 = async (repository, path) => {
+      const endpoint = `${repoEndpoint(repository)}/${path}`;
+      if (client) return await client.list(`/${endpoint}`);
+      const pages = JSON.parse(run2("gh", ["api", "--hostname", m2[1], "--paginate", "--slurp", `${endpoint}${path.includes("?") ? "&" : "?"}per_page=100`], ask.checkout));
+      if (!Array.isArray(pages) || pages.some((p) => !Array.isArray(p))) throw new Error("forge did not return a complete PR reading");
+      return pages.flat();
+    };
+    const api2 = (path) => request2(m2[2], path);
+    const raw = await api2(`pulls/${m2[3]}`);
     const pr2 = {
       state: githubPrState(raw)?.toUpperCase(),
       headRefName: raw.head.ref,
@@ -2493,41 +2506,45 @@ function reconcileAnswer(out, ask, run2) {
       baseRefName: raw.base.ref,
       mergeCommit: { oid: raw.merge_commit_sha }
     };
-    if (pr2.baseRefName !== api2("").default_branch) throw new LegError("error.contract-output", "PR does not target the default branch");
+    if (pr2.baseRefName !== (await api2()).default_branch) throw new LegError("error.contract-output", "PR does not target the default branch");
     if (owned && !owns2(Number(m2[3]), pr2.headRefName, m2[2])) throw new LegError("error.contract-output", "PR is not mapped to this ticket");
-    return { pr: pr2, m: m2, api: api2 };
+    return { pr: pr2, m: m2, api: api2, request: request2, list: list2 };
   };
   const delivered = /^delivered\s+(\S+)\s+(\S.*)$/.exec(line);
   if (delivered && ask.to.delivered === "confirm") {
-    const shas = delivered[1].split(",").map((ref) => {
-      if (/^[a-f0-9]{7,40}$/i.test(ref)) return ref;
-      const { pr: pr2, m: m2 } = readPr(ref, false);
+    const shas = [];
+    for (const ref of delivered[1].split(",")) {
+      if (/^[a-f0-9]{7,40}$/i.test(ref)) {
+        shas.push(ref);
+        continue;
+      }
+      const { pr: pr2, m: m2 } = await readPr(ref, false);
       if (m2[4] || pr2.state !== "MERGED" || !pr2.mergeCommit?.oid) throw new LegError("error.contract-output", "delivered requires a merged PR or commit");
-      if (m2[2].toLowerCase() !== home?.toLowerCase()) return null;
-      return String(pr2.mergeCommit.oid);
-    }).filter((sha2) => sha2 != null);
+      if (m2[2].toLowerCase() === home?.toLowerCase()) shas.push(String(pr2.mergeCommit.oid));
+    }
     const checked = shas.length ? verifyDelivered({ checkout: ask.checkout, branch: ask.branch, shas }, run2) : [];
     return { end: "done", reached: "delivered", next: "confirm", detail: deliveredDetail(checked.length ? checked : delivered[1].split(","), delivered[2]) };
   }
   const at = /^at\s+(\S+)\s+(\S+)/.exec(line);
   if (!at || !Object.hasOwn(ask.to, at[1]) || at[1] === "delivered") throw new LegError("error.contract-output", "expected unchanged <reason>, at <station> <ref>, or delivered <refs> <evidence>");
   const station = at[1];
-  const { pr, m, api } = readPr(at[2], true);
+  const { pr, m, api, request, list } = await readPr(at[2], true);
   if (station === "merged" ? pr.state !== "MERGED" : station !== "concluded" && pr.state !== "OPEN") throw new LegError("error.contract-output", `PR does not support ${station}`);
   if (station === "concluded" && pr.state === "OPEN") throw new LegError("error.contract-output", "PR is still open");
   if (station === "merged") {
-    const mapped = [...new Set(repos.filter((r) => r != null))].flatMap((repository) => {
-      const defaultBranch2 = JSON.parse(apiRun(m[1], repository, "")).default_branch;
+    const mapped = [];
+    for (const repository of new Set(repos.filter((r) => r != null))) {
+      const { default_branch: defaultBranch2 } = await request(repository);
       if (typeof defaultBranch2 !== "string" || !defaultBranch2) throw new Error("cannot verify the default branch");
-      return list(m[1], repository, "pulls?state=all&per_page=100").filter((p) => owns2(p.number, p.head.ref, repository)).map((p) => ({
+      mapped.push(...(await list(repository, "pulls?state=all")).filter((p) => owns2(p.number, p.head.ref, repository)).map((p) => ({
         repository,
         state: p.merged_at ? "merged" : p.state === "open" ? "open" : "closed",
         base: p.base.ref,
         defaultBranch: defaultBranch2,
         mergeSha: p.merge_commit_sha,
         number: p.number
-      }));
-    });
+      })));
+    }
     const { complete, merged } = mappedMerges(mapped, ticket.repos, home);
     if (m[4] || !complete || !merged.some((p) => p.repository === m[2].toLowerCase() && p.number === Number(m[3]))) {
       throw new LegError("error.contract-output", "not all mapped repositories have merged PRs, or a mapped PR is still open");
@@ -2536,23 +2553,28 @@ function reconcileAnswer(out, ask, run2) {
   if (["reviewed", "approved", "changes-requested"].includes(station)) {
     if (m[4] !== "pullrequestreview") throw new LegError("error.contract-output", "name a review on the current PR head");
     const permissions = /* @__PURE__ */ new Map();
-    const counts = (r) => {
-      if (!verdictOf(r) || !/^[\w-]+$/.test(r.author)) return false;
-      if (!permissions.has(r.author)) {
-        permissions.set(r.author, ["write", "maintain", "admin"].includes(api(`collaborators/${r.author}/permission`).permission));
+    const trusted = async (reviews) => {
+      const counted = [];
+      for (const r of reviews) {
+        if (!verdictOf(r) || !/^[\w-]+$/.test(r.author)) continue;
+        if (!permissions.has(r.author)) {
+          const permission = await api(`collaborators/${r.author}/permission`);
+          permissions.set(r.author, ["write", "maintain", "admin"].includes(permission.permission));
+        }
+        if (permissions.get(r.author)) counted.push(r);
       }
-      return permissions.get(r.author);
+      return counted;
     };
-    const native = list(m[1], m[2], `pulls/${m[3]}/reviews?per_page=100`).map((r) => ({ author: r.user?.login ?? "", state: r.state, headSha: r.commit_id, submittedAt: Date.parse(r.submitted_at ?? ""), url: r.html_url })).filter(counts);
+    const native = await trusted((await list(m[2], `pulls/${m[3]}/reviews`)).map((r) => ({ author: r.user?.login ?? "", state: r.state, headSha: r.commit_id, submittedAt: Date.parse(r.submitted_at ?? ""), url: r.html_url })));
     const named = native.find((r) => r.url === at[2] && r.headSha === pr.headRefOid);
     if (!named) throw new LegError("error.contract-output", "review is not a qualifying verdict on the current PR head");
-    const comments = list(m[1], m[2], `issues/${m[3]}/comments?per_page=100`).flatMap((c) => uneditedGithubComment(c) ? [{
+    const comments = await trusted((await list(m[2], `issues/${m[3]}/comments`)).flatMap((c) => uneditedGithubComment(c) ? [{
       author: c.user?.login ?? "",
       state: "COMMENTED",
       body: c.body ?? void 0,
       submittedAt: Date.parse(c.created_at),
       url: c.html_url
-    }] : []).filter((r) => r.submittedAt >= named.submittedAt).filter(counts);
+    }] : []).filter((r) => r.submittedAt >= named.submittedAt));
     const latest = latestHeadVerdict({ headSha: pr.headRefOid, reviews: [...native, ...comments] }, named.submittedAt - 1);
     if (latest?.url !== at[2] || verdictOf(latest) !== (station === "changes-requested" ? "changes" : "approve")) {
       throw new LegError("error.contract-output", "review is not the latest qualifying verdict on the current PR head");
@@ -2624,7 +2646,7 @@ async function verifyNoDependencyWork(ask, before, startedAt, run2) {
   for (const repo of [null, ...siblings]) {
     const label = repo ?? home ?? "origin";
     const target = ask.forge_home ? targetOf(ask, repo ?? void 0) : repo && legacyHome ? fromRemote(`${new URL(legacyHome.webBase).origin}/${repo}`, true) : legacyHome;
-    const remote = repo ? target ? `${target.webBase}.git` : null : before.origin;
+    const remote = repo ? target ? gitRepoUrl(target.forge, new URL(target.webBase).host, target.path) : null : before.origin;
     if (!remote && (repo || ask.forge_home) || !target && ask.forge_home && ask.forge_home.forge !== "git") refuse(`cannot verify repository ${label}`);
     let remoteHeads;
     try {
@@ -3686,7 +3708,7 @@ Claim context (references only): ${JSON.stringify({ station: ctx.claim?.station,
     if (reconcile) {
       try {
         const graph = JSON.parse(show(ctx.checkout, courseSha, `.baton/courses/${course}/course.json`));
-        return reconcileAnswer(out, {
+        return await reconcileAnswer(out, {
           checkout: ctx.checkout,
           ticket: ctx.ticket,
           ticketText,

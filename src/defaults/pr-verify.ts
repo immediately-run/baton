@@ -10,8 +10,10 @@
 // reports, never retries (R-BTN-131). Pure over injected commands, so tests drive it with no
 // forge; the stub binds `gh` and `git`. Course code in the CLI, never core (§2b).
 import { LegError } from '../runner/legClient.mjs';
+import { isForgePath } from '../core/links';
 import { cliDefaultBranch, forgeClient, githubPrState, listCli } from './forges';
 import { uneditedGithubComment, type GithubCommentText } from './forges/github-comment';
+import { rest } from './forges/rest';
 import { fromRemote, targetOf, type RegisteredTargets } from './forges/targets';
 import { branchMatches, latestHeadVerdict, matchPatterns, prRefs, siblingCiOf, ticketOwns, verdictOf, type PrFact } from './course-pr';
 import { mappedMerges } from './outside-work';
@@ -31,7 +33,7 @@ type ReconcileReview = {
 };
 type ReconcileComment = GithubCommentText & Pick<ReconcileReview, 'user' | 'html_url'>;
 
-export function reconcileAnswer(out: string, ask: PrOpenAsk & {
+export async function reconcileAnswer(out: string, ask: PrOpenAsk & {
   ticketText: string | null; from: string; displaced: string; to: Record<string, string | null>; branch: string;
 }, run: PrExec) {
   const line = out.trim().split('\n').at(-1)?.trim() ?? '';
@@ -41,53 +43,69 @@ export function reconcileAnswer(out: string, ask: PrOpenAsk & {
   const prs = parseFrontmatter(ask.ticketText ?? '')?.prs;
   const ticket = { id: bareId(ask.ticket), repos: ask.repositories ?? [], course: { prs: Array.isArray(prs) ? prs : [] } };
   const owns = (number: number, head: string, repository: string) => ticketOwns(ticket, { number, head, repository }, matchPatterns(ask.branchPatterns), home);
-  const apiRun = (host: string, repo: string, path: string) => run('gh', ['api', '--hostname', host, `repos/${repo}${path ? `/${path}` : ''}`], ask.checkout);
-  const list = <T>(host: string, repo: string, path: string): T[] => {
-    const pages: unknown = JSON.parse(run('gh', ['api', '--hostname', host, '--paginate', '--slurp', `repos/${repo}/${path}`], ask.checkout));
-    if (!Array.isArray(pages) || pages.some((p) => !Array.isArray(p))) throw new Error('forge did not return a complete PR reading');
-    return (pages as T[][]).flat();
-  };
-  const readPr = (ref: string, owned: boolean) => {
+  let requests = 0;
+  const readPr = async (ref: string, owned: boolean) => {
     const m = /^https:\/\/([\w.-]+)\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)(?:#(issuecomment|pullrequestreview)-(\d+))?$/.exec(ref);
     if (!m || !repos.includes(m[2].toLowerCase())) throw new LegError('error.contract-output', 'name a PR in the ticket repositories');
     const remote = run('git', ['remote', 'get-url', 'origin'], ask.checkout);
     const host = hostOf(remote);
     if (m[1] !== host) throw new LegError('error.contract-output', 'PR is not on the checkout forge');
-    if (forgeHostSettings('github', host)) throw new Error('GitHub reconciliation is not available with a routed REST base');
-    const api = (path: string) => JSON.parse(apiRun(m[1], m[2], path));
-    const raw: ReconcilePr = api(`pulls/${m[3]}`);
+    const routed = forgeHostSettings('github', host);
+    const client = routed && rest(routed.apiBase, 'github', routed.token, fetch, 'Bearer', () => {
+      if (++requests > 200) throw new Error('github exceeded its request budget for reconciliation');
+    });
+    const repoEndpoint = (repository: string) => {
+      if (!isForgePath('github', repository)) throw new LegError('error.contract-output', 'invalid GitHub repository path');
+      return `repos/${repository}`;
+    };
+    const request = async <T>(repository: string, path = ''): Promise<T> => {
+      const endpoint = `${repoEndpoint(repository)}${path ? `/${path}` : ''}`;
+      return client ? await client.request(`/${endpoint}`) as T
+        : JSON.parse(run('gh', ['api', '--hostname', m[1], endpoint], ask.checkout));
+    };
+    const list = async <T>(repository: string, path: string): Promise<T[]> => {
+      const endpoint = `${repoEndpoint(repository)}/${path}`;
+      if (client) return await client.list(`/${endpoint}`) as T[];
+      const pages: unknown = JSON.parse(run('gh', ['api', '--hostname', m[1], '--paginate', '--slurp', `${endpoint}${path.includes('?') ? '&' : '?'}per_page=100`], ask.checkout));
+      if (!Array.isArray(pages) || pages.some((p) => !Array.isArray(p))) throw new Error('forge did not return a complete PR reading');
+      return (pages as T[][]).flat();
+    };
+    const api = <T>(path?: string) => request<T>(m[2], path);
+    const raw = await api<ReconcilePr>(`pulls/${m[3]}`);
     const pr = { state: githubPrState(raw)?.toUpperCase(), headRefName: raw.head.ref, headRefOid: raw.head.sha,
       baseRefName: raw.base.ref, mergeCommit: { oid: raw.merge_commit_sha } };
-    if (pr.baseRefName !== api('').default_branch) throw new LegError('error.contract-output', 'PR does not target the default branch');
+    if (pr.baseRefName !== (await api<{ default_branch: string }>()).default_branch) throw new LegError('error.contract-output', 'PR does not target the default branch');
     if (owned && !owns(Number(m[3]), pr.headRefName, m[2])) throw new LegError('error.contract-output', 'PR is not mapped to this ticket');
-    return { pr, m, api };
+    return { pr, m, api, request, list };
   };
   const delivered = /^delivered\s+(\S+)\s+(\S.*)$/.exec(line);
   if (delivered && ask.to.delivered === 'confirm') {
-    const shas = delivered[1].split(',').map((ref) => {
-      if (/^[a-f0-9]{7,40}$/i.test(ref)) return ref;
-      const { pr, m } = readPr(ref, false);
+    const shas: string[] = [];
+    for (const ref of delivered[1].split(',')) {
+      if (/^[a-f0-9]{7,40}$/i.test(ref)) { shas.push(ref); continue; }
+      const { pr, m } = await readPr(ref, false);
       if (m[4] || pr.state !== 'MERGED' || !pr.mergeCommit?.oid) throw new LegError('error.contract-output', 'delivered requires a merged PR or commit');
-      if (m[2].toLowerCase() !== home?.toLowerCase()) return null; // The sibling's forge verified its default-branch merge.
-      return String(pr.mergeCommit.oid);
-    }).filter((sha): sha is string => sha != null);
+      // The sibling's forge verified its default-branch merge.
+      if (m[2].toLowerCase() === home?.toLowerCase()) shas.push(String(pr.mergeCommit.oid));
+    }
     const checked = shas.length ? verifyDelivered({ checkout: ask.checkout, branch: ask.branch, shas }, run) : [];
     return { end: 'done', reached: 'delivered', next: 'confirm', detail: deliveredDetail(checked.length ? checked : delivered[1].split(','), delivered[2]) };
   }
   const at = /^at\s+(\S+)\s+(\S+)/.exec(line);
   if (!at || !Object.hasOwn(ask.to, at[1]) || at[1] === 'delivered') throw new LegError('error.contract-output', 'expected unchanged <reason>, at <station> <ref>, or delivered <refs> <evidence>');
   const station = at[1];
-  const { pr, m, api } = readPr(at[2], true);
+  const { pr, m, api, request, list } = await readPr(at[2], true);
   if (station === 'merged' ? pr.state !== 'MERGED' : station !== 'concluded' && pr.state !== 'OPEN') throw new LegError('error.contract-output', `PR does not support ${station}`);
   if (station === 'concluded' && pr.state === 'OPEN') throw new LegError('error.contract-output', 'PR is still open');
   if (station === 'merged') {
-    const mapped = [...new Set(repos.filter((r): r is string => r != null))].flatMap((repository) => {
-      const defaultBranch = JSON.parse(apiRun(m[1], repository, '')).default_branch;
+    const mapped = [];
+    for (const repository of new Set(repos.filter((r): r is string => r != null))) {
+      const { default_branch: defaultBranch } = await request<{ default_branch: string }>(repository);
       if (typeof defaultBranch !== 'string' || !defaultBranch) throw new Error('cannot verify the default branch');
-      return list<ReconcilePr>(m[1], repository, 'pulls?state=all&per_page=100').filter((p) => owns(p.number, p.head.ref, repository))
+      mapped.push(...(await list<ReconcilePr>(repository, 'pulls?state=all')).filter((p) => owns(p.number, p.head.ref, repository))
         .map((p) => ({ repository, state: p.merged_at ? 'merged' as const : p.state === 'open' ? 'open' as const : 'closed' as const,
-          base: p.base.ref, defaultBranch, mergeSha: p.merge_commit_sha, number: p.number }));
-    });
+          base: p.base.ref, defaultBranch, mergeSha: p.merge_commit_sha, number: p.number })));
+    }
     const { complete, merged } = mappedMerges(mapped, ticket.repos, home);
     if (m[4] || !complete || !merged.some((p) => p.repository === m[2].toLowerCase() && p.number === Number(m[3]))) {
       throw new LegError('error.contract-output', 'not all mapped repositories have merged PRs, or a mapped PR is still open');
@@ -96,23 +114,28 @@ export function reconcileAnswer(out: string, ask: PrOpenAsk & {
   if (['reviewed', 'approved', 'changes-requested'].includes(station)) {
     if (m[4] !== 'pullrequestreview') throw new LegError('error.contract-output', 'name a review on the current PR head');
     const permissions = new Map<string, boolean>();
-    const counts = (r: PrFact['reviews'][number]) => {
-      if (!verdictOf(r) || !/^[\w-]+$/.test(r.author)) return false;
-      if (!permissions.has(r.author)) {
-        permissions.set(r.author, ['write', 'maintain', 'admin'].includes(api(`collaborators/${r.author}/permission`).permission));
+    const trusted = async (reviews: PrFact['reviews']) => {
+      const counted: PrFact['reviews'] = [];
+      for (const r of reviews) {
+        if (!verdictOf(r) || !/^[\w-]+$/.test(r.author)) continue;
+        if (!permissions.has(r.author)) {
+          const permission = await api<{ permission: string }>(`collaborators/${r.author}/permission`);
+          permissions.set(r.author, ['write', 'maintain', 'admin'].includes(permission.permission));
+        }
+        if (permissions.get(r.author)) counted.push(r);
       }
-      return permissions.get(r.author);
+      return counted;
     };
-    const native = list<ReconcileReview>(m[1], m[2], `pulls/${m[3]}/reviews?per_page=100`)
-      .map((r) => ({ author: r.user?.login ?? '', state: r.state, headSha: r.commit_id, submittedAt: Date.parse(r.submitted_at ?? ''), url: r.html_url })).filter(counts);
+    const native = await trusted((await list<ReconcileReview>(m[2], `pulls/${m[3]}/reviews`))
+      .map((r) => ({ author: r.user?.login ?? '', state: r.state, headSha: r.commit_id, submittedAt: Date.parse(r.submitted_at ?? ''), url: r.html_url })));
     const named = native.find((r) => r.url === at[2] && r.headSha === pr.headRefOid);
     if (!named) throw new LegError('error.contract-output', 'review is not a qualifying verdict on the current PR head');
     // Even without a ref update timestamp, any unbound comment newer than a submitted
     // review of this exact SHA can supersede it. Never authorize from an unbound comment.
-    const comments = list<ReconcileComment>(m[1], m[2], `issues/${m[3]}/comments?per_page=100`)
+    const comments = await trusted((await list<ReconcileComment>(m[2], `issues/${m[3]}/comments`))
       .flatMap((c) => uneditedGithubComment(c) ? [{ author: c.user?.login ?? '', state: 'COMMENTED' as const,
         body: c.body ?? undefined, submittedAt: Date.parse(c.created_at), url: c.html_url }] : [])
-      .filter((r) => r.submittedAt >= named.submittedAt).filter(counts);
+      .filter((r) => r.submittedAt >= named.submittedAt));
     const latest = latestHeadVerdict({ headSha: pr.headRefOid, reviews: [...native, ...comments] }, named.submittedAt - 1);
     if (latest?.url !== at[2] || verdictOf(latest) !== (station === 'changes-requested' ? 'changes' : 'approve')) {
       throw new LegError('error.contract-output', 'review is not the latest qualifying verdict on the current PR head');
@@ -206,7 +229,7 @@ export async function verifyNoDependencyWork(ask: PrOpenAsk, before: ReturnType<
     const label = repo ?? home ?? 'origin';
     const target = ask.forge_home ? targetOf(ask, repo ?? undefined)
       : repo && legacyHome ? fromRemote(`${new URL(legacyHome.webBase).origin}/${repo}`, true) : legacyHome;
-    const remote = repo ? (target ? `${target.webBase}.git` : null) : before.origin;
+    const remote = repo ? (target ? gitRepoUrl(target.forge, new URL(target.webBase).host, target.path) : null) : before.origin;
     if ((!remote && (repo || ask.forge_home)) || (!target && ask.forge_home && ask.forge_home.forge !== 'git')) refuse(`cannot verify repository ${label}`);
     let remoteHeads: string;
     try {
