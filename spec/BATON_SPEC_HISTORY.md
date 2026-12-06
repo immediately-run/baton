@@ -47,6 +47,14 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
   owner, 2026-12-05 (in a Claude Code session), choosing among a Baton change, a host-local relay and a
   unix-socket read level: "Baton change (Recommended)". The same session parked the gate's shared forge quota
   in `spec/proposals/hardening.md`: "Add concern to hardening proposals, do not address now".
+- **2026-12-05 — R-BTN-199, R-BTN-74: Dibber's coordinator prints the whole ticket id (B-512).** Rules changed:
+  R-BTN-199 (`--coordinator` prints a ticket kind's whole id, `<prefix>-<number>`, and another kind's number) and
+  R-BTN-74 (a ticket is filed under the whole id the coordinator gives; the release pins a Dibber that takes it,
+  0.6.0 or later, and `baton repo init` says when `.baton/baton.json` pins an older one); the decisions entry on
+  Dibber's coordinator follows. Scenarios: S-BTN-234 (amended: the coordinator prints the whole ticket id) and S-BTN-189. Dibber 0.6.0 (DIB-41) takes a coordinator's whole id as it is
+  and no longer compares a coordinated store's ids with its prefix, so the `R3-…` tickets pass `dibber check`. The
+  owner, 2026-12-05, in a Claude Code session: "When used with Baton, Dibber gets ticket IDs from baton (including
+  prefix), and takes the as they are, accepting anything the baton server provides (regardless of prefix)."
 - **2026-12-05 — R-BTN-188: required merge checks wait on B-140 (B-501).** Rules changed: R-BTN-181 (proposed standard
   attestation types), R-BTN-183 (proposed exact-head check evidence), R-BTN-188 (the merge checks knob and preset
   writer handling) and R-BTN-189 (explicitly separates checks from guarantees). The cut check-runner has no
