@@ -3,7 +3,7 @@ title: "B-290 — Remove the checks: the owners' conclusions map, exit_status ve
 id: B-290
 project: baton
 status: available
-updated: 2026-11-20
+updated: 2026-12-05
 repos:
   - baton
 tags:
@@ -16,7 +16,10 @@ topics:
   - simplification
 owns: {}
 prs: []
-depends_on: []
+depends_on:
+  - B-501
+  - B-502
+  - B-503
 ---
 
 **Brief:** ruling 5 of the spec simplification ("cut them",
@@ -101,3 +104,11 @@ B-5, B-6, B-155 (a defined checks writer), B-199 (the `/check-runners` screen), 
 _(2026-11-24: B-189's spec PR (`spec/BATON_SPEC_HISTORY.md`, the entry of 2026-11-24), on the owner's rulings of 2026-11-09 and 2026-11-24 (runners trusted, legs not) already removes `outbox.forge-check` from §12.8's knob table and from *`plain-git`* (with `outbox.git`), so item 1's §12.8 part is done; B-189 item 1 also removes the knob from `policy.ts` and `cli/baton.mjs` — whichever of the two lands second skips that part. The rest of the plan (the check setting, `check_app_id`, the check courses' spec) is unchanged.)_
 
 _(2026-11-24: rules re-read: R-BTN-115, R-BTN-188)_
+
+_(2026-12-05: deferred on the owner's word ("yes" to splitting it), after its implement legs on bering ran out the 3 h bound three times without a push. The split follows in its own PR.)_
+
+_(2026-12-05: split on the owner's word. Plan step 2 (the owner's question) moves to [B-501](archive/B-501.mdx); the settings,
+`check_app_id` and their migration (steps 3 and 4) to [B-502](B-502.mdx); `exit_status`, `checkVerdict` and the
+`outbox.forge-check` knob (steps 3, 5 and 6) to [B-503](archive/B-503.mdx). What is left here, once those are done: plan step 1,
+deleting `spec/BATON_SPEC/10-checks.md`, S-BTN-68 and G-BTN-93 and the cut parts of the two proposals, with the history
+entry. It depends on all three, so it is not claimable until they are done.)_

@@ -1,0 +1,27 @@
+---
+title: B-291 review round 1
+description: Two blockers on resource prerequisite retirement and how they were fixed.
+---
+
+- Reviewed head: `799433bb23f4455752ab28b1c62132dfce4c920c`.
+- Forge review: [PR #650, round 1](https://github.com/immediately-run/baton/pull/650#pullrequestreview-6202034148).
+- Verdict: changes requested.
+
+1. [Retired refusals could still raise live queue notices](https://github.com/immediately-run/baton/pull/650#discussion_r4810268957).
+   Fixed in migration 0170: discard resource diagnoses from accumulated and pending evidence,
+   close resource-only notices, and preserve other codes and counts. The upgrade regression
+   runs the queue-health alarm before and after the migration (S-BTN-338).
+2. [The spec still described retired inputs and blocked-end readings](https://github.com/immediately-run/baton/pull/650#discussion_r4810268961).
+   Removed resource shorthand from the course schema and security proposal and stale `needs`
+   validation from the spec. G-BTN-169 now describes readings as a separate post. The deferred
+   explicit instance-attestation requirement remains a proposal.
+
+## Amendment record
+
+The [owner's November 19 ruling](spec-simplification-review-2026-11-19.mdx) was to cut resource
+prerequisites. B-291 removes their block rows and drops legacy sync `needs` at intake. Resource
+instances and readings stay available to runner ranking, and a reading does not ride on a blocked
+end. This per-ticket record leaves the shared spec history untouched during the fix leg.
+
+Rules changed: R-BTN-45, R-BTN-75, R-BTN-76, R-BTN-77, R-BTN-99, R-BTN-101, R-BTN-120,
+R-BTN-126, R-BTN-151, R-BTN-181.

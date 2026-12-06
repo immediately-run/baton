@@ -51,8 +51,8 @@ station** finishes the ticket.
 the one it runs next.
 
 **Selector, verdict, selection want.** A course's **selector** (`select.mjs`, or the runner's
-default one) is the pure function that chooses a ticket's next leg from Baton's record; a runner
-runs it. Its **verdict** is `run` a leg, `wait` until a time or a change, or `attention`, with the
+default one) is the pure function that chooses a ticket's next leg from Baton's record, but for a person's
+leg a leg's result or Baton queues (R-BTN-116); a runner runs it. Its **verdict** is `run` a leg, `wait` until a time or a change, or `attention`, with the
 checks that decided it. A **selection want** is Baton asking any runner to run the selector for a
 ticket when no holder did.
 
@@ -135,7 +135,7 @@ stands from the moment Baton records it.
 
 **Hold, expedite.** An operator's overrides: stop a ticket being offered, or put it first.
 
-**Block.** Why a leg cannot start — another ticket, a missing capability, an outside resource,
+**Block.** Why a leg cannot start — another ticket, a missing capability, an unmet outside need,
 a backoff, an open condition.
 
 **Ticket state.** The one word the dashboard draws a ticket under: `unconfirmed`, `running`,
@@ -144,12 +144,14 @@ precedence, every other that applies listed beside it as a reason; the Tickets s
 Ready, Running, Blocked, Unconfirmed, Closed today — group them (§11.4).
 
 **Person leg, question.** The one way a course waits on a person: a leg no runner runs, which
-arrives when a person answers it with a `std:decision@1`. Its question — the id, the link, the
-options — is what the ticket source posts for it, and Needs you (the debugger's list; the
+arrives when a person answers it with a `std:decision@1`. Its question — the id, the text, the
+options — is one Baton builds (from the asking leg's output, an `error.needs-person`'s message,
+or "what next?") or else one the ticket source posts, and Needs you (the debugger's list; the
 dashboard's Conditions screen) holds it until it is answered or expires (R-BTN-116).
 
-**Autonomous leg, interaction request.** An autonomous leg never asks for a person and fails
-when it would need one. Any other leg may raise an **interaction request** (`interact`): a
+**Autonomous leg, interaction request.** An autonomous leg never asks for a person in its
+session: it fails when it would need one, or, where it declares `needs_person`, ends handing the
+question to that person's leg (R-BTN-195). Any other leg may raise an **interaction request** (`interact`): a
 condition carrying its run's session link, which a delivery runner sends to a person, who joins
 the session in its harness's own UI; what they say there never passes through Baton
 (R-BTN-195).

@@ -116,7 +116,7 @@ describe('S-BTN-216 the ids decide for a code repository', () => {
     expect(await sync()).toBe(0);
     // Only the listed repository was asked of the forge — the unlisted one has no reach
     // (R-BTN-140), its PRs place nothing, and the sync does not fail on it.
-    expect([...new Set(asked.map((k) => k.split('/').slice(2, 4).join('/')))].sort()).toEqual(['acme/monorepo']);
+    expect([...new Set(asked.map((k) => (k.startsWith('graphql ') ? k.split(' ')[1] : k.split('/').slice(2, 4).join('/'))))].sort()).toEqual(['acme/monorepo']);
     expect(await rows<{ station: string }>('SELECT station FROM ticket_stations WHERE ticket_id = ?', 'home:LIN-1')).toEqual([{ station: 'pr-open' }]);
   });
 
@@ -132,10 +132,12 @@ describe('S-BTN-216 the ids decide for a code repository', () => {
     github = { ...github, '/repos/acme/monorepo/pulls?state=all': [pull(7)], ...detail(7) };
     asked.length = 0;
     expect(await sync()).toBe(0);
-    // The ids decided on that host too, the PR list came over its REST and the owned PR's
-    // detail over REST — a doubled or missing endpoint prefix fails the read, so the
-    // station proves both halves were asked and answered.
-    expect(asked).toContain('/repos/acme/monorepo/pulls/7/reviews');
+    // The ids decided on that host too, the PR list came over its REST (`/api/v3`) and the owned
+    // PR's detail over its GraphQL (`/api/graphql`, B-517) — a GraphQL request at any other path
+    // is answered as REST, refused, and read over REST instead, so the detail's absence from
+    // the REST requests proves the endpoint, and the station that both halves were answered.
+    expect(asked).toContain('graphql acme/monorepo 7');
+    expect(asked).not.toContain('/repos/acme/monorepo/pulls/7/reviews');
     expect(await rows<{ station: string }>('SELECT station FROM ticket_stations WHERE ticket_id = ?', 'home:LIN-1')).toEqual([{ station: 'pr-open' }]);
   });
 });

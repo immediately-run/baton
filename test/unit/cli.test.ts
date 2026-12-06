@@ -136,10 +136,12 @@ describe('plan: one request per command', () => {
   });
 
   it('admin commands', () => {
-    expect(plan('admin', ['repo', 'add', 'immediately-run/ops', '--id', 'ops', '--owner-key', PUB, '--weight', '2', '--cut-over'], key)).toEqual({
+    const add = ['repo', 'add', 'immediately-run/ops', '--id', 'ops', '--owner-key', PUB, '--weight', '2'];
+    expect(plan('admin', add, key)).toEqual({
       method: 'POST', path: '/v1/admin/repositories',
-      body: { id: 'ops', github: 'immediately-run/ops', default_branch: 'main', weight: 2, cut_over: true, owner_keys: [PUB] },
+      body: { id: 'ops', github: 'immediately-run/ops', default_branch: 'main', weight: 2, owner_keys: [PUB] },
     });
+    expect(() => plan('admin', [...add, '--cut-over'], key)).toThrow('not a flag');
     // §12.2: retire is destructive — the plan carries the ask, and --yes answers it beforehand.
     expect(plan('admin', ['repo', 'retire', 'ops'], key)).toEqual({
       method: 'POST', path: '/v1/admin/repositories', body: { id: 'ops', retire: true, confirm: true },
@@ -396,7 +398,7 @@ describe('plan: one request per command', () => {
     expect(plan('blocked', ['docs:R3-1205'])).toEqual({ method: 'GET', path: '/v1/repositories/docs/tickets/R3-1205/blocks' });
     expect(plan('blocked', ['--repository', 'docs', '--on', 'decision:*'])).toEqual({ method: 'GET', path: '/v1/repositories/docs/blocked?on=decision%3A*' });
     expect(() => plan('blocked', ['R3-1205'])).toThrow(/<repository>:<id>/);
-    expect(() => plan('blocked', ['--on', 'resource:x'])).toThrow(/--repository/);
+    expect(() => plan('blocked', ['--on', 'ticket:x'])).toThrow(/--repository/);
   });
 
   it('the reads (B-90): the registry, a repository’s grants, its board — one GET each', () => {
@@ -427,6 +429,28 @@ describe('send: signed with a key file, verified by Baton', () => {
     dir = mkdtempSync(join(tmpdir(), 'baton-cli-'));
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it('S-BTN-125: the CLI sends a bearer only over HTTPS or loopback HTTP', async () => {
+    const file = join(dir, 'admin.key');
+    const fixture = `bak_${'a'.repeat(16)}_${'b'.repeat(64)}`;
+    writeFileSync(file, fixture);
+    const request = { method: 'GET', path: '/v1/test' };
+    const transport = vi.fn(async (_url: string, init: RequestInit) => {
+      expect(new Headers(init.headers).get('Authorization')).toBe(`Bearer ${fixture}`);
+      expect(init.redirect).toBe('error');
+      return Response.json({ ok: true });
+    });
+    const refusal = /bearer credentials require HTTPS or loopback HTTP/;
+    for (const origin of ['http://192.0.2.1', 'http://[2001:db8::1]', 'http://localhost.example.test']) {
+      await expect(send(origin, request, file, transport)).rejects.toThrow(refusal);
+    }
+    await expect(send('https://baton.example.test', { ...request, path: 'http://example.test/v1/test' }, file, transport)).rejects.toThrow(refusal);
+    await expect(send('http://example.test', { ...request, headers: { authorization: 'Bearer fixture' } }, '', transport)).rejects.toThrow(refusal);
+    expect(transport).not.toHaveBeenCalled();
+    for (const origin of ['https://baton.example.test', 'http://localhost', 'http://127.0.0.2', 'http://[::1]']) {
+      await expect(send(origin, request, file, transport)).resolves.toMatchObject({ status: 200 });
+    }
+  });
 
   it('S-BTN-74: baton leg why prints the indexed answer for the requested leg', async () => {
     const identity = join(dir, 'admin.key');
@@ -815,6 +839,7 @@ describe('baton owner policy: the CLI of §12.8 (B-145)', () => {
   it('policyDiff lists the knobs a file would change, key order aside', () => {
     expect(policyDiff(READ.policy, { ...READ.policy, human_key: 'hardware' })).toEqual(['human_key']);
     expect(policyDiff(READ.policy, { human_key: 'any', approvers: { policy: ['owner'], members: ['owner'], trust: ['owner'] } })).toEqual([]);
+    expect(policyDiff({ ...READ.policy, outbox: { 'forge-check': { deliverers: ['courier'], trust: 'any' } } }, READ.policy)).toEqual([]);
   });
 
   it('show, set, apply, log and the floor commands each make their one request (set on the version --base names)', async () => {
@@ -1128,7 +1153,7 @@ describe('the client versions the CLI states and answers (R-BTN-197, B-254)', ()
   });
 
   it('clientVersion names the package version, +dev from this checkout (B-138\'s guard)', () => {
-    expect(clientVersion()).toMatch(/^baton\/\d+\.\d+\.\d+\+dev$/);
+    expect(clientVersion()).toMatch(/^baton\/\d+\.\d+\.\d+\+dev\.[0-9a-f]{12}$/);
   });
 
   it('send carries Baton-Client and warns once below the recommendation, the command still running', async () => {

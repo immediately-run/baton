@@ -3,7 +3,7 @@ title: "B-452 — Work attestations and typed requirements (what B-146 left: the
 id: B-452
 project: baton
 status: available
-updated: 2026-12-01
+updated: 2026-12-05
 repos:
   - baton
 tags:
@@ -89,3 +89,11 @@ A record's writer is the credential that authenticated the request, never text i
 ## Status
 
 _filed 2026-12-01. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._
+
+_(2026-12-05: split on the owner's word ("Split it"), after three fix legs ran out the 3-hour bound on review round 4 of
+#662. Item 1's owner-session caller moves to [B-507](B-507.mdx), which depends on B-76: here the work-attestation routes
+take key-signed requests only, keep the person-answer path, and refuse a session-only request as today. This answers
+#662's blocker "The specified owner-session caller is still missing" with the owner-approved scope split it asked for.
+Everything else in items 1 to 5 stays here.)_
+
+_(2026-12-06: rules re-read: R-BTN-63)_

@@ -394,7 +394,7 @@ function treeCpuMs(root, proc = "/proc", ticksPerSecond = 100) {
 }
 
 // src/defaults/dibber.ts
-var DIBBER_VERSION = "0.4.0";
+var DIBBER_VERSION = "0.7.1";
 var DIBBER_PACKAGE = "@immediately-run/dibber";
 var VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]{1,32})?$/;
 function dibberVersion(settings) {
@@ -1325,18 +1325,49 @@ async function errorMessage(res) {
     reader.releaseLock();
   }
 }
+var CLOSED = /* @__PURE__ */ new Set(["UND_ERR_SOCKET", "ECONNRESET", "EPIPE"]);
+function closedConnection(e) {
+  const code = (v) => typeof v === "object" && v !== null ? v.code : void 0;
+  return CLOSED.has(code(e)) || CLOSED.has(code(e instanceof Error ? e.cause : void 0));
+}
+var GLOBAL_DISPATCHER = /* @__PURE__ */ Symbol.for("undici.globalDispatcher.1");
+function freshDispatcher() {
+  const global = globalThis[GLOBAL_DISPATCHER];
+  if (typeof global !== "object" || global === null) return void 0;
+  try {
+    const made = new global.constructor();
+    const ok = typeof made === "object" && made !== null && typeof made.dispatch === "function" && typeof made.close === "function";
+    return ok ? made : void 0;
+  } catch {
+    return void 0;
+  }
+}
 function rest(api, name, token, fetchImpl, auth = "Bearer", budget = () => {
 }) {
   const send = async (path, payload, method = "POST") => {
     budget();
     const credential = token();
+    const once = (dispatcher) => fetchImpl(`${api}${path}`, {
+      headers: { Authorization: `${auth} ${credential}`, Accept: "application/json", "Content-Type": "application/json", "User-Agent": "baton-cli" },
+      ...payload ? { method, body: JSON.stringify(payload) } : {},
+      redirect: "error",
+      signal: AbortSignal.timeout(3e4),
+      ...dispatcher ? { dispatcher } : {}
+    });
     try {
-      const res = await fetchImpl(`${api}${path}`, {
-        headers: { Authorization: `${auth} ${credential}`, Accept: "application/json", "Content-Type": "application/json", "User-Agent": "baton-cli" },
-        ...payload ? { method, body: JSON.stringify(payload) } : {},
-        redirect: "error",
-        signal: AbortSignal.timeout(3e4)
-      });
+      let res;
+      try {
+        res = await once();
+      } catch (e) {
+        if (payload || !closedConnection(e)) throw e;
+        const fresh = freshDispatcher();
+        try {
+          res = await once(fresh);
+        } finally {
+          void fresh?.close().catch(() => {
+          });
+        }
+      }
       return { res, credential };
     } catch (e) {
       const cause = e instanceof Error ? e.cause : void 0;
@@ -1381,6 +1412,63 @@ function rest(api, name, token, fetchImpl, auth = "Bearer", budget = () => {
   };
   return { request, list, unpaged, response };
 }
+
+// src/shared/githubSyncQueries.mjs
+var PR_DETAIL = Object.freeze({
+  name: "BatonPrDetail",
+  id: "20c84bf24a559b8f81bb779837b5e0de94420e33e7476ac2a47a85b0b167be42",
+  variables: Object.freeze({ owner: "owner", name: "name", n0: "number", i0: "boolean", n1: "number", i1: "boolean", n2: "number", i2: "boolean", n3: "number", i3: "boolean", n4: "number", i4: "boolean", n5: "number", i5: "boolean", n6: "number", i6: "boolean", n7: "number", i7: "boolean", n8: "number", i8: "boolean", n9: "number", i9: "boolean", n10: "number", i10: "boolean", n11: "number", i11: "boolean", n12: "number", i12: "boolean", n13: "number", i13: "boolean", n14: "number", i14: "boolean", n15: "number", i15: "boolean", n16: "number", i16: "boolean", n17: "number", i17: "boolean", n18: "number", i18: "boolean", n19: "number", i19: "boolean", n20: "number", i20: "boolean", n21: "number", i21: "boolean", n22: "number", i22: "boolean", n23: "number", i23: "boolean", n24: "number", i24: "boolean" }),
+  document: `query BatonPrDetail($owner: String!, $name: String!, $n0: Int!, $i0: Boolean!, $n1: Int!, $i1: Boolean!, $n2: Int!, $i2: Boolean!, $n3: Int!, $i3: Boolean!, $n4: Int!, $i4: Boolean!, $n5: Int!, $i5: Boolean!, $n6: Int!, $i6: Boolean!, $n7: Int!, $i7: Boolean!, $n8: Int!, $i8: Boolean!, $n9: Int!, $i9: Boolean!, $n10: Int!, $i10: Boolean!, $n11: Int!, $i11: Boolean!, $n12: Int!, $i12: Boolean!, $n13: Int!, $i13: Boolean!, $n14: Int!, $i14: Boolean!, $n15: Int!, $i15: Boolean!, $n16: Int!, $i16: Boolean!, $n17: Int!, $i17: Boolean!, $n18: Int!, $i18: Boolean!, $n19: Int!, $i19: Boolean!, $n20: Int!, $i20: Boolean!, $n21: Int!, $i21: Boolean!, $n22: Int!, $i22: Boolean!, $n23: Int!, $i23: Boolean!, $n24: Int!, $i24: Boolean!) {
+  repository(owner: $owner, name: $name) {
+    p0: pullRequest(number: $n0) @include(if: $i0) { ...BatonPr }
+    p1: pullRequest(number: $n1) @include(if: $i1) { ...BatonPr }
+    p2: pullRequest(number: $n2) @include(if: $i2) { ...BatonPr }
+    p3: pullRequest(number: $n3) @include(if: $i3) { ...BatonPr }
+    p4: pullRequest(number: $n4) @include(if: $i4) { ...BatonPr }
+    p5: pullRequest(number: $n5) @include(if: $i5) { ...BatonPr }
+    p6: pullRequest(number: $n6) @include(if: $i6) { ...BatonPr }
+    p7: pullRequest(number: $n7) @include(if: $i7) { ...BatonPr }
+    p8: pullRequest(number: $n8) @include(if: $i8) { ...BatonPr }
+    p9: pullRequest(number: $n9) @include(if: $i9) { ...BatonPr }
+    p10: pullRequest(number: $n10) @include(if: $i10) { ...BatonPr }
+    p11: pullRequest(number: $n11) @include(if: $i11) { ...BatonPr }
+    p12: pullRequest(number: $n12) @include(if: $i12) { ...BatonPr }
+    p13: pullRequest(number: $n13) @include(if: $i13) { ...BatonPr }
+    p14: pullRequest(number: $n14) @include(if: $i14) { ...BatonPr }
+    p15: pullRequest(number: $n15) @include(if: $i15) { ...BatonPr }
+    p16: pullRequest(number: $n16) @include(if: $i16) { ...BatonPr }
+    p17: pullRequest(number: $n17) @include(if: $i17) { ...BatonPr }
+    p18: pullRequest(number: $n18) @include(if: $i18) { ...BatonPr }
+    p19: pullRequest(number: $n19) @include(if: $i19) { ...BatonPr }
+    p20: pullRequest(number: $n20) @include(if: $i20) { ...BatonPr }
+    p21: pullRequest(number: $n21) @include(if: $i21) { ...BatonPr }
+    p22: pullRequest(number: $n22) @include(if: $i22) { ...BatonPr }
+    p23: pullRequest(number: $n23) @include(if: $i23) { ...BatonPr }
+    p24: pullRequest(number: $n24) @include(if: $i24) { ...BatonPr }
+  }
+}
+fragment BatonPr on PullRequest {
+  head: commits(last: 1) { nodes { commit { oid checkSuites(first: 10) { pageInfo { hasNextPage } nodes { checkRuns(first: 100, filterBy: { checkType: LATEST }) { pageInfo { hasNextPage } nodes { status conclusion } } } } } } }
+  commits(first: 100) { pageInfo { hasNextPage } nodes { commit { oid committedDate message tree { oid } parents(first: 1) { nodes { oid tree { oid } } } } } }
+  reviews(first: 100) { pageInfo { hasNextPage } nodes { author { ...BatonActor } authorAssociation state submittedAt url commit { oid } } }
+  comments(first: 100) { ...BatonComments }
+}
+fragment BatonActor on Actor { __typename login ... on User { databaseId } ... on Bot { databaseId } ... on Organization { databaseId } ... on Mannequin { databaseId } }
+fragment BatonComments on IssueCommentConnection { pageInfo { hasNextPage endCursor } nodes { author { ...BatonActor } authorAssociation body createdAt updatedAt url } }
+`
+});
+var PR_COMMENTS = Object.freeze({
+  name: "BatonPrComments",
+  id: "3700b51cdac4b00cc28ea2d9262fddfd9f93ec53d507e895feb1314aa082203f",
+  variables: Object.freeze({ owner: "owner", name: "name", number: "number", after: "cursor" }),
+  document: `query BatonPrComments($owner: String!, $name: String!, $number: Int!, $after: String!) {
+  repository(owner: $owner, name: $name) { pullRequest(number: $number) { comments(first: 100, after: $after) { ...BatonComments } } }
+}
+fragment BatonActor on Actor { __typename login ... on User { databaseId } ... on Bot { databaseId } ... on Organization { databaseId } ... on Mannequin { databaseId } }
+fragment BatonComments on IssueCommentConnection { pageInfo { hasNextPage endCursor } nodes { author { ...BatonActor } authorAssociation body createdAt updatedAt url } }
+`
+});
+var GITHUB_SYNC_QUERIES = Object.freeze([PR_DETAIL, PR_COMMENTS]);
 
 // src/defaults/forges/github-facts.ts
 var githubHeadInBase = (pr) => sameRepository(pr.head?.repo?.id, pr.base?.repo?.id) || typeof pr.head?.repo?.node_id === "string" && pr.head.repo.node_id !== "" && pr.head.repo.node_id === pr.base?.repo?.node_id;
@@ -2023,8 +2111,7 @@ var COOPERATIVE = {
   authorship: "any",
   tickets: { created: "filed" },
   outbox: {
-    git: { deliverers: ["courier"], trust: "any" },
-    "forge-check": { deliverers: ["courier"], trust: "any" }
+    git: { deliverers: ["courier"], trust: "any" }
   },
   inputs: { board: ["sync-key", "ci-identity", "machine"], answers: "git" },
   // R-BTN-181's standard writers, `std:checks@1` alone absent until the owner names the trusted
@@ -2055,8 +2142,7 @@ var PROTECTED = {
   merge: { trusted: true, reviews: { count: 2, distinct: ["trust_domain", "model_family"] }, checks: "required" },
   tickets: { created: "proposed" },
   outbox: {
-    git: { deliverers: ["trusted-runner"], trust: "trusted" },
-    "forge-check": { deliverers: ["courier"], trust: "trusted" }
+    git: { deliverers: ["trusted-runner"], trust: "trusted" }
   },
   inputs: { board: ["sync-key", "ci-identity"], answers: "attestation" },
   attestations: { ...COOPERATIVE.attestations, "std:arrival@1": ["runner"] }
@@ -2064,8 +2150,7 @@ var PROTECTED = {
 var PROTECTED_SIGNED = { ...PROTECTED, human_key: "hardware", authorship: "signed" };
 var PLAIN_GIT = {
   ...COOPERATIVE,
-  inputs: { board: ["sync-key", "machine"], answers: "git" },
-  outbox: { ...COOPERATIVE.outbox, "forge-check": { deliverers: [], trust: "any" } }
+  inputs: { board: ["sync-key", "machine"], answers: "git" }
 };
 var PROTECTION_WINDOW_MS = 24 * 36e5;
 
@@ -3310,6 +3395,26 @@ function previousConflict(ctx) {
     }
   }
 }
+function recordedRed(ctx, head) {
+  for (const attempt of ctx.previous_attempts ?? []) {
+    for (const leg of [...attempt.legs].reverse()) {
+      if (leg.outcome !== "finished") continue;
+      if (leg.leg === "review" || leg.leg === "review-resolution" || leg.leg === "adjudicate") return void 0;
+      if (leg.leg !== "run-tests") continue;
+      const marker = leg.evidence;
+      if (typeof marker !== "string" || !/^[0-9a-f]{40}$/.test(marker)) return void 0;
+      try {
+        if (!isAncestor(ctx.checkout, marker, head)) return void 0;
+        const trailers = trailersOf(gitAt(ctx.checkout, ["show", "-s", "--format=%B", marker]));
+        const tree = trailers["Baton-Tested-Tree"];
+        return trailers["Baton-Tests"] === "red" && typeof tree === "string" && (tree === "conflict" || /^[0-9a-f]{40}$/.test(tree)) ? { marker, tree } : void 0;
+      } catch {
+        return void 0;
+      }
+    }
+  }
+  return void 0;
+}
 function priorReviewHead(ctx, tested) {
   let head = tested;
   for (const attempt of ctx.previous_attempts ?? []) {
@@ -3556,14 +3661,31 @@ The stub left an in-progress merge on ${branch}: resolve its conflicts first, re
       const preparation = unchangedPreparations(commits, markers).get(head);
       const failedTree = preparation?.tree ?? red["Baton-Tested-Tree"];
       const changedCandidate = merged !== head && (failedGate || preparation) && (failedTree && failedTree !== "conflict" ? gitAt(ctx.checkout, ["rev-parse", `${merged}^{tree}`]).trim() !== failedTree : !!red["Baton-Tested-Base"] && red["Baton-Tested-Base"] !== base && failedTree === "conflict");
+      const lastRed = redEdge && pushes && !ownerFix && outcome === "clean" && !resolution ? recordedRed(ctx, head) : void 0;
+      const now = lastRed ? gitAt(ctx.checkout, ["rev-parse", `${merged}^{tree}`]).trim() : void 0;
+      const unchangedSinceRed = !!lastRed && now === lastRed.tree;
       preparedFix = {
         branch,
         oid: merged,
         start: head,
         conflict: resolution,
         mayWait: !resolution && outcome === "clean" && (ctx.claim?.station === "reviewed" || !!ownerFix) && (red["Baton-Tests"] === "green" || !!ownerFix && !failedGate && !preparation),
-        mustPush: !!pushes && !!(failedGate || preparation || redEdge && !ownerFix && otherRepos.length === 0) && !changedCandidate
+        mustPush: !!pushes && (unchangedSinceRed || !!(failedGate || preparation || redEdge && !ownerFix && otherRepos.length === 0) && !changedCandidate)
       };
+      if (lastRed && now && now !== lastRed.tree) {
+        const fixHead = gitAt(ctx.checkout, ["ls-remote", "--heads", "origin", `refs/heads/${branch}`]).trim().split("	")[0];
+        if (fixHead === merged) {
+          if (process.env.BATON_VERBOSE) process.stderr.write(`baton: ${course}/${leg} ticket ${ctx.ticket.id}: ${branch} moved since the red at ${lastRed.marker.slice(0, 10)}; retesting, no agent
+`);
+          return {
+            ...positionOf(spec),
+            suspend: true,
+            fixHead,
+            detail: `Retest, no agent (B-495): the candidate moved since the red at ${lastRed.marker.slice(0, 12)} (tree ${lastRed.tree.slice(0, 12)} to ${now.slice(0, 12)}).`,
+            outputs: [{ name: FIX_START, schema: FIX_START_SCHEMA, value: { repository: ctx.forge_home?.path ?? homeSlug(ctx.checkout) ?? "origin", sha: head } }]
+          };
+        }
+      }
     }
   }
   const waived = ctx.decision_answers?.some((a) => a.decision === UNREACHABLE && a.answer === "skip");

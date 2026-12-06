@@ -57,7 +57,7 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 - Chose a `version` per course, with `min_runner_version` and a test kit, over a fleet-wide skills version (R-BTN-22, R-BTN-65).
 - Chose a runner that runs one script per leg in a worktree at the claim's commit over one per-course runner module (R-BTN-72, R-BTN-133).
 - Chose one runner per checkout serving every course it declares over one runner and one clone per course (R-BTN-72).
-- Chose a leg that names the station it reached, and the course's selector that names the leg it queues, over inferring the next leg from the station (R-BTN-81, R-BTN-83, R-BTN-205).
+- Chose a leg that names the station it reached, and the course's selector that names the leg it queues, over inferring the next leg from the station, but for the person's leg an arrival left with nothing queued gets (R-BTN-81, R-BTN-83, R-BTN-205).
 - Chose pointers and digests of leg inputs and outputs, validated by the runner, over Baton storing or validating content (R-BTN-82, R-BTN-84).
 - Chose validation against a schema and its base, with a conservative static refinement check, over full JSON Schema (R-BTN-108).
 - Chose entry requirements on stations over requirements on legs (R-BTN-109).
@@ -83,6 +83,7 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 - Chose a closed world, a ticket claimable only after a post names it, over open-world claims settled by a later post (R-BTN-5, R-BTN-73, R-BTN-105).
 - Chose stored, indexed block rows and an `unblocked` event over computing blocks on read or re-deriving dependencies (R-BTN-75, R-BTN-77).
 - Chose one way to ask a person, a person's leg answered by a `std:decision@1`, over posted decisions as a block kind, light questions and choice stations (R-BTN-116, R-BTN-161).
+- Chose a person's leg whose question Baton builds from the asking leg's output, queued by that leg's result at the arrival, over questions the sync posts after it (R-BTN-116, R-BTN-83).
 - Chose readings posted by instruments that lapse to `unknown` and fail open over Baton running checks (R-BTN-76, R-BTN-101).
 - Chose runners seeing their peers' claims and shared account readings per Baton over per-repository isolation of capacity data (R-BTN-99, R-BTN-101).
 - Chose first come, first served for an account's room over weighting it by repository (R-BTN-61).
@@ -115,7 +116,7 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 - Chose a deadline enforced by a release and then a fence, a timeout being a failed attempt, over stopping a runner from Baton (R-BTN-90, R-BTN-167).
 - Chose one outbox for git writes, check runs and ticket-store writes, delivered by runners, over a git credential in Baton or a courier key role (R-BTN-171, R-BTN-115).
 - Chose that Baton holds the GitHub App key and the forge trigger tokens and dispatches workflows itself, over a dispatch courier and signed entries (R-BTN-94, R-BTN-171, §12.7).
-- Chose readings as attestations about a resource instance, authenticated by the request that posts them, served as advice to core's gates; a course's selector may wait on one, and a requirement core evaluates on a reading is deferred until a course needs one (R-BTN-181, R-BTN-76, R-BTN-188, R-BTN-205).
+- Readings are authenticated attestations about resource instances, served to courses for advice (R-BTN-76, R-BTN-181).
 - Chose two resource scopes, `service` and `account`, over `runner` and `host` scopes and an administrator's overriding reading (R-BTN-76, R-BTN-40).
 - Chose one versioned policy document per repository, whose knobs presets fill, over landing modes Baton hard-codes (R-BTN-188).
 - Chose guarantees as named conditions over the policy, enforced through the policy's own `floors` list (R-BTN-189).
@@ -143,7 +144,6 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 - Chose each leg run's output as create-only chunks in an owners' bucket or local directory, over a git transcript repository or relaying through Baton (R-BTN-128).
 - Chose one action registry from which REST, the CLI, the dashboard and the MCP endpoint derive, an MCP key being a delegated key that each action's `delegated` value admits or refuses (R-BTN-129, R-BTN-130, R-BTN-186).
 - Chose a leg that waits on an effect git or the forge shows over waiting on "sent" (R-BTN-116).
-- Chose check courses whose verdict is a command's exit status, the forge's own check runs being enough for `merge.checks: required` (R-BTN-114, R-BTN-153, R-BTN-183).
 - Chose either an SSH key or an API key for every administrator, owner and runner, over one kind per role (R-BTN-13, R-BTN-159).
 - Chose administrator keys anchored in the deployment's secret and owner and runner keys in SQLite behind a signed API, over keys in git or Cloudflare Access as identity; Access only binds an email to a key's session (R-BTN-57, R-BTN-155).
 - Chose dashboard sessions for every person role — administrator, owner and member — each one key's and carrying its role, scoped to what that key still holds, one per browser tab with the browser as the security unit, the key chosen after authentication where the person holds several, over an administrator-only dashboard and over one session holding every role (R-BTN-155, R-BTN-129).
@@ -175,7 +175,7 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 - Chose to mask every kept variable whose name looks like a credential's, besides those the runner knows and those `mask_env` lists, over a list alone (R-BTN-144).
 - Chose an administrator's confirmed fence clear over bounding `fence_deadline` (R-BTN-19).
 - Chose `baton ticket request` to decide between a push and a PR by the forge's answer, on a side branch outside every `branch_pattern` (R-BTN-131, R-BTN-180).
-- Chose `timed_out`, and no `neutral` at all, for a check command's timeout or `exec` error (R-BTN-114, R-BTN-153).
+- Chose `timed_out`, and no `neutral` at all, for a check command's timeout or `exec` error (R-BTN-114).
 - Chose a two-step sign-in bind, the code's row previewed before an explicit yes, over one call that binds at once (R-BTN-155).
 - Chose a final retirement that ends everything scoped to the repository and never re-registers its id, over a reversible flag (R-BTN-47).
 - Chose process guards in the ticket commands and checks over reviewers catching the same faults round by round (R-BTN-74, R-BTN-31).
@@ -184,14 +184,14 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 - Chose the dashboard as a walk down the entity tree, one entity per screen, its controls the registry actions `ui.view` places there, over standalone console screens (R-BTN-129, §11.4).
 - Chose React and TypeScript with a build step, one bundle loading nothing from another origin, over a dependency-free dashboard (§12.3, §11.4).
 - Chose a session as capable as its key: every action its key's role may call through the CLI is a session's too, on the same scope, but the key-only acts (opening or confirming a session, minting a bearer credential, export and import), its authority-changing acts confirmed by the key, Stop one click, over a dashboard whose screens defer some actions to the CLI (R-BTN-155, R-BTN-186, R-BTN-119).
-- Chose Dibber for every write of a ticket file, Baton's CLI keeping `next` (the numbers, as Dibber's coordinator) and the read-only `check`, over Baton's own `new`, `claim`, `set` and `done` (R-BTN-74, R-BTN-199).
+- Chose Dibber for every write of a ticket file, Baton's CLI keeping `next` (the numbers, and a ticket's whole id as Dibber's coordinator) and the read-only `check`, over Baton's own `new`, `claim`, `set` and `done` (R-BTN-74, R-BTN-199).
 - Chose a person joining the leg's own agent session, asked by an `interact` condition, over pausing or answering such requests in Baton (R-BTN-195, R-BTN-69, R-BTN-107).
 - Chose a floor and a recommendation of client versions, stated on every response, over a single required version or an auto-updating CLI (R-BTN-197).
 - Chose to keep a failed leg's last output, shown and never read, over keeping nothing or parsing it to choose the end (R-BTN-131, §9.4).
 - Chose leg events, typed events Baton tells a running leg, over reusing conditions for the inbound direction or letting every edit end the claim (R-BTN-198, R-BTN-35, R-BTN-119).
 - Chose a launcher outside Baton that ranks `launch-candidates` and starts sessions by its host's own means, over launches queued in Baton's outbox (R-BTN-201, R-BTN-45, R-BTN-98, R-BTN-107).
 - Chose a runner-side queue of the host user's orders, run without a claim only while Baton is unreachable and reported through an ordinary claim on its return, over a git lock beside it or runners idle through an outage (R-BTN-202, R-BTN-193, R-BTN-72).
-- Chose one selector per course, a pure function a runner runs over Baton's record, as what chooses a ticket's next leg, over the holder's `next` and the station function's readiness, the gates staying the only refusal (R-BTN-205).
+- Chose one selector per course, a pure function a runner runs over Baton's record, as what chooses a ticket's next leg, over the holder's `next` (but a person's leg, R-BTN-116) and the station function's readiness, the gates staying the only refusal (R-BTN-205).
 - Chose inference needs in the course, which the runner's executor resolves to a model, with `builtin` providing every need and running `agent_command` as written, over the repository's `agent_command` as the course's choice of model (R-BTN-131, R-BTN-121, R-BTN-107).
 - Chose proposal pages for unbuilt designs, the course's own pages for a shipped course's contract, and this specification for the reference runner and the CLI ([the simplification review](../../docs/review/spec-simplification-review-2026-11-19.mdx)).
 - Chose a Cloudflare Access sign-in by an explicit click, bound per email to one or more keys of any person role by the deployment's secret, over a terminal-minted link for every sign-in, accepting the Access configuration as a second root of trust and the risk of an agent driving a signed-in browser (R-BTN-155, R-BTN-57).

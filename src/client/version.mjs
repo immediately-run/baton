@@ -3,6 +3,7 @@
 // `Baton-Client` value every request the CLI and the runner send. A leaf, as `sign.mjs` is: it
 // imports only node: builtins, so the runner's bundle takes it without the CLI's graph, and the
 // CLI takes it beside `workingTreeOf`'s other readers.
+import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -36,10 +37,12 @@ export function workingTreeOf(cliFile = fileURLToPath(import.meta.url)) {
   }
 }
 
-/** R-BTN-197 (B-254): what every request the CLI and a runner send says it is — `Baton-Client:
- *  baton/<version>`, `+dev` while the code runs from a git working tree (B-138's guard, a
- *  branch a leg checks out), as `baton/0.1.4+dev`. The server compares by semver precedence,
- *  `+dev` taking no part. */
+/** R-BTN-197: the working tree's commit is build metadata, not semver precedence. */
 export function clientVersion() {
-  return `baton/${packageVersion() ?? '0.0.0'}${workingTreeOf() != null ? '+dev' : ''}`;
+  const version = `baton/${packageVersion() ?? '0.0.0'}`;
+  const tree = workingTreeOf();
+  if (!tree) return version;
+  const head = spawnSync('git', ['--git-dir', join(tree, '.git'), 'rev-parse', '--verify', 'HEAD'],
+    { cwd: tree, encoding: 'utf8', timeout: 5000 }).stdout?.trim();
+  return `${version}+dev${head && /^[0-9a-f]{40,64}$/.test(head) ? `.${head.slice(0, 12)}` : ''}`;
 }

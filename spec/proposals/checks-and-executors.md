@@ -12,8 +12,7 @@ the rule.
 
 ## 1. Checks (§10)
 
-Built, and stated in §10: the owners' `checks` map (R-BTN-114) and the `exit_status` an arrival at
-a mapped station carries (R-BTN-153). The rest of the design follows as it was written. The owner
+Built, and stated in §10: the owners' `checks` map (R-BTN-114). The rest of the design follows as it was written. The owner
 ruled on 2026-11-19 that the check-runner and the forge-check deliverer are not to be built as
 designed and that their built parts are to be removed.
 

@@ -6,11 +6,13 @@
 // (`Baton-Client`), and the served versions each answer names are warned on — once at start and
 // again whenever they change.
 import type { AdvanceAnswer, BeatAnswer, ClaimAnswer } from '../shared/runner-wire';
-import { readFileSync } from 'node:fs';
-import { API_KEY, signHeaders, signingKey } from '../client/sign.mjs';
+import { lstatSync, readFileSync, realpathSync } from 'node:fs';
+import { API_KEY, requestCredential, signHeaders, signingKey } from '../client/sign.mjs';
+import { checkBearerTransport } from '../client/transport.mjs';
 import { clientVersion } from '../client/version.mjs';
 import type { Head, Observation } from '../shared/batonSync.mjs';
 import { compareVersions, parseClientVersions } from '../shared/versions.mjs';
+import { isProtocolEntry } from '../core/validate';
 import { isAdvanceAnswer, isBeatAnswer, isClaimAnswer, record } from './replies';
 
 /** §6.3: every heartbeat request — and every call a fence depends on — has a 30-second timeout. */
@@ -22,7 +24,7 @@ export const CALL_TIMEOUT_MS = 30_000;
 export class BatonRefusal extends Error {
   constructor(readonly code: string, readonly ruleCode: string | undefined, message: string, readonly status: number,
     readonly versions: { client: string; min: string; recommended: string } | undefined = undefined,
-    readonly detail?: unknown) {
+    readonly detail?: unknown, readonly unsupported?: string) {
     super(message);
   }
 }
@@ -59,14 +61,19 @@ export interface ApiOptions {
 
 /** The auth a production runner uses: the machine's key (`BATON_KEY_FILE`, or `BATON_KEY`,
  * a cloud environment's secret this run's caller materialises through `keyWriter`), else the
- * transition's `BATON_TOKEN`. A runner with none cannot talk to Baton (§6.4).
- *
- * B-97: the `IR_BATON_*` spellings of the transition are gone — the release dropped them. A
- * runner handed one reads no credential and stops at the error below, naming the names it
- * reads; the variables are simply unknown, never silently honoured. */
+ * transition's `BATON_TOKEN`. A runner with none cannot talk to Baton (§6.4). */
 export function envAuth(env: NodeJS.ProcessEnv, keyWriter?: (material: string) => string): Auth {
   const keyFile = env.BATON_KEY_FILE;
   const key = env.BATON_KEY;
+  if (keyFile && lstatSync(keyFile).isSymbolicLink()) {
+    // Rotation swaps the link, not either keypair. Use one resolved path for the public and
+    // private halves, and keep the session secret for Baton's revoked-key heartbeat handover.
+    return (method, url, body, secret) => {
+      const credential = requestCredential(realpathSync(keyFile));
+      const headers = credential.key ? signHeaders({ method, url, body, key: credential.key }) : { Authorization: `Bearer ${credential.bearer}` };
+      return { ...headers, ...(secret ? { 'X-Runner-Secret': secret } : {}) };
+    };
+  }
   // R-BTN-159: an API key, in BATON_KEY or the key file, goes as a bearer in place of a
   // signature; the runner secret joins it as it joins a signature.
   const material = keyFile ? readFileSync(keyFile, 'utf8').trim() : key?.trim();
@@ -93,6 +100,9 @@ export function envAuth(env: NodeJS.ProcessEnv, keyWriter?: (material: string) =
  * default), and each answer's `Baton-Client-Versions` is warned on — at start and when it
  * changes. */
 export class BatonApi {
+  private clientBuild?: string;
+  get client(): string { return this.clientBuild ??= this.o.client ?? clientVersion(); }
+
   private secret: string | null = null;
   private saidVersions: string | null = null;
   constructor(private readonly o: ApiOptions, private readonly log: (line: string) => void = () => {}) {}
@@ -113,14 +123,16 @@ export class BatonApi {
   private async call(method: string, path: string, body?: unknown): Promise<Record<string, any>>;
   private async call<T>(method: string, path: string, body: unknown, check: (v: unknown) => v is T): Promise<T>;
   private async call(method: string, path: string, body?: unknown, check?: (v: unknown) => boolean): Promise<unknown> {
-    const url = new URL(path, this.o.url).toString();
+    const url = new URL(path, this.o.url);
     const text = body === undefined ? '' : JSON.stringify(body);
-    const headers = new Headers(this.o.auth(method, url, text, this.secret));
+    const headers = new Headers(this.o.auth(method, url.href, text, this.secret));
+    const bearer = checkBearerTransport(url, headers);
     headers.set('Content-Type', 'application/json');
-    headers.set('Baton-Client', this.o.client ?? clientVersion());
+    headers.set('Baton-Client', this.client);
     let res: Response;
     try {
-      res = await this.o.transport(new Request(url, { method, headers, body: text === '' && method === 'GET' ? undefined : text, signal: AbortSignal.timeout(CALL_TIMEOUT_MS) }));
+      res = await this.o.transport(new Request(url, { method, headers, body: text === '' && method === 'GET' ? undefined : text,
+        redirect: bearer ? 'error' : 'follow', signal: AbortSignal.timeout(CALL_TIMEOUT_MS) }));
     } catch (e) {
       this.log(`baton: ${method} ${path} did not reach Baton (${e instanceof Error ? e.message : String(e)})`);
       throw new BatonUnreachable(e instanceof Error ? e.message : String(e), { cause: e });
@@ -138,7 +150,8 @@ export class BatonApi {
         ? { client: json!.client as string, min: json!.min as string, recommended: json!.recommended as string }
         : undefined;
       throw new BatonRefusal(code, typeof json?.rule_code === 'string' ? json.rule_code : undefined,
-        typeof json?.message === 'string' ? json.message : `${method} ${path}: ${res.status}`, res.status, versions, json?.detail);
+        typeof json?.message === 'string' ? json.message : `${method} ${path}: ${res.status}`, res.status, versions, json?.detail,
+        json?.rule_code === 'output-invalid' && isProtocolEntry(json.unsupported) && json.unsupported.startsWith('std:') ? json.unsupported : undefined);
     }
     if (check && !check(raw)) throw new Error(`baton: ${method} ${path}: malformed successful reply`);
     return raw ?? {};
@@ -155,7 +168,7 @@ export class BatonApi {
     if (headerValue == null || headerValue === this.saidVersions) return;
     this.saidVersions = headerValue;
     const served = parseClientVersions(headerValue);
-    const own = this.o.client ?? clientVersion();
+    const own = this.client;
     if (served && compareVersions(own.replace(/^baton\//, ''), served.recommended) < 0) {
       this.log(`baton: this ${this.o.kind ?? 'runner'} is ${own}; Baton recommends ${served.recommended} and refuses below ${served.min}`);
     }
@@ -209,6 +222,13 @@ export class BatonApi {
     try {
       return await this.call('POST', path, body);
     } catch (e) {
+      if (body.end_reason === 'released:unsupported' && e instanceof BatonRefusal && e.code === 'invalid-params') {
+        // S-BTN-378: an older Baton does not accept this reason. Keep the diagnosis and
+        // provenance without resending the unsupported field. Also covers parked ends.
+        const { detail, scope_exceeded, session_url, local_order } = body;
+        const end_reason = 'released:cannot-finish:transient';
+        return { ...await this.call('POST', path, { end_reason, detail, scope_exceeded, session_url, local_order }), end_reason };
+      }
       if (body.finished_self_loop !== true || !(e instanceof BatonRefusal) || e.ruleCode !== 'off-graph') throw e;
       // R-BTN-64 (S-BTN-37): the hand-off is already written. Give up the run at its
       // departure without the refused arrival, next leg or evidence. The sidecar uses this

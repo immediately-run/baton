@@ -49,11 +49,12 @@ is `active` until it ends `completed`, `released` or `reaped`.
   transaction and moves the claim on (event `advanced`, a new `claim_legs` row with its run
   number, `run_id`, `started_at` and `head_sha`) or refuses.
   - A finishing body carries `reached`, `evidence`, `outputs`, `scope_exceeded` (§12.9),
-    `exit_status` (R-BTN-153), `session_url` (R-BTN-113) and `local_order` (R-BTN-202). A
+    `session_url` (R-BTN-113) and `local_order` (R-BTN-202). A
     starting body carries `leg`, and after an arrival `verdict` (with its `answers` and
     `ctx_digest`, R-BTN-205); for the run it starts, `bars` (the tags the holder bars from it),
     `head_sha` and `run_inputs` (R-BTN-84). Either carries `course`, at most 4 KB, which Baton
-    accepts and never reads.
+    accepts and never reads. Advance and end ignore unknown body fields, regardless of the
+    client version once admitted by R-BTN-197.
   - A finishing reply carries the `ctx` for the arrival with its `answers` and `ctx_digest`
     (R-BTN-205). A starting reply carries the run's `run_id`, the leg's resolved inputs
     (R-BTN-82) and Baton's advice flags; the course's own advice is `rank.mjs`'s (R-BTN-98).
@@ -136,7 +137,7 @@ is `active` until it ends `completed`, `released` or `reaped`.
 A claim ends with `POST /v1/runner/claims/{id}/end`. Its body, stated here once: `end_reason`,
 `reached`, `verdict?`, and as applicable `spawned` (R-BTN-86), `outputs` (an `end: done`
 finishing its running leg at an end station only), `detail`, `ended_at_sha` (R-BTN-8; a completed end's only),
-`finished_self_loop`, `prerequisite` (R-BTN-126), `exit_status` (R-BTN-153), `scope_exceeded` (§12.9), `session_url`
+`finished_self_loop`, `prerequisite` (R-BTN-126), `scope_exceeded` (§12.9), `session_url`
 (R-BTN-113) and `local_order` (R-BTN-202).
 
 - **`finished_self_loop`** may only be `true`, on a suspension carrying `ended_at_sha` at the
@@ -164,22 +165,41 @@ finishing its running leg at an end station only), `detail`, `ended_at_sha` (R-B
   failed carries the failure's last line — for an agent's failure, the agent's own last line of
   output; for a stub failure recovering a PR head, the stub's diagnostic (R-BTN-131) — masked
   (R-BTN-144).
+- A `released:unsupported` end carries `unsupported`, the message's `name@version` (at most
+  112 ASCII characters, using letters, digits, dot, underscore and hyphen in the name, an
+  optional schema namespace, and a decimal version of at most six digits), and the runner's
+  `Baton-Client` in `detail`. A script cannot choose this end. On a refusal identifying an
+  unsupported output (§14), the runner spools the refused outputs (R-BTN-20) and ends without
+  outputs or completion evidence. If Baton refuses this end with `invalid-params`, the runner
+  ends `released:cannot-finish:transient` with the same `detail`. A runner that encounters an
+  unknown `std:` schema locally names the id and says it does not know it; without evidence of
+  support being required, this remains a contract fault.
+- An output contract refusal on a finishing advance or end carries Baton's message in the
+  settling end's `detail`, masked (R-BTN-144) and bounded as above. Retrying a parked end
+  settles the same refusal with the original run and masking context.
 - Repeating the same end is answered `ok`; a different end on an ended claim is refused
   `claim-ended`.
 
-**End reasons.** This is the one list; other sections cite it.
+**End reasons.** This is the one list; other sections cite it. An API 2 session failure is
+classified by the host's lifecycle observations, not the exception text or time elapsed. A
+failure after `ready` is handled as a leg failure unless the executor reported `lost`. A
+host-side end's detail names the last setup phase or `lost`, the step if supplied, and the loss
+reason when present, masked and bounded as above. For an abandoned run the detail is on its
+history row. R-BTN-122 governs a repeated host-side end.
 
 | End | Status | When | Failed attempt |
 |---|---|---|---|
 | `done` | `completed` | the course's last leg is done: the ticket is at an end station, or the latest snapshot shows it closed as done | no |
 | `suspended:<station>` | `completed` | the holder stops at the station reached (R-BTN-40, R-BTN-71) | no |
 | `released:stale-board` | `released` | re-verification from git fails (R-BTN-5, R-BTN-34); the ticket was withdrawn or dropped from the board (R-BTN-147) | no |
-| `released:host-placement` | `released` | the executor could not place the leg or source session (R-BTN-107); the claim rests where the leg started | no |
+| `released:host-placement` | `released` | a session failed before `placed` and `ready`, or API 1 reported a placement failure (R-BTN-107); the claim rests where the leg started | no |
+| `released:host-setup` | `released` | a session failed after `placed` but before `ready`, or the executor reported `lost` after `ready` (R-BTN-107); the claim rests where the leg started | no |
 | `released:host-check` | `released` | a host check prevented the leg from running (R-BTN-107); the claim rests where the leg started | no |
+| `released:unsupported` | `released` | the reader does not support a required protocol entry; the claim rests where the leg started, and a run already started still counts for `max_runs` (R-BTN-63) | yes, retried (R-BTN-23) |
 | `released:cannot-finish:transient` | `released` | the environment failed; also an untyped exception, a retryable course `interrupt` type, a `close` that failed three times (R-BTN-72), a session that could not be reattached, an invalid blocked end (R-BTN-126) | yes |
 | `released:cannot-finish:contract-output` | `released` | a leg's output failed its schema, its station's entry (R-BTN-82, R-BTN-109), or its course's output contract; held at once | yes |
 | `released:cannot-finish:capability` | `released` | the ticket needs what no eligible runner holds; the ticket is held at once, `non-retryable:capability` | yes |
-| `released:cannot-finish:spec` | `released` | the ticket or its course contradicts itself; also a non-retryable course `interrupt` type; held at once, `non-retryable:spec` | yes |
+| `released:cannot-finish:spec` | `released` | the ticket or its course contradicts itself; also a non-retryable course `interrupt` type; R-BTN-122 holds it `non-retryable:spec` | as R-BTN-122 counts |
 | `released:cannot-finish:blocked` | `released` | the leg reports a refusal it cannot remedy by retrying; held at once (R-BTN-122) | yes |
 | `released:cannot-finish:contract-input` | `released` | an input failed its schema; held at once, raises `baton.contract` (R-BTN-82) | no |
 | `released:lease-lost` | `released` | the holder's lease lapsed (R-BTN-6) | yes, once per distinct runner per ticket and leg |
@@ -214,10 +234,17 @@ finishing its running leg at an end station only), `detail`, `ended_at_sha` (R-B
 
 ### 9.5 Reaping and the fence
 
-- **Reaping** (unnumbered). Baton records service from successful requests (including
-  not-modified replies) and committed reaper turns, at most once per alarm period. When the
-  gap still exceeds the runner's lease after subtracting the sampling period, Baton gives
-  its active non-legacy claims a full lease from recovery for silence
+- **Reaping** (unnumbered). Baton tracks the exact last service time in memory, from requests
+  reaching an unsealed Baton's routes (other than sync-wanted polls) and committed reaper turns.
+  It persists a timestamp sample at most once per alarm period and marks it uncertain once,
+  on the first newer service in that window. After a restart, an exact sample gives the gap
+  exactly; an uncertain one, or one that predates this tracking, bounds it between the time
+  since the end of the sampling window and the time since the sample. When the gap certainly
+  exceeds the runner's lease, Baton gives its active non-legacy claims a full lease from
+  recovery; when it only may exceed it, the grace is capped at one sampling period from
+  recovery, so a dead runner's claim is reaped at most that late and a held claim has that long
+  to deliver its end. Baton applies either before serving the request or running the reaper.
+  That grace applies to silence
   reaping. The alarm reaps once a full lease has passed since the later of the runner's
   `last_seen_at` and the claim's recovery, if any. Recovery does not record a heartbeat or
   change a pending fence. A silence reap makes the claim `reaped` and its pending and delivered
@@ -309,7 +336,8 @@ finishing its running leg at an end station only), `detail`, `ended_at_sha` (R-B
   particular activity kind.
   - The claim response for a ticket with earlier ended claims carries `previous_attempts`,
     newest first, each `{claim_id, status, end_reason, detail, ended_at, ended_at_sha?, resume, legs}`,
-    `legs` naming each run's `run_id` (R-BTN-63). The proposed `BATON_RESUME` data file is not
+    `legs` naming each run's `run_id` (R-BTN-63) and, for a run that finished or gave up with
+    one, the `evidence` its advance or end passed. The proposed `BATON_RESUME` data file is not
     built (R-BTN-144). The claim response and leg context also carry `person_answer` when the
     current question has an applied answer: its leg, option, answer time and writer.
   - The ticket history read (R-BTN-81) serves the records pruned to its *reader*, so a claim
@@ -380,6 +408,15 @@ finishing its running leg at an end station only), `detail`, `ended_at_sha` (R-B
     claim. A path that names neither, from a runner holding several claims or none, links to the
     runner's next claim. A path pushed across several claims links to each. The dashboard shows
     `claimed_at` beside the link.
+  - A runner spools refused outputs (§9.4) as masked JSON text in a JSONL record with `claim_id`,
+    `refused_run` and `outputs_json` in `<BATON_STATE>.<run_id>.refused.jsonl`, separate from
+    the heartbeat spool. The host can run `baton archive-refused STATE_VIEW RUN_ID TENANT_HOST TRANSCRIPT_REPO GIT_REMOTE`
+    from its archiver, using an allow-listed transcript repository and its Git remote. It
+    publishes the masked file under the tenant host and run id (R-BTN-63) and only then
+    queues a pointer with `claim_id` and `refused_run`. Baton links it to that runner's
+    unsupported end (R-BTN-163). A pointer for the runner's still-running matching run is
+    deferred (`transcript-pending` in the heartbeat's `transcripts_refused`); the sidecar
+    keeps that entry for the next beat. No other end gets the pointer.
   - **Validation.** `repo` is in the claim's home repository's `transcript_repos` (owners'
     setting, R-BTN-66): a GitHub `owner/name` or `<forge>:<web_base>` (`github`, `gitlab`,
     `gitea`), never a registered repository (`invalid-params`). `path` matches

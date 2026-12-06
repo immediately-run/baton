@@ -4,13 +4,13 @@ status: available
 topics: [courses, scheduling]
 owns: {}
 prs: []
-title: B-356 — The standard courses' selectors, and removing readiness, the holder's next and baton.missing-next
-depends_on: [B-352, B-353, B-120]
+title: B-356 — The standard courses' selectors, and removing readiness and the holder's next
+depends_on: [B-352, B-353, B-120, B-521]
 parent: B-351
 tags: [roadmap-item]
 project: baton
 repos: [baton]
-description: "The branching standard courses ship selectors over their legs' inline outputs; readiness, the holder's next, posted next legs and baton.missing-next are removed."
+description: "The branching standard courses ship selectors over their legs' inline outputs; readiness, the holder's next (a result-named person's leg included) and posted next legs are removed; baton.missing-next stays."
 order: 110
 ---
 
@@ -18,7 +18,7 @@ order: 110
 
 **Spec:** [R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8) (*Their selectors*), [R-BTN-74](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2) (a station function returns no readiness and no `not_before`), [R-BTN-70](../spec/BATON_SPEC/05-courses.md#sec-5-3), [R-BTN-83](../spec/BATON_SPEC/05-courses.md#sec-5-3), [R-BTN-110](../spec/BATON_SPEC/05-courses.md#sec-5-5) (`std:git.readiness@1` retired), [§4.4](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-4) (the board post's `stations`), [R-BTN-76](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-3).
 
-**Depends on:** B-352, B-353, B-120; B-291 removes the `resource` advice prerequisite and block.
+**Depends on:** B-352, B-353, B-120, B-521 (the interim it retires); B-291 removes the `resource` advice prerequisite and block.
 
 ### Why
 
@@ -26,9 +26,9 @@ The owner, 2026-11-26: "the station function should not assume that Git is the c
 
 ### What to build
 
-1. **Selectors for the branching standard courses**, create-pr first (`pr-open` → run-tests, review or fix; `reviewed` → review, fix, adjudicate or merge), then review-pr, create-spec and any other with a station of more than one leg out. Each branching leg returns its verdict as an inline output (R-BTN-108) its selector reads.
+1. **Selectors for the branching standard courses**, create-pr first (`pr-open` → run-tests, review, fix or the person's leg `decide`; `reviewed` → review, fix, merge or `decide`; `fixed` → run-tests or `decide`; `adjudicated` → merge or `decide`, where a result names `decide` today, R-BTN-116; `adjudicate` has left the course, B-524), then review-pr, create-spec and any other with a station of more than one leg out. Each branching leg returns its verdict as an inline output (R-BTN-108) its selector reads.
 2. **Station functions** return no readiness and no `not_before`; `std:git.readiness@1` and the board post's `next_leg`, `next_source` and `next` go; the sync posts facts, bars, the question, `needs` and `course_data`.
-3. **Remove what the selector replaced:** the holder's `next` in `decide()` and the leg scripts; the `next` the sync's `std:arrival@1` carries for a fact leg (R-BTN-203), the course file's `arrives.next` being the one source; `baton.missing-next`; `next_source` `course`, `marker`, `inferred` and `holder` (a migration); readiness rows.
+3. **Remove what the selector replaced:** the holder's `next` in `decide()` and the leg scripts; the `next` the sync's `std:arrival@1` carries for a fact leg (R-BTN-203), the course file's `arrives.next` being the one source; the person's leg a result names (R-BTN-116's interim from B-521, retired with the selector, amending in the same PR R-BTN-116's *Queued by a leg's result*, R-BTN-63's `next?`, R-BTN-72, R-BTN-205, R-BTN-71 and §6.6 rule 1, and rewriting S-BTN-389); `next_source` `course`, `marker`, `inferred` and `holder` (a migration); readiness rows.
 4. **Docs:** `docs/standard-courses.mdx` gains each course's selector; `docs/context/vocabulary.mdx` already names `selector`, `verdict` and `selection want`.
 
 ### Trust
@@ -49,9 +49,17 @@ The owner, 2026-11-26: "the station function should not assume that Git is the c
 ### Exit criteria
 
 - [ ] Every standard course selects through its selector or the default one; no git marker or posted readiness sets a queued leg.
-- [ ] `std:git.readiness@1`, the holder's `next`, `baton.missing-next` and the retired `next_source` values are gone from code and tests.
+- [ ] `std:git.readiness@1`, the holder's `next` and the retired `next_source` values are gone from code and tests; `baton.missing-next` stays, raised only where an arrival that queues nothing finds no person's leg (R-BTN-83).
 - [ ] The scenarios pass; `npm test`, `npm run typecheck` and `npm run check:spec` green; merged under the review gate.
 
 ## Status
 
 _filed 2026-11-27._
+
+_(2026-12-06: rules re-read: R-BTN-83, R-BTN-131)_
+
+_(2026-12-06: rules re-read: R-BTN-205)_
+
+_(2026-12-06: rules re-read: R-BTN-108)_
+
+_(2026-12-06: rules re-read: R-BTN-110)_

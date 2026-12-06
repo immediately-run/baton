@@ -17,7 +17,7 @@
 //   baton admin -i KEY repo add <forge path> --owner-key PUB[,PUB…] [--id ID (default: the path's last segment)]
 //                [--forge github|gitlab|gitea|git] [--remote URL] [--web-base URL] [--default-branch main]
 //                [--sync-workflow PATH] [--mirror-workflow PATH] [--ci-identity none|github-actions|gitlab:<issuer>|gitlab-mirror:<issuer>]
-//                [--sync-key PUB[,…]] [--mirror-key PUB[,…]] [--weight N] [--cut-over]
+//                [--sync-key PUB[,…]] [--mirror-key PUB[,…]] [--weight N]
 //   baton admin -i KEY repo set ID [--weight N] [--remote URL] [--web-base URL]
 //                [--sync-workflow PATH|none] [--mirror-workflow PATH|none] [--ci-identity …]
 //                [--add-owner-key PUB[,…]] [--add-sync-key PUB[,…]] [--add-mirror-key PUB[,…]] [--remove-sync-key FP[,…]]
@@ -41,7 +41,7 @@
 //   baton admin -i KEY resource set INSTANCE (--available | --unavailable [--until ISO]) [--valid-for 1h] [--detail FILE|JSON]
 //   baton blocked -i KEY TICKET                           baton blocked -i KEY --repository R --on KIND:REF [--transitive]
 //   baton leg why -i KEY TICKET [LEG]
-//                — why a ticket cannot move, or what waits on a ticket, a resource, a capability or a
+//                — why a ticket cannot move, or what waits on a ticket, a capability or a
 //                decision (R-BTN-75); `--on decision:*` is every decision waiting on a person
 //   baton admin -i KEY revoke FINGERPRINT [--yes]                  baton admin -i KEY open
 //   baton admin -i KEY state      — what the dashboard draws, as JSON, read with the key (B-118)
@@ -91,6 +91,8 @@
 //   baton run [--home <checkout|home name>] [--repository ID] [--course ID] [--capabilities a,b] [--beat-every MS]
 //             [--harness opencode|claude-code] [--verbose]   (R-BTN-72: the runner loop; a home
 //             name resolves to its checkout, B-121)
+//   baton archive-refused STATE_VIEW RUN_ID TENANT_HOST TRANSCRIPT_REPO GIT_REMOTE
+//                — publish a run's masked refused outputs and queue the transcript pointer (R-BTN-20)
 //   baton leg raise <type> --subject TEXT [--body <file>] [--restarts <json>] [--default <id>]
 //                [--severity critical|high|normal]   (R-BTN-160, R-BTN-195; B-234)
 //                 — raise a condition from the leg this runs in, on its channel: the runner
@@ -179,6 +181,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { signingKey } from '../src/client/sign.mjs';
 import { send } from '../src/client/send.mjs';
+import { listSecrets, replaceRunnerKey, secretAdmin, updateOwnerSeed } from './secretCommands.mjs';
 /** @typedef {import('../src/client/send.mjs').BatonFetch} BatonFetch */
 import { DEFAULT_URL, homesPath } from '../src/client/config.mjs';
 export { send, DEFAULT_URL, homesPath };
@@ -288,7 +291,7 @@ function workingTreeRefusal(argv) {
  *  `--yes --dev` still counts. An unknown boolean is read as value-taking, which refuses rather
  *  than bypasses — the safe direction. */
 const GRANT_SWITCHES = ['deliver-interactions', 'no-deliver-interactions'];
-const NO_VALUE_FLAGS = new Set(['transitive', 'cut-over', 'available', 'unavailable', 'clear', 'yes', 'json', 'admin', 'release-holders', 'no-required-bars', 'require-signed-control', 'no-require-signed-control', 'watch', 'all', 'confirm', 'api-keys', 'no-api-keys', 'dry-run', ...GRANT_SWITCHES]);
+const NO_VALUE_FLAGS = new Set(['transitive', 'available', 'unavailable', 'clear', 'yes', 'json', 'admin', 'release-holders', 'no-required-bars', 'require-signed-control', 'no-require-signed-control', 'watch', 'all', 'confirm', 'api-keys', 'no-api-keys', 'dry-run', ...GRANT_SWITCHES]);
 function devFlagPositions(argv) {
   const at = [];
   for (let i = 1; i < argv.length; i++) {
@@ -441,7 +444,7 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
     if (cmd === 'repo') {
       const [sub, target, ...more] = rest;
       if (sub === 'add') {
-        const { flags } = parseArgs(more, ['cut-over'], ['id', 'forge', 'remote', 'web-base', 'default-branch', 'sync-workflow', 'mirror-workflow', 'ci-identity',
+        const { flags } = parseArgs(more, [], ['id', 'forge', 'remote', 'web-base', 'default-branch', 'sync-workflow', 'mirror-workflow', 'ci-identity',
           'sync-key', 'mirror-key', 'weight', 'owner-key'], 0);
         const path = need(target, 'the repository (its forge path, owner/name)');
         const keys = [...(list(flags['sync-key']) ?? []).map((k) => ({ public_key: readKey(k), role: 'sync' })), ...(list(flags['mirror-key']) ?? []).map((k) => ({ public_key: readKey(k), role: 'mirror' }))];
@@ -450,7 +453,7 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
           ...(flags.forge ? { forge: flags.forge } : {}), ...(flags.remote ? { remote: flags.remote } : {}), ...(flags['web-base'] ? { web_base: flags['web-base'] } : {}),
           ...(flags['sync-workflow'] ? { sync_workflow: flags['sync-workflow'] } : {}), ...(flags['mirror-workflow'] ? { mirror_workflow: flags['mirror-workflow'] } : {}),
           ...(flags['ci-identity'] ? { ci_identity: ciIdentity(flags['ci-identity']) } : {}), ...(keys.length ? { sync_keys: keys } : {}),
-          ...(flags.weight ? { weight: Number(flags.weight) } : {}), ...(flags['cut-over'] ? { cut_over: true } : {}),
+          ...(flags.weight ? { weight: Number(flags.weight) } : {}),
           owner_keys: need(list(flags['owner-key']), '--owner-key').map(readKey),
         } };
       }
@@ -620,8 +623,13 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
       return { method: 'GET', path: `/v1/owner/${encodeURIComponent(repoOrHome(positional[0], home))}/grants` };
     }
     if (cmd === 'grant') {
-      const { flags, positional } = parseArgs(rest, GRANT_SWITCHES, GRANT_FLAGS, 1);
-      return { method: 'POST', path: `/v1/owner/${repoOrHome(positional[0], home)}/grants`, body: grantBody(flags, readKey, {}) };
+      const { flags, positional } = parseArgs(rest, GRANT_SWITCHES, [...GRANT_FLAGS, 'replace', 'runner-key-file', 'new-runner-key'], 1);
+      const current = flags['runner-key-file'];
+      const next = flags['new-runner-key'];
+      if ((current || next) && (!current || !next || !flags.replace)) throw new Error('--runner-key-file and --new-runner-key must be used together with --replace');
+      return { method: 'POST', path: `/v1/owner/${repoOrHome(positional[0], home)}/grants`,
+        body: grantBody(flags, readKey, flags.replace ? { replace: flags.replace } : {}),
+        ...(current && next ? { runnerKey: { current, next } } : {}) };
     }
     if (cmd === 'revoke') {
       // B-121: with a home in force the repository position may be omitted, the fingerprint
@@ -636,11 +644,15 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
       };
     }
     if (cmd === 'owners') {
-      const { flags, positional } = parseArgs(rest, ['yes'], ['add', 'remove'], 1);
+      const { flags, positional } = parseArgs(rest, ['yes'], ['add', 'remove', 'seed-file'], 1);
       const repo = repoOrHome(positional[0], home);
-      if (flags.add) return { method: 'POST', path: `/v1/owner/${repo}/owners`, body: { public_key: readKey(flags.add) } };
+      if (flags.add && flags.remove) throw new Error('choose --add or --remove');
+      const seed = flags['seed-file'] ? { seedFile: flags['seed-file'], seedRepository: repo } : {};
+      const withSeed = flags['seed-file'] ? { seed: true } : {};
+      if (flags.add) return { method: 'POST', path: `/v1/owner/${repo}/owners`, body: { public_key: readKey(flags.add), ...withSeed }, ...seed };
       if (flags.remove) return {
-        method: 'POST', path: `/v1/owner/${repo}/owners`, body: { fingerprint: flags.remove, remove: true, confirm: true },
+        method: 'POST', path: `/v1/owner/${repo}/owners`, body: { fingerprint: flags.remove, remove: true, confirm: true, ...withSeed },
+        ...seed,
         confirm: { question: `remove owner ${flags.remove} from ${repo}?`, yes: !!flags.yes },
       };
       throw new Error('baton owner owners REPO --add PUB | --remove FINGERPRINT');
@@ -1134,7 +1146,7 @@ const POLICY_KNOBS = [
   'refs.default_branch', 'refs.tags', 'refs.other', 'refs.baton', 'refs.legs',
   'paths.protected', 'paths.control', 'paths.tickets',
   'merge.trusted', 'merge.reviews', 'merge.checks', 'authorship', 'tickets.created', 'leg_state',
-  'outbox.git', 'outbox.forge-check', 'inputs.board', 'inputs.answers', 'attestations', 'readings',
+  'outbox.git', 'inputs.board', 'inputs.answers', 'attestations', 'readings',
 ];
 
 /** One knob's value, read out of a document by its dotted path. */
@@ -1283,6 +1295,11 @@ const isConnectionArg = (_, i, args) => connectionOptions.includes(args[i]) || c
  *  caller (the CLI prints `baton: …` and exits 2). Exported for the tests of that contract. */
 /** @param {string[]} argv @returns {Promise<number>} */
 export async function main(argv) {
+  if (argv[0] === 'archive-refused') {
+    const { bundleLocal } = await import('../scripts/bundle.mjs');
+    const { archiveRefusedMain } = await bundleLocal('src/runner/archiveRefused.ts', 'archive-refused.mjs');
+    return archiveRefusedMain(argv.slice(1));
+  }
   if (argv[0] === 'runner' && argv[1] === 'register') return registerRunner(argv.slice(2));
   // Help recognizes connection options without resolving a home or opening a key.
   let start = 0;
@@ -1330,6 +1347,7 @@ Example: baton report soak docs --max-idle-share 10 --json
     }
   }
   if (argv[0] === 'test-course') return testCourse(argv.slice(1));
+  if (argv[0] === 'secrets' && argv[1] === 'list') return listSecrets(argv.slice(2), parseArgs);
   if (argv[0] === 'course' && argv[1] === 'show' && !argv.slice(2).some((a) => a.startsWith('-'))) {
     const { showCourseMain } = (await import('../scripts/baton-cli.mjs')).default;
     return showCourseMain(argv.slice(2));
@@ -1502,8 +1520,11 @@ Example: baton report soak docs --max-idle-share 10 --json
   }
   const homes = await homesContext(flags.home, flags.url ?? process.env.BATON_URL ?? null);
   const home = homes.inForce ? { repository: homes.inForce.home.repository, names: homes.names } : (homes.names.length ? { repository: null, names: homes.names } : null);
-  const p = plan(role, args, undefined, undefined, home);
   const url = flags.url ?? process.env.BATON_URL ?? homes.inForce?.home.origin ?? DEFAULT_URL;
+  if (role === 'admin' && ['keys', 'forge-secrets', 'github-app', 'webhook-secret'].includes(args[0])) {
+    return secretAdmin(args, { url, key: need(flags.identity, '-i KEY (an administrator key file)') }, parseArgs);
+  }
+  const p = plan(role, args, undefined, undefined, home);
   const keyFile = need(flags.identity, '-i KEY (an administrator, owner or runner key file)');
   if (role === 'owner' && args[0] === 'token') registrationUrl(url);
   // B-182 (R-BTN-140): `--code-repos` entries whose ids the operator did not supply offline are
@@ -1557,7 +1578,9 @@ Example: baton report soak docs --max-idle-share 10 --json
     p.runnerSecret = state.secret;
   }
   if (p.ticketOrder) return printTicketOrder(p, (request) => send(url, request, keyFile));
-  const { status, json, text } = await send(url, p, keyFile);
+  const request = () => send(url, p, keyFile);
+  const { status, json, text } = await (p.seedFile ? updateOwnerSeed(p.seedFile, p.seedRepository, request)
+    : p.runnerKey ? replaceRunnerKey(p.runnerKey, p.body, request) : request());
   // A 2xx whose body is not JSON — an intermediary's login page, an HTML error, an empty body —
   // is a refusal, never success (B-80): the command fails, showing what arrived.
   if (status >= 200 && status < 300 && json === null) {
