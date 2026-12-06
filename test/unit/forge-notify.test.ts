@@ -54,7 +54,7 @@ describe.each(forges)('%s notification (S-BTN-56)', (forge) => {
 
 it('does not path-match a home seeded after migration without webhook IDs', async () => {
   await withCore((c) => {
-    const f = createFixture('github', 'immediately-run/docs', 1, 'dev');
+    const f = createFixture('github', c.registry.get('docs')!.github, 1, 'dev');
     c.store.transaction(() => c.webhooks.receiveNotification('docs', pickForgeNotification('github', f.headers, f.payload)!));
     expect(c.syncWants.wanted('docs', 'sync').wanted).toBe(false);
   });
