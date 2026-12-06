@@ -320,7 +320,7 @@ export function forgeClient(repo: ForgeRepo, opts: ForgeOptions = {}, reader?: {
     },
     async facts(read) {
       if (!reader) throw new Error('no fact context');
-      if (!adapter.restFacts) return reader.github(repo, read, token, base, routed?.gitBase);
+      if (!adapter.restFacts) return reader.github(repo, read, token, base);
       const shape = adapter.restFacts;
       const canPush = (id: unknown, login: string): Promise<boolean> => {
         if (!immutableId(id)) return Promise.resolve(false);
