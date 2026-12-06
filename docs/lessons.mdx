@@ -1014,3 +1014,16 @@ over REST in 491 requests (B-269 replaced GraphQL on 2026-11-30; the old pin nee
 at the 500-request cap on fieldhouse, so no board was posted. Before moving the pin, run the
 sync at the new commit against the live PR counts and read its request line. What changed: on the
 owner's word, the pin went back to `d8f10fc0` the same hour, until the reader fits the budget.
+
+## 2026-12-06 — Lowering a runner's concurrency needs no restart
+
+- **Evidence:** twice on 2026-12-06 Claude Code stopped the hand-merge suites for low memory beside bering's four 4 GiB legs.
+  The owner chose concurrency 3, and the supervisor drained the runner (SIGTERM at 17:00) to restart it on a
+  `--concurrency 3` script. Bering's grant held `max_claims: 4`, and Baton bounds a runner by the lower of the two
+  (R-BTN-4; the 2026-12-02 lesson above).
+- **Lesson:** **to take a runner down a slot, lower its grant's `max_claims`, not its `--concurrency`: the finished leg's slot
+  is simply not refilled, with no drain and no restart; raise it again afterwards.** The owner: "going from 4 to 3 runners
+  shouldn't require a complete runner restart, just a finished leg not picking up a new leg".
+- **What changed:** nothing yet. The released CLI changes `max_claims` only by re-adding the whole grant (`owner grant add
+  … --key --max-claims`, every capability flag again), so a one-field change is still a risky edit; asked the owner
+  whether to file a ticket for a one-field grant change or a live runner control.

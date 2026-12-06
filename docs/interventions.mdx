@@ -4285,3 +4285,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** The owner, 2026-12-06: the dependency stops as recommended; reopen the stranded tickets by a prepared change the owner pushes from their own login (fixed-by-hand)
 - **Resolution:** owner resolve go-on: B-502, B-513. #710 (merged) added depends_on B-493 → B-492 and B-116 → B-56; after its sync, owner resolve depend for both (now waiting for dependencies). B-412 go-on waits for #696. Reopening: prep/B-400 (07fac1ac) records answer (a); stopped there, because the sync pinned at d8f10fc0 has no pr-pushed fact (fixed-by-hand), so an owner push would not requeue the ticket either; put back to the owner (land by hand, wait, or mixed)
 - **Autonomous handling:** -
+
+## 2026-12-06 17:33 — Lesson: lower max_claims instead of restarting
+
+- **Host:** bering
+- **Tickets:** -
+- **Why it was needed:** The owner noted that going from 4 to 3 slots should not need a restart
+- **Resolution:** Lesson added (docs/lessons.mdx): Baton bounds a runner by the lower of --concurrency and its grant's max_claims, so lowering the grant frees a slot live. The drain already under way stands (SIGTERM cannot be undone); the c3 restart and queue follow it
+- **Autonomous handling:** -
