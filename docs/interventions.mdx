@@ -4525,3 +4525,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** The owner, 2026-12-07: "Back through Baton" for the five PRs whose conflicts need judging, and "Use main's CLI" for the retries (the released 0.1.4 cannot resolve conditions since B-56)
 - **Resolution:** Main's CLI pinned in the scratchpad at 96f01a05 (climain-96f01a05); `baton ticket resolve -i <owner key> baton:B-n retry` lifted B-496, B-477, B-452 and B-394 (ok, ready at reviewed: their merge legs meet the conflicts and send them to fix). B-492 reopened by pushing 6f538018 onto #677: the spec-history entry and retirement rows restored, version 0.1.9; ready at fixed after a sync. #717 (B-506) lands by hand (suite running). B-521's first implement failed transient reading PRs ("forge answered an invalid PR update order"); backing off, attempt 1 of 3
 - **Autonomous handling:** -
+
+## 2026-12-07 06:36 — The owner merged #729, but Baton recorded no human
+
+- **Host:** bering
+- **Tickets:** B-400, B-371
+- **Why it was needed:** The owner merged #729 (the answers for B-400 and B-371) so that Baton would record the tickets as human-written (R-BTN-194). After the push sync both read last_written_by {pusher: pusher-unknown} with no human; so does every ticket checked (B-506 too). R-BTN-194 needs a recorded push delivery for the commit (R-BTN-73) and a policy human_identity (R-BTN-188, default null): this deployment has neither, so no merge can mark a ticket human
+- **Resolution:** Told the owner: setting the policy's human_identity and Baton's push-delivery recording are the owner's settings. B-400 is in fix; if its review raises the owner-decision finding again, land #666 by hand under the owner's (c)
+- **Autonomous handling:** -
