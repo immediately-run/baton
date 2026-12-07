@@ -4581,3 +4581,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-505's fix leg (hand-off on #715) and B-400's and B-521's stopped blocked on two S-BTN-382 failures they reproduced on main. The supervisor's earlier check ran the test without BATON_TEST_REPORT and called it host load: wrong. With the variable set, as the run-tests gate sets it, both fail on main 591965fe: the stub hands a child suite a report path only when it has one, so the tests inherit the gate's. #694 (B-497), landed by hand this morning, brought the tests in; land.sh's suite set no report path
 - **Resolution:** #733 (test-only): the S-BTN-382 describe stubs BATON_TEST_REPORT empty before each test; create-pr-forge 56/56 with it set. Put to the owner to approve the hand-built merge. fulltest.sh now sets BATON_TEST_REPORT like the gate. After #733 lands: retry B-400, B-505, B-521 (and B-371 if it stops the same way)
 - **Autonomous handling:** -
+
+## 2026-12-07 10:46 — #733 merged; blocked tickets retried
+
+- **Host:** bering
+- **Tickets:** B-505, B-521, B-400, B-371
+- **Why it was needed:** The owner, 2026-12-07: "May I merge #733 once its CI is green? Yes"
+- **Resolution:** #733 CI test pass (21 min), merged under guard 0 as f67a87b0 at 10:45. Retried with main's CLI: B-505 and B-521 (held non-retryable:blocked → ok). B-400 was unconfirmed after its earlier retry (left for the push sync); B-371 running. #693's land restarts on the moved main
+- **Autonomous handling:** -
