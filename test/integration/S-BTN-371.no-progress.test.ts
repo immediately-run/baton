@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { course, cutover, Git, keyCall, placed, rows, setAdminKeys, setClock, tick } from '../helpers';
+import { call } from '#host';
+import { course, cutover, Git, keyCall, makeApiKey, ORIGIN, placed, rows, setAdminKeys, setClock, tick } from '../helpers';
 import roadmapPr from '../fixtures/courses/roadmap-pr/course.json';
 import { grantedRunner } from '../lib/fleet';
 import { makeKey, type TestKey } from '../lib/sshKeys';
@@ -53,7 +54,13 @@ describe('S-BTN-371 no progress', () => {
       restarts: { grant: expect.any(String), park: expect.any(String) } }));
     expect(await rows("SELECT ref FROM ticket_blocks WHERE ticket_id = 'docs:A' AND kind = 'condition'"))
       .toEqual([{ ref: String(opened.id) }]);
-    expect((await w.call('/v1/owner/docs/tickets/A/resolve', { restart: 'grant' })).status).not.toBe(200);
+    const delegated = await makeApiKey('delegated');
+    expect((await keyCall(owner, '/v1/owner/docs/grants', { public_key: delegated.line, hostname: 'delegated-host', capabilities: ['agent-venue'] })).status).toBe(200);
+    const denied = await call(new Request(`${ORIGIN}/v1/owner/docs/tickets/A/resolve`, {
+      method: 'POST', headers: { Authorization: `Bearer ${delegated.key}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ restart: 'grant' }),
+    }));
+    expect(denied.status).toBe(403);
     expect((await keyCall(owner, '/v1/owner/docs/tickets/A/resolve', { decision: 'baton:no-progress', answer: 'grant' })).json.code).toBe('invalid-params');
     expect((await claim(false)).status).not.toBe(200);
     expect((await claim()).json.rule_code).toBe('blocked');
