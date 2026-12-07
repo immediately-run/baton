@@ -4461,3 +4461,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** Claude Code stopped queue.sh during #694's suite (no failures so far). /tmp is RAM (16 GB tmpfs) and held 12 GB, 11 GB of it this session's scratchpad worktrees, each with a copied node_modules of about 600 MB
 - **Resolution:** Removed node_modules from ten finished worktrees (b380, b392, t514, t515, tdep, toq, l662, hm697, rs1206, fh): /tmp 12 GB → 6.7 GB, available memory 3.7 → 7.1 GB. land.sh now drops its worktree's node_modules on exit. Not restarted; asked the owner
 - **Autonomous handling:** -
+
+## 2026-12-07 05:26 — Overnight: B-56 and B-502 merged; B-394 held for a hand merge; sync
+
+- **Host:** bering
+- **Tickets:** B-56, B-502, B-394, B-400, B-504, B-371
+- **Why it was needed:** Overnight (02:00 to 05:30): B-56 (reopened) and B-502 merged by their merge legs. B-394's merge leg declined approved, green #634 because it changes .baton/courses/ control paths; held non-retryable:blocked. B-400 and B-502 sat unconfirmed, B-504 awaiting-sync (its fix released leg-timeout a second time)
+- **Resolution:** Sync dispatched (success). #634 joins the hand-merge list after the queue, with #717; both need archiving their review rounds when closed
+- **Autonomous handling:** -
