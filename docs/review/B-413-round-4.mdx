@@ -1,0 +1,9 @@
+---
+title: B-413 review round 4
+description: Approved; landed by hand because the PR changes CLAUDE.md, AGENTS.md and agent skills.
+---
+
+- Reviewed head: `f9838b77cc4c97a2dc9d7a534b0686bb72ce5c02`.
+- Forge review: [PR #693, round 4](https://github.com/immediately-run/baton/pull/693#pullrequestreview-6216646287).
+- Verdict: approved, no open should-fix findings.
+- The merge leg declined it: the PR changes `CLAUDE.md`, `AGENTS.md` and agent skills, which a human lands. The owner said "you may merge #693" (2026-12-07). The supervisor merged `main` in (the pending list's split kept, main's added scenarios carried over, the index left untracked), ran the full `npm test` with the gate's report path green on `ab053f3e`, and merged under the guard as `bcd33bee`.

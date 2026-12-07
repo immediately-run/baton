@@ -97,6 +97,21 @@ describe('S-BTN-189 the repository policy', () => {
     expect(row.previous_hash).toBeNull();
   });
 
+  it('S-BTN-197 preserves a set human identity when previewing and applying cooperative', async () => {
+    const path = '/v1/owner/ops/policy';
+    const policy = { ...COOPERATIVE, human_identity: '12345', merge: { ...COOPERATIVE.merge, checks: 'required' } };
+    expect((await as(owner, path, { base_version: 1, policy }, 'PUT')).status).toBe(200);
+    const apply = { base_version: 2, preset: 'cooperative' };
+    const preview = await as(owner, path, { ...apply, dry_run: true }, 'PUT');
+    expect(preview.status).toBe(200);
+    expect(preview.json.changed).toContain('merge.checks');
+    expect(preview.json.changed).not.toContain('human_identity');
+    const applied = await as(owner, path, apply, 'PUT');
+    expect(applied.status).toBe(200);
+    expect(applied.json.changed).toEqual(preview.json.changed);
+    expect((await policyRead('ops', owner)).json.policy).toMatchObject({ human_identity: '12345', merge: COOPERATIVE.merge });
+  });
+
   it('refuses a new policy naming outbox.forge-check', async () => {
     const policy = { ...COOPERATIVE, outbox: { ...COOPERATIVE.outbox, 'forge-check': { deliverers: ['courier'], trust: 'any' } } };
     const rejected = await as(owner, '/v1/owner/ops/policy', { base_version: 1, policy }, 'PUT');
