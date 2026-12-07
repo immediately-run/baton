@@ -454,7 +454,7 @@ The fingerprint stores no ticket content and is an optimization, never authority
   reach, whatever the host — resolved by the sync from short names under the home's owner.
 - Every ticket with a ready leg is ranked, a suspended one included.
 - A `question` is stored only where R-BTN-116 admits one; any other is dropped and logged
-  `question-dropped`. A sync raises no condition and asks no person (R-BTN-163): a post whose `stations` entry
+  `question-dropped`. A sync's post names no condition and queues no person's leg (R-BTN-163): a post whose `stations` entry
   carries `decisions` is refused `invalid-params`.
 - A closing is recorded only from a post with a newer observation; a ticket that returns to the
   board clears it and gets its kept owner state back (R-BTN-12).

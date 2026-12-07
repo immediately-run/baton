@@ -19,7 +19,7 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 ## Changelog
 
 - **2026-12-07 — The 0.1 blockers of the 2026-12-07 spec review: run counts restart, an `attention` asks the person, core's owner decisions are conditions, an end may name the next leg.**
-  Rules changed: R-BTN-12, R-BTN-63, R-BTN-69, R-BTN-70, R-BTN-71, R-BTN-75, R-BTN-76, R-BTN-83, R-BTN-88, R-BTN-116, R-BTN-120, R-BTN-163, R-BTN-182, R-BTN-368,
+  Rules changed: R-BTN-12, R-BTN-63, R-BTN-69, R-BTN-70, R-BTN-71, R-BTN-74, R-BTN-75, R-BTN-76, R-BTN-83, R-BTN-88, R-BTN-116, R-BTN-120, R-BTN-163, R-BTN-182, R-BTN-368,
   R-BTN-195, R-BTN-205, R-BTN-369; §4.4's syncs, §8's result shape, §9.1's finishing body, §9.4's end body and
   `released:cannot-finish:spec`, §13's `run_restarts`, `runs_from`, `ready_tickets` and `ticket_questions`; scenarios
   S-BTN-20, S-BTN-231, S-BTN-371, S-BTN-389, S-BTN-390, S-BTN-391; added S-BTN-394, S-BTN-395.
@@ -52,6 +52,13 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
   and its causes are `route`, `adopt` and `grant`; the `condition` block kind joins R-BTN-75's lists and R-BTN-12;
   S-BTN-231, S-BTN-371 and S-BTN-389 are restated; B-527's migration moves only core's two kinds, the others leaving
   `ticket_decisions` by B-56 and B-524.
+  Round 2 (one fresh reviewer): 10 findings, all verified and fixed. `create-pr`'s rounds count from `review`'s newest
+  restart, so `retest` and `fix` give a fresh round limit, as the owner's answer said ("You get a fresh `max_runs` (3 review
+  rounds) before `decide` asks again"); the standard courses' "exactly one more round" is rewritten. A third consecutive
+  `released:provider-exhausted` end of a leg raises `baton.no-progress` (R-BTN-76, R-BTN-163), its wait being a `retry` row
+  shown as `provider-exhausted`. An `attention` queues only a person's leg with runs left. §4.4 says a sync's post names no
+  condition; `ready_tickets` leaves out `ticket`, `need` and `condition` blocks only; `baton.dependency` closes when its
+  target ends or closes, in both rules; the vocabulary page names the end's `next`.
 
 - **2026-12-07 — R-BTN-181: a human-only key writes as `human` only on a repository it owns; two open questions closed.**
   Rules changed: R-BTN-181 (§12.1's human-only row, *Writers*, *A person's answer*), §14's attestations row; open questions.

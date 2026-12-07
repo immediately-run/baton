@@ -183,14 +183,14 @@ Designs for this section that are not built are on the proposal page
     station that is not an end, with no leg queued and no verdict answering that arrival, a failed
     selection included (R-BTN-205; §9.4), or when a verdict at a station that is not an end is an
     `attention` (R-BTN-205), whether it answers an arrival or a selection want,
-    Baton queues the person's leg (R-BTN-116) leaving that station, the first the course file
-    lists when it declares more than one, in the transaction that accepts the end or the verdict,
+    Baton queues the person's leg (R-BTN-116) leaving that station that has runs left
+    (R-BTN-63), the first the course file lists when it declares more than one, in the transaction that accepts the end or the verdict,
     and the arrival needs no selection. Its question is R-BTN-116's: "what next?", with the
     leg's own options, unless an earlier source in *Which question* applies. Where the course
     declares no such leg, a holder's end leaves the arrival's selection a want (R-BTN-205) and
     Baton raises `baton.missing-next` on the ticket (R-BTN-163), closed when a leg is queued or
     the ticket leaves the station, and an `attention` raises `baton.selection-attention`
-    (R-BTN-205). A finished self-loop is not such an arrival: §9.4 says what it queues. An end core makes itself (`released:short-wait`, a lapsed lease)
+    (R-BTN-205), as it does where every such leg has used its runs. A finished self-loop is not such an arrival: §9.4 says what it queues. An end core makes itself (`released:short-wait`, a lapsed lease)
     leaves the arrival's selection a want, as R-BTN-72 and R-BTN-205 say.
   - **Evidence first, then reported** (R-BTN-8). The runner validates the arrival and the
     outputs (R-BTN-82), then calls the leg script's `close(ctx, result)`, which writes the run's
@@ -281,7 +281,7 @@ Designs for this section that are not built are on the proposal page
     digest and record position, the course version and the key that posted it: a `run` queues its
     leg, `next_source: selector`; a `wait` is stored, and asked again at its `until` or when a
     trigger changes; an `attention` queues the station's person's leg as R-BTN-83 says, and raises
-    `baton.selection-attention` only where the course has none; a failed selection raises
+    `baton.selection-attention` only where the course has none with runs left; a failed selection raises
     `baton.selection-failed` and is asked again on the course's retry backoff (R-BTN-122), except
     one a holder's end carries, which R-BTN-83 settles and which raises nothing. Each
     condition carries the check id and links the verdict. `baton.selection-failed` and an
@@ -397,7 +397,7 @@ Designs for this section that are not built are on the proposal page
     its completed-run outputs. The running leg may suspend at its current station with itself next,
     no end evidence, and only the declared output. Baton checks that the target is another live
     ticket in the same arena. It raises `baton.dependency` (R-BTN-163) without finishing the run,
-    and offers no leg until an owner resolves it or the target reaches an end (R-BTN-163). `depend` requires the dependency already
+    and offers no leg until an owner resolves it, or the target reaches an end station or its source shows it closed (R-BTN-163). `depend` requires the dependency already
     declared in the synced ticket; `go-on` allows retry and prevents another dependency suspension
     for that target; `park` holds the ticket until unparked. Neither the output nor an answer edits
     the ticket source.

@@ -65,8 +65,8 @@ not blocks), [§16](../spec/BATON_SPEC/16-adoption.md#sec-16) [S-BTN-1](../spec/
    [B-521](B-521.mdx)) at `reviewed`, or at `fixed` once the pushed head passes its gate — the
    human in the loop, carried by Needs you (R-BTN-163) — and the owner answers it with a
    `std:decision@1` through Baton, never a trailer or a forge comment: `accept` →
-   `adjudicated`, merge ready; `retest` → exactly one more review round, the answer itself
-   granting its run; `fix` → a fix, then `run-tests`, then that one review. To take the change
+   `adjudicated`, merge ready; `retest` → `review`'s count restarts, a fresh round limit, the answer itself
+   granting it (R-BTN-63; the owner, 2026-12-07); `fix` → a fix, then `run-tests`, then the restarted review rounds. To take the change
    over by hand the owner holds the ticket (`baton ticket hold`); there is no park option. A
    ticket whose PRs the gate cannot reach waits on `decide` too, whose `retest` waives the
    gate. No agent reproduces anything: the third pair of eyes is the person's.
@@ -141,3 +141,5 @@ _(2026-12-06: rules re-read: R-BTN-116, R-BTN-69, R-BTN-131)_
 _(2026-12-06: rules re-read: R-BTN-63)_
 
 _(2026-12-06: rules re-read: R-BTN-205)_
+
+_(2026-12-07: rules re-read: R-BTN-63, R-BTN-116 — the [2026-12-07 spec review](../docs/review/2026-12-07-spec-review.mdx) PR: a `retest` or `fix` answer restarts `review`'s count rather than granting one round; the clause rewritten.)_

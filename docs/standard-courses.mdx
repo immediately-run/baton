@@ -111,7 +111,8 @@ Two things in `create-pr` run without an agent (2026-10-24):
   nothing the way a wasted review round does. A repository whose suite runs longer than the
   gate's bound raises it in its own copy of the leg script (`baton repo init --course create-pr
   --override run-tests`).
-- **The spent rounds are the owner's.** Each review that Baton recorded with a verdict spends
+- **The spent rounds are the owner's.** Each review that Baton recorded with a verdict since
+  `review`'s count last restarted ([R-BTN-63](../spec/BATON_SPEC/05-courses.md#sec-5-3)) spends
   one round, even if the head did not move. Duplicate deliveries, standalone forge verdicts,
   and runs without a verdict do not spend a round. Replacing a PR, even across repositories,
   does not restore spent rounds. Reviews of retired PRs count as history, not as verdicts on
@@ -123,8 +124,9 @@ Two things in `create-pr` run without an agent (2026-10-24):
   it rather than `review`. `accept` reaches `adjudicated` itself, so `adjudicate` has no
   question to wait on (B-524 takes it out of the course). The gate reuses a recorded
   verdict for that head and default-branch commit. No runner is offered the ticket while it
-  waits, and no agent reproduces anything. `accept` merges, `retest` grants exactly one more
-  review round (its option `grants` `review`), and `fix`, which grants it too, runs a fix first, then `run-tests`, then that one `review`. At `fixed`
+  waits, and no agent reproduces anything. `accept` merges, `retest` restarts `review`'s count, a fresh round limit (its option `grants`
+  `review`; the owner, 2026-12-07), and `fix`, which grants it too, runs a fix first, then
+  `run-tests`, then the restarted rounds of `review`. At `fixed`
   the push already did the fix, so `retest`'s review reads that head directly. A fourth round
   still asking for changes asks again. To take the change over by hand, the owner holds the
   ticket.
@@ -147,8 +149,8 @@ question (below); no runner leg starts and no further round is spent while it is
 PR without merging does not cancel the question on a live ticket. If no mapped PR is open, Baton
 keeps the answer and waits for one to open or reopen before starting `fix`. `fix` receives the
 chosen option's text and who answered; the normal test gate and review budget still apply. A
-`fix-<i>` answer is never an approval, and grants a review run only where the rounds are
-spent (above). A later review can ask a different
+`fix-<i>` answer is never an approval, and restarts `review`'s count as `fix` does (above),
+whether or not the rounds were spent. A later review can ask a different
 question, but the same finding and question text after an answer are treated as `changes`.
 
 **No-push fix on a green head (B-449).** On a single home PR, when a completed `fix`
@@ -168,7 +170,8 @@ answers `owner` reaches `reviewed` and names `decide` as its next leg (B-437, ab
 pushes nothing on a green head names it at `fixed` (B-449, above), rather than ending with no
 next leg. Baton queues `decide` in the transaction that accepts the arrival, so no `fix`
 runs before the question exists. A claim that ends after any other arrival at `pr-open`,
-`reviewed`, `fixed` or `adjudicated` with no next leg queued and no verdict queues `decide` as well, asking "what next?"
+`reviewed`, `fixed` or `adjudicated` with no next leg queued, no verdict and no `next` (a finished self-loop excepted, which leaves a
+selection want, [§9.4](../spec/BATON_SPEC/09-claims.md#sec-9-4)) queues `decide` as well, asking "what next?"
 ([R-BTN-83](../spec/BATON_SPEC/05-courses.md#sec-5-3)), so the ticket never reads as closed
 there. `fix` declares `"needs_person": "decide"`: a fix that needs the owner's answer and cannot
 get it in its session ends with `error.needs-person`, the question as the error's message, rather

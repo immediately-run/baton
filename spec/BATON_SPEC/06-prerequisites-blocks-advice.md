@@ -28,7 +28,7 @@ Not built, each a design its rule below still states:
   | `ticket` | the leg's `requires.tickets`; the ticket's posted `depends_at` | the selected tickets are where the entry says | `<ticket>@at:<station>,…`, `@reached:…`, `@done`, `@withdrawn` or `@closed` | `not-at`, `not-reached`, `not-done`, `not-closed` (with where the other ticket is), `withdrawn`, `no-parent`, `unknown-ticket` |
   | `need` | the ticket source posts `outside_needs` (R-BTN-74) | the sync observed the exact release, or an owner acknowledged the person need | one-based index, kind and text | the unmet need text |
   | `capability` | the leg's `requires.capabilities`; the ticket's posted `requires` clause (every leg) | the runner declares each and is granted it (rule 4, R-BTN-174) | the capability | `no-live-runner`; with `runner=me`, `not-declared` or `not-granted`; `full`, with the claims holding the seats where the asker may see them (R-BTN-178) |
-  | `retry` | the leg's `retry` policy (R-BTN-122) | `retry_after` has passed | the leg; `until` = `retry_after` | `backing-off`, with `until` and `attempt: <n> of <max>` |
+  | `retry` | the leg's `retry` policy (R-BTN-122) | `retry_after` has passed | the leg; `until` = `retry_after` | `backing-off`, with `until` and `attempt: <n> of <max>`, or `provider-exhausted` for R-BTN-76's wait |
   | time | `not_before` (R-BTN-89) | Baton's clock passes it | no block: a stored `waiting` state | `time`, with `not_before`, under `other` |
   | `condition` | core, raising `baton.no-progress` or `baton.dependency` on the whole ticket (R-BTN-163) | an owner resolved it, or its cause ended | the condition's id | the condition's type, with its restarts |
 
@@ -100,7 +100,7 @@ Not built, each a design its rule below still states:
     10).
   - **When rows are written.** A `ticket` row is rewritten when a referenced ticket's station or
     path, or an entry's selection, changes (index `ticket_dependents`); a `capability` row when
-    the fleet count crosses zero (below); a `retry` row by a failed attempt (R-BTN-122); a `condition` row when its condition is raised, and
+    the fleet count crosses zero (below); a `retry` row by a failed attempt (R-BTN-122) or a `released:provider-exhausted` end (R-BTN-76); a `condition` row when its condition is raised, and
     deleted when it closes.
   - **Held and blocked.** A ticket is **held** while it has an active claim, a completed claim
     not yet confirmed, or a fence-pending reap (rule 3's claim checks; R-BTN-79 uses the same
@@ -258,8 +258,9 @@ Not built, each a design its rule below still states:
     A reading neither blocks a leg nor leaves it out of Baton's recommendations. Syncs do not
     post resource `needs`. A leg whose account runs out ends `released:provider-exhausted`, no
     failed attempt (§9.4), and the leg's `retry` prerequisite waits the course's first backoff
-    (R-BTN-122) before it is offered again, so repeated exhaustion neither counts attempts nor
-    loops;
+    (R-BTN-122) before it is offered again, counting no attempt; the third consecutive such end of
+    a leg on a ticket, with no other end of it between, raises `baton.no-progress` (R-BTN-163)
+    instead of waiting;
     the runner posts any reading separately through the readings endpoint, not on the end.
 
 ### 6.4 People

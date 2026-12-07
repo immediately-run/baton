@@ -162,8 +162,8 @@ carries its `message` as `detail`, cut to 200 characters (R-BTN-195).
   and logged, and the end is then one with no `next`. A verdict
   the end carries for the arrival, or a person's leg its finishing `advance` queued, comes first
   and the `next` is then ignored and logged; R-BTN-83's arrival left with nothing queued applies
-  only to an end with neither and no `next`. The holder could post a `run` verdict for any such
-  leg (R-BTN-205), so the `next` gives it no reach it lacks. This is
+  only to an end with neither and no `next`. A holder could instead report the self-loop as a finishing `advance`
+  and post a `run` verdict for any such leg (R-BTN-205), so the `next` gives it no reach it lacks. This is
   the interim until the standard courses' selectors ship (B-356), which retires it: a selector
   then chooses the next leg, as `create-pr`'s does after a red conflict marker (R-BTN-131).
 - **An end records no arrival that needs a selection** (R-BTN-83). A suspension or release

@@ -195,13 +195,14 @@ Not built either, each a design its rule below still states:
       closes the condition, R-BTN-12's unhold included.
     - **`baton.no-progress` and `baton.dependency`** are core's other `suspend` conditions, each
       on the whole ticket with no default, holding a `condition` block (R-BTN-120) until an
-      owner resolves it or its cause ends. Only core raises either, never a sync or a course
-      (§4.4): a course asks a person through a person's leg (R-BTN-116).
+      owner resolves it or its cause ends. Core raises both, `baton.dependency` on a leg's dependency suspension
+      (R-BTN-71); no sync post or course names either (§4.4): a course asks a person through a person's leg (R-BTN-116).
 
       | Condition | Raised when | Restarts |
       |---|---|---|
       | `baton.no-progress` | a ready queued runner leg has used its `max_runs` (R-BTN-63) | `grant` restarts that leg's count (R-BTN-63); `park` sets an owner hold |
       | `baton.no-progress` | two consecutive ended claims suspend at the same station with unchanged accepted station, path, queued leg, waits, open conditions and answers, bars and restarts of a run count (§13's `run_restarts`); suspensions waiting on a check or fact (R-BTN-72, R-BTN-205) do not count | `retry` allows one more claim (another unchanged suspension raises it again); `park` sets an owner hold |
+      | `baton.no-progress` | three consecutive `released:provider-exhausted` ends of a leg on the ticket with no other end of it between (R-BTN-76) | `retry` waits the first backoff and offers the leg again, the count starting over; `park` sets an owner hold |
       | `baton.dependency` | a dependency suspension (R-BTN-71), its `ref` the target ticket; its cause ends when the target reaches an end station or its source shows it closed | `depend`, `go-on` and `park`, as R-BTN-71 says |
 
       A `baton.no-progress` names the station, the leg and, for a repeat, both claim ids. A
