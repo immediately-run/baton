@@ -4589,3 +4589,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** The owner, 2026-12-07: "May I merge #733 once its CI is green? Yes"
 - **Resolution:** #733 CI test pass (21 min), merged under guard 0 as f67a87b0 at 10:45. Retried with main's CLI: B-505 and B-521 (held non-retryable:blocked → ok). B-400 was unconfirmed after its earlier retry (left for the push sync); B-371 running. #693's land restarts on the moved main
 - **Autonomous handling:** -
+
+## 2026-12-07 12:08 — #693 land: resolvers extended
+
+- **Host:** bering
+- **Tickets:** B-413
+- **Why it was needed:** #693's land stopped twice as main moved (#733, then the owner's #732 and #734): main added S-BTN-394 and S-BTN-395 to the pending list B-413 splits. Reading the resolution also showed that land.sh took main's spec/BATON_SPEC.md, which B-413 deletes and gitignores (the index is generated on demand); nothing had been pushed
+- **Resolution:** resolve_pending.py now writes a per-scenario file for each scenario main adds; land.sh keeps the index deleted when the PR head has none. Merge bbbe52f8 on main b9a6eac7 keeps the index untracked; suite running with the gate's report path
+- **Autonomous handling:** -
