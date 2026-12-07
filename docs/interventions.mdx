@@ -4517,3 +4517,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** After B-56, B-502, #694 and #728 landed: #680 (B-477) conflicts in src/defaults/stub-runtime.ts and every generated bundle; #662 (B-452) in src/core/baton.ts, routes/owner.ts, sync.ts, migrations and a schema test; #677 (B-492) in src/core/baton.ts, DEVELOPMENT.md, a scenario row and S-BTN-295's test; #696 (B-496) in src/core/claims.ts; #634 (B-394) in the migrations index and the generated bundles. #717 (B-506) only in the spec index
 - **Resolution:** land.sh 717 started (full suite at one worker). The other five need judged merges; asked the owner whether to resolve them by hand or send them back through Baton's fix legs (which now needs a CLI that can resolve conditions)
 - **Autonomous handling:** -
+
+## 2026-12-07 06:26 — Five conflicting PRs sent back through Baton with main's CLI
+
+- **Host:** bering
+- **Tickets:** B-496, B-477, B-452, B-394, B-492, B-506, B-521
+- **Why it was needed:** The owner, 2026-12-07: "Back through Baton" for the five PRs whose conflicts need judging, and "Use main's CLI" for the retries (the released 0.1.4 cannot resolve conditions since B-56)
+- **Resolution:** Main's CLI pinned in the scratchpad at 96f01a05 (climain-96f01a05); `baton ticket resolve -i <owner key> baton:B-n retry` lifted B-496, B-477, B-452 and B-394 (ok, ready at reviewed: their merge legs meet the conflicts and send them to fix). B-492 reopened by pushing 6f538018 onto #677: the spec-history entry and retirement rows restored, version 0.1.9; ready at fixed after a sync. #717 (B-506) lands by hand (suite running). B-521's first implement failed transient reading PRs ("forge answered an invalid PR update order"); backing off, attempt 1 of 3
+- **Autonomous handling:** -
