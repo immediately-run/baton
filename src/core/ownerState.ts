@@ -394,11 +394,11 @@ export class OwnerState {
     }
     if ((sections.instance_settings?.length ?? 0) > 1) bad('instance_settings', 'only one row is allowed');
     for (const row of sections.instance_settings ?? []) {
-      if (row.id !== 1 || row.check_app_id === undefined || row.recommended_client === undefined) bad('instance_settings row', 'invalid singleton row');
+      if (row.id !== 1 || row.recommended_client === undefined) bad('instance_settings row', 'invalid singleton row');
       const link = storedJson(row.link_hosts, 'instance_settings.link_hosts');
       const session = row.session_hosts === null ? null : storedJson(row.session_hosts, 'instance_settings.session_hosts');
       if (session === null && row.session_hosts !== null) bad('instance_settings.session_hosts', 'a reset must be SQL NULL');
-      const checked = checkInstanceSettings({ link_hosts: link, session_hosts: session, check_app_id: row.check_app_id, recommended_client: row.recommended_client });
+      const checked = checkInstanceSettings({ link_hosts: link, session_hosts: session, recommended_client: row.recommended_client });
       if (canonicalJson(link) !== canonicalJson(checked.link) || canonicalJson(session) !== canonicalJson(checked.session)) bad('instance_settings row', 'hosts must be normalized');
     }
   }

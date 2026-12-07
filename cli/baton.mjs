@@ -29,7 +29,7 @@
 //   baton admin -i KEY capacity set <capability> <n> [--yes]                 (R-BTN-178)
 //   baton admin -i KEY capacity set <capability> --clear [--yes]             (R-BTN-178)
 //   baton admin -i KEY capacity list
-//   baton admin -i KEY settings set [--link-hosts a,b|none] [--session-hosts a,b|none] [--check-app-id ID|none]
+//   baton admin -i KEY settings set [--link-hosts a,b|none] [--session-hosts a,b|none]
 //   baton admin -i KEY freeze | unfreeze | seal                          (R-BTN-88, §4.8: the move)
 //   baton admin -i KEY export [--with-history]                           the owner state, written mode 0600
 //   baton admin -i KEY import FILE                                       into an empty Baton, from an export
@@ -80,10 +80,10 @@
 //                an approvers.policy approver)
 //   baton owner -i KEY courier add REPO --key PUB --asks owner[,…]      (R-BTN-80: a personal courier)
 //   baton owner -i KEY courier revoke REPO FINGERPRINT
-//   baton owner -i KEY resolve REPO TICKET baton:retries|baton:stalled retry|park   (R-BTN-78)
+//   baton ticket resolve -i KEY TICKET RESTART [--condition ID]                (R-BTN-163)
 //   baton owner -i KEY resolve REPO TICKET DECISION OPTION   — a sync-posted decision's answer (B-110: review-rounds-3 round)
 //   baton owner -i KEY need met REPO TICKET INDEX             — acknowledge a person need (one-based)
-//   baton owner -i KEY resolve REPO --decision baton:retries --all [--station S] [--since ISO-UTC] [--dry-run] retry|park
+//   baton owner -i KEY resolve REPO --decision baton.retries --all [--station S] [--since ISO-UTC] [--dry-run] retry|park
 //   baton admin -i KEY repos                                         (B-90: the registry — one signed request, one JSON answer)
 //   baton owner -i KEY grants REPO                    (B-90: the repository's owners, grants and settings, and the bars in force)
 //   baton tickets order [REPO | --ready] [-i KEY] [--runner-state FILE]
@@ -107,7 +107,7 @@
 //   baton ticket -i KEY history TICKET [--before ID] [--limit N]                    (R-BTN-81)
 //   baton ticket -i KEY show TICKET                        — the ticket as Baton holds it (B-126): who
 //                last pushed it and its brief's mark (B-127) printed first, then the ticket as JSON
-//   baton decision list -i KEY [--watch | --all]
+//   baton decision list -i KEY [REPOSITORY] [--watch | --all]
 //                — the CLI courier (R-BTN-80): claims the key's notices, prints them as text and
 //                marks them sent; --watch asks once a minute; --all lists every open decision it delivers
 //   baton decision answer -i KEY <repository>:<id> <option> [--ref REF]
@@ -181,6 +181,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { signingKey } from '../src/client/sign.mjs';
 import { send } from '../src/client/send.mjs';
+import { listSecrets, replaceRunnerKey, secretAdmin, updateOwnerSeed } from './secretCommands.mjs';
 /** @typedef {import('../src/client/send.mjs').BatonFetch} BatonFetch */
 import { DEFAULT_URL, homesPath } from '../src/client/config.mjs';
 export { send, DEFAULT_URL, homesPath };
@@ -328,6 +329,13 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
     if (!/^[1-9]\d*$/.test(value ?? '') || !Number.isSafeInteger(Number(value))) throw new Error(`${label} must be a positive integer`);
     return Number(value);
   };
+  if (role === 'ticket' && cmd === 'resolve') {
+    const { flags, positional } = parseArgs(rest, ['json'], ['condition'], 2);
+    const { repository, local } = ticketArg(need(positional[0], 'the ticket'), home);
+    return { method: 'POST', path: `${owner(repository)}/tickets/${enc(`${repository}:${local}`)}/resolve`, body: {
+      restart: need(positional[1], 'the restart'), ...(flags.condition == null ? {} : { condition_id: numericId(flags.condition, '--condition') }),
+    } };
+  }
   if ((role === 'ticket' && ['hold', 'unhold', 'expedite'].includes(cmd)) || (role === 'leg' && cmd === 'stop')) {
     const stop = role === 'leg';
     const { flags, positional } = parseArgs(rest, ['json', 'admin', ...(stop ? ['yes'] : cmd === 'expedite' ? ['clear'] : [])], [], 1);
@@ -581,6 +589,7 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
     // (R-BTN-197): `--recommended-client` raises the recommendation this instance serves, at or
     // above the code's own; `none` clears it back to the code's.
     if (cmd === 'settings' && rest[0] === 'set') {
+      // Keep --check-app-id for older servers until the CLI surface changes in a new version.
       const { flags } = parseArgs(rest.slice(1), [], ['link-hosts', 'session-hosts', 'check-app-id', 'recommended-client'], 0);
       const hosts = (v) => (v === 'none' ? null : list(v));
       const body = {
@@ -590,7 +599,7 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
         ...(flags['recommended-client'] !== undefined ? { recommended_client: flags['recommended-client'] === 'none' ? null : flags['recommended-client'] } : {}),
       };
       if (!Object.keys(body).length) {
-        throw new Error('baton admin settings set names at least one setting (--link-hosts, --session-hosts, --check-app-id, --recommended-client; none clears one)');
+        throw new Error('baton admin settings set names at least one setting (--link-hosts, --session-hosts, --recommended-client; none clears one)');
       }
       return { method: 'PUT', path: '/v1/admin/settings', body };
     }
@@ -622,8 +631,13 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
       return { method: 'GET', path: `/v1/owner/${encodeURIComponent(repoOrHome(positional[0], home))}/grants` };
     }
     if (cmd === 'grant') {
-      const { flags, positional } = parseArgs(rest, GRANT_SWITCHES, GRANT_FLAGS, 1);
-      return { method: 'POST', path: `/v1/owner/${repoOrHome(positional[0], home)}/grants`, body: grantBody(flags, readKey, {}) };
+      const { flags, positional } = parseArgs(rest, GRANT_SWITCHES, [...GRANT_FLAGS, 'replace', 'runner-key-file', 'new-runner-key'], 1);
+      const current = flags['runner-key-file'];
+      const next = flags['new-runner-key'];
+      if ((current || next) && (!current || !next || !flags.replace)) throw new Error('--runner-key-file and --new-runner-key must be used together with --replace');
+      return { method: 'POST', path: `/v1/owner/${repoOrHome(positional[0], home)}/grants`,
+        body: grantBody(flags, readKey, flags.replace ? { replace: flags.replace } : {}),
+        ...(current && next ? { runnerKey: { current, next } } : {}) };
     }
     if (cmd === 'revoke') {
       // B-121: with a home in force the repository position may be omitted, the fingerprint
@@ -638,11 +652,15 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
       };
     }
     if (cmd === 'owners') {
-      const { flags, positional } = parseArgs(rest, ['yes'], ['add', 'remove'], 1);
+      const { flags, positional } = parseArgs(rest, ['yes'], ['add', 'remove', 'seed-file'], 1);
       const repo = repoOrHome(positional[0], home);
-      if (flags.add) return { method: 'POST', path: `/v1/owner/${repo}/owners`, body: { public_key: readKey(flags.add) } };
+      if (flags.add && flags.remove) throw new Error('choose --add or --remove');
+      const seed = flags['seed-file'] ? { seedFile: flags['seed-file'], seedRepository: repo } : {};
+      const withSeed = flags['seed-file'] ? { seed: true } : {};
+      if (flags.add) return { method: 'POST', path: `/v1/owner/${repo}/owners`, body: { public_key: readKey(flags.add), ...withSeed }, ...seed };
       if (flags.remove) return {
-        method: 'POST', path: `/v1/owner/${repo}/owners`, body: { fingerprint: flags.remove, remove: true, confirm: true },
+        method: 'POST', path: `/v1/owner/${repo}/owners`, body: { fingerprint: flags.remove, remove: true, confirm: true, ...withSeed },
+        ...seed,
         confirm: { question: `remove owner ${flags.remove} from ${repo}?`, yes: !!flags.yes },
       };
       throw new Error('baton owner owners REPO --add PUB | --remove FINGERPRINT');
@@ -740,7 +758,7 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
       const { flags, positional } = parseArgs(rest, ['all', 'dry-run', 'json'], ['decision', 'station', 'since'], rest.includes('--all') ? 2 : 4);
       if (flags.all) {
         const [repo, answer] = home?.repository != null && positional.length === 1 ? [home.repository, ...positional] : positional;
-        if (flags.decision !== 'baton:retries') throw new Error('--all requires --decision baton:retries');
+        if (flags.decision !== 'baton.retries') throw new Error('--all requires --decision baton.retries');
         if (answer !== 'retry' && answer !== 'park') throw new Error('the answer must be retry or park');
         return { method: 'POST', path: `/v1/owner/${encodeURIComponent(repoOrHome(repo, home))}/resolve`, body: {
           decision: flags.decision, answer, ...(flags.station !== undefined ? { station: flags.station } : {}),
@@ -1075,19 +1093,20 @@ async function testCourse(argv) {
   return violations.length ? 1 : 0;
 }
 
-/** `baton decision list` (R-BTN-80): the CLI courier, each request signed with the key `-i` names. */
+/** `baton decision list` (R-BTN-163): the person floor, each request signed with the key `-i` names. */
 async function decisionList(argv) {
-  const { flags } = parseArgs(argv, ['watch', 'all'], ['identity', 'url', 'home'], 0);
-  if (flags.watch && flags.all) throw new Error('--watch claims notices as they come; --all lists the open decisions once: name one');
+  const { flags, positional } = parseArgs(argv, ['watch', 'all'], ['identity', 'url', 'home'], 1);
   // B-121: the home in force supplies the origin a missing --url/BATON_URL calls.
   const homes = await homesContext(flags.home, flags.url ?? process.env.BATON_URL ?? null);
   const url = flags.url ?? process.env.BATON_URL ?? homes.inForce?.home.origin ?? DEFAULT_URL;
-  const keyFile = need(flags.identity, '-i KEY (your courier key file)');
-  const request = (method, path, body) => send(url, { method, path, body }, keyFile);
+  const repository = need(positional[0] ?? homes.inForce?.home.repository, 'the repository or a home in force');
+  const keyFile = need(flags.identity, '-i KEY (a key with read access to the repository)');
+  const request = (path) => send(url, { method: 'GET', path }, keyFile);
   const write = (text) => process.stdout.write(`${text}\n`);
-  const { listOnce, watch } = await import('./decisions.mjs');
-  if (flags.watch) await watch(request, write, { warn: (text) => process.stderr.write(`${text}\n`) });
-  else await listOnce(request, write, { all: !!flags.all });
+  const { listFloor, watch } = await import('./decisions.mjs');
+  const pass = () => listFloor(request, write, repository);
+  if (flags.watch) await watch(null, write, { pass, warn: (text) => process.stderr.write(`${text}\n`) });
+  else await pass();
   return 0;
 }
 
@@ -1336,6 +1355,7 @@ Example: baton report soak docs --max-idle-share 10 --json
     }
   }
   if (argv[0] === 'test-course') return testCourse(argv.slice(1));
+  if (argv[0] === 'secrets' && argv[1] === 'list') return listSecrets(argv.slice(2), parseArgs);
   if (argv[0] === 'course' && argv[1] === 'show' && !argv.slice(2).some((a) => a.startsWith('-'))) {
     const { showCourseMain } = (await import('../scripts/baton-cli.mjs')).default;
     return showCourseMain(argv.slice(2));
@@ -1351,7 +1371,7 @@ Example: baton report soak docs --max-idle-share 10 --json
   if (argv[0] === 'decision') {
     // R-BTN-116, R-BTN-127: a person's answer to a queued person leg, or the courier's list.
     if (argv[1] === 'answer') return decisionAnswer(argv.slice(2));
-    if (argv[1] !== 'list') throw new Error('baton decision list -i KEY [--watch | --all] | baton decision answer -i KEY <repository>:<id> <option>');
+    if (argv[1] !== 'list') throw new Error('baton decision list -i KEY [REPOSITORY] [--watch | --all] | baton decision answer -i KEY <repository>:<id> <option>');
     return decisionList(argv.slice(2));
   }
   if (argv[0] === 'owner') {
@@ -1508,8 +1528,11 @@ Example: baton report soak docs --max-idle-share 10 --json
   }
   const homes = await homesContext(flags.home, flags.url ?? process.env.BATON_URL ?? null);
   const home = homes.inForce ? { repository: homes.inForce.home.repository, names: homes.names } : (homes.names.length ? { repository: null, names: homes.names } : null);
-  const p = plan(role, args, undefined, undefined, home);
   const url = flags.url ?? process.env.BATON_URL ?? homes.inForce?.home.origin ?? DEFAULT_URL;
+  if (role === 'admin' && ['keys', 'forge-secrets', 'github-app', 'webhook-secret'].includes(args[0])) {
+    return secretAdmin(args, { url, key: need(flags.identity, '-i KEY (an administrator key file)') }, parseArgs);
+  }
+  const p = plan(role, args, undefined, undefined, home);
   const keyFile = need(flags.identity, '-i KEY (an administrator, owner or runner key file)');
   if (role === 'owner' && args[0] === 'token') registrationUrl(url);
   // B-182 (R-BTN-140): `--code-repos` entries whose ids the operator did not supply offline are
@@ -1563,7 +1586,9 @@ Example: baton report soak docs --max-idle-share 10 --json
     p.runnerSecret = state.secret;
   }
   if (p.ticketOrder) return printTicketOrder(p, (request) => send(url, request, keyFile));
-  const { status, json, text } = await send(url, p, keyFile);
+  const request = () => send(url, p, keyFile);
+  const { status, json, text } = await (p.seedFile ? updateOwnerSeed(p.seedFile, p.seedRepository, request)
+    : p.runnerKey ? replaceRunnerKey(p.runnerKey, p.body, request) : request());
   // A 2xx whose body is not JSON — an intermediary's login page, an HTML error, an empty body —
   // is a refusal, never success (B-80): the command fails, showing what arrived.
   if (status >= 200 && status < 300 && json === null) {

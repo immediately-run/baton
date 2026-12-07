@@ -198,13 +198,15 @@ Every value below is validated on write; a value over its cap is refused `invali
 
 ### 12.5 The local host and bearers
 
-- **R-BTN-158 (the local host, and bearers over `http`).** `status: partly B-46 B-300`
+- **R-BTN-158 (the local host, and bearers over `http`).** `status: partly B-46 B-300 B-392`
   - **Binding.** `baton server start` binds `127.0.0.1` unless `--host <address>` says otherwise.
     TLS is the operator's: a front (a reverse proxy, Tailscale serve) terminates it, and
     `--origin` names the front's origin, against which R-BTN-135's host check holds. A
-    non-loopback `http` origin gets no dashboard, because its cookie is `Secure`.
-  - **Bearers never cross `http` (not built, B-46).** The CLI and the runner refuse to send a
-    bearer to a non-loopback `http` origin; that is the control. The server detects:
+    non-loopback `--host` requires an explicit `https` `--origin`. A non-loopback `http`
+    origin gets no dashboard, because its cookie is `Secure`.
+  - **Bearer transport.** The CLI and the runner send bearer credentials only to `https`
+    or loopback `http` destinations and never follow redirects with them.
+  - **Server-side detection (not built, B-46).**
     - the Cloudflare host refuses a bearer on a plain-`http` URL as `unauthenticated`;
     - an `http` listener refuses every bearer (API keys, MCP keys, registration tokens, the
       dashboard cookie) as `unauthenticated` when the connection's peer is neither loopback nor
@@ -254,15 +256,6 @@ Every value below is validated on write; a value over its cap is refused `invali
     dispatches only a repository's `sync_workflow` and its owners'
     unblocked trigger, whose workflow is limited by R-BTN-94. A repository whose other workflows must not
     be triggered gives them no `workflow_dispatch`.
-- **The check App is another App** (R-BTN-115), created by `baton admin check-app create --org
-  <org> --key-out <path>` through the same manifest flow (R-BTN-57) with Checks: write and no
-  other permission; its private key is written to `--key-out` on the delivering runner's host,
-  never to the secret sink, and its App id to the instance setting `check_app_id` (`PUT
-  /v1/admin/settings`, §13.1), one per tenant as the App is, which the sync is handed with its
-  observation, and R-BTN-115's read-back and `baton repo protect --print`
-  read. An organisation owner installs it on each repository whose `checks` setting names a course,
-  never on "All repositories" (R-BTN-115). Branch protection names it,
-  never the dispatch App (R-BTN-115).
 ### 12.8 The repository policy and its guarantees
 
 Baton specifies mechanisms, each with what it guarantees; a repository's **policy** chooses which
@@ -328,6 +321,9 @@ told about everything else and verifies none of it:
 - where runners and their credentials live, and how their CLI is installed; whether a grant that
   names a trusted leg's capability belongs to a runner that can perform the action under R-BTN-182,
   and whether its deployment gate admits only that runner and enforces the allowed push shapes;
+- whether a forge gate in front of a pulled sync admits, of `/graphql`, only the documents of
+  `src/shared/githubSyncQueries.mjs`, by the SHA-256 ids that module lists, with their variables
+  in its bounds (B-517);
 - custody of a human-only key, of a break-glass line and of the human identity's forge
   credential: an agent session that can use one is, to Baton and to the forge, the human;
 - custody of the dashboard's sign-in — the Cloudflare Access configuration, a browser holding a
@@ -541,8 +537,7 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     `released:floor`. Baton enforces this itself, never by asking runners.
   - **The read.** `GET /v1/repositories/{repository}/policy` answers owners, administrators and
     keys granted on the repository with `{repository, version, hash, policy, guarantees: {<name>:
-    held | broken}, floors, check_app_id, at, valid_until}`. `check_app_id` is the instance
-    setting (§12.7). The response is unsigned; `valid_until` equals `at` for CLI 0.1.3 and
+    held | broken}, floors, at, valid_until}`. The response is unsigned; `valid_until` equals `at` for CLI 0.1.3 and
     0.1.4 compatibility, not as a validity guarantee. A trusted runner and a deployment's
     audit read the same route, each with its own key. `held` says the guarantee's conditions are met as
     R-BTN-189 evaluates them, never that the deployment keeps §12.8's duty, which Baton cannot see:
@@ -634,7 +629,7 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     when performing a trusted leg routed to the runner by rule `trusted`. Ordinary legs and
     other runner operations do not use it. The CLI never takes this URL from repository content,
     a ticket or a leg. With a URL configured, the trusted runner holds no forge credential and
-    sends none to the gate. Reads may use a separate URL.
+    sends none to the push URL. Its REST reads go where R-BTN-369's settings send them.
   - All trusted Git writes to that repository use the configured URL: the merge, a proposal branch
     and its merge, a foreign-commit reset, a branch deletion, and a done ticket's archive change.
     The CLI performs the same checks before pushing and uses the same ref updates, including the
@@ -766,7 +761,7 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     condition, whose restart may end what another set or (`park` on `baton.stalled`) set a hold
     it could not lift (R-BTN-163); never writes an attestation or answers a person's leg; never
     holds credential management (`check_runners`, `api_keys`); never sets
-    or changes `checks` or `unblocked_trigger`, in either direction; and never performs an action
+    or changes `unblocked_trigger`, in either direction; and never performs an action
     an `approvers.*` list governs. This is the one rule of what a delegated key may do; each
     registry entry's `delegated` value derives from it, and R-BTN-130 exposes over MCP exactly
     what those values admit (R-BTN-129).

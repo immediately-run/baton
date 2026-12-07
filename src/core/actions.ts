@@ -174,6 +174,7 @@ export const ACTIONS: Action[] = [
     callers: REPOSITORY_READERS,
     input: { type: 'object', properties: {
       open: { type: 'string', enum: ['1', 'true'], description: 'Only the open ones.' },
+      person: { type: 'string', enum: ['1'], description: 'The conditions and questions waiting on a person.' },
       type: { type: 'string', description: 'One condition type.' },
       ticket: { type: 'string', description: 'One ticket’s.' },
       cursor: { type: 'string', description: 'The next_cursor a page gave.' },
@@ -309,12 +310,21 @@ export const ACTIONS: Action[] = [
     input: { type: 'object', required: ['index'], properties: { index: { type: 'integer' } } },
   },
   {
+    id: 'ticket.resolve', summary: 'Resolve one open condition with a restart it offers.',
+    effect: 'write', http: { method: 'POST', path: '/v1/owner/{repository}/tickets/{ticket}/resolve' },
+    callers: [OWNER, SESSION_ADMIN],
+    input: { type: 'object', required: ['restart'], properties: {
+      restart: { type: 'string' },
+    } },
+    ui: { route: { method: 'POST', path: '/v1/ui/conditions/{condition}/resolve' }, view: ['repository/conditions/{condition}'] },
+  },
+  {
     id: 'owner.resolve-all', summary: 'Answer retry decisions: retry or park the matching tickets together.',
     effect: 'write', http: { method: 'POST', path: '/v1/admin/repositories/{repository}/resolve' },
     ownerHttp: { method: 'POST', path: '/v1/owner/{repository}/resolve' },
     callers: [ADMIN, OWNER, SESSION_ADMIN],
     input: { type: 'object', required: ['decision', 'answer'], properties: {
-      decision: { type: 'string', const: 'baton:retries' }, answer: { type: 'string', enum: ['retry', 'park'] },
+      decision: { type: 'string', const: 'baton.retries' }, answer: { type: 'string', enum: ['retry', 'park'] },
       station: { type: 'string', description: 'Only tickets at this station.' },
       since: { type: 'string', description: 'Only decisions opened at or after this ISO 8601 UTC time.' },
       dry_run: { type: 'boolean', description: 'List matching tickets without answering.' }, confirm: CONFIRM,

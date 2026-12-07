@@ -126,7 +126,7 @@ beforeEach(async () => {
 
 describe('B-236 the alarm reads through indexes', () => {
   it('no statement of a tick scans a growing table, and the named lookups search their index', async () => {
-    expect((await rows<{ n: number }>(`SELECT COUNT(*) AS n FROM ticket_decisions WHERE decision_id = 'baton:stalled'`))[0].n).toBe(5);
+    expect((await rows<{ n: number }>(`SELECT COUNT(*) AS n FROM conditions WHERE outcome = 'open' AND type = 'baton.stalled'`))[0].n).toBe(5);
     await setClock(T0 + 180_000);
     const log = await capture(() => tick());
     const partial = new Set((await rows<{ name: string }>(`SELECT name FROM sqlite_master WHERE type = 'index' AND sql LIKE '% WHERE %'`)).map((r) => r.name));

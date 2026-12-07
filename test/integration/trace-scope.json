@@ -3,6 +3,10 @@
     "at": 7,
     "reason": "claim 1 confirmed by the interim post's confirmations (docs' interim shape, not modelled)"
   },
+  "S-BTN-131.debugger › S-BTN-131 debugger (G-BTN-149) > lists raises by severity and age, reads the person floor, and resolves in one session POST": {
+    "at": 1,
+    "reason": "a roadmap-pr course file other than the model’s (R-BTN-64, course changes: not modelled)"
+  },
   "S-BTN-16.cutover › S-BTN-16 cutover (server) > G-BTN-19: the session the note names asks to adopt; the claim moves only when the owner confirms": {
     "at": 6,
     "reason": "claim 1 imported at cutover (a legacy claim; §16.1, not modelled)"

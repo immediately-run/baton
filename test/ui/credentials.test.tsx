@@ -2,11 +2,11 @@
 // grants read (`GET /v1/owner/{repository}/grants`). Each lists its rows, names the command
 // that changes it (lines the commands test holds to the CLI), draws no control, and draws a
 // hostile label as text; a kind Baton does not hold says so and names what builds it, with no
-// row; the six screens make one read between them; a refused read is the repository's refusal.
+// row; the five screens make one read between them; a refused read is the repository's refusal.
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, screen, within } from '@testing-library/react';
 import { COMMANDS } from '../../src/dashboard/screens/credentials/commands';
-import { CheckRunnersScreen, GrantsScreen, McpKeysScreen, OwnersScreen, SyncKeysScreen, TokensScreen } from '../../src/dashboard/screens/credentials/CredentialScreens';
+import { GrantsScreen, McpKeysScreen, OwnersScreen, SyncKeysScreen, TokensScreen } from '../../src/dashboard/screens/credentials/CredentialScreens';
 import { mockFetch, refuse, renderApp, renderWithShell, repoList, repoRow, resetShell } from './helpers';
 import { cliLines, expectNoControl, FP, FP2, HOSTILE, propsFor, tableText } from './readonlyFixture';
 
@@ -29,7 +29,7 @@ const answer = {
   bars: [],
   sync_keys: [{ fingerprint: FP2, role: 'sync', added_by: `admin:${FP}`, added_at: T }],
   dependency_consents: [],
-  not_built: { tokens: 'R-BTN-117', mcp_keys: 'B-124', check_runners: 'B-290', grant_acceptance: 'R-BTN-146', code_repo_consents: 'R-BTN-140' },
+  not_built: { tokens: 'R-BTN-117', mcp_keys: 'B-124', grant_acceptance: 'R-BTN-146', code_repo_consents: 'R-BTN-140' },
   server_time: T,
 };
 
@@ -97,7 +97,6 @@ describe('the credential screens (B-199)', () => {
     for (const [Screen, id, lead, by] of [
       [TokensScreen, 'repository/tokens', /Registration tokens are not built yet/, 'R-BTN-117'],
       [McpKeysScreen, 'repository/mcp-keys', /MCP keys are not built yet/, 'B-124'],
-      [CheckRunnersScreen, 'repository/check-runners', /The check-runner is not built, and will not be/, 'B-290'],
     ] as const) {
       const { container, unmount } = renderWithShell(<Screen {...at(id)} />, { repos });
       const note = (await screen.findByText(lead)).closest('.band') as HTMLElement;
@@ -123,6 +122,7 @@ describe('the credential screens (B-199)', () => {
     const app = renderApp('/repositories/docs/grants');
     await screen.findByRole('table', { name: 'Grants in force' });
     expect(document.title).toBe('Grants — Baton');
+    expect(screen.queryByRole('link', { name: 'Check-runners' })).toBeNull();
     expect([...new Set(calls.map((c) => c.path))].sort()).toEqual(['/v1/actions', '/v1/owner/docs/grants', '/v1/repositories']);
     app.unmount();
     resetShell();

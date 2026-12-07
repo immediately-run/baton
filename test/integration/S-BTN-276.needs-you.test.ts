@@ -45,7 +45,7 @@ describe('S-BTN-276 what waits on a person (B-195, B-219)', () => {
     expect(res.json.conditions[2].url).toMatch(/^https:\/\/claude\.ai\//);
     expect(res.json.conditions[0].restarts).toEqual({ retry: 'again' });
     expect(res.json).toMatchObject({ repository: 'docs', server_time: T0 + 3 * MIN, questions: [], held_posts: 0 });
-    expect(res.json.not_built).toMatchObject({ resolve: 'B-56', listings_as_conditions: 'B-57', session_answer: 'B-76' });
+    expect(res.json.not_built).toMatchObject({ listings_as_conditions: 'B-57', session_answer: 'B-76' });
     // Another repository holds none of them.
     expect((await readSession(f.cookie, '/v1/repositories/ops/needs-you')).json.conditions).toEqual([]);
   });

@@ -4,7 +4,7 @@
 // file. Baton is agnostic about isolation: an executor that isolates lives in its deployment's
 // repository (Fieldhouse's E2B executor, for one), loaded here as a `pinned` bundle.
 //
-// Built here: the interface (`executor_api: 1`), `builtin` (the default — today's child
+// Built here: the versioned interface, `builtin` (the default — today's child
 // processes, exactly), and `pinned:<path>@sha256:<digest>` (a host bundle, loaded only when its
 // canonical listing's digest matches, its imports resolved only inside it). `home` is refused
 // at start until its part of B-184 is built; `home-signed` is refused naming B-127.
@@ -23,7 +23,7 @@ import { join, relative, resolve, sep } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-export const EXECUTOR_API = 1;
+export const EXECUTOR_API = 2;
 export const LEG_PROCESS = fileURLToPath(new URL('./legProcess.mjs', import.meta.url));
 
 export type PlacementHealth = { ready: false } | { ready: true; freeSlots?: number };
@@ -75,8 +75,17 @@ export interface Brief {
   autonomous?: boolean;
 }
 
+type EventBase = { at: number; step?: string };
+export type ExecutorEvent = EventBase & (
+  | { kind: 'placing' | 'placed' | 'workspace' | 'ready' | 'started' }
+  | { kind: 'exited'; status: number | null }
+  | { kind: 'stopped' | 'lost'; reason: string }
+);
+
 export interface StartOptions {
   brief: Brief;
+  /** API 2: host observations only. Never forward events sent from inside a session. */
+  onEvent?: (event: ExecutorEvent) => void;
   /** Fresh proof for this live run only, available solely to the host-pinned executor. */
   forgeProof?: () => Record<string, string>;
   /** The leg's executor data (R-BTN-107): opaque to Baton, the executor's to validate. */
@@ -204,7 +213,7 @@ function pinnedBuild(dir: string, digest: string): string | undefined {
 export function builtinExecutor(): Executor {
   const sessions = new Map<string, { brief: Brief; running: Set<Running> }>();
   return {
-    api: EXECUTOR_API,
+    api: 1,
     source: 'builtin',
     digest: '',
     provides: [],
@@ -387,7 +396,7 @@ export async function loadExecutor(source: string, host: ExecutorHost): Promise<
   const factory = (mod.createExecutor ?? mod.default) as ((h: ExecutorHost & { withKeyFile: <T>(file: string, request: (key: string) => Promise<T>) => Promise<T> }) => Executor | Promise<Executor>) | undefined;
   if (typeof factory !== 'function') throw new Error(`the executor bundle's executor.mjs exports no createExecutor(host) (R-BTN-107)`);
   const ex = await factory({ ...host, withKeyFile: (file, request) => withKeyFile(file, request, host.log) });
-  if (!ex || ex.api !== EXECUTOR_API) throw new Error(`the executor bundle speaks executor_api ${String(ex?.api)}, not ${EXECUTOR_API}`);
+  if (!ex || (ex.api !== 1 && ex.api !== EXECUTOR_API)) throw new Error(`the executor bundle speaks executor_api ${String(ex?.api)}, not 1 or ${EXECUTOR_API}`);
   for (const p of ex.provides ?? []) {
     if (typeof p !== 'string' || p.startsWith('runner:') || !PROVIDES_NAME.test(p)) throw new Error(`the executor provides ${JSON.stringify(p)}: a provides name is a capability name and never starts runner: (R-BTN-107)`);
   }

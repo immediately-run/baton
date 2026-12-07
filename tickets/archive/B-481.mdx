@@ -1,9 +1,9 @@
 ---
 id: B-481
-status: available
+status: done
 topics: [baton]
 owns: {}
-prs: []
+prs: [https://github.com/immediately-run/baton/pull/661]
 title: "B-481 — S-BTN-12's merge-preflight tests fit the host's per-test bound"
 description: "Three S-BTN-12 tests in create-pr-forge.test.ts take close to vitest's 30 s per-test bound when they run alone, and pass it on a loaded runner host, even on main. Each red sends a ticket to fix with nothing to fix."
 depends_on: []
@@ -11,6 +11,7 @@ order: 1110
 tags: [roadmap-item]
 project: baton
 repos: [baton]
+updated: 2026-12-06
 ---
 
 **Brief:** the owner, 2026-12-03, in the bering supervising session: "yes, please file a ticket".
@@ -56,3 +57,7 @@ Test code and test configuration only; no runtime input.
 ## Status
 
 _filed 2026-12-03. The id is the next free number by the scan._
+
+_2026-12-05: available, https://github.com/immediately-run/baton/pull/661._
+
+_2026-12-06: done, https://github.com/immediately-run/baton/pull/661._

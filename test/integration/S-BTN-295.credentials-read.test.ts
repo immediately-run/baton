@@ -5,7 +5,7 @@
 //   2. `owners[]` carries `kind` (an API key's `api`, else `ssh`) and `human_only`; `grants[]`
 //      `role`, `domain` and `set_by`; `bars[]` `set_by`; `sync_keys` lists the repository's
 //      unrevoked sync keys; `dependency_consents` the consents its owners gave;
-//   3. `not_built` names what no table holds — tokens, MCP keys, check-runners, a grant's
+//   3. `not_built` names what no table holds — tokens, MCP keys, a grant's
 //      acceptance, code-repository consents — and no such list is invented;
 //   4. NO SECRET leaves: no key's line (an API key's carries its hash), nothing the store keeps
 //      of a key but its fingerprint;
@@ -101,7 +101,7 @@ describe('S-BTN-295 the grants read, extended (B-199)', () => {
     expect(json.dependency_consents).toEqual([{ repository: 'ops', granted_by: `owner:${docsOwner.fingerprint}`, granted_at: T0 }]);
 
     // 3. What is not built is named, and no list stands in for it.
-    expect(json.not_built).toEqual({ tokens: 'R-BTN-117', mcp_keys: 'B-124', check_runners: 'B-290', grant_acceptance: 'R-BTN-146', code_repo_consents: 'R-BTN-140' });
+    expect(json.not_built).toEqual({ tokens: 'R-BTN-117', mcp_keys: 'B-124', grant_acceptance: 'R-BTN-146', code_repo_consents: 'R-BTN-140' });
     for (const k of ['tokens', 'mcp_keys', 'check_runners', 'consents']) expect([k, k in json]).toEqual([k, false]);
     for (const k of ['pending', 'sync', 'checker']) expect([k, k in json.grants[0]]).toEqual([k, false]);
   });

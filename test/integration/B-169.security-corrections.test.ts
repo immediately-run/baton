@@ -1,27 +1,20 @@
-// B-169, the security review's corrections built (BATON_SPEC §15 S-BTN-42, S-BTN-68 and
-// S-BTN-124; R-BTN-73, R-BTN-114, R-BTN-16): a delivery of 26,214,401 bytes is `too-large`
+// B-169, the security review's corrections built (BATON_SPEC §15 S-BTN-42 and
+// S-BTN-124; R-BTN-73, R-BTN-16): a delivery of 26,214,401 bytes is `too-large`
 // before any digest, on `/v1/github/webhook` and on `/v1/forges/{repository}/notify`, under a
 // forged signature too (the size is judged first), while 26,214,400 is read and judged by its
-// signature; the owners' `checks` map is refused when it names two `success` stations, none
-// `failure`, a `neutral` or a station its course lacks, accepted where it names none, any
-// owner key sets a course's first map, and under a human-only `approvers.policy` the plain
-// owner key's loosening (a station newly `success`, a course's entry gone) is refused and its
-// tightening (a station dropped) lands, while the human key's loosening lands; every
-// answer a credential or a session authorizes carries `Cache-Control: no-store`. The masking
+// signature. Credential-authorized responses are not cacheable. The masking
 // pattern is B-169's one definition (B-170 built R-BTN-144's engine on it), checked in
 // test/unit/mask.test.ts. Runs on both hosts.
-import { describe, it, expect, inject, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach } from 'vitest';
 import { call as hostCall } from '#host';
-import { adminSession, course, syncToken, keyCall, ORIGIN, payload, rows, setAdminKeys, setClock, setHumanKeys, sessionCall, syncCall, withCore } from '../helpers';
-import { makeKey, sshsig, signedRequest, type TestKey } from '../lib/sshKeys';
+import { adminSession, keyCall, ORIGIN, rows, setAdminKeys, setClock, sessionCall, withCore } from '../helpers';
+import { seedLegacyCheckSettings } from '../lib/legacyCheckSettings';
+import { makeKey, signedRequest, type TestKey } from '../lib/sshKeys';
 import { MAX_DELIVERY } from '../../src/core/webhook';
 
-const board = inject('board');
 const T0 = Date.parse('2026-10-30T12:00:00Z');
 let admin: TestKey;
 let owner: TestKey;
-let human: TestKey;
-let breakGlass: TestKey;
 
 /** A signed call by an arbitrary key, with a body as given (`undefined`: none). */
 async function as(key: TestKey, path: string, body?: unknown, method?: string) {
@@ -30,43 +23,13 @@ async function as(key: TestKey, path: string, body?: unknown, method?: string) {
   return { status: res.status, headers: res.headers, json: (await res.json()) as Record<string, any> };
 }
 
-/** A course whose three ends a check's map names; the conclusions map of R-BTN-114
- *  (`end_leg`, `check_command`) is B-175's build. */
-const CHECK_COURSE = {
-  start: 'filed',
-  start_leg: 'check',
-  end: ['passed', 'failed', 'hung'],
-  stations: { filed: { label: 'Filed' }, passed: { label: 'Passed' }, failed: { label: 'Failed' }, hung: { label: 'Hung' } },
-  legs: { check: { from: ['filed'], to: ['passed', 'failed', 'hung'] } },
-};
-const PASS = { passed: 'success', failed: 'failure', hung: 'timed_out' };
-
 beforeEach(async () => {
   await setClock(T0);
   admin = await makeKey('ssh-ed25519', 'admin');
   owner = await makeKey('ssh-ed25519', 'owner');
-  human = await makeKey('ssh-ed25519', 'human');
-  breakGlass = await makeKey('ssh-ed25519', 'break-glass');
   await setAdminKeys(admin);
   { const reg = await keyCall(admin, '/v1/admin/repositories', { id: 'ops', github: 'immediately-run/ops', forge: 'github', remote: 'ssh://git@github.com/immediately-run/ops', default_branch: 'main', sync_workflow: '.github/workflows/baton-sync.yml', sync_keys: [], owner_keys: [owner.publicKey] }); expect(reg.status).toBe(200); }
-  // The check course's file rides a post's own registry (R-BTN-48); the owner's repository takes it.
-  const withCheck = await syncCall('/v1/sync/board', payload(board.shas.A, null, { ...board.states.A, registry: [course(), { id: 'check', version: 1, min_runner_version: 1, skill: 'next-roadmap-item', course: CHECK_COURSE, step_kinds: ['implement'], branch_pattern: 'claude/{ticket}-*' }] }), await syncToken({ repository: 'immediately-run/ops', job_workflow_ref: 'immediately-run/ops/.github/workflows/baton-sync.yml@refs/heads/main' }));
-  expect((await withCheck.json() as Record<string, unknown>).ok).toBe(true);
-  expect(await rows<{ id: string }>('SELECT id FROM courses WHERE repository_id = ? AND id = ?', 'ops', 'check')).toEqual([{ id: 'check' }]);
 });
-
-/** Register `key` as a human-only key (by break-glass) and add it as an owner, `human_only`. */
-async function addHumanOwner(repository: string) {
-  await setHumanKeys(breakGlass);
-  const blob = await sshsig(breakGlass, new TextEncoder().encode(human.publicKey.trim()), 'baton-human-keys@1');
-  const created = Math.floor((await withCore((c) => c.now())) / 1000);
-  const res = await hostCall(await signedRequest(breakGlass, ORIGIN + '/v1/human-keys', {
-    created, method: 'POST', body: JSON.stringify({ public_key: human.publicKey, signature: btoa(String.fromCharCode(...blob)) }),
-  }));
-  expect(res.status).toBe(200);
-  expect((await as(owner, `/v1/owner/${repository}/owners`, { public_key: human.publicKey })).status).toBe(200);
-  expect((await rows<{ human_only: number }>('SELECT human_only FROM repository_owners WHERE fingerprint = ?', human.fingerprint))[0].human_only).toBe(1);
-}
 
 describe('B-169 the security review’s corrections', () => {
   it('a 26,214,401-byte delivery is too-large on its Content-Length or once that many bytes are read, on both routes', async () => {
@@ -96,77 +59,35 @@ describe('B-169 the security review’s corrections', () => {
     expect([under.status, (await under.json() as Record<string, unknown>).code]).toEqual([401, 'unauthenticated']);
   });
 
-  it('S-BTN-68: a checks map names exactly one success, one failure and at most one timed_out', async () => {
-    const good = { check: { name: 'baton check', conclusions: PASS } };
-    expect((await as(owner, '/v1/owner/ops/settings', { checks: good }, 'PUT')).status).toBe(200);
-    const two: Record<string, 'success' | 'failure' | 'timed_out'> = { passed: 'success', failed: 'success' };
-    const bad: [Record<string, unknown>, string][] = [
-      [{ check: { conclusions: two } }, 'checks.check.conclusions'],
-      [{ check: { conclusions: { passed: 'success', hung: 'timed_out' } } }, 'checks.check.conclusions'],
-      [{ check: { conclusions: { passed: 'success', failed: 'failure', hung: 'failure' } } }, 'checks.check.conclusions'],
-      [{ check: { conclusions: { passed: 'success', failed: 'failure', hung: 'neutral' } } }, 'checks.check.conclusions.hung'],
-      [{ check: { conclusions: { passed: 'success', failed: 'failure', elsewhere: 'timed_out' } } }, 'checks.check.conclusions.elsewhere'],
-      [{ nowhere: { conclusions: PASS } }, 'checks.nowhere'],
-    ];
-    for (const [checks, field] of bad) {
-      const out = await as(owner, '/v1/owner/ops/settings', { checks }, 'PUT');
-      expect([out.status, out.json.code, String(out.json.message).startsWith(`${field}:`)]).toEqual([400, 'invalid-params', true]);
-    }
-    // A map without `timed_out` is valid: the map need not name that conclusion (R-BTN-114).
-    expect((await as(owner, '/v1/owner/ops/settings', { checks: { check: { conclusions: { passed: 'success', failed: 'failure' } } } }, 'PUT')).status).toBe(200);
-    expect(JSON.parse((await rows<{ checks: string }>('SELECT checks FROM repositories WHERE id = ?', 'ops'))[0].checks)).toEqual({ check: { conclusions: { passed: 'success', failed: 'failure' } } });
-    // Registering a check-runner stays approvers.members' route: `checks` names no runner.
-    expect(await rows("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'check_runners'")).toEqual([]);
+  it('S-BTN-393: refuses the retired checks setting without applying a sibling setting', async () => {
+    const stored = () => rows('SELECT scope_policy FROM repositories WHERE id = ?', 'ops');
+    const before = await stored();
+    const out = await as(owner, '/v1/owner/ops/settings', { scope_policy: 'hold', checks: {} }, 'PUT');
+    expect([out.status, out.json.code]).toEqual([400, 'invalid-params']);
+    expect(out.json.message).toContain('checks');
+    expect(await stored()).toEqual(before);
   });
 
-  it('under a human-only approvers.policy the owner key’s loosenings are forbidden and the human key’s land; a tightening is any owner key’s', async () => {
-    await addHumanOwner('ops');
-    // The owner key stores a map while the policy is the default `[owner]` list (a tightening —
-    // a course's first map — and any owner key's).
-    const set = (checks: unknown, key: TestKey = owner) => as(key, '/v1/owner/ops/settings', { checks }, 'PUT');
-    const stored = async () => JSON.parse((await rows<{ checks: string }>('SELECT checks FROM repositories WHERE id = ?', 'ops'))[0].checks);
-    expect((await set({ check: { conclusions: PASS } })).status).toBe(200);
-    expect(await stored()).toEqual({ check: { conclusions: PASS } });
-    expect((await as(owner, '/v1/owner/ops/policy', { base_version: 1, preset: 'protected' }, 'PUT')).status).toBe(200);
-    // A swap moves a station toward `success`: a loosening, refused to the plain owner key.
-    const swap = { passed: 'failure', failed: 'success', hung: 'timed_out' };
-    const refused = await set({ check: { conclusions: swap } });
-    expect([refused.status, refused.json.code]).toEqual([403, 'forbidden']);
-    expect(await stored()).toEqual({ check: { conclusions: PASS } });
-    // Dropping a station is a tightening: accepted by the plain owner key under the same list.
-    expect((await set({ check: { conclusions: { passed: 'success', failed: 'failure' } } })).status).toBe(200);
-    expect(await stored()).toEqual({ check: { conclusions: { passed: 'success', failed: 'failure' } } });
-    // A whole course leaving is a loosening, refused to the owner key.
-    const emptied = await set({});
-    expect([emptied.status, emptied.json.code]).toEqual([403, 'forbidden']);
-    expect(await stored()).toEqual({ check: { conclusions: { passed: 'success', failed: 'failure' } } });
-    // A station the map did not name, now `success` (the old `success` moved to `failure`, the
-    // old `failure` dropped): mapped to `success` that was not — a loosening, refused.
-    const unnamed = await set({ check: { conclusions: { hung: 'success', passed: 'failure' } } });
-    expect([unnamed.status, unnamed.json.code]).toEqual([403, 'forbidden']);
-    expect(await stored()).toEqual({ check: { conclusions: { passed: 'success', failed: 'failure' } } });
-    // The human key is the approver: the swap and the empty map land.
-    expect((await set({ check: { conclusions: swap } }, human)).status).toBe(200);
-    expect(await stored()).toEqual({ check: { conclusions: swap } });
-    expect((await set({}, human)).status).toBe(200);
-    expect(await stored()).toEqual({});
-  });
+  it('S-BTN-393: migration 0174 removes the stored settings without changing policy history or guarantees', async () => {
+    const policy = async () => (await as(owner, '/v1/repositories/ops/policy')).json;
+    const history = () => rows('SELECT * FROM repository_policies WHERE repository_id = ?', 'ops');
+    const before = await policy();
+    expect(before.guarantees).toBeDefined();
+    const versions = await history();
+    expect(versions).not.toHaveLength(0);
 
-  it('a course added is a tightening any owner key makes; each way it moves from there is governed by the approver list', async () => {
-    const set = (checks: unknown, key: TestKey = owner) => as(key, '/v1/owner/ops/settings', { checks }, 'PUT');
-    const stored = async () => JSON.parse((await rows<{ checks: string }>('SELECT checks FROM repositories WHERE id = ?', 'ops'))[0].checks);
-    // Under the default `[owner]` list a course's first map is any owner key's, and a tightening
-    // — a dropped station, or one moved away from `success` — stays any owner key's.
-    expect((await set({ check: { conclusions: PASS } })).status).toBe(200);
-    expect((await set({ check: { conclusions: { passed: 'failure', failed: 'success', hung: 'timed_out' } } })).status).toBe(200);
-    expect((await set({ check: { conclusions: PASS } })).status).toBe(200);
-    // A human-only approvers.policy governs both ways: the swap loosens, the dropped station
-    // tightens — and a policy that admits no plain owner entry refuses it the swap alone.
-    await addHumanOwner('ops');
-    expect((await as(owner, '/v1/owner/ops/policy', { base_version: 1, preset: 'protected' }, 'PUT')).status).toBe(200);
-    expect((await set({ check: { conclusions: { passed: 'failure', failed: 'success', hung: 'timed_out' } } })).json.code).toBe('forbidden');
-    expect((await set({ check: { conclusions: { passed: 'success', failed: 'failure' } } })).status).toBe(200);
-    expect(await stored()).toEqual({ check: { conclusions: { passed: 'success', failed: 'failure' } } });
+    await withCore((c) => {
+      seedLegacyCheckSettings(c.store, 'ops');
+      c.migrate();
+    });
+
+    expect(await rows("SELECT name FROM pragma_table_info('repositories') WHERE name = 'checks'")).toEqual([]);
+    expect(await rows("SELECT name FROM pragma_table_info('instance_settings') WHERE name = 'check_app_id'")).toEqual([]);
+    expect(await rows("SELECT scope_policy FROM repositories WHERE id = 'ops'")).toEqual([{ scope_policy: 'hold' }]);
+    const settings = await as(admin, '/v1/admin/settings');
+    expect(settings.json).toEqual({ link_hosts: ['links.example'], session_hosts: [], recommended_client: expect.any(String) });
+    expect(await policy()).toEqual(before);
+    expect(await history()).toEqual(versions);
   });
 
   it('S-BTN-124: a session signs in and reads with Cache-Control: no-store, as other credentials do; public pages do not', async () => {
