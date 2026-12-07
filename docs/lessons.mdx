@@ -1055,3 +1055,9 @@ owner's word, the pin went back to `d8f10fc0` the same hour, until the reader fi
 - **Evidence:** #694 (B-497) passed the supervisor's full `npm test` and was merged by hand; B-400, B-505 and B-521 then stopped blocked on two S-BTN-382 failures. B-505's hand-off on #715 named the cause; #733 fixes it.
 - **Lesson:** **a hand merge's suite must run in the environment Baton's run-tests gate gives it — `BATON_TEST_REPORT` set — or a PR can land that is green by hand and red under every gate.** When fix legs say a failure reproduces on main, reproduce it in the gate's environment before calling it host load.
 - **What changed:** the supervisor's `fulltest.sh` sets `BATON_TEST_REPORT`; #733 clears the inherited variable in S-BTN-382's tests.
+
+## 2026-12-07 — A drain condition is a priority
+
+- **Evidence:** the owner's reboot drain waited on B-400, B-371 and B-521 to B-523; only B-521 to B-524 were expedited (#728), so B-400 and B-371 waited from about 11:00 behind newer tickets until #741, and B-521 sat unconfirmed from 12:20 to 14:50 because the checks did not read its state.
+- **Lesson:** **when the owner makes tickets the condition for an operation, expedite every one of them at once and read their states at each check.** An unconfirmed ticket after a push needs a sync; nothing else will move it.
+- **What changed:** #741 expedited B-400 and B-371; the half-hourly checks read the drain tickets' states.
