@@ -4709,3 +4709,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** Trying Spotter (fieldhouse #106) on vltava2, drained since 2026-12-04, before bering moves over in one restart
 - **Resolution:** At the owner's word (pins approved there): vltava2 rebooted about 21:13Z (/tmp now a btrfs subvolume on disk); the owner rebuilt the leg template from fieldhouse e505829b (21:20Z). Runner run-20261207-212250-r1 at concurrency 1: CLI f7a69036, executor sha256:04caa88b6516771622af6eefec85db1942a8f312bc88f9633d9a1a221f4b216d, E2B_LEG_SESSIONS=spotter, BATON_RUN_TESTS_TIMEOUT_S=3600; the startup log says autonomous opencode legs run under Spotter. No leg page (E2B_LEG_PAGE_TLS unset, no tailnet name), so the journal is checked in the archive only. First claim: B-538 implement
 - **Autonomous handling:** -
+
+## 2026-12-07 22:31 — Two-hourly check: B-371 and B-532 retried; B-521 not hand-mergeable (its CI is red)
+
+- **Host:** bering
+- **Tickets:** B-371, B-532, B-521, B-400, B-531, B-540, B-539
+- **Why it was needed:** B-539 merged. B-371's merge leg met a moved main and exhausted (held). B-532's review agent went idle with no verdict (held contract-output). B-521's merge leg declined #731 as expected (.baton/ files); its round-3 review approved fbf59fc4, but #731's CI test fails: defaults-cli.test.ts "the run-tests stub runs the script itself …" runs a real gh api repos/example/home/pulls. Reproduced locally on #731's head and on its merge with main, with and without gh credentials; it passes on main 065ad5bb. The run-tests gate passed it (tested f5ae4ba6, same tree as fbf59fc4), so the gate's environment hides it. B-400 is blocked on decision baton:no-progress; B-531 and B-540 stopped on dependencies (implement-dependency-1)
+- **Resolution:** Retried B-371 and B-532 with main's CLI (new checkout climain-065ad5bb; f7a69036's CLI has no ticket resolve). Did not merge #731: the hand rule needs a green full suite. B-400, B-531, B-540 and B-521's route back to fix are the owner's
+- **Autonomous handling:** -
