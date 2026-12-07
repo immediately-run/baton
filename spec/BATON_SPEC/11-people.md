@@ -63,7 +63,8 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     `public_key`.
   - **How it is sent.** `Authorization: Bearer <key>` in place of a signature, on `/v1/admin/*`,
     `/v1/owner/*`, `/v1/runner/*` and the repository reads; a runner adds its secret
-    (R-BTN-14). `baton … -i FILE`, `BATON_KEY_FILE` and `BATON_KEY` send it. Client refusal over clear HTTP is not built (R-BTN-158). Baton hashes the key and compares every byte
+    (R-BTN-14). `baton … -i FILE`, `BATON_KEY_FILE` and `BATON_KEY` send it under R-BTN-158's
+    transport rule. Baton hashes the key and compares every byte
     with the hash on the public line its fingerprint names. An unknown fingerprint, a wrong
     secret or a malformed bearer is `unauthenticated`.
   - **Records and revocation.** Acts are recorded as `admin:bak_<id>`, `owner:bak_<id>` or
@@ -114,8 +115,6 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     - It writes the App's id, webhook secret and private key through the secret sink, never to
       the terminal or a repository file, and prints the installation link. An organisation
       owner installs the App; no Baton key can.
-
-    `baton admin check-app create` makes the check App the same way (§12.7).
 
 - **R-BTN-58 (repository owners).** `status: built`
   - **Owners act for one repository.** Each registered repository has owner keys
@@ -292,7 +291,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `owner member add <repository> <pub> --answers <label,…>`, `owner member answers <repository> <fingerprint> <label,…>`, `owner member remove <repository> <fingerprint>` | adds, changes or removes a member (proposed: B-338) | R-BTN-204 |
   | `owner bar add <repository> --course <c> --tag <t>`, `owner bar lift <repository> <id>`, `owner bar follow <repository> <course>` | the owner's bars | R-BTN-67, R-BTN-142 |
   | `owner settings show <repository>`, `owner settings set <repository>` | reads (`owner.grant.list`) or sets the owner settings | R-BTN-66, R-BTN-140 |
-  | `owner resolve <repository> --decision baton:retries --all [--station S] [--since T] [--dry-run] retry or park` | previews or answers the matching open retry decisions in one request (`owner.resolve-all`) | R-BTN-122 |
+  | `owner resolve <repository> --decision baton.retries --all [--station S] [--since T] [--dry-run] retry or park` | previews or resolves the matching open retry conditions in one request (`owner.resolve-all`) | R-BTN-122 |
   | `owner need met <repository> <ticket> <index>` | acknowledges a person need with the repository owner key (`owner.need-met`) | R-BTN-120 |
   | `owner policy show <repository>`, `owner policy diff <repository> [<version>]`, `owner policy log <repository>`, `owner policy set <repository> <file>`, `owner policy apply <repository> <preset>` | reads (`repo.policy`, `owner.policy.log`) or sets the policy | R-BTN-188 |
   | `owner consent add <repository> <home>`, `owner consent withdraw <repository> <home>` | a `code_repos` consent (proposed: [data model and API](../proposals/data-model-and-api.md)) | R-BTN-140 |
@@ -312,10 +311,10 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `admin grant add <repository> --key <pub> [--hostname <h>] [--label <l>] [--max-claims <n>]`, with the capability and delivery flags of R-BTN-58 | grants a runner key | R-BTN-57, R-BTN-58, R-BTN-188 |
   | `admin key revoke <fingerprint>`, `admin key hostname <fingerprint> <hostname>` | revokes a key; changes its hostname | R-BTN-57 |
   | `admin keys set --file <path>`, `admin forge-secrets set --file <path>` | local: the secret sink | R-BTN-136 |
-  | `admin github-app create --org <org>`, `admin check-app create --org <org> --key-out <path>` | local: creates an App | R-BTN-57, §12.7 |
+  | `admin github-app create --org <org>` | local: creates an App | R-BTN-57, §12.7 |
   | `admin probe add --key <pub> --label <l>`, `admin resource add <name>`, `admin instance add <name>`, `admin reading set <instance>` | instruments, resources, instances, readings | R-BTN-76, R-BTN-101 |
   | `admin capacity set <capability> <n> \| --clear` | a capability's capacity | R-BTN-178 |
-  | `admin settings set [--link-hosts …] [--session-hosts …] [--check-app-id <id>] [--recommended-client <version>]` | the instance settings | R-BTN-112, R-BTN-113, R-BTN-197, §12.7 |
+  | `admin settings set [--link-hosts …] [--session-hosts …] [--recommended-client <version>]` | the instance settings | R-BTN-112, R-BTN-113, R-BTN-197 |
   | `admin freeze`, `admin unfreeze`, `admin seal`, `admin export [--with-history]`, `admin import <file>` | freeze, seal, export, import | R-BTN-88 |
   | `admin state` | the state in one request | R-BTN-57, R-BTN-179 |
   | `admin open` | an administrator's dashboard sign-in | R-BTN-155 |
@@ -501,7 +500,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   - Under `/repositories/{repository}`: `/board`, `/tickets`, `/tickets/{ticket}`, `/goals`,
     `/courses`, `/courses/{course}`, `/conditions`, `/conditions/{condition}`, `/runners`,
     `/runners/{runner}`, `/grants`, `/owners`, `/members`, `/tokens`, `/mcp-keys`, `/sync-keys`,
-    `/check-runners`, `/policy`, `/settings`, `/bars`, `/consents`, `/attestations`, `/sync`.
+    `/policy`, `/settings`, `/bars`, `/consents`, `/attestations`, `/sync`.
   - The tenant screens, an administrator's session only: `/repositories`, `/instances`,
     `/resources`, `/capacities`, `/settings`, `/state`, `/sessions`.
 

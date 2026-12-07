@@ -2,8 +2,7 @@
 // a `session_url` on a heartbeat, an advance or an end is kept only on an allowlisted `https`
 // host, without userinfo, at most 512 characters — every other is dropped and logged, never a
 // refused call — and a host an administrator adds through `PUT /v1/admin/settings`
-// (`instance_settings`, §13.1) is kept from then on. The settings row carries `link_hosts` and
-// `check_app_id` beside `session_hosts`; the dashboard session can read the stored link.
+// (`instance_settings`, §13.1) is kept from then on and the dashboard session can read the stored link.
 import { describe, it, expect, beforeEach } from 'vitest';
 import { adminSession, sessionCall, advance, beat, claimItem, course, cutover, endClaim, Git, keyCall, register, rows, seedInstanceSettings, setAdminKeys, setClock, withCore } from '../helpers';
 import { makeKey, type TestKey } from '../lib/sshKeys';
@@ -116,7 +115,15 @@ describe('S-BTN-77: host allowlists (R-BTN-113)', () => {
     ]);
   });
 
-  it('PUT /v1/admin/settings: an administrator alone sets the host lists and the check App id; a host added is kept from then on, and clearing restores what stood without it', async () => {
+  it('refuses the retired App id without applying a sibling setting (S-BTN-393)', async () => {
+    const before = (await wholeState()).instance;
+    const out = await keyCall(admin, '/v1/admin/settings', { check_app_id: '123456', link_hosts: ['links.example'] }, 'PUT');
+    expect([out.status, out.json.code]).toEqual([400, 'invalid-params']);
+    expect(out.json.message).toContain('check_app_id');
+    expect((await wholeState()).instance).toEqual(before);
+  });
+
+  it('PUT /v1/admin/settings: an administrator alone sets the host lists; a host added is kept from then on, and clearing restores what stood without it', async () => {
     const w = await register('vm-a');
     const { json: c } = await claimItem('vm-a', w.secret, { ticket_id: 'docs:A' });
     expect((await advance('vm-a', w.secret, c.claim_id, { leg: 'implement' })).status).toBe(200);
@@ -126,16 +133,15 @@ describe('S-BTN-77: host allowlists (R-BTN-113)', () => {
     expect((await keyCall(admin, '/v1/admin/settings', { session_hosts: ['claude.ai'], no_such: 1 }, 'PUT')).json.code).toBe('invalid-params');
     expect((await keyCall(admin, '/v1/admin/settings', { session_hosts: ['not a host'] }, 'PUT')).json.code).toBe('invalid-params');
     expect((await keyCall(admin, '/v1/admin/settings', { session_hosts: ['a.example', 'A.example'] }, 'PUT')).json.code).toBe('invalid-params');
-    expect((await keyCall(admin, '/v1/admin/settings', { check_app_id: 'an-app' }, 'PUT')).json.code).toBe('invalid-params');
     expect((await keyCall(admin, '/v1/admin/settings', {}, 'PUT')).json.code).toBe('invalid-params');
 
     // The scenario's host added: sessions.example joins the allowlist and a link on it is kept.
     const put = await keyCall(admin, '/v1/admin/settings',
-      { session_hosts: ['claude.ai', 'sessions.example'], link_hosts: ['links.example'], check_app_id: '123456' }, 'PUT');
+      { session_hosts: ['claude.ai', 'sessions.example'], link_hosts: ['links.example'] }, 'PUT');
     expect(put.status).toBe(200);
     expect(put.json).toEqual({ ok: true });
     expect(await rows<{ detail_json: string }>(`SELECT detail_json FROM events WHERE kind = 'admin' ORDER BY seq DESC LIMIT 1`)).toEqual([
-      { detail_json: JSON.stringify({ act: 'instance-settings', link_hosts: ['links.example'], session_hosts: ['claude.ai', 'sessions.example'], check_app_id: '123456' }) },
+      { detail_json: JSON.stringify({ act: 'instance-settings', link_hosts: ['links.example'], session_hosts: ['claude.ai', 'sessions.example'] }) },
     ]);
     const kept = await beat('vm-a', w.secret, { session_url: OTHER });
     expect(kept.status).toBe(200);
@@ -145,7 +151,7 @@ describe('S-BTN-77: host allowlists (R-BTN-113)', () => {
     // The state read carries the settings (§11.4's tenant screen): `session_hosts` is the list
     // the client's own link gate checks against (§12.3); `recommended_client` is the version as
     // served — the code's own, until an administrator raises it (R-BTN-197, B-254).
-    expect((await wholeState()).instance).toEqual({ link_hosts: ['links.example'], session_hosts: ['claude.ai', 'sessions.example'], check_app_id: '123456', recommended_client: '0.1.5' });
+    expect((await wholeState()).instance).toEqual({ link_hosts: ['links.example'], session_hosts: ['claude.ai', 'sessions.example'], recommended_client: '0.1.5' });
 
     // Clearing the setting restores what stands without it — the deploy's default (claude.ai)
     // — so a sessions.example link is dropped again.

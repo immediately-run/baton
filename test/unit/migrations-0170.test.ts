@@ -43,7 +43,10 @@ it('drops retired queue-health evidence before the first alarm and keeps other c
     const now = 16 * 60_000;
     o.core.now = () => now;
     seedLegacyQueueHealthRunners(sql, now);
-    // Let the pre-upgrade alarm create the live notices from historical observations.
+    // Let the current alarm seed legacy notices on the rewound schema. It requires the
+    // newer partial index; drop it again before exercising the real upgrade.
+    sql.exec(`CREATE INDEX conditions_open_queue_health ON conditions(id)
+      WHERE outcome = 'open' AND type IN ('baton.unclaimable', 'baton.runner-starved', 'baton.no-runner')`);
     const diagnosis = (ticket: string, code: string) => ({
       repository_id: 'docs', ticket_id: `docs:${ticket}`, leg: 'implement', queued_since: 1, code,
     });
@@ -59,6 +62,7 @@ it('drops retired queue-health evidence before the first alarm and keeps other c
     health.remember(7, 1, [diagnosis('C', 'resource')], 'no-eligible-ticket');
     const batch = health.remember(8, 1, [diagnosis('C', 'resource'), diagnosis('B', 'blocked')], 'no-eligible-ticket');
     expect(health.repeat(batch)).toBe(true);
+    sql.exec('DROP INDEX conditions_open_queue_health');
     o.core.migrate();
 
     const remaining = (count: number) => ['8', 'docs:B'].map((subject) => ({

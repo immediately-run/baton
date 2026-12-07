@@ -1,9 +1,9 @@
 ---
 id: B-512
-status: available
+status: done
 topics: [baton]
 owns: {}
-prs: []
+prs: [https://github.com/immediately-run/baton/pull/690]
 title: "B-512 — Dibber's coordinator prints the whole ticket id, and Baton pins the Dibber that takes it"
 depends_on: []
 order: 1311
@@ -11,11 +11,12 @@ tags: [roadmap-item]
 project: baton
 repos: [baton]
 description: "baton tickets next ticket-<prefix> --coordinator prints the whole id, not the bare number, so Dibber takes the id Baton gives as it is (Dibber DIB-41); Baton's Dibber pin moves to the release that carries DIB-41, in the same change."
+updated: 2026-12-06
 ---
 
 **Brief:** the owner, 2026-12-05, in a Claude Code session: "When used with Baton, Dibber gets ticket IDs from baton (including prefix), and takes the as they are, accepting anything the baton server provides (regardless of prefix)." and "yes, file both and open the Dibber PR". This line was written by that session's agent, so it is the owner's only once the owner approves the PR that lands it.
 
-**Spec:** [BATON_SPEC §4.3](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-3) ([R-BTN-199](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-3), the CLI's `--coordinator`), [BATON_SPEC §4.2](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2) ([R-BTN-74](../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2), Dibber as the ticket writer).
+**Spec:** [BATON_SPEC §4.3](../../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-3) ([R-BTN-199](../../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-3), the CLI's `--coordinator`), [BATON_SPEC §4.2](../../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2) ([R-BTN-74](../../spec/BATON_SPEC/04-tickets-syncs-board.md#sec-4-2), Dibber as the ticket writer).
 
 **Depends on:** none.
 
@@ -50,11 +51,19 @@ None new. The coordinator's output is still Baton's own allocation from R-BTN-19
 
 ### Exit criteria
 
-- [ ] A unit test: `tickets next ticket-B --coordinator` against a stub Baton that answers `{kind: "ticket-b", number: 512}` prints `B-512` as its last line, and `tickets next rule --coordinator` still prints the number.
-- [ ] `DIBBER_VERSION` is `0.6.0`, and a test pins it there.
-- [ ] `dibber new` with this repository's `.dibber/config.json` and a stub coordinator printing `B-512` writes `tickets/B-512.mdx` (the pinned Dibber, or `BATON_DIBBER` pointing at it).
-- [ ] R-BTN-199 amended, with `npm run spec:impact` on it, and its scenario named (S-BTN-189 or the R-BTN-199 one); `npm test` (or the touched suites, the lint and the checks) and `npm run typecheck` green.
+- [x] A unit test: `tickets next ticket-B --coordinator` against a stub Baton that answers `{kind: "ticket-b", number: 512}` prints `B-512` as its last line, and `tickets next rule --coordinator` still prints the number.
+- [x] `DIBBER_VERSION` is `0.6.0`, and a test pins it there.
+- [x] `dibber new` with this repository's `.dibber/config.json` and a stub coordinator printing `B-512` writes `tickets/B-512.mdx` (the pinned Dibber, or `BATON_DIBBER` pointing at it).
+- [x] R-BTN-199 amended, with `npm run spec:impact` on it, and its scenario named (S-BTN-189 or the R-BTN-199 one); `npm test` (or the touched suites, the lint and the checks) and `npm run typecheck` green.
 
 ## Status
 
 _filed 2026-12-05. The id is the next free number by the offline scan (`node cli/baton.mjs tickets next ticket-B --offline`); Baton's coordinator was not asked, so check it before claiming._
+
+_2026-12-05: claimed by Claude._
+
+_2026-12-05: `--coordinator` prints a ticket kind's whole id through `printOf` (`ticket-B` → `B-4`) and another kind's number; `DIBBER_VERSION` is 0.6.0 and the standard sources are regenerated with it (the home legs under `.baton/courses/create-pr/` are the owner's resync); `baton repo init` says when `.baton/baton.json` pins a dibber older than 0.6.0. R-BTN-199, R-BTN-74 and S-BTN-234 amended, with the history entry. Published Dibber 0.6.0, run in a copy of this store with a stand-in coordinator printing `B-9001` (B-512 is taken here), filed `tickets/B-9001.md` and `dibber check` passed. S-BTN-43's fixture parent gains a status: Dibber 0.5 and later read a file with no status as no ticket._
+
+_2026-12-05: in-review, https://github.com/immediately-run/baton/pull/690._
+
+_2026-12-06: done, https://github.com/immediately-run/baton/pull/690._

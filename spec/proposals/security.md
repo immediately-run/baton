@@ -26,9 +26,7 @@ A tool a person runs, with their own credential, when they choose: the forge's s
 deployment owner's (§12.8), Baton stores no result, and no rule reads one.
 `baton repo protect --print <forge>` prints the forge setting §12.8's duty and the policy's
 `paths.control` need — the default branch and the tags admitting only the merge credential and
-the human identity, and, where the owners' `checks` names a course, the required status check by
-name and by the instance's `check_app_id` (R-BTN-115) — and `--check` reads it back and says
-where it differs, or that the required check names another App.
+the human identity — and `--check` reads it back and says where it differs.
 
 | Forge | What `--check` reads |
 |---|---|

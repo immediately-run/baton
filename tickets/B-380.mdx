@@ -3,7 +3,8 @@ id: B-380
 status: available
 topics: [baton]
 owns: {}
-prs: []
+prs:
+  - https://github.com/immediately-run/baton/pull/617
 title: B-380 — Recovery grace protects an outage just over one lease, and the first read after an outage shows the recovered deadline
 depends_on: []
 order: 95
@@ -32,6 +33,7 @@ repos: [baton]
 ### Exit criteria
 
 - `test/integration/B-249.lease-recovery.test.ts` (S-BTN-2) gains a case where an outage just over one lease, with no service in between, still lets the queued end land, beside the existing sampled-stamp case that grants no grace.
+- **The owner's decisions (#617).** 2026-12-03: grace when ambiguous. 2026-12-04, once review showed that a full lease from recovery made a dead runner's claim up to one lease late: **b**, cap the ambiguous grace at one sampling period from recovery. After a restart, a gap certainly over one lease (an exact sample, or an uncertain one with the whole sampling period counted as service) gets a full lease from recovery; a gap that only may be over one lease gets one sampling period; a gap certainly under one lease gets none. The write bound stays. S-BTN-2 asserts each deadline, warm and cold.
 - A case where a board read is the first request after the outage serves the recovered `lease_ends_at`.
 - `npm test` and `npm run typecheck` green.
 

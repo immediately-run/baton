@@ -1,0 +1,47 @@
+---
+id: B-522
+status: available
+topics: [baton]
+owns: {}
+prs: []
+title: B-522 — A claim that leaves an arrival with nothing queued queues the station's person leg
+depends_on: [B-521]
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: A holder's end at a non-end arrival with no leg queued and no verdict queues the course's person leg there, asking what next?; with none, a want and baton.missing-next. D4 of the owner-question routing proposal.
+---
+
+**Brief:** the owner, 2026-12-06 (in the owner-question routing session), deciding D4 of [the proposal](../spec/proposals/owner-question-routing.md): "Queue the person leg (Recommended)".
+
+**Spec:** [R-BTN-83](../spec/BATON_SPEC/05-courses.md#sec-5-3) (*An arrival left with nothing queued*), [R-BTN-71](../spec/BATON_SPEC/05-courses.md#sec-5-3), [R-BTN-116](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-4)'s expiry instant, [R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3).
+
+**Depends on:** B-521.
+
+## Why
+
+A runner leg that reports no next leg at a station that is not an end leaves the ticket with no queued leg: Baton raises `baton.missing-next`, a notice, and the board shows the ticket closed. B-394, B-56, B-492 and B-380 ended that way at `fixed`.
+
+## What to build
+
+1. When a holder ends its claim at an arrival at a non-end station with no leg queued and no verdict answering that arrival (no `next` on the finishing `advance`, no verdict in the end body), Baton, in the transaction that accepts the end, queues the course's person's leg leaving that station (the first the course file lists), `next_source: baton`, with the question "what next?" and the leg's own options.
+2. A course with no such leg leaves the arrival's selection a want (R-BTN-205) and raises `baton.missing-next` in that transaction too, and closed when a leg is queued or the ticket leaves the station (`src/core/conditions.ts`'s `missingNext`).
+3. An end core makes itself (`released:short-wait`, a lapsed lease) leaves a want as before.
+4. The expiry instant of a leg queued this way is set at that end (R-BTN-116).
+
+### Exit criteria
+
+- [ ] S-BTN-390 passes, in `test/integration/`.
+- [ ] `npm test` and `npm run typecheck` green.
+
+### Trust
+
+No new input. The question's text is Baton's own constant; the options are the course's.
+
+### Invariants
+
+- A holder's end with no verdict never leaves a live ticket at a non-end station with neither a queued leg nor an open `baton.missing-next`.
+
+## Status
+
+_filed 2026-12-06 from the owner-question routing handoff. The id is the next free number by the scan, starting at B-521 to leave room for tickets another session filed the same day._
