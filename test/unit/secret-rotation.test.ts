@@ -135,11 +135,16 @@ it('S-BTN-339 rotates local administrator, runner, webhook and seeded owner keys
       import { createHmac } from 'node:crypto';
       import { existsSync, readFileSync, writeFileSync } from 'node:fs';
       const request = fetch;
+      // Only the CLI is ahead. The verifier runs in a separate process.
+      const localNow = Date.now;
+      Date.now = () => localNow() + 30_000;
       const hook = ${JSON.stringify(hook)};
       const receipt = ${JSON.stringify(receipt)};
       const secrets = ${JSON.stringify([current, next, later])};
+      let probes = 0;
       globalThis.fetch = async (input, init) => {
         const url = String(input);
+        if (url === hook && ++probes === 2 && process.env.INTERRUPT_STAGING === '1') throw new Error('simulated lost staging probe');
         if (url.startsWith(${JSON.stringify(origin)} + '/')) return request(input, init);
         assert.equal(url, 'https://api.github.com/app/hook/config');
         assert.match(init.headers.Authorization, /^Bearer [^.]+\.[^.]+\.[^.]+$/);
@@ -157,20 +162,24 @@ it('S-BTN-339 rotates local administrator, runner, webhook and seeded owner keys
         return Response.json({});
       };
     `);
-    const rotate = ({ key = paths.nextAdmin, from = currentFile, to = nextFile, interrupt = false } = {}) => exec(process.execPath, ['--import', preload, 'cli/baton.mjs',
+    const rotate = ({ key = paths.nextAdmin, from = currentFile, to = nextFile, interrupt = false, interruptStaging = false } = {}) => exec(process.execPath, ['--import', preload, 'cli/baton.mjs',
       'admin', '--dev', '-i', key, '--url', origin, 'webhook-secret', 'rotate', '--app-id', String(appId), '--app-key', appKey,
-      '--current-file', from, '--file', to], { env: { ...env, INTERRUPT_CUTOVER: interrupt ? '1' : '0' }, timeout: 15_000 });
+      '--current-file', from, '--file', to], { env: { ...env, INTERRUPT_CUTOVER: interrupt ? '1' : '0', INTERRUPT_STAGING: interruptStaging ? '1' : '0' }, timeout: 15_000 });
     await expect(rotate({ key: paths.admin })).rejects.toThrow('did not confirm administrator access');
     await expect(stat(receipt)).rejects.toMatchObject({ code: 'ENOENT' });
     const beforeStage = Date.now();
-    await expect(rotate({ interrupt: true })).rejects.toThrow('webhook cutover not confirmed');
-    expect(await readFile(receipt, 'utf8')).toBe('1');
+    await expect(rotate({ interruptStaging: true })).rejects.toThrow('this attempt did not change GitHub, but staging may remain');
+    const afterStage = Date.now();
+    await expect(stat(receipt)).rejects.toMatchObject({ code: 'ENOENT' });
     const binding = join(sinkDir, 'BATON_GITHUB_WEBHOOK_SECRET');
     const staged = await readFile(binding, 'utf8');
     const stage = webhookRotation(staged);
     if (!stage || stage === 'invalid' || stage.until !== null) throw new Error('expected a staged rotation');
     expect(stage.pendingUntil).toBeGreaterThanOrEqual(beforeStage + 86_400_000);
-    expect(stage.pendingUntil).toBeLessThanOrEqual(Date.now() + 86_400_000);
+    expect(stage.pendingUntil).toBeLessThanOrEqual(afterStage + 86_400_000);
+    await expect(rotate({ interrupt: true })).rejects.toThrow('webhook cutover not confirmed');
+    expect(await readFile(receipt, 'utf8')).toBe('1');
+    expect(await readFile(binding, 'utf8')).toBe(staged);
     await expect(rotate({ to: laterFile })).rejects.toThrow('did not verify the webhook key');
     await expect(rotate({ from: nextFile, to: laterFile })).rejects.toThrow('did not confirm the current webhook verifier');
     expect(await readFile(binding, 'utf8')).toBe(staged);
@@ -195,7 +204,13 @@ it('S-BTN-339 rotates local administrator, runner, webhook and seeded owner keys
     await sink.exclusive(() => sink.write({ BATON_GITHUB_WEBHOOK_SECRET: expired }));
     expect(await ping(current)).toBe(401);
     expect(await ping(next)).toBe(204);
+    const beforeFinalRotation = Date.now();
     expect((await rotate({ from: nextFile, to: laterFile })).stdout.trim()).toBe('ok');
+    const afterFinalRotation = Date.now();
+    const finalized = webhookRotation(await readFile(binding, 'utf8'));
+    if (!finalized || finalized === 'invalid' || finalized.until === null) throw new Error('expected a finalized rotation');
+    expect(finalized.until).toBeGreaterThanOrEqual(beforeFinalRotation + 300_000);
+    expect(finalized.until).toBeLessThanOrEqual(afterFinalRotation + 300_000);
     expect(await readFile(receipt, 'utf8')).toBe('2');
     expect(await ping(next)).toBe(204);
     expect(await ping(later)).toBe(204);

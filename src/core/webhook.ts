@@ -128,7 +128,7 @@ export async function verifyDelivery(req: Request, secret: string | undefined, n
     if (!equalBytes(enc.encode(presented), enc.encode(await deliverySignature(candidate, body)))) continue;
     // The rotation probe is a signed, domain-separated ping, never a delivery to forward.
     if (req.headers.get('X-GitHub-Event') === 'ping' && body.length <= 64 &&
-        /^baton-rotate-v2:[0-9a-f]{32}$/.test(new TextDecoder().decode(body))) {
+        /^baton-rotate-v3:[0-9a-f]{32}$/.test(new TextDecoder().decode(body))) {
       // An expired stage still needs repair, not another rotation.
       return { body, pendingUntil, rotation: pendingUntil !== undefined ?
         (candidates.length === 2 && index === 0 ? 'pending-current' : 'pending-alternate') :

@@ -152,10 +152,13 @@ function forgeNotify(req: Request): Promise<Answer> {
 function delivery(req: Request, env: Config, to: Forward): Promise<Answer> {
   return under('private', async () => {
     if (req.method !== 'POST') throw new BatonError('not-found', 'no such route');
-    const { body, rotation, pendingUntil } = await verifyDelivery(req, env.BATON_GITHUB_WEBHOOK_SECRET, batonNow());
+    const now = batonNow();
+    const { body, rotation, pendingUntil } = await verifyDelivery(req, env.BATON_GITHUB_WEBHOOK_SECRET, now);
     if (rotation) {
-      const headers = new Headers({ 'X-Baton-Webhook-Rotation': rotation });
-      if (pendingUntil !== undefined) headers.set('X-Baton-Webhook-Pending-Until', String(pendingUntil));
+      const headers = new Headers({ 'X-Baton-Webhook-Rotation': rotation, 'X-Baton-Webhook-Time': String(now) });
+      // Start the bound before the sink write, in the same clock that checks signatures.
+      const cutoff = rotation === 'ready' ? now + 24 * 60 * 60_000 : pendingUntil;
+      if (cutoff !== undefined) headers.set('X-Baton-Webhook-Pending-Until', String(cutoff));
       return new Response(null, { status: 204, headers });
     }
     let payload: unknown = null;
