@@ -23,7 +23,7 @@ beforeEach(async () => {
 });
 
 describe('S-BTN-275 one condition (B-195)', () => {
-  it('a session, an owner key and a granted key read one condition, with nothing to resolve it by', async () => {
+  it('a session, an owner key and a granted key read one condition, with resolve available only to writers', async () => {
     f.git.add('B', { blocked_by: ['A'] });
     expect((await f.git.post()).status).toBe(200);
     const run = await running();
@@ -36,7 +36,7 @@ describe('S-BTN-275 one condition (B-195)', () => {
       type: 'ask.owner', disposition: 'suspend', severity: 'critical', url: null,
       restarts: { retry: 'run it again', park: 'hold it' }, default: 'retry',
       outcome: 'open', closed_at: null, resolve_url: `/repositories/docs/conditions/${id}`,
-      allowed: [], not_built: { resolve: 'B-56', detail: 'B-55', handler: 'R-BTN-161' },
+      allowed: ['ticket.resolve'], not_built: { detail: 'B-55', handler: 'R-BTN-161' },
     });
     expect(session.json.ticket).toMatchObject({ ticket_id: 'docs:A', course_id: 'roadmap-pr', station: 'filed' });
     // R-BTN-33: no body, note or leg text — the fields above are all there is.
@@ -47,9 +47,9 @@ describe('S-BTN-275 one condition (B-195)', () => {
     expect(session.json.unblocks).toEqual(blocked);
     expect(blocked).toEqual(['docs:B']);
     // The keys read the same condition; none is offered a resolve.
-    for (const key of [f.owner, f.reader, f.admin]) {
+    for (const [key, allowed] of [[f.owner, ['ticket.resolve']], [f.reader, []], [f.admin, []]] as const) {
       const res = await readAs(key, path);
-      expect([res.status, res.json.condition_id, res.json.allowed]).toEqual([200, id, []]);
+      expect([res.status, res.json.condition_id, res.json.allowed]).toEqual([200, id, allowed]);
       expect(res.etag).toMatch(/^"/);
     }
   });

@@ -42,7 +42,7 @@ behaviour, bounds and defaults. The tables of designs not built yet are in
 | `course_leg_capabilities` | `(repository_id, course_id, leg, capability)` | — | Each leg's required capabilities, derived the same way (§6.6 rule 4, R-BTN-120) |
 | `course_schemas` | `(repository_id, id)`, `id` = `<course>:<name>@<n>` | `course_id`, `digest`, `schema_json`, `snapshot_sha`, `posted_at` | Named schemas, immutable (R-BTN-108) |
 | `baton_settings` | `key` | `value`. Keys: `instances_version` (tenant view counter, R-BTN-99), `tenant_id` (R-BTN-135), `frozen_at`, `sealed_at` (R-BTN-88), `retention_runners` (R-BTN-149) | Tenant state |
-| `instance_settings` | one row | `link_hosts` JSON, `session_hosts` JSON, `recommended_client` (NULL for the code's default), `check_app_id` | Administrator settings (R-BTN-112, R-BTN-113, R-BTN-115, R-BTN-197, §12.7) |
+| `instance_settings` | one row | `link_hosts` JSON, `session_hosts` JSON, `recommended_client` (NULL for the code's default) | Administrator settings (R-BTN-112, R-BTN-113, R-BTN-197) |
 
 **Owner settings** — columns of `repositories`, written by `PUT /v1/owner/{repository}/settings`
 (R-BTN-66); the administrator sets `weight` at registration.
@@ -61,7 +61,6 @@ behaviour, bounds and defaults. The tables of designs not built yet are in
 | `scope_policy` (`report`\|`hold`) | `report` | §12.9 |
 | `runner_pushers` JSON (forge logins) | NULL; NULL and `[]` both mean no pushers | §12.9 |
 | `api_keys` | 1 | R-BTN-117 |
-| `checks` JSON `{<course>: {name, conclusions}}` | `{}` | R-BTN-114 |
 | `leg_log_root` | NULL (off) | R-BTN-128 |
 
 ### 13.2 Credentials and sign-in
@@ -138,7 +137,7 @@ checked in the transaction that adds or first accepts a key (§12.1).
 | `selection_wants` | `id` | `ticket_id`, `repository_id`, `cause` (what made it), `state` (`open`\|`leased`\|`answered`\|`withdrawn`), `course_version`, `snapshot_sha`, `made_at`, `offered_to` (a runner), `lease_request_id`, `lease_until`, `handout_id` (its current `ctx`), `answered_by` (a verdict id) | Selection wants, at most one `open` or `leased` per ticket (R-BTN-205) |
 | `ready_tickets` | `ticket_id` | `repository_id`, `course_id`, `leg` (the queued leg), `expedite`, `to_end`, `rank`, `ready_since`, `retry_after`, `last_end_observation`, `required_caps` (the ticket's `requires`, a sorted JSON array) | The candidate projection matching reads (§6.6): one row per ticket with a queued leg, with no hold, no claim rule 3 counts, no open re-check release want (`selection-pending`, R-BTN-205) and no ticket or decision block on the ticket or its queued leg (a block on a later leg binds only that leg, R-BTN-75). The view `ready_ticket_source` defines membership; triggers refresh a ticket's row in the transaction that changes a source row, and a rebuild reads the same view. Backoff and observation freshness are compared at read time |
 | `ticket_bars` | `(ticket_id, leg, tag)` | — | Tags barred from a leg (R-BTN-60) |
-| `ticket_questions` | `ticket_id` | `question_id`, `leg`, `url`, `severity`, `options` JSON `[{id, reached}]`, `posted_at`, `answered_at`, `answered_by`, `option` | The queued person leg's question and its answer or expiry (R-BTN-116, R-BTN-163) |
+| `ticket_questions` | `ticket_id` | `question_id`, `leg`, `source` (`posted`, `output`, `needs-person`, `what-next`, `migrated`), `run_id` (the run whose output or end holds Baton's question's text), `url`, `severity`, `options` JSON `[{id, reached}]`, `posted_at`, `answered_at`, `answered_by`, `option` | The queued person leg's question and its answer or expiry (R-BTN-116, R-BTN-163) |
 | `closed_tickets` | `ticket_id` | `closed_as` (`done`\|`withdrawn`\|`dropped`), `final_station`, `final_path` JSON, `parent`, `observation`, `closed_at`, `purged_at`, `claims_due_at` (NULL once its claims are pruned), `kept_json` (kept past the purge) | What a snapshot reported closed or dropped; deleted if the ticket returns, after `kept_json` is restored (R-BTN-10, R-BTN-12, R-BTN-81, R-BTN-86, R-BTN-149) |
 | `leg_queues` | `(repository_id, course_id, leg)` | `depth`, `max_queue` (NULL until judged) | R-BTN-79 |
 | `leg_queue_members` | `ticket_id` | `repository_id`, `course_id`, `leg` | The one queue a ticket is counted in (R-BTN-79) |

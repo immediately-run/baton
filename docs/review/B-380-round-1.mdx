@@ -1,0 +1,13 @@
+---
+title: B-380 review round 1
+description: Cold-start lease recovery finding and its disposition.
+---
+
+Reviewed [Baton #617](https://github.com/immediately-run/baton/pull/617) at `3b11cc71`
+([review](https://github.com/immediately-run/baton/pull/617#pullrequestreview-6166963870)).
+The verdict was changes: the warm tests passed, but the first alarm on a fresh core reaped the
+claim after a 15m30s service gap and the queued end returned `409 runner-reaped`.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: cold startup still subtracts a minute from an exact sample](https://github.com/immediately-run/baton/pull/617#discussion_r4782545324) | The fix persists whether the sample is exact, with at most one invalidation per sampling window. On both hosts, S-BTN-2 recreates the core and checks the queued end, the first board read, and the sub-lease gap that still reaps. An uncertain cold sample keeps the conservative bound. |

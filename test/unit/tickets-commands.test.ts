@@ -399,7 +399,7 @@ describe('baton repo init writes .dibber/config.json: Baton is Dibber\'s coordin
     const { initMain } = await CLI_MODULE();
     const said: string[] = [];
     await initMain(['--course', 'create-pr'], { root: dir, log: (l) => said.push(l) });
-    expect(said).toContain("baton: .baton/baton.json pins dibber 0.5.0, which refuses the whole id Baton's coordinator prints — pin 0.6.0 or later (or drop the setting for this release's 0.6.0), or dibber new fails");
+    expect(said).toContain("baton: .baton/baton.json pins dibber 0.5.0, which refuses the whole id Baton's coordinator prints — pin 0.6.0 or later (or drop the setting for this release's 0.7.1), or dibber new fails");
   }, 60_000);
 
   it('over an existing file it adds what is missing, keeps every value and names a disagreement', async () => {
@@ -426,8 +426,8 @@ describe('baton repo init writes .dibber/config.json: Baton is Dibber\'s coordin
 describe('the dibber a leg runs: pinned, never a command a ticket names (B-326)', () => {
   it('the setting pins a release version; the host\'s BATON_DIBBER wins; anything else is refused', async () => {
     const { DIBBER_VERSION, dibberVersion, dibberWords } = await import('../../src/defaults/dibber');
-    expect(DIBBER_VERSION).toBe('0.6.0');
-    expect(dibberWords({}, {})).toEqual(['npx', '--yes', '@immediately-run/dibber@0.6.0']);
+    expect(DIBBER_VERSION).toBe('0.7.1');
+    expect(dibberWords({}, {})).toEqual(['npx', '--yes', '@immediately-run/dibber@0.7.1']);
     expect(dibberWords({ dibber: '0.5.1-rc.0' }, {})).toEqual(['npx', '--yes', '@immediately-run/dibber@0.5.1-rc.0']);
     expect(dibberWords({ dibber: '0.4.0' }, { BATON_DIBBER: "node '/opt/dibber/bin/dibber.mjs'" })).toEqual(['node', '/opt/dibber/bin/dibber.mjs']);
     for (const bad of ['latest', '0.4.0; rm -rf /', '../dibber', 4, '0.4']) {

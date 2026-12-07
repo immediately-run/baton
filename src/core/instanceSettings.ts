@@ -1,5 +1,5 @@
 // instanceSettings.ts — the administrators' instance settings (BATON_SPEC §13.1, §11.2 R-BTN-57;
-// B-4): one row — `link_hosts`, `session_hosts` and `check_app_id` — behind `PUT
+// B-4): one row — `link_hosts`, `session_hosts` and `recommended_client` — behind `PUT
 // /v1/admin/settings`, which an administrator's key alone signs. The session-host list is what
 // R-BTN-113's link rule reads: a `session_url` whose host it does not name is dropped and logged,
 // never a refused call. Until an administrator sets `session_hosts`, the deploy's
@@ -42,23 +42,20 @@ function checkHosts(v: unknown, field: string): string[] | null {
 
 export function checkInstanceSettings(input: unknown) {
   if (!isObj(input)) return bad('body', 'must be a JSON object');
-  for (const k of Object.keys(input)) if (!['link_hosts', 'session_hosts', 'check_app_id', 'recommended_client'].includes(k)) bad(`body.${k}`, 'unknown field');
+  for (const k of Object.keys(input)) if (!['link_hosts', 'session_hosts', 'recommended_client'].includes(k)) bad(`body.${k}`, 'unknown field');
   if (!Object.keys(input).length) bad('body', 'names at least one setting');
   const link = input.link_hosts === undefined ? undefined : checkHosts(input.link_hosts, 'link_hosts');
   const session = input.session_hosts === undefined ? undefined : checkHosts(input.session_hosts, 'session_hosts');
-  const app = input.check_app_id === undefined || input.check_app_id === null ? input.check_app_id
-    : typeof input.check_app_id === 'string' && /^\d{1,21}$/.test(input.check_app_id) ? input.check_app_id
-      : bad('check_app_id', 'must be null or the check App’s numeric id (§12.7)');
   const recommended = input.recommended_client === undefined ? undefined : checkRecommendedClient(input.recommended_client);
-  return { link, session, app, recommended };
+  return { link, session, recommended };
 }
 
 export class InstanceSettings {
   constructor(private readonly c: { store: Store; now: () => number; config: Config }) {}
 
-  private row(): { link_hosts: string; session_hosts: string | null; check_app_id: string | null; recommended_client: string | null } | null {
-    return this.c.store.exec<{ link_hosts: string; session_hosts: string | null; check_app_id: string | null; recommended_client: string | null }>(
-      'SELECT link_hosts, session_hosts, check_app_id, recommended_client FROM instance_settings WHERE id = 1').toArray()[0] ?? null;
+  private row(): { link_hosts: string; session_hosts: string | null; recommended_client: string | null } | null {
+    return this.c.store.exec<{ link_hosts: string; session_hosts: string | null; recommended_client: string | null }>(
+      'SELECT link_hosts, session_hosts, recommended_client FROM instance_settings WHERE id = 1').toArray()[0] ?? null;
   }
 
   /** A host column's list: the row's when set, else the deploy's config (claude.ai alone by
@@ -79,11 +76,6 @@ export class InstanceSettings {
     return (JSON.parse(raw) as string[] | null) ?? [];
   }
 
-  /** §12.7 R-BTN-115: the check App's id, when an administrator set one. */
-  checkAppId(): string | null {
-    return this.row()?.check_app_id ?? null;
-  }
-
   /** R-BTN-197 (B-254): the recommended client as this instance serves it — the code's
    *  `RECOMMENDED_CLIENT`, or an administrator's raise of it (`instance_settings`). Never below
    *  the code's: the write is validated at or above it (validate.ts), and the read takes the
@@ -96,15 +88,14 @@ export class InstanceSettings {
    *  clears it back to what stands without it. Each act is an `admin` event, as every
    *  administrator's is. */
   set(actor: string, body: unknown): { ok: true } {
-    const { link, session, app, recommended } = checkInstanceSettings(body);
+    const { link, session, recommended } = checkInstanceSettings(body);
     return this.c.store.transaction(() => {
       if (link !== undefined) this.c.store.exec('UPDATE instance_settings SET link_hosts = ? WHERE id = 1', JSON.stringify(link ?? []));
       if (session !== undefined) this.c.store.exec('UPDATE instance_settings SET session_hosts = ? WHERE id = 1', session === null ? null : JSON.stringify(session));
-      if (app !== undefined) this.c.store.exec('UPDATE instance_settings SET check_app_id = ? WHERE id = 1', app);
       if (recommended !== undefined) this.c.store.exec('UPDATE instance_settings SET recommended_client = ? WHERE id = 1', recommended);
       logEvent(this.c.store, this.c.now(), 'admin', actor, { act: 'instance-settings',
         ...(link !== undefined ? { link_hosts: link } : {}), ...(session !== undefined ? { session_hosts: session } : {}),
-        ...(app !== undefined ? { check_app_id: app } : {}), ...(recommended !== undefined ? { recommended_client: recommended } : {}) }, null, null, null);
+        ...(recommended !== undefined ? { recommended_client: recommended } : {}) }, null, null, null);
       return { ok: true };
     });
   }
@@ -112,12 +103,11 @@ export class InstanceSettings {
   /** The state read's instance section (§11.4's tenant settings): the row's settings, the session
    *  hosts as they stand — the list the client's link gate checks against (§12.3) — and the
    *  recommended client as served (R-BTN-197). */
-  view(): { link_hosts: string[]; session_hosts: string[]; check_app_id: string | null; recommended_client: string } {
+  view(): { link_hosts: string[]; session_hosts: string[]; recommended_client: string } {
     const r = this.row();
     return {
       link_hosts: this.linkHosts(r?.link_hosts ?? '[]'),
       session_hosts: this.hostsOf(r?.session_hosts ?? null),
-      check_app_id: r?.check_app_id ?? null,
       recommended_client: this.recommendedClient(),
     };
   }

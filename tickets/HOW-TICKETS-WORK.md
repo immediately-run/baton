@@ -25,6 +25,9 @@ in `archive/` — and posts the tickets to Baton; the body is for people, and Ba
 
 Every other key is ignored, so a repository may carry its own.
 
+A key `tickets/item.schema.json` requires and gives a `default` for is filled by `dibber new`
+(Dibber 0.7.0 or later, B-516); `--field key=value` gives it another value.
+
 ## Ids
 
 New tickets take `B-<n>` from Baton's sequence, unique across concurrent branches:
