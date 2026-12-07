@@ -4669,3 +4669,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** The owner, 2026-12-07: "yes, drain now", in place of waiting for B-521 to B-523, B-400 and B-371 (none was done; B-522 and B-523 wait on B-521's merge)
 - **Resolution:** One SIGTERM at 16:16:45 to the runner (PID 978493, session run-20261206-174944-r1); it logged draining. Legs in flight complete first: B-521 fix, B-400 run-tests, B-534 implement. The owner reboots after it exits; restart at concurrency 4 on the owner's word, with syncwatch.sh and #693's land
 - **Autonomous handling:** -
+
+## 2026-12-07 17:27 — #693 (B-413) landed by hand; B-413 closed
+
+- **Host:** bering
+- **Tickets:** B-413
+- **Why it was needed:** The owner, 2026-12-07: "you may merge #693"; its merge leg declined it for CLAUDE.md, AGENTS.md and agent skills. Green suites at 15:06, 15:55 and 16:47 were each overtaken by main (#741, #743, the owner's #742)
+- **Resolution:** Suite with the gate's report path green on ab053f3e (main 4bf09687), merged under guard 0 as bcd33bee at 17:26. #744 archives B-413 with review rounds 1 and 4, merged
+- **Autonomous handling:** -
