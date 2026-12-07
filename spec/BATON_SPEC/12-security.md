@@ -265,15 +265,6 @@ Every value below is validated on write; a value over its cap is refused `invali
     dispatches only a repository's `sync_workflow`, `mirror_workflow` (legacy, R-BTN-193) and its owners'
     unblocked trigger, whose workflow is limited by R-BTN-94. A repository whose other workflows must not
     be triggered gives them no `workflow_dispatch`.
-- **The check App is another App** (R-BTN-115), created by `baton admin check-app create --org
-  <org> --key-out <path>` through the same manifest flow (R-BTN-57) with Checks: write and no
-  other permission; its private key is written to `--key-out` on the delivering runner's host,
-  never to the secret sink, and its App id to the instance setting `check_app_id` (`PUT
-  /v1/admin/settings`, §13.1), one per tenant as the App is, which the sync is handed with its
-  observation, and R-BTN-115's read-back and `baton repo protect --print`
-  read. An organisation owner installs it on each repository whose `checks` setting names a course,
-  never on "All repositories" (R-BTN-115). Branch protection names it,
-  never the dispatch App (R-BTN-115).
 ### 12.8 The repository policy and its guarantees
 
 Baton specifies mechanisms, each with what it guarantees; a repository's **policy** chooses which
@@ -555,8 +546,7 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     `released:floor`. Baton enforces this itself, never by asking runners.
   - **The read.** `GET /v1/repositories/{repository}/policy` answers owners, administrators and
     keys granted on the repository with `{repository, version, hash, policy, guarantees: {<name>:
-    held | broken}, floors, check_app_id, at, valid_until}`. `check_app_id` is the instance
-    setting (§12.7). The response is unsigned; `valid_until` equals `at` for CLI 0.1.3 and
+    held | broken}, floors, at, valid_until}`. The response is unsigned; `valid_until` equals `at` for CLI 0.1.3 and
     0.1.4 compatibility, not as a validity guarantee. A trusted runner and a deployment's
     audit read the same route, each with its own key. `held` says the guarantee's conditions are met as
     R-BTN-189 evaluates them, never that the deployment keeps §12.8's duty, which Baton cannot see:
@@ -802,7 +792,7 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     condition, whose restart may end what another set or (`park` on `baton.stalled`) set a hold
     it could not lift (R-BTN-163); never writes an attestation or answers a person's leg; never
     holds credential management (`check_runners`, `api_keys`); never sets
-    or changes `checks` or `unblocked_trigger`, in either direction; and never performs an action
+    or changes `unblocked_trigger`, in either direction; and never performs an action
     an `approvers.*` list governs. This is the one rule of what a delegated key may do; each
     registry entry's `delegated` value derives from it, and R-BTN-130 exposes over MCP exactly
     what those values admit (R-BTN-129).

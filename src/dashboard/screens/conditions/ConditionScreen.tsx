@@ -4,21 +4,18 @@
 // interaction request, the session link Baton holds. It is the page a notification opens: it
 // fits a phone, and signed out the shell draws sign-in in place and keeps this address.
 //
-// A restart is a control only through the registry and the read's `allowed`. No resolve is
-// built (B-56), so the read allows none and the page says so; nothing here is a confirmed
-// action (R-BTN-155). The shell's polling re-reads the condition, so the page says when it
-// closed without being asked.
+// A restart is a control only through the registry and the read's `allowed`.
 import type { ReactNode } from 'react';
-import { Controls } from '../../app/controls/Controls';
 import { ReadGate } from '../../app/Refusal';
 import { Link, pathOrNull } from '../../app/router';
 import { ExtLink } from '../../lib/links';
 import { useRead } from '../../lib/reads';
 import { Text, textOf } from '../../lib/Text';
-import { Band, Empty, KeyValues, NotBuiltNote, PageHeader, RelTime, Section, UtcTime } from '../../lib/ui';
+import { Band, Empty, KeyValues, PageHeader, RelTime, Section, UtcTime } from '../../lib/ui';
 import type { ScreenProps } from '../contract';
 import { KindMark, kindOf, Restarts, Severity, TicketLink, UnrankedDetail } from './kit';
 import type { ConditionShown } from './types';
+import { RestartControls } from './RestartControls';
 
 function Body({ c, repository }: { c: ConditionShown; repository: string }) {
   const kind = kindOf(c);
@@ -38,6 +35,7 @@ function Body({ c, repository }: { c: ConditionShown; repository: string }) {
     ['raised', <><RelTime at={c.raised_at} /> · <UtcTime at={c.raised_at} /></>],
     ['outcome', <Text mono value={c.outcome} />],
   ];
+  if (c.detail?.reason) facts.push(['reason', <Text mono value={c.detail.reason} />]);
   if (!interact && c.url) facts.push(['asked at', <ExtLink href={c.url} showHost />]);
   return (
     <>
@@ -66,13 +64,8 @@ function Body({ c, repository }: { c: ConditionShown; repository: string }) {
         {restarts === 0
           ? <Empty>{interact ? 'An interaction request takes no restart: it closes when its run ends or raises again.' : 'This condition offers no restart.'}</Empty>
           : <div className="resolve-restarts"><Restarts condition={c} /></div>}
-        <Controls
-          view="repository/conditions/{condition}"
-          allowed={allowed}
-          label="Restarts"
-          target={{ repository, ticket_id: c.ticket_id, condition_id: c.condition_id, condition: c.condition_id }}
-        />
-        {open && restarts > 0 && allowed.length === 0 ? <NotBuiltNote what="Resolving a condition by one of its restarts" ticket={c.not_built?.resolve ?? 'B-56'} /> : null}
+        {open ? <RestartControls condition={c} repository={repository} /> : null}
+        {open && restarts > 0 && allowed.length === 0 ? <p>This session cannot resolve the condition.</p> : null}
       </Section>
       <Section title="Waiting on its ticket" count={unblocks.length} hint="Tickets blocked on this condition’s ticket.">
         {unblocks.length === 0

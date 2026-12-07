@@ -209,7 +209,7 @@ Scenarios for designs that are not built are in
 | S-BTN-78 the `session` executor | A leg run by the shipped `session` executor gets a brief with no top-level claim id or credential fields; its `env` follows R-BTN-144, including credential inheritance. The runner checks its result like any move. | R-BTN-107, R-BTN-106, R-BTN-144 |
 | S-BTN-208 the `builtin` executor | A runner with no executor configured declares the `builtin` executor and runs legs as child processes with the same environment, channel, log, masking and stop behaviour; every other scenario passes on it. | R-BTN-107 |
 | S-BTN-209 executor sources | A home's executor module runs only on a host configured `home`; `builtin` and `pinned` hosts ignore it and log so; a pinned bundle whose bytes do not match its digest, that holds a symlink or that imports outside itself is refused at start. | R-BTN-107 |
-| S-BTN-210 repository code through `exec` | Every call into repository code — a leg's run, close and hand-off, a run override, ranking, a ticket source, a station function, an install — goes through the executor's `start` or `exec` with its kind, and never runs in the runner's own process. A pinned executor's brief carries the claim answer's scope and check classification and the loaded course's id and leg declarations, without claim credentials. | R-BTN-107, R-BTN-133 |
+| S-BTN-210 repository code through `exec` | Every call into repository code — a leg's run, close and hand-off, a run override, ranking, a ticket source, a station function, an install — goes through the executor's `start` or `exec` with its kind, and never runs in the runner's own process. A pinned executor's brief carries the claim answer's scope and the loaded course's id and leg declarations, without claim credentials. | R-BTN-107, R-BTN-133 |
 | S-BTN-211 the per-leg channel | The channel carries R-BTN-106's verbs only: a raw `advance`, an `end`, a run label and an `instance` sent on it are refused there and reach Baton not at all; a call acts only on the leg whose channel it arrived on. | R-BTN-106, R-BTN-107 |
 | S-BTN-212 executor data | A course's or home's executor data that is malformed, over-size or fails the home's schema fails the sync, naming the leg; valid data reaches `start` and Baton stores none of it; an executor's refusal of a leg for a name it provides ends `released:blocked` on that capability, and other start failures follow the end reasons table (§9.4). | R-BTN-107 |
 | S-BTN-214 a plain-git home on a GitHub code repository | A `git` home whose `code_repos` names a GitHub repository runs a `create-pr` ticket through its round trip with its rounds in the PR's conversation (`leg_state: forge`); a ticket on a course reading no PR facts gets `branch`; the observation hands the sync the effective `code_repos` and `pushers`. | R-BTN-140, R-BTN-190, R-BTN-96 |
@@ -233,7 +233,7 @@ Scenarios for designs that are not built are in
 | S-BTN-23 resume from a hand-off | A second runner resumes a suspension from the hand-off document and the resume record, on the same branch and PR. | R-BTN-24, R-BTN-44 |
 | S-BTN-204 run ids | Each leg run has a distinct `run_id`, carried by the `advance` reply, the history, resume records and the run list; the reply also names the run's number as `max_runs` counts it (a claim's rounds of a leg are 1, 2, 3, and a run an earlier claim abandoned is not one of them), and the leg's `ctx.run` is that number; the migration mints one for every existing row; the leg's environment names the run and its session; two tenants' logs under one root land under different prefixes. | R-BTN-63, R-BTN-144, R-BTN-128 |
 | **§10** | | |
-| S-BTN-68 the merge check | A `success` check is posted only after a confirmed end, by the owners' conclusions map; an invalid map is `invalid-params` and only an approver changes it; a new head restarts the ticket and supersedes the unconfirmed end; a timeout posts `timed_out` or `failure`, neither passing. | R-BTN-114, R-BTN-115 |
+| S-BTN-393 retired check settings | A write naming either retired setting is refused without applying sibling settings. The migration drops both stored values without changing unrelated settings or policy history and guarantees. Claims and executor briefs no longer carry a check flag. | R-BTN-107, R-BTN-114, R-BTN-186, R-BTN-189 |
 | **§11** | | |
 | S-BTN-30 signed requests | Replayed, stale, revoked, cross-host and commit-namespace signatures are `unauthenticated`, and a non-administrator on an administrator route `forbidden`; fresh ones pass with and without a body, for every key type. | R-BTN-13 |
 | S-BTN-32 owners and grants | Owners grant and revoke only on their own repository and never remove the last owner; an administrator's key is no runner; a confirmed sign-in code opens a session that ends with its key; a key holds one role (`conflict`); an administrator's revoke of an owner key ends its sessions and delegated keys everywhere. A re-grant keeps omitted fields, capability additions and removals preserve other names, and the reply shows the before and after values. An owner cannot relabel a key granted to another repository. | R-BTN-57, R-BTN-58, R-BTN-155 |
@@ -313,6 +313,15 @@ Scenarios for designs that are not built are in
 | Scenario | Must hold | Rule |
 |---|---|---|
 | S-BTN-368 release soak | With one claimable ticket among 77 ready, report idle slot-minutes and the remaining refusal codes. An owner resolve and an outside closure count; an answer to a person leg does not. A claim taking the second offer is an inversion, but a recorded advice override is not. Repeated ends without a changed head and stale tickets are reported, not declared prerequisite waits. Fixed bounds give stable JSON and the CLI's text ends with its verdict. | R-BTN-368 |
+
+### Pending retirement
+
+B-290 owns the final removal of the merge-check design. The old scenario is retained here
+for its gate references, not as evidence in the active scenarios table.
+
+| Scenario | Former invariant | Rule |
+|---|---|---|
+| S-BTN-68 the merge check | A `success` check is posted only after a confirmed end, by the owners' conclusions map; an invalid map is `invalid-params` and only an approver changes it; a new head restarts the ticket and supersedes the unconfirmed end; a timeout posts `timed_out` or `failure`, neither passing. | R-BTN-114, R-BTN-115 |
 
 ### Gates
 
