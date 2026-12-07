@@ -2,8 +2,8 @@
 title: "B-413 — Separate tickets stop sharing the pending-scenario list and the spec index"
 id: B-413
 project: baton
-status: available
-updated: 2026-11-29
+status: done
+updated: 2026-12-07
 repos:
   - baton
 tags:
@@ -13,17 +13,17 @@ description: "One file per pending scenario in place of spec/scenarios-pending.j
 topics:
   - baton
 owns: {}
-prs: []
+prs: [https://github.com/immediately-run/baton/pull/693]
 depends_on: []
 ---
 
 **Brief:** the owner, 2026-11-29 (in a Claude Code session on bering): "Stop sharing the files. Use one file per pending scenario, and stop committing the spec index. That follows the 'separate tickets never share a write target' decision."
 
-**Spec:** [BATON_SPEC §15](../spec/BATON_SPEC/15-verification.md#sec-15) ([R-BTN-30](../spec/BATON_SPEC/15-verification.md#sec-15): the pending list and its check).
+**Spec:** [BATON_SPEC §15](../../spec/BATON_SPEC/15-verification.md#sec-15) ([R-BTN-30](../../spec/BATON_SPEC/15-verification.md#sec-15): the pending list and its check).
 
 **Depends on:** none.
 
-**Related:** B-276 (the ledger), B-179 (the index), B-411 (the rule this makes unnecessary for these files); [the interventions log](../docs/interventions.mdx), 2026-11-29, 13:14.
+**Related:** B-276 (the ledger), B-179 (the index), B-411 (the rule this makes unnecessary for these files); [the interventions log](../../docs/interventions.mdx), 2026-11-29, 13:14.
 
 ### What to build
 
@@ -50,3 +50,7 @@ Checked-in text and generated text; no key, grant or deploy is touched. A CI cha
 ## Status
 
 _filed 2026-11-29. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._
+
+_2026-12-06: available, https://github.com/immediately-run/baton/pull/693._
+
+_2026-12-07: done. #693 landed by hand as bcd33bee ([review round 4](../../docs/review/B-413-round-4.mdx))._
