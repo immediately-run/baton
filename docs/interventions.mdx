@@ -4557,3 +4557,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-400's run-tests went red again (run 14 of 30); its fix leg pushed nothing and raised blocked: both S-BTN-382 failures (create-pr-forge) reproduced on the PR's tested commit 7a7435d1 and on clean main b84697a1, so it called them a base-branch failure. Held non-retryable:blocked at fixed
 - **Resolution:** No retry: no review has approved #666's head, so the hand rule does not reach it; put to the owner. B-521 (expedited) claimed at 07:54 and implementing; B-477's fix running
 - **Autonomous handling:** -
+
+## 2026-12-07 09:48 — S-BTN-382 is green alone on main
+
+- **Host:** bering
+- **Tickets:** B-400, B-521
+- **Why it was needed:** B-521's run-tests went red twice on the S-BTN-382 create-pr-forge test ("refuses to merge on matching timeouts without setting the report path"), the test whose failures held B-400 as a base-branch fault
+- **Resolution:** Ran create-pr-forge.test.ts -t S-BTN-382 alone with one worker on main 591965fe (dashboard bundle built first): 11 passed. Main is not red; the failures are this host's load (B-481's class). B-400 not retried yet: put to the owner
+- **Autonomous handling:** -
