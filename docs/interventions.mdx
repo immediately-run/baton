@@ -4549,3 +4549,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** #730 and #727 merged under guard 0 at 08:09 (B-421, B-497, B-506 archived). B-413's merge leg declined approved #693 (head f9838b7): it changes AGENTS.md, CLAUDE.md and agent skills, which need a human merge; held non-retryable:blocked
 - **Resolution:** Put #693 to the owner to merge himself rather than landing it by hand: a session's merge of CLAUDE.md and AGENTS.md would make them standing guidance no human landed
 - **Autonomous handling:** -
+
+## 2026-12-07 08:16 — B-400 held: its fix leg blames main for the red gate
+
+- **Host:** bering
+- **Tickets:** B-400, B-521, B-477
+- **Why it was needed:** B-400's run-tests went red again (run 14 of 30); its fix leg pushed nothing and raised blocked: both S-BTN-382 failures (create-pr-forge) reproduced on the PR's tested commit 7a7435d1 and on clean main b84697a1, so it called them a base-branch failure. Held non-retryable:blocked at fixed
+- **Resolution:** No retry: no review has approved #666's head, so the hand rule does not reach it; put to the owner. B-521 (expedited) claimed at 07:54 and implementing; B-477's fix running
+- **Autonomous handling:** -
