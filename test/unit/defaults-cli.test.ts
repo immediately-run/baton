@@ -1,4 +1,4 @@
-import { outputLine, syncAttestationBatch } from '../../src/defaults/output-evidence';
+import { syncAttestationBatch } from '../../src/defaults/output-evidence';
 // defaults-cli.test.ts — `baton repo sync`'s argument parser, `baton repo init`'s scaffolding
 // and `close` (BATON_SPEC §2f R-BTN-74, R-BTN-83; R3-1249): the flags; the scaffold's every
 // file, run through the BUILT CLI (the esbuild bundle production runs, not the source); the leg
@@ -3369,6 +3369,19 @@ describe('prClose', () => {
     }
   });
 
+  it('S-BTN-388: an ordinary PR close with outputs never calls the forge', async () => {
+    const head = 'a'.repeat(40);
+    const ctx = { checkout: '/co', ticket: { id: 'A-1' }, leg: 'implement', run_id: 'r_test', claim: { nonce: 'n1' } };
+    const result = {
+      reached: 'pr-open', pr: 'https://github.com/o/r/pull/7',
+      outputs: [{ name: 'pr', schema: 'std:url@1', value: { url: 'https://github.com/o/r/pull/7' } }],
+    };
+    await expect(prClose(ctx, result, (cmd, args) => {
+      expect([cmd, ...args]).toEqual(['git', 'rev-parse', 'HEAD']);
+      return head;
+    })).resolves.toBe(head);
+  });
+
   it('the review writes the verdict line on the checkout branch’s PR and returns the comment’s URL; no verdict throws', async () => {
     const calls: { cmd: string; args: string[]; cwd: string }[] = [];
     const run: Exec = (cmd, args, cwd) => {
@@ -3377,12 +3390,13 @@ describe('prClose', () => {
       if (args[3].includes('/pulls?')) return JSON.stringify([{ number: 7, head: { ref: 'work/A-1', sha: 'a'.repeat(40), repo: { id: 1 } }, base: { repo: { id: 1 } } }]);
       return JSON.stringify({ html_url: `https://github.com/o/${args[3].includes('/site/') ? 'site' : 'r'}/pull/7#issuecomment-1` });
     };
-    const ctx = { checkout: '/co', ticket: { id: 'A-1' }, leg: 'review', claim: { nonce: 'n2' } };
-    expect(await prClose(ctx, { reached: 'reviewed', verdict: 'changes' }, run)).toBe('https://github.com/o/r/pull/7#issuecomment-1');
+    const ctx = { checkout: '/co', ticket: { id: 'A-1' }, leg: 'review', run_id: 'r_test', claim: { nonce: 'n2' } };
+    const outputs = [{ name: 'pr', schema: 'std:url@1', value: { url: 'https://github.com/o/r/pull/7' } }];
+    expect(await prClose(ctx, { reached: 'reviewed', verdict: 'changes', outputs }, run)).toBe('https://github.com/o/r/pull/7#issuecomment-1');
     const [list, post] = calls.filter((c) => c.cmd === 'gh');
     expect(list.args).toEqual(['api', '--hostname', 'github.com', 'repos/o/r/pulls?state=open&head=o%3Awork%2FA-1&per_page=100&page=1']);
     expect(post.args.slice(0, 7)).toEqual(['api', '--hostname', 'github.com', 'repos/o/r/issues/7/comments', '-X', 'POST', '-f']);
-    expect(post.args[7].split('\n')[0]).toBe(`body=${verdictLine('changes')}`);
+    expect(post.args[7]).toBe(`body=${verdictLine('changes')}\nbaton: A-1 review, claim n2`);
     await expect(prClose(ctx, { reached: 'reviewed' }, run)).rejects.toThrow('no verdict');
     calls.length = 0;
     await prClose(ctx, { verdict: 'approve', pr: 'https://github.com/o/site/pull/7' }, run);
@@ -3508,21 +3522,6 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
     });
     const [fact] = await githubFacts(dir, () => {}, () => true);
     expect(fact.reviews.map((r) => [verdictOf(r), r.body])).toEqual([[null, ''], ['approve', ''], ['changes', change.body]]);
-  });
-
-  it('S-BTN-48: does not attest output markers without edit provenance in REST', async () => {
-    const base = pr(1, 'claude/A-1-x', 'open');
-    const body = outputLine({ ticket: { id: 'docs:A-1' }, leg: 'review', run_id: 'r_test', claim: { nonce: 'nonce' } },
-      [{ name: 'report', schema: 'std:git.commit@1', value: { sha: 'a'.repeat(40) } }])!;
-    const comment = (id: number, login: string) => ({ ...who('MEMBER', body, '2026-10-04T00:00:00Z', login), updated_at: '2026-10-04T00:00:00Z', html_url: `${base.html_url}#issuecomment-${id}` });
-    serve({
-      '/repos/o/r/pulls?state=all': [{ ...base, head: { ...base.head, repo: { id: 10 } }, base: { repo: { id: 10 } } }],
-      '/repos/o/r/issues/1/comments': [comment(1, 'x'), comment(2, 'outsider'), { ...comment(3, 'x'), updated_at: '2026-10-05T00:00:00Z' }],
-      ...may('o/r', 'x', 'write'), ...may('o/r', 'outsider', 'read'),
-    });
-    const outputEvidence: NonNullable<Parameters<typeof githubFacts>[4]>['outputEvidence'] = [];
-    await githubFacts(dir, () => {}, () => true, [], { outputEvidence, ownsOutput: (id, p) => id === 'A-1' && p.number === 1 && p.sameRepository === true });
-    expect(outputEvidence).toEqual([]);
   });
 
   it('S-BTN-48: successive observations post beyond a full historical output prefix', () => {

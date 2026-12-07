@@ -4261,7 +4261,7 @@ var ADAPTERS = {
     head: (p) => pullHead(p),
     openQuery: "state=open",
     cli: true,
-    attest: { commit: (path, sha3) => `/repos/${path}/commits/${sha3}`, evidence: githubEvidence, witness: (path, sha3) => `/repos/${path}/commits/${sha3}/comments` },
+    attest: { commit: (path, sha3) => `/repos/${path}/commits/${sha3}`, evidence: githubEvidence },
     protectedRefusal: (s) => /GH006/i.test(s) || /GH013/i.test(s) && !/secret|push protection/i.test(s) && /pull request|update rule|required status check/i.test(s)
   },
   gitlab: {
@@ -4521,13 +4521,6 @@ function forgeClient(repo, opts = {}, reader) {
       };
       return readRestFacts(repo, read, reader.facts, adapter, api, adapter.pageSizeKey, canPush);
     },
-    async witness(sha3, body) {
-      const attest = adapter.attest;
-      if (!attest || !SHA2.test(sha3)) return false;
-      if (cli) cli(["api", "--hostname", new URL(repo.webBase).host, "-X", "POST", attest.witness(path, sha3).slice(1), "-f", `body=${body}`]);
-      else await api.request(attest.witness(path, sha3), { body });
-      return true;
-    },
     evidence(ref) {
       const attest = adapter.attest;
       if (!attest || !given) return null;
@@ -4641,7 +4634,6 @@ function targetPr(ctx2, url) {
 // src/defaults/output-evidence.ts
 var PREFIX = "Baton-Output: ";
 var MAX = 256 * 1024;
-var TICKET_OUTPUT_WITNESS = "baton: ticket close outputs";
 function outputLine(ctx2, raw) {
   const outputs = checkOutputs(raw);
   if (!outputs.length) return null;
@@ -4939,7 +4931,6 @@ async function closeTicket(ctx2, result2, run2 = exec) {
   const state = { station: result2.reached, next_leg: result2.next ?? null, claim: ctx2.claim?.nonce ?? null };
   const branch = ticketsBranch(ctx2.checkout, ctx2.default_branch ?? null, run2);
   const git2 = (args, opts = {}) => run2("git", args, ctx2.checkout, opts);
-  const witnessTo = marker ? ctx2.forge_home ? targetOf(ctx2) : fromRemote(git2(["remote", "get-url", "origin"])) : null;
   const ref = `origin/${branch}`;
   const index = tmpIndex(ctx2.checkout, run2);
   const env = { GIT_INDEX_FILE: index };
@@ -4987,7 +4978,6 @@ async function closeTicket(ctx2, result2, run2 = exec) {
       if (moved) {
         continue;
       }
-      if (witnessTo) await forgeClient(witnessTo, { run: run2, checkout: ctx2.checkout }).witness(commit, TICKET_OUTPUT_WITNESS);
       return commit;
     }
   } finally {
@@ -5024,11 +5014,10 @@ async function prClose(ctx2, result2, run2 = exec) {
     if (typeof result2.fixHead !== "string" || !/^[0-9a-f]{40}$/.test(result2.fixHead)) throw new LegError("error.contract-output", "the fix leg returned no valid remote PR head");
     return result2.fixHead;
   }
-  const marker = outputLine(ctx2, result2?.outputs);
   const comment = commentLine(ctx2.leg, result2);
-  if (comment != null || marker && !MARKER_LEGS.has(ctx2.leg)) {
+  if (comment != null) {
     const blockers = ctx2.leg === "review" && result2.verdict === "changes" && Number.isSafeInteger(result2.openBlockers) && result2.openBlockers > 0 ? `Blocking findings: ${result2.openBlockers}` : null;
-    const body = [comment, `baton: ${ctx2.ticket.id} ${ctx2.leg}, claim ${ctx2.claim?.nonce ?? "?"}`, blockers, marker].filter(Boolean).join("\n");
+    const body = [comment, `baton: ${ctx2.ticket.id} ${ctx2.leg}, claim ${ctx2.claim?.nonce ?? "?"}`, blockers].filter(Boolean).join("\n");
     if (result2?.pr != null && !(typeof result2.pr === "string" && PR_URL.test(result2.pr))) throw new LegError("error.contract-output", `the ${ctx2.leg} leg named no PR URL to write on, got ${JSON.stringify(result2.pr)}`);
     const opts = { run: run2, checkout: ctx2.checkout, ...!ctx2.forge_home ? { env: {} } : {} };
     if (typeof result2.pr === "string") {
