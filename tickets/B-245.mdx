@@ -78,4 +78,4 @@ _filed 2026-11-15._
 
 _(2026-12-06: rules re-read: R-BTN-122)_
 
-_(2026-12-07: rules re-read: R-BTN-122, R-BTN-126 — the [2026-12-07 spec review](../docs/review/2026-12-07-spec-review.mdx) PR: a provider at capacity ends the leg `released:provider-exhausted` (§9.4), no failed attempt and never a retry, and the leg then waits the policy's `backoff_s`, doubled per consecutive exhaustion up to `exhausted_retry_s`, raising nothing (R-BTN-76; build it here if nothing else has); where this ticket says `released:blocked` on the provider key or a blocked end, read `released:provider-exhausted`.)_
+_(2026-12-07: rules re-read: R-BTN-122, R-BTN-126 — the [2026-12-07 spec review](../docs/review/2026-12-07-spec-review.mdx) PR: a provider at capacity ends the leg `released:provider-exhausted` (§9.4), no failed attempt and never a retry, and the leg then waits the policy's `backoff_s`, doubled per consecutive exhaustion up to `exhausted_retry_s`, raising nothing (R-BTN-76; B-540 builds it); where this ticket says `released:blocked` on the provider key or a blocked end, read `released:provider-exhausted`.)_
