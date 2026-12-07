@@ -25,14 +25,14 @@ The spec named two owner decisions with no table, route, command, block kind or 
 
 ## What to build
 
-1. **Raise conditions, not decisions.** `src/core` raises `baton.no-progress` (all three causes in R-BTN-163's table, the third consecutive `released:provider-exhausted` end of a leg included, R-BTN-76) and `baton.dependency` (R-BTN-71) as `suspend` conditions on the whole ticket, no default, with the restarts the table lists, in the transaction that finds the cause, and writes a `condition` row in `ticket_blocks` (R-BTN-75) that refuses every claim until the condition closes.
+1. **Raise conditions, not decisions.** `src/core` raises `baton.no-progress` (both causes in R-BTN-163's table) and `baton.dependency` (R-BTN-71) as `suspend` conditions on the whole ticket, no default, with the restarts the table lists, in the transaction that finds the cause, and writes a `condition` row in `ticket_blocks` (R-BTN-75) that refuses every claim until the condition closes.
 2. **Resolve them as conditions.** `baton ticket resolve <ticket> <restart>` and `POST /v1/owner/{repository}/tickets/{ticket}/resolve` apply `grant` (a `run_restarts` row for the leg, cause `grant`), `retry`, `park` (an owner hold), `depend`, `go-on` as today's decision answers do. Closing lifts only its own block; a change to the compared state closes `baton.no-progress` as today, and `baton.dependency` closes when its target reaches an end station or its source shows it closed.
 3. **Migrate.** A migration moves each open `baton:no-progress` and `implement-dependency-<n>` row of `ticket_decisions` to an open condition of the matching type with its restarts and block. B-56 moves the `baton:retries` and `baton:stalled` rows and B-524 the posted ones; the table is dropped by whichever of the three lands last, once no other kind remains. The `{decision, answer}` resolve body is refused `invalid-params` once no client sends it (CLI pin).
 4. **Show them.** Needs you, `baton decision list` and the dashboard's Conditions screen list them as conditions; nothing else changes there.
 
 ### Exit criteria
 
-- [ ] S-BTN-394 passes, in `test/integration/`, and S-BTN-20's third consecutive exhaustion raises `baton.no-progress`.
+- [ ] S-BTN-394 passes, in `test/integration/`.
 - [ ] A migration test: an open `implement-dependency-<n>` and an open no-progress decision become open conditions with the same restarts, and the ticket stays blocked.
 - [ ] `grep -rn "baton:no-progress\|implement-dependency" src/ cli/` finds only the migration.
 - [ ] S-BTN-371's test is rewritten to the condition and the restarted count.

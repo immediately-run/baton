@@ -202,7 +202,6 @@ Not built either, each a design its rule below still states:
       |---|---|---|
       | `baton.no-progress` | a ready queued runner leg has used its `max_runs` (R-BTN-63) | `grant` restarts that leg's count (R-BTN-63); `park` sets an owner hold |
       | `baton.no-progress` | two consecutive ended claims suspend at the same station with unchanged accepted station, path, queued leg, waits, open conditions and answers, bars and restarts of a run count (§13's `run_restarts`); suspensions waiting on a check or fact (R-BTN-72, R-BTN-205) do not count | `retry` allows one more claim (another unchanged suspension raises it again); `park` sets an owner hold |
-      | `baton.no-progress` | three consecutive `released:provider-exhausted` ends of a leg on the ticket with no other end of it between (R-BTN-76) | `retry` waits the first backoff and offers the leg again, the count starting over; `park` sets an owner hold |
       | `baton.dependency` | a dependency suspension (R-BTN-71), its `ref` the target ticket; its cause ends when the target reaches an end station or its source shows it closed | `depend`, `go-on` and `park`, as R-BTN-71 says |
 
       A `baton.no-progress` names the station, the leg and, for a repeat, both claim ids. A
@@ -281,7 +280,8 @@ Not built either, each a design its rule below still states:
     `baton leg why` shows `attempt: <n> of <max>`. The alarm clears the block at `retry_after`,
     and `unblocked` follows (R-BTN-77). A backoff on one leg does not stop the ticket's other
     legs. A provider at capacity ends the leg `released:provider-exhausted` (§9.4), never a
-    retry: it counts no attempt, and the leg waits the first backoff, as R-BTN-76 says.
+    retry: it counts no attempt, raises nothing, and the leg waits the growing backoff R-BTN-76
+    states.
   - **Exhaustion.** When the failed attempts reach `max_attempts`, or when the type is
     non-retryable:
     - Baton holds the ticket (`hold_reason` `attempts-exhausted` or `non-retryable:<class>`),

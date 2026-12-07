@@ -222,7 +222,8 @@ Designs for this section that are not built are on the proposal page
   - **Course changes** to a queued leg and an open want are R-BTN-64's.
 - **R-BTN-205 (the selector chooses the next leg).** `status: specified B-352 B-353 B-354 B-355 B-356 B-521 B-522`
   Which leg a ticket runs next, from the station Baton holds, is one function of the course's,
-  judged over Baton's record. Who may claim or advance it stays the gates' (§7.2): a verdict is
+  judged over Baton's record, but for a person's leg (R-BTN-116) and, until B-356, a completed
+  end's `next` (§9.4). Who may claim or advance it stays the gates' (§7.2): a verdict is
   never a gate, and nothing that protects work is a selector's to decide.
   - **The selector.** `select.mjs` in the course directory (own or the source's, R-BTN-134)
     default-exports `select(ctx)` → a verdict. It is pure: it reads `ctx` alone, with no network,

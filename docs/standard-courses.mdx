@@ -127,8 +127,8 @@ Two things in `create-pr` run without an agent (2026-10-24):
   waits, and no agent reproduces anything. `accept` merges, `retest` restarts `review`'s count, a fresh round limit (its option `grants`
   `review`; the owner, 2026-12-07), and `fix`, which grants it too, runs a fix first, then
   `run-tests`, then the restarted rounds of `review`. At `fixed`
-  the push already did the fix, so `retest`'s review reads that head directly. A fourth round
-  still asking for changes asks again. To take the change over by hand, the owner holds the
+  the push already did the fix, so `retest`'s review reads that head directly. The last of the
+  restarted rounds still asking for changes asks again. To take the change over by hand, the owner holds the
   ticket.
 
 Before the `fix` agent starts, the stub merges the current default branch into the home PR

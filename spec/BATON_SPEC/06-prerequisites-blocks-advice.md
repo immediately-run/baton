@@ -257,10 +257,10 @@ Not built, each a design its rule below still states:
   - **Advice only.** Baton stores readings and serves them (R-BTN-99) for a course's `rank.mjs`.
     A reading neither blocks a leg nor leaves it out of Baton's recommendations. Syncs do not
     post resource `needs`. A leg whose account runs out ends `released:provider-exhausted`, no
-    failed attempt (§9.4), and the leg's `retry` prerequisite waits the course's first backoff
-    (R-BTN-122) before it is offered again, counting no attempt; the third consecutive such end of
-    a leg on a ticket, with no other end of it between, raises `baton.no-progress` (R-BTN-163)
-    instead of waiting;
+    failed attempt (§9.4), and the leg's `retry` prerequisite waits before it is offered again,
+    counting no attempt and raising nothing: the policy's `backoff_s` (R-BTN-122), doubled for
+    each consecutive such end of the leg on the ticket and capped at `exhausted_retry_s`, the
+    count starting over at any other end of the leg;
     the runner posts any reading separately through the readings endpoint, not on the end.
 
 ### 6.4 People
@@ -301,8 +301,8 @@ Not built, each a design its rule below still states:
     returned none of the named outputs inline in its schema, Baton builds no question from it.
   - **Which question.** A queued person's leg has at most one question, the first that applies:
     the `detail` of the end whose `error.needs-person` queued the leg (R-BTN-195); the one Baton
-    builds from an output (above); "what next?" for an arrival left with nothing queued
-    (R-BTN-83); else the one the ticket source posts. Baton's own has the id `<leg>-<n>`, `n` counting the
+    builds from an output (above); "what next?" for an arrival left with nothing queued or a
+    person's leg an `attention` queued (R-BTN-83); else the one the ticket source posts. Baton's own has the id `<leg>-<n>`, `n` counting the
     times the leg has been queued on the ticket (§12.3's decision-id rule), no `url`, and the
     leg's own options, the output replacing one only in the question built from it. Baton records it in `ticket_questions` with
     its source and the run whose output or end holds its text, serves that text from the record,

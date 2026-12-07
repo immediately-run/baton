@@ -54,11 +54,17 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
   `ticket_decisions` by B-56 and B-524.
   Round 2 (one fresh reviewer): 10 findings, all verified and fixed. `create-pr`'s rounds count from `review`'s newest
   restart, so `retest` and `fix` give a fresh round limit, as the owner's answer said ("You get a fresh `max_runs` (3 review
-  rounds) before `decide` asks again"); the standard courses' "exactly one more round" is rewritten. A third consecutive
-  `released:provider-exhausted` end of a leg raises `baton.no-progress` (R-BTN-76, R-BTN-163), its wait being a `retry` row
-  shown as `provider-exhausted`. An `attention` queues only a person's leg with runs left. §4.4 says a sync's post names no
+  rounds) before `decide` asks again"); the standard courses' "exactly one more round" is rewritten. A repeated
+  `released:provider-exhausted` end was bounded (round 3 replaced how), its wait being a `retry` row shown as
+  `provider-exhausted`. An `attention` queues only a person's leg with runs left. §4.4 says a sync's post names no
   condition; `ready_tickets` leaves out `ticket`, `need` and `condition` blocks only; `baton.dependency` closes when its
   target ends or closes, in both rules; the vocabulary page names the end's `next`.
+  Round 3 (one fresh reviewer): 5 findings, all verified and fixed. Round 2's `baton.no-progress` after three provider
+  exhaustions would have held every ticket a dry account touched until an owner answered, the fault the 0.1 plan names
+  first; instead the wait is the policy's `backoff_s`, doubled per consecutive exhaustion up to `exhausted_retry_s`,
+  raising nothing (R-BTN-76, S-BTN-20). `create-pr` asks again at the last restarted round, not a fourth; "what next?" is
+  also the question of a person's leg an `attention` queued (R-BTN-116); an owner's route and Baton's own transitions
+  come before an end's `next` (§9.4); R-BTN-205's opening and decision 91 name the interim.
 
 - **2026-12-07 — R-BTN-181: a human-only key writes as `human` only on a repository it owns; two open questions closed.**
   Rules changed: R-BTN-181 (§12.1's human-only row, *Writers*, *A person's answer*), §14's attestations row; open questions.
