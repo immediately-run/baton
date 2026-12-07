@@ -23,7 +23,7 @@ import { pointerAllowed } from './contractPointers';
 import { GIT_EVIDENCE_TYPE, type BoardPayload, type PostedAttestation } from './board';
 import { forgeCoordinates, homeForgePath, repositoryOf, transcriptReposOf } from './registry';
 import { GATE_CODES, GATE_ORDER, gatesFor, type GateContext, type GateLeg, type GateTicket, type GateVerdict, type Phase } from './gates';
-import { extendsPath, graphOf, leaves, modelsOutsideWork, resolveLeg, resolveStation, runsOf, type Graph, type Step } from './graph';
+import { extendsPath, graphOf, leaves, modelsOutsideWork, resolveLeg, resolveStation, type Graph, type Step } from './graph';
 import type { OutsideWork } from './outsideWork';
 import { baseChain, PATTERN_STEPS_MAX, unboundedAt, validate, type Schema } from '../shared/schema.mjs';
 import type { Seen, Stations } from './stations';
@@ -37,7 +37,7 @@ import type { Resources } from './resources';
 import { clampLease, REPORT_HORIZON_MS } from './validate';
 import type { Blocks } from './blocks';
 import { dependLabel, goOnLabel, IMPLEMENT_DEPENDENCY, isImplementDependencyDecision, NO_PROGRESS, TICKET_DEPENDENCY_SCHEMA } from './decisionTypes';
-import { atRunLimit, countedLegs, type NoProgress } from './noProgress';
+import { atRunLimit, countedRuns, type NoProgress } from './noProgress';
 import type { Conditions } from './conditions';
 import type { History } from './history';
 import type { RunnerFaults } from './runnerFaults';
@@ -1951,8 +1951,8 @@ export class Claims {
   /** R-BTN-63: the legs a claim's ticket has run as Baton counts them for `max_runs` — the path
    *  it held at the claim (`start_path`) and the runs this claim started (B-335: the advance
    *  reply's `run` reads the same list, so the holder's number and the bound agree). */
-  private legsRan(startPath: string, claimId: number, ticket: string): string[] {
-    return countedLegs(this.c.store, ticket, JSON.parse(startPath) as Step[], claimId);
+  private countedRuns(g: Graph, leg: string, c: HeldClaim): number {
+    return countedRuns(this.c.store, g, c.ticket_id, leg, JSON.parse(c.start_path) as Step[], c.id);
   }
 
   /** R-BTN-81: what a leg row of the history carries — the leg's run number on the ticket (its
@@ -2046,7 +2046,7 @@ export class Claims {
     }
     const max = g.legs.get(leg)!.maxRuns;
     if (max != null) {
-      const ran = this.legsRan(c.start_path, claimId, c.ticket_id);
+      const ran = this.countedRuns(g, leg, c);
       // B-110 (§6.8): an owner's granted runs of this leg sit beside its `max_runs` for this
       // ticket alone — the override that carried a `round` adjudication answer. The count itself
       // is the traversal record's (R-BTN-63): a grant buys one round, never a reset.
@@ -2143,6 +2143,7 @@ export class Claims {
         claimId, seq, c.ticket_id, b.run_inputs.ticket.version, b.run_inputs.ticket.read_digest);
     }
     const started = this.legFacts(claimId, leg, runId);
+    const runNumber = this.countedRuns(g, leg, c);
     const contractVersion = contract.graph.legs.get(scriptLeg)!.version;
     const courseVersion = contract.version ?? started.row.course_version;
     this.exec('UPDATE claim_legs SET contract_version = ?, contract_course_version = ?, contract_leg = ? WHERE claim_id = ? AND seq = ?',
@@ -2154,7 +2155,8 @@ export class Claims {
     }
     if (resolved.inputs.length) this.c.history.record(started.ticket, { kind: 'inputs', ...started.row, course_version: courseVersion, leg_version: contractVersion,
       detail: { seq, names: resolved.inputs.map((i) => i.name) } });
-    this.c.history.record(started.ticket, { kind: 'leg-started', ...started.row, detail: { from: at, ...(b.bars.length ? { bars: b.bars } : {}) } });
+    this.c.history.record(started.ticket, { kind: 'leg-started', ...started.row,
+      detail: { from: at, ...(runNumber !== started.row.run ? { run_count: runNumber } : {}), ...(b.bars.length ? { bars: b.bars } : {}) } });
     // R-BTN-62: only a reading numbered above the counter now can judge the claim stale.
     // R-BTN-90 (B-234): the advance that starts a run arms the claim's deadline when the leg
     // carries one (`deadline_s`, the file's `max_duration`) and clears it when it does not —
@@ -2176,7 +2178,7 @@ export class Claims {
     // dropped link says so, as a beat's answer does.
     // B-335 (R-BTN-63): and the run's number — the ticket's runs of the leg, this one included,
     // counted as the max-runs check above counts them, so the holder never recounts.
-    return { ok: true, station: at, next: this.nextLegs(c.ticket_id, at), run_id: runId, seq, inputs: resolved.inputs, run: runsOf(g, leg, this.legsRan(c.start_path, claimId, c.ticket_id)), ...(sessionUrlDropped != null ? { session_url_dropped: sessionUrlDropped } : {}) };
+    return { ok: true, station: at, next: this.nextLegs(c.ticket_id, at), run_id: runId, seq, inputs: resolved.inputs, run: runNumber, ...(sessionUrlDropped != null ? { session_url_dropped: sessionUrlDropped } : {}) };
   }
 
   /** `POST /v1/runner/claims/{id}/end` (§6.5, R-BTN-8, R-BTN-71). A retried identical end is a no-op. */
@@ -2922,17 +2924,30 @@ export class Claims {
     return this.grants(item)[leg] ?? 0;
   }
 
+  /** R-BTN-63 (S-BTN-389): the option starts a fresh allowance, without renumbering outputs. */
+  restartRuns(ticket: string, leg: string): void {
+    this.exec(`INSERT INTO run_restarts (ticket_id, leg, history_id, cause, at, path_len)
+      SELECT ticket_id, ?, COALESCE((SELECT MAX(id) FROM ticket_history WHERE ticket_id = ?), 0), 'grant', ?, path_len
+      FROM ticket_stations WHERE ticket_id = ?
+      ON CONFLICT (ticket_id, leg) DO UPDATE SET history_id = excluded.history_id, cause = excluded.cause,
+        at = excluded.at, path_len = excluded.path_len`, leg, ticket, this.c.now(), ticket);
+    const grants = this.grants(ticket);
+    if (Object.hasOwn(grants, leg)) {
+      delete grants[leg];
+      this.exec('UPDATE ticket_overrides SET runs_json = ? WHERE ticket_id = ?', JSON.stringify(grants), ticket);
+    }
+  }
+
   /** B-110 (§6.8): an answer's grant — `runs` more of `leg` for this ticket, beside every other
    *  leg's grant (each leg its own key: granting one never resets another). */
-  grantRuns(item: string, actor: string, leg: string, runs: number, spentOnly = false): void {
+  grantRuns(item: string, actor: string, leg: string, runs: number): void {
     const ticket = this.item(item);
     const graph = ticket?.course ? this.stations.graph(repositoryOf(item), ticket.course) : null;
     const max = graph?.legs.get(leg)?.maxRuns;
-    const used = graph && max != null ? runsOf(graph, leg, countedLegs(this.c.store, item, ticket?.station?.path ?? [])) : 0;
+    const used = graph && max != null ? countedRuns(this.c.store, graph, item, leg, ticket?.station?.path ?? []) : 0;
     // A corrected or imported history may already exceed the limit. The answer still buys
     // one new run without discarding any of that history.
     const grants = this.grants(item);
-    if (spentOnly && (max == null || used < max + (grants[leg] ?? 0))) return;
     const all = { ...grants, [leg]: Math.max(grants[leg] ?? 0, used - (max ?? 0)) + runs };
     this.upsertOverride(item, actor, {});
     this.exec('UPDATE ticket_overrides SET runs_json = ? WHERE ticket_id = ?', JSON.stringify(all), item);

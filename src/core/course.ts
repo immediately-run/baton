@@ -342,7 +342,7 @@ export function validateCourse(json: unknown): CourseViolation[] {
         }
       }
     }
-    edges.set(id, { from, to, bounded: 'max_runs' in l });
+    edges.set(id, { from, to, bounded: 'max_runs' in l || (l.kind === 'person' && l.answer_source === 'person' && !('expires' in l)) });
 
     if ('max_runs' in l && !(isInt(l.max_runs) && l.max_runs >= 1)) add('bound', `${at}.max_runs`, 'max_runs is an integer of at least 1');
     if ('max_duration' in l && !(isInt(l.max_duration) && l.max_duration >= 60 && l.max_duration <= 604_800)) add('bound', `${at}.max_duration`, 'max_duration is an integer from 60 to 604800 seconds');
@@ -702,8 +702,8 @@ export function validateCourse(json: unknown): CourseViolation[] {
     for (const [id, { from }] of edges) for (const f of from) if (isEnd.has(f)) add('terminal', `legs.${id}.from`, `"${f}" is an end station: no leg leaves it`);
   }
 
-  // Every cycle contains a leg with max_runs: exactly when the graph of the unbounded legs
-  // alone has no cycle. One violation per strongly connected component of it that loops.
+  // Every cycle contains a capped leg or waits for a direct human answer (R-BTN-69).
+  // The graph of the remaining legs alone must be acyclic.
   // The graph is kept as station pairs (at most stations², whatever the legs), never per leg.
   const loose = new Map<string, Set<string>>(stationIds.map((s) => [s, new Set()]));
   for (const { from, to, bounded } of edges.values()) if (!bounded) for (const f of from) for (const t of to) loose.get(f)!.add(t);
@@ -725,7 +725,7 @@ export function validateCourse(json: unknown): CourseViolation[] {
   }
   for (const legsHere of legsIn.values()) {
     const names = legsHere.sort();
-    add('unbounded-cycle', `legs.${names[0]}`, `the legs ${names.map((n) => `"${n}"`).join(', ')} form a cycle with no max_runs`);
+    add('unbounded-cycle', `legs.${names[0]}`, `the legs ${names.map((n) => `"${n}"`).join(', ')} form a cycle with no max_runs or non-expiring direct-answer person leg`);
   }
 
   return finish(out);

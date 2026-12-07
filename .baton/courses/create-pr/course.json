@@ -224,7 +224,6 @@
         "fixed",
         "adjudicated"
       ],
-      "max_runs": 30,
       "options": [
         {
           "id": "fix",

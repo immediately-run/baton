@@ -6,16 +6,22 @@ import { resolveLeg, runsOf, type Graph, type Step } from './graph';
 import type { Store } from './ports';
 import { repositoryOf } from './registry';
 
-export function atRunLimit(graph: Graph, leg: string, ran: string[], grants: number): boolean {
+export function atRunLimit(graph: Graph, leg: string, ran: number, grants: number): boolean {
   const max = graph.legs.get(leg)?.maxRuns;
-  return max != null && runsOf(graph, leg, ran) >= max + grants;
+  return max != null && ran >= max + grants;
 }
 
 /** S-BTN-378: unsupported runs use allowance without joining the completed path. */
-export function countedLegs(store: Store, ticket: string, path: Step[], claim: number | null = null): string[] {
+export function countedRuns(store: Store, graph: Graph, ticket: string, leg: string, path: Step[], claim: number | null = null): number {
+  const restart = store.exec<{ leg: string; history_id: number; path_len: number }>(
+    'SELECT leg, history_id, path_len FROM run_restarts WHERE ticket_id = ? ORDER BY history_id DESC, at DESC', ticket).toArray()
+    .find((r) => resolveLeg(graph, r.leg) === leg);
   const runs = store.exec<{ leg: string }>(`SELECT l.leg FROM claims c JOIN claim_legs l ON l.claim_id = c.id
-    WHERE c.ticket_id = ? AND (c.id = ? OR (c.end_reason = 'released:unsupported' AND l.abandoned_at IS NOT NULL))`, ticket, claim).toArray();
-  return [...path.map((s) => s.leg), ...runs.map((r) => r.leg)];
+    WHERE c.ticket_id = ? AND (c.id = ? OR (c.end_reason = 'released:unsupported' AND l.abandoned_at IS NOT NULL
+      AND (? IS NULL OR EXISTS (SELECT 1 FROM ticket_history h WHERE h.ticket_id = c.ticket_id
+        AND h.id > ? AND h.run_id = l.run_id AND h.kind = 'leg-started'))))`, ticket, claim,
+    restart?.history_id ?? null, restart?.history_id ?? null).toArray();
+  return runsOf(graph, leg, [...path.slice(restart?.path_len ?? 0).map((s) => s.leg), ...runs.map((r) => r.leg)]);
 }
 
 type Position = { course: string; station: string; path: string; leg: string; ready: number; grants: string | null };
@@ -125,7 +131,7 @@ export class NoProgress {
     const def = p && graph?.legs.get(p.leg);
     const grants = p?.grants ? JSON.parse(p.grants) as Record<string, number> : {};
     const exhausted = p?.ready && graph && def?.maxRuns != null && !def.person && !def.arrives
-      && atRunLimit(graph, p.leg, countedLegs(this.store, ticket, JSON.parse(p.path) as Step[]), grants[p.leg] ?? 0);
+      && atRunLimit(graph, p.leg, countedRuns(this.store, graph, ticket, p.leg, JSON.parse(p.path) as Step[]), grants[p.leg] ?? 0);
     if (grant && (!exhausted || grant.leg !== p?.leg)) this.blocks.answer(ticket, NO_PROGRESS);
     if (!exhausted || !p) return;
     const question = `${p.station}: ${p.leg} has no runs left.`;

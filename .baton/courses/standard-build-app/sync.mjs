@@ -281,7 +281,6 @@ var DECIDE_LEG = {
   answer_source: "person",
   from: ["pr-open", "reviewed", "fixed", "adjudicated"],
   to: ["reviewed", "fixed", "adjudicated"],
-  max_runs: 30,
   options: [{ id: "fix", reached: "reviewed", grants: ["review"] }, { id: "retest", reached: "fixed", grants: ["review"] }, { id: "accept", reached: "adjudicated" }],
   question_from: [{ output: "review-question", option: "fix" }, { output: "merge-question" }, { output: "gate-question" }],
   label: "The owner decides"
@@ -787,6 +786,14 @@ function stationsPr(ctx) {
     if (ctx.closed.has(t.id)) continue;
     const mine = ctx.facts.filter((f) => f.state !== "closed" && ticketOwns(t, f, patterns, ctx.repository));
     const recorded = ctx.baton?.outside?.positions[t.id];
+    const last = recorded?.path?.at(-1);
+    if (bounds.gate && graph.legs?.decide && recorded?.path && last?.leg === "decide" && last.reached === recorded.station) {
+      const next = { reviewed: "fix", fixed: "run-tests", adjudicated: "merge" }[last.reached];
+      if (next && graph.legs[next]) {
+        stations[t.id] = at(recorded.station, recorded.path, [{ leg: next, state: "ready", waiting_on: null }]);
+        continue;
+      }
+    }
     const question = stationQuestions.get(t.id);
     let questionPlacement;
     if (bounds.gate && recorded?.station === "reviewed" && recorded.path?.at(-1)?.leg === "review" && question) {

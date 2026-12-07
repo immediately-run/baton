@@ -193,7 +193,7 @@ export class BatonCore {
     // R-BTN-116: a person leg's question and answer. Its arrival moves the ticket as a claim's
     // does — the queues' membership follows (R-BTN-79), the blocks are re-evaluated (R-BTN-75),
     // a sync is asked (R-BTN-73) — and what it may not apply it records, never refusing (R-BTN-39).
-    this.questions = new Questions({ store, grantSpentRun: (ticket, actor, leg) => this.claims.grantRuns(ticket, actor, leg, 1, true), now: () => this.now(), graph: (repo, course) => this.stations.graph(repo, course), history: this.history,
+    this.questions = new Questions({ store, restartRuns: (ticket, leg) => this.claims.restartRuns(ticket, leg), now: () => this.now(), graph: (repo, course) => this.stations.graph(repo, course), history: this.history,
       queued: (ticket) => this.queues.touch(ticket), reevaluate: (ticket) => {
         this.noProgress.settle(ticket);
         this.blocks.positionChanged(ticket);

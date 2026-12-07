@@ -186,7 +186,7 @@ options (B-456).
 ```json
 "decide": { "kind": "person", "asks": "owner", "answer_source": "person",
             "from": ["pr-open", "reviewed", "fixed", "adjudicated"],
-            "to": ["reviewed", "fixed", "adjudicated"], "max_runs": 30,
+            "to": ["reviewed", "fixed", "adjudicated"],
             "options": [ { "id": "fix", "reached": "reviewed", "grants": ["review"] },
                          { "id": "retest", "reached": "fixed", "grants": ["review"] },
                          { "id": "accept", "reached": "adjudicated" } ],
@@ -198,7 +198,9 @@ options (B-456).
 When the review that placed the ticket returned a `review-question` output, its two to four
 options replace `fix` in the question, as `fix-1` to `fix-4`. Each reaches `reviewed`, and `fix`
 runs next with the chosen option's text. `retest` reaches `fixed`, where `run-tests` and then a
-`review` run without a fix. `accept` reaches `adjudicated` and queues `merge`. Binding that answer
+`review` run without a fix. Both choices restart the review count. `accept` reaches `adjudicated`
+and queues `merge`. The standard course selects these continuations on the next placement; no
+runner is offered a different leg in the meantime. Binding that answer
 to the head it was asked about and asking again after a later push are follow-ups (B-456, B-465).
 With no such output, as after a fix that changed nothing, the question
 offers `fix`, `retest` and `accept` as they are. Only the owner answers, directly

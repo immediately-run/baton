@@ -27,7 +27,7 @@ export const DECISION_TYPE = DECISION_TYPE_NAME;
 
 export interface Ctx {
   store: Store;
-  grantSpentRun: (ticket: string, actor: string, leg: string) => void;
+  restartRuns: (ticket: string, leg: string) => void;
   now: () => number;
   /** The course file's graph, as the registry holds it (Stations.graph, cached per post). */
   graph: (repo: string, course: string) => Graph | null;
@@ -82,14 +82,6 @@ export interface QuestionOption {
 }
 
 const legOptions = (leg: Leg | undefined): PersonOption[] => leg?.options ?? (leg?.to ?? []).map((reached) => ({ id: reached, reached }));
-
-// The standard course's interim answer placement, until its selector owns this transition.
-function decideNext(course: string | undefined, leg: string, option: string | null): string | undefined {
-  if (course !== 'create-pr' || leg !== 'decide' || option == null) return;
-  if (option === 'fix' || /^fix-[1-4]$/.test(option)) return 'fix';
-  if (option === 'retest') return 'run-tests';
-  if (option === 'accept') return 'merge';
-}
 
 /** B-133: the computed action of choosing the option that reaches `station`, from the course
  *  graph — where the ticket lands and what leaves there, each leg named as a person's or a
@@ -391,7 +383,7 @@ export class Questions {
         stored?.posted_at ?? this.c.now(), leg, option.id, option.reached, who.by, who.ref ?? null, this.c.now());
       return { reached: option.reached, deferred: true };
     }
-    for (const granted of option.grants ?? []) this.c.grantSpentRun(id, who.by, granted);
+    for (const granted of option.grants ?? []) this.c.restartRuns(id, granted);
     this.settle(repo, id, g, leg, { id: option.id, reached: option.reached }, { by: who.by, ref: who.ref ?? null, expired: false, question: given });
     return { reached: option.reached };
   }
@@ -511,8 +503,12 @@ export class Questions {
     // The legs leaving the outcome it reached, in the file's order: the ticket waits at the
     // station, `next_source: baton` (R-BTN-83), and the next snapshot places it properly.
     const candidates = [...g.legs.entries()].filter(([, l]) => !l.arrives && !l.reconciles && l.from.includes(option.reached)).map(([name]) => name);
-    const preferred = decideNext(this.where(id)?.course, leg, option.id);
-    const next = preferred && candidates.includes(preferred) ? [preferred] : candidates;
+    // For an explicit direct-answer option with competing runner continuations, let the
+    // course's placement choose. Do not offer the first runner in file order in the interim.
+    const def = g.legs.get(leg);
+    const runners = candidates.filter((name) => !g.legs.get(name)?.person);
+    const next = !meta.expired && def?.answerSource === 'person' && def.options && runners.length > 1
+      && candidates.every((name) => name === leg || runners.includes(name)) ? [] : candidates;
     // §6.4: the expiry instant is set when the person leg becomes the queued leg — a Baton move
     // is one of the ways it becomes queued ("at a route that queues it", R-BTN-83), so a settle
     // that queues another person leg with `expires` arms its clock itself, counting from this

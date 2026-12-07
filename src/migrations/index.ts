@@ -1,4 +1,5 @@
 import questionSources from './0176_question_sources.sql';
+import runRestarts from './0179_run_restarts.sql';
 import { DROP_TIERS_MIGRATION } from '../core/deprecated';
 import dropTiers from './0142_drop_tiers.sql';
 // The numbered schema migrations, applied in order before the object serves (BATON_SPEC §3).
@@ -336,4 +337,5 @@ export const MIGRATIONS: Migration[] = [
   } },
   { id: 174, sql: retireCheckSettings },
   { id: 176, sql: questionSources },
+  { id: 179, sql: runRestarts },
 ];

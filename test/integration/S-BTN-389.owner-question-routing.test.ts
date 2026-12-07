@@ -1,12 +1,15 @@
 // S-BTN-389 (R-BTN-116): the finishing advance queues a person and builds the question atomically.
 import { beforeEach, expect, it } from 'vitest';
-import { CREATE_PR_COURSE } from '../../src/defaults/course-pr';
+import { CREATE_PR_COURSE, stationsPr } from '../../src/defaults/course-pr';
+import { validateCourse } from '../../src/core/course';
+import { outsideWorkRecord } from '../../src/core/sync';
 import { answerPlan } from '../../cli/baton.mjs';
-import { advance, claimItem, course, cutover, endClaim, Git, INFERS, keyCall, placed, recommended, register, rows, setAdminKeys, setClock, SYNC_REPO_PATH, tick, withCore } from '../helpers';
+import { advance, claimItem, course, cutover, endClaim, Git, INFERS, keyCall, placed, recommended, register, rows, setAdminKeys, setClock, SYNC_REPO_PATH, tick, ticket, withCore } from '../helpers';
 import { makeKey, type TestKey } from '../lib/sshKeys';
 
 const ordinaryLegs = Object.fromEntries(Object.entries(CREATE_PR_COURSE.legs).filter(([, leg]) => !('arrives' in leg) && !('reconciles' in leg)));
 const PATH: [string, string][] = [['implement', 'pr-open']];
+const T0 = Date.parse('2026-12-06T09:00:00Z');
 const reviewQuestion = { name: 'review-question', schema: 'std:review-question@1', value: {
   finding: 'Which public names should stay?', question: 'Choose a name', options: ['Keep both', 'Keep the old name'], recommended: 1,
 } };
@@ -17,7 +20,7 @@ let owner: TestKey;
 let runner: Awaited<ReturnType<typeof register>>;
 
 beforeEach(async () => {
-  await setClock(Date.parse('2026-12-06T09:00:00Z'));
+  await setClock(T0);
   const admin = await makeKey('ssh-ed25519', 'admin');
   owner = await makeKey('ssh-ed25519', 'owner');
   await setAdminKeys(admin);
@@ -53,6 +56,19 @@ function answer(option: string) {
   return keyCall(owner, p.path, p.body);
 }
 
+async function postStandardPlacement() {
+  const outside = await withCore((core) => ({ sha: git.head!, ...outsideWorkRecord(core, 'docs', git.head) }));
+  const result = stationsPr({ tickets: [ticket('P')], facts: [], closed: new Set(),
+    graph: CREATE_PR_COURSE, baton: { outside } });
+  git.place('P', result.stations.P);
+  expect(await git.refresh()).toMatchObject({ status: 200 });
+}
+
+it('validates the shipped uncapped person leg', () => {
+  expect(CREATE_PR_COURSE.legs.decide).not.toHaveProperty('max_runs');
+  expect(validateCourse(CREATE_PR_COURSE)).toEqual([]);
+});
+
 it('takes the first matching output, refuses a run verdict while queued, and delivers fix-2 as the next input', async () => {
   const claim = await start('review');
   expect(await move(claim, { reached: 'reviewed', next: 'decide', outputs: [mergeQuestion, reviewQuestion] })).toMatchObject({ status: 200, json: { station: 'reviewed' } });
@@ -73,15 +89,21 @@ it('takes the first matching output, refuses a run verdict while queued, and del
   expect(await question()).toMatchObject(expected);
   expect(await rows("SELECT 1 FROM events WHERE ticket_id = ? AND kind = 'question-dropped'", 'docs:P')).toHaveLength(1);
   expect(await answer('fix-2')).toMatchObject({ status: 200 });
+  expect(await position()).toMatchObject({ station: 'reviewed', next_leg: null });
+  await postStandardPlacement();
   expect(await position()).toMatchObject({ station: 'reviewed', next_leg: 'fix' });
   const fix = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:P' });
   expect(fix).toMatchObject({ status: 200 });
   expect(await move(fix.json.claim_id, { leg: 'fix' })).toMatchObject({ status: 200, json: { inputs: expect.arrayContaining([
     expect.objectContaining({ name: 'answer', value: expect.objectContaining({ option: 'fix-2', ref: 'question:review-question:1' }) }),
   ]) } });
+  expect(await move(fix.json.claim_id, { reached: 'fixed', leg: 'review' })).toMatchObject({ status: 200, json: { run: 1 } });
 });
 
-it('retest grants one more review at the run limit and starts the test gate first', async () => {
+it('retest starts the gate first and restarts the full review allowance, even before the limit', async () => {
+  git.registry = [course(3, 3, { id: 'create-pr', course: { ...CREATE_PR_COURSE, legs: { ...ordinaryLegs,
+    review: { ...CREATE_PR_COURSE.legs.review, max_runs: 2 },
+  } } })];
   const claim = await start('review');
   expect(await move(claim, { reached: 'reviewed', next: 'decide', outputs: [reviewQuestion] })).toMatchObject({ status: 200 });
   expect(await end(claim, 'reviewed')).toMatchObject({ status: 200 });
@@ -89,12 +111,17 @@ it('retest grants one more review at the run limit and starts the test gate firs
   expect(await position()).toMatchObject({ next_leg: 'decide' });
   expect(await git.post()).toMatchObject({ status: 200, confirmed: 1 });
   await tick();
+  await postStandardPlacement();
   expect(await position()).toMatchObject({ station: 'fixed', next_leg: 'run-tests' });
-  expect(await rows('SELECT runs_json FROM ticket_overrides WHERE ticket_id = ?', 'docs:P')).toEqual([{ runs_json: '{"review":1}' }]);
+  expect(await rows('SELECT leg, cause, path_len FROM run_restarts WHERE ticket_id = ?', 'docs:P')).toEqual([{ leg: 'review', cause: 'grant', path_len: 2 }]);
   const gate = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:P' });
   expect(gate).toMatchObject({ status: 200 });
   expect(await move(gate.json.claim_id, { leg: 'run-tests' })).toMatchObject({ status: 200 });
-  expect(await move(gate.json.claim_id, { reached: 'fixed', leg: 'review' })).toMatchObject({ status: 200, json: { run: 2 } });
+  expect(await move(gate.json.claim_id, { reached: 'fixed', leg: 'review' })).toMatchObject({ status: 200, json: { run: 1 } });
+  expect(await move(gate.json.claim_id, { reached: 'reviewed', leg: 'review' })).toMatchObject({ status: 200, json: { run: 2 } });
+  expect(await move(gate.json.claim_id, { reached: 'reviewed', leg: 'review' })).toMatchObject({ status: 409, json: { rule_code: 'max-runs' } });
+  const soak = await withCore((core) => core.soak.of('docs', { from: T0, to: T0 + 60_000, max_idle_share: 1, max_stale_hours: 1 }));
+  expect(soak.total.course.deviations).not.toContainEqual(expect.objectContaining({ code: 'max-runs' }));
 });
 
 it.each([
@@ -109,6 +136,7 @@ it.each([
   expect(await position()).toMatchObject({ next_leg: 'decide' });
   expect(await git.post()).toMatchObject({ status: 200, confirmed: 1 });
   await tick();
+  await postStandardPlacement();
   expect(await position()).toMatchObject({ next_leg: next });
 });
 
@@ -137,5 +165,21 @@ it('keeps the shipped course arrival and its owner answer through a lagging snap
   expect(await position()).toEqual({ station: 'pr-open', next_leg: 'decide', next_source: 'baton' });
   expect(await answer('retest')).toMatchObject({ status: 200, json: { reached: 'fixed' } });
   expect(await git.refresh()).toMatchObject({ status: 200 });
+  expect(await position()).toEqual({ station: 'fixed', next_leg: null, next_source: 'baton' });
+  await postStandardPlacement();
   expect(await position()).toEqual({ station: 'fixed', next_leg: 'run-tests', next_source: 'baton' });
+});
+
+it('keeps a Baton-queued person leg through repeated syncs without question_from', async () => {
+  const { question_from: _bindings, ...decide } = CREATE_PR_COURSE.legs.decide;
+  git.registry = [course(3, 3, { id: 'create-pr', course: { ...CREATE_PR_COURSE, legs: { ...ordinaryLegs, decide } } })];
+  const claim = await start('review');
+  expect(await move(claim, { reached: 'reviewed', next: 'decide' })).toMatchObject({ status: 200 });
+  expect(await end(claim, 'reviewed')).toMatchObject({ status: 200 });
+  git.place('P', placed('reviewed', [...PATH, ['review', 'reviewed']], [['fix', 'ready']]));
+  expect(await git.post()).toMatchObject({ status: 200, confirmed: 1 });
+  expect(await git.refresh()).toMatchObject({ status: 200 });
+  expect(await position()).toEqual({ station: 'reviewed', next_leg: 'decide', next_source: 'baton' });
+  expect(await question()).toMatchObject({ leg: 'decide', source: null });
+  expect(await recommended(runner.id)).not.toContain('docs:P');
 });
