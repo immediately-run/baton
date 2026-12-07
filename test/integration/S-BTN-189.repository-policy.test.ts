@@ -200,7 +200,7 @@ describe('S-BTN-189 the repository policy', () => {
     expect(read.json).toEqual({
       repository: 'ops', version: 2, hash: applied.json.hash,
       policy: JSON.parse((await policyRow('ops')).policy_json),
-      guarantees: applied.json.guarantees, floors: [], check_app_id: null, at: T0, valid_until: T0,
+      guarantees: applied.json.guarantees, floors: [], at: T0, valid_until: T0,
     });
 
     // no-runner-lands holds only once the protection checker reports a match (R-BTN-180).
@@ -307,7 +307,7 @@ describe('S-BTN-189 the repository policy', () => {
     }));
     const claimJson = (await claim.json()) as Record<string, any>;
     expect(claim.status).toBe(200);
-    for (const field of ['policy_hash', 'guarantees_hash', 'floors_hash']) {
+    for (const field of ['policy_hash', 'guarantees_hash', 'floors_hash', 'check']) {
       expect(claimJson).not.toHaveProperty(field);
     }
     expect(claimJson.leg_state).toBe('forge');

@@ -84,7 +84,7 @@ export class BatonCore {
   /** R-BTN-149 (B-238): the alarm's prunes. */
   readonly retention: Retention;
   /** §13.1 (B-4, R-BTN-113): the administrators' instance settings — `link_hosts`,
-   *  `session_hosts` and `check_app_id` — behind `PUT /v1/admin/settings`. */
+   *  `session_hosts` and `recommended_client` — behind `PUT /v1/admin/settings`. */
   readonly instance: InstanceSettings;
   /** §4.4 (B-126, R-BTN-194): each ticket's provenance — who last pushed its body. */
   readonly provenance: Provenance;
