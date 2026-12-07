@@ -52,6 +52,7 @@ import { dispatchRoute } from './routes';
 import { humanBreakGlass } from './routes/principal';
 
 const ALARM_EVERY_MS = 60_000; // §3: one alarm, every 60 seconds
+type ServiceSample = { at: number; exact: boolean };
 
 export class BatonCore {
   /** The clock (R-BTN-32). Tests replace it; nothing else here reads the time. */
@@ -372,22 +373,47 @@ export class BatonCore {
     if (current == null || at < current) await this.ports.scheduler.set(at);
   }
 
-  /** B-249 (S-BTN-2): a healthy request or reaper turn establishes that Baton could serve.
-   *  Stamp at most once a period. Record any recovery and its stamp in the same transaction;
-   *  only cache the stamp after commit so ordinary conditional polls need no extra read. */
-  private serviceStamp = -Infinity;
-  private recordServing(): number {
-    const now = this.now();
-    if (now - this.serviceStamp < ALARM_EVERY_MS) return this.serviceStamp;
+  /** B-249 / B-380 (S-BTN-2): one timestamp sample and at most one invalidation per period.
+   *  Commit recovery with its sample; update the in-memory clock only after commit. */
+  private lastServedAt = -Infinity;
+  private serviceSample: ServiceSample | null = null;
+  private needsServiceWrite(now: number, sample: ServiceSample | null): boolean {
+    return !sample || now - sample.at >= ALARM_EVERY_MS || (sample.exact && now > sample.at);
+  }
+
+  private sampleServing(now: number): ServiceSample | null {
+    if (!this.needsServiceWrite(now, this.serviceSample)) return this.serviceSample;
     const last = this.sql<{ value: string }>(`SELECT value FROM baton_settings WHERE key = 'last_served_at'`)[0];
-    if (last && now - Number(last.value) < ALARM_EVERY_MS) return Number(last.value);
-    // A successful request inside the sampling period may not have moved the stamp.
-    if (last) this.claims.recoverLeases(now, now - Number(last.value) - ALARM_EVERY_MS);
+    // A leading '+' certifies no newer service. Older versions can still read the timestamp
+    // as a number; their unmarked samples are treated as uncertain.
+    const previous = last ? { at: Number(last.value), exact: last.value.startsWith('+') } : null;
+    if (!this.needsServiceWrite(now, previous)) return previous;
+
+    const rollsOver = !previous || now - previous.at >= ALARM_EVERY_MS;
+    if (previous && rollsOver) {
+      // B-380 (§9.5): the exact last service is known in memory, or from an exact sample. After
+      // a restart an uncertain sample could hide service anywhere in its window: a gap certainly
+      // over a runner's lease gets the full grace; one that may or may not be (the owner,
+      // 2026-12-04, #617: b) gets a grace capped at one sampling period from recovery.
+      const known = previous.at === this.serviceSample?.at ? this.lastServedAt : previous.exact ? previous.at : null;
+      if (known != null) this.claims.recoverLeases(now, now - known);
+      else this.claims.recoverLeases(now, now - previous.at - ALARM_EVERY_MS, now - previous.at, ALARM_EVERY_MS);
+    }
+    const sample = rollsOver ? { at: now, exact: true } : { at: previous.at, exact: false };
     this.store.liveness(() => {
       this.store.exec(`INSERT INTO baton_settings (key, value) VALUES ('last_served_at', ?)
-                       ON CONFLICT (key) DO UPDATE SET value = excluded.value`, String(now));
+                       ON CONFLICT (key) DO UPDATE SET value = excluded.value`, `${sample.exact ? '+' : ''}${sample.at}`);
     });
-    return now;
+    return sample;
+  }
+
+  /** Apply recovery before dispatch so even the first read and its ETag see the new leases. */
+  recordRequestServing(): void {
+    const now = this.now();
+    if (this.needsServiceWrite(now, this.serviceSample)) {
+      this.serviceSample = this.store.transaction(() => this.sampleServing(now));
+    }
+    this.lastServedAt = now;
   }
 
   /** §3: the one alarm, every 60 seconds — earlier when a webhook's trailing dispatch or the
@@ -416,11 +442,13 @@ export class BatonCore {
     // everything else has run, so the tick's own work is never lost to it.
     let unreaped: string[] = [];
     try {
+      const servingAt = this.now();
       const reaper = this.store.transaction(() => {
-        const stamp = this.recordServing();
-        return { stamp, unreaped: this.claims.alarm() };
+        const sample = this.sampleServing(servingAt);
+        return { sample, unreaped: this.claims.alarm() };
       });
-      this.serviceStamp = reaper.stamp;
+      this.serviceSample = reaper.sample;
+      this.lastServedAt = servingAt;
       unreaped = reaper.unreaped;
     } catch (e) {
       this.syncNow(dispatches);
@@ -561,15 +589,11 @@ export class BatonCore {
     this.requests.count(this.now());
     await this.keepAlarm(true);
     try {
-      const res = await dispatchRoute(this, req, url);
+      const res = await dispatchRoute(this, req, url, polling);
       // An error answer means its transaction rolled back: nothing changed to mirror.
       if (res.ok && !polling) {
         // R-BTN-77: the unblocked dispatches this request made due, coalesced per window.
-        this.serviceStamp = this.store.transaction(() => {
-          const stamp = this.recordServing();
-          this.takeUnblocked();
-          return stamp;
-        });
+        this.store.transaction(() => this.takeUnblocked());
         this.flushDispatch();
         const trailing = this.syncTrailingQueued ? this.webhooks.nextTrailing() : null;
         await this.armBy(this.blocks.nextDue());
@@ -577,9 +601,6 @@ export class BatonCore {
         await this.armBy(this.resources.nextLapse());
       } else {
         this.pendingDispatch.clear();
-        if (res.status === 304 && this.now() - this.serviceStamp >= ALARM_EVERY_MS) {
-          this.serviceStamp = this.store.transaction(() => this.recordServing());
-        }
       }
       // R-BTN-2 (R3-1258): the rows this request's transactions wrote, counted into the day's
       // usage — after the response is built, in a quiet write that never counts itself.

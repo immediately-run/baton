@@ -28,7 +28,7 @@ Not built either, each a design its rule below still states:
 
 ### 7.1 Raising a condition
 
-- **R-BTN-160 (conditions: typed, declared, raised by any leg).** `status: built B-55`
+- **R-BTN-160 (conditions: typed, declared, raised by any leg).** `status: partly B-55 B-523`
   - **Type.** A condition is a typed event that a running leg raises. Its type matches
     `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)*$` and is at most 64 characters long. The dots form a
     hierarchy: `hitl.spec-contradiction` is a `hitl`, so a declaration for `hitl` covers it.
@@ -82,7 +82,7 @@ Not built either, each a design its rule below still states:
 
     | Disposition | What follows the raise |
     |---|---|
-    | `interrupt` | The leg ends `released:cannot-finish:<class>` with `error: {type, message}`, `message` free text under §12.3. The retry policy routes the ticket (R-BTN-122). |
+    | `interrupt` | The leg ends `released:cannot-finish:<class>` with `error: {type, message}`, `message` free text under §12.3. R-BTN-122's retry policy routes the ticket, or R-BTN-195 a routed `error.needs-person`. |
     | `suspend` | The raise is recorded and returns; the condition stays open under Needs you (R-BTN-163), and nothing waits on it |
     | `notify` | The raise is recorded and returns at once, and the leg goes on |
 
@@ -121,7 +121,7 @@ Not built either, each a design its rule below still states:
     - Core conditions are `normal`, except `baton.contract`, which is `high`.
   - **What it does.** Severity is data for the order of the Needs-you list (R-BTN-163). It routes
     nothing and gates nothing.
-- **R-BTN-195 (an interaction request asks a person into the leg's session).** `status: built B-234` A leg that wants
+- **R-BTN-195 (an interaction request asks a person into the leg's session).** `status: partly B-234 B-523` A leg that wants
   a person raises `interact`; the person joins the leg's agent session in its harness's own UI,
   and everything they and the agent say passes there, never through Baton.
   - **Autonomous legs.** A leg declared `"autonomous": true` (R-BTN-69) never asks for a person:
@@ -130,6 +130,16 @@ Not built either, each a design its rule below still states:
     leg. When the leg cannot go on without a person, it raises `error.needs-person` (R-BTN-160),
     its trace in the leg log (R-BTN-128). The executor's brief carries the flag as a hint
     (R-BTN-107).
+  - **A leg that needs a person routes to one.** A leg may declare `"needs_person": <leg>`, a
+    person's leg (R-BTN-116) of the same course. Its `error.needs-person`, raised in a run that
+    started where that person's leg leaves, ends the claim `released:cannot-finish:spec` as
+    R-BTN-160 says, resting at the run's departure (§9.4), but it is no failed attempt and sets
+    no hold: the retry policy never sees it (R-BTN-122), and Baton queues the person's leg in
+    the transaction that accepts the end, `next_source: baton` (R-BTN-83), in place of the leg
+    that raised it. The question is the error's `message` (R-BTN-116). No binding (R-BTN-161)
+    replaces this routing. Raised in any other run,
+    or by a leg that declares no `needs_person`, it is a non-retryable failure as R-BTN-122
+    says.
   - **The raise.** `interact` is refused on the channel with the reason when the leg is
     autonomous, has no `deadline_s` (R-BTN-167), or its run has no session link Baton holds
     (R-BTN-113). Baton sets the condition's `url` to that link, `claim_legs.session_url`, and
@@ -159,7 +169,7 @@ Not built either, each a design its rule below still states:
 
 ### 7.3 The debugger and Baton's own conditions
 
-- **R-BTN-163 (the debugger: unhandled conditions, waiting people, and core's own).** `status: partly B-56 B-57 B-195 B-352 B-487`
+- **R-BTN-163 (the debugger: unhandled conditions, waiting people, and core's own).** `status: partly B-56 B-57 B-195 B-352 B-487 B-524`
   - **Needs you is the debugger.** **Needs you**, which the dashboard's Conditions screen draws
     (§11.4), lists, until each closes:
     - every open condition, with its type, restarts, default, detail and `url`;
@@ -186,6 +196,10 @@ Not built either, each a design its rule below still states:
 
       Any owner act that clears the hold under a `baton.retries` or `baton.contract` condition
       closes the condition, R-BTN-12's unhold included.
+    - **Core's own decisions are the only owner decisions.** Besides the conditions an owner
+      resolves, Baton opens two: `baton:no-progress` below and a dependency suspension's
+      `implement-dependency-<n>` (R-BTN-71). Nothing else opens one, a sync or a course included
+      (§4.4): a course asks a person through a person's leg (R-BTN-116).
     - **`baton:no-progress`** is an owner decision that blocks new claims on the ticket.
       A ready queued runner leg at its `max_runs` plus owner grants (R-BTN-63) is not offered;
       the question names its station and leg and offers `grant` (one more run) and `park`.
@@ -350,13 +364,17 @@ Not built either, each a design its rule below still states:
 
 ### 7.4 Retries
 
-- **R-BTN-122 / R-BTN-23 (retries: the default handler of `error`).** `status: partly B-11` `status: partly B-11` The retry policy handles
-  every `interrupt` condition.
+- **R-BTN-122 / R-BTN-23 (retries: the default handler of `error`).** `status: partly B-11 B-523` `status: partly B-11` The retry policy handles
+  every `interrupt` condition but an `error.needs-person` that R-BTN-195 routes to a person's leg.
   - **State.** Attempts are counted **per ticket and leg**, with §9's rules for what counts as a
     failed attempt, in `leg_attempts`: repository, ticket, leg, `attempts`, `retry_after` and
     `last_error_type`. The row resets — `attempts` to 0, `retry_after` cleared — when a run of the
     leg reaches one of its outcomes (a finishing `advance` or an `end: done` reporting it, or a fact arrival of it)
     and when a hold is lifted.
+  - **Executor failures.** Host placement and setup ends do not spend a retry (§9.4). If the
+    same runner next ends the same ticket and leg host-side after a recovery probe or another
+    ticket's session reached `ready`, it reports `released:cannot-finish:transient` instead.
+    A successful leg clears that runner's record for the ticket and leg.
   - **Policy.** A leg may carry a retry policy:
 
     ```json

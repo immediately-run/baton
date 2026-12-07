@@ -53,7 +53,8 @@ interface HeartbeatClaim {
   readonly legFinishedSeq: number | null;
   readonly legLineAt: number | null;
   readonly heartbeatLeg: { claimId: number; ticket: string; leg: string | null; legAt: number; running: boolean } | null;
-  acceptHeartbeatReports(linkSeq: number | undefined, finishedSeq: number | undefined): void;
+  readonly legReady?: { seq: number; ready_at: number } | null;
+  acceptHeartbeatReports(linkSeq: number | undefined, finishedSeq: number | undefined, readySeq?: number): void;
   applyGitView(view: unknown): void;
   receiveRelease(id: number, reason: string): void;
   fence(): void;
@@ -247,6 +248,7 @@ export class Sidecar {
     // read at build time, so the answer below clears only what this beat carried.
     const links = live.filter((x) => x.claimId != null && x.legSessionUrl).map((x) => ({ slot: x, claim_id: x.claimId!, url: x.legSessionUrl!, seq: x.sessionLinkSeq }));
     const finished = live.filter((x) => x.claimId != null && x.legFinishedSeq != null).map((x) => ({ slot: x, claim_id: x.claimId!, seq: x.legFinishedSeq! }));
+    const ready = live.flatMap((x) => x.claimId != null && x.legReady ? [{ claim_id: x.claimId, ...x.legReady }] : []);
     const fences = [...new Set(this.fences)];
     // One claim at a time keeps the shapes a Baton before B-188 reads: the bare `session_url`
     // and `leg_finished`, and a `fenced` object.
@@ -274,6 +276,7 @@ export class Sidecar {
       // §7.5 R-BTN-90 (B-234, B-188): the runs whose scripts returned — the finishing half's word.
       ...(finished.length ? { legs_finished: finished.map((f) => ({ claim_id: f.claim_id, seq: f.seq })) } : {}),
       ...(one && finished.length ? { leg_finished: finished[0].seq } : {}),
+      ...(ready.length ? { legs_ready: ready } : {}),
       ...((s.runner_id == null || this.rekeySecret) ? { secret_hash: await sha256Hex(this.rekeySecret ?? s.secret), ...(this.rekeySecret ? { rekey: true } : {}) } : {}),
       // R-BTN-19 (B-188): one entry per fenced claim.
       ...(fences.length ? { fenced: one && fences.length === 1 ? { claim_id: fences[0], terminated: true } : fences.map((id) => ({ claim_id: id, terminated: true })) } : {}),
@@ -291,7 +294,7 @@ export class Sidecar {
     // and was stored nowhere). This is what each claim's raise check reads (R-BTN-195).
     for (const x of live) {
       const carried = links.find((l) => l.slot === x);
-      x.acceptHeartbeatReports(answer.session_url_dropped == null ? carried?.seq : undefined, finished.find((f) => f.slot === x)?.seq);
+      x.acceptHeartbeatReports(answer.session_url_dropped == null ? carried?.seq : undefined, finished.find((f) => f.slot === x)?.seq, ready.find((r) => r.claim_id === x.claimId)?.seq);
     }
     await this.recordDeclaration(declaring, answer);
     if (this.rekeySecret) {

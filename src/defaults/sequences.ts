@@ -202,8 +202,9 @@ export const fallbackNote = (why: string): string => `id by the next-free scan �
  * throws instead (value 1: no floor means no number worth printing, from Baton or the scan
  * alike).
  *
- * `--coordinator` (B-326) is the command `.dibber/config.json` names: it prints the number alone,
- * and Baton's answer or nothing — a key, a repository or a Baton that cannot answer refuses
+ * `--coordinator` (B-326) is the command `.dibber/config.json` names: it prints the id alone —
+ * a ticket kind's whole id, prefix included, which Dibber takes as it is (B-512); another kind's
+ * number — and Baton's answer or nothing — a key, a repository or a Baton that cannot answer refuses
  * (exit 2) instead of falling back to the scan, so `dibber new` refuses too and only its own
  * `--offline` files from a scan (R-BTN-199).
  */
@@ -235,7 +236,8 @@ export async function nextMain(argv: string[], io: { root?: string; log?: (line:
       log('  every open branch). --offline and an unanswered Baton print the next free number by');
       log('  the scan and say so. --for names the ticket the number is for, recorded with the take.');
       log('  A remote that cannot be read is refused: no floor means no number worth printing.');
-      log('  --coordinator prints Baton\'s number alone, or refuses: Dibber\'s coordinator command (B-326).');
+      log('  --coordinator prints Baton\'s id alone (a ticket kind\'s whole id, B-512; another kind\'s');
+      log('  number), or refuses: Dibber\'s coordinator command (B-326).');
       return 0;
     } else if (a.startsWith('-')) throw new Error(`${a}: not a flag of baton tickets next`);
     else if (kind === '') kind = a;
@@ -255,7 +257,9 @@ export async function nextMain(argv: string[], io: { root?: string; log?: (line:
     if (target.keyFile != null && target.repository != null) {
       try {
         const took = await takeNumber({ url: target.url, keyFile: target.keyFile, repository: target.repository, kind: parsed.kind, floor, ...(forTicket != null ? { forTicket } : {}), ...(io.fetchImpl ? { fetchImpl: io.fetchImpl } : {}) });
-        if (coordinator) log(String(took.number));
+        // B-512: a ticket kind prints its whole id, spelled as the kind word gives the prefix
+        // (`ticket-B` → `B-512`), so Dibber takes the id Baton gives as it is (Dibber 0.6.0, DIB-41).
+        if (coordinator) log(parsed.family === 'ticket' ? printOf(parsed, took.number) : String(took.number));
         else log(`✓ ${parsed.kind}: ${printOf(parsed, took.number)} (Baton's sequence, floor ${floor})`);
         return 0;
       } catch (e) {

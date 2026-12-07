@@ -1,6 +1,6 @@
 ---
 title: "Proposal — hardening, for when Baton runs unattended"
-description: "A list, not a design: security measures the owner parked on 2026-11-26 until Baton runs without daily intervention — each a weakness a review found in a current proposal, what it would take to close it, and why it waits."
+description: "A list, not a design: security measures the owner parked (from 2026-11-26) until Baton runs without daily intervention — each a weakness a review found in a current proposal or deployment, what it would take to close it, and why it waits."
 ---
 # Proposal — hardening, for when Baton runs unattended
 
@@ -119,3 +119,24 @@ anything yet".
 
   The alternatives were the forge's own protection on `.baton/` (code owners, branch rules),
   which Baton cannot see or check, and announcing only, which is today's rule.
+
+## The forge gate's shared quota
+
+From Fieldhouse's forge gate (`FIELDHOUSE_SPEC` §6, R-FH-92's budgets), a deployment gate that
+holds the one forge identity's credential for every runner and leg on its host.
+
+- **One grant can spend the identity's whole forge quota.** The gate's budgets are per grant:
+  300 requests a minute by default, and each forwarded request is one request of the forge's.
+  GitHub's quota is per user, 5,000 requests an hour, shared by every host's gate and by the
+  owner's sessions on the one identity, so one grant at its budget spends it in about 17
+  minutes. Every grant's push and every gate's own reads of a default branch are then refused
+  (R-FH-97), on every host. To close it:
+  - the gate reads `X-RateLimit-Remaining` on each answer and keeps a configured reserve for its
+    own decision reads, refusing forwarded requests, with a rule naming the rate, once the
+    remainder falls below it;
+  - a lower per-grant default.
+- **No cap on one sandbox's open connections.** A sandbox can hold many idle connections to the
+  gate's port. To close it: a per-token and per-address connection cap.
+
+The owner parked both on 2026-12-05, when the gate's wiring was planned: "Add concern to
+hardening proposals, do not address now".

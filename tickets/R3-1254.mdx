@@ -50,7 +50,7 @@ safety and liveness the model does not yet cover.
 2. **Blocks** (R-BTN-75): `blocked_since` as a function of rows and next legs; invariants — a
    ticket with a free next leg is not blocked; a `ticket` or `decision` block is never claimed
    past (gate ghost); an `unblocked` event only follows a `blocked` one.
-3. **Decisions and notices** (R-BTN-78, R-BTN-80): a decision posted and answered by syncs;
+3. **Decisions and notices** (R-BTN-78, R-BTN-80): ~~a decision posted and answered by syncs;~~
    couriers claim, crash (lease lapse), mark sent or failed. Safety: no notice for a closed
    decision is marked sent; liveness: under fairness of each courier's claim, every open
    decision's notice is eventually sent to every registered courier.
@@ -181,3 +181,9 @@ _(2026-10-31, a note only, the ticket being in progress: the courier lease model
 
 _(2026-11-01: the spec restructure's part 1 (B-166, the PR `baton-spec-restructure-p1`): a note only, the ticket being in progress: posted decisions, choice stations, light questions, open-world claims and held snapshots left the spec (R-BTN-78, R-BTN-104, R-BTN-148, R-BTN-166, R-BTN-173 retired); `model/lightQuestion.qnt` models retired behaviour and is deleted with B-74's code; the model gains a person leg's expiry, the `cancelling` hold and the forced Resync's head reset.)_
 - 2026-11-02: the spec restructure's part 4 (B-166): every runner granted on a repository now has the same usable instances (R-BTN-76; no `uses`, no `runner` or `host` scope), so the fleet's resource answer is lost only when the repository has no live granted runner or no usable instance (R-BTN-77); the ontology's derived capabilities left the model's input (R-BTN-174, B-167), and a capability's capacity is R-BTN-178's rule 11 (B-106).
+
+_(2026-12-06: owner-question routing (`spec/BATON_SPEC_HISTORY.md`, that date), a note only, the ticket being in progress: item 3's struck clause is replaced by R-BTN-163's *Core's own decisions are the only owner decisions*: no sync or course opens one (a board post's `stations[].decisions` is dropped and logged `decisions-dropped`, §4.4), and Baton opens only `baton:no-progress` and `implement-dependency-<n>`. Part 3's holder's reported `next` (R-BTN-83) may now name only a person's leg, which Baton queues with `next_source: baton` (R-BTN-116).)_
+
+_(2026-12-06: rules re-read: R-BTN-83, R-BTN-69, R-BTN-163)_
+
+_(2026-12-06: rules re-read: R-BTN-122)_

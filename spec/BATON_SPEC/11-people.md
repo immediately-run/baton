@@ -66,7 +66,8 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     `public_key`.
   - **How it is sent.** `Authorization: Bearer <key>` in place of a signature, on `/v1/admin/*`,
     `/v1/owner/*`, `/v1/runner/*` and the repository reads; a runner adds its secret
-    (R-BTN-14). `baton … -i FILE`, `BATON_KEY_FILE` and `BATON_KEY` send it. Client refusal over clear HTTP is not built (R-BTN-158). Baton hashes the key and compares every byte
+    (R-BTN-14). `baton … -i FILE`, `BATON_KEY_FILE` and `BATON_KEY` send it under R-BTN-158's
+    transport rule. Baton hashes the key and compares every byte
     with the hash on the public line its fingerprint names. An unknown fingerprint, a wrong
     secret or a malformed bearer is `unauthenticated`.
   - **Records and revocation.** Acts are recorded as `admin:bak_<id>`, `owner:bak_<id>` or
@@ -150,6 +151,13 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   - **A key's hostname** binds as R-BTN-146 says and is unique in the tenant. A later grant
     naming another hostname for the key is refused `conflict`; only an administrator changes
     it.
+  - **Runner key replacement.** `baton owner grant --replace <fingerprint> --key <pub>` moves a
+    live grant to a fresh key in one transaction, preserving hostname, label, capabilities, claim
+    limit and interaction delivery. It retires the old credential. An owner cannot use this to
+    replace a seeded, token-issued or shared key; the old key must be scoped to this repository.
+    With `--runner-key-file` and `--new-runner-key`, the CLI also switches the local credential
+    symlink after Baton confirms the replacement. The idle runner uses the new local key at its
+    next heartbeat; the private half never leaves the host.
 
 - **R-BTN-204 (repository members).** `status: specified B-338`
   - **Members read and answer for one repository.** A repository's members
