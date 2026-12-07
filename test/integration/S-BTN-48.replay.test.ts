@@ -335,8 +335,8 @@ export function handoff() { return null; }
     } else if (mode === 'bad-input') {
       expect(outcome).toMatchObject({ end_reason: 'released:cannot-finish:contract-input' });
       expect(await rows('SELECT failed_attempt FROM claims')).toEqual([{ failed_attempt: 0 }]);
-      expect(await rows("SELECT question FROM ticket_decisions WHERE decision_id = 'baton.contract'")).toEqual([
-        { question: expect.stringMatching(/input plan \(std:url@1\) from implement version 0: .*digest/) },
+      expect(await rows("SELECT severity FROM conditions WHERE type = 'baton.contract' AND outcome = 'open'")).toEqual([
+        { severity: 'high' },
       ]);
       expect(() => readFileSync(join(repo.dir, 'consumer-value'))).toThrow();
     } else {

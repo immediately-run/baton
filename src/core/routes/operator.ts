@@ -2,7 +2,7 @@ import type { BatonCore } from '../baton';
 import { admitsSession, keyCaller, matchActions } from '../actions';
 import { logEvent } from '../db';
 import { BatonError, json, readJson } from '../http';
-import { checkAccept, checkConfirm, checkResync } from '../validate';
+import { checkAccept, checkConditionResolve, checkConfirm, checkResync } from '../validate';
 import { liveRepoParam, pathSegment, qualifiedTicket, ticketOf } from './kit';
 
 const RESYNC_WINDOW_MS = 30_000;
@@ -13,6 +13,13 @@ export async function operatorRoute(core: Pick<BatonCore, 'admin' | 'store' | 'r
   const hit = matchActions(req.method, url.pathname).find(({ action }) => action.ui?.route);
   if (!hit) return null;
   const { action, params } = hit;
+  if (action.id === 'ticket.resolve' && url.pathname.startsWith('/v1/ui/')) {
+    if (role !== 'session' || !admitsSession(action, 'administrator')) throw new BatonError('forbidden', 'a dashboard session is required');
+    const body = checkConditionResolve(await readJson(req), Number(params.condition));
+    return json(core.store.transaction(() => core.claims.resolveCondition(`admin:${owner}`, null, body)));
+  }
+  if (action.id === 'ticket.resolve' && role === 'session') throw new BatonError('forbidden', 'use the dashboard resolve route');
+  if (action.id === 'ticket.resolve') return null; // Signed owner route also supports legacy decisions.
   const scoped = params.repository !== undefined;
   const retryBatch = action.id === 'owner.resolve-all';
   if (retryBatch && (url.pathname.startsWith('/v1/owner/') !== (role === 'owner'))) {

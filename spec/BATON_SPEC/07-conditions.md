@@ -15,11 +15,7 @@ handler courses and the `ticket.changed` leg event.
 
 Not built either, each a design its rule below still states:
 
-- `baton.contract` (R-BTN-125, R-BTN-163, R-BTN-122): Baton refuses an answer to it and raises
-  none.
-- `reraised`, `baton ticket resolve` and the action `ticket.resolve` (R-BTN-163). An owner
-  resolves with `baton owner resolve <repository> <ticket> baton:retries|baton:stalled
-  retry|park`: Baton's code spells the two conditions with a colon.
+- `reraised` (R-BTN-163): a recurrence is recorded as a new entry.
 - The per-leg `retry` policy, its `exhausted` leg, `backoff_s` and its jitter, and the `retry`
   prerequisite with `baton leg why` (R-BTN-122). The one policy is the owners' `retry` setting,
   `{backoff_ms: [<ms>…], max_failed}`: a list of backoffs and the failed attempt that holds.

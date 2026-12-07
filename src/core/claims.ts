@@ -91,7 +91,7 @@ export interface Ctx {
   scope: Pick<import('./scope').Scope, 'scopeOf' | 'exceeded'>;
   /** B-234 (R-BTN-160, R-BTN-195): the raised conditions — an open `interact` of a run closes
    *  in the transactions that end the run (the advance that finishes it, the claim's end). */
-  conditions: Pick<Conditions, 'runEnded' | 'unconfirmed' | 'closeUnconfirmed' | 'unsupported'>;
+  conditions: Pick<Conditions, 'runEnded' | 'unconfirmed' | 'closeUnconfirmed' | 'raiseCore' | 'closeCore' | 'resolve' | 'unsupported'>;
   runnerFaults: Pick<RunnerFaults, 'until' | 'record' | 'outcome'>;
   /** B-4 (R-BTN-113): the instance's session-host allowlist, `instance_settings` first, else the
    *  deploy's BATON_SESSION_HOSTS. */
@@ -653,14 +653,9 @@ export class Claims {
       get lastEndObservation() { return core.rows<{ n: number | null }>('SELECT MAX(end_observation) AS n FROM claims WHERE ticket_id = ?', item.id)[0]?.n ?? -1; },
       holderBars: opts.holderBars,
       get ranByKey() { return w ? core.ranByKey(item, w.credential_id) : []; },
-      // R-BTN-78: Baton's own decisions refuse nothing advice would not — `baton:retries` sits on a
-      // ticket its hold keeps (rule 3), `baton:stalled` on a queued leg posted waiting (rule 1) — so
-      // they are left to those rules. No-progress and implement dependency decisions are gates.
       blocks: this.rows<{ kind: string; leg: string }>(
         `SELECT b.kind, b.leg FROM ticket_blocks b WHERE b.ticket_id = ? AND b.kind IN ('ticket', 'decision', 'need')
-           AND NOT (b.kind = 'decision' AND EXISTS (SELECT 1 FROM ticket_decisions d WHERE d.ticket_id = b.ticket_id AND d.decision_id = b.ref AND d.source = 'baton'
-             AND d.decision_id NOT GLOB ? AND NOT (? = 'claim' AND d.decision_id = ?)))
-           AND (? = 'claim' OR b.kind <> 'ticket' OR instr(b.ref, '@') > 0)`, item.id, `${IMPLEMENT_DEPENDENCY}*`, phase, NO_PROGRESS, phase),
+           AND (? = 'claim' OR (b.kind <> 'ticket' OR instr(b.ref, '@') > 0) AND (b.kind <> 'decision' OR b.ref <> ?))`, item.id, phase, NO_PROGRESS),
       // R-BTN-178: rule 11's fact — the seats claims other than the asking one hold (a claim's
       // own seat never counts against it, so an advance excludes the advancing claim here).
       get seats() { return core.seatFacts(item, leg, opts.except ?? null); },
@@ -1441,8 +1436,8 @@ export class Claims {
     if (!verdict.ok) {
       if (verdict.code === 'claimed' && unconfirmed) return { gate: 'unconfirmed-end' };
       if (verdict.code === 'held') {
-        const retry = this.rows(`SELECT 1 FROM ticket_overrides o JOIN ticket_decisions d ON d.ticket_id = o.ticket_id
-          AND d.decision_id = 'baton:retries' AND d.source = 'baton' WHERE o.ticket_id = ? AND o.hold_reason = 'attempts-exhausted'`, item.id);
+        const retry = this.rows(`SELECT 1 FROM ticket_overrides o JOIN conditions d ON d.ticket_id = o.ticket_id
+          AND d.type = 'baton.retries' AND d.outcome = 'open' WHERE o.ticket_id = ? AND o.hold_reason = 'attempts-exhausted'`, item.id);
         if (retry.length) return { gate: 'attempts-exhausted' };
       }
       return { gate: verdict.code, ...(missing ? { capabilities: missing } : {}) };
@@ -1692,7 +1687,7 @@ export class Claims {
 
   /** `POST /v1/runner/claim` (§6.2): idempotent by `request_id`; the lock is the index. The claim
    *  is at the ticket's posted station, running nothing, its path recorded (R-BTN-63). */
-  // @model claim sha256:5299b5aa9877
+  // @model claim sha256:28a2821857dd
   claim(runnerId: number, body: unknown, beforeClaim?: (ticket: string, evidence: readonly Diagnosis[]) => void) {
     const b = checkClaim(body);
     // R-BTN-47 (B-173): a wanted ticket of a repository not registered — retired, or never
@@ -1997,8 +1992,8 @@ export class Claims {
    * state. The first advance starts the leg the claim was offered (R-BTN-83). A refusal changes
    * nothing. The answer carries the latest snapshot's next legs and the run's id and number (B-335).
    */
-  // @model advance sha256:85e63aae6803
-  // @model advanceRun sha256:8e7329a12789
+  // @model advance sha256:7bfcb9994146
+  // @model advanceRun sha256:59490f42088f
   advance(runnerId: number, claimId: number, body: unknown): AdvanceAnswer {
     const b = checkAdvance(body);
     const c = this.held(runnerId, claimId);
@@ -2175,7 +2170,7 @@ export class Claims {
   }
 
   /** `POST /v1/runner/claims/{id}/end` (§6.5, R-BTN-8, R-BTN-71). A retried identical end is a no-op. */
-  // @model endClaim sha256:a318c691c32e
+  // @model endClaim sha256:504d264704ca
   end(runnerId: number, claimId: number, body: unknown) {
     const e = checkEnd(body);
     const c = this.held(runnerId, claimId);
@@ -2586,13 +2581,13 @@ export class Claims {
       // A completion needs no retry, and an end cannot reopen an owner's parked retry.
     } else if (reason === 'released:cannot-finish:contract-input') {
       this.hold(ticketId, 'non-retryable:contract-input', 'baton', { claim_id: claimId, detail: opts.detail ?? null });
-      this.c.blocks?.raise(ticketId, 'baton.contract', opts.detail ?? null);
+      this.c.conditions.raiseCore('baton.contract', { ticket: ticketId, reason: 'non-retryable:contract-input' });
     } else {
       const retryable = !opts.finished && reason === 'released:cannot-finish:transient';
       const attributed = retryable && this.c.runnerFaults.record({ claim: claimId, ticket: ticketId,
         credential: c.credential_id, repository: repositoryOf(ticketId), reason, errorType: opts.error?.type ?? null },
       (sample, burst) => this.undoBurstCharge(sample, burst));
-      if (!attributed) this.applyRetryPolicy(claimId, ticketId, reason, now, run?.leg, opts.detail ?? opts.error?.message);
+      if (!attributed) this.applyRetryPolicy(claimId, ticketId, reason, now, run?.leg);
     }
     this.c.outsideWork?.pending(undefined, ticketId);
     this.c.noProgress?.ended(ticketId, claimId, reason, reached, opts.next ?? null);
@@ -2626,7 +2621,7 @@ export class Claims {
       // keeps the ticket parked; `retry` would have lifted the hold.
       const released = exhausted ? undefined : this.rows<{ ticket_id: string }>(`UPDATE ticket_overrides SET hold = 0, hold_reason = NULL
         WHERE ticket_id = ? AND hold = 1 AND hold_reason = 'attempts-exhausted' AND EXISTS (
-          SELECT 1 FROM ticket_decisions d WHERE d.ticket_id = ticket_overrides.ticket_id AND d.decision_id = 'baton:retries' AND d.source = 'baton')
+          SELECT 1 FROM conditions d WHERE d.ticket_id = ticket_overrides.ticket_id AND d.type = 'baton.retries' AND d.outcome = 'open')
         RETURNING ticket_id`, ticket)[0];
       if (released) {
         lifted = true;
@@ -2640,7 +2635,7 @@ export class Claims {
         // Refunding the timed retry's failure reopens that same retry, not a new allowance; with
         // the exhaustion behind it refunded too, nothing is left to retry or to ask.
         this.exec('UPDATE ticket_overrides SET exhausted_retry_position = NULL WHERE ticket_id = ?', ticket);
-        this.c.blocks.answer(ticket, 'baton:retries');
+        this.c.conditions.closeCore(repositoryOf(ticket), 'baton.retries', null, ticket);
       }
       this.c.outsideWork?.pending(undefined, ticket);
       this.c.blocks.held(ticket, false);
@@ -2683,7 +2678,7 @@ export class Claims {
   /** §6.10, after a claim ends other than completed: mark the failed attempt, then back off, or
    *  hold — non-retryable at once, attempts-exhausted at the third. (`awaiting-review-capacity`
    *  is retired: a review with no capacity is simply not ready, §6.5.) */
-  private applyRetryPolicy(claimId: number, item: string, reason: string, now: number, leg?: string, detail?: string) {
+  private applyRetryPolicy(claimId: number, item: string, reason: string, now: number, leg?: string) {
     const ended = this.endedSinceLift(item);
     const c = this.rows<{ runner_id: number; course_id: string | null }>('SELECT runner_id, course_id FROM claims WHERE id = ?', claimId)[0];
     const repo = repositoryOf(item);
@@ -2702,9 +2697,7 @@ export class Claims {
       const cls = nonRetryableClass(reason);
       if (cls) {
         this.hold(item, `non-retryable:${cls}`, 'baton', { claim_id: claimId, attempts: failed });
-        // R-BTN-78: the hold is put to the owner as Baton's own decision (a `contract-input`
-        // class, from B-39, raises `baton:contract` instead).
-        if (!this.c.blocks.raise(item, 'baton:retries', detail ?? `Non-retryable failure: ${cls}`)) this.c.blocks.write([item], ['decision']);
+        this.c.conditions.raiseCore('baton.retries', { ticket: item, reason: `non-retryable:${cls}` });
         return;
       }
       const policy = this.c.admin.retry(repo);
@@ -2728,7 +2721,7 @@ export class Claims {
             WHERE ticket_id = ? AND hold_reason = 'attempts-exhausted' AND exhausted_retry_position IS NULL`,
           JSON.stringify({ leg: (g && resolveLeg(g, failedLeg)) ?? failedLeg, held_at: now, awaiting_alarm: 1 }), item);
         }
-        if (!this.c.blocks.raise(item, 'baton:retries')) this.c.blocks.write([item], ['decision']);
+        this.c.conditions.raiseCore('baton.retries', { ticket: item, reason: 'attempts-exhausted' });
         return;
       }
       if (next) {
@@ -2766,7 +2759,7 @@ export class Claims {
 
   /** `POST /v1/ui/overrides/{item}` (§8, §11): `{expedite?, hold?}`. Lifting a hold clears its
    *  reason and any backoff, and resets the attempt count (§6.10). */
-  // @model setHold sha256:d7440517b167
+  // @model setHold sha256:c3daaaa055dd
   setOverride(owner: string, item: string, body: unknown) {
     const o = checkOverride(body);
     const actor = `owner:${owner}`;
@@ -2905,15 +2898,15 @@ export class Claims {
   }
 
   /** §8, §6.10: a hold lifted, its reason and backoff cleared and the attempt count reset; any
-   *  owner act that clears the hold under `baton:retries` closes it, so no decision outlives its
+   *  owner act that clears the hold under `baton.retries` closes it, so no condition outlives its
    *  hold (R-BTN-78). */
   private liftHold(item: string, actor: string) {
     this.upsertOverride(item, actor, { hold: 0, hold_reason: null, retry_after: null });
     this.exec('UPDATE ticket_overrides SET exhausted_retry_position = NULL WHERE ticket_id = ? AND exhausted_retry_position IS NOT NULL', item);
     this.event('override', actor, { hold: 0 }, item);
-    this.c.blocks.answer(item, 'baton:retries');
+    this.c.conditions.closeCore(repositoryOf(item), 'baton.retries', null, item);
     this.c.outsideWork?.pending(undefined, item);
-    this.c.blocks.answer(item, 'baton.contract');
+    this.c.conditions.closeCore(repositoryOf(item), 'baton.contract', null, item);
   }
 
   /** R-BTN-12: settle holds against the accepted, materialized position, never against a
@@ -2938,6 +2931,7 @@ export class Claims {
         this.upsertOverride(t.id, 'sync', { hold: 0, hold_reason: null, retry_after: null });
         this.event('override', 'sync', { hold: 0, reason: 'snapshot-closed', sha: p.sha, observation: p.observation }, t.id);
       }
+      for (const type of ['baton.retries', 'baton.contract', 'baton.stalled']) this.c.conditions.closeCore(repo, type, null, t.id);
       this.c.blocks.closeDecisions(t.id);
       this.exec('UPDATE ticket_overrides SET exhausted_retry_position = NULL WHERE ticket_id = ? AND exhausted_retry_position IS NOT NULL', t.id);
     }
@@ -2946,12 +2940,14 @@ export class Claims {
   /** Same ticket at a new source id: reissue the question and preserve the original hold time.
    *  The override moves, but the claims from before the renumbering stay under the old id. */
   carryRetryDecision(from: string, to: string) {
-    const decision = this.rows<{ question: string | null; opened_at: number | null }>(
-      `SELECT d.question, (SELECT MAX(h.at) FROM ticket_history h WHERE h.ticket_id = d.ticket_id
-        AND h.kind = 'decision-opened' AND json_extract(h.detail_json, '$.decision') = d.decision_id) AS opened_at
-       FROM ticket_decisions d WHERE d.ticket_id = ? AND d.decision_id = 'baton:retries' AND d.source = 'baton'`, from)[0];
-    if (!decision) return;
-    this.c.blocks.raise(to, 'baton:retries', decision.question, decision.opened_at ?? undefined);
+    const conditions = this.rows<{ type: 'baton.retries' | 'baton.contract'; raised_at: number; reason: string | null }>(
+      `SELECT type, raised_at, json_extract(detail_json, '$.reason') AS reason FROM conditions
+       WHERE ticket_id = ? AND type IN ('baton.retries','baton.contract') AND outcome = 'open'`, from);
+    for (const { type, raised_at, reason } of conditions) {
+      this.c.conditions.closeCore(repositoryOf(from), type, null, from);
+      this.c.conditions.raiseCore(type, { ticket: to, at: raised_at, reason: reason ?? undefined });
+    }
+    if (!conditions.some((c) => c.type === 'baton.retries')) return;
     if (this.rows(`SELECT 1 FROM ticket_overrides WHERE ticket_id = ? AND hold = 1
       AND hold_reason = 'attempts-exhausted' AND exhausted_retry_position IS NULL`, to).length) {
       const held = legacyExhaustion(this.c.store, from);
@@ -2974,10 +2970,10 @@ export class Claims {
       `SELECT t.id, t.course_id AS course, t.repository_id AS repository, s.station, s.next_leg AS leg,
         json_extract(o.exhausted_retry_position, '$.leg') AS failed_leg,
         json_extract(o.exhausted_retry_position, '$.held_at') AS held_at, r.exhausted_retry_s
-       FROM ticket_overrides o JOIN tickets t ON t.id = o.ticket_id JOIN repositories r ON r.id = t.repository_id
+       FROM conditions d CROSS JOIN ticket_overrides o ON o.ticket_id = d.ticket_id
+       JOIN tickets t ON t.id = o.ticket_id JOIN repositories r ON r.id = t.repository_id
        JOIN ticket_stations s ON s.ticket_id = t.id
-       JOIN ticket_decisions d ON d.ticket_id = t.id AND d.decision_id = 'baton:retries' AND d.source = 'baton'
-       WHERE o.hold = 1 AND o.hold_reason = 'attempts-exhausted'
+       WHERE d.type = 'baton.retries' AND d.outcome = 'open' AND o.hold = 1 AND o.hold_reason = 'attempts-exhausted'
          AND (o.exhausted_retry_position IS NULL OR json_extract(o.exhausted_retry_position, '$.awaiting_alarm') = 1)
          AND r.retired_at IS NULL AND (held_at IS NULL OR held_at + 1000 * r.exhausted_retry_s <= ?) AND s.next_leg IS NOT NULL
          AND t.status NOT IN ('done', 'withdrawn', 'superseded')
@@ -3016,16 +3012,15 @@ export class Claims {
     const cleared = this.rows(`UPDATE ticket_overrides SET exhausted_retry_position = NULL
       WHERE ticket_id = ? AND hold = 0 AND exhausted_retry_position IS NOT NULL
         AND json_extract(exhausted_retry_position, '$.awaiting_alarm') IS NOT 1 RETURNING ticket_id`, ticket);
-    if (cleared.length) this.c.blocks.answer(ticket, 'baton:retries');
+    if (cleared.length) this.c.conditions.closeCore(repositoryOf(ticket), 'baton.retries', null, ticket);
   }
 
   retryDecisions(repo: string, station: string | null = null, since: number | null = null) {
-    return this.rows<{ ticket_id: string; station: string | null; opened_at: number | null }>(
-      `SELECT d.ticket_id, s.station, (SELECT MAX(h.at) FROM ticket_history h WHERE h.ticket_id = d.ticket_id
-        AND h.kind = 'decision-opened' AND json_extract(h.detail_json, '$.decision') = d.decision_id) AS opened_at
-       FROM ticket_decisions d JOIN tickets t ON t.id = d.ticket_id LEFT JOIN ticket_stations s ON s.ticket_id = t.id
-       WHERE t.repository_id = ? AND d.decision_id = 'baton:retries' AND d.source = 'baton'
-         AND (? IS NULL OR s.station = ?) AND (? IS NULL OR opened_at >= ?)
+    return this.rows<{ ticket_id: string; station: string | null; opened_at: number; condition_id: number }>(
+      `SELECT d.ticket_id, s.station, d.raised_at AS opened_at, d.id AS condition_id
+       FROM conditions d LEFT JOIN ticket_stations s ON s.ticket_id = d.ticket_id
+       WHERE d.repository_id = ? AND d.type = 'baton.retries' AND d.outcome = 'open'
+         AND (? IS NULL OR s.station = ?) AND (? IS NULL OR d.raised_at >= ?)
        ORDER BY d.ticket_id`, repo, station, station, since, since);
   }
 
@@ -3034,29 +3029,33 @@ export class Claims {
     if (session && !a.dry_run && !a.confirm) throw new BatonError('confirm-required', 'confirm the batch before answering');
     const tickets = this.retryDecisions(repo, a.station, a.since);
     if (!a.dry_run) {
-      for (const { ticket_id } of tickets) this.answerRetryDecision(ticket_id, actor, 'baton:retries', a.answer);
-      this.event('admin', actor, { act: 'resolve-all', decision: 'baton:retries', answer: a.answer, station: a.station, since: a.since, count: tickets.length }, null, null, repo);
+      for (const { ticket_id, condition_id } of tickets) this.resolveCondition(actor, ticket_id, { restart: a.answer, condition_id });
+      this.event('admin', actor, { act: 'resolve-all', restart: a.answer, station: a.station, since: a.since, count: tickets.length }, null, null, repo);
     }
-    return { ok: true, dry_run: a.dry_run, answer: a.answer, tickets };
+    return { ok: true, dry_run: a.dry_run, answer: a.answer, tickets: tickets.map(({ ticket_id, station, opened_at }) => ({ ticket_id, station, opened_at })) };
   }
 
-  private answerRetryDecision(ticket: string, actor: string, decision: 'baton:retries' | 'baton.contract', answer: 'retry' | 'park') {
-    const hold = this.override(ticket);
-    const contractHold = decision === 'baton:retries' && (hold?.hold_reason === 'non-retryable:contract-input'
-      || this.c.blocks.hasDecision(ticket, 'baton.contract'));
-    if (answer === 'retry' && hold?.hold_reason !== 'owner' && !contractHold) this.liftHold(ticket, actor);
-    else {
-      if (answer === 'park' && !hold?.hold) this.hold(ticket, 'parked', actor);
-      this.c.blocks.answer(ticket, decision);
+  /** S-BTN-131: execute the effects of the restart in the condition's close transaction. */
+  resolveCondition(actor: string, ticket: string | null, input: { restart: string; condition_id?: number }) {
+    const { restart, condition_id } = input;
+    const row = this.c.conditions.resolve(ticket, condition_id, restart, actor);
+    ticket = row.ticket_id;
+    if (row.type === 'baton.retries' || row.type === 'baton.contract') {
+      if (restart === 'retry') {
+        const hold = this.override(ticket)?.hold_reason;
+        if (hold !== 'owner' && (row.type === 'baton.contract' || hold !== 'non-retryable:contract-input')) this.liftHold(ticket, actor);
+      } else if (!this.override(ticket)?.hold) this.hold(ticket, 'parked', actor);
+    } else if (row.type === 'baton.stalled') {
+      if (restart === 'retry') {
+        this.exec(`UPDATE ticket_next_legs SET waiting_since = ? WHERE ticket_id = ? AND leg = (SELECT next_leg FROM ticket_stations WHERE ticket_id = ?)`,
+          this.c.now(), ticket, ticket);
+      } else this.hold(ticket, 'parked', actor);
     }
+    this.c.noProgress?.settle(ticket);
+    return { ok: true };
   }
 
-  /**
-   * `POST /v1/owner/{repository}/tickets/{ticket}/resolve` (R-BTN-78, §11): an owner answers one of
-   * Baton's own decisions. `baton:retries`: `retry` lifts the hold and its backoff; `park` closes
-   * the decision and keeps the hold. `baton:stalled`: `retry` closes it and restarts its 72 hours;
-   * `park` holds the ticket (`parked`) and closes it. `route` is B-38's (the owner's re-route).
-   */
+  /** Compatibility for decisions still produced by older courses and no-progress. */
   resolveDecision(owner: string, ticket: string, body: unknown) {
     const a = checkDecisionAnswer(body);
     const actor = `owner:${owner}`;
@@ -3087,21 +3086,11 @@ export class Claims {
       return { ok: true };
     }
     if (!this.c.blocks.hasDecision(ticket, a.decision)) throw new BatonError('not-found', `${ticket} has no open ${a.decision} decision`);
-    if (a.decision === NO_PROGRESS) {
-      const option = this.c.noProgress?.option(ticket, a.answer);
-      if (!option) throw new BatonError('invalid-params', `${a.answer} is not an option for this decision`);
-      if (option.grants) this.grantRuns(ticket, actor, option.grants.leg, option.grants.runs);
-      if (a.answer === 'park') this.hold(ticket, 'parked', actor);
-      this.c.blocks.answer(ticket, NO_PROGRESS);
-    } else if (a.decision === 'baton:retries' || a.decision === 'baton.contract') {
-      this.answerRetryDecision(ticket, actor, a.decision, a.answer);
-    } else {
-      if (a.answer === 'retry') {
-        this.exec(`UPDATE ticket_next_legs SET waiting_since = ? WHERE ticket_id = ? AND leg = (SELECT next_leg FROM ticket_stations WHERE ticket_id = ?)`,
-          this.c.now(), ticket, ticket);
-      } else this.hold(ticket, 'parked', actor);
-      this.c.blocks.answer(ticket, a.decision);
-    }
+    const option = this.c.noProgress?.option(ticket, a.answer);
+    if (!option) throw new BatonError('invalid-params', `${a.answer} is not an option for this decision`);
+    if (option.grants) this.grantRuns(ticket, actor, option.grants.leg, option.grants.runs);
+    if (a.answer === 'park') this.hold(ticket, 'parked', actor);
+    this.c.blocks.answer(ticket, NO_PROGRESS);
     this.event('admin', actor, { act: 'resolve', decision: a.decision, answer: a.answer }, ticket);
     this.c.noProgress?.settle(ticket);
     return { ok: true };
@@ -3243,8 +3232,8 @@ export class Claims {
 
   /** The heartbeat's `fenced` report (R-BTN-19): clears the fence of a claim reaped while this
    *  runner was alive — only in the incarnation it was reaped in, since a re-key never clears one. */
-  // @model fenceCleared sha256:885550be1792
-  // @model heartbeat sha256:9f5d92c0ed76
+  // @model fenceCleared sha256:3892ce80ea56
+  // @model heartbeat sha256:c156836bc828
   fenced(runnerId: number, incarnation: number, claimId: number) {
     const c = this.rows<{ ticket_id: string }>(
       `SELECT ticket_id FROM claims WHERE id = ? AND runner_id = ? AND status = 'reaped' AND fence_pending = 1 AND fence_incarnation = ?`,
@@ -3263,7 +3252,7 @@ export class Claims {
   /** `POST /v1/ui/claims/{id}/reap`: any active claim. A live runner's claim is fence-pending
    *  (R-BTN-19) and the runner is not reaped, so its sidecar can still report the fence; a
    *  silent runner's is reaped as the alarm would. */
-  // @model forceReap sha256:4a4a2cdb5336
+  // @model forceReap sha256:646c87bf85ca
   forceReap(owner: string, claimId: number, body: unknown) {
     checkConfirm(body);
     const c = this.rows<{ id: number; ticket_id: string; runner_id: number; status: string; fence_deadline: number | null }>('SELECT id, ticket_id, runner_id, status, fence_deadline FROM claims WHERE id = ?', claimId)[0];
@@ -3286,7 +3275,7 @@ export class Claims {
    *  not pending is `conflict`; a freeze never refuses it (R-BTN-88), so a seal waiting on the
    *  claim proceeds after it. The runner is not reaped: it may still be alive, its own lease
    *  check (R-BTN-26) the bound on what it can push. */
-  // @model adminFenceClear sha256:71edd1d66de5
+  // @model adminFenceClear sha256:1a250a343374
   fenceClear(admin: string, claimId: number, body: unknown) {
     checkConfirm(body);
     const c = this.rows<{ ticket_id: string }>('SELECT ticket_id FROM claims WHERE id = ?', claimId)[0];
@@ -3321,7 +3310,7 @@ export class Claims {
 
   /** `POST /v1/ui/claims/{id}/confirm` and `…/release` (R-BTN-10): the administrator
    *  resolves an end still waiting on evidence. The evidence it named stays in the event. */
-  // @model ownerResolve sha256:89be2b9fdaaf
+  // @model ownerResolve sha256:d88a638c77e6
   resolve(owner: string, claimId: number, body: unknown) {
     const { action } = checkResolve(body);
     const c = this.rows<{ ticket_id: string; end_reason: string; ended_at_sha: string }>(
@@ -3366,7 +3355,7 @@ export class Claims {
    * a failed attempt (§6.10); this only takes the claim back, it ends nothing itself. The
    * caller's transaction (the alarm's).
    */
-  // @model queueTimeout sha256:ac752db4d34b
+  // @model queueTimeout sha256:aa4457a788db
   deadlineDue(now: number): number {
     const due = this.rows<{ id: number; ticket_id: string; runner_id: number; deadline_at: number }>(
       `SELECT id, ticket_id, runner_id, deadline_at FROM claims WHERE status = 'active' AND deadline_at IS NOT NULL AND deadline_at <= ? ORDER BY deadline_at`, now);
@@ -3413,7 +3402,7 @@ export class Claims {
    * (the heartbeat's). A seq that names no running run of this runner's active claim — a beat
    * retried past the advance that finished the run — changes nothing.
    */
-  // @model legFinished sha256:bff0aac94b1a
+  // @model legFinished sha256:be9c5174a275
   legFinished(runnerId: number, claimId: number, seq: number): void {
     const now = this.c.now();
     const c = this.rows<{ ticket_id: string; status: string; runner_id: number; deadline_at: number | null }>(
@@ -3479,7 +3468,7 @@ export class Claims {
    * - R-BTN-63: a holder's declared bars the snapshot posts that leg's bars without log
    *   `bars-mismatch`.
    */
-  // @model syncPost sha256:75c17e0e35d9
+  // @model syncPost sha256:52603d19a386
   judge(repo: string, observation: number, seen: Map<string, Seen>, evidence: PostedEvidence, { readTickets = false, held = false } = {}) {
     let confirmed = 0;
     if (!held) for (const c of this.rows<{ id: number; ticket_id: string; end_reason: string; ended_at_sha: string | null; ticket_gone: number }>(
@@ -3569,7 +3558,7 @@ export class Claims {
    *  or at an interim status that ends the item — ends `released:stale-board`, and the holder is
    *  told. A station that lags the holder's advances is never staleness (§2e). Before cutover git
    *  decides alone and the shadow reports end claims. */
-  // @model syncPost sha256:75c17e0e35d9
+  // @model syncPost sha256:52603d19a386
   private staleBoard(repo: string, observation: number) {
     if (!this.rows('SELECT 1 FROM repositories WHERE id = ? AND cutover_at IS NOT NULL', repo).length) return 0;
     const active = this.rows<{ id: number; ticket_id: string; runner_id: number; kind: string }>(
@@ -3632,8 +3621,8 @@ export class Claims {
     )`, now, capMs, now, gap, possibleGap, now, capMs);
   }
 
-  // @model alarmReap sha256:c99e34451ae4
-  // @model fenceTimeout sha256:8755614c26ad
+  // @model alarmReap sha256:ba8ba14b32f6
+  // @model fenceTimeout sha256:a498270f1ee3
   alarm(): string[] {
     const now = this.c.now();
     // B-229 (R-BTN-9): each reap is its own savepoint, and one that throws is named and passed
@@ -3691,7 +3680,7 @@ export class Claims {
   }
 
   /** §9.5: give an unacknowledged leg-timeout priority over a general release for the same claim. */
-  // @model timeoutReap sha256:b5aa23f85db6
+  // @model timeoutReap sha256:34b155431f49
   private reapUnacknowledged(now: number, each: (claimId: number, ticketId: string, fn: () => void) => void) {
     const stale = this.rows<{ id: number; ticket_id: string; runner_id: number; incarnation: number; lease_timeout_ms: number; timeout: number }>(
       `SELECT c.id, c.ticket_id, c.runner_id, w.incarnation, w.lease_timeout_ms,
