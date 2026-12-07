@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:test';
 import { expect, it, vi } from 'vitest';
-import { addEventRow, rows, setClock, setMirrorAcked, tick, withCore } from '../helpers';
+import { addEventRow, rows, setClock, tick, withCore } from '../helpers';
 import type { Ports } from '../../src/core/ports';
 
 it('S-BTN-244 archives through the real R2 binding, appends to the daily key, and keeps the batch on a rejected write', async () => {
@@ -16,10 +16,8 @@ it('S-BTN-244 archives through the real R2 binding, appends to the daily key, an
   await setClock(t0 + 92 * day);
   const add = (at: number) => addEventRow({ at, kind: 'admin', actor: 'test', detail_json: '{}', repository_id: 'docs' });
   const present = () => rows<{ seq: number }>(`SELECT seq FROM events WHERE actor = 'test' AND at < ? ORDER BY seq`, t0 + 2 * day);
-  const ack = () => setMirrorAcked(null, 'max');
   const first = await add(t0);
   await add(t0 + 92 * day);
-  await ack();
   await tick();
   expect(await present()).toEqual([]);
   const bucket = env.BATON_EVENT_ARCHIVE!;
@@ -31,7 +29,6 @@ it('S-BTN-244 archives through the real R2 binding, appends to the daily key, an
   const sameDay = await add(t0);
   const nextDay = await add(t0 + day);
   await add(t0 + 92 * day);
-  await ack();
   await bucket.put(secondKey, '');
   await withCore(async (core) => {
     // Delegate both writes to real R2, but give the second write a stale generation so R2

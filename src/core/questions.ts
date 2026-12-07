@@ -47,7 +47,7 @@ export interface Ctx {
    *  (R-BTN-116, R-BTN-191). */
   answersFrom: (repo: string) => 'git' | 'attestation';
   /** R-BTN-73: a move asks its repository for a sync, as an advance does. */
-  dispatch: (kind: 'sync', ticketId: string) => void;
+  dispatchSync: (ticketId: string) => void;
 }
 
 /** A stored question row, as `ticket_questions` holds it. */
@@ -484,7 +484,7 @@ export class Questions {
     if (next.length || g.ends.has(option.reached)) this.c.closeMissingNext(id, now);
     this.c.queued(id);
     this.c.reevaluate(id);
-    this.c.dispatch('sync', id);
+    this.c.dispatchSync(id);
   }
 
   // ── records that raise nothing (R-BTN-39) ───────────────────────────────────────────────

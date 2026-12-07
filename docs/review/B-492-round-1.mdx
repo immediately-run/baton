@@ -1,0 +1,18 @@
+---
+title: B-492 review round 1
+description: Seed and owner-state compatibility fixes and documentation cleanup for PR 677.
+---
+
+[Round 1](https://github.com/immediately-run/baton/pull/677#pullrequestreview-6204395423)
+reviewed `5ec35172fcf45be8485b9964853046763e2d095b` against `902623aa`. Verdict: changes.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: old deployment seeds can prevent startup](https://github.com/immediately-run/baton/pull/677#discussion_r4812027953) | Fixed at the seed boundary: discard retired mirror fields and keys before validation; keep administrator requests strict. The seed regression covers first start and restart. |
+| [Blocking: historical ref lists can fail owner-state import](https://github.com/immediately-run/baton/pull/677#discussion_r4812027972) | Fixed in import validation: allow the historical five-entry limit without restoring the retired authority. S-BTN-50 round-trips the original document and hash. New writes retain the four-entry limit. |
+| [Should-fix: stale mirror documentation](https://github.com/immediately-run/baton/pull/677#discussion_r4812027987) | Removed stale mirror text from S-BTN-59, the adoption introduction, and the development guide. |
+
+Separately, [GitHub CI](https://github.com/immediately-run/baton/actions/runs/47542514487/job/145743739377)
+fails the operator CLI release check. The removed mirror flags change the CLI surface at `0.1.6`:
+the check fails on merge commit `836aadcc` and passes on base `902623aa`. A coordinated version
+bump is still needed; this leg leaves the shared package manifest and lockfile alone.

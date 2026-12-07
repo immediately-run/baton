@@ -662,9 +662,7 @@ The fingerprint stores no ticket content and is an optimization, never authority
        event `frozen`): new claims and owner writes are refused `frozen`;
        `POST /v1/admin/unfreeze` (event `unfrozen`) undoes it before the seal;
     2. **seal** (`baton admin seal`, `POST /v1/admin/seal`) once no claim is active or
-       fence-pending (R-BTN-178) and every live repository with a mirror (R-BTN-93) has
-       `mirror_acked_seq` at the last event; else `conflict` naming the claims and lagging
-       mirrors, whose mirror workflows it dispatches (R-BTN-94). The
+       fence-pending (R-BTN-178); else `conflict` naming the claims. The
        seal logs `sealed` (seq `events_seq`) and sets `baton_settings.sealed_at`; from then the
        Baton logs nothing, its alarm idles, and every request but an administrator's read is
        refused `sealed` (503, retryable);
@@ -676,6 +674,8 @@ The fingerprint stores no ticket content and is an optimization, never authority
     6. the sealed source never serves again; an abandoned move is finished by importing into a
        fresh Baton at the source's origin.
 
-    The format is the same on every host.
+    The format is the same on every host. Older exports of the same schema may contain
+    retired mirror keys and repository fields; the import ignores them. Historical policy
+    documents and their hashes move unchanged, but their retired writers grant no authority.
   - An export holds no private key but names every key, grant and secret hash; the CLI writes it
     mode `0600`. It is a move, not a backup.

@@ -89,7 +89,6 @@ remains the development path — the repository commands (`tickets`, `repo`, `te
 | `src/core/stateVersion.ts` | `state_version` (§3 R-BTN-196): the `Store` wrapper for aggregate, scheduling and screen versions (R-BTN-196) |
 | `src/core/retention.ts` | Retention (R-BTN-149): the alarm's batched prunes of old events and board snapshots, unseen runners' rows and purged tickets' claims |
 | `src/core/instanceSettings.ts` | The administrators' instance settings (§13.1, R-BTN-57): `link_hosts`, `session_hosts` and `recommended_client` behind `PUT /v1/admin/settings`; `session_hosts` is what R-BTN-113's link rule reads |
-| `src/core/mirror.ts` | What the git mirror reads and reports (§12, R-BTN-36): the event feed `GET /v1/sync/events`, the foreign-claim report, the workflows dispatched after a transition |
 | `src/core/links.ts` | Link shapes (§2k R-BTN-92): forge paths, `web_base`, pull-request URLs, transcript repositories and file pages, on the one link rule in `src/shared/links.mjs` |
 | `src/core/screens.ts` | The dashboard's one table of screens (§11.4): each path the front serves the shell at, its `ui.view` id (R-BTN-129) and the session role that may open it (R-BTN-155) |
 | `src/core/http.ts` | Responses, errors and the R-BTN-16 headers (§10.5, §11), and the client versions stated on every `/v1` response (R-BTN-197) |
@@ -321,10 +320,10 @@ Baton accepts or draws is built (`src/core/links.ts`). A `git` repository has no
 links. `BATON_REPOSITORIES` entries take `forge`, `remote`, `web_base`, `ci_identity` and
 `sync_keys`; a GitHub entry may leave them out.
 
-A sync or mirror authenticates (R-BTN-93) with a **sync key** — an SSH key registered for one
+A sync authenticates (R-BTN-93) with a **sync key** — an SSH key registered for one
 repository in one role, signing as runners do — or a CI identity token: GitHub Actions OIDC from
-the repository's `sync_workflow`/`mirror_workflow`, or a GitLab CI `id_tokens` JWT whose audience
-is `<origin>#sync` or `<origin>#mirror`, from an issuer `BATON_FORGE_SECRETS` lists
+the repository's `sync_workflow`, or a GitLab CI `id_tokens` JWT whose audience
+is `<origin>#sync`, from an issuer `BATON_FORGE_SECRETS` lists
 (`{"<repository>": {"forge": "gitlab", "gitlab_issuer": "https://gitlab.example.com"}}`). A key
 holds one role: a sync key is never a runner's, nor the reverse. Register one with
 `baton admin repo add … --sync-key <the key's .pub>` (or `repo set <id> --add-sync-key`), beside
@@ -362,8 +361,8 @@ recorded when a claim goes against them (`advice-overridden`), never refused.
 `head_commit.author.email`, and dispatches the sync of every registered repository whose tickets
 name the delivery's repository — at most once per repository per 30 seconds, plus one trailing
 dispatch when a window that suppressed a delivery closes. A repeated delivery id, a
-`workflow_run` of a registered repository's own sync or mirror workflow, and the mirror's push
-dispatch nothing. The dispatch goes out whatever the repository's mode (§7.1 R-BTN-73): the sync
+`workflow_run` of a registered repository's own sync workflow dispatch nothing.
+The dispatch goes out whatever the repository's mode (§7.1 R-BTN-73): the sync
 posts the board snapshot before the cutover too.
 
 ## Running locally
@@ -418,8 +417,7 @@ On the local host, pass `--event-archive <file>` to append and sync to a separat
 file in an existing directory on durable storage. Existing files must not grant group or
 other access. Do not share the file between instances or point it at SQLite files.
 
-Each line is a mirror feed page (`events`, `next`, `cutover_at`) plus its `repository`.
-The event records use the feed's projection, including for kinds the live feed omits.
+Each line is an archive page with `events`, `next`, `cutover_at` and `repository`.
 For replay, collect the pages for the repository, order events by `seq`, and deduplicate by
 `seq`: storage can acknowledge a batch even if the alarm did not get to delete it. A local
 append interrupted by a crash can leave an incomplete final line; the next append removes
@@ -434,9 +432,8 @@ target's first sync, and each ticket's selector is asked again. The tenant's adm
 1. `baton admin -i KEY freeze` — new claims and owner writes are refused `frozen`; the work
    holding claims drains, its lease upkeep untouched. `baton admin -i KEY unfreeze` undoes it
    before the seal.
-2. Let the claims drain and the mirrors catch up (`GET /v1/sync/events` acknowledges each
-   mirror's cursor), then `baton admin -i KEY seal`. A seal with work left is `conflict`,
-   naming the claims and the lagging mirrors; an administrator's fence clear runs while frozen.
+2. Let active claims drain, then `baton admin -i KEY seal`. A seal with active or fence-pending
+   claims is `conflict` and names them; an administrator's fence clear runs while frozen.
    From the seal the source logs nothing and serves nothing but an administrator's read.
 3. `baton admin -i KEY export [--with-history]` — `baton.owner-state/v1`, deterministic, its
    digest over the RFC 8785 canonical JSON of the rest; the CLI writes it mode `0600`.

@@ -110,7 +110,7 @@ function capacities(cx: ReadCtx, capability: string | undefined) {
  *  the retired rows too (R-BTN-47), which have no head and no courses in force. */
 function registry(cx: ReadCtx, withRetired: boolean) {
   const keys = new Map<string, { fingerprint: string; role: string }[]>();
-  for (const k of cx.sql<{ repository_id: string; fingerprint: string; role: string }>('SELECT repository_id, fingerprint, role FROM sync_keys WHERE revoked_at IS NULL ORDER BY repository_id, role, fingerprint')) {
+  for (const k of cx.sql<{ repository_id: string; fingerprint: string; role: string }>("SELECT repository_id, fingerprint, role FROM sync_keys WHERE role = 'sync' AND revoked_at IS NULL ORDER BY repository_id, role, fingerprint")) {
     keys.set(k.repository_id, [...(keys.get(k.repository_id) ?? []), { fingerprint: k.fingerprint, role: k.role }]);
   }
   const extras = (id: string) => {

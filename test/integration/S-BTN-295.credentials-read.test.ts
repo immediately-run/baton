@@ -4,7 +4,7 @@
 //   1. every field it answered before is still there, unchanged — additions only;
 //   2. `owners[]` carries `kind` (an API key's `api`, else `ssh`) and `human_only`; `grants[]`
 //      `role`, `domain` and `set_by`; `bars[]` `set_by`; `sync_keys` lists the repository's
-//      unrevoked sync and mirror keys; `dependency_consents` the consents its owners gave;
+//      unrevoked sync keys; `dependency_consents` the consents its owners gave;
 //   3. `not_built` names what no table holds — tokens, MCP keys, a grant's
 //      acceptance, code-repository consents — and no such list is invented;
 //   4. NO SECRET leaves: no key's line (an API key's carries its hash), nothing the store keeps
@@ -28,7 +28,6 @@ let docsOwner: TestKey;
 let opsOwner: TestKey;
 let granted: TestKey;
 let syncKey: TestKey;
-let mirrorKey: TestKey;
 let revokedSync: TestKey;
 let api: { key: string; line: string };
 let cookie: string;
@@ -46,16 +45,15 @@ beforeEach(async () => {
   opsOwner = await makeKey('ssh-ed25519', 'ops-owner');
   granted = await makeKey('ssh-ed25519', 'granted');
   syncKey = await makeKey('ssh-ed25519', 'sync');
-  mirrorKey = await makeKey('ssh-ed25519', 'mirror');
   revokedSync = await makeKey('ssh-ed25519', 'sync-old');
   await setAdminKeys(admin);
   expect((await keyCall(admin, '/v1/admin/repositories', {
     id: 'ops', github: 'immediately-run/ops', default_branch: 'main',
-    sync_workflow: '.github/workflows/baton-sync.yml', mirror_workflow: '.github/workflows/baton-mirror.yml', owner_keys: [opsOwner.publicKey],
+    sync_workflow: '.github/workflows/baton-sync.yml', owner_keys: [opsOwner.publicKey],
   })).status).toBe(200);
   expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [docsOwner.publicKey] })).status).toBe(200);
   expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', sync_keys_add: [
-    { public_key: syncKey.publicKey, role: 'sync' }, { public_key: mirrorKey.publicKey, role: 'mirror' }, { public_key: revokedSync.publicKey, role: 'sync' }] })).status).toBe(200);
+    { public_key: syncKey.publicKey, role: 'sync' }, { public_key: revokedSync.publicKey, role: 'sync' }] })).status).toBe(200);
   expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', sync_keys_remove: [revokedSync.fingerprint] })).status).toBe(200);
   // A second owner: a person's API key (R-BTN-159).
   api = await makeApiKey('a person');
@@ -98,7 +96,6 @@ describe('S-BTN-295 the grants read, extended (B-199)', () => {
     expect(json.bars).toHaveLength(1);
     expect(json.bars[0]).toMatchObject({ tag: 'family:x', reason: 'audit', set_by: `owner:${docsOwner.fingerprint}` });
     expect(json.sync_keys).toEqual([
-      { fingerprint: mirrorKey.fingerprint, role: 'mirror', added_by: `admin:${admin.fingerprint}`, added_at: T0 },
       { fingerprint: syncKey.fingerprint, role: 'sync', added_by: `admin:${admin.fingerprint}`, added_at: T0 },
     ]);
     expect(json.dependency_consents).toEqual([{ repository: 'ops', granted_by: `owner:${docsOwner.fingerprint}`, granted_at: T0 }]);

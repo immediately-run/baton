@@ -231,9 +231,9 @@ process for development and CI. Nothing crosses a tenant.
     [the proposal](../proposals/multi-tenancy.md).
   - **Retention.** Runner rows unseen for 30 days lose their capability, tag, course and report
     rows. The alarm deletes `board_snapshots` older than 90 days (never the head's) and
-    repository `events` older than 90 days, below every live mirror's `mirror_acked_seq` (§16).
+    repository `events` older than 90 days.
     Event deletion is off unless the instance configures an archive. The alarm deletes only
-    events acknowledged by the archive, in the mirror feed's shape (§12); a failed archive
+    events acknowledged by the archive; a failed archive
     batch leaves all its events in SQLite. The latest sequence remains as a cursor watermark.
     The alarm also deletes the claims of a ticket whose history R-BTN-81 purged, with
     their legs, activities and the rows that name them; a claim still held (R-BTN-39), or named

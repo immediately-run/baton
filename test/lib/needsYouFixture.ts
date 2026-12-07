@@ -51,7 +51,7 @@ export async function fixture(): Promise<Fixture> {
   await setAdminKeys(admin);
   expect((await keyCall(admin, '/v1/admin/repositories', {
     id: 'ops', github: 'immediately-run/ops', default_branch: 'main',
-    sync_workflow: '.github/workflows/baton-sync.yml', mirror_workflow: '.github/workflows/baton-mirror.yml', owner_keys: [opsOwner.publicKey], cut_over: false,
+    sync_workflow: '.github/workflows/baton-sync.yml', owner_keys: [opsOwner.publicKey], cut_over: false,
   })).status).toBe(200);
   expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
   expect((await keyCall(owner, '/v1/owner/docs/grants', { public_key: reader.publicKey, hostname: 'docs-deliver', capabilities: ['agent-venue'] })).status).toBe(200);

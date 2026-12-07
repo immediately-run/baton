@@ -40,7 +40,6 @@ export const LISTINGS: { key: string; label: string; hint: string; when?: string
   { key: 'unsigned_control', label: 'Unsigned control change', hint: 'A post moved the head onto control changes no owner key signed.', when: 'at', tone: 'bad', glyph: '■' },
   { key: 'sync_late', label: 'Sync late', hint: 'No sync has answered this want for over 30 minutes.', when: 'wanted_at', tone: 'warn', glyph: '▲' },
   { key: 'awaiting_sync', label: 'Waiting for a sync', hint: 'These tickets need a snapshot after their last claim ended. Open Sync to request one.', glyph: '↻' },
-  { key: 'mirror_late', label: 'Mirror late', hint: 'The mirror has not acknowledged its oldest pending event for over 30 minutes.', when: 'wanted_at', tone: 'warn', glyph: '▲' },
   { key: 'forge_secret_missing', label: 'Forge secret missing', hint: 'A configured dispatch or webhook has no matching host secret.', tone: 'warn', glyph: '▲' },
   { key: 'sync_lapses', label: 'Sync repeatedly timed out', hint: 'This credential held up other syncs. Check its job logs; an administrator can revoke a compromised SSH key.', when: 'at' },
   { key: 'sync_control_changes', label: 'Control paths changed or unverified', hint: 'Check the default branch at this commit. If the push record is incomplete, Baton cannot tell whether control paths changed.', when: 'at' },

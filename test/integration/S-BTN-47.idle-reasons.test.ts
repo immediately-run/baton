@@ -159,7 +159,7 @@ it('counts only granted repositories and caps ticket samples independently of th
   await setAdminKeys(admin);
   expect((await keyCall(admin, '/v1/admin/repositories', { id: 'docs', owner_keys_add: [owner.publicKey] })).status).toBe(200);
   await withCore((c) => c.registry.register({ id: 'private', github: 'immediately-run/private', default_branch: 'main', weight: 10,
-    sync_workflow: '.github/workflows/baton-sync.yml', mirror_workflow: '.github/workflows/baton-mirror.yml' }));
+    sync_workflow: '.github/workflows/baton-sync.yml' }));
   const privateToken = await syncToken({ repository: 'immediately-run/private', ref: 'refs/heads/main',
     job_workflow_ref: 'immediately-run/private/.github/workflows/baton-sync.yml@refs/heads/main' });
   expect((await new Git(privateToken).add('SECRET', { requires: ['human-operator'] }).post()).status).toBe(200);

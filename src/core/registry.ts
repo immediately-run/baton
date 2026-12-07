@@ -27,8 +27,8 @@ export function checkRegisteredDispatch(value: unknown, field: string, forge: Fo
 }
 
 /** How a repository's sync proves itself besides a sync key (R-BTN-93): GitHub Actions OIDC from its
- *  sync and mirror workflows, or a GitLab CI `id_tokens` JWT from its issuer. */
-export type CiIdentity = { kind: 'github-actions' } | { kind: 'gitlab-ci'; issuer: string; mirror: boolean };
+ *  sync workflow, or a GitLab CI `id_tokens` JWT from its issuer. */
+export type CiIdentity = { kind: 'github-actions' } | { kind: 'gitlab-ci'; issuer: string };
 
 export interface Repository {
   id: string;
@@ -40,7 +40,6 @@ export interface Repository {
   ci_identity: CiIdentity | null;
   default_branch: string;
   sync_workflow: string;
-  mirror_workflow: string | null;
   weight: number;
   transcript_repos: string[];
   cutover_at: number | null;
@@ -64,11 +63,10 @@ export interface Registration {
   web_base: string | null;
   ci_identity: CiIdentity | null;
   dispatch: ForgeDispatch | null;
-  sync_keys: { public_key: string; role: 'sync' | 'mirror' }[];
+  sync_keys: { public_key: string; role: 'sync' }[];
   default_branch: string;
   /** '' for none (R-BTN-93: only with a github-actions identity). */
   sync_workflow: string;
-  mirror_workflow: string | null;
   weight: number;
   transcript_repos: string[];
   cut_over: boolean;
@@ -76,7 +74,7 @@ export interface Registration {
 
 /** A registered repository's fields — every field a registration has but the owner keys, which
  *  live in `repository_owners` (R-BTN-58), above a registration's own (B-91). */
-const REGISTRATION_FIELDS = ['github', 'forge', 'remote', 'web_base', 'ci_identity', 'dispatch', 'sync_keys', 'default_branch', 'sync_workflow', 'mirror_workflow', 'weight', 'transcript_repos', 'cut_over'] as const;
+const REGISTRATION_FIELDS = ['github', 'forge', 'remote', 'web_base', 'ci_identity', 'dispatch', 'sync_keys', 'default_branch', 'sync_workflow', 'weight', 'transcript_repos', 'cut_over'] as const;
 
 /** BATON_REPOSITORIES' entries, each with its checked registration and its place (`at`), for the
  *  start's three passes over the seed — the registration, its sync keys and its owner keys
@@ -94,11 +92,26 @@ export function seedEntries(config: Config): { entry: unknown; r: Registration; 
   if (!Array.isArray(list)) throw new Error('BATON_REPOSITORIES must be a JSON array');
   return list.map((rawEntry, i) => {
     const at = `BATON_REPOSITORIES[${i}]`;
-    // Old environment seeds are not requests and may stay configured across restarts.
-    const entry = rawEntry && typeof rawEntry === 'object' && !Array.isArray(rawEntry)
-      ? Object.fromEntries(Object.entries(rawEntry).filter(([k]) => k !== 'tiers')) : rawEntry;
+    const entry = projectSeedEntry(rawEntry);
     return { entry, r: checkRegistration(entry, at), at };
   });
+}
+
+const isSeedObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+
+/** Old deployment seeds can survive a restart. Drop retired settings only here, never from
+ *  administrator requests, and never turn a mirror key into a sync key. */
+function projectSeedEntry(raw: unknown): unknown {
+  if (!isSeedObject(raw)) return raw;
+  const { tiers: _tiers, mirror_workflow: _workflow, ...entry } = raw;
+  if (isSeedObject(entry.ci_identity) && entry.ci_identity.kind === 'gitlab-ci') {
+    const { mirror: _mirror, ...ci } = entry.ci_identity;
+    entry.ci_identity = ci;
+  }
+  if (Array.isArray(entry.sync_keys)) {
+    entry.sync_keys = entry.sync_keys.filter((key) => !isSeedObject(key) || key.role !== 'mirror');
+  }
+  return entry;
 }
 
 const bad = (field: string, why: string): never => {
@@ -138,18 +151,15 @@ export function checkRegistration(v: unknown, at = 'repository'): Registration {
   // GitHub Actions workflows and the App serve github.com alone (R-BTN-92): another forge, or a
   // GitHub Enterprise host, has none (round 1, 1-A-0, 1-A-6, 1-B-0).
   const onGithubCom = defaultBase != null && typeof webBase === 'string' && webBase.toLowerCase() === defaultBase.toLowerCase();
-  if ((syncWorkflow || r.mirror_workflow != null) && !onGithubCom) bad(`${at}.sync_workflow`, 'workflows are GitHub Actions on github.com only');
-  // A mirror workflow posts with the Actions identity; a repository of sync keys has its mirror key
-  // instead (round 2, 2-A-0).
-  if (r.mirror_workflow != null && !syncWorkflow) bad(`${at}.mirror_workflow`, 'needs the github-actions identity (a sync_workflow); a repository of sync keys uses a mirror key');
+  if (syncWorkflow && !onGithubCom) bad(`${at}.sync_workflow`, 'workflows are GitHub Actions on github.com only');
   const ci = checkCiIdentity(r.ci_identity, forge, syncWorkflow, `${at}.ci_identity`);
   // A GitLab token's issuer is the repository's own instance (round 1, 1-A-3).
   if (ci?.kind === 'gitlab-ci' && typeof webBase === 'string' && new URL(ci.issuer).origin !== new URL(webBase).origin) bad(`${at}.ci_identity.issuer`, "must be the web_base's GitLab instance");
   // B-91: a seed entry's `owner_keys` (R-BTN-58) ride beside the registration; they are read and
   // checked by `Admin.readSeedOwners`, the parse the administrator's route applies (admin.ts).
   const keys = r.sync_keys === undefined ? []
-    : Array.isArray(r.sync_keys) && r.sync_keys.length <= 4 && r.sync_keys.every((k) => k && typeof k === 'object' && typeof (k as Record<string, unknown>).public_key === 'string' && ['sync', 'mirror'].includes((k as Record<string, unknown>).role as string))
-      ? (r.sync_keys as Registration['sync_keys']) : bad(`${at}.sync_keys`, 'must be at most 4 {public_key, role: sync|mirror}');
+    : Array.isArray(r.sync_keys) && r.sync_keys.length <= 4 && r.sync_keys.every((k) => k && typeof k === 'object' && typeof (k as Record<string, unknown>).public_key === 'string' && (k as Record<string, unknown>).role === 'sync')
+      ? (r.sync_keys as Registration['sync_keys']) : bad(`${at}.sync_keys`, 'must be at most 4 {public_key, role: sync}');
   // A passive git server can rely entirely on a runner grant made after registration (R-BTN-102).
   if (forge !== 'git' && !ci && !keys.some((k) => k.role === 'sync')) bad(at, 'a repository needs a CI identity or a sync key for its sync (R-BTN-93)');
   const branch = str('default_branch', BRANCH);
@@ -166,7 +176,6 @@ export function checkRegistration(v: unknown, at = 'repository'): Registration {
     sync_keys: keys,
     default_branch: branch,
     sync_workflow: syncWorkflow,
-    mirror_workflow: r.mirror_workflow == null ? null : str('mirror_workflow', WORKFLOW_PATH),
     weight,
     transcript_repos: transcript,
     cut_over: r.cut_over === true,
@@ -187,7 +196,7 @@ function checkCiIdentity(v: unknown, forge: Forge, syncWorkflow: string, at: str
     if (FORGE_SHAPES[forge].ci !== o.kind || !syncWorkflow) bad(at, 'github-actions needs a github repository and its sync_workflow');
     return { kind: 'github-actions' };
   }
-  if (o && o.kind === 'gitlab-ci' && typeof o.issuer === 'string' && (o.mirror === undefined || typeof o.mirror === 'boolean') && Object.keys(o).every((k) => ['kind', 'issuer', 'mirror'].includes(k))) {
+  if (o && o.kind === 'gitlab-ci' && typeof o.issuer === 'string' && Object.keys(o).every((k) => ['kind', 'issuer'].includes(k))) {
     if (FORGE_SHAPES[forge].ci !== o.kind) bad(at, 'gitlab-ci needs a gitlab repository');
     if (syncWorkflow) bad(at, 'sync_workflow is the github-actions identity\'s');
     let u: URL | null = null;
@@ -197,9 +206,9 @@ function checkCiIdentity(v: unknown, forge: Forge, syncWorkflow: string, at: str
       u = null;
     }
     if (!u || u.protocol !== 'https:' || u.username || u.search || u.hash || u.pathname !== '/' || o.issuer.endsWith('/')) bad(`${at}.issuer`, 'must be https://<gitlab host>');
-    return { kind: 'gitlab-ci', issuer: o.issuer, mirror: o.mirror === true };
+    return { kind: 'gitlab-ci', issuer: o.issuer };
   }
-  return bad(at, "must be {kind: 'github-actions'} or {kind: 'gitlab-ci', issuer, mirror?}");
+  return bad(at, "must be {kind: 'github-actions'} or {kind: 'gitlab-ci', issuer}");
 }
 
 function usesDefaultForgeOrigin(r: Pick<Repository, 'forge' | 'github' | 'web_base'>): boolean {
@@ -234,8 +243,12 @@ export interface SyncClaims {
 }
 
 type RepoRow = Omit<Repository, 'transcript_repos' | 'ci_identity' | 'former_paths'> & { transcript_repos: string; ci_identity: string | null; former_paths: string | null };
-const parse = (r: RepoRow): Repository => ({ ...r, transcript_repos: JSON.parse(r.transcript_repos), ci_identity: r.ci_identity ? JSON.parse(r.ci_identity) : null, former_paths: r.former_paths ? JSON.parse(r.former_paths) : [] });
-const REPO_COLUMNS = 'id, github, forge, remote, web_base, ci_identity, default_branch, sync_workflow, mirror_workflow, weight, transcript_repos, cutover_at, retired_at, former_paths';
+function readCiIdentity(raw: string | null): CiIdentity | null {
+  const ci = raw ? JSON.parse(raw) as CiIdentity : null;
+  return ci?.kind === 'gitlab-ci' ? { kind: ci.kind, issuer: ci.issuer } : ci;
+}
+const parse = (r: RepoRow): Repository => ({ ...r, transcript_repos: JSON.parse(r.transcript_repos), ci_identity: readCiIdentity(r.ci_identity), former_paths: r.former_paths ? JSON.parse(r.former_paths) : [] });
+const REPO_COLUMNS = 'id, github, forge, remote, web_base, ci_identity, default_branch, sync_workflow, weight, transcript_repos, cutover_at, retired_at, former_paths';
 
 export class Registry {
   constructor(private readonly c: { store: Store; now: () => number; ensurePolicy: (repository: string, forge: Forge) => void;
@@ -258,11 +271,11 @@ export class Registry {
       bad('repository', `${r.id} (${r.github}) is already registered`);
     }
     this.c.store.exec(
-      `INSERT INTO repositories (id, github, forge, remote, web_base, ci_identity, dispatch, default_branch, sync_workflow, mirror_workflow, weight, transcript_repos, cutover_at, insertion_order)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(insertion_order), 0) + 1 FROM repositories))`,
+      `INSERT INTO repositories (id, github, forge, remote, web_base, ci_identity, dispatch, default_branch, sync_workflow, weight, transcript_repos, cutover_at, insertion_order)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(insertion_order), 0) + 1 FROM repositories))`,
       r.id, r.github, r.forge, r.remote, r.web_base, r.ci_identity ? JSON.stringify(r.ci_identity) : null,
       r.dispatch ? JSON.stringify(r.dispatch) : null,
-      r.default_branch, r.sync_workflow, r.mirror_workflow, r.weight, JSON.stringify(r.transcript_repos),
+      r.default_branch, r.sync_workflow, r.weight, JSON.stringify(r.transcript_repos),
       r.cut_over ? this.c.now() : null);
     this.c.store.exec('INSERT INTO board_head (repository_id, sha) VALUES (?, NULL) ON CONFLICT (repository_id) DO NOTHING', r.id);
     // §12.8 (B-145): version 1 with the repository — the `cooperative` preset on a forge,
@@ -295,7 +308,7 @@ export class Registry {
   /** R-BTN-93: a sync key for `repository` in `role`. A key serves one repository and holds one
    *  role (R-BTN-57): one that is already a sync key, a runner, probe or courier credential, or an
    *  administrator's key is refused `conflict`. `adminKeys` are BATON_ADMIN_KEYS' lines. */
-  async addSyncKey(repository: string, publicKey: string, role: 'sync' | 'mirror', addedBy: string, adminKeys: string[]): Promise<string> {
+  async addSyncKey(repository: string, publicKey: string, role: 'sync', addedBy: string, adminKeys: string[]): Promise<string> {
     const key = await this.prepareSyncKey(publicKey, adminKeys);
     this.c.store.transaction(() => this.insertSyncKey(repository, key, role, addedBy));
     return key.fingerprint;
@@ -311,7 +324,7 @@ export class Registry {
   }
 
   /** The synchronous half: the one-role checks and the insert, in the caller's transaction. */
-  private insertSyncKey(repository: string, key: { fingerprint: string; line: string }, role: 'sync' | 'mirror', addedBy: string): void {
+  private insertSyncKey(repository: string, key: { fingerprint: string; line: string }, role: 'sync', addedBy: string): void {
     {
       if (!this.rows('SELECT 1 FROM repositories WHERE id = ? AND retired_at IS NULL', repository).length) bad('repository', `${repository} is not registered`);
       if (this.rows('SELECT 1 FROM credentials WHERE id = ? OR public_key = ?', key.fingerprint, key.line).length) {
@@ -359,10 +372,10 @@ export class Registry {
 
   /** The repository and role a sync key serves, or null for a key that is no sync key; a revoked
    *  one is null too (R-BTN-93). */
-  syncKey(fingerprint: string): { repository: string; role: 'sync' | 'mirror'; public_key: string } | null {
-    const k = this.rows<{ repository_id: string; role: 'sync' | 'mirror'; public_key: string }>(
+  syncKey(fingerprint: string): { repository: string; role: 'sync'; public_key: string } | null {
+    const k = this.rows<{ repository_id: string; role: 'sync'; public_key: string }>(
       `SELECT k.repository_id, k.role, k.public_key FROM sync_keys k JOIN repositories r ON r.id = k.repository_id
-       WHERE k.fingerprint = ? AND k.revoked_at IS NULL AND r.retired_at IS NULL`, fingerprint)[0];
+       WHERE k.fingerprint = ? AND k.role = 'sync' AND k.revoked_at IS NULL AND r.retired_at IS NULL`, fingerprint)[0];
     return k ? { repository: k.repository_id, role: k.role, public_key: k.public_key } : null;
   }
 
@@ -392,39 +405,27 @@ export class Registry {
 
   /** The one repository a verified GitLab CI token may act for (R-BTN-93): a `gitlab` repository
    *  whose `ci_identity` names the token's issuer and whose forge path is its `project_path`, on
-   *  its default branch as a branch (`ref_type`, so a tag of that name is not it), in the role its
-   *  audience names — `mirror` only where the identity says the repository has a GitLab mirror. */
-  forGitlab(c: { issuer: string; project_path: string; ref: string; ref_type: string; role: 'sync' | 'mirror' }, role: 'sync' | 'mirror'): Repository {
+   *  its default branch as a branch (`ref_type`, so a tag of that name is not it), with the sync audience verified in auth.ts. */
+  forGitlab(c: { issuer: string; project_path: string; ref: string; ref_type: string }): Repository {
     const row = this.rows<RepoRow>(
       `SELECT ${REPO_COLUMNS} FROM repositories WHERE lower(github) = lower(?) AND forge = ? AND retired_at IS NULL`, c.project_path, forgeForCi('gitlab-ci'))[0];
     const ci = row?.ci_identity ? (JSON.parse(row.ci_identity) as CiIdentity) : null;
     if (!row || ci?.kind !== 'gitlab-ci' || ci.issuer !== c.issuer) throw new BatonError('forbidden', 'the GitLab token is from a project this Baton does not serve');
     if (c.ref_type !== 'branch' || c.ref !== row.default_branch) throw new BatonError('forbidden', `the GitLab token is not from ${row.github}'s default branch`);
-    if (c.role !== role || (role === 'mirror' && !ci.mirror)) throw new BatonError('forbidden', `the GitLab token's audience is not this route's role (${role})`);
     return parse(row);
   }
 
-  /** The one repository a verified sync token may act for (R-BTN-15): its `repository` names a
-   *  registered, unretired repository, `ref` is that repository's default branch, and
-   *  `job_workflow_ref` is its sync workflow (role `sync`) or its mirror workflow (`mirror`)
-   *  on that branch. Anything else is `forbidden`. */
-  forSync(claims: SyncClaims, role: 'sync' | 'mirror'): Repository {
-    return this.bindGithubSync(claims, role).repo;
-  }
-
-  bindGithubSync(claims: SyncClaims, role?: 'sync' | 'mirror'): { repo: Repository; role: 'sync' | 'mirror' } {
+  /** R-BTN-15: bind only the registered sync workflow on the default branch. */
+  forSync(claims: SyncClaims): Repository {
     const row = this.rows<RepoRow>(
       `SELECT ${REPO_COLUMNS} FROM repositories WHERE lower(github) = lower(?) AND forge = ?
        AND lower(web_base) = ? || '/' || lower(github) AND retired_at IS NULL`, claims.repository, DEFAULT_FORGE, FORGE_SHAPES[DEFAULT_FORGE].defaultOrigin)[0];
     if (!row) throw new BatonError('forbidden', 'the OIDC token is from a repository this Baton does not serve');
     const branch = `refs/heads/${row.default_branch}`;
-    const matches = (workflow: string | null) => !!workflow && claims.job_workflow_ref === `${claims.repository}/${workflow}@${branch}`;
-    const selected = role ?? (matches(row.sync_workflow) ? 'sync' : 'mirror');
-    const workflow = selected === 'sync' ? row.sync_workflow : row.mirror_workflow;
     // GitHub spells the repository its own way; it matched case-insensitively above.
-    if (!matches(workflow) || JSON.parse(row.ci_identity ?? 'null')?.kind !== 'github-actions' || claims.ref !== branch) {
+    if (!row.sync_workflow || claims.job_workflow_ref !== `${claims.repository}/${row.sync_workflow}@${branch}` || JSON.parse(row.ci_identity ?? 'null')?.kind !== 'github-actions' || claims.ref !== branch) {
       throw new BatonError('forbidden', `the OIDC token is not from this route’s workflow on ${row.github} ${row.default_branch}`);
     }
-    return { repo: parse(row), role: selected };
+    return parse(row);
   }
 }

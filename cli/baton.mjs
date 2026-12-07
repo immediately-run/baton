@@ -16,11 +16,11 @@
 //                always wins, and a differing origin refuses, both named, R-BTN-56)
 //   baton admin -i KEY repo add <forge path> --owner-key PUB[,PUB…] [--id ID (default: the path's last segment)]
 //                [--forge github|gitlab|gitea|git] [--remote URL] [--web-base URL] [--default-branch main]
-//                [--sync-workflow PATH] [--mirror-workflow PATH] [--ci-identity none|github-actions|gitlab:<issuer>|gitlab-mirror:<issuer>]
-//                [--sync-key PUB[,…]] [--mirror-key PUB[,…]] [--weight N]
+//                [--sync-workflow PATH] [--ci-identity none|github-actions|gitlab:<issuer>]
+//                [--sync-key PUB[,…]] [--weight N]
 //   baton admin -i KEY repo set ID [--weight N] [--remote URL] [--web-base URL]
-//                [--sync-workflow PATH|none] [--mirror-workflow PATH|none] [--ci-identity …]
-//                [--add-owner-key PUB[,…]] [--add-sync-key PUB[,…]] [--add-mirror-key PUB[,…]] [--remove-sync-key FP[,…]]
+//                [--sync-workflow PATH|none] [--ci-identity …]
+//                [--add-owner-key PUB[,…]] [--add-sync-key PUB[,…]] [--remove-sync-key FP[,…]]
 //   baton admin -i KEY repo retire ID [--yes]
 //   baton admin -i KEY grant REPO --key PUB [--hostname H] [--label L] [grant options below]
 //   baton admin -i KEY probe add --key PUB --label L
@@ -451,28 +451,28 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
     if (cmd === 'repo') {
       const [sub, target, ...more] = rest;
       if (sub === 'add') {
-        const { flags } = parseArgs(more, [], ['id', 'forge', 'remote', 'web-base', 'default-branch', 'sync-workflow', 'mirror-workflow', 'ci-identity',
-          'sync-key', 'mirror-key', 'weight', 'owner-key'], 0);
+        const { flags } = parseArgs(more, [], ['id', 'forge', 'remote', 'web-base', 'default-branch', 'sync-workflow', 'ci-identity',
+          'sync-key', 'weight', 'owner-key'], 0);
         const path = need(target, 'the repository (its forge path, owner/name)');
-        const keys = [...(list(flags['sync-key']) ?? []).map((k) => ({ public_key: readKey(k), role: 'sync' })), ...(list(flags['mirror-key']) ?? []).map((k) => ({ public_key: readKey(k), role: 'mirror' }))];
+        const keys = (list(flags['sync-key']) ?? []).map((k) => ({ public_key: readKey(k), role: 'sync' }));
         return { method: 'POST', path: '/v1/admin/repositories', body: {
           id: flags.id ?? path.split('/').at(-1).toLowerCase(), github: path, default_branch: flags['default-branch'] ?? 'main',
           ...(flags.forge ? { forge: flags.forge } : {}), ...(flags.remote ? { remote: flags.remote } : {}), ...(flags['web-base'] ? { web_base: flags['web-base'] } : {}),
-          ...(flags['sync-workflow'] ? { sync_workflow: flags['sync-workflow'] } : {}), ...(flags['mirror-workflow'] ? { mirror_workflow: flags['mirror-workflow'] } : {}),
+          ...(flags['sync-workflow'] ? { sync_workflow: flags['sync-workflow'] } : {}),
           ...(flags['ci-identity'] ? { ci_identity: ciIdentity(flags['ci-identity']) } : {}), ...(keys.length ? { sync_keys: keys } : {}),
           ...(flags.weight ? { weight: Number(flags.weight) } : {}),
           owner_keys: need(list(flags['owner-key']), '--owner-key').map(readKey),
         } };
       }
       if (sub === 'set') {
-        const { flags } = parseArgs(more, [], ['weight', 'remote', 'web-base', 'sync-workflow', 'mirror-workflow', 'ci-identity',
-          'add-owner-key', 'add-sync-key', 'add-mirror-key', 'remove-sync-key'], 0);
-        const add = [...(list(flags['add-sync-key']) ?? []).map((k) => ({ public_key: readKey(k), role: 'sync' })), ...(list(flags['add-mirror-key']) ?? []).map((k) => ({ public_key: readKey(k), role: 'mirror' }))];
+        const { flags } = parseArgs(more, [], ['weight', 'remote', 'web-base', 'sync-workflow', 'ci-identity',
+          'add-owner-key', 'add-sync-key', 'remove-sync-key'], 0);
+        const add = (list(flags['add-sync-key']) ?? []).map((k) => ({ public_key: readKey(k), role: 'sync' }));
         const workflow = (v) => (v === 'none' ? null : v);
         const body = {
           id: need(target, 'the repository id'), ...(flags.weight ? { weight: Number(flags.weight) } : {}),
           ...(flags.remote ? { remote: flags.remote } : {}), ...(flags['web-base'] ? { web_base: flags['web-base'] } : {}),
-          ...(flags['sync-workflow'] ? { sync_workflow: workflow(flags['sync-workflow']) } : {}), ...(flags['mirror-workflow'] ? { mirror_workflow: workflow(flags['mirror-workflow']) } : {}),
+          ...(flags['sync-workflow'] ? { sync_workflow: workflow(flags['sync-workflow']) } : {}),
           ...(flags['ci-identity'] ? { ci_identity: ciIdentity(flags['ci-identity']) } : {}),
           ...(flags['add-owner-key'] ? { owner_keys_add: list(flags['add-owner-key']).map(readKey) } : {}), ...(add.length ? { sync_keys_add: add } : {}),
           ...(flags['remove-sync-key'] ? { sync_keys_remove: list(flags['remove-sync-key']) } : {}),
@@ -945,14 +945,13 @@ function homeOf(settings) {
   return { forge: settings.forge ?? 'github', host };
 }
 
-/** `--ci-identity` (R-BTN-93): none, github-actions, or a GitLab issuer (`gitlab-mirror:` when its
- *  mirror posts with the same identity). */
+/** `--ci-identity` (R-BTN-93): none, github-actions, or a GitLab issuer. */
 function ciIdentity(v) {
   if (v === 'none') return null;
   if (v === 'github-actions') return { kind: 'github-actions' };
-  const m = /^gitlab(-mirror)?:(https:\/\/.+)$/.exec(v);
-  if (m) return { kind: 'gitlab-ci', issuer: m[2], mirror: !!m[1] };
-  throw new Error(`--ci-identity: none, github-actions, gitlab:<issuer> or gitlab-mirror:<issuer>, not ${v}`);
+  const m = /^gitlab:(https:\/\/.+)$/.exec(v);
+  if (m) return { kind: 'gitlab-ci', issuer: m[1] };
+  throw new Error(`--ci-identity: none, github-actions, gitlab:<issuer>, not ${v}`);
 }
 
 function grantBody(flags, readKey, extra) {

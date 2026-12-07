@@ -158,6 +158,13 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
   `outbox.forge-check` without rewriting stored versions or their hashes). The conclusions map no
   longer gates arrivals. R-BTN-10 confirmation and R-BTN-189 guarantees are unchanged. R-BTN-153
   remains a compatibility entry for live citations until B-290 retires the section.
+- **2026-12-05 — B-492: retire the git mirror.**
+  Rules changed: R-BTN-12, R-BTN-15, R-BTN-17, R-BTN-36, R-BTN-47, R-BTN-57, R-BTN-73, R-BTN-88, R-BTN-93, R-BTN-94, R-BTN-95, R-BTN-127, R-BTN-149, R-BTN-156, R-BTN-179, R-BTN-186, R-BTN-188, R-BTN-193.
+  The event feed, foreign-claim route, workflow dispatch, mirror credentials and seal cursor are gone.
+  Retention keeps the archive format and only prunes archived events, leaving the sequence watermark.
+  The policy reader drops the retired ref writer without rewriting historical versions or hashes.
+  Cutover, shadow mode and the database cleanup remain separate changes.
+
 - **2026-12-05 — R-BTN-369: a host-set git base; R-BTN-139: no witness comment (B-505, B-506).** Rule changed:
   R-BTN-369 (`BATON_<FORGE>_GIT_URL`, set with the other two: a remote under it names the forge's repository,
   and the CLI builds its git URLs under it; it said "Git's own transport is the host's git configuration's (a
@@ -4864,6 +4871,7 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 | Id | Title | Retired by | What replaced it |
 |---|---|---|---|
+| R-BTN-17 | mirror preconditions | B-492 | No mirror writes to git. |
 | R-BTN-41 | the review queue is bounded | this rewrite (2026-10-20) | `roadmap-pr`'s ranking code, in docs' `BATON_ROADMAP_PR_COURSE`; core counts `max_queue` (R-BTN-79) |
 | R-BTN-52 | hooks narrow and order; they never grant | R-BTN-98 (2026-10-16) | workers rank (`rank.mjs`); recommendations are gates plus the default order |
 | R-BTN-54 | the trust model, stated | R-BTN-98, R-BTN-102 (2026-10-16) | Baton runs no repository code; the machine key's trust (R-BTN-102); R-BTN-66 |
@@ -4894,6 +4902,8 @@ defined in docs' `BATON_ROADMAP_PR_COURSE` (check-spec's `COURSE_IDS`).
 
 | Id | What it tested | Retired by | Note |
 |---|---|---|---|
+| G-BTN-9 | mirror commits parse with the repository’s readers | B-492 | No mirror commits. |
+| G-BTN-41 | mirror notes do not identify holders | B-492 | No mirror notes. |
 | S-BTN-29 | hooks and probes | R-BTN-98 (2026-10-16) | G-BTN-84 covers no repository code in Baton |
 | S-BTN-35 | a claim during a hook call | R-BTN-98 (2026-10-16) | the one-transaction claim stays (G-BTN-1, G-BTN-2) |
 | S-BTN-46 | a decision reaches its owner through personal couriers | R-BTN-164 (2026-10-20) | `test/integration/S-BTN-46.decision-reaches-owner.test.ts` tests retired behaviour; S-BTN-131 replaces it |

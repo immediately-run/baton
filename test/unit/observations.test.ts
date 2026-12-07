@@ -2,7 +2,7 @@
 // one number outstanding per repository, each used once, a post refused whole unless its number
 // is the outstanding one and above the last accepted reading's.
 import { describe, it, expect, inject, beforeEach } from 'vitest';
-import { MIRROR_WORKFLOW_REF, observe, payload, register, rows, setClock, syncCall, syncToken, withCore, runnerCall, SYNC_REPO_PATH } from '../helpers';
+import { observe, payload, register, rows, setClock, syncCall, syncToken, withCore, runnerCall, SYNC_REPO_PATH } from '../helpers';
 import { checkPayload } from '../../src/core/board';
 
 const board = inject('board');
@@ -32,8 +32,6 @@ describe('POST /v1/sync/observation (R-BTN-62)', () => {
   });
 
   it('takes only the repository’s sync workflow, and each repository counts on its own', async () => {
-    const mirror = await observe(await syncToken({ job_workflow_ref: MIRROR_WORKFLOW_REF }));
-    expect(mirror.status).toBe(403);
     await withCore((c) => {
       c.registry.register({ id: 'ops', github: 'immediately-run/ops', default_branch: 'main', sync_workflow: '.github/workflows/baton-sync.yml' });
     });
