@@ -92,6 +92,21 @@ it('S-BTN-309 / B-442: dependency waits ignore large unrelated history but need 
   await expect(check()).rejects.toMatchObject({ type: 'error.transient', message: expect.stringContaining('GitHub exceeded the bounded PR list') });
 });
 
+it('S-BTN-309 / B-421: a reserved ticket-only proposal does not prevent dependency suspension', async () => {
+  const ask = { checkout: '/test', ticket: { id: 'B-166' } };
+  const head = 'baton-ticket/depends-B-166-10000000-0000-4000-8000-000000000001';
+  const sha = 'a'.repeat(40);
+  const read: PrExec = (cmd, args) => {
+    if (cmd === 'gh') return JSON.stringify([{ number: 42, state: 'open', head: { ref: head, sha, repo: { id: 1 } },
+      base: { repo: { id: 1 } }, updated_at: new Date(T0).toISOString() }]);
+    if (args[0] === 'ls-remote') return `${sha}\trefs/heads/${head}`;
+    if (args[0] === 'remote') return args.length === 1 ? 'origin' : 'https://github.com/org/home.git';
+    return args[0] === 'rev-parse' ? sha : '';
+  };
+  await expect(verifyNoDependencyWork(ask, dependencyGitState(ask.checkout, read), T0, read)).resolves.toBeUndefined();
+  expect(run([ticket('B-166')], [pr({ number: 42, head })])['B-166']).toMatchObject({ station: 'filed', next_leg: 'implement' });
+});
+
 it('S-BTN-64: the shipped course leaves models to the executor, and its agent legs need a class of one', () => {
   expect(validateCourse(CREATE_PR_COURSE)).toEqual([]);
   expect(CREATE_PR_COURSE.capability_types.inference).toMatchObject({ values: '^[a-z][a-z0-9-]{0,31}$', from: 'executor' });
@@ -100,7 +115,7 @@ it('S-BTN-64: the shipped course leaves models to the executor, and its agent le
     implement: ['inference:codegen-implement', 'runner:std:ticket-dependency.1'],
     fix: ['inference:codegen-implement', 'runner:ctx:claim-offered-leg.1'],
     merge: ['inference:codegen-implement', 'runner:result:finished-self-loop.1'],
-    'run-tests': ['runner:result:finished-self-loop.1'],
+    'run-tests': ['runner:result:finished-self-loop.1', 'runner:ctx:deadline-at.1', 'runner:ctx:runner-host.1', 'runner:std:host-flaky.1'],
     review: ['inference:review', 'runner:std:review-question.1'], 'review-resolution': ['inference:review'], archive: ['runner:claim-evidence'],
   });
 });

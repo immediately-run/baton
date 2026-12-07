@@ -10,7 +10,7 @@ import { makeKey, type TestKey } from '../lib/sshKeys';
 import { signed } from '../lib/fleet';
 import { DETAIL_MAX_BYTES, KEEP_AFTER_CLOSE_MS, detailJson } from '../../src/core/history';
 import { STALLED_AFTER_MS } from '../../src/core/blocks';
-import { checkDecisionAnswer } from '../../src/core/validate';
+import { checkDecisionAnswer, checkConditionResolve } from '../../src/core/validate';
 
 const T0 = Date.parse('2026-10-16T12:00:00Z');
 const MIN = 60_000;
@@ -26,7 +26,7 @@ const discrepancies = async (local: string) => (await rows<{ detail_json: string
 /** A dashboard request under an administrator's session (Access alone is refused once
  *  administrator keys are configured, R-BTN-57). */
 const ui = async (path: string, body?: unknown) => sessionCall(await adminSession(admin), path, body === undefined ? {} : { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } });
-const decisions = (local: string) => rows<{ decision_id: string }>('SELECT decision_id FROM ticket_decisions WHERE ticket_id = ? ORDER BY decision_id', `docs:${local}`);
+const decisions = (local: string) => rows<{ decision_id: string }>("SELECT type AS decision_id FROM conditions WHERE ticket_id = ? AND outcome = 'open' ORDER BY type", `docs:${local}`);
 
 beforeEach(async () => {
   await setClock(T0);
@@ -168,15 +168,15 @@ describe('R-BTN-78: Baton’s own decisions', () => {
 
   it('park keeps the hold and closes the decision; lifting the hold any other way closes it too', async () => {
     await hold('A');
-    expect(await decisions('A')).toEqual([{ decision_id: 'baton:retries' }]);
-    expect((await keyCall(owner, '/v1/owner/docs/tickets/A/resolve', { decision: 'baton:retries', answer: 'park' })).status).toBe(200);
+    expect(await decisions('A')).toEqual([{ decision_id: 'baton.retries' }]);
+    expect((await keyCall(owner, '/v1/owner/docs/tickets/A/resolve', { restart: 'park' })).status).toBe(200);
     expect(await decisions('A')).toEqual([]);
     expect(await rows(`SELECT hold, hold_reason FROM ticket_overrides WHERE ticket_id = 'docs:A'`)).toEqual([{ hold: 1, hold_reason: 'non-retryable:capability' }]);
     // Held again by another failure after a lift, then lifted from the dashboard: the decision closes.
     expect((await ui('/v1/ui/overrides/docs:A', { hold: false })).status).toBe(200);
     await git.refresh(); // §6.7: claimable again only after a sync observed after the end
     await hold('A', 'vm-b');
-    expect(await decisions('A')).toEqual([{ decision_id: 'baton:retries' }]);
+    expect(await decisions('A')).toEqual([{ decision_id: 'baton.retries' }]);
     expect((await ui('/v1/ui/overrides/docs:A', { hold: false })).status).toBe(200);
     expect(await decisions('A')).toEqual([]);
   });
@@ -189,10 +189,10 @@ describe('R-BTN-78: Baton’s own decisions', () => {
     expect((await ui('/v1/ui/overrides/docs:H', { hold: true })).status).toBe(200);
     await setClock(T0 + STALLED_AFTER_MS);
     await tick();
-    expect(await decisions('B')).toEqual([{ decision_id: 'baton:stalled' }]);
+    expect(await decisions('B')).toEqual([{ decision_id: 'baton.stalled' }]);
     expect(await decisions('P')).toEqual([]);
     expect(await decisions('H')).toEqual([]);
-    expect((await keyCall(owner, '/v1/owner/docs/tickets/B/resolve', { decision: 'baton:stalled', answer: 'retry' })).status).toBe(200);
+    expect((await keyCall(owner, '/v1/owner/docs/tickets/B/resolve', { restart: 'retry' })).status).toBe(200);
     expect(await decisions('B')).toEqual([]);
     expect(await rows(`SELECT waiting_since FROM ticket_next_legs WHERE ticket_id = 'docs:B'`)).toEqual([{ waiting_since: T0 + STALLED_AFTER_MS }]);
     await setClock(T0 + 2 * STALLED_AFTER_MS - MIN);
@@ -200,8 +200,8 @@ describe('R-BTN-78: Baton’s own decisions', () => {
     expect(await decisions('B')).toEqual([]);
     await setClock(T0 + 2 * STALLED_AFTER_MS);
     await tick();
-    expect(await decisions('B')).toEqual([{ decision_id: 'baton:stalled' }]);
-    expect((await keyCall(owner, '/v1/owner/docs/tickets/B/resolve', { decision: 'baton:stalled', answer: 'park' })).status).toBe(200);
+    expect(await decisions('B')).toEqual([{ decision_id: 'baton.stalled' }]);
+    expect((await keyCall(owner, '/v1/owner/docs/tickets/B/resolve', { restart: 'park' })).status).toBe(200);
     expect(await decisions('B')).toEqual([]);
     expect(await rows(`SELECT hold, hold_reason FROM ticket_overrides WHERE ticket_id = 'docs:B'`)).toEqual([{ hold: 1, hold_reason: 'parked' }]);
   });
@@ -215,9 +215,9 @@ describe('R-BTN-78: Baton’s own decisions', () => {
   });
 
   it('resolve refuses a decision that is not open, another repository’s ticket and a malformed answer', async () => {
-    expect((await keyCall(owner, '/v1/owner/docs/tickets/A/resolve', { decision: 'baton:retries', answer: 'retry' })).json.code).toBe('not-found');
-    expect((await keyCall(owner, '/v1/owner/docs/tickets/ops%3AA/resolve', { decision: 'baton:retries', answer: 'retry' })).json.code).toBe('invalid-params');
-    expect(checkDecisionAnswer({ decision: 'baton:stalled', answer: 'park' })).toEqual({ decision: 'baton:stalled', answer: 'park' });
+    expect((await keyCall(owner, '/v1/owner/docs/tickets/A/resolve', { restart: 'retry' })).json.code).toBe('not-found');
+    expect((await keyCall(owner, '/v1/owner/docs/tickets/ops%3AA/resolve', { restart: 'retry' })).json.code).toBe('invalid-params');
+    expect(checkConditionResolve({ restart: 'park' })).toMatchObject({ restart: 'park' });
     // B-110: any other decision id is a question the ticket's sync posted, answered with one of
     // its options (checked against the stored question by the route); its answer is an option id.
     expect(checkDecisionAnswer({ decision: 'R3-1', answer: 'retry' })).toEqual({ decision: 'R3-1', answer: 'retry', posted: true });

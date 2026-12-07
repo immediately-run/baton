@@ -48,6 +48,7 @@ export interface CourseEntry {
   branch_pattern?: string;
   previous_branch_pattern?: string;
   protocol_files?: string[];
+  test_rerun?: { timeout: string };
   /** Where the course comes from (B-33): `github/<owner>/<name>/<commit>/<course>`. The sync holds
    * the repository's course file to the source's, and places its tickets with the source's
    * station function. */
@@ -111,7 +112,7 @@ export function cliPin(): string {
 /** The `courses` entry `baton repo init` writes: every R-BTN-51 field, so a repository edits
  * them where the spec says rather than discovering them. Never `min_worker_version`: init
  * writes the new name only; the window is on the read (above). */
-export function courseEntry(b: BuiltIn): Required<Omit<CourseEntry, 'previous_branch_pattern' | 'source' | 'min_worker_version'>> {
+export function courseEntry(b: BuiltIn): Required<Omit<CourseEntry, 'previous_branch_pattern' | 'source' | 'min_worker_version' | 'test_rerun'>> {
   // B-311: a course with a reconcile leg needs a runner that hands it `displaced` and `evidence`.
   return { id: b.id, version: b.version ?? 1, min_runner_version: b.course.legs.reconcile ? (b.id === 'create-pr' ? 3 : 2) : b.id === 'create-pr' ? 2 : 1, skill: b.skill, step_kinds: Object.keys(b.course.legs), branch_pattern: DEFAULT_BRANCH_PATTERN, protocol_files: [] };
 }

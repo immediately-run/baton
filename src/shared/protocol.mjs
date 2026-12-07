@@ -68,6 +68,7 @@ const ctx = {
   ticket: [object({ id: string, home: string, path: nullable(string), version: string, file: string }, ['id', 'home']), all],
   'claim.id': [nullable(integer), all], 'claim.nonce': [nullable(string), all], 'claim.station': [nullable(string), all],
   'claim.offered_leg': [string, claim],
+  deadline_at: [number, claim, true], runner_host: [string, claim, true],
   leg: [string, all], run: [integer, all], run_id: [string, ['claim', 'replay'], true], passes: [integer, claim, true],
   snapshot: [object({ sha: string, path: array(object({ leg: string, reached: string }, ['leg', 'reached'])), next: array({}) }, ['sha', 'path', 'next']), all],
   sourced_course: [literal(true), all, true], sourced_course_id: [string, all, true], fetched_course: [object({ id: string, blobs: textMap }, ['id', 'blobs']), all, true],
@@ -92,10 +93,11 @@ const entry = (kind, name, schema, since = 'baseline', paths, conditional = fals
 });
 export const PROTOCOL = Object.freeze(Object.fromEntries([
   ...baselineStd.map((name) => entry('std', name, STD[`std:${name}@1`])),
-  ...['review-question', 'ticket-dependency'].map((name) => entry('std', name, STD[`std:${name}@1`], 1)),
+  ...['review-question', 'ticket-dependency', 'host-flaky'].map((name) => entry('std', name, STD[`std:${name}@1`], 1)),
   ...Object.entries(result).map(([name, schema]) => entry('result', name, schema, name === 'finished_self_loop' ? 1 : 'baseline')),
   ...Object.entries(channel).map(([name, schema]) => entry('channel', name, schema)),
-  ...Object.entries(ctx).map(([name, [schema, paths, conditional]]) => entry('ctx', name, schema, name === 'claim.offered_leg' ? 1 : 'baseline', paths, conditional)),
+  ...Object.entries(ctx).map(([name, [schema, paths, conditional]]) => entry('ctx', name, schema,
+    ['claim.offered_leg', 'deadline_at', 'runner_host'].includes(name) ? 1 : 'baseline', paths, conditional)),
 ].map((e) => [e.id, e])));
 
 export const protocolEntry = (id) => Object.hasOwn(PROTOCOL, id) ? PROTOCOL[id] : undefined;

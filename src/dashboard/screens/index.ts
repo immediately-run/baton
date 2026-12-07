@@ -21,7 +21,6 @@ export { OwnersScreen as 'repository/owners' } from './credentials/CredentialScr
 export { TokensScreen as 'repository/tokens' } from './credentials/CredentialScreens';
 export { McpKeysScreen as 'repository/mcp-keys' } from './credentials/CredentialScreens';
 export { SyncKeysScreen as 'repository/sync-keys' } from './credentials/CredentialScreens';
-export { CheckRunnersScreen as 'repository/check-runners' } from './credentials/CredentialScreens';
 export { PolicyScreen as 'repository/policy' } from './governance/GovernanceScreens';
 export { SettingsScreen as 'repository/settings' } from './governance/GovernanceScreens';
 export { BarsScreen as 'repository/bars' } from './governance/GovernanceScreens';

@@ -70,7 +70,10 @@
     "run-tests": {
       "requires": {
         "capabilities": [
-          "runner:result:finished-self-loop.1"
+          "runner:result:finished-self-loop.1",
+          "runner:ctx:deadline-at.1",
+          "runner:ctx:runner-host.1",
+          "runner:std:host-flaky.1"
         ]
       },
       "from": [

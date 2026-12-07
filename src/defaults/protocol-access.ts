@@ -4,10 +4,11 @@ import { TICKET_DEPENDENCY_SCHEMA } from '../core/decisionTypes';
 import { legProtocolIds } from './protocol-needs';
 import type { CloseCtx } from './pr-close';
 import type { ClaimAnswer, PostedDecisionAnswer } from '../shared/runner-wire';
+import { HOST_FLAKY_SCHEMA, type HostFlaky } from './host-flaky';
 
 
 export const FIX_START_SCHEMA = 'std:git.commit@1';
-type StdOutput = typeof REVIEW_QUESTION_SCHEMA | typeof TICKET_DEPENDENCY_SCHEMA | typeof FIX_START_SCHEMA;
+type StdOutput = typeof REVIEW_QUESTION_SCHEMA | typeof TICKET_DEPENDENCY_SCHEMA | typeof FIX_START_SCHEMA | typeof HOST_FLAKY_SCHEMA;
 export const matchesReviewQuestion = (output: Output): boolean => output.schema === REVIEW_QUESTION_SCHEMA;
 
 // The entry point receives the whole wire context (also handed off unchanged to overrides).
@@ -21,6 +22,8 @@ export interface LegWireCtx extends CloseCtx {
   snapshot?: { sha?: string };
   signed_control?: { overrides?: string; agent_command?: string; course?: string };
   signal?: AbortSignal;
+  deadline_at?: number;
+  runner_host?: string;
   run?: number;
   passes?: number;
   can_interact?: boolean;
@@ -46,7 +49,8 @@ function used(leg: string, id: string): void {
 }
 
 type ContextKey = 'checkout' | 'ticket' | 'leg' | 'run_id' | 'snapshot' | 'signed_control' | 'signal' | 'run' | 'passes'
-  | 'can_interact' | 'reads_only' | 'review_head' | 'review_store' | 'agent_activity' | 'replay' | 'sourced_course' | 'instructions';
+  | 'can_interact' | 'reads_only' | 'review_head' | 'review_store' | 'agent_activity' | 'replay' | 'sourced_course' | 'instructions'
+  | 'deadline_at' | 'runner_host';
 export function protocolCtx<K extends ContextKey>(leg: string, name: K, ctx: LegWireCtx, optional?: 'fallback'): LegWireCtx[K];
 export function protocolCtx(leg: string, name: 'claim.station' | 'claim.nonce' | 'claim.offered_leg', ctx: LegWireCtx): string | undefined;
 export function protocolCtx(leg: string, name: ContextKey | 'claim.station' | 'claim.nonce' | 'claim.offered_leg', ctx: LegWireCtx, optional?: 'fallback') {
@@ -65,6 +69,7 @@ export function protocolOutput(leg: string, id: StdOutput, name: string, value: 
 export const questionOutput = (value: unknown) => protocolOutput('create-pr/review', REVIEW_QUESTION_SCHEMA, 'review-question', value);
 export const dependencyOutput = (value: unknown) => protocolOutput('create-pr/implement', TICKET_DEPENDENCY_SCHEMA, 'implement-dependency', value);
 export const fixStartOutput = (name: string, value: unknown) => protocolOutput('create-pr/fix', FIX_START_SCHEMA, name, value);
+export const hostFlakyOutput = (value: HostFlaky) => protocolOutput('create-pr/run-tests', HOST_FLAKY_SCHEMA, 'host-flaky', value);
 
 export function standardCtx(leg: string, ctx: LegWireCtx) {
   // Lazy access records the paths the leg actually took, not every field it could read.
@@ -79,6 +84,8 @@ export function standardCtx(leg: string, ctx: LegWireCtx) {
     get pinnedSnapshot() { return protocolCtx(leg, 'snapshot', ctx); },
     get signedControl() { return protocolCtx(leg, 'signed_control', ctx, 'fallback'); },
     get abortSignal() { return protocolCtx(leg, 'signal', ctx); },
+    get deadlineAt() { return protocolCtx(leg, 'deadline_at', ctx, 'fallback'); },
+    get runnerHost() { return protocolCtx(leg, 'runner_host', ctx, 'fallback'); },
     get runNumber() { return protocolCtx(leg, 'run', ctx); },
     get passCount() { return protocolCtx(leg, 'passes', ctx, 'fallback'); },
     get interactive() { return protocolCtx(leg, 'can_interact', ctx, 'fallback'); },
