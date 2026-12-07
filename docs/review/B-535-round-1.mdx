@@ -1,0 +1,15 @@
+---
+title: B-535 review round 1
+description: Key-wide claim accounting at lease expiry and scenario coverage.
+---
+
+[Round 1](https://github.com/immediately-run/baton/pull/745#pullrequestreview-6230097816)
+reviewed `0db3843705d676b640517fbac4bb849cfa191b8b`. Verdict: changes.
+
+- [Blocking: lease expiry before reap](https://github.com/immediately-run/baton/pull/745#discussion_r4832433690).
+  Fixed the R-BTN-4 wording: all active claims count, including an expired sibling's claim
+  that can still renew. S-BTN-229 covers expiry at equality, renewal before reap, and room
+  after reap. No change to lease renewal, recovery, or fencing.
+- [Should-fix: refresh scenario rows](https://github.com/immediately-run/baton/pull/745#discussion_r4832433714).
+  The fix leg leaves the shared verification table alone. S-BTN-229, S-BTN-69 and S-BTN-373
+  already exercise the new assertions; R-BTN-4, R-BTN-117 and R-BTN-107 state the contracts.
