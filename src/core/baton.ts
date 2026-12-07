@@ -661,5 +661,6 @@ export class BatonCore {
   adminView() { return adminView(this); }
   grantsView(repo: string) { return grantsView(this, repo); }
   boardView(repo: string, granted: string[] | null = null, sessionLink = hiddenSessionLink) { return boardView(this, repo, granted, sessionLink); }
+  get boardProjection() { return this.ports.boardProjection; }
   stateView() { return stateView(this); }
 }
