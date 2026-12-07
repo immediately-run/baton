@@ -16,8 +16,10 @@ is `active` until it ends `completed`, `released` or `reaped`.
   - the runner's **`concurrency`**, counting only claims held by that runner. Its heartbeat
     declares it (§8.1): an integer from 0 to 32, default
     1, the runner's own statement of what its host can run. Zero takes no new claims;
-  - the claiming repository's grant's **`max_claims`**, counting claims held by all live runners
-    of the claiming key. This is the owner's ceiling, set with the grant
+  - the claiming repository's grant's **`max_claims`**, counting active claims held by all runners
+    of the claiming key. A claim still counts after its runner's lease times out until the claim
+    ends or is reaped (§9.5): an unreaped session can still renew its lease, so elapsed time alone
+    does not free room. This is the owner's ceiling, set with the grant
     itself (`owner grant add` and `admin grant add`, `--max-claims`, R-BTN-58): 1 to 32, default
     1 for a new grant. A key no grant binds (a bearer or seed key) has 1.
 

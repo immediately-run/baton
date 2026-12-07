@@ -76,6 +76,36 @@ describe('S-BTN-229: a runner holds several claims, up to R-BTN-4\'s bound', () 
     expect(second.json.claim_id).not.toBe(first.json.claim_id);
   });
 
+  it('counts an expired sibling claim until it is reaped', async () => {
+    const lease = 900_000;
+    const a = await register('vm-a', { session_name: 'first', capabilities: CAPS, lease_timeout_s: lease / 1000 });
+    const b = await register('vm-a', { session_name: 'second', capabilities: CAPS });
+    await grantRunnerConcurrency(a.id, 1);
+    const first = await claimItem('vm-a', a.secret);
+    expect(first.status).toBe(200);
+    const otherTicket = { ticket_id: 'docs:R3-9003' };
+    expect(first.json.ticket_id).not.toBe(otherTicket.ticket_id);
+    const refused = { status: 409, json: { rule: 'max-claims', held: 0, key_held: 1, max_claims: 1 } };
+
+    await setClock(T0 + lease - 1);
+    expect(await claimItem('vm-a', b.secret, otherTicket)).toMatchObject(refused);
+    await setClock(T0 + lease);
+    expect(await claimItem('vm-a', b.secret, otherTicket)).toMatchObject(refused);
+    expect(await claimRow(first.json.claim_id)).toMatchObject({ status: 'active' });
+
+    const renewed = await beat('vm-a', a.secret, { session_name: 'first', capabilities: CAPS, lease_timeout_s: lease / 1000 });
+    expect(renewed.json.claims).toEqual([expect.objectContaining({ id: first.json.claim_id })]);
+
+    await setClock(T0 + 2 * lease - 1);
+    await tick();
+    expect(await claimRow(first.json.claim_id)).toMatchObject({ status: 'active' });
+    await setClock(T0 + 2 * lease);
+    await tick();
+    expect(await claimRow(first.json.claim_id)).toMatchObject({ status: 'reaped' });
+    expect(await beat('vm-a', a.secret, { session_name: 'first', capabilities: CAPS })).toMatchObject({ json: { code: 'runner-reaped' } });
+    expect((await claimItem('vm-a', b.secret, otherTicket)).status).toBe(200);
+  });
+
   it('one claim\'s force-reap fences that claim alone; the fenced list clears it; silence reaps every claim', async () => {
     const a = await register('vm-a', { concurrency: 2, capabilities: CAPS });
     await grantRunnerConcurrency(a.id, 2);
