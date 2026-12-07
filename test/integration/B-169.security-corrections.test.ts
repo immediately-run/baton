@@ -8,6 +8,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { call as hostCall } from '#host';
 import { adminSession, keyCall, ORIGIN, rows, setAdminKeys, setClock, sessionCall, withCore } from '../helpers';
+import { seedLegacyCheckSettings } from '../lib/legacyCheckSettings';
 import { makeKey, signedRequest, type TestKey } from '../lib/sshKeys';
 import { MAX_DELIVERY } from '../../src/core/webhook';
 
@@ -76,12 +77,7 @@ describe('B-169 the security review’s corrections', () => {
     expect(versions).not.toHaveLength(0);
 
     await withCore((c) => {
-      const { store } = c;
-      store.exec('DELETE FROM _baton_migrations WHERE id = 174');
-      store.exec("ALTER TABLE repositories ADD COLUMN checks TEXT NOT NULL DEFAULT '{}'");
-      store.exec('ALTER TABLE instance_settings ADD COLUMN check_app_id TEXT');
-      store.exec("UPDATE repositories SET checks = ?, scope_policy = 'hold' WHERE id = 'ops'", '{"check":{"conclusions":{"passed":"success","failed":"failure"}}}');
-      store.exec('UPDATE instance_settings SET check_app_id = ?, link_hosts = ?, session_hosts = ? WHERE id = 1', '12345', '["links.example"]', '[]');
+      seedLegacyCheckSettings(c.store, 'ops');
       c.migrate();
     });
 
