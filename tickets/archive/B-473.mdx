@@ -1,12 +1,12 @@
 ---
 id: B-473
-status: deferred
+status: done
 topics: [baton]
 owns: {}
 prs: []
 title: "B-473 — npm test fails when Baton's own create-pr legs differ from the standard ones outside declared overrides"
 depends_on: []
-updated: 2026-12-03
+updated: 2026-12-07
 tags: [roadmap-item]
 project: baton
 order: 83
@@ -14,9 +14,9 @@ description: "The committed standard-<id> trees are already compared byte for by
 repos: [baton]
 ---
 
-**Brief:** the owner, 2026-12-03 (in a Claude Code session on bering), on PRs that change `.baton/` and need a hand merge, and a fix pushed after the approval that voids it: "This seems like a general, potentially recurring problem … What's the systematic fix?" (as quoted in the supervisor's handoff, `docs/plans/handoff-2026-12-03-baton-pr-landing.mdx`, #612). This ticket is fix A of that handoff. **The owner has not said yes to it yet.**
+**Brief:** the owner, 2026-12-03 (in a Claude Code session on bering), on PRs that change `.baton/` and need a hand merge, and a fix pushed after the approval that voids it: "This seems like a general, potentially recurring problem … What's the systematic fix?" (as quoted in the supervisor's handoff, `docs/plans/handoff-2026-12-03-baton-pr-landing.mdx`, #612). This ticket is fix A of that handoff. **Closed unbuilt, superseded by [B-526](../B-526.mdx)** (the owner, 2026-12-07: yes to the recommendation).
 
-**Spec:** [BATON_SPEC §5.8](../spec/BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../spec/BATON_SPEC/05-courses.md#sec-5-8), the standard courses), [R-BTN-134](../spec/BATON_SPEC/05-courses.md#sec-5-1) (a course is what its source names), [S-BTN-105](../spec/BATON_SPEC/15-verification.md#scenarios).
+**Spec:** [BATON_SPEC §5.8](../../spec/BATON_SPEC/05-courses.md#sec-5-8) ([R-BTN-131](../../spec/BATON_SPEC/05-courses.md#sec-5-8), the standard courses), [R-BTN-134](../../spec/BATON_SPEC/05-courses.md#sec-5-1) (a course is what its source names), [S-BTN-105](../../spec/BATON_SPEC/15-verification.md#scenarios).
 
 **Depends on:** none. **Related:** B-474 (the merge stub's owner question for a control-path PR, whose preflight includes this gate), B-475 (carrying an approval over a rebuild), B-404 (#587, which changes this home's course again), B-377 (#594, the case that showed the gap).
 
@@ -75,3 +75,5 @@ The gate reads only the checkout and adds no input to Baton. It can only fail a 
 ## Status
 
 _filed 2026-12-03 as `deferred`: it waits for the owner's yes to proceed. The owner asked "What's the systematic fix?" (2026-12-03), and this is part A of the answer proposed in `docs/plans/handoff-2026-12-03-baton-pr-landing.mdx`. When the owner agrees, set `status: available`. The id is the next free number by the scan of `tickets/`, `tickets/archive/`, the open PRs and every branch's commit subjects (B-472 was the highest)._
+
+_2026-12-07: closed unbuilt. [B-526](../B-526.mdx) (#722) regenerates Baton's own create-pr legs with the standard ones and fails `npm test` when they differ outside `adjudicate.md`, `merge.md` and `review.md` — this ticket's gate. The owner took the recommendation to close it as superseded._
