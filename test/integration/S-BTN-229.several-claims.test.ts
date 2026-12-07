@@ -59,6 +59,23 @@ describe('S-BTN-229: a runner holds several claims, up to R-BTN-4\'s bound', () 
     expect(await claimItem('vm-b', b.secret)).toMatchObject({ status: 409, json: { rule: 'max-claims', held: 0, concurrency: 0 } });
   });
 
+  it('shares the grant ceiling across sessions and frees room when a sibling claim ends', async () => {
+    const a = await register('vm-a', { session_name: 'first', capabilities: CAPS });
+    const b = await register('vm-a', { session_name: 'second', capabilities: CAPS });
+    expect(a.id).not.toBe(b.id);
+    await grantRunnerConcurrency(a.id, 1);
+    const first = await claimItem('vm-a', a.secret);
+    expect(first.status).toBe(200);
+    const refused = { status: 409, json: { rule: 'max-claims', held: 0, key_held: 1, max_claims: 1 } };
+    expect(await claimItem('vm-a', b.secret)).toMatchObject(refused);
+    const next = await claimItem('vm-a', b.secret, { ticket_id: 'docs:R3-9003' });
+    expect(next).toMatchObject(refused);
+    expect((await owner(`/v1/ui/claims/${first.json.claim_id}/reap`, { confirm: true })).status).toBe(200);
+    const second = await claimItem('vm-a', b.secret);
+    expect(second.status).toBe(200);
+    expect(second.json.claim_id).not.toBe(first.json.claim_id);
+  });
+
   it('one claim\'s force-reap fences that claim alone; the fenced list clears it; silence reaps every claim', async () => {
     const a = await register('vm-a', { concurrency: 2, capabilities: CAPS });
     await grantRunnerConcurrency(a.id, 2);
