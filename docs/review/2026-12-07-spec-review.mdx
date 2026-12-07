@@ -117,6 +117,18 @@ intervention, an order inversion, a course deviation or idle capacity, or leaves
 | 45 | gap | P | 01:54, 01:65-68, 13:31; 06:289; 06:58 | R-BTN-33's stored-text exceptions omit a question's text (300 characters from an output) and person-need text (128 characters), both stored and served. Week. | Add both, with their bounds. |
 | 46 | stale-reference | P | `docs/context/human-intent.mdx:36, 179` against 12:726-727 | The page says every session counts as human today; R-BTN-185 says that is not built. | Correct the page. |
 
+## The owner's rulings
+
+The owner, 2026-12-07, on the three questions this review put to them:
+
+- **Row 34, a human-only key's scope:** "Scope to owned repos (Recommended)". R-BTN-181, §12.1 and §14 now admit a
+  `human_only` key as writer `human` only on a repository it is an owner of, or as a break-glass line.
+- **Row 24, a human's wrong-head merge:** "Pin the merge, flag misses (Recommended)". `human-merge` shows a merge pinned
+  to `H`; a merge of another head raises `baton.unreviewed-merge`; nothing reverts it. Recorded in the security proposal
+  and B-140, and removed from the open questions.
+- **Row 24, `bypass_actors` read access:** "Close it: your own credential (Recommended)". Recorded in the security
+  proposal and B-140, and removed from the open questions.
+
 ## Simpler shapes the rules already allow
 
 The routing reviewer counted the owner's taps per stuck ticket. One tap for a review that answers

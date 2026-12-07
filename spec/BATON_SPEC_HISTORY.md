@@ -18,6 +18,19 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 
 ## Changelog
 
+- **2026-12-07 — R-BTN-181: a human-only key writes as `human` only on a repository it owns; two open questions closed.**
+  Rules changed: R-BTN-181 (§12.1's human-only row, *Writers*, *A person's answer*), §14's attestations row; open questions.
+  A `human_only` key's attestation, a person's answer included, counts as writer `human` only on a repository the key is an
+  owner of, or as a break-glass line (R-BTN-188), as the approver entry and R-BTN-185's WebAuthn credential already required;
+  before, any human-only key of the tenant wrote one on every repository, against R-BTN-58's "owning one repository confers
+  nothing on another". The open question on a human's wrong-head merge is settled in the security proposal (B-140):
+  `human-merge` shows a merge pinned to `H` with the forge's expected-head parameter, a merge of another head raises
+  `baton.unreviewed-merge` (`notify`) and nothing reverts a human's merge. The open question on `bypass_actors` read access
+  is closed: `baton repo protect --check` runs with the person's own credential and no narrower permission is sought before
+  B-140. The owner's rulings, 2026-12-07, on the [2026-12-07 spec review](../docs/review/2026-12-07-spec-review.mdx):
+  "Scope to owned repos (Recommended)", "Pin the merge, flag misses (Recommended)", "Close it: your own credential
+  (Recommended)".
+
 - **2026-12-06 — A question for the owner is a person's leg (owner-question routing).**
   Rules changed: R-BTN-116, R-BTN-63, R-BTN-83, R-BTN-71, R-BTN-72, R-BTN-205, R-BTN-69, R-BTN-108, R-BTN-110, R-BTN-195, R-BTN-160, R-BTN-122, R-BTN-163, R-BTN-131.
   R-BTN-116: a person's leg's own `options`; `question_from`, a list of outputs the question is
