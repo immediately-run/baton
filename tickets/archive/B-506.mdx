@@ -2,8 +2,8 @@
 title: "B-506 — A ticket close posts no witness comment"
 id: B-506
 project: baton
-status: available
-updated: 2026-12-05
+status: done
+updated: 2026-12-07
 repos:
   - baton
 tags:
@@ -20,7 +20,7 @@ depends_on: []
 
 **Brief:** the owner, 2026-12-05 (in a Claude Code session), after a review of Fieldhouse's forge-gate tickets found that every leg's ticket close posts a commit comment the gate's route list refuses, so every close on a gated host would fail: "Baton stops posting (Recommended)".
 
-**Spec:** [BATON_SPEC §3.4](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4) ([R-BTN-139](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4), *Outputs on GitHub*: no comment vouches for an output, and the CLI posts none). Scenario [S-BTN-388](../spec/BATON_SPEC/15-verification.md#scenarios). FIELDHOUSE_SPEC R-FH-92 (*The API is an allowlist*).
+**Spec:** [BATON_SPEC §3.4](../../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4) ([R-BTN-139](../../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4), *Outputs on GitHub*: no comment vouches for an output, and the CLI posts none). Scenario [S-BTN-388](../../spec/BATON_SPEC/15-verification.md#scenarios). FIELDHOUSE_SPEC R-FH-92 (*The API is an allowlist*).
 
 **Depends on:** none.
 
@@ -40,7 +40,7 @@ No new input: it removes a write (the witness comment) and reads nothing new.
 
 ### Invariants
 
-- [R-BTN-139](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4): outputs reach Baton as their holder reports them; no comment vouches for one, and the close posts none.
+- [R-BTN-139](../../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-4): outputs reach Baton as their holder reports them; no comment vouches for one, and the close posts none.
 
 ### Exit criteria
 
@@ -52,3 +52,5 @@ No new input: it removes a write (the witness comment) and reads nothing new.
 _filed 2026-12-05, at the owner's choice above._
 
 _2026-12-06: available, https://github.com/immediately-run/baton/pull/717._
+
+_2026-12-07: done. #717 landed by hand as ad888fdd ([review round 2](../../docs/review/B-506-round-2.mdx))._
