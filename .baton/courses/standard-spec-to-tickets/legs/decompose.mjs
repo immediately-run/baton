@@ -3302,6 +3302,9 @@ function reviewFixAnswer(answers, previous) {
   return answer?.label && answer.answered_by ? { decision: answer.decision, option: answer.label, answered_by: answer.answered_by } : null;
 }
 
+// src/defaults/host-flaky.ts
+var HOST_FLAKY_SCHEMA = "std:host-flaky@1";
+
 // src/defaults/course-pr.ts
 var DEFAULT_BRANCH_PATTERN = "claude/{ticket}-*";
 var REVIEW_DEFAULTS_PATH = ".baton/courses/create-pr/review-defaults.json";
@@ -5237,9 +5240,6 @@ function rerunFile(cwd, script, file, bound, signal) {
     });
   });
 }
-
-// src/defaults/host-flaky.ts
-var HOST_FLAKY_SCHEMA = "std:host-flaky@1";
 
 // src/defaults/remote-slug.ts
 function remoteSlug(root, remote = "origin") {
