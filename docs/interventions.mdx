@@ -4661,3 +4661,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** The owner, 2026-12-07: "yes, run the sync dispatcher". GitHub fires baton-sync.yml's 15-minute schedule only every 5 to 9 hours, and Baton's own dispatch after an end does not fire on baton (B-541), so pushed ends sat unconfirmed until a hand dispatch
 - **Resolution:** syncwatch.sh, detached on bering: every 5 minutes it lists baton's tickets (main's CLI, tickets order) and, when one is unconfirmed or awaiting-sync and no sync started in the last 10 minutes, dispatches baton-sync.yml on main; each dispatch is logged to ~/factory/logs/syncwatch-20261207.log with the waiting tickets. Stops at the reboot; retire it when B-541 lands
 - **Autonomous handling:** Automated: the dispatches the owner approved on 2026-12-02, now on a timer
+
+## 2026-12-07 16:17 — Runner drained for the /tmp reboot
+
+- **Host:** bering
+- **Tickets:** B-521, B-400, B-534
+- **Why it was needed:** The owner, 2026-12-07: "yes, drain now", in place of waiting for B-521 to B-523, B-400 and B-371 (none was done; B-522 and B-523 wait on B-521's merge)
+- **Resolution:** One SIGTERM at 16:16:45 to the runner (PID 978493, session run-20261206-174944-r1); it logged draining. Legs in flight complete first: B-521 fix, B-400 run-tests, B-534 implement. The owner reboots after it exits; restart at concurrency 4 on the owner's word, with syncwatch.sh and #693's land
+- **Autonomous handling:** -
