@@ -4653,3 +4653,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** The owner, 2026-12-07, yes to drafting the GitHub changes and filing the tickets for the slow reboot drain. Found while drafting: CI's test:no-quint skips check:api (B-515 covers it); GitHub ran baton-sync.yml's */15 schedule only ten times since 2026-12-04, 5 to 9 hours apart, and Baton's own dispatch after an end did not fire
 - **Resolution:** #742 (for the owner, not merged): CI's and the deploy gate's suite steps set BATON_TEST_REPORT; the PR body proposes a ruleset on main (required test check, up to date or a merge queue) with its trade-offs. #743 merged under guard 0: B-541 (diagnose and fix sync dispatch after a pushed end; show the wait on the board) and B-542 (owner wind-down after named tickets). B-514 and B-515 already existed
 - **Autonomous handling:** -
+
+## 2026-12-07 16:12 — A sync dispatcher until B-541
+
+- **Host:** bering
+- **Tickets:** B-541
+- **Why it was needed:** The owner, 2026-12-07: "yes, run the sync dispatcher". GitHub fires baton-sync.yml's 15-minute schedule only every 5 to 9 hours, and Baton's own dispatch after an end does not fire on baton (B-541), so pushed ends sat unconfirmed until a hand dispatch
+- **Resolution:** syncwatch.sh, detached on bering: every 5 minutes it lists baton's tickets (main's CLI, tickets order) and, when one is unconfirmed or awaiting-sync and no sync started in the last 10 minutes, dispatches baton-sync.yml on main; each dispatch is logged to ~/factory/logs/syncwatch-20261207.log with the waiting tickets. Stops at the reboot; retire it when B-541 lands
+- **Autonomous handling:** Automated: the dispatches the owner approved on 2026-12-02, now on a timer
