@@ -1964,7 +1964,7 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       const pulls = [1, 2].map((number) => ({ number, state: 'open', head: { ref: `claude/A-1-${number}`, sha: tested, repo: { id: 1 } }, base: { repo: { id: 1 } } }));
       writeFileSync(join(bin, 'gh'), `#!/bin/sh\necho '${JSON.stringify(pulls)}'\n`, { mode: 0o755 });
       process.env.PATH = `${bin}:${path}`;
-      const home = { forge: 'github', path: 'example/home', webBase: 'https://github.com' };
+      const home = { forge: 'github', path: 'example/home', webBase: 'https://github.com/example/home' };
       const gateCtx = { ...ctx('pr-open'), forge_home: home, has_decide: true };
       const ask = await stub.run(gateCtx);
       expect(ask).toMatchObject({ reached: 'pr-open', next: 'decide', suspend: true, outputs: [{ name: 'gate-question', value: { question: expect.stringContaining('#1, #2') } }] });
