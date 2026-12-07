@@ -4530,6 +4530,6 @@ session's commands since 00:00 with this log and with GitHub.
 
 - **Host:** bering
 - **Tickets:** B-400, B-371
-- **Why it was needed:** The owner merged #729 (the answers for B-400 and B-371) so that Baton would record the tickets as human-written (R-BTN-194). After the push sync both read last_written_by {pusher: pusher-unknown} with no human; so does every ticket checked (B-506 too). R-BTN-194 needs a recorded push delivery for the commit (R-BTN-73) and a policy human_identity (R-BTN-188, default null): this deployment has neither, so no merge can mark a ticket human
+- **Why it was needed:** The owner merged #729 (the answers for B-400 and B-371) so that Baton would record the tickets as human-written (R-BTN-194). After the push sync both read `last_written_by {pusher: pusher-unknown}` with no human; so does every ticket checked (B-506 too). R-BTN-194 needs a recorded push delivery for the commit (R-BTN-73) and a policy human_identity (R-BTN-188, default null): this deployment has neither, so no merge can mark a ticket human
 - **Resolution:** Told the owner: setting the policy's human_identity and Baton's push-delivery recording are the owner's settings. B-400 is in fix; if its review raises the owner-decision finding again, land #666 by hand under the owner's (c)
 - **Autonomous handling:** -
