@@ -4469,3 +4469,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** Overnight (02:00 to 05:30): B-56 (reopened) and B-502 merged by their merge legs. B-394's merge leg declined approved, green #634 because it changes .baton/courses/ control paths; held non-retryable:blocked. B-400 and B-502 sat unconfirmed, B-504 awaiting-sync (its fix released leg-timeout a second time)
 - **Resolution:** Sync dispatched (success). #634 joins the hand-merge list after the queue, with #717; both need archiving their review rounds when closed
 - **Autonomous handling:** -
+
+## 2026-12-07 05:48 — Sync for B-400, B-505, B-371
+
+- **Host:** bering
+- **Tickets:** B-400, B-505, B-371
+- **Why it was needed:** All three unconfirmed. B-400's round-7 fix pushed nothing: its review keeps one finding open "until Baton records the owner's decision" on item 3, although the ticket now carries the owner's answer (a session-written line is not Baton's human record, R-BTN-194)
+- **Resolution:** Sync dispatched (success); all three ready. If B-400's review raises the same finding again, land #666 by hand under the owner's (c) of 2026-12-06
+- **Autonomous handling:** -
