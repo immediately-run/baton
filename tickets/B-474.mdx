@@ -5,8 +5,8 @@ topics: [baton]
 owns: {}
 prs: []
 title: "B-474 — The merge stub asks the owner to land a control-path PR, through create-pr's decide, instead of a declined merge"
-depends_on: [B-456, B-465, B-473, B-404]
-updated: 2026-12-05
+depends_on: [B-521, B-456, B-465, B-473, B-404]
+updated: 2026-12-07
 tags: [roadmap-item]
 project: baton
 order: 84
@@ -20,7 +20,7 @@ repos: [baton]
 
 **Depends on:**
 
-- B-521: create-pr's person leg `decide`, its `question_from` list and `std:owner-question@1` (filed in immediately-run/baton#711; added to `depends_on` once that lands).
+- B-521: create-pr's person leg `decide`, its `question_from` list and `std:owner-question@1` (filed in immediately-run/baton#711).
 - B-456: a merge that a person must land reaches `adjudicated` naming `decide`, its question from a `merge-question` output, bound to the head the merge run tested, spending no attempt.
 - B-465: the merge stub decides in code whether a head may merge, and the agent only closes.
 - B-473: the gate that makes "the home's legs equal the standard ones" part of the tests.
@@ -118,5 +118,7 @@ _filed 2026-12-03 as `deferred`: it waits for the owner's yes to proceed. The ow
 _2026-12-05: rewritten to build on B-456 (#574) instead of a separate `land` person leg, at the owner's word in a Claude Code session: "update B-474 in #613 to build on B-456". The stub raises B-456's `merge-owner` decision with `delegable: false`; the earlier (a)/(b) ending choice is settled by item 5._
 
 _2026-12-06: reworked onto create-pr's `decide`, as the owner decided for D7 of the owner-question routing proposal and B-456 now does (immediately-run/baton#711): the stub returns a `merge-question` output and names `decide` in place of B-456's posted `merge-owner` decision; `accept` is no permission for a control path. It depends on B-521 too, named in the body until #711 lands. Edited on this branch at the owner's word in the spec-amendment session._
+
+_2026-12-07: immediately-run/baton#711 landed, so B-521 moves into `depends_on`._
 
 _2026-12-06, later: a review of the rework found that `reconcile` cannot close the ticket while `decide` is queued (R-BTN-39), so B-404 is now a dependency, and that the head an `accept` admits is the run's recorded `head_sha`, not the question's text._
