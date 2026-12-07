@@ -190,11 +190,17 @@ export function checkOutsideNeed(v: unknown): v is OutsideNeed {
     && Object.keys(n).every((k) => k === 'kind' || k === 'text' || k === 'met');
 }
 
-export function checkNeedIndex(v: unknown): number {
-  if (!Number.isInteger(v) || (v as number) < 1 || (v as number) > OUTSIDE_NEEDS_MAX) {
-    bad('index', `must be an integer from 1 to ${OUTSIDE_NEEDS_MAX}`);
+export function checkNeedMet(v: unknown): { index: number; text: string } {
+  if (!isObj(v)) bad('body', 'must be an object');
+  const { index, text } = v as Record<string, unknown>;
+  if (typeof index !== 'number' || !Number.isInteger(index) || index < 1 || index > OUTSIDE_NEEDS_MAX) {
+    return bad('index', `must be an integer from 1 to ${OUTSIDE_NEEDS_MAX}`);
   }
-  return v as number;
+  const need = { kind: 'person', text };
+  if (!checkOutsideNeed(need)) {
+    return bad('text', 'must be valid person need text');
+  }
+  return { index, text: need.text };
 }
 
 const optional = <T>(v: unknown, check: (v: unknown) => T): T | undefined => (v === undefined || v === null ? undefined : check(v));

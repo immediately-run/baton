@@ -307,7 +307,7 @@ export const ACTIONS: Action[] = [
     id: 'owner.need-met', summary: 'Mark one declared person need met (one-based index).',
     effect: 'write', http: { method: 'POST', path: '/v1/owner/{repository}/tickets/{ticket}/needs/met' },
     callers: [OWNER],
-    input: { type: 'object', required: ['index'], properties: { index: { type: 'integer' } } },
+    input: { type: 'object', required: ['index', 'text'], properties: { index: { type: 'integer' }, text: { type: 'string' } } },
   },
   {
     id: 'ticket.resolve', summary: 'Resolve one open condition with a restart it offers.',

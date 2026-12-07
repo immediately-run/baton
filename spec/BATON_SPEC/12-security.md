@@ -616,8 +616,8 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     entry admitting `sync` is an answer in git, one admitting only `human`, `owner` or `member`
     is an answer in Baton (R-BTN-116). An attestation of a type Baton does not read is kept as evidence
     and recorded `arrival-unapplied` (R-BTN-39).
-  - The sync's `std:arrival@1` for a fact leg and its `std:evidence@1` are R-BTN-203's, admitted
-    only on a board a sync key or the CI identity posted. Its other
+  - R-BTN-203 decides which board credentials carry `std:decision@1`, `std:arrival@1` and
+    `std:evidence@1`. The other
     types, the holder's `std:arrival@1` and a deliverer's `std:effect@1` are
     [proposed](../proposals/security.md).
 - **R-BTN-192 (the fact reader).** `status: partly B-146 B-311` Where the policy admits no `sync` writer for `std:arrival@1`,

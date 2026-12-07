@@ -82,7 +82,7 @@
 //   baton owner -i KEY courier revoke REPO FINGERPRINT
 //   baton ticket resolve -i KEY TICKET RESTART [--condition ID]                (R-BTN-163)
 //   baton owner -i KEY resolve REPO TICKET DECISION OPTION   — a sync-posted decision's answer (B-110: review-rounds-3 round)
-//   baton owner -i KEY need met REPO TICKET INDEX             — acknowledge a person need (one-based)
+//   baton owner -i KEY need met REPO TICKET INDEX TEXT        — acknowledge a person need (one-based)
 //   baton owner -i KEY resolve REPO --decision baton.retries --all [--station S] [--since ISO-UTC] [--dry-run] retry|park
 //   baton admin -i KEY repos                                         (B-90: the registry — one signed request, one JSON answer)
 //   baton owner -i KEY grants REPO                    (B-90: the repository's owners, grants and settings, and the bars in force)
@@ -356,10 +356,10 @@ export function plan(role, argv, readKey = (p) => (/^(ssh|sk|ecdsa)-/.test(p) ? 
   }
   const [verb, ...targets] = rest;
   if (role === 'owner' && cmd === 'need' && verb === 'met') {
-    const { positional } = parseArgs(targets, ['json'], [], 3);
-    const [repo, ticket, index] = positional;
+    const { positional } = parseArgs(targets, ['json'], [], 4);
+    const [repo, ticket, index, text] = positional;
     return { method: 'POST', path: `${owner(need(repo, 'the repository'))}/tickets/${enc(need(ticket, 'the ticket'))}/needs/met`,
-      body: { index: numericId(index, 'need index') } };
+      body: { index: numericId(index, 'need index'), text: need(text, 'the exact need text') } };
   }
   if (role === 'admin' && cmd === 'claim' && ['reap', 'fence-clear', 'confirm', 'release'].includes(verb)) {
     const { flags, positional } = parseArgs(targets, ['json', 'yes'], [], 1);
