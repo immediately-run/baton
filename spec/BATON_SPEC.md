@@ -553,6 +553,7 @@ is stale. Never edit it by hand.
 | S-BTN-393 | retired check settings | [`15-verification.md`](BATON_SPEC/15-verification.md) |
 | S-BTN-394 | core asks the owner through a condition | [`15-verification.md`](BATON_SPEC/15-verification.md) |
 | S-BTN-395 | an end names the next leg (interim) | [`15-verification.md`](BATON_SPEC/15-verification.md) |
+| S-BTN-396 | GitHub GraphQL refusal | [`15-verification.md`](BATON_SPEC/15-verification.md) |
 
 ## Gates
 
