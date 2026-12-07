@@ -4573,3 +4573,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** The owner, 2026-12-07: "1-4 : I'll go with your recommendations, you may merge #693"
 - **Resolution:** (1) B-400 retried with main's CLI (ok); B-521 to be retried the same way if its fix leg blames main. (2) #693 (B-413) landing by hand: its first attempt stopped on a modify/delete conflict, B-413 having split spec/scenarios-pending.json into per-scenario files while main dropped S-BTN-388 (B-506 landed); resolve_pending.py keeps the split and removes S-BTN-388.json, and land.sh now calls it; suite running. (3) #613 updated: B-473 closed unbuilt and archived, superseded by B-526; B-474 and B-475 available, depending on B-526; main merged in, checks green; for the owner to merge. (4) The reboot drain waits for B-521 to B-523, B-400 and B-371, not B-524
 - **Autonomous handling:** -
+
+## 2026-12-07 10:24 — Main red under the gate since #694; fix in #733
+
+- **Host:** bering
+- **Tickets:** B-497, B-400, B-505, B-521, B-371
+- **Why it was needed:** B-505's fix leg (hand-off on #715) and B-400's and B-521's stopped blocked on two S-BTN-382 failures they reproduced on main. The supervisor's earlier check ran the test without BATON_TEST_REPORT and called it host load: wrong. With the variable set, as the run-tests gate sets it, both fail on main 591965fe: the stub hands a child suite a report path only when it has one, so the tests inherit the gate's. #694 (B-497), landed by hand this morning, brought the tests in; land.sh's suite set no report path
+- **Resolution:** #733 (test-only): the S-BTN-382 describe stubs BATON_TEST_REPORT empty before each test; create-pr-forge 56/56 with it set. Put to the owner to approve the hand-built merge. fulltest.sh now sets BATON_TEST_REPORT like the gate. After #733 lands: retry B-400, B-505, B-521 (and B-371 if it stops the same way)
+- **Autonomous handling:** -
