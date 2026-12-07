@@ -4701,3 +4701,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** The owner wants Spotter and the forge gate in one bering restart. The forge gate waits on FLDH-62 (stage 2) and baton B-269, which are not started, so Spotter is tried first on vltava2, drained since 2026-12-04, so bering needs no drain until it moves over
 - **Resolution:** At the owner's word, merged fieldhouse #106 (Spotter v0.1.0-rc.2 in the leg template; CI check and integration green; head fcf96a67, merge e505829b). Sent the vltava2-1202 session the trial plan: new executor checkout, ACP_SPOTTER_URL in host.env, template rebuild, E2B_LEG_SESSIONS at concurrency 1, non-test legs as FLDH-82's end-to-end host test. Bering unchanged
 - **Autonomous handling:** -
+
+## 2026-12-07 22:23 — Spotter trial started on vltava2 (reported by its session)
+
+- **Host:** vltava2
+- **Tickets:** FLDH-82, B-538
+- **Why it was needed:** Trying Spotter (fieldhouse #106) on vltava2, drained since 2026-12-04, before bering moves over in one restart
+- **Resolution:** At the owner's word (pins approved there): vltava2 rebooted about 21:13Z (/tmp now a btrfs subvolume on disk); the owner rebuilt the leg template from fieldhouse e505829b (21:20Z). Runner run-20261207-212250-r1 at concurrency 1: CLI f7a69036, executor sha256:04caa88b6516771622af6eefec85db1942a8f312bc88f9633d9a1a221f4b216d, E2B_LEG_SESSIONS=spotter, BATON_RUN_TESTS_TIMEOUT_S=3600; the startup log says autonomous opencode legs run under Spotter. No leg page (E2B_LEG_PAGE_TLS unset, no tailnet name), so the journal is checked in the archive only. First claim: B-538 implement
+- **Autonomous handling:** -
