@@ -575,6 +575,8 @@ interface PlaceInput {
   roundAnswers: RoundAnswer[];
   reviewFixes: number[];
   reviews: ReturnType<typeof recordedReviews>;
+  /** S-BTN-389: Baton's count when the review leg's allowance has been restarted. */
+  reviewRuns?: number;
   /** A verified merge conflict on the active home branch, newer than any recorded review. */
   pendingConflictReview?: boolean;
   questionFixes: number[];
@@ -633,7 +635,7 @@ function noPushPlacement(path: Step[], pr: PrFact, markers: GateMarker[], journa
   if (!marker || !lastGate || !pr.commits.some((c) => c.sha === fix.evidence)
     || content(marker.sha) !== content(lastGate.sha) || content(marker.sha) !== content(fix.evidence)
     || content(marker.sha) !== content(head) || (review.headSha && content(review.headSha) !== content(head))) return fallback();
-  const decision = fixQuestionDecision(path.filter((s) => s.leg === 'fix').length, blockingCount(review.body ?? ''), pr.url ?? null, rounds >= bounds.rounds);
+  const decision = fixQuestionDecision(path.filter((s) => s.leg === 'fix').length, blockingCount(review.body ?? ''), pr.url ?? null, (input.reviewRuns ?? rounds) >= bounds.rounds);
   switch (input.answers.get(decision.id)) {
     case 'park': return at('fixed', path, []);
     case 'fix': return at('fixed', path, [{ leg: 'fix', state: 'ready', waiting_on: null }]);
@@ -714,7 +716,7 @@ function placeOf(fact: PrFact, graph: PrGraph, bounds: PrBounds = boundsOf(graph
   // names the rounds spent, so an answer buys the round it was asked about. create-spec keeps
   // its own adjudicate, read from the line its close writes whenever the change rests at
   // `reviewed`, as before.
-  const spent = rounds >= bounds.rounds;
+  const spent = (input.reviewRuns ?? rounds) >= bounds.rounds;
   const answer = bounds.gate ? input.answers.get(`review-rounds-${rounds}`) : undefined;
   const fixed = last === 'fixed' || replacementAtReviewed;
   const reReview = last === 'fixed' && input.pendingConflictReview && graph.legs?.['review-resolution'] != null;
@@ -1070,6 +1072,7 @@ export function stationsPr(ctx: { tickets: SourceTicket[]; facts: PrFact[]; bran
       ? { station: recorded.station, path: recorded.path } : undefined;
     const input = {
       gate, commits, answers, roundAnswers, url, unreachable, reviewFixes, reviews, position, questionFix, questionFixes, pendingConflictReview,
+      reviewRuns: recorded?.run_counts?.review,
     };
     const fixedPlacement = position?.station !== 'fixed' || fact.state !== 'open' || pendingConflictReview ? undefined
       : open.length === 1 && home.length === 1 && home[0].sameRepository !== false

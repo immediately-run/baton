@@ -1,10 +1,10 @@
 // S-BTN-389 (R-BTN-116): the finishing advance queues a person and builds the question atomically.
 import { beforeEach, expect, it } from 'vitest';
-import { CREATE_PR_COURSE, stationsPr } from '../../src/defaults/course-pr';
+import { CREATE_PR_COURSE, stationsPr, type PrFact } from '../../src/defaults/course-pr';
 import { validateCourse } from '../../src/core/course';
 import { outsideWorkRecord } from '../../src/core/sync';
 import { answerPlan } from '../../cli/baton.mjs';
-import { advance, claimItem, course, cutover, endClaim, Git, INFERS, keyCall, placed, recommended, register, rows, setAdminKeys, setClock, SYNC_REPO_PATH, tick, ticket, withCore } from '../helpers';
+import { advance, claimItem, course, cutover, endClaim, evidenceFound, Git, INFERS, keyCall, placed, recommended, register, rows, setAdminKeys, setClock, SYNC_REPO_PATH, tick, ticket, withCore } from '../helpers';
 import { makeKey, type TestKey } from '../lib/sshKeys';
 
 const ordinaryLegs = Object.fromEntries(Object.entries(CREATE_PR_COURSE.legs).filter(([, leg]) => !('arrives' in leg) && !('reconciles' in leg)));
@@ -56,12 +56,14 @@ function answer(option: string) {
   return keyCall(owner, p.path, p.body);
 }
 
-async function postStandardPlacement() {
-  const outside = await withCore((core) => ({ sha: git.head!, ...outsideWorkRecord(core, 'docs', git.head) }));
-  const result = stationsPr({ tickets: [ticket('P')], facts: [], closed: new Set(),
-    graph: CREATE_PR_COURSE, baton: { outside } });
+async function postStandardPlacement(facts: PrFact[] = [], maxRuns = CREATE_PR_COURSE.legs.review.max_runs, confirmation?: ReturnType<typeof evidenceFound>) {
+  const baton = await withCore((core) => ({ ...core.claims.syncRecord('docs'), outside: { sha: git.head!, ...outsideWorkRecord(core, 'docs', git.head) } }));
+  const graph = { ...CREATE_PR_COURSE, legs: { ...CREATE_PR_COURSE.legs, review: { ...CREATE_PR_COURSE.legs.review, max_runs: maxRuns } } };
+  const result = stationsPr({ tickets: [ticket('P', { repos: ['org/code'] })], facts, closed: new Set(),
+    repository: 'org/home', graph, baton });
   git.place('P', result.stations.P);
-  expect(await git.refresh()).toMatchObject({ status: 200 });
+  expect(await git.refresh(confirmation)).toMatchObject({ status: 200, ...(confirmation ? { confirmed: 1 } : {}) });
+  return result.stations.P;
 }
 
 it('validates the shipped uncapped person leg', () => {
@@ -100,26 +102,37 @@ it('takes the first matching output, refuses a run verdict while queued, and del
   expect(await move(fix.json.claim_id, { reached: 'fixed', leg: 'review' })).toMatchObject({ status: 200, json: { run: 1 } });
 });
 
-it('retest starts the gate first and restarts the full review allowance, even before the limit', async () => {
+it.each([1, 2])('retest schedules a fresh review after the gate (limit %i)', async (maxRuns) => {
   git.registry = [course(3, 3, { id: 'create-pr', course: { ...CREATE_PR_COURSE, legs: { ...ordinaryLegs,
-    review: { ...CREATE_PR_COURSE.legs.review, max_runs: 2 },
+    review: { ...CREATE_PR_COURSE.legs.review, max_runs: maxRuns },
   } } })];
+  const url = 'https://github.com/org/code/pull/12#issuecomment-34';
+  const facts: PrFact[] = [{ number: 12, repository: 'org/code', head: 'claude/P-test', state: 'open', pushedAt: T0,
+    checks: ['success'], reviews: [{ url, author: 'reviewer', state: 'CHANGES_REQUESTED', submittedAt: T0 }] }];
   const claim = await start('review');
-  expect(await move(claim, { reached: 'reviewed', next: 'decide', outputs: [reviewQuestion] })).toMatchObject({ status: 200 });
+  expect(await move(claim, { reached: 'reviewed', next: 'decide', evidence: url, outputs: [reviewQuestion] })).toMatchObject({ status: 200 });
   expect(await end(claim, 'reviewed')).toMatchObject({ status: 200 });
   expect(await answer('retest')).toMatchObject({ status: 200, json: { reached: 'fixed', deferred: true } });
   expect(await position()).toMatchObject({ next_leg: 'decide' });
   expect(await git.post()).toMatchObject({ status: 200, confirmed: 1 });
   await tick();
-  await postStandardPlacement();
-  expect(await position()).toMatchObject({ station: 'fixed', next_leg: 'run-tests' });
+  expect(await postStandardPlacement(facts, maxRuns)).toMatchObject({ station: 'fixed', next_leg: 'run-tests' });
   expect(await rows('SELECT leg, cause, path_len FROM run_restarts WHERE ticket_id = ?', 'docs:P')).toEqual([{ leg: 'review', cause: 'grant', path_len: 2 }]);
   const gate = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:P' });
   expect(gate).toMatchObject({ status: 200 });
   expect(await move(gate.json.claim_id, { leg: 'run-tests' })).toMatchObject({ status: 200 });
-  expect(await move(gate.json.claim_id, { reached: 'fixed', leg: 'review' })).toMatchObject({ status: 200, json: { run: 1 } });
-  expect(await move(gate.json.claim_id, { reached: 'reviewed', leg: 'review' })).toMatchObject({ status: 200, json: { run: 2 } });
-  expect(await move(gate.json.claim_id, { reached: 'reviewed', leg: 'review' })).toMatchObject({ status: 409, json: { rule_code: 'max-runs' } });
+  const gateEvidence = 'a'.repeat(40);
+  expect(await endClaim('vm-a', runner.secret, gate.json.claim_id, { end_reason: 'suspended:fixed', reached: 'fixed', finished_self_loop: true, ended_at_sha: gateEvidence })).toMatchObject({ status: 200 });
+  expect(await postStandardPlacement(facts, maxRuns, evidenceFound(gate.json.claim_id, gateEvidence, 'P'))).toMatchObject({ station: 'fixed', next_leg: 'review' });
+  await tick();
+  expect(await position()).toMatchObject({ station: 'fixed', next_leg: 'review' });
+  const review = await claimItem('vm-a', runner.secret, { ticket_id: 'docs:P' });
+  expect(review, JSON.stringify(review.json)).toMatchObject({ status: 200 });
+  expect(await move(review.json.claim_id, { leg: 'review' })).toMatchObject({ status: 200, json: { run: 1 } });
+  for (let run = 2; run <= maxRuns; run++) {
+    expect(await move(review.json.claim_id, { reached: 'reviewed', leg: 'review' })).toMatchObject({ status: 200, json: { run } });
+  }
+  expect(await move(review.json.claim_id, { reached: 'reviewed', leg: 'review' })).toMatchObject({ status: 409, json: { rule_code: 'max-runs' } });
   const soak = await withCore((core) => core.soak.of('docs', { from: T0, to: T0 + 60_000, max_idle_share: 1, max_stale_hours: 1 }));
   expect(soak.total.course.deviations).not.toContainEqual(expect.objectContaining({ code: 'max-runs' }));
 });

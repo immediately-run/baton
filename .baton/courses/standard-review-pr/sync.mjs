@@ -577,7 +577,7 @@ function noPushPlacement(path, pr, markers, journal, input, bounds) {
   }));
   const content = contentHeads(pr.commits, markers, prepared);
   if (!marker || !lastGate || !pr.commits.some((c) => c.sha === fix.evidence) || content(marker.sha) !== content(lastGate.sha) || content(marker.sha) !== content(fix.evidence) || content(marker.sha) !== content(head) || review.headSha && content(review.headSha) !== content(head)) return fallback();
-  const decision = fixQuestionDecision(path.filter((s) => s.leg === "fix").length, blockingCount(review.body ?? ""), pr.url ?? null, rounds >= bounds.rounds);
+  const decision = fixQuestionDecision(path.filter((s) => s.leg === "fix").length, blockingCount(review.body ?? ""), pr.url ?? null, (input.reviewRuns ?? rounds) >= bounds.rounds);
   switch (input.answers.get(decision.id)) {
     case "park":
       return at("fixed", path, []);
@@ -630,7 +630,7 @@ function placeOf(fact, graph, bounds = boundsOf(graph), pending = false, input =
   const last = position?.station ?? path.at(-1).reached;
   const verdict = bounds.gate ? input.reviews.current.at(-1) : verdictsOf(fact).at(-1);
   const replacementAtReviewed = bounds.gate && isReplacementAtReviewed(last, input.reviews);
-  const spent = rounds >= bounds.rounds;
+  const spent = (input.reviewRuns ?? rounds) >= bounds.rounds;
   const answer = bounds.gate ? input.answers.get(`review-rounds-${rounds}`) : void 0;
   const fixed = last === "fixed" || replacementAtReviewed;
   const reReview = last === "fixed" && input.pendingConflictReview && graph.legs?.["review-resolution"] != null;
@@ -900,7 +900,8 @@ function stationsPr(ctx) {
       position,
       questionFix,
       questionFixes,
-      pendingConflictReview
+      pendingConflictReview,
+      reviewRuns: recorded?.run_counts?.review
     };
     const fixedPlacement = position?.station !== "fixed" || fact.state !== "open" || pendingConflictReview ? void 0 : open.length === 1 && home.length === 1 && home[0].sameRepository !== false ? noPushPlacement(position.path, home[0], counted.get(home[0]), journal, input, bounds) : gate !== "red" && home.length === 1 && position.path.at(-1)?.leg === "fix" && journal[0]?.leg === "fix" && fixStart(journal[0]) ? at("fixed", position.path, [{ leg: "run-tests", state: "ready", waiting_on: null }]) : void 0;
     const placed = (fact.state === "open" ? questionPlacement : void 0) ?? fixedPlacement ?? placeOf(fact, graph, bounds, false, input);
