@@ -4485,3 +4485,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** The owner, 2026-12-07: "Please expedite B-521 - B-524"; yes to a PR with the B-400 and B-371 answers; /tmp moved to SSD, effective at a reboot: drain the runner once B-400, B-371 and B-521 to B-524 are done
 - **Resolution:** #728 tags B-521 to B-524 EXPEDITE with orders 1 to 4; it merges between #694 and #696 under a queue hold (queue.hold, checked by land.sh at start), so no suite restarts. #729 records both answers on main for the owner's own merge (a runner login's line is a claim, R-BTN-194). Helpers copied to ~/factory/supervisor-scripts-1207 before the reboot clears the tmpfs. B-524 also depends on B-456 (held blocked), B-465 (closed at fixed) and a sync pin move; asked the owner
 - **Autonomous handling:** -
+
+## 2026-12-07 06:19 — #694 (B-497) landed by hand; #728 expedites B-521 to B-524
+
+- **Host:** bering
+- **Tickets:** B-497, B-521, B-522, B-523, B-524
+- **Why it was needed:** The owner's "please merge these PRs" (2026-12-06) and "Please expedite B-521 - B-524" (2026-12-07)
+- **Resolution:** #694's suite green at one worker on fd8d40e9 (main 0d3e6ba1 merged in, Baton's create-pr legs synced in the merge commit, dashboard bundle built), merged under guard 0 as 124e0a9b (06:19); it also covers the commits landed earlier with a possibly stale bundle. #728 merged at once after it, under the queue hold; the hold released and the queue goes on with #696
+- **Autonomous handling:** -
