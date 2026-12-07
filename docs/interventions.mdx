@@ -4717,3 +4717,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-539 merged. B-371's merge leg met a moved main and exhausted (held). B-532's review agent went idle with no verdict (held contract-output). B-521's merge leg declined #731 as expected (.baton/ files); its round-3 review approved fbf59fc4, but #731's CI test fails: defaults-cli.test.ts "the run-tests stub runs the script itself …" runs a real gh api repos/example/home/pulls. Reproduced locally on #731's head and on its merge with main, with and without gh credentials; it passes on main 065ad5bb. The run-tests gate passed it (tested f5ae4ba6, same tree as fbf59fc4), so the gate's environment hides it. B-400 is blocked on decision baton:no-progress; B-531 and B-540 stopped on dependencies (implement-dependency-1)
 - **Resolution:** Retried B-371 and B-532 with main's CLI (new checkout climain-065ad5bb; f7a69036's CLI has no ticket resolve). Did not merge #731: the hand rule needs a green full suite. B-400, B-531, B-540 and B-521's route back to fix are the owner's
 - **Autonomous handling:** -
+
+## 2026-12-08 00:39 — Two-hourly check: B-371 and B-527 merge legs retried
+
+- **Host:** bering
+- **Tickets:** B-371, B-527, B-535, B-536, B-534, B-521, B-400, B-531, B-540
+- **Why it was needed:** B-535 merged. B-371's merge leg (after its 22:xx retry) ended blocked with #653 still open: the agent stopped mid-read (error.blocked), with no decline reason; #653's round-7 review approved its head 36efa3b9 and its last CI run (19:28Z) is still pending. B-527's merge leg stopped because the stub's tested refs had moved (held non-retryable:blocked). B-536's merge met a moved main (transient) and was reclaimed. B-534's implement released leg-timeout again and is backing off (attempt 2 of 3)
+- **Resolution:** Retried B-371 and B-527 with main's CLI. Still waiting on the owner: B-521 (#731's CI test red), B-400 (no-progress), B-531 and B-540 (dependency stops)
+- **Autonomous handling:** -
