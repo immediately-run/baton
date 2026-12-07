@@ -4685,3 +4685,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** The drain begun at 16:16 for the owner's /tmp-to-SSD reboot
 - **Resolution:** B-534's implement released leg-timeout at 180 minutes (filed; it retries after the restart); the runner exited 0 at 17:56 with no claim and no leg in flight. No sandbox legs left (hugepages free). syncwatch.sh still runs until the reboot. Restart at concurrency 4 on the owner's word
 - **Autonomous handling:** -
+
+## 2026-12-07 18:43 — After the reboot: no IPv4, then the runner restarted at concurrency 4
+
+- **Host:** bering
+- **Tickets:** B-521
+- **Why it was needed:** The owner rebooted bering at about 18:15 to move /tmp onto the SSD (now on the root filesystem). eno1 came up with IPv6 only: DHCPv4 got no lease (bering had 192.168.0.127 before), so the E2B orchestrator crash-looped ("panic: cannot find default gateway"). A reapply and a connection restart got no lease; an ip addr was flushed by NetworkManager
+- **Resolution:** The owner set eno1 static through nmcli (192.168.0.127/24, gateway 192.168.0.1; until netplan regenerates it at the next reboot, so the router's DHCP still needs fixing). E2B api and orchestrator healthy at 18:43; the runner started in tmux 0:1 runner-1 from start-runner-f7a69036-fhee7f5c9-c4.sh: session run-20261207-184313-r1, PID 53593, concurrency 4; it claimed B-521's run-tests first. syncwatch.sh restarted from ~/factory/supervisor-scripts-1207, listing tickets with the runner's CLI checkout
+- **Autonomous handling:** -
