@@ -23,7 +23,7 @@ import { hiddenSessionLink } from './links';
 import { Courses } from './courses';
 import { Observations } from './observations';
 import { Sequences } from './sequences';
-import { Webhooks } from './webhook';
+import { Webhooks, webhookRotation } from './webhook';
 import { dispatchToken, forgeSecrets } from './forgeSecrets';
 import { SyncWants } from './syncWants';
 import { Stats } from './stats';
@@ -322,6 +322,24 @@ export class BatonCore {
     this.store.transaction(() => this.queueSync({ repository, kind: 'sync', own: true }));
   }
 
+  /** R-BTN-136: report a staged rotation that expired without confirmation (S-BTN-339). */
+  private checkWebhookRotation(now: number): number | null {
+    const secret = this.ports.webhookSecret ? this.ports.webhookSecret() : this.ports.config.BATON_GITHUB_WEBHOOK_SECRET;
+    const stage = webhookRotation(secret);
+    const deadline = stage && stage !== 'invalid' && stage.until === null ? stage.pendingUntil : null;
+    const type = 'baton.webhook-rotation-expired';
+    if (deadline !== null && deadline <= now) {
+      for (const { id } of this.sql<{ id: string }>("SELECT id FROM repositories WHERE retired_at IS NULL AND forge = 'github'")) {
+        this.conditions.notifyCore(id, type, null, { expired_at: deadline || null });
+      }
+    } else {
+      for (const { repository_id } of this.sql<{ repository_id: string }>("SELECT repository_id FROM conditions WHERE type = ? AND outcome = 'open'", type)) {
+        this.conditions.closeCore(repository_id, type, null);
+      }
+    }
+    return deadline !== null && deadline > now ? deadline : null;
+  }
+
   /** Needs you (S-BTN-56): late syncs and mirrors, and dispatch or webhook secrets missing. */
   syncNeedsYou(now: number, repository?: string) {
     const config = this.ports.config;
@@ -441,6 +459,7 @@ export class BatonCore {
     // held for days past their leases). A reap that could not be written is reported after
     // everything else has run, so the tick's own work is never lost to it.
     let unreaped: string[] = [];
+    let webhookExpiry: number | null = null;
     try {
       const servingAt = this.now();
       const reaper = this.store.transaction(() => {
@@ -501,6 +520,8 @@ export class BatonCore {
         this.claims.flagUnconfirmed(this.now());
         this.notices.alarm();
         this.observations.alarm();
+        stage = 'webhook rotation';
+        webhookExpiry = this.checkWebhookRotation(now);
         stage = 'queue health';
         this.queueHealth.alarm(this.now());
         this.provenance.prune(this.now());
@@ -524,6 +545,7 @@ export class BatonCore {
       throw new Error(`the alarm's tick failed at ${stage} (its reaps committed): ${e instanceof Error ? e.message : String(e)}`, { cause: e });
     }
     this.flushDispatch();
+    await this.armBy(webhookExpiry);
     // Sampling uses the committed scheduling version, so an unchanged board can reuse its gates.
     const at = this.now();
     if (at < this.soakSampledAt || at - this.soakSampledAt >= ALARM_EVERY_MS) {

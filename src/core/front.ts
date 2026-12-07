@@ -152,8 +152,12 @@ function forgeNotify(req: Request): Promise<Answer> {
 function delivery(req: Request, env: Config, to: Forward): Promise<Answer> {
   return under('private', async () => {
     if (req.method !== 'POST') throw new BatonError('not-found', 'no such route');
-    const { body, rotation } = await verifyDelivery(req, env.BATON_GITHUB_WEBHOOK_SECRET, batonNow());
-    if (rotation) return new Response(null, { status: 204, headers: { 'X-Baton-Webhook-Rotation': rotation } });
+    const { body, rotation, pendingUntil } = await verifyDelivery(req, env.BATON_GITHUB_WEBHOOK_SECRET, batonNow());
+    if (rotation) {
+      const headers = new Headers({ 'X-Baton-Webhook-Rotation': rotation });
+      if (pendingUntil !== undefined) headers.set('X-Baton-Webhook-Pending-Until', String(pendingUntil));
+      return new Response(null, { status: 204, headers });
+    }
     let payload: unknown = null;
     try {
       payload = JSON.parse(new TextDecoder().decode(body));
