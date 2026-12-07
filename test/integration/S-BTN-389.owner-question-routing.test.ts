@@ -2,7 +2,7 @@
 import { beforeEach, expect, it } from 'vitest';
 import { CREATE_PR_COURSE } from '../../src/defaults/course-pr';
 import { answerPlan } from '../../cli/baton.mjs';
-import { advance, claimItem, course, cutover, endClaim, Git, INFERS, keyCall, placed, recommended, register, rows, setAdminKeys, setClock, tick, withCore } from '../helpers';
+import { advance, claimItem, course, cutover, endClaim, Git, INFERS, keyCall, placed, recommended, register, rows, setAdminKeys, setClock, SYNC_REPO_PATH, tick, withCore } from '../helpers';
 import { makeKey, type TestKey } from '../lib/sshKeys';
 
 const ordinaryLegs = Object.fromEntries(Object.entries(CREATE_PR_COURSE.legs).filter(([, leg]) => !('arrives' in leg) && !('reconciles' in leg)));
@@ -114,7 +114,7 @@ it.each([
 
 it.each([
   [{ ...gateQuestion, name: 'other' }],
-  [{ name: 'gate-question', schema: gateQuestion.schema, uri: `git:immediately-run/docs@${'a'.repeat(40)}:question.json` }],
+  [{ name: 'gate-question', schema: gateQuestion.schema, uri: `git:${SYNC_REPO_PATH}@${'a'.repeat(40)}:question.json` }],
 ])('keeps the course options without a matching inline output (%j)', async (output) => {
   const claim = await start('run-tests');
   expect(await move(claim, { reached: 'pr-open', next: 'decide', outputs: [output] })).toMatchObject({ status: 200 });
