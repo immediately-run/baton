@@ -397,7 +397,7 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     (R-BTN-45); the requested repository's report counts skipped offers from other repositories
     without naming them. Skipped offers are inversions unless Baton recorded an advice override.
     The read never refuses a claim. Before recording began, order is unmeasured.
-  - **Course** lists hand moves, off-graph or reconcile arrivals, starts past `max_runs`, and
+  - **Course** lists hand moves, off-graph or reconcile arrivals, starts past `max_runs` counted from the newest restart (R-BTN-63), and
     repeated ends of the same leg with the same observed head. Staleness uses all recorded
     position observations in each UTC bucket, including one carried in from before its start
     if it still covers time in the bucket. Each observation applies until the next observation

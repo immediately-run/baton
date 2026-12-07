@@ -62,6 +62,7 @@ export class LocalHost {
       store: opts.store,
       scheduler: this.scheduler,
       config: opts.config,
+      webhookSecret: opts.webhookSecret,
       archiveEvents: opts.archiveEvents,
       dispatch: {
         send: (target) => sendForgeDispatch(opts.config, target, this.core.now()),

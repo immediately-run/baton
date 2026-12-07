@@ -71,7 +71,7 @@ branch).
      `H` that finished at another of its outcomes (a run abandoned, released or reaped voids
      nothing); `std:review@1` supersedes per run id (B-146); no runner, key or domain is
      compared between writers and reviewers;
-   - `merge.checks: required`: a `std:checks@1` at `H`, or check runs whose workflow file is on the
+   - `merge.checks: required`: check runs whose workflow file is on the
      protected default branch with the same blob as at merge time, concluded `success` at `H`
      (never `neutral` or `skipped`, R-BTN-183);
    - ~~`authorship: signed`: every commit in every attested range signed by its leg's key;~~
@@ -81,8 +81,10 @@ branch).
      merge result plus each `merge-base --all` diff; a symlink, submodule or `.gitmodules` change
      refused; matched case-folded and NFC-normalised against `paths.protected` plus the computed
      floor (R-BTN-184);
-   - control paths as `paths.control` says: `human` ends the leg at `human-merge` and recognises
-     the human's merge from the forge; `approval` merges with a `std:approval@1`; `any` merges
+   - control paths as `paths.control` says: `human` ends the leg at `human-merge`, shows the human
+     a merge pinned to `H` (the forge's expected-head parameter), recognises the human's merge from
+     the forge, and raises `baton.unreviewed-merge` when the merged head is not `H`, reverting
+     nothing (the owner, 2026-12-07); `approval` merges with a `std:approval@1`; `any` merges
      as any path does;
    - tickets and goals, under `paths.tickets: approval`, only with a `std:approval@1` at `H` whose
      `paths` and `blobs` cover every protected path changed; a leg's own progress after `## Status`,
@@ -123,8 +125,8 @@ branch).
      (B-148).~~
 
    `--check <forge>` reads it back and says where it differs. On GitHub it needs the credential that
-   reads `bypass_actors`, which can also write rulesets: the person's own, never a runner's. Verify
-   whether a narrower GitHub App permission suffices.
+   reads `bypass_actors`, which can also write rulesets: the person's own, never a runner's. The
+   owner, 2026-12-07: no narrower permission is sought before this ticket.
 7. **Where it runs**: a GitHub Actions workflow on the default branch (its credential in an
    environment limited to the default branch, without reviewers), or a process on a host that holds
    the merge credential, which no leg's environment holds (§12.8, R-BTN-182). Where no agent session runs is the deployment's duty (FLDH-43).
@@ -193,3 +195,5 @@ _(2026-11-24: rules re-read: R-BTN-180, R-BTN-182, R-BTN-183, R-BTN-188, R-BTN-1
 _2026-12-01: `order` 1163 to 139: B-266 to B-268 wait on it for stage 2 (the owner, 2026-12-01, in a Claude Code session on bering: "Your recommendations for all 3", to the questions on [#470](https://github.com/immediately-run/baton/pull/470)). Re-read its **Waits on** line before building: R3-1266 is still `available` in its file._
 
 _(2026-12-06: rules re-read: R-BTN-131)_
+
+_(2026-12-07: rules re-read: R-BTN-183, R-BTN-182 — the [2026-12-07 spec review](../docs/review/2026-12-07-spec-review.mdx) PR: a `std:checks@1` never satisfies `merge.checks` (no writer is specified, as the security proposal says), and the trusted runner's REST reads carry R-BTN-369's token file to the gate while its writes use the push URL.)_

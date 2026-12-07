@@ -105,6 +105,8 @@ doorbell. Today Baton's only outbound act is a workflow dispatch, and runners wr
   in its path or on its branch — or it does not exist. This retired `markers.jsonl`
   (B-100) and shapes every course since; the audit that stated it is
   [`docs/review/parallel-collaboration-2026-10-22.mdx`](../review/parallel-collaboration-2026-10-22.mdx).
+  Pending scenarios each have their own file under `spec/scenarios-pending/`; the spec index
+  is generated locally by `npm run spec:index`, never committed.
 - **Several dozen parallel runners** — humans and agents — are the load the architecture
   is for, provided they work separate tickets.
 - **Parallelism is horizontal: many legs, each in its own session.** A runner may hold several
