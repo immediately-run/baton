@@ -4693,3 +4693,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** The owner rebooted bering at about 18:15 to move /tmp onto the SSD (now on the root filesystem). eno1 came up with IPv6 only: DHCPv4 got no lease (bering had 192.168.0.127 before), so the E2B orchestrator crash-looped ("panic: cannot find default gateway"). A reapply and a connection restart got no lease; an ip addr was flushed by NetworkManager
 - **Resolution:** The owner set eno1 static through nmcli (192.168.0.127/24, gateway 192.168.0.1; until netplan regenerates it at the next reboot, so the router's DHCP still needs fixing). E2B api and orchestrator healthy at 18:43; the runner started in tmux 0:1 runner-1 from start-runner-f7a69036-fhee7f5c9-c4.sh: session run-20261207-184313-r1, PID 53593, concurrency 4; it claimed B-521's run-tests first. syncwatch.sh restarted from ~/factory/supervisor-scripts-1207, listing tickets with the runner's CLI checkout
 - **Autonomous handling:** -
+
+## 2026-12-07 21:47 — Spotter: Fieldhouse #106 merged; trial handed to vltava2
+
+- **Host:** bering, vltava2
+- **Tickets:** FLDH-82
+- **Why it was needed:** The owner wants Spotter and the forge gate in one bering restart. The forge gate waits on FLDH-62 (stage 2) and baton B-269, which are not started, so Spotter is tried first on vltava2, drained since 2026-12-04, so bering needs no drain until it moves over
+- **Resolution:** At the owner's word, merged fieldhouse #106 (Spotter v0.1.0-rc.2 in the leg template; CI check and integration green; head fcf96a67, merge e505829b). Sent the vltava2-1202 session the trial plan: new executor checkout, ACP_SPOTTER_URL in host.env, template rebuild, E2B_LEG_SESSIONS at concurrency 1, non-test legs as FLDH-82's end-to-end host test. Bering unchanged
+- **Autonomous handling:** -
