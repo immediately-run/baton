@@ -4629,3 +4629,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-539's fix leg stopped blocked on main's check:api failure (run_restarts specified but not built), which #738 fixed at 13:59
 - **Resolution:** Retried with main's CLI (ok)
 - **Autonomous handling:** -
+
+## 2026-12-07 14:57 — B-521 sat unconfirmed for 2.5 hours
+
+- **Host:** bering
+- **Tickets:** B-521
+- **Why it was needed:** Reading the reboot drain's tickets for the owner: B-521 (expedited) had been unconfirmed since its fix leg's push at 12:20, so no runner could claim its run-tests; the half-hourly checks did not read its state
+- **Resolution:** Dispatched baton-sync (success); B-521 ready at fixed, next run-tests. The checks now read the drain tickets' states each time
+- **Autonomous handling:** -
