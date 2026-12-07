@@ -32,7 +32,6 @@ import { LegError } from '../runner/legClient.mjs';
 import { PR_URL, parsePrUrl } from '../core/forges';
 import { forgeClient } from './forges';
 import { fromRemote, targetOf, targetPr, type RegisteredTargets } from './forges/targets';
-import { outputLine } from './output-evidence';
 export { PR_URL };
 import { closeTicket, exec, type Exec } from './ticket-state';
 import { retryPush } from './push-failure';
@@ -99,12 +98,12 @@ export async function prClose(ctx: CloseCtx, result: { reached?: string; next?: 
     if (typeof result.fixHead !== 'string' || !/^[0-9a-f]{40}$/.test(result.fixHead)) throw new LegError('error.contract-output', 'the fix leg returned no valid remote PR head');
     return result.fixHead;
   }
-  const marker = outputLine(ctx, result?.outputs);
+  // S-BTN-388: outputs go to Baton from the holder, not through PR comments.
   const comment = commentLine(ctx.leg, result);
-  if (comment != null || (marker && !MARKER_LEGS.has(ctx.leg))) {
+  if (comment != null) {
     const blockers = ctx.leg === 'review' && result.verdict === 'changes' && Number.isSafeInteger(result.openBlockers) && result.openBlockers! > 0
       ? `Blocking findings: ${result.openBlockers}` : null;
-    const body = [comment, `baton: ${ctx.ticket.id} ${ctx.leg}, claim ${ctx.claim?.nonce ?? '?'}`, blockers, marker].filter(Boolean).join('\n');
+    const body = [comment, `baton: ${ctx.ticket.id} ${ctx.leg}, claim ${ctx.claim?.nonce ?? '?'}`, blockers].filter(Boolean).join('\n');
     // On the named PR, or the checkout branch's one eligible PR (B-29).
     if (result?.pr != null && !(typeof result.pr === 'string' && PR_URL.test(result.pr))) throw new LegError('error.contract-output', `the ${ctx.leg} leg named no PR URL to write on, got ${JSON.stringify(result.pr)}`);
     const opts = { run, checkout: ctx.checkout, ...(!ctx.forge_home ? { env: {} } : {}) };

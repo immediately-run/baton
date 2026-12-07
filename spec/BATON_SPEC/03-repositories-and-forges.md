@@ -376,12 +376,13 @@ route, with the events and fields the table lists for it, is
     every credentialed request fails as above. With it set, a git remote URL
     `<git base>/<owner>/<name>`, with or without `.git`, names that repository on the forge's
     public host wherever the CLI reads a repository from a remote (a runner's home, a sync, a
-    request, a PR's close), and every git URL the CLI builds for such a repository is under it;
+    request, a PR's close), and every git URL the CLI builds for such a repository is under it,
+    but a trusted write's, which uses R-BTN-182's push URL where one is set;
     a remote on the forge's own host still names its repository as before. Git's credential and
     its trust in the base's certificate are the host's git configuration's, which Baton neither
     sets nor reads.
 
-- **R-BTN-139 (on a forge, only pushers' writes count).** `status: partly B-46 B-119 B-506` The fact adapter marks every PR,
+- **R-BTN-139 (on a forge, only pushers' writes count).** `status: built B-46 B-119 B-506` The fact adapter marks every PR,
   comment, review and approval `pusher` or not, once per sync run. Standard station functions
   read only pushers' facts; the adapter exports `pusher` to a course's own `sync.mjs`; whatever
   station function runs, the CLI drops every posted marker and output whose author is not a

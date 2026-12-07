@@ -107,35 +107,53 @@ export async function deliverySignature(secret: string, body: Uint8Array): Promi
  *  that many bytes are read, so no digest is computed over one. */
 export async function verifyDelivery(req: Request, secret: string | undefined, now = Infinity): Promise<{
   body: Uint8Array; rotation?: 'ready' | 'overlap' | 'pending-current' | 'pending-alternate';
+  pendingUntil?: number;
 }> {
   const body = await readCapped(req, MAX_DELIVERY, 'too-large');
   if (!secret) throw new BatonError('forbidden', 'the GitHub App webhook secret is not configured');
   const presented = req.headers.get('X-Hub-Signature-256') ?? '';
   if (!/^sha256=[0-9a-f]{64}$/.test(presented)) throw new BatonError('unauthenticated', 'X-Hub-Signature-256 is required');
   let candidates = [secret];
-  let pending = false;
-  if (secret.startsWith('baton-rotation-v1:')) {
-    try {
-      const { current, alternate, until } = JSON.parse(secret.slice('baton-rotation-v1:'.length));
-      if (typeof current !== 'string' || !current || typeof alternate !== 'string' || !alternate ||
-          (until !== null && !Number.isSafeInteger(until))) throw new Error();
-      pending = until === null;
-      candidates = pending || now < until ? [current, alternate] : [current];
-    } catch {
-      throw new BatonError('forbidden', 'the GitHub App webhook rotation is not configured correctly');
-    }
+  const setting = webhookRotation(secret);
+  if (setting === 'invalid') throw new BatonError('forbidden', 'the GitHub App webhook rotation is not configured correctly');
+  let pendingUntil: number | undefined;
+  if (setting) {
+    const { current, alternate, until } = setting;
+    if (until === null) {
+      pendingUntil = setting.pendingUntil;
+      candidates = now < setting.pendingUntil ? [current, alternate] : [alternate];
+    } else candidates = now < until ? [current, alternate] : [current];
   }
   for (const [index, candidate] of candidates.entries()) {
     if (!equalBytes(enc.encode(presented), enc.encode(await deliverySignature(candidate, body)))) continue;
     // The rotation probe is a signed, domain-separated ping, never a delivery to forward.
     if (req.headers.get('X-GitHub-Event') === 'ping' && body.length <= 64 &&
-        /^baton-rotate-v1:[0-9a-f]{32}$/.test(new TextDecoder().decode(body))) {
-      return { body, rotation: pending ? (index === 0 ? 'pending-current' : 'pending-alternate') :
+        /^baton-rotate-v3:[0-9a-f]{32}$/.test(new TextDecoder().decode(body))) {
+      // An expired stage still needs repair, not another rotation.
+      return { body, pendingUntil, rotation: pendingUntil !== undefined ?
+        (candidates.length === 2 && index === 0 ? 'pending-current' : 'pending-alternate') :
         candidates.length === 2 ? 'overlap' : 'ready' };
     }
     return { body };
   }
   throw new BatonError('unauthenticated', 'the delivery signature does not verify');
+}
+
+const ROTATION_PREFIX = 'baton-rotation-v1:';
+
+/** R-BTN-136: legacy stages had no deadline. The age is unknown, so retire the old verifier. */
+export function webhookRotation(secret?: string):
+  { current: string; alternate: string } & ({ until: number; pendingUntil?: never } | { until: null; pendingUntil: number }) | 'invalid' | null {
+  if (!secret?.startsWith(ROTATION_PREFIX)) return null;
+  try {
+    const { current, alternate, until, pendingUntil } = JSON.parse(secret.slice(ROTATION_PREFIX.length));
+    if (typeof current !== 'string' || !current || typeof alternate !== 'string' || !alternate || current === alternate) return 'invalid';
+    if (until === null && (pendingUntil === undefined || Number.isSafeInteger(pendingUntil))) {
+      return { current, alternate, until, pendingUntil: pendingUntil ?? 0 };
+    }
+    if (Number.isSafeInteger(until)) return { current, alternate, until };
+  } catch { /* malformed binding */ }
+  return 'invalid';
 }
 
 /** A string at `v`, or undefined. */
