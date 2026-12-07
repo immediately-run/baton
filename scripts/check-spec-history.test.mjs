@@ -36,6 +36,27 @@ describe('spec history advice', () => {
     expect(specHistoryWarning(root, 'baseline')).toMatch(/add no history line/);
   });
 
+  it('does not count a history line deleted only on the diverged default branch', () => {
+    git('switch', '-qc', 'topic');
+    git('switch', '-q', 'baseline');
+    write(history, '# History\n');
+    git('commit', '-qam', 'remove old history');
+    git('switch', '-q', 'topic');
+    write(part, 'New rule.\n');
+    git('commit', '-qam', 'change spec only');
+    expect(specHistoryWarning(root, 'baseline')).toMatch(/add no history line/);
+  });
+
+  it('can compare against a previous main tip without known ancestry', () => {
+    git('switch', '-q', '--orphan', 'main-push');
+    mkdirSync(join(root, 'spec/BATON_SPEC'), { recursive: true });
+    write(part, 'New rule.\n');
+    write(history, '# History\nOld amendment.\n');
+    git('add', 'spec');
+    git('commit', '-qm', 'main push');
+    expect(specHistoryWarning(root, 'baseline', { previousTip: true })).toMatch(/add no history line/);
+  });
+
   it('accepts a history addition in the working tree', () => {
     write(part, 'New rule.\n');
     expect(specHistoryWarning(root, 'baseline')).toMatch(/add no history line/);

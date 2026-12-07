@@ -293,10 +293,14 @@ export function basePending(root, base, verificationPath) {
   return scenarios;
 }
 
+export function isMainPush(env = process.env) {
+  return env.GITHUB_ACTIONS === 'true' && env.GITHUB_EVENT_NAME === 'push' && env.GITHUB_REF === 'refs/heads/main';
+}
+
 /** On Actions pushes to main, origin/main already points at the new tree. Fetch only the
  * previous tip if the depth-one checkout lacks it. PRs use the workflow's fetched base. */
 export function pendingBaseRef(root, env = process.env) {
-  if (env.GITHUB_ACTIONS !== 'true' || env.GITHUB_EVENT_NAME !== 'push' || env.GITHUB_REF !== 'refs/heads/main') return 'origin/main';
+  if (!isMainPush(env)) return 'origin/main';
   const { before } = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, 'utf8'));
   if (typeof before !== 'string' || !/^[a-f0-9]{40}$/.test(before) || /^0+$/.test(before)) {
     throw new Error('main push event has no valid previous commit');
