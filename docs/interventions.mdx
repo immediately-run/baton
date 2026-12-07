@@ -4477,3 +4477,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** All three unconfirmed. B-400's round-7 fix pushed nothing: its review keeps one finding open "until Baton records the owner's decision" on item 3, although the ticket now carries the owner's answer (a session-written line is not Baton's human record, R-BTN-194)
 - **Resolution:** Sync dispatched (success); all three ready. If B-400's review raises the same finding again, land #666 by hand under the owner's (c) of 2026-12-06
 - **Autonomous handling:** -
+
+## 2026-12-07 06:13 — Expedite B-521 to B-524; the owner's answers for the owner to land; drain planned for the reboot
+
+- **Host:** bering
+- **Tickets:** B-521, B-522, B-523, B-524, B-400, B-371
+- **Why it was needed:** The owner, 2026-12-07: "Please expedite B-521 - B-524"; yes to a PR with the B-400 and B-371 answers; /tmp moved to SSD, effective at a reboot: drain the runner once B-400, B-371 and B-521 to B-524 are done
+- **Resolution:** #728 tags B-521 to B-524 EXPEDITE with orders 1 to 4; it merges between #694 and #696 under a queue hold (queue.hold, checked by land.sh at start), so no suite restarts. #729 records both answers on main for the owner's own merge (a runner login's line is a claim, R-BTN-194). Helpers copied to ~/factory/supervisor-scripts-1207 before the reboot clears the tmpfs. B-524 also depends on B-456 (held blocked), B-465 (closed at fixed) and a sync pin move; asked the owner
+- **Autonomous handling:** -
