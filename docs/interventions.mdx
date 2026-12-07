@@ -4597,3 +4597,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** #693's land stopped twice as main moved (#733, then the owner's #732 and #734): main added S-BTN-394 and S-BTN-395 to the pending list B-413 splits. Reading the resolution also showed that land.sh took main's spec/BATON_SPEC.md, which B-413 deletes and gitignores (the index is generated on demand); nothing had been pushed
 - **Resolution:** resolve_pending.py now writes a per-scenario file for each scenario main adds; land.sh keeps the index deleted when the PR head has none. Merge bbbe52f8 on main b9a6eac7 keeps the index untracked; suite running with the gate's report path
 - **Autonomous handling:** -
+
+## 2026-12-07 13:11 — Main red on check:api since #732; fix in #738
+
+- **Host:** bering
+- **Tickets:** B-521, B-492, B-413
+- **Why it was needed:** #693's hand-merge suite (vitest 4439 passed) failed its post-vitest check:api: "table specified but not built: run_restarts". Reproduced on main b9a6eac7: the owner's #732 specified the table for B-521, which has not landed, so every run-tests leg is red (B-521's run 4, B-492's run 8)
+- **Resolution:** #738 adds run_restarts → B-521 to check-api-exceptions.json tables.specifiedOnly (an open ticket that builds it, as the file allows); all post-vitest checks pass on main + #738. Put to the owner to approve the hand-built merge
+- **Autonomous handling:** -
