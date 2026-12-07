@@ -27,7 +27,8 @@ A runner leg that reports no next leg at a station that is not an end leaves the
 
 1. When a holder ends its claim at an arrival at a non-end station with no leg queued and no verdict answering that arrival (no `next` on the finishing `advance`, no verdict in the end body), Baton, in the transaction that accepts the end, queues the course's person's leg leaving that station (the first the course file lists), `next_source: baton`, with the question "what next?" and the leg's own options.
 2. A course with no such leg leaves the arrival's selection a want (R-BTN-205) and raises `baton.missing-next` in that transaction too, and closed when a leg is queued or the ticket leaves the station (`src/core/conditions.ts`'s `missingNext`).
-3. An end core makes itself (`released:short-wait`, a lapsed lease) leaves a want as before.
+3. An end core makes itself (`released:short-wait`, a lapsed lease) leaves a want as before, and so does a finished self-loop with no `next` (§9.4).
+3a. A holder's `attention` verdict answering an arrival queues the station's person's leg the same way, raising `baton.selection-attention` only in a course with none, and a failed selection the end carries raises no `baton.selection-failed` (R-BTN-83, R-BTN-205; the owner, 2026-12-07: "Ask 'what next?'"). A want's `attention` does the same once B-352 builds wants.
 4. The expiry instant of a leg queued this way is set at that end (R-BTN-116).
 
 ### Exit criteria
@@ -48,3 +49,5 @@ No new input. The question's text is Baton's own constant; the options are the c
 _filed 2026-12-06 from the owner-question routing handoff. The id is the next free number by the scan, starting at B-521 to leave room for tickets another session filed the same day._
 
 _2026-12-07: expedited on the owner's word ("Please expedite B-521 - B-524", in the bering supervising session): tag `EXPEDITE`, order 2._
+
+_(2026-12-07: rules re-read: R-BTN-83, R-BTN-205 — the [2026-12-07 spec review](../docs/review/2026-12-07-spec-review.mdx) PR: an `attention` answering an arrival queues the person's leg; item 3a added, S-BTN-390 extended.)_

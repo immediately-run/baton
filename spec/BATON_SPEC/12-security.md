@@ -34,7 +34,7 @@ stated once, in the rule it cites.
 | Dashboard session | `/v1/ui/*`, and the key routes of the actions its role may call (R-BTN-155) | the session cookie with the tab's `Baton-Session`, and no key (R-BTN-155) | as `session` carrying its key's role (R-BTN-129): an administrator's, an owner's or a member's, each every action §14 lists a session of its role on, on its key's scope, but R-BTN-186's key-only acts; an authority-changing act waits for its key's confirmation (R-BTN-155); and as a human where it acts as `human` (R-BTN-185). Owners' and members' sessions are not built (B-76, B-338); confirmation codes are proposed ([people and dashboard, §3](../proposals/people-and-dashboard.md#3-sign-in-sessions-and-confirmed-actions)) |
 | Repository member | the repository's reads; `POST …/attestations` as writer `member` | a member key, SSH-signed or API key | R-BTN-204 |
 | Repository owner | `/v1/owner/{repository}/*`; the repository's reads and leg runs | an owner key, SSH-signed or API key | R-BTN-58 |
-| Human-only key | `POST /v1/human-keys`; `POST`, `DELETE …/attestations` as writer `human`; as an owner, the owner's routes; as a break-glass line, the routes R-BTN-188 admits | an SSH key registered `human_only` (R-BTN-185), on an owner key or a key of no other role | open human gates (R-BTN-185), `human-key.add` and `human-key.revoke` among them; as an owner, R-BTN-58; its session is a human, as one a `human_only` key opens always is (R-BTN-185) |
+| Human-only key | `POST /v1/human-keys`; `POST`, `DELETE …/attestations` as writer `human` on a repository it is an owner of, or as a break-glass line (R-BTN-181); as an owner, the owner's routes; as a break-glass line, the routes R-BTN-188 admits | an SSH key registered `human_only` (R-BTN-185), on an owner key or a key of no other role | open human gates (R-BTN-185), `human-key.add` and `human-key.revoke` among them; as an owner, R-BTN-58; its session is a human, as one a `human_only` key opens always is (R-BTN-185) |
 | MCP key (a delegated key; proposed, [people and dashboard, §2](../proposals/people-and-dashboard.md#2-mcp)) | `POST /v1/mcp` only | bearer `bmcp_…` | as `owner` on one repository, narrowed to the ids listed at minting: R-BTN-186, R-BTN-130 |
 | Public | `POST /v1/login`, the dashboard shell's three assets — its page, its one script, its one stylesheet | none, or on `POST /v1/login` a verified Cloudflare Access assertion (R-BTN-155) | start a sign-in |
 
@@ -565,7 +565,8 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
   provider's remaining quota. Attestations differ only in their subject and their writer; an
   attestation about a resource instance is a **reading** (R-BTN-76).
   - **Writers.** Baton records an attestation's writer from the credential that posted it:
-    - `human`: a `human_only` key, and a dashboard session as R-BTN-185 says;
+    - `human`: a `human_only` key that is an owner of the attestation's repository, or a
+      break-glass line (R-BTN-188), and a dashboard session as R-BTN-185 says;
     - `owner`: any owner key or owner's session, an owner's agent included;
     - `member`: a member key or member's session (R-BTN-204);
     - `baton`: Baton itself, from events it verified;
@@ -582,7 +583,7 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
   - **A person's answer.** `POST /v1/repositories/{repository}/attestations` (`baton decision
     answer`, the dashboard; R-BTN-127) takes a `std:decision@1` (R-BTN-116) from an owner of the
     repository, a member whose `answers` hold the leg's `asks` label (R-BTN-204) or a human-only
-    key, each by its key or, for an owner or a member, its session (R-BTN-155, R-BTN-185); where the policy admits none of the writers it carries — under
+    key that is an owner of the repository or a break-glass line (R-BTN-188), each by its key or, for an owner or a member, its session (R-BTN-155, R-BTN-185); where the policy admits none of the writers it carries — under
     `human` alone, an owner's or member's key — it is refused `forbidden`, as is a member's
     answer to a label it does not hold. An
     administrator's key or session and a delegated key write none (R-BTN-57, R-BTN-130).
@@ -628,8 +629,11 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     URL per registered repository, including local endpoints. The CLI consults the setting only
     when performing a trusted leg routed to the runner by rule `trusted`. Ordinary legs and
     other runner operations do not use it. The CLI never takes this URL from repository content,
-    a ticket or a leg. With a URL configured, the trusted runner holds no forge credential and
-    sends none to the push URL. Its REST reads go where R-BTN-369's settings send them.
+    a ticket or a leg. With a URL configured, the trusted runner holds no forge credential of its
+    own and sends none to the push URL: its REST reads carry R-BTN-369's token file, which holds the gate's
+    own token and never a forge credential, to the base URL, a deployment gate that holds the
+    forge's credential, and its trusted Git writes use the
+    push URL, never R-BTN-369's git base.
   - All trusted Git writes to that repository use the configured URL: the merge, a proposal branch
     and its merge, a foreign-commit reset, a branch deletion, and a done ticket's archive change.
     The CLI performs the same checks before pushing and uses the same ref updates, including the
