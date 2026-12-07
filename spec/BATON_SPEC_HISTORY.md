@@ -19,7 +19,7 @@ listed there gets a warning, not a failure, so it can be cleaned up separately.
 ## Changelog
 
 - **2026-12-07 — The 0.1 blockers of the 2026-12-07 spec review: run counts restart, an `attention` asks the person, core's owner decisions are conditions, an end may name the next leg.**
-  Rules changed: R-BTN-12, R-BTN-63, R-BTN-69, R-BTN-70, R-BTN-71, R-BTN-74, R-BTN-75, R-BTN-76, R-BTN-83, R-BTN-88, R-BTN-116, R-BTN-120, R-BTN-163, R-BTN-182, R-BTN-368,
+  Rules changed: R-BTN-12, R-BTN-63, R-BTN-69, R-BTN-70, R-BTN-71, R-BTN-75, R-BTN-76, R-BTN-83, R-BTN-88, R-BTN-116, R-BTN-120, R-BTN-163, R-BTN-182, R-BTN-199, R-BTN-368,
   R-BTN-195, R-BTN-205, R-BTN-369; §4.4's syncs, §8's result shape, §9.1's finishing body, §9.4's end body and
   `released:cannot-finish:spec`, §13's `run_restarts`, `runs_from`, `ready_tickets` and `ticket_questions`; scenarios
   S-BTN-20, S-BTN-231, S-BTN-371, S-BTN-389, S-BTN-390, S-BTN-391; added S-BTN-394, S-BTN-395.
