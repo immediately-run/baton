@@ -4533,3 +4533,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** The owner merged #729 (the answers for B-400 and B-371) so that Baton would record the tickets as human-written (R-BTN-194). After the push sync both read `last_written_by {pusher: pusher-unknown}` with no human; so does every ticket checked (B-506 too). R-BTN-194 needs a recorded push delivery for the commit (R-BTN-73) and a policy human_identity (R-BTN-188, default null): this deployment has neither, so no merge can mark a ticket human
 - **Resolution:** Told the owner: setting the policy's human_identity and Baton's push-delivery recording are the owner's settings. B-400 is in fix; if its review raises the owner-decision finding again, land #666 by hand under the owner's (c)
 - **Autonomous handling:** -
+
+## 2026-12-07 08:08 — #717 (B-506) landed by hand; closes for B-421, B-497, B-506
+
+- **Host:** bering
+- **Tickets:** B-506, B-497, B-421
+- **Why it was needed:** The owner's "please merge these PRs" (2026-12-06); B-506's merge leg declined the .baton paths
+- **Resolution:** #717 suite green on d3b2e381 (one worker; the first green, on 8d6752f2, was discarded when the owner's #729 moved main), merged under guard 0 as ad888fdd (08:07). #730 archives B-497 and B-506 with review rounds 3 and 2 and repoints links to B-497; it and #727 (B-421) merge under the guard after their ticket checks, waiting for B-413's merge leg
+- **Autonomous handling:** -
