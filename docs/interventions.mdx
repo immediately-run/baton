@@ -4621,3 +4621,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** The owner, 2026-12-07: "Yes" to merging #738
 - **Resolution:** #738 CI test pass (28 min), merged under guard 0 as 260a7577 at 13:59; main passes check:api again. #693's land restarted on the new main
 - **Autonomous handling:** -
+
+## 2026-12-07 14:16 — B-539 retried after #738
+
+- **Host:** bering
+- **Tickets:** B-539
+- **Why it was needed:** B-539's fix leg stopped blocked on main's check:api failure (run_restarts specified but not built), which #738 fixed at 13:59
+- **Resolution:** Retried with main's CLI (ok)
+- **Autonomous handling:** -
