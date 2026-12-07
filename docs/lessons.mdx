@@ -1039,3 +1039,13 @@ owner's word, the pin went back to `d8f10fc0` the same hour, until the reader fi
   `standard-create-pr` before starting a hand-merge suite.**
 - **What changed:** the bering supervisor resyncs before the queue; regenerating Baton's own legs with the standard
   ones belongs in the regeneration script, a ticket for the owner to file or decline.
+
+## 2026-12-07 — The supervisor's own worktrees filled the RAM-backed /tmp
+
+- **Evidence:** five hand-merge suites stopped for low memory on bering on 2026-12-06 and 07. The supervisor blamed the
+  runner's legs and lowered its concurrency to 3 and the suite to one worker. `df /tmp` then showed the tmpfs at 12 of 16 GB,
+  11 GB of it the supervisor's scratchpad worktrees, each holding a copied `node_modules` of about 600 MB.
+- **Lesson:** **on a host whose /tmp is RAM, measure `df /tmp` and the scratchpad before blaming the legs; drop a worktree's
+  `node_modules` as soon as its work is merged.**
+- **What changed:** ten finished worktrees' `node_modules` removed (/tmp 12 → 6.7 GB, available memory 3.7 → 7.1 GB);
+  `land.sh` removes its own on exit.
