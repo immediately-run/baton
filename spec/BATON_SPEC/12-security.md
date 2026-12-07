@@ -634,8 +634,9 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     when performing a trusted leg routed to the runner by rule `trusted`. Ordinary legs and
     other runner operations do not use it. The CLI never takes this URL from repository content,
     a ticket or a leg. With a URL configured, the trusted runner holds no forge credential of its
-    own and sends none to the push URL: its REST reads carry R-BTN-369's token file to the base
-    URL, a deployment gate that holds the forge's credential, and its trusted Git writes use the
+    own and sends none to the push URL: its REST reads carry R-BTN-369's token file, which holds the gate's
+    own token and never a forge credential, to the base URL, a deployment gate that holds the
+    forge's credential, and its trusted Git writes use the
     push URL, never R-BTN-369's git base.
   - All trusted Git writes to that repository use the configured URL: the merge, a proposal branch
     and its merge, a foreign-commit reset, a branch deletion, and a done ticket's archive change.

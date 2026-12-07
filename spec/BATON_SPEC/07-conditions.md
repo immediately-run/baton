@@ -195,19 +195,18 @@ Not built either, each a design its rule below still states:
       closes the condition, R-BTN-12's unhold included.
     - **`baton.no-progress` and `baton.dependency`** are core's other `suspend` conditions, each
       on the whole ticket with no default, holding a `condition` block (R-BTN-120) until an
-      owner resolves it or its cause ends. They are the only things core asks an owner about a
-      ticket; nothing else raises one, a sync or a course included (§4.4): a course asks a person
-      through a person's leg (R-BTN-116).
+      owner resolves it or its cause ends. Only core raises either, never a sync or a course
+      (§4.4): a course asks a person through a person's leg (R-BTN-116).
 
       | Condition | Raised when | Restarts |
       |---|---|---|
       | `baton.no-progress` | a ready queued runner leg has used its `max_runs` (R-BTN-63) | `grant` restarts that leg's count (R-BTN-63); `park` sets an owner hold |
-      | `baton.no-progress` | two consecutive ended claims suspend at the same station with unchanged accepted station, path, queued leg, waits, open conditions and answers, bars and run counts; suspensions waiting on a check or fact (R-BTN-72, R-BTN-205) do not count | `retry` allows one more claim (another unchanged suspension raises it again); `park` sets an owner hold |
-      | `baton.dependency` | a dependency suspension (R-BTN-71), its `ref` the target ticket | `depend`, `go-on` and `park`, as R-BTN-71 says |
+      | `baton.no-progress` | two consecutive ended claims suspend at the same station with unchanged accepted station, path, queued leg, waits, open conditions and answers, bars and restarts of a run count (§13's `run_restarts`); suspensions waiting on a check or fact (R-BTN-72, R-BTN-205) do not count | `retry` allows one more claim (another unchanged suspension raises it again); `park` sets an owner hold |
+      | `baton.dependency` | a dependency suspension (R-BTN-71), its `ref` the target ticket; its cause ends when the target reaches an end station or its source shows it closed | `depend`, `go-on` and `park`, as R-BTN-71 says |
 
       A `baton.no-progress` names the station, the leg and, for a repeat, both claim ids. A
       change to the compared state closes it and lifts only its own block. Raising it spends no
-      run, round or grant. Unaccepted posts, runner explanations and changes outside Baton's
+      run or round and restarts no count. Unaccepted posts, runner explanations and changes outside Baton's
       record do not change the comparison. Both are listed under Needs you as every open
       condition is, and answered as *Resolving* says.
     - **Every other core condition** is a `notify` condition `baton.<sub>`, where `<sub>` is the
@@ -281,7 +280,7 @@ Not built either, each a design its rule below still states:
     `baton leg why` shows `attempt: <n> of <max>`. The alarm clears the block at `retry_after`,
     and `unblocked` follows (R-BTN-77). A backoff on one leg does not stop the ticket's other
     legs. A provider at capacity ends the leg `released:provider-exhausted` (§9.4), never a
-    retry.
+    retry: it counts no attempt, and the leg waits the first backoff, as R-BTN-76 says.
   - **Exhaustion.** When the failed attempts reach `max_attempts`, or when the type is
     non-retryable:
     - Baton holds the ticket (`hold_reason` `attempts-exhausted` or `non-retryable:<class>`),

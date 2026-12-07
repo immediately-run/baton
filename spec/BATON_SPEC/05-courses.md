@@ -138,8 +138,9 @@ Designs for this section that are not built are on the proposal page
     - every `from` and `to` names a station;
     - every station is reachable from `start` through any outcome, and an end is reachable from
       every station;
-    - every cycle contains a leg with `max_runs` or a `kind: person` leg, each of whose runs
-      waits on a person (R-BTN-116);
+    - every cycle contains a leg with `max_runs` or a `kind: person` leg that sets
+      `"answer_source": "person"` and no `expires`, so each of its runs waits on a person
+      (R-BTN-116);
     - `start_leg` names a leg whose `from` includes `start`;
     - every `inputs.from` names a leg and one of its outputs;
     - `selector.readings` names resources (R-BTN-76), at most 16; a leg's `host` has
@@ -162,8 +163,8 @@ Designs for this section that are not built are on the proposal page
   next is the verdict's: a `run` queues a leg, which matching offers (§6.6 rule 1); a `wait`
   leaves no leg queued until it is asked again; an `attention` queues the station's person's leg
   where the course has one (R-BTN-83), else leaves none until a person acts.
-  Core never computes a verdict and never offers a leg no verdict, owner or Baton transition
-  queued. With the ticket the sync posts the barred tags of each leg it knows them for
+  Core never computes a verdict and never offers a leg no verdict, owner, Baton transition or
+  completed end's `next` (§9.4) queued. With the ticket the sync posts the barred tags of each leg it knows them for
   (`ticket_bars`, per leg name); core keeps the bar rows of the newest accepted run, writing only
   the rows that changed. The claim response, every heartbeat and every `advance` response show
   the holder Baton's station, path, queued leg and latest verdict.
@@ -172,7 +173,7 @@ Designs for this section that are not built are on the proposal page
     holder's report, its evidence in git.
   - **The arrival.** Every finishing leg reports the station it `reached`, one of its outcomes,
     and its outputs (R-BTN-82), with the finishing `advance` (R-BTN-63); the next leg it may name
-    is a person's leg alone (R-BTN-116). An arrival clears the queued leg until a verdict, a route or Baton's own transition queues one,
+    is a person's leg alone (R-BTN-116). An arrival clears the queued leg until a verdict, a route, Baton's own transition or a completed end's `next` (§9.4) queues one,
     so no leg runs again without one. An `end` records no arrival that needs a selection: it
     rests at the leg's `from` when it gives up, follows a finishing `advance`, or, `done`,
     finishes the running leg at an end station. Nothing is inferred from a station having one
@@ -180,8 +181,8 @@ Designs for this section that are not built are on the proposal page
     arrival queued a person's leg (R-BTN-116) or the claim left it with none (below).
   - **An arrival left with nothing queued.** When a holder ends its claim at an arrival at a
     station that is not an end, with no leg queued and no verdict answering that arrival, a failed
-    selection included (R-BTN-205; §9.4), or when any verdict answering an arrival, a holder's or
-    a want's, is an `attention` (R-BTN-205),
+    selection included (R-BTN-205; §9.4), or when a verdict at a station that is not an end is an
+    `attention` (R-BTN-205), whether it answers an arrival or a selection want,
     Baton queues the person's leg (R-BTN-116) leaving that station, the first the course file
     lists when it declares more than one, in the transaction that accepts the end or the verdict,
     and the arrival needs no selection. Its question is R-BTN-116's: "what next?", with the
@@ -205,7 +206,7 @@ Designs for this section that are not built are on the proposal page
     with runs left, R-BTN-71; a reconcile leg and its `unchanged` conclusion's displaced leg,
     R-BTN-39; a fresh question, R-BTN-64; a retry policy's `exhausted` leg, R-BTN-122; a person's
     leg a finishing `advance` names, R-BTN-116, one an end that leaves an arrival with nothing
-    queued queues, or one a leg's `error.needs-person` queues, R-BTN-195), `holder` (a
+    queued queues, one an `attention` queues, R-BTN-83, or one a leg's `error.needs-person` queues, R-BTN-195), `holder` (a
     completed end's `next`, §9.4's interim until the standard courses' selectors ship, B-356) or
     `owner` (a route, or an adopt, R-BTN-39). The
     reason is in the position's history row. An owner's route and Baton's own transitions stay
@@ -363,10 +364,11 @@ Designs for this section that are not built are on the proposal page
     them; the holder hands it to the leg rather than counting them itself. `max_runs` bounds the runs made without a
     person, so a ticket's runs of a leg count from the newest restart of that leg's count
     (§13's `run_restarts`): an owner's route or an adopt restarts the count of the leg it
-    queues; a person leg's answer (R-BTN-116) restarts the count of the leg it queues and of
-    each leg its option `grants`; and `baton.no-progress`'s `grant` restarts the count of the leg
+    queues; a person leg's answer (R-BTN-116) restarts the count of each leg its option
+    `grants`; and `baton.no-progress`'s `grant` restarts the count of the leg
     it names (R-BTN-163). Every reader of a run count — this gate, the `run` an `advance`
-    answers, `ctx.position` and the default selector (R-BTN-205) — counts from that restart. The
+    answers, `ctx.position`, the default selector (R-BTN-205) and the soak's starts past
+    `max_runs` (R-BTN-368) — counts from that restart. The
     traversal record itself is never erased.
   - The holder pushes a leg's evidence before the `advance` that finishes it, and may pass, on
     the `advance` that starts the next leg, `bars`, tags it bars from the new leg, which only add to the posted bars. A later snapshot
@@ -386,15 +388,16 @@ Designs for this section that are not built are on the proposal page
   run allowance used is not offered (R-BTN-163); the
   selection want for that case is R-BTN-205's. A suspension at an outcome follows
   that arrival's finishing `advance` (R-BTN-63) and carries the holder's verdict for it (§9.4),
-  unless that `advance` queued a person's leg (R-BTN-116); without either, R-BTN-83's arrival
-  left with nothing queued applies.
+  unless that `advance` queued a person's leg (R-BTN-116); without either, a `next` the end
+  names is queued as §9.4 says, and without one R-BTN-83's arrival left with nothing queued
+  applies.
   The next claimant starts at Baton's station.
   - **Dependency suspensions.** An ordinary, non-autonomous runner leg may declare
     `suspend_output: {name, schema: "std:ticket-dependency@1"}` (R-BTN-110). This is separate from
     its completed-run outputs. The running leg may suspend at its current station with itself next,
     no end evidence, and only the declared output. Baton checks that the target is another live
     ticket in the same arena. It raises `baton.dependency` (R-BTN-163) without finishing the run,
-    and offers no leg until an owner resolves it. `depend` requires the dependency already
+    and offers no leg until an owner resolves it or the target reaches an end (R-BTN-163). `depend` requires the dependency already
     declared in the synced ticket; `go-on` allows retry and prevents another dependency suspension
     for that target; `park` holds the ticket until unparked. Neither the output nor an answer edits
     the ticket source.
