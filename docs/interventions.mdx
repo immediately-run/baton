@@ -4501,3 +4501,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** #694 (S-BTN-382) and #696 (S-BTN-381) each added a scenario row at the same place in spec/BATON_SPEC/15-verification.md; land.sh stopped on an unexpected conflict
 - **Resolution:** resolve_rows.py keeps both sides when every conflicting line is an R-, S- or G-BTN table row, ordered by id (tried on #696); land.sh uses it for spec/BATON_SPEC/*.md. Queue resumed: #696, #680, #662, #666 (skipped while claimed), #717, #677. B-497's ticket is still available on main after #694: close by PR after the queue, with B-421's (#727)
 - **Autonomous handling:** -
+
+## 2026-12-07 06:21 — #696 needs a judged merge; the released CLI can no longer retry
+
+- **Host:** bering
+- **Tickets:** B-496, B-56
+- **Why it was needed:** #696 (B-496) conflicts with main in src/core/claims.ts: B-56 (merged overnight) moved retry questions from ticket_decisions to conditions, and B-496 changed the same query. Retrying B-496 so its fix leg resolves it failed: owner resolve ... baton:retries retry now answers invalid-params "decision: must name a legacy decision". Main's CLI retries with `baton ticket resolve TICKET RESTART --condition ID`; the released 0.1.4, the only CLI the owner key may run, has no such command
+- **Resolution:** #696 left out of the queue; the queue resumed at #680 (#680, #662, #666 skipped while claimed, #717, #677). Asked the owner: release a CLI, or allow main's CLI for the owner key's retries
+- **Autonomous handling:** -
