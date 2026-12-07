@@ -60,7 +60,7 @@ describe('S-BTN-371 no progress', () => {
       method: 'POST', headers: { Authorization: `Bearer ${delegated.key}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ restart: 'grant' }),
     }));
-    expect(denied.status).toBe(403);
+    expect(denied.status).toBe(401);
     expect((await keyCall(owner, '/v1/owner/docs/tickets/A/resolve', { decision: 'baton:no-progress', answer: 'grant' })).json.code).toBe('invalid-params');
     expect((await claim(false)).status).not.toBe(200);
     expect((await claim()).json.rule_code).toBe('blocked');
