@@ -4493,3 +4493,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** The owner's "please merge these PRs" (2026-12-06) and "Please expedite B-521 - B-524" (2026-12-07)
 - **Resolution:** #694's suite green at one worker on fd8d40e9 (main 0d3e6ba1 merged in, Baton's create-pr legs synced in the merge commit, dashboard bundle built), merged under guard 0 as 124e0a9b (06:19); it also covers the commits landed earlier with a possibly stale bundle. #728 merged at once after it, under the queue hold; the hold released and the queue goes on with #696
 - **Autonomous handling:** -
+
+## 2026-12-07 06:20 — #696 met a scenario-row conflict; resolver added
+
+- **Host:** bering
+- **Tickets:** B-496, B-497
+- **Why it was needed:** #694 (S-BTN-382) and #696 (S-BTN-381) each added a scenario row at the same place in spec/BATON_SPEC/15-verification.md; land.sh stopped on an unexpected conflict
+- **Resolution:** resolve_rows.py keeps both sides when every conflicting line is an R-, S- or G-BTN table row, ordered by id (tried on #696); land.sh uses it for spec/BATON_SPEC/*.md. Queue resumed: #696, #680, #662, #666 (skipped while claimed), #717, #677. B-497's ticket is still available on main after #694: close by PR after the queue, with B-421's (#727)
+- **Autonomous handling:** -
