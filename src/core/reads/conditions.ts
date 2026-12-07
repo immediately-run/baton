@@ -11,7 +11,6 @@
 //     `allowed` is empty for every caller and `not_built` names what is missing;
 //   - a queued person leg is `questions.ts`'s (`ticket_questions`, the course's graph). Whether
 //     the caller may answer it is `answerWord`: the same rule `POST …/attestations` judges by
-//     (an owner key of the repository, where the policy's `inputs.answers` admits one), stated
 //     for the reader — a drawing hint, decided again on the write. A dashboard session answers
 //     nothing: an administrator's is no owner (R-BTN-57), and an owner's session and its write
 //     path are B-76's;
@@ -89,7 +88,7 @@ function conditionOf(r: ConditionRow, disclose: boolean, principal: ReadPrincipa
  *  of `POST …/attestations` (R-BTN-116, R-BTN-185, R-BTN-191), for the reader: an owner key of
  *  the repository, unless the policy counts a human-only key alone. `human_only` says which key
  *  the policy asks for, so the page can name it. */
-export function answerWord(cx: ReadCtx, principal: ReadPrincipal, repository: string): { answerable: boolean; why: string | null; human_only: boolean } {
+export async function answerWord(cx: ReadCtx, { principal, req }: ReadCall, repository: string) {
   const human_only = (cx.core.policies.current(repository)?.policy.inputs.answers ?? 'git') === 'attestation';
   const no = (why: string) => ({ answerable: false, why, human_only });
   if (principal.kind === 'session') {
@@ -99,16 +98,17 @@ export function answerWord(cx: ReadCtx, principal: ReadPrincipal, repository: st
       ? no('an administrator’s session answers no person leg: an administrator’s key is never an owner key (R-BTN-57)')
       : no('an owner session’s answer is not built (B-76)');
   }
-  if (principal.role === 'admin') return no('an administrator’s key is never an owner key (R-BTN-57)');
-  if (principal.role !== 'owner' || !cx.core.admin.owns(principal.cred, repository)) return no('only an owner key of the repository or a human-only key answers (R-BTN-116, R-BTN-185)');
-  if (human_only) return no('the policy counts a person’s answer from a human-only key alone (inputs.answers: attestation)');
-  return { answerable: true, why: null, human_only };
+  if (principal.role === 'runner') return no('a runner cannot answer a person leg (R-BTN-116)');
+  const breakGlass = principal.role === 'owner' && req.headers.has('X-Baton-Signed')
+    && !req.headers.has('X-Baton-Api-Key') && (await cx.core.humanBreakGlass()).has(principal.cred);
+  const { writer, why } = cx.core.admin.decisionAuthority(repository, principal.cred, { administrator: principal.role === 'admin', breakGlass });
+  return { answerable: writer !== null, why, human_only };
 }
 
 /** The queued person legs of `repository` with their questions (R-BTN-116), most severe first,
  *  each saying whether this caller may answer it. */
-function questionsOf(cx: ReadCtx, principal: ReadPrincipal, repository: string) {
-  const word = answerWord(cx, principal, repository);
+async function questionsOf(cx: ReadCtx, call: ReadCall, repository: string) {
+  const word = await answerWord(cx, call, repository);
   return cx.core.questions.needsYou(repository)
     .sort((a, b) => severityRank(a.severity) - severityRank(b.severity) || (a.ticket_id < b.ticket_id ? -1 : a.ticket_id > b.ticket_id ? 1 : 0))
     .map((q) => ({ ...q, answerable: word.answerable, why: word.why, human_only: word.human_only }));
@@ -189,7 +189,7 @@ function conditionId(raw: string): number {
 /** The conditions list's query, as the route has always taken it (B-234), and its answer with
  *  each entry's `outcome`, `closed_at` and `resolve_url` added — additive: the order, the page
  *  and the cursor are `Conditions.list`'s own. */
-export function conditionsList(cx: ReadCtx, call: ReadCall) {
+export async function conditionsList(cx: ReadCtx, call: ReadCall) {
   const q = call.url.searchParams;
   const open = q.get('open');
   if (open != null && open !== '1' && open !== 'true') throw new BatonError('invalid-params', 'open: 1, or nothing');
@@ -215,7 +215,7 @@ export function conditionsList(cx: ReadCtx, call: ReadCall) {
       resolve_url: resolvePath(repository, c.condition_id),
     })),
     cursor: page.cursor,
-    ...(person && !q.has('cursor') && !q.has('type') ? { questions: questionsOf(cx, call.principal, repository)
+    ...(person && !q.has('cursor') && !q.has('type') ? { questions: (await questionsOf(cx, call, repository))
       .filter((row) => !q.has('ticket') || row.ticket_id === q.get('ticket') || row.ticket_id === `${repository}:${q.get('ticket')}`) } : {}),
   };
 }
@@ -253,7 +253,7 @@ export const CONDITION_READS: ReadRoute[] = [
     // expiry and the listings' windows are the clock's.
     action: 'repo.needs-you',
     clock: true,
-    run(cx, call) {
+    async run(cx, call) {
       queryOf(call);
       const repository = call.repository!;
       const now = cx.now();
@@ -273,7 +273,7 @@ export const CONDITION_READS: ReadRoute[] = [
       return {
         repository,
         conditions,
-        questions: questionsOf(cx, call.principal, repository),
+        questions: await questionsOf(cx, call, repository),
         retry_decisions: cx.core.claims.retryDecisions(repository),
         listings: listingsOf(cx, repository, now, isAdministrator(call.principal)),
         held_posts: cx.sql<{ n: number }>('SELECT COUNT(*) AS n FROM held_snapshots WHERE repository_id = ? AND accepted_at IS NULL', repository)[0].n,
