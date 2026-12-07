@@ -96,8 +96,8 @@ the spec and the code disagree*).
    - **Retired, with an owner: leave it on the allowlist, naming the ticket.** `couriers`,
      `runner_couriers`, `notices`, `reviewer_agents` and the courier routes are B-285's and
      B-67's; `signed_control` and `signing-keys` are B-263's; `adoptions` is B-288's;
-     `policy_pins` is B-293's; `ticket_decisions` and `decision_answers` go with B-56 and
-     B-161; `leg_attempts` arrives with B-11. Add a dated note to each of those tickets naming
+     `policy_pins` is B-293's; `ticket_decisions` and `decision_answers` go with B-56,
+     B-524, B-527 and B-161; `leg_attempts` arrives with B-11. Add a dated note to each of those tickets naming
      the table or route, so its PR removes the allowlist entry.
    - **Dead, with no owner: remove it here.** A table nothing in `src/` reads or writes, or a
      route no caller in `cli/`, `src/runner/`, `src/defaults/` or the dashboard calls, is
@@ -154,3 +154,5 @@ _(2026-11-24: `protection_reports` is struck from "built and kept": B-189 drops 
 _(2026-11-24: rules re-read: R-BTN-180)_
 
 _(2026-12-06: rules re-read: R-BTN-122)_
+
+_(2026-12-07: rules re-read: R-BTN-163 — the [2026-12-07 spec review](../docs/review/2026-12-07-spec-review.mdx) PR: `ticket_decisions` now goes with B-527, which moves core's own decisions to conditions.)_
