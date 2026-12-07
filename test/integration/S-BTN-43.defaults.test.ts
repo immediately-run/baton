@@ -192,8 +192,10 @@ describe('S-BTN-43 a repository with no course code', () => {
 
   it('round-trips Dibber orders through both readers and reports missing orders with the repository reader', async () => {
     await init(repo.dir, '--own');
-    repo.write('tickets/first.md', '---\nid: T-1\norder: 0.00000001\n---\n');
-    repo.write('tickets/third.md', '---\nid: T-3\norder: 3\n---\n');
+    // Dibber 0.5 and later read a file with an id and no status as no ticket (R-DIB-1), so the
+    // parent the filings name carries one (B-512 moved the pin to 0.6.0).
+    repo.write('tickets/first.md', '---\nid: T-1\nstatus: available\norder: 0.00000001\n---\n');
+    repo.write('tickets/third.md', '---\nid: T-3\nstatus: available\norder: 3\n---\n');
     const cli = join(process.cwd(), 'cli', 'baton.mjs');
     const inherited = execFileSync(process.execPath, [cli, 'tickets', 'filing-order', 'T-1'], { cwd: repo.dir, encoding: 'utf8' }).trim();
     expect(inherited).toBe('1e-8');

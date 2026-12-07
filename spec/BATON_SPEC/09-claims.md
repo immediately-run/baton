@@ -199,7 +199,7 @@ history row. R-BTN-122 governs a repeated host-side end.
 | `released:cannot-finish:transient` | `released` | the environment failed; also an untyped exception, a retryable course `interrupt` type, a `close` that failed three times (R-BTN-72), a session that could not be reattached, an invalid blocked end (R-BTN-126) | yes |
 | `released:cannot-finish:contract-output` | `released` | a leg's output failed its schema, its station's entry (R-BTN-82, R-BTN-109), or its course's output contract; held at once | yes |
 | `released:cannot-finish:capability` | `released` | the ticket needs what no eligible runner holds; the ticket is held at once, `non-retryable:capability` | yes |
-| `released:cannot-finish:spec` | `released` | the ticket or its course contradicts itself; also a non-retryable course `interrupt` type; held at once, `non-retryable:spec` | yes |
+| `released:cannot-finish:spec` | `released` | the ticket or its course contradicts itself; also a non-retryable course `interrupt` type; R-BTN-122 holds it `non-retryable:spec` | as R-BTN-122 counts |
 | `released:cannot-finish:blocked` | `released` | the leg reports a refusal it cannot remedy by retrying; held at once (R-BTN-122) | yes |
 | `released:cannot-finish:contract-input` | `released` | an input failed its schema; held at once, raises `baton.contract` (R-BTN-82) | no |
 | `released:lease-lost` | `released` | the holder's lease lapsed (R-BTN-6) | yes, once per distinct runner per ticket and leg |
@@ -234,10 +234,17 @@ history row. R-BTN-122 governs a repeated host-side end.
 
 ### 9.5 Reaping and the fence
 
-- **Reaping** (unnumbered). Baton records service from successful requests (including
-  not-modified replies) and committed reaper turns, at most once per alarm period. When the
-  gap still exceeds the runner's lease after subtracting the sampling period, Baton gives
-  its active non-legacy claims a full lease from recovery for silence
+- **Reaping** (unnumbered). Baton tracks the exact last service time in memory, from requests
+  reaching an unsealed Baton's routes (other than sync-wanted polls) and committed reaper turns.
+  It persists a timestamp sample at most once per alarm period and marks it uncertain once,
+  on the first newer service in that window. After a restart, an exact sample gives the gap
+  exactly; an uncertain one, or one that predates this tracking, bounds it between the time
+  since the end of the sampling window and the time since the sample. When the gap certainly
+  exceeds the runner's lease, Baton gives its active non-legacy claims a full lease from
+  recovery; when it only may exceed it, the grace is capped at one sampling period from
+  recovery, so a dead runner's claim is reaped at most that late and a held claim has that long
+  to deliver its end. Baton applies either before serving the request or running the reaper.
+  That grace applies to silence
   reaping. The alarm reaps once a full lease has passed since the later of the runner's
   `last_seen_at` and the claim's recovery, if any. Recovery does not record a heartbeat or
   change a pending fence. A silence reap makes the claim `reaped` and its pending and delivered

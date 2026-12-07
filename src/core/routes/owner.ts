@@ -1,7 +1,7 @@
 import type { BatonCore } from '../baton';
 import { BatonError, json, readJson } from '../http';
 import { SESSION_COOKIE } from '../admin';
-import { checkAttestation, checkNeedIndex } from '../validate';
+import { checkAttestation, checkConditionResolve, checkNeedIndex } from '../validate';
 import { consentRoute } from '../dependencies';
 import { logEvent } from '../db';
 import { acceptsUnattestedHumanKey, type HumanKeyMinimum } from '../policy';
@@ -100,11 +100,11 @@ export async function ownerRoute(core: OwnerCore, req: Request, url: URL, princi
     return json(core.store.transaction(() => core.blocks.markNeedMet(ticket, index, actor)));
   }
   if (m === 'POST' && resolve) {
-    // An owner answers one of Baton's own decisions on a ticket of this repository.
-    // A local id is this repository's, as the repository reads take it (§11).
     const ticket = ticketOf(repo, resolve[1]);
     const b = await body();
-    return json(core.store.transaction(() => core.claims.resolveDecision(fp, ticket, b)));
+    return json(core.store.transaction(() => b && typeof b === 'object' && 'decision' in b && !('restart' in b)
+      ? core.claims.resolveDecision(fp, ticket, b)
+      : core.claims.resolveCondition(actor, ticket, checkConditionResolve(b))));
   }
   return null;
 }
