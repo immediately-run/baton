@@ -17,6 +17,7 @@ if (leg === 'implement') {
     console.log(pr);
   }
 } else if (leg === 'review' || leg === 'review-resolution') {
+  if (process.env.TEST_REVIEW_INSTRUCTIONS) writeFileSync(process.env.TEST_REVIEW_INSTRUCTIONS, readFileSync(process.env.BATON_INSTRUCTIONS));
   // B-433: record each start, then a blind pass writes its findings; the merge pass answers.
   const { BATON_PASS: pass, BATON_REVIEW_MODE: mode, BATON_PASS_OUTPUT: output, BATON_PASS_OUTPUTS: outputs } = process.env;
   if (process.env.TEST_PASS_LOG) appendFileSync(process.env.TEST_PASS_LOG, `${JSON.stringify({ pass: pass ?? null, mode: mode ?? null, outputs: outputs ? outputs.split(':').map((f) => JSON.parse(readFileSync(f, 'utf8'))) : null })}\n`);
