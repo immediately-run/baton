@@ -42,7 +42,11 @@ to the checkout's original `origin`, without forcing or opening a PR. The leg st
 failure, naming the preserved branch and commit.
 
 Before creating a branch, `implement` checks the default branch for each exit criterion's
-prerequisites. If missing work belongs to another ticket in this repository, its last line may
+prerequisites. It looks for undeclared prerequisites in the ticket body and in the tickets
+owning `specified` or `partly` rules the plan builds on. It records which can be worked
+around and which exit criteria cannot be met. `baton tickets check` can suggest missing edges
+from prose, but the advice neither declares an edge nor fails the check. If missing work
+belongs to another ticket in this repository, its last line may
 be `dependency <local-ticket-id> <evidence>` (one line, at most 200 characters of evidence).
 Before returning the course's declared dependency suspension, the stub checks for unchanged
 local branch refs, mapped remote branches, PRs explicitly named in the ticket, and mapped
@@ -52,6 +56,15 @@ ends `error.transient` with the masked, bounded cause; a successful read showing
 work still ends `error.contract-output`
 ([R-BTN-71](../spec/BATON_SPEC/05-courses.md#sec-5-3)). The ticket rests at `filed` with
 `implement` next once the owner question is answered and any remaining blockers clear.
+For a fully blocked plan with an undeclared edge, the agent proposes the matching `depends_on`
+and **Depends on:** entries in a ticket-only PR and links it in the verdict's evidence. It reuses
+a matching open proposal or gives a new one a fresh `baton-ticket/depends-<ticket-id>-<uuid>` ref,
+so branches retained after a squash merge do not block later proposals. It leaves local branch
+refs unchanged and does not add the PR to `prs:`. The reserved branch is not an implementation
+branch, and the proposal is not evidence of delivery. For a partially blocked plan, the hand-off
+says what can proceed and what cannot.
+If the owner chooses to declare the edge, it takes effect only after the declarations land and
+sync; neither the proposal nor the verdict edits the default branch.
 
 Two things in `create-pr` run without an agent (2026-10-24):
 
@@ -70,6 +83,18 @@ Two things in `create-pr` run without an agent (2026-10-24):
   Drafts stay in draft until both the home tests (if applicable) and CI on every mapped sibling
   PR head pass. Sync queues `run-tests` to recheck those heads using the leg's forge access and
   mark the drafts ready before review.
+  A repository can opt in to isolated timeout reruns with `test_rerun: { timeout: "<pattern>" }`
+  in its `.baton/baton.json` course entry. Its script must accept a file argument and write
+  JUnit XML to the freshly cleared `BATON_TEST_REPORT` path when set, recording every failure
+  with a message and file. On a red with only matching timeouts in up to five distinct files
+  inside the candidate (relative paths or absolute paths in the full-run checkout), the gate
+  runs the same script separately for each file in a fresh checkout of the recorded merge
+  candidate. Every rerun must pass within the gate's bound, and the gate never starts one that
+  cannot fit within the leg's remaining time. If all pass, the green marker and `host-flaky` run
+  output record the host, files, and rerun times. Otherwise the gate remains red. The review
+  instructions surface the recorded marker's note;
+  the Board shows the latest recoveries and counts recovered runs by file over the last seven
+  days, capped at the latest 1,000 recoveries. Merge preflight does not rerun.
   Setup failures are not verdicts: dependencies
   declared and none installed, a command the script names not found (exit 127) or not
   executable (126), a missing script, or a run longer than the gate's bound fails the leg with no

@@ -84,7 +84,7 @@ export class BatonCore {
   /** R-BTN-149 (B-238): the alarm's prunes. */
   readonly retention: Retention;
   /** §13.1 (B-4, R-BTN-113): the administrators' instance settings — `link_hosts`,
-   *  `session_hosts` and `check_app_id` — behind `PUT /v1/admin/settings`. */
+   *  `session_hosts` and `recommended_client` — behind `PUT /v1/admin/settings`. */
   readonly instance: InstanceSettings;
   /** §4.4 (B-126, R-BTN-194): each ticket's provenance — who last pushed its body. */
   readonly provenance: Provenance;
@@ -418,7 +418,7 @@ export class BatonCore {
 
   /** §3: the one alarm, every 60 seconds — earlier when a webhook's trailing dispatch or the
    *  webhook path's own backstop is due. */
-  // @model alarmLive sha256:6ad983dba608
+  // @model alarmLive sha256:b45937d1a6ca
   async alarm(): Promise<void> {
     // R-BTN-88 (§4.8, R3-1258): a sealed Baton's alarm idles — it logs nothing and touches
     // nothing; the next period is kept armed (B-229), so the instance that imports this state
@@ -481,7 +481,7 @@ export class BatonCore {
           live = liveClaimRunners(this.store, this.now());
           if (this.blocks.liveChanged(live.map((r) => r.id))) this.blocks.recount();
           if (this.ownerState.frozenAt() == null) this.claims.retryExhausted(this.now());
-          this.blocks.raiseStalled(this.now());
+          this.conditions.raiseStalled(this.now());
           return next;
         });
         stage = 'blocks.expireMessages';
@@ -651,7 +651,7 @@ export class BatonCore {
 
   private rowsFor = rowsFor;
 
-  // @model syncPost sha256:75c17e0e35d9
+  // @model syncPost sha256:52603d19a386
   async board(repo: Repository, p: BoardPayload, issuer: string | null = null) {
     return board(this, repo, p, this.rowsFor, issuer);
   }
@@ -661,5 +661,6 @@ export class BatonCore {
   adminView() { return adminView(this); }
   grantsView(repo: string) { return grantsView(this, repo); }
   boardView(repo: string, granted: string[] | null = null, sessionLink = hiddenSessionLink) { return boardView(this, repo, granted, sessionLink); }
+  get boardProjection() { return this.ports.boardProjection; }
   stateView() { return stateView(this); }
 }

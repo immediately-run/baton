@@ -1,0 +1,11 @@
+---
+title: B-497 review round 1
+description: Isolate timeout reruns and show recorded recoveries to reviewers and on the Board.
+---
+
+- Reviewed head: `44959eac53aa99fa1906e20e968a795ae2604c7b`.
+- Forge review: [PR #694, round 1](https://github.com/immediately-run/baton/pull/694#pullrequestreview-6209495387).
+- Verdict: changes; two blocking findings.
+
+1. [Changed scratch tree](https://github.com/immediately-run/baton/pull/694#discussion_r4815880047): fixed. Each rerun starts from the recorded candidate in a fresh checkout. Regression cases cover edits made by the full suite and by an earlier rerun.
+2. [Missing visibility](https://github.com/immediately-run/baton/pull/694#discussion_r4815880052): fixed. Review receives the last gate's recorded note; the Board shows recovered runs and seven-day counts by file. The scenario checks the Board read and review instructions, and a UI test checks the rendered result.

@@ -145,7 +145,7 @@ describe('S-BTN-210: repository code runs only through the executor (R-BTN-107)'
     }
   });
 
-  it.each([false, true])('starts each pinned leg with authoritative brief metadata (check course: %s)', async (check) => {
+  it('starts each pinned leg with authoritative brief metadata and no retired check flag (S-BTN-393)', async () => {
     const sync = await makeKey('ssh-ed25519', 'optout-sync');
     const registered = await keyCall(admin, '/v1/admin/repositories', {
       id: 'optout', github: 'immediately-run/optout', forge: 'github', web_base: 'https://github.com:443/immediately-run/optout',
@@ -192,9 +192,6 @@ export async function handoff(ctx) { note(ctx, 'handoff'); return 'https://examp
         registry: [course(3, 3, { course: graph })], state: { items: [{ ...base, id: 'R3-9910', path: 'tickets/R3-9910.mdx', repos: ['immediately-run/companion', 'optout', 'unlisted/not-in-scope'], requires: ['none'] }] }, ready: ['R3-9910'],
       }));
       expect(posted.status, await posted.text()).toBe(200);
-      if (check) expect((await keyCall(owner, '/v1/owner/docs/settings', {
-        checks: { 'roadmap-pr': { conclusions: { merged: 'success', reviewed: 'failure' } } },
-      }, 'PUT')).status).toBe(200);
 
       const claims: ClaimAnswer[] = [];
       const api = new BatonApi({
@@ -222,13 +219,15 @@ export async function handoff(ctx) { note(ctx, 'handoff'); return 'https://examp
       expect(starts).toEqual(runIds.map((r) => ({ op: 'start', session: `${r.run_id}.r0`, kind: 'leg' })));
       expect(claims).toHaveLength(1);
       const [claim] = claims;
-      expect(claim).toMatchObject({ check, scope: ['immediately-run/companion', SYNC_REPO_PATH] });
+      expect(claim).not.toHaveProperty('check');
+      expect(claim).toMatchObject({ scope: ['immediately-run/companion', SYNC_REPO_PATH] });
       const received = briefs();
       expect(received).toMatchObject([
-        { leg: 'implement', course: claim.course_id, scope: claim.scope, check: claim.check, trusted: true, reads_only: false },
-        { leg: 'review', course: claim.course_id, scope: claim.scope, check: claim.check, trusted: false, reads_only: true },
+        { leg: 'implement', course: claim.course_id, scope: claim.scope, trusted: true, reads_only: false },
+        { leg: 'review', course: claim.course_id, scope: claim.scope, trusted: false, reads_only: true },
       ]);
       for (const brief of received) {
+        expect(brief).not.toHaveProperty('check');
         expect(brief).not.toHaveProperty('claim_id');
         expect(brief).not.toHaveProperty('nonce');
         expect(brief).not.toHaveProperty('forgeProof');

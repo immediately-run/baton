@@ -244,6 +244,18 @@ describe('the Board (B-209 item 1)', () => {
     expect(screen.getByText(/names a grant’s capabilities to the granted runner’s own key/)).toBeDefined();
   });
 
+  it('S-BTN-382 shows recovered runs, their hosts and durations, and per-file counts', async () => {
+    serveBoard({ '/v1/repositories/docs/board': board({ host_flaky: {
+      recent: [{ ticket_id: 'docs:READY', run: 2, value: { host: 'runner-a', files: [{ file: 'suite.test.ts', seconds: 1.25 }] } }],
+      counts: [{ file: 'suite.test.ts', runs: 3 }],
+    } }) });
+    renderApp('/repositories/docs/board');
+    expect(await screen.findByText('Recovered runs by file (last 7 days)')).toBeDefined();
+    expect(screen.getByText(': 3 runs')).toBeDefined();
+    expect(screen.getByText(': run 2 on runner-a')).toBeDefined();
+    expect(screen.getByText(': 1.25 s')).toBeDefined();
+  });
+
   it('Running draws the holder, the leg, the lease bar with now marked, stalled and the condition it waits on', async () => {
     serveBoard();
     renderApp('/repositories/docs/board');
