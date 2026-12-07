@@ -731,6 +731,10 @@ describe('S-BTN-380: a fix retests a candidate that moved since its red, against
 });
 
 describe('S-BTN-382: the host-flaky test gate', () => {
+  // Run under Baton's own run-tests gate, this suite inherits the gate's BATON_TEST_REPORT; the stub
+  // sets a child's report path only when it has one, so clear the outer one and let each test set its own.
+  beforeEach(() => { vi.stubEnv('BATON_TEST_REPORT', ''); });
+
   const invocations = () => readFileSync(join(dir, 'suite-calls'), 'utf8').trimEnd().split('\n').map((line) => JSON.parse(line));
 
   function suite(mode: string, ref = branch) {
