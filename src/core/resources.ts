@@ -7,7 +7,7 @@
 // administrators post readings, each kept per instrument and each lapsing on its own; an
 // administrator's reading is one more instrument's, with no precedence. An instance's state — the
 // most recently observed `state` reading in force, else `unknown` — is evaluated here, stored, and
-// each change is a `resource` event that the blocks recount from. Core reads the envelope, never
+// each change is a `resource` event. Core reads the envelope, never
 // `detail`, and no name here means anything.
 import { BatonError } from './http';
 import { logEvent } from './db';
@@ -15,7 +15,6 @@ import { detailProblem, sameSchema, schemaProblem, type Schema } from './detailS
 import { refinementGaps } from '../shared/schema.mjs';
 import { stdSchema } from '../shared/std.mjs';
 import { checkCapacity, checkInstance, checkReadings, checkResource, VALID_FOR } from './validate';
-import type { Blocks } from './blocks';
 import type { Deprecated } from './deprecated';
 import type { Store } from './ports';
 
@@ -25,7 +24,6 @@ export const RUNNER_READING_EVERY_MS = 60_000;
 export interface Ctx {
   store: Store;
   now: () => number;
-  blocks: Blocks;
   /** The retired-fields window's one writer (`deprecated.ts`): a reading's `nonce`, `signature`. */
   deprecated: Pick<Deprecated, 'note'>;
 }
@@ -148,7 +146,6 @@ export class Resources {
         this.exec(`INSERT INTO instance_states (instance, state, changed_at) VALUES (?, 'unknown', ?) ON CONFLICT (instance) DO NOTHING`, r.name, now);
       }
       logEvent(this.c.store, now, 'admin', actor, { act: 'resource-added', name: r.name, scope: r.scope }, null, null, null);
-      this.c.blocks.instancesChanged([r.name]);
       return { ok: true };
     });
   }
@@ -178,7 +175,6 @@ export class Resources {
       // `unknown` from registration: a day of it while a leg needs the instance is Needs you.
       if (fresh) this.exec(`INSERT INTO instance_states (instance, state, changed_at) VALUES (?, 'unknown', ?) ON CONFLICT (instance) DO NOTHING`, i.name, now);
       logEvent(this.c.store, now, 'admin', actor, { act: fresh ? 'instance-added' : 'instance-changed', name: i.name, serves: i.serves, repositories: i.repositories }, null, null, null);
-      this.c.blocks.instancesChanged([i.name]);
       return { ok: true };
     });
   }
@@ -212,7 +208,7 @@ export class Resources {
    * writer class `admin` — no precedence. A reading's `nonce` and `signature` are its retired
    * signature (R-BTN-181), read and ignored while the history's Migrations entry lasts.
    */
-  // @model reading sha256:e7fd720a7ef6
+  // @model reading sha256:437c957b8e46
   post(who: Instrument, body: unknown, repos: string[] | null) {
     const readings = checkReadings(body, VALID_FOR.state_s);
     return this.c.store.transaction(() => {
@@ -302,12 +298,10 @@ export class Resources {
   }
 
   /** Re-evaluate these instances' states (every instance with a reading or a stored state when
-   *  none is named): each change is stored and logged as a `resource` event, then all are
-   *  recounted at once. */
+   *  none is named): each change is stored and logged as a `resource` event. */
   refresh(instances?: Iterable<string>) {
     const now = this.c.now();
     const names = instances ? [...instances] : this.rows<{ instance: string }>('SELECT instance FROM instance_states UNION SELECT instance FROM instance_readings').map((r) => r.instance);
-    const changed: string[] = [];
     for (const name of names) {
       const s = this.stateOf(name, now);
       const stored = this.rows<{ state: InstanceState; until: number | null }>('SELECT state, until FROM instance_states WHERE instance = ?', name)[0];
@@ -318,14 +312,12 @@ export class Resources {
                    changed_at = CASE WHEN instance_states.state = excluded.state THEN instance_states.changed_at ELSE excluded.changed_at END`,
         name, s.state, s.until, now);
       if (stored?.state !== s.state) logEvent(this.c.store, now, 'resource', 'baton', { instance: name, state: s.state, ...(s.until != null ? { until: s.until } : {}), ...(stored ? { was: stored.state } : {}) }, null, null, null);
-      changed.push(name);
     }
-    this.c.blocks.instancesChanged(changed);
   }
 
   /** The alarm's share: lapsed readings are dropped (every reading in force is kept, R-BTN-101),
    *  and the states they held change. Returns when the next one lapses. */
-  // @model readingLapses sha256:6c4f0979046e
+  // @model readingLapses sha256:790509ceb610
   alarm(): number | null {
     const now = this.c.now();
     const lapsed = this.rows<{ instance: string }>('SELECT DISTINCT instance FROM instance_readings WHERE lapses_at <= ?', now).map((r) => r.instance);

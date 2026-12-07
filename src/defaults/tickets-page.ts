@@ -49,6 +49,9 @@ export function ticketsPage(settings: TicketSettings): string {
     '',
     'Every other key is ignored, so a repository may carry its own.',
     '',
+    `A key \`${items}/item.schema.json\` requires and gives a \`default\` for is filled by \`dibber new\``,
+    '(Dibber 0.7.0 or later, B-516); `--field key=value` gives it another value.',
+    '',
     '## Ids',
     '',
     `New tickets take \`${prefix}<n>\` from Baton's sequence, unique across concurrent branches:`,
@@ -82,7 +85,7 @@ export function ticketsPage(settings: TicketSettings): string {
     '## Projects',
     '',
     'A ticket names a project — a page in the items folder’s projects/ folder whose frontmatter',
-    'says `kind: project` — when its work belongs with other tickets’ work. Choose or create the',
+    'says `page: project` — when its work belongs with other tickets’ work. Choose or create the',
     'project **before filing**: a session is the moment it is plain which tickets belong together,',
     'and a project page written afterwards leaves the tickets it was meant to group ungrouped.',
     project

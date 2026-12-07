@@ -5,8 +5,17 @@ const { BATON_LEG: leg, BATON_TICKET_FILE: ticket, TEST_PR_URL: pr, TEST_VERDICT
 const ref = 'origin/claude/T-1-fixture';
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' });
 if (leg === 'implement') {
-  // The fake forge already has the agent's open PR; the shipped stub verifies it.
-  console.log(pr);
+  if (process.env.TEST_IMPLEMENT_BRANCH) {
+    git('switch', '-c', process.env.TEST_IMPLEMENT_BRANCH);
+    writeFileSync('package.json', '{"scripts":{"test":"exit 1"}}');
+    git('commit', '-m', 'Fail the test script', '--', 'package.json');
+    console.log('The test script still fails');
+    if (process.env.TEST_IMPLEMENT_DEPENDENCY) console.log('dependency T-2 Required by the test script');
+    if (process.env.TEST_IMPLEMENT_FAIL) process.exitCode = 1;
+  } else {
+    // The fake forge already has the agent's open PR; the shipped stub verifies it.
+    console.log(pr);
+  }
 } else if (leg === 'review' || leg === 'review-resolution') {
   // B-433: record each start, then a blind pass writes its findings; the merge pass answers.
   const { BATON_PASS: pass, BATON_REVIEW_MODE: mode, BATON_PASS_OUTPUT: output, BATON_PASS_OUTPUTS: outputs } = process.env;
@@ -18,6 +27,8 @@ if (leg === 'implement') {
   }
   console.log(`${verdict} ${pr}`);
 } else if (leg === 'fix') {
+  // B-495: a fix that should have retested without an agent fails if its agent starts.
+  if (process.env.TEST_FIX_NOT_RUN) { console.error('the fix agent ran'); process.exit(3); }
   if (process.env.TEST_FIX_NOOP) process.exit(0);
   const branch = process.env.TEST_FIX_BRANCH ?? 'claude/T-1-fixture';
   if (git('branch', '--show-current').trim() !== branch) throw new Error('fix did not start on the PR branch');
@@ -34,6 +45,10 @@ if (leg === 'implement') {
     if (process.env.TEST_FIX_CONFLICT === 'ours') git('restore', '--ours', '--', 'change.txt');
     else writeFileSync('change.txt', 'Resolved change\n');
     git('add', 'change.txt');
+  }
+  if (process.env.TEST_FIX_TEST_SCRIPT) {
+    writeFileSync('package.json', '{"scripts":{"test":"exit 0"}}');
+    git('add', 'package.json');
   }
   git('commit', '--allow-empty', '-m', 'Address review');
   git('push', 'origin', 'HEAD');

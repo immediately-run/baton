@@ -36,6 +36,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { DEFAULT_URL } from '../client/config.mjs';
 import { requestCredential, signHeaders } from '../client/sign.mjs';
+import { checkBearerTransport } from '../client/transport.mjs';
 import { bareTicketId } from '../defaults/ticket-state';
 import { digestOfRead, MARKDOWN_SOURCE } from '../defaults/ticket-versions';
 import { dropCourse, homeScope, loadCourse, extractTicketSource, sourceContext, type CourseLoad } from './home';
@@ -43,8 +44,9 @@ import { gitBytes, readArtifact } from './contracts';
 import type { PointerReach } from '../core/contractPointers';
 import { resolveLeg } from '../core/graph';
 import { stdSchema } from '../shared/std.mjs';
+import { startObserved } from './lifecycle';
 import { LEG_PROCESS, loadExecutor, type Executor, type Handle } from './executor';
-import { maskLegOutput, maskStderrLine, readMaskEnv, runnerConfigPath, secretValues } from './mask';
+import { LEG_MASK_ENV, maskLegOutput, maskStderrLine, readMaskEnv, runnerConfigPath, secretValues } from './mask';
 
 /** The wrapper (R-BTN-133) every call into repository code runs, as the runner passes it. */
 
@@ -344,6 +346,10 @@ export async function replayMain(argv: string[], io: ReplayIo = {}): Promise<num
   const maskEnv = config?.mask_env ?? [];
   const scratchHome = mkdtempSync(join(tmpdir(), 'baton-replay-home-'));
   const replayEnv = replayEnvironment(env, { home: scratchHome, envNames: a.envNames, replayEnv: config?.replay_env ?? [] });
+  // Only describe names already present in the replay environment, never host-only names or values.
+  delete replayEnv[LEG_MASK_ENV];
+  const replayMaskEnv = maskEnv.filter((name) => Object.hasOwn(replayEnv, name));
+  if (replayMaskEnv.length) replayEnv[LEG_MASK_ENV] = JSON.stringify(replayMaskEnv);
   const secrets = secretValues(replayEnv, maskEnv);
   const scope = homeScope(a.home, read.home_path);
   try {
@@ -437,11 +443,12 @@ export async function replayMain(argv: string[], io: ReplayIo = {}): Promise<num
 /** The run's record and the repository's default branch, read with the caller's key (§14). */
 async function readRuns(a: ReplayArgs, io: ReplayIo): Promise<RunsRead> {
   const path = `/v1/repositories/${encodeURIComponent(a.repository)}/tickets/${encodeURIComponent(a.ticket)}/legs/${encodeURIComponent(a.leg)}/runs`;
-  const target = new URL(path, a.url).toString();
+  const target = new URL(path, a.url);
   const cred = requestCredential(a.key);
-  const headers = cred.bearer !== undefined ? { Authorization: `Bearer ${cred.bearer}` } : signHeaders({ method: 'GET', url: target, body: '', key: cred.key });
+  const headers = new Headers(cred.bearer !== undefined ? { Authorization: `Bearer ${cred.bearer}` } : signHeaders({ method: 'GET', url: target.href, body: '', key: cred.key }));
+  const bearer = checkBearerTransport(target, headers);
   const transport = io.transport ?? ((req) => fetch(req));
-  const res = await transport(new Request(target, { method: 'GET', headers, signal: AbortSignal.timeout(30_000) }));
+  const res = await transport(new Request(target, { method: 'GET', headers, redirect: bearer ? 'error' : 'follow', signal: AbortSignal.timeout(30_000) }));
   const json = await res.json().catch(() => null) as (Partial<RunsRead> & { message?: string }) | null;
   if (!res.ok) throw new Error(`reading the leg's runs failed (${res.status}: ${json?.message ?? 'no message'}) — the key must be an owner's or an administrator's (§14)`);
   return { runs: json?.runs ?? [], default_branch: json?.default_branch, pointer_reach: json?.pointer_reach, home_path: json?.home_path };
@@ -473,7 +480,7 @@ async function readTicket(executor: Executor, env: Record<string, string>, o: { 
   }
   let handle: Handle;
   try {
-    handle = await executor.start({ brief: { kind: 'source', session_id: `replay-source-${Math.random().toString(16).slice(2, 8)}`, paths: [o.scratch], checkout: o.home, wrapper: LEG_PROCESS, env, scope: [...o.scope] } });
+    handle = await startObserved(executor, { brief: { kind: 'source', session_id: `replay-source-${Math.random().toString(16).slice(2, 8)}`, paths: [o.scratch], checkout: o.home, wrapper: LEG_PROCESS, env, scope: [...o.scope] } });
   } catch (e) {
     return { how: 'current', ok: false, why: `the executor could not start the ticket source's session (${msg(e)})` };
   }
@@ -520,7 +527,7 @@ async function runOnce(executor: Executor, env: Record<string, string>, o: {
   const sessionId = `leg-${randomUUID()}`;
   let handle: Handle;
   try {
-    handle = await executor.start({
+    handle = await startObserved(executor, {
       brief: {
         kind: 'leg', session_id: sessionId, ...(o.run.run_id ? { run_id: o.run.run_id } : {}), ticket: o.ticketId, leg: o.leg,
         snapshot_sha: o.against ?? o.run.snapshot_sha, checkout: o.worktree, paths: [o.course.scratch], wrapper: LEG_PROCESS, env, scope: [...o.scope],

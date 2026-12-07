@@ -86,10 +86,10 @@ today and an interface change or a broken promise later.
      `src/runner/main.ts`, `docs/runbooks/register-baton.mdx`, `README.md`). `baton repo *` in
      a checkout takes `.baton/baton.json`'s `baton_url`.
    - The `baton_url` refusal applies to the ticket's home checkout only.
-6. **The secret sink** (R-BTN-136). `baton admin github-app create`, `baton admin keys set
+6. **The secret sink** (R-BTN-136) — moved to [B-369](archive/B-369.mdx) (the owner, 2026-12-05, answering B-369's dependency stop: B-369 builds it). `baton admin github-app create`, `baton admin keys set
    --file` and `baton admin forge-secrets set --file` write whole values through a sink chosen
    by configuration: `wrangler` or `file`.
-7. **Forge ids** (R-BTN-138).
+7. **Forge ids** (R-BTN-138). [R3-1264](R3-1264.mdx) may add `forge_repo_id` first, for its webhooks (the owner, 2026-12-05, answering R3-1264's dependency stop); build on its column.
    - A migration adds `forge_repo_id`, `forge_owner_id`, `forge_host`, `forge_ids_seen`,
      `former_paths` and the unique index. Retiring moves a path to `former_paths` and sets
      `github` to `~retired/<id>`.
@@ -180,3 +180,5 @@ _(2026-11-20: the spec simplification of 2026-11-19 (baton#299; `spec/BATON_SPEC
 _(2026-11-20: rules re-read: R-BTN-135)_
 
 _(2026-12-01: items 1 and 2 were split out as B-440, at the owner's word (in a Claude Code session on bering), "yes to all", to "split the shell slice from the rest". What is left is items 3 to 8 and their exit criteria, the real OIDC token included. #350 carried the shell slice and is replaced by B-440's pull request.)_
+
+_(2026-12-06: rules re-read: R-BTN-163)_

@@ -18,6 +18,7 @@ export function compilePattern(src: string): ((input: string, meter?: { steps: n
 export function checkSchema(schema: unknown, meter?: { steps: number } | null): SchemaFault[];
 export function schemaRefs(schema: unknown): string[];
 export function checkSchemaSet(schemas: Record<string, unknown>, resolve: Resolve, opts?: { subset?: boolean; meter?: { steps: number } | null }): (SchemaFault & { id: string })[];
+export function isDateTime(s: string): boolean;
 export function validate(value: unknown, id: string, resolve: Resolve, meter?: { steps: number }): SchemaFault[];
 export function baseChain(id: string, resolve: Resolve): string[];
 export function unboundedAt(id: string, resolve: Resolve): string | null;

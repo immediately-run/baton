@@ -22,6 +22,7 @@
 import { conditionDiagnosis, conditionLink } from '../conditions';
 import { awaitingSnapshotSql } from '../tickets';
 import { BatonError } from '../http';
+import { ACTIONS, admitsSession, keyCaller } from '../actions';
 import { canRead, queryOf, type ReadCall, type ReadCtx, type ReadPrincipal, type ReadRoute } from './kit';
 import type { Row } from '../ports';
 
@@ -29,10 +30,11 @@ import type { Row } from '../ports';
 export const resolvePath = (repository: string, id: number): string => `/repositories/${repository}/conditions/${id}`;
 
 /** What a condition row cannot carry yet, by the ticket or rule that builds it. */
-const CONDITION_NOT_BUILT = { resolve: 'B-56', detail: 'B-55', handler: 'R-BTN-161' } as const;
+const CONDITION_NOT_BUILT = { detail: 'B-55', handler: 'R-BTN-161' } as const;
+const resolveAction = ACTIONS.find((a) => a.id === 'ticket.resolve')!;
 
 /** V1's Needs-you listings that are the instance's, not one repository's — the tenant screens'. */
-export const INSTANCE_LISTINGS = ['instances_unknown', 'keys', 'capacity', 'stale_clients', 'stale_skills_no_course'] as const;
+export const INSTANCE_LISTINGS = ['keys', 'capacity', 'stale_clients', 'stale_skills_no_course'] as const;
 
 const SEVERITY_ORDER = `CASE severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 ELSE 2 END`;
 const severityRank = (s: unknown): number => (s === 'critical' ? 0 : s === 'high' ? 1 : 2);
@@ -63,9 +65,8 @@ interface ConditionRow {
 const CONDITION_COLUMNS = 'id, repository_id, ticket_id, claim_id, run_id, leg, type, disposition, severity, url, restarts_json, default_restart, raised_at, outcome, closed_at, closed_how, reraised, detail_json, ref, unranked_json';
 
 /** A condition as these reads answer it: the list's fields (`Conditions.entry`), and its
- *  outcome, close and Resolve path. `allowed` is the registry ids the caller may call on it —
- *  none while no resolve is built. */
-function conditionOf(r: ConditionRow, disclose: boolean) {
+ *  outcome, close, Resolve path, and the registry ids the caller may call on it. */
+function conditionOf(r: ConditionRow, disclose: boolean, principal: ReadPrincipal) {
   let restarts: Record<string, string> | null = null;
   try {
     const parsed = JSON.parse(r.restarts_json) as Record<string, string>;
@@ -78,7 +79,9 @@ function conditionOf(r: ConditionRow, disclose: boolean) {
     ...conditionDiagnosis(r),
     outcome: r.outcome, closed_at: r.closed_at, closed_how: r.closed_how,
     resolve_url: resolvePath(r.repository_id, r.id),
-    allowed: [] as string[],
+    allowed: r.outcome === 'open' && r.disposition === 'suspend' && r.ticket_id && restarts
+      && (principal.kind === 'session' ? admitsSession(resolveAction, principal.role) : keyCaller(resolveAction, principal.role === 'admin' ? 'administrator' : principal.role))
+      ? [resolveAction.id] : [],
   };
 }
 
@@ -106,8 +109,7 @@ export function answerWord(cx: ReadCtx, principal: ReadPrincipal, repository: st
  *  each saying whether this caller may answer it. */
 function questionsOf(cx: ReadCtx, principal: ReadPrincipal, repository: string) {
   const word = answerWord(cx, principal, repository);
-  return cx.core.questions.needsYou()
-    .filter((q) => q.ticket_id.startsWith(`${repository}:`))
+  return cx.core.questions.needsYou(repository)
     .sort((a, b) => severityRank(a.severity) - severityRank(b.severity) || (a.ticket_id < b.ticket_id ? -1 : a.ticket_id > b.ticket_id ? 1 : 0))
     .map((q) => ({ ...q, answerable: word.answerable, why: word.why, human_only: word.human_only }));
 }
@@ -191,9 +193,12 @@ export function conditionsList(cx: ReadCtx, call: ReadCall) {
   const q = call.url.searchParams;
   const open = q.get('open');
   if (open != null && open !== '1' && open !== 'true') throw new BatonError('invalid-params', 'open: 1, or nothing');
+  const person = q.get('person');
+  if (person != null && person !== '1') throw new BatonError('invalid-params', 'person: 1, or nothing');
   const repository = call.repository!;
   const page = cx.core.conditions.list(repository, {
     open: open === '1' || open === 'true' || undefined,
+    person: person === '1',
     type: q.get('type') ?? undefined,
     ticket: q.get('ticket') ?? undefined,
     cursor: q.get('cursor') ?? undefined,
@@ -210,6 +215,8 @@ export function conditionsList(cx: ReadCtx, call: ReadCall) {
       resolve_url: resolvePath(repository, c.condition_id),
     })),
     cursor: page.cursor,
+    ...(person && !q.has('cursor') && !q.has('type') ? { questions: questionsOf(cx, call.principal, repository)
+      .filter((row) => !q.has('ticket') || row.ticket_id === q.get('ticket') || row.ticket_id === `${repository}:${q.get('ticket')}`) } : {}),
   };
 }
 
@@ -230,7 +237,7 @@ export const CONDITION_READS: ReadRoute[] = [
       // ticket (`ticket_blocks`) — no block names a condition itself.
       const unblocks = row.outcome === 'open' && row.ticket_id != null ? cx.core.blocks.blockedOn(repository, { kind: 'ticket', ref: row.ticket_id }, false).tickets.map((t) => t.ticket_id) : [];
       return {
-        ...conditionOf(row, call.showInteractionLinks),
+        ...conditionOf(row, call.showInteractionLinks, call.principal),
         repository,
         claim_id: row.claim_id,
         ticket: ticket ? { ticket_id: row.ticket_id, title: ticket.title, course_id: ticket.course_id, station: ticket.station, next_leg: ticket.next_leg } : null,
@@ -250,9 +257,19 @@ export const CONDITION_READS: ReadRoute[] = [
       queryOf(call);
       const repository = call.repository!;
       const now = cx.now();
+      const waiting = new Map<string, string[]>();
+      // Typed prerequisites put the predicate in the block ref; use their indexed ticket target.
+      for (const { target, ticket_id } of cx.sql<{ target: string; ticket_id: string }>(
+        `SELECT DISTINCT COALESCE(d.on_ticket, b.ref) AS target, b.ticket_id FROM ticket_blocks b
+         LEFT JOIN ticket_dependents d ON d.ticket_id = b.ticket_id AND d.leg = b.leg AND d.ref = b.ref AND d.why IS NOT NULL
+         WHERE b.repository_id = ? AND b.kind = 'ticket' ORDER BY target, b.ticket_id`, repository)) {
+        const ids = waiting.get(target) ?? [];
+        ids.push(ticket_id);
+        waiting.set(target, ids);
+      }
       const conditions = cx.sql<ConditionRow>(
         `SELECT ${CONDITION_COLUMNS} FROM conditions WHERE repository_id = ? AND outcome = 'open' ORDER BY ${SEVERITY_ORDER}, raised_at, id`, repository)
-        .map((r) => conditionOf(r, call.showInteractionLinks));
+        .map((r) => ({ ...conditionOf(r, call.showInteractionLinks, call.principal), unblocks: waiting.get(r.ticket_id ?? '') ?? [] }));
       return {
         repository,
         conditions,

@@ -12,7 +12,7 @@ import { chmodSync, copyFileSync, existsSync, mkdtempSync, readFileSync, readdir
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { courseSchemas, githubFacts, initMain, parseSyncArgs, plainGitRemote, remoteSlug, syncMain, syncWorkflow } from '../../src/defaults/cli';
+import { courseSchemas, githubFacts as readGithubFacts, initMain, parseSyncArgs, plainGitRemote, remoteSlug, syncMain, syncWorkflow } from '../../src/defaults/cli';
 import { BatonApi, type Transport } from '../../src/runner/api';
 import { Runner } from '../../src/runner/runner';
 import { treeCpuMs } from '../../src/runner/log';
@@ -30,7 +30,8 @@ import { decide } from '../../src/runner/protocol';
 import { replayMain } from '../../src/runner/replay';
 import { CREATE_PR_COURSE, stationsPr, stationsReviewPr, ticketOwns, verdictOf, type PrFact } from '../../src/defaults/course-pr';
 import { forgeReader } from '../../src/defaults/forges';
-import { prClose, verdictLine, type Exec } from '../../src/defaults/pr-close';
+import { prClose, verdictLine } from '../../src/defaults/pr-close';
+import type { Exec } from '../../src/defaults/ticket-state';
 import { splitWords } from '../../src/defaults/agent-words';
 import { ticketsMarkdown } from '../../src/defaults/tickets-markdown';
 import { stampMarkdownVersions } from '../../src/defaults/ticket-versions';
@@ -278,6 +279,29 @@ console.log('approve');
     }
   }
   it('runs the stub on diff data with snapshot settings and a read-only tool policy', () => review());
+  it('merges layered snapshot agents and providers by field before applying the read-only policy', () => {
+    const files: Record<string, string> = {
+      'opencode.json': JSON.stringify({
+        agents: { reviewer: { description: 'original', model: 'test/review', mode: 'primary', permissions: 'allow' } },
+        providers: { test: { name: 'Test provider', options: { nested: { retained: true, value: 'original' }, list: ['old', 'entries'], shape: { old: true } } } },
+      }),
+      'opencode.jsonc': '{"agents": {"reviewer": {"description": "root JSONC"}},}',
+      '.opencode/opencode.json': '{"agents": {"reviewer": {"description": "directory JSON"}}}',
+      '.opencode/opencode.jsonc': JSON.stringify({
+        agents: { reviewer: { description: 'directory JSONC' } },
+        providers: { test: { options: { nested: { value: 'override', added: true }, list: ['new'], shape: false } } },
+        permissions: [{ action: '*', resource: '*', effect: 'allow' }], policies: [],
+      }),
+    };
+    const { env } = readOnlyHarness(['opencode', 'run'], 'review', (path) => files[path] ?? null);
+    const config = JSON.parse(env.OPENCODE_CONFIG_CONTENT!);
+    expect(config.agents).toEqual({ reviewer: { description: 'directory JSONC', model: 'test/review', mode: 'primary' } });
+    expect(config.providers).toEqual({ test: { name: 'Test provider', options: {
+      nested: { retained: true, value: 'override', added: true }, list: ['new'], shape: false,
+    } } });
+    expect(config.permissions[0]).toEqual({ action: '*', resource: '*', effect: 'deny' });
+    expect(config.policies[0]).toEqual({ action: 'tool.use', resource: '*', effect: 'deny' });
+  });
   it.skipIf(!realHarness)('loads the policy in an installed standalone OpenCode without discovering the branch plugin', () => {
     expect(readOnlyVersionSupported(execFileSync(realHarness!, ['--version'], { encoding: 'utf8' }))).toBe(true);
     return review(realHarness);
@@ -1257,13 +1281,83 @@ describe('baton repo init, through the built CLI', () => {
       await expect(stub.run(explained)).rejects.toThrow(/no open PR on a branch matching claude\/A-1-\*[^\n]*; the agent's last output:\n {2}working\n {2}A-1 is already delivered on main, so no PR\n {2}provider said: insufficient balance$/);
       // A forge that cannot be read fails the leg naming that, too.
       writeFileSync(join(fakeBin, 'gh'), '#!/bin/sh\necho "no git remotes found" >&2\nexit 1\n');
-      await expect(stub.run(ctx)).rejects.toThrow('cannot verify A-1’s PR — no repository the ticket reads could be read: the checkout’s repository (gh api repos/{owner}/{repo}/pulls?state=open&per_page=100&page=1 failed: no git remotes found)');
+      await expect(stub.run(ctx)).rejects.toMatchObject({ type: 'error.transient', message: expect.stringContaining('the checkout’s repository (exit 1: no git remotes found)') });
     } finally {
       process.env.PATH = path;
       rmSync(scratch, { recursive: true, force: true });
       rmSync(fakeBin, { recursive: true, force: true });
       writeFileSync(settingsFile, scaffolded);
       commitAll(root);
+    }
+  });
+
+  it.each([false, true])('S-BTN-376: implement recovers unpushed work without claiming a PR (agent push fails: %s)', async (agentPushFails) => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-recover-pr-'));
+    const checkout = join(dir, 'checkout');
+    const remote = join(dir, 'remote.git');
+    const branch = 'old/A-1-work';
+    const ref = `refs/heads/${branch}`;
+    const attempts = join(dir, 'attempts');
+    const reject = join(dir, 'reject');
+    const realGit = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+    const git = (...args: string[]) => execFileSync(realGit, args, { encoding: 'utf8' }).trim();
+    const co = (...args: string[]) => git('-C', checkout, ...args);
+    try {
+      git('init', '-q', '--bare', '-b', 'main', remote);
+      git('clone', '-q', '--no-local', root, checkout);
+      co('config', 'user.email', 'agent@example.invalid');
+      co('config', 'user.name', 'Agent');
+      co('remote', 'set-url', 'origin', remote);
+      const settings = join(checkout, '.baton', 'baton.json');
+      const config = JSON.parse(readFileSync(settings, 'utf8'));
+      config.agent_command = agentPushFails
+        ? 'sh -c "git commit --allow-empty -qm work && git push origin HEAD"'
+        : 'sh -c "git commit --allow-empty -qm work; echo no PR"';
+      config.courses.find((entry: { id: string }) => entry.id === 'create-pr').previous_branch_pattern = 'old/{ticket}-*';
+      writeFileSync(settings, JSON.stringify(config));
+      const snapshot = { sha: commitAll(checkout) };
+      co('push', '-q', 'origin', 'HEAD:refs/heads/main');
+      co('switch', '-qc', branch);
+      writeFileSync(join(dir, 'gh'), '#!/bin/sh\necho "[]"\n', { mode: 0o755 });
+      writeFileSync(join(dir, 'git'), `#!/bin/sh
+if [ "$1" = push ]; then
+  printf '%s\\n' "$*" >> ${JSON.stringify(attempts)}
+  if [ "$2" = origin ] || [ -f ${JSON.stringify(reject)} ]; then
+    echo ' ! [remote rejected] HEAD -> ${branch} (fatal error in commit_refs_rules)' >&2
+    exit 1
+  fi
+fi
+exec ${JSON.stringify(realGit)} "$@"
+`, { mode: 0o755 });
+      vi.stubEnv('PATH', `${dir}:${process.env.PATH}`);
+      const stub = await load(join(checkout, '.baton', 'courses', 'create-pr', 'legs', 'implement.mjs'));
+      const ctx = { ticket: { id: 'A-1' }, checkout, snapshot };
+      writeFileSync(reject, '');
+      const err = await stub.run(ctx).catch((e: unknown) => e);
+      const head = co('rev-parse', 'HEAD');
+      expect(err).toMatchObject({ type: 'error.transient', message: `${head} on ${branch}: git push failed: fatal error in commit_refs_rules` });
+      const readAttempts = () => readFileSync(attempts, 'utf8').trim().split('\n');
+      const agentAttempt = agentPushFails ? ['push origin HEAD'] : [];
+      expect(readAttempts()).toEqual([...agentAttempt, ...Array(3).fill(`push --no-follow-tags origin ${head}:${ref}`)]);
+      expect(co('ls-remote', 'origin', ref)).toBe('');
+      rmSync(reject);
+      const recovered = stub.run(ctx);
+      if (agentPushFails) {
+        await expect(recovered).rejects.toThrow(/the agent exited with code 1;.*\n.*fatal error in commit_refs_rules/);
+      } else {
+        await expect(recovered).rejects.toMatchObject({ type: 'error.contract-output', message: expect.stringContaining('no open PR') });
+      }
+      const recoveredHead = co('rev-parse', 'HEAD');
+      expect(co('ls-remote', 'origin', ref)).toBe(`${recoveredHead}\t${ref}`);
+      const afterRecovery = readAttempts();
+      expect(afterRecovery.slice(3 + agentAttempt.length)).toEqual([...agentAttempt, `push --no-follow-tags origin ${recoveredHead}:${ref}`]);
+
+      co('switch', '-qc', 'old/A-2-work');
+      await expect(stub.run(ctx)).rejects.toThrow(agentPushFails ? 'the agent exited with code 1' : 'no open PR');
+      expect(readAttempts()).toEqual([...afterRecovery, ...agentAttempt]);
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 
@@ -1531,7 +1625,12 @@ unlinkSync('spec/evidence.md');
     const fakeBin = mkdtempSync(join(tmpdir(), 'baton-fakegh-'));
     writeFileSync(join(fakeBin, 'gh'), `#!/bin/sh
 case "$*" in
-  "api repos/{owner}/{repo}") echo '{"default_branch":"main"}' ;;
+  "api repos/{owner}/{repo}")
+    if [ -f "$(dirname "$0")/default-branch-down" ]; then
+      echo 'gh: default branch request timed out' >&2
+      exit 1
+    fi
+    echo '{"default_branch":"main"}' ;;
   *"state=open"*) cat "$(dirname "$0")/open" ;;
   *"state=all"*) cat "$(dirname "$0")/merged" ;;
   *) exit 1 ;;
@@ -1555,11 +1654,18 @@ esac
       await expect(stub.run(ctx)).rejects.toThrow(/the merge agent exited 0, but A-1’s PR #9 \(claude\/A-1-kit\) is still open — not merged[^\n]*; the agent's last output:\n {2}CI is red twice on S-BTN-41, not merging PR 9$/);
       await expect(stub.run(ctx)).rejects.toMatchObject({ type: 'error.blocked' });
       rmSync(join(fakeBin, 'open'));
-      await expect(stub.run(ctx)).rejects.toMatchObject({ name: 'Error', message: expect.stringContaining('could not be read') });
+      await expect(stub.run(ctx)).rejects.toMatchObject({ type: 'error.transient', message: expect.stringContaining('could not be read') });
       // Merged, none open: the position.
       writeFileSync(join(fakeBin, 'open'), '[]');
       writeFileSync(join(fakeBin, 'merged'), JSON.stringify([{ number: 9, head: { ref: 'claude/A-1-kit', sha: '0123456789abcdef0123456789abcdef01234567', repo: { id: 1 } },
         base: { ref: 'main', repo: { id: 1 } }, state: 'closed', merged_at: '2026-11-01T00:00:00Z', merge_commit_sha: snapshot.sha }]));
+      const down = join(fakeBin, 'default-branch-down');
+      writeFileSync(down, '');
+      await expect(stub.run(ctx)).rejects.toMatchObject({
+        type: 'error.transient',
+        message: expect.stringMatching(/^could not read the default branch .* to verify the merge: exit 1: gh: default branch request timed out$/),
+      });
+      rmSync(down);
       expect(await stub.run(ctx)).toEqual({ reached: 'merged', next: null });
       // Nothing merged and nothing open: no merge to report.
       writeFileSync(join(fakeBin, 'merged'), '[]');
@@ -1628,7 +1734,7 @@ esac
       writeFileSync(join(checkout, '.baton', 'baton.json'), JSON.stringify({ agent_command: `node ${JSON.stringify(agent)}` }));
       writeFileSync(agent, `console.log('dependency B-167 Default branch lacks the parser')\n`);
       const sha = commitAll(checkout);
-      const stub = await load(join(ROOT, '.baton/courses/create-pr/legs/implement.mjs'));
+      const stub = await load(join(root, '.baton/courses/create-pr/legs/implement.mjs'));
       const ctx = { checkout, ticket: { id: 'B-166' }, leg: 'implement', snapshot: { sha }, claim: { station: 'filed' } };
       const refs = () => execFileSync('git', ['for-each-ref'], { cwd: checkout, encoding: 'utf8' });
       const before = refs();
@@ -1654,6 +1760,74 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       await expect(stub.run(ctx)).rejects.toThrow('local checkout HEAD, branch refs or origin changed');
     } finally {
       rmSync(checkout, { recursive: true, force: true });
+    }
+  });
+
+  it('S-BTN-375: the implement stub distinguishes an unread forge from a mapped PR', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-dependency-read-'));
+    const checkout = join(dir, 'checkout');
+    const remote = join(dir, 'remote');
+    const gh = join(dir, 'gh');
+    const url = 'https://github.com/o/r.git';
+    const g = (...args: string[]) => execFileSync('git', ['-C', checkout, ...args], { stdio: 'pipe' });
+    try {
+      gitInit(checkout);
+      execFileSync('git', ['init', '-q', '--bare', remote]);
+      g('remote', 'add', 'origin', url);
+      g('config', `url.${remote}.insteadOf`, url);
+      // Only rewrite ls-remote's transport; the verifier still sees GitHub coordinates.
+      const git = join(dir, 'git');
+      writeFileSync(git, `#!/bin/sh\nif [ "$1" = remote ] && [ "$2" = get-url ]; then echo '${url}'; exit 0; fi\nPATH="$BATON_TEST_ORIGINAL_PATH" exec git "$@"\n`, { mode: 0o755 });
+      mkdirSync(join(checkout, '.baton'));
+      writeFileSync(join(checkout, '.baton', 'baton.json'), JSON.stringify({ agent_command: 'echo dependency B-167 Missing parser' }));
+      const sha = commitAll(checkout);
+      const stub = await load(join(root, '.baton/courses/create-pr/legs/implement.mjs'));
+      const ctx = { checkout, ticket: { id: 'B-166' }, leg: 'implement', snapshot: { sha }, claim: { station: 'filed' } };
+      vi.stubEnv('BATON_TEST_ORIGINAL_PATH', process.env.PATH);
+      vi.stubEnv('PATH', `${dir}:${process.env.PATH}`);
+      vi.stubEnv('GH_TOKEN', '');
+      vi.stubEnv('GITHUB_TOKEN', '');
+      vi.stubEnv('BATON_FAKE_SECRET', 'synthetic-echoed-secret');
+      // This name is not recognized by the default policy, and the 200-character bound
+      // would remove part of the value before the runner could match it as a literal.
+      const vendorValue = `synthetic-vendor-prefix\n${'v'.repeat(250)}`;
+      vi.stubEnv('BATON_TEST_VENDOR', vendorValue);
+      vi.stubEnv('BATON_LEG_MASK_ENV', JSON.stringify(['BATON_TEST_VENDOR']));
+      writeFileSync(gh, `#!/bin/sh\nprintf '%s\\n' "gh: $BATON_FAKE_SECRET" 'Bad Gateway (HTTP 502)' "$BATON_TEST_VENDOR" '${'x'.repeat(250)}' >&2\nexit 1\n`, { mode: 0o755 });
+      await expect(stub.run(ctx)).rejects.toMatchObject({
+        type: 'error.transient',
+        message: expect.stringMatching(/^cannot accept dependency verdict: could not read PRs in o\/r: exit 1: gh: \*\*\* Bad Gateway \(HTTP 502\) \*\*\* x{1,199}…$/),
+      });
+      const reply = [{ number: 42, state: 'closed', head: { ref: 'claude/B-166-deleted', sha, repo: { id: 1 } }, base: { repo: { id: 1 } }, updated_at: new Date().toISOString() }];
+      writeFileSync(gh, `#!/bin/sh\necho '${JSON.stringify(reply)}'\n`);
+      await expect(stub.run(ctx)).rejects.toMatchObject({
+        type: 'error.contract-output', message: expect.stringContaining('a mapped PR exists in o/r'),
+      });
+
+      const token = 'synthetic-rest-credential';
+      vi.stubEnv('GH_TOKEN', token);
+      const fetchRest = vi.fn<typeof fetch>(async () => Response.json({ message: `Upstream unavailable for ${token}\n${vendorValue}\n${'x'.repeat(250)}` }, { status: 502 }));
+      vi.stubGlobal('fetch', fetchRest);
+      await expect(stub.run(ctx)).rejects.toMatchObject({
+        type: 'error.transient',
+        message: expect.stringMatching(/^cannot accept dependency verdict: could not read PRs in o\/r: github answered 502 at \/repos\/o\/r\/pulls: Upstream unavailable for \*\*\* \*\*\* x{1,199}…$/),
+      });
+      expect(fetchRest).toHaveBeenCalledWith(expect.stringMatching(/^https:\/\/api\.github\.com\/repos\/o\/r\/pulls\?/), expect.anything());
+      fetchRest.mockRejectedValueOnce(new TypeError('fetch failed', {
+        cause: Object.assign(new Error(`connection timed out for ${token}`), { code: 'ETIMEDOUT' }),
+      }));
+      await expect(stub.run(ctx)).rejects.toMatchObject({
+        type: 'error.transient',
+        message: 'cannot accept dependency verdict: could not read PRs in o/r: github was not reached: fetch failed (ETIMEDOUT: connection timed out for ***)',
+      });
+      fetchRest.mockResolvedValueOnce(Response.json(reply));
+      await expect(stub.run(ctx)).rejects.toMatchObject({
+        type: 'error.contract-output', message: expect.stringMatching(/^cannot accept dependency verdict: a mapped PR exists in o\/r;/),
+      });
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 
@@ -1730,7 +1904,7 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       expect(message.trim().split('\n').slice(-5)).toEqual(['Baton-Tests: red', `Baton-Tested: ${tested}`, `Baton-Tested-Base: ${main}`,
         `Baton-Tested-Tree: ${g('rev-parse', `${tested}^{tree}`)}`, 'Baton-Claim: n1']);
       // The close pushes it to the branch it tested; its sha is the leg's evidence.
-      expect(stub.close(ctx('pr-open'), red)).toBe(red.marker);
+      expect(await stub.close(ctx('pr-open'), red)).toBe(red.marker);
       expect(execFileSync('git', ['-C', origin, 'rev-parse', 'refs/heads/claude/A-1-gate'], { encoding: 'utf8' }).trim()).toBe(red.marker);
       // The fix lands on the branch (after the marker): green at fixed, review queued.
       g('fetch', '-q', 'origin');
@@ -1785,7 +1959,7 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       writeFileSync(ticketFile, '---\nid: A-2\ntitle: In the monorepo\nrepos: [acme/monorepo]\n---\n');
       const deferred = await stub.run({ ...ctx('fixed'), ticket: { id: 'A-2', file: ticketFile } });
       expect(deferred).toEqual({ reached: 'fixed', next: 'review', suspend: true, tests: 'ci', repositories: ['acme/monorepo'] });
-      expect(stub.close(ctx('fixed'), deferred)).toBeNull();
+      expect(await stub.close(ctx('fixed'), deferred)).toBeNull();
       // No worktree is left behind.
       expect(g('worktree', 'list').split('\n')).toHaveLength(1);
     } finally {
@@ -1981,6 +2155,70 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       rmSync(scratch, { recursive: true, force: true });
     }
   });
+
+  it.each([
+    { name: 'dirty fallback', fallback: 3, dirtyFallback: 5, expected: 3, next: 'adjudicate' },
+    { name: 'dirty graph', fallback: 3, dirtyLimit: 5, expected: 3, next: 'adjudicate' },
+    { name: 'higher committed fallback', fallback: 5, dirtyFallback: 3, expected: 5, next: 'fix' },
+    { name: 'no committed fallback or limit', dirtyFallback: 5, expected: null, next: null },
+    { name: 'explicit limit without a fallback file', limit: 5, expected: 5, next: 'fix' },
+  ])('sync posts only bounds the stub can read: $name (S-BTN-43, B-395)', async ({ fallback, limit, dirtyFallback, dirtyLimit, expected, next }) => {
+    const dir = mkdtempSync(join(tmpdir(), 'baton-review-snapshot-'));
+    try {
+      const checkout = join(dir, 'home');
+      gitInit(checkout);
+      const agent = join(dir, 'agent.sh');
+      writeFileSync(agent, '#!/bin/sh\necho changes\n', { mode: 0o755 });
+      await initMain(['--own', '--agent-command', agent], { root: checkout, log: () => {} });
+      const courseDir = join(checkout, '.baton', 'courses', 'create-pr');
+      const courseFile = join(courseDir, 'course.json');
+      const defaultsFile = join(courseDir, 'review-defaults.json');
+      const graph = JSON.parse(readFileSync(courseFile, 'utf8'));
+      delete graph.legs.review.max_runs;
+      if (limit != null) graph.legs.review.max_runs = limit;
+      writeFileSync(courseFile, JSON.stringify(graph));
+      if (fallback == null) rmSync(defaultsFile);
+      else writeFileSync(defaultsFile, JSON.stringify({ rounds: fallback }));
+      writeFileSync(join(checkout, 'tickets', 'A-1.md'), '---\nid: A-1\ntitle: Test review routing\nstatus: available\n---\n');
+      const sha = commitAll(checkout);
+      if (dirtyFallback != null) writeFileSync(defaultsFile, JSON.stringify({ rounds: dirtyFallback }));
+      if (dirtyLimit != null) {
+        graph.legs.review.max_runs = dirtyLimit;
+        writeFileSync(courseFile, JSON.stringify(graph));
+      }
+
+      const url = 'https://github.com/o/home/pull/1';
+      const reviews = [10, 30, 50].map((at, i) => ({ author: 'reviewer', state: 'CHANGES_REQUESTED', submittedAt: at, url: `${url}#issuecomment-${i + 1}` }));
+      const facts = join(dir, 'facts.json');
+      writeFileSync(facts, JSON.stringify([{ number: 1, head: 'claude/A-1-test', state: 'open', pushedAt: 40, pushes: [0, 20, 40], checks: [], reviews, url }]));
+      const legs = reviews.toReversed().map((r) => ({ ticket: 'A-1', leg: 'review', reached: 'reviewed', evidence: r.url }));
+      const posted: unknown[] = [];
+      const transport: Transport = async (req) => {
+        const path = new URL(req.url).pathname;
+        if (path.endsWith('/observation')) return Response.json({ sha: null, observation: 1, legs });
+        if (path.endsWith('/head')) return Response.json({ sha: null });
+        posted.push(await req.json());
+        return Response.json({ outcome: 'accepted' });
+      };
+      const sync = () => syncMain({ root: checkout, url: 'https://baton.test', factsFile: facts, token: 'test', transport, log: () => {} });
+      if (expected === null) {
+        await expect(sync()).rejects.toThrow(`omits legs.review.max_runs and .baton/courses/create-pr/review-defaults.json is missing at ${sha}`);
+        expect(posted).toEqual([]);
+        return;
+      }
+      expect(await sync()).toBe(0);
+      const stub = await load(join(courseDir, 'legs', 'review.mjs'));
+      const routed = await stub.run({ ticket: { id: 'A-1' }, checkout, snapshot: { sha }, run: 3 });
+      expect(routed).toEqual({ ...(next === 'adjudicate' ? { suspend: true } : {}), reached: 'reviewed', next, verdict: 'changes' });
+      expect(posted).toMatchObject([{
+        sha,
+        registry: [{ course: { legs: { review: { max_runs: expected } } } }],
+        stations: { 'A-1': { station: routed.reached, next_leg: routed.next } },
+      }]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
 
   it('sync, signed review and comparison replay agree on graph-only updates (S-BTN-43, S-BTN-219, S-BTN-48, B-324)', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'baton-signed-review-'));
@@ -3189,8 +3427,32 @@ describe('prClose', () => {
 describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', () => {
   let dir: string;
   const calls: string[] = [];
-  /** A recorded api.github.com (test/githubFake.ts): REST routes. */
-  const serve = (routes: Record<string, unknown>) => vi.stubGlobal('fetch', githubFake(routes, calls));
+  /** The fixture `serve` stubbed, and the fetch it stubbed: a reading through it is read twice. */
+  let served: { routes: Record<string, unknown>; opts: { checksForbidden?: string[] }; fetch: unknown } | null = null;
+  /** A recorded api.github.com (test/githubFake.ts): REST routes, and GraphQL's answers from them. */
+  const serve = (routes: Record<string, unknown>, opts: { checksForbidden?: string[] } = {}) => {
+    const fetch = githubFake(routes, calls, opts);
+    served = { routes, opts, fetch };
+    vi.stubGlobal('fetch', fetch);
+  };
+  /** B-517: a reading of a served fixture is read again over REST alone — as through a forge gate
+   *  that admits no GraphQL — and gives the same facts. `calls` keeps the first reading's requests.
+   *  Only a REST reading refused at its budget, which GraphQL kept inside, is spared the comparison. */
+  const githubFacts: typeof readGithubFacts = async (...args) => {
+    const fixture = served != null && globalThis.fetch === served.fetch ? served : null;
+    const facts = await readGithubFacts(...args);
+    if (fixture == null) return facts;
+    vi.stubGlobal('fetch', githubFake(fixture.routes, [], { ...fixture.opts, graphql: false }));
+    try {
+      const rest = await readGithubFacts(args[0], () => {}, ...(args.slice(2) as [typeof args[2]]));
+      expect(rest).toEqual(facts);
+    } catch (e) {
+      if (!String(e).includes('requests — refusing')) throw e;
+    } finally {
+      vi.stubGlobal('fetch', fixture.fetch);
+    }
+    return facts;
+  };
   beforeAll(() => {
     dir = mkdtempSync(join(tmpdir(), 'baton-facts-'));
     gitInit(dir);
@@ -3204,6 +3466,7 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
   afterEach(() => {
     vi.unstubAllGlobals();
     calls.length = 0;
+    served = null;
     vi.unstubAllEnvs();
   });
   const pr = (number: number, head: string, state: string, merged = false) => ({ number, head: { ref: head, sha: `s${number}`, repo: { id: 17 } }, base: { repo: { id: 17 } }, state, merged_at: merged ? '2026-10-01T00:00:00Z' : null, html_url: `https://github.com/o/r/pull/${number}` });
@@ -3295,7 +3558,8 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
     expect(facts[2].reviews.map((r) => r.body)).toEqual(['<!-- baton:concluded -->']);
     // The unowned merged PR costs nothing beyond the list.
     // The author's permission is read once for both PRs; the NONE author's never (R-BTN-139).
-    expect(calls).toEqual(['/repos/o/r/pulls?state=all', '/repos/o/r/pulls?state=all&page=2', '/repos/o/r/commits/s1/check-runs', '/repos/o/r/pulls/1/commits', '/repos/o/r/pulls/1/reviews', '/repos/o/r/issues/1/comments', '/repos/o/r/collaborators/x/permission', '/repos/o/r/commits/s3/check-runs', '/repos/o/r/pulls/3/commits', '/repos/o/r/pulls/3/reviews', '/repos/o/r/issues/3/comments']);
+    // B-517: both owned PRs' detail in one request of the shared document.
+    expect(calls).toEqual(['/repos/o/r/pulls?state=all', '/repos/o/r/pulls?state=all&page=2', 'graphql o/r 1,3', '/repos/o/r/collaborators/x/permission']);
   });
 
   it('reads each other repository a live ticket names, and only those, tagging every fact with its repository (B-29)', async () => {
@@ -3312,7 +3576,7 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
     expect(facts.map((f) => [f.repository, f.number])).toEqual([['o/site', 7], ['o/site', 8]]);
     expect(facts[0].reviews.map((r) => r.body)).toEqual(['<!-- baton:verdict approve -->']);
     // The home in another case is no sibling; the unowned sibling PR costs nothing beyond the list.
-    expect(calls).toEqual(['/repos/o/r/pulls?state=all', '/repos/o/site/pulls?state=all', '/repos/o/site/commits/s7/check-runs', '/repos/o/site/pulls/7/commits', '/repos/o/site/pulls/7/reviews', '/repos/o/site/issues/7/comments', '/repos/o/site/collaborators/x/permission']);
+    expect(calls).toEqual(['/repos/o/r/pulls?state=all', '/repos/o/site/pulls?state=all', 'graphql o/site 7', '/repos/o/site/collaborators/x/permission']);
   });
 
   it('a private repository a fine-grained token reads: check suites refused, the checks are the head\'s workflow runs; any other error still fails, naming its path (B-226)', async () => {
@@ -3327,7 +3591,7 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
       '/repos/o/priv/issues/7/comments': [who('MEMBER', '<!-- baton:verdict approve -->', '2026-10-05T00:00:00Z')],
       ...may('o/priv', 'x', 'write'),
     };
-    vi.stubGlobal('fetch', githubFake(routes, calls, { checksForbidden: ['o/priv'] }));
+    serve(routes, { checksForbidden: ['o/priv'] });
     const lines: string[] = [];
     const facts = await githubFacts(dir, (l) => lines.push(l), (p) => p.repository === 'o/priv', [{ repository: 'o/priv', tickets: ['A-1'] }]);
     // Commits and verdicts still come from their lists; the checks come from Actions.
@@ -3335,14 +3599,20 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
     expect(facts[0]).toMatchObject({ pushedAt: Date.parse('2026-10-02T00:00:00Z') });
     expect(facts[0].reviews.map((r) => r.body)).toEqual(['<!-- baton:verdict approve -->']);
     expect(lines.filter((l) => l.includes('workflow runs'))).toEqual(['baton: o/priv: this token cannot read check runs (a fine-grained token holds no Checks) — its PRs\' checks are their heads\' workflow runs (B-226)']);
-    expect(calls).toEqual(['/repos/o/r/pulls?state=all', '/repos/o/priv/pulls?state=all', '/repos/o/priv/commits/s7/check-runs', '/repos/o/priv/actions/runs?head_sha=s7', '/repos/o/priv/pulls/7/commits', '/repos/o/priv/pulls/7/reviews', '/repos/o/priv/issues/7/comments', '/repos/o/priv/collaborators/x/permission', '/repos/o/priv/actions/runs?head_sha=s9', '/repos/o/priv/pulls/9/commits', '/repos/o/priv/pulls/9/reviews', '/repos/o/priv/issues/9/comments']);
+    expect(calls).toEqual(['/repos/o/r/pulls?state=all', '/repos/o/priv/pulls?state=all', 'graphql o/priv 7,9', '/repos/o/priv/actions/runs?head_sha=s7', '/repos/o/priv/collaborators/x/permission', '/repos/o/priv/actions/runs?head_sha=s9']);
     // No Actions: read either: the sync fails, naming both permissions.
     const noActions = githubFake({ ...routes, '/repos/o/priv/actions/runs?head_sha=s7': undefined }, [], { checksForbidden: ['o/priv'] });
     vi.stubGlobal('fetch', async (url: string, init?: { body?: string }) => (url.includes('/actions/runs') ? new Response('{}', { status: 403 }) : noActions(url, init)));
     await expect(githubFacts(dir, () => {}, () => true, [{ repository: 'o/priv', tickets: ['A-1'] }])).rejects.toThrow(/neither the head's check runs .* nor its workflow runs \(give it Actions: read\)/);
-    // A permission failure on commits is not a reason to use the Actions fallback.
+    // A permission failure on commits is not a reason to use the Actions fallback: over GraphQL,
+    // an error at any other path fails the sync naming it; over REST, the commits' 403 does.
     const other = githubFake(routes);
-    vi.stubGlobal('fetch', async (url: string) => url.includes('/pulls/7/commits') ? new Response('{}', { status: 403 }) : other(url));
+    vi.stubGlobal('fetch', async (url: string, init?: { body?: string }) => url.endsWith('/graphql')
+      ? Response.json({ data: { repository: { p0: null } }, errors: [{ type: 'FORBIDDEN', path: ['repository', 'p0', 'commits'], message: 'Resource not accessible' }] })
+      : other(url, init));
+    await expect(githubFacts(dir, () => {}, () => true, [{ repository: 'o/priv', tickets: ['A-1'] }])).rejects.toThrow('Resource not accessible (at repository.p0.commits)');
+    const restOnly = githubFake(routes, [], { graphql: false });
+    vi.stubGlobal('fetch', async (url: string, init?: { body?: string }) => url.includes('/pulls/7/commits') ? new Response('{}', { status: 403 }) : restOnly(url, init));
     await expect(githubFacts(dir, () => {}, () => true, [{ repository: 'o/priv', tickets: ['A-1'] }])).rejects.toThrow('/repos/o/priv/pulls/7/commits?per_page=100: 403');
   });
 
@@ -3364,7 +3634,7 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
       expect(facts.map((f) => [f.repository, f.number])).toEqual([['acme/mono', 7]]);
       expect(facts[0].reviews.map((r) => r.body)).toEqual(['<!-- baton:verdict approve -->']);
       // The home is not asked for: its origin names no GitHub repository.
-      expect(calls).toEqual(['/repos/acme/mono/pulls?state=all', '/repos/acme/mono/commits/s7/check-runs', '/repos/acme/mono/pulls/7/commits', '/repos/acme/mono/pulls/7/reviews', '/repos/acme/mono/issues/7/comments', '/repos/acme/mono/collaborators/x/permission']);
+      expect(calls).toEqual(['/repos/acme/mono/pulls?state=all', 'graphql acme/mono 7', '/repos/acme/mono/collaborators/x/permission']);
       expect(lines[0]).toContain('plain git repository');
       // No repos: at all — nothing to read, so neither a request nor a token is needed.
       calls.length = 0;
@@ -3396,16 +3666,16 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
   };
 
   it('refuses before the request budget is spent, rather than truncate or starve the next runs', async () => {
-    // 50 pages of 100 owned PRs: 50 list requests plus four detail reads per PR, over 200.
+    // 50 pages of 100 owned PRs: 50 list requests plus a detail request per 25 PRs, over 200.
     serve(paged({}, 'o/r', 50));
     await expect(githubFacts(dir, () => {}, () => true)).rejects.toThrow('more than 200 requests');
   });
 
   it('the home and the repositories a ticket names share the one budget; an unreadable one fails the sync naming its tickets (B-29)', async () => {
-    // 30 list pages and 30 × 4 detail reads apiece, over 200 together.
+    // 30 list pages and 3000 / 25 detail requests apiece, over 200 together.
     const routes = paged(paged({}, 'o/r', 30), 'o/site', 30);
     serve(routes);
-    const owns = (p: { number: number }) => p.number <= 30;
+    const owns = () => true;
     expect((await githubFacts(dir, () => {}, owns)).length).toBe(3000); // the home alone fits
     await expect(githubFacts(dir, () => {}, owns, [{ repository: 'o/site', tickets: ['A-1'] }])).rejects.toThrow('more than 200 requests');
     // A repository the token cannot read (or a typo) stops the sync, and says which ticket named it.
@@ -3414,9 +3684,9 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
       .rejects.toThrow("GitHub https://api.github.com/repos/o/private/pulls?state=all&per_page=100: 404 — o/private is named in repos: by A-1, B-2; the sync's token cannot read it, or it does not exist");
     // Only the list's 403 or 404 says so: a failure reading a listed PR's detail is passed through as it is.
     const lists = githubFake({ '/repos/o/r/pulls?state=all': [], '/repos/o/site/pulls?state=all': [pr(7, 'claude/A-1-x', 'open')] });
-    vi.stubGlobal('fetch', async (url: string, init?: { body?: string }) => (url.includes('/pulls/7/commits') ? new Response('{}', { status: 502 }) : lists(url, init)));
+    vi.stubGlobal('fetch', async (url: string, init?: { body?: string }) => (url.endsWith('/graphql') ? new Response('{}', { status: 502 }) : lists(url, init)));
     const detail = githubFacts(dir, () => {}, () => true, [{ repository: 'o/site', tickets: ['A-1'] }]);
-    await expect(detail).rejects.toThrow('GitHub https://api.github.com/repos/o/site/pulls/7/commits?per_page=100: 502');
+    await expect(detail).rejects.toThrow('GitHub https://api.github.com/graphql BatonPrDetail (o/site): 502');
     await expect(detail).rejects.not.toThrow('named in repos:');
     // A rate-limit 403 on the list is the token's budget, not the repository: passed through too.
     vi.stubGlobal('fetch', async (url: string) => url.includes('/repos/o/r/')
@@ -3427,7 +3697,7 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
     await expect(limited).rejects.not.toThrow('named in repos:');
   });
 
-  it('reads the owned PRs\' detail over REST and leaves unowned detail unread (S-BTN-106)', async () => {
+  it('reads the owned PRs\' detail 25 to a request and leaves unowned detail unread (S-BTN-106, B-517)', async () => {
     const owned = Array.from({ length: 30 }, (_, i) => pr(i + 1, `claude/A-${i + 1}-x`, 'open'));
     const routes: Record<string, unknown> = { '/repos/o/r/pulls?state=all': [...owned, pr(99, 'feature/other', 'open')] };
     routes['/repos/o/r/commits/s1/check-runs'] = { check_runs: [{ conclusion: 'success' }, { conclusion: 'timed_out' }, { conclusion: null }] };
@@ -3437,8 +3707,9 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
     Object.assign(routes, may('o/r', 'x', 'admin'), may('o/r', 'y', 'read'));
     serve(routes);
     const facts = await githubFacts(dir, () => {}, (p) => p.head.startsWith('claude/'));
-    expect(calls).toHaveLength(1 + owned.length * 4 + 2);
-    expect(calls).not.toContain('/repos/o/r/pulls/99/commits');
+    // The list, two detail requests (25 and 5 PRs), and the two authors' permissions.
+    expect(calls).toEqual(['/repos/o/r/pulls?state=all', `graphql o/r ${owned.slice(0, 25).map((p) => p.number)}`, '/repos/o/r/collaborators/x/permission',
+      '/repos/o/r/collaborators/y/permission', `graphql o/r ${owned.slice(25).map((p) => p.number)}`]);
     expect(facts).toHaveLength(31);
     expect(facts[0]).toEqual({
       number: 1, head: 'claude/A-1-x', state: 'open', repository: 'o/r', sameRepository: true, url: 'https://github.com/o/r/pull/1', commits: expect.any(Array),
@@ -3464,11 +3735,11 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
     });
     const [fact] = await githubFacts(dir, () => {}, () => true);
     expect(fact.reviews.map((r) => r.body)).toEqual(many.map((c) => c.body));
-    expect(calls.filter((c) => c.includes('/comments'))).toEqual(['/repos/o/r/issues/1/comments', '/repos/o/r/issues/1/comments?page=2']);
+    expect(calls.filter((c) => c.includes('comments'))).toEqual(['graphql o/r comments 1 after 100']);
     expect(fact.checks).toEqual(['failure']);
   });
 
-  it('reads the large board with a higher-quota token and refuses it with an Actions token (S-BTN-106)', async () => {
+  it('reads the large board inside an Actions token\'s budget; over REST alone, only with a higher-quota token (S-BTN-106, B-517)', async () => {
     // docs' board as measured on 2026-10-18 (B-35): list pages per repository, and the owned PRs.
     const pages = [8, 5, 4, 4, 3, 3, 3, 2, 2, 2, ...Array(25).fill(1)]; // 35 repositories, 61 pages
     const ownedIn = [10, 6, 5, 4, 3, 3, 3, 2, 2, 2, 2, 2, 2, 1, 1, 1]; // 49 owned PRs in 16 repositories
@@ -3485,21 +3756,29 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
       }
     });
     const readBoard = () => githubFacts(dir, () => {}, (p) => p.head.startsWith('claude/'), repos.slice(1).map((repository) => ({ repository, tickets: ['R3-1'] })));
+    const size = pages.reduce((total, count) => total + (count - 1) * 100 + 40, 0);
+    // B-517: the list pages and one detail request per repository that owns a PR.
     serve(routes);
+    expect(await readBoard()).toHaveLength(size);
+    expect(calls).toHaveLength(61 + 16);
+    // Over REST alone (a gate that admits no GraphQL), an Actions token refuses it...
+    calls.length = 0;
+    vi.stubGlobal('fetch', githubFake(routes, calls, { graphql: false }));
     await expect(readBoard()).rejects.toThrow('more than 200 requests');
     expect(calls).toHaveLength(200);
+    // ...and a higher-quota token reads it.
     calls.length = 0;
-    const fake = githubFake(routes, calls);
-    vi.stubGlobal('fetch', async (url: string) => {
-      const res = await fake(url);
+    const fake = githubFake(routes, calls, { graphql: false });
+    vi.stubGlobal('fetch', async (url: string, init?: { body?: string }) => {
+      const res = await fake(url, init);
       res.headers.set('x-ratelimit-resource', 'core');
       res.headers.set('x-ratelimit-limit', '5000');
       return res;
     });
     const facts = await readBoard();
-    expect(facts).toHaveLength(pages.reduce((total, count) => total + (count - 1) * 100 + 40, 0));
+    expect(facts).toHaveLength(size);
     expect(facts.filter((f) => f.commits != null)).toHaveLength(49);
-    expect(calls).toHaveLength(61 + 49 * 4);
+    expect(calls).toHaveLength(1 + 61 + 49 * 4);
   });
 
   it('reads over REST in full each connection that overflows: commits, reviews and the head\'s check runs (B-35)', async () => {
@@ -3526,10 +3805,10 @@ describe('githubFacts (R-BTN-96’s GitHub adapter) against a recorded GitHub', 
     expect(calls.slice().sort()).toEqual([
       '/repos/o/r/collaborators/x/permission',
       '/repos/o/r/commits/s1/check-runs', '/repos/o/r/commits/s1/check-runs?page=2',
-      '/repos/o/r/issues/1/comments',
       '/repos/o/r/pulls/1/commits', '/repos/o/r/pulls/1/commits?page=2',
       '/repos/o/r/pulls/1/reviews', '/repos/o/r/pulls/1/reviews?page=2',
       '/repos/o/r/pulls?state=all',
+      'graphql o/r 1',
     ]);
   });
 

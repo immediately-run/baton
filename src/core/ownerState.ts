@@ -10,7 +10,7 @@ import { isForge } from './forges';
 // B-64, check runners B-5, MCP keys B-25, registration tokens and instance settings B-8/B-46).
 import { BatonError } from './http';
 import { HAS_MIRROR } from './syncWants';
-import { canonicalJson, checkFloorGuarantees, checkFloorName, guaranteesOf, PRESETS, sha256HexSync, validatePolicyDocument, type Policies } from './policy';
+import { canonicalJson, checkFloorGuarantees, checkFloorName, guaranteesOf, PRESETS, projectStoredPolicy, sha256HexSync, validatePolicyDocument, type Policies } from './policy';
 import { parseSshKey } from './auth';
 import { checkInstanceSettings } from './instanceSettings';
 import { logEvent } from './db';
@@ -119,7 +119,7 @@ async function validatePolicySections(sections: OwnerStateExport['sections'], ad
       bad('repository_policies row', 'invalid version or audit fields');
     }
     const doc = storedJson(row.policy_json, 'repository_policies.policy_json');
-    validatePolicyDocument(doc, { forge: repo!.forge as Forge });
+    validatePolicyDocument(projectStoredPolicy(doc), { forge: repo!.forge as Forge });
     // Hash the stored document, not the validator's normalized result: old versions are immutable.
     if (row.hash !== sha256HexSync(canonicalJson(doc))) bad('repository_policies.hash', 'does not match its policy document');
   }
@@ -403,11 +403,11 @@ export class OwnerState {
     }
     if ((sections.instance_settings?.length ?? 0) > 1) bad('instance_settings', 'only one row is allowed');
     for (const row of sections.instance_settings ?? []) {
-      if (row.id !== 1 || row.check_app_id === undefined || row.recommended_client === undefined) bad('instance_settings row', 'invalid singleton row');
+      if (row.id !== 1 || row.recommended_client === undefined) bad('instance_settings row', 'invalid singleton row');
       const link = storedJson(row.link_hosts, 'instance_settings.link_hosts');
       const session = row.session_hosts === null ? null : storedJson(row.session_hosts, 'instance_settings.session_hosts');
       if (session === null && row.session_hosts !== null) bad('instance_settings.session_hosts', 'a reset must be SQL NULL');
-      const checked = checkInstanceSettings({ link_hosts: link, session_hosts: session, check_app_id: row.check_app_id, recommended_client: row.recommended_client });
+      const checked = checkInstanceSettings({ link_hosts: link, session_hosts: session, recommended_client: row.recommended_client });
       if (canonicalJson(link) !== canonicalJson(checked.link) || canonicalJson(session) !== canonicalJson(checked.session)) bad('instance_settings row', 'hosts must be normalized');
     }
   }

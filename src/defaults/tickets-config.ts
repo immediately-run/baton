@@ -18,14 +18,14 @@ export interface TicketSettings {
   /** The id patterns the repository still accepts but never allocates (this repository's
    *  `R3-\d+`), from `legacy_ids`. */
   legacy_ids: string[];
-  /** The `project:` a filing takes when `--project` names none — a `kind: project` page in the
+  /** The `project:` a filing takes when `--project` names none — a `page: project` page in the
    *  items folder's `projects/`. No default at all when it names none. */
   project?: string;
   /** The accepted ids, as a prefix (`B-`) to its pattern source (`\d+`). */
   prefixes: Record<string, string>;
   /** The tags `new` writes without `--tags`: the file's own, else `roadmap-item`. */
   tags: string[];
-  /** The `kind: project` pages' folder under `items` (`projects`). */
+  /** The `page: project` pages' folder under `items` (`projects`). */
   projects: string;
 }
 
@@ -168,9 +168,9 @@ export function requiresFrom(description: string): string[] {
  *  commands' Baton reads go, the sync's own default) and `default_course` (the course a ticket
  *  naming none follows, read by `courseStart`). `{}` for a file that is missing or
  *  unreadable: the caller read the same file as settings and has already refused it if it must. */
-export function readSettingsJson(root: string): { repos?: Record<string, string>; baton_url?: string; default_course?: string; check?: { rules?: unknown } } {
+export function readSettingsJson(root: string): { repos?: Record<string, string>; baton_url?: string; default_course?: string; check?: { rules?: unknown }; dibber?: unknown } {
   try {
-    return JSON.parse(readFileSync(join(root, '.baton', 'baton.json'), 'utf8')) as { repos?: Record<string, string>; baton_url?: string; default_course?: string; check?: { rules?: unknown } };
+    return JSON.parse(readFileSync(join(root, '.baton', 'baton.json'), 'utf8')) as { repos?: Record<string, string>; baton_url?: string; default_course?: string; check?: { rules?: unknown }; dibber?: unknown };
   } catch {
     return {};
   }

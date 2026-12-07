@@ -56,7 +56,7 @@ export async function board(core: BoardPostCore, repo: Repository, p: BoardPaylo
   }
 }
 
-// @model syncPost sha256:362c8c0ac008
+// @model syncPost sha256:52603d19a386
 async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload, hashRows: typeof rowsFor, issuer: string | null) {
   const r = repo.id;
   // R-BTN-62: the post's number is used first, whatever becomes of the post; an older reading
@@ -82,40 +82,35 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
   const liveDeps = normative
     ? (() => { const live = new Set(p.tickets!.map((t) => t.id)); for (const c of p.closed ?? []) live.delete(c.id); return p.tickets!.filter((t) => live.has(t.id)).map((t) => ({ id: t.id, depends_on: t.depends_on })); })()
     : p.state!.items.map((it) => ({ id: it.id, depends_on: it.dependsOn ?? [] }));
-  // The interim post's confirmations (docs until R3-1233; R-BTN-10 derives them from stations
-  // and closures for the normative post), only for its own repository's completions (R-BTN-47).
-  const confirmations = normative ? [] : core.claims.ownConfirmations(r, checkConfirmations(p.confirmations));
+  // Keep accepting the legacy field, but only evidence attestations can show an end's pointer.
+  if (!normative) checkConfirmations(p.confirmations);
   // A held history the owner (or the 24-hour clock) accepted becomes the head on its next post.
   const accepted = !!p.force && core.claims.acceptedLine(r, head);
   if (p.force && !accepted) {
     // R-BTN-62: a held post's stations, paths, next legs and closures — which no commit orders —
-    // are a refresh against the current head, its number being newer, so confirmations and
-    // staleness do not stall for the hold's 24 hours. Its interim confirmations likewise.
-    core.store.transaction(() => {
+    // are a refresh against the current head, so active-claim staleness does not stall. A held
+    // post does not confirm or release a completed end (R-BTN-10).
+    const deadline = core.store.transaction(() => {
       requireBranchRegistryInForce(core, r, p);
       acceptObservation('snapshot-rejected');
       core.syncWants.posted(r, n, p.sha);
       const seen = normative ? refreshStations(core, r, p, n, at, null, true) : new Map<string, Seen>();
-      core.claims.confirm(confirmations, n);
-      core.claims.judge(r, n, seen, core.claims.evidenceOf(r, p.attestations));
-      core.store.exec('UPDATE held_snapshots SET observation = ? WHERE repository_id = ? AND sha = ?', n, r, p.sha);
+      core.claims.judge(r, n, seen, new Map(), { held: true });
+      // Reposts update the observation and poster, but never extend the first hold's deadline.
+      const known = core.sql<{ auto_accept_at: number }>('SELECT auto_accept_at FROM held_snapshots WHERE repository_id = ? AND sha = ?', r, p.sha)[0];
+      const until = known?.auto_accept_at ?? at + HELD_AUTO_ACCEPT_MS;
+      core.store.exec(`INSERT INTO held_snapshots (repository_id, sha, parent_sha, head_sha, ticket_count, received_at, auto_accept_at, observation, posted_by)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (repository_id, sha) DO UPDATE SET observation = excluded.observation, posted_by = excluded.posted_by`,
+        r, p.sha, p.parent_sha, head, ticketCount, at, until, n, issuer);
+      if (!known) event(core, r, 'snapshot-rejected', { sha: p.sha, parent_sha: p.parent_sha, head, ticket_count: ticketCount, auto_accept_at: until, posted_by: issuer }, at);
+      return until;
     });
-    // Held once per sha: a repeat (the sync re-posts every 15 minutes) changes nothing, so
-    // the first deadline stands and the dashboard lists it once. Every row is a hold against
-    // the current head (rows held against a head are deleted when it moves, below), so a row
-    // for this sha is this hold; with none, this is a new one — including a rewind to a sha
-    // the owner once accepted, whose old row went when its line became the head (R3-1223).
-    const known = core.sql<{ auto_accept_at: number }>('SELECT auto_accept_at FROM held_snapshots WHERE repository_id = ? AND sha = ?', r, p.sha)[0];
-    const deadline = known?.auto_accept_at ?? at + HELD_AUTO_ACCEPT_MS;
-    if (!known) {
-      core.store.transaction(() => {
-        core.store.exec('INSERT INTO held_snapshots (repository_id, sha, parent_sha, head_sha, ticket_count, received_at, auto_accept_at, observation) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-          r, p.sha, p.parent_sha, head, ticketCount, at, deadline, n);
-        event(core, r, 'snapshot-rejected', { sha: p.sha, parent_sha: p.parent_sha, head, ticket_count: ticketCount, auto_accept_at: deadline }, at);
-      });
-    }
     throw new BatonError('snapshot-rejected', `a rewritten history is held for the owner until ${new Date(deadline).toISOString()}; claims continue on the current head`);
   }
+  const recordRefresh = () => {
+    core.store.exec('UPDATE board_snapshots SET posted_by = ? WHERE repository_id = ? AND sha = ? AND posted_by IS NOT ?', issuer, r, p.sha, issuer);
+    event(core, r, 'snapshot-accepted', { sha: p.sha, posted_by: issuer, refresh: true }, at);
+  };
   // B-287: hash the validated reading, not its observation number. A tracker can change at
   // the same Git head. The scheduling version also invalidates this shortcut after any
   // server-side matching/position change. No incoming digest is trusted.
@@ -149,12 +144,12 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
         }
         nonScheduling(core.store, () => core.store.exec('UPDATE board_head SET stations_observation = ? WHERE repository_id = ?', n, r));
         settleSpawned(core, r, p, n, at);
-        const confirmed = core.claims.confirm(confirmations, n);
-        const judged = core.claims.judge(r, n, seen, core.claims.evidenceOf(r, p.attestations), p.read_sha === p.sha);
+        const judged = core.claims.judge(r, n, seen, core.claims.evidenceOf(r, p.attestations), { readTickets: p.read_sha === p.sha });
         if (p.read_sha === p.sha) core.claims.settleClosedHolds(r, p);
         remember();
+        recordRefresh();
         return { ok: true, unchanged: true, ...(p.read_sha === p.sha ? { tickets_upserted: 0, tickets_deleted: 0 } : {}),
-          confirmed: confirmed + judged.confirmed, stale_released: judged.stale_released };
+          confirmed: judged.confirmed, stale_released: judged.stale_released };
       });
     }
   }
@@ -216,14 +211,14 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
       }
       const terminalArrivals = new Map<string, string>();
       const seen = normative ? refreshStations(core, r, p, n, at, wrote, false, terminalArrivals) : new Map<string, Seen>();
-      const confirmed = core.claims.confirm(confirmations, n);
-      const judged = core.claims.judge(r, n, seen, core.claims.evidenceOf(r, p.attestations), readAtHead);
+      const judged = core.claims.judge(r, n, seen, core.claims.evidenceOf(r, p.attestations), { readTickets: readAtHead });
       if (readAtHead) core.claims.settleClosedHolds(r, p, terminalArrivals);
       remember();
+      recordRefresh();
       return {
         ok: true, unchanged: true,
         ...(wrote ? { tickets_upserted: wrote.upserted.length, tickets_deleted: wrote.deleted, ...(wrote.renumbered.length ? { renumbered: wrote.renumbered } : {}) } : {}),
-        confirmed: confirmed + judged.confirmed, stale_released: judged.stale_released,
+        confirmed: judged.confirmed, stale_released: judged.stale_released,
       };
     });
   }
@@ -263,8 +258,8 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
     const stations = normative
       ? new Map(Object.entries(p.stations ?? {}).map(([id, st]) => [id, stationOf(st)] as [string, PostedStation]))
       : core.stations.interim(r, p.state!.items.map((it) => ({ id: it.id, course: it.course ?? DEFAULT_COURSE, node: it.node })));
-    // A live ticket the post does not place is placed nowhere: it is not offered on old data.
-    for (const { row } of rows) if (!stations.has(row.id)) core.stations.clear(qualify(r, row.id));
+    // Omission drops a legacy snapshot placement, not a position written by Baton.
+    for (const { row } of rows) if (!stations.has(row.id)) core.stations.clearMissing(qualify(r, row.id));
     core.stations.reopened(r, rows.map(({ row }) => row.id));
     // R-BTN-86 (§4.6): the children a `spawned` end reported, judged by this reading — each
     // one it does not post is dropped with discrepancy `spawned-unposted` (R-BTN-85); and the
@@ -291,10 +286,10 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
     const dropped = applyBlocks(core, r, stations, upserted, legsBefore, changed.deleted > 0, !!p.registry);
     core.conditions.missingNext(r, core.stations.missingNext(r), at);
     if (dropped.length) changed.dropped = dropped.slice(0, 100);
-    core.store.exec(`INSERT INTO board_snapshots (repository_id, sha, parent_sha, received_at, ticket_count, course_sources_json) VALUES (?, ?, ?, ?, ?, ?)
-      ON CONFLICT (repository_id, sha) DO UPDATE SET course_sources_json = excluded.course_sources_json
-      WHERE board_snapshots.course_sources_json IS NOT excluded.course_sources_json`,
-      r, p.sha, p.parent_sha, at, ticketCount, p.course_sources ? JSON.stringify(p.course_sources) : null);
+    core.store.exec(`INSERT INTO board_snapshots (repository_id, sha, parent_sha, received_at, ticket_count, course_sources_json, posted_by) VALUES (?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT (repository_id, sha) DO UPDATE SET course_sources_json = excluded.course_sources_json, posted_by = excluded.posted_by
+      WHERE board_snapshots.course_sources_json IS NOT excluded.course_sources_json OR board_snapshots.posted_by IS NOT excluded.posted_by`,
+      r, p.sha, p.parent_sha, at, ticketCount, p.course_sources ? JSON.stringify(p.course_sources) : null, issuer);
     core.store.exec('INSERT INTO board_head (repository_id, sha) VALUES (?, ?) ON CONFLICT (repository_id) DO UPDATE SET sha = excluded.sha', r, p.sha);
     // B-127: the post's signed-control record stands for the repository (the latest post's
     // word on what counts), and a post that moved the head onto unsigned control inputs —
@@ -310,17 +305,16 @@ async function boardPost(core: BoardPostCore, repo: Repository, p: BoardPayload,
     // its sha is held afresh. So every row left is a hold against the current head. Their
     // history stays in the events.
     core.store.exec('DELETE FROM held_snapshots WHERE repository_id = ? AND (head_sha = ? OR (head_sha IS NULL AND ? IS NULL))', r, head, head);
-    event(core, r, 'snapshot-accepted', { sha: p.sha, parent_sha: p.parent_sha, ticket_count: ticketCount, ...changed, ...(accepted ? { held: true } : {}) }, at);
+    event(core, r, 'snapshot-accepted', { sha: p.sha, parent_sha: p.parent_sha, ticket_count: ticketCount, posted_by: issuer, ...changed, ...(accepted ? { held: true } : {}) }, at);
     // R-BTN-194 and R-BTN-187: ticket provenance and control notices share the server's
     // push chain. Neither gates the post or relies on what the sync says changed.
     const control = core.policies.current(r)?.policy.paths.control;
     core.provenance.advance(repo, head, p.sha, at, rows.map(({ row }) => row), new Set(upserted.map((id) => id.slice(r.length + 1))), control != null && control !== 'any');
     acceptObservation();
     core.syncWants.posted(r, n, p.sha);
-    const confirmed = core.claims.confirm(confirmations, n);
     // R-BTN-10, R-BTN-35, §2e: git confirms ends, takes tickets away and goes backwards.
-    const judged = core.claims.judge(r, n, seen, core.claims.evidenceOf(r, p.attestations), true);
-    changed.confirmed = confirmed + judged.confirmed;
+    const judged = core.claims.judge(r, n, seen, core.claims.evidenceOf(r, p.attestations), { readTickets: true });
+    changed.confirmed = judged.confirmed;
     changed.stale_released = judged.stale_released;
     core.claims.settleClosedHolds(r, p, terminalArrivals);
     remember();
@@ -671,10 +665,9 @@ export function outsideWorkRecord(core: Pick<BatonCore, 'sql' | 'now'>, repo: st
 function refreshStations(core: BoardPostCore, r: string, p: BoardPayload, n: number, at: number, wrote: { upserted: string[]; deleted: number; closingPositions: Map<string, ClosingPosition> } | null, held = false, terminalArrivals?: Map<string, string>): Map<string, Seen> {
   const live = new Set(core.sql<{ local_id: string }>('SELECT local_id FROM tickets WHERE repository_id = ?', r).map((t) => t.local_id));
   const stations = new Map(Object.entries(p.stations ?? {}).filter(([id]) => live.has(id)).map(([id, st]) => [id, stationOf(st)] as [string, PostedStation]));
-  // As on a new head: a live ticket the refresh does not place is placed nowhere, never offered
-  // on an old station (round 1, 1-A-0, 1-B-0).
+  // As on a new head: never offer an omitted ticket on a stale snapshot placement.
   const legsBefore = queuedLegs(core, r);
-  for (const id of live) if (!stations.has(id)) core.stations.clear(qualify(r, id));
+  for (const id of live) if (!stations.has(id)) core.stations.clearMissing(qualify(r, id));
   // R-BTN-88: a refresh can supply the first placement, but only a materializing read
   // decides which tickets are absent. A held history cannot consume a pending position.
   if (!held) core.ownerState.applyPending(r, live, stations, at, wrote != null);
@@ -711,14 +704,14 @@ function queuedLegs(core: Pick<BatonCore, 'sql'>, r: string): Map<string, string
  *  its row, its needs or decisions, or its queued leg — rewritten. Returns what it reports: a
  *  need failing the resource rule or naming an unregistered resource, a decision with a reserved
  *  id or a url outside the ticket's repositories (R-BTN-76). */
-function applyBlocks(core: Pick<BatonCore, 'sql' | 'blocks' | 'noProgress'>, r: string, stations: Map<string, PostedStation>, upserted: string[], legsBefore: Map<string, string | null>, removed = false, registryPosted = false): string[] {
+function applyBlocks(core: Pick<BatonCore, 'sql' | 'blocks' | 'noProgress' | 'conditions'>, r: string, stations: Map<string, PostedStation>, upserted: string[], legsBefore: Map<string, string | null>, removed = false, registryPosted = false): string[] {
   const live = core.sql<{ local_id: string }>('SELECT local_id FROM tickets WHERE repository_id = ?', r).map((x) => x.local_id);
   const { changed, dropped } = core.blocks.posted(r, stations, live);
   // A closed `baton:stalled`, the recount and the post's own rows are evaluated once, after all
   // three (R-BTN-75; B-49).
   core.blocks.batch(() => {
     // A `baton:stalled` whose queued leg the snapshot posts other than waiting closes.
-    core.blocks.settleStalled(r);
+    core.conditions.settleStalled(r);
     core.noProgress.settleRepository(r, true);
     // The counts follow what is needed: a post that changed a ticket — its row (where `requires`
     // lives), its needs or its decisions — or dropped one recounts; a post that changed nothing

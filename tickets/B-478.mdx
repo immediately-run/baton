@@ -1,0 +1,51 @@
+---
+id: B-478
+status: available
+topics: [baton]
+owns: {}
+prs: []
+title: B-478 — A leg no live runner can speak for names the message and the runners to upgrade
+depends_on: [B-476, B-477]
+updated: 2026-12-03
+order: 92
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: "A capability block on a protocol capability names a capability, not a cause. It names the message, says a runner build lacks it and lists the runners to upgrade; runner cards show each build and the protocol it speaks."
+---
+
+**Brief:** the owner, 2026-12-03, in the Claude Code session that drafted the protocol-skew proposal from the handoff in [#612](https://github.com/immediately-run/baton/pull/612), on its decisions D1 to D4: "D1-d4: you recommendations are accepted". This line was written by that session's agent, so it is the owner's only once the owner approves the PR that lands it. The owner quotes inside the handoff reached git in an unsigned commit by the `immediately-run-worker` account, so they are context here, not authority.
+
+**Spec:** [BATON_SPEC §6.2](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2) (capability rows, `baton.unclaimable`, `baton.capability-missing`), [§11.4](../spec/BATON_SPEC/11-people.md#sec-11-4) (the dashboard), [§11.3](../spec/BATON_SPEC/11-people.md#sec-11-3) ([R-BTN-197](../spec/BATON_SPEC/11-people.md#sec-11-3)); [the UX rules](../docs/context/ux.mdx); the proposal [`spec/proposals/protocol-skew.md`](../spec/proposals/protocol-skew.md), part 5.
+
+**Depends on:** B-476, B-477.
+
+**Related:** B-479. B-476 gives the `+dev.<commit>` build the block names, and B-477 the protocol capabilities.
+
+### What is wrong today
+
+Once B-477 lands, a leg that needs a message no live runner speaks gets a capability block, then `baton.unclaimable` at 15 minutes and `baton.capability-missing` at 24 hours. Those name a capability, not a cause: a person reading `missing-capability: runner:std:review-question.1` must work out that a runner build is too old, and which one. A runner's `client_version` shows only on Needs you, and only for a runner below `recommended`; the runner cards show neither its build nor the protocol it speaks.
+
+### What to build
+
+1. **The block says what to upgrade.** A capability block on a protocol capability names the message (`std:review-question@1`), says that a runner build lacks it, and lists the live runners granted on the repository that lack it, each with its client build (B-476's `+dev.<commit>`). The same text reaches `baton.unclaimable` and `baton.capability-missing` (UX rules 3, 4 and 6). No new condition: the capability block is the handoff's `baton.unservable`.
+2. **The runner cards.** `src/dashboard/screens/runners` shows each runner's client build and the protocol capabilities it declares, and marks a runner that lacks one a ready ticket needs.
+3. **The state read.** The `runners` section of the state read (§14) carries the same, so the CLI and the dashboard read one source.
+
+### Trust
+
+Everything shown is the runner's own statement and Baton's own record, drawn as text ([§12.3](../spec/BATON_SPEC/12-security.md#sec-12-3)).
+
+### Invariants
+
+- A block on a protocol capability always names the message and at least one way to clear it.
+
+### Exit criteria
+
+- [ ] An integration test: with no live runner declaring a required protocol capability, the ticket's block and `baton.unclaimable` name the message and list the live runners lacking it, with their builds.
+- [ ] A UI test: a runner card shows the client build and protocol capabilities, and marks the missing one.
+- [ ] §6.2 and §11.4 amended, with `npm run spec:impact` on each; a new scenario named in §15; `npm test` and `npm run typecheck` green.
+
+## Status
+
+_filed 2026-12-03 as a draft with [`spec/proposals/protocol-skew.md`](../spec/proposals/protocol-skew.md), and revised after three adversarial reviews. Made `available` on 2026-12-03, when the owner accepted the recommended answers to D1 to D4. The id is the next free number by a scan of every branch and open PR; Baton's coordinator was not asked, so check it before claiming._

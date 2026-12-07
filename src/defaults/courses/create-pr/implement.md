@@ -2,9 +2,9 @@
 
 You are running the `implement` leg of the `create-pr` course for one ticket. The ticket's file
 is `$BATON_TICKET_FILE`; you are in a checkout of the repository. Normally, when you finish, a PR
-for the ticket is open and its checks are running. A checked dependency verdict (below) instead
-ends this leg without a branch or PR. Baton's closing marker, when needed, is written for you
-after you return; do not write it.
+for the ticket is open (as a draft if your change still fails checks) and its checks are running.
+A checked dependency verdict (below) instead ends this leg without a work branch or implementation
+PR. Baton's closing marker, when needed, is written for you after you return; do not write it.
 
 The model you run on is the repository's own choice (§6.10, R-BTN-131): the stub runs this
 repository's `agent_command` exactly as `.baton/baton.json` writes it, and Baton delivers no
@@ -61,15 +61,39 @@ when present). Work only in the home and the code repositories the ticket names.
 
 - Before creating a branch or writing code, name the code, interfaces and tests each exit
   criterion needs. Look for each on the fetched default branch, not on another ticket's branch.
-- If a missing prerequisite belongs to another unfinished ticket in this repository rather than
-  to this implementation, stop before creating a branch or opening a PR. On exit 0, print this
-  as your last line: `dependency <local-ticket-id> <one line of evidence>`. Use at most 200
-  characters of evidence naming the missing subject and the check that showed it was absent.
-  Baton checks the id against its own ticket record; frontmatter status does not establish that
-  a ticket is unfinished. Report a ticket in another repository in prose, not as this verdict.
-- Do not edit `depends_on:` yourself. Baton asks the owner to land the dependency, go on without
-  it, or park the ticket. If a recorded answer says to go on without that ticket, continue with
-  that answer and do not report the same dependency again.
+- List the tickets the plan needs before making any change. Read the ticket's prose for
+  prerequisites not listed in `depends_on`, and check the rules the plan builds on: a `specified`
+  or `partly` rule may name another ticket that owns the missing part. The `baton tickets check`
+  prose advice is a lead, not a verdict; a mention alone is not a prerequisite.
+- For each prerequisite not `done` and missing from `depends_on`, say whether the plan can be
+  met without it. Check the actual code and Baton's record, not just frontmatter status. Record
+  the list and reasoning in the PR or hand-off. If only part is blocked, name the blocked exit
+  criteria and what could proceed; don't silently drop an exit criterion.
+- If a missing prerequisite belongs to another unfinished ticket in this repository, and you
+  cannot meet the plan without it, do not implement or create a work branch. Unless a recorded
+  answer already says to go on without that ticket, stop with the checked verdict below. Report
+  a ticket in another repository in prose, not as this verdict. A recorded go-on answer means
+  continue with that answer and do not report the same dependency again.
+- If the plan is fully blocked by an undeclared edge, open or reuse a **dependency-only PR**
+  against the ticket store's default branch. Reuse an open proposal only if its diff contains
+  just the intended declarations. For a new proposal, use a separate detached worktree at the
+  fetched tip and change only this ticket's `depends_on:` and matching **Depends on:** entry.
+  Give each new proposal a fresh random UUID, even if an earlier proposal's branch still
+  exists. Check the ticket, then push `HEAD:refs/heads/baton-ticket/depends-<ticket-id>-<uuid>` without force;
+  keep local branch refs and the leg checkout unchanged. Use the normal forge access and push
+  checks, and name the proposal branch explicitly as the PR head. Do not merge it, add it to
+  `prs:`, or use a course work branch. Describe the proposal without bare or linked ticket IDs
+  in the PR title and body: the ticket diff shows
+  the IDs, while the title and body must not signal outside implementation when it lands.
+  If there is no PR forge or the proposal cannot be pushed or opened, state that reason and the
+  exact proposed edit in the hand-off. If only part is blocked, give the partial hand-off above
+  instead of proposing a whole-ticket edge.
+- Exit 0 with `dependency <local-ticket-id> <one line of evidence>` as the last line. Use at
+  most 200 characters of evidence naming the missing subject and the check that showed it was
+  absent; include the dependency-only PR URL when one was opened or reused. Baton checks the
+  id against its own record. It asks the owner to land the edge, go on without it, or park the
+  ticket. Only the merged and synced declarations establish the edge; the PR and the verdict
+  do not count as implementation.
 
 ### Declare an outside prerequisite instead of failing
 
@@ -147,9 +171,13 @@ Fix whatever the answers expose before you push.
   An earlier attempt's branch for this ticket is continued, not replaced.
 - Implement what the ticket says, with its tests. A behaviour change without a test that would
   fail without it is not finished.
-- Run the repository's checks yourself. Compare individual failures, not the check's exit status.
-  Fix failures your change causes before you push, even if the same check also reports a
-  pre-existing failure.
+- Run the tests and checks your change touches. Run the full suite only if the repository asks
+  for it; the `run-tests` leg is the gate. Compare individual failures, not the check's exit
+  status. Try to fix failures your change causes, even if the same check reports a pre-existing
+  failure. If your change still fails, commit and push it and open a **draft** PR (or convert
+  the existing PR to draft). Under **Known failures**, name the failing tests, your diagnosis,
+  and any checks you could not complete, so `fix` can continue from the pushed work. On a forge
+  with title-based drafts, use its draft title prefix.
 - **A failure that also fails on the base is not yours.** Re-run the same command with the same
   install in a clean checkout of the base (`git worktree add --detach <tmp> origin/<default branch>`),
   never in your own tree. If the same failure occurs there, push and open the PR anyway.
@@ -208,6 +236,6 @@ child. The command inherits the parent's order or uses the median of ranked open
 - Hold back a push because a check fails on the base too: the run-tests leg is the gate, and
   unpushed work is lost when the leg's environment ends.
 - Exit without a PR and without saying why. Use the checked verdict described above for a missing
-  ticket dependency (or the documented answer for delivered work or a declared outside need).
-  Otherwise say what stopped you in plain words in your last lines. Without a PR or a verified
-  alternative, the leg fails and those lines are all that is kept of it (B-256).
+   ticket dependency (or the documented answer for delivered work or a declared outside need).
+   Otherwise say what stopped you in plain words in your last lines. Without a PR or a verified
+   alternative, the leg fails and reports your last lines (B-256).

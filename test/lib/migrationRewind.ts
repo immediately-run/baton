@@ -26,6 +26,41 @@ export function seedSoakPosition(sql: SqlStorage): void {
   sql.exec('INSERT INTO soak_positions (repository_id, at) VALUES (?, ?)', 'docs', 10);
 }
 
+export function rewindResourceRetirement(sql: SqlStorage): void {
+  rewindOutsideNeeds(sql);
+  for (const m of MIGRATIONS.filter(({ id }) => id > 155 && id < 170)) {
+    sql.exec(m.sql);
+    sql.exec('INSERT INTO _baton_migrations VALUES (?, 1)', m.id);
+  }
+  sql.exec('PRAGMA foreign_keys = ON');
+}
+
+export function seedLegacyQueueHealthRunners(sql: SqlStorage, now: number): void {
+  sql.exec("UPDATE repositories SET cutover_at = 1 WHERE id = 'docs'");
+  sql.exec("INSERT INTO credentials (id, hostname, allowed_capabilities, kind) VALUES ('fixture', 'host', '[]', 'runner')");
+  sql.exec(`INSERT INTO runners (id, hostname, session_name, secret_hash, credential_id, harness, kind, lease_timeout_ms,
+    settings_hash, first_seen_at, last_seen_at) VALUES
+    (7, 'host', 'pure', 'pure', 'fixture', 'test', 'vm', 900000, '', 1, ?),
+    (8, 'host', 'mixed', 'mixed', 'fixture', 'test', 'vm', 900000, '', 1, ?)`, now, now);
+}
+
+/** S-BTN-91: legacy resource blocks alone, with a matching ticket block, and with an off-leg block. */
+export function seedLegacyResourceBlocks(sql: SqlStorage): void {
+  sql.exec(`INSERT OR IGNORE INTO repositories (id, github, default_branch, sync_workflow) VALUES ('docs', 'fixture/migration', 'main', 'sync.yml')`);
+  for (const id of ['A', 'B', 'C']) {
+    const ticket = `docs:${id}`;
+    sql.exec(`INSERT INTO tickets (id, repository_id, local_id, path, title, status, node, queue, tags, requires_clause, depends_on, blocked_by, repos, snapshot_sha, row_hash, course_id, blocked_since)
+      VALUES (?, 'docs', ?, ?, ?, '', '', '', '[]', 'none', '[]', '[]', '[]', '', '', 'roadmap-pr', 10)`, ticket, id, `tickets/${id}.md`, id);
+    sql.exec(`INSERT INTO ticket_stations (ticket_id, station, path, path_len, to_end, next_leg, next_source, snapshot_sha, observation)
+      VALUES (?, 'filed', '[]', 0, 1, 'implement', 'course', '', 1)`, ticket);
+    sql.exec(`INSERT INTO ticket_next_legs (ticket_id, leg, state, ready_since) VALUES (?, 'implement', 'ready', 1)`, ticket);
+    sql.exec(`INSERT INTO ticket_blocks (repository_id, ticket_id, leg, kind, ref, since)
+      VALUES ('docs', ?, 'implement', 'resource', 'quota:model', 10)`, ticket);
+  }
+  sql.exec(`INSERT INTO ticket_blocks (repository_id, ticket_id, leg, kind, ref, since) VALUES
+    ('docs', 'docs:B', '', 'ticket', 'docs:A', 20), ('docs', 'docs:C', 'review', 'ticket', 'docs:A', 30)`);
+}
+
 /** Clear the repository and credentials seeded by historical migrations. */
 export function clearImportTarget(sql: SqlStorage): void {
   sql.exec("DELETE FROM repository_owners; DELETE FROM repositories; DELETE FROM credentials WHERE kind != 'legacy'");
@@ -85,4 +120,9 @@ export function seedRegressionState(sql: Pick<Store, 'exec'>): void {
   for (const [id, source] of [['A', 'marker'], ['B', 'inferred'], ['C', 'baton']]) {
     sql.exec('UPDATE ticket_stations SET next_source = ? WHERE ticket_id = ?', source, `docs:${id}`);
   }
+}
+
+export function seedRetryDecisionMigration(sql: Pick<Store, 'exec'>): void {
+  sql.exec(`INSERT INTO ticket_decisions (ticket_id, decision_id, asks, source) VALUES
+    ('docs:A', 'baton:retries', 'owner', 'baton'), ('docs:A', 'legacy', 'owner', 'sync')`);
 }

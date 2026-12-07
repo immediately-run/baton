@@ -6,8 +6,8 @@
 export type SqlValue = ArrayBuffer | string | number | null;
 export type Row = Record<string, SqlValue>;
 
-/** One statement's result: every row, or exactly one (`one` throws on any other count). */
-export interface Cursor<T> {
+/** One statement's result: iterate rows, collect them all, or require exactly one. */
+export interface Cursor<T> extends Iterable<T> {
   toArray(): T[];
   one(): T;
   /** Host write count once the cursor is drained. Durable Object SQLite counts index writes;
@@ -108,6 +108,7 @@ export interface Config {
    *  array of `POST /v1/admin/repositories` bodies less their owner keys. Each binds its own
    *  sync and mirror workflow to its board (R-BTN-15). */
   BATON_REPOSITORIES?: string;
+  BATON_OWNER_SEED?: string;
   /** R-BTN-155: verify Access assertions at sign-in. OWNER_EMAILS applies only to the
    *  legacy Access-only dashboard path when there are no administrator keys. */
   ACCESS_TEAM_DOMAIN?: string;

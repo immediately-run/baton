@@ -16,6 +16,7 @@ import { dispositionOf, type ConditionDeclaration } from './conditionTypes';
 import type { Graph } from './graph';
 import type { History } from './history';
 import type { Store } from './ports';
+import { BATON_WAITS, STALLED_AFTER_MS } from './blocks';
 
 /** R-BTN-160: a claim holds at most 20 open conditions. */
 export const OPEN_CONDITIONS_MAX = 20;
@@ -25,7 +26,12 @@ export const DAILY_CONDITIONS_MAX = 200;
 export const CONDITIONS_PAGE_MAX = 100;
 const MISSING_NEXT = 'baton.missing-next';
 const UNRANKED = 'baton.unranked';
+export const UNSUPPORTED = 'baton.unsupported';
+const UNCONFIRMED = 'baton.unconfirmed';
 const HOUR = 3_600_000;
+export const CORE_SUSPENDS = ['baton.retries', 'baton.contract', 'baton.stalled'] as const;
+export type CoreSuspend = typeof CORE_SUSPENDS[number];
+const PERSON_FLOOR = `(type = 'hitl' OR type LIKE 'hitl.%' OR type IN ('baton.retries','baton.contract','baton.stalled'))`;
 
 export interface Ctx {
   store: Store;
@@ -73,17 +79,18 @@ export interface ConditionEntry {
   session_link?: boolean;
   restarts: Record<string, string> | null;
   default: string | null;
-  detail?: { reraised?: number; count?: number; ids?: string[]; codes?: { code: string; count: number }[] };
+  detail?: { unsupported?: string; client_version?: string | null; reraised?: number; count?: number; ids?: string[]; codes?: { code: string; count: number }[]; reason?: string };
+  unblocks?: string[];
   runner_id?: number;
 }
 
 export function conditionDiagnosis(r: Pick<ConditionRow, 'type' | 'ref' | 'detail_json' | 'reraised' | 'unranked_json'>) {
-  const served = r.type === 'baton.unclaimable' || r.type === 'baton.runner-starved' || r.type === 'baton.runner-faulting' || r.type === 'baton.fleet-faulting';
+  const served = r.type === UNSUPPORTED || (CORE_SUSPENDS as readonly string[]).includes(r.type) || r.type === 'baton.unclaimable' || r.type === 'baton.runner-starved' || r.type === 'baton.runner-faulting' || r.type === 'baton.fleet-faulting';
   const detail = { ...(served && r.detail_json ? JSON.parse(r.detail_json) as ConditionEntry['detail'] : {}),
     ...(r.unranked_json != null ? JSON.parse(r.unranked_json) as { count: number; ids: string[] } : {}),
     ...(r.reraised ? { reraised: r.reraised } : {}) };
   return { ...(Object.keys(detail).length ? { detail } : {}),
-    ...(r.type === 'baton.runner-starved' && r.ref != null ? { runner_id: Number(r.ref) } : {}) };
+    ...((r.type === 'baton.runner-starved' || r.type === UNSUPPORTED) && r.ref != null ? { runner_id: Number(r.ref) } : {}) };
 }
 
 export function isInteraction(type: string): boolean {
@@ -300,6 +307,39 @@ export class Conditions {
     }
   }
 
+  /** R-BTN-10: one notification for an end whose evidence is still missing. */
+  unconfirmed(ticket: string, claim: number, at: number): void {
+    if (this.rows('SELECT 1 FROM conditions WHERE claim_id = ? AND type = ?', claim, UNCONFIRMED).length) return;
+    const repo = repositoryOf(ticket);
+    this.exec(`INSERT INTO conditions (repository_id, ticket_id, claim_id, type, disposition, raised_at)
+               VALUES (?, ?, ?, ?, 'notify', ?)`, repo, ticket, claim, UNCONFIRMED, at);
+    const detail = { type: UNCONFIRMED, disposition: 'notify' };
+    logEvent(this.c.store, at, 'condition', 'baton', detail, ticket, claim, repo);
+    this.c.history.record(ticket, { kind: 'condition', claim_id: claim, detail });
+  }
+
+  closeUnconfirmed(claim: number): void {
+    this.exec(`UPDATE conditions SET outcome = 'closed', closed_at = ?, closed_how = 'cause-ended'
+               WHERE claim_id = ? AND type = ? AND outcome = 'open'`, this.c.now(), claim, UNCONFIRMED);
+  }
+
+  /** S-BTN-378: a notice, not a blocking decision; the retry policy owns the hold. */
+  unsupported(ticket: string, claim: number, run: { run_id: string | null; leg: string } | null, entry: string): void {
+    const repo = repositoryOf(ticket);
+    const at = this.c.now();
+    const runner = this.rows<{ id: number; client_version: string | null }>(`SELECT r.id, r.client_version
+      FROM claims c JOIN runners r ON r.id = c.runner_id WHERE c.id = ?`, claim)[0];
+    const detail = { unsupported: entry, client_version: runner.client_version };
+    this.exec(`UPDATE conditions SET outcome = 'closed', closed_at = ?, closed_how = 'superseded'
+      WHERE ticket_id = ? AND type = ? AND outcome = 'open'`, at, ticket, UNSUPPORTED);
+    this.exec(`INSERT INTO conditions (repository_id, ticket_id, claim_id, run_id, leg, type, ref, disposition, raised_at, detail_json)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 'notify', ?, ?)`, repo, ticket, claim, run?.run_id ?? null, run?.leg ?? null,
+    UNSUPPORTED, String(runner.id), at, JSON.stringify(detail));
+    const shown = { type: UNSUPPORTED, disposition: 'notify', runner_id: runner.id, ...detail };
+    logEvent(this.c.store, at, 'condition', 'baton', shown, ticket, claim, repo);
+    this.c.history.record(ticket, { kind: 'condition', claim_id: claim, detail: shown });
+  }
+
   /** R-BTN-163: refresh an open repository/runner notice or reopen its recent entry. */
   notifyCore(repo: string, type: string, ref: string | null, detail: Record<string, unknown>) {
     const now = this.c.now();
@@ -319,9 +359,60 @@ export class Conditions {
     logEvent(this.c.store, now, 'condition', 'baton', { type, ref, disposition: 'notify' }, null, null, repo);
   }
 
-  closeCore(repo: string, type: string, ref: string | null) {
+  closeCore(repo: string, type: string, ref: string | null, ticket: string | null = null) {
     this.exec(`UPDATE conditions SET outcome = 'closed', closed_at = ?, closed_how = 'cause-ended'
-      WHERE repository_id = ? AND type = ? AND ticket_id IS NULL AND COALESCE(ref, '') = ? AND outcome = 'open'`, this.c.now(), repo, type, ref ?? '');
+      WHERE repository_id = ? AND type = ? AND COALESCE(ticket_id, '') = ? AND COALESCE(ref, '') = ? AND outcome = 'open'`, this.c.now(), repo, type, ticket ?? '', ref ?? '');
+  }
+
+  /** S-BTN-131: core suspends sit on the ticket, but do not gate it. */
+  raiseCore(type: CoreSuspend, { ticket, ref = null, reason, at = this.c.now() }: { ticket: string; ref?: string | null; reason?: string; at?: number }) {
+    const repo = repositoryOf(ticket);
+    const restarts = type === 'baton.stalled'
+      ? { retry: 'Restart the stall clock', park: 'Hold the ticket' }
+      : { retry: 'Lift the hold and clear backoff', park: 'Keep the hold' };
+    const row = this.rows<{ id: number }>(`INSERT INTO conditions (repository_id, ticket_id, type, ref,
+      disposition, severity, raised_at, detail_json, restarts_json) VALUES (?, ?, ?, ?, 'suspend', ?, ?, ?, ?)
+      ON CONFLICT DO NOTHING RETURNING id`, repo, ticket, type, ref, type === 'baton.contract' ? 'high' : 'normal',
+    at, reason ? JSON.stringify({ reason }) : null, JSON.stringify(restarts))[0];
+    if (!row) return;
+    const detail = { condition_id: row.id, type, disposition: 'suspend' };
+    logEvent(this.c.store, at, 'condition', 'baton', detail, ticket, null, repo);
+    this.c.history.record(ticket, { kind: 'condition', detail }, at);
+  }
+
+  /** S-BTN-10: keep the current wait scan until selection owns its timer. */
+  raiseStalled(now: number) {
+    const stalled = this.rows<{ ticket_id: string }>(
+      `SELECT s.ticket_id FROM ticket_stations s JOIN ticket_next_legs n ON n.ticket_id = s.ticket_id AND n.leg = s.next_leg
+       WHERE n.state = 'waiting' AND n.waiting_since <= ? AND COALESCE(n.waiting_on, '') NOT IN (SELECT value FROM json_each(?))
+         AND NOT EXISTS (SELECT 1 FROM ticket_overrides o WHERE o.ticket_id = s.ticket_id AND o.hold = 1)
+         AND NOT EXISTS (SELECT 1 FROM conditions d WHERE d.ticket_id = s.ticket_id AND d.type = 'baton.stalled' AND d.outcome = 'open')
+       ORDER BY s.ticket_id`, now - STALLED_AFTER_MS, JSON.stringify(BATON_WAITS));
+    for (const { ticket_id } of stalled) this.raiseCore('baton.stalled', { ticket: ticket_id });
+  }
+
+  settleStalled(repo: string) {
+    this.exec(`UPDATE conditions SET outcome = 'closed', closed_at = ?, closed_how = 'cause-ended'
+      WHERE repository_id = ? AND type = 'baton.stalled' AND outcome = 'open'
+        AND NOT EXISTS (SELECT 1 FROM ticket_stations s JOIN ticket_next_legs n ON n.ticket_id = s.ticket_id AND n.leg = s.next_leg
+                        WHERE s.ticket_id = conditions.ticket_id AND n.state = 'waiting')`, this.c.now(), repo);
+  }
+
+  /** Resolve exactly one open suspend, checking its offered restarts before any write. */
+  resolve(ticket: string | null, id: number | undefined, restart: string, actor: string) {
+    const rows = this.rows<{ id: number; ticket_id: string; type: string; repository_id: string; restarts_json: string }>(
+      `SELECT id, ticket_id, type, repository_id, restarts_json FROM conditions
+       WHERE disposition = 'suspend' AND outcome = 'open' AND ticket_id IS NOT NULL
+         AND (? IS NULL OR ticket_id = ?) AND (? IS NULL OR id = ?)
+         AND (? IS NOT NULL OR restarts_json <> '{}') LIMIT 2`, ticket, ticket, id ?? null, id ?? null, id ?? null);
+    if (rows.length > 1) throw new BatonError('invalid-params', 'condition_id is required when more than one condition offers a restart');
+    const row = rows[0];
+    if (!row) throw new BatonError('not-found', 'no open condition taking a restart');
+    if (!Object.hasOwn(JSON.parse(row.restarts_json), restart)) throw new BatonError('invalid-params', 'the condition does not offer that restart');
+    this.exec(`UPDATE conditions SET outcome = 'closed', closed_at = ?, closed_how = 'resolved', restart = ?, answered_by = ? WHERE id = ?`,
+      this.c.now(), restart, actor, row.id);
+    this.c.history.record(row.ticket_id, { kind: 'condition', detail: { condition_id: row.id, type: row.type, restart, reason: 'resolved', answered_by: actor } });
+    return row;
   }
 
   // ── the reads (R-BTN-163: Needs you, and the list a delivery runner polls) ───────────────
@@ -348,7 +439,7 @@ export class Conditions {
   needsYou(): ConditionEntry[] {
     return this.rows<ConditionRow>(
       `SELECT id, repository_id, ticket_id, run_id, leg, type, disposition, severity, url, restarts_json, default_restart, raised_at, reraised, detail_json, ref, unranked_json
-       FROM conditions WHERE outcome = 'open'
+       FROM conditions WHERE outcome = 'open' AND (handler IS NULL OR ${PERSON_FLOOR})
        ORDER BY CASE severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 ELSE 2 END, raised_at, id`,
     ).map((r) => this.entry(r, false));
   }
@@ -359,10 +450,11 @@ export class Conditions {
    * `type` prefix and by `ticket`, 100 per page with a cursor — the read a delivery runner
    * polls with `type=interact` (R-BTN-195), serving each entry once by its own record.
    */
-  list(repo: string, q: { open?: boolean; type?: string; ticket?: string; cursor?: string }, disclose = false): { conditions: ConditionEntry[]; cursor: string | null } {
+  list(repo: string, q: { open?: boolean; person?: boolean; type?: string; ticket?: string; cursor?: string }, disclose = false): { conditions: ConditionEntry[]; cursor: string | null } {
     const where: string[] = ['repository_id = ?'];
     const params: unknown[] = [repo];
-    if (q.open) where.push(`outcome = 'open'`);
+    if (q.open || q.person) where.push(`outcome = 'open'`);
+    if (q.person) where.push(PERSON_FLOOR);
     if (q.type != null) {
       if (!/^[a-z][a-z0-9.-]*$/.test(q.type)) throw new BatonError('invalid-params', 'type: a condition type prefix');
       where.push('(type = ? OR type LIKE ?)');

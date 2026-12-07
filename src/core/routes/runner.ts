@@ -193,7 +193,6 @@ export async function runnerRoute(core: RunnerCore, req: Request, url: URL, prin
       const body = await readJson(req);
       return json(tx(() => core.runners.shadowReport(runnerId, body)));
     }
-    return null;
   }
   return null;
 }

@@ -1,0 +1,11 @@
+---
+title: B-470 review round 1
+description: Disposition of four blockers on verification failures and request diagnostics.
+---
+
+**Round 1:** [review of `d36237e4`](https://github.com/immediately-run/baton/pull/611#pullrequestreview-6168313043) requested changes.
+
+- [REST discarded the forge cause](https://github.com/immediately-run/baton/pull/611#discussion_r4783571902): fixed. Keep the status and masked error message, or the transport cause, without changing the transient verdict. The generated implement stub now tests REST as well as `gh`.
+- [An unread checkout could pass open-PR verification](https://github.com/immediately-run/baton/pull/611#discussion_r4783571916): fixed. A failed branch or HEAD read needed for a matching home PR is transient; a detached branch remains a distinct, successful read. The object-existence probe also distinguishes absence from read failure.
+- [Merge verification lost late read failures](https://github.com/immediately-run/baton/pull/611#discussion_r4783571931): fixed. Failures reading the default branch, fetching it or resolving `FETCH_HEAD` keep their cause as a typed refusal after successful PR listing.
+- [The request CLI misreported a failed checkout read](https://github.com/immediately-run/baton/pull/611#discussion_r4783571944): fixed. The standalone command still refuses, naming the checkout and the masked git exit and stderr.

@@ -1,0 +1,17 @@
+---
+title: B-385 review round 1
+description: Changes requested for route guard and Markdown table inventory edge cases.
+---
+
+[Review of Baton #623](https://github.com/immediately-run/baton/pull/623#pullrequestreview-6174006865)
+at `346e542bdcbb10a051e5b4d993a1b31c3eef4b86`. Verdict: changes requested.
+
+- [Blocking: discarded prefix guard](https://github.com/immediately-run/baton/pull/623#discussion_r4787926583).
+  Fixed: keep the prefix for the rest of the block and refuse route shapes that cannot be
+  validated against it. Fixtures cover matching, conflicting and block-local prefixes.
+- [Blocking: multi-statement guard body](https://github.com/immediately-run/baton/pull/623#discussion_r4787926591).
+  Fixed: reject route-dependent guards with additional statements before a null return,
+  including the reported extra method predicate. The runner dispatcher now uses its single,
+  equivalent outer fallback.
+- [Should-fix: formatted table headers](https://github.com/immediately-run/baton/pull/623#discussion_r4787926599).
+  Fixed: recognize the header by its Markdown text content; fixtures cover both inventories.

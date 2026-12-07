@@ -6,7 +6,7 @@ import { basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { LegError } from '../runner/legClient.mjs';
 import { newestWrite, treeCpuMs } from '../runner/log';
-import { builtinAgentActivityPaths, readOnlyHarness, readOnlyVersionSupported } from '../runner/harness';
+import { builtinAgentActivityPaths, readOnlyHarness, readOnlyVersionSupported, runtimeAgentActivityPaths } from '../runner/harness';
 import { dibberWords } from './dibber';
 import { gitBuffer } from './git.mjs';
 import { readOnlyWorkspace } from './read-only-workspace';
@@ -14,7 +14,7 @@ import { splitWords } from './agent-words';
 import { lastLine, requireAnswer } from './answer';
 import { DEFAULT_BRANCH_PATTERN, REVIEW_DEFAULTS_PATH, branchMatches, matchPatterns, readReviewDefault } from './course-pr';
 import { COMMENTING_LEGS, PR_URL, prClose, testsClose, type CloseCtx } from './pr-close';
-import { dependencyGitState, deliveredDetail, findDelivered, mappedHomePr, reconcileAnswer, ticketPrRefs, ticketRepositories, verifyDelivered, verifyNoDependencyWork, verifyPrOpen, verifyPrsMerged, type PrExec } from './pr-verify';
+import { dependencyGitState, deliveredDetail, findDelivered, mappedHomePr, readyDrafts, reconcileAnswer, ticketPrRefs, ticketRepositories, verifyDelivered, verifyNoDependencyWork, verifyPrOpen, verifyPrsMerged, type PrExec } from './pr-verify';
 import { positionOf, type AgentLeg, type StubConfig } from './stub-config';
 import { bareTicketId, boundWords, closeTicket, execRaw, RUN_TESTS_TIMEOUT_ENV, runTestsBound, ticketsBranch } from './ticket-state';
 import type { BatonJson, CourseEntry } from './repo-source';
@@ -25,7 +25,9 @@ import { UNREACHABLE } from './course-pr';
 import { parseFrontmatter } from './tickets-markdown';
 import { checkOutsideNeed } from '../core/validate';
 import { blockingCount, FIX_START, FIX_START_SCHEMA, noPushFixAnswer, reviewFixAnswer, reviewQuestionOutput } from './review-question';
+import { preserveImplementWork } from './implement-preserve';
 import { implementDependencyAnswers, implementDependencyOutput } from './implement-dependency';
+import { verificationCause } from './verification-cause';
 import type { ClaimAnswer, PostedDecisionAnswer } from '../shared/runner-wire';
 
 /** The checkout's own repository (`owner/name`), or null when its origin names none. */
@@ -41,6 +43,9 @@ const CONCLUSION_DRAIN_MS = 500;
  *  idle watch to count as working — a test suite uses many times it, a server waiting on a
  *  socket a small fraction. */
 const CPU_ACTIVE_SHARE = 0.05;
+
+/** A completed agent command, not a spawn failure, cancellation or watchdog stop. */
+class AgentExitError extends Error {}
 
 interface LegCtx extends CloseCtx {
   ticket: CloseCtx['ticket'] & { file?: string | null; version?: string };
@@ -83,6 +88,30 @@ function previousConflict(ctx: LegCtx): string | undefined {
       if ((leg.leg === 'merge' || leg.leg === 'run-tests') && attempt.detail?.startsWith(PREFLIGHT_CONFLICT)) return attempt.ended_at_sha;
     }
   }
+}
+
+/** B-495: the red the ticket's last home gate recorded, read from Baton's record: the newest
+ *  finished `run-tests` run in `previous_attempts` and the marker its close passed as evidence —
+ *  never a marker found on the branch, which an agent can write. A review round since, a green
+ *  gate, a marker this checkout cannot read, or one off the branch's history means none. */
+function recordedRed(ctx: LegCtx, head: string): { marker: string; tree: string } | undefined {
+  for (const attempt of ctx.previous_attempts ?? []) {
+    for (const leg of [...attempt.legs].reverse()) {
+      if (leg.outcome !== 'finished') continue;
+      if (leg.leg === 'review' || leg.leg === 'review-resolution' || leg.leg === 'adjudicate') return undefined;
+      if (leg.leg !== 'run-tests') continue;
+      const marker = leg.evidence;
+      if (typeof marker !== 'string' || !/^[0-9a-f]{40}$/.test(marker)) return undefined;
+      try {
+        if (!isAncestor(ctx.checkout, marker, head)) return undefined;
+        const trailers = trailersOf(gitAt(ctx.checkout, ['show', '-s', '--format=%B', marker]));
+        const tree = trailers['Baton-Tested-Tree'];
+        return trailers['Baton-Tests'] === 'red' && typeof tree === 'string' && (tree === 'conflict' || /^[0-9a-f]{40}$/.test(tree))
+          ? { marker, tree } : undefined;
+      } catch { return undefined; }
+    }
+  }
+  return undefined;
 }
 
 function priorReviewHead(ctx: LegCtx, tested: string): string {
@@ -195,17 +224,14 @@ async function gateBranch(ctx: LegCtx, entry: Partial<CourseEntry>, repositories
   if (!gitAt(ctx.checkout, ['remote']).split('\n').includes('origin')) return null;
   const heads = matchingHeads(ctx, entry);
   if (heads.length > 1) throw new LegError('error.blocked', 'cannot choose between several PR branches in the home repository');
-  return heads.length ? { branch: branchOf(heads[0]) } : null;
+  return heads.length ? { branch: branchOf(heads[0]), ready: undefined } : null;
 }
 
 const legRun: PrExec = (cmd, args, cwd) => {
   try { return execRaw(cmd, args, cwd, { maxBuffer: OUTPUT_MAX }).trim(); }
   catch (e) {
-    const stderr = (e as { stderr?: string } | null)?.stderr;
-    const why = (typeof stderr === 'string' ? stderr.trim().split('\n')[0] : '') || (e instanceof Error ? e.message : String(e));
-    const message = `${cmd} ${args.join(' ')} failed: ${why}`;
-    if (missingTool(e)) throw new LegError('error.spec', message);
-    throw new Error(message);
+    if (missingTool(e)) throw new LegError('error.spec', `${cmd} ${args[0]} failed: ${verificationCause(e)}`);
+    throw e;
   }
 };
 
@@ -352,7 +378,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
     const selected = await gateBranch(ctx, entry, repositories, ticketText);
     if (selected) {
       const { branch, oid } = selected;
-      const { outcome, head, base, merged } = prepareFix(ctx.checkout, branch, defaultBranch(ctx), oid);
+      const { outcome, head, base, merged } = await prepareFix(ctx.checkout, branch, defaultBranch(ctx), oid, ctx.signal);
       const marker = previousConflict(ctx);
       const conflict = marker && /^[0-9a-f]{40}$/.test(marker) && (marker === head || isAncestor(ctx.checkout, marker, head))
         ? trailersOf(gitAt(ctx.checkout, ['show', '-s', '--format=%B', marker])) : null;
@@ -376,10 +402,31 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
       const changedCandidate = merged !== head && (failedGate || preparation) && (failedTree && failedTree !== 'conflict'
         ? gitAt(ctx.checkout, ['rev-parse', `${merged}^{tree}`]).trim() !== failedTree
         : !!red['Baton-Tested-Base'] && red['Baton-Tested-Base'] !== base && failedTree === 'conflict');
+      // B-495: the red Baton recorded, never a marker on the branch, names the tree a fix must
+      // change. When the candidate is still that tree, B-231's check holds whatever markers anyone
+      // has pushed since: a hand-written red naming another tree no longer switches it off.
+      const lastRed = redEdge && pushes && !ownerFix && outcome === 'clean' && !resolution ? recordedRed(ctx, head) : undefined;
+      const now = lastRed ? gitAt(ctx.checkout, ['rev-parse', `${merged}^{tree}`]).trim() : undefined;
+      const unchangedSinceRed = !!lastRed && now === lastRed.tree;
       preparedFix = { branch, oid: merged, start: head, conflict: resolution,
         mayWait: !resolution && outcome === 'clean' && (ctx.claim?.station === 'reviewed' || !!ownerFix)
           && (red['Baton-Tests'] === 'green' || (!!ownerFix && !failedGate && !preparation)),
-        mustPush: !!pushes && !!(failedGate || preparation || (redEdge && !ownerFix && otherRepos.length === 0)) && !changedCandidate };
+        mustPush: !!pushes && (unchangedSinceRed
+          || (!!(failedGate || preparation || (redEdge && !ownerFix && otherRepos.length === 0)) && !changedCandidate)) };
+      // B-495: a fix after a red home gate whose candidate is no longer the tree that red tested —
+      // a push since, by anyone (a person, a supervisor under a runner's login, an earlier claim),
+      // or a default-branch move that changes the merge — has something for the gate to judge
+      // first. It retests without starting an agent; an unchanged tree runs the agent under
+      // B-231's check above. The prepared merge is already on origin (prepareFix pushed it).
+      if (lastRed && now && now !== lastRed.tree) {
+        const fixHead = gitAt(ctx.checkout, ['ls-remote', '--heads', 'origin', `refs/heads/${branch}`]).trim().split('\t')[0];
+        if (fixHead === merged) {
+          if (process.env.BATON_VERBOSE) process.stderr.write(`baton: ${course}/${leg} ticket ${ctx.ticket.id}: ${branch} moved since the red at ${lastRed.marker.slice(0, 10)}; retesting, no agent\n`);
+          return { ...positionOf(spec), suspend: true, fixHead,
+            detail: `Retest, no agent (B-495): the candidate moved since the red at ${lastRed.marker.slice(0, 12)} (tree ${lastRed.tree.slice(0, 12)} to ${now.slice(0, 12)}).`,
+            outputs: [{ name: FIX_START, schema: FIX_START_SCHEMA, value: { repository: ctx.forge_home?.path ?? homeSlug(ctx.checkout) ?? 'origin', sha: head } }] };
+        }
+      }
     }
   }
   const waived = ctx.decision_answers?.some((a) => a.decision === UNREACHABLE && a.answer === 'skip');
@@ -463,12 +510,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
     // the agent's activity.
     const startedAt = new Date().getTime();
     const wrapperLog = join(ctx.checkout, '.baton', 'logs', `${ctx.ticket.id}-${leg}.log`);
-    // A runtime adapter can supply paths as data, but only for the command that actually won.
-    // Match the entire command, not the executable: unrelated agents can share 'node', etc.
-    const activity = ctx.agent_activity;
-    const adapterPaths = typeof activity?.command === 'string' && activity.command.trim() === settingsCommand.trim()
-      && Array.isArray(activity.paths) && activity.paths.every((path): path is string => typeof path === 'string')
-      ? activity.paths : null;
+    const adapterPaths = runtimeAgentActivityPaths(ctx.agent_activity, agentWords, cwd, restricted ? restricted.env : process.env);
     // The agent's last output (2026-10-24; B-256): the last lines of both streams, bounded — what a
     // failed leg's error carries, so the runner's log alone can diagnose it, whether the agent
     // exited non-zero or exited 0 and the checks after it failed.
@@ -608,7 +650,7 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
         if (code === 0) { resolve({ text: so, stderr: se, conclusion: null }); return; }
         // The failure names its cause with a tail, not a single line (2026-10-24).
         const message = 'the agent exited ' + (code != null ? 'with code ' + code : 'on signal ' + sig) + '; its last output:\n  ' + lastOutput(so, se);
-        reject(code === 126 || code === 127 ? new LegError('error.spec', message) : new Error(message));
+        reject(code === 126 || code === 127 ? new LegError('error.spec', message) : code != null ? new AgentExitError(message) : new Error(message));
       });
     });
     // B-433: a run of several blind passes starts the agent once per pass, at once, each with its
@@ -634,10 +676,29 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
         rmSync(outDir, { recursive: true, force: true });
       }
     };
-    const received = passCount > 1 ? await runPasses() : await runOnce({});
+    const preserve = verify === 'pr'
+      ? preserveImplementWork({ ...ctx, default_branch: defaultBranch(ctx) }, patterns) : async (e: unknown) => e;
+    const verifyOpen = () => verifyPrOpen({ checkout: ctx.checkout, ticket: ctx.ticket,
+      forge_home: ctx.forge_home, forge_repositories: ctx.forge_repositories, branchPatterns: patterns, repositories, prRefs: ticketPrRefs(ticketText) }, legRun);
+    let received: Received;
+    try {
+      received = passCount > 1 ? await runPasses() : await runOnce({});
+    } catch (e) {
+      if (verify === 'pr' && e instanceof AgentExitError && !ctx.signal?.aborted) {
+        // If the forge cannot verify an open PR, Git can still recover the commit.
+        // Neither result changes the failed agent exit into an arrival.
+        try { await verifyOpen(); }
+        catch { throw await preserve(e); }
+        throw e;
+      }
+      throw await preserve(e);
+    }
     const { text: out, stderr, conclusion } = received;
     const said = lastOutput(out, stderr);
     const failed = (e: unknown) => {
+      // The runner records the last line. For an unread check, that should be its cause,
+      // not the already-parsed answer the agent gave before verification.
+      if (e instanceof LegError && e.type === 'error.transient') return e;
       const reason = e instanceof Error ? e.message : String(e);
       const message = reason + (said !== '' ? `; the agent's last output:\n  ${said}` : '; the agent printed nothing');
       return e instanceof LegError ? new LegError(e.type, message) : new Error(message);
@@ -710,14 +771,14 @@ async function runAgent(ctx: LegCtx, { course, leg, names, spec, readsOnly, ship
           if (process.env.BATON_VERBOSE) process.stderr.write(`${heading}delivered at ${shas.join(', ')}, on the default branch — a person confirms\n`);
           return { suspend: true, reached: 'delivered', next: 'confirm', delivered: shas[0], detail: deliveredDetail(shas, claimed.evidence), ...concluded };
         }
-        await verifyPrOpen({ checkout: ctx.checkout, ticket: ctx.ticket, forge_home: ctx.forge_home, forge_repositories: ctx.forge_repositories, branchPatterns: patterns, repositories: ticketRepositories(ticketText, settings.repos), prRefs: ticketPrRefs(ticketText) }, legRun);
+        await verifyOpen();
         if (process.env.BATON_VERBOSE) process.stderr.write(`${heading}the forge verified an open PR on a branch matching ${patterns.join(' or ')}\n`);
       }
       const openBlockers = course === 'create-pr' && leg === 'review' && answer?.answer === 'changes' ? blockingCount(out) : undefined;
       return { ...positionOf(spec, answer?.answer, ctx.run ?? 1, reviewLimit), ...(question ? { outputs: [question] } : {}), ...(on ? { pr: on } : {}), ...(fixHead ? { fixHead } : {}),
         ...(openBlockers != null ? { openBlockers } : {}), ...(fixDetail ? { suspend: true, detail: fixDetail } : {}), ...concluded };
     } catch (e) {
-      throw failed(e);
+      throw await preserve(failed(e));
     }
   } finally {
     workspace?.cleanup();
@@ -814,6 +875,8 @@ async function runTests(ctx: LegCtx, course: string, leg: string, shipped: StubC
   const merged = await alreadyMerged(ctx, entry, siblings, ticketText);
   if (merged) return merged;
   const selected = await gateBranch(ctx, entry, siblings, ticketText);
+  const draftAsk = { ...ctx, repositories: siblings, prRefs: ticketPrRefs(ticketText),
+    branchPatterns: [entry.branch_pattern ?? DEFAULT_BRANCH_PATTERN, entry.previous_branch_pattern].filter((p): p is string => !!p) };
   // B-255: no PR branch at home, and the ticket's repos: names other repositories — its PRs are
   // there, gated by their own CI, which the sync reads from the forge. Nothing runs here and no
   // marker is made: the claim suspends at its station, and the sync queues review once that CI
@@ -822,19 +885,34 @@ async function runTests(ctx: LegCtx, course: string, leg: string, shipped: StubC
     const home = (ctx.forge_home?.path ?? homeSlug(ctx.checkout))?.toLowerCase();
     const others = siblings.filter((repo) => repo.toLowerCase() !== home);
     if (others.length) {
+      const siblingDraftGate = await readyDrafts(draftAsk, legRun);
       if (process.env.BATON_VERBOSE) process.stderr.write(heading + 'no PR branch at home; the gate is the CI of ' + others.join(', ') + '\n');
-      return { reached: station, next: reviewed ? 'merge' : 'review', suspend: true, tests: 'ci', repositories: others };
+      return { reached: station, next: siblingDraftGate ? null : reviewed ? 'merge' : 'review', suspend: true, tests: 'ci', repositories: others };
     }
     throw new LegError('error.blocked', `no mapped PR branch in the home repository for ${id} — the gate tests the PR branch it can reach`);
   }
   const { branch } = selected;
   const candidate = checkCandidate(ctx, selected, sha, script);
   const { base, tested, verdict, candidateTree } = candidate;
+  const verifyHome = () => {
+    if (fetchDefault(ctx.checkout, defaultBranch(ctx)) !== base) {
+      throw new LegError('error.transient', 'the default branch moved while testing; retest before marking the draft ready');
+    }
+    fetchPrHead(ctx.checkout, branch, tested);
+  };
+  const markHomeReady = selected.ready;
+  const siblingDraftGate = verdict.tests === 'green' && await readyDrafts(draftAsk, legRun, {
+    verify: verifyHome,
+    ready: markHomeReady && (async () => {
+      try { await markHomeReady(); }
+      catch (e) { throw new LegError('error.transient', `could not mark the draft on ${branch} ready: ${(e as Error).message}`); }
+    }),
+  });
   const conflict = reviewed && verdict.tests === 'red' && candidateTree === 'conflict';
   if (process.env.BATON_VERBOSE) process.stderr.write(heading + `${branch} at ${tested.slice(0, 10)} with default ${base.slice(0, 10)} (${station})\n`);
-  return { reached: station, next: verdict.tests === 'red' ? 'fix' : reviewed ? 'merge' : 'review',
+  return { reached: station, next: siblingDraftGate ? null : verdict.tests === 'red' ? 'fix' : reviewed ? 'merge' : 'review',
     // Let sync choose the review edge from the verified markers and the spent round count.
-    ...(conflict || ((reviewed || (station === 'fixed' && previousConflict(ctx))) && verdict.tests === 'green')
+    ...(conflict || siblingDraftGate || ((reviewed || (station === 'fixed' && previousConflict(ctx))) && verdict.tests === 'green')
       ? { suspend: true, finished_self_loop: true } : {}),
     ...(conflict ? { detail: `${PREFLIGHT_CONFLICT} ${verdict.tail}` } : {}),
     ...candidateMarker(ctx, branch, candidate, script) };

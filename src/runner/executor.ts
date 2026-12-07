@@ -4,7 +4,7 @@
 // file. Baton is agnostic about isolation: an executor that isolates lives in its deployment's
 // repository (Fieldhouse's E2B executor, for one), loaded here as a `pinned` bundle.
 //
-// Built here: the interface (`executor_api: 1`), `builtin` (the default — today's child
+// Built here: the versioned interface, `builtin` (the default — today's child
 // processes, exactly), and `pinned:<path>@sha256:<digest>` (a host bundle, loaded only when its
 // canonical listing's digest matches, its imports resolved only inside it). `home` is refused
 // at start until its part of B-184 is built; `home-signed` is refused naming B-127.
@@ -14,15 +14,16 @@
 // `write(line)` appends a line to the call's stdin after the first (R-BTN-133's wrapper reads its
 // arguments from stdin's first line and, under `run`, abort reasons from the lines after), and
 // `kill()` stops that call's processes. An executor that cannot stream stdin may queue the lines.
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { registerHooks } from 'node:module';
 import { join, relative, resolve, sep } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-export const EXECUTOR_API = 1;
+export const EXECUTOR_API = 2;
 export const LEG_PROCESS = fileURLToPath(new URL('./legProcess.mjs', import.meta.url));
 
 export type PlacementHealth = { ready: false } | { ready: true; freeSlots?: number };
@@ -74,8 +75,17 @@ export interface Brief {
   autonomous?: boolean;
 }
 
+type EventBase = { at: number; step?: string };
+export type ExecutorEvent = EventBase & (
+  | { kind: 'placing' | 'placed' | 'workspace' | 'ready' | 'started' }
+  | { kind: 'exited'; status: number | null }
+  | { kind: 'stopped' | 'lost'; reason: string }
+);
+
 export interface StartOptions {
   brief: Brief;
+  /** API 2: host observations only. Never forward events sent from inside a session. */
+  onEvent?: (event: ExecutorEvent) => void;
   /** Fresh proof for this live run only, available solely to the host-pinned executor. */
   forgeProof?: () => Record<string, string>;
   /** The leg's executor data (R-BTN-107): opaque to Baton, the executor's to validate. */
@@ -100,6 +110,8 @@ export interface ExecResult {
   status: number | null;
   stdout: string;
   stderr: string;
+  /** Executor-side authentication refusal, after refresh, before repository code ran. */
+  authStatus?: 401 | 403;
 }
 
 export interface Running {
@@ -128,6 +140,7 @@ export interface Executor {
   provides: string[];
   /** Fresh host placement capacity, checked before taking claims. */
   placementHealth?(): Promise<PlacementHealth>;
+  authenticationHealth?(needs: readonly string[], signal: AbortSignal): Promise<boolean>;
   start(o: StartOptions): Promise<Handle>;
   exec(h: Handle, argv: string[], o: ExecOptions): Running;
   stop(h: Handle, reason: string): Promise<void>;
@@ -150,6 +163,46 @@ export interface ExecutorHost {
   node: string;
 }
 
+export function authStatus(value: unknown): 401 | 403 | null {
+  if (typeof value !== 'object' || value == null || !('status' in value)) return null;
+  return value.status === 401 || value.status === 403 ? value.status : null;
+}
+
+/** Use at the request boundary, not around an entire session start or leg. */
+async function withKeyFile<T>(file: string, request: (key: string) => Promise<T>, log: ExecutorHost['log']): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    let key: string;
+    try { key = (await readFile(file, 'utf8')).trim(); }
+    catch { throw new Error(`cannot read authentication key file ${JSON.stringify(file)}`); }
+    let status: 401 | 403 | null;
+    try {
+      const response = await request(key);
+      status = authStatus(response);
+      if (status == null) return response;
+      if (response instanceof Response) await response.body?.cancel().catch(() => {});
+    } catch (error) {
+      status = authStatus(error);
+      if (status == null) throw error;
+    }
+    if (attempt === 1) throw Object.assign(new Error(`authentication refused (${status}) for ${JSON.stringify(file)}`), { status });
+    log(`baton: authentication refused (${status}); re-reading ${JSON.stringify(file)}`);
+  }
+}
+
+/** Local build provenance, recorded by the host build, not inferred from the current HEAD. */
+function pinnedBuild(dir: string, digest: string): string | undefined {
+  try {
+    const git = (...args: string[]) => execFileSync('git', ['--no-replace-objects', '-C', dir, ...args], {
+      encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 2_000,
+    });
+    for (const line of git('notes', '--ref=baton-executor-builds', 'list').trim().split('\n')) {
+      const [note, commit] = line.split(' ');
+      if (!/^[\da-f]{40,64}$/.test(note ?? '') || !/^[\da-f]{40,64}$/.test(commit ?? '')) continue;
+      if (git('cat-file', 'blob', note).trim() === `sha256:${digest}` && git('cat-file', '-t', commit).trim() === 'commit') return commit;
+    }
+  } catch { /* No local build record. Never guess or build old code on a refusal. */ }
+}
+
 // ---------------------------------------------------------------------------------------------
 // builtin
 
@@ -160,7 +213,7 @@ export interface ExecutorHost {
 export function builtinExecutor(): Executor {
   const sessions = new Map<string, { brief: Brief; running: Set<Running> }>();
   return {
-    api: EXECUTOR_API,
+    api: 1,
     source: 'builtin',
     digest: '',
     provides: [],
@@ -333,17 +386,22 @@ export async function loadExecutor(source: string, host: ExecutorHost): Promise<
   if (s.kind === 'home') throw new Error('--executor home is not built yet (B-184): use builtin or a pinned bundle');
   const dir = realpathSync(resolve(s.path));
   const digest = bundleDigest(dir);
-  if (digest !== s.digest) throw new Error(`the executor bundle ${dir} has digest sha256:${digest}, not the pinned sha256:${s.digest}: this runner will not start with it`);
+  if (digest !== s.digest) {
+    const commit = pinnedBuild(dir, s.digest);
+    const pin = `pinned:${dir}@sha256:${digest}`.replace(/'/g, "'\\''");
+    throw new Error(`the executor bundle ${dir} has digest sha256:${digest}, not the pinned sha256:${s.digest}: this runner will not start with it. ${commit ? `Restore the pinned build from ${commit}, or ` : ''}after verifying the new bundle, re-pin with baton run --executor '${pin}' and your usual runner options (or set runner.json's executor to the same value)`);
+  }
   fenceImports(dir);
   const mod = (await import(pathToFileURL(join(dir, 'executor.mjs')).href)) as { default?: unknown; createExecutor?: unknown };
-  const factory = (mod.createExecutor ?? mod.default) as ((h: ExecutorHost) => Executor | Promise<Executor>) | undefined;
+  const factory = (mod.createExecutor ?? mod.default) as ((h: ExecutorHost & { withKeyFile: <T>(file: string, request: (key: string) => Promise<T>) => Promise<T> }) => Executor | Promise<Executor>) | undefined;
   if (typeof factory !== 'function') throw new Error(`the executor bundle's executor.mjs exports no createExecutor(host) (R-BTN-107)`);
-  const ex = await factory(host);
-  if (!ex || ex.api !== EXECUTOR_API) throw new Error(`the executor bundle speaks executor_api ${String(ex?.api)}, not ${EXECUTOR_API}`);
+  const ex = await factory({ ...host, withKeyFile: (file, request) => withKeyFile(file, request, host.log) });
+  if (!ex || (ex.api !== 1 && ex.api !== EXECUTOR_API)) throw new Error(`the executor bundle speaks executor_api ${String(ex?.api)}, not 1 or ${EXECUTOR_API}`);
   for (const p of ex.provides ?? []) {
     if (typeof p !== 'string' || p.startsWith('runner:') || !PROVIDES_NAME.test(p)) throw new Error(`the executor provides ${JSON.stringify(p)}: a provides name is a capability name and never starts runner: (R-BTN-107)`);
   }
   return { ...ex, source: 'pinned', digest, provides: [...(ex.provides ?? [])], start: ex.start.bind(ex), exec: ex.exec.bind(ex), stop: ex.stop.bind(ex), end: ex.end.bind(ex), salvage: (ex.salvage ?? (async () => null)).bind(ex),
     ...(typeof ex.placementHealth === 'function' ? { placementHealth: ex.placementHealth.bind(ex) } : {}),
+    ...(typeof ex.authenticationHealth === 'function' ? { authenticationHealth: ex.authenticationHealth.bind(ex) } : {}),
     ...(typeof ex.reattach === 'function' ? { reattach: ex.reattach.bind(ex) } : {}) };
 }

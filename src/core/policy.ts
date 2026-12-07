@@ -135,7 +135,7 @@ export interface PolicyDocument {
   tickets: { created: 'filed' | 'proposed' };
   leg_state?: 'forge' | 'branch';
   repos?: { unlisted: 'by-name' | 'none' };
-  outbox: { git: OutboxRoute; 'forge-check': OutboxRoute };
+  outbox: { git: OutboxRoute };
   inputs: { board: (typeof BOARD_INPUTS)[number][]; answers: 'git' | 'attestation' };
   attestations: Record<string, WriterClass[]>;
   /** R-BTN-188 (§12.8, B-168): whose readings count for this repository — `writers` alone. An
@@ -152,7 +152,7 @@ export const KNOBS = [
   'refs.default_branch', 'refs.tags', 'refs.other', 'refs.baton', 'refs.legs',
   'paths.protected', 'paths.control', 'paths.tickets',
   'merge.trusted', 'merge.reviews', 'merge.checks', 'authorship', 'tickets.created', 'leg_state',
-  'repos.unlisted', 'outbox.git', 'outbox.forge-check', 'inputs.board', 'inputs.answers', 'attestations', 'readings',
+  'repos.unlisted', 'outbox.git', 'inputs.board', 'inputs.answers', 'attestations', 'readings',
 ] as const;
 export type Knob = (typeof KNOBS)[number];
 
@@ -163,6 +163,15 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 const only = (b: Record<string, unknown>, keys: string[], at: string) => {
   for (const k of Object.keys(b)) if (!keys.includes(k)) bad(`${at}.${k}`, 'unknown field');
 };
+
+/** Project a stored version without rewriting the document or hash in the ledger (R-BTN-188).
+ *  New policy writes go straight to validation and cannot name retired knobs. */
+export function projectStoredPolicy(doc: unknown): unknown {
+  if (!isObj(doc) || !isObj(doc.outbox) || !Object.hasOwn(doc.outbox, 'forge-check')) return doc;
+  const outbox = { ...doc.outbox };
+  delete outbox['forge-check'];
+  return { ...doc, outbox };
+}
 
 const APPROVERS_MAX = 8;
 const PATHS_MAX = 64;
@@ -263,9 +272,8 @@ export function validatePolicyDocument(input: unknown, opts: { forge: Forge }): 
   if (tickets.created !== 'filed' && tickets.created !== 'proposed') bad('policy.tickets.created', "must be 'filed' or 'proposed'");
   if (v.leg_state !== undefined && v.leg_state !== 'forge' && v.leg_state !== 'branch') bad('policy.leg_state', "must be 'forge' or 'branch'");
   const outbox = isObj(v.outbox) ? v.outbox : bad('policy.outbox', 'must be an object');
-  only(outbox, ['git', 'forge-check'], 'policy.outbox');
+  only(outbox, ['git'], 'policy.outbox');
   const outboxGit = checkOutboxRoute(outbox.git, 'policy.outbox.git');
-  const outboxForgeCheck = checkOutboxRoute(outbox['forge-check'], 'policy.outbox.forge-check');
   const inputs = isObj(v.inputs) ? v.inputs : bad('policy.inputs', 'must be an object');
   only(inputs, ['board', 'answers'], 'policy.inputs');
   const board = Array.isArray(inputs.board) && inputs.board.length >= 1 && (inputs.board as unknown[]).every((b) => (BOARD_INPUTS as readonly string[]).includes(b as string))
@@ -287,13 +295,12 @@ export function validatePolicyDocument(input: unknown, opts: { forge: Forge }): 
     legs: checkRefWriters(refs.legs, 'policy.refs.legs'),
   };
 
-  // R-BTN-188 (a repository with no forge cannot use them, R-BTN-92): `leg_state: forge`, a
-  // `forge-check` deliverer (check runs are GitHub's, R-BTN-115) and `ci-identity` in
+  // R-BTN-188 (a repository with no forge cannot use them, R-BTN-92): `leg_state: forge` and
+  // `ci-identity` in
   // `inputs.board` (CI identity tokens are GitHub's and GitLab's, R-BTN-156).
   if (!hasPrs(opts.forge)) {
     if (v.leg_state === 'forge') bad('policy.leg_state', "a git repository has no forge conversation: 'branch' or unset");
     if (board.includes('ci-identity')) bad('policy.inputs.board', "a git repository has no CI identity: 'ci-identity' is a forge's");
-    if (outboxForgeCheck.deliverers.length) bad('policy.outbox.forge-check.deliverers', 'a git repository has no check runs to check: no forge-check deliverer');
   }
 
   // R-BTN-180: Baton refuses a policy whose writes could never land — one whose `outbox.git`
@@ -368,7 +375,7 @@ export function validatePolicyDocument(input: unknown, opts: { forge: Forge }): 
     authorship: v.authorship as PolicyDocument['authorship'],
     tickets: { created: tickets.created as PolicyDocument['tickets']['created'] },
     ...(v.leg_state !== undefined ? { leg_state: v.leg_state as 'forge' | 'branch' } : {}),
-    outbox: { git: outboxGit, 'forge-check': outboxForgeCheck },
+    outbox: { git: outboxGit },
     inputs: { board, answers: inputs.answers as PolicyDocument['inputs']['answers'] },
     attestations,
     readings,
@@ -412,7 +419,6 @@ export const COOPERATIVE: PolicyDocument = {
   tickets: { created: 'filed' },
   outbox: {
     git: { deliverers: ['courier'], trust: 'any' },
-    'forge-check': { deliverers: ['courier'], trust: 'any' },
   },
   inputs: { board: ['sync-key', 'ci-identity', 'machine'], answers: 'git' },
   // R-BTN-181's standard writers, `std:checks@1` alone absent until the owner names the trusted
@@ -439,7 +445,6 @@ export const PROTECTED: PolicyDocument = {
   tickets: { created: 'proposed' },
   outbox: {
     git: { deliverers: ['trusted-runner'], trust: 'trusted' },
-    'forge-check': { deliverers: ['courier'], trust: 'trusted' },
   },
   inputs: { board: ['sync-key', 'ci-identity'], answers: 'attestation' },
   attestations: { ...COOPERATIVE.attestations, 'std:arrival@1': ['runner'] },
@@ -449,28 +454,26 @@ export const PROTECTED: PolicyDocument = {
 export const PROTECTED_SIGNED: PolicyDocument = { ...PROTECTED, human_key: 'hardware', authorship: 'signed' };
 
 /** The `plain-git` preset: `cooperative` with what a repository with no forge cannot use taken
- *  out — `inputs.board` without `ci-identity`, and no `forge-check` deliverer. Its leg state is
+ *  out — `inputs.board` without `ci-identity`. Its leg state is
  *  the side branch by R-BTN-190's rule, not by a knob: the preset writes no `leg_state`, so a
  *  PR course's rounds still live in its PR's conversation on whichever forge holds the PR
  *  (B-182). */
 export const PLAIN_GIT: PolicyDocument = {
   ...COOPERATIVE,
   inputs: { board: ['sync-key', 'machine'], answers: 'git' },
-  outbox: { ...COOPERATIVE.outbox, 'forge-check': { deliverers: [], trust: 'any' } },
 };
 
 export const PRESETS = { cooperative: COOPERATIVE, protected: PROTECTED, 'protected-signed': PROTECTED_SIGNED, 'plain-git': PLAIN_GIT } as const;
 export type PresetName = keyof typeof PRESETS;
 
 /** A preset applied to a repository on `forge` (R-BTN-188): it writes every knob it has a value
- *  for — and, where `forge` is `git`, the two values `plain-git` carries (no `ci-identity` in
- *  `inputs.board`, no `forge-check` deliverer). `leg_state` is never a preset's to write
+ *  for — and, where `forge` is `git`, the `plain-git` board restriction (no `ci-identity`). `leg_state` is never a preset's to write
  *  (R-BTN-190: where state lives follows where the PRs are read). */
 export function policyForPreset(name: PresetName, forge: Forge): PolicyDocument {
   const doc = structuredClone(PRESETS[name]);
   if (hasPrs(forge)) return doc;
   const board = doc.inputs.board.filter((b) => b !== 'ci-identity');
-  return { ...doc, inputs: { ...doc.inputs, board: board.length ? board : ['sync-key'] }, outbox: { ...doc.outbox, 'forge-check': { deliverers: [], trust: 'any' } } };
+  return { ...doc, inputs: { ...doc.inputs, board: board.length ? board : ['sync-key'] } };
 }
 
 /** Where state one leg hands the next lives (R-BTN-190 as amended by B-182): `forge` when the
@@ -649,7 +652,7 @@ export class Policies {
   /** The current version: its number, its hash and its document. */
   current(repository: string): { version: number; hash: string; policy: PolicyDocument; at: number } | null {
     const r = this.rows<PolicyVersionRow>('SELECT * FROM repository_policies WHERE repository_id = ? ORDER BY version DESC LIMIT 1', repository)[0];
-    return r ? { version: r.version, hash: r.hash, policy: JSON.parse(r.policy_json) as PolicyDocument, at: r.at } : null;
+    return r ? { version: r.version, hash: r.hash, policy: projectStoredPolicy(JSON.parse(r.policy_json)) as PolicyDocument, at: r.at } : null;
   }
 
   /** The append-only log after `after` (R-BTN-188), each version with the knobs it changed. */

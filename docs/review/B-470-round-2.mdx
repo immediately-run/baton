@@ -1,0 +1,8 @@
+---
+title: B-470 review round 2
+description: Disposition of the blocker on host-configured diagnostic masking.
+---
+
+**Round 2:** [review of `16409c76`](https://github.com/immediately-run/baton/pull/611#pullrequestreview-6169188754) requested changes.
+
+- [Host-configured secrets could be cut before masking](https://github.com/immediately-run/baton/pull/611#discussion_r4784240494): fixed. The runner passes its configured mask names, not additional credential values. The stub masks the original diagnostic before normalizing or truncating it. S-BTN-375 covers a multiline value that would have crossed the bound on both forge paths, while preserving the 502 and transient verdict.

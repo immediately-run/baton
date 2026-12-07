@@ -1,0 +1,15 @@
+---
+title: B-382 review round 1
+description: Resync refusal coverage and the two open owner decisions on repository retirement and B-272's test retargets.
+---
+
+Reviewed [Baton #614](https://github.com/immediately-run/baton/pull/614) at
+`85f70bc7d0aed86e997e6c843bb9a45acec821a7`
+([review](https://github.com/immediately-run/baton/pull/614#pullrequestreview-6166576327),
+[changes verdict](https://github.com/immediately-run/baton/pull/614#issuecomment-7373086006)).
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: the refusal map omits resync](https://github.com/immediately-run/baton/pull/614#discussion_r4782242095) | R-BTN-47 now includes `repo.resync`. S-BTN-281 checks that the session route answers `403 forbidden` for both a retired and an unknown repository, without dispatching or recording a resync event. No production code changes. |
+| [Owner decision: uniform `not-found` or existing refusals](https://github.com/immediately-run/baton/pull/614#discussion_r4782242106) | Open. The draft documents existing behavior; no owner ruling was recorded for 1a or 1b. |
+| [Owner decision: accept the B-272 test retargets or restore import-only tests](https://github.com/immediately-run/baton/pull/614#discussion_r4782242121) | Open. The archive's proposed disposition remains provisional; no owner ruling was recorded for 2a or 2b. |

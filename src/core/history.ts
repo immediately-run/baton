@@ -18,7 +18,7 @@ export const HISTORY_KINDS = ['leg-started', 'leg-finished', 'leg-abandoned', 'p
   'fact-arrival', 'arrival-unapplied', 'question-posted', 'question-answered', 'question-expired', 'condition', 'claimed', 'reconcile-queued'] as const;
 export type HistoryKind = (typeof HISTORY_KINDS)[number];
 
-export const DISCREPANCY_SUBS = ['off-graph', 'bars-mismatch', 'foreign-write', 'closed-under-claim',
+export const DISCREPANCY_SUBS = ['off-graph', 'bars-mismatch', 'closed-under-claim',
   'spawned-unposted', 'position-disagrees'] as const;
 export type DiscrepancySub = (typeof DISCREPANCY_SUBS)[number];
 
@@ -91,9 +91,10 @@ export class History {
   /** `GET …/tickets/{ticket}/history?before=&limit=` (§11): newest first, paged by id. */
   list(ticket: string, before: number | null, limit: number) {
     const rows = this.rows<{ id: number; at: number; kind: string; claim_id: number | null; runner_id: number | null; leg: string | null; reached: string | null;
-      next_leg: string | null; run: number | null; run_id: string | null; snapshot_sha: string | null; head_sha: string | null; course_version: number | null; leg_version: number | null; detail_json: string | null; rationale_json: string | null }>(
-      `SELECT id, at, kind, claim_id, runner_id, leg, reached, next_leg, run, run_id, snapshot_sha, head_sha, course_version, leg_version, detail_json, rationale_json
-       FROM ticket_history WHERE ticket_id = ? AND (? IS NULL OR id < ?) ORDER BY id DESC LIMIT ?`, ticket, before, before, limit + 1);
+      next_leg: string | null; run: number | null; run_id: string | null; ready_at: number | null; snapshot_sha: string | null; head_sha: string | null; course_version: number | null; leg_version: number | null; detail_json: string | null; rationale_json: string | null }>(
+      `SELECT id, at, kind, claim_id, runner_id, leg, reached, next_leg, run, run_id, snapshot_sha, head_sha, course_version, leg_version, detail_json, rationale_json,
+         (SELECT l.ready_at FROM claim_legs l WHERE l.run_id = h.run_id) AS ready_at
+       FROM ticket_history h WHERE ticket_id = ? AND (? IS NULL OR id < ?) ORDER BY id DESC LIMIT ?`, ticket, before, before, limit + 1);
     const page = rows.slice(0, limit).map(({ detail_json, rationale_json, ...r }) => ({
       id: r.id, ...Object.fromEntries(Object.entries(r).filter(([, v]) => v != null)), detail: detail_json ? JSON.parse(detail_json) : null,
       ...(rationale_json == null ? {} : { rationale: JSON.parse(rationale_json) }),

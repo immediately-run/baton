@@ -32,21 +32,21 @@ depends_on: []
 
 ### What to build
 
-1. **The read.** `repo.needs-you` gains `decisions`: each open posted decision with its ticket, title, station, question, `url`, age, and options. Each option carries a one-sentence `effect` in plain words, from `decisionOptionActions` (`src/core/blocks.ts`) and the option's grant. A course may give an option its own `effect` text, up to 200 characters, stored with the options; `create-pr` gives them for `merge`, `owner` and `round`. `round`'s text says what it runs, and follows B-419.
-2. **The answer.** `POST /v1/ui/tickets/{ticket}/decisions/{decision}/answer {answer, confirm?}`, registered with `owner.resolve`'s action (R-BTN-129), for an administrator's session, and for an owner's when B-76 lands. It calls `resolveDecision` unchanged; an option whose answer merges or parks asks for one confirmation naming the effect.
+1. **The read.** `repo.needs-you`'s queued person legs ([R-BTN-116](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-4)), `create-pr`'s `decide` among them, each carry the ticket, title, station, question, `url`, age, and options; a sync opens no posted decision to list ([R-BTN-163](../spec/BATON_SPEC/07-conditions.md#sec-7-3)). Each option carries a one-sentence `effect` in plain words. A course may give an option its own `effect` text, up to 200 characters, stored with the options; `create-pr` gives them for `decide`'s `fix`, `retest` and `accept`. `retest`'s text says what it runs, and follows B-419.
+2. **The answer.** The Needs-you entry answers a person's leg as `baton decision answer` does (R-BTN-116, R-BTN-127): a `std:decision@1` from a person R-BTN-181 admits, for an administrator's session, and for an owner's when B-76 lands. An option whose answer merges asks for one confirmation naming the effect.
 3. **The screen.** One row per decision: the ticket and its title; a sentence on why it stopped ("Eight review rounds asked for changes; the last left 3 findings open", with a link to the PR); then each option as a button with its effect beneath. The CLI line may stand below, never instead of a button. A session that cannot answer says who can.
 4. **The ticket page** shows the same row.
 5. Every answer is kept in the ticket's history as today, with the session's actor.
 
 ### Exit criteria
 
-- [ ] A scenario: a ticket whose sync posts `review-rounds-3` appears in `repo.needs-you` with its question and each option's effect; answering it there equals the CLI's answer, grant included; a decision answered elsewhere leaves the list.
+- [ ] A scenario: a ticket waiting on `decide` at the course's round limit appears in `repo.needs-you` with its question and each option's effect; answering it there equals `baton decision answer`'s answer; a question answered elsewhere leaves the list.
 - [ ] A dashboard test: each option is a button with its effect text, and a session that cannot answer is shown who can.
 - [ ] `docs/context/ux.mdx`'s gap list and `docs/standard-courses.mdx` amended; `npm test`, `npm run typecheck`, `npm run spec:index` and `npm run check:wiki` green.
 
 ### Trust
 
-A course's `effect` text is repository data, shown as text (§10.4) and bounded. The session route takes the role and repository checks the key route takes; an answer names one of the decision's own options. The question and options come from Baton's stored decision, never from the PR.
+A course's `effect` text is repository data, shown as text (§10.4) and bounded. The session route takes the role and repository checks the key route takes; an answer names one of the question's own options. The question and options come from Baton's stored question and the course file (R-BTN-116), never from the PR.
 
 ### Invariants
 
@@ -56,3 +56,5 @@ A course's `effect` text is repository data, shown as text (§10.4) and bounded.
 ## Status
 
 _filed 2026-11-30. The id is the next free number by the scan: the released CLI an owner key may run has no `tickets next`._
+
+_(2026-12-06: rules re-read: R-BTN-163)_

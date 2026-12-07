@@ -25,6 +25,9 @@ in `archive/` — and posts the tickets to Baton; the body is for people, and Ba
 
 Every other key is ignored, so a repository may carry its own.
 
+A key `tickets/item.schema.json` requires and gives a `default` for is filled by `dibber new`
+(Dibber 0.7.0 or later, B-516); `--field key=value` gives it another value.
+
 ## Ids
 
 New tickets take `B-<n>` from Baton's sequence, unique across concurrent branches:
@@ -57,7 +60,7 @@ Another tag is the repository’s own ranking word; Baton reads it nowhere.
 ## Projects
 
 A ticket names a project — a page in the items folder’s projects/ folder whose frontmatter
-says `kind: project` — when its work belongs with other tickets’ work. Choose or create the
+says `page: project` — when its work belongs with other tickets’ work. Choose or create the
 project **before filing**: a session is the moment it is plain which tickets belong together,
 and a project page written afterwards leaves the tickets it was meant to group ungrouped.
 This repository’s default project is `baton`: file with `dibber new --project baton` unless the ticket belongs elsewhere.

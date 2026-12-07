@@ -903,3 +903,108 @@ on the GCE VM. Reported by the vltava2 session.
 
 **A 4-vCPU host that also runs E2B's own services cannot run baton's full `npm test` within the 1800 s gate: time one suite
 run on a new host before letting it claim test or merge legs.** What changed: the owner decides vltava2's role. *Status: still true.*
+
+## 2026-12-02 — B-464's host bound covers the gate, not the agent's own test runs
+
+Evidence: B-378's implement leg on vltava2 ended `released:leg-timeout` after 181 minutes with its work unpushed (no
+`claude/B-378*` branch). The gateway log shows model calls in bursts, each followed by about 40 silent minutes: a full
+`npm test` in the sandbox, about 44 minutes on the host's 2 physical cores. Its run-tests gate, under the 3600 s host bound,
+had just finished its first full suite. Reported by the vltava2 session.
+
+**On a 2-core host, an implement leg whose agent runs the full suite more than three times cannot finish inside the leg's
+3-hour deadline. B-464's host bound raises the test gate, not the course's `deadline_s` for the agent's own runs.** What
+changed: B-468 (filed) has the agent run only the tests its change touches and leave the suite to the gate, and keeps
+unpushed work. The owner is weighing a resize of vltava2 to n2-standard-8. *Status: still true.*
+
+## 2026-12-03 — A host's test bound needs the executor to carry it into the leg
+
+Evidence: bering was restarted at 21:45 with `BATON_RUN_TESTS_TIMEOUT_S=3600` in the runner's environment, and the
+runner logged "the test gate's bound is 3600 s on this host". At 22:3x B-392's run-tests still failed at "the gate's bound
+of 1800 s (the leg's)". The leg reads the variable from its own environment (`runTestsBound` in
+`src/defaults/ticket-state.ts`); bering's executor, Fieldhouse `141b907`, does not pass it into the leg, while Fieldhouse
+`42b92f3` (in `ee7f5c9`, vltava2's pin) does.
+
+**A host setting the runner reads is not a setting its legs see: check the executor pin carries it, and check the first
+leg's own log line, not the runner's start line.** What changed: B-392 retried; moving bering's executor to a Fieldhouse
+commit with `42b92f3` is put to the owner. *Status: still true.*
+
+## 2026-12-03 — an old runner lost three owner questions as the agent's fault
+
+Evidence: on bering, the `review` legs of B-404, B-462 and B-365 each put a question to the owner, and each claim ended
+`released:cannot-finish:contract-output`, which holds the ticket for an owner decision. The owner read the questions from
+the leg archive, as the supervising session's handoff records ([#612](https://github.com/immediately-run/baton/pull/612)). Bering's runner ran CLI `8cfa45d9` (2026-12-01), from before B-437 ([#529](https://github.com/immediately-run/baton/pull/529))
+added `std:review-question@1` to `src/shared/std.mjs`. The runner resolves `std:` ids from its own copy of that file, while
+the leg scripts came from `main` at each claim's snapshot. Its runner threw `output review-question must be given by
+pointer`, which names neither the schema nor its own age. B-437's tests could not see this: every test runs the runner,
+the legs and Baton from one tree. Neither gate in place could have caught it: rule 9's `min_runner_version` compares the course version
+the runner's home checkout names, not the runner's code (`src/runner/main.ts`), and `Baton-Client` reads `+dev` for every
+commit between releases. The `runner:` capability that would have kept those legs from bering (R-BTN-133) is typed by
+hand, and B-437 typed none. Bering was restarted on `6ffa5c94` the same morning, the handoff records.
+
+**Same-commit tests do not cover version skew; compatibility declarations must be computed, not maintained.** What
+changed: [the protocol-skew proposal](../spec/proposals/protocol-skew.md) and its tickets, B-476 to B-479. *Status: still
+true until B-477 and B-479 land.*
+
+## 2026-12-04 — The supervisor's own test runs compete with the legs for memory
+
+Evidence: from about 14:40 bering had 1–2 GB of its 30 GB available. The hugepage pool holds about 17.5 GB for the
+legs; the supervising session's scratchpad is on `/tmp`, a tmpfs, and held 9 GB of worktrees, each with its own
+`node_modules`; and two full `npm test` runs (about 6 GB of vitest and workerd) ran at once. The kernel logged I/O
+errors on sandbox `nbd` devices, a leg's handoff failed with `EIO`, another wrote no result, and placement capacity
+dropped three times.
+
+**On a runner host, run one full suite at a time, and remove a worktree once its merge is done: the scratchpad is
+RAM.** What changed: eleven worktrees removed (tmpfs 9 → 6 GB), one suite stopped, B-288 retried. *Status: still true.*
+
+## 2026-12-05 — A hand-merge watcher must check that main has not moved since the test
+
+Evidence: the watcher for #659 (B-489) waited for green CI and an open merge guard, then merged at 05:07. In the meantime
+B-480 (#658) had merged through its own merge leg, so the suite that passed (on `296b2a93` plus #659) was not run on the
+combination that landed (`51dbcab7`). A suite run alone on `51dbcab7` afterwards was green apart from S-BTN-12's known
+timeouts, so nothing broke. The #597 watcher of 2026-12-04 did check the base and would have refused.
+
+**A merge watcher refuses when `origin/main` is no longer the tested base: CI and the guard say nothing about the
+combination.** What changed: the merge was confirmed after the fact; later watchers compare the tested base with
+`origin/main` before `gh pr merge`. *Status: still true.*
+
+## 2026-12-05 — One repeat on a pooled connection is not a fresh connection
+
+Evidence: after B-489 (#659) made a payload-less forge request repeat once on UND_ERR_SOCKET / ECONNRESET / EPIPE, nine of
+ten green run-tests on bering marked their drafts ready. B-452's (06:48–07:03 CET, in a clone at `ca2dc358`, which
+contains #659) still failed with `UND_ERR_SOCKET: other side closed`: the repeat took another idle socket the peer had
+closed.
+
+**A retry for a stale keep-alive socket has to leave the pool, or it can meet the next stale socket.** What changed:
+B-490, built by hand on the owner's yes, sends the repeat on a fresh connection. *Status: still true.*
+
+## 2026-12-05 — A tickets-only PR runs no CI, and the wiki check is not the ticket check
+
+Evidence: #667 filed B-491 to B-494 from the B-288 split. The repository ran no checks on it, and the supervisor ran only
+`npm run check:wiki` and `link-spec-refs --check` before merging it. `baton tickets check` requires a `### Trust` and a
+`### Invariants` section in every ticket filed since 2026-11-03; the four had neither, so S-BTN-172 and S-BTN-189 failed on
+`main`, first seen on #669's CI. #670 added the sections.
+
+**Before merging a docs- or tickets-only PR, run every check `npm test` runs after vitest (`check:spec`, `check:wiki`, `link-spec-refs --check`, `tickets check`, `model:links`, `check:api`): no CI runs them for you.** The same day, #612's handoff (merged with only `check:wiki` and `link-spec-refs`) broke `check:spec` by citing R-BTN-89 after a proposal's section number with only a comma between; #671 fixed it.
+What changed: #670 merged with the check clean and the two scenarios 11/11; #669 rerun on the new `main`. *Status: still
+true.*
+
+## 2026-12-06 — The review and fix questions never ran: the sync's pin again
+
+Evidence: the histories of B-400, B-371, B-501 and B-394 (no `decision-opened` row for any
+`review-question-<n>` or `fix-question-<n>`); the `baton sync` run of 2026-12-05 15:16 UTC, which
+checked out `.baton-cli` at `d8f10fc0`; [the owner-question routing proposal](../spec/proposals/owner-question-routing.md), *Verified*.
+
+**A course behaviour split between the runner and the sync is live only when both run it: the
+runners moved to newer CLIs and the sync's pin did not, so B-437's review question and B-449's fix
+question were raised by the runners and never placed by the sync.** A review answering `owner`
+queued `fix`, the pinned sync placed `fix` ready, and a no-push fix ended with no next leg and
+`baton.missing-next`. That stranded B-400, B-371, B-394 and B-501 at `fixed`, which then read as
+closed. `npm run check:pins` (B-346) would have said so, but no workflow runs it. What changed: on
+the owner's word, the pin moved from `d8f10fc0` to `6d4dbc8c` (main, deployed on 2026-12-06, #704).
+
+**The pin also hides the sync's cost: a reader that was never run against this repository's PR
+count can refuse every sync.** The first run at `6d4dbc8c` (2026-12-06 15:03 UTC) read baton's 705 PRs
+over REST in 491 requests (B-269 replaced GraphQL on 2026-11-30; the old pin needed 18) and refused
+at the 500-request cap on fieldhouse, so no board was posted. Before moving the pin, run the
+sync at the new commit against the live PR counts and read its request line. What changed: on the
+owner's word, the pin went back to `d8f10fc0` the same hour, until the reader fits the budget.

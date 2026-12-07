@@ -1,0 +1,12 @@
+---
+title: B-378 review round 1
+description: Two blocking findings on the spec citation linker, fixed in the next push.
+---
+
+[Review of Baton #606](https://github.com/immediately-run/baton/pull/606#pullrequestreview-6168660717)
+at `466b85c9f3c68bba55161d9d180ff9270ff0d81f`. Verdict: changes requested.
+
+| Finding | Disposition |
+|---|---|
+| [Blocking: formatted section numbers hide the other-document boundary](https://github.com/immediately-run/baton/pull/606#discussion_r4783852808) | Fixed. The document-path guard checks the first non-whitespace text across formatting leaves, without changing formatting. A regression test leaves the other document's sections plain and links only the later explicit Baton citation. |
+| [Blocking: slash-joined IDs are linked even when the sequence continues as a path](https://github.com/immediately-run/baton/pull/606#discussion_r4783852816) | Fixed. The linker checks the entire slash run before touching an ID. Regression tests cover raw and half-linked input and check that a second pass changes nothing. |

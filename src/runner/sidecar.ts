@@ -1,6 +1,6 @@
 // The runner's heartbeat cadence, lease and spool delivery (R-BTN-6, R-BTN-26).
 import type { BeatAnswer } from '../shared/runner-wire';
-import { appendFileSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
+import { appendFileSync, existsSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { capabilitiesOf } from '../shared/vocabulary.mjs';
 import { BatonRefusal } from './api';
@@ -9,6 +9,8 @@ import type { RunnerOptions } from './runner';
 import { ageWords, legActivity, msg, sleep } from './log';
 import { StateFile, leaseLostFrom, type PersistedClaim, type RunnerState } from './state';
 import { freshSecret } from './home';
+
+export type EndSettlement = (body: Record<string, unknown>, refusal: BatonRefusal) => Record<string, unknown> | null;
 
 /** §6.3: the sidecar's cadence — every beat 2 minutes. */
 export const BEAT_MS = 2 * 60_000;
@@ -51,7 +53,8 @@ interface HeartbeatClaim {
   readonly legFinishedSeq: number | null;
   readonly legLineAt: number | null;
   readonly heartbeatLeg: { claimId: number; ticket: string; leg: string | null; legAt: number; running: boolean } | null;
-  acceptHeartbeatReports(linkSeq: number | undefined, finishedSeq: number | undefined): void;
+  readonly legReady?: { seq: number; ready_at: number } | null;
+  acceptHeartbeatReports(linkSeq: number | undefined, finishedSeq: number | undefined, readySeq?: number): void;
   applyGitView(view: unknown): void;
   receiveRelease(id: number, reason: string): void;
   fence(): void;
@@ -89,7 +92,7 @@ export class Sidecar {
   private rekeySecret: string | null = null;
   /** The ends Baton never answered (the network went with the lease), by claim: retried on
    *  every beat. */
-  private pendingEnds = new Map<number, Record<string, unknown>>();
+  private pendingEnds = new Map<number, { body: Record<string, unknown>; settle?: EndSettlement }>();
   /** B-86: the capabilities the beats declare — null until the grant is known; a restart reads
    *  what the last process settled (state.ts's `declared`) rather than asking again. */
   private declared: string[] | null;
@@ -177,8 +180,8 @@ export class Sidecar {
     return this.answerClaims?.has(id) ?? null;
   }
 
-  parkEnd(id: number, body: Record<string, unknown>): void {
-    this.pendingEnds.set(id, body);
+  parkEnd(id: number, body: Record<string, unknown>, settle?: EndSettlement): void {
+    this.pendingEnds.set(id, { body, settle });
   }
 
   async ackEnd(ids: number[]): Promise<void> {
@@ -245,6 +248,7 @@ export class Sidecar {
     // read at build time, so the answer below clears only what this beat carried.
     const links = live.filter((x) => x.claimId != null && x.legSessionUrl).map((x) => ({ slot: x, claim_id: x.claimId!, url: x.legSessionUrl!, seq: x.sessionLinkSeq }));
     const finished = live.filter((x) => x.claimId != null && x.legFinishedSeq != null).map((x) => ({ slot: x, claim_id: x.claimId!, seq: x.legFinishedSeq! }));
+    const ready = live.flatMap((x) => x.claimId != null && x.legReady ? [{ claim_id: x.claimId, ...x.legReady }] : []);
     const fences = [...new Set(this.fences)];
     // One claim at a time keeps the shapes a Baton before B-188 reads: the bare `session_url`
     // and `leg_finished`, and a `fenced` object.
@@ -272,6 +276,7 @@ export class Sidecar {
       // §7.5 R-BTN-90 (B-234, B-188): the runs whose scripts returned — the finishing half's word.
       ...(finished.length ? { legs_finished: finished.map((f) => ({ claim_id: f.claim_id, seq: f.seq })) } : {}),
       ...(one && finished.length ? { leg_finished: finished[0].seq } : {}),
+      ...(ready.length ? { legs_ready: ready } : {}),
       ...((s.runner_id == null || this.rekeySecret) ? { secret_hash: await sha256Hex(this.rekeySecret ?? s.secret), ...(this.rekeySecret ? { rekey: true } : {}) } : {}),
       // R-BTN-19 (B-188): one entry per fenced claim.
       ...(fences.length ? { fenced: one && fences.length === 1 ? { claim_id: fences[0], terminated: true } : fences.map((id) => ({ claim_id: id, terminated: true })) } : {}),
@@ -289,7 +294,7 @@ export class Sidecar {
     // and was stored nowhere). This is what each claim's raise check reads (R-BTN-195).
     for (const x of live) {
       const carried = links.find((l) => l.slot === x);
-      x.acceptHeartbeatReports(answer.session_url_dropped == null ? carried?.seq : undefined, finished.find((f) => f.slot === x)?.seq);
+      x.acceptHeartbeatReports(answer.session_url_dropped == null ? carried?.seq : undefined, finished.find((f) => f.slot === x)?.seq, ready.find((r) => r.claim_id === x.claimId)?.seq);
     }
     await this.recordDeclaration(declaring, answer);
     if (this.rekeySecret) {
@@ -366,6 +371,9 @@ export class Sidecar {
       }
       throw e;
     }
+    const deferred = (answer.transcripts_refused ?? []).filter((t) => t.code === 'transcript-pending')
+      .map((t) => spool.transcripts[t.index]).filter((t) => t != null);
+    if (deferred.length) appendFileSync(this.state.spool, `${deferred.map((t) => JSON.stringify(t)).join('\n')}\n`);
     for (const path of spool.taken) rmSync(path, { force: true });
     return { answer, sentAt };
   }
@@ -574,14 +582,14 @@ export class Sidecar {
     } catch (e) {
       if (e instanceof BatonRefusal && e.code === 'claim-ended') return;
       if (e instanceof BatonRefusal && (e.code === 'unavailable' || e.status >= 500)) {
-        this.pendingEnds.set(claimId, body);
+        this.parkEnd(claimId, body);
         return;
       }
       if (e instanceof BatonRefusal) {
         this.o.log(`baton: the orphaned claim ${claimId} was refused (${e.message})`);
         return;
       }
-      this.pendingEnds.set(claimId, body);
+      this.parkEnd(claimId, body);
     }
   }
 
@@ -645,7 +653,7 @@ export class Sidecar {
     for (const source of [this.state.spool, `${this.state.view}.spool.jsonl`]) {
       const path = `${source}.taken`;
       try {
-        renameSync(source, path);
+        if (!existsSync(path)) renameSync(source, path);
         chunks.push(readFileSync(path, 'utf8'));
         taken.push(path);
       } catch { /* no spool from this source on this beat */ }
@@ -686,9 +694,17 @@ export class Sidecar {
    * own resumable state — the claim is `in-review`'s sibling, ended in spirit, pending on the
    * wire). */
   private async retryEnd(): Promise<void> {
-    for (const [claimId, body] of [...this.pendingEnds]) {
+    for (const [claimId, pending] of this.pendingEnds) {
       try {
-        await this.o.api.end(claimId, body);
+        try {
+          await this.o.api.end(claimId, pending.body);
+        } catch (e) {
+          const replacement = e instanceof BatonRefusal ? pending.settle?.(pending.body, e) : null;
+          if (!replacement) throw e;
+          // If the replacement itself loses transport, retry it, not the refused envelopes.
+          pending.body = replacement;
+          await this.o.api.end(claimId, replacement);
+        }
         this.pendingEnds.delete(claimId);
       } catch (e) {
         if (e instanceof BatonRefusal && e.code === 'claim-ended') this.pendingEnds.delete(claimId);

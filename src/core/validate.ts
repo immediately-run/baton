@@ -266,6 +266,7 @@ export interface Heartbeat {
   /** R-BTN-90 (B-188): `leg_finished` by claim — a run's seq is numbered within its claim, so a
    *  runner holding several names which. Malformed entries are skipped, never a refused beat. */
   legs_finished: { claim_id: number; seq: number }[];
+  legs_ready: { claim_id: number; seq: number; ready_at: number }[];
   /** B-253 (R-BTN-72): the runner's own statement about itself — its `cli` key names the CLI's
    *  pinning. Opaque to Baton beyond its size: shape-checked here, stored as received, and
    *  gated on by nothing. */
@@ -292,7 +293,7 @@ function checkReports(raw: unknown): RunnerReport[] {
   });
 }
 
-export interface TranscriptReport { index?: number; repo: string; path: string; role: 'session' | 'subagent'; activity_id?: string; pushed_at?: number; claim_id?: number }
+export interface TranscriptReport { index?: number; repo: string; path: string; role: 'session' | 'subagent'; activity_id?: string; pushed_at?: number; claim_id?: number; refused_run?: string }
 
 /** §6.6 R-BTN-9: the runner declares its lease timeout, clamped to [900, 86400] s, default 900. */
 export const clampLease = (s: unknown) => (typeof s === 'number' && Number.isFinite(s) ? Math.min(86400, Math.max(900, Math.round(s))) : 900);
@@ -403,6 +404,11 @@ export function checkHeartbeat(body: unknown, transcriptRepos: string[]): Heartb
       .filter((e): e is { claim_id: number; seq: number } => isObj(e) && isInt((e as Record<string, unknown>).claim_id)
         && isInt((e as Record<string, unknown>).seq) && ((e as Record<string, unknown>).seq as number) > 0)
       .map((e) => ({ claim_id: e.claim_id, seq: e.seq })),
+    legs_ready: (Array.isArray(b.legs_ready) ? (b.legs_ready as unknown[]).slice(0, MAX_CLAIMS_CAP) : [])
+      .filter((e): e is Heartbeat['legs_ready'][number] => isObj(e) && Number.isSafeInteger(e.claim_id)
+        && Number(e.claim_id) > 0 && Number.isSafeInteger(e.seq) && Number(e.seq) > 0
+        && Number.isSafeInteger(e.ready_at) && Number(e.ready_at) >= 0)
+      .map(({ claim_id, seq, ready_at }) => ({ claim_id, seq, ready_at })),
     profile,
     reports: checkReports(b.reports),
     // One bad pointer is refused on its own and reported, never the heartbeat (§6.8): a failed
@@ -448,8 +454,13 @@ export function checkTranscript(t: unknown, field: string, allowed: string[]): T
   if (role !== 'session' && role !== 'subagent') bad(`${field}.role`, "must be 'session' or 'subagent'");
   if (x.pushed_at !== undefined && !isTime(x.pushed_at)) bad(`${field}.pushed_at`, 'must be epoch ms');
   if (x.claim_id !== undefined && !isInt(x.claim_id)) bad(`${field}.claim_id`, 'must be a claim id');
+  if (x.refused_run !== undefined) {
+    if (typeof x.refused_run !== 'string' || x.claim_id === undefined) bad(`${field}.refused_run`, 'must be a run id with claim_id');
+    checkForgeRun(x.refused_run as string);
+  }
   return { repo: x.repo as string, path: x.path as string, role: role as TranscriptReport['role'], activity_id: optional(x.activity_id, matches(ACTIVITY_ID, `${field}.activity_id`)), pushed_at: x.pushed_at as number | undefined,
-    ...(x.claim_id !== undefined ? { claim_id: x.claim_id as number } : {}) };
+    ...(x.claim_id !== undefined ? { claim_id: x.claim_id as number } : {}),
+    ...(typeof x.refused_run === 'string' ? { refused_run: x.refused_run } : {}) };
 }
 
 // ── activities (§6.9) ────────────────────────────────────────────────────────────────────
@@ -606,7 +617,7 @@ export function checkOwnerStateStation(row: Record<string, unknown>, path: unkno
 }
 /** §6.5: the `released:` reasons, exactly. */
 export const RELEASE_END_REASONS = ['blocked', 'stale-board', 'cannot-finish:transient', 'cannot-finish:capability', 'cannot-finish:spec', 'cannot-finish:blocked', 'cannot-finish:contract-output', 'cannot-finish:contract-input',
-  'lease-lost', 'requested', 'owner-cancel', 'provider-suspended', 'provider-exhausted', 'course-changed', 'leg-timeout', 'host-placement'] as const;
+  'lease-lost', 'requested', 'owner-cancel', 'provider-suspended', 'provider-exhausted', 'course-changed', 'leg-timeout', 'host-placement', 'host-setup', 'host-check', 'unsupported'] as const;
 
 /** A claim's request (§6.2). `bills` is retired (B-168: a `prefer` entry bills no account once
  *  route choices are gone, R-BTN-100): a request carrying one is read as if it did not, the
@@ -748,11 +759,17 @@ export function checkOutputs(v: unknown): Output[] {
   });
 }
 
+/** §9.4: a protocol entry, including schema ids and unprefixed message names. */
+export const isProtocolEntry = (v: unknown): v is string =>
+  typeof v === 'string' && v.length <= 112 && v.trim() === v && (parseSchemaId(v) != null ||
+    /^[A-Za-z][A-Za-z0-9._-]{0,63}@(0|[1-9][0-9]{0,5})$/.test(v));
+
 export interface End {
   end_reason: string;
   status: 'completed' | 'released';
   /** `suspended:<station>`'s station. */
   suspended_at: string | null;
+  unsupported: string | null;
   reached: string | null;
   next: string | null;
   detail: string | null;
@@ -774,8 +791,6 @@ export interface End {
    *  their shape, and actions beyond the report's sixteen, are counted in `dropped`, so a
    *  report is never silently shortened. */
   scope_exceeded: ScopeReport;
-  /** R-BTN-153 (B-175): the check command's exit status, when the end is its verdict. */
-  exit_status: number | null;
   /** B-248 (R-BTN-202): the local order the finished leg was worked under while Baton was
    *  unreachable — who gave it and when the leg ran, recorded, never trusted for a decision. */
   local_order: LocalOrder | null;
@@ -859,15 +874,6 @@ export function checkScopeReport(v: unknown): ScopeReport {
   return { actions, dropped };
 }
 
-/** R-BTN-153 (B-175): the check command's exit status, as the executor's `exec` read it — an
- *  integer 0 to 255. A timeout or an `exec` error has none (the executor's `status` is null), so
- *  an arrival carrying no `exit_status` is nobody's green verdict; the claims judge what station
- *  each may reach. */
-const exitStatus = (v: unknown): number => {
-  if (!isInt(v) || (v as number) < 0 || (v as number) > 255) bad('exit_status', 'must be an integer from 0 to 255, the check command’s exit status (R-BTN-153)');
-  return v as number;
-};
-
 /** §6.5's ends: `done`, `suspended:<station>` and `released:<reason>`, each with an optional
  *  course-defined `detail` (§10.4 free text core stores and shows but never reads); `reached`, the
  *  station the claim rests at (R-BTN-71); `next`, the queued leg (R-BTN-83); and an optional
@@ -903,6 +909,9 @@ export function checkEnd(body: unknown): End {
   if (suspended_at && reached && reached !== suspended_at) bad('reached', `a suspended:${suspended_at} end rests at ${suspended_at}`);
   const next = optional(b.next, matches(COURSE_ID, 'next')) ?? null;
   const detail = b.detail === undefined || b.detail === null ? null : isFreeText(b.detail, 200) ? (b.detail as string) : bad('detail', 'must be §10.4 free text of at most 200 characters');
+  const unsupported = reason === 'released:unsupported'
+    ? isProtocolEntry(b.unsupported) ? b.unsupported : bad('unsupported', 'must be a name@version of at most 112 characters')
+    : b.unsupported === undefined ? null : bad('unsupported', 'only a released:unsupported end carries an entry');
   let error: End['error'] = null;
   if (b.error != null) {
     if (!reason.startsWith('released:cannot-finish:')) bad('error', 'only an interrupt end carries an error (R-BTN-160)');
@@ -950,7 +959,10 @@ export function checkEnd(body: unknown): End {
     spawned = b.spawned as string[];
     if (reason === 'done') bad('spawned', 'a done end spawns nothing — its open children are superseded by the close (R-BTN-86, R-BTN-168)');
   }
-  return { end_reason: reason, status: status!, suspended_at, reached: reached ?? suspended_at, next, detail, error, ended_at_sha: sha, verdict_ref: typeof verdict === 'string' ? verdict : null, finished_self_loop: b.finished_self_loop === true, owner_bar: ownerBar, prerequisite, outputs: checkOutputs(b.outputs), scope_exceeded: checkScopeReport(b.scope_exceeded), exit_status: optional(b.exit_status, exitStatus) ?? null, session_url: carriedSessionUrl(b.session_url), spawned, local_order: checkLocalOrder(b.local_order) };
+  const outputs = checkOutputs(b.outputs);
+  if (unsupported && outputs.length) bad('outputs', 'an unsupported end carries no outputs');
+  if (unsupported && verdict != null) bad('verdict_ref', 'an unsupported end carries no verdict evidence');
+  return { end_reason: reason, status: status!, suspended_at, reached: reached ?? suspended_at, next, detail, unsupported, error, ended_at_sha: sha, verdict_ref: typeof verdict === 'string' ? verdict : null, finished_self_loop: b.finished_self_loop === true, owner_bar: ownerBar, prerequisite, outputs, scope_exceeded: checkScopeReport(b.scope_exceeded), session_url: carriedSessionUrl(b.session_url), spawned, local_order: checkLocalOrder(b.local_order) };
 }
 
 /** B-248 (R-BTN-202): a local order's provenance, as the advance or end that reports the leg
@@ -985,8 +997,6 @@ export interface Advance {
   outputs: Output[];
   /** B-134: the finished leg's scope audit, reported on the advance or end that finishes it. */
   scope_exceeded: ScopeReport;
-  /** R-BTN-153 (B-175): the check command's exit status, when the arrival is its verdict. */
-  exit_status: number | null;
   /** B-190 (§13.5 `claim_legs.head_sha`): the branch head the holder's checkout stands at when
    *  the run starts — where replay checks the ticket's code out. Null when unreported. */
   head_sha: string | null;
@@ -1151,7 +1161,7 @@ export function checkAdvance(body: unknown): Advance {
   const start_before = b.start_before ?? null;
   if (start_before !== null && !Number.isSafeInteger(start_before)) bad('start_before', 'must be a Unix timestamp in milliseconds');
   retiredFields(b);
-  return { leg, reached, evidence, course, bars: [...new Set(raw as string[])], outputs: checkOutputs(b.outputs), scope_exceeded: checkScopeReport(b.scope_exceeded), head_sha, run_inputs: checkRunInputs(b.run_inputs), session_url: carriedSessionUrl(b.session_url), exit_status: optional(b.exit_status, exitStatus) ?? null, local_order: checkLocalOrder(b.local_order), start_before: start_before as number | null };
+  return { leg, reached, evidence, course, bars: [...new Set(raw as string[])], outputs: checkOutputs(b.outputs), scope_exceeded: checkScopeReport(b.scope_exceeded), head_sha, run_inputs: checkRunInputs(b.run_inputs), session_url: carriedSessionUrl(b.session_url), local_order: checkLocalOrder(b.local_order), start_before: start_before as number | null };
 }
 
 /** §6.7: the sync's confirmations, `[{claim_id, sha}]`. */
@@ -1251,19 +1261,24 @@ export function checkResolve(body: unknown): { action: 'confirm' | 'release' } {
   return { action: (body as Record<string, unknown>).action as 'confirm' | 'release' };
 }
 
-/** `POST /v1/owner/{repository}/tickets/{ticket}/resolve` (R-BTN-78, §11): `{decision, answer}`.
- *  `baton:contract` is raised from B-39 on, and the `route` answer arrives with the owner's
- *  re-route (B-38); until then each is refused by name rather than accepted and ignored. Any
- *  other decision id is one a sync posted on the ticket (B-110): its answer is one of the
- *  options the decision carries, checked against the stored decision by the route. */
+/** R-BTN-163: a restart, with an explicit id if the ticket has multiple conditions. */
+export function checkConditionResolve(body: unknown, condition?: number): { restart: string; condition_id?: number } {
+  if (!isObj(body)) bad('body', 'must be a JSON object');
+  const b = body as Record<string, unknown>;
+  for (const k of Object.keys(b)) if (k !== 'restart' && (condition !== undefined || k !== 'condition_id')) bad(`body.${k}`, 'unknown field');
+  const restart = matches(RESTART_ID, 'restart')(b.restart);
+  const id = condition ?? b.condition_id;
+  if (id !== undefined && (typeof id !== 'number' || !Number.isSafeInteger(id) || id < 1)) bad('condition_id', 'must be a positive integer');
+  return { restart, condition_id: id as number | undefined };
+}
+
+/** Legacy decision clients, until their separate decision producers are retired. */
 export function checkDecisionAnswer(body: unknown):
-  | { decision: 'baton:retries' | 'baton:stalled' | 'baton.contract'; answer: 'retry' | 'park' }
   | { decision: typeof NO_PROGRESS; answer: 'retry' | 'park' | 'grant' }
   | { decision: string; answer: string; posted: true } {
   if (!isObj(body)) bad('body', 'must be a JSON object');
   const b = body as Record<string, unknown>;
   for (const k of Object.keys(b)) if (!['decision', 'answer', 'leg'].includes(k)) bad(`body.${k}`, 'unknown field');
-  if (b.decision === 'baton:contract') bad('decision', 'baton:contract is raised with leg contracts (B-39), not yet');
   if (b.decision === NO_PROGRESS) {
     if (b.answer !== 'retry' && b.answer !== 'park' && b.answer !== 'grant') bad('answer', "must be 'retry', 'grant' or 'park'");
     if (b.leg !== undefined) bad('leg', 'only with the route answer');
@@ -1276,11 +1291,7 @@ export function checkDecisionAnswer(body: unknown):
     if (b.leg !== undefined) bad('leg', 'only with the route answer');
     return { decision: b.decision, answer: b.answer as string, posted: true };
   }
-  if (b.decision !== 'baton:retries' && b.decision !== 'baton:stalled' && b.decision !== 'baton.contract') bad('decision', "must name a Baton decision or a decision the ticket's sync posted");
-  if (b.answer === 'route') bad('answer', "route needs the owner's re-route (B-38), not yet: answer retry or park");
-  if (b.answer !== 'retry' && b.answer !== 'park') bad('answer', "must be 'retry' or 'park'");
-  if (b.leg !== undefined) bad('leg', 'only with the route answer');
-  return { decision: b.decision as 'baton:retries' | 'baton:stalled' | 'baton.contract', answer: b.answer as 'retry' | 'park' };
+  return bad('decision', 'must name a legacy decision');
 }
 
 /** B-360: repository-scoped filters on open retry decisions. */
@@ -1289,7 +1300,7 @@ export function checkRetryDecisions(body: unknown) {
   const b = body as Record<string, unknown>;
   for (const k of Object.keys(b)) if (!['decision', 'answer', 'station', 'since', 'dry_run', 'confirm'].includes(k)) bad(`body.${k}`, 'unknown field');
   const { decision, answer, station, since, dry_run, confirm } = b;
-  if (decision !== 'baton:retries') bad('decision', 'bulk resolve only answers baton:retries');
+  if (decision !== 'baton.retries') bad('decision', 'bulk resolve only answers baton.retries');
   if (answer !== 'retry' && answer !== 'park') bad('answer', 'must be retry or park');
   if (station !== undefined && (typeof station !== 'string' || !COURSE_ID.test(station))) bad('station', 'must be a station name');
   let cutoff: number | null = null;
@@ -1391,10 +1402,9 @@ export const ASKS = /^[a-z][a-z0-9-]{0,31}$/;
  *  `account` one has a registered instance per account. What a runner uses is the repository's:
  *  the `service` instance and the account instances that list it. */
 export const RESOURCE_SCOPES = ['account', 'service'] as const;
-/** Readings one post carries, resources one leg needs, decisions one ticket posts (spec-silent,
+/** Readings one post carries, decisions one ticket posts (spec-silent,
  *  recorded on R3-1251). */
 export const READINGS_MAX = 50;
-export const NEEDS_MAX = 32;
 export const DECISIONS_MAX = 32;
 /** B-110: a posted decision's option id — what the owner answers (`merge`, `round`, …). */
 export const DECISION_OPTION = /^[a-z][a-z0-9-]{0,31}$/;
@@ -1545,11 +1555,11 @@ export function checkCapacity(body: unknown): { capability: string; capacity: nu
 }
 
 /** A blocks query's `on` (R-BTN-75): `<kind>:<ref>`, the ref an id, a name or `*`. */
-export function checkBlockedOn(v: string): { kind: 'ticket' | 'capability' | 'resource' | 'decision'; ref: string } {
+export function checkBlockedOn(v: string): { kind: 'ticket' | 'capability' | 'decision'; ref: string } {
   const i = v.indexOf(':');
   const kind = i < 0 ? '' : v.slice(0, i);
   const ref = i < 0 ? '' : v.slice(i + 1);
-  if (!['ticket', 'capability', 'resource', 'decision'].includes(kind)) bad('on', 'must be ticket:, resource:, capability: or decision: and a name');
+  if (!['ticket', 'capability', 'decision'].includes(kind)) bad('on', 'must be ticket:, capability: or decision: and a name');
   if (!(ref === '*' || /^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,99}$/.test(ref))) bad('on', 'names a malformed ref');
   return { kind: kind as 'ticket', ref };
 }

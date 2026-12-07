@@ -493,6 +493,16 @@ export async function seedHistoricalChainRuns(runner: number, ticketId: string, 
   await rows('UPDATE claims SET runner_id = ? WHERE ticket_id = ? AND request_id = ?', runner, ticketId, requestId);
 }
 
+/** S-BTN-243: give the runner one recorded fix per excluded ticket using the bulk history. */
+export async function seedHistoricalFixRuns(runner: number, tickets: string[]): Promise<void> {
+  const ids = await rows<{ id: number }>(`SELECT MIN(id) AS id FROM claims WHERE request_id LIKE 'old-%'
+    AND ticket_id IN (SELECT value FROM json_each(?)) GROUP BY ticket_id`, JSON.stringify(tickets));
+  const claims = JSON.stringify(ids.map(({ id }) => id));
+  await rows(`UPDATE claims SET runner_id = ? WHERE id IN (SELECT value FROM json_each(?))`, runner, claims);
+  await rows(`INSERT INTO claim_legs (claim_id, seq, leg, from_station, started_at, started_observation)
+    SELECT id, 1, 'fix', 'reviewed', claimed_at, 0 FROM claims WHERE id IN (SELECT value FROM json_each(?))`, claims);
+}
+
 type ClaimSeatSeed = {
   claim_id: number; capability: string;
 };
@@ -593,10 +603,13 @@ export function seedInstanceState(fields: InstanceStateSeed): Promise<void> {
   return withCore((core) => insertFixture(core.store, 'instance_states', fields));
 }
 
-/** The instance's one settings row (id 1), as a fresh Baton holds it before an import (§4.8). */
+/** Seed the instance's settings row after a wipe, or its stored link_hosts after an upgrade. */
 type InstanceSettingsSeed = { id: 1; link_hosts: string };
 export function seedInstanceSettings(fields: InstanceSettingsSeed): Promise<void> {
-  return withCore((core) => insertFixture(core.store, 'instance_settings', fields));
+  return withCore((core) => {
+    core.store.exec(`INSERT INTO instance_settings (id, link_hosts) VALUES (?, ?)
+      ON CONFLICT (id) DO UPDATE SET link_hosts = excluded.link_hosts`, fields.id, fields.link_hosts);
+  });
 }
 
 type LegQueueSeed = {

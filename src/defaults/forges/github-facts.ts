@@ -3,7 +3,8 @@ import { pushChangesWork } from '../push-work';
 import type { BranchCommit } from '../pr-markers';
 import { uneditedGithubComment, type GithubCommentText } from './github-comment';
 import type { FactContext, FactRead, ForgeRepo } from './types';
-import { sameRepository, sha } from './rest';
+import { isDraft, sameRepository, sha } from './rest';
+import { GITHUB_SYNC_BATCH, PR_COMMENTS, PR_DETAIL, checkVariables, detailVariables, type GithubSyncQuery } from '../../shared/githubSyncQueries.mjs';
 
 /** How long one GitHub or token call may take before the sync fails (§6.3's bound). */
 const FETCH_TIMEOUT_MS = 30_000;
@@ -23,7 +24,7 @@ class BudgetError extends Error {}
 const CANNOT_PUSH = new Set(['NONE', 'FIRST_TIMER', 'FIRST_TIME_CONTRIBUTOR', 'MANNEQUIN']);
 /** R-BTN-139: the collaborator permissions that can push to the base. */
 const PUSHERS = new Set(['admin', 'write']);
-type Connection = { host: string; rest: string; token: string };
+type Connection = { host: string; rest: string; graphql: string; token: string };
 type GithubActor = { login: string; id?: number };
 type GithubCheck = { status: string; conclusion?: string | null };
 type GithubRef = { ref: string; repo?: { id?: number; node_id?: string } | null };
@@ -43,6 +44,27 @@ type GithubComment = GithubCommentText & {
 type GithubCommit = {
   sha: string; commit: { committer: { date: string }; message: string; tree?: { sha: string } }; parents?: { sha: string }[];
 };
+type GithubConnection<T> = { nodes?: (T | null)[] | null; pageInfo?: { hasNextPage?: boolean; endCursor?: string | null } | null };
+/** A GraphQL author (`BatonActor`): its type, login and numeric id, which is REST's `user.id`. */
+type GraphActor = { __typename?: string; login?: string; databaseId?: number | null };
+type GraphComment = { author?: GraphActor | null; authorAssociation?: string; body?: string | null; createdAt?: string; updatedAt?: string; url?: string };
+type GraphComments = GithubConnection<GraphComment>;
+/** One PR's node of `BatonPrDetail` (src/shared/githubSyncQueries.mjs, B-517). */
+type GraphPr = {
+  head?: GithubConnection<{ commit?: { oid?: string; checkSuites?: GithubConnection<{ checkRuns?: GithubConnection<{ status?: string; conclusion?: string | null }> | null }> | null } | null }> | null;
+  commits?: GithubConnection<{ commit?: { oid: string; committedDate: string; message?: string | null; tree?: { oid: string } | null; parents?: GithubConnection<{ oid: string; tree?: { oid: string } | null }> | null } | null }> | null;
+  reviews?: GithubConnection<{ author?: GraphActor | null; authorAssociation?: string; state: GithubReviewState; submittedAt?: string | null; url?: string; commit?: { oid: string } | null }> | null;
+  comments?: GraphComments | null;
+};
+type ReviewRead = { login?: string; userId?: number; association?: string; state: GithubReviewState; at?: string | null; url?: string; headSha?: string };
+type CommentRead = { login?: string; userId?: number; association?: string; at: string; body?: string | null; url?: string };
+/** REST's login for a GraphQL author: GitHub's GraphQL names a bot `name`, REST `name[bot]`. */
+const loginOf = (a: GraphActor | null | undefined): string | undefined =>
+  typeof a?.login !== 'string' ? undefined : a.__typename === 'Bot' && !a.login.endsWith('[bot]') ? `${a.login}[bot]` : a.login;
+/** GitHub's GraphQL endpoint beside a REST base: `https://api.github.com` → `…/graphql`,
+ *  a GitHub Enterprise Server's `https://host/api/v3` → `https://host/api/graphql`. */
+export const graphqlEndpoint = (rest: string): string => (/\/api\/v3\/?$/.test(rest) ? rest.replace(/\/api\/v3\/?$/, '/api/graphql') : `${rest.replace(/\/$/, '')}/graphql`);
+
 /** Whether a PR's head and base are the same repository, by GitHub's immutable ids. */
 const identity = (pr: GithubPr): boolean => sameRepository(pr.head?.repo?.id, pr.base?.repo?.id) ||
   (typeof pr.head?.repo?.node_id === 'string' && pr.head.repo.node_id !== '' && pr.head.repo.node_id === pr.base?.repo?.node_id);
@@ -75,6 +97,27 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
       highQuota.set(conn.host, current && highQuota.get(conn.host) !== false);
     }
     return checked(res, url);
+  };
+  /** B-517: hosts whose \`/graphql\` refused the sync (a forge gate that admits none yet, 403 or
+   *  404 with requests left): their detail is read over REST, said once a host. */
+  const restOnly = new Set<string>();
+  /** One request of the shared documents (B-517), one of the host's budget. Only a document
+   *  from src/shared/githubSyncQueries.mjs is sent, with its variables checked against their
+   *  bounds first. An answer carrying \`errors\` fails the sync, as a failed REST read does —
+   *  except errors that are all a refusal of a head's check suites (\`checksRefused\`, B-226): a
+   *  fine-grained token holds no Checks, so GitHub answers the rest and refuses those. */
+  const graphql = async <T>(conn: Connection, query: GithubSyncQuery, variables: Record<string, unknown>): Promise<{ data?: T | null; checksRefused: boolean }> => {
+    const body = JSON.stringify({ query: query.document, variables: checkVariables(query, variables) });
+    spend(conn.host);
+    const res = checked(await fetch(conn.graphql, { method: 'POST', headers: { Authorization: `Bearer ${conn.token}`, 'Content-Type': 'application/json', 'User-Agent': 'baton-sync' }, body, redirect: 'error', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) }),
+      `${conn.graphql} ${query.name} (${String(variables.owner)}/${String(variables.name)})`);
+    const answer = (await res.json()) as { data?: T | null; errors?: { message?: string; type?: string; path?: (string | number)[] }[] };
+    const errors = answer.errors ?? [];
+    const checksRefused = errors.length > 0 && answer.data != null && errors.every((e) => e.type === 'FORBIDDEN' && (e.path ?? []).includes('checkSuites'));
+    if (errors.length && !checksRefused) {
+      throw new Error(`GitHub GraphQL ${query.name} (${String(variables.owner)}/${String(variables.name)}): ${errors.map((e) => `${e.message ?? '?'}${e.path?.length ? ` (at ${e.path.join('.')})` : ''}`).join('; ')}`);
+    }
+    return { data: answer.data, checksRefused };
   };
   /** B-226: the repositories whose check runs this token may not read — a fine-grained token on a
    *  private repository, which GitHub offers no Checks permission. Their heads' checks are the
@@ -188,7 +231,7 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
     return out;
   };
   return async (target: ForgeRepo, read: FactRead, token: string, rest: string): Promise<PrFact[]> => {
-    const conn = { rest, host: new URL(target.webBase).host, token };
+    const conn = { rest, graphql: graphqlEndpoint(rest), host: new URL(target.webBase).host, token };
     // B-269: REST does not prove who edited a comment. Do not attest output witnesses
     // from timestamps, even when an unedited comment supplies a verdict or marker.
     if (read.ticketOutputs?.length) log(`baton: ${target.path}: GitHub REST cannot verify comment editors; commit output witnesses do not count (R-BTN-139)`);
@@ -220,10 +263,17 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
     // the conclusion of a `review-pr` ticket.
     const owned = listed.filter((pr) => owns({ number: pr.number, head: pr.head.ref, repository: repo, sameRepository: identity(pr), url: pr.html_url }));
     const detail = new Map<number, Omit<PrFact, 'number' | 'head' | 'state' | 'repository'>>();
-    for (const pr of owned) detail.set(pr.number, await detailOf(conn, repo, pr));
+    // B-517: the owned PRs' detail, GITHUB_SYNC_BATCH to a request of the shared document, where
+    // REST takes five or six requests a PR. A host whose /graphql refuses is read over REST.
+    for (let i = 0; i < owned.length; i += GITHUB_SYNC_BATCH) {
+      const batch = owned.slice(i, i + GITHUB_SYNC_BATCH);
+      const nodes = await detailNodes(conn, repo, batch);
+      for (const [k, pr] of batch.entries()) detail.set(pr.number, nodes ? await graphDetailOf(conn, repo, pr, nodes[k]) : await detailOf(conn, repo, pr));
+    }
     return Promise.all(listed.map(async (pr) => {
       const state: PrFact['state'] = pr.merged_at ? 'merged' : pr.state === 'closed' ? 'closed' : 'open';
       const fact: PrFact = { number: pr.number, head: pr.head.ref, state, ...(detail.get(pr.number) ?? { pushedAt: 0, checks: [], reviews: [] }), sameRepository: identity(pr), repository: repo, ...(typeof pr.html_url === 'string' ? { url: pr.html_url } : {}) };
+      if (isDraft('github', pr)) fact.draft = true;
       if (obs.outside) {
         const mergedAt = Date.parse(pr.merged_at ?? '');
         const mention = obs.mentionSince != null && mergedAt > obs.mentionSince && mergedAt <= obs.outside.observed_at;
@@ -252,6 +302,87 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
     }));
   }
 
+  /** A batch's nodes of \`BatonPrDetail\`, in its order, or null when this host's /graphql refuses
+   *  the sync (B-517): then the batch is read over REST, which gives the same facts. */
+  async function detailNodes(conn: Connection, repo: string, batch: GithubPr[]): Promise<(GraphPr | null)[] | null> {
+    if (restOnly.has(conn.host)) return null;
+    const [owner, name] = repo.split('/');
+    let answer: { data?: { repository?: Record<string, GraphPr | null> | null } | null; checksRefused: boolean };
+    try {
+      answer = await graphql(conn, PR_DETAIL, detailVariables(owner, name, batch.map((pr) => pr.number)));
+    } catch (e) {
+      const { status, limited } = e as { status?: number; limited?: boolean };
+      if (limited || (status !== 403 && status !== 404)) throw e;
+      restOnly.add(conn.host);
+      log(`baton: ${conn.host}: its /graphql refused the sync (${status}) — PR detail is read over REST (B-517)`);
+      return null;
+    }
+    const key = `${conn.host}/${repo.toLowerCase()}`;
+    if (answer.checksRefused && !checksFromActions.has(key)) {
+      checksFromActions.add(key);
+      log(`baton: ${repo}: this token cannot read check runs (a fine-grained token holds no Checks) — its PRs' checks are their heads' workflow runs (B-226)`);
+    }
+    const found = answer.data?.repository;
+    if (found == null) throw new Error(`GitHub GraphQL (${repo}): no repository, though its PR list was read`);
+    return batch.map((pr, k) => {
+      const node = found[`p${k}`];
+      if (node == null) throw new Error(`GitHub GraphQL (${repo}): no pull request #${pr.number}, though the list has it`);
+      return node;
+    });
+  }
+
+  /** Every node of a connection whose first page \`first\` holds, the rest read with \`next\`. */
+  async function pages<T>(first: GithubConnection<T>, what: string, next: (after: string) => Promise<GithubConnection<T> | null | undefined>): Promise<T[]> {
+    const out: T[] = [];
+    let page: GithubConnection<T> | null | undefined = first;
+    for (let n = 1; ; n++) {
+      if (page == null || !Array.isArray(page.nodes) || page.nodes.length > 100) throw new Error(`GitHub GraphQL ${what}: malformed page`);
+      out.push(...page.nodes.filter((x): x is T => x != null));
+      if (!page.pageInfo?.hasNextPage) return out;
+      if (n === MAX_PAGES || !page.pageInfo.endCursor) throw new Error(`GitHub GraphQL ${what}: more than ${MAX_PAGES * 100} items — the sync will not post a truncated reading`);
+      page = await next(page.pageInfo.endCursor);
+    }
+  }
+
+  /** One PR's facts from its \`BatonPrDetail\` node, mapped exactly as \`detailOf\` maps the REST
+   *  lists (B-517: the same facts, whichever reader read them). A connection whose first page
+   *  overflows, or a head the list and the node disagree on, is read over REST. */
+  async function graphDetailOf(conn: Connection, repo: string, pr: GithubPr, node: GraphPr | null): Promise<Omit<PrFact, 'number' | 'head' | 'state' | 'repository'>> {
+    if (node == null) throw new Error(`GitHub GraphQL (${repo}): no pull request #${pr.number}`);
+    const head = node.head?.nodes?.[0]?.commit;
+    const suites = head?.checkSuites;
+    const overflow = !!suites?.pageInfo?.hasNextPage || (suites?.nodes ?? []).some((cs) => cs?.checkRuns?.pageInfo?.hasNextPage);
+    const checks = checksFromActions.has(`${conn.host}/${repo.toLowerCase()}`) || head?.oid !== pr.head.sha || overflow
+      ? await checksOf(conn, repo, pr.head.sha)
+      // A run not yet completed has no conclusion: null, as the REST list gives it.
+      : (suites?.nodes ?? []).flatMap((cs) => cs?.checkRuns?.nodes ?? []).map((c) => (c?.status === 'COMPLETED' && c.conclusion ? c.conclusion.toLowerCase() : null));
+    let commits: BranchCommit[];
+    if (node.commits == null || node.commits.pageInfo?.hasNextPage) commits = await restCommits(conn, repo, pr);
+    else {
+      const nodes = (node.commits.nodes ?? []).flatMap((c) => (c?.commit ? [c.commit] : []));
+      const treeOf = new Map<string | null, string | undefined>(nodes.map((c) => [c.oid, c.tree?.oid]));
+      commits = nodes.map((c) => {
+        const first = c.parents?.nodes?.[0];
+        const parent = first?.oid ?? null;
+        const tree = c.tree?.oid;
+        // REST reads a parent outside the PR (\`git/commits\`); the node carries its tree.
+        if (tree && sha(parent) && !treeOf.has(parent)) treeOf.set(parent, first?.tree?.oid);
+        return { sha: c.oid, at: Date.parse(c.committedDate), parent, tree, empty: tree != null && parent != null && tree === treeOf.get(parent), message: c.message ?? '' };
+      });
+    }
+    const reviewFacts = node.reviews == null || node.reviews.pageInfo?.hasNextPage
+      ? await restReviews(conn, repo, pr)
+      : (node.reviews.nodes ?? []).flatMap((r) => (r ? [{ login: loginOf(r.author), userId: r.author?.databaseId ?? undefined, association: r.authorAssociation, state: r.state, at: r.submittedAt, url: r.url, headSha: r.commit?.oid }] : []));
+    const [owner, name] = repo.split('/');
+    const commentNodes = await pages<GraphComment>(node.comments ?? { nodes: [] }, `${repo}#${pr.number} comments`, async (after) =>
+      (await graphql<{ repository?: { pullRequest?: { comments?: GraphComments | null } | null } | null }>(conn, PR_COMMENTS, { owner, name, number: pr.number, after })).data?.repository?.pullRequest?.comments);
+    const commentFacts = commentNodes.flatMap((c) => {
+      const text = { body: c.body, created_at: c.createdAt, updated_at: c.updatedAt };
+      return uneditedGithubComment(text) ? [{ login: loginOf(c.author), userId: c.author?.databaseId ?? undefined, association: c.authorAssociation, at: text.created_at, body: text.body, url: c.url }] : [];
+    });
+    return factsOf(conn, repo, commits, checks, reviewFacts, commentFacts);
+  }
+
   /** B-226: fall back only when a check read is forbidden, not on a rate limit or an outage. */
   async function checksOf(conn: Connection, repo: string, oid: string): Promise<(string | null)[]> {
     const key = `${conn.host}/${repo.toLowerCase()}`;
@@ -269,12 +400,21 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
     return actionChecks(conn, repo, oid);
   }
 
+  /** One PR's facts over REST: its head's check runs, commits, reviews and comments. */
   async function detailOf(conn: Connection, repo: string, pr: GithubPr): Promise<Omit<PrFact, 'number' | 'head' | 'state' | 'repository'>> {
     const checks = await checksOf(conn, repo, pr.head.sha);
-    // A push is read from its commits' own dates, never `updated_at`, which a comment moves.
-    // B-110: the commits themselves too — sha, first parent, whether the tree changed, message —
-    // for the run-tests gate's markers, which the station function counts only as the evidence
-    // Baton recorded (a counted marker is no push; anything else is, whatever its message).
+    const commits = await restCommits(conn, repo, pr);
+    const reviews = await restReviews(conn, repo, pr);
+    const comments = (await all<GithubComment>(conn, `/repos/${repo}/issues/${pr.number}/comments`))
+      .flatMap((c) => uneditedGithubComment(c) ? [{ login: c.user?.login, userId: c.user?.id, association: c.author_association, at: c.created_at, body: c.body, url: c.html_url }] : []);
+    return factsOf(conn, repo, commits, checks, reviews, comments);
+  }
+
+  /** A PR's commits over REST. A push is read from its commits' own dates, never `updated_at`,
+   *  which a comment moves. B-110: the commits themselves too — sha, first parent, whether the
+   *  tree changed, message — for the run-tests gate's markers, which the station function counts
+   *  only as the evidence Baton recorded (a counted marker is no push; anything else is). */
+  async function restCommits(conn: Connection, repo: string, pr: GithubPr): Promise<BranchCommit[]> {
     const nodes = await all<GithubCommit>(conn, `/repos/${repo}/pulls/${pr.number}/commits`);
     // GitHub caps this endpoint at 250 commits even if the PR has more.
     if (nodes.length >= 250) {
@@ -293,14 +433,23 @@ export function githubFactReader({ log, owns, pushers: listedPushers, ...obs }: 
       commits.push({ sha: c.sha, at: Date.parse(c.commit.committer.date), parent, tree,
         empty: tree != null && parent != null && tree === treeOf.get(parent), message: c.commit.message ?? '' });
     }
+    return commits;
+  }
+
+  /** A PR's reviews over REST, as the facts \`factsOf\` filters. */
+  async function restReviews(conn: Connection, repo: string, pr: GithubPr): Promise<ReviewRead[]> {
+    return (await all<GithubReview>(conn, `/repos/${repo}/pulls/${pr.number}/reviews`))
+      .map((r) => ({ login: r.user?.login, userId: r.user?.id, association: r.author_association, state: r.state, at: r.submitted_at, url: r.html_url, headSha: r.commit_id }));
+  }
+
+  /** The detail facts from what either reader read: only a pusher's reviews and unedited comments
+   *  count (R-BTN-139) — native review state counts; the review body never does. */
+  async function factsOf(conn: Connection, repo: string, commits: BranchCommit[], checks: (string | null)[], reviewReads: ReviewRead[], commentReads: CommentRead[]): Promise<Omit<PrFact, 'number' | 'head' | 'state' | 'repository'>> {
     const pushes = commits.map((c) => c.at);
-    // R-BTN-139: native review state counts from a pusher; the review body never counts.
-    const reviews = (await trustedOnly(conn, repo, (await all<GithubReview>(conn, `/repos/${repo}/pulls/${pr.number}/reviews`))
-      .map((r) => ({ login: r.user?.login, userId: r.user?.id, association: r.author_association, state: r.state, at: r.submitted_at, url: r.html_url, headSha: r.commit_id }))))
+    const reviews = (await trustedOnly(conn, repo, reviewReads))
       .map((r) => ({ author: r.login ?? '?', state: r.state, submittedAt: Date.parse(r.at ?? ''), body: '', ...(obs.outside ? { url: r.url, headSha: r.headSha } : {}) }));
-    const verifiedComments = await trustedOnly(conn, repo, (await all<GithubComment>(conn, `/repos/${repo}/issues/${pr.number}/comments`))
-      .flatMap((c) => uneditedGithubComment(c) ? [{ login: c.user?.login, userId: c.user?.id, association: c.author_association, at: c.created_at, body: c.body, url: c.html_url }] : []));
-    const comments = verifiedComments.map((c) => ({ author: c.login ?? '?', state: 'COMMENTED' as const, submittedAt: Date.parse(c.at), body: c.body ?? '', ...(obs.outside ? { url: c.url } : {}) }));
+    const comments = (await trustedOnly(conn, repo, commentReads))
+      .map((c) => ({ author: c.login ?? '?', state: 'COMMENTED' as const, submittedAt: Date.parse(c.at), body: c.body ?? '', ...(obs.outside ? { url: c.url } : {}) }));
     return { pushedAt: Math.max(0, ...pushes), pushes, checks, reviews: [...reviews, ...comments], commits };
   }
 

@@ -1,7 +1,7 @@
 // S-BTN-309 work done outside Baton (BATON_SPEC §15): the sync finds, and core places.
 import { expect, it } from 'vitest';
 import homeCreatePr from '../../.baton/courses/create-pr/course.json';
-import { INFERS, course, Git, cutover, rows, claimItem, claimRow, register, advance, endClaim, withCore, seedClaim, seedSyncJournal, setClock, seedRepositoryPolicyIn, setRepositoryRetry, evidenceFound, recommended, placed } from '../helpers';
+import { INFERS, course, Git, cutover, rows, claimItem, claimRow, register, advance, endClaim, withCore, seedClaim, seedSyncJournal, setClock, seedRepositoryPolicyIn, setRepositoryRetry, evidenceFound, recommended, placed, keyCall, putRunnerGrant, SSH_KEYS } from '../helpers';
 import { CREATE_PR_COURSE, CREATE_SPEC_COURSE, REVIEW_PR_COURSE, stationsPr, stationsReviewPr, type PrFact } from '../../src/defaults/course-pr';
 import { graphOf } from '../../src/core/graph';
 import { validateCourse } from '../../src/core/course';
@@ -29,6 +29,32 @@ const setup = async (graph = CREATE_PR_COURSE as object) => {
   await cutover();
   return git;
 };
+
+it('B-421: a merged dependency-only proposal is not evidence of outside implementation', () => {
+  const proposal = pr(1, { head: 'baton-ticket/depends-B-166-10000000-0000-4000-8000-000000000001', title: 'Declare the missing prerequisite' });
+  const commits = [{ sha: proposal.mergeSha!, message: 'Declare prerequisite for B-166', paths: ['tickets/B-166.mdx'] }];
+  expect(classify([proposal], { commits })).toEqual([]);
+});
+
+it('accepts machine-key boards but drops outside-work attestations on head advance and refresh', async () => {
+  const git = await setup();
+  const key = SSH_KEYS['vm-ed'];
+  await putRunnerGrant({ credential_id: key.fingerprint, repository_id: 'docs', capabilities: [], granted_by: 'fixture', granted_at: await withCore((c) => c.now()) });
+  const attestations = [...classify([pr(1, { head: 'work/B-166', state: 'open', author: 'person' })]), ...classify(facts166)];
+  expect(attestations.map((a) => a.type)).toContain('std:arrival@1');
+  expect(attestations.map((a) => a.type)).toContain('std:evidence@1');
+  const head = sha(8);
+  for (const [parent, unchanged] of [[git.head, false], [head, true]] as const) {
+    const observed = await keyCall(key, '/v1/sync/observation?repository=docs', {});
+    expect(observed.status).toBe(200);
+    const posted = await keyCall(key, '/v1/sync/board?repository=docs', git.body(head, parent, {
+      read_sha: head, attestations, observation: observed.json.observation,
+    }));
+    expect(posted).toMatchObject({ status: 200, json: { ok: true, ...(unchanged ? { unchanged: true } : {}) } });
+    expect(await placement()).toEqual([{ station: 'filed', next_leg: 'implement' }]);
+    expect(await withCore((core) => core.outsideWork.evidence('docs:B-166'))).toEqual([]);
+  }
+});
 
 it('B-437: keeps the owner wait through PR closure and journal turnover, then carries the answer into fix', async () => {
   const graph = CREATE_PR_COURSE;

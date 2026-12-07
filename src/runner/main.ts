@@ -10,7 +10,7 @@
 import { git, gitBuffer, gitText } from '../defaults/git.mjs';
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync, writeSync } from 'node:fs';
 import { homedir, hostname } from 'node:os';
-import { dirname, isAbsolute, join, relative } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { DEFAULT_URL } from '../client/config.mjs';
 import { checkDeclaredCourses } from '../core/validate';
 import { BatonApi, envAuth } from './api';
@@ -599,7 +599,7 @@ let exitHookFn: ((code: number | undefined) => void) | null = null;
 export async function runMain(argv: string[], io: { log?: (l: string) => void; fetch?: (home: string) => void; transport?: (req: Request) => Promise<Response>; env?: NodeJS.ProcessEnv; harnesses?: readonly HarnessAdapter[] } = {}): Promise<number> {
   // §6.13: a leg session never claims — the runner that started it does. A nested `baton run`
   // is exactly that session trying, so it is refused before anything else. BATON_PARENT is the
-  // runner's name for it (B-97: the transition's IR_BATON_PARENT is gone).
+  // runner's name for it.
   const parent = process.env.BATON_PARENT;
   if (parent) {
     process.stderr.write(`baton: this session carries BATON_PARENT=${parent}: a leg session never claims (§6.13)\n`);
@@ -645,7 +645,12 @@ export async function runMain(argv: string[], io: { log?: (l: string) => void; f
   // harness the flag names (the snapshot's settings stay authoritative when they name one: the
   // stub prefers them, and BATON_AGENT_COMMAND only ever fills an absence).
   const agentCommand = named === '' && !a.testHarness ? a.harness.agentCommand : undefined;
-  const hostAdapter = !HARNESS_ADAPTERS.includes(a.harness) ? a.harness : undefined;
+  const adapter = a.harness;
+  const runtimeAdapter = !HARNESS_ADAPTERS.includes(adapter);
+  const paths = typeof adapter.activityPaths === 'function' ? undefined : adapter.activityPaths;
+  if (runtimeAdapter && paths === undefined && a.executor !== 'builtin') {
+    throw new Error(`runtime harness ${adapter.name} uses an activityPaths callback, which requires the builtin executor; declare activityPaths as an array of paths or { env, path? } entries for other executors`);
+  }
   if (agentCommand) say(`baton: .baton/baton.json names no agent_command — the legs will run the ${a.harness.name} command (--harness)`);
   // B-253 (R-BTN-72): the CLI says what its own code is — its commit, and whether a push moves
   // it — before any credential is read, so an operator starting a runner whose key is missing
@@ -760,8 +765,10 @@ export async function runMain(argv: string[], io: { log?: (l: string) => void; f
     apiFor: (secret: string) => { const other = new BatonApi({ url: a.url, transport, auth }, say); other.setSecret(secret); return other; },
     home, repository: a.repository, hostname: a.hostname, harness: a.harness.name, session: a.session,
     activityPaths: (checkout) => harnessActivityPaths(checkout, io.harnesses),
-    ...(hostAdapter ? { agentActivity: (checkout: string) => ({
-      command: hostAdapter.agentCommand, paths: harnessActivityPaths(checkout, [hostAdapter]),
+    ...(runtimeAdapter ? { agentActivity: (checkout: string) => ({
+      command: adapter.agentCommand,
+      // Legacy callback paths were read relative to the stub's checkout, not the agent's cwd.
+      paths: paths ?? harnessActivityPaths(checkout, [adapter]).filter(Boolean).map((path) => resolve(checkout, path)),
     }) } : {}),
     ...(a.capabilities ? { capabilities: a.capabilities } : {}),
     capabilityChecks: checks,

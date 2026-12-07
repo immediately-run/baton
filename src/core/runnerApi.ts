@@ -6,6 +6,7 @@
 // carry `model_provider_id`, `billing`, `usage` and `rate_limits`, all accepted and ignored,
 // and an unavailable provider is a reading (§6.3, R-BTN-76), never a table core keeps.
 import { hasGrant } from './grants';
+import { UNSUPPORTED } from './conditions';
 import type { BeatAnswer } from '../shared/runner-wire';
 import { isLive, liveRunnerSql, type Lease } from './runnerLiveness';
 import { runnerLatest } from './runnerLatest';
@@ -305,8 +306,8 @@ export class RunnerApi {
    *  claim, the messages, the stale courses and the mode. A `uses` a runner still sends is its
    *  retired declaration that it uses account instances (B-168): the heartbeat reads it as
    *  absent, logging `deprecated-field`. */
-  // @model heartbeat sha256:fe97e3dcefad
-  // @model declare sha256:4cf8df2d5509
+  // @model heartbeat sha256:c156836bc828
+  // @model declare sha256:dd729a54aa5b
   async heartbeat(credentialId: string, secretHeader: string | null, body: unknown, clientVersion: string | null = null, legacyName = false): Promise<BeatAnswer> {
     // B-168 (R-BTN-76): `uses` is retired — a runner uses the repository's instances, never a set
     // it declares — and read as absent while the history's Migrations entry lasts.
@@ -349,7 +350,7 @@ export class RunnerApi {
     };
   }
 
-  private heartbeatTx(credentialId: string, presented: string | null, settingsHash: string, hb: Heartbeat, clientVersion: string | null, legacyName: boolean): BeatAnswer {
+  private heartbeatTx(credentialId: string, presented: string | null, settingsHash: string, hb: Heartbeat, clientVersion: string | null, legacyName: boolean): BeatAnswer & { mode: Record<string, 'shadow' | 'cut-over'> } {
     // B-253: the profile, serialized once — the same bytes compared, stored and hashed.
     const profileJson = hb.profile ? JSON.stringify(hb.profile) : null;
     const cred = this.credential(credentialId);
@@ -514,6 +515,11 @@ export class RunnerApi {
     // messages — a `leg-timeout` release still pending for the finished run is withdrawn in
     // there, so the answer below carries it never; one already delivered stands.
     // B-188: by claim (`legs_finished`); the bare `leg_finished` is a lone claim's.
+    for (const { claim_id, seq, ready_at } of hb.legs_ready) {
+      if (!mine.has(claim_id)) continue;
+      this.exec(`UPDATE claim_legs SET ready_at = ? WHERE claim_id = ? AND seq = ?
+        AND finished_at IS NULL AND abandoned_at IS NULL AND ready_at IS NULL`, ready_at, claim_id, seq);
+    }
     const finished = [...hb.legs_finished];
     if (hb.leg_finished !== undefined && claims.length === 1) finished.push({ claim_id: claims[0].id, seq: hb.leg_finished });
     for (const f of finished) if (mine.has(f.claim_id)) this.c.legFinished(w.id, f.claim_id, f.seq);
@@ -671,13 +677,27 @@ export class RunnerApi {
       // B-188: the claim a pointer belongs to — the one it names, else its activity's, else the
       // lone claim; with several held and none named, it waits for a claim as one with none does.
       const named = t.claim_id ?? (t.activity_id ? this.rows<{ claim_id: number | null }>('SELECT claim_id FROM activities WHERE runner_id = ? AND id = ?', runnerId, t.activity_id)[0]?.claim_id ?? undefined : undefined);
-      const claim = named != null ? claims.find((c) => c.id === named) ?? null : claims.length === 1 ? claims[0] : null;
+      const claim = t.refused_run ? this.rows<{ id: number; ticket_id: string; api_lease_cap_at: number | null }>(
+        `SELECT c.id, c.ticket_id, c.api_lease_cap_at FROM claims c JOIN conditions d ON d.claim_id = c.id
+         WHERE c.id = ? AND c.runner_id = ? AND d.type = ? AND d.run_id = ?`, named, runnerId, UNSUPPORTED, t.refused_run)[0]
+        : named != null ? claims.find((c) => c.id === named) ?? null : claims.length === 1 ? claims[0] : null;
+      if (t.refused_run && !claim) {
+        const active = claims.find((c) => c.id === named);
+        const pending = active && (active.api_lease_cap_at == null || active.api_lease_cap_at > now)
+          && runnerKeyAllowed(this.c.store, credential, repositoryOf(active.ticket_id))
+          && transcriptReposOf(this.c.store, repositoryOf(active.ticket_id)).includes(t.repo)
+          && this.rows(`SELECT 1 FROM claim_legs WHERE claim_id = ? AND run_id = ?
+            AND finished_at IS NULL AND abandoned_at IS NULL`, active.id, t.refused_run).length;
+        hb.transcript_refusals.push({ index: t.index ?? -1, code: pending ? 'transcript-pending' : 'invalid-params',
+          message: pending ? 'the run has not ended yet' : 'refused_run does not name this runner’s unsupported end' });
+        continue;
+      }
       if (claim) {
         if (!runnerKeyAllowed(this.c.store, credential, repositoryOf(claim.ticket_id))) {
           hb.transcript_refusals.push({ index: t.index ?? -1, code: 'forbidden', message: 'this repository does not allow API-key runners' });
           continue;
         }
-        if (claim.api_lease_cap_at !== null && claim.api_lease_cap_at <= now) {
+        if (!t.refused_run && claim.api_lease_cap_at !== null && claim.api_lease_cap_at <= now) {
           hb.transcript_refusals.push({ index: t.index ?? -1, code: 'claim-ended', message: 'the claim lease expired' });
           continue;
         }
@@ -692,6 +712,8 @@ export class RunnerApi {
                    ON CONFLICT (runner_id, repo, path, claim_id) DO UPDATE SET last_pushed_at = COALESCE(excluded.last_pushed_at, transcripts.last_pushed_at),
                      activity_id = COALESCE(transcripts.activity_id, excluded.activity_id)`,
           runnerId, claim.id, t.repo, t.path, t.role, t.activity_id ?? null, now, t.pushed_at ?? null);
+        if (t.refused_run) this.exec('UPDATE conditions SET url = ? WHERE claim_id = ? AND run_id = ? AND type = ?',
+          transcriptUrl(t.repo, t.path), claim.id, t.refused_run, UNSUPPORTED);
       } else {
         this.exec(`INSERT INTO pending_transcripts (runner_id, repo, path, role, activity_id, first_seen_at, last_pushed_at)
                    VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -707,7 +729,7 @@ export class RunnerApi {
 
   /** Delivery is the heartbeat (§9): pending messages become delivered; delivered ones not yet
    *  acknowledged are sent again, so a lost response loses nothing. */
-  // @model deliverTimeout sha256:8b60880d85a1
+  // @model deliverTimeout sha256:2b0dc82667b1
   private deliver(runnerId: number, now: number) {
     const out = this.rows<{ id: number; kind: string; payload_json: string | null; sent_at: number }>(
       `SELECT id, kind, payload_json, sent_at FROM messages WHERE to_runner_id = ? AND status IN ('pending','delivered')

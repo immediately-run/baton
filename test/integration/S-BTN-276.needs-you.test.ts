@@ -45,7 +45,7 @@ describe('S-BTN-276 what waits on a person (B-195, B-219)', () => {
     expect(res.json.conditions[2].url).toMatch(/^https:\/\/claude\.ai\//);
     expect(res.json.conditions[0].restarts).toEqual({ retry: 'again' });
     expect(res.json).toMatchObject({ repository: 'docs', server_time: T0 + 3 * MIN, questions: [], held_posts: 0 });
-    expect(res.json.not_built).toMatchObject({ resolve: 'B-56', listings_as_conditions: 'B-57', session_answer: 'B-76' });
+    expect(res.json.not_built).toMatchObject({ listings_as_conditions: 'B-57', session_answer: 'B-76' });
     // Another repository holds none of them.
     expect((await readSession(f.cookie, '/v1/repositories/ops/needs-you')).json.conditions).toEqual([]);
   });
@@ -83,7 +83,7 @@ describe('S-BTN-276 what waits on a person (B-195, B-219)', () => {
     expect(docs.json.listings.held_items).toEqual([expect.objectContaining({ ticket_id: 'docs:A' })]);
     expect(Object.keys(docs.json.listings).sort()).toEqual(['adoptions', 'awaiting_sync', 'bars_mismatch', 'blocked_capability', 'course_changed', 'courses_refused', 'fence_pending', 'forge_secret_missing', 'held_items',
       'mirror_late', 'no_owner_channel', 'policy', 'pool_unclaimed', 'prerequisite_issues', 'scope', 'stale_skills', 'sync_control_changes', 'sync_lapses', 'sync_late', 'unacknowledged_releases', 'unconfirmed', 'unsigned_control']);
-    expect(docs.json.elsewhere).toEqual(['instances_unknown', 'keys', 'capacity', 'stale_clients', 'stale_skills_no_course']);
+    expect(docs.json.elsewhere).toEqual(['keys', 'capacity', 'stale_clients', 'stale_skills_no_course']);
     const ops = await readSession(f.cookie, '/v1/repositories/ops/needs-you');
     expect(ops.json.listings.held_items).toEqual([]);
     // An owner key and a granted key read the listings without the adoptions.
