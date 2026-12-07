@@ -4,7 +4,7 @@ import { headOf } from './sync';
 import { fileUrl, hiddenSessionLink } from './links';
 import { briefMark, writtenBy } from './provenance';
 import type { Repository } from './registry';
-import type { SqlValue } from './ports';
+import type { BoardOutputFilter, SqlValue } from './ports';
 
 type StateViewCore = Pick<BatonCore, 'sql' | 'now' | 'capacityFigures' | 'registry' | 'courses' | 'queues'
   | 'runners' | 'claims' | 'admin' | 'instance' | 'blocks' | 'notices' | 'stations' | 'cutover' | 'capacity'
@@ -94,12 +94,24 @@ export function boardView(core: BatonCore, repo: string, granted: string[] | nul
   const ready = offers ? posted.map((row) => ({ ...row, ready_position: offers.get(String(row.id))?.position ?? null }))
     .sort((a, b) => (a.ready_position ?? Infinity) - (b.ready_position ?? Infinity)) : posted;
   return {
+    ...core.boardProjection?.(now, (filter) => boardOutputs(core, repo, filter)),
     repository,
     ready,
     holders: core.claims.holdersOf(repo, sessionLink),
     granted_capabilities: granted,
     server_time: now,
   };
+}
+
+/** Read a bounded set of holder output envelopes for this repository without interpreting values. */
+function boardOutputs(core: Pick<BatonCore, 'sql'>, repo: string, { leg, name, schema, since }: BoardOutputFilter) {
+  const max = 1000;
+  const rows = core.sql<{ ticket_id: string; run: number; recorded_at: number; value_json: string }>(
+    `SELECT ticket_id, run, recorded_at, value_json FROM leg_outputs
+     WHERE ticket_id >= ? || ':' AND ticket_id < ? || ';' AND recorded_at >= ?
+       AND leg = ? AND name = ? AND schema = ? AND source = 'holder' AND value_json IS NOT NULL
+     ORDER BY recorded_at DESC, ticket_id, run DESC LIMIT ?`, repo, repo, since, leg, name, schema, max + 1);
+  return { truncated: rows.length > max, rows: rows.slice(0, max).map(({ value_json, ...row }) => ({ ...row, value: JSON.parse(value_json) as unknown })) };
 }
 
 /** Ready: a ticket whose queued leg its sync posts ready (R-BTN-70), the interim post's
