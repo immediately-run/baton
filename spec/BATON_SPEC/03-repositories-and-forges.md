@@ -378,7 +378,8 @@ route, with the events and fields the table lists for it, is
     every credentialed request fails as above. With it set, a git remote URL
     `<git base>/<owner>/<name>`, with or without `.git`, names that repository on the forge's
     public host wherever the CLI reads a repository from a remote (a runner's home, a sync, a
-    request, a PR's close), and every git URL the CLI builds for such a repository is under it;
+    request, a PR's close), and every git URL the CLI builds for such a repository is under it,
+    but a trusted write's, which uses R-BTN-182's push URL where one is set;
     a remote on the forge's own host still names its repository as before. Git's credential and
     its trust in the base's certificate are the host's git configuration's, which Baton neither
     sets nor reads.

@@ -1,0 +1,58 @@
+---
+id: B-541
+status: available
+topics: [baton]
+owns: {}
+prs: []
+title: "B-541 — A pushed end is confirmed within minutes: find why Baton's own sync dispatch does not fire on baton, and say so when it does not"
+depends_on: []
+order: 1320
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: "On 2026-12-07 B-521's fix pushed at 12:20 and its end stayed unconfirmed for 2.5 hours, so no runner could claim its next leg, until the supervisor dispatched a sync by hand. Baton should have dispatched one within ten minutes (R-BTN-94's backstop), and GitHub's own 15-minute schedule fired only every five to nine hours. Find which of Baton's dispatch paths is missing for this repository, make it work or say what the owner must configure, and show a ticket held up by an unconfirmed end on the board."
+updated: 2026-12-07
+---
+
+**Brief:** the owner, 2026-12-07, in the bering supervising session, said yes to filing this, on why the reboot drain was slow ("What is the systematic fix for preventing this in the future?"). This line was written by that session's agent, so it is the owner's word only where Baton's record says a human landed it (R-BTN-194).
+
+**Spec:** [BATON_SPEC §3.3](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-3) ([R-BTN-94](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-3): the want, dispatch targets, the backstop; [R-BTN-73](../spec/BATON_SPEC/03-repositories-and-forges.md#sec-3-2), notifications as triggers), [§9.6](../spec/BATON_SPEC/09-claims.md#sec-9-6) ([R-BTN-10](../spec/BATON_SPEC/09-claims.md#sec-9-6): an end is unconfirmed until a later snapshot).
+
+**Depends on:** none.
+
+**Related:** B-361 (Baton notices unclaimable work itself), B-194 (the ticket list's state word), R-BTN-194's provenance — every ticket on baton reads `pusher-unknown`, which also says no push delivery is recorded.
+
+### What happened
+
+- B-521's fix leg pushed at 12:20 and ended. Its end was unconfirmed (R-BTN-10) and the ticket unclaimable until an accepted snapshot observed after it.
+- Nothing posted one until 14:50, when the supervisor ran `gh workflow run baton-sync.yml`. Pushes to a PR branch trigger no sync workflow; `main` did not move in that window.
+- `baton-sync.yml` has `schedule: '*/15 * * * *'`, but GitHub ran it on schedule only ten times between 2026-12-04 and 2026-12-07 05:27, five to nine hours apart. The supervisor's interventions log shows the same wait recurring (`unconfirmed` and `awaiting-sync`, dispatched by hand) since 2026-12-02.
+- R-BTN-94 says Baton records a sync want when a claim ends and its alarm dispatches when a live ticket with a ready leg needs a newer snapshot, ten minutes after the last post and dispatch. On baton no such dispatch arrived.
+
+### Plan
+
+1. **Diagnose on the live instance, read-only.** Read baton's `dispatch` targets, the `webhook_dispatch` and `webhook_syncs` rows and the alarm's last attempt, and whether `baton.sync-late` or `baton.forge-secret-missing` showed. Write the finding into this ticket: no target, a missing secret, a refused dispatch, or an alarm that does not arm.
+2. **Fix what is Baton's.** If the alarm or the want does not arm after an end, fix it, with a scenario: a claim ends with a commit, no push reaches `main`, and within the backstop Baton dispatches the repository's sync.
+3. **Say what is the owner's.** A missing dispatch target, secret or App webhook is the owner's configuration: the PR names the setting and the command, and changes no credential.
+4. **Show it.** A ticket whose next leg waits on an unconfirmed end for longer than the backstop shows that on the board and the dashboard, naming the end and its age, so an operator sees it without reading logs.
+
+### Exit criteria
+
+- [ ] The finding of step 1 recorded here.
+- [ ] A scenario for the dispatch after an end, `npm test` green.
+- [ ] The board names a ticket held up by an unconfirmed end past the backstop.
+- [ ] On baton, a pushed end is confirmed within 15 minutes without a hand dispatch, observed for one day.
+
+### Trust
+
+No new input. Step 1 reads the live instance's own rows and alarms through an operator's read; it changes no credential, target or grant. The board's new line is computed from claims Baton already records.
+
+### Invariants
+
+- R-BTN-73: a notification only triggers a sync; nothing here reads state from one.
+- R-BTN-10: an end is confirmed only by an accepted snapshot observed after it; dispatching sooner changes when, not how.
+- R-BTN-94: dispatches still coalesce per repository and workflow, and go only to the registered repository's own target.
+
+## Status
+
+_filed 2026-12-07 by the bering supervising session, on the owner's yes._

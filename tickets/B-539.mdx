@@ -1,0 +1,49 @@
+---
+id: B-539
+status: available
+topics: [baton]
+owns: {}
+prs: []
+title: B-539 — A human-only key's answer counts as human only on a repository it owns
+depends_on: []
+tags: [roadmap-item]
+project: baton
+repos: [baton]
+description: The attestations route admits a registered human-only key on every repository; R-BTN-181 now admits it as writer human only where it is an owner of the repository, or as a break-glass line.
+order: 6
+---
+
+**Brief:** the owner, 2026-12-07, answering the [2026-12-07 spec review](../docs/review/2026-12-07-spec-review.mdx): "Scope to owned repos (Recommended)".
+
+**Spec:** [BATON_SPEC §12.8](../spec/BATON_SPEC/12-security.md#sec-12-8) [R-BTN-181](../spec/BATON_SPEC/12-security.md#sec-12-8) (*Writers*, *A person's answer*), [§12.1](../spec/BATON_SPEC/12-security.md#sec-12-1)'s human-only row, [§14](../spec/BATON_SPEC/14-api.md#sec-14)'s attestations row, [R-BTN-185](../spec/BATON_SPEC/12-security.md#sec-12-8), [R-BTN-58](../spec/BATON_SPEC/11-people.md#sec-11-2).
+
+**Depends on:** none.
+
+## Why
+
+[#732](https://github.com/immediately-run/baton/pull/732) scoped R-BTN-181: a `human_only` key's attestation, a person's answer included, counts as writer `human` only on a repository the key is an owner of, or as a break-glass line (R-BTN-188). The code still admits any registered human key everywhere: `src/core/routes/owner.ts` computes `human` from `isHumanKey(fp)` alone and skips the ownership check when it is true, so a human-only key the tenant registered for one repository answers person legs, and passes `inputs.answers: attestation`, on every other — against R-BTN-58's "owning one repository confers nothing on another".
+
+## What to build
+
+1. On `POST /v1/repositories/{repository}/attestations`, a key counts as `human` only when it is a break-glass line, or a registered human-only key that `owns` the repository. A registered human-only key that does not own it is refused `forbidden`, naming R-BTN-181.
+2. The same rule wherever else a person's answer is admitted (`baton decision answer`, the dashboard's Needs-you answer, MCP): one helper, used by each.
+3. A scenario for it in §15 (next free `S-BTN-n` from `node cli/baton.mjs tickets next scenario`), with its test.
+
+### Exit criteria
+
+- [ ] A test: a human-only key owning repository A answers a person's leg on A as `human`, and is refused `forbidden` on repository B.
+- [ ] A test: a break-glass line still answers on any repository it is configured for.
+- [ ] `npm test` and `npm run typecheck` green.
+
+### Trust
+
+No new input. The change narrows who counts as `human`: a key's ownership is read from Baton's own `repository_owners`, never from the request.
+
+### Invariants
+
+- R-BTN-58: owning one repository confers nothing on another.
+- R-BTN-185: a break-glass line keeps its reach.
+
+## Status
+
+_filed 2026-12-07 after [#732](https://github.com/immediately-run/baton/pull/732) merged, for amendments no ticket built. The id is the next free number by the scan (no Baton key in the session)._
