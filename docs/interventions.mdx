@@ -4565,3 +4565,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-521's run-tests went red twice on the S-BTN-382 create-pr-forge test ("refuses to merge on matching timeouts without setting the report path"), the test whose failures held B-400 as a base-branch fault
 - **Resolution:** Ran create-pr-forge.test.ts -t S-BTN-382 alone with one worker on main 591965fe (dashboard bundle built first): 11 passed. Main is not red; the failures are this host's load (B-481's class). B-400 not retried yet: put to the owner
 - **Autonomous handling:** -
+
+## 2026-12-07 10:01 — The owner's yes to four recommendations
+
+- **Host:** bering
+- **Tickets:** B-400, B-521, B-413, B-473, B-474, B-475
+- **Why it was needed:** The owner, 2026-12-07: "1-4 : I'll go with your recommendations, you may merge #693"
+- **Resolution:** (1) B-400 retried with main's CLI (ok); B-521 to be retried the same way if its fix leg blames main. (2) #693 (B-413) landing by hand: its first attempt stopped on a modify/delete conflict, B-413 having split spec/scenarios-pending.json into per-scenario files while main dropped S-BTN-388 (B-506 landed); resolve_pending.py keeps the split and removes S-BTN-388.json, and land.sh now calls it; suite running. (3) #613 updated: B-473 closed unbuilt and archived, superseded by B-526; B-474 and B-475 available, depending on B-526; main merged in, checks green; for the owner to merge. (4) The reboot drain waits for B-521 to B-523, B-400 and B-371, not B-524
+- **Autonomous handling:** -
