@@ -76,9 +76,9 @@ the list of what nothing else handles.
    - Convert each open `baton:retries` and `baton:stalled` row of `ticket_decisions` into an
      open `conditions` row (`baton:retries` becomes `baton.retries`, `baton:stalled` becomes
      `baton.stalled`), and delete the `decision` blocks those rows made.
-   - Keep core's own decisions, `baton:no-progress` and `implement-dependency-<n>`, in
+   - ~~Keep core's own decisions, `baton:no-progress` and `implement-dependency-<n>`, in
      `ticket_decisions`: they are the only owner decisions (R-BTN-163), and B-524 drops the
-     posted ones.
+     posted ones.~~ They become the conditions `baton.no-progress` and `baton.dependency`: B-527.
    - If R3-1258 has created `pending_owner_state`, its `kind` becomes
      `override|condition|timer|outbox` as §13.6 says. Otherwise R3-1258 creates it with those
      kinds.
@@ -185,3 +185,5 @@ _(2026-12-06: rules re-read: R-BTN-116, R-BTN-83, R-BTN-163)_
 _(2026-12-06: rules re-read: R-BTN-160)_
 
 _(2026-12-06: rules re-read: R-BTN-122)_
+
+_(2026-12-07: rules re-read: R-BTN-163 — the [2026-12-07 spec review](../docs/review/2026-12-07-spec-review.mdx) PR: core's own owner decisions become conditions (B-527); item 3's clause keeping them in `ticket_decisions` struck.)_
