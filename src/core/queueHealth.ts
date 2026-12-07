@@ -149,7 +149,8 @@ export class QueueHealth {
   private reconcile(notices: readonly Notice[], now: number) {
     const pending = new Map(notices.map((n) => [this.key(n), n]));
     for (const row of this.rows<Notice & { id: number; detail_json: string | null }>(`SELECT id, repository_id, type, ticket_id, leg, ref, detail_json
-      FROM conditions WHERE outcome = 'open' AND type IN ('baton.unclaimable', 'baton.runner-starved', 'baton.no-runner')`)) {
+      FROM conditions INDEXED BY conditions_open_queue_health
+      WHERE outcome = 'open' AND type IN ('baton.unclaimable', 'baton.runner-starved', 'baton.no-runner')`)) {
       const next = pending.get(this.key(row));
       if (!next) this.store.exec(`UPDATE conditions SET outcome = 'closed', closed_at = ?, closed_how = 'cause-ended' WHERE id = ?`, now, row.id);
       else {

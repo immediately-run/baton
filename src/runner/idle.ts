@@ -28,7 +28,7 @@ export function idleReason(refusal: BatonRefusal): string {
         const at = typeof until === 'number' ? new Date(until) : null;
         return [`${resource}/${instance} unavailable, by ${writer}${at && Number.isFinite(at.valueOf()) ? ` until ${at.toISOString()}` : ''}`];
       });
-      const detail = [gate === 'attempts-exhausted' ? `baton:retries open${samples ? `: ${samples}` : ''}` : samples,
+      const detail = [gate === 'attempts-exhausted' ? `baton.retries open${samples ? `: ${samples}` : ''}` : samples,
         names(capabilities).join(', '), ...writers].filter(Boolean).join('; ');
       return [`${count} ${reason}${detail ? ` (${detail})` : ''}`];
     });
