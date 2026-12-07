@@ -4445,3 +4445,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** fulltest.sh (the one-worker npm test) ran package.json's test script but not npm's pretest hook (build:ui), so hm694, a fresh worktree, had no dashboard bundle and 468 test files failed to load. The earlier runs (#709, #721, #725, #697) used worktrees holding a bundle from an earlier npm test, possibly older than the source they tested; their dashboard tests may have run on a stale bundle
 - **Resolution:** fulltest.sh now runs pretest first, as npm does. Queue restarted from #694; its suite builds the bundle and runs on a merge with current main (510cf548), so a green run also covers the commits landed before. B-421's close is #727, held until the queue ends
 - **Autonomous handling:** -
+
+## 2026-12-07 01:48 — Sync dispatched for B-505
+
+- **Host:** bering
+- **Tickets:** B-505
+- **Why it was needed:** B-505 sat unconfirmed at reviewed after its review
+- **Resolution:** gh workflow run baton-sync.yml
+- **Autonomous handling:** -
