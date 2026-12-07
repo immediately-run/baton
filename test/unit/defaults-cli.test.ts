@@ -1962,8 +1962,7 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       expect(await stub.close(ctx('fixed'), deferred)).toBeNull();
       // S-BTN-389: two mapped home PRs, and only the answer to that gate can waive it.
       const pulls = [1, 2].map((number) => ({ number, state: 'open', head: { ref: `claude/A-1-${number}`, sha: tested, repo: { id: 1 } }, base: { repo: { id: 1 } } }));
-      writeFileSync(join(bin, 'gh'), `#!/bin/sh\necho '${JSON.stringify(pulls)}'\n`, { mode: 0o755 });
-      process.env.PATH = `${bin}:${path}`;
+      vi.stubGlobal('fetch', vi.fn(async () => Response.json(pulls)));
       const home = { forge: 'github', path: 'example/home', webBase: 'https://github.com/example/home' };
       const gateCtx = { ...ctx('pr-open'), forge_home: home, has_decide: true };
       const ask = await stub.run(gateCtx);
@@ -1982,6 +1981,7 @@ console.log('dependency B-167 Default branch lacks the parser');\n`);
       // No worktree is left behind.
       expect(g('worktree', 'list').split('\n')).toHaveLength(1);
     } finally {
+      vi.unstubAllGlobals();
       process.env.PATH = path;
       g('checkout', '-q', 'main');
       g('reset', '-q', '--hard', main);
