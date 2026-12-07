@@ -205,7 +205,7 @@ export async function repositoryRead(core: BatonCore, req: Request, url: URL, re
 }
 
 /** The versioned policy and its current guarantees (R-BTN-189). */
-function policyRead(core: Pick<BatonCore, 'policies' | 'now' | 'instance'>, repository: string): Response {
+function policyRead(core: Pick<BatonCore, 'policies' | 'now'>, repository: string): Response {
   const cur = core.policies.current(repository);
   if (!cur) throw new BatonError('not-found', `${repository} has no policy yet`);
   const at = core.now();
@@ -216,7 +216,6 @@ function policyRead(core: Pick<BatonCore, 'policies' | 'now' | 'instance'>, repo
     policy: cur.policy,
     guarantees: core.policies.guaranteesFor(repository),
     floors: core.policies.floors(repository),
-    check_app_id: core.instance.checkAppId(),
     at,
     // CLI 0.1.3 and 0.1.4 format this unconditionally in `owner policy show`.
     // Use the read time, not a future expiry: this response is unsigned.
