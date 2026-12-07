@@ -5,7 +5,7 @@ topics: [baton]
 owns: {}
 prs: []
 title: B-540 — Provider exhaustion backs off, growing, and raises nothing
-depends_on: []
+depends_on: [B-11]
 tags: [roadmap-item]
 project: baton
 repos: [baton]
@@ -17,7 +17,7 @@ order: 7
 
 **Spec:** [BATON_SPEC §6.3](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-3) [R-BTN-76](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-3), [§7.4](../spec/BATON_SPEC/07-conditions.md#sec-7-4) [R-BTN-122](../spec/BATON_SPEC/07-conditions.md#sec-7-4), [§6.2](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2) [R-BTN-75](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-2) (the `retry` row), [§9.4](../spec/BATON_SPEC/09-claims.md#sec-9-4) `released:provider-exhausted`, [S-BTN-20](../spec/BATON_SPEC/15-verification.md#scenarios).
 
-**Depends on:** none.
+**Depends on:** B-11 (the per-leg retry policy and prerequisite row).
 
 ## Why
 
