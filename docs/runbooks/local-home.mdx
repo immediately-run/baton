@@ -205,6 +205,19 @@ PR per `repos:` repository "from a branch of the same name, in its own checkout"
 it unless it is told where a clone is. For a large repository, give each runner its own clone and
 say where in the ticket body. Two runners must never share one.
 
+## Inventory the local secrets
+
+With a release carrying B-369, list this launch's administrator file and the keys and token on
+the host. Run the host command from the environment that supplies `GITHUB_TOKEN` to the sync.
+Only fingerprints and metadata are printed.
+
+```sh
+baton secrets list --admin-keys ~/baton/keys/baton_admin.pub
+baton secrets list --host --admin-keys ~/baton/keys/baton_admin.pub \
+  --owner-key ~/baton/keys/baton_owner.pub --sync-key ~/baton/keys/baton_sync.pub \
+  --runner-key ~/baton/keys/baton_runner.pub
+```
+
 ## What this does not do yet
 
 - **Tickets from Linear.** Write ticket files by hand or from a script of your own; a tracker

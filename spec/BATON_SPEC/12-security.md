@@ -202,13 +202,15 @@ Every value below is validated on write; a value over its cap is refused `invali
 
 ### 12.5 The local host and bearers
 
-- **R-BTN-158 (the local host, and bearers over `http`).** `status: partly B-46 B-300`
+- **R-BTN-158 (the local host, and bearers over `http`).** `status: partly B-46 B-300 B-392`
   - **Binding.** `baton server start` binds `127.0.0.1` unless `--host <address>` says otherwise.
     TLS is the operator's: a front (a reverse proxy, Tailscale serve) terminates it, and
     `--origin` names the front's origin, against which R-BTN-135's host check holds. A
-    non-loopback `http` origin gets no dashboard, because its cookie is `Secure`.
-  - **Bearers never cross `http` (not built, B-46).** The CLI and the runner refuse to send a
-    bearer to a non-loopback `http` origin; that is the control. The server detects:
+    non-loopback `--host` requires an explicit `https` `--origin`. A non-loopback `http`
+    origin gets no dashboard, because its cookie is `Secure`.
+  - **Bearer transport.** The CLI and the runner send bearer credentials only to `https`
+    or loopback `http` destinations and never follow redirects with them.
+  - **Server-side detection (not built, B-46).**
     - the Cloudflare host refuses a bearer on a plain-`http` URL as `unauthenticated`;
     - an `http` listener refuses every bearer (API keys, MCP keys, registration tokens, the
       dashboard cookie) as `unauthenticated` when the connection's peer is neither loopback nor
@@ -332,6 +334,9 @@ told about everything else and verifies none of it:
 - where runners and their credentials live, and how their CLI is installed; whether a grant that
   names a trusted leg's capability belongs to a runner that can perform the action under R-BTN-182,
   and whether its deployment gate admits only that runner and enforces the allowed push shapes;
+- whether a forge gate in front of a pulled sync admits, of `/graphql`, only the documents of
+  `src/shared/githubSyncQueries.mjs`, by the SHA-256 ids that module lists, with their variables
+  in its bounds (B-517);
 - custody of a human-only key, of a break-glass line and of the human identity's forge
   credential: an agent session that can use one is, to Baton and to the forge, the human;
 - custody of the dashboard's sign-in — the Cloudflare Access configuration, a browser holding a
@@ -359,7 +364,10 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     `baton owner policy show | diff | log` read it. Each change is logged `admin` with the
     versions and the knobs it changed, and is checked against the floors (R-BTN-189) and the
     current courses (R-BTN-181) in its transaction.
-  - **Reading a current legacy policy.** Only the current version is projected onto the current
+  - **Reading a stored policy with `outbox.forge-check`.** The current policy read omits the
+    retired knob and returns the stored hash. This changes neither the stored document nor
+    its version or guarantees. New policy writes naming that knob are refused `invalid-params`.
+  - **Broader legacy policy conversion (B-293).** Only the current version is projected onto the current
     knob table, using that repository's live legacy floor rows (R-BTN-189). The policy read's
     effective hash is over the projected document. Historical reads use the stored documents
     and hashes, including for the history's knob diffs; they neither project versions nor attach
@@ -635,7 +643,7 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     when performing a trusted leg routed to the runner by rule `trusted`. Ordinary legs and
     other runner operations do not use it. The CLI never takes this URL from repository content,
     a ticket or a leg. With a URL configured, the trusted runner holds no forge credential and
-    sends none to the gate. Reads may use a separate URL.
+    sends none to the push URL. Its REST reads go where R-BTN-369's settings send them.
   - All trusted Git writes to that repository use the configured URL: the merge, a proposal branch
     and its merge, a foreign-commit reset, a branch deletion, and a done ticket's archive change.
     The CLI performs the same checks before pushing and uses the same ref updates, including the

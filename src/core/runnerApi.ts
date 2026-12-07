@@ -515,6 +515,11 @@ export class RunnerApi {
     // messages — a `leg-timeout` release still pending for the finished run is withdrawn in
     // there, so the answer below carries it never; one already delivered stands.
     // B-188: by claim (`legs_finished`); the bare `leg_finished` is a lone claim's.
+    for (const { claim_id, seq, ready_at } of hb.legs_ready) {
+      if (!mine.has(claim_id)) continue;
+      this.exec(`UPDATE claim_legs SET ready_at = ? WHERE claim_id = ? AND seq = ?
+        AND finished_at IS NULL AND abandoned_at IS NULL AND ready_at IS NULL`, ready_at, claim_id, seq);
+    }
     const finished = [...hb.legs_finished];
     if (hb.leg_finished !== undefined && claims.length === 1) finished.push({ claim_id: claims[0].id, seq: hb.leg_finished });
     for (const f of finished) if (mine.has(f.claim_id)) this.c.legFinished(w.id, f.claim_id, f.seq);

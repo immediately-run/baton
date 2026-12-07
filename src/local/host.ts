@@ -14,6 +14,7 @@ export interface LocalOptions {
   archiveEvents?: EventArchive;
   adminKeys?: AdminKeys;
   accessIdentities?: AccessIdentities;
+  webhookSecret?: () => string | undefined;
   /** R3-1236's local `workerd` runner; until it lands, tests inject a fake. */
   /** `timer` fires the alarm by the clock; `manual` only records it (a test ticks it). */
   alarm?: 'timer' | 'manual';
@@ -92,7 +93,9 @@ export class LocalHost {
       if (req.body && !req.bodyUsed) req.body.cancel().catch(() => {});
       return this.refuseHost(new URL(req.url).pathname);
     }
-    return front(req, this.opts.config, (r) => this.receive(forTenant(r, TENANT_ID)),
+    const config = this.opts.webhookSecret && new URL(req.url).pathname === '/v1/github/webhook'
+      ? { ...this.opts.config, BATON_GITHUB_WEBHOOK_SECRET: this.opts.webhookSecret() } : this.opts.config;
+    return front(req, config, (r) => this.receive(forTenant(r, TENANT_ID)),
       async () => (await this.core.admin.adminFingerprints()).size > 0);
   }
 
