@@ -33,6 +33,7 @@ export type { NextLegs } from '../shared/runner-wire';
 import { checkLegOutputs, readLegInputs } from './contracts';
 import type { ResolvedInput } from '../core/contracts';
 import type { PointerReach } from '../core/contractPointers';
+import { checkJoinTarget } from '../core/legJoin';
 
 const NO_REACH: PointerReach = { git: [], web: [], buckets: [] };
 
@@ -55,6 +56,10 @@ export interface Resume {
 interface LegChild {
   running: Running;
 }
+
+/** B-459 (R-BTN-113): the Spotter target a session's handle names, in the shape Baton takes
+ *  (`{mux, aud}`), or null — a malformed one is not reported, as Baton would drop it. */
+const sessionJoinOf = (handle: Handle) => checkJoinTarget(handle.join);
 
 /** The outcome a wrapper call printed on its last stdout line (R-BTN-133). */
 type WrapperOutcome = { ok: boolean; result?: unknown; error?: string; errorType?: unknown; aborted?: string | null };
@@ -300,6 +305,9 @@ export class ClaimRun {
    *  carried this run's link was answered and kept it. An `interact` is refused on the channel
    *  until then. */
   sessionLinkLanded = false;
+  /** B-459 (R-BTN-113): the running leg's Spotter target, as its executor's handle names it —
+   *  reported on every beat beside its link, so Baton can mint a person a join to the session. */
+  legSessionJoin: { mux: string; aud: string } | null = null;
   /** §7.5 R-BTN-90 (B-234): the running run's `claim_legs.seq`, named by the advance that
    *  started it — what the finishing heartbeat's `legs_finished` carries when the run's script
    *  returns. */
@@ -1383,6 +1391,7 @@ export class ClaimRun {
     this.legChannel?.close();
     this.legChannel = null;
     this.legSessionUrl = null;
+    this.legSessionJoin = null;
     this.sessionLinkLanded = false;
     state.run = typeof answer.run === 'number' ? answer.run : null;
     this.legSeq = typeof answer.seq === 'number' ? answer.seq : null;
@@ -1402,6 +1411,7 @@ export class ClaimRun {
     this.legChannel?.close();
     this.legChannel = null;
     this.legSessionUrl = null;
+    this.legSessionJoin = null;
     this.legSeq = null;
     this.legReady = null;
     this.legFinishedSeq = null;
@@ -1515,6 +1525,7 @@ export class ClaimRun {
     this.legChannel?.close();
     this.legChannel = null;
     this.legSessionUrl = null;
+    this.legSessionJoin = null;
     this.sessionLinkLanded = false;
     let channel: LegChannel | null = null;
     try {
@@ -1627,6 +1638,7 @@ export class ClaimRun {
       this.legSessionUrl = handle.link;
       this.sessionLinkSeq++;
     }
+    this.legSessionJoin = sessionJoinOf(handle);
     // R-BTN-195: the ending a joinable session posts on its channel — `end(handle)` resolves at
     // it (R-BTN-107), so the runner hands it to the session.
     handle.posted = channel ? channel.posted : null;
@@ -1826,6 +1838,7 @@ export class ClaimRun {
       this.legSessionUrl = handle.link;
       this.sessionLinkSeq++;
     }
+    this.legSessionJoin = sessionJoinOf(handle);
     const ended = this.executor.end(handle).then((r) => ({ r }), (e: unknown) => ({ e }));
     let timer: ReturnType<typeof setInterval> | null = null;
     let signalledAt: number | null = null;
@@ -2139,6 +2152,7 @@ export class ClaimRun {
     this.ended = true;
     await this.sidecar.ackEnd(this.toAck.splice(0));
     this.legSessionUrl = null;
+    this.legSessionJoin = null;
     this.sessionLinkLanded = false;
     this.host.retire(this);
     this.closedDone = false;
@@ -2215,6 +2229,7 @@ export class ClaimRun {
       this.legChannel?.close();
       this.legChannel = null;
       this.legSessionUrl = null;
+      this.legSessionJoin = null;
       this.inflight = null;
       this.pendingAbort = null;
       dropCourse(course.scratch);

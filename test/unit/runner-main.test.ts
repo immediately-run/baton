@@ -1566,6 +1566,9 @@ it('S-BTN-229: a finishing heartbeat fences only the omitted claim and skips its
     };
     const a = make(1);
     const b = make(2);
+    // B-459 (R-BTN-113): a run's Spotter target goes by claim, and with several claims held
+    // never as the bare `session_join` (a lone claim's).
+    b.run.legSessionJoin = { mux: 'run-2', aud: 'ab'.repeat(32) };
 
     a.run.legSeq = 1;
     await a.run['reportLegFinished']();
@@ -1573,7 +1576,9 @@ it('S-BTN-229: a finishing heartbeat fences only the omitted claim and skips its
     expect(heartbeat).toHaveBeenCalledWith(expect.objectContaining({
       legs_finished: [{ claim_id: 1, seq: 1 }],
       session_urls: [{ claim_id: 1, url: a.run.legSessionUrl }, { claim_id: 2, url: b.run.legSessionUrl }],
+      session_joins: [{ claim_id: 2, mux: 'run-2', aud: 'ab'.repeat(32) }],
     }));
+    expect(heartbeat.mock.calls.every(([body]) => !('session_join' in (body as object)))).toBe(true);
     expect(a.kill).toHaveBeenCalledOnce();
     expect(a.run.lost).toBe(true);
     expect(stop.mock.calls).toEqual([[a.handle, 'lease-lost']]);

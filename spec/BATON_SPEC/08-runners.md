@@ -50,6 +50,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   | `profile` | optional: a JSON object of at most 4096 characters serialized, stored and never read (R-BTN-72) |
   | `last_activity_at` | optional: the time of the runner's newest activity signal |
   | `session_urls` | `[{claim_id, url}]` (R-BTN-113) |
+  | `session_joins` | `[{claim_id, mux, aud}]`, each running leg's Spotter target (R-BTN-113) |
   | `legs_ready` | `[{claim_id, seq, ready_at}]` (R-BTN-107) |
   | `legs_finished` | `[{claim_id, seq}]` (R-BTN-90) |
   | `fenced` | `[{claim_id, terminated: true}]`, one entry per fenced claim (R-BTN-19) |
@@ -57,9 +58,9 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   | `couriers` | the repositories and `asks` it delivers notices for |
   | `test_harness` | R-BTN-32 |
 
-  - A runner holding one claim may send `session_url`, `leg_finished` and one `fenced` object in
-    place of the three lists. Spooled activities go in their own call before the beat (§9.9).
-  - A refused `transcripts` or `couriers` entry and a dropped session link
+  - A runner holding one claim may send `session_url`, `session_join`, `leg_finished` and one
+    `fenced` object in place of the four lists. Spooled activities go in their own call before the beat (§9.9).
+  - A refused `transcripts` or `couriers` entry and a dropped session link or Spotter target
     (R-BTN-113) are named in the answer and never refuse the heartbeat, since a refused heartbeat
     would get a live runner reaped. A malformed `session_urls`, `legs_ready` or `legs_finished` entry is dropped
     unnamed. A `transcripts` or `couriers` list over its bound, and a malformed `fenced`, is
@@ -334,7 +335,8 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
       them back to the runner. The claim id, runner secret and Baton credentials are not brief fields;
       credential inheritance is governed by R-BTN-144. `channel` is the address of the leg's
       channel (R-BTN-106). A handle may name
-      the session's link, which the runner reports as R-BTN-113 says.
+      the session's link and its Spotter target, `join: {mux, aud}`, which the runner reports as
+      R-BTN-113 says.
     - Only API 2 receives `onEvent`. The executor's code on the runner host calls it with
       its own observations, never a message from code in the session. Events carry `kind`,
       `at` (epoch milliseconds) and an optional short `step` label. `placing` begins resource
@@ -449,7 +451,7 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
 - **R-BTN-123 (a run's session id).** `status: built` A leg run's session id is `<run_id>.r<n>` (R-BTN-63), `n`
   counting the run's context refreshes from 0. Refreshing a leg into a fresh session when its
   context fills is not built ([proposal](../proposals/checks-and-executors.md)), so `n` is 0.
-- **R-BTN-113 (a leg run carries its session's link).** `status: built` A heartbeat may carry `session_urls`,
+- **R-BTN-113 (a leg run carries its session's link).** `status: built B-459` A heartbeat may carry `session_urls`,
   one link for each claim's running leg, and `advance` or `end` a `session_url` for the leg it
   finishes. A link must be `https`, at most 512 characters, without userinfo, with its host in
   the instance's `session_hosts` (an administrator's setting, default `claude.ai`, §12.7), else
@@ -467,6 +469,38 @@ section that are not built are in [the proposal page](../proposals/checks-and-ex
   - The link never goes into events, ticket history, logs, error messages or the admin state
     export. The dashboard labels it **Open leg page**, validates it by its link rule, and opens
     it with `rel="noreferrer"` and the referrer policy of R-BTN-16.
+  - **A run reports its Spotter target.** A heartbeat may carry, beside the links,
+    `session_joins: [{claim_id, mux, aud}]`: the target of a leg served by Spotter, the leg's ACP
+    multiplexer, its `mux` Spotter's `mux_id` (at most 128 of `[A-Za-z0-9._-]`) and its `aud` the
+    run's nonce (64 lowercase hex). A malformed target is dropped and named in
+    `session_join_dropped`, never a refused call; a valid one on one of the reporter's own claims
+    is stored on `claim_legs.session_mux` and `session_aud` (latest wins while running). The
+    target is a pointer (R-BTN-33), and a claim: a lying runner gets joins its own Spotter
+    accepts, for its own run.
+  - **A person opens the session with a join, which names them.** `leg.join`
+    (`POST /v1/ui/claims/{claim}/join`, a dashboard session's alone) mints a join for the
+    claim's running leg, which a caller may mint only if the link above is disclosed to them. A
+    join is a compact JWS in Spotter's format: the header is exactly `{"alg":"EdDSA","kid":…}`;
+    the claims, serialized with their keys sorted, are `sub` (the session's person,
+    `admin:<key fingerprint>` for an administrator's, at most 256 bytes), `mux` and `aud` as
+    reported, `mode` (`view` on a leg its course declares `autonomous`, R-BTN-195, else
+    `steer`), `iat` from Baton's clock (R-BTN-32), `exp` (`iat` plus 600) and `jti` (128 random
+    bits in hex). The answer is `{ok, url, join, mode, expires_at}`. A claim with no running leg
+    the caller may read is `not-found`, a leg that reported no target `conflict`, and an instance
+    with no signing key `unavailable`.
+  - **The signing keys** are the secret `BATON_LEG_JOIN_KEYS` (§2): a JSON array of one or two
+    Ed25519 private JWKs `{kty: "OKP", crv: "Ed25519", kid, d, x}`, the first signing and a second
+    still served through a rotation. A malformed value is `unavailable` and never quoted.
+    `GET /v1/leg-join/keys`, with no credential, serves their public halves as
+    `{keys: [{kid, x}]}`; a runner host copies them into Spotter's `join_keys`, and Spotter
+    verifies a join locally, never calling Baton.
+  - **A join is a bearer capability for ten minutes and one connection** (Spotter spends its
+    `jti`). It goes nowhere the link may not, and Baton keeps no part of it, only R-BTN-195's
+    record. A read that discloses a running leg's link to a dashboard session carries
+    `session_join: true` when the leg reported a target (`false` to every other reader). Open leg
+    page then mints a join on a click and opens the link with the join in its fragment,
+    `#spotter-join=<jws>` (after an `&` when the link has a fragment), which no server or
+    referrer sees; a leg with no target, or a refused mint, opens the link alone.
 - **R-BTN-201 (a launcher starts sessions; Baton reserves nothing for them).** `status: partly` A **launcher** is
   a process outside Baton, run by the deployment, that starts runner sessions when there is work
   for them. Baton records no launch and reserves nothing for one: a started session claims as
