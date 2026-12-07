@@ -59,8 +59,9 @@ Not built, each a design its rule below still states:
   - **Outside needs.** A ticket posts at most 32 ordered entries, each with `kind` and at most
     128 characters of nonempty plain `text`. For a `release` the text is an exact npm package
     and version, and the sync posts the boolean `met`. A `person` entry cannot post `met`.
-    `baton owner need met <repository> <ticket> <index> <text>` acknowledges a current `person`
-    entry by its one-based index and exact text. If that index no longer names a person need
+    `baton owner need met <repository> <ticket> <index> [--] <text>` acknowledges a current `person`
+    entry by its one-based index and exact text. Use `--` before the single text argument to
+    pass flag-shaped text literally. If that index no longer names a person need
     with that text, Baton refuses `conflict`. The command uses the policy's writer admission for
     a direct person's answer (R-BTN-181, R-BTN-188); it logs the act and refreshes the block
     immediately. An accepted post which removes, moves or
