@@ -24,7 +24,6 @@ stated once, in the rule it cites.
 | Runner (machine key) | `/v1/runner/*`, `/v1/sync/*` (R-BTN-102) | SSH-signed (R-BTN-13) or API key (R-BTN-159), plus the runner secret (R-BTN-14); see R-BTN-102 for secret-free SSH sync | heartbeat as its name; claim and act where it holds an active grant (R-BTN-58, R-BTN-146); post readings (R-BTN-101); ask blocks (R-BTN-75); accept or decline its grants, key alone (R-BTN-146); as a signed key, sync a granted repository (R-BTN-102) and deliver outbox entries (R-BTN-171; source entries where the policy's `outbox.source` admits `runner`) |
 | Trusted runner | `/v1/runner/*` | a runner's SSH key, on a grant that names the capability a trusted leg requires exactly (rule `trusted`, R-BTN-182) | a runner's powers; claim, advance and end the trusted legs it is routed (R-BTN-182) |
 | Owner's agent | the owner's routes | an owner key not registered `human_only`, without a session | an owner's actions, as `owner`; never a `human` attestation or a human gate (R-BTN-185) |
-| Check-runner | `/v1/runner/*`; `POST …/attestations` as a `service:` key the policy names | SSH-signed, plus the runner secret | heartbeat as its name; claim, advance and end check tickets; report activities and transcripts, write leg logs; where the policy's `attestations` names its key for `std:checks@1`, post that attestation (R-BTN-115); nothing else (R-BTN-114) |
 | Board sync, mirror | `/v1/sync/*` | the repository's sync or mirror key, or a CI identity token (R-BTN-93, R-BTN-156) | sync: observation numbers and board posts; mirror: read events; both: sync wants (R-BTN-94) |
 | Forge notification | `POST /v1/forges/{repository}/notify` | the forge's verifier under `BATON_FORGE_SECRETS` (R-BTN-95) | record a sync want for its own repository (R-BTN-156) |
 | GitHub App webhook | `POST /v1/github/webhook` | `X-Hub-Signature-256` by the App's webhook secret (R-BTN-73) | trigger a sync dispatch; Baton reads only R-BTN-73's fields |
@@ -58,7 +57,7 @@ repository, its owners, its members and administrators, except where a route's r
   and is null for a key no grant binds there, an owner's or an administrator's included.
 
 - **One role per key.** In a tenant every key holds exactly one role: administrator, owner,
-  member, runner, check-runner, instrument, sync or mirror; `human_only` is not a role but a property
+  member, runner, instrument, sync or mirror; `human_only` is not a role but a property
   of an owner key or of a key of no other role (R-BTN-185). Registering a key that holds
   another role is refused `conflict`, whatever its kind (SSH or API); the refusal does not name
   the role. A machine key whose every grant is pending and was never accepted holds no role yet,
@@ -93,8 +92,7 @@ Not built: `ticket.cancel` (R-BTN-12), `owner.sync-key.revoke` (B-301), `owner.m
 (B-338), and an administrator's change of a repository's path (R-BTN-138, B-45). Each takes the same confirmation when built.
 
 Proposed, each with the design that brings its action: a `code_repos` consent (R-BTN-140;
-[data model and API](../proposals/data-model-and-api.md)), `owner.check-runner.revoke` and
-`owner.token.revoke` ([checks and executors](../proposals/checks-and-executors.md)),
+[data model and API](../proposals/data-model-and-api.md)), `owner.token.revoke` ([checks and executors](../proposals/checks-and-executors.md)),
 `attestation.revoke` ([security](../proposals/security.md)), `admin.repo.resync`
 ([tickets and sources](../proposals/tickets-and-sources.md)), `owner.mcp-key.revoke` and
 `confirm` over MCP as a schema check only ([people and dashboard, §2](../proposals/people-and-dashboard.md#2-mcp)),
@@ -400,7 +398,7 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
 
     | Knob | `cooperative` | `protected` | `protected-hardware` | Enforced by | Rule |
     |---|---|---|---|---|---|
-    | `approvers.members` — adding or removing owners; adding, changing the `answers` of, or removing members (R-BTN-204); granting or revoking runner keys and setting a grant's capabilities; registering check-runners, sync and mirror keys; consenting to another home's `code_repos` entry; minting registration tokens and MCP keys | `[owner]` | `[human]` | | Baton | R-BTN-58, R-BTN-93, R-BTN-114, R-BTN-117, R-BTN-130, R-BTN-140 |
+    | `approvers.members` — adding or removing owners; adding, changing the `answers` of, or removing members (R-BTN-204); granting or revoking runner keys and setting a grant's capabilities; registering sync and mirror keys; consenting to another home's `code_repos` entry; minting registration tokens and MCP keys | `[owner]` | `[human]` | | Baton | R-BTN-58, R-BTN-93, R-BTN-117, R-BTN-130, R-BTN-140 |
     | `approvers.policy` — every change to this policy, this list and `floors` included; every loosening of an R-BTN-66 setting; every `baton ticket adopt` | `[owner]` | `[human]` | | Baton | R-BTN-186, R-BTN-189, R-BTN-39 |
     | `human_key` — the minimum for a human-only key acting on this repository, `any` or `hardware`; the instance's is a floor under it | `any` | `any` | `hardware` | Baton | R-BTN-185 |
     | `human_identity` — the human-only identity as the forge shows it: on a forge its immutable forge user id (R-BTN-138's kind), on `git` the pusher identity the `pre-receive` hook logs | null | no value | no value | Baton, trusted runners | R-BTN-184, R-BTN-192 |
@@ -579,7 +577,7 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
     - `sync` (R-BTN-191).
 
     Any of them is also `service:<fingerprint>` for its own key, so a policy entry can name one
-    key (a trusted runner, a check-runner, one instrument).
+    key (a trusted runner or an instrument).
   - **Authenticated by the request.** An attestation is a statement by the credential that posted
     it (R-BTN-13, R-BTN-159; the sync's by its board post's authentication, R-BTN-191) and
     carries no signature of its own. It counts only while its writer's key, and for a `baton`

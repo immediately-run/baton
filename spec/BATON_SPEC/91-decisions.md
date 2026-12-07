@@ -30,7 +30,6 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 - Chose to verify no commit signature anywhere: who may land a path is the policy's, and who wrote one is the forge's pusher record (R-BTN-66, R-BTN-133, R-BTN-194, R-BTN-107).
 - Chose to make a break-glass change visible as an `out-of-course` finding, refusing nothing, and only where the policy protects control paths (§12.9).
 - Chose the policy knob `repos.unlisted` over one rule for every repository: a `cooperative` home resolves `repos:` by name, a `protected` one reaches only its list (R-BTN-140, R-BTN-188).
-- Chose to run checks only on the repository's own branches over a sandbox for forks' code (R-BTN-114).
 - Chose to answer a `baton.*` condition only through Baton's own authenticated surfaces, never a delegated key, and to count from Baton's own traversal record (R-BTN-163, R-BTN-63).
 - Chose no core default timers: timers are the course's (R-BTN-167).
 - Chose to keep dependencies within one repository (R-BTN-120).
@@ -114,7 +113,7 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 - Chose retries as the built-in default handler of `error` over a retry course (R-BTN-122).
 - Chose per-leg retry policies bounded by the owners' default, ceiling and floor, a backoff being a prerequisite, over per-repository policies (R-BTN-122).
 - Chose a deadline enforced by a release and then a fence, a timeout being a failed attempt, over stopping a runner from Baton (R-BTN-90, R-BTN-167).
-- Chose one outbox for git writes, check runs and ticket-store writes, delivered by runners, over a git credential in Baton or a courier key role (R-BTN-171, R-BTN-115).
+- Chose an outbox for git and ticket-store writes, delivered by runners, over a git credential in Baton or a courier key role (R-BTN-171).
 - Chose that Baton holds the GitHub App key and the forge trigger tokens and dispatches workflows itself, over a dispatch courier and signed entries (R-BTN-94, R-BTN-171, §12.7).
 - Readings are authenticated attestations about resource instances, served to courses for advice (R-BTN-76, R-BTN-181).
 - Chose two resource scopes, `service` and `account`, over `runner` and `host` scopes and an administrator's overriding reading (R-BTN-76, R-BTN-40).
@@ -136,7 +135,6 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 - Chose a scheduling version that telemetry does not move, a per-runner in-memory memo of "nothing eligible" bounded by a clock deadline, indexed matching sets and one rebuildable candidate projection, over a runner-by-ticket eligibility matrix or stored dashboard copies (R-BTN-196, R-BTN-61).
 - Chose sessions that report moves to their runner over sessions holding a claim credential (R-BTN-106).
 - Chose one executor seam, a versioned module the runner's host picks, over a closed list of isolation modes or a repository-selected hook (R-BTN-107).
-- Chose a check leg's withheld credentials as the capability `checks:withheld-credentials`, which only an executor's `provides` can declare (R-BTN-114, R-BTN-121, R-BTN-107).
 - Chose a leg's agent command as the first present of the home's per-leg setting, the course's per-leg `agent_command`, the home's top-level `agent_command` and the `--harness` fill (R-BTN-131).
 - Chose a runner that refreshes a filling session under the same claim over losing the lease (R-BTN-123).
 - Chose stopping a leg through the authenticated release path over control from a viewer's stream (R-BTN-119).
@@ -175,7 +173,6 @@ One line per decision in force; the reasoning and the rejected alternatives in f
 - Chose to mask every kept variable whose name looks like a credential's, besides those the runner knows and those `mask_env` lists, over a list alone (R-BTN-144).
 - Chose an administrator's confirmed fence clear over bounding `fence_deadline` (R-BTN-19).
 - Chose `baton ticket request` to decide between a push and a PR by the forge's answer, on a side branch outside every `branch_pattern` (R-BTN-131, R-BTN-180).
-- Chose `timed_out`, and no `neutral` at all, for a check command's timeout or `exec` error (R-BTN-114).
 - Chose a two-step sign-in bind, the code's row previewed before an explicit yes, over one call that binds at once (R-BTN-155).
 - Chose a final retirement that ends everything scoped to the repository and never re-registers its id, over a reversible flag (R-BTN-47).
 - Chose process guards in the ticket commands and checks over reviewers catching the same faults round by round (R-BTN-74, R-BTN-31).

@@ -33,7 +33,7 @@ The channel says nothing about it:
 
 | Channel | Who drives |
 |---|---|
-| The dashboard | always a person: someone signed in. For a human-only list, a session counts as `human` only as strongly as its sign-in proves a person (the owner, 2026-11-26; R-BTN-185 as [#451](https://github.com/immediately-run/baton/pull/451) amends it — today every session counts): under `human_key: any`, only one Cloudflare Access opened or a `human_only` key's code opened, never an ordinary key's link or code, nor a forge sign-in, since agents use forge credentials too; under `hardware`, every session, each act with its touch (§2). |
+| The dashboard | A session acts only as its key's role today. [R-BTN-185](../../spec/BATON_SPEC/12-security.md#sec-12-8) specifies when sign-in or a hardware touch can make a session act as `human`; that is not built. |
 | The CLI | the key's: a person's own SSH key is human-driven; a runner's key, in a sandbox or anywhere, is agent-driven. |
 | MCP | the credential's: a person's **interactive grant** is human-driven; a key minted for an agent's purpose is agent-driven. |
 
@@ -79,7 +79,7 @@ credential among them — are never a grant's.)
 
 | Credential | The proof it carries |
 |---|---|
-| a dashboard session | the sign-in that opened it; under `hardware`, a touch for each act |
+| a dashboard session | its key's role today; proof for a session acting as `human` is specified by R-BTN-185, not built |
 | a request the CLI signs with an SSH key | that key; a hardware key, a touch for each signature |
 | an MCP bearer or OAuth token | the token alone: whose credential it is, never that the person was present |
 
@@ -173,10 +173,8 @@ team is a pull from Needs you, or one push to a channel the team already shares.
   keys, while an interactive grant acts with its person's role at its proof; R-BTN-188 ("a
   delegated key matches no entry" binds agent-driven keys; `tickets.created` speaks of agent-driven
   filers); R-BTN-130 (the two kinds of MCP credential); R-BTN-163 (resolving a condition); R-BTN-185
-  (the owner's agent: a person's key used by their agent is human-driven at owner-key proof, and
-  still never satisfies `[human]`; and which sessions act as `human` under `human_key: any`, unless
-  [#451](https://github.com/immediately-run/baton/pull/451) lands it first), with R-BTN-188's
-  `human` approver entry, which today admits any dashboard session; R-BTN-155 (an interactive
+  (the owner's agent: a person's key used by their agent is human-driven at owner-key proof and
+  still never satisfies `[human]`); R-BTN-155 (an interactive
   grant's authority-changing acts wait for its key's confirmation, as its session's do); R-BTN-189's guarantees that read "a human" (they mean the proof
   they name); the Decisions entry on authority by credential; and the
   [vocabulary](vocabulary.mdx)'s *Delegated key*, *Human-only key* and *Capability* entries, so each

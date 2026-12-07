@@ -62,11 +62,15 @@ resumed by a **restart** (§7). "Workflow" means only a CI workflow; "activity" 
     profiles, reports, `rationale`, a reading's `detail`. Core never reads them, so it cannot stop
     a course from putting prose in one; doing so breaks this rule, and the CLI's default sources
     and standard station functions post none.
-  - **The exceptions: short stated reasons.** Two kinds of text are stored, each bounded and
-    shown only as text (§10.4): an end's `detail`, at most 200 characters (§9.4); and a selection
-    verdict's `because` reasons and an `attention`'s reason (R-BTN-205), at most 128 characters
-    each, so that a person can see why a leg was chosen or why none can be. A selector or a
-    runner that puts ticket content there breaks this rule as an opaque blob's prose does.
+  - **The exceptions: bounded display text.** Baton stores the following short texts and shows
+    them only as text (§12.3):
+    - An end's `detail`, at most 200 characters (§9.4).
+    - A selection verdict's `because` reasons and an `attention`'s reason, at most 128 characters
+      each (R-BTN-205).
+    - A person's leg's question text, at most 300 characters per text field (R-BTN-116).
+    - A person need's text, at most 128 characters (R-BTN-120).
+    A selector or runner that puts ticket content in a reason breaks this rule as an opaque
+    blob's prose does.
 - **R-BTN-35 (Baton wins about what it owns; the ticket source and git about the rest).** `status: built` Baton
   owns each ticket's course history and position (R-BTN-39), claims and leases, attestations
   (R-BTN-181) and owner state (R-BTN-66). Every other ticket fact it holds (existence, filter

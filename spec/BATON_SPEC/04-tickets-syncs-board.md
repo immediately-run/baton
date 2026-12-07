@@ -100,9 +100,8 @@ numbers.
     and `course_data` keyed by course id. It posts no readiness and no
     time to wait: which leg runs next, and when, is the course's selector's (R-BTN-205), over
     what the sync attested.
-  - **CLI default ticket sources** (`src/defaults/`), used when the repository has no
-    `tickets.mjs`: **markdown** (below) and **`changes`**, one check ticket per open change
-    (R-BTN-114). `baton repo init --eject tickets` copies the markdown source into `.baton/`.
+  - **CLI default ticket source** (`src/defaults/`), used when the repository has no
+    `tickets.mjs`: **markdown** (below). `baton repo init --eject tickets` copies it into `.baton/`.
     Defaults are CLI code run in the sync, never core: `src/core/` may not import
     `src/defaults/`.
   - **The markdown source.** Every `*.md` or `*.mdx` under `items` (default `tickets/`) whose
@@ -454,8 +453,9 @@ The fingerprint stores no ticket content and is an optimization, never authority
   reach, whatever the host — resolved by the sync from short names under the home's owner.
 - Every ticket with a ready leg is ranked, a suspended one included.
 - A `question` is stored only where R-BTN-116 admits one; any other is dropped and logged
-  `question-dropped`. A sync's post names no condition and queues no person's leg (R-BTN-163): a post whose `stations` entry
-  carries `decisions` is refused `invalid-params`.
+  `question-dropped`. A sync's post names no condition and queues no person's leg (R-BTN-163).
+  **Not built (B-524):** Baton refuses a post carrying `stations[].decisions` with `invalid-params`
+  only after every posting sync's pin has moved to a CLI that no longer sends the field.
 - A closing is recorded only from a post with a newer observation; a ticket that returns to the
   board clears it and gets its kept owner state back (R-BTN-12).
 - A proposed check ticket whose `check.head_repo_id` is not the repository's `forge_repo_id`
