@@ -4613,3 +4613,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** B-527's run-tests passed check:api: its migration 0178_owner_conditions.sql builds run_restarts, so B-527, not B-521, is the ticket that owes the table. The forge's PR-order error ("forge answered an invalid PR update order") released B-540 and B-531's implements transient, the third time today
 - **Resolution:** #738 now names B-527; check:api passes. Waits for the owner's yes and CI. The PR-order error is noted for the owner: listPrsUpdatedSince throws when GitHub reorders PRs updated mid-pagination
 - **Autonomous handling:** -
+
+## 2026-12-07 13:59 — #738 merged; #693 land restarted
+
+- **Host:** bering
+- **Tickets:** B-527, B-413
+- **Why it was needed:** The owner, 2026-12-07: "Yes" to merging #738
+- **Resolution:** #738 CI test pass (28 min), merged under guard 0 as 260a7577 at 13:59; main passes check:api again. #693's land restarted on the new main
+- **Autonomous handling:** -
