@@ -182,7 +182,9 @@ describe('plan: one request per command', () => {
       body: { session_hosts: ['claude.ai', 'sessions.example'], link_hosts: ['links.example'] },
     });
     expect(plan('admin', ['settings', 'set', '--session-hosts', 'none'], key).body).toEqual({ session_hosts: null });
-    expect(() => plan('admin', ['settings', 'set', '--check-app-id', '123456'], key)).toThrow('not a flag');
+    // Older servers still accept the legacy option; new servers reject it atomically (S-BTN-393).
+    expect(plan('admin', ['settings', 'set', '--check-app-id', '123456'], key).body).toEqual({ check_app_id: '123456' });
+    expect(plan('admin', ['settings', 'set', '--check-app-id', 'none'], key).body).toEqual({ check_app_id: null });
     expect(() => plan('admin', ['settings', 'set'], key)).toThrow('at least one setting');
     expect(() => plan('admin', ['settings', 'set', '--sessions-hosts', 'a'], key)).toThrow('not a flag');
     expect(() => plan('admin', ['state', 'docs'], key)).toThrow('takes no further argument');

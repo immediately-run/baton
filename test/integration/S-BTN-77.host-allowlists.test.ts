@@ -115,7 +115,7 @@ describe('S-BTN-77: host allowlists (R-BTN-113)', () => {
     ]);
   });
 
-  it('refuses the retired App id without applying a sibling setting (S-BTN-68)', async () => {
+  it('refuses the retired App id without applying a sibling setting (S-BTN-393)', async () => {
     const before = (await wholeState()).instance;
     const out = await keyCall(admin, '/v1/admin/settings', { check_app_id: '123456', link_hosts: ['links.example'] }, 'PUT');
     expect([out.status, out.json.code]).toEqual([400, 'invalid-params']);

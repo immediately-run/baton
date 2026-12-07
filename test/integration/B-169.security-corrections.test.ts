@@ -59,7 +59,7 @@ describe('B-169 the security review’s corrections', () => {
     expect([under.status, (await under.json() as Record<string, unknown>).code]).toEqual([401, 'unauthenticated']);
   });
 
-  it('S-BTN-68: refuses the retired checks setting without applying a sibling setting', async () => {
+  it('S-BTN-393: refuses the retired checks setting without applying a sibling setting', async () => {
     const stored = () => rows('SELECT scope_policy FROM repositories WHERE id = ?', 'ops');
     const before = await stored();
     const out = await as(owner, '/v1/owner/ops/settings', { scope_policy: 'hold', checks: {} }, 'PUT');
@@ -68,7 +68,7 @@ describe('B-169 the security review’s corrections', () => {
     expect(await stored()).toEqual(before);
   });
 
-  it('S-BTN-68: migration 0174 removes the stored settings without changing policy history or guarantees', async () => {
+  it('S-BTN-393: migration 0174 removes the stored settings without changing policy history or guarantees', async () => {
     const policy = async () => (await as(owner, '/v1/repositories/ops/policy')).json;
     const history = () => rows('SELECT * FROM repository_policies WHERE repository_id = ?', 'ops');
     const before = await policy();

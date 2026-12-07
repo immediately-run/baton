@@ -145,7 +145,7 @@ describe('S-BTN-210: repository code runs only through the executor (R-BTN-107)'
     }
   });
 
-  it('starts each pinned leg with authoritative brief metadata', async () => {
+  it('starts each pinned leg with authoritative brief metadata and no retired check flag (S-BTN-393)', async () => {
     const sync = await makeKey('ssh-ed25519', 'optout-sync');
     const registered = await keyCall(admin, '/v1/admin/repositories', {
       id: 'optout', github: 'immediately-run/optout', forge: 'github', web_base: 'https://github.com:443/immediately-run/optout',
