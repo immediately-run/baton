@@ -43,7 +43,7 @@ A course that leaves its PRs unmergeable needs a person to rebase or merge them:
 
 - With B-343's fake forge: a PR behind the default branch with no conflict gets the default branch merged by `fix` and pushed; a conflicting one sends the ticket to `fix` from `run-tests` with the reason; an already-merged PR ends `run-tests` without a test run.
 - A PR that changes `package-lock.json` is tested with its own lockfile installed (if D4 is accepted).
-- S-BTN-395 passes, in `test/integration/`: a merge preflight conflict's end names `fix` as `next`, queued `next_source: holder` (§9.4's interim). The server already queues an end's `next` (`src/core/claims.ts`) and the stub already returns it (`src/defaults/stub-runtime.ts`); this adds the test, the precedence of a carried verdict, and the log line for an ignored `next`.
+- S-BTN-395 passes, in `test/integration/`: a merge preflight conflict's end names `fix` as `next`, queued `next_source: holder` (§9.4's interim). The server already queues an end's `next` (`src/core/claims.ts`) and the stub already returns it (`src/defaults/stub-runtime.ts`); this adds the test and what §9.4 now requires of the end's `next`: it names a runner leg leaving the station with runs left (R-BTN-63), never a person's, fact or reconcile leg; a verdict the end carries, a person's leg the finishing `advance` queued, an owner's route and Baton's own transitions come first; the `next` is recorded in the position's history row; and any other `next` is ignored with a log line, the end then treated as one with none (R-BTN-83).
 - `docs/standard-courses.mdx` states the new behaviour in `create-pr`'s section; `npm test` and `npm run typecheck` green.
 
 ### Trust
@@ -62,3 +62,5 @@ _filed 2026-11-27._
 _2026-11-29: available, https://github.com/immediately-run/baton/pull/486._
 
 _(2026-12-07: rules re-read: R-BTN-83, R-BTN-131 — the [2026-12-07 spec review](../docs/review/2026-12-07-spec-review.mdx) PR: a completed end's `next` is §9.4's interim (`next_source: holder`) until B-356; S-BTN-395 added to the exit criteria.)_
+
+_(2026-12-07: rules re-read: R-BTN-83 — [#732](https://github.com/immediately-run/baton/pull/732)'s later review rounds tightened §9.4's end `next`; the S-BTN-395 criterion now lists what to check. `src/core/claims.ts` today checks only that the leg leaves the station.)_
