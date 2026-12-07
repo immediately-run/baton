@@ -2,14 +2,16 @@
 
 See [AGENTS.md](AGENTS.md) for the manual ticket and runner workflows.
 
-Baton is specified by `BATON_SPEC`: `spec/BATON_SPEC/`, one file per section, and
-`spec/BATON_SPEC.md`, their generated index (B-179). Read the ticket and the spec sections
-it cites before changing anything. Amend a rule in its owning section and run
-`npm run spec:index`. See `DEVELOPMENT.md` for the layout.
+Baton is specified by `BATON_SPEC`: `spec/BATON_SPEC/`, one file per section. Read the ticket and
+the sections it cites before changing anything. To browse the index in any checkout (a fresh leg
+included), run `npm run spec:index` after installing dependencies and open the ignored
+`spec/BATON_SPEC.md`. Amend a rule in its owning section. See `DEVELOPMENT.md` for the layout.
 
 `spec/` is a Grove bundle beside `tickets/` and `docs/` (B-180): every spec file is a page with
-`title` and `description` frontmatter (`npm run spec:index` writes the section files'), and
-`npm run check:wiki` compiles it as MDX, so a bare `<word>` or `{…}` in prose goes in a code span.
+`title` and `description` frontmatter (`npm run spec:frontmatter` refreshes the section files'), and
+`npm run check:wiki` generates the index and compiles the bundle as MDX, so a bare `<word>` or
+`{…}` in prose goes in a code span. Retire a pending scenario by deleting only its own
+`spec/scenarios-pending/S-BTN-<n>.json` file.
 A new ticket writes its spec citations as relative links to the section's file and heading, e.g.
 `[BATON_SPEC §6.1](../spec/BATON_SPEC/06-prerequisites-blocks-advice.md#sec-6-1) (R-BTN-120)`,
 and a rule id the same way, to its section (`[R-BTN-120](…#sec-6-1)`), never to

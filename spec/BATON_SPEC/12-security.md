@@ -419,8 +419,8 @@ confines a leg's credentials; a compromised forge; and a compromised Baton.
 
     Owner settings outside the policy stay R-BTN-66 settings, whose loosening `approvers.policy`
     governs (R-BTN-186).
-  - **Applying a preset** writes every knob the preset has a value for, so an apply neither sets
-    nor clears a floor. In `attestations` it
+  - **Applying a preset** preserves `floors` and `human_identity` and writes the other knobs the
+    preset has a value for. In `attestations` it
     keeps every `service:<fingerprint>` entry the document already names for a type the preset
     admits a `service:` key for (`std:arrival@1`). The stored document never
     names a preset, and no rule reads one.
