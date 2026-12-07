@@ -4541,3 +4541,11 @@ session's commands since 00:00 with this log and with GitHub.
 - **Why it was needed:** The owner's "please merge these PRs" (2026-12-06); B-506's merge leg declined the .baton paths
 - **Resolution:** #717 suite green on d3b2e381 (one worker; the first green, on 8d6752f2, was discarded when the owner's #729 moved main), merged under guard 0 as ad888fdd (08:07). #730 archives B-497 and B-506 with review rounds 3 and 2 and repoints links to B-497; it and #727 (B-421) merge under the guard after their ticket checks, waiting for B-413's merge leg
 - **Autonomous handling:** -
+
+## 2026-12-07 08:10 — Closes merged; B-413 held for the owner's merge
+
+- **Host:** bering
+- **Tickets:** B-421, B-497, B-506, B-413
+- **Why it was needed:** #730 and #727 merged under guard 0 at 08:09 (B-421, B-497, B-506 archived). B-413's merge leg declined approved #693 (head f9838b7): it changes AGENTS.md, CLAUDE.md and agent skills, which need a human merge; held non-retryable:blocked
+- **Resolution:** Put #693 to the owner to merge himself rather than landing it by hand: a session's merge of CLAUDE.md and AGENTS.md would make them standing guidance no human landed
+- **Autonomous handling:** -
