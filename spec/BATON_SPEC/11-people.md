@@ -246,15 +246,16 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
     running leg, else the queued leg, else the most recent; `--run <n>` defaults to the latest.
   - **Inside a leg.** The channel verbs act on the leg whose socket `BATON_SOCKET` names and
     take no ticket; outside a leg they exit 2, "not inside a leg".
-  - **Help.** `baton help [<noun> [<verb>]]`, `--help` on a noun or a command, and an unknown
-    verb print that level: a noun's verbs with their summaries, or one command's arguments,
-    flags, summary and example. An unknown word suggests the nearest name. Every command that
-    reads a route takes `--json` and prints the route's JSON as is; the operator writes in the table also take `--json`; `leg log --json` prints
-    frames as JSON lines.
+  - **Help.** `baton help report soak` and `baton report soak --help` print the soak report's
+    usage. Generic help is proposed: `baton help [<noun> [<verb>]]`, `--help` on a noun or a
+    command, and an unknown verb print that level: a noun's verbs with their summaries, or one
+    command's arguments, flags, summary and example. An unknown word suggests the nearest name.
+    Every command that reads a route takes `--json` and prints the route's JSON as is; the
+    operator writes in the table also take `--json`; `leg log --json` prints frames as JSON lines.
 
   | Command | What it does | Rule |
   |---|---|---|
-  | `help [<noun> [<verb>]]` | local: command help | R-BTN-127 |
+  | `help report soak` (also `report soak --help`) | local: soak report help | R-BTN-127 |
   | `leg why <ticket> [<leg>]` | a leg's prerequisites | R-BTN-120 |
   | `leg log <ticket> [<leg>] [--run <n>] [-f] [--transcripts] [--json]` | `leg.runs`, then reads the log directory | R-BTN-128 |
   | `leg runs <ticket> [<leg>]` | a leg's runs | R-BTN-128 |
@@ -270,7 +271,8 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `ticket adopt <ticket> [--at <station>] [--next <leg>] [--ran <leg>,…]` | places a ticket on its course (proposed: [ticket adopt](../proposals/ticket-adopt.md)) | R-BTN-39 |
   | `ticket resolve <ticket> <restart> [--condition <id>]` | resolves a condition | R-BTN-163 |
   | `tickets next <kind>`, `tickets check [<id> --claimable]`, `tickets filing-order [<parent>]`, `request "<one sentence>" --course <course>` | the default git ticket source: allocate ids, check tickets, compute filing order or file a course request | R-BTN-74, R-BTN-199, R-BTN-131 |
-  | `tickets order [<repository> \| --ready]` | ticket order | R-BTN-45, R-BTN-61 |
+  | `tickets order [<repository>]` | ticket order for one repository | R-BTN-45, R-BTN-61 |
+  | `tickets order --ready --runner-state <file>` | ready offers across the runner's repositories; uses the runner's private state file | R-BTN-45, R-BTN-61 |
   | `queue` | local: the runner host's work queue | R-BTN-202 |
   | `decision list [--all] [--watch]` | `condition.list`: what waits for a person | R-BTN-163 |
   | `decision answer <ticket> <option>` | `attestation.add`: a person leg's answer | R-BTN-116, R-BTN-181 |
@@ -327,7 +329,8 @@ built; their design is [the people and dashboard proposal](../proposals/people-a
   | `admin keys rotate --file <path> --new-key <path>`, `admin webhook-secret rotate --current-file <path> --file <path> --app-id <id> --app-key <path>` | operator's secret sink and administrator probes; webhook rotation also uses the App's forge authority | R-BTN-136 |
   | `secrets list [--host]` | local: lists inventory metadata, never secret values | R-BTN-136 |
   | `admin github-app create --org <org>` | local: creates an App | R-BTN-57, §12.7 |
-  | `admin probe add --key <pub> --label <l>`, `admin resource add <name>`, `admin instance add <name>`, `admin resource set <instance>` | instruments, resources, instances, readings | R-BTN-76, R-BTN-101 |
+  | `admin probe add --key <pub> --label <l>`, `admin resource add <name>`, `admin instance add <name>` | instruments, resources and instances | R-BTN-76, R-BTN-101 |
+  | `admin resource set <instance> (--available \| --unavailable [--until <ISO>]) [--valid-for <duration>] [--detail <file-or-json>]` | posts an administrator's availability reading | R-BTN-76 |
   | `admin capacity set <capability> <n> \| --clear`, `admin capacity list` | sets or reads capability capacities | R-BTN-178 |
   | `admin settings set [--link-hosts …] [--session-hosts …] [--recommended-client <version>]` | the instance settings | R-BTN-112, R-BTN-113, R-BTN-197 |
   | `admin freeze`, `admin unfreeze`, `admin seal`, `admin export [--with-history]`, `admin import <file>` | freeze, seal, export, import | R-BTN-88 |
